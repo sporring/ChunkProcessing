@@ -12,6 +12,8 @@ python3 -B reference/stackprocessing/check_specs.py
 dotnet fsi --lib:../stackProcessing/src/Chunk --exec reference/stackprocessing/check.fsx
 ```
 
+The [binding probes](../bindings/README.md) also use StackProcessing 27da9d6. Compared with 291d7e5, the two Chunk source files and StackProcessing.fs each gained one SPDX header. The index checker ignores that exact header to retain the original line numbers.
+
 The optional [index check](stackprocessing/check_specs.py) compares the public named bindings and line ranges in [the specification index](../spec/stackprocessing.md) with the pinned façade. It checks coverage by name only.
 
 The F# script loads the two files compiled by [Chunk.Core.fsproj](https://github.com/sporring/stackProcessing/blob/291d7e53f7540de3c8618dc178d4aeae9e080af4/src/Chunk/Chunk.Core.fsproj). It invokes [thresholdToUInt8Chunk](https://github.com/sporring/stackProcessing/blob/291d7e53f7540de3c8618dc178d4aeae9e080af4/src/Chunk/ChunkFunctions.fs#L2177) directly. This checks the numerical kernel, active buffer length and shape. It leaves pipeline metadata, reference counting across stages and asynchronous behavior for tests in StackProcessing. This particular kernel does not call the native lowlevel library.

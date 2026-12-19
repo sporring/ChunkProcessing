@@ -9,7 +9,10 @@ index = root / "spec/stackprocessing.md"
 # The pinned facade declares each binding at column zero on a single line.
 # Fail on unfamiliar syntax so a change of convention triggers review.
 bindings = {}
-for number, line in enumerate(source.read_text(encoding="utf-8-sig").splitlines(), 1):
+# The public index uses 291d7e5 line numbers. 27da9d6 added only this header
+# to the facade. Preserve all other line/range and duplicate checks.
+facade = source.read_text(encoding="utf-8-sig").removeprefix("// SPDX-License-Identifier: MPL-2.0\n")
+for number, line in enumerate(facade.splitlines(), 1):
     if not line.startswith("let "):
         continue
     declaration = re.sub(r"^let\s+(?:(?:mutable|inline|rec)\s+)*", "", line)

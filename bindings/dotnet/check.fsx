@@ -1,0 +1,132 @@
+// Pass --lib:../stackProcessing/src/Chunk and --reference:.../ChunkProcessing.dll.
+#load "Chunk.fs"
+#load "ChunkFunctions.fs"
+
+open System
+open System.IO
+open System.Text.Json
+open System.Threading
+open ChunkProcessing
+
+let check ok message = if not ok then failwith message
+let rejects f =
+    try
+        f ()
+        failwith "Invalid call succeeded"
+    with :? ArgumentException -> ()
+
+let fixture name =
+    File.ReadAllText(Path.Combine(__SOURCE_DIRECTORY__, "../../tests/fixtures", name))
+    |> JsonSerializer.Deserialize<JsonElement>
+let values<'T> (c: JsonElement) (key: string) = c.GetProperty(key).Deserialize<'T[]>()
+let expectNative = not (fsi.CommandLineArgs |> Array.contains "--missing")
+check (Native.IsAvailable = expectNative) "Unexpected native library availability"
+
+let threshold () =
+    let c = fixture "threshold-u16.json"
+    let x = values<uint16> c "input"
+    let level = c.GetProperty("threshold").GetUInt16()
+    let expected = values<int> c "stackprocessing_u8" |> Array.map byte
+    let shape = values<uint64> c "shape_zyx"
+    let src = Chunk.create<uint16> (shape[2],shape[1],shape[0])
+    try
+        x.AsSpan().CopyTo(Chunk.span src)
+
+        let output =
+            if Native.IsAvailable then
+                let dst = Chunk.create<byte> src.Size
+                try
+                    Array.fill dst.Bytes 0 dst.Bytes.Length 77uy
+                    check (dst.ByteLength < dst.Bytes.Length) "Expected an oversized rental"
+                    Native.ThresholdInto(Span<uint16>.op_Implicit(Chunk.span src), level, Chunk.span dst)
+                    check (dst.Bytes[dst.ByteLength] = 77uy) "Pool tail modified"
+                    let before = Array.copy dst.Bytes
+                    rejects (fun () -> Native.ThresholdInto(Span<uint16>.op_Implicit(Chunk.span src), level, dst.Bytes.AsSpan()))
+                    check (before = dst.Bytes) "Partial write on length error"
+                    // An aliased destination must reach the native overlap check.
+                    rejects (fun () -> Native.ThresholdInto(Span<uint16>.op_Implicit(Chunk.span src), level, src.Bytes.AsSpan(0,x.Length)))
+                    dst
+                with _ ->
+                    Chunk.decRef dst
+                    reraise()
+            else
+                ChunkCore.ChunkFunctions.thresholdToUInt8Chunk (double level) src
+        try
+            check ((Chunk.span output).ToArray() = expected) "Inclusive byte mask"
+            check ((Chunk.span src).ToArray() = x) "Input changed"
+        finally
+            Chunk.decRef output
+    finally
+        Chunk.decRef src
+
+let convolution () =
+    let c = (fixture "convolution-3d.json").EnumerateArray()
+            |> Seq.find (fun e -> e.GetProperty("id").GetString() = "asymmetric")
+    let shape, kernel = values<int> c "shape_zyx", values<uint64> c "kernel_shape_zyx"
+    let d,h,w = shape[0],shape[1],shape[2]
+    let n = h*w
+    let input, weights, expected = values<float32> c "input", values<float32> c "weights", values<float32> c "expected"
+    let rent z =
+        Chunk.create<float32> (uint64 w, uint64 h, 1UL)
+        |> Chunk.withIndex (0,0,z)
+        |> Chunk.withSourceDepth (uint d)
+    let planes = Array.init d rent
+    let dst = rent 0
+    try
+        for i in 0..d-1 do input.AsSpan(i*n,n).CopyTo(Chunk.span planes[i])
+        let apply z (table: Plane[]) (dest: Chunk.Chunk<float32>) =
+            Native.ConvolvePlaneInto(uint64 d, uint64 h, uint64 w, uint64 z,
+                ReadOnlySpan<Plane>(table), kernel[0], kernel[1], kernel[2], ReadOnlySpan<float32>(weights), Chunk.span dest)
+        let run z (cancel: CancellationToken) =
+            let borrowed = planes[max 0 (z-1)..min (d-1) (z+1)] |> Array.map Chunk.incRef
+            try
+                cancel.ThrowIfCancellationRequested()
+                let table = borrowed |> Array.map (fun p ->
+                    let _,_,index = p.Index.Value
+                    Plane(uint64 index, p.Bytes, p.ByteLength))
+                let target = Chunk.withSameIndex planes[z] dst
+                (Chunk.span target).Fill(-77.f)
+                if z = 1 then
+                    rejects (fun () -> apply z table[..1] target)
+                    rejects (fun () -> apply z [| table[0]; Plane(1UL,planes[1].Bytes,3); table[2] |] target)
+                    rejects (fun () -> apply z table planes[0])
+                    check ((Chunk.span target).ToArray() = Array.create n -77.f) "Modified on rejection"
+                apply z table target
+                check ((Chunk.span target).ToArray() = expected[z*n..(z+1)*n-1]) "Wrong Z window"
+                check (target.Index = Some (0,0,z) && target.SourceDepth = Some (uint d)) "Metadata"
+            finally
+                Array.iter Chunk.decRef borrowed
+        for z in 0..d-1 do run z CancellationToken.None
+        try
+            run 1 (CancellationToken(true))
+            failwith "Expected cancellation"
+        with :? OperationCanceledException -> ()
+        for z in 0..d-1 do
+            check (planes[z].RefCount.Value = 1) "Unbalanced window references"
+            check ((Chunk.span planes[z]).ToArray() = input[z*n..(z+1)*n-1]) "Modified input"
+    finally
+        Array.iter Chunk.decRef planes
+        Chunk.decRef dst
+
+// Unpooled arrays let a GC detect leaked pins independently of pool ownership.
+let pinLifetime () =
+    let storage = Array.zeroCreate<byte> 4
+    let dst = [|0.f|]
+    let table = [|Plane(0UL, storage, 4)|]
+    let call z = Native.ConvolvePlaneInto(1UL,1UL,1UL,z,ReadOnlySpan<Plane>(table),1UL,1UL,1UL,ReadOnlySpan<float32>([|1.f|]),dst.AsSpan())
+    call 0UL
+    rejects (fun () -> call 1UL)
+    WeakReference(storage)
+
+Chunk.ChunkStats.reset()
+threshold ()
+if expectNative then
+    convolution ()
+    let owner = pinLifetime ()
+    GC.Collect()
+    GC.WaitForPendingFinalizers()
+    GC.Collect()
+    check (not owner.IsAlive) "Pinned input leaked"
+let stats = Chunk.ChunkStats.snapshot()
+check (stats.Live = 0L && stats.LiveBytes = 0L && stats.Created = stats.Released) "Pool leak"
+printfn "F# checks passed, native=%b, %s" Native.IsAvailable (Chunk.ChunkStats.format stats)

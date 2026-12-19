@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<linker>
+  <assembly fullname="StackBench">
+    <resource name="FSharpSignatureData.StackBench" action="remove"></resource>
+    <resource name="FSharpSignatureCompressedData.StackBench" action="remove"></resource>
+    <resource name="FSharpSignatureDataB.StackBench" action="remove"></resource>
+    <resource name="FSharpSignatureCompressedDataB.StackBench" action="remove"></resource>
+    <resource name="FSharpOptimizationData.StackBench" action="remove"></resource>
+    <resource name="FSharpOptimizationCompressedData.StackBench" action="remove"></resource>
+    <resource name="FSharpOptimizationDataB.StackBench" action="remove"></resource>
+    <resource name="FSharpOptimizationCompressedDataB.StackBench" action="remove"></resource>
+    <resource name="FSharpOptimizationInfo.StackBench" action="remove"></resource>
+    <resource name="FSharpSignatureInfo.StackBench" action="remove"></resource>
+  </assembly>
+</linker>

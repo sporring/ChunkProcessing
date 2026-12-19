@@ -11,6 +11,8 @@ A specification defines what to preserve. A reference driver records what a part
 | [Sequential raw I/O](operations/raw-stream.md) | Headerless Float32 ZYX | [File benchmarks](../benchmarks/CONVOLUTION.md) | Benchmark hosts only | Verify short reads, write failures and offset arithmetic before public use |
 | [Separable 3D Gaussian](operations/gaussian-3d.md) | Three 1D passes, isotropic or anisotropic | StackProcessing and qim3d, separate expected results | Planned | Verify bounded intermediates and client-specific pass order |
 
+See the [binding contract](bindings.md) and [local checks](../bindings/README.md) for the subset tested across language boundaries.
+
 Run the [reference scripts](../reference/README.md) only to refresh evidence. Keep lower-level checks alongside their public operation when they distinguish plausible implementations. The anchors here are the signed morphology line and its halo, convolution orientation and conversion, normalized Gaussian taps and the rounded intermediate passes. All neighborhood operations share the [borrowed window contract](../DESIGN.md#one-operation-on-a-chunk-or-a-list).
 
 ## Family specifications

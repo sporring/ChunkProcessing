@@ -50,6 +50,8 @@ The runner supplies synthetic, separate input and output paths. The low-level be
 
 ## Asymmetric kernel sweep
 
+See the [binding measurements](BINDINGS.md) for running the same Rust kernel from F# and NumPy.
+
 The [kernel size study](SWEEP.md) uses the same builds, worker settings and ten calls per process. The default runs Rust alone with a 64 × 96 × 128 ZYX input and cubic kernels of side 3, 5, 7 and 11. Supply `--kernels 3 7` to select a subset. Run each command separately to avoid contention.
 
 ```sh

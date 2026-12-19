@@ -13,7 +13,7 @@ At level 256, the samples 255, 256 and 257 produce respectively 0, 1, 1 in Stack
 
 ## Region and memory contract
 
-For each output interval read only the matching input interval. No halo, reduction or shared mutable state is needed. The Rust prototype takes a borrowed slice of UInt16 values, an explicit comparison mode and a caller-owned mutable byte slice. It writes one 0 or 1 per sample, performs no allocation and requires no scratch buffer. The future Python adapter is responsible for a valid Boolean destination.
+For each output interval read only the matching input interval. No halo, reduction or shared mutable state is needed. The Rust prototype takes a borrowed slice of UInt16 values, an explicit comparison mode and a caller-owned mutable byte slice. It writes one 0 or 1 per sample, performs no allocation and requires no scratch buffer. The [private Python adapter](../../bindings/README.md) validates and lends the Boolean destination directly.
 
 An empty input and empty output succeed. Unequal lengths return `LengthMismatch` before any write. The safe Rust signature excludes aliasing. Future bindings must check the actual memory ranges before constructing slices. Fractional levels, out-of-range levels, non-dense views and other types remain outside this prototype.
 

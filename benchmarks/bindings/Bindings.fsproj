@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../../stackProcessing/src/Chunk/Chunk.fs" Link="Chunk.fs" />
+    <Compile Include="Program.fs" />
+    <ProjectReference Include="../../bindings/dotnet/ChunkProcessing.csproj" />
+    <None Include="$(NativeLib)" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

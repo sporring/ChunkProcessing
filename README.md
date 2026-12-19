@@ -2,7 +2,7 @@
 
 *Scalable multidimensional image processing beyond RAM.*
 
-The [design](DESIGN.md) describes the intended library. The current Rust crate provides dense UInt16 thresholding, [Float32 convolution](spec/operations/convolution-3d.md) and separable [binary erosion and dilation](spec/operations/binary-morphology.md) on borrowed UInt8 planes. Neither upstream library has been modified. There are no production bindings yet.
+The [design](DESIGN.md) describes the intended library. The current Rust crate provides dense UInt16 thresholding, [Float32 convolution](spec/operations/convolution-3d.md) and separable [binary erosion and dilation](spec/operations/binary-morphology.md) on borrowed UInt8 planes. The [experimental .NET and Python bindings](bindings/README.md) exercise two kernels through the same native library. Neither client selects them by default.
 
 ## Run the tests
 
@@ -28,6 +28,7 @@ The [CPU comparison](benchmarks/RESULTS.md) covers threshold and binary morpholo
 | [tests/fixtures/](tests/fixtures/) | Small, reviewed inputs and expected results shared by the applicable languages |
 | [crates/chunkprocessing/src/](crates/chunkprocessing/src/lib.rs) | Portable Rust implementation |
 | [crates/chunkprocessing/tests/](crates/chunkprocessing/tests/) | Rust conformance tests that consume the shared cases |
+| [bindings/](bindings/README.md) | P/Invoke and NumPy probes using the [private C ABI](spec/bindings.md) |
 | [benchmarks/](benchmarks/README.md) | Opt-in CPU drivers, measurement protocol, raw samples and comparisons |
 | `.github/workflows/` (planned) | Rust tests on Linux, macOS and Windows |
 
@@ -36,8 +37,8 @@ The [CPU comparison](benchmarks/RESULTS.md) covers threshold and binary morpholo
 | When | Add | Boundary |
 |---|---|---|
 | The first neighborhood operation | `crates/chunkprocessing/src/{view,region}.rs` | Describe borrowed strided blocks, global coordinates, valid output and halo requirements. |
-| The first .NET call | `crates/chunkprocessing-ffi/`, `bindings/dotnet/` | Versioned C ABI, header, .NET wrapper, pin lifetime tests and NuGet packaging. Keep F# scheduling and stage composition in StackProcessing. |
-| The first Python call | `bindings/python/` | PyO3 extension, NumPy exchange and Python package tests. Keep the public functions, dispatch and fallback in qim3d. |
+| .NET packaging | `crates/chunkprocessing-ffi/`, `bindings/dotnet/` | Versioned C ABI, header, .NET wrapper, pin lifetime tests and NuGet packaging. Keep F# scheduling and stage composition in StackProcessing. |
+| Python packaging | `bindings/python/` | PyO3 extension, NumPy exchange and Python package tests. Keep the public functions, dispatch and fallback in qim3d. |
 | The first storage dependency | `crates/chunkprocessing-io/` | Bounded region readers and writers. The core can still run on borrowed buffers without codecs. |
 | The first competing implementation | `backends/cpp/`, `backends/futhark/` | Isolate native builds. Verify that every enabled backend passes the same tests. |
 
