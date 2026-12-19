@@ -6,7 +6,9 @@ The [inventory](INVENTORY.md) maps current operations. The [review](REVIEW.md) r
 
 The [separable binary erosion and dilation prototype](../spec/operations/binary-morphology.md) uses the StackProcessing line sequence. Test the F# wrapper with overlapping windows for each pass before enabling it. For radii 1, 3 and 5, measure the complete chain against the existing F# implementation. Include peak live intermediate planes, copied bytes, throughput and cleanup after cancellation. Reuse the reviewed fixtures for routine checks.
 
-## Next integration milestone
+## Borrowed window milestone
+
+The [function contract](../spec/windows.md) now has CPU implementations and tests for dense, slab and grid windows. The [adapter probes](../bindings/README.md) include maximum. The [local measurements](../benchmarks/WINDOWS.md) cover slab convolution and maximum. The following acceptance criteria remain useful for each host. Next, exercise a bounded source-to-sink path with real pool lifetimes, partial final batches and cancellation. Measure retained capacity and throughput before changing client defaults.
 
 **Implement the [centered UInt16 neighborhood maximum](../spec/operations/maximum.md) on dense views and [borrowed halo windows](../DESIGN.md#borrowed-halo-windows).** This exercises axis interpretation, halos, seams, memory traffic and destination ownership with exact arithmetic. Keep the existing threshold example as the simplest check of both clients. Separate later integration and distribution work from this first change.
 

@@ -1,15 +1,17 @@
 # Operation specifications
 
+See the [function signatures, calling examples and validation rules](windows.md) for the current Rust subset.
+
 A specification defines what to preserve. A reference driver records what a particular client does. A test compares an implementation with reviewed expectations. Differences between clients are valid when a wrapper can select the right convention explicitly.
 
 | Operation | Scope | Upstream evidence | Implementation | Next check |
 |---|---|---|---|---|
-| [Threshold](operations/threshold.md) | UInt16 input, integral threshold in range, dense slices | F# chunk kernel and qim3d 1.7.0 | Rust CPU prototype | Test zero-copy output through each binding |
+| [Threshold](operations/threshold.md) | UInt16 input, integral threshold in range, slices and windows | F# chunk kernel and qim3d 1.7.0 | Rust and private adapters | Test installed builds |
 | [Binary erosion and dilation](operations/binary-morphology.md) | 3D UInt8 masks, radii 0–32 | StackProcessing zonohedral line passes | Rust plan and borrowed plane kernel | Measure live intermediate planes and throughput in the F# wrapper |
-| [Neighborhood maximum](operations/maximum.md) | 3 × 3 × 3 UInt16, spatial axes | qim3d function and class, hand cases | Planned | Test the same output across dense, singleton and split windows in Rust |
-| [3D convolution](operations/convolution-3d.md) | Odd Float32 kernel on UInt16 or Float32 | StackProcessing public stages and independent SciPy correlation | Rust Float32 plane prototype | Add UInt16 rounding and saturation |
+| [Neighborhood maximum](operations/maximum.md) | UInt16, selected axes in ranks 1–4 | qim3d function and class, hand cases | Rust windows and private 3D adapters | Validate host dispatch and fallback in real pipelines |
+| [3D convolution](operations/convolution-3d.md) | Odd Float32 kernel on UInt16 or Float32 | StackProcessing public stages and independent SciPy correlation | Rust Float32 planes and windows | Add UInt16 rounding and saturation |
 | [Sequential raw I/O](operations/raw-stream.md) | Headerless Float32 ZYX | [File benchmarks](../benchmarks/CONVOLUTION.md) | Benchmark hosts only | Verify short reads, write failures and offset arithmetic before public use |
-| [Separable 3D Gaussian](operations/gaussian-3d.md) | Three 1D passes, isotropic or anisotropic | StackProcessing and qim3d, separate expected results | Planned | Verify bounded intermediates and client-specific pass order |
+| [Separable 3D Gaussian](operations/gaussian-3d.md) | Three 1D passes, isotropic or anisotropic | StackProcessing and qim3d, separate expected results | Rust full XY output with caller scratch | Check coefficients and rounding on each target before adapter dispatch |
 
 See the [binding contract](bindings.md) and [local checks](../bindings/README.md) for the subset tested across language boundaries.
 

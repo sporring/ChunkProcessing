@@ -10,7 +10,7 @@ import numpy as np
 
 from run import VOLUME_CASES, command, run
 
-ADAPTERS = ("dotnet-abi", "python-abi")
+RESIDENT_ONLY = ("dotnet-abi", "python-abi", "rust-window")
 
 
 def reference(values, weights):
@@ -33,7 +33,7 @@ def main():
     parser.add_argument("build", type=Path)
     parser.add_argument("--shape", nargs=3, type=int, default=(64, 96, 128), metavar=("Z", "Y", "X"))
     parser.add_argument("--kernels", nargs="+", type=int, choices=(3, 5, 7, 11), default=(3, 5, 7, 11))
-    parser.add_argument("--backends", nargs="+", choices=[*VOLUME_CASES, *ADAPTERS], default=["rust"])
+    parser.add_argument("--backends", nargs="+", choices=[*VOLUME_CASES, *RESIDENT_ONLY], default=["rust"])
     parser.add_argument("--io", action="store_true", help="Include read and write in the timer")
     parser.add_argument("--staged", action="store_true", help="Also measure Rust with copied windows")
     args = parser.parse_args()
@@ -41,8 +41,8 @@ def main():
         parser.error("Use a little-endian host and positive dimensions")
     if args.staged and "rust" not in args.backends:
         parser.error("--staged requires Rust")
-    if args.io and set(args.backends).intersection(ADAPTERS):
-        parser.error("Adapter comparisons use resident data")
+    if args.io and set(args.backends).intersection(RESIDENT_ONLY):
+        parser.error("Window and adapter comparisons use resident data")
     build = args.build.resolve()
     d, h, w = args.shape
     operation = "convolve-io" if args.io else "convolve"
@@ -68,7 +68,9 @@ def main():
                     cases.append(operation + "-staged")
                 for case in cases:
                     params = [case, str(d), src, dst, str(h), str(w), str(k), taps]
-                    if backend == "dotnet-abi":
+                    if backend == "rust-window":
+                        cmd = command("rust", ["convolve-window", *params[1:]], build)
+                    elif backend == "dotnet-abi":
                         cmd = ["dotnet", build / "dotnet/bin/Bindings/release/Bindings.dll", *params]
                     elif backend == "python-abi":
                         cmd = [sys.executable, "-B", "bindings/python_abi.py", *params]

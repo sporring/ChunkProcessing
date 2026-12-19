@@ -1,6 +1,6 @@
 # 3D convolution
 
-**Status** — Reference tested. The [Rust prototype](../../crates/chunkprocessing/src/convolution.rs) implements Float32 planes. UInt16 conversion remains specified for a later port. No new Python API.
+**Status** — Reference tested. The [Rust prototype](../../crates/chunkprocessing/src/convolution.rs) implements Float32 planes and [borrowed windows](../windows.md). UInt16 conversion remains specified for a later port. No new Python API.
 
 ## Client behavior
 

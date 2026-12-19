@@ -1,6 +1,6 @@
 # Separable 3D Gaussian smoothing
 
-**Status** — Reference tested. Proposed initial scope is three one-dimensional convolutions on finite scalar UInt16 or Float32 volumes. Preserve the client’s choice of axes, support, boundary and intermediate type. Use the same input and output dtype in this subset.
+**Status** — Reference tested. The [Rust implementation](../windows.md#operation-signatures) uses three one-dimensional convolutions on finite scalar UInt16 or Float32 volumes. Preserve the client’s choice of axes, support, boundary and intermediate type. Use the same input and output dtype in this subset.
 
 ## Client behavior
 
@@ -30,8 +30,12 @@ Use dense X-contiguous native-endian views or separate borrowed XY planes. Start
 
 For a serial StackProcessing stream of full planes, transform one borrowed source plane along X into a temporary plane, then Y into a rolling window. Z consumes up to 2rZ + 1 such XY results for each destination. Recycle the oldest plane after its last read. A serial Z-first stream instead retains up to 2rZ + 1 source planes, writes Z and Y into two successive temporary planes and writes X to the destination. Both schedules need only the three weight vectors, bounded descriptors and these live planes. No full-volume temporaries or copied halos are required. The host must also count concurrency, outstanding consumers and owner capacity.
 
-For later [grid execution](../../DESIGN.md#multidimensional-chunk-neighborhoods), compute the intermediate boxes before selecting cells. For X → Y → Z, the XY result needs the Z halo, the X result needs both Y and Z halos, and the original input needs all three. Each pass reads its own neighbors across cell boundaries. Reverse the dependency calculation for the other client's order.
+For future partial XY output on [grids](../../DESIGN.md#multidimensional-chunk-neighborhoods), compute the intermediate boxes before selecting cells. For X → Y → Z, the XY result needs the Z halo, the X result needs both Y and Z halos, and the original input needs all three. Each pass reads its own neighbors across cell boundaries. Reverse the dependency calculation for the other client's order.
 
 ## Evidence
+
+The [singleton cases](../../tests/fixtures/gaussian-singletons.json) record qim3d 1.7.0 with NumPy 2.5.5 and SciPy 1.18.1 on macOS arm64. Each row gives the three-pass results for independent UInt16 voxels 1, 7, 255 and 65535 at the indicated sigma. At 2.1 the last input becomes 65533. At 3 the third becomes 254. The [reference driver](../../reference/qim3d/filters.py) checks these through the original function.
+
+On this build, symmetric one-dimensional correlation probes agree with adding the center term first and then pairs from the outside inward. At radius 10 and above, complete groups of eight pairs use separately rounded products. Remaining pairs use fused multiply-add. The Rust prototype models that observation and pairwise coefficient normalization. Results close to integer truncation boundaries can depend on the platform math library and SciPy build. Repeat this evidence before enabling a Python Gaussian route.
 
 The [fixtures](../../tests/fixtures/gaussian-3d.json) use a default UInt16 case and an anisotropic Float32 case with explicit radii. The first voxel in the default case is 5 in StackProcessing and 11 in qim3d. The [F# checks](../../reference/stackprocessing/filters.fsx) pin normalized taps, UInt16 X and XY checkpoints, the composed separable stage and both public Gaussian forms. The [Python checks](../../reference/qim3d/filters.py) verify the function, class, output identity, explicit 1D composition and slab results. Keep the checks on intermediate values for diagnosing pass order and rounding. Storage and scheduler internals remain implementation choices.

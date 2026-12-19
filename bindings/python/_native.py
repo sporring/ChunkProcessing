@@ -23,6 +23,9 @@ def load(path):
         lib.cp_v1_threshold.restype = c.c_int32
         lib.cp_v1_convolve.argtypes = [u, u, u, u, c.POINTER(_Plane), u, u, u, u, p, u, p, u]
         lib.cp_v1_convolve.restype = c.c_int32
+        if hasattr(lib, "cp_v1_maximum_u16"):
+            lib.cp_v1_maximum_u16.argtypes = [u, u, u, u, c.POINTER(_Plane), u, p, u]
+            lib.cp_v1_maximum_u16.restype = c.c_int32
         return lib
     except (OSError, AttributeError):
         return None
@@ -52,6 +55,30 @@ def threshold(lib, x, level, out=None):
         raise ValueError("Need a matching writable contiguous bool destination")
     _check(lib.cp_v1_threshold(x.ctypes.data, x.size, level, 0, out.ctypes.data, out.size))
     return out
+
+
+def maximum(lib, volume, size, *, output=None):
+    """Private centered size-three UInt16 path. The caller handles fallback."""
+    if (not hasattr(lib, "cp_v1_maximum_u16") or type(size) is not int or size != 3
+            or not _dense(volume, np.uint16) or volume.ndim != 3 or not volume.size):
+        return NotImplemented
+    if output is None:
+        output = np.empty_like(volume)
+    if (not _dense(output, np.uint16) or output.shape != volume.shape
+            or not output.flags.writeable or np.shares_memory(volume, output)):
+        raise ValueError("Need a matching disjoint writable contiguous uint16 destination")
+    depth, height, width = volume.shape
+    area = height * width
+    stride = area * volume.itemsize
+    src, dst = volume.ctypes.data, output.ctypes.data
+    table = (_Plane * 3)()
+    for z in range(depth):
+        neighbors = range(max(0, z - 1), min(depth, z + 2))
+        for i, index in enumerate(neighbors):
+            table[i] = _Plane(src + index * stride, area, index)
+        _check(lib.cp_v1_maximum_u16(depth, height, width, z, table, len(neighbors),
+                                   dst + z * stride, area))
+    return output
 
 
 def convolve_plane_into(lib, depth, z, window, weights, out):

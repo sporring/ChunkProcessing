@@ -2,7 +2,7 @@
 
 *Scalable multidimensional image processing beyond RAM.*
 
-The [design](DESIGN.md) describes the intended library. The current Rust crate provides dense UInt16 thresholding, [Float32 convolution](spec/operations/convolution-3d.md) and separable [binary erosion and dilation](spec/operations/binary-morphology.md) on borrowed UInt8 planes. The [experimental .NET and Python bindings](bindings/README.md) exercise two kernels through the same native library. Neither client selects them by default.
+The [design](DESIGN.md) describes the intended library. The [Rust window API](spec/windows.md) supports UInt16 threshold and neighborhood maximum, Float32 3D convolution and separable Gaussian on UInt16 and Float32. It borrows dense images, ordered slabs or a local grid of subvolumes. The [binary erosion and dilation](spec/operations/binary-morphology.md) prototype borrows UInt8 planes. The private [.NET and Python adapters](bindings/README.md) exercise threshold, maximum and convolution. Both clients retain their original defaults.
 
 ## Run the tests
 
@@ -16,7 +16,7 @@ The [threshold tests](spec/operations/threshold.md) exercise both comparison mod
 
 ## Benchmarks
 
-The [CPU comparison](benchmarks/RESULTS.md) covers threshold and binary morphology against StackProcessing, qim3d, native ITK, MATLAB and NumPy/SciPy. It includes first-call and warmed timings, peak process memory and the cost of copying Z windows. The [convolution comparison](benchmarks/CONVOLUTION.md) separates memory-only, raw copy and read → convolve → write costs. The [asymmetric kernel sweep](benchmarks/SWEEP.md) tests fractional samples on non-cubic volumes with kernels from 3³ to 11³. Use the [standalone runner](benchmarks/README.md) to repeat only the Rust cases.
+The [CPU comparison](benchmarks/RESULTS.md) covers threshold and binary morphology against StackProcessing, qim3d, native ITK, MATLAB and NumPy/SciPy. It includes first-call and warmed timings, peak process memory and the cost of copying Z windows. The [convolution comparison](benchmarks/CONVOLUTION.md) separates memory-only, raw copy and read → convolve → write costs. The [asymmetric kernel sweep](benchmarks/SWEEP.md) tests fractional samples on non-cubic volumes with kernels from 3³ to 11³. The [window benchmark](benchmarks/WINDOWS.md) compares both convolution interfaces and measures host worker scaling for maximum. Use the [standalone runner](benchmarks/README.md) to repeat only the Rust cases.
 
 ## Where changes belong
 
@@ -30,13 +30,13 @@ The [CPU comparison](benchmarks/RESULTS.md) covers threshold and binary morpholo
 | [crates/chunkprocessing/tests/](crates/chunkprocessing/tests/) | Rust conformance tests that consume the shared cases |
 | [bindings/](bindings/README.md) | P/Invoke and NumPy probes using the [private C ABI](spec/bindings.md) |
 | [benchmarks/](benchmarks/README.md) | Opt-in CPU drivers, measurement protocol, raw samples and comparisons |
-| `.github/workflows/` (planned) | Rust tests on Linux, macOS and Windows |
+| [Rust CI](.github/workflows/rust.yml) | Rust tests on Linux, macOS and Windows |
 
 ## Add directories as they earn a place
 
 | When | Add | Boundary |
 |---|---|---|
-| The first neighborhood operation | `crates/chunkprocessing/src/{view,region}.rs` | Describe borrowed strided blocks, global coordinates, valid output and halo requirements. |
+| Additional layout support | [Views and windows](spec/windows.md) | Extend only for a named client operation with address and seam tests. |
 | .NET packaging | `crates/chunkprocessing-ffi/`, `bindings/dotnet/` | Versioned C ABI, header, .NET wrapper, pin lifetime tests and NuGet packaging. Keep F# scheduling and stage composition in StackProcessing. |
 | Python packaging | `bindings/python/` | PyO3 extension, NumPy exchange and Python package tests. Keep the public functions, dispatch and fallback in qim3d. |
 | The first storage dependency | `crates/chunkprocessing-io/` | Bounded region readers and writers. The core can still run on borrowed buffers without codecs. |

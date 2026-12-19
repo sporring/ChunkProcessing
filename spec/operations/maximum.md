@@ -1,6 +1,6 @@
 # Neighborhood maximum
 
-**Status** — Reference tested for qim3d. Proposed first integration case for Rust and the two bindings. Restrict the initial fast path to a centered 3 × 3 × 3 maximum on scalar UInt16 volumes.
+**Status** — Reference tested for qim3d. The [Rust window API](../windows.md) supports ranks 1–4. The two private adapters exercise a centered 3 × 3 × 3 maximum on scalar UInt16 volumes.
 
 ## Client behavior
 
@@ -12,11 +12,11 @@ StackProcessing has no corresponding public neighborhood maximum at [291d7e5](ht
 
 Return the largest sample within one step on every active axis, including the center. Preserve shape and dtype exactly. Use half-sample reflection at physical boundaries. At radius one reflection repeats the edge value. A singleton axis maps to itself. For [1,4,2,9,3] the result is [4,4,9,9,9]. A split after the third sample must still expose the 9 to its left neighbor.
 
-Fixtures are native-endian UInt16, dense ZYX with X contiguous. The proposed rank 1–4 generalization selects axes explicitly. A scalar size of 3 in qim3d acts on *all* axes. For TZYX, a spatial-only maximum needs size (1,3,3,3). Preserve that distinction.
+Fixtures are native-endian UInt16, dense ZYX with X contiguous. The Rust rank 1–4 generalization selects axes explicitly. A scalar size of 3 in qim3d acts on *all* axes. For TZYX, a spatial-only maximum needs size (1,3,3,3). Preserve that distinction.
 
 ## Region and memory contract
 
-Expand each active axis of the output by one on each side, clipped to the physical domain. Start with dense views and slabs. B consecutive full output planes need at most B + 2 input planes. Later accept a [local grid of borrowed subvolumes](../../DESIGN.md#multidimensional-chunk-neighborhoods) covering the same box. Use a single pass with constant index state, no heap scratch and direct writes to disjoint caller storage. Reject absent internal neighbors, overflow, invalid axes, incompatible sizes and overlap before writing. Retain owners until the last read. Return the supplied compatible Python output by identity.
+Expand each active axis of the output by one on each side, clipped to the physical domain. Start with dense views and slabs. B consecutive full output planes need at most B + 2 input planes. Also accept a [local grid of borrowed subvolumes](../../DESIGN.md#multidimensional-chunk-neighborhoods) covering the same box. Use a single pass with constant index state, no heap scratch and direct writes to disjoint caller storage. Reject absent internal neighbors, overflow, invalid axes, incompatible sizes and overlap before writing. Retain owners until the last read. Return the supplied compatible Python output by identity.
 
 ## Grid example
 

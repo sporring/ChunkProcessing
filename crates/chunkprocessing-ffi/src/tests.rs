@@ -1,6 +1,39 @@
 use super::*;
 
 #[test]
+fn maximum_checks_every_plane_and_clips_at_large_depth() {
+    let mut a = [3u16, 5];
+    let b = [0u16, 7];
+    let mut dst = [99u16; 2];
+    let z = u64::MAX - 1;
+    let mut planes = [
+        Plane {
+            data: a.as_ptr(),
+            len: 2,
+            z: z - 1,
+        },
+        Plane {
+            data: b.as_ptr(),
+            len: 2,
+            z,
+        },
+    ];
+    let call = |table, out| unsafe { cp_v1_maximum_u16(u64::MAX, 1, 2, z, table, 2, out, 2) };
+    assert_eq!(call(planes.as_ptr(), a.as_mut_ptr()), OVERLAP);
+    let table = planes.as_mut_ptr();
+    assert_eq!(call(table, table.cast()), OVERLAP);
+    planes[1].len = 1;
+    assert_eq!(call(planes.as_ptr(), dst.as_mut_ptr()), INVALID);
+    planes[1].len = 2;
+    planes[1].z -= 1;
+    assert_eq!(call(planes.as_ptr(), dst.as_mut_ptr()), INVALID);
+    assert_eq!(dst, [99; 2]);
+    planes[1].z = z;
+    assert_eq!(call(planes.as_ptr(), dst.as_mut_ptr()), OK);
+    assert_eq!(dst, [7; 2]);
+}
+
+#[test]
 fn rejects_bad_ranges_without_writes() {
     let mut data = [1u16, 2, 3];
     let input = data.as_ptr();

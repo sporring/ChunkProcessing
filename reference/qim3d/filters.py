@@ -97,6 +97,12 @@ class FilterTests(unittest.TestCase):
                         axis, radius=radius[axis], block=2,
                     )
 
+    def test_gaussian_singletons(self):
+        for case in cases("gaussian-singletons"):
+            for value, expected in zip([1, 7, 255, 65535], case["expected"], strict=True):
+                source = np.full((1, 1, 1), value, dtype=np.uint16)
+                check(filters.gaussian(source, sigma=case["sigma"]), np.full_like(source, expected))
+
     def test_gaussian_seam(self):
         # A radius-one impulse straddles the boundary between two three-plane slabs.
         source = np.zeros((7, 1, 1), dtype=np.float32)

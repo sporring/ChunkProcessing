@@ -1,0 +1,123 @@
+//! A typed slice is the entire borrow. Layout bounds the reachable samples.
+use crate::region::Result;
+use crate::{ImageError, Region};
+
+#[derive(Clone, Copy, Debug)]
+struct Layout<const D: usize> {
+    region: Region<D>,
+    strides: [usize; D],
+}
+
+impl<const D: usize> Layout<D> {
+    fn new(extents: [u64; D], strides: Option<[usize; D]>, len: usize) -> Result<Self> {
+        let region = Region::new([0; D], extents)?;
+        let mut pitch = [0; D];
+        let mut span = 1usize;
+        for i in (0..D).rev() {
+            let stride = strides.map_or(span, |s| s[i]);
+            if stride < span || (i == D - 1 && stride != 1) {
+                return Err(ImageError::Layout);
+            }
+            let steps = usize::try_from(extents[i] - 1).map_err(|_| ImageError::Overflow)?;
+            span = steps
+                .checked_mul(stride)
+                .and_then(|v| span.checked_add(v))
+                .ok_or(ImageError::Overflow)?;
+            pitch[i] = stride;
+        }
+        if span > len {
+            return Err(ImageError::Buffer);
+        }
+        Ok(Self {
+            region,
+            strides: pitch,
+        })
+    }
+
+    // Only called with a point inside the validated region.
+    fn range(self, point: [u64; D]) -> std::ops::Range<usize> {
+        let offset: usize = (0..D)
+            .map(|i| (point[i] - self.region.start[i]) as usize * self.strides[i])
+            .sum();
+        offset..offset + (self.region.end[D - 1] - point[D - 1]) as usize
+    }
+}
+
+/// Immutable pitched or contiguous samples. Strides are measured in elements.
+#[derive(Clone, Copy, Debug)]
+pub struct ImageView<'a, T, const D: usize> {
+    data: &'a [T],
+    layout: Layout<D>,
+}
+
+/// Exclusive output with padding and unused capacity excluded from writes.
+#[derive(Debug)]
+pub struct ImageViewMut<'a, T, const D: usize> {
+    data: &'a mut [T],
+    layout: Layout<D>,
+}
+
+macro_rules! constructors {
+    ($slice:ty) => {
+        pub fn new(data: $slice, extents: [u64; D]) -> Result<Self> {
+            Ok(Self {
+                layout: Layout::new(extents, None, data.len())?,
+                data,
+            })
+        }
+        pub fn strided(data: $slice, extents: [u64; D], strides: [usize; D]) -> Result<Self> {
+            Ok(Self {
+                layout: Layout::new(extents, Some(strides), data.len())?,
+                data,
+            })
+        }
+        /// Relocate in the logical domain without moving the data pointer.
+        pub fn at(mut self, origin: [u64; D]) -> Result<Self> {
+            self.layout.region = Region::new(origin, self.region().shape().extents())?;
+            Ok(self)
+        }
+        pub fn region(&self) -> Region<D> {
+            self.layout.region
+        }
+    };
+}
+impl<'a, T, const D: usize> ImageView<'a, T, D> {
+    constructors!(&'a [T]);
+    pub(crate) fn row(&self, p: [u64; D]) -> &'a [T] {
+        &self.data[self.layout.range(p)]
+    }
+}
+impl<'a, T, const D: usize> ImageViewMut<'a, T, D> {
+    constructors!(&'a mut [T]);
+    pub(crate) fn row_mut(&mut self, p: [u64; D]) -> &mut [T] {
+        &mut self.data[self.layout.range(p)]
+    }
+}
+
+impl Layout<3> {
+    fn dense_len(self) -> Option<usize> {
+        let [d, h, w] = self.region.shape().extents().map(|n| n as usize);
+        (self.strides == [h * w, w, 1]).then_some(d * h * w)
+    }
+}
+
+impl<'a, T> ImageView<'a, T, 3> {
+    pub(crate) fn dense_data(&self) -> Option<&'a [T]> {
+        Some(&self.data[..self.layout.dense_len()?])
+    }
+
+    // Called at [z,0,0] after full XY coverage has been checked.
+    pub(crate) fn plane(&self, z: u64, shape: [u64; 3]) -> Option<&'a [T]> {
+        if self.region().end()[1..] != shape[1..] || self.layout.strides[1] as u64 != shape[2] {
+            return None;
+        }
+        let offset = self.layout.range([z, 0, 0]).start;
+        Some(&self.data[offset..offset + shape[1] as usize * shape[2] as usize])
+    }
+}
+
+impl<T> ImageViewMut<'_, T, 3> {
+    pub(crate) fn dense_data_mut(&mut self) -> Option<&mut [T]> {
+        Some(&mut self.data[..self.layout.dense_len()?])
+    }
+}

@@ -181,6 +181,8 @@ Check products, offsets, address ranges, alignment, overlap, lifetime and write 
 
 #### One operation on a chunk or a list
 
+The [implemented Rust interface](spec/windows.md) stores global extent in the input window and the requested output box in the destination view. A single kernel call covers all three storage arrangements below. The CPU implementation resolves owners by row span, with a [shared plane loop](benchmarks/WINDOWS.md) for eligible convolution calls.
+
 **Proposed core contract.** A neighborhood operation takes a borrowed input window, the global image extent, the requested output box and a disjoint destination. The host chooses which owners to retain. The image core resolves reads across entries. No caller needs to construct a larger image to use the operation.
 
 | Input | Meaning | Execution |

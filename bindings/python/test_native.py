@@ -56,6 +56,26 @@ class TestNative(unittest.TestCase):
             cp.threshold(LIB, x, 3, x.view("?").ravel()[:6].reshape(x.shape))
         np.testing.assert_array_equal(x.ravel(), np.arange(6))
 
+    def test_maximum(self):
+        x = np.zeros((3, 5, 7), dtype=np.uint16)
+        x[1, 2, 3] = 65535
+        expected = np.zeros_like(x)
+        expected[:, 1:4, 2:5] = 65535
+        guard = np.full(x.size + 2, 55, dtype=x.dtype)
+        dst = guard[1:-1].reshape(x.shape)
+        self.assertIs(cp.maximum(LIB, x, 3, output=dst), dst)
+        np.testing.assert_array_equal(dst, expected, strict=True)
+        np.testing.assert_array_equal(cp.maximum(LIB, x, 3), expected, strict=True)
+        self.assertEqual(guard[[0, -1]].tolist(), [55, 55])
+        for lib, src, size in [(None, x, 3), (LIB, x, 5), (LIB, x.T, 3),
+                               (LIB, x.astype("f4"), 3), (LIB, x[None], 3)]:
+            self.assertIs(cp.maximum(lib, src, size), NotImplemented)
+        with self.assertRaises(ValueError):
+            cp.maximum(LIB, x, 3, output=x)
+        with self.assertRaises(ValueError):
+            cp.maximum(LIB, x, 3, output=dst[:, :, ::-1])
+        self.assertEqual(np.count_nonzero(x), 1)
+
     def test_split_and_dense(self):
         cases = json.loads((FIXTURES / "convolution-3d.json").read_text())
         case = next(c for c in cases if c["id"] == "asymmetric")

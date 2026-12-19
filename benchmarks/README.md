@@ -15,6 +15,16 @@ python -B benchmarks/summarize.py "$out/rust.csv"
 
 Use `--size 32` for a quick sanity check or `--size 512` for a larger run. The default is 256. The side must be a positive multiple of eight. Each trial uses a cube with X contiguous. The runner creates temporary raw inputs and independent expected volumes, invokes each backend in a fresh process, checks the complete final output and writes one CSV row per successful case. A mismatch stops the run. The parent holds whole test volumes and needs extra RAM and temporary disk space. Its memory is excluded from the child measurements.
 
+## Borrowed windows
+
+After building the benchmark workspace, use these commands for the [window comparison](WINDOWS.md). The convolution sweep accepts the same shape and kernel options as the original resident sweep. The standalone maximum host checks every output against a direct cube oracle and includes thread creation and joining.
+
+```sh
+python -B benchmarks/sweep.py "$out" --backends rust rust-window > "$out/windows.csv"
+python -B benchmarks/summarize.py "$out/windows.csv"
+"$out/rust/release/cp-maximum" > "$out/maximum.csv"
+```
+
 ## Refresh external measurements
 
 Only build the backends you intend to run. Use the same host, power policy, software versions and worker settings across comparisons. Avoid other CPU-intensive jobs. Build products and raw inputs stay outside both read-only client checkouts.

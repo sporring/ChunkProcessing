@@ -59,6 +59,35 @@ let threshold () =
     finally
         Chunk.decRef src
 
+let maximum () =
+    let rent z =
+        Chunk.create<uint16> (7UL,5UL,1UL)
+        |> Chunk.withIndex (0,0,z)
+        |> Chunk.withSourceDepth 3u
+    let inputs = Array.init 3 rent
+    let dst = rent 0
+    try
+        for p in inputs do (Chunk.span p).Clear()
+        (Chunk.span inputs[1])[17] <- 65535us
+        let table = inputs |> Array.mapi (fun z p -> Plane(uint64 z,p.Bytes,p.ByteLength))
+        let run z first count (output: Chunk.Chunk<uint16>) =
+            Native.MaximumPlaneInto(3UL,5UL,7UL,z,ReadOnlySpan<Plane>(table,first,count),Chunk.span output)
+        Array.fill dst.Bytes 0 dst.Bytes.Length 77uy
+        rejects (fun () -> run 1UL 0 2 dst)
+        rejects (fun () -> run 1UL 0 3 inputs[1])
+        check (dst.Bytes |> Array.forall ((=) 77uy)) "Maximum changed rejected destination"
+        for z in 0..2 do
+            let first = max 0 (z-1)
+            run (uint64 z) first (min 3 (z+2) - first) dst
+            for i in 0..34 do
+                let expected = if abs (i%7 - 3) <= 1 && abs (i/7 - 2) <= 1 then 65535us else 0us
+                check ((Chunk.span dst)[i] = expected) "Neighborhood maximum"
+            check (dst.Bytes[dst.ByteLength] = 77uy) "Maximum changed pooled tail"
+        check ((Chunk.span inputs[1])[17] = 65535us) "Maximum changed source"
+    finally
+        Array.iter Chunk.decRef inputs
+        Chunk.decRef dst
+
 let convolution () =
     let c = (fixture "convolution-3d.json").EnumerateArray()
             |> Seq.find (fun e -> e.GetProperty("id").GetString() = "asymmetric")
@@ -121,6 +150,7 @@ let pinLifetime () =
 Chunk.ChunkStats.reset()
 threshold ()
 if expectNative then
+    maximum ()
     convolution ()
     let owner = pinLifetime ()
     GC.Collect()

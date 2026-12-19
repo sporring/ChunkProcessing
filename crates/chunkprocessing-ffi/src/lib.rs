@@ -1,7 +1,10 @@
 //! Private, synchronous C boundary. No foreign owner survives a call here.
 #![deny(unsafe_op_in_unsafe_fn)]
 
-use chunkprocessing::{convolve_f32_plane_into, threshold_into, Comparison};
+use chunkprocessing::{
+    convolve_f32_plane_into, maximum_into, threshold_into, Comparison, ImageView, ImageViewMut,
+    Shape, Window,
+};
 use std::{mem::size_of, ops::Range, panic::catch_unwind, slice};
 
 #[cfg(test)]
@@ -14,8 +17,8 @@ const PANIC: i32 = 3;
 const MAX_PLANES: usize = 11;
 
 #[repr(C)]
-pub struct Plane {
-    data: *const f32,
+pub struct Plane<T = f32> {
+    data: *const T,
     len: u64,
     z: u64,
 }
@@ -23,6 +26,58 @@ pub struct Plane {
 #[no_mangle]
 pub extern "C" fn cp_v1_abi() -> u32 {
     1
+}
+
+/// # Safety
+/// Caller provides live, immutable plane descriptors and initialized samples.
+/// Output must remain writable and exclusive for the synchronous call.
+#[no_mangle]
+pub unsafe extern "C" fn cp_v1_maximum_u16(
+    depth: u64,
+    height: u64,
+    width: u64,
+    z: u64,
+    planes: *const Plane<u16>,
+    count: u64,
+    dst: *mut u16,
+    dst_len: u64,
+) -> i32 {
+    status(|| {
+        let shape = Shape::new([depth, height, width]).map_err(|_| INVALID)?;
+        if z >= depth || height.checked_mul(width) != Some(dst_len) {
+            return Err(INVALID);
+        }
+        let first = z.saturating_sub(1);
+        if count != z.saturating_add(2).min(depth) - first {
+            return Err(INVALID);
+        }
+        let n = size(dst_len)?;
+        let output = range(dst, n)?;
+        // SAFETY: the caller keeps the table and sample buffers live.
+        // read checks alignment and disjointness against the destination.
+        let table = unsafe { read(planes, size(count)?, &output)? };
+        let view = |i: usize| {
+            let p = &table[i];
+            if p.z != first + i as u64 || p.len != dst_len {
+                return Err(INVALID);
+            }
+            let data = unsafe { read(p.data, n, &output)? };
+            ImageView::new(data, [1, height, width])
+                .and_then(|v| v.at([p.z, 0, 0]))
+                .map_err(|_| INVALID)
+        };
+        let mut views = [view(0)?; 3];
+        for (i, v) in views[..table.len()].iter_mut().enumerate().skip(1) {
+            *v = view(i)?
+        }
+        let src = Window::slabs(shape, 0, &views[..table.len()]).map_err(|_| INVALID)?;
+        // SAFETY: output range is valid and disjoint from all inputs.
+        let out = unsafe { slice::from_raw_parts_mut(dst, n) };
+        let target = ImageViewMut::new(out, [1, height, width])
+            .and_then(|v| v.at([z, 0, 0]))
+            .map_err(|_| INVALID)?;
+        maximum_into(src, [true; 3], target).map_err(|_| INVALID)
+    })
 }
 
 fn size(n: u64) -> Result<usize, i32> {

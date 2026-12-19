@@ -8,6 +8,7 @@ import sys
 
 NAMES = {
     "rust": "ChunkProcessing",
+    "rust-window": "Rust window",
     "dotnet-abi": "F# / P/Invoke",
     "python-abi": "NumPy / ctypes",
     "stack": "StackProcessing",
@@ -38,7 +39,8 @@ def summarize(path):
                 raise ValueError(f"Inconsistent input or weights for {key}")
             # Floating-point results may differ across clients. Within one client
             # a change of buffering must preserve the exact output.
-            key += ("rust" if row["backend"] in ("dotnet-abi", "python-abi") else row["backend"],)
+            key += ("rust" if row["backend"] in ("dotnet-abi", "python-abi", "rust-window")
+                    else row["backend"],)
             case = f"{'×'.join(shape)} · {row['kernel']}³ · {case}"
         else:
             side = int(row["side"])

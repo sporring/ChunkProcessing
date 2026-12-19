@@ -12,3 +12,7 @@ chunkprocessing = { path = "../crates/chunkprocessing" }
 [[bin]]
 name = "cp-bench"
 path = "main.rs"
+
+[[bin]]
+name = "cp-maximum"
+path = "maximum.rs"

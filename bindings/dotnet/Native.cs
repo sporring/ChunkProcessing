@@ -23,6 +23,10 @@ public static unsafe class Native
     private static extern uint cp_v1_abi();
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_maximum_u16(ulong depth, ulong height, ulong width, ulong z,
+        PlaneDescriptor* planes, ulong count, ushort* output, ulong outputLength);
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     private static extern int cp_v1_threshold(ushort* input, ulong length, ushort level,
         byte inclusive, byte* output, ulong outputLength);
 
@@ -61,6 +65,47 @@ public static unsafe class Native
             Check(cp_v1_threshold(src, (ulong)input.Length, level, 1, dst, (ulong)output.Length));
     }
 
+    private static void Pin(ReadOnlySpan<Plane> planes, int elementSize, PlaneDescriptor* table,
+        Span<GCHandle> pins, ref int pinned)
+    {
+        for (int i = 0; i < planes.Length; ++i)
+        {
+            ref readonly Plane p = ref planes[i];
+            if (p.Storage is null || (uint)p.ByteLength > p.Storage.Length ||
+                p.ByteLength % elementSize != 0)
+                throw new ArgumentException("Invalid active byte length.");
+            pins[i] = GCHandle.Alloc(p.Storage, GCHandleType.Pinned);
+            ++pinned;
+            table[i] = new PlaneDescriptor {
+                Data = pins[i].AddrOfPinnedObject(),
+                Length = (ulong)(p.ByteLength / elementSize), Z = p.Z
+            };
+        }
+    }
+
+    public static void MaximumPlaneInto(ulong depth, ulong height, ulong width, ulong z,
+        ReadOnlySpan<Plane> planes, Span<ushort> output)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        if (planes.Length is < 1 or > 3)
+            throw new ArgumentOutOfRangeException(nameof(planes));
+
+        PlaneDescriptor* table = stackalloc PlaneDescriptor[planes.Length];
+        Span<GCHandle> pins = stackalloc GCHandle[planes.Length];
+        int pinned = 0;
+        try
+        {
+            Pin(planes, sizeof(ushort), table, pins, ref pinned);
+            fixed (ushort* dst = output)
+                Check(cp_v1_maximum_u16(depth, height, width, z, table, (ulong)planes.Length,
+                    dst, (ulong)output.Length));
+        }
+        finally
+        {
+            while (pinned > 0) pins[--pinned].Free();
+        }
+    }
+
     public static void ConvolvePlaneInto(ulong depth, ulong height, ulong width, ulong z,
         ReadOnlySpan<Plane> planes, ulong kz, ulong ky, ulong kx,
         ReadOnlySpan<float> weights, Span<float> output)
@@ -74,19 +119,7 @@ public static unsafe class Native
         int pinned = 0;
         try
         {
-            for (int i = 0; i < planes.Length; ++i)
-            {
-                ref readonly Plane p = ref planes[i];
-                if (p.Storage is null || (uint)p.ByteLength > p.Storage.Length ||
-                    p.ByteLength % sizeof(float) != 0)
-                    throw new ArgumentException("Invalid active byte length.");
-                pins[i] = GCHandle.Alloc(p.Storage, GCHandleType.Pinned);
-                ++pinned;
-                table[i] = new PlaneDescriptor {
-                    Data = pins[i].AddrOfPinnedObject(),
-                    Length = (ulong)(p.ByteLength / sizeof(float)), Z = p.Z
-                };
-            }
+            Pin(planes, sizeof(float), table, pins, ref pinned);
             fixed (float* taps = weights)
             fixed (float* dst = output)
                 Check(cp_v1_convolve(depth, height, width, z, table, (ulong)planes.Length,
