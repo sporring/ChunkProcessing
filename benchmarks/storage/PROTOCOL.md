@@ -1,0 +1,15 @@
+# Local storage benchmark contract
+
+Compare standalone storage operations under the same caller ownership policy. No changes to the computational library. Target 64-bit little-endian Linux, Windows and macOS. Require a native run to qualify any platform. Keep optional backends independently selectable and fail explicitly for unsupported configurations.
+
+Use scalar UInt16 and X-fastest data. Zarr v3 uses TCZYX with singleton T and C, regular chunks, little-endian bytes, default slash keys and a zero fill. Compare uncompressed, Blosc LZ4 level 5 byte shuffle and Zstd level 3. TIFF uses one grayscale file and one full-height strip per plane, uncompressed or Deflate. Benchmark full aligned storage units. Reject non-divisible shapes here. Partial edges, OME metadata and storage services require separate tests.
+
+Each worker accepts a fresh case directory, format, codec, Z Y X extents, Z Y X block extents and trial count. The harness prepares the input and destination metadata outside timing. Traverse blocks in ZYX order. Use one synchronous request at a time with codec concurrency capped where supported. Reuse an active caller buffer of exactly one block. Write a deterministic template with an index marker in the first eight bytes, little-endian, starting at 1. No arrays of all decoded blocks. Pin no managed memory outside a synchronous call.
+
+Measure full reads, writes into fresh paths and input-to-output copies through decoded memory. Include open, close and finalization. Exclude fixture creation, startup and validation. Report first call and warmed samples separately. Allow warm filesystem caches. Add no harness-wide durability barrier. Identify workers that synchronize individual files and compare their completion guarantees separately. Check all decoded bytes in a separate read pass and all written stores with the standard Python readers. Check the active buffer after each trial and verify every encoded block on readback. This detects persistent changes but cannot exclude temporary codec copies. Reject missing blocks, wrong metadata, errors and silent fallback. Report peak process memory separately from explicit buffer size. Keep per-language allocation counts distinct.
+
+## StackProcessing streaming controls
+
+Hold source, codec and call sequence constant. Compare otherwise identical direct Rust writes with and without a per-file sync, and otherwise identical .NET stores with a 1 MiB or disabled FileStream buffer. Run raw Zarr at 8 MiB total with 32 KiB and 256 KiB chunks and with 1 MiB and 4 MiB full-width slabs. Test Zstd to see the effect of smaller encoded payloads. Compare with the real local stores. No production changes. Treat data visibility after close and explicit file synchronization as different guarantees.
+
+StackProcessing adoption requires equivalent completion semantics and no streaming regression in the actual reader, pool, compute and writer pipeline. Measure slow sinks, backpressure, partial edges, errors and cancellation with the existing scheduler. Check cumulative allocations as well as peak live memory. Never hide latency with an unbounded queue. Keep qim3d decisions separate.

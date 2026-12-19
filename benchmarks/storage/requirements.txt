@@ -1,0 +1,6 @@
+numpy==2.5.5
+zarr==3.4.2
+numcodecs==0.17.1
+tifffile==2026.12.12
+imagecodecs==2026.11.11
+psutil==7.2.2

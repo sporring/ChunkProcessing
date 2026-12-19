@@ -1,0 +1,13 @@
+[package]
+name = "cp-storage-bench"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[workspace]
+
+[dependencies]
+zarrs = { version = "0.23.15", default-features = false, features = ["filesystem", "blosc", "zstd"] }
+tiff = { version = "0.11.3", default-features = false, features = ["deflate"] }
+bytemuck = "1.25"
+unsafe_cell_slice = "0.2.4"

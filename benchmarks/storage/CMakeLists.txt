@@ -1,0 +1,6 @@
+cmake_minimum_required(VERSION 3.16)
+project(cp_page LANGUAGES C)
+find_package(TIFF REQUIRED)
+add_library(cp_page SHARED page.c)
+target_link_libraries(cp_page PRIVATE TIFF::TIFF)
+set_target_properties(cp_page PROPERTIES WINDOWS_EXPORT_ALL_SYMBOLS ON)

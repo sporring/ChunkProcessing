@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="$(AssemblyDir)/ZarrNET.dll" />
+    <Reference Include="$(AssemblyDir)/BitMiracle.LibTiff.NET.dll" />
+    <Reference Include="$(AssemblyDir)/K4os.Compression.LZ4.dll" />
+    <Reference Include="$(AssemblyDir)/ZstdSharp.dll" />
+    <Reference Include="$(AssemblyDir)/AWSSDK.Core.dll" />
+    <Reference Include="$(AssemblyDir)/AWSSDK.S3.dll" />
+  </ItemGroup>
+</Project>

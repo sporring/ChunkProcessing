@@ -1,0 +1,46 @@
+name: Optional storage interoperability
+on: workflow_dispatch
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: >-
+          python -m pip install --only-binary=:all: -r benchmarks/storage/requirements.txt -r benchmarks/storage/optional.txt
+      - run: python -B -m unittest discover -s benchmarks/storage
+      - run: cargo build --manifest-path benchmarks/storage/rust/Cargo.toml --release --locked --target-dir build/rust
+      - name: Check native Rust and Python round trips
+        shell: pwsh
+        run: |
+          $env:CP_RUST = "build/rust/release/cp-storage-bench"
+          if ($IsWindows) { $env:CP_RUST += ".exe" }
+          python -B benchmarks/storage/run.py --out build/tmp --trials 1 --backends rust buffered synced python zarrs
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libtiff-dev
+      - if: runner.os == 'macOS'
+        run: brew list libtiff || brew install libtiff
+      - if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          vcpkg install tiff:x64-windows
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cmake -S benchmarks/storage -B build/c -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake" -A x64
+      - if: runner.os != 'Windows'
+        run: cmake -S benchmarks/storage -B build/c -DCMAKE_BUILD_TYPE=Release
+      - run: cmake --build build/c --config Release
+      - name: Check libtiff round trips
+        shell: pwsh
+        run: |
+          $env:CP_LIBTIFF = if ($IsWindows) { "build/c/Release/cp_page.dll" } elseif ($IsMacOS) { "build/c/libcp_page.dylib" } else { "build/c/libcp_page.so" }
+          python -B benchmarks/storage/run.py --out build/tmp --trials 1 --backends libtiff
