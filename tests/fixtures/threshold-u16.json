@@ -1,0 +1,8 @@
+{
+  "id": "threshold-u16-equality",
+  "shape_zyx": [2, 2, 3],
+  "threshold": 256,
+  "input": [0, 255, 256, 257, 65535, 42, 256, 500, 254, 1, 257, 256],
+  "stackprocessing_u8": [0, 0, 1, 1, 1, 0, 1, 1, 0, 0, 1, 1],
+  "qim3d_bool": [false, false, false, true, true, false, false, true, false, false, true, false]
+}

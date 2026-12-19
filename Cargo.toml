@@ -1,0 +1,3 @@
+[workspace]
+members = ["crates/chunkprocessing"]
+resolver = "2"

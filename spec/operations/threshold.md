@@ -1,0 +1,22 @@
+# Threshold
+
+**Status** — Executable example for dense UInt16 input and an integral level in the range 0–65535. This is a pointwise comparison. Threshold estimation is a separate operation.
+
+## Client behavior
+
+| Client | Reference callable | Foreground when | Public result |
+|---|---|---|---|
+| StackProcessing | `ChunkCore.ChunkFunctions.thresholdToUInt8Chunk<uint16>` | sample ≥ level | UInt8 mask with values 0 and 1 |
+| qim3d 1.7.0 | `qim3d.filters.Threshold(level)(input)` | sample > level | NumPy Boolean mask |
+
+At level 256, the samples 255, 256 and 257 produce respectively 0, 1, 1 in StackProcessing and false, false, true in qim3d. Preserve the client shape. The fixture uses dense Z, Y, X order with X contiguous. The F# driver passes dimensions as width, height, depth without reordering samples.
+
+## Region and memory contract
+
+For each output interval read only the matching input interval. No halo, reduction or shared mutable state is needed. The Rust prototype takes a borrowed slice of UInt16 values, an explicit comparison mode and a caller-owned mutable byte slice. It writes one 0 or 1 per sample, performs no allocation and requires no scratch buffer. The future Python adapter is responsible for a valid Boolean destination.
+
+An empty input and empty output succeed. Unequal lengths return `LengthMismatch` before any write. The safe Rust signature excludes aliasing. Future bindings must check the actual memory ranges before constructing slices. Fractional levels, out-of-range levels, non-dense views and other types remain outside this prototype.
+
+## Evidence
+
+The [fixture](../../tests/fixtures/threshold-u16.json) includes the UInt16 extremes, repeated equality and two planes. The [reference checks](../../reference/README.md) verify each client's own expected result. The [Rust tests](../../crates/chunkprocessing/tests/threshold.rs) check both masks across all flat chunk lengths and verify sentinel bytes around the destination. These tests do not establish end-to-end binding or image I/O behavior.
