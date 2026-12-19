@@ -35,6 +35,11 @@ public static unsafe class Native
         PlaneDescriptor* planes, ulong count, ulong kz, ulong ky, ulong kx,
         float* weights, ulong weightCount, float* output, ulong outputLength);
 
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_convolve_u16(ulong depth, ulong height, ulong width, ulong z,
+        PlaneDescriptor* planes, ulong count, ulong kz, ulong ky, ulong kx,
+        float* weights, ulong weightCount, ushort* output, ulong outputLength);
+
     public static bool IsAvailable { get; } = Probe();
 
     private static bool Probe()
@@ -109,6 +114,16 @@ public static unsafe class Native
     public static void ConvolvePlaneInto(ulong depth, ulong height, ulong width, ulong z,
         ReadOnlySpan<Plane> planes, ulong kz, ulong ky, ulong kx,
         ReadOnlySpan<float> weights, Span<float> output)
+        => Convolve(depth, height, width, z, planes, kz, ky, kx, weights, output);
+
+    public static void ConvolvePlaneInto(ulong depth, ulong height, ulong width, ulong z,
+        ReadOnlySpan<Plane> planes, ulong kz, ulong ky, ulong kx,
+        ReadOnlySpan<float> weights, Span<ushort> output)
+        => Convolve(depth, height, width, z, planes, kz, ky, kx, weights, output);
+
+    private static void Convolve<T>(ulong depth, ulong height, ulong width, ulong z,
+        ReadOnlySpan<Plane> planes, ulong kz, ulong ky, ulong kx,
+        ReadOnlySpan<float> weights, Span<T> output) where T : unmanaged
     {
         if (!IsAvailable) throw new PlatformNotSupportedException();
         if (planes.Length is < 1 or > MaxPlanes)
@@ -119,11 +134,19 @@ public static unsafe class Native
         int pinned = 0;
         try
         {
-            Pin(planes, sizeof(float), table, pins, ref pinned);
+            Pin(planes, sizeof(T), table, pins, ref pinned);
             fixed (float* taps = weights)
-            fixed (float* dst = output)
-                Check(cp_v1_convolve(depth, height, width, z, table, (ulong)planes.Length,
-                    kz, ky, kx, taps, (ulong)weights.Length, dst, (ulong)output.Length));
+            fixed (T* dst = output)
+            {
+                if (typeof(T) == typeof(ushort))
+                    Check(cp_v1_convolve_u16(depth, height, width, z, table, (ulong)planes.Length,
+                        kz, ky, kx, taps, (ulong)weights.Length, (ushort*)dst, (ulong)output.Length));
+                else if (typeof(T) == typeof(float))
+                    Check(cp_v1_convolve(depth, height, width, z, table, (ulong)planes.Length,
+                        kz, ky, kx, taps, (ulong)weights.Length, (float*)dst, (ulong)output.Length));
+                else
+                    throw new NotSupportedException();
+            }
         }
         finally
         {

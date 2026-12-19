@@ -113,3 +113,106 @@ fn validates_plane_table_and_aliases() {
     );
     assert_eq!(out, [6.]);
 }
+
+#[test]
+fn volume_and_slab_lengths_and_aliases() {
+    let a = [1u16, 4, 0, 9, 0, 2];
+    let mut out = [77; 6];
+    let planes = [
+        Plane {
+            data: a.as_ptr(),
+            len: 4,
+            z: 0,
+        },
+        Plane {
+            data: a[4..].as_ptr(),
+            len: 2,
+            z: 2,
+        },
+    ];
+    unsafe {
+        assert_eq!(
+            cp_v1_maximum_volume_u16(3, 1, 2, a.as_ptr(), 5, out.as_mut_ptr(), 6),
+            INVALID
+        );
+        assert_eq!(
+            cp_v1_maximum_volume_u16(3, 1, 2, a.as_ptr(), 6, a.as_ptr().cast_mut(), 6),
+            OVERLAP
+        );
+        let slab = |n, dst, len| cp_v1_maximum_slabs_u16(3, 1, 2, 0, planes.as_ptr(), n, dst, len);
+        assert_eq!(slab(2, out.as_mut_ptr(), 5), INVALID);
+        assert_eq!(slab(1, out.as_mut_ptr(), 4), INVALID);
+        assert_eq!(
+            slab(2, planes.as_ptr().cast::<u16>().cast_mut(), 2),
+            OVERLAP
+        );
+        assert_eq!(slab(2, a[4..].as_ptr().cast_mut(), 2), OVERLAP);
+        assert_eq!(out, [77; 6]);
+        assert_eq!(slab(2, out.as_mut_ptr(), 6), OK);
+        assert_eq!(out, [9; 6]);
+    }
+}
+
+#[test]
+fn typed_planes_reject_overlap_and_short_buffers() {
+    let a = [1u16, 7, 10];
+    let mut p = Plane {
+        data: a.as_ptr(),
+        len: 3,
+        z: 0,
+    };
+    let taps = [-0.5, 1. / 7., 0.];
+    let mut out = [77; 3];
+    let call = |table, dst| unsafe {
+        cp_v1_convolve_u16(1, 1, 3, 0, table, 1, 1, 1, 3, taps.as_ptr(), 3, dst, 3)
+    };
+    assert_eq!(call(&p, a.as_ptr().cast_mut()), OVERLAP);
+    assert_eq!(call(&p, taps.as_ptr().cast::<u16>().cast_mut()), OVERLAP);
+    p.len = 2;
+    assert_eq!(call(&p, out.as_mut_ptr()), INVALID);
+    assert_eq!(out, [77; 3]);
+    p.len = 3;
+    assert_eq!(call(&p, out.as_mut_ptr()), OK);
+    assert_eq!(out, [0, 1, 0]);
+}
+
+#[test]
+fn rejects_excess_depth_and_coordinate_overflow_before_writing() {
+    let a = [4u16];
+    let mut dst = [99u16];
+    let mut p = Plane {
+        data: a.as_ptr(),
+        len: 1,
+        z: 0,
+    };
+    unsafe {
+        assert_eq!(
+            cp_v1_convolve_u16(
+                1,
+                1,
+                1,
+                0,
+                &p,
+                1,
+                13,
+                1,
+                1,
+                [1.; 13].as_ptr(),
+                13,
+                dst.as_mut_ptr(),
+                1
+            ),
+            INVALID
+        );
+        p.z = u64::MAX;
+        assert_eq!(
+            cp_v1_maximum_slabs_u16(u64::MAX, 1, 1, u64::MAX - 1, &p, 1, dst.as_mut_ptr(), 1),
+            INVALID
+        );
+        assert_eq!(
+            cp_v1_maximum_slabs_u16(1, 1, 1, 0, std::ptr::null(), 0, dst.as_mut_ptr(), 1),
+            INVALID
+        );
+    }
+    assert_eq!(dst, [99]);
+}

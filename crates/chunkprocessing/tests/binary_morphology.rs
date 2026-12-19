@@ -82,7 +82,10 @@ fn z_pass_borrows_planes_from_dense_and_split_chunks() {
 
     // The current kernel takes plane references. Only these descriptors change.
     let run = |chunks: &[&[u8]]| {
-        let mut borrowed = chunks.iter().flat_map(|chunk| chunk.chunks_exact(1));
+        let mut borrowed = chunks
+            .iter()
+            .flat_map(|chunk| chunk.iter())
+            .map(std::slice::from_ref);
         let planes: [_; 7] = std::array::from_fn(|_| borrowed.next().unwrap());
         assert!(borrowed.next().is_none());
         let mut out = [99; 7];

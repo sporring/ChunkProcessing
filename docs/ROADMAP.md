@@ -4,7 +4,7 @@ The [inventory](INVENTORY.md) maps current operations. The [review](REVIEW.md) r
 
 ## Integration checkpoint
 
-**Proceed with incremental ports on the M1.** The experiments support the synchronous borrowed-buffer design for the tested scalar operations. Keep both existing client defaults. The initial prototype checks are sufficient to start extending coverage. A stable package interface, sustained streaming under a fixed memory budget and performance on other CPUs remain open.
+**Proceed with incremental ports on the M1.** The experiments support the synchronous borrowed-buffer design for the tested scalar operations. Keep both existing client defaults. The initial prototype checks are sufficient to start extending coverage. A stable package interface, sustained file streaming under a fixed memory budget and performance on other CPUs remain open.
 
 | Evidence from the consumer branches | What it establishes | What remains open |
 |---|---|---|
@@ -13,11 +13,13 @@ The [inventory](INVENTORY.md) maps current operations. The [review](REVIEW.md) r
 
 Both reports used ChunkProcessing `639aeeb`. The later [threshold](../benchmarks/THRESHOLD.md) and [maximum and convolution](../benchmarks/FILTER_SIMD.md) changes have separate M1 evidence. The [CPU notes](CPU.md) distinguish portable contracts from hardware-sensitive decisions.
 
-## Next implementation milestones
+## Follow-up verification and next integration steps
 
-1. **UInt16 fixed-kernel convolution for StackProcessing.** Specify the Rust function, typed native entry and managed `ConvolvePlaneInto` overload using the [StackProcessing request](https://github.com/sporring/stackProcessing/blob/597b5a66010c9bdd5abf0784d4d67d7f027ea151/docs/CHUNKPROCESSING_REQUIREMENTS.md). Establish exact ties, saturation and exceptional values against the actual C++ build first. Write directly to a pooled UInt16 plane with no Float32 image conversion. Test clipped Z windows, asymmetric kernels, pointer identity and pin cleanup. Reuse singleton kernel dimensions for the three Gaussian axes and check each typed intermediate. Keep one output per call initially.
-2. **Dense and borrowed-slab maximum for Python.** Follow the [qim3d request](https://github.com/sporring/qim3d/blob/8a6a44dbf3a7f7505dae52de5ab2f3d3bf3d1de7/docs/CHUNKPROCESSING_REQUIREMENTS.md). Use one call per volume or output group, keeping the plane ABI available to .NET. Test uneven slabs, singleton lists, seams, missing coverage, short tails and output identity. Compare call counts, time, allocations and retained bytes with the current per-plane adapter.
-3. **Prove bounded streaming and package the tested subset.** Increase depth at fixed block size and concurrency until retained bytes plateau, including a slow writer and cancellation. Track owner capacity separately from active bytes. Exercise matching native assets in clean local wheel and NuGet installations. Keep supported calls and limits in the [binding contract](../spec/bindings.md#matching-builds). Avoid runtime operation discovery.
+The [M1 follow-up](../benchmarks/BATCH.md) verifies three extensions in this repository. Consumer adoption remains separate.
+
+1. **StackProcessing.** The [UInt16 plane overload](../spec/operations/convolution-3d.md#uint16-fixed-plane) matched the local C++ reference, including half-integers and successive axis passes. Exercise it inside the real fixed-kernel and Gaussian stages with pooled owners and TIFF and Zarr sinks. Recheck fused rounding on each target before dispatch.
+2. **qim3d.** The [batch interface](../spec/bindings.md#batched-maximum-and-typed-convolution) emits a dense volume or a group from independent slabs in one call. Update the [integration tests](../reference/qim3d/batched-maximum-tests.patch) with the matching build. Measure long calls that hold the GIL before deciding on a compiled extension.
+3. **Streaming.** The [generated stream](../spec/streaming.md) kept fixed live capacity through 1.1 million planes and released all owners on cancellation in a separate full-queue run. Next verify actual multiworker pipelines, idle pool reserves, file errors and output publication under cancellation. Exercise matching assets in clean local wheel and NuGet installations. Keep supported calls and limits in the [binding contract](../spec/bindings.md#matching-builds).
 
 Continue with binary line bindings, Python Gaussian and further operations one specification at a time. Before changing client defaults, verify nonfinite and overflow behavior for the selected routes and repeat correctness and performance checks on each supported target.
 

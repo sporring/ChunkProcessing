@@ -2,7 +2,7 @@
 
 *Scalable multidimensional image processing beyond RAM.*
 
-The [design](DESIGN.md) describes the intended library. The [Rust window API](spec/windows.md) supports UInt16 threshold and neighborhood maximum, Float32 3D convolution and separable Gaussian on UInt16 and Float32. It borrows dense images, ordered slabs or a local grid of subvolumes. The [binary erosion and dilation](spec/operations/binary-morphology.md) prototype borrows UInt8 planes. The private [.NET and Python adapters](bindings/README.md) exercise threshold, maximum and convolution. Both clients retain their original defaults.
+The [design](DESIGN.md) describes the intended library. The [Rust window API](spec/windows.md) supports UInt16 threshold and neighborhood maximum, Float32 3D convolution and separable Gaussian on UInt16 and Float32. It borrows dense images, ordered slabs or a local grid of subvolumes. The [UInt16 convolution](spec/operations/convolution-3d.md#uint16-fixed-plane) plane kernel writes directly into a caller-owned XY plane. The [binary erosion and dilation](spec/operations/binary-morphology.md) prototype borrows UInt8 planes. The private [.NET and Python adapters](bindings/README.md) exercise threshold, maximum and convolution. Both clients retain their original defaults.
 
 ## Run the tests
 
@@ -44,12 +44,9 @@ The [CPU comparison](benchmarks/RESULTS.md) covers threshold and binary morpholo
 
 Do not add large volumes, build products or a second maintained copy of StackProcessing. Generate large synthetic inputs on demand. Keep clinical and unpublished data out of fixtures.
 
-## First milestones
+## Integration status and next steps
 
-1. Reproduce the threshold result on both upstream implementations. The two masks differ at equality. Preserve this distinction in each binding.
-2. Use the [maximum](spec/operations/maximum.md), [3D convolution](spec/operations/convolution-3d.md) and [separable Gaussian](spec/operations/gaussian-3d.md) specifications to verify reads across seams without copying the input window. Begin with UInt16 maximum on dense views and one-axis slabs. Then extend it to [multidimensional grids of borrowed subvolumes](DESIGN.md#multidimensional-chunk-neighborhoods).
-3. Exercise caller-owned output from .NET and Python. Verify lifetime and allocation behavior before adding accelerators.
-4. Stream from a region reader to a writer under a fixed memory limit. Increase depth and time points with the block size held constant.
+The [integration checkpoint](docs/ROADMAP.md#integration-checkpoint) summarizes what the two experimental clients verified. The [M1 results](benchmarks/BATCH.md) cover UInt16 convolution into pooled .NET planes, batched UInt16 maximum for Python and bounded streaming under backpressure. Each wrapper targets a [matching native build](spec/bindings.md#matching-builds). The [CPU portability notes](docs/CPU.md) identify which optimizations have only been measured on Apple M1.
 
 ## Before publishing
 

@@ -27,7 +27,9 @@ mod view;
 mod window;
 
 pub use binary_morphology::{binary_lines, BinaryLine, BinaryOp, MorphologyError};
-pub use convolution::{convolve_f32_plane_into, convolve_into, ConvolutionError};
+pub use convolution::{
+    convolve_f32_plane_into, convolve_into, convolve_u16_plane_into, ConvolutionError,
+};
 pub use gaussian::{Gaussian, GaussianMode};
 pub use region::{Boundary, Halo, ImageError, Region, Shape};
 pub use threshold::{threshold_into, Comparison, LengthMismatch};

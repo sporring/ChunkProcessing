@@ -23,6 +23,10 @@ The [threshold comparison](THRESHOLD.md) measures two builds in the same process
 python -B benchmarks/threshold.py "$out/baseline.dylib" "$out/candidate.dylib" > "$out/threshold.csv"
 ```
 
+## Typed convolution and batching
+
+The [M1 measurements and commands](BATCH.md) compare UInt16 convolution with the actual StackProcessing C++ kernel and one Python maximum call with one call per plane. The same report covers bounded source and sink checks including cancellation.
+
 ## Borrowed windows
 
 The [maximum and convolution SIMD study](FILTER_SIMD.md) compares revised loops with the previous Rust implementation and isolates the effect of grouping rows. Its speedups are specific to the measured Apple M1 host.

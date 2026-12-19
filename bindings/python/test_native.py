@@ -76,6 +76,100 @@ class TestNative(unittest.TestCase):
             cp.maximum(LIB, x, 3, output=dst[:, :, ::-1])
         self.assertEqual(np.count_nonzero(x), 1)
 
+    def test_batch_is_one_call(self):
+        for case in json.loads((FIXTURES / "maximum.json").read_text()):
+            shape = case["shape_zyx"]
+            if "input" in case:
+                src = np.array(case["input"], dtype="u2").reshape(shape)
+                expected = np.array(case["expected"], dtype="u2").reshape(shape)
+            else:
+                src = np.zeros(shape, dtype="u2")
+                src[tuple(case["impulse_zyx"])] = case["value"]
+                expected = np.zeros_like(src)
+                expected[tuple(map(slice, *case["expected_box_zyx"]))] = case["value"]
+            out = np.empty_like(src)
+            src.flags.writeable = False
+            with patch.object(LIB, "cp_v1_maximum_volume_u16",
+                              wraps=LIB.cp_v1_maximum_volume_u16) as call:
+                self.assertIs(cp.maximum(LIB, src, 3, output=out), out)
+                call.assert_called_once_with(*shape, src.ctypes.data, src.size,
+                                             out.ctypes.data, out.size)
+            np.testing.assert_array_equal(out, expected)
+            with patch.object(LIB, "cp_v1_maximum_volume_u16", return_value=3):
+                with self.assertRaises(RuntimeError):
+                    cp.maximum(LIB, src, 3, output=out)
+
+    def test_slabs(self):
+        for shape in [(1, 1, 1), (5, 1, 3), (6, 3, 1), (7, 3, 5)]:
+            x = np.zeros(shape, dtype="u2")
+            for split in range(1, len(x) + 1):
+                for i in (split - 1, min(split, len(x) - 1)):
+                    x.fill(0)
+                    x[i, 0, 0] = 65535
+                    expected = np.zeros_like(x)
+                    expected[max(0, i - 1):i + 2, :2, :2] = 65535
+                    slabs = [(0, x[:split].copy())]
+                    if split < len(x):
+                        slabs.append((split, x[split:].copy()))
+                    for z in range(0, len(x), 2):
+                        out = np.empty_like(x[z:z + 2])
+                        self.assertIs(cp.maximum_u16_slabs_into(LIB, shape, slabs, z, out), out)
+                        np.testing.assert_array_equal(out, expected[z:z + 2])
+                    np.testing.assert_array_equal(np.concatenate([a for _, a in slabs]), x)
+
+    def test_bad_slabs(self):
+        x = np.arange(30, dtype="u2").reshape(5, 2, 3)
+        p = x[:1]
+        out = np.full_like(p, 77)
+        for slabs in [[], [(0, p)], [(2, p), (1, p)], [(0, p), (2, p)],
+                      [(1, x[1:])], [(0, x[:2])], [(0, x), (5, p)],
+                      [(0, x[:, :, ::-1])], [(0, x.astype("f4"))],
+                      [(0, x[:0])], [(0, x[:2]), (2, out)], [(2**64, x)]]:
+            with self.assertRaises(ValueError):
+                cp.maximum_u16_slabs_into(LIB, x.shape, slabs, 1, out)
+            self.assertTrue((out == 77).all())
+        for shape, z in [(x.shape, -1), (x.shape, 2**64), ((5, 2, 2), 1),
+                         ((0, 2, 3), 0), ((2**64, 2, 3), 1)]:
+            with self.assertRaises(ValueError):
+                cp.maximum_u16_slabs_into(LIB, shape, [(0, x)], z, out)
+        out.flags.writeable = False
+        with self.assertRaises(ValueError):
+            cp.maximum_u16_into(LIB, p, out)
+        self.assertTrue((out == 77).all())
+
+    def test_streaming_maximum(self):
+        def run(depth, block):
+            shape = (depth, 5, 7)
+            dst = np.empty((block, *shape[1:]), dtype="u2")
+            live = {}
+            peak = 0
+            original = LIB.cp_v1_maximum_slabs_u16
+
+            def check_addresses(d, h, w, start, table, count, ptr, length):
+                self.assertEqual(ptr, dst.ctypes.data)
+                self.assertEqual([table[i].data for i in range(count)],
+                                 [a.ctypes.data for a in live.values()])
+                return original(d, h, w, start, table, count, ptr, length)
+
+            with patch.object(LIB, "cp_v1_maximum_slabs_u16", check_addresses):
+                for z in range(0, depth, block):
+                    for i in list(live):
+                        if i < z - 1:
+                            del live[i]
+                    for i in range(max(z - 1, 0), min(depth, z + block + 1)):
+                        if i not in live:
+                            live[i] = np.full((1, *shape[1:]), i, dtype="u2")
+                    peak = max(peak, dst.nbytes + sum(a.nbytes for a in live.values()))
+                    out = dst[:depth - z]
+                    cp.maximum_u16_slabs_into(LIB, shape, list(live.items()), z, out)
+                    for j in range(len(out)):
+                        self.assertTrue((out[j] == min(z + j + 1, depth - 1)).all())
+            return peak
+
+        for depth in (13, 131, 1301):
+            for block in (1, 4):
+                self.assertEqual(run(depth, block), (2 * block + 2) * 5 * 7 * 2)
+
     def test_split_and_dense(self):
         cases = json.loads((FIXTURES / "convolution-3d.json").read_text())
         case = next(c for c in cases if c["id"] == "asymmetric")

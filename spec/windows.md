@@ -85,7 +85,7 @@ The destination's region alone selects the output. Validate domain and complete 
 
 Keep these private entry points beside the existing [probes](bindings.md). .NET `MaximumPlaneInto(depth,height,width,z,planes,output)` accepts the same ordered Plane records as convolution and a `Span<ushort>`. Bind `cp_v1_maximum_u16(depth,height,width,z,planes,count,dst,dst_len)` with u64 dimensions and counts, u16 pointers, and the existing C status rules. Require the exact clipped ascending Z neighborhood and element counts. Pin only active rentals for the synchronous call. The operation has no effect on StackProcessing maxOfPair.
 
-Python `maximum(lib, volume, size, *, output=None)` targets a plain aligned native C-order 3D UInt16 array and integer size 3. Preserve a matching disjoint writable output by identity. Reject overlapping destinations before any writes. Unsupported inputs, sizes or unavailable dispatch return NotImplemented for original-client fallback. The host keeps footprint, Dask, kwargs and function/class validation. No new public client signatures.
+Python `maximum(lib, volume, size, *, output=None)` targets a plain aligned native C-order 3D UInt16 array and integer size 3. Preserve a matching disjoint writable output by identity. Reject overlapping destinations before any writes. Unsupported inputs, sizes or unavailable dispatch return NotImplemented for original-client fallback. The host keeps footprint, Dask, kwargs and function/class validation. No new public client signatures. The [batched entry points](bindings.md#batched-maximum-and-typed-convolution) execute a whole dense volume or a group of Z outputs from borrowed slabs in one call.
 
 ## Acceptance
 

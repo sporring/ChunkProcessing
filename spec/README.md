@@ -9,11 +9,11 @@ A specification defines what to preserve. A reference driver records what a part
 | [Threshold](operations/threshold.md) | UInt16 input, integral threshold in range, slices and windows | F# chunk kernel and qim3d 1.7.0 | Rust and private adapters | Test installed builds |
 | [Binary erosion and dilation](operations/binary-morphology.md) | 3D UInt8 masks, radii 0–32 | StackProcessing zonohedral line passes | Rust plan and borrowed plane kernel | Measure live intermediate planes and throughput in the F# wrapper |
 | [Neighborhood maximum](operations/maximum.md) | UInt16, selected axes in ranks 1–4 | qim3d function and class, hand cases | Rust windows and private 3D adapters | Validate host dispatch and fallback in real pipelines |
-| [3D convolution](operations/convolution-3d.md) | Odd Float32 kernel on UInt16 or Float32 | StackProcessing public stages and independent SciPy correlation | Rust Float32 planes and windows | Add UInt16 rounding and saturation |
+| [3D convolution](operations/convolution-3d.md) | Odd Float32 kernel on UInt16 or Float32 | StackProcessing public stages and independent SciPy correlation | Rust Float32 windows, Float32 and UInt16 planes | Verify UInt16 contraction against each native build |
 | [Sequential raw I/O](operations/raw-stream.md) | Headerless Float32 ZYX | [File benchmarks](../benchmarks/CONVOLUTION.md) | Benchmark hosts only | Verify short reads, write failures and offset arithmetic before public use |
 | [Separable 3D Gaussian](operations/gaussian-3d.md) | Three 1D passes, isotropic or anisotropic | StackProcessing and qim3d, separate expected results | Rust full XY output with caller scratch | Check coefficients and rounding on each target before adapter dispatch |
 
-See the [binding contract](bindings.md) and [local checks](../bindings/README.md) for the subset tested across language boundaries.
+See the [binding contract](bindings.md), [streaming checks](streaming.md) and [local checks](../bindings/README.md) for the subset tested across language boundaries.
 
 Run the [reference scripts](../reference/README.md) only to refresh evidence. Keep lower-level checks alongside their public operation when they distinguish plausible implementations. The anchors here are the signed morphology line and its halo, convolution orientation and conversion, normalized Gaussian taps and the rounded intermediate passes. All neighborhood operations share the [borrowed window contract](../DESIGN.md#one-operation-on-a-chunk-or-a-list).
 

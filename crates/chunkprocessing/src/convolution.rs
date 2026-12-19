@@ -173,6 +173,26 @@ pub fn convolve_f32_plane_into(
     weights: &[f32],
     dst: &mut [f32],
 ) -> Result<(), ConvolutionError> {
+    let first_tap = validate_plane(
+        [depth, height, width],
+        z,
+        planes,
+        kernel_shape,
+        weights,
+        dst,
+    )?;
+    accumulate_plane(height, width, first_tap, planes, kernel_shape, weights, dst);
+    Ok(())
+}
+
+fn validate_plane<T>(
+    [depth, height, width]: [usize; 3],
+    z: usize,
+    planes: &[&[T]],
+    kernel_shape: [usize; 3],
+    weights: &[f32],
+    dst: &[T],
+) -> Result<usize, ConvolutionError> {
     let len = height.checked_mul(width).ok_or(ConvolutionError::Shape)?;
     if z >= depth || len == 0 || dst.len() != len {
         return Err(ConvolutionError::Shape);
@@ -193,8 +213,59 @@ pub fn convolve_f32_plane_into(
         return Err(ConvolutionError::Window);
     }
 
-    let first_tap = (kd / 2).saturating_sub(z);
-    accumulate_plane(height, width, first_tap, planes, kernel_shape, weights, dst);
+    Ok((kd / 2).saturating_sub(z))
+}
+
+/// Fixed UInt16 cross-correlation with the same window as the Float32 path.
+/// Widen only active samples and narrow once after the last contributing tap.
+pub fn convolve_u16_plane_into(
+    shape: [usize; 3],
+    z: usize,
+    planes: &[&[u16]],
+    kernel_shape: [usize; 3],
+    weights: &[f32],
+    dst: &mut [u16],
+) -> Result<(), ConvolutionError> {
+    let first = validate_plane(shape, z, planes, kernel_shape, weights, dst)?;
+    let [_, h, w] = shape;
+    let [_, kh, kw] = kernel_shape;
+    // CPU tuning (docs/CPU.md): bound partial sums independently of row length.
+    const BLOCK: usize = 128;
+    for (y, row) in dst.chunks_exact_mut(w).enumerate() {
+        for (block, out) in row.chunks_mut(BLOCK).enumerate() {
+            let x = block * BLOCK;
+            let mut sums = [0.0f32; BLOCK];
+            for (i, plane) in planes.iter().enumerate() {
+                let base = (first + i) * kh * kw;
+                for ky in 0..kh {
+                    let Some(sy) = (y + ky).checked_sub(kh / 2).filter(|&v| v < h) else {
+                        continue;
+                    };
+                    let input = &plane[sy * w..(sy + 1) * w];
+                    let start = base + ky * kw;
+                    for (kx, &tap) in weights[start..start + kw].iter().enumerate() {
+                        let shifted = x + kx;
+                        let lo = (kw / 2).saturating_sub(shifted);
+                        let src = shifted.saturating_sub(kw / 2);
+                        let n = out.len().saturating_sub(lo).min(w.saturating_sub(src));
+                        if n == 0 {
+                            continue;
+                        }
+                        // CPU numerics (docs/CPU.md): the reference UInt16 build
+                        // contracts each tap. Separate rounding changes exact ties.
+                        for (sum, &sample) in sums[lo..lo + n].iter_mut().zip(&input[src..src + n])
+                        {
+                            *sum = f32::from(sample).mul_add(tap, *sum);
+                        }
+                    }
+                }
+            }
+            for (to, &sum) in out.iter_mut().zip(&sums) {
+                // Rust's float-to-integer cast saturates and maps NaN to zero.
+                *to = sum.round_ties_even() as u16;
+            }
+        }
+    }
     Ok(())
 }
 

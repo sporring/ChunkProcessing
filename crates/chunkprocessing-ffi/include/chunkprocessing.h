@@ -35,6 +35,19 @@ int32_t cp_v1_convolve(uint64_t depth, uint64_t height, uint64_t width, uint64_t
                        uint64_t kz, uint64_t ky, uint64_t kx,
                        const float *weights, uint64_t weight_count,
                        float *dst, uint64_t dst_len);
+/* Same geometry. Fused Float32 accumulation, nearest-even saturation. */
+int32_t cp_v1_convolve_u16(uint64_t depth, uint64_t height, uint64_t width, uint64_t z,
+                       const cp_plane_u16 *planes, uint64_t count,
+                       uint64_t kz, uint64_t ky, uint64_t kx,
+                       const float *weights, uint64_t weight_count,
+                       uint16_t *dst, uint64_t dst_len);
+/* Dense full volume or a group of full XY outputs starting at z_start.
+   Each slab contains len/(height*width) adjacent planes from its global z. */
+int32_t cp_v1_maximum_volume_u16(uint64_t depth, uint64_t height, uint64_t width,
+                                const uint16_t *src, uint64_t len, uint16_t *dst, uint64_t dst_len);
+int32_t cp_v1_maximum_slabs_u16(uint64_t depth, uint64_t height, uint64_t width, uint64_t z_start,
+                               const cp_plane_u16 *slabs, uint64_t count,
+                               uint16_t *dst, uint64_t dst_len);
 #ifdef __cplusplus
 }
 #endif

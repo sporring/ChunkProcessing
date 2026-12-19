@@ -61,3 +61,19 @@ The NumPy reference run used Python 3.12.16, qim3d 1.7.0, NumPy 2.5.5, SciPy 1.1
 ## Updating expectations
 
 Keep one reviewed case per behavior. Record the new reference revision, the observed difference and the reason for accepting it in the same change. A new Rust result on its own is insufficient evidence to change a reference value.
+
+## Batched maximum integration check
+
+The experimental qim3d branch at `5eea56b` checks the old per-plane entry point in seven tests. The [proposed test update](qim3d/batched-maximum-tests.patch) changes those assertions to one dense call, checks both full-buffer addresses and lengths, counts pipeline calls and still injects a failure after writing the first output plane. Keep this update local until the consumer adopts batching. Use the qim3d filter test environment with CHUNKPROCESSING_LIB set to the matching [release build](../bindings/README.md#reproduce). The commands run the replacement test file alongside the rest of the original suite without writing to qim3d.
+
+```sh
+suite=$(mktemp -d)
+cp ../qim3d/tests/filters/test_chunkprocessing_native.py "$suite/"
+patch -d "$suite" -p3 < reference/qim3d/batched-maximum-tests.patch
+PYTHONPATH="$PWD:$PWD/../qim3d:$PYTHONPATH" QIM3D_TEST_NATIVE=1 QIM3D_BACKEND=auto \
+  python -B -m pytest -p no:cacheprovider --confcutdir=../qim3d/tests/filters \
+  --basetemp="$suite/tmp" --import-mode=importlib -q ../qim3d/tests/filters \
+  --ignore=../qim3d/tests/filters/test_chunkprocessing_native.py "$suite/test_chunkprocessing_native.py"
+```
+
+For the independent SciPy and native StackProcessing UInt16 comparisons see [reproduction commands](../benchmarks/BATCH.md#reproduce).

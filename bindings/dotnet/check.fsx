@@ -147,16 +147,62 @@ let pinLifetime () =
     rejects (fun () -> call 1UL)
     WeakReference(storage)
 
+let typedConvolution () =
+    for c in (fixture "convolution-3d.json").EnumerateArray() do
+        let s, k = values<int> c "shape_zyx", values<uint64> c "kernel_shape_zyx"
+        let d,h,w = s[0],s[1],s[2]
+        let n = h*w
+        let src, weights = values<uint16> c "input", values<single> c "weights"
+        let expected = values<single> c "expected" |> Array.map (MathF.Round >> uint16)
+        let planes = Array.init d (fun _ -> Chunk.create<uint16> (uint64 w,uint64 h,1UL))
+        let dst = Chunk.create<uint16> (uint64 w,uint64 h,1UL)
+        try
+            let table = planes |> Array.mapi (fun i p ->
+                src.AsSpan(i*n,n).CopyTo(Chunk.span p)
+                Plane(uint64 i,p.Bytes,p.ByteLength))
+            for z in 0..d-1 do
+                let r = int k[0]/2
+                let first = max 0 (z-r)
+                let count = min d (z+r+1) - first
+                let apply (target: Chunk.Chunk<uint16>) =
+                    Native.ConvolvePlaneInto(uint64 d,uint64 h,uint64 w,uint64 z,
+                        ReadOnlySpan<Plane>(table,first,count),k[0],k[1],k[2],
+                        ReadOnlySpan<single>(weights),Chunk.span target)
+                Array.fill dst.Bytes 0 dst.Bytes.Length 77uy
+                rejects (fun () -> apply planes[z])
+                apply dst
+                check ((Chunk.span dst).ToArray() = expected[z*n..(z+1)*n-1]) "UInt16 samples"
+                check (dst.Bytes[dst.ByteLength..] |> Array.forall ((=) 77uy)) "UInt16 guard"
+                check ((Chunk.span planes[z]).ToArray() = src[z*n..(z+1)*n-1]) "UInt16 input"
+        finally
+            Array.iter Chunk.decRef planes
+            Chunk.decRef dst
+
+let typedLifetime () =
+    let storage = [|1us;7us;10us|] |> Array.collect BitConverter.GetBytes
+    let plane = Plane(0UL,storage,6)
+    let dst = Array.zeroCreate<uint16> 3
+    let call (table: Plane[]) =
+        Native.ConvolvePlaneInto(1UL,1UL,3UL,0UL,ReadOnlySpan<Plane>(table),
+            1UL,1UL,3UL,ReadOnlySpan<single>([|-0.5f;1.f/7.f;0.f|]),dst.AsSpan())
+    call [|plane|]
+    rejects (fun () -> call [|plane;Plane(1UL,storage,3)|])
+    rejects (fun () -> call [|Plane(0UL,storage,4)|])
+    check (dst = [|0us;1us;0us|]) "UInt16 contraction or partial write"
+    WeakReference(storage)
+
 Chunk.ChunkStats.reset()
 threshold ()
 if expectNative then
     maximum ()
     convolution ()
+    typedConvolution ()
+    let typedOwner = typedLifetime ()
     let owner = pinLifetime ()
     GC.Collect()
     GC.WaitForPendingFinalizers()
     GC.Collect()
-    check (not owner.IsAlive) "Pinned input leaked"
+    check (not owner.IsAlive && not typedOwner.IsAlive) "Pinned input leaked"
 let stats = Chunk.ChunkStats.snapshot()
 check (stats.Live = 0L && stats.LiveBytes = 0L && stats.Created = stats.Released) "Pool leak"
 printfn "F# checks passed, native=%b, %s" Native.IsAvailable (Chunk.ChunkStats.format stats)

@@ -108,3 +108,78 @@ fn invalid_requests_leave_destination_untouched() {
     check([1, usize::MAX, 2], 0, &[p], [1; 3], &[1.], Shape);
     check(shape, 0, &[p], [usize::MAX, 3, 1], &[], Kernel);
 }
+
+#[test]
+fn u16_fixtures_use_independent_clipped_planes() {
+    use chunkprocessing::convolve_u16_plane_into;
+    let cases: Vec<Value> =
+        from_str(include_str!("../../../tests/fixtures/convolution-3d.json")).unwrap();
+    for case in cases {
+        let shape: [usize; 3] = from_value(case["shape_zyx"].clone()).unwrap();
+        let k: [usize; 3] = from_value(case["kernel_shape_zyx"].clone()).unwrap();
+        let src: Vec<u16> = from_value(case["input"].clone()).unwrap();
+        let expected: Vec<f32> = from_value(case["expected"].clone()).unwrap();
+        let weights: Vec<f32> = from_value(case["weights"].clone()).unwrap();
+        let area = shape[1] * shape[2];
+        let planes: Vec<_> = src.chunks_exact(area).map(<[u16]>::to_vec).collect();
+        for z in 0..shape[0] {
+            let lo = z.saturating_sub(k[0] / 2);
+            let hi = (z + 1 + k[0] / 2).min(shape[0]);
+            let rows: Vec<_> = planes[lo..hi].iter().map(Vec::as_slice).collect();
+            let mut output = vec![47; area + 2];
+            convolve_u16_plane_into(shape, z, &rows, k, &weights, &mut output[1..=area]).unwrap();
+            for i in 0..area {
+                assert_eq!(
+                    output[i + 1],
+                    expected[z * area + i].round_ties_even() as u16
+                );
+            }
+            assert_eq!((output[0], output[area + 1]), (47, 47));
+        }
+    }
+}
+
+#[test]
+fn u16_contracts_before_rounding_and_saturates_once() {
+    use chunkprocessing::convolve_u16_plane_into;
+    for w in [3, 127, 128, 129, 263] {
+        let mut src = vec![7; w];
+        let mut dst = vec![42; w];
+        for i in (0..w).step_by(2) {
+            src[i] = 1;
+        }
+        convolve_u16_plane_into(
+            [1, 1, w],
+            0,
+            &[&src],
+            [1, 1, 3],
+            &[-0.5, 1. / 7., 0.],
+            &mut dst,
+        )
+        .unwrap();
+        for i in (1..w).step_by(2) {
+            assert_eq!(dst[i], 1);
+        }
+    }
+    let mut dst = [99; 3];
+    for (taps, expected) in [
+        ([-0.5, 1., 0.], [1, 65534, 0]),
+        ([0., f32::MAX, 0.], [65535; 3]),
+        ([0., -f32::MAX, 0.], [0; 3]),
+    ] {
+        convolve_u16_plane_into([1, 1, 3], 0, &[&[1, 65535, 1]], [1, 1, 3], &taps, &mut dst)
+            .unwrap();
+        assert_eq!(dst, expected);
+    }
+    for taps in [&[f32::NAN][..], &[f32::INFINITY], &[1., 2.]] {
+        assert_eq!(
+            convolve_u16_plane_into([1, 1, 3], 0, &[&[1, 2, 3]], [1, 1, 1], taps, &mut dst),
+            Err(ConvolutionError::Kernel)
+        );
+    }
+    assert_eq!(
+        convolve_u16_plane_into([3, 1, 3], 1, &[&[1, 2, 3]], [3, 1, 1], &[1.; 3], &mut dst),
+        Err(ConvolutionError::Window)
+    );
+    assert_eq!(dst, [0; 3]);
+}

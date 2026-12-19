@@ -47,6 +47,15 @@ fn no_heap_in_constructor_or_kernel_loops() {
     .unwrap();
     plan.apply_u16(grid, ImageViewMut::new(&mut dst, s).unwrap(), &mut work)
         .unwrap();
+    convolve_u16_plane_into(
+        [3, 2, 4],
+        1,
+        &[&input[..8], &input[8..16], &input[16..]],
+        [3; 3],
+        &[0.25; 27],
+        &mut dst[..8],
+    )
+    .unwrap();
     convolve_into(
         Window::whole(&[1.; 24], s).unwrap(),
         ImageView::new(&[1.; 27], [3; 3]).unwrap(),
