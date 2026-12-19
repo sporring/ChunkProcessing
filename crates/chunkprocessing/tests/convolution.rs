@@ -2,6 +2,55 @@ use chunkprocessing::{convolve_f32_plane_into, ConvolutionError};
 use serde_json::{from_str, from_value, Value};
 
 #[test]
+fn fractional_rows_preserve_each_rounding_and_clipped_tap() {
+    use chunkprocessing::{convolve_into, ImageView, ImageViewMut, Window};
+    for w in [
+        1, 2, 3, 4, 7, 8, 11, 15, 16, 17, 31, 32, 33, 63, 64, 65, 127, 128, 129, 257,
+    ] {
+        let data: Vec<f32> = (0..9 * w)
+            .map(|i| ((i * 103) % 137) as f32 / 23. - 2.)
+            .collect();
+        let planes: Vec<_> = data.chunks_exact(3 * w).collect();
+        for k in [1, 3, 5, 7, 9, 11, 13, 17] {
+            let taps: Vec<_> = (0..9 * k)
+                .map(|i| ((i * 7) % 29) as f32 / 31. - 0.3)
+                .collect();
+            let mut out = vec![-99.; 3 * w + 2];
+            let mut other = out.clone();
+            convolve_f32_plane_into([3, 3, w], 1, &planes, [3, 3, k], &taps, &mut out[1..=3 * w])
+                .unwrap();
+            let src = Window::whole(&data, [3, 3, w as u64]).unwrap();
+            let kernel = ImageView::new(&taps, [3, 3, k as u64]).unwrap();
+            let dst = ImageViewMut::new(&mut other[1..], [1, 3, w as u64])
+                .unwrap()
+                .at([1, 0, 0])
+                .unwrap();
+            convolve_into(src, kernel, dst).unwrap();
+            assert_eq!(out[0], -99.);
+            assert_eq!(out[3 * w + 1], -99.);
+            assert_eq!(out, other);
+            for y in 0..3 {
+                for x in 0..w {
+                    let mut sum = 0.0f32;
+                    for (i, &tap) in taps.iter().enumerate() {
+                        let yy = y + (i / k) % 3;
+                        let xx = x + i % k;
+                        if (1..=3).contains(&yy) && (k / 2..w + k / 2).contains(&xx) {
+                            sum += planes[i / (3 * k)][(yy - 1) * w + (xx - k / 2)] * tap;
+                        }
+                    }
+                    assert_eq!(
+                        out[1 + y * w + x].to_bits(),
+                        sum.to_bits(),
+                        "w={w}, k={k}, ({y},{x})"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn float_windows_match_the_reference() {
     let cases: Vec<Value> =
         from_str(include_str!("../../../tests/fixtures/convolution-3d.json")).unwrap();

@@ -1,6 +1,25 @@
 # Proposed roadmap
 
-The [inventory](INVENTORY.md) maps current operations. The [review](REVIEW.md) records observations and design changes. The steps below are proposals. Review the assessment before substantial implementation. Each phase should leave a usable CPU path and allow either client to keep its existing implementation.
+The [inventory](INVENTORY.md) maps current operations. The [review](REVIEW.md) records the initial assessment. Each phase should leave a usable CPU path and allow either client to keep its existing implementation.
+
+## Integration checkpoint
+
+**Proceed with incremental ports on the M1.** The experiments support the synchronous borrowed-buffer design for the tested scalar operations. Keep both existing client defaults. The initial prototype checks are sufficient to start extending coverage. A stable package interface, sustained streaming under a fixed memory budget and performance on other CPUs remain open.
+
+| Evidence from the consumer branches | What it establishes | What remains open |
+|---|---|---|
+| [StackProcessing 597b5a66](https://github.com/sporring/stackProcessing/blob/597b5a66010c9bdd5abf0784d4d67d7f027ea151/docs/CHUNKPROCESSING_RESULTS.md) | 81 tests passed in each of three configurations. Strict tests checked real dispatch, independent pooled planes, cleanup and cancellation. The integration used UInt16 threshold, finite Float32 convolution and three typed Float32 convolution passes for Gaussian. | The host corrected an existing overlap lifetime issue. Keep that correction when comparing routes. In the two measured 5³ runs TIFF improved 2.60–3.13× and Zarr was slightly slower. Test larger inputs, slow sinks and retained capacity. |
+| [qim3d 8a6a44d](https://github.com/sporring/qim3d/blob/8a6a44dbf3a7f7505dae52de5ab2f3d3bf3d1de7/docs/CHUNKPROCESSING_RESULTS.md) | 43 focused filter tests with native support, including strict Boolean threshold and centered UInt16 maximum. Public function, class and pipeline behavior, fallback and destination identity were exercised. | The probe holds the GIL and calls Rust once per Z plane for maximum. No installed-wheel, full application or distributed execution evidence. NumPy remains a good standalone threshold default. |
+
+Both reports used ChunkProcessing `639aeeb`. The later [threshold](../benchmarks/THRESHOLD.md) and [maximum and convolution](../benchmarks/FILTER_SIMD.md) changes have separate M1 evidence. The [CPU notes](CPU.md) distinguish portable contracts from hardware-sensitive decisions.
+
+## Next implementation milestones
+
+1. **UInt16 fixed-kernel convolution for StackProcessing.** Specify the Rust function, typed native entry and managed `ConvolvePlaneInto` overload using the [StackProcessing request](https://github.com/sporring/stackProcessing/blob/597b5a66010c9bdd5abf0784d4d67d7f027ea151/docs/CHUNKPROCESSING_REQUIREMENTS.md). Establish exact ties, saturation and exceptional values against the actual C++ build first. Write directly to a pooled UInt16 plane with no Float32 image conversion. Test clipped Z windows, asymmetric kernels, pointer identity and pin cleanup. Reuse singleton kernel dimensions for the three Gaussian axes and check each typed intermediate. Keep one output per call initially.
+2. **Dense and borrowed-slab maximum for Python.** Follow the [qim3d request](https://github.com/sporring/qim3d/blob/8a6a44dbf3a7f7505dae52de5ab2f3d3bf3d1de7/docs/CHUNKPROCESSING_REQUIREMENTS.md). Use one call per volume or output group, keeping the plane ABI available to .NET. Test uneven slabs, singleton lists, seams, missing coverage, short tails and output identity. Compare call counts, time, allocations and retained bytes with the current per-plane adapter.
+3. **Prove bounded streaming and package the tested subset.** Increase depth at fixed block size and concurrency until retained bytes plateau, including a slow writer and cancellation. Track owner capacity separately from active bytes. Exercise matching native assets in clean local wheel and NuGet installations. Keep supported calls and limits in the [binding contract](../spec/bindings.md#matching-builds). Avoid runtime operation discovery.
+
+Continue with binary line bindings, Python Gaussian and further operations one specification at a time. Before changing client defaults, verify nonfinite and overflow behavior for the selected routes and repeat correctness and performance checks on each supported target.
 
 ## Initial binary morphology prototype
 
@@ -8,9 +27,9 @@ The [separable binary erosion and dilation prototype](../spec/operations/binary-
 
 ## Borrowed window milestone
 
-The [function contract](../spec/windows.md) now has CPU implementations and tests for dense, slab and grid windows. The [adapter probes](../bindings/README.md) include maximum. The [local measurements](../benchmarks/WINDOWS.md) cover slab convolution and maximum. The following acceptance criteria remain useful for each host. Next, exercise a bounded source-to-sink path with real pool lifetimes, partial final batches and cancellation. Measure retained capacity and throughput before changing client defaults.
+The [function contract](../spec/windows.md) now has CPU implementations and tests for dense, slab and grid windows. The [adapter probes](../bindings/README.md) include maximum. The [local measurements](../benchmarks/WINDOWS.md) cover slab convolution and maximum. Retain the following acceptance checks for future shapes, bindings and CPU variants.
 
-**Implement the [centered UInt16 neighborhood maximum](../spec/operations/maximum.md) on dense views and [borrowed halo windows](../DESIGN.md#borrowed-halo-windows).** This exercises axis interpretation, halos, seams, memory traffic and destination ownership with exact arithmetic. Keep the existing threshold example as the simplest check of both clients. Separate later integration and distribution work from this first change.
+The [centered UInt16 neighborhood maximum](../spec/operations/maximum.md) on [borrowed halo windows](../DESIGN.md#borrowed-halo-windows) exercises axis interpretation, seams, memory traffic and destination ownership with exact arithmetic.
 
 1. Use the reviewed [maximum fixtures](../tests/fixtures/maximum.json) and the [pinned checks](../reference/README.md). Preserve the distinct function and class validation. Give the new F# neighborhood stage a separate name and keep maxOfPair unchanged.
 2. Replay the hand cases without a Python runtime. For a line [1, 4, 2, 9, 3] with radius one expect [4, 4, 9, 9, 9]. Partition after the third element to force a read across the seam. Use a non-cubic (3,5,7) volume with a 65535 impulse at (1,2,3) and zero elsewhere. Exactly its 3³ neighborhood should light up. Include physical corners, singleton Z, constant and increasing values, thin tiles, one-sample tails and incompatible buffers.

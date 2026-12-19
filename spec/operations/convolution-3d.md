@@ -22,6 +22,8 @@ Accumulate in Float32. Keep Float32 results. For UInt16, saturate to [0,65535] a
 
 ## Region and memory contract
 
+For both `convolve_f32_plane_into` and `convolve_into`, vectorization may group adjacent output pixels and reuse partial sums across X taps. Keep the existing per-pixel ZYX addition order and separate Float32 multiply and add rounding. Require byte-identical results to the original Rust loop for this optimization. Cover asymmetric weights, odd widths, short tails, kernels wider than the row and non-cubic kernels.
+
 For one output box, expand each side by r and clip to the global domain. Read actual neighbors across every internal seam. Use dense native-endian X-contiguous input or an ordered window of individually borrowed XY planes. Write only the valid box, directly into disjoint caller storage. Reject bad dimensions, overflow, overlap, inconsistent planes and missing interior coverage before mutation.
 
 For B consecutive full output planes, borrow at most B + 2rZ input planes and write B outputs. Retain the immutable weights once. Target one pass, constant accumulator space per worker, no pixel scratch and reusable plane descriptors. Do not concatenate adjacent allocations or allocate physical padding. The host budgets live owners and reuses overlaps as the window advances.

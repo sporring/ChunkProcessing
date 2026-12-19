@@ -91,6 +91,19 @@ pub fn convolve_into(
 
 #[inline]
 fn accumulate_full_row(out: &mut [f32], row: &[f32], taps: &[f32]) {
+    // CPU tuning (docs/CPU.md): these X widths were measured on M1.
+    // Check register pressure and short rows before expanding the set.
+    // Other widths use the general shifted-row loop below.
+    if row.len() >= taps.len() {
+        match taps.len() {
+            3 => return accumulate_fixed::<3>(out, row, taps),
+            5 => return accumulate_fixed::<5>(out, row, taps),
+            7 => return accumulate_fixed::<7>(out, row, taps),
+            9 => return accumulate_fixed::<9>(out, row, taps),
+            11 => return accumulate_fixed::<11>(out, row, taps),
+            _ => {}
+        }
+    }
     let radius = taps.len() / 2;
     for (kx, &weight) in taps.iter().enumerate() {
         let count = row.len().saturating_sub(kx.abs_diff(radius));
@@ -105,6 +118,40 @@ fn accumulate_full_row(out: &mut [f32], row: &[f32], taps: &[f32]) {
         }
     }
 }
+
+fn accumulate_fixed<const N: usize>(out: &mut [f32], row: &[f32], taps: &[f32]) {
+    let taps: &[f32; N] = taps.try_into().unwrap();
+    let r = N / 2;
+    // CPU numerics (docs/CPU.md): vectorize across independent outputs.
+    // Preserve ZYX order and separate multiply/add rounding for each sum.
+    for (dst, w) in out[r..].iter_mut().zip(row.windows(N)) {
+        let mut sum = *dst;
+        for i in 0..N {
+            sum += w[i] * taps[i];
+        }
+        *dst = sum;
+    }
+    // Clip the two edges independently, visiting taps in increasing order
+    // on both sides. The caller guarantees row.len() >= N.
+    let head = &row[..N];
+    let tail = &row[row.len() - N..];
+    for x in 0..r {
+        let right = row.len() - 1 - x;
+        let mut a = out[x];
+        let mut b = out[right];
+        for i in 0..N {
+            if x + i >= r {
+                a += head[x + i - r] * taps[i];
+            }
+            if i <= r + x {
+                b += tail[r - x + i] * taps[i];
+            }
+        }
+        out[x] = a;
+        out[right] = b;
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ConvolutionError {
     Shape,

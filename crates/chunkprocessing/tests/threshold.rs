@@ -27,6 +27,50 @@ fn matches_each_client_for_whole_and_partitioned_input() {
 }
 
 #[test]
+fn all_samples_match_both_comparisons_at_boundaries() {
+    let input: Vec<_> = (0..=u16::MAX).map(|i| i.wrapping_mul(40503)).collect();
+    let mut mask = vec![99; input.len()];
+    for level in [0, 1, 255, 256, 32767, 32768, 65534, 65535] {
+        for mode in [Comparison::Greater, Comparison::GreaterOrEqual] {
+            mask.fill(99);
+            threshold_into(&input, level, mode, &mut mask).unwrap();
+            for (&sample, &value) in input.iter().zip(&mask) {
+                let expected = sample > level
+                    || (sample == level && matches!(mode, Comparison::GreaterOrEqual));
+                assert_eq!(value, u8::from(expected), "{mode:?} {sample} vs {level}");
+            }
+        }
+    }
+}
+
+#[test]
+fn offset_slices_and_short_tails_preserve_guard_bytes() {
+    let input: Vec<_> = [0, 32767, 32768, 65535, 32767]
+        .into_iter()
+        .cycle()
+        .take(144)
+        .collect();
+    for (mode, pattern) in [
+        (Comparison::Greater, [0, 0, 1, 1, 0]),
+        (Comparison::GreaterOrEqual, [0, 1, 1, 1, 1]),
+    ] {
+        for start in 1..=16 {
+            for len in 0..=128 {
+                let mut dst = [99; 145];
+                let offset = 17 - start;
+                let src = &input[start..start + len];
+                threshold_into(src, 32767, mode, &mut dst[offset..offset + len]).unwrap();
+                assert_eq!(&dst[..offset], &[99; 145][..offset]);
+                for (i, &value) in dst[offset..offset + len].iter().enumerate() {
+                    assert_eq!(value, pattern[(start + i) % 5]);
+                }
+                assert!(dst[offset + len..].iter().all(|&x| x == 99));
+            }
+        }
+    }
+}
+
+#[test]
 fn invalid_length_leaves_destination_unchanged() {
     let mut dst = [99];
     let status = threshold_into(&[1, 2], 0, Comparison::Greater, &mut dst);

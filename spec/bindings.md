@@ -2,6 +2,12 @@
 
 Scope is a private, versioned [C interface](../crates/chunkprocessing-ffi/include/chunkprocessing.h) for three kernels. P/Invoke and a temporary ctypes adapter exercise the same release binary on 64-bit hosts. The proposed PyO3 extension, generic execution descriptors, installed packages and client dispatch remain separate work.
 
+## Matching builds
+
+The wrapper, [C header](../crates/chunkprocessing-ffi/include/chunkprocessing.h) and native library form a versioned set. Keep the supported calls and limits fixed for each set and verify the exported functions with the [binding checks](../bindings/README.md) at build and packaging time. A client can select a route from the documented operation, dtype, layout and parameter rules. No runtime `supports(operation)` interface is needed.
+
+Keep the existing missing-library and ABI guards. The experimental Python probe also tolerates an older v1 library lacking maximum. ABI version alone does not establish that all symbols are present. Validate each actual buffer before use. After a kernel starts, propagate errors and discard any partial result.
+
 ## Adapter signatures
 
 The [managed wrapper](../bindings/dotnet/Native.cs) exposes synchronous static methods on `ChunkProcessing.Native`. Check `IsAvailable` before calling and deploy the matching native build. Each `Plane(ulong Z, byte[] Storage, int ByteLength)` describes one active rental. Dimensions and plane coordinates are in ZYX order. The method determines the sample type.

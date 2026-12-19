@@ -52,8 +52,8 @@ fn weights(sigma: f64, radius: Option<usize>, mode: GaussianMode) -> Result<Vec<
     Ok(w)
 }
 
-// Match NumPy's contiguous double reduction. One ulp in the denominator
-// can change the integer result after truncation, even for a single voxel.
+// CPU numerics (docs/CPU.md): match NumPy's contiguous double reduction.
+// One ulp in the denominator can change the truncated integer result.
 fn pairwise_sum(values: &[f64]) -> f64 {
     if values.len() > 128 {
         let half = (values.len() / 2) / 8 * 8;
@@ -205,6 +205,8 @@ impl Gaussian {
     }
 }
 
+// CPU tuning (docs/CPU.md): portable stack block in samples. No measured
+// optimum yet. Count the per-call accumulator when changing its size.
 const BLOCK: usize = 64;
 
 fn add_scaled<T: Pixel>(weight: f32) -> impl Fn(&[T], &mut [f32]) {
@@ -252,8 +254,8 @@ fn reflected(center: u64, delta: i128, len: u64) -> u64 {
         .unwrap()
 }
 
-// The pinned SciPy arm64 build rounds products in complete eight-pair
-// groups at radius >= 10. Its scalar loop uses fused multiply-add.
+// CPU numerics (docs/CPU.md): the pinned SciPy arm64 build rounds products
+// in complete eight-pair groups at radius >= 10. Its scalar loop uses FMA.
 // The difference is observable for UInt16 even on a constant volume.
 #[inline]
 fn add_pair(sum: f64, weight: f64, pair: f64, i: usize, r: usize) -> f64 {

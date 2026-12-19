@@ -336,9 +336,11 @@ For each port, record the operation's supported ranks, axes, layouts, output typ
 
 ### Implementation policy
 
+The [CPU portability notes](docs/CPU.md) identify current tuning and rounding decisions. Keep any future processor selection private to Rust. Ship each adapter with a matching native build. Document supported operations and limits in the [binding contract](spec/bindings.md) and check them in integration tests. No runtime operation registry is planned.
+
 **Rust first.** Maintain a portable CPU path on all supported platforms. Use explicit output and workspace contracts from the first operation. Preserve efficient managed stages when the call overhead outweighs the benefit of moving them. Use existing optimized C++ through a narrow C boundary where it wins on correctness, speed or memory. Catch C++ exceptions and Rust panics before they cross the ABI. Translate failures into stable status codes with diagnostic detail.
 
-**Futhark ready.** Test an optional generated C library early. Keep compiler-specific types inside its adapter. Pin compiler versions, query capabilities per backend and isolate experimental raw-memory APIs. Synchronize before releasing pinned input. When Futhark owns the result, expose a leased view or include the copy to a caller buffer in the cost. Use CPU Rust when a backend cannot meet the contract. Do not depend on unreleased Windows or Metal features.
+**Futhark ready.** Test an optional generated C library early. Keep compiler-specific types inside its adapter. Pin compiler versions, document the operations included in each build and isolate experimental raw-memory APIs. Synchronize before releasing pinned input. When Futhark owns the result, expose a leased view or include the copy to a caller buffer in the cost. Use CPU Rust when a backend cannot meet the contract. Do not depend on unreleased Windows or Metal features.
 
 No target percentage of Futhark code is required. Retire a proven implementation only after its replacement passes both clients' tests and justifies its maintenance cost.
 

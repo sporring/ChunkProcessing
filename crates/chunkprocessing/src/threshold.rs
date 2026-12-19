@@ -18,11 +18,20 @@ pub fn threshold_into(
     if input.len() != output.len() {
         return Err(LengthMismatch);
     }
-    for (&sample, dst) in input.iter().zip(output) {
-        *dst = u8::from(match comparison {
-            Comparison::Greater => sample > level,
-            Comparison::GreaterOrEqual => sample >= level,
-        });
+    // CPU tuning (docs/CPU.md): select once per slice. The M1 release build
+    // computed both masks when the match was inside the sample loop.
+    let pairs = input.iter().zip(output);
+    match comparison {
+        Comparison::Greater => {
+            for (&sample, dst) in pairs {
+                *dst = u8::from(sample > level);
+            }
+        }
+        Comparison::GreaterOrEqual => {
+            for (&sample, dst) in pairs {
+                *dst = u8::from(sample >= level);
+            }
+        }
     }
     Ok(())
 }

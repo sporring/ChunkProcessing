@@ -11,6 +11,9 @@ Read [README.md](README.md) and [DESIGN.md](DESIGN.md) first. The design is a pr
 
 ## Performance and ownership
 
+- Follow the [CPU portability notes](docs/CPU.md). Mark hardware-sensitive loops with `CPU tuning` and rounding-sensitive choices with `CPU numerics`. Preserve the safe Rust path. Record which builds and processors were measured. Keep CPU selection internal and independent of client semantics.
+- Pair wrappers with matching native builds. Document supported operations and limits in [the binding contract](spec/bindings.md) and verify them in tests. Avoid runtime operation discovery. Keep availability, ABI and buffer safety checks.
+
 - **StackProcessing speed and memory efficiency take precedence in layout and integration decisions.** Preserve direct paths from reader through computation to writer. Avoid implicit copies, casts, transposes, repacking, per-pixel interop and nested schedulers. Keep a faster or leaner existing F# route when a proposed replacement regresses. Resolve Python-specific requirements in its adapter or use its original implementation.
 - StackProcessing owns the job budget, pool, worker count, window retention and scheduling. Document each kernel's input region, scratch bound, passes and outputs. Defer a general memory estimate API. Validate every borrow in Rust. Prefer synchronous caller-owned destinations. Measure live bytes, reserved capacities, allocation counts, copies and peak RSS separately.
 - Retain each chunk until its last use. Access only ByteLength, preserve Index and SourceDepth, pin only during synchronous native work and balance every retain on success, failure and cancellation. Independently allocated planes require individual borrows. Never expose a temporary managed pointer to asynchronous work.

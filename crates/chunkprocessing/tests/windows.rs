@@ -326,6 +326,63 @@ fn partition_invariance_on_each_axis() {
 }
 
 #[test]
+fn maximum_full_rows_match_direct_boxes_for_all_spatial_axis_masks() {
+    for width in [
+        1u64, 2, 3, 7, 8, 15, 16, 17, 31, 32, 33, 63, 64, 65, 127, 128, 129, 256, 513,
+    ] {
+        let s = [3, 4, width];
+        let pixels: Vec<_> = (0..12 * width)
+            .map(|i| ((i * 7919) ^ (i * 271)) as u16)
+            .collect();
+        let split = width.div_ceil(2);
+        let parts: Vec<_> = (0..width)
+            .step_by(split as usize)
+            .map(|x| {
+                ImageView::strided(
+                    &pixels[x as usize..],
+                    [3, 4, split.min(width - x)],
+                    [(4 * width) as usize, width as usize, 1],
+                )
+                .unwrap()
+                .at([0, 0, x])
+                .unwrap()
+            })
+            .collect();
+        let dense = Window::whole(&pixels, s).unwrap();
+        let slabs = Window::slabs(Shape::new(s).unwrap(), 2, &parts).unwrap();
+        for bits in 0..8 {
+            let axes = std::array::from_fn(|i| bits & (1 << i) != 0);
+            let radii = axes.map(u64::from);
+            let mut out = vec![99; (12 * (width + 1)) as usize];
+            for src in [dense, slabs] {
+                out.fill(99);
+                let pitch = width as usize + 1;
+                let dst = ImageViewMut::strided(&mut out, s, [4 * pitch, pitch, 1]).unwrap();
+                maximum_into(src, axes, dst).unwrap();
+                for p in points(s) {
+                    let range =
+                        |i: usize| p[i].saturating_sub(radii[i])..(p[i] + 1 + radii[i]).min(s[i]);
+                    let mut expected = 0;
+                    for z in range(0) {
+                        for y in range(1) {
+                            for x in range(2) {
+                                expected = expected.max(pixels[index(s, [z, y, x])]);
+                            }
+                        }
+                    }
+                    assert_eq!(
+                        out[index([3, 4, width + 1], p)],
+                        expected,
+                        "{p:?}, {axes:?}"
+                    );
+                }
+                assert!(out.chunks_exact(pitch).all(|row| row[pitch - 1] == 99));
+            }
+        }
+    }
+}
+
+#[test]
 fn shared_sources_across_parallel_disjoint_rows() {
     let data = [1, 4, 2, 9, 3, 7, 8, 2];
     let input = Window::whole(&data, [2, 4]).unwrap();

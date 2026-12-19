@@ -15,7 +15,17 @@ python -B benchmarks/summarize.py "$out/rust.csv"
 
 Use `--size 32` for a quick sanity check or `--size 512` for a larger run. The default is 256. The side must be a positive multiple of eight. Each trial uses a cube with X contiguous. The runner creates temporary raw inputs and independent expected volumes, invokes each backend in a fresh process, checks the complete final output and writes one CSV row per successful case. A mismatch stops the run. The parent holds whole test volumes and needs extra RAM and temporary disk space. Its memory is excluded from the child measurements.
 
+## Threshold SIMD
+
+The [threshold comparison](THRESHOLD.md) measures two builds in the same process, on the same buffers as NumPy. Build each revision with `cargo build --release --locked -p chunkprocessing-ffi` and save the two native libraries under distinct paths. Pass the corresponding DLL or shared library on other systems.
+
+```sh
+python -B benchmarks/threshold.py "$out/baseline.dylib" "$out/candidate.dylib" > "$out/threshold.csv"
+```
+
 ## Borrowed windows
+
+The [maximum and convolution SIMD study](FILTER_SIMD.md) compares revised loops with the previous Rust implementation and isolates the effect of grouping rows. Its speedups are specific to the measured Apple M1 host.
 
 After building the benchmark workspace, use these commands for the [window comparison](WINDOWS.md). The convolution sweep accepts the same shape and kernel options as the original resident sweep. The standalone maximum host checks every output against a direct cube oracle and includes thread creation and joining.
 

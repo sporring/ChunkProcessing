@@ -16,6 +16,8 @@ Fixtures are native-endian UInt16, dense ZYX with X contiguous. The Rust rank 1â
 
 ## Region and memory contract
 
+For `maximum_into(src, axes, dst)`, a full X row may reduce the other active axes first and then take the three-sample X maximum. Retain the original neighbors until their last use, including across X cells. This must use the caller's destination and constant local state without a temporary row allocation. Check short rows, vector tails, padding and inactive axes against a direct neighborhood oracle.
+
 Expand each active axis of the output by one on each side, clipped to the physical domain. Start with dense views and slabs. B consecutive full output planes need at most B + 2 input planes. Also accept a [local grid of borrowed subvolumes](../../DESIGN.md#multidimensional-chunk-neighborhoods) covering the same box. Use a single pass with constant index state, no heap scratch and direct writes to disjoint caller storage. Reject absent internal neighbors, overflow, invalid axes, incompatible sizes and overlap before writing. Retain owners until the last read. Return the supplied compatible Python output by identity.
 
 ## Grid example

@@ -206,7 +206,10 @@ pub fn maximum_into<const D: usize>(
     src.require(region, radius)?;
     let shape = src.shape().extents();
     let x = D - 1;
-    let rx = radius[x] as i128;
+    // Slabs and regular grids have identical X partitions on every row.
+    let full_rows = region.start[x] == 0
+        && region.end[x] == shape[x]
+        && src.view_at(region.start).region().end[x] == shape[x];
     for p in region.rows() {
         let out = dst.row_mut(p);
         out.fill(0);
@@ -220,28 +223,51 @@ pub fn maximum_into<const D: usize>(
             }),
             end: from_fn(|i| (p[i] + 1).saturating_add(radius[i]).min(shape[i])),
         };
-        for q in rows.rows() {
-            // Resolve a full row only once and combine all three X samples
-            // while the same output vector is in registers.
-            if axes[x] && out.len() >= 2 && out.len() as u64 == shape[x] {
-                let line = src.span(q);
-                if line.len() == out.len() {
-                    let last = line.len() - 1;
-                    out[0] = out[0].max(line[0]).max(line[1]);
-                    for (dst, triple) in out[1..last].iter_mut().zip(line.windows(3)) {
-                        *dst = (*dst).max(triple[0]).max(triple[1]).max(triple[2]);
-                    }
-                    out[last] = out[last].max(line[last - 1]).max(line[last]);
-                    continue;
+        let mut left = 0;
+        let mut right = 0;
+        if full_rows {
+            // CPU tuning (docs/CPU.md): grouping is independent of the X-last
+            // reduction. Compare with one row per iteration on each target.
+            // Combine three neighbors per destination load/store. Repeating
+            // the last available row in a short group preserves the maximum.
+            let mut lines = rows.rows().map(|q| src.span(q));
+            while let Some(a) = lines.next() {
+                let b = lines.next().unwrap_or(a);
+                let c = lines.next().unwrap_or(b);
+                for (((dst, &a), &b), &c) in out.iter_mut().zip(a).zip(b).zip(c) {
+                    *dst = (*dst).max(a).max(b.max(c));
                 }
             }
-            for dx in -rx..=rx {
-                src.visit_shifted(q, dx, out, |s, d| {
+        } else {
+            for mut q in rows.rows() {
+                // First reduce across the other axes, including the two X
+                // neighbors outside a partial output. Never pad at a cell edge.
+                src.visit_shifted(q, 0, out, |s, d| {
                     for (to, &v) in d.iter_mut().zip(s) {
                         *to = (*to).max(v)
                     }
                 });
+                if axes[x] && p[x] > 0 {
+                    q[x] = p[x] - 1;
+                    left = left.max(src.span(q)[0]);
+                }
+                if axes[x] && region.end[x] < shape[x] {
+                    q[x] = region.end[x];
+                    right = right.max(src.span(q)[0]);
+                }
             }
+        }
+        if axes[x] {
+            // CPU tuning (docs/CPU.md): this in-place loop vectorized on M1.
+            // Carry the original left neighbor across vector tails and keep
+            // the real halo on each side while overwriting the row.
+            let last = out.len() - 1;
+            for i in 0..last {
+                let center = out[i];
+                out[i] = left.max(center).max(out[i + 1]);
+                left = center;
+            }
+            out[last] = left.max(out[last]).max(right);
         }
     }
     Ok(())
