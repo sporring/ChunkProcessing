@@ -1,0 +1,27 @@
+# Working on ChunkProcessing
+
+Read [README.md](README.md) and [DESIGN.md](DESIGN.md) first. The design is a proposal. Consult the [inventory](docs/INVENTORY.md), [review](docs/REVIEW.md), [roadmap](docs/ROADMAP.md) and [operation specifications](spec/README.md) for evidence, open questions and agreed subsets. Keep observed behavior, proposals and implemented guarantees distinct.
+
+## Repository boundaries
+
+- Develop here. Treat `../stackProcessing` (F# and C++) and `../qim3d` (Python) as read-only behavioral references. Check their revisions and working trees against the inventory. Avoid writes there, including worktrees, build outputs, caches, regenerated fixtures and benchmark logs. Keep reference drivers here. Do not copy entire libraries.
+- Keep the Rust core portable, simple and independent of StackProcessing's DSL, UI, optimizer and scheduler. Keep Python imports, signatures, validation, classes, metadata, saved results, warnings and fallback behavior in qim3d. Use private adapters. Preserve consumer differences explicitly.
+- Start with portable safe Rust and justify dependencies against measured need, licensing, build complexity and memory cost. Isolate unsafe interop. Keep C++ only where demonstrated beneficial. Evaluate Futhark incrementally with the same tests and include transfers and synchronization. Maintain a CPU path on Windows, Linux and macOS.
+- Record provenance and notices for code, fixtures, algorithms and binary dependencies. MPL-2.0 text is tracked. Check the [licensing review](docs/REVIEW.md#licensing-and-attribution) before reuse or distribution. Keep publication disabled until release decisions are made.
+
+## Performance and ownership
+
+- **StackProcessing speed and memory efficiency take precedence in layout and integration decisions.** Preserve direct paths from reader through computation to writer. Avoid implicit copies, casts, transposes, repacking, per-pixel interop and nested schedulers. Keep a faster or leaner existing F# route when a proposed replacement regresses. Resolve Python-specific requirements in its adapter or use its original implementation.
+- StackProcessing owns the job budget, pool, worker count, window retention and scheduling. Document each kernel's input region, scratch bound, passes and outputs. Defer a general memory estimate API. Validate every borrow in Rust. Prefer synchronous caller-owned destinations. Measure live bytes, reserved capacities, allocation counts, copies and peak RSS separately.
+- Retain each chunk until its last use. Access only ByteLength, preserve Index and SourceDepth, pin only during synchronous native work and balance every retain on success, failure and cancellation. Independently allocated planes require individual borrows. Never expose a temporary managed pointer to asynchronous work.
+- Use u8 values 0/1 for canonical masks. StackProcessing requires UInt8. Python threshold must return NumPy bool. Use a validated byte view of the Boolean destination and test the actual address. Preserve ≥ versus >. Avoid Boolean marshalling or conversion passes.
+- Support packed RGB and independent vector components on their own terms. Pass appropriate strides or separate component views. Do not force packing across .NET. Explicitly distinguish spatial, time, channel and component indices. Keep storage chunking separate from processing regions and managed lifetimes.
+- Use checked global coordinates, local sizes and byte ranges. Validate dtype, endianness, alignment, strides, write access and alias rules before writes. Resolve physical borders only at global edges. Bound queues, scratch and metadata. Reject unsupported layouts or choose fallback before execution. Report failures after execution starts.
+
+## Development and verification
+
+1. Specify the operation first using [the template](spec/operations/TEMPLATE.md). Record the client entry points and pins, ranks (initial target 1–4), axes, dtypes, defaults, errors, rounding, boundaries, mutation, layout, scratch and ownership. Add a small failing case before the implementation.
+2. Keep reviewed, deterministic fixtures in `tests/fixtures/` shared across Rust and bindings. Include a hand oracle, extremes, invalid calls, non-cubic shapes, singleton axes, seam impulses, multiple tilings and partial final blocks as relevant. Require exact masks, integers and public labels. Define floating tolerances and special values up front. Generate large synthetic data on demand.
+3. Run `cargo test --workspace --locked` from the root. Keep routine checks independent of installed clients. For reference refreshes follow [reference/README.md](reference/README.md). With the pinned sibling use `dotnet fsi --lib:../stackProcessing/src/Chunk --exec reference/stackprocessing/check.fsx` and use `python -B reference/qim3d/check.py` in the pinned wheel environment. Record any discrepancy and rationale before changing expectations.
+4. For bindings verify native dispatch and fallback, destination identity, unchanged inputs, guard regions, oversized pools and cleanup. For performance-sensitive work follow the [benchmark protocol](docs/ROADMAP.md#performance-and-memory-tests). Reuse comparable versioned upstream results. Run optimized ChunkProcessing benchmarks separately from correctness tests. Include end-to-end throughput and memory before enabling a replacement.
+5. Keep changes narrowly scoped. Report what actually ran and what remains unverified. Test installed PyPI wheels and NuGet assets on clean target hosts before release. Commit, push or publish only when requested.
