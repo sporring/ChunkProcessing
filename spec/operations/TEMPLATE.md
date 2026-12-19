@@ -15,7 +15,7 @@ Specify axis order, active axes, components, dtype, permitted strides, parameter
 
 ## Region and memory contract
 
-Given an output region, state the required input region, halo on each side, valid output, workspace bound and number of passes. Define buffer ownership, aliasing, mutation and behavior on invalid input.
+Given an output region, state the required input region, halo on each side, valid output, workspace bound and number of passes. Identify supported [window layouts](../../DESIGN.md#one-operation-on-a-chunk-or-a-list) and any dependencies across faces, edges and corners. Define buffer ownership, aliasing, mutation and behavior on invalid input.
 
 ## Evidence
 

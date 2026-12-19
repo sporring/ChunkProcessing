@@ -1,0 +1,13 @@
+cmake_minimum_required(VERSION 3.20)
+project(ChunkProcessingBench LANGUAGES CXX)
+find_package(ITK REQUIRED COMPONENTS ITKCommon ITKThresholding ITKMathematicalMorphology ITKConvolution)
+include(${ITK_USE_FILE})
+# Homebrew ITK may prepend the C SDK headers ahead of libc++.
+if(APPLE)
+  get_property(paths DIRECTORY PROPERTY INCLUDE_DIRECTORIES)
+  list(FILTER paths EXCLUDE REGEX "/SDKs/.*/usr/include$")
+  set_property(DIRECTORY PROPERTY INCLUDE_DIRECTORIES ${paths})
+endif()
+add_executable(cp-itk itk.cxx)
+target_compile_features(cp-itk PRIVATE cxx_std_17)
+target_link_libraries(cp-itk PRIVATE ${ITK_LIBRARIES})

@@ -1,29 +1,60 @@
 # Checking the upstream implementations
 
-Run the commands below from the ChunkProcessing root. Neither upstream implementation is included. Each check reads the same hand-reviewed fixture and exits with an error on disagreement. Neither command changes the expected results.
+Run these checks explicitly from the ChunkProcessing root when refreshing evidence. Normal `cargo test --workspace --locked` runs without either client. The numerical drivers use [shared fixtures](../tests/fixtures/) and small inline probes and fail on disagreement. They never update the expected results or collect timing baselines.
 
 ## StackProcessing
 
-Use a separate trusted checkout of [StackProcessing at 291d7e5](https://github.com/sporring/stackProcessing/tree/291d7e53f7540de3c8618dc178d4aeae9e080af4) and the .NET 10 SDK. If you already have this revision, only the last command is needed. To preserve your current working branch, create a detached worktree from a sibling checkout.
+Use a read-only checkout of [StackProcessing at 291d7e5](https://github.com/sporring/stackProcessing/tree/291d7e53f7540de3c8618dc178d4aeae9e080af4) and the .NET 10 SDK. Check the revision and run the threshold driver directly from source.
 
 ```sh
-git -C ../stackProcessing worktree add --detach ../stackProcessing-baseline 291d7e53f7540de3c8618dc178d4aeae9e080af4
-dotnet fsi --lib:../stackProcessing-baseline/src/Chunk --exec reference/stackprocessing/check.fsx
+git -C ../stackProcessing rev-parse HEAD
+python3 -B reference/stackprocessing/check_specs.py
+dotnet fsi --lib:../stackProcessing/src/Chunk --exec reference/stackprocessing/check.fsx
 ```
+
+The optional [index check](stackprocessing/check_specs.py) compares the public named bindings and line ranges in [the specification index](../spec/stackprocessing.md) with the pinned façade. It checks coverage by name only.
 
 The F# script loads the two files compiled by [Chunk.Core.fsproj](https://github.com/sporring/stackProcessing/blob/291d7e53f7540de3c8618dc178d4aeae9e080af4/src/Chunk/Chunk.Core.fsproj). It invokes [thresholdToUInt8Chunk](https://github.com/sporring/stackProcessing/blob/291d7e53f7540de3c8618dc178d4aeae9e080af4/src/Chunk/ChunkFunctions.fs#L2177) directly. This checks the numerical kernel, active buffer length and shape. It leaves pipeline metadata, reference counting across stages and asynchronous behavior for tests in StackProcessing. This particular kernel does not call the native lowlevel library.
 
 If the image project has since moved, add a new reference driver and record the new revision. Keep the existing fixture until any behavioral difference has been reviewed.
+
+### Public stages
+
+Use release assemblies and the native lowlevel library built from the same pin. Stale assemblies can lack the current `convolve` call even when the checkout is correct. Set `assemblies` to the build directory containing StackProcessing.dll. Adjust the AsyncSeq path for a custom NuGet cache.
+
+```sh
+assemblies=../stackProcessing/src/StackProcessing/bin/Release/net10.0
+asyncseq="$HOME/.nuget/packages/fsharp.control.asyncseq/4.15.0/lib/netstandard2.1"
+dotnet fsi --lib:"$assemblies" --lib:"$asyncseq" --exec reference/stackprocessing/morphology.fsx
+dotnet fsi --lib:"$assemblies" --lib:"$asyncseq" --exec reference/stackprocessing/filters.fsx
+```
+
+The [morphology driver](stackprocessing/morphology.fsx) checks the public binary erosion and dilation stages. The [filter driver](stackprocessing/filters.fsx) runs 3D convolution, the axis stages, separable convolution and Gaussian smoothing with one and two workers. It checks shapes, values, argument failures and input reference release. Additional probes cover Otsu and moments, quantiles, median, first differences, Sobel magnitude and the contour flag. These tiny drivers materialize their results for comparison. They provide no performance evidence.
+
+For a fresh build, direct artifacts outside the sibling trees. The following macOS example assumes the referenced Zarr.NET project, cached NuGet packages, clang++, pkg-config, FFTW3f and libtiff. Run the two stage commands above using the resulting `assemblies` value.
+
+```sh
+out=$(mktemp -d)
+dotnet build ../stackProcessing/src/StackProcessing/StackProcessing.fsproj \
+  --artifacts-path "$out" -c Release -p:GeneratePackageOnBuild=false \
+  -p:RestoreSources="$out" -p:DefaultItemExcludes="obj/**"
+assemblies="$out/bin/StackProcessing/release"
+clang++ -std=c++17 -O3 -dynamiclib ../stackProcessing/lowlevel/lowlevel.cpp \
+  -o "$assemblies/liblowlevel.dylib" $(pkg-config --cflags --libs fftw3f libtiff-4)
+```
 
 ## qim3d
 
 Use a Python 3.12 environment with [qim3d 1.7.0](https://pypi.org/project/qim3d/1.7.0/) and its filter dependencies. Run this in the existing qim3d environment or a dedicated virtual environment.
 
 ```sh
-python reference/qim3d/check.py
+python -B reference/qim3d/check.py
+python -B reference/qim3d/filters.py -v
 ```
 
-This checks the public callable, including dtype, shape, sample values and input immutability. It does not import the new Rust code. When native dispatch is introduced, retain this separately pinned environment for reference runs.
+The [threshold](qim3d/check.py) and [filter](qim3d/filters.py) checks use the upstream wheel. The latter covers maximum and Gaussian functions and classes, dtype, shape, samples, unchanged source, destination identity, slabs and validation. It also checks Otsu, median, Sobel and trim for [client differences](../spec/README.md#client-compatibility). Its separate SciPy correlation test is an independent arithmetic check for StackProcessing. qim3d grayscale dilation and erosion have different semantics from the binary approximation.
+
+The NumPy reference run used Python 3.12.16, qim3d 1.7.0, NumPy 2.5.5, SciPy 1.18.1, scikit-image 0.26.0, Dask 2026.11.0 and dask-image 2026.5.0. Dask execution is outside these cases. Keep this environment separate when native dispatch is introduced.
 
 ## Updating expectations
 

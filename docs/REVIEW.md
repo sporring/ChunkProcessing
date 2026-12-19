@@ -6,7 +6,7 @@
 
 ## Checks run
 
-Local macOS arm64, against the snapshot in the inventory. No client builds or edits. Temporary Rust and Python installations kept test artifacts outside the checkouts.
+Initial checks on macOS arm64 against the snapshot in the inventory. This first pass required no client builds or edits. Temporary Rust and Python installations kept test artifacts outside the checkouts.
 
 | Command from the repository root | Result and limit |
 |---|---|
@@ -14,7 +14,13 @@ Local macOS arm64, against the snapshot in the inventory. No client builds or ed
 | `dotnet fsi --lib:../stackProcessing/src/Chunk --exec reference/stackprocessing/check.fsx` with SDK 10.0.203 | Passed on the pinned sources. Checked UInt16 active byte count, output shape, mask and unchanged input. Releases both chunks in finally blocks. No pipeline or C++ call. |
 | `python -B reference/qim3d/check.py` with CPython 3.12.16 and the 1.7.0 wheel | Passed, including dtype, values, shape and unchanged input. Installed the filter subset with NumPy 2.5.5, SciPy 1.18.1, scikit-image 0.26.0, Dask 2026.11.0 and dask-image 2026.5.0 from the versions in the sibling lock. Wheel filter source compared byte-for-byte equal to the checkout. |
 
-The full upstream suites, distribution matrix and performance baselines remain unmeasured. These commands exercise reviewed expectations independently. There is no native dispatch to test yet.
+### Follow-up checks
+
+- The workspace now passes 10 integration tests across threshold, borrowed-plane morphology and Float32 convolution. The [reference drivers](../reference/README.md) checked public stages with out-of-tree StackProcessing release artifacts, including the native library, and the pinned qim3d wheel. The [measured differences](../spec/README.md#client-compatibility) require explicit adapter choices.
+- The [index check](../reference/stackprocessing/check_specs.py) accounts for all 364 named public façade bindings, including 54 host utilities. The new [family specifications](../spec/README.md#family-specifications) include source observations and proposed acceptance cases. Most of these cases still need executable fixtures.
+- The [CPU baseline](../benchmarks/RESULTS.md) and [convolution study](../benchmarks/CONVOLUTION.md) measure standalone paths. Borrowing removes staging traffic. The benefit in elapsed time depends on the arithmetic per sample. Test real pooled F# calls and TIFF/Zarr before selecting a replacement.
+
+The full upstream suites, binding dispatch and distribution matrix remain unverified.
 
 I also probed maximum and Sobel on the installed wheel. The RGB example is discussed below.
 
@@ -55,12 +61,12 @@ There is no tracked `src/Image` in the pinned StackProcessing tree. Follow the c
 
 **Proposed division.** StackProcessing's wrapper chooses windows, retains overlapping inputs, rents output and any scratch, controls workers and checks its budget. Count unique simultaneous rental capacities, queued buffers, pin tables, runtime/codec costs and retained pool reserves separately from logical bytes. Record the known scratch formula alongside the implementation and test it. Rust enforces checked dimensions, offsets, non-overlap and actual lengths even for trusted callers. Ownership safety alone cannot bound allocation volume. For Python, account for the eager result and its owner. A future standalone stream will need its own admission policy when there is no host planner.
 
-Defer DESIGN's generic `Kernel::requirements` interface. Its example sees only one image description and a region. A reliable estimate for a conversion or binary operation also needs actual input and destination layouts, selected implementation, worker count, alias policy and possibly storage geometry. Introduce a private workspace calculation when the first variable-scratch kernel needs it. Consider exporting a query only when duplicating the calculation in wrappers becomes a demonstrated problem.
+The [updated design](../DESIGN.md#plan-the-window-before-allocation) defers the original generic `Kernel::requirements` interface. The original example saw only one image description and a region. A reliable estimate for a conversion or binary operation also needs actual input and destination layouts, selected implementation, worker count, alias policy and possibly storage geometry. Introduce a private workspace calculation when the first variable-scratch kernel needs it. Consider exporting a query only when duplicating the calculation in wrappers becomes a demonstrated problem.
 
 ### Buffer and lifetime hazards
 
 - `Chunk<'T>` has a managed byte array, length, Size, optional Index and SourceDepth, shared reference count and release closure. Its span starts at byte zero. An external subregion offset must be derived and checked. Preserve metadata through the wrapper. Avoid relying on the unchecked product preceding the current Int32 check. Test huge extents with tiny actual buffers.
-- `StackMedian.fs` 1952–1968 pins multiple arrays and an output. `StackConvolve.fs` retains windows with separate emit and release ranges. Start dense in Rust, then support independently pinned planes for the first real F# window. A pointer table requires a lifetime per plane. A contiguous thick chunk can use one borrow. Never form a single slice across unrelated allocations. Release pins before pool return, including errors and cancellation.
+- `StackMedian.fs` 1952–1968 pins multiple arrays and an output. `StackConvolve.fs` retains windows with separate emit and release ranges. Exercise both dense views and separately allocated planes in the first Rust neighborhood tests, then verify the pins through F#. A pointer table requires a lifetime per plane. A contiguous thick chunk can use one borrow. Never form a single slice across unrelated allocations. Release pins before pool return, including errors and cancellation.
 - For dense views validate lengths and disjointness before creating Rust references. For future signed strides, check the lowest and highest reachable bytes with checked arithmetic, including element width. Reject overlapping mutable elements even inside one output. Specify empty axes, singleton axes, alignment, byte order, read-only views and conversion policy. Keep global 64-bit coordinates separate from addressable local offsets. Test negative strides and overlapping NumPy slices on fallback before broadening support.
 - Keep the first ABI synchronous. Test version, descriptor size, status, panic/exception containment and release rules across Windows, Linux and macOS. NumPy owners must survive native use and concurrent mutation must be excluded before releasing the GIL. A future asynchronous Futhark call requires retained storage through completion and an explicit accounting of transfers, synchronization and runtime-owned output.
 
@@ -115,7 +121,7 @@ Keep spatial rank separate from component shape and order. Check overlapping out
 
 ### Bounds need evidence for each route
 
-The design's 421.71 MiB example is a useful payload calculation. The shared allowance is hypothetical. `lowlevel.cpp` 252 allocates a median scratch vector and 1785–1786 allocate two full window distance arrays plus line work. Several C exports return void and use int products. A retained specialization needs explicit overflow, allocation, failure and exception handling, plus a measured advantage including pinning.
+The [worked budget](../DESIGN.md#worked-memory-budget) illustrates shared input storage. Add the selected algorithm's actual scratch to that calculation. `lowlevel.cpp` 252 allocates a median scratch vector and 1785–1786 allocate two full window distance arrays plus line work. Several C exports return void and use int products. A retained specialization needs explicit overflow, allocation, failure and exception handling, plus a measured advantage including pinning.
 
 Three apparent streaming cases illustrate why the planner needs actual lifetimes.
 

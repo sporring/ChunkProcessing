@@ -1,0 +1,42 @@
+# Distance, labels, objects and surfaces
+
+**Status** — Draft from the [public API](../stackprocessing.md), StackChunk, StackConnectedComponents, StackObjects, StackMesh and lowlevel.cpp. Follow the [common rules](../README.md#family-specifications). Examples are acceptance cases to verify against the pinned clients.
+
+## Signed distance band
+
+StackChunk 594 and lowlevel.cpp 1785 use a 3D u8 field, zero for background and nonzero for foreground. Require positive integral radius r and emission stride s with s + 2r representable as an Int32 window length. Preserve shape and origins in the f32 result.
+
+For each emitted voxel compute Euclidean center-to-center distance to the nearest opposite class in voxel units. Negate inside the foreground. Emit NaN for no opposite sample or distance **greater than or equal to r**. Supply zero planes beyond physical Z ends. The native XY transform operates on the available rectangle. Adding a zero frame on all six faces changes the answer. A tiled implementation needs up to r neighbors per axis across internal seams.
+
+Budget the reference's two f32 distance volumes over W × H × (s + 2r), line work, input planes and emitted planes. A different scratch strategy needs comparison of the NaN mask as well as finite errors. qim3d watershed uses an unsigned distance transform internally. Keep watershed and local thickness separate.
+
+Check a single foreground voxel in a large zero field with r = 2. Expect −1 at the center, +1 at a face neighbor, √2 at an edge neighbor and NaN two steps away. Add all-zero, all-foreground, r = 1, missing internal planes and s = 0 cases.
+
+## Labels
+
+StackProcessing connectedComponents groups nonzero u8 samples with six face neighbors in 3D. Emit u32 labels with zero background. The SAUF implementation labels slabs, resolves unions across Z and retains labeled slabs through stitching. A final ID can depend on a bridge in the last plane.
+
+**Proposed** — Validate positive window size and check label capacity. Budget at least 4N bytes for N retained labels plus equivalence tables and input or require explicit replay/spill. Keep component equivalence, deterministic numbering and presentation order as separate checks. Compare exact public IDs on the pinned input for each supported partition. Establish whether reference numbering changes with window size before promising invariant IDs.
+
+qim3d segmentation.connected_components takes a 3D array, delegates to SciPy with default connectivity 1 and allows other connectivities. Return its ConnectedComponents wrapper including label dtype, count, lazy counts with background, boxes, get_cc, crop and filter behavior. Filtering by size can leave gaps in IDs. Preserve Python numbering even if the partition agrees. Budget mapping and output arrays separately.
+
+Check two diagonally touching voxels, two stems joined in the final slab, all background, and a foreground value of 255. Include non-cubic data and an uneven final slab. Recompute sizes and boxes from the emitted labels.
+
+## Object streams and edits
+
+StackObjects processes 3D components with six or 26 neighbors. Preserve the stream's completion order, label, XYZ coordinates, inclusive extrema and u64 size. Retain active components until closure, flush on end of stream and account for a component spanning the entire input. The consumer owns materialized records after source release. Keep objectSource, file naming, CSV parsing/writing and list construction in the host.
+
+- Paint typed planes with supplied background and foreground (defaults 0 and 1) and explicit dimensions. Reject zero width or height. For cropped painting preserve the object's origin and bounds. Check a translated two-voxel component, an empty plane between objects and round trips through the host format.
+- removeSmallObjects sets foreground components of size **≤ maximumVolume** to zero. fillSmallHoles selects inverted binary components or the specified background byte, replacing eligible components by the requested foreground (default 1). Protect components touching either X or Y edge or the first or last physical Z plane. Keep other bytes unchanged. Both use u8 planes and require maximumVolume to fit Int32.
+- Account for mutable retained slices as well as active object state (StackObjects 443–629). A borrowed halo suffices for neighbor reads but cannot decide whether a component is complete. Release a destination only when later input cannot change it.
+
+Test components of sizes k and k+1 at limit k, an enclosed hole, a thin escape through the final slice, a corner-only escape for each connectivity and custom 10/20 background/foreground. qim3d label filtering preserves surviving labels. It cannot replace byte editing or exterior detection directly.
+
+## Surfaces and measurements
+
+StackMesh 47–196 calls its operation marchingCubes. Visit adjacent depth-one scalar planes, use their indices or sequential origins, include zero exterior samples and split cubes using the reference tetrahedra. Inside means value ≥ isovalue. Interpolate crossings in index space with fraction (iso−v₁)/(v₂−v₁) clamped to [0,1], using ½ when the absolute denominator is below 10⁻¹². Preserve triangle order, winding and the reference tie rule. The source takes the smaller XY extents of mismatched planes and copies both spans. Initially restrict direct dispatch to equal extents and borrow the pair. Assign each cube to one output region and include edges and corners across tile seams. Budget triangle batches separately from planes. OBJ/STL serialization belongs to the host.
+
+- objectSurfaceArea scales vertices by positive XYZ units and sums half the norms of edge cross products in f64. A unit XY right triangle with units (2,3,5) has area 3.
+- objectVolume counts strict u8 **0/1** samples and multiplies by physical voxel volume. Two ones with those units give 60. Reject 255 and invalid units. Accumulate checked counts without retaining planes.
+
+qim3d mesh.from_volume can rescale the field and use PyVista with Fortran flattening or PyGEL. Mesh type, coordinate order, enclosed volume, area, size, sphericity and roughness are observable. Preserve its preprocessing and degenerate cases separately. Compare a boundary voxel, constant volume, exact isovalue and shifted origin. A matching voxel count alone says nothing about triangle topology.

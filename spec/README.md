@@ -5,6 +5,49 @@ A specification defines what to preserve. A reference driver records what a part
 | Operation | Scope | Upstream evidence | Implementation | Next check |
 |---|---|---|---|---|
 | [Threshold](operations/threshold.md) | UInt16 input, integral threshold in range, dense slices | F# chunk kernel and qim3d 1.7.0 | Rust CPU prototype | Test zero-copy output through each binding |
-| Neighborhood maximum | 3 × 3 × 3 UInt16, spatial axes only | Capture qim3d reference and specify the new F# stage | Planned | Compare seams, singleton axes and partial final blocks |
+| [Binary erosion and dilation](operations/binary-morphology.md) | 3D UInt8 masks, radii 0–32 | StackProcessing zonohedral line passes | Rust plan and borrowed plane kernel | Measure live intermediate planes and throughput in the F# wrapper |
+| [Neighborhood maximum](operations/maximum.md) | 3 × 3 × 3 UInt16, spatial axes | qim3d function and class, hand cases | Planned | Test the same output across dense, singleton and split windows in Rust |
+| [3D convolution](operations/convolution-3d.md) | Odd Float32 kernel on UInt16 or Float32 | StackProcessing public stages and independent SciPy correlation | Rust Float32 plane prototype | Add UInt16 rounding and saturation |
+| [Sequential raw I/O](operations/raw-stream.md) | Headerless Float32 ZYX | [File benchmarks](../benchmarks/CONVOLUTION.md) | Benchmark hosts only | Verify short reads, write failures and offset arithmetic before public use |
+| [Separable 3D Gaussian](operations/gaussian-3d.md) | Three 1D passes, isotropic or anisotropic | StackProcessing and qim3d, separate expected results | Planned | Verify bounded intermediates and client-specific pass order |
 
-For the next operation, copy the [template](operations/TEMPLATE.md), write down the smallest supported input, and add at least one failure case. Keep global memory and ownership rules in [the design](../DESIGN.md#memory).
+Run the [reference scripts](../reference/README.md) only to refresh evidence. Keep lower-level checks alongside their public operation when they distinguish plausible implementations. The anchors here are the signed morphology line and its halo, convolution orientation and conversion, normalized Gaussian taps and the rounded intermediate passes. All neighborhood operations share the [borrowed window contract](../DESIGN.md#one-operation-on-a-chunk-or-a-list).
+
+## Family specifications
+
+The [StackProcessing index](stackprocessing.md) links each named public function in the pinned façade to a contract or host responsibility. The [inventory](../docs/INVENTORY.md) supplies source paths, revision pins, upstream tests, migration priorities and Python-only operations. API, K and other source abbreviations follow its [key](../docs/INVENTORY.md#reading-the-tables).
+
+These are **drafts for review**. Statements about named implementations describe the inspected revisions. Only cases explicitly linked to executed checks have new runtime evidence. Examples, resource bounds for new paths and acceptance checks are proposals. The table above tracks implementation separately.
+
+| Family | Scope | Constraint that affects dispatch |
+|---|---|---|
+| [Intensity](operations/intensity.md) | Arithmetic, masks, conversion, generators and noise | Scalar order, byte semantics, RNG state |
+| [Filters](operations/filters.md) | Box, derivatives, Sobel, tensors, median and compound morphology | Pass order, signs, borders and support |
+| [Reductions](operations/reductions.md) | Histograms, thresholds, equalization, statistics, projection, PCA and bias | Replay, ordered counts and precision |
+| [Geometry](operations/geometry.md) | Regions, channels, vectors, resizing and affine sampling | Strides, physical coordinates and mapped input extent |
+| [Objects](operations/objects.md) | Signed distance, labels, object edits, surfaces and measures | Global equivalences, exterior connectivity and units |
+| [Spectra](operations/spectra.md) | Complex samples, FFT and shift | Logical width, plan memory and Z batch length |
+| [Registration](operations/registration.md) | Distances, matching, serial sections, manifests and keypoints | Transform direction, window coordinates and global cost |
+| [Transport](operations/transport.md) | File metadata, TIFF, Zarr and host responsibilities | Codec buffers, ownership, axes and partial chunks |
+
+### Client compatibility
+
+Keep both existing public interfaces. Choose a shared kernel only for a proven parameter, layout and dtype subset. Leave the original operation available for other calls. Preserve Python classes, signatures, exception behavior, metadata, destination identity and lazy execution where applicable. Require a reviewed reason for any upstream change.
+
+| Case | StackProcessing | qim3d 1.7.0 | Evidence and decision |
+|---|---|---|---|
+| Apply a threshold at equality | ≥, u8 0/1 | filters.Threshold uses >, NumPy bool | [Checked](operations/threshold.md). Select comparison and write canonical bytes directly into a validated destination. |
+| Estimate Otsu on three zeros and three tens | 5 | operations.threshold returns 0 | [Checked](operations/reductions.md#threshold-estimation). Keep estimators separate. A constant 7 yields 7 versus ValueError. |
+| Median of a single u8 value 7, side three | 0 | 7 | [Checked](operations/filters.md#median-and-extrema). Choose zero or reflected physical boundaries. |
+| Center Sobel magnitude on a unit X ramp | 2 | 32 | [Checked](operations/filters.md#sobel). Preserve smoothing weights. A first F# finite difference on that ramp is −1. |
+| Gaussian | XYZ, typed passes, zero exterior | SciPy axis order and Python options | [Checked subsets](operations/gaussian-3d.md). Preserve each pass and conversion. |
+| Structure tensor | Descending eigenvalues | Ascending, default perturbation | [Source](operations/filters.md#structure-tensor-and-eigenvectors). Match noise and eigenvector selection before sharing. |
+| Crop or trim | Geometric region | trim removes empty interior planes too | [Python check](../reference/qim3d/filters.py) on [1,0,2] yields [1,2]. Keep separate operations. |
+| Color and vectors | Packed bytes or separately owned planes | RGB channel-last, tensor component-first | [Source](operations/geometry.md#vectors-and-color). Borrow each compatible layout independently. |
+
+### Acceptance before implementation
+
+1. Narrow a family to a public call with the [template](operations/TEMPLATE.md). Specify dtype, rank, shape, axes, units, defaults, errors, mutation, output lifetime and exact client reference. Use the original 2D or 3D domain until other ranks have evidence. Keep callbacks, scheduling, budget estimation and file policy in the host.
+2. Follow the [memory contract](../DESIGN.md#memory). Validate sizes, active bytes, layout, coverage, aliasing and scratch before writing. Borrow inputs synchronously and use a disjoint caller-owned destination unless an operation explicitly permits aliasing. Count input retention, scratch per worker, passes and output separately. Specify replay or spill for global operations.
+3. Add deterministic small tests before code. Include a failure, a non-cubic case, physical borders, a singleton list, uneven splits and wide halos where relevant. Check guard bytes and the final short output. Count each valid sample once in reductions. For stateful algorithms pin stream order, seeds and reset behavior.
+4. Require exact integers, labels, masks and metadata. Specify absolute and relative tolerances per floating result with an independent oracle. Compare NaN locations, infinities and significant signed zeros separately. Run [upstream checks](../reference/README.md) only to refresh evidence. Compare [release benchmarks](../benchmarks/README.md) with stored matching inputs before switching client defaults.

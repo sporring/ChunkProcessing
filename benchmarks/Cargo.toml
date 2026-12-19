@@ -1,0 +1,14 @@
+[package]
+name = "cp-bench"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[workspace]
+
+[dependencies]
+chunkprocessing = { path = "../crates/chunkprocessing" }
+
+[[bin]]
+name = "cp-bench"
+path = "main.rs"

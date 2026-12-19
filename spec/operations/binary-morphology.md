@@ -1,0 +1,29 @@
+# Binary erosion and dilation
+
+**Initial contract.** Match StackProcessing's separable zonohedral approximation of a 3D ball. Keep pass composition, chunk retention and scheduling in the host. The Rust prototype supplies the ordered line plan and a synchronous operation on one output plane per pass.
+
+## Client behavior
+
+The reference is [StackBinaryMorphology.fs](https://github.com/sporring/stackProcessing/blob/291d7e53f7540de3c8618dc178d4aeae9e080af4/src/StackProcessing.Core/StackBinaryMorphology.fs#L38) via binaryDilate and binaryErode. Input and output are canonical UInt8 masks (0 or 1) with identical spatial dimensions. Preserve X-fastest layout. Radius zero is identity with no passes. Radii 1–32 select the reference coefficients. Reject larger radii before execution.
+
+qim3d 1.7.0 morphology.dilate and erode are grayscale operations with user footprints and SciPy options. Keep them on their existing route. Neither a dense spherical footprint nor a centered 3 × 3 × 3 maximum has this contract.
+
+## Numerical contract
+
+Read the three lengths for the radius. Apply the reference directions in order, first three axes, then six face diagonals, then four body diagonals. Skip lengths below two. For both operations sample at `p + t d` for direction d in XYZ order. For length L, t runs from `−floor((L−1)/2)` through `floor(L/2)` inclusive. Combine bytes with OR for dilation and AND for erosion. Use exterior zero at **each** pass. Restrict each intermediate to the original domain. Keep sign, order and even-length anchor unchanged.
+
+Radius one uses lengths (2,0,0) in directions +X, −Y and +Z. A central impulse on a 3³ grid dilates to x in {0,1}, y in {1,2}, z in {0,1}. Eroding an all-one 3³ grid leaves that same set. Radius three uses (3,0,2) and seven passes. Radius five uses (3,2,2) and all thirteen.
+
+## Region and memory contract
+
+Given an output plane z, take the minimum and maximum of the two endpoint offsets along Z. Add them to z, clip to the image and borrow exactly that ordered range of full XY planes. A radius-one Z pass needs z and z+1. A negative Z direction can need a preceding plane instead. Never substitute zero at a chunk seam. Reject zero extents, overflow, invalid z, missing planes or wrong lengths before writing. The caller supplies canonical mask bytes and disjoint output. Validate structure without rescanning mask values on every pass.
+
+For consecutive outputs the host can retain overlapping planes and release them at last use. Each pass requires at most L input planes and one destination for a single output, with one input for purely XY directions. The kernel uses no heap scratch. Budget the union of live owners across **all** passes, including required intermediate planes, queues, workers and shared references. A full volume per pass is suitable only for tiny conformance tests. Do not copy the center and halo into a temporary image.
+
+## Evidence
+
+Use [shared cases](../../tests/fixtures/binary-morphology.json) and the [F# checker](../../reference/stackprocessing/morphology.fsx). Each row is an integer with bit x representing column x, in increasing Z then Y order. Dilation starts from a central impulse. Erosion starts from all foreground with an optional zero at `hole_zyx`. Compare every row of each result. Exercise independent borrowed planes, validation before mutation, directional halos and radius bounds. Keep StackProcessing as an explicit reference refresh, outside routine Rust tests.
+
+The [Rust tests](../../crates/chunkprocessing/tests/binary_morphology.rs) also isolate a radius-two Z pass. Its four offsets [−1,0,1,2] make an impulse at z = 3 visible at outputs 1 through 4. Use the same borrowed plane interface for a dense allocation, every two-way split and three uneven chunks. For the radius-one forward pass a lone plane suffices at the last Z position. The same window at an interior position fails without touching the destination.
+
+The reference attributes its parameters to Gorpho/pygorpho and Jensen et al., *Zonohedral Approximation of Spherical Structuring Element for Volumetric Morphology* (SCIA 2019). See [third-party notices](../../THIRD_PARTY_NOTICES.md).

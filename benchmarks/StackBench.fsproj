@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+  </PropertyGroup>
+  <ItemGroup>
+    <None Include="$(StackDir)/*lowlevel.*" Link="%(Filename)%(Extension)"
+          CopyToOutputDirectory="PreserveNewest" />
+    <Compile Include="StackBench.fs" />
+    <PackageReference Include="FSharp.Control.AsyncSeq" Version="4.15.0" />
+    <Reference Include="$(StackDir)/AsyncSeqExtensions.dll" />
+    <Reference Include="$(StackDir)/SlimPipeline.dll" />
+    <Reference Include="$(StackDir)/Chunk.Core.dll" />
+    <Reference Include="$(StackDir)/StackProcessing.Cost.dll" />
+    <Reference Include="$(StackDir)/StackProcessing.Core.dll" />
+    <Reference Include="$(StackDir)/StackProcessing.dll" />
+  </ItemGroup>
+</Project>

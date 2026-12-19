@@ -1,0 +1,132 @@
+//! Benchmark-only, native little-endian Float32 streams.
+use chunkprocessing::convolve_f32_plane_into;
+use std::fs::File;
+use std::io::{Read, Write};
+use std::time::Instant;
+
+fn read_plane(file: &mut File, data: &mut [f32]) {
+    // SAFETY: this exclusive slice is initialized, f32 has no padding and all
+    // bit patterns are valid. No float access overlaps the temporary byte view.
+    let bytes = unsafe {
+        std::slice::from_raw_parts_mut(data.as_mut_ptr().cast::<u8>(), std::mem::size_of_val(data))
+    };
+    file.read_exact(bytes).unwrap();
+}
+
+fn write_plane(file: &mut File, data: &[f32]) {
+    // SAFETY: f32 has no padding. The view borrows the same initialized range
+    // read-only until write_all returns.
+    let bytes = unsafe {
+        std::slice::from_raw_parts(data.as_ptr().cast::<u8>(), std::mem::size_of_val(data))
+    };
+    file.write_all(bytes).unwrap();
+}
+
+fn open(path: &str, count: usize) -> File {
+    let source = File::open(path).unwrap();
+    let expected = count.checked_mul(4).unwrap();
+    assert_eq!(source.metadata().unwrap().len(), expected as u64);
+    source
+}
+
+pub fn run(case: &str, n: usize, input: &str, output: &str, extra: &[String]) {
+    assert!(cfg!(target_endian = "little") && n > 0 && input != output);
+    let (height, width, shape, taps) = match extra {
+        [] if case.starts_with("zline") => (n, n, [3, 1, 1], vec![0.25, 0.5, 0.25]),
+        [] => {
+            let mut weights = vec![1. / 32.; 27];
+            weights[13] = 6. / 32.;
+            (n, n, [3; 3], weights)
+        }
+        [h, w, side, path] => {
+            let k: usize = side.parse().unwrap();
+            assert!(k % 2 == 1 && k <= 11);
+            let mut weights = vec![0.; k.checked_pow(3).unwrap()];
+            read_plane(&mut open(path, weights.len()), &mut weights);
+            (h.parse().unwrap(), w.parse().unwrap(), [k; 3], weights)
+        }
+        _ => panic!("Expected height, width, kernel side and weights"),
+    };
+    let radius = shape[0] / 2;
+    let len = height.checked_mul(width).unwrap();
+    let count = n.checked_mul(len).unwrap();
+    let copy = case == "copy";
+    let io = copy || case.contains("-io");
+    let depth = if copy {
+        1
+    } else if io {
+        shape[0]
+    } else {
+        n
+    };
+    let mut planes = vec![vec![0f32; len]; depth];
+    let mut dst = vec![
+        0f32;
+        if copy {
+            0
+        } else if io {
+            len
+        } else {
+            count
+        }
+    ];
+    let mut staging = if case.ends_with("-staged") {
+        vec![0f32; shape[0] * len]
+    } else {
+        Vec::new()
+    };
+    if !io {
+        let mut source = open(input, count);
+        for plane in &mut planes {
+            read_plane(&mut source, plane);
+        }
+    }
+
+    for _ in 0..10 {
+        let start = Instant::now();
+        let mut source = io.then(|| open(input, count));
+        let mut target = io.then(|| File::create(output).unwrap());
+        let mut next = 0;
+        for z in 0..n {
+            if copy {
+                read_plane(source.as_mut().unwrap(), &mut planes[0]);
+                write_plane(target.as_mut().unwrap(), &planes[0]);
+                continue;
+            }
+            let range = z.saturating_sub(radius)..(z + radius + 1).min(n);
+            if let Some(file) = &mut source {
+                while next < range.end {
+                    read_plane(file, &mut planes[next % depth]);
+                    next += 1;
+                }
+            }
+
+            let mut views = [&[][..]; 11];
+            let window = &mut views[..range.len()];
+            for (p, i) in window.iter_mut().zip(range) {
+                *p = &planes[i % depth];
+            }
+            if !staging.is_empty() {
+                for (p, tmp) in window.iter_mut().zip(staging.chunks_exact_mut(len)) {
+                    tmp.copy_from_slice(p);
+                    *p = tmp;
+                }
+            }
+            let offset = if io { 0 } else { z * len };
+            let out = &mut dst[offset..offset + len];
+            convolve_f32_plane_into([n, height, width], z, window, shape, &taps, out).unwrap();
+            if let Some(file) = &mut target {
+                write_plane(file, out);
+            }
+        }
+        if let Some(mut file) = target {
+            file.flush().unwrap();
+        }
+        drop(source);
+        std::hint::black_box(&dst);
+        println!("ms {}", start.elapsed().as_secs_f64() * 1000.);
+    }
+    if !io {
+        write_plane(&mut File::create(output).unwrap(), &dst);
+    }
+}

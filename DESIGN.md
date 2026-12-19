@@ -16,7 +16,7 @@ The project will extract reusable image operations from StackProcessing and supp
 
 | Project | Owns | How it works with ChunkProcessing |
 |---|---|---|
-| ChunkProcessing | Image views, region I/O, processing, memory estimates and a bounded standalone executor | Executes on caller buffers or streams between a source and a sink. |
+| ChunkProcessing | Image views, region I/O, processing, kernel workspace bounds and a future bounded standalone executor | Executes on caller buffers or streams between a source and a sink. |
 | StackProcessing | F# pipeline language, Studio, optimization, scheduling and pooled buffers | Supplies a window of data and a destination, then returns buffers to the pool after their last use. |
 | qim3d | Python API, domain objects, visualization, machine learning and user workflows | Selects compatible native operations internally. Existing scripts keep their imports, arguments and results. |
 
@@ -25,7 +25,7 @@ StackProcessing and qim3d can adopt and release changes independently. Each can 
 | Priority | Commitment | How to tell it works |
 |---|---|---|
 | 1 | Preserve existing qim3d behavior | Run unchanged user scripts and the upstream tests with the original and accelerated implementations. |
-| 2 | Bound peak memory for streaming jobs | Publish an estimate before launch. Measure the complete path, including readers, queues, workspaces and writers. |
+| 2 | Bound peak memory for streaming jobs | Have the host budget live buffers before launch. Measure the complete path, including readers, queues, workspaces and writers. |
 | 3 | Preserve the acquired representation | A native-endian UInt16 volume can move from decoder through a same-type operation to encoder without a full-volume cast, transpose or repack. |
 | 4 | Make installation routine | Ship tested Python wheels and .NET native assets for Windows, Linux and macOS. Users need no compiler, manual linking or GPU. |
 | 5 | Let kernels evolve independently | A backend can be added, compared, disabled or removed without changing user programs or file formats. |
@@ -48,7 +48,7 @@ The model is N-dimensional. The initial implementation targets ranks 1 through 4
 A **region** is a rectangular selection specified by a start and extent on every axis. Use half-open index intervals `[start, start + extent)`. A **chunk** is a bounded portion of an image that can be accessed or processed as a unit. Three boundaries can differ in one job.
 
 - A **storage chunk** is the unit a reader or writer retrieves, decompresses or updates.
-- A **processing chunk** has a valid output region and may require extra input samples around it. These neighbors form the **halo**.
+- A **processing chunk** has a valid output region and may require extra input samples around it. These neighbors form the **halo**. A [borrowed window](#borrowed-halo-windows) can provide them across chunk boundaries.
 - A StackProcessing `Chunk<'T>` is a managed payload with its own lifetime. A window of several payloads can supply the input for one operation.
 
 The executor maps between these boundaries within the memory budget. Changing the chunk shape must preserve the operation's specified result, including at the seams.
@@ -83,7 +83,7 @@ Use [qim3d 1.7.0](https://pypi.org/project/qim3d/1.7.0/) as the initial referenc
 | `filters.Gaussian` and `filters.Pipeline` | Callable objects, order, user callables and saved intermediate outputs | Replace computation under the function. Fusion must preserve observable intermediates and rounding. |
 | `filters.sobel(vol, dask=False)` | Magnitude over the applicable axes and existing dtype arithmetic | A single-axis Sobel benchmark does not establish parity. |
 | `filters.median`, `minimum`, `maximum` | Size versus footprint, origin, border modes and validation errors | Test even and asymmetric footprints, including invalid calls. |
-| `morphology.dilate` and related operations | Grayscale morphology with the requested kernel | Binary six-neighbor morphology is a separate operation. |
+| `morphology.dilate` and related operations | Grayscale morphology with the requested kernel | Keep the original route for these calls. The StackProcessing binary approximation has a different footprint and border contract. |
 | `operations.threshold` | Returns a Python float. Respect the method, subsampling and constant-volume error. | Separate threshold estimation from applying a threshold to produce a mask. |
 | `segmentation.connected_components` | A `ConnectedComponents` object with compatible labels, indexing, sizes and methods | Keep the Python object. Reconcile cross-block labels and reproduce observable numbering before enabling native dispatch. |
 | `io.load` and `io.save` | Paths, metadata tuples, virtual stacks, dimension order, overwrite rules, progress and warnings | Keep existing readers and writers until the corresponding native path passes all relevant tests. |
@@ -101,14 +101,14 @@ Keep the existing `Chunk<'T>` payload and stage signatures during migration. The
 1. Retain the chunk for the whole call. Validate `Size`, scalar type, offset and `ByteLength`. A pooled array's capacity may exceed the active image length.
 2. Pin only while native code needs the data. Pass the pointer and validated descriptor. Keep the existing typed `Span<'T>` view for managed paths.
 3. Prefer writing directly into another rented chunk. Preserve its index, source depth and the valid region. Return buffers to the pool exactly once after every consumer has finished, including cancellation and failure.
-4. For a list of independent planes, borrow a bounded table of plane addresses or use a rolling window. For a thick contiguous chunk, use a single view. A list of pointers cannot masquerade as one dense 3D allocation.
+4. For a list of independent planes, retain the rolling window in F# and lend its plane descriptors to Rust. For a thick contiguous chunk, use a single view. A list of pointers cannot masquerade as one dense 3D allocation.
 5. For an asynchronous device job, use owned memory or a retained lease with an explicit completion event. A scoped pin must never expire while native work can still access it.
 
 A native-backed chunk can be added later for outputs owned by Futhark or another runtime. First audit code that indexes `Bytes` directly. A native pointer cannot implement the managed `byte[]` contract by itself.
 
 ### Keep defaults in the adapters
 
-A shared kernel must be able to express different scientific conventions. For example, [StackProcessing's default Gaussian helper](https://github.com/sporring/stackProcessing/blob/291d7e53f7540de3c8618dc178d4aeae9e080af4/src/StackProcessing.Core/StackConvolve.fs#L892) uses `max(1, ceil(3 × sigma))`. The usual qim3d NumPy path delegates to [SciPy](https://docs.scipy.org/doc/scipy/reference/generated/scipy.ndimage.gaussian_filter.html), whose default truncation is four sigma. At sigma 2 these paths require 6 and 8 neighboring samples per side respectively. Preserve explicit radii and resolve each client's rounding, pass order, boundary and intermediate dtype rules before querying memory or launching a kernel.
+Resolve each client's defaults before selecting the halo. At sigma 2, the [StackProcessing public Gaussian filter](https://github.com/sporring/stackProcessing/blob/291d7e53f7540de3c8618dc178d4aeae9e080af4/src/StackProcessing/StackProcessing.fs#L779) defaults to a five-sample window, so it needs two neighbors per side. The [Gaussian radius helper](https://github.com/sporring/stackProcessing/blob/291d7e53f7540de3c8618dc178d4aeae9e080af4/src/StackProcessing.Core/StackConvolve.fs#L892) used in vector smoothing gives six. The usual qim3d NumPy path delegates to [SciPy](https://docs.scipy.org/doc/scipy/reference/generated/scipy.ndimage.gaussian_filter.html), whose four-sigma default gives eight. Preserve explicit radii, rounding, pass order, boundaries and intermediate dtype rules.
 
 Likewise, StackProcessing's `thresholdBinary` uses `>=` and byte-valued output, while qim3d's `filters.Threshold` applies `>`. Equality at the threshold is a required test case.
 
@@ -130,14 +130,14 @@ flowchart TD
     N --> C["Versioned C ABI"]
     C --> R
     R --> I["Region readers and writers"]
-    R --> M["Buffer ownership and memory estimates"]
+    R --> M["Borrowed windows and workspace bounds"]
     R --> K["Kernel selection and execution"]
     K --> A["Portable Rust CPU"]
     K --> B["Selected C++ kernels"]
     K --> F["Optional Futhark CPU or GPU"]
 ```
 
-Use one Rust implementation of validation, resource queries and execution. PyO3 calls it directly. The .NET binding uses a small C ABI. Both bindings run the same fixtures. Keep Rust generics, C++ classes, F# lists, Python objects and Futhark contexts private to their respective layers.
+Use one Rust implementation of view validation and kernel execution. PyO3 calls it directly. The .NET binding uses a small C ABI. Both bindings run the same fixtures. Keep Rust generics, C++ classes, F# lists, Python objects and Futhark contexts private to their respective layers.
 
 | Proposed repository area | Responsibility |
 |---|---|
@@ -171,13 +171,87 @@ Use fixed-width C integers for pixel values, dimensions and offsets, signed 64-b
 
 Check products, offsets, address ranges, alignment, overlap, lifetime and write permissions before constructing native views. Handle zero extents deliberately. A full image may exceed the addressable size of a managed array. StackProcessing's current chunk byte length must fit an `Int32`. Reject an oversized individual request or tile it before allocation. Include pooled capacity when budgeting resident storage.
 
+### Borrowed halo windows
+
+**A halo specifies which samples a kernel must be able to read.** Those samples can already be in the preceding, current and following chunks of a stream. For StackProcessing, borrow those samples in place and write only the requested output into a separate destination. Avoid both assembling a padded input and cropping an expanded result.
+
+**Existing precedent.** In StackProcessing, [Window](https://github.com/sporring/stackProcessing/blob/291d7e53f7540de3c8618dc178d4aeae9e080af4/src/SlimPipeline/SlimPipeline.fs#L13) separates the list of items, the range to emit and the count to release. [StackCore](https://github.com/sporring/stackProcessing/blob/291d7e53f7540de3c8618dc178d4aeae9e080af4/src/StackProcessing.Core/StackCore.fs#L414) retains overlapping items during parallel work. For [Z convolution](https://github.com/sporring/stackProcessing/blob/291d7e53f7540de3c8618dc178d4aeae9e080af4/src/StackProcessing.Core/StackConvolve.fs#L758), the [F# helper](https://github.com/sporring/stackProcessing/blob/291d7e53f7540de3c8618dc178d4aeae9e080af4/src/Chunk/ChunkFunctions.fs#L3046) pins the individual buffers and passes pointer tables. The [C++ loop](https://github.com/sporring/stackProcessing/blob/291d7e53f7540de3c8618dc178d4aeae9e080af4/lowlevel/lowlevel.cpp#L995) reads across slices at the same in-plane index. The tables copy addresses only. The existing stage can also supply allocated zero planes at physical boundaries.
+
+**Proposed contract.** Give the kernel the full image extent, the valid output region and read-only access to the required input. For an output interval `[a,b)` with left and right halo widths `l,r`, the logical input interval is `[a−l,b+r)`. Compute this per active axis with checked arithmetic. Resolve out-of-image coordinates by the operation's border policy. Reflection can reuse the same plane, constant padding can supply a value, and wrapping may require a distant chunk. An internal seam always needs the real samples. Reject incomplete coverage before writing.
+
+#### One operation on a chunk or a list
+
+**Proposed core contract.** A neighborhood operation takes a borrowed input window, the global image extent, the requested output box and a disjoint destination. The host chooses which owners to retain. The image core resolves reads across entries. No caller needs to construct a larger image to use the operation.
+
+| Input | Meaning | Execution |
+|---|---|---|
+| `Dense` | A single view `a` or singleton list `[a]` | Use identical validation and the same direct loop |
+| `Slabs` | An ordered list along one declared axis, with matching extents and origins on every other axis | Walk consecutive intervals, allowing uneven thickness |
+| `Grid` | A local rectangular array of views indexed along several axes | Resolve neighboring tiles or subvolumes by their grid coordinates |
+
+A Rust convenience call can borrow a single descriptor as a slice of length one with `std::slice::from_ref`. The C ABI can use an address and count for both forms. Neither requires allocating a list for a single view. A list element may span many planes. Keep those planes together in its descriptor. Begin with consecutive Z slabs on a common XY grid. The same rule works for consecutive intervals of a 1D signal.
+
+Each descriptor carries global origin, extent, strides and active byte range. The output box determines which samples to emit. It may start or end inside an entry and span several entries. There is no distinguished middle element. A one-sided morphology pass, a clipped edge and a halo wider than one entry all follow the same rule.
+
+For a nonempty output, validate the entire required footprint before writing. Reject empty, unsorted, gapped or overlapping logical ranges, mismatched grids or types, invalid spans and any writable overlap. A single chunk at an internal seam is insufficient if a required neighbor is absent, even when passed as `[a]`. Only the **global** boundary invokes the operation's exterior rule. A reflected coordinate can read the same physical sample repeatedly. Never use pointer arithmetic to cross allocations.
+
+Implement `Dense` and `Slabs` first, starting with Z streaming. Add `Grid` as a separate execution path under the same numerical contract. Dispatch once at the call boundary. Dense and slab callers need no grid index, auxiliary allocations or per-sample layout checks. Advertise supported layouts per operation. Reject an unsupported layout before writing or let the adapter select the original client path.
+
+#### Multidimensional chunk neighborhoods
+
+The proposed **Grid** represents a regular tiling of the image, including shortened cells at physical edges. The local window contains only the cells needed for the current region. A storage reader can lend decoded chunks directly when their geometry fits. Traversal order and processing region size remain independent of storage geometry.
+
+| Window metadata | Use |
+|---|---|
+| Nominal cell shape `s` in samples per axis | Defines the tiling from image coordinate zero. Every extent is positive. |
+| First cell coordinate `first` and local cell counts `count` | Locate the bounded window within the full image in cell units |
+| Borrowed view table | One entry per cell in logical axis order, last axis fastest. Each entry has its own pointer, global sample origin, shape, strides and active byte range. |
+
+For each nonempty in-image input interval `[lo,hi)`, the intersecting cells run from `lo / s` through `(hi − 1) / s` inclusive using integer division. Take the Cartesian product across axes for a box footprint. Use checked arithmetic for coordinates, table length and offsets. For a required sample `p`, compute its cell `g = floor(p / s)` componentwise after applying the physical border rule. Index the table at `g − first` and read at `p − view.origin` using that view's strides. Verify every slot's expected origin `g × s` and extent `min(s, image_extent − origin)` before execution. A missing cell, duplicate, swapped entry or truncated interior cell invalidates the window. No adjacency graph or dataset-wide table is needed.
+
+For a full interior cell and a 3 × 3 × 3 maximum, the window includes the center, six face neighbors, twelve edge neighbors and eight corner neighbors. A wider halo can span several cells per side. In TZYX a spatial pass adds no temporal neighbors. For a separable filter, derive the window for each pass from its own axis and required intermediate region. Begin with rectangular windows for zero and reflected boundaries. Disjoint wrapped regions and irregular tilings need separate support.
+
+Resolve each participating row into contiguous spans at chunk crossings. For an X-directed stencil, split the output run wherever any shifted source span ends. Keep the interior vectorizable and handle short boundary runs separately. Perform cell division and descriptor lookup per span, outside the pixel loop. Never join separate allocations into a single slice. Preserve packed RGB strides and independent vector components.
+
+The host retains owners and supplies a reusable table for one synchronous call. Budget `product(count)` descriptors plus the capacities of distinct live owners, outputs and workspaces. Moving one interior cell along X in a 3 × 3 × 3 window reuses 18 cells and admits nine. Release the trailing nine only after their last consumer finishes. Bound in-flight windows and avoid caching the entire grid. If the required owners exceed the budget, change the work plan or decline before dispatch.
+
+#### Equivalence and lifetime checks
+
+Consider a depth-24 image. To emit `[8,16)` at radius one, read `[7,17)`. Run the same case with a single view of that range, a singleton list containing that view, three chunks covering `[0,8)`, `[8,16)` and `[16,24)`, and ten individually rented planes. Require identical results and untouched destination guards. For the three-chunk case only plane 7, the eight central planes and plane 16 are read. The host must budget all three live rentals even though only ten planes are accessed.
+
+Use the [maximum seam case](spec/operations/maximum.md#grid-example) for simultaneous splits on Z, Y and X. Test the same output with separate allocations for each cell. Remove a required diagonal cell and check for rejection before mutation. Repeat with a nonzero first cell, shortened edge cells and a halo wider than one cell. Verify borrowed addresses and measure peak live capacity as the window advances.
+
+Check the mapping separately from the numerical algorithm. With [convolution](spec/operations/convolution-3d.md) weights [1,2,3], a Z line [10,20,30] yields [80,140,80] as one chunk, a singleton list, or separate planes. Emitting only the middle voxel from the middle plane alone must fail before writing. Test both split points and the case where a halo spans multiple thin chunks. Verify that every span resolves to its original address, including slices of thick chunks. Measure descriptor reuse, copied pixel bytes, allocation counts and peak retained capacity independently.
+
+For a centered radius-one filter emitting one plane per call, the same input changes roles as the window advances.
+
+| Output | Previous | Center | Next | Newly needed input |
+|---|---|---|---|---|
+| 10 | 9 | 10 | 11 | 9, 10, 11 on startup |
+| 11 | 10 | 11 | 12 | 12 |
+| 12 | 11 | 12 | 13 | 13 |
+
+After output 10, keep references to planes 10 and 11. Plane 9 can return to the pool once its last reader finishes. In parallel execution a later window may finish first. Retain owners before dispatch, pin only during native access and release each borrow on completion, failure or cancellation. The host can advance the window without moving pixels. A short final batch emits only its valid samples. A shared input must stay immutable while any window can read it.
+
+**When a copy can help.** A one-plane borrow can keep an entire thick rental alive. If a reader can release that rental by copying just the boundary planes, a small rolling buffer may lower peak memory. Compare the live capacities during the copy and after release, including other readers. Prefer the direct path. Allow bounded staging only when required by the backend or justified by measured end-to-end throughput and peak memory. Record bytes copied and scratch separately. Never silently assemble an expanded volume to satisfy a dense-only kernel.
+
+### First use of borrowed windows in binary morphology
+
+Use StackProcessing's [separable zonohedral approximation](spec/operations/binary-morphology.md) for binary erosion and dilation. Approximate a ball by the ordered composition of one-dimensional lines. Apply OR or AND to shifted UInt8 mask rows, preserving the signed directions, even-length anchors and zero exterior at every pass. The approximation concerns the shape of the ball. Compatibility with the reference passes is byte-exact.
+
+The [Rust prototype](crates/chunkprocessing/src/binary_morphology.rs) exposes the line plan and a plane kernel. StackProcessing can schedule each pass with its own rolling window. For radius one the first two passes stay within XY, and the final pass reads the current and next Z plane. Radius three expands to seven passes, each with its own dependencies. Retain intermediate planes until their last downstream use. Track concurrent queues across all passes. A single nominal radius cannot predict their peak storage.
+
+Before replacing the F# stages, benchmark the complete chain, including pins and intermediate rentals. Compare against the same StackProcessing approximation. Consider fusion only if it preserves per-pass border behavior and reduces measured cost. Keep the UInt16 neighborhood maximum as a separate grayscale integration case.
+
+The current prototype takes a slice of borrowed plane slices. A plane from a dense source and an independently rented plane have the same representation. General slab descriptors and the single-view convenience call above are proposals. For [separable Gaussian smoothing](spec/operations/gaussian-3d.md) use the same window contract on each axis. StackProcessing's Z pass reads the rolling list of XY results. A different pass order or rounding point can change integer results.
+
 ### Binding boundaries
 
 Keep the first C ABI small. A .NET wrapper should make a single native call per region, with no per-sample callback or marshalled copy of a managed object graph.
 
 | Proposed interface | Lifetime and error contract |
 |---|---|
-| `chunkprocessing_v1_query` | Read descriptors and parameters only. Return capabilities, region dependencies and the workspace bound before borrowing pixel data. |
+| Input to `chunkprocessing_v1_execute_into` | Identify the layout, supply one view or a bounded table with the slab axis or grid geometry, and specify the valid output region. The caller retains the table and every owner through return. |
 | `chunkprocessing_v1_execute_into` | Borrow validated input and exclusive output for the call. Complete all accesses before returning. Mark a failed destination invalid. |
 | `chunkprocessing_v1_execute_owned` | Return a handle whose value keeps storage and any required runtime alive. |
 | `chunkprocessing_v1_view` and `chunkprocessing_v1_release` | A host view is valid only while its owner is retained. Release exactly once per acquired handle. Never expose a device handle as a CPU pointer. |
@@ -194,31 +268,18 @@ A NumPy view with native dtype, supported strides and sufficient alignment can b
 
 ## Execution
 
-### Query before allocation
+### Plan the window before allocation
 
-Expose the same planning information to .NET, Python and the standalone region executor. The following signatures illustrate the proposed internal Rust interface. Public qim3d signatures stay unchanged.
+StackProcessing owns the memory budget for its pipelines. Each kernel documents its input support, valid output, supported layouts, alias restrictions, scratch bound per worker and pass count. The wrapper uses that contract to choose a window size and concurrency before renting buffers. Rust validates the actual views and workspace before writing. Defer a general public memory query until variable workspace or competing backends require one. A future standalone executor must account for its own readers, writers, staging and runtime allocations.
 
-```rust
-pub trait Kernel {
-    fn requirements(
-        &self, input: &ImageDescription, region: &Region, limits: &Limits,
-    ) -> Result<Requirements, ImageError>;
-
-    fn execute_into(
-        &self, input: ImageView<'_>, output: ImageViewMut<'_>,
-        region: &Region, context: &mut ExecutionContext,
-    ) -> Result<(), ImageError>;
-}
-```
-
-A query describes the valid output region, selected axes, input region including per-axis asymmetric halos, supported layouts and types, output type, boundary rules, in-place restrictions, scratch bytes per worker, persistent host and device memory, staging bytes, concurrency and any required passes. Distinguish conservative bounds from empirical estimates. Under a strict memory limit, use a backend with a defensible bound or decline before allocating. Account for runtime-owned results even when a caller-supplied destination is requested.
+Under a strict limit use a defensible bound or decline the job. Keep measured estimates separate from guarantees.
 
 **One scheduler owns each job.** StackProcessing owns its stage graph, window retention, worker count and cost model. In that case the library executes the supplied region within a worker allowance. When Dask schedules blocks, avoid nested thread pools and duplicated halo handling. For standalone file-to-file execution, Rust runs a bounded queue of reads, processing and writes. Slow writers apply backpressure. Stop issuing work on cancellation, drain or safely cancel outstanding jobs, then release leases.
 
 | Operation class | Execution strategy | Required test |
 |---|---|---|
 | Pointwise | Independent blocks, optional alias-safe in-place execution | Exact values at thresholds and chunk edges |
-| Neighborhood | Read overlapping input, execute, crop to the valid interior and write each output sample once | Match a full-image result across seams and partial end blocks |
+| Neighborhood | Borrow overlapping input windows and write each valid output sample directly to its destination once | Match a full-image result across seams and partial end blocks |
 | Global reduction | Merge block summaries under a defined accuracy and ordering policy | Histogram counts and derived thresholds match the reference |
 | Multi-pass | Compute global parameters, then revisit the source or a bounded temporary store | Verify additional reads, temporary space and cleanup |
 | Global topology | Label blocks, reconcile boundary equivalences across the chosen connectivity, then remap | Components spanning faces, edges and corners have correct public labels |
@@ -228,27 +289,24 @@ Internal block edges use real neighboring data. Apply the requested border polic
 
 ### Worked memory budget
 
-An 8192³ UInt16 dataset occupies **1 TiB**. A streaming job may process it on a much smaller machine. The following is an illustrative budget for a Float32 filter stage, independent of the dataset's storage type. A deliberate UInt16-to-Float32 conversion, if requested, belongs in the plan. A same-type workflow should preserve UInt16.
+Consider 4096 × 4096 UInt16 planes, each **32 MiB**, with a radius-one Z halo. Assume full planes, one output per call, exact-size rentals, no kernel scratch and no extra queued work. A separate dense copy of the three input planes would cost 96 MiB per active call while the originals remain live.
 
-| Live allocation | Calculation | MiB |
-|---|---|---:|
-| One expanded Float32 input | 264 × 264 × 72 × 4 bytes, for a 256 × 256 × 64 core and radius 4 | 19.14 |
-| Two expanded scratch buffers | 2 × expanded input | 38.29 |
-| One valid Float32 output | 256 × 256 × 64 × 4 bytes | 16.00 |
-| One active block | Sum of the three rows | 73.43 |
-| Four concurrent blocks | Four independent sets of live buffers | 293.71 |
-| Example shared allowance | Codec workspace, queues, caches and runtime | 128.00 |
-| **Estimated peak** | Four blocks plus shared allowance | **421.71** |
+| Simultaneous adjacent outputs | Distinct borrowed input planes | Output planes | Direct pixel storage | With a private three-plane copy per call |
+|---|---:|---:|---:|---:|
+| 1 | 3 | 1 | 128 MiB | 224 MiB |
+| 4 | 6 | 4 | 320 MiB | 704 MiB |
 
-A 512 MiB allowance leaves about 90 MiB of headroom under these assumptions. The scheduler must check actual buffer capacities, retained input and output, per-worker codec state and prefetch depth. Count each allocation once while it is live. Include overlapping branch lifetimes. Shrink the region or reduce concurrency when the estimate is too high. Track device memory separately and account for shared physical memory on unified-memory systems.
+For `w` consecutive interior outputs the union of input planes here has size `w + 2`. Four windows contain twelve input references but share six allocations. The direct path adds only outputs and small descriptors to the live inputs. The copy path adds 384 MiB for four workers even if copying takes very little time. These are illustrative peak payloads. Benchmark throughput separately. Disjoint windows, prefetch and slow consumers can increase the live set.
 
-This estimate is a planning example. A time series of 1,024 such UInt16 volumes contains **1 PiB** of uncompressed samples. A spatial filter that handles one time point at a time can reuse the same block buffers throughout. A temporal filter must also budget for neighboring frames. Iterate over region coordinates on demand and bound metadata caches so the executor never needs a list of every chunk.
+Budget the **union of live owners** at actual reserved capacity, including whole rentals backing small subviews. Add output queues, descriptor and pin tables, concurrent scratch, codec buffers, caches and runtime costs. Count a shared owner once until its final release. Bound in-flight work and apply backpressure before renting the next buffer. Measure idle pool reserves and process RSS separately. Track device memory separately and account for shared physical memory on unified-memory systems.
+
+An 8192³ UInt16 volume occupies **1 TiB**. A time series of 1,024 such volumes contains **1 PiB** of uncompressed samples. A spatial filter that handles one time point at a time can reuse the same block buffers throughout. A temporal filter must also budget for neighboring frames. Iterate over region coordinates on demand and bound metadata caches so the executor never needs a list of every chunk.
 
 Prove bounded behavior by increasing depth and then frame count at fixed block size and worker count. Live bytes should plateau after warm-up for a local filter. Measure process RSS separately from active allocations, pool reservations and filesystem caching.
 
 ## Storage
 
-Make region I/O part of the shared library. Keep codecs behind a storage interface so existing StackProcessing and qim3d readers can be used during migration.
+Keep codecs behind a storage interface so existing StackProcessing and qim3d readers can be used during migration. For a rolling window, read only missing input into available buffers and reuse resident neighbors. A request for an overlapping region should not trigger another decode of its resident center or halo.
 
 | Proposed operation | Contract |
 |---|---|
@@ -289,7 +347,7 @@ The provisional selection order is semantic compatibility, memory feasibility, t
 | Step | Work | Evidence needed to proceed |
 |---|---|---|
 | 0. Freeze behavior | Inventory public qim3d functions, classes and kwargs. Map StackProcessing stages, shape and ownership rules. Capture reference fixtures and current timings. | A clean baseline run, pinned versions and explicit owners for discrepancies. |
-| 1. Connect the two clients | Build rank-aware views, resource queries, error handling, PyO3 and .NET bindings. Port one same-type operation such as UInt16 maximum. | Exercise ranks 1–4 in Rust. Both bindings process a non-cubic volume and write directly to caller storage. Verify addresses, unchanged input, logical length, errors and cleanup. |
+| 1. Connect the two clients | Build rank-aware views, borrowed windows, error handling, PyO3 and .NET bindings. Port one same-type operation such as UInt16 maximum. | Exercise ranks 1–4 in Rust. Both bindings process a non-cubic volume and write directly to caller storage. Verify addresses, unchanged input, logical length, errors and cleanup. |
 | 2. Prove bounded I/O | Implement raw region I/O, then TIFF stacks and Zarr. Connect StackProcessing's existing chunk reader and writer before replacing codecs. | File-to-file job larger than the RAM limit, correct output and a measured plateau in memory use. |
 | 3. Share neighborhood filters | Port separable Gaussian, box, extrema and Sobel primitives. Compare current C++ and Rust. Build one Futhark Gaussian alongside them. | Match each client's semantics at seams and boundaries. Publish cold and warm timings, memory, copies and fallback coverage. |
 | 4. Expand by use | Add median, morphology, statistics, threshold estimation, threshold application and resampling. | Upstream tests pass on each enabled combination. Unported cases continue to use existing code. |
@@ -302,8 +360,9 @@ Each step may ship while later work continues. Initially run comparisons in CI a
 
 Use the **3 × 3 × 3 UInt16 maximum filter** on a 3D volume to test a complete path with predictable arithmetic. On the F# side add a distinctly named neighborhood stage. The existing `maximum` in [StackChunk.fs](https://github.com/sporring/stackProcessing/blob/291d7e53f7540de3c8618dc178d4aeae9e080af4/src/StackProcessing.Core/StackChunk.fs#L1901) computes the pointwise maximum of two inputs and must keep that meaning.
 
-- [ ] Capture `qim3d.filters.maximum(volume, size=3)` on the reference release. Include odd dimensions, single-slice input, extreme intensities, a seam-crossing impulse and a final partial block.
-- [ ] Implement a Rust region kernel with caller-supplied output, one-voxel halo, explicit border handling and a resource query.
+- [x] Capture [neighborhood maximum](spec/operations/maximum.md) on the reference release. Include odd dimensions, single-slice input, extreme intensities, a seam-crossing impulse and a final partial block.
+- [ ] Implement a Rust region kernel with caller-supplied output, a one-voxel halo, explicit border handling and zero heap scratch. Compare a dense view with independently allocated planes and uneven slabs. Verify that no center or halo pixels are copied into a staging image.
+- [ ] Slide the window across a seam and a partial tail. Check that shared planes keep their addresses, a missing interior neighbor fails before writing, and delayed readers prevent premature reuse. Measure peak live capacity and throughput with adjacent windows in flight.
 - [ ] Exercise the same kernel on a 1D profile, a 2D tile and a 4D time series in the Rust tests. Place an impulse in one frame and verify that spatial filtering cannot leak it into another frame. Compare different processing and storage chunk shapes.
 - [ ] Invoke it from the unchanged qim3d callable and a StackProcessing window stage. Test the reference fallback on a custom footprint before claiming footprint support.
 - [ ] Test raw and TIFF stack input, Zarr output and readback. Verify the logical voxel data, axes and supported metadata. Compare against a whole-image reference on a small volume.

@@ -1,0 +1,56 @@
+# Statistics, distributions and correction
+
+**Status** — Draft from StackCore, StackChunk, StackBias, StackIO, ChunkFunctions (K) and the [public API](../stackprocessing.md). See the [common rules](../README.md#family-specifications). Only the Otsu, moments and quantile examples below have been run as new F# probes.
+
+## Statistics and projection
+
+Reduce the valid samples exactly once, excluding overlap and pool tails. StackProcessing computeStats merges count (u64), min, max, sum, mean, variance and standard deviation. Preserve f64 accumulation and **sample variance**. For states with counts a,b and means u,v, combine centered sums of squares by adding the two sums and (v−u)²ab/(a+b). Divide by n−1 for n>1 and return zero variance for a singleton. An empty partial is the identity. K 1374 uses ±infinity for empty extrema. Freeze the final empty-stream behavior separately.
+
+StackChunk 1763 delegates sum and prod to sequential folds in the sample type with identities zero and one. minMax and getMinMax start from the first value, update on strict comparisons and reject empty spans. For [2,3,4] expect 9, 24 and (2,4). Keep constant accumulator storage. Check typed overflow, floating order and NaNs at both ends before parallelizing.
+
+For [0,2,4] expect count 3, sum 6, mean 2, sample variance 4. Split after each sample and compare merged results. qim3d features.mean_std_intensity selects **positive** intensities after preparation and optional masking. With [2,4] selected, NumPy's population standard deviation is 1. Preserve empty-selection warnings and NaNs. Keep list-based stats and histogram wrappers in StackCore distinct from image reducers.
+
+Sum projection reduces depth-one slices in source order into one XY f32 accumulator. Reject varying plane sizes or unsupported transforms. StackChunk 1953 accepts identity, absolute, square, sqrt(abs(x)) and log(1+abs(x)) plus normalized aliases. Check [−3,4] at one pixel → 1, 7 or 25 for the first three transforms. Budget one accumulator per output tile plus emission storage.
+
+## Histograms
+
+| Route | Counts and validation |
+|---|---|
+| Sparse exact | Keep ordered typed keys and u64 counts. Storage grows with distinct keys. Bound it or decline before dispatch. Pin nonfinite key ordering separately. |
+| Dense | For u8/i8 and u16/i16 use 256 or 65,536 u64 bins, offset signed values by the type minimum. Budget 2 KiB or 512 KiB per worker plus the merge target. |
+| Left edges | Require finite strictly increasing nonempty edges. Skip nonfinite samples. Select the greatest left edge ≤ value, clamping underflow to bin zero and overflow to the last bin. |
+| Fixed bins | Require B > 0. For one bin use the first edge. Otherwise generate B left edges from first through last using step (last−first)/(B−1). Apply left-edge validation. |
+
+Preserve binning metadata, key order and key/count correspondence through histogram2pairs, histogramCounts and pairs2floats. Merge only identical domains. Check count overflow. For edges [0,5,10], samples [−1,0,4,5,10,20] give [3,1,2]. Check empty partials, zero bins, edge equality, signed extremes and conversion above 2⁵³. Python threshold estimation owns its histogram conventions.
+
+## Sampling, quantiles and equalization
+
+- **Estimate.** API 329 defaults to DKWAndHoldout, confidence 0.95 and target error 0.02. Retain the requested maximum slices, selected indices, stopping condition, error fields and estimated histogram. histogramEstimateMap extracts the histogram. Freeze slice selection and stopping traces on the pinned client. Keep scheduling and file access in the wrapper. Budget the running and holdout counts separately. qim3d coarseness strides samples within axes and can select a different population.
+- **Quantiles.** Ignore zero counts, sort by numeric value and preserve query order. Reject empty mass, nonfinite probabilities and values outside [0,1]. For each q choose the first cumulative count ≥ max(1,ceil(qN)). The checked histogram {0:3,10:3} gives [0,0,10] for q = [0,½,1]. Preserve signed dense bin coordinates. State is proportional to occupied keys or bins.
+- **Equalization is order dependent.** K 3862–4120 stores a per-bin occurrence counter. For a populated bin with count c, preceding mass p and zero-based occurrence j, use minimum + (p + j mod c + ½) × scale. Scale is the selected output range divided by total mass. Preserve each model's domain and conversion. Empty dense/edge bins use the CDF endpoint. Absent finite exact keys interpolate representative values. Reject zero total. Check repeated identical samples across a plane seam, absent keys, signed data and a constant exact histogram. Compare the second occurrence against the first. A simple value lookup loses the rank.
+
+For equalization, read or compute the histogram, then revisit the source in reference order. Keep counts, prefixes and seen counters across calls in one job. For parallel execution require per-bin exclusive prefixes in that same order. Budget O(bins) per state. Characterize reset behavior on a fresh pipeline run before reuse.
+
+## Threshold estimation
+
+Take a histogram or estimate and return a scalar f64. Keep this separate from [applying a level](threshold.md).
+
+**StackProcessing.** API 529–589 filters zero counts, orders keys numerically and maximizes background count × foreground count × squared mean difference. Retain the first winning nonempty split and return the midpoint of adjacent keys. Empty input fails. One occupied value returns that value. For moments, follow API 354–491 using normalized first through third raw moments. Solve the two-level moment equations, clamp the lower mass fraction into [0,1] and find its first cumulative crossing. Return the midpoint with the next key where available. Use the mean on near-zero denominators (absolute value below 10⁻¹²) or negative discriminant. Pin zero-count handling for each overload. Both need ordered bins plus constant running state.
+
+**Measured conflict.** The [F# checker](../../reference/stackprocessing/filters.fsx) returns 5 for Otsu and moments with three zeros and three tens. [qim3d](../../reference/qim3d/filters.py) returns 0 for Otsu. A constant 7 returns 7 in F# Otsu and raises ValueError in Python. Never substitute one threshold just because two resulting masks agree. Preserve the Python float, case-insensitive method, coarseness validation, constant check after subsampling and selection among Otsu, isodata, Li, mean, minimum, triangle and Yen. Keep these scikit-image routes until independently matched.
+
+## Covariance and PCA
+
+StackChunk 753–1025 distinguishes three results.
+
+1. For f64 vectors with C ≥ 2, pca emits a singleton vector of eigenvalues followed by one singleton vector per eigenvector. Budget O(C²) accumulator and eigensolver state. Preserve grouping and component count.
+2. **pcaFloat32 aliases covarianceMatrix** at API 292. Three aligned f32 planes per sample reduce to a 3 × 3 row-major matrix. Use population covariance E[xy]−E[x]E[y]. Reject empty sequences, wrong component count or shape mismatch. For (0,0,0) and (2,0,0) expect diag(1,0,0).
+3. Validate square matrix dimensions and element count for the matrix eigenbasis and eigenvalues. Preserve eigenvector rows and establish ordering and signs against TinyLinAlg. projectVectorBasis applies each row of a 3 × 3 f32-converted basis directly to the three components. Check a cyclic permutation on [1,2,3]. Learning the basis and projecting the original data requires replay or storage.
+
+qim3d's [local structure tensor](filters.md#structure-tensor-and-eigenvectors) has a distinct population at every voxel. It cannot consume a single global covariance as a replacement.
+
+## Polynomial bias
+
+StackBias fits all monomials of total degree ≤ d for nonnegative d. Normalize each index to [−1,1] using the original extent, with singleton coordinates zero. Preserve term order, coefficients, depth and original slice indices. A nonzero u8 mask selects fit samples. Correction subtracts the fitted field and returns f32. Masked-out samples pass through converted to f32. Check matching mask indices and XY shape, source depth, out-of-range indices, negative orders and singular fits. A constant 7 fitted at order zero should yield zero residual on selected pixels. Test a delayed crop whose global Z index is nonzero.
+
+The source can collect planes to infer depth. For a bounded version supply depth first, accumulate normal equations for P = (d+1)(d+2)(d+3)/6 terms, budget O(P²) plus coordinate powers, then revisit the input to correct it. Reject infeasible work before collecting data. The serial 2D f32/f64 correction fits per section and needs separate coefficient tests. No matching public qim3d operation was located.
