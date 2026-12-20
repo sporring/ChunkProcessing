@@ -2,6 +2,8 @@
 
 See the [asymmetric kernel sweep](SWEEP.md) for fractional data, non-cubic volumes and kernels from 3³ to 11³.
 
+These are dense Float32 convolution measurements. For the three separable 1D passes used by qim3d see the [reflected Gaussian benchmark](GAUSSIAN.md).
+
 **The rolling reader is worth keeping.** On a 256³ Float32 volume the Rust read → convolve → write process peaked at 2.58 MiB, compared with 129.86 MiB when the input and destination were fully resident. Both produced the same 64 MiB output. The working set of the rolling kernel is three 256 KiB source planes plus one destination plane. A file copy uses one plane. File cache and the separate validation process are outside these numbers.
 
 ## Does the halo copy matter?

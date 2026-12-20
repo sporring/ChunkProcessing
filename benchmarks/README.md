@@ -8,6 +8,8 @@ The [plane and slab comparisons](PLANES.md) cover geometry, signed distance, Sob
 
 The [single-axis benchmark](AXIS.md) compares complete typed XYZ chains through .NET against StackProcessing C++ and the fixed-plane API, with the same borrowed planes and intermediate storage.
 
+The [separable Gaussian benchmark](GAUSSIAN.md) compares reflected ZYX passes against SciPy on UInt16 volumes, including single-axis timings and a width sweep.
+
 The [median comparison](MEDIAN.md) includes a Rust-only dense and slab benchmark and an optional .NET rolling-window benchmark with StackProcessing's native library.
 
 ## TIFF and Zarr

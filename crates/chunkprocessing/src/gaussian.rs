@@ -413,13 +413,31 @@ fn zero_columns<'a, T: Pixel + 'a>(
     });
 }
 
-// CPU tuning (docs/CPU.md): keep the boundary calculation visible when
-// the typed loop is specialized in a downstream crate.
+// CPU tuning (docs/CPU.md): most supports cross at most one edge.
+// Avoid division on that path, even at the ends of very long axes.
 #[inline]
-fn reflected(center: u64, delta: i128, len: u64) -> u64 {
-    Boundary::Reflect
-        .map(i128::from(center) + delta, len)
-        .unwrap()
+fn reflected_pair(center: u64, d: u64, len: u64) -> (u64, u64) {
+    if d <= len {
+        let left = if d <= center {
+            center - d
+        } else {
+            d - center - 1
+        };
+        let remaining = len - 1 - center;
+        let right = if d <= remaining {
+            center + d
+        } else {
+            len - (d - remaining)
+        };
+        (left, right)
+    } else {
+        let c = i128::from(center);
+        let d = i128::from(d);
+        (
+            Boundary::Reflect.map(c - d, len).unwrap(),
+            Boundary::Reflect.map(c + d, len).unwrap(),
+        )
+    }
 }
 
 // CPU numerics (docs/CPU.md): the pinned SciPy arm64 build rounds products
@@ -443,11 +461,53 @@ fn reflect_columns<'a, T: Pixel + 'a>(
     out: &mut [T],
     span: impl Fn(u64, usize) -> &'a [T],
 ) {
-    reflect_blocks(k, out, |delta, x| {
-        (span(reflected(center, delta, len), x), false)
-    })
+    reflect_forward(
+        k,
+        out,
+        |x| span(center, x),
+        |d, x| {
+            let (a, b) = reflected_pair(center, d as u64, len);
+            (span(a, x), span(b, x))
+        },
+        |w, v| w.mul_add(v, 0.),
+    );
 }
 
+// CPU tuning (docs/CPU.md): group independent samples along contiguous X.
+// Slabs and regular grids share the same X cuts in every Y/Z row.
+// On the X interior both shifted rows cover the entire destination run.
+#[inline]
+fn reflect_forward<'a, T: Pixel + 'a>(
+    k: &[f64],
+    out: &mut [T],
+    center: impl Fn(usize) -> &'a [T],
+    spans: impl Fn(usize, usize) -> (&'a [T], &'a [T]),
+    initial: impl Fn(f64, f64) -> f64,
+) {
+    let r = k.len() / 2;
+    let mut x = 0;
+    while x < out.len() {
+        let src = center(x);
+        let n = BLOCK.min(src.len()).min(out.len() - x);
+        let mut acc = [0.; BLOCK];
+        let sums = &mut acc[..n];
+        for (sum, &v) in sums.iter_mut().zip(src) {
+            *sum = initial(k[r], v.into());
+        }
+        for (i, &w) in k[..r].iter().enumerate() {
+            let (a, b) = spans(r - i, x);
+            for ((sum, &u), &v) in sums.iter_mut().zip(&a[..n]).zip(&b[..n]) {
+                *sum = add_pair(*sum, w, u.into() + v.into(), i, r);
+            }
+        }
+        for (v, &a) in out[x..x + n].iter_mut().zip(sums.iter()) {
+            *v = T::truncate(a);
+        }
+        x += n;
+    }
+}
+
+// X-only pass across independently owned pieces, including backward spans.
 fn reflect_blocks<'a, T: Pixel + 'a>(
     k: &[f64],
     out: &mut [T],
@@ -486,19 +546,49 @@ fn reflect_blocks<'a, T: Pixel + 'a>(
 
 fn reflect_x<T: Pixel>(k: &[f64], src: &[T], out: &mut [T]) {
     let r = k.len() / 2;
-    for (x, v) in out.iter_mut().enumerate() {
-        let at = |delta: i128| src[reflected(x as u64, delta, src.len() as u64) as usize].into();
-        let mut sum = k[r] * src[x].into();
-        for (i, &w) in k[..r].iter().enumerate() {
-            let d = (r - i) as i128;
-            let pair = if x >= r && src.len() - x > r {
-                src[x - (r - i)].into() + src[x + (r - i)].into()
-            } else {
-                at(-d) + at(d)
-            };
-            sum = add_pair(sum, w, pair, i, r);
+    if r > src.len() / 2 {
+        // Overlapping borders can reflect more than once.
+        for (x, v) in out.iter_mut().enumerate() {
+            let mut sum = k[r] * src[x].into();
+            for (i, &w) in k[..r].iter().enumerate() {
+                let (a, b) = reflected_pair(x as u64, (r - i) as u64, src.len() as u64);
+                sum = add_pair(
+                    sum,
+                    w,
+                    src[a as usize].into() + src[b as usize].into(),
+                    i,
+                    r,
+                );
+            }
+            *v = T::truncate(sum);
         }
-        *v = T::truncate(sum);
+        return;
+    }
+    reflect_forward(
+        k,
+        &mut out[r..src.len() - r],
+        |x| &src[r + x..],
+        |d, x| {
+            let center = r + x;
+            (&src[center - d..], &src[center + d..])
+        },
+        |w, v| w * v,
+    );
+    // CPU tuning (docs/CPU.md): mirror the left indices for the right
+    // edge. With disjoint borders x+d is always inside the row.
+    let last = src.len() - 1;
+    for x in 0..r {
+        let mut left = k[r] * src[x].into();
+        let mut right = k[r] * src[last - x].into();
+        for (i, &w) in k[..r].iter().enumerate() {
+            let d = r - i;
+            let a = if d <= x { x - d } else { d - x - 1 };
+            let b = x + d;
+            left = add_pair(left, w, src[a].into() + src[b].into(), i, r);
+            right = add_pair(right, w, src[last - b].into() + src[last - a].into(), i, r);
+        }
+        out[x] = T::truncate(left);
+        out[last - x] = T::truncate(right);
     }
 }
 
@@ -517,4 +607,55 @@ pub fn box_filter(radius: [usize; 3]) -> Result<Gaussian> {
         mode: GaussianMode::XyzZero,
         weights,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reflected_pairs_match_physical_boundary_even_for_wide_support() {
+        for len in [1, 2, 7, 64, 129, u64::MAX] {
+            for c in [0, len / 2, len - 1] {
+                for d in [0, 1, 3, 10, len - 1, len, u64::MAX] {
+                    let at = |i| Boundary::Reflect.map(i, len).unwrap();
+                    let p = i128::from(c);
+                    assert_eq!(
+                        reflected_pair(c, d, len),
+                        (at(p - i128::from(d)), at(p + i128::from(d)))
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn reflected_rows_keep_scalar_rounding_at_edges_and_block_tails() {
+        for r in [0, 1, 4, 9, 10, 16] {
+            let k = weights(2.5, Some(r), GaussianMode::ZyxReflect).unwrap();
+            for w in [1, 2, 7, 8, 9, 31, 32, 63, 64, 65, 72, 127, 128, 129, 257] {
+                let src: Vec<_> = (0..w).map(|i| (i * 19391 + 7) as u16).collect();
+                let mut out = vec![0.; w];
+                let floats: Vec<_> = src.iter().copied().map(f64::from).collect();
+                reflect_x(&k, &floats, &mut out);
+                let mut ints = vec![0; w];
+                reflect_x(&k, &src, &mut ints);
+                for x in 0..w {
+                    let at = |i| floats[Boundary::Reflect.map(i, w as u64).unwrap() as usize];
+                    let mut sum = k[r] * floats[x];
+                    for (i, &weight) in k[..r].iter().enumerate() {
+                        let d = (r - i) as i128;
+                        let pair = at(x as i128 - d) + at(x as i128 + d);
+                        sum = if r >= 10 && i < r / 8 * 8 {
+                            sum + weight * pair
+                        } else {
+                            weight.mul_add(pair, sum)
+                        };
+                    }
+                    assert_eq!(out[x].to_bits(), sum.to_bits(), "w={w} r={r} x={x}");
+                    assert_eq!(ints[x], sum as u16);
+                }
+            }
+        }
+    }
 }

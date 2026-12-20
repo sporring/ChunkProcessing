@@ -29,6 +29,10 @@ The [qim3d reference checks](../../reference/qim3d/filters.py) use SciPy's skip 
 
 ## Numerical contract
 
+The axis-aligned Gaussian is separable. Keep this operation distinct from [dense 3D convolution](convolution-3d.md) in both implementation and timings. For example, `gaussian_into(src, (0, 0, 1), out)` filters X alone. With scalar 1 the reflected path performs three nine-tap passes. Each pass must give the same typed result as a separate call.
+
+For `GaussianMode::ZyxReflect`, accumulate the center first and add symmetric pairs in decreasing distance order, using the product rounding described under Evidence. Process independent output samples together only if that order is preserved. The neighbors at distance d are the reflections of c−d and c+d, including when d exceeds the axis length. A row split across owners must match a dense row through both borders and any partial final block. No padded row allocation or extra caller workspace. Compare against scalar reflection and the previous release, including radii 0, 1, 4, 9, 10 and 16 and widths around 64 and 128.
+
 For offsets i from −r to r compute exp(−i² / (2σ²)) and divide by the sum over that finite support. Normalize once per distinct axis kernel. At radius zero the sole weight is one. Never renormalize near the image edge.
 
 - [StackProcessing](https://github.com/sporring/stackProcessing/blob/291d7e53f7540de3c8618dc178d4aeae9e080af4/src/StackProcessing.Core/StackConvolve.fs#L863) evaluates the exponential in double precision, rounds each weight to Float32, then sums and divides in Float32. For σ = 1 and r = 1 expect approximately [0.27406862, 0.45186275, 0.27406862]. Use the [axis convolution rule](convolution-3d.md#numerical-contract) for orientation and clipping. The [.NET axis pass](axis-pass.md) specifies intermediate rounding for the tested M1 build. Verify each typed pass before substituting another kernel.

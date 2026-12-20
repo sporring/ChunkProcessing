@@ -183,6 +183,37 @@ fn zero_sigma_needs_no_heap_even_during_planning() {
 }
 
 #[test]
+fn reflected_passes_cross_uneven_x_seams_without_allocating() {
+    let dims = [3, 5, 137];
+    let shape = Shape::new(dims).unwrap();
+    let data: Vec<_> = (0..3 * 5 * 137).map(|i| (i * 19391) as u16).collect();
+    let dense = Window::whole(&data, dims).unwrap();
+    let mut views = Vec::new();
+    for (x, width) in [(0, 3), (3, 66), (69, 68)] {
+        views.push(
+            ImageView::strided(&data[x..], [3, 5, width], [685, 137, 1])
+                .unwrap()
+                .at([0, 0, x as u64])
+                .unwrap(),
+        );
+    }
+    let split = Window::slabs(shape, 2, &views).unwrap();
+    let mut expected = vec![0; data.len()];
+    let mut out = vec![0; data.len()];
+    for sigma in [[0., 0., 2.5], [0., 1., 1.], [1., 1., 1.]] {
+        let plan = Gaussian::new(sigma, None, GaussianMode::ZyxReflect).unwrap();
+        let mut work = vec![0; plan.workspace_len(shape).unwrap()];
+        let before = COUNT.with(Cell::get);
+        for (src, dst) in [(dense, &mut expected), (split, &mut out)] {
+            plan.apply_u16(src, ImageViewMut::new(dst, dims).unwrap(), &mut work)
+                .unwrap();
+        }
+        assert_eq!(COUNT.with(Cell::get), before);
+        assert_eq!(out, expected);
+    }
+}
+
+#[test]
 fn typed_volume_loops_do_not_allocate() {
     let plan = Gaussian::new([1.; 3], None, GaussianMode::ZyxReflect).unwrap();
     let input = std::hint::black_box([3f64; 24]);
