@@ -75,6 +75,17 @@ int32_t cp_v1_outer_product3_f32(const float *gx, uint64_t nx, const float *gy, 
     const float *gz, uint64_t nz, float *xx, uint64_t nxx, float *xy, uint64_t nxy,
     float *xz, uint64_t nxz, float *yy, uint64_t nyy, float *yz, uint64_t nyz,
     float *zz, uint64_t nzz);
+/* spec/operations/keypoints.md. XY axis 0 or 1. Boundary 0 zero or 1 replicate. */
+int32_t cp_v1_convolve_xy_f32(uint64_t h, uint64_t w, const float *src, uint64_t n,
+    int32_t axis, const float *taps, uint64_t nt, int32_t boundary, float *dst, uint64_t len);
+enum { CP_HARRIS = 0, CP_FORSTNER = 1 };
+int32_t cp_v1_tensor_response3_f32(const float *xx, uint64_t nxx, const float *xy, uint64_t nxy,
+    const float *xz, uint64_t nxz, const float *yy, uint64_t nyy, const float *yz, uint64_t nyz,
+    const float *zz, uint64_t nzz, int32_t kind, float k, float *dst, uint64_t len);
+/* Exact area per input. Disjoint indices and count. Only the returned prefix changes. */
+int32_t cp_v1_strict_maxima_plane_f32(uint64_t h, uint64_t w, const float *previous, uint64_t np,
+    const float *center, uint64_t nc, const float *next, uint64_t nn, double threshold,
+    int32_t *indices, uint64_t capacity, uint64_t *count);
 /* Radius one in ZYX. Supply exactly z-1 through z+1 clipped at volume ends. */
 int32_t cp_v1_maximum_u16(uint64_t depth, uint64_t height, uint64_t width, uint64_t z,
                            const cp_plane_u16 *planes, uint64_t count,
@@ -120,7 +131,7 @@ int32_t cp_v1_convolve_i32(uint64_t depth, uint64_t height, uint64_t width, uint
 typedef struct { float *data; uint64_t len; uint64_t z; } cp_output_f32;
 /* Stencils consume the clipped radius-one interval. Output Z equals z.
    Hessian components are xx, xy, xz, yy, yz, zz. */
-enum { CP_SOBEL = 0, CP_GRADIENT = 1, CP_HESSIAN = 2, CP_LAPLACIAN = 3 };
+enum { CP_SOBEL = 0, CP_GRADIENT = 1, CP_HESSIAN = 2, CP_LAPLACIAN = 3, CP_GRADIENT_REPLICATE_XY = 4 };
 int32_t cp_v1_stencil_f32(uint64_t depth, uint64_t height, uint64_t width, uint64_t z,
     int32_t op, const cp_plane_f32 *src, uint64_t n, const cp_output_f32 *outputs, uint64_t count);
 /* Returns field elements, line bytes and alignment in bytes. */

@@ -6,6 +6,12 @@ The [C# wrapper](dotnet/Native.cs) takes typed spans for threshold, weights and 
 
 The [spatial methods](dotnet/Spatial.cs) add signed line windows for binary morphology, packed RGB8 split, join and lookup, and magnitude from separate Float32 spans. The [F# probe](dotnet/spatial.fsx) checks the active ranges, overlap handling and shared binary fixtures. See the [bounded ring example and component measurements](../benchmarks/EXTENSIONS.md) for complete managed calls using the StackProcessing pool.
 
+For Harris and Förstner, [plan two scales](dotnet/Keypoints.cs) and
+compose the [borrowed plane operations](../spec/operations/keypoints.md).
+Use explicit XY replication, caller-provided source padding in Z and
+one reusable index span. See the [F# checks](dotnet/keypoints.fsx) and
+[complete managed example](../benchmarks/keypoints/README.md).
+
 When StackProcessing already owns the gradient components, call
 `Native.OuterProduct3Into(gx, gy, gz, xx, xy, xz, yy, yz, zz)` with active
 Float32 spans. Keep the six pooled destinations separate and disjoint
@@ -133,7 +139,7 @@ dotnet fsi --lib:"$host" --exec reference/stackprocessing/check.fsx
 cp "$CHUNKPROCESSING_LIB" "$managed/"
 dotnet fsi --reference:"$managed/ChunkProcessing.dll" --exec bindings/dotnet/spatial.fsx
 dotnet fsi --reference:"$managed/ChunkProcessing.dll" --exec bindings/dotnet/logic.fsx
-for script in outer_product axis pointwise reductions typed replay median gaussian scalar planes kernels; do
+for script in outer_product keypoints axis pointwise reductions typed replay median gaussian scalar planes kernels; do
   dotnet fsi --reference:"$managed/ChunkProcessing.dll" --exec "bindings/dotnet/$script.fsx" || exit 1
 done
 dotnet fsi --lib:../stackProcessing/src/Chunk --reference:"$managed/ChunkProcessing.dll" --exec bindings/dotnet/stream.fsx

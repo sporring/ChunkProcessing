@@ -11,6 +11,13 @@ pub enum Axis {
     Z,
 }
 
+/// Applies only at the two physical ends of each in-plane axis.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PlaneBoundary {
+    Zero,
+    Replicate,
+}
+
 /// Half-open global Z interval, clipped only to physical bounds.
 pub fn axis_input_range(
     depth: usize,
@@ -105,6 +112,35 @@ fn blocks<'a, T: Sample + 'a>(out: &mut [T], taps: &[f32], source: impl Fn(usize
 /// Write one full XY plane from the exact interval returned by axis_input_range.
 /// Uses finite taps and assumes finite Float32 samples with representable partials.
 pub fn convolve_axis_plane_into<T: Sample>(
+    shape: [usize; 3],
+    z: usize,
+    planes: &[impl AsRef<[T]>],
+    axis: Axis,
+    taps: &[f32],
+    dst: &mut [T],
+) -> Result<(), ConvolutionError> {
+    convolve::<T, false>(shape, z, planes, axis, taps, dst)
+}
+
+/// Float32 in-plane pass. The source covers the complete physical XY plane.
+pub fn convolve_xy_plane_into(
+    [h, w]: [usize; 2],
+    src: &[f32],
+    axis: Axis,
+    taps: &[f32],
+    boundary: PlaneBoundary,
+    dst: &mut [f32],
+) -> Result<(), ConvolutionError> {
+    if axis == Axis::Z {
+        return Err(ConvolutionError::Shape);
+    }
+    match boundary {
+        PlaneBoundary::Zero => convolve::<_, false>([1, h, w], 0, &[src], axis, taps, dst),
+        PlaneBoundary::Replicate => convolve::<_, true>([1, h, w], 0, &[src], axis, taps, dst),
+    }
+}
+
+fn convolve<T: Sample, const REPLICATE: bool>(
     [d, h, w]: [usize; 3],
     z: usize,
     planes: &[impl AsRef<[T]>],
@@ -127,6 +163,13 @@ pub fn convolve_axis_plane_into<T: Sample>(
         Axis::Z => blocks(dst, &taps[support(z, d, r)], |k| planes[k].as_ref()),
         Axis::Y if w > 1 => {
             for (y, out) in dst.chunks_exact_mut(w).enumerate() {
+                if REPLICATE && (y < r || h - y <= r) {
+                    blocks(out, taps, |k| {
+                        let j = (y + k).saturating_sub(r).min(h - 1);
+                        &planes[0].as_ref()[j * w..]
+                    });
+                    continue;
+                }
                 let first = y.saturating_sub(r);
                 blocks(out, &taps[support(y, h, r)], |k| {
                     &planes[0].as_ref()[(first + k) * w..]
@@ -143,6 +186,14 @@ pub fn convolve_axis_plane_into<T: Sample>(
                 let lo = r.min(len);
                 let hi = len.saturating_sub(r).max(lo);
                 let edge = |i: usize| {
+                    if REPLICATE {
+                        let mut sum = 0.;
+                        for (k, &t) in taps.iter().enumerate() {
+                            let j = (i + k).saturating_sub(r).min(len - 1);
+                            sum = src[j].sample().mul_add(t, sum);
+                        }
+                        return T::from_sum(sum);
+                    }
                     T::from_sum(clipped_sum(
                         &src[i.saturating_sub(r)..],
                         &taps[support(i, len, r)],

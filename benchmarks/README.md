@@ -1,5 +1,9 @@
 # CPU and streaming benchmarks
 
+[Harris and Förstner](keypoints/README.md) compares a rolling .NET
+composition with separate and fused gradients and Rust TensorPlan.
+The correctness-only mode uses direct Float64 Gaussian sums.
+
 See the [in-memory comparison](RESULTS.md), [convolution and raw I/O study](CONVOLUTION.md) and [raw CSV files](results/). These opt-in benchmarks live in a separate Cargo workspace. Routine library tests do not compile them, time code or start clients. The CPU benchmark depends only on the local crate. No application or binding code changes are required.
 
 See [additional CPU measurements](EXTENSIONS.md) for the standalone Rust driver, complete .NET binary chains, packed RGB lookup, independent vector chunks and the impact of tiered compilation.

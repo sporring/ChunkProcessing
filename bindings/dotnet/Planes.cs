@@ -133,13 +133,23 @@ public static unsafe partial class Native
 
     public static void GradientPlaneInto(Shape3 shape, ulong z, ReadOnlySpan<Plane> smoothed,
         Span<float> dx, Span<float> dy, Span<float> dz)
+        => GradientPlaneInto(shape, z, smoothed, PlaneBoundary.Zero, dx, dy, dz);
+
+    public static void GradientPlaneInto(Shape3 shape, ulong z, ReadOnlySpan<Plane> smoothed,
+        PlaneBoundary boundary, Span<float> dx, Span<float> dy, Span<float> dz)
     {
+        int op = boundary switch
+        {
+            PlaneBoundary.Zero => 1,
+            PlaneBoundary.Replicate => 4,
+            _ => throw new ArgumentOutOfRangeException(nameof(boundary))
+        };
         fixed (float* x = dx, y = dy, v = dz)
         {
             PlaneDescriptor* outputs = stackalloc PlaneDescriptor[] {
                 Target(x, dx.Length, z), Target(y, dy.Length, z), Target(v, dz.Length, z)
             };
-            Stencil(shape, z, 1, smoothed, outputs, 3);
+            Stencil(shape, z, op, smoothed, outputs, 3);
         }
     }
 

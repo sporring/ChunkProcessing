@@ -43,6 +43,7 @@ The [CPU operation interfaces](operations/cpu-extension.md) record the implement
 | Family | Scope | Constraint that affects dispatch |
 |---|---|---|
 | [Intensity](operations/intensity.md) | Arithmetic, masks, conversion, generators and noise | Scalar order, byte semantics, RNG state |
+| [Harris and Förstner](operations/keypoints.md) | Float32 plane composition, responses and strict maxima | Physical XY replication and Z support |
 | [Filters](operations/filters.md) | Box, derivatives, Sobel, tensors, median and compound morphology | Pass order, signs, borders and support |
 | [Reductions](operations/reductions.md) | Histograms, thresholds, equalization, statistics, projection, PCA and bias | Replay, ordered counts and precision |
 | [Geometry](operations/geometry.md) | Regions, channels, vectors, resizing and affine sampling | Strides, physical coordinates and mapped input extent |

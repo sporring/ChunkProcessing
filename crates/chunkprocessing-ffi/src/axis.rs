@@ -130,3 +130,39 @@ pub unsafe extern "C" fn cp_v1_plan_gaussian_axis(
         Ok(())
     })
 }
+
+/// # Safety
+/// Provide initialized active spans and a disjoint writable destination.
+#[no_mangle]
+pub unsafe extern "C" fn cp_v1_convolve_xy_f32(
+    h: u64,
+    w: u64,
+    src: *const f32,
+    n: u64,
+    code: i32,
+    taps: *const f32,
+    nt: u64,
+    boundary: i32,
+    dst: *mut f32,
+    len: u64,
+) -> i32 {
+    use chunkprocessing::{convolve_xy_plane_into, PlaneBoundary};
+    status(|| {
+        let edge = match boundary {
+            0 => PlaneBoundary::Zero,
+            1 => PlaneBoundary::Replicate,
+            _ => return Err(INVALID),
+        };
+        if n != len || h.checked_mul(w) != Some(len) {
+            return Err(INVALID);
+        }
+        let area = size(n)?;
+        let target = range(dst, area)?;
+        // SAFETY: checked alignment and both input ranges before mutable access.
+        let input = unsafe { read(src, area, &target)? };
+        let weights = unsafe { read(taps, size(nt)?, &target)? };
+        let out = unsafe { slice::from_raw_parts_mut(dst, area) };
+        convolve_xy_plane_into([size(h)?, size(w)?], input, axis(code)?, weights, edge, out)
+            .map_err(|_| INVALID)
+    })
+}

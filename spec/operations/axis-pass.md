@@ -4,6 +4,9 @@ StackProcessing needs synchronous, independently callable passes. All types shar
 
 See the [portable arithmetic and complete overloads](../numerics.md). The original Float32 and UInt16 subset follows.
 
+For Float32 X and Y, the [single-plane overload](keypoints.md) adds
+explicit edge replication without changing the table-based zero default.
+
 ## Calls
 
 ```csharp

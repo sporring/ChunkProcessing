@@ -1,5 +1,5 @@
 //! Radius-one derivatives of already smoothed Float32 planes.
-use crate::{region::Result, ImageError};
+use crate::{region::Result, ImageError, PlaneBoundary};
 
 macro_rules! operation {
     ($name:ident,$n:literal) => {
@@ -9,7 +9,7 @@ macro_rules! operation {
             planes: &[&[f32]],
             dst: [&mut [f32]; $n],
         ) -> Result<()> {
-            compute(shape, z, planes, dst)
+            compute(shape, z, planes, PlaneBoundary::Zero, dst)
         }
     };
 }
@@ -61,10 +61,22 @@ fn pixel<const N: usize>(
     dst[5][i] = zz;
 }
 
+/// XY replication leaves the supplied Z interval and its values unchanged.
+pub fn gradient_plane_with_boundary_into(
+    shape: [usize; 3],
+    z: usize,
+    planes: &[&[f32]],
+    boundary: PlaneBoundary,
+    dst: [&mut [f32]; 3],
+) -> Result<()> {
+    compute(shape, z, planes, boundary, dst)
+}
+
 fn compute<const N: usize>(
     [d, h, w]: [usize; 3],
     z: usize,
     planes: &[&[f32]],
+    boundary: PlaneBoundary,
     mut dst: [&mut [f32]; N],
 ) -> Result<()> {
     let area = h
@@ -87,7 +99,11 @@ fn compute<const N: usize>(
                     let j = y.wrapping_add_signed(dy);
                     let i = x.wrapping_add_signed(dx);
                     if j >= h || i >= w {
-                        return 0.;
+                        return match boundary {
+                            PlaneBoundary::Zero => 0.,
+                            // The gradient stencil moves along just one axis.
+                            PlaneBoundary::Replicate => planes[center][start + x],
+                        };
                     }
                     planes
                         .get(center.wrapping_add_signed(dz))

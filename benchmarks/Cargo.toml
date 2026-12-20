@@ -24,3 +24,7 @@ path = "extensions.rs"
 [[bin]]
 name = "cp-median"
 path = "median/windows.rs"
+
+[[bin]]
+name = "cp-keypoints"
+path = "keypoints/plan.rs"

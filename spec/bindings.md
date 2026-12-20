@@ -137,3 +137,12 @@ Gaussian and binary morphology profiles separate.
 The separate symbols take Int64 heights and Int64 scratch. Existing
 `cp_v1_structured_volume_*` calls retain Float64 heights and image-typed
 scratch. Rebuild the matched native and Python adapter together.
+
+### Tensor keypoints
+
+[Float32 keypoint contract and examples](operations/keypoints.md).
+The private ABI adds cp_v1_convolve_xy_f32 (zero=0, replicate=1),
+cp_v1_stencil_f32 op 4 (gradient with replicated XY),
+cp_v1_tensor_response3_f32 and cp_v1_strict_maxima_plane_f32.
+Plane and span lengths count elements. Maxima writes a disjoint UInt64
+count on success only. Empty index storage may be null for narrow planes.

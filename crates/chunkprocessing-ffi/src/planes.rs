@@ -92,7 +92,7 @@ pub unsafe extern "C" fn cp_v1_stencil_f32(
     status(|| {
         let components = match op {
             0 | 3 => 1,
-            1 => 3,
+            1 | 4 => 3,
             2 => 6,
             _ => return Err(INVALID),
         };
@@ -143,6 +143,13 @@ pub unsafe extern "C" fn cp_v1_stencil_f32(
                 filters::sobel_into(win, target)
             }
             (1, [x, y, z]) => filters::gradient_plane_into(shape, index, planes, [x, y, z]),
+            (4, [x, y, z]) => filters::gradient_plane_with_boundary_into(
+                shape,
+                index,
+                planes,
+                chunkprocessing::PlaneBoundary::Replicate,
+                [x, y, z],
+            ),
             (2, [xx, xy, xz, yy, yz, zz]) => {
                 filters::hessian_plane_into(shape, index, planes, [xx, xy, xz, yy, yz, zz])
             }

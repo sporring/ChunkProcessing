@@ -1,5 +1,62 @@
 # StackProcessing handover — adopt ChunkProcessing numerical and memory defaults
 
+## Harris and Förstner
+
+The request at StackProcessing `8761ca98` is implemented as composable
+plane calls. Rebuild the managed and native libraries together. See
+[the contract](../spec/operations/keypoints.md), [rolling example](../benchmarks/keypoints/Streaming.cs)
+and [measurements](../benchmarks/keypoints/README.md).
+
+**Review the Studio Harris parameter.** For a positive semidefinite
+3D structure tensor the three nonnegative eigenvalues have geometric
+mean at most their arithmetic mean. Thus det ≤ trace³/27. With k = 0.04
+and a positive threshold (Studio uses 0.03), no positive Harris detection
+is possible in exact arithmetic. Preserve explicit k. Evaluate k below
+1/27 with representative data before choosing a new host default.
+The benchmark's 0.005 is a test value. Under intensity scaling by c,
+Harris scales by c⁶ and Förstner by c⁴ away from the trace cutoff.
+Calibrate thresholds for the input units.
+
+1. Plan once with `Native.PlanTensorKeypoints(sigma, rho)`. Retain
+   `SourceRadius` planes on each side, including one each for the
+   derivative and peak neighbor. Use real neighbors across strides.
+   Supply shared zero source planes only outside the physical Z extent.
+2. Feed active Float32 planes into X, Y, Z Gaussian passes at Initial,
+   then `GradientPlaneInto` and `OuterProduct3Into`. Use the explicit
+   `PlaneBoundary.Replicate` overloads for X, Y and gradient. Feed the
+   six products through Integration in the same pass order. Reuse
+   `Native.PlaneWorkspaceBytes` for the widest Z table. The rolling
+   example rebases complete Z windows for each call. If the host keeps
+   global descriptors, use the padded domain consistently.
+3. Call `Native.TensorResponse3Into` in xx, xy, xz, yy, yz, zz order.
+   Reuse one ring of three scores. Call `Native.StrictMaximaPlaneInto`
+   for each emitted center with the original double threshold. Consume
+   just the returned prefix before reusing the index buffer. Preserve
+   global Z, XY offsets, point order, scale max(σ,ρ), emit groups,
+   source metadata and retain/release balance including cancellation.
+   Keep pools, worker count and scheduling in StackProcessing.
+
+The central difference signs reverse together relative to StackPoints.
+The products agree algebraically. Float32 FMA and fixed accumulation
+order may move scores through a near tie or threshold. Use the independent
+[tests](../benchmarks/keypoints/Verify.cs) and compare all components,
+scores and ordered points before switching dispatch. Include real end
+planes, non-dividing strides, multiple workers, failures and cancellation.
+Measure managed traffic and peak retained memory separately on the full
+host path. The hot-loop measurement excludes input conversion, point
+materialization, orchestration, I/O and workspace rental.
+
+### Related detectors
+
+The spatial selector works for Float32 Hessian and LoG response planes.
+Existing Hessian and Laplacian plane stencils use zero exterior. Check
+whether replicated XY or wider arithmetic is required before adopting
+them. The determinant arithmetic can be shared internally for Hessian
+blob scores. Tube and sheet modes still need eigenvalues. DoG needs
+signed minima and maxima across space and neighboring scales, plus the
+chosen precision and contrast rule. The current spatial selector alone
+cannot implement that selection. No detector-specific extensions yet.
+
 ## Extended Float32 clamp
 
 The request at StackProcessing `36d54f54` is implemented here. Rebuild

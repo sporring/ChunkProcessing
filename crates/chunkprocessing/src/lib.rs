@@ -28,6 +28,7 @@ pub mod filters;
 mod gaussian;
 pub mod geometry;
 pub mod intensity;
+pub mod keypoints;
 pub mod noise;
 pub mod objects;
 pub mod reductions;
@@ -42,7 +43,10 @@ mod threshold;
 mod view;
 mod window;
 
-pub use axis::{axis_input_range, convolve_axis_plane_into, Axis, MAX_AXIS_TAPS};
+pub use axis::{
+    axis_input_range, convolve_axis_plane_into, convolve_xy_plane_into, Axis, PlaneBoundary,
+    MAX_AXIS_TAPS,
+};
 pub use binary_morphology::{
     binary_branches, binary_lines, binary_plan, BinaryContrast, BinaryFilter, BinaryLine, BinaryOp,
     MorphologyError,

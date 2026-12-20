@@ -343,6 +343,9 @@ pub use replay::*;
 mod median;
 pub use median::*;
 
+mod keypoints;
+pub use keypoints::*;
+
 mod planes;
 pub use planes::*;
 
