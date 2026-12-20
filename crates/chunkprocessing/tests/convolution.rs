@@ -36,7 +36,8 @@ fn fractional_rows_preserve_each_rounding_and_clipped_tap() {
                         let yy = y + (i / k) % 3;
                         let xx = x + i % k;
                         if (1..=3).contains(&yy) && (k / 2..w + k / 2).contains(&xx) {
-                            sum += planes[i / (3 * k)][(yy - 1) * w + (xx - k / 2)] * tap;
+                            sum =
+                                planes[i / (3 * k)][(yy - 1) * w + (xx - k / 2)].mul_add(tap, sum);
                         }
                     }
                     assert_eq!(
@@ -186,7 +187,7 @@ fn u16_contracts_before_rounding_and_saturates_once() {
 
 // StackProcessing 05a9e98d working tree, AxisProbe.fsx, Random(42),
 // 31x17x11. The first failing Y6 and Z6 supports in source f32 bits.
-// The fixed-plane contract must stay split even where an axis pass fuses.
+// Keep the legacy split results to expose accidental changes in contraction.
 #[test]
 fn sixth_difference_axis_rounding_witnesses() {
     let taps = [1., -6., 15., -20., 15., -6., 1.];
@@ -225,11 +226,39 @@ fn sixth_difference_axis_rounding_witnesses() {
         )
         .unwrap();
         let center = dst[shape[1] / 2];
-        assert_eq!(center.to_bits(), split);
-        assert!((center - reference).abs() > 1e-6 + 1e-6 * reference.abs());
+        let legacy = line.iter().zip(taps).fold(0., |s, (&x, w)| s + x * w);
+        assert_eq!(legacy.to_bits(), split);
+        assert!((legacy - reference).abs() > 1e-6 + 1e-6 * reference.abs());
+        assert_eq!(center.to_bits(), fused);
 
-        // The Y witness came from a multi-column image. Width one takes
-        // the mixed product rule, so retain a second independent column.
+        // Repeat on X, width-one Y and Z, including a seam through the support.
+        use chunkprocessing::{filters::derivative_into, ImageView, ImageViewMut, Shape, Window};
+        for direction in 0..3 {
+            let mut extent = [1; 3];
+            extent[direction] = 7;
+            let mut a = extent;
+            a[direction] = 2;
+            let mut b = extent;
+            b[direction] = 5;
+            let mut origin = [0; 3];
+            origin[direction] = 2;
+            let parts = [
+                ImageView::new(&line[..2], a).unwrap(),
+                ImageView::new(&line[2..], b).unwrap().at(origin).unwrap(),
+            ];
+            let src = Window::slabs(Shape::new(extent).unwrap(), direction, &parts).unwrap();
+            let mut result = [0.; 7];
+            derivative_into(
+                src,
+                direction,
+                6,
+                ImageViewMut::new(&mut result, extent).unwrap(),
+            )
+            .unwrap();
+            assert_eq!(result[3].to_bits(), fused);
+        }
+
+        // Retain the original multi-column axis case.
         use chunkprocessing::{convolve_axis_plane_into, Axis};
         let rows: Vec<_> = line.iter().flat_map(|&x| [x, 0.]).collect();
         let height = shape[1];

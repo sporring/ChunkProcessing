@@ -6,7 +6,7 @@ The [Float32 plane calls](stack-planes.md#float32-stencils) expose Sobel magnitu
 
 ## Axis and box filters
 
-Use [convolution](convolution-3d.md) on one axis, keeping the other coordinates fixed. The native axis subset is u8, i8, u16, i32 and f32. Require nonempty odd weights. Separable convolution runs X → Y → Z with typed results after each stage. A box radius r ≥ 0 gives 2r + 1 equal f32 weights of 1/(2r + 1). Zero radius is identity on that axis for exactly representable inputs. At radius one the f32 line [3,6,9] gives [3,6,5] with zero exterior. Reject invalid radii, even lengths and overflow.
+Use [fused Float32 convolution](convolution-3d.md) for box filters and finite differences of orders 1–6 on one axis, keeping the other coordinates fixed. The native axis subset is u8, i8, u16, i32 and f32. Require nonempty odd weights. Separable convolution runs X → Y → Z with typed results after each stage. A box radius r ≥ 0 gives 2r + 1 equal f32 weights of 1/(2r + 1). Zero radius is identity on that axis for exactly representable inputs. At radius one the f32 line [3,6,9] gives [3,6,5] with zero exterior. Reject invalid radii, even lengths and overflow.
 
 For full XY planes use one X temporary and a rolling set of up to 2rZ + 1 XY results. Only the active axis needs neighbors in a given pass. For grids expand backwards as in [Gaussian](gaussian-3d.md). Preserve explicit per-axis widths, even on singleton axes. A normalized box differs from a Gaussian with the same support.
 
@@ -29,7 +29,7 @@ StackChunk 1682–1737 smooths f32 input using the supplied isotropic or XYZ par
 
 ## Sobel
 
-Directional stages in StackConvolve 935–954 use [−1,0,1] on the derivative axis and [¼,½,¼] on the others, with X → Y → Z typed passes. Magnitude follows the separate f32 helper K 3458–3524. It smooths Z then Y for X, Z then X for Y, and X then Y for Z, then takes the Euclidean norm. Preserve that order for precision. Borrow a three-plane window. Budget branch outputs plus smoothing temporaries or accumulate squares sequentially after parity tests.
+Directional stages in StackConvolve 935–954 use [−1,0,1] on the derivative axis and [¼,½,¼] on the others, with X → Y → Z typed passes. Magnitude follows the separate f32 helper K 3458–3524. It smooths Z then Y for X, Z then X for Y, and X then Y for Z, then takes the Euclidean norm. Preserve that order. Use fused Float32 accumulation for smoothing taps and squared components in X, Y, Z order before the square root. Borrow a three-plane window. Budget branch outputs plus smoothing temporaries or accumulate squares sequentially after parity tests.
 
 **Measured conflict.** At the center of a 5³ f32 X ramp the reference magnitude is 2 in StackProcessing and 32 in qim3d. SciPy's smoothing is unnormalized and the default boundary is reflected. The qim3d wrapper takes axes 0 and 1, adding axis 2 only for rank three, and can overflow in integer squares before sqrt. Preserve its rank, dtype and Dask behavior, including the failing conversion branch documented in the [review](../../docs/REVIEW.md). Do not apply a universal scale factor.
 

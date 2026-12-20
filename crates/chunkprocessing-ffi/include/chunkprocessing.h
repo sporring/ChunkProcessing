@@ -31,6 +31,18 @@ typedef struct {
     uint64_t z;
 } cp_plane_i32;
 
+typedef struct {
+    const int8_t *data;
+    uint64_t len;
+    uint64_t z;
+} cp_plane_i8;
+
+typedef struct {
+    const int16_t *data;
+    uint64_t len;
+    uint64_t z;
+} cp_plane_i16;
+
 enum { CP_OK = 0, CP_INVALID = 1, CP_OVERLAP = 2, CP_PANIC = 3, CP_OVERFLOW = 4 };
 uint32_t cp_v1_abi(void); /* returns 1 */
 /* 27 bytes: count then 13 (before,after) pairs. */
@@ -66,18 +78,38 @@ int32_t cp_v1_maximum_u16(uint64_t depth, uint64_t height, uint64_t width, uint6
 int32_t cp_v1_threshold(const uint16_t *src, uint64_t len, uint16_t level,
                         uint8_t inclusive, uint8_t *dst, uint64_t dst_len);
 /* One XY output at global z. Planes in increasing Z, clipped at domain ends.
-   Weights in ZYX sampling order, X fastest. Odd kernel sizes, kz <= 11. */
+   Weights in ZYX sampling order, X fastest. Positive odd kernel sizes. See spec/numerics.md for typed arithmetic. */
 int32_t cp_v1_convolve(uint64_t depth, uint64_t height, uint64_t width, uint64_t z,
                        const cp_plane_f32 *planes, uint64_t count,
                        uint64_t kz, uint64_t ky, uint64_t kx,
                        const float *weights, uint64_t weight_count,
                        float *dst, uint64_t dst_len);
-/* Same geometry. Fused Float32 accumulation, nearest-even saturation. */
+/* Same geometry. Float32 accumulation and nearest-even saturation. */
 int32_t cp_v1_convolve_u16(uint64_t depth, uint64_t height, uint64_t width, uint64_t z,
                        const cp_plane_u16 *planes, uint64_t count,
                        uint64_t kz, uint64_t ky, uint64_t kx,
                        const float *weights, uint64_t weight_count,
                        uint16_t *dst, uint64_t dst_len);
+int32_t cp_v1_convolve_u8(uint64_t depth, uint64_t height, uint64_t width, uint64_t z,
+                       const cp_plane_u8 *planes, uint64_t count,
+                       uint64_t kz, uint64_t ky, uint64_t kx,
+                       const float *weights, uint64_t weight_count,
+                       uint8_t *dst, uint64_t dst_len);
+int32_t cp_v1_convolve_i8(uint64_t depth, uint64_t height, uint64_t width, uint64_t z,
+                       const cp_plane_i8 *planes, uint64_t count,
+                       uint64_t kz, uint64_t ky, uint64_t kx,
+                       const float *weights, uint64_t weight_count,
+                       int8_t *dst, uint64_t dst_len);
+int32_t cp_v1_convolve_i16(uint64_t depth, uint64_t height, uint64_t width, uint64_t z,
+                       const cp_plane_i16 *planes, uint64_t count,
+                       uint64_t kz, uint64_t ky, uint64_t kx,
+                       const float *weights, uint64_t weight_count,
+                       int16_t *dst, uint64_t dst_len);
+int32_t cp_v1_convolve_i32(uint64_t depth, uint64_t height, uint64_t width, uint64_t z,
+                       const cp_plane_i32 *planes, uint64_t count,
+                       uint64_t kz, uint64_t ky, uint64_t kx,
+                       const float *weights, uint64_t weight_count,
+                       int32_t *dst, uint64_t dst_len);
 /* Plane geometry uses explicit XY spacing, mode 0 nearest or 1 linear.
    Euler inverse is 0 or 1. All dimensions below are in storage order. */
 typedef struct { float *data; uint64_t len; uint64_t z; } cp_output_f32;
@@ -430,7 +462,8 @@ int32_t cp_v1_plan_gaussian_axis(double sigma, uint8_t has_window, uint32_t wind
                                  float *taps, uint64_t len, uint64_t info[3]);
 /* Axis contract in spec/operations/axis-pass.md. This arithmetic is
    distinct from fixed-plane convolution. pair = {first Z, plane count}. */
-enum { CP_AXIS_X = 0, CP_AXIS_Y = 1, CP_AXIS_Z = 2, CP_MAX_AXIS_TAPS = 63 };
+enum { CP_AXIS_X = 0, CP_AXIS_Y = 1, CP_AXIS_Z = 2 };
+#define CP_MAX_AXIS_TAPS (INT64_MAX / 4)
 int32_t cp_v1_axis_range(uint64_t depth, uint64_t z, int32_t axis, uint64_t count, uint64_t pair[2]);
 int32_t cp_v1_convolve_axis_f32(uint64_t depth, uint64_t height, uint64_t width, uint64_t z,
     const cp_plane_f32 *planes, uint64_t count, int32_t axis, const float *taps, uint64_t n,
@@ -438,11 +471,23 @@ int32_t cp_v1_convolve_axis_f32(uint64_t depth, uint64_t height, uint64_t width,
 int32_t cp_v1_convolve_axis_u16(uint64_t depth, uint64_t height, uint64_t width, uint64_t z,
     const cp_plane_u16 *planes, uint64_t count, int32_t axis, const float *taps, uint64_t n,
     uint16_t *dst, uint64_t len);
+int32_t cp_v1_convolve_axis_u8(uint64_t depth, uint64_t height, uint64_t width, uint64_t z,
+    const cp_plane_u8 *planes, uint64_t count, int32_t axis, const float *taps, uint64_t n,
+    uint8_t *dst, uint64_t len);
+int32_t cp_v1_convolve_axis_i8(uint64_t depth, uint64_t height, uint64_t width, uint64_t z,
+    const cp_plane_i8 *planes, uint64_t count, int32_t axis, const float *taps, uint64_t n,
+    int8_t *dst, uint64_t len);
+int32_t cp_v1_convolve_axis_i16(uint64_t depth, uint64_t height, uint64_t width, uint64_t z,
+    const cp_plane_i16 *planes, uint64_t count, int32_t axis, const float *taps, uint64_t n,
+    int16_t *dst, uint64_t len);
+int32_t cp_v1_convolve_axis_i32(uint64_t depth, uint64_t height, uint64_t width, uint64_t z,
+    const cp_plane_i32 *planes, uint64_t count, int32_t axis, const float *taps, uint64_t n,
+    int32_t *dst, uint64_t len);
 
 /* One full XY plane. triple = {first Z, plane count, scratch elements}.
    Submit the exact clipped interval. Writable spans are mutually disjoint
    and disjoint from descriptors and samples. Float32 uses total order. */
-enum { CP_MAX_MEDIAN_RADIUS = 31 };
+#define CP_MAX_MEDIAN_RADIUS UINT32_MAX
 /* Shape-aware scratch omits singleton axes. Depth-only returns an upper bound. */
 int32_t cp_v1_median_requirements_for(uint64_t depth, uint64_t height, uint64_t width,
     uint64_t z, uint32_t radius, uint64_t triple[3]);

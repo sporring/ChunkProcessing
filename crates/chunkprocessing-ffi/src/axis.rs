@@ -1,6 +1,6 @@
 //! Axis passes use a distinct contract from fixed kernels.
 use super::*;
-use chunkprocessing::{axis_input_range, convolve_axis_plane_into, Axis, MAX_AXIS_TAPS};
+use chunkprocessing::{axis_input_range, convolve_axis_plane_into, Axis};
 
 fn axis(code: i32) -> Result<Axis, i32> {
     match code {
@@ -64,7 +64,7 @@ macro_rules! axis_export {
                 // SAFETY: shared plane validation checks the entire table,
                 // lengths, alignment and destination overlap before execution.
                 unsafe {
-                    convolve::<_, MAX_AXIS_TAPS>(
+                    convolve(
                         [depth, height, width],
                         z,
                         (planes, count),
@@ -81,7 +81,11 @@ macro_rules! axis_export {
     };
 }
 axis_export!(cp_v1_convolve_axis_f32, f32);
+axis_export!(cp_v1_convolve_axis_u8, u8);
+axis_export!(cp_v1_convolve_axis_i8, i8);
 axis_export!(cp_v1_convolve_axis_u16, u16);
+axis_export!(cp_v1_convolve_axis_i16, i16);
+axis_export!(cp_v1_convolve_axis_i32, i32);
 
 /// Plan once at stage construction. Null taps and zero length query support.
 ///

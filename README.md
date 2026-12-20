@@ -4,7 +4,11 @@
 
 > An algorithm operates on a logical image region independently of its physical partitioning. The caller determines storage, lifetime, scheduling and execution granularity. ChunkProcessing determines numerical computation and required input support.
 
-The [design](DESIGN.md) describes the intended library. The [Rust window API](spec/windows.md) borrows dense images, ordered slabs or a local grid of subvolumes. The [UInt16 convolution](spec/operations/convolution-3d.md#uint16-fixed-plane) plane kernel writes directly into a caller-owned XY plane. The [binary erosion and dilation](spec/operations/binary-morphology.md) prototype borrows UInt8 planes. Both clients retain their original defaults.
+[Choose defaults for speed and bounded memory](DESIGN.md#choose-defaults-for-speed-and-bounded-memory). Borrow real neighbors across chunk boundaries and handle physical edges without assembling padded images. Keep explicit choices and consumer defaults in their adapters.
+
+The [design](DESIGN.md) describes the intended library. The [Rust window API](spec/windows.md) borrows dense images, ordered slabs or a local grid of subvolumes. The [fixed and axis convolution kernels](spec/numerics.md) write UInt8, Int8, UInt16, Int16, Int32 or Float32 directly into a caller-owned XY plane. The .NET wrapper accepts any feasible odd support and uses caller workspace for more than 64 input planes. The [binary erosion and dilation](spec/operations/binary-morphology.md) prototype borrows UInt8 planes. Both clients retain their original defaults.
+
+[Convolution and finite differences](spec/numerics.md) use one Float32 fused multiply-add per contributing tap in a fixed order. The same arithmetic applies at edges and across chunk boundaries. [Wide correlation and reflected Gaussian](benchmarks/WIDE.md) use Float64 FMA and work across adjacent X samples for memory locality. Integer destinations still round and saturate after each pass. See the [intentional differences from StackProcessing C++](reference/README.md#float32-axis-probe) before switching a consumer.
 
 The [Python volume interface](spec/python.md) and [.NET span overloads](bindings/README.md) support threshold, minimum, maximum, median, resize, Gaussian and correlation on [eight scalar types](spec/scalar-types.md). Use signed or unsigned 8-, 16- or 32-bit integers, Float32 or Float64. NumPy Boolean images also support threshold, extrema, median and nearest resize. The adapters share a single Rust library and write directly into caller-owned outputs.
 

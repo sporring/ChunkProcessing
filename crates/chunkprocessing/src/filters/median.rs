@@ -75,18 +75,84 @@ pub fn median_with_boundary_into<T: MedianSample>(
     src: Window<T, 3>,
     radius: usize,
     boundary: Boundary,
-    mut dst: ImageViewMut<T, 3>,
+    dst: ImageViewMut<T, 3>,
     scratch: &mut [T],
 ) -> Result<()> {
     let n = median_scratch_len_for(src.shape(), radius)?;
     let buf = scratch.get_mut(..n).ok_or(ImageError::Workspace)?;
-    let radii = src
-        .shape()
-        .extents()
-        .map(|n| if n == 1 { 0 } else { radius as u64 });
-    let [rz, ry, rx] = radii;
+    let radii = radii(src.shape(), radius);
     let support = src.require(dst.region(), radii)?;
-    let [depth, height, width] = src.shape().extents();
+    median_rows(
+        src.shape(),
+        support,
+        radii,
+        boundary,
+        |p| src.span(p),
+        dst,
+        buf,
+    );
+    Ok(())
+}
+
+fn radii(shape: Shape<3>, radius: usize) -> [u64; 3] {
+    shape
+        .extents()
+        .map(|n| if n == 1 { 0 } else { radius as u64 })
+}
+
+/// Zero exterior on a full XY plane. Supply exactly the clipped Z interval.
+/// The source can be a checked descriptor table of arbitrary feasible depth.
+pub fn median_plane_into<T: MedianSample>(
+    shape: Shape<3>,
+    z: u64,
+    planes: &[impl AsRef<[T]>],
+    radius: usize,
+    dst: &mut [T],
+    scratch: &mut [T],
+) -> Result<()> {
+    let [_, h, w] = shape.extents();
+    let n = median_scratch_len_for(shape, radius)?;
+    let buf = scratch.get_mut(..n).ok_or(ImageError::Workspace)?;
+    let radii = radii(shape, radius);
+    let area = Shape::new([h, w])?.elements()?;
+    if dst.len() != area {
+        return Err(ImageError::Buffer);
+    }
+    let out = ImageViewMut::new(dst, [1, h, w])?.at([z, 0, 0])?;
+    let support = out.region().expand(crate::Halo::new(radii, radii), shape)?;
+    let first = support.origin()[0];
+    if planes.len() as u64 != support.end()[0] - first
+        || planes.iter().any(|p| p.as_ref().len() != area)
+    {
+        return Err(ImageError::Window);
+    }
+    median_rows(
+        shape,
+        support,
+        radii,
+        Boundary::Zero,
+        |[k, y, x]| {
+            let start = (y * w + x) as usize;
+            &planes[(k - first) as usize].as_ref()[start..((y + 1) * w) as usize]
+        },
+        out,
+        buf,
+    );
+    Ok(())
+}
+
+fn median_rows<'a, T: MedianSample + 'a>(
+    shape: Shape<3>,
+    support: crate::Region<3>,
+    radii: [u64; 3],
+    boundary: Boundary,
+    row_at: impl Fn([u64; 3]) -> &'a [T],
+    mut dst: ImageViewMut<T, 3>,
+    buf: &mut [T],
+) {
+    let n = buf.len();
+    let [rz, ry, rx] = radii;
+    let [depth, height, width] = shape.extents();
     let left = support.origin()[2];
     let span = support.end()[2] - left;
     let mut rows = [&[][..]; MAX_ROWS];
@@ -99,7 +165,7 @@ pub fn median_with_boundary_into<T: MedianSample>(
             let mut used = 0;
             'gather: for k in zs.clone() {
                 for i in ys.clone() {
-                    let row = src.span([k, i, left]);
+                    let row = row_at([k, i, left]);
                     if (row.len() as u64) < span {
                         break 'gather;
                     }
@@ -120,7 +186,7 @@ pub fn median_with_boundary_into<T: MedianSample>(
                     let start = (first - left) as usize;
                     let len = (end - first) as usize;
                     if boundary == Boundary::Reflect && len * count != n {
-                        *pixel = reflected(src, [z, y, center], radii, buf);
+                        *pixel = reflected(shape, &row_at, [z, y, center], radii, buf);
                         continue;
                     }
                     // Keep the small common row copies visible to the compiler.
@@ -142,7 +208,7 @@ pub fn median_with_boundary_into<T: MedianSample>(
             let first = center.saturating_sub(rx);
             let end = (center + 1).saturating_add(rx).min(width);
             if boundary == Boundary::Reflect && (end - first) as usize * count != n {
-                *pixel = reflected(src, [z, y, center], radii, buf);
+                *pixel = reflected(shape, &row_at, [z, y, center], radii, buf);
                 continue;
             }
             let mut used = 0;
@@ -150,7 +216,7 @@ pub fn median_with_boundary_into<T: MedianSample>(
                 for i in ys.clone() {
                     let mut l = first;
                     while l < end {
-                        let s = src.span([k, i, l]);
+                        let s = row_at([k, i, l]);
                         let len = s.len().min((end - l) as usize);
                         buf[used..used + len].copy_from_slice(&s[..len]);
                         used += len;
@@ -162,7 +228,6 @@ pub fn median_with_boundary_into<T: MedianSample>(
             *pixel = T::select_middle(buf);
         }
     }
-    Ok(())
 }
 
 #[inline(always)]
@@ -176,13 +241,14 @@ fn copy_rows<T: MedianSample>(rows: &[&[T]], start: usize, len: usize, buf: &mut
 
 // Only the boundary fringe takes this path. Resolve contiguous X runs
 // once per owner, retaining reflected duplicates as separate votes.
-fn reflected<T: MedianSample>(
-    src: Window<T, 3>,
+fn reflected<'a, T: MedianSample + 'a>(
+    shape: Shape<3>,
+    row_at: &impl Fn([u64; 3]) -> &'a [T],
     [z, y, x]: [u64; 3],
     [rz, ry, rx]: [u64; 3],
     buf: &mut [T],
 ) -> T {
-    let [d, h, w] = src.shape().extents();
+    let [d, h, w] = shape.extents();
     let reflect = |i, len| Boundary::Reflect.map(i, len).unwrap();
     let offsets = |p: u64, r: u64| i128::from(p) - i128::from(r)..=i128::from(p) + i128::from(r);
     let mut used = 0;
@@ -193,7 +259,7 @@ fn reflected<T: MedianSample>(
             let mut i = i128::from(x) - i128::from(rx);
             let end = i128::from(x) + i128::from(rx) + 1;
             while i < end {
-                let row = src.span([sz, sy, reflect(i, w)]);
+                let row = row_at([sz, sy, reflect(i, w)]);
                 let len = if (0..i128::from(w)).contains(&i) {
                     row.len().min((end - i) as usize)
                 } else {

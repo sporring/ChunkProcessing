@@ -1,20 +1,33 @@
 # Local .NET and Python checks
 
-Both probes load the same Rust **release** library through the [private C header](../crates/chunkprocessing-ffi/include/chunkprocessing.h). The [contract](../spec/bindings.md) covers UInt16 threshold, [UInt16 neighborhood maximum](../spec/windows.md#maximum-binding-subset) and Float32 or UInt16 3D convolution. The portable Rust crate still forbids unsafe code. Pointer handling is isolated in the separate FFI crate and thin adapters.
+Both probes load the same Rust **release** library through the [private C header](../crates/chunkprocessing-ffi/include/chunkprocessing.h). The [contract](../spec/bindings.md) covers UInt16 threshold, [UInt16 neighborhood maximum](../spec/windows.md#maximum-binding-subset) and [typed fixed and axis convolution](../spec/numerics.md). The portable Rust crate still forbids unsafe code. Pointer handling is isolated in the separate FFI crate and thin adapters.
 
-The [C# wrapper](dotnet/Native.cs) takes typed spans for threshold, weights and output. For maximum and convolution the caller supplies an ordered span of plane records backed by byte arrays with active byte lengths. The wrapper pins each array, builds descriptors on the stack, invokes Rust once and releases the pins in a finally block. The F# caller keeps responsibility for pool references, metadata and cancellation between calls.
+The [C# wrapper](dotnet/Native.cs) takes typed spans for threshold, weights and output. For maximum and convolution the caller supplies an ordered span of plane records backed by byte arrays with active byte lengths. The wrapper pins each array, builds descriptors on the stack or in caller workspace, invokes Rust once and releases the pins in a finally block. The F# caller keeps responsibility for pool references, metadata and cancellation between calls.
 
 The [spatial methods](dotnet/Spatial.cs) add signed line windows for binary morphology, packed RGB8 split, join and lookup, and magnitude from separate Float32 spans. The [F# probe](dotnet/spatial.fsx) checks the active ranges, overlap handling and shared binary fixtures. See the [bounded ring example and component measurements](../benchmarks/EXTENSIONS.md) for complete managed calls using the StackProcessing pool.
 
 The [byte logic and vector methods](dotnet/Logic.cs) wrap the existing scalar mask and planar Float32 kernels. The [standalone test](dotnet/logic.fsx) runs every byte pair, guard and overlap checks, parallel calls, GC lifetime checks and a warmed managed allocation check. It requires only the matching managed and native builds. Use the [StackProcessing comparison](../reference/README.md#byte-logic-and-planar-vectors) separately when refreshing compatibility evidence.
 
-Call [Native.PlanGaussianAxis](dotnet/Gaussian.cs) once for each StackProcessing sigma and original optional window size, before renting images. Skip passes with `IsIdentity`. An all-identity stage can forward its original owners. Active `Taps` feed the [dedicated axis call](dotnet/Axis.cs) within its 63-tap limit. See [Gaussian planning](../spec/operations/gaussian-3d.md#identity-and-pass-planning).
+Call [Native.PlanGaussianAxis](dotnet/Gaussian.cs) once for each StackProcessing sigma and original optional window size, before renting images. Skip passes with `IsIdentity`. An all-identity stage can forward its original owners. Active `Taps` feed the [dedicated axis call](dotnet/Axis.cs) with [workspace for large Z windows](../spec/numerics.md). See [Gaussian planning](../spec/operations/gaussian-3d.md#identity-and-pass-planning).
 
 The [median methods](dotnet/Median.cs) query the clipped Z interval and typed scratch length, then write one full XY plane from borrowed rentals. See the [numerical and ownership contract](../spec/operations/median.md) and [pinning comparison](../benchmarks/MEDIAN.md).
 
 The [axis methods](dotnet/Axis.cs) report the required input planes and compute one typed XY output. The [pointwise methods](dotnet/Pointwise.cs) work on active spans of any chunk depth. The [reductions](dotnet/Reductions.cs) leave accumulator storage and ordering with the caller. See the [StackProcessing comparisons](../reference/README.md#axis-and-pointwise-compatibility) before selecting a route.
 
 ## StackProcessing plane operations
+
+Use the concrete ConvolvePlaneInto and ConvolveAxisPlaneInto overloads with byte, sbyte, ushort, short, int or float. Keep the separately rounded typed result between axis calls. Int16 axis is an extension. The [arithmetic table](../spec/numerics.md) describes the UInt8 and Int8 rounding cases. Deploy matching native and managed builds together.
+
+The existing call forms handle up to 64 **active planes**, regardless of kernel length or radius. For larger windows use the overload with a final Span<byte> argument. Query Native.PlaneWorkspaceBytes(count) once at maximum live depth and supply a disjoint 8-byte-aligned rental per worker. Reuse it for clipped calls. For median pass the typed scratch first, then the descriptor workspace. For example, the following F# call uses preallocated buffers. The [standalone test](dotnet/kernels.fsx) includes a 65-plane example.
+
+```fsharp
+let struct(first,count) = Native.AxisInputRange(depth,z,Axis.Z,taps.Length)
+let bytes = Native.PlaneWorkspaceBytes(count)
+// planes contains count active descriptors starting at global first.
+Native.ConvolveAxisPlaneInto(depth,h,w,z,ReadOnlySpan planes,Axis.Z,
+    ReadOnlySpan<float32> taps,output.AsSpan(),workspace.AsSpan(0,bytes))
+```
+
 
 See the [plane and slab contract](../spec/operations/stack-planes.md), [F# calls](dotnet/planes.fsx) and [one-worker comparisons](../benchmarks/PLANES.md).
 
@@ -45,6 +58,8 @@ cp.gaussian_into(source, (0, 1.5, 1.5), result)
 cp.threshold_into(source, 7, np.empty(source.shape, dtype=bool))
 ```
 
+The standalone median now defaults to zero exterior, matching Rust and .NET. To keep the earlier reflected result, use `cp.median_into(source, 1, result, mode="reflect")`. The private qim3d adapter still defaults to reflection.
+
 Each call borrows aligned C-order arrays, releases the GIL during native execution and returns the supplied output. Keep inputs immutable and outputs and scratch exclusive. Do not resize arrays until return. No per-plane Python loops, halo packing, coercions or staging images. Scratch, when needed, is flat and reusable. The [private adapter](python/_native.py) retains the development library handle convention for qim3d. Its threshold and extrema helpers can decline unsupported combinations before allocation. The consumer controls fallback.
 
 These harnesses leave both client repositories unchanged. Test installed wheels and NuGet assets separately on each target before release.
@@ -70,7 +85,7 @@ cp "$CHUNKPROCESSING_LIB" "$managed/"
 dotnet fsi --lib:../stackProcessing/src/Chunk --reference:"$managed/ChunkProcessing.dll" --exec bindings/dotnet/check.fsx
 dotnet fsi --reference:"$managed/ChunkProcessing.dll" --exec bindings/dotnet/spatial.fsx
 dotnet fsi --reference:"$managed/ChunkProcessing.dll" --exec bindings/dotnet/logic.fsx
-for script in axis pointwise reductions median gaussian scalar planes; do
+for script in axis pointwise reductions median gaussian scalar planes kernels; do
   dotnet fsi --reference:"$managed/ChunkProcessing.dll" --exec "bindings/dotnet/$script.fsx" || exit 1
 done
 dotnet fsi --lib:../stackProcessing/src/Chunk --reference:"$managed/ChunkProcessing.dll" --exec bindings/dotnet/stream.fsx

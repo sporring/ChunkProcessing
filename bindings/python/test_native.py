@@ -21,6 +21,23 @@ class TestNative(unittest.TestCase):
     def setUp(self):
         self.assertIsNotNone(LIB, "expected the v1 library")
 
+    def test_large_median_support(self):
+        src = np.arange(65, dtype=np.int16).reshape(65, 1, 1)
+        dst = np.full_like(src, -1)
+        scratch = np.full(66, -1, dtype=src.dtype)
+        with self.assertRaises(ValueError):
+            volume.median_into(src, 32, dst, scratch=scratch[:64])
+        self.assertTrue(np.all(dst == -1))
+        for mode, padding in (("zero", "constant"), ("reflect", "symmetric")):
+            padded = np.pad(src.ravel(), 32, mode=padding)
+            expected = [sorted(padded[i : i + 65])[32] for i in range(65)]
+            self.assertIs(volume.median_into(src, 32, dst, mode=mode, scratch=scratch), dst)
+            np.testing.assert_array_equal(dst.ravel(), expected)
+            self.assertEqual(scratch[-1], -1)
+        for radius in (2**32, 2**32 - 1):
+            with self.assertRaises(ValueError):
+                volume.median_into(src.reshape(5, 13, 1), radius, dst.reshape(5, 13, 1))
+
     def test_strict_direct_bool(self):
         case = json.loads((FIXTURES / "threshold-u16.json").read_text())
         x = np.array(case["input"], dtype=np.uint16).reshape(case["shape_zyx"])
@@ -167,10 +184,18 @@ class TestNative(unittest.TestCase):
             self.assertEqual(b.item(), 7)
         a = np.arange(27, dtype="u2").reshape(3, 3, 3)
         out = np.empty_like(a)
-        volume.median_into(a, 2, out)
-        padded = np.pad(a, 2, mode="symmetric")
-        for z, y, x in np.ndindex(a.shape):
-            self.assertEqual(out[z, y, x], np.median(padded[z : z + 5, y : y + 5, x : x + 5]))
+        for kwargs, padding in [({}, "constant"), ({"mode": "reflect"}, "symmetric")]:
+            volume.median_into(a, 2, out, **kwargs)
+            padded = np.pad(a, 2, mode=padding)
+            for z, y, x in np.ndindex(a.shape):
+                patch = padded[z : z + 5, y : y + 5, x : x + 5]
+                self.assertEqual(out[z, y, x], np.median(patch))
+
+    def test_qim3d_private_median_default_stays_reflected(self):
+        src = np.array([7, 1, 6, 9, 2], dtype="u2").reshape(1, 1, 5)
+        dst = np.empty_like(src)
+        self.assertIs(cp.median_into(LIB, src, 1, dst), dst)
+        np.testing.assert_array_equal(dst.ravel(), [7, 6, 6, 6, 2])
 
     def test_volume_resize(self):
         row = np.arange(1, 4, dtype="f4").reshape(1, 1, 3)
@@ -209,6 +234,27 @@ class TestNative(unittest.TestCase):
         volume.gaussian_zyx_into(a, -0.0, b)
         np.testing.assert_array_equal(a.view("u4"), b.view("u4"))
 
+    def test_fused_binary64_accumulation(self):
+        e = 2.0**-27
+        x = np.array([1.0, 1.0 + e, 0.0]).reshape(1, 1, 3)
+        k = np.array([-1.0, 1.0 - e, 0.0]).reshape(x.shape)
+        dst = np.empty_like(x)
+        self.assertIs(volume.correlate_into(x, k, dst), dst)
+        self.assertEqual(dst[0, 0, 1], -e * e)
+        src = np.full((1, 1, 1), 255, dtype="u2")
+        out = np.empty_like(src)
+        self.assertIs(volume.gaussian_into(src, 3.0, out), out)
+        self.assertEqual(out.item(), 255)
+
+    def test_dense_float32_fused_convolution(self):
+        pair = json.loads((FIXTURES / "plane-arithmetic.json").read_text())
+        x = np.array(pair["pair_input"], dtype="f4").reshape(1, 1, 5)
+        k = np.array(pair["pair_weights"], dtype="f4").reshape(x.shape)
+        for call in (volume.correlate_f32_into, volume.correlate_into):
+            out = np.zeros_like(x)
+            self.assertIs(call(x, k, out), out)
+            self.assertEqual(out.view("u4")[0, 0, 2], pair["pair_f32_center_bits"])
+
     def test_dense_convolution(self):
         cases = json.loads((FIXTURES / "convolution-3d.json").read_text())
         case = next(c for c in cases if c["id"] == "asymmetric")
@@ -231,7 +277,7 @@ class TestNative(unittest.TestCase):
             a = np.full((7, 13, 19), seed, dtype="u2")
             dst = np.empty_like(a)
             scratch = np.empty(27, dtype=a.dtype)
-            volume.median_into(a, 1, dst, scratch=scratch)
+            volume.median_into(a, 1, dst, mode="reflect", scratch=scratch)
             self.assertTrue((dst == seed).all())
             self.assertTrue((a == seed).all())
             return weakref.ref(a), weakref.ref(dst), weakref.ref(scratch)
@@ -285,7 +331,8 @@ class TestNative(unittest.TestCase):
                 for fn, args, key, kwargs in [
                     (volume.minimum_into, (), "minimum", {}),
                     (volume.maximum_into, (), "maximum", {}),
-                    (volume.median_into, (1,), "median", {"scratch": work}),
+                    (volume.median_into, (1,), "median_zero", {"scratch": work}),
+                    (volume.median_into, (1,), "median", {"mode": "reflect", "scratch": work}),
                     (volume.resize_into, (), "input", {}),
                     (volume.correlate_into, (k,), "correlation", {}),
                     (volume.gaussian_into, (0,), "input", {}),

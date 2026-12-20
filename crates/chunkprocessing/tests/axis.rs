@@ -13,12 +13,13 @@ fn clipped_windows_and_rejections() {
         axis_input_range(usize::MAX, usize::MAX - 1, Z, 63).unwrap(),
         usize::MAX - 32..usize::MAX
     );
-    for n in [0, 2, 65] {
+    assert_eq!(axis_input_range(3, 1, X, 65).unwrap(), 1..2);
+    for n in [0, 2, 64, usize::MAX] {
         assert!(axis_input_range(3, 1, X, n).is_err());
     }
     let row = [10., 20., 30.];
     let mut dst = [77.; 3];
-    for taps in [&[][..], &[1.; 2], &[f32::NAN], &[1.; 65]] {
+    for taps in [&[][..], &[1.; 2], &[f32::NAN], &[1.; 66]] {
         assert!(convolve_axis_plane_into([3, 1, 3], 1, &[&row], X, taps, &mut dst).is_err());
     }
     assert_eq!(
@@ -26,6 +27,8 @@ fn clipped_windows_and_rejections() {
         Err(ConvolutionError::Window)
     );
     assert_eq!(dst, [77.; 3]);
+    convolve_axis_plane_into([3, 1, 3], 1, &[&row], X, &[1.; 65], &mut dst).unwrap();
+    assert_eq!(dst, [60.; 3]);
     convolve_axis_plane_into([3, 1, 3], 1, &[&row], X, &[1., 2., 3.], &mut dst).unwrap();
     assert_eq!(dst, [80., 140., 80.]);
 }
@@ -63,7 +66,7 @@ fn z_support_crosses_independent_input_and_output_partitions() {
 }
 
 #[test]
-fn native_axis_rounding() {
+fn fused_integer_axis_rounding() {
     let mut taps = [-3., -2., -1., 0., 1., 2., 3.].map(|x: f64| (-x * x / 2.).exp() as f32);
     let sum = taps.iter().sum::<f32>();
     for a in &mut taps {
@@ -74,13 +77,13 @@ fn native_axis_rounding() {
             X,
             7,
             [12070u16, 64950, 5757, 24685, 29366, 62365, 49555],
-            25500,
+            25501,
         ),
         (
             Y,
             1,
             [41578u16, 18487, 40871, 38259, 12279, 44097, 27252],
-            31817,
+            31816,
         ),
     ] {
         let mut out = [0; 7];
@@ -105,7 +108,7 @@ fn clipped_axis_profile_and_block_tails() {
             .collect();
         let all: Vec<_> = data.chunks_exact(h * w).collect();
         for axis in [X, Y, Z] {
-            for n in [1, 3, 5, 7, 9, 11, 13, 63] {
+            for n in [1, 3, 5, 7, 9, 11, 13, 63, 65, 129] {
                 let taps: Vec<_> = (0..n).map(|i| (i as f32 - 2.) / 11.).collect();
                 for z in [0, 3, 7, 14] {
                     let mut out = vec![77.; h * w + 2];
@@ -127,19 +130,10 @@ fn clipped_axis_profile_and_block_tails() {
                         };
                         let first = (n / 2).saturating_sub(coord);
                         let last = n.min(len - coord + n / 2);
-                        let split = if axis == X || (axis == Y && w == 1) {
-                            (last - first) / 4 * 4
-                        } else {
-                            0
-                        };
                         let mut expected = 0.;
                         for (j, &tap) in taps[first..last].iter().enumerate() {
                             let x = data[z * h * w + i + (j + first) * step - n / 2 * step];
-                            expected = if j < split {
-                                expected + x * tap
-                            } else {
-                                x.mul_add(tap, expected)
-                            };
+                            expected = x.mul_add(tap, expected);
                         }
                         assert_eq!(
                             out[i + 1].to_bits(),

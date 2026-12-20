@@ -65,3 +65,20 @@ bench="$out/median-net/bin/MedianBench/release"
 cp "$CHUNKPROCESSING_LIB" "$bench/"
 DOTNET_TieredCompilation=0 dotnet "$bench/MedianBench.dll" > "$out/median.csv"
 ```
+
+## Boundary default
+
+The standalone median uses zero exterior. On the local Apple M1 it was faster than half-sample reflection on all six random UInt16 volumes below. Both modes use exactly the same caller-owned sample scratch and the same bounded row table. Zero extension appends zero votes in the selection buffer. Reflection visits mapped samples at the physical edges. Both borrow real neighbors at internal seams. Neither needs a padded image.
+
+One worker, Rust 1.100.1 release, native calls through the Python adapter. The table gives milliseconds per volume as first call / median of eight calls after two warm-ups. Reuse the same input, destination and scratch. Alternate the order of the two modes at each iteration, starting with zero. The first call can include cold-start overhead. Generate the volumes in the order shown with NumPy `default_rng(42).integers(0, 65536, shape, dtype="u2")`. Verify every output against the corresponding SciPy median outside timing, using side 1 on singleton axes and side 2r+1 on other axes. These are different edge results, so applications requiring reflection should select it explicitly.
+
+| Shape ZYX | Radius | Scratch bytes per call | Zero | Reflect |
+|---|---:|---:|---:|---:|
+| 1 × 64 × 64 | 1 | 18 | 1.155 / 0.392 | 0.468 / 0.407 |
+| 3 × 64 × 64 | 1 | 54 | 2.491 / 2.440 | 4.638 / 4.627 |
+| 31 × 65 × 97 | 1 | 54 | 42.595 / 41.587 | 47.084 / 46.983 |
+| 64 × 96 × 128 | 1 | 54 | 167.932 / 167.760 | 183.283 / 182.988 |
+| 7 × 32 × 63 | 2 | 250 | 7.404 / 6.392 | 12.316 / 12.319 |
+| 31 × 65 × 97 | 2 | 250 | 91.884 / 90.420 | 119.434 / 119.876 |
+
+The [standalone Python binding](../bindings/python/chunkprocessing.py) now defaults to `mode="zero"`. The [private adapter](../bindings/python/_native.py) keeps `mode="reflect"` for qim3d 7a80fbe, which omits this argument. The timing comparison covers this processor, data distribution and these shapes. The scratch sizes exclude the fixed stack table and application storage. RSS was not measured.

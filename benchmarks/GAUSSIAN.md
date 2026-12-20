@@ -1,5 +1,7 @@
 # Separable Gaussian smoothing with reflection
 
+These historical results precede uniform Float64 FMA. See the [updated Gaussian timings](WIDE.md) and [rounding differences](../spec/operations/gaussian-3d.md#evidence).
+
 On Apple M1, a 64 × 96 × 128 UInt16 volume at σ = 1 took **6.62 ms** with the updated kernel, down from 14.92 ms with ChunkProcessing a782057. SciPy took 17.51 ms. The result matched SciPy exactly. These timings cover three successive one-dimensional filters in Z, Y, X order, with truncation to UInt16 after each pass. See the [numerical contract](../spec/operations/gaussian-3d.md). [Dense 3D convolution](CONVOLUTION.md) and [StackProcessing's zero-exterior XYZ passes](AXIS.md) have separate benchmarks.
 
 ## Full volume

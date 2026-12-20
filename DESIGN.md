@@ -110,7 +110,17 @@ Keep the existing `Chunk<'T>` payload and stage signatures during migration. The
 
 A native-backed chunk can be added later for outputs owned by Futhark or another runtime. First audit code that indexes `Bytes` directly. A native pointer cannot implement the managed `byte[]` contract by itself.
 
-### Keep defaults in the adapters
+### Choose defaults for speed and bounded memory
+
+When ChunkProcessing defines a default, choose the fastest option with the smallest working set for the operation. Compare realistic streaming shapes, including thin slabs and partial rows. Count retained input planes, scratch per worker, copies and allocations as well as throughput. When the fastest route needs more live memory, keep the low-memory route as the default and document the measured tradeoff before offering a faster option.
+
+Choose one stable mathematical default per operation. The result must be independent of processor, worker count, available RAM and partitioning. Optimize the traversal of adjacent samples and reuse borrowed rows. Apply a boundary rule only at a physical image edge. Never allocate a padded image just to implement a boundary condition.
+
+* For zero-exterior convolution, skip out-of-domain taps. For [median](spec/operations/median.md), zeros contribute to the rank and must be counted. The [measured median default](benchmarks/MEDIAN.md#boundary-default) is zero exterior.
+* For radius-one extrema, clipping the neighborhood already gives the reflected result because repeating an edge value cannot change the extremum. Adding zeros could change the result.
+* Keep explicitly requested modes and named operations such as reflected Gaussian. Do not silently substitute a smaller kernel, drop in-domain halo samples or change precision to save time.
+
+### Keep client defaults in the adapters
 
 Resolve each client's defaults before selecting the halo. At sigma 2, the [StackProcessing public Gaussian filter](https://github.com/sporring/stackProcessing/blob/291d7e53f7540de3c8618dc178d4aeae9e080af4/src/StackProcessing/StackProcessing.fs#L779) defaults to a five-sample window, so it needs two neighbors per side. The [Gaussian radius helper](https://github.com/sporring/stackProcessing/blob/291d7e53f7540de3c8618dc178d4aeae9e080af4/src/StackProcessing.Core/StackConvolve.fs#L892) used in vector smoothing gives six. The usual qim3d NumPy path delegates to [SciPy](https://docs.scipy.org/doc/scipy/reference/generated/scipy.ndimage.gaussian_filter.html), whose four-sigma default gives eight. Preserve explicit radii, rounding, pass order, boundaries and intermediate dtype rules.
 

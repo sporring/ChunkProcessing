@@ -177,7 +177,7 @@ fn typed_planes_reject_overlap_and_short_buffers() {
 }
 
 #[test]
-fn rejects_excess_depth_and_coordinate_overflow_before_writing() {
+fn accepts_deep_kernels_and_rejects_coordinate_overflow_before_writing() {
     let a = [4u16];
     let mut dst = [99u16];
     let mut p = Plane {
@@ -197,6 +197,26 @@ fn rejects_excess_depth_and_coordinate_overflow_before_writing() {
                 13,
                 1,
                 1,
+                [1.; 13].as_ptr(),
+                13,
+                dst.as_mut_ptr(),
+                1
+            ),
+            OK
+        );
+        assert_eq!(dst, [4]);
+        dst[0] = 99;
+        assert_eq!(
+            cp_v1_convolve_u16(
+                1,
+                1,
+                1,
+                0,
+                &p,
+                1,
+                u64::MAX,
+                3,
+                3,
                 [1.; 13].as_ptr(),
                 13,
                 dst.as_mut_ptr(),
@@ -466,10 +486,17 @@ fn median_coverage_and_alias_checks_precede_writes() {
             INVALID
         );
         assert_eq!(
-            cp_v1_median_requirements(3, 1, 32, triple.as_mut_ptr()),
+            cp_v1_median_requirements(3, 1, u32::MAX, triple.as_mut_ptr()),
             INVALID
         );
         assert_eq!(triple, [u64::MAX - 32, 32, 250047]);
+        assert_eq!(cp_v1_median_requirements(3, 1, 32, triple.as_mut_ptr()), OK);
+        assert_eq!(triple, [0, 3, 274625]);
+        assert_eq!(
+            cp_v1_median_requirements_for(1, 1, 1, 0, u32::MAX, triple.as_mut_ptr()),
+            OK
+        );
+        assert_eq!(triple, [0, 1, 1]);
         let run =
             |depth, dst, s, n| cp_v1_median_u16(depth, 1, 1, 0, src.as_ptr(), 1, 1, dst, 1, s, n);
         let d = output.as_mut_ptr();

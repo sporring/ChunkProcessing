@@ -54,8 +54,8 @@ def minimum_u16_into(src, out):
     return _native.minimum_u16_into(_library(), src, out)
 
 
-def median_into(src, radius, out, *, mode="reflect", scratch=None):
-    """Odd median along nonsingleton axes, with reflect or zero exterior."""
+def median_into(src, radius, out, *, mode="zero", scratch=None):
+    """Odd median on nonsingleton axes. Use mode="reflect" to override zero exterior."""
     return _native.median_into(_library(), src, radius, out, mode=mode, scratch=scratch)
 
 

@@ -61,3 +61,78 @@ fn wide_correlation_crosses_blocks_and_preserves_partial_rows() {
     .unwrap();
     assert_eq!(&dst[..], &src[3..137]);
 }
+
+#[test]
+fn wide_correlation_fuses_before_the_typed_store() {
+    // (1+2^-27)(1-2^-27) - 1 = -2^-54. Split products lose the residual.
+    let e = 2f64.powi(-27);
+    let mut out = [0.; 3];
+    correlate_wide_into(
+        Window::whole(&[1., 1. + e, 0.], [1, 1, 3]).unwrap(),
+        ImageView::new(&[-1., 1. - e, 0.], [1, 1, 3]).unwrap(),
+        ImageViewMut::new(&mut out, [1, 1, 3]).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(out[1], -e * e);
+
+    // In binary64 the second integer product alone loses its low bit.
+    let w = 8_388_609f32;
+    let input = [1i32 << 30, (1 << 30) + 1, 0];
+    let mut ints = [0; 3];
+    correlate_wide_into(
+        Window::whole(&input, [1, 1, 3]).unwrap(),
+        ImageView::new(&[-w, w, 0.], [1, 1, 3]).unwrap(),
+        ImageViewMut::new(&mut ints, [1, 1, 3]).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(ints[1], 8_388_609);
+}
+
+#[test]
+fn wide_fma_respects_partial_rows_and_x_seams() {
+    for w in [1usize, 2, 3, 7, 63, 64, 65, 66, 97, 135] {
+        let shape = [2, 3, w as u64];
+        let flat: Vec<_> = (0..6 * w).map(|i| (i % 37) as f64 / 19. - 0.3).collect();
+        let tile = 5usize;
+        let mut views = Vec::new();
+        for x in (0..w).step_by(tile) {
+            views.push(
+                ImageView::strided(&flat[x..], [2, 3, (w - x).min(tile) as u64], [3 * w, w, 1])
+                    .unwrap()
+                    .at([0, 0, x as u64])
+                    .unwrap(),
+            );
+        }
+        let grid = Window::grid(Shape::new(shape).unwrap(), [2, 3, tile as u64], &views).unwrap();
+        for kw in [1usize, 3, 7, 9] {
+            let kernel: Vec<_> = (0..3 * 3 * kw).map(|i| (i % 7) as f64 / 9. - 0.3).collect();
+            for x0 in [0, w / 3] {
+                let width = w - 2 * x0;
+                let mut expected = vec![0.; width];
+                for (p, v) in expected.iter_mut().enumerate() {
+                    for (i, &k) in kernel.iter().enumerate() {
+                        let z = (i / (3 * kw)).wrapping_sub(1);
+                        let x = (x0 + p + i % kw).wrapping_sub(kw / 2);
+                        if z < 2 && x < w {
+                            *v = flat[(z * 3 + i / kw % 3) * w + x].mul_add(k, *v);
+                        }
+                    }
+                }
+                for src in [Window::whole(&flat, shape).unwrap(), grid] {
+                    let mut out = vec![77.; width + 2];
+                    correlate_wide_into(
+                        src,
+                        ImageView::new(&kernel, [3, 3, kw as u64]).unwrap(),
+                        ImageViewMut::new(&mut out[1..=width], [1, 1, width as u64])
+                            .unwrap()
+                            .at([0, 1, x0 as u64])
+                            .unwrap(),
+                    )
+                    .unwrap();
+                    assert_eq!(&out[1..=width], expected);
+                    assert_eq!((out[0], out[width + 1]), (77., 77.));
+                }
+            }
+        }
+    }
+}

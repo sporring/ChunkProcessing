@@ -12,7 +12,8 @@ let exercise () =
     check (requirements(5UL,3UL,0u) = struct(3UL,1,1))
     check (requirements(100UL,50UL,31u) = struct(19UL,63,250047))
     check (requirements(UInt64.MaxValue,UInt64.MaxValue-1UL,1u) = struct(UInt64.MaxValue-2UL,2,27))
-    rejects(fun () -> requirements(1UL,0UL,32u) |> ignore)
+    check (requirements(1UL,0UL,32u) = struct(0UL,1,274625))
+    rejects(fun () -> requirements(1UL,0UL,UInt32.MaxValue) |> ignore)
     rejects(fun () -> requirements(1UL,1UL,0u) |> ignore)
     let shape = Shape3(3UL,3UL,3UL)
     let planes = Array.init 3 (fun z ->

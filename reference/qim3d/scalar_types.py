@@ -31,7 +31,14 @@ def check():
             )
             size = tuple(1 if n == 1 else 3 for n in shape)
             np.testing.assert_array_equal(
-                cp.median_into(x, 1, out), ndimage.median_filter(x, size), strict=True
+                cp.median_into(x, 1, out, mode="reflect"),
+                ndimage.median_filter(x, size),
+                strict=True,
+            )
+            np.testing.assert_array_equal(
+                cp.median_into(x, 1, out),
+                ndimage.median_filter(x, size, mode="constant", cval=0),
+                strict=True,
             )
             larger = np.empty(tuple(2 * n for n in shape), dtype=dtype)
             np.testing.assert_array_equal(
@@ -56,7 +63,7 @@ def check():
                 np.testing.assert_array_equal(
                     out, np.clip(np.rint(expected), info.min, info.max).astype(dtype), strict=True
                 )
-            checked += 7
+            checked += 8
     print(f"{checked} scalar comparisons passed across eight numeric types")
 
 

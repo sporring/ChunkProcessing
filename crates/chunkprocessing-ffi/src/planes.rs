@@ -29,14 +29,6 @@ impl objects::DistancePlanes for Borrowed<'_> {
     }
 }
 
-fn separate(a: &Range<usize>, b: &Range<usize>) -> Result<(), i32> {
-    if a.start < b.end && b.start < a.end {
-        Err(OVERLAP)
-    } else {
-        Ok(())
-    }
-}
-
 // SAFETY: descriptors remain readable and fixed. All planes are live,
 // initialized and correctly owned. Scratch ranges have been validated.
 fn validate<T>(

@@ -22,11 +22,21 @@ Native.MaximumInto(shape,ReadOnlySpan<int16>(src),target())
 compareWith "maximum"
 Native.MinimumInto(shape,ReadOnlySpan<int16>(src),target())
 compareWith "minimum"
+Native.MedianInto(shape,ReadOnlySpan<int16>(src),1u,target(),scratch.AsSpan())
+compareWith "median_zero"
 Native.MedianInto(shape,ReadOnlySpan<int16>(src),1u,target(),scratch.AsSpan(),true)
 compareWith "median"
 check (scratch[3] = 99s)
 Native.CorrelateInto(shape,ReadOnlySpan<int16>(src),Shape3(1UL,1UL,3UL),ReadOnlySpan<float32>(samples "weights" |> Array.map float32),target())
 compareWith "correlation"
+let e = Math.ScaleB(1.,-27)
+let fused = Array.zeroCreate<double> 3
+let line = Shape3(1UL,1UL,3UL)
+Native.CorrelateInto(line,ReadOnlySpan<double>([|1.;1.+e;0.|]),line,ReadOnlySpan<double>([|-1.;1.-e;0.|]),fused.AsSpan())
+check (fused[1] = -e*e)
+let reflected = [|0us|]
+Native.GaussianZyxInto(Shape3(1UL,1UL,1UL),ReadOnlySpan<uint16>([|255us|]),ReadOnlySpan<double>([|3.;3.;3.|]),reflected.AsSpan(),(Array.zeroCreate<uint16> 2).AsSpan(),ReadOnlySpan<uint64>.Empty)
+check (reflected[0]=255us)
 let sigma = [|0.;0.;0.|]
 Native.GaussianZyxInto(shape,ReadOnlySpan<int16>(src),ReadOnlySpan<double>(sigma),target(),Span<int16>.Empty,ReadOnlySpan<uint64>.Empty)
 compareWith "input"
@@ -69,6 +79,7 @@ let repeat () =
     for _ in 1..100 do
         Native.ThresholdInto(ReadOnlySpan<int16>(src),6s,mask.AsSpan())
         Native.MaximumInto(shape,ReadOnlySpan<uint16>(positive),output.AsSpan())
+        Native.MedianInto(shape,ReadOnlySpan<int16>(src),1u,target(),scratch.AsSpan())
         Native.MedianInto(shape,ReadOnlySpan<int16>(src),1u,target(),scratch.AsSpan(),true)
         Native.GaussianZyxInto(shape,ReadOnlySpan<uint16>(positive),ReadOnlySpan<double>(smoothing),output.AsSpan(),pool.AsSpan(),ReadOnlySpan<uint64>(radii))
 repeat()

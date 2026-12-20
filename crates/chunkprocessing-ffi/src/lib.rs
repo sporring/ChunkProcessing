@@ -2,7 +2,7 @@
 #![deny(unsafe_op_in_unsafe_fn)]
 
 use chunkprocessing::{
-    convolve_f32_plane_into, convolve_u16_plane_into, maximum_into, threshold_into, Comparison,
+    convolve_f32_plane_into, convolve_integer_plane_into, maximum_into, threshold_into, Comparison,
     ImageView, ImageViewMut, Shape, Window,
 };
 use std::{mem::size_of, ops::Range, panic::catch_unwind, slice};
@@ -15,7 +15,6 @@ const INVALID: i32 = 1;
 const OVERLAP: i32 = 2;
 const PANIC: i32 = 3;
 const OVERFLOW: i32 = 4;
-const MAX_PLANES: usize = 11;
 
 #[repr(C)]
 pub struct Plane<T = f32> {
@@ -107,6 +106,14 @@ unsafe fn read<'a, T>(p: *const T, n: usize, output: &Range<usize>) -> Result<&'
     Ok(unsafe { slice::from_raw_parts(p, n) })
 }
 
+fn separate(a: &Range<usize>, b: &Range<usize>) -> Result<(), i32> {
+    if a.start < b.end && b.start < a.end {
+        Err(OVERLAP)
+    } else {
+        Ok(())
+    }
+}
+
 fn disjoint(ranges: &[Range<usize>]) -> Result<(), i32> {
     for (i, a) in ranges.iter().enumerate() {
         if ranges[..i]
@@ -127,76 +134,91 @@ fn status(f: impl FnOnce() -> Result<(), i32> + std::panic::UnwindSafe) -> i32 {
     }
 }
 
-/// # Safety
-/// Caller guarantees the table and all input spans are initialized, readable,
-/// stable and live through return. The output must be writable and exclusive.
-/// All spans are contiguous and use element counts. Overlap is checked here.
-#[no_mangle]
-pub unsafe extern "C" fn cp_v1_convolve(
-    depth: u64,
-    height: u64,
-    width: u64,
-    z: u64,
-    planes: *const Plane<f32>,
-    count: u64,
-    kz: u64,
-    ky: u64,
-    kx: u64,
-    weights: *const f32,
-    weight_count: u64,
-    dst: *mut f32,
-    dst_len: u64,
-) -> i32 {
-    // SAFETY: the foreign caller guarantees the lifetimes and storage above.
-    status(|| unsafe {
-        convolve::<_, MAX_PLANES>(
-            [depth, height, width],
-            z,
-            (planes, count),
-            [kz, ky, kx],
-            (weights, weight_count),
-            (dst, dst_len),
-            convolve_f32_plane_into,
-        )
-    })
+// A checked table borrows the caller's descriptors in place. The private
+// wrapper has the same layout and is never constructed for unvalidated data.
+#[repr(transparent)]
+struct CheckedPlane<T>(Plane<T>);
+
+impl<T> AsRef<[T]> for CheckedPlane<T> {
+    fn as_ref(&self) -> &[T] {
+        // SAFETY: checked_planes validated every immutable element range.
+        unsafe { slice::from_raw_parts(self.0.data, self.0.len as usize) }
+    }
 }
 
-/// # Safety
-/// Caller guarantees the table and all input spans are initialized, readable,
-/// stable and live through return. The output must be writable and exclusive.
-/// All spans are contiguous and use element counts. Overlap is checked here.
-#[no_mangle]
-pub unsafe extern "C" fn cp_v1_convolve_u16(
-    depth: u64,
-    height: u64,
-    width: u64,
-    z: u64,
-    planes: *const Plane<u16>,
-    count: u64,
-    kz: u64,
-    ky: u64,
-    kx: u64,
-    weights: *const f32,
-    weight_count: u64,
-    dst: *mut u16,
-    dst_len: u64,
-) -> i32 {
-    // SAFETY: the foreign caller guarantees the lifetimes and storage above.
-    status(|| unsafe {
-        convolve::<_, MAX_PLANES>(
-            [depth, height, width],
-            z,
-            (planes, count),
-            [kz, ky, kx],
-            (weights, weight_count),
-            (dst, dst_len),
-            convolve_u16_plane_into,
-        )
-    })
+// SAFETY: caller keeps descriptors and initialized samples immutable and
+// live for the entire borrow. The supplied ranges cover all writable spans.
+unsafe fn checked_planes<'a, T>(
+    planes: *const Plane<T>,
+    count: usize,
+    first: u64,
+    n: usize,
+    outputs: &[Range<usize>],
+) -> Result<&'a [CheckedPlane<T>], i32> {
+    let table = range(planes, count)?;
+    for o in outputs {
+        separate(&table, o)?;
+    }
+    // SAFETY: checked table range, caller guarantees descriptor storage.
+    let entries = unsafe { slice::from_raw_parts(planes, count) };
+    for (i, p) in entries.iter().enumerate() {
+        if first.checked_add(i as u64) != Some(p.z) || p.len != n as u64 {
+            return Err(INVALID);
+        }
+        let samples = range(p.data, n)?;
+        for o in outputs {
+            separate(&samples, o)?;
+        }
+    }
+    // SAFETY: repr(transparent), all ranges checked before lending slices.
+    Ok(unsafe { slice::from_raw_parts(planes.cast(), count) })
 }
+
+macro_rules! fixed_export {
+    ($name:ident,$ty:ty,$apply:ident) => {
+        /// # Safety
+        /// Keep the table, planes and weights live and immutable, with
+        /// initialized exclusive storage for the output until return.
+        #[no_mangle]
+        pub unsafe extern "C" fn $name(
+            depth: u64,
+            height: u64,
+            width: u64,
+            z: u64,
+            planes: *const Plane<$ty>,
+            count: u64,
+            kz: u64,
+            ky: u64,
+            kx: u64,
+            weights: *const f32,
+            weight_count: u64,
+            dst: *mut $ty,
+            dst_len: u64,
+        ) -> i32 {
+            // SAFETY: convolve checks lengths, order, alignment and aliases.
+            status(|| unsafe {
+                convolve(
+                    [depth, height, width],
+                    z,
+                    (planes, count),
+                    [kz, ky, kx],
+                    (weights, weight_count),
+                    (dst, dst_len),
+                    $apply,
+                )
+            })
+        }
+    };
+}
+fixed_export!(cp_v1_convolve, f32, convolve_f32_plane_into);
+fixed_export!(cp_v1_convolve_u8, u8, convolve_integer_plane_into);
+fixed_export!(cp_v1_convolve_i8, i8, convolve_integer_plane_into);
+fixed_export!(cp_v1_convolve_u16, u16, convolve_integer_plane_into);
+fixed_export!(cp_v1_convolve_i16, i16, convolve_integer_plane_into);
+fixed_export!(cp_v1_convolve_i32, i32, convolve_integer_plane_into);
 
 // SAFETY: the caller upholds the storage contract of the exported plane calls.
-unsafe fn convolve<T, const LIMIT: usize>(
+unsafe fn convolve<T>(
     [depth, height, width]: [u64; 3],
     z: u64,
     (planes, count): (*const Plane<T>, u64),
@@ -206,7 +228,7 @@ unsafe fn convolve<T, const LIMIT: usize>(
     apply: impl FnOnce(
         [usize; 3],
         usize,
-        &[&[T]],
+        &[CheckedPlane<T>],
         [usize; 3],
         &[f32],
         &mut [T],
@@ -216,7 +238,6 @@ unsafe fn convolve<T, const LIMIT: usize>(
     let kernel = [size(kz)?, size(ky)?, size(kx)?];
     let count = size(count)?;
     if z >= depth
-        || kernel[0] > LIMIT
         || kernel.iter().any(|d| d % 2 == 0)
         || height.checked_mul(width) != Some(dst_len)
         || kz.checked_mul(ky).and_then(|n| n.checked_mul(kx)) != Some(weight_count)
@@ -232,19 +253,12 @@ unsafe fn convolve<T, const LIMIT: usize>(
     let output = range(dst, n)?;
     // SAFETY: read checks alignment, length arithmetic and output aliasing.
     // Foreign owners guarantee storage for each descriptor and its samples.
-    let table = unsafe { read(planes, count, &output)? };
+    let table = unsafe { checked_planes(planes, count, first, n, std::slice::from_ref(&output))? };
     let taps = unsafe { read(weights, size(weight_count)?, &output)? };
-    let mut views = [&[][..]; LIMIT];
-    for (i, p) in table.iter().enumerate() {
-        if p.z != first + i as u64 || p.len != dst_len {
-            return Err(INVALID);
-        }
-        views[i] = unsafe { read(p.data, n, &output)? };
-    }
     // SAFETY: all inputs, including the table, are disjoint from this
     // checked output range and the caller guarantees exclusive access.
     let out = unsafe { slice::from_raw_parts_mut(dst, n) };
-    apply(shape, size(z)?, &views[..count], kernel, taps, out).map_err(|_| INVALID)
+    apply(shape, size(z)?, table, kernel, taps, out).map_err(|_| INVALID)
 }
 
 mod volume;

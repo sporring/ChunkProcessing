@@ -9,7 +9,6 @@ public readonly record struct Plane(ulong Z, byte[] Storage, int ByteLength);
 public static unsafe partial class Native
 {
     private const string Library = "chunkprocessing_ffi";
-    private const int MaxPlanes = 11;
 
     [StructLayout(LayoutKind.Sequential)]
     private struct PlaneDescriptor
@@ -39,6 +38,26 @@ public static unsafe partial class Native
     private static extern int cp_v1_convolve_u16(ulong depth, ulong height, ulong width, ulong z,
         PlaneDescriptor* planes, ulong count, ulong kz, ulong ky, ulong kx,
         float* weights, ulong weightCount, ushort* output, ulong outputLength);
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_convolve_u8(ulong depth, ulong height, ulong width, ulong z,
+        PlaneDescriptor* planes, ulong count, ulong kz, ulong ky, ulong kx,
+        float* weights, ulong weightCount, byte* output, ulong outputLength);
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_convolve_i8(ulong depth, ulong height, ulong width, ulong z,
+        PlaneDescriptor* planes, ulong count, ulong kz, ulong ky, ulong kx,
+        float* weights, ulong weightCount, sbyte* output, ulong outputLength);
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_convolve_i16(ulong depth, ulong height, ulong width, ulong z,
+        PlaneDescriptor* planes, ulong count, ulong kz, ulong ky, ulong kx,
+        float* weights, ulong weightCount, short* output, ulong outputLength);
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_convolve_i32(ulong depth, ulong height, ulong width, ulong z,
+        PlaneDescriptor* planes, ulong count, ulong kz, ulong ky, ulong kx,
+        float* weights, ulong weightCount, int* output, ulong outputLength);
 
     public static bool IsAvailable { get; } = Probe();
 
@@ -112,57 +131,161 @@ public static unsafe partial class Native
         }
     }
 
+    // One descriptor and handle per real plane. Stack use never scales
+    // beyond InlinePlanes. Only the active prefix of a rental is borrowed.
+    public static int PlaneWorkspaceBytes(int planeCount)
+    {
+        if (planeCount < 1) throw new ArgumentOutOfRangeException(nameof(planeCount));
+        return TableBytes((ulong)planeCount);
+    }
+
+    private static void CheckWorkspaceAlias<T>(Span<byte> table, ReadOnlySpan<T> span) where T : unmanaged
+    {
+        fixed (byte* start = table)
+        fixed (T* p = span)
+            if (start < (byte*)(p + span.Length) && (byte*)p < start + table.Length)
+                throw new ArgumentException("Overlapping plane workspace.");
+    }
+
+    private static Span<byte> PlaneTable<T, U>(ReadOnlySpan<Plane> planes, Span<byte> workspace,
+        Span<T> dst, ReadOnlySpan<U> other) where T : unmanaged where U : unmanaged
+    {
+        int bytes = PlaneWorkspaceBytes(planes.Length);
+        if (bytes == 0) return default;
+        if (workspace.Length < bytes) throw new ArgumentException("Short plane workspace.");
+        Span<byte> table = workspace[..bytes];
+        fixed (byte* p = table)
+            if (((nuint)p & 7) != 0) throw new ArgumentException("Unaligned plane workspace.");
+        CheckTableStorage(table, planes);
+        CheckWorkspaceAlias<T>(table, dst);
+        CheckWorkspaceAlias(table, other);
+        return table;
+    }
+
     public static void ConvolvePlaneInto(ulong depth, ulong height, ulong width, ulong z,
         ReadOnlySpan<Plane> planes, ulong kz, ulong ky, ulong kx,
-        ReadOnlySpan<float> weights, Span<float> output)
-        => Convolve(depth, height, width, z, planes, kz, ky, kx, weights, output);
+        ReadOnlySpan<float> weights, Span<byte> output)
+        => Convolve(depth, height, width, z, planes, kz, ky, kx, weights, output, default);
+
+    public static void ConvolvePlaneInto(ulong depth, ulong height, ulong width, ulong z,
+        ReadOnlySpan<Plane> planes, ulong kz, ulong ky, ulong kx,
+        ReadOnlySpan<float> weights, Span<byte> output, Span<byte> planeWorkspace)
+        => Convolve(depth, height, width, z, planes, kz, ky, kx, weights, output, planeWorkspace);
+
+    public static void ConvolvePlaneInto(ulong depth, ulong height, ulong width, ulong z,
+        ReadOnlySpan<Plane> planes, ulong kz, ulong ky, ulong kx,
+        ReadOnlySpan<float> weights, Span<sbyte> output)
+        => Convolve(depth, height, width, z, planes, kz, ky, kx, weights, output, default);
+
+    public static void ConvolvePlaneInto(ulong depth, ulong height, ulong width, ulong z,
+        ReadOnlySpan<Plane> planes, ulong kz, ulong ky, ulong kx,
+        ReadOnlySpan<float> weights, Span<sbyte> output, Span<byte> planeWorkspace)
+        => Convolve(depth, height, width, z, planes, kz, ky, kx, weights, output, planeWorkspace);
 
     public static void ConvolvePlaneInto(ulong depth, ulong height, ulong width, ulong z,
         ReadOnlySpan<Plane> planes, ulong kz, ulong ky, ulong kx,
         ReadOnlySpan<float> weights, Span<ushort> output)
-        => Convolve(depth, height, width, z, planes, kz, ky, kx, weights, output);
+        => Convolve(depth, height, width, z, planes, kz, ky, kx, weights, output, default);
+
+    public static void ConvolvePlaneInto(ulong depth, ulong height, ulong width, ulong z,
+        ReadOnlySpan<Plane> planes, ulong kz, ulong ky, ulong kx,
+        ReadOnlySpan<float> weights, Span<ushort> output, Span<byte> planeWorkspace)
+        => Convolve(depth, height, width, z, planes, kz, ky, kx, weights, output, planeWorkspace);
+
+    public static void ConvolvePlaneInto(ulong depth, ulong height, ulong width, ulong z,
+        ReadOnlySpan<Plane> planes, ulong kz, ulong ky, ulong kx,
+        ReadOnlySpan<float> weights, Span<short> output)
+        => Convolve(depth, height, width, z, planes, kz, ky, kx, weights, output, default);
+
+    public static void ConvolvePlaneInto(ulong depth, ulong height, ulong width, ulong z,
+        ReadOnlySpan<Plane> planes, ulong kz, ulong ky, ulong kx,
+        ReadOnlySpan<float> weights, Span<short> output, Span<byte> planeWorkspace)
+        => Convolve(depth, height, width, z, planes, kz, ky, kx, weights, output, planeWorkspace);
+
+    public static void ConvolvePlaneInto(ulong depth, ulong height, ulong width, ulong z,
+        ReadOnlySpan<Plane> planes, ulong kz, ulong ky, ulong kx,
+        ReadOnlySpan<float> weights, Span<int> output)
+        => Convolve(depth, height, width, z, planes, kz, ky, kx, weights, output, default);
+
+    public static void ConvolvePlaneInto(ulong depth, ulong height, ulong width, ulong z,
+        ReadOnlySpan<Plane> planes, ulong kz, ulong ky, ulong kx,
+        ReadOnlySpan<float> weights, Span<int> output, Span<byte> planeWorkspace)
+        => Convolve(depth, height, width, z, planes, kz, ky, kx, weights, output, planeWorkspace);
+
+    public static void ConvolvePlaneInto(ulong depth, ulong height, ulong width, ulong z,
+        ReadOnlySpan<Plane> planes, ulong kz, ulong ky, ulong kx,
+        ReadOnlySpan<float> weights, Span<float> output)
+        => Convolve(depth, height, width, z, planes, kz, ky, kx, weights, output, default);
+
+    public static void ConvolvePlaneInto(ulong depth, ulong height, ulong width, ulong z,
+        ReadOnlySpan<Plane> planes, ulong kz, ulong ky, ulong kx,
+        ReadOnlySpan<float> weights, Span<float> output, Span<byte> planeWorkspace)
+        => Convolve(depth, height, width, z, planes, kz, ky, kx, weights, output, planeWorkspace);
 
     private static void Convolve<T>(ulong depth, ulong height, ulong width, ulong z,
         ReadOnlySpan<Plane> planes, ulong kz, ulong ky, ulong kx,
-        ReadOnlySpan<float> weights, Span<T> output, Axis? axis = null) where T : unmanaged
+        ReadOnlySpan<float> weights, Span<T> output, Span<byte> planeWorkspace, Axis? axis = null)
+        where T : unmanaged
     {
         if (!IsAvailable) throw new PlatformNotSupportedException();
-        if (planes.Length < 1 || planes.Length > (axis.HasValue ? MaxAxisTaps : MaxPlanes))
-            throw new ArgumentOutOfRangeException(nameof(planes));
-
-        PlaneDescriptor* table = stackalloc PlaneDescriptor[planes.Length];
-        Span<GCHandle> pins = stackalloc GCHandle[planes.Length];
+        Span<byte> extra = PlaneTable(planes, planeWorkspace, output, weights);
+        int n = planes.Length;
+        Span<PlaneDescriptor> table = extra.IsEmpty ? stackalloc PlaneDescriptor[n]
+            : MemoryMarshal.Cast<byte, PlaneDescriptor>(extra[..(n * sizeof(PlaneDescriptor))]);
+        Span<GCHandle> pins = extra.IsEmpty ? stackalloc GCHandle[n]
+            : MemoryMarshal.Cast<byte, GCHandle>(extra[(n * sizeof(PlaneDescriptor))..]);
         int pinned = 0;
+        fixed (PlaneDescriptor* descriptors = table)
         try
         {
-            Pin(planes, sizeof(T), table, pins, ref pinned);
+            Pin(planes, sizeof(T), descriptors, pins, ref pinned);
             fixed (float* taps = weights)
             fixed (T* dst = output)
             {
-                if (axis.HasValue)
-                {
-                    if (typeof(T) == typeof(ushort))
-                        Check(cp_v1_convolve_axis_u16(depth, height, width, z, table, (ulong)planes.Length,
-                            (int)axis.Value, taps, (ulong)weights.Length, (ushort*)dst, (ulong)output.Length));
-                    else if (typeof(T) == typeof(float))
-                        Check(cp_v1_convolve_axis_f32(depth, height, width, z, table, (ulong)planes.Length,
-                            (int)axis.Value, taps, (ulong)weights.Length, (float*)dst, (ulong)output.Length));
-                    else
-                        throw new NotSupportedException();
-                }
+                ulong count = (ulong)n, size = (ulong)weights.Length, len = (ulong)output.Length;
+                if (typeof(T) == typeof(byte))
+                    Check(axis.HasValue
+                        ? cp_v1_convolve_axis_u8(depth, height, width, z, descriptors, count,
+                            (int)axis.Value, taps, size, (byte*)dst, len)
+                        : cp_v1_convolve_u8(depth, height, width, z, descriptors, count,
+                            kz, ky, kx, taps, size, (byte*)dst, len));
+                else if (typeof(T) == typeof(sbyte))
+                    Check(axis.HasValue
+                        ? cp_v1_convolve_axis_i8(depth, height, width, z, descriptors, count,
+                            (int)axis.Value, taps, size, (sbyte*)dst, len)
+                        : cp_v1_convolve_i8(depth, height, width, z, descriptors, count,
+                            kz, ky, kx, taps, size, (sbyte*)dst, len));
                 else if (typeof(T) == typeof(ushort))
-                    Check(cp_v1_convolve_u16(depth, height, width, z, table, (ulong)planes.Length,
-                        kz, ky, kx, taps, (ulong)weights.Length, (ushort*)dst, (ulong)output.Length));
+                    Check(axis.HasValue
+                        ? cp_v1_convolve_axis_u16(depth, height, width, z, descriptors, count,
+                            (int)axis.Value, taps, size, (ushort*)dst, len)
+                        : cp_v1_convolve_u16(depth, height, width, z, descriptors, count,
+                            kz, ky, kx, taps, size, (ushort*)dst, len));
+                else if (typeof(T) == typeof(short))
+                    Check(axis.HasValue
+                        ? cp_v1_convolve_axis_i16(depth, height, width, z, descriptors, count,
+                            (int)axis.Value, taps, size, (short*)dst, len)
+                        : cp_v1_convolve_i16(depth, height, width, z, descriptors, count,
+                            kz, ky, kx, taps, size, (short*)dst, len));
+                else if (typeof(T) == typeof(int))
+                    Check(axis.HasValue
+                        ? cp_v1_convolve_axis_i32(depth, height, width, z, descriptors, count,
+                            (int)axis.Value, taps, size, (int*)dst, len)
+                        : cp_v1_convolve_i32(depth, height, width, z, descriptors, count,
+                            kz, ky, kx, taps, size, (int*)dst, len));
                 else if (typeof(T) == typeof(float))
-                    Check(cp_v1_convolve(depth, height, width, z, table, (ulong)planes.Length,
-                        kz, ky, kx, taps, (ulong)weights.Length, (float*)dst, (ulong)output.Length));
-                else
-                    throw new NotSupportedException();
+                    Check(axis.HasValue
+                        ? cp_v1_convolve_axis_f32(depth, height, width, z, descriptors, count,
+                            (int)axis.Value, taps, size, (float*)dst, len)
+                        : cp_v1_convolve(depth, height, width, z, descriptors, count,
+                            kz, ky, kx, taps, size, (float*)dst, len));
+                else throw new NotSupportedException();
             }
         }
         finally
         {
             while (pinned > 0) pins[--pinned].Free();
+            extra.Clear();
         }
     }
 }

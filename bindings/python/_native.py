@@ -285,18 +285,22 @@ def _workspace(src, scratch, length):
 
 
 def median_into(lib, src, radius, out, *, mode="reflect", scratch=None):
+    """qim3d omits mode for reflection. The standalone wrapper passes its own default."""
     if (
         type(src) is not np.ndarray
         or src.dtype not in _TYPES
         or type(radius) is not int
-        or not 0 <= radius <= 31
+        or not 0 <= radius < 2**32
         or type(mode) is not str
         or mode not in ("reflect", "zero")
     ):
         raise ValueError("Invalid median dtype, radius or boundary")
     _validate(src, out, src.dtype)
     fn = getattr(lib, "cp_v1_median_volume_" + _TYPES[src.dtype])
-    work = _workspace(src, scratch, (2 * radius + 1) ** sum(n > 1 for n in src.shape))
+    length = (2 * radius + 1) ** sum(n > 1 for n in src.shape)
+    if length > np.iinfo(np.intp).max // src.itemsize:
+        raise ValueError("Median workspace size overflow")
+    work = _workspace(src, scratch, length)
     _check(
         fn(
             *src.shape,

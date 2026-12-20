@@ -3,9 +3,9 @@ use crate::{region::Result, Boundary, ImageError, ImageViewMut, Scalar as Pixel,
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GaussianMode {
-    /// StackProcessing. Float32 accumulation and nearest-even UInt16.
+    /// Zero exterior. Fused Float32 accumulation and nearest-even UInt16.
     XyzZero,
-    /// SciPy. Float64 accumulation and truncating UInt16.
+    /// Reflected boundaries. Fused Float64 accumulation and truncating integers.
     ZyxReflect,
 }
 
@@ -377,7 +377,8 @@ const BLOCK: usize = 64;
 fn add_scaled<T: Pixel>(weight: f32) -> impl Fn(&[T], &mut [f32]) {
     move |src, acc| {
         for (a, &v) in acc.iter_mut().zip(src) {
-            *a += v.into() as f32 * weight;
+            // CPU numerics: match the dedicated XYZ axis passes.
+            *a = (v.into() as f32).mul_add(weight, *a);
         }
     }
 }
@@ -440,20 +441,8 @@ fn reflected_pair(center: u64, d: u64, len: u64) -> (u64, u64) {
     }
 }
 
-// CPU numerics (docs/CPU.md): the pinned SciPy arm64 build rounds products
-// in complete eight-pair groups at radius >= 10. Its scalar loop uses FMA.
-// The difference is observable for UInt16 even on a constant volume.
-#[inline]
-fn add_pair(sum: f64, weight: f64, pair: f64, i: usize, r: usize) -> f64 {
-    if r >= 10 && i < r / 8 * 8 {
-        sum + weight * pair
-    } else {
-        weight.mul_add(pair, sum)
-    }
-}
-
-// SciPy's symmetric correlation starts with the center, then adds pairs
-// from the outermost taps inwards. Preserve that order before truncation.
+// CPU numerics: fuse the center into +0, then apply one FMA per pair,
+// outermost first. Preserve this order across row splits and all radii.
 fn reflect_columns<'a, T: Pixel + 'a>(
     k: &[f64],
     center: u64,
@@ -469,7 +458,6 @@ fn reflect_columns<'a, T: Pixel + 'a>(
             let (a, b) = reflected_pair(center, d as u64, len);
             (span(a, x), span(b, x))
         },
-        |w, v| w.mul_add(v, 0.),
     );
 }
 
@@ -482,7 +470,6 @@ fn reflect_forward<'a, T: Pixel + 'a>(
     out: &mut [T],
     center: impl Fn(usize) -> &'a [T],
     spans: impl Fn(usize, usize) -> (&'a [T], &'a [T]),
-    initial: impl Fn(f64, f64) -> f64,
 ) {
     let r = k.len() / 2;
     let mut x = 0;
@@ -492,12 +479,12 @@ fn reflect_forward<'a, T: Pixel + 'a>(
         let mut acc = [0.; BLOCK];
         let sums = &mut acc[..n];
         for (sum, &v) in sums.iter_mut().zip(src) {
-            *sum = initial(k[r], v.into());
+            *sum = k[r].mul_add(v.into(), 0.);
         }
         for (i, &w) in k[..r].iter().enumerate() {
             let (a, b) = spans(r - i, x);
             for ((sum, &u), &v) in sums.iter_mut().zip(&a[..n]).zip(&b[..n]) {
-                *sum = add_pair(*sum, w, u.into() + v.into(), i, r);
+                *sum = w.mul_add(u.into() + v.into(), *sum);
             }
         }
         for (v, &a) in out[x..x + n].iter_mut().zip(sums.iter()) {
@@ -533,7 +520,7 @@ fn reflect_blocks<'a, T: Pixel + 'a>(
                     } else {
                         get(a, t) + get(b, t)
                     };
-                    acc[j + t] = add_pair(acc[j + t], k[i], value, i, r);
+                    acc[j + t] = k[i].mul_add(value, acc[j + t]);
                 }
                 j += n;
             }
@@ -549,16 +536,10 @@ fn reflect_x<T: Pixel>(k: &[f64], src: &[T], out: &mut [T]) {
     if r > src.len() / 2 {
         // Overlapping borders can reflect more than once.
         for (x, v) in out.iter_mut().enumerate() {
-            let mut sum = k[r] * src[x].into();
+            let mut sum = k[r].mul_add(src[x].into(), 0.);
             for (i, &w) in k[..r].iter().enumerate() {
                 let (a, b) = reflected_pair(x as u64, (r - i) as u64, src.len() as u64);
-                sum = add_pair(
-                    sum,
-                    w,
-                    src[a as usize].into() + src[b as usize].into(),
-                    i,
-                    r,
-                );
+                sum = w.mul_add(src[a as usize].into() + src[b as usize].into(), sum);
             }
             *v = T::truncate(sum);
         }
@@ -572,20 +553,19 @@ fn reflect_x<T: Pixel>(k: &[f64], src: &[T], out: &mut [T]) {
             let center = r + x;
             (&src[center - d..], &src[center + d..])
         },
-        |w, v| w * v,
     );
     // CPU tuning (docs/CPU.md): mirror the left indices for the right
     // edge. With disjoint borders x+d is always inside the row.
     let last = src.len() - 1;
     for x in 0..r {
-        let mut left = k[r] * src[x].into();
-        let mut right = k[r] * src[last - x].into();
+        let mut left = k[r].mul_add(src[x].into(), 0.);
+        let mut right = k[r].mul_add(src[last - x].into(), 0.);
         for (i, &w) in k[..r].iter().enumerate() {
             let d = r - i;
             let a = if d <= x { x - d } else { d - x - 1 };
             let b = x + d;
-            left = add_pair(left, w, src[a].into() + src[b].into(), i, r);
-            right = add_pair(right, w, src[last - b].into() + src[last - a].into(), i, r);
+            left = w.mul_add(src[a].into() + src[b].into(), left);
+            right = w.mul_add(src[last - b].into() + src[last - a].into(), right);
         }
         out[x] = T::truncate(left);
         out[last - x] = T::truncate(right);
@@ -642,15 +622,11 @@ mod tests {
                 reflect_x(&k, &src, &mut ints);
                 for x in 0..w {
                     let at = |i| floats[Boundary::Reflect.map(i, w as u64).unwrap() as usize];
-                    let mut sum = k[r] * floats[x];
+                    let mut sum = k[r].mul_add(floats[x], 0.);
                     for (i, &weight) in k[..r].iter().enumerate() {
                         let d = (r - i) as i128;
                         let pair = at(x as i128 - d) + at(x as i128 + d);
-                        sum = if r >= 10 && i < r / 8 * 8 {
-                            sum + weight * pair
-                        } else {
-                            weight.mul_add(pair, sum)
-                        };
+                        sum = weight.mul_add(pair, sum);
                     }
                     assert_eq!(out[x].to_bits(), sum.to_bits(), "w={w} r={r} x={x}");
                     assert_eq!(ints[x], sum as u16);

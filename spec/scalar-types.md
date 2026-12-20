@@ -1,6 +1,6 @@
 # Scalar image types
 
-Use this checklist for each scalar operation. State which combinations of source, result, coefficients and scratch are supported in each interface. Give a numerical or performance reason for each exclusion. This first set applies to the seven dense operations below. Existing plane, slab, affine and specialized pointwise contracts remain independent.
+Use this checklist for each scalar operation. State which combinations of source, result, coefficients and scratch are supported in each interface. Give a numerical or performance reason for each exclusion. This first set applies to the seven dense operations below. For fixed and axis convolution see the [six plane types and their numerical contract](numerics.md). Slab, affine and specialized pointwise contracts remain independent.
 
 | Rust and C suffix | NumPy | .NET |
 |---|---|---|
@@ -31,10 +31,10 @@ The [private C declarations](../crates/chunkprocessing-ffi/include/chunkprocessi
 ## Numerical rules
 
 * Threshold compares in T, strictly greater in Python and inclusive in .NET. NaN samples compare false. Rust and .NET accept a typed NaN level and both ordered comparisons then yield false. Python integer levels are in-range integers, Boolean levels are bool or 0/1 and floating levels are finite real scalars rounded to T. Reject unrepresentable levels before dispatch.
-* Reflected radius-one extrema and odd median use exact integer order or Rust total_cmp, including negative zero before positive zero and NaNs ordered by sign and payload. Python median defaults to reflection and .NET to zero exterior. Ignore singleton axes in both modes.
+* Reflected radius-one extrema and odd median use exact integer order or Rust total_cmp, including negative zero before positive zero and NaNs ordered by sign and payload. Standalone median defaults to zero exterior across all three languages. The private qim3d adapter defaults to reflection. Ignore singleton axes in both modes.
 * Endpoint resize selects the nearest sample at half ties toward the higher index. Linear resize interpolates X, Y, Z in binary64. Integer results round to nearest, ties to even, then saturate.
-* Correlation takes odd finite ZYX weights in sampling order with zero exterior. K is Float32 except for Float64 images, where K is Float64. Preserve the existing optimized Float32 accumulation for Float32. All other types accumulate in binary64 with separate multiply and add, then store once with the linear resize rounding rule. At most 64 binary64 partial sums per block. The StackProcessing UInt16 plane convolution uses fused Float32 and remains a separate profile.
-* Reflected Gaussian uses binary64 weights and accumulation. Store in T after each active Z, Y, X pass, truncating integers toward zero and saturating. Skip zero sigma axes, including exact identity for all zero. See [Gaussian](operations/gaussian-3d.md) for support and workspace.
+* Correlation takes odd finite ZYX weights in sampling order with zero exterior. K is Float32 except for Float64 images, where K is Float64. Use [fused Float32 accumulation](numerics.md) for Float32. All other types use binary64 fused multiply-add in ZYX order with X fastest, then store once with the linear resize rounding rule. At most 64 binary64 partial sums per block. The StackProcessing UInt16 plane convolution uses fused Float32 and remains a separate profile.
+* Reflected Gaussian uses binary64 weights and fused accumulation at every radius. Store in T after each active Z, Y, X pass, truncating integers toward zero and saturating. Skip zero sigma axes, including exact identity for all zero. See [Gaussian](operations/gaussian-3d.md) for support and workspace.
 * Weighted and interpolated arithmetic assumes finite samples and representable intermediate floating results. No input scan or promise of NaN compatibility with external tools. Integer stores never wrap. Exact sample selection and identity preserve floating bits.
 
 ## Verification

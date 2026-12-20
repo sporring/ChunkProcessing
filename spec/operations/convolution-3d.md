@@ -1,6 +1,6 @@
 # 3D convolution
 
-**Status** — Reference tested. The [Rust prototype](../../crates/chunkprocessing/src/convolution.rs) implements Float32 planes and [borrowed windows](../windows.md). The [UInt16 plane kernel](#uint16-fixed-plane) is available in Rust and .NET. The [dense correlation profiles](../scalar-types.md) cover eight numeric types through Python and .NET. The UInt16 dense profile accumulates in binary64, while the plane profile uses fused Float32.
+**Status** — Reference tested. The [Rust prototype](../../crates/chunkprocessing/src/convolution.rs) implements Float32 planes and [borrowed windows](../windows.md). See the [portable numerical contract](../numerics.md) for the five integer plane types and Float32. The [dense correlation profiles](../scalar-types.md) cover eight numeric types through Python and .NET. The UInt16 dense profile accumulates in binary64, while the plane profile uses fused Float32.
 
 ## Client behavior
 
@@ -16,13 +16,13 @@ out[p] = convert(sum over k of weight[k] × sample[p + k − r])
 
 Outside the physical volume the sample is zero. Keep the weights in their supplied order, with no border renormalization. Traverse Z outermost, then Y, then X. Fixtures store both image and kernel in ZYX order with X fastest. The F# checker maps these indices to kernel[x,y,z] explicitly.
 
-Accumulate in Float32. Keep Float32 results. For UInt16, saturate to [0,65535] and round to nearest with ties to even in the normal rounding environment, once per output. Require exact integer results. All current Float32 examples use exactly representable sums and must match exactly. For future general Float32 cases use absolute error ≤ 10⁻⁶ + 10⁻⁶ × |reference|, reviewing cancellation and fused operations before extending coverage. For the Float32 output path, nonfinite data and overflow of the floating accumulator remain outside the subset.
+Accumulate with Float32 fused multiply-add. Keep Float32 results. For integer results, round once per output to nearest with ties to even and saturate to the sample range. See the [complete contraction and conversion rules](../numerics.md). Require exact integer results. Require exact agreement with a scalar fused reference, including cancellation cases. For the Float32 output path, nonfinite data and overflow of the floating accumulator remain outside the subset.
 
-**Axis check.** The same rule with two singleton kernel dimensions defines a one-dimensional pass. For [10,20,30] and weights [1,2,3], the first sum is 0 + 20 + 60 = 80 and the last is 20 + 60 + 0 = 80. Check X, Y and Z individually before using these passes in Gaussian smoothing.
+**Axis check.** Two singleton kernel dimensions define a one-dimensional fixed pass. The dedicated [axis pass](axis-pass.md) shares the same arithmetic for every type. For [10,20,30] and weights [1,2,3], the first sum is 0 + 20 + 60 = 80 and the last is 20 + 60 + 0 = 80. Check X, Y and Z individually before using these passes in Gaussian smoothing.
 
 ## Region and memory contract
 
-For both `convolve_f32_plane_into` and `convolve_into`, vectorization may group adjacent output pixels and reuse partial sums across X taps. Keep the existing per-pixel ZYX addition order and separate Float32 multiply and add rounding. Require byte-identical results to the original Rust loop for this optimization. Cover asymmetric weights, odd widths, short tails, kernels wider than the row and non-cubic kernels.
+For both `convolve_f32_plane_into` and `convolve_into`, vectorization may group adjacent output pixels and reuse partial sums across X taps. Keep the per-pixel ZYX tap order with a single rounding per multiply-add. Require byte-identical results across dense planes, partitions and clipped row spans. Cover asymmetric weights, odd widths, short tails, kernels wider than the row and non-cubic kernels.
 
 For one output box, expand each side by r and clip to the global domain. Read actual neighbors across every internal seam. Use dense native-endian X-contiguous input or an ordered window of individually borrowed XY planes. Write only the valid box, directly into disjoint caller storage. Reject bad dimensions, overflow, overlap, inconsistent planes and missing interior coverage before mutation.
 
@@ -51,12 +51,12 @@ pub fn convolve_u16_plane_into(
 ) -> Result<(), ConvolutionError>
 ```
 
-Use the same zero exterior, ZYX order, exact active lengths and clipped plane count as the Float32 plane call. Require positive odd kernel extents and finite weights. Validate shape, products, kernel and window before writing. The binding caps kernel depth at 11. Each 1D pass uses two singleton extents and produces typed samples before the next pass.
+Use the same zero exterior, ZYX order, exact active lengths and clipped plane count as the Float32 plane call. Require positive odd kernel extents and finite weights. Validate shape, products, kernel and window before writing. Use caller descriptor workspace for more than 64 borrowed planes. Each 1D pass uses two singleton extents and produces typed samples before the next pass.
 
-The observed Apple arm64 release of `sp_convolve_uint16_slices` contracts each multiply-add. For samples [1,7,10] and weights [−0.5, Float32(1/7), 0] the middle output is 1. Rounding the product first would give 0. Use Float32 fused multiply-add in tap order, then round ties to even once and saturate to UInt16. Map nonpositive and NaN sums to zero and positive overflow to 65535. Nonfinite weights are rejected even though the low-level reference accepts them. Preserve the existing Float32 output path. Verify the contraction case on each target before enabling client dispatch. A different C++ build may require a separate arithmetic profile.
+The observed Apple arm64 release of `sp_convolve_uint16_slices` contracts each multiply-add. For samples [1,7,10] and weights [−0.5, Float32(1/7), 0] the middle output is 1. Rounding the product first would give 0. Use Float32 fused multiply-add in tap order, then round ties to even once and saturate to UInt16. Map nonpositive and NaN sums to zero and positive overflow to 65535. Nonfinite weights are rejected even though the low-level reference accepts them. Verify the contraction case on each target before enabling client dispatch. Record differences against other C++ builds without changing integer arithmetic by platform.
 
 One synchronous call borrows independent immutable XY inputs and fills one disjoint XY destination. At most 128 Float32 partial sums on the stack per worker. No heap, converted plane, halo assembly or destination copy. Require exact fixtures and comparison against native C++ for signed fractional, singleton-axis, non-cubic and 3³ through 11³ kernels.
 
 ## StackProcessing axis compatibility limit
 
-Keep the v1 Float32 fixed-plane contract unchanged. A singleton-axis kernel with mathematically identical weights can disagree with an optimized native axis pass. In particular, sixth differences use [1,−6,15,−20,15,−6,1]. Check separate rounding and fused multiply-add independently for the recorded Y and Z samples from the [axis probe](../../reference/README.md#float32-axis-probe). Require the original 10⁻⁶ + 10⁻⁶ × |reference| tolerance for any proposed replacement. Keep failing configurations on the host. The separate [axis profile](axis-pass.md) needs verification of X, truncated support and intermediate passes on each target before deployment.
+Sixth differences use [1,−6,15,−20,15,−6,1]. For the historical Y and Z samples from the [axis probe](../../reference/README.md#float32-axis-probe), verify the separately rounded legacy result and require the fused result in the current fixed, axis and derivative calls. These cases exceed the old 10⁻⁶ + 10⁻⁶ × |reference| compatibility tolerance. The difference is intentional. Check X, truncated support, singleton dimensions, seams and full chains on each target.

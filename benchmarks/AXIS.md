@@ -1,5 +1,7 @@
 # Single-worker XYZ Gaussian chains through .NET
 
+These measurements predate [uniform fused accumulation](../spec/numerics.md) for integer and Float32 planes. See the [updated numerical comparison](../reference/README.md#float32-axis-probe) and [M1 kernel timings](../docs/CPU.md#float32-fma-spot-check-on-apple-m1). Remeasure full chains on the current build before using these ratios.
+
 On one Apple M1, the [dedicated axis call](../spec/operations/axis-pass.md) matched StackProcessing's C++ chain at the specified tolerances and ran **3.14–5.72× faster for UInt16** and **2.41–4.05× faster for Float32** after warm-up. These ratios cover three separable passes with pinning. They exclude scheduling, file I/O and pool rental. They do not predict the speedup of a complete StackProcessing pipeline or a dense 3D kernel.
 
 ## Results
@@ -21,7 +23,7 @@ Times in milliseconds are **first measured / warm median** per volume. Small is 
 | Float32 | Small | 13 | 3.515 / 3.525 | 1.278 / 1.254 | — | 2.81× |
 | Float32 | Large | 13 | 88.906 / 89.255 | 24.214 / 24.067 | — | 3.71× |
 
-The fixed plane has a Z limit of 11. For UInt16 with seven taps it differed from the axis reference at 80 small and 1,956 large voxels per trial. It still has its own [fixed-kernel contract](../spec/operations/convolution-3d.md#uint16-fixed-plane). For the tested Float32 Gaussian cases it passed and was faster than the dedicated call. That observation does not extend to [sixth derivatives](../reference/README.md#float32-axis-probe). Choose by numerical compatibility first.
+The measured fixed plane had a Z limit of 11. For UInt16 with seven taps it differed from the axis reference at 80 small and 1,956 large voxels per trial. Current fixed and axis kernels now share a [numerical contract](../spec/numerics.md). For the tested Float32 Gaussian cases it passed and was faster than the dedicated call. That observation does not extend to [sixth derivatives](../reference/README.md#float32-axis-probe). Choose by numerical compatibility first.
 
 ## Method and memory
 

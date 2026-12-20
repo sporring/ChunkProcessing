@@ -274,3 +274,20 @@ fn pointwise_binding_arithmetic() {
     threshold_u8_into(&[0, 1, 2, 255], 2, &mut mask).unwrap();
     assert_eq!(mask, [0, 0, 1, 1]);
 }
+
+#[test]
+fn sobel_fuses_squared_components_in_xyz_order() {
+    // Each face impulse contributes one quarter of its value to one component.
+    // Scalar fmaf and sqrtf give 1105327220. Split squares give 1105327219.
+    let mut input = [0.; 27];
+    for (i, bits) in [(14, 1099401096), (16, 1097674029), (22, 1099462776)] {
+        input[i] = 4. * f32::from_bits(bits);
+    }
+    let mut dst = [0.; 27];
+    sobel_into(
+        Window::whole(&input, [3; 3]).unwrap(),
+        ImageViewMut::new(&mut dst, [3; 3]).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(dst[13].to_bits(), 1105327220);
+}

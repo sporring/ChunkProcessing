@@ -78,9 +78,7 @@ pub fn convolve_into(
                 }
                 for (ix, &weight) in taps.iter().enumerate() {
                     src.visit_shifted([sz, sy, x], ix as i128 - radius[2] as i128, out, |s, d| {
-                        for (to, &v) in d.iter_mut().zip(s) {
-                            *to += v * weight
-                        }
+                        crate::axis::add_fused(d, s, weight);
                     });
                 }
             }
@@ -113,9 +111,7 @@ fn accumulate_full_row(out: &mut [f32], row: &[f32], taps: &[f32]) {
         let src_x = kx.saturating_sub(radius);
         let dst_x = radius.saturating_sub(kx);
         let src = &row[src_x..src_x + count];
-        for (to, &from) in out[dst_x..dst_x + count].iter_mut().zip(src) {
-            *to += from * weight;
-        }
+        crate::axis::add_fused(&mut out[dst_x..dst_x + count], src, weight);
     }
 }
 
@@ -123,11 +119,11 @@ fn accumulate_fixed<const N: usize>(out: &mut [f32], row: &[f32], taps: &[f32]) 
     let taps: &[f32; N] = taps.try_into().unwrap();
     let r = N / 2;
     // CPU numerics (docs/CPU.md): vectorize across independent outputs.
-    // Preserve ZYX order and separate multiply/add rounding for each sum.
+    // Preserve ZYX order and one fused rounding per tap, including both edges.
     for (dst, w) in out[r..].iter_mut().zip(row.windows(N)) {
         let mut sum = *dst;
         for i in 0..N {
-            sum += w[i] * taps[i];
+            sum = w[i].mul_add(taps[i], sum);
         }
         *dst = sum;
     }
@@ -141,10 +137,10 @@ fn accumulate_fixed<const N: usize>(out: &mut [f32], row: &[f32], taps: &[f32]) 
         let mut b = out[right];
         for i in 0..N {
             if x + i >= r {
-                a += head[x + i - r] * taps[i];
+                a = head[x + i - r].mul_add(taps[i], a);
             }
             if i <= r + x {
-                b += tail[r - x + i] * taps[i];
+                b = tail[r - x + i].mul_add(taps[i], b);
             }
         }
         out[x] = a;
@@ -168,7 +164,7 @@ pub enum ConvolutionError {
 pub fn convolve_f32_plane_into(
     [depth, height, width]: [usize; 3],
     z: usize,
-    planes: &[&[f32]],
+    planes: &[impl AsRef<[f32]>],
     kernel_shape: [usize; 3],
     weights: &[f32],
     dst: &mut [f32],
@@ -188,7 +184,7 @@ pub fn convolve_f32_plane_into(
 fn validate_plane<T>(
     [depth, height, width]: [usize; 3],
     z: usize,
-    planes: &[&[T]],
+    planes: &[impl AsRef<[T]>],
     kernel_shape: [usize; 3],
     weights: &[f32],
     dst: &[T],
@@ -209,7 +205,7 @@ fn validate_plane<T>(
     let kd = kernel_shape[0];
     let first = z.saturating_sub(kd / 2);
     let end = (z + 1).saturating_add(kd / 2).min(depth);
-    if planes.len() != end - first || planes.iter().any(|p| p.len() != len) {
+    if planes.len() != end - first || planes.iter().any(|p| p.as_ref().len() != len) {
         return Err(ConvolutionError::Window);
     }
 
@@ -226,6 +222,19 @@ pub fn convolve_u16_plane_into(
     weights: &[f32],
     dst: &mut [u16],
 ) -> Result<(), ConvolutionError> {
+    convolve_integer_plane_into(shape, z, planes, kernel_shape, weights, dst)
+}
+
+/// Fixed cross-correlation with typed samples, Float32 partials and one
+/// saturating nearest-even store. See spec/numerics.md for contraction.
+pub fn convolve_integer_plane_into<T: crate::axis::Integer>(
+    shape: [usize; 3],
+    z: usize,
+    planes: &[impl AsRef<[T]>],
+    kernel_shape: [usize; 3],
+    weights: &[f32],
+    dst: &mut [T],
+) -> Result<(), ConvolutionError> {
     let first = validate_plane(shape, z, planes, kernel_shape, weights, dst)?;
     let [_, h, w] = shape;
     let [_, kh, kw] = kernel_shape;
@@ -241,28 +250,24 @@ pub fn convolve_u16_plane_into(
                     let Some(sy) = (y + ky).checked_sub(kh / 2).filter(|&v| v < h) else {
                         continue;
                     };
-                    let input = &plane[sy * w..(sy + 1) * w];
+                    let input = &plane.as_ref()[sy * w..(sy + 1) * w];
                     let start = base + ky * kw;
-                    for (kx, &tap) in weights[start..start + kw].iter().enumerate() {
+                    let taps = &weights[start..start + kw];
+                    let acc = &mut sums[..out.len()];
+                    // CPU numerics: fuse every integer tap, including clipped rows.
+                    for (kx, &tap) in taps.iter().enumerate() {
                         let shifted = x + kx;
                         let lo = (kw / 2).saturating_sub(shifted);
                         let src = shifted.saturating_sub(kw / 2);
-                        let n = out.len().saturating_sub(lo).min(w.saturating_sub(src));
-                        if n == 0 {
-                            continue;
-                        }
-                        // CPU numerics (docs/CPU.md): the reference UInt16 build
-                        // contracts each tap. Separate rounding changes exact ties.
-                        for (sum, &sample) in sums[lo..lo + n].iter_mut().zip(&input[src..src + n])
-                        {
-                            *sum = f32::from(sample).mul_add(tap, *sum);
+                        let n = acc.len().saturating_sub(lo).min(w.saturating_sub(src));
+                        if n != 0 {
+                            crate::axis::add_fused(&mut acc[lo..lo + n], &input[src..src + n], tap);
                         }
                     }
                 }
             }
             for (to, &sum) in out.iter_mut().zip(&sums) {
-                // Rust's float-to-integer cast saturates and maps NaN to zero.
-                *to = sum.round_ties_even() as u16;
+                *to = T::from_sum(sum);
             }
         }
     }
@@ -274,7 +279,7 @@ fn accumulate_plane(
     height: usize,
     width: usize,
     first_tap: usize,
-    planes: &[&[f32]],
+    planes: &[impl AsRef<[f32]>],
     [_, kh, kw]: [usize; 3],
     weights: &[f32],
     dst: &mut [f32],
@@ -290,7 +295,7 @@ fn accumulate_plane(
                 else {
                     continue;
                 };
-                let row = &plane[sy * width..(sy + 1) * width];
+                let row = &plane.as_ref()[sy * width..(sy + 1) * width];
                 let start = base + ky * kw;
                 accumulate_full_row(out, row, &weights[start..start + kw]);
             }
@@ -298,7 +303,32 @@ fn accumulate_plane(
     }
 }
 
-/// ZYX correlation with binary64 accumulation and a single rounded store.
+// CPU tuning: three adjacent taps share the same contiguous input row.
+// Cover each clipped endpoint once and vectorize across interior outputs.
+#[inline]
+fn wide_three<T: crate::Scalar, K: Copy + Into<f64>>(
+    sums: &mut [f64],
+    row: &[T],
+    taps: &[K],
+    missing: usize,
+) {
+    let (a, b, c) = (taps[0].into(), taps[1].into(), taps[2].into());
+    if missing == 1 {
+        sums[0] = row[1].into().mul_add(c, row[0].into().mul_add(b, sums[0]));
+    }
+    for (s, w) in sums[missing..].iter_mut().zip(row.windows(3)) {
+        *s = w[2]
+            .into()
+            .mul_add(c, w[1].into().mul_add(b, w[0].into().mul_add(a, *s)));
+    }
+    if row.len() == sums.len() + 1 - missing {
+        let j = row.len() - 2;
+        let s = sums.last_mut().unwrap();
+        *s = row[j + 1].into().mul_add(b, row[j].into().mul_add(a, *s));
+    }
+}
+
+/// ZYX correlation with fused binary64 accumulation and a single rounded store.
 /// A fixed row block keeps partial sums independent of image and kernel size.
 pub fn correlate_wide_into<T: crate::Scalar, K: Copy + Into<f64>>(
     src: Window<T, 3>,
@@ -323,6 +353,11 @@ pub fn correlate_wide_into<T: crate::Scalar, K: Copy + Into<f64>>(
         for (i, out) in dst.row_mut([z, y, x]).chunks_mut(BLOCK).enumerate() {
             let mut sums = [0f64; BLOCK];
             let start = x + (i * BLOCK) as u64;
+            let left = start.saturating_sub(radius[2]);
+            let right = (start + out.len() as u64)
+                .saturating_add(radius[2])
+                .min(shape[2]);
+            let missing = radius[2].saturating_sub(start) as usize;
             for iz in 0..k[0] {
                 let Some(sz) =
                     Boundary::Zero.map(z as i128 + iz as i128 - radius[0] as i128, shape[0])
@@ -336,18 +371,31 @@ pub fn correlate_wide_into<T: crate::Scalar, K: Copy + Into<f64>>(
                         continue;
                     };
                     let taps = kernel.row([ko[0] + iz, ko[1] + iy, ko[2]]);
-                    for (ix, &tap) in taps.iter().enumerate() {
-                        let weight = tap.into();
-                        src.visit_shifted(
-                            [sz, sy, start],
-                            ix as i128 - radius[2] as i128,
-                            &mut sums[..out.len()],
-                            |s, d| {
-                                for (a, &v) in d.iter_mut().zip(s) {
-                                    *a += v.into() * weight;
-                                }
-                            },
-                        );
+                    // CPU tuning: reuse each contiguous source run across X taps.
+                    // CPU numerics: ascending source runs preserve tap order at seams.
+                    let mut pos = left;
+                    while pos < right {
+                        let row = src.span([sz, sy, pos]);
+                        let n = row.len().min((right - pos) as usize);
+                        if taps.len() == 3 && pos == left && n >= 3 && n as u64 == right - left {
+                            wide_three(&mut sums[..out.len()], &row[..n], taps, missing);
+                            break;
+                        }
+                        let offset = missing + (pos - left) as usize;
+                        // Tap t and output j address source position t+j
+                        // in the unclipped support of this output block.
+                        let first = offset.saturating_sub(out.len() - 1);
+                        let end = taps.len().min(offset + n);
+                        for (t, &tap) in taps.iter().enumerate().take(end).skip(first) {
+                            let lo = offset.saturating_sub(t);
+                            let hi = out.len().min(offset + n - t);
+                            let from = t.saturating_sub(offset);
+                            let weight = tap.into();
+                            for (a, &v) in sums[lo..hi].iter_mut().zip(&row[from..]) {
+                                *a = v.into().mul_add(weight, *a);
+                            }
+                        }
+                        pos += n as u64;
                     }
                 }
             }

@@ -201,8 +201,8 @@ fn planning_checks_width_even_for_identity_and_preserves_positive_rounding() {
         &mut [0; 6],
     )
     .unwrap();
-    // Existing resident accumulation and M1 dedicated-axis FMA differ at this tie.
-    assert_eq!(out, [29629, 35086, 21917]);
+    // The legacy split product gave 35086. Both fused routes must agree.
+    assert_eq!(out, [29629, 35087, 21917]);
     convolve_axis_plane_into([1, 1, 3], 0, &[&input], Axis::X, &taps, &mut out).unwrap();
     assert_eq!(out, [29629, 35087, 21917]);
 }
@@ -262,5 +262,62 @@ fn reflected_x_only_walks_split_rows_in_both_directions() {
         plan.apply_u16(grid, ImageViewMut::new(&mut actual, s).unwrap(), &mut [])
             .unwrap();
         assert_eq!(actual, expected);
+    }
+}
+
+#[test]
+fn reflected_fma_matches_across_axes_and_split_rows() {
+    let line: Vec<f64> = (0..131).map(|i| ((i * 3) % 17) as f64 / 7. - 1.).collect();
+    for r in [9, 10, 16, 19] {
+        let mut expected = None;
+        for axis in [2, 1, 0] {
+            let mut dims = [1; 3];
+            dims[axis] = 131;
+            let mut sigma = [0.; 3];
+            sigma[axis] = 3.;
+            let plan = Gaussian::new(sigma, Some([r; 3]), ZyxReflect).unwrap();
+            let parts: Vec<_> = line
+                .chunks(13)
+                .enumerate()
+                .map(|(i, part)| {
+                    let mut n = [1; 3];
+                    n[axis] = part.len() as u64;
+                    let mut p = [0; 3];
+                    p[axis] = (i * 13) as u64;
+                    ImageView::new(part, n).unwrap().at(p).unwrap()
+                })
+                .collect();
+            let split = Window::slabs(Shape::new(dims).unwrap(), axis, &parts).unwrap();
+            for src in [Window::whole(&line, dims).unwrap(), split] {
+                let mut out = vec![0.; line.len()];
+                plan.apply_into(src, ImageViewMut::new(&mut out, dims).unwrap(), &mut [])
+                    .unwrap();
+                let bits: Vec<_> = out.into_iter().map(f64::to_bits).collect();
+                if let Some(reference) = &expected {
+                    assert_eq!(&bits, reference);
+                } else {
+                    expected = Some(bits);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn reflected_radius_zero_starts_with_positive_zero_on_all_axes() {
+    // An active one-tap filter uses the same FMA in each direction, including
+    // negative zero. A disabled axis still copies input bits unchanged.
+    for axis in 0..3 {
+        let mut sigma = [0.; 3];
+        sigma[axis] = 1.;
+        let plan = Gaussian::new(sigma, Some([0; 3]), ZyxReflect).unwrap();
+        let mut out = [-1.; 1];
+        plan.apply_into(
+            Window::whole(&[-0.0f64], [1; 3]).unwrap(),
+            ImageViewMut::new(&mut out, [1; 3]).unwrap(),
+            &mut [],
+        )
+        .unwrap();
+        assert_eq!(out[0].to_bits(), 0);
     }
 }

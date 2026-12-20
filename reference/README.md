@@ -65,22 +65,30 @@ On Apple M1 the public And, Or, Xor and Not stages matched exactly over all 65,5
 
 ### Float32 axis probe
 
-The original probe at 05a9e98d was untracked. StackProcessing b7886c24 reproduces that historical control with `--fixed-plane`. Expect the following command to report a mismatch on the tested M1.
+With uniform Float32 FMA, both calls in StackProcessing’s unchanged `AxisProbe.fsx` report the same ten X6 differences outside the old tolerance on Apple M1. Each repeats with one and three workers for the 31 × 17 × 11 volume. The first is z=0, XY index 516, with −0.645275474 from Rust and −0.645273566 from the reference. No other axis, derivative order or shape exceeded the threshold. This check intentionally still exits nonzero. Its diagnostic counts only the opposite case, where Rust splits and C++ fuses.
+
+The [standalone .NET check](../bindings/dotnet/axis.fsx) reproduces the same System.Random(42) input. Both fixed and axis calls matched `MathF.FusedMultiplyAdd` bit for bit on all 17,391 sixth-order outputs per entry point across X, Y and Z. The Rust [regression](../crates/chunkprocessing/tests/convolution.rs) also checks the historical Y6 and Z6 witnesses through split storage. Use the [fused contract](../spec/numerics.md) for acceptance and retain the original 1e−6 + 1e−6 × |reference| threshold to measure compatibility.
+
+Reproduce the legacy comparison with the matching managed build and installed consumer assets. The tested checkout was 92a533c0. No sibling build is required when the assemblies are available.
 
 ```sh
-dotnet fsi --lib:"$managed" --lib:"$tests" --lib:"$asyncseq" \
-  --reference:"$managed/ChunkProcessing.dll" \
-  --exec ../stackProcessing/benchmarks/ChunkBackend/AxisProbe.fsx --fixed-plane
+tests="$PWD/../stackProcessing/src/StackProcessing/bin/Release/net10.0"
+export DYLD_LIBRARY_PATH="$managed:$tests" STACKPROCESSING_BACKEND=stack DOTNET_TieredCompilation=0
+run_axis_probe() {
+  dotnet fsi --lib:"$managed" --lib:"$tests" --lib:"$asyncseq" \
+    --reference:"$managed/ChunkProcessing.dll" \
+    --exec ../stackProcessing/benchmarks/ChunkBackend/AxisProbe.fsx "$@"
+}
+run_axis_probe --fixed-plane
+run_axis_probe
 ```
 
-The unchanged probe **exited with failure** on Apple M1 across 504 output planes. At each of one and three workers the 31 × 17 × 11 case had six Y6 and seven Z6 failures. All failed samples matched separate Float32 multiply/add in the Rust fixed-plane kernel and fused multiply-add in the native reference. No other order or tested shape exceeded the tolerance. The counts repeat the same 13 samples across worker settings.
+**Historical control before uniform FMA.** The original fixed-plane probe **exited with failure** on Apple M1 across 504 output planes. At each of one and three workers the 31 × 17 × 11 case had six Y6 and seven Z6 failures. All failed samples matched separate Float32 multiply/add in the Rust fixed-plane kernel and fused multiply-add in the native reference. No other order or tested shape exceeded the tolerance. The counts repeat the same 13 samples across worker settings.
 
-| First failing sample, zero-based | Rust fixed plane | StackProcessing axis |
+| First failing sample, zero-based | Former Rust fixed plane | StackProcessing axis |
 |---|---:|---:|
 | Y6, z=2, XY index 249 | −0.163706020 | −0.163707688 |
 | Z6, z=4, XY index 98 | 0.336082399 | 0.336084247 |
-
-The [standalone regression](../crates/chunkprocessing/tests/convolution.rs) takes the seven input values for each row above in exact Float32 bits from the probe's System.Random(42) sequence. It preserves the [fixed-plane contract](../spec/operations/convolution-3d.md#stackprocessing-axis-compatibility-limit) and shows why this fixed-plane call cannot replace those axis stages. There is no change to dispatch or the integration tolerance.
 
 ### Axis and pointwise compatibility
 
@@ -89,19 +97,38 @@ At StackProcessing b7886c24 the probe invokes the [dedicated axis call](../spec/
 ```sh
 export STACKPROCESSING_BACKEND=stack DOTNET_TieredCompilation=0
 export LOWLEVEL="$tests/liblowlevel.dylib" DYLD_LIBRARY_PATH="$managed:$tests"
-for script in ../stackProcessing/benchmarks/ChunkBackend/AxisProbe.fsx reference/stackprocessing/gaussian.fsx reference/stackprocessing/passes.fsx; do
+for script in reference/stackprocessing/gaussian.fsx reference/stackprocessing/passes.fsx; do
   dotnet fsi --lib:"$managed" --lib:"$tests" --lib:"$asyncseq" \
     --reference:"$managed/ChunkProcessing.dll" --exec "$script" || exit 1
 done
 python -B reference/stackprocessing/axis.py
+python -B reference/stackprocessing/integer_planes.py
 python -B reference/stackprocessing/u16.py
 ```
 
 The [Gaussian probe](stackprocessing/gaussian.fsx) matched 14 sigmas × 32 radii exactly against StackProcessing on M1. It also checks the dedicated three-tap UInt16 rounding case. The [older public filter checks](stackprocessing/filters.fsx) retain the historical rejection of zero for that reference version. Test the new [zero-sigma decision](../spec/operations/gaussian-3d.md#identity-and-pass-planning) separately with the Rust and wrapper tests.
 
-On M1 the dedicated probe had maximum absolute error **zero across 504 output planes** covering X, Y and Z orders 1–6, three shapes and one and three workers. The [NumPy driver](stackprocessing/axis.py) compared both C interfaces directly, including widths 1 through 131 at selected boundaries, signed kernels of odd lengths up to 63, clipped support and typed intermediates of Gaussian chains. It found zero unequal samples among 6,940,080 Float32 and 6,940,094 UInt16 results. The [fixed UInt16 comparison](stackprocessing/u16.py) passed for 410,638 samples. See the [benchmark](../benchmarks/AXIS.md) for native build identity and performance.
+Before uniform Float32 FMA the dedicated M1 probe had maximum absolute error **zero across 504 output planes** covering X, Y and Z orders 1–6, three shapes and one and three workers. Before the integer FMA change, the [NumPy driver](stackprocessing/axis.py) compared both C interfaces directly, including widths 1 through 131 at selected boundaries, signed kernels of odd lengths up to 63, clipped support and typed intermediates of Gaussian chains. It found zero unequal samples among 6,940,080 Float32 and 6,940,094 UInt16 results. The [fixed UInt16 comparison](stackprocessing/u16.py) passed for 410,638 samples. See the [benchmark](../benchmarks/AXIS.md) for native build identity and performance.
 
 The [stage comparison](stackprocessing/passes.fsx) passed on the same host. It checks casts at short lengths and vector tails, paired and scalar arithmetic, IEEE cases including signed-zero clamp, comparisons, thresholds, statistics, five ordered projections, a signed Int16 histogram and population covariance. Only the tested builds and inputs have this evidence. Production dispatch remains a client decision.
+
+### Integer plane profiles
+
+The [integer driver](stackprocessing/integer_planes.py) compares five fixed types and four axis types with the installed StackProcessing lowlevel library. The earlier implementation matched all 219,480 fixed and 873,744 axis samples by reproducing the M1 compiler’s split products. The [current contract](../spec/numerics.md) fuses every integer tap. Both comparison drivers now count differences and independently recompute **every differing output** with scalar C `fmaf` and Python nearest-even rounding and saturation. Any disagreement with this calculation fails the check. Each pass receives identical inputs in the two implementations, using the previous Rust output for chains. Counts measure individual passes.
+
+These are results from Apple M1, Rust 1.100.1 release, lowlevel SHA-256 `d8feaeb1524a8f2ad698d6f75e65e86d2dbca1f9aed1532e25a92cc83f8f1f18`. Cases include full-range random input, signed coefficients, independent planes, 65-plane support, 129 taps and deliberately sensitive half-integers. They do not estimate the frequency of changes in a particular dataset.
+
+| Type | Fixed differences / 43,896 | Axis differences / 218,436 | Largest absolute difference |
+|---|---:|---:|---:|
+| UInt8 | 11 | 24 | 1 |
+| Int8 | 0 | 22 | 1 |
+| UInt16 | 0 | 75 | 1 |
+| Int16 | 0 | No C++ export | 0 for fixed |
+| Int32 | 0 | 25,956 | 1,152 |
+
+All changed values matched the scalar FMA check exactly. The separate axis sweep found 1,204 changes among 6,940,094 UInt16 samples, all verified, and 720,900 changes among 6,940,080 Float32 samples. Every changed Float32 value matched scalar `fmaf` and all were within the legacy tolerance in this sweep. The sixth-order probe above uses different inputs and coefficients. The separate fixed UInt16 comparison still matched all 410,638 samples. Full-range Int32 exceeds the exact integer precision of binary32. Do not apply a blanket one-level tolerance or assume exact C++ parity when enabling this route.
+
+The [fixture](../tests/fixtures/plane-arithmetic.json) uses hand-derived rounding and saturation examples. For the paired terms, binary32 1/7 is slightly above the mathematical value. Multiplication by 7 rounds to 1 when split. With the preceding −0.5 accumulated in a fused operation the result lies above 0.5. The [portable tests](../crates/chunkprocessing/tests/plane_arithmetic.rs) additionally compute independent integer quarter sums. These checks require no C++ installation.
 
 ### Cubic median
 

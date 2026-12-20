@@ -25,7 +25,8 @@ let execute () =
     rejects(fun () -> run bad 31UL Axis.Z taps)
     bad[17] <- planes[16]
     rejects(fun () -> run bad 31UL Axis.Z taps)
-    rejects(fun () -> range(1UL,0UL,Axis.X,65) |> ignore)
+    check (range(1UL,0UL,Axis.X,65)=struct(0UL,1))
+    rejects(fun () -> range(1UL,0UL,Axis.X,66) |> ignore)
     rejects(fun () -> range(1UL,0UL,Axis.X,-1) |> ignore)
     rejects(fun () -> run planes 0UL Axis.Y [|1.f;2.f|])
     rejects(fun () -> run planes 0UL Axis.Y [|Single.NaN|])
@@ -51,3 +52,32 @@ GC.Collect()
 check (owners |> List.forall (fun w -> not w.IsAlive))
 Parallel.For(0,8, fun _ -> execute() |> ignore) |> ignore
 printfn "Axis spans, range, failures and cleanup passed"
+
+// Reproduce StackProcessing AxisProbe's 31 × 17 × 11 data without loading
+// the client. Check all sixth differences against an independent scalar FMA.
+let sixthDifferences () =
+    let w,h,d = 31,17,11
+    let rng = Random(42)
+    let src = Array.init d (fun _ -> Array.init (w*h) (fun _ -> float32 (2. * rng.NextDouble() - 1.)))
+    let planes = Array.mapi plane src
+    let taps = [|1.f; -6.f; 15.f; -20.f; 15.f; -6.f; 1.f|]
+    let fixedOut, axisOut = Array.zeroCreate<float32> (w*h), Array.zeroCreate<float32> (w*h)
+    for axis, kx, ky, kz in [Axis.X,7UL,1UL,1UL; Axis.Y,1UL,7UL,1UL; Axis.Z,1UL,1UL,7UL] do
+        for z = 0 to d-1 do
+            let struct(first,count) = range(uint64 d,uint64 z,axis,taps.Length)
+            let window = ReadOnlySpan(planes,int first,count)
+            Native.ConvolvePlaneInto(uint64 d,uint64 h,uint64 w,uint64 z,window,kz,ky,kx,ReadOnlySpan taps,fixedOut.AsSpan())
+            Native.ConvolveAxisPlaneInto(uint64 d,uint64 h,uint64 w,uint64 z,window,axis,ReadOnlySpan taps,axisOut.AsSpan())
+            for i = 0 to w*h-1 do
+                let mutable acc = 0.f
+                for j = 0 to taps.Length-1 do
+                    let x = i%w + (if axis = Axis.X then j-3 else 0)
+                    let y = i/w + (if axis = Axis.Y then j-3 else 0)
+                    let layer = z + (if axis = Axis.Z then j-3 else 0)
+                    if x>=0 && x<w && y>=0 && y<h && layer>=0 && layer<d then
+                        acc <- MathF.FusedMultiplyAdd(src[layer][y*w+x],taps[j],acc)
+                let bits = BitConverter.SingleToInt32Bits
+                if bits fixedOut[i] <> bits acc || bits axisOut[i] <> bits acc then
+                    failwithf "Sixth derivative mismatch on %A at z=%d i=%d" axis z i
+sixthDifferences()
+printfn "Fixed and axis sixth derivatives matched scalar FMA on X, Y and Z"

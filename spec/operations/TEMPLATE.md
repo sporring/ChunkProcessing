@@ -13,7 +13,7 @@
 
 Check [scalar type coverage](../scalar-types.md) in Rust and each binding. Specify coefficient, accumulator, result and scratch types, overflow and NaN rules. Give a numerical or performance reason for exclusions.
 
-Specify axis order, active axes, components, dtype, permitted strides, parameter domain, boundary policy, rounding and comparison tolerances. Identify decisions that belong in the adapter.
+Specify axis order, active axes, components, dtype, permitted strides, parameter domain, boundary policy, rounding and comparison tolerances. Identify decisions that belong in the adapter. Justify the [standalone default](../../DESIGN.md#choose-defaults-for-speed-and-bounded-memory) using throughput and live memory, including retained neighbors. Give an edge example that distinguishes any supported boundary choices.
 
 ## Region and memory contract
 

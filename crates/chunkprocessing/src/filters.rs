@@ -133,7 +133,8 @@ fn sobel_at(get: impl Fn(usize, usize, usize) -> f32) -> f32 {
 
 #[inline(always)]
 fn sobel_samples([[a, b, c], [d, e, f], [g, h, i]]: [[[f32; 3]; 3]; 3]) -> f32 {
-    let smooth = |a: f32, b: f32, c: f32| (a * 0.25 + b * 0.5) + c * 0.25;
+    // CPU numerics: preserve smoothing pass order and accumulate squares in XYZ order.
+    let smooth = |a: f32, b: f32, c: f32| c.mul_add(0.25, b.mul_add(0.5, a * 0.25));
     let x = |[l, m, r]: [f32; 3]| smooth(l, m, r);
     let z = |k: usize| {
         [
@@ -146,13 +147,13 @@ fn sobel_samples([[a, b, c], [d, e, f], [g, h, i]]: [[[f32; 3]; 3]; 3]) -> f32 {
     let dx = x(r) - x(l);
     let dy = smooth(l[2], m[2], r[2]) - smooth(l[0], m[0], r[0]);
     let dz = smooth(x(g), x(h), x(i)) - smooth(x(a), x(b), x(c));
-    (dx * dx + dy * dy + dz * dz).sqrt()
+    dz.mul_add(dz, dy.mul_add(dy, dx * dx)).sqrt()
 }
 
 mod median;
 pub use median::{
-    median_into, median_scratch_len, median_scratch_len_for, median_with_boundary_into,
-    MedianSample,
+    median_into, median_plane_into, median_scratch_len, median_scratch_len_for,
+    median_with_boundary_into, MedianSample,
 };
 
 mod derivatives;

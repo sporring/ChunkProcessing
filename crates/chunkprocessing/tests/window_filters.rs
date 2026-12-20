@@ -225,7 +225,7 @@ fn reflected_gaussian_preserves_per_pass_integer_truncation() {
         });
         assert_eq!(
             got,
-            from_value::<[u16; 4]>(c["expected"].clone()).unwrap(),
+            from_value::<[u16; 4]>(c.get("fused").unwrap_or(&c["expected"]).clone()).unwrap(),
             "sigma={sigma}"
         );
     }

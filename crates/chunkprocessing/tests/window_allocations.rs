@@ -275,3 +275,49 @@ fn plane_primitives_reuse_all_pixel_storage() {
     reductions::accumulate_histogram_into(&[0u8, 255, 1], &mut bins).unwrap();
     assert_eq!(COUNT.with(Cell::get), before);
 }
+
+#[test]
+fn large_plane_windows_use_only_caller_storage() {
+    // All three axes are active. A radius-32 cube needs 65^3 votes,
+    // including the physical XY exterior. It exceeds the median row cache.
+    let planes: Vec<_> = (0..65).map(|z| vec![z + 1i32; 6]).collect();
+    let mut scratch = vec![99; 65usize.pow(3) + 1];
+    let mut out = [77; 6];
+    let shape = Shape::new([65, 2, 3]).unwrap();
+    let before = COUNT.with(Cell::get);
+    assert_eq!(
+        filters::median_plane_into(shape, 32, &planes, 32, &mut out, &mut scratch[..274624]),
+        Err(ImageError::Workspace)
+    );
+    assert_eq!(out, [77; 6]);
+    assert!(scratch.iter().all(|&x| x == 99));
+    filters::median_plane_into(shape, 32, &planes, 32, &mut out, &mut scratch).unwrap();
+    assert_eq!(out, [0; 6]);
+    assert_eq!(scratch[274625], 99);
+    for z in [0, 32, 64] {
+        let needed = axis_input_range(65, z, Axis::Z, 65).unwrap();
+        let sum = needed.clone().map(|k| k as i32 + 1).sum::<i32>();
+        convolve_axis_plane_into(
+            [65, 2, 3],
+            z,
+            &planes[needed.clone()],
+            Axis::Z,
+            &[1.; 65],
+            &mut out,
+        )
+        .unwrap();
+        assert_eq!(out, [sum; 6]);
+        out.fill(-1);
+        convolve_integer_plane_into(
+            [65, 2, 3],
+            z,
+            &planes[needed],
+            [65, 1, 1],
+            &[1.; 65],
+            &mut out,
+        )
+        .unwrap();
+        assert_eq!(out, [sum; 6]);
+    }
+    assert_eq!(COUNT.with(Cell::get), before);
+}

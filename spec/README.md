@@ -1,5 +1,7 @@
 # Operation specifications
 
+See the [portable numerical contract](numerics.md) for rounding, integer plane types and caller-owned descriptor workspace.
+
 Check [scalar type coverage](scalar-types.md) in Rust and each binding. Specify coefficient, accumulator, result and scratch types, overflow and NaN rules. Give a numerical or performance reason for exclusions.
 
 See the [function signatures, calling examples and validation rules](windows.md) for the current Rust subset and the [whole-array contract](python.md) for Python.
@@ -13,10 +15,10 @@ A specification defines what to preserve. A reference driver records what a part
 | [RGB and vectors](operations/cpu-extension.md#components-and-color) | Packed RGB8 and three independent Float32 components | F# lookup loop and StackProcessing magnitude | Rust and private .NET calls | Confirm real reader layouts and metadata |
 | [Cubic median](operations/median.md) | Zero or reflected exterior on nonsingleton axes, typed scratch | [StackProcessing stages](../reference/stackprocessing/median.fsx) and full-sort oracle | Rust windows, C and .NET full XY planes, Python volumes | Test actual pipeline speed and retention |
 | [Neighborhood maximum](operations/maximum.md) | UInt16, selected axes in ranks 1–4 | qim3d function and class, hand cases | Rust windows and private 3D adapters | Validate host dispatch and fallback in real pipelines |
-| [3D convolution](operations/convolution-3d.md) | Odd Float32 kernel on UInt16 or Float32 | StackProcessing public stages and independent SciPy correlation | Rust Float32 windows, Float32 and UInt16 planes | Verify UInt16 contraction against each native build |
+| [3D convolution](operations/convolution-3d.md) | Odd Float32 kernel on five integer types or Float32 | StackProcessing public stages and independent SciPy correlation | Rust Float32 windows and six plane types | [Fused integer arithmetic](numerics.md) |
 | [Sequential raw I/O](operations/raw-stream.md) | Headerless Float32 ZYX | [File benchmarks](../benchmarks/CONVOLUTION.md) | Benchmark hosts only | Verify short reads, write failures and offset arithmetic before public use |
 | [Separable 3D Gaussian](operations/gaussian-3d.md) | Up to three 1D passes, isotropic or anisotropic | StackProcessing and qim3d, separate expected results | Rust full XY output with caller scratch | Check coefficients and rounding on each target before adapter dispatch |
-| [Single-axis convolution](operations/axis-pass.md) | Independent Float32 or UInt16 X, Y or Z pass | C++ axis exports and F# differences 1–6 on M1 | Rust, C and .NET full XY planes | Recheck contraction on each target |
+| [Single-axis convolution](operations/axis-pass.md) | Independent X, Y or Z pass on six plane types | C++ axis exports and F# differences 1–6 on M1 | Rust, C and .NET full XY planes | [Integer differences from C++](../reference/README.md#integer-plane-profiles) |
 | [Pointwise operations](operations/pointwise-bindings.md) | Arithmetic, transforms, comparisons, thresholds and casts | F# stages including IEEE and rounding cases | Rust, C and .NET spans | Measure client throughput with pooled buffers |
 | [Ordered reductions](operations/reduction-bindings.md) | Statistics, dense histograms, projection and three-component covariance | F# stages and hand cases | Rust, C and .NET spans and partials | Check real merge orders and conditioning |
 

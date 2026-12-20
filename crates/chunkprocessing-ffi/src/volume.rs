@@ -223,9 +223,6 @@ macro_rules! median {
             s: u64,
         ) -> i32 {
             status(|| {
-                if radius > 31 {
-                    return Err(INVALID);
-                }
                 let boundary = match reflect {
                     0 => Boundary::Zero,
                     1 => Boundary::Reflect,

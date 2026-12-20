@@ -1,5 +1,9 @@
 # StackProcessing binding review
 
+**Convolution update.** All six fixed and axis types now fuse every Float32 multiply-add, preserving nearest-even integer output at each pass. Review [differences against the M1 C++ build](../reference/README.md#integer-plane-profiles), especially for full-range Int32, before enabling this change in StackProcessing. On M1, the [legacy derivative probe](../reference/README.md#float32-axis-probe) flags ten X6 results. Both bindings agree exactly with scalar FMA.
+
+**Update for the b6fcde8d consumer branch.** The [integer and large-window contracts](../spec/numerics.md) extend the private plane bindings to all requested convolution types. The earlier 11-plane, 63-tap and radius-31 restrictions below describe historical builds. StackProcessing still owns eligibility, scheduling and rollout.
+
 **Update for StackProcessing 0bc45a1e.** The [plane and slab bindings](../spec/operations/stack-planes.md) now cover accumulating histograms, Sobel magnitude, fused derivatives, explicit-spacing geometry and banded signed distance. See the [measurements](../benchmarks/PLANES.md) before choosing a route. The review below records the earlier baseline.
 
 This review uses [StackProcessing's requests at b7886c24](https://github.com/sporring/stackProcessing/blob/b7886c24055b3ead0a28f537c1ab7825ad13b203/docs/CHUNKPROCESSING_REQUIREMENTS.md) and the ChunkProcessing working tree based on `63de1e4`. The older delegation counts predate the dedicated axis, pointwise and reduction routes. StackProcessing controls production dispatch and retains the original routes. The [binding contract](../spec/bindings.md#matching-builds) requires a matching header, wrapper and native library. New symbols are additive within the private v1 ABI.
@@ -10,7 +14,7 @@ The [planner](../spec/operations/gaussian-3d.md#identity-and-pass-planning) cove
 
 The [F# pool check](../bindings/dotnet/check.fsx) demonstrates the intended identity handoff. The [standalone wrapper check](../bindings/dotnet/gaussian.fsx) exercises the planner and an active Y call. Actual public stage routing, reference balance on cancellation and consistency with the no-backend build need consumer tests. The older public stage rejected zero. Keep that historical reference separate from the new API decision.
 
-Use dedicated UInt16 axes on the tested M1 build. The [reference probe](../reference/stackprocessing/gaussian.fsx) matched all 448 positive-sigma tap vectors and reproduced the original value 35087 for the new three-tap rounding witness. The resident XYZ result is 35086. Sharing the pass plan leaves this arithmetic difference intact. Repeat on other targets before dispatch. The Python adapter must preserve the [qim3d output contract](../reference/qim3d/filters.py) even for an all-skipped plan.
+Use dedicated UInt16 axes on the tested M1 build. The [reference probe](../reference/stackprocessing/gaussian.fsx) matched all 448 positive-sigma tap vectors and reproduced the original value 35087 for the new three-tap rounding witness. The resident XYZ result changed from 35086 to 35087 with fused arithmetic. Repeat on other targets before dispatch. The Python adapter must preserve the [qim3d output contract](../reference/qim3d/filters.py) even for an all-skipped plan.
 
 ## What the boundary supports today
 

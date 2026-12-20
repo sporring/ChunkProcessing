@@ -7,7 +7,7 @@ public readonly record struct Shape3(ulong Depth, ulong Height, ulong Width);
 
 public static unsafe partial class Native
 {
-    public const uint MaxMedianRadius = 31;
+    public const uint MaxMedianRadius = uint.MaxValue;
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     private static extern int cp_v1_median_requirements(ulong depth, ulong z, uint radius, ulong* triple);
@@ -51,41 +51,64 @@ public static unsafe partial class Native
         PlaneDescriptor* src, ulong count, uint radius, float* dst, ulong len, float* scratch, ulong scratchLen);
 
     public static void MedianPlaneInto(Shape3 shape, ulong z, ReadOnlySpan<Plane> src, uint radius,
-        Span<byte> dst, Span<byte> scratch) => Median(shape, z, src, radius, dst, scratch);
+        Span<byte> dst, Span<byte> scratch)
+        => Median(shape, z, src, radius, dst, scratch, default);
 
     public static void MedianPlaneInto(Shape3 shape, ulong z, ReadOnlySpan<Plane> src, uint radius,
-        Span<ushort> dst, Span<ushort> scratch) => Median(shape, z, src, radius, dst, scratch);
+        Span<byte> dst, Span<byte> scratch, Span<byte> planeWorkspace)
+        => Median(shape, z, src, radius, dst, scratch, planeWorkspace);
 
     public static void MedianPlaneInto(Shape3 shape, ulong z, ReadOnlySpan<Plane> src, uint radius,
-        Span<int> dst, Span<int> scratch) => Median(shape, z, src, radius, dst, scratch);
+        Span<ushort> dst, Span<ushort> scratch)
+        => Median(shape, z, src, radius, dst, scratch, default);
 
     public static void MedianPlaneInto(Shape3 shape, ulong z, ReadOnlySpan<Plane> src, uint radius,
-        Span<float> dst, Span<float> scratch) => Median(shape, z, src, radius, dst, scratch);
+        Span<ushort> dst, Span<ushort> scratch, Span<byte> planeWorkspace)
+        => Median(shape, z, src, radius, dst, scratch, planeWorkspace);
+
+    public static void MedianPlaneInto(Shape3 shape, ulong z, ReadOnlySpan<Plane> src, uint radius,
+        Span<int> dst, Span<int> scratch)
+        => Median(shape, z, src, radius, dst, scratch, default);
+
+    public static void MedianPlaneInto(Shape3 shape, ulong z, ReadOnlySpan<Plane> src, uint radius,
+        Span<int> dst, Span<int> scratch, Span<byte> planeWorkspace)
+        => Median(shape, z, src, radius, dst, scratch, planeWorkspace);
+
+    public static void MedianPlaneInto(Shape3 shape, ulong z, ReadOnlySpan<Plane> src, uint radius,
+        Span<float> dst, Span<float> scratch)
+        => Median(shape, z, src, radius, dst, scratch, default);
+
+    public static void MedianPlaneInto(Shape3 shape, ulong z, ReadOnlySpan<Plane> src, uint radius,
+        Span<float> dst, Span<float> scratch, Span<byte> planeWorkspace)
+        => Median(shape, z, src, radius, dst, scratch, planeWorkspace);
 
     private static void Median<T>(Shape3 shape, ulong z, ReadOnlySpan<Plane> src, uint radius,
-        Span<T> dst, Span<T> scratch) where T : unmanaged
+        Span<T> dst, Span<T> scratch, Span<byte> planeWorkspace) where T : unmanaged
     {
         if (!IsAvailable) throw new PlatformNotSupportedException();
-        if (radius > MaxMedianRadius) throw new ArgumentOutOfRangeException(nameof(radius));
-        if (src.IsEmpty || src.Length > 2 * radius + 1) throw new ArgumentOutOfRangeException(nameof(src));
-        PlaneDescriptor* table = stackalloc PlaneDescriptor[src.Length];
-        Span<GCHandle> pins = stackalloc GCHandle[src.Length];
+        Span<byte> extra = PlaneTable(src, planeWorkspace, dst, (ReadOnlySpan<T>)scratch);
+        int n = src.Length;
+        Span<PlaneDescriptor> table = extra.IsEmpty ? stackalloc PlaneDescriptor[n]
+            : MemoryMarshal.Cast<byte, PlaneDescriptor>(extra[..(n * sizeof(PlaneDescriptor))]);
+        Span<GCHandle> pins = extra.IsEmpty ? stackalloc GCHandle[n]
+            : MemoryMarshal.Cast<byte, GCHandle>(extra[(n * sizeof(PlaneDescriptor))..]);
         int pinned = 0;
+        fixed (PlaneDescriptor* descriptors = table)
         try
         {
-            Pin(src, sizeof(T), table, pins, ref pinned);
+            Pin(src, sizeof(T), descriptors, pins, ref pinned);
             var (d, h, w) = shape;
             ulong count = (ulong)src.Length, len = (ulong)dst.Length, work = (ulong)scratch.Length;
             fixed (T* output = dst, buf = scratch)
             {
                 if (typeof(T) == typeof(byte))
-                    Check(cp_v1_median_u8(d, h, w, z, table, count, radius, (byte*)output, len, (byte*)buf, work));
+                    Check(cp_v1_median_u8(d, h, w, z, descriptors, count, radius, (byte*)output, len, (byte*)buf, work));
                 else if (typeof(T) == typeof(ushort))
-                    Check(cp_v1_median_u16(d, h, w, z, table, count, radius, (ushort*)output, len, (ushort*)buf, work));
+                    Check(cp_v1_median_u16(d, h, w, z, descriptors, count, radius, (ushort*)output, len, (ushort*)buf, work));
                 else if (typeof(T) == typeof(int))
-                    Check(cp_v1_median_i32(d, h, w, z, table, count, radius, (int*)output, len, (int*)buf, work));
+                    Check(cp_v1_median_i32(d, h, w, z, descriptors, count, radius, (int*)output, len, (int*)buf, work));
                 else if (typeof(T) == typeof(float))
-                    Check(cp_v1_median_f32(d, h, w, z, table, count, radius, (float*)output, len, (float*)buf, work));
+                    Check(cp_v1_median_f32(d, h, w, z, descriptors, count, radius, (float*)output, len, (float*)buf, work));
                 else
                     throw new NotSupportedException();
             }
@@ -93,6 +116,7 @@ public static unsafe partial class Native
         finally
         {
             while (pinned > 0) pins[--pinned].Free();
+            extra.Clear();
         }
     }
 }
