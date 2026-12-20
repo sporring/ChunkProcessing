@@ -855,3 +855,49 @@ fn typed_span_boundaries() {
         );
     }
 }
+
+#[test]
+fn equalization_and_noise_check_all_writes_before_borrow() {
+    let c = [2u64, 2];
+    let mut prefix = [0u64; 3];
+    let mut rank = [0u64; 3];
+    let mut dst = [77.; 3];
+    let input = [0., 5., 0.];
+    let edges = [0., 10.];
+    let (p, r, d, x, e) = (
+        prefix.as_mut_ptr(),
+        rank.as_mut_ptr(),
+        dst.as_mut_ptr(),
+        input.as_ptr(),
+        edges.as_ptr(),
+    );
+    // SAFETY: arrays remain live. Overlapping and misaligned arguments
+    // must be rejected before creating mutable references.
+    unsafe {
+        assert_eq!(
+            cp_v1_prepare_equalization(c.as_ptr(), 2, p, 3, p, 2),
+            OVERLAP
+        );
+        assert_eq!(cp_v1_prepare_equalization(r, 2, p, 3, r, 2), OVERLAP);
+        assert_eq!(cp_v1_prepare_equalization(c.as_ptr(), 2, p, 3, r, 2), OK);
+        let run = |x, e, c, p, r, d| cp_v1_equalize_bins_f64(x, 3, e, 2, c, 2, p, 3, r, 2, d, 3);
+        assert_eq!(run(x, e, c.as_ptr(), p, r, r.cast()), OVERLAP);
+        assert_eq!(run(x, r.cast(), c.as_ptr(), p, r, d), OVERLAP);
+        assert_eq!(run(x, e, c.as_ptr(), p, r, p.cast()), OVERLAP);
+        assert_eq!(run(r.cast(), e, c.as_ptr(), p, r, d), OVERLAP);
+        assert_eq!(run(x, e, c.as_ptr(), p, r, d.byte_add(1)), INVALID);
+        assert_eq!(cp_v1_add_normal_f64(d, 3, 0., 1., 0, 0, d, 3), OVERLAP);
+        assert_eq!(
+            cp_v1_add_poisson_f64(x, 3, 20., 0, u64::MAX, d, 3),
+            OVERFLOW
+        );
+        assert_eq!(
+            cp_v1_salt_and_pepper_f64(x, 3, 0., 0., 1., 0, 0, d, 2),
+            INVALID
+        );
+        assert_eq!(dst, [77.; 3]);
+        assert_eq!(rank, [0; 3]);
+        assert_eq!(run(x, e, c.as_ptr(), p, r, d), OK);
+        assert_eq!(dst, [1.25, 3.75, 1.25]);
+    }
+}

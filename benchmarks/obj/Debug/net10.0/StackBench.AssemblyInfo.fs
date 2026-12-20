@@ -10,7 +10,7 @@ open System.Reflection
 [<assembly: System.Reflection.AssemblyCompanyAttribute("StackBench")>]
 [<assembly: System.Reflection.AssemblyConfigurationAttribute("Debug")>]
 [<assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")>]
-[<assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+d787f89ee5f41502d3e523beee31b9c90fc71fa3")>]
+[<assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+4df83443eede23f01b563d24a296015a6517add6")>]
 [<assembly: System.Reflection.AssemblyProductAttribute("StackBench")>]
 [<assembly: System.Reflection.AssemblyTitleAttribute("StackBench")>]
 [<assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")>]

@@ -51,3 +51,9 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+# Seeded noise and histogram fixtures
+
+The Rust simulation code implements the published [Philox4x32-10 algorithm of Salmon, Moraes, Dror and Shaw](https://www.thesalmons.org/john/random123/papers/random123sc11.pdf) and [Hörmann's Poisson transformed rejection method](https://research.wu.ac.at/ws/portalfiles/portal/18953249/document.pdf). The two Philox known-answer checks use numerical results from the [Random123 test vectors](https://github.com/DEShawResearch/random123/blob/main/tests/kat_vectors). No external generator source or binary is included.
+
+The [replay fixture](tests/fixtures/replay.json) is hand-calculated from the occurrence-rank and interpolation definitions. The binned example was also checked through [StackProcessing's corrected dispatch](https://github.com/sporring/stackProcessing/blob/b9f7a42b/src/StackProcessing.Core/StackChunk.fs#L2645). The .NET noise examples use independent evaluations of the counter, transform and integer rounding rules in the [specification](spec/operations/equalization-noise.md).

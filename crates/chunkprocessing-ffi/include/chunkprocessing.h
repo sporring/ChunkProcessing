@@ -739,6 +739,162 @@ int32_t cp_v1_cast_f64_i32(
     const double *src, uint64_t srcLength, int32_t *dst, uint64_t dstLength);
 int32_t cp_v1_cast_f64_f32(
     const double *src, uint64_t srcLength, float *dst, uint64_t dstLength);
+/* Ordered replay. B counts, B+1 cumulative prefixes, B exclusive ranks. */
+int32_t cp_v1_prepare_equalization(
+    const uint64_t *counts, uint64_t countsLength, uint64_t *prefix, uint64_t prefixLength,
+    uint64_t *rank, uint64_t rankLength);
+int32_t cp_v1_equalize_dense_u8(
+    const uint8_t *src, uint64_t srcLength, const uint64_t *counts, uint64_t countsLength,
+    const uint64_t *prefix, uint64_t prefixLength, uint64_t *rank, uint64_t rankLength,
+    uint8_t *dst, uint64_t dstLength);
+int32_t cp_v1_equalize_keys_u8(
+    const uint8_t *src, uint64_t srcLength, const uint8_t *keys, uint64_t keysLength,
+    const uint64_t *counts, uint64_t countsLength, const uint64_t *prefix, uint64_t prefixLength,
+    uint64_t *rank, uint64_t rankLength, uint8_t *dst, uint64_t dstLength);
+int32_t cp_v1_equalize_bins_u8(
+    const uint8_t *src, uint64_t srcLength, const double *leftEdges, uint64_t leftEdgesLength,
+    const uint64_t *counts, uint64_t countsLength, const uint64_t *prefix, uint64_t prefixLength,
+    uint64_t *rank, uint64_t rankLength, uint8_t *dst, uint64_t dstLength);
+int32_t cp_v1_add_normal_u8(
+    const uint8_t *src, uint64_t srcLength, double mean, double stddev, uint64_t seed,
+    uint64_t firstSample, uint8_t *dst, uint64_t dstLength);
+int32_t cp_v1_add_poisson_u8(
+    const uint8_t *src, uint64_t srcLength, double lambda, uint64_t seed, uint64_t firstSample,
+    uint8_t *dst, uint64_t dstLength);
+int32_t cp_v1_salt_and_pepper_u8(
+    const uint8_t *src, uint64_t srcLength, double probability, double pepper, double salt,
+    uint64_t seed, uint64_t firstSample, uint8_t *dst, uint64_t dstLength);
+int32_t cp_v1_equalize_dense_i8(
+    const int8_t *src, uint64_t srcLength, const uint64_t *counts, uint64_t countsLength,
+    const uint64_t *prefix, uint64_t prefixLength, uint64_t *rank, uint64_t rankLength,
+    int8_t *dst, uint64_t dstLength);
+int32_t cp_v1_equalize_keys_i8(
+    const int8_t *src, uint64_t srcLength, const int8_t *keys, uint64_t keysLength,
+    const uint64_t *counts, uint64_t countsLength, const uint64_t *prefix, uint64_t prefixLength,
+    uint64_t *rank, uint64_t rankLength, int8_t *dst, uint64_t dstLength);
+int32_t cp_v1_equalize_bins_i8(
+    const int8_t *src, uint64_t srcLength, const double *leftEdges, uint64_t leftEdgesLength,
+    const uint64_t *counts, uint64_t countsLength, const uint64_t *prefix, uint64_t prefixLength,
+    uint64_t *rank, uint64_t rankLength, int8_t *dst, uint64_t dstLength);
+int32_t cp_v1_add_normal_i8(
+    const int8_t *src, uint64_t srcLength, double mean, double stddev, uint64_t seed,
+    uint64_t firstSample, int8_t *dst, uint64_t dstLength);
+int32_t cp_v1_add_poisson_i8(
+    const int8_t *src, uint64_t srcLength, double lambda, uint64_t seed, uint64_t firstSample,
+    int8_t *dst, uint64_t dstLength);
+int32_t cp_v1_salt_and_pepper_i8(
+    const int8_t *src, uint64_t srcLength, double probability, double pepper, double salt,
+    uint64_t seed, uint64_t firstSample, int8_t *dst, uint64_t dstLength);
+int32_t cp_v1_equalize_dense_u16(
+    const uint16_t *src, uint64_t srcLength, const uint64_t *counts, uint64_t countsLength,
+    const uint64_t *prefix, uint64_t prefixLength, uint64_t *rank, uint64_t rankLength,
+    uint16_t *dst, uint64_t dstLength);
+int32_t cp_v1_equalize_keys_u16(
+    const uint16_t *src, uint64_t srcLength, const uint16_t *keys, uint64_t keysLength,
+    const uint64_t *counts, uint64_t countsLength, const uint64_t *prefix, uint64_t prefixLength,
+    uint64_t *rank, uint64_t rankLength, uint16_t *dst, uint64_t dstLength);
+int32_t cp_v1_equalize_bins_u16(
+    const uint16_t *src, uint64_t srcLength, const double *leftEdges, uint64_t leftEdgesLength,
+    const uint64_t *counts, uint64_t countsLength, const uint64_t *prefix, uint64_t prefixLength,
+    uint64_t *rank, uint64_t rankLength, uint16_t *dst, uint64_t dstLength);
+int32_t cp_v1_add_normal_u16(
+    const uint16_t *src, uint64_t srcLength, double mean, double stddev, uint64_t seed,
+    uint64_t firstSample, uint16_t *dst, uint64_t dstLength);
+int32_t cp_v1_add_poisson_u16(
+    const uint16_t *src, uint64_t srcLength, double lambda, uint64_t seed, uint64_t firstSample,
+    uint16_t *dst, uint64_t dstLength);
+int32_t cp_v1_salt_and_pepper_u16(
+    const uint16_t *src, uint64_t srcLength, double probability, double pepper, double salt,
+    uint64_t seed, uint64_t firstSample, uint16_t *dst, uint64_t dstLength);
+int32_t cp_v1_equalize_dense_i16(
+    const int16_t *src, uint64_t srcLength, const uint64_t *counts, uint64_t countsLength,
+    const uint64_t *prefix, uint64_t prefixLength, uint64_t *rank, uint64_t rankLength,
+    int16_t *dst, uint64_t dstLength);
+int32_t cp_v1_equalize_keys_i16(
+    const int16_t *src, uint64_t srcLength, const int16_t *keys, uint64_t keysLength,
+    const uint64_t *counts, uint64_t countsLength, const uint64_t *prefix, uint64_t prefixLength,
+    uint64_t *rank, uint64_t rankLength, int16_t *dst, uint64_t dstLength);
+int32_t cp_v1_equalize_bins_i16(
+    const int16_t *src, uint64_t srcLength, const double *leftEdges, uint64_t leftEdgesLength,
+    const uint64_t *counts, uint64_t countsLength, const uint64_t *prefix, uint64_t prefixLength,
+    uint64_t *rank, uint64_t rankLength, int16_t *dst, uint64_t dstLength);
+int32_t cp_v1_add_normal_i16(
+    const int16_t *src, uint64_t srcLength, double mean, double stddev, uint64_t seed,
+    uint64_t firstSample, int16_t *dst, uint64_t dstLength);
+int32_t cp_v1_add_poisson_i16(
+    const int16_t *src, uint64_t srcLength, double lambda, uint64_t seed, uint64_t firstSample,
+    int16_t *dst, uint64_t dstLength);
+int32_t cp_v1_salt_and_pepper_i16(
+    const int16_t *src, uint64_t srcLength, double probability, double pepper, double salt,
+    uint64_t seed, uint64_t firstSample, int16_t *dst, uint64_t dstLength);
+int32_t cp_v1_equalize_keys_u32(
+    const uint32_t *src, uint64_t srcLength, const uint32_t *keys, uint64_t keysLength,
+    const uint64_t *counts, uint64_t countsLength, const uint64_t *prefix, uint64_t prefixLength,
+    uint64_t *rank, uint64_t rankLength, uint32_t *dst, uint64_t dstLength);
+int32_t cp_v1_equalize_bins_u32(
+    const uint32_t *src, uint64_t srcLength, const double *leftEdges, uint64_t leftEdgesLength,
+    const uint64_t *counts, uint64_t countsLength, const uint64_t *prefix, uint64_t prefixLength,
+    uint64_t *rank, uint64_t rankLength, uint32_t *dst, uint64_t dstLength);
+int32_t cp_v1_add_normal_u32(
+    const uint32_t *src, uint64_t srcLength, double mean, double stddev, uint64_t seed,
+    uint64_t firstSample, uint32_t *dst, uint64_t dstLength);
+int32_t cp_v1_add_poisson_u32(
+    const uint32_t *src, uint64_t srcLength, double lambda, uint64_t seed, uint64_t firstSample,
+    uint32_t *dst, uint64_t dstLength);
+int32_t cp_v1_salt_and_pepper_u32(
+    const uint32_t *src, uint64_t srcLength, double probability, double pepper, double salt,
+    uint64_t seed, uint64_t firstSample, uint32_t *dst, uint64_t dstLength);
+int32_t cp_v1_equalize_keys_i32(
+    const int32_t *src, uint64_t srcLength, const int32_t *keys, uint64_t keysLength,
+    const uint64_t *counts, uint64_t countsLength, const uint64_t *prefix, uint64_t prefixLength,
+    uint64_t *rank, uint64_t rankLength, int32_t *dst, uint64_t dstLength);
+int32_t cp_v1_equalize_bins_i32(
+    const int32_t *src, uint64_t srcLength, const double *leftEdges, uint64_t leftEdgesLength,
+    const uint64_t *counts, uint64_t countsLength, const uint64_t *prefix, uint64_t prefixLength,
+    uint64_t *rank, uint64_t rankLength, int32_t *dst, uint64_t dstLength);
+int32_t cp_v1_add_normal_i32(
+    const int32_t *src, uint64_t srcLength, double mean, double stddev, uint64_t seed,
+    uint64_t firstSample, int32_t *dst, uint64_t dstLength);
+int32_t cp_v1_add_poisson_i32(
+    const int32_t *src, uint64_t srcLength, double lambda, uint64_t seed, uint64_t firstSample,
+    int32_t *dst, uint64_t dstLength);
+int32_t cp_v1_salt_and_pepper_i32(
+    const int32_t *src, uint64_t srcLength, double probability, double pepper, double salt,
+    uint64_t seed, uint64_t firstSample, int32_t *dst, uint64_t dstLength);
+int32_t cp_v1_equalize_keys_f32(
+    const float *src, uint64_t srcLength, const float *keys, uint64_t keysLength,
+    const uint64_t *counts, uint64_t countsLength, const uint64_t *prefix, uint64_t prefixLength,
+    uint64_t *rank, uint64_t rankLength, float *dst, uint64_t dstLength);
+int32_t cp_v1_equalize_bins_f32(
+    const float *src, uint64_t srcLength, const double *leftEdges, uint64_t leftEdgesLength,
+    const uint64_t *counts, uint64_t countsLength, const uint64_t *prefix, uint64_t prefixLength,
+    uint64_t *rank, uint64_t rankLength, float *dst, uint64_t dstLength);
+int32_t cp_v1_add_normal_f32(
+    const float *src, uint64_t srcLength, double mean, double stddev, uint64_t seed,
+    uint64_t firstSample, float *dst, uint64_t dstLength);
+int32_t cp_v1_add_poisson_f32(
+    const float *src, uint64_t srcLength, double lambda, uint64_t seed, uint64_t firstSample,
+    float *dst, uint64_t dstLength);
+int32_t cp_v1_salt_and_pepper_f32(
+    const float *src, uint64_t srcLength, double probability, double pepper, double salt,
+    uint64_t seed, uint64_t firstSample, float *dst, uint64_t dstLength);
+int32_t cp_v1_equalize_keys_f64(
+    const double *src, uint64_t srcLength, const double *keys, uint64_t keysLength,
+    const uint64_t *counts, uint64_t countsLength, const uint64_t *prefix, uint64_t prefixLength,
+    uint64_t *rank, uint64_t rankLength, double *dst, uint64_t dstLength);
+int32_t cp_v1_equalize_bins_f64(
+    const double *src, uint64_t srcLength, const double *leftEdges, uint64_t leftEdgesLength,
+    const uint64_t *counts, uint64_t countsLength, const uint64_t *prefix, uint64_t prefixLength,
+    uint64_t *rank, uint64_t rankLength, double *dst, uint64_t dstLength);
+int32_t cp_v1_add_normal_f64(
+    const double *src, uint64_t srcLength, double mean, double stddev, uint64_t seed,
+    uint64_t firstSample, double *dst, uint64_t dstLength);
+int32_t cp_v1_add_poisson_f64(
+    const double *src, uint64_t srcLength, double lambda, uint64_t seed, uint64_t firstSample,
+    double *dst, uint64_t dstLength);
+int32_t cp_v1_salt_and_pepper_f64(
+    const double *src, uint64_t srcLength, double probability, double pepper, double salt,
+    uint64_t seed, uint64_t firstSample, double *dst, uint64_t dstLength);
 /* End typed spans. */
 #ifdef __cplusplus
 }

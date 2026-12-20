@@ -140,7 +140,7 @@ impl Statistics {
     }
 }
 
-mod sealed {
+pub(crate) mod sealed {
     pub trait Sample: Copy + Into<i32> {
         const MINIMUM: i32;
         const BINS: usize;
@@ -351,8 +351,7 @@ pub struct Equalizer<'a> {
     counts: &'a [u64],
     prefix: Vec<u64>,
     rank: Vec<u64>,
-    low: f64,
-    scale: f64,
+    domain: [f64; 2],
 }
 impl<'a> Equalizer<'a> {
     pub fn new(counts: &'a [u64], [low, high]: [f64; 2]) -> Result<Self> {
@@ -362,56 +361,38 @@ impl<'a> Equalizer<'a> {
         if low >= high || !(high - low).is_finite() {
             return Err(ImageError::Kernel);
         }
-        let mut prefix = crate::filled(counts.len(), 0)?;
-        let mut total = 0u64;
-        for (&c, base) in counts.iter().zip(&mut prefix) {
-            *base = total;
-            total = total.checked_add(c).ok_or(ImageError::Overflow)?;
-        }
-        if total == 0 {
-            return Err(ImageError::Extent);
-        }
+        let mut prefix = crate::filled(counts.len() + 1, 0)?;
+        let mut rank = crate::filled(counts.len(), 0)?;
+        crate::equalization::prepare_equalization(counts, &mut prefix, &mut rank)?;
         Ok(Self {
             counts,
             prefix,
-            rank: crate::filled(counts.len(), 0)?,
-            low,
-            scale: (high - low) / total as f64,
+            rank,
+            domain: [low, high],
         })
     }
     pub fn reset(&mut self) {
         self.rank.fill(0)
     }
     pub fn apply_u8(&mut self, src: &[u8], dst: &mut [u8]) -> Result<()> {
-        self.apply(src, dst, 256, |x| x as u8)
+        crate::equalization::apply_dense(
+            src,
+            self.counts,
+            &self.prefix,
+            &mut self.rank,
+            self.domain,
+            dst,
+        )
     }
     pub fn apply_u16(&mut self, src: &[u16], dst: &mut [u16]) -> Result<()> {
-        self.apply(src, dst, 65536, |x| x as u16)
-    }
-    fn apply<T: Copy + Into<usize>>(
-        &mut self,
-        src: &[T],
-        dst: &mut [T],
-        bins: usize,
-        convert: impl Fn(f32) -> T,
-    ) -> Result<()> {
-        if self.counts.len() != bins || src.len() != dst.len() {
-            return Err(ImageError::Buffer);
-        }
-        for (&sample, d) in src.iter().zip(dst) {
-            let i = sample.into();
-            let c = self.counts[i];
-            let j = self.rank[i];
-            let sub = if c == 0 {
-                0.
-            } else {
-                self.rank[i] = if j + 1 == c { 0 } else { j + 1 };
-                j as f64 + 0.5
-            };
-            let value = (self.low + (self.prefix[i] as f64 + sub) * self.scale) as f32;
-            *d = convert(value.round_ties_even());
-        }
-        Ok(())
+        crate::equalization::apply_dense(
+            src,
+            self.counts,
+            &self.prefix,
+            &mut self.rank,
+            self.domain,
+            dst,
+        )
     }
 }
 

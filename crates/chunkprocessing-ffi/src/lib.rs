@@ -337,6 +337,9 @@ pub use pointwise::*;
 mod reductions;
 pub use reductions::*;
 
+mod replay;
+pub use replay::*;
+
 mod median;
 pub use median::*;
 

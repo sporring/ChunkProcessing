@@ -1,0 +1,211 @@
+//! Ordered second sweep over caller-owned histogram state.
+use crate::{reductions::sealed::Sample, region::Result, ImageError, Scalar};
+
+fn dimensions(counts: &[u64], prefix: &[u64], rank: &[u64]) -> Result<()> {
+    if counts.is_empty() || prefix.len() != counts.len() + 1 || rank.len() != counts.len() {
+        return Err(ImageError::Buffer);
+    }
+    Ok(())
+}
+
+pub fn prepare_equalization(counts: &[u64], prefix: &mut [u64], rank: &mut [u64]) -> Result<()> {
+    dimensions(counts, prefix, rank)?;
+    // Check the whole sum before initializing either caller-owned buffer.
+    let total = counts
+        .iter()
+        .try_fold(0u64, |sum, &c| sum.checked_add(c))
+        .ok_or(ImageError::Overflow)?;
+    if total == 0 {
+        return Err(ImageError::Extent);
+    }
+    prefix[0] = 0;
+    for (i, &c) in counts.iter().enumerate() {
+        prefix[i + 1] = prefix[i] + c;
+    }
+    rank.fill(0);
+    Ok(())
+}
+
+fn validate(counts: &[u64], prefix: &[u64], rank: &[u64]) -> Result<()> {
+    dimensions(counts, prefix, rank)?;
+    if prefix[0] != 0 || prefix[counts.len()] == 0 {
+        return Err(ImageError::Kernel);
+    }
+    // CPU tuning: independent checks let the compiler vectorize large domains.
+    // Reject descending prefixes separately so a wrapped sum cannot pass.
+    let mut invalid = false;
+    for (i, (&c, &j)) in counts.iter().zip(rank).enumerate() {
+        let (start, end) = (prefix[i], prefix[i + 1]);
+        invalid |= (end < start) | (end.wrapping_sub(start) != c) | ((j != 0) & (j >= c));
+    }
+    if invalid {
+        return Err(ImageError::Kernel);
+    }
+    Ok(())
+}
+
+struct Mapping<'a> {
+    counts: &'a [u64],
+    prefix: &'a [u64],
+    rank: &'a mut [u64],
+    low: f64,
+    high: f64,
+    scale: f64,
+}
+impl<'a> Mapping<'a> {
+    fn new(
+        counts: &'a [u64],
+        prefix: &'a [u64],
+        rank: &'a mut [u64],
+        [low, high]: [f64; 2],
+    ) -> Self {
+        Self {
+            counts,
+            prefix,
+            rank,
+            low,
+            high,
+            scale: (high - low) / prefix[counts.len()] as f64,
+        }
+    }
+    fn value(&self, mass: f64) -> f64 {
+        // CPU numerics: one f64 FMA, no intermediate Float32 rounding.
+        mass.mul_add(self.scale, self.low)
+            .clamp(self.low, self.high)
+    }
+    fn next(&mut self, i: usize) -> f64 {
+        let c = self.counts[i];
+        let j = self.rank[i];
+        let mut mass = self.prefix[i] as f64;
+        if c != 0 {
+            self.rank[i] = if j + 1 == c { 0 } else { j + 1 };
+            mass = (self.prefix[i] + j) as f64 + 0.5;
+        }
+        self.value(mass)
+    }
+    fn midpoint(&self, i: usize) -> f64 {
+        self.value(self.prefix[i] as f64 + 0.5 * self.counts[i] as f64)
+    }
+    fn sparse<T: Scalar>(&mut self, keys: &[T], x: f64) -> f64 {
+        let right = keys.partition_point(|&k| k.into() < x);
+        if right == keys.len() {
+            return self.midpoint(right - 1);
+        }
+        let hi = keys[right].into();
+        if hi == x {
+            return self.next(right);
+        }
+        if right == 0 {
+            return self.midpoint(0);
+        }
+        let lo = keys[right - 1].into();
+        let a = self.midpoint(right - 1);
+        let b = self.midpoint(right);
+        ((x - lo) / (hi - lo)).mul_add(b - a, a).clamp(a, b)
+    }
+}
+
+pub fn equalize_dense_into<T: Scalar + Sample>(
+    src: &[T],
+    counts: &[u64],
+    prefix: &[u64],
+    rank: &mut [u64],
+    dst: &mut [T],
+) -> Result<()> {
+    validate(counts, prefix, rank)?;
+    apply_dense(
+        src,
+        counts,
+        prefix,
+        rank,
+        [T::LOW.into(), T::HIGH.into()],
+        dst,
+    )
+}
+
+// The owned Equalizer validates once at creation and keeps its state private.
+pub(crate) fn apply_dense<T: Scalar + Sample>(
+    src: &[T],
+    counts: &[u64],
+    prefix: &[u64],
+    rank: &mut [u64],
+    domain: [f64; 2],
+    dst: &mut [T],
+) -> Result<()> {
+    if counts.len() != T::BINS || src.len() != dst.len() {
+        return Err(ImageError::Buffer);
+    }
+    let mut m = Mapping::new(counts, prefix, rank, domain);
+    for (&x, d) in src.iter().zip(dst) {
+        let v: i32 = x.into();
+        *d = T::nearest(m.next((v - T::MINIMUM) as usize));
+    }
+    Ok(())
+}
+
+fn domain<K: Scalar>(keys: &[K], bins: usize) -> Result<[f64; 2]> {
+    if keys.len() != bins || bins == 0 {
+        return Err(ImageError::Buffer);
+    }
+    let lo = keys[0].into();
+    let mut hi = lo;
+    for &x in &keys[1..] {
+        let v = x.into();
+        if !v.is_finite() || v <= hi {
+            return Err(ImageError::Kernel);
+        }
+        hi = v;
+    }
+    if !(hi - lo).is_finite() {
+        return Err(ImageError::Kernel);
+    }
+    Ok([lo, hi])
+}
+
+pub fn equalize_keys_into<T: Scalar>(
+    src: &[T],
+    keys: &[T],
+    counts: &[u64],
+    prefix: &[u64],
+    rank: &mut [u64],
+    dst: &mut [T],
+) -> Result<()> {
+    if src.len() != dst.len() {
+        return Err(ImageError::Buffer);
+    }
+    validate(counts, prefix, rank)?;
+    let mut m = Mapping::new(counts, prefix, rank, domain(keys, counts.len())?);
+    for (&sample, d) in src.iter().zip(dst) {
+        let x = sample.into();
+        *d = if x.is_finite() {
+            T::nearest(m.sparse(keys, x))
+        } else {
+            sample
+        };
+    }
+    Ok(())
+}
+
+pub fn equalize_bins_into<T: Scalar>(
+    src: &[T],
+    edges: &[f64],
+    counts: &[u64],
+    prefix: &[u64],
+    rank: &mut [u64],
+    dst: &mut [T],
+) -> Result<()> {
+    if src.len() != dst.len() {
+        return Err(ImageError::Buffer);
+    }
+    validate(counts, prefix, rank)?;
+    let mut m = Mapping::new(counts, prefix, rank, domain(edges, counts.len())?);
+    for (&sample, d) in src.iter().zip(dst) {
+        let x = sample.into();
+        *d = if x.is_finite() {
+            T::nearest(m.next(edges[1..].partition_point(|&e| e <= x)))
+        } else {
+            sample
+        };
+    }
+    Ok(())
+}

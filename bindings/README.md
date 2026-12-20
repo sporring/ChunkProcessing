@@ -40,6 +40,10 @@ See the [plane and slab contract](../spec/operations/stack-planes.md), [F# calls
 
 [Native](dotnet/TypedSpans.g.cs) exposes StatisticsOf, AccumulateProjection, AccumulateBinnedInto and StretchInto on all eight numeric types. CastInto covers all 56 distinct pairs. Reuse a single UInt64 counts span per worker and discard the partial after overflow. StretchInto uses Float32 working precision and handles reversed output ranges in one pass. See the [contract and F# example](../spec/operations/typed-spans.md), [matrix tests](dotnet/typed.fsx) and [one-worker measurements](../benchmarks/TYPED.md).
 
+## Ordered replay and noise
+
+The [replay methods](dotnet/Replay.g.cs) use flat spans. Prepare once, then call EqualizeDenseInto, EqualizeKeysInto or EqualizeBinsInto for each consecutive part of the second sweep. Keep counts, original coordinates and prefixes immutable. Give each enumeration fresh ranks. The host can issue AddNormalInto, AddPoissonInto and SaltAndPepperInto in any order with matching absolute sample positions. See the [contract](../spec/operations/equalization-noise.md), [F# tests](dotnet/replay.fsx) and [measurements](../benchmarks/REPLAY.md).
+
 ## Typed dense arrays
 
 Use the [seven dense operations](../spec/scalar-types.md) with any of the eight numeric image types. The [.NET overloads](dotnet/Volumes.g.cs) pin only the supplied spans during each synchronous call. The [F# probe](dotnet/scalar.fsx) shows how to pass typed arrays and pooled storage. Use the existing plane calls for separately owned inputs. The dense correlation on UInt16 has a different accumulator from the StackProcessing plane profile.
@@ -95,7 +99,7 @@ dotnet fsi --lib:"$host" --exec reference/stackprocessing/check.fsx
 cp "$CHUNKPROCESSING_LIB" "$managed/"
 dotnet fsi --reference:"$managed/ChunkProcessing.dll" --exec bindings/dotnet/spatial.fsx
 dotnet fsi --reference:"$managed/ChunkProcessing.dll" --exec bindings/dotnet/logic.fsx
-for script in axis pointwise reductions typed median gaussian scalar planes kernels; do
+for script in axis pointwise reductions typed replay median gaussian scalar planes kernels; do
   dotnet fsi --reference:"$managed/ChunkProcessing.dll" --exec "bindings/dotnet/$script.fsx" || exit 1
 done
 dotnet fsi --lib:../stackProcessing/src/Chunk --reference:"$managed/ChunkProcessing.dll" --exec bindings/dotnet/stream.fsx

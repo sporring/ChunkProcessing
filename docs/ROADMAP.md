@@ -17,7 +17,7 @@ Both reports used ChunkProcessing `639aeeb`. The later [threshold](../benchmarks
 
 ## StackProcessing binding checkpoint
 
-The [request review](BINDING_REVIEW.md) tracks StackProcessing `37b8a8a7`. The plane and slab calls are integrated there. New [typed reductions, casts and stretch](../spec/operations/typed-spans.md) are ready for consumer testing. Check [one-worker baseline measurements](../benchmarks/TYPED.md) against end-to-end throughput, allocations and actual pool capacity under the host scheduler. Next specify ordered equalization and partition-independent noise. Keep FFT migration on hold.
+StackProcessing `b9f7a42b` integrates the typed-span calls and distinguishes sparse keys from explicitly binned histograms. [Ordered equalization and seeded noise](../spec/operations/equalization-noise.md) are ready for consumer testing. Follow the [binding review](BINDING_REVIEW.md) for replay lifetimes, logical sample offsets and [span size measurements](../benchmarks/REPLAY.md). Test repeated enumeration, cancellation and whole-pipeline throughput under the host scheduler. FFT migration remains on hold.
 
 ## Follow-up verification and next integration steps
 

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<linker>
+  <assembly fullname="Bindings">
+    <resource name="FSharpSignatureData.Bindings" action="remove"></resource>
+    <resource name="FSharpSignatureCompressedData.Bindings" action="remove"></resource>
+    <resource name="FSharpSignatureDataB.Bindings" action="remove"></resource>
+    <resource name="FSharpSignatureCompressedDataB.Bindings" action="remove"></resource>
+    <resource name="FSharpOptimizationData.Bindings" action="remove"></resource>
+    <resource name="FSharpOptimizationCompressedData.Bindings" action="remove"></resource>
+    <resource name="FSharpOptimizationDataB.Bindings" action="remove"></resource>
+    <resource name="FSharpOptimizationCompressedDataB.Bindings" action="remove"></resource>
+    <resource name="FSharpOptimizationInfo.Bindings" action="remove"></resource>
+    <resource name="FSharpSignatureInfo.Bindings" action="remove"></resource>
+  </assembly>
+</linker>

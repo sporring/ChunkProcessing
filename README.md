@@ -20,6 +20,8 @@ The [additional CPU interfaces](spec/operations/cpu-extension.md) cover packed R
 
 The [typed span operations](spec/operations/typed-spans.md) provide statistics, projections, accumulating left-edge histograms, saturating casts and fused intensity stretch across eight types. See the [single-worker measurements](benchmarks/TYPED.md) for timing and allocation costs.
 
+The [equalization and noise operations](spec/operations/equalization-noise.md) support ordered histogram replay, sparse interpolation and noise generated from a seed and logical sample positions. See the [replay benchmarks](benchmarks/REPLAY.md) for per-call costs and guidance on span size.
+
 The [StackProcessing binding review](docs/BINDING_REVIEW.md) covers the .NET axis passes, pointwise operations and ordered reductions. The [axis comparison](benchmarks/AXIS.md) shows where rounding affects the choice of kernel. The [design for writable windows](DESIGN.md#destinations-and-callable-passes) describes how to extend support to independently owned output chunks.
 
 The [3D median](spec/operations/median.md) uses caller-owned scratch and borrowed rows. The [median benchmarks](benchmarks/MEDIAN.md) compare dense and slab inputs and measure .NET plane calls against StackProcessing C++.

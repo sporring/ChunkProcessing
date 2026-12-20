@@ -326,3 +326,25 @@ fn large_plane_windows_use_only_caller_storage() {
     }
     assert_eq!(COUNT.with(Cell::get), before);
 }
+
+#[test]
+fn replay_and_counter_noise_use_only_caller_storage() {
+    use chunkprocessing::{equalization::*, noise::*};
+    let (mut p, mut r) = ([0; 257], [0; 256]);
+    let counts = [1; 256];
+    let x = std::hint::black_box([2u8; 123]);
+    let mut y = [0; 123];
+    let keys = std::array::from_fn::<_, 256, _>(|i| i as u8);
+    let edges = keys.map(f64::from);
+    let before = COUNT.with(Cell::get);
+    prepare_equalization(&counts, &mut p, &mut r).unwrap();
+    equalize_dense_into(&x, &counts, &p, &mut r, &mut y).unwrap();
+    equalize_keys_into(&x, &keys, &counts, &p, &mut r, &mut y).unwrap();
+    equalize_bins_into(&x, &edges, &counts, &p, &mut r, &mut y).unwrap();
+    add_normal_into(&x, 0., 1., 45, 0, &mut y).unwrap();
+    add_poisson_into(&x, 2., 45, 0, &mut y).unwrap();
+    add_poisson_into(&x, 500., 45, 0, &mut y).unwrap();
+    salt_and_pepper_into(&x, 0.5, 0., 10., 45, 0, &mut y).unwrap();
+    std::hint::black_box(&y);
+    assert_eq!(COUNT.with(Cell::get), before);
+}
