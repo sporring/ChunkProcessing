@@ -12,6 +12,14 @@ The [design](DESIGN.md) describes the intended library. The [Rust window API](sp
 
 The [Python volume interface](spec/python.md) and [.NET span overloads](bindings/README.md) support threshold, minimum, maximum, median, resize, Gaussian and correlation on [eight scalar types](spec/scalar-types.md). Use signed or unsigned 8-, 16- or 32-bit integers, Float32 or Float64. NumPy Boolean images also support threshold, extrema, median and nearest resize. The adapters share a single Rust library and write directly into caller-owned outputs.
 
+The [whole-volume spatial operations](spec/operations/dense-spatial.md)
+cover 6/18/26-connected labels, bounding boxes, exact Euclidean distance,
+nearest and linear zoom, coordinate sampling and rotation. Python filters
+accept selected axes and can write one Gaussian first partial directly.
+Gaussian smoothing can preserve fractional results
+from UInt8 or UInt16 directly in Float32 or Float64. See the
+[SciPy comparisons and workspace bounds](benchmarks/SPATIAL.md).
+
 Python also exposes [dense derivative and rectangle kernels](spec/operations/array-analysis.md).
 Large rectangular extrema and grayscale morphology use line scratch.
 Structure tensors default to shared Gaussian smoothing with fourth-order

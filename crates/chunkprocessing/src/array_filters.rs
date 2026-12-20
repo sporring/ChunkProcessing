@@ -2,7 +2,10 @@
 use crate::{filters::MedianSample, region::Result, ImageError, Scalar};
 
 mod smoothing;
-pub use smoothing::{gaussian_into, sobel_magnitude_into, sobel_saturating_into, SobelSample};
+pub use smoothing::{
+    gaussian_into, gaussian_lines_into, gaussian_partial_into, sobel_magnitude_into,
+    sobel_saturating_into, SobelSample,
+};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Mode {

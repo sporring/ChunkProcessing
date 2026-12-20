@@ -11,6 +11,89 @@ pub fn gaussian_into<T: Scalar>(
     mode: Mode,
     cval: f64,
 ) -> Result<()> {
+    gaussian_passes(shape, src, dst, work, plan, mode, (cval, None))
+}
+
+/// One sampled first partial with smoothing on the other active axes.
+/// Consume the plan to reuse its tap storage for the odd weights.
+pub fn gaussian_partial_into<T: AnalysisSample>(
+    shape: [usize; 3],
+    src: &[T],
+    dst: &mut [T],
+    work: &mut [T],
+    mut plan: Gaussian,
+    mode: Mode,
+    (axis, sigma): (usize, f64),
+) -> Result<()> {
+    if !matches!(mode, Mode::Reflect | Mode::Nearest)
+        || axis >= 3
+        || !sigma.is_finite()
+        || sigma < 0.
+    {
+        return Err(ImageError::Kernel);
+    }
+    let k = &mut plan.weights[axis];
+    if k.is_empty() != (sigma == 0.) {
+        return Err(ImageError::Kernel);
+    }
+    let r = k.len() / 2;
+    for (i, v) in k[..r].iter_mut().enumerate() {
+        *v = *v * (r - i) as f64 / (sigma * sigma);
+        if !v.is_finite() {
+            return Err(ImageError::Kernel);
+        }
+    }
+    gaussian_passes(shape, src, dst, work, &plan, mode, (0., Some(axis)))
+}
+
+// CPU numerics: positive slope gives a positive result, farthest pair first.
+// Both modes supplied here always resolve a physical index.
+pub(super) fn odd_x<T: Scalar>(weights: &[f64], mode: Mode, line: &[T], out: &mut [T]) {
+    for (x, v) in out.iter_mut().enumerate() {
+        let mut sum = 0.;
+        let get = |d| line[mode.shift(x, d, line.len()).unwrap()].into();
+        for (i, &wt) in weights.iter().enumerate() {
+            let d = (weights.len() - i) as i64;
+            sum = wt.mul_add(get(d) - get(-d), sum);
+        }
+        *v = T::truncate(sum);
+    }
+}
+
+pub(super) fn odd_columns<T: Scalar>(
+    weights: &[f64],
+    mode: Mode,
+    src: &[T],
+    pos: usize,
+    out: &mut [T],
+) {
+    let stride = out.len();
+    let len = src.len() / stride;
+    for (block, chunk) in out.chunks_mut(64).enumerate() {
+        let mut sums = [0.; 64];
+        let offset = |d| mode.shift(pos, d, len).unwrap() * stride + 64 * block;
+        for (i, &wt) in weights.iter().enumerate() {
+            let d = (weights.len() - i) as i64;
+            let (lo, hi) = (offset(-d), offset(d));
+            for (j, sum) in sums[..chunk.len()].iter_mut().enumerate() {
+                *sum = wt.mul_add(src[hi + j].into() - src[lo + j].into(), *sum);
+            }
+        }
+        for (v, sum) in chunk.iter_mut().zip(sums) {
+            *v = T::truncate(sum);
+        }
+    }
+}
+
+fn gaussian_passes<T: Scalar>(
+    shape: [usize; 3],
+    src: &[T],
+    dst: &mut [T],
+    work: &mut [T],
+    plan: &Gaussian,
+    mode: Mode,
+    (cval, derivative): (f64, Option<usize>),
+) -> Result<()> {
     let n = elements(shape)?;
     if src.len() != n || dst.len() != n {
         return Err(ImageError::Buffer);
@@ -19,7 +102,7 @@ pub fn gaussian_into<T: Scalar>(
         return Err(ImageError::Kernel);
     }
     let dims = shape.map(|v| v as u64);
-    if mode == Mode::Reflect {
+    if mode == Mode::Reflect && derivative.is_none() {
         return plan.apply_into(
             Window::whole(src, dims)?,
             ImageViewMut::new(dst, dims)?,
@@ -32,34 +115,46 @@ pub fn gaussian_into<T: Scalar>(
     let w = shape[2];
     let area = shape[1] * shape[2];
     let [z, y, x] = &plan.weights;
+    let column = |axis: usize, src: &[T], pos: usize, out: &mut [T]| {
+        let k = &plan.weights[axis];
+        if derivative == Some(axis) {
+            odd_columns(&k[..k.len() / 2], mode, src, pos, out);
+        } else {
+            columns(k, mode, cval, src, pos, out);
+        }
+    };
     for (p, out) in dst.chunks_exact_mut(area).enumerate() {
         let mut plane = &src[p * area..(p + 1) * area];
         let mut scratch = &mut *work;
         if !z.is_empty() {
             if y.is_empty() && x.is_empty() {
-                columns(z, mode, cval, src, p, out);
+                column(0, src, p, out);
                 continue;
             }
             let (tmp, next) = scratch.split_at_mut(area);
-            columns(z, mode, cval, src, p, tmp);
+            column(0, src, p, tmp);
             plane = tmp;
             scratch = next;
         }
         if !y.is_empty() {
             if x.is_empty() {
                 for (i, row) in out.chunks_exact_mut(w).enumerate() {
-                    columns(y, mode, cval, plane, i, row);
+                    column(1, plane, i, row);
                 }
                 continue;
             }
             for (i, row) in scratch.chunks_exact_mut(w).enumerate() {
-                columns(y, mode, cval, plane, i, row);
+                column(1, plane, i, row);
             }
             plane = scratch;
         }
         if !x.is_empty() {
             for (line, row) in plane.chunks_exact(w).zip(out.chunks_exact_mut(w)) {
-                smooth_x(x, mode, cval, line, row);
+                if derivative == Some(2) {
+                    odd_x(&x[..x.len() / 2], mode, line, row);
+                } else {
+                    smooth_x(x, mode, cval, line, row);
+                }
             }
         } else {
             out.copy_from_slice(plane);
@@ -85,24 +180,32 @@ pub(super) fn smooth_x<T: Scalar>(k: &[f64], mode: Mode, cval: f64, src: &[T], o
         },
     );
     for x in (0..left).chain(right..n) {
-        let mut sum = k[r].mul_add(src[x].into(), 0.);
-        for (i, &wt) in k[..r].iter().enumerate() {
-            let delta = (r - i) as i64;
-            let get = |shift| mode.shift(x, shift, n).map_or(cval, |q| src[q].into());
-            sum = wt.mul_add(get(-delta) + get(delta), sum);
-        }
-        out[x] = T::truncate(sum);
+        out[x] = smooth_edge(k, mode, cval, src, x);
     }
 }
 
+fn smooth_edge<T: Scalar>(k: &[f64], mode: Mode, cval: f64, src: &[T], x: usize) -> T {
+    let r = k.len() / 2;
+    let mut sum = k[r].mul_add(src[x].into(), 0.);
+    let get = |shift| {
+        mode.shift(x, shift, src.len())
+            .map_or(cval, |q| src[q].into())
+    };
+    for (i, &wt) in k[..r].iter().enumerate() {
+        let d = (r - i) as i64;
+        sum = wt.mul_add(get(-d) + get(d), sum);
+    }
+    T::truncate(sum)
+}
+
 // One Z plane or Y row. Resolve missing constant spans outside the interior loop.
-pub(super) fn columns<T: Scalar>(
+pub(super) fn columns<T: Scalar, U: Scalar>(
     k: &[f64],
     mode: Mode,
     cval: f64,
     src: &[T],
     pos: usize,
-    out: &mut [T],
+    out: &mut [U],
 ) {
     const BLOCK: usize = 64;
     let r = k.len() / 2;
@@ -137,7 +240,7 @@ pub(super) fn columns<T: Scalar>(
             }
         }
         for (v, &sum) in chunk.iter_mut().zip(sums.iter()) {
-            *v = T::truncate(sum);
+            *v = U::truncate(sum);
         }
     }
 }
@@ -272,6 +375,99 @@ fn sobel<T: SobelSample>(
                 let c = across(&|y| across(&|z| dx(z, y)));
                 T::magnitude(a, b, c)
             };
+        }
+    }
+    Ok(())
+}
+
+/// Arbitrary pass order and per-axis modes. Borrow the original input on the first
+/// pass. Preserve one input line before replacing it on later passes.
+pub fn gaussian_lines_into<T: Scalar, U: Scalar + From<T>>(
+    shape: [usize; 3],
+    src: &[T],
+    dst: &mut [U],
+    work: &mut [U],
+    plan: &Gaussian,
+    passes: [(usize, Mode); 3],
+    cval: f64,
+) -> Result<()> {
+    let n = elements(shape)?;
+    if src.len() != n || dst.len() != n {
+        return Err(ImageError::Buffer);
+    }
+    if plan.mode != GaussianMode::ZyxReflect || !cval.is_finite() {
+        return Err(ImageError::Kernel);
+    }
+    let mut axes = passes.map(|p| p.0);
+    axes.sort_unstable();
+    if axes != [0, 1, 2] {
+        return Err(ImageError::Axis);
+    }
+    if work.len() < *shape.iter().max().unwrap() {
+        return Err(ImageError::Workspace);
+    }
+    let mut first = true;
+    for (axis, mode) in passes {
+        let k = &plan.weights[axis];
+        if k.is_empty() {
+            continue;
+        }
+        let r = k.len() / 2;
+        let length = shape[axis];
+        let stride = shape[axis + 1..].iter().product::<usize>();
+        let line = &mut work[..length];
+        // CPU tuning: contiguous blocks for the first strided pass, directly
+        // from the original scalar type. Later passes must read before replacing.
+        if first && stride > 1 {
+            let group = length * stride;
+            for (input, output) in src.chunks_exact(group).zip(dst.chunks_exact_mut(group)) {
+                for (pos, row) in output.chunks_exact_mut(stride).enumerate() {
+                    columns(k, mode, cval, input, pos, row);
+                }
+            }
+        } else {
+            for base in (0..n).step_by(length * stride) {
+                for j in base..base + stride {
+                    if first {
+                        for (v, &s) in line.iter_mut().zip(&src[j..j + length]) {
+                            *v = U::from(s);
+                        }
+                    } else {
+                        for (i, v) in line.iter_mut().enumerate() {
+                            *v = dst[j + i * stride];
+                        }
+                    }
+                    if stride == 1 {
+                        smooth_x(k, mode, cval, line, &mut dst[j..j + length]);
+                        continue;
+                    }
+                    // CPU numerics: match smooth_x, including farthest pair first.
+                    let left = r.min(length);
+                    let right = length.saturating_sub(r).max(left);
+                    for i in (0..left).chain(right..length) {
+                        dst[j + i * stride] = smooth_edge(k, mode, cval, line, i);
+                    }
+                    let mut block = [U::default(); 64];
+                    for i in (left..right).step_by(block.len()) {
+                        let chunk = &mut block[..(right - i).min(64)];
+                        crate::gaussian::reflect_forward(
+                            k,
+                            chunk,
+                            |x| &line[i + x..],
+                            |d, x| (&line[i + x - d..], &line[i + x + d..]),
+                        );
+                        for (t, &v) in chunk.iter().enumerate() {
+                            dst[j + (i + t) * stride] = v;
+                        }
+                    }
+                }
+            }
+        }
+        first = false;
+    }
+    if first {
+        for (d, &v) in dst.iter_mut().zip(src) {
+            *d = U::from(v);
         }
     }
     Ok(())

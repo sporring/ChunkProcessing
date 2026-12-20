@@ -1,0 +1,172 @@
+use chunkprocessing::{
+    geometry::Interpolation,
+    objects::{boxes_into, edt_into, label_into},
+    sampling::{resample_into, Exterior, Mapping, Options},
+    ImageError, ImageView, Shape, Window,
+};
+
+#[test]
+fn face_edge_corner_across_independent_planes() {
+    let a = [1u16, 0, 0, 0, 1, 0, 0, 0, 0];
+    let b = [0u16, 0, 0, 0, 0, 0, 0, 0, 1];
+    let planes = [
+        ImageView::new(&a, [1, 3, 3]).unwrap(),
+        ImageView::new(&b, [1, 3, 3])
+            .unwrap()
+            .at([1, 0, 0])
+            .unwrap(),
+    ];
+    let window = Window::slabs(Shape::new([2, 3, 3]).unwrap(), 0, &planes).unwrap();
+    let mut ids = [99usize; 18];
+    let mut work = [99usize; 11];
+    for (k, expected) in [(1, [1, 2, 3]), (2, [1, 1, 2]), (3, [1, 1, 1])] {
+        let n = label_into(window, k, &mut ids, &mut work[..10]).unwrap();
+        assert_eq!(n, expected[2]);
+        assert_eq!([ids[0], ids[4], ids[17]], expected);
+        assert_eq!(ids.iter().filter(|&&id| id != 0).count(), 3);
+        assert_eq!(work[10], 99);
+    }
+    let before = ids;
+    assert_eq!(
+        label_into(window, 1, &mut ids, &mut work[..9]),
+        Err(ImageError::Workspace)
+    );
+    assert_eq!(ids, before);
+}
+
+#[test]
+fn compact_labels_and_sparse_boxes() {
+    let f: serde_json::Value =
+        serde_json::from_str(include_str!("../../../tests/fixtures/label-bridge.json")).unwrap();
+    let input: Vec<u8> = serde_json::from_value(f["mask"].clone()).unwrap();
+    let mut ids = [0u32; 27];
+    let mut work = [0; 15];
+    let n = label_into(
+        Window::whole(&input, [3, 3, 3]).unwrap(),
+        1,
+        &mut ids,
+        &mut work,
+    )
+    .unwrap();
+    assert_eq!(n, 3);
+    assert_eq!(serde_json::json!(ids), f["labels"]);
+    ids[7] = 0;
+    let (mut lo, mut hi, mut present) = ([[9; 3]; 3], [[9; 3]; 3], [1; 3]);
+    boxes_into(
+        Shape::new([3, 3, 3]).unwrap(),
+        &ids,
+        &mut lo,
+        &mut hi,
+        &mut present,
+    )
+    .unwrap();
+    assert_eq!(present, [1, 0, 1]);
+    assert_eq!(lo, [[0; 3], [0; 3], [2; 3]]);
+    assert_eq!(hi, [[3, 1, 3], [0; 3], [3; 3]]);
+}
+
+#[test]
+fn distance_matches_exhaustive_sites() {
+    let shape = Shape::new([2, 2, 3]).unwrap();
+    let mut line = [[0.; 3]; 3];
+    let mut dst = [0.; 12];
+    for mask in 0..4096 {
+        let src: [u8; 12] = std::array::from_fn(|i| ((mask >> i) & 1) as u8);
+        edt_into(shape, &src, &mut dst, &mut line).unwrap();
+        for (i, &v) in dst.iter().enumerate() {
+            let (z, y, x) = (i / 6, i / 3 % 2, i % 3);
+            let d2 = src
+                .iter()
+                .enumerate()
+                .filter(|(_, a)| **a == 0)
+                .map(|(j, _)| {
+                    z.abs_diff(j / 6).pow(2)
+                        + y.abs_diff(j / 3 % 2).pow(2)
+                        + x.abs_diff(j % 3).pow(2)
+                })
+                .min()
+                .unwrap_or((z + 1).pow(2) + y * y + x * x);
+            assert_eq!(v, (d2 as f64).sqrt());
+        }
+    }
+}
+
+#[test]
+fn half_ties_and_point_validation() {
+    let shape = Shape::new([1, 1, 3]).unwrap();
+    let out = Shape::new([1, 1, 5]).unwrap();
+    let options = Options {
+        interpolation: Interpolation::Linear,
+        exterior: Exterior::Constant,
+        fill: 0.,
+    };
+    let mut dst = [9i16; 5];
+    let src = [-1i16, 0, 1];
+    resample_into(
+        shape,
+        &src,
+        out,
+        Mapping::Zoom { grid: false },
+        options,
+        &mut dst,
+    )
+    .unwrap();
+    assert_eq!(dst, [-1, -1, 0, 1, 1]);
+    let invalid = Mapping::Points(None, &[0.; 5], &[0., 0., 0., 0., f64::NAN]);
+    assert!(resample_into(shape, &src, out, invalid, options, &mut dst).is_err());
+    assert_eq!(dst, [-1, -1, 0, 1, 1]);
+}
+
+#[test]
+fn reordered_smoothing_preserves_intermediate_precision() {
+    use chunkprocessing::{
+        array_filters::{gaussian_lines_into, Mode},
+        Gaussian, GaussianMode,
+    };
+    let plan = Gaussian::new([1., 0., 1.], Some([1, 0, 1]), GaussianMode::ZyxReflect).unwrap();
+    let mut work = [-1f32; 4];
+    let mut out = [-1f32; 9];
+    let modes = [(2, Mode::Reflect), (0, Mode::Wrap), (1, Mode::Mirror)];
+    let src = [0u16, 0, 0, 0, 1, 0, 0, 0, 0];
+    assert_eq!(
+        gaussian_lines_into([3, 1, 3], &src, &mut out, &mut work[..2], &plan, modes, 0.),
+        Err(ImageError::Workspace)
+    );
+    assert_eq!(out, [-1.; 9]);
+    gaussian_lines_into([3, 1, 3], &src, &mut out, &mut work, &plan, modes, 0.).unwrap();
+    let tap = (-0.5f64).exp();
+    let weights = [tap, 1., tap].map(|v| v / (1. + 2. * tap));
+    for (i, &v) in out.iter().enumerate() {
+        assert_eq!(
+            v,
+            (weights[i / 3] * f64::from(weights[i % 3] as f32)) as f32
+        );
+    }
+    assert_eq!(work[3], -1.);
+}
+
+#[test]
+fn single_partial_repeats_boundary_taps_and_respects_output_guards() {
+    use chunkprocessing::{
+        array_filters::{gaussian_partial_into, Mode},
+        Gaussian, GaussianMode,
+    };
+    let plan = Gaussian::new([0., 0., 1.], Some([0, 0, 2]), GaussianMode::ZyxReflect).unwrap();
+    let mut dst = [7_f64; 4];
+    gaussian_partial_into(
+        [1, 1, 2],
+        &[-1., 1.],
+        &mut dst[1..3],
+        &mut [],
+        plan,
+        Mode::Reflect,
+        (2, 1.),
+    )
+    .unwrap();
+    let tap = (-0.5f64).exp();
+    let expected = 2. * tap / (1. + 2. * tap + 2. * (-2f64).exp());
+    for x in &dst[1..3] {
+        assert!((x - expected).abs() < 1e-14);
+    }
+    assert_eq!([dst[0], dst[3]], [7.; 2]);
+}

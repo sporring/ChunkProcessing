@@ -16,7 +16,8 @@ cp.sobel_magnitude_into(floats, magnitude)
 
 All calls follow the [Python borrow rules](../python.md). Nonempty, native,
 C-order arrays, read-only input allowed, same output shape and dtype
-except for [integer Sobel promotion](array-analysis.md#integer-sobel).
+except for [integer Sobel promotion](array-analysis.md#integer-sobel) and
+[mixed Gaussian smoothing](dense-spatial.md#filter-axes).
 Return out. Reject invalid arguments, unsupported types, overlap
 and short or non-flat typed work before writes. Work may be oversized.
 None allocates the specified scratch only. No image scans for eligibility,
@@ -24,8 +25,8 @@ padded images, threads, retained image pointers or per-plane callbacks.
 
 ## Neighborhoods
 
-- `median_plan(dtype, size=None, footprint=None, origin=0, mode="reflect", cval=0)`
-- `grey_plan(kind, dtype, footprint=None, origin=0, mode="reflect", cval=0, *, size=None)`
+- `median_plan(dtype, size=None, footprint=None, origin=0, mode="reflect", cval=0, *, axes=None)`
+- `grey_plan(kind, dtype, footprint=None, origin=0, mode="reflect", cval=0, *, size=None, axes=None)`
 - `plan.workspace(shape) -> int` in elements of plan.dtype and
   `plan.apply_into(src, out, work=None) -> out`.
 
@@ -63,15 +64,18 @@ extrema and odd reflected cubes may use existing fast paths.
 
 ## Gaussian and Sobel
 
-`gaussian_into(src, sigma, out, *, radius=None, scratch=None, mode="reflect", cval=0)`
+`gaussian_into(src, sigma, out, *, order=0, radius=None, scratch=None, mode="reflect", cval=0, axes=None)`
 keeps the existing order-zero [Gaussian](gaussian-3d.md) and extends it
-to all five modes above. Scalar or per-axis sigma and radius. Skip exact
+to all five modes above. See [one sampled first partial](dense-spatial.md#single-gaussian-partial)
+for nonzero order. Scalar or per-axis sigma and radius. Skip exact
 zero sigma. Use zero sigma for unselected axes, explicit radius for a
 custom truncation. Half-sample reflection remains the original fast path.
 Use finite Float64 cval in each pass before the typed store. Center then
 outermost-to-innermost symmetric pairs, Float64 fused multiply-add, typed
 store after each active Z,Y,X pass (truncate and saturate integers).
-At most max(0, active axes − 1) typed XY planes plus tap storage.
+The standard path needs at most max(0, active axes − 1) typed XY planes
+plus taps. See [selected axes](dense-spatial.md#filter-axes) for reordered
+passes, per-axis modes and the one-line workspace for mixed output.
 Caller guarantees finite inputs and representable intermediate sums.
 Compare exactly to sequential native calls. SciPy comparisons allow
 one level per active integer pass, Float32 1e-6 absolute plus relative,

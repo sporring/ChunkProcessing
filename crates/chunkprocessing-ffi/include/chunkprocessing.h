@@ -1060,6 +1060,120 @@ int32_t cp_v1_salt_and_pepper_f64(
     const double *src, uint64_t srcLength, double probability, double pepper, double salt,
     uint64_t seed, uint64_t firstSample, double *dst, uint64_t dstLength);
 /* End typed spans. */
+/* Dense segmentation and resampling. See spec/operations/dense-spatial.md.
+   Label bits select 32/64-bit IDs and parents. Box tables contain rows*3
+   Intp entries. Sampling op 0/1 zoom, 2 affine (12 doubles), 3 points
+   (m doubles per axis, null Z for YX). Exterior 0 constant, 1 nearest,
+   2 grid-constant. All counts in elements. */
+int32_t cp_v1_boxes_i32(uint64_t d, uint64_t h, uint64_t w, const int32_t *src, uint64_t n,
+                         uint64_t rows, intptr_t *lo, intptr_t *hi, uint8_t *present);
+int32_t cp_v1_boxes_intp(uint64_t d, uint64_t h, uint64_t w, const intptr_t *src, uint64_t n,
+                          uint64_t rows, intptr_t *lo, intptr_t *hi, uint8_t *present);
+int32_t cp_v1_label_u8(uint64_t d, uint64_t h, uint64_t w, const uint8_t *src, uint64_t n,
+    uint8_t connectivity, uint8_t bits, void *labels, uint64_t m, void *parents, uint64_t len, uint64_t *count);
+int32_t cp_v1_edt_u8(uint64_t d, uint64_t h, uint64_t w, const uint8_t *src, uint64_t n,
+    double *distances, uint64_t m, double *line, uint64_t len);
+int32_t cp_v1_sample_u8(uint64_t d, uint64_t h, uint64_t w, const uint8_t *src, uint64_t n,
+    uint64_t od, uint64_t oh, uint64_t ow, uint8_t *dst, uint64_t m, uint8_t operation, uint8_t order,
+    uint8_t mode, double fill, const double *a, const double *b, const double *c);
+int32_t cp_v1_label_i8(uint64_t d, uint64_t h, uint64_t w, const int8_t *src, uint64_t n,
+    uint8_t connectivity, uint8_t bits, void *labels, uint64_t m, void *parents, uint64_t len, uint64_t *count);
+int32_t cp_v1_edt_i8(uint64_t d, uint64_t h, uint64_t w, const int8_t *src, uint64_t n,
+    double *distances, uint64_t m, double *line, uint64_t len);
+int32_t cp_v1_sample_i8(uint64_t d, uint64_t h, uint64_t w, const int8_t *src, uint64_t n,
+    uint64_t od, uint64_t oh, uint64_t ow, int8_t *dst, uint64_t m, uint8_t operation, uint8_t order,
+    uint8_t mode, double fill, const double *a, const double *b, const double *c);
+int32_t cp_v1_label_u16(uint64_t d, uint64_t h, uint64_t w, const uint16_t *src, uint64_t n,
+    uint8_t connectivity, uint8_t bits, void *labels, uint64_t m, void *parents, uint64_t len, uint64_t *count);
+int32_t cp_v1_edt_u16(uint64_t d, uint64_t h, uint64_t w, const uint16_t *src, uint64_t n,
+    double *distances, uint64_t m, double *line, uint64_t len);
+int32_t cp_v1_sample_u16(uint64_t d, uint64_t h, uint64_t w, const uint16_t *src, uint64_t n,
+    uint64_t od, uint64_t oh, uint64_t ow, uint16_t *dst, uint64_t m, uint8_t operation, uint8_t order,
+    uint8_t mode, double fill, const double *a, const double *b, const double *c);
+int32_t cp_v1_label_i16(uint64_t d, uint64_t h, uint64_t w, const int16_t *src, uint64_t n,
+    uint8_t connectivity, uint8_t bits, void *labels, uint64_t m, void *parents, uint64_t len, uint64_t *count);
+int32_t cp_v1_edt_i16(uint64_t d, uint64_t h, uint64_t w, const int16_t *src, uint64_t n,
+    double *distances, uint64_t m, double *line, uint64_t len);
+int32_t cp_v1_sample_i16(uint64_t d, uint64_t h, uint64_t w, const int16_t *src, uint64_t n,
+    uint64_t od, uint64_t oh, uint64_t ow, int16_t *dst, uint64_t m, uint8_t operation, uint8_t order,
+    uint8_t mode, double fill, const double *a, const double *b, const double *c);
+int32_t cp_v1_label_u32(uint64_t d, uint64_t h, uint64_t w, const uint32_t *src, uint64_t n,
+    uint8_t connectivity, uint8_t bits, void *labels, uint64_t m, void *parents, uint64_t len, uint64_t *count);
+int32_t cp_v1_edt_u32(uint64_t d, uint64_t h, uint64_t w, const uint32_t *src, uint64_t n,
+    double *distances, uint64_t m, double *line, uint64_t len);
+int32_t cp_v1_sample_u32(uint64_t d, uint64_t h, uint64_t w, const uint32_t *src, uint64_t n,
+    uint64_t od, uint64_t oh, uint64_t ow, uint32_t *dst, uint64_t m, uint8_t operation, uint8_t order,
+    uint8_t mode, double fill, const double *a, const double *b, const double *c);
+int32_t cp_v1_label_i32(uint64_t d, uint64_t h, uint64_t w, const int32_t *src, uint64_t n,
+    uint8_t connectivity, uint8_t bits, void *labels, uint64_t m, void *parents, uint64_t len, uint64_t *count);
+int32_t cp_v1_edt_i32(uint64_t d, uint64_t h, uint64_t w, const int32_t *src, uint64_t n,
+    double *distances, uint64_t m, double *line, uint64_t len);
+int32_t cp_v1_sample_i32(uint64_t d, uint64_t h, uint64_t w, const int32_t *src, uint64_t n,
+    uint64_t od, uint64_t oh, uint64_t ow, int32_t *dst, uint64_t m, uint8_t operation, uint8_t order,
+    uint8_t mode, double fill, const double *a, const double *b, const double *c);
+int32_t cp_v1_label_f32(uint64_t d, uint64_t h, uint64_t w, const float *src, uint64_t n,
+    uint8_t connectivity, uint8_t bits, void *labels, uint64_t m, void *parents, uint64_t len, uint64_t *count);
+int32_t cp_v1_edt_f32(uint64_t d, uint64_t h, uint64_t w, const float *src, uint64_t n,
+    double *distances, uint64_t m, double *line, uint64_t len);
+int32_t cp_v1_sample_f32(uint64_t d, uint64_t h, uint64_t w, const float *src, uint64_t n,
+    uint64_t od, uint64_t oh, uint64_t ow, float *dst, uint64_t m, uint8_t operation, uint8_t order,
+    uint8_t mode, double fill, const double *a, const double *b, const double *c);
+int32_t cp_v1_label_f64(uint64_t d, uint64_t h, uint64_t w, const double *src, uint64_t n,
+    uint8_t connectivity, uint8_t bits, void *labels, uint64_t m, void *parents, uint64_t len, uint64_t *count);
+int32_t cp_v1_edt_f64(uint64_t d, uint64_t h, uint64_t w, const double *src, uint64_t n,
+    double *distances, uint64_t m, double *line, uint64_t len);
+int32_t cp_v1_sample_f64(uint64_t d, uint64_t h, uint64_t w, const double *src, uint64_t n,
+    uint64_t od, uint64_t oh, uint64_t ow, double *dst, uint64_t m, uint8_t operation, uint8_t order,
+    uint8_t mode, double fill, const double *a, const double *b, const double *c);
+int32_t cp_v1_sample_mask(uint64_t d, uint64_t h, uint64_t w, const uint8_t *src, uint64_t n,
+    uint64_t od, uint64_t oh, uint64_t ow, uint8_t *dst, uint64_t m, uint8_t operation, uint8_t order,
+    uint8_t mode, double fill, const double *a, const double *b, const double *c);
+
+/* Ordered Gaussian. ZYX sigma and optional radii, pass-ordered axis and mode triples. */
+int32_t cp_v1_gaussian_lines_u8_u8(uint64_t d, uint64_t h, uint64_t w, const uint8_t *src, uint64_t n,
+    const double *sigma, const uint64_t *radius, const uint8_t *axes, const uint8_t *modes, double fill,
+    uint8_t *dst, uint64_t m, uint8_t *line, uint64_t len);
+int32_t cp_v1_gaussian_lines_u8_f32(uint64_t d, uint64_t h, uint64_t w, const uint8_t *src, uint64_t n,
+    const double *sigma, const uint64_t *radius, const uint8_t *axes, const uint8_t *modes, double fill,
+    float *dst, uint64_t m, float *line, uint64_t len);
+int32_t cp_v1_gaussian_lines_u8_f64(uint64_t d, uint64_t h, uint64_t w, const uint8_t *src, uint64_t n,
+    const double *sigma, const uint64_t *radius, const uint8_t *axes, const uint8_t *modes, double fill,
+    double *dst, uint64_t m, double *line, uint64_t len);
+int32_t cp_v1_gaussian_lines_i8_i8(uint64_t d, uint64_t h, uint64_t w, const int8_t *src, uint64_t n,
+    const double *sigma, const uint64_t *radius, const uint8_t *axes, const uint8_t *modes, double fill,
+    int8_t *dst, uint64_t m, int8_t *line, uint64_t len);
+int32_t cp_v1_gaussian_lines_u16_u16(uint64_t d, uint64_t h, uint64_t w, const uint16_t *src, uint64_t n,
+    const double *sigma, const uint64_t *radius, const uint8_t *axes, const uint8_t *modes, double fill,
+    uint16_t *dst, uint64_t m, uint16_t *line, uint64_t len);
+int32_t cp_v1_gaussian_lines_u16_f32(uint64_t d, uint64_t h, uint64_t w, const uint16_t *src, uint64_t n,
+    const double *sigma, const uint64_t *radius, const uint8_t *axes, const uint8_t *modes, double fill,
+    float *dst, uint64_t m, float *line, uint64_t len);
+int32_t cp_v1_gaussian_lines_u16_f64(uint64_t d, uint64_t h, uint64_t w, const uint16_t *src, uint64_t n,
+    const double *sigma, const uint64_t *radius, const uint8_t *axes, const uint8_t *modes, double fill,
+    double *dst, uint64_t m, double *line, uint64_t len);
+int32_t cp_v1_gaussian_lines_i16_i16(uint64_t d, uint64_t h, uint64_t w, const int16_t *src, uint64_t n,
+    const double *sigma, const uint64_t *radius, const uint8_t *axes, const uint8_t *modes, double fill,
+    int16_t *dst, uint64_t m, int16_t *line, uint64_t len);
+int32_t cp_v1_gaussian_lines_u32_u32(uint64_t d, uint64_t h, uint64_t w, const uint32_t *src, uint64_t n,
+    const double *sigma, const uint64_t *radius, const uint8_t *axes, const uint8_t *modes, double fill,
+    uint32_t *dst, uint64_t m, uint32_t *line, uint64_t len);
+int32_t cp_v1_gaussian_lines_i32_i32(uint64_t d, uint64_t h, uint64_t w, const int32_t *src, uint64_t n,
+    const double *sigma, const uint64_t *radius, const uint8_t *axes, const uint8_t *modes, double fill,
+    int32_t *dst, uint64_t m, int32_t *line, uint64_t len);
+int32_t cp_v1_gaussian_lines_f32_f32(uint64_t d, uint64_t h, uint64_t w, const float *src, uint64_t n,
+    const double *sigma, const uint64_t *radius, const uint8_t *axes, const uint8_t *modes, double fill,
+    float *dst, uint64_t m, float *line, uint64_t len);
+int32_t cp_v1_gaussian_lines_f64_f64(uint64_t d, uint64_t h, uint64_t w, const double *src, uint64_t n,
+    const double *sigma, const uint64_t *radius, const uint8_t *axes, const uint8_t *modes, double fill,
+    double *dst, uint64_t m, double *line, uint64_t len);
+
+int32_t cp_v1_gaussian_partial_f32(uint64_t d, uint64_t h, uint64_t w, const float *src, uint64_t n,
+    const double *sigma, const uint64_t *radius, uint8_t axis, uint8_t mode,
+    float *dst, uint64_t m, float *work, uint64_t len);
+int32_t cp_v1_gaussian_partial_f64(uint64_t d, uint64_t h, uint64_t w, const double *src, uint64_t n,
+    const double *sigma, const uint64_t *radius, uint8_t axis, uint8_t mode,
+    double *dst, uint64_t m, double *work, uint64_t len);
+
 #ifdef __cplusplus
 }
 #endif

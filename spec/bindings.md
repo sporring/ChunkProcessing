@@ -97,3 +97,5 @@ Python-only private exports and scratch requirements.
 
 See [dense analysis](operations/array-analysis.md) for private component
 tables, rectangle descriptors and promoted Sobel outputs.
+
+[Whole-volume segmentation and resampling](operations/dense-spatial.md) extends the private Python ABI. Labeling returns a count and boxes return three output arrays.

@@ -1,0 +1,281 @@
+use super::*;
+use chunkprocessing::{
+    geometry::Interpolation,
+    objects,
+    sampling::{self, Exterior, Mapping, Options},
+    Scalar,
+};
+
+fn domain(d: u64, h: u64, w: u64, n: u64) -> Result<Shape<3>, i32> {
+    let s = Shape::new([d, h, w]).map_err(|_| INVALID)?;
+    if s.elements().map_err(|_| INVALID)? != size(n)? {
+        return Err(INVALID);
+    }
+    Ok(s)
+}
+
+// SAFETY: caller provides live disjoint ranges for the entire call.
+unsafe fn labels<T: Scalar, L: objects::Label>(
+    shape: Shape<3>,
+    src: &[T],
+    k: u8,
+    dst: *mut L,
+    work: *mut L,
+    len: usize,
+    count: *mut u64,
+) -> Result<(), i32> {
+    disjoint(&[
+        range(src.as_ptr(), src.len())?,
+        range(dst, src.len())?,
+        range(work, len)?,
+        range(count, 1)?,
+    ])?;
+    let window = Window::whole(src, shape.extents()).map_err(|_| INVALID)?;
+    // SAFETY: exclusive spans checked above, including the scalar result.
+    unsafe {
+        let n = objects::label_into(
+            window,
+            k,
+            slice::from_raw_parts_mut(dst, src.len()),
+            slice::from_raw_parts_mut(work, len),
+        )
+        .map_err(|_| INVALID)?;
+        count.write(n as u64);
+    }
+    Ok(())
+}
+
+macro_rules! segmentation {
+    ($label:ident,$edt:ident,$t:ty) => {
+        /// # Safety
+        /// Provide live immutable samples and exclusive label, parent and count
+        /// storage. Label and parent widths are 32 or 64 bits as indicated.
+        #[no_mangle]
+        pub unsafe extern "C" fn $label(
+            d: u64,
+            h: u64,
+            w: u64,
+            src: *const $t,
+            n: u64,
+            k: u8,
+            bits: u8,
+            dst: *mut std::ffi::c_void,
+            m: u64,
+            work: *mut std::ffi::c_void,
+            len: u64,
+            count: *mut u64,
+        ) -> i32 {
+            status(|| {
+                let shape = domain(d, h, w, n)?;
+                if m != n || bits != if n < (1 << 31) - 2 { 32 } else { 64 } {
+                    return Err(INVALID);
+                }
+                range(src, size(n)?)?;
+                // SAFETY: source span validated. labels checks every writable range before borrowing.
+                unsafe {
+                    let a = slice::from_raw_parts(src, size(n)?);
+                    match bits {
+                        32 => labels::<_, u32>(
+                            shape,
+                            a,
+                            k,
+                            dst.cast(),
+                            work.cast(),
+                            size(len)?,
+                            count,
+                        ),
+                        64 if usize::BITS == 64 => labels::<_, usize>(
+                            shape,
+                            a,
+                            k,
+                            dst.cast(),
+                            work.cast(),
+                            size(len)?,
+                            count,
+                        ),
+                        _ => Err(INVALID),
+                    }
+                }
+            })
+        }
+        /// # Safety
+        /// Provide live immutable samples and exclusive distance and line buffers.
+        #[no_mangle]
+        pub unsafe extern "C" fn $edt(
+            d: u64,
+            h: u64,
+            w: u64,
+            src: *const $t,
+            n: u64,
+            dst: *mut f64,
+            m: u64,
+            work: *mut f64,
+            len: u64,
+        ) -> i32 {
+            status(|| {
+                let shape = domain(d, h, w, n)?;
+                if n != m {
+                    return Err(INVALID);
+                }
+                disjoint(&[
+                    range(src, size(n)?)?,
+                    range(dst, size(m)?)?,
+                    range(work, size(len)?)?,
+                ])?;
+                // SAFETY: ranges checked above. A trailing incomplete triple is unused.
+                unsafe {
+                    objects::edt_into(
+                        shape,
+                        slice::from_raw_parts(src, size(n)?),
+                        slice::from_raw_parts_mut(dst, size(m)?),
+                        slice::from_raw_parts_mut(work.cast(), size(len)? / 3),
+                    )
+                    .map_err(|_| INVALID)
+                }
+            })
+        }
+    };
+}
+
+macro_rules! boxes {
+    ($name:ident,$t:ty) => {
+        /// # Safety
+        /// Supply live labels, two exclusive Intp tables of triples and one byte per row.
+        #[no_mangle]
+        pub unsafe extern "C" fn $name(
+            d: u64,
+            h: u64,
+            w: u64,
+            src: *const $t,
+            n: u64,
+            rows: u64,
+            lo: *mut [usize; 3],
+            hi: *mut [usize; 3],
+            present: *mut u8,
+        ) -> i32 {
+            status(|| {
+                let shape = domain(d, h, w, n)?;
+                let rows = size(rows)?;
+                let input = range(src, size(n)?)?;
+                if rows == 0 {
+                    return Ok(());
+                }
+                disjoint(&[
+                    input,
+                    range(lo, rows)?,
+                    range(hi, rows)?,
+                    range(present, rows)?,
+                ])?;
+                // SAFETY: checked count, alignment and pairwise disjointness.
+                unsafe {
+                    objects::boxes_into(
+                        shape,
+                        slice::from_raw_parts(src, size(n)?),
+                        slice::from_raw_parts_mut(lo, rows),
+                        slice::from_raw_parts_mut(hi, rows),
+                        slice::from_raw_parts_mut(present, rows),
+                    )
+                    .map_err(|_| INVALID)
+                }
+            })
+        }
+    };
+}
+
+macro_rules! sample {
+    ($name:ident,$t:ty,$mask:expr) => {
+        /// # Safety
+        /// Provide live immutable input and mapping arrays, exclusive output.
+        /// Affine takes 12 doubles at a. Points use one m-element array per axis.
+        #[no_mangle]
+        pub unsafe extern "C" fn $name(
+            d: u64,
+            h: u64,
+            w: u64,
+            src: *const $t,
+            n: u64,
+            od: u64,
+            oh: u64,
+            ow: u64,
+            dst: *mut $t,
+            m: u64,
+            operation: u8,
+            order: u8,
+            mode: u8,
+            fill: f64,
+            a: *const f64,
+            b: *const f64,
+            c: *const f64,
+        ) -> i32 {
+            status(|| {
+                let shape = domain(d, h, w, n)?;
+                let output = domain(od, oh, ow, m)?;
+                let target = range(dst, size(m)?)?;
+                let interpolation = match order {
+                    0 => Interpolation::Nearest,
+                    1 if !$mask => Interpolation::Linear,
+                    _ => return Err(INVALID),
+                };
+                let exterior = match mode {
+                    0 => Exterior::Constant,
+                    1 => Exterior::Nearest,
+                    2 => Exterior::GridConstant,
+                    _ => return Err(INVALID),
+                };
+                // SAFETY: read checks every immutable span against the destination.
+                unsafe {
+                    let input = read(src, size(n)?, &target)?;
+                    let mapping = match operation {
+                        0 | 1 => Mapping::Zoom {
+                            grid: operation == 1,
+                        },
+                        2 => Mapping::Affine(read(a.cast::<[[f64; 4]; 3]>(), 1, &target)?[0]),
+                        3 => Mapping::Points(
+                            if a.is_null() {
+                                None
+                            } else {
+                                Some(read(a, size(m)?, &target)?)
+                            },
+                            read(b, size(m)?, &target)?,
+                            read(c, size(m)?, &target)?,
+                        ),
+                        _ => return Err(INVALID),
+                    };
+                    sampling::resample_into(
+                        shape,
+                        input,
+                        output,
+                        mapping,
+                        Options {
+                            interpolation,
+                            exterior,
+                            fill,
+                        },
+                        slice::from_raw_parts_mut(dst, size(m)?),
+                    )
+                    .map_err(|_| INVALID)
+                }
+            })
+        }
+    };
+}
+
+boxes!(cp_v1_boxes_i32, i32);
+boxes!(cp_v1_boxes_intp, isize);
+segmentation!(cp_v1_label_u8, cp_v1_edt_u8, u8);
+sample!(cp_v1_sample_u8, u8, false);
+segmentation!(cp_v1_label_i8, cp_v1_edt_i8, i8);
+sample!(cp_v1_sample_i8, i8, false);
+segmentation!(cp_v1_label_u16, cp_v1_edt_u16, u16);
+sample!(cp_v1_sample_u16, u16, false);
+segmentation!(cp_v1_label_i16, cp_v1_edt_i16, i16);
+sample!(cp_v1_sample_i16, i16, false);
+segmentation!(cp_v1_label_u32, cp_v1_edt_u32, u32);
+sample!(cp_v1_sample_u32, u32, false);
+segmentation!(cp_v1_label_i32, cp_v1_edt_i32, i32);
+sample!(cp_v1_sample_i32, i32, false);
+segmentation!(cp_v1_label_f32, cp_v1_edt_f32, f32);
+sample!(cp_v1_sample_f32, f32, false);
+segmentation!(cp_v1_label_f64, cp_v1_edt_f64, f64);
+sample!(cp_v1_sample_f64, f64, false);
+sample!(cp_v1_sample_mask, volume::Mask, true);

@@ -36,6 +36,8 @@ jobs:
           python -B bindings/python/test_array_filters.py
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python -B bindings/python/test_analysis.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -B bindings/python/test_spatial.py
       - name: Check .NET calls against the matching native build
         shell: pwsh
         run: |

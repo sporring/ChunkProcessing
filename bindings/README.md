@@ -128,8 +128,10 @@ dotnet fsi --lib:../stackProcessing/src/Chunk --reference:"$managed/ChunkProcess
 python -B bindings/python/test_native.py -v
 python -B bindings/python/test_array_filters.py -v
 python -B bindings/python/test_analysis.py -v
+python -B bindings/python/test_spatial.py -v
 # Optional SciPy comparisons
 python -B reference/qim3d/array_filters.py
+python -B reference/qim3d/spatial.py
 # Optional upstream wheel comparison
 python -B reference/qim3d/check.py
 ```

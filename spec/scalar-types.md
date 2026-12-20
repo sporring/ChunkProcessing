@@ -23,7 +23,7 @@ Leave standalone casts and general output dtype selection to qim3d and NumPy. Pr
 
 Add a mixed input/output pair only when it preserves required computational precision or avoids an otherwise necessary allocation or memory pass. Specify the source, accumulator, per-pass stores, scratch, result, rounding, overflow and nonfinite behavior. Test the numerical distinction or measure the memory saving. Verify direct writes from borrowed input into the caller's destination without a conversion volume.
 
-Accumulator precision alone does not require mixed storage. Reflected Gaussian already accumulates in Float64 and stores in T after each active axis. A future integer-to-floating Gaussian that retains fractional intermediate values would need its own pass rules and tests.
+Accumulator precision alone does not require mixed storage. Reflected Gaussian already accumulates in Float64 and stores in T after each active axis. The [mixed Gaussian path](operations/dense-spatial.md#filter-axes) preserves fractions by storing each pass in Float32 or Float64. [Labels, bounds and distances](operations/dense-spatial.md#global-zyx-operations) have operation-specific result types.
 
 ## Dense entry points
 

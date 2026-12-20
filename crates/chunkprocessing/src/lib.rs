@@ -33,6 +33,7 @@ pub mod objects;
 pub mod reductions;
 mod region;
 pub mod registration;
+pub mod sampling;
 mod scalar;
 pub use scalar::Scalar;
 pub mod spectra;

@@ -2,7 +2,7 @@ mod fourth;
 
 use super::{
     elements,
-    smoothing::{columns, smooth_x},
+    smoothing::{columns, odd_columns, odd_x, smooth_x},
     Mode,
 };
 use crate::{region::Result, ImageError, Scalar};
@@ -195,52 +195,22 @@ impl Analysis {
         let (a, b) = tmp.split_at_mut(dst.len());
         let k = &self.kernel;
         if axis == Some(0) {
-            self.odd(src, z, a);
+            odd_columns(&self.derivative, Mode::Nearest, src, z, a);
         } else {
             columns(k, Mode::Nearest, 0., src, z, a);
         }
         for (y, row) in b.chunks_exact_mut(w).enumerate() {
             if axis == Some(1) {
-                self.odd(a, y, row);
+                odd_columns(&self.derivative, Mode::Nearest, a, y, row);
             } else {
                 columns(k, Mode::Nearest, 0., a, y, row);
             }
         }
         for (line, row) in b.chunks_exact(w).zip(dst.chunks_exact_mut(w)) {
             if axis == Some(2) {
-                for (x, v) in row.iter_mut().enumerate() {
-                    let mut sum = 0.;
-                    for (i, &wt) in self.derivative.iter().enumerate() {
-                        let d = self.derivative.len() - i;
-                        sum = wt.mul_add(
-                            line[(x + d).min(w - 1)].into() - line[x.saturating_sub(d)].into(),
-                            sum,
-                        );
-                    }
-                    *v = T::truncate(sum);
-                }
+                odd_x(&self.derivative, Mode::Nearest, line, row);
             } else {
                 smooth_x(k, Mode::Nearest, 0., line, row);
-            }
-        }
-    }
-
-    // CPU numerics: odd sampled derivative, farthest pair first.
-    fn odd<T: Scalar>(&self, src: &[T], pos: usize, out: &mut [T]) {
-        let stride = out.len();
-        let limit = src.len() / stride - 1;
-        for (block, chunk) in out.chunks_mut(64).enumerate() {
-            let mut sums = [0.; 64];
-            for (i, &wt) in self.derivative.iter().enumerate() {
-                let d = self.derivative.len() - i;
-                let lo = pos.saturating_sub(d) * stride + 64 * block;
-                let hi = (pos + d).min(limit) * stride + 64 * block;
-                for (j, sum) in sums[..chunk.len()].iter_mut().enumerate() {
-                    *sum = wt.mul_add(src[hi + j].into() - src[lo + j].into(), *sum);
-                }
-            }
-            for (v, sum) in chunk.iter_mut().zip(sums) {
-                *v = T::truncate(sum);
             }
         }
     }

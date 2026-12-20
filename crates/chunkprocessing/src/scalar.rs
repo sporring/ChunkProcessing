@@ -1,6 +1,6 @@
 //! Storage policies selected at compile time. No dynamic dtype in a pixel loop.
 
-/// Exact extrema in total order, plus the two storage rules for real results.
+/// Exact extrema in total order, plus the storage rules for real results.
 pub trait Scalar: Copy + Default + Into<f64> {
     const LOW: Self;
     const HIGH: Self;
@@ -8,6 +8,10 @@ pub trait Scalar: Copy + Default + Into<f64> {
     fn max_sample(self, other: Self) -> Self;
     fn nearest(value: f64) -> Self;
     fn truncate(value: f64) -> Self;
+    /// ndimage interpolation rounds integer half ties away from zero.
+    fn interpolated(value: f64) -> Self {
+        Self::truncate(value.round())
+    }
     /// Direct sample selection, including nearest resize.
     fn selected(self) -> Self {
         self
@@ -49,6 +53,9 @@ macro_rules! floating {
                 }
             }
             fn nearest(value: f64) -> Self {
+                value as Self
+            }
+            fn interpolated(value: f64) -> Self {
                 value as Self
             }
             fn truncate(value: f64) -> Self {

@@ -266,3 +266,154 @@ macro_rules! analysis {
         }
     };
 }
+
+macro_rules! ordered_gaussian {
+    ($name:ident,$t:ty,$u:ty) => {
+        /// # Safety
+        /// Immutable input and parameter triples, exclusive destination and line.
+        #[no_mangle]
+        pub unsafe extern "C" fn $name(
+            d: u64,
+            h: u64,
+            w: u64,
+            src: *const $t,
+            n: u64,
+            sigma: *const f64,
+            radius: *const u64,
+            axes: *const u8,
+            modes: *const u8,
+            fill: f64,
+            dst: *mut $u,
+            m: u64,
+            work: *mut $u,
+            len: u64,
+        ) -> i32 {
+            status(|| {
+                if n != m || elements([d, h, w])? != size(n)? {
+                    return Err(INVALID);
+                }
+                let shape = [size(d)?, size(h)?, size(w)?];
+                disjoint(&[
+                    range(src, size(n)?)?,
+                    range(dst, size(m)?)?,
+                    range(work, size(len)?)?,
+                ])?;
+                // SAFETY: triple checks all parameter ranges against writable storage.
+                let (sigmas, radii, axes, modes) = unsafe {
+                    let radii = if radius.is_null() {
+                        None
+                    } else {
+                        let [a, b, c] = triple(radius, (dst, m), (work, len))?;
+                        Some([size(a)?, size(b)?, size(c)?])
+                    };
+                    (
+                        triple(sigma, (dst, m), (work, len))?,
+                        radii,
+                        triple(axes, (dst, m), (work, len))?,
+                        triple(modes, (dst, m), (work, len))?,
+                    )
+                };
+                let plan =
+                    Gaussian::new(sigmas, radii, GaussianMode::ZyxReflect).map_err(|_| INVALID)?;
+                if std::any::TypeId::of::<$t>() != std::any::TypeId::of::<$u>()
+                    && plan.is_identity()
+                {
+                    return Err(INVALID);
+                }
+                let mut passes = [(0, local::Mode::Reflect); 3];
+                for i in 0..3 {
+                    passes[i] = (axes[i] as usize, array_mode(modes[i])?);
+                }
+                // SAFETY: spans are live by contract and disjoint by the checks above.
+                unsafe {
+                    local::gaussian_lines_into(
+                        shape,
+                        slice::from_raw_parts(src, size(n)?),
+                        slice::from_raw_parts_mut(dst, size(m)?),
+                        slice::from_raw_parts_mut(work, size(len)?),
+                        &plan,
+                        passes,
+                        fill,
+                    )
+                    .map_err(|_| INVALID)
+                }
+            })
+        }
+    };
+}
+ordered_gaussian!(cp_v1_gaussian_lines_u8_u8, u8, u8);
+ordered_gaussian!(cp_v1_gaussian_lines_u8_f32, u8, f32);
+ordered_gaussian!(cp_v1_gaussian_lines_u8_f64, u8, f64);
+ordered_gaussian!(cp_v1_gaussian_lines_i8_i8, i8, i8);
+ordered_gaussian!(cp_v1_gaussian_lines_u16_u16, u16, u16);
+ordered_gaussian!(cp_v1_gaussian_lines_u16_f32, u16, f32);
+ordered_gaussian!(cp_v1_gaussian_lines_u16_f64, u16, f64);
+ordered_gaussian!(cp_v1_gaussian_lines_i16_i16, i16, i16);
+ordered_gaussian!(cp_v1_gaussian_lines_u32_u32, u32, u32);
+ordered_gaussian!(cp_v1_gaussian_lines_i32_i32, i32, i32);
+ordered_gaussian!(cp_v1_gaussian_lines_f32_f32, f32, f32);
+ordered_gaussian!(cp_v1_gaussian_lines_f64_f64, f64, f64);
+
+macro_rules! partial_gaussian {
+    ($name:ident,$t:ty) => {
+        /// # Safety
+        /// Immutable input and parameter triples, exclusive destination and work.
+        #[no_mangle]
+        pub unsafe extern "C" fn $name(
+            d: u64,
+            h: u64,
+            w: u64,
+            src: *const $t,
+            n: u64,
+            sigma: *const f64,
+            radius: *const u64,
+            axis: u8,
+            mode: u8,
+            dst: *mut $t,
+            m: u64,
+            work: *mut $t,
+            len: u64,
+        ) -> i32 {
+            status(|| {
+                let shape = [size(d)?, size(h)?, size(w)?];
+                let mode = array_mode(mode)?;
+                let axis = usize::from(axis);
+                if axis >= 3 {
+                    return Err(INVALID);
+                }
+                // SAFETY: triple checks both writable spans. arrays validates
+                // image and scratch lengths and disjointness before borrowing.
+                unsafe {
+                    let sigmas = triple(sigma, (dst, m), (work, len))?;
+                    let radii = if radius.is_null() {
+                        None
+                    } else {
+                        let [a, b, c] = triple(radius, (dst, m), (work, len))?;
+                        Some([size(a)?, size(b)?, size(c)?])
+                    };
+                    arrays(
+                        [d, h, w],
+                        (src, n),
+                        [d, h, w],
+                        (dst, m),
+                        (work, len),
+                        |a, b, tmp| {
+                            let plan = Gaussian::new(sigmas, radii, GaussianMode::ZyxReflect)?;
+                            local::gaussian_partial_into(
+                                shape,
+                                a,
+                                b,
+                                tmp,
+                                plan,
+                                mode,
+                                (axis, sigmas[axis]),
+                            )
+                        },
+                    )
+                }
+            })
+        }
+    };
+}
+partial_gaussian!(cp_v1_gaussian_partial_f32, f32);
+partial_gaussian!(cp_v1_gaussian_partial_f64, f64);

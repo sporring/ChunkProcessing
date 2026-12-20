@@ -55,8 +55,16 @@ def _load(path):
     u, p, flag = c.c_uint64, c.c_void_p, c.c_uint8
     image = [u, u, u, p, u]
     dst = [p, u]
-    signatures = {}
+    signatures = {name: image + [u, p, p, p] for name in ("boxes_i32", "boxes_intp")}
     for dtype, kind in _TYPES.items():
+        signatures["sample_" + kind] = image + image + [flag, flag, flag, c.c_double, p, p, p]
+        if kind != "mask":
+            signatures["label_" + kind] = image + [flag, flag] + dst + dst + [p]
+            signatures["edt_" + kind] = image + dst + dst
+            for result in (kind, "f32", "f64") if kind in ("u8", "u16") else (kind,):
+                signatures[f"gaussian_lines_{kind}_{result}"] = (
+                    image + [p, p, p, p, c.c_double] + dst + dst
+                )
         signatures["maximum_volume_" + kind] = image + dst
         signatures["minimum_volume_" + kind] = image + dst
         signatures["resize_volume_" + kind] = image + [u, u, u, flag] + dst
@@ -67,6 +75,7 @@ def _load(path):
         if kind in ("u32", "i32"):
             signatures["sobel_saturate_volume_" + kind] = image + [flag] + dst
         if kind in ("f32", "f64"):
+            signatures["gaussian_partial_" + kind] = image + [p, p, flag, flag] + dst + dst
             signatures["analysis_volume_" + kind] = (
                 image + [flag, flag, c.c_double, c.c_double, p, u, u] + dst
             )
@@ -328,13 +337,6 @@ def median_into(lib, src, radius, out, *, mode="reflect", scratch=None):
     return out
 
 
-def _triple(value):
-    values = tuple(value) if type(value) in (tuple, list) else (value,) * 3
-    if len(values) != 3:
-        raise ValueError("Expected a scalar or ZYX triple")
-    return values
-
-
 _MODES = ("reflect", "mirror", "nearest", "wrap", "constant")
 _OPERATIONS = (
     "median",
@@ -387,18 +389,19 @@ def _span(work):
     return (None, 0) if work is None else (work.ctypes.data, work.size)
 
 
-def gaussian_zyx_into(lib, src, sigma, out, *, radius=None, scratch=None, mode="reflect", cval=0):
+def gaussian_zyx_into(
+    lib, src, sigma, out, *, order=0, radius=None, scratch=None, mode="reflect", cval=0, axes=None
+):
     kind = _kind(src, masks=False)
-    shape = _spatial(src, out, src.dtype)
-    border = _boundary(mode, cval)
+    result = _kind(out, masks=False)
+    mixed = kind != result
+    if mixed and not (kind in ("u8", "u16") and result in ("f32", "f64")):
+        raise ValueError("Unsupported Gaussian dtype pair")
+    shape = _spatial(src, out, src.dtype, out.dtype)
+    selected = tuple(range(src.ndim)) if axes is None else _axes(axes, src.ndim)
 
     def triple(value):
-        if src.ndim == 3:
-            return _triple(value)
-        pair = tuple(value) if type(value) in (tuple, list) else (value, value)
-        if len(pair) != 2:
-            raise ValueError("Expected a scalar or YX pair")
-        return (0, *pair)
+        return (0,) * (3 - src.ndim) + _expand(value, selected, src.ndim, 0)
 
     values = triple(sigma)
     if any(type(s) not in (int, float) or not 0 <= s <= float_info.max for s in values):
@@ -410,13 +413,43 @@ def gaussian_zyx_into(lib, src, sigma, out, *, radius=None, scratch=None, mode="
         if any(type(r) is not int or not 0 <= r < 2**63 for r in sizes):
             raise ValueError("Invalid radius")
         radii = (c.c_uint64 * 3)(*sizes)
-    if mode == "reflect":
-        fn = getattr(lib, "cp_v1_gaussian_volume_" + kind)
-        border = ()
+    orders = triple(order)
+    if any(type(o) is not int or o not in (0, 1) for o in orders) or sum(orders) > 1:
+        raise ValueError("Expected smoothing or one first partial")
+    if any(orders):
+        if (
+            mixed
+            or src.dtype.kind != "f"
+            or type(mode) is not str
+            or mode not in ("nearest", "reflect")
+            or selected != tuple(sorted(selected))
+        ):
+            raise ValueError(
+                "Expected same-type floating partial with nearest or reflect in array order"
+            )
+        fn = getattr(lib, "cp_v1_gaussian_partial_" + kind)
+        border = (orders.index(1), _boundary(mode, cval)[0])
+        planes = max(0, sum(s > 0 for s in values) - 1)
+        work = _workspace(src, scratch, planes * shape[1] * shape[2])
+    elif mixed or isinstance(mode, (tuple, list)) or selected != tuple(sorted(selected)):
+        if mixed and not any(values):
+            raise ValueError("Mixed output requires smoothing")
+        active = tuple(a + 3 - src.ndim for a in selected)
+        passes = active + tuple(a for a in range(3) if a not in active)
+        per_axis = _expand(mode, active, 3, "reflect")
+        codes = [_boundary(per_axis[a], cval)[0] for a in passes]
+        border = ((c.c_uint8 * 3)(*passes), (c.c_uint8 * 3)(*codes), float(cval))
+        fn = getattr(lib, f"cp_v1_gaussian_lines_{kind}_{result}")
+        work = _workspace(out, scratch, max(shape))
     else:
-        fn = getattr(lib, "cp_v1_gaussian_mode_volume_" + kind)
-    planes = max(0, sum(s > 0 for s in values) - 1)
-    work = _workspace(src, scratch, planes * shape[1] * shape[2])
+        border = _boundary(mode, cval)
+        if mode == "reflect":
+            fn = getattr(lib, "cp_v1_gaussian_volume_" + kind)
+            border = ()
+        else:
+            fn = getattr(lib, "cp_v1_gaussian_mode_volume_" + kind)
+        planes = max(0, sum(s > 0 for s in values) - 1)
+        work = _workspace(src, scratch, planes * shape[1] * shape[2])
     _check(
         fn(
             *shape,
@@ -469,8 +502,18 @@ def _integers(value):
     return tuple(map(int, values))
 
 
+def _expand(value, axes, rank, default):
+    values = tuple(value) if isinstance(value, (list, tuple)) else (value,) * len(axes)
+    if len(values) != len(axes):
+        raise ValueError("Expected one parameter per selected axis")
+    result = [default] * rank
+    for axis, v in zip(axes, values):
+        result[axis] = v
+    return tuple(result)
+
+
 class _Neighborhood:
-    def __init__(self, lib, op, dtype, size, footprint, origin, mode, cval):
+    def __init__(self, lib, op, dtype, size, footprint, origin, mode, cval, axes):
         self._lib = lib
         self._op = op
         if dtype is None:
@@ -486,17 +529,22 @@ class _Neighborhood:
         self._border = _boundary(mode, cval, self.dtype)
         if (size is None) == (footprint is None):
             raise ValueError("Specify exactly one of size or footprint")
-        self._origin = _integers(origin)
+        self._axes = axes
+        self._origin = origin if axes is not None else _integers(origin)
         self._cache = {}
         if footprint is not None:
             if (
                 type(footprint) is not np.ndarray
                 or footprint.dtype != np.bool_
-                or footprint.ndim not in (2, 3)
+                or footprint.ndim not in ((1, 2, 3) if axes is not None else (2, 3))
                 or not footprint.size
             ):
                 raise ValueError("Expected a Boolean YX or ZYX footprint")
             size = footprint.shape
+        if axes is not None:
+            self._size = size
+            self._footprint = None if footprint is None else footprint.copy()
+            return
         self._size = _integers(size)
         if any(not 0 < n < 2**31 for n in self._size):
             raise ValueError("Invalid neighborhood size")
@@ -507,8 +555,19 @@ class _Neighborhood:
     def _prepare(self, rank, footprint=None):
         if rank in self._cache:
             return self._cache[rank]
-        sizes = self._size * rank if len(self._size) == 1 else self._size
-        origin = self._origin * rank if len(self._origin) == 1 else self._origin
+        if self._axes is None:
+            sizes = self._size * rank if len(self._size) == 1 else self._size
+            origin = self._origin * rank if len(self._origin) == 1 else self._origin
+        else:
+            axes = _axes(self._axes, rank)
+            sizes = _integers(_expand(self._size, axes, rank, 1))
+            origin = _integers(_expand(self._origin, axes, rank, 0))
+            if any(not 0 < n < 2**31 for n in sizes):
+                raise ValueError("Invalid neighborhood size")
+            if self._footprint is not None:
+                if self._op >= 3 and axes != tuple(sorted(axes)):
+                    raise ValueError("Morphology footprints require increasing axes")
+                footprint = self._footprint.transpose(np.argsort(axes)).reshape(sizes)
         if len(sizes) != rank or len(origin) != rank:
             raise ValueError("Neighborhood rank mismatch")
         anchor = tuple(n // 2 + o for n, o in zip(sizes, origin))
@@ -530,7 +589,8 @@ class _Neighborhood:
         # Dispatch existing reflected cubes before allocating any offset table.
         fast = None
         if (
-            self._border[0] == 0
+            self._axes is None
+            and self._border[0] == 0
             and not any(origin)
             and len(set(sizes)) == 1
             and sizes[0] % 2
@@ -621,16 +681,22 @@ class _Neighborhood:
         return out
 
 
-def median_plan(lib, dtype, size=None, footprint=None, origin=0, mode="reflect", cval=0):
-    return _Neighborhood(lib, 0, dtype, size, footprint, origin, mode, cval)
+def median_plan(
+    lib, dtype, size=None, footprint=None, origin=0, mode="reflect", cval=0, *, axes=None
+):
+    return _Neighborhood(lib, 0, dtype, size, footprint, origin, mode, cval, axes)
 
 
-def grey_plan(lib, kind, dtype, footprint=None, origin=0, mode="reflect", cval=0, *, size=None):
+def grey_plan(
+    lib, kind, dtype, footprint=None, origin=0, mode="reflect", cval=0, *, size=None, axes=None
+):
     if kind == "erosion":
         kind = "minimum"
     if kind not in _OPERATIONS[1:]:
         raise ValueError("Unknown grayscale operation")
-    return _Neighborhood(lib, _OPERATIONS.index(kind), dtype, size, footprint, origin, mode, cval)
+    return _Neighborhood(
+        lib, _OPERATIONS.index(kind), dtype, size, footprint, origin, mode, cval, axes
+    )
 
 
 def _components(out, leading, shape, dtype):
@@ -739,3 +805,237 @@ def tensor_plan(lib, dtype, sigma, rho, full=False, *, method="centered4"):
     if type(full) is not bool:
         raise ValueError("Expected a Boolean full flag")
     return _Analysis(lib, dtype, 3 if full else 2, method, sigma, rho)
+
+
+def _shape(value, ranks=(2, 3)):
+    shape = _integers(value)
+    if len(shape) not in ranks or min(shape) < 1 or math.prod(shape) > np.iinfo(np.intp).max:
+        raise ValueError("Invalid spatial shape")
+    return shape
+
+
+def _trailing_shape(shape):
+    return (1,) * (3 - len(shape)) + shape
+
+
+def _destination(a, shape, dtype):
+    if not (_dense(a, dtype) and a.shape == shape and a.flags.writeable):
+        raise ValueError("Invalid destination dtype, shape or layout")
+
+
+def label_workspace_len(shape_zyx, connectivity):
+    if (
+        isinstance(connectivity, bool)
+        or not isinstance(connectivity, (int, np.integer))
+        or connectivity not in (1, 2, 3)
+    ):
+        raise ValueError("Expected connectivity 1, 2 or 3")
+    return (math.prod(_shape(shape_zyx, (3,))) + 1) // 2 + 1
+
+
+def _objects(src):
+    kind = _kind(src)
+    if not _volume(src, src.dtype):
+        raise ValueError("Expected a dense ZYX volume")
+    return "u8" if kind == "mask" else kind
+
+
+def label_into(lib, src, connectivity, labels, parents):
+    kind = _objects(src)
+    length = label_workspace_len(src.shape, connectivity)
+    dtype = np.dtype(np.int32 if src.size < 2**31 - 2 else np.intp)
+    _destination(labels, src.shape, dtype)
+    if not (
+        _dense(parents, np.dtype(f"u{dtype.itemsize}"))
+        and parents.ndim == 1
+        and parents.flags.writeable
+        and parents.size >= length
+    ):
+        raise ValueError("Invalid label workspace")
+    count = c.c_uint64()
+    fn = getattr(lib, "cp_v1_label_" + kind)
+    _check(
+        fn(
+            *src.shape,
+            *_span(src),
+            int(connectivity),
+            8 * dtype.itemsize,
+            *_span(labels),
+            *_span(parents),
+            c.byref(count),
+        )
+    )
+    return count.value
+
+
+def boxes_into(lib, labels, max_label, starts, stops, present):
+    if not (_volume(labels, np.int32) or _volume(labels, np.intp)):
+        raise ValueError("Expected Int32 or Intp labels")
+    if isinstance(max_label, bool) or not isinstance(max_label, (int, np.integer)) or max_label < 0:
+        raise ValueError("Invalid maximum label")
+    n = int(max_label)
+    _destination(starts, (n, 3), np.intp)
+    _destination(stops, (n, 3), np.intp)
+    _destination(present, (n,), np.bool_)
+    fn = lib.cp_v1_boxes_i32 if labels.dtype == np.int32 else lib.cp_v1_boxes_intp
+    _check(
+        fn(
+            *labels.shape,
+            *_span(labels),
+            n,
+            starts.ctypes.data,
+            stops.ctypes.data,
+            present.ctypes.data,
+        )
+    )
+    return starts, stops, present
+
+
+def edt_into(lib, mask, distances, work=None):
+    kind = _objects(mask)
+    _destination(distances, mask.shape, np.float64)
+    line = _workspace(distances, work, 3 * max(mask.shape))
+    fn = getattr(lib, "cp_v1_edt_" + kind)
+    _check(fn(*mask.shape, *_span(mask), *_span(distances), *_span(line)))
+    return distances
+
+
+def _axes(axes, rank):
+    if type(axes) is np.ndarray and axes.ndim == 1:
+        axes = tuple(axes)
+    if isinstance(axes, (int, np.integer)):
+        axes = (axes,)
+    if (
+        not isinstance(axes, (tuple, list))
+        or not axes
+        or any(
+            isinstance(a, bool) or not isinstance(a, (int, np.integer)) or not -rank <= a < rank
+            for a in axes
+        )
+    ):
+        raise ValueError("Invalid spatial axes")
+    normalized = tuple(int(a) % rank for a in axes)
+    if len(set(normalized)) != len(normalized):
+        raise ValueError("Duplicate spatial axes")
+    return normalized
+
+
+class _Sampling:
+    def __init__(
+        self, lib, input_shape, output_shape, dtype, order, mode, cval, operation, transform=None
+    ):
+        self.input_shape = _shape(input_shape)
+        self.output_shape = _shape(output_shape, (len(self.input_shape),))
+        if dtype is None:
+            raise ValueError("Expected a scalar dtype")
+        try:
+            self.dtype = np.dtype(dtype)
+        except TypeError as e:
+            raise ValueError("Invalid sample dtype") from e
+        if self.dtype not in _TYPES or self.dtype.metadata is not None:
+            raise ValueError("Unsupported sample dtype")
+        if type(order) is not int or order not in (0, 1) or (order and self.dtype.kind == "b"):
+            raise ValueError("Expected nearest or linear interpolation, nearest only for masks")
+        modes = ("constant", "nearest", "grid-constant")
+        if type(mode) is not str or mode not in modes:
+            raise ValueError("Unsupported sampling mode")
+        _, fill = _boundary("constant", cval, self.dtype if self.dtype.kind == "b" else None)
+        self._options = (operation, order, modes.index(mode), fill)
+        self._transform = transform
+        self._lib = lib
+
+    def apply_into(self, src, out):
+        _destination(out, self.output_shape, self.dtype)
+        return self._run(src, out, (self._transform, None, None))
+
+    def _run(self, src, out, arrays):
+        if not _dense(src, self.dtype) or src.shape != self.input_shape:
+            raise ValueError("Unexpected source shape, dtype or layout")
+        fn = getattr(self._lib, "cp_v1_sample_" + _TYPES[self.dtype])
+        _check(
+            fn(
+                *_trailing_shape(src.shape),
+                *_span(src),
+                *_trailing_shape(out.shape),
+                *_span(out),
+                *self._options,
+                *(None if a is None else a.ctypes.data for a in arrays),
+            )
+        )
+        return out
+
+
+def zoom_plan(
+    lib, input_shape, output_shape, dtype, order=1, mode="constant", cval=0, grid_mode=False
+):
+    if type(grid_mode) is not bool:
+        raise ValueError("Expected Boolean grid_mode")
+    return _Sampling(lib, input_shape, output_shape, dtype, order, mode, cval, int(grid_mode))
+
+
+def affine_plan(
+    lib, input_shape, output_shape, dtype, matrix, offset, order=1, mode="constant", cval=0
+):
+    rank = len(_shape(input_shape))
+    matrix = np.asarray(matrix, dtype=np.float64)
+    offset = np.asarray(offset, dtype=np.float64)
+    if matrix.shape != (rank, rank) or offset.shape != (rank,):
+        raise ValueError("Expected a square matrix and one offset per axis")
+    transform = np.zeros((3, 4), np.float64)
+    transform[-rank:, 3 - rank : 3] = matrix
+    transform[-rank:, 3] = offset
+    if not np.isfinite(transform).all():
+        raise ValueError("Nonfinite affine mapping")
+    return _Sampling(lib, input_shape, output_shape, dtype, order, mode, cval, 2, transform)
+
+
+def rotate_plan(
+    lib, input_shape, dtype, angle, axes=(1, 0), reshape=True, order=1, mode="constant", cval=0
+):
+    shape = _shape(input_shape)
+    axes = sorted(_axes(axes, len(shape)))
+    if (
+        len(axes) != 2
+        or type(reshape) is not bool
+        or not isinstance(angle, (int, float, np.integer, np.floating))
+        or not math.isfinite(angle)
+    ):
+        raise ValueError("Invalid rotation")
+    # Reduce to +/-45 degrees so quarter turns are exact.
+    degrees = abs(float(angle)) % 360
+    quadrant = int((degrees + 45) // 90)
+    theta = math.radians(degrees - 90 * quadrant)
+    co, si = math.cos(theta), math.sin(theta)
+    for _ in range(quadrant % 4):
+        co, si = -si, co
+    if angle < 0:
+        si = -si
+    rotation = np.array([[co, si], [-si, co]])
+    lengths = np.array(shape, dtype=np.float64)[axes]
+    output = list(shape)
+    if reshape:
+        for i, v in zip(axes, abs(rotation) @ lengths):
+            output[i] = int(v + 0.5)
+    matrix = np.eye(len(shape))
+    matrix[np.ix_(axes, axes)] = rotation
+    shift = np.zeros(len(shape))
+    shift[axes] = (lengths - 1) / 2 - rotation @ ((np.array(output)[axes] - 1) / 2)
+    return affine_plan(lib, shape, tuple(output), dtype, matrix, shift, order, mode, cval)
+
+
+def sample_into(lib, src, coords, order, mode, cval, out):
+    _kind(src)
+    if type(out) is not np.ndarray or not 1 <= out.ndim <= 3 or not out.size:
+        raise ValueError("Invalid sample output")
+    _destination(out, out.shape, src.dtype)
+    if (
+        not isinstance(coords, (np.ndarray, list, tuple))
+        or (isinstance(coords, np.ndarray) and not coords.ndim)
+        or len(coords) != src.ndim
+    ):
+        raise ValueError("Expected one coordinate array per input axis")
+    arrays = tuple(coords)
+    if any(not _dense(a, np.float64) or a.shape != out.shape for a in arrays):
+        raise ValueError("Expected matching Float64 coordinate arrays")
+    plan = _Sampling(lib, src.shape, src.shape, src.dtype, order, mode, cval, 3)
+    return plan._run(src, out, (None,) * (3 - src.ndim) + arrays)

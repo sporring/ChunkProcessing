@@ -2,7 +2,7 @@
 
 Use disjoint writable destinations. Keep inputs immutable and do not resize
 or concurrently access writable storage during a call. No pixel data is copied
-across the binding. All functions return the supplied destination.
+across the binding. Labeling returns a count. Other kernels return their destinations.
 """
 
 import os
@@ -14,13 +14,18 @@ else:
     import _native
 
 __all__ = [
+    "affine_plan",
+    "boxes_into",
     "correlate_f32_into",
     "correlate_into",
+    "edt_into",
     "gaussian_into",
     "gaussian_zyx_into",
     "gradient_into",
     "grey_plan",
     "hessian_into",
+    "label_into",
+    "label_workspace_len",
     "maximum_into",
     "maximum_u16_into",
     "median_into",
@@ -28,10 +33,13 @@ __all__ = [
     "minimum_into",
     "minimum_u16_into",
     "resize_into",
+    "rotate_plan",
+    "sample_into",
     "sobel_magnitude_into",
     "tensor_plan",
     "threshold_into",
     "threshold_u16_into",
+    "zoom_plan",
 ]
 
 
@@ -75,17 +83,21 @@ def correlate_f32_into(src, weights, out):
     return _native.correlate_f32_into(_library(), src, weights, out)
 
 
-def gaussian_zyx_into(src, sigma, out, *, radius=None, scratch=None, mode="reflect", cval=0):
-    """YX or ZYX Gaussian. Pass scalar or per-axis sigma and optional radii."""
+def gaussian_zyx_into(
+    src, sigma, out, *, order=0, radius=None, scratch=None, mode="reflect", cval=0, axes=None
+):
+    """Smooth selected axes or compute one floating first partial with order."""
     return _native.gaussian_zyx_into(
         _library(),
         src,
         sigma,
         out,
+        order=order,
         radius=radius,
         scratch=scratch,
         mode=mode,
         cval=cval,
+        axes=axes,
     )
 
 
@@ -112,14 +124,18 @@ def correlate_into(src, weights, out):
 gaussian_into = gaussian_zyx_into
 
 
-def median_plan(dtype, size=None, footprint=None, origin=0, mode="reflect", cval=0):
+def median_plan(dtype, size=None, footprint=None, origin=0, mode="reflect", cval=0, *, axes=None):
     """Reusable upper-median plan for a box or a Boolean footprint."""
-    return _native.median_plan(_library(), dtype, size, footprint, origin, mode, cval)
+    return _native.median_plan(_library(), dtype, size, footprint, origin, mode, cval, axes=axes)
 
 
-def grey_plan(kind, dtype, footprint=None, origin=0, mode="reflect", cval=0, *, size=None):
+def grey_plan(
+    kind, dtype, footprint=None, origin=0, mode="reflect", cval=0, *, size=None, axes=None
+):
     """Plan a minimum, maximum, erosion, dilation, opening, closing or top hat."""
-    return _native.grey_plan(_library(), kind, dtype, footprint, origin, mode, cval, size=size)
+    return _native.grey_plan(
+        _library(), kind, dtype, footprint, origin, mode, cval, size=size, axes=axes
+    )
 
 
 def sobel_magnitude_into(src, out, work=None, *, directional="wrap"):
@@ -140,3 +156,51 @@ def hessian_into(src, sigma, out, *, mode="nearest", work=None):
 def tensor_plan(dtype, sigma, rho, full=False, *, method="centered4"):
     """Plan ascending eigenvalues and the smallest or all XYZ eigenvectors. Defaults to centered4."""
     return _native.tensor_plan(_library(), dtype, sigma, rho, full, method=method)
+
+
+def label_workspace_len(shape_zyx, connectivity):
+    """Parent entries required for full-volume component labeling."""
+    return _native.label_workspace_len(shape_zyx, connectivity)
+
+
+def label_into(src, connectivity, labels, parents):
+    """Write compact ZYX labels and return the component count."""
+    return _native.label_into(_library(), src, connectivity, labels, parents)
+
+
+def boxes_into(labels, max_label, starts, stops, present):
+    """Write half-open ZYX bounds and presence for IDs 1 through max_label."""
+    return _native.boxes_into(_library(), labels, max_label, starts, stops, present)
+
+
+def edt_into(mask, distances, work=None):
+    """Exact unsigned unit-grid Float64 distance to zero in ZYX."""
+    return _native.edt_into(_library(), mask, distances, work)
+
+
+def zoom_plan(input_shape, output_shape, dtype, order=1, mode="constant", cval=0, grid_mode=False):
+    """Plan endpoint or pixel-center resampling."""
+    return _native.zoom_plan(
+        _library(), input_shape, output_shape, dtype, order, mode, cval, grid_mode
+    )
+
+
+def affine_plan(input_shape, output_shape, dtype, matrix, offset, order=1, mode="constant", cval=0):
+    """Plan inverse affine mapping in array-axis order."""
+    return _native.affine_plan(
+        _library(), input_shape, output_shape, dtype, matrix, offset, order, mode, cval
+    )
+
+
+def rotate_plan(
+    input_shape, dtype, angle, axes=(1, 0), reshape=True, order=1, mode="constant", cval=0
+):
+    """Plan a centered rotation in degrees with optional expansion."""
+    return _native.rotate_plan(
+        _library(), input_shape, dtype, angle, axes, reshape, order, mode, cval
+    )
+
+
+def sample_into(src, coords, order, mode, cval, out):
+    """Interpolate at borrowed Float64 array coordinates."""
+    return _native.sample_into(_library(), src, coords, order, mode, cval, out)

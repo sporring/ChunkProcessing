@@ -345,3 +345,6 @@ pub use median::*;
 
 mod planes;
 pub use planes::*;
+
+mod dense_spatial;
+pub use dense_spatial::*;
