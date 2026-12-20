@@ -44,7 +44,7 @@ pub use binary_morphology::{
 pub use convolution::{
     convolve_f32_plane_into, convolve_into, convolve_u16_plane_into, ConvolutionError,
 };
-pub use gaussian::{Gaussian, GaussianMode};
+pub use gaussian::{Gaussian, GaussianMode, GaussianPass};
 pub use region::{Boundary, Halo, ImageError, Region, Shape};
 pub use threshold::{threshold_into, Comparison, LengthMismatch};
 pub use view::{ImageView, ImageViewMut};

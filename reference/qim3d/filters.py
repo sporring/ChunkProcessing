@@ -97,6 +97,22 @@ class FilterTests(unittest.TestCase):
                         axis, radius=radius[axis], block=2,
                     )
 
+    def test_gaussian_skipped_axes(self):
+        bits = np.array([0x80000000, 0x7FC12345, 0, 0x3F800000], dtype=np.uint32)
+        source = bits.view(np.float32).reshape(1, 2, 2)
+        original = bits.copy()
+        for sigma in (0.0, 1e-15):
+            result = filters.gaussian(source, sigma=sigma)
+            self.assertFalse(np.shares_memory(source, result))
+            check(result.view(np.uint32).ravel(), original)
+            dest = np.empty_like(source)
+            self.assertIs(filters.gaussian(source, sigma=sigma, output=dest), dest)
+            check(dest.view(np.uint32).ravel(), original)
+            check(bits, original)
+        ramp = np.arange(60, dtype=np.uint16).reshape(3, 5, 4)
+        expected = ndimage.gaussian_filter1d(ramp, 1, axis=1)
+        check(filters.gaussian(ramp, sigma=(0, 1, 0)), expected)
+
     def test_gaussian_singletons(self):
         for case in cases("gaussian-singletons"):
             for value, expected in zip([1, 7, 255, 65535], case["expected"], strict=True):

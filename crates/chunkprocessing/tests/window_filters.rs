@@ -344,8 +344,11 @@ fn gaussian_workspace_is_bounded_and_reused_over_long_streams() {
             assert!((dst[i] - expected).abs() <= 1e-6 + expected * 1e-6);
         }
     }
-    for sigma in [0., -1., f64::NAN, f64::INFINITY] {
-        assert!(Gaussian::new([sigma; 3], None, GaussianMode::XyzZero).is_err());
+    for mode in [GaussianMode::XyzZero, GaussianMode::ZyxReflect] {
+        assert!(Gaussian::new([0.; 3], None, mode).unwrap().is_identity());
+        for sigma in [-1., f64::NAN, f64::INFINITY] {
+            assert!(Gaussian::new([sigma; 3], None, mode).is_err());
+        }
     }
     assert!(Gaussian::new([1.; 3], Some([usize::MAX; 3]), GaussianMode::ZyxReflect).is_err());
 }

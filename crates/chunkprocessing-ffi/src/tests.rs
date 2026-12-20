@@ -492,3 +492,42 @@ fn median_coverage_and_alias_checks_precede_writes() {
         assert_eq!(output[0], 0);
     }
 }
+
+#[test]
+fn gaussian_planning_validates_outputs_before_mutation() {
+    let mut info = [99u64; 3];
+    let mut taps = [99f32; 4];
+    // SAFETY: all non-null ranges point into these live arrays. Deliberate
+    // invalid lengths and overlap must be rejected before creating borrows.
+    unsafe {
+        let p = info.as_mut_ptr();
+        let null = std::ptr::null_mut();
+        for (sigma, flag, width) in [(0., 1, 2), (-1., 0, 0), (0., 2, 1), (1., 0, 3)] {
+            assert_eq!(
+                cp_v1_plan_gaussian_axis(sigma, flag, width, null, 0, p),
+                INVALID
+            );
+        }
+        assert_eq!(
+            cp_v1_plan_gaussian_axis(1., 0, 0, taps.as_mut_ptr(), 2, p),
+            INVALID
+        );
+        assert_eq!(cp_v1_plan_gaussian_axis(1., 0, 0, null, 3, p), INVALID);
+        assert_eq!(cp_v1_plan_gaussian_axis(1., 0, 0, p.cast(), 3, p), OVERLAP);
+        assert_eq!(
+            cp_v1_plan_gaussian_axis(0., 0, 0, taps.as_mut_ptr(), 0, p),
+            INVALID
+        );
+        assert_eq!(info, [99; 3]);
+        assert_eq!(taps, [99.; 4]);
+        assert_eq!(cp_v1_plan_gaussian_axis(-0., 1, 7, null, 0, p), OK);
+        assert_eq!(info, [1, 0, 0]);
+        assert_eq!(cp_v1_plan_gaussian_axis(1., 0, 0, null, 0, p), OK);
+        assert_eq!(info, [0, 1, 3]);
+        assert_eq!(
+            cp_v1_plan_gaussian_axis(1., 0, 0, taps.as_mut_ptr(), 3, p),
+            OK
+        );
+        assert_eq!(taps, [0.27406862, 0.45186275, 0.27406862, 99.]);
+    }
+}

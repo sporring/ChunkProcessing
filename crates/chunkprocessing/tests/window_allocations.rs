@@ -160,3 +160,24 @@ fn planned_operations_do_not_allocate_in_the_kernel() {
     }
     assert_eq!(COUNT.with(Cell::get) - before, 0);
 }
+
+#[test]
+fn zero_sigma_needs_no_heap_even_during_planning() {
+    let before = COUNT.with(Cell::get);
+    for mode in [GaussianMode::XyzZero, GaussianMode::ZyxReflect] {
+        let plan = Gaussian::new([0.; 3], Some([100; 3]), mode).unwrap();
+        let mut dst = [0; 3];
+        plan.apply_u16(
+            Window::whole(&[4, 5, 6], [1, 1, 3]).unwrap(),
+            ImageViewMut::new(&mut dst, [1, 1, 3]).unwrap(),
+            &mut [],
+        )
+        .unwrap();
+        std::hint::black_box(dst);
+    }
+    GaussianPass::new(1., None)
+        .unwrap()
+        .write_taps(&mut [0.; 3])
+        .unwrap();
+    assert_eq!(COUNT.with(Cell::get) - before, 0);
+}

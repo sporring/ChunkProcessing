@@ -7,18 +7,14 @@ use crate::{
 pub struct TensorPlan {
     initial: Gaussian,
     integration: Gaussian,
-    radii: [u64; 2],
 }
 
 impl TensorPlan {
     pub fn new(sigma: Option<(f64, usize)>, rho: Option<(f64, usize)>) -> Result<Self> {
         let filter = |(s, r)| Gaussian::new([s; 3], Some([r; 3]), GaussianMode::XyzZero);
-        let a = sigma.unwrap_or((1., 0));
-        let b = rho.unwrap_or((1., 0));
         Ok(Self {
-            initial: filter(a)?,
-            integration: filter(b)?,
-            radii: [a.1 as u64, b.1 as u64],
+            initial: filter(sigma.unwrap_or((0., 0)))?,
+            integration: filter(rho.unwrap_or((0., 0)))?,
         })
     }
     fn regions(&self, domain: Shape<3>, out: Region<3>) -> Result<(Region<3>, Region<3>)> {
@@ -26,8 +22,15 @@ impl TensorPlan {
             return Err(ImageError::Layout);
         }
         let expand = |r: Region<3>, n| r.expand(Halo::new([n, 0, 0], [n, 0, 0]), domain);
-        let product = expand(out, self.radii[1])?;
+        let product = expand(out, self.integration.radii()[0] as u64)?;
         Ok((expand(product, 1)?, product))
+    }
+    fn smoothed_len(&self, s: Region<3>) -> Result<usize> {
+        if self.initial.is_identity() {
+            Ok(0)
+        } else {
+            s.shape().elements()
+        }
     }
     pub fn workspace_len(&self, domain: Shape<3>, out: Region<3>) -> Result<usize> {
         let (s, p) = self.regions(domain, out)?;
@@ -35,10 +38,10 @@ impl TensorPlan {
             .initial
             .workspace_len(domain)?
             .max(self.integration.workspace_len(domain)?);
-        let n = s.shape().elements()?;
+        let n = self.smoothed_len(s)?;
         p.shape()
             .elements()?
-            .checked_mul(4)
+            .checked_mul(if self.integration.is_identity() { 3 } else { 4 })
             .and_then(|v| v.checked_add(n))
             .and_then(|v| v.checked_add(tmp))
             .ok_or(ImageError::Overflow)
@@ -55,23 +58,28 @@ impl TensorPlan {
             return Err(ImageError::Layout);
         }
         let (s, p) = self.regions(domain, out)?;
-        src.require(s, [self.radii[0], 0, 0])?;
+        src.require(s, [self.initial.radii()[0] as u64, 0, 0])?;
         if work.len() < self.workspace_len(domain, out)? {
             return Err(ImageError::Workspace);
         }
         let n = p.shape().elements()?;
-        let (smoothed, rest) = work.split_at_mut(s.shape().elements()?);
+        let (smoothed, rest) = work.split_at_mut(self.smoothed_len(s)?);
         let (gradients, rest) = rest.split_at_mut(3 * n);
-        let (product, scratch) = rest.split_at_mut(n);
-        self.initial.apply_f32(
-            src,
-            ImageViewMut::new(smoothed, s.shape().extents())?.at(s.origin())?,
-            scratch,
-        )?;
-        let window = Window::dense(
-            domain,
-            ImageView::new(smoothed, s.shape().extents())?.at(s.origin())?,
-        )?;
+        let (product, scratch) =
+            rest.split_at_mut(if self.integration.is_identity() { 0 } else { n });
+        let window = if self.initial.is_identity() {
+            src
+        } else {
+            self.initial.apply_f32(
+                src,
+                ImageViewMut::new(smoothed, s.shape().extents())?.at(s.origin())?,
+                scratch,
+            )?;
+            Window::dense(
+                domain,
+                ImageView::new(smoothed, s.shape().extents())?.at(s.origin())?,
+            )?
+        };
         for (axis, g) in gradients.chunks_exact_mut(n).enumerate() {
             derivative_into(
                 window,
@@ -80,12 +88,22 @@ impl TensorPlan {
                 ImageViewMut::new(g, p.shape().extents())?.at(p.origin())?,
             )?;
         }
-        for ((i, j), d) in [(0, 0), (0, 1), (0, 2), (1, 1), (1, 2), (2, 2)]
+        for ((i, j), mut d) in [(0, 0), (0, 1), (0, 2), (1, 1), (1, 2), (2, 2)]
             .into_iter()
             .zip(dst)
         {
+            let multiply = |k: usize| gradients[i * n + k] * gradients[j * n + k];
+            if self.integration.is_identity() {
+                let mut values = (0..n).map(multiply);
+                for pos in out.rows() {
+                    for v in d.row_mut(pos) {
+                        *v = values.next().unwrap();
+                    }
+                }
+                continue;
+            }
             for (k, v) in product.iter_mut().enumerate() {
-                *v = gradients[i * n + k] * gradients[j * n + k];
+                *v = multiply(k);
             }
             let products = Window::dense(
                 domain,

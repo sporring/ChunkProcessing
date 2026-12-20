@@ -65,12 +65,12 @@ On Apple M1 the public And, Or, Xor and Not stages matched exactly over all 65,5
 
 ### Float32 axis probe
 
-The StackProcessing working tree at 05a9e98d includes an additional untracked `benchmarks/ChunkBackend/AxisProbe.fsx`. The commit alone does not include that script. With the setup above, run it explicitly when available.
+The original probe at 05a9e98d was untracked. StackProcessing b7886c24 reproduces that historical control with `--fixed-plane`. Expect the following command to report a mismatch on the tested M1.
 
 ```sh
 dotnet fsi --lib:"$managed" --lib:"$tests" --lib:"$asyncseq" \
   --reference:"$managed/ChunkProcessing.dll" \
-  --exec ../stackProcessing/benchmarks/ChunkBackend/AxisProbe.fsx
+  --exec ../stackProcessing/benchmarks/ChunkBackend/AxisProbe.fsx --fixed-plane
 ```
 
 The unchanged probe **exited with failure** on Apple M1 across 504 output planes. At each of one and three workers the 31 × 17 × 11 case had six Y6 and seven Z6 failures. All failed samples matched separate Float32 multiply/add in the Rust fixed-plane kernel and fused multiply-add in the native reference. No other order or tested shape exceeded the tolerance. The counts repeat the same 13 samples across worker settings.
@@ -84,15 +84,12 @@ The [standalone regression](../crates/chunkprocessing/tests/convolution.rs) take
 
 ### Axis and pointwise compatibility
 
-At StackProcessing cfdd1b93 the probe is tracked and still calls the fixed-plane API. To exercise the [dedicated axis call](../spec/operations/axis-pass.md), adapt only that invocation in a temporary copy. Keep the shapes, orders, reference, threshold and workers unchanged. Use the [local release setup](../bindings/README.md#reproduce) and the existing release assets and `asyncseq` path [above](#byte-logic-and-planar-vectors). Select a current StackProcessing build containing the public stages. Put the matching native library first if the client directory also contains an older copy.
+At StackProcessing b7886c24 the probe invokes the [dedicated axis call](../spec/operations/axis-pass.md) directly. Earlier cfdd1b93 only tested fixed planes. Use the [local release setup](../bindings/README.md#reproduce) and the existing release assets and `asyncseq` path [above](#byte-logic-and-planar-vectors). Select a current StackProcessing build containing the public stages. Put the matching native library first if the client directory also contains an older copy.
 
 ```sh
 export STACKPROCESSING_BACKEND=stack DOTNET_TieredCompilation=0
 export LOWLEVEL="$tests/liblowlevel.dylib" DYLD_LIBRARY_PATH="$managed:$tests"
-sed -e 's/Native.ConvolvePlaneInto(/Native.ConvolveAxisPlaneInto(/' \
-    -e 's/uint64 kz, uint64 ky, uint64 kx, ReadOnlySpan taps/(if kx>1 then Axis.X elif ky>1 then Axis.Y else Axis.Z), ReadOnlySpan taps/' \
-    ../stackProcessing/benchmarks/ChunkBackend/AxisProbe.fsx > "$out/AxisProbeBound.fsx"
-for script in "$out/AxisProbeBound.fsx" reference/stackprocessing/passes.fsx; do
+for script in ../stackProcessing/benchmarks/ChunkBackend/AxisProbe.fsx reference/stackprocessing/gaussian.fsx reference/stackprocessing/passes.fsx; do
   dotnet fsi --lib:"$managed" --lib:"$tests" --lib:"$asyncseq" \
     --reference:"$managed/ChunkProcessing.dll" --exec "$script" || exit 1
 done
@@ -100,7 +97,9 @@ python -B reference/stackprocessing/axis.py
 python -B reference/stackprocessing/u16.py
 ```
 
-On M1 the adapted probe had maximum absolute error **zero across 504 output planes** covering X, Y and Z orders 1–6, three shapes and one and three workers. The [NumPy driver](stackprocessing/axis.py) compared both C interfaces directly, including widths 1 through 131 at selected boundaries, signed kernels of odd lengths up to 63, clipped support and typed intermediates of Gaussian chains. It found zero unequal samples among 6,940,080 Float32 and 6,940,094 UInt16 results. The [fixed UInt16 comparison](stackprocessing/u16.py) passed for 410,638 samples. See the [benchmark](../benchmarks/AXIS.md) for native build identity and performance.
+The [Gaussian probe](stackprocessing/gaussian.fsx) matched 14 sigmas × 32 radii exactly against StackProcessing on M1. It also checks the dedicated three-tap UInt16 rounding case. The [older public filter checks](stackprocessing/filters.fsx) retain the historical rejection of zero for that reference version. Test the new [zero-sigma decision](../spec/operations/gaussian-3d.md#identity-and-pass-planning) separately with the Rust and wrapper tests.
+
+On M1 the dedicated probe had maximum absolute error **zero across 504 output planes** covering X, Y and Z orders 1–6, three shapes and one and three workers. The [NumPy driver](stackprocessing/axis.py) compared both C interfaces directly, including widths 1 through 131 at selected boundaries, signed kernels of odd lengths up to 63, clipped support and typed intermediates of Gaussian chains. It found zero unequal samples among 6,940,080 Float32 and 6,940,094 UInt16 results. The [fixed UInt16 comparison](stackprocessing/u16.py) passed for 410,638 samples. See the [benchmark](../benchmarks/AXIS.md) for native build identity and performance.
 
 The [stage comparison](stackprocessing/passes.fsx) passed on the same host. It checks casts at short lengths and vector tails, paired and scalar arithmetic, IEEE cases including signed-zero clamp, comparisons, thresholds, statistics, five ordered projections, a signed Int16 histogram and population covariance. Only the tested builds and inputs have this evidence. Production dispatch remains a client decision.
 

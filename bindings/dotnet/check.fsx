@@ -59,6 +59,33 @@ let threshold () =
     finally
         Chunk.decRef src
 
+// Exercise the proposed host handoff using the real pool. The planner
+// receives only stage parameters and cannot pin or retain a chunk.
+let gaussianIdentity () =
+    let source =
+        Chunk.create<float32> (2UL,2UL,1UL)
+        |> Chunk.withIndex (0,0,4)
+        |> Chunk.withSourceDepth 9u
+    try
+        let bits = [|0x80000000u;0x7fa12345u;0xffc54321u;0u|]
+        Buffer.BlockCopy(bits,0,source.Bytes,0,source.ByteLength)
+        let before = Chunk.ChunkStats.snapshot()
+        let passes = [| Native.PlanGaussianAxis(0., Nullable())
+                        Native.PlanGaussianAxis(-0., Nullable 7u)
+                        Native.PlanGaussianAxis(0., Nullable 1u) |]
+        let output =
+            passes |> Array.fold (fun owner pass ->
+                if pass.IsIdentity then owner
+                else failwith "Identity requested a convolution") source
+        check (obj.ReferenceEquals(source.Bytes,output.Bytes) &&
+               obj.ReferenceEquals(source.RefCount,output.RefCount)) "Gaussian changed owner"
+        check (output.Index = Some(0,0,4) && output.SourceDepth = Some 9u) "Gaussian metadata"
+        for i in 0..bits.Length-1 do
+            check (BitConverter.ToUInt32(output.Bytes,4*i) = bits[i]) "Gaussian changed bits"
+        check (Chunk.ChunkStats.snapshot() = before) "Unexpected Gaussian pool activity"
+    finally
+        Chunk.decRef source
+
 let maximum () =
     let rent z =
         Chunk.create<uint16> (7UL,5UL,1UL)
@@ -194,6 +221,7 @@ let typedLifetime () =
 Chunk.ChunkStats.reset()
 threshold ()
 if expectNative then
+    gaussianIdentity ()
     maximum ()
     convolution ()
     typedConvolution ()

@@ -15,7 +15,12 @@ Both reports used ChunkProcessing `639aeeb`. The later [threshold](../benchmarks
 
 ## StackProcessing binding checkpoint
 
-The [request review](BINDING_REVIEW.md) records the current .NET coverage and ranking. Integrate the dedicated [axis passes](../benchmarks/AXIS.md), pointwise spans and ordered reductions in the consumer branch. Verify output and memory at the actual worker count before changing defaults. The [median plane API](../spec/operations/median.md) has [M1 measurements](../benchmarks/MEDIAN.md). Test it in the consumer scheduler. Next expose Sobel, then exercise [independent writable destinations](../DESIGN.md#destinations-and-callable-passes) and caller-owned scratch with signed distance. Keep packed FFT work on hold.
+The [request review](BINDING_REVIEW.md) tracks StackProcessing b7886c24. The consumer now exercises dedicated [axis passes](../benchmarks/AXIS.md), pointwise spans and ordered reductions. Keep its tested dispatch limits until verified on each CPU.
+
+1. Connect the [Gaussian planner](../spec/operations/gaussian-3d.md#identity-and-pass-planning) before host defaults, allocation and scheduling. Test owner forwarding, skipped axes, cancellation and unsmoothed derivatives across backend modes. Integrate the [median plane API](../spec/operations/median.md) and compare with its [M1 measurements](../benchmarks/MEDIAN.md).
+2. Bind Float32 Sobel magnitude, then fuse gradient, Hessian and Laplacian on once-smoothed planes. Measure against existing Rust axis compositions and native stages with the same worker count, including pins and scratch.
+3. Extend integer convolution starting with byte. Verify exact typed intermediates against each available native specialization.
+4. Exercise [independent writable destinations](../DESIGN.md#destinations-and-callable-passes) and caller-owned scratch with signed distance. Share resampling support queries with execution. Add in-place histogram accumulation for small slices next. Keep packed FFT on hold.
 
 ## Follow-up verification and next integration steps
 

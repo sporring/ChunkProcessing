@@ -1,4 +1,4 @@
-//! Three one-dimensional passes. Scratch belongs to the caller.
+//! Up to three one-dimensional passes. Scratch belongs to the caller.
 use crate::{region::Result, Boundary, ImageError, ImageViewMut, Shape, Window};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -15,39 +15,108 @@ pub struct Gaussian {
     weights: [Vec<f64>; 3],
 }
 
-fn weights(sigma: f64, radius: Option<usize>, mode: GaussianMode) -> Result<Vec<f64>> {
-    if !sigma.is_finite() || sigma <= 0. {
-        return Err(ImageError::Kernel);
+/// Allocation-free StackProcessing pass description. The optional size is
+/// the public odd window length, unlike the radii accepted by Gaussian.
+#[derive(Clone, Copy, Debug)]
+pub struct GaussianPass {
+    sigma: f64,
+    count: usize,
+}
+
+impl GaussianPass {
+    pub fn new(sigma: f64, window_size: Option<u32>) -> Result<Self> {
+        if !sigma.is_finite() || sigma < 0. {
+            return Err(ImageError::Kernel);
+        }
+        let width = window_size.unwrap_or_else(|| ((2. * sigma + 1.).ceil() as u32) | 1);
+        if width.is_multiple_of(2) || width > i32::MAX as u32 {
+            return Err(ImageError::Kernel);
+        }
+        Ok(Self {
+            sigma,
+            count: if sigma == 0. { 0 } else { width as usize },
+        })
     }
-    let r = radius.unwrap_or_else(|| match mode {
-        GaussianMode::XyzZero => sigma.ceil() as usize,
-        GaussianMode::ZyxReflect => (4. * sigma + 0.5) as usize,
-    });
-    let count = r
+
+    pub fn is_identity(self) -> bool {
+        self.count == 0
+    }
+    pub fn radius(self) -> usize {
+        self.count / 2
+    }
+    pub fn tap_count(self) -> usize {
+        self.count
+    }
+
+    /// Fill exactly the requested storage without allocating a temporary.
+    pub fn write_taps(self, dst: &mut [f32]) -> Result<()> {
+        self.fill(dst)
+    }
+
+    // Resident plans store both profiles in f64. Round XYZ taps to f32
+    // before summing and again after division, including for split calls.
+    fn fill<T: Copy + From<f32> + Into<f64>>(self, dst: &mut [T]) -> Result<()> {
+        if dst.len() != self.count {
+            return Err(ImageError::Buffer);
+        }
+        if self.is_identity() {
+            return Ok(());
+        }
+        let mut total = 0f32;
+        for (i, tap) in dst.iter_mut().enumerate() {
+            let v = coefficient(self.sigma, i.abs_diff(self.radius())) as f32;
+            total += v;
+            *tap = T::from(v);
+        }
+        for tap in dst {
+            *tap = T::from((*tap).into() as f32 / total);
+        }
+        Ok(())
+    }
+}
+
+fn coefficient(sigma: f64, offset: usize) -> f64 {
+    if offset == 0 {
+        return 1.;
+    }
+    let d = offset as f64;
+    (-0.5 / (sigma * sigma) * (d * d)).exp()
+}
+
+fn width(radius: usize) -> Result<usize> {
+    radius
         .checked_mul(2)
         .and_then(|n| n.checked_add(1))
-        .ok_or(ImageError::Overflow)?;
+        .ok_or(ImageError::Overflow)
+}
+
+fn weights(sigma: f64, radius: Option<usize>, mode: GaussianMode) -> Result<Vec<f64>> {
+    if mode == GaussianMode::XyzZero {
+        let size = radius
+            .map(|r| u32::try_from(width(r)?).map_err(|_| ImageError::Overflow))
+            .transpose()?;
+        let pass = GaussianPass::new(sigma, size)?;
+        let mut w = crate::filled(pass.tap_count(), 0.)?;
+        pass.fill(&mut w)?;
+        return Ok(w);
+    }
+    if !sigma.is_finite() || sigma < 0. {
+        return Err(ImageError::Kernel);
+    }
+    let r = radius.unwrap_or((4. * sigma + 0.5) as usize);
+    let count = width(r)?;
+    if sigma == 0. {
+        return Ok(Vec::new());
+    }
     let mut w = Vec::new();
     w.try_reserve_exact(count)
         .map_err(|_| ImageError::Overflow)?;
-    let scale = -0.5 / (sigma * sigma);
     for i in 0..count {
-        let d = i.abs_diff(r) as f64;
-        w.push(if i == r { 1. } else { (scale * (d * d)).exp() });
+        w.push(coefficient(sigma, i.abs_diff(r)));
     }
-    match mode {
-        GaussianMode::XyzZero => {
-            let total: f32 = w.iter().map(|&v| v as f32).sum();
-            for v in &mut w {
-                *v = f64::from(*v as f32 / total)
-            }
-        }
-        GaussianMode::ZyxReflect => {
-            let total = pairwise_sum(&w);
-            for v in &mut w {
-                *v /= total
-            }
-        }
+    let total = pairwise_sum(&w);
+    for v in &mut w {
+        *v /= total;
     }
     Ok(w)
 }
@@ -102,15 +171,40 @@ impl Gaussian {
         })
     }
 
+    /// The caller can forward the existing owner without invoking apply.
+    pub fn is_identity(&self) -> bool {
+        self.weights.iter().all(Vec::is_empty)
+    }
+
+    /// Effective input support in ZYX order. Active one-tap axes also have radius zero.
+    pub fn radii(&self) -> [usize; 3] {
+        self.weights.each_ref().map(|k| k.len() / 2)
+    }
+
     /// Number of scratch elements of the same type as the input.
     pub fn workspace_len(&self, domain: Shape<3>) -> Result<usize> {
         let [depth, h, w] = domain.extents();
-        let area = Shape::new([h, w])?.elements()?;
+        let [z, y, x] = self.weights.each_ref().map(|k| !k.is_empty());
         let planes = match self.mode {
-            GaussianMode::XyzZero => 1 + depth.min(self.weights[0].len() as u64) as usize,
-            GaussianMode::ZyxReflect => 2,
+            GaussianMode::XyzZero => {
+                let ring = if z && (x || y) {
+                    depth.min(self.weights[0].len() as u64) as usize
+                } else {
+                    0
+                };
+                usize::from(x && y) + ring
+            }
+            GaussianMode::ZyxReflect => {
+                (usize::from(x) + usize::from(y) + usize::from(z)).saturating_sub(1)
+            }
         };
-        area.checked_mul(planes).ok_or(ImageError::Overflow)
+        if planes == 0 {
+            return Ok(0);
+        }
+        Shape::new([h, w])?
+            .elements()?
+            .checked_mul(planes)
+            .ok_or(ImageError::Overflow)
     }
 
     pub fn apply_u16(
@@ -145,63 +239,154 @@ impl Gaussian {
         let rz = (kz.len() / 2) as u64;
         let required = src.require(output, [rz, 0, 0])?;
         let n = self.workspace_len(src.shape())?;
-        let area = h as usize * w as usize;
+        let work = work.get_mut(..n).ok_or(ImageError::Workspace)?;
+        if self.is_identity() {
+            for p in output.rows() {
+                src.visit_shifted(p, 0, dst.row_mut(p), |s, d| d.copy_from_slice(s));
+            }
+            return Ok(());
+        }
+        if n == 0 {
+            let axis = self.weights.iter().position(|k| !k.is_empty()).unwrap();
+            for p in output.rows() {
+                self.source_row(src, axis, p, dst.row_mut(p));
+            }
+            return Ok(());
+        }
+
+        // Two or three active passes. Only XYZ needs a rolling Z window.
         let width = w as usize;
-        let (tmp, buffer) = work
-            .get_mut(..n)
-            .ok_or(ImageError::Workspace)?
-            .split_at_mut(area);
-        let mut next = required.start[0];
-        let slots = (buffer.len() / area) as u64;
-        let slot = |z: u64| (z % slots) as usize * area;
-        for z in output.start[0]..output.end[0] {
-            match self.mode {
-                GaussianMode::XyzZero => {
-                    // Advance the ring only when a new source plane is needed.
-                    while next < (z + 1).saturating_add(rz).min(depth) {
-                        for (y, row) in tmp.chunks_exact_mut(width).enumerate() {
-                            zero_row(kx, row, |delta, weight, x, acc| {
-                                src.visit_shifted(
-                                    [next, y as u64, x as u64],
-                                    delta,
-                                    acc,
-                                    add_scaled(weight),
-                                );
-                            });
-                        }
-                        let base = slot(next);
-                        for (y, row) in buffer[base..base + area]
-                            .chunks_exact_mut(width)
-                            .enumerate()
-                        {
-                            zero_columns(ky, y as u64, h, row, |sy| &tmp[sy as usize * width..]);
-                        }
-                        next += 1;
-                    }
-                    for y in 0..h {
-                        zero_columns(kz, z, depth, dst.row_mut([z, y, 0]), |sz| {
-                            &buffer[slot(sz) + y as usize * width..]
-                        });
-                    }
+        let area = h as usize * width;
+        let first = match self.mode {
+            GaussianMode::XyzZero => {
+                if kx.is_empty() {
+                    1
+                } else {
+                    2
                 }
-                GaussianMode::ZyxReflect => {
-                    for (y, row) in tmp.chunks_exact_mut(width).enumerate() {
-                        reflect_columns(kz, z, depth, row, |sz, x| {
-                            src.span([sz, y as u64, x as u64])
-                        });
+            }
+            GaussianMode::ZyxReflect => {
+                if kz.is_empty() {
+                    1
+                } else {
+                    0
+                }
+            }
+        };
+        let first_plane = |z, plane: &mut [T]| {
+            for (y, row) in plane.chunks_exact_mut(width).enumerate() {
+                self.source_row(src, first, [z, y as u64, 0], row);
+            }
+        };
+        if self.mode == GaussianMode::ZyxReflect {
+            let (tmp, buffer) = work.split_at_mut(area);
+            for z in output.start[0]..output.end[0] {
+                first_plane(z, tmp);
+                let mut last = &tmp[..];
+                if !kz.is_empty() && !ky.is_empty() {
+                    for y in 0..h {
+                        let j = y as usize * width;
+                        let row = if kx.is_empty() {
+                            dst.row_mut([z, y, 0])
+                        } else {
+                            &mut buffer[j..j + width]
+                        };
+                        reflect_columns(ky, y, h, row, |sy, x| &tmp[sy as usize * width + x..]);
                     }
-                    for (y, row) in buffer.chunks_exact_mut(width).enumerate() {
-                        reflect_columns(ky, y as u64, h, row, |sy, x| {
-                            &tmp[sy as usize * width + x..]
-                        });
-                    }
-                    for (y, row) in buffer.chunks_exact(width).enumerate() {
+                    last = buffer;
+                }
+                if !kx.is_empty() {
+                    for (y, row) in last.chunks_exact(width).enumerate() {
                         reflect_x(kx, row, dst.row_mut([z, y as u64, 0]));
                     }
                 }
             }
+            return Ok(());
+        }
+
+        let xy = !kx.is_empty() && !ky.is_empty();
+        let (tmp, buffer) = work.split_at_mut(if xy { area } else { 0 });
+        let y_pass = |tmp: &[T], y, row: &mut [T]| {
+            zero_columns(ky, y, h, row, |sy| &tmp[sy as usize * width..]);
+        };
+        let mut next = required.start[0];
+        let slots = (buffer.len() / area) as u64;
+        let slot = |z: u64| (z % slots) as usize * area;
+        for z in output.start[0]..output.end[0] {
+            if kz.is_empty() {
+                first_plane(z, tmp);
+                for y in 0..h {
+                    y_pass(tmp, y, dst.row_mut([z, y, 0]));
+                }
+                continue;
+            }
+            while next < (z + 1).saturating_add(rz).min(depth) {
+                let base = slot(next);
+                let plane = &mut buffer[base..base + area];
+                if xy {
+                    first_plane(next, tmp);
+                    for (y, row) in plane.chunks_exact_mut(width).enumerate() {
+                        y_pass(tmp, y as u64, row);
+                    }
+                } else {
+                    first_plane(next, plane);
+                }
+                next += 1;
+            }
+            for y in 0..h {
+                zero_columns(kz, z, depth, dst.row_mut([z, y, 0]), |sz| {
+                    &buffer[slot(sz) + y as usize * width..]
+                });
+            }
         }
         Ok(())
+    }
+
+    // Read the first active axis from the original owners, including when
+    // a skipped pass would previously have produced a contiguous XY plane.
+    fn source_row<T: Pixel>(&self, src: Window<T, 3>, axis: usize, p: [u64; 3], row: &mut [T]) {
+        let k = &self.weights[axis];
+        let len = src.shape().extents()[axis];
+        match (self.mode, axis) {
+            (GaussianMode::XyzZero, 2) => zero_row(k, row, |delta, weight, x, acc| {
+                src.visit_shifted([p[0], p[1], x as u64], delta, acc, add_scaled(weight));
+            }),
+            (GaussianMode::XyzZero, _) => zero_row(k, row, |delta, weight, x, acc| {
+                if let Some(i) = Boundary::Zero.map(i128::from(p[axis]) + delta, len) {
+                    let mut q = p;
+                    q[axis] = i;
+                    q[2] = x as u64;
+                    src.visit_shifted(q, 0, acc, add_scaled(weight));
+                }
+            }),
+            (GaussianMode::ZyxReflect, 2) => {
+                let span = src.span(p);
+                if span.len() == row.len() {
+                    reflect_x(k, span, row);
+                } else {
+                    // Resolve one owner per forward or backward run. A
+                    // physical reflection can turn inside a single block.
+                    reflect_blocks(k, row, |delta, x| {
+                        let phase = (x as i128 + delta).rem_euclid(2 * i128::from(len));
+                        if phase < i128::from(len) {
+                            (src.span([p[0], p[1], phase as u64]), false)
+                        } else {
+                            let end = (2 * i128::from(len) - 1 - phase) as u64;
+                            let view = src.view_at([p[0], p[1], end]);
+                            let start = view.region().origin()[2];
+                            let values = view.row([p[0], p[1], start]);
+                            (&values[..=(end - start) as usize], true)
+                        }
+                    });
+                }
+            }
+            (GaussianMode::ZyxReflect, _) => reflect_columns(k, p[axis], len, row, |i, x| {
+                let mut q = p;
+                q[axis] = i;
+                q[2] = x as u64;
+                src.span(q)
+            }),
+        }
     }
 }
 
@@ -275,23 +460,35 @@ fn reflect_columns<'a, T: Pixel + 'a>(
     out: &mut [T],
     span: impl Fn(u64, usize) -> &'a [T],
 ) {
+    reflect_blocks(k, out, |delta, x| {
+        (span(reflected(center, delta, len), x), false)
+    })
+}
+
+fn reflect_blocks<'a, T: Pixel + 'a>(
+    k: &[f64],
+    out: &mut [T],
+    span: impl Fn(i128, usize) -> (&'a [T], bool),
+) {
+    let get = |(values, reverse): (&[T], bool), i: usize| {
+        values[if reverse { values.len() - 1 - i } else { i }].into()
+    };
     let r = k.len() / 2;
     for (block, chunk) in out.chunks_mut(BLOCK).enumerate() {
         let mut acc = [0f64; BLOCK];
         for i in std::iter::once(r).chain(0..r) {
-            let left = reflected(center, i as i128 - r as i128, len);
-            let right = reflected(center, (r - i) as i128, len);
+            let delta = (r - i) as i128;
             let mut j = 0;
             while j < chunk.len() {
                 let x = block * BLOCK + j;
-                let a = span(left, x);
-                let b = span(right, x);
-                let n = a.len().min(b.len()).min(chunk.len() - j);
+                let a = span(-delta, x);
+                let b = span(delta, x);
+                let n = a.0.len().min(b.0.len()).min(chunk.len() - j);
                 for t in 0..n {
                     let value = if i == r {
-                        a[t].into()
+                        get(a, t)
                     } else {
-                        a[t].into() + b[t].into()
+                        get(a, t) + get(b, t)
                     };
                     acc[j + t] = add_pair(acc[j + t], k[i], value, i, r);
                 }

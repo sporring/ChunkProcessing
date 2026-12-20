@@ -1,6 +1,6 @@
 # Separable 3D Gaussian smoothing
 
-**Status** — Reference tested. The [Rust implementation](../windows.md#operation-signatures) uses three one-dimensional convolutions on finite scalar UInt16 or Float32 volumes. Preserve the client’s choice of axes, support, boundary and intermediate type. Use the same input and output dtype in this subset.
+**Status** — Reference tested. The [Rust implementation](../windows.md#operation-signatures) uses up to three one-dimensional convolutions on finite scalar UInt16 or Float32 volumes. Preserve the client’s choice of axes, support, boundary and intermediate type. Use the same input and output dtype in this subset.
 
 ## Client behavior
 
@@ -13,7 +13,19 @@
 | Exterior | Zero at each pass | Half-sample symmetric reflection at each pass. Index −1 maps to 0 and index n to n−1. Repeat for wide support. |
 | UInt16 intermediate | Nearest even with saturation after each pass | Truncate the nonnegative sum toward zero after each pass |
 
-StackProcessing rejects nonpositive sigma and invalid windows. The public default at σ = 1 is length 3. The separate helper named `defaultGaussianRadius` in StackConvolve is used elsewhere. In this SciPy path very small or nonpositive sigmas can skip axes. Negative radius with positive sigma raises ValueError. Accelerate only positive finite sigmas with three active axes initially. Preserve unsupported requests through the original implementation, including Dask, derivative orders, other modes, axes, output types and aliasing.
+The pinned historical StackProcessing API rejects nonpositive sigma and invalid windows. The new shared contract below supersedes that zero-sigma behavior. The public default at σ = 1 is length 3. The separate helper named `defaultGaussianRadius` in StackConvolve is used elsewhere. In this SciPy path very small or nonpositive sigmas can skip axes. Negative radius with positive sigma raises ValueError. Keep the qim3d adapter defaults and dispatch limits unchanged. Preserve unsupported requests through the original implementation, including Dask, derivative orders, other modes, axes, output types and aliasing.
+
+## Identity and pass planning
+
+For both modes of `Gaussian::new(sigma: [f64;3], radius: Option<[usize;3]>, mode: GaussianMode)`, parameters are in ZYX order. Both signs of exact zero omit that axis, including with an explicit radius. Validate radius arithmetic even on a skipped axis. Reject negative or nonfinite sigma. Positive sigma remains active even for a single tap. This rule leaves arbitrary convolution and box kernels unchanged.
+
+* `Gaussian::radii() -> [usize;3]` gives effective support in ZYX order, zero on skipped axes. `Gaussian::is_identity() -> bool` is true exactly when all axes are inactive. No coefficient allocation, image access, halo or workspace is needed for an identity plan. Preserve the active pass order, boundaries and typed rounding. For example (0,1,0) performs only Y.
+* StackProcessing should forward original owners and metadata before renting outputs or pinning samples. Omit only smoothing. Keep any following derivative and its support. When explicitly called, `apply_f32` and `apply_u16` validate and fill the disjoint requested full-XY slab. Identity copies only those samples bit-for-bit with empty scratch, even at a nonzero global Z. See [workspace formulas](../windows.md#operation-signatures).
+* `GaussianPass::new(sigma: f64, window_size: Option<u32>)` plans one StackProcessing axis. Explicit **lengths** must be odd, positive and at most Int32.MaxValue, including at zero sigma. For active passes the default follows the public formula above. The allocation-free plan exposes `is_identity()`, `radius()`, `tap_count()` and `write_taps(&mut [f32])` requiring exactly that count. Identity returns true, zero, zero and accepts an empty slice.
+* C v1 `cp_v1_plan_gaussian_axis(double sigma, uint8_t has_window, uint32_t window_size, float *taps, uint64_t len, uint64_t info[3])` takes (0,0) for default or (1,width) for explicit support. Query with NULL and zero length. Alternatively supply exact disjoint tap storage for an active pass. Write identity flag, radius and tap count in that order. Reject invalid arguments and overlap before mutation. No image pointers or retained state.
+* .NET `GaussianPass Native.PlanGaussianAxis(double sigma, uint? windowSize = null)` returns a value with `bool IsIdentity`, `int Radius` and `ReadOnlySpan<float> Taps`. Plan once at stage construction using the original optional width. Only active passes allocate a coefficient array. Select the [axis binding](axis-pass.md) only within its independent 63-tap limit. Never infer identity from radius or taps. The consumer owns fallback, reference counting and scheduling.
+
+The [qim3d reference checks](../../reference/qim3d/filters.py) use SciPy's skip threshold, including 1e−15. Keep this cutoff in the Python adapter. An all-skipped Python call still returns a fresh independent array or fills the supplied destination. The core treats every finite positive sigma as active when the support is representable.
 
 ## Numerical contract
 
@@ -33,6 +45,8 @@ For a serial StackProcessing stream of full planes, transform one borrowed sourc
 For future partial XY output on [grids](../../DESIGN.md#multidimensional-chunk-neighborhoods), compute the intermediate boxes before selecting cells. For X → Y → Z, the XY result needs the Z halo, the X result needs both Y and Z halos, and the original input needs all three. Each pass reads its own neighbors across cell boundaries. Reverse the dependency calculation for the other client's order.
 
 ## Evidence
+
+On M1 the [dedicated axis comparison](../../reference/stackprocessing/gaussian.fsx) matched all 448 tested positive-sigma coefficient vectors. For UInt16 X input [46155, 32012, 29087], sigma 1 and three taps, StackProcessing and the dedicated axis call give 35087 at the center. The resident XYZ kernel gives 35086 with separately rounded products. Keep the [regression](../../crates/chunkprocessing/tests/gaussian.rs) and use dedicated axes for this consumer. The new planner shares support and coefficients. It leaves positive-sigma accumulation unchanged.
 
 The [singleton cases](../../tests/fixtures/gaussian-singletons.json) record qim3d 1.7.0 with NumPy 2.5.5 and SciPy 1.18.1 on macOS arm64. Each row gives the three-pass results for independent UInt16 voxels 1, 7, 255 and 65535 at the indicated sigma. At 2.1 the last input becomes 65533. At 3 the third becomes 254. The [reference driver](../../reference/qim3d/filters.py) checks these through the original function.
 

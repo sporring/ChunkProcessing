@@ -8,6 +8,8 @@ The [spatial methods](dotnet/Spatial.cs) add signed line windows for binary morp
 
 The [byte logic and vector methods](dotnet/Logic.cs) wrap the existing scalar mask and planar Float32 kernels. The [standalone test](dotnet/logic.fsx) runs every byte pair, guard and overlap checks, parallel calls, GC lifetime checks and a warmed managed allocation check. It requires only the matching managed and native builds. Use the [StackProcessing comparison](../reference/README.md#byte-logic-and-planar-vectors) separately when refreshing compatibility evidence.
 
+Call [Native.PlanGaussianAxis](dotnet/Gaussian.cs) once for each StackProcessing sigma and original optional window size, before renting images. Skip passes with `IsIdentity`. An all-identity stage can forward its original owners. Active `Taps` feed the [dedicated axis call](dotnet/Axis.cs) within its 63-tap limit. See [Gaussian planning](../spec/operations/gaussian-3d.md#identity-and-pass-planning).
+
 The [median methods](dotnet/Median.cs) query the clipped Z interval and typed scratch length, then write one full XY plane from borrowed rentals. See the [numerical and ownership contract](../spec/operations/median.md) and [pinning comparison](../benchmarks/MEDIAN.md).
 
 The [axis methods](dotnet/Axis.cs) report the required input planes and compute one typed XY output. The [pointwise methods](dotnet/Pointwise.cs) work on active spans of any chunk depth. The [reductions](dotnet/Reductions.cs) leave accumulator storage and ordering with the caller. See the [StackProcessing comparisons](../reference/README.md#axis-and-pointwise-compatibility) before selecting a route.
@@ -37,7 +39,7 @@ cp "$CHUNKPROCESSING_LIB" "$managed/"
 dotnet fsi --lib:../stackProcessing/src/Chunk --reference:"$managed/ChunkProcessing.dll" --exec bindings/dotnet/check.fsx
 dotnet fsi --reference:"$managed/ChunkProcessing.dll" --exec bindings/dotnet/spatial.fsx
 dotnet fsi --reference:"$managed/ChunkProcessing.dll" --exec bindings/dotnet/logic.fsx
-for script in axis pointwise reductions median; do
+for script in axis pointwise reductions median gaussian; do
   dotnet fsi --reference:"$managed/ChunkProcessing.dll" --exec "bindings/dotnet/$script.fsx" || exit 1
 done
 dotnet fsi --lib:../stackProcessing/src/Chunk --reference:"$managed/ChunkProcessing.dll" --exec bindings/dotnet/stream.fsx

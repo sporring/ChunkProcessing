@@ -85,6 +85,11 @@ int32_t cp_v1_maximum_volume_u16(uint64_t depth, uint64_t height, uint64_t width
 int32_t cp_v1_maximum_slabs_u16(uint64_t depth, uint64_t height, uint64_t width, uint64_t z_start,
                                const cp_plane_u16 *slabs, uint64_t count,
                                uint16_t *dst, uint64_t dst_len);
+/* StackProcessing Gaussian. Use (0,0) for default or (1,odd length).
+   Query with NULL,0 for info = {identity, radius, count}. A second call
+   with count floats fills active taps. Identity has no taps. */
+int32_t cp_v1_plan_gaussian_axis(double sigma, uint8_t has_window, uint32_t window_size,
+                                 float *taps, uint64_t len, uint64_t info[3]);
 /* Axis contract in spec/operations/axis-pass.md. This arithmetic is
    distinct from fixed-plane convolution. pair = {first Z, plane count}. */
 enum { CP_AXIS_X = 0, CP_AXIS_Y = 1, CP_AXIS_Z = 2, CP_MAX_AXIS_TAPS = 63 };

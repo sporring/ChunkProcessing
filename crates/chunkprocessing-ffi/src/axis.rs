@@ -82,3 +82,47 @@ macro_rules! axis_export {
 }
 axis_export!(cp_v1_convolve_axis_f32, f32);
 axis_export!(cp_v1_convolve_axis_u16, u16);
+
+/// Plan once at stage construction. Null taps and zero length query support.
+///
+/// # Safety
+/// Caller provides three writable u64 values and, for an active fill,
+/// a separate writable buffer of exactly the reported number of floats.
+#[no_mangle]
+pub unsafe extern "C" fn cp_v1_plan_gaussian_axis(
+    sigma: f64,
+    has_window: u8,
+    window_size: u32,
+    taps: *mut f32,
+    len: u64,
+    info: *mut u64,
+) -> i32 {
+    status(|| {
+        let width = match (has_window, window_size) {
+            (0, 0) => None,
+            (1, w) => Some(w),
+            _ => return Err(INVALID),
+        };
+        let pass = chunkprocessing::GaussianPass::new(sigma, width).map_err(|_| INVALID)?;
+        let metadata = range(info, 3)?;
+        if !taps.is_null() || len != 0 {
+            let n = size(len)?;
+            if n != pass.tap_count() {
+                return Err(INVALID);
+            }
+            disjoint(&[metadata, range(taps, n)?])?;
+            // SAFETY: range, alignment and disjointness checked above.
+            let dst = unsafe { slice::from_raw_parts_mut(taps, n) };
+            pass.write_taps(dst).map_err(|_| INVALID)?;
+        }
+        // SAFETY: caller provides a validated, exclusive three-value output.
+        unsafe {
+            info.cast::<[u64; 3]>().write([
+                u64::from(pass.is_identity()),
+                pass.radius() as u64,
+                pass.tap_count() as u64,
+            ]);
+        }
+        Ok(())
+    })
+}
