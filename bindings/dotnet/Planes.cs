@@ -1,0 +1,167 @@
+using System;
+using System.Runtime.InteropServices;
+
+namespace ChunkProcessing;
+
+public readonly record struct Shape2(ulong Height, ulong Width);
+public enum Interpolation { Nearest = 0, Linear = 1 }
+public readonly record struct DistanceScratch(int FieldLength, int LineBytes, int LineAlignment);
+
+public static unsafe partial class Native
+{
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_distance_scratch(ulong depth, ulong height, ulong width,
+        uint maxOutputDepth, uint radius, ulong* triple);
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_signed_distance_slab(ulong depth, ulong height, ulong width,
+        uint radius, PlaneDescriptor* masks, ulong n, PlaneDescriptor* outputs, ulong count,
+        double* field, ulong elements, byte* line, ulong bytes);
+
+    private const int InlinePlanes = 64;
+    private static int TableBytes(ulong count) => count <= InlinePlanes ? 0
+        : checked((int)count * (sizeof(PlaneDescriptor) + sizeof(GCHandle)));
+
+    public static DistanceScratch DistanceScratchFor(Shape3 shape, uint maxOutputDepth, uint radius)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        ulong* triple = stackalloc ulong[3];
+        Check(cp_v1_distance_scratch(shape.Depth, shape.Height, shape.Width, maxOutputDepth, radius, triple));
+        ulong inputs = Math.Min(shape.Depth, maxOutputDepth + 2UL * radius);
+        ulong outputs = Math.Min(shape.Depth, maxOutputDepth);
+        int bytes = checked((int)triple[1] + TableBytes(inputs + outputs));
+        return new(checked((int)triple[0]), bytes, checked((int)triple[2]));
+    }
+
+    public static void SignedDistanceSlabInto(Shape3 shape, uint radius, ReadOnlySpan<Plane> masks,
+        ReadOnlySpan<Plane> outputs, Span<double> field, Span<byte> lineScratch)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        if (masks.IsEmpty || outputs.IsEmpty || masks.Length < outputs.Length ||
+            (ulong)masks.Length > shape.Depth || radius == 0)
+            throw new ArgumentException("Invalid distance window.");
+        int n = checked(masks.Length + outputs.Length);
+        int metadata = TableBytes((ulong)n);
+        if (lineScratch.Length < metadata) throw new ArgumentException("Insufficient line workspace.");
+        // Large windows use caller memory instead of an unbounded stack or
+        // a pooled array. Check aliases before storing even the first handle.
+        Span<byte> extra = default;
+        if (metadata != 0)
+        {
+            fixed (byte* line = lineScratch)
+                if (((nuint)line & 7) != 0) throw new ArgumentException("Unaligned line workspace.");
+            int numericalBytes = checked(24 * (int)Math.Max((ulong)masks.Length, Math.Max(shape.Height, shape.Width)));
+            if (lineScratch.Length - metadata < numericalBytes)
+                throw new ArgumentException("Insufficient line workspace.");
+            extra = lineScratch.Slice(numericalBytes, metadata);
+            if (MemoryMarshal.Cast<byte, double>(lineScratch).Overlaps(field))
+                throw new ArgumentException("Overlapping field and descriptor workspace.");
+            CheckTableStorage(lineScratch, masks);
+            CheckTableStorage(lineScratch, outputs);
+            lineScratch = lineScratch[..numericalBytes];
+        }
+        int split = masks.Length;
+        int inputs = 0, results = 0;
+        Span<PlaneDescriptor> table = metadata == 0 ? stackalloc PlaneDescriptor[n]
+            : MemoryMarshal.Cast<byte, PlaneDescriptor>(extra[..(n * sizeof(PlaneDescriptor))]);
+        Span<GCHandle> pins = metadata == 0 ? stackalloc GCHandle[n]
+            : MemoryMarshal.Cast<byte, GCHandle>(extra[(n * sizeof(PlaneDescriptor))..]);
+        fixed (PlaneDescriptor* p = table)
+        fixed (double* f = field)
+        fixed (byte* line = lineScratch)
+        {
+            try
+            {
+                Pin(masks, 1, p, pins, ref inputs);
+                Pin(outputs, sizeof(float), p + split, pins[split..], ref results);
+                Check(cp_v1_signed_distance_slab(shape.Depth, shape.Height, shape.Width, radius,
+                    p, (ulong)masks.Length, p + split, (ulong)outputs.Length,
+                    f, (ulong)field.Length, line, (ulong)lineScratch.Length));
+            }
+            finally
+            {
+                while (results > 0) pins[split + --results].Free();
+                while (inputs > 0) pins[--inputs].Free();
+                extra.Clear();
+            }
+        }
+    }
+
+    private static void CheckTableStorage(Span<byte> table, ReadOnlySpan<Plane> planes)
+    {
+        foreach (ref readonly var p in planes)
+            if (p.Storage is null || (uint)p.ByteLength > p.Storage.Length ||
+                table.Overlaps(p.Storage.AsSpan(0, p.ByteLength)))
+                throw new ArgumentException("Invalid plane or overlapping descriptor workspace.");
+    }
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_stencil_f32(ulong depth, ulong height, ulong width, ulong z,
+        int op, PlaneDescriptor* src, ulong count, PlaneDescriptor* outputs, ulong components);
+
+    private static PlaneDescriptor Target(float* p, int length, ulong z) =>
+        new() { Data = (IntPtr)p, Length = (ulong)length, Z = z };
+
+    private static void Stencil(Shape3 shape, ulong z, int op, ReadOnlySpan<Plane> src,
+        PlaneDescriptor* dst, ulong components)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        if (src.Length is < 1 or > 3) throw new ArgumentException("Expected 1 to 3 source planes.");
+        PlaneDescriptor* table = stackalloc PlaneDescriptor[3];
+        Span<GCHandle> pins = stackalloc GCHandle[3];
+        int pinned = 0;
+        try
+        {
+            Pin(src, sizeof(float), table, pins, ref pinned);
+            Check(cp_v1_stencil_f32(shape.Depth, shape.Height, shape.Width, z, op, table,
+                (ulong)src.Length, dst, components));
+        }
+        finally
+        {
+            while (pinned > 0) pins[--pinned].Free();
+        }
+    }
+
+    public static void SobelMagnitudePlaneInto(Shape3 shape, ulong z, ReadOnlySpan<Plane> src, Span<float> dst)
+    {
+        fixed (float* p = dst)
+        {
+            var output = Target(p, dst.Length, z);
+            Stencil(shape, z, 0, src, &output, 1);
+        }
+    }
+
+    public static void GradientPlaneInto(Shape3 shape, ulong z, ReadOnlySpan<Plane> smoothed,
+        Span<float> dx, Span<float> dy, Span<float> dz)
+    {
+        fixed (float* x = dx, y = dy, v = dz)
+        {
+            PlaneDescriptor* outputs = stackalloc PlaneDescriptor[] {
+                Target(x, dx.Length, z), Target(y, dy.Length, z), Target(v, dz.Length, z)
+            };
+            Stencil(shape, z, 1, smoothed, outputs, 3);
+        }
+    }
+
+    public static void HessianPlaneInto(Shape3 shape, ulong z, ReadOnlySpan<Plane> smoothed,
+        Span<float> xx, Span<float> xy, Span<float> xz, Span<float> yy, Span<float> yz, Span<float> zz)
+    {
+        fixed (float* a = xx, b = xy, c = xz, d = yy, e = yz, f = zz)
+        {
+            PlaneDescriptor* outputs = stackalloc PlaneDescriptor[] {
+                Target(a, xx.Length, z), Target(b, xy.Length, z), Target(c, xz.Length, z),
+                Target(d, yy.Length, z), Target(e, yz.Length, z), Target(f, zz.Length, z)
+            };
+            Stencil(shape, z, 2, smoothed, outputs, 6);
+        }
+    }
+
+    public static void LaplacianPlaneInto(Shape3 shape, ulong z, ReadOnlySpan<Plane> smoothed, Span<float> dst)
+    {
+        fixed (float* p = dst)
+        {
+            var output = Target(p, dst.Length, z);
+            Stencil(shape, z, 3, smoothed, &output, 1);
+        }
+    }
+}

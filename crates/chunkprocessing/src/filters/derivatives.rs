@@ -1,0 +1,163 @@
+//! Radius-one derivatives of already smoothed Float32 planes.
+use crate::{region::Result, ImageError};
+
+macro_rules! operation {
+    ($name:ident,$n:literal) => {
+        pub fn $name(
+            shape: [usize; 3],
+            z: usize,
+            planes: &[&[f32]],
+            dst: [&mut [f32]; $n],
+        ) -> Result<()> {
+            compute(shape, z, planes, dst)
+        }
+    };
+}
+operation!(gradient_plane_into, 3);
+operation!(hessian_plane_into, 6);
+operation!(laplacian_plane_into, 1);
+
+#[inline]
+fn first(a: f32, b: f32) -> f32 {
+    (-0.5f32).mul_add(b, 0.5 * a)
+}
+
+#[inline]
+fn second(a: f32, b: f32, c: f32) -> f32 {
+    (-2f32).mul_add(b, a) + c
+}
+
+#[inline]
+fn pixel<const N: usize>(
+    get: impl Fn(isize, isize, isize) -> f32,
+    dst: &mut [&mut [f32]; N],
+    i: usize,
+) {
+    let (left, right) = (get(0, 0, -1), get(0, 0, 1));
+    let (top, bottom) = (get(0, -1, 0), get(0, 1, 0));
+    let (back, front) = (get(-1, 0, 0), get(1, 0, 0));
+    if N == 3 {
+        dst[0][i] = first(left, right);
+        dst[1][i] = first(top, bottom);
+        dst[2][i] = first(back, front);
+        return;
+    }
+    let center = get(0, 0, 0);
+    let xx = second(left, center, right);
+    let yy = second(top, center, bottom);
+    let zz = second(back, center, front);
+    if N == 1 {
+        dst[0][i] = (xx + yy) + zz;
+        return;
+    }
+    // Preserve the host's intermediate Float32 stores without renting a plane.
+    let dx = |z, y| first(get(z, y, -1), get(z, y, 1));
+    let dy = |z| first(get(z, -1, 0), get(z, 1, 0));
+    dst[0][i] = xx;
+    dst[1][i] = first(dx(0, -1), dx(0, 1));
+    dst[2][i] = first(dx(-1, 0), dx(1, 0));
+    dst[3][i] = yy;
+    dst[4][i] = first(dy(-1), dy(1));
+    dst[5][i] = zz;
+}
+
+fn compute<const N: usize>(
+    [d, h, w]: [usize; 3],
+    z: usize,
+    planes: &[&[f32]],
+    mut dst: [&mut [f32]; N],
+) -> Result<()> {
+    let area = h
+        .checked_mul(w)
+        .filter(|&n| n > 0)
+        .ok_or(ImageError::Extent)?;
+    if z >= d
+        || planes.len() != 1 + usize::from(z > 0) + usize::from(z < d - 1)
+        || planes.iter().any(|a| a.len() != area)
+        || dst.iter().any(|a| a.len() != area)
+    {
+        return Err(ImageError::Coverage);
+    }
+    let center = usize::from(z > 0);
+    for y in 0..h {
+        let start = y * w;
+        let edge = |x: usize, dst: &mut [&mut [f32]; N]| {
+            pixel(
+                |dz, dy, dx| {
+                    let j = y.wrapping_add_signed(dy);
+                    let i = x.wrapping_add_signed(dx);
+                    if j >= h || i >= w {
+                        return 0.;
+                    }
+                    planes
+                        .get(center.wrapping_add_signed(dz))
+                        .map_or(0., |p| p[j * w + i])
+                },
+                dst,
+                start + x,
+            )
+        };
+        if planes.len() != 3 || y == 0 || y + 1 == h || w <= 2 {
+            for x in 0..w {
+                edge(x, &mut dst)
+            }
+            continue;
+        }
+        edge(0, &mut dst);
+        // CPU tuning: resolve row ranges before the vectorizable loops. Each
+        // component writes its final row directly, without a mixed-pass image.
+        let row = |layer: usize, base: usize| &planes[layer][base..base + w];
+        let (a, b, c) = (row(0, start), row(1, start), row(2, start));
+        let (top, bottom) = (row(1, start - w), row(1, start + w));
+        let range = start + 1..start + w - 1;
+        if N == 3 {
+            pairs(&mut dst[0][range.clone()], b, &b[2..]);
+            pairs(&mut dst[1][range.clone()], &top[1..], &bottom[1..]);
+            pairs(&mut dst[2][range], &a[1..], &c[1..]);
+        } else if N == 1 {
+            for (j, v) in dst[0][range].iter_mut().enumerate() {
+                let x = j + 1;
+                *v = (second(b[j], b[x], b[x + 1]) + second(top[x], b[x], bottom[x]))
+                    + second(a[x], b[x], c[x]);
+            }
+        } else {
+            let mid = &b[1..];
+            diagonal(&mut dst[0][range.clone()], b, mid, &b[2..]);
+            mixed(
+                &mut dst[1][range.clone()],
+                top,
+                &top[2..],
+                bottom,
+                &bottom[2..],
+            );
+            mixed(&mut dst[2][range.clone()], a, &a[2..], c, &c[2..]);
+            diagonal(&mut dst[3][range.clone()], &top[1..], mid, &bottom[1..]);
+            mixed(
+                &mut dst[4][range.clone()],
+                &row(0, start - w)[1..],
+                &row(0, start + w)[1..],
+                &row(2, start - w)[1..],
+                &row(2, start + w)[1..],
+            );
+            diagonal(&mut dst[5][range], &a[1..], mid, &c[1..]);
+        }
+        edge(w - 1, &mut dst);
+    }
+    Ok(())
+}
+
+fn pairs(out: &mut [f32], a: &[f32], b: &[f32]) {
+    for ((v, &x), &y) in out.iter_mut().zip(a).zip(b) {
+        *v = first(x, y)
+    }
+}
+fn diagonal(out: &mut [f32], a: &[f32], b: &[f32], c: &[f32]) {
+    for (((v, &x), &y), &z) in out.iter_mut().zip(a).zip(b).zip(c) {
+        *v = second(x, y, z)
+    }
+}
+fn mixed(out: &mut [f32], a: &[f32], b: &[f32], c: &[f32], d: &[f32]) {
+    for ((((v, &x), &y), &z), &w) in out.iter_mut().zip(a).zip(b).zip(c).zip(d) {
+        *v = first(first(x, y), first(z, w));
+    }
+}

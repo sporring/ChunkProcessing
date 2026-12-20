@@ -7,6 +7,9 @@ median!(cp_v1_median_volume_u8, u8);
 resize!(cp_v1_resize_volume_u8, u8, true);
 correlate!(cp_v1_correlate_volume_u8, u8, f32, correlate_wide_into);
 gaussian!(cp_v1_gaussian_volume_u8, u8);
+resample2d!(cp_v1_resample2d_u8, u8);
+resize_pair!(cp_v1_resize_pair_u8, u8);
+euler2d!(cp_v1_euler2d_u8, u8);
 
 threshold!(cp_v1_threshold_array_i8, i8);
 extrema!(cp_v1_minimum_volume_i8, minimum_into, i8);
@@ -15,6 +18,9 @@ median!(cp_v1_median_volume_i8, i8);
 resize!(cp_v1_resize_volume_i8, i8, true);
 correlate!(cp_v1_correlate_volume_i8, i8, f32, correlate_wide_into);
 gaussian!(cp_v1_gaussian_volume_i8, i8);
+resample2d!(cp_v1_resample2d_i8, i8);
+resize_pair!(cp_v1_resize_pair_i8, i8);
+euler2d!(cp_v1_euler2d_i8, i8);
 
 threshold!(cp_v1_threshold, u16);
 extrema!(cp_v1_minimum_volume_u16, minimum_into, u16);
@@ -23,6 +29,9 @@ median!(cp_v1_median_volume_u16, u16);
 resize!(cp_v1_resize_volume_u16, u16, true);
 correlate!(cp_v1_correlate_volume_u16, u16, f32, correlate_wide_into);
 gaussian!(cp_v1_gaussian_volume_u16, u16);
+resample2d!(cp_v1_resample2d_u16, u16);
+resize_pair!(cp_v1_resize_pair_u16, u16);
+euler2d!(cp_v1_euler2d_u16, u16);
 
 threshold!(cp_v1_threshold_array_i16, i16);
 extrema!(cp_v1_minimum_volume_i16, minimum_into, i16);
@@ -31,6 +40,9 @@ median!(cp_v1_median_volume_i16, i16);
 resize!(cp_v1_resize_volume_i16, i16, true);
 correlate!(cp_v1_correlate_volume_i16, i16, f32, correlate_wide_into);
 gaussian!(cp_v1_gaussian_volume_i16, i16);
+resample2d!(cp_v1_resample2d_i16, i16);
+resize_pair!(cp_v1_resize_pair_i16, i16);
+euler2d!(cp_v1_euler2d_i16, i16);
 
 threshold!(cp_v1_threshold_array_u32, u32);
 extrema!(cp_v1_minimum_volume_u32, minimum_into, u32);
@@ -39,6 +51,9 @@ median!(cp_v1_median_volume_u32, u32);
 resize!(cp_v1_resize_volume_u32, u32, true);
 correlate!(cp_v1_correlate_volume_u32, u32, f32, correlate_wide_into);
 gaussian!(cp_v1_gaussian_volume_u32, u32);
+resample2d!(cp_v1_resample2d_u32, u32);
+resize_pair!(cp_v1_resize_pair_u32, u32);
+euler2d!(cp_v1_euler2d_u32, u32);
 
 threshold!(cp_v1_threshold_array_i32, i32);
 extrema!(cp_v1_minimum_volume_i32, minimum_into, i32);
@@ -47,6 +62,9 @@ median!(cp_v1_median_volume_i32, i32);
 resize!(cp_v1_resize_volume_i32, i32, true);
 correlate!(cp_v1_correlate_volume_i32, i32, f32, correlate_wide_into);
 gaussian!(cp_v1_gaussian_volume_i32, i32);
+resample2d!(cp_v1_resample2d_i32, i32);
+resize_pair!(cp_v1_resize_pair_i32, i32);
+euler2d!(cp_v1_euler2d_i32, i32);
 
 threshold!(cp_v1_threshold_array_f32, f32);
 extrema!(cp_v1_minimum_volume_f32, minimum_into, f32);
@@ -55,6 +73,9 @@ median!(cp_v1_median_volume_f32, f32);
 resize!(cp_v1_resize_volume_f32, f32, true);
 correlate!(cp_v1_correlate_volume_f32, f32, f32, convolve_into);
 gaussian!(cp_v1_gaussian_volume_f32, f32);
+resample2d!(cp_v1_resample2d_f32, f32);
+resize_pair!(cp_v1_resize_pair_f32, f32);
+euler2d!(cp_v1_euler2d_f32, f32);
 
 threshold!(cp_v1_threshold_array_f64, f64);
 extrema!(cp_v1_minimum_volume_f64, minimum_into, f64);
@@ -63,6 +84,9 @@ median!(cp_v1_median_volume_f64, f64);
 resize!(cp_v1_resize_volume_f64, f64, true);
 correlate!(cp_v1_correlate_volume_f64, f64, f64, correlate_wide_into);
 gaussian!(cp_v1_gaussian_volume_f64, f64);
+resample2d!(cp_v1_resample2d_f64, f64);
+resize_pair!(cp_v1_resize_pair_f64, f64);
+euler2d!(cp_v1_euler2d_f64, f64);
 
 extrema!(cp_v1_minimum_volume_mask, minimum_into, Mask);
 extrema!(cp_v1_maximum_volume_mask, maximum_into, Mask);

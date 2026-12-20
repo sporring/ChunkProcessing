@@ -363,4 +363,5 @@ impl chunkprocessing::filters::MedianSample for Mask {
     }
 }
 
+include!("geometry.rs");
 include!("scalar_exports.rs");

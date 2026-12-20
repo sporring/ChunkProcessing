@@ -42,7 +42,7 @@ pub unsafe extern "C" fn cp_v1_stats_merge(
     })
 }
 macro_rules! histogram {
-    ($name:ident,$ty:ty) => {
+    ($name:ident,$ty:ty,$operation:ident) => {
         /// # Safety
         /// Caller supplies live samples and an initialized, exclusive bin span.
         #[no_mangle]
@@ -52,16 +52,33 @@ macro_rules! histogram {
                 let output = range(bins, len)?;
                 // SAFETY: samples validates the input before borrowing bins.
                 let a = unsafe { samples(src, n, &output)? };
-                ops::histogram_into(a, unsafe { slice::from_raw_parts_mut(bins, len) })
-                    .map_err(|_| INVALID)
+                ops::$operation(a, unsafe { slice::from_raw_parts_mut(bins, len) }).map_err(|e| {
+                    if e == chunkprocessing::ImageError::Overflow {
+                        OVERFLOW
+                    } else {
+                        INVALID
+                    }
+                })
             })
         }
     };
 }
-histogram!(cp_v1_histogram_u8, u8);
-histogram!(cp_v1_histogram_i8, i8);
-histogram!(cp_v1_histogram_u16, u16);
-histogram!(cp_v1_histogram_i16, i16);
+histogram!(cp_v1_histogram_u8, u8, histogram_into);
+histogram!(cp_v1_accumulate_histogram_u8, u8, accumulate_histogram_into);
+histogram!(cp_v1_histogram_i8, i8, histogram_into);
+histogram!(cp_v1_accumulate_histogram_i8, i8, accumulate_histogram_into);
+histogram!(cp_v1_histogram_u16, u16, histogram_into);
+histogram!(
+    cp_v1_accumulate_histogram_u16,
+    u16,
+    accumulate_histogram_into
+);
+histogram!(cp_v1_histogram_i16, i16, histogram_into);
+histogram!(
+    cp_v1_accumulate_histogram_i16,
+    i16,
+    accumulate_histogram_into
+);
 
 /// # Safety
 /// Caller keeps counts initialized and writable and partial immutable.

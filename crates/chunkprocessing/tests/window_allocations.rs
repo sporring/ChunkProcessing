@@ -209,3 +209,38 @@ fn typed_volume_loops_do_not_allocate() {
     .unwrap();
     assert_eq!(COUNT.with(Cell::get), before);
 }
+
+#[test]
+fn plane_primitives_reuse_all_pixel_storage() {
+    let input = std::hint::black_box([3f32; 24]);
+    let planes = [&input[..8], &input[8..16], &input[16..]];
+    let mut dst = [[0f32; 8]; 6];
+    let mut field = [0f64; 24];
+    let mut line = [0f64; 12];
+    let mut bins = [0u64; 256];
+    let before = COUNT.with(Cell::get);
+    let s = Shape::new([2, 4]).unwrap();
+    geometry::resize_pair_into(
+        s,
+        s,
+        [1., 1.],
+        0.5,
+        geometry::Interpolation::Linear,
+        [planes[0], planes[1]],
+        &mut dst[0],
+    )
+    .unwrap();
+    filters::hessian_plane_into([3, 2, 4], 1, &planes, dst.each_mut().map(|d| &mut d[..])).unwrap();
+    objects::signed_distance_slab_into(
+        Shape::new([3, 2, 4]).unwrap(),
+        2,
+        1,
+        &[&[0; 8], &[1; 8], &[0; 8]],
+        &mut [&mut dst[0]],
+        &mut field,
+        &mut line,
+    )
+    .unwrap();
+    reductions::accumulate_histogram_into(&[0u8, 255, 1], &mut bins).unwrap();
+    assert_eq!(COUNT.with(Cell::get), before);
+}

@@ -58,6 +58,7 @@ public static unsafe partial class Native
             case 0: return;
             case 1: throw new ArgumentException("Invalid span, kernel or plane window.");
             case 2: throw new ArgumentException("Destination overlaps input.");
+            case 4: throw new OverflowException("Count overflow. Discard accumulator.");
             default: throw new InvalidOperationException("Native execution failed. Discard output.");
         }
     }

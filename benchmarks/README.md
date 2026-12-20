@@ -4,6 +4,8 @@ See the [in-memory comparison](RESULTS.md), [convolution and raw I/O study](CONV
 
 See [additional CPU measurements](EXTENSIONS.md) for the standalone Rust driver, complete .NET binary chains, packed RGB lookup, independent vector chunks and the impact of tiered compilation.
 
+The [plane and slab comparisons](PLANES.md) cover geometry, signed distance, Sobel, fused derivatives and additive histograms against the StackProcessing native library and F# entry points.
+
 The [single-axis benchmark](AXIS.md) compares complete typed XYZ chains through .NET against StackProcessing C++ and the fixed-plane API, with the same borrowed planes and intermediate storage.
 
 The [median comparison](MEDIAN.md) includes a Rust-only dense and slab benchmark and an optional .NET rolling-window benchmark with StackProcessing's native library.

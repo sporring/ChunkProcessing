@@ -380,3 +380,16 @@ impl Moments3 {
         Ok(())
     }
 }
+
+/// Add in sample order. On overflow the accumulator contains a partial
+/// update and must be discarded. Validation failures leave it untouched.
+pub fn accumulate_histogram_into<T: sealed::Sample>(samples: &[T], bins: &mut [u64]) -> Result<()> {
+    if bins.len() != T::BINS {
+        return Err(ImageError::Buffer);
+    }
+    for &x in samples {
+        let bin = &mut bins[(x.into() - T::MINIMUM) as usize];
+        *bin = bin.checked_add(1).ok_or(ImageError::Overflow)?;
+    }
+    Ok(())
+}

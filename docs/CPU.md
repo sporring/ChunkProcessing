@@ -39,6 +39,10 @@ A local repeat compared the Python functions from d70bd2f against the new dtype-
 
 Default input shape here was 64 × 96 × 128. Large maximum timings varied with the destination allocation. Compare releases on the same buffers before attributing a difference to dispatch. These checks cover established paths only. Measure new types and other processors separately.
 
+## StackProcessing plane bindings
+
+The [plane comparisons](../benchmarks/PLANES.md) use the M1 lowlevel build. Its explicit-spacing interpolation and Euler mapping use binary64 fused multiply-add. The fused derivative path keeps Float32 stores between successive first differences and computes the trace in component order. The interior row loops expose contiguous spans to the vectorizer. Sobel uses a shared inlined 3 × 3 × 3 calculation with a separate path at cell seams. Retest generated code, edges and very thin volumes on other processors. The performance advantage over a preallocated Rust axis sequence varies by operation and size.
+
 ## When a second implementation earns its place
 
 1. Start with the marked loop. Inspect the release binary and measure the same data and output policy on that host. Keep a portable implementation that passes the shared fixtures. Retain the current public Rust, C, Python and .NET signatures.

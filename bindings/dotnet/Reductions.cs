@@ -131,4 +131,48 @@ public static unsafe partial class Native
         fixed (ulong* d = bins)
             Check(cp_v1_histogram_i16(x, (ulong)src.Length, d, (ulong)bins.Length));
     }
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_accumulate_histogram_u8(byte* src, ulong n, ulong* bins, ulong len);
+
+    public static void AccumulateHistogramInto(ReadOnlySpan<byte> src, Span<ulong> bins)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        fixed (byte* x = src)
+        fixed (ulong* d = bins)
+            Check(cp_v1_accumulate_histogram_u8(x, (ulong)src.Length, d, (ulong)bins.Length));
+    }
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_accumulate_histogram_i8(sbyte* src, ulong n, ulong* bins, ulong len);
+
+    public static void AccumulateHistogramInto(ReadOnlySpan<sbyte> src, Span<ulong> bins)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        fixed (sbyte* x = src)
+        fixed (ulong* d = bins)
+            Check(cp_v1_accumulate_histogram_i8(x, (ulong)src.Length, d, (ulong)bins.Length));
+    }
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_accumulate_histogram_u16(ushort* src, ulong n, ulong* bins, ulong len);
+
+    public static void AccumulateHistogramInto(ReadOnlySpan<ushort> src, Span<ulong> bins)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        fixed (ushort* x = src)
+        fixed (ulong* d = bins)
+            Check(cp_v1_accumulate_histogram_u16(x, (ulong)src.Length, d, (ulong)bins.Length));
+    }
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_accumulate_histogram_i16(short* src, ulong n, ulong* bins, ulong len);
+
+    public static void AccumulateHistogramInto(ReadOnlySpan<short> src, Span<ulong> bins)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        fixed (short* x = src)
+        fixed (ulong* d = bins)
+            Check(cp_v1_accumulate_histogram_i16(x, (ulong)src.Length, d, (ulong)bins.Length));
+    }
 }

@@ -55,6 +55,27 @@ def operations(t):
         )
 
 
+def plane_operations(t):
+    src = ("read", t, "src")
+    dst = ("write", t, "dst")
+    mode = ("mode",)
+    grid = [
+        ("shape2", "input"),
+        ("shape2", "output"),
+        ("value", "f64", "sx"),
+        ("value", "f64", "sy"),
+    ]
+    yield "resample2d", "Resample2DInto", grid + [mode, src, dst]
+    yield (
+        "resize_pair",
+        "ResizePairInto",
+        grid
+        + [("value", "f64", "zFraction"), mode, ("read", t, "lower"), ("read", t, "upper"), dst],
+    )
+    params = [("value", "f64", name) for name in ("cx", "cy", "radians", "dx", "dy")]
+    yield "euler2d", "Euler2DInto", [("shape2", "shape"), *params, ("inverse",), mode, src, dst]
+
+
 def generate():
     rust = [NOTICE]
     header = [
@@ -95,6 +116,11 @@ public static unsafe partial class Native
                 continue  # existing C and managed declarations
 
             declare(t, op, name, method, params, header, managed)
+        if t != "mask":
+            for op, method, params in plane_operations(t):
+                name = f"cp_v1_{op}_{t}"
+                rust.append(f"{op}!({name}, {t});")
+                declare(t, op, name, method, params, header, managed)
         rust.append("")
     managed.append("}")
     header.append(END)
@@ -115,9 +141,15 @@ def declare(t, op, name, method, params, header, managed):
         args.append(value)
 
     for kind, *p in params:
-        if kind == "shape":
-            public.append("Shape3 " + p[0])
-            for axis in ("Depth", "Height", "Width"):
+        if kind == "mode":
+            public.append("Interpolation mode")
+            arg("i32", "mode", "(int)mode")
+        elif kind == "inverse":
+            public.append("bool inverse")
+            arg("u8", "inverse", "(byte)(inverse ? 1 : 0)")
+        elif kind in ("shape", "shape2"):
+            public.append(("Shape3 " if kind == "shape" else "Shape2 ") + p[0])
+            for axis in ("Depth", "Height", "Width") if kind == "shape" else ("Height", "Width"):
                 arg("u64", p[0] + axis, p[0] + "." + axis)
         elif kind == "flag":
             optional.append(f"bool {p[0]} = {p[1]}")

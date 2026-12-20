@@ -14,6 +14,15 @@ The [median methods](dotnet/Median.cs) query the clipped Z interval and typed sc
 
 The [axis methods](dotnet/Axis.cs) report the required input planes and compute one typed XY output. The [pointwise methods](dotnet/Pointwise.cs) work on active spans of any chunk depth. The [reductions](dotnet/Reductions.cs) leave accumulator storage and ordering with the caller. See the [StackProcessing comparisons](../reference/README.md#axis-and-pointwise-compatibility) before selecting a route.
 
+## StackProcessing plane operations
+
+See the [plane and slab contract](../spec/operations/stack-planes.md), [F# calls](dotnet/planes.fsx) and [one-worker comparisons](../benchmarks/PLANES.md).
+
+* Resample2DInto, ResizePairInto and Euler2DInto accept active typed spans for all eight numeric types. A repeated lower and upper plane is valid. Keep the host's horizontal and vertical spacing and Z fraction. Use the existing endpoint ResizeInto when that is the intended coordinate convention.
+* Supply the exact clipped Z neighborhood once to SobelMagnitudePlaneInto, GradientPlaneInto, HessianPlaneInto or LaplacianPlaneInto. Provide distinct component spans in the specified order. Only the last three expect smoothed inputs.
+* For SignedDistanceSlabInto, pass the global shape, real input planes and consecutive Float32 output rentals with global Z. Omit physical padding planes. Query DistanceScratchFor once per worker using the maximum emission depth. FieldLength counts doubles. LineBytes counts bytes, aligned to LineAlignment. LineBytes includes handle and descriptor storage when more than 64 combined input and output planes are possible. Reuse even on short tails. Scratch can dominate the stage budget.
+* AccumulateHistogramInto increments existing dense UInt64 bins. Clear once per new reduction and discard the accumulator on OverflowException. HistogramInto retains its overwrite contract.
+
 ## Typed dense arrays
 
 Use the [seven dense operations](../spec/scalar-types.md) with any of the eight numeric image types. The [.NET overloads](dotnet/Volumes.g.cs) pin only the supplied spans during each synchronous call. The [F# probe](dotnet/scalar.fsx) shows how to pass typed arrays and pooled storage. Use the existing plane calls for separately owned inputs. The dense correlation on UInt16 has a different accumulator from the StackProcessing plane profile.
@@ -61,7 +70,7 @@ cp "$CHUNKPROCESSING_LIB" "$managed/"
 dotnet fsi --lib:../stackProcessing/src/Chunk --reference:"$managed/ChunkProcessing.dll" --exec bindings/dotnet/check.fsx
 dotnet fsi --reference:"$managed/ChunkProcessing.dll" --exec bindings/dotnet/spatial.fsx
 dotnet fsi --reference:"$managed/ChunkProcessing.dll" --exec bindings/dotnet/logic.fsx
-for script in axis pointwise reductions median gaussian scalar; do
+for script in axis pointwise reductions median gaussian scalar planes; do
   dotnet fsi --reference:"$managed/ChunkProcessing.dll" --exec "bindings/dotnet/$script.fsx" || exit 1
 done
 dotnet fsi --lib:../stackProcessing/src/Chunk --reference:"$managed/ChunkProcessing.dll" --exec bindings/dotnet/stream.fsx

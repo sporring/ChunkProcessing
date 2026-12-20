@@ -1,12 +1,14 @@
 # Distance, labels, objects and surfaces
 
+The [borrowed workspace and slab interface](stack-planes.md#banded-signed-distance) supports direct writes to independently owned planes.
+
 **Status** — Draft from the [public API](../stackprocessing.md), StackChunk, StackConnectedComponents, StackObjects, StackMesh and lowlevel.cpp. Follow the [common rules](../README.md#family-specifications). Examples are acceptance cases to verify against the pinned clients.
 
 ## Signed distance band
 
 StackChunk 594 and lowlevel.cpp 1785 use a 3D u8 field, zero for background and nonzero for foreground. Require positive integral radius r and emission stride s with s + 2r representable as an Int32 window length. Preserve shape and origins in the f32 result.
 
-For each emitted voxel compute Euclidean center-to-center distance to the nearest opposite class in voxel units. Negate inside the foreground. Emit NaN for no opposite sample or distance **greater than or equal to r**. Supply zero planes beyond physical Z ends. The native XY transform operates on the available rectangle. Adding a zero frame on all six faces changes the answer. A tiled implementation needs up to r neighbors per axis across internal seams.
+For each emitted voxel compute Euclidean center-to-center distance to the nearest opposite class in voxel units. Negate inside the foreground. Emit NaN for no opposite sample or distance **greater than or equal to r**. StackChunk supplies zero planes beyond physical Z ends to C++. The Rust slab interface accounts for this background internally and accepts only real planes. The native XY transform operates on the available rectangle. Adding a zero frame on all six faces changes the answer. A tiled implementation needs up to r neighbors per axis across internal seams.
 
 Budget the reference's two f32 distance volumes over W × H × (s + 2r), line work, input planes and emitted planes. A different scratch strategy needs comparison of the NaN mask as well as finite errors. qim3d watershed uses an unsigned distance transform internally. Keep watershed and local thickness separate.
 

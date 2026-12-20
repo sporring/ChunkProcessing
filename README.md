@@ -10,6 +10,8 @@ The [Python volume interface](spec/python.md) and [.NET span overloads](bindings
 
 A singleton chunk list has no numerical significance. For median, a length-one spatial axis contributes one sample. For explicit resize, expanding such an axis repeats that sample. See the [usage example](bindings/README.md#python-volumes).
 
+The [.NET plane operations](spec/operations/stack-planes.md) include explicit-spacing geometry, signed distance into independent output planes, Sobel magnitude, fused derivatives and accumulating histograms. See the [StackProcessing measurements](benchmarks/PLANES.md) for timing and scratch requirements.
+
 The [additional CPU interfaces](spec/operations/cpu-extension.md) cover packed RGB and separate vector components, local filters, reductions, resampling, tensors, object processing, Fourier transforms and registration. The .NET probe also runs binary morphology, packed RGB8 mappings and Float32 magnitude. See the [measurements and memory limits](benchmarks/EXTENSIONS.md) before selecting a route. Some global algorithms require the full domain.
 
 The [StackProcessing binding review](docs/BINDING_REVIEW.md) covers the .NET axis passes, pointwise operations and ordered reductions. The [axis comparison](benchmarks/AXIS.md) shows where rounding affects the choice of kernel. The [design for writable windows](DESIGN.md#destinations-and-callable-passes) describes how to extend support to independently owned output chunks.

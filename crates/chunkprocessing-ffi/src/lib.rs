@@ -14,6 +14,7 @@ const OK: i32 = 0;
 const INVALID: i32 = 1;
 const OVERLAP: i32 = 2;
 const PANIC: i32 = 3;
+const OVERFLOW: i32 = 4;
 const MAX_PLANES: usize = 11;
 
 #[repr(C)]
@@ -324,3 +325,6 @@ pub use reductions::*;
 
 mod median;
 pub use median::*;
+
+mod planes;
+pub use planes::*;

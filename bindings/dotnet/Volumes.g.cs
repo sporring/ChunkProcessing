@@ -107,6 +107,56 @@ public static unsafe partial class Native
     }
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_resample2d_u8(
+        ulong inputHeight, ulong inputWidth, ulong outputHeight, ulong outputWidth, double sx,
+        double sy, int mode, byte* src, ulong srcLength, byte* dst, ulong dstLength);
+    public static void Resample2DInto(
+        Shape2 input, Shape2 output, double sx, double sy, Interpolation mode,
+        ReadOnlySpan<byte> src, Span<byte> dst)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        fixed (byte* psrc = src)
+        fixed (byte* pdst = dst)
+            Check(cp_v1_resample2d_u8(
+                input.Height, input.Width, output.Height, output.Width, sx, sy, (int)mode, psrc,
+                (ulong)src.Length, pdst, (ulong)dst.Length));
+    }
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_resize_pair_u8(
+        ulong inputHeight, ulong inputWidth, ulong outputHeight, ulong outputWidth, double sx,
+        double sy, double zFraction, int mode, byte* lower, ulong lowerLength, byte* upper,
+        ulong upperLength, byte* dst, ulong dstLength);
+    public static void ResizePairInto(
+        Shape2 input, Shape2 output, double sx, double sy, double zFraction, Interpolation mode,
+        ReadOnlySpan<byte> lower, ReadOnlySpan<byte> upper, Span<byte> dst)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        fixed (byte* plower = lower)
+        fixed (byte* pupper = upper)
+        fixed (byte* pdst = dst)
+            Check(cp_v1_resize_pair_u8(
+                input.Height, input.Width, output.Height, output.Width, sx, sy, zFraction, (int)mode, plower,
+                (ulong)lower.Length, pupper, (ulong)upper.Length, pdst, (ulong)dst.Length));
+    }
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_euler2d_u8(
+        ulong shapeHeight, ulong shapeWidth, double cx, double cy, double radians, double dx,
+        double dy, byte inverse, int mode, byte* src, ulong srcLength, byte* dst, ulong dstLength);
+    public static void Euler2DInto(
+        Shape2 shape, double cx, double cy, double radians, double dx, double dy, bool inverse,
+        Interpolation mode, ReadOnlySpan<byte> src, Span<byte> dst)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        fixed (byte* psrc = src)
+        fixed (byte* pdst = dst)
+            Check(cp_v1_euler2d_u8(
+                shape.Height, shape.Width, cx, cy, radians, dx, dy, (byte)(inverse ? 1 : 0), (int)mode, psrc,
+                (ulong)src.Length, pdst, (ulong)dst.Length));
+    }
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     private static extern int cp_v1_threshold_array_i8(
         sbyte* src, ulong srcLength, sbyte level, byte inclusive, byte* dst, ulong dstLength);
     public static void ThresholdInto(
@@ -220,6 +270,56 @@ public static unsafe partial class Native
     }
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_resample2d_i8(
+        ulong inputHeight, ulong inputWidth, ulong outputHeight, ulong outputWidth, double sx,
+        double sy, int mode, sbyte* src, ulong srcLength, sbyte* dst, ulong dstLength);
+    public static void Resample2DInto(
+        Shape2 input, Shape2 output, double sx, double sy, Interpolation mode,
+        ReadOnlySpan<sbyte> src, Span<sbyte> dst)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        fixed (sbyte* psrc = src)
+        fixed (sbyte* pdst = dst)
+            Check(cp_v1_resample2d_i8(
+                input.Height, input.Width, output.Height, output.Width, sx, sy, (int)mode, psrc,
+                (ulong)src.Length, pdst, (ulong)dst.Length));
+    }
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_resize_pair_i8(
+        ulong inputHeight, ulong inputWidth, ulong outputHeight, ulong outputWidth, double sx,
+        double sy, double zFraction, int mode, sbyte* lower, ulong lowerLength, sbyte* upper,
+        ulong upperLength, sbyte* dst, ulong dstLength);
+    public static void ResizePairInto(
+        Shape2 input, Shape2 output, double sx, double sy, double zFraction, Interpolation mode,
+        ReadOnlySpan<sbyte> lower, ReadOnlySpan<sbyte> upper, Span<sbyte> dst)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        fixed (sbyte* plower = lower)
+        fixed (sbyte* pupper = upper)
+        fixed (sbyte* pdst = dst)
+            Check(cp_v1_resize_pair_i8(
+                input.Height, input.Width, output.Height, output.Width, sx, sy, zFraction, (int)mode, plower,
+                (ulong)lower.Length, pupper, (ulong)upper.Length, pdst, (ulong)dst.Length));
+    }
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_euler2d_i8(
+        ulong shapeHeight, ulong shapeWidth, double cx, double cy, double radians, double dx,
+        double dy, byte inverse, int mode, sbyte* src, ulong srcLength, sbyte* dst, ulong dstLength);
+    public static void Euler2DInto(
+        Shape2 shape, double cx, double cy, double radians, double dx, double dy, bool inverse,
+        Interpolation mode, ReadOnlySpan<sbyte> src, Span<sbyte> dst)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        fixed (sbyte* psrc = src)
+        fixed (sbyte* pdst = dst)
+            Check(cp_v1_euler2d_i8(
+                shape.Height, shape.Width, cx, cy, radians, dx, dy, (byte)(inverse ? 1 : 0), (int)mode, psrc,
+                (ulong)src.Length, pdst, (ulong)dst.Length));
+    }
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     private static extern int cp_v1_minimum_volume_u16(
         ulong shapeDepth, ulong shapeHeight, ulong shapeWidth, ushort* src, ulong srcLength,
         ushort* dst, ulong dstLength);
@@ -318,6 +418,57 @@ public static unsafe partial class Native
             Check(cp_v1_gaussian_volume_u16(
                 shape.Depth, shape.Height, shape.Width, psrc, (ulong)src.Length, psigma, pradius, pdst,
                 (ulong)dst.Length, pscratch, (ulong)scratch.Length));
+    }
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_resample2d_u16(
+        ulong inputHeight, ulong inputWidth, ulong outputHeight, ulong outputWidth, double sx,
+        double sy, int mode, ushort* src, ulong srcLength, ushort* dst, ulong dstLength);
+    public static void Resample2DInto(
+        Shape2 input, Shape2 output, double sx, double sy, Interpolation mode,
+        ReadOnlySpan<ushort> src, Span<ushort> dst)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        fixed (ushort* psrc = src)
+        fixed (ushort* pdst = dst)
+            Check(cp_v1_resample2d_u16(
+                input.Height, input.Width, output.Height, output.Width, sx, sy, (int)mode, psrc,
+                (ulong)src.Length, pdst, (ulong)dst.Length));
+    }
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_resize_pair_u16(
+        ulong inputHeight, ulong inputWidth, ulong outputHeight, ulong outputWidth, double sx,
+        double sy, double zFraction, int mode, ushort* lower, ulong lowerLength, ushort* upper,
+        ulong upperLength, ushort* dst, ulong dstLength);
+    public static void ResizePairInto(
+        Shape2 input, Shape2 output, double sx, double sy, double zFraction, Interpolation mode,
+        ReadOnlySpan<ushort> lower, ReadOnlySpan<ushort> upper, Span<ushort> dst)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        fixed (ushort* plower = lower)
+        fixed (ushort* pupper = upper)
+        fixed (ushort* pdst = dst)
+            Check(cp_v1_resize_pair_u16(
+                input.Height, input.Width, output.Height, output.Width, sx, sy, zFraction, (int)mode, plower,
+                (ulong)lower.Length, pupper, (ulong)upper.Length, pdst, (ulong)dst.Length));
+    }
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_euler2d_u16(
+        ulong shapeHeight, ulong shapeWidth, double cx, double cy, double radians, double dx,
+        double dy, byte inverse, int mode, ushort* src, ulong srcLength, ushort* dst,
+        ulong dstLength);
+    public static void Euler2DInto(
+        Shape2 shape, double cx, double cy, double radians, double dx, double dy, bool inverse,
+        Interpolation mode, ReadOnlySpan<ushort> src, Span<ushort> dst)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        fixed (ushort* psrc = src)
+        fixed (ushort* pdst = dst)
+            Check(cp_v1_euler2d_u16(
+                shape.Height, shape.Width, cx, cy, radians, dx, dy, (byte)(inverse ? 1 : 0), (int)mode, psrc,
+                (ulong)src.Length, pdst, (ulong)dst.Length));
     }
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
@@ -434,6 +585,56 @@ public static unsafe partial class Native
     }
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_resample2d_i16(
+        ulong inputHeight, ulong inputWidth, ulong outputHeight, ulong outputWidth, double sx,
+        double sy, int mode, short* src, ulong srcLength, short* dst, ulong dstLength);
+    public static void Resample2DInto(
+        Shape2 input, Shape2 output, double sx, double sy, Interpolation mode,
+        ReadOnlySpan<short> src, Span<short> dst)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        fixed (short* psrc = src)
+        fixed (short* pdst = dst)
+            Check(cp_v1_resample2d_i16(
+                input.Height, input.Width, output.Height, output.Width, sx, sy, (int)mode, psrc,
+                (ulong)src.Length, pdst, (ulong)dst.Length));
+    }
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_resize_pair_i16(
+        ulong inputHeight, ulong inputWidth, ulong outputHeight, ulong outputWidth, double sx,
+        double sy, double zFraction, int mode, short* lower, ulong lowerLength, short* upper,
+        ulong upperLength, short* dst, ulong dstLength);
+    public static void ResizePairInto(
+        Shape2 input, Shape2 output, double sx, double sy, double zFraction, Interpolation mode,
+        ReadOnlySpan<short> lower, ReadOnlySpan<short> upper, Span<short> dst)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        fixed (short* plower = lower)
+        fixed (short* pupper = upper)
+        fixed (short* pdst = dst)
+            Check(cp_v1_resize_pair_i16(
+                input.Height, input.Width, output.Height, output.Width, sx, sy, zFraction, (int)mode, plower,
+                (ulong)lower.Length, pupper, (ulong)upper.Length, pdst, (ulong)dst.Length));
+    }
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_euler2d_i16(
+        ulong shapeHeight, ulong shapeWidth, double cx, double cy, double radians, double dx,
+        double dy, byte inverse, int mode, short* src, ulong srcLength, short* dst, ulong dstLength);
+    public static void Euler2DInto(
+        Shape2 shape, double cx, double cy, double radians, double dx, double dy, bool inverse,
+        Interpolation mode, ReadOnlySpan<short> src, Span<short> dst)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        fixed (short* psrc = src)
+        fixed (short* pdst = dst)
+            Check(cp_v1_euler2d_i16(
+                shape.Height, shape.Width, cx, cy, radians, dx, dy, (byte)(inverse ? 1 : 0), (int)mode, psrc,
+                (ulong)src.Length, pdst, (ulong)dst.Length));
+    }
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     private static extern int cp_v1_threshold_array_u32(
         uint* src, ulong srcLength, uint level, byte inclusive, byte* dst, ulong dstLength);
     public static void ThresholdInto(
@@ -546,6 +747,56 @@ public static unsafe partial class Native
     }
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_resample2d_u32(
+        ulong inputHeight, ulong inputWidth, ulong outputHeight, ulong outputWidth, double sx,
+        double sy, int mode, uint* src, ulong srcLength, uint* dst, ulong dstLength);
+    public static void Resample2DInto(
+        Shape2 input, Shape2 output, double sx, double sy, Interpolation mode,
+        ReadOnlySpan<uint> src, Span<uint> dst)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        fixed (uint* psrc = src)
+        fixed (uint* pdst = dst)
+            Check(cp_v1_resample2d_u32(
+                input.Height, input.Width, output.Height, output.Width, sx, sy, (int)mode, psrc,
+                (ulong)src.Length, pdst, (ulong)dst.Length));
+    }
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_resize_pair_u32(
+        ulong inputHeight, ulong inputWidth, ulong outputHeight, ulong outputWidth, double sx,
+        double sy, double zFraction, int mode, uint* lower, ulong lowerLength, uint* upper,
+        ulong upperLength, uint* dst, ulong dstLength);
+    public static void ResizePairInto(
+        Shape2 input, Shape2 output, double sx, double sy, double zFraction, Interpolation mode,
+        ReadOnlySpan<uint> lower, ReadOnlySpan<uint> upper, Span<uint> dst)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        fixed (uint* plower = lower)
+        fixed (uint* pupper = upper)
+        fixed (uint* pdst = dst)
+            Check(cp_v1_resize_pair_u32(
+                input.Height, input.Width, output.Height, output.Width, sx, sy, zFraction, (int)mode, plower,
+                (ulong)lower.Length, pupper, (ulong)upper.Length, pdst, (ulong)dst.Length));
+    }
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_euler2d_u32(
+        ulong shapeHeight, ulong shapeWidth, double cx, double cy, double radians, double dx,
+        double dy, byte inverse, int mode, uint* src, ulong srcLength, uint* dst, ulong dstLength);
+    public static void Euler2DInto(
+        Shape2 shape, double cx, double cy, double radians, double dx, double dy, bool inverse,
+        Interpolation mode, ReadOnlySpan<uint> src, Span<uint> dst)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        fixed (uint* psrc = src)
+        fixed (uint* pdst = dst)
+            Check(cp_v1_euler2d_u32(
+                shape.Height, shape.Width, cx, cy, radians, dx, dy, (byte)(inverse ? 1 : 0), (int)mode, psrc,
+                (ulong)src.Length, pdst, (ulong)dst.Length));
+    }
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     private static extern int cp_v1_threshold_array_i32(
         int* src, ulong srcLength, int level, byte inclusive, byte* dst, ulong dstLength);
     public static void ThresholdInto(
@@ -655,6 +906,56 @@ public static unsafe partial class Native
             Check(cp_v1_gaussian_volume_i32(
                 shape.Depth, shape.Height, shape.Width, psrc, (ulong)src.Length, psigma, pradius, pdst,
                 (ulong)dst.Length, pscratch, (ulong)scratch.Length));
+    }
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_resample2d_i32(
+        ulong inputHeight, ulong inputWidth, ulong outputHeight, ulong outputWidth, double sx,
+        double sy, int mode, int* src, ulong srcLength, int* dst, ulong dstLength);
+    public static void Resample2DInto(
+        Shape2 input, Shape2 output, double sx, double sy, Interpolation mode, ReadOnlySpan<int> src,
+        Span<int> dst)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        fixed (int* psrc = src)
+        fixed (int* pdst = dst)
+            Check(cp_v1_resample2d_i32(
+                input.Height, input.Width, output.Height, output.Width, sx, sy, (int)mode, psrc,
+                (ulong)src.Length, pdst, (ulong)dst.Length));
+    }
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_resize_pair_i32(
+        ulong inputHeight, ulong inputWidth, ulong outputHeight, ulong outputWidth, double sx,
+        double sy, double zFraction, int mode, int* lower, ulong lowerLength, int* upper,
+        ulong upperLength, int* dst, ulong dstLength);
+    public static void ResizePairInto(
+        Shape2 input, Shape2 output, double sx, double sy, double zFraction, Interpolation mode,
+        ReadOnlySpan<int> lower, ReadOnlySpan<int> upper, Span<int> dst)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        fixed (int* plower = lower)
+        fixed (int* pupper = upper)
+        fixed (int* pdst = dst)
+            Check(cp_v1_resize_pair_i32(
+                input.Height, input.Width, output.Height, output.Width, sx, sy, zFraction, (int)mode, plower,
+                (ulong)lower.Length, pupper, (ulong)upper.Length, pdst, (ulong)dst.Length));
+    }
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_euler2d_i32(
+        ulong shapeHeight, ulong shapeWidth, double cx, double cy, double radians, double dx,
+        double dy, byte inverse, int mode, int* src, ulong srcLength, int* dst, ulong dstLength);
+    public static void Euler2DInto(
+        Shape2 shape, double cx, double cy, double radians, double dx, double dy, bool inverse,
+        Interpolation mode, ReadOnlySpan<int> src, Span<int> dst)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        fixed (int* psrc = src)
+        fixed (int* pdst = dst)
+            Check(cp_v1_euler2d_i32(
+                shape.Height, shape.Width, cx, cy, radians, dx, dy, (byte)(inverse ? 1 : 0), (int)mode, psrc,
+                (ulong)src.Length, pdst, (ulong)dst.Length));
     }
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
@@ -771,6 +1072,56 @@ public static unsafe partial class Native
     }
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_resample2d_f32(
+        ulong inputHeight, ulong inputWidth, ulong outputHeight, ulong outputWidth, double sx,
+        double sy, int mode, float* src, ulong srcLength, float* dst, ulong dstLength);
+    public static void Resample2DInto(
+        Shape2 input, Shape2 output, double sx, double sy, Interpolation mode,
+        ReadOnlySpan<float> src, Span<float> dst)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        fixed (float* psrc = src)
+        fixed (float* pdst = dst)
+            Check(cp_v1_resample2d_f32(
+                input.Height, input.Width, output.Height, output.Width, sx, sy, (int)mode, psrc,
+                (ulong)src.Length, pdst, (ulong)dst.Length));
+    }
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_resize_pair_f32(
+        ulong inputHeight, ulong inputWidth, ulong outputHeight, ulong outputWidth, double sx,
+        double sy, double zFraction, int mode, float* lower, ulong lowerLength, float* upper,
+        ulong upperLength, float* dst, ulong dstLength);
+    public static void ResizePairInto(
+        Shape2 input, Shape2 output, double sx, double sy, double zFraction, Interpolation mode,
+        ReadOnlySpan<float> lower, ReadOnlySpan<float> upper, Span<float> dst)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        fixed (float* plower = lower)
+        fixed (float* pupper = upper)
+        fixed (float* pdst = dst)
+            Check(cp_v1_resize_pair_f32(
+                input.Height, input.Width, output.Height, output.Width, sx, sy, zFraction, (int)mode, plower,
+                (ulong)lower.Length, pupper, (ulong)upper.Length, pdst, (ulong)dst.Length));
+    }
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_euler2d_f32(
+        ulong shapeHeight, ulong shapeWidth, double cx, double cy, double radians, double dx,
+        double dy, byte inverse, int mode, float* src, ulong srcLength, float* dst, ulong dstLength);
+    public static void Euler2DInto(
+        Shape2 shape, double cx, double cy, double radians, double dx, double dy, bool inverse,
+        Interpolation mode, ReadOnlySpan<float> src, Span<float> dst)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        fixed (float* psrc = src)
+        fixed (float* pdst = dst)
+            Check(cp_v1_euler2d_f32(
+                shape.Height, shape.Width, cx, cy, radians, dx, dy, (byte)(inverse ? 1 : 0), (int)mode, psrc,
+                (ulong)src.Length, pdst, (ulong)dst.Length));
+    }
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     private static extern int cp_v1_threshold_array_f64(
         double* src, ulong srcLength, double level, byte inclusive, byte* dst, ulong dstLength);
     public static void ThresholdInto(
@@ -882,5 +1233,56 @@ public static unsafe partial class Native
             Check(cp_v1_gaussian_volume_f64(
                 shape.Depth, shape.Height, shape.Width, psrc, (ulong)src.Length, psigma, pradius, pdst,
                 (ulong)dst.Length, pscratch, (ulong)scratch.Length));
+    }
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_resample2d_f64(
+        ulong inputHeight, ulong inputWidth, ulong outputHeight, ulong outputWidth, double sx,
+        double sy, int mode, double* src, ulong srcLength, double* dst, ulong dstLength);
+    public static void Resample2DInto(
+        Shape2 input, Shape2 output, double sx, double sy, Interpolation mode,
+        ReadOnlySpan<double> src, Span<double> dst)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        fixed (double* psrc = src)
+        fixed (double* pdst = dst)
+            Check(cp_v1_resample2d_f64(
+                input.Height, input.Width, output.Height, output.Width, sx, sy, (int)mode, psrc,
+                (ulong)src.Length, pdst, (ulong)dst.Length));
+    }
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_resize_pair_f64(
+        ulong inputHeight, ulong inputWidth, ulong outputHeight, ulong outputWidth, double sx,
+        double sy, double zFraction, int mode, double* lower, ulong lowerLength, double* upper,
+        ulong upperLength, double* dst, ulong dstLength);
+    public static void ResizePairInto(
+        Shape2 input, Shape2 output, double sx, double sy, double zFraction, Interpolation mode,
+        ReadOnlySpan<double> lower, ReadOnlySpan<double> upper, Span<double> dst)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        fixed (double* plower = lower)
+        fixed (double* pupper = upper)
+        fixed (double* pdst = dst)
+            Check(cp_v1_resize_pair_f64(
+                input.Height, input.Width, output.Height, output.Width, sx, sy, zFraction, (int)mode, plower,
+                (ulong)lower.Length, pupper, (ulong)upper.Length, pdst, (ulong)dst.Length));
+    }
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_euler2d_f64(
+        ulong shapeHeight, ulong shapeWidth, double cx, double cy, double radians, double dx,
+        double dy, byte inverse, int mode, double* src, ulong srcLength, double* dst,
+        ulong dstLength);
+    public static void Euler2DInto(
+        Shape2 shape, double cx, double cy, double radians, double dx, double dy, bool inverse,
+        Interpolation mode, ReadOnlySpan<double> src, Span<double> dst)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        fixed (double* psrc = src)
+        fixed (double* pdst = dst)
+            Check(cp_v1_euler2d_f64(
+                shape.Height, shape.Width, cx, cy, radians, dx, dy, (byte)(inverse ? 1 : 0), (int)mode, psrc,
+                (ulong)src.Length, pdst, (ulong)dst.Length));
     }
 }

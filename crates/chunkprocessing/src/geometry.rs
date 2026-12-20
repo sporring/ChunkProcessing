@@ -140,3 +140,6 @@ fn resample<T: crate::Scalar>(
     }
     Ok(())
 }
+
+mod planes;
+pub use planes::{euler_2d_into, resample_2d_into, resize_pair_into, Euler2D};

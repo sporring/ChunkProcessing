@@ -1,5 +1,7 @@
 # Neighborhood filters and derivatives
 
+The [Float32 plane calls](stack-planes.md#float32-stencils) expose Sobel magnitude and fused gradient, Hessian and Laplacian after host smoothing.
+
 **Status** — Draft from StackConvolve, StackChunk, StackBinaryMorphology and K. The [filter drivers](../../reference/README.md) check selected differences. See the [common rules](../README.md#family-specifications). Preserve the public API defaults and the per-pass dtype even when the real-valued mathematics would allow reordering.
 
 ## Axis and box filters

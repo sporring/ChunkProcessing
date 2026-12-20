@@ -1,5 +1,7 @@
 # StackProcessing binding review
 
+**Update for StackProcessing 0bc45a1e.** The [plane and slab bindings](../spec/operations/stack-planes.md) now cover accumulating histograms, Sobel magnitude, fused derivatives, explicit-spacing geometry and banded signed distance. See the [measurements](../benchmarks/PLANES.md) before choosing a route. The review below records the earlier baseline.
+
 This review uses [StackProcessing's requests at b7886c24](https://github.com/sporring/stackProcessing/blob/b7886c24055b3ead0a28f537c1ab7825ad13b203/docs/CHUNKPROCESSING_REQUIREMENTS.md) and the ChunkProcessing working tree based on `63de1e4`. The older delegation counts predate the dedicated axis, pointwise and reduction routes. StackProcessing controls production dispatch and retains the original routes. The [binding contract](../spec/bindings.md#matching-builds) requires a matching header, wrapper and native library. New symbols are additive within the private v1 ABI.
 
 ## Gaussian handoff

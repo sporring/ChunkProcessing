@@ -642,3 +642,133 @@ fn volume_buffers_must_be_disjoint_and_exact() {
     assert_eq!(dst, [77; 9]);
     assert_eq!(work, [55; 27]);
 }
+
+#[test]
+fn additive_alias_and_failure_status() {
+    let mut bins = [0u64; 256];
+    let input = [0u8, 1, 2];
+    let p = bins.as_mut_ptr();
+    // SAFETY: all test storage is live. Overlapping ranges must be rejected.
+    unsafe {
+        assert_eq!(cp_v1_accumulate_histogram_u8(p.cast(), 3, p, 256), OVERLAP);
+        assert_eq!(
+            cp_v1_accumulate_histogram_u8(input.as_ptr(), 3, p, 255),
+            INVALID
+        );
+        assert_eq!(
+            cp_v1_accumulate_histogram_u8(std::ptr::null(), 0, p, 256),
+            OK
+        );
+        assert_eq!(bins, [0; 256]);
+        bins[1] = u64::MAX;
+        assert_eq!(
+            cp_v1_accumulate_histogram_u8(input.as_ptr(), 3, p, 256),
+            OVERFLOW
+        );
+        assert_eq!(&bins[..3], &[1, u64::MAX, 0]);
+    }
+}
+
+#[test]
+fn clipped_stencils_and_guards() {
+    let input = [1f32, 3., 5., 8.];
+    let src = [
+        Plane {
+            data: input.as_ptr(),
+            len: 2,
+            z: 0,
+        },
+        Plane {
+            data: input[2..].as_ptr(),
+            len: 2,
+            z: 1,
+        },
+    ];
+    let mut out = [99f32; 4];
+    let mut dst = [Output {
+        data: out[1..].as_mut_ptr(),
+        len: 2,
+        z: 0,
+    }];
+    // SAFETY: descriptors and buffers live across the calls. The invalid
+    // output aliases the input table and must fail before mutable access.
+    unsafe {
+        assert_eq!(
+            cp_v1_stencil_f32(2, 1, 2, 0, 0, src.as_ptr(), 1, dst.as_ptr(), 1),
+            INVALID
+        );
+        assert_eq!(
+            cp_v1_stencil_f32(2, 1, 2, 0, 8, src.as_ptr(), 2, dst.as_ptr(), 1),
+            INVALID
+        );
+        assert_eq!(out, [99.; 4]);
+        assert_eq!(
+            cp_v1_stencil_f32(2, 1, 2, 0, 0, src.as_ptr(), 2, dst.as_ptr(), 1),
+            OK
+        );
+        let mut expected = [0.; 4];
+        chunkprocessing::filters::sobel_into(
+            Window::whole(&input, [2, 1, 2]).unwrap(),
+            ImageViewMut::new(&mut expected, [2, 1, 2]).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(out, [99., expected[0], expected[1], 99.]);
+        dst[0].data = src.as_ptr().cast_mut().cast();
+        assert_eq!(
+            cp_v1_stencil_f32(2, 1, 2, 0, 3, src.as_ptr(), 2, dst.as_ptr(), 1),
+            OVERLAP
+        );
+    }
+}
+
+#[test]
+fn distance_scratch_aliases_and_long_tables() {
+    let input = [1u8; 67];
+    let mut out = [77f32; 67];
+    let mut f = [0f64; 67];
+    let mut l = [0f64; 201];
+    let src: Vec<_> = input
+        .iter()
+        .enumerate()
+        .map(|(i, v)| Plane {
+            data: v,
+            len: 1,
+            z: i as u64,
+        })
+        .collect();
+    let dst: Vec<_> = out
+        .iter_mut()
+        .enumerate()
+        .map(|(i, v)| Output {
+            data: v,
+            len: 1,
+            z: i as u64,
+        })
+        .collect();
+    let p = f.as_mut_ptr();
+    let line = l.as_mut_ptr().cast::<u8>();
+    // SAFETY: all storage remains live, the overlapping call is rejected.
+    let run = |scratch, len| unsafe {
+        cp_v1_signed_distance_slab(
+            67,
+            1,
+            1,
+            2,
+            src.as_ptr(),
+            67,
+            dst.as_ptr(),
+            67,
+            p,
+            67,
+            scratch,
+            len,
+        )
+    };
+    assert_eq!(run(p.cast(), 536), OVERLAP);
+    assert_eq!(run(line, 1607), INVALID);
+    assert_eq!(out, [77.; 67]);
+    assert_eq!(run(line, 1608), OK);
+    assert_eq!(out[0], -1.);
+    assert_eq!(out[66], -1.);
+    assert!(out[1..66].iter().all(|v| v.is_nan()));
+}

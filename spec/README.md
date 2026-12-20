@@ -24,6 +24,8 @@ See the [binding contract](bindings.md), [streaming checks](streaming.md) and [l
 
 Run the [reference scripts](../reference/README.md) only to refresh evidence. Keep lower-level checks alongside their public operation when they distinguish plausible implementations. The anchors here are the signed morphology line and its halo, convolution orientation and conversion, normalized Gaussian taps and the rounded intermediate passes. All neighborhood operations share the [borrowed window contract](../DESIGN.md#one-operation-on-a-chunk-or-a-list).
 
+See [StackProcessing plane and slab operations](operations/stack-planes.md) for explicit-spacing geometry, banded signed distance, Sobel magnitude, fused derivatives and additive counts.
+
 ## Family specifications
 
 The [StackProcessing index](stackprocessing.md) links each named public function in the pinned façade to a contract or host responsibility. The [inventory](../docs/INVENTORY.md) supplies source paths, revision pins, upstream tests, migration priorities and Python-only operations. API, K and other source abbreviations follow its [key](../docs/INVENTORY.md#reading-the-tables).

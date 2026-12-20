@@ -1,5 +1,7 @@
 # Regions, components and geometric transforms
 
+The [plane geometry calls](stack-planes.md#plane-geometry) implement explicit XY spacing, paired slices and both Euler directions independently of endpoint resize.
+
 **Status** — Draft from Chunk, ChunkFunctions (K), StackChunk and StackAffineResampler. See the [public entry points](../stackprocessing.md) and [common rules](../README.md#family-specifications). Keep XYZ parameter order distinct from ZYX storage order.
 
 ## Regions and axis order

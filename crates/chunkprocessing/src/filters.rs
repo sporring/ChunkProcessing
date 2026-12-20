@@ -50,23 +50,44 @@ pub fn sobel_into(src: Window<f32, 3>, mut dst: ImageViewMut<f32, 3>) -> Result<
                 }
             }
             if run == 0 {
-                out[0] = sobel_at(|i, j, k| {
-                    let Some(sz) = z.checked_add_signed(i as i64 - 1).filter(|&v| v < depth) else {
-                        return 0.;
-                    };
-                    let Some(sy) = y.checked_add_signed(j as i64 - 1).filter(|&v| v < height)
-                    else {
-                        return 0.;
-                    };
-                    let Some(sx) = center
-                        .checked_add_signed(k as i64 - 1)
-                        .filter(|&v| v < width)
-                    else {
-                        return 0.;
-                    };
-                    src.span([sz, sy, sx])[0]
-                });
+                // A physical edge usually has all its real X neighbors in
+                // the row already borrowed above. Only an internal X seam
+                // needs additional owner lookups.
+                let left = usize::from(center > 0);
+                let support = left + 1 + usize::from(center + 1 < width);
+                if rows
+                    .iter()
+                    .flatten()
+                    .all(|r| r.is_empty() || r.len() >= support)
+                {
+                    out[0] = sobel_at(|i, j, k| {
+                        rows[i][j]
+                            .get((left + k).wrapping_sub(1))
+                            .copied()
+                            .unwrap_or(0.)
+                    });
+                } else {
+                    out[0] = sobel_at(|i, j, k| {
+                        let Some(sz) = z.checked_add_signed(i as i64 - 1).filter(|&v| v < depth)
+                        else {
+                            return 0.;
+                        };
+                        let Some(sy) = y.checked_add_signed(j as i64 - 1).filter(|&v| v < height)
+                        else {
+                            return 0.;
+                        };
+                        let Some(sx) = center
+                            .checked_add_signed(k as i64 - 1)
+                            .filter(|&v| v < width)
+                        else {
+                            return 0.;
+                        };
+                        src.span([sz, sy, sx])[0]
+                    });
+                }
                 run = 1;
+            } else if rows.iter().flatten().all(|row| row.len() >= run + 2) {
+                sobel_row(rows, &mut out[..run]);
             } else {
                 for (offset, d) in out[..run].iter_mut().enumerate() {
                     *d = sobel_at(|i, j, k| rows[i][j].get(offset + k).copied().unwrap_or(0.));
@@ -79,17 +100,52 @@ pub fn sobel_into(src: Window<f32, 3>, mut dst: ImageViewMut<f32, 3>) -> Result<
     Ok(())
 }
 
-#[inline]
+// CPU tuning: expose all nine bounds to the compiler outside the
+// interior loop. Clipped rows and owner seams keep the general path.
+fn sobel_row(rows: [[&[f32]; 3]; 3], out: &mut [f32]) {
+    let n = out.len() + 2;
+    let [[a, b, c], [d, e, f], [g, h, i]] = rows;
+    assert!(
+        a.len() >= n
+            && b.len() >= n
+            && c.len() >= n
+            && d.len() >= n
+            && e.len() >= n
+            && f.len() >= n
+            && g.len() >= n
+            && h.len() >= n
+            && i.len() >= n
+    );
+    for (x, v) in out.iter_mut().enumerate() {
+        let row = |r: &[f32]| [r[x], r[x + 1], r[x + 2]];
+        *v = sobel_samples([
+            [row(a), row(b), row(c)],
+            [row(d), row(e), row(f)],
+            [row(g), row(h), row(i)],
+        ]);
+    }
+}
+
 fn sobel_at(get: impl Fn(usize, usize, usize) -> f32) -> f32 {
+    use std::array::from_fn;
+    sobel_samples(from_fn(|i| from_fn(|j| from_fn(|k| get(i, j, k)))))
+}
+
+#[inline(always)]
+fn sobel_samples([[a, b, c], [d, e, f], [g, h, i]]: [[[f32; 3]; 3]; 3]) -> f32 {
     let smooth = |a: f32, b: f32, c: f32| (a * 0.25 + b * 0.5) + c * 0.25;
-    let zs = |j, k| smooth(get(0, j, k), get(1, j, k), get(2, j, k));
-    let zy = |k| smooth(zs(0, k), zs(1, k), zs(2, k));
-    let zx = |j| smooth(zs(j, 0), zs(j, 1), zs(j, 2));
-    let xy = |layer| {
-        let xs = |j| smooth(get(layer, j, 0), get(layer, j, 1), get(layer, j, 2));
-        smooth(xs(0), xs(1), xs(2))
+    let x = |[l, m, r]: [f32; 3]| smooth(l, m, r);
+    let z = |k: usize| {
+        [
+            smooth(a[k], d[k], g[k]),
+            smooth(b[k], e[k], h[k]),
+            smooth(c[k], f[k], i[k]),
+        ]
     };
-    let (dx, dy, dz) = (zy(2) - zy(0), zx(2) - zx(0), xy(2) - xy(0));
+    let [l, m, r] = [z(0), z(1), z(2)];
+    let dx = x(r) - x(l);
+    let dy = smooth(l[2], m[2], r[2]) - smooth(l[0], m[0], r[0]);
+    let dz = smooth(x(g), x(h), x(i)) - smooth(x(a), x(b), x(c));
     (dx * dx + dy * dy + dz * dz).sqrt()
 }
 
@@ -98,3 +154,6 @@ pub use median::{
     median_into, median_scratch_len, median_scratch_len_for, median_with_boundary_into,
     MedianSample,
 };
+
+mod derivatives;
+pub use derivatives::{gradient_plane_into, hessian_plane_into, laplacian_plane_into};
