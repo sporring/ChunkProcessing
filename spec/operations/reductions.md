@@ -1,6 +1,6 @@
 # Statistics, distributions and correction
 
-**Status** — Draft from StackCore, StackChunk, StackBias, StackIO, ChunkFunctions (K) and the [public API](../stackprocessing.md). See the [common rules](../README.md#family-specifications). Only the Otsu, moments and quantile examples below have been run as new F# probes.
+**Status** — Draft from StackCore, StackChunk, StackBias, StackIO, ChunkFunctions (K) and the [public API](../stackprocessing.md). See the [common rules](../README.md#family-specifications). The original F# probes cover Otsu, moments and quantiles. The [ordered reduction bindings](reduction-bindings.md) have [separate stage comparisons](../../reference/README.md#axis-and-pointwise-compatibility).
 
 ## Statistics and projection
 

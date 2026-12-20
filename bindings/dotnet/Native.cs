@@ -123,10 +123,10 @@ public static unsafe partial class Native
 
     private static void Convolve<T>(ulong depth, ulong height, ulong width, ulong z,
         ReadOnlySpan<Plane> planes, ulong kz, ulong ky, ulong kx,
-        ReadOnlySpan<float> weights, Span<T> output) where T : unmanaged
+        ReadOnlySpan<float> weights, Span<T> output, Axis? axis = null) where T : unmanaged
     {
         if (!IsAvailable) throw new PlatformNotSupportedException();
-        if (planes.Length is < 1 or > MaxPlanes)
+        if (planes.Length < 1 || planes.Length > (axis.HasValue ? MaxAxisTaps : MaxPlanes))
             throw new ArgumentOutOfRangeException(nameof(planes));
 
         PlaneDescriptor* table = stackalloc PlaneDescriptor[planes.Length];
@@ -138,7 +138,18 @@ public static unsafe partial class Native
             fixed (float* taps = weights)
             fixed (T* dst = output)
             {
-                if (typeof(T) == typeof(ushort))
+                if (axis.HasValue)
+                {
+                    if (typeof(T) == typeof(ushort))
+                        Check(cp_v1_convolve_axis_u16(depth, height, width, z, table, (ulong)planes.Length,
+                            (int)axis.Value, taps, (ulong)weights.Length, (ushort*)dst, (ulong)output.Length));
+                    else if (typeof(T) == typeof(float))
+                        Check(cp_v1_convolve_axis_f32(depth, height, width, z, table, (ulong)planes.Length,
+                            (int)axis.Value, taps, (ulong)weights.Length, (float*)dst, (ulong)output.Length));
+                    else
+                        throw new NotSupportedException();
+                }
+                else if (typeof(T) == typeof(ushort))
                     Check(cp_v1_convolve_u16(depth, height, width, z, table, (ulong)planes.Length,
                         kz, ky, kx, taps, (ulong)weights.Length, (ushort*)dst, (ulong)output.Length));
                 else if (typeof(T) == typeof(float))

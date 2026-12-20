@@ -227,5 +227,23 @@ fn sixth_difference_axis_rounding_witnesses() {
         let center = dst[shape[1] / 2];
         assert_eq!(center.to_bits(), split);
         assert!((center - reference).abs() > 1e-6 + 1e-6 * reference.abs());
+
+        // The Y witness came from a multi-column image. Width one takes
+        // the mixed product rule, so retain a second independent column.
+        use chunkprocessing::{convolve_axis_plane_into, Axis};
+        let rows: Vec<_> = line.iter().flat_map(|&x| [x, 0.]).collect();
+        let height = shape[1];
+        let inputs: Vec<_> = rows.chunks(2 * height).collect();
+        let mut output = [0.; 14];
+        convolve_axis_plane_into(
+            [shape[0], height, 2],
+            shape[0] / 2,
+            &inputs,
+            if axis == 1 { Axis::Y } else { Axis::Z },
+            &taps,
+            &mut output[..2 * height],
+        )
+        .unwrap();
+        assert_eq!(output[2 * (height / 2)].to_bits(), fused);
     }
 }

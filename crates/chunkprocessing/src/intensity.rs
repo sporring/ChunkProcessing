@@ -11,6 +11,11 @@ pub enum Arithmetic {
     Subtract,
     Multiply,
     Divide,
+    /// IEEE division, including zero divisors. Divide retains checked behavior.
+    DivideIeee,
+    /// Strict comparison, taking the right operand on ties and unordered pairs.
+    MinimumRight,
+    MaximumRight,
     Minimum,
     Maximum,
 }
@@ -80,7 +85,9 @@ pub fn arithmetic_into(a: Operand, b: Operand, op: Arithmetic, out: &mut [f32]) 
         Add => apply(a, b, out, |x, y| x + y),
         Subtract => apply(a, b, out, |x, y| x - y),
         Multiply => apply(a, b, out, |x, y| x * y),
-        Divide => apply(a, b, out, |x, y| x / y),
+        MinimumRight => apply(a, b, out, |x, y| if x < y { x } else { y }),
+        MaximumRight => apply(a, b, out, |x, y| if x > y { x } else { y }),
+        Divide | DivideIeee => apply(a, b, out, |x, y| x / y),
         Minimum => apply(a, b, out, f32::min),
         Maximum => apply(a, b, out, f32::max),
     }
@@ -156,10 +163,13 @@ pub enum Unary {
     ShiftScale(f32, f32),
     Invert(f32),
     Clamp(f32, f32),
+    /// Propagate NaN and order -0 before +0 when choosing bounds.
+    ClampIeee(f32, f32),
 }
 pub fn unary_into(a: &[f32], op: Unary, out: &mut [f32]) -> Result<()> {
     use Unary::*;
-    if matches!(op,Clamp(lo,hi) if lo>hi || !lo.is_finite() || !hi.is_finite()) {
+    if matches!(op, Clamp(lo, hi) | ClampIeee(lo, hi) if lo>hi || !lo.is_finite() || !hi.is_finite())
+    {
         return Err(ImageError::Kernel);
     }
     map_into(a, out, |x| match op {
@@ -170,5 +180,20 @@ pub fn unary_into(a: &[f32], op: Unary, out: &mut [f32]) -> Result<()> {
         ShiftScale(s, k) => (x + s) * k,
         Invert(max) => max - x,
         Clamp(lo, hi) => x.clamp(lo, hi),
+        ClampIeee(lo, hi) => {
+            let y = x.clamp(lo, hi);
+            // Apply the upper bound last even for the interval [+0, -0].
+            if y == 0. && hi.to_bits() == (-0.0f32).to_bits() {
+                -0.
+            } else if y == 0. && lo.to_bits() == 0 {
+                0.
+            } else {
+                y
+            }
+        }
     })
+}
+
+pub fn threshold_u8_into(src: &[u8], level: u8, dst: &mut [u8]) -> Result<()> {
+    map_into(src, dst, |x| u8::from(x >= level))
 }

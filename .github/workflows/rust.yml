@@ -21,10 +21,13 @@ jobs:
           dotnet-version: '10.0.x'
       - run: cargo build --release --locked -p chunkprocessing-ffi
       - run: dotnet build bindings/dotnet/ChunkProcessing.csproj -c Release --artifacts-path build/dotnet
-      - name: Check byte and vector bindings against the matching native build
+      - name: Check .NET calls against the matching native build
         shell: pwsh
         run: |
           $managed = "build/dotnet/bin/ChunkProcessing/release"
           $asset = if ($IsWindows) { "chunkprocessing_ffi.dll" } elseif ($IsMacOS) { "libchunkprocessing_ffi.dylib" } else { "libchunkprocessing_ffi.so" }
           Copy-Item "target/release/$asset" $managed
-          dotnet fsi --reference:"$managed/ChunkProcessing.dll" --exec bindings/dotnet/logic.fsx
+          foreach ($script in "logic", "spatial", "axis", "pointwise", "reductions") {
+            dotnet fsi --reference:"$managed/ChunkProcessing.dll" --exec "bindings/dotnet/$script.fsx"
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }

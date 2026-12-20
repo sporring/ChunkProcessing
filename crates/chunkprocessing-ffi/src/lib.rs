@@ -170,7 +170,7 @@ pub unsafe extern "C" fn cp_v1_convolve(
 ) -> i32 {
     // SAFETY: the foreign caller guarantees the lifetimes and storage above.
     status(|| unsafe {
-        convolve(
+        convolve::<_, MAX_PLANES>(
             [depth, height, width],
             z,
             (planes, count),
@@ -204,7 +204,7 @@ pub unsafe extern "C" fn cp_v1_convolve_u16(
 ) -> i32 {
     // SAFETY: the foreign caller guarantees the lifetimes and storage above.
     status(|| unsafe {
-        convolve(
+        convolve::<_, MAX_PLANES>(
             [depth, height, width],
             z,
             (planes, count),
@@ -217,7 +217,7 @@ pub unsafe extern "C" fn cp_v1_convolve_u16(
 }
 
 // SAFETY: the caller upholds the storage contract of the exported plane calls.
-unsafe fn convolve<T>(
+unsafe fn convolve<T, const LIMIT: usize>(
     [depth, height, width]: [u64; 3],
     z: u64,
     (planes, count): (*const Plane<T>, u64),
@@ -237,7 +237,7 @@ unsafe fn convolve<T>(
     let kernel = [size(kz)?, size(ky)?, size(kx)?];
     let count = size(count)?;
     if z >= depth
-        || kernel[0] > MAX_PLANES
+        || kernel[0] > LIMIT
         || kernel.iter().any(|d| d % 2 == 0)
         || height.checked_mul(width) != Some(dst_len)
         || kz.checked_mul(ky).and_then(|n| n.checked_mul(kx)) != Some(weight_count)
@@ -255,7 +255,7 @@ unsafe fn convolve<T>(
     // Foreign owners guarantee storage for each descriptor and its samples.
     let table = unsafe { read(planes, count, &output)? };
     let taps = unsafe { read(weights, size(weight_count)?, &output)? };
-    let mut views = [&[][..]; MAX_PLANES];
+    let mut views = [&[][..]; LIMIT];
     for (i, p) in table.iter().enumerate() {
         if p.z != first + i as u64 || p.len != dst_len {
             return Err(INVALID);
@@ -363,3 +363,11 @@ pub unsafe extern "C" fn cp_v1_maximum_slabs_u16(
 
 mod spatial;
 pub use spatial::*;
+
+mod axis;
+pub use axis::*;
+mod pointwise;
+pub use pointwise::*;
+
+mod reductions;
+pub use reductions::*;

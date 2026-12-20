@@ -1,0 +1,156 @@
+//! Numeric records only. No retained handles or workspace allocations.
+use super::*;
+use chunkprocessing::reductions::{self as ops, Moments3, Projection, Statistics};
+
+// SAFETY: identical requirements to read for nonempty spans.
+unsafe fn samples<'a, T>(p: *const T, n: u64, out: &Range<usize>) -> Result<&'a [T], i32> {
+    if n == 0 {
+        return Ok(&[]);
+    }
+    unsafe { read(p, size(n)?, out) }
+}
+
+/// # Safety
+/// Caller keeps samples readable and provides one exclusive result record.
+#[no_mangle]
+pub unsafe extern "C" fn cp_v1_stats_f32(src: *const f32, n: u64, dst: *mut Statistics) -> i32 {
+    status(|| {
+        let output = range(dst, 1)?;
+        // SAFETY: samples checks disjointness. Write initializes caller storage.
+        let a = unsafe { samples(src, n, &output)? };
+        unsafe { dst.write(Statistics::from_samples(a)) };
+        Ok(())
+    })
+}
+
+/// # Safety
+/// Caller provides two readable records and one disjoint writable record.
+#[no_mangle]
+pub unsafe extern "C" fn cp_v1_stats_merge(
+    a: *const Statistics,
+    b: *const Statistics,
+    dst: *mut Statistics,
+) -> i32 {
+    status(|| {
+        let output = range(dst, 1)?;
+        // SAFETY: read checks both spans. Only write a fully merged result.
+        let mut s = unsafe { read(a, 1, &output)?[0] };
+        s.merge(unsafe { read(b, 1, &output)?[0] })
+            .map_err(|_| INVALID)?;
+        unsafe { dst.write(s) };
+        Ok(())
+    })
+}
+macro_rules! histogram {
+    ($name:ident,$ty:ty) => {
+        /// # Safety
+        /// Caller supplies live samples and an initialized, exclusive bin span.
+        #[no_mangle]
+        pub unsafe extern "C" fn $name(src: *const $ty, n: u64, bins: *mut u64, len: u64) -> i32 {
+            status(|| {
+                let len = size(len)?;
+                let output = range(bins, len)?;
+                // SAFETY: samples validates the input before borrowing bins.
+                let a = unsafe { samples(src, n, &output)? };
+                ops::histogram_into(a, unsafe { slice::from_raw_parts_mut(bins, len) })
+                    .map_err(|_| INVALID)
+            })
+        }
+    };
+}
+histogram!(cp_v1_histogram_u8, u8);
+histogram!(cp_v1_histogram_i8, i8);
+histogram!(cp_v1_histogram_u16, u16);
+histogram!(cp_v1_histogram_i16, i16);
+
+/// # Safety
+/// Caller keeps counts initialized and writable and partial immutable.
+#[no_mangle]
+pub unsafe extern "C" fn cp_v1_merge_counts(
+    counts: *mut u64,
+    len: u64,
+    partial: *const u64,
+    n: u64,
+) -> i32 {
+    status(|| {
+        let len = size(len)?;
+        let output = range(counts, len)?;
+        // SAFETY: read rejects overlap before mutable access.
+        let a = unsafe { read(partial, size(n)?, &output)? };
+        ops::merge_counts(unsafe { slice::from_raw_parts_mut(counts, len) }, a).map_err(|_| INVALID)
+    })
+}
+
+/// # Safety
+/// Caller supplies live input and an initialized, exclusive accumulator.
+#[no_mangle]
+pub unsafe extern "C" fn cp_v1_projection_f32(
+    src: *const f32,
+    n: u64,
+    op: i32,
+    sum: *mut f32,
+    len: u64,
+) -> i32 {
+    status(|| {
+        use Projection::*;
+        let op = match op {
+            0 => Identity,
+            1 => Abs,
+            2 => Square,
+            3 => SqrtAbs,
+            4 => LogAbs,
+            _ => return Err(INVALID),
+        };
+        let len = size(len)?;
+        let output = range(sum, len)?;
+        // SAFETY: read rejects overlap before mutable access.
+        let a = unsafe { read(src, size(n)?, &output)? };
+        ops::accumulate_projection(a, op, unsafe { slice::from_raw_parts_mut(sum, len) })
+            .map_err(|_| INVALID)
+    })
+}
+
+/// # Safety
+/// Caller supplies one initialized, exclusive record and three live inputs.
+#[no_mangle]
+pub unsafe extern "C" fn cp_v1_moments3_update(
+    state: *mut Moments3,
+    x: *const f32,
+    nx: u64,
+    y: *const f32,
+    ny: u64,
+    z: *const f32,
+    nz: u64,
+) -> i32 {
+    status(|| {
+        let output = range(state, 1)?;
+        // SAFETY: all inputs checked against state before borrowing it.
+        unsafe {
+            let data = [
+                samples(x, nx, &output)?,
+                samples(y, ny, &output)?,
+                samples(z, nz, &output)?,
+            ];
+            (*state).update(data).map_err(|_| INVALID)
+        }
+    })
+}
+
+/// # Safety
+/// Caller provides a live record and an initialized exclusive output span.
+#[no_mangle]
+pub unsafe extern "C" fn cp_v1_covariance3(
+    state: *const Moments3,
+    rows: *mut f64,
+    len: u64,
+) -> i32 {
+    status(|| {
+        let len = size(len)?;
+        let output = range(rows, len)?;
+        // SAFETY: the input record cannot overlap the validated output.
+        let state = unsafe { &read(state, 1, &output)?[0] };
+        state
+            .covariance_into(unsafe { slice::from_raw_parts_mut(rows, len) })
+            .map_err(|_| INVALID)
+    })
+}

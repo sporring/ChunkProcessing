@@ -1,0 +1,218 @@
+//! Active pointwise spans. Only immutable ranges may overlap.
+use super::*;
+use chunkprocessing::intensity::{self as ops, Arithmetic, Operand, Relation, Unary};
+
+// SAFETY: caller provides valid, live storage for the active span lengths
+// and keeps each input immutable and the destination exclusive during f.
+unsafe fn unary<T, U>(
+    src: *const T,
+    n: u64,
+    dst: *mut U,
+    len: u64,
+    f: impl FnOnce(&[T], &mut [U]) -> Result<(), chunkprocessing::ImageError>,
+) -> Result<(), i32> {
+    if n != len {
+        return Err(INVALID);
+    }
+    let n = size(len)?;
+    let output = range(dst, n)?;
+    // SAFETY: both ranges checked for valid addresses and disjointness.
+    let x = unsafe { read(src, n, &output)? };
+    f(x, unsafe { slice::from_raw_parts_mut(dst, n) }).map_err(|_| INVALID)
+}
+
+// SAFETY: same ownership contract as unary, for two read-only inputs.
+unsafe fn pair<T, U>(
+    (a, na): (*const T, u64),
+    (b, nb): (*const T, u64),
+    (dst, len): (*mut U, u64),
+    f: impl FnOnce(&[T], &[T], &mut [U]) -> Result<(), chunkprocessing::ImageError>,
+) -> Result<(), i32> {
+    if na != len || nb != len {
+        return Err(INVALID);
+    }
+    let n = size(len)?;
+    let output = range(dst, n)?;
+    // SAFETY: reject overlap with either input before borrowing dst.
+    let x = unsafe { read(a, n, &output)? };
+    let y = unsafe { read(b, n, &output)? };
+    f(x, y, unsafe { slice::from_raw_parts_mut(dst, n) }).map_err(|_| INVALID)
+}
+
+fn arithmetic(op: i32) -> Result<Arithmetic, i32> {
+    use Arithmetic::*;
+    Ok(match op {
+        0 => Add,
+        1 => Subtract,
+        2 => Multiply,
+        3 => DivideIeee,
+        4 => MinimumRight,
+        5 => MaximumRight,
+        _ => return Err(INVALID),
+    })
+}
+
+/// # Safety
+/// Provide live, readable inputs and an exclusive writable destination.
+#[no_mangle]
+pub unsafe extern "C" fn cp_v1_arithmetic_f32(
+    op: i32,
+    a: *const f32,
+    na: u64,
+    b: *const f32,
+    nb: u64,
+    dst: *mut f32,
+    len: u64,
+) -> i32 {
+    status(|| {
+        let op = arithmetic(op)?;
+        // SAFETY: pair validates the supplied spans.
+        unsafe {
+            pair((a, na), (b, nb), (dst, len), |a, b, out| {
+                ops::arithmetic_into(Operand::Samples(a), Operand::Samples(b), op, out)
+            })
+        }
+    })
+}
+
+/// # Safety
+/// Provide live, readable input and an exclusive writable destination.
+#[no_mangle]
+pub unsafe extern "C" fn cp_v1_scalar_f32(
+    op: i32,
+    left: i32,
+    value: f32,
+    src: *const f32,
+    n: u64,
+    dst: *mut f32,
+    len: u64,
+) -> i32 {
+    status(|| {
+        let op = arithmetic(op)?;
+        if !matches!(left, 0 | 1) {
+            return Err(INVALID);
+        }
+        // SAFETY: unary validates the supplied spans.
+        unsafe {
+            unary(src, n, dst, len, |a, out| {
+                let (s, x) = (Operand::Scalar(value), Operand::Samples(a));
+                let (a, b) = if left == 1 { (s, x) } else { (x, s) };
+                ops::arithmetic_into(a, b, op, out)
+            })
+        }
+    })
+}
+
+/// # Safety
+/// Provide live, readable input and an exclusive writable destination.
+#[no_mangle]
+pub unsafe extern "C" fn cp_v1_unary_f32(
+    op: i32,
+    src: *const f32,
+    n: u64,
+    p: f32,
+    q: f32,
+    dst: *mut f32,
+    len: u64,
+) -> i32 {
+    status(|| {
+        use Unary::*;
+        let op = match op {
+            0 => Abs,
+            1 => Square,
+            2 => Sqrt,
+            3 => Log,
+            4 => ShiftScale(p, q),
+            5 => ClampIeee(p, q),
+            _ => return Err(INVALID),
+        };
+        // SAFETY: unary validates the supplied spans.
+        unsafe { unary(src, n, dst, len, |a, out| ops::unary_into(a, op, out)) }
+    })
+}
+
+macro_rules! compare {
+    ($name:ident,$t:ty) => {
+        /// # Safety
+        /// Provide live, readable inputs and an exclusive writable destination.
+        #[no_mangle]
+        pub unsafe extern "C" fn $name(
+            op: i32,
+            a: *const $t,
+            na: u64,
+            b: *const $t,
+            nb: u64,
+            dst: *mut u8,
+            len: u64,
+        ) -> i32 {
+            status(|| {
+                use Relation::*;
+                let rel = match op {
+                    0 => Equal,
+                    1 => NotEqual,
+                    2 => Less,
+                    3 => LessEqual,
+                    4 => Greater,
+                    5 => GreaterEqual,
+                    _ => return Err(INVALID),
+                };
+                // SAFETY: pair validates the supplied spans.
+                unsafe {
+                    pair((a, na), (b, nb), (dst, len), |x, y, d| {
+                        ops::compare_into(x, y, rel, d)
+                    })
+                }
+            })
+        }
+    };
+}
+compare!(cp_v1_compare_f32, f32);
+compare!(cp_v1_compare_u16, u16);
+compare!(cp_v1_compare_u8, u8);
+
+/// # Safety
+/// Provide live, readable input and an exclusive writable destination.
+#[no_mangle]
+pub unsafe extern "C" fn cp_v1_range_f32(
+    src: *const f32,
+    n: u64,
+    lo: f32,
+    hi: f32,
+    dst: *mut u8,
+    len: u64,
+) -> i32 {
+    // SAFETY: unary validates both supplied spans.
+    status(|| unsafe { unary(src, n, dst, len, |x, d| ops::range_into(x, [lo, hi], d)) })
+}
+
+/// # Safety
+/// Provide live, readable input and an exclusive writable destination.
+#[no_mangle]
+pub unsafe extern "C" fn cp_v1_threshold_u8(
+    src: *const u8,
+    n: u64,
+    level: u8,
+    dst: *mut u8,
+    len: u64,
+) -> i32 {
+    if n == 0 && len == 0 {
+        return OK;
+    }
+    // SAFETY: unary validates both supplied spans.
+    status(|| unsafe { unary(src, n, dst, len, |x, d| ops::threshold_u8_into(x, level, d)) })
+}
+macro_rules! cast {
+    ($name:ident,$t:ty,$u:ty,$f:ident) => {
+        /// # Safety
+        /// Provide live, readable input and an exclusive writable destination.
+        #[no_mangle]
+        pub unsafe extern "C" fn $name(src: *const $t, n: u64, dst: *mut $u, len: u64) -> i32 {
+            // SAFETY: unary validates both supplied spans.
+            status(|| unsafe { unary(src, n, dst, len, ops::$f) })
+        }
+    };
+}
+cast!(cp_v1_cast_f32_u8, f32, u8, cast_u8_into);
+cast!(cp_v1_cast_f32_u16, f32, u16, cast_u16_into);
+cast!(cp_v1_cast_u8_f32, u8, f32, cast_into);
+cast!(cp_v1_cast_u16_f32, u16, f32, cast_into);

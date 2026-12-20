@@ -4,6 +4,10 @@
 
 **Design proposal · 19 December 2026 · StackProcessing and qim3d**
 
+> An algorithm operates on a logical image region independently of its physical partitioning. The caller determines storage, lifetime, scheduling and execution granularity. ChunkProcessing determines numerical computation and required input support.
+
+For example, the [axis pass](spec/operations/axis-pass.md) reports which global Z planes an output needs. Rust can borrow those planes from one allocation or several pooled chunks. The current .NET adapter takes separate full XY plane records. Only a physical image boundary clips the support. A partition boundary never changes the numerical result of that pass.
+
 ChunkProcessing is a proposed independent Rust library for reading, processing and writing scientific images. The design covers images that fit in a single buffer and datasets that span petabytes. Both use the same operations on bounded regions. The plan includes Python and .NET bindings and prebuilt packages for Windows, Linux and macOS.
 
 The project will extract reusable image operations from StackProcessing and supply a drop-in computational backend for qim3d. Start with portable Rust, retain proven C++ specializations and evaluate Futhark one operation at a time.
@@ -16,11 +20,11 @@ The project will extract reusable image operations from StackProcessing and supp
 
 | Project | Owns | How it works with ChunkProcessing |
 |---|---|---|
-| ChunkProcessing | Image views, region I/O, processing, kernel workspace bounds and a future bounded standalone executor | Executes on caller buffers or streams between a source and a sink. |
+| ChunkProcessing | Image views, numerical kernels, required input regions and kernel workspace bounds | Runs synchronously on caller buffers. Optional region I/O and a future standalone executor would be separate callers of the same kernels. |
 | StackProcessing | F# pipeline language, Studio, optimization, scheduling and pooled buffers | Supplies a window of data and a destination, then returns buffers to the pool after their last use. |
 | qim3d | Python API, domain objects, visualization, machine learning and user workflows | Selects compatible native operations internally. Existing scripts keep their imports, arguments and results. |
 
-StackProcessing and qim3d can adopt and release changes independently. Each can use the library without installing the other.
+StackProcessing and qim3d can adopt and release changes independently. Each can use the library without installing the other. When their layouts differ, preserve StackProcessing's direct path through pooled storage and handle Python-specific conventions in the adapter or original implementation.
 
 | Priority | Commitment | How to tell it works |
 |---|---|---|
@@ -198,6 +202,16 @@ Each descriptor carries global origin, extent, strides and active byte range. Th
 For a nonempty output, validate the entire required footprint before writing. Reject empty, unsorted, gapped or overlapping logical ranges, mismatched grids or types, invalid spans and any writable overlap. A single chunk at an internal seam is insufficient if a required neighbor is absent, even when passed as `[a]`. Only the **global** boundary invokes the operation's exterior rule. A reflected coordinate can read the same physical sample repeatedly. Never use pointer arithmetic to cross allocations.
 
 Implement `Dense` and `Slabs` first, starting with Z streaming. Add `Grid` as a separate execution path under the same numerical contract. Dispatch once at the call boundary. Dense and slab callers need no grid index, auxiliary allocations or per-sample layout checks. Advertise supported layouts per operation. Reject an unsupported layout before writing or let the adapter select the original client path.
+
+#### Destinations and callable passes
+
+Extend the existing `Window` and `ImageViewMut` conventions where a client needs multiple writable owners. The current general Rust output is one destination view. A proposed writable window would accept one view, a singleton list with the same direct path, or independently allocated slabs and eventually grid cells. Input and output partitions may differ. Require complete, disjoint coverage of the requested output, write every active element once and leave padding and pool tails untouched. Validate the entire input support, output table and scratch before the first write. Keep shared inputs read-only. Check output/output and input/output overlap, including across descriptors. Resolve contiguous row runs outside the pixel loop.
+
+Expose equivalent layouts through bindings as individual operations earn them. A wrapper can borrow a thick slab by offset and active length without manufacturing one allocation per plane. A full XY plane kernel can remain a fast path. For pointwise operations, let the caller intersect matching spans and call the same flat loop for each run. Avoid a descriptor lookup per pixel.
+
+Offer a whole operation and individually callable passes where that helps streaming. Share their numerical kernels, required-support calculation, clipping and intermediate rounding. A Gaussian chain can emit typed X, Y and Z results independently. A morphology chain can request its own directional support for each line. For global operations distinguish mathematical dependencies from partition choices. Connected components still needs cross-boundary reconciliation before final labels. State explicitly when a call requires the full domain.
+
+Prefer caller-provided, reusable workspace with per-operation sizing when variable. The current [signed distance implementation](crates/chunkprocessing/src/objects.rs) owns a bounded slab and line buffer. A future borrowed form should take these from the host and write directly to separate output planes. A test of partition independence should vary input splits, output splits and call granularity independently, including a partial final block. Check values under the operation's rounding policy, addresses, guards, missing coverage, workspace limits and cleanup.
 
 #### Multidimensional chunk neighborhoods
 

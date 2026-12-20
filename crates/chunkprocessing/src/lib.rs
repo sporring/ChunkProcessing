@@ -18,6 +18,7 @@
 //! ```
 #![forbid(unsafe_code)]
 
+mod axis;
 mod binary_morphology;
 pub mod components;
 mod convolution;
@@ -35,6 +36,7 @@ mod threshold;
 mod view;
 mod window;
 
+pub use axis::{axis_input_range, convolve_axis_plane_into, Axis, MAX_AXIS_TAPS};
 pub use binary_morphology::{
     binary_branches, binary_lines, binary_plan, BinaryContrast, BinaryFilter, BinaryLine, BinaryOp,
     MorphologyError,

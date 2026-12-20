@@ -13,11 +13,15 @@ The [inventory](INVENTORY.md) maps current operations. The [review](REVIEW.md) r
 
 Both reports used ChunkProcessing `639aeeb`. The later [threshold](../benchmarks/THRESHOLD.md) and [maximum and convolution](../benchmarks/FILTER_SIMD.md) changes have separate M1 evidence. The [CPU notes](CPU.md) distinguish portable contracts from hardware-sensitive decisions.
 
+## StackProcessing binding checkpoint
+
+The [request review](BINDING_REVIEW.md) records the current .NET coverage and ranking. Integrate the dedicated [axis passes](../benchmarks/AXIS.md), pointwise spans and ordered reductions in the consumer branch. Verify output and memory at the actual worker count before changing defaults. Next expose Sobel and median, then exercise [independent writable destinations](../DESIGN.md#destinations-and-callable-passes) and caller-owned scratch with signed distance. Keep packed FFT work on hold.
+
 ## Follow-up verification and next integration steps
 
 The [M1 follow-up](../benchmarks/BATCH.md) verifies three extensions in this repository. Consumer adoption remains separate.
 
-1. **StackProcessing.** The [UInt16 plane overload](../spec/operations/convolution-3d.md#uint16-fixed-plane) matched the local C++ reference, including half-integers and successive axis passes. Exercise it inside the real fixed-kernel and Gaussian stages with pooled owners and TIFF and Zarr sinks. Recheck fused rounding on each target before dispatch.
+1. **StackProcessing.** The [UInt16 plane overload](../spec/operations/convolution-3d.md#uint16-fixed-plane) matched the local fixed C++ kernel, including half-integers. Wider UInt16 Gaussian passes require the separate axis profile on M1. Exercise both routes with pooled owners and TIFF and Zarr sinks. Recheck fused rounding on each target before dispatch.
 2. **qim3d.** The [batch interface](../spec/bindings.md#batched-maximum-and-typed-convolution) emits a dense volume or a group from independent slabs in one call. Update the [integration tests](../reference/qim3d/batched-maximum-tests.patch) with the matching build. Measure long calls that hold the GIL before deciding on a compiled extension.
 3. **Streaming.** The [generated stream](../spec/streaming.md) kept fixed live capacity through 1.1 million planes and released all owners on cancellation in a separate full-queue run. Next verify actual multiworker pipelines, idle pool reserves, file errors and output publication under cancellation. Exercise matching assets in clean local wheel and NuGet installations. Keep supported calls and limits in the [binding contract](../spec/bindings.md#matching-builds).
 

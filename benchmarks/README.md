@@ -4,6 +4,8 @@ See the [in-memory comparison](RESULTS.md), [convolution and raw I/O study](CONV
 
 See [additional CPU measurements](EXTENSIONS.md) for the standalone Rust driver, complete .NET binary chains, packed RGB lookup, independent vector chunks and the impact of tiered compilation.
 
+The [single-axis benchmark](AXIS.md) compares complete typed XYZ chains through .NET against StackProcessing C++ and the fixed-plane API, with the same borrowed planes and intermediate storage.
+
 ## TIFF and Zarr
 
 The [storage results](STORAGE.md) compare full-block reads, writes and streaming copies with the [optional storage harness](storage/README.md). Its isolated Cargo workspace includes format libraries. The [Zarr.NET error report](../docs/ZARRNET_BLOSC_REPORT.md) reproduces the excluded Blosc cases.

@@ -8,6 +8,8 @@ The [spatial methods](dotnet/Spatial.cs) add signed line windows for binary morp
 
 The [byte logic and vector methods](dotnet/Logic.cs) wrap the existing scalar mask and planar Float32 kernels. The [standalone test](dotnet/logic.fsx) runs every byte pair, guard and overlap checks, parallel calls, GC lifetime checks and a warmed managed allocation check. It requires only the matching managed and native builds. Use the [StackProcessing comparison](../reference/README.md#byte-logic-and-planar-vectors) separately when refreshing compatibility evidence.
 
+The [axis methods](dotnet/Axis.cs) report the required input planes and compute one typed XY output. The [pointwise methods](dotnet/Pointwise.cs) work on active spans of any chunk depth. The [reductions](dotnet/Reductions.cs) leave accumulator storage and ordering with the caller. See the [StackProcessing comparisons](../reference/README.md#axis-and-pointwise-compatibility) before selecting a route.
+
 The [Python probe](python/_native.py) uses standard-library ctypes with the GIL held. This allows testing the same ABI without a new dependency or a wheel. NumPy strict threshold returns bool and reuses a supplied compatible destination by identity. The Float32 convolution probe takes a bounded list of (global Z, YX array) pairs and a writable YX array. Maximum takes a 3D UInt16 volume, integer size 3 and optional matching output. It makes one native call. The private slab entry point borrows a local list of independently owned ZYX arrays and emits a group of complete XY planes in one call. All require native-endian, aligned, C-contiguous data. The caller must guarantee genuine storage for those views and exclude concurrent mutation. Never pass out-of-bounds stride tricks. Unsupported threshold or maximum inputs return NotImplemented for host fallback. Do not retry a native execution error.
 
 These harnesses leave both client repositories unchanged. They do not install a module in qim3d or a stage in StackProcessing. PyO3, NuGet assets, broader strides and deployment on other platforms remain future work.
@@ -33,6 +35,9 @@ cp "$CHUNKPROCESSING_LIB" "$managed/"
 dotnet fsi --lib:../stackProcessing/src/Chunk --reference:"$managed/ChunkProcessing.dll" --exec bindings/dotnet/check.fsx
 dotnet fsi --reference:"$managed/ChunkProcessing.dll" --exec bindings/dotnet/spatial.fsx
 dotnet fsi --reference:"$managed/ChunkProcessing.dll" --exec bindings/dotnet/logic.fsx
+for script in axis pointwise reductions; do
+  dotnet fsi --reference:"$managed/ChunkProcessing.dll" --exec "bindings/dotnet/$script.fsx" || exit 1
+done
 dotnet fsi --lib:../stackProcessing/src/Chunk --reference:"$managed/ChunkProcessing.dll" --exec bindings/dotnet/stream.fsx
 python -B bindings/python/test_native.py -v
 # Optional upstream wheel comparison

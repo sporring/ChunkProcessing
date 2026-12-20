@@ -79,6 +79,63 @@ int32_t cp_v1_maximum_volume_u16(uint64_t depth, uint64_t height, uint64_t width
 int32_t cp_v1_maximum_slabs_u16(uint64_t depth, uint64_t height, uint64_t width, uint64_t z_start,
                                const cp_plane_u16 *slabs, uint64_t count,
                                uint16_t *dst, uint64_t dst_len);
+/* Axis contract in spec/operations/axis-pass.md. This arithmetic is
+   distinct from fixed-plane convolution. pair = {first Z, plane count}. */
+enum { CP_AXIS_X = 0, CP_AXIS_Y = 1, CP_AXIS_Z = 2, CP_MAX_AXIS_TAPS = 63 };
+int32_t cp_v1_axis_range(uint64_t depth, uint64_t z, int32_t axis, uint64_t count, uint64_t pair[2]);
+int32_t cp_v1_convolve_axis_f32(uint64_t depth, uint64_t height, uint64_t width, uint64_t z,
+    const cp_plane_f32 *planes, uint64_t count, int32_t axis, const float *taps, uint64_t n,
+    float *dst, uint64_t len);
+int32_t cp_v1_convolve_axis_u16(uint64_t depth, uint64_t height, uint64_t width, uint64_t z,
+    const cp_plane_u16 *planes, uint64_t count, int32_t axis, const float *taps, uint64_t n,
+    uint16_t *dst, uint64_t len);
+
+/* Pointwise calls use equal active lengths. Minimum and maximum select
+   the right operand on ties and unordered pairs. Scalar left is 0 or 1. */
+enum { CP_ADD = 0, CP_SUBTRACT = 1, CP_MULTIPLY = 2, CP_DIVIDE_IEEE = 3, CP_MINIMUM = 4, CP_MAXIMUM = 5 };
+enum { CP_ABS = 0, CP_SQUARE = 1, CP_SQRT = 2, CP_LOG = 3, CP_SHIFT_SCALE = 4, CP_CLAMP = 5 };
+enum { CP_EQ = 0, CP_NE = 1, CP_LT = 2, CP_LE = 3, CP_GT = 4, CP_GE = 5 };
+int32_t cp_v1_arithmetic_f32(int32_t op, const float *a, uint64_t na, const float *b,
+    uint64_t nb, float *dst, uint64_t len);
+int32_t cp_v1_scalar_f32(int32_t op, int32_t left, float value, const float *src, uint64_t n,
+    float *dst, uint64_t len);
+int32_t cp_v1_unary_f32(int32_t op, const float *src, uint64_t n, float p, float q,
+    float *dst, uint64_t len);
+int32_t cp_v1_compare_f32(int32_t op, const float *a, uint64_t na, const float *b, uint64_t nb,
+    uint8_t *dst, uint64_t len);
+int32_t cp_v1_compare_u8(int32_t op, const uint8_t *a, uint64_t na, const uint8_t *b, uint64_t nb,
+    uint8_t *dst, uint64_t len);
+int32_t cp_v1_compare_u16(int32_t op, const uint16_t *a, uint64_t na, const uint16_t *b, uint64_t nb,
+    uint8_t *dst, uint64_t len);
+int32_t cp_v1_range_f32(const float *src, uint64_t n, float lo, float hi, uint8_t *dst, uint64_t len);
+int32_t cp_v1_threshold_u8(const uint8_t *src, uint64_t n, uint8_t level, uint8_t *dst, uint64_t len);
+int32_t cp_v1_cast_f32_u8(const float *src, uint64_t n, uint8_t *dst, uint64_t len);
+int32_t cp_v1_cast_f32_u16(const float *src, uint64_t n, uint16_t *dst, uint64_t len);
+int32_t cp_v1_cast_u8_f32(const uint8_t *src, uint64_t n, float *dst, uint64_t len);
+int32_t cp_v1_cast_u16_f32(const uint16_t *src, uint64_t n, float *dst, uint64_t len);
+
+/* Keep partials private to the worker. Merge in source order. */
+typedef struct {
+    uint64_t count;
+    double minimum, maximum, sum, mean, centered;
+} cp_statistics;
+typedef struct {
+    uint64_t count;
+    double x, y, z, xx, xy, xz, yy, yz, zz;
+} cp_moments3;
+enum { CP_PROJ_IDENTITY = 0, CP_PROJ_ABS = 1, CP_PROJ_SQUARE = 2,
+       CP_PROJ_SQRT_ABS = 3, CP_PROJ_LOG_ABS = 4 };
+int32_t cp_v1_stats_f32(const float *src, uint64_t n, cp_statistics *dst);
+int32_t cp_v1_stats_merge(const cp_statistics *a, const cp_statistics *b, cp_statistics *dst);
+int32_t cp_v1_histogram_u8(const uint8_t *src, uint64_t n, uint64_t *bins, uint64_t len);
+int32_t cp_v1_histogram_i8(const int8_t *src, uint64_t n, uint64_t *bins, uint64_t len);
+int32_t cp_v1_histogram_u16(const uint16_t *src, uint64_t n, uint64_t *bins, uint64_t len);
+int32_t cp_v1_histogram_i16(const int16_t *src, uint64_t n, uint64_t *bins, uint64_t len);
+int32_t cp_v1_merge_counts(uint64_t *counts, uint64_t len, const uint64_t *partial, uint64_t n);
+int32_t cp_v1_projection_f32(const float *src, uint64_t n, int32_t op, float *sum, uint64_t len);
+int32_t cp_v1_moments3_update(cp_moments3 *state, const float *x, uint64_t nx, const float *y,
+    uint64_t ny, const float *z, uint64_t nz);
+int32_t cp_v1_covariance3(const cp_moments3 *state, double *rows, uint64_t len);
 #ifdef __cplusplus
 }
 #endif

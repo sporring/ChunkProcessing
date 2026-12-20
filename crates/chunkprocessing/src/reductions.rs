@@ -2,6 +2,7 @@
 use crate::{region::Result, ImageError};
 
 #[derive(Clone, Copy, Debug)]
+#[repr(C)]
 pub struct Statistics {
     pub count: u64,
     pub min: f64,
@@ -321,6 +322,60 @@ impl<'a> Equalizer<'a> {
             };
             let value = (self.low + (self.prefix[i] as f64 + sub) * self.scale) as f32;
             *d = convert(value.round_ties_even());
+        }
+        Ok(())
+    }
+}
+
+/// Three ordered component sums and the symmetric upper triangle of their
+/// cross products (XX, XY, XZ, YY, YZ, ZZ). All-zero is the initial state.
+#[derive(Clone, Copy, Default, PartialEq, Debug)]
+#[repr(C)]
+pub struct Moments3 {
+    pub count: u64,
+    pub sums: [f64; 3],
+    pub products: [f64; 6],
+}
+impl Moments3 {
+    pub fn update(&mut self, [x, y, z]: [&[f32]; 3]) -> Result<()> {
+        if x.len() != y.len() || x.len() != z.len() {
+            return Err(ImageError::Buffer);
+        }
+        self.count = self
+            .count
+            .checked_add(x.len() as u64)
+            .ok_or(ImageError::Overflow)?;
+        for ((&x, &y), &z) in x.iter().zip(y).zip(z) {
+            let [x, y, z] = [x, y, z].map(f64::from);
+            for (s, v) in self.sums.iter_mut().zip([x, y, z]) {
+                *s += v
+            }
+            for (s, v) in self
+                .products
+                .iter_mut()
+                .zip([x * x, x * y, x * z, y * y, y * z, z * z])
+            {
+                *s += v
+            }
+        }
+        Ok(())
+    }
+    pub fn covariance_into(&self, out: &mut [f64]) -> Result<()> {
+        if out.len() != 9 {
+            return Err(ImageError::Buffer);
+        }
+        if self.count == 0 {
+            return Err(ImageError::Extent);
+        }
+        let n = self.count as f64;
+        let means = self.sums.map(|v| v / n);
+        for ((i, j), sum) in [(0, 0), (0, 1), (0, 2), (1, 1), (1, 2), (2, 2)]
+            .into_iter()
+            .zip(self.products)
+        {
+            let cov = sum / n - means[i] * means[j];
+            out[3 * i + j] = cov;
+            out[3 * j + i] = cov;
         }
         Ok(())
     }

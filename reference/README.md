@@ -80,7 +80,29 @@ The unchanged probe **exited with failure** on Apple M1 across 504 output planes
 | Y6, z=2, XY index 249 | −0.163706020 | −0.163707688 |
 | Z6, z=4, XY index 98 | 0.336082399 | 0.336084247 |
 
-The [standalone regression](../crates/chunkprocessing/tests/convolution.rs) takes the seven input values for each row above in exact Float32 bits from the probe's System.Random(42) sequence. It preserves the [fixed-plane contract](../spec/operations/convolution-3d.md#stackprocessing-axis-compatibility-limit) and shows why these axis calls must remain on the host. There is no change to dispatch or the integration tolerance.
+The [standalone regression](../crates/chunkprocessing/tests/convolution.rs) takes the seven input values for each row above in exact Float32 bits from the probe's System.Random(42) sequence. It preserves the [fixed-plane contract](../spec/operations/convolution-3d.md#stackprocessing-axis-compatibility-limit) and shows why this fixed-plane call cannot replace those axis stages. There is no change to dispatch or the integration tolerance.
+
+### Axis and pointwise compatibility
+
+At StackProcessing cfdd1b93 the probe is tracked and still calls the fixed-plane API. To exercise the [dedicated axis call](../spec/operations/axis-pass.md), adapt only that invocation in a temporary copy. Keep the shapes, orders, reference, threshold and workers unchanged. Use the [local release setup](../bindings/README.md#reproduce) and the existing release assets and `asyncseq` path [above](#byte-logic-and-planar-vectors). Select a current StackProcessing build containing the public stages. Put the matching native library first if the client directory also contains an older copy.
+
+```sh
+export STACKPROCESSING_BACKEND=stack DOTNET_TieredCompilation=0
+export LOWLEVEL="$tests/liblowlevel.dylib" DYLD_LIBRARY_PATH="$managed:$tests"
+sed -e 's/Native.ConvolvePlaneInto(/Native.ConvolveAxisPlaneInto(/' \
+    -e 's/uint64 kz, uint64 ky, uint64 kx, ReadOnlySpan taps/(if kx>1 then Axis.X elif ky>1 then Axis.Y else Axis.Z), ReadOnlySpan taps/' \
+    ../stackProcessing/benchmarks/ChunkBackend/AxisProbe.fsx > "$out/AxisProbeBound.fsx"
+for script in "$out/AxisProbeBound.fsx" reference/stackprocessing/passes.fsx; do
+  dotnet fsi --lib:"$managed" --lib:"$tests" --lib:"$asyncseq" \
+    --reference:"$managed/ChunkProcessing.dll" --exec "$script" || exit 1
+done
+python -B reference/stackprocessing/axis.py
+python -B reference/stackprocessing/u16.py
+```
+
+On M1 the adapted probe had maximum absolute error **zero across 504 output planes** covering X, Y and Z orders 1–6, three shapes and one and three workers. The [NumPy driver](stackprocessing/axis.py) compared both C interfaces directly, including widths 1 through 131 at selected boundaries, signed kernels of odd lengths up to 63, clipped support and typed intermediates of Gaussian chains. It found zero unequal samples among 6,940,080 Float32 and 6,940,094 UInt16 results. The [fixed UInt16 comparison](stackprocessing/u16.py) passed for 410,638 samples. See the [benchmark](../benchmarks/AXIS.md) for native build identity and performance.
+
+The [stage comparison](stackprocessing/passes.fsx) passed on the same host. It checks casts at short lengths and vector tails, paired and scalar arithmetic, IEEE cases including signed-zero clamp, comparisons, thresholds, statistics, five ordered projections, a signed Int16 histogram and population covariance. Only the tested builds and inputs have this evidence. Production dispatch remains a client decision.
 
 ## qim3d
 

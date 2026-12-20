@@ -1,0 +1,155 @@
+use chunkprocessing::{
+    axis_input_range, convolve_axis_plane_into,
+    Axis::{self, *},
+    ConvolutionError,
+};
+
+#[test]
+fn clipped_windows_and_rejections() {
+    assert_eq!(axis_input_range(3, 1, X, 63).unwrap(), 1..2);
+    assert_eq!(axis_input_range(3, 0, Y, 7).unwrap(), 0..1);
+    assert_eq!(axis_input_range(17, 2, Z, 13).unwrap(), 0..9);
+    assert_eq!(
+        axis_input_range(usize::MAX, usize::MAX - 1, Z, 63).unwrap(),
+        usize::MAX - 32..usize::MAX
+    );
+    for n in [0, 2, 65] {
+        assert!(axis_input_range(3, 1, X, n).is_err());
+    }
+    let row = [10., 20., 30.];
+    let mut dst = [77.; 3];
+    for taps in [&[][..], &[1.; 2], &[f32::NAN], &[1.; 65]] {
+        assert!(convolve_axis_plane_into([3, 1, 3], 1, &[&row], X, taps, &mut dst).is_err());
+    }
+    assert_eq!(
+        convolve_axis_plane_into([3, 1, 3], 1, &[&row], Z, &[1.; 3], &mut dst),
+        Err(ConvolutionError::Window)
+    );
+    assert_eq!(dst, [77.; 3]);
+    convolve_axis_plane_into([3, 1, 3], 1, &[&row], X, &[1., 2., 3.], &mut dst).unwrap();
+    assert_eq!(dst, [80., 140., 80.]);
+}
+#[test]
+fn z_support_crosses_independent_input_and_output_partitions() {
+    let data: Vec<u16> = (1..=42).collect();
+    let taps = [1., 2., 3., 4., 5.];
+    let apply = |planes: &[&[u16]], z, dst: &mut [u16]| {
+        let support = axis_input_range(7, z, Z, taps.len()).unwrap();
+        convolve_axis_plane_into([7, 2, 3], z, &planes[support], Z, &taps, dst).unwrap();
+    };
+    let contiguous: Vec<_> = data.chunks(6).collect();
+    let mut expected = [0; 42];
+    for (z, plane) in expected.chunks_mut(6).enumerate() {
+        apply(&contiguous, z, plane);
+    }
+    // At the first pixel of Z=2 all five planes contribute, including
+    // neighbors on both sides of the two-plane slab boundary.
+    assert_eq!(expected[12], 1 + 2 * 7 + 3 * 13 + 4 * 19 + 5 * 25);
+    for input_depth in [1, 2, 4, 7] {
+        let owners: Vec<_> = data.chunks(input_depth * 6).map(<[_]>::to_vec).collect();
+        let planes: Vec<_> = owners.iter().flat_map(|v| v.chunks(6)).collect();
+        for output_depth in [1, 3, 5, 7] {
+            for start in (0..7).step_by(output_depth) {
+                let n = 6 * output_depth.min(7 - start);
+                let mut out = vec![u16::MAX; n + 2];
+                for (i, dst) in out[1..=n].chunks_mut(6).enumerate() {
+                    apply(&planes, start + i, dst);
+                }
+                assert_eq!(&out[1..=n], &expected[start * 6..start * 6 + n]);
+                assert_eq!([out[0], out[n + 1]], [u16::MAX; 2]);
+            }
+        }
+    }
+}
+
+#[test]
+fn native_axis_rounding() {
+    let mut taps = [-3., -2., -1., 0., 1., 2., 3.].map(|x: f64| (-x * x / 2.).exp() as f32);
+    let sum = taps.iter().sum::<f32>();
+    for a in &mut taps {
+        *a /= sum
+    }
+    for (axis, w, row, expected) in [
+        (
+            X,
+            7,
+            [12070u16, 64950, 5757, 24685, 29366, 62365, 49555],
+            25500,
+        ),
+        (
+            Y,
+            1,
+            [41578u16, 18487, 40871, 38259, 12279, 44097, 27252],
+            31817,
+        ),
+    ] {
+        let mut out = [0; 7];
+        convolve_axis_plane_into([1, 7 / w, w], 0, &[&row], axis, &taps, &mut out).unwrap();
+        assert_eq!(out[3], expected);
+    }
+    let a = [0u16, 1, 3, 5, 65535];
+    let mut out = [0; 5];
+    convolve_axis_plane_into([1, 1, 5], 0, &[&a], X, &[0.5], &mut out).unwrap();
+    assert_eq!(out, [0, 0, 2, 2, 32768]);
+    for (tap, expected) in [(-1., 0), (2., 65535)] {
+        convolve_axis_plane_into([1, 1, 5], 0, &[&a], Z, &[tap], &mut out).unwrap();
+        assert_eq!(out[4], expected);
+    }
+}
+#[test]
+fn clipped_axis_profile_and_block_tails() {
+    for w in [1, 3, 128, 131] {
+        let (d, h) = (15, 9);
+        let data: Vec<_> = (0..d * h * w)
+            .map(|i| (i * 37 % 197) as f32 / 41. - 2.)
+            .collect();
+        let all: Vec<_> = data.chunks_exact(h * w).collect();
+        for axis in [X, Y, Z] {
+            for n in [1, 3, 5, 7, 9, 11, 13, 63] {
+                let taps: Vec<_> = (0..n).map(|i| (i as f32 - 2.) / 11.).collect();
+                for z in [0, 3, 7, 14] {
+                    let mut out = vec![77.; h * w + 2];
+                    let range = axis_input_range(d, z, axis, n).unwrap();
+                    convolve_axis_plane_into(
+                        [d, h, w],
+                        z,
+                        &all[range],
+                        axis,
+                        &taps,
+                        &mut out[1..=h * w],
+                    )
+                    .unwrap();
+                    for i in 0..h * w {
+                        let (coord, len, step) = match axis {
+                            Axis::X => (i % w, w, 1),
+                            Axis::Y => (i / w, h, w),
+                            Axis::Z => (z, d, w * h),
+                        };
+                        let first = (n / 2).saturating_sub(coord);
+                        let last = n.min(len - coord + n / 2);
+                        let split = if axis == X || (axis == Y && w == 1) {
+                            (last - first) / 4 * 4
+                        } else {
+                            0
+                        };
+                        let mut expected = 0.;
+                        for (j, &tap) in taps[first..last].iter().enumerate() {
+                            let x = data[z * h * w + i + (j + first) * step - n / 2 * step];
+                            expected = if j < split {
+                                expected + x * tap
+                            } else {
+                                x.mul_add(tap, expected)
+                            };
+                        }
+                        assert_eq!(
+                            out[i + 1].to_bits(),
+                            expected.to_bits(),
+                            "{axis:?} w={w} z={z} i={i} n={n}"
+                        );
+                    }
+                    assert_eq!((out[0], out[h * w + 1]), (77., 77.));
+                }
+            }
+        }
+    }
+}

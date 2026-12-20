@@ -67,6 +67,30 @@ fn no_heap_in_constructor_or_kernel_loops() {
 }
 
 #[test]
+fn axis_and_reduction_passes_use_caller_storage() {
+    use chunkprocessing::reductions::*;
+    let input = std::hint::black_box([3f32; 131]);
+    let mut dst = [0.; 131];
+    let mut counts = [0; 256];
+    let mut state = Moments3::default();
+    let mut rows = [0.; 9];
+    let before = COUNT.with(Cell::get);
+    for axis in [Axis::X, Axis::Y, Axis::Z] {
+        convolve_axis_plane_into([1, 1, 131], 0, &[&input], axis, &[0.25; 63], &mut dst).unwrap();
+        state.update([&input, &input, &dst]).unwrap();
+        accumulate_projection(&input, Projection::Square, &mut dst).unwrap();
+        let mut stats = Statistics::from_samples(&input);
+        stats.merge(Statistics::from_samples(&dst)).unwrap();
+        histogram_into(&[1u8, 2, 3], &mut counts).unwrap();
+        merge_counts(&mut counts, &[1; 256]).unwrap();
+        std::hint::black_box((stats, &counts, &dst));
+    }
+    state.covariance_into(&mut rows).unwrap();
+    std::hint::black_box(&rows);
+    assert_eq!(COUNT.with(Cell::get) - before, 0);
+}
+
+#[test]
 fn planned_operations_do_not_allocate_in_the_kernel() {
     use chunkprocessing::{components::*, filters::*, objects::*, spectra::*, tensor::*};
     let s = [3, 2, 4];

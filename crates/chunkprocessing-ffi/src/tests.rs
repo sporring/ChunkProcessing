@@ -354,3 +354,90 @@ fn planar_outputs_validate_all_ranges_before_writing() {
         assert_eq!(out, [77., 11., 6., 32., 15., 53., 24., 77.]);
     }
 }
+
+#[test]
+fn axis_checks_ranges_before_writing() {
+    let mut range = [99; 2];
+    let mut dst = [77f32; 2];
+    let mut planes = [Plane {
+        data: std::ptr::null(),
+        len: 2,
+        z: 0,
+    }];
+    let a = [5f32, 7.];
+    planes[0].data = a.as_ptr();
+    let t = [1.; 13];
+    unsafe {
+        assert_eq!(cp_v1_axis_range(15, 1, 2, 13, range.as_mut_ptr()), OK);
+        assert_eq!(range, [0, 8]);
+        assert_eq!(cp_v1_axis_range(15, 1, 3, 13, range.as_mut_ptr()), INVALID);
+        let run = |axis, d| {
+            cp_v1_convolve_axis_f32(3, 0, 1, 0, planes.as_ptr(), 1, axis, t.as_ptr(), 13, d, 2)
+        };
+        assert_eq!(run(0, dst.as_mut_ptr()), INVALID);
+        let call = |axis, z, d| {
+            cp_v1_convolve_axis_f32(3, 1, 2, z, planes.as_ptr(), 1, axis, t.as_ptr(), 13, d, 2)
+        };
+        assert_eq!(call(3, 0, dst.as_mut_ptr()), INVALID);
+        assert_eq!(call(2, 0, dst.as_mut_ptr()), INVALID);
+        assert_eq!(call(1, 1, dst.as_mut_ptr()), INVALID);
+        assert_eq!(call(0, 0, a.as_ptr().cast_mut()), OVERLAP);
+        assert_eq!(dst, [77.; 2]);
+        assert_eq!(call(0, 0, dst.as_mut_ptr()), OK);
+        assert_eq!(dst, [12.; 2]);
+    }
+}
+#[test]
+fn pointwise_rejects_bad_codes_and_cross_type_overlap() {
+    let mut src = [1f32, 3.];
+    let ptr = src.as_mut_ptr();
+    let mut dst = [77f32; 2];
+    unsafe {
+        assert_eq!(cp_v1_compare_f32(0, ptr, 2, ptr, 2, ptr.cast(), 2), OVERLAP);
+        assert_eq!(cp_v1_cast_f32_u16(ptr, 2, ptr.cast(), 2), OVERLAP);
+        assert_eq!(
+            cp_v1_unary_f32(6, ptr, 2, 0., 0., dst.as_mut_ptr(), 2),
+            INVALID
+        );
+        assert_eq!(
+            cp_v1_arithmetic_f32(-1, ptr, 2, ptr, 2, dst.as_mut_ptr(), 2),
+            INVALID
+        );
+        assert_eq!(
+            cp_v1_scalar_f32(0, 2, 1., ptr, 2, dst.as_mut_ptr(), 2),
+            INVALID
+        );
+        assert_eq!(
+            cp_v1_threshold_u8(std::ptr::null(), 0, 1, std::ptr::null_mut(), 0),
+            OK
+        );
+    }
+    assert_eq!(src, [1., 3.]);
+    assert_eq!(dst, [77.; 2]);
+}
+
+#[test]
+fn reductions_validate_empty_and_shared_state() {
+    use chunkprocessing::reductions::{Moments3, Statistics};
+    let mut s = Statistics::default();
+    let mut m = Moments3::default();
+    let mut counts = [1u64; 256];
+    let mut sum = [1f32, 2.];
+    unsafe {
+        assert_eq!(cp_v1_stats_f32(std::ptr::null(), 0, &mut s), OK);
+        assert_eq!(
+            cp_v1_histogram_u8(std::ptr::null(), 0, counts.as_mut_ptr(), 256),
+            OK
+        );
+        assert_eq!(counts, [0; 256]);
+        let x = counts.as_mut_ptr();
+        assert_eq!(cp_v1_merge_counts(x, 256, x, 256), OVERLAP);
+        let y = sum.as_mut_ptr();
+        assert_eq!(cp_v1_projection_f32(y, 2, 0, y, 2), OVERLAP);
+        assert_eq!(sum, [1., 2.]);
+        let p = std::ptr::addr_of_mut!(m);
+        assert_eq!(cp_v1_moments3_update(p, p.cast(), 1, y, 1, y, 1), OVERLAP);
+        assert_eq!(cp_v1_covariance3(p, p.cast(), 9), OVERLAP);
+        assert_eq!(m, Moments3::default());
+    }
+}

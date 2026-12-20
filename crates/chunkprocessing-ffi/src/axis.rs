@@ -1,0 +1,84 @@
+//! Axis passes use a distinct contract from fixed kernels.
+use super::*;
+use chunkprocessing::{axis_input_range, convolve_axis_plane_into, Axis, MAX_AXIS_TAPS};
+
+fn axis(code: i32) -> Result<Axis, i32> {
+    match code {
+        0 => Ok(Axis::X),
+        1 => Ok(Axis::Y),
+        2 => Ok(Axis::Z),
+        _ => Err(INVALID),
+    }
+}
+
+/// # Safety
+/// Caller provides a writable pair of u64 values (first, count).
+#[no_mangle]
+pub unsafe extern "C" fn cp_v1_axis_range(
+    depth: u64,
+    z: u64,
+    code: i32,
+    count: u64,
+    pair: *mut u64,
+) -> i32 {
+    status(|| {
+        range(pair, 2)?;
+        let r = axis_input_range(size(depth)?, size(z)?, axis(code)?, size(count)?)
+            .map_err(|_| INVALID)?;
+        // SAFETY: active output length is fixed and checked.
+        unsafe {
+            pair.cast::<[u64; 2]>()
+                .write([r.start as u64, r.len() as u64]);
+        }
+        Ok(())
+    })
+}
+
+macro_rules! axis_export {
+    ($name:ident,$ty:ty) => {
+        /// # Safety
+        /// Keep all descriptors and samples readable and stable through
+        /// return. The output must be writable and exclusive.
+        #[no_mangle]
+        pub unsafe extern "C" fn $name(
+            depth: u64,
+            height: u64,
+            width: u64,
+            z: u64,
+            planes: *const Plane<$ty>,
+            count: u64,
+            code: i32,
+            taps: *const f32,
+            n: u64,
+            dst: *mut $ty,
+            len: u64,
+        ) -> i32 {
+            status(|| {
+                let axis = axis(code)?;
+                axis_input_range(size(depth)?, size(z)?, axis, size(n)?).map_err(|_| INVALID)?;
+                let kernel = match axis {
+                    Axis::X => [1, 1, n],
+                    Axis::Y => [1, n, 1],
+                    Axis::Z => [n, 1, 1],
+                };
+                // SAFETY: shared plane validation checks the entire table,
+                // lengths, alignment and destination overlap before execution.
+                unsafe {
+                    convolve::<_, MAX_AXIS_TAPS>(
+                        [depth, height, width],
+                        z,
+                        (planes, count),
+                        kernel,
+                        (taps, n),
+                        (dst, len),
+                        |s, z, planes, _, taps, out| {
+                            convolve_axis_plane_into(s, z, planes, axis, taps, out)
+                        },
+                    )
+                }
+            })
+        }
+    };
+}
+axis_export!(cp_v1_convolve_axis_f32, f32);
+axis_export!(cp_v1_convolve_axis_u16, u16);

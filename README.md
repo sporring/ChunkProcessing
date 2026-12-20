@@ -2,9 +2,13 @@
 
 *Scalable multidimensional image processing beyond RAM.*
 
+> An algorithm operates on a logical image region independently of its physical partitioning. The caller determines storage, lifetime, scheduling and execution granularity. ChunkProcessing determines numerical computation and required input support.
+
 The [design](DESIGN.md) describes the intended library. The [Rust window API](spec/windows.md) supports UInt16 threshold and neighborhood maximum, Float32 3D convolution and separable Gaussian on UInt16 and Float32. It borrows dense images, ordered slabs or a local grid of subvolumes. The [UInt16 convolution](spec/operations/convolution-3d.md#uint16-fixed-plane) plane kernel writes directly into a caller-owned XY plane. The [binary erosion and dilation](spec/operations/binary-morphology.md) prototype borrows UInt8 planes. The private [.NET and Python adapters](bindings/README.md) exercise threshold, maximum and convolution. Both clients retain their original defaults.
 
 The [additional CPU interfaces](spec/operations/cpu-extension.md) cover packed RGB and separate vector components, local filters, reductions, resampling, tensors, object processing, Fourier transforms and registration. The .NET probe also runs binary morphology, packed RGB8 mappings and Float32 magnitude. See the [measurements and memory limits](benchmarks/EXTENSIONS.md) before selecting a route. Some global algorithms require the full domain.
+
+The [StackProcessing binding review](docs/BINDING_REVIEW.md) covers the .NET axis passes, pointwise operations and ordered reductions. The [axis comparison](benchmarks/AXIS.md) shows where rounding affects the choice of kernel. The [design for writable windows](DESIGN.md#destinations-and-callable-passes) describes how to extend support to independently owned output chunks.
 
 ## Run the tests
 

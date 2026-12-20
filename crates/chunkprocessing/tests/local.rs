@@ -253,3 +253,24 @@ fn ordered_reductions() {
         assert_eq!(sum, [expected]);
     }
 }
+
+#[test]
+fn pointwise_binding_arithmetic() {
+    use chunkprocessing::intensity::{
+        arithmetic_into, threshold_u8_into, Arithmetic::*, Operand::*,
+    };
+    let mut out = [0.; 4];
+    let a = [0., -0., f32::NAN, 2.];
+    let b = [-0., 0., 3., f32::NAN];
+    for op in [MinimumRight, MaximumRight] {
+        arithmetic_into(Samples(&a), Samples(&b), op, &mut out).unwrap();
+        assert_eq!(out.map(f32::to_bits), b.map(f32::to_bits));
+    }
+    arithmetic_into(Scalar(1.), Samples(&a), DivideIeee, &mut out).unwrap();
+    assert_eq!(&out[..2], &[f32::INFINITY, f32::NEG_INFINITY]);
+    assert!(out[2].is_nan());
+    assert_eq!(out[3], 0.5);
+    let mut mask = [9; 4];
+    threshold_u8_into(&[0, 1, 2, 255], 2, &mut mask).unwrap();
+    assert_eq!(mask, [0, 0, 1, 1]);
+}
