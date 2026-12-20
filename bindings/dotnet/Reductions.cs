@@ -24,16 +24,10 @@ public struct Moments3
 public static unsafe partial class Native
 {
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
-    private static extern int cp_v1_stats_f32(float* src, ulong n, Statistics* dst);
-
-    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     private static extern int cp_v1_stats_merge(Statistics* earlier, Statistics* later, Statistics* dst);
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     private static extern int cp_v1_merge_counts(ulong* counts, ulong len, ulong* partial, ulong n);
-
-    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
-    private static extern int cp_v1_projection_f32(float* src, ulong n, int op, float* sum, ulong len);
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     private static extern int cp_v1_moments3_update(Moments3* state, float* x, ulong nx,
@@ -41,14 +35,6 @@ public static unsafe partial class Native
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     private static extern int cp_v1_covariance3(Moments3* state, double* rows, ulong len);
-
-    public static Statistics StatisticsOf(ReadOnlySpan<float> src)
-    {
-        if (!IsAvailable) throw new PlatformNotSupportedException();
-        Statistics result;
-        fixed (float* x = src) Check(cp_v1_stats_f32(x, (ulong)src.Length, &result));
-        return result;
-    }
 
     public static Statistics Merge(Statistics earlier, Statistics later)
     {
@@ -63,13 +49,6 @@ public static unsafe partial class Native
         if (!IsAvailable) throw new PlatformNotSupportedException();
         fixed (ulong* a = counts, b = partial)
             Check(cp_v1_merge_counts(a, (ulong)counts.Length, b, (ulong)partial.Length));
-    }
-
-    public static void AccumulateProjection(ReadOnlySpan<float> plane, Projection op, Span<float> sum)
-    {
-        if (!IsAvailable) throw new PlatformNotSupportedException();
-        fixed (float* x = plane, dst = sum)
-            Check(cp_v1_projection_f32(x, (ulong)plane.Length, (int)op, dst, (ulong)sum.Length));
     }
 
     public static void UpdateCovariance3(ref Moments3 state, ReadOnlySpan<float> x,

@@ -1,6 +1,6 @@
-// Supply the original src/Chunk directory via dotnet fsi --lib.
-#load "Chunk.fs"
-#load "ChunkFunctions.fs"
+// Supply a matched release assembly directory via dotnet fsi --lib.
+#r "ChunkProcessing.dll"
+#r "Chunk.Core.dll"
 
 open System
 open System.IO
@@ -30,6 +30,6 @@ let check () =
             Chunk.decRef result
     finally
         Chunk.decRef input
-    printfn "StackProcessing threshold fixture passed"
+    printfn "StackProcessing threshold integration passed against the frozen fixture"
 
 check ()

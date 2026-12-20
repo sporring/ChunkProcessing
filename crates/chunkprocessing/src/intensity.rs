@@ -197,3 +197,90 @@ pub fn unary_into(a: &[f32], op: Unary, out: &mut [f32]) -> Result<()> {
 pub fn threshold_u8_into(src: &[u8], level: u8, dst: &mut [u8]) -> Result<()> {
     map_into(src, dst, |x| u8::from(x >= level))
 }
+
+/// Conversion between numeric pixel types, selected at compile time.
+pub trait SaturatingFrom<T> {
+    fn saturated(x: T) -> Self;
+}
+
+macro_rules! integer_target {
+    ($dst:ty, $($src:ty),*) => {
+        $(
+            impl SaturatingFrom<$src> for $dst {
+                fn saturated(x: $src) -> Self {
+                    i64::from(x).clamp(Self::MIN as i64, Self::MAX as i64) as Self
+                }
+            }
+        )*
+        impl SaturatingFrom<f32> for $dst {
+            fn saturated(x: f32) -> Self { x.round_ties_even() as Self }
+        }
+        impl SaturatingFrom<f64> for $dst {
+            fn saturated(x: f64) -> Self { x.round_ties_even() as Self }
+        }
+    };
+}
+macro_rules! numeric_conversions {
+    ($($t:ty),*) => {$(
+        integer_target!($t, u8, i8, u16, i16, u32, i32);
+        impl SaturatingFrom<$t> for f32 {
+            fn saturated(x: $t) -> Self { x as f32 }
+        }
+        impl SaturatingFrom<$t> for f64 {
+            fn saturated(x: $t) -> Self { x.into() }
+        }
+    )*};
+}
+numeric_conversions!(u8, i8, u16, i16, u32, i32);
+impl SaturatingFrom<f64> for f32 {
+    fn saturated(x: f64) -> Self {
+        x as f32
+    }
+}
+impl SaturatingFrom<f32> for f32 {
+    fn saturated(x: f32) -> Self {
+        x
+    }
+}
+impl SaturatingFrom<f32> for f64 {
+    fn saturated(x: f32) -> Self {
+        x.into()
+    }
+}
+
+pub fn saturating_cast_into<T: Copy, U: SaturatingFrom<T>>(src: &[T], dst: &mut [U]) -> Result<()> {
+    map_into(src, dst, U::saturated)
+}
+
+/// StackProcessing scalar intensity stretch with a single destination store.
+pub fn stretch_into<T: crate::Scalar + SaturatingFrom<f32>>(
+    src: &[T],
+    [lo, hi]: [f64; 2],
+    [start, end]: [f64; 2],
+    dst: &mut [T],
+) -> Result<()> {
+    let scale = ((end - start) / (hi - lo)) as f32;
+    let [lo, hi, start, end] = [lo, hi, start, end].map(|v| v as f32);
+    if lo >= hi
+        || ![lo, hi, hi - lo, start, end, scale]
+            .iter()
+            .all(|v| v.is_finite())
+    {
+        return Err(ImageError::Kernel);
+    }
+    let lower = start.min(end);
+    let upper = start.max(end);
+    map_into(src, dst, |sample| {
+        let x = sample.into() as f32;
+        // CPU numerics: narrow the scale once and fuse only the interior affine step.
+        let y = if x <= lo {
+            start
+        } else if x >= hi {
+            end
+        } else {
+            (x - lo).mul_add(scale, start).clamp(lower, upper)
+        };
+        // CPU tuning: widening y to f64 here scalarizes the M1 integer stores.
+        T::saturated(y)
+    })
+}

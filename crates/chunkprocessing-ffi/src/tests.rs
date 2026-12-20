@@ -799,3 +799,59 @@ fn distance_scratch_aliases_and_long_tables() {
     assert_eq!(out[66], -1.);
     assert!(out[1..66].iter().all(|v| v.is_nan()));
 }
+
+#[test]
+fn typed_span_boundaries() {
+    let mut dst = [99_u64; 6];
+    let p = dst.as_mut_ptr();
+    let x = [-1_i32, 0, 1];
+    let edges = [0., 1.];
+    let e = edges.as_ptr();
+    // SAFETY: all pointers are backed by live arrays. Invalid spans must be
+    // rejected numerically before dereferencing or making mutable borrows.
+    unsafe {
+        assert_eq!(
+            cp_v1_accumulate_binned_i32(x.as_ptr(), 3, e, 2, p.add(1), 2),
+            OK
+        );
+        assert_eq!(dst, [99, 101, 100, 99, 99, 99]);
+        assert_eq!(
+            cp_v1_accumulate_binned_i32(std::ptr::null(), 0, e, 2, p, 2),
+            OK
+        );
+        assert_eq!(
+            cp_v1_accumulate_binned_i32(p.cast(), 3, e, 2, p, 2),
+            OVERLAP
+        );
+        assert_eq!(
+            cp_v1_accumulate_binned_i32(x.as_ptr(), 3, p.cast(), 2, p, 2),
+            OVERLAP
+        );
+        assert_eq!(
+            cp_v1_accumulate_binned_i32(x.as_ptr(), 3, e, u64::MAX, p, 2),
+            INVALID
+        );
+        assert_eq!(
+            cp_v1_accumulate_binned_i32(x.as_ptr(), 3, e, 2, p.byte_add(1), 2),
+            INVALID
+        );
+        assert_eq!(cp_v1_cast_i32_u8(p.cast(), 2, p.cast(), 2), OVERLAP);
+        assert_eq!(cp_v1_stats_u32(p.cast(), 1, p.cast()), OVERLAP);
+        assert_eq!(
+            cp_v1_projection_i32(x.as_ptr(), 3, 99, p.cast(), 3),
+            INVALID
+        );
+        assert_eq!(cp_v1_projection_i32(p.cast(), 2, 0, p.cast(), 2), OVERLAP);
+        assert_eq!(
+            cp_v1_stretch_i32(p.cast(), 2, 0., 1., 0., 1., p.cast(), 2),
+            OVERLAP
+        );
+        assert_eq!(dst, [99, 101, 100, 99, 99, 99]);
+        dst[0] = u64::MAX;
+        let p = dst.as_mut_ptr();
+        assert_eq!(
+            cp_v1_accumulate_binned_i32(x.as_ptr(), 3, e, 2, p, 2),
+            OVERFLOW
+        );
+    }
+}

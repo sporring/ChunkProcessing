@@ -80,6 +80,11 @@ fn axis_and_reduction_passes_use_caller_storage() {
         state.update([&input, &input, &dst]).unwrap();
         accumulate_projection(&input, Projection::Square, &mut dst).unwrap();
         let mut stats = Statistics::from_samples(&input);
+        let mut converted = [0u16; 131];
+        intensity::saturating_cast_into(&input, &mut converted).unwrap();
+        intensity::stretch_into(&input, [0., 5.], [1., 2.], &mut dst).unwrap();
+        accumulate_binned_into(&converted, &[0., 2.], &mut counts[..2]).unwrap();
+        std::hint::black_box(Statistics::of(&converted));
         stats.merge(Statistics::from_samples(&dst)).unwrap();
         histogram_into(&[1u8, 2, 3], &mut counts).unwrap();
         merge_counts(&mut counts, &[1; 256]).unwrap();

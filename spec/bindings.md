@@ -18,6 +18,8 @@ The [Python volume interface](python.md) is the target for new Python integratio
 
 The additional .NET contracts cover [Gaussian axis planning](operations/gaussian-3d.md#identity-and-pass-planning), [median support, typed scratch and plane output](operations/median.md#interfaces), [individual axis passes and their required planes](operations/axis-pass.md), [pointwise spans](operations/pointwise-bindings.md) and [ordered reductions with caller-owned state](operations/reduction-bindings.md). These additions require matching v1 binaries. Python Gaussian uses the reflected ZYX volume path and Python median offers reflected or zero exterior.
 
+The [typed span contract](operations/typed-spans.md) extends statistics, projections and casts and adds accumulating left-edge histograms and fused stretch. Use the generated concrete overloads in [TypedSpans.g.cs](../bindings/dotnet/TypedSpans.g.cs).
+
 For fixed, axis and median calls see the [full plane overloads and workspace query](numerics.md#interfaces-and-resource-bounds). Short forms remain available.
 
 The [managed wrapper](../bindings/dotnet/Native.cs) exposes synchronous static methods on `ChunkProcessing.Native`. Check `IsAvailable` before calling and deploy the matching native build. Each `Plane(ulong Z, byte[] Storage, int ByteLength)` describes one active rental. Dimensions and plane coordinates are in ZYX order. The method determines the sample type.
@@ -59,6 +61,8 @@ minimum(lib, volume, size, *, output=None)
 The header defines the exact C prototypes. Status 0 means success. Invalid request (1) and overlap (2) map to ArgumentException or ValueError. A caught panic (3) invalidates the output and maps to InvalidOperationException or RuntimeError. Fallback is a host decision before execution.
 
 ## Behavior
+
+For the optional StackProcessing integration checks load matching compiled `ChunkProcessing.dll` and `Chunk.Core.dll`. The current host threshold calls the same Rust library. Compare both routes to the independent UInt16 equality fixture. In a separate process with only the managed assemblies, require `Native.IsAvailable = false` and `Native.ThresholdInto` to throw `PlatformNotSupportedException` before writing. Verify guards, input and pool balance. Do not invoke the host threshold as a missing-runtime fallback.
 
 - [Threshold](operations/threshold.md) accepts an active contiguous native u16 span and an equally long disjoint byte span. Empty spans succeed. .NET uses inclusive comparison and u8 values 0/1. Python uses strict comparison and writes 0/1 directly to a writable NumPy bool destination. Require a native, aligned C-contiguous ndarray, rank 1–4, integral Python int level in [0,65535]. An unavailable library or unsupported input returns NotImplemented to the Python caller before writes. An invalid explicit destination raises. Fallback belongs to the caller.
 - [Maximum](windows.md#maximum-binding-subset) accepts clipped UInt16 source planes through the same descriptor convention. The dense Python path passes the entire volume in one call. Rust checks the complete output for overlap before writing.

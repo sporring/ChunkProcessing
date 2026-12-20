@@ -4,6 +4,8 @@ See the [in-memory comparison](RESULTS.md), [convolution and raw I/O study](CONV
 
 See [additional CPU measurements](EXTENSIONS.md) for the standalone Rust driver, complete .NET binary chains, packed RGB lookup, independent vector chunks and the impact of tiered compilation.
 
+The [typed span measurements](TYPED.md) compare statistics, projections, left-edge histograms, casting and fused stretch with managed and composed baselines.
+
 The [plane and slab comparisons](PLANES.md) cover geometry, signed distance, Sobel, fused derivatives and additive histograms against the StackProcessing native library and F# entry points.
 
 The [single-axis benchmark](AXIS.md) compares complete typed XYZ chains through .NET against StackProcessing C++ and the fixed-plane API, with the same borrowed planes and intermediate storage.
@@ -56,6 +58,8 @@ python -B benchmarks/summarize.py "$out/windows.csv"
 ```
 
 ## Refresh external measurements
+
+Record the StackProcessing revision and implementation for every refreshed row. At `37b8a8a7`, the `stack` threshold in [StackBench.fs](StackBench.fs) and the four `stack` stencils in [stencils.fsx](stencils.fsx) call Rust through the host. Compare these as host overhead, including rentals, against direct calls. The histogram route in the stencil script still uses the managed `addDenseChunkInto` helper. Keep historical [C++ measurements](PLANES.md) separate. See [reference pins](../reference/README.md#historical-references) before running legacy probes.
 
 Only build the backends you intend to run. Use the same host, power policy, software versions and worker settings across comparisons. Avoid other CPU-intensive jobs. Build products and raw inputs stay outside both read-only client checkouts.
 

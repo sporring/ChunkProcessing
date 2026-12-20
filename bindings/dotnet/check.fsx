@@ -1,6 +1,6 @@
-// Pass --lib:../stackProcessing/src/Chunk and --reference:.../ChunkProcessing.dll.
-#load "Chunk.fs"
-#load "ChunkFunctions.fs"
+// Supply a matched release assembly directory via dotnet fsi --lib.
+#r "ChunkProcessing.dll"
+#r "Chunk.Core.dll"
 
 open System
 open System.IO
@@ -32,30 +32,31 @@ let threshold () =
     try
         x.AsSpan().CopyTo(Chunk.span src)
 
-        let output =
-            if Native.IsAvailable then
-                let dst = Chunk.create<byte> src.Size
-                try
-                    Array.fill dst.Bytes 0 dst.Bytes.Length 77uy
-                    check (dst.ByteLength < dst.Bytes.Length) "Expected an oversized rental"
-                    Native.ThresholdInto(Span<uint16>.op_Implicit(Chunk.span src), level, Chunk.span dst)
-                    check (dst.Bytes[dst.ByteLength] = 77uy) "Pool tail modified"
-                    let before = Array.copy dst.Bytes
-                    rejects (fun () -> Native.ThresholdInto(Span<uint16>.op_Implicit(Chunk.span src), level, dst.Bytes.AsSpan()))
-                    check (before = dst.Bytes) "Partial write on length error"
-                    // An aliased destination must reach the native overlap check.
-                    rejects (fun () -> Native.ThresholdInto(Span<uint16>.op_Implicit(Chunk.span src), level, src.Bytes.AsSpan(0,x.Length)))
-                    dst
-                with _ ->
-                    Chunk.decRef dst
-                    reraise()
-            else
-                ChunkCore.ChunkFunctions.thresholdToUInt8Chunk (double level) src
+        let oracle = x |> Array.map (fun v -> if v >= level then 1uy else 0uy)
+        check (oracle = expected) "Inclusive threshold fixture"
+        let dst = Chunk.create<byte> src.Size
         try
-            check ((Chunk.span output).ToArray() = expected) "Inclusive byte mask"
+            Array.fill dst.Bytes 0 dst.Bytes.Length 77uy
+            check (dst.ByteLength < dst.Bytes.Length) "Expected an oversized rental"
+            let invoke () =
+                Native.ThresholdInto(Span<uint16>.op_Implicit(Chunk.span src), level, Chunk.span dst)
+            if expectNative then
+                invoke ()
+                check ((Chunk.span dst).ToArray() = expected) "Inclusive byte mask"
+                check (dst.Bytes[dst.ByteLength..] |> Array.forall ((=) 77uy)) "Pool tail modified"
+                let before = Array.copy dst.Bytes
+                rejects (fun () -> Native.ThresholdInto(Span<uint16>.op_Implicit(Chunk.span src), level, dst.Bytes.AsSpan()))
+                check (before = dst.Bytes) "Partial write on length error"
+                rejects (fun () -> Native.ThresholdInto(Span<uint16>.op_Implicit(Chunk.span src), level, src.Bytes.AsSpan(0,x.Length)))
+            else
+                try
+                    invoke ()
+                    failwith "Missing native library accepted a threshold call"
+                with :? PlatformNotSupportedException -> ()
+                check (dst.Bytes |> Array.forall ((=) 77uy)) "Write without native runtime"
             check ((Chunk.span src).ToArray() = x) "Input changed"
         finally
-            Chunk.decRef output
+            Chunk.decRef dst
     finally
         Chunk.decRef src
 

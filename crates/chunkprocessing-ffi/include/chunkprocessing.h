@@ -524,10 +524,6 @@ int32_t cp_v1_compare_u16(int32_t op, const uint16_t *a, uint64_t na, const uint
     uint8_t *dst, uint64_t len);
 int32_t cp_v1_range_f32(const float *src, uint64_t n, float lo, float hi, uint8_t *dst, uint64_t len);
 int32_t cp_v1_threshold_u8(const uint8_t *src, uint64_t n, uint8_t level, uint8_t *dst, uint64_t len);
-int32_t cp_v1_cast_f32_u8(const float *src, uint64_t n, uint8_t *dst, uint64_t len);
-int32_t cp_v1_cast_f32_u16(const float *src, uint64_t n, uint16_t *dst, uint64_t len);
-int32_t cp_v1_cast_u8_f32(const uint8_t *src, uint64_t n, float *dst, uint64_t len);
-int32_t cp_v1_cast_u16_f32(const uint16_t *src, uint64_t n, float *dst, uint64_t len);
 
 /* Keep partials private to the worker. Merge in source order. */
 typedef struct {
@@ -540,17 +536,210 @@ typedef struct {
 } cp_moments3;
 enum { CP_PROJ_IDENTITY = 0, CP_PROJ_ABS = 1, CP_PROJ_SQUARE = 2,
        CP_PROJ_SQRT_ABS = 3, CP_PROJ_LOG_ABS = 4 };
-int32_t cp_v1_stats_f32(const float *src, uint64_t n, cp_statistics *dst);
 int32_t cp_v1_stats_merge(const cp_statistics *a, const cp_statistics *b, cp_statistics *dst);
 int32_t cp_v1_histogram_u8(const uint8_t *src, uint64_t n, uint64_t *bins, uint64_t len);
 int32_t cp_v1_histogram_i8(const int8_t *src, uint64_t n, uint64_t *bins, uint64_t len);
 int32_t cp_v1_histogram_u16(const uint16_t *src, uint64_t n, uint64_t *bins, uint64_t len);
 int32_t cp_v1_histogram_i16(const int16_t *src, uint64_t n, uint64_t *bins, uint64_t len);
 int32_t cp_v1_merge_counts(uint64_t *counts, uint64_t len, const uint64_t *partial, uint64_t n);
-int32_t cp_v1_projection_f32(const float *src, uint64_t n, int32_t op, float *sum, uint64_t len);
 int32_t cp_v1_moments3_update(cp_moments3 *state, const float *x, uint64_t nx, const float *y,
     uint64_t ny, const float *z, uint64_t nz);
 int32_t cp_v1_covariance3(const cp_moments3 *state, double *rows, uint64_t len);
+/* Generated typed spans. */
+/* Increment seeded bins. Discard partial counts on overflow. */
+int32_t cp_v1_stats_u8(
+    const uint8_t *src, uint64_t srcLength, cp_statistics *dst);
+int32_t cp_v1_projection_u8(
+    const uint8_t *plane, uint64_t planeLength, int32_t op, float *sum, uint64_t sumLength);
+int32_t cp_v1_accumulate_binned_u8(
+    const uint8_t *src, uint64_t srcLength, const double *leftEdges, uint64_t leftEdgesLength,
+    uint64_t *counts, uint64_t countsLength);
+int32_t cp_v1_stretch_u8(
+    const uint8_t *src, uint64_t srcLength, double inLo, double inHi, double outLo, double outHi,
+    uint8_t *dst, uint64_t dstLength);
+int32_t cp_v1_cast_u8_i8(
+    const uint8_t *src, uint64_t srcLength, int8_t *dst, uint64_t dstLength);
+int32_t cp_v1_cast_u8_u16(
+    const uint8_t *src, uint64_t srcLength, uint16_t *dst, uint64_t dstLength);
+int32_t cp_v1_cast_u8_i16(
+    const uint8_t *src, uint64_t srcLength, int16_t *dst, uint64_t dstLength);
+int32_t cp_v1_cast_u8_u32(
+    const uint8_t *src, uint64_t srcLength, uint32_t *dst, uint64_t dstLength);
+int32_t cp_v1_cast_u8_i32(
+    const uint8_t *src, uint64_t srcLength, int32_t *dst, uint64_t dstLength);
+int32_t cp_v1_cast_u8_f32(
+    const uint8_t *src, uint64_t srcLength, float *dst, uint64_t dstLength);
+int32_t cp_v1_cast_u8_f64(
+    const uint8_t *src, uint64_t srcLength, double *dst, uint64_t dstLength);
+int32_t cp_v1_stats_i8(
+    const int8_t *src, uint64_t srcLength, cp_statistics *dst);
+int32_t cp_v1_projection_i8(
+    const int8_t *plane, uint64_t planeLength, int32_t op, float *sum, uint64_t sumLength);
+int32_t cp_v1_accumulate_binned_i8(
+    const int8_t *src, uint64_t srcLength, const double *leftEdges, uint64_t leftEdgesLength,
+    uint64_t *counts, uint64_t countsLength);
+int32_t cp_v1_stretch_i8(
+    const int8_t *src, uint64_t srcLength, double inLo, double inHi, double outLo, double outHi,
+    int8_t *dst, uint64_t dstLength);
+int32_t cp_v1_cast_i8_u8(
+    const int8_t *src, uint64_t srcLength, uint8_t *dst, uint64_t dstLength);
+int32_t cp_v1_cast_i8_u16(
+    const int8_t *src, uint64_t srcLength, uint16_t *dst, uint64_t dstLength);
+int32_t cp_v1_cast_i8_i16(
+    const int8_t *src, uint64_t srcLength, int16_t *dst, uint64_t dstLength);
+int32_t cp_v1_cast_i8_u32(
+    const int8_t *src, uint64_t srcLength, uint32_t *dst, uint64_t dstLength);
+int32_t cp_v1_cast_i8_i32(
+    const int8_t *src, uint64_t srcLength, int32_t *dst, uint64_t dstLength);
+int32_t cp_v1_cast_i8_f32(
+    const int8_t *src, uint64_t srcLength, float *dst, uint64_t dstLength);
+int32_t cp_v1_cast_i8_f64(
+    const int8_t *src, uint64_t srcLength, double *dst, uint64_t dstLength);
+int32_t cp_v1_stats_u16(
+    const uint16_t *src, uint64_t srcLength, cp_statistics *dst);
+int32_t cp_v1_projection_u16(
+    const uint16_t *plane, uint64_t planeLength, int32_t op, float *sum, uint64_t sumLength);
+int32_t cp_v1_accumulate_binned_u16(
+    const uint16_t *src, uint64_t srcLength, const double *leftEdges, uint64_t leftEdgesLength,
+    uint64_t *counts, uint64_t countsLength);
+int32_t cp_v1_stretch_u16(
+    const uint16_t *src, uint64_t srcLength, double inLo, double inHi, double outLo,
+    double outHi, uint16_t *dst, uint64_t dstLength);
+int32_t cp_v1_cast_u16_u8(
+    const uint16_t *src, uint64_t srcLength, uint8_t *dst, uint64_t dstLength);
+int32_t cp_v1_cast_u16_i8(
+    const uint16_t *src, uint64_t srcLength, int8_t *dst, uint64_t dstLength);
+int32_t cp_v1_cast_u16_i16(
+    const uint16_t *src, uint64_t srcLength, int16_t *dst, uint64_t dstLength);
+int32_t cp_v1_cast_u16_u32(
+    const uint16_t *src, uint64_t srcLength, uint32_t *dst, uint64_t dstLength);
+int32_t cp_v1_cast_u16_i32(
+    const uint16_t *src, uint64_t srcLength, int32_t *dst, uint64_t dstLength);
+int32_t cp_v1_cast_u16_f32(
+    const uint16_t *src, uint64_t srcLength, float *dst, uint64_t dstLength);
+int32_t cp_v1_cast_u16_f64(
+    const uint16_t *src, uint64_t srcLength, double *dst, uint64_t dstLength);
+int32_t cp_v1_stats_i16(
+    const int16_t *src, uint64_t srcLength, cp_statistics *dst);
+int32_t cp_v1_projection_i16(
+    const int16_t *plane, uint64_t planeLength, int32_t op, float *sum, uint64_t sumLength);
+int32_t cp_v1_accumulate_binned_i16(
+    const int16_t *src, uint64_t srcLength, const double *leftEdges, uint64_t leftEdgesLength,
+    uint64_t *counts, uint64_t countsLength);
+int32_t cp_v1_stretch_i16(
+    const int16_t *src, uint64_t srcLength, double inLo, double inHi, double outLo, double outHi,
+    int16_t *dst, uint64_t dstLength);
+int32_t cp_v1_cast_i16_u8(
+    const int16_t *src, uint64_t srcLength, uint8_t *dst, uint64_t dstLength);
+int32_t cp_v1_cast_i16_i8(
+    const int16_t *src, uint64_t srcLength, int8_t *dst, uint64_t dstLength);
+int32_t cp_v1_cast_i16_u16(
+    const int16_t *src, uint64_t srcLength, uint16_t *dst, uint64_t dstLength);
+int32_t cp_v1_cast_i16_u32(
+    const int16_t *src, uint64_t srcLength, uint32_t *dst, uint64_t dstLength);
+int32_t cp_v1_cast_i16_i32(
+    const int16_t *src, uint64_t srcLength, int32_t *dst, uint64_t dstLength);
+int32_t cp_v1_cast_i16_f32(
+    const int16_t *src, uint64_t srcLength, float *dst, uint64_t dstLength);
+int32_t cp_v1_cast_i16_f64(
+    const int16_t *src, uint64_t srcLength, double *dst, uint64_t dstLength);
+int32_t cp_v1_stats_u32(
+    const uint32_t *src, uint64_t srcLength, cp_statistics *dst);
+int32_t cp_v1_projection_u32(
+    const uint32_t *plane, uint64_t planeLength, int32_t op, float *sum, uint64_t sumLength);
+int32_t cp_v1_accumulate_binned_u32(
+    const uint32_t *src, uint64_t srcLength, const double *leftEdges, uint64_t leftEdgesLength,
+    uint64_t *counts, uint64_t countsLength);
+int32_t cp_v1_stretch_u32(
+    const uint32_t *src, uint64_t srcLength, double inLo, double inHi, double outLo,
+    double outHi, uint32_t *dst, uint64_t dstLength);
+int32_t cp_v1_cast_u32_u8(
+    const uint32_t *src, uint64_t srcLength, uint8_t *dst, uint64_t dstLength);
+int32_t cp_v1_cast_u32_i8(
+    const uint32_t *src, uint64_t srcLength, int8_t *dst, uint64_t dstLength);
+int32_t cp_v1_cast_u32_u16(
+    const uint32_t *src, uint64_t srcLength, uint16_t *dst, uint64_t dstLength);
+int32_t cp_v1_cast_u32_i16(
+    const uint32_t *src, uint64_t srcLength, int16_t *dst, uint64_t dstLength);
+int32_t cp_v1_cast_u32_i32(
+    const uint32_t *src, uint64_t srcLength, int32_t *dst, uint64_t dstLength);
+int32_t cp_v1_cast_u32_f32(
+    const uint32_t *src, uint64_t srcLength, float *dst, uint64_t dstLength);
+int32_t cp_v1_cast_u32_f64(
+    const uint32_t *src, uint64_t srcLength, double *dst, uint64_t dstLength);
+int32_t cp_v1_stats_i32(
+    const int32_t *src, uint64_t srcLength, cp_statistics *dst);
+int32_t cp_v1_projection_i32(
+    const int32_t *plane, uint64_t planeLength, int32_t op, float *sum, uint64_t sumLength);
+int32_t cp_v1_accumulate_binned_i32(
+    const int32_t *src, uint64_t srcLength, const double *leftEdges, uint64_t leftEdgesLength,
+    uint64_t *counts, uint64_t countsLength);
+int32_t cp_v1_stretch_i32(
+    const int32_t *src, uint64_t srcLength, double inLo, double inHi, double outLo, double outHi,
+    int32_t *dst, uint64_t dstLength);
+int32_t cp_v1_cast_i32_u8(
+    const int32_t *src, uint64_t srcLength, uint8_t *dst, uint64_t dstLength);
+int32_t cp_v1_cast_i32_i8(
+    const int32_t *src, uint64_t srcLength, int8_t *dst, uint64_t dstLength);
+int32_t cp_v1_cast_i32_u16(
+    const int32_t *src, uint64_t srcLength, uint16_t *dst, uint64_t dstLength);
+int32_t cp_v1_cast_i32_i16(
+    const int32_t *src, uint64_t srcLength, int16_t *dst, uint64_t dstLength);
+int32_t cp_v1_cast_i32_u32(
+    const int32_t *src, uint64_t srcLength, uint32_t *dst, uint64_t dstLength);
+int32_t cp_v1_cast_i32_f32(
+    const int32_t *src, uint64_t srcLength, float *dst, uint64_t dstLength);
+int32_t cp_v1_cast_i32_f64(
+    const int32_t *src, uint64_t srcLength, double *dst, uint64_t dstLength);
+int32_t cp_v1_stats_f32(
+    const float *src, uint64_t srcLength, cp_statistics *dst);
+int32_t cp_v1_projection_f32(
+    const float *plane, uint64_t planeLength, int32_t op, float *sum, uint64_t sumLength);
+int32_t cp_v1_accumulate_binned_f32(
+    const float *src, uint64_t srcLength, const double *leftEdges, uint64_t leftEdgesLength,
+    uint64_t *counts, uint64_t countsLength);
+int32_t cp_v1_stretch_f32(
+    const float *src, uint64_t srcLength, double inLo, double inHi, double outLo, double outHi,
+    float *dst, uint64_t dstLength);
+int32_t cp_v1_cast_f32_u8(
+    const float *src, uint64_t srcLength, uint8_t *dst, uint64_t dstLength);
+int32_t cp_v1_cast_f32_i8(
+    const float *src, uint64_t srcLength, int8_t *dst, uint64_t dstLength);
+int32_t cp_v1_cast_f32_u16(
+    const float *src, uint64_t srcLength, uint16_t *dst, uint64_t dstLength);
+int32_t cp_v1_cast_f32_i16(
+    const float *src, uint64_t srcLength, int16_t *dst, uint64_t dstLength);
+int32_t cp_v1_cast_f32_u32(
+    const float *src, uint64_t srcLength, uint32_t *dst, uint64_t dstLength);
+int32_t cp_v1_cast_f32_i32(
+    const float *src, uint64_t srcLength, int32_t *dst, uint64_t dstLength);
+int32_t cp_v1_cast_f32_f64(
+    const float *src, uint64_t srcLength, double *dst, uint64_t dstLength);
+int32_t cp_v1_stats_f64(
+    const double *src, uint64_t srcLength, cp_statistics *dst);
+int32_t cp_v1_projection_f64(
+    const double *plane, uint64_t planeLength, int32_t op, float *sum, uint64_t sumLength);
+int32_t cp_v1_accumulate_binned_f64(
+    const double *src, uint64_t srcLength, const double *leftEdges, uint64_t leftEdgesLength,
+    uint64_t *counts, uint64_t countsLength);
+int32_t cp_v1_stretch_f64(
+    const double *src, uint64_t srcLength, double inLo, double inHi, double outLo, double outHi,
+    double *dst, uint64_t dstLength);
+int32_t cp_v1_cast_f64_u8(
+    const double *src, uint64_t srcLength, uint8_t *dst, uint64_t dstLength);
+int32_t cp_v1_cast_f64_i8(
+    const double *src, uint64_t srcLength, int8_t *dst, uint64_t dstLength);
+int32_t cp_v1_cast_f64_u16(
+    const double *src, uint64_t srcLength, uint16_t *dst, uint64_t dstLength);
+int32_t cp_v1_cast_f64_i16(
+    const double *src, uint64_t srcLength, int16_t *dst, uint64_t dstLength);
+int32_t cp_v1_cast_f64_u32(
+    const double *src, uint64_t srcLength, uint32_t *dst, uint64_t dstLength);
+int32_t cp_v1_cast_f64_i32(
+    const double *src, uint64_t srcLength, int32_t *dst, uint64_t dstLength);
+int32_t cp_v1_cast_f64_f32(
+    const double *src, uint64_t srcLength, float *dst, uint64_t dstLength);
+/* End typed spans. */
 #ifdef __cplusplus
 }
 #endif

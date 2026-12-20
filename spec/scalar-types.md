@@ -13,6 +13,8 @@ All eight numeric types T use the same source, destination and scratch type exce
 
 NumPy bool supports threshold, min, max, median (majority) and nearest resize. Read nonzero as true and write canonical bytes. The .NET equivalent uses canonical byte masks 0/1 directly. Linear interpolation and weighted filters have no agreed conversion of fractional values to truth. Reject Boolean inputs for these calls in Python. Use explicit numeric images for weighted operations.
 
+The [flat span operations](operations/typed-spans.md) have separate storage rules for typed reductions, stretch and conversions. They use the same eight source types in Rust, the private C ABI and .NET.
+
 ## Dense entry points
 
 Python signatures and defaults are in [python.md](python.md). In .NET, S is Shape3 in ZYX order, R<T> is ReadOnlySpan<T> and W<T> is Span<T>. Each Native method returns void. Pass active spans only. Shapes are nonempty and lengths exact except threshold (equal lengths including empty) and scratch (at least the specified length). Inputs stay immutable, output and scratch are disjoint and exclusive during the synchronous call. Invalid arguments fail before writes with ArgumentException or Python ValueError.

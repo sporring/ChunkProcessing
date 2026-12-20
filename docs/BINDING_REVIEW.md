@@ -1,5 +1,42 @@
 # StackProcessing binding review
 
+## After the computational C++ retirement
+
+Reviewed ChunkProcessing `68f9e20` against StackProcessing [37b8a8a7](https://github.com/sporring/stackProcessing/blob/37b8a8a7/docs/CHUNKFUNCTIONS_AUDIT.md). Its audit covers host code at `52fae2c6`. The [current integration contract](https://github.com/sporring/stackProcessing/blob/37b8a8a7/docs/CHUNKPROCESSING.md) requires Rust for migrated operations. The backend switch is gone and `lowlevel` retains TIFF and FFTW. The [original binding requests](https://github.com/sporring/stackProcessing/blob/37b8a8a7/docs/CHUNKPROCESSING_REQUIREMENTS.md#remaining-chunkfunctions-bindings) are tracked below.
+
+The host audit counts 169 F# bindings in `ChunkCore.ChunkFunctions`. Production reaches 63 directly and 71 transitively. Another 21 support tests or benchmarks and 14 lack a local root. These counts include aliases and orchestration. Even the last group includes `thresholdToUInt8Chunk`, used by our [integration check](../reference/stackprocessing/check.fsx) and [benchmark](../benchmarks/StackBench.fs). Only two private helpers have no incoming references in the audit. Retain the public module and assembly identity while replacing individual numerical loops.
+
+| Responsibility | StackProcessing | ChunkProcessing |
+|---|---|---|
+| Execution | DSL, type selection, storage, scheduling, window lifetime, pool and cancellation | Required input support and scratch size, synchronous numerical calls on active spans |
+| Layout | Shape, metadata, component ownership, row copies and permutations | Borrowed typed input and caller-owned output, no conversion images |
+| Reductions | Sampling, sparse dictionaries, worker state, merge order and result maps | Typed partials, checked count updates, numerical merge and projection |
+| Replay and noise | Per-enumeration state, stream order, seed and global sample positions | Apply a supplied model or generate draws for specified samples |
+| Host-specific work | Generic F# callbacks, typed folds, finite difference tables, TIFF and FFTW plans | No callback or scheduling API. FFT migration remains on hold. |
+
+### Host work possible with current bindings
+
+* Reuse [CastInto](../bindings/dotnet/TypedSpans.g.cs) for UInt8 and UInt16 to and from Float32 in [vectorCast](https://github.com/sporring/stackProcessing/blob/37b8a8a7/src/StackProcessing.Core/StackChunk.fs#L2026). Borrow each component without releasing its owner. Test output offsets, inactive tails and failure cleanup. Benchmark the reader and TIFF paths against existing SIMD before changing them.
+* Check the large-offset variance fixture before using [StatisticsOf](../bindings/dotnet/TypedSpans.g.cs) for direct Float32 callers. Preserve generic typed folds. For signed and unsigned 8/16-bit dense histograms, distinguish overwrite (`HistogramInto`), increment (`AccumulateHistogramInto`) and checked merge (`MergeCounts`). The stage already uses Rust. Check short arrays and domain requirements in direct helpers.
+* Keep same-type thresholds distinct from byte masks. Adding a conversion after a mask creates another image owner. Retain the direct path until a measured replacement can write the requested type.
+
+### Implemented here, ready for host integration
+
+The [typed span specification](../spec/operations/typed-spans.md) covers the first three priorities. Rebuild both binaries together. The [M1 measurements](../benchmarks/TYPED.md) compare the actual host helpers where available. Host integration, whole-pipeline measurements and verification on other processors remain separate.
+
+1. **Left-edge histograms.** In the [host reducer](https://github.com/sporring/stackProcessing/blob/37b8a8a7/src/StackProcessing.Core/StackChunk.fs#L2621) create one counts array per worker and enumeration. Pass active spans to `AccumulateBinnedInto`. Discard a failed partial, merge only matching domains and convert to the result map once. The existing Float64 overwrite call remains available.
+2. **Statistics and projection.** Use `StatisticsOf` on all eight types, then ordered `Merge`. For `AccumulateProjection`, supply one XY Float32 accumulator in Z order. Keep the rounded transformed term separate from the addition. Exercise actual partition sizes on large-offset, low-variance data.
+3. **Conversions and fused stretch.** Use `CastInto` for all distinct pairs of the eight types. Retain the host's 64-bit integer conversions. Replace the three-stage scalar stretch with one `StretchInto` call. Validate input bounds before enumeration, allow inverted output and expect Float32 working precision. Test explicit FMA near integer ties before switching.
+
+### Still proposed
+
+4. **Ordered equalization.** The [dense stage](https://github.com/sporring/stackProcessing/blob/37b8a8a7/src/StackProcessing.Core/StackChunk.fs#L2585) emits a sparse map, so prioritize sorted keys alongside dense and binned models. The Rust `Equalizer` owns its vectors. For interop, borrow counts, checked prefix totals (B+1) and mutable ranks (B). The [host captures mappers at stage construction](https://github.com/sporring/stackProcessing/blob/37b8a8a7/src/StackProcessing.Core/StackChunk.fs#L2659). Test two enumerations and give each fresh ranks before routing. Serialize updates in stream order.
+5. **Noise.** Specify the seed, logical sample index and per-sample draw counter before coding. A starting index works for a contiguous range. Subvolume rows need global offsets to remain invariant under partitioning. Decide the Poisson approximation at lambda ≥ 30 explicitly. Avoid an image-sized random buffer.
+
+For each step specify the Rust, private ABI and concrete .NET calls first. Test independent numerical fixtures, split equivalence, guards, aliasing and failure cleanup before implementation. Benchmark end-to-end rentals, peak bytes and throughput against the actual host path. Compare identical worker counts and record warm-up. The [host checks](../bindings/README.md#reproduce) verify integration. Two wrappers around the same Rust function provide no independent numerical baseline.
+
+## Earlier integration reviews
+
 **Convolution update.** All six fixed and axis types now fuse every Float32 multiply-add, preserving nearest-even integer output at each pass. Review [differences against the M1 C++ build](../reference/README.md#integer-plane-profiles), especially for full-range Int32, before enabling this change in StackProcessing. On M1, the [legacy derivative probe](../reference/README.md#float32-axis-probe) flags ten X6 results. Both bindings agree exactly with scalar FMA.
 
 **Update for the b6fcde8d consumer branch.** The [integer and large-window contracts](../spec/numerics.md) extend the private plane bindings to all requested convolution types. The earlier 11-plane, 63-tap and radius-31 restrictions below describe historical builds. StackProcessing still owns eligibility, scheduling and rollout.

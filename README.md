@@ -6,7 +6,7 @@
 
 [Choose defaults for speed and bounded memory](DESIGN.md#choose-defaults-for-speed-and-bounded-memory). Borrow real neighbors across chunk boundaries and handle physical edges without assembling padded images. Keep explicit choices and consumer defaults in their adapters.
 
-The [design](DESIGN.md) describes the intended library. The [Rust window API](spec/windows.md) borrows dense images, ordered slabs or a local grid of subvolumes. The [fixed and axis convolution kernels](spec/numerics.md) write UInt8, Int8, UInt16, Int16, Int32 or Float32 directly into a caller-owned XY plane. The .NET wrapper accepts any feasible odd support and uses caller workspace for more than 64 input planes. The [binary erosion and dilation](spec/operations/binary-morphology.md) prototype borrows UInt8 planes. Both clients retain their original defaults.
+The [design](DESIGN.md) describes the intended library. The [Rust window API](spec/windows.md) borrows dense images, ordered slabs or a local grid of subvolumes. The [fixed and axis convolution kernels](spec/numerics.md) write UInt8, Int8, UInt16, Int16, Int32 or Float32 directly into a caller-owned XY plane. The .NET wrapper accepts any feasible odd support and uses caller workspace for more than 64 input planes. The [binary erosion and dilation](spec/operations/binary-morphology.md) prototype borrows UInt8 planes. The [StackProcessing integration branch](docs/BINDING_REVIEW.md) now requires ChunkProcessing for migrated kernels. qim3d controls its own backend selection.
 
 [Convolution and finite differences](spec/numerics.md) use one Float32 fused multiply-add per contributing tap in a fixed order. The same arithmetic applies at edges and across chunk boundaries. [Wide correlation and reflected Gaussian](benchmarks/WIDE.md) use Float64 FMA and work across adjacent X samples for memory locality. Integer destinations still round and saturate after each pass. See the [intentional differences from StackProcessing C++](reference/README.md#float32-axis-probe) before switching a consumer.
 
@@ -17,6 +17,8 @@ A singleton chunk list has no numerical significance. For median, a length-one s
 The [.NET plane operations](spec/operations/stack-planes.md) include explicit-spacing geometry, signed distance into independent output planes, Sobel magnitude, fused derivatives and accumulating histograms. See the [StackProcessing measurements](benchmarks/PLANES.md) for timing and scratch requirements.
 
 The [additional CPU interfaces](spec/operations/cpu-extension.md) cover packed RGB and separate vector components, local filters, reductions, resampling, tensors, object processing, Fourier transforms and registration. The .NET probe also runs binary morphology, packed RGB8 mappings and Float32 magnitude. See the [measurements and memory limits](benchmarks/EXTENSIONS.md) before selecting a route. Some global algorithms require the full domain.
+
+The [typed span operations](spec/operations/typed-spans.md) provide statistics, projections, accumulating left-edge histograms, saturating casts and fused intensity stretch across eight types. See the [single-worker measurements](benchmarks/TYPED.md) for timing and allocation costs.
 
 The [StackProcessing binding review](docs/BINDING_REVIEW.md) covers the .NET axis passes, pointwise operations and ordered reductions. The [axis comparison](benchmarks/AXIS.md) shows where rounding affects the choice of kernel. The [design for writable windows](DESIGN.md#destinations-and-callable-passes) describes how to extend support to independently owned output chunks.
 

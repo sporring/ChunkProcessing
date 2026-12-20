@@ -1,4 +1,4 @@
-"""Regenerate the checked-in dense Rust exports, C declarations and .NET overloads."""
+"""Regenerate the checked-in Rust exports, C declarations and .NET overloads."""
 
 import argparse
 from pathlib import Path
@@ -76,6 +76,40 @@ def plane_operations(t):
     yield "euler2d", "Euler2DInto", [("shape2", "shape"), *params, ("inverse",), mode, src, dst]
 
 
+def typed_spans(header, managed):
+    """Emit the same typed operation matrix for Rust, C and .NET."""
+    intensity, reductions = [NOTICE], [NOTICE]
+    numeric = [t for t in TYPES if t not in ("mask", "u64")]
+    header.append("/* Increment seeded bins. Discard partial counts on overflow. */")
+    for t in numeric:
+        src = ("read", t, "src")
+        stats = f"cp_v1_stats_{t}"
+        project = f"cp_v1_projection_{t}"
+        binned = f"cp_v1_accumulate_binned_{t}"
+        reductions.append(f"typed_reductions!({t}, {stats}, {project}, {binned});")
+        declare(t, "stats", stats, "StatisticsOf", [src], header, managed)
+        declare(t, "projection", project, "AccumulateProjection", [
+            ("read", t, "plane"), ("projection",), ("write", "f32", "sum")
+        ], header, managed)
+        declare(t, "binned", binned, "AccumulateBinnedInto", [
+            src, ("read", "f64", "leftEdges"), ("write", "u64", "counts")
+        ], header, managed)
+        stretch = f"cp_v1_stretch_{t}"
+        intensity.append(f"stretch!({stretch}, {t});")
+        bounds = [("value", "f64", k) for k in ("inLo", "inHi", "outLo", "outHi")]
+        declare(t, "stretch", stretch, "StretchInto",
+                [src, *bounds, ("write", t, "dst")], header, managed)
+        for u in numeric:
+            if u == t:
+                continue
+            cast = f"cp_v1_cast_{t}_{u}"
+            intensity.append(f"cast!({cast}, {t}, {u});")
+            declare(t, "cast", cast, "CastInto", [src, ("write", u, "dst")], header, managed)
+        intensity.append("")
+    yield FFI / "src/intensity_exports.rs", "\n".join(intensity)
+    yield FFI / "src/reduction_exports.rs", "\n".join(reductions) + "\n"
+
+
 def generate():
     rust = [NOTICE]
     header = [
@@ -95,6 +129,7 @@ namespace ChunkProcessing;
 public static unsafe partial class Native
 {"""
     ]
+    spans = managed.copy()
     for t in TYPES:
         if t == "u64":
             continue
@@ -126,7 +161,13 @@ public static unsafe partial class Native
     header.append(END)
     path = FFI / "include/chunkprocessing.h"
     old = path.read_text()
-    yield path, old[: old.index(BEGIN)] + "\n".join(header) + old[old.index(END) + len(END) :]
+    old = old[: old.index(BEGIN)] + "\n".join(header) + old[old.index(END) + len(END) :]
+    begin, end = "/* Generated typed spans. */", "/* End typed spans. */"
+    declarations = [begin]
+    yield from typed_spans(declarations, spans)
+    spans.append("}")
+    yield path, old[:old.index(begin)] + "\n".join(declarations) + "\n" + old[old.index(end):]
+    yield ROOT / "bindings/dotnet/TypedSpans.g.cs", "\n".join(spans) + "\n"
     yield FFI / "src/scalar_exports.rs", "\n".join(rust)
     yield ROOT / "bindings/dotnet/Volumes.g.cs", "\n".join(managed) + "\n"
 
@@ -141,7 +182,10 @@ def declare(t, op, name, method, params, header, managed):
         args.append(value)
 
     for kind, *p in params:
-        if kind == "mode":
+        if kind == "projection":
+            public.append("Projection op")
+            arg("i32", "op", "(int)op")
+        elif kind == "mode":
             public.append("Interpolation mode")
             arg("i32", "mode", "(int)mode")
         elif kind == "inverse":
@@ -177,6 +221,11 @@ def declare(t, op, name, method, params, header, managed):
             arg(dtype, ident, ptr, "*", "" if kind == "write" else "const ")
             if kind in ("read", "write"):
                 arg("u64", ident + "Length", f"(ulong){ident}.Length")
+    result = "Statistics" if op == "stats" else "void"
+    if op == "stats":
+        cargs.append("cp_statistics *dst")
+        imports.append("Statistics* dst")
+        args.append("&result")
     header.append(f"int32_t {name}(" + wrap(cargs, 4) + ");")
     if t == "mask" or (op == "threshold" and t == "u8"):
         return  # .NET masks use canonical byte spans, byte >= already exists
@@ -185,7 +234,7 @@ def declare(t, op, name, method, params, header, managed):
             "",
             "    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]",
             f"    private static extern int {name}(" + wrap(imports, 8) + ");",
-            f"    public static void {method}(" + wrap(public + optional, 8) + ")",
+            f"    public static {result} {method}(" + wrap(public + optional, 8) + ")",
             "    {",
             "        if (!IsAvailable) throw new PlatformNotSupportedException();",
         ]
@@ -196,8 +245,13 @@ def declare(t, op, name, method, params, header, managed):
             + " || ".join(checks)
             + ') throw new ArgumentException("Expected ZYX triples.");'
         )
+    if op == "stats":
+        managed.append("        Statistics result;")
     managed.extend(pins)
-    managed.extend([f"            Check({name}(" + wrap(args, 16) + "));", "    }"])
+    managed.append(f"            Check({name}(" + wrap(args, 16) + "));")
+    if op == "stats":
+        managed.append("        return result;")
+    managed.append("    }")
 
 
 def wrap(args, indent):

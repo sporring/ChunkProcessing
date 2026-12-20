@@ -202,17 +202,39 @@ pub unsafe extern "C" fn cp_v1_threshold_u8(
     status(|| unsafe { unary(src, n, dst, len, |x, d| ops::threshold_u8_into(x, level, d)) })
 }
 macro_rules! cast {
-    ($name:ident,$t:ty,$u:ty,$f:ident) => {
+    ($name:ident,$t:ty,$u:ty) => {
         /// # Safety
         /// Provide live, readable input and an exclusive writable destination.
         #[no_mangle]
         pub unsafe extern "C" fn $name(src: *const $t, n: u64, dst: *mut $u, len: u64) -> i32 {
             // SAFETY: unary validates both supplied spans.
-            status(|| unsafe { unary(src, n, dst, len, ops::$f) })
+            status(|| unsafe { unary(src, n, dst, len, ops::saturating_cast_into) })
         }
     };
 }
-cast!(cp_v1_cast_f32_u8, f32, u8, cast_u8_into);
-cast!(cp_v1_cast_f32_u16, f32, u16, cast_u16_into);
-cast!(cp_v1_cast_u8_f32, u8, f32, cast_into);
-cast!(cp_v1_cast_u16_f32, u16, f32, cast_into);
+
+macro_rules! stretch {
+    ($name:ident, $t:ty) => {
+        /// # Safety
+        /// Provide live, readable input and an exclusive writable destination.
+        #[no_mangle]
+        pub unsafe extern "C" fn $name(
+            src: *const $t,
+            n: u64,
+            lo: f64,
+            hi: f64,
+            start: f64,
+            end: f64,
+            dst: *mut $t,
+            len: u64,
+        ) -> i32 {
+            // SAFETY: unary checks sizes, alignment and disjointness.
+            status(|| unsafe {
+                unary(src, n, dst, len, |x, d| {
+                    ops::stretch_into(x, [lo, hi], [start, end], d)
+                })
+            })
+        }
+    };
+}
+include!("intensity_exports.rs");

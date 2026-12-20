@@ -110,48 +110,4 @@ public static unsafe partial class Native
         fixed (byte* d = dst)
             Check(cp_v1_compare_u16((int)op, x, (ulong)a.Length, y, (ulong)b.Length, d, (ulong)dst.Length));
     }
-
-    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
-    private static extern int cp_v1_cast_u8_f32(byte* src, ulong n, float* dst, ulong len);
-
-    public static void CastInto(ReadOnlySpan<byte> src, Span<float> dst)
-    {
-        if (!IsAvailable) throw new PlatformNotSupportedException();
-        fixed (byte* x = src)
-        fixed (float* d = dst)
-            Check(cp_v1_cast_u8_f32(x, (ulong)src.Length, d, (ulong)dst.Length));
-    }
-
-    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
-    private static extern int cp_v1_cast_u16_f32(ushort* src, ulong n, float* dst, ulong len);
-
-    public static void CastInto(ReadOnlySpan<ushort> src, Span<float> dst)
-    {
-        if (!IsAvailable) throw new PlatformNotSupportedException();
-        fixed (ushort* x = src)
-        fixed (float* d = dst)
-            Check(cp_v1_cast_u16_f32(x, (ulong)src.Length, d, (ulong)dst.Length));
-    }
-
-    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
-    private static extern int cp_v1_cast_f32_u8(float* src, ulong n, byte* dst, ulong len);
-
-    public static void CastInto(ReadOnlySpan<float> src, Span<byte> dst)
-    {
-        if (!IsAvailable) throw new PlatformNotSupportedException();
-        fixed (float* x = src)
-        fixed (byte* d = dst)
-            Check(cp_v1_cast_f32_u8(x, (ulong)src.Length, d, (ulong)dst.Length));
-    }
-
-    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
-    private static extern int cp_v1_cast_f32_u16(float* src, ulong n, ushort* dst, ulong len);
-
-    public static void CastInto(ReadOnlySpan<float> src, Span<ushort> dst)
-    {
-        if (!IsAvailable) throw new PlatformNotSupportedException();
-        fixed (float* x = src)
-        fixed (ushort* d = dst)
-            Check(cp_v1_cast_f32_u16(x, (ulong)src.Length, d, (ulong)dst.Length));
-    }
 }

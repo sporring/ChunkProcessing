@@ -23,19 +23,87 @@ impl Default for Statistics {
         }
     }
 }
+/// Compile-time selection of a typed statistics loop.
+pub trait StatisticsSample: Copy {
+    fn summarize(samples: &[Self]) -> Statistics;
+}
+
+macro_rules! small_integers {
+    ($($t:ty),*) => {$(
+        impl StatisticsSample for $t {
+            fn summarize(samples: &[Self]) -> Statistics {
+                let mut all = Statistics::default();
+                // CPU tuning: independent integer reductions permit vectorization.
+                // At most 2^20 samples of magnitude <= 65535, so even sum_sq
+                // fits in i64. Form n*sum_sq - sum^2 exactly once per block.
+                for block in samples.chunks(1 << 20) {
+                    let (mut lo, mut hi) = (Self::MAX, Self::MIN);
+                    let (mut sum, mut sq) = (0i64, 0i64);
+                    for &x in block {
+                        lo = lo.min(x);
+                        hi = hi.max(x);
+                        let v = i64::from(x);
+                        sum += v;
+                        sq += v * v;
+                    }
+                    let n = block.len() as i128;
+                    let centered = n * i128::from(sq) - i128::from(sum).pow(2);
+                    all.merge(Statistics {
+                        count: block.len() as u64,
+                        min: lo.into(), max: hi.into(), sum: sum as f64,
+                        mean: sum as f64 / n as f64,
+                        centered: centered as f64 / n as f64,
+                    }).expect("disjoint blocks cannot exceed the input length");
+                }
+                all
+            }
+        }
+    )*};
+}
+small_integers!(u8, i8, u16, i16);
+
+macro_rules! centered_samples {
+    ($($t:ty),*) => {$(
+        impl StatisticsSample for $t {
+            fn summarize(samples: &[Self]) -> Statistics {
+                let origin = samples.first().copied().map(f64::from).unwrap_or(0.);
+                // Keep the running mean near zero for low variance at large offsets.
+                Statistics::centered_samples(samples, if origin.is_finite() { origin } else { 0. })
+            }
+        }
+    )*};
+}
+centered_samples!(i32, u32, f64);
+
+impl StatisticsSample for f32 {
+    fn summarize(samples: &[Self]) -> Statistics {
+        Statistics::from_samples(samples)
+    }
+}
+
 impl Statistics {
+    pub fn of<T: StatisticsSample>(samples: &[T]) -> Self {
+        T::summarize(samples)
+    }
+
     pub fn from_samples(a: &[f32]) -> Self {
+        Self::centered_samples(a, 0.)
+    }
+
+    fn centered_samples<T: Copy + Into<f64>>(a: &[T], origin: f64) -> Self {
         let mut s = Self::default();
         for &v in a {
-            let x = f64::from(v);
+            let x = v.into();
             s.min = s.min.min(x);
             s.max = s.max.max(x);
             s.sum += x;
             s.count += 1;
-            let delta = x - s.mean;
+            let y = x - origin;
+            let delta = y - s.mean;
             s.mean += delta / s.count as f64;
-            s.centered += delta * (x - s.mean);
+            s.centered += delta * (y - s.mean);
         }
+        s.mean += origin;
         s
     }
     pub fn merge(&mut self, other: Self) -> Result<()> {
@@ -116,8 +184,28 @@ fn check(keys: &[f64], bins: &[u64]) -> Result<()> {
 pub fn binned_into(samples: &[f64], edges: &[f64], bins: &mut [u64]) -> Result<()> {
     check(edges, bins)?;
     bins.fill(0);
-    for &x in samples.iter().filter(|x| x.is_finite()) {
-        bins[edges.partition_point(|&e| e <= x).saturating_sub(1)] += 1;
+    add_bins(samples, edges, bins)
+}
+
+/// Increment seeded bins. Discard the partial if an increment overflows.
+pub fn accumulate_binned_into<T: Copy + Into<f64>>(
+    samples: &[T],
+    edges: &[f64],
+    bins: &mut [u64],
+) -> Result<()> {
+    check(edges, bins)?;
+    add_bins(samples, edges, bins)
+}
+
+fn add_bins<T: Copy + Into<f64>>(samples: &[T], edges: &[f64], bins: &mut [u64]) -> Result<()> {
+    // The first bin also owns the lower tail.
+    let boundaries = &edges[1..];
+    for &sample in samples {
+        let x = sample.into();
+        if x.is_finite() {
+            let count = &mut bins[boundaries.partition_point(|&e| e <= x)];
+            *count = count.checked_add(1).ok_or(ImageError::Overflow)?;
+        }
     }
     Ok(())
 }

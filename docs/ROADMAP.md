@@ -2,6 +2,8 @@
 
 The [inventory](INVENTORY.md) maps current operations. The [review](REVIEW.md) records the initial assessment. Each phase should leave a usable CPU path and allow either client to keep its existing implementation.
 
+See the [current StackProcessing binding review](BINDING_REVIEW.md) for priorities after the host retired its computational C++ exports. The initial checkpoint below predates that migration.
+
 ## Integration checkpoint
 
 **Proceed with incremental ports on the M1.** The experiments support the synchronous borrowed-buffer design for the tested scalar operations. Keep both existing client defaults. The initial prototype checks are sufficient to start extending coverage. A stable package interface, sustained file streaming under a fixed memory budget and performance on other CPUs remain open.
@@ -15,12 +17,7 @@ Both reports used ChunkProcessing `639aeeb`. The later [threshold](../benchmarks
 
 ## StackProcessing binding checkpoint
 
-The [request review](BINDING_REVIEW.md) tracks StackProcessing b7886c24. The consumer now exercises dedicated [axis passes](../benchmarks/AXIS.md), pointwise spans and ordered reductions. Keep its tested dispatch limits until verified on each CPU.
-
-1. Connect the [Gaussian planner](../spec/operations/gaussian-3d.md#identity-and-pass-planning) before host defaults, allocation and scheduling. Test owner forwarding, skipped axes, cancellation and unsmoothed derivatives across backend modes. Integrate the [median plane API](../spec/operations/median.md) and compare with its [M1 measurements](../benchmarks/MEDIAN.md).
-2. Bind Float32 Sobel magnitude, then fuse gradient, Hessian and Laplacian on once-smoothed planes. Measure against existing Rust axis compositions and native stages with the same worker count, including pins and scratch.
-3. Extend integer convolution starting with byte. Verify exact typed intermediates against each available native specialization.
-4. Exercise [independent writable destinations](../DESIGN.md#destinations-and-callable-passes) and caller-owned scratch with signed distance. Share resampling support queries with execution. Add in-place histogram accumulation for small slices next. Keep packed FFT on hold.
+The [request review](BINDING_REVIEW.md) tracks StackProcessing `37b8a8a7`. The plane and slab calls are integrated there. New [typed reductions, casts and stretch](../spec/operations/typed-spans.md) are ready for consumer testing. Check [one-worker baseline measurements](../benchmarks/TYPED.md) against end-to-end throughput, allocations and actual pool capacity under the host scheduler. Next specify ordered equalization and partition-independent noise. Keep FFT migration on hold.
 
 ## Follow-up verification and next integration steps
 

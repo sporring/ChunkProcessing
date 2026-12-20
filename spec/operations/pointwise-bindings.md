@@ -15,11 +15,11 @@ void ClampInto(ReadOnlySpan<float> src, float lo, float hi, Span<float> dst)
 void CompareInto(Relation op, ReadOnlySpan<T> a, ReadOnlySpan<T> b, Span<byte> dst)
 void RangeInto(ReadOnlySpan<float> src, float lo, float hi, Span<byte> dst)
 void ThresholdInto(ReadOnlySpan<byte> src, byte level, Span<byte> dst)
-void CastInto(ReadOnlySpan<T> src, Span<float> dst)
-void CastInto(ReadOnlySpan<float> src, Span<T> dst)
+void CastInto(ReadOnlySpan<T> src, Span<U> dst)
+void StretchInto(ReadOnlySpan<T> src, double inLo, double inHi, double outLo, double outHi, Span<T> dst)
 ```
 
-CompareInto has concrete byte, ushort and float overloads. CastInto has concrete byte and ushort overloads in both directions. The three arithmetic layouts use pairs or one explicit scalar side. The C unary entry also accepts codes 4 ShiftScale and 5 Clamp with parameters in signature order. These codes are private to the parameterized calls.
+CompareInto has concrete byte, ushort and float overloads. See [typed spans](typed-spans.md) for all 56 distinct cast pairs and the eight stretch overloads. The three arithmetic layouts use pairs or one explicit scalar side. The C unary entry also accepts codes 4 ShiftScale and 5 Clamp with parameters in signature order. These codes are private to the parameterized calls.
 
 * Rust [intensity kernels](cpu-extension.md#local-kernels) keep checked Divide. Use separate DivideIeee with signed infinities and NaNs, plus MinimumRight and MaximumRight selecting a only on strict less/greater, otherwise b including equality, signed zeros and unordered pairs. Do not silently use the earlier Rust minimum and maximum on these inputs.
 * Float32 shift then scale is (x+shift)×scale. Clamp requires ordered finite bounds. Use the StackProcessing clamp rule (Rust Unary::ClampIeee). Propagate NaN. Take the greater of the lower bound and x, then the lesser of the result and the upper bound. For zero ties the greater is +0 and the lesser is −0 when signs differ. Recheck scalar and SIMD behavior on each target before dispatch. Preserve the existing Rust Unary::Clamp semantics. Log and sqrt follow IEEE special values. Use 1e-6 absolute plus 1e-6 relative tolerance for finite transcendental outputs.

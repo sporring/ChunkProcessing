@@ -4,21 +4,20 @@ Run these checks explicitly from the ChunkProcessing root when refreshing eviden
 
 ## StackProcessing
 
-Use a read-only checkout of [StackProcessing at 291d7e5](https://github.com/sporring/stackProcessing/tree/291d7e53f7540de3c8618dc178d4aeae9e080af4) and the .NET 10 SDK. Check the revision and run the threshold driver directly from source.
+For the current host (tested at [37b8a8a7](https://github.com/sporring/stackProcessing/tree/37b8a8a7)), follow the [Release build instructions](../bindings/README.md#reproduce) through the host checks. The threshold driver loads the compiled host and matching wrapper. To repeat it with the same build, run
 
 ```sh
 git -C ../stackProcessing rev-parse HEAD
-python3 -B reference/stackprocessing/check_specs.py
-dotnet fsi --lib:../stackProcessing/src/Chunk --exec reference/stackprocessing/check.fsx
+dotnet fsi --lib:"$host" --exec reference/stackprocessing/check.fsx
 ```
 
-The [binding probes](../bindings/README.md) also use StackProcessing 27da9d6. Compared with 291d7e5, the two Chunk source files and StackProcessing.fs each gained one SPDX header. The index checker ignores that exact header to retain the original line numbers.
+This checks `thresholdToUInt8Chunk`, shape and active bytes against the frozen fixture. The host now calls Rust. Comparing the host to the wrapper alone cannot establish numerical correctness. The separate [pool check](../bindings/dotnet/check.fsx) includes a scalar oracle and a missing-runtime case.
 
-The optional [index check](stackprocessing/check_specs.py) compares the public named bindings and line ranges in [the specification index](../spec/stackprocessing.md) with the pinned façade. It checks coverage by name only.
+### Historical references
 
-The F# script loads the two files compiled by [Chunk.Core.fsproj](https://github.com/sporring/stackProcessing/blob/291d7e53f7540de3c8618dc178d4aeae9e080af4/src/Chunk/Chunk.Core.fsproj). It invokes [thresholdToUInt8Chunk](https://github.com/sporring/stackProcessing/blob/291d7e53f7540de3c8618dc178d4aeae9e080af4/src/Chunk/ChunkFunctions.fs#L2177) directly. This checks the numerical kernel, active buffer length and shape. It leaves pipeline metadata, reference counting across stages and asynchronous behavior for tests in StackProcessing. This particular kernel does not call the native lowlevel library.
+Run `python3 -B reference/stackprocessing/check_specs.py` for the [original API index](../spec/stackprocessing.md) only at [291d7e5](https://github.com/sporring/stackProcessing/tree/291d7e53f7540de3c8618dc178d4aeae9e080af4) or the SPDX-only change at `27da9d6`. The checker verifies names and line ranges.
 
-If the image project has since moved, add a new reference driver and record the new revision. Keep the existing fixture until any behavioral difference has been reviewed.
+The historical stage comparisons below require their recorded builds. For retired computational C++ exports such as those in the axis and median probes, use a separately preserved pre-retirement library (StackProcessing `1cec8cd0`). Current `lowlevel` provides only TIFF and FFTW. Keep the sibling checkout unchanged.
 
 ### Public stages
 

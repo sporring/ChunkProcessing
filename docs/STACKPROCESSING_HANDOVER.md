@@ -1,0 +1,39 @@
+# StackProcessing handover — adopt ChunkProcessing numerical and memory defaults
+
+Work in **StackProcessing**, on the existing `chunkProcessingBackend` branch. Implement and verify the migration below. The reviewed host revision was `92a533c0`. Check the current branch, revisions and working trees first. Preserve concurrent edits. Treat `../ChunkProcessing` and other siblings as read-only. Do not create a branch, commit, push or publish.
+
+**Use the current ChunkProcessing working tree, including uncommitted and untracked files.** Its base commit `0ec7362` alone lacks the changes. Build the matching release Rust library and .NET wrapper into temporary directories using the local release instructions in StackProcessing’s `docs/CHUNKPROCESSING.md`. Keep sibling build products outside their repositories.
+
+## Objective
+
+Adopt ChunkProcessing's arithmetic as the StackProcessing standard for migrated operations. I accept intentional numerical differences from legacy C++ and historical SciPy builds. Preserve public DSL and API semantics, shapes, metadata, kernel orientation, explicit parameters and ownership. Keep scheduling, I/O, memory budgets, pooling and reference counting in StackProcessing.
+
+Read both repositories' project instructions. Review the host's `docs/CHUNKPROCESSING*.md`, `src/StackProcessing.Core/KernelBackend.fs`, `StackConvolve.fs`, `src/Chunk/ChunkFunctions.fs`, `tests/StackProcessing.Tests/BackendTests.fs` and `benchmarks/ChunkBackend/AxisProbe.fsx`. Resolve stale limits and rounding requirements against these files in `../ChunkProcessing`:
+
+- `spec/numerics.md`, `spec/operations/axis-pass.md`, `spec/operations/convolution-3d.md`
+- `spec/operations/gaussian-3d.md`, `spec/operations/median.md`, `spec/operations/stack-planes.md`
+- `reference/README.md`, `bindings/dotnet/axis.fsx`, `bindings/dotnet/kernels.fsx`, `tests/fixtures/plane-arithmetic.json`
+
+## Numerical standard
+
+1. Use `Native.ConvolvePlaneInto` and `Native.ConvolveAxisPlaneInto` for UInt8, Int8, UInt16, Int16, Int32 and Float32. Keep supplied, unflipped Float32 taps in ZYX order with X fastest. Start at +0 and perform one Float32 fused multiply-add per contributing tap in order. Clip at physical edges with zero exterior and no renormalization. Fixed and axis calls with equivalent kernels must agree bit for bit. Preserve the distinction between full 3D kernels and separable passes.
+2. Convert integer samples directly to Float32 at use. Round ties to even and saturate once per output **after each pass**. Preserve typed intermediates. Int32 values above 2²⁴ in magnitude can lose precision. Include the one-tap witness 16,777,217 → 16,777,216. Full-range Int32 differences from C++ can exceed one level. Do not introduce conversion images or silently substitute Float64.
+3. Replace the exact-XY eligibility workaround using `CorrelateInto` with typed plane calls. Dense wide correlation uses Float64 FMA for integer and Float64 images and has a different precision contract. Retain it only for operations explicitly defined that way.
+4. Keep StackProcessing Gaussian zero-exterior, separable X → Y → Z with `Native.PlanGaussianAxis`. Validate every argument. Skip only identity axes, including ±0 sigma. Forward the original owner when all axes are disabled. Keep subsequent derivatives active. The reflected Z → Y → X Gaussian uses Float64 FMA and truncating integer stores for other consumers. Keep it separate.
+5. Apply fused arithmetic to finite differences and Sobel according to the stencil specification. Preserve derivative signs, component order, Float32 intermediate stores for mixed derivatives and trace order. Do not change unrelated vector, geometry or reduction arithmetic.
+
+## Defaults, memory and dispatch
+
+- Choose stable defaults per operation for high throughput and minimal live memory. If extra speed requires extra storage, prefer the lower-memory default and document the tradeoff. Honor explicit modes. CPU, worker count, available RAM and chunk boundaries must never change mathematical results.
+- Use zero exterior for StackProcessing convolution and median. Omit outside convolution terms but count outside median zeros. Median ignores singleton **logical image** axes. A one-plane chunk of a deeper volume still needs real Z neighbors. Radius-one extrema can clip where reflection only duplicates edge samples.
+- Use real global coordinates and clipped borrowed planes. Check `Native.AxisInputRange`, `Native.MedianRequirementsFor` and `Native.PlaneWorkspaceBytes`. Replace artificial limits of 11 Z planes, 63 taps and median radius 31 for eligible calls. Check actual sizes. Rent typed median scratch and, above 64 actual planes, aligned descriptor workspace per concurrent call. Return rentals on success, exceptions and cancellation. Avoid padded planes, halo assembly, transposes, extra full-image temporaries and nested parallelism. Preserve `ByteLength`, `Index` and `SourceDepth`.
+- Remove C++ rounding probes and mixed-rounding eligibility gates for migrated kernels. Keep matching-build, ABI, buffer safety and capability checks at the appropriate layer. Keep `stack`, `chunk`, `require`, missing-library behavior and the unbound build testable. Never retry after native execution starts. Keep legacy execution explicitly identifiable for comparison. Document any fallback with different arithmetic. Do not remove FFTW, TIFF or unrelated lowlevel functionality.
+
+## Verification and rollout
+
+Update the host specification first, then add failing tests, implement and rerun. Investigate implementation errors before changing tests. Preserve challenging cases and the old compatibility tolerance as a diagnostic. Use independent `MathF.FusedMultiplyAdd` calculations and reviewed fixtures for acceptance.
+
+- Update `AxisProbe.fsx` to check both fixed and axis results independently against fused arithmetic. Report C++ discrepancies separately. On M1 the old tolerance flags ten X6 samples on 31 × 17 × 11, repeated with one and three workers. Both Rust routes matched all 17,391 sixth-order outputs per route against the .NET fused oracle. Retain the historical Y6 and Z6 cases. Do not hard-code platform-specific mismatch counts as pass criteria.
+- Check UInt8 and Int8 X centers of 1 for samples [1,7,0,0,0] and taps [−0.5, Float32(1/7),0,0,0]. Check the UInt16 Gaussian centers 35087, 25501 and 31816 using the specified inputs. Cover clipped edges, seams, singleton axes, uneven chunks, long supports, signed saturation, guards, missing coverage, pinned lifetimes and pool balance.
+- Run the full original and preferred suites, strict backend tests with dispatch counts, missing-library cases and the build without ChunkProcessing. Keep routine correctness tests independent of recurring external benchmarks. Compare end-to-end TIFF and Zarr pipelines separately at matched worker counts, warm-up, input, output type and scheduling. Report throughput, live and pooled bytes, scratch, copies, peak RSS, slow writers and cancellation.
+- Update the host's integration, requirements, results and delegation documents. Recommend which validated routes can become default. Keep the global backend switch and deletion of legacy code as separate rollout decisions until correctness, memory, performance and deployment checks support them. Report remaining blockers and untested platforms. FFT work remains on hold.

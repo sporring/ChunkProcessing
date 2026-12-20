@@ -11,19 +11,6 @@ unsafe fn samples<'a, T>(p: *const T, n: u64, out: &Range<usize>) -> Result<&'a 
 }
 
 /// # Safety
-/// Caller keeps samples readable and provides one exclusive result record.
-#[no_mangle]
-pub unsafe extern "C" fn cp_v1_stats_f32(src: *const f32, n: u64, dst: *mut Statistics) -> i32 {
-    status(|| {
-        let output = range(dst, 1)?;
-        // SAFETY: samples checks disjointness. Write initializes caller storage.
-        let a = unsafe { samples(src, n, &output)? };
-        unsafe { dst.write(Statistics::from_samples(a)) };
-        Ok(())
-    })
-}
-
-/// # Safety
 /// Caller provides two readable records and one disjoint writable record.
 #[no_mangle]
 pub unsafe extern "C" fn cp_v1_stats_merge(
@@ -99,35 +86,6 @@ pub unsafe extern "C" fn cp_v1_merge_counts(
 }
 
 /// # Safety
-/// Caller supplies live input and an initialized, exclusive accumulator.
-#[no_mangle]
-pub unsafe extern "C" fn cp_v1_projection_f32(
-    src: *const f32,
-    n: u64,
-    op: i32,
-    sum: *mut f32,
-    len: u64,
-) -> i32 {
-    status(|| {
-        use Projection::*;
-        let op = match op {
-            0 => Identity,
-            1 => Abs,
-            2 => Square,
-            3 => SqrtAbs,
-            4 => LogAbs,
-            _ => return Err(INVALID),
-        };
-        let len = size(len)?;
-        let output = range(sum, len)?;
-        // SAFETY: read rejects overlap before mutable access.
-        let a = unsafe { read(src, size(n)?, &output)? };
-        ops::accumulate_projection(a, op, unsafe { slice::from_raw_parts_mut(sum, len) })
-            .map_err(|_| INVALID)
-    })
-}
-
-/// # Safety
 /// Caller supplies one initialized, exclusive record and three live inputs.
 #[no_mangle]
 pub unsafe extern "C" fn cp_v1_moments3_update(
@@ -171,3 +129,75 @@ pub unsafe extern "C" fn cp_v1_covariance3(
             .map_err(|_| INVALID)
     })
 }
+
+macro_rules! typed_reductions {
+    ($t:ty, $stats:ident, $project:ident, $binned:ident) => {
+        /// # Safety
+        /// Caller keeps samples readable and provides one exclusive result record.
+        #[no_mangle]
+        pub unsafe extern "C" fn $stats(src: *const $t, n: u64, dst: *mut Statistics) -> i32 {
+            status(|| {
+                let output = range(dst, 1)?;
+                // SAFETY: samples checks disjointness. Write initializes caller storage.
+                let a = unsafe { samples(src, n, &output)? };
+                unsafe { dst.write(Statistics::of(a)) };
+                Ok(())
+            })
+        }
+
+        /// # Safety
+        /// Caller supplies live input and an initialized, exclusive accumulator.
+        #[no_mangle]
+        pub unsafe extern "C" fn $project(
+            src: *const $t,
+            n: u64,
+            op: i32,
+            sum: *mut f32,
+            len: u64,
+        ) -> i32 {
+            status(|| {
+                use Projection::*;
+                let op = match op {
+                    0 => Identity,
+                    1 => Abs,
+                    2 => Square,
+                    3 => SqrtAbs,
+                    4 => LogAbs,
+                    _ => return Err(INVALID),
+                };
+                let len = size(len)?;
+                let output = range(sum, len)?;
+                // SAFETY: read rejects overlap before mutable access.
+                let a = unsafe { read(src, size(n)?, &output)? };
+                ops::accumulate_projection(a, op, unsafe { slice::from_raw_parts_mut(sum, len) })
+                    .map_err(|_| INVALID)
+            })
+        }
+
+        /// # Safety
+        /// Caller keeps samples and edges readable and counts initialized and exclusive.
+        #[no_mangle]
+        pub unsafe extern "C" fn $binned(
+            src: *const $t,
+            n: u64,
+            edges: *const f64,
+            ne: u64,
+            counts: *mut u64,
+            len: u64,
+        ) -> i32 {
+            status(|| {
+                let len = size(len)?;
+                let output = range(counts, len)?;
+                // SAFETY: check both inputs against counts before taking a mutable borrow.
+                let x = unsafe { samples(src, n, &output)? };
+                let e = unsafe { read(edges, size(ne)?, &output)? };
+                let bins = unsafe { slice::from_raw_parts_mut(counts, len) };
+                ops::accumulate_binned_into(x, e, bins).map_err(|err| match err {
+                    chunkprocessing::ImageError::Overflow => OVERFLOW,
+                    _ => INVALID,
+                })
+            })
+        }
+    };
+}
+include!("reduction_exports.rs");

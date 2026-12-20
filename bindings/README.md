@@ -36,6 +36,10 @@ See the [plane and slab contract](../spec/operations/stack-planes.md), [F# calls
 * For SignedDistanceSlabInto, pass the global shape, real input planes and consecutive Float32 output rentals with global Z. Omit physical padding planes. Query DistanceScratchFor once per worker using the maximum emission depth. FieldLength counts doubles. LineBytes counts bytes, aligned to LineAlignment. LineBytes includes handle and descriptor storage when more than 64 combined input and output planes are possible. Reuse even on short tails. Scratch can dominate the stage budget.
 * AccumulateHistogramInto increments existing dense UInt64 bins. Clear once per new reduction and discard the accumulator on OverflowException. HistogramInto retains its overwrite contract.
 
+## Typed spans
+
+[Native](dotnet/TypedSpans.g.cs) exposes StatisticsOf, AccumulateProjection, AccumulateBinnedInto and StretchInto on all eight numeric types. CastInto covers all 56 distinct pairs. Reuse a single UInt64 counts span per worker and discard the partial after overflow. StretchInto uses Float32 working precision and handles reversed output ranges in one pass. See the [contract and F# example](../spec/operations/typed-spans.md), [matrix tests](dotnet/typed.fsx) and [one-worker measurements](../benchmarks/TYPED.md).
+
 ## Typed dense arrays
 
 Use the [seven dense operations](../spec/scalar-types.md) with any of the eight numeric image types. The [.NET overloads](dotnet/Volumes.g.cs) pin only the supplied spans during each synchronous call. The [F# probe](dotnet/scalar.fsx) shows how to pass typed arrays and pooled storage. Use the existing plane calls for separately owned inputs. The dense correlation on UInt16 has a different accumulator from the StackProcessing plane profile.
@@ -66,7 +70,7 @@ These harnesses leave both client repositories unchanged. Test installed wheels 
 
 ## Reproduce
 
-Use a fresh output directory so the first F# process can test the missing-library path. These POSIX commands run from the project root. Requirements are a 64-bit Rust toolchain, .NET 10 SDK, Python with NumPy and the sibling StackProcessing sources. No sibling build or native lowlevel library is needed. The reference comparison additionally uses [qim3d 1.7.0](../reference/README.md#qim3d).
+Use a fresh output directory so the first F# process can test the missing-library path. These POSIX commands run from the project root. Requirements are a 64-bit Rust toolchain, .NET 10 SDK, Python with NumPy and the sibling StackProcessing sources. The host checks build Chunk.Core into the temporary directory. They do not call FFTW or TIFF. Keep the native library off system search paths for the missing-library check. The reference comparison additionally uses [qim3d 1.7.0](../reference/README.md#qim3d).
 
 ```sh
 out=$(mktemp -d)
@@ -80,12 +84,18 @@ esac
 export CHUNKPROCESSING_LIB="$out/rust/release/$asset"
 dotnet build bindings/dotnet/ChunkProcessing.csproj -c Release --artifacts-path "$out/dotnet"
 managed="$out/dotnet/bin/ChunkProcessing/release"
-dotnet fsi --lib:../stackProcessing/src/Chunk --reference:"$managed/ChunkProcessing.dll" --exec bindings/dotnet/check.fsx --missing
+dotnet build ../stackProcessing/src/Chunk/Chunk.Core.fsproj -c Release --artifacts-path "$out/stack" \
+  -p:ChunkProcessingAssembly="$managed/ChunkProcessing.dll" -p:ChunkProcessingNative="$CHUNKPROCESSING_LIB"
+host="$out/stack/bin/Chunk.Core/release"
+mkdir "$out/missing"
+cp "$host/Chunk.Core.dll" "$host/ChunkProcessing.dll" "$out/missing/"
+dotnet fsi --lib:"$out/missing" --exec bindings/dotnet/check.fsx --missing
+dotnet fsi --lib:"$host" --exec bindings/dotnet/check.fsx
+dotnet fsi --lib:"$host" --exec reference/stackprocessing/check.fsx
 cp "$CHUNKPROCESSING_LIB" "$managed/"
-dotnet fsi --lib:../stackProcessing/src/Chunk --reference:"$managed/ChunkProcessing.dll" --exec bindings/dotnet/check.fsx
 dotnet fsi --reference:"$managed/ChunkProcessing.dll" --exec bindings/dotnet/spatial.fsx
 dotnet fsi --reference:"$managed/ChunkProcessing.dll" --exec bindings/dotnet/logic.fsx
-for script in axis pointwise reductions median gaussian scalar planes kernels; do
+for script in axis pointwise reductions typed median gaussian scalar planes kernels; do
   dotnet fsi --reference:"$managed/ChunkProcessing.dll" --exec "bindings/dotnet/$script.fsx" || exit 1
 done
 dotnet fsi --lib:../stackProcessing/src/Chunk --reference:"$managed/ChunkProcessing.dll" --exec bindings/dotnet/stream.fsx
@@ -94,7 +104,7 @@ python -B bindings/python/test_native.py -v
 python -B reference/qim3d/check.py
 ```
 
-[The F# check](dotnet/check.fsx) loads the actual pool and threshold kernel from StackProcessing 27da9d6. The fallback runs in a fresh process because native availability is probed once per managed type. It compares with the frozen threshold fixture. The native run also checks overlapping windows, rejection of a partial pin setup, unexpected aliasing, metadata, cancellation, weak-reference collection and balanced retain/release counts. [Python tests](python/test_native.py) check direct addresses at the call boundary, Boolean bytes, guard values, all eight numeric input types, source preservation and invalid layouts. The optional [qim3d comparison](../reference/qim3d/check.py) runs the original callable on fallback and checks native results against it.
+The [F# check](dotnet/check.fsx) uses the StackProcessing pool (tested at `37b8a8a7`), a scalar comparison and the frozen threshold fixture. A fresh process with only the managed assemblies verifies that the missing runtime raises before any write. The [host integration check](../reference/stackprocessing/check.fsx) calls the Rust-backed host threshold against the same fixture. The native run also checks overlapping windows, rejection of a partial pin setup, unexpected aliasing, metadata, cancellation, weak-reference collection and balanced retain/release counts. [Python tests](python/test_native.py) check direct addresses at the call boundary, Boolean bytes, guard values, all eight numeric input types, source preservation and invalid layouts. The optional [qim3d comparison](../reference/qim3d/check.py) runs the original callable on fallback and checks native results against it.
 
 See the [streaming contract](../spec/streaming.md) and [UInt16 checks and benchmarks](../benchmarks/BATCH.md) for the optional long stream, C++ comparison and SciPy oracle.
 
