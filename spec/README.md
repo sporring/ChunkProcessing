@@ -1,5 +1,7 @@
 # Operation specifications
 
+Check [scalar type coverage](scalar-types.md) in Rust and each binding. Specify coefficient, accumulator, result and scratch types, overflow and NaN rules. Give a numerical or performance reason for exclusions.
+
 See the [function signatures, calling examples and validation rules](windows.md) for the current Rust subset and the [whole-array contract](python.md) for Python.
 
 A specification defines what to preserve. A reference driver records what a particular client does. A test compares an implementation with reviewed expectations. Differences between clients are valid when a wrapper can select the right convention explicitly.

@@ -2,11 +2,13 @@
 
 StackProcessing cfdd1b93 exposes medianUInt8, medianUInt16, medianInt32 and medianFloat32 in StackProcessing.fs. StackMedian.fs supplies neighboring planes and calls lowlevel.cpp median_nth_slab. Its public result is one typed image with zero exterior. The [qim3d median](filters.md#median-and-extrema) at ace1b37 delegates to SciPy or Dask with different borders and footprint options. Keep that adapter unchanged.
 
+The [dense overloads](../scalar-types.md) cover the eight numeric types and Boolean majority. The .NET plane calls below retain the four StackProcessing types. Python defaults to reflection. The .NET dense overload accepts an explicit reflect flag.
+
 ## Numerical contract
 
 ChunkProcessing collapses singleton spatial axes. For radius r ≥ 0 take radius zero on each **logical domain** axis of length one and r elsewhere. A singleton list, one-plane owner, or one-plane output region has no effect on the radius. For k axes of length greater than one the neighborhood contains N = (2r+1)^k samples. Return sample N/2 (integer division, zero based) in sorted order. The result on a single voxel preserves its bits. A 1×H×W image gets a 2D filter. Radius zero is identity.
 
-`median_into` and .NET use numeric zero (+0 for floats) outside active axes. The center of 1…27 in a 3³ image is 14 and corners are zero. `median_with_boundary_into` also supports half-sample reflection on active axes. Preserve repeated votes. Neither policy invents NaNs or omits genuine samples. Missing neighbors inside the image are coverage errors. This intentionally changes the experimental v1 plane result for singleton dimensions. The historical StackProcessing C++ reference continues to use the whole zero-extended cube. Check consumer dispatch separately.
+`median_into` and the .NET default use numeric zero (+0 for floats) outside active axes. The center of 1…27 in a 3³ image is 14 and corners are zero. `median_with_boundary_into` also supports half-sample reflection on active axes. Preserve repeated votes. Neither policy invents NaNs or omits genuine samples. Missing neighbors inside the image are coverage errors. This intentionally changes the experimental v1 plane result for singleton dimensions. The historical StackProcessing C++ reference continues to use the whole zero-extended cube. Check consumer dispatch separately.
 
 Integers use their ordinary order. Floats use Rust total_cmp. In increasing order, negative NaNs precede −∞, negative numbers, −0, +0, positive numbers, +∞ and positive NaNs. Retain the selected sample's bits, including the total order of NaN encodings. For thirteen ones, thirteen twos and one positive quiet NaN, expect 2 in every permutation. With a negative quiet NaN expect 1. A median neither skips nor automatically propagates a NaN.
 

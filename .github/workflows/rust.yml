@@ -24,6 +24,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - run: python -B bindings/generate_scalar.py --check
       - run: python -m pip install numpy
       - name: Check whole-volume NumPy calls
         shell: pwsh
@@ -37,7 +38,7 @@ jobs:
           $managed = "build/dotnet/bin/ChunkProcessing/release"
           $asset = if ($IsWindows) { "chunkprocessing_ffi.dll" } elseif ($IsMacOS) { "libchunkprocessing_ffi.dylib" } else { "libchunkprocessing_ffi.so" }
           Copy-Item "target/release/$asset" $managed
-          foreach ($script in "logic", "spatial", "axis", "pointwise", "reductions", "median", "gaussian") {
+          foreach ($script in "logic", "spatial", "axis", "pointwise", "reductions", "median", "gaussian", "scalar") {
             dotnet fsi --reference:"$managed/ChunkProcessing.dll" --exec "bindings/dotnet/$script.fsx"
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
           }

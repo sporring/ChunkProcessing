@@ -272,6 +272,162 @@ class TestNative(unittest.TestCase):
             )
         np.testing.assert_array_equal(src.ravel(), np.arange(60))
 
+    def test_numeric_matrix(self):
+        f = json.loads((FIXTURES / "scalar-types.json").read_text())
+        for dtype in ("u1", "i1", "u2", "i2", "u4", "i4", "f4", "f8"):
+            with self.subTest(dtype=dtype):
+                src = np.array(f["input"], dtype=dtype).reshape(f["shape_zyx"])
+                src.flags.writeable = False
+                storage = np.full(src.size + 2, 77, dtype=dtype)
+                out = storage[1:-1].reshape(src.shape)
+                work = np.full(11, 99, dtype=dtype)
+                k = np.array(f["weights"], dtype="f8" if dtype == "f8" else "f4").reshape(1, 1, 3)
+                for fn, args, key, kwargs in [
+                    (volume.minimum_into, (), "minimum", {}),
+                    (volume.maximum_into, (), "maximum", {}),
+                    (volume.median_into, (1,), "median", {"scratch": work}),
+                    (volume.resize_into, (), "input", {}),
+                    (volume.correlate_into, (k,), "correlation", {}),
+                    (volume.gaussian_into, (0,), "input", {}),
+                ]:
+                    out.fill(44)
+                    self.assertIs(fn(src, *args, out, **kwargs), out)
+                    np.testing.assert_array_equal(storage, [77, *f[key], 77])
+                    self.assertEqual(work[-1], 99)
+                    with self.assertRaises(ValueError):
+                        fn(
+                            src,
+                            *args,
+                            src.copy().view("u1") if dtype != "u1" else src.astype("i1"),
+                            **kwargs,
+                        )
+                mask = np.empty(src.shape, dtype=bool)
+                self.assertIs(volume.threshold_into(src, f["level"], mask), mask)
+                np.testing.assert_array_equal(mask.view("u1").ravel(), f["strict"])
+                volume.gaussian_into(src, 1, out, radius=1, scratch=work)
+                expected = np.array([7, 1, 6, 9, 2], dtype="f8")
+                a = np.exp(-0.5) / (1 + 2 * np.exp(-0.5))
+                smooth = expected + a * (np.diff(np.pad(expected, 1, mode="edge"), n=2))
+                if dtype[0] == "f":
+                    np.testing.assert_allclose(
+                        out.ravel(), smooth, rtol=1e-6 if dtype == "f4" else 1e-14
+                    )
+                else:
+                    # Positive constant singleton passes may round below an integer.
+                    volume.gaussian_into(src, (0, 0, 1), out, radius=1)
+                    np.testing.assert_array_equal(out.ravel(), np.trunc(smooth))
+                np.testing.assert_array_equal(src.ravel(), f["input"])
+                self.assertEqual(work[-1], 99)
+
+    def test_precision_and_saturation(self):
+        for dtype in ("u1", "i1", "u2", "i2", "u4", "i4"):
+            info = np.iinfo(dtype)
+            src = np.array([info.min, info.max, 1, 3, 5], dtype=dtype).reshape(1, 1, 5)
+            dst = np.empty_like(src)
+            k = np.full((1, 1, 1), 2, dtype="f4")
+            volume.correlate_into(src, k, dst)
+            np.testing.assert_array_equal(dst.ravel(), [info.min, info.max, 2, 6, 10])
+            k.fill(0.5)
+            volume.correlate_into(src, k, dst)
+            np.testing.assert_array_equal(
+                dst.ravel(), [info.min // 2, (info.max + 1) // 2, 0, 2, 2]
+            )
+            row = np.array([info.max - 3, info.max], dtype=dtype).reshape(1, 1, 2)
+            result = np.empty((1, 1, 3), dtype=dtype)
+            volume.resize_into(row, result)
+            self.assertEqual(result[0, 0, 1], info.max - 1)
+            for level in (info.min - 1, info.max + 1, 0.1):
+                with self.assertRaises(ValueError):
+                    volume.threshold_into(src, level, np.empty_like(src, dtype=bool))
+        x = np.array([[[-7, -1, -6]]], dtype="i2")
+        out = np.empty_like(x)
+        volume.gaussian_into(x, (0, 0, 1), out, radius=1)
+        np.testing.assert_array_equal(out.ravel(), [-5, -4, -4])
+        for dtype in ("f4", "f8"):
+            x = np.array([[[-0.0, 0.0, np.nan]]], dtype=dtype)
+            out = np.empty_like(x)
+            volume.minimum_into(x, out)
+            self.assertTrue(np.signbit(out[0, 0, 1]))
+            volume.maximum_into(x, out)
+            self.assertTrue(np.isnan(out[0, 0, 1]))
+            volume.median_into(x, 1, out)
+            self.assertFalse(np.signbit(out[0, 0, 1]))
+            self.assertEqual(out[0, 0, 1], 0)
+            mask = np.ones_like(x, dtype=bool)
+            volume.threshold_into(x, -1, mask)
+            np.testing.assert_array_equal(mask.ravel(), [True, True, False])
+            for bad in (float("nan"), float("inf"), 2**2000):
+                with self.assertRaises(ValueError):
+                    volume.threshold_into(x, bad, mask)
+        x = np.array([[[1.0 + 2.0**-42]]])
+        out = np.empty_like(x)
+        volume.correlate_into(x, x, out)
+        self.assertEqual(out.item(), x.item() ** 2)
+        with self.assertRaises(ValueError):
+            volume.correlate_into(x, x.astype("f4"), out)
+        with self.assertRaises(ValueError):
+            volume.gaussian_into(x, 1, out, scratch=x.ravel())
+
+    def test_bool_raw_bytes(self):
+        x = np.array([0, 2, 255, 0, 0], dtype="u1").view("?").reshape(1, 1, 5)
+        dst = np.empty_like(x)
+        for fn, args, kwargs, expected in [
+            (volume.threshold_into, (False,), {}, [0, 1, 1, 0, 0]),
+            (volume.threshold_into, (True,), {}, [0, 0, 0, 0, 0]),
+            (volume.maximum_into, (), {}, [1, 1, 1, 1, 0]),
+            (volume.minimum_into, (), {}, [0, 0, 0, 0, 0]),
+            (volume.resize_into, (), {"mode": "nearest"}, [0, 1, 1, 0, 0]),
+            (volume.median_into, (1,), {}, [0, 1, 1, 0, 0]),
+            (volume.median_into, (0,), {}, [0, 1, 1, 0, 0]),
+        ]:
+            self.assertIs(fn(x, *args, dst, **kwargs), dst)
+            np.testing.assert_array_equal(dst.view("u1").ravel(), expected)
+        for fn, args in [
+            (volume.resize_into, ()),
+            (volume.gaussian_into, (0,)),
+            (volume.correlate_into, (np.ones((1, 1, 1), dtype="f4"),)),
+        ]:
+            with self.assertRaises(ValueError):
+                fn(x, *args, dst)
+        np.testing.assert_array_equal(x.view("u1").ravel(), [0, 2, 255, 0, 0])
+        for dtype in ("i8", "u8", "f2", "c8", object):
+            with self.assertRaises(ValueError):
+                volume.maximum_into(x.astype(dtype), dst)
+
+    def test_dispatch_preserves_buffers_and_rejects_bad_levels(self):
+        for dtype, kind in (("i1", "i8"), ("u4", "u32"), ("f8", "f64")):
+            src = np.arange(24, dtype=dtype).reshape(2, 3, 4)
+            src.flags.writeable = False
+            dst = np.empty_like(src)
+            mask = np.empty(src.shape, dtype=bool)
+            for op, fn in [("minimum", volume.minimum_into), ("maximum", volume.maximum_into)]:
+                name = f"cp_v1_{op}_volume_{kind}"
+                with patch.object(LIB, name, wraps=getattr(LIB, name)) as call:
+                    self.assertIs(fn(src, dst), dst)
+                    call.assert_called_once_with(
+                        *src.shape, src.ctypes.data, src.size, dst.ctypes.data, dst.size
+                    )
+            name = "cp_v1_threshold_array_" + kind
+            with patch.object(LIB, name, wraps=getattr(LIB, name)) as call:
+                self.assertIs(volume.threshold_into(src, src.dtype.type(12), mask), mask)
+                call.assert_called_once_with(
+                    src.ctypes.data, src.size, 12, 0, mask.ctypes.data, mask.size
+                )
+            np.testing.assert_array_equal(mask, src > 12)
+            self.assertIs(volume.threshold_into(src[:0], 0, mask[:0]).base, mask)
+            for bad in (src.T, src[:, :, ::-1], src.view(np.dtype(dtype, metadata={"tag": 1}))):
+                with self.assertRaises(ValueError):
+                    volume.threshold_into(bad, 0, mask)
+            np.testing.assert_array_equal(mask, src > 12)
+        src = np.array([1.0, 2.0], dtype="f4")
+        out = np.ones(2, dtype=bool)
+        with self.assertRaises(ValueError):
+            volume.threshold_into(src, 1e50, out)
+        self.assertTrue(out.all())
+        for dtype in ("u2", "f4"):
+            with self.assertRaises(ValueError):
+                volume.threshold_into(src.astype(dtype), 1, None)
+
     def test_invalid_volumes(self):
         a = np.ones((3, 2, 3), dtype="f4")
         dst = np.full_like(a, -77)

@@ -297,3 +297,64 @@ fn accumulate_plane(
         }
     }
 }
+
+/// ZYX correlation with binary64 accumulation and a single rounded store.
+/// A fixed row block keeps partial sums independent of image and kernel size.
+pub fn correlate_wide_into<T: crate::Scalar, K: Copy + Into<f64>>(
+    src: Window<T, 3>,
+    kernel: ImageView<K, 3>,
+    mut dst: ImageViewMut<T, 3>,
+) -> Result<(), ImageError> {
+    let k = kernel.region().shape().extents();
+    if k.iter().any(|d| d % 2 == 0)
+        || kernel
+            .region()
+            .rows()
+            .any(|p| kernel.row(p).iter().any(|&v| !v.into().is_finite()))
+    {
+        return Err(ImageError::Kernel);
+    }
+    let radius = k.map(|d| d / 2);
+    src.require(dst.region(), radius)?;
+    let shape = src.shape().extents();
+    let ko = kernel.region().origin();
+    const BLOCK: usize = 64;
+    for [z, y, x] in dst.region().rows() {
+        for (i, out) in dst.row_mut([z, y, x]).chunks_mut(BLOCK).enumerate() {
+            let mut sums = [0f64; BLOCK];
+            let start = x + (i * BLOCK) as u64;
+            for iz in 0..k[0] {
+                let Some(sz) =
+                    Boundary::Zero.map(z as i128 + iz as i128 - radius[0] as i128, shape[0])
+                else {
+                    continue;
+                };
+                for iy in 0..k[1] {
+                    let Some(sy) =
+                        Boundary::Zero.map(y as i128 + iy as i128 - radius[1] as i128, shape[1])
+                    else {
+                        continue;
+                    };
+                    let taps = kernel.row([ko[0] + iz, ko[1] + iy, ko[2]]);
+                    for (ix, &tap) in taps.iter().enumerate() {
+                        let weight = tap.into();
+                        src.visit_shifted(
+                            [sz, sy, start],
+                            ix as i128 - radius[2] as i128,
+                            &mut sums[..out.len()],
+                            |s, d| {
+                                for (a, &v) in d.iter_mut().zip(s) {
+                                    *a += v.into() * weight;
+                                }
+                            },
+                        );
+                    }
+                }
+            }
+            for (dst, sum) in out.iter_mut().zip(sums) {
+                *dst = T::nearest(sum);
+            }
+        }
+    }
+    Ok(())
+}

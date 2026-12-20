@@ -123,6 +123,7 @@ pub enum Boundary {
 }
 impl Boundary {
     /// None denotes an exterior zero or a length-zero axis.
+    #[inline]
     pub fn map(self, index: i128, length: u64) -> Option<u64> {
         if length == 0 {
             return None;

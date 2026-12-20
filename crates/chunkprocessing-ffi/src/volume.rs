@@ -1,7 +1,7 @@
 //! Dense volumes use the same validated views as the plane and slab calls.
 use super::*;
 use chunkprocessing::{
-    convolve_into,
+    convolve_into, correlate_wide_into,
     filters::median_with_boundary_into,
     geometry::{resize_into, Interpolation},
     minimum_into, Boundary, Gaussian, GaussianMode, ImageView,
@@ -54,8 +54,45 @@ unsafe fn volumes<T: Copy>(
     .map_err(|_| INVALID)
 }
 
+macro_rules! threshold {
+    ($name:ident,$t:ty) => {
+        /// # Safety
+        /// The caller must provide initialized, live input and writable output for
+        /// their stated lengths, with no concurrent writers or other output users.
+        /// Empty arrays may use null. Overlap is rejected before use.
+        #[no_mangle]
+        pub unsafe extern "C" fn $name(
+            src: *const $t,
+            len: u64,
+            level: $t,
+            inclusive: u8,
+            dst: *mut u8,
+            dst_len: u64,
+        ) -> i32 {
+            status(|| {
+                let comparison = match inclusive {
+                    0 => Comparison::Greater,
+                    1 => Comparison::GreaterOrEqual,
+                    _ => return Err(INVALID),
+                };
+                if len != dst_len {
+                    return Err(INVALID);
+                }
+                if len == 0 {
+                    return Ok(());
+                }
+                let n = size(len)?;
+                let output = range(dst, n)?;
+                // SAFETY: caller keeps storage alive. read checks disjointness first.
+                let input = unsafe { read(src, n, &output)? };
+                let mask = unsafe { slice::from_raw_parts_mut(dst, n) };
+                threshold_into(input, level, comparison, mask).map_err(|_| INVALID)
+            })
+        }
+    };
+}
 macro_rules! extrema {
-    ($name:ident,$filter:ident) => {
+    ($name:ident,$filter:ident,$t:ty) => {
         /// # Safety
         /// Provide a live immutable source and exclusive output for the full call.
         #[no_mangle]
@@ -63,9 +100,9 @@ macro_rules! extrema {
             d: u64,
             h: u64,
             w: u64,
-            src: *const u16,
+            src: *const $t,
             n: u64,
-            dst: *mut u16,
+            dst: *mut $t,
             m: u64,
         ) -> i32 {
             // SAFETY: caller holds storage. volumes validates layout and aliasing.
@@ -82,84 +119,89 @@ macro_rules! extrema {
         }
     };
 }
-extrema!(cp_v1_minimum_volume_u16, minimum_into);
-extrema!(cp_v1_maximum_volume_u16, maximum_into);
-
-/// # Safety
-/// Provide live immutable source and weights, with exclusive output.
-#[no_mangle]
-pub unsafe extern "C" fn cp_v1_correlate_volume_f32(
-    d: u64,
-    h: u64,
-    w: u64,
-    src: *const f32,
-    n: u64,
-    kd: u64,
-    kh: u64,
-    kw: u64,
-    weights: *const f32,
-    count: u64,
-    dst: *mut f32,
-    m: u64,
-) -> i32 {
-    status(|| {
-        let k = [kd, kh, kw];
-        if elements(k)? != size(count)? {
-            return Err(INVALID);
+macro_rules! correlate {
+    ($name:ident,$t:ty,$k:ty,$apply:ident) => {
+        /// # Safety
+        /// Provide live immutable source and weights, with exclusive output.
+        #[no_mangle]
+        pub unsafe extern "C" fn $name(
+            d: u64,
+            h: u64,
+            w: u64,
+            src: *const $t,
+            n: u64,
+            kd: u64,
+            kh: u64,
+            kw: u64,
+            weights: *const $k,
+            count: u64,
+            dst: *mut $t,
+            m: u64,
+        ) -> i32 {
+            status(|| {
+                let k = [kd, kh, kw];
+                if elements(k)? != size(count)? {
+                    return Err(INVALID);
+                }
+                // SAFETY: read checks weights against the entire writable range.
+                let taps = unsafe { read(weights, size(count)?, &range(dst, size(m)?)?)? };
+                let kernel = ImageView::new(taps, k).map_err(|_| INVALID)?;
+                // SAFETY: remaining ranges validated in volumes.
+                unsafe {
+                    volumes(
+                        [d, h, w],
+                        (src, n),
+                        [d, h, w],
+                        (dst, m),
+                        (std::ptr::null_mut(), 0),
+                        |input, out, _| $apply(input, kernel, out),
+                    )
+                }
+            })
         }
-        // SAFETY: read checks weights against the entire writable range.
-        let taps = unsafe { read(weights, size(count)?, &range(dst, size(m)?)?)? };
-        let kernel = ImageView::new(taps, k).map_err(|_| INVALID)?;
-        // SAFETY: remaining ranges validated in volumes.
-        unsafe {
-            volumes(
-                [d, h, w],
-                (src, n),
-                [d, h, w],
-                (dst, m),
-                (std::ptr::null_mut(), 0),
-                |input, out, _| convolve_into(input, kernel, out),
-            )
-        }
-    })
+    };
 }
 
-/// # Safety
-/// Provide a live immutable source and disjoint writable output.
-#[no_mangle]
-pub unsafe extern "C" fn cp_v1_resize_volume_f32(
-    d: u64,
-    h: u64,
-    w: u64,
-    src: *const f32,
-    n: u64,
-    od: u64,
-    oh: u64,
-    ow: u64,
-    linear: u8,
-    dst: *mut f32,
-    m: u64,
-) -> i32 {
-    status(|| {
-        let mode = match linear {
-            0 => Interpolation::Nearest,
-            1 => Interpolation::Linear,
-            _ => return Err(INVALID),
-        };
-        let output = [od, oh, ow];
-        let shape = Shape::new(output).map_err(|_| INVALID)?;
-        // SAFETY: caller owns buffers. volumes checks each length independently.
-        unsafe {
-            volumes(
-                [d, h, w],
-                (src, n),
-                output,
-                (dst, m),
-                (std::ptr::null_mut(), 0),
-                |input, out, _| resize_into(input, shape, mode, out),
-            )
+macro_rules! resize {
+    ($name:ident,$t:ty,$allow_linear:expr) => {
+        /// # Safety
+        /// Provide a live immutable source and disjoint writable output.
+        #[no_mangle]
+        pub unsafe extern "C" fn $name(
+            d: u64,
+            h: u64,
+            w: u64,
+            src: *const $t,
+            n: u64,
+            od: u64,
+            oh: u64,
+            ow: u64,
+            linear: u8,
+            dst: *mut $t,
+            m: u64,
+        ) -> i32 {
+            status(|| {
+                let mode = match linear {
+                    0 => Interpolation::Nearest,
+                    1 if $allow_linear => Interpolation::Linear,
+                    _ => return Err(INVALID),
+                };
+                let output = [od, oh, ow];
+                let shape = Shape::new(output).map_err(|_| INVALID)?;
+                // SAFETY: caller owns buffers. volumes checks each length independently.
+                unsafe {
+                    volumes(
+                        [d, h, w],
+                        (src, n),
+                        output,
+                        (dst, m),
+                        (std::ptr::null_mut(), 0),
+                        |input, out, _| resize_into(input, shape, mode, out),
+                    )
+                }
+            })
         }
-    })
+    };
 }
 
 macro_rules! median {
@@ -212,11 +254,6 @@ macro_rules! median {
         }
     };
 }
-median!(cp_v1_median_volume_u8, u8);
-median!(cp_v1_median_volume_u16, u16);
-median!(cp_v1_median_volume_i32, i32);
-median!(cp_v1_median_volume_f32, f32);
-
 // SAFETY: the three parameter values must be readable through the call.
 unsafe fn triple<T: Copy, U>(
     values: *const T,
@@ -233,7 +270,7 @@ unsafe fn triple<T: Copy, U>(
 }
 
 macro_rules! gaussian {
-    ($name:ident,$t:ty,$apply:ident) => {
+    ($name:ident,$t:ty) => {
         /// # Safety
         /// Source and parameter triples must be readable. Provide live exclusive
         /// destination and scratch. Null radii select defaults.
@@ -271,7 +308,7 @@ macro_rules! gaussian {
                         (work, s),
                         |input, out, scratch| {
                             Gaussian::new(sigma, radius, GaussianMode::ZyxReflect)?
-                                .$apply(input, out, scratch)
+                                .apply_into(input, out, scratch)
                         },
                     )
                 }
@@ -279,5 +316,51 @@ macro_rules! gaussian {
         }
     };
 }
-gaussian!(cp_v1_gaussian_volume_u16, u16, apply_u16);
-gaussian!(cp_v1_gaussian_volume_f32, f32, apply_f32);
+
+// A NumPy bool view may contain arbitrary nonzero bytes. Never borrow those
+// bytes as Rust bool. Canonicalize on the existing output store.
+#[derive(Clone, Copy, Default)]
+#[repr(transparent)]
+pub struct Mask(pub u8);
+
+impl From<Mask> for f64 {
+    fn from(m: Mask) -> Self {
+        f64::from(m.0 != 0)
+    }
+}
+
+impl chunkprocessing::Scalar for Mask {
+    const LOW: Self = Self(0);
+    const HIGH: Self = Self(1);
+    fn min_sample(self, b: Self) -> Self {
+        Self(u8::from(self.0 != 0 && b.0 != 0))
+    }
+    fn max_sample(self, b: Self) -> Self {
+        Self(u8::from(self.0 != 0 || b.0 != 0))
+    }
+    fn selected(self) -> Self {
+        Self(u8::from(self.0 != 0))
+    }
+    // Linear interpolation is rejected before entering resize_into.
+    fn nearest(v: f64) -> Self {
+        Self(u8::from(v != 0.))
+    }
+    fn truncate(v: f64) -> Self {
+        Self::nearest(v)
+    }
+}
+
+impl chunkprocessing::filters::MedianSample for Mask {
+    fn select_middle(buf: &mut [Self]) -> Self {
+        Self(u8::from(
+            buf.iter().filter(|v| v.0 != 0).count() > buf.len() / 2,
+        ))
+    }
+    fn copy_identity(src: &[Self], dst: &mut [Self]) {
+        for (s, d) in src.iter().zip(dst) {
+            *d = Self(u8::from(s.0 != 0));
+        }
+    }
+}
+
+include!("scalar_exports.rs");

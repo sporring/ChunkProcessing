@@ -1,6 +1,6 @@
 # Neighborhood maximum
 
-**Status** — Reference tested for qim3d. The [Rust window API](../windows.md) supports ranks 1–4. The two private adapters exercise a centered 3 × 3 × 3 maximum on scalar UInt16 volumes.
+**Status** — Reference tested for qim3d. The [Rust window API](../windows.md) supports ranks 1–4. The [dense bindings](../scalar-types.md) support centered 3 × 3 × 3 maximum and minimum for all eight numeric types and Boolean masks. Minimum uses identical support and total ordering with the comparison reversed. The StackProcessing maximum plane path accepts UInt16.
 
 ## Client behavior
 

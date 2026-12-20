@@ -20,6 +20,25 @@ The [additional CPU measurements](../benchmarks/EXTENSIONS.md) include two .NET 
 
 The [Float32 axis comparison](../reference/README.md#float32-axis-probe) reproduced sixth-order Y and Z failures on M1 with one and three workers. At every failing sample separate multiply and add matched the Rust fixed-plane result and fused multiply-add matched the native axis stage. The [separate axis kernel](../crates/chunkprocessing/src/axis.rs) keeps the existing fixed-plane rounding and original tolerance intact. Its [arithmetic](../spec/operations/axis-pass.md#arithmetic) models the M1 reference, including groups of four valid taps after clipping, fused tails and a width-one Y case. This behavior can depend on the reference compiler and optimization flags. Repeat the [comparison](../reference/README.md#axis-and-pointwise-compatibility) and [timing](../benchmarks/AXIS.md) before dispatch on another build. Select by verified build and operation in the adapter.
 
+## Scalar specialization check on Apple M1
+
+The first generic Gaussian build moved specialization into the FFI crate. Its release assembly called the reflection helper inside the sampling loop. A 64 × 96 × 128 UInt16 reflected Gaussian with sigma one took 16.57 ms against 15.02 ms on the previous build. Inline hints on `reflected` and `Boundary::map` made that calculation visible to the compiler again. Preserve the existing order of floating operations.
+
+A local repeat compared the Python functions from d70bd2f against the new dtype-dispatched functions on matching native builds. Both used the same source and destination addresses, one worker, release compilation and preallocated scratch. Alternate old, new, new, old three times. Discard one warm-up per group and take the median of 18 calls per version. Check the full output after each group. Timings are local observations in milliseconds.
+
+| Operation | Previous | Generic |
+|---|---:|---:|
+| UInt16 threshold | 0.0457 | 0.0465 |
+| UInt16 maximum | 0.747 | 0.747 |
+| UInt16 minimum | 0.755 | 0.757 |
+| UInt16 median, radius 1, depth 4 | 16.99 | 16.48 |
+| UInt16 Gaussian | 14.89 | 14.93 |
+| Float32 correlation, 3³ | 2.058 | 2.093 |
+| Float32 linear resize to 56 × 119 × 123 | 37.30 | 36.86 |
+| UInt16 maximum, 256 × 512 × 512 | 40.78 | 40.75 |
+
+Default input shape here was 64 × 96 × 128. Large maximum timings varied with the destination allocation. Compare releases on the same buffers before attributing a difference to dispatch. These checks cover established paths only. Measure new types and other processors separately.
+
 ## When a second implementation earns its place
 
 1. Start with the marked loop. Inspect the release binary and measure the same data and output policy on that host. Keep a portable implementation that passes the shared fixtures. Retain the current public Rust, C, Python and .NET signatures.

@@ -1,11 +1,48 @@
 """Private full-array calls for the experimental qim3d adapter."""
 
 import ctypes as c
+import math
 from functools import lru_cache
 from pathlib import Path
 from sys import float_info
 
 import numpy as np
+
+_TYPES = {
+    np.dtype(name): kind
+    for name, kind in [
+        ("u1", "u8"),
+        ("i1", "i8"),
+        ("u2", "u16"),
+        ("i2", "i16"),
+        ("u4", "u32"),
+        ("i4", "i32"),
+        ("f4", "f32"),
+        ("f8", "f64"),
+        ("?", "mask"),
+    ]
+}
+
+
+_LIMITS = {
+    dtype: (np.iinfo(dtype).min, np.iinfo(dtype).max) for dtype in _TYPES if dtype.kind in "iu"
+}
+
+
+def _kind(src, *, masks=True):
+    if (
+        type(src) is not np.ndarray
+        or src.dtype not in _TYPES
+        or (not masks and src.dtype == np.bool_)
+    ):
+        raise ValueError("Unsupported scalar image dtype")
+    return _TYPES[src.dtype]
+
+
+def _threshold_name(kind):
+    if kind == "u16":
+        return "threshold"
+    return "threshold_array_" + kind
 
 
 @lru_cache(maxsize=1)
@@ -18,17 +55,23 @@ def _load(path):
     u, p, flag = c.c_uint64, c.c_void_p, c.c_uint8
     image = [u, u, u, p, u]
     dst = [p, u]
-    signatures = {
-        "threshold": [p, u, c.c_uint16, flag, p, u],
-        "maximum_volume_u16": image + dst,
-        "minimum_volume_u16": image + dst,
-        "resize_volume_f32": image + [u, u, u, flag] + dst,
-        "correlate_volume_f32": image + image + dst,
-    }
-    for kind in ("u8", "u16", "i32", "f32"):
+    signatures = {}
+    for dtype, kind in _TYPES.items():
+        signatures["maximum_volume_" + kind] = image + dst
+        signatures["minimum_volume_" + kind] = image + dst
+        signatures["resize_volume_" + kind] = image + [u, u, u, flag] + dst
         signatures["median_volume_" + kind] = image + [c.c_uint32, flag] + dst + dst
-    for kind in ("u16", "f32"):
-        signatures["gaussian_volume_" + kind] = image + [p, p] + dst + dst
+        if kind != "mask":
+            signatures[_threshold_name(kind)] = [
+                p,
+                u,
+                np.ctypeslib.as_ctypes_type(dtype),
+                flag,
+                p,
+                u,
+            ]
+            signatures["correlate_volume_" + kind] = image + image + dst
+            signatures["gaussian_volume_" + kind] = image + [p, p] + dst + dst
     for name, args in signatures.items():
         fn = getattr(lib, "cp_v1_" + name, None)
         if fn is not None:  # Older v1 libraries still support the threshold probe.
@@ -97,18 +140,62 @@ def threshold(lib, x, level, out=None):
     return out
 
 
-def _extrema(fn, src, out):
-    _validate(src, out, np.uint16)
+def threshold_into(lib, src, level, out):
+    if type(src) is np.ndarray and src.dtype == np.uint16 and type(level) is int:
+        if out is None or threshold(lib, src, level, out) is NotImplemented:
+            raise ValueError("Invalid UInt16 threshold input or level")
+        return out
+    kind = _kind(src)
+    if not _dense(src, src.dtype) or not 1 <= src.ndim <= 4:
+        raise ValueError("Expected a dense image of rank 1–4")
+    if not _dense(out, np.bool_) or out.shape != src.shape or not out.flags.writeable:
+        raise ValueError("Expected a matching writable bool destination")
+    if kind == "mask":
+        if not isinstance(level, (bool, int, np.bool_, np.integer)) or level not in (0, 1):
+            raise ValueError("Expected a Boolean level")
+        # Raw true bytes can be any nonzero value. No byte compares above 255.
+        kind, level = "u8", 255 if level else 0
+    elif src.dtype.kind in "iu":
+        low, high = _LIMITS[src.dtype]
+        if not isinstance(level, (int, np.integer)) or not low <= int(level) <= high:
+            raise ValueError("Expected an integer level in the source range")
+        level = int(level)
+    else:
+        if not isinstance(level, (float, int, np.floating, np.integer)):
+            raise ValueError("Expected a floating level")
+        try:
+            level = float(level)
+        except OverflowError as e:
+            raise ValueError("Level out of range") from e
+        if not math.isfinite(level) or abs(level) > float(np.finfo(src.dtype).max):
+            raise ValueError("Expected a finite level in the source range")
+    fn = getattr(lib, "cp_v1_" + _threshold_name(kind))
+    _check(fn(src.ctypes.data, src.size, level, 0, out.ctypes.data, out.size))
+    return out
+
+
+def _extrema(lib, op, src, out, dtype=None):
+    kind = _kind(src)
+    _validate(src, out, src.dtype if dtype is None else dtype)
+    fn = getattr(lib, "cp_v1_" + op + "_volume_" + kind)
     _check(fn(*src.shape, src.ctypes.data, src.size, out.ctypes.data, out.size))
     return out
 
 
+def maximum_into(lib, src, out):
+    return _extrema(lib, "maximum", src, out)
+
+
+def minimum_into(lib, src, out):
+    return _extrema(lib, "minimum", src, out)
+
+
 def maximum_u16_into(lib, src, out):
-    return _extrema(lib.cp_v1_maximum_volume_u16, src, out)
+    return _extrema(lib, "maximum", src, out, np.uint16)
 
 
 def minimum_u16_into(lib, src, out):
-    return _extrema(lib.cp_v1_minimum_volume_u16, src, out)
+    return _extrema(lib, "minimum", src, out, np.uint16)
 
 
 def maximum(lib, volume, size, *, output=None):
@@ -134,11 +221,19 @@ def minimum(lib, volume, size, *, output=None):
 
 
 def correlate_f32_into(lib, src, weights, out):
-    _validate(src, out, np.float32)
-    if not _volume(weights, np.float32):
-        raise ValueError("Expected contiguous Float32 ZYX weights")
+    if not _volume(src, np.float32):
+        raise ValueError("Expected Float32 input")
+    return correlate_into(lib, src, weights, out)
+
+
+def correlate_into(lib, src, weights, out):
+    kind = _kind(src, masks=False)
+    _validate(src, out, src.dtype)
+    if not _volume(weights, np.float64 if kind == "f64" else np.float32):
+        raise ValueError("Expected matching contiguous ZYX weights")
+    fn = getattr(lib, "cp_v1_correlate_volume_" + kind)
     _check(
-        lib.cp_v1_correlate_volume_f32(
+        fn(
             *src.shape,
             src.ctypes.data,
             src.size,
@@ -153,11 +248,15 @@ def correlate_f32_into(lib, src, weights, out):
 
 
 def resize_into(lib, src, out, *, mode="linear"):
-    _validate(src, out, np.float32, resize=True)
+    kind = _kind(src)
+    _validate(src, out, src.dtype, resize=True)
     if type(mode) is not str or mode not in ("nearest", "linear"):
         raise ValueError("Expected nearest or linear")
+    if kind == "mask" and mode != "nearest":
+        raise ValueError("Boolean resize requires nearest sampling")
+    fn = getattr(lib, "cp_v1_resize_volume_" + kind)
     _check(
-        lib.cp_v1_resize_volume_f32(
+        fn(
             *src.shape,
             src.ctypes.data,
             src.size,
@@ -168,9 +267,6 @@ def resize_into(lib, src, out, *, mode="linear"):
         )
     )
     return out
-
-
-_TYPES = {np.dtype(t): k for t, k in [("u1", "u8"), ("u2", "u16"), ("i4", "i32"), ("f4", "f32")]}
 
 
 def _workspace(src, scratch, length):
@@ -225,8 +321,7 @@ def _triple(value):
 
 
 def gaussian_zyx_into(lib, src, sigma, out, *, radius=None, scratch=None):
-    if type(src) is not np.ndarray or src.dtype not in (np.uint16, np.float32):
-        raise ValueError("Expected UInt16 or Float32")
+    kind = _kind(src, masks=False)
     _validate(src, out, src.dtype)
     values = _triple(sigma)
     if any(type(s) not in (int, float) or not 0 <= s <= float_info.max for s in values):
@@ -238,7 +333,7 @@ def gaussian_zyx_into(lib, src, sigma, out, *, radius=None, scratch=None):
         if any(type(r) is not int or not 0 <= r < 2**63 for r in sizes):
             raise ValueError("Invalid radius")
         radii = (c.c_uint64 * 3)(*sizes)
-    fn = getattr(lib, "cp_v1_gaussian_volume_" + _TYPES[src.dtype])
+    fn = getattr(lib, "cp_v1_gaussian_volume_" + kind)
     planes = max(0, sum(s > 0 for s in values) - 1)
     work = _workspace(src, scratch, planes * src.shape[1] * src.shape[2])
     _check(

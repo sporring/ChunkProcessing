@@ -1,6 +1,6 @@
 # 3D convolution
 
-**Status** — Reference tested. The [Rust prototype](../../crates/chunkprocessing/src/convolution.rs) implements Float32 planes and [borrowed windows](../windows.md). The [UInt16 plane kernel](#uint16-fixed-plane) is available in Rust and .NET. No new Python API.
+**Status** — Reference tested. The [Rust prototype](../../crates/chunkprocessing/src/convolution.rs) implements Float32 planes and [borrowed windows](../windows.md). The [UInt16 plane kernel](#uint16-fixed-plane) is available in Rust and .NET. The [dense correlation profiles](../scalar-types.md) cover eight numeric types through Python and .NET. The UInt16 dense profile accumulates in binary64, while the plane profile uses fused Float32.
 
 ## Client behavior
 

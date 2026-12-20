@@ -23,7 +23,7 @@ def measure(shape):
     times = []
     for _ in range(10):
         start = perf_counter_ns()
-        cp.maximum_u16_into(src, dst)
+        cp.maximum_into(src, dst)
         times.append((perf_counter_ns() - start) / 1e6)
     try:
         import resource

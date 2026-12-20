@@ -141,6 +141,9 @@ PYTHONPATH="$PWD:$PWD/../qim3d:$PYTHONPATH" QIM3D_TEST_NATIVE=1 QIM3D_BACKEND=au
   python -B -m pytest -p no:cacheprovider --confcutdir=../qim3d/tests/filters \
   --basetemp="$suite/tmp" --import-mode=importlib -q ../qim3d/tests/filters
 python -B reference/qim3d/maximum_batch.py
+python -B reference/qim3d/scalar_types.py
 ```
+
+The [scalar comparison](qim3d/scalar_types.py) runs 168 finite-data checks across the eight numeric types. It uses NumPy for strict threshold and SciPy for neighborhood filters, nearest resize and correlation. For integer correlation it applies the specified saturation and ties-to-even rounding to the binary64 reference. Keep this optional comparison outside routine correctness tests.
 
 The [SciPy driver](qim3d/maximum_batch.py) checks 150 whole-volume maximum and minimum pairs, 24 Gaussian cases with full and partial axis selection, 36 reflected or zero-padded medians, and 12 endpoint resizes, including planes, lines and single voxels.

@@ -65,23 +65,27 @@ Row returns the original contiguous samples starting at point through the curren
 ## Operation signatures
 
 ```text
-threshold_window_into<const D>(src: Window<u16,D>, level: u16, comparison: Comparison, dst: ImageViewMut<u8,D>) -> Result<()>
-maximum_into<const D>(src: Window<u16,D>, axes: [bool; D], dst: ImageViewMut<u16,D>) -> Result<()>
+threshold_window_into<const D, T: Copy + PartialOrd>(src: Window<T,D>, level: T, comparison: Comparison, dst: ImageViewMut<u8,D>) -> Result<()>
+maximum_into<const D, T: Scalar>(src: Window<T,D>, axes: [bool; D], dst: ImageViewMut<T,D>) -> Result<()>
+minimum_into<const D, T: Scalar>(src: Window<T,D>, axes: [bool; D], dst: ImageViewMut<T,D>) -> Result<()>
+correlate_wide_into<T: Scalar, K: Copy + Into<f64>>(src: Window<T,3>, kernel: ImageView<K,3>, dst: ImageViewMut<T,3>) -> Result<()>
+geometry::resize_into<T: Scalar>(src: Window<T,3>, shape: Shape<3>, mode: Interpolation, dst: ImageViewMut<T,3>) -> Result<()>
 convolve_into(src: Window<f32,3>, kernel: ImageView<f32,3>, dst: ImageViewMut<f32,3>) -> Result<()>
 Gaussian::new(sigma: [f64;3], radius: Option<[usize;3]>, mode: GaussianMode) -> Result<Self>
     .is_identity() -> bool
     .radii() -> [usize;3]
     .workspace_len(domain: Shape<3>) -> Result<usize>
+    .apply_into<T: Scalar>(src: Window<T,3>, dst: ImageViewMut<T,3>, workspace: &mut [T]) -> Result<()>
     .apply_u16(src: Window<u16,3>, dst: ImageViewMut<u16,3>, workspace: &mut [u16]) -> Result<()>
     .apply_f32(src: Window<f32,3>, dst: ImageViewMut<f32,3>, workspace: &mut [f32]) -> Result<()>
 ```
 
-The destination's region alone selects the output. Validate domain and complete clipped support before the first write. Reject invalid requests with ImageError variants Rank, Extent, Overflow, Bounds, Layout, Buffer, Axis, Window, Coverage, Kernel or Workspace. Never pad at a seam. No heap allocation during window construction or application. The first three operations use one pass with only rank-bounded index state. No threads, pool management or callbacks. Existing slice and plane entry points stay available.
+See [scalar storage and rounding](scalar-types.md) for the eight numeric types. The destination's region alone selects the output. Validate domain and complete clipped support before the first write. Reject invalid requests with ImageError variants Rank, Extent, Overflow, Bounds, Layout, Buffer, Axis, Window, Coverage, Kernel or Workspace. Never pad at a seam. No heap allocation during window construction or application. The first three operations use one pass with only rank-bounded index state. No threads, pool management or callbacks. Existing slice and plane entry points stay available.
 
 - [Threshold](operations/threshold.md) needs only matching samples. Preserve both explicit comparisons and canonical bytes.
 - [Maximum](operations/maximum.md) uses radius one and half-sample reflection on true axes, zero radius on others. All false gives identity. Use [false,true,true,true] for spatial TZYX and all true for scalar size three. The typed axis mask excludes duplicate and out-of-rank selectors.
-- [Convolution](operations/convolution-3d.md) uses the supplied kernel's local ZYX order, independent of its view origin. Require positive odd sizes and finite weights, zero exterior, f32 accumulation and the existing tolerance. Input samples and sums must be finite. Support partial destinations, kernels wider than a cell and all three window layouts. The existing specialized plane loop remains the benchmark control.
-- [Gaussian](operations/gaussian-3d.md) accepts nonnegative finite sigmas with representable coefficients, explicit radii or client defaults. GaussianMode::XyzZero selects the StackProcessing convention. GaussianMode::ZyxReflect selects the pinned SciPy convention. Adapters resolve unsupported options, including SciPy-specific tiny positive sigma handling, before calling. The reusable plan allocates checked weight vectors once, outside execution. This first subset emits full XY planes or consecutive groups of them. Reject partial XY output. Accept any validated input layout covering the necessary planes. Omit zero-sigma axes. For XY area A, depth d and Z radius r, X-first needs A elements when both X and Y are active plus A × min(d,2r+1) if Z follows any active XY pass. Z-first uses A × max(0, active axis count − 1). Zero or one active axis always takes empty scratch. Compute each required XY intermediate once per X-first call and retain a rolling ring. Preserve per-pass dtype and boundary behavior. Reject short workspace before mutation, including workspace mutation. Use f32 and nearest-even saturation for StackProcessing, f64 and unsigned truncation for SciPy. Compare using the existing shared fixtures.
+- [Convolution](operations/convolution-3d.md) uses the supplied kernel's local ZYX order, independent of its view origin. Require positive odd sizes and finite weights, zero exterior, f32 accumulation for convolve_into and f64 for correlate_wide_into. Input samples and sums must be finite. Support partial destinations, kernels wider than a cell and all three window layouts. The existing specialized plane loop remains the benchmark control.
+- [Gaussian](operations/gaussian-3d.md) accepts nonnegative finite sigmas with representable coefficients, explicit radii or client defaults. GaussianMode::XyzZero selects the StackProcessing convention. GaussianMode::ZyxReflect selects the pinned SciPy convention. Adapters resolve unsupported options, including SciPy-specific tiny positive sigma handling, before calling. The reusable plan allocates checked weight vectors once, outside execution. This first subset emits full XY planes or consecutive groups of them. Reject partial XY output. Accept any validated input layout covering the necessary planes. Omit zero-sigma axes. For XY area A, depth d and Z radius r, X-first needs A elements when both X and Y are active plus A × min(d,2r+1) if Z follows any active XY pass. Z-first uses A × max(0, active axis count − 1). Zero or one active axis always takes empty scratch. Compute each required XY intermediate once per X-first call and retain a rolling ring. Preserve per-pass dtype and boundary behavior. Reject short workspace before mutation, including workspace mutation. Use f32 and nearest-even saturation for StackProcessing, f64 and integer truncation toward zero for the reflected profile. Compare using the existing shared fixtures.
 
 ## Maximum binding subset
 

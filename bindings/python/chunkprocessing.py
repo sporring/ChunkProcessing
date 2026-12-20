@@ -15,11 +15,16 @@ else:
 
 __all__ = [
     "correlate_f32_into",
+    "correlate_into",
+    "gaussian_into",
     "gaussian_zyx_into",
+    "maximum_into",
     "maximum_u16_into",
     "median_into",
+    "minimum_into",
     "minimum_u16_into",
     "resize_into",
+    "threshold_into",
     "threshold_u16_into",
 ]
 
@@ -55,7 +60,7 @@ def median_into(src, radius, out, *, mode="reflect", scratch=None):
 
 
 def resize_into(src, out, *, mode="linear"):
-    """Resize Float32 to out.shape using endpoint linear or nearest sampling."""
+    """Resize to out.shape using endpoint linear or nearest sampling."""
     return _native.resize_into(_library(), src, out, mode=mode)
 
 
@@ -67,3 +72,26 @@ def correlate_f32_into(src, weights, out):
 def gaussian_zyx_into(src, sigma, out, *, radius=None, scratch=None):
     """Reflected ZYX Gaussian. Pass scalar or ZYX sigma and optional radii."""
     return _native.gaussian_zyx_into(_library(), src, sigma, out, radius=radius, scratch=scratch)
+
+
+def threshold_into(src, level, out):
+    """Write strict src > level into a Boolean array of rank 1–4."""
+    return _native.threshold_into(_library(), src, level, out)
+
+
+def maximum_into(src, out):
+    """Centered 3×3×3 reflected maximum, using total order for floats."""
+    return _native.maximum_into(_library(), src, out)
+
+
+def minimum_into(src, out):
+    """Centered 3×3×3 reflected minimum, using total order for floats."""
+    return _native.minimum_into(_library(), src, out)
+
+
+def correlate_into(src, weights, out):
+    """Apply ZYX weights with zero exterior. Use float32 weights except float64 for float64 input."""
+    return _native.correlate_into(_library(), src, weights, out)
+
+
+gaussian_into = gaussian_zyx_into

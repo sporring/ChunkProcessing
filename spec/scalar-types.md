@@ -1,0 +1,42 @@
+# Scalar image types
+
+Use this checklist for each scalar operation. State which combinations of source, result, coefficients and scratch are supported in each interface. Give a numerical or performance reason for each exclusion. This first set applies to the seven dense operations below. Existing plane, slab, affine and specialized pointwise contracts remain independent.
+
+| Rust and C suffix | NumPy | .NET |
+|---|---|---|
+| u8 / i8 | uint8 / int8 | byte / sbyte |
+| u16 / i16 | uint16 / int16 | ushort / short |
+| u32 / i32 | uint32 / int32 | uint / int |
+| f32 / f64 | float32 / float64 | float / double |
+
+All eight numeric types T use the same source, destination and scratch type except threshold output. No array conversion, staging volume, implicit casting or per-pixel type dispatch. The set covers integers represented exactly in binary64 and native single and double precision. Wider integers require separate precision rules. Half precision requires a separate CPU and rounding assessment.
+
+NumPy bool supports threshold, min, max, median (majority) and nearest resize. Read nonzero as true and write canonical bytes. The .NET equivalent uses canonical byte masks 0/1 directly. Linear interpolation and weighted filters have no agreed conversion of fractional values to truth. Reject Boolean inputs for these calls in Python. Use explicit numeric images for weighted operations.
+
+## Dense entry points
+
+Python signatures and defaults are in [python.md](python.md). In .NET, S is Shape3 in ZYX order, R<T> is ReadOnlySpan<T> and W<T> is Span<T>. Each Native method returns void. Pass active spans only. Shapes are nonempty and lengths exact except threshold (equal lengths including empty) and scratch (at least the specified length). Inputs stay immutable, output and scratch are disjoint and exclusive during the synchronous call. Invalid arguments fail before writes with ArgumentException or Python ValueError.
+
+| Python | .NET signature |
+|---|---|
+| threshold_into | ThresholdInto(R<T> src, T level, W<byte> dst) |
+| minimum_into / maximum_into | MinimumInto / MaximumInto(S shape, R<T> src, W<T> dst) |
+| median_into | MedianInto(S shape, R<T> src, uint radius, W<T> dst, W<T> scratch, bool reflect=false) |
+| resize_into | ResizeInto(S shape, R<T> src, S output, W<T> dst, bool linear=true) |
+| correlate_into | CorrelateInto(S shape, R<T> src, S kernel, R<K> weights, W<T> dst) |
+| gaussian_into | GaussianZyxInto(S shape, R<T> src, R<double> sigma, W<T> dst, W<T> scratch, R<ulong> radius=default) |
+
+The [private C declarations](../crates/chunkprocessing-ffi/include/chunkprocessing.h) define pointer order, counts and flags. Pass three sigma values and either zero or three radii. Use the same typed scratch lengths as Python. Rust keeps the existing threshold_into, threshold_window_into, minimum_into, maximum_into, median_with_boundary_into and geometry::resize_into names with inferred sample type. Gaussian::apply_into accepts typed windows and scratch. The reflected mode below is used by both dense bindings. XYZ zero still explicitly selects Float32 arithmetic. For correlation use convolve_into for Float32 and correlate_wide_into for the binary64 accumulator.
+
+## Numerical rules
+
+* Threshold compares in T, strictly greater in Python and inclusive in .NET. NaN samples compare false. Rust and .NET accept a typed NaN level and both ordered comparisons then yield false. Python integer levels are in-range integers, Boolean levels are bool or 0/1 and floating levels are finite real scalars rounded to T. Reject unrepresentable levels before dispatch.
+* Reflected radius-one extrema and odd median use exact integer order or Rust total_cmp, including negative zero before positive zero and NaNs ordered by sign and payload. Python median defaults to reflection and .NET to zero exterior. Ignore singleton axes in both modes.
+* Endpoint resize selects the nearest sample at half ties toward the higher index. Linear resize interpolates X, Y, Z in binary64. Integer results round to nearest, ties to even, then saturate.
+* Correlation takes odd finite ZYX weights in sampling order with zero exterior. K is Float32 except for Float64 images, where K is Float64. Preserve the existing optimized Float32 accumulation for Float32. All other types accumulate in binary64 with separate multiply and add, then store once with the linear resize rounding rule. At most 64 binary64 partial sums per block. The StackProcessing UInt16 plane convolution uses fused Float32 and remains a separate profile.
+* Reflected Gaussian uses binary64 weights and accumulation. Store in T after each active Z, Y, X pass, truncating integers toward zero and saturating. Skip zero sigma axes, including exact identity for all zero. See [Gaussian](operations/gaussian-3d.md) for support and workspace.
+* Weighted and interpolated arithmetic assumes finite samples and representable intermediate floating results. No input scan or promise of NaN compatibility with external tools. Integer stores never wrap. Exact sample selection and identity preserve floating bits.
+
+## Verification
+
+The [hand-calculated row](../tests/fixtures/scalar-types.json) fixes the comparison at equality, reflected edges and asymmetric kernel direction. The [Rust tests](../crates/chunkprocessing/tests/scalar.rs) split the row across allocations. The [Python tests](../bindings/python/test_native.py) exercise the numeric matrix, saturation, total order, noncanonical true bytes, argument validation and direct addresses. The [F# probe](../bindings/dotnet/scalar.fsx) checks the typed overloads and managed allocation behavior. Use the [optional SciPy comparison](../reference/qim3d/scalar_types.py) for finite inputs.

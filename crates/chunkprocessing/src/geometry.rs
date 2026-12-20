@@ -25,11 +25,11 @@ pub enum Interpolation {
     Linear,
 }
 
-pub fn resize_into(
-    src: Window<f32, 3>,
+pub fn resize_into<T: crate::Scalar>(
+    src: Window<T, 3>,
     shape: Shape<3>,
     mode: Interpolation,
-    dst: ImageViewMut<f32, 3>,
+    dst: ImageViewMut<T, 3>,
 ) -> Result<()> {
     let input = src.shape().extents();
     let output = shape.extents();
@@ -42,7 +42,7 @@ pub fn resize_into(
             spacing[i] = (input[i] - 1) as f64 / (output[i] - 1) as f64;
         }
     }
-    resample(src, dst, 0., mode, false, |p| {
+    resample(src, dst, T::default(), mode, false, |p| {
         std::array::from_fn(|i| {
             let x = p[i] as f64 * spacing[i];
             x.min((input[i] - 1) as f64)
@@ -68,10 +68,10 @@ pub fn affine_into(
     })
 }
 
-fn resample(
-    src: Window<f32, 3>,
-    mut dst: ImageViewMut<f32, 3>,
-    fill: f32,
+fn resample<T: crate::Scalar>(
+    src: Window<T, 3>,
+    mut dst: ImageViewMut<T, 3>,
+    fill: T,
     mode: Interpolation,
     affine: bool,
     map: impl Fn([u64; 3]) -> [f64; 3],
@@ -116,7 +116,7 @@ fn resample(
                     continue;
                 }
                 if lo == hi {
-                    *dst = src.span(lo)[0];
+                    *dst = src.span(lo)[0].selected();
                     continue;
                 }
                 let lerp = |a: f64, b: f64, i: usize| {
@@ -129,12 +129,12 @@ fn resample(
                 };
                 let xy = |z| {
                     let row = |y| {
-                        let get = |x| f64::from(src.span([z, y, x])[0]);
+                        let get = |x| src.span([z, y, x])[0].into();
                         lerp(get(lo[2]), get(hi[2]), 2)
                     };
                     lerp(row(lo[1]), row(hi[1]), 1)
                 };
-                *dst = lerp(xy(lo[0]), xy(hi[0]), 0) as f32;
+                *dst = T::nearest(lerp(xy(lo[0]), xy(hi[0]), 0));
             }
         }
     }

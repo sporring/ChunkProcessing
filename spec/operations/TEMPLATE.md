@@ -11,6 +11,8 @@
 
 ## Numerical contract
 
+Check [scalar type coverage](../scalar-types.md) in Rust and each binding. Specify coefficient, accumulator, result and scratch types, overflow and NaN rules. Give a numerical or performance reason for exclusions.
+
 Specify axis order, active axes, components, dtype, permitted strides, parameter domain, boundary policy, rounding and comparison tolerances. Identify decisions that belong in the adapter.
 
 ## Region and memory contract

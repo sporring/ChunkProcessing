@@ -14,6 +14,12 @@ The [median methods](dotnet/Median.cs) query the clipped Z interval and typed sc
 
 The [axis methods](dotnet/Axis.cs) report the required input planes and compute one typed XY output. The [pointwise methods](dotnet/Pointwise.cs) work on active spans of any chunk depth. The [reductions](dotnet/Reductions.cs) leave accumulator storage and ordering with the caller. See the [StackProcessing comparisons](../reference/README.md#axis-and-pointwise-compatibility) before selecting a route.
 
+## Typed dense arrays
+
+Use the [seven dense operations](../spec/scalar-types.md) with any of the eight numeric image types. The [.NET overloads](dotnet/Volumes.g.cs) pin only the supplied spans during each synchronous call. The [F# probe](dotnet/scalar.fsx) shows how to pass typed arrays and pooled storage. Use the existing plane calls for separately owned inputs. The dense correlation on UInt16 has a different accumulator from the StackProcessing plane profile.
+
+The [generator](generate_scalar.py) writes the Rust macro invocations, private header declarations and managed overloads. Run `python -B bindings/generate_scalar.py` after editing its operation table. CI runs the same command with `--check`. The generated files are checked in so Rust and .NET builds have no Python dependency.
+
 ## Python volumes
 
 The [Python module](python/chunkprocessing.py) exposes [whole-array operations](../spec/python.md) only. Use the release library below, set `CHUNKPROCESSING_LIB` to its path and put `bindings/python` on `PYTHONPATH`. No additional compilation step or PyO3 dependency is needed. This source-tree interface is not yet a wheel.
@@ -24,8 +30,10 @@ import chunkprocessing as cp
 
 source = np.arange(15, dtype=np.uint16).reshape(1, 3, 5)
 result = np.empty_like(source)
-cp.minimum_u16_into(source, result)
+cp.minimum_into(source, result)
 cp.median_into(source, 1, result, scratch=np.empty(9, dtype=source.dtype))
+cp.gaussian_into(source, (0, 1.5, 1.5), result)
+cp.threshold_into(source, 7, np.empty(source.shape, dtype=bool))
 ```
 
 Each call borrows aligned C-order arrays, releases the GIL during native execution and returns the supplied output. Keep inputs immutable and outputs and scratch exclusive. Do not resize arrays until return. No per-plane Python loops, halo packing, coercions or staging images. Scratch, when needed, is flat and reusable. The [private adapter](python/_native.py) retains the development library handle convention for qim3d. Its threshold and extrema helpers can decline unsupported combinations before allocation. The consumer controls fallback.
@@ -53,7 +61,7 @@ cp "$CHUNKPROCESSING_LIB" "$managed/"
 dotnet fsi --lib:../stackProcessing/src/Chunk --reference:"$managed/ChunkProcessing.dll" --exec bindings/dotnet/check.fsx
 dotnet fsi --reference:"$managed/ChunkProcessing.dll" --exec bindings/dotnet/spatial.fsx
 dotnet fsi --reference:"$managed/ChunkProcessing.dll" --exec bindings/dotnet/logic.fsx
-for script in axis pointwise reductions median gaussian; do
+for script in axis pointwise reductions median gaussian scalar; do
   dotnet fsi --reference:"$managed/ChunkProcessing.dll" --exec "bindings/dotnet/$script.fsx" || exit 1
 done
 dotnet fsi --lib:../stackProcessing/src/Chunk --reference:"$managed/ChunkProcessing.dll" --exec bindings/dotnet/stream.fsx
@@ -62,7 +70,7 @@ python -B bindings/python/test_native.py -v
 python -B reference/qim3d/check.py
 ```
 
-[The F# check](dotnet/check.fsx) loads the actual pool and threshold kernel from StackProcessing 27da9d6. The fallback runs in a fresh process because native availability is probed once per managed type. It compares with the frozen threshold fixture. The native run also checks overlapping windows, rejection of a partial pin setup, unexpected aliasing, metadata, cancellation, weak-reference collection and balanced retain/release counts. [Python tests](python/test_native.py) check direct addresses at the call boundary, Boolean bytes, guard values, split and dense input, source preservation and invalid layouts. The optional [qim3d comparison](../reference/qim3d/check.py) runs the original callable on fallback and checks native results against it.
+[The F# check](dotnet/check.fsx) loads the actual pool and threshold kernel from StackProcessing 27da9d6. The fallback runs in a fresh process because native availability is probed once per managed type. It compares with the frozen threshold fixture. The native run also checks overlapping windows, rejection of a partial pin setup, unexpected aliasing, metadata, cancellation, weak-reference collection and balanced retain/release counts. [Python tests](python/test_native.py) check direct addresses at the call boundary, Boolean bytes, guard values, all eight numeric input types, source preservation and invalid layouts. The optional [qim3d comparison](../reference/qim3d/check.py) runs the original callable on fallback and checks native results against it.
 
 See the [streaming contract](../spec/streaming.md) and [UInt16 checks and benchmarks](../benchmarks/BATCH.md) for the optional long stream, C++ comparison and SciPy oracle.
 

@@ -196,29 +196,35 @@ impl<'a, T: Copy, const D: usize> Window<'a, T, D> {
 
 /// Radius one on selected axes. At this radius the reflected sample is
 /// the edge itself, so ignoring its duplicate preserves the exact maximum.
-pub fn maximum_into<const D: usize>(
-    src: Window<u16, D>,
+pub fn maximum_into<const D: usize, T: crate::Scalar>(
+    src: Window<T, D>,
     axes: [bool; D],
-    dst: crate::ImageViewMut<u16, D>,
+    dst: crate::ImageViewMut<T, D>,
 ) -> Result<()> {
-    extrema_into::<D, false>(src, axes, dst)
+    extrema_into::<D, false, T>(src, axes, dst)
 }
 
 /// Radius-one minimum on selected axes with reflected physical boundaries.
-pub fn minimum_into<const D: usize>(
-    src: Window<u16, D>,
+pub fn minimum_into<const D: usize, T: crate::Scalar>(
+    src: Window<T, D>,
     axes: [bool; D],
-    dst: crate::ImageViewMut<u16, D>,
+    dst: crate::ImageViewMut<T, D>,
 ) -> Result<()> {
-    extrema_into::<D, true>(src, axes, dst)
+    extrema_into::<D, true, T>(src, axes, dst)
 }
 
-fn extrema_into<const D: usize, const MIN: bool>(
-    src: Window<u16, D>,
+fn extrema_into<const D: usize, const MIN: bool, T: crate::Scalar>(
+    src: Window<T, D>,
     axes: [bool; D],
-    mut dst: crate::ImageViewMut<u16, D>,
+    mut dst: crate::ImageViewMut<T, D>,
 ) -> Result<()> {
-    let combine = |a: u16, b: u16| if MIN { a.min(b) } else { a.max(b) };
+    let combine = |a: T, b: T| {
+        if MIN {
+            a.min_sample(b)
+        } else {
+            a.max_sample(b)
+        }
+    };
     let radius = axes.map(u64::from);
     let region = dst.region();
     src.require(region, radius)?;
@@ -230,7 +236,7 @@ fn extrema_into<const D: usize, const MIN: bool>(
         && src.view_at(region.start).region().end[x] == shape[x];
     for p in region.rows() {
         let out = dst.row_mut(p);
-        let identity = if MIN { u16::MAX } else { 0 };
+        let identity = if MIN { T::HIGH } else { T::LOW };
         out.fill(identity);
         let rows = Region {
             start: from_fn(|i| {
@@ -292,9 +298,9 @@ fn extrema_into<const D: usize, const MIN: bool>(
     Ok(())
 }
 
-pub fn threshold_window_into<const D: usize>(
-    src: Window<u16, D>,
-    level: u16,
+pub fn threshold_window_into<const D: usize, T: Copy + PartialOrd>(
+    src: Window<T, D>,
+    level: T,
     comparison: crate::Comparison,
     mut dst: crate::ImageViewMut<u8, D>,
 ) -> Result<()> {

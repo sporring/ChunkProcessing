@@ -1,5 +1,5 @@
 //! Up to three one-dimensional passes. Scratch belongs to the caller.
-use crate::{region::Result, Boundary, ImageError, ImageViewMut, Shape, Window};
+use crate::{region::Result, Boundary, ImageError, ImageViewMut, Scalar as Pixel, Shape, Window};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GaussianMode {
@@ -140,27 +140,6 @@ fn pairwise_sum(values: &[f64]) -> f64 {
     tail.iter().fold(partial, |sum, &v| sum + v)
 }
 
-trait Pixel: Copy + Into<f64> {
-    fn nearest(value: f32) -> Self;
-    fn truncate(value: f64) -> Self;
-}
-impl Pixel for u16 {
-    fn nearest(value: f32) -> Self {
-        value.round_ties_even() as u16
-    }
-    fn truncate(value: f64) -> Self {
-        value as u16
-    }
-}
-impl Pixel for f32 {
-    fn nearest(value: f32) -> Self {
-        value
-    }
-    fn truncate(value: f64) -> Self {
-        value as f32
-    }
-}
-
 impl Gaussian {
     /// Sigma and optional radii are in array order, independent of pass order.
     pub fn new(sigma: [f64; 3], radius: Option<[usize; 3]>, mode: GaussianMode) -> Result<Self> {
@@ -213,7 +192,7 @@ impl Gaussian {
         dst: ImageViewMut<u16, 3>,
         workspace: &mut [u16],
     ) -> Result<()> {
-        self.apply(src, dst, workspace)
+        self.apply_into(src, dst, workspace)
     }
     pub fn apply_f32(
         &self,
@@ -221,10 +200,11 @@ impl Gaussian {
         dst: ImageViewMut<f32, 3>,
         workspace: &mut [f32],
     ) -> Result<()> {
-        self.apply(src, dst, workspace)
+        self.apply_into(src, dst, workspace)
     }
 
-    fn apply<T: Pixel>(
+    /// ZyxReflect accumulates in f64. XyzZero explicitly selects f32 arithmetic.
+    pub fn apply_into<T: Pixel>(
         &self,
         src: Window<T, 3>,
         mut dst: ImageViewMut<T, 3>,
@@ -414,7 +394,7 @@ fn zero_row<T: Pixel>(k: &[f64], out: &mut [T], mut add: impl FnMut(i128, f32, u
             );
         }
         for (v, a) in chunk.iter_mut().zip(acc) {
-            *v = T::nearest(a)
+            *v = T::nearest(f64::from(a))
         }
     }
 }
@@ -433,6 +413,9 @@ fn zero_columns<'a, T: Pixel + 'a>(
     });
 }
 
+// CPU tuning (docs/CPU.md): keep the boundary calculation visible when
+// the typed loop is specialized in a downstream crate.
+#[inline]
 fn reflected(center: u64, delta: i128, len: u64) -> u64 {
     Boundary::Reflect
         .map(i128::from(center) + delta, len)

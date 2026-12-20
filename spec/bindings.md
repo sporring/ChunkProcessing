@@ -2,6 +2,8 @@
 
 P/Invoke and a ctypes adapter exercise a private, versioned [C interface](../crates/chunkprocessing-ffi/include/chunkprocessing.h) in the same release binary on 64-bit hosts. Only .NET currently exercises the binary line and component calls. Installed packages and production client dispatch remain separate work.
 
+The [dense scalar contract](scalar-types.md) covers the generic whole-array functions in Python and typed spans in .NET. The narrower private qim3d fallback probes and StackProcessing plane calls below retain their client-specific scope.
+
 ## Matching builds
 
 The wrapper, [C header](../crates/chunkprocessing-ffi/include/chunkprocessing.h) and native library form a versioned set. Keep the supported calls and limits fixed for each set and verify the exported functions with the [binding checks](../bindings/README.md) at build and packaging time. A client can select a route from the documented operation, dtype, layout and parameter rules. No runtime `supports(operation)` interface is needed.

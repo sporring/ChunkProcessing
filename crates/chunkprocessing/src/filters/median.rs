@@ -5,6 +5,9 @@ use crate::{region::Result, Boundary, ImageError, ImageViewMut, Shape, Window};
 /// Floating-point samples use total order, including signed zeros and NaNs.
 pub trait MedianSample: Copy + Default {
     fn select_middle(cube: &mut [Self]) -> Self;
+    fn copy_identity(src: &[Self], dst: &mut [Self]) {
+        dst.copy_from_slice(src);
+    }
 }
 
 macro_rules! integer_samples {
@@ -107,7 +110,7 @@ pub fn median_with_boundary_into<T: MedianSample>(
             if used == count {
                 let rows = &rows[..count];
                 if n == 1 {
-                    out.copy_from_slice(&rows[0][..out.len()]);
+                    T::copy_identity(&rows[0][..out.len()], out);
                     continue;
                 }
                 for (j, pixel) in out.iter_mut().enumerate() {

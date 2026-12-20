@@ -181,3 +181,31 @@ fn zero_sigma_needs_no_heap_even_during_planning() {
         .unwrap();
     assert_eq!(COUNT.with(Cell::get) - before, 0);
 }
+
+#[test]
+fn typed_volume_loops_do_not_allocate() {
+    let plan = Gaussian::new([1.; 3], None, GaussianMode::ZyxReflect).unwrap();
+    let input = std::hint::black_box([3f64; 24]);
+    let mut out = [0.; 24];
+    let mut work = [0.; 27];
+    let s = [3, 2, 4];
+    let before = COUNT.with(Cell::get);
+    let src = Window::whole(&input, s).unwrap();
+    plan.apply_into(src, ImageViewMut::new(&mut out, s).unwrap(), &mut work)
+        .unwrap();
+    correlate_wide_into(
+        src,
+        ImageView::new(&[0.25f64; 27], [3; 3]).unwrap(),
+        ImageViewMut::new(&mut out, s).unwrap(),
+    )
+    .unwrap();
+    filters::median_into(src, 1, ImageViewMut::new(&mut out, s).unwrap(), &mut work).unwrap();
+    geometry::resize_into(
+        src,
+        Shape::new(s).unwrap(),
+        geometry::Interpolation::Linear,
+        ImageViewMut::new(&mut out, s).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(COUNT.with(Cell::get), before);
+}

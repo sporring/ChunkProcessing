@@ -127,40 +127,6 @@ fn status(f: impl FnOnce() -> Result<(), i32> + std::panic::UnwindSafe) -> i32 {
 }
 
 /// # Safety
-/// The caller must provide initialized, live input and writable output for
-/// their stated lengths, with no concurrent writers or other output users.
-/// Empty arrays may use null. Overlap is rejected before use.
-#[no_mangle]
-pub unsafe extern "C" fn cp_v1_threshold(
-    src: *const u16,
-    len: u64,
-    level: u16,
-    inclusive: u8,
-    dst: *mut u8,
-    dst_len: u64,
-) -> i32 {
-    status(|| {
-        let comparison = match inclusive {
-            0 => Comparison::Greater,
-            1 => Comparison::GreaterOrEqual,
-            _ => return Err(INVALID),
-        };
-        if len != dst_len {
-            return Err(INVALID);
-        }
-        if len == 0 {
-            return Ok(());
-        }
-        let n = size(len)?;
-        let output = range(dst, n)?;
-        // SAFETY: caller keeps storage alive. read checks disjointness first.
-        let input = unsafe { read(src, n, &output)? };
-        let mask = unsafe { slice::from_raw_parts_mut(dst, n) };
-        threshold_into(input, level, comparison, mask).map_err(|_| INVALID)
-    })
-}
-
-/// # Safety
 /// Caller guarantees the table and all input spans are initialized, readable,
 /// stable and live through return. The output must be writable and exclusive.
 /// All spans are contiguous and use element counts. Overlap is checked here.

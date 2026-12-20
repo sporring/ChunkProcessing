@@ -1,0 +1,80 @@
+open System
+open System.IO
+open System.Text.Json
+open ChunkProcessing
+
+let check ok = if not ok then failwith "Scalar volume mismatch"
+let rejects f =
+    try f(); failwith "Expected rejection"
+    with :? ArgumentException -> ()
+let fixture = JsonDocument.Parse(File.ReadAllText(Path.Combine(__SOURCE_DIRECTORY__, "../../tests/fixtures/scalar-types.json")))
+let samples (name: string) = fixture.RootElement.GetProperty(name).EnumerateArray() |> Seq.map (fun v -> v.GetInt16()) |> Seq.toArray
+let src = samples "input"
+let dst = Array.create 7 77s
+let scratch = Array.create 4 99s
+let mask = Array.zeroCreate<byte> 5
+let shape = Shape3(1UL,1UL,5UL)
+let target () = dst.AsSpan(1,5)
+let compareWith name = check (dst[1..5] = samples name && dst[0] = 77s && dst[6] = 77s)
+Native.ThresholdInto(ReadOnlySpan<int16>(src),6s,mask.AsSpan())
+check (mask = (samples "inclusive" |> Array.map byte))
+Native.MaximumInto(shape,ReadOnlySpan<int16>(src),target())
+compareWith "maximum"
+Native.MinimumInto(shape,ReadOnlySpan<int16>(src),target())
+compareWith "minimum"
+Native.MedianInto(shape,ReadOnlySpan<int16>(src),1u,target(),scratch.AsSpan(),true)
+compareWith "median"
+check (scratch[3] = 99s)
+Native.CorrelateInto(shape,ReadOnlySpan<int16>(src),Shape3(1UL,1UL,3UL),ReadOnlySpan<float32>(samples "weights" |> Array.map float32),target())
+compareWith "correlation"
+let sigma = [|0.;0.;0.|]
+Native.GaussianZyxInto(shape,ReadOnlySpan<int16>(src),ReadOnlySpan<double>(sigma),target(),Span<int16>.Empty,ReadOnlySpan<uint64>.Empty)
+compareWith "input"
+rejects(fun () -> Native.GaussianZyxInto(shape,ReadOnlySpan<int16>(src),ReadOnlySpan<double>(sigma,0,2),target(),scratch.AsSpan(),ReadOnlySpan<uint64>.Empty))
+rejects(fun () -> Native.GaussianZyxInto(shape,ReadOnlySpan<int16>(src),ReadOnlySpan<double>(sigma),target(),scratch.AsSpan(),ReadOnlySpan<uint64>([|1UL|])))
+rejects(fun () -> Native.MedianInto(shape,ReadOnlySpan<int16>(src),1u,target(),scratch.AsSpan(0,2),true))
+rejects(fun () -> Native.MaximumInto(shape,ReadOnlySpan<int16>(src),src.AsSpan()))
+compareWith "input"
+check (src = samples "input")
+let large = [|UInt32.MaxValue-2u;UInt32.MaxValue|]
+let result = Array.zeroCreate<uint32> 3
+Native.ResizeInto(Shape3(1UL,1UL,2UL),ReadOnlySpan<uint32>(large),Shape3(1UL,1UL,3UL),result.AsSpan(),true)
+check (result = [|large[0];large[0]+1u;large[1]|])
+let values = [|-1.0;Double.NaN;2.;2.1;3.|]
+Native.ThresholdInto(ReadOnlySpan<double>(values),2.,mask.AsSpan())
+check (mask = [|0uy;0uy;1uy;1uy;1uy|])
+// Include each of the other storage types in the F# overload checks.
+let signed = [|-128y; 5y; 6y; -9y; 127y|]
+let least = Array.zeroCreate<sbyte> 5
+Native.MinimumInto(shape,ReadOnlySpan<sbyte>(signed),least.AsSpan())
+check (least = [|-128y;-128y;-9y;-9y;-9y|])
+let bits = [|0uy;1uy;0uy;0uy;1uy|]
+Native.MaximumInto(shape,ReadOnlySpan<byte>(bits),mask.AsSpan())
+check (mask = Array.create 5 1uy)
+let identity = [|1.f|]
+let singles = Array.map float32 src
+let singleResult = Array.zeroCreate<float32> 5
+Native.CorrelateInto(shape,ReadOnlySpan<float32>(singles),Shape3(1UL,1UL,1UL),ReadOnlySpan<float32>(identity),singleResult.AsSpan())
+check (singleResult = singles)
+let ids = [|Int32.MinValue;1;2;3;Int32.MaxValue|]
+let med = Array.zeroCreate<int> 5
+Native.MedianInto(shape,ReadOnlySpan<int>(ids),1u,med.AsSpan(),(Array.zeroCreate<int> 3).AsSpan(),true)
+check (med = ids)
+let positive = Array.map uint16 src
+let output = Array.zeroCreate<uint16> 5
+let pool = Array.zeroCreate<uint16> 10
+let smoothing = [|1.;1.;1.|]
+let radii = [|1UL;1UL;1UL|]
+let repeat () =
+    for _ in 1..100 do
+        Native.ThresholdInto(ReadOnlySpan<int16>(src),6s,mask.AsSpan())
+        Native.MaximumInto(shape,ReadOnlySpan<uint16>(positive),output.AsSpan())
+        Native.MedianInto(shape,ReadOnlySpan<int16>(src),1u,target(),scratch.AsSpan(),true)
+        Native.GaussianZyxInto(shape,ReadOnlySpan<uint16>(positive),ReadOnlySpan<double>(smoothing),output.AsSpan(),pool.AsSpan(),ReadOnlySpan<uint64>(radii))
+repeat()
+let measure () =
+    let before = GC.GetAllocatedBytesForCurrentThread()
+    repeat()
+    GC.GetAllocatedBytesForCurrentThread() - before
+check (measure() = 0L)
+printfn "Scalar volume and managed allocation checks passed"
