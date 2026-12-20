@@ -1,0 +1,174 @@
+//! Pointwise operations on active, equally located spans.
+use crate::{region::Result, ImageError};
+#[derive(Clone, Copy)]
+pub enum Operand<'a> {
+    Samples(&'a [f32]),
+    Scalar(f32),
+}
+#[derive(Clone, Copy)]
+pub enum Arithmetic {
+    Add,
+    Subtract,
+    Multiply,
+    Divide,
+    Minimum,
+    Maximum,
+}
+#[derive(Clone, Copy)]
+pub enum Relation {
+    Equal,
+    NotEqual,
+    Less,
+    LessEqual,
+    Greater,
+    GreaterEqual,
+}
+#[derive(Clone, Copy)]
+pub enum Logic {
+    And,
+    Or,
+    Xor,
+    Difference,
+}
+
+fn lengths(n: usize, a: usize, b: usize) -> Result<()> {
+    if a == n && b == n {
+        Ok(())
+    } else {
+        Err(ImageError::Buffer)
+    }
+}
+pub fn arithmetic_into(a: Operand, b: Operand, op: Arithmetic, out: &mut [f32]) -> Result<()> {
+    use Operand::*;
+    for input in [a, b] {
+        if matches!(input,Samples(s) if s.len()!=out.len()) {
+            return Err(ImageError::Buffer);
+        }
+    }
+    if matches!(op, Arithmetic::Divide)
+        && match b {
+            Samples(v) => v.contains(&0.),
+            Scalar(x) => x == 0.,
+        }
+    {
+        return Err(ImageError::Kernel);
+    }
+    // Dispatch span/scalar layout once. The arithmetic loops operate
+    // directly on slices without expanding either scalar into a buffer.
+    fn apply(a: Operand, b: Operand, out: &mut [f32], f: impl Fn(f32, f32) -> f32) {
+        match (a, b) {
+            (Samples(x), Samples(y)) => {
+                for ((&u, &v), d) in x.iter().zip(y).zip(out) {
+                    *d = f(u, v)
+                }
+            }
+            (Samples(x), Scalar(y)) => {
+                for (&u, d) in x.iter().zip(out) {
+                    *d = f(u, y)
+                }
+            }
+            (Scalar(x), Samples(y)) => {
+                for (&v, d) in y.iter().zip(out) {
+                    *d = f(x, v)
+                }
+            }
+            (Scalar(x), Scalar(y)) => out.fill(f(x, y)),
+        }
+    }
+    use Arithmetic::*;
+    match op {
+        Add => apply(a, b, out, |x, y| x + y),
+        Subtract => apply(a, b, out, |x, y| x - y),
+        Multiply => apply(a, b, out, |x, y| x * y),
+        Divide => apply(a, b, out, |x, y| x / y),
+        Minimum => apply(a, b, out, f32::min),
+        Maximum => apply(a, b, out, f32::max),
+    }
+    Ok(())
+}
+pub fn compare_into<T: PartialOrd>(a: &[T], b: &[T], op: Relation, out: &mut [u8]) -> Result<()> {
+    lengths(out.len(), a.len(), b.len())?;
+    for ((x, y), d) in a.iter().zip(b).zip(out) {
+        use Relation::*;
+        *d = u8::from(match op {
+            Equal => x == y,
+            NotEqual => x != y,
+            Less => x < y,
+            LessEqual => x <= y,
+            Greater => x > y,
+            GreaterEqual => x >= y,
+        });
+    }
+    Ok(())
+}
+pub fn mask_into<T: Copy>(a: &[T], mask: &[u8], outside: T, out: &mut [T]) -> Result<()> {
+    lengths(out.len(), a.len(), mask.len())?;
+    for ((&x, &m), d) in a.iter().zip(mask).zip(out) {
+        *d = if m == 0 { outside } else { x }
+    }
+    Ok(())
+}
+pub fn logic_into(a: &[u8], b: &[u8], op: Logic, out: &mut [u8]) -> Result<()> {
+    lengths(out.len(), a.len(), b.len())?;
+    for ((&x, &y), d) in a.iter().zip(b).zip(out) {
+        *d = match op {
+            Logic::And => x & y,
+            Logic::Or => x | y,
+            Logic::Xor => x ^ y,
+            Logic::Difference => u8::from(x != 0 && y == 0),
+        };
+    }
+    Ok(())
+}
+fn map_into<T: Copy, U>(a: &[T], out: &mut [U], f: impl Fn(T) -> U) -> Result<()> {
+    if a.len() != out.len() {
+        return Err(ImageError::Buffer);
+    }
+    for (&x, d) in a.iter().zip(out) {
+        *d = f(x)
+    }
+    Ok(())
+}
+pub fn not_into(a: &[u8], out: &mut [u8]) -> Result<()> {
+    map_into(a, out, |x| u8::from(x == 0))
+}
+pub fn cast_into<T: Copy, U: From<T>>(a: &[T], out: &mut [U]) -> Result<()> {
+    map_into(a, out, U::from)
+}
+pub fn range_into(a: &[f32], [lo, hi]: [f32; 2], out: &mut [u8]) -> Result<()> {
+    map_into(a, out, |x| u8::from(lo <= x && x <= hi))
+}
+
+/// Saturating Rust float-to-integer casts also map NaN to zero.
+pub fn cast_u8_into(a: &[f32], out: &mut [u8]) -> Result<()> {
+    map_into(a, out, |x| x.round_ties_even() as u8)
+}
+pub fn cast_u16_into(a: &[f32], out: &mut [u16]) -> Result<()> {
+    map_into(a, out, |x| x.round_ties_even() as u16)
+}
+
+#[derive(Debug, Clone, Copy)]
+pub enum Unary {
+    Abs,
+    Log,
+    Sqrt,
+    Square,
+    ShiftScale(f32, f32),
+    Invert(f32),
+    Clamp(f32, f32),
+}
+pub fn unary_into(a: &[f32], op: Unary, out: &mut [f32]) -> Result<()> {
+    use Unary::*;
+    if matches!(op,Clamp(lo,hi) if lo>hi || !lo.is_finite() || !hi.is_finite()) {
+        return Err(ImageError::Kernel);
+    }
+    map_into(a, out, |x| match op {
+        Abs => x.abs(),
+        Log => x.ln(),
+        Sqrt => x.sqrt(),
+        Square => x * x,
+        ShiftScale(s, k) => (x + s) * k,
+        Invert(max) => max - x,
+        Clamp(lo, hi) => x.clamp(lo, hi),
+    })
+}

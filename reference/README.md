@@ -29,11 +29,14 @@ assemblies=../stackProcessing/src/StackProcessing/bin/Release/net10.0
 asyncseq="$HOME/.nuget/packages/fsharp.control.asyncseq/4.15.0/lib/netstandard2.1"
 dotnet fsi --lib:"$assemblies" --lib:"$asyncseq" --exec reference/stackprocessing/morphology.fsx
 dotnet fsi --lib:"$assemblies" --lib:"$asyncseq" --exec reference/stackprocessing/filters.fsx
+dotnet fsi --lib:"$assemblies" --lib:"$asyncseq" --exec reference/stackprocessing/objects.fsx
 ```
+
+The [object driver](stackprocessing/objects.fsx) checks the hand-labeled [late bridge](../tests/fixtures/label-bridge.json) and signed distances against a direct scan. It exercises depths 1, 2 and 3 and one and two workers. On macOS set `DYLD_LIBRARY_PATH="$assemblies"` for the process if needed. The additional checks used existing assemblies alongside 597b5a66. They establish numbering for this fixture only.
 
 The [morphology driver](stackprocessing/morphology.fsx) checks the public binary erosion and dilation stages. The [filter driver](stackprocessing/filters.fsx) runs 3D convolution, the axis stages, separable convolution and Gaussian smoothing with one and two workers. It checks shapes, values, argument failures and input reference release. Additional probes cover Otsu and moments, quantiles, median, first differences, Sobel magnitude and the contour flag. These tiny drivers materialize their results for comparison. They provide no performance evidence.
 
-For a fresh build, direct artifacts outside the sibling trees. The following macOS example assumes the referenced Zarr.NET project, cached NuGet packages, clang++, pkg-config, FFTW3f and libtiff. Run the two stage commands above using the resulting `assemblies` value.
+For a fresh build, direct artifacts outside the sibling trees. The following macOS example assumes the referenced Zarr.NET project, cached NuGet packages, clang++, pkg-config, FFTW3f and libtiff. Run the stage commands above using the resulting `assemblies` value.
 
 ```sh
 out=$(mktemp -d)

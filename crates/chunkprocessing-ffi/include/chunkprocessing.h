@@ -19,8 +19,27 @@ typedef struct {
     uint64_t z;
 } cp_plane_u16;
 
+typedef struct {
+    const uint8_t *data;
+    uint64_t len;
+    uint64_t z;
+} cp_plane_u8;
+
 enum { CP_OK = 0, CP_INVALID = 1, CP_OVERLAP = 2, CP_PANIC = 3 };
 uint32_t cp_v1_abi(void); /* returns 1 */
+/* 27 bytes: count then 13 (before,after) pairs. */
+int32_t cp_v1_binary_plan(uint32_t radius, uint8_t *plan, uint64_t len);
+int32_t cp_v1_binary_line(uint32_t radius, uint32_t index, uint8_t erode,
+    uint64_t depth, uint64_t height, uint64_t width, uint64_t z,
+    const cp_plane_u8 *planes, uint64_t count, uint8_t *dst, uint64_t len);
+int32_t cp_v1_rgb_map(const uint8_t *src, uint64_t len, const uint8_t *table,
+    uint64_t entries, uint8_t *dst, uint64_t dst_len);
+int32_t cp_v1_rgb_split(const uint8_t *src, uint64_t len, uint8_t *r, uint64_t nr,
+    uint8_t *g, uint64_t ng, uint8_t *b, uint64_t nb);
+int32_t cp_v1_rgb_join(const uint8_t *r, uint64_t nr, const uint8_t *g, uint64_t ng,
+    const uint8_t *b, uint64_t nb, uint8_t *dst, uint64_t len);
+int32_t cp_v1_magnitude_f32(const float *x, uint64_t nx, const float *y, uint64_t ny,
+    const float *z, uint64_t nz, float *dst, uint64_t len);
 /* Radius one in ZYX. Supply exactly z-1 through z+1 clipped at volume ends. */
 int32_t cp_v1_maximum_u16(uint64_t depth, uint64_t height, uint64_t width, uint64_t z,
                            const cp_plane_u16 *planes, uint64_t count,

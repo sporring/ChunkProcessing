@@ -15,6 +15,8 @@ Run `rg 'CPU tuning|CPU numerics' crates/chunkprocessing/src`. A tuning choice m
 | [Gaussian](../crates/chunkprocessing/src/gaussian.rs) · `BLOCK` | A fixed stack accumulator covers up to 64 samples. Its size has no measured optimum. | Count per-worker stack use. Exercise widths around block boundaries and input splits. |
 | [Gaussian](../crates/chunkprocessing/src/gaussian.rs) · `pairwise_sum`, `add_pair` | The reflected profile models the pinned NumPy and SciPy builds. Product rounding can change integer truncation. | Check [singletons and intermediate results](../spec/operations/gaussian-3d.md#evidence) against the actual target libraries. CPU family alone cannot select numerical semantics. |
 
+The [additional CPU measurements](../benchmarks/EXTENSIONS.md) include two .NET compilation settings. Repeat the matched scheduling and warm-up conditions when comparing platforms. FFT trigonometry and eigensolvers need numerical checks on each platform. The M1 phase probe found a one-ULP difference for `atan2f(-0,-1)`. The negative real axis now uses Float32 π with the sign of the imaginary zero. Compare isolated eigenvectors up to sign and repeated eigenspaces via projectors.
+
 ## When a second implementation earns its place
 
 1. Start with the marked loop. Inspect the release binary and measure the same data and output policy on that host. Keep a portable implementation that passes the shared fixtures. Retain the current public Rust, C, Python and .NET signatures.

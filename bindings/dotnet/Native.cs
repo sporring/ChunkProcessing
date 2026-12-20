@@ -6,7 +6,7 @@ namespace ChunkProcessing;
 // The caller retains the pool rentals. Only ByteLength bytes are active.
 public readonly record struct Plane(ulong Z, byte[] Storage, int ByteLength);
 
-public static unsafe class Native
+public static unsafe partial class Native
 {
     private const string Library = "chunkprocessing_ffi";
     private const int MaxPlanes = 11;

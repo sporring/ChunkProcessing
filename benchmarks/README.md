@@ -2,6 +2,8 @@
 
 See the [in-memory comparison](RESULTS.md), [convolution and raw I/O study](CONVOLUTION.md) and [raw CSV files](results/). These opt-in benchmarks live in a separate Cargo workspace. Routine library tests do not compile them, time code or start clients. The CPU benchmark depends only on the local crate. No application or binding code changes are required.
 
+See [additional CPU measurements](EXTENSIONS.md) for the standalone Rust driver, complete .NET binary chains, packed RGB lookup, independent vector chunks and the impact of tiered compilation.
+
 ## TIFF and Zarr
 
 The [storage results](STORAGE.md) compare full-block reads, writes and streaming copies with the [optional storage harness](storage/README.md). Its isolated Cargo workspace includes format libraries. The [Zarr.NET error report](../docs/ZARRNET_BLOSC_REPORT.md) reproduces the excluded Blosc cases.

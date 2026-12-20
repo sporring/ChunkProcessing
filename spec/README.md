@@ -7,7 +7,8 @@ A specification defines what to preserve. A reference driver records what a part
 | Operation | Scope | Upstream evidence | Implementation | Next check |
 |---|---|---|---|---|
 | [Threshold](operations/threshold.md) | UInt16 input, integral threshold in range, slices and windows | F# chunk kernel and qim3d 1.7.0 | Rust and private adapters | Test installed builds |
-| [Binary erosion and dilation](operations/binary-morphology.md) | 3D UInt8 masks, radii 0–32 | StackProcessing zonohedral line passes | Rust plan and borrowed plane kernel | Measure live intermediate planes and throughput in the F# wrapper |
+| [Binary morphology](operations/binary-morphology.md) | 3D UInt8 masks, radii 0–32 | StackProcessing zonohedral line passes | Rust plans and .NET line calls | Verify chains within the consumer scheduler |
+| [RGB and vectors](operations/cpu-extension.md#components-and-color) | Packed RGB8 and three independent Float32 components | F# lookup loop and StackProcessing magnitude | Rust and private .NET calls | Confirm real reader layouts and metadata |
 | [Neighborhood maximum](operations/maximum.md) | UInt16, selected axes in ranks 1–4 | qim3d function and class, hand cases | Rust windows and private 3D adapters | Validate host dispatch and fallback in real pipelines |
 | [3D convolution](operations/convolution-3d.md) | Odd Float32 kernel on UInt16 or Float32 | StackProcessing public stages and independent SciPy correlation | Rust Float32 windows, Float32 and UInt16 planes | Verify UInt16 contraction against each native build |
 | [Sequential raw I/O](operations/raw-stream.md) | Headerless Float32 ZYX | [File benchmarks](../benchmarks/CONVOLUTION.md) | Benchmark hosts only | Verify short reads, write failures and offset arithmetic before public use |
@@ -21,7 +22,7 @@ Run the [reference scripts](../reference/README.md) only to refresh evidence. Ke
 
 The [StackProcessing index](stackprocessing.md) links each named public function in the pinned façade to a contract or host responsibility. The [inventory](../docs/INVENTORY.md) supplies source paths, revision pins, upstream tests, migration priorities and Python-only operations. API, K and other source abbreviations follow its [key](../docs/INVENTORY.md#reading-the-tables).
 
-These are **drafts for review**. Statements about named implementations describe the inspected revisions. Only cases explicitly linked to executed checks have new runtime evidence. Examples, resource bounds for new paths and acceptance checks are proposals. The table above tracks implementation separately.
+The [CPU operation interfaces](operations/cpu-extension.md) record the implemented Rust subsets and workspace requirements. The broader families below remain **drafts for review**. Only cases explicitly linked to executed checks have new runtime evidence. See [CPU measurements](../benchmarks/EXTENSIONS.md) for the tested configurations.
 
 | Family | Scope | Constraint that affects dispatch |
 |---|---|---|

@@ -150,3 +150,53 @@ impl BinaryLine {
         Ok(())
     }
 }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BinaryFilter {
+    Dilate,
+    Erode,
+    Open,
+    Close,
+}
+
+/// A pass consumes the previous pass's domain, including physical edges.
+pub fn binary_plan(
+    op: BinaryFilter,
+    radius: u32,
+) -> Result<impl Iterator<Item = (BinaryOp, BinaryLine)>, MorphologyError> {
+    use BinaryOp::*;
+    let (a, b) = match op {
+        BinaryFilter::Dilate => (Dilate, None),
+        BinaryFilter::Erode => (Erode, None),
+        BinaryFilter::Open => (Erode, Some(Dilate)),
+        BinaryFilter::Close => (Dilate, Some(Erode)),
+    };
+    Ok(binary_lines(radius)?.map(move |line| (a, line)).chain(
+        binary_lines(if b.is_some() { radius } else { 0 })?.map(move |line| (b.unwrap_or(a), line)),
+    ))
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BinaryContrast {
+    WhiteTopHat,
+    BlackTopHat,
+    Gradient,
+    Contour,
+}
+/// Branches for foreground difference. None means retain the input.
+pub fn binary_branches(
+    op: BinaryContrast,
+    radius: u32,
+) -> Result<(Option<BinaryFilter>, Option<BinaryFilter>, u32), MorphologyError> {
+    use BinaryContrast::*;
+    use BinaryFilter::*;
+    if radius > 32 && op != Contour {
+        return Err(MorphologyError::Radius);
+    }
+    Ok(match op {
+        WhiteTopHat => (None, Some(Open), radius),
+        BlackTopHat => (Some(Close), None, radius),
+        Gradient => (Some(Dilate), Some(Erode), radius),
+        Contour => (None, Some(Erode), 1),
+    })
+}

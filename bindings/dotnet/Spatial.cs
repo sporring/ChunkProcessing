@@ -1,0 +1,130 @@
+using System;
+using System.Runtime.InteropServices;
+
+namespace ChunkProcessing;
+
+public enum BinaryFilter { Dilate, Erode, Open, Close }
+
+public readonly struct BinaryPass
+{
+    internal readonly uint Radius, Index;
+    internal readonly byte Erode;
+    public int Before { get; }
+    public int After { get; }
+
+    internal BinaryPass(uint radius, uint index, bool erosion, int before, int after)
+    {
+        Radius = radius;
+        Index = index;
+        Erode = (byte)(erosion ? 1 : 0);
+        Before = before;
+        After = after;
+    }
+
+    public (ulong First, int Count) InputRange(ulong depth, ulong z)
+    {
+        if (Radius == 0 || z >= depth) throw new ArgumentOutOfRangeException();
+        ulong left = Math.Min(z, (ulong)Before);
+        ulong right = Math.Min(depth - z - 1, (ulong)After);
+        return (z - left, (int)(1 + left + right));
+    }
+
+    public void ApplyInto(ulong depth, ulong height, ulong width, ulong z,
+        ReadOnlySpan<Plane> planes, Span<byte> output)
+        => Native.ApplyLine(this, depth, height, width, z, planes, output);
+}
+
+public static unsafe partial class Native
+{
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_binary_plan(uint radius, byte* plan, ulong len);
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_binary_line(uint radius, uint index, byte erode,
+        ulong depth, ulong height, ulong width, ulong z, PlaneDescriptor* src,
+        ulong count, byte* dst, ulong len);
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_rgb_split(byte* src, ulong len, byte* r, ulong nr,
+        byte* g, ulong ng, byte* b, ulong nb);
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_rgb_join(byte* r, ulong nr, byte* g, ulong ng,
+        byte* b, ulong nb, byte* dst, ulong len);
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_magnitude_f32(float* x, ulong nx, float* y, ulong ny,
+        float* z, ulong nz, float* dst, ulong len);
+
+    public static BinaryPass[] BinaryPlan(BinaryFilter filter, uint radius)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        if (!Enum.IsDefined(filter)) throw new ArgumentOutOfRangeException(nameof(filter));
+        byte* plan = stackalloc byte[27];
+        Check(cp_v1_binary_plan(radius, plan, 27));
+        int n = plan[0];
+        bool firstErodes = filter is BinaryFilter.Erode or BinaryFilter.Open;
+        var passes = new BinaryPass[filter is BinaryFilter.Open or BinaryFilter.Close ? 2*n : n];
+        for (int i = 0; i < passes.Length; i++)
+        {
+            int line = i % n;
+            passes[i] = new BinaryPass(radius, (uint)line, (i < n) == firstErodes,
+                plan[1 + 2*line], plan[2 + 2*line]);
+        }
+        return passes;
+    }
+
+    internal static void ApplyLine(BinaryPass pass, ulong depth, ulong height, ulong width,
+        ulong z, ReadOnlySpan<Plane> planes, Span<byte> output)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        if (planes.Length != pass.InputRange(depth,z).Count)
+            throw new ArgumentException("Incorrect plane count.");
+        PlaneDescriptor* table = stackalloc PlaneDescriptor[planes.Length];
+        Span<GCHandle> pins = stackalloc GCHandle[planes.Length];
+        int pinned = 0;
+        try
+        {
+            Pin(planes, 1, table, pins, ref pinned);
+            fixed (byte* dst = output)
+                Check(cp_v1_binary_line(pass.Radius, pass.Index, pass.Erode, depth, height,
+                    width, z, table, (ulong)planes.Length, dst, (ulong)output.Length));
+        }
+        finally
+        {
+            while (pinned > 0) pins[--pinned].Free();
+        }
+    }
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_rgb_map(byte* src, ulong len, byte* table, ulong entries,
+        byte* dst, ulong dstLen);
+
+    public static void MapRgbInto(ReadOnlySpan<byte> packed, ReadOnlySpan<byte> table, Span<byte> output)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        fixed (byte* src = packed, lookup = table, dst = output)
+            Check(cp_v1_rgb_map(src, (ulong)packed.Length, lookup, (ulong)table.Length, dst, (ulong)output.Length));
+    }
+
+    public static void SplitRgbInto(ReadOnlySpan<byte> packed, Span<byte> r, Span<byte> g, Span<byte> b)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        fixed (byte* src = packed, x = r, y = g, z = b)
+            Check(cp_v1_rgb_split(src, (ulong)packed.Length, x, (ulong)r.Length, y, (ulong)g.Length, z, (ulong)b.Length));
+    }
+
+    public static void JoinRgbInto(ReadOnlySpan<byte> r, ReadOnlySpan<byte> g, ReadOnlySpan<byte> b, Span<byte> packed)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        fixed (byte* x = r, y = g, z = b, dst = packed)
+            Check(cp_v1_rgb_join(x, (ulong)r.Length, y, (ulong)g.Length, z, (ulong)b.Length, dst, (ulong)packed.Length));
+    }
+
+    public static void MagnitudeInto(ReadOnlySpan<float> x, ReadOnlySpan<float> y, ReadOnlySpan<float> z, Span<float> output)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        fixed (float* a = x, b = y, c = z, dst = output)
+            Check(cp_v1_magnitude_f32(a, (ulong)x.Length, b, (ulong)y.Length, c, (ulong)z.Length, dst, (ulong)output.Length));
+    }
+}

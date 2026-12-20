@@ -216,3 +216,50 @@ fn rejects_excess_depth_and_coordinate_overflow_before_writing() {
     }
     assert_eq!(dst, [99]);
 }
+
+#[test]
+fn binary_and_component_borrows() {
+    let mut plan = [0; 27];
+    let mut src = [1u8, 0, 0, 1];
+    let mut out = [99; 2];
+    let mut p = [
+        Plane {
+            data: src.as_ptr(),
+            len: 2,
+            z: 0,
+        },
+        Plane {
+            data: src[2..].as_ptr(),
+            len: 2,
+            z: 1,
+        },
+    ];
+    unsafe {
+        assert_eq!(cp_v1_binary_plan(1, plan.as_mut_ptr(), 27), OK);
+        assert_eq!(&plan[..7], &[3, 0, 0, 0, 0, 0, 1]);
+        let apply = |ptr, n, dst| cp_v1_binary_line(1, 2, 0, 2, 1, 2, 0, ptr, n, dst, 2);
+        assert_eq!(apply(p.as_ptr(), 1, out.as_mut_ptr()), INVALID);
+        assert_eq!(apply(p.as_ptr(), 2, src.as_mut_ptr()), OVERLAP);
+        assert_eq!(out, [99; 2]);
+        assert_eq!(apply(p.as_ptr(), 2, out.as_mut_ptr()), OK);
+        assert_eq!(out, [1; 2]);
+        p[1].z = 0;
+        assert_eq!(apply(p.as_ptr(), 2, out.as_mut_ptr()), INVALID);
+        let b = out.as_mut_ptr();
+        assert_eq!(cp_v1_rgb_split(src.as_ptr(), 3, b, 1, b, 1, b, 1), OVERLAP);
+        let mut v = [3f32, 4., 0.];
+        assert_eq!(
+            cp_v1_magnitude_f32(
+                v.as_ptr(),
+                1,
+                v.as_ptr(),
+                1,
+                v.as_ptr(),
+                1,
+                v.as_mut_ptr(),
+                1
+            ),
+            OVERLAP
+        );
+    }
+}

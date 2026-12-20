@@ -1,6 +1,6 @@
 # Intensity, masks and generators
 
-**Status** — Draft contracts from API 230–246, 597–760 and 854–858, StackChunk, Chunk and ChunkFunctions. Use the [entry point index](../stackprocessing.md) and [common rules](../README.md#family-specifications). Only the narrow [threshold](threshold.md) subset has a Rust path.
+**Status** — Draft contracts from API 230–246, 597–760 and 854–858, StackChunk, Chunk and ChunkFunctions. Use the [entry point index](../stackprocessing.md) and [common rules](../README.md#family-specifications). See [threshold](threshold.md) and [CPU interfaces](cpu-extension.md) for the Rust subsets.
 
 ## Arithmetic
 

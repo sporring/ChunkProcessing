@@ -65,3 +65,68 @@ fn no_heap_in_constructor_or_kernel_loops() {
     std::hint::black_box((&dst, &mask, &filtered));
     assert_eq!(COUNT.with(Cell::get) - before, 0);
 }
+
+#[test]
+fn planned_operations_do_not_allocate_in_the_kernel() {
+    use chunkprocessing::{components::*, filters::*, objects::*, spectra::*, tensor::*};
+    let s = [3, 2, 4];
+    let shape = Shape::new(s).unwrap();
+    let a = std::hint::black_box([1f32; 24]);
+    let mask = [1u8; 24];
+    let mut dst = [0.; 24];
+    let mut components = [[0.; 24]; 6];
+    let mut image = [0; 24];
+    let mut labels = [0; 24];
+    let mut fft = FftPlan::new([3, 2, 4], 2).unwrap();
+    let mut spectrum = [[0.; 2]; 24];
+    let mut distance = DistanceWorkspace::new(shape, 3, 2).unwrap();
+    let tensor = TensorPlan::new(Some((1., 1)), Some((1., 1))).unwrap();
+    let src = Window::whole(&a, s).unwrap();
+    let mut work = vec![0.; tensor.workspace_len(shape, src.region()).unwrap()];
+    let mut pca = Pca::new(3).unwrap();
+    let mut values = [0.; 3];
+    let mut rows = [0.; 9];
+    let plan = box_filter([1; 3]).unwrap();
+    let before = COUNT.with(Cell::get);
+    for _ in 0..3 {
+        for (op, line) in binary_plan(BinaryFilter::Close, 5).unwrap() {
+            let planes = [&mask[..8]; 3];
+            let n = line.input_range(3, 1).unwrap().len();
+            line.apply_into(op, [3, 2, 4], 1, &planes[..n], &mut image[..8])
+                .unwrap();
+        }
+        let u = Window::whole(&mask, s).unwrap();
+        map_rgb_into(&mask, &[0; 768], &mut image).unwrap();
+        magnitude_into([&a; 3], &mut dst).unwrap();
+        sobel_into(src, ImageViewMut::new(&mut dst, s).unwrap()).unwrap();
+        median_into(
+            src,
+            1,
+            ImageViewMut::new(&mut dst, s).unwrap(),
+            &mut [0.; 27],
+        )
+        .unwrap();
+        plan.apply_f32(src, ImageViewMut::new(&mut dst, s).unwrap(), &mut work)
+            .unwrap();
+        tensor
+            .apply_into(
+                src,
+                components
+                    .each_mut()
+                    .map(|slice| ImageViewMut::new(slice, s).unwrap()),
+                &mut work,
+            )
+            .unwrap();
+        pca.update(&[&a[..]; 3]).unwrap();
+        pca.solve_into(&mut values, &mut rows, &mut [0.; 9])
+            .unwrap();
+        connected_components_into(u, &mut labels, &mut [0; 13]).unwrap();
+        distance
+            .signed_into(u, ImageViewMut::new(&mut dst, s).unwrap())
+            .unwrap();
+        fft.forward_into(&a, &mut spectrum).unwrap();
+        fft.inverse_into(&mut spectrum, &mut dst).unwrap();
+        std::hint::black_box((&dst, &image, &rows, &components, &labels));
+    }
+    assert_eq!(COUNT.with(Cell::get) - before, 0);
+}

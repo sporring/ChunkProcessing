@@ -1,6 +1,6 @@
 # Synchronous CPU binding experiment
 
-Scope is a private, versioned [C interface](../crates/chunkprocessing-ffi/include/chunkprocessing.h) for three kernels. P/Invoke and a temporary ctypes adapter exercise the same release binary on 64-bit hosts. The proposed PyO3 extension, generic execution descriptors, installed packages and client dispatch remain separate work.
+P/Invoke and a temporary ctypes adapter exercise a private, versioned [C interface](../crates/chunkprocessing-ffi/include/chunkprocessing.h) in the same release binary on 64-bit hosts. Only .NET currently exercises the binary line and component calls. The proposed PyO3 extension, generic execution descriptors, installed packages and client dispatch remain separate work.
 
 ## Matching builds
 
@@ -22,7 +22,16 @@ void ConvolvePlaneInto(ulong depth, ulong height, ulong width, ulong z,
 void ConvolvePlaneInto(ulong depth, ulong height, ulong width, ulong z,
     ReadOnlySpan<Plane> planes, ulong kz, ulong ky, ulong kx,
     ReadOnlySpan<float> weights, Span<ushort> output)
+BinaryPass[] BinaryPlan(BinaryFilter filter, uint radius)
+void MapRgbInto(ReadOnlySpan<byte> packed, ReadOnlySpan<byte> table, Span<byte> output)
+void SplitRgbInto(ReadOnlySpan<byte> packed, Span<byte> r, Span<byte> g, Span<byte> b)
+void JoinRgbInto(ReadOnlySpan<byte> r, ReadOnlySpan<byte> g, ReadOnlySpan<byte> b, Span<byte> packed)
+void MagnitudeInto(ReadOnlySpan<float> x, ReadOnlySpan<float> y, ReadOnlySpan<float> z, Span<float> output)
 ```
+
+For each [binary pass](operations/binary-morphology.md#composition-and-net-contract) use `(ulong First, int Count) InputRange(ulong depth, ulong z)` to select the previous pass's planes. Call `void ApplyInto(ulong depth, ulong height, ulong width, ulong z, ReadOnlySpan<Plane> planes, Span<byte> output)` on that pass. Keep each owner alive through its final synchronous use. Radius zero returns an empty plan. The host forwards the input.
+
+The [component contract](operations/cpu-extension.md#components-and-color) requires three packed bytes per RGB pixel and three separate 256-byte tables concatenated in RGB order for lookup. Each vector component and scalar output has the same sample count. Disallow empty spans and writable overlap. Read-only components may share a buffer. No automatic split, join or normalization occurs.
 
 The [Python adapter](../bindings/python/_native.py) uses a private library handle. The host resolves public defaults before dispatch. A successful call returns the destination ndarray, allocating only the result when the optional output is omitted. For convolution, `window` is a list or tuple of ascending `(z, plane)` pairs with 2D NumPy planes and `weights` is a 3D NumPy kernel.
 

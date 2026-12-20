@@ -1,0 +1,141 @@
+//! Packed RGB and independently owned components, in spatial sample order.
+use crate::{region::Result, ImageError};
+
+fn sizes(n: usize, lens: [usize; 3]) -> Result<()> {
+    if lens == [n; 3] {
+        Ok(())
+    } else {
+        Err(ImageError::Buffer)
+    }
+}
+
+pub fn split_rgb_into(src: &[u8], [r, g, b]: [&mut [u8]; 3]) -> Result<()> {
+    let (pixels, tail) = src.as_chunks::<3>();
+    if !tail.is_empty() {
+        return Err(ImageError::Buffer);
+    }
+    sizes(pixels.len(), [r.len(), g.len(), b.len()])?;
+    for (i, &pixel) in pixels.iter().enumerate() {
+        [r[i], g[i], b[i]] = pixel;
+    }
+    Ok(())
+}
+pub fn join_rgb_into([r, g, b]: [&[u8]; 3], dst: &mut [u8]) -> Result<()> {
+    let (pixels, tail) = dst.as_chunks_mut::<3>();
+    if !tail.is_empty() {
+        return Err(ImageError::Buffer);
+    }
+    sizes(pixels.len(), [r.len(), g.len(), b.len()])?;
+    for (i, pixel) in pixels.iter_mut().enumerate() {
+        *pixel = [r[i], g[i], b[i]];
+    }
+    Ok(())
+}
+pub fn rgb_scale_into(src: &[u8], [low, high]: [f64; 2], [r, g, b]: [&mut [f32]; 3]) -> Result<()> {
+    if low >= high || !(low as f32).is_finite() || !(high as f32).is_finite() {
+        return Err(ImageError::Kernel);
+    }
+    let (pixels, tail) = src.as_chunks::<3>();
+    if !tail.is_empty() {
+        return Err(ImageError::Buffer);
+    }
+    sizes(pixels.len(), [r.len(), g.len(), b.len()])?;
+    for (i, pixel) in pixels.iter().enumerate() {
+        [r[i], g[i], b[i]] = pixel.map(|v| (low + f64::from(v) * (high - low) / 255.) as f32);
+    }
+    Ok(())
+}
+pub fn magnitude_into([x, y, z]: [&[f32]; 3], out: &mut [f32]) -> Result<()> {
+    sizes(out.len(), [x.len(), y.len(), z.len()])?;
+    for (i, d) in out.iter_mut().enumerate() {
+        *d = (x[i] * x[i] + y[i] * y[i] + z[i] * z[i]).sqrt();
+    }
+    Ok(())
+}
+pub fn project_into(
+    [x, y, z]: [&[f32]; 3],
+    basis: [[f32; 3]; 3],
+    dst: [&mut [f32]; 3],
+) -> Result<()> {
+    sizes(x.len(), [x.len(), y.len(), z.len()])?;
+    sizes(x.len(), dst.each_ref().map(|d| d.len()))?;
+    for (row, [a, b, c]) in dst.into_iter().zip(basis) {
+        for (i, d) in row.iter_mut().enumerate() {
+            *d = a * x[i] + b * y[i] + c * z[i];
+        }
+    }
+    Ok(())
+}
+
+/// Three 256-element tables, ordered R, G, B.
+pub fn map_rgb_into(src: &[u8], table: &[u8], out: &mut [u8]) -> Result<()> {
+    if table.len() != 768 || !src.len().is_multiple_of(3) || src.len() != out.len() {
+        return Err(ImageError::Buffer);
+    }
+    for (&[r, g, b], d) in src
+        .as_chunks::<3>()
+        .0
+        .iter()
+        .zip(out.as_chunks_mut::<3>().0)
+    {
+        *d = [
+            table[r as usize],
+            table[256 + g as usize],
+            table[512 + b as usize],
+        ];
+    }
+    Ok(())
+}
+
+fn validate(v: [&[f32]; 3], reference: [f32; 3], n: usize) -> Result<()> {
+    sizes(n, v.map(<[f32]>::len))?;
+    if reference.iter().any(|a| !a.is_finite()) {
+        return Err(ImageError::Kernel);
+    }
+    Ok(())
+}
+pub fn squared_magnitude_into([x, y, z]: [&[f32]; 3], out: &mut [f32]) -> Result<()> {
+    sizes(out.len(), [x.len(), y.len(), z.len()])?;
+    for (i, d) in out.iter_mut().enumerate() {
+        *d = x[i] * x[i] + y[i] * y[i] + z[i] * z[i];
+    }
+    Ok(())
+}
+pub fn dot_into(v: [&[f32]; 3], r: [f32; 3], out: &mut [f32]) -> Result<()> {
+    validate(v, r, out.len())?;
+    for (i, d) in out.iter_mut().enumerate() {
+        *d = v[0][i] * r[0] + v[1][i] * r[1] + v[2][i] * r[2];
+    }
+    Ok(())
+}
+pub fn cross_into(v: [&[f32]; 3], r: [f32; 3], out: [&mut [f32]; 3]) -> Result<()> {
+    validate(v, r, v[0].len())?;
+    sizes(v[0].len(), out.each_ref().map(|d| d.len()))?;
+    for (i, d) in out.into_iter().enumerate() {
+        let (j, k) = ((i + 1) % 3, (i + 2) % 3);
+        for (t, a) in d.iter_mut().enumerate() {
+            *a = v[j][t] * r[k] - v[k][t] * r[j];
+        }
+    }
+    Ok(())
+}
+pub fn angle_into(v: [&[f32]; 3], r: [f32; 3], out: &mut [f32]) -> Result<()> {
+    validate(v, r, out.len())?;
+    let [a, b, c] = r.map(f64::from);
+    let scale = (a * a + b * b + c * c).sqrt();
+    if scale < 1e-18 {
+        return Err(ImageError::Kernel);
+    }
+    for (i, d) in out.iter_mut().enumerate() {
+        let [x, y, z] = v.map(|p| f64::from(p[i]));
+        let mag = (x * x + y * y + z * z).sqrt();
+        *d = if mag < 1e-18 {
+            f32::NAN
+        } else {
+            ((a * x + b * y + c * z) / (scale * mag))
+                .clamp(-1., 1.)
+                .acos() as f32
+        };
+    }
+    Ok(())
+}

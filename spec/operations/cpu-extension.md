@@ -1,0 +1,93 @@
+# CPU operation interfaces
+
+These contracts narrow the [family drafts](../README.md#family-specifications) to testable Rust calls. The client entry points and pins are in the [index](../stackprocessing.md) and [inventory](../../docs/INVENTORY.md). Both clients keep their defaults. All inputs are read-only unless marked mutable. Use disjoint, caller-owned outputs, Rust slices with exact active lengths and native byte order. Flat inputs describe identical ordered regions including the last short block. The host checks matching origins. Length, shape, kernel, bounds, overflow and workspace errors use ImageError before output mutation. Floating kernels assume finite data and representable intermediate results unless specified. Compare f32 to 1e-5 absolute plus 1e-5 relative, f64 to 1e-10 each. Integer and mask values are exact. No internal scheduling.
+
+## Example calls
+
+The [portable crate](../../crates/chunkprocessing/src/lib.rs) exposes the following calls. Keep the plan and work buffer across repeated blocks of the same shape. A real streaming caller uses global coordinates in a [window](../windows.md) and supplies the clipped input support for the requested output.
+
+```rust
+use chunkprocessing::{components, filters, ImageError, ImageViewMut, Window};
+
+fn example() -> Result<(), ImageError> {
+    let source = Window::whole(&[3.0, 6.0, 9.0], [1, 1, 3])?;
+    let plan = filters::box_filter([0, 0, 1])?;
+    let mut work = vec![0.0; plan.workspace_len(source.shape())?];
+    let mut out = [0.0; 3];
+    plan.apply_f32(source, ImageViewMut::new(&mut out, [1, 1, 3])?, &mut work)?;
+    assert_eq!(out, [3.0, 6.0, 5.0]);
+
+    let mut magnitude = [0.0];
+    components::magnitude_into([&[3.0], &[4.0], &[0.0]], &mut magnitude)?;
+    assert_eq!(magnitude, [5.0]);
+    Ok(())
+}
+```
+
+The [Rust driver](../../benchmarks/extensions.rs) has complete examples across families. The [managed measurements](../../benchmarks/EXTENSIONS.md) cover the C and .NET subset. Original implementations supplied behavioral references. The numerical routines use Rust and its standard library, including the FFT, assignment and eigenvalue solvers. See the [morphology attribution](../../THIRD_PARTY_NOTICES.md) for line parameters.
+
+## Components and color
+
+See [geometry](geometry.md#vectors-and-color). In `components`, `split_rgb_into(&[u8], [&mut [u8];3])` and `join_rgb_into([&[u8];3], &mut [u8])` explicitly convert 3N packed bytes to/from N elements per R,G,B channel. `rgb_scale_into(&[u8], [f64;2], [&mut [f32];3])` scales with increasing, f32-representable finite bounds in f64 before writing. `magnitude_into([&[f32];3], &mut [f32])` takes independent, possibly repeated components. `project_into([&[f32];3], [[f32;3];3], [&mut [f32];3])` multiplies by rows. For example [3,4,0] has magnitude 5. All use constant scratch. For component-wise operations call the scalar kernel on each original plane. Packed pointwise mappings that treat every channel identically can use the entire byte span.
+
+Private C entry points cp_v1_rgb_split, cp_v1_rgb_join and cp_v1_magnitude_f32 take the packed or scalar span and three component spans as pointer/count pairs, as declared in the header. Check each range including output/output overlap. Managed Native.SplitRgbInto(packed,r,g,b), JoinRgbInto(r,g,b,packed), MagnitudeInto(x,y,z,output) use byte or float spans, no hidden packing or extra pixel buffers. Pin just for the call. RGB is always channel-last and vectors have independent planes. Reject empty FFI spans. Test guards, overlap, repeated inputs, component order and oversized rentals.
+
+## Local kernels
+
+Use [filters](filters.md) and [intensity](intensity.md) for formulas. `minimum_into(src,axes,dst)` matches maximum_into with min, including selected axes, ranks 1–4, reflected radius one and caller region. For example [1,4,2,9,3] becomes [1,1,2,2,3]. In `filters` use Window<T,3> and ImageViewMut<T,3> in ZYX order.
+
+* `box_filter([rz,ry,rx])` returns a reusable separable plan with the Gaussian workspace_len, apply_u16 and apply_f32 interfaces. Equal f32 weights, XYZ typed passes, zero exterior, full XY output with clipped Z support. Allocate only the three coefficient lists on construction. `derivative_into(src,axis,order,dst)` uses the listed order 1–6 stencil via f32 convolution on a single axis (Z=0,Y=1,X=2).
+* `sobel_into(src,dst)` returns StackProcessing f32 magnitude, using the specified three smoothing orders, zero exterior and one neighbor per axis. No working image. `median_into(src,radius,dst,scratch)` takes finite f32 or integer values with zero exterior and a caller selection buffer of at least (2r+1)³ samples. All three support partial output regions and reject missing internal halo before writing.
+* `intensity::arithmetic_into(a,b,op,out)` uses f32 slices and Operand::Samples(slice) or Scalar(value) on either side. Arithmetic is Add, Subtract, Multiply, Divide, Minimum or Maximum. Reject zero divisors before writing. `compare_into(a,b,relation,out)` accepts matching typed slices and emits byte masks for Equal, NotEqual, Less, LessEqual, Greater and GreaterEqual. `range_into(a,[lo,hi],out)` accepts f32 and includes both bounds.
+* `mask_into(a,mask,outside,out)` selects typed samples on nonzero bytes. `logic_into(a,b,op,out)` applies byte And, Or, Xor or Difference (nonzero a and zero b), and `not_into(a,out)` tests zero. `cast_into(a,out)` accepts lossless conversions implementing From, including u8/u16 to f32. No narrowing policy is implied. All are single-pass constant scratch except division validation.
+
+## Reductions
+
+In `reductions` follow the [reduction rules](reductions.md). `Statistics::from_samples(&[f32])` returns a mergeable state with count, min, max, sum, mean, variance() and std_dev(). Call merge(other) in source order. Empty partials are identities with infinite extrema and zero other fields. Use f64 centered sums, sample variance and checked u64 counts.
+
+`histogram_into(samples,bins)` for u8/i8/u16/i16 overwrites 256 or 65536 u64 bins respectively. `binned_into(&[f64],edges,bins)` uses strictly increasing finite left edges and skips nonfinite samples. Clamp underflow and overflow into the first and last bins. `merge_counts(dst,counts)` assumes identical domains and checks for overflow before addition. `otsu(keys,counts)`, `moments(keys,counts)` and `quantile(keys,counts,q)` accept matching f64 keys in strictly increasing order and u64 masses. Skip empty bins, reject zero total. For keys [0,10] with counts [3,3] the two thresholds are 5, median is 0. No heap storage. These are StackProcessing conventions. Keep Python threshold estimation separate.
+
+## Geometry
+
+`geometry::crop_into(src,offset,dst)` copies from global output indices plus a ZYX u64 offset, using contiguous runs across borrowed windows. The adapter resolves inclusive bounds and client-specific zero maxima before calling. `resize_into(src,output_shape,Interpolation::Nearest | Linear,dst)` uses f32 windows, global output coordinates, XYZ endpoint spacing and f64 interpolation. Half ties round up. A singleton input uses unit spacing, zero beyond X/Y and repeats the last Z plane. `affine_into(src,xyz_rows,background,dst)` takes three f64 rows of four coefficients mapping global output XYZ indices to input XYZ. The host composes physical geometry. Require a finite nonsingular linear part, interpolate XYZ using f32 fractions, fill outside [0,size−1) per axis including exact final indices. Reject spatial indices above 2^53. Verify coverage of every needed neighbor before writes. All three take Window<T,3> and ImageViewMut<T,3>, constant scratch. See [geometry](geometry.md).
+
+## Tensors and PCA
+
+`tensor::TensorPlan::new(sigma,rho)` takes two optional (f64 sigma, usize radius) pairs. None skips that smoothing. An explicit radius resolves differing scalar/vector defaults. On `apply_into(src, [dst;6], work)` supply six equally located full XY f32 slabs in XX,XY,XZ,YY,YZ,ZZ order and at least `workspace_len(domain,output_region)` f32 elements. Read output expanded by integration radius, one derivative neighbor and initial radius in Z, clipping at each step. Preserve zero exterior at each stage. Use one smoothed slab expanded by integration and derivative support, three gradient slabs and one reusable product slab expanded by integration support, plus shared Gaussian scratch. Fixed-size output slabs bound memory as depth grows.
+
+`tensor::eigen3([xx,xy,xz,yy,yz,zz])` takes finite f64 values. Return descending eigenvalues and corresponding orthonormal rows. Compare signs up to ± and repeated eigenspaces via projectors. `Pca::new(components)` requires at least two channels. Call `update(&[&[T]])` with equal-length active component slices (f32 or f64), accumulating sums and products in f64. `covariance_into(&mut [f64])` gives the population matrix in row-major order. `solve_into(values,rows,scratch)` takes C, C² and at least C² f64 samples, respectively. Reject empty population, invalid geometry and count overflow. State holds C+C² doubles. On eigensolver nonconvergence discard the result. Example two samples (0,0,0), (2,0,0) produce eigenvalues [1,0,0]. See [reductions](reductions.md#covariance-and-pca). Python tensor noise and ascending order remain adapter responsibilities.
+
+## Components, distance and object edits
+
+Follow [objects](objects.md). In `objects`, `connected_components_into(src,labels,parents)` consumes a full Window<u8,3> from dense, slab or grid owners. Supply N contiguous u32 labels and at least `label_workspace_len(shape)` u32 parents, ceil(N/2)+1 including background. Require the provisional count to fit u32. Use six neighbors, nonzero foreground and compact labels 1..count in order of first ZYX occurrence, returning count. Keep the global destination until equivalences are resolved. No per-slab finalization. Public numbering needs consumer verification before dispatch.
+
+`edit_into(src,edit,labels,parents,sizes,dst)` takes the same buffers plus one u64 per parent and N output bytes. RemoveSmall(limit) clears components of size ≤ limit. FillHoles(limit,value) selects zero components of size ≤ limit disconnected from every physical face, preserving other samples. Require a nonzero fill value and a size limit in 0..=i32::MAX. Use 6-connectivity. Both require complete-domain random access, with no automatic spill or whole-image temporary allocation.
+
+`DistanceWorkspace::new(domain, max_output_depth, radius)` reserves one f64 squared-distance slab expanded by radius at each Z end (clipped to domain depth) and one line of parabola records for the longest dimension. `work.signed_into(src,dst)` emits a full XY f32 slab at a global Z origin from a u8 window. Use positive radius and depth satisfying the reference Int32 window bound. Use two separable Euclidean transforms, one per class, with virtual zero planes beyond physical Z only. Return NaN at distance ≥ radius or without an opposite sample. Foreground distances are negative. An isolated voxel with radius 2 has center −1 and face neighbor +1. Missing internal coverage fails before mutation. Workspace allocation occurs once per plan, with no per-call allocation.
+
+## Spectra
+
+In `spectra` a Complex sample is [f32;2], real then imaginary. `FftPlan::new([depth,height,width],batch_depth)` plans positive local dimensions with checked products. Use depth and batch depth one for XY. Longer inputs transform disjoint Z batches, including a separate short tail. Call `transform_in_place(&mut [Complex], inverse)` on full complex data. `forward_into(&[f32], &mut [Complex])` and `inverse_into(&mut [Complex], &mut [f32])` use a full spectrum. `forward_real_into` and `inverse_real_into` have the same signatures with packed X width floor(W/2)+1. Keep the original plan for the inverse. Both inverses consume the spectrum and emit its real inverse. Packed inverse assumes Hermitian input. Use the [spectral conventions](spectra.md) including normalized inverse and tolerance. `shift_into(shape,src,dst)` shifts full pairs by floor(n/2) along each axis using the full shape.
+
+Separate reusable one-dimensional plans for X,Y,Z and an optional final depth. Power-of-two lengths use radix 2. Other lengths use Bluestein convolution padded to the next power of two ≥ 2n−1. Store f64 complex roots, chirps and transformed convolution kernels, plus one reusable f64 complex line of the maximum padded length. No volume scratch, no per-transform allocation. Plan one batch at a time for bounded streaming. Compare rectangular odd and even shapes to direct DFT, with off-center phases, DC, identities, batch tails and packed round trips. No FFTW dependency.
+
+## Registration
+
+See [registration](registration.md). In `registration`, Point is finite f64 XYZ. The host retains point attributes and manifests. `distances_into(points,units,out)` fills n² row-major f64 values with positive XYZ units. `matching_distance(a,b)` uses Hungarian mean Euclidean cost at equal size and sorted greedy mass transfers at unequal size, tie-breaking by input indices. Empty/empty gives zero and one empty set gives infinity. Reserve O(n) assignment state with distances evaluated on demand, or O(nm) triples for unequal populations. Check capacity before fitting.
+
+`register(fixed,moving,Options::default())` implements the twelve-parameter search and defaults in the draft. Require both populations nonempty. Return forward and inverse affine XYZ rows, distance, iteration count and convergence flag. The objective compares moving to transformed fixed. Reuse matching storage and one transformed point list. `transform(rows,p)` applies one matrix. `inverse(rows)` rejects singular or nonfinite transforms. Preserve mathematical direction in adapters. Finite coordinates and representable distances are required throughout.
+
+`slice_shift([h,w],fixed,moving,radius,fraction)` takes two equal f32 planes and returns [dx,dy] in pixels with constant scratch. `ransac_2d(matches,draws,max_error,min_ratio)` takes pairs of moving and fixed XY points, and the host's ordered list of distinct index triples. Return optional moving-to-fixed 2×3 rows with inlier count and original mean Euclidean error. Refit on the best inliers if possible. No random generator or model-specific storage is retained. Preserve inclusive threshold and first tie. Check invalid parameters before fitting. Only these numerical operations belong here. File formats, random sampling and persistence stay with StackProcessing.
+
+## Additional pointwise calls and composition
+
+* `components::map_rgb_into(packed, table, output)` maps each packed RGB8 triple in storage order to a disjoint packed output using three 256-byte lookup tables in RGB order. The .NET call `Native.MapRgbInto(packed,table,output)` uses a contiguous 768-byte table and the same span and alias rules as the other component calls. Use the same scalar lookup per component on separate buffers without assembling a packed temporary.
+* `dot_into(components,reference,out)`, `cross_into(components,reference,[dx,dy,dz])`, `angle_into(components,reference,out)` and `squared_magnitude_into(components,out)` operate on three f32 slices and a fixed XYZ f32 vector where applicable. Cross is sample × reference. Angle uses f64 intermediates with the 1e-18 norm rule in geometry.md, output f32 radians. Require finite reference coordinates. All use constant scratch.
+* `intensity::cast_u8_into` and `cast_u16_into` narrow f32 spans with ties to even, saturating to the destination range, NaN to zero. This explicit policy matches ChunkFunctions clampRoundToByte and clampRoundToUInt16. `unary_into(a,op,out)` applies Abs, Log, Sqrt, Square, ShiftScale(shift,scale), Invert(max) or Clamp(low,high) on f32 slices. Log and sqrt use IEEE results for nonpositive values. Check bound ordering before writing.
+* `binary_branches(contrast,radius)` returns the ordered pair of optional BinaryFilter values for WhiteTopHat, BlackTopHat, Gradient or Contour plus effective radius. None forwards the original mask. Use `binary_plan` per branch and combine equal active spans with `Logic::Difference`. Contour always uses radius one. The host retains both branches only until aligned and emits the result immediately. See [composition](filters.md#compound-morphology).
+
+## Ordered global passes and complex components
+
+* `reductions::accumulate_projection(plane,transform,sum)` reads each numeric sample as f64, applies Identity, Abs, Square, SqrtAbs or LogAbs (log of one plus absolute value), casts to f32 and adds to the corresponding f32 accumulator. The caller zeroes the active plane and visits input in Z order. No hidden storage.
+* `Equalizer::new(counts,[low,high])` borrows a dense unsigned u8 or u16 histogram of 256 or 65536 u64 bins and checks total mass and finite increasing bounds. Allocate two u64 arrays for prefixes and occurrence counters. On `apply_u8` or `apply_u16` use the [ordered occurrence rule](reductions.md#sampling-quantiles-and-equalization) and nearest-even f32 saturation. The host replays disjoint samples in order. Identity of a job is the lifetime of the mutable state. `reset()` clears only the counters. Empty bins map to the preceding CDF endpoint. After the expected count of a bin, its occurrence counter wraps to zero.
+* `spectra::complex_into(a,b,polar,dst)` converts two equal f64 component slices to interleaved pairs. Select rectangular coordinates with false or radius/angle in radians with true. `component_into(src,component,dst)` yields f32 Real, Imaginary, Magnitude or Phase. `conjugate_into(src,dst)` negates the imaginary channel. Constant scratch, strict active lengths. Preserve signed zero on the phase branch cut.

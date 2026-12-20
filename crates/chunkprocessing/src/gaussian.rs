@@ -321,3 +321,20 @@ fn reflect_x<T: Pixel>(k: &[f64], src: &[T], out: &mut [T]) {
         *v = T::truncate(sum);
     }
 }
+
+/// Separable equal-weight plan with the same rolling storage as Gaussian.
+pub fn box_filter(radius: [usize; 3]) -> Result<Gaussian> {
+    let mut weights = [Vec::new(), Vec::new(), Vec::new()];
+    for (v, r) in weights.iter_mut().zip(radius) {
+        let n = r
+            .checked_mul(2)
+            .and_then(|x| x.checked_add(1))
+            .ok_or(ImageError::Overflow)?;
+        v.try_reserve_exact(n).map_err(|_| ImageError::Overflow)?;
+        v.resize(n, f64::from(1f32 / n as f32));
+    }
+    Ok(Gaussian {
+        mode: GaussianMode::XyzZero,
+        weights,
+    })
+}

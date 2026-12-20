@@ -21,11 +21,17 @@ The [M1 follow-up](../benchmarks/BATCH.md) verifies three extensions in this rep
 2. **qim3d.** The [batch interface](../spec/bindings.md#batched-maximum-and-typed-convolution) emits a dense volume or a group from independent slabs in one call. Update the [integration tests](../reference/qim3d/batched-maximum-tests.patch) with the matching build. Measure long calls that hold the GIL before deciding on a compiled extension.
 3. **Streaming.** The [generated stream](../spec/streaming.md) kept fixed live capacity through 1.1 million planes and released all owners on cancellation in a separate full-queue run. Next verify actual multiworker pipelines, idle pool reserves, file errors and output publication under cancellation. Exercise matching assets in clean local wheel and NuGet installations. Keep supported calls and limits in the [binding contract](../spec/bindings.md#matching-builds).
 
-Continue with binary line bindings, Python Gaussian and further operations one specification at a time. Before changing client defaults, verify nonfinite and overflow behavior for the selected routes and repeat correctness and performance checks on each supported target.
+Before changing client defaults, verify nonfinite and overflow behavior for the selected routes and repeat correctness and performance checks on each supported target. Python Gaussian still needs a binding and checks of each rounded pass.
 
-## Initial binary morphology prototype
+## CPU implementation checkpoint
 
-The [separable binary erosion and dilation prototype](../spec/operations/binary-morphology.md) uses the StackProcessing line sequence. Test the F# wrapper with overlapping windows for each pass before enabling it. For radii 1, 3 and 5, measure the complete chain against the existing F# implementation. Include peak live intermediate planes, copied bytes, throughput and cleanup after cancellation. Reuse the reviewed fixtures for routine checks.
+The [new measurements](../benchmarks/EXTENSIONS.md) cover the following work in ChunkProcessing. Client adoption is a separate decision for each call.
+
+* **Binary morphology.** The [.NET line adapter](../spec/operations/binary-morphology.md#composition-and-net-contract) exposes each pass's clipped Z reach. Complete erosion, dilation, opening and closing matched the F# stages for radii 1, 3 and 5. A bounded pull loop verified cancellation cleanup. Compare inside the real scheduler next, including backpressure and live pool capacity. Changing .NET tiered compilation materially affected the baseline.
+* **RGB and vectors.** The managed adapter takes packed RGB8 directly and computes magnitude from three independently owned Float32 chunks. Test actual TIFF and Zarr layouts, partial tails and component metadata in the client. Keep Python axis choices independent.
+* **CPU operations.** [Implemented subsets](../spec/operations/cpu-extension.md) span local filters, pointwise arithmetic, reductions, geometry, tensor analysis, labels, signed distance, FFT and registration. The Rust suite includes hand cases, seams, allocation checks and independent numerical oracles. Only selected cases have direct upstream checks. Broaden reference coverage before binding each family. Grayscale morphology, mesh extraction, complete registration workflows and automatic spill remain open.
+
+**Memory limit.** Keep whole-domain labels and edits behind an explicit host budget for labels, equivalences, sizes and retained input. Unequal point matching stores a pair for every cross-product entry. Larger inputs need a separate replay, spill or bounded algorithm contract. Slab distance and tensors can instead reuse workspace with fixed output depth.
 
 ## Borrowed window milestone
 

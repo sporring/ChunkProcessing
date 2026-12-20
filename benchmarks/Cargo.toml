@@ -16,3 +16,7 @@ path = "main.rs"
 [[bin]]
 name = "cp-maximum"
 path = "maximum.rs"
+
+[[bin]]
+name = "cp-extensions"
+path = "extensions.rs"

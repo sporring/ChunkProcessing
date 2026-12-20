@@ -360,3 +360,6 @@ pub unsafe extern "C" fn cp_v1_maximum_slabs_u16(
         maximum_into(window, [true; 3], target).map_err(|_| INVALID)
     })
 }
+
+mod spatial;
+pub use spatial::*;

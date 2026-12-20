@@ -27,3 +27,11 @@ Use [shared cases](../../tests/fixtures/binary-morphology.json) and the [F# chec
 The [Rust tests](../../crates/chunkprocessing/tests/binary_morphology.rs) also isolate a radius-two Z pass. Its four offsets [−1,0,1,2] make an impulse at z = 3 visible at outputs 1 through 4. Use the same borrowed plane interface for a dense allocation, every two-way split and three uneven chunks. For the radius-one forward pass a lone plane suffices at the last Z position. The same window at an interior position fails without touching the destination.
 
 The reference attributes its parameters to Gorpho/pygorpho and Jensen et al., *Zonohedral Approximation of Spherical Structuring Element for Volumetric Morphology* (SCIA 2019). See [third-party notices](../../THIRD_PARTY_NOTICES.md).
+
+## Composition and .NET contract
+
+`binary_plan(op: BinaryFilter, radius: u32) -> Result<impl Iterator<Item=(BinaryOp,BinaryLine)>, MorphologyError>` emits Dilate, Erode, Open (erosion then dilation) or Close (reverse). Radius zero is identity for all four. No allocation. The host can run each stage as soon as its last required input arrives.
+
+`Native.BinaryPlan(BinaryFilter.Open, 3u)` returns a reusable array of BinaryPass. For each pass, `pass.InputRange(depth,z)` returns (first,count) clipped to physical ends. Supply that exact span to `pass.ApplyInto(depth,height,width,z,planes,output)` using the existing Plane and Span<byte> conventions. Empty plan forwards the source. Never combine passes into a single larger halo at physical edges.
+
+The private C header defines cp_v1_binary_plan(radius,plan,len) with exactly 27 bytes (line count, then up to thirteen pairs of lower and upper Z reach, unused pairs zero). cp_v1_binary_line takes radius, zero-based line index, erosion flag (0 dilation, 1 erosion), depth, height, width, output Z, cp_plane_u8 pointer and count, output pointer and length. At most 14 independent planes. Validate radius, index, dimensions, flag, coverage, active lengths, alignment and aliasing before writing. Standard v1 status and lifetime rules apply. Host must keep canonical masks, cancel between calls and release delayed planes even on failure. For consecutive outputs a ring of min(depth,1+lower+upper) input planes per pass suffices. Allocate no image in the adapter.
