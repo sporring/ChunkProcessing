@@ -4,6 +4,8 @@ The [inventory](INVENTORY.md) maps current operations. The [review](REVIEW.md) r
 
 See the [current StackProcessing binding review](BINDING_REVIEW.md) for priorities after the host retired its computational C++ exports. The initial checkpoint below predates that migration.
 
+The [qim3d dtype policy](../spec/scalar-types.md#qim3d-dtype-policy) supersedes the general `output_dtype` request for neighborhood filters, morphology and Gaussian in the qim3d handover. Evaluate individual pairs for precision or memory savings. Axis selection remains a separate request.
+
 ## Integration checkpoint
 
 **Proceed with incremental ports on the M1.** The experiments support the synchronous borrowed-buffer design for the tested scalar operations. Keep both existing client defaults. The initial prototype checks are sufficient to start extending coverage. A stable package interface, sustained file streaming under a fixed memory budget and performance on other CPUs remain open.

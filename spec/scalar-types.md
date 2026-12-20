@@ -9,13 +9,21 @@ Use this checklist for each scalar operation. State which combinations of source
 | u32 / i32 | uint32 / int32 | uint / int |
 | f32 / f64 | float32 / float64 | float / double |
 
-All eight numeric types T use the same source, destination and scratch type except threshold output. No array conversion, staging volume, implicit casting or per-pixel type dispatch. The set covers integers represented exactly in binary64 and native single and double precision. Wider integers require separate precision rules. Half precision requires a separate CPU and rounding assessment.
+For the seven dense operations below, source, destination and scratch use the same numeric type T except for threshold output. No array conversion, staging volume, implicit casting or per-pixel type dispatch. The set covers integers represented exactly in binary64 and native single and double precision. Wider integers require separate precision rules. Half-precision arithmetic requires a separate CPU and rounding assessment.
 
 NumPy bool supports threshold, min, max, median (majority for odd counts, true on an even tie) and nearest resize. Read nonzero as true and write canonical bytes. The .NET equivalent uses canonical byte masks 0/1 directly. Linear interpolation and weighted filters have no agreed conversion of fractional values to truth. Reject Boolean inputs for these calls in Python. Use explicit numeric images for weighted operations.
 
 The [flat span operations](operations/typed-spans.md) have separate storage rules for typed reductions, stretch and conversions. They use the same eight source types in Rust, the private C ABI and .NET.
 
 [Equalization and seeded noise](operations/equalization-noise.md) preserve pixel type. Sparse keys use that same type, left edges are Float64, and counts, prefixes, ranks, seeds and offsets are UInt64. Dense replay is restricted to the four 8/16-bit integer domains to bound storage.
+
+## qim3d dtype policy
+
+Leave standalone casts and general output dtype selection to qim3d and NumPy. Preserve the source dtype by default. An operation can define a different result type. Threshold writes a Boolean mask directly. [Integer Sobel](operations/array-analysis.md#integer-sobel) writes its square root directly to Float16, Float32 or Float64 for 8-, 16- or 32-bit inputs respectively.
+
+Add a mixed input/output pair only when it preserves required computational precision or avoids an otherwise necessary allocation or memory pass. Specify the source, accumulator, per-pass stores, scratch, result, rounding, overflow and nonfinite behavior. Test the numerical distinction or measure the memory saving. Verify direct writes from borrowed input into the caller's destination without a conversion volume.
+
+Accumulator precision alone does not require mixed storage. Reflected Gaussian already accumulates in Float64 and stores in T after each active axis. A future integer-to-floating Gaussian that retains fractional intermediate values would need its own pass rules and tests.
 
 ## Dense entry points
 

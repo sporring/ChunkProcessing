@@ -6,6 +6,8 @@ The module loads the matching Rust shared library from `CHUNKPROCESSING_LIB` onc
 
 These functions use the [scalar types and arithmetic rules](scalar-types.md). Dispatch once by source dtype. The explicit threshold_u16_into, maximum_u16_into, minimum_u16_into and correlate_f32_into names keep their typed restrictions. gaussian_zyx_into also accepts the new numeric types.
 
+Follow the [qim3d dtype policy](scalar-types.md#qim3d-dtype-policy). For a valid public request with an unsupported dtype pair, qim3d should select its original implementation before native dispatch. Do not insert a cast before or after a kernel to make the pair fit. Direct binding calls reject unsupported pairs before writing.
+
 | Python function | Contract |
 |---|---|
 | `threshold_into(src, level, out)` | Strict greater-than, ranks 1–4 including empty, level in the input type, direct canonical bytes into NumPy bool. |

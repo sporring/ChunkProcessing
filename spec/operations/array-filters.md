@@ -15,8 +15,9 @@ cp.sobel_magnitude_into(floats, magnitude)
 ```
 
 All calls follow the [Python borrow rules](../python.md). Nonempty, native,
-C-order arrays, read-only input allowed, exact same shape and dtype for
-output. Return out. Reject invalid arguments, unsupported types, overlap
+C-order arrays, read-only input allowed, same output shape and dtype
+except for [integer Sobel promotion](array-analysis.md#integer-sobel).
+Return out. Reject invalid arguments, unsupported types, overlap
 and short or non-flat typed work before writes. Work may be oversized.
 None allocates the specified scratch only. No image scans for eligibility,
 padded images, threads, retained image pointers or per-plane callbacks.

@@ -36,6 +36,8 @@ StackProcessing and qim3d can adopt and release changes independently. Each can 
 
 Start with scalar UInt8, UInt16, Int32 and Float32, including explicit binary-mask conventions. Add signed camera formats, UInt32 labels, Float64, complex and multicomponent data as their consumers are ported. An unsupported native combination keeps its existing implementation.
 
+qim3d delegates general-purpose dtype conversion to NumPy. Specify [mixed input and output types](spec/scalar-types.md#qim3d-dtype-policy) per operation when required for computational precision or memory efficiency. StackProcessing retains its [explicit span casts](spec/operations/typed-spans.md).
+
 ## Image model
 
 An **image** assigns a sample value to each point on a discrete grid. A **grid** defines where the samples lie. Two images can share a grid while storing different values, such as intensities and segmentation labels. A **volume** is a three-dimensional image. This use of *image* follows the multidimensional conventions of [ITK](https://docs.itk.org/projects/doxygen/en/latest/classitk_1_1Image.html) and [SciPy](https://docs.scipy.org/doc/scipy/tutorial/ndimage.html).
