@@ -40,6 +40,18 @@ int32_t cp_v1_rgb_join(const uint8_t *r, uint64_t nr, const uint8_t *g, uint64_t
     const uint8_t *b, uint64_t nb, uint8_t *dst, uint64_t len);
 int32_t cp_v1_magnitude_f32(const float *x, uint64_t nx, const float *y, uint64_t ny,
     const float *z, uint64_t nz, float *dst, uint64_t len);
+/* Equal nonzero pixel counts. Inputs may repeat. All outputs are disjoint.
+   Difference is (a != 0 && b == 0). Not tests zero. Both emit 0 or 1. */
+enum { CP_AND = 0, CP_OR = 1, CP_XOR = 2, CP_DIFFERENCE = 3 };
+int32_t cp_v1_logic_u8(int32_t op, const uint8_t *a, uint64_t na,
+    const uint8_t *b, uint64_t nb, uint8_t *dst, uint64_t len);
+int32_t cp_v1_not_u8(const uint8_t *src, uint64_t count, uint8_t *dst, uint64_t len);
+int32_t cp_v1_squared_magnitude_f32(const float *x, uint64_t nx, const float *y, uint64_t ny,
+    const float *z, uint64_t nz, float *dst, uint64_t len);
+/* rows contains exactly nine weights in row-major order. */
+int32_t cp_v1_project3_f32(const float *x, uint64_t nx, const float *y, uint64_t ny,
+    const float *z, uint64_t nz, const float *rows, uint64_t nr, float *a, uint64_t na,
+    float *b, uint64_t nb, float *c, uint64_t nc);
 /* Radius one in ZYX. Supply exactly z-1 through z+1 clipped at volume ends. */
 int32_t cp_v1_maximum_u16(uint64_t depth, uint64_t height, uint64_t width, uint64_t z,
                            const cp_plane_u16 *planes, uint64_t count,

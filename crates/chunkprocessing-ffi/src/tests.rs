@@ -263,3 +263,94 @@ fn binary_and_component_borrows() {
         );
     }
 }
+
+#[test]
+fn logic_checks_lengths_codes_and_aliases() {
+    let a: Vec<u8> = (0..65536).map(|i| (i >> 8) as u8).collect();
+    let b: Vec<u8> = (0..65536).map(|i| i as u8).collect();
+    let n = a.len() as u64;
+    let mut dst = vec![73; a.len() + 2];
+    let d = dst[1..].as_mut_ptr();
+    // SAFETY: active ranges have storage. Invalid lengths and overlap must
+    // be rejected by the ABI before creating any conflicting borrows.
+    unsafe {
+        let call = |op, m, out| cp_v1_logic_u8(op, a.as_ptr(), n, b.as_ptr(), m, out, n);
+        for code in [-1, 4, 256] {
+            assert_eq!(call(code, n, d), INVALID);
+        }
+        assert_eq!(call(0, n - 1, d), INVALID);
+        assert_eq!(cp_v1_not_u8(a.as_ptr(), n, d, n - 1), INVALID);
+        assert_eq!(cp_v1_not_u8(d, n, d.add(1), n), OVERLAP);
+        assert_eq!(cp_v1_logic_u8(0, a.as_ptr(), n, d, n, d, n), OVERLAP);
+        assert_eq!(cp_v1_not_u8(d, 0, d, 0), INVALID);
+        assert!(dst.iter().all(|&x| x == 73));
+        for code in 0..=4 {
+            let status = if code == 4 {
+                cp_v1_not_u8(a.as_ptr(), n, d, n)
+            } else {
+                call(code, n, d)
+            };
+            assert_eq!(status, OK);
+            for (i, (&x, &y)) in a.iter().zip(&b).enumerate() {
+                let expected = match code {
+                    0 => x & y,
+                    1 => x | y,
+                    2 => x ^ y,
+                    3 => u8::from(x != 0 && y == 0),
+                    _ => u8::from(x == 0),
+                };
+                assert_eq!(dst[i + 1], expected);
+            }
+            assert_eq!((dst[0], dst[a.len() + 1]), (73, 73));
+        }
+    }
+}
+
+#[test]
+fn planar_outputs_validate_all_ranges_before_writing() {
+    let x = [3., 1.];
+    let y = [4., 1.];
+    let z = [0., 1.];
+    let mut rows = [1., 2., 3., 4., 5., 6., 7., 8., 9.];
+    let mut out = [77.; 8];
+    let a = out[1..].as_mut_ptr();
+    // SAFETY: each pointer has adequate backing storage. No aliased writes
+    // are allowed even when the last output overlaps another range.
+    unsafe {
+        let b = a.add(2);
+        let c = b.add(2);
+        let r = rows.as_mut_ptr();
+        let project = |nr, dst, len| {
+            cp_v1_project3_f32(
+                x.as_ptr(),
+                2,
+                y.as_ptr(),
+                2,
+                z.as_ptr(),
+                2,
+                r,
+                nr,
+                a,
+                2,
+                b,
+                2,
+                dst,
+                len,
+            )
+        };
+        assert_eq!(project(8, c, 2), INVALID);
+        assert_eq!(project(9, c, 1), INVALID);
+        assert_eq!(project(9, b.add(1), 2), OVERLAP);
+        assert_eq!(project(9, r.add(7), 2), OVERLAP);
+        assert_eq!(project(9, std::ptr::null_mut(), 2), INVALID);
+        assert_eq!(project(9, c.cast::<u8>().add(1).cast(), 2), INVALID);
+        let norm = |p, m| cp_v1_squared_magnitude_f32(x.as_ptr(), 2, y.as_ptr(), 2, p, m, a, 2);
+        assert_eq!(norm(a, 2), OVERLAP);
+        assert_eq!(norm(z.as_ptr(), 1), INVALID);
+        assert_eq!(out, [77.; 8]);
+        assert_eq!(norm(z.as_ptr(), 2), OK);
+        assert_eq!(out, [77., 25., 3., 77., 77., 77., 77., 77.]);
+        assert_eq!(project(9, c, 2), OK);
+        assert_eq!(out, [77., 11., 6., 32., 15., 53., 24., 77.]);
+    }
+}

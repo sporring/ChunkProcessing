@@ -1,0 +1,59 @@
+using System;
+using System.Runtime.InteropServices;
+
+namespace ChunkProcessing;
+
+// These int32 codes are part of the private C interface.
+public enum Logic { And = 0, Or = 1, Xor = 2, Difference = 3 }
+
+public static unsafe partial class Native
+{
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_logic_u8(int op, byte* a, ulong na, byte* b, ulong nb,
+        byte* dst, ulong len);
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_not_u8(byte* src, ulong count, byte* dst, ulong len);
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_squared_magnitude_f32(float* x, ulong nx, float* y, ulong ny,
+        float* z, ulong nz, float* dst, ulong len);
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_project3_f32(float* x, ulong nx, float* y, ulong ny,
+        float* z, ulong nz, float* rows, ulong nr, float* a, ulong na,
+        float* b, ulong nb, float* c, ulong nc);
+
+    public static void LogicInto(Logic op, ReadOnlySpan<byte> a, ReadOnlySpan<byte> b, Span<byte> dst)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        fixed (byte* x = a, y = b, d = dst)
+            Check(cp_v1_logic_u8((int)op, x, (ulong)a.Length, y, (ulong)b.Length, d, (ulong)dst.Length));
+    }
+
+    public static void NotInto(ReadOnlySpan<byte> src, Span<byte> dst)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        fixed (byte* s = src, d = dst)
+            Check(cp_v1_not_u8(s, (ulong)src.Length, d, (ulong)dst.Length));
+    }
+
+    public static void SquaredMagnitudeInto(ReadOnlySpan<float> x, ReadOnlySpan<float> y,
+        ReadOnlySpan<float> z, Span<float> dst)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        fixed (float* px = x, py = y, pz = z, d = dst)
+            Check(cp_v1_squared_magnitude_f32(px, (ulong)x.Length, py, (ulong)y.Length,
+                pz, (ulong)z.Length, d, (ulong)dst.Length));
+    }
+
+    public static void Project3Into(ReadOnlySpan<float> x, ReadOnlySpan<float> y,
+        ReadOnlySpan<float> z, ReadOnlySpan<float> rows, Span<float> a, Span<float> b, Span<float> c)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        fixed (float* px = x, py = y, pz = z, matrix = rows, pa = a, pb = b, pc = c)
+            Check(cp_v1_project3_f32(px, (ulong)x.Length, py, (ulong)y.Length,
+                pz, (ulong)z.Length, matrix, (ulong)rows.Length, pa, (ulong)a.Length,
+                pb, (ulong)b.Length, pc, (ulong)c.Length));
+    }
+}

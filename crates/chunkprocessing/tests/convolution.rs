@@ -183,3 +183,49 @@ fn u16_contracts_before_rounding_and_saturates_once() {
     );
     assert_eq!(dst, [0; 3]);
 }
+
+// StackProcessing 05a9e98d working tree, AxisProbe.fsx, Random(42),
+// 31x17x11. The first failing Y6 and Z6 supports in source f32 bits.
+// The fixed-plane contract must stay split even where an axis pass fuses.
+#[test]
+fn sixth_difference_axis_rounding_witnesses() {
+    let taps = [1., -6., 15., -20., 15., -6., 1.];
+    for (axis, samples, split, fused) in [
+        (
+            1,
+            [
+                3194116517, 1050135299, 3210632473, 3209836153, 1035193195, 1055597504, 3186852698,
+            ],
+            3190268557,
+            3190268669,
+        ),
+        (
+            0,
+            [
+                1064278207, 1064394048, 3202258977, 3212239764, 3208445090, 3200954225, 1065159915,
+            ],
+            1051464446,
+            1051464508,
+        ),
+    ] {
+        let line = samples.map(f32::from_bits);
+        let reference = line.iter().zip(taps).fold(0., |s, (&x, w)| x.mul_add(w, s));
+        assert_eq!(reference.to_bits(), fused);
+        let mut shape = [1; 3];
+        shape[axis] = 7;
+        let planes: Vec<_> = line.chunks(shape[1]).collect();
+        let mut dst = [0.; 7];
+        convolve_f32_plane_into(
+            shape,
+            shape[0] / 2,
+            &planes,
+            shape,
+            &taps,
+            &mut dst[..shape[1]],
+        )
+        .unwrap();
+        let center = dst[shape[1] / 2];
+        assert_eq!(center.to_bits(), split);
+        assert!((center - reference).abs() > 1e-6 + 1e-6 * reference.abs());
+    }
+}

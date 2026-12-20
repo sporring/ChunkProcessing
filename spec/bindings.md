@@ -27,6 +27,11 @@ void MapRgbInto(ReadOnlySpan<byte> packed, ReadOnlySpan<byte> table, Span<byte> 
 void SplitRgbInto(ReadOnlySpan<byte> packed, Span<byte> r, Span<byte> g, Span<byte> b)
 void JoinRgbInto(ReadOnlySpan<byte> r, ReadOnlySpan<byte> g, ReadOnlySpan<byte> b, Span<byte> packed)
 void MagnitudeInto(ReadOnlySpan<float> x, ReadOnlySpan<float> y, ReadOnlySpan<float> z, Span<float> output)
+void LogicInto(Logic op, ReadOnlySpan<byte> a, ReadOnlySpan<byte> b, Span<byte> dst)
+void NotInto(ReadOnlySpan<byte> src, Span<byte> dst)
+void SquaredMagnitudeInto(ReadOnlySpan<float> x, ReadOnlySpan<float> y, ReadOnlySpan<float> z, Span<float> dst)
+void Project3Into(ReadOnlySpan<float> x, ReadOnlySpan<float> y, ReadOnlySpan<float> z,
+    ReadOnlySpan<float> rows, Span<float> a, Span<float> b, Span<float> c)
 ```
 
 For each [binary pass](operations/binary-morphology.md#composition-and-net-contract) use `(ulong First, int Count) InputRange(ulong depth, ulong z)` to select the previous pass's planes. Call `void ApplyInto(ulong depth, ulong height, ulong width, ulong z, ReadOnlySpan<Plane> planes, Span<byte> output)` on that pass. Keep each owner alive through its final synchronous use. Radius zero returns an empty plan. The host forwards the input.
@@ -59,3 +64,16 @@ The header defines the exact C prototypes. Status 0 means success. Invalid reque
 - `cp_v1_maximum_volume_u16(depth,height,width,src,len,dst,dst_len)` takes one whole volume. `cp_v1_maximum_slabs_u16(depth,height,width,z_start,slabs,count,dst,dst_len)` takes ordered cp_plane_u16 records. Each record describes a full XY slab starting at its global Z. Derive each slab depth and output depth from exact positive multiples of height × width. All dimensions, origins and counts are u64. Inputs are const and output is writable UInt16. Preserve the original single-plane C entry point.
 - Python passes one dense array or a nonempty local list or tuple of (global_z, array_zyx) pairs. Use aligned native C-order 3D UInt16 arrays with positive extents. Require a disjoint writable destination. Allow read-only sources. Emit exactly the requested full XY group starting at z_start. Check abutting order, bounds, no gaps and clipped radius-one coverage before writing. Extra coverage is allowed. Return out by identity. Invalid direct calls raise ValueError. Retain the existing maximum wrapper fallback for unsupported calls. The wrapper uses one native call per supported volume.
 - Apply radius one on all axes with reflection at physical edges. Check dense, singleton and uneven groups against shared fixtures and SciPy. One call borrows every source without pixel staging. Dense metadata is constant and slab metadata is linear in local owner count. The caller bounds that count independently of global depth. No internal scheduling.
+
+## Byte logic and three-component transforms
+
+StackProcessing 05a9e98d supplies equally located active spans. The four calls above wrap the [existing numerical kernels](operations/cpu-extension.md) with no scheduling, packing, per-call allocation or image scratch. Each C call takes a pointer followed by a uint64 element count for every span in managed order. Except for the coefficient table all lengths must equal the same positive N. Inputs may repeat. Disallow even partial writable overlap with any other span, including the coefficient table. Validate every span and operation code before writing any output. Use the existing v1 statuses and managed exceptions. Retain no pointer beyond the synchronous call.
+
+| Native method and C export | Rule | Reference |
+|---|---|---|
+| LogicInto · cp_v1_logic_u8 | Leading int32 code 0 And, 1 Or, 2 Xor, 3 Difference. First three are bitwise for all bytes. Difference returns 1 for nonzero A and zero B, otherwise 0. Reject any other code. | StackChunk.fs maskAnd/Or/Xor and StackBinaryMorphology.fs binaryDifferenceStage |
+| NotInto · cp_v1_not_u8 | Return 1 for zero and 0 for every other byte. | StackChunk.fs maskNot |
+| SquaredMagnitudeInto · cp_v1_squared_magnitude_f32 | Sum the three squared Float32 samples in component order. Avoid a square root and its extra rounding. | Chunk.fs vectorMagnitudeSquaredFloat32 |
+| Project3Into · cp_v1_project3_f32 | Supply nine Float32 weights in row-major order. Compute three row dot products with XYZ, writing one separate component per row. The host converts its basis once. | StackChunk.fs projectVectorBasisFloat32 |
+
+Use finite Float32 samples and weights with representable products and sums. Keep separate Float32 multiply and add rounding. Check exact results on simple cases, including (3,4,0) → 25 and a nonsymmetric matrix. Exercise all byte pairs, repeated inputs, singleton and irregular tails, guard bytes, invalid sizes, late overlap, parallel disjoint calls and release after failure. The scheduler retains both branches through Difference and owns each result.

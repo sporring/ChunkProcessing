@@ -48,6 +48,40 @@ clang++ -std=c++17 -O3 -dynamiclib ../stackProcessing/lowlevel/lowlevel.cpp \
   -o "$assemblies/liblowlevel.dylib" $(pkg-config --cflags --libs fftw3f libtiff-4)
 ```
 
+### Byte logic and planar vectors
+
+The [F# comparison](stackprocessing/logic.fsx) uses StackProcessing 05a9e98d and a matching [local binding build](../bindings/README.md#reproduce). Keep `managed` from the binding setup. Set `tests` to an existing release directory containing the client assemblies and their dependencies. Run from ChunkProcessing. The following commands use macOS.
+
+```sh
+tests="$PWD/../stackProcessing/tests/StackProcessing.Tests/bin/Release/net10.0"
+asyncseq="$HOME/.nuget/packages/fsharp.control.asyncseq/4.15.0/lib/netstandard2.1"
+export STACKPROCESSING_BACKEND=stack DOTNET_TieredCompilation=0
+export DYLD_LIBRARY_PATH="$tests"
+dotnet fsi --lib:"$managed" --lib:"$tests" --lib:"$asyncseq" \
+  --reference:"$managed/ChunkProcessing.dll" --exec reference/stackprocessing/logic.fsx
+```
+
+On Apple M1 the public And, Or, Xor and Not stages matched exactly over all 65,536 ordered byte pairs. The private Difference stage is checked against its documented truth table. Squared magnitude and the three projected components matched the public stages exactly for 1, 31, 131 and 65,537 randomly generated vectors. Both arrays and production pool buffers are exercised across the standalone and reference probes.
+
+### Float32 axis probe
+
+The StackProcessing working tree at 05a9e98d includes an additional untracked `benchmarks/ChunkBackend/AxisProbe.fsx`. The commit alone does not include that script. With the setup above, run it explicitly when available.
+
+```sh
+dotnet fsi --lib:"$managed" --lib:"$tests" --lib:"$asyncseq" \
+  --reference:"$managed/ChunkProcessing.dll" \
+  --exec ../stackProcessing/benchmarks/ChunkBackend/AxisProbe.fsx
+```
+
+The unchanged probe **exited with failure** on Apple M1 across 504 output planes. At each of one and three workers the 31 × 17 × 11 case had six Y6 and seven Z6 failures. All failed samples matched separate Float32 multiply/add in the Rust fixed-plane kernel and fused multiply-add in the native reference. No other order or tested shape exceeded the tolerance. The counts repeat the same 13 samples across worker settings.
+
+| First failing sample, zero-based | Rust fixed plane | StackProcessing axis |
+|---|---:|---:|
+| Y6, z=2, XY index 249 | −0.163706020 | −0.163707688 |
+| Z6, z=4, XY index 98 | 0.336082399 | 0.336084247 |
+
+The [standalone regression](../crates/chunkprocessing/tests/convolution.rs) takes the seven input values for each row above in exact Float32 bits from the probe's System.Random(42) sequence. It preserves the [fixed-plane contract](../spec/operations/convolution-3d.md#stackprocessing-axis-compatibility-limit) and shows why these axis calls must remain on the host. There is no change to dispatch or the integration tolerance.
+
 ## qim3d
 
 Use a Python 3.12 environment with [qim3d 1.7.0](https://pypi.org/project/qim3d/1.7.0/) and its filter dependencies. Run this in the existing qim3d environment or a dedicated virtual environment.

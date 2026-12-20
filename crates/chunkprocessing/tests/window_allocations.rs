@@ -98,6 +98,12 @@ fn planned_operations_do_not_allocate_in_the_kernel() {
         let u = Window::whole(&mask, s).unwrap();
         map_rgb_into(&mask, &[0; 768], &mut image).unwrap();
         magnitude_into([&a; 3], &mut dst).unwrap();
+        squared_magnitude_into([&a; 3], &mut dst).unwrap();
+        let [x, y, z, ..] = &mut components;
+        project_into([&a; 3], [[1., 2., 3.]; 3], [x, y, z]).unwrap();
+        intensity::logic_into(&mask, &mask, intensity::Logic::Difference, &mut image).unwrap();
+        intensity::not_into(&mask, &mut image).unwrap();
+        std::hint::black_box((&dst, &image, &components));
         sobel_into(src, ImageViewMut::new(&mut dst, s).unwrap()).unwrap();
         median_into(
             src,

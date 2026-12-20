@@ -1,6 +1,6 @@
 //! Borrowed line windows and color/component spans.
 use super::*;
-use chunkprocessing::{binary_lines, components, BinaryOp};
+use chunkprocessing::{binary_lines, components, intensity, BinaryOp};
 
 /// # Safety
 /// Caller provides a writable 27-byte buffer for this call.
@@ -106,14 +106,7 @@ pub unsafe extern "C" fn cp_v1_rgb_split(
             range(b, n)?,
             range(src, size(len)?)?,
         ];
-        for (i, a) in ranges.iter().enumerate() {
-            if ranges[..i]
-                .iter()
-                .any(|b| a.start < b.end && b.start < a.end)
-            {
-                return Err(OVERLAP);
-            }
-        }
+        disjoint(&ranges)?;
         // SAFETY: all four ranges checked pairwise above.
         unsafe {
             components::split_rgb_into(
@@ -159,6 +152,119 @@ macro_rules! components_into {
 }
 components_into!(cp_v1_rgb_join, u8, join_rgb_into);
 components_into!(cp_v1_magnitude_f32, f32, magnitude_into);
+components_into!(cp_v1_squared_magnitude_f32, f32, squared_magnitude_into);
+
+fn disjoint(ranges: &[Range<usize>]) -> Result<(), i32> {
+    for (i, a) in ranges.iter().enumerate() {
+        if ranges[..i]
+            .iter()
+            .any(|b| a.start < b.end && b.start < a.end)
+        {
+            return Err(OVERLAP);
+        }
+    }
+    Ok(())
+}
+
+/// # Safety
+/// Caller provides live immutable input spans and three exclusive destinations.
+#[no_mangle]
+pub unsafe extern "C" fn cp_v1_project3_f32(
+    x: *const f32,
+    nx: u64,
+    y: *const f32,
+    ny: u64,
+    z: *const f32,
+    nz: u64,
+    rows: *const f32,
+    nr: u64,
+    a: *mut f32,
+    na: u64,
+    b: *mut f32,
+    nb: u64,
+    c: *mut f32,
+    nc: u64,
+) -> i32 {
+    status(|| {
+        if nr != 9 || [ny, nz, na, nb, nc] != [nx; 5] {
+            return Err(INVALID);
+        }
+        let n = size(nx)?;
+        let outputs = [range(a, n)?, range(b, n)?, range(c, n)?];
+        disjoint(&outputs)?;
+        // Only read-only inputs can alias one another.
+        for src in [range(x, n)?, range(y, n)?, range(z, n)?, range(rows, 9)?] {
+            if outputs
+                .iter()
+                .any(|d| d.start < src.end && src.start < d.end)
+            {
+                return Err(OVERLAP);
+            }
+        }
+        // SAFETY: all seven spans validated before any exclusive borrow.
+        unsafe {
+            let inputs = [x, y, z].map(|p| slice::from_raw_parts(p, n));
+            let basis = rows.cast::<[[f32; 3]; 3]>().read();
+            let targets = [a, b, c].map(|p| slice::from_raw_parts_mut(p, n));
+            components::project_into(inputs, basis, targets)
+        }
+        .map_err(|_| INVALID)
+    })
+}
+
+/// # Safety
+/// Caller supplies live, read-only byte spans and exclusive output storage.
+#[no_mangle]
+pub unsafe extern "C" fn cp_v1_logic_u8(
+    op: i32,
+    a: *const u8,
+    na: u64,
+    b: *const u8,
+    nb: u64,
+    dst: *mut u8,
+    len: u64,
+) -> i32 {
+    status(|| {
+        let op = match op {
+            0 => intensity::Logic::And,
+            1 => intensity::Logic::Or,
+            2 => intensity::Logic::Xor,
+            3 => intensity::Logic::Difference,
+            _ => return Err(INVALID),
+        };
+        if na != len || nb != len {
+            return Err(INVALID);
+        }
+        let n = size(len)?;
+        let output = range(dst, n)?;
+        // SAFETY: read checks input spans against dst before taking its borrow.
+        unsafe {
+            let x = read(a, n, &output)?;
+            let y = read(b, n, &output)?;
+            intensity::logic_into(x, y, op, slice::from_raw_parts_mut(dst, n))
+        }
+        .map_err(|_| INVALID)
+    })
+}
+
+/// # Safety
+/// Caller supplies live, read-only input and exclusive output storage.
+#[no_mangle]
+pub unsafe extern "C" fn cp_v1_not_u8(src: *const u8, count: u64, dst: *mut u8, len: u64) -> i32 {
+    status(|| {
+        if count != len {
+            return Err(INVALID);
+        }
+        let n = size(len)?;
+        let output = range(dst, n)?;
+        // SAFETY: read excludes overlap before taking the mutable borrow.
+        unsafe {
+            let x = read(src, n, &output)?;
+            intensity::not_into(x, slice::from_raw_parts_mut(dst, n))
+        }
+        .map_err(|_| INVALID)
+    })
+}
 
 /// # Safety
 /// Caller keeps source and table readable, destination exclusively writable.

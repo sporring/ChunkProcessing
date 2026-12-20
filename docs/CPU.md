@@ -17,6 +17,8 @@ Run `rg 'CPU tuning|CPU numerics' crates/chunkprocessing/src`. A tuning choice m
 
 The [additional CPU measurements](../benchmarks/EXTENSIONS.md) include two .NET compilation settings. Repeat the matched scheduling and warm-up conditions when comparing platforms. FFT trigonometry and eigensolvers need numerical checks on each platform. The M1 phase probe found a one-ULP difference for `atan2f(-0,-1)`. The negative real axis now uses Float32 π with the sign of the imaginary zero. Compare isolated eigenvectors up to sign and repeated eigenspaces via projectors.
 
+The [Float32 axis comparison](../reference/README.md#float32-axis-probe) reproduced sixth-order Y and Z failures on M1 with one and three workers. At every failing sample separate multiply and add matched the Rust fixed-plane result and fused multiply-add matched the native axis stage. Keep the existing fixed-plane rounding and the original tolerance. A separate axis implementation needs target-specific verification including vector blocks, scalar tails and borders.
+
 ## When a second implementation earns its place
 
 1. Start with the marked loop. Inspect the release binary and measure the same data and output policy on that host. Keep a portable implementation that passes the shared fixtures. Retain the current public Rust, C, Python and .NET signatures.
