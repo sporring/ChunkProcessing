@@ -6,6 +6,12 @@ The [C# wrapper](dotnet/Native.cs) takes typed spans for threshold, weights and 
 
 The [spatial methods](dotnet/Spatial.cs) add signed line windows for binary morphology, packed RGB8 split, join and lookup, and magnitude from separate Float32 spans. The [F# probe](dotnet/spatial.fsx) checks the active ranges, overlap handling and shared binary fixtures. See the [bounded ring example and component measurements](../benchmarks/EXTENSIONS.md) for complete managed calls using the StackProcessing pool.
 
+When StackProcessing already owns the gradient components, call
+`Native.OuterProduct3Into(gx, gy, gz, xx, xy, xz, yy, yz, zz)` with active
+Float32 spans. Keep the six pooled destinations separate and disjoint
+from all inputs. See the [contract](../spec/bindings.md#symmetric-outer-product-of-three-float32-components),
+[standalone test](dotnet/outer_product.fsx) and [F# SIMD comparison](../benchmarks/outer-product/README.md).
+
 The [byte logic and vector methods](dotnet/Logic.cs) wrap the existing scalar mask and planar Float32 kernels. The [standalone test](dotnet/logic.fsx) runs every byte pair, guard and overlap checks, parallel calls, GC lifetime checks and a warmed managed allocation check. It requires only the matching managed and native builds. Use the [StackProcessing comparison](../reference/README.md#byte-logic-and-planar-vectors) separately when refreshing compatibility evidence.
 
 Call [Native.PlanGaussianAxis](dotnet/Gaussian.cs) once for each StackProcessing sigma and original optional window size, before renting images. Skip passes with `IsIdentity`. An all-identity stage can forward its original owners. Active `Taps` feed the [dedicated axis call](dotnet/Axis.cs) with [workspace for large Z windows](../spec/numerics.md). See [Gaussian planning](../spec/operations/gaussian-3d.md#identity-and-pass-planning).
@@ -121,7 +127,7 @@ dotnet fsi --lib:"$host" --exec reference/stackprocessing/check.fsx
 cp "$CHUNKPROCESSING_LIB" "$managed/"
 dotnet fsi --reference:"$managed/ChunkProcessing.dll" --exec bindings/dotnet/spatial.fsx
 dotnet fsi --reference:"$managed/ChunkProcessing.dll" --exec bindings/dotnet/logic.fsx
-for script in axis pointwise reductions typed replay median gaussian scalar planes kernels; do
+for script in outer_product axis pointwise reductions typed replay median gaussian scalar planes kernels; do
   dotnet fsi --reference:"$managed/ChunkProcessing.dll" --exec "bindings/dotnet/$script.fsx" || exit 1
 done
 dotnet fsi --lib:../stackProcessing/src/Chunk --reference:"$managed/ChunkProcessing.dll" --exec bindings/dotnet/stream.fsx

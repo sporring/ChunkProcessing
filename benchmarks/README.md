@@ -4,6 +4,8 @@ See the [in-memory comparison](RESULTS.md), [convolution and raw I/O study](CONV
 
 See [additional CPU measurements](EXTENSIONS.md) for the standalone Rust driver, complete .NET binary chains, packed RGB lookup, independent vector chunks and the impact of tiered compilation.
 
+The [outer product benchmark](outer-product/README.md) compares one pinned .NET call with the StackProcessing F# SIMD loop, including allocation checks and first-call timings.
+
 The [ordered equalization and noise benchmark](REPLAY.md) compares the three host mappers and checks seeded noise across partitions.
 
 The [typed span measurements](TYPED.md) compare statistics, projections, left-edge histograms, casting and fused stretch with managed and composed baselines.

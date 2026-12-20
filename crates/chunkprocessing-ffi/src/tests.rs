@@ -1030,3 +1030,42 @@ fn rectangle_and_promoted_sobel_validate_the_writable_byte_range() {
     }
     assert_eq!(dst, [77; 4]);
 }
+
+#[test]
+fn outer_product3_checks_all_nine_ranges_before_borrowing() {
+    let mut storage = [17f32; 36];
+    let base = storage.as_mut_ptr();
+    let pointers: [*mut f32; 9] = std::array::from_fn(|i| base.wrapping_add(i * 4));
+    let call = |p: [*mut f32; 9], n: [u64; 9]| unsafe {
+        cp_v1_outer_product3_f32(
+            p[0], n[0], p[1], n[1], p[2], n[2], p[3], n[3], p[4], n[4], p[5], n[5], p[6], n[6],
+            p[7], n[7], p[8], n[8],
+        )
+    };
+    assert_eq!(call(pointers, [0; 9]), INVALID);
+    assert_eq!(call(pointers, [u64::MAX; 9]), INVALID);
+    for i in 0..9 {
+        let mut counts = [3; 9];
+        counts[i] = 2;
+        assert_eq!(call(pointers, counts), INVALID);
+        for bad in [std::ptr::null_mut(), base.wrapping_byte_add(1)] {
+            let mut p = pointers;
+            p[i] = bad;
+            assert_eq!(call(p, [3; 9]), INVALID);
+        }
+        for j in i.max(2) + 1..9 {
+            let mut p = pointers;
+            p[j] = p[i].wrapping_add(2);
+            assert_eq!(call(p, [3; 9]), OVERLAP);
+        }
+    }
+    assert_eq!(storage, [17.; 36]);
+    let mut p = pointers;
+    p[1] = base;
+    p[2] = base.wrapping_add(1);
+    assert_eq!(call(p, [3; 9]), OK);
+    assert_eq!(storage[..12], [17.; 12]);
+    for &component in storage[12..].as_chunks::<4>().0 {
+        assert_eq!(component, [289., 289., 289., 17.]);
+    }
+}

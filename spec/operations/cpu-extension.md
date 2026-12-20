@@ -51,6 +51,21 @@ In `reductions` follow the [reduction rules](reductions.md). `Statistics::from_s
 
 `geometry::crop_into(src,offset,dst)` copies from global output indices plus a ZYX u64 offset, using contiguous runs across borrowed windows. The adapter resolves inclusive bounds and client-specific zero maxima before calling. `resize_into(src,output_shape,Interpolation::Nearest | Linear,dst)` uses f32 windows, global output coordinates, XYZ endpoint spacing and f64 interpolation. Half ties round up. Each singleton input axis maps all output coordinates to source index zero. A singleton output axis samples source index zero. `affine_into(src,xyz_rows,background,dst)` takes three f64 rows of four coefficients mapping global output XYZ indices to input XYZ. The host composes physical geometry. Require a finite nonsingular linear part, interpolate XYZ using f32 fractions, fill outside [0,size−1) per axis including exact final indices. Reject spatial indices above 2^53. Verify coverage of every needed neighbor before writes. All three take Window<T,3> and ImageViewMut<T,3>, constant scratch. See [geometry](geometry.md).
 
+## Symmetric outer product
+
+`components::outer_product3_into([gx, gy, gz]: [&[f32]; 3], [xx, xy, xz, yy, yz, zz]: [&mut [f32]; 6]) -> Result<(), ImageError>`
+takes nine equally long nonempty flat spans of corresponding samples.
+Return ImageError::Buffer before any write for unequal or zero lengths.
+Inputs may repeat. The [binding](../bindings.md#symmetric-outer-product-of-three-float32-components)
+enforces exclusive outputs. Traverse once, read x,y,z and store
+(x×x, x×y, x×z, y×y, y×z, z×z) using six independent Float32 products.
+For (2,−3,5) expect (4,−6,10,9,−15,25). Match scalar product bits,
+including signed zero, infinity and overflow. Compare NaNs by classification.
+This pointwise kernel consumes existing gradients in arbitrary partitions.
+It needs no coordinates, halo, packing, normalization, filtering, heap
+storage or workers. Use constant local storage. The six planes are the
+independent components of a symmetric matrix in the order used by eigen3.
+
 ## Tensors and PCA
 
 `tensor::TensorPlan::new(sigma,rho)` takes two optional (f64 sigma, usize radius) pairs. None or zero sigma skips that smoothing and its support. Omit the smoothed slab for inactive initial smoothing and write products directly to the outputs for inactive integration. Derivatives remain active. An explicit radius resolves differing scalar/vector defaults. On `apply_into(src, [dst;6], work)` supply six equally located full XY f32 slabs in XX,XY,XZ,YY,YZ,ZZ order and at least `workspace_len(domain,output_region)` f32 elements. Read output expanded by integration radius, one derivative neighbor and initial radius in Z, clipping at each step. Preserve zero exterior at each stage. Use one smoothed slab expanded by integration and derivative support, three gradient slabs and one reusable product slab expanded by integration support, plus shared Gaussian scratch. Fixed-size output slabs bound memory as depth grows.

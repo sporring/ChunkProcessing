@@ -46,6 +46,8 @@ void NotInto(ReadOnlySpan<byte> src, Span<byte> dst)
 void SquaredMagnitudeInto(ReadOnlySpan<float> x, ReadOnlySpan<float> y, ReadOnlySpan<float> z, Span<float> dst)
 void Project3Into(ReadOnlySpan<float> x, ReadOnlySpan<float> y, ReadOnlySpan<float> z,
     ReadOnlySpan<float> rows, Span<float> a, Span<float> b, Span<float> c)
+void OuterProduct3Into(ReadOnlySpan<float> gx, ReadOnlySpan<float> gy, ReadOnlySpan<float> gz,
+    Span<float> xx, Span<float> xy, Span<float> xz, Span<float> yy, Span<float> yz, Span<float> zz)
 ```
 
 For each [binary pass](operations/binary-morphology.md#composition-and-net-contract) use `(ulong First, int Count) InputRange(ulong depth, ulong z)` to select the previous pass's planes. Call `void ApplyInto(ulong depth, ulong height, ulong width, ulong z, ReadOnlySpan<Plane> planes, Span<byte> output)` on that pass. Keep each owner alive through its final synchronous use. Radius zero returns an empty plan. The host forwards the input.
@@ -81,7 +83,7 @@ For the optional StackProcessing integration checks load matching compiled `Chun
 
 ## Byte logic and three-component transforms
 
-StackProcessing 05a9e98d supplies equally located active spans. The four calls above wrap the [existing numerical kernels](operations/cpu-extension.md) with no scheduling, packing, per-call allocation or image scratch. Each C call takes a pointer followed by a uint64 element count for every span in managed order. Except for the coefficient table all lengths must equal the same positive N. Inputs may repeat. Disallow even partial writable overlap with any other span, including the coefficient table. Validate every span and operation code before writing any output. Use the existing v1 statuses and managed exceptions. Retain no pointer beyond the synchronous call.
+StackProcessing 05a9e98d supplies equally located active spans. LogicInto, NotInto, SquaredMagnitudeInto and Project3Into wrap the [existing numerical kernels](operations/cpu-extension.md) with no scheduling, packing, per-call allocation or image scratch. Each C call takes a pointer followed by a uint64 element count for every span in managed order. Except for the coefficient table all lengths must equal the same positive N. Inputs may repeat. Disallow even partial writable overlap with any other span, including the coefficient table. Validate every span and operation code before writing any output. Use the existing v1 statuses and managed exceptions. Retain no pointer beyond the synchronous call.
 
 | Native method and C export | Rule | Reference |
 |---|---|---|
@@ -90,7 +92,30 @@ StackProcessing 05a9e98d supplies equally located active spans. The four calls a
 | SquaredMagnitudeInto · cp_v1_squared_magnitude_f32 | Sum the three squared Float32 samples in component order. Avoid a square root and its extra rounding. | Chunk.fs vectorMagnitudeSquaredFloat32 |
 | Project3Into · cp_v1_project3_f32 | Supply nine Float32 weights in row-major order. Compute three row dot products with XYZ, writing one separate component per row. The host converts its basis once. | StackChunk.fs projectVectorBasisFloat32 |
 
-Use finite Float32 samples and weights with representable products and sums. Keep separate Float32 multiply and add rounding. Check exact results on simple cases, including (3,4,0) → 25 and a nonsymmetric matrix. Exercise all byte pairs, repeated inputs, singleton and irregular tails, guard bytes, invalid sizes, late overlap, parallel disjoint calls and release after failure. The scheduler retains both branches through Difference and owns each result.
+For projection and squared magnitude use finite Float32 samples and weights with representable products and sums. Keep separate Float32 multiply and add rounding. Check exact results on simple cases, including (3,4,0) → 25 and a nonsymmetric matrix. Exercise all byte pairs, repeated inputs, singleton and irregular tails, guard bytes, invalid sizes, late overlap, parallel disjoint calls and release after failure. The scheduler retains both branches through Difference and owns each result.
+
+### Symmetric outer product of three Float32 components
+
+StackProcessing `d1cda8f1`, StackChunk.fs `structureTensorOuterProductFloat32`,
+already owns the gradients and schedules later smoothing. Use
+`Native.OuterProduct3Into(gx, gy, gz, xx, xy, xz, yy, yz, zz)`.
+The private `cp_v1_outer_product3_f32` export takes nine pointer and UInt64
+element-count pairs in that order. Pin only for the synchronous call.
+Require equal positive counts. Inputs may overlap one another, including
+partially. Reject any destination overlap with any other active span.
+Check all lengths, ranges and aliases before writes. Return v1 invalid
+or overlap status, surfaced as ArgumentException. Ignore unused rental
+capacity. The caller retains and releases all owners.
+
+The [Rust product contract](operations/cpu-extension.md#symmetric-outer-product)
+includes nonfinite samples. Require identical products on singleton, odd,
+partitioned and concurrent disjoint calls. Verify guards, atomic rejection
+and zero warmed managed allocations. Benchmark one worker against the
+StackProcessing F# Vector loop on small and large planes with reused
+buffers. Include pinning, first call, warm medians and allocation counts.
+Keep the streamed pipeline comparison in StackProcessing.
+
+## Additional Python exports
 
 [Whole-array filters](operations/array-filters.md) specify the additional
 Python-only private exports and scratch requirements.

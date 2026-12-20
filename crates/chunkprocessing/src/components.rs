@@ -139,3 +139,36 @@ pub fn angle_into(v: [&[f32]; 3], r: [f32; 3], out: &mut [f32]) -> Result<()> {
     }
     Ok(())
 }
+
+/// Pointwise symmetric outer product of three existing gradient components.
+#[inline]
+pub fn outer_product3_into(
+    [gx, gy, gz]: [&[f32]; 3],
+    [xx, xy, xz, yy, yz, zz]: [&mut [f32]; 6],
+) -> Result<()> {
+    let n = gx.len();
+    // Explicit equalities let the optimizer prove the nine indices in bounds.
+    if n == 0
+        || gy.len() != n
+        || gz.len() != n
+        || xx.len() != n
+        || xy.len() != n
+        || xz.len() != n
+        || yy.len() != n
+        || yz.len() != n
+        || zz.len() != n
+    {
+        return Err(ImageError::Buffer);
+    }
+    // CPU tuning: load each triple once, with contiguous, independent stores.
+    for i in 0..n {
+        let (x, y, z) = (gx[i], gy[i], gz[i]);
+        xx[i] = x * x;
+        xy[i] = x * y;
+        xz[i] = x * z;
+        yy[i] = y * y;
+        yz[i] = y * z;
+        zz[i] = z * z;
+    }
+    Ok(())
+}

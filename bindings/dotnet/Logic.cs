@@ -24,6 +24,11 @@ public static unsafe partial class Native
         float* z, ulong nz, float* rows, ulong nr, float* a, ulong na,
         float* b, ulong nb, float* c, ulong nc);
 
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_outer_product3_f32(float* gx, ulong nx, float* gy, ulong ny,
+        float* gz, ulong nz, float* xx, ulong nxx, float* xy, ulong nxy, float* xz, ulong nxz,
+        float* yy, ulong nyy, float* yz, ulong nyz, float* zz, ulong nzz);
+
     public static void LogicInto(Logic op, ReadOnlySpan<byte> a, ReadOnlySpan<byte> b, Span<byte> dst)
     {
         if (!IsAvailable) throw new PlatformNotSupportedException();
@@ -55,5 +60,19 @@ public static unsafe partial class Native
             Check(cp_v1_project3_f32(px, (ulong)x.Length, py, (ulong)y.Length,
                 pz, (ulong)z.Length, matrix, (ulong)rows.Length, pa, (ulong)a.Length,
                 pb, (ulong)b.Length, pc, (ulong)c.Length));
+    }
+
+    /// <summary>Write the six symmetric products of existing XYZ gradient components.</summary>
+    public static void OuterProduct3Into(ReadOnlySpan<float> gx, ReadOnlySpan<float> gy,
+        ReadOnlySpan<float> gz, Span<float> xx, Span<float> xy, Span<float> xz,
+        Span<float> yy, Span<float> yz, Span<float> zz)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        fixed (float* px = gx, py = gy, pz = gz, pxx = xx, pxy = xy, pxz = xz,
+            pyy = yy, pyz = yz, pzz = zz)
+            Check(cp_v1_outer_product3_f32(px, (ulong)gx.Length, py, (ulong)gy.Length,
+                pz, (ulong)gz.Length, pxx, (ulong)xx.Length, pxy, (ulong)xy.Length,
+                pxz, (ulong)xz.Length, pyy, (ulong)yy.Length, pyz, (ulong)yz.Length,
+                pzz, (ulong)zz.Length));
     }
 }

@@ -70,6 +70,11 @@ int32_t cp_v1_squared_magnitude_f32(const float *x, uint64_t nx, const float *y,
 int32_t cp_v1_project3_f32(const float *x, uint64_t nx, const float *y, uint64_t ny,
     const float *z, uint64_t nz, const float *rows, uint64_t nr, float *a, uint64_t na,
     float *b, uint64_t nb, float *c, uint64_t nc);
+/* Symmetric gradient product. Equal nonzero counts, exclusive destinations. */
+int32_t cp_v1_outer_product3_f32(const float *gx, uint64_t nx, const float *gy, uint64_t ny,
+    const float *gz, uint64_t nz, float *xx, uint64_t nxx, float *xy, uint64_t nxy,
+    float *xz, uint64_t nxz, float *yy, uint64_t nyy, float *yz, uint64_t nyz,
+    float *zz, uint64_t nzz);
 /* Radius one in ZYX. Supply exactly z-1 through z+1 clipped at volume ends. */
 int32_t cp_v1_maximum_u16(uint64_t depth, uint64_t height, uint64_t width, uint64_t z,
                            const cp_plane_u16 *planes, uint64_t count,

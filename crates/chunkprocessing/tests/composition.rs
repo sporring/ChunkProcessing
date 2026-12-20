@@ -81,3 +81,86 @@ fn compounds() {
     logic_into(&[0, 0, 1, 1], &[0, 1, 0, 1], Logic::Difference, &mut out).unwrap();
     assert_eq!(out, [0, 0, 1, 0]);
 }
+
+#[test]
+fn outer_product3_order_special_values_and_partitions() {
+    let fixture: serde_json::Value =
+        serde_json::from_str(include_str!("../../../tests/fixtures/outer-product3.json")).unwrap();
+    let [x, y, z]: [f32; 3] = serde_json::from_value(fixture["gradient"].clone()).unwrap();
+    let expected: [f32; 6] = serde_json::from_value(fixture["symmetric"].clone()).unwrap();
+    let mut single = [[0.; 1]; 6];
+    outer_product3_into([&[x], &[y], &[z]], single.each_mut().map(|a| &mut a[..])).unwrap();
+    assert_eq!(single.map(|a| a[0]), expected);
+
+    const N: usize = 131;
+    let values = [
+        0.,
+        -0.,
+        f32::INFINITY,
+        f32::NEG_INFINITY,
+        f32::NAN,
+        f32::MAX,
+        f32::MIN_POSITIVE,
+        1.25,
+        -2.75,
+    ];
+    let input: [[f32; N]; 3] = std::array::from_fn(|axis| {
+        std::array::from_fn(|i| {
+            if i < 81 {
+                values[[i / 9, i % 9, (i + 2) % 9][axis]]
+            } else {
+                (i as f32 - 99.25) / (axis + 3) as f32
+            }
+        })
+    });
+    let mut whole = [[0.; N]; 6];
+    let mut split = [[0.; N]; 6];
+    outer_product3_into(
+        input.each_ref().map(|a| &a[..]),
+        whole.each_mut().map(|a| &mut a[..]),
+    )
+    .unwrap();
+    for (lo, hi) in [(0, 1), (1, 64), (64, 129), (129, N)] {
+        outer_product3_into(
+            input.each_ref().map(|a| &a[lo..hi]),
+            split.each_mut().map(|a| &mut a[lo..hi]),
+        )
+        .unwrap();
+    }
+    for (k, (a, b)) in [(0, 0), (0, 1), (0, 2), (1, 1), (1, 2), (2, 2)]
+        .into_iter()
+        .enumerate()
+    {
+        for i in 0..N {
+            let scalar = input[a][i] * input[b][i];
+            for v in [whole[k][i], split[k][i]] {
+                if scalar.is_nan() {
+                    assert!(v.is_nan());
+                } else {
+                    assert_eq!(v.to_bits(), scalar.to_bits());
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn outer_product3_invalid_lengths_are_atomic() {
+    let mut out = [[17.; 2]; 6];
+    for short in 0..9 {
+        let n = |i| if i == short { 1 } else { 2 };
+        let inputs = std::array::from_fn(|i| &[3., 5.][..n(i)]);
+        let mut i = 3;
+        let outputs = out.each_mut().map(|d| {
+            let len = n(i);
+            i += 1;
+            &mut d[..len]
+        });
+        assert_eq!(
+            outer_product3_into(inputs, outputs),
+            Err(chunkprocessing::ImageError::Buffer)
+        );
+        assert_eq!(out, [[17.; 2]; 6]);
+    }
+    assert!(outer_product3_into([&[]; 3], out.each_mut().map(|a| &mut a[..0])).is_err());
+}

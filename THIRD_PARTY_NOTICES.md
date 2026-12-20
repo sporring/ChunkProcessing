@@ -57,3 +57,9 @@ SOFTWARE.
 The Rust simulation code implements the published [Philox4x32-10 algorithm of Salmon, Moraes, Dror and Shaw](https://www.thesalmons.org/john/random123/papers/random123sc11.pdf) and [Hörmann's Poisson transformed rejection method](https://research.wu.ac.at/ws/portalfiles/portal/18953249/document.pdf). The two Philox known-answer checks use numerical results from the [Random123 test vectors](https://github.com/DEShawResearch/random123/blob/main/tests/kat_vectors). No external generator source or binary is included.
 
 The [replay fixture](tests/fixtures/replay.json) is hand-calculated from the occurrence-rank and interpolation definitions. The binned example was also checked through [StackProcessing's corrected dispatch](https://github.com/sporring/stackProcessing/blob/b9f7a42b/src/StackProcessing.Core/StackChunk.fs#L2645). The .NET noise examples use independent evaluations of the counter, transform and integer rounding rules in the [specification](spec/operations/equalization-noise.md).
+
+# StackProcessing outer product baseline
+
+The [F# benchmark](benchmarks/outer-product/Program.fs) adapts the SIMD loop
+in [StackProcessing's StackChunk.fs](https://github.com/sporring/stackProcessing/blob/d1cda8f184d3de83b1d41caf3590bb56babdf93f/src/StackProcessing.Core/StackChunk.fs#L1008)
+under [MPL-2.0](LICENSE). It uses preallocated buffers in place of the host stage.

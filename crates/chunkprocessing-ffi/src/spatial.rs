@@ -278,3 +278,59 @@ pub unsafe extern "C" fn cp_v1_rgb_map(
         components::map_rgb_into(a, lut, b).map_err(|_| INVALID)
     })
 }
+
+/// # Safety
+/// Keep the gradient spans live and immutable and the six output spans
+/// live and exclusively writable throughout this synchronous call.
+#[no_mangle]
+pub unsafe extern "C" fn cp_v1_outer_product3_f32(
+    gx: *const f32,
+    nx: u64,
+    gy: *const f32,
+    ny: u64,
+    gz: *const f32,
+    nz: u64,
+    xx: *mut f32,
+    nxx: u64,
+    xy: *mut f32,
+    nxy: u64,
+    xz: *mut f32,
+    nxz: u64,
+    yy: *mut f32,
+    nyy: u64,
+    yz: *mut f32,
+    nyz: u64,
+    zz: *mut f32,
+    nzz: u64,
+) -> i32 {
+    status(|| {
+        if [ny, nz, nxx, nxy, nxz, nyy, nyz, nzz] != [nx; 8] {
+            return Err(INVALID);
+        }
+        let n = size(nx)?;
+        let outputs = [
+            range(xx, n)?,
+            range(xy, n)?,
+            range(xz, n)?,
+            range(yy, n)?,
+            range(yz, n)?,
+            range(zz, n)?,
+        ];
+        disjoint(&outputs)?;
+        for input in [gx, gy, gz] {
+            let src = range(input, n)?;
+            for dst in &outputs {
+                separate(&src, dst)?;
+            }
+        }
+        // SAFETY: all nine ranges validated before borrowing. Only immutable
+        // inputs can overlap and the call does not retain any borrow.
+        unsafe {
+            components::outer_product3_into(
+                [gx, gy, gz].map(|p| slice::from_raw_parts(p, n)),
+                [xx, xy, xz, yy, yz, zz].map(|p| slice::from_raw_parts_mut(p, n)),
+            )
+        }
+        .map_err(|_| INVALID)
+    })
+}
