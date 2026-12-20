@@ -2,12 +2,18 @@
 //! conventions separate from endpoint-clamped, ties-even resize.
 use crate::{geometry::Interpolation, region::Result, ImageError, Scalar, Shape};
 
+mod spline;
+pub use spline::Spline;
+
+#[derive(Clone, Copy)]
 pub enum Mapping<'a> {
     Zoom {
         grid: bool,
     },
     /// Rows [Z, Y, X, offset].
     Affine([[f64; 4]; 3]),
+    /// Linspace amplitudes indexed by displaced axis, then driving axis.
+    Shear([[f64; 3]; 3]),
     /// An absent leading axis denotes a YX image.
     Points(Option<&'a [f64]>, &'a [f64], &'a [f64]),
 }
@@ -34,8 +40,7 @@ fn sample<T: Scalar>(src: &[T], dims: [usize; 3], mut p: [f64; 3], options: Opti
             Exterior::Nearest if options.interpolation == Interpolation::Nearest => {
                 *v = v.clamp(0., end)
             }
-            // Preserve fractional weights for repeated exterior taps.
-            Exterior::Nearest => *v = v.clamp(-1., end + 1.),
+
             Exterior::Constant if *v < 0. || *v > end => return T::interpolated(fill),
             Exterior::GridConstant if *v <= -1. || *v >= end + 1. => return T::interpolated(fill),
             _ => {}
@@ -55,8 +60,11 @@ fn sample<T: Scalar>(src: &[T], dims: [usize; 3], mut p: [f64; 3], options: Opti
         let low = 1. - (p[a] - base[a]);
         weights[a] = [low, 1. - low];
     }
+    // CPU numerics: bound the integer base only after computing the original
+    // weights. Also keep a finite but huge coordinate from overflowing i+1.
+    let start: [isize; 3] = std::array::from_fn(|a| base[a].clamp(-1., dims[a] as f64) as isize);
     let tap = |a: usize, d: usize| {
-        let i = base[a] as isize + d as isize;
+        let i = start[a] + d as isize;
         if options.exterior == Exterior::Nearest {
             i.clamp(0, dims[a] as isize - 1) as usize
         } else {
@@ -99,10 +107,69 @@ pub fn resample_into<T: Scalar>(
     }
     let dims = shape.extents().map(|n| n as usize);
     let target = output.extents().map(|n| n as usize);
+    validate(mapping, dims, target, dst.len(), options.exterior)?;
+    map_into(dims, target, dst, mapping, |p| {
+        sample(src, dims, p, options)
+    });
+    Ok(())
+}
+
+fn validate(
+    mapping: Mapping<'_>,
+    dims: [usize; 3],
+    target: [usize; 3],
+    len: usize,
+    exterior: Exterior,
+) -> Result<()> {
+    match mapping {
+        Mapping::Points(z, y, x) => {
+            if (z.is_none() && dims[0] != 1)
+                || [z, Some(y), Some(x)]
+                    .into_iter()
+                    .flatten()
+                    .any(|a| a.len() != len || a.iter().any(|v| !v.is_finite()))
+            {
+                return Err(ImageError::Buffer);
+            }
+        }
+        Mapping::Affine(matrix) => {
+            for [z, y, x, b] in matrix {
+                let bound = b.abs()
+                    + z.abs() * (target[0] - 1) as f64
+                    + y.abs() * (target[1] - 1) as f64
+                    + x.abs() * (target[2] - 1) as f64;
+                if !bound.is_finite() {
+                    return Err(ImageError::Bounds);
+                }
+            }
+        }
+        Mapping::Shear(shifts) => {
+            if dims != target
+                || exterior != Exterior::Nearest
+                || shifts.iter().enumerate().any(|(i, row)| {
+                    row[i] != 0.
+                        || row
+                            .iter()
+                            .any(|s| s.fract() != 0. || s.abs() > 4503599627370496.)
+                })
+            {
+                return Err(ImageError::Kernel);
+            }
+        }
+        Mapping::Zoom { .. } => {}
+    }
+    Ok(())
+}
+
+fn map_into<T: Scalar>(
+    dims: [usize; 3],
+    target: [usize; 3],
+    dst: &mut [T],
+    mapping: Mapping<'_>,
+    evaluate: impl Fn([f64; 3]) -> T,
+) {
     fn run<T: Scalar>(
-        src: &[T],
-        dims: [usize; 3],
-        options: Options,
+        evaluate: impl Fn([f64; 3]) -> T,
         target: [usize; 3],
         dst: &mut [T],
         point: impl Fn([f64; 3]) -> [f64; 3],
@@ -110,23 +177,15 @@ pub fn resample_into<T: Scalar>(
         for (z, plane) in dst.chunks_exact_mut(target[1] * target[2]).enumerate() {
             for (y, row) in plane.chunks_exact_mut(target[2]).enumerate() {
                 for (x, v) in row.iter_mut().enumerate() {
-                    *v = sample(src, dims, point([z as f64, y as f64, x as f64]), options);
+                    *v = evaluate(point([z as f64, y as f64, x as f64]));
                 }
             }
         }
     }
     match mapping {
         Mapping::Points(z, y, x) => {
-            if (z.is_none() && dims[0] != 1)
-                || [z, Some(y), Some(x)]
-                    .into_iter()
-                    .flatten()
-                    .any(|a| a.len() != dst.len() || a.iter().any(|v| !v.is_finite()))
-            {
-                return Err(ImageError::Buffer);
-            }
             for (i, v) in dst.iter_mut().enumerate() {
-                *v = sample(src, dims, [z.map_or(0., |a| a[i]), y[i], x[i]], options);
+                *v = evaluate([z.map_or(0., |a| a[i]), y[i], x[i]]);
             }
         }
         Mapping::Zoom { grid } => {
@@ -139,7 +198,7 @@ pub fn resample_into<T: Scalar>(
                     (dims[a] - 1) as f64 / (target[a] - 1) as f64
                 }
             });
-            run(src, dims, options, target, dst, |p| {
+            run(evaluate, target, dst, |p| {
                 std::array::from_fn(|a| {
                     if grid {
                         (p[a] + 0.5) * scale[a] - 0.5
@@ -149,20 +208,78 @@ pub fn resample_into<T: Scalar>(
                 })
             });
         }
+        Mapping::Shear(shifts) => {
+            let last = dims.map(|n| (n - 1) as f64);
+            let steps: [[f64; 3]; 3] =
+                shifts.map(|row| std::array::from_fn(|i| 2. * row[i] / last[i].max(1.)));
+            // CPU numerics: np.linspace rounds multiplication before subtraction,
+            // forces the final endpoint, and returns the start for a singleton.
+            run(evaluate, target, dst, |p| {
+                let shift = |a: usize, b: usize| {
+                    if p[b] == last[b] && last[b] != 0. {
+                        shifts[a][b]
+                    } else {
+                        p[b] * steps[a][b] - shifts[a][b]
+                    }
+                };
+                [
+                    p[0] + shift(0, 2) + shift(0, 1),
+                    p[1] + shift(1, 2) + shift(1, 0),
+                    p[2] + shift(2, 1) + shift(2, 0),
+                ]
+            });
+        }
         Mapping::Affine(matrix) => {
-            for [z, y, x, b] in matrix {
-                let bound = b.abs()
-                    + z.abs() * (target[0] - 1) as f64
-                    + y.abs() * (target[1] - 1) as f64
-                    + x.abs() * (target[2] - 1) as f64;
-                if !bound.is_finite() {
-                    return Err(ImageError::Bounds);
-                }
-            }
-            run(src, dims, options, target, dst, |p| {
+            run(evaluate, target, dst, |p| {
                 matrix.map(|[z, y, x, b]| x.mul_add(p[2], y.mul_add(p[1], z.mul_add(p[0], b))))
             });
         }
     }
-    Ok(())
 }
+
+// CPU tuning: independent lanes let the compiler vectorize the finite
+// extrema and both flags without converting every Float32 sample to Float64.
+macro_rules! float_bounds {
+    ($name:ident,$t:ty,$u:ty) => {
+        /// Finite extrema and independent exception flags in one pass.
+        pub fn $name(values: &[$t]) -> Result<(f64, f64, bool, bool)> {
+            if values.is_empty() {
+                return Err(ImageError::Buffer);
+            }
+            const LANES: usize = 16;
+            let mut low = [<$t>::INFINITY; LANES];
+            let mut high = [<$t>::NEG_INFINITY; LANES];
+            let mut bad = [0 as $u; LANES];
+            let mut neg = [0 as $u; LANES];
+            let (blocks, tail) = values.as_chunks::<LANES>();
+            for block in blocks {
+                for i in 0..LANES {
+                    let x = block[i];
+                    neg[i] |= (x.to_bits() == (-0. as $t).to_bits()) as $u;
+                    bad[i] |= (!x.is_finite()) as $u;
+                    low[i] = low[i].min(if x.is_finite() { x } else { <$t>::INFINITY });
+                    high[i] = high[i].max(if x.is_finite() { x } else { <$t>::NEG_INFINITY });
+                }
+            }
+            let mut lo = low.into_iter().reduce(<$t>::min).unwrap();
+            let mut hi = high.into_iter().reduce(<$t>::max).unwrap();
+            let mut bad = bad.into_iter().any(|v| v != 0);
+            let mut neg = neg.into_iter().any(|v| v != 0);
+            for &x in tail {
+                neg |= x.to_bits() == (-0. as $t).to_bits();
+                if x.is_finite() {
+                    lo = lo.min(x);
+                    hi = hi.max(x);
+                } else {
+                    bad = true;
+                }
+            }
+            if lo > hi {
+                return Ok((f64::NAN, f64::NAN, bad, neg));
+            }
+            Ok((lo.into(), hi.into(), bad, neg))
+        }
+    };
+}
+float_bounds!(float_bounds_f32, f32, u32);
+float_bounds!(float_bounds_f64, f64, u64);

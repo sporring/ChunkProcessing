@@ -29,3 +29,10 @@ and reflected Sobel magnitude.
 the filter plans, integer Sobel and whole-array tensor analysis.
 
 See [whole-volume segmentation and resampling](operations/dense-spatial.md) for labeling, boxes, EDT, sampling plans and filter axes.
+
+The [whole-array extensions](operations/qim3d-extensions.md) describe
+`shear_plan`, `float_bounds`, `gaussian_derivative_into`, `grey_plan(...,
+structure=...)` and spline sampling with `prefilter=True`. A spline
+plan's `workspace()` counts doubles. A grayscale plan's
+`workspace(shape)` counts image-typed elements. The private qim3d
+adapter takes the matched library handle first.

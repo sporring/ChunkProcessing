@@ -20,6 +20,12 @@ Gaussian smoothing can preserve fractional results
 from UInt8 or UInt16 directly in Float32 or Float64. See the
 [SciPy comparisons and workspace bounds](benchmarks/SPATIAL.md).
 
+The [qim3d extensions](spec/operations/qim3d-extensions.md) add direct
+3D shear, optional Float32/64 spline interpolation of orders 2–5,
+mixed Gaussian derivatives, non-flat grayscale morphology and a
+floating-point eligibility scan. See the [timings and dispatch limits](benchmarks/QIM3D_EXTENSIONS.md)
+before enabling these operations in a consumer.
+
 Python also exposes [dense derivative and rectangle kernels](spec/operations/array-analysis.md).
 Large rectangular extrema and grayscale morphology use line scratch.
 Structure tensors default to shared Gaussian smoothing with fourth-order

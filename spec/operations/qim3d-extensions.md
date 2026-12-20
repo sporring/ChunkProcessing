@@ -1,0 +1,152 @@
+# Whole-array extensions for qim3d
+
+Target qim3d 55068cb and SciPy 1.18.1. Use [whole-array borrows](../python.md)
+and [spatial conventions](dense-spatial.md). Check shapes, types, writable
+destinations, disjointness and workspace before writes. Return the supplied
+output. No new StackProcessing rules. Use matching native and Python builds.
+
+## Exterior weights and shear
+
+For linear nearest-exterior sampling and affine maps, compute weights from
+the original finite coordinate, even outside [−1,n]. Clamp each integer
+tap independently. Preserve the existing Float64 ZYX product and summation
+order and integer half-away stores. Never modify borrowed coordinates.
+At [5.1,4.5,−0.6] on the UInt16 handover volume the repeated edge samples
+18419 and 37052 give 27735 after rounding. Collapsing weights gives 27736.
+
+`shear_plan(shape, dtype, shifts_zyx, order=1, mode="nearest")` accepts
+nonempty ZYX, the same sample types and orders 0 and 1 as zoom, and
+a signed integer 3×3 matrix of shifts with zero diagonal and magnitudes
+at most 2⁵². Row = displaced axis, column = driving axis. Use
+`plan.apply_into(src, out)` with equal shapes and types. Rust
+`sampling::Mapping::Shear` uses the existing resampler with a fixed
+descriptor. For shift s and length n, use i × (2s/(n−1)) − s, with
+separate Float64 operations, exact final s, and −s for n=1.
+Add shifts to the original index in X,Y,Z order excluding the displaced
+axis. One traversal with constant scratch, no coordinate fields.
+The matched adapter exposes `shear_plan` from the exterior-weight fix
+onward. Compare integer geometry exactly, floats within the spatial budget.
+
+## Floating eligibility
+
+`float_bounds(src)` returns (finite_min, finite_max, has_nonfinite,
+has_negative_zero). Accept nonempty Float32/64 of rank 1–4, including
+read-only views. Both extrema are NaN if no finite sample exists. Use
+`sampling::float_bounds_f32 / float_bounds_f64` in one pass with constant storage and no image
+mask. Flags are independent of extrema. Never cache across calls. Keep
+total-order ranks and extrema unchanged. Hosts should route exceptional
+rank inputs and unsafe magnitudes to their existing implementation. The
+scan is optional and its cost must be measured before automatic selection.
+
+## Gaussian derivatives
+
+`gaussian_derivative_into(src, sigma, out, *, order, axes=None, radius=None,
+mode="reflect", cval=0, scratch=None)` extends the existing one-partial
+subset. Same-type Float32/64 YX or ZYX. Accept any nonempty distinct axes
+in specified order, scalar or per-selected-axis orders 0–5, modes, sigmas
+and radii. Use the existing five Gaussian modes. Require at least one
+nonzero order. Skip zero sigmas. Default radius floor(4σ+0.5). For positive
+sigma use normalized sampled smoothing taps G and factors
+P₀=1, P₁=d/σ², Pₖ=(d Pₖ₋₁−(k−1)Pₖ₋₂)/σ² at positive offset d.
+Multiply G by P, rejecting unrepresentable taps before writes. Pair
+samples by parity with positive slope for a first derivative. Accumulate
+in Float64 by fused multiply-add, center then farthest pairs first,
+store to output precision per pass. Use one output-typed line of
+max(shape) elements, allocated if omitted, plus tap storage. Rust
+`array_filters::gaussian_derivative_into(shape, src, dst, work, params)`
+takes ZYX extents and a borrowed `Derivative` with ZYX sigma, radius,
+orders, three ordered (axis, mode) passes and a scalar cval. Set excluded
+axes to zero sigma and append them to the pass list. Compare normalized finite samples
+at 2e−5 Float32 or 1e−10 Float64 absolute plus relative. Check NaN
+positions and infinity signs separately. Keep the existing optimized
+`gaussian_into` contract and plane workspace for a single first partial.
+
+## Non-flat grayscale morphology
+
+`grey_plan(kind, dtype, ..., structure=heights)` supports erosion,
+dilation, opening, closing and both top hats on YX and ZYX numeric
+images. Heights are a nonempty finite real array, optionally with a
+matching Boolean footprint. No size argument. Increasing selected axes
+only. Snapshot active offsets and Float64 heights together. Use existing
+anchor, origin and boundary rules. Erosion takes min of sample − height,
+dilation takes max of reflected sample + height. Apply heights to exterior
+votes too. Compare in Float64, store once per pass in the source type.
+For integral images require integral heights of magnitude ≤ 2³²,
+truncate and wrap to the storage width. Top-hat subtractions wrap as
+before. Use finite floating samples with representable intermediates.
+Rust `Neighborhood::structured_into(shape, src, dst, work, heights)`
+uses constant pixel scratch for a single pass. For two passes,
+`structured_workspace(shape)` counts W × min(active votes, max(1, D×H−1))
+typed elements for a row cache. Plan and cache metadata use O(votes)
+storage. Compare exact integers and the floating budgets
+above. Keep Boolean morphology flat.
+
+For SciPy dispatch, exclude UInt32 structured morphology and integral
+votes that may exceed the storage range in either pass. In SciPy 1.18.1
+on macOS arm64, erosion of UInt8 [0,1,2] by [0,4,0] gives [0,0,1]
+where the signed minimum followed by a wrapping store gives [252,253,254].
+Even erosion of constant UInt32 100 by [0,0,4] gives 100 at the center
+versus the mathematical 96. Check these independently on other targets.
+Use the same finite-value eligibility rules as flat morphology.
+
+## Prefiltered splines
+
+Opt in to orders 2–5 with keyword `prefilter=True` on `zoom_plan`,
+`affine_plan`, `rotate_plan` or `sample_into`. Float32/64 only, matching
+source and output, finite samples with representable intermediates.
+No implicit integer rounding policy for spline overshoot and near-ties.
+Keep existing orders 0 and 1 and their storage bounds unchanged.
+Use `plan.workspace()` Float64 elements and pass an optional disjoint
+writable flat `work` to `plan.apply_into(src, out, work)` or as a keyword
+to `sample_into`. Omission allocates that exact buffer once per call.
+For example, `zoom_plan(a.shape, (7,9), a.dtype, order=3,
+prefilter=True).apply_into(a, out)`.
+
+Rust `sampling::Spline { rank, order, exterior, fill }` provides
+`workspace(shape)` and `resample_into(shape, src, output, mapping, dst,
+work)`. Filter full real axes in array order with the stable poles of
+the centered cardinal B-spline, causal then anticausal, skipping singletons
+of the coefficient field. Evaluate the tensor product of order+1 taps
+per real axis in Float64. For constant mode, use whole-sample mirror
+coefficients and taps, returning cval outside the original center domain.
+Nearest and grid-constant first extend by 12 samples per side on real
+axes, with edge and fill values respectively. Use half-sample reflection
+for nearest coefficients and whole-sample mirror for grid-constant.
+Beyond the extended domain clamp nearest taps or supply constant taps.
+Populate the single coefficient field directly from the source. It holds
+product(nᵢ + 2p) doubles where p is 0 or 12. No padded source copy,
+per-point allocation or coordinate fields for regular maps. A synthetic
+leading Z axis takes no padding or spline taps. No streaming assumption.
+Compare normalized floating inputs at the derivative budgets above.
+Test integer-coordinate reconstruction, a hand-computed midpoint, real
+singleton axes, exterior points, all orders, short and aliased work,
+caller ownership and expanded rotations.
+
+## Matching adapter
+
+The explicit-handle adapter mirrors these functions with a leading lib
+argument. For example, use `_native.gaussian_derivative_into(lib, a, 1,
+out, order=(0,1,1))`. The current qim3d loader manually checks an older
+list of symbols. Use `_native.load_matched(path)` to check the fixed
+Python export set once when assigning ctypes signatures. Return None
+for an absent file, wrong ABI or any missing entry point. The public
+module uses this strict pairing. Keep `_native.load(path)` for archived
+comparison builds. Never infer support for the corrected sampler from
+the ABI number alone. Only replace qim3d's exterior correction with a
+matched pair from this revision onward.
+
+## Evidence and limits
+
+Run [independent tests](../../bindings/python/test_extensions.py) without
+SciPy and the [optional comparison](../../reference/qim3d/extensions.py)
+against SciPy 1.18.1. The [exterior fixture](../../tests/fixtures/exterior-weights.json)
+records the seed-42 case reported in qim3d's handover. The polynomial
+recurrence, spline inversion and basis evaluation are independent Rust
+implementations. The comparison uses SciPy only as an oracle.
+
+For [host dispatch](../../benchmarks/QIM3D_EXTENSIONS.md), retain fallback
+for nonfinite inputs, particularly rank operations, negative zero in rank
+inputs or constant votes, and overflowing intermediates. For instance
+on [1,NaN,2] with reflected size three, SciPy maximum returns [1,2,2]
+and total-order maximum returns three NaNs. A few matching exceptional
+derivative examples do not define all exceptional cases.

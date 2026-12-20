@@ -182,11 +182,49 @@ macro_rules! boxes {
     };
 }
 
+fn sample_exterior(mode: u8) -> Result<Exterior, i32> {
+    Ok(match mode {
+        0 => Exterior::Constant,
+        1 => Exterior::Nearest,
+        2 => Exterior::GridConstant,
+        _ => return Err(INVALID),
+    })
+}
+
+// SAFETY: caller provides immutable coordinate/transform storage for the call.
+unsafe fn sample_mapping<'a>(
+    operation: u8,
+    [a, b, c]: [*const f64; 3],
+    len: usize,
+    target: &Range<usize>,
+) -> Result<Mapping<'a>, i32> {
+    // SAFETY: read checks alignment and overlap with the exclusive target.
+    unsafe {
+        Ok(match operation {
+            0 | 1 => Mapping::Zoom {
+                grid: operation == 1,
+            },
+            4 => Mapping::Shear(read(a.cast::<[[f64; 3]; 3]>(), 1, target)?[0]),
+            2 => Mapping::Affine(read(a.cast::<[[f64; 4]; 3]>(), 1, target)?[0]),
+            3 => Mapping::Points(
+                if a.is_null() {
+                    None
+                } else {
+                    Some(read(a, len, target)?)
+                },
+                read(b, len, target)?,
+                read(c, len, target)?,
+            ),
+            _ => return Err(INVALID),
+        })
+    }
+}
+
 macro_rules! sample {
     ($name:ident,$t:ty,$mask:expr) => {
         /// # Safety
         /// Provide live immutable input and mapping arrays, exclusive output.
-        /// Affine takes 12 doubles at a. Points use one m-element array per axis.
+        /// Affine takes 12 doubles at a, shear takes nine. Points use m doubles per axis.
         #[no_mangle]
         pub unsafe extern "C" fn $name(
             d: u64,
@@ -216,31 +254,11 @@ macro_rules! sample {
                     1 if !$mask => Interpolation::Linear,
                     _ => return Err(INVALID),
                 };
-                let exterior = match mode {
-                    0 => Exterior::Constant,
-                    1 => Exterior::Nearest,
-                    2 => Exterior::GridConstant,
-                    _ => return Err(INVALID),
-                };
+                let exterior = sample_exterior(mode)?;
                 // SAFETY: read checks every immutable span against the destination.
                 unsafe {
                     let input = read(src, size(n)?, &target)?;
-                    let mapping = match operation {
-                        0 | 1 => Mapping::Zoom {
-                            grid: operation == 1,
-                        },
-                        2 => Mapping::Affine(read(a.cast::<[[f64; 4]; 3]>(), 1, &target)?[0]),
-                        3 => Mapping::Points(
-                            if a.is_null() {
-                                None
-                            } else {
-                                Some(read(a, size(m)?, &target)?)
-                            },
-                            read(b, size(m)?, &target)?,
-                            read(c, size(m)?, &target)?,
-                        ),
-                        _ => return Err(INVALID),
-                    };
+                    let mapping = sample_mapping(operation, [a, b, c], size(m)?, &target)?;
                     sampling::resample_into(
                         shape,
                         input,
@@ -279,3 +297,90 @@ sample!(cp_v1_sample_f32, f32, false);
 segmentation!(cp_v1_label_f64, cp_v1_edt_f64, f64);
 sample!(cp_v1_sample_f64, f64, false);
 sample!(cp_v1_sample_mask, volume::Mask, true);
+
+macro_rules! float_bounds {
+    ($name:ident,$t:ty,$func:ident) => {
+        /// # Safety
+        /// Provide n live immutable samples and four exclusive doubles.
+        #[no_mangle]
+        pub unsafe extern "C" fn $name(src: *const $t, n: u64, result: *mut f64) -> i32 {
+            status(|| {
+                // SAFETY: check the entire result against the input before writing.
+                let a = unsafe { read(src, size(n)?, &range(result, 4)?)? };
+                let (lo, hi, bad, neg) = sampling::$func(a).map_err(|_| INVALID)?;
+                unsafe {
+                    result
+                        .cast::<[f64; 4]>()
+                        .write([lo, hi, bad as u8 as f64, neg as u8 as f64]);
+                }
+                Ok(())
+            })
+        }
+    };
+}
+float_bounds!(cp_v1_float_bounds_f32, f32, float_bounds_f32);
+float_bounds!(cp_v1_float_bounds_f64, f64, float_bounds_f64);
+
+macro_rules! spline {
+    ($name:ident,$t:ty) => {
+        /// # Safety
+        /// Provide immutable samples and mapping arrays, exclusive output and coefficients.
+        #[no_mangle]
+        pub unsafe extern "C" fn $name(
+            d: u64,
+            h: u64,
+            w: u64,
+            src: *const $t,
+            n: u64,
+            od: u64,
+            oh: u64,
+            ow: u64,
+            dst: *mut $t,
+            m: u64,
+            operation: u8,
+            order: u8,
+            mode: u8,
+            fill: f64,
+            a: *const f64,
+            b: *const f64,
+            c: *const f64,
+            rank: u8,
+            work: *mut f64,
+            len: u64,
+        ) -> i32 {
+            status(|| {
+                let shape = domain(d, h, w, n)?;
+                let output = domain(od, oh, ow, m)?;
+                let plan = sampling::Spline {
+                    rank: rank.into(),
+                    order,
+                    exterior: sample_exterior(mode)?,
+                    fill,
+                };
+                let (n, m, len) = (size(n)?, size(m)?, size(len)?);
+                let target = range(dst, m)?;
+                let scratch = range(work, len)?;
+                separate(&target, &scratch)?;
+                separate(&range(src, n)?, &scratch)?;
+                // SAFETY: validate immutable mapping spans against both exclusive ranges
+                // before creating any mutable borrow, even for caller-supplied scratch.
+                unsafe {
+                    let input = read(src, n, &target)?;
+                    sample_mapping(operation, [a, b, c], m, &scratch)?;
+                    let map = sample_mapping(operation, [a, b, c], m, &target)?;
+                    plan.resample_into(
+                        shape,
+                        input,
+                        output,
+                        map,
+                        slice::from_raw_parts_mut(dst, m),
+                        slice::from_raw_parts_mut(work, len),
+                    )
+                    .map_err(|_| INVALID)
+                }
+            })
+        }
+    };
+}
+spline!(cp_v1_spline_f32, f32);
+spline!(cp_v1_spline_f64, f64);

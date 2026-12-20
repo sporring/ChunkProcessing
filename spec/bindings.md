@@ -10,7 +10,7 @@ See [StackProcessing plane and slab operations](operations/stack-planes.md) for 
 
 The wrapper, [C header](../crates/chunkprocessing-ffi/include/chunkprocessing.h) and native library form a versioned set. Keep the supported calls and limits fixed for each set and verify the exported functions with the [binding checks](../bindings/README.md) at build and packaging time. A client can select a route from the documented operation, dtype, layout and parameter rules. No runtime `supports(operation)` interface is needed.
 
-Keep the existing missing-library and ABI guards. The experimental Python probe still permits threshold with an older v1 library lacking batched maximum. Its maximum wrapper declines that pairing. ABI version alone does not establish that all symbols are present. Validate each actual buffer before use. After a kernel starts, propagate errors and discard any partial result.
+Keep the existing missing-library and ABI guards. The public Python module uses `_native.load_matched(path)` to check the static set of required exports once at load time. The legacy comparison loader `_native.load(path)` still permits threshold with an older v1 library lacking batched maximum. Its maximum wrapper declines that pairing. ABI version alone does not establish that all symbols are present. Validate each actual buffer before use. After a kernel starts, propagate errors and discard any partial result.
 
 ## Adapter signatures
 
@@ -124,3 +124,10 @@ See [dense analysis](operations/array-analysis.md) for private component
 tables, rectangle descriptors and promoted Sobel outputs.
 
 [Whole-volume segmentation and resampling](operations/dense-spatial.md) extends the private Python ABI. Labeling returns a count and boxes return three output arrays.
+
+See [qim3d extensions](operations/qim3d-extensions.md) for private
+`cp_v1_spline_*`, `cp_v1_derivative_volume_*`, `cp_v1_structured_volume_*`
+and `cp_v1_float_bounds_*` entries. The original `cp_v1_sample_*` signature
+is unchanged. Operation 4 takes nine row-major doubles in the first
+mapping pointer for integer shear amplitudes. Keep the .NET resampling,
+Gaussian and binary morphology profiles separate.

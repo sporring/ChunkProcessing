@@ -123,3 +123,5 @@ opening, Gaussian boundaries and reflected Sobel.
 [Dense derivatives and rectangles](ANALYSIS.md) includes the qim3d
 public 7³ comparison, the larger size sweep, integer Sobel, shared
 smoothing accuracy and tensor memory measurements.
+
+See the [qim3d extension measurements](QIM3D_EXTENSIONS.md) for whole-array shear, Gaussian derivatives, structured morphology, cubic interpolation and floating eligibility checks.

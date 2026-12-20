@@ -135,8 +135,8 @@ Float64 absolute plus relative tolerance.
 Run [independent array tests](../../bindings/python/test_spatial.py)
 without SciPy and the [optional differential sweep](../../reference/qim3d/spatial.py)
 against SciPy 1.18.1. The [local timing report](../../benchmarks/SPATIAL.md)
-covers the kernel calls and Python construction of slice lists. Keep
-higher-order spline interpolation, non-flat morphology, rank-filter
-per-axis mode tuples, higher or mixed derivative orders and unsupported layouts
-on the existing host routes. Match the private adapter and native build.
+covers the kernel calls and Python construction of slice lists. See the [whole-array extensions](qim3d-extensions.md) for
+nearest-exterior weights, shear, opt-in floating splines, non-flat
+morphology and mixed derivatives. Keep unsupported layouts, rank-filter
+mode tuples and exceptional rank inputs on existing host routes. Match the private adapter and native build.
 Removing SciPy imports or dependencies from qim3d is separate host work.

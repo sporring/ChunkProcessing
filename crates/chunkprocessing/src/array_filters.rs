@@ -1,6 +1,8 @@
 //! Dense whole-array numerical variants for the Python adapter.
 use crate::{filters::MedianSample, region::Result, ImageError, Scalar};
 
+mod extended;
+pub use extended::{gaussian_derivative_into, Derivative};
 mod smoothing;
 pub use smoothing::{
     gaussian_into, gaussian_lines_into, gaussian_partial_into, sobel_magnitude_into,
@@ -66,6 +68,12 @@ pub enum Operation {
 pub trait GreySample: Scalar + MedianSample {
     fn difference(self, other: Self) -> Self;
     const TOPHAT: bool = true;
+    fn valid_height(value: f64) -> bool {
+        value.is_finite()
+    }
+    fn structured_store(value: f64) -> Self {
+        Self::truncate(value)
+    }
 
     /// Checked border conversion. Integer and mask constants must be exact.
     fn constant(value: f64) -> Option<Self> {
@@ -77,6 +85,8 @@ pub trait GreySample: Scalar + MedianSample {
 macro_rules! samples {
     ($($t:ty),*) => {$(
         impl GreySample for $t {
+            fn valid_height(value:f64)->bool{value.fract()==0. && value.abs()<=4294967296.}
+            fn structured_store(value:f64)->Self {value as i64 as Self}
             fn difference(self, other:Self) -> Self { self.wrapping_sub(other) }
         }
     )*};

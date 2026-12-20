@@ -2,7 +2,8 @@
 
 Use disjoint writable destinations. Keep inputs immutable and do not resize
 or concurrently access writable storage during a call. No pixel data is copied
-across the binding. Labeling returns a count. Other kernels return their destinations.
+across the binding. Labeling returns a count and float_bounds returns scalars.
+Image kernels return their destinations.
 """
 
 import os
@@ -19,6 +20,8 @@ __all__ = [
     "correlate_f32_into",
     "correlate_into",
     "edt_into",
+    "float_bounds",
+    "gaussian_derivative_into",
     "gaussian_into",
     "gaussian_zyx_into",
     "gradient_into",
@@ -35,6 +38,7 @@ __all__ = [
     "resize_into",
     "rotate_plan",
     "sample_into",
+    "shear_plan",
     "sobel_magnitude_into",
     "tensor_plan",
     "threshold_into",
@@ -45,7 +49,7 @@ __all__ = [
 
 @lru_cache(maxsize=1)
 def _library():
-    lib = _native.load(os.environ.get("CHUNKPROCESSING_LIB"))
+    lib = _native.load_matched(os.environ.get("CHUNKPROCESSING_LIB"))
     if lib is None:
         raise RuntimeError("Set CHUNKPROCESSING_LIB to the matching native library")
     return lib
@@ -81,6 +85,24 @@ def resize_into(src, out, *, mode="linear"):
 def correlate_f32_into(src, weights, out):
     """Apply finite Float32 weights in ZYX order with a zero exterior."""
     return _native.correlate_f32_into(_library(), src, weights, out)
+
+
+def gaussian_derivative_into(
+    src, sigma, out, *, order, axes=None, radius=None, mode="reflect", cval=0, scratch=None
+):
+    """Apply floating Gaussian derivatives of orders 0–5 in selected axis order."""
+    return _native.gaussian_derivative_into(
+        _library(),
+        src,
+        sigma,
+        out,
+        order=order,
+        axes=axes,
+        radius=radius,
+        mode=mode,
+        cval=cval,
+        scratch=scratch,
+    )
 
 
 def gaussian_zyx_into(
@@ -130,11 +152,29 @@ def median_plan(dtype, size=None, footprint=None, origin=0, mode="reflect", cval
 
 
 def grey_plan(
-    kind, dtype, footprint=None, origin=0, mode="reflect", cval=0, *, size=None, axes=None
+    kind,
+    dtype,
+    footprint=None,
+    origin=0,
+    mode="reflect",
+    cval=0,
+    *,
+    size=None,
+    axes=None,
+    structure=None,
 ):
     """Plan a minimum, maximum, erosion, dilation, opening, closing or top hat."""
     return _native.grey_plan(
-        _library(), kind, dtype, footprint, origin, mode, cval, size=size, axes=axes
+        _library(),
+        kind,
+        dtype,
+        footprint,
+        origin,
+        mode,
+        cval,
+        size=size,
+        axes=axes,
+        structure=structure,
     )
 
 
@@ -178,29 +218,88 @@ def edt_into(mask, distances, work=None):
     return _native.edt_into(_library(), mask, distances, work)
 
 
-def zoom_plan(input_shape, output_shape, dtype, order=1, mode="constant", cval=0, grid_mode=False):
+def zoom_plan(
+    input_shape,
+    output_shape,
+    dtype,
+    order=1,
+    mode="constant",
+    cval=0,
+    grid_mode=False,
+    *,
+    prefilter=False,
+):
     """Plan endpoint or pixel-center resampling."""
     return _native.zoom_plan(
-        _library(), input_shape, output_shape, dtype, order, mode, cval, grid_mode
+        _library(),
+        input_shape,
+        output_shape,
+        dtype,
+        order,
+        mode,
+        cval,
+        grid_mode,
+        prefilter=prefilter,
     )
 
 
-def affine_plan(input_shape, output_shape, dtype, matrix, offset, order=1, mode="constant", cval=0):
+def affine_plan(
+    input_shape,
+    output_shape,
+    dtype,
+    matrix,
+    offset,
+    order=1,
+    mode="constant",
+    cval=0,
+    *,
+    prefilter=False,
+):
     """Plan inverse affine mapping in array-axis order."""
     return _native.affine_plan(
-        _library(), input_shape, output_shape, dtype, matrix, offset, order, mode, cval
+        _library(),
+        input_shape,
+        output_shape,
+        dtype,
+        matrix,
+        offset,
+        order,
+        mode,
+        cval,
+        prefilter=prefilter,
     )
 
 
 def rotate_plan(
-    input_shape, dtype, angle, axes=(1, 0), reshape=True, order=1, mode="constant", cval=0
+    input_shape,
+    dtype,
+    angle,
+    axes=(1, 0),
+    reshape=True,
+    order=1,
+    mode="constant",
+    cval=0,
+    *,
+    prefilter=False,
 ):
     """Plan a centered rotation in degrees with optional expansion."""
     return _native.rotate_plan(
-        _library(), input_shape, dtype, angle, axes, reshape, order, mode, cval
+        _library(), input_shape, dtype, angle, axes, reshape, order, mode, cval, prefilter=prefilter
     )
 
 
-def sample_into(src, coords, order, mode, cval, out):
+def sample_into(src, coords, order, mode, cval, out, *, prefilter=False, work=None):
     """Interpolate at borrowed Float64 array coordinates."""
-    return _native.sample_into(_library(), src, coords, order, mode, cval, out)
+    return _native.sample_into(
+        _library(), src, coords, order, mode, cval, out, prefilter=prefilter, work=work
+    )
+
+
+def shear_plan(shape, dtype, shifts_zyx, order=1, mode="nearest"):
+    """Generate linspace shear coordinates directly during sampling."""
+    return _native.shear_plan(_library(), shape, dtype, shifts_zyx, order, mode)
+
+
+def float_bounds(src):
+    """Return finite minimum, maximum, nonfinite and negative-zero flags."""
+    return _native.float_bounds(_library(), src)

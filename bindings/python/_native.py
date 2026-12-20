@@ -45,13 +45,13 @@ def _threshold_name(kind):
     return "threshold_array_" + kind
 
 
-@lru_cache(maxsize=1)
+@lru_cache(maxsize=4)
 def _load(path):
     lib = c.CDLL(path)  # Synchronous calls release the GIL. No Python callbacks.
     lib.cp_v1_abi.argtypes = []
     lib.cp_v1_abi.restype = c.c_uint32
     if lib.cp_v1_abi() != 1:
-        return None
+        return None, False
     u, p, flag = c.c_uint64, c.c_void_p, c.c_uint8
     image = [u, u, u, p, u]
     dst = [p, u]
@@ -75,11 +75,19 @@ def _load(path):
         if kind in ("u32", "i32"):
             signatures["sobel_saturate_volume_" + kind] = image + [flag] + dst
         if kind in ("f32", "f64"):
+            signatures["spline_" + kind] = signatures["sample_" + kind] + [flag] + dst
+            signatures["derivative_volume_" + kind] = (
+                image + [p, p, p, p, p, c.c_double] + dst + dst
+            )
+            signatures["float_bounds_" + kind] = [p, u, p]
             signatures["gaussian_partial_" + kind] = image + [p, p, flag, flag] + dst + dst
             signatures["analysis_volume_" + kind] = (
                 image + [flag, flag, c.c_double, c.c_double, p, u, u] + dst
             )
         if kind != "mask":
+            signatures["structured_volume_" + kind] = (
+                image + [flag, p, u, p, u] + border + dst + dst
+            )
             signatures["sobel_volume_" + kind] = image + [flag] + dst
             signatures["gaussian_mode_volume_" + kind] = image + [p, p] + border + dst + dst
             signatures[_threshold_name(kind)] = [
@@ -92,19 +100,33 @@ def _load(path):
             ]
             signatures["correlate_volume_" + kind] = image + image + dst
             signatures["gaussian_volume_" + kind] = image + [p, p] + dst + dst
+    complete = True
     for name, args in signatures.items():
         fn = getattr(lib, "cp_v1_" + name, None)
-        if fn is not None:  # Older v1 libraries still support the threshold probe.
+        if fn is None:
+            complete = False
+        else:
             fn.argtypes = args
             fn.restype = c.c_int32
-    return lib if hasattr(lib, "cp_v1_threshold") else None
+    return (lib if hasattr(lib, "cp_v1_threshold") else None), complete
+
+
+def load_matched(path):
+    """Require the complete export set for this array adapter."""
+    return _open_library(path, True)
 
 
 def load(path):
+    """Allow archived builds for the original threshold and benchmark probes."""
+    return _open_library(path, False)
+
+
+def _open_library(path, matched):
     if not path or c.sizeof(c.c_void_p) != 8:
         return None
     try:
-        return _load(str(Path(path).resolve()))
+        lib, complete = _load(str(Path(path).resolve()))
+        return lib if complete or not matched else None
     except (OSError, AttributeError):
         return None
 
@@ -390,7 +412,18 @@ def _span(work):
 
 
 def gaussian_zyx_into(
-    lib, src, sigma, out, *, order=0, radius=None, scratch=None, mode="reflect", cval=0, axes=None
+    lib,
+    src,
+    sigma,
+    out,
+    *,
+    order=0,
+    radius=None,
+    scratch=None,
+    mode="reflect",
+    cval=0,
+    axes=None,
+    extended=False,
 ):
     kind = _kind(src, masks=False)
     result = _kind(out, masks=False)
@@ -414,9 +447,17 @@ def gaussian_zyx_into(
             raise ValueError("Invalid radius")
         radii = (c.c_uint64 * 3)(*sizes)
     orders = triple(order)
-    if any(type(o) is not int or o not in (0, 1) for o in orders) or sum(orders) > 1:
+    if extended:
+        if (
+            mixed
+            or src.dtype.kind != "f"
+            or any(type(o) is not int or not 0 <= o <= 5 for o in orders)
+            or not any(orders)
+        ):
+            raise ValueError("Expected floating derivatives with orders 0 to 5")
+    elif any(type(o) is not int or o not in (0, 1) for o in orders) or sum(orders) > 1:
         raise ValueError("Expected smoothing or one first partial")
-    if any(orders):
+    if not extended and any(orders):
         if (
             mixed
             or src.dtype.kind != "f"
@@ -431,7 +472,9 @@ def gaussian_zyx_into(
         border = (orders.index(1), _boundary(mode, cval)[0])
         planes = max(0, sum(s > 0 for s in values) - 1)
         work = _workspace(src, scratch, planes * shape[1] * shape[2])
-    elif mixed or isinstance(mode, (tuple, list)) or selected != tuple(sorted(selected)):
+    elif (
+        extended or mixed or isinstance(mode, (tuple, list)) or selected != tuple(sorted(selected))
+    ):
         if mixed and not any(values):
             raise ValueError("Mixed output requires smoothing")
         active = tuple(a + 3 - src.ndim for a in selected)
@@ -439,7 +482,11 @@ def gaussian_zyx_into(
         per_axis = _expand(mode, active, 3, "reflect")
         codes = [_boundary(per_axis[a], cval)[0] for a in passes]
         border = ((c.c_uint8 * 3)(*passes), (c.c_uint8 * 3)(*codes), float(cval))
-        fn = getattr(lib, f"cp_v1_gaussian_lines_{kind}_{result}")
+        if extended:
+            border = ((c.c_uint8 * 3)(*orders), *border)
+            fn = getattr(lib, "cp_v1_derivative_volume_" + kind)
+        else:
+            fn = getattr(lib, f"cp_v1_gaussian_lines_{kind}_{result}")
         work = _workspace(out, scratch, max(shape))
     else:
         border = _boundary(mode, cval)
@@ -468,6 +515,24 @@ def gaussian_zyx_into(
 
 
 gaussian_into = gaussian_zyx_into
+
+
+def gaussian_derivative_into(
+    lib, src, sigma, out, *, order, axes=None, radius=None, mode="reflect", cval=0, scratch=None
+):
+    return gaussian_zyx_into(
+        lib,
+        src,
+        sigma,
+        out,
+        order=order,
+        axes=axes,
+        radius=radius,
+        mode=mode,
+        cval=cval,
+        scratch=scratch,
+        extended=True,
+    )
 
 
 def sobel_magnitude_into(lib, src, out, work=None, *, directional="wrap"):
@@ -513,7 +578,7 @@ def _expand(value, axes, rank, default):
 
 
 class _Neighborhood:
-    def __init__(self, lib, op, dtype, size, footprint, origin, mode, cval, axes):
+    def __init__(self, lib, op, dtype, size, footprint, origin, mode, cval, axes, structure=None):
         self._lib = lib
         self._op = op
         if dtype is None:
@@ -527,6 +592,18 @@ class _Neighborhood:
         if self.dtype.kind == "b" and op in (6, 7):
             raise ValueError("Boolean subtraction is not supported")
         self._border = _boundary(mode, cval, self.dtype)
+        self._heights = None
+        if structure is not None:
+            if (
+                size is not None
+                or self.dtype.kind == "b"
+                or type(structure) is not np.ndarray
+                or structure.dtype.kind not in "iuf"
+                or not np.isfinite(structure).all()
+            ):
+                raise ValueError("Expected a finite real structure for numeric morphology")
+            if footprint is None:
+                footprint = np.ones(structure.shape, dtype=bool)
         if (size is None) == (footprint is None):
             raise ValueError("Specify exactly one of size or footprint")
         self._axes = axes
@@ -541,6 +618,17 @@ class _Neighborhood:
             ):
                 raise ValueError("Expected a Boolean YX or ZYX footprint")
             size = footprint.shape
+            if structure is not None:
+                if structure.shape != size:
+                    raise ValueError("Structure and footprint shapes differ")
+                heights = np.asarray(structure[footprint], dtype=np.float64)
+                if not np.isfinite(heights).all() or (
+                    self.dtype.kind != "f"
+                    and (np.any(np.abs(heights) > 2**32) or np.any(heights != np.trunc(heights)))
+                ):
+                    raise ValueError("Unsupported heights for this image type")
+                heights.flags.writeable = False
+                self._heights = heights
         if axes is not None:
             self._size = size
             self._footprint = None if footprint is None else footprint.copy()
@@ -565,7 +653,7 @@ class _Neighborhood:
             if any(not 0 < n < 2**31 for n in sizes):
                 raise ValueError("Invalid neighborhood size")
             if self._footprint is not None:
-                if self._op >= 3 and axes != tuple(sorted(axes)):
+                if (self._op >= 3 or self._heights is not None) and axes != tuple(sorted(axes)):
                     raise ValueError("Morphology footprints require increasing axes")
                 footprint = self._footprint.transpose(np.argsort(axes)).reshape(sizes)
         if len(sizes) != rank or len(origin) != rank:
@@ -573,7 +661,12 @@ class _Neighborhood:
         anchor = tuple(n // 2 + o for n, o in zip(sizes, origin))
         if any(not 0 <= a < n for a, n in zip(anchor, sizes)):
             raise ValueError("Origin outside footprint")
-        if self._op and max(sizes) > 3 and (footprint is None or footprint.all()):
+        if (
+            self._heights is None
+            and self._op
+            and max(sizes) > 3
+            and (footprint is None or footprint.all())
+        ):
             # A compact rectangular plan never enumerates the active voxels.
             if rank == 2:
                 sizes = (1, *sizes)
@@ -589,7 +682,8 @@ class _Neighborhood:
         # Dispatch existing reflected cubes before allocating any offset table.
         fast = None
         if (
-            self._axes is None
+            self._heights is None
+            and self._axes is None
             and self._border[0] == 0
             and not any(origin)
             and len(set(sizes)) == 1
@@ -640,7 +734,7 @@ class _Neighborhood:
             return self._size[0] ** sum(v > 1 for v in shape)
         if self._op == 0:
             return count
-        if planes >= shape[0]:
+        if planes >= shape[0] or (self._heights is not None and planes):
             return min(count, max(1, math.prod(shape[:-1]) - 1)) * shape[-1]
         return planes * math.prod(shape[1:])
 
@@ -663,6 +757,8 @@ class _Neighborhood:
         if count is not None and src.ndim == 2:
             shape = (src.shape[0], 1, src.shape[1])
         op = "rectangle" if count is None else "neighborhood"
+        if self._heights is not None:
+            op = "structured"
         fn = getattr(self._lib, f"cp_v1_{op}_volume_" + _TYPES[self.dtype])
         _check(
             fn(
@@ -672,6 +768,7 @@ class _Neighborhood:
                 self._op,
                 offsets.ctypes.data,
                 offsets.size,
+                *(_span(self._heights) if self._heights is not None else ()),
                 *self._border,
                 out.ctypes.data,
                 out.size,
@@ -688,14 +785,26 @@ def median_plan(
 
 
 def grey_plan(
-    lib, kind, dtype, footprint=None, origin=0, mode="reflect", cval=0, *, size=None, axes=None
+    lib,
+    kind,
+    dtype,
+    footprint=None,
+    origin=0,
+    mode="reflect",
+    cval=0,
+    *,
+    size=None,
+    axes=None,
+    structure=None,
 ):
+    if structure is not None and kind in ("minimum", "maximum"):
+        raise ValueError("Use erosion or dilation with structure")
     if kind == "erosion":
         kind = "minimum"
     if kind not in _OPERATIONS[1:]:
         raise ValueError("Unknown grayscale operation")
     return _Neighborhood(
-        lib, _OPERATIONS.index(kind), dtype, size, footprint, origin, mode, cval, axes
+        lib, _OPERATIONS.index(kind), dtype, size, footprint, origin, mode, cval, axes, structure
     )
 
 
@@ -922,7 +1031,18 @@ def _axes(axes, rank):
 
 class _Sampling:
     def __init__(
-        self, lib, input_shape, output_shape, dtype, order, mode, cval, operation, transform=None
+        self,
+        lib,
+        input_shape,
+        output_shape,
+        dtype,
+        order,
+        mode,
+        cval,
+        operation,
+        transform=None,
+        *,
+        prefilter=False,
     ):
         self.input_shape = _shape(input_shape)
         self.output_shape = _shape(output_shape, (len(self.input_shape),))
@@ -934,24 +1054,52 @@ class _Sampling:
             raise ValueError("Invalid sample dtype") from e
         if self.dtype not in _TYPES or self.dtype.metadata is not None:
             raise ValueError("Unsupported sample dtype")
-        if type(order) is not int or order not in (0, 1) or (order and self.dtype.kind == "b"):
+        if type(prefilter) is not bool or type(order) is not int:
+            raise ValueError("Invalid prefilter flag or order")
+        if prefilter:
+            if self.dtype.kind != "f" or not 2 <= order <= 5 or operation == 4:
+                raise ValueError("Prefilter requires floating samples and order 2 through 5")
+        elif order not in (0, 1) or (order and self.dtype.kind == "b"):
             raise ValueError("Expected nearest or linear interpolation, nearest only for masks")
         modes = ("constant", "nearest", "grid-constant")
         if type(mode) is not str or mode not in modes:
             raise ValueError("Unsupported sampling mode")
         _, fill = _boundary("constant", cval, self.dtype if self.dtype.kind == "b" else None)
         self._options = (operation, order, modes.index(mode), fill)
+        pad = 0 if mode == "constant" else 24
+        self._length = math.prod(n + pad for n in self.input_shape) if prefilter else 0
+        if self._length > np.iinfo(np.intp).max // 8:
+            raise ValueError("Coefficient field too large")
         self._transform = transform
         self._lib = lib
 
-    def apply_into(self, src, out):
-        _destination(out, self.output_shape, self.dtype)
-        return self._run(src, out, (self._transform, None, None))
+    def workspace(self):
+        return self._length
 
-    def _run(self, src, out, arrays):
+    def apply_into(self, src, out, work=None):
+        _destination(out, self.output_shape, self.dtype)
+        return self._run(src, out, (self._transform, None, None), work)
+
+    def _run(self, src, out, arrays, work):
         if not _dense(src, self.dtype) or src.shape != self.input_shape:
             raise ValueError("Unexpected source shape, dtype or layout")
-        fn = getattr(self._lib, "cp_v1_sample_" + _TYPES[self.dtype])
+        extra = ()
+        if self._length:
+            fn = getattr(self._lib, "cp_v1_spline_" + _TYPES[self.dtype])
+            if work is None:
+                work = np.empty(self._length, np.float64)
+            elif (
+                not _dense(work, np.float64)
+                or work.ndim != 1
+                or not work.flags.writeable
+                or work.size < self._length
+            ):
+                raise ValueError("Expected flat writable Float64 coefficients")
+            extra = (src.ndim, *_span(work))
+        else:
+            if work is not None:
+                raise ValueError("Unexpected sampling workspace")
+            fn = getattr(self._lib, "cp_v1_sample_" + _TYPES[self.dtype])
         _check(
             fn(
                 *_trailing_shape(src.shape),
@@ -960,21 +1108,51 @@ class _Sampling:
                 *_span(out),
                 *self._options,
                 *(None if a is None else a.ctypes.data for a in arrays),
+                *extra,
             )
         )
         return out
 
 
 def zoom_plan(
-    lib, input_shape, output_shape, dtype, order=1, mode="constant", cval=0, grid_mode=False
+    lib,
+    input_shape,
+    output_shape,
+    dtype,
+    order=1,
+    mode="constant",
+    cval=0,
+    grid_mode=False,
+    *,
+    prefilter=False,
 ):
     if type(grid_mode) is not bool:
         raise ValueError("Expected Boolean grid_mode")
-    return _Sampling(lib, input_shape, output_shape, dtype, order, mode, cval, int(grid_mode))
+    return _Sampling(
+        lib,
+        input_shape,
+        output_shape,
+        dtype,
+        order,
+        mode,
+        cval,
+        int(grid_mode),
+        prefilter=prefilter,
+    )
 
 
 def affine_plan(
-    lib, input_shape, output_shape, dtype, matrix, offset, order=1, mode="constant", cval=0
+    lib,
+    input_shape,
+    output_shape,
+    dtype,
+    matrix,
+    offset,
+    order=1,
+    mode="constant",
+    cval=0,
+    *,
+    prefilter=False,
 ):
     rank = len(_shape(input_shape))
     matrix = np.asarray(matrix, dtype=np.float64)
@@ -986,11 +1164,23 @@ def affine_plan(
     transform[-rank:, 3] = offset
     if not np.isfinite(transform).all():
         raise ValueError("Nonfinite affine mapping")
-    return _Sampling(lib, input_shape, output_shape, dtype, order, mode, cval, 2, transform)
+    return _Sampling(
+        lib, input_shape, output_shape, dtype, order, mode, cval, 2, transform, prefilter=prefilter
+    )
 
 
 def rotate_plan(
-    lib, input_shape, dtype, angle, axes=(1, 0), reshape=True, order=1, mode="constant", cval=0
+    lib,
+    input_shape,
+    dtype,
+    angle,
+    axes=(1, 0),
+    reshape=True,
+    order=1,
+    mode="constant",
+    cval=0,
+    *,
+    prefilter=False,
 ):
     shape = _shape(input_shape)
     axes = sorted(_axes(axes, len(shape)))
@@ -1020,10 +1210,12 @@ def rotate_plan(
     matrix[np.ix_(axes, axes)] = rotation
     shift = np.zeros(len(shape))
     shift[axes] = (lengths - 1) / 2 - rotation @ ((np.array(output)[axes] - 1) / 2)
-    return affine_plan(lib, shape, tuple(output), dtype, matrix, shift, order, mode, cval)
+    return affine_plan(
+        lib, shape, tuple(output), dtype, matrix, shift, order, mode, cval, prefilter=prefilter
+    )
 
 
-def sample_into(lib, src, coords, order, mode, cval, out):
+def sample_into(lib, src, coords, order, mode, cval, out, *, prefilter=False, work=None):
     _kind(src)
     if type(out) is not np.ndarray or not 1 <= out.ndim <= 3 or not out.size:
         raise ValueError("Invalid sample output")
@@ -1037,5 +1229,36 @@ def sample_into(lib, src, coords, order, mode, cval, out):
     arrays = tuple(coords)
     if any(not _dense(a, np.float64) or a.shape != out.shape for a in arrays):
         raise ValueError("Expected matching Float64 coordinate arrays")
-    plan = _Sampling(lib, src.shape, src.shape, src.dtype, order, mode, cval, 3)
-    return plan._run(src, out, (None,) * (3 - src.ndim) + arrays)
+    plan = _Sampling(
+        lib, src.shape, src.shape, src.dtype, order, mode, cval, 3, prefilter=prefilter
+    )
+    return plan._run(src, out, (None,) * (3 - src.ndim) + arrays, work)
+
+
+def float_bounds(lib, src):
+    kind = _kind(src)
+    if (
+        kind not in ("f32", "f64")
+        or not _dense(src, src.dtype)
+        or not 1 <= src.ndim <= 4
+        or not src.size
+    ):
+        raise ValueError("Expected a nonempty dense Float32 or Float64 array")
+    result = (c.c_double * 4)()
+    _check(getattr(lib, "cp_v1_float_bounds_" + kind)(*_span(src), result))
+    return result[0], result[1], bool(result[2]), bool(result[3])
+
+
+def shear_plan(lib, shape, dtype, shifts_zyx, order=1, mode="nearest"):
+    shape = _shape(shape, (3,))
+    shifts = np.asarray(shifts_zyx)
+    if (
+        shifts.shape != (3, 3)
+        or shifts.dtype.kind not in "iu"
+        or np.any(shifts.diagonal())
+        or any(abs(int(s)) > 2**52 for s in shifts.flat)
+        or mode != "nearest"
+    ):
+        raise ValueError("Expected a zero-diagonal integer shift matrix and nearest exterior")
+    matrix = np.array(shifts, dtype=np.float64, order="C", copy=True)
+    return _Sampling(lib, shape, shape, dtype, order, mode, 0, 4, matrix)

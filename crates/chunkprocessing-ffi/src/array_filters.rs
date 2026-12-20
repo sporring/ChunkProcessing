@@ -15,6 +15,23 @@ fn array_mode(value: u8) -> Result<local::Mode, i32> {
         .ok_or(INVALID)
 }
 
+fn array_operation(op: u8) -> Result<local::Operation, i32> {
+    use local::Operation::*;
+    [
+        Median,
+        Minimum,
+        Maximum,
+        Dilation,
+        Opening,
+        Closing,
+        WhiteTophat,
+        BlackTophat,
+    ]
+    .get(op as usize)
+    .copied()
+    .ok_or(INVALID)
+}
+
 macro_rules! neighborhood {
     ($name:ident,$t:ty,$rectangle:expr) => {
         /// # Safety
@@ -38,20 +55,7 @@ macro_rules! neighborhood {
             s: u64,
         ) -> i32 {
             status(|| {
-                use local::Operation::*;
-                let operation = [
-                    Median,
-                    Minimum,
-                    Maximum,
-                    Dilation,
-                    Opening,
-                    Closing,
-                    WhiteTophat,
-                    BlackTophat,
-                ]
-                .get(op as usize)
-                .copied()
-                .ok_or(INVALID)?;
+                let operation = array_operation(op)?;
                 let fill = <$t as local::GreySample>::constant(cval).ok_or(INVALID)?;
                 let dims = [size(d)?, size(h)?, size(w)?];
                 let mode = array_mode(mode)?;
@@ -417,3 +421,137 @@ macro_rules! partial_gaussian {
 }
 partial_gaussian!(cp_v1_gaussian_partial_f32, f32);
 partial_gaussian!(cp_v1_gaussian_partial_f64, f64);
+
+macro_rules! derivative {
+    ($name:ident,$t:ty) => {
+        /// # Safety
+        /// Immutable input and parameter triples, exclusive output and line.
+        #[no_mangle]
+        pub unsafe extern "C" fn $name(
+            d: u64,
+            h: u64,
+            w: u64,
+            src: *const $t,
+            n: u64,
+            sigma: *const f64,
+            radius: *const u64,
+            orders: *const u8,
+            axes: *const u8,
+            modes: *const u8,
+            cval: f64,
+            dst: *mut $t,
+            m: u64,
+            work: *mut $t,
+            s: u64,
+        ) -> i32 {
+            status(|| {
+                let dims = [size(d)?, size(h)?, size(w)?];
+                // SAFETY: triple checks both writable spans. arrays validates
+                // image and scratch lengths and disjointness before borrowing.
+                unsafe {
+                    let sigma = triple(sigma, (dst, m), (work, s))?;
+                    let radius = if radius.is_null() {
+                        None
+                    } else {
+                        let [a, b, c] = triple(radius, (dst, m), (work, s))?;
+                        Some([size(a)?, size(b)?, size(c)?])
+                    };
+                    let orders = triple(orders, (dst, m), (work, s))?;
+                    let axes = triple(axes, (dst, m), (work, s))?;
+                    let modes = triple(modes, (dst, m), (work, s))?;
+                    let mut passes = [(0, local::Mode::Reflect); 3];
+                    for i in 0..3 {
+                        passes[i] = (axes[i] as usize, array_mode(modes[i])?);
+                    }
+                    let params = local::Derivative {
+                        sigma,
+                        radius,
+                        orders,
+                        passes,
+                        cval,
+                    };
+                    arrays(
+                        [d, h, w],
+                        (src, n),
+                        [d, h, w],
+                        (dst, m),
+                        (work, s),
+                        |a, b, tmp| local::gaussian_derivative_into(dims, a, b, tmp, &params),
+                    )
+                }
+            })
+        }
+    };
+}
+
+macro_rules! structured {
+    ($name:ident,$t:ty) => {
+        /// # Safety
+        /// Immutable input, offset triples and heights. Exclusive output and work.
+        #[no_mangle]
+        pub unsafe extern "C" fn $name(
+            d: u64,
+            h: u64,
+            w: u64,
+            src: *const $t,
+            n: u64,
+            op: u8,
+            offsets: *const i32,
+            count: u64,
+            heights: *const f64,
+            len: u64,
+            mode: u8,
+            cval: f64,
+            dst: *mut $t,
+            m: u64,
+            work: *mut $t,
+            s: u64,
+        ) -> i32 {
+            status(|| {
+                let dims = [size(d)?, size(h)?, size(w)?];
+                let operation = array_operation(op)?;
+                let mode = array_mode(mode)?;
+                let cval = <$t as local::GreySample>::constant(cval).ok_or(INVALID)?;
+                let len = size(len)?;
+                if len.checked_mul(3) != Some(size(count)?) {
+                    return Err(INVALID);
+                }
+                if s != 0 {
+                    let tmp = range(work, size(s)?)?;
+                    separate(&tmp, &range(offsets, size(count)?)?)?;
+                    separate(&tmp, &range(heights, len)?)?;
+                }
+                let target = range(dst, size(m)?)?;
+                // SAFETY: both immutable tables checked against output and scratch.
+                unsafe {
+                    let offsets = read(offsets.cast::<[i32; 3]>(), len, &target)?;
+                    let heights = read(heights, len, &target)?;
+                    let filter = local::Neighborhood {
+                        operation,
+                        offsets,
+                        mode,
+                        cval,
+                    };
+                    arrays(
+                        [d, h, w],
+                        (src, n),
+                        [d, h, w],
+                        (dst, m),
+                        (work, s),
+                        |a, b, tmp| filter.structured_into(dims, a, b, tmp, heights),
+                    )
+                }
+            })
+        }
+    };
+}
+structured!(cp_v1_structured_volume_u8, u8);
+structured!(cp_v1_structured_volume_i8, i8);
+structured!(cp_v1_structured_volume_u16, u16);
+structured!(cp_v1_structured_volume_i16, i16);
+structured!(cp_v1_structured_volume_u32, u32);
+structured!(cp_v1_structured_volume_i32, i32);
+structured!(cp_v1_structured_volume_f32, f32);
+derivative!(cp_v1_derivative_volume_f32, f32);
+structured!(cp_v1_structured_volume_f64, f64);
+derivative!(cp_v1_derivative_volume_f64, f64);

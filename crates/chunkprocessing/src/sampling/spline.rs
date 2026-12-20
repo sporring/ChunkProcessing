@@ -1,0 +1,250 @@
+//! Centered cardinal splines. Invert the sampled basis on complete lines,
+//! then evaluate one tensor product per output point.
+use super::*;
+use crate::array_filters::AnalysisSample;
+
+pub struct Spline {
+    pub rank: usize,
+    pub order: u8,
+    pub exterior: Exterior,
+    pub fill: f64,
+}
+
+// Stable roots of the symmetric integer-sample polynomials of B2..B5.
+// Omitting normalization, the first halves through the center are
+// [1,6], [1,4], [1,76,230], and [1,26,66].
+fn poles(order: u8) -> &'static [f64] {
+    match order {
+        2 => &[-0.1715728752538099],
+        3 => &[-0.2679491924311227],
+        4 => &[-0.3613412259002202, -0.013725429297339121],
+        5 => &[-0.4305753470999738, -0.04309628820326465],
+        _ => unreachable!(),
+    }
+}
+
+fn prefilter(data: &mut [f64], dims: [usize; 3], axis: usize, roots: &[f64], reflect: bool) {
+    let n = dims[axis];
+    if n == 1 {
+        return;
+    }
+    let stride = dims[axis + 1..].iter().product::<usize>();
+    let gain: f64 = roots.iter().map(|z| (1. - z) * (1. - 1. / z)).product();
+    let period = if reflect { 2 * n } else { 2 * (n - 1) };
+    for block in data.chunks_exact_mut(n * stride) {
+        for v in &mut *block {
+            *v *= gain;
+        }
+        for &z in roots {
+            let norm = 1. - z.powi(period.min(2048) as i32);
+            for j in 0..stride {
+                let x = &mut block[j..];
+                // Sum one period of the reflected causal history. Beyond
+                // 2048 terms even the largest pole times f64::MAX is negligible.
+                let mut initial = 0.;
+                for i in (0..period.min(2048)).rev() {
+                    let k = if reflect {
+                        i.saturating_sub(1).min(period - i)
+                    } else {
+                        i.min(period - i)
+                    };
+                    initial = x[k * stride] + z * initial;
+                }
+                x[0] = initial / norm;
+                for i in 1..n {
+                    x[i * stride] += z * x[(i - 1) * stride];
+                }
+                let last = (n - 1) * stride;
+                x[last] = if reflect {
+                    x[last] * z / (z - 1.)
+                } else {
+                    (x[last] + z * x[last - stride]) * z / (z * z - 1.)
+                };
+                for i in (0..n - 1).rev() {
+                    x[i * stride] = z * (x[(i + 1) * stride] - x[i * stride]);
+                }
+            }
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Taps {
+    weights: [f64; 6],
+    indices: [usize; 6],
+}
+
+impl Taps {
+    fn new(pos: f64, n: usize, degree: usize, mode: Exterior) -> Self {
+        let mut taps = Self {
+            weights: [0.; 6],
+            indices: [0; 6],
+        };
+        taps.weights[0] = 1.;
+        let u = if degree.is_multiple_of(2) {
+            pos + 0.5
+        } else {
+            pos
+        };
+        let t = u - u.floor();
+        // Uniform Cox-de Boor recurrence, updating from right to left.
+        for k in 1..=degree {
+            for j in (1..=k).rev() {
+                taps.weights[j] = ((t + (k - j) as f64) * taps.weights[j - 1]
+                    + (j as f64 + 1. - t) * taps.weights[j])
+                    / k as f64;
+            }
+            taps.weights[0] *= (1. - t) / k as f64;
+        }
+        let start = u.floor().clamp(-8., n as f64 + 8.) as isize - (degree / 2) as isize;
+        for (j, index) in taps.indices[..=degree].iter_mut().enumerate() {
+            let i = start + j as isize;
+            *index = if (i as usize) < n {
+                i as usize
+            } else {
+                match mode {
+                    Exterior::GridConstant => n,
+                    Exterior::Nearest => i.clamp(0, n as isize - 1) as usize,
+                    Exterior::Constant if n == 1 => 0,
+                    Exterior::Constant => {
+                        let period = 2 * (n as isize - 1);
+                        let q = i.rem_euclid(period);
+                        q.min(period - q) as usize
+                    }
+                }
+            };
+        }
+        taps
+    }
+}
+
+impl Spline {
+    fn padding(&self) -> [usize; 3] {
+        std::array::from_fn(|i| {
+            if i + self.rank >= 3 && self.exterior != Exterior::Constant {
+                12
+            } else {
+                0
+            }
+        })
+    }
+
+    pub fn workspace(&self, shape: Shape<3>) -> Result<usize> {
+        if !(2..=3).contains(&self.rank) || (self.rank == 2 && shape.extents()[0] != 1) {
+            return Err(ImageError::Rank);
+        }
+        if !(2..=5).contains(&self.order) || !self.fill.is_finite() {
+            return Err(ImageError::Kernel);
+        }
+        shape.elements()?;
+        let mut len = 1usize;
+        for (n, p) in shape.extents().into_iter().zip(self.padding()) {
+            len = len
+                .checked_mul(
+                    (n as usize)
+                        .checked_add(2 * p)
+                        .ok_or(ImageError::Overflow)?,
+                )
+                .ok_or(ImageError::Overflow)?;
+        }
+        if len > isize::MAX as usize / 8 {
+            return Err(ImageError::Overflow);
+        }
+        Ok(len)
+    }
+
+    pub fn resample_into<T: AnalysisSample>(
+        &self,
+        shape: Shape<3>,
+        src: &[T],
+        output: Shape<3>,
+        mapping: Mapping<'_>,
+        dst: &mut [T],
+        work: &mut [f64],
+    ) -> Result<()> {
+        if shape.elements()? != src.len() || output.elements()? != dst.len() {
+            return Err(ImageError::Buffer);
+        }
+        let coeff = work
+            .get_mut(..self.workspace(shape)?)
+            .ok_or(ImageError::Workspace)?;
+        let dims = shape.extents().map(|n| n as usize);
+        let target = output.extents().map(|n| n as usize);
+        if matches!(mapping, Mapping::Shear(_))
+            || matches!(mapping,Mapping::Points(z,_,_) if z.is_some()!=(self.rank==3))
+        {
+            return Err(ImageError::Kernel);
+        }
+        validate(mapping, dims, target, dst.len(), self.exterior)?;
+        let pad = self.padding();
+        let size: [usize; 3] = std::array::from_fn(|i| dims[i] + 2 * pad[i]);
+        let [_, h, w] = size;
+        let edge = |i: usize, a: usize| i.saturating_sub(pad[a]).min(dims[a] - 1);
+        for (r, row) in coeff.chunks_exact_mut(w).enumerate() {
+            let (z, y) = (r / h, r % h);
+            let start = (edge(z, 0) * dims[1] + edge(y, 1)) * dims[2];
+            if self.exterior == Exterior::GridConstant
+                && (!(pad[0]..size[0] - pad[0]).contains(&z) || !(pad[1]..h - pad[1]).contains(&y))
+            {
+                row.fill(self.fill);
+                continue;
+            }
+            for (v, &s) in row[pad[2]..w - pad[2]].iter_mut().zip(&src[start..]) {
+                *v = s.into();
+            }
+            if pad[2] > 0 {
+                let (l, r) = if self.exterior == Exterior::Nearest {
+                    (row[pad[2]], row[w - pad[2] - 1])
+                } else {
+                    (self.fill, self.fill)
+                };
+                row[..pad[2]].fill(l);
+                row[w - pad[2]..].fill(r);
+            }
+        }
+        for axis in 3 - self.rank..3 {
+            prefilter(
+                coeff,
+                size,
+                axis,
+                poles(self.order),
+                self.exterior == Exterior::Nearest,
+            );
+        }
+        let degree = self.order as usize;
+        let depth = if self.rank == 2 { 0 } else { degree };
+        map_into(dims, target, dst, mapping, |p| {
+            if self.exterior == Exterior::Constant
+                && (3 - self.rank..3).any(|a| p[a] < 0. || p[a] > (dims[a] - 1) as f64)
+            {
+                return T::truncate(self.fill);
+            }
+            let [z, y, x]: [Taps; 3] = std::array::from_fn(|a| {
+                Taps::new(
+                    p[a] + pad[a] as f64,
+                    size[a],
+                    if a == 0 { depth } else { degree },
+                    self.exterior,
+                )
+            });
+            let mut sum = 0.;
+            for i in 0..=depth {
+                for j in 0..=degree {
+                    let mut line = 0.;
+                    for k in 0..=degree {
+                        let v = if z.indices[i] >= size[0] || y.indices[j] >= h || x.indices[k] >= w
+                        {
+                            self.fill
+                        } else {
+                            coeff[(z.indices[i] * h + y.indices[j]) * w + x.indices[k]]
+                        };
+                        line = v.mul_add(x.weights[k], line);
+                    }
+                    sum = line.mul_add(z.weights[i] * y.weights[j], sum);
+                }
+            }
+            T::truncate(sum)
+        });
+        Ok(())
+    }
+}

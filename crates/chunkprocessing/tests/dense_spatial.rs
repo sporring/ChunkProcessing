@@ -170,3 +170,99 @@ fn single_partial_repeats_boundary_taps_and_respects_output_guards() {
     }
     assert_eq!([dst[0], dst[3]], [7.; 2]);
 }
+
+#[test]
+fn distant_nearest_preserves_repeated_tap_weights() {
+    let f: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../tests/fixtures/exterior-weights.json"
+    ))
+    .unwrap();
+    let dims: [u64; 3] = serde_json::from_value(f["shape"].clone()).unwrap();
+    let shape = Shape::new(dims).unwrap();
+    let mut image = vec![0u16; shape.elements().unwrap()];
+    for (i, v) in f["edge_values"].as_array().unwrap().iter().enumerate() {
+        image[(4 * 6 + 4 + i) * 9] = v.as_u64().unwrap() as u16;
+    }
+    let options = Options {
+        interpolation: Interpolation::Linear,
+        exterior: Exterior::Nearest,
+        fill: 0.,
+    };
+    let mut out = [0u16];
+    for c in f["coordinates"].as_array().unwrap() {
+        let [z, y, x]: [f64; 3] = serde_json::from_value(c.clone()).unwrap();
+        resample_into(
+            shape,
+            &image,
+            Shape::new([1; 3]).unwrap(),
+            Mapping::Points(Some(&[z]), &[y], &[x]),
+            options,
+            &mut out,
+        )
+        .unwrap();
+        assert_eq!(u64::from(out[0]), f["expected"].as_u64().unwrap());
+    }
+}
+
+#[test]
+fn spline_reconstructs_centers_and_midpoint() {
+    use chunkprocessing::sampling::Spline;
+    let shape = Shape::new([1, 1, 2]).unwrap();
+    let output = Shape::new([1, 1, 3]).unwrap();
+    for order in 2..=5 {
+        let spline = Spline {
+            rank: 2,
+            order,
+            exterior: Exterior::Constant,
+            fill: 0.,
+        };
+        assert_eq!(spline.workspace(shape), Ok(2));
+        let mut dst = [-7.; 3];
+        let mut work = [-1.; 3];
+        let mut run = |dst: &mut [f64], n| {
+            spline.resample_into(
+                shape,
+                &[1., 3.],
+                output,
+                Mapping::Zoom { grid: false },
+                dst,
+                &mut work[..n],
+            )
+        };
+        assert_eq!(run(&mut dst, 1), Err(ImageError::Workspace));
+        assert_eq!(dst, [-7.; 3]);
+        run(&mut dst, 3).unwrap();
+        assert_eq!(work[2], -1.);
+        for (v, want) in dst.into_iter().zip([1., 2., 3.]) {
+            assert!((v - want).abs() < 1e-12);
+        }
+    }
+}
+
+#[test]
+fn derivative_and_structured_votes() {
+    use chunkprocessing::array_filters::{
+        gaussian_derivative_into, Derivative, Mode, Neighborhood, Operation,
+    };
+    let params = Derivative {
+        sigma: [0., 0., 1.],
+        radius: Some([0, 0, 1]),
+        orders: [0, 0, 2],
+        passes: [(0, Mode::Reflect), (1, Mode::Reflect), (2, Mode::Reflect)],
+        cval: 0.,
+    };
+    let mut dst = [0.; 3];
+    gaussian_derivative_into([1, 1, 3], &[0., 1., 0.], &mut dst, &mut [0.; 3], &params).unwrap();
+    assert!((dst[1] + 1. / (1. + 2. * (-0.5f64).exp())).abs() < 1e-12);
+    let filter = Neighborhood {
+        operation: Operation::Minimum,
+        offsets: &[[0, 0, -1], [0, 0, 0], [0, 0, 1]],
+        mode: Mode::Reflect,
+        cval: 0u8,
+    };
+    let mut tmp = [0; 3];
+    filter
+        .structured_into([1, 1, 3], &[0, 1, 2], &mut tmp, &mut [], &[0., 4., 0.])
+        .unwrap();
+    assert_eq!(tmp, [252, 253, 254]);
+}
