@@ -280,36 +280,8 @@ unsafe fn convolve<T, const LIMIT: usize>(
     apply(shape, size(z)?, &views[..count], kernel, taps, out).map_err(|_| INVALID)
 }
 
-/// # Safety
-/// Caller keeps the initialized dense source live and immutable, and provides
-/// exclusive writable output storage for the declared length until return.
-#[no_mangle]
-pub unsafe extern "C" fn cp_v1_maximum_volume_u16(
-    depth: u64,
-    height: u64,
-    width: u64,
-    src: *const u16,
-    len: u64,
-    dst: *mut u16,
-    dst_len: u64,
-) -> i32 {
-    status(|| {
-        let dims = [depth, height, width];
-        let n = Shape::new(dims)
-            .and_then(|s| s.elements())
-            .map_err(|_| INVALID)?;
-        if n != size(len)? || len != dst_len {
-            return Err(INVALID);
-        }
-        let output = range(dst, n)?;
-        // SAFETY: the caller supplies the storage. read checks disjointness.
-        let input = unsafe { read(src, n, &output)? };
-        let window = Window::whole(input, dims).map_err(|_| INVALID)?;
-        let out = unsafe { slice::from_raw_parts_mut(dst, n) };
-        let target = ImageViewMut::new(out, dims).map_err(|_| INVALID)?;
-        maximum_into(window, [true; 3], target).map_err(|_| INVALID)
-    })
-}
+mod volume;
+pub use volume::*;
 
 /// # Safety
 /// Caller keeps the initialized descriptor table and all input slabs live

@@ -96,7 +96,7 @@ Use [qim3d 1.7.0](https://pypi.org/project/qim3d/1.7.0/) as the initial referenc
 
 Keep an internal reference-only switch for CI and emergency rollback. Tests must also assert that intended native calls actually reach the native backend. A suite that always falls back can otherwise pass without exercising the port.
 
-**Large-result limit.** A function that promises an eager NumPy array still owes the caller that array. Tiling can bound scratch memory but cannot eliminate the result. In 1.7.0 the Gaussian Dask path calls `.compute()`. Preserve that behavior. Use existing virtual or destination-based interfaces where supported. Add a separately named source-to-sink API for workflows whose output exceeds RAM, subject to qim3d maintainer approval. Never silently substitute a lazy proxy or temporary disk file.
+**Large-result limit.** A function that promises an eager NumPy array still owes the caller that array. Tiling can bound scratch memory but cannot eliminate the result. In 1.7.0 the Gaussian Dask path calls `.compute()`. Preserve that behavior. Use existing virtual or destination-based interfaces where supported. Leave streaming and storage outside the Python binding. Never silently substitute a lazy proxy or temporary disk file.
 
 ### The StackProcessing contract
 
@@ -128,11 +128,11 @@ Keep the image model and processing contracts in this project. The published [`c
 
 ```mermaid
 flowchart TD
-    Q["Existing qim3d functions and objects"] --> P["Private Python adapter · PyO3 and NumPy"]
+    Q["Existing qim3d functions and objects"] --> P["Python · NumPy whole arrays"]
     S["StackProcessing stages and windows"] --> N[".NET binding · P/Invoke"]
-    P --> R["ChunkProcessing · Rust"]
+    P --> C
     N --> C["Versioned C ABI"]
-    C --> R
+    C --> R["ChunkProcessing · Rust"]
     R --> I["Region readers and writers"]
     R --> M["Borrowed windows and workspace bounds"]
     R --> K["Kernel selection and execution"]
@@ -141,7 +141,7 @@ flowchart TD
     K --> F["Optional Futhark CPU or GPU"]
 ```
 
-Use one Rust implementation of view validation and kernel execution. PyO3 calls it directly. The .NET binding uses a small C ABI. Both bindings run the same fixtures. Keep Rust generics, C++ classes, F# lists, Python objects and Futhark contexts private to their respective layers.
+Use one Rust implementation of view validation and kernel execution. [Python](spec/python.md) uses ctypes and .NET uses P/Invoke against the same Rust C ABI. This adds no C implementation, extra runtime or pixel copy. Python supplies complete arrays and caller-owned results. Keep chunk lists and halo scheduling out of the Python interface. Existing qim3d Dask execution stays in the client. Consider PyO3 only for a measured benefit or packaging need. Both bindings run the same fixtures. Keep Rust generics, C++ classes, F# lists, Python objects and Futhark contexts private to their respective layers.
 
 | Proposed repository area | Responsibility |
 |---|---|
@@ -282,6 +282,10 @@ Use an explicit calling convention, integer status codes and a defined UTF-8 dia
 
 A NumPy view with native dtype, supported strides and sufficient alignment can be borrowed. Validate writability separately for output. Release the GIL for suitable long-running native work only after securing owners and ruling out unsafe concurrent mutation. Never retain a temporary borrowed pointer after return.
 
+### Singleton axes and physical boundaries
+
+Choose support using the logical shape. A list of one owner and a plane in a larger volume still require neighbors where the operation calls for them. A median over an axis of length one uses radius zero on that axis, preserving dimensional consistency without NaN sentinels. An explicit endpoint resize maps an expanded singleton axis to source coordinate zero. Apply these rules per operation. A physical transform, a zero-exterior Gaussian and an explicitly specified convolution have their own sampling contracts.
+
 ## Execution
 
 ### Plan the window before allocation
@@ -367,7 +371,7 @@ The provisional selection order is semantic compatibility, memory feasibility, t
 | Step | Work | Evidence needed to proceed |
 |---|---|---|
 | 0. Freeze behavior | Inventory public qim3d functions, classes and kwargs. Map StackProcessing stages, shape and ownership rules. Capture reference fixtures and current timings. | A clean baseline run, pinned versions and explicit owners for discrepancies. |
-| 1. Connect the two clients | Build rank-aware views, borrowed windows, error handling, PyO3 and .NET bindings. Port one same-type operation such as UInt16 maximum. | Exercise ranks 1–4 in Rust. Both bindings process a non-cubic volume and write directly to caller storage. Verify addresses, unchanged input, logical length, errors and cleanup. |
+| 1. Connect the two clients | Build rank-aware views, borrowed windows, error handling, NumPy and .NET bindings. Port one same-type operation such as UInt16 maximum. | Exercise ranks 1–4 in Rust. Both bindings process a non-cubic volume and write directly to caller storage. Verify addresses, unchanged input, logical length, errors and cleanup. |
 | 2. Prove bounded I/O | Implement raw region I/O, then TIFF stacks and Zarr. Connect StackProcessing's existing chunk reader and writer before replacing codecs. | File-to-file job larger than the RAM limit, correct output and a measured plateau in memory use. |
 | 3. Share neighborhood filters | Port separable Gaussian, box, extrema and Sobel primitives. Compare current C++ and Rust. Build one Futhark Gaussian alongside them. | Match each client's semantics at seams and boundaries. Publish cold and warm timings, memory, copies and fallback coverage. |
 | 4. Expand by use | Add median, morphology, statistics, threshold estimation, threshold application and resampling. | Upstream tests pass on each enabled combination. Unported cases continue to use existing code. |
@@ -401,7 +405,7 @@ Use the **3 × 3 × 3 UInt16 maximum filter** on a 3D volume to test a complete 
 | Distribution | Test installed artifacts in clean environments. Initial proposed targets are Windows x64, Linux x64 and macOS arm64. Confirm macOS x64, Linux arm64 and other required targets with both projects before enabling a required dependency. |
 | Rollback | An unavailable accelerator selects a tested CPU path. A missing optional extension preserves existing qim3d behavior. A backend failure after execution starts is reported. A release can disable one faulty combination without changing the user API. |
 
-Build platform wheels in CI with PyO3 and a wheel builder such as maturin. Include all redistributable native dependencies and notices. Keep qim3d installable on its current supported Python matrix. If using a separate binary package, add it only on covered targets with version constraints and a source-build-free installation strategy. Test `pip install qim3d` on clean machines, including a wheel-only installation check. Test imports of unrelated modules to protect lazy startup.
+Build platform wheels in CI with the matching Rust shared library and Python adapter. Include all redistributable native dependencies and notices. Keep qim3d installable on its current supported Python matrix. If using a separate binary package, add it only on covered targets with version constraints and a source-build-free installation strategy. Test `pip install qim3d` on clean machines, including a wheel-only installation check. Test imports of unrelated modules to protect lazy startup.
 
 Publish a .NET package with runtime-specific native assets and a thin managed wrapper. Verify loading from a clean application, without a modified search path. Version the C ABI separately from Python and managed packages. Record the supported backend and codec versions with every release. Verify Windows builds by running them on Windows. Cross-linking a DLL is an intermediate check.
 

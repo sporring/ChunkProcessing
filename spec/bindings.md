@@ -1,16 +1,18 @@
 # Synchronous CPU binding experiment
 
-P/Invoke and a temporary ctypes adapter exercise a private, versioned [C interface](../crates/chunkprocessing-ffi/include/chunkprocessing.h) in the same release binary on 64-bit hosts. Only .NET currently exercises the binary line and component calls. The proposed PyO3 extension, generic execution descriptors, installed packages and client dispatch remain separate work.
+P/Invoke and a ctypes adapter exercise a private, versioned [C interface](../crates/chunkprocessing-ffi/include/chunkprocessing.h) in the same release binary on 64-bit hosts. Only .NET currently exercises the binary line and component calls. Installed packages and production client dispatch remain separate work.
 
 ## Matching builds
 
 The wrapper, [C header](../crates/chunkprocessing-ffi/include/chunkprocessing.h) and native library form a versioned set. Keep the supported calls and limits fixed for each set and verify the exported functions with the [binding checks](../bindings/README.md) at build and packaging time. A client can select a route from the documented operation, dtype, layout and parameter rules. No runtime `supports(operation)` interface is needed.
 
-Keep the existing missing-library and ABI guards. The experimental Python probe still permits threshold and Float32 convolution with an older v1 library lacking batched maximum. Its maximum wrapper declines that pairing. ABI version alone does not establish that all symbols are present. Validate each actual buffer before use. After a kernel starts, propagate errors and discard any partial result.
+Keep the existing missing-library and ABI guards. The experimental Python probe still permits threshold with an older v1 library lacking batched maximum. Its maximum wrapper declines that pairing. ABI version alone does not establish that all symbols are present. Validate each actual buffer before use. After a kernel starts, propagate errors and discard any partial result.
 
 ## Adapter signatures
 
-The additional .NET contracts cover [Gaussian axis planning](operations/gaussian-3d.md#identity-and-pass-planning), [median support, typed scratch and plane output](operations/median.md#interfaces), [individual axis passes and their required planes](operations/axis-pass.md), [pointwise spans](operations/pointwise-bindings.md) and [ordered reductions with caller-owned state](operations/reduction-bindings.md). These additions require matching v1 binaries. The Python probe does not wrap them.
+The [Python volume interface](python.md) is the target for new Python integrations. Python accepts complete arrays only. StackProcessing retains its plane and window interfaces.
+
+The additional .NET contracts cover [Gaussian axis planning](operations/gaussian-3d.md#identity-and-pass-planning), [median support, typed scratch and plane output](operations/median.md#interfaces), [individual axis passes and their required planes](operations/axis-pass.md), [pointwise spans](operations/pointwise-bindings.md) and [ordered reductions with caller-owned state](operations/reduction-bindings.md). These additions require matching v1 binaries. Python Gaussian uses the reflected ZYX volume path and Python median offers reflected or zero exterior.
 
 The [managed wrapper](../bindings/dotnet/Native.cs) exposes synchronous static methods on `ChunkProcessing.Native`. Check `IsAvailable` before calling and deploy the matching native build. Each `Plane(ulong Z, byte[] Storage, int ByteLength)` describes one active rental. Dimensions and plane coordinates are in ZYX order. The method determines the sample type.
 
@@ -40,14 +42,12 @@ For each [binary pass](operations/binary-morphology.md#composition-and-net-contr
 
 The [component contract](operations/cpu-extension.md#components-and-color) requires three packed bytes per RGB pixel and three separate 256-byte tables concatenated in RGB order for lookup. Each vector component and scalar output has the same sample count. Disallow empty spans and writable overlap. Read-only components may share a buffer. No automatic split, join or normalization occurs.
 
-The [Python adapter](../bindings/python/_native.py) uses a private library handle. The host resolves public defaults before dispatch. A successful call returns the destination ndarray, allocating only the result when the optional output is omitted. For convolution, `window` is a list or tuple of ascending `(z, plane)` pairs with 2D NumPy planes and `weights` is a 3D NumPy kernel.
+The [Python adapter](../bindings/python/_native.py) keeps a private library handle for the existing qim3d dispatch and adds the symmetric minimum helper. The host resolves public defaults before dispatch. A successful call returns the destination ndarray, allocating only the result when the optional output is omitted. New callers use the [handle-free functions](python.md).
 
 ```python
 threshold(lib, x, level, out=None)
 maximum(lib, volume, size, *, output=None)
-maximum_u16_into(lib, src, out)
-maximum_u16_slabs_into(lib, shape_zyx, slabs, z_start, out)
-convolve_plane_into(lib, depth, z, window, weights, out)
+minimum(lib, volume, size, *, output=None)
 ```
 
 The header defines the exact C prototypes. Status 0 means success. Invalid request (1) and overlap (2) map to ArgumentException or ValueError. A caught panic (3) invalidates the output and maps to InvalidOperationException or RuntimeError. Fallback is a host decision before execution.
@@ -57,14 +57,14 @@ The header defines the exact C prototypes. Status 0 means success. Invalid reque
 - [Threshold](operations/threshold.md) accepts an active contiguous native u16 span and an equally long disjoint byte span. Empty spans succeed. .NET uses inclusive comparison and u8 values 0/1. Python uses strict comparison and writes 0/1 directly to a writable NumPy bool destination. Require a native, aligned C-contiguous ndarray, rank 1–4, integral Python int level in [0,65535]. An unavailable library or unsupported input returns NotImplemented to the Python caller before writes. An invalid explicit destination raises. Fallback belongs to the caller.
 - [Maximum](windows.md#maximum-binding-subset) accepts clipped UInt16 source planes through the same descriptor convention. The dense Python path passes the entire volume in one call. Rust checks the complete output for overlap before writing.
 - [Convolution](operations/convolution-3d.md) emits one XY f32 or u16 plane. Require ZYX dimensions and weights, full contiguous XY planes tagged by global Z, in order with exactly the clipped halo. Limit the prototype to odd kernel depth ≤ 11 to bound stack descriptors. For f32 the caller guarantees finite image data and representable sums. Validate weights, lengths, coverage, alignment and destination disjointness including the descriptor table before writes. Each plane may have a separate owner. No halo assembly or result copy. The UInt16 kernel has a fixed stack accumulator. Invalid arguments fail before mutation. An unexpected native failure invalidates the destination.
-- The host keeps all storage alive, inputs immutable and the destination exclusive until synchronous return. Rust cannot establish allocation provenance from pointers. .NET uses active byte lengths, retains the actual pooled owners in the F# caller and pins for the call only. Python keeps the GIL and strong references. No concurrent mutation, asynchronous pointer use, or retry after execution starts.
+- The host keeps all storage alive, inputs immutable and the destination exclusive until synchronous return. Rust cannot establish allocation provenance from pointers. .NET uses active byte lengths, retains the actual pooled owners in the F# caller and pins for the call only. Python holds strong references while ctypes releases the GIL. No concurrent mutation, asynchronous pointer use, or retry after execution starts.
 - Verify shared fixture values, equality at the threshold, output addresses, native dispatch, unsupported input fallback, immutable sources, oversized rentals, split planes, physical ends and a missing interior neighbor. Check aliasing, length, alignment and shape failures with guarded destinations. Exercise pin cleanup and balanced F# references on success, exceptions and cancellation between calls. Keep timings outside routine tests.
 
 ## Batched maximum and typed convolution
 
 - `cp_v1_convolve_u16` matches `cp_v1_convolve` with cp_plane_u16 inputs and uint16_t output. Weights remain Float32. The managed overload infers the type from the destination. Apply the [UInt16 fixed plane](operations/convolution-3d.md#uint16-fixed-plane) rules. Release all pins on partial setup, rejection and success.
 - `cp_v1_maximum_volume_u16(depth,height,width,src,len,dst,dst_len)` takes one whole volume. `cp_v1_maximum_slabs_u16(depth,height,width,z_start,slabs,count,dst,dst_len)` takes ordered cp_plane_u16 records. Each record describes a full XY slab starting at its global Z. Derive each slab depth and output depth from exact positive multiples of height × width. All dimensions, origins and counts are u64. Inputs are const and output is writable UInt16. Preserve the original single-plane C entry point.
-- Python passes one dense array or a nonempty local list or tuple of (global_z, array_zyx) pairs. Use aligned native C-order 3D UInt16 arrays with positive extents. Require a disjoint writable destination. Allow read-only sources. Emit exactly the requested full XY group starting at z_start. Check abutting order, bounds, no gaps and clipped radius-one coverage before writing. Extra coverage is allowed. Return out by identity. Invalid direct calls raise ValueError. Retain the existing maximum wrapper fallback for unsupported calls. The wrapper uses one native call per supported volume.
+- The C slab call takes a local array of descriptors. Python uses the dense entry point only. Use aligned native C-order 3D UInt16 arrays with positive extents. Require a disjoint writable destination. Allow read-only sources. Emit exactly the requested full XY group starting at z_start. Check abutting order, bounds, no gaps and clipped radius-one coverage before writing. Extra coverage is allowed. In Python return out by identity. Invalid direct calls raise ValueError. Retain the existing maximum wrapper fallback for unsupported calls. The wrapper uses one native call per supported volume.
 - Apply radius one on all axes with reflection at physical edges. Check dense, singleton and uneven groups against shared fixtures and SciPy. One call borrows every source without pixel staging. Dense metadata is constant and slab metadata is linear in local owner count. The caller bounds that count independently of global depth. No internal scheduling.
 
 ## Byte logic and three-component transforms

@@ -6,6 +6,8 @@
 
 The [design](DESIGN.md) describes the intended library. The [Rust window API](spec/windows.md) supports UInt16 threshold and neighborhood maximum, Float32 3D convolution and separable Gaussian on UInt16 and Float32. It borrows dense images, ordered slabs or a local grid of subvolumes. The [UInt16 convolution](spec/operations/convolution-3d.md#uint16-fixed-plane) plane kernel writes directly into a caller-owned XY plane. The [binary erosion and dilation](spec/operations/binary-morphology.md) prototype borrows UInt8 planes. The private [.NET and Python adapters](bindings/README.md) exercise threshold, maximum and convolution. Both clients retain their original defaults.
 
+The [Python volume interface](spec/python.md) borrows complete NumPy arrays for threshold, extrema, median, resize, Gaussian and Float32 correlation. It shares the Rust library with .NET. A singleton chunk list has no numerical significance. For median, a length-one spatial axis contributes one sample. For explicit resize, expanding such an axis repeats that sample. See the [usage example](bindings/README.md#python-volumes).
+
 The [additional CPU interfaces](spec/operations/cpu-extension.md) cover packed RGB and separate vector components, local filters, reductions, resampling, tensors, object processing, Fourier transforms and registration. The .NET probe also runs binary morphology, packed RGB8 mappings and Float32 magnitude. See the [measurements and memory limits](benchmarks/EXTENSIONS.md) before selecting a route. Some global algorithms require the full domain.
 
 The [StackProcessing binding review](docs/BINDING_REVIEW.md) covers the .NET axis passes, pointwise operations and ordered reductions. The [axis comparison](benchmarks/AXIS.md) shows where rounding affects the choice of kernel. The [design for writable windows](DESIGN.md#destinations-and-callable-passes) describes how to extend support to independently owned output chunks.
@@ -46,7 +48,7 @@ The [CPU comparison](benchmarks/RESULTS.md) covers threshold and binary morpholo
 |---|---|---|
 | Additional layout support | [Views and windows](spec/windows.md) | Extend only for a named client operation with address and seam tests. |
 | .NET packaging | `crates/chunkprocessing-ffi/`, `bindings/dotnet/` | Versioned C ABI, header, .NET wrapper, pin lifetime tests and NuGet packaging. Keep F# scheduling and stage composition in StackProcessing. |
-| Python packaging | `bindings/python/` | PyO3 extension, NumPy exchange and Python package tests. Keep the public functions, dispatch and fallback in qim3d. |
+| Python packaging | `bindings/python/` | NumPy whole-array calls through the shared Rust binary and Python package tests. Keep the public functions, dispatch and fallback in qim3d. |
 | The first storage dependency | `crates/chunkprocessing-io/` | Bounded region readers and writers. The core can still run on borrowed buffers without codecs. |
 | The first competing implementation | `backends/cpp/`, `backends/futhark/` | Isolate native builds. Verify that every enabled backend passes the same tests. |
 

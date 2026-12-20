@@ -4,7 +4,9 @@ StackProcessing cfdd1b93 exposes medianUInt8, medianUInt16, medianInt32 and medi
 
 ## Numerical contract
 
-For radius r ≥ 0 take the middle sample at zero-based index floor(N/2) of the **entire** sorted cube, N = (2r+1)³. Use numeric zero (+0 for floats) outside the physical volume. Radius zero is identity. Never clip away votes, pad at chunk boundaries, average, cast or compose three 1D medians. A single positive voxel becomes zero at r = 1. In a 3³ cube of values 1 through 27 the center is 14 and corners are zero.
+ChunkProcessing collapses singleton spatial axes. For radius r ≥ 0 take radius zero on each **logical domain** axis of length one and r elsewhere. A singleton list, one-plane owner, or one-plane output region has no effect on the radius. For k axes of length greater than one the neighborhood contains N = (2r+1)^k samples. Return sample N/2 (integer division, zero based) in sorted order. The result on a single voxel preserves its bits. A 1×H×W image gets a 2D filter. Radius zero is identity.
+
+`median_into` and .NET use numeric zero (+0 for floats) outside active axes. The center of 1…27 in a 3³ image is 14 and corners are zero. `median_with_boundary_into` also supports half-sample reflection on active axes. Preserve repeated votes. Neither policy invents NaNs or omits genuine samples. Missing neighbors inside the image are coverage errors. This intentionally changes the experimental v1 plane result for singleton dimensions. The historical StackProcessing C++ reference continues to use the whole zero-extended cube. Check consumer dispatch separately.
 
 Integers use their ordinary order. Floats use Rust total_cmp. In increasing order, negative NaNs precede −∞, negative numbers, −0, +0, positive numbers, +∞ and positive NaNs. Retain the selected sample's bits, including the total order of NaN encodings. For thirteen ones, thirteen twos and one positive quiet NaN, expect 2 in every permutation. With a negative quiet NaN expect 1. A median neither skips nor automatically propagates a NaN.
 
@@ -15,6 +17,9 @@ Total ordering is a ChunkProcessing definition. Only finite Float32 has a StackP
 ```rust
 filters::median_into<T: MedianSample>(src: Window<T, 3>, radius: usize,
     dst: ImageViewMut<T, 3>, scratch: &mut [T]) -> Result<(), ImageError>
+filters::median_with_boundary_into<T: MedianSample>(src: Window<T, 3>, radius: usize,
+    boundary: Boundary, dst: ImageViewMut<T, 3>, scratch: &mut [T]) -> Result<(), ImageError>
+filters::median_scratch_len_for(shape: Shape<3>, radius: usize) -> Result<usize, ImageError>
 filters::median_scratch_len(radius: usize) -> Result<usize, ImageError>
 ```
 
@@ -23,6 +28,7 @@ MedianSample provides in-place median selection for primitive integer and floati
 ```csharp
 public readonly record struct Shape3(ulong Depth, ulong Height, ulong Width);
 (ulong First, int Count, int ScratchLength) Native.MedianRequirements(ulong depth, ulong z, uint radius)
+(ulong First, int Count, int ScratchLength) Native.MedianRequirementsFor(Shape3 shape, ulong z, uint radius)
 void Native.MedianPlaneInto(Shape3 shape, ulong z, ReadOnlySpan<Plane> src, uint radius,
     Span<T> dst, Span<T> scratch)
 ```
@@ -32,6 +38,8 @@ Provide concrete byte, ushort, int and float overloads. The [private v1 C ABI](.
 C and .NET accept radii 0–31, bounding simultaneous input pins and stack descriptors at 63. Keep the general Rust window operation independent of this binding limit. Require positive extents, z < depth and exactly the ascending interval [max(0,z−r), min(depth,z+r+1)). Each descriptor has a global Z and exactly height × width active samples. X is fastest. Inputs can be independent oversized rentals. Emit one full XY plane into the supplied exact-length span. Validate checked lengths, alignment, coverage, aliases and limits before writes. The two writable spans must be disjoint from each other, all inputs and the descriptor table. Repeated read-only addresses are valid. Release all pins after success or failure.
 
 ## Workspace and checks
+
+Use `median_scratch_len_for` and `MedianRequirementsFor` (C `cp_v1_median_requirements_for(depth,height,width,z,radius,triple)`) for the exact length. The radius-only Rust and depth-only managed queries still return the conservative cube size. Validate the radius before computing effective support.
 
 One reusable scratch span of at least N elements per worker. Only the first N may change. Leave output padding, scratch tails and unused rental capacity intact. No heap allocation in the kernel, halo image, full-volume conversion, retained pointers or internal parallelism. Resolve neighboring row spans once per output row when contiguous and within a fixed stack table. Preserve a bounded general path for wider supports and fragmented rows.
 

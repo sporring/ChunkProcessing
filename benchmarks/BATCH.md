@@ -17,7 +17,7 @@ The [independent numerical check](../reference/stackprocessing/u16.py) matched a
 
 ## Maximum over dense volumes
 
-The [comparison](maximum_batch.py) runs the old Python sliding plane loop and the new maximum wrapper against **the same native binary**. Both borrow the input and write into a preallocated, pre-touched result. Neither path copies pixels into a staging buffer. Each batch uses one call, down from Z calls. The dense path also avoids resolving slab boundaries. Times include Python dispatch. The plane control omits the original Python preflight checks.
+The historical comparison ran the old Python sliding plane loop and the new maximum wrapper against **the same native binary**. Both borrow the input and write into a preallocated, pre-touched result. Neither path copies pixels into a staging buffer. Each batch uses one call, down from Z calls. The dense path also avoids resolving slab boundaries. Times include Python dispatch. The plane control omits the original Python preflight checks.
 
 Each shape runs in four fresh processes in plane, batch, batch, plane order. The [raw data](results/m1-maximum-batch.csv) record identical full input and output hashes for each shape. First times average two observations per route. Medians use 14 warm samples per route after excluding the first call and two more warm-ups in each process. RSS is the higher process peak in MiB for each route including Python and NumPy. Times are milliseconds.
 
@@ -30,7 +30,7 @@ Each shape runs in four fresh processes in plane, batch, batch, plane order. The
 | 128 × 256 × 256 | 6.686 | 4.782 | 6.395 | 3.863 | 1.66× | 73.4 / 73.1 |
 | 256 × 512 × 512 | 38.422 | 35.590 | 36.877 | 27.081 | 1.36× | 297.2 / 297.5 |
 
-The largest relative gain occurred on the smallest planes. Separate [SciPy checks](../reference/qim3d/maximum_batch.py) matched both dense and uneven slab output for 150 generated shapes. The Python probe still holds the GIL throughout a batch.
+The largest relative gain occurred on the smallest planes. Separate [SciPy checks](../reference/qim3d/maximum_batch.py) matched both dense and uneven slab output for 150 generated shapes. Those timings used the original GIL-holding probe. The [current runner](maximum_batch.py) releases the GIL and checks each dense volume against the stored input and output hashes. The SciPy driver now checks full-volume extrema, median, Gaussian and resize.
 
 ## Streaming verification
 
@@ -46,7 +46,7 @@ The [F# test](../bindings/dotnet/stream.fsx) loads the actual StackProcessing Ch
 
 The long run generated 35,620,200,000 input bytes (33.17 GiB) and balanced 2,200,000 rentals. The seven live owners comprise three inputs, two queued outputs, one held by the writer and one waiting for space. The 224 KiB capacity excludes idle pool reserves and the runtime. Cumulative managed allocations over the long run were 813,607,864 bytes, including host objects. Whole-process peak RSS across the F# session including compilation was 422,363,136 bytes (macOS child resource usage). The test bounds live pixel storage. It does not isolate idle pool memory or prove constant process RSS.
 
-The [Python test](../bindings/python/test_native.py) retained six separate input planes and a reusable four-plane output at peak, totaling 700 pixel bytes for 5 × 7 planes at depths 13, 131 and 1,301. It checks actual input and output addresses across slides. Python and native slab descriptors scale with local owner count. These generated streams exercise the bindings. Production TIFF, Zarr, multiworker scheduling and Dask remain separate work.
+The former Python streaming test has moved to the [native ABI suite](../crates/chunkprocessing-ffi/src/tests.rs). At depths 13, 131 and 1,301 it checks short output groups and at most B + 2 source owners for B outputs. Python exposes full volumes only.
 
 ## Reproduce
 

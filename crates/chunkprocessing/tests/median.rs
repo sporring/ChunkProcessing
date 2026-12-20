@@ -198,3 +198,92 @@ fn cube_size_and_high_coordinates() {
     median_into(src, 1, out, &mut [0; 27]).unwrap();
     assert_eq!(dst, [14, 8]);
 }
+
+#[test]
+fn singleton_axes_use_logical_extents_and_exact_scratch() {
+    use chunkprocessing::filters::{median_scratch_len_for, median_with_boundary_into};
+    use chunkprocessing::Boundary;
+    let a = [7u16, 1, 6, 9, 2];
+    for dims in [[5, 1, 1], [1, 5, 1], [1, 1, 5]] {
+        let domain = Shape::new(dims).unwrap();
+        let axis = dims.iter().position(|&n| n == 5).unwrap();
+        let parts: Vec<_> = a
+            .iter()
+            .enumerate()
+            .map(|(i, x)| {
+                let mut start = [0; 3];
+                start[axis] = i as u64;
+                ImageView::new(std::slice::from_ref(x), [1; 3])
+                    .unwrap()
+                    .at(start)
+                    .unwrap()
+            })
+            .collect();
+        let single = [ImageView::new(&a, dims).unwrap()];
+        for input in [
+            Window::whole(&a, dims).unwrap(),
+            Window::slabs(domain, axis, &single).unwrap(),
+            Window::slabs(domain, axis, &parts).unwrap(),
+        ] {
+            assert_eq!(median_scratch_len_for(domain, 1), Ok(3));
+            let mut scratch = [77; 4];
+            let mut out = [99; 5];
+            median_into(
+                input,
+                1,
+                ImageViewMut::new(&mut out, dims).unwrap(),
+                &mut scratch,
+            )
+            .unwrap();
+            assert_eq!(out, [1, 6, 6, 6, 2]);
+            median_with_boundary_into(
+                input,
+                1,
+                Boundary::Reflect,
+                ImageViewMut::new(&mut out, dims).unwrap(),
+                &mut scratch,
+            )
+            .unwrap();
+            assert_eq!(out, [7, 6, 6, 6, 2]);
+            assert_eq!(scratch[3], 77);
+        }
+    }
+    for dims in [[1, 3, 3], [3, 1, 3], [3, 3, 1]] {
+        let src = Window::whole(&[1, 2, 3, 4, 5, 6, 7, 8, 9], dims).unwrap();
+        let mut out = [99; 9];
+        let mut scratch = [77; 9];
+        assert_eq!(median_scratch_len_for(src.shape(), 1), Ok(9));
+        assert_eq!(
+            median_into(
+                src,
+                1,
+                ImageViewMut::new(&mut out, dims).unwrap(),
+                &mut scratch[..8]
+            ),
+            Err(ImageError::Workspace)
+        );
+        assert_eq!((out, scratch), ([99; 9], [77; 9]));
+        median_into(
+            src,
+            1,
+            ImageViewMut::new(&mut out, dims).unwrap(),
+            &mut scratch,
+        )
+        .unwrap();
+        assert_eq!(out, [0, 2, 0, 2, 5, 3, 0, 5, 0]);
+    }
+    for bits in [0x80000000, 0x7fa12345, 0xffc54321] {
+        let a = [f32::from_bits(bits)];
+        let mut out = [99.];
+        let input = Window::whole(&a, [1; 3]).unwrap();
+        assert_eq!(median_scratch_len_for(input.shape(), 31), Ok(1));
+        median_into(
+            input,
+            31,
+            ImageViewMut::new(&mut out, [1; 3]).unwrap(),
+            &mut [0.],
+        )
+        .unwrap();
+        assert_eq!(out[0].to_bits(), bits);
+    }
+}

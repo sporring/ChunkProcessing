@@ -81,7 +81,7 @@ fn sobel_grid_median_and_missing_coverage() {
         Err(ImageError::Workspace)
     );
     assert_eq!(out, [2., 99.]);
-    let mut b = [7u8];
+    let mut b = [99u8];
     median_into(
         Window::whole(&[7], [1; 3]).unwrap(),
         1,
@@ -89,7 +89,7 @@ fn sobel_grid_median_and_missing_coverage() {
         &mut [0; 27],
     )
     .unwrap();
-    assert_eq!(b, [0]);
+    assert_eq!(b, [7]);
 }
 #[test]
 fn intensity_contract() {

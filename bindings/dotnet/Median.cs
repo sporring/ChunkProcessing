@@ -12,6 +12,20 @@ public static unsafe partial class Native
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     private static extern int cp_v1_median_requirements(ulong depth, ulong z, uint radius, ulong* triple);
 
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_median_requirements_for(ulong depth, ulong height, ulong width,
+        ulong z, uint radius, ulong* triple);
+
+    public static (ulong First, int Count, int ScratchLength) MedianRequirementsFor(Shape3 shape,
+        ulong z, uint radius)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        ulong* triple = stackalloc ulong[3];
+        Check(cp_v1_median_requirements_for(shape.Depth, shape.Height, shape.Width, z, radius, triple));
+        return (triple[0], checked((int)triple[1]), checked((int)triple[2]));
+    }
+
+    // Conservative cube size when the in-plane dimensions are unknown.
     public static (ulong First, int Count, int ScratchLength) MedianRequirements(ulong depth, ulong z, uint radius)
     {
         if (!IsAvailable) throw new PlatformNotSupportedException();

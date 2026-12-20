@@ -475,7 +475,7 @@ fn median_coverage_and_alias_checks_precede_writes() {
         let d = output.as_mut_ptr();
         let s = work.as_mut_ptr();
         assert_eq!(run(2, d, s, 27), INVALID);
-        assert_eq!(run(1, d, s, 26), INVALID);
+        assert_eq!(run(1, d, s, 0), INVALID);
         assert_eq!(run(1, d, p, 27), OVERLAP);
         assert_eq!(run(1, p, s, 27), OVERLAP);
         assert_eq!(run(1, d, d, 27), OVERLAP);
@@ -488,8 +488,18 @@ fn median_coverage_and_alias_checks_precede_writes() {
         assert_eq!(data, [9; 27]);
         assert_eq!(output, [88; 27]);
         assert_eq!(work, [66; 27]);
-        assert_eq!(run(1, d, s, 27), OK);
-        assert_eq!(output[0], 0);
+        assert_eq!(run(1, d, s, 1), OK);
+        assert_eq!(output[0], 9);
+        assert_eq!(
+            cp_v1_median_requirements_for(1, 1, 5, 0, 1, triple.as_mut_ptr()),
+            OK
+        );
+        assert_eq!(triple, [0, 1, 3]);
+        assert_eq!(
+            cp_v1_median_requirements_for(1, 0, 5, 0, 1, triple.as_mut_ptr()),
+            INVALID
+        );
+        assert_eq!(triple, [0, 1, 3]);
     }
 }
 
@@ -530,4 +540,105 @@ fn gaussian_planning_validates_outputs_before_mutation() {
         );
         assert_eq!(taps, [0.27406862, 0.45186275, 0.27406862, 99.]);
     }
+}
+
+#[test]
+fn slab_stream_keeps_clipped_neighbors_across_short_groups() {
+    for depth in [13usize, 131, 1301] {
+        for block in [1usize, 4] {
+            let mut out = vec![0u16; 35 * block];
+            for z in (0..depth).step_by(block) {
+                let end = (z + block).min(depth);
+                let first = z.saturating_sub(1);
+                let owners: Vec<_> = (first..(end + 1).min(depth))
+                    .map(|k| vec![k as u16; 35])
+                    .collect();
+                let table: Vec<_> = owners
+                    .iter()
+                    .enumerate()
+                    .map(|(i, a)| Plane {
+                        z: (first + i) as u64,
+                        len: 35,
+                        data: a.as_ptr(),
+                    })
+                    .collect();
+                assert!(owners.len() <= block + 2);
+                // SAFETY: owners, descriptors and disjoint output live through the call.
+                let code = unsafe {
+                    cp_v1_maximum_slabs_u16(
+                        depth as u64,
+                        5,
+                        7,
+                        z as u64,
+                        table.as_ptr(),
+                        table.len() as u64,
+                        out.as_mut_ptr(),
+                        (35 * (end - z)) as u64,
+                    )
+                };
+                assert_eq!(code, OK);
+                for (i, p) in out.as_chunks::<35>().0.iter().take(end - z).enumerate() {
+                    assert_eq!(*p, [(z + i + 1).min(depth - 1) as u16; 35]);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn volume_buffers_must_be_disjoint_and_exact() {
+    let a = [1u16; 8];
+    let mut dst = [77u16; 9];
+    let mut work = [55u16; 27];
+    let p = dst.as_mut_ptr();
+    // SAFETY: valid arrays with intentionally overlapping and short spans.
+    unsafe {
+        assert_eq!(
+            cp_v1_minimum_volume_u16(2, 2, 2, a.as_ptr(), 8, p, 7),
+            INVALID
+        );
+        assert_eq!(
+            cp_v1_median_volume_u16(2, 2, 2, a.as_ptr(), 8, 1, 1, p, 8, work.as_mut_ptr(), 26),
+            INVALID
+        );
+        assert_eq!(
+            cp_v1_median_volume_u16(2, 2, 2, a.as_ptr(), 8, 1, 0, p, 8, p.add(1), 8),
+            OVERLAP
+        );
+        let sigma = [1.; 3];
+        assert_eq!(
+            cp_v1_gaussian_volume_u16(
+                2,
+                2,
+                2,
+                a.as_ptr(),
+                8,
+                sigma.as_ptr(),
+                std::ptr::null(),
+                p,
+                8,
+                a.as_ptr().cast_mut(),
+                8
+            ),
+            OVERLAP
+        );
+        assert_eq!(
+            cp_v1_gaussian_volume_u16(
+                2,
+                2,
+                2,
+                a.as_ptr(),
+                8,
+                sigma.as_ptr(),
+                std::ptr::null(),
+                p,
+                8,
+                std::ptr::null_mut(),
+                0
+            ),
+            INVALID
+        );
+    }
+    assert_eq!(dst, [77; 9]);
+    assert_eq!(work, [55; 27]);
 }

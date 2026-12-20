@@ -94,4 +94,7 @@ fn sobel_at(get: impl Fn(usize, usize, usize) -> f32) -> f32 {
 }
 
 mod median;
-pub use median::{median_into, median_scratch_len, MedianSample};
+pub use median::{
+    median_into, median_scratch_len, median_scratch_len_for, median_with_boundary_into,
+    MedianSample,
+};

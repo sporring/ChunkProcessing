@@ -78,6 +78,19 @@ unsafe class Program
 
     static int Size(string type) => type switch { "uint8" => 1, "uint16" => 2, _ => 4 };
 
+    // A real 1×2×1 line has two singleton axes. The historical C++ cube
+    // sees only two non-padding values, while Rust uses a 1D neighborhood.
+    static bool CheckLine<T>(byte[] src, byte[] original, byte[] candidate, int radius)
+        where T : unmanaged, IComparable<T>
+    {
+        var votes = new T[2 * radius + 1];
+        MemoryMarshal.Cast<byte, T>(src.AsSpan()).CopyTo(votes);
+        Array.Sort(votes);
+        var actual = MemoryMarshal.Cast<byte, T>(candidate.AsSpan());
+        return original.AsSpan().IndexOfAnyExcept((byte)0) < 0 &&
+            actual[0].CompareTo(votes[radius]) == 0 && actual[1].CompareTo(votes[radius]) == 0;
+    }
+
     static void Run(string type, int d, int h, int w, int r, bool few, bool timed)
     {
         int bytes = checked(w * h * Size(type));
@@ -89,7 +102,7 @@ unsafe class Program
         var table = new Plane[capacity];
         var original = new byte[bytes];
         var candidate = new byte[bytes];
-        var request = Native.MedianRequirements((ulong)d, 0, (uint)r);
+        var request = Native.MedianRequirementsFor(shape, 0, (uint)r);
         var scratch = new byte[checked(request.ScratchLength * Size(type))];
         string levels = few ? "eight" : "random";
         for (int trial = 0; trial < (timed ? 6 : 1); ++trial)
@@ -114,7 +127,7 @@ unsafe class Program
                     int route = (i + trial) % 2;
                     long before = GC.GetAllocatedBytesForCurrentThread();
                     long start = Stopwatch.GetTimestamp();
-                    var (lo, count, _) = Native.MedianRequirements((ulong)d, (ulong)z, (uint)r);
+                    var (lo, count, _) = Native.MedianRequirementsFor(shape, (ulong)z, (uint)r);
                     for (int k = 0; k < count; ++k)
                     {
                         int index = (int)lo + k;
@@ -131,6 +144,15 @@ unsafe class Program
                     ? MemoryMarshal.Cast<byte, float>(original.AsSpan()).SequenceEqual(
                         MemoryMarshal.Cast<byte, float>(candidate.AsSpan()))
                     : original.AsSpan().SequenceEqual(candidate);
+                if (d == 1 && h == 2 && w == 1 && r > 0)
+                    equal = type switch
+                    {
+                        "uint8" => CheckLine<byte>(ring[0], original, candidate, r),
+                        "uint16" => CheckLine<ushort>(ring[0], original, candidate, r),
+                        "int32" => CheckLine<int>(ring[0], original, candidate, r),
+                        "float32" => CheckLine<float>(ring[0], original, candidate, r),
+                        _ => throw new ArgumentException(type)
+                    };
                 if (!equal) throw new Exception($"Mismatch {type} {w}x{h}x{d} r={r} z={z}");
             }
             if (!timed) continue;

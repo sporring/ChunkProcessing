@@ -82,6 +82,35 @@ int32_t cp_v1_convolve_u16(uint64_t depth, uint64_t height, uint64_t width, uint
    Each slab contains len/(height*width) adjacent planes from its global z. */
 int32_t cp_v1_maximum_volume_u16(uint64_t depth, uint64_t height, uint64_t width,
                                 const uint16_t *src, uint64_t len, uint16_t *dst, uint64_t dst_len);
+/* Resident ZYX volumes. All lengths are element counts. */
+int32_t cp_v1_minimum_volume_u16(uint64_t depth, uint64_t height, uint64_t width,
+    const uint16_t *src, uint64_t len, uint16_t *dst, uint64_t dst_len);
+int32_t cp_v1_resize_volume_f32(uint64_t depth, uint64_t height, uint64_t width,
+    const float *src, uint64_t len, uint64_t od, uint64_t oh, uint64_t ow,
+    uint8_t linear, float *dst, uint64_t dst_len);
+int32_t cp_v1_correlate_volume_f32(uint64_t depth, uint64_t height, uint64_t width,
+    const float *src, uint64_t len, uint64_t kd, uint64_t kh, uint64_t kw,
+    const float *weights, uint64_t count, float *dst, uint64_t dst_len);
+/* reflect = 0 for zero exterior or 1 for half-sample reflection. */
+int32_t cp_v1_median_volume_u8(uint64_t depth, uint64_t height, uint64_t width,
+    const uint8_t *src, uint64_t len, uint32_t radius, uint8_t reflect,
+    uint8_t *dst, uint64_t dst_len, uint8_t *scratch, uint64_t scratch_len);
+int32_t cp_v1_median_volume_u16(uint64_t depth, uint64_t height, uint64_t width,
+    const uint16_t *src, uint64_t len, uint32_t radius, uint8_t reflect,
+    uint16_t *dst, uint64_t dst_len, uint16_t *scratch, uint64_t scratch_len);
+int32_t cp_v1_median_volume_i32(uint64_t depth, uint64_t height, uint64_t width,
+    const int32_t *src, uint64_t len, uint32_t radius, uint8_t reflect,
+    int32_t *dst, uint64_t dst_len, int32_t *scratch, uint64_t scratch_len);
+int32_t cp_v1_median_volume_f32(uint64_t depth, uint64_t height, uint64_t width,
+    const float *src, uint64_t len, uint32_t radius, uint8_t reflect,
+    float *dst, uint64_t dst_len, float *scratch, uint64_t scratch_len);
+/* sigma and optional radii in ZYX order. NULL radii select default support. */
+int32_t cp_v1_gaussian_volume_u16(uint64_t depth, uint64_t height, uint64_t width,
+    const uint16_t *src, uint64_t len, const double sigma[3], const uint64_t radius[3],
+    uint16_t *dst, uint64_t dst_len, uint16_t *scratch, uint64_t scratch_len);
+int32_t cp_v1_gaussian_volume_f32(uint64_t depth, uint64_t height, uint64_t width,
+    const float *src, uint64_t len, const double sigma[3], const uint64_t radius[3],
+    float *dst, uint64_t dst_len, float *scratch, uint64_t scratch_len);
 int32_t cp_v1_maximum_slabs_u16(uint64_t depth, uint64_t height, uint64_t width, uint64_t z_start,
                                const cp_plane_u16 *slabs, uint64_t count,
                                uint16_t *dst, uint64_t dst_len);
@@ -105,6 +134,9 @@ int32_t cp_v1_convolve_axis_u16(uint64_t depth, uint64_t height, uint64_t width,
    Submit the exact clipped interval. Writable spans are mutually disjoint
    and disjoint from descriptors and samples. Float32 uses total order. */
 enum { CP_MAX_MEDIAN_RADIUS = 31 };
+/* Shape-aware scratch omits singleton axes. Depth-only returns an upper bound. */
+int32_t cp_v1_median_requirements_for(uint64_t depth, uint64_t height, uint64_t width,
+    uint64_t z, uint32_t radius, uint64_t triple[3]);
 int32_t cp_v1_median_requirements(uint64_t depth, uint64_t z, uint32_t radius, uint64_t triple[3]);
 int32_t cp_v1_median_u8(uint64_t depth, uint64_t height, uint64_t width, uint64_t z,
     const cp_plane_u8 *planes, uint64_t count, uint32_t radius,

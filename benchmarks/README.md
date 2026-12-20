@@ -35,7 +35,7 @@ python -B benchmarks/threshold.py "$out/baseline.dylib" "$out/candidate.dylib" >
 
 ## Typed convolution and batching
 
-The [M1 measurements and commands](BATCH.md) compare UInt16 convolution with the actual StackProcessing C++ kernel and one Python maximum call with one call per plane. The same report covers bounded source and sink checks including cancellation.
+The [M1 measurements](BATCH.md) compare UInt16 convolution with the actual StackProcessing C++ kernel and record the historical savings from batching maximum. Current Python benchmarks use whole volumes. The same report covers bounded source and sink checks including cancellation.
 
 ## Borrowed windows
 

@@ -1,5 +1,5 @@
-//! Zero-exterior cubic median. Only the caller's selection buffer is reordered.
-use crate::{region::Result, ImageError, ImageViewMut, Window};
+//! Odd median on the nonsingleton axes of a logical volume. Only the caller's selection buffer is reordered.
+use crate::{region::Result, Boundary, ImageError, ImageViewMut, Shape, Window};
 
 /// A zero default and an in-place order statistic for a nonempty odd cube.
 /// Floating-point samples use total order, including signed zeros and NaNs.
@@ -33,7 +33,7 @@ impl MedianSample for f64 {
     }
 }
 
-/// Required number of typed elements per active worker.
+/// Conservative cube size when the logical domain is unknown.
 pub fn median_scratch_len(radius: usize) -> Result<usize> {
     radius
         .checked_mul(2)
@@ -42,30 +42,55 @@ pub fn median_scratch_len(radius: usize) -> Result<usize> {
         .ok_or(ImageError::Overflow)
 }
 
+/// Exact typed scratch, independent of the local window and output size.
+pub fn median_scratch_len_for(shape: Shape<3>, radius: usize) -> Result<usize> {
+    let side = radius
+        .checked_mul(2)
+        .and_then(|n| n.checked_add(1))
+        .ok_or(ImageError::Overflow)?;
+    let axes = shape.extents().into_iter().filter(|&n| n > 1).count();
+    side.checked_pow(axes as u32).ok_or(ImageError::Overflow)
+}
+
 // CPU tuning: bounded metadata for the common radii 1–5. Larger or X-fragmented
 // neighborhoods can always use the general gather below.
 const MAX_ROWS: usize = 11 * 11;
 
 /// Compute a 3D median for exactly the requested output box. Supply the
-/// complete clipped halo and at least median_scratch_len(radius) elements.
+/// clipped halo and median_scratch_len_for(src.shape(), radius) elements.
 pub fn median_into<T: MedianSample>(
     src: Window<T, 3>,
     radius: usize,
+    dst: ImageViewMut<T, 3>,
+    scratch: &mut [T],
+) -> Result<()> {
+    median_with_boundary_into(src, radius, Boundary::Zero, dst, scratch)
+}
+
+/// Reflect or zero-extend only at the physical boundary.
+pub fn median_with_boundary_into<T: MedianSample>(
+    src: Window<T, 3>,
+    radius: usize,
+    boundary: Boundary,
     mut dst: ImageViewMut<T, 3>,
     scratch: &mut [T],
 ) -> Result<()> {
-    let n = median_scratch_len(radius)?;
+    let n = median_scratch_len_for(src.shape(), radius)?;
     let buf = scratch.get_mut(..n).ok_or(ImageError::Workspace)?;
-    let r = radius as u64;
-    let support = src.require(dst.region(), [r; 3])?;
+    let radii = src
+        .shape()
+        .extents()
+        .map(|n| if n == 1 { 0 } else { radius as u64 });
+    let [rz, ry, rx] = radii;
+    let support = src.require(dst.region(), radii)?;
     let [depth, height, width] = src.shape().extents();
     let left = support.origin()[2];
     let span = support.end()[2] - left;
     let mut rows = [&[][..]; MAX_ROWS];
     for [z, y, x] in dst.region().rows() {
         let out = dst.row_mut([z, y, x]);
-        let zs = z.saturating_sub(r)..(z + 1).saturating_add(r).min(depth);
-        let ys = y.saturating_sub(r)..(y + 1).saturating_add(r).min(height);
+        let zs = z.saturating_sub(rz)..(z + 1).saturating_add(rz).min(depth);
+        let ys = y.saturating_sub(ry)..(y + 1).saturating_add(ry).min(height);
         let count = ((zs.end - zs.start) * (ys.end - ys.start)) as usize;
         if count <= MAX_ROWS {
             let mut used = 0;
@@ -81,16 +106,20 @@ pub fn median_into<T: MedianSample>(
             }
             if used == count {
                 let rows = &rows[..count];
-                if radius == 0 {
+                if n == 1 {
                     out.copy_from_slice(&rows[0][..out.len()]);
                     continue;
                 }
                 for (j, pixel) in out.iter_mut().enumerate() {
                     let center = x + j as u64;
-                    let first = center.saturating_sub(r);
-                    let end = (center + 1).saturating_add(r).min(width);
+                    let first = center.saturating_sub(rx);
+                    let end = (center + 1).saturating_add(rx).min(width);
                     let start = (first - left) as usize;
                     let len = (end - first) as usize;
+                    if boundary == Boundary::Reflect && len * count != n {
+                        *pixel = reflected(src, [z, y, center], radii, buf);
+                        continue;
+                    }
                     // Keep the small common row copies visible to the compiler.
                     match len {
                         3 => copy_rows(rows, start, 3, buf),
@@ -107,8 +136,12 @@ pub fn median_into<T: MedianSample>(
         // zero. Appending these votes preserves the order statistic.
         for (j, pixel) in out.iter_mut().enumerate() {
             let center = x + j as u64;
-            let first = center.saturating_sub(r);
-            let end = (center + 1).saturating_add(r).min(width);
+            let first = center.saturating_sub(rx);
+            let end = (center + 1).saturating_add(rx).min(width);
+            if boundary == Boundary::Reflect && (end - first) as usize * count != n {
+                *pixel = reflected(src, [z, y, center], radii, buf);
+                continue;
+            }
             let mut used = 0;
             for k in zs.clone() {
                 for i in ys.clone() {
@@ -136,4 +169,38 @@ fn copy_rows<T: MedianSample>(rows: &[&[T]], start: usize, len: usize, buf: &mut
         dst.copy_from_slice(&row[start..start + len]);
     }
     pad.fill(T::default());
+}
+
+// Only the boundary fringe takes this path. Resolve contiguous X runs
+// once per owner, retaining reflected duplicates as separate votes.
+fn reflected<T: MedianSample>(
+    src: Window<T, 3>,
+    [z, y, x]: [u64; 3],
+    [rz, ry, rx]: [u64; 3],
+    buf: &mut [T],
+) -> T {
+    let [d, h, w] = src.shape().extents();
+    let reflect = |i, len| Boundary::Reflect.map(i, len).unwrap();
+    let offsets = |p: u64, r: u64| i128::from(p) - i128::from(r)..=i128::from(p) + i128::from(r);
+    let mut used = 0;
+    for k in offsets(z, rz) {
+        let sz = reflect(k, d);
+        for j in offsets(y, ry) {
+            let sy = reflect(j, h);
+            let mut i = i128::from(x) - i128::from(rx);
+            let end = i128::from(x) + i128::from(rx) + 1;
+            while i < end {
+                let row = src.span([sz, sy, reflect(i, w)]);
+                let len = if (0..i128::from(w)).contains(&i) {
+                    row.len().min((end - i) as usize)
+                } else {
+                    1
+                };
+                buf[used..used + len].copy_from_slice(&row[..len]);
+                used += len;
+                i += len as i128;
+            }
+        }
+    }
+    T::select_middle(buf)
 }

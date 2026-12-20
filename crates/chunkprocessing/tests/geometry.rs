@@ -153,3 +153,46 @@ fn tensor_uneven_output_matches_whole() {
     }
     assert_eq!(whole, result);
 }
+
+#[test]
+fn resize_repeats_singleton_axes_even_for_positioned_outputs() {
+    for mode in [Interpolation::Nearest, Interpolation::Linear] {
+        for dims in [[1, 1, 3], [1, 3, 1], [3, 1, 1]] {
+            let axis = dims.iter().position(|&n| n == 3).unwrap();
+            let src = Window::whole(&[1., 2., 3.], dims).unwrap();
+            let shape = Shape::new([3; 3]).unwrap();
+            let mut out = [0.; 27];
+            resize_into(
+                src,
+                shape,
+                mode,
+                ImageViewMut::new(&mut out, [3; 3]).unwrap(),
+            )
+            .unwrap();
+            for (i, &v) in out.iter().enumerate() {
+                assert_eq!(v, (1 + [i / 9, i / 3 % 3, i % 3][axis]) as f32);
+            }
+            let mut last = [0.];
+            resize_into(
+                src,
+                shape,
+                mode,
+                ImageViewMut::new(&mut last, [1; 3])
+                    .unwrap()
+                    .at([2; 3])
+                    .unwrap(),
+            )
+            .unwrap();
+            assert_eq!(last, [3.]);
+        }
+        let mut out = [0.; 9];
+        resize_into(
+            Window::whole(&[7.], [1; 3]).unwrap(),
+            Shape::new([1, 3, 3]).unwrap(),
+            mode,
+            ImageViewMut::new(&mut out, [1, 3, 3]).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(out, [7.; 9]);
+    }
+}

@@ -14,9 +14,23 @@ The [median methods](dotnet/Median.cs) query the clipped Z interval and typed sc
 
 The [axis methods](dotnet/Axis.cs) report the required input planes and compute one typed XY output. The [pointwise methods](dotnet/Pointwise.cs) work on active spans of any chunk depth. The [reductions](dotnet/Reductions.cs) leave accumulator storage and ordering with the caller. See the [StackProcessing comparisons](../reference/README.md#axis-and-pointwise-compatibility) before selecting a route.
 
-The [Python probe](python/_native.py) uses standard-library ctypes with the GIL held. This allows testing the same ABI without a new dependency or a wheel. NumPy strict threshold returns bool and reuses a supplied compatible destination by identity. The Float32 convolution probe takes a bounded list of (global Z, YX array) pairs and a writable YX array. Maximum takes a 3D UInt16 volume, integer size 3 and optional matching output. It makes one native call. The private slab entry point borrows a local list of independently owned ZYX arrays and emits a group of complete XY planes in one call. All require native-endian, aligned, C-contiguous data. The caller must guarantee genuine storage for those views and exclude concurrent mutation. Never pass out-of-bounds stride tricks. Unsupported threshold or maximum inputs return NotImplemented for host fallback. Do not retry a native execution error.
+## Python volumes
 
-These harnesses leave both client repositories unchanged. They do not install a module in qim3d or a stage in StackProcessing. PyO3, NuGet assets, broader strides and deployment on other platforms remain future work.
+The [Python module](python/chunkprocessing.py) exposes [whole-array operations](../spec/python.md) only. Use the release library below, set `CHUNKPROCESSING_LIB` to its path and put `bindings/python` on `PYTHONPATH`. No additional compilation step or PyO3 dependency is needed. This source-tree interface is not yet a wheel.
+
+```python
+import numpy as np
+import chunkprocessing as cp
+
+source = np.arange(15, dtype=np.uint16).reshape(1, 3, 5)
+result = np.empty_like(source)
+cp.minimum_u16_into(source, result)
+cp.median_into(source, 1, result, scratch=np.empty(9, dtype=source.dtype))
+```
+
+Each call borrows aligned C-order arrays, releases the GIL during native execution and returns the supplied output. Keep inputs immutable and outputs and scratch exclusive. Do not resize arrays until return. No per-plane Python loops, halo packing, coercions or staging images. Scratch, when needed, is flat and reusable. The [private adapter](python/_native.py) retains the development library handle convention for qim3d. Its threshold and extrema helpers can decline unsupported combinations before allocation. The consumer controls fallback.
+
+These harnesses leave both client repositories unchanged. Test installed wheels and NuGet assets separately on each target before release.
 
 ## Reproduce
 

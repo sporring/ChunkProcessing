@@ -25,7 +25,7 @@ The driver rotates independently allocated input planes through a ring, generate
 
 The harness retains two outputs for direct comparison. One route needs min(D,2r+1) input planes and one output. For UInt16, 3³ at D = 16 and D = 67 both used 36,864 input bytes, 12,288 bytes per output and 54 scratch bytes. At 7³ the input ring used 86,016 bytes and scratch used 686 bytes. Input pin counts in the CSV sum the window lengths over each trial. These figures exclude stack descriptors, pin handles and runtime overhead. The calling thread allocated zero managed bytes in every warm trial. This counter does not measure native allocations or process RSS.
 
-The [separate F# check](../reference/README.md#cubic-median) covers actual public stages and pooled inputs. The timing driver also checks four types on two additional shapes at radii 0, 1, 2, 3 and 6 without timing. Float32 comparisons require equal finite numeric values. Only the Rust contract defines total order for NaNs.
+The [separate F# check](../reference/README.md#cubic-median) covers actual public stages and pooled inputs. The timing driver also checks four types on two additional shapes at radii 0, 1, 2, 3 and 6 without timing. For the 1×2×1 case it checks the original zero-extended cube separately from the new one-dimensional median. Float32 comparisons require equal finite numeric values. Only the Rust contract defines total order for NaNs.
 
 ## Rust layout cost
 

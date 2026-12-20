@@ -41,12 +41,18 @@ let exercise () =
     check (scratch[27..]=[|99uy;99uy|])
     check (Array.forall2 (fun (p:Plane) bytes -> p.Storage=bytes) planes copy)
     let singleton = Shape3(1UL,1UL,1UL)
+    check (Native.MedianRequirementsFor(singleton,0UL,2u) = struct(0UL,1,1))
+    check (Native.MedianRequirementsFor(Shape3(1UL,3UL,3UL),0UL,2u) = struct(0UL,1,25))
     let a = [|Plane(0UL,BitConverter.GetBytes(65535us),2)|]
     let word = [|3us|]
     Native.MedianPlaneInto(singleton,0UL,ReadOnlySpan a,0u,word.AsSpan(),Array.zeroCreate<uint16>(1).AsSpan())
     check (word[0]=65535us)
     Native.MedianPlaneInto(singleton,0UL,ReadOnlySpan a,2u,word.AsSpan(),Array.zeroCreate<uint16>(125).AsSpan())
-    check (word[0]=0us)
+    check (word[0]=65535us)
+    let line = [|Plane(0UL,[|7uy;1uy;6uy;9uy;2uy|],5)|]
+    let lineOut = Array.zeroCreate<byte> 5
+    Native.MedianPlaneInto(Shape3(1UL,1UL,5UL),0UL,ReadOnlySpan line,1u,lineOut.AsSpan(),Array.zeroCreate<byte>(3).AsSpan())
+    check (lineOut=[|1uy;6uy;6uy;6uy;2uy|])
     let b = [|Plane(0UL,BitConverter.GetBytes(Int32.MinValue),4)|]
     let signed = [|3|]
     Native.MedianPlaneInto(singleton,0UL,ReadOnlySpan b,0u,signed.AsSpan(),Array.zeroCreate<int>(1).AsSpan())
@@ -67,7 +73,7 @@ let repeatedStorage = Array.init 63 (fun z -> Plane(uint64 z,repeated,1))
 let largeScratch = Array.create 250048 77uy
 let largeResult = [|99uy|]
 Native.MedianPlaneInto(Shape3(63UL,1UL,1UL),31UL,ReadOnlySpan repeatedStorage,31u,largeResult.AsSpan(),largeScratch.AsSpan())
-check (largeResult[0]=0uy && largeScratch[250047]=77uy)
+check (largeResult[0]=1uy && largeScratch[63]=77uy && largeScratch[250047]=77uy)
 GC.Collect()
 GC.WaitForPendingFinalizers()
 GC.Collect()
@@ -84,6 +90,6 @@ let allocationCheck () =
     call()
     let before = GC.GetAllocatedBytesForCurrentThread()
     for _ in 1..1000 do call()
-    check (GC.GetAllocatedBytesForCurrentThread()=before && out[0]=0uy)
+    check (GC.GetAllocatedBytesForCurrentThread()=before && out[0]=7uy)
 allocationCheck()
 printfn "Median planes, total order, cleanup and allocations passed"

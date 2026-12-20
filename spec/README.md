@@ -1,6 +1,6 @@
 # Operation specifications
 
-See the [function signatures, calling examples and validation rules](windows.md) for the current Rust subset.
+See the [function signatures, calling examples and validation rules](windows.md) for the current Rust subset and the [whole-array contract](python.md) for Python.
 
 A specification defines what to preserve. A reference driver records what a particular client does. A test compares an implementation with reviewed expectations. Differences between clients are valid when a wrapper can select the right convention explicitly.
 
@@ -9,11 +9,11 @@ A specification defines what to preserve. A reference driver records what a part
 | [Threshold](operations/threshold.md) | UInt16 input, integral threshold in range, slices and windows | F# chunk kernel and qim3d 1.7.0 | Rust and private adapters | Test installed builds |
 | [Binary morphology](operations/binary-morphology.md) | 3D UInt8 masks, radii 0–32 | StackProcessing zonohedral line passes | Rust plans and .NET line calls | Verify chains within the consumer scheduler |
 | [RGB and vectors](operations/cpu-extension.md#components-and-color) | Packed RGB8 and three independent Float32 components | F# lookup loop and StackProcessing magnitude | Rust and private .NET calls | Confirm real reader layouts and metadata |
-| [Cubic median](operations/median.md) | 3D zero exterior, typed selection buffer | [StackProcessing stages](../reference/stackprocessing/median.fsx) and full-sort oracle | Rust windows, C and .NET full XY planes | Test actual pipeline speed and retention |
+| [Cubic median](operations/median.md) | Zero or reflected exterior on nonsingleton axes, typed scratch | [StackProcessing stages](../reference/stackprocessing/median.fsx) and full-sort oracle | Rust windows, C and .NET full XY planes, Python volumes | Test actual pipeline speed and retention |
 | [Neighborhood maximum](operations/maximum.md) | UInt16, selected axes in ranks 1–4 | qim3d function and class, hand cases | Rust windows and private 3D adapters | Validate host dispatch and fallback in real pipelines |
 | [3D convolution](operations/convolution-3d.md) | Odd Float32 kernel on UInt16 or Float32 | StackProcessing public stages and independent SciPy correlation | Rust Float32 windows, Float32 and UInt16 planes | Verify UInt16 contraction against each native build |
 | [Sequential raw I/O](operations/raw-stream.md) | Headerless Float32 ZYX | [File benchmarks](../benchmarks/CONVOLUTION.md) | Benchmark hosts only | Verify short reads, write failures and offset arithmetic before public use |
-| [Separable 3D Gaussian](operations/gaussian-3d.md) | Three 1D passes, isotropic or anisotropic | StackProcessing and qim3d, separate expected results | Rust full XY output with caller scratch | Check coefficients and rounding on each target before adapter dispatch |
+| [Separable 3D Gaussian](operations/gaussian-3d.md) | Up to three 1D passes, isotropic or anisotropic | StackProcessing and qim3d, separate expected results | Rust full XY output with caller scratch | Check coefficients and rounding on each target before adapter dispatch |
 | [Single-axis convolution](operations/axis-pass.md) | Independent Float32 or UInt16 X, Y or Z pass | C++ axis exports and F# differences 1–6 on M1 | Rust, C and .NET full XY planes | Recheck contraction on each target |
 | [Pointwise operations](operations/pointwise-bindings.md) | Arithmetic, transforms, comparisons, thresholds and casts | F# stages including IEEE and rounding cases | Rust, C and .NET spans | Measure client throughput with pooled buffers |
 | [Ordered reductions](operations/reduction-bindings.md) | Statistics, dense histograms, projection and three-component covariance | F# stages and hand cases | Rust, C and .NET spans and partials | Check real merge orders and conditioning |
@@ -47,7 +47,7 @@ Keep both existing public interfaces. Choose a shared kernel only for a proven p
 |---|---|---|---|
 | Apply a threshold at equality | ≥, u8 0/1 | filters.Threshold uses >, NumPy bool | [Checked](operations/threshold.md). Select comparison and write canonical bytes directly into a validated destination. |
 | Estimate Otsu on three zeros and three tens | 5 | operations.threshold returns 0 | [Checked](operations/reductions.md#threshold-estimation). Keep estimators separate. A constant 7 yields 7 versus ValueError. |
-| Median of a single u8 value 7, side three | 0 | 7 | [Checked](operations/filters.md#median-and-extrema). Choose zero or reflected physical boundaries. |
+| Median of a single u8 value 7, side three | 0 | 7 | [Checked](operations/filters.md#median-and-extrema). ChunkProcessing now returns 7 on all interfaces. Zero padding applies only on nonsingleton axes. |
 | Center Sobel magnitude on a unit X ramp | 2 | 32 | [Checked](operations/filters.md#sobel). Preserve smoothing weights. A first F# finite difference on that ramp is −1. |
 | Gaussian | XYZ, typed passes, zero exterior | SciPy axis order and Python options | [Checked subsets](operations/gaussian-3d.md). Preserve each pass and conversion. |
 | Structure tensor | Descending eigenvalues | Ascending, default perturbation | [Source](operations/filters.md#structure-tensor-and-eigenvectors). Match noise and eigenvector selection before sharing. |

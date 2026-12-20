@@ -33,7 +33,7 @@ pub fn resize_into(
 ) -> Result<()> {
     let input = src.shape().extents();
     let output = shape.extents();
-    let mut spacing = [1.; 3];
+    let mut spacing = [0.; 3];
     for i in 0..3 {
         if dst.region().end()[i] > output[i] || output[i] > 1 << 53 {
             return Err(ImageError::Bounds);
@@ -45,11 +45,7 @@ pub fn resize_into(
     resample(src, dst, 0., mode, false, |p| {
         std::array::from_fn(|i| {
             let x = p[i] as f64 * spacing[i];
-            if i == 0 || input[i] > 1 {
-                x.min((input[i] - 1) as f64)
-            } else {
-                x
-            }
+            x.min((input[i] - 1) as f64)
         })
     })
 }

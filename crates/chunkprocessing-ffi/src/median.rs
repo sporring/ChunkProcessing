@@ -1,6 +1,8 @@
 //! One clipped, borrowed Z interval and two caller-owned writable spans.
 use super::*;
-use chunkprocessing::filters::{median_into, median_scratch_len, MedianSample};
+use chunkprocessing::filters::{
+    median_into, median_scratch_len, median_scratch_len_for, MedianSample,
+};
 
 const MAX_RADIUS: u32 = 31;
 const MAX_INPUTS: usize = 2 * MAX_RADIUS as usize + 1;
@@ -33,6 +35,33 @@ pub unsafe extern "C" fn cp_v1_median_requirements(
     })
 }
 
+fn exact_requirements(shape: Shape<3>, z: u64, radius: u32) -> Result<[u64; 3], i32> {
+    let [first, count, _] = requirements(shape.extents()[0], z, radius)?;
+    let n = median_scratch_len_for(shape, radius as usize).map_err(|_| INVALID)?;
+    Ok([first, count, n as u64])
+}
+
+/// # Safety
+/// Caller provides an exclusive writable triple of u64 values.
+#[no_mangle]
+pub unsafe extern "C" fn cp_v1_median_requirements_for(
+    depth: u64,
+    height: u64,
+    width: u64,
+    z: u64,
+    radius: u32,
+    triple: *mut u64,
+) -> i32 {
+    status(|| {
+        range(triple, 3)?;
+        let domain = Shape::new([depth, height, width]).map_err(|_| INVALID)?;
+        let info = exact_requirements(domain, z, radius)?;
+        // SAFETY: checked range. Caller supplies exclusive storage.
+        unsafe { triple.cast::<[u64; 3]>().write(info) };
+        Ok(())
+    })
+}
+
 // SAFETY: the caller provides initialized storage for all active ranges.
 unsafe fn apply<T: MedianSample>(
     shape: [u64; 3],
@@ -42,9 +71,9 @@ unsafe fn apply<T: MedianSample>(
     (dst, len): (*mut T, u64),
     (scratch, scratch_len): (*mut T, u64),
 ) -> Result<(), i32> {
-    let [depth, height, width] = shape;
+    let [_, height, width] = shape;
     let domain = Shape::new(shape).map_err(|_| INVALID)?;
-    let [first, needed, n] = requirements(depth, z, radius)?;
+    let [first, needed, n] = exact_requirements(domain, z, radius)?;
     if count != needed || scratch_len < n || height.checked_mul(width) != Some(len) {
         return Err(INVALID);
     }

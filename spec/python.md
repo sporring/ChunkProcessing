@@ -1,0 +1,18 @@
+# Python whole-array interface
+
+The `chunkprocessing` module takes one NumPy array per image. It has no list of owners, plane index, halo, output origin, scheduling or library handle argument. A whole array with a singleton dimension is still one image. The private `_native.py` module takes an explicit library handle for qim3d development. It also accepts whole images only.
+
+The module loads the matching Rust shared library from `CHUNKPROCESSING_LIB` once. Use its private C calling convention directly via ctypes. One synchronous native computation per operation, with the GIL released and strong array references alive. The caller prevents resizing, concurrent mutation and aliasing during the call. Rust retains no pointers and starts no threads. No compiled Python or C shim is required.
+
+| Python function | Contract |
+|---|---|
+| `threshold_u16_into(src, level, out)` | Strict greater-than, UInt16 ranks 1–4 including empty, Python int 0…65535, direct canonical bytes into NumPy bool. |
+| `maximum_u16_into(src, out)`, `minimum_u16_into(src, out)` | 3D UInt16, centered side three, reflected edges, no scratch. |
+| `median_into(src, radius, out, *, mode="reflect", scratch=None)` | 3D UInt8, UInt16, Int32 or Float32. [Median](operations/median.md) with reflect or zero exterior, odd size, radius 0–31. One flat typed scratch of (2r+1)^k elements, allocated if omitted. Floating total order is specific to ChunkProcessing. |
+| `resize_into(src, out, *, mode="linear")` | 3D Float32, shape from destination. [Endpoint resize](operations/geometry.md), linear or nearest. |
+| `correlate_f32_into(src, weights, out)` | 3D Float32, finite odd 3D kernel in supplied order, zero exterior, no image scratch. Caller guarantees finite image values and representable sums. |
+| `gaussian_zyx_into(src, sigma, out, *, radius=None, scratch=None)` | 3D UInt16 or Float32, [reflected ZYX](operations/gaussian-3d.md). Sigma and explicit radius are scalars or ZYX triples. Finite nonnegative sigma, default radius floor(4σ+0.5). Exact zero skips that axis. Use flat typed scratch of H×W×max(0,active axes−1) elements, allocated if omitted. Coefficients are planned per call. |
+
+Images are native-endian, aligned, C-order plain ndarrays without dtype metadata or negative strides. Nonempty ZYX unless stated otherwise. Allow read-only sources. Return the exact supplied writable disjoint output of the same shape and dtype unless stated otherwise. Check scratch including its unused tail for overlap. Reject unsupported arrays and arguments with ValueError before writes. Do not copy, coerce or assemble arrays. Failures after starting execution propagate and invalidate output. Host dispatch, warnings, tiny-sigma conventions, classes and fallback stay in qim3d.
+
+The [C header](../crates/chunkprocessing-ffi/include/chunkprocessing.h) uses checked element counts. New full-volume calls take depth, height, width, source pointer and length. Extrema append destination and length. Resize appends output dimensions and interpolation (0 nearest, 1 linear). Correlation appends kernel dimensions, weights and length. Median appends radius and boundary (0 zero, 1 reflect). Gaussian appends three doubles and optional three UInt64 radii by pointer. Each ends with destination and length, followed for median and Gaussian by typed scratch and length. Empty Gaussian scratch uses null and zero.

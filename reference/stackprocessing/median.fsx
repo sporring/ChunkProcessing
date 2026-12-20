@@ -30,15 +30,22 @@ let compare (w,h,d,r) (sample:int -> 'T) (stage:SlimPipeline.Stage<Chunk<'T>,Chu
                        |> AsyncSeq.toArrayAsync |> Async.RunSynchronously
         try
             if expected.Length <> d then failwith "Wrong depth"
-            let struct(_,_,length) = Native.MedianRequirements(shape.Depth,0UL,uint32 r)
+            let struct(_,_,length) = Native.MedianRequirementsFor(shape,0UL,uint32 r)
             let scratch = Array.zeroCreate<'T> length
             for z in 0..d-1 do
-                let struct(first,count,_) = Native.MedianRequirements(shape.Depth,uint64 z,uint32 r)
+                let struct(first,count,_) = Native.MedianRequirementsFor(shape,uint64 z,uint32 r)
                 let planes = Array.init count (fun i ->
                     let k = int first + i
                     Plane(uint64 k,input[k].Bytes,input[k].ByteLength))
                 apply shape (uint64 z) planes (uint32 r) output scratch
-                if expected[z].Size <> size || (Chunk.span output).ToArray() <> (Chunk.span expected[z]).ToArray() then
+                let historical = (Chunk.span expected[z]).ToArray()
+                let wanted =
+                    if w=1 && h=1 && d=1 && r>0 then
+                        if historical <> [|Unchecked.defaultof<'T>|] then
+                            failwith "Recheck the original zero-extended singleton rule"
+                        [|sample 0|]
+                    else historical
+                if expected[z].Size <> size || (Chunk.span output).ToArray() <> wanted then
                     failwithf "Mismatch %A %dx%dx%d z=%d r=%d" typeof<'T> w h d z r
         finally Array.iter Chunk.decRef expected
         if input |> Array.exists (fun p -> p.RefCount.Value<>1) then failwith "Retained input"
@@ -62,4 +69,4 @@ for workers in [1;3] do
             (fun s z p radius dst work -> Native.MedianPlaneInto(s,z,ReadOnlySpan p,radius,Chunk.span dst,work.AsSpan()))
         compare dims (fun i -> float32 (i*31%53-26)/11.f) (StackProcessing.medianFloat32 r)
             (fun s z p radius dst work -> Native.MedianPlaneInto(s,z,ReadOnlySpan p,radius,Chunk.span dst,work.AsSpan()))
-    printfn "24 median comparisons passed with %d reference workers" workers
+    printfn "20 median comparisons and 4 singleton policy checks passed with %d reference workers" workers

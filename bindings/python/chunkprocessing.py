@@ -1,0 +1,69 @@
+"""Synchronous whole-array operations using the matching Rust shared library.
+
+Use disjoint writable destinations. Keep inputs immutable and do not resize
+or concurrently access writable storage during a call. No pixel data is copied
+across the binding. All functions return the supplied destination.
+"""
+
+import os
+from functools import lru_cache
+
+if __package__:
+    from . import _native
+else:
+    import _native
+
+__all__ = [
+    "correlate_f32_into",
+    "gaussian_zyx_into",
+    "maximum_u16_into",
+    "median_into",
+    "minimum_u16_into",
+    "resize_into",
+    "threshold_u16_into",
+]
+
+
+@lru_cache(maxsize=1)
+def _library():
+    lib = _native.load(os.environ.get("CHUNKPROCESSING_LIB"))
+    if lib is None:
+        raise RuntimeError("Set CHUNKPROCESSING_LIB to the matching native library")
+    return lib
+
+
+def threshold_u16_into(src, level, out):
+    """Write strict UInt16 > integer level into a Boolean array of rank 1–4."""
+    if out is None or _native.threshold(_library(), src, level, out) is NotImplemented:
+        raise ValueError("Invalid UInt16 threshold input or level")
+    return out
+
+
+def maximum_u16_into(src, out):
+    """Centered 3×3×3 reflected maximum."""
+    return _native.maximum_u16_into(_library(), src, out)
+
+
+def minimum_u16_into(src, out):
+    """Centered 3×3×3 reflected minimum."""
+    return _native.minimum_u16_into(_library(), src, out)
+
+
+def median_into(src, radius, out, *, mode="reflect", scratch=None):
+    """Odd median along nonsingleton axes, with reflect or zero exterior."""
+    return _native.median_into(_library(), src, radius, out, mode=mode, scratch=scratch)
+
+
+def resize_into(src, out, *, mode="linear"):
+    """Resize Float32 to out.shape using endpoint linear or nearest sampling."""
+    return _native.resize_into(_library(), src, out, mode=mode)
+
+
+def correlate_f32_into(src, weights, out):
+    """Apply finite Float32 weights in ZYX order with a zero exterior."""
+    return _native.correlate_f32_into(_library(), src, weights, out)
+
+
+def gaussian_zyx_into(src, sigma, out, *, radius=None, scratch=None):
+    """Reflected ZYX Gaussian. Pass scalar or ZYX sigma and optional radii."""
+    return _native.gaussian_zyx_into(_library(), src, sigma, out, radius=radius, scratch=scratch)

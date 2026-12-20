@@ -112,7 +112,7 @@ dotnet fsi --lib:"$managed" --lib:"$tests" --lib:"$asyncseq" \
   --reference:"$managed/ChunkProcessing.dll" --exec reference/stackprocessing/median.fsx
 ```
 
-On M1, all 48 comparisons against the original StackProcessing stages passed. They cover UInt8, UInt16, Int32 and finite Float32, six shape/radius cases and one or three reference workers. The probe passes active pooled bytes to the Rust wrapper, compares each output with the public stage, checks input preservation and verifies the reference count before returning each owner. The [separate benchmark](../benchmarks/MEDIAN.md) uses a bounded rolling ring.
+On M1, 40 direct comparisons and eight separate singleton policy checks passed. The original stage returns zero for a positive-radius one-voxel image. ChunkProcessing preserves that voxel. They cover UInt8, UInt16, Int32 and finite Float32, six shape/radius cases and one or three reference workers. The probe passes active pooled bytes to the Rust wrapper, checks each output against its specified behavior, checks input preservation and verifies the reference count before returning each owner. The [separate benchmark](../benchmarks/MEDIAN.md) uses a bounded rolling ring.
 
 ## qim3d
 
@@ -131,18 +131,16 @@ The NumPy reference run used Python 3.12.16, qim3d 1.7.0, NumPy 2.5.5, SciPy 1.1
 
 Keep one reviewed case per behavior. Record the new reference revision, the observed difference and the reason for accepting it in the same change. A new Rust result on its own is insufficient evidence to change a reference value.
 
-## Batched maximum integration check
+## Whole-volume integration check
 
-The experimental qim3d branch at `5eea56b` checks the old per-plane entry point in seven tests. The [proposed test update](qim3d/batched-maximum-tests.patch) changes those assertions to one dense call, checks both full-buffer addresses and lengths, counts pipeline calls and still injects a failure after writing the first output plane. Keep this update local until the consumer adopts batching. Use the qim3d filter test environment with CHUNKPROCESSING_LIB set to the matching [release build](../bindings/README.md#reproduce). The commands run the replacement test file alongside the rest of the original suite without writing to qim3d.
+Run the current filter suite directly against the [matching release build](../bindings/README.md#reproduce) in a qim3d test environment. The client owns its public dispatch and fallback. The separate SciPy oracle exercises whole-array functions independently of that dispatch.
 
 ```sh
 suite=$(mktemp -d)
-cp ../qim3d/tests/filters/test_chunkprocessing_native.py "$suite/"
-patch -d "$suite" -p3 < reference/qim3d/batched-maximum-tests.patch
 PYTHONPATH="$PWD:$PWD/../qim3d:$PYTHONPATH" QIM3D_TEST_NATIVE=1 QIM3D_BACKEND=auto \
   python -B -m pytest -p no:cacheprovider --confcutdir=../qim3d/tests/filters \
-  --basetemp="$suite/tmp" --import-mode=importlib -q ../qim3d/tests/filters \
-  --ignore=../qim3d/tests/filters/test_chunkprocessing_native.py "$suite/test_chunkprocessing_native.py"
+  --basetemp="$suite/tmp" --import-mode=importlib -q ../qim3d/tests/filters
+python -B reference/qim3d/maximum_batch.py
 ```
 
-For the independent SciPy and native StackProcessing UInt16 comparisons see [reproduction commands](../benchmarks/BATCH.md#reproduce).
+The [SciPy driver](qim3d/maximum_batch.py) checks 150 whole-volume maximum and minimum pairs, 24 Gaussian cases with full and partial axis selection, 36 reflected or zero-padded medians, and 12 endpoint resizes, including planes, lines and single voxels.
