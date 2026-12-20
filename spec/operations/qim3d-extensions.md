@@ -63,6 +63,10 @@ positions and infinity signs separately. Keep the existing optimized
 
 ## Non-flat grayscale morphology
 
+The following describes the existing default `arithmetic="typed"`.
+[Widened integer morphology](wide-morphology.md) adds an explicit
+`arithmetic="wide"` profile with one final saturating store.
+
 `grey_plan(kind, dtype, ..., structure=heights)` supports erosion,
 dilation, opening, closing and both top hats on YX and ZYX numeric
 images. Heights are a nonempty finite real array, optionally with a
@@ -81,8 +85,9 @@ typed elements for a row cache. Plan and cache metadata use O(votes)
 storage. Compare exact integers and the floating budgets
 above. Keep Boolean morphology flat.
 
-For SciPy dispatch, exclude UInt32 structured morphology and integral
-votes that may exceed the storage range in either pass. In SciPy 1.18.1
+The current qim3d adapter keeps UInt32 structured morphology and
+potentially overflowing votes on its existing SciPy path. This is a
+dispatch decision pending adoption of the widened profile. In SciPy 1.18.1
 on macOS arm64, erosion of UInt8 [0,1,2] by [0,4,0] gives [0,0,1]
 where the signed minimum followed by a wrapping store gives [252,253,254].
 Even erosion of constant UInt32 100 by [0,0,4] gives 100 at the center
@@ -142,7 +147,8 @@ SciPy and the [optional comparison](../../reference/qim3d/extensions.py)
 against SciPy 1.18.1. The [exterior fixture](../../tests/fixtures/exterior-weights.json)
 records the seed-42 case reported in qim3d's handover. The polynomial
 recurrence, spline inversion and basis evaluation are independent Rust
-implementations. The comparison uses SciPy only as an oracle.
+implementations. Use the [independent acceptance criteria](../numerics.md#acceptance-evidence)
+to resolve differences with SciPy.
 
 For [host dispatch](../../benchmarks/QIM3D_EXTENSIONS.md), retain fallback
 for nonfinite inputs, particularly rank operations, negative zero in rank

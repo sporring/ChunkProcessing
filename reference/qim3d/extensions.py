@@ -110,7 +110,19 @@ def check():
         f = np.array([[0, 4, 0]])
         out = cp.grey_plan("erosion", dtype, structure=f).apply_into(a, np.empty_like(a))
         equal(out, (a.astype(np.int64) - 4).astype(dtype))
-        equal(ndi.grey_erosion(a, structure=f), a[:, [0, 0, 1]])
+        wide = cp.grey_plan("erosion", dtype, structure=f, arithmetic="wide")
+        equal(wide.apply_into(a, np.empty_like(a)), np.full_like(a, base))
+        observed = ndi.grey_erosion(a, structure=f)
+        historical = a[:, [0, 0, 1]]
+        print(
+            dtype,
+            "erosion at the lower limit, SciPy",
+            observed.tolist(),
+            "pinned result",
+            historical.tolist(),
+            "saturated minimum",
+            base,
+        )
     large = np.full((1, 3), 100, np.uint32)
     f = np.array([[0, 0, 4]])
     equal(

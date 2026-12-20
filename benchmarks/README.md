@@ -127,3 +127,6 @@ public 7³ comparison, the larger size sweep, integer Sobel, shared
 smoothing accuracy and tensor memory measurements.
 
 See the [qim3d extension measurements](QIM3D_EXTENSIONS.md) for whole-array shear, Gaussian derivatives, structured morphology, cubic interpolation and floating eligibility checks.
+
+The [widened morphology benchmark](WIDE_MORPHOLOGY.md) compares both
+integer arithmetic profiles and reports the row-cache bytes separately.

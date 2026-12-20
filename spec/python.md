@@ -34,5 +34,7 @@ The [whole-array extensions](operations/qim3d-extensions.md) describe
 `shear_plan`, `float_bounds`, `gaussian_derivative_into`, `grey_plan(...,
 structure=...)` and spline sampling with `prefilter=True`. A spline
 plan's `workspace()` counts doubles. A grayscale plan's
-`workspace(shape)` counts image-typed elements. The private qim3d
+`workspace(shape)` counts elements of `plan.workspace_dtype`.
+The default uses the image type. [Wide integer morphology](operations/wide-morphology.md)
+uses Int64. Use `plan.workspace_bytes(shape)` for the caller cache size. The private qim3d
 adapter takes the matched library handle first.

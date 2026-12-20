@@ -1213,6 +1213,25 @@ int32_t cp_v1_structured_volume_u32(uint64_t d, uint64_t h, uint64_t w, const ui
 int32_t cp_v1_structured_volume_i32(uint64_t d, uint64_t h, uint64_t w, const int32_t *src, uint64_t n,
     uint8_t op, const int32_t *offsets, uint64_t count, const double *heights, uint64_t len, uint8_t mode,
     double cval, int32_t *dst, uint64_t m, int32_t *work, uint64_t s);
+/* Wide integer morphology. Counts are elements, including the Int64 row cache. */
+int32_t cp_v1_structured_wide_volume_u8(uint64_t d, uint64_t h, uint64_t w, const uint8_t *src, uint64_t n,
+    uint8_t op, const int32_t *offsets, uint64_t count, const int64_t *heights, uint64_t len, uint8_t mode,
+    double cval, uint8_t *dst, uint64_t m, int64_t *work, uint64_t s);
+int32_t cp_v1_structured_wide_volume_i8(uint64_t d, uint64_t h, uint64_t w, const int8_t *src, uint64_t n,
+    uint8_t op, const int32_t *offsets, uint64_t count, const int64_t *heights, uint64_t len, uint8_t mode,
+    double cval, int8_t *dst, uint64_t m, int64_t *work, uint64_t s);
+int32_t cp_v1_structured_wide_volume_u16(uint64_t d, uint64_t h, uint64_t w, const uint16_t *src, uint64_t n,
+    uint8_t op, const int32_t *offsets, uint64_t count, const int64_t *heights, uint64_t len, uint8_t mode,
+    double cval, uint16_t *dst, uint64_t m, int64_t *work, uint64_t s);
+int32_t cp_v1_structured_wide_volume_i16(uint64_t d, uint64_t h, uint64_t w, const int16_t *src, uint64_t n,
+    uint8_t op, const int32_t *offsets, uint64_t count, const int64_t *heights, uint64_t len, uint8_t mode,
+    double cval, int16_t *dst, uint64_t m, int64_t *work, uint64_t s);
+int32_t cp_v1_structured_wide_volume_u32(uint64_t d, uint64_t h, uint64_t w, const uint32_t *src, uint64_t n,
+    uint8_t op, const int32_t *offsets, uint64_t count, const int64_t *heights, uint64_t len, uint8_t mode,
+    double cval, uint32_t *dst, uint64_t m, int64_t *work, uint64_t s);
+int32_t cp_v1_structured_wide_volume_i32(uint64_t d, uint64_t h, uint64_t w, const int32_t *src, uint64_t n,
+    uint8_t op, const int32_t *offsets, uint64_t count, const int64_t *heights, uint64_t len, uint8_t mode,
+    double cval, int32_t *dst, uint64_t m, int64_t *work, uint64_t s);
 int32_t cp_v1_structured_volume_f32(uint64_t d, uint64_t h, uint64_t w, const float *src, uint64_t n,
     uint8_t op, const int32_t *offsets, uint64_t count, const double *heights, uint64_t len, uint8_t mode,
     double cval, float *dst, uint64_t m, float *work, uint64_t s);

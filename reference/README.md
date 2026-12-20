@@ -2,6 +2,13 @@
 
 Run these checks explicitly from the ChunkProcessing root when refreshing evidence. Normal `cargo test --workspace --locked` runs without either client. The numerical drivers use [shared fixtures](../tests/fixtures/) and small inline probes and fail on disagreement. They never update the expected results or collect timing baselines.
 
+Apply the [numerical acceptance criteria](../spec/numerics.md#acceptance-evidence).
+For example, the [integer morphology suite](../bindings/python/test_wide_morphology.py)
+computes votes and differences with Python integers. The [optional
+SciPy comparison](qim3d/extensions.py) records observed lower-limit
+erosion results alongside the pinned observations. It verifies the
+typed and widened native results independently of those observations.
+
 ## StackProcessing
 
 For the current host (tested at [37b8a8a7](https://github.com/sporring/stackProcessing/tree/37b8a8a7)), follow the [Release build instructions](../bindings/README.md#reproduce) through the host checks. The threshold driver loads the compiled host and matching wrapper. To repeat it with the same build, run

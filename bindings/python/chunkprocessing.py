@@ -162,8 +162,9 @@ def grey_plan(
     size=None,
     axes=None,
     structure=None,
+    arithmetic="typed",
 ):
-    """Plan a minimum, maximum, erosion, dilation, opening, closing or top hat."""
+    """Plan grayscale filtering. Wide non-flat integer morphology saturates only the result."""
     return _native.grey_plan(
         _library(),
         kind,
@@ -175,6 +176,7 @@ def grey_plan(
         size=size,
         axes=axes,
         structure=structure,
+        arithmetic=arithmetic,
     )
 
 

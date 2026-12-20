@@ -23,4 +23,10 @@ Specify how the caller obtains the required support. List the input and destinat
 
 ## Evidence
 
-Link the reference drivers and independent expectations. Include a small hand-computable case, a boundary case and a rejected input. Compare at least two partitionings, including a partial final block. Vary input splits, output splits and call granularity independently where supported. Check the singleton fast path, borrowed addresses, destination guards and workspace bound. Record unsupported cases that still use the client implementation.
+Follow the [acceptance criteria](../numerics.md#acceptance-evidence).
+Give the independent calculation and the expected value before and after
+conversion. Link the optional comparison drivers. For each intentional
+difference record the reference version, platform, observed value,
+mathematical justification and consumer impact.
+
+Include a small hand-computable case, a boundary case and a rejected input. Compare at least two partitionings, including a partial final block. Vary input splits, output splits and call granularity independently where supported. Check the singleton fast path, borrowed addresses, destination guards and workspace bound. Record unsupported cases that still use the client implementation.

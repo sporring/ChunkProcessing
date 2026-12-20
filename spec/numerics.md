@@ -2,6 +2,29 @@
 
 This is the ChunkProcessing contract for Windows, Linux and macOS. Target verification is separate. Initial evidence comes from Apple M1 and the local StackProcessing lowlevel release, with source at b6fcde8d plus the consumer's working edits. The [operation index](README.md) specifies [reflected Gaussian](operations/gaussian-3d.md) and [median total order](operations/median.md). Preserve the specified precision, reduction order, borders and conversion points across storage partitions, optimization levels and processors. Do not select different arithmetic by CPU. Use ordinary IEEE binary32 and binary64, gradual underflow and round-to-nearest ties-to-even. Modified host rounding or flush-to-zero modes are outside this contract.
 
+## Acceptance evidence
+
+1. State the operation, support, coordinate convention, precision,
+   intermediate rounding, final conversion and exceptional-value policy.
+   Distinguish the exact mathematical value from the value representable
+   in the requested destination.
+2. Establish independent expectations first. Use hand calculations and
+   direct enumeration with arbitrary-precision integers where practical.
+   For floating work use analytic identities or a higher-precision
+   formulation that does not repeat the production algorithm. Set error
+   budgets before implementation. Separate rounding near a tie from
+   errors in support, coordinates or boundaries.
+3. Run deterministic cases without SciPy on Windows, Linux and macOS.
+   Compare exact integers and specified bit patterns, including signed
+   zeros where significant. Check NaN classification and infinity signs
+   separately. Compare supported equivalent paths, partitions, vector
+   tails and optimization levels under the same rounding contract.
+4. Use SciPy as a reference implementation. A disagreement prompts
+   investigation. Record a minimal reproducer, version and platform,
+   independent expectation, observed result and explanation. Keep known
+   differences visible even when a later reference release changes.
+   Preserve existing consumer profiles until adoption is explicit.
+
 ## Fixed and axis plane calls
 
 Apply finite binary32 coefficients as supplied, X fastest, in Z then Y then X order. Omit taps beyond physical edges without renormalization. Start each output at +0. Convert each source sample directly to binary32 before multiplication. A one-tap identity maps Int32 16777217 to 16777216. Keep the running sum in binary32.

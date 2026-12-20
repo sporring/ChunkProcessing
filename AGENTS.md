@@ -25,6 +25,12 @@ Read [README.md](README.md) and [DESIGN.md](DESIGN.md) first. The design is a pr
 
 ## Development and verification
 
+Follow the [numerical acceptance criteria](spec/numerics.md#acceptance-evidence).
+Use independent mathematical expectations for new behavior. Keep SciPy
+comparisons as separate compatibility evidence. Document and justify
+differences with a reproducer and check reproducibility across targets.
+Keep current consumer dispatch unchanged until the consumer adopts a change.
+
 Check [scalar type coverage](spec/scalar-types.md) in Rust and each binding. Specify coefficient, accumulator, result and scratch types, overflow and NaN rules. Give a numerical or performance reason for exclusions.
 
 1. Specify the operation first using [the template](spec/operations/TEMPLATE.md). Record the client entry points and pins, ranks (initial target 1–4), axes, dtypes, defaults, errors, rounding, boundaries, mutation, layout, scratch and ownership. Specify the exact Rust functions and relevant adapter calls, including a short common example. Add a small failing case before the implementation. Investigate implementation errors first. Change a test only after demonstrating its error. Preserve challenging cases. Revisit the specification last, checking both clients and documenting the evidence for any correction.

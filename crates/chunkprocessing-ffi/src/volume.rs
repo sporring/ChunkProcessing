@@ -49,13 +49,13 @@ unsafe fn volumes<T: Copy>(
     }
 }
 
-unsafe fn arrays<T, U>(
+unsafe fn arrays<T, U, W>(
     dims: [u64; 3],
     (src, len): Source<T>,
     output: [u64; 3],
     (dst, dst_len): Span<U>,
-    (work, work_len): Span<T>,
-    apply: impl FnOnce(&[T], &mut [U], &mut [T]) -> Result<(), chunkprocessing::ImageError>,
+    (work, work_len): Span<W>,
+    apply: impl FnOnce(&[T], &mut [U], &mut [W]) -> Result<(), chunkprocessing::ImageError>,
 ) -> Result<(), i32> {
     let (n, m, s) = (size(len)?, size(dst_len)?, size(work_len)?);
     if n != elements(dims)? || m != elements(output)? {

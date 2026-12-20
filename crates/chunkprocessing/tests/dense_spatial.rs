@@ -266,3 +266,67 @@ fn derivative_and_structured_votes() {
         .unwrap();
     assert_eq!(tmp, [252, 253, 254]);
 }
+
+#[test]
+fn widened_integer_morphology_saturates_only_after_all_passes() {
+    use chunkprocessing::array_filters::{Mode, Neighborhood, Operation::*};
+    let fixture: serde_json::Value =
+        serde_json::from_str(include_str!("../../../tests/fixtures/wide-morphology.json")).unwrap();
+    let offsets = [[0, 0, -1], [0, 0, 0], [0, 0, 1]];
+    let shape = [1, 1, 3];
+    let opening = [
+        (Minimum, "erosion"),
+        (Opening, "opening"),
+        (WhiteTophat, "white_tophat"),
+    ];
+    let closing = [
+        (Dilation, "dilation"),
+        (Closing, "closing"),
+        (BlackTophat, "black_tophat"),
+    ];
+    macro_rules! example {
+        ($i:expr, $t:ty, $cases:expr) => {{
+            let c = &fixture[$i];
+            let src: [$t; 3] = serde_json::from_value(c["samples"].clone()).unwrap();
+            let heights: [i64; 3] = serde_json::from_value(c["heights"].clone()).unwrap();
+            for (operation, name) in $cases {
+                let filter = Neighborhood {
+                    operation,
+                    offsets: &offsets,
+                    mode: Mode::Reflect,
+                    cval: 0,
+                };
+                let mut work = [-11i64; 4];
+                let mut dst = [17; 3];
+                let want: [$t; 3] = serde_json::from_value(c[name].clone()).unwrap();
+                let n = filter.structured_workspace(shape).unwrap();
+                if n > 0 {
+                    assert_eq!(
+                        filter.structured_wide_into(
+                            shape,
+                            &src,
+                            &mut dst,
+                            &mut work[..n - 1],
+                            &heights
+                        ),
+                        Err(ImageError::Workspace)
+                    );
+                }
+                let invalid = [0, i64::MIN, 0];
+                assert_eq!(
+                    filter.structured_wide_into(shape, &src, &mut dst, &mut work, &invalid),
+                    Err(ImageError::Kernel)
+                );
+                assert_eq!(dst, [17; 3]);
+                filter
+                    .structured_wide_into(shape, &src, &mut dst, &mut work, &heights)
+                    .unwrap();
+                assert_eq!(dst, want);
+                assert_eq!(work[n], -11);
+            }
+        }};
+    }
+    example!(0, u32, opening);
+    example!(1, u8, opening);
+    example!(2, i8, closing);
+}

@@ -4,6 +4,11 @@
 
 > An algorithm operates on a logical image region independently of its physical partitioning. The caller determines storage, lifetime, scheduling and execution granularity. ChunkProcessing determines numerical computation and required input support.
 
+We define [numerical correctness](spec/numerics.md#acceptance-evidence) from
+the mathematical operation and its explicit storage and rounding rules.
+Test new behavior against independent calculations. Use SciPy to measure
+compatibility and document justified differences.
+
 [Choose defaults for speed and bounded memory](DESIGN.md#choose-defaults-for-speed-and-bounded-memory). Borrow real neighbors across chunk boundaries and handle physical edges without assembling padded images. Keep explicit choices and consumer defaults in their adapters.
 
 The [design](DESIGN.md) describes the intended library. The [Rust window API](spec/windows.md) borrows dense images, ordered slabs or a local grid of subvolumes. The [fixed and axis convolution kernels](spec/numerics.md) write UInt8, Int8, UInt16, Int16, Int32 or Float32 directly into a caller-owned XY plane. The .NET wrapper accepts any feasible odd support and uses caller workspace for more than 64 input planes. The [binary erosion and dilation](spec/operations/binary-morphology.md) prototype borrows UInt8 planes. The [StackProcessing integration branch](docs/BINDING_REVIEW.md) now requires ChunkProcessing for migrated kernels. qim3d controls its own backend selection.
@@ -25,6 +30,9 @@ The [qim3d extensions](spec/operations/qim3d-extensions.md) add direct
 mixed Gaussian derivatives, non-flat grayscale morphology and a
 floating-point eligibility scan. See the [timings and dispatch limits](benchmarks/QIM3D_EXTENSIONS.md)
 before enabling these operations in a consumer.
+[Widened integer morphology](spec/operations/wide-morphology.md) is available
+with `grey_plan(..., structure=h, arithmetic="wide")`. It keeps signed
+intermediates through both passes and saturates only the final result.
 
 Python also exposes [dense derivative and rectangle kernels](spec/operations/array-analysis.md).
 Large rectangular extrema and grayscale morphology use line scratch.

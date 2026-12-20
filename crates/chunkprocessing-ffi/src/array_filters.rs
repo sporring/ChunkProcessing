@@ -193,7 +193,7 @@ macro_rules! sobel {
                         (src, n),
                         [d, h, w],
                         (dst, m),
-                        (std::ptr::null_mut(), 0),
+                        (std::ptr::null_mut::<$t>(), 0),
                         |a, b, _| local::$func(dims, rank as usize, a, b),
                     )
                 }
@@ -486,6 +486,12 @@ macro_rules! derivative {
 
 macro_rules! structured {
     ($name:ident,$t:ty) => {
+        structured!($name, $t, f64, $t, structured_into);
+    };
+    (wide $name:ident, $t:ty) => {
+        structured!($name, $t, i64, i64, structured_wide_into);
+    };
+    ($name:ident,$t:ty,$height:ty,$cache:ty,$apply:ident) => {
         /// # Safety
         /// Immutable input, offset triples and heights. Exclusive output and work.
         #[no_mangle]
@@ -498,13 +504,13 @@ macro_rules! structured {
             op: u8,
             offsets: *const i32,
             count: u64,
-            heights: *const f64,
+            heights: *const $height,
             len: u64,
             mode: u8,
             cval: f64,
             dst: *mut $t,
             m: u64,
-            work: *mut $t,
+            work: *mut $cache,
             s: u64,
         ) -> i32 {
             status(|| {
@@ -538,7 +544,7 @@ macro_rules! structured {
                         [d, h, w],
                         (dst, m),
                         (work, s),
-                        |a, b, tmp| filter.structured_into(dims, a, b, tmp, heights),
+                        |a, b, tmp| filter.$apply(dims, a, b, tmp, heights),
                     )
                 }
             })
@@ -555,3 +561,9 @@ structured!(cp_v1_structured_volume_f32, f32);
 derivative!(cp_v1_derivative_volume_f32, f32);
 structured!(cp_v1_structured_volume_f64, f64);
 derivative!(cp_v1_derivative_volume_f64, f64);
+structured!(wide cp_v1_structured_wide_volume_u8, u8);
+structured!(wide cp_v1_structured_wide_volume_i8, i8);
+structured!(wide cp_v1_structured_wide_volume_u16, u16);
+structured!(wide cp_v1_structured_wide_volume_i16, i16);
+structured!(wide cp_v1_structured_wide_volume_u32, u32);
+structured!(wide cp_v1_structured_wide_volume_i32, i32);

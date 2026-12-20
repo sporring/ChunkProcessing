@@ -65,6 +65,18 @@ For example, a 3 × 3 × 3 spatial maximum on `[t, z, y, x]` has radius `[0, 1, 
 
 ## Compatibility
 
+### Numerical decisions
+
+For new operations, specify the mathematics and conversion points before
+choosing an implementation. Follow the [acceptance criteria](spec/numerics.md#acceptance-evidence).
+Keep public parameters, axis order, boundaries, dtype, ownership and
+failure behavior explicit. Compare SciPy and other libraries separately.
+A traversal-dependent or platform-specific result needs investigation
+before it becomes a requirement. A change to an existing result needs
+a fixture, a documented reason and an explicit adoption decision in
+the affected consumer. Installing a backend should never silently
+select a different overflow or missing-data policy.
+
 ### The qim3d user contract
 
 Keep the existing `qim3d` package and its public Python functions. Integrate the native extension through a private adapter inside qim3d. A user who installs or upgrades qim3d should be able to keep this code verbatim.

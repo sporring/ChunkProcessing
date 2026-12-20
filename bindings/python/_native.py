@@ -88,6 +88,10 @@ def _load(path):
             signatures["structured_volume_" + kind] = (
                 image + [flag, p, u, p, u] + border + dst + dst
             )
+            if dtype.kind in "iu":
+                signatures["structured_wide_volume_" + kind] = signatures[
+                    "structured_volume_" + kind
+                ]
             signatures["sobel_volume_" + kind] = image + [flag] + dst
             signatures["gaussian_mode_volume_" + kind] = image + [p, p] + border + dst + dst
             signatures[_threshold_name(kind)] = [
@@ -311,13 +315,15 @@ def resize_into(lib, src, out, *, mode="linear"):
     return out
 
 
-def _workspace(src, scratch, length):
+def _workspace(src, scratch, length, *, dtype=None):
+    if dtype is None:
+        dtype = src.dtype
     if scratch is None:
         if not length:
             return None
-        return np.empty(length, dtype=src.dtype)
+        return np.empty(length, dtype=dtype)
     if (
-        not _dense(scratch, src.dtype)
+        not _dense(scratch, dtype)
         or not scratch.flags.writeable
         or scratch.ndim != 1
         or scratch.size < length
@@ -578,7 +584,20 @@ def _expand(value, axes, rank, default):
 
 
 class _Neighborhood:
-    def __init__(self, lib, op, dtype, size, footprint, origin, mode, cval, axes, structure=None):
+    def __init__(
+        self,
+        lib,
+        op,
+        dtype,
+        size,
+        footprint,
+        origin,
+        mode,
+        cval,
+        axes,
+        structure=None,
+        arithmetic="typed",
+    ):
         self._lib = lib
         self._op = op
         if dtype is None:
@@ -592,6 +611,11 @@ class _Neighborhood:
         if self.dtype.kind == "b" and op in (6, 7):
             raise ValueError("Boolean subtraction is not supported")
         self._border = _boundary(mode, cval, self.dtype)
+        if type(arithmetic) is not str or arithmetic not in ("typed", "wide"):
+            raise ValueError("Invalid morphology arithmetic")
+        self._wide = arithmetic == "wide"
+        if self._wide and (structure is None or self.dtype.kind not in "iu"):
+            raise ValueError("Wide arithmetic requires integer images and a structure")
         self._heights = None
         if structure is not None:
             if (
@@ -621,12 +645,25 @@ class _Neighborhood:
             if structure is not None:
                 if structure.shape != size:
                     raise ValueError("Structure and footprint shapes differ")
-                heights = np.asarray(structure[footprint], dtype=np.float64)
-                if not np.isfinite(heights).all() or (
-                    self.dtype.kind != "f"
-                    and (np.any(np.abs(heights) > 2**32) or np.any(heights != np.trunc(heights)))
-                ):
-                    raise ValueError("Unsupported heights for this image type")
+                active = structure[footprint]
+                if self._wide:
+                    if (
+                        not active.size
+                        or (active.dtype.kind == "f" and np.any(active != np.trunc(active)))
+                        or int(active.min()) < -(2**32)
+                        or int(active.max()) > 2**32
+                    ):
+                        raise ValueError("Expected integral heights of magnitude at most 2**32")
+                    heights = active.astype(np.int64, copy=False)
+                else:
+                    heights = np.asarray(active, dtype=np.float64)
+                    if not np.isfinite(heights).all() or (
+                        self.dtype.kind != "f"
+                        and (
+                            np.any(np.abs(heights) > 2**32) or np.any(heights != np.trunc(heights))
+                        )
+                    ):
+                        raise ValueError("Unsupported heights for this image type")
                 heights.flags.writeable = False
                 self._heights = heights
         if axes is not None:
@@ -719,6 +756,13 @@ class _Neighborhood:
         self._cache[rank] = info
         return info
 
+    @property
+    def workspace_dtype(self):
+        return np.dtype(np.int64) if self._wide else self.dtype
+
+    def workspace_bytes(self, shape):
+        return self.workspace(shape) * self.workspace_dtype.itemsize
+
     def workspace(self, shape):
         shape = _integers(shape)
         if (
@@ -735,14 +779,17 @@ class _Neighborhood:
         if self._op == 0:
             return count
         if planes >= shape[0] or (self._heights is not None and planes):
-            return min(count, max(1, math.prod(shape[:-1]) - 1)) * shape[-1]
+            length = min(count, max(1, math.prod(shape[:-1]) - 1)) * shape[-1]
+            if length > np.iinfo(np.intp).max // self.workspace_dtype.itemsize:
+                raise ValueError("Row cache exceeds addressable size")
+            return length
         return planes * math.prod(shape[1:])
 
     def apply_into(self, src, out, work=None):
         shape = _spatial(src, out, self.dtype)
         length = self.workspace(src.shape)
         fast, offsets, count, _ = self._cache[src.ndim]
-        scratch = _workspace(src, work, length)
+        scratch = _workspace(src, work, length, dtype=self.workspace_dtype)
         if fast is not None:
             a, b = (src, out) if src.ndim == 3 else (src[None], out[None])
             if fast is median_into:
@@ -758,7 +805,7 @@ class _Neighborhood:
             shape = (src.shape[0], 1, src.shape[1])
         op = "rectangle" if count is None else "neighborhood"
         if self._heights is not None:
-            op = "structured"
+            op = "structured_wide" if self._wide else "structured"
         fn = getattr(self._lib, f"cp_v1_{op}_volume_" + _TYPES[self.dtype])
         _check(
             fn(
@@ -796,6 +843,7 @@ def grey_plan(
     size=None,
     axes=None,
     structure=None,
+    arithmetic="typed",
 ):
     if structure is not None and kind in ("minimum", "maximum"):
         raise ValueError("Use erosion or dilation with structure")
@@ -804,7 +852,17 @@ def grey_plan(
     if kind not in _OPERATIONS[1:]:
         raise ValueError("Unknown grayscale operation")
     return _Neighborhood(
-        lib, _OPERATIONS.index(kind), dtype, size, footprint, origin, mode, cval, axes, structure
+        lib,
+        _OPERATIONS.index(kind),
+        dtype,
+        size,
+        footprint,
+        origin,
+        mode,
+        cval,
+        axes,
+        structure,
+        arithmetic,
     )
 
 

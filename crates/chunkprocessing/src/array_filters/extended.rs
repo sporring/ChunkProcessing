@@ -145,6 +145,75 @@ pub fn gaussian_derivative_into<T: AnalysisSample>(
     Ok(())
 }
 
+// Arithmetic differs at the cache and final store. Keep support, physical
+// edge handling, row reuse and the order of the two passes identical.
+trait Votes<T>: Copy {
+    type Cache: Copy + Into<Self>;
+    fn initial(dilate: bool) -> Self;
+    fn combine(self, sample: Self, height: Self, dilate: bool) -> Self;
+    fn cache(self) -> Self::Cache;
+    fn finish(self, original: T, operation: Operation) -> T;
+}
+
+impl<T: GreySample> Votes<T> for f64 {
+    type Cache = T;
+    fn initial(dilate: bool) -> Self {
+        if dilate {
+            f64::NEG_INFINITY
+        } else {
+            f64::INFINITY
+        }
+    }
+    fn combine(self, sample: Self, height: Self, dilate: bool) -> Self {
+        if dilate {
+            self.max(sample + height)
+        } else {
+            self.min(sample - height)
+        }
+    }
+    fn cache(self) -> T {
+        T::structured_store(self)
+    }
+    fn finish(self, original: T, operation: Operation) -> T {
+        let v = T::structured_store(self);
+        match operation {
+            WhiteTophat => original.difference(v),
+            BlackTophat => v.difference(original),
+            _ => v,
+        }
+    }
+}
+
+impl<T: GreySample + Into<i64> + TryFrom<i64>> Votes<T> for i64 {
+    type Cache = i64;
+    fn initial(dilate: bool) -> Self {
+        if dilate {
+            i64::MIN
+        } else {
+            i64::MAX
+        }
+    }
+    fn combine(self, sample: Self, height: Self, dilate: bool) -> Self {
+        if dilate {
+            self.max(sample + height)
+        } else {
+            self.min(sample - height)
+        }
+    }
+    fn cache(self) -> i64 {
+        self
+    }
+    fn finish(self, original: T, operation: Operation) -> T {
+        let x: i64 = original.into();
+        let value = match operation {
+            WhiteTophat => x - self,
+            BlackTophat => self - x,
+            _ => self,
+        };
+        T::try_from(value).unwrap_or(if value < 0 { T::LOW } else { T::HIGH })
+    }
+}
+
 impl<T: GreySample> Neighborhood<'_, T> {
     /// Number of typed scratch elements for non-flat morphology.
     pub fn structured_workspace(&self, shape: [usize; 3]) -> Result<usize> {
@@ -169,11 +238,89 @@ impl<T: GreySample> Neighborhood<'_, T> {
         work: &mut [T],
         heights: &[f64],
     ) -> Result<()> {
+        if heights.iter().any(|&v| !T::valid_height(v)) {
+            return Err(ImageError::Kernel);
+        }
+        self.structured_passes(shape, src, dst, work, heights)
+    }
+
+    /// Keep exact signed votes through both passes and any top-hat difference.
+    pub fn structured_wide_into(
+        &self,
+        shape: [usize; 3],
+        src: &[T],
+        dst: &mut [T],
+        work: &mut [i64],
+        heights: &[i64],
+    ) -> Result<()>
+    where
+        T: Into<i64> + TryFrom<i64>,
+    {
+        // With <=32-bit pixels the largest expression uses at most two
+        // samples and two heights, bounded in magnitude by 2^34.
+        if heights.iter().any(|v| v.unsigned_abs() > 1 << 32) {
+            return Err(ImageError::Kernel);
+        }
+        self.structured_passes(shape, src, dst, work, heights)
+    }
+
+    // CPU tuning: contiguous X spans keep the boundary and height
+    // resolution outside the common inner loop, even for sparse supports.
+    fn vote<A: Votes<T>, V: Copy + Into<A>>(
+        &self,
+        best: &mut [A],
+        input: Option<&[V]>,
+        x: usize,
+        dx: i64,
+        height: A,
+        dilate: bool,
+    ) where
+        T: Into<A>,
+    {
+        let combine = |v: &mut A, s: V| {
+            *v = A::combine(*v, s.into(), height, dilate);
+        };
+        let Some(row) = input else {
+            for v in best {
+                *v = A::combine(*v, self.cval.into(), height, dilate);
+            }
+            return;
+        };
+        let w = row.len();
+        let start = x as i64 + dx;
+        let left = (-start).clamp(0, best.len() as i64) as usize;
+        let right = (w as i64 - start).clamp(0, best.len() as i64) as usize;
+        if right > left {
+            let from = (start + left as i64) as usize;
+            for (v, &s) in best[left..right].iter_mut().zip(&row[from..]) {
+                combine(v, s);
+            }
+        }
+        for i in (0..left).chain(right..best.len()) {
+            let value = self
+                .mode
+                .shift(x + i, dx, w)
+                .map_or_else(|| self.cval.into(), |q| row[q].into());
+            best[i] = A::combine(best[i], value, height, dilate);
+        }
+    }
+
+    fn structured_passes<A: Votes<T>>(
+        &self,
+        shape: [usize; 3],
+        src: &[T],
+        dst: &mut [T],
+        work: &mut [A::Cache],
+        heights: &[A],
+    ) -> Result<()>
+    where
+        T: Into<A>,
+    {
         let n = elements(shape)?;
         if src.len() != n || dst.len() != n {
             return Err(ImageError::Buffer);
         }
-        if heights.len() != self.offsets.len() || heights.iter().any(|&v| !T::valid_height(v)) {
+        if heights.len() != self.offsets.len() {
             return Err(ImageError::Kernel);
         }
         let work = work
@@ -187,74 +334,24 @@ impl<T: GreySample> Neighborhood<'_, T> {
             let y = self.mode.shift(row % h, sign * i64::from(dy), h);
             (z.zip(y), sign * i64::from(dx))
         };
-        // CPU tuning: contiguous X spans keep the boundary and height
-        // resolution outside the common inner loop, even for sparse supports.
-        let vote = |best: &mut [f64],
-                    input: Option<&[T]>,
-                    x: usize,
-                    dx: i64,
-                    height: f64,
-                    dilate: bool| {
-            let combine = |v: &mut f64, s: T| {
-                *v = if dilate {
-                    v.max(s.into() + height)
-                } else {
-                    v.min(s.into() - height)
-                };
-            };
-            let Some(row) = input else {
-                for v in best {
-                    combine(v, self.cval);
-                }
-                return;
-            };
-            let start = x as i64 + dx;
-            let left = (-start).clamp(0, best.len() as i64) as usize;
-            let right = (w as i64 - start).clamp(0, best.len() as i64) as usize;
-            if right > left {
-                let from = (start + left as i64) as usize;
-                for (v, &s) in best[left..right].iter_mut().zip(&row[from..]) {
-                    combine(v, s);
-                }
-            }
-            for i in (0..left).chain(right..best.len()) {
-                combine(
-                    &mut best[i],
-                    self.mode.shift(x + i, dx, w).map_or(self.cval, |q| row[q]),
-                );
-            }
-        };
         const BLOCK: usize = 64;
-        let initial = |dilate| {
-            [if dilate {
-                f64::NEG_INFINITY
-            } else {
-                f64::INFINITY
-            }; BLOCK]
-        };
-        let first = |row: usize, out: &mut [T]| {
-            for (b, chunk) in out.chunks_mut(BLOCK).enumerate() {
-                let mut best = initial(!opening);
-                for (&offset, &height) in self.offsets.iter().zip(heights) {
-                    let (zy, dx) = location(row, offset, !opening);
-                    let input = zy.map(|(z, y)| &src[(z * h + y) * w..(z * h + y + 1) * w]);
-                    vote(
-                        &mut best[..chunk.len()],
-                        input,
-                        b * BLOCK,
-                        dx,
-                        height,
-                        !opening,
-                    );
-                }
-                for (v, value) in chunk.iter_mut().zip(best) {
-                    *v = T::structured_store(value);
-                }
+        let first = |row: usize, b: usize, len: usize| {
+            let mut best = [A::initial(!opening); BLOCK];
+            for (&offset, &height) in self.offsets.iter().zip(heights) {
+                let (zy, dx) = location(row, offset, !opening);
+                let input = zy.map(|(z, y)| &src[(z * h + y) * w..(z * h + y + 1) * w]);
+                self.vote(&mut best[..len], input, b * BLOCK, dx, height, !opening);
             }
+            best
         };
         if work.is_empty() {
             for (i, row) in dst.chunks_exact_mut(w).enumerate() {
-                first(i, row);
+                for (b, chunk) in row.chunks_mut(BLOCK).enumerate() {
+                    let best = first(i, b, chunk.len());
+                    for (v, value) in chunk.iter_mut().zip(best) {
+                        *v = value.finish(self.cval, self.operation);
+                    }
+                }
             }
             return Ok(());
         }
@@ -265,7 +362,7 @@ impl<T: GreySample> Neighborhood<'_, T> {
         let mut keys = crate::filled(slots, None)?;
         for (i, row) in dst.chunks_exact_mut(w).enumerate() {
             for (b, chunk) in row.chunks_mut(BLOCK).enumerate() {
-                let mut best = initial(opening);
+                let mut best = [A::initial(opening); BLOCK];
                 for (&offset, &height) in self.offsets.iter().zip(heights) {
                     let (zy, dx) = location(i, offset, opening);
                     let input = zy.map(|(z, y)| {
@@ -273,12 +370,17 @@ impl<T: GreySample> Neighborhood<'_, T> {
                         let slot = y.wrapping_mul(planes).wrapping_add(z) % slots;
                         let block = &mut work[slot * w..(slot + 1) * w];
                         if keys[slot] != Some(key) {
-                            first(key, block);
+                            for (j, part) in block.chunks_mut(BLOCK).enumerate() {
+                                let values = first(key, j, part.len());
+                                for (v, value) in part.iter_mut().zip(values) {
+                                    *v = value.cache();
+                                }
+                            }
                             keys[slot] = Some(key);
                         }
                         &*block
                     });
-                    vote(
+                    self.vote(
                         &mut best[..chunk.len()],
                         input,
                         b * BLOCK,
@@ -288,13 +390,7 @@ impl<T: GreySample> Neighborhood<'_, T> {
                     );
                 }
                 for (x, v) in chunk.iter_mut().enumerate() {
-                    let result = T::structured_store(best[x]);
-                    let orig = src[i * w + b * BLOCK + x];
-                    *v = match self.operation {
-                        WhiteTophat => orig.difference(result),
-                        BlackTophat => result.difference(orig),
-                        _ => result,
-                    };
+                    *v = best[x].finish(src[i * w + b * BLOCK + x], self.operation);
                 }
             }
         }

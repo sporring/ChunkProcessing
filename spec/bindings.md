@@ -131,3 +131,9 @@ and `cp_v1_float_bounds_*` entries. The original `cp_v1_sample_*` signature
 is unchanged. Operation 4 takes nine row-major doubles in the first
 mapping pointer for integer shear amplitudes. Keep the .NET resampling,
 Gaussian and binary morphology profiles separate.
+
+[Widened integer morphology](operations/wide-morphology.md) adds
+`cp_v1_structured_wide_volume_*` for all six integer pixel types.
+The separate symbols take Int64 heights and Int64 scratch. Existing
+`cp_v1_structured_volume_*` calls retain Float64 heights and image-typed
+scratch. Rebuild the matched native and Python adapter together.
