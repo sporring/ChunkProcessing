@@ -15,7 +15,7 @@ Both reports used ChunkProcessing `639aeeb`. The later [threshold](../benchmarks
 
 ## StackProcessing binding checkpoint
 
-The [request review](BINDING_REVIEW.md) records the current .NET coverage and ranking. Integrate the dedicated [axis passes](../benchmarks/AXIS.md), pointwise spans and ordered reductions in the consumer branch. Verify output and memory at the actual worker count before changing defaults. Next expose Sobel and median, then exercise [independent writable destinations](../DESIGN.md#destinations-and-callable-passes) and caller-owned scratch with signed distance. Keep packed FFT work on hold.
+The [request review](BINDING_REVIEW.md) records the current .NET coverage and ranking. Integrate the dedicated [axis passes](../benchmarks/AXIS.md), pointwise spans and ordered reductions in the consumer branch. Verify output and memory at the actual worker count before changing defaults. The [median plane API](../spec/operations/median.md) has [M1 measurements](../benchmarks/MEDIAN.md). Test it in the consumer scheduler. Next expose Sobel, then exercise [independent writable destinations](../DESIGN.md#destinations-and-callable-passes) and caller-owned scratch with signed distance. Keep packed FFT work on hold.
 
 ## Follow-up verification and next integration steps
 

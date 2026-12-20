@@ -104,6 +104,17 @@ On M1 the adapted probe had maximum absolute error **zero across 504 output plan
 
 The [stage comparison](stackprocessing/passes.fsx) passed on the same host. It checks casts at short lengths and vector tails, paired and scalar arithmetic, IEEE cases including signed-zero clamp, comparisons, thresholds, statistics, five ordered projections, a signed Int16 histogram and population covariance. Only the tested builds and inputs have this evidence. Production dispatch remains a client decision.
 
+### Cubic median
+
+The [median probe](stackprocessing/median.fsx) uses the same local build, environment and release assets as the [axis and pointwise check](#axis-and-pointwise-compatibility). Run it separately from the standalone managed tests.
+
+```sh
+dotnet fsi --lib:"$managed" --lib:"$tests" --lib:"$asyncseq" \
+  --reference:"$managed/ChunkProcessing.dll" --exec reference/stackprocessing/median.fsx
+```
+
+On M1, all 48 comparisons against the original StackProcessing stages passed. They cover UInt8, UInt16, Int32 and finite Float32, six shape/radius cases and one or three reference workers. The probe passes active pooled bytes to the Rust wrapper, compares each output with the public stage, checks input preservation and verifies the reference count before returning each owner. The [separate benchmark](../benchmarks/MEDIAN.md) uses a bounded rolling ring.
+
 ## qim3d
 
 Use a Python 3.12 environment with [qim3d 1.7.0](https://pypi.org/project/qim3d/1.7.0/) and its filter dependencies. Run this in the existing qim3d environment or a dedicated virtual environment.

@@ -10,6 +10,8 @@ The [additional CPU interfaces](spec/operations/cpu-extension.md) cover packed R
 
 The [StackProcessing binding review](docs/BINDING_REVIEW.md) covers the .NET axis passes, pointwise operations and ordered reductions. The [axis comparison](benchmarks/AXIS.md) shows where rounding affects the choice of kernel. The [design for writable windows](DESIGN.md#destinations-and-callable-passes) describes how to extend support to independently owned output chunks.
 
+The [3D median](spec/operations/median.md) uses caller-owned scratch and borrowed rows. The [median benchmarks](benchmarks/MEDIAN.md) compare dense and slab inputs and measure .NET plane calls against StackProcessing C++.
+
 ## Run the tests
 
 With a stable Rust toolchain installed, run the following from the repository root.

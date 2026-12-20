@@ -154,18 +154,6 @@ components_into!(cp_v1_rgb_join, u8, join_rgb_into);
 components_into!(cp_v1_magnitude_f32, f32, magnitude_into);
 components_into!(cp_v1_squared_magnitude_f32, f32, squared_magnitude_into);
 
-fn disjoint(ranges: &[Range<usize>]) -> Result<(), i32> {
-    for (i, a) in ranges.iter().enumerate() {
-        if ranges[..i]
-            .iter()
-            .any(|b| a.start < b.end && b.start < a.end)
-        {
-            return Err(OVERLAP);
-        }
-    }
-    Ok(())
-}
-
 /// # Safety
 /// Caller provides live immutable input spans and three exclusive destinations.
 #[no_mangle]

@@ -41,7 +41,7 @@ qim3d processing.structure_tensor defaults to sigma 1, rho 6, seeded positive no
 
 ## Median and extrema
 
-StackProcessing median uses an odd cube of side 2r+1 and zero padding, returning the middle order statistic in the same dtype for u8, u16, i32 or f32. Start with finite input and nonnegative radius. Check radius-zero behavior, an impulse, a seam, a thin volume and oversized support. Check (2r+1)³ and its byte product before allocation. Reserve one native selection buffer of that many samples per active call and count slab output separately. Histogram implementations require separate bounds and parity tests.
+See the [implemented median contract and interfaces](median.md) for floating-point order and clipped input support. StackProcessing median uses an odd cube of side 2r+1 and zero padding, returning the middle order statistic in the same dtype for u8, u16, i32 or f32. Start with finite input and nonnegative radius. Check radius-zero behavior, an impulse, a seam, a thin volume and oversized support. Check (2r+1)³ and its byte product before allocation. Reserve one native selection buffer of that many samples per active call and count slab output separately. Histogram implementations require separate bounds and parity tests.
 
 **Measured conflict.** One u8 voxel of 7 at radius one yields 0 in StackProcessing and 7 for qim3d median(size=3). Python supports reflected boundaries, even sizes, footprints, origins, output buffers and eager Dask paths. Preserve its function and constructor validation separately. The [maximum](maximum.md) contract has an analogous proposed minimum with min replacing max. Test [1,4,2,9,3] → [1,1,2,2,3]. Pairwise extrema have no spatial halo.
 

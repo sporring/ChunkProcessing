@@ -27,7 +27,7 @@ jobs:
           $managed = "build/dotnet/bin/ChunkProcessing/release"
           $asset = if ($IsWindows) { "chunkprocessing_ffi.dll" } elseif ($IsMacOS) { "libchunkprocessing_ffi.dylib" } else { "libchunkprocessing_ffi.so" }
           Copy-Item "target/release/$asset" $managed
-          foreach ($script in "logic", "spatial", "axis", "pointwise", "reductions") {
+          foreach ($script in "logic", "spatial", "axis", "pointwise", "reductions", "median") {
             dotnet fsi --reference:"$managed/ChunkProcessing.dll" --exec "bindings/dotnet/$script.fsx"
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
           }

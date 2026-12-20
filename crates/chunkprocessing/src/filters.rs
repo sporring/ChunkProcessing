@@ -93,46 +93,5 @@ fn sobel_at(get: impl Fn(usize, usize, usize) -> f32) -> f32 {
     (dx * dx + dy * dy + dz * dz).sqrt()
 }
 
-/// Finite samples. Default is numeric zero. Scratch holds one support cube.
-pub fn median_into<T: Copy + Default + PartialOrd>(
-    src: Window<T, 3>,
-    radius: usize,
-    mut dst: ImageViewMut<T, 3>,
-    scratch: &mut [T],
-) -> Result<()> {
-    let n = radius
-        .checked_mul(2)
-        .and_then(|x| x.checked_add(1))
-        .and_then(|x| x.checked_pow(3))
-        .ok_or(ImageError::Overflow)?;
-    let buf = scratch.get_mut(..n).ok_or(ImageError::Workspace)?;
-    let r = radius as u64;
-    src.require(dst.region(), [r; 3])?;
-    let [depth, height, width] = src.shape().extents();
-    for [z, y, x] in dst.region().rows() {
-        for (j, pixel) in dst.row_mut([z, y, x]).iter_mut().enumerate() {
-            let x = x + j as u64;
-            let mut used = 0;
-            for k in z.saturating_sub(r)..=(z.saturating_add(r).min(depth - 1)) {
-                for i in y.saturating_sub(r)..=(y.saturating_add(r).min(height - 1)) {
-                    let mut l = x.saturating_sub(r);
-                    let end = (x + 1).saturating_add(r).min(width);
-                    while l < end {
-                        let s = src.span([k, i, l]);
-                        let len = s.len().min((end - l) as usize);
-                        buf[used..used + len].copy_from_slice(&s[..len]);
-                        used += len;
-                        l += len as u64;
-                    }
-                }
-            }
-            buf[used..].fill(T::default());
-            *pixel = *buf
-                .select_nth_unstable_by(n / 2, |a, b| {
-                    a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal)
-                })
-                .1;
-        }
-    }
-    Ok(())
-}
+mod median;
+pub use median::{median_into, median_scratch_len, MedianSample};

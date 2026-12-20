@@ -20,3 +20,7 @@ path = "maximum.rs"
 [[bin]]
 name = "cp-extensions"
 path = "extensions.rs"
+
+[[bin]]
+name = "cp-median"
+path = "median/windows.rs"

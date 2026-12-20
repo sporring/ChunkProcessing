@@ -25,6 +25,12 @@ typedef struct {
     uint64_t z;
 } cp_plane_u8;
 
+typedef struct {
+    const int32_t *data;
+    uint64_t len;
+    uint64_t z;
+} cp_plane_i32;
+
 enum { CP_OK = 0, CP_INVALID = 1, CP_OVERLAP = 2, CP_PANIC = 3 };
 uint32_t cp_v1_abi(void); /* returns 1 */
 /* 27 bytes: count then 13 (before,after) pairs. */
@@ -89,6 +95,24 @@ int32_t cp_v1_convolve_axis_f32(uint64_t depth, uint64_t height, uint64_t width,
 int32_t cp_v1_convolve_axis_u16(uint64_t depth, uint64_t height, uint64_t width, uint64_t z,
     const cp_plane_u16 *planes, uint64_t count, int32_t axis, const float *taps, uint64_t n,
     uint16_t *dst, uint64_t len);
+
+/* One full XY plane. triple = {first Z, plane count, scratch elements}.
+   Submit the exact clipped interval. Writable spans are mutually disjoint
+   and disjoint from descriptors and samples. Float32 uses total order. */
+enum { CP_MAX_MEDIAN_RADIUS = 31 };
+int32_t cp_v1_median_requirements(uint64_t depth, uint64_t z, uint32_t radius, uint64_t triple[3]);
+int32_t cp_v1_median_u8(uint64_t depth, uint64_t height, uint64_t width, uint64_t z,
+    const cp_plane_u8 *planes, uint64_t count, uint32_t radius,
+    uint8_t *dst, uint64_t len, uint8_t *scratch, uint64_t scratch_len);
+int32_t cp_v1_median_u16(uint64_t depth, uint64_t height, uint64_t width, uint64_t z,
+    const cp_plane_u16 *planes, uint64_t count, uint32_t radius,
+    uint16_t *dst, uint64_t len, uint16_t *scratch, uint64_t scratch_len);
+int32_t cp_v1_median_i32(uint64_t depth, uint64_t height, uint64_t width, uint64_t z,
+    const cp_plane_i32 *planes, uint64_t count, uint32_t radius,
+    int32_t *dst, uint64_t len, int32_t *scratch, uint64_t scratch_len);
+int32_t cp_v1_median_f32(uint64_t depth, uint64_t height, uint64_t width, uint64_t z,
+    const cp_plane_f32 *planes, uint64_t count, uint32_t radius,
+    float *dst, uint64_t len, float *scratch, uint64_t scratch_len);
 
 /* Pointwise calls use equal active lengths. Minimum and maximum select
    the right operand on ties and unordered pairs. Scalar left is 0 or 1. */

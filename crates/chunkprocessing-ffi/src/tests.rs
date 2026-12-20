@@ -441,3 +441,54 @@ fn reductions_validate_empty_and_shared_state() {
         assert_eq!(m, Moments3::default());
     }
 }
+
+#[test]
+fn median_coverage_and_alias_checks_precede_writes() {
+    let mut data = [9u16; 27];
+    let p = data.as_mut_ptr();
+    let src = [Plane {
+        data: p,
+        len: 1,
+        z: 0,
+    }];
+    let mut output = [88u16; 27];
+    let mut work = [66u16; 27];
+    let mut triple = [99; 3];
+    // SAFETY: storage is live throughout. Invalid aliases must be rejected.
+    unsafe {
+        assert_eq!(
+            cp_v1_median_requirements(u64::MAX, u64::MAX - 1, 31, triple.as_mut_ptr()),
+            OK
+        );
+        assert_eq!(triple, [u64::MAX - 32, 32, 250047]);
+        assert_eq!(
+            cp_v1_median_requirements(3, 3, 1, triple.as_mut_ptr()),
+            INVALID
+        );
+        assert_eq!(
+            cp_v1_median_requirements(3, 1, 32, triple.as_mut_ptr()),
+            INVALID
+        );
+        assert_eq!(triple, [u64::MAX - 32, 32, 250047]);
+        let run =
+            |depth, dst, s, n| cp_v1_median_u16(depth, 1, 1, 0, src.as_ptr(), 1, 1, dst, 1, s, n);
+        let d = output.as_mut_ptr();
+        let s = work.as_mut_ptr();
+        assert_eq!(run(2, d, s, 27), INVALID);
+        assert_eq!(run(1, d, s, 26), INVALID);
+        assert_eq!(run(1, d, p, 27), OVERLAP);
+        assert_eq!(run(1, p, s, 27), OVERLAP);
+        assert_eq!(run(1, d, d, 27), OVERLAP);
+        assert_eq!(run(1, src.as_ptr().cast_mut().cast(), s, 27), OVERLAP);
+        assert_eq!(run(1, d, s.cast::<u8>().add(1).cast(), 27), INVALID);
+        assert_eq!(
+            cp_v1_median_u16(1, u64::MAX, 2, 0, src.as_ptr(), 1, 1, d, 1, s, 27),
+            INVALID
+        );
+        assert_eq!(data, [9; 27]);
+        assert_eq!(output, [88; 27]);
+        assert_eq!(work, [66; 27]);
+        assert_eq!(run(1, d, s, 27), OK);
+        assert_eq!(output[0], 0);
+    }
+}

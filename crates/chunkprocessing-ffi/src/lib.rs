@@ -106,6 +106,18 @@ unsafe fn read<'a, T>(p: *const T, n: usize, output: &Range<usize>) -> Result<&'
     Ok(unsafe { slice::from_raw_parts(p, n) })
 }
 
+fn disjoint(ranges: &[Range<usize>]) -> Result<(), i32> {
+    for (i, a) in ranges.iter().enumerate() {
+        if ranges[..i]
+            .iter()
+            .any(|b| a.start < b.end && b.start < a.end)
+        {
+            return Err(OVERLAP);
+        }
+    }
+    Ok(())
+}
+
 fn status(f: impl FnOnce() -> Result<(), i32> + std::panic::UnwindSafe) -> i32 {
     match catch_unwind(f) {
         Ok(Ok(())) => OK,
@@ -371,3 +383,6 @@ pub use pointwise::*;
 
 mod reductions;
 pub use reductions::*;
+
+mod median;
+pub use median::*;
