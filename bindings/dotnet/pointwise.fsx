@@ -70,3 +70,80 @@ let test () =
     rejects(fun () -> Native.ThresholdInto(ReadOnlySpan bytes,0uy,bytes.AsSpan()))
 test ()
 printfn "Pointwise arithmetic, transforms, masks and casts passed"
+
+open System.IO
+open System.Text.Json
+
+let bits = BitConverter.SingleToInt32Bits
+let same x y = if Single.IsNaN y then Single.IsNaN x else bits x = bits y
+
+let extendedClamp () =
+    use doc = JsonDocument.Parse(File.ReadAllText(Path.Combine(__SOURCE_DIRECTORY__, "../../tests/fixtures/clamp-extended.json")))
+    let number (v:JsonElement) =
+        match v.GetString() with
+        | "-inf" -> Single.NegativeInfinity
+        | "+inf" -> Single.PositiveInfinity
+        | "nan" -> Single.NaN
+        | value -> Single.Parse(value, Globalization.CultureInfo.InvariantCulture)
+    let values (v:JsonElement) = v.EnumerateArray() |> Seq.map number |> Seq.toArray
+    let samples = values (doc.RootElement.GetProperty("samples"))
+    for entry in doc.RootElement.GetProperty("cases").EnumerateArray() do
+        let lo, hi, expected = number entry[0], number entry[1], values entry[2]
+        for n in [0;1;3;4;5;7;8;9;15;16;17;31;32;33;131] do
+            let src = Array.init (n+9) (fun i -> if i < 2 || i >= n+2 then 111.f else samples[(i-2)%samples.Length])
+            let original = Array.map bits src
+            let result = Array.create (n+11) 77.f
+            let apply i count =
+                Native.ClampExtendedInto(ReadOnlySpan(src,2+i,count),lo,hi,result.AsSpan(i+3,count))
+            let verify () =
+                check (original = Array.map bits src)
+                for i in 0..result.Length-1 do
+                    let want = if i < 3 || i >= n+3 then 77.f else expected[(i-3)%expected.Length]
+                    if not (same result[i] want) then failwithf "Clamp [%A,%A] n=%d i=%d got %A expected %A" lo hi n i result[i] want
+            apply 0 n
+            verify()
+            Array.Fill(result,77.f)
+            let cut = n/3
+            apply 0 cut
+            apply cut (n-cut)
+            verify()
+            if n>0 then
+                let strict () = Native.ClampInto(ReadOnlySpan(src,2,n),lo,hi,result.AsSpan(3,n))
+                if Single.IsFinite lo && Single.IsFinite hi && lo<=hi then
+                    Array.Fill(result,77.f)
+                    strict()
+                else rejects strict
+                verify()
+    let a = [|1.f;2.f;3.f;4.f|]
+    let b = Array.create 7 77.f
+    for lo,hi in [(1.f,0.f);(Single.NaN,1.f);(-1.f,1.f)] do
+        rejects(fun () -> Native.ClampExtendedInto(ReadOnlySpan a,lo,hi,a.AsSpan()))
+        rejects(fun () -> Native.ClampExtendedInto(ReadOnlySpan(a,0,3),lo,hi,a.AsSpan(1,3)))
+        rejects(fun () -> Native.ClampExtendedInto(ReadOnlySpan a,lo,hi,b.AsSpan()))
+        rejects(fun () -> Native.ClampExtendedInto(ReadOnlySpan<single>.Empty,lo,hi,b.AsSpan()))
+        check (a=[|1.f;2.f;3.f;4.f|] && Array.forall ((=) 77.f) b)
+    let run () = Native.ClampExtendedInto(ReadOnlySpan a,Single.NegativeInfinity,2.f,b.AsSpan(1,4))
+    for _ in 1..100 do run()
+    let before = GC.GetAllocatedBytesForCurrentThread()
+    for _ in 1..1000 do run()
+    check (GC.GetAllocatedBytesForCurrentThread() = before)
+    check (b=[|77.f;1.f;2.f;2.f;2.f;77.f;77.f|])
+
+let verifyClampOwners n =
+    let samples = [| Single.MinValue; -Single.Epsilon; -0.f; 0.f; Single.Epsilon; Single.MaxValue; Single.NaN |]
+    let src = Array.init n (fun i -> samples[i % samples.Length])
+    let output = Array.create n 88.f
+    Native.ClampExtendedInto(ReadOnlySpan src,Single.NegativeInfinity,Single.PositiveInfinity,output.AsSpan())
+    check (Array.forall2 same output src)
+    rejects(fun () -> Native.ClampExtendedInto(ReadOnlySpan src,Single.NaN,0.f,output.AsSpan(1)))
+    check (Array.forall2 same output src)
+    WeakReference(src), WeakReference(output)
+
+extendedClamp()
+let sourceOwner, destinationOwner = verifyClampOwners 131
+GC.Collect()
+GC.WaitForPendingFinalizers()
+GC.Collect()
+check (not sourceOwner.IsAlive && not destinationOwner.IsAlive)
+System.Threading.Tasks.Parallel.For(1,34, fun n -> verifyClampOwners n |> ignore) |> ignore
+printfn "Extended Float32 clamp passed, zero warmed managed allocations"

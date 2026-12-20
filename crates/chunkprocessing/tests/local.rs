@@ -291,3 +291,95 @@ fn sobel_fuses_squared_components_in_xyz_order() {
     .unwrap();
     assert_eq!(dst[13].to_bits(), 1105327220);
 }
+
+#[test]
+fn extended_clamp_follows_the_same_rules_across_partitions() {
+    let fixture: serde_json::Value =
+        serde_json::from_str(include_str!("../../../tests/fixtures/clamp-extended.json")).unwrap();
+    let number = |v: &serde_json::Value| v.as_str().unwrap().parse::<f32>().unwrap();
+    let samples: Vec<_> = fixture["samples"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(number)
+        .collect();
+    let check = |x: f32, y: f32| {
+        if y.is_nan() {
+            assert!(x.is_nan());
+        } else {
+            assert_eq!(x.to_bits(), y.to_bits());
+        }
+    };
+    for case in fixture["cases"].as_array().unwrap() {
+        let (lo, hi) = (number(&case[0]), number(&case[1]));
+        let expected: Vec<_> = case[2].as_array().unwrap().iter().map(number).collect();
+        for n in [0, 1, 3, 4, 5, 7, 8, 9, 15, 16, 17, 31, 32, 33, 131] {
+            let src: Vec<f32> = samples.iter().copied().cycle().take(n).collect();
+            let mut out = vec![77.; n + 3];
+            let mut split = vec![88.; n];
+            clamp_extended_into(&src, lo, hi, &mut out[1..=n]).unwrap();
+            let cut = n / 3;
+            clamp_extended_into(&src[..cut], lo, hi, &mut split[..cut]).unwrap();
+            clamp_extended_into(&src[cut..], lo, hi, &mut split[cut..]).unwrap();
+            assert_eq!(out[0], 77.);
+            assert_eq!(out[n + 1..], [77.; 2]);
+            for i in 0..n {
+                check(out[1 + i], expected[i % expected.len()]);
+                check(split[i], out[1 + i]);
+            }
+            let strict = unary_into(&src, Unary::ClampIeee(lo, hi), &mut split);
+            if lo.is_finite() && hi.is_finite() && lo <= hi {
+                strict.unwrap();
+                for i in 0..n {
+                    check(split[i], out[1 + i]);
+                }
+            } else {
+                assert_eq!(strict, Err(ImageError::Kernel));
+            }
+        }
+    }
+    let mut dst = [77.; 2];
+    assert_eq!(
+        clamp_extended_into(&[1.], f32::NAN, 0., &mut dst),
+        Err(ImageError::Buffer)
+    );
+    assert_eq!(dst, [77.; 2]);
+}
+
+#[test]
+fn clamp_extended_matches_lower_then_upper_including_subnormals() {
+    // An independent total-order oracle gives -0 < +0 after excluding NaNs.
+    let values = [
+        f32::NEG_INFINITY,
+        f32::MIN,
+        -f32::MIN_POSITIVE,
+        -f32::from_bits(1),
+        -0.,
+        0.,
+        f32::from_bits(1),
+        f32::MIN_POSITIVE,
+        f32::MAX,
+        f32::INFINITY,
+        f32::from_bits(0xffc01234),
+    ];
+    let src: Vec<_> = values.into_iter().cycle().take(137).collect();
+    let mut dst = vec![0.; src.len()];
+    for lo in values {
+        for hi in values {
+            clamp_extended_into(&src, lo, hi, &mut dst).unwrap();
+            for (&x, &actual) in src.iter().zip(&dst) {
+                if x.is_nan() || lo.is_nan() || hi.is_nan() {
+                    assert!(actual.is_nan());
+                } else {
+                    let lower = if x.total_cmp(&lo).is_lt() { lo } else { x };
+                    let expected = if lower.total_cmp(&hi).is_gt() {
+                        hi
+                    } else {
+                        lower
+                    };
+                    assert_eq!(actual.to_bits(), expected.to_bits());
+                }
+            }
+        }
+    }
+}

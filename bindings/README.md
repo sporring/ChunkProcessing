@@ -18,6 +18,12 @@ Call [Native.PlanGaussianAxis](dotnet/Gaussian.cs) once for each StackProcessing
 
 The [median methods](dotnet/Median.cs) query the clipped Z interval and typed scratch length, then write one full XY plane from borrowed rentals. See the [numerical and ownership contract](../spec/operations/median.md) and [pinning comparison](../benchmarks/MEDIAN.md).
 
+Use [`Native.ClampExtendedInto`](../spec/operations/pointwise-bindings.md#extended-float32-clamp)
+for all Float32 bounds, including one-sided limits, reversed intervals
+and NaNs. `Native.ClampInto` retains ordered finite validation.
+See the [shared fixture](../tests/fixtures/clamp-extended.json) and
+[.NET benchmark](../benchmarks/clamp/README.md).
+
 The [axis methods](dotnet/Axis.cs) report the required input planes and compute one typed XY output. The [pointwise methods](dotnet/Pointwise.cs) work on active spans of any chunk depth. The [reductions](dotnet/Reductions.cs) leave accumulator storage and ordering with the caller. See the [StackProcessing comparisons](../reference/README.md#axis-and-pointwise-compatibility) before selecting a route.
 
 ## StackProcessing plane operations

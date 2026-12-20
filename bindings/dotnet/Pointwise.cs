@@ -19,6 +19,9 @@ public static unsafe partial class Native
     private static extern int cp_v1_unary_f32(int op, float* src, ulong n, float p, float q, float* dst, ulong len);
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_clamp_extended_f32(float* src, ulong n, float lo, float hi, float* dst, ulong len);
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     private static extern int cp_v1_range_f32(float* src, ulong n, float lo, float hi, byte* dst, ulong len);
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
@@ -55,6 +58,14 @@ public static unsafe partial class Native
 
     public static void ClampInto(ReadOnlySpan<float> src, float lo, float hi, Span<float> dst)
         => TransformInto(5, src, lo, hi, dst);
+
+    /// <summary>Apply lo first, then hi. Accept all bounds and propagate NaN in any operand.</summary>
+    public static void ClampExtendedInto(ReadOnlySpan<float> src, float lo, float hi, Span<float> dst)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        fixed (float* x = src, d = dst)
+            Check(cp_v1_clamp_extended_f32(x, (ulong)src.Length, lo, hi, d, (ulong)dst.Length));
+    }
 
     private static void TransformInto(int op, ReadOnlySpan<float> src, float p, float q, Span<float> dst)
     {

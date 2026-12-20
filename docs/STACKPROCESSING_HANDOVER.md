@@ -1,5 +1,29 @@
 # StackProcessing handover — adopt ChunkProcessing numerical and memory defaults
 
+## Extended Float32 clamp
+
+The request at StackProcessing `36d54f54` is implemented here. Rebuild
+the managed and native libraries together. The new private symbol is
+`cp_v1_clamp_extended_f32`. The [contract](../spec/operations/pointwise-bindings.md#extended-float32-clamp)
+and [fixtures](../tests/fixtures/clamp-extended.json) cover both APIs.
+
+In StackProcessing, keep the existing double-to-Float32 bound conversion
+and pass active spans to `Native.ClampExtendedInto(src, lo, hi, dst)`
+from the ordinary unary scheduling path. The same call covers every
+bound pair. The strict `ClampInto` still rejects reversed or nonfinite
+bounds. No backend probe or per-sample callback is needed.
+
+Propagate NaN from any operand. Otherwise reversed bounds return hi.
+Apply lo then hi, including signed-zero ties. This deliberately replaces
+platform-dependent exceptional vector and scalar-tail behavior.
+Check native dispatch counts, indexed chunks, split tails and pool
+balance on success and failure before retiring the production
+`mapFloat32Vector` fallback. Keep test-only callbacks and independent
+performance baselines. [Local measurements](../benchmarks/clamp/README.md)
+cover the .NET call. End-to-end verification belongs in StackProcessing.
+
+## Earlier migration instructions
+
 Work in **StackProcessing**, on the existing `chunkProcessingBackend` branch. Implement and verify the migration below. The reviewed host revision was `92a533c0`. Check the current branch, revisions and working trees first. Preserve concurrent edits. Treat `../ChunkProcessing` and other siblings as read-only. Do not create a branch, commit, push or publish.
 
 **Use the current ChunkProcessing working tree, including uncommitted and untracked files.** Its base commit `0ec7362` alone lacks the changes. Build the matching release Rust library and .NET wrapper into temporary directories using the local release instructions in StackProcessing’s `docs/CHUNKPROCESSING.md`. Keep sibling build products outside their repositories.

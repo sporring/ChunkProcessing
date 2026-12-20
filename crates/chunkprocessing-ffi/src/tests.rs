@@ -1069,3 +1069,37 @@ fn outer_product3_checks_all_nine_ranges_before_borrowing() {
         assert_eq!(component, [289., 289., 289., 17.]);
     }
 }
+
+#[test]
+fn extended_clamp_validates_before_constant_fills() {
+    let mut src = [1., 2., 3., 4.];
+    let mut dst = [77.; 4];
+    let p = src.as_mut_ptr();
+    let q = dst.as_mut_ptr();
+    // SAFETY: active ranges have live storage. Invalid layouts must fail
+    // before dereferencing empty, overlapping or misaligned spans.
+    unsafe {
+        assert_eq!(
+            cp_v1_clamp_extended_f32(std::ptr::null(), 0, 1., 0., std::ptr::null_mut(), 0),
+            OK
+        );
+        for (lo, hi) in [(0., 1.), (1., 0.), (f32::NAN, 0.), (0., f32::INFINITY)] {
+            let run = |x, n, y, m| cp_v1_clamp_extended_f32(x, n, lo, hi, y, m);
+            assert_eq!(run(p, 4, p, 4), OVERLAP);
+            assert_eq!(run(p, 3, p.add(1), 3), OVERLAP);
+            assert_eq!(run(p.add(1), 3, p, 3), OVERLAP);
+            assert_eq!(run(p, 3, q, 4), INVALID);
+            assert_eq!(run(p, 0, q, 1), INVALID);
+            assert_eq!(run(p, 1, q, 0), INVALID);
+            assert_eq!(run(p.byte_add(1), 1, q, 1), INVALID);
+            assert_eq!(run(p, 1, q.byte_add(1), 1), INVALID);
+            assert_eq!(src, [1., 2., 3., 4.]);
+            assert_eq!(dst, [77.; 4]);
+        }
+        assert_eq!(cp_v1_clamp_extended_f32(p, 2, 2., -0., q.add(1), 2), OK);
+        assert_eq!(
+            dst.map(f32::to_bits),
+            [77f32, -0., -0., 77.].map(f32::to_bits)
+        );
+    }
+}

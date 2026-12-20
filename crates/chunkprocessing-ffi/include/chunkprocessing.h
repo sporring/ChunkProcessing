@@ -691,6 +691,9 @@ int32_t cp_v1_compare_u8(int32_t op, const uint8_t *a, uint64_t na, const uint8_
     uint8_t *dst, uint64_t len);
 int32_t cp_v1_compare_u16(int32_t op, const uint16_t *a, uint64_t na, const uint16_t *b, uint64_t nb,
     uint8_t *dst, uint64_t len);
+/* Extended bounds, including NaNs and infinities. Equal empty spans succeed. */
+int32_t cp_v1_clamp_extended_f32(const float *src, uint64_t n, float lo, float hi,
+    float *dst, uint64_t len);
 int32_t cp_v1_range_f32(const float *src, uint64_t n, float lo, float hi, uint8_t *dst, uint64_t len);
 int32_t cp_v1_threshold_u8(const uint8_t *src, uint64_t n, uint8_t level, uint8_t *dst, uint64_t len);
 

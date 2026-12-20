@@ -131,6 +131,30 @@ pub unsafe extern "C" fn cp_v1_unary_f32(
     })
 }
 
+/// # Safety
+/// Provide a live immutable input and exclusive destination for nonempty spans.
+#[no_mangle]
+pub unsafe extern "C" fn cp_v1_clamp_extended_f32(
+    src: *const f32,
+    n: u64,
+    lo: f32,
+    hi: f32,
+    dst: *mut f32,
+    len: u64,
+) -> i32 {
+    if n == 0 && len == 0 {
+        return OK;
+    }
+    status(|| {
+        // SAFETY: unary checks lengths, alignment and disjointness before borrowing.
+        unsafe {
+            unary(src, n, dst, len, |a, out| {
+                ops::clamp_extended_into(a, lo, hi, out)
+            })
+        }
+    })
+}
+
 macro_rules! compare {
     ($name:ident,$t:ty) => {
         /// # Safety

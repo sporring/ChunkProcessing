@@ -4,6 +4,8 @@ See the [in-memory comparison](RESULTS.md), [convolution and raw I/O study](CONV
 
 See [additional CPU measurements](EXTENSIONS.md) for the standalone Rust driver, complete .NET binary chains, packed RGB lookup, independent vector chunks and the impact of tiered compilation.
 
+The [Float32 clamp benchmark](clamp/README.md) compares strict and extended bounds on identical finite inputs through .NET.
+
 The [outer product benchmark](outer-product/README.md) compares one pinned .NET call with the StackProcessing F# SIMD loop, including allocation checks and first-call timings.
 
 The [ordered equalization and noise benchmark](REPLAY.md) compares the three host mappers and checks seeded noise across partitions.

@@ -172,26 +172,49 @@ pub fn unary_into(a: &[f32], op: Unary, out: &mut [f32]) -> Result<()> {
     {
         return Err(ImageError::Kernel);
     }
-    map_into(a, out, |x| match op {
-        Abs => x.abs(),
-        Log => x.ln(),
-        Sqrt => x.sqrt(),
-        Square => x * x,
-        ShiftScale(s, k) => (x + s) * k,
-        Invert(max) => max - x,
-        Clamp(lo, hi) => x.clamp(lo, hi),
-        ClampIeee(lo, hi) => {
-            let y = x.clamp(lo, hi);
-            // Apply the upper bound last even for the interval [+0, -0].
-            if y == 0. && hi.to_bits() == (-0.0f32).to_bits() {
-                -0.
-            } else if y == 0. && lo.to_bits() == 0 {
-                0.
-            } else {
-                y
-            }
+    // CPU tuning: select the operation once so the ordered clamp loop can
+    // vectorize independently of the other unary operations.
+    match op {
+        Abs => map_into(a, out, f32::abs),
+        Log => map_into(a, out, f32::ln),
+        Sqrt => map_into(a, out, f32::sqrt),
+        Square => map_into(a, out, |x| x * x),
+        ShiftScale(s, k) => map_into(a, out, |x| (x + s) * k),
+        Invert(max) => map_into(a, out, |x| max - x),
+        Clamp(lo, hi) => map_into(a, out, |x| x.clamp(lo, hi)),
+        ClampIeee(lo, hi) => clamp_ordered_into(a, lo, hi, out),
+    }
+}
+
+// CPU numerics: share the ordered zero-tie rules across both clamp APIs.
+fn clamp_ordered_into(src: &[f32], lo: f32, hi: f32, dst: &mut [f32]) -> Result<()> {
+    map_into(src, dst, |x| {
+        let y = x.clamp(lo, hi);
+        // Apply the upper bound last even for the interval [+0, -0].
+        if y == 0. && hi.to_bits() == (-0.0f32).to_bits() {
+            -0.
+        } else if y == 0. && lo.to_bits() == 0 {
+            0.
+        } else {
+            y
         }
     })
+}
+
+/// Apply the lower bound first and the upper bound last. A NaN in
+/// any operand propagates even when the bounds are reversed.
+pub fn clamp_extended_into(src: &[f32], lo: f32, hi: f32, dst: &mut [f32]) -> Result<()> {
+    if lo.is_nan() || hi.is_nan() {
+        if src.len() != dst.len() {
+            return Err(ImageError::Buffer);
+        }
+        dst.fill(f32::NAN);
+        Ok(())
+    } else if lo > hi {
+        map_into(src, dst, |x| if x.is_nan() { x } else { hi })
+    } else {
+        clamp_ordered_into(src, lo, hi, dst)
+    }
 }
 
 pub fn threshold_u8_into(src: &[u8], level: u8, dst: &mut [u8]) -> Result<()> {
