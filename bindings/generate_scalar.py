@@ -55,6 +55,45 @@ def operations(t):
         )
 
 
+def array_filters(t):
+    image = [("shape", "shape"), ("read", t, "src")]
+    output = [("write", t, "dst")]
+    work = [("write", t, "scratch")]
+    border = [("value", "u8", "boundary"), ("value", "f64", "cval")]
+    offsets = [("value", "u8", "operation"), ("read", "i32", "offsets")]
+    yield "neighborhood", image + offsets + border + output + work
+    yield "rectangle", image + offsets + border + output + work
+    if t != "mask":
+        promoted = {
+            "u8": "u16",
+            "i8": "u16",
+            "u16": "f32",
+            "i16": "f32",
+            "u32": "f64",
+            "i32": "f64",
+        }
+        yield "sobel", image + [("value", "u8", "rank"), ("write", promoted.get(t, t), "dst")]
+        if t in ("i32", "u32"):
+            yield "sobel_saturate", image + [("value", "u8", "rank"), ("write", "f64", "dst")]
+        taps = [("triple", "f64", "sigma"), ("optional", "u64", "radius")]
+        yield "gaussian_mode", image + taps + border + output + work
+    if t in ("f32", "f64"):
+        yield (
+            "analysis",
+            image
+            + [
+                ("value", "u8", "kind"),
+                ("value", "u8", "method"),
+                ("value", "f64", "sigma"),
+                ("value", "f64", "rho"),
+                ("table", t, "components"),
+                ("value", "u64", "count"),
+                ("value", "u64", "componentLength"),
+            ]
+            + work,
+        )
+
+
 def plane_operations(t):
     src = ("read", t, "src")
     dst = ("write", t, "dst")
@@ -154,7 +193,9 @@ def generate():
         """/* All lengths in elements. Threshold inclusive flag 0 for > or 1 for >=.
    Median reflect flag 0 for zero or 1 for reflect. Resize linear flag 0 for nearest
    or 1 for linear. Mask reads nonzero as true and permits nearest only.
-   Gaussian takes three sigmas and either NULL or three radii. */""",
+   Gaussian takes three sigmas and either NULL or three radii.
+   Analysis method 0 = centered, 1 = sampled Gaussian, 2 = centered4.
+   Hessian accepts method 0 only. */""",
     ]
     managed = [
         NOTICE
@@ -172,6 +213,16 @@ public static unsafe partial class Native
         if t == "u64":
             continue
         ty = "Mask" if t == "mask" else t
+        for op, params in array_filters(t):
+            name = f"cp_v1_{op}_volume_{t}"
+            if op in ("rectangle", "neighborhood"):
+                rust.append(f"neighborhood!({name}, {ty}, {str(op == 'rectangle').lower()});")
+            elif op in ("sobel", "sobel_saturate"):
+                func = "sobel_magnitude_into" if op == "sobel" else "sobel_saturating_into"
+                rust.append(f"sobel!({name}, {ty}, {params[-1][1]}, {func});")
+            else:
+                rust.append(f"{op}!({name}, {ty});")
+            declare(t, op, name, None, params, header, managed)
         for op, method, params in operations(t):
             name = f"cp_v1_{op}_volume_{t}"
             if op == "threshold":
@@ -223,7 +274,9 @@ def declare(t, op, name, method, params, header, managed):
         args.append(value)
 
     for kind, *p in params:
-        if kind == "projection":
+        if kind == "table":
+            cargs.append(f"{TYPES[p[0]][0]} *const *{p[1]}")
+        elif kind == "projection":
             public.append("Projection op")
             arg("i32", "op", "(int)op")
         elif kind == "mode":
@@ -268,7 +321,7 @@ def declare(t, op, name, method, params, header, managed):
         imports.append("Statistics* dst")
         args.append("&result")
     header.append(f"int32_t {name}(" + wrap(cargs, 4) + ");")
-    if t == "mask" or (op == "threshold" and t == "u8"):
+    if method is None or t == "mask" or (op == "threshold" and t == "u8"):
         return  # .NET masks use canonical byte spans, byte >= already exists
     managed.extend(
         [

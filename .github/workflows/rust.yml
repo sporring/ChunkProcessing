@@ -32,6 +32,10 @@ jobs:
           $asset = if ($IsWindows) { "chunkprocessing_ffi.dll" } elseif ($IsMacOS) { "libchunkprocessing_ffi.dylib" } else { "libchunkprocessing_ffi.so" }
           $env:CHUNKPROCESSING_LIB = (Resolve-Path "target/release/$asset").Path
           python -B bindings/python/test_native.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -B bindings/python/test_array_filters.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -B bindings/python/test_analysis.py
       - name: Check .NET calls against the matching native build
         shell: pwsh
         run: |

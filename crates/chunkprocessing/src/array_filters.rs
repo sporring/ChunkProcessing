@@ -1,0 +1,315 @@
+//! Dense whole-array numerical variants for the Python adapter.
+use crate::{filters::MedianSample, region::Result, ImageError, Scalar};
+
+mod smoothing;
+pub use smoothing::{gaussian_into, sobel_magnitude_into, sobel_saturating_into, SobelSample};
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Mode {
+    Reflect,
+    Mirror,
+    Nearest,
+    Wrap,
+    Constant,
+}
+
+impl Mode {
+    #[inline]
+    fn shift(self, p: usize, delta: i64, len: usize) -> Option<usize> {
+        if let Some(q) = isize::try_from(delta)
+            .ok()
+            .and_then(|d| p.checked_add_signed(d))
+            .filter(|&q| q < len)
+        {
+            return Some(q);
+        }
+        let q = p as i128 + delta as i128;
+        let n = len as i128;
+        Some(match self {
+            Self::Constant => return None,
+            Self::Nearest => q.clamp(0, n - 1),
+            Self::Wrap => q.rem_euclid(n),
+            Self::Mirror if len == 1 => 0,
+            Self::Reflect | Self::Mirror => {
+                let period = 2 * (n - i128::from(self == Self::Mirror));
+                let i = q.rem_euclid(period);
+                i.min(period - i - i128::from(self == Self::Reflect))
+            }
+        } as usize)
+    }
+}
+
+fn elements(shape: [usize; 3]) -> Result<usize> {
+    if shape.contains(&0) {
+        return Err(ImageError::Extent);
+    }
+    shape
+        .into_iter()
+        .try_fold(1usize, |n, v| n.checked_mul(v).ok_or(ImageError::Overflow))
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Operation {
+    Median,
+    Minimum,
+    Maximum,
+    Dilation,
+    Opening,
+    Closing,
+    WhiteTophat,
+    BlackTophat,
+}
+
+pub trait GreySample: Scalar + MedianSample {
+    fn difference(self, other: Self) -> Self;
+    const TOPHAT: bool = true;
+
+    /// Checked border conversion. Integer and mask constants must be exact.
+    fn constant(value: f64) -> Option<Self> {
+        let v = Self::truncate(value);
+        (value.is_finite() && v.into() == value).then_some(v)
+    }
+}
+
+macro_rules! samples {
+    ($($t:ty),*) => {$(
+        impl GreySample for $t {
+            fn difference(self, other:Self) -> Self { self.wrapping_sub(other) }
+        }
+    )*};
+}
+samples!(u8, i8, u16, i16, u32, i32);
+impl GreySample for f32 {
+    fn constant(value: f64) -> Option<Self> {
+        let v = value as f32;
+        v.is_finite().then_some(v)
+    }
+    fn difference(self, b: Self) -> Self {
+        self - b
+    }
+}
+impl GreySample for f64 {
+    fn difference(self, b: Self) -> Self {
+        self - b
+    }
+}
+
+pub struct Neighborhood<'a, T> {
+    pub operation: Operation,
+    pub offsets: &'a [[i32; 3]],
+    pub mode: Mode,
+    pub cval: T,
+}
+
+use Operation::*;
+
+impl<T: GreySample> Neighborhood<'_, T> {
+    pub fn workspace(&self, shape: [usize; 3]) -> Result<usize> {
+        elements(shape)?;
+        if self.offsets.is_empty()
+            || (!T::TOPHAT && matches!(self.operation, WhiteTophat | BlackTophat))
+        {
+            return Err(ImageError::Kernel);
+        }
+        Ok(match self.operation {
+            Median => self.offsets.len(),
+            Minimum | Maximum | Dilation => 0,
+            _ => {
+                let (slots, rows) = self.cache_layout(shape);
+                slots * rows * shape[2]
+            }
+        })
+    }
+
+    fn cache_layout(&self, [d, h, _]: [usize; 3]) -> (usize, usize) {
+        let (lo, hi) = self
+            .offsets
+            .iter()
+            .fold((i32::MAX, i32::MIN), |(lo, hi), p| {
+                (lo.min(p[0]), hi.max(p[0]))
+            });
+        let span = usize::try_from(hi as i64 - lo as i64 + 1).unwrap_or(usize::MAX);
+        let planes = span.min(self.offsets.len());
+        if planes < d {
+            (planes, h)
+        } else {
+            // Avoid turning a rolling intermediate into a full second image.
+            (self.offsets.len().min((d * h - 1).max(1)), 1)
+        }
+    }
+
+    pub fn apply_into(
+        &self,
+        shape: [usize; 3],
+        src: &[T],
+        dst: &mut [T],
+        work: &mut [T],
+    ) -> Result<()> {
+        let n = elements(shape)?;
+        if src.len() != n || dst.len() != n {
+            return Err(ImageError::Buffer);
+        }
+        let work = work
+            .get_mut(..self.workspace(shape)?)
+            .ok_or(ImageError::Workspace)?;
+        let [depth, h, w] = shape;
+        let area = h * w;
+        if self.operation == Median {
+            return self.median(shape, src, dst, work);
+        }
+        if work.is_empty() {
+            for (z, out) in dst.chunks_exact_mut(area).enumerate() {
+                self.extrema(
+                    shape,
+                    src,
+                    [z, 0],
+                    out,
+                    self.operation != Minimum,
+                    self.operation == Dilation,
+                );
+            }
+            return Ok(());
+        }
+        let (slots, rows) = self.cache_layout(shape);
+        let block = rows * w;
+        let mut keys = crate::filled(slots, None)?;
+        let opening = matches!(self.operation, Opening | WhiteTophat);
+        let sign = if opening { -1 } else { 1 };
+        for (i, out) in dst.chunks_exact_mut(block).enumerate() {
+            let z = i * rows / h;
+            let y = i * rows % h;
+            // Resolve the second pass at its own physical edge. Consume a block
+            // immediately so slot collisions on wrap or sparse supports are safe.
+            out.fill(if opening { T::LOW } else { T::HIGH });
+            for &[dz, dy, dx] in self.offsets {
+                let (sy, shift) = if rows == h {
+                    (Some(0), sign * dy as i64)
+                } else {
+                    (self.mode.shift(y, sign * dy as i64, h), 0)
+                };
+                let sz = self.mode.shift(z, sign * dz as i64, depth);
+                let plane = sz.zip(sy).map(|(pz, py)| {
+                    let key = py * depth + pz;
+                    let slot = key % slots;
+                    let buf = &mut work[slot * block..(slot + 1) * block];
+                    if keys[slot] != Some(key) {
+                        self.extrema(shape, src, [pz, py], buf, !opening, !opening);
+                        keys[slot] = Some(key);
+                    }
+                    &*buf
+                });
+                self.combine(plane, out, w, shift, sign * dx as i64, opening);
+            }
+            if matches!(self.operation, WhiteTophat | BlackTophat) {
+                for (v, &s) in out.iter_mut().zip(&src[i * block..]) {
+                    *v = if opening {
+                        s.difference(*v)
+                    } else {
+                        v.difference(s)
+                    };
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn extrema(
+        &self,
+        shape: [usize; 3],
+        src: &[T],
+        [z, y]: [usize; 2],
+        out: &mut [T],
+        max: bool,
+        reverse: bool,
+    ) {
+        let [d, h, w] = shape;
+        let sign = if reverse { -1 } else { 1 };
+        out.fill(if max { T::LOW } else { T::HIGH });
+        for &[dz, dy, dx] in self.offsets {
+            let plane = self
+                .mode
+                .shift(z, sign * dz as i64, d)
+                .map(|p| &src[p * h * w..(p + 1) * h * w]);
+            self.combine(
+                plane,
+                out,
+                w,
+                y as i64 + sign * dy as i64,
+                sign * dx as i64,
+                max,
+            );
+        }
+    }
+
+    fn combine(&self, plane: Option<&[T]>, out: &mut [T], w: usize, dy: i64, dx: i64, max: bool) {
+        let merge = |a: T, b: T| {
+            if max {
+                a.max_sample(b)
+            } else {
+                a.min_sample(b)
+            }
+        };
+        let start = (-dx).max(0) as usize;
+        let end = w.saturating_sub(dx.max(0) as usize);
+        for (y, row) in out.chunks_exact_mut(w).enumerate() {
+            let Some(source) = plane.and_then(|p| {
+                self.mode
+                    .shift(y, dy, p.len() / w)
+                    .map(|q| &p[q * w..(q + 1) * w])
+            }) else {
+                for v in row {
+                    *v = merge(*v, self.cval);
+                }
+                continue;
+            };
+            // CPU tuning: contiguous X spans keep the boundary rule outside the interior loop.
+            let border = |x: usize, v: &mut T| {
+                *v = merge(
+                    *v,
+                    self.mode.shift(x, dx, w).map_or(self.cval, |q| source[q]),
+                );
+            };
+            for (x, v) in row[..start.min(w)].iter_mut().enumerate() {
+                border(x, v);
+            }
+            if start < end {
+                let first = (start as i64 + dx) as usize;
+                for (v, &s) in row[start..end].iter_mut().zip(&source[first..]) {
+                    *v = merge(*v, s);
+                }
+            }
+            for (i, v) in row[end..].iter_mut().enumerate() {
+                border(end + i, v);
+            }
+        }
+    }
+
+    fn median(&self, shape: [usize; 3], src: &[T], dst: &mut [T], work: &mut [T]) -> Result<()> {
+        let [d, h, w] = shape;
+        let mut rows = crate::filled(self.offsets.len(), (None, 0i64))?;
+        for (i, out) in dst.chunks_exact_mut(w).enumerate() {
+            for (r, &[dz, dy, dx]) in rows.iter_mut().zip(self.offsets) {
+                let z = self.mode.shift(i / h, dz as i64, d);
+                let y = self.mode.shift(i % h, dy as i64, h);
+                *r = (
+                    z.zip(y).map(|(z, y)| &src[(z * h + y) * w..][..w]),
+                    dx as i64,
+                );
+            }
+            for (x, v) in out.iter_mut().enumerate() {
+                for (sample, &(row, dx)) in work.iter_mut().zip(&rows) {
+                    *sample = row
+                        .and_then(|r| self.mode.shift(x, dx, w).map(|q| r[q]))
+                        .unwrap_or(self.cval);
+                }
+                *v = T::select_middle(work);
+            }
+        }
+        Ok(())
+    }
+}
+
+mod rectangle;
+pub use rectangle::Rectangle;
+mod analysis;
+pub use analysis::{Analysis, AnalysisSample, Kind, Method};

@@ -12,6 +12,14 @@ The [design](DESIGN.md) describes the intended library. The [Rust window API](sp
 
 The [Python volume interface](spec/python.md) and [.NET span overloads](bindings/README.md) support threshold, minimum, maximum, median, resize, Gaussian and correlation on [eight scalar types](spec/scalar-types.md). Use signed or unsigned 8-, 16- or 32-bit integers, Float32 or Float64. NumPy Boolean images also support threshold, extrema, median and nearest resize. The adapters share a single Rust library and write directly into caller-owned outputs.
 
+Python also exposes [dense derivative and rectangle kernels](spec/operations/array-analysis.md).
+Large rectangular extrema and grayscale morphology use line scratch.
+Structure tensors default to shared Gaussian smoothing with fourth-order
+centered differences. Evaluate the smoothed field two samples beyond
+each edge using nearest source reads. Use `method="gaussian"` for
+sampled Gaussian derivatives. See the [numerical and timing comparison](benchmarks/ANALYSIS.md)
+before selecting tensor or integer Sobel variants in a consumer.
+
 A singleton chunk list has no numerical significance. For median, a length-one spatial axis contributes one sample. For explicit resize, expanding such an axis repeats that sample. See the [usage example](bindings/README.md#python-volumes).
 
 The [.NET plane operations](spec/operations/stack-planes.md) include explicit-spacing geometry, signed distance into independent output planes, Sobel magnitude, fused derivatives and accumulating histograms. See the [StackProcessing measurements](benchmarks/PLANES.md) for timing and scratch requirements.

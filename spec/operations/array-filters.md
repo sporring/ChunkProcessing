@@ -1,0 +1,107 @@
+# Whole-array local filters for qim3d
+
+Target the P1 filter requests in qim3d af59c52 (reviewed initially as b8a39d1 plus local requirements
+edits). These are explicit dense YX or ZYX operations. No change to
+StackProcessing b9f7a42b, its binary line morphology, normalized Sobel,
+singleton-reduced median, XYZ Gaussian, .NET bindings or scheduling.
+
+```python
+plan = cp.median_plan(src.dtype, size=2)
+work = np.empty(plan.workspace(src.shape), dtype=plan.dtype)
+plan.apply_into(src, out, work)
+cp.grey_plan("dilation", src.dtype, footprint=ball).apply_into(src, out)
+cp.gaussian_into(src, 1.0, out, mode="nearest")
+cp.sobel_magnitude_into(floats, magnitude)
+```
+
+All calls follow the [Python borrow rules](../python.md). Nonempty, native,
+C-order arrays, read-only input allowed, exact same shape and dtype for
+output. Return out. Reject invalid arguments, unsupported types, overlap
+and short or non-flat typed work before writes. Work may be oversized.
+None allocates the specified scratch only. No image scans for eligibility,
+padded images, threads, retained image pointers or per-plane callbacks.
+
+## Neighborhoods
+
+- `median_plan(dtype, size=None, footprint=None, origin=0, mode="reflect", cval=0)`
+- `grey_plan(kind, dtype, footprint=None, origin=0, mode="reflect", cval=0, *, size=None)`
+- `plan.workspace(shape) -> int` in elements of plan.dtype and
+  `plan.apply_into(src, out, work=None) -> out`.
+
+Use exactly one positive scalar or per-axis size or a nonempty Boolean
+footprint with at least one active entry. Plans own immutable offsets,
+independent of later footprint edits. Scalar size/origin expands to image
+rank. Each anchor floor(size/2) + origin must be inside its axis.
+Offsets are active index minus anchor, in array order. Widths fit positive
+Int32. Resolve each physical coordinate with reflect (repeat endpoints),
+mirror (omit duplicated endpoints), nearest (clamp), wrap (periodic) or
+constant (finite representable typed cval, integral on integer images).
+Every vote counts, even on singleton axes. No synthetic-axis votes in 2D.
+
+All eight numeric types and bool, nonzero mask bytes read true and stored
+as 0/1. Float order is Rust total order including signed zeros and NaNs.
+Keep SciPy fallback where this differs. Median selects sorted index
+floor(count/2), including ties on Boolean images. Minimum, maximum and
+erosion sample at the given offsets. Dilation negates offsets, including
+the anchor shift for even supports. Opening is erosion then dilation,
+closing the reverse. White_tophat takes source minus opening, black_tophat
+closing minus source, with typed wrapping integer subtraction. Reject
+Boolean top hats. The separate filters.tophat inversion and ball creation
+belong to qim3d. Use lowercase operation names.
+
+For full rectangles with any side above three, see the [separable path](array-analysis.md).
+For other compound filters extend the intermediate afresh at physical edges.
+The interior support is the sum of the two sets of offsets. Cache first
+pass planes by logical index, using at most the active Z span in planes
+(Y span in rows for 2D), capped by the vote count. If this would buffer the full image, use a
+row cache of min(votes, max(1, total rows − 1)) rows instead. A
+single-row image can still need one row. Median uses one
+typed element per active vote. Single extrema use no pixel workspace.
+Allow O(active votes) plan and row metadata. Centered reflected side-three
+extrema and odd reflected cubes may use existing fast paths.
+
+## Gaussian and Sobel
+
+`gaussian_into(src, sigma, out, *, radius=None, scratch=None, mode="reflect", cval=0)`
+keeps the existing order-zero [Gaussian](gaussian-3d.md) and extends it
+to all five modes above. Scalar or per-axis sigma and radius. Skip exact
+zero sigma. Use zero sigma for unselected axes, explicit radius for a
+custom truncation. Half-sample reflection remains the original fast path.
+Use finite Float64 cval in each pass before the typed store. Center then
+outermost-to-innermost symmetric pairs, Float64 fused multiply-add, typed
+store after each active Z,Y,X pass (truncate and saturate integers).
+At most max(0, active axes − 1) typed XY planes plus tap storage.
+Caller guarantees finite inputs and representable intermediate sums.
+Compare exactly to sequential native calls. SciPy comparisons allow
+one level per active integer pass, Float32 1e-6 absolute plus relative,
+Float64 1e-10 each.
+
+`sobel_magnitude_into(src, out, work=None)` accepts Float32 and Float64.
+Reflect radius one on each real axis. Differentiate with [-1,0,1] then
+smooth each other axis in increasing order with [1,2,1]. Compute taps
+in Float64, store in source precision after every axis. Square and add
+directions in array order in source precision then take the square root.
+IEEE overflow is allowed. No normalization or pixel scratch. Unit ramps
+give 8 (2D) or 32 (3D) inside and half at the ends. Float32 absolute and
+relative tolerance 1e-5, Float64 1e-10. See [integer Sobel](array-analysis.md) for promotion and overflow. Keep Dask and
+unsupported layouts with qim3d.
+
+## Rust and private ABI
+
+In `array_filters` use `Neighborhood { operation, offsets, mode, cval }`
+with signed ZYX triples, `workspace(shape)` and
+`apply_into(shape, src, dst, work)`. Use
+`gaussian_into(shape, src, dst, work, &plan, mode, cval)` with a
+ZyxReflect Gaussian coefficient plan and
+`sobel_magnitude_into(shape, rank, src, dst)`. Dense shapes have three
+usize extents. Rank two uses a leading one, or a middle one for rolling
+rows in compound morphology. Validate lengths and checked products.
+
+Private typed cp_v1_{neighborhood,gaussian_mode,sobel}_volume_SUFFIX
+symbols take the standard dense dimensions and source span. Neighborhood
+adds operation (median, minimum, maximum, dilation, opening, closing,
+white_tophat, black_tophat numbered from zero), flat Int32 offset span
+(length in scalars), mode and double cval. Gaussian adds sigma and
+optional radius triples, mode and double cval. Modes follow the order
+above starting at zero. Sobel adds rank. End with destination and, except
+for Sobel, scratch span. Null plus zero denotes no scratch.

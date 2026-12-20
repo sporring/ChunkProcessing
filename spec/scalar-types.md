@@ -11,7 +11,7 @@ Use this checklist for each scalar operation. State which combinations of source
 
 All eight numeric types T use the same source, destination and scratch type except threshold output. No array conversion, staging volume, implicit casting or per-pixel type dispatch. The set covers integers represented exactly in binary64 and native single and double precision. Wider integers require separate precision rules. Half precision requires a separate CPU and rounding assessment.
 
-NumPy bool supports threshold, min, max, median (majority) and nearest resize. Read nonzero as true and write canonical bytes. The .NET equivalent uses canonical byte masks 0/1 directly. Linear interpolation and weighted filters have no agreed conversion of fractional values to truth. Reject Boolean inputs for these calls in Python. Use explicit numeric images for weighted operations.
+NumPy bool supports threshold, min, max, median (majority for odd counts, true on an even tie) and nearest resize. Read nonzero as true and write canonical bytes. The .NET equivalent uses canonical byte masks 0/1 directly. Linear interpolation and weighted filters have no agreed conversion of fractional values to truth. Reject Boolean inputs for these calls in Python. Use explicit numeric images for weighted operations.
 
 The [flat span operations](operations/typed-spans.md) have separate storage rules for typed reductions, stretch and conversions. They use the same eight source types in Rust, the private C ABI and .NET.
 
@@ -44,3 +44,10 @@ The [private C declarations](../crates/chunkprocessing-ffi/include/chunkprocessi
 ## Verification
 
 The [hand-calculated row](../tests/fixtures/scalar-types.json) fixes the comparison at equality, reflected edges and asymmetric kernel direction. The [Rust tests](../crates/chunkprocessing/tests/scalar.rs) split the row across allocations. The [Python tests](../bindings/python/test_native.py) exercise the numeric matrix, saturation, total order, noncanonical true bytes, argument validation and direct addresses. The [F# probe](../bindings/dotnet/scalar.fsx) checks the typed overloads and managed allocation behavior. Use the [optional SciPy comparison](../reference/qim3d/scalar_types.py) for finite inputs.
+
+[Whole-array filters](operations/array-filters.md) cover the eight numeric
+types for grayscale neighborhoods and smoothing, also masks for extrema,
+median, opening and closing, and Float32/64 for reflected Sobel magnitude.
+
+[Dense analysis](operations/array-analysis.md) adds integer Sobel promotion,
+same-type rectangles and floating gradient, Hessian and tensor components.

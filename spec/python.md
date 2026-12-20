@@ -4,7 +4,7 @@ The `chunkprocessing` module takes one NumPy array per image. It has no list of 
 
 The module loads the matching Rust shared library from `CHUNKPROCESSING_LIB` once. Use its private C calling convention directly via ctypes. One synchronous native computation per operation, with the GIL released and strong array references alive. The caller prevents resizing, concurrent mutation and aliasing during the call. Rust retains no pointers and starts no threads. No compiled Python or C shim is required.
 
-All seven functions use the [scalar types and arithmetic rules](scalar-types.md). Dispatch once by source dtype. The explicit threshold_u16_into, maximum_u16_into, minimum_u16_into and correlate_f32_into names keep their typed restrictions. gaussian_zyx_into also accepts the new numeric types.
+These functions use the [scalar types and arithmetic rules](scalar-types.md). Dispatch once by source dtype. The explicit threshold_u16_into, maximum_u16_into, minimum_u16_into and correlate_f32_into names keep their typed restrictions. gaussian_zyx_into also accepts the new numeric types.
 
 | Python function | Contract |
 |---|---|
@@ -13,8 +13,15 @@ All seven functions use the [scalar types and arithmetic rules](scalar-types.md)
 | `median_into(src, radius, out, *, mode="zero", scratch=None)` | 3D. [Median](operations/median.md) with zero exterior by default. Pass `mode="reflect"` for the previous behavior. The private qim3d adapter keeps its reflection default. Use odd sizes with feasible UInt32 radius. One flat typed scratch of (2r+1)^k elements, allocated if omitted. Floating total order is specific to ChunkProcessing. |
 | `resize_into(src, out, *, mode="linear")` | 3D, shape from destination. [Endpoint resize](operations/geometry.md), linear or nearest. |
 | `correlate_into(src, weights, out)` | 3D numeric, finite odd 3D kernel in supplied order, zero exterior, [fused accumulation](scalar-types.md), no image scratch. Caller guarantees finite image values and representable sums. |
-| `gaussian_into(src, sigma, out, *, radius=None, scratch=None)` | 3D numeric, [reflected ZYX](operations/gaussian-3d.md) with Float64 FMA at every radius. Historical SciPy results can differ at integer truncation boundaries. Sigma and explicit radius are scalars or ZYX triples. Finite nonnegative sigma, default radius floor(4σ+0.5). Exact zero skips that axis. Use flat typed scratch of H×W×max(0,active axes−1) elements, allocated if omitted. Coefficients are planned per call. |
+| `gaussian_into(src, sigma, out, *, radius=None, scratch=None, mode="reflect", cval=0)` | 2D or 3D numeric, [reflected ZYX](operations/gaussian-3d.md) with Float64 FMA at every radius. Historical SciPy results can differ at integer truncation boundaries. Sigma and explicit radius are scalars, YX pairs or ZYX triples. Finite nonnegative sigma, default radius floor(4σ+0.5). Exact zero skips that axis. Use flat typed scratch of H×W×max(0,active axes−1) elements, allocated if omitted. Coefficients are planned per call. |
 
 Images are native-endian, aligned, C-order plain ndarrays without dtype metadata or negative strides. Nonempty ZYX unless stated otherwise. Allow read-only sources. Return the exact supplied writable disjoint output of the same shape and dtype unless stated otherwise. Check scratch including its unused tail for overlap. Reject unsupported arrays and arguments with ValueError before writes. Do not copy, coerce or assemble arrays. Failures after starting execution propagate and invalidate output. Host dispatch, warnings, tiny-sigma conventions, classes and fallback stay in qim3d.
 
 The [C header](../crates/chunkprocessing-ffi/include/chunkprocessing.h) uses checked element counts. New full-volume calls take depth, height, width, source pointer and length. Extrema append destination and length. Resize appends output dimensions and interpolation (0 nearest, 1 linear). Correlation appends kernel dimensions, weights and length. Median appends radius and boundary (0 zero, 1 reflect). Gaussian appends three doubles and optional three UInt64 radii by pointer. Each ends with destination and length, followed for median and Gaussian by typed scratch and length. Empty Gaussian scratch uses null and zero.
+
+See [whole-array filters](operations/array-filters.md) for YX and ZYX
+neighborhood plans, grayscale morphology, additional Gaussian modes
+and reflected Sobel magnitude.
+
+[Dense derivatives and rectangles](operations/array-analysis.md) extend
+the filter plans, integer Sobel and whole-array tensor analysis.

@@ -11,8 +11,8 @@ pub enum GaussianMode {
 
 /// Reusable normalized taps, indexed in ZYX order.
 pub struct Gaussian {
-    mode: GaussianMode,
-    weights: [Vec<f64>; 3],
+    pub(crate) mode: GaussianMode,
+    pub(crate) weights: [Vec<f64>; 3],
 }
 
 /// Allocation-free StackProcessing pass description. The optional size is
@@ -465,7 +465,7 @@ fn reflect_columns<'a, T: Pixel + 'a>(
 // Slabs and regular grids share the same X cuts in every Y/Z row.
 // On the X interior both shifted rows cover the entire destination run.
 #[inline]
-fn reflect_forward<'a, T: Pixel + 'a>(
+pub(crate) fn reflect_forward<'a, T: Pixel + 'a>(
     k: &[f64],
     out: &mut [T],
     center: impl Fn(usize) -> &'a [T],

@@ -181,23 +181,45 @@ impl Pca {
         }
         let matrix = scratch.get_mut(..rows.len()).ok_or(ImageError::Workspace)?;
         self.covariance_into(matrix)?;
-        jacobi(matrix, values, rows)
+        jacobi(matrix, values, rows, |x| x.hypot(1.))
     }
 }
 
-pub fn eigen3([a, b, c, d, e, f]: [f64; 6]) -> Result<([f64; 3], [[f64; 3]; 3])> {
+pub fn eigen3(matrix: [f64; 6]) -> Result<([f64; 3], [[f64; 3]; 3])> {
+    solve3(matrix, |x| x.hypot(1.))
+}
+
+// CPU numerics: only the new dense tensor path uses this specialization.
+// After scaling a 3x3 matrix, |a_ii| <= 3 under orthogonal rotations.
+// The off-diagonal cutoff bounds |tau| below 4e15, and |t| <= 1.
+// Thus neither norm needs the overflow handling of a general hypot.
+pub(crate) fn dense_eigen3(matrix: [f64; 6]) -> Result<([f64; 3], [[f64; 3]; 3])> {
+    solve3(matrix, |x| x.mul_add(x, 1.).sqrt())
+}
+
+fn solve3(
+    [a, b, c, d, e, f]: [f64; 6],
+    norm: impl Fn(f64) -> f64,
+) -> Result<([f64; 3], [[f64; 3]; 3])> {
     let mut values = [0.; 3];
     let mut vectors = [[0.; 3]; 3];
     jacobi(
         &mut [a, b, c, b, d, e, c, e, f],
         &mut values,
         vectors.as_flattened_mut(),
+        norm,
     )?;
     Ok((values, vectors))
 }
 
 // Cyclic symmetric Jacobi rotations. Rotate eigenvector rows in place.
-fn jacobi(a: &mut [f64], values: &mut [f64], rows: &mut [f64]) -> Result<()> {
+#[inline]
+fn jacobi(
+    a: &mut [f64],
+    values: &mut [f64],
+    rows: &mut [f64],
+    norm: impl Fn(f64) -> f64,
+) -> Result<()> {
     let n = values.len();
     if a.iter().any(|x| !x.is_finite()) {
         return Err(ImageError::Kernel);
@@ -222,8 +244,8 @@ fn jacobi(a: &mut [f64], values: &mut [f64], rows: &mut [f64]) -> Result<()> {
                 }
                 done = false;
                 let tau = (a[j * n + j] - a[i * n + i]) / (2. * b);
-                let t = tau.signum() / (tau.abs() + tau.hypot(1.));
-                let c = 1. / t.hypot(1.);
+                let t = tau.signum() / (tau.abs() + norm(tau));
+                let c = 1. / norm(t);
                 let s = t * c;
                 let rotate = |x, y| (c * x - s * y, s * x + c * y);
                 for k in 0..n {

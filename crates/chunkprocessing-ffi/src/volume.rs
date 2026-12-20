@@ -30,6 +30,33 @@ unsafe fn volumes<T: Copy>(
         &mut [T],
     ) -> Result<(), chunkprocessing::ImageError>,
 ) -> Result<(), i32> {
+    // SAFETY: same ownership contract, with checked slice borrows below.
+    unsafe {
+        arrays(
+            dims,
+            (src, len),
+            output,
+            (dst, dst_len),
+            (work, work_len),
+            |input, out, scratch| {
+                apply(
+                    Window::whole(input, dims)?,
+                    ImageViewMut::new(out, output)?,
+                    scratch,
+                )
+            },
+        )
+    }
+}
+
+unsafe fn arrays<T, U>(
+    dims: [u64; 3],
+    (src, len): Source<T>,
+    output: [u64; 3],
+    (dst, dst_len): Span<U>,
+    (work, work_len): Span<T>,
+    apply: impl FnOnce(&[T], &mut [U], &mut [T]) -> Result<(), chunkprocessing::ImageError>,
+) -> Result<(), i32> {
     let (n, m, s) = (size(len)?, size(dst_len)?, size(work_len)?);
     if n != elements(dims)? || m != elements(output)? {
         return Err(INVALID);
@@ -46,12 +73,7 @@ unsafe fn volumes<T: Copy>(
     };
     // SAFETY: checked against input and scratch.
     let out = unsafe { slice::from_raw_parts_mut(dst, m) };
-    apply(
-        Window::whole(input, dims).map_err(|_| INVALID)?,
-        ImageViewMut::new(out, output).map_err(|_| INVALID)?,
-        scratch,
-    )
-    .map_err(|_| INVALID)
+    apply(input, out, scratch).map_err(|_| INVALID)
 }
 
 macro_rules! threshold {
@@ -350,7 +372,7 @@ impl chunkprocessing::Scalar for Mask {
 impl chunkprocessing::filters::MedianSample for Mask {
     fn select_middle(buf: &mut [Self]) -> Self {
         Self(u8::from(
-            buf.iter().filter(|v| v.0 != 0).count() > buf.len() / 2,
+            buf.iter().filter(|v| v.0 != 0).count() >= buf.len().div_ceil(2),
         ))
     }
     fn copy_identity(src: &[Self], dst: &mut [Self]) {
@@ -360,5 +382,6 @@ impl chunkprocessing::filters::MedianSample for Mask {
     }
 }
 
+include!("array_filters.rs");
 include!("geometry.rs");
 include!("scalar_exports.rs");

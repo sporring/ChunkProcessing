@@ -18,6 +18,7 @@
 //! ```
 #![forbid(unsafe_code)]
 
+pub mod array_filters;
 mod axis;
 mod binary_morphology;
 pub mod components;

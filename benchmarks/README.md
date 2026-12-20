@@ -113,3 +113,11 @@ The harness writes the same Float32 samples and weights for each backend. It ver
 ## Interpreting a new run
 
 Compare matching case, shape, machine, build flags and runtime versions. Read the [protocol and limitations](RESULTS.md#measurement-protocol) before comparing memory or speed. The summarizer checks output digests across related rows within each CSV and prints a Markdown table. For the asymmetric sweep, it checks input and kernel hashes across clients and exact output hashes across buffering choices within a client. Keep each file to one runtime configuration. Preserve previous baselines when refreshing the originals. The [roadmap](../docs/ROADMAP.md#performance-and-memory-tests) describes the proposed regression policy.
+
+See [whole-array filter comparisons](ARRAY_FILTERS.md) for the opt-in
+SciPy timing and scratch measurements covering footprints, grayscale
+opening, Gaussian boundaries and reflected Sobel.
+
+[Dense derivatives and rectangles](ANALYSIS.md) includes the qim3d
+public 7³ comparison, the larger size sweep, integer Sobel, shared
+smoothing accuracy and tensor memory measurements.

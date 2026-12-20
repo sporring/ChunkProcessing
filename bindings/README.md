@@ -66,6 +66,28 @@ cp.gaussian_into(source, (0, 1.5, 1.5), result)
 cp.threshold_into(source, 7, np.empty(source.shape, dtype=bool))
 ```
 
+The [whole-array filter contract](../spec/operations/array-filters.md) covers
+2D and 3D median and grayscale plans, five boundary modes for Gaussian
+smoothing, and reflected floating Sobel magnitude. For example, use
+`plan = cp.median_plan(source.dtype, size=2)` and
+`plan.apply_into(source, result)` for the upper median. Pass a reusable
+flat array of `plan.workspace(source.shape)` elements as the third
+argument to avoid repeated scratch allocation. The development adapter
+uses the same signatures with the library handle first when creating a
+plan or calling a standalone function. Use true YX rank for 2D Sobel. For signed and unsigned 8/16/32-bit inputs
+supply Float16/32/64 outputs respectively. See [derivative and tensor
+methods](../spec/operations/array-analysis.md) for the explicit 32-bit
+directional policy, component order and caller workspace. Full rectangles
+with sides over three automatically use a compact separable plan. Always
+query the selected plan's workspace before reusing a pool buffer.
+
+The experimental Python `tensor_plan` now defaults to `method="centered4"`.
+Use this method explicitly on `gradient_into` for the same extended smoothing
+and five-point differences. For the previous tensor result select
+`method="gaussian"`. The three-point method remains `method="centered"`.
+Recheck `plan.workspace(shape)` when changing methods. The Hessian keeps its
+existing stencil. See the [boundary study](../benchmarks/ANALYSIS.md#where-the-orientation-errors-occur).
+
 The standalone median now defaults to zero exterior, matching Rust and .NET. To keep the earlier reflected result, use `cp.median_into(source, 1, result, mode="reflect")`. The private qim3d adapter still defaults to reflection.
 
 Each call borrows aligned C-order arrays, releases the GIL during native execution and returns the supplied output. Keep inputs immutable and outputs and scratch exclusive. Do not resize arrays until return. No per-plane Python loops, halo packing, coercions or staging images. Scratch, when needed, is flat and reusable. The [private adapter](python/_native.py) retains the development library handle convention for qim3d. Its threshold and extrema helpers can decline unsupported combinations before allocation. The consumer controls fallback.
@@ -104,6 +126,10 @@ for script in axis pointwise reductions typed replay median gaussian scalar plan
 done
 dotnet fsi --lib:../stackProcessing/src/Chunk --reference:"$managed/ChunkProcessing.dll" --exec bindings/dotnet/stream.fsx
 python -B bindings/python/test_native.py -v
+python -B bindings/python/test_array_filters.py -v
+python -B bindings/python/test_analysis.py -v
+# Optional SciPy comparisons
+python -B reference/qim3d/array_filters.py
 # Optional upstream wheel comparison
 python -B reference/qim3d/check.py
 ```

@@ -91,3 +91,9 @@ StackProcessing 05a9e98d supplies equally located active spans. The four calls a
 | Project3Into · cp_v1_project3_f32 | Supply nine Float32 weights in row-major order. Compute three row dot products with XYZ, writing one separate component per row. The host converts its basis once. | StackChunk.fs projectVectorBasisFloat32 |
 
 Use finite Float32 samples and weights with representable products and sums. Keep separate Float32 multiply and add rounding. Check exact results on simple cases, including (3,4,0) → 25 and a nonsymmetric matrix. Exercise all byte pairs, repeated inputs, singleton and irregular tails, guard bytes, invalid sizes, late overlap, parallel disjoint calls and release after failure. The scheduler retains both branches through Difference and owns each result.
+
+[Whole-array filters](operations/array-filters.md) specify the additional
+Python-only private exports and scratch requirements.
+
+See [dense analysis](operations/array-analysis.md) for private component
+tables, rectangle descriptors and promoted Sobel outputs.
