@@ -2,11 +2,17 @@
 
 /// Exact extrema in total order, plus the storage rules for real results.
 pub trait Scalar: Copy + Default + Into<f64> {
+    /// Least sample under this type's ordering.
     const LOW: Self;
+    /// Greatest sample under this type's ordering.
     const HIGH: Self;
+    /// Select the lower sample under the storage ordering.
     fn min_sample(self, other: Self) -> Self;
+    /// Select the higher sample under the storage ordering.
     fn max_sample(self, other: Self) -> Self;
+    /// Store a real value, rounding integer destinations to nearest even.
     fn nearest(value: f64) -> Self;
+    /// Store a real value, truncating fractional parts for integer destinations.
     fn truncate(value: f64) -> Self;
     /// ndimage interpolation rounds integer half ties away from zero.
     fn interpolated(value: f64) -> Self {
@@ -70,8 +76,11 @@ floating!(f64, u64);
 /// Reuse the exclusive output as inter-pass storage. For integer ranks
 /// preserve the exact bits until the final axis, including UInt32 to f32.
 pub trait RankStorage<T>: Copy {
+    /// Preserve a source value in intermediate storage without changing its rank.
     fn save(v: T) -> Self;
+    /// Recover the exact source value stored by a preceding pass.
     fn load(self) -> T;
+    /// Convert a final selected value to the output type.
     fn finish(v: T) -> Self;
 }
 impl<T: Scalar> RankStorage<T> for T {

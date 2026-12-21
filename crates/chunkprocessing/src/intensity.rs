@@ -1,38 +1,61 @@
 //! Pointwise operations on active, equally located spans.
 use crate::{region::Result, ImageError};
+/// Per-sample or broadcast input to a pointwise Float32 operation.
 #[derive(Clone, Copy)]
 pub enum Operand<'a> {
+    /// Borrow one value per output sample.
     Samples(&'a [f32]),
+    /// Reuse a single value at every position.
     Scalar(f32),
 }
+/// Elementwise Float32 operation in operand order.
 #[derive(Clone, Copy)]
 pub enum Arithmetic {
+    /// Sum both operands.
     Add,
+    /// Subtract the right operand from the left.
     Subtract,
+    /// Multiply both operands.
     Multiply,
+    /// Divide with denominator validation.
     Divide,
     /// IEEE division, including zero divisors. Divide retains checked behavior.
     DivideIeee,
     /// Strict comparison, taking the right operand on ties and unordered pairs.
     MinimumRight,
+    /// Choose the left operand only when strictly greater.
     MaximumRight,
+    /// Select the least sample in the footprint.
     Minimum,
+    /// Select the greatest sample in the footprint.
     Maximum,
 }
+/// Pairwise comparison for a byte mask.
 #[derive(Clone, Copy)]
 pub enum Relation {
+    /// Test equality.
     Equal,
+    /// Test inequality.
     NotEqual,
+    /// Test strict less-than.
     Less,
+    /// Test less-than or equality.
     LessEqual,
+    /// Test strict greater-than.
     Greater,
+    /// Test greater-than or equality.
     GreaterEqual,
 }
+/// Bitwise byte operations and directional mask difference.
 #[derive(Clone, Copy)]
 pub enum Logic {
+    /// Bitwise intersection.
     And,
+    /// Bitwise union.
     Or,
+    /// Bitwise exclusive or.
     Xor,
+    /// One for a nonzero left sample and a zero right sample.
     Difference,
 }
 
@@ -43,6 +66,7 @@ fn lengths(n: usize, a: usize, b: usize) -> Result<()> {
         Err(ImageError::Buffer)
     }
 }
+/// Apply a binary operation without materializing broadcast operands.
 pub fn arithmetic_into(a: Operand, b: Operand, op: Arithmetic, out: &mut [f32]) -> Result<()> {
     use Operand::*;
     for input in [a, b] {
@@ -93,6 +117,7 @@ pub fn arithmetic_into(a: Operand, b: Operand, op: Arithmetic, out: &mut [f32]) 
     }
     Ok(())
 }
+/// Compare equal-length inputs and write byte 1 for true and 0 for false.
 pub fn compare_into<T: PartialOrd>(a: &[T], b: &[T], op: Relation, out: &mut [u8]) -> Result<()> {
     lengths(out.len(), a.len(), b.len())?;
     for ((x, y), d) in a.iter().zip(b).zip(out) {
@@ -108,6 +133,7 @@ pub fn compare_into<T: PartialOrd>(a: &[T], b: &[T], op: Relation, out: &mut [u8
     }
     Ok(())
 }
+/// Select the input where the mask is nonzero and the outside value elsewhere.
 pub fn mask_into<T: Copy>(a: &[T], mask: &[u8], outside: T, out: &mut [T]) -> Result<()> {
     lengths(out.len(), a.len(), mask.len())?;
     for ((&x, &m), d) in a.iter().zip(mask).zip(out) {
@@ -115,6 +141,7 @@ pub fn mask_into<T: Copy>(a: &[T], mask: &[u8], outside: T, out: &mut [T]) -> Re
     }
     Ok(())
 }
+/// Combine corresponding bytes into a separate output slice.
 pub fn logic_into(a: &[u8], b: &[u8], op: Logic, out: &mut [u8]) -> Result<()> {
     lengths(out.len(), a.len(), b.len())?;
     for ((&x, &y), d) in a.iter().zip(b).zip(out) {
@@ -136,12 +163,15 @@ fn map_into<T: Copy, U>(a: &[T], out: &mut [U], f: impl Fn(T) -> U) -> Result<()
     }
     Ok(())
 }
+/// Write 1 where the input byte is zero and 0 elsewhere.
 pub fn not_into(a: &[u8], out: &mut [u8]) -> Result<()> {
     map_into(a, out, |x| u8::from(x == 0))
 }
+/// Convert each sample using the destination's From implementation.
 pub fn cast_into<T: Copy, U: From<T>>(a: &[T], out: &mut [U]) -> Result<()> {
     map_into(a, out, U::from)
 }
+/// Write 1 for values in the closed interval and 0 otherwise.
 pub fn range_into(a: &[f32], [lo, hi]: [f32; 2], out: &mut [u8]) -> Result<()> {
     map_into(a, out, |x| u8::from(lo <= x && x <= hi))
 }
@@ -150,22 +180,32 @@ pub fn range_into(a: &[f32], [lo, hi]: [f32; 2], out: &mut [u8]) -> Result<()> {
 pub fn cast_u8_into(a: &[f32], out: &mut [u8]) -> Result<()> {
     map_into(a, out, |x| x.round_ties_even() as u8)
 }
+/// Round to nearest even and saturate into unsigned 16-bit samples.
 pub fn cast_u16_into(a: &[f32], out: &mut [u16]) -> Result<()> {
     map_into(a, out, |x| x.round_ties_even() as u16)
 }
 
+/// Single-input pointwise Float32 transform.
 #[derive(Debug, Clone, Copy)]
 pub enum Unary {
+    /// Absolute value.
     Abs,
+    /// Natural logarithm.
     Log,
+    /// Square root.
     Sqrt,
+    /// Multiply the sample by itself.
     Square,
+    /// Add the first parameter and multiply by the second.
     ShiftScale(f32, f32),
+    /// Subtract each sample from the supplied maximum.
     Invert(f32),
+    /// Limit values to the ordered lower and upper bounds.
     Clamp(f32, f32),
     /// Propagate NaN and order -0 before +0 when choosing bounds.
     ClampIeee(f32, f32),
 }
+/// Apply a single transform to each input sample.
 pub fn unary_into(a: &[f32], op: Unary, out: &mut [f32]) -> Result<()> {
     use Unary::*;
     if matches!(op, Clamp(lo, hi) | ClampIeee(lo, hi) if lo>hi || !lo.is_finite() || !hi.is_finite())
@@ -217,12 +257,14 @@ pub fn clamp_extended_into(src: &[f32], lo: f32, hi: f32, dst: &mut [f32]) -> Re
     }
 }
 
+/// Write 1 for bytes greater than or equal to the threshold and 0 otherwise.
 pub fn threshold_u8_into(src: &[u8], level: u8, dst: &mut [u8]) -> Result<()> {
     map_into(src, dst, |x| u8::from(x >= level))
 }
 
 /// Conversion between numeric pixel types, selected at compile time.
 pub trait SaturatingFrom<T> {
+    /// Convert one pixel using the destination's saturation rules.
     fn saturated(x: T) -> Self;
 }
 
@@ -271,6 +313,7 @@ impl SaturatingFrom<f32> for f64 {
     }
 }
 
+/// Convert samples with saturation and nearest-even rounding for integer destinations.
 pub fn saturating_cast_into<T: Copy, U: SaturatingFrom<T>>(src: &[T], dst: &mut [U]) -> Result<()> {
     map_into(src, dst, U::saturated)
 }

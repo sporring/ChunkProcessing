@@ -2,6 +2,7 @@
 use crate::{filled, region::Result, ImageError};
 use std::f64::consts::TAU;
 
+/// Real and imaginary components of one single-precision complex sample.
 pub type Complex = [f32; 2];
 type Pair = [f64; 2];
 fn mul([a, b]: Pair, [c, d]: Pair) -> Pair {
@@ -151,6 +152,7 @@ fn elements(shape: [usize; 3]) -> Result<usize> {
         .ok_or(ImageError::Overflow)
 }
 
+/// Reusable transform tables and working storage for a dense volume.
 pub struct FftPlan {
     n: usize,
     x: Axis,
@@ -160,6 +162,7 @@ pub struct FftPlan {
     work: Vec<Pair>,
 }
 impl FftPlan {
+    /// Prepare transform tables and storage for the given ZYX domain and batch depth.
     pub fn new([d, h, w]: [usize; 3], batch_depth: usize) -> Result<Self> {
         let n = elements([d, h, w])?;
         if batch_depth == 0 {
@@ -213,6 +216,7 @@ impl FftPlan {
             }
         }
     }
+    /// Transform complex samples in place, optionally using the inverse transform.
     pub fn transform_in_place(&mut self, data: &mut [Complex], inverse: bool) -> Result<()> {
         if data.len() != self.n {
             return Err(ImageError::Buffer);
@@ -228,9 +232,11 @@ impl FftPlan {
         }
         Ok(())
     }
+    /// Write the full complex spectrum of a real volume.
     pub fn forward_into(&mut self, src: &[f32], dst: &mut [Complex]) -> Result<()> {
         self.forward(src, dst, self.x.n)
     }
+    /// Write the Hermitian half spectrum with X length floor(width/2) + 1.
     pub fn forward_real_into(&mut self, src: &[f32], dst: &mut [Complex]) -> Result<()> {
         self.forward(src, dst, self.x.n / 2 + 1)
     }
@@ -250,9 +256,11 @@ impl FftPlan {
         self.yz(dst, width, false);
         Ok(())
     }
+    /// Invert a full spectrum into a real volume. The input spectrum is mutable workspace.
     pub fn inverse_into(&mut self, src: &mut [Complex], dst: &mut [f32]) -> Result<()> {
         self.inverse(src, dst, self.x.n)
     }
+    /// Invert a Hermitian half spectrum into a real volume using mutable input storage.
     pub fn inverse_real_into(&mut self, src: &mut [Complex], dst: &mut [f32]) -> Result<()> {
         self.inverse(src, dst, self.x.n / 2 + 1)
     }
@@ -276,6 +284,7 @@ impl FftPlan {
         Ok(())
     }
 }
+/// Reorder frequency samples into a separate destination by shifting each axis.
 pub fn shift_into([d, h, w]: [usize; 3], src: &[Complex], dst: &mut [Complex]) -> Result<()> {
     if src.len() != elements([d, h, w])? || src.len() != dst.len() {
         return Err(ImageError::Buffer);
@@ -292,14 +301,20 @@ pub fn shift_into([d, h, w]: [usize; 3], src: &[Complex], dst: &mut [Complex]) -
     Ok(())
 }
 
+/// Real-valued representation to extract from complex samples.
 #[derive(Debug, Clone, Copy)]
 pub enum Component {
+    /// Real component.
     Real,
+    /// Imaginary component.
     Imaginary,
+    /// Euclidean modulus.
     Magnitude,
+    /// Phase angle in radians.
     Phase,
 }
 
+/// Combine two channels as Cartesian or polar components.
 pub fn complex_into(a: &[f64], b: &[f64], polar: bool, dst: &mut [Complex]) -> Result<()> {
     if a.len() != dst.len() || b.len() != dst.len() {
         return Err(ImageError::Buffer);
@@ -310,6 +325,7 @@ pub fn complex_into(a: &[f64], b: &[f64], polar: bool, dst: &mut [Complex]) -> R
     }
     Ok(())
 }
+/// Extract the requested scalar component of each complex sample.
 pub fn component_into(src: &[Complex], component: Component, dst: &mut [f32]) -> Result<()> {
     if src.len() != dst.len() {
         return Err(ImageError::Buffer);
@@ -327,6 +343,7 @@ pub fn component_into(src: &[Complex], component: Component, dst: &mut [f32]) ->
     }
     Ok(())
 }
+/// Negate each imaginary component and preserve the real part.
 pub fn conjugate_into(src: &[Complex], dst: &mut [Complex]) -> Result<()> {
     if src.len() != dst.len() {
         return Err(ImageError::Buffer);

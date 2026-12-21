@@ -46,6 +46,7 @@ fn validate<T>(x: &[T], dst: &[T], first: u64, params: &[f64]) -> Result<()> {
     Ok(())
 }
 
+/// Add Gaussian noise using a seed and global sample positions for reproducible partitioning.
 pub fn add_normal_into<T: Scalar>(
     src: &[T],
     mean: f64,
@@ -67,6 +68,7 @@ pub fn add_normal_into<T: Scalar>(
     Ok(())
 }
 
+/// Replace selected samples by salt or pepper using a seed and global sample positions.
 pub fn salt_and_pepper_into<T: Scalar>(
     src: &[T],
     probability: f64,
@@ -164,6 +166,7 @@ fn product_count(limit: f64, seed: u64, index: u64) -> Result<f64> {
     Err(ImageError::Overflow)
 }
 
+/// Add Poisson noise using a seed and global sample positions.
 pub fn add_poisson_into<T: Scalar>(
     src: &[T],
     lambda: f64,

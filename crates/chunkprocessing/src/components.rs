@@ -9,6 +9,7 @@ fn sizes(n: usize, lens: [usize; 3]) -> Result<()> {
     }
 }
 
+/// Split interleaved RGB bytes into three independent channel slices.
 pub fn split_rgb_into(src: &[u8], [r, g, b]: [&mut [u8]; 3]) -> Result<()> {
     let (pixels, tail) = src.as_chunks::<3>();
     if !tail.is_empty() {
@@ -20,6 +21,7 @@ pub fn split_rgb_into(src: &[u8], [r, g, b]: [&mut [u8]; 3]) -> Result<()> {
     }
     Ok(())
 }
+/// Interleave equal-length red, green and blue slices into RGB triples.
 pub fn join_rgb_into([r, g, b]: [&[u8]; 3], dst: &mut [u8]) -> Result<()> {
     let (pixels, tail) = dst.as_chunks_mut::<3>();
     if !tail.is_empty() {
@@ -31,6 +33,7 @@ pub fn join_rgb_into([r, g, b]: [&[u8]; 3], dst: &mut [u8]) -> Result<()> {
     }
     Ok(())
 }
+/// Split RGB bytes into floating channels scaled to the requested interval.
 pub fn rgb_scale_into(src: &[u8], [low, high]: [f64; 2], [r, g, b]: [&mut [f32]; 3]) -> Result<()> {
     if low >= high || !(low as f32).is_finite() || !(high as f32).is_finite() {
         return Err(ImageError::Kernel);
@@ -45,6 +48,7 @@ pub fn rgb_scale_into(src: &[u8], [low, high]: [f64; 2], [r, g, b]: [&mut [f32];
     }
     Ok(())
 }
+/// Write the Euclidean length of each vector given separate XYZ components.
 pub fn magnitude_into([x, y, z]: [&[f32]; 3], out: &mut [f32]) -> Result<()> {
     sizes(out.len(), [x.len(), y.len(), z.len()])?;
     for (i, d) in out.iter_mut().enumerate() {
@@ -52,6 +56,7 @@ pub fn magnitude_into([x, y, z]: [&[f32]; 3], out: &mut [f32]) -> Result<()> {
     }
     Ok(())
 }
+/// Multiply each XYZ vector by a three-row basis into three output slices.
 pub fn project_into(
     [x, y, z]: [&[f32]; 3],
     basis: [[f32; 3]; 3],
@@ -94,6 +99,7 @@ fn validate(v: [&[f32]; 3], reference: [f32; 3], n: usize) -> Result<()> {
     }
     Ok(())
 }
+/// Sum the squares of corresponding XYZ components.
 pub fn squared_magnitude_into([x, y, z]: [&[f32]; 3], out: &mut [f32]) -> Result<()> {
     sizes(out.len(), [x.len(), y.len(), z.len()])?;
     for (i, d) in out.iter_mut().enumerate() {
@@ -101,6 +107,7 @@ pub fn squared_magnitude_into([x, y, z]: [&[f32]; 3], out: &mut [f32]) -> Result
     }
     Ok(())
 }
+/// Take the dot product of each vector with the same reference vector.
 pub fn dot_into(v: [&[f32]; 3], r: [f32; 3], out: &mut [f32]) -> Result<()> {
     validate(v, r, out.len())?;
     for (i, d) in out.iter_mut().enumerate() {
@@ -108,6 +115,7 @@ pub fn dot_into(v: [&[f32]; 3], r: [f32; 3], out: &mut [f32]) -> Result<()> {
     }
     Ok(())
 }
+/// Write each input vector crossed with the reference vector in XYZ order.
 pub fn cross_into(v: [&[f32]; 3], r: [f32; 3], out: [&mut [f32]; 3]) -> Result<()> {
     validate(v, r, v[0].len())?;
     sizes(v[0].len(), out.each_ref().map(|d| d.len()))?;
@@ -119,6 +127,7 @@ pub fn cross_into(v: [&[f32]; 3], r: [f32; 3], out: [&mut [f32]; 3]) -> Result<(
     }
     Ok(())
 }
+/// Write angles to a nonzero reference in radians. A near-zero input vector gives NaN.
 pub fn angle_into(v: [&[f32]; 3], r: [f32; 3], out: &mut [f32]) -> Result<()> {
     validate(v, r, out.len())?;
     let [a, b, c] = r.map(f64::from);

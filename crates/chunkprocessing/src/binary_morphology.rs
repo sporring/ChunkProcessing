@@ -1,16 +1,23 @@
 //! Ordered line passes for StackProcessing-compatible 3D binary morphology.
 use std::ops::Range;
 
+/// Operation performed by each directional line.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BinaryOp {
+    /// Expand the foreground along the line.
     Dilate,
+    /// Shrink the foreground along the line.
     Erode,
 }
 
+/// Invalid binary filter parameters or storage.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MorphologyError {
+    /// The radius is outside the supported plan range.
     Radius,
+    /// Image dimensions, sample counts or output coordinates are invalid.
     Shape,
+    /// The supplied planes do not form the required neighborhood.
     Window,
 }
 
@@ -151,11 +158,16 @@ impl BinaryLine {
     }
 }
 
+/// Sequence of directional operations approximating a 3D ball.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BinaryFilter {
+    /// Expand the foreground along the line.
     Dilate,
+    /// Shrink the foreground along the line.
     Erode,
+    /// Erode then dilate.
     Open,
+    /// Dilate then erode.
     Close,
 }
 
@@ -176,11 +188,16 @@ pub fn binary_plan(
     ))
 }
 
+/// Pair of binary branches combined by mask difference.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BinaryContrast {
+    /// Original foreground minus its opening.
     WhiteTopHat,
+    /// Closing minus the original foreground.
     BlackTopHat,
+    /// Dilation minus erosion.
     Gradient,
+    /// Foreground remaining after subtracting the erosion.
     Contour,
 }
 /// Branches for foreground difference. None means retain the input.

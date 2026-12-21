@@ -1,6 +1,7 @@
 //! Up to three one-dimensional passes. Scratch belongs to the caller.
 use crate::{region::Result, Boundary, ImageError, ImageViewMut, Scalar as Pixel, Shape, Window};
 
+/// Order, exterior and arithmetic for separable smoothing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GaussianMode {
     /// Zero exterior. Fused Float32 accumulation and nearest-even UInt16.
@@ -24,6 +25,7 @@ pub struct GaussianPass {
 }
 
 impl GaussianPass {
+    /// Plan a nonnegative scale and an optional odd width. Zero scale skips the pass.
     pub fn new(sigma: f64, window_size: Option<u32>) -> Result<Self> {
         if !sigma.is_finite() || sigma < 0. {
             return Err(ImageError::Kernel);
@@ -38,12 +40,15 @@ impl GaussianPass {
         })
     }
 
+    /// Whether every requested smoothing pass can be skipped.
     pub fn is_identity(self) -> bool {
         self.count == 0
     }
+    /// Required samples on each side of the output.
     pub fn radius(self) -> usize {
         self.count / 2
     }
+    /// Number of coefficients required by [Self::write_taps].
     pub fn tap_count(self) -> usize {
         self.count
     }
@@ -186,6 +191,7 @@ impl Gaussian {
             .ok_or(ImageError::Overflow)
     }
 
+    /// Smooth a borrowed UInt16 window into a full-XY output region with caller scratch.
     pub fn apply_u16(
         &self,
         src: Window<u16, 3>,
@@ -194,6 +200,7 @@ impl Gaussian {
     ) -> Result<()> {
         self.apply_into(src, dst, workspace)
     }
+    /// Smooth a borrowed Float32 window into a full-XY output region with caller scratch.
     pub fn apply_f32(
         &self,
         src: Window<f32, 3>,

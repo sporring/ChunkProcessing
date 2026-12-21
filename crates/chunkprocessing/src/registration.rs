@@ -1,7 +1,9 @@
 //! Point-set registration and pairwise section alignment.
 use crate::{filled, region::Result, ImageError};
 
+/// Cartesian point ordered X, Y, Z.
 pub type Point = [f64; 3];
+/// Three rows of linear coefficients followed by a translation column.
 pub type Affine = [[f64; 4]; 3];
 fn distance(a: Point, b: Point, units: Point) -> f64 {
     let [x, y, z] = std::array::from_fn(|i| (a[i] - b[i]) * units[i]);
@@ -11,6 +13,7 @@ fn valid(points: &[Point]) -> bool {
     points.iter().flatten().all(|v| v.is_finite())
 }
 
+/// Write the square matrix of pairwise distances with per-axis unit scales.
 pub fn distances_into(points: &[Point], units: Point, dst: &mut [f64]) -> Result<()> {
     let n = points.len();
     if n.checked_mul(n) != Some(dst.len()) {
@@ -148,6 +151,7 @@ fn hungarian(a: &[Point], b: &[Point], nodes: &mut [Vertex]) -> Result<f64> {
     }
     Ok(-nodes[0].col_price / a.len() as f64)
 }
+/// Compute a matching score for two point sets, returning infinity if only one is empty.
 pub fn matching_distance(a: &[Point], b: &[Point]) -> Result<f64> {
     if !valid(a) || !valid(b) {
         return Err(ImageError::Kernel);
@@ -162,9 +166,11 @@ pub fn matching_distance(a: &[Point], b: &[Point]) -> Result<f64> {
     Matcher::new(a.len(), b.len())?.score(a, b)
 }
 
+/// Apply affine rows to one XYZ point.
 pub fn transform(rows: Affine, [x, y, z]: Point) -> Point {
     rows.map(|[a, b, c, t]| a * x + b * y + c * z + t)
 }
+/// Invert the linear part and translation, rejecting singular maps.
 pub fn inverse(rows: Affine) -> Result<Affine> {
     let [[a, b, c, x], [d, e, f, y], [g, h, i, z]] = rows;
     let det = a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g);
@@ -185,11 +191,17 @@ pub fn inverse(rows: Affine) -> Result<Affine> {
     }
     Ok(result)
 }
+/// Parameters of the affine registration search.
 pub struct Options {
+    /// Iteration count for the search.
     pub iterations: usize,
+    /// Initial step for linear coefficients.
     pub linear_step: f64,
+    /// Initial step for translation coefficients.
     pub translation_step: f64,
+    /// Stopping scale of the search.
     pub minimum: f64,
+    /// Step reduction factor.
     pub shrink: f64,
 }
 impl Default for Options {
@@ -203,14 +215,21 @@ impl Default for Options {
         }
     }
 }
+/// Result of fitting fixed points to moving points.
 pub struct Fit {
+    /// Affine mapping from fixed to moving coordinates.
     pub forward: Affine,
+    /// Inverse affine map back to fixed coordinates.
     pub inverse: Affine,
+    /// Final matching score.
     pub distance: f64,
+    /// Iteration count for the search.
     pub iterations: usize,
+    /// Whether the stopping criterion was reached.
     pub converged: bool,
 }
 
+/// Fit an affine mapping between the supplied point sets.
 pub fn register(fixed: &[Point], moving: &[Point], options: Options) -> Result<Fit> {
     if fixed.is_empty() || moving.is_empty() {
         return Err(ImageError::Extent);
@@ -280,6 +299,7 @@ pub fn register(fixed: &[Point], moving: &[Point], options: Options) -> Result<F
     })
 }
 
+/// Estimate an integer XY translation from a bounded search over two sections.
 pub fn slice_shift(
     [h, w]: [usize; 2],
     fixed: &[f32],
@@ -323,10 +343,15 @@ pub fn slice_shift(
     Ok(result)
 }
 
+/// Input and target XY coordinates of one correspondence.
 pub type Match2 = ([f64; 2], [f64; 2]);
+/// Affine fit to a set of planar correspondences.
 pub struct Fit2 {
+    /// Two affine rows with translation in the last column.
     pub rows: [[f64; 3]; 2],
+    /// Number of inlier correspondences.
     pub count: usize,
+    /// Residual error for the accepted correspondences.
     pub error: f64,
 }
 
@@ -366,6 +391,7 @@ fn fit2(points: impl Iterator<Item = Match2> + Clone) -> Option<[[f64; 3]; 2]> {
         [x, y, mean[i] - x * mean[0] - y * mean[1]]
     }))
 }
+/// Fit a planar affine model using caller-selected triples. Return None if no model qualifies.
 pub fn ransac_2d(
     matches: &[Match2],
     draws: &[[usize; 3]],

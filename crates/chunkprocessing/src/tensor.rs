@@ -4,12 +4,14 @@ use crate::{
     ImageView, ImageViewMut, Region, Shape, Window,
 };
 
+/// Reusable smoothing and integration kernels for six structure tensor components.
 pub struct TensorPlan {
     initial: Gaussian,
     integration: Gaussian,
 }
 
 impl TensorPlan {
+    /// Plan optional initial and integration smoothing from (sigma, radius) pairs.
     pub fn new(sigma: Option<(f64, usize)>, rho: Option<(f64, usize)>) -> Result<Self> {
         let filter = |(s, r)| Gaussian::new([s; 3], Some([r; 3]), GaussianMode::XyzZero);
         Ok(Self {
@@ -32,6 +34,7 @@ impl TensorPlan {
             s.shape().elements()
         }
     }
+    /// Return the number of Float32 scratch elements needed to emit a full-XY region.
     pub fn workspace_len(&self, domain: Shape<3>, out: Region<3>) -> Result<usize> {
         let (s, p) = self.regions(domain, out)?;
         let tmp = self
@@ -46,6 +49,7 @@ impl TensorPlan {
             .and_then(|v| v.checked_add(tmp))
             .ok_or(ImageError::Overflow)
     }
+    /// Write the six symmetric tensor components for the output region into separate slices.
     pub fn apply_into(
         &self,
         src: Window<f32, 3>,
@@ -115,12 +119,14 @@ impl TensorPlan {
     }
 }
 
+/// Running multichannel statistics for principal component analysis.
 pub struct Pca {
     sums: Vec<f64>,
     products: Vec<f64>,
     count: u64,
 }
 impl Pca {
+    /// Allocate running covariance state for the requested channel count.
     pub fn new(c: usize) -> Result<Self> {
         if c < 2 {
             return Err(ImageError::Extent);
@@ -132,6 +138,7 @@ impl Pca {
             count: 0,
         })
     }
+    /// Accumulate the next aligned component slices.
     pub fn update<T: Copy + Into<f64>>(&mut self, components: &[&[T]]) -> Result<()> {
         let c = self.sums.len();
         if components.len() != c || components.iter().any(|s| s.len() != components[0].len()) {
@@ -156,6 +163,7 @@ impl Pca {
         }
         Ok(())
     }
+    /// Write the covariance matrix in row-major order.
     pub fn covariance_into(&self, dst: &mut [f64]) -> Result<()> {
         if self.count == 0 {
             return Err(ImageError::Extent);
@@ -170,6 +178,7 @@ impl Pca {
         }
         Ok(())
     }
+    /// Solve the accumulated covariance problem into caller-provided eigenvalue and vector storage.
     pub fn solve_into(
         &self,
         values: &mut [f64],
@@ -185,6 +194,7 @@ impl Pca {
     }
 }
 
+/// Compute eigenvalues and eigenvectors of a real symmetric three-by-three matrix.
 pub fn eigen3(matrix: [f64; 6]) -> Result<([f64; 3], [[f64; 3]; 3])> {
     solve3(matrix, |x| x.hypot(1.))
 }

@@ -3,14 +3,20 @@
 use super::{Interpolation, Result, Shape};
 use crate::{ImageError, Scalar};
 
+/// Rotation and translation of a single XY plane.
 #[derive(Clone, Copy, Debug)]
 pub struct Euler2D {
+    /// Rotation center in X, Y coordinates.
     pub center: [f64; 2],
+    /// Signed rotation angle in radians.
     pub radians: f64,
+    /// Horizontal and vertical displacement.
     pub translation: [f64; 2],
+    /// Apply the inverse transform when set.
     pub inverse: bool,
 }
 
+/// Resample an XY plane at the requested spacing with nearest or linear interpolation.
 pub fn resample_2d_into<T: Scalar>(
     input: Shape<2>,
     output: Shape<2>,
@@ -22,6 +28,7 @@ pub fn resample_2d_into<T: Scalar>(
     resize_pair_into(input, output, spacing, 0., mode, [src, src], dst)
 }
 
+/// Resample two independent XY planes and interpolate between them at the requested Z fraction.
 pub fn resize_pair_into<T: Scalar>(
     input: Shape<2>,
     output: Shape<2>,
@@ -67,6 +74,7 @@ pub fn resize_pair_into<T: Scalar>(
     }
 }
 
+/// Apply a planar Euler transform about a specified center.
 pub fn euler_2d_into<T: Scalar>(
     shape: Shape<2>,
     transform: Euler2D,

@@ -148,10 +148,14 @@ fn accumulate_fixed<const N: usize>(out: &mut [f32], row: &[f32], taps: &[f32]) 
     }
 }
 
+/// Invalid convolution support, shape or plane coverage.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ConvolutionError {
+    /// Image dimensions, sample counts or output coordinates are invalid.
     Shape,
+    /// The kernel or numerical parameters are invalid.
     Kernel,
+    /// The supplied planes do not form the required neighborhood.
     Window,
 }
 

@@ -8,6 +8,7 @@ fn dimensions(counts: &[u64], prefix: &[u64], rank: &[u64]) -> Result<()> {
     Ok(())
 }
 
+/// Fill a prefix of length counts.len() + 1 and reset one replay rank per bin.
 pub fn prepare_equalization(counts: &[u64], prefix: &mut [u64], rank: &mut [u64]) -> Result<()> {
     dimensions(counts, prefix, rank)?;
     // Check the whole sum before initializing either caller-owned buffer.
@@ -105,6 +106,7 @@ impl<'a> Mapping<'a> {
     }
 }
 
+/// Replay samples against a dense histogram. Preserve ranks across spans in logical order.
 pub fn equalize_dense_into<T: Scalar + Sample>(
     src: &[T],
     counts: &[u64],
@@ -162,6 +164,7 @@ fn domain<K: Scalar>(keys: &[K], bins: usize) -> Result<[f64; 2]> {
     Ok([lo, hi])
 }
 
+/// Replay a sparse histogram, interpolating between sorted keys.
 pub fn equalize_keys_into<T: Scalar>(
     src: &[T],
     keys: &[T],
@@ -186,6 +189,7 @@ pub fn equalize_keys_into<T: Scalar>(
     Ok(())
 }
 
+/// Replay a histogram defined by left bin edges using caller-owned ranks.
 pub fn equalize_bins_into<T: Scalar>(
     src: &[T],
     edges: &[f64],

@@ -1,6 +1,7 @@
 //! Map global output coordinates into borrowed input regions.
 use crate::{region::Result, ImageError, ImageViewMut, Region, Shape, Window};
 
+/// Copy the input region at the output origin plus a ZYX offset into the destination.
 pub fn crop_into<T: Copy>(
     src: Window<T, 3>,
     offset: [u64; 3],
@@ -19,12 +20,16 @@ pub fn crop_into<T: Copy>(
     Ok(())
 }
 
+/// Rule for evaluating fractional sample positions.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Interpolation {
+    /// Select the closest grid sample.
     Nearest,
+    /// Interpolate between adjacent samples along each spatial axis.
     Linear,
 }
 
+/// Resize using global endpoint coordinates and the selected interpolation rule.
 pub fn resize_into<T: crate::Scalar>(
     src: Window<T, 3>,
     shape: Shape<3>,
@@ -50,6 +55,7 @@ pub fn resize_into<T: crate::Scalar>(
     })
 }
 
+/// Resample an output region by mapping global coordinates into a borrowed input window.
 pub fn affine_into(
     src: Window<f32, 3>,
     rows: [[f64; 4]; 3],

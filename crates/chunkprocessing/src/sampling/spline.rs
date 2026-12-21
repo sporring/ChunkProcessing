@@ -2,10 +2,15 @@
 //! then evaluate one tensor product per output point.
 use super::*;
 
+/// Prefilter and evaluate a centered cardinal spline with a single coefficient field.
 pub struct Spline {
+    /// Number of real spatial axes, two or three.
     pub rank: usize,
+    /// Polynomial degree from two through five.
     pub order: u8,
+    /// Physical boundary rule.
     pub exterior: Exterior,
+    /// Finite exterior sample for constant modes.
     pub fill: f64,
 }
 
@@ -128,6 +133,7 @@ impl Spline {
         })
     }
 
+    /// Number of Float64 coefficients, including the border extension on real axes.
     pub fn workspace(&self, shape: Shape<3>) -> Result<usize> {
         if !(2..=3).contains(&self.rank) || (self.rank == 2 && shape.extents()[0] != 1) {
             return Err(ImageError::Rank);
@@ -152,6 +158,7 @@ impl Spline {
         Ok(len)
     }
 
+    /// Populate the coefficient field from source samples and interpolate directly into the output.
     pub fn resample_into<T: Scalar>(
         &self,
         shape: Shape<3>,

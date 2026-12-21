@@ -17,6 +17,7 @@ enum Storage<'a, T, const D: usize> {
     },
 }
 
+/// Borrowed rectangular coverage within a logical domain. A kernel may read across adjacent owners.
 #[derive(Clone, Copy, Debug)]
 pub struct Window<'a, T, const D: usize> {
     domain: Shape<D>,
@@ -25,17 +26,21 @@ pub struct Window<'a, T, const D: usize> {
 }
 
 impl<'a, T: Copy, const D: usize> Window<'a, T, D> {
+    /// Shape of the entire logical domain, including locations outside local coverage.
     pub fn shape(&self) -> Shape<D> {
         self.domain
     }
+    /// Global region actually available through these borrows.
     pub fn region(&self) -> Region<D> {
         self.coverage
     }
 
+    /// Borrow a dense slice covering the entire logical domain at origin zero.
     pub fn whole(data: &'a [T], extents: [u64; D]) -> Result<Self> {
         Self::dense(Shape::new(extents)?, ImageView::new(data, extents)?)
     }
 
+    /// Borrow one view located inside a possibly larger logical domain.
     pub fn dense(domain: Shape<D>, view: ImageView<'a, T, D>) -> Result<Self> {
         let coverage = view.region();
         if (0..D).any(|i| coverage.end[i] > domain.extents()[i]) {
@@ -48,6 +53,7 @@ impl<'a, T: Copy, const D: usize> Window<'a, T, D> {
         })
     }
 
+    /// Borrow consecutive views along one axis. Their other extents and origins must agree.
     pub fn slabs(domain: Shape<D>, axis: usize, views: &'a [ImageView<'a, T, D>]) -> Result<Self> {
         if axis >= D {
             return Err(ImageError::Axis);
@@ -80,6 +86,7 @@ impl<'a, T: Copy, const D: usize> Window<'a, T, D> {
         })
     }
 
+    /// Borrow a regular grid in row-major order with X cells varying fastest.
     /// The first and last cells determine the local table's bounding rectangle.
     pub fn grid(
         domain: Shape<D>,
@@ -196,6 +203,24 @@ impl<'a, T: Copy, const D: usize> Window<'a, T, D> {
 
 /// Radius one on selected axes. At this radius the reflected sample is
 /// the edge itself, so ignoring its duplicate preserves the exact maximum.
+///
+/// # Errors
+///
+/// Returns [ImageError::Coverage] if the window omits required interior
+/// neighbors. Physical edges are determined by [Window::shape].
+///
+/// # Examples
+///
+/// ```
+/// use chunkprocessing::{maximum_into, ImageError, ImageViewMut, Window};
+/// # fn main() -> Result<(), ImageError> {
+/// let input = Window::whole(&[1u16, 2, 8, 3, 5, 1], [2, 3])?;
+/// let mut dst = [0; 6];
+/// maximum_into(input, [false, true], ImageViewMut::new(&mut dst, [2, 3])?)?;
+/// assert_eq!(dst, [2, 8, 8, 5, 5, 5]);
+/// # Ok(())
+/// # }
+/// ```
 pub fn maximum_into<const D: usize, T: crate::Scalar>(
     src: Window<T, D>,
     axes: [bool; D],
@@ -308,6 +333,7 @@ pub fn extrema_output_into<
     Ok(())
 }
 
+/// Compare only the requested output region and write byte 0 or 1 for each sample.
 pub fn threshold_window_into<const D: usize, T: Copy + PartialOrd>(
     src: Window<T, D>,
     level: T,

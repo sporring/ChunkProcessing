@@ -3,13 +3,39 @@ using System.Runtime.InteropServices;
 
 namespace ChunkProcessing;
 
-public enum PlaneBoundary { Zero = 0, Replicate = 1 }
-public enum HessianResponse { Blob = 0, Tube = 1, Sheet = 2 }
-public enum TensorResponse { Harris = 0, Forstner = 1 }
+/// <summary>Exterior used at physical X and Y edges. Supply real Z neighbors across partitions.</summary>
+public enum PlaneBoundary
+{
+    /// <summary>Use zero outside the domain.</summary>
+    Zero = 0,
+    /// <summary>Repeat the closest edge sample.</summary>
+    Replicate = 1,
+}
+/// <summary>Scale-normalized score from six symmetric Hessian components.</summary>
+public enum HessianResponse
+{
+    /// <summary>Absolute Hessian determinant.</summary>
+    Blob = 0,
+    /// <summary>Product of the two smaller absolute eigenvalues divided by the stabilized largest.</summary>
+    Tube = 1,
+    /// <summary>Product of largest and smallest absolute eigenvalues divided by the stabilized middle.</summary>
+    Sheet = 2,
+}
+/// <summary>Corner score from a symmetric structure tensor.</summary>
+public enum TensorResponse
+{
+    /// <summary>Determinant minus k times the cubed trace.</summary>
+    Harris = 0,
+    /// <summary>Determinant divided by trace above the trace cutoff.</summary>
+    Forstner = 1,
+}
 
+/// <summary>Initial and integration Gaussian passes shared across tensor components.</summary>
+/// <param name="Initial">Smoothing pass applied before differentiation.</param>
+/// <param name="Integration">Smoothing pass applied to each gradient product.</param>
 public readonly record struct TensorKeypointPlan(GaussianPass Initial, GaussianPass Integration)
 {
-    // One plane each for the gradient and strict spatial selection.
+    /// <summary>Source planes required on each side, including gradient and local selection.</summary>
     public int SourceRadius => checked(Initial.Radius + Integration.Radius + 2);
 }
 
@@ -23,11 +49,11 @@ public static unsafe partial class Native
         return 2 * (uint)radius + 1;
     }
 
-    /// Source radius is Radius + 2 for Hessian and LoG, or max(Radius) + 1 for DoG.
+    /// <summary>Plan a positive detector scale with radius ceil(3 sigma). Include additional support for selection.</summary>
     public static GaussianPass PlanKeypointGaussian(double sigma)
         => PlanGaussianAxis(sigma, TensorWidth(sigma));
 
-    /// Plan both positive scales before acquiring the first source window.
+    /// <summary>Plan both positive tensor scales before retaining source planes.</summary>
     public static TensorKeypointPlan PlanTensorKeypoints(double sigma, double rho)
     {
         uint initial = TensorWidth(sigma), integration = TensorWidth(rho);
@@ -38,7 +64,8 @@ public static unsafe partial class Native
     private static extern int cp_v1_convolve_xy_f32(ulong height, ulong width, float* src, ulong n,
         int axis, float* taps, ulong nt, int boundary, float* dst, ulong len);
 
-    /// Full XY plane only. For Z use the independent plane table overload.
+    /// <summary>Correlate along one axis using odd Float32 taps in stored order. Integer stores round to nearest even and saturate.</summary>
+    /// <remarks>Full XY plane only. For Z use the independent plane table overload.</remarks>
     public static void ConvolveAxisPlaneInto(Shape2 shape, ReadOnlySpan<float> src, Axis axis,
         ReadOnlySpan<float> taps, PlaneBoundary boundary, Span<float> dst)
     {
@@ -53,6 +80,7 @@ public static unsafe partial class Native
         float* xz, ulong nxz, float* yy, ulong nyy, float* yz, ulong nyz, float* zz, ulong nzz,
         int kind, float k, float* dst, ulong len);
 
+    /// <summary>Write Harris or Förstner responses without eigendecomposition. Only Harris uses k.</summary>
     public static void TensorResponse3Into(ReadOnlySpan<float> xx, ReadOnlySpan<float> xy,
         ReadOnlySpan<float> xz, ReadOnlySpan<float> yy, ReadOnlySpan<float> yz,
         ReadOnlySpan<float> zz, TensorResponse kind, float k, Span<float> dst)
@@ -69,6 +97,7 @@ public static unsafe partial class Native
         float* xz, ulong nxz, float* yy, ulong nyy, float* yz, ulong nyz, float* zz, ulong nzz,
         int kind, double sigma, float* dst, ulong len);
 
+    /// <summary>Write a blob, tube or sheet score multiplied by sigma to the sixth power.</summary>
     public static void HessianResponse3Into(ReadOnlySpan<float> xx, ReadOnlySpan<float> xy,
         ReadOnlySpan<float> xz, ReadOnlySpan<float> yy, ReadOnlySpan<float> yz,
         ReadOnlySpan<float> zz, HessianResponse kind, double sigma, Span<float> dst)
@@ -85,7 +114,8 @@ public static unsafe partial class Native
         ulong np, float* center, ulong nc, float* next, ulong nn, double threshold,
         int* indices, ulong capacity, ulong* count);
 
-    /// Supply at least (height-2)*(width-2) offsets, clamping each extent at zero.
+    /// <summary>Return the number of strict 26-neighbor maxima meeting the threshold. Only the returned prefix of indices is written.</summary>
+    /// <returns>Count of increasing row-major offsets. Reserve max(0, height − 2) times max(0, width − 2) entries.</returns>
     public static int StrictMaximaPlaneInto(Shape2 shape, ReadOnlySpan<float> previous,
         ReadOnlySpan<float> center, ReadOnlySpan<float> next, double threshold, Span<int> indices)
     {
@@ -103,8 +133,9 @@ public static unsafe partial class Native
     private static extern int cp_v1_strict_scale_extrema_plane_f32(ulong height, ulong width,
         PlaneDescriptor* src, ulong n, byte mask, double contrast, int* indices, ulong capacity, ulong* count);
 
-    /// Supply three already differenced planes per scale, with matching Z values.
-    /// Omit lower only at the first scale or upper only at the last scale.
+    /// <summary>Select strict signed minima and maxima from differenced planes. Return the number of XY offsets written.</summary>
+    /// <remarks>Each scale supplies three matching Z planes. Omit lower only at the first scale or upper only at the last. Consume the returned prefix before reuse.</remarks>
+    /// <returns>Count of increasing row-major offsets. Reserve max(0, height − 2) times max(0, width − 2) entries.</returns>
     public static int StrictScaleExtremaPlaneInto(Shape2 shape, ReadOnlySpan<Plane> lower,
         ReadOnlySpan<Plane> current, ReadOnlySpan<Plane> upper, double contrast, Span<int> indices)
     {

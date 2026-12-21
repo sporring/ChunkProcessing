@@ -4,17 +4,23 @@ use std::ops::Range;
 
 /// Largest addressable odd Float32 slice on this target.
 pub const MAX_AXIS_TAPS: usize = isize::MAX as usize / size_of::<f32>();
+/// Spatial coordinate for a one-dimensional pass.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Axis {
+    /// Contiguous column coordinate.
     X,
+    /// Row coordinate.
     Y,
+    /// Plane coordinate.
     Z,
 }
 
 /// Applies only at the two physical ends of each in-plane axis.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PlaneBoundary {
+    /// Treat exterior samples as zero.
     Zero,
+    /// Clamp each in-plane coordinate to the closest edge.
     Replicate,
 }
 

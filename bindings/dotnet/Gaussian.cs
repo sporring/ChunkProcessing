@@ -3,12 +3,15 @@ using System.Runtime.InteropServices;
 
 namespace ChunkProcessing;
 
-/// Plan once per axis before retaining windows or renting image buffers.
+/// <summary>Reusable one-dimensional Float32 weights. Plan once before renting image buffers.</summary>
 public readonly struct GaussianPass
 {
     private readonly float[]? taps;
+    /// <summary>True if the host can forward the source and skip the pass.</summary>
     public bool IsIdentity { get; }
+    /// <summary>Required input support on each side of the output sample.</summary>
     public int Radius { get; }
+    /// <summary>Normalized Float32 weights, empty when the pass is an identity.</summary>
     public ReadOnlySpan<float> Taps => taps;
 
     internal GaussianPass(bool identity, int radius, float[]? taps)
@@ -21,6 +24,7 @@ public static unsafe partial class Native
     private static extern int cp_v1_plan_gaussian_axis(double sigma, byte hasWindow,
         uint windowSize, float* taps, ulong length, ulong* info);
 
+    /// <summary>Prepare an odd Gaussian kernel for one axis. Zero sigma gives an identity pass.</summary>
     public static GaussianPass PlanGaussianAxis(double sigma, uint? windowSize = null)
     {
         if (!IsAvailable) throw new PlatformNotSupportedException();

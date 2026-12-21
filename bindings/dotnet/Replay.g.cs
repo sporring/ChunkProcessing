@@ -11,6 +11,7 @@ public static unsafe partial class Native
     private static extern int cp_v1_prepare_equalization(
         ulong* counts, ulong countsLength, ulong* prefix, ulong prefixLength, ulong* rank,
         ulong rankLength);
+    /// <summary>Build counts.Length + 1 cumulative entries and reset one replay rank per bin.</summary>
     public static void PrepareEqualization(
         ReadOnlySpan<ulong> counts, Span<ulong> prefix, Span<ulong> rank)
     {
@@ -26,6 +27,7 @@ public static unsafe partial class Native
     private static extern int cp_v1_equalize_dense_u8(
         byte* src, ulong srcLength, ulong* counts, ulong countsLength, ulong* prefix,
         ulong prefixLength, ulong* rank, ulong rankLength, byte* dst, ulong dstLength);
+    /// <summary>Replay a dense histogram in sample order. Reuse prefix and advancing rank across spans.</summary>
     public static void EqualizeDenseInto(
         ReadOnlySpan<byte> src, ReadOnlySpan<ulong> counts, ReadOnlySpan<ulong> prefix,
         Span<ulong> rank, Span<byte> dst)
@@ -45,6 +47,7 @@ public static unsafe partial class Native
     private static extern int cp_v1_equalize_keys_u8(
         byte* src, ulong srcLength, byte* keys, ulong keysLength, ulong* counts, ulong countsLength,
         ulong* prefix, ulong prefixLength, ulong* rank, ulong rankLength, byte* dst, ulong dstLength);
+    /// <summary>Equalize using sorted sparse keys with interpolation. Preserve rank across ordered spans.</summary>
     public static void EqualizeKeysInto(
         ReadOnlySpan<byte> src, ReadOnlySpan<byte> keys, ReadOnlySpan<ulong> counts,
         ReadOnlySpan<ulong> prefix, Span<ulong> rank, Span<byte> dst)
@@ -66,6 +69,7 @@ public static unsafe partial class Native
         byte* src, ulong srcLength, double* leftEdges, ulong leftEdgesLength, ulong* counts,
         ulong countsLength, ulong* prefix, ulong prefixLength, ulong* rank, ulong rankLength,
         byte* dst, ulong dstLength);
+    /// <summary>Replay a left-edge histogram with caller-owned prefix and running ranks.</summary>
     public static void EqualizeBinsInto(
         ReadOnlySpan<byte> src, ReadOnlySpan<double> leftEdges, ReadOnlySpan<ulong> counts,
         ReadOnlySpan<ulong> prefix, Span<ulong> rank, Span<byte> dst)
@@ -86,6 +90,7 @@ public static unsafe partial class Native
     private static extern int cp_v1_add_normal_u8(
         byte* src, ulong srcLength, double mean, double stddev, ulong seed, ulong firstSample,
         byte* dst, ulong dstLength);
+    /// <summary>Add Gaussian noise. Supply the global firstSample index to preserve the stream across partitions.</summary>
     public static void AddNormalInto(
         ReadOnlySpan<byte> src, double mean, double stddev, ulong seed, ulong firstSample,
         Span<byte> dst)
@@ -101,6 +106,7 @@ public static unsafe partial class Native
     private static extern int cp_v1_add_poisson_u8(
         byte* src, ulong srcLength, double lambda, ulong seed, ulong firstSample, byte* dst,
         ulong dstLength);
+    /// <summary>Add Poisson noise using the seed and global sample position.</summary>
     public static void AddPoissonInto(
         ReadOnlySpan<byte> src, double lambda, ulong seed, ulong firstSample, Span<byte> dst)
     {
@@ -115,6 +121,7 @@ public static unsafe partial class Native
     private static extern int cp_v1_salt_and_pepper_u8(
         byte* src, ulong srcLength, double probability, double pepper, double salt, ulong seed,
         ulong firstSample, byte* dst, ulong dstLength);
+    /// <summary>Replace selected samples with pepper or salt using the seed and global sample position.</summary>
     public static void SaltAndPepperInto(
         ReadOnlySpan<byte> src, double probability, double pepper, double salt, ulong seed,
         ulong firstSample, Span<byte> dst)
@@ -131,6 +138,7 @@ public static unsafe partial class Native
     private static extern int cp_v1_equalize_dense_i8(
         sbyte* src, ulong srcLength, ulong* counts, ulong countsLength, ulong* prefix,
         ulong prefixLength, ulong* rank, ulong rankLength, sbyte* dst, ulong dstLength);
+    /// <summary>Replay a dense histogram in sample order. Reuse prefix and advancing rank across spans.</summary>
     public static void EqualizeDenseInto(
         ReadOnlySpan<sbyte> src, ReadOnlySpan<ulong> counts, ReadOnlySpan<ulong> prefix,
         Span<ulong> rank, Span<sbyte> dst)
@@ -151,6 +159,7 @@ public static unsafe partial class Native
         sbyte* src, ulong srcLength, sbyte* keys, ulong keysLength, ulong* counts,
         ulong countsLength, ulong* prefix, ulong prefixLength, ulong* rank, ulong rankLength,
         sbyte* dst, ulong dstLength);
+    /// <summary>Equalize using sorted sparse keys with interpolation. Preserve rank across ordered spans.</summary>
     public static void EqualizeKeysInto(
         ReadOnlySpan<sbyte> src, ReadOnlySpan<sbyte> keys, ReadOnlySpan<ulong> counts,
         ReadOnlySpan<ulong> prefix, Span<ulong> rank, Span<sbyte> dst)
@@ -172,6 +181,7 @@ public static unsafe partial class Native
         sbyte* src, ulong srcLength, double* leftEdges, ulong leftEdgesLength, ulong* counts,
         ulong countsLength, ulong* prefix, ulong prefixLength, ulong* rank, ulong rankLength,
         sbyte* dst, ulong dstLength);
+    /// <summary>Replay a left-edge histogram with caller-owned prefix and running ranks.</summary>
     public static void EqualizeBinsInto(
         ReadOnlySpan<sbyte> src, ReadOnlySpan<double> leftEdges, ReadOnlySpan<ulong> counts,
         ReadOnlySpan<ulong> prefix, Span<ulong> rank, Span<sbyte> dst)
@@ -192,6 +202,7 @@ public static unsafe partial class Native
     private static extern int cp_v1_add_normal_i8(
         sbyte* src, ulong srcLength, double mean, double stddev, ulong seed, ulong firstSample,
         sbyte* dst, ulong dstLength);
+    /// <summary>Add Gaussian noise. Supply the global firstSample index to preserve the stream across partitions.</summary>
     public static void AddNormalInto(
         ReadOnlySpan<sbyte> src, double mean, double stddev, ulong seed, ulong firstSample,
         Span<sbyte> dst)
@@ -207,6 +218,7 @@ public static unsafe partial class Native
     private static extern int cp_v1_add_poisson_i8(
         sbyte* src, ulong srcLength, double lambda, ulong seed, ulong firstSample, sbyte* dst,
         ulong dstLength);
+    /// <summary>Add Poisson noise using the seed and global sample position.</summary>
     public static void AddPoissonInto(
         ReadOnlySpan<sbyte> src, double lambda, ulong seed, ulong firstSample, Span<sbyte> dst)
     {
@@ -221,6 +233,7 @@ public static unsafe partial class Native
     private static extern int cp_v1_salt_and_pepper_i8(
         sbyte* src, ulong srcLength, double probability, double pepper, double salt, ulong seed,
         ulong firstSample, sbyte* dst, ulong dstLength);
+    /// <summary>Replace selected samples with pepper or salt using the seed and global sample position.</summary>
     public static void SaltAndPepperInto(
         ReadOnlySpan<sbyte> src, double probability, double pepper, double salt, ulong seed,
         ulong firstSample, Span<sbyte> dst)
@@ -237,6 +250,7 @@ public static unsafe partial class Native
     private static extern int cp_v1_equalize_dense_u16(
         ushort* src, ulong srcLength, ulong* counts, ulong countsLength, ulong* prefix,
         ulong prefixLength, ulong* rank, ulong rankLength, ushort* dst, ulong dstLength);
+    /// <summary>Replay a dense histogram in sample order. Reuse prefix and advancing rank across spans.</summary>
     public static void EqualizeDenseInto(
         ReadOnlySpan<ushort> src, ReadOnlySpan<ulong> counts, ReadOnlySpan<ulong> prefix,
         Span<ulong> rank, Span<ushort> dst)
@@ -257,6 +271,7 @@ public static unsafe partial class Native
         ushort* src, ulong srcLength, ushort* keys, ulong keysLength, ulong* counts,
         ulong countsLength, ulong* prefix, ulong prefixLength, ulong* rank, ulong rankLength,
         ushort* dst, ulong dstLength);
+    /// <summary>Equalize using sorted sparse keys with interpolation. Preserve rank across ordered spans.</summary>
     public static void EqualizeKeysInto(
         ReadOnlySpan<ushort> src, ReadOnlySpan<ushort> keys, ReadOnlySpan<ulong> counts,
         ReadOnlySpan<ulong> prefix, Span<ulong> rank, Span<ushort> dst)
@@ -278,6 +293,7 @@ public static unsafe partial class Native
         ushort* src, ulong srcLength, double* leftEdges, ulong leftEdgesLength, ulong* counts,
         ulong countsLength, ulong* prefix, ulong prefixLength, ulong* rank, ulong rankLength,
         ushort* dst, ulong dstLength);
+    /// <summary>Replay a left-edge histogram with caller-owned prefix and running ranks.</summary>
     public static void EqualizeBinsInto(
         ReadOnlySpan<ushort> src, ReadOnlySpan<double> leftEdges, ReadOnlySpan<ulong> counts,
         ReadOnlySpan<ulong> prefix, Span<ulong> rank, Span<ushort> dst)
@@ -298,6 +314,7 @@ public static unsafe partial class Native
     private static extern int cp_v1_add_normal_u16(
         ushort* src, ulong srcLength, double mean, double stddev, ulong seed, ulong firstSample,
         ushort* dst, ulong dstLength);
+    /// <summary>Add Gaussian noise. Supply the global firstSample index to preserve the stream across partitions.</summary>
     public static void AddNormalInto(
         ReadOnlySpan<ushort> src, double mean, double stddev, ulong seed, ulong firstSample,
         Span<ushort> dst)
@@ -313,6 +330,7 @@ public static unsafe partial class Native
     private static extern int cp_v1_add_poisson_u16(
         ushort* src, ulong srcLength, double lambda, ulong seed, ulong firstSample, ushort* dst,
         ulong dstLength);
+    /// <summary>Add Poisson noise using the seed and global sample position.</summary>
     public static void AddPoissonInto(
         ReadOnlySpan<ushort> src, double lambda, ulong seed, ulong firstSample, Span<ushort> dst)
     {
@@ -327,6 +345,7 @@ public static unsafe partial class Native
     private static extern int cp_v1_salt_and_pepper_u16(
         ushort* src, ulong srcLength, double probability, double pepper, double salt, ulong seed,
         ulong firstSample, ushort* dst, ulong dstLength);
+    /// <summary>Replace selected samples with pepper or salt using the seed and global sample position.</summary>
     public static void SaltAndPepperInto(
         ReadOnlySpan<ushort> src, double probability, double pepper, double salt, ulong seed,
         ulong firstSample, Span<ushort> dst)
@@ -343,6 +362,7 @@ public static unsafe partial class Native
     private static extern int cp_v1_equalize_dense_i16(
         short* src, ulong srcLength, ulong* counts, ulong countsLength, ulong* prefix,
         ulong prefixLength, ulong* rank, ulong rankLength, short* dst, ulong dstLength);
+    /// <summary>Replay a dense histogram in sample order. Reuse prefix and advancing rank across spans.</summary>
     public static void EqualizeDenseInto(
         ReadOnlySpan<short> src, ReadOnlySpan<ulong> counts, ReadOnlySpan<ulong> prefix,
         Span<ulong> rank, Span<short> dst)
@@ -363,6 +383,7 @@ public static unsafe partial class Native
         short* src, ulong srcLength, short* keys, ulong keysLength, ulong* counts,
         ulong countsLength, ulong* prefix, ulong prefixLength, ulong* rank, ulong rankLength,
         short* dst, ulong dstLength);
+    /// <summary>Equalize using sorted sparse keys with interpolation. Preserve rank across ordered spans.</summary>
     public static void EqualizeKeysInto(
         ReadOnlySpan<short> src, ReadOnlySpan<short> keys, ReadOnlySpan<ulong> counts,
         ReadOnlySpan<ulong> prefix, Span<ulong> rank, Span<short> dst)
@@ -384,6 +405,7 @@ public static unsafe partial class Native
         short* src, ulong srcLength, double* leftEdges, ulong leftEdgesLength, ulong* counts,
         ulong countsLength, ulong* prefix, ulong prefixLength, ulong* rank, ulong rankLength,
         short* dst, ulong dstLength);
+    /// <summary>Replay a left-edge histogram with caller-owned prefix and running ranks.</summary>
     public static void EqualizeBinsInto(
         ReadOnlySpan<short> src, ReadOnlySpan<double> leftEdges, ReadOnlySpan<ulong> counts,
         ReadOnlySpan<ulong> prefix, Span<ulong> rank, Span<short> dst)
@@ -404,6 +426,7 @@ public static unsafe partial class Native
     private static extern int cp_v1_add_normal_i16(
         short* src, ulong srcLength, double mean, double stddev, ulong seed, ulong firstSample,
         short* dst, ulong dstLength);
+    /// <summary>Add Gaussian noise. Supply the global firstSample index to preserve the stream across partitions.</summary>
     public static void AddNormalInto(
         ReadOnlySpan<short> src, double mean, double stddev, ulong seed, ulong firstSample,
         Span<short> dst)
@@ -419,6 +442,7 @@ public static unsafe partial class Native
     private static extern int cp_v1_add_poisson_i16(
         short* src, ulong srcLength, double lambda, ulong seed, ulong firstSample, short* dst,
         ulong dstLength);
+    /// <summary>Add Poisson noise using the seed and global sample position.</summary>
     public static void AddPoissonInto(
         ReadOnlySpan<short> src, double lambda, ulong seed, ulong firstSample, Span<short> dst)
     {
@@ -433,6 +457,7 @@ public static unsafe partial class Native
     private static extern int cp_v1_salt_and_pepper_i16(
         short* src, ulong srcLength, double probability, double pepper, double salt, ulong seed,
         ulong firstSample, short* dst, ulong dstLength);
+    /// <summary>Replace selected samples with pepper or salt using the seed and global sample position.</summary>
     public static void SaltAndPepperInto(
         ReadOnlySpan<short> src, double probability, double pepper, double salt, ulong seed,
         ulong firstSample, Span<short> dst)
@@ -449,6 +474,7 @@ public static unsafe partial class Native
     private static extern int cp_v1_equalize_keys_u32(
         uint* src, ulong srcLength, uint* keys, ulong keysLength, ulong* counts, ulong countsLength,
         ulong* prefix, ulong prefixLength, ulong* rank, ulong rankLength, uint* dst, ulong dstLength);
+    /// <summary>Equalize using sorted sparse keys with interpolation. Preserve rank across ordered spans.</summary>
     public static void EqualizeKeysInto(
         ReadOnlySpan<uint> src, ReadOnlySpan<uint> keys, ReadOnlySpan<ulong> counts,
         ReadOnlySpan<ulong> prefix, Span<ulong> rank, Span<uint> dst)
@@ -470,6 +496,7 @@ public static unsafe partial class Native
         uint* src, ulong srcLength, double* leftEdges, ulong leftEdgesLength, ulong* counts,
         ulong countsLength, ulong* prefix, ulong prefixLength, ulong* rank, ulong rankLength,
         uint* dst, ulong dstLength);
+    /// <summary>Replay a left-edge histogram with caller-owned prefix and running ranks.</summary>
     public static void EqualizeBinsInto(
         ReadOnlySpan<uint> src, ReadOnlySpan<double> leftEdges, ReadOnlySpan<ulong> counts,
         ReadOnlySpan<ulong> prefix, Span<ulong> rank, Span<uint> dst)
@@ -490,6 +517,7 @@ public static unsafe partial class Native
     private static extern int cp_v1_add_normal_u32(
         uint* src, ulong srcLength, double mean, double stddev, ulong seed, ulong firstSample,
         uint* dst, ulong dstLength);
+    /// <summary>Add Gaussian noise. Supply the global firstSample index to preserve the stream across partitions.</summary>
     public static void AddNormalInto(
         ReadOnlySpan<uint> src, double mean, double stddev, ulong seed, ulong firstSample,
         Span<uint> dst)
@@ -505,6 +533,7 @@ public static unsafe partial class Native
     private static extern int cp_v1_add_poisson_u32(
         uint* src, ulong srcLength, double lambda, ulong seed, ulong firstSample, uint* dst,
         ulong dstLength);
+    /// <summary>Add Poisson noise using the seed and global sample position.</summary>
     public static void AddPoissonInto(
         ReadOnlySpan<uint> src, double lambda, ulong seed, ulong firstSample, Span<uint> dst)
     {
@@ -519,6 +548,7 @@ public static unsafe partial class Native
     private static extern int cp_v1_salt_and_pepper_u32(
         uint* src, ulong srcLength, double probability, double pepper, double salt, ulong seed,
         ulong firstSample, uint* dst, ulong dstLength);
+    /// <summary>Replace selected samples with pepper or salt using the seed and global sample position.</summary>
     public static void SaltAndPepperInto(
         ReadOnlySpan<uint> src, double probability, double pepper, double salt, ulong seed,
         ulong firstSample, Span<uint> dst)
@@ -535,6 +565,7 @@ public static unsafe partial class Native
     private static extern int cp_v1_equalize_keys_i32(
         int* src, ulong srcLength, int* keys, ulong keysLength, ulong* counts, ulong countsLength,
         ulong* prefix, ulong prefixLength, ulong* rank, ulong rankLength, int* dst, ulong dstLength);
+    /// <summary>Equalize using sorted sparse keys with interpolation. Preserve rank across ordered spans.</summary>
     public static void EqualizeKeysInto(
         ReadOnlySpan<int> src, ReadOnlySpan<int> keys, ReadOnlySpan<ulong> counts,
         ReadOnlySpan<ulong> prefix, Span<ulong> rank, Span<int> dst)
@@ -556,6 +587,7 @@ public static unsafe partial class Native
         int* src, ulong srcLength, double* leftEdges, ulong leftEdgesLength, ulong* counts,
         ulong countsLength, ulong* prefix, ulong prefixLength, ulong* rank, ulong rankLength,
         int* dst, ulong dstLength);
+    /// <summary>Replay a left-edge histogram with caller-owned prefix and running ranks.</summary>
     public static void EqualizeBinsInto(
         ReadOnlySpan<int> src, ReadOnlySpan<double> leftEdges, ReadOnlySpan<ulong> counts,
         ReadOnlySpan<ulong> prefix, Span<ulong> rank, Span<int> dst)
@@ -576,6 +608,7 @@ public static unsafe partial class Native
     private static extern int cp_v1_add_normal_i32(
         int* src, ulong srcLength, double mean, double stddev, ulong seed, ulong firstSample,
         int* dst, ulong dstLength);
+    /// <summary>Add Gaussian noise. Supply the global firstSample index to preserve the stream across partitions.</summary>
     public static void AddNormalInto(
         ReadOnlySpan<int> src, double mean, double stddev, ulong seed, ulong firstSample,
         Span<int> dst)
@@ -591,6 +624,7 @@ public static unsafe partial class Native
     private static extern int cp_v1_add_poisson_i32(
         int* src, ulong srcLength, double lambda, ulong seed, ulong firstSample, int* dst,
         ulong dstLength);
+    /// <summary>Add Poisson noise using the seed and global sample position.</summary>
     public static void AddPoissonInto(
         ReadOnlySpan<int> src, double lambda, ulong seed, ulong firstSample, Span<int> dst)
     {
@@ -605,6 +639,7 @@ public static unsafe partial class Native
     private static extern int cp_v1_salt_and_pepper_i32(
         int* src, ulong srcLength, double probability, double pepper, double salt, ulong seed,
         ulong firstSample, int* dst, ulong dstLength);
+    /// <summary>Replace selected samples with pepper or salt using the seed and global sample position.</summary>
     public static void SaltAndPepperInto(
         ReadOnlySpan<int> src, double probability, double pepper, double salt, ulong seed,
         ulong firstSample, Span<int> dst)
@@ -622,6 +657,7 @@ public static unsafe partial class Native
         float* src, ulong srcLength, float* keys, ulong keysLength, ulong* counts,
         ulong countsLength, ulong* prefix, ulong prefixLength, ulong* rank, ulong rankLength,
         float* dst, ulong dstLength);
+    /// <summary>Equalize using sorted sparse keys with interpolation. Preserve rank across ordered spans.</summary>
     public static void EqualizeKeysInto(
         ReadOnlySpan<float> src, ReadOnlySpan<float> keys, ReadOnlySpan<ulong> counts,
         ReadOnlySpan<ulong> prefix, Span<ulong> rank, Span<float> dst)
@@ -643,6 +679,7 @@ public static unsafe partial class Native
         float* src, ulong srcLength, double* leftEdges, ulong leftEdgesLength, ulong* counts,
         ulong countsLength, ulong* prefix, ulong prefixLength, ulong* rank, ulong rankLength,
         float* dst, ulong dstLength);
+    /// <summary>Replay a left-edge histogram with caller-owned prefix and running ranks.</summary>
     public static void EqualizeBinsInto(
         ReadOnlySpan<float> src, ReadOnlySpan<double> leftEdges, ReadOnlySpan<ulong> counts,
         ReadOnlySpan<ulong> prefix, Span<ulong> rank, Span<float> dst)
@@ -663,6 +700,7 @@ public static unsafe partial class Native
     private static extern int cp_v1_add_normal_f32(
         float* src, ulong srcLength, double mean, double stddev, ulong seed, ulong firstSample,
         float* dst, ulong dstLength);
+    /// <summary>Add Gaussian noise. Supply the global firstSample index to preserve the stream across partitions.</summary>
     public static void AddNormalInto(
         ReadOnlySpan<float> src, double mean, double stddev, ulong seed, ulong firstSample,
         Span<float> dst)
@@ -678,6 +716,7 @@ public static unsafe partial class Native
     private static extern int cp_v1_add_poisson_f32(
         float* src, ulong srcLength, double lambda, ulong seed, ulong firstSample, float* dst,
         ulong dstLength);
+    /// <summary>Add Poisson noise using the seed and global sample position.</summary>
     public static void AddPoissonInto(
         ReadOnlySpan<float> src, double lambda, ulong seed, ulong firstSample, Span<float> dst)
     {
@@ -692,6 +731,7 @@ public static unsafe partial class Native
     private static extern int cp_v1_salt_and_pepper_f32(
         float* src, ulong srcLength, double probability, double pepper, double salt, ulong seed,
         ulong firstSample, float* dst, ulong dstLength);
+    /// <summary>Replace selected samples with pepper or salt using the seed and global sample position.</summary>
     public static void SaltAndPepperInto(
         ReadOnlySpan<float> src, double probability, double pepper, double salt, ulong seed,
         ulong firstSample, Span<float> dst)
@@ -709,6 +749,7 @@ public static unsafe partial class Native
         double* src, ulong srcLength, double* keys, ulong keysLength, ulong* counts,
         ulong countsLength, ulong* prefix, ulong prefixLength, ulong* rank, ulong rankLength,
         double* dst, ulong dstLength);
+    /// <summary>Equalize using sorted sparse keys with interpolation. Preserve rank across ordered spans.</summary>
     public static void EqualizeKeysInto(
         ReadOnlySpan<double> src, ReadOnlySpan<double> keys, ReadOnlySpan<ulong> counts,
         ReadOnlySpan<ulong> prefix, Span<ulong> rank, Span<double> dst)
@@ -730,6 +771,7 @@ public static unsafe partial class Native
         double* src, ulong srcLength, double* leftEdges, ulong leftEdgesLength, ulong* counts,
         ulong countsLength, ulong* prefix, ulong prefixLength, ulong* rank, ulong rankLength,
         double* dst, ulong dstLength);
+    /// <summary>Replay a left-edge histogram with caller-owned prefix and running ranks.</summary>
     public static void EqualizeBinsInto(
         ReadOnlySpan<double> src, ReadOnlySpan<double> leftEdges, ReadOnlySpan<ulong> counts,
         ReadOnlySpan<ulong> prefix, Span<ulong> rank, Span<double> dst)
@@ -750,6 +792,7 @@ public static unsafe partial class Native
     private static extern int cp_v1_add_normal_f64(
         double* src, ulong srcLength, double mean, double stddev, ulong seed, ulong firstSample,
         double* dst, ulong dstLength);
+    /// <summary>Add Gaussian noise. Supply the global firstSample index to preserve the stream across partitions.</summary>
     public static void AddNormalInto(
         ReadOnlySpan<double> src, double mean, double stddev, ulong seed, ulong firstSample,
         Span<double> dst)
@@ -765,6 +808,7 @@ public static unsafe partial class Native
     private static extern int cp_v1_add_poisson_f64(
         double* src, ulong srcLength, double lambda, ulong seed, ulong firstSample, double* dst,
         ulong dstLength);
+    /// <summary>Add Poisson noise using the seed and global sample position.</summary>
     public static void AddPoissonInto(
         ReadOnlySpan<double> src, double lambda, ulong seed, ulong firstSample, Span<double> dst)
     {
@@ -779,6 +823,7 @@ public static unsafe partial class Native
     private static extern int cp_v1_salt_and_pepper_f64(
         double* src, ulong srcLength, double probability, double pepper, double salt, ulong seed,
         ulong firstSample, double* dst, ulong dstLength);
+    /// <summary>Replace selected samples with pepper or salt using the seed and global sample position.</summary>
     public static void SaltAndPepperInto(
         ReadOnlySpan<double> src, double probability, double pepper, double salt, ulong seed,
         ulong firstSample, Span<double> dst)

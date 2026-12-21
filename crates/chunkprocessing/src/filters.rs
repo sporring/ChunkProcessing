@@ -2,6 +2,7 @@
 pub use crate::gaussian::box_filter;
 use crate::{convolve_into, region::Result, ImageError, ImageView, ImageViewMut, Window};
 
+/// Apply a zero-exterior finite difference of order 1 through 6 on one ZYX axis.
 pub fn derivative_into(
     src: Window<f32, 3>,
     axis: usize,

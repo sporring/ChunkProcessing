@@ -1,4 +1,23 @@
-//! Experimental borrowed-buffer CPU operations. No FFI or commitment to a public ABI.
+//! Low-level, synchronous image processing on borrowed buffers.
+//!
+//! Use [Window::whole] for a dense image. [Window::slabs] accepts a list
+//! of consecutive allocations and [Window::grid] accepts a local table of
+//! subvolumes. A [Window] distinguishes the global domain from the data
+//! available for this call. Place the [ImageViewMut] at the global origin
+//! of the output region. The caller retains the data and schedules calls.
+//!
+//! # Choosing a kernel
+//!
+//! - Use [threshold_into] for a flat span or [threshold_window_into] for a region.
+//! - Use [maximum_into], [minimum_into] and [filters] for local operations.
+//! - Choose [GaussianMode] explicitly for separable smoothing. Query
+//!   [Gaussian::workspace_len] or [filters::median_scratch_len_for] before
+//!   renting scratch. Both return element counts.
+//! - [array_filters] and [sampling] provide dense array operations.
+//! - [objects], [spectra] and [tensor] include algorithms with larger working
+//!   sets. Review the individual operation before splitting the input.
+//!
+//! # A neighborhood across a seam
 //!
 //! A destination view selects the region to emit. Both input allocations
 //! stay borrowed for the synchronous call, including at the seam.

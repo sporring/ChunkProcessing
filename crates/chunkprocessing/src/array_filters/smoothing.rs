@@ -251,14 +251,19 @@ pub(super) fn columns<T: Scalar, U: Scalar>(
     }
 }
 
+/// Arithmetic for the reflected unnormalized Sobel operator.
 pub trait SobelSample: Scalar {
+    /// Storage type for the final magnitude.
     type Output;
+    /// Take the directional difference in this arithmetic.
     fn diff(hi: Self, lo: Self) -> Self {
         Self::truncate(hi.into() - lo.into())
     }
+    /// Apply the unnormalized three-tap smoothing weights 1, 2, 1.
     fn smooth(a: Self, b: Self, c: Self) -> Self {
         Self::truncate(2. * b.into() + (a.into() + c.into()))
     }
+    /// Combine directional responses into a magnitude.
     fn magnitude(a: Self, b: Self, c: Self) -> Self::Output;
 }
 
@@ -317,6 +322,7 @@ integer_sobel!(i16, f32, f32::sqrt);
 integer_sobel!(u32, f64, f64::sqrt);
 integer_sobel!(i32, f64, f64::sqrt);
 
+/// Compute reflected Sobel magnitudes in two or three dimensions. Integer arithmetic wraps.
 pub fn sobel_magnitude_into<T: SobelSample>(
     shape: [usize; 3],
     rank: usize,
@@ -357,6 +363,7 @@ pub fn sobel_saturating_into<T: SobelSample<Output = f64>>(
 
 /// Only 8, 16 and 32 bit integer input types implement this profile.
 pub trait WideSobel: SobelSample + Into<i64> {
+    /// Convert a nonnegative square root to the promoted output precision.
     fn store_root(root: f64) -> Self::Output;
 }
 macro_rules! wide {
@@ -384,6 +391,7 @@ wide!(i16, |v| v as f32);
 wide!(u32, |v| v);
 wide!(i32, |v| v);
 
+/// Compute reflected Sobel magnitudes with signed 64-bit directions and exact 128-bit squared sums.
 pub fn sobel_wide_into<T: WideSobel>(
     shape: [usize; 3],
     rank: usize,

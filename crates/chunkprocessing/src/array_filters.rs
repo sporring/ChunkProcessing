@@ -9,12 +9,18 @@ pub use smoothing::{
     sobel_saturating_into, sobel_wide_into, SobelSample, WideSobel,
 };
 
+/// How to read samples outside the physical array.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
+    /// Reflect and repeat the edge sample.
     Reflect,
+    /// Reflect about the edge sample without repeating it.
     Mirror,
+    /// Clamp each coordinate to the nearest valid index.
     Nearest,
+    /// Repeat periodically along this axis.
     Wrap,
+    /// Supply the configured constant for exterior samples.
     Constant,
 }
 
@@ -53,24 +59,38 @@ fn elements(shape: [usize; 3]) -> Result<usize> {
         .try_fold(1usize, |n, v| n.checked_mul(v).ok_or(ImageError::Overflow))
 }
 
+/// Rank or morphological operation on a dense array.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Operation {
+    /// Select the middle vote, using the upper middle for even counts.
     Median,
+    /// Select the least sample in the footprint.
     Minimum,
+    /// Select the greatest sample in the footprint.
     Maximum,
+    /// Take the maximum using reflected footprint offsets.
     Dilation,
+    /// Erode then dilate.
     Opening,
+    /// Dilate then erode.
     Closing,
+    /// Subtract the opening from the input.
     WhiteTophat,
+    /// Subtract the input from the closing.
     BlackTophat,
 }
 
+/// Scalar ordering, differences and height conversion for grayscale morphology.
 pub trait GreySample: Scalar + MedianSample {
+    /// Subtract under this type's morphology arithmetic.
     fn difference(self, other: Self) -> Self;
+    /// Whether the type supports top-hat differences.
     const TOPHAT: bool = true;
+    /// Check whether a structural height is supported.
     fn valid_height(value: f64) -> bool {
         value.is_finite()
     }
+    /// Convert the result of a non-flat pass to the sample type.
     fn structured_store(value: f64) -> Self {
         Self::truncate(value)
     }
@@ -107,16 +127,22 @@ impl GreySample for f64 {
     }
 }
 
+/// A borrowed list of active footprint offsets and a border policy.
 pub struct Neighborhood<'a, T> {
+    /// Computation to apply to the selected samples.
     pub operation: Operation,
+    /// Active displacements from the anchor in ZYX order.
     pub offsets: &'a [[i32; 3]],
+    /// Border rule at the physical domain.
     pub mode: Mode,
+    /// Exterior sample used by constant mode.
     pub cval: T,
 }
 
 use Operation::*;
 
 impl<T: GreySample> Neighborhood<'_, T> {
+    /// Return the number of typed scratch elements for this ZYX shape.
     pub fn workspace(&self, shape: [usize; 3]) -> Result<usize> {
         elements(shape)?;
         if self.offsets.is_empty()
@@ -151,6 +177,7 @@ impl<T: GreySample> Neighborhood<'_, T> {
         }
     }
 
+    /// Apply the prepared neighborhood into a separate dense destination with caller scratch.
     pub fn apply_into(
         &self,
         shape: [usize; 3],

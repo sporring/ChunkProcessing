@@ -3,8 +3,22 @@ using System.Runtime.InteropServices;
 
 namespace ChunkProcessing;
 
+/// <summary>Positive plane dimensions ordered height, width. X is contiguous.</summary>
+/// <param name="Height">Rows along Y.</param>
+/// <param name="Width">Contiguous samples per row along X.</param>
 public readonly record struct Shape2(ulong Height, ulong Width);
-public enum Interpolation { Nearest = 0, Linear = 1 }
+/// <summary>Spatial sampling between grid locations.</summary>
+public enum Interpolation
+{
+    /// <summary>Select the closest grid point.</summary>
+    Nearest = 0,
+    /// <summary>Interpolate between adjacent grid points.</summary>
+    Linear = 1,
+}
+/// <summary>Required field length in elements, line storage in bytes and its alignment.</summary>
+/// <param name="FieldLength">Number of double elements required in the distance field.</param>
+/// <param name="LineBytes">Total line workspace in bytes, including any external plane table.</param>
+/// <param name="LineAlignment">Required alignment of the line buffer in bytes.</param>
 public readonly record struct DistanceScratch(int FieldLength, int LineBytes, int LineAlignment);
 
 public static unsafe partial class Native
@@ -22,6 +36,7 @@ public static unsafe partial class Native
     private static int TableBytes(ulong count) => count <= InlinePlanes ? 0
         : checked((int)count * (sizeof(PlaneDescriptor) + sizeof(GCHandle)));
 
+    /// <summary>Get workspace requirements for a signed distance slab including plane descriptors where needed.</summary>
     public static DistanceScratch DistanceScratchFor(Shape3 shape, uint maxOutputDepth, uint radius)
     {
         if (!IsAvailable) throw new PlatformNotSupportedException();
@@ -33,6 +48,7 @@ public static unsafe partial class Native
         return new(checked((int)triple[0]), bytes, checked((int)triple[2]));
     }
 
+    /// <summary>Write banded signed distances from mask planes into independent output planes. Use DistanceScratchFor to size storage.</summary>
     public static void SignedDistanceSlabInto(Shape3 shape, uint radius, ReadOnlySpan<Plane> masks,
         ReadOnlySpan<Plane> outputs, Span<double> field, Span<byte> lineScratch)
     {
@@ -122,6 +138,7 @@ public static unsafe partial class Native
         }
     }
 
+    /// <summary>Write the normalized 3D Sobel magnitude on one XY plane using zero exterior.</summary>
     public static void SobelMagnitudePlaneInto(Shape3 shape, ulong z, ReadOnlySpan<Plane> src, Span<float> dst)
     {
         fixed (float* p = dst)
@@ -138,10 +155,12 @@ public static unsafe partial class Native
         _ => throw new ArgumentOutOfRangeException(nameof(boundary))
     };
 
+    /// <summary>Differentiate previously smoothed planes into X, Y and Z components. The default XY exterior is zero.</summary>
     public static void GradientPlaneInto(Shape3 shape, ulong z, ReadOnlySpan<Plane> smoothed,
         Span<float> dx, Span<float> dy, Span<float> dz)
         => GradientPlaneInto(shape, z, smoothed, PlaneBoundary.Zero, dx, dy, dz);
 
+    /// <summary>Differentiate previously smoothed planes into X, Y and Z components. The default XY exterior is zero.</summary>
     public static void GradientPlaneInto(Shape3 shape, ulong z, ReadOnlySpan<Plane> smoothed,
         PlaneBoundary boundary, Span<float> dx, Span<float> dy, Span<float> dz)
     {
@@ -154,10 +173,12 @@ public static unsafe partial class Native
         }
     }
 
+    /// <summary>Write XX, XY, XZ, YY, YZ and ZZ differences of smoothed planes. The default XY exterior is zero.</summary>
     public static void HessianPlaneInto(Shape3 shape, ulong z, ReadOnlySpan<Plane> smoothed,
         Span<float> xx, Span<float> xy, Span<float> xz, Span<float> yy, Span<float> yz, Span<float> zz)
         => HessianPlaneInto(shape, z, smoothed, PlaneBoundary.Zero, xx, xy, xz, yy, yz, zz);
 
+    /// <summary>Write XX, XY, XZ, YY, YZ and ZZ differences of smoothed planes. The default XY exterior is zero.</summary>
     public static void HessianPlaneInto(Shape3 shape, ulong z, ReadOnlySpan<Plane> smoothed,
         PlaneBoundary boundary, Span<float> xx, Span<float> xy, Span<float> xz, Span<float> yy, Span<float> yz, Span<float> zz)
     {
@@ -171,9 +192,11 @@ public static unsafe partial class Native
         }
     }
 
+    /// <summary>Sum the three second differences on one plane. The default XY exterior is zero.</summary>
     public static void LaplacianPlaneInto(Shape3 shape, ulong z, ReadOnlySpan<Plane> smoothed, Span<float> dst)
         => LaplacianPlaneInto(shape, z, smoothed, PlaneBoundary.Zero, dst);
 
+    /// <summary>Sum the three second differences on one plane. The default XY exterior is zero.</summary>
     public static void LaplacianPlaneInto(Shape3 shape, ulong z, ReadOnlySpan<Plane> smoothed,
         PlaneBoundary boundary, Span<float> dst)
     {

@@ -59,12 +59,14 @@ pub struct ImageViewMut<'a, T, const D: usize> {
 
 macro_rules! constructors {
     ($slice:ty) => {
+        /// Borrow a dense array at the origin. Extra capacity beyond the logical extents is ignored.
         pub fn new(data: $slice, extents: [u64; D]) -> Result<Self> {
             Ok(Self {
                 layout: Layout::new(extents, None, data.len())?,
                 data,
             })
         }
+        /// Borrow padded rows with strides in elements. The last stride must be one and rows must be disjoint.
         pub fn strided(data: $slice, extents: [u64; D], strides: [usize; D]) -> Result<Self> {
             Ok(Self {
                 layout: Layout::new(extents, Some(strides), data.len())?,
@@ -76,6 +78,7 @@ macro_rules! constructors {
             self.layout.region = Region::new(origin, self.region().shape().extents())?;
             Ok(self)
         }
+        /// Return the global region covered by this view.
         pub fn region(&self) -> Region<D> {
             self.layout.region
         }

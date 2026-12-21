@@ -3,9 +3,13 @@ using System.Runtime.InteropServices;
 
 namespace ChunkProcessing;
 
-// The caller retains the pool rentals. Only ByteLength bytes are active.
+/// <summary>A borrowed XY plane at global index Z. Only the first ByteLength bytes of Storage belong to the plane.</summary>
+/// <param name="Z">Zero-based global plane coordinate.</param>
+/// <param name="Storage">Caller-owned storage, retained until the last consumer finishes.</param>
+/// <param name="ByteLength">Active prefix in bytes, excluding unused pool capacity.</param>
 public readonly record struct Plane(ulong Z, byte[] Storage, int ByteLength);
 
+/// <summary>Synchronous numerical kernels. Keep active inputs alive and writable spans disjoint until the call returns.</summary>
 public static unsafe partial class Native
 {
     private const string Library = "chunkprocessing_ffi";
@@ -59,6 +63,7 @@ public static unsafe partial class Native
         PlaneDescriptor* planes, ulong count, ulong kz, ulong ky, ulong kx,
         float* weights, ulong weightCount, int* output, ulong outputLength);
 
+    /// <summary>True if the current process can load the expected native ABI. Use matching managed and native builds.</summary>
     public static bool IsAvailable { get; } = Probe();
 
     private static bool Probe()
@@ -82,6 +87,7 @@ public static unsafe partial class Native
         }
     }
 
+    /// <summary>Write byte 1 for samples greater than or equal to level and 0 otherwise.</summary>
     public static void ThresholdInto(ReadOnlySpan<ushort> input, ushort level, Span<byte> output)
     {
         if (!IsAvailable) throw new PlatformNotSupportedException();
@@ -108,6 +114,14 @@ public static unsafe partial class Native
         }
     }
 
+    /// <summary>Write a radius-one UInt16 maximum from borrowed planes at the requested global Z.</summary>
+    /// <param name="depth">Depth of the logical stack.</param>
+    /// <param name="height">Rows per plane.</param>
+    /// <param name="width">Samples per row.</param>
+    /// <param name="z">Zero-based output plane within the full stack.</param>
+    /// <param name="planes">Consecutive planes from z − 1 through z + 1, clipped at physical boundaries.</param>
+    /// <param name="output">Exclusive destination of height times width samples.</param>
+    /// <exception cref="ArgumentException">The window, buffer sizes or separation are invalid.</exception>
     public static void MaximumPlaneInto(ulong depth, ulong height, ulong width, ulong z,
         ReadOnlySpan<Plane> planes, Span<ushort> output)
     {
@@ -133,6 +147,7 @@ public static unsafe partial class Native
 
     // One descriptor and handle per real plane. Stack use never scales
     // beyond InlinePlanes. Only the active prefix of a rental is borrowed.
+    /// <summary>Get caller workspace bytes for a plane descriptor table beyond the small-window stack limit.</summary>
     public static int PlaneWorkspaceBytes(int planeCount)
     {
         if (planeCount < 1) throw new ArgumentOutOfRangeException(nameof(planeCount));
@@ -162,61 +177,73 @@ public static unsafe partial class Native
         return table;
     }
 
+    /// <summary>Correlate one XY plane with an odd ZYX kernel, zero exterior and Float32 fused accumulation.</summary>
     public static void ConvolvePlaneInto(ulong depth, ulong height, ulong width, ulong z,
         ReadOnlySpan<Plane> planes, ulong kz, ulong ky, ulong kx,
         ReadOnlySpan<float> weights, Span<byte> output)
         => Convolve(depth, height, width, z, planes, kz, ky, kx, weights, output, default);
 
+    /// <summary>Correlate one XY plane with an odd ZYX kernel, zero exterior and Float32 fused accumulation.</summary>
     public static void ConvolvePlaneInto(ulong depth, ulong height, ulong width, ulong z,
         ReadOnlySpan<Plane> planes, ulong kz, ulong ky, ulong kx,
         ReadOnlySpan<float> weights, Span<byte> output, Span<byte> planeWorkspace)
         => Convolve(depth, height, width, z, planes, kz, ky, kx, weights, output, planeWorkspace);
 
+    /// <summary>Correlate one XY plane with an odd ZYX kernel, zero exterior and Float32 fused accumulation.</summary>
     public static void ConvolvePlaneInto(ulong depth, ulong height, ulong width, ulong z,
         ReadOnlySpan<Plane> planes, ulong kz, ulong ky, ulong kx,
         ReadOnlySpan<float> weights, Span<sbyte> output)
         => Convolve(depth, height, width, z, planes, kz, ky, kx, weights, output, default);
 
+    /// <summary>Correlate one XY plane with an odd ZYX kernel, zero exterior and Float32 fused accumulation.</summary>
     public static void ConvolvePlaneInto(ulong depth, ulong height, ulong width, ulong z,
         ReadOnlySpan<Plane> planes, ulong kz, ulong ky, ulong kx,
         ReadOnlySpan<float> weights, Span<sbyte> output, Span<byte> planeWorkspace)
         => Convolve(depth, height, width, z, planes, kz, ky, kx, weights, output, planeWorkspace);
 
+    /// <summary>Correlate one XY plane with an odd ZYX kernel, zero exterior and Float32 fused accumulation.</summary>
     public static void ConvolvePlaneInto(ulong depth, ulong height, ulong width, ulong z,
         ReadOnlySpan<Plane> planes, ulong kz, ulong ky, ulong kx,
         ReadOnlySpan<float> weights, Span<ushort> output)
         => Convolve(depth, height, width, z, planes, kz, ky, kx, weights, output, default);
 
+    /// <summary>Correlate one XY plane with an odd ZYX kernel, zero exterior and Float32 fused accumulation.</summary>
     public static void ConvolvePlaneInto(ulong depth, ulong height, ulong width, ulong z,
         ReadOnlySpan<Plane> planes, ulong kz, ulong ky, ulong kx,
         ReadOnlySpan<float> weights, Span<ushort> output, Span<byte> planeWorkspace)
         => Convolve(depth, height, width, z, planes, kz, ky, kx, weights, output, planeWorkspace);
 
+    /// <summary>Correlate one XY plane with an odd ZYX kernel, zero exterior and Float32 fused accumulation.</summary>
     public static void ConvolvePlaneInto(ulong depth, ulong height, ulong width, ulong z,
         ReadOnlySpan<Plane> planes, ulong kz, ulong ky, ulong kx,
         ReadOnlySpan<float> weights, Span<short> output)
         => Convolve(depth, height, width, z, planes, kz, ky, kx, weights, output, default);
 
+    /// <summary>Correlate one XY plane with an odd ZYX kernel, zero exterior and Float32 fused accumulation.</summary>
     public static void ConvolvePlaneInto(ulong depth, ulong height, ulong width, ulong z,
         ReadOnlySpan<Plane> planes, ulong kz, ulong ky, ulong kx,
         ReadOnlySpan<float> weights, Span<short> output, Span<byte> planeWorkspace)
         => Convolve(depth, height, width, z, planes, kz, ky, kx, weights, output, planeWorkspace);
 
+    /// <summary>Correlate one XY plane with an odd ZYX kernel, zero exterior and Float32 fused accumulation.</summary>
     public static void ConvolvePlaneInto(ulong depth, ulong height, ulong width, ulong z,
         ReadOnlySpan<Plane> planes, ulong kz, ulong ky, ulong kx,
         ReadOnlySpan<float> weights, Span<int> output)
         => Convolve(depth, height, width, z, planes, kz, ky, kx, weights, output, default);
 
+    /// <summary>Correlate one XY plane with an odd ZYX kernel, zero exterior and Float32 fused accumulation.</summary>
     public static void ConvolvePlaneInto(ulong depth, ulong height, ulong width, ulong z,
         ReadOnlySpan<Plane> planes, ulong kz, ulong ky, ulong kx,
         ReadOnlySpan<float> weights, Span<int> output, Span<byte> planeWorkspace)
         => Convolve(depth, height, width, z, planes, kz, ky, kx, weights, output, planeWorkspace);
 
+    /// <summary>Correlate one XY plane with an odd ZYX kernel, zero exterior and Float32 fused accumulation.</summary>
     public static void ConvolvePlaneInto(ulong depth, ulong height, ulong width, ulong z,
         ReadOnlySpan<Plane> planes, ulong kz, ulong ky, ulong kx,
         ReadOnlySpan<float> weights, Span<float> output)
         => Convolve(depth, height, width, z, planes, kz, ky, kx, weights, output, default);
 
+    /// <summary>Correlate one XY plane with an odd ZYX kernel, zero exterior and Float32 fused accumulation.</summary>
     public static void ConvolvePlaneInto(ulong depth, ulong height, ulong width, ulong z,
         ReadOnlySpan<Plane> planes, ulong kz, ulong ky, ulong kx,
         ReadOnlySpan<float> weights, Span<float> output, Span<byte> planeWorkspace)

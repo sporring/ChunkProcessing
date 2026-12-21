@@ -304,6 +304,33 @@ public static unsafe partial class Native
     yield ROOT / "bindings/dotnet/Volumes.g.cs", "\n".join(managed) + "\n"
 
 
+# XML summaries are emitted once for each typed overload.
+SUMMARIES = {
+    "ThresholdInto": "Write byte 1 for samples greater than or equal to level and 0 otherwise.",
+    "MaximumInto": "Write the reflected 3×3×3 maximum of a dense ZYX volume.",
+    "MinimumInto": "Write the reflected 3×3×3 minimum of a dense ZYX volume.",
+    "MedianInto": "Select the median with zero or reflected exterior. Supply (2r+1)^k scratch elements for k nonsingleton axes.",
+    "CorrelateInto": "Apply an odd ZYX kernel in stored order with zero exterior. Use disjoint source and destination spans.",
+    "GaussianZyxInto": "Smooth in ZYX order with reflection. Provide three scales and one XY scratch plane per active axis after the first.",
+    "ResizeInto": "Resize a dense ZYX volume with aligned endpoints, using linear or nearest interpolation.",
+    "Resample2DInto": "Resample one XY plane at the requested spacing with nearest or linear interpolation.",
+    "ResizePairInto": "Resample two XY planes and interpolate at zFraction between them.",
+    "Euler2DInto": "Rotate about (cx, cy) in radians and translate by (dx, dy), optionally inverting the transform.",
+    "StatisticsOf": "Compute double-precision summary statistics for one span. Merge partial results in logical order.",
+    "AccumulateProjection": "Transform one plane and add each value to its corresponding double accumulator.",
+    "AccumulateBinnedInto": "Add samples to caller counts using sorted left bin edges. Initialize counts before the first call.",
+    "StretchInto": "Map the input interval to the output interval, clamp and convert at the final store.",
+    "CastInto": "Convert a span with saturated integer destinations and nearest-even rounding of fractional samples.",
+    "PrepareEqualization": "Build counts.Length + 1 cumulative entries and reset one replay rank per bin.",
+    "EqualizeDenseInto": "Replay a dense histogram in sample order. Reuse prefix and advancing rank across spans.",
+    "EqualizeKeysInto": "Equalize using sorted sparse keys with interpolation. Preserve rank across ordered spans.",
+    "EqualizeBinsInto": "Replay a left-edge histogram with caller-owned prefix and running ranks.",
+    "AddNormalInto": "Add Gaussian noise. Supply the global firstSample index to preserve the stream across partitions.",
+    "AddPoissonInto": "Add Poisson noise using the seed and global sample position.",
+    "SaltAndPepperInto": "Replace selected samples with pepper or salt using the seed and global sample position.",
+}
+
+
 def declare(t, op, name, method, params, header, managed):
     cargs, imports, public, optional, pins, args, checks = [], [], [], [], [], [], []
 
@@ -368,6 +395,7 @@ def declare(t, op, name, method, params, header, managed):
             "",
             "    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]",
             f"    private static extern int {name}(" + wrap(imports, 8) + ");",
+            f"    /// <summary>{SUMMARIES[method]}</summary>",
             f"    public static {result} {method}(" + wrap(public + optional, 8) + ")",
             "    {",
             "        if (!IsAvailable) throw new PlatformNotSupportedException();",

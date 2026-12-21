@@ -4,7 +4,9 @@ use crate::{region::Result, Boundary, ImageError, ImageViewMut, Shape, Window};
 /// A zero default and an in-place order statistic for a nonempty odd cube.
 /// Floating-point samples use total order, including signed zeros and NaNs.
 pub trait MedianSample: Copy + Default {
+    /// Partition the votes in place and return the middle order statistic.
     fn select_middle(cube: &mut [Self]) -> Self;
+    /// Copy a radius-zero result into a same-type destination.
     fn copy_identity(src: &[Self], dst: &mut [Self]) {
         dst.copy_from_slice(src);
     }
@@ -38,7 +40,9 @@ impl MedianSample for f64 {
 
 /// Convert the selected vote only. Identity preserves mask canonicalization.
 pub trait MedianOutput<T>: Sized {
+    /// Convert the selected vote to destination precision.
     fn store(v: T) -> Self;
+    /// Write the radius-zero result, converting each selected sample once.
     fn identity(src: &[T], dst: &mut [Self]);
 }
 impl<T: MedianSample> MedianOutput<T> for T {
@@ -107,6 +111,7 @@ pub fn median_with_boundary_into<T: MedianSample>(
     median_output_into(src, radius, boundary, dst, scratch)
 }
 
+/// Select each median in the input type and convert once. Size scratch with [median_scratch_len_for].
 pub fn median_output_into<T: MedianSample, U: MedianOutput<T>>(
     src: Window<T, 3>,
     radius: usize,

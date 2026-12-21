@@ -2,14 +2,20 @@ use super::*;
 
 /// A full rectangular footprint. The anchors include the requested origin.
 pub struct Rectangle<T> {
+    /// Computation to apply to the selected samples.
     pub operation: Operation,
+    /// Positive widths of the rectangle in ZYX order.
     pub size: [usize; 3],
+    /// Zero-based position of the center vote along each axis.
     pub anchor: [usize; 3],
+    /// Border rule at the physical domain.
     pub mode: Mode,
+    /// Exterior sample used by constant mode.
     pub cval: T,
 }
 
 impl<T: GreySample> Rectangle<T> {
+    /// Return the number of typed scratch elements for this ZYX shape.
     pub fn workspace(&self, shape: [usize; 3]) -> Result<usize> {
         elements(shape)?;
         if self.operation == Median
@@ -26,6 +32,7 @@ impl<T: GreySample> Rectangle<T> {
             .ok_or(ImageError::Overflow)
     }
 
+    /// Apply the prepared neighborhood into a separate dense destination with caller scratch.
     pub fn apply_into(
         &self,
         shape: [usize; 3],
@@ -47,6 +54,7 @@ impl<T: GreySample> Rectangle<T> {
         Ok(())
     }
 
+    /// Select rectangular extrema in the source type and convert at the final store.
     pub fn rank_into<U: RankStorage<T>>(
         &self,
         shape: [usize; 3],
@@ -57,6 +65,7 @@ impl<T: GreySample> Rectangle<T> {
         self.apply_ordered_into(shape, src, dst, work, [2, 1, 0].map(|a| (a, self.mode)))
     }
 
+    /// Apply rectangular extrema in the given axis permutation, with an independent border rule per pass.
     pub fn apply_ordered_into<U: RankStorage<T>>(
         &self,
         shape: [usize; 3],

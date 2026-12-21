@@ -3,10 +3,20 @@ using System.Runtime.InteropServices;
 
 namespace ChunkProcessing;
 
-public enum Axis { X = 0, Y = 1, Z = 2 }
+/// <summary>Spatial coordinate of the one-dimensional kernel.</summary>
+public enum Axis
+{
+    /// <summary>Horizontal coordinate.</summary>
+    X = 0,
+    /// <summary>Row coordinate.</summary>
+    Y = 1,
+    /// <summary>Plane coordinate.</summary>
+    Z = 2,
+}
 
 public static unsafe partial class Native
 {
+    /// <summary>Upper bound on tap count. Actual storage must be addressable.</summary>
     public const int MaxAxisTaps = int.MaxValue;
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
@@ -36,6 +46,7 @@ public static unsafe partial class Native
     private static extern int cp_v1_convolve_axis_i32(ulong depth, ulong height, ulong width, ulong z,
         PlaneDescriptor* planes, ulong count, int axis, float* taps, ulong n, int* dst, ulong len);
 
+    /// <summary>Get the first global Z and plane count needed for an odd kernel on the chosen axis.</summary>
     public static (ulong First, int Count) AxisInputRange(ulong depth, ulong z, Axis axis, int tapCount)
     {
         if (!IsAvailable) throw new PlatformNotSupportedException();
@@ -45,61 +56,73 @@ public static unsafe partial class Native
         return (pair[0], checked((int)pair[1]));
     }
 
+    /// <summary>Correlate along one axis using odd Float32 taps in stored order. Integer stores round to nearest even and saturate.</summary>
     public static void ConvolveAxisPlaneInto(ulong depth, ulong height, ulong width, ulong z,
         ReadOnlySpan<Plane> planes, Axis axis, ReadOnlySpan<float> taps,
         Span<byte> output)
         => Convolve(depth, height, width, z, planes, 1, 1, 1, taps, output, default, axis);
 
+    /// <summary>Correlate along one axis using odd Float32 taps in stored order. Integer stores round to nearest even and saturate.</summary>
     public static void ConvolveAxisPlaneInto(ulong depth, ulong height, ulong width, ulong z,
         ReadOnlySpan<Plane> planes, Axis axis, ReadOnlySpan<float> taps,
         Span<byte> output, Span<byte> planeWorkspace)
         => Convolve(depth, height, width, z, planes, 1, 1, 1, taps, output, planeWorkspace, axis);
 
+    /// <summary>Correlate along one axis using odd Float32 taps in stored order. Integer stores round to nearest even and saturate.</summary>
     public static void ConvolveAxisPlaneInto(ulong depth, ulong height, ulong width, ulong z,
         ReadOnlySpan<Plane> planes, Axis axis, ReadOnlySpan<float> taps,
         Span<sbyte> output)
         => Convolve(depth, height, width, z, planes, 1, 1, 1, taps, output, default, axis);
 
+    /// <summary>Correlate along one axis using odd Float32 taps in stored order. Integer stores round to nearest even and saturate.</summary>
     public static void ConvolveAxisPlaneInto(ulong depth, ulong height, ulong width, ulong z,
         ReadOnlySpan<Plane> planes, Axis axis, ReadOnlySpan<float> taps,
         Span<sbyte> output, Span<byte> planeWorkspace)
         => Convolve(depth, height, width, z, planes, 1, 1, 1, taps, output, planeWorkspace, axis);
 
+    /// <summary>Correlate along one axis using odd Float32 taps in stored order. Integer stores round to nearest even and saturate.</summary>
     public static void ConvolveAxisPlaneInto(ulong depth, ulong height, ulong width, ulong z,
         ReadOnlySpan<Plane> planes, Axis axis, ReadOnlySpan<float> taps,
         Span<ushort> output)
         => Convolve(depth, height, width, z, planes, 1, 1, 1, taps, output, default, axis);
 
+    /// <summary>Correlate along one axis using odd Float32 taps in stored order. Integer stores round to nearest even and saturate.</summary>
     public static void ConvolveAxisPlaneInto(ulong depth, ulong height, ulong width, ulong z,
         ReadOnlySpan<Plane> planes, Axis axis, ReadOnlySpan<float> taps,
         Span<ushort> output, Span<byte> planeWorkspace)
         => Convolve(depth, height, width, z, planes, 1, 1, 1, taps, output, planeWorkspace, axis);
 
+    /// <summary>Correlate along one axis using odd Float32 taps in stored order. Integer stores round to nearest even and saturate.</summary>
     public static void ConvolveAxisPlaneInto(ulong depth, ulong height, ulong width, ulong z,
         ReadOnlySpan<Plane> planes, Axis axis, ReadOnlySpan<float> taps,
         Span<short> output)
         => Convolve(depth, height, width, z, planes, 1, 1, 1, taps, output, default, axis);
 
+    /// <summary>Correlate along one axis using odd Float32 taps in stored order. Integer stores round to nearest even and saturate.</summary>
     public static void ConvolveAxisPlaneInto(ulong depth, ulong height, ulong width, ulong z,
         ReadOnlySpan<Plane> planes, Axis axis, ReadOnlySpan<float> taps,
         Span<short> output, Span<byte> planeWorkspace)
         => Convolve(depth, height, width, z, planes, 1, 1, 1, taps, output, planeWorkspace, axis);
 
+    /// <summary>Correlate along one axis using odd Float32 taps in stored order. Integer stores round to nearest even and saturate.</summary>
     public static void ConvolveAxisPlaneInto(ulong depth, ulong height, ulong width, ulong z,
         ReadOnlySpan<Plane> planes, Axis axis, ReadOnlySpan<float> taps,
         Span<int> output)
         => Convolve(depth, height, width, z, planes, 1, 1, 1, taps, output, default, axis);
 
+    /// <summary>Correlate along one axis using odd Float32 taps in stored order. Integer stores round to nearest even and saturate.</summary>
     public static void ConvolveAxisPlaneInto(ulong depth, ulong height, ulong width, ulong z,
         ReadOnlySpan<Plane> planes, Axis axis, ReadOnlySpan<float> taps,
         Span<int> output, Span<byte> planeWorkspace)
         => Convolve(depth, height, width, z, planes, 1, 1, 1, taps, output, planeWorkspace, axis);
 
+    /// <summary>Correlate along one axis using odd Float32 taps in stored order. Integer stores round to nearest even and saturate.</summary>
     public static void ConvolveAxisPlaneInto(ulong depth, ulong height, ulong width, ulong z,
         ReadOnlySpan<Plane> planes, Axis axis, ReadOnlySpan<float> taps,
         Span<float> output)
         => Convolve(depth, height, width, z, planes, 1, 1, 1, taps, output, default, axis);
 
+    /// <summary>Correlate along one axis using odd Float32 taps in stored order. Integer stores round to nearest even and saturate.</summary>
     public static void ConvolveAxisPlaneInto(ulong depth, ulong height, ulong width, ulong z,
         ReadOnlySpan<Plane> planes, Axis axis, ReadOnlySpan<float> taps,
         Span<float> output, Span<byte> planeWorkspace)

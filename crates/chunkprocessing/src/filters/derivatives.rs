@@ -2,7 +2,8 @@
 use crate::{region::Result, ImageError, PlaneBoundary};
 
 macro_rules! operation {
-    ($name:ident,$n:literal) => {
+    ($name:ident,$n:literal,$help:literal) => {
+        #[doc = $help]
         pub fn $name(
             shape: [usize; 3],
             z: usize,
@@ -13,9 +14,21 @@ macro_rules! operation {
         }
     };
 }
-operation!(gradient_plane_into, 3);
-operation!(hessian_plane_into, 6);
-operation!(laplacian_plane_into, 1);
+operation!(
+    gradient_plane_into,
+    3,
+    "Write X, Y and Z first differences on one plane with zero exterior."
+);
+operation!(
+    hessian_plane_into,
+    6,
+    "Write XX, XY, XZ, YY, YZ and ZZ second differences on one plane with zero exterior."
+);
+operation!(
+    laplacian_plane_into,
+    1,
+    "Write the sum of axial second differences on one plane with zero exterior."
+);
 
 #[inline]
 fn first(a: f32, b: f32) -> f32 {

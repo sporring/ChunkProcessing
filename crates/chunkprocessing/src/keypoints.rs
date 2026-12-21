@@ -1,9 +1,12 @@
 //! Pointwise structure-tensor responses and three-plane spatial selection.
 use crate::{region::Result, ImageError};
 
+/// Corner response from a symmetric structure tensor.
 #[derive(Clone, Copy, Debug)]
 pub enum TensorResponse {
+    /// Determinant minus the supplied coefficient times the cubed trace.
     Harris(f32),
+    /// Determinant divided by trace above the trace cutoff.
     Forstner,
 }
 
@@ -85,10 +88,14 @@ pub fn strict_maxima_plane_into(
     Ok(count)
 }
 
+/// Scale-normalized score from a symmetric Hessian.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HessianResponse {
+    /// Absolute determinant.
     Blob,
+    /// Product of the two smaller absolute eigenvalues divided by the stabilized largest.
     Tube,
+    /// Product of the largest and smallest absolute eigenvalues divided by the stabilized middle.
     Sheet,
 }
 

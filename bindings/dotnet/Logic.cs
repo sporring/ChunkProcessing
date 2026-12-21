@@ -4,7 +4,18 @@ using System.Runtime.InteropServices;
 namespace ChunkProcessing;
 
 // These int32 codes are part of the private C interface.
-public enum Logic { And = 0, Or = 1, Xor = 2, Difference = 3 }
+/// <summary>Byte operations on equal-length inputs.</summary>
+public enum Logic
+{
+    /// <summary>Bitwise intersection.</summary>
+    And = 0,
+    /// <summary>Bitwise union.</summary>
+    Or = 1,
+    /// <summary>Bitwise exclusive or.</summary>
+    Xor = 2,
+    /// <summary>One for a nonzero left sample and a zero right sample.</summary>
+    Difference = 3,
+}
 
 public static unsafe partial class Native
 {
@@ -29,6 +40,7 @@ public static unsafe partial class Native
         float* gz, ulong nz, float* xx, ulong nxx, float* xy, ulong nxy, float* xz, ulong nxz,
         float* yy, ulong nyy, float* yz, ulong nyz, float* zz, ulong nzz);
 
+    /// <summary>Apply a bitwise operation or directional mask difference into a separate byte span.</summary>
     public static void LogicInto(Logic op, ReadOnlySpan<byte> a, ReadOnlySpan<byte> b, Span<byte> dst)
     {
         if (!IsAvailable) throw new PlatformNotSupportedException();
@@ -36,6 +48,7 @@ public static unsafe partial class Native
             Check(cp_v1_logic_u8((int)op, x, (ulong)a.Length, y, (ulong)b.Length, d, (ulong)dst.Length));
     }
 
+    /// <summary>Write 1 where the input byte is zero and 0 elsewhere.</summary>
     public static void NotInto(ReadOnlySpan<byte> src, Span<byte> dst)
     {
         if (!IsAvailable) throw new PlatformNotSupportedException();
@@ -43,6 +56,7 @@ public static unsafe partial class Native
             Check(cp_v1_not_u8(s, (ulong)src.Length, d, (ulong)dst.Length));
     }
 
+    /// <summary>Sum the squares of corresponding XYZ components.</summary>
     public static void SquaredMagnitudeInto(ReadOnlySpan<float> x, ReadOnlySpan<float> y,
         ReadOnlySpan<float> z, Span<float> dst)
     {
@@ -52,6 +66,7 @@ public static unsafe partial class Native
                 pz, (ulong)z.Length, d, (ulong)dst.Length));
     }
 
+    /// <summary>Multiply each XYZ vector by the supplied row-major basis into three component spans.</summary>
     public static void Project3Into(ReadOnlySpan<float> x, ReadOnlySpan<float> y,
         ReadOnlySpan<float> z, ReadOnlySpan<float> rows, Span<float> a, Span<float> b, Span<float> c)
     {

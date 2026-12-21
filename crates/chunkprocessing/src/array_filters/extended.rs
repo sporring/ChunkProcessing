@@ -2,11 +2,17 @@
 use super::*;
 use crate::{Gaussian, GaussianMode};
 
+/// Parameters of a separable sampled Gaussian derivative.
 pub struct Derivative {
+    /// Standard deviations in ZYX order. Zero skips the pass.
     pub sigma: [f64; 3],
+    /// Optional support radii along Z, Y and X.
     pub radius: Option<[usize; 3]>,
+    /// Derivative order 0 through 6 per axis. At least one must be nonzero.
     pub orders: [u8; 3],
+    /// Axis and boundary pairs in execution order, including skipped axes.
     pub passes: [(usize, Mode); 3],
+    /// Exterior sample used by constant mode.
     pub cval: f64,
 }
 

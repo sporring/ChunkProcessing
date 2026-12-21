@@ -1,14 +1,31 @@
+/// Choice of strict or inclusive threshold at equality.
 #[derive(Clone, Copy, Debug)]
 pub enum Comparison {
+    /// Test strict greater-than.
     Greater,
+    /// Include samples equal to the threshold.
     GreaterOrEqual,
 }
 
+/// Input and mask lengths differ.
 #[derive(Debug, PartialEq, Eq)]
 pub struct LengthMismatch;
 
 /// Write a dense 0/1 mask into caller-owned storage. The caller chooses the
 /// comparison and is responsible for preserving the image shape.
+///
+/// # Errors
+///
+/// Returns [LengthMismatch] before writing if the slice lengths differ.
+///
+/// # Examples
+///
+/// ```
+/// use chunkprocessing::{threshold_into, Comparison};
+/// let mut mask = [0; 3];
+/// threshold_into(&[4u16, 5, 6], 5, Comparison::Greater, &mut mask).unwrap();
+/// assert_eq!(mask, [0, 0, 1]);
+/// ```
 pub fn threshold_into<T: Copy + PartialOrd>(
     input: &[T],
     level: T,

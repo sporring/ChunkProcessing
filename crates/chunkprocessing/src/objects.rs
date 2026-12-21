@@ -1,6 +1,7 @@
 //! Connected objects and Euclidean distance transforms.
 use crate::{filled, region::Result, ImageError, ImageViewMut, Region, Shape, Window};
 
+/// Return the parent entry count for a whole volume, including background.
 pub fn label_workspace_len(shape: Shape<3>) -> Result<usize> {
     // Provisional starts form an independent set on the rectangular lattice.
     let max = shape.elements()?.div_ceil(2);
@@ -19,7 +20,9 @@ fn root<L: Label>(parents: &mut [L], mut x: usize) -> usize {
 
 /// Unsigned storage for provisional and compact IDs.
 pub trait Label: Copy {
+    /// Convert a stored label to a table index.
     fn index(self) -> usize;
+    /// Represent the given index if it fits in this label type.
     fn checked(id: usize) -> Option<Self>;
 }
 impl Label for u32 {
@@ -39,6 +42,7 @@ impl Label for usize {
     }
 }
 
+/// Label nonzero components in a fully covered domain using caller-provided parent storage.
 pub fn connected_components_into(
     src: Window<u8, 3>,
     labels: &mut [u32],
@@ -211,11 +215,15 @@ pub fn boxes_rank_into<L: Copy + TryInto<usize>, const D: usize>(
     }
     Ok(())
 }
+/// Size-limited change to a labeled 3D mask.
 #[derive(Clone, Copy)]
 pub enum Edit {
+    /// Clear components with at most this many samples.
     RemoveSmall(u32),
+    /// Fill enclosed background components up to the size limit with the supplied nonzero byte.
     FillHoles(u32, u8),
 }
+/// Edit a full mask by component size using caller-owned labels, parents and counts.
 pub fn edit_into(
     src: Window<u8, 3>,
     edit: Edit,
@@ -351,6 +359,7 @@ pub fn distance_input_range(
     Ok(first.saturating_sub(radius as u64)..end.saturating_add(radius as u64).min(depth))
 }
 
+/// Owned, reusable scratch for banded signed distances on output slabs.
 pub struct DistanceWorkspace {
     domain: Shape<3>,
     limit: usize,
@@ -359,6 +368,7 @@ pub struct DistanceWorkspace {
     line: Vec<f64>,
 }
 impl DistanceWorkspace {
+    /// Reserve reusable banded-distance storage for the maximum output slab depth.
     pub fn new(domain: Shape<3>, max_output_depth: usize, radius: usize) -> Result<Self> {
         let (n, l) = distance_scratch_for(domain, max_output_depth, radius)?;
         Ok(Self {
@@ -369,6 +379,7 @@ impl DistanceWorkspace {
             line: filled(l, 0.)?,
         })
     }
+    /// Compute signed distances to the opposite class in a full-XY slab using the reserved scratch.
     pub fn signed_into(&mut self, src: Window<u8, 3>, dst: ImageViewMut<f32, 3>) -> Result<()> {
         let output = dst.region();
         if src.shape() != self.domain || output.shape().extents()[0] > self.limit as u64 {
@@ -391,8 +402,11 @@ impl DistanceWorkspace {
 /// first building a second array of Rust slice references. Plane lengths
 /// and counts must remain stable for the duration of a call.
 pub trait DistancePlanes {
+    /// Number of available input masks and output planes.
     fn counts(&self) -> (usize, usize);
+    /// Borrow the indicated contiguous input mask.
     fn mask(&self, index: usize) -> &[u8];
+    /// Borrow the indicated exclusive distance destination.
     fn output(&mut self, index: usize) -> &mut [f32];
 }
 

@@ -1,13 +1,19 @@
 //! Merge valid samples only. Exclude halos and unused rented capacity.
 use crate::{region::Result, ImageError};
 
+/// Mergeable scalar statistics with a centered sum of squares.
 #[derive(Clone, Copy, Debug)]
 #[repr(C)]
 pub struct Statistics {
+    /// Number of samples accumulated.
     pub count: u64,
+    /// Smallest observed sample.
     pub min: f64,
+    /// Largest observed sample.
     pub max: f64,
+    /// Running sum.
     pub sum: f64,
+    /// Arithmetic mean.
     pub mean: f64,
     centered: f64,
 }
@@ -25,6 +31,7 @@ impl Default for Statistics {
 }
 /// Compile-time selection of a typed statistics loop.
 pub trait StatisticsSample: Copy {
+    /// Reduce a typed slice to a partial summary.
     fn summarize(samples: &[Self]) -> Statistics;
 }
 
@@ -82,10 +89,12 @@ impl StatisticsSample for f32 {
 }
 
 impl Statistics {
+    /// Summarize the supplied samples, excluding any padding or halos omitted by the caller.
     pub fn of<T: StatisticsSample>(samples: &[T]) -> Self {
         T::summarize(samples)
     }
 
+    /// Compute a partial summary from a Float32 slice.
     pub fn from_samples(a: &[f32]) -> Self {
         Self::centered_samples(a, 0.)
     }
@@ -106,6 +115,7 @@ impl Statistics {
         s.mean += origin;
         s
     }
+    /// Merge the next partial summary in logical order, checking count overflow.
     pub fn merge(&mut self, other: Self) -> Result<()> {
         if other.count == 0 {
             return Ok(());
@@ -128,6 +138,7 @@ impl Statistics {
         self.max = self.max.max(other.max);
         Ok(())
     }
+    /// Sample variance with denominator count minus one, or zero below two samples.
     pub fn variance(&self) -> f64 {
         if self.count < 2 {
             0.
@@ -135,6 +146,7 @@ impl Statistics {
             self.centered / (self.count - 1) as f64
         }
     }
+    /// Square root of the sample variance.
     pub fn std_dev(&self) -> f64 {
         self.variance().sqrt()
     }
@@ -159,6 +171,7 @@ pub(crate) mod sealed {
     sample!(i16);
 }
 
+/// Replace all dense histogram bins with counts from this slice.
 pub fn histogram_into<T: sealed::Sample>(samples: &[T], bins: &mut [u64]) -> Result<()> {
     if bins.len() != T::BINS {
         return Err(ImageError::Buffer);
@@ -181,6 +194,7 @@ fn check(keys: &[f64], bins: &[u64]) -> Result<()> {
     }
     Ok(())
 }
+/// Replace counts for a supplied sequence of bin edges.
 pub fn binned_into(samples: &[f64], edges: &[f64], bins: &mut [u64]) -> Result<()> {
     check(edges, bins)?;
     bins.fill(0);
@@ -209,6 +223,7 @@ fn add_bins<T: Copy + Into<f64>>(samples: &[T], edges: &[f64], bins: &mut [u64])
     }
     Ok(())
 }
+/// Add corresponding histogram counts. Discard partial state on overflow.
 pub fn merge_counts(dst: &mut [u64], counts: &[u64]) -> Result<()> {
     if dst.len() != counts.len() {
         return Err(ImageError::Buffer);
@@ -243,6 +258,7 @@ fn occupied<'a>(keys: &'a [f64], counts: &'a [u64]) -> impl Iterator<Item = (f64
         .zip(counts.iter().copied())
         .filter(|p| p.1 != 0)
 }
+/// Select a quantile from ordered keys and their frequencies.
 pub fn quantile(keys: &[f64], counts: &[u64], q: f64) -> Result<f64> {
     if !(0.0..=1.0).contains(&q) {
         return Err(ImageError::Kernel);
@@ -261,6 +277,7 @@ pub fn quantile(keys: &[f64], counts: &[u64], q: f64) -> Result<f64> {
     }
     Err(ImageError::Extent)
 }
+/// Select a threshold by maximizing between-class variance.
 pub fn otsu(keys: &[f64], counts: &[u64]) -> Result<f64> {
     let n = total(keys, counts)?;
     let sum: f64 = occupied(keys, counts).map(|(x, m)| x * m as f64).sum();
@@ -281,6 +298,7 @@ pub fn otsu(keys: &[f64], counts: &[u64]) -> Result<f64> {
     }
     Ok(result)
 }
+/// Estimate a moment-preserving threshold from histogram keys and counts.
 pub fn moments(keys: &[f64], counts: &[u64]) -> Result<f64> {
     let n = total(keys, counts)? as f64;
     let moment = |power| {
@@ -317,14 +335,21 @@ pub fn moments(keys: &[f64], counts: &[u64]) -> Result<f64> {
     Err(ImageError::Extent)
 }
 
+/// Transform applied before adding each input plane into an accumulator.
 #[derive(Clone, Copy, Debug)]
 pub enum Projection {
+    /// Accumulate the original sample.
     Identity,
+    /// Absolute value.
     Abs,
+    /// Multiply the sample by itself.
     Square,
+    /// Square root of the absolute value.
     SqrtAbs,
+    /// Natural logarithm of the absolute value.
     LogAbs,
 }
+/// Transform and add one plane into caller-owned double sums.
 pub fn accumulate_projection<T: Copy + Into<f64>>(
     plane: &[T],
     op: Projection,
@@ -354,6 +379,7 @@ pub struct Equalizer<'a> {
     domain: [f64; 2],
 }
 impl<'a> Equalizer<'a> {
+    /// Prepare ordered replay for a dense histogram with 256 or 65536 bins.
     pub fn new(counts: &'a [u64], [low, high]: [f64; 2]) -> Result<Self> {
         if !matches!(counts.len(), 256 | 65536) {
             return Err(ImageError::Buffer);
@@ -371,9 +397,11 @@ impl<'a> Equalizer<'a> {
             domain: [low, high],
         })
     }
+    /// Reset the replay ranks before starting another ordered sweep.
     pub fn reset(&mut self) {
         self.rank.fill(0)
     }
+    /// Equalize a byte span, advancing the replay ranks.
     pub fn apply_u8(&mut self, src: &[u8], dst: &mut [u8]) -> Result<()> {
         crate::equalization::apply_dense(
             src,
@@ -384,6 +412,7 @@ impl<'a> Equalizer<'a> {
             dst,
         )
     }
+    /// Equalize a UInt16 span, advancing the replay ranks.
     pub fn apply_u16(&mut self, src: &[u16], dst: &mut [u16]) -> Result<()> {
         crate::equalization::apply_dense(
             src,
@@ -401,11 +430,15 @@ impl<'a> Equalizer<'a> {
 #[derive(Clone, Copy, Default, PartialEq, Debug)]
 #[repr(C)]
 pub struct Moments3 {
+    /// Number of samples accumulated.
     pub count: u64,
+    /// Accumulated X, Y and Z component sums.
     pub sums: [f64; 3],
+    /// Accumulated symmetric products in XX, XY, XZ, YY, YZ, ZZ order.
     pub products: [f64; 6],
 }
 impl Moments3 {
+    /// Accumulate the next aligned component slices.
     pub fn update(&mut self, [x, y, z]: [&[f32]; 3]) -> Result<()> {
         if x.len() != y.len() || x.len() != z.len() {
             return Err(ImageError::Buffer);
@@ -429,6 +462,7 @@ impl Moments3 {
         }
         Ok(())
     }
+    /// Write the covariance matrix in row-major order.
     pub fn covariance_into(&self, out: &mut [f64]) -> Result<()> {
         if out.len() != 9 {
             return Err(ImageError::Buffer);

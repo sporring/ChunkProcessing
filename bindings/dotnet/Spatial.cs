@@ -3,13 +3,27 @@ using System.Runtime.InteropServices;
 
 namespace ChunkProcessing;
 
-public enum BinaryFilter { Dilate, Erode, Open, Close }
+/// <summary>Sequence of directional morphology passes.</summary>
+public enum BinaryFilter
+{
+    /// <summary>Expand foreground.</summary>
+    Dilate,
+    /// <summary>Shrink foreground.</summary>
+    Erode,
+    /// <summary>Erode then dilate.</summary>
+    Open,
+    /// <summary>Dilate then erode.</summary>
+    Close,
+}
 
+/// <summary>A single directional pass in a separable binary morphology plan.</summary>
 public readonly struct BinaryPass
 {
     internal readonly uint Radius, Index;
     internal readonly byte Erode;
+    /// <summary>Number of preceding planes needed away from the boundary.</summary>
     public int Before { get; }
+    /// <summary>Number of following planes needed away from the boundary.</summary>
     public int After { get; }
 
     internal BinaryPass(uint radius, uint index, bool erosion, int before, int after)
@@ -21,6 +35,7 @@ public readonly struct BinaryPass
         After = after;
     }
 
+    /// <summary>Get the first global Z and number of input planes clipped to the physical stack.</summary>
     public (ulong First, int Count) InputRange(ulong depth, ulong z)
     {
         if (Radius == 0 || z >= depth) throw new ArgumentOutOfRangeException();
@@ -29,6 +44,7 @@ public readonly struct BinaryPass
         return (z - left, (int)(1 + left + right));
     }
 
+    /// <summary>Filter one XY mask plane from the ordered inputs given by InputRange.</summary>
     public void ApplyInto(ulong depth, ulong height, ulong width, ulong z,
         ReadOnlySpan<Plane> planes, Span<byte> output)
         => Native.ApplyLine(this, depth, height, width, z, planes, output);
@@ -56,6 +72,7 @@ public static unsafe partial class Native
     private static extern int cp_v1_magnitude_f32(float* x, ulong nx, float* y, ulong ny,
         float* z, ulong nz, float* dst, ulong len);
 
+    /// <summary>Plan directional binary passes in execution order. Keep the intermediate planes in caller storage.</summary>
     public static BinaryPass[] BinaryPlan(BinaryFilter filter, uint radius)
     {
         if (!IsAvailable) throw new PlatformNotSupportedException();
@@ -100,6 +117,7 @@ public static unsafe partial class Native
     private static extern int cp_v1_rgb_map(byte* src, ulong len, byte* table, ulong entries,
         byte* dst, ulong dstLen);
 
+    /// <summary>Transform packed RGB triples with three consecutive 256-entry channel tables.</summary>
     public static void MapRgbInto(ReadOnlySpan<byte> packed, ReadOnlySpan<byte> table, Span<byte> output)
     {
         if (!IsAvailable) throw new PlatformNotSupportedException();
@@ -107,6 +125,7 @@ public static unsafe partial class Native
             Check(cp_v1_rgb_map(src, (ulong)packed.Length, lookup, (ulong)table.Length, dst, (ulong)output.Length));
     }
 
+    /// <summary>Separate interleaved RGB bytes into three independent channel spans.</summary>
     public static void SplitRgbInto(ReadOnlySpan<byte> packed, Span<byte> r, Span<byte> g, Span<byte> b)
     {
         if (!IsAvailable) throw new PlatformNotSupportedException();
@@ -114,6 +133,7 @@ public static unsafe partial class Native
             Check(cp_v1_rgb_split(src, (ulong)packed.Length, x, (ulong)r.Length, y, (ulong)g.Length, z, (ulong)b.Length));
     }
 
+    /// <summary>Interleave three equal-length channel spans in RGB order.</summary>
     public static void JoinRgbInto(ReadOnlySpan<byte> r, ReadOnlySpan<byte> g, ReadOnlySpan<byte> b, Span<byte> packed)
     {
         if (!IsAvailable) throw new PlatformNotSupportedException();
@@ -121,6 +141,7 @@ public static unsafe partial class Native
             Check(cp_v1_rgb_join(x, (ulong)r.Length, y, (ulong)g.Length, z, (ulong)b.Length, dst, (ulong)packed.Length));
     }
 
+    /// <summary>Compute Euclidean lengths of XYZ vectors from three independent spans.</summary>
     public static void MagnitudeInto(ReadOnlySpan<float> x, ReadOnlySpan<float> y, ReadOnlySpan<float> z, Span<float> output)
     {
         if (!IsAvailable) throw new PlatformNotSupportedException();

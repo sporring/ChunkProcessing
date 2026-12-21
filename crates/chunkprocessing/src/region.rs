@@ -1,18 +1,30 @@
 //! Global sample coordinates are independent of addressable local storage.
 use std::array::from_fn;
 
+/// Validation or storage failure in a checked image operation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ImageError {
+    /// Unsupported number of dimensions.
     Rank,
+    /// An extent or count is outside its allowed range.
     Extent,
+    /// A coordinate, count or allocation size is unrepresentable.
     Overflow,
+    /// A requested coordinate or region is outside the domain.
     Bounds,
+    /// Strides, ordering or shape violate the layout contract.
     Layout,
+    /// A supplied slice has the wrong length.
     Buffer,
+    /// An axis index is out of range.
     Axis,
+    /// The input pieces do not form a valid window.
     Window,
+    /// Input data needed for an output location is missing.
     Coverage,
+    /// The kernel or numerical parameters are invalid.
     Kernel,
+    /// Temporary storage is insufficient or could not be reserved.
     Workspace,
 }
 
@@ -23,6 +35,7 @@ pub(crate) type Result<T> = std::result::Result<T, ImageError>;
 pub struct Shape<const D: usize>([u64; D]);
 
 impl<const D: usize> Shape<D> {
+    /// Validate one to four positive extents in logical axis order.
     pub fn new(extents: [u64; D]) -> Result<Self> {
         if !(1..=4).contains(&D) {
             return Err(ImageError::Rank);
@@ -32,6 +45,7 @@ impl<const D: usize> Shape<D> {
         }
         Ok(Self(extents))
     }
+    /// Positive axis lengths in logical order.
     pub fn extents(self) -> [u64; D] {
         self.0
     }
@@ -52,6 +66,7 @@ pub struct Region<const D: usize> {
     pub(crate) end: [u64; D],
 }
 impl<const D: usize> Region<D> {
+    /// Create a half-open region, rejecting zero extents and overflowing endpoints.
     pub fn new(origin: [u64; D], extents: [u64; D]) -> Result<Self> {
         Shape::new(extents)?;
         let mut end = origin;
@@ -62,15 +77,19 @@ impl<const D: usize> Region<D> {
         }
         Ok(Self { start: origin, end })
     }
+    /// Inclusive lower coordinates of the region.
     pub fn origin(self) -> [u64; D] {
         self.start
     }
+    /// Exclusive upper coordinates of the region.
     pub fn end(self) -> [u64; D] {
         self.end
     }
+    /// Length of the region on each axis.
     pub fn shape(self) -> Shape<D> {
         Shape(from_fn(|i| self.end[i] - self.start[i]))
     }
+    /// Return the common nonempty region, or None for disjoint or touching regions.
     pub fn intersection(self, other: Self) -> Option<Self> {
         let start = from_fn(|i| self.start[i].max(other.start[i]));
         let end = from_fn(|i| self.end[i].min(other.end[i]));
@@ -78,6 +97,7 @@ impl<const D: usize> Region<D> {
             .all(|i| start[i] < end[i])
             .then_some(Self { start, end })
     }
+    /// Extend both sides by the requested halo and clip to the physical domain.
     pub fn expand(self, halo: Halo<D>, domain: Shape<D>) -> Result<Self> {
         if (0..D).any(|i| self.end[i] > domain.0[i]) {
             return Err(ImageError::Bounds);
@@ -111,14 +131,18 @@ pub struct Halo<const D: usize> {
     after: [u64; D],
 }
 impl<const D: usize> Halo<D> {
+    /// Specify lower and upper support independently for each axis.
     pub fn new(before: [u64; D], after: [u64; D]) -> Self {
         Self { before, after }
     }
 }
 
+/// Exterior rule for a logical axis.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Boundary {
+    /// Treat exterior samples as zero.
     Zero,
+    /// Reflect and repeat the edge sample.
     Reflect,
 }
 impl Boundary {

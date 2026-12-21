@@ -13,17 +13,26 @@ pub trait AnalysisSample: Scalar {}
 impl AnalysisSample for f32 {}
 impl AnalysisSample for f64 {}
 
+/// Derivative components or structure tensor information to write.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
+    /// Write components in Z, Y, X order.
     Gradient,
+    /// Write ZZ, ZY, ZX, YY, YX and XX components.
     Hessian,
+    /// Write ascending eigenvalues and the eigenvector for the smallest one.
     Smallest,
+    /// Write ascending eigenvalues and all three eigenvectors.
     Full,
 }
+/// Differentiation rule used by a dense analysis plan.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Method {
+    /// Three-point centered differences.
     Centered,
+    /// Sampled Gaussian derivative at positive scale.
     Gaussian,
+    /// Fourth-order centered first differences.
     Centered4,
 }
 
@@ -45,6 +54,7 @@ fn taps(s: f64) -> Result<Vec<f64>> {
 }
 
 impl Analysis {
+    /// Prepare a derivative or tensor plan. Scales are expressed in samples.
     pub fn new(kind: Kind, method: Method, sigma: f64, rho: f64) -> Result<Self> {
         if (kind == Kind::Hessian && method != Method::Centered)
             || (method == Method::Gaussian && sigma == 0.)
@@ -81,6 +91,7 @@ impl Analysis {
         }
     }
 
+    /// Return the number of typed scratch elements for this ZYX shape.
     pub fn workspace(&self, shape: [usize; 3]) -> Result<usize> {
         elements(shape)?;
         let [depth, h, w] = shape;
@@ -96,6 +107,7 @@ impl Analysis {
             .ok_or(ImageError::Overflow)
     }
 
+    /// Write the planned derivative or tensor components to separate slices with typed scratch.
     pub fn apply_into<T: AnalysisSample>(
         &self,
         shape: [usize; 3],

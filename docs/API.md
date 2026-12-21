@@ -1,0 +1,369 @@
+# ChunkProcessing API guide
+
+Start with the [same maximum filter in three languages](#maximum-in-three-languages)
+or jump to [filters](#filters-and-morphology), [geometry](#geometry-and-objects),
+[measurements](#measurements-and-features) or [pointwise operations](#intensity-masks-and-components).
+Each row describes a computation once. Names in the language columns are
+entry points. A dash means there is no corresponding public call in that
+binding. A shared row does not imply identical defaults or interchangeable
+scratch buffers.
+
+## Build from source
+
+Use a current stable Rust toolchain from the repository root. The Rust
+core runs directly. Python and .NET need the shared library from the
+same checkout. Precompiled PyPI wheels and NuGet packages are planned.
+This guide describes the source build before those packages are available.
+
+```sh
+cargo build --release --locked -p chunkprocessing-ffi
+```
+
+| System | Shared library in `target/release` |
+|---|---|
+| Linux | `libchunkprocessing_ffi.so` |
+| macOS | `libchunkprocessing_ffi.dylib` |
+| Windows | `chunkprocessing_ffi.dll` |
+
+### Python
+
+Use an environment with NumPy. In a POSIX shell set the path once before
+starting Python. This example uses Linux. Substitute the filename above
+on macOS.
+
+```sh
+export PYTHONPATH="$PWD/bindings/python"
+export CHUNKPROCESSING_LIB="$PWD/target/release/libchunkprocessing_ffi.so"
+python -m pydoc chunkprocessing
+```
+
+On Windows use PowerShell.
+
+```powershell
+$env:PYTHONPATH = "$PWD/bindings/python"
+$env:CHUNKPROCESSING_LIB = "$PWD/target/release/chunkprocessing_ffi.dll"
+python -m pydoc chunkprocessing
+```
+
+Use `import chunkprocessing as cp` and `help(cp.median_plan)`.
+The [Python module](../bindings/python/chunkprocessing.py) documents the
+arguments and results of all public functions. Use `python -m pydoc -w chunkprocessing`
+for a local HTML copy. The adapter loads the native library on first use
+and caches the handle. Restart the interpreter after changing binaries.
+
+### .NET
+
+Reference [ChunkProcessing.csproj](../bindings/dotnet/ChunkProcessing.csproj)
+from a .NET 10 project. For a local C# console example, create a project
+outside the checkout and substitute its path for `path/to/App.csproj`.
+
+```sh
+dotnet add path/to/App.csproj reference bindings/dotnet/ChunkProcessing.csproj
+dotnet build path/to/App.csproj -c Release
+```
+
+Copy the shared library beside the application's executable in
+`bin/Release/net10.0`. Replace `Program.cs` with the C# example below and
+run `dotnet run --project path/to/App.csproj -c Release`.
+The assembly's XML documentation supplies member help to C# and F#
+editors. The [F# tests](../bindings/dotnet/scalar.fsx) show additional span calls.
+`Native.IsAvailable` checks loading and ABI compatibility. Always pair
+the wrapper with its native build. Check the [binding contract](../spec/bindings.md)
+before integrating a new build.
+
+### Rust
+
+Add `chunkprocessing = { path = "/path/to/ChunkProcessing/crates/chunkprocessing" }`
+under `[dependencies]` in your application's Cargo.toml. The safe Rust
+crate has no runtime dependencies. From this checkout run
+`cargo doc --locked --no-deps -p chunkprocessing --open` for the full
+rustdoc reference. The [crate root](../crates/chunkprocessing/src/lib.rs)
+lists the modules and re-exports.
+
+## Maximum in three languages
+
+For each output voxel take the greatest value in the centered 3 × 3 × 3
+neighborhood. Reflect at physical boundaries. These examples use 105
+UInt16 samples, 210 bytes each for input and output and no image scratch.
+A single bright voxel produces a bright cube of 27 voxels.
+
+### Python with NumPy
+
+```python
+import numpy as np
+import chunkprocessing as cp
+
+src = np.zeros((3, 5, 7), dtype=np.uint16)
+src[1, 2, 3] = 100
+dst = np.empty_like(src)
+assert cp.maximum_into(src, dst) is dst
+assert np.count_nonzero(dst) == 27
+```
+
+### Rust with borrowed views
+
+```rust
+use chunkprocessing::{maximum_into, ImageError, ImageViewMut, Window};
+
+fn main() -> Result<(), ImageError> {
+    let shape = [3, 5, 7];
+    let mut src = [0u16; 105];
+    src[(5 + 2) * 7 + 3] = 100;
+    let mut dst = [0u16; 105];
+    maximum_into(Window::whole(&src, shape)?, [true; 3],
+                 ImageViewMut::new(&mut dst, shape)?)?;
+    assert_eq!(dst.iter().filter(|&&v| v != 0).count(), 27);
+    Ok(())
+}
+```
+
+### C# with spans
+
+```csharp
+using System;
+using System.Linq;
+using ChunkProcessing;
+
+var shape = new Shape3(3, 5, 7);
+var src = new ushort[105];
+src[(5 + 2) * 7 + 3] = 100;
+var dst = new ushort[src.Length];
+Native.MaximumInto(shape, src, dst);
+if (dst.Count(v => v != 0) != 27) throw new Exception("Unexpected maximum");
+```
+
+For F# the same .NET method accepts explicit spans over managed arrays.
+
+```fsharp
+open System
+open ChunkProcessing
+
+let src = Array.zeroCreate<uint16> 105
+let dst = Array.zeroCreate<uint16> src.Length
+src[(5 + 2) * 7 + 3] <- 100us
+Native.MaximumInto(Shape3(3UL, 5UL, 7UL), ReadOnlySpan<uint16>(src), dst.AsSpan())
+if (dst |> Array.filter ((<>) 0us) |> Array.length) <> 27 then
+    failwith "Unexpected maximum"
+```
+
+### Common calls at a glance
+
+These call patterns use the same UInt16 volume as above. In Rust, import
+the crate's re-exports, set `w = Window::whole(&src, shape)?` and create
+a fresh `view = ImageViewMut::new(&mut dst, shape)?` for each output.
+Propagate errors with `?` in a compatible function. In .NET, `shape` is a
+`Shape3`. Use a separate Boolean or byte destination for `mask`.
+
+| Task | Python | C# | Rust |
+|---|---|---|---|
+| Threshold at 5 | `cp.threshold_into(src, 5, mask)` | `Native.ThresholdInto(src, 5, mask)` | `threshold_into(&src, 5, Comparison::Greater, &mut mask)` |
+| Reflected minimum | `cp.minimum_into(src, dst)` | `Native.MinimumInto(shape, src, dst)` | `minimum_into(w, [true; 3], view)` |
+| Radius-one median | `cp.median_into(src, 1, dst, scratch=work)` | `Native.MedianInto(shape, src, 1, dst, work)` | `filters::median_into(w, 1, view, &mut work)` |
+| Linear resize | `cp.resize_into(src, resized)` | `Native.ResizeInto(shape, src, target, resized)` | `geometry::resize_into(w, target, geometry::Interpolation::Linear, resized_view)` |
+| Correlation | `cp.correlate_into(src, weights, dst)` | `Native.CorrelateInto(shape, src, kernelShape, weights, dst)` | `correlate_wide_into(w, kernel_view, view)` |
+| Reflected Gaussian | `cp.gaussian_into(src, 1.0, dst, scratch=work)` | `Native.GaussianZyxInto(shape, src, sigma, dst, work)` | `plan.apply_into(w, view, &mut work)` |
+
+For the 3 × 5 × 7 example, use 27 UInt16 scratch elements for the median
+and 70 for three active Gaussian axes. Set the .NET sigma triple to
+`new double[] { 1, 1, 1 }`. In Rust use
+`Gaussian::new([1.0; 3], None, GaussianMode::ZyxReflect)?`.
+For resize, `target` describes the output shape. For correlation,
+`kernel_view` describes the same odd-shaped Float32 weights as the
+NumPy kernel or the flat .NET span with shape `kernelShape`.
+[Threshold equality](#intensity-masks-and-components) differs between the bindings.
+
+## Memory and coordinate conventions
+
+- Shapes follow array order, usually `[z, y, x]` or `[y, x]` with X contiguous.
+  XYZ component order describes vectors, not storage dimensions.
+- An `_into` or `Into` call writes the supplied destination synchronously.
+  Keep inputs immutable and destinations and scratch exclusive and disjoint
+  for the entire call. Use only active spans from larger rentals. Reuse
+  storage after the call returns and after the last consumer has finished.
+- Python expects plain aligned, native-endian, C-contiguous ndarrays.
+  Read-only sources are fine. Pass flat scratch of the specified dtype.
+  Omission can allocate temporary workspace. Buffer lengths count elements
+  unless explicitly named bytes. Multiply by item size to budget bytes.
+- The common numeric types are signed and unsigned 8-, 16- and 32-bit
+  integers and 32- and 64-bit floats. Check [type coverage](../spec/scalar-types.md)
+  for each operation. Boolean masks use NumPy bool or byte values 0 and 1.
+- Rust returns `Result` for checked operations. Python reports invalid
+  arguments with `ValueError` and a missing matched build with `RuntimeError`.
+  .NET reports invalid buffers with `ArgumentException` and unavailable
+  native calls with `PlatformNotSupportedException`. Discard output and
+  partial accumulators on execution failure.
+
+### Streaming without a halo copy
+
+For a radius-one maximum at global Z=17, supply planes 16, 17 and 18,
+even if 17 ends a storage chunk. Emit only plane 17. To continue, retain
+17 and 18 and acquire 19. At physical Z=0 only planes 0 and 1 are needed.
+The caller owns retention, parallel work, cancellation and I/O.
+
+Rust can express this with `Window::slabs` and a destination positioned
+with `ImageViewMut::at`. The following three independent planes contain
+one sample each. The largest value comes from a different owner.
+
+```rust
+use chunkprocessing::{maximum_into, ImageError, ImageView, ImageViewMut, Shape, Window};
+
+fn main() -> Result<(), ImageError> {
+    let (a, b, c) = ([2u16], [3u16], [9u16]);
+    let planes = [
+        ImageView::new(&a, [1; 3])?.at([16, 0, 0])?,
+        ImageView::new(&b, [1; 3])?.at([17, 0, 0])?,
+        ImageView::new(&c, [1; 3])?.at([18, 0, 0])?,
+    ];
+    let src = Window::slabs(Shape::new([40, 1, 1])?, 0, &planes)?;
+    let mut dst = [0u16];
+    maximum_into(src, [true; 3], ImageViewMut::new(&mut dst, [1; 3])?.at([17, 0, 0])?)?;
+    assert_eq!(dst, [9]);
+    Ok(())
+}
+```
+
+For .NET use `Native.MaximumPlaneInto(depth, height, width, z, planes, dst)`.
+Each `Plane(Z, Storage, ByteLength)` names a global Z and the active prefix
+of a byte array. Keep the rentals alive. The wrapper pins each array for
+the call. For general kernels use `AxisInputRange`, `MedianRequirementsFor`,
+`PlaneWorkspaceBytes` and `DistanceScratchFor` where applicable.
+[Window contracts](../spec/windows.md) cover uneven slabs, multidimensional
+grids and missing coverage. Python exposes whole-array operations only.
+
+## Filters and morphology
+
+Rust names are relative to `chunkprocessing`. Python names follow `cp.`.
+.NET methods are on `Native` unless qualified. Links give the mathematical
+and memory contracts.
+
+| Computation | Rust | Python | .NET |
+|---|---|---|---|
+| [Radius-one extrema](../spec/windows.md) | `maximum_into`, `minimum_into` with axis flags | `maximum_into`, `minimum_into` on ZYX, also `maximum_u16_into`, `minimum_u16_into` | `MaximumInto`, `MinimumInto`, UInt16 `MaximumPlaneInto` |
+| [Odd median](../spec/operations/median.md) on nonsingleton axes | `filters::median_into`, `median_with_boundary_into`, `median_plane_into` | `median_into` | `MedianInto`, `MedianPlaneInto` |
+| [Footprint ranks and grayscale morphology](../spec/operations/array-filters.md) | `array_filters::Neighborhood`, `Rectangle` | `median_plan`, `grey_plan` | — |
+| [Binary line passes](../spec/operations/binary-morphology.md) | `binary_plan`, `binary_branches` | — | `BinaryPlan`, `BinaryPass.ApplyInto` |
+| [Zero-exterior correlation](../spec/numerics.md) with weights in stored order | `convolve_into` for f32, `correlate_wide_into` for wider accumulation | `correlate_into`, `correlate_f32_into` | `CorrelateInto` |
+| [Float32 accumulation on planes](../spec/operations/axis-pass.md) | `convolve_integer_plane_into`, `convolve_f32_plane_into`, `convolve_axis_plane_into`, `convolve_xy_plane_into` | — | `ConvolvePlaneInto`, `ConvolveAxisPlaneInto` |
+| [Separable Gaussian](../spec/operations/gaussian-3d.md) | `Gaussian::new` then `apply_into`, `GaussianPass` for one axis | `gaussian_into`, alias `gaussian_zyx_into` | `GaussianZyxInto` or `PlanGaussianAxis` and axis calls |
+| [Sampled Gaussian derivatives](../spec/operations/array-round-two.md) | `array_filters::gaussian_derivative_into` | `gaussian_derivative_into` | — |
+| [Sobel magnitude](../spec/operations/array-analysis.md) | `array_filters::sobel_wide_into` or `sobel_magnitude_into`, `filters::sobel_into` for normalized response | `sobel_magnitude_into` | `SobelMagnitudePlaneInto`, normalized |
+
+**Median scratch.** At radius r, a ZYX volume with k nonsingleton axes
+needs `(2r+1)^k` samples of scratch in the source type. The simple calls
+default to zero exterior. The Python footprint plan defaults to reflection
+and counts all selected votes. With an even vote count it selects the
+upper middle value. For example, reuse a footprint plan and scratch as follows.
+
+```python
+import numpy as np
+import chunkprocessing as cp
+
+src = np.arange(35, dtype=np.uint16).reshape(5, 7)
+plan = cp.median_plan(src.dtype, size=3, mode="reflect")
+work = np.empty(plan.workspace(src.shape), dtype=plan.workspace_dtype)
+dst = np.empty_like(src)
+plan.apply_into(src, dst, work)
+assert dst[2, 3] == 17
+```
+
+**Gaussian precision.** Choose `GaussianMode::ZyxReflect` to match the
+reflected ZYX smoothing family. The plane-oriented Float32 axis passes
+use a different computation. Integer axis outputs round and saturate
+between passes. In Python, an integer input with a floating destination
+preserves fractional values without a converted input image. See
+[workspace formulas](../spec/operations/dense-spatial.md#filter-axes).
+For [non-flat morphology](../spec/operations/wide-morphology.md) use
+`arithmetic="wide"` for signed intermediates and one final saturation.
+For integer Sobel choose `directional="wide"` to avoid default wrapping.
+
+## Geometry and objects
+
+| Computation | Rust | Python | .NET |
+|---|---|---|---|
+| [Endpoint resize](../spec/operations/geometry.md) | `geometry::resize_into` | `resize_into` | `ResizeInto` |
+| [Spacing and Euler transforms](../spec/operations/stack-planes.md) | `geometry::resample_2d_into`, `resize_pair_into`, `euler_2d_into` | — | `Resample2DInto`, `ResizePairInto`, `Euler2DInto` |
+| [Coordinate interpolation](../spec/operations/dense-spatial.md) and [prefiltered splines](../spec/operations/qim3d-extensions.md#prefiltered-splines) | `sampling::resample_into`, `sampling::Spline` | `zoom_plan`, `affine_plan`, `rotate_plan`, `sample_into`, `shear_plan` | — |
+| [Connected components](../spec/operations/array-round-two.md#objects) | `objects::label_workspace_len`, `label_into`, `boxes_rank_into` | `label_workspace_len`, `label_into`, `boxes_into` | — |
+| [Unsigned distance to zero](../spec/operations/dense-spatial.md) | `objects::edt_into` | `edt_into` | — |
+| [Banded signed distance](../spec/operations/stack-planes.md) | `objects::signed_distance_planes_into` | — | `SignedDistanceSlabInto` |
+
+For interpolation plans, allocate `plan.output_shape` and pass
+`plan.workspace()` Float64 entries to `plan.apply_into(src, dst, work)`
+when prefiltering. Orders 2–5 need one coefficient field. Use the
+[coordinate and rounding rules](../spec/operations/qim3d-extensions.md)
+when choosing between resize and zoom.
+
+Labeling needs the full domain. Connectivity 1/2 selects 4/8 neighbors
+in YX and 1/2/3 selects 6/18/26 in ZYX. Label zero is background.
+`label_into` returns the count. Box row `i` describes label `i+1`
+with an inclusive start and exclusive stop.
+
+```python
+import numpy as np
+import chunkprocessing as cp
+
+mask = np.eye(3, dtype=bool)
+labels = np.empty(mask.shape, np.int32)
+parents = np.empty(cp.label_workspace_len(mask.shape, 2), np.uint32)
+n = cp.label_into(mask, 2, labels, parents)
+starts = np.empty((n, 2), np.intp)
+stops = np.empty_like(starts)
+present = np.empty(n, bool)
+cp.boxes_into(labels, n, starts, stops, present)
+assert n == 1 and tuple(stops[0]) == (3, 3)
+```
+
+## Measurements and features
+
+| Computation | Rust | Python | .NET |
+|---|---|---|---|
+| [Statistics, projections and covariance](../spec/operations/typed-spans.md) | `reductions::Statistics`, `accumulate_projection`, `Moments3` | — | `StatisticsOf`, `Merge`, `AccumulateProjection`, `UpdateCovariance3`, `Covariance3Into` |
+| [Histogram counts](../spec/operations/typed-spans.md) | `reductions::histogram_into`, `accumulate_histogram_into`, `accumulate_binned_into`, `merge_counts` | — | `HistogramInto`, `AccumulateHistogramInto`, `AccumulateBinnedInto`, `MergeCounts` |
+| [Gradients and Hessians](../spec/operations/array-analysis.md) | `array_filters::Analysis`, `filters` plane stencils | `gradient_into`, `hessian_into` | `GradientPlaneInto`, `HessianPlaneInto`, `LaplacianPlaneInto` |
+| [Structure tensor](../spec/operations/keypoints.md) | `tensor::TensorPlan`, `array_filters::Analysis` | `tensor_plan` | `PlanTensorKeypoints`, `OuterProduct3Into` and axis passes |
+| [Interest points](../spec/operations/keypoints.md#hessian-log-and-dog) | `keypoints` | — | `PlanKeypointGaussian`, `TensorResponse3Into`, `HessianResponse3Into`, `StrictMaximaPlaneInto`, `StrictScaleExtremaPlaneInto` |
+
+Python derivatives include smoothing and return components in array order.
+The .NET plane stencils take already smoothed planes in Z order and
+write X, Y, Z or XX, XY, XZ, YY, YZ, ZZ. Keep the input planes alive
+across output groups. [Detector example](../benchmarks/keypoints/README.md).
+
+## Intensity, masks and components
+
+| Computation | Rust | Python | .NET |
+|---|---|---|---|
+| [Apply a threshold](../spec/operations/threshold.md) | `threshold_into`, `threshold_window_into` | `threshold_into`, `threshold_u16_into` | `ThresholdInto` |
+| [Pointwise operations](../spec/operations/typed-spans.md) | `intensity` | — | `ArithmeticInto`, `CompareInto`, `UnaryInto`, `ShiftScaleInto`, `ClampInto`, `ClampExtendedInto`, `RangeInto`, `CastInto`, `StretchInto` |
+| [Mask logic](../spec/bindings.md) | `intensity::logic_into`, `not_into` | — | `LogicInto`, `NotInto` |
+| [Histogram equalization](../spec/operations/equalization-noise.md) | `equalization` | — | `PrepareEqualization`, `EqualizeDenseInto`, `EqualizeKeysInto`, `EqualizeBinsInto` |
+| [Reproducible noise](../spec/operations/equalization-noise.md) | `noise` | — | `AddNormalInto`, `AddPoissonInto`, `SaltAndPepperInto` |
+| [RGB and XYZ components](../spec/operations/cpu-extension.md) | `components` | — | `SplitRgbInto`, `JoinRgbInto`, `MapRgbInto`, `MagnitudeInto`, `SquaredMagnitudeInto`, `Project3Into` |
+| [Floating-point eligibility](../spec/operations/qim3d-extensions.md#floating-eligibility) | `sampling::float_bounds_f32`, `float_bounds_f64` | `float_bounds` | — |
+
+**Threshold equality matters.** For input `[4, 5, 6]` and level 5,
+`cp.threshold_into(src, 5, out)` produces `[False, False, True]`.
+`Native.ThresholdInto(src, 5, dst)` produces `[0, 1, 1]`.
+In Rust choose `Comparison::Greater` for the Python result or
+`Comparison::GreaterOrEqual` for .NET.
+
+Rust also exposes [registration](../spec/operations/registration.md),
+PCA through `tensor::Pca` and contiguous transforms through
+`spectra::FftPlan`. See the [complete operation index](../spec/README.md)
+for additional Rust-only computations and experimental limits.
+
+## Maintaining the reference
+
+Use [rustdoc](https://doc.rust-lang.org/rustdoc/how-to-write-documentation.html)
+for Rust, [PEP 257](https://peps.python.org/pep-0257/) with
+[NumPy-style sections](https://numpydoc.readthedocs.io/en/latest/format.html)
+for Python and [XML documentation comments](https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/xmldoc/recommended-tags)
+for .NET. Keep mathematical conventions in the linked operation
+specifications. Update this guide and the relevant native help together.
+Edit `bindings/generate_scalar.py` for generated .NET overloads.
+
+Run `cargo test --workspace --locked`, `cargo doc --locked --no-deps -p chunkprocessing`,
+`python -m doctest bindings/python/chunkprocessing.py` with the Python
+environment above, and `dotnet build bindings/dotnet/ChunkProcessing.csproj -c Release`.
+For distribution verify help from an installed wheel and ship
+`ChunkProcessing.xml` next to `ChunkProcessing.dll` in the NuGet package.
+Keep both release checks separate from the local source build.

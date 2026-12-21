@@ -5,9 +5,12 @@ use crate::{geometry::Interpolation, region::Result, ImageError, Scalar, Shape};
 mod spline;
 pub use spline::Spline;
 
+/// Output-to-input coordinate rule in array order.
 #[derive(Clone, Copy)]
 pub enum Mapping<'a> {
+    /// Scale the axes independently between shapes.
     Zoom {
+        /// Align pixel extents when true or endpoint centers when false.
         grid: bool,
     },
     /// Rows [Z, Y, X, offset].
@@ -18,17 +21,25 @@ pub enum Mapping<'a> {
     Points(Option<&'a [f64]>, &'a [f64], &'a [f64]),
 }
 
+/// Rule for sampling beyond the original array.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Exterior {
+    /// Return the fill value when a coordinate is outside the closed center domain.
     Constant,
+    /// Clamp each coordinate to the nearest valid index.
     Nearest,
+    /// Use the fill value for each exterior tap separately.
     GridConstant,
 }
 
+/// Spatial interpolation and constant-fill settings.
 #[derive(Clone, Copy)]
 pub struct Options {
+    /// Nearest or linear interpolation of source samples.
     pub interpolation: Interpolation,
+    /// Physical boundary rule.
     pub exterior: Exterior,
+    /// Finite exterior sample for constant modes.
     pub fill: f64,
 }
 
@@ -91,6 +102,7 @@ fn sample<T: Scalar>(src: &[T], dims: [usize; 3], mut p: [f64; 3], options: Opti
     T::interpolated(sum)
 }
 
+/// Evaluate the mapping directly into the destination without allocating a coordinate grid.
 pub fn resample_into<T: Scalar>(
     shape: Shape<3>,
     src: &[T],

@@ -3,10 +3,15 @@ using System.Runtime.InteropServices;
 
 namespace ChunkProcessing;
 
+/// <summary>Positive volume dimensions ordered depth, height, width. X is contiguous.</summary>
+/// <param name="Depth">Number of planes along Z.</param>
+/// <param name="Height">Rows per plane along Y.</param>
+/// <param name="Width">Contiguous samples per row along X.</param>
 public readonly record struct Shape3(ulong Depth, ulong Height, ulong Width);
 
 public static unsafe partial class Native
 {
+    /// <summary>Largest representable radius. Validate the required scratch before allocation.</summary>
     public const uint MaxMedianRadius = uint.MaxValue;
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
@@ -16,6 +21,7 @@ public static unsafe partial class Native
     private static extern int cp_v1_median_requirements_for(ulong depth, ulong height, ulong width,
         ulong z, uint radius, ulong* triple);
 
+    /// <summary>Get the first global plane, plane count and scratch elements for a median, skipping singleton axes.</summary>
     public static (ulong First, int Count, int ScratchLength) MedianRequirementsFor(Shape3 shape,
         ulong z, uint radius)
     {
@@ -26,6 +32,7 @@ public static unsafe partial class Native
     }
 
     // Conservative cube size when the in-plane dimensions are unknown.
+    /// <summary>Get a conservative median window and cube scratch count when XY dimensions are unknown.</summary>
     public static (ulong First, int Count, int ScratchLength) MedianRequirements(ulong depth, ulong z, uint radius)
     {
         if (!IsAvailable) throw new PlatformNotSupportedException();
@@ -50,34 +57,42 @@ public static unsafe partial class Native
     private static extern int cp_v1_median_f32(ulong depth, ulong height, ulong width, ulong z,
         PlaneDescriptor* src, ulong count, uint radius, float* dst, ulong len, float* scratch, ulong scratchLen);
 
+    /// <summary>Write one zero-exterior median plane. Size inputs and typed scratch with MedianRequirementsFor.</summary>
     public static void MedianPlaneInto(Shape3 shape, ulong z, ReadOnlySpan<Plane> src, uint radius,
         Span<byte> dst, Span<byte> scratch)
         => Median(shape, z, src, radius, dst, scratch, default);
 
+    /// <summary>Write one zero-exterior median plane. Size inputs and typed scratch with MedianRequirementsFor.</summary>
     public static void MedianPlaneInto(Shape3 shape, ulong z, ReadOnlySpan<Plane> src, uint radius,
         Span<byte> dst, Span<byte> scratch, Span<byte> planeWorkspace)
         => Median(shape, z, src, radius, dst, scratch, planeWorkspace);
 
+    /// <summary>Write one zero-exterior median plane. Size inputs and typed scratch with MedianRequirementsFor.</summary>
     public static void MedianPlaneInto(Shape3 shape, ulong z, ReadOnlySpan<Plane> src, uint radius,
         Span<ushort> dst, Span<ushort> scratch)
         => Median(shape, z, src, radius, dst, scratch, default);
 
+    /// <summary>Write one zero-exterior median plane. Size inputs and typed scratch with MedianRequirementsFor.</summary>
     public static void MedianPlaneInto(Shape3 shape, ulong z, ReadOnlySpan<Plane> src, uint radius,
         Span<ushort> dst, Span<ushort> scratch, Span<byte> planeWorkspace)
         => Median(shape, z, src, radius, dst, scratch, planeWorkspace);
 
+    /// <summary>Write one zero-exterior median plane. Size inputs and typed scratch with MedianRequirementsFor.</summary>
     public static void MedianPlaneInto(Shape3 shape, ulong z, ReadOnlySpan<Plane> src, uint radius,
         Span<int> dst, Span<int> scratch)
         => Median(shape, z, src, radius, dst, scratch, default);
 
+    /// <summary>Write one zero-exterior median plane. Size inputs and typed scratch with MedianRequirementsFor.</summary>
     public static void MedianPlaneInto(Shape3 shape, ulong z, ReadOnlySpan<Plane> src, uint radius,
         Span<int> dst, Span<int> scratch, Span<byte> planeWorkspace)
         => Median(shape, z, src, radius, dst, scratch, planeWorkspace);
 
+    /// <summary>Write one zero-exterior median plane. Size inputs and typed scratch with MedianRequirementsFor.</summary>
     public static void MedianPlaneInto(Shape3 shape, ulong z, ReadOnlySpan<Plane> src, uint radius,
         Span<float> dst, Span<float> scratch)
         => Median(shape, z, src, radius, dst, scratch, default);
 
+    /// <summary>Write one zero-exterior median plane. Size inputs and typed scratch with MedianRequirementsFor.</summary>
     public static void MedianPlaneInto(Shape3 shape, ulong z, ReadOnlySpan<Plane> src, uint radius,
         Span<float> dst, Span<float> scratch, Span<byte> planeWorkspace)
         => Median(shape, z, src, radius, dst, scratch, planeWorkspace);
