@@ -82,6 +82,30 @@ Derivatives and Sobel retain finite, representable inputs and intermediates.
 Sampling requires finite coordinates, parameters, values and representable
 intermediates. The policy does not extend to non-flat heights or interpolation.
 
+### Whole-array Gaussian selection
+
+Python `gaussian_into(src, sigma, out, policy="auto")` and its
+`gaussian_zyx_into` alias select between the existing kernels for matching
+Float32 or Float64 smoothing only. Keep the default `"standard"` and the
+explicit `"propagate"` contract unchanged. Reject integer, mixed and
+derivative requests for `"auto"` before writing. There is no new ABI.
+
+For a complete YX or ZYX image, use the standard path for ordinary finite
+samples of either sign. Select the propagation kernel for any nonfinite
+sample, negative zero or magnitude greater than Float64 max divided by
+four. Apply the same signed-zero and magnitude checks to the finite
+constant when a selected axis uses constant padding. Require that constant
+to fit the source type. Ignore unused padding for selection. Use at most
+one native bounds scan and no image-sized flags or conversions. Identity
+needs no scan. Keep the existing scratch and destination requirements.
+
+This choice applies to the whole array. Ordinary finite results follow
+standard rounding, including possible last-bit differences in constant
+regions. Use explicit propagation when exact constants or consistent
+rounding across independently submitted regions are required. Test native
+scan counts, signed finite data, exceptional values, constant padding,
+reordered passes, skipped taps and unchanged buffers on invalid calls.
+
 ## Sampling views
 
 Keep `sample_into` and sampling plan `apply_into` signatures. Extend source

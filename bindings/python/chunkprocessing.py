@@ -351,9 +351,12 @@ def gaussian_zyx_into(
         Distinct axes in pass order. Negative indices count from the end. Default is
         all axes.
 
-    policy : {"standard", "propagate"}, optional
+    policy : {"standard", "propagate", "auto"}, optional
         For matching floats select propagate to omit zero taps and propagate
-        active NaNs and infinity signs. Only order zero supports this policy.
+        active NaNs and infinity signs. Auto uses standard smoothing unless
+        samples or constant padding contain negative zero, nonfinite samples
+        or magnitudes above one quarter of the Float64 maximum. Padding
+        must be finite. Auto and propagate require order zero.
 
     Returns
     -------
@@ -365,7 +368,9 @@ def gaussian_zyx_into(
     Also exported as gaussian_into. Values are stored in the destination dtype
     between separable passes. Float64 propagation preserves finite constants
     and local bounds without a preliminary scan. Standard smoothing can round
-    a finite constant by a few last bits.
+    a finite constant by a few last bits. Auto decides once for the whole
+    array with at most one bounds scan. Use an explicit policy if processing
+    independent regions must give the same rounding throughout.
     """
     return _native.gaussian_zyx_into(
         _library(),

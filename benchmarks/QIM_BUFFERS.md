@@ -82,12 +82,20 @@ NumPy weighted sums with absolute and relative tolerances of 1e-12.
 For propagation it also compares every non-NaN bit and every NaN position
 against the line implementation on all three inputs.
 
-For applications accepting ordinary finite rounding, the measured dispatch
-uses `float_bounds` once. It selects propagation for nonfinite values,
-negative zero or a magnitude above a quarter of Float64 max. With constant
-boundaries also check the finite exterior value for negative zero and
-overflow risk. This is a host policy. Standard smoothing can round a
-constant 0.1 to 0.10000000000000005 at sigma 0.8. For exact local bounds
+The table above used a manual bounds check at `15437cc`. The updated
+driver calls the Python binding with `policy="auto"` instead. A
+[repeat run](results/m1-gaussian-auto.csv) measured 4.709 ms on ordinary
+data (standard alone 4.157 ms, SciPy 14.015 ms), 13.666 ms with one NaN
+and 14.470 ms on the extreme blocks. These are separate runs on the same
+machine. The small timing differences do not establish a speed advantage
+for either location of the check.
+
+For whole-array Float32 or Float64 smoothing, qim3d can pass
+`policy="auto"` directly without a preliminary scan. The binding
+checks the constant exterior when used and calls `float_bounds` at most
+once. It selects propagation for nonfinite samples, negative zero or a
+magnitude above a quarter of Float64 max. Standard smoothing can round
+a constant 0.1 to 0.10000000000000005 at sigma 0.8. For exact local bounds
 and constants use Float64 propagation directly without a scan.
 
 To reproduce, build the release library as above. Point `CP_BASELINE`

@@ -548,6 +548,15 @@ def gaussian_derivative_workspace_bytes(
     return _derivative_bytes(lib, _trailing_shape(dims), sigmas, radii, border)
 
 
+def _needs_propagation(lib, src, fill):
+    # Reserve headroom for symmetric Float64 pairs and accumulated sums.
+    limit = float_info.max / 4
+    if abs(fill) > limit or (fill == 0 and math.copysign(1, fill) < 0):
+        return True
+    lo, hi, nonfinite, negative_zero = float_bounds(lib, src)
+    return nonfinite or negative_zero or lo < -limit or hi > limit
+
+
 def gaussian_zyx_into(
     lib,
     src,
@@ -572,12 +581,21 @@ def gaussian_zyx_into(
     selected, values, sigmas, radii, orders = _gaussian_parameters(
         src.ndim, sigma, axes, radius, order
     )
-    if type(policy) is not str or policy not in ("standard", "propagate"):
+    if type(policy) is not str or policy not in ("standard", "propagate", "auto"):
         raise ValueError("Unknown smoothing policy")
     propagate = policy == "propagate"
-    if propagate and (mixed or src.dtype.kind != "f" or any(orders)):
-        raise ValueError("Propagation requires matching floating smoothing")
-    if propagate and kind == "f32":
+    if policy != "standard" and (mixed or src.dtype.kind != "f" or any(orders)):
+        raise ValueError("Automatic selection and propagation require matching floating smoothing")
+    if policy == "auto":
+        modes = _expand(mode, selected, src.ndim, "reflect")
+        for boundary in modes:
+            _boundary(boundary, cval)
+        if "constant" in modes:
+            _, cval = _boundary("constant", cval, src.dtype)
+        else:
+            cval = 0.0
+        propagate = any(values) and _needs_propagation(lib, src, cval)
+    elif propagate and kind == "f32":
         # CPU tuning: positive finite f32 pairs cannot overflow a Float64 sum.
         # With no negative zero or cancellation the regular vector path has
         # identical classification and zero signs, even for zero-weight tails.

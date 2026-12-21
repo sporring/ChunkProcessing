@@ -48,13 +48,6 @@ def main():
             library, src, 1.0, dst, scratch=work, policy=policy
         )
 
-    limit = np.finfo(np.float64).max / 4
-
-    def dispatch():
-        lo, hi, bad, neg = _native.float_bounds(lib, src)
-        strict = bad or neg or lo < -limit or hi > limit
-        return smooth(lib, "propagate" if strict else "standard")
-
     # Independent finite reference using reflected samples and all nine taps.
     taps = np.exp(-0.5 * np.arange(-4, 5) ** 2)
     taps /= taps.sum()
@@ -110,7 +103,12 @@ def main():
         if old is not None:
             measure(data, "previous", lambda: smooth(old, "propagate"), exact)
         measure(data, "propagate", lambda: smooth(lib, "propagate"), exact)
-        measure(data, "dispatch", dispatch, close if data == "finite" else exact)
+        measure(
+            data,
+            "auto",
+            lambda: smooth(lib, "auto"),
+            close if data == "finite" else exact,
+        )
 
     compare("finite")
     src[32, 48, 64] = np.nan

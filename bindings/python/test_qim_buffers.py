@@ -168,6 +168,62 @@ class Exceptional(unittest.TestCase):
                 cp.gaussian_into(x, 0.001, y, axes=(1,), radius=2, policy="propagate")
                 np.testing.assert_array_equal(x, y)
 
+    def test_automatic_smoothing(self):
+        lib = cp._library()
+        for dtype, suffix in ((np.float32, "f32"), (np.float64, "f64")):
+            src = np.linspace(-2, 3, 3 * 5 * 67, dtype=dtype).reshape(3, 5, 67)
+            out = np.empty_like(src)
+            expected = np.empty_like(src)
+            scan = "cp_v1_float_bounds_" + suffix
+            strict = "cp_v1_gaussian_propagate_" + suffix
+            for value in (1, -0.0, np.inf, -np.inf, np.nan, np.finfo(dtype).max):
+                src.flat[-1] = value
+                special = not np.isfinite(value) or value == 0 or value > np.finfo(float).max / 4
+                policy = "propagate" if special else "standard"
+                cp.gaussian_into(src, 0.8, expected, policy=policy)
+                with (
+                    patch.object(lib, scan, wraps=getattr(lib, scan)) as bounds,
+                    patch.object(lib, strict, wraps=getattr(lib, strict)) as propagate,
+                ):
+                    result = cp.gaussian_into(src, 0.8, out, policy="auto")
+                    self.assertIs(result, out)
+                    self.assertEqual(bounds.call_count, 1)
+                    self.assertEqual(propagate.call_count, int(special))
+                np.testing.assert_array_equal(out, expected)
+                zeros = expected == 0
+                np.testing.assert_array_equal(np.signbit(out[zeros]), np.signbit(expected[zeros]))
+            src.fill(-0.0)
+            cp.gaussian_into(src, 1, out, mode="constant", cval=-0.0, policy="auto")
+            self.assertTrue(np.signbit(out).all())
+            src[0, 0, 0] = np.nan
+            cp.gaussian_into(src, 0.001, out, axes=(2, 0), radius=3, policy="auto")
+            np.testing.assert_array_equal(src, out)
+            with patch.object(lib, scan, wraps=getattr(lib, scan)) as bounds:
+                cp.gaussian_into(src, 0, out, policy="auto")
+                bounds.assert_not_called()
+                np.testing.assert_array_equal(src, out)
+
+    def test_automatic_smoothing_padding_and_errors(self):
+        src = np.full((3, 17), 0.1)
+        out = np.empty_like(src)
+        lib = cp._library()
+        name = "cp_v1_gaussian_propagate_f64"
+        for fill in (-0.0, np.finfo(float).max):
+            with patch.object(lib, name, wraps=getattr(lib, name)) as propagate:
+                cp.gaussian_into(src, 1, out, mode="reflect", cval=fill, policy="auto")
+                propagate.assert_not_called()
+                cp.gaussian_into(src, 1, out, mode=("constant", "mirror"), cval=fill, policy="auto")
+                propagate.assert_called_once()
+                self.assertTrue(np.isfinite(out).all())
+        out.fill(42)
+        for kwargs in ({"order": (1, 0)}, {"scratch": np.empty(1)}, {"cval": np.inf}):
+            with self.assertRaises(ValueError):
+                cp.gaussian_into(src, 1, out, policy="auto", **kwargs)
+        for dest in (out, np.full(src.shape, 42, dtype=np.uint16)):
+            with self.assertRaises(ValueError):
+                cp.gaussian_into(src.astype(np.uint16), 1, dest, policy="auto")
+            np.testing.assert_array_equal(dest, 42)
+
     def test_sparse_rectangle_and_tails(self):
         for dtype in (np.float32, np.float64):
             for width in (63, 64, 65):

@@ -1,0 +1,13 @@
+data,path,first_ms,warmup_ms,median_ms,Msamples_s
+finite,scipy,16.185,14.145,14.015,56.113
+finite,scan,0.672,0.634,0.545,1443.877
+finite,standard,4.060,4.104,4.157,189.184
+finite,previous,62.221,60.051,59.095,13.308
+finite,propagate,13.353,14.112,13.152,59.795
+finite,auto,4.594,4.827,4.709,167.003
+one_nan,previous,59.146,60.096,58.851,13.363
+one_nan,propagate,13.491,13.252,13.209,59.538
+one_nan,auto,13.710,14.051,13.666,57.547
+extreme,previous,60.462,64.425,59.347,13.251
+extreme,propagate,13.981,13.717,13.676,57.505
+extreme,auto,14.165,14.222,14.470,54.349
