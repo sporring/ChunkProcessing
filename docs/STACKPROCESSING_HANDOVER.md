@@ -1,5 +1,32 @@
 # StackProcessing handover — adopt ChunkProcessing numerical and memory defaults
 
+## Local Zarr blocks
+
+Keep Zarr.NET for hierarchy creation, metadata and unsupported profiles.
+For existing compatible v3 arrays, try the [optional Zarr handle](../zarr/README.md)
+on compressed reads first. Use a fully qualified name when importing ZarrNET.
+
+```fsharp
+use reader = new ChunkProcessing.ZarrArray(inputArrayDirectory)
+use writer = new ChunkProcessing.ZarrArray(outputArrayDirectory, ChunkProcessing.ZarrAccess.Close)
+let transfer (index: uint64[]) (rental: byte[]) =
+    let active = rental.AsSpan(0, reader.ChunkBytes)
+    reader.ReadChunkInto(index, active)
+    writer.WriteChunk(index, active)
+```
+
+Open the actual array directory, typically ending in `/0`. Validate axes,
+dtype, shape and storage block geometry before dispatch. Reuse uint64
+indices in storage order, including T and C. Pass only the active bytes,
+including physical edge padding. Clip to logical dimensions when delivering
+image data. Initialize padding before creating a new output block. Keep
+each rental alive through its last call and release it on every exit.
+Select Close or SyncAll explicitly and stage whole datasets in the host.
+A failed transfer invalidates the job. Keep scheduling, cancellation,
+output cleanup and publication outside the binding. Use the existing
+backend for unsupported metadata before any transfer. See [measurements](../benchmarks/zarr/README.md)
+before changing defaults.
+
 ## Int64 and UInt64 pixels
 
 Rebuild the wrapper and native library together. The [F# probe](../bindings/dotnet/integer64.fsx)

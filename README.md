@@ -32,6 +32,12 @@ Rust and C#](docs/API.md#maximum-in-three-languages) and [local setup](docs/API.
 
 ## Choosing an interface
 
+[Local Zarr v3](zarr/README.md) is available as an optional Rust library
+with Python and .NET bindings. Read or replace complete storage blocks
+in existing raw, Zstd or Blosc arrays. The host owns the hierarchy and
+scheduling. See [the pipeline measurements](benchmarks/zarr/README.md)
+for memory costs and write durability choices.
+
 [TIFF and BigTIFF](tiff/README.md) are available through a separate
 opt-in Rust library with Python and .NET bindings. Read directly into a
 caller-owned page or write successive borrowed pages. The [format guide](docs/API.md#tiff-and-bigtiff)

@@ -1,0 +1,17 @@
+[workspace]
+
+[package]
+name = "chunkprocessing-zarr"
+edition = "2021"
+version = "0.1.0"
+license = "MPL-2.0"
+publish = false
+
+[lib]
+crate-type = ["rlib", "cdylib"]
+
+[dependencies]
+zarrs = { version = "=0.23.15", default-features = false, features = ["blosc", "zstd"] }
+zstd = "0.13"
+serde_json = "1"
+blosc-src = "=0.3.9"

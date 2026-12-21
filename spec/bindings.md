@@ -1,5 +1,9 @@
 # Synchronous CPU binding experiment
 
+[Local Zarr v3](operations/zarr.md) has a separate [private ABI](../zarr/include/zarr.h).
+The optional Python module and .NET ZarrArray use one synchronous call per
+physical block. No Zarr exports are required in the numerical library.
+
 [One-file TIFF I/O](operations/tiff.md) has its own optional
 [private ABI](../tiff/include/tiff.h), shared by the Python module and
 .NET handles. It does not change the required numerical exports.

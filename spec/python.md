@@ -1,5 +1,10 @@
 # Python whole-array interface
 
+[Local Zarr v3](operations/zarr.md) uses the separate `chunkprocessing_zarr`
+module. Each call accepts a whole, NumPy-owned C-contiguous block or a
+bounded contiguous view of such storage. Reject memmaps, foreign buffers,
+casts, stepped layouts and read-only destinations. Hosts retain lazy execution.
+
 [TIFF and BigTIFF](operations/tiff.md) use the separate
 `chunkprocessing_tiff` module. Its page API permits caller-owned NumPy
 memmaps, explicit physical page selection and independent page buffers.

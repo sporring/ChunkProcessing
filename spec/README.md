@@ -1,5 +1,7 @@
 # Operation specifications
 
+[Local Zarr v3](operations/zarr.md) covers synchronous full-block I/O.
+
 [One-file TIFF and BigTIFF](operations/tiff.md) covers the optional storage workspace.
 
 [Integer derivatives, exceptional floats and sampling views](operations/qim3d-buffers.md) extend the dense defaults below.

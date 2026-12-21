@@ -305,7 +305,7 @@ public static unsafe partial class Native
     managed.append("}")
     header.append(END)
     path = FFI / "include/chunkprocessing.h"
-    old = path.read_text()
+    old = path.read_text(encoding="utf-8")
     old = old[: old.index(BEGIN)] + "\n".join(header) + old[old.index(END) + len(END) :]
     begin, end = "/* Generated typed spans. */", "/* End typed spans. */"
     declarations = [begin]
@@ -454,7 +454,7 @@ if __name__ == "__main__":
     check = parser.parse_args().check
     for path, text in generate():
         if check:
-            if path.read_text() != text:
+            if path.read_text(encoding="utf-8") != text:
                 raise SystemExit(f"Regenerate {path} with python bindings/generate_scalar.py")
         else:
-            path.write_text(text)
+            path.write_text(text, encoding="utf-8")

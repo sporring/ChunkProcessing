@@ -1,6 +1,6 @@
 # ChunkProcessing API guide
 
-For storage use the separate [TIFF and BigTIFF interface](#tiff-and-bigtiff).
+For storage see [TIFF and BigTIFF](#tiff-and-bigtiff) and [local Zarr v3](#local-zarr-v3).
 
 Start with the [same maximum filter in three languages](#maximum-in-three-languages)
 or jump to [filters](#filters-and-morphology), [geometry](#geometry-and-objects),
@@ -638,3 +638,20 @@ Use explicit supported layouts and native-endian, tightly packed samples.
 [Python examples](TIFF_QIM3D.md) and [F# examples](TIFF_STACKPROCESSING.md)
 cover memory ownership and compatibility decisions.
 [Specification](../spec/operations/tiff.md) · [Measured memory](../benchmarks/TIFF.md#memory)
+
+## Local Zarr v3
+
+Open an existing array directory once. Each call transfers one complete
+storage block in native byte order, including padding. Pass zero-based
+chunk indices in metadata order. The caller owns all image buffers.
+
+| Operation | Rust | Python | .NET |
+|---|---|---|---|
+| Open | `ZarrArray::open(path, access, limit)` | `ZarrArray(path, access="read")` | `new ZarrArray(path)` |
+| Read | `read_chunk_into(index, dst)` | `read_chunk_into(index, dst)` | `ReadChunkInto(indices, destination)` |
+| Replace | `write_chunk(index, src)` | `write_chunk(index, src)` | `WriteChunk(indices, source)` |
+| Release | Drop | Context manager or `close()` | `using` or `Dispose()` |
+
+See [build and examples](../zarr/README.md), [layout and durability](../spec/operations/zarr.md)
+and [measurements](../benchmarks/zarr/README.md). The optional library is
+independent of the computational bindings.

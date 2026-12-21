@@ -1,6 +1,6 @@
 # Reader and writer contracts
 
-**Status** — Draft from [API 86–151](../stackprocessing.md), StackIO, the [inventory](../../docs/INVENTORY.md#storage-and-surrounding-workflows) and qim3d.io. The [raw stream](raw-stream.md) is the only file experiment here. TIFF and Zarr contracts describe future adapter tests. See [common rules](../README.md#family-specifications).
+**Status** — Draft from [API 86–151](../stackprocessing.md), StackIO, the [inventory](../../docs/INVENTORY.md#storage-and-surrounding-workflows) and qim3d.io. Implemented subsets have separate specifications for [raw streams](raw-stream.md), [TIFF](tiff.md) and [local Zarr v3 blocks](zarr.md). The broader host workflows below remain proposals. See [common rules](../README.md#family-specifications).
 
 ## Descriptions
 

@@ -1,0 +1,152 @@
+"""Synchronous borrowed storage blocks for existing local Zarr v3 arrays."""
+
+import ctypes as c
+import json
+import operator
+import os
+from functools import lru_cache
+from threading import Lock
+from weakref import finalize
+
+import numpy as np
+
+
+class _Info(c.Structure):
+    _fields_ = [
+        ("shape", c.c_uint64 * 5),
+        ("chunks", c.c_uint64 * 5),
+        ("fill", c.c_ubyte * 16),
+        ("rank", c.c_uint32),
+        ("item_bytes", c.c_uint32),
+        ("direct", c.c_uint32),
+        ("chunk_bytes", c.c_size_t),
+        ("dtype", c.c_void_p),
+        ("dtype_len", c.c_size_t),
+        ("json", c.c_void_p),
+        ("json_len", c.c_size_t),
+    ]
+
+
+@lru_cache(maxsize=1)
+def _library():
+    path = os.environ.get("CHUNKPROCESSING_ZARR_LIB")
+    if not path:
+        raise OSError("Set CHUNKPROCESSING_ZARR_LIB to the matching native library")
+    lib = c.CDLL(path)
+    lib.cp_zarr_v1_open.argtypes = [
+        c.c_char_p,
+        c.c_uint32,
+        c.c_size_t,
+        c.POINTER(_Info),
+    ]
+    lib.cp_zarr_v1_open.restype = c.c_void_p
+    lib.cp_zarr_v1_close.argtypes = [c.c_void_p]
+    lib.cp_zarr_v1_close.restype = None
+    lib.cp_zarr_v1_error.argtypes = []
+    lib.cp_zarr_v1_error.restype = c.c_char_p
+    for func in (lib.cp_zarr_v1_read, lib.cp_zarr_v1_write):
+        func.argtypes = [
+            c.c_void_p,
+            c.POINTER(c.c_uint64),
+            c.c_size_t,
+            c.c_void_p,
+            c.c_size_t,
+        ]
+        func.restype = c.c_int32
+    return lib
+
+
+def _unsigned(value, bits):
+    i = operator.index(value)
+    if not 0 <= i < 1 << bits:
+        raise ValueError("integer out of range")
+    return i
+
+
+class ZarrArray:
+    """Open an array directory, e.g. scan.zarr/0, with stable metadata.
+
+    Use access="read" (default), "close" for ordinary writes or "sync"
+    to synchronize each file before rename. Neither write mode commits a
+    dataset. Shape and chunks follow metadata order. Fill is a native scalar.
+    Use as a context manager, with one handle per worker.
+    """
+
+    def __init__(self, path, *, access="read", max_chunk_bytes=64 << 20):
+        modes = {"read": 0, "close": 1, "sync": 2}
+        if access not in modes:
+            raise ValueError("invalid Zarr access")
+        path = os.fsdecode(path).encode("utf-8")
+        if not path or b"\0" in path:
+            raise ValueError("invalid array path")
+        limit = _unsigned(max_chunk_bytes, c.sizeof(c.c_size_t) * 8)
+        self._lock = Lock()
+        self._lib = _library()
+        info = _Info()
+        self._handle = self._lib.cp_zarr_v1_open(
+            path, modes[access], limit, c.byref(info)
+        )
+        if not self._handle:
+            raise OSError(self._lib.cp_zarr_v1_error().decode())
+        self._release = finalize(self, self._lib.cp_zarr_v1_close, self._handle)
+        self.shape = tuple(info.shape[: info.rank])
+        self.chunks = tuple(info.chunks[: info.rank])
+        self.dtype = np.dtype(c.string_at(info.dtype, info.dtype_len).decode())
+        self.fill = np.frombuffer(bytes(info.fill), dtype=self.dtype, count=1)[0]
+        self.direct = bool(info.direct)
+        self.chunk_bytes = info.chunk_bytes
+        self.metadata = json.loads(c.string_at(info.json, info.json_len))
+        self._layout = (self.chunks, self.dtype)
+
+    def close(self):
+        """Release native resources once any active call returns."""
+        with self._lock:
+            self._release()
+            self._handle = None
+
+    def __enter__(self):
+        if not self._handle:
+            raise ValueError("closed Zarr array")
+        return self
+
+    def __exit__(self, *args):
+        self.close()
+
+    def _transfer(self, indices, block, read):
+        shape, dtype = self._layout
+        keys = tuple(_unsigned(i, 64) for i in indices)
+        if len(keys) != len(shape):
+            raise ValueError("wrong chunk index rank")
+        key = (c.c_uint64 * len(keys))(*keys)
+        if (
+            type(block) is not np.ndarray
+            or block.shape != shape
+            or block.dtype != dtype
+            or not block.flags.c_contiguous
+            or not block.flags.aligned
+            or (read and not block.flags.writeable)
+        ):
+            raise ValueError(
+                "expected exact native C-order chunk and writable destination"
+            )
+        owner = block
+        while type(owner.base) is np.ndarray:
+            owner = owner.base
+        offset = block.ctypes.data - owner.ctypes.data
+        if not owner.flags.owndata or not 0 <= offset <= owner.nbytes - block.nbytes:
+            raise ValueError("expected a bounded NumPy-owned buffer")
+        func = self._lib.cp_zarr_v1_read if read else self._lib.cp_zarr_v1_write
+        with self._lock:
+            if not self._handle:
+                raise ValueError("closed Zarr array")
+            if func(self._handle, key, len(keys), block.ctypes.data, block.nbytes):
+                raise OSError(self._lib.cp_zarr_v1_error().decode())
+
+    def read_chunk_into(self, indices, dst):
+        """Fill and return dst, including padding. Discard dst after I/O errors."""
+        self._transfer(indices, dst, True)
+        return dst
+
+    def write_chunk(self, indices, src):
+        """Replace an entire storage key with the borrowed padded source."""
+        self._transfer(indices, src, False)

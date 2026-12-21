@@ -287,3 +287,21 @@ The shared integer fixture is authored here. The independent scripts
 invoke tifffile, imagecodecs and LibTIFF tools for validation only.
 Scientific examples and benchmark data remain in the neighboring
 checkouts. No sample files or external binaries are redistributed.
+
+# Optional Zarr workspace
+
+The [local Zarr implementation](zarr/README.md) is MPL-2.0. Its
+[separate lockfile](zarr/Cargo.lock) pins zarrs 0.23.15 (MIT OR Apache-2.0)
+and the dependency graph. serde_json (MIT OR Apache-2.0) parses array
+metadata. Direct use of zstd 0.13.6 and blosc-src 0.3.9 (both BSD-3-Clause)
+reuses zarrs' native backends for bounded destination decoding. zstd-sys
+declares BSD-3-Clause AND BSD-2-Clause. Native builds also include C-Blosc
+and dependencies such as LZ4, zlib and Snappy through enabled features.
+Before distributing any binary collect the applicable license texts and
+copyright notices for its full dependency graph, including vendored C/C++
+sources. This workspace has no publication or packaging step.
+
+The optional [pipeline benchmark](benchmarks/zarr/README.md) adapts
+StackProcessing's MPL-2.0 ZarrPathBench in a temporary build. Host binaries,
+Zarr.NET, Python Zarr and NumPy are external validation tools. No sibling
+library is bundled in this repository.

@@ -1,5 +1,7 @@
 # CPU and streaming benchmarks
 
+[Zarr block I/O](zarr/README.md) measures the optional binding in the StackProcessing pipeline.
+
 [TIFF and BigTIFF](TIFF.md) measures the optional production page APIs,
 independent verification, codec allocations and a 4 GiB stack.
 
