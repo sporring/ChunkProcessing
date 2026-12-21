@@ -41,7 +41,7 @@ public static unsafe partial class Native
     private static extern int cp_v1_median_volume_u8(
         ulong shapeDepth, ulong shapeHeight, ulong shapeWidth, byte* src, ulong srcLength,
         uint radius, byte reflect, byte* dst, ulong dstLength, byte* scratch, ulong scratchLength);
-    /// <summary>Select the median with zero or reflected exterior. Supply (2r+1)^k scratch elements for k nonsingleton axes.</summary>
+    /// <summary>Select the median with zero or reflected exterior. Supply at least (2r+1)^k scratch elements for k nonsingleton axes. See MedianPreferredScratchLength for optional integer workspace.</summary>
     public static void MedianInto(
         Shape3 shape, ReadOnlySpan<byte> src, uint radius, Span<byte> dst, Span<byte> scratch,
         bool reflect = false)
@@ -213,7 +213,7 @@ public static unsafe partial class Native
     private static extern int cp_v1_median_volume_i8(
         ulong shapeDepth, ulong shapeHeight, ulong shapeWidth, sbyte* src, ulong srcLength,
         uint radius, byte reflect, sbyte* dst, ulong dstLength, sbyte* scratch, ulong scratchLength);
-    /// <summary>Select the median with zero or reflected exterior. Supply (2r+1)^k scratch elements for k nonsingleton axes.</summary>
+    /// <summary>Select the median with zero or reflected exterior. Supply at least (2r+1)^k scratch elements for k nonsingleton axes. See MedianPreferredScratchLength for optional integer workspace.</summary>
     public static void MedianInto(
         Shape3 shape, ReadOnlySpan<sbyte> src, uint radius, Span<sbyte> dst, Span<sbyte> scratch,
         bool reflect = false)
@@ -373,7 +373,7 @@ public static unsafe partial class Native
         ulong shapeDepth, ulong shapeHeight, ulong shapeWidth, ushort* src, ulong srcLength,
         uint radius, byte reflect, ushort* dst, ulong dstLength, ushort* scratch,
         ulong scratchLength);
-    /// <summary>Select the median with zero or reflected exterior. Supply (2r+1)^k scratch elements for k nonsingleton axes.</summary>
+    /// <summary>Select the median with zero or reflected exterior. Supply at least (2r+1)^k scratch elements for k nonsingleton axes. See MedianPreferredScratchLength for optional integer workspace.</summary>
     public static void MedianInto(
         Shape3 shape, ReadOnlySpan<ushort> src, uint radius, Span<ushort> dst, Span<ushort> scratch,
         bool reflect = false)
@@ -547,7 +547,7 @@ public static unsafe partial class Native
     private static extern int cp_v1_median_volume_i16(
         ulong shapeDepth, ulong shapeHeight, ulong shapeWidth, short* src, ulong srcLength,
         uint radius, byte reflect, short* dst, ulong dstLength, short* scratch, ulong scratchLength);
-    /// <summary>Select the median with zero or reflected exterior. Supply (2r+1)^k scratch elements for k nonsingleton axes.</summary>
+    /// <summary>Select the median with zero or reflected exterior. Supply at least (2r+1)^k scratch elements for k nonsingleton axes. See MedianPreferredScratchLength for optional integer workspace.</summary>
     public static void MedianInto(
         Shape3 shape, ReadOnlySpan<short> src, uint radius, Span<short> dst, Span<short> scratch,
         bool reflect = false)
@@ -720,7 +720,7 @@ public static unsafe partial class Native
     private static extern int cp_v1_median_volume_u32(
         ulong shapeDepth, ulong shapeHeight, ulong shapeWidth, uint* src, ulong srcLength,
         uint radius, byte reflect, uint* dst, ulong dstLength, uint* scratch, ulong scratchLength);
-    /// <summary>Select the median with zero or reflected exterior. Supply (2r+1)^k scratch elements for k nonsingleton axes.</summary>
+    /// <summary>Select the median with zero or reflected exterior. Supply at least (2r+1)^k scratch elements for k nonsingleton axes. See MedianPreferredScratchLength for optional integer workspace.</summary>
     public static void MedianInto(
         Shape3 shape, ReadOnlySpan<uint> src, uint radius, Span<uint> dst, Span<uint> scratch,
         bool reflect = false)
@@ -892,7 +892,7 @@ public static unsafe partial class Native
     private static extern int cp_v1_median_volume_i32(
         ulong shapeDepth, ulong shapeHeight, ulong shapeWidth, int* src, ulong srcLength,
         uint radius, byte reflect, int* dst, ulong dstLength, int* scratch, ulong scratchLength);
-    /// <summary>Select the median with zero or reflected exterior. Supply (2r+1)^k scratch elements for k nonsingleton axes.</summary>
+    /// <summary>Select the median with zero or reflected exterior. Supply at least (2r+1)^k scratch elements for k nonsingleton axes. See MedianPreferredScratchLength for optional integer workspace.</summary>
     public static void MedianInto(
         Shape3 shape, ReadOnlySpan<int> src, uint radius, Span<int> dst, Span<int> scratch,
         bool reflect = false)
@@ -1064,7 +1064,7 @@ public static unsafe partial class Native
     private static extern int cp_v1_median_volume_f32(
         ulong shapeDepth, ulong shapeHeight, ulong shapeWidth, float* src, ulong srcLength,
         uint radius, byte reflect, float* dst, ulong dstLength, float* scratch, ulong scratchLength);
-    /// <summary>Select the median with zero or reflected exterior. Supply (2r+1)^k scratch elements for k nonsingleton axes.</summary>
+    /// <summary>Select the median with zero or reflected exterior. Supply at least (2r+1)^k scratch elements for k nonsingleton axes. See MedianPreferredScratchLength for optional integer workspace.</summary>
     public static void MedianInto(
         Shape3 shape, ReadOnlySpan<float> src, uint radius, Span<float> dst, Span<float> scratch,
         bool reflect = false)
@@ -1238,7 +1238,7 @@ public static unsafe partial class Native
         ulong shapeDepth, ulong shapeHeight, ulong shapeWidth, double* src, ulong srcLength,
         uint radius, byte reflect, double* dst, ulong dstLength, double* scratch,
         ulong scratchLength);
-    /// <summary>Select the median with zero or reflected exterior. Supply (2r+1)^k scratch elements for k nonsingleton axes.</summary>
+    /// <summary>Select the median with zero or reflected exterior. Supply at least (2r+1)^k scratch elements for k nonsingleton axes. See MedianPreferredScratchLength for optional integer workspace.</summary>
     public static void MedianInto(
         Shape3 shape, ReadOnlySpan<double> src, uint radius, Span<double> dst, Span<double> scratch,
         bool reflect = false)
@@ -1412,7 +1412,7 @@ public static unsafe partial class Native
     private static extern int cp_v1_median_volume_u64(
         ulong shapeDepth, ulong shapeHeight, ulong shapeWidth, ulong* src, ulong srcLength,
         uint radius, byte reflect, ulong* dst, ulong dstLength, ulong* scratch, ulong scratchLength);
-    /// <summary>Select the median with zero or reflected exterior. Supply (2r+1)^k scratch elements for k nonsingleton axes.</summary>
+    /// <summary>Select the median with zero or reflected exterior. Supply at least (2r+1)^k scratch elements for k nonsingleton axes. See MedianPreferredScratchLength for optional integer workspace.</summary>
     public static void MedianInto(
         Shape3 shape, ReadOnlySpan<ulong> src, uint radius, Span<ulong> dst, Span<ulong> scratch,
         bool reflect = false)
@@ -1489,7 +1489,7 @@ public static unsafe partial class Native
     private static extern int cp_v1_median_volume_i64(
         ulong shapeDepth, ulong shapeHeight, ulong shapeWidth, long* src, ulong srcLength,
         uint radius, byte reflect, long* dst, ulong dstLength, long* scratch, ulong scratchLength);
-    /// <summary>Select the median with zero or reflected exterior. Supply (2r+1)^k scratch elements for k nonsingleton axes.</summary>
+    /// <summary>Select the median with zero or reflected exterior. Supply at least (2r+1)^k scratch elements for k nonsingleton axes. See MedianPreferredScratchLength for optional integer workspace.</summary>
     public static void MedianInto(
         Shape3 shape, ReadOnlySpan<long> src, uint radius, Span<long> dst, Span<long> scratch,
         bool reflect = false)

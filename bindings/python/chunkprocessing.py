@@ -49,6 +49,7 @@ __all__ = [
     "maximum_u16_into",
     "median_into",
     "median_plan",
+    "median_preferred_scratch_len",
     "minimum_into",
     "minimum_u16_into",
     "resize_into",
@@ -140,6 +141,27 @@ def minimum_u16_into(src, out):
     return _native.minimum_u16_into(_library(), src, out)
 
 
+def median_preferred_scratch_len(shape, dtype, radius):
+    """Return the preferred flat workspace length for median_into.
+
+    Parameters
+    ----------
+    shape : tuple of int
+        Positive ZYX dimensions.
+    dtype : numpy.dtype
+        Native input dtype.
+    radius : int
+        Nonnegative median radius.
+
+    Returns
+    -------
+    int
+        Input elements per worker. Supplying this many enables the UInt8
+        and UInt16 histogram paths for 5³ and 7³ volumes.
+    """
+    return _native.median_preferred_scratch_len(_library(), shape, dtype, radius)
+
+
 def median_into(src, radius, out, *, mode="zero", scratch=None, policy="total"):
     """Odd median on nonsingleton axes.
 
@@ -154,8 +176,9 @@ def median_into(src, radius, out, *, mode="zero", scratch=None, policy="total"):
     mode : {"zero", "reflect"}, optional
         Use zeros outside the volume by default.
     scratch : ndarray, optional
-        Flat source-typed workspace of width**k samples, where k counts axes longer
-        than one. Allocated if omitted.
+        Flat source-typed workspace of at least width**k samples, where k counts
+        nonsingleton axes. Omit for minimum allocation. When supplied, up to
+        median_preferred_scratch_len elements may be modified.
 
     policy : {"total", "propagate"}, optional
         For floats select total ordering or propagate any active NaN.

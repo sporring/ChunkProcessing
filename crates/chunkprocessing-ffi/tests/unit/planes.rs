@@ -184,6 +184,19 @@ fn median_coverage_and_alias_checks_precede_writes() {
             OK
         );
         assert_eq!(triple, [u64::MAX - 32, 32, 250047]);
+        let mut elements = 77;
+        for (height, radius, kind) in [(0, 1, 1), (2, u32::MAX, 2), (2, 1, 3)] {
+            assert_eq!(
+                cp_v1_median_preferred_scratch_len(3, height, 5, radius, kind, &mut elements),
+                INVALID
+            );
+            assert_eq!(elements, 77);
+        }
+        assert_eq!(
+            cp_v1_median_preferred_scratch_len(3, 3, 5, 2, 1, std::ptr::null_mut()),
+            INVALID
+        );
+
         assert_eq!(
             cp_v1_median_requirements(3, 3, 1, triple.as_mut_ptr()),
             INVALID

@@ -1,8 +1,12 @@
 # Cubic median on borrowed data
 
-StackProcessing cfdd1b93 exposes medianUInt8, medianUInt16, medianInt32 and medianFloat32 in StackProcessing.fs. StackMedian.fs supplies neighboring planes and calls lowlevel.cpp median_nth_slab. Its public result is one typed image with zero exterior. The [qim3d median](filters.md#median-and-extrema) at ace1b37 delegates to SciPy or Dask with different borders and footprint options. Keep that adapter unchanged.
+StackProcessing `ebe272f4` calls `Native.MedianPlaneInto` in
+`src/Chunk/NativeKernels.fs` on clipped independent planes. The earlier
+C++ reference at `cfdd1b93` used `median_nth_slab`. The [qim3d median](filters.md#median-and-extrema)
+has separate defaults and footprint options.
 
-The [dense overloads](../scalar-types.md) cover the eight numeric types and Boolean majority. The .NET plane calls below retain the four StackProcessing types. Rust, .NET and standalone Python default to zero exterior. Python accepts `mode="reflect"` and the .NET dense overload accepts an explicit reflect flag. The private qim3d adapter keeps reflection when its caller omits the mode. See the [boundary measurements](../../benchmarks/MEDIAN.md#boundary-default).
+See [dense scalar coverage](../scalar-types.md) for numeric types and
+Boolean majority. Rust, .NET and standalone Python default to zero exterior. Python accepts `mode="reflect"` and the .NET dense overload accepts an explicit reflect flag. The private qim3d adapter keeps reflection when its caller omits the mode. See the [boundary measurements](../../benchmarks/MEDIAN.md#boundary-default).
 
 ## Numerical contract
 
@@ -28,7 +32,7 @@ filters::median_scratch_len_for(shape: Shape<3>, radius: usize) -> Result<usize,
 filters::median_scratch_len(radius: usize) -> Result<usize, ImageError>
 ```
 
-MedianSample provides in-place median selection for primitive integer and floating types. Use standard-library selection on the active scratch prefix. Reject checked size overflow, insufficient scratch or incomplete coverage before changing either writable buffer. Rust takes dense, singleton, any-axis slab or grid inputs, pitched rows, arbitrary covered output boxes and one output owner per call. Required support is the output expanded by r on each side in ZYX, intersected with the global domain.
+MedianSample provides in-place median selection for primitive integer and floating types. The general path uses standard-library selection on the active scratch prefix. Reject checked size overflow, insufficient scratch or incomplete coverage before changing either writable buffer. Rust takes dense, singleton, any-axis slab or grid inputs, pitched rows, arbitrary covered output boxes and one output owner per call. Required support is the output expanded by r on each side in ZYX, intersected with the global domain.
 
 ```csharp
 public readonly record struct Shape3(ulong Depth, ulong Height, ulong Width);
@@ -38,14 +42,74 @@ void Native.MedianPlaneInto(Shape3 shape, ulong z, ReadOnlySpan<Plane> src, uint
     Span<T> dst, Span<T> scratch)
 ```
 
-Provide concrete byte, ushort, int and float overloads. The [private v1 C ABI](../../crates/chunkprocessing-ffi/include/chunkprocessing.h) uses cp_v1_median_requirements(depth,z,radius,triple) and cp_v1_median_{u8,u16,i32,f32}(depth,height,width,z,planes,count,radius,dst,len,scratch,scratch_len). The triple contains three UInt64 values in the managed return order. Radius is UInt32. Counts are UInt64 elements. Use [existing statuses and pinning rules](../bindings.md).
+Provide concrete byte, ushort, int, float, long and ulong plane overloads. The [private v1 C ABI](../../crates/chunkprocessing-ffi/include/chunkprocessing.h) uses cp_v1_median_requirements(depth,z,radius,triple) and cp_v1_median_{u8,u16,i32,f32,i64,u64}(depth,height,width,z,planes,count,radius,dst,len,scratch,scratch_len). The triple contains three UInt64 values in the managed return order. Radius is UInt32. Counts are UInt64 elements. Use [existing statuses and pinning rules](../bindings.md).
 
 C and .NET accept feasible UInt32 radii. For more than 64 active Z planes supply [descriptor workspace](../numerics.md) as the last managed argument. Require positive extents, z < depth and exactly the ascending interval [max(0,z−r), min(depth,z+r+1)). Each descriptor has a global Z and exactly height × width active samples. X is fastest. Inputs can be independent oversized rentals. Emit one full XY plane into the supplied exact-length span. Validate checked lengths, alignment, coverage, aliases and limits before writes. The two writable spans must be disjoint from each other, all inputs and the descriptor table. Repeated read-only addresses are valid. Release all pins after success or failure.
 
 ## Workspace and checks
 
-Use `median_scratch_len_for` and `MedianRequirementsFor` (C `cp_v1_median_requirements_for(depth,height,width,z,radius,triple)`) for the exact length. The radius-only Rust and depth-only managed queries still return the conservative cube size. Validate the radius before computing effective support.
+Use `median_scratch_len_for` and `MedianRequirementsFor` (C `cp_v1_median_requirements_for(depth,height,width,z,radius,triple)`) for the minimum length. The radius-only Rust and depth-only managed queries still return the conservative cube size. Validate the radius before computing effective support.
 
-One reusable scratch span of at least N elements per worker. Only the first N may change. Leave output padding, scratch tails and unused rental capacity intact. No heap allocation in the kernel, halo image, full-volume conversion, retained pointers or internal parallelism. Resolve neighboring row spans once per output row when contiguous and within a fixed stack table. Preserve a bounded general path for wider supports and fragmented rows.
+One reusable scratch span of at least N elements per worker. With minimum storage only the first N may change. The optional workspace contract below governs larger active spans. Leave output padding, scratch tails and unused rental capacity intact. No heap allocation in the kernel, halo image, full-volume conversion, retained pointers or internal parallelism. Resolve neighboring row spans once per output row when contiguous and within a fixed stack table. Preserve a bounded general path for wider supports and fragmented rows.
 
-Check against a full-sort oracle on asymmetric volumes, repeated and extreme values, signed zero, infinities, distinct NaNs, physical borders, oversized support and faces, edges and corners across partitions. Vary output groups independently. Check invalid calls, pin cleanup, disjoint concurrent workers and allocations. Independently compare all four supported types to the original C++ exports on finite samples. Time one worker with identical clipped input windows, one output per call, pinning and rotation of the live planes. Report first call, warm medians, scratch and retained capacity separately from correctness tests.
+Check against a full-sort oracle on asymmetric volumes, repeated and extreme values, signed zero, infinities, distinct NaNs, physical borders, oversized support and faces, edges and corners across partitions. Vary output groups independently. Check invalid calls, pin cleanup, disjoint concurrent workers and allocations. Independently compare the four historical types to the original C++ exports on finite samples. Time one worker with identical clipped input windows, one output per call, pinning and rotation of the live planes. Report first call, warm medians, scratch and retained capacity separately from correctness tests.
+
+## Preferred integer workspace
+
+For a full packed XY output and individually contiguous XY inputs, the
+following specializations share the existing entry points. They include
+dense volumes, independently borrowed Z slabs and one-plane calls. Z is
+global. Each pass borrows at most seven relevant planes and releases all
+state at the end of the call. Zero and half-sample reflection contribute
+the same votes as selection. Integer-to-float outputs convert once after
+ranking. Singleton axes, arbitrary types, fragmented rows, partial XY
+outputs and other radii retain the general path.
+
+| Type and side | Algorithm | Minimum elements | Preferred elements | Preferred bytes |
+|---|---|---:|---:|---:|
+| UInt8 or UInt16, 3³ | Lane-wise selection network | 27 | 27 | 27 or 54 |
+| UInt8, 5³ | 60 outputs + 4 halo columns | 125 | 16,384 | 16,384 |
+| UInt8, 7³ | 58 outputs + 6 halo columns | 343 | 16,384 | 16,384 |
+| UInt16, 5³ | Two-level histogram, two fine counters per word | 125 | 32,768 | 65,536 |
+| UInt16, 7³ | Two-level histogram, word counters | 343 | 65,536 | 131,072 |
+
+Keep the 27-element admission check even though the network uses stack
+wires. UInt8 column counts never exceed 49 and the rolling total uses
+16-bit counts. The UInt16 hierarchy uses 256 coarse and 65,536 fine
+counts. A 5³ cube contains only 125 votes, so byte updates cannot carry
+or borrow between packed counters. At 7³ even 343 equal votes must fit.
+Keep the UInt8 total or UInt16 coarse table on the stack (at most 512 bytes)
+to avoid crossing common power-of-two pool buckets.
+All counters start from known state per plane. No image-sized workspace.
+
+- Rust `filters::median_preferred_scratch_len::<T>(shape, radius)` returns
+  a checked element count. Fall back to the minimum on unspecialized shapes.
+- .NET `Native.MedianPreferredScratchLength<T>(Shape3 shape, uint radius)`
+  returns an Int32 count. Use `MedianRequirementsFor` as before for the
+  clipped interval, minimum and independent descriptor planning.
+- Python `median_preferred_scratch_len(shape, dtype, radius)` takes a ZYX
+  shape and returns the length for a flat array in the source dtype.
+  Omitting scratch from `median_into` still allocates only the minimum.
+- Private `cp_v1_median_preferred_scratch_len(d,h,w,radius,kind,out)`
+  returns one UInt64 count. Kind 0 requests general scratch, 1 UInt8 and
+  2 UInt16. Reject invalid kind, shape and overflow before touching out.
+
+**Active length matters.** Passing at least the preferred length opts in.
+Only the preferred prefix may then change. This revises the previous
+oversized-scratch guarantee. To preserve everything after N, pass only
+the N-element prefix of a pool rental. Between minimum and preferred,
+only N may change. Below minimum, fail before mutation. Check aliases
+over the entire submitted span. Results must be bit-identical regardless
+of scratch length, dirty contents, partition or output order.
+
+Example for an existing UInt16 plane call at radius 2.
+
+```csharp
+int count = Native.MedianPreferredScratchLength<ushort>(shape, 2);
+Native.MedianPlaneInto(shape, z, planes, 2, dst, rental.AsSpan(0, count));
+```
+
+Check complete results against full sorting and both border conventions.
+Include narrow domains, odd widths, extreme bins, strip seams, repeated
+maxima, dirty and short scratch, guards, no kernel allocations and arbitrary
+Z order. Compare release speed with the [pre-change trials](../../benchmarks/median/README.md).

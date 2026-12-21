@@ -1,9 +1,22 @@
-//! Odd median on the nonsingleton axes of a logical volume. Only the caller's selection buffer is reordered.
+//! Odd median on the nonsingleton axes of a logical volume. Borrowed planes with caller-owned scratch.
 use crate::{region::Result, Boundary, ImageError, ImageViewMut, Shape, Window};
+
+mod integer;
+
+type PlaneKernel<T, U> = fn(&[&[T]], usize, Boundary, &mut [U], &mut [T]);
 
 /// A zero default and an in-place order statistic for a nonempty odd cube.
 /// Floating-point samples use total order, including signed zeros and NaNs.
 pub trait MedianSample: Copy + Default {
+    // A type can specialize full XY planes. The default keeps external
+    // implementors, mask samples and other scalar types on selection.
+    #[doc(hidden)]
+    fn plane_kernel<U: MedianOutput<Self>>(
+        _radius: usize,
+    ) -> Option<(usize, PlaneKernel<Self, U>)> {
+        None
+    }
+
     /// Partition the votes in place and return the middle order statistic.
     fn select_middle(cube: &mut [Self]) -> Self;
     /// Copy a radius-zero result into a same-type destination.
@@ -21,7 +34,7 @@ macro_rules! integer_samples {
         }
     )*};
 }
-integer_samples!(u8, u16, u32, u64, u128, usize, i8, i16, i32, i64, i128, isize);
+integer_samples!(u32, u64, u128, usize, i8, i16, i32, i64, i128, isize);
 
 impl MedianSample for f32 {
     fn select_middle(cube: &mut [Self]) -> Self {
@@ -66,6 +79,45 @@ macro_rules! float_output {
 float_output!(f32, u8, i8, u16, i16, u32, i32);
 float_output!(f64, u8, i8, u16, i16, u32, i32);
 
+/// Preferred typed scratch for complete packed planes. The minimum from
+/// [median_scratch_len_for] remains sufficient for every layout. Passing
+/// this larger active length opts into histogram scratch where applicable.
+pub fn median_preferred_scratch_len<T: MedianSample>(
+    shape: Shape<3>,
+    radius: usize,
+) -> Result<usize> {
+    let minimum = median_scratch_len_for(shape, radius)?;
+    Ok(plan::<T, T>(shape, radius).map_or(minimum, |(len, _)| len))
+}
+
+fn plan<T: MedianSample, U: MedianOutput<T>>(
+    shape: Shape<3>,
+    radius: usize,
+) -> Option<(usize, PlaneKernel<T, U>)> {
+    if shape.extents().contains(&1) || !(1..=3).contains(&radius) {
+        return None;
+    }
+    T::plane_kernel(radius)
+}
+
+// Bind at most seven physical planes, duplicating only references on
+// reflection. Empty entries represent exterior zero votes.
+fn taps<'a, T>(
+    shape: Shape<3>,
+    z: u64,
+    r: usize,
+    boundary: Boundary,
+    plane: impl Fn(u64) -> &'a [T],
+) -> [&'a [T]; 7] {
+    let mut table = [&[][..]; 7];
+    for (i, p) in table[..2 * r + 1].iter_mut().enumerate() {
+        if let Some(k) = boundary.map(i128::from(z) + i as i128 - r as i128, shape.extents()[0]) {
+            *p = plane(k);
+        }
+    }
+    table
+}
+
 /// Conservative cube size when the logical domain is unknown.
 pub fn median_scratch_len(radius: usize) -> Result<usize> {
     radius
@@ -75,7 +127,7 @@ pub fn median_scratch_len(radius: usize) -> Result<usize> {
         .ok_or(ImageError::Overflow)
 }
 
-/// Exact typed scratch, independent of the local window and output size.
+/// Minimum typed scratch, independent of the local window and output size.
 pub fn median_scratch_len_for(shape: Shape<3>, radius: usize) -> Result<usize> {
     let side = radius
         .checked_mul(2)
@@ -90,7 +142,8 @@ pub fn median_scratch_len_for(shape: Shape<3>, radius: usize) -> Result<usize> {
 const MAX_ROWS: usize = 11 * 11;
 
 /// Compute a 3D median for exactly the requested output box. Supply the
-/// clipped halo and median_scratch_len_for(src.shape(), radius) elements.
+/// clipped halo and at least [median_scratch_len_for] elements.
+/// See [median_preferred_scratch_len] for optional histogram workspace.
 pub fn median_into<T: MedianSample>(
     src: Window<T, 3>,
     radius: usize,
@@ -111,18 +164,49 @@ pub fn median_with_boundary_into<T: MedianSample>(
     median_output_into(src, radius, boundary, dst, scratch)
 }
 
-/// Select each median in the input type and convert once. Size scratch with [median_scratch_len_for].
+/// Select each median in the input type and convert once. Use
+/// [median_scratch_len_for] or [median_preferred_scratch_len].
 pub fn median_output_into<T: MedianSample, U: MedianOutput<T>>(
     src: Window<T, 3>,
     radius: usize,
     boundary: Boundary,
-    dst: ImageViewMut<U, 3>,
+    mut dst: ImageViewMut<U, 3>,
     scratch: &mut [T],
 ) -> Result<()> {
     let n = median_scratch_len_for(src.shape(), radius)?;
-    let buf = scratch.get_mut(..n).ok_or(ImageError::Workspace)?;
+    if scratch.len() < n {
+        return Err(ImageError::Workspace);
+    }
     let radii = radii(src.shape(), radius);
-    let support = src.require(dst.region(), radii)?;
+    let output = dst.region();
+    let support = src.require(output, radii)?;
+    let shape = src.shape().extents();
+    if let Some((len, apply)) = plan::<T, U>(src.shape(), radius)
+        .filter(|(len, _)| *len <= scratch.len() && output.shape().extents()[1..] == shape[1..])
+    {
+        let plane = |z| src.view_at([z, 0, 0]).plane(z, shape);
+        if let Some(out) = dst.dense_data_mut() {
+            // Require a direct borrow for the entire clipped halo before writing.
+            if (support.origin()[0]..support.end()[0]).all(|z| plane(z).is_some()) {
+                let width = shape[2] as usize;
+                let area = width * shape[1] as usize;
+                for (z, target) in
+                    (output.origin()[0]..output.end()[0]).zip(out.chunks_exact_mut(area))
+                {
+                    let table = taps(src.shape(), z, radius, boundary, |k| plane(k).unwrap());
+                    apply(
+                        &table[..2 * radius + 1],
+                        width,
+                        boundary,
+                        target,
+                        &mut scratch[..len],
+                    );
+                }
+                return Ok(());
+            }
+        }
+    }
+    let buf = &mut scratch[..n];
     median_rows(
         src.shape(),
         support,
@@ -143,6 +227,8 @@ fn radii(shape: Shape<3>, radius: usize) -> [u64; 3] {
 
 /// Zero exterior on a full XY plane. Supply exactly the clipped Z interval.
 /// The source can be a checked descriptor table of arbitrary feasible depth.
+/// Pass only the active scratch prefix. A buffer at least as large as
+/// [median_preferred_scratch_len] permits using that entire prefix.
 pub fn median_plane_into<T: MedianSample>(
     shape: Shape<3>,
     z: u64,
@@ -153,13 +239,15 @@ pub fn median_plane_into<T: MedianSample>(
 ) -> Result<()> {
     let [_, h, w] = shape.extents();
     let n = median_scratch_len_for(shape, radius)?;
-    let buf = scratch.get_mut(..n).ok_or(ImageError::Workspace)?;
+    if scratch.len() < n {
+        return Err(ImageError::Workspace);
+    }
     let radii = radii(shape, radius);
     let area = Shape::new([h, w])?.elements()?;
     if dst.len() != area {
         return Err(ImageError::Buffer);
     }
-    let out = ImageViewMut::new(dst, [1, h, w])?.at([z, 0, 0])?;
+    let mut out = ImageViewMut::new(dst, [1, h, w])?.at([z, 0, 0])?;
     let support = out.region().expand(crate::Halo::new(radii, radii), shape)?;
     let first = support.origin()[0];
     if planes.len() as u64 != support.end()[0] - first
@@ -167,6 +255,21 @@ pub fn median_plane_into<T: MedianSample>(
     {
         return Err(ImageError::Window);
     }
+    if let Some((len, apply)) = plan::<T, T>(shape, radius).filter(|(len, _)| *len <= scratch.len())
+    {
+        let table = taps(shape, z, radius, Boundary::Zero, |k| {
+            planes[(k - first) as usize].as_ref()
+        });
+        apply(
+            &table[..2 * radius + 1],
+            w as usize,
+            Boundary::Zero,
+            out.dense_data_mut().unwrap(),
+            &mut scratch[..len],
+        );
+        return Ok(());
+    }
+    let buf = &mut scratch[..n];
     median_rows(
         shape,
         support,

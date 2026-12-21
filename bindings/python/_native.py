@@ -140,6 +140,7 @@ def _load(path):
         signatures["label_" + kind] = image + [flag, flag] + dst + dst + [p]
         signatures["edt_" + kind] = image + dst + dst
         signatures["sample_" + kind] = image + image + [flag, flag, flag, c.c_double, p, p, p]
+    signatures["median_preferred_scratch_len"] = [u, u, u, c.c_uint32, flag, p]
     signatures["derivative_workspace_bytes"] = [u, u, u, p, p, p, p, p, p]
     for dtype, kind in _SELECT_TYPES.items():
         signatures["sample_strided_" + kind] = signatures["sample_" + kind] + [p]
@@ -398,6 +399,19 @@ def _workspace(src, scratch, length, *, dtype=None):
     ):
         raise ValueError("Expected a writable flat workspace of the required dtype and length")
     return scratch if scratch.size else None
+
+
+def median_preferred_scratch_len(lib, shape, dtype, radius):
+    shape = _shape(shape, (3,))
+    dtype = np.dtype(dtype)
+    if dtype not in _SELECT_TYPES or type(radius) is not int or not 0 <= radius < 2**32:
+        raise ValueError("Invalid median dtype or radius")
+    kind = {"u8": 1, "u16": 2}.get(_SELECT_TYPES[dtype], 0)
+    count = c.c_uint64()
+    _check(lib.cp_v1_median_preferred_scratch_len(*shape, radius, kind, c.byref(count)))
+    if count.value > np.iinfo(np.intp).max // dtype.itemsize:
+        raise ValueError("Median workspace size overflow")
+    return count.value
 
 
 def median_into(lib, src, radius, out, *, mode="reflect", scratch=None, policy="total"):

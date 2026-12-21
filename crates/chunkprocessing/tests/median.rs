@@ -287,3 +287,259 @@ fn singleton_axes_use_logical_extents_and_exact_scratch() {
         assert_eq!(out[0].to_bits(), bits);
     }
 }
+
+use chunkprocessing::{
+    filters::{
+        median_plane_into, median_preferred_scratch_len, median_scratch_len_for,
+        median_with_boundary_into, MedianOutput, MedianSample,
+    },
+    Boundary,
+};
+
+#[test]
+fn preferred_counts_are_typed_and_optional() {
+    let shape = Shape::new([9, 11, 129]).unwrap();
+    for (r, byte, word) in [
+        (0, 1, 1),
+        (1, 27, 27),
+        (2, 16384, 32768),
+        (3, 16384, 65536),
+        (4, 729, 729),
+    ] {
+        assert_eq!(median_preferred_scratch_len::<u8>(shape, r), Ok(byte));
+        assert_eq!(median_preferred_scratch_len::<u16>(shape, r), Ok(word));
+        assert_eq!(
+            median_preferred_scratch_len::<f32>(shape, r),
+            median_scratch_len_for(shape, r)
+        );
+    }
+    assert_eq!(
+        median_preferred_scratch_len::<u16>(Shape::new([1, 4, 5]).unwrap(), 3),
+        Ok(49)
+    );
+    assert_eq!(
+        median_preferred_scratch_len::<u8>(shape, usize::MAX),
+        Err(ImageError::Overflow)
+    );
+}
+
+fn fold(mut i: isize, n: usize, b: Boundary) -> Option<usize> {
+    while i < 0 || i >= n as isize {
+        if b == Boundary::Zero {
+            return None;
+        }
+        i = if i < 0 {
+            -1 - i
+        } else {
+            2 * n as isize - 1 - i
+        };
+    }
+    Some(i as usize)
+}
+
+fn integer_planes<T>(planes: Vec<Vec<T>>, h: usize, w: usize)
+where
+    f32: MedianOutput<T>,
+    T: MedianSample + Ord + std::fmt::Debug + From<u8> + Into<f32>,
+{
+    let d = planes.len();
+    let dims = [d as u64, h as u64, w as u64];
+    let shape = Shape::new(dims).unwrap();
+    let flat = planes.concat();
+    let views: Vec<_> = planes
+        .iter()
+        .enumerate()
+        .map(|(z, p)| {
+            ImageView::new(p, [1, dims[1], dims[2]])
+                .unwrap()
+                .at([z as u64, 0, 0])
+                .unwrap()
+        })
+        .collect();
+    let slabs = Window::slabs(shape, 0, &views).unwrap();
+    let sentinel = T::from(245);
+    for r in 1..=3 {
+        let n = median_scratch_len_for(shape, r).unwrap();
+        let preferred = median_preferred_scratch_len::<T>(shape, r).unwrap();
+        let mut work = vec![sentinel; preferred + 2];
+        for b in [Boundary::Zero, Boundary::Reflect] {
+            let mut expected = Vec::new();
+            for z in 0..d {
+                for y in 0..h {
+                    for x in 0..w {
+                        let mut votes = Vec::with_capacity(n);
+                        let support = |i: usize| i as isize - r as isize..=i as isize + r as isize;
+                        for k in support(z) {
+                            for j in support(y) {
+                                for i in support(x) {
+                                    votes.push(
+                                        match (fold(k, d, b), fold(j, h, b), fold(i, w, b)) {
+                                            (Some(k), Some(j), Some(i)) => planes[k][j * w + i],
+                                            _ => T::default(),
+                                        },
+                                    );
+                                }
+                            }
+                        }
+                        votes.sort_unstable();
+                        expected.push(votes[n / 2]);
+                    }
+                }
+            }
+            let mut out = vec![sentinel; expected.len() + 2];
+            for src in [slabs, Window::whole(&flat, dims).unwrap()] {
+                work.fill(sentinel);
+                median_with_boundary_into(
+                    src,
+                    r,
+                    b,
+                    ImageViewMut::new(&mut out[1..], dims).unwrap(),
+                    &mut work[1..],
+                )
+                .unwrap();
+                assert_eq!(&out[1..=expected.len()], expected);
+                assert_eq!((out[0], out[expected.len() + 1]), (sentinel, sentinel));
+                assert_eq!((work[0], work[preferred + 1]), (sentinel, sentinel));
+                if r > 1 {
+                    assert!(work[n + 1..=preferred].iter().any(|&v| v != sentinel));
+                }
+            }
+            let mut floats = vec![0f32; expected.len()];
+            chunkprocessing::filters::median_output_into(
+                slabs,
+                r,
+                b,
+                ImageViewMut::new(&mut floats, dims).unwrap(),
+                &mut work,
+            )
+            .unwrap();
+            assert!(floats.iter().zip(&expected).all(|(&x, &v)| x == v.into()));
+            if b == Boundary::Zero {
+                for z in (0..d).rev() {
+                    let src = &planes[z.saturating_sub(r)..=(z + r).min(d - 1)];
+                    let dst = &mut out[1..=h * w];
+                    dst.fill(sentinel);
+                    work.fill(sentinel);
+                    assert_eq!(
+                        median_plane_into(shape, z as u64, src, r, dst, &mut work[..n - 1]),
+                        Err(ImageError::Workspace)
+                    );
+                    assert!(dst.iter().chain(&work).all(|&v| v == sentinel));
+                    for len in [n, preferred.saturating_sub(1).max(n), preferred + 2] {
+                        dst.fill(sentinel);
+                        median_plane_into(shape, z as u64, src, r, dst, &mut work[..len]).unwrap();
+                        assert_eq!(dst, &expected[z * h * w..(z + 1) * h * w]);
+                        let used = if len < preferred { n } else { preferred };
+                        assert!(work[used..].iter().all(|&v| v == sentinel));
+                    }
+                }
+            }
+        }
+    }
+    assert_eq!(flat, planes.concat());
+}
+
+#[test]
+fn full_sort_at_integer_histogram_seams_and_vector_tails() {
+    let mut seed = 99u32;
+    for (d, h, w) in [(2, 2, 2), (4, 5, 19), (7, 4, 131)] {
+        let input: Vec<Vec<u16>> = (0..d)
+            .map(|_| {
+                (0..h * w)
+                    .map(|i| {
+                        seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+                        match i % 7 {
+                            0 => 0,
+                            1 => 65535,
+                            2 => 255,
+                            3 => 256,
+                            _ => (seed >> 16) as u16,
+                        }
+                    })
+                    .collect()
+            })
+            .collect();
+        integer_planes(
+            input
+                .iter()
+                .map(|p| p.iter().map(|&v| v as u8).collect())
+                .collect(),
+            h,
+            w,
+        );
+        integer_planes(input, h, w);
+    }
+    integer_planes(vec![vec![255u8; 9 * 17]; 7], 9, 17);
+    integer_planes(vec![vec![65535u16; 9 * 17]; 7], 9, 17);
+}
+
+#[test]
+fn preferred_workspace_on_x_fragments_and_partial_thick_slabs() {
+    let dims = [5, 6, 69];
+    let shape = Shape::new(dims).unwrap();
+    let area = 6 * 69;
+    let input: Vec<u8> = (0..5 * area).map(|i| (i * 191 + i / 7) as u8).collect();
+    let slabs = [
+        ImageView::new(&input[..area * 2], [2, 6, 69]).unwrap(),
+        ImageView::new(&input[area * 2..], [3, 6, 69])
+            .unwrap()
+            .at([2, 0, 0])
+            .unwrap(),
+    ];
+    let fragments = [
+        ImageView::strided(&input, [5, 6, 21], [area, 69, 1]).unwrap(),
+        ImageView::strided(&input[21..], [5, 6, 48], [area, 69, 1])
+            .unwrap()
+            .at([0, 0, 21])
+            .unwrap(),
+    ];
+    for r in 1..=3 {
+        let n = median_scratch_len_for(shape, r).unwrap();
+        let mut work = vec![99; median_preferred_scratch_len::<u8>(shape, r).unwrap()];
+        for b in [Boundary::Reflect, Boundary::Zero] {
+            let mut expected = vec![0; 5 * area];
+            median_with_boundary_into(
+                Window::whole(&input, dims).unwrap(),
+                r,
+                b,
+                ImageViewMut::new(&mut expected, dims).unwrap(),
+                &mut work[..n],
+            )
+            .unwrap();
+            let mut actual = vec![0; 5 * area];
+            work.fill(99);
+            median_with_boundary_into(
+                Window::slabs(shape, 2, &fragments).unwrap(),
+                r,
+                b,
+                ImageViewMut::new(&mut actual, dims).unwrap(),
+                &mut work,
+            )
+            .unwrap();
+            assert_eq!(actual, expected);
+            assert!(work[n..].iter().all(|&v| v == 99));
+            let src = Window::slabs(shape, 0, &slabs).unwrap();
+            actual.fill(73);
+            for (i, dst) in actual.chunks_mut(3 * area).enumerate() {
+                let out = ImageViewMut::new(dst, [(dst.len() / area) as u64, 6, 69])
+                    .unwrap()
+                    .at([(3 * i) as u64, 0, 0])
+                    .unwrap();
+                median_with_boundary_into(src, r, b, out, &mut work).unwrap();
+            }
+            assert_eq!(actual, expected);
+            let mut tile = [73; 2 * 8];
+            work.fill(99);
+            let dst = ImageViewMut::new(&mut tile, [1, 2, 8])
+                .unwrap()
+                .at([2, 3, 58])
+                .unwrap();
+            median_with_boundary_into(src, r, b, dst, &mut work).unwrap();
+            for (y, row) in tile.as_chunks::<8>().0.iter().enumerate() {
+                let first = 2 * area + (3 + y) * 69 + 58;
+                assert_eq!(row, &expected[first..first + 8]);
+            }
+            assert!(work[n..].iter().all(|&v| v == 99));
+        }
+    }
+}

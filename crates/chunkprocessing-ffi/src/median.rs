@@ -1,7 +1,8 @@
 //! One clipped, borrowed Z interval and two caller-owned writable spans.
 use super::*;
 use chunkprocessing::filters::{
-    median_plane_into, median_scratch_len, median_scratch_len_for, MedianSample,
+    median_plane_into, median_preferred_scratch_len, median_scratch_len, median_scratch_len_for,
+    MedianSample,
 };
 
 fn interval(depth: u64, z: u64, radius: u32) -> Result<(u64, u64), i32> {
@@ -29,6 +30,34 @@ pub unsafe extern "C" fn cp_v1_median_requirements(
         let result = [first, count, n as u64];
         // SAFETY: checked range. Caller supplies exclusive storage.
         unsafe { triple.cast::<[u64; 3]>().write(result) };
+        Ok(())
+    })
+}
+
+/// # Safety
+/// Caller provides one exclusive writable u64 for the typed element count.
+#[no_mangle]
+pub unsafe extern "C" fn cp_v1_median_preferred_scratch_len(
+    depth: u64,
+    height: u64,
+    width: u64,
+    radius: u32,
+    kind: u8,
+    out: *mut u64,
+) -> i32 {
+    status(|| {
+        range(out, 1)?;
+        let shape = Shape::new([depth, height, width]).map_err(|_| INVALID)?;
+        let r = radius as usize;
+        let n = match kind {
+            0 => median_scratch_len_for(shape, r),
+            1 => median_preferred_scratch_len::<u8>(shape, r),
+            2 => median_preferred_scratch_len::<u16>(shape, r),
+            _ => return Err(INVALID),
+        }
+        .map_err(|_| INVALID)?;
+        // SAFETY: range checked, caller owns the output.
+        unsafe { out.write(n as u64) };
         Ok(())
     })
 }

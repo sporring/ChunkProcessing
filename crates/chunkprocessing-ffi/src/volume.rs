@@ -372,8 +372,8 @@ macro_rules! gaussian {
     };
 }
 
-// A NumPy bool view may contain arbitrary nonzero bytes. Never borrow those
-// bytes as Rust bool. Canonicalize on the existing output store.
+/// A NumPy bool view may contain arbitrary nonzero bytes. Never borrow those
+/// bytes as Rust bool. Canonicalize on the existing output store.
 #[derive(Clone, Copy, Default)]
 #[repr(transparent)]
 pub struct Mask(pub u8);

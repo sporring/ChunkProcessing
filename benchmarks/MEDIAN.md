@@ -1,5 +1,10 @@
 # Cubic median on borrowed planes
 
+See the [production integer median measurements](median/PRODUCTION.md) for
+the current fast paths. The original selection results below predate them.
+See also the [integer network and rolling histogram trials](median/README.md)
+for matched MATLAB comparisons and bounded per-plane workspace experiments.
+
 On Apple M1, the [Rust median](../spec/operations/median.md) through .NET was **1.84–4.19× faster** than StackProcessing's native C++ on full-range random UInt16 input. Each output uses one true cubic neighborhood with zero exterior. The two routes matched at every output voxel. These single-worker timings include pinning. End-to-end StackProcessing scheduling, pooling and file throughput remain unmeasured.
 
 ## Rolling input through .NET

@@ -153,8 +153,9 @@ fn sobel_samples([[a, b, c], [d, e, f], [g, h, i]]: [[[f32; 3]; 3]; 3]) -> f32 {
 
 mod median;
 pub use median::{
-    median_into, median_output_into, median_plane_into, median_scratch_len, median_scratch_len_for,
-    median_with_boundary_into, MedianOutput, MedianSample,
+    median_into, median_output_into, median_plane_into, median_preferred_scratch_len,
+    median_scratch_len, median_scratch_len_for, median_with_boundary_into, MedianOutput,
+    MedianSample,
 };
 
 mod derivatives;

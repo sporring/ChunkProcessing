@@ -21,6 +21,54 @@ class TestNative(unittest.TestCase):
     def setUp(self):
         self.assertIsNotNone(LIB, "expected the v1 library")
 
+    def test_preferred_median_workspace(self):
+        shape = (4, 5, 67)
+        rng = np.random.default_rng(42)
+        query = volume.median_preferred_scratch_len
+        for dtype, lengths in [("u1", (27, 16384, 16384)), ("u2", (27, 32768, 65536))]:
+            src = rng.integers(
+                0, np.iinfo(dtype).max, shape, dtype=dtype, endpoint=True
+            )
+            saved = src.copy()
+            src.flags.writeable = False
+            for r, n in enumerate(lengths, 1):
+                self.assertEqual(query(shape, dtype, r), n)
+                k = 2 * r + 1
+                for mode in ("zero", "reflect"):
+                    padded = np.pad(
+                        src, r, mode="constant" if mode == "zero" else "symmetric"
+                    )
+                    windows = np.lib.stride_tricks.sliding_window_view(
+                        padded, (k, k, k)
+                    )
+                    expected = np.sort(windows.reshape(*shape, -1), axis=-1)[
+                        ..., k**3 // 2
+                    ]
+                    pool = np.full(n + 2, 177, dtype=dtype)
+                    dst = np.empty_like(src)
+                    self.assertIs(
+                        volume.median_into(src, r, dst, mode=mode, scratch=pool[1:]),
+                        dst,
+                    )
+                    np.testing.assert_array_equal(dst, expected)
+                    self.assertEqual((pool[0], pool[-1]), (177, 177))
+                    if r > 1:
+                        self.assertTrue(np.any(pool[1 + k**3 : -1] != 177))
+                        middle = pool[: src.size].reshape(shape)
+                        with self.assertRaises(ValueError):
+                            volume.median_into(src, r, middle, mode=mode, scratch=pool)
+            np.testing.assert_array_equal(src, saved)
+        self.assertEqual(query((1, 9, 7), "u2", 3), 49)
+        self.assertEqual(query(shape, "f4", 3), 343)
+        for args in [
+            (shape, "u1", -1),
+            (shape, "u1", 2**32),
+            ((0, 1, 1), "u2", 2),
+            (shape, "c8", 2),
+        ]:
+            with self.assertRaises(ValueError):
+                query(*args)
+
     def test_large_median_support(self):
         src = np.arange(65, dtype=np.int16).reshape(65, 1, 1)
         dst = np.full_like(src, -1)

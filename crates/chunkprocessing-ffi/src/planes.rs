@@ -2,6 +2,7 @@
 use super::*;
 use chunkprocessing::{filters, objects};
 
+/// Caller-owned packed Float32 output plane with active element count and global Z.
 #[repr(C)]
 pub struct Output {
     pub(super) data: *mut f32,

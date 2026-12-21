@@ -1080,7 +1080,11 @@ int32_t cp_v1_convolve_axis_i32(uint64_t depth, uint64_t height, uint64_t width,
    Submit the exact clipped interval. Writable spans are mutually disjoint
    and disjoint from descriptors and samples. Float32 uses total order. */
 #define CP_MAX_MEDIAN_RADIUS UINT32_MAX
-/* Shape-aware scratch omits singleton axes. Depth-only returns an upper bound. */
+/* Typed scratch in elements. kind 0 general, 1 UInt8, 2 UInt16.
+   Plane and volume calls may use this prefix if supplied, else the minimum. */
+int32_t cp_v1_median_preferred_scratch_len(uint64_t depth, uint64_t height, uint64_t width,
+    uint32_t radius, uint8_t kind, uint64_t *elements);
+/* Shape-aware minimum omits singleton axes. Depth-only bounds the minimum. */
 int32_t cp_v1_median_requirements_for(uint64_t depth, uint64_t height, uint64_t width,
     uint64_t z, uint32_t radius, uint64_t triple[3]);
 int32_t cp_v1_median_requirements(uint64_t depth, uint64_t z, uint32_t radius, uint64_t triple[3]);

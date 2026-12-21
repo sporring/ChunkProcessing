@@ -21,7 +21,30 @@ public static unsafe partial class Native
     private static extern int cp_v1_median_requirements_for(ulong depth, ulong height, ulong width,
         ulong z, uint radius, ulong* triple);
 
-    /// <summary>Get the first global plane, plane count and scratch elements for a median, skipping singleton axes.</summary>
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_median_preferred_scratch_len(ulong depth, ulong height,
+        ulong width, uint radius, byte kind, ulong* elements);
+
+    /// <summary>Preferred scratch in elements of T for MedianPlaneInto or MedianInto.
+    /// Pass this active length for UInt8 or UInt16 histograms. The minimum
+    /// from MedianRequirementsFor remains sufficient for all calls.</summary>
+    public static int MedianPreferredScratchLength<T>(Shape3 shape, uint radius) where T : unmanaged
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        byte kind;
+        if (typeof(T) == typeof(byte)) kind = 1;
+        else if (typeof(T) == typeof(ushort)) kind = 2;
+        else if (typeof(T) == typeof(sbyte) || typeof(T) == typeof(short) ||
+                 typeof(T) == typeof(int) || typeof(T) == typeof(uint) ||
+                 typeof(T) == typeof(long) || typeof(T) == typeof(ulong) ||
+                 typeof(T) == typeof(float) || typeof(T) == typeof(double)) kind = 0;
+        else throw new NotSupportedException();
+        ulong elements;
+        Check(cp_v1_median_preferred_scratch_len(shape.Depth, shape.Height, shape.Width, radius, kind, &elements));
+        return checked((int)elements);
+    }
+
+    /// <summary>Get the first global plane, plane count and minimum scratch elements for a median, skipping singleton axes.</summary>
     public static (ulong First, int Count, int ScratchLength) MedianRequirementsFor(Shape3 shape,
         ulong z, uint radius)
     {
@@ -65,22 +88,22 @@ public static unsafe partial class Native
     private static extern int cp_v1_median_u64(ulong depth, ulong height, ulong width, ulong z,
         PlaneDescriptor* src, ulong count, uint radius, ulong* dst, ulong len, ulong* scratch, ulong scratchLen);
 
-    /// <summary>Write one zero-exterior median plane. Size inputs and typed scratch with MedianRequirementsFor.</summary>
+    /// <summary>Write one zero-exterior median plane. Use MedianRequirementsFor for the minimum or MedianPreferredScratchLength for faster integer paths.</summary>
     public static void MedianPlaneInto(Shape3 shape, ulong z, ReadOnlySpan<Plane> src, uint radius,
         Span<byte> dst, Span<byte> scratch)
         => Median(shape, z, src, radius, dst, scratch, default);
 
-    /// <summary>Write one zero-exterior median plane. Size inputs and typed scratch with MedianRequirementsFor.</summary>
+    /// <summary>Write one zero-exterior median plane. Use MedianRequirementsFor for the minimum or MedianPreferredScratchLength for faster integer paths.</summary>
     public static void MedianPlaneInto(Shape3 shape, ulong z, ReadOnlySpan<Plane> src, uint radius,
         Span<byte> dst, Span<byte> scratch, Span<byte> planeWorkspace)
         => Median(shape, z, src, radius, dst, scratch, planeWorkspace);
 
-    /// <summary>Write one zero-exterior median plane. Size inputs and typed scratch with MedianRequirementsFor.</summary>
+    /// <summary>Write one zero-exterior median plane. Use MedianRequirementsFor for the minimum or MedianPreferredScratchLength for faster integer paths.</summary>
     public static void MedianPlaneInto(Shape3 shape, ulong z, ReadOnlySpan<Plane> src, uint radius,
         Span<ushort> dst, Span<ushort> scratch)
         => Median(shape, z, src, radius, dst, scratch, default);
 
-    /// <summary>Write one zero-exterior median plane. Size inputs and typed scratch with MedianRequirementsFor.</summary>
+    /// <summary>Write one zero-exterior median plane. Use MedianRequirementsFor for the minimum or MedianPreferredScratchLength for faster integer paths.</summary>
     public static void MedianPlaneInto(Shape3 shape, ulong z, ReadOnlySpan<Plane> src, uint radius,
         Span<ushort> dst, Span<ushort> scratch, Span<byte> planeWorkspace)
         => Median(shape, z, src, radius, dst, scratch, planeWorkspace);

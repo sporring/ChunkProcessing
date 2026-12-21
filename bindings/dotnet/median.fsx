@@ -93,4 +93,41 @@ let allocationCheck () =
     for _ in 1..1000 do call()
     check (GC.GetAllocatedBytesForCurrentThread()=before && out[0]=7uy)
 allocationCheck()
+
+let integerWorkspace () =
+    let shape = Shape3(7UL,7UL,67UL)
+    let size = 7*67
+    check (Native.MedianPreferredScratchLength<byte>(shape,2u)=16384)
+    check (Native.MedianPreferredScratchLength<uint16>(shape,3u)=65536)
+    check (Native.MedianPreferredScratchLength<uint16>(Shape3(1UL,7UL,67UL),2u)=25)
+    check (Native.MedianPreferredScratchLength<float32>(shape,2u)=125)
+    rejects(fun () -> Native.MedianPreferredScratchLength<byte>(Shape3(7UL,0UL,1UL),2u) |> ignore)
+    for r in [1u;2u;3u] do
+        let struct(first,count,n) = Native.MedianRequirementsFor(shape,3UL,r)
+        let bytes = Array.init (7*size) (fun i -> byte (i*191 + i/7))
+        let bytePlanes = Array.init count (fun i ->
+            let z = int first + i
+            Plane(uint64 z,bytes.AsSpan(z*size,size).ToArray(),size))
+        let scratch = Array.create (Native.MedianPreferredScratchLength<byte>(shape,r)) 127uy
+        let actual = Array.zeroCreate<byte> size
+        let expected = Array.zeroCreate<byte> (7*size)
+        Native.MedianInto(shape,ReadOnlySpan bytes,r,expected.AsSpan(),scratch.AsSpan(0,n))
+        Native.MedianPlaneInto(shape,3UL,ReadOnlySpan bytePlanes,r,actual.AsSpan(),scratch.AsSpan())
+        check (actual.AsSpan().SequenceEqual(expected.AsSpan(3*size,size)))
+        let planes = Array.init count (fun i ->
+            let storage = Array.create (size*2+9) 255uy
+            Plane(first+uint64 i,storage,size*2))
+        let preferred = Native.MedianPreferredScratchLength<uint16>(shape,r)
+        let buffer = Array.create (preferred+2) 23us
+        let dst = Array.create (size+2) 17us
+        let call () =
+            Native.MedianPlaneInto(shape,3UL,ReadOnlySpan planes,r,dst.AsSpan(1,size),buffer.AsSpan(1))
+        call()
+        check (dst[1+3*67+33]=65535us && dst[0]=17us && dst[size+1]=17us)
+        check (buffer[0]=23us && buffer[preferred+1]=23us)
+        if r>1u then check (buffer[preferred]<>23us && preferred>n)
+        let before = GC.GetAllocatedBytesForCurrentThread()
+        for _ in 1..16 do call()
+        check (GC.GetAllocatedBytesForCurrentThread()=before)
+integerWorkspace()
 printfn "Median planes, total order, cleanup and allocations passed"

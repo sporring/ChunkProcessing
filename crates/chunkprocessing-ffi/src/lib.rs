@@ -19,6 +19,7 @@ const OVERLAP: i32 = 2;
 const PANIC: i32 = 3;
 const OVERFLOW: i32 = 4;
 
+/// Borrowed packed XY input with active element count and global Z index.
 #[repr(C)]
 pub struct Plane<T = f32> {
     data: *const T,
@@ -26,6 +27,7 @@ pub struct Plane<T = f32> {
     z: u64,
 }
 
+/// ABI generation for the paired native and managed or Python bindings.
 #[no_mangle]
 pub extern "C" fn cp_v1_abi() -> u32 {
     1

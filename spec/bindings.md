@@ -62,7 +62,7 @@ The [typed span contract](operations/typed-spans.md) extends statistics, project
 
 [Equalization and noise](operations/equalization-noise.md) use the [generated replay overloads](../bindings/dotnet/Replay.g.cs). Prepare B+1 cumulative entries and B exclusive ranks per replay. Dense equalization supports signed and unsigned 8/16-bit pixels. Sparse and left-edge replay and all noise calls support the eight numeric types. Use one seed per operation, an absolute sample offset for each contiguous span and finite parameters. The maximum Poisson rate is 2^40. See [measurements](../benchmarks/REPLAY.md) before routing small spans.
 
-For fixed, axis and median calls see the [full plane overloads and workspace query](numerics.md#interfaces-and-resource-bounds). Short forms remain available.
+For fixed, axis and median calls see the [full plane overloads and workspace query](numerics.md#interfaces-and-resource-bounds). Short forms remain available. For UInt8 and UInt16 median use the [optional typed workspace query](operations/median.md#preferred-integer-workspace) to opt into blocked or hierarchical histograms with a larger active span. The existing queries still return the minimum.
 
 The [managed wrapper](../bindings/dotnet/Native.cs) exposes synchronous static methods on `ChunkProcessing.Native`. Check `IsAvailable` before calling and deploy the matching native build. Each `Plane(ulong Z, byte[] Storage, int ByteLength)` describes one active rental. Dimensions and plane coordinates are in ZYX order. The method determines the sample type.
 

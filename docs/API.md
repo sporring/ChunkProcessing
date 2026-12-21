@@ -323,7 +323,24 @@ The same option on `gaussian_into` excludes zero weights and distinguishes
 opposing infinities. See [policy and limits](../spec/operations/qim3d-buffers.md#exceptional-floats).
 
 **Median scratch.** At radius r, a ZYX volume with k nonsingleton axes
-needs `(2r+1)^k` samples of scratch in the source type. The simple calls
+needs at least `(2r+1)^k` samples in the source type. For full UInt8 and
+UInt16 planes, 3³ uses a lane-wise network at this minimum. To enable the
+5³ and 7³ histograms, size the active span with
+`filters::median_preferred_scratch_len::<T>(shape, radius)` or
+`Native.MedianPreferredScratchLength<T>(shape, radius)`.
+For a Python ZYX volume use the same array across calls of the same type,
+shape and radius.
+
+```python
+n = cp.median_preferred_scratch_len(src.shape, src.dtype, 2)
+work = np.empty(n, dtype=src.dtype)
+cp.median_into(src, 2, dst, scratch=work)
+```
+
+Omitting Python scratch keeps the minimum. The kernel may overwrite the
+[preferred prefix](../spec/operations/median.md#preferred-integer-workspace)
+of a larger buffer. Slice pooled arrays to the intended active length.
+The simple calls
 default to zero exterior. The Python footprint plan defaults to reflection
 and counts all selected votes. With an even vote count it selects the
 upper middle value. For example, reuse a footprint plan and scratch as follows.

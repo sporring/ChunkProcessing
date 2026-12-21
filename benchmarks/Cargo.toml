@@ -40,3 +40,7 @@ required-features = ["fft"]
 [[bin]]
 name = "cp-eigen-reference"
 path = "batched/reference.rs"
+
+[[bin]]
+name = "cp-median-trial"
+path = "median/trial.rs"

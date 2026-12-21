@@ -12,7 +12,30 @@ fn no_heap_in_constructor_or_kernel_loops() {
     let mut mask = [0; 24];
     let mut work = [0; 32];
     let mut filtered = [0.; 24];
+    let mut word_histogram = vec![0u16; 65536];
+    let mut byte_histogram = vec![0u8; 16384];
+    let mut byte_out = [0u8; 8];
     let before = count();
+    for r in 1..=3 {
+        filters::median_plane_into(
+            Shape::new([3, 2, 4]).unwrap(),
+            1,
+            &[&input[..8]; 3],
+            r,
+            &mut dst[..8],
+            &mut word_histogram,
+        )
+        .unwrap();
+        filters::median_plane_into(
+            Shape::new([3, 2, 4]).unwrap(),
+            1,
+            &[&[7u8; 8][..]; 3],
+            r,
+            &mut byte_out,
+            &mut byte_histogram,
+        )
+        .unwrap();
+    }
     let s = [3, 2, 4];
     let parts = std::array::from_fn::<_, 3, _>(|i| {
         ImageView::new(&input[i * 8..], [1, 2, 4])

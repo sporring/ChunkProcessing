@@ -1,5 +1,48 @@
 # StackProcessing handover — adopt ChunkProcessing numerical and memory defaults
 
+## Integer median on borrowed planes
+
+Rebuild the matching native and .NET libraries. The 3³ UInt8 and UInt16
+network is automatic with the existing minimum scratch. To enable the
+5³ and 7³ histograms, change just the scratch sizing in
+`src/Chunk/NativeKernels.fs` (`median` at StackProcessing `ebe272f4`).
+The example uses `allowHistogram` for the host budget decision.
+
+```fsharp
+let struct (first, count, minimum) = Native.MedianRequirementsFor(shape, z, r)
+let n =
+    if allowHistogram && typeof<'T> = typeof<byte> then
+        Native.MedianPreferredScratchLength<byte>(shape, r)
+    elif allowHistogram && typeof<'T> = typeof<uint16> then
+        Native.MedianPreferredScratchLength<uint16>(shape, r)
+    else minimum
+```
+
+The preferred count depends only on logical shape, radius and type. It can
+be planned once. Retain the current clipped interval, range check, independent
+pinned planes, descriptor workspace, `pool.Rent n`, typed `AsSpan(0,n)`,
+`Native.MedianPlaneInto` and return in `finally`. No cross-plane histogram
+or job synchronization is needed. The host can run any output order.
+
+| True 3D | Minimum samples | Preferred UInt8 samples | Preferred UInt16 samples |
+|---|---:|---:|---:|
+| 3³ | 27 | 27 | 27 |
+| 5³ | 125 | 16,384 | 32,768 |
+| 7³ | 343 | 16,384 | 65,536 |
+
+Budget actual rental capacity per concurrent worker. UInt16 preferred
+scratch takes 64 or 128 KiB for 5³ or 7³. UInt8 takes 16 KiB for both.
+**The active span is the opt-in.** Submitting a full oversized rental can
+now modify scratch past the minimum, up to the preferred length. Slice to
+the minimum for low-memory selection or to preserve that tail. Zero
+exterior, singleton handling and ranks are unchanged. Other types and
+radii keep the minimum and selection.
+
+The [F# probe](../bindings/dotnet/median.fsx) and [M1 measurements](../benchmarks/median/PRODUCTION.md)
+cover the binding. Repeat LMIP with fixed worker count and matching borders,
+including a full-range UInt16 scan. Record actual pool capacities, peak RSS
+and TIFF-to-TIFF times separately from the isolated kernel results.
+
 ## TIFF Deflate selection
 
 Keep the existing page and span API. For compressed reads evaluate
