@@ -155,3 +155,74 @@ fn fourth_order_extends_before_smoothing() {
         }
     }
 }
+
+#[test]
+fn float64_propagation_is_independent_of_plane_scratch() {
+    use Mode::*;
+    for width in [1, 7, 64, 65, 73, 128, 137] {
+        let shape = [5, 6, width];
+        let n = shape.iter().product();
+        let mut src = vec![0.1; n];
+        let mut out = vec![0f64; n];
+        let mut line = vec![0.; n];
+        let mut scratch = vec![456.; 12 * width + 1];
+        for (i, v) in src.iter_mut().enumerate() {
+            *v = match i % 173 {
+                0..=17 => -0.,
+                28 => f64::MAX,
+                29 => -f64::MAX,
+                46 => f64::NAN,
+                69 => f64::INFINITY,
+                72 => f64::NEG_INFINITY,
+                _ => ((i % 103) as f64 - 51.) / 7.,
+            };
+        }
+        for ordinary in [false, true] {
+            if ordinary {
+                for (i, v) in src.iter_mut().enumerate() {
+                    *v = ((i * 197 % 103) as f64 - 51.) / 7.;
+                }
+            }
+            for mode in [Reflect, Nearest, Mirror, Wrap, Constant] {
+                for sigma in [[0.8; 3], [0.001, 0.8, 0.001], [0., 0.8, 1.], [0.8, 0., 0.8]] {
+                    let p = Derivative {
+                        sigma,
+                        radius: Some([3, 4, 3]),
+                        orders: [0; 3],
+                        passes: if sigma[0] == 0. {
+                            [(1, mode), (2, Mirror), (0, Reflect)]
+                        } else {
+                            [(0, mode), (1, mode), (2, mode)]
+                        },
+                        cval: if ordinary { 7.25 } else { -0. },
+                    };
+                    gaussian_propagate_into(
+                        shape,
+                        &src,
+                        &mut line,
+                        &mut scratch[..width.max(6)],
+                        &p,
+                    )
+                    .unwrap();
+                    gaussian_propagate_into(shape, &src, &mut out, &mut scratch, &p).unwrap();
+                    for (&a, &b) in line.iter().zip(&out) {
+                        assert!(a.to_bits() == b.to_bits() || a.is_nan() && b.is_nan());
+                    }
+                }
+            }
+        }
+        assert_eq!(*scratch.last().unwrap(), 456.);
+        let p = Derivative {
+            sigma: [0.8; 3],
+            radius: None,
+            orders: [0; 3],
+            passes: [(0, Reflect), (1, Reflect), (2, Reflect)],
+            cval: 0.,
+        };
+        for constant in [0.1, -0., f64::MAX] {
+            src.fill(constant);
+            gaussian_propagate_into(shape, &src, &mut out, &mut scratch, &p).unwrap();
+            assert!(out.iter().all(|v| v.to_bits() == constant.to_bits()));
+        }
+    }
+}

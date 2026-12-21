@@ -64,7 +64,19 @@ Float64. When exceptional samples occur the shortcut also requires
 strictly positive weights (default radius or at most eight sigma).
 Otherwise use the explicit zero-weight and overflow checks. No
 image-sized validity mask. Float64 smoothing and rank
-propagation need no eligibility scan. Check classifications and zero
+propagation need no eligibility scan. For Float64 propagation the dense
+ZYX traversal (including any ordered subset of active axes) may process
+blocks of 64 neighboring X positions when plane scratch is available.
+Use three fixed Float64 arrays per block (1,536 bytes total), independent
+of volume size. Keep the line path for reordered axes or smaller scratch.
+Preserve the scalar computation at every location,
+including the exact finite constant and negative-zero rules. Never select
+a different rounding rule based on extrema elsewhere in the image.
+Check bit equality between plane and line scratch for all non-NaN
+values and classification for NaNs. Benchmark ordinary signed Float64,
+a single NaN and extreme values against the previous propagation path.
+Measure standard smoothing on ordinary data and time the bounds scan
+separately. Check classifications and zero
 signs across rectangular, sparse, dense, reordered and tail cases.
 Derivatives and Sobel retain finite, representable inputs and intermediates.
 Sampling requires finite coordinates, parameters, values and representable

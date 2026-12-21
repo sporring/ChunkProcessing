@@ -363,7 +363,9 @@ def gaussian_zyx_into(
     Notes
     -----
     Also exported as gaussian_into. Values are stored in the destination dtype
-    between separable passes.
+    between separable passes. Float64 propagation preserves finite constants
+    and local bounds without a preliminary scan. Standard smoothing can round
+    a finite constant by a few last bits.
     """
     return _native.gaussian_zyx_into(
         _library(),

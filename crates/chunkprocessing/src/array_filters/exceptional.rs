@@ -105,8 +105,85 @@ fn smooth(k: &[f64], get: impl Fn(i64) -> f64) -> f64 {
     sum.clamp(lo, hi)
 }
 
+// CPU tuning: resolve one pair of input spans for a block of neighboring
+// X positions. Keep the same FMA sequence, extrema and zero signs as smooth.
+// Only a nonfinite sum requires the scalar overflow recovery.
+#[inline]
+fn spans<'a, T: AnalysisSample + 'a>(
+    k: &[f64],
+    out: &mut [T],
+    fill: f64,
+    source: impl Fn(i64) -> Option<&'a [T]>,
+) {
+    const BLOCK: usize = 64;
+    let r = k.len() / 2;
+    let center = source(0).unwrap();
+    for (block, chunk) in out.chunks_mut(BLOCK).enumerate() {
+        let base = block * BLOCK;
+        let n = chunk.len();
+        let get = |d| source(d).map(|row| &row[base..base + n]);
+        let mut sums = [0.; BLOCK];
+        let mut lo = [0.; BLOCK];
+        let mut hi = [0.; BLOCK];
+        let center = &center[base..base + n];
+        for i in 0..n {
+            let v = center[i].into();
+            sums[i] = k[r] * v;
+            lo[i] = v;
+            hi[i] = v;
+        }
+        for (t, &w) in k[..r].iter().enumerate() {
+            if w == 0. {
+                continue;
+            }
+            let d = (r - t) as i64;
+            let (left, right) = (get(-d), get(d));
+            for i in 0..n {
+                let a = left.map_or(fill, |s| s[i].into());
+                let b = right.map_or(fill, |s| s[i].into());
+                lo[i] = lo[i].min(a).min(b);
+                hi[i] = hi[i].max(a).max(b);
+                sums[i] = w.mul_add(a + b, sums[i]);
+            }
+        }
+        let mut recover = false;
+        for (i, dst) in chunk.iter_mut().enumerate() {
+            let v = sums[i];
+            recover |= !v.is_finite();
+            let v = if v < lo[i] { lo[i] } else { v };
+            *dst = T::truncate(if v > hi[i] { hi[i] } else { v });
+        }
+        if recover {
+            for (i, dst) in chunk.iter_mut().enumerate() {
+                if !sums[i].is_finite() {
+                    *dst = T::truncate(smooth(k, |d| get(d).map_or(fill, |s| s[i].into())));
+                }
+            }
+        }
+    }
+}
+
+fn row<T: AnalysisSample>(k: &[f64], mode: super::Mode, fill: f64, line: &[T], out: &mut [T]) {
+    let n = out.len();
+    let r = k.len() / 2;
+    let left = r.min(n);
+    let right = n.saturating_sub(r).max(left);
+    for x in (0..left).chain(right..n) {
+        out[x] = T::truncate(smooth(k, |d| {
+            mode.shift(x, d, n).map_or(fill, |q| line[q].into())
+        }));
+    }
+    if left < right {
+        spans(k, &mut out[left..right], fill, |d| {
+            Some(&line[(r as i64 + d) as usize..])
+        });
+    }
+}
+
 /// Positive-weight smoothing with NaN propagation and no whole-image scan.
 /// Supply one typed line long enough for every pass after the first.
+/// For active axes in ZYX order, one YX plane per intermediate pass
+/// enables block processing with the same numerical rules.
 pub fn gaussian_propagate_into<T: AnalysisSample>(
     shape: [usize; 3],
     src: &[T],
@@ -142,6 +219,33 @@ pub fn gaussian_propagate_into<T: AnalysisSample>(
     if plan.is_identity() {
         dst.copy_from_slice(src);
         return Ok(());
+    }
+    if active.clone().map(|(axis, _)| axis).is_sorted() {
+        let needed = plan.workspace_len(crate::Shape::new(shape.map(|n| n as u64))?)?;
+        if let Some(planes) = work.get_mut(..needed) {
+            // Omitted axes may appear last, e.g. YX on a 2D array.
+            let mut modes = [super::Mode::Reflect; 3];
+            for (axis, mode) in p.passes {
+                modes[axis] = mode;
+            }
+            let columns = |axis: usize, src: &[T], pos: usize, out: &mut [T]| {
+                let stride = out.len();
+                let mode = modes[axis];
+                spans(&plan.weights[axis], out, p.cval, |d| {
+                    mode.shift(pos, d, shape[axis]).map(|q| &src[q * stride..])
+                });
+            };
+            super::smoothing::plane_passes(
+                shape,
+                src,
+                dst,
+                planes,
+                &plan,
+                columns,
+                |k, line, out| row(k, modes[2], p.cval, line, out),
+            );
+            return Ok(());
+        }
     }
     for (pass, (axis, mode)) in active.enumerate() {
         let len = shape[axis];

@@ -112,9 +112,6 @@ fn gaussian_passes<T: Scalar>(
     let work = work
         .get_mut(..plan.workspace_len(Shape::new(dims)?)?)
         .ok_or(ImageError::Workspace)?;
-    let w = shape[2];
-    let area = shape[1] * shape[2];
-    let [z, y, x] = &plan.weights;
     let column = |axis: usize, src: &[T], pos: usize, out: &mut [T]| {
         let k = &plan.weights[axis];
         if derivative == Some(axis) {
@@ -123,6 +120,31 @@ fn gaussian_passes<T: Scalar>(
             columns(k, mode, cval, src, pos, out);
         }
     };
+    let row = |x: &[f64], line: &[T], out: &mut [T]| {
+        if derivative == Some(2) {
+            odd_x(&x[..x.len() / 2], mode, line, out);
+        } else {
+            smooth_x(x, mode, cval, line, out);
+        }
+    };
+    plane_passes(shape, src, dst, work, plan, column, row);
+    Ok(())
+}
+
+// The caller has checked the dense image lengths and reserved one plane
+// per intermediate pass. Keep order and scratch reuse common to both policies.
+pub(super) fn plane_passes<T: Scalar>(
+    shape: [usize; 3],
+    src: &[T],
+    dst: &mut [T],
+    work: &mut [T],
+    plan: &Gaussian,
+    column: impl Fn(usize, &[T], usize, &mut [T]),
+    row_pass: impl Fn(&[f64], &[T], &mut [T]),
+) {
+    let w = shape[2];
+    let area = shape[1] * shape[2];
+    let [z, y, x] = &plan.weights;
     for (p, out) in dst.chunks_exact_mut(area).enumerate() {
         let mut plane = &src[p * area..(p + 1) * area];
         let mut scratch = &mut *work;
@@ -150,17 +172,12 @@ fn gaussian_passes<T: Scalar>(
         }
         if !x.is_empty() {
             for (line, row) in plane.chunks_exact(w).zip(out.chunks_exact_mut(w)) {
-                if derivative == Some(2) {
-                    odd_x(&x[..x.len() / 2], mode, line, row);
-                } else {
-                    smooth_x(x, mode, cval, line, row);
-                }
+                row_pass(x, line, row);
             }
         } else {
             out.copy_from_slice(plane);
         }
     }
-    Ok(())
 }
 
 // CPU numerics: center then symmetric pairs, farthest first. Typed store per pass.

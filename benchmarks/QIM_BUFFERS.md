@@ -50,3 +50,47 @@ Set `CHUNKPROCESSING_LIB` to the resulting shared library. Optionally set
 `CP_BASELINE` to a saved release binary from `a555dd2`. With
 `PYTHONPATH=bindings/python` run `python -B benchmarks/qim_buffers.py`.
 No neighboring checkout or SciPy installation is required.
+
+## Float64 Gaussian dispatch
+
+On the same M1, a 64 × 96 × 128 Float64 volume with signed normal samples
+uses three separable passes in ZYX order, sigma 1, radius 4, reflected
+edges. These are single-worker Python adapter calls with an existing
+destination. The SciPy row measures `ndimage.gaussian_filter` directly
+(SciPy 1.18.1). No qim3d pipeline was timed.
+
+Median milliseconds after a first call and one warm-up, seven timed calls.
+The [CSV](results/m1-gaussian-policy.csv) includes those initial calls
+and throughput. A dash means the case was omitted.
+
+| Path | Ordinary finite | One NaN | Adjacent ±Float64 max blocks |
+| --- | ---: | ---: | ---: |
+| SciPy | 14.231 | — | — |
+| Bounds scan alone | 0.559 | — | — |
+| Standard | 4.257 | — | — |
+| Propagate at `ee442cf` | 59.382 | 60.407 | 60.870 |
+| Propagate with plane scratch | 13.414 | 13.861 | 14.032 |
+| Bounds scan and dispatch | 4.809 | 14.257 | 14.280 |
+
+Both ChunkProcessing builds received the same two reusable planes
+(196,608 bytes). The new traversal shares tap lookups across X positions
+and uses three fixed arrays totaling 1,536 bytes. Only lanes with a
+nonfinite sum need scalar recovery. Coefficient allocation is unchanged.
+The line implementation remains available for smaller scratch and
+reordered passes. The driver checks all finite results against independent
+NumPy weighted sums with absolute and relative tolerances of 1e-12.
+For propagation it also compares every non-NaN bit and every NaN position
+against the line implementation on all three inputs.
+
+For applications accepting ordinary finite rounding, the measured dispatch
+uses `float_bounds` once. It selects propagation for nonfinite values,
+negative zero or a magnitude above a quarter of Float64 max. With constant
+boundaries also check the finite exterior value for negative zero and
+overflow risk. This is a host policy. Standard smoothing can round a
+constant 0.1 to 0.10000000000000005 at sigma 0.8. For exact local bounds
+and constants use Float64 propagation directly without a scan.
+
+To reproduce, build the release library as above. Point `CP_BASELINE`
+at a saved `ee442cf` library or unset it to omit the previous build.
+Run `PYTHONPATH=bindings/python python -B benchmarks/gaussian_policy.py --scipy`.
+Omit `--scipy` for a NumPy-only reference.
