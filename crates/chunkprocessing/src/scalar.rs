@@ -66,3 +66,37 @@ macro_rules! floating {
 }
 floating!(f32, u32);
 floating!(f64, u64);
+
+/// Reuse the exclusive output as inter-pass storage. For integer ranks
+/// preserve the exact bits until the final axis, including UInt32 to f32.
+pub trait RankStorage<T>: Copy {
+    fn save(v: T) -> Self;
+    fn load(self) -> T;
+    fn finish(v: T) -> Self;
+}
+impl<T: Scalar> RankStorage<T> for T {
+    fn save(v: T) -> Self {
+        v.selected()
+    }
+    fn load(self) -> T {
+        self
+    }
+    fn finish(v: T) -> Self {
+        v.selected()
+    }
+}
+macro_rules! floating_ranks {
+    ($($t:ty),*) => {$(
+        impl RankStorage<$t> for f32 {
+            fn save(v:$t)->Self { Self::from_bits(v as u32) }
+            fn load(self)->$t { self.to_bits() as $t }
+            fn finish(v:$t)->Self { v as Self }
+        }
+        impl RankStorage<$t> for f64 {
+            fn save(v:$t)->Self { v as Self }
+            fn load(self)->$t { self as $t }
+            fn finish(v:$t)->Self { v as Self }
+        }
+    )*};
+}
+floating_ranks!(u8, i8, u16, i16, u32, i32);

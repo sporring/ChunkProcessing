@@ -1,5 +1,7 @@
 # Python whole-array interface
 
+[Array revision 2](operations/array-round-two.md) extends the original subset below with mixed-output filters, widened Sobel, per-axis extrema, integer splines and YX measurements.
+
 The `chunkprocessing` module takes one NumPy array per image. It has no list of owners, plane index, halo, output origin, scheduling or library handle argument. A whole array with a singleton dimension is still one image. The private `_native.py` module takes an explicit library handle for qim3d development. It also accepts whole images only.
 
 The module loads the matching Rust shared library from `CHUNKPROCESSING_LIB` once. Use its private C calling convention directly via ctypes. One synchronous native computation per operation, with the GIL released and strong array references alive. The caller prevents resizing, concurrent mutation and aliasing during the call. Rust retains no pointers and starts no threads. No compiled Python or C shim is required.

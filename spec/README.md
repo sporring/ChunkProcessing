@@ -10,6 +10,7 @@ A specification defines what to preserve. A reference driver records what a part
 
 | Operation | Scope | Upstream evidence | Implementation | Next check |
 |---|---|---|---|---|
+| [Array revision 2](operations/array-round-two.md) | Mixed-output filters, per-axis extrema, wide Sobel and YX measurements | qim3d d2d9cc0 | [Independent checks including integer splines](../bindings/python/test_array_round_two.py) | [Release measurements and consumer handover](../benchmarks/ARRAY_ROUND_TWO.md) |
 | [Wide integer morphology](operations/wide-morphology.md) | Six non-flat operations on YX and ZYX | [Independent Python integer calculations](../bindings/python/test_wide_morphology.py) | Explicit wide arithmetic | Consumer adoption and [measurements](../benchmarks/WIDE_MORPHOLOGY.md) on target hosts |
 | [Sampling and filter extensions](operations/qim3d-extensions.md) | Whole YX and ZYX images | qim3d 55068cb and SciPy 1.18.1 | [Adapter checks](../bindings/python/test_extensions.py) | [Verify dispatch limits](../benchmarks/QIM3D_EXTENSIONS.md) on target hosts |
 | [Threshold](operations/threshold.md) | UInt16 input, integral threshold in range, slices and windows | F# chunk kernel and qim3d 1.7.0 | Rust and private adapters | Test installed builds |
@@ -43,6 +44,7 @@ The [CPU operation interfaces](operations/cpu-extension.md) record the implement
 | Family | Scope | Constraint that affects dispatch |
 |---|---|---|
 | [Intensity](operations/intensity.md) | Arithmetic, masks, conversion, generators and noise | Scalar order, byte semantics, RNG state |
+| [Hessian, LoG and DoG](operations/keypoints.md#hessian-log-and-dog) | Float32 plane stencils, scores and stateless scale selection | Host rolling schedule and precision review |
 | [Harris and Förstner](operations/keypoints.md) | Float32 plane composition, responses and strict maxima | Physical XY replication and Z support |
 | [Filters](operations/filters.md) | Box, derivatives, Sobel, tensors, median and compound morphology | Pass order, signs, borders and support |
 | [Reductions](operations/reductions.md) | Histograms, thresholds, equalization, statistics, projection, PCA and bias | Replay, ordered counts and precision |

@@ -131,6 +131,13 @@ public static unsafe partial class Native
         }
     }
 
+    private static int StencilOp(int op, PlaneBoundary boundary) => boundary switch
+    {
+        PlaneBoundary.Zero => op,
+        PlaneBoundary.Replicate => op + 3,
+        _ => throw new ArgumentOutOfRangeException(nameof(boundary))
+    };
+
     public static void GradientPlaneInto(Shape3 shape, ulong z, ReadOnlySpan<Plane> smoothed,
         Span<float> dx, Span<float> dy, Span<float> dz)
         => GradientPlaneInto(shape, z, smoothed, PlaneBoundary.Zero, dx, dy, dz);
@@ -138,23 +145,21 @@ public static unsafe partial class Native
     public static void GradientPlaneInto(Shape3 shape, ulong z, ReadOnlySpan<Plane> smoothed,
         PlaneBoundary boundary, Span<float> dx, Span<float> dy, Span<float> dz)
     {
-        int op = boundary switch
-        {
-            PlaneBoundary.Zero => 1,
-            PlaneBoundary.Replicate => 4,
-            _ => throw new ArgumentOutOfRangeException(nameof(boundary))
-        };
         fixed (float* x = dx, y = dy, v = dz)
         {
             PlaneDescriptor* outputs = stackalloc PlaneDescriptor[] {
                 Target(x, dx.Length, z), Target(y, dy.Length, z), Target(v, dz.Length, z)
             };
-            Stencil(shape, z, op, smoothed, outputs, 3);
+            Stencil(shape, z, StencilOp(1, boundary), smoothed, outputs, 3);
         }
     }
 
     public static void HessianPlaneInto(Shape3 shape, ulong z, ReadOnlySpan<Plane> smoothed,
         Span<float> xx, Span<float> xy, Span<float> xz, Span<float> yy, Span<float> yz, Span<float> zz)
+        => HessianPlaneInto(shape, z, smoothed, PlaneBoundary.Zero, xx, xy, xz, yy, yz, zz);
+
+    public static void HessianPlaneInto(Shape3 shape, ulong z, ReadOnlySpan<Plane> smoothed,
+        PlaneBoundary boundary, Span<float> xx, Span<float> xy, Span<float> xz, Span<float> yy, Span<float> yz, Span<float> zz)
     {
         fixed (float* a = xx, b = xy, c = xz, d = yy, e = yz, f = zz)
         {
@@ -162,16 +167,20 @@ public static unsafe partial class Native
                 Target(a, xx.Length, z), Target(b, xy.Length, z), Target(c, xz.Length, z),
                 Target(d, yy.Length, z), Target(e, yz.Length, z), Target(f, zz.Length, z)
             };
-            Stencil(shape, z, 2, smoothed, outputs, 6);
+            Stencil(shape, z, StencilOp(2, boundary), smoothed, outputs, 6);
         }
     }
 
     public static void LaplacianPlaneInto(Shape3 shape, ulong z, ReadOnlySpan<Plane> smoothed, Span<float> dst)
+        => LaplacianPlaneInto(shape, z, smoothed, PlaneBoundary.Zero, dst);
+
+    public static void LaplacianPlaneInto(Shape3 shape, ulong z, ReadOnlySpan<Plane> smoothed,
+        PlaneBoundary boundary, Span<float> dst)
     {
         fixed (float* p = dst)
         {
             var output = Target(p, dst.Length, z);
-            Stencil(shape, z, 3, smoothed, &output, 1);
+            Stencil(shape, z, StencilOp(3, boundary), smoothed, &output, 1);
         }
     }
 }

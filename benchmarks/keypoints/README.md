@@ -97,3 +97,38 @@ an expanded determinant against the plane pipeline on constant, corner
 and patterned images with both boundaries. It checks every tensor, score,
 peak and source plane across independent windows of stride 1, 3 and 7,
 including a one-plane tail. These tests run without timing in CI.
+
+## Scale detectors
+
+[ScaleChecks.cs](ScaleChecks.cs) runs from the same project.
+Use `--verify` for direct Gaussian sums on bright and dark impulses,
+LoG scores, differences at normal and nearly coincident scales, and
+threshold crossings on the stored Float32 values. Run without arguments
+with tiering disabled for timings. Base `b5e344f` with local changes,
+same Apple M1 environment above. One worker, 96×128 independent Float32
+planes, Random(42), σ=1.5 for scores. Each row warms once after verification
+then measures 31 calls. Allocation is the managed thread counter across
+the 31 calls. Source creation, planning, blur, DoG subtraction, scheduling,
+pin handle infrastructure outside the GC counter and point creation are
+outside these measurements.
+
+| Operation | Warm µs | Median µs | Managed bytes |
+|---|---:|---:|---:|
+| Hessian stencil, replicated XY | 631.20 | 23.10 | 0 |
+| Blob score | 577.90 | 10.30 | 0 |
+| Tube score | 894.00 | 842.10 | 0 |
+| Sheet score | 854.70 | 856.50 | 0 |
+| Laplacian, Abs, Multiply | 706.40 | 9.60 | 0 |
+| DoG selection on nine supplied planes | 497.00 | 228.70 | 0 |
+
+LoG keeps two reusable planes. The three calls together cost under
+10 µs here. Keep this composition until host measurements justify a
+fused call. Blob uses a determinant. Tube and Sheet use a centered
+cubic with Jacobi rotations for difficult spectra. A preliminary
+rotation-only version took about 3.94 ms per score plane on the same
+input. Timing depends on the spectrum. In a separate comparison against
+NumPy 2.5.5 on 10,000 random symmetric Float32 matrices (six standard
+normal rows, seed 42, σ=1), maximum absolute score differences were
+1.70e−6, 1.04e−7 and 1.88e−7 respectively. The Rust suite uses independent
+known spectra. See [host checks](../../docs/STACKPROCESSING_HANDOVER.md#hessian-log-and-dog)
+before changing the consumer precision.

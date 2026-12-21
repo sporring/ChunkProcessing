@@ -61,16 +61,23 @@ fn pixel<const N: usize>(
     dst[5][i] = zz;
 }
 
-/// XY replication leaves the supplied Z interval and its values unchanged.
-pub fn gradient_plane_with_boundary_into(
-    shape: [usize; 3],
-    z: usize,
-    planes: &[&[f32]],
-    boundary: PlaneBoundary,
-    dst: [&mut [f32]; 3],
-) -> Result<()> {
-    compute(shape, z, planes, boundary, dst)
+macro_rules! bounded {
+    ($name:ident,$n:literal) => {
+        /// XY replication leaves supplied Z neighbors unchanged.
+        pub fn $name(
+            shape: [usize; 3],
+            z: usize,
+            planes: &[&[f32]],
+            boundary: PlaneBoundary,
+            dst: [&mut [f32]; $n],
+        ) -> Result<()> {
+            compute(shape, z, planes, boundary, dst)
+        }
+    };
 }
+bounded!(gradient_plane_with_boundary_into, 3);
+bounded!(hessian_plane_with_boundary_into, 6);
+bounded!(laplacian_plane_with_boundary_into, 1);
 
 fn compute<const N: usize>(
     [d, h, w]: [usize; 3],
@@ -96,15 +103,20 @@ fn compute<const N: usize>(
         let edge = |x: usize, dst: &mut [&mut [f32]; N]| {
             pixel(
                 |dz, dy, dx| {
-                    let j = y.wrapping_add_signed(dy);
-                    let i = x.wrapping_add_signed(dx);
-                    if j >= h || i >= w {
-                        return match boundary {
-                            PlaneBoundary::Zero => 0.,
-                            // The gradient stencil moves along just one axis.
-                            PlaneBoundary::Replicate => planes[center][start + x],
-                        };
-                    }
+                    // Resolve each coordinate independently for mixed XY/XZ/YZ.
+                    let (i, j) = match boundary {
+                        PlaneBoundary::Replicate => (
+                            x.saturating_add_signed(dx).min(w - 1),
+                            y.saturating_add_signed(dy).min(h - 1),
+                        ),
+                        PlaneBoundary::Zero => {
+                            let (i, j) = (x.wrapping_add_signed(dx), y.wrapping_add_signed(dy));
+                            if i >= w || j >= h {
+                                return 0.;
+                            }
+                            (i, j)
+                        }
+                    };
                     planes
                         .get(center.wrapping_add_signed(dz))
                         .map_or(0., |p| p[j * w + i])

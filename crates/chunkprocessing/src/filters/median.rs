@@ -36,6 +36,32 @@ impl MedianSample for f64 {
     }
 }
 
+/// Convert the selected vote only. Identity preserves mask canonicalization.
+pub trait MedianOutput<T>: Sized {
+    fn store(v: T) -> Self;
+    fn identity(src: &[T], dst: &mut [Self]);
+}
+impl<T: MedianSample> MedianOutput<T> for T {
+    fn store(v: T) -> Self {
+        v
+    }
+    fn identity(src: &[T], dst: &mut [Self]) {
+        T::copy_identity(src, dst)
+    }
+}
+macro_rules! float_output {
+    ($out:ty,$($t:ty),*) => {$(
+        impl MedianOutput<$t> for $out {
+            fn store(v:$t)->Self {v as Self}
+            fn identity(src:&[$t],dst:&mut[Self]) {
+                for (d,&v) in dst.iter_mut().zip(src) {*d=v as Self;}
+            }
+        }
+    )*};
+}
+float_output!(f32, u8, i8, u16, i16, u32, i32);
+float_output!(f64, u8, i8, u16, i16, u32, i32);
+
 /// Conservative cube size when the logical domain is unknown.
 pub fn median_scratch_len(radius: usize) -> Result<usize> {
     radius
@@ -76,6 +102,16 @@ pub fn median_with_boundary_into<T: MedianSample>(
     radius: usize,
     boundary: Boundary,
     dst: ImageViewMut<T, 3>,
+    scratch: &mut [T],
+) -> Result<()> {
+    median_output_into(src, radius, boundary, dst, scratch)
+}
+
+pub fn median_output_into<T: MedianSample, U: MedianOutput<T>>(
+    src: Window<T, 3>,
+    radius: usize,
+    boundary: Boundary,
+    dst: ImageViewMut<U, 3>,
     scratch: &mut [T],
 ) -> Result<()> {
     let n = median_scratch_len_for(src.shape(), radius)?;
@@ -141,13 +177,13 @@ pub fn median_plane_into<T: MedianSample>(
     Ok(())
 }
 
-fn median_rows<'a, T: MedianSample + 'a>(
+fn median_rows<'a, T: MedianSample + 'a, U: MedianOutput<T>>(
     shape: Shape<3>,
     support: crate::Region<3>,
     radii: [u64; 3],
     boundary: Boundary,
     row_at: impl Fn([u64; 3]) -> &'a [T],
-    mut dst: ImageViewMut<T, 3>,
+    mut dst: ImageViewMut<U, 3>,
     buf: &mut [T],
 ) {
     let n = buf.len();
@@ -176,7 +212,7 @@ fn median_rows<'a, T: MedianSample + 'a>(
             if used == count {
                 let rows = &rows[..count];
                 if n == 1 {
-                    T::copy_identity(&rows[0][..out.len()], out);
+                    U::identity(&rows[0][..out.len()], out);
                     continue;
                 }
                 for (j, pixel) in out.iter_mut().enumerate() {
@@ -186,7 +222,7 @@ fn median_rows<'a, T: MedianSample + 'a>(
                     let start = (first - left) as usize;
                     let len = (end - first) as usize;
                     if boundary == Boundary::Reflect && len * count != n {
-                        *pixel = reflected(shape, &row_at, [z, y, center], radii, buf);
+                        *pixel = U::store(reflected(shape, &row_at, [z, y, center], radii, buf));
                         continue;
                     }
                     // Keep the small common row copies visible to the compiler.
@@ -196,7 +232,7 @@ fn median_rows<'a, T: MedianSample + 'a>(
                         7 => copy_rows(rows, start, 7, buf),
                         _ => copy_rows(rows, start, len, buf),
                     }
-                    *pixel = T::select_middle(buf);
+                    *pixel = U::store(T::select_middle(buf));
                 }
                 continue;
             }
@@ -208,7 +244,7 @@ fn median_rows<'a, T: MedianSample + 'a>(
             let first = center.saturating_sub(rx);
             let end = (center + 1).saturating_add(rx).min(width);
             if boundary == Boundary::Reflect && (end - first) as usize * count != n {
-                *pixel = reflected(shape, &row_at, [z, y, center], radii, buf);
+                *pixel = U::store(reflected(shape, &row_at, [z, y, center], radii, buf));
                 continue;
             }
             let mut used = 0;
@@ -225,7 +261,7 @@ fn median_rows<'a, T: MedianSample + 'a>(
                 }
             }
             buf[used..].fill(T::default());
-            *pixel = T::select_middle(buf);
+            *pixel = U::store(T::select_middle(buf));
         }
     }
 }

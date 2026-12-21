@@ -1,5 +1,7 @@
 # Dense derivative and rectangle kernels
 
+[Array revision 2](array-round-two.md) extends the original subset below with mixed-output filters, widened Sobel, per-axis extrema, integer splines and YX measurements.
+
 Target the filter handover in qim3d af59c52 with local edits. No changes
 to StackProcessing's XYZ, line morphology, zero exterior, sign or .NET ABI.
 Apply the [whole-array borrow rules](array-filters.md) including disjoint

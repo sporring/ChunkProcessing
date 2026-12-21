@@ -1,5 +1,7 @@
 # Scalar image types
 
+[Array revision 2](operations/array-round-two.md) extends the original subset below with mixed-output filters, widened Sobel, per-axis extrema, integer splines and YX measurements.
+
 Use this checklist for each scalar operation. State which combinations of source, result, coefficients and scratch are supported in each interface. Give a numerical or performance reason for each exclusion. This first set applies to the seven dense operations below. For fixed and axis convolution see the [six plane types and their numerical contract](numerics.md). Slab, affine and specialized pointwise contracts remain independent.
 
 | Rust and C suffix | NumPy | .NET |

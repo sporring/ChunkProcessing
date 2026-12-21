@@ -94,6 +94,45 @@ def array_filters(t):
         )
 
 
+def integer_extensions(t, rust, header, managed):
+    """Integer source profiles for the matched Python adapter."""
+    if t not in ("u8", "i8", "u16", "i16", "u32", "i32"):
+        return
+    params = dict(array_filters(t))
+    name = f"cp_v1_sobel_wide_volume_{t}"
+    result = params["sobel"][-1][1]
+    rust.append(f"sobel!({name}, {t}, {result}, sobel_wide_into);")
+    declare(t, "sobel_wide", name, None, params["sobel"], header, managed)
+    for u in ("f32", "f64"):
+        name = f"cp_v1_extrema_volume_{t}_{u}"
+        rust.append(f"mixed_extrema!({name}, {t}, {u});")
+        args = [("shape", "shape"), ("read", t, "src"), ("value","u8","minimum"),
+                ("write", u, "dst")]
+        declare(t, "extrema", name, None, args, header, managed)
+        name = f"cp_v1_median_volume_{t}_{u}"
+        rust.append(f"median!({name}, {t}, {u});")
+        args = [("shape", "shape"), ("read", t, "src"), ("value", "u32", "radius"),
+                ("value", "u8", "reflect"), ("write", u, "dst"), ("write", t, "scratch")]
+        declare(t, "median", name, None, args, header, managed)
+        for op in ("rectangle", "neighborhood"):
+            name = f"cp_v1_{op}_volume_{t}_{u}"
+            ordered = str(op == "rectangle").lower()
+            rust.append(f"neighborhood!({name}, {t}, {ordered}, {u}, rank_into);")
+            args = params[op][:-2] + [("write", u, "dst"), ("write", t, "scratch")]
+            declare(t, op, name, None, args, header, managed)
+        image = [("shape", "shape"), ("read", t, "src"), ("triple", "f64", "sigma"),
+                 ("optional", "u64", "radius")]
+        rest = [("triple", "u8", "axes"), ("triple", "u8", "modes"), ("value", "f64", "cval"),
+                ("write", u, "dst"), ("write", u, "scratch")]
+        name = f"cp_v1_derivative_volume_{t}_{u}"
+        rust.append(f"derivative!({name}, {t}, {u});")
+        declare(t, "derivative", name, None, image + [("triple", "u8", "orders")] + rest, header, managed)
+        if t not in ("u8", "u16"):
+            name = f"cp_v1_gaussian_lines_{t}_{u}"
+            rust.append(f"ordered_gaussian!({name}, {t}, {u});")
+            declare(t, "gaussian_lines", name, None, image + rest, header, managed)
+
+
 def plane_operations(t):
     src = ("read", t, "src")
     dst = ("write", t, "dst")
@@ -223,6 +262,7 @@ public static unsafe partial class Native
             else:
                 rust.append(f"{op}!({name}, {ty});")
             declare(t, op, name, None, params, header, managed)
+        integer_extensions(t, rust, header, managed)
         for op, method, params in operations(t):
             name = f"cp_v1_{op}_volume_{t}"
             if op == "threshold":

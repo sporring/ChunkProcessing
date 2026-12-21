@@ -1161,3 +1161,64 @@ fn response_validates_every_span_before_writing() {
     assert_eq!(call([p; 6], 4, 0, out.wrapping_add(1)), OK);
     assert_eq!(dst, [77., 0., 0., 0., 0., 77.]);
 }
+
+#[test]
+fn scale_extrema_reject_bad_descriptors_and_overlap_atomically() {
+    let source = [1f32; 9];
+    let mut planes: [Plane; 9] = std::array::from_fn(|i| Plane {
+        data: source.as_ptr(),
+        len: 9,
+        z: 8 + (i % 3) as u64,
+    });
+    let mut indices = [-1i32; 3];
+    let mut count = 77u64;
+    let call = |p, n, mask, dst, cap, count| unsafe {
+        cp_v1_strict_scale_extrema_plane_f32(3, 3, p, n, mask, 0., dst, cap, count)
+    };
+    let dst = indices.as_mut_ptr();
+    for (n, mask) in [(6, 0), (6, 3), (8, 3), (9, 2), (9, 4)] {
+        assert_eq!(call(planes.as_ptr(), n, mask, dst, 3, &mut count), INVALID);
+    }
+    assert_eq!(call(planes.as_ptr(), 9, 3, dst, 0, &mut count), INVALID);
+    assert_eq!(
+        call(
+            planes.as_ptr(),
+            9,
+            3,
+            (&raw mut count).cast(),
+            1,
+            &mut count
+        ),
+        OVERLAP
+    );
+    assert_eq!(
+        call(
+            planes.as_ptr(),
+            9,
+            3,
+            planes.as_ptr().cast_mut().cast(),
+            1,
+            &mut count
+        ),
+        OVERLAP
+    );
+    planes[8].len = 8;
+    assert_eq!(call(planes.as_ptr(), 9, 3, dst, 3, &mut count), INVALID);
+    planes[8].len = 9;
+    assert_eq!(
+        call(
+            planes.as_ptr(),
+            9,
+            3,
+            source.as_ptr().cast_mut().cast(),
+            1,
+            &mut count
+        ),
+        OVERLAP
+    );
+    assert_eq!(count, 77);
+    assert_eq!(indices, [-1; 3]);
+    assert_eq!(call(planes.as_ptr(), 9, 3, dst, 3, &mut count), OK);
+    assert_eq!(count, 0);
+    assert_eq!(indices, [-1; 3]);
+}

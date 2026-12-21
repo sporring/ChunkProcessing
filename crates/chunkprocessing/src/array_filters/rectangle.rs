@@ -33,6 +33,54 @@ impl<T: GreySample> Rectangle<T> {
         dst: &mut [T],
         work: &mut [T],
     ) -> Result<()> {
+        let passes = [2, 1, 0].map(|a| (a, self.mode));
+        self.run(shape, src, dst, work, passes)?;
+        if matches!(self.operation, WhiteTophat | BlackTophat) {
+            for (v, &s) in dst.iter_mut().zip(src) {
+                *v = if self.operation == WhiteTophat {
+                    s.difference(*v)
+                } else {
+                    v.difference(s)
+                };
+            }
+        }
+        Ok(())
+    }
+
+    pub fn rank_into<U: RankStorage<T>>(
+        &self,
+        shape: [usize; 3],
+        src: &[T],
+        dst: &mut [U],
+        work: &mut [T],
+    ) -> Result<()> {
+        self.apply_ordered_into(shape, src, dst, work, [2, 1, 0].map(|a| (a, self.mode)))
+    }
+
+    pub fn apply_ordered_into<U: RankStorage<T>>(
+        &self,
+        shape: [usize; 3],
+        src: &[T],
+        dst: &mut [U],
+        work: &mut [T],
+        passes: [(usize, Mode); 3],
+    ) -> Result<()> {
+        let mut axes = passes.map(|p| p.0);
+        axes.sort_unstable();
+        if axes != [0, 1, 2] || !matches!(self.operation, Minimum | Maximum) {
+            return Err(ImageError::Kernel);
+        }
+        self.run(shape, src, dst, work, passes)
+    }
+
+    fn run<U: RankStorage<T>>(
+        &self,
+        shape: [usize; 3],
+        src: &[T],
+        dst: &mut [U],
+        work: &mut [T],
+        passes: [(usize, Mode); 3],
+    ) -> Result<()> {
         let n = elements(shape)?;
         if src.len() != n || dst.len() != n {
             return Err(ImageError::Buffer);
@@ -47,7 +95,8 @@ impl<T: GreySample> Rectangle<T> {
         };
         let mut first = true;
         for &op in stages {
-            for axis in (0..3).rev() {
+            let last = passes.iter().rposition(|&(a, _)| self.size[a] > 1);
+            for (pass, (axis, mode)) in passes.into_iter().enumerate() {
                 let k = self.size[axis];
                 if k == 1 {
                     continue;
@@ -60,7 +109,7 @@ impl<T: GreySample> Rectangle<T> {
                 let len = shape[axis];
                 // At least one whole period contains every sample. Repeats
                 // have no effect on extrema. Bound even billion-tap requests.
-                let period = match self.mode {
+                let period = match mode {
                     Mode::Wrap => len,
                     Mode::Reflect => 2 * len,
                     Mode::Mirror => 2 * (len - 1).max(1),
@@ -69,7 +118,7 @@ impl<T: GreySample> Rectangle<T> {
                 if k >= period {
                     left = 0;
                     right = period - 1;
-                } else if matches!(self.mode, Mode::Nearest | Mode::Constant) {
+                } else if matches!(mode, Mode::Nearest | Mode::Constant) {
                     left = left.min(len);
                     right = right.min(len);
                 }
@@ -79,20 +128,30 @@ impl<T: GreySample> Rectangle<T> {
                     for i in base..base + stride {
                         // Only the first pass reads the source. Following
                         // passes consume the destination a line at a time.
-                        let data = if first { src } else { &*dst };
-                        let read = |j| data[i + j * stride];
+                        let read = |j: usize| {
+                            if first {
+                                src[i + j * stride]
+                            } else {
+                                dst[i + j * stride].load()
+                            }
+                        };
                         for (j, v) in line[left..left + len].iter_mut().enumerate() {
                             *v = read(j);
                         }
-                        let border =
-                            |offset| self.mode.shift(0, offset, len).map_or(self.cval, read);
+                        let border = |offset| mode.shift(0, offset, len).map_or(self.cval, read);
                         for (j, v) in line[..left].iter_mut().enumerate() {
                             *v = border(j as i64 - left as i64);
                         }
                         for (j, v) in line[left + len..].iter_mut().enumerate() {
                             *v = border((j + len) as i64);
                         }
-                        let put = |j: usize, v: T| dst[i + j * stride] = v.selected();
+                        let put = |j: usize, v: T| {
+                            dst[i + j * stride] = if Some(pass) == last {
+                                U::finish(v)
+                            } else {
+                                U::save(v)
+                            }
+                        };
                         if op == Minimum {
                             sliding(line, tail, left + right + 1, T::min_sample, put);
                         } else {
@@ -104,15 +163,8 @@ impl<T: GreySample> Rectangle<T> {
             }
         }
         if first {
-            T::copy_identity(src, dst);
-        }
-        if matches!(self.operation, WhiteTophat | BlackTophat) {
             for (v, &s) in dst.iter_mut().zip(src) {
-                *v = if self.operation == WhiteTophat {
-                    s.difference(*v)
-                } else {
-                    v.difference(s)
-                };
+                *v = U::finish(s);
             }
         }
         Ok(())

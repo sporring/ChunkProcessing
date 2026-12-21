@@ -465,9 +465,9 @@ fn reflect_columns<'a, T: Pixel + 'a>(
 // Slabs and regular grids share the same X cuts in every Y/Z row.
 // On the X interior both shifted rows cover the entire destination run.
 #[inline]
-pub(crate) fn reflect_forward<'a, T: Pixel + 'a>(
+pub(crate) fn reflect_forward<'a, T: Pixel + 'a, U: Pixel>(
     k: &[f64],
-    out: &mut [T],
+    out: &mut [U],
     center: impl Fn(usize) -> &'a [T],
     spans: impl Fn(usize, usize) -> (&'a [T], &'a [T]),
 ) {
@@ -488,7 +488,7 @@ pub(crate) fn reflect_forward<'a, T: Pixel + 'a>(
             }
         }
         for (v, &a) in out[x..x + n].iter_mut().zip(sums.iter()) {
-            *v = T::truncate(a);
+            *v = U::truncate(a);
         }
         x += n;
     }

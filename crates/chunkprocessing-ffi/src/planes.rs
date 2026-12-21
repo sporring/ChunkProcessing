@@ -91,9 +91,9 @@ pub unsafe extern "C" fn cp_v1_stencil_f32(
 ) -> i32 {
     status(|| {
         let components = match op {
-            0 | 3 => 1,
+            0 | 3 | 6 => 1,
             1 | 4 => 3,
-            2 => 6,
+            2 | 5 => 6,
             _ => return Err(INVALID),
         };
         let domain = Shape::new([d, h, w]).map_err(|_| INVALID)?;
@@ -125,6 +125,11 @@ pub unsafe extern "C" fn cp_v1_stencil_f32(
             // SAFETY: validate checked exclusive output ranges.
             *s = unsafe { slice::from_raw_parts_mut(p.data, area) };
         }
+        let boundary = if op >= 4 {
+            chunkprocessing::PlaneBoundary::Replicate
+        } else {
+            chunkprocessing::PlaneBoundary::Zero
+        };
         let result = match (op, out) {
             (0, [dst]) => {
                 let view = |i: usize| {
@@ -142,18 +147,23 @@ pub unsafe extern "C" fn cp_v1_stencil_f32(
                     .map_err(|_| INVALID)?;
                 filters::sobel_into(win, target)
             }
-            (1, [x, y, z]) => filters::gradient_plane_into(shape, index, planes, [x, y, z]),
-            (4, [x, y, z]) => filters::gradient_plane_with_boundary_into(
+            (1 | 4, [x, y, z]) => filters::gradient_plane_with_boundary_into(
                 shape,
                 index,
                 planes,
-                chunkprocessing::PlaneBoundary::Replicate,
+                boundary,
                 [x, y, z],
             ),
-            (2, [xx, xy, xz, yy, yz, zz]) => {
-                filters::hessian_plane_into(shape, index, planes, [xx, xy, xz, yy, yz, zz])
+            (2 | 5, [xx, xy, xz, yy, yz, zz]) => filters::hessian_plane_with_boundary_into(
+                shape,
+                index,
+                planes,
+                boundary,
+                [xx, xy, xz, yy, yz, zz],
+            ),
+            (3 | 6, [dst]) => {
+                filters::laplacian_plane_with_boundary_into(shape, index, planes, boundary, [dst])
             }
-            (3, [dst]) => filters::laplacian_plane_into(shape, index, planes, [dst]),
             _ => return Err(INVALID),
         };
         result.map_err(|_| INVALID)

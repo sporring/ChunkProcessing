@@ -5,7 +5,9 @@ using System.Linq;
 using ChunkProcessing;
 
 Verify.Check();
+ScaleChecks.Verify();
 if (args is ["--verify"]) return;
+ScaleChecks.Measure();
 const int h = 64, w = 64;
 var plan = Native.PlanTensorKeypoints(3, 1.5);
 foreach (int depth in new[] { 16, 32 })

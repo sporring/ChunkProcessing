@@ -16,7 +16,7 @@ fn derivative_taps(params: &Derivative) -> Result<[Vec<f64>; 3]> {
     axes.sort_unstable();
     if axes != [0, 1, 2]
         || params.orders == [0; 3]
-        || params.orders.iter().any(|&v| v > 5)
+        || params.orders.iter().any(|&v| v > 6)
         || !params.cval.is_finite()
     {
         return Err(ImageError::Kernel);
@@ -45,11 +45,11 @@ fn derivative_taps(params: &Derivative) -> Result<[Vec<f64>; 3]> {
 }
 
 /// Reuse the destination between axes and preserve a single line before overwriting.
-pub fn gaussian_derivative_into<T: AnalysisSample>(
+pub fn gaussian_derivative_into<T: Scalar, U: AnalysisSample>(
     shape: [usize; 3],
     src: &[T],
-    dst: &mut [T],
-    work: &mut [T],
+    dst: &mut [U],
+    work: &mut [U],
     params: &Derivative,
 ) -> Result<()> {
     let n = elements(shape)?;
@@ -66,7 +66,6 @@ pub fn gaussian_derivative_into<T: AnalysisSample>(
         if k.is_empty() {
             continue;
         }
-        let r = k.len() / 2;
         let odd = params.orders[axis] % 2 == 1;
         let stride = shape[axis + 1..].iter().product::<usize>();
         let len = shape[axis];
@@ -83,66 +82,85 @@ pub fn gaussian_derivative_into<T: AnalysisSample>(
             first = false;
             continue;
         }
-        let left = r.min(len);
-        let right = len.saturating_sub(r).max(left);
-        for base in (0..n).step_by(stride * len) {
+        for base in (0..n).step_by(len * stride) {
             for j in base..base + stride {
-                let input = if first { src } else { &*dst };
-                for (i, v) in line.iter_mut().enumerate() {
-                    *v = input[j + i * stride];
-                }
-                // CPU numerics: symmetric/antisymmetric pairs, farthest first.
-                let pair = |a: T, b: T| {
-                    if odd {
-                        b.into() - a.into()
-                    } else {
-                        a.into() + b.into()
+                let opts = (k.as_slice(), mode, params.cval, odd);
+                if first {
+                    // Keep the original integers through the first sum. In
+                    // particular, adjacent UInt32 values may coincide in f32.
+                    derivative_line(opts, &src[j..], stride, &mut dst[j..], stride, len);
+                } else {
+                    for (i, v) in line.iter_mut().enumerate() {
+                        *v = dst[j + i * stride];
                     }
-                };
-                for i in (0..left).chain(right..len) {
-                    let get = |d| {
-                        mode.shift(i, d, len)
-                            .map_or(params.cval, |q| line[q].into())
-                    };
-                    let mut sum = k[r] * line[i].into();
-                    for (t, &weight) in k[..r].iter().enumerate() {
-                        let d = (r - t) as i64;
-                        let v = if odd {
-                            get(d) - get(-d)
-                        } else {
-                            get(d) + get(-d)
-                        };
-                        sum = weight.mul_add(v, sum);
-                    }
-                    dst[j + i * stride] = T::truncate(sum);
-                }
-                // CPU tuning: accumulate the interior in fixed-size runs
-                // before scattering a completed line back to its own axis.
-                for i in (left..right).step_by(64) {
-                    let mut acc = [0.; 64];
-                    let sums = &mut acc[..64.min(right - i)];
-                    for (s, &v) in sums.iter_mut().zip(&line[i..]) {
-                        *s = k[r] * v.into();
-                    }
-                    for (t, &weight) in k[..r].iter().enumerate() {
-                        let d = r - t;
-                        for ((s, &a), &b) in sums.iter_mut().zip(&line[i - d..]).zip(&line[i + d..])
-                        {
-                            *s = weight.mul_add(pair(a, b), *s);
-                        }
-                    }
-                    for (offset, &s) in sums.iter().enumerate() {
-                        dst[j + (i + offset) * stride] = T::truncate(s);
-                    }
+                    derivative_line(opts, line, 1, &mut dst[j..], stride, len);
                 }
             }
         }
         first = false;
     }
     if first {
-        dst.copy_from_slice(src);
+        for (d, &v) in dst.iter_mut().zip(src) {
+            *d = U::truncate(v.into());
+        }
     }
     Ok(())
+}
+
+fn derivative_line<T: Scalar, U: Scalar>(
+    (k, mode, cval, odd): (&[f64], Mode, f64, bool),
+    line: &[T],
+    step: usize,
+    dst: &mut [U],
+    stride: usize,
+    len: usize,
+) {
+    let r = k.len() / 2;
+    let left = r.min(len);
+    let right = len.saturating_sub(r).max(left);
+    // CPU numerics: symmetric/antisymmetric pairs, farthest first.
+    let pair = |a: T, b: T| {
+        if odd {
+            b.into() - a.into()
+        } else {
+            a.into() + b.into()
+        }
+    };
+    for i in (0..left).chain(right..len) {
+        let get = |d| {
+            mode.shift(i, d, len)
+                .map_or(cval, |q| line[q * step].into())
+        };
+        let mut sum = k[r] * line[i * step].into();
+        for (t, &weight) in k[..r].iter().enumerate() {
+            let d = (r - t) as i64;
+            let v = if odd {
+                get(d) - get(-d)
+            } else {
+                get(d) + get(-d)
+            };
+            sum = weight.mul_add(v, sum);
+        }
+        dst[i * stride] = U::truncate(sum);
+    }
+    // CPU tuning: accumulate the interior in fixed-size runs
+    // before scattering a completed line back to its own axis.
+    for i in (left..right).step_by(64) {
+        let mut acc = [0.; 64];
+        let sums = &mut acc[..64.min(right - i)];
+        for (j, s) in sums.iter_mut().enumerate() {
+            *s = k[r] * line[(i + j) * step].into();
+        }
+        for (t, &weight) in k[..r].iter().enumerate() {
+            let d = r - t;
+            for (j, s) in sums.iter_mut().enumerate() {
+                *s = weight.mul_add(pair(line[(i + j - d) * step], line[(i + j + d) * step]), *s);
+            }
+        }
+        for (offset, &s) in sums.iter().enumerate() {
+            dst[(i + offset) * stride] = U::truncate(s);
+        }
+    }
 }
 
 // Arithmetic differs at the cache and final store. Keep support, physical

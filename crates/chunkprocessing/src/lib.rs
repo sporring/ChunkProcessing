@@ -36,7 +36,7 @@ mod region;
 pub mod registration;
 pub mod sampling;
 mod scalar;
-pub use scalar::Scalar;
+pub use scalar::{RankStorage, Scalar};
 pub mod spectra;
 pub mod tensor;
 mod threshold;
@@ -59,7 +59,7 @@ pub use gaussian::{Gaussian, GaussianMode, GaussianPass};
 pub use region::{Boundary, Halo, ImageError, Region, Shape};
 pub use threshold::{threshold_into, Comparison, LengthMismatch};
 pub use view::{ImageView, ImageViewMut};
-pub use window::{maximum_into, minimum_into, threshold_window_into, Window};
+pub use window::{extrema_output_into, maximum_into, minimum_into, threshold_window_into, Window};
 
 fn filled<T: Clone>(n: usize, value: T) -> region::Result<Vec<T>> {
     let mut v = Vec::new();

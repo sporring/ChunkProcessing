@@ -82,6 +82,14 @@ enum { CP_HARRIS = 0, CP_FORSTNER = 1 };
 int32_t cp_v1_tensor_response3_f32(const float *xx, uint64_t nxx, const float *xy, uint64_t nxy,
     const float *xz, uint64_t nxz, const float *yy, uint64_t nyy, const float *yz, uint64_t nyz,
     const float *zz, uint64_t nzz, int32_t kind, float k, float *dst, uint64_t len);
+enum { CP_HESSIAN_BLOB = 0, CP_HESSIAN_TUBE = 1, CP_HESSIAN_SHEET = 2 };
+int32_t cp_v1_hessian_response3_f32(const float *xx, uint64_t nxx, const float *xy, uint64_t nxy,
+    const float *xz, uint64_t nxz, const float *yy, uint64_t nyy, const float *yz, uint64_t nyz,
+    const float *zz, uint64_t nzz, int32_t kind, double sigma, float *dst, uint64_t len);
+/* Triples in increasing scale. Mask bit 0 lower present, bit 1 upper present. */
+int32_t cp_v1_strict_scale_extrema_plane_f32(uint64_t h, uint64_t w,
+    const cp_plane_f32 *planes, uint64_t n, uint8_t mask, double contrast,
+    int32_t *indices, uint64_t capacity, uint64_t *count);
 /* Exact area per input. Disjoint indices and count. Only the returned prefix changes. */
 int32_t cp_v1_strict_maxima_plane_f32(uint64_t h, uint64_t w, const float *previous, uint64_t np,
     const float *center, uint64_t nc, const float *next, uint64_t nn, double threshold,
@@ -131,7 +139,8 @@ int32_t cp_v1_convolve_i32(uint64_t depth, uint64_t height, uint64_t width, uint
 typedef struct { float *data; uint64_t len; uint64_t z; } cp_output_f32;
 /* Stencils consume the clipped radius-one interval. Output Z equals z.
    Hessian components are xx, xy, xz, yy, yz, zz. */
-enum { CP_SOBEL = 0, CP_GRADIENT = 1, CP_HESSIAN = 2, CP_LAPLACIAN = 3, CP_GRADIENT_REPLICATE_XY = 4 };
+enum { CP_SOBEL = 0, CP_GRADIENT = 1, CP_HESSIAN = 2, CP_LAPLACIAN = 3, CP_GRADIENT_REPLICATE_XY = 4,
+       CP_HESSIAN_REPLICATE_XY = 5, CP_LAPLACIAN_REPLICATE_XY = 6 };
 int32_t cp_v1_stencil_f32(uint64_t depth, uint64_t height, uint64_t width, uint64_t z,
     int32_t op, const cp_plane_f32 *src, uint64_t n, const cp_output_f32 *outputs, uint64_t count);
 /* Returns field elements, line bytes and alignment in bytes. */
@@ -170,6 +179,53 @@ int32_t cp_v1_gaussian_mode_volume_u8(
     uint64_t shapeDepth, uint64_t shapeHeight, uint64_t shapeWidth, const uint8_t *src,
     uint64_t srcLength, const double *sigma, const uint64_t *radius, uint8_t boundary,
     double cval, uint8_t *dst, uint64_t dstLength, uint8_t *scratch, uint64_t scratchLength);
+int32_t cp_v1_sobel_wide_volume_u8(
+    uint64_t shapeDepth, uint64_t shapeHeight, uint64_t shapeWidth, const uint8_t *src,
+    uint64_t srcLength, uint8_t rank, uint16_t *dst, uint64_t dstLength);
+int32_t cp_v1_extrema_volume_u8_f32(
+    uint64_t shapeDepth, uint64_t shapeHeight, uint64_t shapeWidth, const uint8_t *src,
+    uint64_t srcLength, uint8_t minimum, float *dst, uint64_t dstLength);
+int32_t cp_v1_median_volume_u8_f32(
+    uint64_t shapeDepth, uint64_t shapeHeight, uint64_t shapeWidth, const uint8_t *src,
+    uint64_t srcLength, uint32_t radius, uint8_t reflect, float *dst, uint64_t dstLength,
+    uint8_t *scratch, uint64_t scratchLength);
+int32_t cp_v1_rectangle_volume_u8_f32(
+    uint64_t shapeDepth, uint64_t shapeHeight, uint64_t shapeWidth, const uint8_t *src,
+    uint64_t srcLength, uint8_t operation, const int32_t *offsets, uint64_t offsetsLength,
+    uint8_t boundary, double cval, float *dst, uint64_t dstLength, uint8_t *scratch,
+    uint64_t scratchLength);
+int32_t cp_v1_neighborhood_volume_u8_f32(
+    uint64_t shapeDepth, uint64_t shapeHeight, uint64_t shapeWidth, const uint8_t *src,
+    uint64_t srcLength, uint8_t operation, const int32_t *offsets, uint64_t offsetsLength,
+    uint8_t boundary, double cval, float *dst, uint64_t dstLength, uint8_t *scratch,
+    uint64_t scratchLength);
+int32_t cp_v1_derivative_volume_u8_f32(
+    uint64_t shapeDepth, uint64_t shapeHeight, uint64_t shapeWidth, const uint8_t *src,
+    uint64_t srcLength, const double *sigma, const uint64_t *radius, const uint8_t *orders,
+    const uint8_t *axes, const uint8_t *modes, double cval, float *dst, uint64_t dstLength,
+    float *scratch, uint64_t scratchLength);
+int32_t cp_v1_extrema_volume_u8_f64(
+    uint64_t shapeDepth, uint64_t shapeHeight, uint64_t shapeWidth, const uint8_t *src,
+    uint64_t srcLength, uint8_t minimum, double *dst, uint64_t dstLength);
+int32_t cp_v1_median_volume_u8_f64(
+    uint64_t shapeDepth, uint64_t shapeHeight, uint64_t shapeWidth, const uint8_t *src,
+    uint64_t srcLength, uint32_t radius, uint8_t reflect, double *dst, uint64_t dstLength,
+    uint8_t *scratch, uint64_t scratchLength);
+int32_t cp_v1_rectangle_volume_u8_f64(
+    uint64_t shapeDepth, uint64_t shapeHeight, uint64_t shapeWidth, const uint8_t *src,
+    uint64_t srcLength, uint8_t operation, const int32_t *offsets, uint64_t offsetsLength,
+    uint8_t boundary, double cval, double *dst, uint64_t dstLength, uint8_t *scratch,
+    uint64_t scratchLength);
+int32_t cp_v1_neighborhood_volume_u8_f64(
+    uint64_t shapeDepth, uint64_t shapeHeight, uint64_t shapeWidth, const uint8_t *src,
+    uint64_t srcLength, uint8_t operation, const int32_t *offsets, uint64_t offsetsLength,
+    uint8_t boundary, double cval, double *dst, uint64_t dstLength, uint8_t *scratch,
+    uint64_t scratchLength);
+int32_t cp_v1_derivative_volume_u8_f64(
+    uint64_t shapeDepth, uint64_t shapeHeight, uint64_t shapeWidth, const uint8_t *src,
+    uint64_t srcLength, const double *sigma, const uint64_t *radius, const uint8_t *orders,
+    const uint8_t *axes, const uint8_t *modes, double cval, double *dst, uint64_t dstLength,
+    double *scratch, uint64_t scratchLength);
 int32_t cp_v1_threshold_array_u8(
     const uint8_t *src, uint64_t srcLength, uint8_t level, uint8_t inclusive, uint8_t *dst,
     uint64_t dstLength);
@@ -225,6 +281,63 @@ int32_t cp_v1_gaussian_mode_volume_i8(
     uint64_t shapeDepth, uint64_t shapeHeight, uint64_t shapeWidth, const int8_t *src,
     uint64_t srcLength, const double *sigma, const uint64_t *radius, uint8_t boundary,
     double cval, int8_t *dst, uint64_t dstLength, int8_t *scratch, uint64_t scratchLength);
+int32_t cp_v1_sobel_wide_volume_i8(
+    uint64_t shapeDepth, uint64_t shapeHeight, uint64_t shapeWidth, const int8_t *src,
+    uint64_t srcLength, uint8_t rank, uint16_t *dst, uint64_t dstLength);
+int32_t cp_v1_extrema_volume_i8_f32(
+    uint64_t shapeDepth, uint64_t shapeHeight, uint64_t shapeWidth, const int8_t *src,
+    uint64_t srcLength, uint8_t minimum, float *dst, uint64_t dstLength);
+int32_t cp_v1_median_volume_i8_f32(
+    uint64_t shapeDepth, uint64_t shapeHeight, uint64_t shapeWidth, const int8_t *src,
+    uint64_t srcLength, uint32_t radius, uint8_t reflect, float *dst, uint64_t dstLength,
+    int8_t *scratch, uint64_t scratchLength);
+int32_t cp_v1_rectangle_volume_i8_f32(
+    uint64_t shapeDepth, uint64_t shapeHeight, uint64_t shapeWidth, const int8_t *src,
+    uint64_t srcLength, uint8_t operation, const int32_t *offsets, uint64_t offsetsLength,
+    uint8_t boundary, double cval, float *dst, uint64_t dstLength, int8_t *scratch,
+    uint64_t scratchLength);
+int32_t cp_v1_neighborhood_volume_i8_f32(
+    uint64_t shapeDepth, uint64_t shapeHeight, uint64_t shapeWidth, const int8_t *src,
+    uint64_t srcLength, uint8_t operation, const int32_t *offsets, uint64_t offsetsLength,
+    uint8_t boundary, double cval, float *dst, uint64_t dstLength, int8_t *scratch,
+    uint64_t scratchLength);
+int32_t cp_v1_derivative_volume_i8_f32(
+    uint64_t shapeDepth, uint64_t shapeHeight, uint64_t shapeWidth, const int8_t *src,
+    uint64_t srcLength, const double *sigma, const uint64_t *radius, const uint8_t *orders,
+    const uint8_t *axes, const uint8_t *modes, double cval, float *dst, uint64_t dstLength,
+    float *scratch, uint64_t scratchLength);
+int32_t cp_v1_gaussian_lines_i8_f32(
+    uint64_t shapeDepth, uint64_t shapeHeight, uint64_t shapeWidth, const int8_t *src,
+    uint64_t srcLength, const double *sigma, const uint64_t *radius, const uint8_t *axes,
+    const uint8_t *modes, double cval, float *dst, uint64_t dstLength, float *scratch,
+    uint64_t scratchLength);
+int32_t cp_v1_extrema_volume_i8_f64(
+    uint64_t shapeDepth, uint64_t shapeHeight, uint64_t shapeWidth, const int8_t *src,
+    uint64_t srcLength, uint8_t minimum, double *dst, uint64_t dstLength);
+int32_t cp_v1_median_volume_i8_f64(
+    uint64_t shapeDepth, uint64_t shapeHeight, uint64_t shapeWidth, const int8_t *src,
+    uint64_t srcLength, uint32_t radius, uint8_t reflect, double *dst, uint64_t dstLength,
+    int8_t *scratch, uint64_t scratchLength);
+int32_t cp_v1_rectangle_volume_i8_f64(
+    uint64_t shapeDepth, uint64_t shapeHeight, uint64_t shapeWidth, const int8_t *src,
+    uint64_t srcLength, uint8_t operation, const int32_t *offsets, uint64_t offsetsLength,
+    uint8_t boundary, double cval, double *dst, uint64_t dstLength, int8_t *scratch,
+    uint64_t scratchLength);
+int32_t cp_v1_neighborhood_volume_i8_f64(
+    uint64_t shapeDepth, uint64_t shapeHeight, uint64_t shapeWidth, const int8_t *src,
+    uint64_t srcLength, uint8_t operation, const int32_t *offsets, uint64_t offsetsLength,
+    uint8_t boundary, double cval, double *dst, uint64_t dstLength, int8_t *scratch,
+    uint64_t scratchLength);
+int32_t cp_v1_derivative_volume_i8_f64(
+    uint64_t shapeDepth, uint64_t shapeHeight, uint64_t shapeWidth, const int8_t *src,
+    uint64_t srcLength, const double *sigma, const uint64_t *radius, const uint8_t *orders,
+    const uint8_t *axes, const uint8_t *modes, double cval, double *dst, uint64_t dstLength,
+    double *scratch, uint64_t scratchLength);
+int32_t cp_v1_gaussian_lines_i8_f64(
+    uint64_t shapeDepth, uint64_t shapeHeight, uint64_t shapeWidth, const int8_t *src,
+    uint64_t srcLength, const double *sigma, const uint64_t *radius, const uint8_t *axes,
+    const uint8_t *modes, double cval, double *dst, uint64_t dstLength, double *scratch,
+    uint64_t scratchLength);
 int32_t cp_v1_threshold_array_i8(
     const int8_t *src, uint64_t srcLength, int8_t level, uint8_t inclusive, uint8_t *dst,
     uint64_t dstLength);
@@ -280,6 +393,53 @@ int32_t cp_v1_gaussian_mode_volume_u16(
     uint64_t shapeDepth, uint64_t shapeHeight, uint64_t shapeWidth, const uint16_t *src,
     uint64_t srcLength, const double *sigma, const uint64_t *radius, uint8_t boundary,
     double cval, uint16_t *dst, uint64_t dstLength, uint16_t *scratch, uint64_t scratchLength);
+int32_t cp_v1_sobel_wide_volume_u16(
+    uint64_t shapeDepth, uint64_t shapeHeight, uint64_t shapeWidth, const uint16_t *src,
+    uint64_t srcLength, uint8_t rank, float *dst, uint64_t dstLength);
+int32_t cp_v1_extrema_volume_u16_f32(
+    uint64_t shapeDepth, uint64_t shapeHeight, uint64_t shapeWidth, const uint16_t *src,
+    uint64_t srcLength, uint8_t minimum, float *dst, uint64_t dstLength);
+int32_t cp_v1_median_volume_u16_f32(
+    uint64_t shapeDepth, uint64_t shapeHeight, uint64_t shapeWidth, const uint16_t *src,
+    uint64_t srcLength, uint32_t radius, uint8_t reflect, float *dst, uint64_t dstLength,
+    uint16_t *scratch, uint64_t scratchLength);
+int32_t cp_v1_rectangle_volume_u16_f32(
+    uint64_t shapeDepth, uint64_t shapeHeight, uint64_t shapeWidth, const uint16_t *src,
+    uint64_t srcLength, uint8_t operation, const int32_t *offsets, uint64_t offsetsLength,
+    uint8_t boundary, double cval, float *dst, uint64_t dstLength, uint16_t *scratch,
+    uint64_t scratchLength);
+int32_t cp_v1_neighborhood_volume_u16_f32(
+    uint64_t shapeDepth, uint64_t shapeHeight, uint64_t shapeWidth, const uint16_t *src,
+    uint64_t srcLength, uint8_t operation, const int32_t *offsets, uint64_t offsetsLength,
+    uint8_t boundary, double cval, float *dst, uint64_t dstLength, uint16_t *scratch,
+    uint64_t scratchLength);
+int32_t cp_v1_derivative_volume_u16_f32(
+    uint64_t shapeDepth, uint64_t shapeHeight, uint64_t shapeWidth, const uint16_t *src,
+    uint64_t srcLength, const double *sigma, const uint64_t *radius, const uint8_t *orders,
+    const uint8_t *axes, const uint8_t *modes, double cval, float *dst, uint64_t dstLength,
+    float *scratch, uint64_t scratchLength);
+int32_t cp_v1_extrema_volume_u16_f64(
+    uint64_t shapeDepth, uint64_t shapeHeight, uint64_t shapeWidth, const uint16_t *src,
+    uint64_t srcLength, uint8_t minimum, double *dst, uint64_t dstLength);
+int32_t cp_v1_median_volume_u16_f64(
+    uint64_t shapeDepth, uint64_t shapeHeight, uint64_t shapeWidth, const uint16_t *src,
+    uint64_t srcLength, uint32_t radius, uint8_t reflect, double *dst, uint64_t dstLength,
+    uint16_t *scratch, uint64_t scratchLength);
+int32_t cp_v1_rectangle_volume_u16_f64(
+    uint64_t shapeDepth, uint64_t shapeHeight, uint64_t shapeWidth, const uint16_t *src,
+    uint64_t srcLength, uint8_t operation, const int32_t *offsets, uint64_t offsetsLength,
+    uint8_t boundary, double cval, double *dst, uint64_t dstLength, uint16_t *scratch,
+    uint64_t scratchLength);
+int32_t cp_v1_neighborhood_volume_u16_f64(
+    uint64_t shapeDepth, uint64_t shapeHeight, uint64_t shapeWidth, const uint16_t *src,
+    uint64_t srcLength, uint8_t operation, const int32_t *offsets, uint64_t offsetsLength,
+    uint8_t boundary, double cval, double *dst, uint64_t dstLength, uint16_t *scratch,
+    uint64_t scratchLength);
+int32_t cp_v1_derivative_volume_u16_f64(
+    uint64_t shapeDepth, uint64_t shapeHeight, uint64_t shapeWidth, const uint16_t *src,
+    uint64_t srcLength, const double *sigma, const uint64_t *radius, const uint8_t *orders,
+    const uint8_t *axes, const uint8_t *modes, double cval, double *dst, uint64_t dstLength,
+    double *scratch, uint64_t scratchLength);
 int32_t cp_v1_minimum_volume_u16(
     uint64_t shapeDepth, uint64_t shapeHeight, uint64_t shapeWidth, const uint16_t *src,
     uint64_t srcLength, uint16_t *dst, uint64_t dstLength);
@@ -332,6 +492,63 @@ int32_t cp_v1_gaussian_mode_volume_i16(
     uint64_t shapeDepth, uint64_t shapeHeight, uint64_t shapeWidth, const int16_t *src,
     uint64_t srcLength, const double *sigma, const uint64_t *radius, uint8_t boundary,
     double cval, int16_t *dst, uint64_t dstLength, int16_t *scratch, uint64_t scratchLength);
+int32_t cp_v1_sobel_wide_volume_i16(
+    uint64_t shapeDepth, uint64_t shapeHeight, uint64_t shapeWidth, const int16_t *src,
+    uint64_t srcLength, uint8_t rank, float *dst, uint64_t dstLength);
+int32_t cp_v1_extrema_volume_i16_f32(
+    uint64_t shapeDepth, uint64_t shapeHeight, uint64_t shapeWidth, const int16_t *src,
+    uint64_t srcLength, uint8_t minimum, float *dst, uint64_t dstLength);
+int32_t cp_v1_median_volume_i16_f32(
+    uint64_t shapeDepth, uint64_t shapeHeight, uint64_t shapeWidth, const int16_t *src,
+    uint64_t srcLength, uint32_t radius, uint8_t reflect, float *dst, uint64_t dstLength,
+    int16_t *scratch, uint64_t scratchLength);
+int32_t cp_v1_rectangle_volume_i16_f32(
+    uint64_t shapeDepth, uint64_t shapeHeight, uint64_t shapeWidth, const int16_t *src,
+    uint64_t srcLength, uint8_t operation, const int32_t *offsets, uint64_t offsetsLength,
+    uint8_t boundary, double cval, float *dst, uint64_t dstLength, int16_t *scratch,
+    uint64_t scratchLength);
+int32_t cp_v1_neighborhood_volume_i16_f32(
+    uint64_t shapeDepth, uint64_t shapeHeight, uint64_t shapeWidth, const int16_t *src,
+    uint64_t srcLength, uint8_t operation, const int32_t *offsets, uint64_t offsetsLength,
+    uint8_t boundary, double cval, float *dst, uint64_t dstLength, int16_t *scratch,
+    uint64_t scratchLength);
+int32_t cp_v1_derivative_volume_i16_f32(
+    uint64_t shapeDepth, uint64_t shapeHeight, uint64_t shapeWidth, const int16_t *src,
+    uint64_t srcLength, const double *sigma, const uint64_t *radius, const uint8_t *orders,
+    const uint8_t *axes, const uint8_t *modes, double cval, float *dst, uint64_t dstLength,
+    float *scratch, uint64_t scratchLength);
+int32_t cp_v1_gaussian_lines_i16_f32(
+    uint64_t shapeDepth, uint64_t shapeHeight, uint64_t shapeWidth, const int16_t *src,
+    uint64_t srcLength, const double *sigma, const uint64_t *radius, const uint8_t *axes,
+    const uint8_t *modes, double cval, float *dst, uint64_t dstLength, float *scratch,
+    uint64_t scratchLength);
+int32_t cp_v1_extrema_volume_i16_f64(
+    uint64_t shapeDepth, uint64_t shapeHeight, uint64_t shapeWidth, const int16_t *src,
+    uint64_t srcLength, uint8_t minimum, double *dst, uint64_t dstLength);
+int32_t cp_v1_median_volume_i16_f64(
+    uint64_t shapeDepth, uint64_t shapeHeight, uint64_t shapeWidth, const int16_t *src,
+    uint64_t srcLength, uint32_t radius, uint8_t reflect, double *dst, uint64_t dstLength,
+    int16_t *scratch, uint64_t scratchLength);
+int32_t cp_v1_rectangle_volume_i16_f64(
+    uint64_t shapeDepth, uint64_t shapeHeight, uint64_t shapeWidth, const int16_t *src,
+    uint64_t srcLength, uint8_t operation, const int32_t *offsets, uint64_t offsetsLength,
+    uint8_t boundary, double cval, double *dst, uint64_t dstLength, int16_t *scratch,
+    uint64_t scratchLength);
+int32_t cp_v1_neighborhood_volume_i16_f64(
+    uint64_t shapeDepth, uint64_t shapeHeight, uint64_t shapeWidth, const int16_t *src,
+    uint64_t srcLength, uint8_t operation, const int32_t *offsets, uint64_t offsetsLength,
+    uint8_t boundary, double cval, double *dst, uint64_t dstLength, int16_t *scratch,
+    uint64_t scratchLength);
+int32_t cp_v1_derivative_volume_i16_f64(
+    uint64_t shapeDepth, uint64_t shapeHeight, uint64_t shapeWidth, const int16_t *src,
+    uint64_t srcLength, const double *sigma, const uint64_t *radius, const uint8_t *orders,
+    const uint8_t *axes, const uint8_t *modes, double cval, double *dst, uint64_t dstLength,
+    double *scratch, uint64_t scratchLength);
+int32_t cp_v1_gaussian_lines_i16_f64(
+    uint64_t shapeDepth, uint64_t shapeHeight, uint64_t shapeWidth, const int16_t *src,
+    uint64_t srcLength, const double *sigma, const uint64_t *radius, const uint8_t *axes,
+    const uint8_t *modes, double cval, double *dst, uint64_t dstLength, double *scratch,
+    uint64_t scratchLength);
 int32_t cp_v1_threshold_array_i16(
     const int16_t *src, uint64_t srcLength, int16_t level, uint8_t inclusive, uint8_t *dst,
     uint64_t dstLength);
@@ -390,6 +607,63 @@ int32_t cp_v1_gaussian_mode_volume_u32(
     uint64_t shapeDepth, uint64_t shapeHeight, uint64_t shapeWidth, const uint32_t *src,
     uint64_t srcLength, const double *sigma, const uint64_t *radius, uint8_t boundary,
     double cval, uint32_t *dst, uint64_t dstLength, uint32_t *scratch, uint64_t scratchLength);
+int32_t cp_v1_sobel_wide_volume_u32(
+    uint64_t shapeDepth, uint64_t shapeHeight, uint64_t shapeWidth, const uint32_t *src,
+    uint64_t srcLength, uint8_t rank, double *dst, uint64_t dstLength);
+int32_t cp_v1_extrema_volume_u32_f32(
+    uint64_t shapeDepth, uint64_t shapeHeight, uint64_t shapeWidth, const uint32_t *src,
+    uint64_t srcLength, uint8_t minimum, float *dst, uint64_t dstLength);
+int32_t cp_v1_median_volume_u32_f32(
+    uint64_t shapeDepth, uint64_t shapeHeight, uint64_t shapeWidth, const uint32_t *src,
+    uint64_t srcLength, uint32_t radius, uint8_t reflect, float *dst, uint64_t dstLength,
+    uint32_t *scratch, uint64_t scratchLength);
+int32_t cp_v1_rectangle_volume_u32_f32(
+    uint64_t shapeDepth, uint64_t shapeHeight, uint64_t shapeWidth, const uint32_t *src,
+    uint64_t srcLength, uint8_t operation, const int32_t *offsets, uint64_t offsetsLength,
+    uint8_t boundary, double cval, float *dst, uint64_t dstLength, uint32_t *scratch,
+    uint64_t scratchLength);
+int32_t cp_v1_neighborhood_volume_u32_f32(
+    uint64_t shapeDepth, uint64_t shapeHeight, uint64_t shapeWidth, const uint32_t *src,
+    uint64_t srcLength, uint8_t operation, const int32_t *offsets, uint64_t offsetsLength,
+    uint8_t boundary, double cval, float *dst, uint64_t dstLength, uint32_t *scratch,
+    uint64_t scratchLength);
+int32_t cp_v1_derivative_volume_u32_f32(
+    uint64_t shapeDepth, uint64_t shapeHeight, uint64_t shapeWidth, const uint32_t *src,
+    uint64_t srcLength, const double *sigma, const uint64_t *radius, const uint8_t *orders,
+    const uint8_t *axes, const uint8_t *modes, double cval, float *dst, uint64_t dstLength,
+    float *scratch, uint64_t scratchLength);
+int32_t cp_v1_gaussian_lines_u32_f32(
+    uint64_t shapeDepth, uint64_t shapeHeight, uint64_t shapeWidth, const uint32_t *src,
+    uint64_t srcLength, const double *sigma, const uint64_t *radius, const uint8_t *axes,
+    const uint8_t *modes, double cval, float *dst, uint64_t dstLength, float *scratch,
+    uint64_t scratchLength);
+int32_t cp_v1_extrema_volume_u32_f64(
+    uint64_t shapeDepth, uint64_t shapeHeight, uint64_t shapeWidth, const uint32_t *src,
+    uint64_t srcLength, uint8_t minimum, double *dst, uint64_t dstLength);
+int32_t cp_v1_median_volume_u32_f64(
+    uint64_t shapeDepth, uint64_t shapeHeight, uint64_t shapeWidth, const uint32_t *src,
+    uint64_t srcLength, uint32_t radius, uint8_t reflect, double *dst, uint64_t dstLength,
+    uint32_t *scratch, uint64_t scratchLength);
+int32_t cp_v1_rectangle_volume_u32_f64(
+    uint64_t shapeDepth, uint64_t shapeHeight, uint64_t shapeWidth, const uint32_t *src,
+    uint64_t srcLength, uint8_t operation, const int32_t *offsets, uint64_t offsetsLength,
+    uint8_t boundary, double cval, double *dst, uint64_t dstLength, uint32_t *scratch,
+    uint64_t scratchLength);
+int32_t cp_v1_neighborhood_volume_u32_f64(
+    uint64_t shapeDepth, uint64_t shapeHeight, uint64_t shapeWidth, const uint32_t *src,
+    uint64_t srcLength, uint8_t operation, const int32_t *offsets, uint64_t offsetsLength,
+    uint8_t boundary, double cval, double *dst, uint64_t dstLength, uint32_t *scratch,
+    uint64_t scratchLength);
+int32_t cp_v1_derivative_volume_u32_f64(
+    uint64_t shapeDepth, uint64_t shapeHeight, uint64_t shapeWidth, const uint32_t *src,
+    uint64_t srcLength, const double *sigma, const uint64_t *radius, const uint8_t *orders,
+    const uint8_t *axes, const uint8_t *modes, double cval, double *dst, uint64_t dstLength,
+    double *scratch, uint64_t scratchLength);
+int32_t cp_v1_gaussian_lines_u32_f64(
+    uint64_t shapeDepth, uint64_t shapeHeight, uint64_t shapeWidth, const uint32_t *src,
+    uint64_t srcLength, const double *sigma, const uint64_t *radius, const uint8_t *axes,
+    const uint8_t *modes, double cval, double *dst, uint64_t dstLength, double *scratch,
+    uint64_t scratchLength);
 int32_t cp_v1_threshold_array_u32(
     const uint32_t *src, uint64_t srcLength, uint32_t level, uint8_t inclusive, uint8_t *dst,
     uint64_t dstLength);
@@ -448,6 +722,63 @@ int32_t cp_v1_gaussian_mode_volume_i32(
     uint64_t shapeDepth, uint64_t shapeHeight, uint64_t shapeWidth, const int32_t *src,
     uint64_t srcLength, const double *sigma, const uint64_t *radius, uint8_t boundary,
     double cval, int32_t *dst, uint64_t dstLength, int32_t *scratch, uint64_t scratchLength);
+int32_t cp_v1_sobel_wide_volume_i32(
+    uint64_t shapeDepth, uint64_t shapeHeight, uint64_t shapeWidth, const int32_t *src,
+    uint64_t srcLength, uint8_t rank, double *dst, uint64_t dstLength);
+int32_t cp_v1_extrema_volume_i32_f32(
+    uint64_t shapeDepth, uint64_t shapeHeight, uint64_t shapeWidth, const int32_t *src,
+    uint64_t srcLength, uint8_t minimum, float *dst, uint64_t dstLength);
+int32_t cp_v1_median_volume_i32_f32(
+    uint64_t shapeDepth, uint64_t shapeHeight, uint64_t shapeWidth, const int32_t *src,
+    uint64_t srcLength, uint32_t radius, uint8_t reflect, float *dst, uint64_t dstLength,
+    int32_t *scratch, uint64_t scratchLength);
+int32_t cp_v1_rectangle_volume_i32_f32(
+    uint64_t shapeDepth, uint64_t shapeHeight, uint64_t shapeWidth, const int32_t *src,
+    uint64_t srcLength, uint8_t operation, const int32_t *offsets, uint64_t offsetsLength,
+    uint8_t boundary, double cval, float *dst, uint64_t dstLength, int32_t *scratch,
+    uint64_t scratchLength);
+int32_t cp_v1_neighborhood_volume_i32_f32(
+    uint64_t shapeDepth, uint64_t shapeHeight, uint64_t shapeWidth, const int32_t *src,
+    uint64_t srcLength, uint8_t operation, const int32_t *offsets, uint64_t offsetsLength,
+    uint8_t boundary, double cval, float *dst, uint64_t dstLength, int32_t *scratch,
+    uint64_t scratchLength);
+int32_t cp_v1_derivative_volume_i32_f32(
+    uint64_t shapeDepth, uint64_t shapeHeight, uint64_t shapeWidth, const int32_t *src,
+    uint64_t srcLength, const double *sigma, const uint64_t *radius, const uint8_t *orders,
+    const uint8_t *axes, const uint8_t *modes, double cval, float *dst, uint64_t dstLength,
+    float *scratch, uint64_t scratchLength);
+int32_t cp_v1_gaussian_lines_i32_f32(
+    uint64_t shapeDepth, uint64_t shapeHeight, uint64_t shapeWidth, const int32_t *src,
+    uint64_t srcLength, const double *sigma, const uint64_t *radius, const uint8_t *axes,
+    const uint8_t *modes, double cval, float *dst, uint64_t dstLength, float *scratch,
+    uint64_t scratchLength);
+int32_t cp_v1_extrema_volume_i32_f64(
+    uint64_t shapeDepth, uint64_t shapeHeight, uint64_t shapeWidth, const int32_t *src,
+    uint64_t srcLength, uint8_t minimum, double *dst, uint64_t dstLength);
+int32_t cp_v1_median_volume_i32_f64(
+    uint64_t shapeDepth, uint64_t shapeHeight, uint64_t shapeWidth, const int32_t *src,
+    uint64_t srcLength, uint32_t radius, uint8_t reflect, double *dst, uint64_t dstLength,
+    int32_t *scratch, uint64_t scratchLength);
+int32_t cp_v1_rectangle_volume_i32_f64(
+    uint64_t shapeDepth, uint64_t shapeHeight, uint64_t shapeWidth, const int32_t *src,
+    uint64_t srcLength, uint8_t operation, const int32_t *offsets, uint64_t offsetsLength,
+    uint8_t boundary, double cval, double *dst, uint64_t dstLength, int32_t *scratch,
+    uint64_t scratchLength);
+int32_t cp_v1_neighborhood_volume_i32_f64(
+    uint64_t shapeDepth, uint64_t shapeHeight, uint64_t shapeWidth, const int32_t *src,
+    uint64_t srcLength, uint8_t operation, const int32_t *offsets, uint64_t offsetsLength,
+    uint8_t boundary, double cval, double *dst, uint64_t dstLength, int32_t *scratch,
+    uint64_t scratchLength);
+int32_t cp_v1_derivative_volume_i32_f64(
+    uint64_t shapeDepth, uint64_t shapeHeight, uint64_t shapeWidth, const int32_t *src,
+    uint64_t srcLength, const double *sigma, const uint64_t *radius, const uint8_t *orders,
+    const uint8_t *axes, const uint8_t *modes, double cval, double *dst, uint64_t dstLength,
+    double *scratch, uint64_t scratchLength);
+int32_t cp_v1_gaussian_lines_i32_f64(
+    uint64_t shapeDepth, uint64_t shapeHeight, uint64_t shapeWidth, const int32_t *src,
+    uint64_t srcLength, const double *sigma, const uint64_t *radius, const uint8_t *axes,
+    const uint8_t *modes, double cval, double *dst, uint64_t dstLength, double *scratch,
+    uint64_t scratchLength);
 int32_t cp_v1_threshold_array_i32(
     const int32_t *src, uint64_t srcLength, int32_t level, uint8_t inclusive, uint8_t *dst,
     uint64_t dstLength);
@@ -1088,6 +1419,11 @@ int32_t cp_v1_boxes_i32(uint64_t d, uint64_t h, uint64_t w, const int32_t *src, 
                          uint64_t rows, intptr_t *lo, intptr_t *hi, uint8_t *present);
 int32_t cp_v1_boxes_intp(uint64_t d, uint64_t h, uint64_t w, const intptr_t *src, uint64_t n,
                           uint64_t rows, intptr_t *lo, intptr_t *hi, uint8_t *present);
+/* YX uses (height,width,1), writing lower/upper pairs instead of triples. */
+int32_t cp_v1_boxes_yx_i32(uint64_t d, uint64_t h, uint64_t w, const int32_t *src, uint64_t n,
+                         uint64_t rows, intptr_t *lo, intptr_t *hi, uint8_t *present);
+int32_t cp_v1_boxes_yx_intp(uint64_t d, uint64_t h, uint64_t w, const intptr_t *src, uint64_t n,
+                          uint64_t rows, intptr_t *lo, intptr_t *hi, uint8_t *present);
 int32_t cp_v1_label_u8(uint64_t d, uint64_t h, uint64_t w, const uint8_t *src, uint64_t n,
     uint8_t connectivity, uint8_t bits, void *labels, uint64_t m, void *parents, uint64_t len, uint64_t *count);
 int32_t cp_v1_edt_u8(uint64_t d, uint64_t h, uint64_t w, const uint8_t *src, uint64_t n,
@@ -1145,6 +1481,30 @@ int32_t cp_v1_sample_f64(uint64_t d, uint64_t h, uint64_t w, const double *src, 
     uint64_t od, uint64_t oh, uint64_t ow, double *dst, uint64_t m, uint8_t operation, uint8_t order,
     uint8_t mode, double fill, const double *a, const double *b, const double *c);
 /* Prefiltered orders 2-5. Same mapping as sample operations 0-3. Rank 2 or 3. */
+int32_t cp_v1_spline_u8(uint64_t d, uint64_t h, uint64_t w, const uint8_t *src, uint64_t n,
+    uint64_t od, uint64_t oh, uint64_t ow, uint8_t *dst, uint64_t m, uint8_t operation, uint8_t order,
+    uint8_t mode, double fill, const double *a, const double *b, const double *c,
+    uint8_t rank, double *work, uint64_t len);
+int32_t cp_v1_spline_i8(uint64_t d, uint64_t h, uint64_t w, const int8_t *src, uint64_t n,
+    uint64_t od, uint64_t oh, uint64_t ow, int8_t *dst, uint64_t m, uint8_t operation, uint8_t order,
+    uint8_t mode, double fill, const double *a, const double *b, const double *c,
+    uint8_t rank, double *work, uint64_t len);
+int32_t cp_v1_spline_u16(uint64_t d, uint64_t h, uint64_t w, const uint16_t *src, uint64_t n,
+    uint64_t od, uint64_t oh, uint64_t ow, uint16_t *dst, uint64_t m, uint8_t operation, uint8_t order,
+    uint8_t mode, double fill, const double *a, const double *b, const double *c,
+    uint8_t rank, double *work, uint64_t len);
+int32_t cp_v1_spline_i16(uint64_t d, uint64_t h, uint64_t w, const int16_t *src, uint64_t n,
+    uint64_t od, uint64_t oh, uint64_t ow, int16_t *dst, uint64_t m, uint8_t operation, uint8_t order,
+    uint8_t mode, double fill, const double *a, const double *b, const double *c,
+    uint8_t rank, double *work, uint64_t len);
+int32_t cp_v1_spline_u32(uint64_t d, uint64_t h, uint64_t w, const uint32_t *src, uint64_t n,
+    uint64_t od, uint64_t oh, uint64_t ow, uint32_t *dst, uint64_t m, uint8_t operation, uint8_t order,
+    uint8_t mode, double fill, const double *a, const double *b, const double *c,
+    uint8_t rank, double *work, uint64_t len);
+int32_t cp_v1_spline_i32(uint64_t d, uint64_t h, uint64_t w, const int32_t *src, uint64_t n,
+    uint64_t od, uint64_t oh, uint64_t ow, int32_t *dst, uint64_t m, uint8_t operation, uint8_t order,
+    uint8_t mode, double fill, const double *a, const double *b, const double *c,
+    uint8_t rank, double *work, uint64_t len);
 int32_t cp_v1_spline_f32(uint64_t d, uint64_t h, uint64_t w, const float *src, uint64_t n,
     uint64_t od, uint64_t oh, uint64_t ow, float *dst, uint64_t m, uint8_t operation, uint8_t order,
     uint8_t mode, double fill, const double *a, const double *b, const double *c,

@@ -34,6 +34,9 @@ fn array_operation(op: u8) -> Result<local::Operation, i32> {
 
 macro_rules! neighborhood {
     ($name:ident,$t:ty,$rectangle:expr) => {
+        neighborhood!($name, $t, $rectangle, $t, apply_into);
+    };
+    ($name:ident,$t:ty,$rectangle:expr,$u:ty,$apply:ident) => {
         /// # Safety
         /// Keep source and offset triples live and immutable, destination
         /// and scratch live and exclusively writable for the whole call.
@@ -49,7 +52,7 @@ macro_rules! neighborhood {
             count: u64,
             mode: u8,
             cval: f64,
-            dst: *mut $t,
+            dst: *mut $u,
             m: u64,
             work: *mut $t,
             s: u64,
@@ -75,7 +78,7 @@ macro_rules! neighborhood {
                     )?
                 };
                 if $rectangle {
-                    if offsets.len() != 2 || offsets.iter().flatten().any(|&v| v < 0) {
+                    if !matches!(offsets.len(), 2 | 4) || offsets.iter().flatten().any(|&v| v < 0) {
                         return Err(INVALID);
                     }
                     let filter = local::Rectangle {
@@ -85,6 +88,16 @@ macro_rules! neighborhood {
                         size: offsets[0].map(|v| v as usize),
                         anchor: offsets[1].map(|v| v as usize),
                     };
+                    let mut passes = [2, 1, 0].map(|a| (a, mode));
+                    let ordered = offsets.len() == 4;
+                    if ordered {
+                        for (i, p) in passes.iter_mut().enumerate() {
+                            *p = (
+                                offsets[2][i] as usize,
+                                array_mode(u8::try_from(offsets[3][i]).map_err(|_| INVALID)?)?,
+                            );
+                        }
+                    }
                     // SAFETY: immutable descriptors checked above. arrays checks image spans.
                     return unsafe {
                         arrays(
@@ -93,7 +106,13 @@ macro_rules! neighborhood {
                             [d, h, w],
                             (dst, m),
                             (work, s),
-                            |a, b, tmp| filter.apply_into(dims, a, b, tmp),
+                            |a, b, tmp| {
+                                if ordered {
+                                    filter.apply_ordered_into(dims, a, b, tmp, passes)
+                                } else {
+                                    filter.$apply(dims, a, b, tmp)
+                                }
+                            },
                         )
                     };
                 }
@@ -111,7 +130,7 @@ macro_rules! neighborhood {
                         [d, h, w],
                         (dst, m),
                         (work, s),
-                        |a, b, tmp| filter.apply_into(dims, a, b, tmp),
+                        |a, b, tmp| filter.$apply(dims, a, b, tmp),
                     )
                 }
             })
@@ -424,6 +443,9 @@ partial_gaussian!(cp_v1_gaussian_partial_f64, f64);
 
 macro_rules! derivative {
     ($name:ident,$t:ty) => {
+        derivative!($name, $t, $t);
+    };
+    ($name:ident,$t:ty,$u:ty) => {
         /// # Safety
         /// Immutable input and parameter triples, exclusive output and line.
         #[no_mangle]
@@ -439,9 +461,9 @@ macro_rules! derivative {
             axes: *const u8,
             modes: *const u8,
             cval: f64,
-            dst: *mut $t,
+            dst: *mut $u,
             m: u64,
-            work: *mut $t,
+            work: *mut $u,
             s: u64,
         ) -> i32 {
             status(|| {

@@ -1,5 +1,36 @@
 # StackProcessing handover — adopt ChunkProcessing numerical and memory defaults
 
+## Hessian, LoG and DoG
+
+The request at StackProcessing `32760545` has an opt-in Float32
+[plane implementation](../spec/operations/keypoints.md#hessian-log-and-dog).
+Rebuild both libraries. See [F# calls](../bindings/dotnet/keypoints.fsx)
+and [verification and timings](../benchmarks/keypoints/README.md#scale-detectors).
+
+1. Plan each positive scale once with `Native.PlanKeypointGaussian(sigma)`.
+   Reuse Gaussian X, Y, Z calls. Choose `PlaneBoundary.Replicate` explicitly
+   on X and Y and the new Hessian or Laplacian overload. Zero remains
+   the default. Retain real Z neighbors across strides. Pad only physical
+   source boundaries. Include r+2 planes on each side for Hessian and LoG,
+   or max(r)+1 across the blurs needed for a DoG selection.
+2. Feed `HessianPlaneInto` outputs xx, xy, xz, yy, yz, zz directly to
+   `HessianResponse3Into` with Blob, Tube or Sheet and sigma. Recycle the
+   six component planes after scoring. LoG uses `LaplacianPlaneInto`,
+   Abs then Multiply by σ² with two reusable planes. Select both with
+   `StrictMaximaPlaneInto` on three scores.
+3. For DoG share blurs, subtract lower from higher with `ArithmeticInto`.
+   Call `StrictScaleExtremaPlaneInto` with lower, current and upper
+   triples of already differenced planes. Use an empty outer span only
+   at a true scale endpoint. Supply matching consecutive Z indices.
+   Consume the returned prefix and signed center values before reuse.
+   StackProcessing owns the scale sequence, rolling buffers, global
+   coordinates, output order, worker budget and cancellation.
+4. Compare the Float32 path with the existing Float64 LoG and DoG path
+   before switching defaults. Record near-tie and threshold changes.
+   Confirm identical Float32 selections across grouping and worker
+   counts, check pool balance on failure and cancellation and measure
+   peak live memory as depth grows. These host checks remain open.
+
 ## Harris and Förstner
 
 The request at StackProcessing `8761ca98` is implemented as composable
@@ -7,13 +38,9 @@ plane calls. Rebuild the managed and native libraries together. See
 [the contract](../spec/operations/keypoints.md), [rolling example](../benchmarks/keypoints/Streaming.cs)
 and [measurements](../benchmarks/keypoints/README.md).
 
-**Review the Studio Harris parameter.** For a positive semidefinite
-3D structure tensor the three nonnegative eigenvalues have geometric
-mean at most their arithmetic mean. Thus det ≤ trace³/27. With k = 0.04
-and a positive threshold (Studio uses 0.03), no positive Harris detection
-is possible in exact arithmetic. Preserve explicit k. Evaluate k below
-1/27 with representative data before choosing a new host default.
-The benchmark's 0.005 is a test value. Under intensity scaling by c,
+Studio now uses k = 0.005. Preserve explicit k. For a positive
+semidefinite 3D tensor det ≤ trace³/27, so the former 0.04 precludes
+positive scores in exact arithmetic. Under intensity scaling by c,
 Harris scales by c⁶ and Förstner by c⁴ away from the trace cutoff.
 Calibrate thresholds for the input units.
 
@@ -45,17 +72,6 @@ planes, non-dividing strides, multiple workers, failures and cancellation.
 Measure managed traffic and peak retained memory separately on the full
 host path. The hot-loop measurement excludes input conversion, point
 materialization, orchestration, I/O and workspace rental.
-
-### Related detectors
-
-The spatial selector works for Float32 Hessian and LoG response planes.
-Existing Hessian and Laplacian plane stencils use zero exterior. Check
-whether replicated XY or wider arithmetic is required before adopting
-them. The determinant arithmetic can be shared internally for Hessian
-blob scores. Tube and sheet modes still need eigenvalues. DoG needs
-signed minima and maxima across space and neighboring scales, plus the
-chosen precision and contrast rule. The current spatial selector alone
-cannot implement that selection. No detector-specific extensions yet.
 
 ## Extended Float32 clamp
 

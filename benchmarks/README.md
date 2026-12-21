@@ -1,5 +1,9 @@
 # CPU and streaming benchmarks
 
+[Array revision 2](ARRAY_ROUND_TWO.md) measures complete Python calls
+with fresh and reused storage. [Scale detectors](keypoints/README.md#scale-detectors)
+covers the Hessian, LoG and stateless DoG plane calls.
+
 [Harris and Förstner](keypoints/README.md) compares a rolling .NET
 composition with separate and fused gradients and Rust TensorPlan.
 The correctness-only mode uses direct Float64 Gaussian sums.

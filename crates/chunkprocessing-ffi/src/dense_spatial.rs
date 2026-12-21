@@ -138,9 +138,9 @@ macro_rules! segmentation {
 }
 
 macro_rules! boxes {
-    ($name:ident,$t:ty) => {
+    ($name:ident,$t:ty,$dim:literal) => {
         /// # Safety
-        /// Supply live labels, two exclusive Intp tables of triples and one byte per row.
+        /// Supply live labels, two exclusive Intp tables of coordinates and one byte per row.
         #[no_mangle]
         pub unsafe extern "C" fn $name(
             d: u64,
@@ -149,8 +149,8 @@ macro_rules! boxes {
             src: *const $t,
             n: u64,
             rows: u64,
-            lo: *mut [usize; 3],
-            hi: *mut [usize; 3],
+            lo: *mut [usize; $dim],
+            hi: *mut [usize; $dim],
             present: *mut u8,
         ) -> i32 {
             status(|| {
@@ -168,7 +168,7 @@ macro_rules! boxes {
                 ])?;
                 // SAFETY: checked count, alignment and pairwise disjointness.
                 unsafe {
-                    objects::boxes_into(
+                    objects::boxes_rank_into(
                         shape,
                         slice::from_raw_parts(src, size(n)?),
                         slice::from_raw_parts_mut(lo, rows),
@@ -278,8 +278,10 @@ macro_rules! sample {
     };
 }
 
-boxes!(cp_v1_boxes_i32, i32);
-boxes!(cp_v1_boxes_intp, isize);
+boxes!(cp_v1_boxes_i32, i32, 3);
+boxes!(cp_v1_boxes_yx_i32, i32, 2);
+boxes!(cp_v1_boxes_intp, isize, 3);
+boxes!(cp_v1_boxes_yx_intp, isize, 2);
 segmentation!(cp_v1_label_u8, cp_v1_edt_u8, u8);
 sample!(cp_v1_sample_u8, u8, false);
 segmentation!(cp_v1_label_i8, cp_v1_edt_i8, i8);
@@ -384,3 +386,9 @@ macro_rules! spline {
 }
 spline!(cp_v1_spline_f32, f32);
 spline!(cp_v1_spline_f64, f64);
+spline!(cp_v1_spline_u8, u8);
+spline!(cp_v1_spline_i8, i8);
+spline!(cp_v1_spline_u16, u16);
+spline!(cp_v1_spline_i16, i16);
+spline!(cp_v1_spline_u32, u32);
+spline!(cp_v1_spline_i32, i32);

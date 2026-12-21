@@ -201,7 +201,7 @@ pub fn maximum_into<const D: usize, T: crate::Scalar>(
     axes: [bool; D],
     dst: crate::ImageViewMut<T, D>,
 ) -> Result<()> {
-    extrema_into::<D, false, T>(src, axes, dst)
+    extrema_output_into::<D, false, T, T>(src, axes, dst)
 }
 
 /// Radius-one minimum on selected axes with reflected physical boundaries.
@@ -210,13 +210,19 @@ pub fn minimum_into<const D: usize, T: crate::Scalar>(
     axes: [bool; D],
     dst: crate::ImageViewMut<T, D>,
 ) -> Result<()> {
-    extrema_into::<D, true, T>(src, axes, dst)
+    extrema_output_into::<D, true, T, T>(src, axes, dst)
 }
 
-fn extrema_into<const D: usize, const MIN: bool, T: crate::Scalar>(
+/// Use lossless rank storage in the destination until the last reduction.
+pub fn extrema_output_into<
+    const D: usize,
+    const MIN: bool,
+    T: crate::Scalar,
+    U: crate::RankStorage<T>,
+>(
     src: Window<T, D>,
     axes: [bool; D],
-    mut dst: crate::ImageViewMut<T, D>,
+    mut dst: crate::ImageViewMut<U, D>,
 ) -> Result<()> {
     let combine = |a: T, b: T| {
         if MIN {
@@ -237,7 +243,7 @@ fn extrema_into<const D: usize, const MIN: bool, T: crate::Scalar>(
     for p in region.rows() {
         let out = dst.row_mut(p);
         let identity = if MIN { T::HIGH } else { T::LOW };
-        out.fill(identity);
+        out.fill(U::save(identity));
         let rows = Region {
             start: from_fn(|i| {
                 if i == x {
@@ -260,7 +266,7 @@ fn extrema_into<const D: usize, const MIN: bool, T: crate::Scalar>(
                 let b = lines.next().unwrap_or(a);
                 let c = lines.next().unwrap_or(b);
                 for (((dst, &a), &b), &c) in out.iter_mut().zip(a).zip(b).zip(c) {
-                    *dst = combine(combine(*dst, a), combine(b, c));
+                    *dst = U::save(combine(combine(dst.load(), a), combine(b, c)));
                 }
             }
         } else {
@@ -269,7 +275,7 @@ fn extrema_into<const D: usize, const MIN: bool, T: crate::Scalar>(
                 // neighbors outside a partial output. Never pad at a cell edge.
                 src.visit_shifted(q, 0, out, |s, d| {
                     for (to, &v) in d.iter_mut().zip(s) {
-                        *to = combine(*to, v)
+                        *to = U::save(combine(to.load(), v))
                     }
                 });
                 if axes[x] && p[x] > 0 {
@@ -288,11 +294,15 @@ fn extrema_into<const D: usize, const MIN: bool, T: crate::Scalar>(
             // the real halo on each side while overwriting the row.
             let last = out.len() - 1;
             for i in 0..last {
-                let center = out[i];
-                out[i] = combine(combine(left, center), out[i + 1]);
+                let center = out[i].load();
+                out[i] = U::finish(combine(combine(left, center), out[i + 1].load()));
                 left = center;
             }
-            out[last] = combine(combine(left, out[last]), right);
+            out[last] = U::finish(combine(combine(left, out[last].load()), right));
+        } else {
+            for v in out {
+                *v = U::finish(v.load());
+            }
         }
     }
     Ok(())

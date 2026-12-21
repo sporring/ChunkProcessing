@@ -42,8 +42,8 @@ scan is optional and its cost must be measured before automatic selection.
 
 `gaussian_derivative_into(src, sigma, out, *, order, axes=None, radius=None,
 mode="reflect", cval=0, scratch=None)` extends the existing one-partial
-subset. Same-type Float32/64 YX or ZYX. Accept any nonempty distinct axes
-in specified order, scalar or per-selected-axis orders 0–5, modes, sigmas
+subset. Same-type Float32/64 or [integer to floating](array-round-two.md) YX or ZYX. Accept any nonempty distinct axes
+in specified order, scalar or per-selected-axis orders 0–6, modes, sigmas
 and radii. Use the existing five Gaussian modes. Require at least one
 nonzero order. Skip zero sigmas. Default radius floor(4σ+0.5). For positive
 sigma use normalized sampled smoothing taps G and factors
@@ -97,9 +97,17 @@ Use the same finite-value eligibility rules as flat morphology.
 ## Prefiltered splines
 
 Opt in to orders 2–5 with keyword `prefilter=True` on `zoom_plan`,
-`affine_plan`, `rotate_plan` or `sample_into`. Float32/64 only, matching
-source and output, finite samples with representable intermediates.
-No implicit integer rounding policy for spline overshoot and near-ties.
+`affine_plan`, `rotate_plan` or `sample_into`. Matching Float32/64 or
+signed or unsigned 8/16/32-bit source and output, finite samples with
+representable intermediates. Exclude masks. For integer sources form the
+same coefficient field directly from exact input values. Use the existing
+Scalar::interpolated rule once on the final Float64 value including cval.
+Round ties away from zero and saturate to the destination range. At the
+midpoint of a two-knot mirror line with other coordinates at knots, use
+the exact mean by reflection symmetry. Elsewhere round the computed
+value without epsilon snapping. A mathematical half tie can move either
+way under coefficient or evaluation error. Check exact rational direct
+solves away from such ambiguities and exact half inputs of both signs.
 Keep existing orders 0 and 1 and their storage bounds unchanged.
 Use `plan.workspace()` Float64 elements and pass an optional disjoint
 writable flat `work` to `plan.apply_into(src, out, work)` or as a keyword

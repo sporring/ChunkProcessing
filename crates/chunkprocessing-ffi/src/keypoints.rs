@@ -1,5 +1,31 @@
 use super::*;
+use chunkprocessing::keypoints::{
+    hessian_response3_into, strict_scale_extrema_plane_into, HessianResponse,
+};
 use chunkprocessing::keypoints::{strict_maxima_plane_into, tensor_response3_into, TensorResponse};
+
+// SAFETY: caller provides live input arrays and an exclusive initialized output.
+unsafe fn response(
+    inputs: [(*const f32, u64); 6],
+    dst: *mut f32,
+    len: u64,
+    apply: impl FnOnce([&[f32]; 6], &mut [f32]) -> Result<(), chunkprocessing::ImageError>,
+) -> Result<(), i32> {
+    if inputs.iter().any(|&(_, n)| n != len) {
+        return Err(INVALID);
+    }
+    let n = size(len)?;
+    if n == 0 {
+        return apply([&[]; 6], &mut []).map_err(|_| INVALID);
+    }
+    let target = range(dst, n)?;
+    let mut components = [&[][..]; 6];
+    for (v, (p, _)) in components.iter_mut().zip(inputs) {
+        *v = unsafe { read(p, n, &target)? };
+    }
+    // SAFETY: all input ranges have been validated against the output.
+    apply(components, unsafe { slice::from_raw_parts_mut(dst, n) }).map_err(|_| INVALID)
+}
 
 /// # Safety
 /// Keep the six initialized inputs live and the initialized output exclusive for this call.
@@ -28,26 +54,67 @@ pub unsafe extern "C" fn cp_v1_tensor_response3_f32(
             1 => TensorResponse::Forstner,
             _ => return Err(INVALID),
         };
-        if [nxx, nxy, nxz, nyy, nyz, nzz] != [len; 6] {
-            return Err(INVALID);
+        unsafe {
+            response(
+                [
+                    (xx, nxx),
+                    (xy, nxy),
+                    (xz, nxz),
+                    (yy, nyy),
+                    (yz, nyz),
+                    (zz, nzz),
+                ],
+                dst,
+                len,
+                |a, b| tensor_response3_into(a, mode, b),
+            )
         }
-        let n = size(len)?;
-        if n == 0 {
-            return Ok(());
+    })
+}
+
+/// # Safety
+/// Keep the six initialized inputs live and the initialized output exclusive for this call.
+#[no_mangle]
+pub unsafe extern "C" fn cp_v1_hessian_response3_f32(
+    xx: *const f32,
+    nxx: u64,
+    xy: *const f32,
+    nxy: u64,
+    xz: *const f32,
+    nxz: u64,
+    yy: *const f32,
+    nyy: u64,
+    yz: *const f32,
+    nyz: u64,
+    zz: *const f32,
+    nzz: u64,
+    kind: i32,
+    sigma: f64,
+    dst: *mut f32,
+    len: u64,
+) -> i32 {
+    status(|| {
+        let mode = match kind {
+            0 => HessianResponse::Blob,
+            1 => HessianResponse::Tube,
+            2 => HessianResponse::Sheet,
+            _ => return Err(INVALID),
+        };
+        unsafe {
+            response(
+                [
+                    (xx, nxx),
+                    (xy, nxy),
+                    (xz, nxz),
+                    (yy, nyy),
+                    (yz, nyz),
+                    (zz, nzz),
+                ],
+                dst,
+                len,
+                |a, b| hessian_response3_into(a, mode, sigma, b),
+            )
         }
-        let target = range(dst, n)?;
-        // SAFETY: read checks each caller-owned input against the output.
-        let input = |p| unsafe { read(p, n, &target) };
-        let components = [
-            input(xx)?,
-            input(xy)?,
-            input(xz)?,
-            input(yy)?,
-            input(yz)?,
-            input(zz)?,
-        ];
-        let out = unsafe { slice::from_raw_parts_mut(dst, n) };
-        tensor_response3_into(components, mode, out).map_err(|_| INVALID)
     })
 }
 
@@ -98,6 +165,73 @@ pub unsafe extern "C" fn cp_v1_strict_maxima_plane_f32(
         };
         let found = strict_maxima_plane_into([size(h)?, size(w)?], inputs, threshold, out)
             .map_err(|_| INVALID)?;
+        unsafe {
+            count.write(found as u64);
+        }
+        Ok(())
+    })
+}
+
+/// # Safety
+/// Keep the table and every named plane live and immutable, indices
+/// initialized, and both output ranges exclusive throughout the call.
+#[no_mangle]
+pub unsafe extern "C" fn cp_v1_strict_scale_extrema_plane_f32(
+    h: u64,
+    w: u64,
+    src: *const Plane<f32>,
+    n: u64,
+    mask: u8,
+    contrast: f64,
+    indices: *mut i32,
+    capacity: u64,
+    count: *mut u64,
+) -> i32 {
+    status(|| {
+        let area = h.checked_mul(w).ok_or(INVALID)?;
+        if area == 0
+            || area - 1 > i32::MAX as u64
+            || !(1..=3).contains(&mask)
+            || n != if mask == 3 { 9 } else { 6 }
+        {
+            return Err(INVALID);
+        }
+        let result = range(count, 1)?;
+        let cap = size(capacity)?;
+        let target = if cap == 0 {
+            result.clone()
+        } else {
+            let target = range(indices, cap)?;
+            separate(&target, &result)?;
+            target
+        };
+        separate(&range(src, size(n)?)?, &result)?;
+        // SAFETY: table is immutable and separate from both outputs.
+        let table = unsafe { read(src, size(n)?, &target)? };
+        let mut scales = [[&[][..]; 3]; 3];
+        let first = usize::from(mask & 1 == 0);
+        for (i, p) in table.iter().enumerate() {
+            if p.len != area || table[0].z.checked_add((i % 3) as u64) != Some(p.z) {
+                return Err(INVALID);
+            }
+            separate(&range(p.data, size(area)?)?, &result)?;
+            // SAFETY: check the whole active input against both outputs.
+            scales[first + i / 3][i % 3] = unsafe { read(p.data, size(area)?, &target)? };
+        }
+        let out = if cap == 0 {
+            &mut [][..]
+        } else {
+            unsafe { slice::from_raw_parts_mut(indices, cap) }
+        };
+        let found = strict_scale_extrema_plane_into(
+            [size(h)?, size(w)?],
+            (mask & 1 != 0).then_some(scales[0]),
+            scales[1],
+            (mask & 2 != 0).then_some(scales[2]),
+            contrast,
+            out,
+        )
+        .map_err(|_| INVALID)?;
         unsafe {
             count.write(found as u64);
         }

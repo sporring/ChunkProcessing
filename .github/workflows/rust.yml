@@ -33,6 +33,8 @@ jobs:
           $env:CHUNKPROCESSING_LIB = (Resolve-Path "target/release/$asset").Path
           python -B bindings/python/test_native.py
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -B bindings/python/test_array_round_two.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python -B bindings/python/test_array_filters.py
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python -B bindings/python/test_analysis.py

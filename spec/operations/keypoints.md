@@ -43,7 +43,7 @@ never physical edges.
 var plan = Native.PlanTensorKeypoints(3, 1.5); // s=9, r=5, P=16
 Native.ConvolveAxisPlaneInto(shape2, input, Axis.X, plan.Initial.Taps, PlaneBoundary.Replicate, scratch);
 Native.GradientPlaneInto(shape3, z, smoothed, PlaneBoundary.Replicate, gx, gy, gz);
-Native.TensorResponse3Into(xx, xy, xz, yy, yz, zz, TensorResponse.Harris, 0.04f, score);
+Native.TensorResponse3Into(xx, xy, xz, yy, yz, zz, TensorResponse.Harris, 0.005f, score);
 int count = Native.StrictMaximaPlaneInto(shape2, previous, score, next, 0.1, offsets);
 ```
 
@@ -81,7 +81,7 @@ fails the cutoff test and propagates. No eigenvectors or temporary fields.
 For a positive semidefinite tensor, det ≤ trace³/27 by the arithmetic
 and geometric mean inequality. A positive Harris threshold therefore
 requires k < 1/27 in exact arithmetic. Accept the caller's k unchanged.
-The Studio reference value 0.04 exceeds this bound.
+Studio now defaults to 0.005. Its earlier value 0.04 exceeds this bound.
 
 Independent checks for finite normalized tensors with ordinary
 representable intermediates use Float64 expansion. Let M be the largest
@@ -116,3 +116,51 @@ reusable products, 6(2r+1) XY-blurred products, three scores and one XY
 scratch plus indices, small Z descriptor tables and any large-axis
 workspace. Source retention, zero plane, pool slack and final points
 are additional caller costs. All bounds are independent of dataset depth.
+
+## Hessian, LoG and DoG
+
+StackProcessing 32760545 detector request. Explicit Float32 plane
+profile, subject to host adoption. Historical LoG and DoG use Float64.
+The caller selects positive scales. `Native.PlanKeypointGaussian(double
+sigma)` uses radius r = ceil(3σ). For LoG and Hessian provide r+2 source
+planes each side. For DoG provide max(r) + 1 across contributing blurs.
+Pad source Z only, preserve real halos. Use the gradient-style
+`PlaneBoundary` overload before destinations on HessianPlaneInto and
+LaplacianPlaneInto. Existing overloads stay Zero. For Replicate clamp X
+and Y independently for every tap including corners, leave Z unchanged.
+Use existing stencil order and six-component layout.
+
+* LoG uses LaplacianPlaneInto followed by UnaryInto(Abs) and
+  ArithmeticInto(Multiply, ..., (float)(sigma*sigma), ...).
+  Reuse the Laplacian plane for the final score. Select with strict maxima.
+* `Native.HessianResponse3Into(xx,xy,xz,yy,yz,zz,HessianResponse kind,
+  double sigma, Span<float> dst)` uses equal active ReadOnlySpan<float>
+  inputs including empty. Reject invalid scales, nonrepresentable σ⁶ and
+  overlap. Rust `keypoints::hessian_response3_into(src,kind,sigma,dst)`.
+  Compute invariants in Float64. Blob=|det| without eigenanalysis.
+  For descending absolute eigenvalues a,b,c, Tube=b·c/(a+1e−12),
+  Sheet=a·c/(b+1e−12). Use a symmetric solver without eigenvectors.
+  Multiply each by σ⁶ then store Float32. Require finite components and
+  representable results. Check normalized analytic cases within 2e−5
+  absolute plus 2e−5 relative after scaling by σ⁶.
+* DoG uses ArithmeticInto(Subtract, higherBlur, lowerBlur, difference).
+  `int Native.StrictScaleExtremaPlaneInto(Shape2 shape, ReadOnlySpan<Plane>
+  lower, ReadOnlySpan<Plane> current, ReadOnlySpan<Plane> upper,
+  double contrast, Span<int> indices)` takes already differenced Float32
+  triples, consecutive matching Z, active ByteLength exactly 4·H·W.
+  Empty lower means first scale, empty upper means last, never both.
+  Only the caller knows which endpoints are real. Reject partial triples.
+  Rust `keypoints::strict_scale_extrema_plane_into([h,w], lower, current,
+  upper, contrast, indices)` uses optional outer triples of borrowed slices.
+  Require finite nonnegative contrast. Use |double(center)| ≥ contrast,
+  strict maximum OR strict minimum against all 80 neighbors (53 at ends),
+  independently of sign. A NaN cannot qualify or veto. Reject ties, skip
+  XY borders, use the spatial selector capacity, ordering and tail rules.
+  No global scale index, pyramid, ring, state or per-call allocation.
+  The caller reads signed scores and supplies scale, ordering and lifetime.
+
+For normalized blurs, radii ≤ 9, use absolute 2e−5 against direct Float64
+sums, 4e−5 for their difference, 3e−4·σ² for LoG. Check arithmetic on
+stored Float32 inputs exactly. Near ties may change selections against a
+Float64 profile. Never use a tolerance in selection. Require identical
+results across partitions, call order and workers with the same profile.

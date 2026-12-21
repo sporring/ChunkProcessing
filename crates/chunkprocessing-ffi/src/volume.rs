@@ -2,7 +2,7 @@
 use super::*;
 use chunkprocessing::{
     convolve_into, correlate_wide_into,
-    filters::median_with_boundary_into,
+    filters::median_output_into,
     geometry::{resize_into, Interpolation},
     minimum_into, Boundary, Gaussian, GaussianMode, ImageView,
 };
@@ -18,15 +18,15 @@ fn elements(shape: [u64; 3]) -> Result<usize, i32> {
 
 // SAFETY: caller keeps storage live and initialized, with exclusive writable
 // spans and immutable input. No borrow survives the synchronous closure.
-unsafe fn volumes<T: Copy>(
+unsafe fn volumes<T: Copy, U>(
     dims: [u64; 3],
     (src, len): Source<T>,
     output: [u64; 3],
-    (dst, dst_len): Span<T>,
+    (dst, dst_len): Span<U>,
     (work, work_len): Span<T>,
     apply: impl FnOnce(
         Window<T, 3>,
-        ImageViewMut<T, 3>,
+        ImageViewMut<U, 3>,
         &mut [T],
     ) -> Result<(), chunkprocessing::ImageError>,
 ) -> Result<(), i32> {
@@ -141,6 +141,45 @@ macro_rules! extrema {
         }
     };
 }
+macro_rules! mixed_extrema {
+    ($name:ident,$t:ty,$u:ty) => {
+        /// # Safety
+        /// Immutable source and exclusive destination for this call.
+        #[no_mangle]
+        pub unsafe extern "C" fn $name(
+            d: u64,
+            h: u64,
+            w: u64,
+            src: *const $t,
+            n: u64,
+            minimum: u8,
+            dst: *mut $u,
+            m: u64,
+        ) -> i32 {
+            use chunkprocessing::extrema_output_into;
+            status(|| unsafe {
+                if minimum > 1 {
+                    return Err(INVALID);
+                }
+                volumes(
+                    [d, h, w],
+                    (src, n),
+                    [d, h, w],
+                    (dst, m),
+                    (std::ptr::null_mut(), 0),
+                    |src, dst, _| {
+                        if minimum != 0 {
+                            extrema_output_into::<3, true, _, _>(src, [true; 3], dst)
+                        } else {
+                            extrema_output_into::<3, false, _, _>(src, [true; 3], dst)
+                        }
+                    },
+                )
+            })
+        }
+    };
+}
+
 macro_rules! correlate {
     ($name:ident,$t:ty,$k:ty,$apply:ident) => {
         /// # Safety
@@ -228,6 +267,9 @@ macro_rules! resize {
 
 macro_rules! median {
     ($name:ident,$t:ty) => {
+        median!($name, $t, $t);
+    };
+    ($name:ident,$t:ty,$u:ty) => {
         /// # Safety
         /// Keep the source immutable, destination and scratch exclusive and live.
         #[no_mangle]
@@ -239,7 +281,7 @@ macro_rules! median {
             n: u64,
             radius: u32,
             reflect: u8,
-            dst: *mut $t,
+            dst: *mut $u,
             m: u64,
             work: *mut $t,
             s: u64,
@@ -259,13 +301,7 @@ macro_rules! median {
                         (dst, m),
                         (work, s),
                         |input, out, scratch| {
-                            median_with_boundary_into(
-                                input,
-                                radius as usize,
-                                boundary,
-                                out,
-                                scratch,
-                            )
+                            median_output_into(input, radius as usize, boundary, out, scratch)
                         },
                     )
                 }

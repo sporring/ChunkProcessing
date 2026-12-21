@@ -1,5 +1,7 @@
 # Whole-array local filters for qim3d
 
+[Array revision 2](array-round-two.md) extends the original subset below with mixed-output filters, widened Sobel, per-axis extrema, integer splines and YX measurements.
+
 Target the P1 filter requests in qim3d af59c52 (reviewed initially as b8a39d1 plus local requirements
 edits). These are explicit dense YX or ZYX operations. No change to
 StackProcessing b9f7a42b, its binary line morphology, normalized Sobel,

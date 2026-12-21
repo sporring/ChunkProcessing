@@ -166,14 +166,26 @@ pub fn boxes_into<L: Copy + TryInto<usize>>(
     stops: &mut [[usize; 3]],
     present: &mut [u8],
 ) -> Result<()> {
-    if labels.len() != shape.elements()?
+    boxes_rank_into(shape, labels, starts, stops, present)
+}
+
+/// YX uses a trailing singleton axis. ZYX uses the full shape.
+pub fn boxes_rank_into<L: Copy + TryInto<usize>, const D: usize>(
+    shape: Shape<3>,
+    labels: &[L],
+    starts: &mut [[usize; D]],
+    stops: &mut [[usize; D]],
+    present: &mut [u8],
+) -> Result<()> {
+    if !(D == 3 || (D == 2 && shape.extents()[2] == 1))
+        || labels.len() != shape.elements()?
         || starts.len() != present.len()
         || stops.len() != present.len()
     {
         return Err(ImageError::Buffer);
     }
-    starts.fill([0; 3]);
-    stops.fill([0; 3]);
+    starts.fill([0; D]);
+    stops.fill([0; D]);
     present.fill(0);
     let [_, h, w] = shape.extents().map(|a| a as usize);
     for (z, plane) in labels.chunks_exact(h * w).enumerate() {
@@ -185,7 +197,7 @@ pub fn boxes_into<L: Copy + TryInto<usize>>(
                 if i >= present.len() {
                     continue;
                 }
-                let pos = [z, y, x];
+                let pos: [usize; D] = std::array::from_fn(|i| [z, y, x][i]);
                 if present[i] == 0 {
                     starts[i] = pos;
                     present[i] = 1;

@@ -84,3 +84,181 @@ pub fn strict_maxima_plane_into(
     }
     Ok(count)
 }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HessianResponse {
+    Blob,
+    Tube,
+    Sheet,
+}
+
+// CPU tuning: solve the centered cubic on ordinary spectra. The
+// trigonometric formula loses relative precision near multiple roots and
+// tiny eigenvalues. Use rotations there, independent of CPU and batching.
+fn absolute_spectrum(m: [f64; 6]) -> [f64; 3] {
+    let [a, b, c, d, e, f] = m;
+    let q = (a + d + f) / 3.;
+    let (x, y, z) = (a - q, d - q, f - q);
+    let p = ((x * x + y * y + z * z + 2. * (b * b + c * c + e * e)) / 6.).sqrt();
+    if p == 0. {
+        return [q.abs(); 3];
+    }
+    let det = x * (y * z - e * e) - b * (b * z - c * e) + c * (b * e - c * y);
+    let r = det / (2. * p * p * p);
+    if r.abs() > 1. - 1e-8 {
+        // Exact rank-one matrices must not acquire two tiny numerical
+        // roots whose ratio is significant in the sheet response.
+        if a * d == b * b
+            && a * f == c * c
+            && d * f == e * e
+            && b * c == a * e
+            && b * e == c * d
+            && c * e == b * f
+        {
+            return [(a + d + f).abs(), 0., 0.];
+        }
+        return jacobi_spectrum(m);
+    }
+    let (sin, cos) = (r.acos() / 3.).sin_cos();
+    let hi = q + 2. * p * cos;
+    let lo = q - p * (cos + 3f64.sqrt() * sin);
+    let mut values = [hi.abs(), (3. * q - hi - lo).abs(), lo.abs()];
+    values.sort_unstable_by(|a, b| b.total_cmp(a));
+    if values[2] < 1e-5 * values[0] {
+        jacobi_spectrum(m)
+    } else {
+        values
+    }
+}
+
+// Cyclic Jacobi rotations on the six independent entries. Avoid subtracting
+// near-equal roots of the characteristic polynomial in the sheet denominator.
+fn jacobi_spectrum([a, b, c, d, e, f]: [f64; 6]) -> [f64; 3] {
+    let mut diag = [a, d, f];
+    let mut cross = [e, c, b]; // off-diagonal entry opposite each diagonal
+    for _ in 0..10 {
+        if cross == [0.; 3] {
+            break;
+        }
+        for (i, j, k) in [(0, 1, 2), (0, 2, 1), (1, 2, 0)] {
+            let v = cross[k];
+            if v == 0. {
+                continue;
+            }
+            let delta = (diag[j] - diag[i]) * 0.5;
+            let radius = delta.mul_add(delta, v * v).sqrt();
+            if radius == 0. {
+                continue;
+            }
+            let t = v / (delta + radius.copysign(delta));
+            diag[i] = (-t).mul_add(v, diag[i]);
+            diag[j] = t.mul_add(v, diag[j]);
+            cross[k] = 0.;
+            let cos = 1. / t.mul_add(t, 1.).sqrt();
+            let (x, y) = (cross[j], cross[i]);
+            cross[j] = cos * (-t).mul_add(y, x);
+            cross[i] = cos * t.mul_add(x, y);
+        }
+    }
+    let mut values = diag.map(f64::abs);
+    values.sort_unstable_by(|a, b| b.total_cmp(a));
+    values
+}
+
+/// Score six Hessian planes in xx, xy, xz, yy, yz, zz order.
+pub fn hessian_response3_into(
+    src: [&[f32]; 6],
+    kind: HessianResponse,
+    sigma: f64,
+    dst: &mut [f32],
+) -> Result<()> {
+    let s2 = sigma * sigma;
+    let scale = (s2 * s2) * s2;
+    if sigma <= 0. || !scale.is_finite() || scale == 0. {
+        return Err(ImageError::Kernel);
+    }
+    if src.iter().any(|a| a.len() != dst.len()) {
+        return Err(ImageError::Buffer);
+    }
+    let [xx, xy, xz, yy, yz, zz] = src;
+    for (i, v) in dst.iter_mut().enumerate() {
+        let m = [xx[i], xy[i], xz[i], yy[i], yz[i], zz[i]].map(f64::from);
+        let value = if kind == HessianResponse::Blob {
+            // CPU numerics: products of two Float32 components are exact in f64.
+            let [a, b, c, d, e, f] = m;
+            c.mul_add(
+                b * e - d * c,
+                (-b).mul_add(b * f - e * c, a * (d * f - e * e)),
+            )
+            .abs()
+        } else {
+            let [a, b, c] = absolute_spectrum(m);
+            if kind == HessianResponse::Tube {
+                b * c / (a + 1e-12)
+            } else {
+                a * c / (b + 1e-12)
+            }
+        };
+        *v = (scale * value) as f32;
+    }
+    Ok(())
+}
+
+/// One already differenced scale neighborhood. None denotes a real endpoint.
+pub fn strict_scale_extrema_plane_into(
+    [h, w]: [usize; 2],
+    lower: Option<[&[f32]; 3]>,
+    current: [&[f32]; 3],
+    upper: Option<[&[f32]; 3]>,
+    contrast: f64,
+    indices: &mut [i32],
+) -> Result<usize> {
+    if (lower.is_none() && upper.is_none()) || !contrast.is_finite() || contrast < 0. {
+        return Err(ImageError::Kernel);
+    }
+    let area = h.checked_mul(w).ok_or(ImageError::Overflow)?;
+    if area == 0 || area - 1 > i32::MAX as usize {
+        return Err(ImageError::Extent);
+    }
+    let scales = [lower, Some(current), upper];
+    if scales.iter().flatten().flatten().any(|p| p.len() != area)
+        || indices.len() < h.saturating_sub(2) * w.saturating_sub(2)
+    {
+        return Err(ImageError::Buffer);
+    }
+    let mut count = 0;
+    for y in 1..h - 1 {
+        'candidate: for x in 1..w - 1 {
+            let i = y * w + x;
+            let v = current[1][i];
+            if v.is_nan() || f64::from(v.abs()) < contrast {
+                continue;
+            }
+            let (mut maximum, mut minimum) = (true, true);
+            for s in [1, 0, 2] {
+                let Some(planes) = scales[s] else { continue };
+                for (z, p) in planes.iter().enumerate() {
+                    for row in [i - w, i, i + w] {
+                        for j in [row - 1, row, row + 1] {
+                            if s == 1 && z == 1 && j == i {
+                                continue;
+                            }
+                            if p[j] >= v {
+                                maximum = false;
+                            }
+                            if p[j] <= v {
+                                minimum = false;
+                            }
+                            if !maximum && !minimum {
+                                continue 'candidate;
+                            }
+                        }
+                    }
+                }
+            }
+            indices[count] = i as i32;
+            count += 1;
+        }
+    }
+    Ok(count)
+}

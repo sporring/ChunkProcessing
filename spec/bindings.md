@@ -146,3 +146,24 @@ cp_v1_stencil_f32 op 4 (gradient with replicated XY),
 cp_v1_tensor_response3_f32 and cp_v1_strict_maxima_plane_f32.
 Plane and span lengths count elements. Maxima writes a disjoint UInt64
 count on success only. Empty index storage may be null for narrow planes.
+
+For [Hessian, LoG and DoG](operations/keypoints.md#hessian-log-and-dog),
+stencil codes 5 and 6 replicate XY for Hessian and Laplacian respectively.
+`cp_v1_hessian_response3_f32` takes six components, kind 0/1/2 for
+Blob/Tube/Sheet, Float64 sigma and a separate output.
+`cp_v1_strict_scale_extrema_plane_f32` takes a flat descriptor table
+ordered lower, current, upper with absent triples omitted. Presence bits
+0 and 1 designate lower and upper. Current is required. Maxima count
+and offset rules apply. See the [declarations](../crates/chunkprocessing-ffi/include/chunkprocessing.h).
+
+### Python array revision 2
+
+Use `_native.load_matched(path)` and `_native.ARRAY_FILTER_REVISION >= 2`.
+[Filter and measurement rules](operations/array-round-two.md) cover
+`cp_v1_sobel_wide_volume_*`, mixed typed derivative, Gaussian, extrema,
+median, neighborhood and rectangle exports and `cp_v1_boxes_yx_*`.
+The rectangle descriptor can append three ordered axis IDs and three
+mode codes to its two Int32 triples of sizes and anchors. YX measurement
+calls use a trailing singleton, distinct from filter layout.
+[Integer spline exports](operations/qim3d-extensions.md#prefiltered-splines)
+share the floating spline signature with typed source and destination.

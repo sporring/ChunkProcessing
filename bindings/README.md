@@ -12,6 +12,16 @@ Use explicit XY replication, caller-provided source padding in Z and
 one reusable index span. See the [F# checks](dotnet/keypoints.fsx) and
 [complete managed example](../benchmarks/keypoints/README.md).
 
+For Hessian, LoG and DoG use the same Gaussian plane calls and the
+[scale detector handover](../docs/STACKPROCESSING_HANDOVER.md#hessian-log-and-dog).
+The caller supplies complete already differenced triples to DoG selection.
+
+For [Python array revision 2](../spec/operations/array-round-two.md), use a
+matched library. For example, with UInt16 input and Float32 output call
+`cp.gaussian_derivative_into(src, 1., out, axes=(-1,), order=1)` or
+`cp.sobel_magnitude_into(src, out, directional="wide")`.
+See [sampling, workspace and timings](../benchmarks/ARRAY_ROUND_TWO.md).
+
 When StackProcessing already owns the gradient components, call
 `Native.OuterProduct3Into(gx, gy, gz, xx, xy, xz, yy, yz, zz)` with active
 Float32 spans. Keep the six pooled destinations separate and disjoint
@@ -148,6 +158,7 @@ python -B bindings/python/test_array_filters.py -v
 python -B bindings/python/test_analysis.py -v
 python -B bindings/python/test_spatial.py -v
 python -B bindings/python/test_extensions.py -v
+python -B bindings/python/test_array_round_two.py -v
 python -B bindings/python/test_wide_morphology.py -v
 # Optional SciPy comparisons
 python -B reference/qim3d/array_filters.py

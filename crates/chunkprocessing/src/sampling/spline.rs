@@ -1,7 +1,6 @@
 //! Centered cardinal splines. Invert the sampled basis on complete lines,
 //! then evaluate one tensor product per output point.
 use super::*;
-use crate::array_filters::AnalysisSample;
 
 pub struct Spline {
     pub rank: usize,
@@ -153,7 +152,7 @@ impl Spline {
         Ok(len)
     }
 
-    pub fn resample_into<T: AnalysisSample>(
+    pub fn resample_into<T: Scalar>(
         &self,
         shape: Shape<3>,
         src: &[T],
@@ -217,7 +216,22 @@ impl Spline {
             if self.exterior == Exterior::Constant
                 && (3 - self.rank..3).any(|a| p[a] < 0. || p[a] > (dims[a] - 1) as f64)
             {
-                return T::truncate(self.fill);
+                return T::interpolated(self.fill);
+            }
+            // CPU numerics: reflection exchanges the two endpoints. At
+            // the midpoint their exact weights are 1/2 for every degree.
+            // Avoid perturbing an integer half tie in the recursive solve.
+            if self.exterior == Exterior::Constant && dims.contains(&2) {
+                for a in 3 - self.rank..3 {
+                    if dims[a] == 2 && p[a] == 0.5 && (0..3).all(|b| b == a || p[b].fract() == 0.0)
+                    {
+                        let [i, j, k] = p.map(|x| x as usize);
+                        let i = if self.rank == 2 { 0 } else { i };
+                        let lo = (i * dims[1] + j) * dims[2] + k;
+                        let hi = lo + dims[a + 1..].iter().product::<usize>();
+                        return T::interpolated(0.5 * src[lo].into() + 0.5 * src[hi].into());
+                    }
+                }
             }
             let [z, y, x]: [Taps; 3] = std::array::from_fn(|a| {
                 Taps::new(
@@ -243,7 +257,7 @@ impl Spline {
                     sum = line.mul_add(z.weights[i] * y.weights[j], sum);
                 }
             }
-            T::truncate(sum)
+            T::interpolated(sum)
         });
         Ok(())
     }

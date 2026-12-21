@@ -165,7 +165,13 @@ fn gaussian_passes<T: Scalar>(
 
 // CPU numerics: center then symmetric pairs, farthest first. Typed store per pass.
 // CPU tuning: share the contiguous interior loop with the reflected path.
-pub(super) fn smooth_x<T: Scalar>(k: &[f64], mode: Mode, cval: f64, src: &[T], out: &mut [T]) {
+pub(super) fn smooth_x<T: Scalar, U: Scalar>(
+    k: &[f64],
+    mode: Mode,
+    cval: f64,
+    src: &[T],
+    out: &mut [U],
+) {
     let r = k.len() / 2;
     let n = src.len();
     let left = r.min(n);
@@ -184,7 +190,7 @@ pub(super) fn smooth_x<T: Scalar>(k: &[f64], mode: Mode, cval: f64, src: &[T], o
     }
 }
 
-fn smooth_edge<T: Scalar>(k: &[f64], mode: Mode, cval: f64, src: &[T], x: usize) -> T {
+fn smooth_edge<T: Scalar, U: Scalar>(k: &[f64], mode: Mode, cval: f64, src: &[T], x: usize) -> U {
     let r = k.len() / 2;
     let mut sum = k[r].mul_add(src[x].into(), 0.);
     let get = |shift| {
@@ -195,7 +201,7 @@ fn smooth_edge<T: Scalar>(k: &[f64], mode: Mode, cval: f64, src: &[T], x: usize)
         let d = (r - i) as i64;
         sum = wt.mul_add(get(-d) + get(d), sum);
     }
-    T::truncate(sum)
+    U::truncate(sum)
 }
 
 // One Z plane or Y row. Resolve missing constant spans outside the interior loop.
@@ -317,7 +323,14 @@ pub fn sobel_magnitude_into<T: SobelSample>(
     src: &[T],
     dst: &mut [T::Output],
 ) -> Result<()> {
-    sobel(shape, rank, src, dst, T::diff, T::smooth)
+    sobel(
+        shape,
+        rank,
+        src,
+        dst,
+        |v| v,
+        (T::diff, T::smooth, T::magnitude),
+    )
 }
 
 /// Explicit alternate directional stores for consumers using saturation.
@@ -333,18 +346,78 @@ pub fn sobel_saturating_into<T: SobelSample<Output = f64>>(
         rank,
         src,
         dst,
-        |hi, lo| T::truncate(hi.into() - lo.into()),
-        |a, b, c| T::truncate(2. * b.into() + (a.into() + c.into())),
+        |v| v,
+        (
+            |hi: T, lo: T| T::truncate(hi.into() - lo.into()),
+            |a: T, b: T, c: T| T::truncate(2. * b.into() + (a.into() + c.into())),
+            T::magnitude,
+        ),
     )
 }
 
-fn sobel<T: SobelSample>(
+/// Only 8, 16 and 32 bit integer input types implement this profile.
+pub trait WideSobel: SobelSample + Into<i64> {
+    fn store_root(root: f64) -> Self::Output;
+}
+macro_rules! wide {
+    ($t:ty,$convert:expr) => {
+        impl WideSobel for $t {
+            fn store_root(root: f64) -> Self::Output {
+                ($convert)(root)
+            }
+        }
+    };
+}
+// A nonzero root for byte input is normal binary16 (1..=sqrt(3)*4080).
+// CPU numerics: round directly from binary64, avoiding an extra Float32 tie.
+fn wide_half(root: f64) -> u16 {
+    if root == 0. {
+        return 0;
+    }
+    let bits = root.to_bits();
+    ((bits + (1u64 << 41) - 1 + ((bits >> 42) & 1) - ((1023 - 15) << 52)) >> 42) as u16
+}
+wide!(u8, wide_half);
+wide!(i8, wide_half);
+wide!(u16, |v| v as f32);
+wide!(i16, |v| v as f32);
+wide!(u32, |v| v);
+wide!(i32, |v| v);
+
+pub fn sobel_wide_into<T: WideSobel>(
     shape: [usize; 3],
     rank: usize,
     src: &[T],
     dst: &mut [T::Output],
-    diff: impl Fn(T, T) -> T,
-    smooth: impl Fn(T, T, T) -> T,
+) -> Result<()> {
+    sobel(
+        shape,
+        rank,
+        src,
+        dst,
+        |v: T| -> i64 { v.into() },
+        (
+            |a, b| a - b,
+            |a, b, c| a + 2 * b + c,
+            |a, b, c| {
+                let sq = |v: i64| i128::from(v).unsigned_abs().pow(2);
+                T::store_root(((sq(a) + sq(b) + sq(c)) as f64).sqrt())
+            },
+        ),
+    )
+}
+
+fn sobel<T: Copy, V: Copy + Default, U>(
+    shape: [usize; 3],
+    rank: usize,
+    src: &[T],
+    dst: &mut [U],
+    load: impl Fn(T) -> V,
+    (diff, smooth, magnitude): (
+        impl Fn(V, V) -> V,
+        impl Fn(V, V, V) -> V,
+        impl Fn(V, V, V) -> U,
+    ),
 ) -> Result<()> {
     let n = elements(shape)?;
     if src.len() != n || dst.len() != n {
@@ -353,7 +426,7 @@ fn sobel<T: SobelSample>(
     if rank != 3 && !(rank == 2 && shape[0] == 1) {
         return Err(ImageError::Rank);
     }
-    // CPU numerics: each directional pass rounds to T. Square and add in T.
+    // CPU numerics: the selected profile determines directional and magnitude precision.
     let [_, h, w] = shape;
     for (row, out) in dst.chunks_exact_mut(w).enumerate() {
         let adjacent = |p: usize, n: usize| [p.saturating_sub(1), p, (p + 1).min(n - 1)];
@@ -361,19 +434,20 @@ fn sobel<T: SobelSample>(
         let rows = adjacent(row % h, h).map(|y| y * w);
         for (x, v) in out.iter_mut().enumerate() {
             let columns = adjacent(x, w);
-            let at = |z: usize, y: usize, x: usize| -> T { src[planes[z] + rows[y] + columns[x]] };
-            let across = |f: &dyn Fn(usize) -> T| smooth(f(0), f(1), f(2));
+            let at =
+                |z: usize, y: usize, x: usize| -> V { load(src[planes[z] + rows[y] + columns[x]]) };
+            let across = |f: &dyn Fn(usize) -> V| smooth(f(0), f(1), f(2));
             let dy = |z, x| diff(at(z, 2, x), at(z, 0, x));
             let dx = |z, y| diff(at(z, y, 2), at(z, y, 0));
             *v = if rank == 2 {
                 let b = across(&|x| dy(1, x));
                 let c = across(&|y| dx(1, y));
-                T::magnitude(b, c, T::default())
+                magnitude(b, c, V::default())
             } else {
                 let a = across(&|x| across(&|y| diff(at(2, y, x), at(0, y, x))));
                 let b = across(&|x| across(&|z| dy(z, x)));
                 let c = across(&|y| across(&|z| dx(z, y)));
-                T::magnitude(a, b, c)
+                magnitude(a, b, c)
             };
         }
     }
@@ -382,7 +456,7 @@ fn sobel<T: SobelSample>(
 
 /// Arbitrary pass order and per-axis modes. Borrow the original input on the first
 /// pass. Preserve one input line before replacing it on later passes.
-pub fn gaussian_lines_into<T: Scalar, U: Scalar + From<T>>(
+pub fn gaussian_lines_into<T: Scalar, U: Scalar>(
     shape: [usize; 3],
     src: &[T],
     dst: &mut [U],
@@ -429,13 +503,11 @@ pub fn gaussian_lines_into<T: Scalar, U: Scalar + From<T>>(
             for base in (0..n).step_by(length * stride) {
                 for j in base..base + stride {
                     if first {
-                        for (v, &s) in line.iter_mut().zip(&src[j..j + length]) {
-                            *v = U::from(s);
-                        }
-                    } else {
-                        for (i, v) in line.iter_mut().enumerate() {
-                            *v = dst[j + i * stride];
-                        }
+                        smooth_x(k, mode, cval, &src[j..j + length], &mut dst[j..j + length]);
+                        continue;
+                    }
+                    for (i, v) in line.iter_mut().enumerate() {
+                        *v = dst[j + i * stride];
                     }
                     if stride == 1 {
                         smooth_x(k, mode, cval, line, &mut dst[j..j + length]);
@@ -467,7 +539,7 @@ pub fn gaussian_lines_into<T: Scalar, U: Scalar + From<T>>(
     }
     if first {
         for (d, &v) in dst.iter_mut().zip(src) {
-            *d = U::from(v);
+            *d = U::truncate(v.into());
         }
     }
     Ok(())

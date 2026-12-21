@@ -196,3 +196,214 @@ fn physical_xy_edges_do_not_replace_z_neighbors() {
         }
     }
 }
+
+#[test]
+fn hessian_scores_and_replicated_diagonals() {
+    use chunkprocessing::filters::{
+        hessian_plane_with_boundary_into, laplacian_plane_with_boundary_into,
+    };
+    use chunkprocessing::keypoints::{hessian_response3_into, HessianResponse::*};
+    for (m, a, b, c) in [
+        ([4., 0., 0., -2., 0., 1.], 4., 2., 1.),
+        ([1., 3., 0., 1., 0., 1.], 4., 2., 1.),
+        ([2., 0., 0., 2., 0., -2.], 2., 2., 2.),
+        ([1., 1., 1., 1., 1., 1.], 3., 0., 0.),
+    ] {
+        let src = m.each_ref().map(std::slice::from_ref);
+        for (kind, refval) in [
+            (Blob, a * b * c),
+            (Tube, b * c / (a + 1e-12)),
+            (Sheet, a * c / (b + 1e-12)),
+        ] {
+            let mut dst = [77.; 3];
+            hessian_response3_into(src, kind, 2., &mut dst[1..2]).unwrap();
+            assert!((f64::from(dst[1]) - 64. * refval).abs() < 2e-5);
+            assert_eq!([dst[0], dst[2]], [77.; 2]);
+            assert!(hessian_response3_into(src, kind, 0., &mut dst[0..1]).is_err());
+            assert_eq!(dst[0], 77.);
+        }
+    }
+    for (h, w) in [(1, 1), (3, 4), (4, 137)] {
+        let p: [Vec<f32>; 3] = std::array::from_fn(|z| {
+            (0..h * w)
+                .map(|i| {
+                    let (x, y) = (i % w, i / w);
+                    (x * x + 2 * y * y + 3 * z * z + 4 * x * y + 8 * x * z + 12 * y * z) as f32
+                })
+                .collect()
+        });
+        let refs = p.each_ref().map(Vec::as_slice);
+        let mut f: [Vec<f32>; 6] = std::array::from_fn(|_| vec![0.; h * w]);
+        let mut lap = vec![0.; w * h];
+        hessian_plane_with_boundary_into(
+            [3, h, w],
+            1,
+            &refs,
+            Replicate,
+            f.each_mut().map(Vec::as_mut_slice),
+        )
+        .unwrap();
+        laplacian_plane_with_boundary_into([3, h, w], 1, &refs, Replicate, [&mut lap]).unwrap();
+        for i in 0..h * w {
+            let (x, y) = (i % w, i / w);
+            let fx = (x.saturating_add(1).min(w - 1) - x.saturating_sub(1)) as f32 / 2.;
+            let fy = ((y + 1).min(h - 1) - y.saturating_sub(1)) as f32 / 2.;
+            assert_eq!(
+                [f[1][i], f[2][i], f[4][i]],
+                [4. * fx * fy, 8. * fx, 12. * fy]
+            );
+            assert_eq!(lap[i], f[0][i] + f[3][i] + 6.);
+            if fx * fy == 1. {
+                assert_eq!(lap[i], 12.);
+            }
+        }
+    }
+}
+
+#[test]
+fn dog_checks_every_neighbor_and_both_signs() {
+    use chunkprocessing::keypoints::strict_scale_extrema_plane_into;
+    let run = |p: &[[f32; 9]; 9], lo: bool, hi: bool, t: f64| {
+        let plane = |j: usize| [p[j].as_slice(), p[j + 1].as_slice(), p[j + 2].as_slice()];
+        let mut dst = [-1; 3];
+        let count = strict_scale_extrema_plane_into(
+            [3, 3],
+            lo.then(|| plane(0)),
+            plane(3),
+            hi.then(|| plane(6)),
+            t,
+            &mut dst[1..],
+        )?;
+        assert_eq!(dst, [-1, if count == 1 { 4 } else { -1 }, -1]);
+        Ok::<usize, chunkprocessing::ImageError>(count)
+    };
+    for v in [-1., 1.] {
+        let mut p = [[0.; 9]; 9];
+        p[4][4] = v;
+        assert!(run(&p, false, false, 0.).is_err());
+        assert_eq!(run(&p, true, true, 1f64.next_up()).unwrap(), 0);
+        for j in (0..81).map(|i| i * 37 % 81).filter(|&j| j != 40) {
+            for factor in [1., 2.] {
+                p[j / 9][j % 9] = v * factor;
+                assert_eq!(run(&p, true, true, 1.).unwrap(), 0);
+                assert_eq!(run(&p, false, true, 1.).unwrap(), usize::from(j < 27));
+                assert_eq!(run(&p, true, false, 1.).unwrap(), usize::from(j >= 54));
+            }
+            p[j / 9][j % 9] = 0.;
+            assert_eq!(run(&p, true, true, 1.).unwrap(), 1);
+        }
+    }
+}
+
+#[test]
+fn hessian_rotated_spectra_and_batches() {
+    use chunkprocessing::keypoints::{hessian_response3_into, HessianResponse::*};
+    // Columns of Q are pairwise orthogonal with squared norm 9. Thus
+    // Q diag(d) Q^T has exact eigenvalues 9*d, including degeneracies.
+    let q = [[1., 2., -2.], [2., 1., 2.], [2., -2., -1.]];
+    let mut fields: [Vec<f32>; 6] = std::array::from_fn(|_| Vec::new());
+    let mut spectra = Vec::new();
+    for d in [
+        [4., -2., 1.],
+        [2., -2., 2.],
+        [1., 1., 1.],
+        [11., -2., 0.],
+        [8., 0., 0.],
+        [0.; 3],
+    ]
+    .into_iter()
+    .chain((0..133).map(|i| {
+        [
+            i as f64 - 71.,
+            (i * 37 % 61) as f64 - 31.,
+            (i * 5 % 23) as f64,
+        ]
+    })) {
+        for (f, (a, b)) in fields
+            .iter_mut()
+            .zip([(0, 0), (0, 1), (0, 2), (1, 1), (1, 2), (2, 2)])
+        {
+            f.push((0..3).map(|k| q[a][k] * q[b][k] * d[k]).sum::<f64>() as f32);
+        }
+        let mut v = d.map(|x| 9. * x.abs());
+        v.sort_by(|a, b| b.total_cmp(a));
+        spectra.push(v);
+    }
+    for kind in [Blob, Tube, Sheet] {
+        let mut out = vec![0.; spectra.len()];
+        hessian_response3_into(fields.each_ref().map(Vec::as_slice), kind, 1., &mut out).unwrap();
+        let mut split = out.clone();
+        split.fill(99.);
+        for (j, chunk) in split.chunks_mut(17).enumerate() {
+            let i = j * 17;
+            hessian_response3_into(
+                fields.each_ref().map(|f| &f[i..i + chunk.len()]),
+                kind,
+                1.,
+                chunk,
+            )
+            .unwrap();
+        }
+        assert_eq!(out, split);
+        for (&value, &[a, b, c]) in out.iter().zip(&spectra) {
+            let want = match kind {
+                Blob => a * b * c,
+                Tube => b * c / (a + 1e-12),
+                Sheet => a * c / (b + 1e-12),
+            };
+            assert!(
+                (f64::from(value) - want).abs() <= 2e-5 * (1. + want),
+                "{kind:?} {a} {b} {c}: {value}"
+            );
+        }
+    }
+}
+
+#[test]
+fn dog_is_independent_of_z_groups_and_workers() {
+    const AREA: usize = 7 * 13;
+    let scales: [Vec<Vec<f32>>; 3] = std::array::from_fn(|s| {
+        (0..13)
+            .map(|z| {
+                (0..AREA)
+                    .map(|i| ((z * 193 + i * 71 + s * 13 + z * s * i * 5) % 251) as f32 - 125.)
+                    .collect()
+            })
+            .collect()
+    });
+    let select = |z: usize| {
+        let triple = |s: usize| {
+            [
+                scales[s][z - 1].as_slice(),
+                scales[s][z].as_slice(),
+                scales[s][z + 1].as_slice(),
+            ]
+        };
+        let mut dst = [-7; 55];
+        let n = chunkprocessing::keypoints::strict_scale_extrema_plane_into(
+            [7, 13],
+            Some(triple(0)),
+            triple(1),
+            Some(triple(2)),
+            10.,
+            &mut dst,
+        )
+        .unwrap();
+        assert!(dst[..n].windows(2).all(|p| p[0] < p[1]));
+        assert!(dst[n..].iter().all(|&x| x == -7));
+        dst[..n].iter().map(|&i| (z, i)).collect::<Vec<_>>()
+    };
+    let resident = (1..12).flat_map(select).collect::<Vec<_>>();
+    assert!(!resident.is_empty());
+    let split = std::thread::scope(|scope| {
+        let groups = (1..12)
+            .step_by(4)
+            .map(|z| scope.spawn(move || (z..(z + 4).min(12)).flat_map(select).collect::<Vec<_>>()))
+            .collect::<Vec<_>>();
+        groups
+            .into_iter()
+            .flat_map(|job| job.join().unwrap())
+            .collect::<Vec<_>>()
+    });
+    assert_eq!(resident, split);
+}

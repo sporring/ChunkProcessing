@@ -90,7 +90,7 @@ def correlate_f32_into(src, weights, out):
 def gaussian_derivative_into(
     src, sigma, out, *, order, axes=None, radius=None, mode="reflect", cval=0, scratch=None
 ):
-    """Apply floating Gaussian derivatives of orders 0–5 in selected axis order."""
+    """Write floating Gaussian derivatives of orders 0–6 in selected axis order."""
     return _native.gaussian_derivative_into(
         _library(),
         src,
@@ -181,7 +181,7 @@ def grey_plan(
 
 
 def sobel_magnitude_into(src, out, work=None, *, directional="wrap"):
-    """Unnormalized reflected directional magnitude with NumPy sqrt promotion for integer images."""
+    """Reflected Sobel magnitude. Use directional="wide" for exact integer sums of squares."""
     return _native.sobel_magnitude_into(_library(), src, out, work, directional=directional)
 
 
@@ -206,17 +206,17 @@ def label_workspace_len(shape_zyx, connectivity):
 
 
 def label_into(src, connectivity, labels, parents):
-    """Write compact ZYX labels and return the component count."""
+    """Write compact YX or ZYX labels and return the component count."""
     return _native.label_into(_library(), src, connectivity, labels, parents)
 
 
 def boxes_into(labels, max_label, starts, stops, present):
-    """Write half-open ZYX bounds and presence for IDs 1 through max_label."""
+    """Write half-open YX or ZYX bounds and presence for IDs 1 through max_label."""
     return _native.boxes_into(_library(), labels, max_label, starts, stops, present)
 
 
 def edt_into(mask, distances, work=None):
-    """Exact unsigned unit-grid Float64 distance to zero in ZYX."""
+    """Exact unsigned unit-grid Float64 distance to zero in YX or ZYX."""
     return _native.edt_into(_library(), mask, distances, work)
 
 

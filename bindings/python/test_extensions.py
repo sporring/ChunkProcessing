@@ -64,8 +64,10 @@ class Extensions(unittest.TestCase):
                     cp.zoom_plan(a.shape, (1, 3), t, order, "nearest", prefilter=True).workspace(),
                     25 * 26,
                 )
+        # Integer prefiltering became explicit in array revision 2.
+        self.assertEqual(cp.zoom_plan((3, 4), (7, 8), np.uint16, 3, prefilter=True).workspace(), 12)
         with self.assertRaises(ValueError):
-            cp.zoom_plan((3, 4), (7, 8), np.uint16, 3, prefilter=True)
+            cp.zoom_plan((3, 4), (7, 8), np.bool_, 3, prefilter=True)
 
     def test_exterior(self):
         a = np.random.default_rng(42).integers(0, 65536, CASE["shape"], dtype="u2")

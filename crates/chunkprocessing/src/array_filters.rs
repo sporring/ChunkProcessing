@@ -6,7 +6,7 @@ pub use extended::{gaussian_derivative_into, Derivative};
 mod smoothing;
 pub use smoothing::{
     gaussian_into, gaussian_lines_into, gaussian_partial_into, sobel_magnitude_into,
-    sobel_saturating_into, SobelSample,
+    sobel_saturating_into, sobel_wide_into, SobelSample, WideSobel,
 };
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -297,7 +297,61 @@ impl<T: GreySample> Neighborhood<'_, T> {
         }
     }
 
-    fn median(&self, shape: [usize; 3], src: &[T], dst: &mut [T], work: &mut [T]) -> Result<()> {
+    /// One direct order statistic per output. Never round input votes.
+    pub fn rank_into<U: RankStorage<T>>(
+        &self,
+        shape: [usize; 3],
+        src: &[T],
+        dst: &mut [U],
+        work: &mut [T],
+    ) -> Result<()> {
+        let n = elements(shape)?;
+        if src.len() != n || dst.len() != n || !matches!(self.operation, Median | Minimum | Maximum)
+        {
+            return Err(ImageError::Buffer);
+        }
+        let work = work
+            .get_mut(..self.workspace(shape)?)
+            .ok_or(ImageError::Workspace)?;
+        if self.operation == Median {
+            return self.median(shape, src, dst, work);
+        }
+        let [d, h, w] = shape;
+        for (i, row) in dst.chunks_exact_mut(w).enumerate() {
+            for (x, v) in row.iter_mut().enumerate() {
+                let mut best = if self.operation == Minimum {
+                    T::HIGH
+                } else {
+                    T::LOW
+                };
+                for &[dz, dy, dx] in self.offsets {
+                    let sample = match (
+                        self.mode.shift(i / h, dz.into(), d),
+                        self.mode.shift(i % h, dy.into(), h),
+                        self.mode.shift(x, dx.into(), w),
+                    ) {
+                        (Some(z), Some(y), Some(q)) => src[(z * h + y) * w + q],
+                        _ => self.cval,
+                    };
+                    best = if self.operation == Minimum {
+                        best.min_sample(sample)
+                    } else {
+                        best.max_sample(sample)
+                    };
+                }
+                *v = U::finish(best);
+            }
+        }
+        Ok(())
+    }
+
+    fn median<U: RankStorage<T>>(
+        &self,
+        shape: [usize; 3],
+        src: &[T],
+        dst: &mut [U],
+        work: &mut [T],
+    ) -> Result<()> {
         let [d, h, w] = shape;
         let mut rows = crate::filled(self.offsets.len(), (None, 0i64))?;
         for (i, out) in dst.chunks_exact_mut(w).enumerate() {
@@ -315,7 +369,7 @@ impl<T: GreySample> Neighborhood<'_, T> {
                         .and_then(|r| self.mode.shift(x, dx, w).map(|q| r[q]))
                         .unwrap_or(self.cval);
                 }
-                *v = T::select_middle(work);
+                *v = U::finish(T::select_middle(work));
             }
         }
         Ok(())
@@ -323,6 +377,7 @@ impl<T: GreySample> Neighborhood<'_, T> {
 }
 
 mod rectangle;
+use crate::RankStorage;
 pub use rectangle::Rectangle;
 mod analysis;
 pub use analysis::{Analysis, AnalysisSample, Kind, Method};
