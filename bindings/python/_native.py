@@ -2,6 +2,7 @@
 
 import ctypes as c
 import math
+import weakref
 from functools import lru_cache
 from pathlib import Path
 from sys import float_info
@@ -119,6 +120,9 @@ def _load(path):
             ]
             signatures["correlate_volume_" + kind] = image + image + dst
             signatures["gaussian_volume_" + kind] = image + [p, p] + dst + dst
+    signatures["fft_plan"] = [flag, u, u, u, p, p]
+    signatures["fft_execute"] = [p, flag, p, u, p, u, p, u]
+    signatures["fft_free"] = [p]
     complete = True
     for name, args in signatures.items():
         fn = getattr(lib, "cp_v1_" + name, None)
@@ -1427,3 +1431,117 @@ def shear_plan(lib, shape, dtype, shifts_zyx, order=1, mode="nearest"):
         raise ValueError("Expected a zero-diagonal integer shift matrix and nearest exterior")
     matrix = np.array(shifts, dtype=np.float64, order="C", copy=True)
     return _Sampling(lib, shape, shape, dtype, order, mode, 0, 4, matrix)
+
+
+class _FftOwner:
+    """A local reference keeps the plan alive while CDLL releases the GIL."""
+
+    def __init__(self, lib, shape, real):
+        self.lib = lib
+        self.ptr = c.c_void_p()
+        counts = (c.c_uint64 * 3)()
+        weakref.finalize(self, lib.cp_v1_fft_free, self.ptr)
+        _check(lib.cp_v1_fft_plan(0 if real else 1, *shape, c.byref(self.ptr), counts))
+        self.counts = tuple(counts)
+
+
+class _FftPlan:
+    def __init__(self, lib, shape, real):
+        if not isinstance(real, bool):
+            raise TypeError("real must be a Boolean")
+        d, h, w = _shape(shape, (3,))
+        self._spatial = ((d, h, w), np.float32 if real else np.complex64)
+        self._spectral = ((d, h, w // 2 + 1 if real else w), np.complex64)
+        self._real = real
+        self._owner = _FftOwner(lib, (d, h, w), real)
+
+    def close(self):
+        """Release the plan after any already-started calls return."""
+        self._owner = None
+
+    def _active(self):
+        owner = self._owner
+        if owner is None:
+            raise RuntimeError("Closed FFT plan")
+        return owner
+
+    def __enter__(self):
+        self._active()
+        return self
+
+    def __exit__(self, *exc):
+        self.close()
+
+    def workspace_len(self, inverse=False, *, consume=False):
+        """Required flat float32 elements for the selected operation."""
+        if consume and not (inverse and self._real):
+            raise ValueError("Only real inverse accepts consume")
+        return self._active().counts[2 if consume else int(bool(inverse))]
+
+    def _execute(self, op, src, out, work):
+        owner = self._active()
+        if op == 2 and not self._real:
+            raise ValueError("Only real inverse accepts consume")
+        shape, dtype = self._spectral if op else self._spatial
+        if not _dense(src, dtype) or src.shape != shape or (op == 2 and not src.flags.writeable):
+            raise ValueError("Invalid FFT input")
+        _destination(out, *(self._spatial if op else self._spectral))
+        tmp = _workspace(src, work, owner.counts[op], dtype=np.float32)
+        _check(
+            owner.lib.cp_v1_fft_execute(
+                owner.ptr,
+                op,
+                src.ctypes.data,
+                src.nbytes // 4,
+                out.ctypes.data,
+                out.nbytes // 4,
+                tmp.ctypes.data,
+                tmp.size,
+            )
+        )
+        return out
+
+    def _in_place(self, inverse, data, work):
+        owner = self._active()
+        if self._real:
+            raise ValueError("In-place FFT requires a complex plan")
+        _destination(data, *self._spectral)
+        tmp = _workspace(data, work, owner.counts[inverse], dtype=np.float32)
+        _check(
+            owner.lib.cp_v1_fft_execute(
+                owner.ptr,
+                6 if inverse else 5,
+                None,
+                0,
+                data.ctypes.data,
+                data.nbytes // 4,
+                tmp.ctypes.data,
+                tmp.size,
+            )
+        )
+        return data
+
+    def forward_in_place(self, data, work=None):
+        """Overwrite an exclusive complex volume with its full spectrum."""
+        return self._in_place(False, data, work)
+
+    def inverse_in_place(self, data, work=None):
+        """Overwrite an exclusive full complex spectrum with its normalized inverse."""
+        return self._in_place(True, data, work)
+
+    def forward_into(self, src, out, work=None):
+        """Write the unscaled spectrum and preserve src."""
+        return self._execute(0, src, out, work)
+
+    def inverse_into(self, src, out, work=None):
+        """Write the normalized inverse and preserve the spectrum."""
+        return self._execute(1, src, out, work)
+
+    def inverse_consume(self, src, out, work=None):
+        """Write the normalized real inverse using src as writable workspace."""
+        return self._execute(2, src, out, work)
+
+
+def fft_plan(lib, shape, *, real=True):
+    """Plan a real or complex transform over a complete ZYX array."""
+    return _FftPlan(lib, shape, real)

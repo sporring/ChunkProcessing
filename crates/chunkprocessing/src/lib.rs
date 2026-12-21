@@ -43,6 +43,8 @@ mod binary_morphology;
 pub mod components;
 mod convolution;
 pub mod equalization;
+#[cfg(feature = "fft")]
+pub mod fft;
 pub mod filters;
 mod gaussian;
 pub mod geometry;

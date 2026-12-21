@@ -70,3 +70,15 @@ The [plane comparisons](../benchmarks/PLANES.md) use the M1 lowlevel build. Its 
 ## Comparing hosts
 
 Use the [benchmark commands](../benchmarks/README.md) with both revisions on the same host. Record CPU, OS, compiler and LLVM versions, target flags, worker count, build revisions and input hashes. Retain first calls, warm-ups and steady samples, reverse launch order and report variation. Check the entire output. Treat the [OS test matrix](../.github/workflows/rust.yml) as correctness coverage when it runs. Cross-compilation and disabling SIMD on one processor cannot establish performance on another.
+
+## FFT plans
+
+The optional [FFT implementation](../crates/chunkprocessing/src/fft.rs)
+uses the RustFFT and RealFFT planners with their default CPU selection.
+The baseline gathers up to eight adjacent columns per batch and normalizes
+during inverse scatter. Eight is an initial tuning choice. Before changing
+it, measure full-depth tiles and independently allocated planes as well as
+dense volumes, including irregular final groups. Compare line workspace
+and peak memory alongside both directions. The [first measurements](../benchmarks/fft/README.md)
+cover macOS arm64 only. Require the direct DFT and relative L2 checks on
+every target. Different FFT decompositions can change the last bits.

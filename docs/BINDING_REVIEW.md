@@ -12,7 +12,7 @@ The host audit counts 169 F# bindings in `ChunkCore.ChunkFunctions`. Production 
 | Layout | Shape, metadata, component ownership, row copies and permutations | Borrowed typed input and caller-owned output, no conversion images |
 | Reductions | Sampling, sparse dictionaries, worker state, merge order and result maps | Typed partials, checked count updates, numerical merge and projection |
 | Replay and noise | Per-enumeration state, stream order, seed and global sample positions | Apply a supplied model or generate draws for specified samples |
-| Host-specific work | Generic F# callbacks, typed folds, finite difference tables, TIFF and FFTW plans | No callback or scheduling API. FFT migration remains on hold. |
+| Host-specific work | Generic F# callbacks, typed folds, finite difference tables, TIFF and FFTW plans | No callback or scheduling API. Compare [split FFT plans](../spec/operations/fft-plans.md) with the host FFTW stages. |
 
 ### Host work possible with current bindings
 

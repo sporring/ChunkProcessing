@@ -56,6 +56,7 @@ which entry points support streaming.
 - [Geometry and objects](docs/API.md#geometry-and-objects) include resampling, labeling, bounding boxes and distance transforms.
 - [Measurements and features](docs/API.md#measurements-and-features) include statistics, histograms, structure tensors and keypoint responses.
 - [Intensity, masks and components](docs/API.md#intensity-masks-and-components) include thresholding, equalization, noise and vector operations.
+- [Fourier transforms](docs/API.md#fourier-transforms) support real and complex volumes, separate XY and Z passes and in-place Z across independent planes.
 
 ## Release status
 

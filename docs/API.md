@@ -2,7 +2,7 @@
 
 Start with the [same maximum filter in three languages](#maximum-in-three-languages)
 or jump to [filters](#filters-and-morphology), [geometry](#geometry-and-objects),
-[measurements](#measurements-and-features) or [pointwise operations](#intensity-masks-and-components).
+[measurements](#measurements-and-features), [Fourier transforms](#fourier-transforms) or [pointwise operations](#intensity-masks-and-components).
 Each row describes a computation once. Names in the language columns are
 entry points. A dash means there is no corresponding public call in that
 binding. A shared row does not imply identical defaults or interchangeable
@@ -75,8 +75,10 @@ before integrating a new build.
 
 Add `chunkprocessing = { path = "/path/to/ChunkProcessing/crates/chunkprocessing" }`
 under `[dependencies]` in your application's Cargo.toml. The safe Rust
-crate has no runtime dependencies. From this checkout run
-`cargo doc --locked --no-deps -p chunkprocessing --open` for the full
+crate has no default runtime dependencies. Enable `features = ["fft"]`
+for the reusable FFT plans. The shared library enables these automatically.
+From this checkout run
+`cargo doc --locked --no-deps -p chunkprocessing --features fft --open` for the full
 rustdoc reference. The [crate root](../crates/chunkprocessing/src/lib.rs)
 lists the modules and re-exports.
 
@@ -350,6 +352,98 @@ Rust also exposes [registration](../spec/operations/registration.md),
 PCA through `tensor::Pca` and contiguous transforms through
 `spectra::FftPlan`. See the [complete operation index](../spec/README.md)
 for additional Rust-only computations and experimental limits.
+
+## Fourier transforms
+
+Use [reusable FFT plans](../spec/operations/fft-plans.md) for a single
+unshifted real or complex transform. Shapes are ZYX. Forward is unscaled,
+inverse divides by the transformed sample count. Use Float32 for real data
+and Complex64 for spectra. A real plan stores only W/2 + 1 bins along X
+(integer division). Keep the original spatial width for the inverse.
+
+**Memory layout.** Each complex sample occupies eight bytes, two native-endian
+Float32 values in the order `real, imaginary`. X varies fastest. The same
+bytes back all three interfaces. Rust `Complex32` names the precision of
+each component. NumPy `complex64` names the size of the pair. In F# use
+`Chunk<float32>` or a span of `single`. F# `float` and
+`System.Numerics.Complex` use double precision and have incompatible layouts.
+
+| For a row of C complex samples | Representation |
+|---|---|
+| Rust | C values of `fft::Complex32` |
+| NumPy | C values of `np.complex64` |
+| StackProcessing | 2C values of `float32` in the active chunk span |
+| .NET Z pass | H × C complex columns per plane, 8 × H × C active bytes per plane |
+
+For example, real widths 4 and 5 both produce C = 3. NumPy sees shape
+`(D, H, 3)`. Each F# plane has storage size `(6UL, H, 1UL)`. Preserve
+`LogicalSize` and `HermitianPackedComplex64Interleaved(0, W)`. Axis 0 in
+StackProcessing's XYZ metadata corresponds to NumPy axis −1. Full complex
+uses C = W. Pass the original width to the inverse in both cases.
+
+To inspect a C-contiguous NumPy spectrum without copying, use
+`pairs = f.view(np.float32).reshape(*f.shape, 2)`. Then
+`pairs[z, y, x, 1]` is the imaginary part, corresponding to the F#
+plane's float at `2 * (y * C + x) + 1`. Keep the original complex array
+for FFT calls. A set of separately allocated planes shares this sample
+layout but cannot be viewed as a single contiguous NumPy volume.
+
+| Computation | Rust with `fft` | Python | .NET |
+|---|---|---|---|
+| Real XYZ | `fft::Plan::real([d,h,w])` | `cp.fft_plan((d,h,w))` | `FftPlan.RealXYZ(shape)` |
+| Complex XYZ | `fft::Plan::complex([d,h,w])` | `cp.fft_plan((d,h,w), real=False)` | `FftPlan.ComplexXYZ(shape)` |
+| One XY plane | Use depth one | Use depth one | `FftPlan.RealXY(h,w)` or `ComplexXY(h,w)` |
+| Complex Z in place | `fft::Plan::columns(d)` | — | `FftPlan.ComplexZ(d)` |
+
+Python plans support `forward_into` and `inverse_into`. Preallocate a
+flat Float32 workspace using `plan.workspace_len()` or let the call
+allocate it. A preserving real inverse uses one additional packed
+spectrum. Complex plans also offer `forward_in_place` and `inverse_in_place`
+on one writable array. For real data, save memory by giving up the packed
+spectrum after its last use.
+
+```python
+with cp.fft_plan(x.shape) as plan:
+    d, h, w = x.shape
+    f = np.empty((d, h, w // 2 + 1), np.complex64)
+    work = np.empty(max(plan.workspace_len(),
+                        plan.workspace_len(True, consume=True)), np.float32)
+    plan.forward_into(x, f, work)
+    restored = plan.inverse_consume(f, np.empty_like(x), work)
+```
+
+In .NET a complex sample occupies two adjacent floats, real first.
+For a real XY plane, call `xy.ForwardInto(input, packed, scratch)`
+with exactly `2 * h * (w / 2 + 1)` output floats. Write directly to
+each final unpublished plane. Release the real input after its last use.
+With StackProcessing's F# helpers use the active spans directly.
+
+```fsharp
+xy.ForwardInto(Chunk.span<float32> input, Chunk.span<float32> packed, scratchXY)
+let descriptor = Plane(uint64 localZ, packed.Bytes, packed.ByteLength)
+```
+
+Keep the chunk alive until its last use. The descriptor uses a zero-based
+Z within this transform, independent of the global chunk index.
+For an exclusive array of those planes use the following Z pass.
+
+```csharp
+using var z = FftPlan.ComplexZ(depth);
+int columns = checked(height * (width / 2 + 1));
+var scratch = new float[Math.Max(z.ForwardScratchLength, z.InverseScratchLength)];
+var table = new byte[Native.PlaneWorkspaceBytes(planes.Length)];
+z.ForwardZInPlace(planes, columns, scratch, table);
+// Use the spectrum here. The inverse overwrites the same planes.
+z.InverseZInPlace(planes, columns, scratch, table);
+```
+
+Finish with `xy.InverseConsume(packed, output, scratchXY)` for each
+plane. For full complex data use `ComplexXY`, `width * height` columns
+and `ForwardInPlace` or `InverseInPlace`. Size scratch for each plan
+or reuse the largest rental for sequential calls. A Z call requires the
+entire transformed depth. When memory is limited, supply fewer columns
+at a time using a full-depth dense tile. The host owns any temporary
+storage. See [measurements](../benchmarks/fft/README.md).
 
 ## Maintaining the reference
 

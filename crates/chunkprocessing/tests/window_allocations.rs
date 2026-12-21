@@ -350,3 +350,36 @@ fn replay_and_counter_noise_use_only_caller_storage() {
     std::hint::black_box(&y);
     assert_eq!(COUNT.with(Cell::get), before);
 }
+
+#[test]
+#[cfg(feature = "fft")]
+fn fft_execution_uses_only_caller_storage() {
+    use fft::{Complex32, Plan};
+    let real = Plan::real([3, 5, 97]).unwrap();
+    let z = Plan::columns(3).unwrap();
+    let c = Plan::complex([3, 5, 49]).unwrap();
+    let n = [&real, &z, &c]
+        .into_iter()
+        .map(|p| p.work_len(false).max(p.work_len(true)))
+        .max()
+        .unwrap();
+    let mut work = vec![Complex32::default(); n];
+    let mut f = vec![Complex32::default(); 3 * 5 * 49];
+    let mut row = [0.; 97];
+    let mut output = [0.; 3 * 5 * 97];
+    let before = COUNT.with(Cell::get);
+    real.forward_real_into(&[1.; 3 * 5 * 97], &mut f, &mut row, &mut work)
+        .unwrap();
+    let (a, b) = f.split_at_mut(5 * 49);
+    let mut planes = [a, b];
+    z.z_slabs_in_place(&mut planes, 5 * 49, false, &mut work)
+        .unwrap();
+    z.z_slabs_in_place(&mut planes, 5 * 49, true, &mut work)
+        .unwrap();
+    c.complex_in_place(&mut f, false, &mut work).unwrap();
+    c.complex_in_place(&mut f, true, &mut work).unwrap();
+    real.inverse_real_consume(&mut f, &mut output, &mut work)
+        .unwrap();
+    assert_eq!(COUNT.with(Cell::get), before);
+    assert!(output.iter().all(|v| (v - 1.).abs() < 1e-5));
+}

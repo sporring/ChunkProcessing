@@ -2,6 +2,11 @@
 
 P/Invoke and a ctypes adapter exercise a private, versioned [C interface](../crates/chunkprocessing-ffi/include/chunkprocessing.h) in the same release binary on 64-bit hosts. Only .NET currently exercises the binary line and component calls. Installed packages and production client dispatch remain separate work.
 
+[FFT plans](operations/fft-plans.md) add disposable native tables. The plan
+retains no buffer addresses. Python exposes dense XYZ. .NET also exposes XY
+and in-place Z over dense tiles or exclusive consecutive slabs. Both bindings
+enable the Rust `fft` feature and require matching builds.
+
 The [dense scalar contract](scalar-types.md) covers the generic whole-array functions in Python and typed spans in .NET. The narrower private qim3d fallback probes and StackProcessing plane calls below retain their client-specific scope.
 
 See [StackProcessing plane and slab operations](operations/stack-planes.md) for explicit-spacing geometry, banded signed distance, Sobel magnitude, fused derivatives and additive counts.

@@ -1,5 +1,8 @@
 # CPU and streaming benchmarks
 
+[FFT plans](fft/README.md) compare dense and split passes, with a separate
+large-volume memory check and an opt-in FFTW reference.
+
 [Array revision 2](ARRAY_ROUND_TWO.md) measures complete Python calls
 with fresh and reused storage. [Scale detectors](keypoints/README.md#scale-detectors)
 covers the Hessian, LoG and stateless DoG plane calls.

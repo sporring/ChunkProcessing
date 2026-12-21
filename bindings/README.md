@@ -149,11 +149,12 @@ dotnet fsi --lib:"$host" --exec reference/stackprocessing/check.fsx
 cp "$CHUNKPROCESSING_LIB" "$managed/"
 dotnet fsi --reference:"$managed/ChunkProcessing.dll" --exec bindings/dotnet/spatial.fsx
 dotnet fsi --reference:"$managed/ChunkProcessing.dll" --exec bindings/dotnet/logic.fsx
-for script in outer_product keypoints axis pointwise reductions typed replay median gaussian scalar planes kernels; do
+for script in fft outer_product keypoints axis pointwise reductions typed replay median gaussian scalar planes kernels; do
   dotnet fsi --reference:"$managed/ChunkProcessing.dll" --exec "bindings/dotnet/$script.fsx" || exit 1
 done
 dotnet fsi --lib:../stackProcessing/src/Chunk --reference:"$managed/ChunkProcessing.dll" --exec bindings/dotnet/stream.fsx
 python -B bindings/python/test_native.py -v
+python -B bindings/python/test_fft.py -v
 python -B bindings/python/test_array_filters.py -v
 python -B bindings/python/test_analysis.py -v
 python -B bindings/python/test_spatial.py -v

@@ -19,7 +19,7 @@ Both reports used ChunkProcessing `639aeeb`. The later [threshold](../benchmarks
 
 ## StackProcessing binding checkpoint
 
-StackProcessing `b9f7a42b` integrates the typed-span calls and distinguishes sparse keys from explicitly binned histograms. [Ordered equalization and seeded noise](../spec/operations/equalization-noise.md) are ready for consumer testing. Follow the [binding review](BINDING_REVIEW.md) for replay lifetimes, logical sample offsets and [span size measurements](../benchmarks/REPLAY.md). Test repeated enumeration, cancellation and whole-pipeline throughput under the host scheduler. FFT migration remains on hold.
+StackProcessing `b9f7a42b` integrates the typed-span calls and distinguishes sparse keys from explicitly binned histograms. [Ordered equalization and seeded noise](../spec/operations/equalization-noise.md) are ready for consumer testing. Follow the [binding review](BINDING_REVIEW.md) for replay lifetimes, logical sample offsets and [span size measurements](../benchmarks/REPLAY.md). Test repeated enumeration, cancellation and whole-pipeline throughput under the host scheduler. Test [FFT plans](../spec/operations/fft-plans.md) in both hosts, including full-depth Z tiles and peak memory during real I/O.
 
 ## Follow-up verification and next integration steps
 

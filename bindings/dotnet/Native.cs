@@ -75,7 +75,7 @@ public static unsafe partial class Native
         catch (BadImageFormatException) { return false; }
     }
 
-    private static void Check(int status)
+    internal static void Check(int status)
     {
         switch (status)
         {

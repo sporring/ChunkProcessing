@@ -10,6 +10,7 @@ A specification defines what to preserve. A reference driver records what a part
 
 | Operation | Scope | Upstream evidence | Implementation | Next check |
 |---|---|---|---|---|
+| [FFT plans](operations/fft-plans.md) | Float32 and Complex64 XYZ, separate XY and Z | Direct Float64 DFT | Rust, Python and .NET | [Measure host pipelines](../benchmarks/fft/README.md) |
 | [Array revision 2](operations/array-round-two.md) | Mixed-output filters, per-axis extrema, wide Sobel and YX measurements | qim3d d2d9cc0 | [Independent checks including integer splines](../bindings/python/test_array_round_two.py) | [Release measurements and consumer handover](../benchmarks/ARRAY_ROUND_TWO.md) |
 | [Wide integer morphology](operations/wide-morphology.md) | Six non-flat operations on YX and ZYX | [Independent Python integer calculations](../bindings/python/test_wide_morphology.py) | Explicit wide arithmetic | Consumer adoption and [measurements](../benchmarks/WIDE_MORPHOLOGY.md) on target hosts |
 | [Sampling and filter extensions](operations/qim3d-extensions.md) | Whole YX and ZYX images | qim3d 55068cb and SciPy 1.18.1 | [Adapter checks](../bindings/python/test_extensions.py) | [Verify dispatch limits](../benchmarks/QIM3D_EXTENSIONS.md) on target hosts |

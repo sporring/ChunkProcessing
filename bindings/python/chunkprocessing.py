@@ -30,6 +30,7 @@ __all__ = [
     "correlate_f32_into",
     "correlate_into",
     "edt_into",
+    "fft_plan",
     "float_bounds",
     "gaussian_derivative_into",
     "gaussian_into",
@@ -999,3 +1000,44 @@ def float_bounds(src):
         extrema are NaN if no finite samples exist.
     """
     return _native.float_bounds(_library(), src)
+
+
+def fft_plan(shape, *, real=True):
+    """Plan an unshifted, single-precision XYZ FFT and its normalized inverse.
+
+    Parameters
+    ----------
+    shape : tuple of int
+        Original spatial (depth, height, width), including for inverse calls.
+    real : bool, default True
+        Transform float32 to complex64 with width // 2 + 1 bins along X.
+        False uses complex64 with the full shape in both directions.
+        Each native-endian complex64 sample stores real then imaginary
+        float32. The C-contiguous X axis has one pair per frequency bin.
+
+    Returns
+    -------
+    plan
+        Context manager with forward_into(src, out, work=None) and
+        inverse_into(src, out, work=None). Both preserve src and return out.
+        For real plans, inverse_consume instead overwrites a writable packed
+        spectrum, saving one spectrum of scratch. Supply a Hermitian-compatible
+        spectrum to either real inverse. For complex plans, forward_in_place
+        and inverse_in_place take one writable complex64 volume and optional
+        work, returning the same array. The optional work array is flat float32
+        with at least workspace_len(inverse=False, consume=False) elements
+        for the chosen direction. Use separate buffers per simultaneous call.
+        Use a with block or close() to release native tables.
+
+    Examples
+    --------
+    >>> import numpy as np
+    >>> x = np.ones((2, 3, 5), np.float32)
+    >>> f = np.empty((2, 3, 3), np.complex64)
+    >>> with fft_plan(x.shape) as plan:
+    ...     _ = plan.forward_into(x, f)
+    ...     y = plan.inverse_consume(f, np.empty_like(x))
+    >>> np.allclose(x, y)
+    True
+    """
+    return _native.fft_plan(_library(), shape, real=real)

@@ -2,6 +2,9 @@
 
 **Status** — Draft from [API 302–320](../stackprocessing.md), StackFFT, ChunkFunctions 1229 and lowlevel.cpp. See [common rules](../README.md#family-specifications). No equivalent public qim3d transform was identified. Internal use of frequency methods does not require exposing a new Python API.
 
+The [implemented FFT plan subset](fft-plans.md) defines the Rust,
+Python and .NET calls. The broader consumer mappings here remain proposals.
+
 ## Representation
 
 A full complex64 plane of W × H logical samples occupies 2W × H × 1 f32 scalars, adjacent real then imaginary, X fastest. Check doubling, even storage width, paired shape, depth one and active length. Pass component offsets and strides without transposing the plane. Treat Hermitian packing as a separate domain.

@@ -2,6 +2,10 @@
 
 **Recommendation for evaluation, 20 December 2026.** Benchmark RealFFT for real X transforms and RustFFT for complex Y and Z transforms. Keep streaming, scheduling and temporary storage in StackProcessing. The most promising memory improvement is to write XY spectra directly into independently owned output planes and reuse them for Z. This needs no new FFT-specific chunk type.
 
+**Implementation update.** See the [reusable plans](../spec/operations/fft-plans.md)
+and [M1 measurements](../benchmarks/fft/README.md) for the first integration.
+The archive below describes the earlier experiment.
+
 ## What the archive measured
 
 The [benchmark archive](fft-comparison.zip) contains the source, locked dependencies, three runs and a summary. It compares RustFFT 6.4.1 and RealFFT 3.5.1 together against single-precision FFTW 3.3.10 on a virtualized AMD EPYC 9V74 running Linux x86-64. All paths use one thread, dense Float32 input and packed complex output. The Rust timings include copying each X row to preserve input and gathering and scattering up to eight Y or Z lines at a time.

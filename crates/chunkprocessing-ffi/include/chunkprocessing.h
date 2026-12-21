@@ -45,6 +45,25 @@ typedef struct {
 
 enum { CP_OK = 0, CP_INVALID = 1, CP_OVERLAP = 2, CP_PANIC = 3, CP_OVERFLOW = 4 };
 uint32_t cp_v1_abi(void); /* returns 1 */
+
+/* FFT plans own tables only. Hold until the last synchronous call returns.
+   kind 0 real, 1 complex, 2 complex Z only (h=w=1). All lengths in floats.
+   Complex data uses adjacent native float pairs (real, imaginary), X fastest.
+   Real spectra store w/2+1 pairs per row. Full spectra store w pairs.
+   info[3] = forward, inverse preserving, inverse consuming scratch lengths. */
+typedef struct { float *data; uint64_t len, z; } cp_fft_slab;
+int32_t cp_v1_fft_plan(uint8_t kind, uint64_t d, uint64_t h, uint64_t w,
+                       void **plan, uint64_t info[3]);
+int32_t cp_v1_fft_free(void *plan);
+/* op 0 forward, 1 inverse, 2 consuming real inverse. Only op 2 mutates src.
+   For ops 3/4 (Z) and 5/6 (complex XY or XYZ) use src=NULL, n=0.
+   Transform dst in place, odd op forward and even op inverse. */
+int32_t cp_v1_fft_execute(const void *plan, uint8_t op, float *src, uint64_t n,
+                          float *dst, uint64_t m, float *work, uint64_t len);
+/* Consecutive exclusive slabs with local first Z and length in floats.
+   columns counts complex samples per plane. */
+int32_t cp_v1_fft_z_slabs(const void *plan, uint8_t inverse, cp_fft_slab *table,
+                          uint64_t count, uint64_t columns, float *work, uint64_t len);
 /* 27 bytes: count then 13 (before,after) pairs. */
 int32_t cp_v1_binary_plan(uint32_t radius, uint8_t *plan, uint64_t len);
 int32_t cp_v1_binary_line(uint32_t radius, uint32_t index, uint8_t erode,

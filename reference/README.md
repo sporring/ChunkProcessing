@@ -20,6 +20,26 @@ dotnet fsi --lib:"$host" --exec reference/stackprocessing/check.fsx
 
 This checks `thresholdToUInt8Chunk`, shape and active bytes against the frozen fixture. The host now calls Rust. Comparing the host to the wrapper alone cannot establish numerical correctness. The separate [pool check](../bindings/dotnet/check.fsx) includes a scalar oracle and a missing-runtime case.
 
+### FFT layout exchange
+
+The [optional exchange](stackprocessing/fft_layout.py) uses the matching
+release library, NumPy and StackProcessing's [actual pooled chunks](https://github.com/sporring/stackProcessing/blob/fa4ee514/src/Chunk/Chunk.fs).
+Use the `managed` directory and `CHUNKPROCESSING_LIB` from the
+[binding build](../bindings/README.md#reproduce).
+
+```sh
+PYTHONPATH=bindings/python python -B reference/stackprocessing/fft_layout.py "$managed/ChunkProcessing.dll"
+```
+
+The two processes exchange native-endian bytes through temporary files.
+Each inverts the other's spectrum. Python checks both forwards against
+NumPy. The [F# probe](stackprocessing/fft_layout.fsx) loads only Chunk.fs,
+uses XY followed by Z on separate pooled planes and checks active lengths,
+guard bytes, nonzero global Z indices and releases. This exercises the
+ChunkProcessing bindings with StackProcessing storage. The production FFTW
+stages and qim3d dispatch remain outside this check. Routine tests use the
+[shared manual fixture](../tests/fixtures/fft-layout.json) without the hosts.
+
 ### Historical references
 
 Run `python3 -B reference/stackprocessing/check_specs.py` for the [original API index](../spec/stackprocessing.md) only at [291d7e5](https://github.com/sporring/stackProcessing/tree/291d7e53f7540de3c8618dc178d4aeae9e080af4) or the SPDX-only change at `27da9d6`. The checker verifies names and line ranges.

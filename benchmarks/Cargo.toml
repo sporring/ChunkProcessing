@@ -28,3 +28,11 @@ path = "median/windows.rs"
 [[bin]]
 name = "cp-keypoints"
 path = "keypoints/plan.rs"
+
+[features]
+fft = ["chunkprocessing/fft"]
+
+[[bin]]
+name = "cp-fft"
+path = "fft/plan.rs"
+required-features = ["fft"]

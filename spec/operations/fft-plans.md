@@ -1,0 +1,144 @@
+# Reusable FFT plans
+
+Experimental, single worker. Follow [spectral conventions](spectra.md) and
+the [memory analysis](../../notes/fft-comparison.md). Keep the existing
+dense FftPlan as a reference. Scope is resident Python XYZ and independently
+callable .NET XY and Z. No I/O, host scheduling, implicit independent
+batches, grids or spatial halos. Use a separate plan for a short transform.
+
+## Layout and mathematics
+
+Logical ZYX shape (D,H,W), positive, X contiguous. Each axis is at most 2³¹−1. Planning needs
+memory for transform tables, so check the intended sizes against the
+host budget before planning. A real plan maps
+Float32 to packed Complex64 (D,H,K) with K=floor(W/2)+1. Preserve W in
+the plan since both 4 and 5 give K=3. A complex plan maps Complex64
+to the same shape. Store complex values as adjacent real and imaginary
+Float32 samples, native order. No shift. Forward uses exp(−2πi k·x/n)
+with each axis divided by its own length, unscaled. Inverse uses positive
+sign and scales by 1/D on Z and 1/(WH) on XY. Apply X,Y,Z forward and
+Z,Y,X inverse. Supply Hermitian-compatible packed spectra for real inverse.
+After inverse Z and Y, ignore imaginary residuals at DC and even-width
+Nyquist in each X row. Finite, representable inputs and intermediates.
+
+Independent small normalized direct Float64 DFT checks use absolute
+plus relative tolerance 1e−5. For larger single-precision cases require
+relative L2 below 2e−5 and check zero inputs separately. Check impulses,
+phase, constant DC, odd, prime and singleton widths, inverse normalization
+and complex inputs with nonzero imaginary parts. For a fixed plan require
+equal split and dense results within these bounds, independent of slabs.
+
+## Complex storage shared by the bindings
+
+Each complex sample is eight bytes with four-byte alignment. The real
+Float32 starts at offset 0 and the imaginary Float32 at offset 4, both
+native endian. Rust `fft::Complex32` names the component precision.
+NumPy `complex64` and StackProcessing Complex64 name the pair precision.
+Keep X contiguous with no padding between rows. For C stored complex
+columns, the first byte of (z,y,x) is `8 * ((z*H + y)*C + x)` relative
+to its allocation, with z local to the slab. The float at index 2x in
+a row is real and 2x+1 is imaginary.
+
+| Domain | C | Python C-order complex64 | F# Chunk<float32>.Size for b planes | Bytes per plane |
+|---|---:|---|---|---:|
+| Full complex | W | (D,H,W) | (2W,H,b) | 8HW |
+| Real transform, packed along X | K | (D,H,K) | (2K,H,b) | 8HK |
+
+Preserve the StackProcessing logical size (W,H,b) separately from storage.
+Its `HermitianPackedComplex64Interleaved(0, W)` means X, which is axis -1
+in NumPy. Both W=4 and W=5 need six floats per packed row. Metadata must
+select the plan before the call. Length alone cannot validate this choice.
+The host passes H×C complex columns for Z, ByteLength in bytes on Plane,
+and active Float32 elements in spans. Separate allocations stay separate.
+Python only accepts a dense volume. A list of allocations cannot become
+one NumPy array by changing the dtype.
+
+The [shared layout fixture](../../tests/fixtures/fft-layout.json) uses
+two impulses at (z,y,x) = (0,1,0) and (1,0,1) of amplitudes 1 and A.
+At frequency (l,m,n) the result is
+`(-1)^m + A*(-1)^l*(-i)^n`. A is 2 for packed and 2+i for full complex.
+Compare consecutive floats in both bindings, including imaginary signs,
+row and plane transitions. Verify caller addresses and guards.
+
+## APIs
+
+- Rust feature `fft`, `fft::Plan::real([d,h,w])`, `complex([d,h,w])` or
+  `columns(depth)`. XY uses d=1. `forward_real_into(src,dst,row,work)`
+  preserves the input, using a row of W floats. `inverse_real_consume(src,dst,work)`
+  consumes exclusive packed input. `complex_into(src,dst,inverse,work)`
+  preserves input. `complex_in_place(data,inverse,work)` transforms a full
+  complex volume or a tile of complete Z columns. `z_slabs_in_place(slabs,
+  columns,inverse,work)` accepts consecutive exclusive Z slabs with X
+  contiguous. Lengths count complex samples. `work_len(inverse)` counts
+  Complex32 scratch elements beyond the real forward row.
+- Python `fft_plan(shape, *, real=True)` returns a reusable plan with
+  `forward_into(src,out,work=None)`, `inverse_into(src,out,work=None)`
+  and explicit `inverse_consume(src,out,work=None)` for exclusive packed
+  input. Each returns out. Complex plans also expose
+  `forward_in_place(data,work=None)` and `inverse_in_place(data,work=None)`
+  for one exclusive writable Complex64 array. Both return data. `workspace_len(inverse=False, *, consume=False)`
+  counts flat Float32 elements. Use plain aligned C-order arrays of the
+  planned shape and dtype. Accept read-only inputs on preserving calls.
+  Omitted work allocates the specified scratch. Use the context manager
+  or close(). Mirror the factory in the private adapter with a leading lib.
+- .NET `FftPlan.RealXY(height,width)` and `ComplexXY(height,width)` operate
+  on a single plane. `RealXYZ(Shape3)` and `ComplexXYZ(Shape3)` use a dense
+  volume. `ForwardInto(src,dst,scratch)` and `InverseInto(src,dst,scratch)`
+  preserve input. Complex XY and XYZ also offer `ForwardInPlace(data,scratch)`
+  and `InverseInPlace(data,scratch)` for exclusive interleaved storage.
+  `InverseConsume(src,dst,scratch)` requires exclusive packed
+  input. `ComplexZ(depth)` accepts any complete tile via `ForwardZInPlace`
+  and `InverseZInPlace` with (data,scratch) or (slabs,columns,scratch,
+  planeWorkspace=default). Active spans count floats. Use Plane.Z for
+  the first zero-based local Z of each slab. Depth is ByteLength/(8×columns).
+  Depths must sum to D. Query Native.PlaneWorkspaceBytes for descriptor
+  storage. Dispose the plan after its last use.
+
+## Storage
+
+Plans own immutable transform data independent of caller addresses.
+Supply separate scratch per concurrent call. The private ABI takes
+Float32 counts, 4-byte alignment. Forward scratch includes W real samples
+for real X, plus twice work_len. Consuming inverse and complex calls need
+twice work_len. Preserving real inverse additionally needs 2DHK floats
+for an explicit writable spectrum, paid only when requested. .NET
+ForwardScratchLength, InverseScratchLength and ConsumeScratchLength
+report these counts. Check lengths, overlap, alignment, coverage and
+ordering before mutation. Reject gaps, overlapping slabs, unsupported
+layouts, partial columns and short scratch. Never retry failed execution.
+Execution uses bounded line groups and library scratch with no native
+per-call heap allocation. Copy no full image for forward or consuming
+inverse. Pin active buffers synchronously and release on all paths.
+
+```python
+import numpy as np
+import chunkprocessing as cp
+
+x = np.ones((3, 5, 7), np.float32)
+with cp.fft_plan(x.shape) as plan:
+    f = np.empty((3, 5, 4), np.complex64)
+    plan.forward_into(x, f)
+    y = np.empty_like(x)
+    plan.inverse_consume(f, y)
+    np.testing.assert_allclose(y, x, atol=1e-5)
+```
+
+## Limits of this implementation
+
+- Execution targets 64-bit hosts. The shared build enables RustFFT and
+  RealFFT for their planned single-worker transforms and explicit scratch.
+  See [notices](../../THIRD_PARTY_NOTICES.md#optional-fft-dependencies).
+  The core without the feature still has the earlier dense transform.
+- Use aligned native Float32 storage. .NET spans must fit Int32 lengths.
+  For Z slab lists the wrapper uses a bounded stack table for small lists
+  and a caller-provided descriptor and pin table for larger lists. It pins
+  each owner once per call. Native checks compare slab address ranges
+  pairwise before any writes. For very deep stacks prefer a dense tile
+  spanning all Z or fewer thick slabs to limit descriptor and pinning cost.
+- Physical splitting across Z is supported for the Z pass. The host calls
+  XY on each complete plane. Arbitrary pitches, partial XY planes, physical
+  grids and host spill management are outside these APIs. Callers must
+  choose the correct plan for the original spatial dimensions.
+- RustFFT and RealFFT may select different decompositions across machines.
+  Require the numerical bounds above. Avoid using bitwise equality between
+  FFT implementations as an acceptance criterion.

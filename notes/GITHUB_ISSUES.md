@@ -1,10 +1,10 @@
 # Deferred ChunkProcessing issues
 
-Reviewed against ChunkProcessing `5ea1ad3`, qim3d `d2d9cc0` and StackProcessing `32760545` with local handovers. These are drafts. [Check existing issues](https://github.com/sporring/ChunkProcessing/issues) before filing. Each heading opens GitHub with the title filled in. Paste the block below it into the description.
+Reviewed against ChunkProcessing `5ea1ad3`, qim3d `d2d9cc0` and StackProcessing `32760545` with local handovers. The maintainer filed issues 1–8 on GitHub. These descriptions preserve the original scope.
 
 The first two are numerical and performance investigations. The next three address active consumer requests. The last three are extensions.
 
-## [Evaluate Float64 arithmetic for Int32 and Float32 convolution](https://github.com/sporring/ChunkProcessing/issues/new?title=Evaluate%20Float64%20arithmetic%20for%20Int32%20and%20Float32%20convolution)
+## [Evaluate Float64 arithmetic for Int32 and Float32 convolution](https://github.com/sporring/ChunkProcessing/issues/1)
 
 ```markdown
 Fixed and axis plane calls convert inputs to Float32 before the first FMA. An Int32 input of 16,777,217 with the single coefficient 1 becomes 16,777,216. Float32 inputs have a separate concern, accumulation error under cancellation. Dense integer correlation and reflected Gaussian already accumulate in Float64.
@@ -16,7 +16,7 @@ Fixed and axis plane calls convert inputs to Float32 before the first FMA. An In
 See [numerical rules](https://github.com/sporring/ChunkProcessing/blob/5ea1ad3/spec/numerics.md) and [wide correlation](https://github.com/sporring/ChunkProcessing/blob/5ea1ad3/benchmarks/WIDE.md).
 ```
 
-## [Isolate Python threshold overhead against NumPy](https://github.com/sporring/ChunkProcessing/issues/new?title=Isolate%20Python%20threshold%20overhead%20against%20NumPy)
+## [Isolate Python threshold overhead against NumPy](https://github.com/sporring/ChunkProcessing/issues/2)
 
 ```markdown
 Historical Apple M1 results for strict UInt16 > 32767 at 64×96×128 were 25.928 µs for original qim3d and 29.225 µs via revised Rust. Rust was slightly faster on the two largest volumes. Recheck the current adapter before attributing the difference to SIMD or copying.
@@ -28,7 +28,7 @@ Historical Apple M1 results for strict UInt16 > 32767 at 64×96×128 were 25.928
 See [original timings and method](https://github.com/sporring/ChunkProcessing/blob/5ea1ad3/benchmarks/THRESHOLD.md).
 ```
 
-## [Avoid full histogram validation on every short 16-bit equalization span](https://github.com/sporring/ChunkProcessing/issues/new?title=Avoid%20full%20histogram%20validation%20on%20every%20short%2016-bit%20equalization%20span)
+## [Avoid full histogram validation on every short 16-bit equalization span](https://github.com/sporring/ChunkProcessing/issues/3)
 
 ```markdown
 A 257-sample UInt16 replay took 36.95 µs via Rust versus 0.90 µs in the earlier managed implementation. Rechecking all 65,536 bins dominates short spans. StackProcessing retains a small-span path for explicit dense Int16 and UInt16 models.
@@ -40,7 +40,7 @@ A 257-sample UInt16 replay took 36.95 µs via Rust versus 0.90 µs in the earlie
 See [replay measurements](https://github.com/sporring/ChunkProcessing/blob/5ea1ad3/benchmarks/REPLAY.md).
 ```
 
-## [Support matching integer Gaussian derivative destinations with bounded scratch](https://github.com/sporring/ChunkProcessing/issues/new?title=Support%20matching%20integer%20Gaussian%20derivative%20destinations%20with%20bounded%20scratch)
+## [Support matching integer Gaussian derivative destinations with bounded scratch](https://github.com/sporring/ChunkProcessing/issues/4)
 
 ```markdown
 Integer sources already support floating output. Add matching signed and unsigned 8/16/32-bit output to gaussian_derivative_into. Preserve negative partials through smoothing. Round once to nearest even and saturate at the final write.
@@ -52,7 +52,7 @@ Integer sources already support floating output. Add matching signed and unsigne
 See [workspace proposal](https://github.com/sporring/ChunkProcessing/blob/5ea1ad3/benchmarks/ARRAY_ROUND_TWO.md#remaining-work).
 ```
 
-## [Specify exceptional floating-point behavior across equivalent filter paths](https://github.com/sporring/ChunkProcessing/issues/new?title=Specify%20exceptional%20floating-point%20behavior%20across%20equivalent%20filter%20paths)
+## [Specify exceptional floating-point behavior across equivalent filter paths](https://github.com/sporring/ChunkProcessing/issues/5)
 
 ```markdown
 Offer an explicit policy for Float32/64 ranks and smoothing while retaining total-order selection for existing callers.
@@ -64,7 +64,7 @@ Offer an explicit policy for Float32/64 ranks and smoothing while retaining tota
 See [current eligibility rules](https://github.com/sporring/ChunkProcessing/blob/5ea1ad3/spec/operations/qim3d-extensions.md#floating-eligibility).
 ```
 
-## [Borrow strided NumPy views without channel repacking](https://github.com/sporring/ChunkProcessing/issues/new?title=Borrow%20strided%20NumPy%20views%20without%20channel%20repacking)
+## [Borrow strided NumPy views without channel repacking](https://github.com/sporring/ChunkProcessing/issues/6)
 
 ```markdown
 Start with positive-stride source channels of interleaved YX or ZYX images in sample_into and sampling plans. Evaluate stepped crops, transposes, filters, disjoint destinations and negative strides separately.
@@ -76,7 +76,7 @@ Start with positive-stride source channels of interleaved YX or ZYX images in sa
 See [current Python layout contract](https://github.com/sporring/ChunkProcessing/blob/5ea1ad3/spec/python.md).
 ```
 
-## [Establish a safe upper bound for sampled Gaussian derivative orders above six](https://github.com/sporring/ChunkProcessing/issues/new?title=Establish%20a%20safe%20upper%20bound%20for%20sampled%20Gaussian%20derivative%20orders%20above%20six)
+## [Establish a safe upper bound for sampled Gaussian derivative orders above six](https://github.com/sporring/ChunkProcessing/issues/7)
 
 ```markdown
 Order six is implemented. Evaluate higher sampled derivatives separately from finite differences.
@@ -88,7 +88,7 @@ Order six is implemented. Evaluate higher sampled derivatives separately from fi
 See [current derivative contract](https://github.com/sporring/ChunkProcessing/blob/5ea1ad3/spec/operations/array-round-two.md).
 ```
 
-## [Define exact Int64 and UInt64 pixel support operation by operation](https://github.com/sporring/ChunkProcessing/issues/new?title=Define%20exact%20Int64%20and%20UInt64%20pixel%20support%20operation%20by%20operation)
+## [Define exact Int64 and UInt64 pixel support operation by operation](https://github.com/sporring/ChunkProcessing/issues/8)
 
 ```markdown
 Large counts and IDs already use wide integers. Image sample support needs a separate precision policy.
