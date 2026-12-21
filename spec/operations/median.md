@@ -12,13 +12,18 @@ Boolean majority. Rust, .NET and standalone Python default to zero exterior. Pyt
 
 ChunkProcessing collapses singleton spatial axes. For radius r ≥ 0 take radius zero on each **logical domain** axis of length one and r elsewhere. A singleton list, one-plane owner, or one-plane output region has no effect on the radius. For k axes of length greater than one the neighborhood contains N = (2r+1)^k samples. Return sample N/2 (integer division, zero based) in sorted order. The result on a single voxel preserves its bits. A 1×H×W image gets a 2D filter. Radius zero is identity.
 
-The standalone defaults use numeric zero (+0 for floats) outside active axes. The center of 1…27 in a 3³ image is 14 and corners are zero. `median_with_boundary_into` also supports half-sample reflection on active axes. Preserve repeated votes. Neither policy invents NaNs or omits genuine samples. Missing neighbors inside the image are coverage errors. This intentionally changes the experimental v1 plane result for singleton dimensions. The historical StackProcessing C++ reference continues to use the whole zero-extended cube. Check consumer dispatch separately.
+The standalone defaults use numeric zero (+0 for floats) outside active axes. The center of 1…27 in a 3³ image is 14 and corners are zero. `median_with_boundary_into` also supports half-sample reflection on active axes. Preserve repeated votes. Neither policy invents NaNs or omits genuine samples. Missing neighbors inside the image are coverage errors. This intentionally changes the experimental v1 plane result for singleton dimensions. The historical StackProcessing C++ reference used the whole zero-extended cube.
 
-Integers use their ordinary order. Floats use Rust total_cmp. In increasing order, negative NaNs precede −∞, negative numbers, −0, +0, positive numbers, +∞ and positive NaNs. Retain the selected sample's bits, including the total order of NaN encodings. For thirteen ones, thirteen twos and one positive quiet NaN, expect 2 in every permutation. With a negative quiet NaN expect 1. A median neither skips nor automatically propagates a NaN.
+Integers use their ordinary order. Floats use Rust total_cmp. In increasing order, negative NaNs precede −∞, negative numbers, −0, +0, positive numbers, +∞ and positive NaNs. Retain the selected sample's bits, including the total order of NaN encodings. For thirteen ones, thirteen twos and one positive quiet NaN, expect 2 in every permutation. With a negative quiet NaN expect 1. This default ranks NaNs as samples. Python callers can explicitly request
+[NaN propagation](qim3d-buffers.md#exceptional-floats) for floating inputs.
+The [Python footprint plan](array-filters.md) has its own support, border
+and workspace rules.
 
 Total ordering is a ChunkProcessing definition. Only finite Float32 has a StackProcessing compatibility target, with exact numeric equality and interchangeable zero signs. The C++ comparator establishes no general NaN policy. The client must know its inputs are eligible before selecting that route. No preliminary image scan. Keep the original route for unverified semantics.
 
 ## Interfaces
+
+See the [worked example in three languages](../../docs/API.md#median-filter).
 
 ```rust
 filters::median_plane_into<T: MedianSample>(shape: Shape<3>, z: u64,
@@ -28,21 +33,44 @@ filters::median_into<T: MedianSample>(src: Window<T, 3>, radius: usize,
     dst: ImageViewMut<T, 3>, scratch: &mut [T]) -> Result<(), ImageError>
 filters::median_with_boundary_into<T: MedianSample>(src: Window<T, 3>, radius: usize,
     boundary: Boundary, dst: ImageViewMut<T, 3>, scratch: &mut [T]) -> Result<(), ImageError>
+filters::median_output_into<T: MedianSample, U: MedianOutput<T>>(src: Window<T, 3>,
+    radius: usize, boundary: Boundary, dst: ImageViewMut<U, 3>, scratch: &mut [T])
+    -> Result<(), ImageError>
+filters::median_preferred_scratch_len<T: MedianSample>(shape: Shape<3>, radius: usize)
+    -> Result<usize, ImageError>
 filters::median_scratch_len_for(shape: Shape<3>, radius: usize) -> Result<usize, ImageError>
 filters::median_scratch_len(radius: usize) -> Result<usize, ImageError>
 ```
 
-MedianSample provides in-place median selection for primitive integer and floating types. The general path uses standard-library selection on the active scratch prefix. Reject checked size overflow, insufficient scratch or incomplete coverage before changing either writable buffer. Rust takes dense, singleton, any-axis slab or grid inputs, pitched rows, arbitrary covered output boxes and one output owner per call. Required support is the output expanded by r on each side in ZYX, intersected with the global domain.
+`median_output_into` ranks in the input type and converts only the selected
+sample. In addition to same-type output, Rust supports `f32` or `f64`
+destinations for signed and unsigned 8-, 16- and 32-bit integer inputs.
+The dense Python `median_into` and .NET `MedianInto` use same-type output.
+
+`MedianSample` provides in-place median selection for primitive integer and floating types. The general path uses standard-library selection on the active scratch prefix. Reject checked size overflow, insufficient scratch or incomplete coverage before changing either writable buffer. Rust takes dense, singleton, any-axis slab or grid inputs, pitched rows, arbitrary covered output boxes and one output owner per call. Required support is the output expanded by r on each side in ZYX, intersected with the global domain.
 
 ```csharp
 public readonly record struct Shape3(ulong Depth, ulong Height, ulong Width);
 (ulong First, int Count, int ScratchLength) Native.MedianRequirements(ulong depth, ulong z, uint radius)
 (ulong First, int Count, int ScratchLength) Native.MedianRequirementsFor(Shape3 shape, ulong z, uint radius)
+int Native.MedianPreferredScratchLength<T>(Shape3 shape, uint radius) where T : unmanaged
 void Native.MedianPlaneInto(Shape3 shape, ulong z, ReadOnlySpan<Plane> src, uint radius,
     Span<T> dst, Span<T> scratch)
+void Native.MedianInto(Shape3 shape, ReadOnlySpan<T> src, uint radius, Span<T> dst,
+    Span<T> scratch, bool reflect = false)
 ```
 
-Provide concrete byte, ushort, int, float, long and ulong plane overloads. The [private v1 C ABI](../../crates/chunkprocessing-ffi/include/chunkprocessing.h) uses cp_v1_median_requirements(depth,z,radius,triple) and cp_v1_median_{u8,u16,i32,f32,i64,u64}(depth,height,width,z,planes,count,radius,dst,len,scratch,scratch_len). The triple contains three UInt64 values in the managed return order. Radius is UInt32. Counts are UInt64 elements. Use [existing statuses and pinning rules](../bindings.md).
+```python
+median_preferred_scratch_len(shape, dtype, radius)
+median_into(src, radius, out, *, mode="zero", scratch=None, policy="total")
+```
+
+The managed plane overloads accept byte, ushort, int, float, long and ulong.
+The [dense overloads](../scalar-types.md) also accept sbyte, short, uint
+and double. The [Python interface](../python.md) takes a complete volume
+and returns the supplied destination. A Boolean median is majority voting.
+
+The [private v1 C ABI](../../crates/chunkprocessing-ffi/include/chunkprocessing.h) uses cp_v1_median_requirements(depth,z,radius,triple) and cp_v1_median_{u8,u16,i32,f32,i64,u64}(depth,height,width,z,planes,count,radius,dst,len,scratch,scratch_len). The triple contains three UInt64 values in the managed return order. Radius is UInt32. Counts are UInt64 elements. Use [existing statuses and pinning rules](../bindings.md).
 
 C and .NET accept feasible UInt32 radii. For more than 64 active Z planes supply [descriptor workspace](../numerics.md) as the last managed argument. Require positive extents, z < depth and exactly the ascending interval [max(0,z−r), min(depth,z+r+1)). Each descriptor has a global Z and exactly height × width active samples. X is fastest. Inputs can be independent oversized rentals. Emit one full XY plane into the supplied exact-length span. Validate checked lengths, alignment, coverage, aliases and limits before writes. The two writable spans must be disjoint from each other, all inputs and the descriptor table. Repeated read-only addresses are valid. Release all pins after success or failure.
 
@@ -59,10 +87,10 @@ Check against a full-sort oracle on asymmetric volumes, repeated and extreme val
 For a full packed XY output and individually contiguous XY inputs, the
 following specializations share the existing entry points. They include
 dense volumes, independently borrowed Z slabs and one-plane calls. Z is
-global. Each pass borrows at most seven relevant planes and releases all
-state at the end of the call. Zero and half-sample reflection contribute
+global. Each output plane uses at most seven borrowed plane references.
+No rolling state crosses output planes. Zero and half-sample reflection contribute
 the same votes as selection. Integer-to-float outputs convert once after
-ranking. Singleton axes, arbitrary types, fragmented rows, partial XY
+ranking. Singleton axes, other sample types, fragmented rows, partial XY
 outputs and other radii retain the general path.
 
 | Type and side | Algorithm | Minimum elements | Preferred elements | Preferred bytes |
@@ -112,4 +140,5 @@ Native.MedianPlaneInto(shape, z, planes, 2, dst, rental.AsSpan(0, count));
 Check complete results against full sorting and both border conventions.
 Include narrow domains, odd widths, extreme bins, strip seams, repeated
 maxima, dirty and short scratch, guards, no kernel allocations and arbitrary
-Z order. Compare release speed with the [pre-change trials](../../benchmarks/median/README.md).
+Z order. See [production measurements](../../benchmarks/median/PRODUCTION.md)
+and the [pre-change trials](../../benchmarks/median/README.md).

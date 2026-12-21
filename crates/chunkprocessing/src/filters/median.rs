@@ -79,9 +79,33 @@ macro_rules! float_output {
 float_output!(f32, u8, i8, u16, i16, u32, i32);
 float_output!(f64, u8, i8, u16, i16, u32, i32);
 
-/// Preferred typed scratch for complete packed planes. The minimum from
-/// [median_scratch_len_for] remains sufficient for every layout. Passing
-/// this larger active length opts into histogram scratch where applicable.
+/// Return the preferred scratch length in input elements per concurrent call.
+///
+/// For complete packed XY planes on three nonsingleton axes, `u8` and
+/// `u16` use a selection network at radius one. At radii two and three,
+/// passing at least this length enables rolling histograms. The kernel
+/// may overwrite the preferred prefix, even if the buffer is larger.
+/// Pass only the [minimum](median_scratch_len_for) to keep memory low.
+/// The result is identical for either length. Reuse scratch without clearing.
+///
+/// # Errors
+///
+/// Returns [ImageError::Overflow] if the support size overflows `usize`.
+///
+/// # Examples
+///
+/// ```
+/// use chunkprocessing::{filters, ImageViewMut, Window};
+///
+/// let src: Vec<u16> = (0..125).collect();
+/// let input = Window::whole(&src, [5, 5, 5]).unwrap();
+/// let mut dst = [0u16; 125];
+/// let n = filters::median_preferred_scratch_len::<u16>(input.shape(), 2).unwrap();
+/// let mut work = vec![0u16; n];
+/// let output = ImageViewMut::new(&mut dst, [5, 5, 5]).unwrap();
+/// filters::median_into(input, 2, output, &mut work).unwrap();
+/// assert_eq!((dst[62], dst[0]), (62, 0));
+/// ```
 pub fn median_preferred_scratch_len<T: MedianSample>(
     shape: Shape<3>,
     radius: usize,
@@ -127,7 +151,9 @@ pub fn median_scratch_len(radius: usize) -> Result<usize> {
         .ok_or(ImageError::Overflow)
 }
 
-/// Minimum typed scratch, independent of the local window and output size.
+/// Minimum scratch in input elements, `(2 * radius + 1)^k`, where `k`
+/// counts logical axes longer than one. Use the full image shape even
+/// when writing a single plane. See [median_preferred_scratch_len].
 pub fn median_scratch_len_for(shape: Shape<3>, radius: usize) -> Result<usize> {
     let side = radius
         .checked_mul(2)
@@ -141,8 +167,12 @@ pub fn median_scratch_len_for(shape: Shape<3>, radius: usize) -> Result<usize> {
 // neighborhoods can always use the general gather below.
 const MAX_ROWS: usize = 11 * 11;
 
-/// Compute a 3D median for exactly the requested output box. Supply the
-/// clipped halo and at least [median_scratch_len_for] elements.
+/// Select the middle sample of each joint neighborhood with zero exterior.
+///
+/// A singleton domain axis contributes one position. Exterior zeros count
+/// as votes. Floating samples use total order. For half-sample reflection
+/// use [median_with_boundary_into]. Supply the clipped halo and at least
+/// [median_scratch_len_for] elements.
 /// See [median_preferred_scratch_len] for optional histogram workspace.
 pub fn median_into<T: MedianSample>(
     src: Window<T, 3>,
@@ -225,7 +255,10 @@ fn radii(shape: Shape<3>, radius: usize) -> [u64; 3] {
         .map(|n| if n == 1 { 0 } else { radius as u64 })
 }
 
-/// Zero exterior on a full XY plane. Supply exactly the clipped Z interval.
+/// Write one full XY plane with zero exterior. Supply exactly the clipped
+/// Z interval in ascending order, with `height * width` samples per plane.
+/// Use the global shape and Z coordinate even with independently allocated
+/// inputs. No state persists across output planes.
 /// The source can be a checked descriptor table of arbitrary feasible depth.
 /// Pass only the active scratch prefix. A buffer at least as large as
 /// [median_preferred_scratch_len] permits using that entire prefix.

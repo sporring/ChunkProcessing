@@ -287,7 +287,7 @@ and memory contracts.
 | Computation | Rust | Python | .NET |
 |---|---|---|---|
 | [Radius-one extrema](../spec/windows.md) | `maximum_into`, `minimum_into` with axis flags | `maximum_into`, `minimum_into` on ZYX, also `maximum_u16_into`, `minimum_u16_into` | `MaximumInto`, `MinimumInto`, UInt16 `MaximumPlaneInto` |
-| [Odd median](../spec/operations/median.md) on nonsingleton axes | `filters::median_into`, `median_with_boundary_into`, `median_plane_into` | `median_into` | `MedianInto`, `MedianPlaneInto` |
+| [Odd median](#median-filter) on nonsingleton axes | `filters::median_into`, `median_with_boundary_into`, `median_output_into`, `median_plane_into` | `median_into` | `MedianInto`, `MedianPlaneInto` |
 | [Footprint ranks and grayscale morphology](../spec/operations/array-filters.md) | `array_filters::Neighborhood`, `Rectangle` | `median_plan`, `grey_plan` | — |
 | [Binary line passes](../spec/operations/binary-morphology.md) | `binary_plan`, `binary_branches` | — | `BinaryPlan`, `BinaryPass.ApplyInto` |
 | [Zero-exterior correlation](../spec/numerics.md) with weights in stored order | `convolve_into` for f32, `correlate_wide_into` for wider accumulation | `correlate_into`, `correlate_f32_into` | `CorrelateInto` |
@@ -322,28 +322,125 @@ out = cp.gaussian_derivative_into(src, 1, np.empty_like(src), scratch=work, **op
 The same option on `gaussian_into` excludes zero weights and distinguishes
 opposing infinities. See [policy and limits](../spec/operations/qim3d-buffers.md#exceptional-floats).
 
-**Median scratch.** At radius r, a ZYX volume with k nonsingleton axes
-needs at least `(2r+1)^k` samples in the source type. For full UInt8 and
-UInt16 planes, 3³ uses a lane-wise network at this minimum. To enable the
-5³ and 7³ histograms, size the active span with
-`filters::median_preferred_scratch_len::<T>(shape, radius)` or
-`Native.MedianPreferredScratchLength<T>(shape, radius)`.
-For a Python ZYX volume use the same array across calls of the same type,
-shape and radius.
+**Gaussian precision.** Choose `GaussianMode::ZyxReflect` to match the
+reflected ZYX smoothing family. The plane-oriented Float32 axis passes
+use a different computation. Integer axis outputs round and saturate
+between passes. In Python, an integer input with a floating destination
+preserves fractional values without a converted input image. See
+[workspace formulas](../spec/operations/dense-spatial.md#filter-axes).
+For [non-flat morphology](../spec/operations/wide-morphology.md) use
+`arithmetic="wide"` for signed intermediates and one final saturation.
+For integer Sobel choose `directional="wide"` to avoid default wrapping.
+
+### Median filter
+
+For each output voxel, take the middle sample of **one joint neighborhood**
+of radius `r`. The filter uses the input type for ranking. A 5³ filter
+ranks all 125 samples together. A logical `1 × H × W` image uses a 5 × 5
+neighborhood at the same radius. A single voxel keeps its value. Radius
+zero is identity.
+
+The default exterior is zero, and each exterior zero counts as a vote.
+For half-sample reflection (repeat the edge), choose `Boundary::Reflect`
+with `median_with_boundary_into`, `mode="reflect"` in Python or
+`reflect: true` with .NET `MedianInto`. With radius one on the line
+`[9, 2, 5]` the first median is 2 with zeros and 9 with reflection.
+Floating samples use total order by default. Python's `policy="propagate"`
+returns a NaN if any vote is NaN.
+
+#### Choose scratch per worker
+
+The minimum is `(2r+1)^k` **input elements**, where `k` counts logical
+axes longer than one. The preferred length can enable a faster implementation
+for packed UInt8 and UInt16 volumes and full XY planes. The values below
+assume three active axes.
+
+| Side | Minimum elements | Preferred UInt8 elements | Preferred UInt16 elements | Algorithm at preferred length |
+|---|---:|---:|---:|---|
+| 3³ | 27 | 27 | 27 | Lane-wise selection network |
+| 5³ | 125 | 16,384 (16 KiB) | 32,768 (64 KiB) | Rolling histogram |
+| 7³ | 343 | 16,384 (16 KiB) | 65,536 (128 KiB) | Rolling histogram |
+
+For 5³ and 7³, passing the minimum keeps selection. Passing at least
+the preferred length allows the kernel to overwrite that prefix. Slice
+a pooled buffer to the intended length. Reuse scratch between calls,
+keep it disjoint from input and output and give concurrent calls separate
+buffers. No clearing is required. Other radii, types and singleton shapes
+use the minimum. Partial XY output and fragmented planes use selection.
+
+#### Apply a 5³ median
+
+These examples filter the same UInt16 volume in ZYX order. The center
+sees 0 through 124, so its median is 62. The zero exterior dominates at
+the corner. Python allocates minimum scratch if you omit `scratch`.
+
+**Python**
 
 ```python
+import numpy as np
+import chunkprocessing as cp
+
+src = np.arange(125, dtype=np.uint16).reshape(5, 5, 5)
+dst = np.empty_like(src)
 n = cp.median_preferred_scratch_len(src.shape, src.dtype, 2)
 work = np.empty(n, dtype=src.dtype)
 cp.median_into(src, 2, dst, scratch=work)
+assert dst[2, 2, 2] == 62 and dst[0, 0, 0] == 0
 ```
 
-Omitting Python scratch keeps the minimum. The kernel may overwrite the
-[preferred prefix](../spec/operations/median.md#preferred-integer-workspace)
-of a larger buffer. Slice pooled arrays to the intended active length.
-The simple calls
-default to zero exterior. The Python footprint plan defaults to reflection
-and counts all selected votes. With an even vote count it selects the
-upper middle value. For example, reuse a footprint plan and scratch as follows.
+**Rust**
+
+```rust
+use chunkprocessing::{filters, ImageViewMut, Window};
+
+let src: Vec<u16> = (0..125).collect();
+let input = Window::whole(&src, [5, 5, 5]).unwrap();
+let mut dst = [0u16; 125];
+let n = filters::median_preferred_scratch_len::<u16>(input.shape(), 2).unwrap();
+let mut work = vec![0u16; n];
+let output = ImageViewMut::new(&mut dst, [5, 5, 5]).unwrap();
+filters::median_into(input, 2, output, &mut work).unwrap();
+assert_eq!((dst[62], dst[0]), (62, 0));
+```
+
+**C#**
+
+```csharp
+using System;
+using ChunkProcessing;
+
+var shape = new Shape3(5, 5, 5);
+var src = new ushort[125];
+for (ushort i = 0; i < src.Length; i++) src[i] = i;
+var dst = new ushort[src.Length];
+var work = new ushort[Native.MedianPreferredScratchLength<ushort>(shape, 2)];
+Native.MedianInto(shape, src, 2, dst, work);
+if (dst[62] != 62 || dst[0] != 0) throw new InvalidOperationException();
+```
+
+#### Stream one output plane
+
+Use the global shape even for one output plane. At radius two, an
+interior plane reads five independently borrowed XY planes. At Z = 0
+it reads planes 0, 1 and 2, with two planes of exterior zero votes.
+Pass the clipped interval in ascending Z to `filters::median_plane_into`
+or `Native.MedianPlaneInto`. Both use zero exterior. A storage seam
+inside the volume always requires the actual neighboring samples.
+
+Rust gives the minimum via `filters::median_scratch_len_for`. In .NET
+`Native.MedianRequirementsFor(shape, z, radius)` returns the first Z,
+plane count and minimum elements. The preferred queries above also
+apply to plane calls. Histogram state ends with each output plane.
+See the [F# integration example](STACKPROCESSING_HANDOVER.md#integer-median-on-borrowed-planes),
+[full contract](../spec/operations/median.md) and
+[single-worker benchmarks](../benchmarks/median/PRODUCTION.md).
+
+#### Python footprints and even sizes
+
+Use `median_plan` for YX images, even widths, selected axes or an explicit
+footprint. It defaults to reflection, counts every active footprint entry
+even along singleton axes and selects the upper middle vote for even
+counts. Use the plan's own workspace query.
 
 ```python
 import numpy as np
@@ -356,16 +453,6 @@ dst = np.empty_like(src)
 plan.apply_into(src, dst, work)
 assert dst[2, 3] == 17
 ```
-
-**Gaussian precision.** Choose `GaussianMode::ZyxReflect` to match the
-reflected ZYX smoothing family. The plane-oriented Float32 axis passes
-use a different computation. Integer axis outputs round and saturate
-between passes. In Python, an integer input with a floating destination
-preserves fractional values without a converted input image. See
-[workspace formulas](../spec/operations/dense-spatial.md#filter-axes).
-For [non-flat morphology](../spec/operations/wide-morphology.md) use
-`arithmetic="wide"` for signed intermediates and one final saturation.
-For integer Sobel choose `directional="wide"` to avoid default wrapping.
 
 ## Geometry and objects
 

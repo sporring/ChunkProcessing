@@ -156,8 +156,14 @@ def median_preferred_scratch_len(shape, dtype, radius):
     Returns
     -------
     int
-        Input elements per worker. Supplying this many enables the UInt8
-        and UInt16 histogram paths for 5³ and 7³ volumes.
+        Input elements per concurrent call. For uint8 and uint16 inputs
+        with three nonsingleton axes, supplying this many enables rolling
+        histograms at radii 2 and 3. Other cases return the minimum.
+
+    Notes
+    -----
+    A flat buffer can be reused without clearing. The returned length
+    applies to median_into. For median_plan use plan.workspace(shape).
     """
     return _native.median_preferred_scratch_len(_library(), shape, dtype, radius)
 
@@ -174,15 +180,16 @@ def median_into(src, radius, out, *, mode="zero", scratch=None, policy="total"):
     out : ndarray
         Writable destination with the input shape and dtype.
     mode : {"zero", "reflect"}, optional
-        Use zeros outside the volume by default.
+        Count exterior zeros by default. Reflection repeats the edge sample.
     scratch : ndarray, optional
-        Flat source-typed workspace of at least width**k samples, where k counts
-        nonsingleton axes. Omit for minimum allocation. When supplied, up to
-        median_preferred_scratch_len elements may be modified.
-
+        Flat writable workspace in the source dtype, disjoint from src
+        and out. The minimum is width**k elements, where k counts axes
+        longer than one. Omit for minimum allocation. If the preferred
+        length is available, the kernel may overwrite that entire prefix.
+        Pass only the minimum slice to preserve the rest of a larger array.
     policy : {"total", "propagate"}, optional
-        For floats select total ordering or propagate any active NaN.
-        Propagation requires a flat footprint.
+        Floats use total order by default. Only floating inputs accept
+        "propagate", which returns NaN for any NaN in the neighborhood.
 
     Returns
     -------
@@ -191,8 +198,18 @@ def median_into(src, radius, out, *, mode="zero", scratch=None, policy="total"):
 
     Notes
     -----
-    A length-one axis contributes one vote. For an explicit footprint use
-    median_plan.
+    Rank the whole neighborhood together. A length-one axis contributes
+    one position. For a YX image or explicit footprint use median_plan.
+
+    Examples
+    --------
+    >>> import numpy as np
+    >>> src = np.arange(125, dtype=np.uint16).reshape(5, 5, 5)
+    >>> n = median_preferred_scratch_len(src.shape, src.dtype, 2)
+    >>> work = np.empty(n, dtype=src.dtype)
+    >>> dst = median_into(src, 2, np.empty_like(src), scratch=work)
+    >>> int(dst[2, 2, 2]), int(dst[0, 0, 0])
+    (62, 0)
     """
     return _native.median_into(
         _library(), src, radius, out, mode=mode, scratch=scratch, policy=policy

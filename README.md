@@ -61,7 +61,9 @@ halo image is required. Calling a whole-volume filter separately on each
 piece would instead create artificial image boundaries.
 
 Memory requirements vary by operation. A threshold needs only input and
-output. A median needs scratch for its neighborhood. Connected-component
+output. The [median filter](docs/API.md#median-filter) lets you choose
+between minimum workspace and faster rolling histograms for 5³ and 7³
+UInt8 and UInt16 neighborhoods. Both give identical results. Connected-component
 labeling needs global state, and spline interpolation needs a coefficient
 field. The [API guide](docs/API.md) describes the storage contract and
 which entry points support streaming.

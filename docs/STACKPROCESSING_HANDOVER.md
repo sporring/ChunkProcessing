@@ -3,10 +3,12 @@
 ## Integer median on borrowed planes
 
 Rebuild the matching native and .NET libraries. The 3³ UInt8 and UInt16
-network is automatic with the existing minimum scratch. To enable the
-5³ and 7³ histograms, change just the scratch sizing in
-`src/Chunk/NativeKernels.fs` (`median` at StackProcessing `ebe272f4`).
-The example uses `allowHistogram` for the host budget decision.
+network is automatic with the existing minimum scratch. The 5³ and 7³
+histograms use a larger active span. The StackProcessing working tree
+observed on 22 December 2026 (local edits over `ebe272f4`) already calls
+the preferred query for both types in `src/Chunk/NativeKernels.fs`.
+The example below shows how a host can also choose minimum storage
+when its budget is tight. `allowHistogram` is a host decision.
 
 ```fsharp
 let struct (first, count, minimum) = Native.MedianRequirementsFor(shape, z, r)

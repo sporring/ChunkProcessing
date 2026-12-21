@@ -43,9 +43,22 @@ qim3d processing.structure_tensor defaults to sigma 1, rho 6, seeded positive no
 
 ## Median and extrema
 
-See the [implemented median contract and interfaces](median.md) for floating-point order and clipped input support. StackProcessing median uses an odd cube of side 2r+1 and zero padding, returning the middle order statistic in the same dtype for u8, u16, i32 or f32. Start with finite input and nonnegative radius. Check radius-zero behavior, an impulse, a seam, a thin volume and oversized support. Check (2r+1)³ and its byte product before allocation. Reserve one native selection buffer of that many samples per active call and count slab output separately. Histogram implementations require separate bounds and parity tests.
+The [implemented median](median.md) ranks an odd neighborhood with radius
+`r` on each nonsingleton logical axis. StackProcessing uses zero exterior
+and same-type planes for UInt8, UInt16, Int32, Float32, Int64 and UInt64.
+Check radius zero, impulses, seams, thin volumes and oversized support.
+Budget the [minimum or preferred typed scratch](median.md#preferred-integer-workspace)
+per active call, plus output and any descriptor workspace. Require bitwise
+agreement between selection and integer histogram paths.
 
-**Historical reference conflict.** The updated Rust and .NET median ignores singleton domain axes. One u8 voxel of 7 at radius one yields 0 in StackProcessing and 7 for qim3d median(size=3). Python supports reflected boundaries, even sizes, footprints, origins, output buffers and eager Dask paths. Preserve its function and constructor validation separately. The [maximum](maximum.md) contract has an analogous proposed minimum with min replacing max. Test [1,4,2,9,3] → [1,1,2,2,3]. Pairwise extrema have no spatial halo.
+**Historical reference conflict.** At radius one the old StackProcessing
+C++ cube padded even singleton axes, so a lone UInt8 value 7 yielded 0.
+The odd median now returns 7 in Rust, .NET and Python. Python's separate
+[footprint plan](array-filters.md) counts every selected entry, defaults
+to reflection and supports even sizes and origins. Keep qim3d validation
+and Dask behavior in the consumer.
+
+The [maximum](maximum.md) contract has an analogous proposed minimum with min replacing max. Test [1,4,2,9,3] → [1,1,2,2,3]. Pairwise extrema have no spatial halo.
 
 ## Compound morphology
 

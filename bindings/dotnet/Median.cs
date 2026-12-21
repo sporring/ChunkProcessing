@@ -25,9 +25,18 @@ public static unsafe partial class Native
     private static extern int cp_v1_median_preferred_scratch_len(ulong depth, ulong height,
         ulong width, uint radius, byte kind, ulong* elements);
 
-    /// <summary>Preferred scratch in elements of T for MedianPlaneInto or MedianInto.
-    /// Pass this active length for UInt8 or UInt16 histograms. The minimum
-    /// from MedianRequirementsFor remains sufficient for all calls.</summary>
+    /// <summary>Get the preferred scratch length for MedianPlaneInto or MedianInto.</summary>
+    /// <typeparam name="T">Input sample type.</typeparam>
+    /// <param name="shape">Global depth, height and width, even for one output plane.</param>
+    /// <param name="radius">Half-width on each axis longer than one.</param>
+    /// <returns>Elements of T per concurrent call.</returns>
+    /// <remarks>
+    /// For byte or ushort with three active axes, radius one uses the minimum
+    /// 27 elements. Radii two and three use rolling histograms when this
+    /// preferred length is supplied. The entire preferred prefix may change.
+    /// Pass only the minimum from MedianRequirementsFor to preserve the rest
+    /// of a rental. Results are identical. Scratch needs no clearing.
+    /// </remarks>
     public static int MedianPreferredScratchLength<T>(Shape3 shape, uint radius) where T : unmanaged
     {
         if (!IsAvailable) throw new PlatformNotSupportedException();

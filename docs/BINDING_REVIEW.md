@@ -6,6 +6,10 @@ and prepared dense replay](STACKPROCESSING_HANDOVER.md#batched-matrices-and-dens
 are now available for host integration. The sections below preserve the
 earlier audits and their original limits.
 
+**Median update.** The radius-31 limit and four-type list in the historical
+audit below have been superseded. See the [current plane types, checked
+limits and optional integer workspace](../spec/operations/median.md#interfaces).
+
 ## After the computational C++ retirement
 
 Reviewed ChunkProcessing `68f9e20` against StackProcessing [37b8a8a7](https://github.com/sporring/stackProcessing/blob/37b8a8a7/docs/CHUNKFUNCTIONS_AUDIT.md). Its audit covers host code at `52fae2c6`. The [current integration contract](https://github.com/sporring/stackProcessing/blob/37b8a8a7/docs/CHUNKPROCESSING.md) requires Rust for migrated operations. The backend switch is gone and `lowlevel` retains TIFF and FFTW. The [original binding requests](https://github.com/sporring/stackProcessing/blob/37b8a8a7/docs/CHUNKPROCESSING_REQUIREMENTS.md#remaining-chunkfunctions-bindings) are tracked below.
