@@ -3,7 +3,7 @@ use chunkprocessing::{
     geometry::Interpolation,
     objects,
     sampling::{self, Exterior, Mapping, Options},
-    Scalar,
+    OrderedSample,
 };
 
 fn domain(d: u64, h: u64, w: u64, n: u64) -> Result<Shape<3>, i32> {
@@ -15,7 +15,7 @@ fn domain(d: u64, h: u64, w: u64, n: u64) -> Result<Shape<3>, i32> {
 }
 
 // SAFETY: caller provides live disjoint ranges for the entire call.
-unsafe fn labels<T: Scalar, L: objects::Label>(
+unsafe fn labels<T: OrderedSample, L: objects::Label>(
     shape: Shape<3>,
     src: &[T],
     k: u8,
@@ -222,6 +222,9 @@ unsafe fn sample_mapping<'a>(
 
 macro_rules! sample {
     ($name:ident,$t:ty,$mask:expr) => {
+        sample!($name, $t, $mask, resample_into);
+    };
+    ($name:ident,$t:ty,$mask:expr,$apply:ident) => {
         /// # Safety
         /// Provide live immutable input and mapping arrays, exclusive output.
         /// Affine takes 12 doubles at a, shear takes nine. Points use m doubles per axis.
@@ -259,7 +262,7 @@ macro_rules! sample {
                 unsafe {
                     let input = read(src, size(n)?, &target)?;
                     let mapping = sample_mapping(operation, [a, b, c], size(m)?, &target)?;
-                    sampling::resample_into(
+                    sampling::$apply(
                         shape,
                         input,
                         output,
@@ -298,6 +301,10 @@ segmentation!(cp_v1_label_f32, cp_v1_edt_f32, f32);
 sample!(cp_v1_sample_f32, f32, false);
 segmentation!(cp_v1_label_f64, cp_v1_edt_f64, f64);
 sample!(cp_v1_sample_f64, f64, false);
+segmentation!(cp_v1_label_i64, cp_v1_edt_i64, i64);
+segmentation!(cp_v1_label_u64, cp_v1_edt_u64, u64);
+sample!(cp_v1_sample_i64, i64, false, sample_integer64_into);
+sample!(cp_v1_sample_u64, u64, false, sample_integer64_into);
 sample!(cp_v1_sample_mask, volume::Mask, true);
 
 macro_rules! float_bounds {

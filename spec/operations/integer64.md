@@ -1,13 +1,13 @@
 # Int64 and UInt64 image samples
 
-**Proposed for [issue #8](https://github.com/sporring/ChunkProcessing/issues/8).**
-This document specifies new overloads and acceptance criteria. The
-[current binding matrix](../scalar-types.md) remains in effect. The
+**Implemented for [issue #8](https://github.com/sporring/ChunkProcessing/issues/8), steps 1–3.**
+See the [API guide](../../docs/API.md#64-bit-integer-images) and
+[measurements and host trial](../../benchmarks/INTEGER64.md). The
 [local issue record](../../notes/GITHUB_ISSUES.md) covers ordering, sparse
 keys and conversion precision. The consumer handovers add nonzero
 classification, point sampling and relabeling.
 
-## What exists today
+## Starting point before implementation
 
 | Source reviewed | Observation | Consequence |
 |---|---|---|
@@ -16,7 +16,7 @@ classification, point sampling and relabeling.
 | [StackProcessing audit](https://github.com/sporring/stackProcessing/blob/2786511c/docs/CHUNKPROCESSING_REMAINING.md) and local edits at `2786511c` | `src/Chunk/NativeKernels.fs` takes a Double threshold. `ChunkReplay.fs` uses typed dictionary lookups but forms representative values and interpolation coordinates in Double. The host still handles wide sparse and binned replay. | Preserve typed levels and keys end to end. Already rounded arguments cannot be recovered in Rust. |
 | [qim3d handover](https://github.com/sporring/qim3d/blob/54d080c/docs/CHUNKPROCESSING_REMAINING.md) at `54d080c` | The earlier 101-test audit on `07874bc` observed eight Int64 linear slice calls and one Int64 labeling call falling back to SciPy. `_spatial.py` uses a shared volume eligibility check. | Prioritize these two paths for qim3d. Coordinate changes to the host guard separately. These counts describe the audited subset only. |
 
-## Delivery order
+## Implemented coverage
 
 | Step | Scope | Rust | Python | .NET |
 |---|---|---|---|---|
@@ -27,10 +27,9 @@ classification, point sampling and relabeling.
 | 3 | Exact sparse keys and ordered replay | Typed spans | No ordered replay requested | Typed spans |
 | Later | Explicit relabeling, conversions, statistics and weighted operations | Gate each separately | Keep existing dispatch | Keep existing host paths |
 
-Steps 2 and 3 can proceed independently. Ship each verified subset with
-matched bindings. Keep the issue open while any initial scope remains
-outstanding. In particular a 64-bit **image** does not change the maximum
-component count, histogram counter width or identifier representation.
+Use matching native and language bindings. A 64-bit image leaves the
+maximum component count, histogram counter width and identifier
+representation unchanged.
 
 ## Shared contract
 
@@ -98,7 +97,7 @@ for `2^53 + 1` has already lost the low bit. Use a typed host route for
 exact thresholds. Do not silently clamp an out-of-range level to a valid
 pixel when that changes the predicate.
 
-For example, the following proposed Python call distinguishes two
+For example, the following Python call distinguishes two
 adjacent values that have the same Float64 representation.
 
 ```python
@@ -221,19 +220,25 @@ Reject every other mapping up front. Keep the existing general
   to T. This follows the [sampling store rule](dense-spatial.md#sampling).
   Never round between axes. This is interpolation of intensities. Use
   order 0 to preserve categorical labels and identifiers.
-* **Proposed implementation bound.** Exact dyadic weights need at most
+* **Implementation bound.** Exact dyadic weights need at most
   1,074 fractional bits per axis, including subnormals. A weighted sum
   shifted by the type minimum is nonnegative and below 2^64. With a
   common power-of-two denominator, at most 64 + 3 × 1,074 = 3,286 bits
   hold its numerator. Restore the signed offset before deciding ties.
   This bounds one accumulator at 52 UInt64 words, independent of image
-  size. No heap-backed big integers in the kernel. Prefer exact narrow
-  integer calculations when the denominator fits, or a fast path with
-  a proven rounding interval and bounded exact fallback for ambiguous
-  cases. Keep the wide fallback off the common path. Benchmark before
-  selecting a strategy. Report total stack
-  workspace including temporaries and the fallback rate. A Float64 sum
-  by itself cannot guarantee correct integer output.
+  size. The [kernel](../../crates/chunkprocessing/src/sampling/integer64.rs)
+  uses 2, 4 or 52 words per accumulator for fractional lengths up to 64,
+  192 or 3,222 bits respectively. At most eight taps are live. The 52-word
+  path has a separate stack frame.
+* For two or three active axes, subtract an integer corner in Int128.
+  When all differences are at most 2³² in absolute value, those differences
+  are exact in Float64. Linear interpolation of differences uses at most
+  three rounded operations per axis, each with absolute error at most
+  2⁻¹⁹ since intermediate magnitudes stay below 2³⁴. Convex interpolation
+  propagates at most the larger incoming error. The bound after three
+  axes is less than 2⁻¹⁵. Accept the rounded difference only if it is
+  farther than this bound from either half tie. Add it to the original
+  integer corner in Int128. All other cases use exact dyadic arithmetic.
 
 ## 3. Sparse integer keys and replay
 
@@ -267,8 +272,9 @@ For these two overloads only, specify exact integer output as follows.
 4. Compute L + (H−L) M/(2C) as an exact rational. Round the **final**
    signed result to nearest even and clamp to [L,H]. A doubled mass needs
    up to 65 bits. The interpolated mass numerator can need 129 bits and
-   multiplying by H−L can need 193. Use checked narrow fast paths and
-   bounded wider intermediates, for example four UInt64 words. Avoid
+   multiplying by H−L can need 193. Use checked UInt128 arithmetic and fall back to
+   [four UInt64 words](../../crates/chunkprocessing/src/equalization/integer64.rs)
+   if a product or sum overflows. Avoid
    rounding the offset before adding an odd L. This intentionally removes
    collisions and midpoint errors caused by Double coordinates and masses
    in wide replay. It leaves the existing narrower replay rules intact.
@@ -289,9 +295,9 @@ These are gates for later work, outside the initial overloads.
 | Statistics, projections and covariance | Keep integer extrema exact. Existing Double extrema fields cannot represent both adjacent keys above 2^53. Bound partial sums, squared sums, cancellation and merges separately. A UInt64 count times a squared UInt64 sample can require 192 bits. |
 | Histogram thresholds, binned replay and stretch | Existing Float64 keys, left edges and level parameters need an explicit precision policy. Exact key replay does not grant exact quantiles, Otsu or arbitrary floating bin edges. |
 | Arithmetic, noise, convolution, Gaussian, derivatives and morphology with heights | Specify intermediate width, signedness, overflow, saturation, rounding points and any allowed precision loss for each kernel. Preserve current host fallbacks. |
-| Other sampling and rank kernels | Keep zoom, affine, splines, arbitrary footprints and mixed destinations outside this proposal until their own parameter combinations and memory bounds are tested. |
+| Other sampling and rank kernels | Keep zoom, affine, splines, arbitrary footprints and mixed destinations outside this subset until their own parameter combinations and memory bounds are tested. |
 
-## Independent acceptance before implementation
+## Independent acceptance
 
 Use exact integer equality for samples, masks, labels and rank state.
 For EDT compare against exhaustive nearest-zero distances with absolute
@@ -318,7 +324,9 @@ The ordering collision and direct Float32 witnesses were checked on
 macOS arm64 with NumPy 2.5.5 and Rust 1.100.1 respectively. A separate
 probe of the existing generic Rust threshold, pair comparison and median
 calls passed for both types around 2^53 and at the signed endpoints and
-unsigned maximum. The proposed binding extensions remain untested.
+unsigned maximum. See [Rust](../../crates/chunkprocessing/tests/integer64.rs),
+[Python](../../bindings/python/test_integer64.py) and
+[.NET](../../bindings/dotnet/integer64.fsx) for the corresponding checks.
 
 ### Integration and release checks
 

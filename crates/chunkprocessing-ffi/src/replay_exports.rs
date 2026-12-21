@@ -55,3 +55,6 @@ equalize!(cp_v1_equalize_bins_f64, f64, equalize_bins_into, keys:f64);
 noise_span!(cp_v1_add_normal_f64, f64, add_normal_into, mean, stddev);
 noise_span!(cp_v1_add_poisson_f64, f64, add_poisson_into, lambda);
 noise_span!(cp_v1_salt_and_pepper_f64, f64, salt_and_pepper_into, probability, pepper, salt);
+
+equalize!(cp_v1_equalize_keys_u64, u64, equalize_keys_into, keys:u64);
+equalize!(cp_v1_equalize_keys_i64, i64, equalize_keys_into, keys:i64);

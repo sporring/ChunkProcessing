@@ -249,3 +249,12 @@ and [ChunkReplay.fs](https://github.com/sporring/stackProcessing/blob/2786511c/s
 under [MPL-2.0](LICENSE). It adapts them to preallocated spans in the
 temporary benchmark project. A second comparator changes the sort parameter
 types. Neither baseline is linked into the distributed library.
+
+# UInt64 sparse replay comparison
+
+The [optional comparison](benchmarks/integer64_replay.py) reads
+[ChunkReplay.fs](https://github.com/sporring/stackProcessing/blob/2d6d11a5/src/Chunk/ChunkReplay.fs)
+and [ChunkScalarOps.fs](https://github.com/sporring/stackProcessing/blob/2d6d11a5/src/Chunk/ChunkScalarOps.fs)
+under [MPL-2.0](LICENSE) from the adjacent StackProcessing checkout.
+It uses the original numerical loop with preallocated spans in a
+temporary F# script. The product contains no F# reference code.

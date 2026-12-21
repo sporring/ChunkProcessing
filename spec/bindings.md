@@ -1,5 +1,10 @@
 # Synchronous CPU binding experiment
 
+[64-bit image samples](operations/integer64.md) add typed entry points to
+the same v1 ABI. Use matching managed and native builds. Source pixels,
+levels and sparse keys are fixed-width integers. Label capacity and
+descriptor layout are unchanged.
+
 P/Invoke and a ctypes adapter exercise a private, versioned [C interface](../crates/chunkprocessing-ffi/include/chunkprocessing.h) in the same release binary on 64-bit hosts. Only .NET currently exercises the binary line and component calls. Installed packages and production client dispatch remain separate work.
 
 [Symmetric 3×3 eigenproblems](operations/batched-eigen.md) accept independent

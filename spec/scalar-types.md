@@ -1,8 +1,9 @@
 # Scalar image types
 
-The [Int64 and UInt64 proposal](operations/integer64.md) specifies selected
-operations separately. Existing UInt64 counts, offsets and seeds do not
-establish support for 64-bit pixels in the bindings.
+[Int64 and UInt64](operations/integer64.md) extend threshold, extrema and
+median in both bindings. Python also accepts these pixels for labeling,
+EDT and restricted point sampling. .NET adds exact comparisons and sparse
+key replay. Keep the general arithmetic matrix below unchanged.
 
 [Array revision 2](operations/array-round-two.md) extends the original subset below with mixed-output filters, widened Sobel, per-axis extrema, integer splines and YX measurements.
 

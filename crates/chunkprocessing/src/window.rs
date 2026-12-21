@@ -221,7 +221,7 @@ impl<'a, T: Copy, const D: usize> Window<'a, T, D> {
 /// # Ok(())
 /// # }
 /// ```
-pub fn maximum_into<const D: usize, T: crate::Scalar>(
+pub fn maximum_into<const D: usize, T: crate::OrderedSample>(
     src: Window<T, D>,
     axes: [bool; D],
     dst: crate::ImageViewMut<T, D>,
@@ -230,7 +230,7 @@ pub fn maximum_into<const D: usize, T: crate::Scalar>(
 }
 
 /// Radius-one minimum on selected axes with reflected physical boundaries.
-pub fn minimum_into<const D: usize, T: crate::Scalar>(
+pub fn minimum_into<const D: usize, T: crate::OrderedSample>(
     src: Window<T, D>,
     axes: [bool; D],
     dst: crate::ImageViewMut<T, D>,
@@ -242,7 +242,7 @@ pub fn minimum_into<const D: usize, T: crate::Scalar>(
 pub fn extrema_output_into<
     const D: usize,
     const MIN: bool,
-    T: crate::Scalar,
+    T: crate::OrderedSample,
     U: crate::RankStorage<T>,
 >(
     src: Window<T, D>,
@@ -251,9 +251,9 @@ pub fn extrema_output_into<
 ) -> Result<()> {
     let combine = |a: T, b: T| {
         if MIN {
-            a.min_sample(b)
+            a.lower(b)
         } else {
-            a.max_sample(b)
+            a.higher(b)
         }
     };
     let radius = axes.map(u64::from);
@@ -267,7 +267,7 @@ pub fn extrema_output_into<
         && src.view_at(region.start).region().end[x] == shape[x];
     for p in region.rows() {
         let out = dst.row_mut(p);
-        let identity = if MIN { T::HIGH } else { T::LOW };
+        let identity = if MIN { T::GREATEST } else { T::LEAST };
         out.fill(U::save(identity));
         let rows = Region {
             start: from_fn(|i| {

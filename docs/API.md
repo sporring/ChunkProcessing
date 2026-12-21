@@ -197,6 +197,44 @@ NumPy kernel or the flat .NET span with shape `kernelShape`.
   native calls with `PlatformNotSupportedException`. Discard output and
   partial accumulators on execution failure.
 
+### 64-bit integer images
+
+Use the existing methods with Rust `i64` or `u64`, NumPy `int64` or
+`uint64`, and .NET `long` or `ulong`. Pixels and levels must have the
+same signedness. The supported operations are listed below.
+
+| Purpose | Rust | Python | .NET |
+|---|---|---|---|
+| Threshold | `threshold_into`, `threshold_window_into` | `threshold_into` with integer level | `ThresholdInto` |
+| Compare pairs | `intensity::compare_into` | Use NumPy | `CompareInto` |
+| Select an extremum | `minimum_into`, `maximum_into` | `minimum_into`, `maximum_into` | `MinimumInto`, `MaximumInto`, `MinimumPlaneInto`, `MaximumPlaneInto` |
+| Median | `filters::median_into`, `median_with_boundary_into`, `median_plane_into` | `median_into` | `MedianInto`, `MedianPlaneInto` |
+| Classify nonzero samples | `objects::label_into`, `objects::edt_into` | `label_into`, `edt_into` | — |
+| Sample coordinates | `sampling::sample_integer64_into` | `sample_into` | — |
+| Equalize sorted keys | `equalization::equalize_keys_into` | — | `EqualizeKeysInto` |
+
+Keep levels and keys as integers even when their values are close.
+For example, the following two UInt64 samples would coincide in Float64.
+
+```python
+import numpy as np
+import chunkprocessing as cp
+
+src = np.array([[2**53, 2**53 + 1]], np.uint64)
+mask = cp.threshold_into(src, 2**53, np.empty(src.shape, bool))
+assert mask.tolist() == [[False, True]]
+coords = np.array([[0.0], [0.5]])
+out = cp.sample_into(src, coords, 1, "constant", 0, np.empty(1, np.uint64))
+assert int(out[0]) == 2**53 + 1
+```
+
+For sampling use order 0 for identifiers or order 1 for intensities.
+Use constant zero or nearest exterior, zero fill and no prefilter.
+Linear interpolation rounds half ties away from zero. Sparse replay
+rounds to nearest even. See the [precision and workspace rules](../spec/operations/integer64.md)
+and [measurements](../benchmarks/INTEGER64.md). Other operations retain
+their documented type restrictions.
+
 ### Streaming without a halo copy
 
 For a radius-one maximum at global Z=17, supply planes 16, 17 and 18,

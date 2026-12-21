@@ -1,5 +1,11 @@
 # Python whole-array interface
 
+[Int64 and UInt64](operations/integer64.md) work with `threshold_into`,
+`minimum_into`, `maximum_into`, `median_into`, `label_into`, `edt_into`
+and `sample_into` only. Require integer levels and same-type selected
+samples. Point sampling supports orders 0 and 1, zero fill, constant or
+nearest exterior and no prefilter. Keep the general dtype table unchanged.
+
 [Array revision 2](operations/array-round-two.md) extends the original subset below with mixed-output filters, widened Sobel, per-axis extrema, integer splines and YX measurements.
 
 The `chunkprocessing` module takes one NumPy array per image. It has no list of owners, plane index, halo, output origin, scheduling or library handle argument. A whole array with a singleton dimension is still one image. The private `_native.py` module takes an explicit library handle for qim3d development. It also accepts whole images only.

@@ -1,5 +1,31 @@
 # StackProcessing handover — adopt ChunkProcessing numerical and memory defaults
 
+## Int64 and UInt64 pixels
+
+Rebuild the wrapper and native library together. The [F# probe](../bindings/dotnet/integer64.fsx)
+exercises the new overloads. Use `int64` and `uint64` active spans directly.
+
+* Pass an integer level to `Native.ThresholdInto` for inclusive masks.
+  The current Double parameter in `NativeKernels.thresholdInto` loses
+  distinctions above 2⁵³. Preserve typed levels at the host entry point
+  when those distinctions matter. `CompareInto` accepts all six relations.
+* Use `MinimumPlaneInto` and `MaximumPlaneInto` with the clipped Z triple.
+  Use `MedianRequirementsFor` and `MedianPlaneInto` for zero-exterior
+  median. Rent scratch in samples of the original type. Keep descriptor
+  lengths in active bytes. No additional image buffers are needed.
+* For sparse models in `ChunkReplay.fs`, pass sorted integer keys and
+  UInt64 counts to the ordered replay path. Prepare prefix and ranks with
+  `PrepareEqualization`, then call `EqualizeKeysInto` for each nonempty
+  active span. Keep keys, counts and prefix immutable. Reset ranks for
+  each enumeration. Missing samples interpolate between representatives
+  without advancing ranks. Exact rational arithmetic and final nearest-even
+  rounding can change historical Double results. Retain the host's binned
+  path, streaming label joins and existing arithmetic fallbacks.
+
+See [coverage and limitations](../spec/operations/integer64.md) and
+[kernel measurements](../benchmarks/INTEGER64.md). Verify end-to-end
+timings with the host's own key distributions before switching defaults.
+
 ## Batched matrices and dense replay
 
 Reviewed the working tree at StackProcessing `2786511c`, including

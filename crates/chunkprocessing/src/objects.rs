@@ -52,7 +52,7 @@ pub fn connected_components_into(
 }
 
 /// Faces (1), faces and edges (2), or all neighbors (3).
-pub fn label_into<T: crate::Scalar, L: Label>(
+pub fn label_into<T: crate::OrderedSample, L: Label>(
     src: Window<T, 3>,
     connectivity: u8,
     labels: &mut [L],
@@ -66,7 +66,7 @@ pub fn label_into<T: crate::Scalar, L: Label>(
     }
 }
 
-fn label<T: crate::Scalar, L: Label, const K: u8>(
+fn label<T: crate::OrderedSample, L: Label, const K: u8>(
     src: Window<T, 3>,
     invert: bool,
     labels: &mut [L],
@@ -92,7 +92,7 @@ fn label<T: crate::Scalar, L: Label, const K: u8>(
             for &value in src.span([z, y, x as u64]) {
                 let i = (z as usize * h + y as usize) * w + x;
                 let mut id = 0;
-                if (value.into() != 0.0) != invert {
+                if value.nonzero() != invert {
                     // Only inspect earlier samples. Each union keeps the first root.
                     let mut join = |j: usize| {
                         let l = labels[j].index();
@@ -570,7 +570,7 @@ fn distance<T>(
 }
 
 /// Full-domain, unsigned unit-grid distance. Only the envelope needs scratch.
-pub fn edt_into<T: crate::Scalar>(
+pub fn edt_into<T: crate::OrderedSample>(
     shape: Shape<3>,
     src: &[T],
     dst: &mut [f64],
@@ -586,7 +586,7 @@ pub fn edt_into<T: crate::Scalar>(
     }
     let mut any = false;
     for (&v, cost) in src.iter().zip(dst.iter_mut()) {
-        *cost = if v.into() == 0. {
+        *cost = if !v.nonzero() {
             any = true;
             0.
         } else {

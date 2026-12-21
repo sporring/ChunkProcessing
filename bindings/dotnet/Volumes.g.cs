@@ -1363,4 +1363,158 @@ public static unsafe partial class Native
                 shape.Height, shape.Width, cx, cy, radians, dx, dy, (byte)(inverse ? 1 : 0), (int)mode, psrc,
                 (ulong)src.Length, pdst, (ulong)dst.Length));
     }
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_threshold_array_u64(
+        ulong* src, ulong srcLength, ulong level, byte inclusive, byte* dst, ulong dstLength);
+    /// <summary>Write byte 1 for samples greater than or equal to level and 0 otherwise.</summary>
+    public static void ThresholdInto(
+        ReadOnlySpan<ulong> src, ulong level, Span<byte> dst)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        fixed (ulong* psrc = src)
+        fixed (byte* pdst = dst)
+            Check(cp_v1_threshold_array_u64(
+                psrc, (ulong)src.Length, level, 1, pdst, (ulong)dst.Length));
+    }
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_minimum_volume_u64(
+        ulong shapeDepth, ulong shapeHeight, ulong shapeWidth, ulong* src, ulong srcLength,
+        ulong* dst, ulong dstLength);
+    /// <summary>Write the reflected 3×3×3 minimum of a dense ZYX volume.</summary>
+    public static void MinimumInto(
+        Shape3 shape, ReadOnlySpan<ulong> src, Span<ulong> dst)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        fixed (ulong* psrc = src)
+        fixed (ulong* pdst = dst)
+            Check(cp_v1_minimum_volume_u64(
+                shape.Depth, shape.Height, shape.Width, psrc, (ulong)src.Length, pdst, (ulong)dst.Length));
+    }
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_maximum_volume_u64(
+        ulong shapeDepth, ulong shapeHeight, ulong shapeWidth, ulong* src, ulong srcLength,
+        ulong* dst, ulong dstLength);
+    /// <summary>Write the reflected 3×3×3 maximum of a dense ZYX volume.</summary>
+    public static void MaximumInto(
+        Shape3 shape, ReadOnlySpan<ulong> src, Span<ulong> dst)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        fixed (ulong* psrc = src)
+        fixed (ulong* pdst = dst)
+            Check(cp_v1_maximum_volume_u64(
+                shape.Depth, shape.Height, shape.Width, psrc, (ulong)src.Length, pdst, (ulong)dst.Length));
+    }
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_median_volume_u64(
+        ulong shapeDepth, ulong shapeHeight, ulong shapeWidth, ulong* src, ulong srcLength,
+        uint radius, byte reflect, ulong* dst, ulong dstLength, ulong* scratch, ulong scratchLength);
+    /// <summary>Select the median with zero or reflected exterior. Supply (2r+1)^k scratch elements for k nonsingleton axes.</summary>
+    public static void MedianInto(
+        Shape3 shape, ReadOnlySpan<ulong> src, uint radius, Span<ulong> dst, Span<ulong> scratch,
+        bool reflect = false)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        fixed (ulong* psrc = src)
+        fixed (ulong* pdst = dst)
+        fixed (ulong* pscratch = scratch)
+            Check(cp_v1_median_volume_u64(
+                shape.Depth, shape.Height, shape.Width, psrc, (ulong)src.Length, radius,
+                (byte)(reflect ? 1 : 0), pdst, (ulong)dst.Length, pscratch, (ulong)scratch.Length));
+    }
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_compare_u64(
+        int op, ulong* a, ulong aLength, ulong* b, ulong bLength, byte* dst, ulong dstLength);
+    /// <summary>Compare corresponding integer samples and write canonical 0/1 bytes.</summary>
+    public static void CompareInto(
+        Relation op, ReadOnlySpan<ulong> a, ReadOnlySpan<ulong> b, Span<byte> dst)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        fixed (ulong* pa = a)
+        fixed (ulong* pb = b)
+        fixed (byte* pdst = dst)
+            Check(cp_v1_compare_u64(
+                (int)op, pa, (ulong)a.Length, pb, (ulong)b.Length, pdst, (ulong)dst.Length));
+    }
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_threshold_array_i64(
+        long* src, ulong srcLength, long level, byte inclusive, byte* dst, ulong dstLength);
+    /// <summary>Write byte 1 for samples greater than or equal to level and 0 otherwise.</summary>
+    public static void ThresholdInto(
+        ReadOnlySpan<long> src, long level, Span<byte> dst)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        fixed (long* psrc = src)
+        fixed (byte* pdst = dst)
+            Check(cp_v1_threshold_array_i64(
+                psrc, (ulong)src.Length, level, 1, pdst, (ulong)dst.Length));
+    }
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_minimum_volume_i64(
+        ulong shapeDepth, ulong shapeHeight, ulong shapeWidth, long* src, ulong srcLength, long* dst,
+        ulong dstLength);
+    /// <summary>Write the reflected 3×3×3 minimum of a dense ZYX volume.</summary>
+    public static void MinimumInto(
+        Shape3 shape, ReadOnlySpan<long> src, Span<long> dst)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        fixed (long* psrc = src)
+        fixed (long* pdst = dst)
+            Check(cp_v1_minimum_volume_i64(
+                shape.Depth, shape.Height, shape.Width, psrc, (ulong)src.Length, pdst, (ulong)dst.Length));
+    }
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_maximum_volume_i64(
+        ulong shapeDepth, ulong shapeHeight, ulong shapeWidth, long* src, ulong srcLength, long* dst,
+        ulong dstLength);
+    /// <summary>Write the reflected 3×3×3 maximum of a dense ZYX volume.</summary>
+    public static void MaximumInto(
+        Shape3 shape, ReadOnlySpan<long> src, Span<long> dst)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        fixed (long* psrc = src)
+        fixed (long* pdst = dst)
+            Check(cp_v1_maximum_volume_i64(
+                shape.Depth, shape.Height, shape.Width, psrc, (ulong)src.Length, pdst, (ulong)dst.Length));
+    }
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_median_volume_i64(
+        ulong shapeDepth, ulong shapeHeight, ulong shapeWidth, long* src, ulong srcLength,
+        uint radius, byte reflect, long* dst, ulong dstLength, long* scratch, ulong scratchLength);
+    /// <summary>Select the median with zero or reflected exterior. Supply (2r+1)^k scratch elements for k nonsingleton axes.</summary>
+    public static void MedianInto(
+        Shape3 shape, ReadOnlySpan<long> src, uint radius, Span<long> dst, Span<long> scratch,
+        bool reflect = false)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        fixed (long* psrc = src)
+        fixed (long* pdst = dst)
+        fixed (long* pscratch = scratch)
+            Check(cp_v1_median_volume_i64(
+                shape.Depth, shape.Height, shape.Width, psrc, (ulong)src.Length, radius,
+                (byte)(reflect ? 1 : 0), pdst, (ulong)dst.Length, pscratch, (ulong)scratch.Length));
+    }
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_compare_i64(
+        int op, long* a, ulong aLength, long* b, ulong bLength, byte* dst, ulong dstLength);
+    /// <summary>Compare corresponding integer samples and write canonical 0/1 bytes.</summary>
+    public static void CompareInto(
+        Relation op, ReadOnlySpan<long> a, ReadOnlySpan<long> b, Span<byte> dst)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        fixed (long* pa = a)
+        fixed (long* pb = b)
+        fixed (byte* pdst = dst)
+            Check(cp_v1_compare_i64(
+                (int)op, pa, (ulong)a.Length, pb, (ulong)b.Length, pdst, (ulong)dst.Length));
+    }
 }

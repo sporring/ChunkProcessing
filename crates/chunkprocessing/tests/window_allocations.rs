@@ -417,3 +417,60 @@ fn batched_matrix_and_prepared_replay_allocations() {
     assert!(symmetric_eigenvalues3_into(a, part.each_mut().map(|x| &mut x[..2])).is_err());
     assert!(symmetric_eigensystem3_into([&[]; 6], std::array::from_fn(|_| &mut [][..])).is_ok());
 }
+
+#[test]
+fn integer64_uses_only_borrowed_storage() {
+    use geometry::Interpolation;
+    use sampling::{Exterior, Mapping, Options};
+    let src = std::hint::black_box([0, u64::MAX, 1, 1, 0, 2, 3, 4]);
+    let dims = [2, 2, 2];
+    let shape = Shape::new(dims).unwrap();
+    let mut dst = [0; 8];
+    let mut votes = [0; 27];
+    let mut rank = [0; 2];
+    let mut labels = [0u32; 8];
+    let mut distances = [0.; 8];
+    let before = COUNT.with(Cell::get);
+    let window = Window::whole(&src, dims).unwrap();
+    maximum_into(
+        window,
+        [true; 3],
+        ImageViewMut::new(&mut dst, dims).unwrap(),
+    )
+    .unwrap();
+    filters::median_into(
+        window,
+        1,
+        ImageViewMut::new(&mut dst, dims).unwrap(),
+        &mut votes,
+    )
+    .unwrap();
+    objects::label_into(window, 1, &mut labels, &mut [0; 5]).unwrap();
+    objects::edt_into(shape, &src, &mut distances, &mut [[0.; 3]; 2]).unwrap();
+    let x = [f64::from_bits(1), 0.5, 0.3];
+    sampling::sample_integer64_into(
+        shape,
+        &src,
+        Shape::new([1, 1, 3]).unwrap(),
+        Mapping::Points(Some(&x), &x, &x),
+        Options {
+            interpolation: Interpolation::Linear,
+            exterior: Exterior::Constant,
+            fill: 0.,
+        },
+        &mut dst[..3],
+    )
+    .unwrap();
+    std::hint::black_box(&dst);
+    equalization::equalize_keys_into(
+        &src,
+        &[0, u64::MAX],
+        &[u64::MAX - 1, 1],
+        &[0, u64::MAX - 1, u64::MAX],
+        &mut rank,
+        &mut dst,
+    )
+    .unwrap();
+    std::hint::black_box((&dst, &labels, &distances, &rank));
+    assert_eq!(COUNT.with(Cell::get) - before, 0);
+}

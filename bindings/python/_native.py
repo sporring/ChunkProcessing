@@ -27,19 +27,24 @@ _TYPES = {
 }
 
 
+# Only these explicitly selected operations have a wide-integer ABI.
+_WIDE = {np.dtype("i8"): "i64", np.dtype("u8"): "u64"}
+_SELECT_TYPES = _TYPES | _WIDE
 _LIMITS = {
-    dtype: (np.iinfo(dtype).min, np.iinfo(dtype).max) for dtype in _TYPES if dtype.kind in "iu"
+    dtype: (np.iinfo(dtype).min, np.iinfo(dtype).max)
+    for dtype in _SELECT_TYPES
+    if dtype.kind in "iu"
 }
 
 
-def _kind(src, *, masks=True):
+def _kind(src, *, masks=True, types=_TYPES):
     if (
         type(src) is not np.ndarray
-        or src.dtype not in _TYPES
+        or src.dtype not in types
         or (not masks and src.dtype == np.bool_)
     ):
         raise ValueError("Unsupported scalar image dtype")
-    return _TYPES[src.dtype]
+    return types[src.dtype]
 
 
 def _threshold_name(kind):
@@ -120,6 +125,23 @@ def _load(path):
             ]
             signatures["correlate_volume_" + kind] = image + image + dst
             signatures["gaussian_volume_" + kind] = image + [p, p] + dst + dst
+    for dtype, kind in _WIDE.items():
+        signatures[_threshold_name(kind)] = [
+            p,
+            u,
+            np.ctypeslib.as_ctypes_type(dtype),
+            flag,
+            p,
+            u,
+        ]
+        signatures["maximum_volume_" + kind] = image + dst
+        signatures["minimum_volume_" + kind] = image + dst
+        signatures["median_volume_" + kind] = image + [c.c_uint32, flag] + dst + dst
+        signatures["label_" + kind] = image + [flag, flag] + dst + dst + [p]
+        signatures["edt_" + kind] = image + dst + dst
+        signatures["sample_" + kind] = (
+            image + image + [flag, flag, flag, c.c_double, p, p, p]
+        )
     signatures["symmetric_eigenvalues3_f32"] = [p, p, u]
     signatures["symmetric_eigenvector3_f32"] = [p, p, u, c.c_int32]
     signatures["symmetric_eigensystem3_f32"] = [p, p, u]
@@ -213,7 +235,7 @@ def threshold_into(lib, src, level, out):
         if out is None or threshold(lib, src, level, out) is NotImplemented:
             raise ValueError("Invalid UInt16 threshold input or level")
         return out
-    kind = _kind(src)
+    kind = _kind(src, types=_SELECT_TYPES)
     if not _dense(src, src.dtype) or not 1 <= src.ndim <= 4:
         raise ValueError("Expected a dense image of rank 1–4")
     if not _dense(out, np.bool_) or out.shape != src.shape or not out.flags.writeable:
@@ -227,6 +249,8 @@ def threshold_into(lib, src, level, out):
         # Raw true bytes can be any nonzero value. No byte compares above 255.
         kind, level = "u8", 255 if level else 0
     elif src.dtype.kind in "iu":
+        if src.dtype in _WIDE and isinstance(level, (bool, np.bool_)):
+            raise ValueError("Expected an integer threshold")
         low, high = _LIMITS[src.dtype]
         if not isinstance(level, (int, np.integer)) or not low <= int(level) <= high:
             raise ValueError("Expected an integer level in the source range")
@@ -246,7 +270,7 @@ def threshold_into(lib, src, level, out):
 
 
 def _extrema(lib, op, src, out, dtype=None):
-    kind = _kind(src)
+    kind = _kind(src, types=_SELECT_TYPES)
     _validate(src, out, src.dtype if dtype is None else dtype)
     fn = getattr(lib, "cp_v1_" + op + "_volume_" + kind)
     _check(fn(*src.shape, src.ctypes.data, src.size, out.ctypes.data, out.size))
@@ -361,7 +385,7 @@ def median_into(lib, src, radius, out, *, mode="reflect", scratch=None):
     """qim3d omits mode for reflection. The standalone wrapper passes its own default."""
     if (
         type(src) is not np.ndarray
-        or src.dtype not in _TYPES
+        or src.dtype not in _SELECT_TYPES
         or type(radius) is not int
         or not 0 <= radius < 2**32
         or type(mode) is not str
@@ -369,7 +393,7 @@ def median_into(lib, src, radius, out, *, mode="reflect", scratch=None):
     ):
         raise ValueError("Invalid median dtype, radius or boundary")
     _validate(src, out, src.dtype)
-    fn = getattr(lib, "cp_v1_median_volume_" + _TYPES[src.dtype])
+    fn = getattr(lib, "cp_v1_median_volume_" + _SELECT_TYPES[src.dtype])
     length = (2 * radius + 1) ** sum(n > 1 for n in src.shape)
     if length > np.iinfo(np.intp).max // src.itemsize:
         raise ValueError("Median workspace size overflow")
@@ -1092,7 +1116,7 @@ def label_workspace_len(shape_zyx, connectivity):
 
 
 def _objects(src):
-    kind = _kind(src)
+    kind = _kind(src, types=_SELECT_TYPES)
     if not (_dense(src, src.dtype) and src.size and src.ndim in (2, 3)):
         raise ValueError("Expected a dense YX or ZYX image")
     return "u8" if kind == "mask" else kind
@@ -1206,7 +1230,7 @@ class _Sampling:
             self.dtype = np.dtype(dtype)
         except TypeError as e:
             raise ValueError("Invalid sample dtype") from e
-        if self.dtype not in _TYPES or self.dtype.metadata is not None:
+        if self.dtype not in _SELECT_TYPES or self.dtype.metadata is not None:
             raise ValueError("Unsupported sample dtype")
         if type(prefilter) is not bool or type(order) is not int:
             raise ValueError("Invalid prefilter flag or order")
@@ -1218,7 +1242,15 @@ class _Sampling:
         modes = ("constant", "nearest", "grid-constant")
         if type(mode) is not str or mode not in modes:
             raise ValueError("Unsupported sampling mode")
-        _, fill = _boundary("constant", cval, self.dtype if self.dtype.kind == "b" else None)
+        _, fill = _boundary(
+            "constant", cval, self.dtype if self.dtype.kind == "b" else None
+        )
+        if self.dtype in _WIDE and (
+            operation != 3 or prefilter or mode == "grid-constant" or fill != 0
+        ):
+            raise ValueError(
+                "64-bit pixels require point sampling, order 0 or 1 and zero fill"
+            )
         self._options = (operation, order, modes.index(mode), fill)
         pad = 0 if mode == "constant" else 24
         self._length = math.prod(n + pad for n in self.input_shape) if prefilter else 0
@@ -1253,7 +1285,7 @@ class _Sampling:
         else:
             if work is not None:
                 raise ValueError("Unexpected sampling workspace")
-            fn = getattr(self._lib, "cp_v1_sample_" + _TYPES[self.dtype])
+            fn = getattr(self._lib, "cp_v1_sample_" + _SELECT_TYPES[self.dtype])
         _check(
             fn(
                 *_trailing_shape(src.shape),
@@ -1388,7 +1420,7 @@ def rotate_plan(
 
 
 def sample_into(lib, src, coords, order, mode, cval, out, *, prefilter=False, work=None):
-    _kind(src)
+    _kind(src, types=_SELECT_TYPES)
     if type(out) is not np.ndarray or not 1 <= out.ndim <= 3 or not out.size:
         raise ValueError("Invalid sample output")
     _destination(out, out.shape, src.dtype)

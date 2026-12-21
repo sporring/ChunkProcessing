@@ -6,9 +6,11 @@ across the binding. Labeling returns a count and float_bounds returns scalars.
 Image kernels return their destinations.
 
 Use native-endian, aligned, C-contiguous NumPy arrays. Spatial shapes
-are (height, width) or (depth, height, width). The real image dtypes are
+are (height, width) or (depth, height, width). The common real dtypes are
 uint8, int8, uint16, int16, uint32, int32, float32 and float64. Masks
-use bool. FFT plans use complex64 for spectra and complex input.
+use bool. Threshold, minimum, maximum, median, labeling, EDT and point
+sampling also accept int64 and uint64. FFT plans use complex64 for spectra
+and complex input.
 Plan scratch sizes count elements unless marked as bytes.
 
 Set CHUNKPROCESSING_LIB to the matching shared library before the first
@@ -332,6 +334,7 @@ def threshold_into(src, level, out):
         Rank 1 to 4, numeric or Boolean.
     level : scalar
         Finite threshold in the source range. Use an integer for integer data.
+        For 64-bit integer inputs, Boolean and floating levels are rejected.
     out : ndarray of bool
         Same shape as src. Equality gives False.
 
@@ -952,6 +955,9 @@ def sample_into(src, coords, order, mode, cval, out, *, prefilter=False, work=No
     Notes
     -----
     Integer samples are rounded once, with half ties away from zero, then saturated.
+    For int64 and uint64, use order 0 or 1, constant or nearest mode, cval=0
+    and prefilter=False. Selected values and knots retain all 64 bits.
+    Linear interpolation rounds the exact result for the given coordinates.
     """
     return _native.sample_into(
         _library(), src, coords, order, mode, cval, out, prefilter=prefilter, work=work

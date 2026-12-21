@@ -30,6 +30,22 @@ public static unsafe partial class Native
         PlaneDescriptor* planes, ulong count, ushort* output, ulong outputLength);
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_minimum_i64(ulong depth, ulong height, ulong width, ulong z,
+        PlaneDescriptor* planes, ulong count, long* output, ulong outputLength);
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_maximum_i64(ulong depth, ulong height, ulong width, ulong z,
+        PlaneDescriptor* planes, ulong count, long* output, ulong outputLength);
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_minimum_u64(ulong depth, ulong height, ulong width, ulong z,
+        PlaneDescriptor* planes, ulong count, ulong* output, ulong outputLength);
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_maximum_u64(ulong depth, ulong height, ulong width, ulong z,
+        PlaneDescriptor* planes, ulong count, ulong* output, ulong outputLength);
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     private static extern int cp_v1_threshold(ushort* input, ulong length, ushort level,
         byte inclusive, byte* output, ulong outputLength);
 
@@ -124,6 +140,30 @@ public static unsafe partial class Native
     /// <exception cref="ArgumentException">The window, buffer sizes or separation are invalid.</exception>
     public static void MaximumPlaneInto(ulong depth, ulong height, ulong width, ulong z,
         ReadOnlySpan<Plane> planes, Span<ushort> output)
+        => ExtremaPlane(depth, height, width, z, planes, output, false);
+
+    /// <summary>Write a reflected 3×3×3 minimum from the clipped planes around global Z.</summary>
+    public static void MinimumPlaneInto(ulong depth, ulong height, ulong width, ulong z,
+        ReadOnlySpan<Plane> planes, Span<long> output)
+        => ExtremaPlane(depth, height, width, z, planes, output, true);
+
+    /// <summary>Write a reflected 3×3×3 maximum from the clipped planes around global Z.</summary>
+    public static void MaximumPlaneInto(ulong depth, ulong height, ulong width, ulong z,
+        ReadOnlySpan<Plane> planes, Span<long> output)
+        => ExtremaPlane(depth, height, width, z, planes, output, false);
+
+    /// <summary>Write a reflected 3×3×3 minimum from the clipped planes around global Z.</summary>
+    public static void MinimumPlaneInto(ulong depth, ulong height, ulong width, ulong z,
+        ReadOnlySpan<Plane> planes, Span<ulong> output)
+        => ExtremaPlane(depth, height, width, z, planes, output, true);
+
+    /// <summary>Write a reflected 3×3×3 maximum from the clipped planes around global Z.</summary>
+    public static void MaximumPlaneInto(ulong depth, ulong height, ulong width, ulong z,
+        ReadOnlySpan<Plane> planes, Span<ulong> output)
+        => ExtremaPlane(depth, height, width, z, planes, output, false);
+
+    private static void ExtremaPlane<T>(ulong depth, ulong height, ulong width, ulong z,
+        ReadOnlySpan<Plane> planes, Span<T> output, bool minimum) where T : unmanaged
     {
         if (!IsAvailable) throw new PlatformNotSupportedException();
         if (planes.Length is < 1 or > 3)
@@ -134,10 +174,23 @@ public static unsafe partial class Native
         int pinned = 0;
         try
         {
-            Pin(planes, sizeof(ushort), table, pins, ref pinned);
-            fixed (ushort* dst = output)
-                Check(cp_v1_maximum_u16(depth, height, width, z, table, (ulong)planes.Length,
-                    dst, (ulong)output.Length));
+            Pin(planes, sizeof(T), table, pins, ref pinned);
+            ulong count = (ulong)planes.Length, len = (ulong)output.Length;
+            fixed (T* dst = output)
+            {
+                if (typeof(T) == typeof(ushort) && !minimum)
+                    Check(cp_v1_maximum_u16(depth, height, width, z, table, count, (ushort*)dst, len));
+                else if (typeof(T) == typeof(long))
+                    Check(minimum
+                        ? cp_v1_minimum_i64(depth, height, width, z, table, count, (long*)dst, len)
+                        : cp_v1_maximum_i64(depth, height, width, z, table, count, (long*)dst, len));
+                else if (typeof(T) == typeof(ulong))
+                    Check(minimum
+                        ? cp_v1_minimum_u64(depth, height, width, z, table, count, (ulong*)dst, len)
+                        : cp_v1_maximum_u64(depth, height, width, z, table, count, (ulong*)dst, len));
+                else
+                    throw new NotSupportedException();
+            }
         }
         finally
         {

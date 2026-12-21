@@ -10,7 +10,7 @@ A specification defines what to preserve. A reference driver records what a part
 
 | Operation | Scope | Upstream evidence | Implementation | Next check |
 |---|---|---|---|---|
-| [Int64 and UInt64 image samples](operations/integer64.md) | Exact selection, nonzero classification, sampling and sparse keys | [Issue #8](../notes/GITHUB_ISSUES.md) and consumer handovers | Proposal. Some generic Rust kernels already work. | Review rounding and per-operation binding scope |
+| [Int64 and UInt64 image samples](operations/integer64.md) | Exact selection, nonzero classification, sampling and sparse keys | [Issue #8](../notes/GITHUB_ISSUES.md) and consumer handovers | Rust, Python and .NET by operation | [Measurements and host trial](../benchmarks/INTEGER64.md) |
 | [Batched eigenproblems](operations/batched-eigen.md) | Six independent Float32 components | Float64 LAPACK | Rust, Python and .NET | [Host comparison](../benchmarks/batched/README.md) |
 | [Prepared dense replay](operations/equalization-noise.md#prepared-dense-replay-issue-3) | UInt8, Int8, UInt16, Int16 | Checked replay and F# shortcut | Rust and .NET | [Ordered replay timings](../benchmarks/batched/README.md) |
 | [FFT plans](operations/fft-plans.md) | Float32 and Complex64 XYZ, separate XY and Z | Direct Float64 DFT | Rust, Python and .NET | [Measure host pipelines](../benchmarks/fft/README.md) |

@@ -203,8 +203,50 @@ fn domain<K: Scalar>(keys: &[K], bins: usize) -> Result<[f64; 2]> {
     Ok([lo, hi])
 }
 
+mod integer64;
+
+/// Sparse model keys with a type-specific interpolation and rounding rule.
+pub trait SparseKey: Copy {
+    #[doc(hidden)]
+    fn replay(
+        src: &[Self],
+        keys: &[Self],
+        counts: &[u64],
+        prefix: &[u64],
+        rank: &mut [u64],
+        dst: &mut [Self],
+    ) -> Result<()>;
+}
+
+impl<T: Scalar> SparseKey for T {
+    fn replay(
+        src: &[T],
+        keys: &[T],
+        counts: &[u64],
+        prefix: &[u64],
+        rank: &mut [u64],
+        dst: &mut [T],
+    ) -> Result<()> {
+        validate(counts, prefix, rank)?;
+        if src.len() != dst.len() {
+            return Err(ImageError::Buffer);
+        }
+        let mut m = Mapping::new(counts, prefix, rank, domain(keys, counts.len())?);
+        for (&sample, d) in src.iter().zip(dst) {
+            let x = sample.into();
+            *d = if x.is_finite() {
+                T::nearest(m.sparse(keys, x))
+            } else {
+                sample
+            };
+        }
+        Ok(())
+    }
+}
 /// Replay a sparse histogram, interpolating between sorted keys.
-pub fn equalize_keys_into<T: Scalar>(
+/// For Int64 and UInt64 use exact integer keys and rational masses,
+/// with one nearest-even rounding at the final destination.
+pub fn equalize_keys_into<T: SparseKey>(
     src: &[T],
     keys: &[T],
     counts: &[u64],
@@ -212,20 +254,7 @@ pub fn equalize_keys_into<T: Scalar>(
     rank: &mut [u64],
     dst: &mut [T],
 ) -> Result<()> {
-    if src.len() != dst.len() {
-        return Err(ImageError::Buffer);
-    }
-    validate(counts, prefix, rank)?;
-    let mut m = Mapping::new(counts, prefix, rank, domain(keys, counts.len())?);
-    for (&sample, d) in src.iter().zip(dst) {
-        let x = sample.into();
-        *d = if x.is_finite() {
-            T::nearest(m.sparse(keys, x))
-        } else {
-            sample
-        };
-    }
-    Ok(())
+    T::replay(src, keys, counts, prefix, rank, dst)
 }
 
 /// Replay a histogram defined by left bin edges using caller-owned ranks.

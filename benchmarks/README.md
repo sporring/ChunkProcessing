@@ -1,5 +1,8 @@
 # CPU and streaming benchmarks
 
+[Int64 and UInt64 image samples](INTEGER64.md) cover thresholds,
+point sampling and sparse replay, with a separate qim3d integration trial.
+
 [Batched eigensystems and prepared equalization](batched/README.md)
 compare the current host arithmetic with the matched .NET bindings and
 include an independent LAPACK validation step.

@@ -109,3 +109,62 @@ macro_rules! floating_ranks {
     )*};
 }
 floating_ranks!(u8, i8, u16, i16, u32, i32);
+
+/// Operations that need only ordering or a zero test, without real arithmetic.
+pub trait OrderedSample: Copy + RankStorage<Self> {
+    /// Minimum representable sample under this ordering.
+    const LEAST: Self;
+    /// Maximum representable sample under this ordering.
+    const GREATEST: Self;
+    /// Select the lower sample (total order for floats).
+    fn lower(self, other: Self) -> Self;
+    /// Select the higher sample (total order for floats).
+    fn higher(self, other: Self) -> Self;
+    /// Classify foreground directly in storage precision.
+    fn nonzero(self) -> bool;
+}
+
+impl<T: Scalar> OrderedSample for T {
+    const LEAST: Self = T::LOW;
+    const GREATEST: Self = T::HIGH;
+    fn lower(self, other: Self) -> Self {
+        self.min_sample(other)
+    }
+    fn higher(self, other: Self) -> Self {
+        self.max_sample(other)
+    }
+    fn nonzero(self) -> bool {
+        self.into() != 0.0
+    }
+}
+
+macro_rules! wide_order {
+    ($t:ty) => {
+        impl RankStorage<$t> for $t {
+            fn save(v: Self) -> Self {
+                v
+            }
+            fn load(self) -> Self {
+                self
+            }
+            fn finish(v: Self) -> Self {
+                v
+            }
+        }
+        impl OrderedSample for $t {
+            const LEAST: Self = Self::MIN;
+            const GREATEST: Self = Self::MAX;
+            fn lower(self, other: Self) -> Self {
+                self.min(other)
+            }
+            fn higher(self, other: Self) -> Self {
+                self.max(other)
+            }
+            fn nonzero(self) -> bool {
+                self != 0
+            }
+        }
+    };
+}
+wide_order!(i64);
+wide_order!(u64);

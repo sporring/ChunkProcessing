@@ -97,9 +97,10 @@ See [current derivative contract](https://github.com/sporring/ChunkProcessing/bl
 
 ## [Define exact Int64 and UInt64 pixel support operation by operation](https://github.com/sporring/ChunkProcessing/issues/8)
 
-**Proposed.** The [operation specification](../spec/operations/integer64.md)
-also covers qim3d's nonzero labeling and coordinate sampling requests.
-The binding extensions and their acceptance tests remain open.
+**Implemented locally for steps 1–3.** See the [coverage by operation](../spec/operations/integer64.md)
+and [verification and timings](../benchmarks/INTEGER64.md). Broader
+arithmetic and larger component counts remain separate decisions.
+Original report follows.
 
 ```markdown
 Large counts and IDs already use wide integers. Image sample support needs a separate precision policy.

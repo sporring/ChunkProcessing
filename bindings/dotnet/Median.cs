@@ -57,6 +57,14 @@ public static unsafe partial class Native
     private static extern int cp_v1_median_f32(ulong depth, ulong height, ulong width, ulong z,
         PlaneDescriptor* src, ulong count, uint radius, float* dst, ulong len, float* scratch, ulong scratchLen);
 
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_median_i64(ulong depth, ulong height, ulong width, ulong z,
+        PlaneDescriptor* src, ulong count, uint radius, long* dst, ulong len, long* scratch, ulong scratchLen);
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_median_u64(ulong depth, ulong height, ulong width, ulong z,
+        PlaneDescriptor* src, ulong count, uint radius, ulong* dst, ulong len, ulong* scratch, ulong scratchLen);
+
     /// <summary>Write one zero-exterior median plane. Size inputs and typed scratch with MedianRequirementsFor.</summary>
     public static void MedianPlaneInto(Shape3 shape, ulong z, ReadOnlySpan<Plane> src, uint radius,
         Span<byte> dst, Span<byte> scratch)
@@ -97,6 +105,26 @@ public static unsafe partial class Native
         Span<float> dst, Span<float> scratch, Span<byte> planeWorkspace)
         => Median(shape, z, src, radius, dst, scratch, planeWorkspace);
 
+    /// <summary>Write one zero-exterior median plane. Size inputs and typed scratch with MedianRequirementsFor.</summary>
+    public static void MedianPlaneInto(Shape3 shape, ulong z, ReadOnlySpan<Plane> src, uint radius,
+        Span<long> dst, Span<long> scratch)
+        => Median(shape, z, src, radius, dst, scratch, default);
+
+    /// <summary>Write one zero-exterior median plane. Size inputs and typed scratch with MedianRequirementsFor.</summary>
+    public static void MedianPlaneInto(Shape3 shape, ulong z, ReadOnlySpan<Plane> src, uint radius,
+        Span<long> dst, Span<long> scratch, Span<byte> planeWorkspace)
+        => Median(shape, z, src, radius, dst, scratch, planeWorkspace);
+
+    /// <summary>Write one zero-exterior median plane. Size inputs and typed scratch with MedianRequirementsFor.</summary>
+    public static void MedianPlaneInto(Shape3 shape, ulong z, ReadOnlySpan<Plane> src, uint radius,
+        Span<ulong> dst, Span<ulong> scratch)
+        => Median(shape, z, src, radius, dst, scratch, default);
+
+    /// <summary>Write one zero-exterior median plane. Size inputs and typed scratch with MedianRequirementsFor.</summary>
+    public static void MedianPlaneInto(Shape3 shape, ulong z, ReadOnlySpan<Plane> src, uint radius,
+        Span<ulong> dst, Span<ulong> scratch, Span<byte> planeWorkspace)
+        => Median(shape, z, src, radius, dst, scratch, planeWorkspace);
+
     private static void Median<T>(Shape3 shape, ulong z, ReadOnlySpan<Plane> src, uint radius,
         Span<T> dst, Span<T> scratch, Span<byte> planeWorkspace) where T : unmanaged
     {
@@ -124,6 +152,10 @@ public static unsafe partial class Native
                     Check(cp_v1_median_i32(d, h, w, z, descriptors, count, radius, (int*)output, len, (int*)buf, work));
                 else if (typeof(T) == typeof(float))
                     Check(cp_v1_median_f32(d, h, w, z, descriptors, count, radius, (float*)output, len, (float*)buf, work));
+                else if (typeof(T) == typeof(long))
+                    Check(cp_v1_median_i64(d, h, w, z, descriptors, count, radius, (long*)output, len, (long*)buf, work));
+                else if (typeof(T) == typeof(ulong))
+                    Check(cp_v1_median_u64(d, h, w, z, descriptors, count, radius, (ulong*)output, len, (ulong*)buf, work));
                 else
                     throw new NotSupportedException();
             }

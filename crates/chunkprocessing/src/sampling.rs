@@ -2,7 +2,9 @@
 //! conventions separate from endpoint-clamped, ties-even resize.
 use crate::{geometry::Interpolation, region::Result, ImageError, Scalar, Shape};
 
+mod integer64;
 mod spline;
+pub use integer64::sample_integer64_into;
 pub use spline::Spline;
 
 /// Output-to-input coordinate rule in array order.

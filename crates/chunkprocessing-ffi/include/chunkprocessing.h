@@ -32,6 +32,18 @@ typedef struct {
 } cp_plane_i32;
 
 typedef struct {
+    const uint64_t *data;
+    uint64_t len;
+    uint64_t z;
+} cp_plane_u64;
+
+typedef struct {
+    const int64_t *data;
+    uint64_t len;
+    uint64_t z;
+} cp_plane_i64;
+
+typedef struct {
     const int8_t *data;
     uint64_t len;
     uint64_t z;
@@ -123,6 +135,18 @@ int32_t cp_v1_strict_maxima_plane_f32(uint64_t h, uint64_t w, const float *previ
 int32_t cp_v1_maximum_u16(uint64_t depth, uint64_t height, uint64_t width, uint64_t z,
                            const cp_plane_u16 *planes, uint64_t count,
                            uint16_t *dst, uint64_t dst_len);
+int32_t cp_v1_maximum_u64(uint64_t depth, uint64_t height, uint64_t width, uint64_t z,
+                           const cp_plane_u64 *planes, uint64_t count,
+                           uint64_t *dst, uint64_t dst_len);
+int32_t cp_v1_minimum_u64(uint64_t depth, uint64_t height, uint64_t width, uint64_t z,
+                           const cp_plane_u64 *planes, uint64_t count,
+                           uint64_t *dst, uint64_t dst_len);
+int32_t cp_v1_maximum_i64(uint64_t depth, uint64_t height, uint64_t width, uint64_t z,
+                           const cp_plane_i64 *planes, uint64_t count,
+                           int64_t *dst, uint64_t dst_len);
+int32_t cp_v1_minimum_i64(uint64_t depth, uint64_t height, uint64_t width, uint64_t z,
+                           const cp_plane_i64 *planes, uint64_t count,
+                           int64_t *dst, uint64_t dst_len);
 /* inclusive = 0 for >, 1 for >=. Output bytes are 0 or 1. */
 int32_t cp_v1_threshold(const uint16_t *src, uint64_t len, uint16_t level,
                         uint8_t inclusive, uint8_t *dst, uint64_t dst_len);
@@ -986,6 +1010,38 @@ int32_t cp_v1_resize_volume_mask(
     uint64_t shapeDepth, uint64_t shapeHeight, uint64_t shapeWidth, const uint8_t *src,
     uint64_t srcLength, uint64_t outputDepth, uint64_t outputHeight, uint64_t outputWidth,
     uint8_t linear, uint8_t *dst, uint64_t dstLength);
+int32_t cp_v1_threshold_array_u64(
+    const uint64_t *src, uint64_t srcLength, uint64_t level, uint8_t inclusive, uint8_t *dst,
+    uint64_t dstLength);
+int32_t cp_v1_minimum_volume_u64(
+    uint64_t shapeDepth, uint64_t shapeHeight, uint64_t shapeWidth, const uint64_t *src,
+    uint64_t srcLength, uint64_t *dst, uint64_t dstLength);
+int32_t cp_v1_maximum_volume_u64(
+    uint64_t shapeDepth, uint64_t shapeHeight, uint64_t shapeWidth, const uint64_t *src,
+    uint64_t srcLength, uint64_t *dst, uint64_t dstLength);
+int32_t cp_v1_median_volume_u64(
+    uint64_t shapeDepth, uint64_t shapeHeight, uint64_t shapeWidth, const uint64_t *src,
+    uint64_t srcLength, uint32_t radius, uint8_t reflect, uint64_t *dst, uint64_t dstLength,
+    uint64_t *scratch, uint64_t scratchLength);
+int32_t cp_v1_compare_u64(
+    int32_t op, const uint64_t *a, uint64_t aLength, const uint64_t *b, uint64_t bLength,
+    uint8_t *dst, uint64_t dstLength);
+int32_t cp_v1_threshold_array_i64(
+    const int64_t *src, uint64_t srcLength, int64_t level, uint8_t inclusive, uint8_t *dst,
+    uint64_t dstLength);
+int32_t cp_v1_minimum_volume_i64(
+    uint64_t shapeDepth, uint64_t shapeHeight, uint64_t shapeWidth, const int64_t *src,
+    uint64_t srcLength, int64_t *dst, uint64_t dstLength);
+int32_t cp_v1_maximum_volume_i64(
+    uint64_t shapeDepth, uint64_t shapeHeight, uint64_t shapeWidth, const int64_t *src,
+    uint64_t srcLength, int64_t *dst, uint64_t dstLength);
+int32_t cp_v1_median_volume_i64(
+    uint64_t shapeDepth, uint64_t shapeHeight, uint64_t shapeWidth, const int64_t *src,
+    uint64_t srcLength, uint32_t radius, uint8_t reflect, int64_t *dst, uint64_t dstLength,
+    int64_t *scratch, uint64_t scratchLength);
+int32_t cp_v1_compare_i64(
+    int32_t op, const int64_t *a, uint64_t aLength, const int64_t *b, uint64_t bLength,
+    uint8_t *dst, uint64_t dstLength);
 /* End generated dense declarations. */
 /* Each slab contains len/(height*width) adjacent planes from its global z. */
 int32_t cp_v1_maximum_slabs_u16(uint64_t depth, uint64_t height, uint64_t width, uint64_t z_start,
@@ -1037,6 +1093,12 @@ int32_t cp_v1_median_u16(uint64_t depth, uint64_t height, uint64_t width, uint64
 int32_t cp_v1_median_i32(uint64_t depth, uint64_t height, uint64_t width, uint64_t z,
     const cp_plane_i32 *planes, uint64_t count, uint32_t radius,
     int32_t *dst, uint64_t len, int32_t *scratch, uint64_t scratch_len);
+int32_t cp_v1_median_u64(uint64_t depth, uint64_t height, uint64_t width, uint64_t z,
+    const cp_plane_u64 *planes, uint64_t count, uint32_t radius,
+    uint64_t *dst, uint64_t len, uint64_t *scratch, uint64_t scratch_len);
+int32_t cp_v1_median_i64(uint64_t depth, uint64_t height, uint64_t width, uint64_t z,
+    const cp_plane_i64 *planes, uint64_t count, uint32_t radius,
+    int64_t *dst, uint64_t len, int64_t *scratch, uint64_t scratch_len);
 int32_t cp_v1_median_f32(uint64_t depth, uint64_t height, uint64_t width, uint64_t z,
     const cp_plane_f32 *planes, uint64_t count, uint32_t radius,
     float *dst, uint64_t len, float *scratch, uint64_t scratch_len);
@@ -1446,6 +1508,14 @@ int32_t cp_v1_add_poisson_f64(
 int32_t cp_v1_salt_and_pepper_f64(
     const double *src, uint64_t srcLength, double probability, double pepper, double salt,
     uint64_t seed, uint64_t firstSample, double *dst, uint64_t dstLength);
+int32_t cp_v1_equalize_keys_u64(
+    const uint64_t *src, uint64_t srcLength, const uint64_t *keys, uint64_t keysLength,
+    const uint64_t *counts, uint64_t countsLength, const uint64_t *prefix, uint64_t prefixLength,
+    uint64_t *rank, uint64_t rankLength, uint64_t *dst, uint64_t dstLength);
+int32_t cp_v1_equalize_keys_i64(
+    const int64_t *src, uint64_t srcLength, const int64_t *keys, uint64_t keysLength,
+    const uint64_t *counts, uint64_t countsLength, const uint64_t *prefix, uint64_t prefixLength,
+    uint64_t *rank, uint64_t rankLength, int64_t *dst, uint64_t dstLength);
 /* End typed spans. */
 /* Dense segmentation and resampling. See spec/operations/dense-spatial.md.
    Label bits select 32/64-bit IDs and parents. Box tables contain rows*3
@@ -1502,6 +1572,20 @@ int32_t cp_v1_edt_i32(uint64_t d, uint64_t h, uint64_t w, const int32_t *src, ui
     double *distances, uint64_t m, double *line, uint64_t len);
 int32_t cp_v1_sample_i32(uint64_t d, uint64_t h, uint64_t w, const int32_t *src, uint64_t n,
     uint64_t od, uint64_t oh, uint64_t ow, int32_t *dst, uint64_t m, uint8_t operation, uint8_t order,
+    uint8_t mode, double fill, const double *a, const double *b, const double *c);
+int32_t cp_v1_label_u64(uint64_t d, uint64_t h, uint64_t w, const uint64_t *src, uint64_t n,
+    uint8_t connectivity, uint8_t bits, void *labels, uint64_t m, void *parents, uint64_t len, uint64_t *count);
+int32_t cp_v1_edt_u64(uint64_t d, uint64_t h, uint64_t w, const uint64_t *src, uint64_t n,
+    double *distances, uint64_t m, double *line, uint64_t len);
+int32_t cp_v1_sample_u64(uint64_t d, uint64_t h, uint64_t w, const uint64_t *src, uint64_t n,
+    uint64_t od, uint64_t oh, uint64_t ow, uint64_t *dst, uint64_t m, uint8_t operation, uint8_t order,
+    uint8_t mode, double fill, const double *a, const double *b, const double *c);
+int32_t cp_v1_label_i64(uint64_t d, uint64_t h, uint64_t w, const int64_t *src, uint64_t n,
+    uint8_t connectivity, uint8_t bits, void *labels, uint64_t m, void *parents, uint64_t len, uint64_t *count);
+int32_t cp_v1_edt_i64(uint64_t d, uint64_t h, uint64_t w, const int64_t *src, uint64_t n,
+    double *distances, uint64_t m, double *line, uint64_t len);
+int32_t cp_v1_sample_i64(uint64_t d, uint64_t h, uint64_t w, const int64_t *src, uint64_t n,
+    uint64_t od, uint64_t oh, uint64_t ow, int64_t *dst, uint64_t m, uint8_t operation, uint8_t order,
     uint8_t mode, double fill, const double *a, const double *b, const double *c);
 int32_t cp_v1_label_f32(uint64_t d, uint64_t h, uint64_t w, const float *src, uint64_t n,
     uint8_t connectivity, uint8_t bits, void *labels, uint64_t m, void *parents, uint64_t len, uint64_t *count);

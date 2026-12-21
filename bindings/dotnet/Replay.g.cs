@@ -907,4 +907,47 @@ public static unsafe partial class Native
                 psrc, (ulong)src.Length, probability, pepper, salt, seed, firstSample, pdst,
                 (ulong)dst.Length));
     }
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_equalize_keys_u64(
+        ulong* src, ulong srcLength, ulong* keys, ulong keysLength, ulong* counts,
+        ulong countsLength, ulong* prefix, ulong prefixLength, ulong* rank, ulong rankLength,
+        ulong* dst, ulong dstLength);
+    /// <summary>Equalize using sorted sparse keys with interpolation. Preserve rank across ordered spans.</summary>
+    public static void EqualizeKeysInto(
+        ReadOnlySpan<ulong> src, ReadOnlySpan<ulong> keys, ReadOnlySpan<ulong> counts,
+        ReadOnlySpan<ulong> prefix, Span<ulong> rank, Span<ulong> dst)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        fixed (ulong* psrc = src)
+        fixed (ulong* pkeys = keys)
+        fixed (ulong* pcounts = counts)
+        fixed (ulong* pprefix = prefix)
+        fixed (ulong* prank = rank)
+        fixed (ulong* pdst = dst)
+            Check(cp_v1_equalize_keys_u64(
+                psrc, (ulong)src.Length, pkeys, (ulong)keys.Length, pcounts, (ulong)counts.Length, pprefix,
+                (ulong)prefix.Length, prank, (ulong)rank.Length, pdst, (ulong)dst.Length));
+    }
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_equalize_keys_i64(
+        long* src, ulong srcLength, long* keys, ulong keysLength, ulong* counts, ulong countsLength,
+        ulong* prefix, ulong prefixLength, ulong* rank, ulong rankLength, long* dst, ulong dstLength);
+    /// <summary>Equalize using sorted sparse keys with interpolation. Preserve rank across ordered spans.</summary>
+    public static void EqualizeKeysInto(
+        ReadOnlySpan<long> src, ReadOnlySpan<long> keys, ReadOnlySpan<ulong> counts,
+        ReadOnlySpan<ulong> prefix, Span<ulong> rank, Span<long> dst)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        fixed (long* psrc = src)
+        fixed (long* pkeys = keys)
+        fixed (ulong* pcounts = counts)
+        fixed (ulong* pprefix = prefix)
+        fixed (ulong* prank = rank)
+        fixed (long* pdst = dst)
+            Check(cp_v1_equalize_keys_i64(
+                psrc, (ulong)src.Length, pkeys, (ulong)keys.Length, pcounts, (ulong)counts.Length, pprefix,
+                (ulong)prefix.Length, prank, (ulong)rank.Length, pdst, (ulong)dst.Length));
+    }
 }

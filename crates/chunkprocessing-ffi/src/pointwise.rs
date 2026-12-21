@@ -180,6 +180,9 @@ macro_rules! compare {
                     5 => GreaterEqual,
                     _ => return Err(INVALID),
                 };
+                if na == 0 && nb == 0 && len == 0 {
+                    return Ok(());
+                }
                 // SAFETY: pair validates the supplied spans.
                 unsafe {
                     pair((a, na), (b, nb), (dst, len), |x, y, d| {
@@ -190,6 +193,8 @@ macro_rules! compare {
         }
     };
 }
+compare!(cp_v1_compare_u64, u64);
+compare!(cp_v1_compare_i64, i64);
 compare!(cp_v1_compare_f32, f32);
 compare!(cp_v1_compare_u16, u16);
 compare!(cp_v1_compare_u8, u8);

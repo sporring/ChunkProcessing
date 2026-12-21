@@ -125,3 +125,5 @@ median_export!(cp_v1_median_u8, u8);
 median_export!(cp_v1_median_u16, u16);
 median_export!(cp_v1_median_i32, i32);
 median_export!(cp_v1_median_f32, f32);
+median_export!(cp_v1_median_i64, i64);
+median_export!(cp_v1_median_u64, u64);

@@ -204,3 +204,13 @@ extrema!(cp_v1_minimum_volume_mask, minimum_into, Mask);
 extrema!(cp_v1_maximum_volume_mask, maximum_into, Mask);
 median!(cp_v1_median_volume_mask, Mask);
 resize!(cp_v1_resize_volume_mask, Mask, false);
+
+threshold!(cp_v1_threshold_array_u64, u64);
+extrema!(cp_v1_minimum_volume_u64, minimum_into, u64);
+extrema!(cp_v1_maximum_volume_u64, maximum_into, u64);
+median!(cp_v1_median_volume_u64, u64);
+
+threshold!(cp_v1_threshold_array_i64, i64);
+extrema!(cp_v1_minimum_volume_i64, minimum_into, i64);
+extrema!(cp_v1_maximum_volume_i64, maximum_into, i64);
+median!(cp_v1_median_volume_i64, i64);
