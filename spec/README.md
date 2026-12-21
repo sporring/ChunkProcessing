@@ -1,5 +1,7 @@
 # Operation specifications
 
+[One-file TIFF and BigTIFF](operations/tiff.md) covers the optional storage workspace.
+
 [Integer derivatives, exceptional floats and sampling views](operations/qim3d-buffers.md) extend the dense defaults below.
 
 See the [portable numerical contract](numerics.md) for rounding, integer plane types and caller-owned descriptor workspace.

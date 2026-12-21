@@ -1,5 +1,10 @@
 # Proposed roadmap
 
+[TIFF progress](../tiff/README.md) covers both bindings in a separate
+workspace. Next verify the pinned source on Windows and Linux, exercise
+pooled and resident client pipelines and evaluate Deflate costs before
+selecting defaults. See the [benchmark evidence](../benchmarks/TIFF.md).
+
 The [core audit](CORE_AUDIT.md) records the current allocation checks,
 retained interfaces and memory limits to consider before release.
 

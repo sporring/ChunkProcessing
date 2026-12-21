@@ -32,6 +32,11 @@ Rust and C#](docs/API.md#maximum-in-three-languages) and [local setup](docs/API.
 
 ## Choosing an interface
 
+[TIFF and BigTIFF](tiff/README.md) are available through a separate
+opt-in Rust library with Python and .NET bindings. Read directly into a
+caller-owned page or write successive borrowed pages. The [format guide](docs/API.md#tiff-and-bigtiff)
+covers build requirements and limitations.
+
 | Interface | What you provide | Typical use |
 |---|---|---|
 | Rust | Slices, views and borrowed windows over dense data, slabs or a grid of chunks | Compute a region using real neighbors across chunk boundaries |

@@ -1,5 +1,8 @@
 # CPU and streaming benchmarks
 
+[TIFF and BigTIFF](TIFF.md) measures the optional production page APIs,
+independent verification, codec allocations and a 4 GiB stack.
+
 [Whole-array filters and borrowed channels](QIM_BUFFERS.md) cover issues #4–6.
 
 [Int64 and UInt64 image samples](INTEGER64.md) cover thresholds,

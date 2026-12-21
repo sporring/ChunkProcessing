@@ -1,5 +1,10 @@
 # Python whole-array interface
 
+[TIFF and BigTIFF](operations/tiff.md) use the separate
+`chunkprocessing_tiff` module. Its page API permits caller-owned NumPy
+memmaps, explicit physical page selection and independent page buffers.
+The computational interface below retains its whole-array rules.
+
 [Integer derivatives, exceptional floats and sampling views](operations/qim3d-buffers.md) extend the dense defaults below.
 
 [Int64 and UInt64](operations/integer64.md) work with `threshold_into`,

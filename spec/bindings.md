@@ -1,5 +1,10 @@
 # Synchronous CPU binding experiment
 
+[One-file TIFF I/O](operations/tiff.md) has its own optional
+[private ABI](../tiff/include/tiff.h), shared by the Python module and
+.NET handles. It does not change the required numerical exports.
+Use the [separate build and interchange tests](../tiff/README.md).
+
 [Whole-array extensions for qim3d](operations/qim3d-buffers.md) add private
 v1 functions without changing any .NET entry point. Match the Python
 wrapper with the extended native binary. Integer derivative scratch counts

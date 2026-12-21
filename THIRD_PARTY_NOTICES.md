@@ -258,3 +258,32 @@ and [ChunkScalarOps.fs](https://github.com/sporring/stackProcessing/blob/2d6d11a
 under [MPL-2.0](LICENSE) from the adjacent StackProcessing checkout.
 It uses the original numerical loop with preallocated spans in a
 temporary F# script. The product contains no F# reference code.
+
+# Optional TIFF workspace
+
+ChunkProcessing's TIFF integration is MPL-2.0. The optional
+[tiff workspace](tiff/README.md) uses tiff-core, tiff-reader and
+tiff-writer 0.11.1 from the [local fork](https://github.com/sporring/geotiff-rust)
+of [geotiff-rust](https://github.com/roteiro-gis/geotiff-rust),
+revision b848415f6ebded13c277c4b4c5800f55c718eb14, including borrowed
+page reads. Copyright (c) 2026 Ian Norden. Upstream offers
+[MIT](tiff/licenses/geotiff-MIT.txt) OR [Apache-2.0](tiff/licenses/geotiff-Apache-2.0.txt).
+No fork source was vendored.
+
+The [separate lock](tiff/Cargo.lock) resolves flate2 and zlib-rs for
+Deflate and weezl for LZW. Lerc-core, lerc-reader, lerc-writer,
+ndarray, memmap2, lru and parking_lot are present through the fork even
+though the adapter disables block caching and does not expose LERC or
+mmap. Default features are disabled, including Rayon, JPEG, Zstd and WebP.
+The macOS arm64 dependency metadata lists MIT OR Apache-2.0 for the
+dual-licensed dependencies, with separate notices for
+[lru](tiff/licenses/lru.txt), [foldhash](tiff/licenses/foldhash.txt),
+[zlib-rs](tiff/licenses/zlib-rs.txt) and the [Unicode data](tiff/licenses/unicode-ident.txt)
+in unicode-ident. Recheck the resolved dependency and notice set for
+each target before packaging. Include applicable license texts and
+corresponding sources with release materials.
+
+The shared integer fixture is authored here. The independent scripts
+invoke tifffile, imagecodecs and LibTIFF tools for validation only.
+Scientific examples and benchmark data remain in the neighboring
+checkouts. No sample files or external binaries are redistributed.

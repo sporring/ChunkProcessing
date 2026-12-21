@@ -1,5 +1,7 @@
 # ChunkProcessing API guide
 
+For storage use the separate [TIFF and BigTIFF interface](#tiff-and-bigtiff).
+
 Start with the [same maximum filter in three languages](#maximum-in-three-languages)
 or jump to [filters](#filters-and-morphology), [geometry](#geometry-and-objects),
 [measurements](#measurements-and-features), [eigensystems](#batched-symmetric-matrices),
@@ -616,3 +618,23 @@ environment above, and `dotnet build bindings/dotnet/ChunkProcessing.csproj -c R
 For distribution verify help from an installed wheel and ship
 `ChunkProcessing.xml` next to `ChunkProcessing.dll` in the NuGet package.
 Keep both release checks separate from the local source build.
+
+## TIFF and BigTIFF
+
+[Build the optional format library](../tiff/README.md) with the pinned
+geotiff-rust checkout. It is independent of the numerical ABI.
+
+| Task | Rust crate chunkprocessing_tiff | Python module chunkprocessing_tiff | .NET namespace ChunkProcessing |
+| --- | --- | --- | --- |
+| Open and inspect | Reader::open, page_count, page_info, description | TiffReader, page_count, page_info | TiffReader, PageCount, PageInfo, Description |
+| Decode one physical IFD | read_page_into | read_page_into | ReadPageInto |
+| Stream file output | Writer::create, write_page | TiffWriter, write_page | TiffWriter, WritePage |
+| Install or discard | finish, abort, Drop | finish, abort, context manager | Finish, Abort, Dispose |
+| Whole images or stack | Loop over borrowed pages | read_tiff, write_tiff, read_stack, write_stack | Loop over active subspans |
+
+Only successful finish installs a file. Python also finishes on normal
+writer context exit. Streams and whole images share the same page calls.
+Use explicit supported layouts and native-endian, tightly packed samples.
+[Python examples](TIFF_QIM3D.md) and [F# examples](TIFF_STACKPROCESSING.md)
+cover memory ownership and compatibility decisions.
+[Specification](../spec/operations/tiff.md) · [Measured memory](../benchmarks/TIFF.md#memory)

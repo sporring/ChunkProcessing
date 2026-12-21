@@ -1,0 +1,28 @@
+[workspace]
+
+[package]
+name = "chunkprocessing-tiff"
+edition = "2021"
+version = "0.1.0"
+license = "MPL-2.0"
+publish = false
+
+[lib]
+crate-type = ["rlib", "cdylib"]
+
+[dependencies]
+tiff-core = { path = "../../geotiff-rust/tiff-core", version = "=0.11.1" }
+tiff-reader = { path = "../../geotiff-rust/tiff-reader", version = "=0.11.1", default-features = false }
+tiff-writer = { path = "../../geotiff-rust/tiff-writer", version = "=0.11.1", default-features = false }
+
+[[example]]
+name = "heap"
+path = "../benchmarks/tiff/heap.rs"
+
+[[example]]
+name = "deflate"
+path = "../benchmarks/tiff/deflate.rs"
+
+[dev-dependencies]
+# Same backend as both codecs. Only the standalone experiment calls it directly.
+flate2 = { version = "1.1.9", default-features = false, features = ["zlib-rs"] }

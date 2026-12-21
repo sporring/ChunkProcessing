@@ -361,6 +361,13 @@ Keep codecs behind a storage interface so existing StackProcessing and qim3d rea
 
 **StackProcessing streaming acceptance.** Preserve the host’s existing completion and failure semantics. Measure throughput and allocation from reader through writer at the same concurrency, chunk geometry and durability policy before enabling any replacement. Compare small compressed payloads as well as thick slabs. A per-file sync can stall the writer, while a large per-stream buffer can cause high cumulative allocation even at steady RSS. Keep each choice in the storage adapter. Never silently weaken durability or grow queues to conceal a slowdown. Keep the existing StackProcessing route if the candidate regresses. Evaluate qim3d separately. See the [local storage measurements](benchmarks/STORAGE.md).
 
+**Implemented TIFF boundary.** The [opt-in one-file workspace](spec/operations/tiff.md)
+owns physical page inspection, decoding, encoding and exclusive finalization.
+Both bindings borrow an active page per call. Callers compose resident or
+streamed groups and own discovery, retention, scheduling and metadata policy.
+Include retained IFDs, block records and codec scratch in addition to pixels
+when assessing memory. Tiled reads explicitly opt into a second page.
+
 **First formats.** Start with raw binary for verification, TIFF and BigTIFF for stacks, and Zarr for chunked N-dimensional images. Evaluate [`zarrs`](https://docs.rs/zarrs/latest/zarrs/array/struct.Array.html) for the Rust Zarr adapter. Measure decoded bytes, temporary allocations and partial writes with representative chunk shapes. Add HDF5, OME metadata, PNG and JPEG according to the compatibility inventory. Reuse maintained codecs. Evaluate licensing, binary distribution, security updates, thread safety, and the ability to decode directly into caller memory. No format needs a new implementation in Futhark.
 
 - **Raw.** Require shape, dtype, byte order, axis order and offset. Check offsets against the file length. Memory-map only when layout, lifetime and access semantics permit.

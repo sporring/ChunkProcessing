@@ -1,5 +1,9 @@
 # Image processing inventory
 
+The [one-file TIFF implementation](../spec/operations/tiff.md) now
+covers a subset of the transport row below. See the [separate source
+snapshot and coverage](../tiff/README.md#scope-of-verification).
+
 Snapshot of 19 December 2026. Start with [the assessment](REVIEW.md) for architectural consequences and [the roadmap](ROADMAP.md) for proposed work. The [specification index](../spec/stackprocessing.md) maps public StackProcessing names to the [family drafts and measured differences](../spec/README.md#family-specifications). Each family below groups variants that share an algorithm or a data contract. A pairing marks a useful comparison. It does not imply interchangeable outputs.
 
 | Checkout at inspection | Branch and revision | Working tree before this review |

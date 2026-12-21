@@ -1,5 +1,11 @@
 # Scalar image types
 
+[TIFF transport](operations/tiff.md) supports exact native UInt8/16/32/64,
+Int8/16/32/64 and Float32/64 storage across Rust, Python and .NET.
+RGB8 and interleaved pairs of IEEE samples use explicit page layouts.
+Packed Boolean data and implicit complex conversions are excluded.
+Represent byte masks explicitly as UInt8.
+
 [Int64 and UInt64](operations/integer64.md) extend threshold, extrema and
 median in both bindings. Python also accepts these pixels for labeling,
 EDT and restricted point sampling. .NET adds exact comparisons and sparse

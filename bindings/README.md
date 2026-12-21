@@ -1,5 +1,10 @@
 # Local .NET and Python checks
 
+[Optional TIFF and BigTIFF checks](../tiff/README.md) require the
+local reader fork and a separate native library. The [Python module](python/chunkprocessing_tiff.py)
+and [.NET handles](dotnet/Tiff.cs) share one [format contract](../spec/operations/tiff.md).
+The checks below remain independent of that build.
+
 See the [API guide](../docs/API.md) for all operations. For the latest
 bindings, use the same release library for the following checks.
 
