@@ -185,6 +185,8 @@ NumPy kernel or the flat .NET span with shape `kernelShape`.
   for the entire call. Use only active spans from larger rentals. Reuse
   storage after the call returns and after the last consumer has finished.
 - Python expects plain aligned, native-endian, C-contiguous ndarrays.
+  [Sampling inputs](../spec/operations/qim3d-buffers.md#sampling-views)
+  also support positive strides into same-type contiguous NumPy owners.
   Read-only sources are fine. Pass flat scratch of the specified dtype.
   Omission can allocate temporary workspace. Buffer lengths count elements
   unless explicitly named bytes. Multiply by item size to budget bytes.
@@ -290,6 +292,32 @@ and memory contracts.
 | [Sampled Gaussian derivatives](../spec/operations/array-round-two.md) | `array_filters::gaussian_derivative_into` | `gaussian_derivative_into` | — |
 | [Sobel magnitude](../spec/operations/array-analysis.md) | `array_filters::sobel_wide_into` or `sobel_magnitude_into`, `filters::sobel_into` for normalized response | `sobel_magnitude_into` | `SobelMagnitudePlaneInto`, normalized |
 
+**Matching integer derivatives.** For signed and unsigned 8-, 16- and
+32-bit images, reuse the workspace returned by the
+[byte query](../spec/operations/qim3d-buffers.md#matching-integer-derivatives).
+Signed Float64 partials survive all passes. At the final store the result
+rounds to nearest even and saturates to the pixel range. A falling slope
+therefore becomes zero in an unsigned destination. Use a floating destination
+to keep both signs. In Rust call `array_filters::gaussian_derivative_workspace_bytes`
+and `array_filters::gaussian_integer_derivative_into`.
+
+```python
+import numpy as np
+import chunkprocessing as cp
+
+src = np.arange(63, dtype=np.int16).reshape(7, 9)
+options = {"order": (0, 1), "radius": 2}
+n = cp.gaussian_derivative_workspace_bytes(src.shape, src.dtype, 1, **options)
+work = np.empty(n // 8, np.float64)
+out = cp.gaussian_derivative_into(src, 1, np.empty_like(src), scratch=work, **options)
+```
+
+**Exceptional floating values.** Use `policy="propagate"` with
+`minimum_into`, `maximum_into`, `median_into`, `median_plan` and flat
+`grey_plan` to propagate active NaNs. The default retains total ordering.
+The same option on `gaussian_into` excludes zero weights and distinguishes
+opposing infinities. See [policy and limits](../spec/operations/qim3d-buffers.md#exceptional-floats).
+
 **Median scratch.** At radius r, a ZYX volume with k nonsingleton axes
 needs `(2r+1)^k` samples of scratch in the source type. The simple calls
 default to zero exterior. The Python footprint plan defaults to reflection
@@ -319,6 +347,14 @@ For [non-flat morphology](../spec/operations/wide-morphology.md) use
 For integer Sobel choose `directional="wide"` to avoid default wrapping.
 
 ## Geometry and objects
+
+**Borrow a channel.** Pass `rgb[..., 1]` directly to `sample_into` or
+a sampling plan's `apply_into`. Use dense coordinates, scratch and output.
+Keep the entire reachable source span, including other channels, live
+and immutable. A stepped crop, transpose or Fortran source works when
+positive pitches and its owning NumPy allocation can be verified. Reverse
+slices, broadcast strides and strided destinations are unsupported.
+
 
 | Computation | Rust | Python | .NET |
 |---|---|---|---|

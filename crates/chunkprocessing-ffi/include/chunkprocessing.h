@@ -1736,6 +1736,161 @@ int32_t cp_v1_structured_volume_f64(uint64_t d, uint64_t h, uint64_t w, const do
 int32_t cp_v1_derivative_volume_f64(uint64_t d, uint64_t h, uint64_t w, const double *src, uint64_t n,
     const double *sigma, const uint64_t *radius, const uint8_t *orders, const uint8_t *axes, const uint8_t *modes,
     double cval, double *dst, uint64_t m, double *work, uint64_t s);
+/* Optional Python whole-array operations. Derivative workspace is reported
+   in bytes. Integer application receives a double buffer counted in elements. */
+int32_t cp_v1_derivative_workspace_bytes(uint64_t d, uint64_t h, uint64_t w,
+    const double *sigma, const uint64_t *radius, const uint8_t *orders,
+    const uint8_t *axes, const uint8_t *modes, uint64_t *bytes);
+int32_t cp_v1_derivative_volume_u8(uint64_t d, uint64_t h, uint64_t w, const uint8_t *src, uint64_t n,
+    const double *sigma, const uint64_t *radius, const uint8_t *orders, const uint8_t *axes, const uint8_t *modes,
+    double cval, uint8_t *dst, uint64_t m, double *work, uint64_t s);
+int32_t cp_v1_derivative_volume_i8(uint64_t d, uint64_t h, uint64_t w, const int8_t *src, uint64_t n,
+    const double *sigma, const uint64_t *radius, const uint8_t *orders, const uint8_t *axes, const uint8_t *modes,
+    double cval, int8_t *dst, uint64_t m, double *work, uint64_t s);
+int32_t cp_v1_derivative_volume_u16(uint64_t d, uint64_t h, uint64_t w, const uint16_t *src, uint64_t n,
+    const double *sigma, const uint64_t *radius, const uint8_t *orders, const uint8_t *axes, const uint8_t *modes,
+    double cval, uint16_t *dst, uint64_t m, double *work, uint64_t s);
+int32_t cp_v1_derivative_volume_i16(uint64_t d, uint64_t h, uint64_t w, const int16_t *src, uint64_t n,
+    const double *sigma, const uint64_t *radius, const uint8_t *orders, const uint8_t *axes, const uint8_t *modes,
+    double cval, int16_t *dst, uint64_t m, double *work, uint64_t s);
+int32_t cp_v1_derivative_volume_u32(uint64_t d, uint64_t h, uint64_t w, const uint32_t *src, uint64_t n,
+    const double *sigma, const uint64_t *radius, const uint8_t *orders, const uint8_t *axes, const uint8_t *modes,
+    double cval, uint32_t *dst, uint64_t m, double *work, uint64_t s);
+int32_t cp_v1_derivative_volume_i32(uint64_t d, uint64_t h, uint64_t w, const int32_t *src, uint64_t n,
+    const double *sigma, const uint64_t *radius, const uint8_t *orders, const uint8_t *axes, const uint8_t *modes,
+    double cval, int32_t *dst, uint64_t m, double *work, uint64_t s);
+int32_t cp_v1_gaussian_propagate_f32(uint64_t d, uint64_t h, uint64_t w, const float *src, uint64_t n,
+    const double *sigma, const uint64_t *radius, const uint8_t *orders, const uint8_t *axes, const uint8_t *modes,
+    double cval, float *dst, uint64_t m, float *work, uint64_t s);
+int32_t cp_v1_maximum_volume_f32_propagate(
+    uint64_t shapeDepth, uint64_t shapeHeight, uint64_t shapeWidth, const float *src,
+    uint64_t srcLength, float *dst, uint64_t dstLength);
+int32_t cp_v1_minimum_volume_f32_propagate(
+    uint64_t shapeDepth, uint64_t shapeHeight, uint64_t shapeWidth, const float *src,
+    uint64_t srcLength, float *dst, uint64_t dstLength);
+int32_t cp_v1_median_volume_f32_propagate(
+    uint64_t shapeDepth, uint64_t shapeHeight, uint64_t shapeWidth, const float *src,
+    uint64_t srcLength, uint32_t radius, uint8_t reflect, float *dst, uint64_t dstLength,
+    float *scratch, uint64_t scratchLength);
+int32_t cp_v1_rectangle_volume_f32_propagate(
+    uint64_t shapeDepth, uint64_t shapeHeight, uint64_t shapeWidth, const float *src,
+    uint64_t srcLength, uint8_t operation, const int32_t *offsets, uint64_t offsetsLength,
+    uint8_t boundary, double cval, float *dst, uint64_t dstLength, float *scratch,
+    uint64_t scratchLength);
+int32_t cp_v1_neighborhood_volume_f32_propagate(
+    uint64_t shapeDepth, uint64_t shapeHeight, uint64_t shapeWidth, const float *src,
+    uint64_t srcLength, uint8_t operation, const int32_t *offsets, uint64_t offsetsLength,
+    uint8_t boundary, double cval, float *dst, uint64_t dstLength, float *scratch,
+    uint64_t scratchLength);
+int32_t cp_v1_gaussian_propagate_f64(uint64_t d, uint64_t h, uint64_t w, const double *src, uint64_t n,
+    const double *sigma, const uint64_t *radius, const uint8_t *orders, const uint8_t *axes, const uint8_t *modes,
+    double cval, double *dst, uint64_t m, double *work, uint64_t s);
+int32_t cp_v1_maximum_volume_f64_propagate(
+    uint64_t shapeDepth, uint64_t shapeHeight, uint64_t shapeWidth, const double *src,
+    uint64_t srcLength, double *dst, uint64_t dstLength);
+int32_t cp_v1_minimum_volume_f64_propagate(
+    uint64_t shapeDepth, uint64_t shapeHeight, uint64_t shapeWidth, const double *src,
+    uint64_t srcLength, double *dst, uint64_t dstLength);
+int32_t cp_v1_median_volume_f64_propagate(
+    uint64_t shapeDepth, uint64_t shapeHeight, uint64_t shapeWidth, const double *src,
+    uint64_t srcLength, uint32_t radius, uint8_t reflect, double *dst, uint64_t dstLength,
+    double *scratch, uint64_t scratchLength);
+int32_t cp_v1_rectangle_volume_f64_propagate(
+    uint64_t shapeDepth, uint64_t shapeHeight, uint64_t shapeWidth, const double *src,
+    uint64_t srcLength, uint8_t operation, const int32_t *offsets, uint64_t offsetsLength,
+    uint8_t boundary, double cval, double *dst, uint64_t dstLength, double *scratch,
+    uint64_t scratchLength);
+int32_t cp_v1_neighborhood_volume_f64_propagate(
+    uint64_t shapeDepth, uint64_t shapeHeight, uint64_t shapeWidth, const double *src,
+    uint64_t srcLength, uint8_t operation, const int32_t *offsets, uint64_t offsetsLength,
+    uint8_t boundary, double cval, double *dst, uint64_t dstLength, double *scratch,
+    uint64_t scratchLength);
+/* Positive ZYX element strides. n covers the reachable source span including
+   gaps. The complete span must remain initialized, live and immutable. */
+int32_t cp_v1_sample_strided_u8(uint64_t d, uint64_t h, uint64_t w, const uint8_t *src, uint64_t n,
+    uint64_t od, uint64_t oh, uint64_t ow, uint8_t *dst, uint64_t m, uint8_t operation, uint8_t order,
+    uint8_t mode, double fill, const double *a, const double *b, const double *c,
+    const uint64_t *steps);
+int32_t cp_v1_spline_strided_u8(uint64_t d, uint64_t h, uint64_t w, const uint8_t *src, uint64_t n,
+    uint64_t od, uint64_t oh, uint64_t ow, uint8_t *dst, uint64_t m, uint8_t operation, uint8_t order,
+    uint8_t mode, double fill, const double *a, const double *b, const double *c,
+    uint8_t rank, double *work, uint64_t len,
+    const uint64_t *steps);
+int32_t cp_v1_sample_strided_i8(uint64_t d, uint64_t h, uint64_t w, const int8_t *src, uint64_t n,
+    uint64_t od, uint64_t oh, uint64_t ow, int8_t *dst, uint64_t m, uint8_t operation, uint8_t order,
+    uint8_t mode, double fill, const double *a, const double *b, const double *c,
+    const uint64_t *steps);
+int32_t cp_v1_spline_strided_i8(uint64_t d, uint64_t h, uint64_t w, const int8_t *src, uint64_t n,
+    uint64_t od, uint64_t oh, uint64_t ow, int8_t *dst, uint64_t m, uint8_t operation, uint8_t order,
+    uint8_t mode, double fill, const double *a, const double *b, const double *c,
+    uint8_t rank, double *work, uint64_t len,
+    const uint64_t *steps);
+int32_t cp_v1_sample_strided_u16(uint64_t d, uint64_t h, uint64_t w, const uint16_t *src, uint64_t n,
+    uint64_t od, uint64_t oh, uint64_t ow, uint16_t *dst, uint64_t m, uint8_t operation, uint8_t order,
+    uint8_t mode, double fill, const double *a, const double *b, const double *c,
+    const uint64_t *steps);
+int32_t cp_v1_spline_strided_u16(uint64_t d, uint64_t h, uint64_t w, const uint16_t *src, uint64_t n,
+    uint64_t od, uint64_t oh, uint64_t ow, uint16_t *dst, uint64_t m, uint8_t operation, uint8_t order,
+    uint8_t mode, double fill, const double *a, const double *b, const double *c,
+    uint8_t rank, double *work, uint64_t len,
+    const uint64_t *steps);
+int32_t cp_v1_sample_strided_i16(uint64_t d, uint64_t h, uint64_t w, const int16_t *src, uint64_t n,
+    uint64_t od, uint64_t oh, uint64_t ow, int16_t *dst, uint64_t m, uint8_t operation, uint8_t order,
+    uint8_t mode, double fill, const double *a, const double *b, const double *c,
+    const uint64_t *steps);
+int32_t cp_v1_spline_strided_i16(uint64_t d, uint64_t h, uint64_t w, const int16_t *src, uint64_t n,
+    uint64_t od, uint64_t oh, uint64_t ow, int16_t *dst, uint64_t m, uint8_t operation, uint8_t order,
+    uint8_t mode, double fill, const double *a, const double *b, const double *c,
+    uint8_t rank, double *work, uint64_t len,
+    const uint64_t *steps);
+int32_t cp_v1_sample_strided_u32(uint64_t d, uint64_t h, uint64_t w, const uint32_t *src, uint64_t n,
+    uint64_t od, uint64_t oh, uint64_t ow, uint32_t *dst, uint64_t m, uint8_t operation, uint8_t order,
+    uint8_t mode, double fill, const double *a, const double *b, const double *c,
+    const uint64_t *steps);
+int32_t cp_v1_spline_strided_u32(uint64_t d, uint64_t h, uint64_t w, const uint32_t *src, uint64_t n,
+    uint64_t od, uint64_t oh, uint64_t ow, uint32_t *dst, uint64_t m, uint8_t operation, uint8_t order,
+    uint8_t mode, double fill, const double *a, const double *b, const double *c,
+    uint8_t rank, double *work, uint64_t len,
+    const uint64_t *steps);
+int32_t cp_v1_sample_strided_i32(uint64_t d, uint64_t h, uint64_t w, const int32_t *src, uint64_t n,
+    uint64_t od, uint64_t oh, uint64_t ow, int32_t *dst, uint64_t m, uint8_t operation, uint8_t order,
+    uint8_t mode, double fill, const double *a, const double *b, const double *c,
+    const uint64_t *steps);
+int32_t cp_v1_spline_strided_i32(uint64_t d, uint64_t h, uint64_t w, const int32_t *src, uint64_t n,
+    uint64_t od, uint64_t oh, uint64_t ow, int32_t *dst, uint64_t m, uint8_t operation, uint8_t order,
+    uint8_t mode, double fill, const double *a, const double *b, const double *c,
+    uint8_t rank, double *work, uint64_t len,
+    const uint64_t *steps);
+int32_t cp_v1_sample_strided_f32(uint64_t d, uint64_t h, uint64_t w, const float *src, uint64_t n,
+    uint64_t od, uint64_t oh, uint64_t ow, float *dst, uint64_t m, uint8_t operation, uint8_t order,
+    uint8_t mode, double fill, const double *a, const double *b, const double *c,
+    const uint64_t *steps);
+int32_t cp_v1_spline_strided_f32(uint64_t d, uint64_t h, uint64_t w, const float *src, uint64_t n,
+    uint64_t od, uint64_t oh, uint64_t ow, float *dst, uint64_t m, uint8_t operation, uint8_t order,
+    uint8_t mode, double fill, const double *a, const double *b, const double *c,
+    uint8_t rank, double *work, uint64_t len,
+    const uint64_t *steps);
+int32_t cp_v1_sample_strided_f64(uint64_t d, uint64_t h, uint64_t w, const double *src, uint64_t n,
+    uint64_t od, uint64_t oh, uint64_t ow, double *dst, uint64_t m, uint8_t operation, uint8_t order,
+    uint8_t mode, double fill, const double *a, const double *b, const double *c,
+    const uint64_t *steps);
+int32_t cp_v1_spline_strided_f64(uint64_t d, uint64_t h, uint64_t w, const double *src, uint64_t n,
+    uint64_t od, uint64_t oh, uint64_t ow, double *dst, uint64_t m, uint8_t operation, uint8_t order,
+    uint8_t mode, double fill, const double *a, const double *b, const double *c,
+    uint8_t rank, double *work, uint64_t len,
+    const uint64_t *steps);
+int32_t cp_v1_sample_strided_u64(uint64_t d, uint64_t h, uint64_t w, const uint64_t *src, uint64_t n,
+    uint64_t od, uint64_t oh, uint64_t ow, uint64_t *dst, uint64_t m, uint8_t operation, uint8_t order,
+    uint8_t mode, double fill, const double *a, const double *b, const double *c,
+    const uint64_t *steps);
+int32_t cp_v1_sample_strided_i64(uint64_t d, uint64_t h, uint64_t w, const int64_t *src, uint64_t n,
+    uint64_t od, uint64_t oh, uint64_t ow, int64_t *dst, uint64_t m, uint8_t operation, uint8_t order,
+    uint8_t mode, double fill, const double *a, const double *b, const double *c,
+    const uint64_t *steps);
+int32_t cp_v1_sample_strided_mask(uint64_t d, uint64_t h, uint64_t w, const uint8_t *src, uint64_t n,
+    uint64_t od, uint64_t oh, uint64_t ow, uint8_t *dst, uint64_t m, uint8_t operation, uint8_t order,
+    uint8_t mode, double fill, const double *a, const double *b, const double *c,
+    const uint64_t *steps);
 #ifdef __cplusplus
 }
 #endif

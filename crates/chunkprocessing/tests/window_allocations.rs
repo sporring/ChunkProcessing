@@ -458,3 +458,58 @@ fn integer64_uses_only_borrowed_storage() {
     std::hint::black_box((&dst, &labels, &distances, &rank));
     assert_eq!(count() - before, 0);
 }
+
+#[test]
+fn integer_derivative_and_channel_sampling_need_no_heap() {
+    use array_filters::{
+        gaussian_derivative_workspace_bytes, gaussian_integer_derivative_into, Derivative, Mode,
+    };
+    use sampling::{resample_strided_into, Exterior, Mapping, Options};
+    let params = Derivative {
+        sigma: [1.; 3],
+        radius: Some([1, 1, 1]),
+        orders: [1, 0, 0],
+        passes: [(0, Mode::Nearest), (1, Mode::Mirror), (2, Mode::Wrap)],
+        cval: 0.,
+    };
+    let input = std::hint::black_box(std::array::from_fn::<_, 42, _>(|i| {
+        if i < 21 {
+            0u16
+        } else {
+            40
+        }
+    }));
+    let mut dst = [77; 42];
+    let mut scratch = [11.; 31];
+    let shape = [2, 3, 7];
+    let mut samples = [0; 2];
+    let before = count();
+    assert_eq!(
+        gaussian_derivative_workspace_bytes(shape, &params).unwrap(),
+        30 * 8
+    );
+    assert_eq!(
+        gaussian_integer_derivative_into(shape, &input, &mut dst, &mut scratch[..29], &params),
+        Err(ImageError::Workspace)
+    );
+    assert_eq!(dst, [77; 42]);
+    gaussian_integer_derivative_into(shape, &input, &mut dst, &mut scratch, &params).unwrap();
+    assert_eq!(dst, [11; 42]);
+    assert_eq!(scratch[30], 11.);
+    resample_strided_into(
+        Shape::new([2, 3, 3]).unwrap(),
+        &input,
+        [21, 7, 2],
+        Shape::new([1, 1, 2]).unwrap(),
+        Mapping::Points(Some(&[0., 0.75]), &[0., 1.], &[0., 1.]),
+        Options {
+            interpolation: geometry::Interpolation::Linear,
+            exterior: Exterior::Nearest,
+            fill: 0.,
+        },
+        &mut samples,
+    )
+    .unwrap();
+    assert_eq!(samples, [0, 30]);
+    assert_eq!(count(), before);
+}

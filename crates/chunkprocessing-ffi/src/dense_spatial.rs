@@ -220,11 +220,31 @@ unsafe fn sample_mapping<'a>(
     }
 }
 
+// Strided calls pass the reachable storage length rather than logical count.
+// The core validates offsets against that span before the first destination store.
+macro_rules! input_shape {
+    ($d:expr,$h:expr,$w:expr,$n:expr) => {
+        domain($d, $h, $w, $n)
+    };
+    ($d:expr,$h:expr,$w:expr,$n:expr,$strides:ident) => {
+        Shape::new([$d, $h, $w]).map_err(|_| INVALID)
+    };
+}
+fn pitches<T>(steps: [u64; 3]) -> Result<[usize; 3], i32> {
+    if steps
+        .iter()
+        .any(|&v| v == 0 || v > (isize::MAX as usize / size_of::<T>()) as u64)
+    {
+        return Err(INVALID);
+    }
+    Ok([size(steps[0])?, size(steps[1])?, size(steps[2])?])
+}
+
 macro_rules! sample {
     ($name:ident,$t:ty,$mask:expr) => {
         sample!($name, $t, $mask, resample_into);
     };
-    ($name:ident,$t:ty,$mask:expr,$apply:ident) => {
+    ($name:ident,$t:ty,$mask:expr,$apply:ident $(,$steps:ident)?) => {
         /// # Safety
         /// Provide live immutable input and mapping arrays, exclusive output.
         /// Affine takes 12 doubles at a, shear takes nine. Points use m doubles per axis.
@@ -247,9 +267,10 @@ macro_rules! sample {
             a: *const f64,
             b: *const f64,
             c: *const f64,
+            $($steps: *const u64,)?
         ) -> i32 {
             status(|| {
-                let shape = domain(d, h, w, n)?;
+                let shape = input_shape!(d, h, w, n $(, $steps)?)?;
                 let output = domain(od, oh, ow, m)?;
                 let target = range(dst, size(m)?)?;
                 let interpolation = match order {
@@ -265,6 +286,9 @@ macro_rules! sample {
                     sampling::$apply(
                         shape,
                         input,
+                        $(pitches::<$t>(volume::triple(
+                            $steps, (dst, m), (std::ptr::null_mut::<u64>(), 0),
+                        )?)?,)?
                         output,
                         mapping,
                         Options {
@@ -331,7 +355,8 @@ float_bounds!(cp_v1_float_bounds_f32, f32, float_bounds_f32);
 float_bounds!(cp_v1_float_bounds_f64, f64, float_bounds_f64);
 
 macro_rules! spline {
-    ($name:ident,$t:ty) => {
+    ($name:ident,$t:ty) => {spline!($name,$t,resample_into);};
+    ($name:ident,$t:ty,$apply:ident $(,$steps:ident)?) => {
         /// # Safety
         /// Provide immutable samples and mapping arrays, exclusive output and coefficients.
         #[no_mangle]
@@ -356,9 +381,10 @@ macro_rules! spline {
             rank: u8,
             work: *mut f64,
             len: u64,
+            $($steps: *const u64,)?
         ) -> i32 {
             status(|| {
-                let shape = domain(d, h, w, n)?;
+                let shape = input_shape!(d, h, w, n $(, $steps)?)?;
                 let output = domain(od, oh, ow, m)?;
                 let plan = sampling::Spline {
                     rank: rank.into(),
@@ -377,9 +403,12 @@ macro_rules! spline {
                     let input = read(src, n, &target)?;
                     sample_mapping(operation, [a, b, c], m, &scratch)?;
                     let map = sample_mapping(operation, [a, b, c], m, &target)?;
-                    plan.resample_into(
+                    plan.$apply(
                         shape,
                         input,
+                        $(pitches::<$t>(volume::triple(
+                            $steps, (dst, m as u64), (work, len as u64),
+                        )?)?,)?
                         output,
                         map,
                         slice::from_raw_parts_mut(dst, m),
@@ -399,3 +428,89 @@ spline!(cp_v1_spline_u16, u16);
 spline!(cp_v1_spline_i16, i16);
 spline!(cp_v1_spline_u32, u32);
 spline!(cp_v1_spline_i32, i32);
+
+sample!(
+    cp_v1_sample_strided_u8,
+    u8,
+    false,
+    resample_strided_into,
+    steps
+);
+spline!(cp_v1_spline_strided_u8, u8, resample_strided_into, steps);
+sample!(
+    cp_v1_sample_strided_i8,
+    i8,
+    false,
+    resample_strided_into,
+    steps
+);
+spline!(cp_v1_spline_strided_i8, i8, resample_strided_into, steps);
+sample!(
+    cp_v1_sample_strided_u16,
+    u16,
+    false,
+    resample_strided_into,
+    steps
+);
+spline!(cp_v1_spline_strided_u16, u16, resample_strided_into, steps);
+sample!(
+    cp_v1_sample_strided_i16,
+    i16,
+    false,
+    resample_strided_into,
+    steps
+);
+spline!(cp_v1_spline_strided_i16, i16, resample_strided_into, steps);
+sample!(
+    cp_v1_sample_strided_u32,
+    u32,
+    false,
+    resample_strided_into,
+    steps
+);
+spline!(cp_v1_spline_strided_u32, u32, resample_strided_into, steps);
+sample!(
+    cp_v1_sample_strided_i32,
+    i32,
+    false,
+    resample_strided_into,
+    steps
+);
+spline!(cp_v1_spline_strided_i32, i32, resample_strided_into, steps);
+sample!(
+    cp_v1_sample_strided_f32,
+    f32,
+    false,
+    resample_strided_into,
+    steps
+);
+spline!(cp_v1_spline_strided_f32, f32, resample_strided_into, steps);
+sample!(
+    cp_v1_sample_strided_f64,
+    f64,
+    false,
+    resample_strided_into,
+    steps
+);
+spline!(cp_v1_spline_strided_f64, f64, resample_strided_into, steps);
+sample!(
+    cp_v1_sample_strided_u64,
+    u64,
+    false,
+    sample_integer64_strided_into,
+    steps
+);
+sample!(
+    cp_v1_sample_strided_i64,
+    i64,
+    false,
+    sample_integer64_strided_into,
+    steps
+);
+sample!(
+    cp_v1_sample_strided_mask,
+    volume::Mask,
+    true,
+    resample_strided_into,
+    steps
+);

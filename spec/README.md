@@ -1,5 +1,7 @@
 # Operation specifications
 
+[Integer derivatives, exceptional floats and sampling views](operations/qim3d-buffers.md) extend the dense defaults below.
+
 See the [portable numerical contract](numerics.md) for rounding, integer plane types and caller-owned descriptor workspace.
 
 Check [scalar type coverage](scalar-types.md) in Rust and each binding. Specify coefficient, accumulator, result and scratch types, overflow and NaN rules. Give a numerical or performance reason for exclusions.

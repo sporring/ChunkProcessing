@@ -4,7 +4,7 @@ use crate::{geometry::Interpolation, region::Result, ImageError, Scalar, Shape};
 
 mod integer64;
 mod spline;
-pub use integer64::sample_integer64_into;
+pub use integer64::{sample_integer64_into, sample_integer64_strided_into};
 pub use spline::Spline;
 
 /// Output-to-input coordinate rule in array order.
@@ -45,7 +45,39 @@ pub struct Options {
     pub fill: f64,
 }
 
-fn sample<T: Scalar>(src: &[T], dims: [usize; 3], mut p: [f64; 3], options: Options) -> T {
+fn dense_strides(shape: Shape<3>, len: usize) -> Result<[usize; 3]> {
+    if shape.elements()? != len {
+        return Err(ImageError::Buffer);
+    }
+    let [_, h, w] = shape.extents().map(|n| n as usize);
+    Ok([h * w, w, 1])
+}
+
+fn check_strides(shape: Shape<3>, len: usize, strides: [usize; 3]) -> Result<()> {
+    shape.elements()?;
+    let mut span = 1usize;
+    for (n, stride) in shape.extents().into_iter().zip(strides) {
+        if stride == 0 {
+            return Err(ImageError::Layout);
+        }
+        span = (n as usize - 1)
+            .checked_mul(stride)
+            .and_then(|v| span.checked_add(v))
+            .ok_or(ImageError::Overflow)?;
+    }
+    if span > len {
+        return Err(ImageError::Buffer);
+    }
+    Ok(())
+}
+
+fn sample<T: Scalar, const DENSE: bool>(
+    src: &[T],
+    dims: [usize; 3],
+    strides: [usize; 3],
+    mut p: [f64; 3],
+    options: Options,
+) -> T {
     let fill = options.fill;
     for (a, v) in p.iter_mut().enumerate() {
         let end = (dims[a] - 1) as f64;
@@ -59,13 +91,20 @@ fn sample<T: Scalar>(src: &[T], dims: [usize; 3], mut p: [f64; 3], options: Opti
             _ => {}
         }
     }
-    let [_, h, w] = dims;
+    // CPU tuning: retain the dense offset expression for the common path.
+    let index = |[z, y, x]: [usize; 3]| {
+        if DENSE {
+            (z * dims[1] + y) * dims[2] + x
+        } else {
+            z * strides[0] + y * strides[1] + x * strides[2]
+        }
+    };
     if options.interpolation == Interpolation::Nearest {
         let q = p.map(|v| (v + 0.5).floor() as isize as usize);
         if (0..3).any(|a| q[a] >= dims[a]) {
             return T::interpolated(fill);
         }
-        return src[(q[0] * h + q[1]) * w + q[2]].selected();
+        return src[index(q)].selected();
     }
     let base = p.map(f64::floor);
     let mut weights = [[0.; 2]; 3];
@@ -92,8 +131,8 @@ fn sample<T: Scalar>(src: &[T], dims: [usize; 3], mut p: [f64; 3], options: Opti
             let y = tap(1, dy);
             for dx in 0..=usize::from(weights[2][1] != 0.) {
                 let x = tap(2, dx);
-                let v = if z < dims[0] && y < h && x < w {
-                    src[(z * h + y) * w + x].into()
+                let v = if z < dims[0] && y < dims[1] && x < dims[2] {
+                    src[index([z, y, x])].into()
                 } else {
                     fill
                 };
@@ -113,7 +152,41 @@ pub fn resample_into<T: Scalar>(
     options: Options,
     dst: &mut [T],
 ) -> Result<()> {
-    if shape.elements()? != src.len() || output.elements()? != dst.len() {
+    resample::<T, true>(
+        shape,
+        src,
+        dense_strides(shape, src.len())?,
+        output,
+        mapping,
+        options,
+        dst,
+    )
+}
+
+/// Sample borrowed positive-stride source storage. Strides count ZYX elements.
+pub fn resample_strided_into<T: Scalar>(
+    shape: Shape<3>,
+    src: &[T],
+    strides: [usize; 3],
+    output: Shape<3>,
+    mapping: Mapping<'_>,
+    options: Options,
+    dst: &mut [T],
+) -> Result<()> {
+    check_strides(shape, src.len(), strides)?;
+    resample::<T, false>(shape, src, strides, output, mapping, options, dst)
+}
+
+fn resample<T: Scalar, const DENSE: bool>(
+    shape: Shape<3>,
+    src: &[T],
+    strides: [usize; 3],
+    output: Shape<3>,
+    mapping: Mapping<'_>,
+    options: Options,
+    dst: &mut [T],
+) -> Result<()> {
+    if output.elements()? != dst.len() {
         return Err(ImageError::Buffer);
     }
     if !options.fill.is_finite() {
@@ -123,7 +196,7 @@ pub fn resample_into<T: Scalar>(
     let target = output.extents().map(|n| n as usize);
     validate(mapping, dims, target, dst.len(), options.exterior)?;
     map_into(dims, target, dst, mapping, |p| {
-        sample(src, dims, p, options)
+        sample::<T, DENSE>(src, dims, strides, p, options)
     });
     Ok(())
 }

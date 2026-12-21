@@ -1,5 +1,13 @@
 # Synchronous CPU binding experiment
 
+[Whole-array extensions for qim3d](operations/qim3d-buffers.md) add private
+v1 functions without changing any .NET entry point. Match the Python
+wrapper with the extended native binary. Integer derivative scratch counts
+Float64 elements, the query returns bytes. Strided sampling calls append
+a pointer to three positive UInt64 element strides in ZYX order. The
+input count covers the reachable storage span, including initialized gaps.
+The caller holds the entire span immutable until return.
+
 [64-bit image samples](operations/integer64.md) add typed entry points to
 the same v1 ABI. Use matching managed and native builds. Source pixels,
 levels and sparse keys are fixed-width integers. Label capacity and

@@ -46,7 +46,8 @@ overflow and writable separation before mutation. No image staging.
   give identity in output precision. Retain pure smoothing validation.
   Orders 0–6 per axis. The normalized sampled sixth kernel at offset x is
   G(x)·(u⁶−15u⁴+45u²−15)/σ⁶ for u=x/σ. Reject higher orders and
-  unrepresentable taps before writing. No integer derivative output.
+  unrepresentable taps before writing. For matching integer destinations use the separate
+  [rolling workspace](qim3d-buffers.md#matching-integer-derivatives).
   For finite normalized fixtures at unit scale use absolute and relative
   2e−5 (Float32), 1e−10 (Float64). For smaller scales multiply the
   absolute budget by max(1, product of derivative kernel L1 norms).

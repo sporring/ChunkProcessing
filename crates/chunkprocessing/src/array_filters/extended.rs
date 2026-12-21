@@ -8,7 +8,7 @@ pub struct Derivative {
     pub sigma: [f64; 3],
     /// Optional support radii along Z, Y and X.
     pub radius: Option<[usize; 3]>,
-    /// Derivative order 0 through 6 per axis. At least one must be nonzero.
+    /// Derivative order 0 through 6 per axis. At least one must be nonzero for derivatives. Use all zeros for propagation-only smoothing.
     pub orders: [u8; 3],
     /// Axis and boundary pairs in execution order, including skipped axes.
     pub passes: [(usize, Mode); 3],
@@ -18,6 +18,15 @@ pub struct Derivative {
 
 /// Evaluate the sampled derivative polynomial on one half of each kernel.
 fn derivative_taps(params: &Derivative) -> Result<[Vec<f64>; 3]> {
+    validate(params)?;
+    let mut taps = Gaussian::new(params.sigma, params.radius, GaussianMode::ZyxReflect)?.weights;
+    for (axis, k) in taps.iter_mut().enumerate() {
+        differentiate(k, params.orders[axis], params.sigma[axis])?;
+    }
+    Ok(taps)
+}
+
+pub(super) fn validate(params: &Derivative) -> Result<()> {
     let mut axes = params.passes.map(|(axis, _)| axis);
     axes.sort_unstable();
     if axes != [0, 1, 2]
@@ -27,27 +36,27 @@ fn derivative_taps(params: &Derivative) -> Result<[Vec<f64>; 3]> {
     {
         return Err(ImageError::Kernel);
     }
-    let mut taps = Gaussian::new(params.sigma, params.radius, GaussianMode::ZyxReflect)?.weights;
-    for (axis, k) in taps.iter_mut().enumerate() {
-        let order = params.orders[axis];
-        if k.is_empty() || order == 0 {
-            continue;
+    Ok(())
+}
+
+pub(super) fn differentiate(k: &mut [f64], order: u8, sigma: f64) -> Result<()> {
+    if k.is_empty() || order == 0 {
+        return Ok(());
+    }
+    let variance = sigma * sigma;
+    let r = k.len() / 2;
+    for (i, tap) in k[..=r].iter_mut().enumerate() {
+        let d = (r - i) as f64;
+        let (mut prev, mut p) = (1., d / variance);
+        for j in 1..order {
+            (prev, p) = (p, (d * p - f64::from(j) * prev) / variance);
         }
-        let variance = params.sigma[axis] * params.sigma[axis];
-        let r = k.len() / 2;
-        for (i, tap) in k[..=r].iter_mut().enumerate() {
-            let d = (r - i) as f64;
-            let (mut prev, mut p) = (1., d / variance);
-            for j in 1..order {
-                (prev, p) = (p, (d * p - f64::from(j) * prev) / variance);
-            }
-            *tap *= p;
-            if !tap.is_finite() {
-                return Err(ImageError::Kernel);
-            }
+        *tap *= p;
+        if !tap.is_finite() {
+            return Err(ImageError::Kernel);
         }
     }
-    Ok(taps)
+    Ok(())
 }
 
 /// Reuse the destination between axes and preserve a single line before overwriting.

@@ -441,11 +441,80 @@ macro_rules! partial_gaussian {
 partial_gaussian!(cp_v1_gaussian_partial_f32, f32);
 partial_gaussian!(cp_v1_gaussian_partial_f64, f64);
 
+// SAFETY: descriptors are live for three entries. Check every writable span
+// before copying parameters into stack storage.
+unsafe fn derivative_params<U, W>(
+    [orders, axes, modes]: [*const u8; 3],
+    sigma: *const f64,
+    radius: *const u64,
+    cval: f64,
+    (dst, m): Span<U>,
+    (work, s): Span<W>,
+) -> Result<local::Derivative, i32> {
+    unsafe {
+        let sigma = triple(sigma, (dst, m), (work, s))?;
+        let radius = if radius.is_null() {
+            None
+        } else {
+            let [a, b, c] = triple(radius, (dst, m), (work, s))?;
+            Some([size(a)?, size(b)?, size(c)?])
+        };
+        let orders = triple(orders, (dst, m), (work, s))?;
+        let axes = triple(axes, (dst, m), (work, s))?;
+        let modes = triple(modes, (dst, m), (work, s))?;
+        let mut passes = [(0, local::Mode::Reflect); 3];
+        for i in 0..3 {
+            passes[i] = (axes[i] as usize, array_mode(modes[i])?);
+        }
+        Ok(local::Derivative {
+            sigma,
+            radius,
+            orders,
+            passes,
+            cval,
+        })
+    }
+}
+
+/// # Safety
+/// Keep parameter triples live and supply an exclusive writable byte count.
+#[no_mangle]
+pub unsafe extern "C" fn cp_v1_derivative_workspace_bytes(
+    d: u64,
+    h: u64,
+    w: u64,
+    sigma: *const f64,
+    radius: *const u64,
+    orders: *const u8,
+    axes: *const u8,
+    modes: *const u8,
+    bytes: *mut u64,
+) -> i32 {
+    status(|| unsafe {
+        range(bytes, 1)?;
+        let params = derivative_params(
+            [orders, axes, modes],
+            sigma,
+            radius,
+            0.,
+            (bytes, 1),
+            (std::ptr::null_mut::<u64>(), 0),
+        )?;
+        let n = local::gaussian_derivative_workspace_bytes([size(d)?, size(h)?, size(w)?], &params)
+            .map_err(|_| INVALID)?;
+        bytes.write(n as u64);
+        Ok(())
+    })
+}
+
 macro_rules! derivative {
     ($name:ident,$t:ty) => {
         derivative!($name, $t, $t);
     };
     ($name:ident,$t:ty,$u:ty) => {
+        derivative!($name, $t, $u, $u, gaussian_derivative_into);
+    };
+    ($name:ident,$t:ty,$u:ty,$w:ty,$apply:ident) => {
         /// # Safety
         /// Immutable input and parameter triples, exclusive output and line.
         #[no_mangle]
@@ -463,7 +532,7 @@ macro_rules! derivative {
             cval: f64,
             dst: *mut $u,
             m: u64,
-            work: *mut $u,
+            work: *mut $w,
             s: u64,
         ) -> i32 {
             status(|| {
@@ -471,34 +540,21 @@ macro_rules! derivative {
                 // SAFETY: triple checks both writable spans. arrays validates
                 // image and scratch lengths and disjointness before borrowing.
                 unsafe {
-                    let sigma = triple(sigma, (dst, m), (work, s))?;
-                    let radius = if radius.is_null() {
-                        None
-                    } else {
-                        let [a, b, c] = triple(radius, (dst, m), (work, s))?;
-                        Some([size(a)?, size(b)?, size(c)?])
-                    };
-                    let orders = triple(orders, (dst, m), (work, s))?;
-                    let axes = triple(axes, (dst, m), (work, s))?;
-                    let modes = triple(modes, (dst, m), (work, s))?;
-                    let mut passes = [(0, local::Mode::Reflect); 3];
-                    for i in 0..3 {
-                        passes[i] = (axes[i] as usize, array_mode(modes[i])?);
-                    }
-                    let params = local::Derivative {
+                    let params = derivative_params(
+                        [orders, axes, modes],
                         sigma,
                         radius,
-                        orders,
-                        passes,
                         cval,
-                    };
+                        (dst, m),
+                        (work, s),
+                    )?;
                     arrays(
                         [d, h, w],
                         (src, n),
                         [d, h, w],
                         (dst, m),
                         (work, s),
-                        |a, b, tmp| local::gaussian_derivative_into(dims, a, b, tmp, &params),
+                        |a, b, tmp| local::$apply(dims, a, b, tmp, &params),
                     )
                 }
             })
@@ -589,3 +645,95 @@ structured!(wide cp_v1_structured_wide_volume_u16, u16);
 structured!(wide cp_v1_structured_wide_volume_i16, i16);
 structured!(wide cp_v1_structured_wide_volume_u32, u32);
 structured!(wide cp_v1_structured_wide_volume_i32, i32);
+
+derivative!(
+    cp_v1_derivative_volume_u8,
+    u8,
+    u8,
+    f64,
+    gaussian_integer_derivative_into
+);
+derivative!(
+    cp_v1_derivative_volume_i8,
+    i8,
+    i8,
+    f64,
+    gaussian_integer_derivative_into
+);
+derivative!(
+    cp_v1_derivative_volume_u16,
+    u16,
+    u16,
+    f64,
+    gaussian_integer_derivative_into
+);
+derivative!(
+    cp_v1_derivative_volume_i16,
+    i16,
+    i16,
+    f64,
+    gaussian_integer_derivative_into
+);
+derivative!(
+    cp_v1_derivative_volume_u32,
+    u32,
+    u32,
+    f64,
+    gaussian_integer_derivative_into
+);
+derivative!(
+    cp_v1_derivative_volume_i32,
+    i32,
+    i32,
+    f64,
+    gaussian_integer_derivative_into
+);
+use local::Propagate;
+derivative!(
+    cp_v1_gaussian_propagate_f32,
+    f32,
+    f32,
+    f32,
+    gaussian_propagate_into
+);
+extrema!(
+    cp_v1_maximum_volume_f32_propagate,
+    maximum_into,
+    Propagate<f32>
+);
+extrema!(
+    cp_v1_minimum_volume_f32_propagate,
+    minimum_into,
+    Propagate<f32>
+);
+median!(cp_v1_median_volume_f32_propagate, Propagate<f32>);
+neighborhood!(
+    cp_v1_neighborhood_volume_f32_propagate,
+    Propagate<f32>,
+    false
+);
+neighborhood!(cp_v1_rectangle_volume_f32_propagate, Propagate<f32>, true);
+derivative!(
+    cp_v1_gaussian_propagate_f64,
+    f64,
+    f64,
+    f64,
+    gaussian_propagate_into
+);
+extrema!(
+    cp_v1_maximum_volume_f64_propagate,
+    maximum_into,
+    Propagate<f64>
+);
+extrema!(
+    cp_v1_minimum_volume_f64_propagate,
+    minimum_into,
+    Propagate<f64>
+);
+median!(cp_v1_median_volume_f64_propagate, Propagate<f64>);
+neighborhood!(
+    cp_v1_neighborhood_volume_f64_propagate,
+    Propagate<f64>,
+    false
+);
+neighborhood!(cp_v1_rectangle_volume_f64_propagate, Propagate<f64>, true);

@@ -1,5 +1,7 @@
 # CPU and streaming benchmarks
 
+[Whole-array filters and borrowed channels](QIM_BUFFERS.md) cover issues #4–6.
+
 [Int64 and UInt64 image samples](INTEGER64.md) cover thresholds,
 point sampling and sparse replay, with a separate qim3d integration trial.
 

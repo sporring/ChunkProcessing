@@ -186,3 +186,41 @@ fn rectangle_and_promoted_sobel_validate_the_writable_byte_range() {
     }
     assert_eq!(dst, [77; 4]);
 }
+
+#[test]
+fn sampling_checks_the_reachable_span_and_parameter_table() {
+    let a = [1u16, 99, 2, 99, 3, 99, 4];
+    let mut out = [77u16; 4];
+    let p = out.as_mut_ptr();
+    let run = |len, steps| unsafe {
+        let null = std::ptr::null();
+        cp_v1_sample_strided_u16(
+            1,
+            2,
+            2,
+            a.as_ptr(),
+            len,
+            1,
+            2,
+            2,
+            p,
+            4,
+            0,
+            0,
+            0,
+            0.,
+            null,
+            null,
+            null,
+            steps,
+        )
+    };
+    let steps = [1, 4, 2];
+    assert_eq!(run(6, steps.as_ptr()), INVALID);
+    assert_eq!(run(7, [1, 0, 2].as_ptr()), INVALID);
+    assert_eq!(run(7, [1, u64::MAX, 2].as_ptr()), INVALID);
+    assert_eq!(run(7, std::ptr::null()), INVALID);
+    assert_eq!(out, [77; 4]);
+    assert_eq!(run(7, steps.as_ptr()), OK);
+    assert_eq!(out, [1, 2, 3, 4]);
+}

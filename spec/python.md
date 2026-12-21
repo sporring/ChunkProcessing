@@ -1,5 +1,7 @@
 # Python whole-array interface
 
+[Integer derivatives, exceptional floats and sampling views](operations/qim3d-buffers.md) extend the dense defaults below.
+
 [Int64 and UInt64](operations/integer64.md) work with `threshold_into`,
 `minimum_into`, `maximum_into`, `median_into`, `label_into`, `edt_into`
 and `sample_into` only. Require integer levels and same-type selected

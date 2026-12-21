@@ -116,14 +116,20 @@ fn weights(sigma: f64, radius: Option<usize>, mode: GaussianMode) -> Result<Vec<
     let mut w = Vec::new();
     w.try_reserve_exact(count)
         .map_err(|_| ImageError::Overflow)?;
-    for i in 0..count {
-        w.push(coefficient(sigma, i.abs_diff(r)));
+    w.resize(count, 0.);
+    normalized_into(sigma, &mut w);
+    Ok(w)
+}
+
+pub(crate) fn normalized_into(sigma: f64, w: &mut [f64]) {
+    let r = w.len() / 2;
+    for (i, tap) in w.iter_mut().enumerate() {
+        *tap = coefficient(sigma, i.abs_diff(r));
     }
-    let total = pairwise_sum(&w);
-    for v in &mut w {
+    let total = pairwise_sum(w);
+    for v in w {
         *v /= total;
     }
-    Ok(w)
 }
 
 // CPU numerics (docs/CPU.md): match NumPy's contiguous double reduction.

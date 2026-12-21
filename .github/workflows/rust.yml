@@ -55,6 +55,8 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python -B bindings/python/test_extensions.py
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -B bindings/python/test_qim_buffers.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python -B bindings/python/test_wide_morphology.py
       - name: Check .NET calls against the matching native build
         shell: pwsh

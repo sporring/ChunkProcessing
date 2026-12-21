@@ -1,8 +1,8 @@
-# Deferred ChunkProcessing issues
+# ChunkProcessing issues
 
-Reviewed against ChunkProcessing `5ea1ad3`, qim3d `d2d9cc0` and StackProcessing `32760545` with local handovers. The maintainer filed issues 1–8 on GitHub. These descriptions preserve the original scope.
+Reviewed against ChunkProcessing `5ea1ad3`, qim3d `d2d9cc0` and StackProcessing `32760545` with local handovers. The maintainer filed issues 1–9 on GitHub. These descriptions preserve the original scope.
 
-The first two are numerical and performance investigations. The next three address active consumer requests. The last three are extensions.
+Issues #4–6 are closed. [#9](https://github.com/sporring/ChunkProcessing/issues/9) tracks the remaining NumPy view support.
 
 ## [Evaluate Float64 arithmetic for Int32 and Float32 convolution](https://github.com/sporring/ChunkProcessing/issues/1)
 
@@ -49,6 +49,12 @@ See [replay measurements](https://github.com/sporring/ChunkProcessing/blob/5ea1a
 
 ## [Support matching integer Gaussian derivative destinations with bounded scratch](https://github.com/sporring/ChunkProcessing/issues/4)
 
+**Closed.** [Contract](../spec/operations/qim3d-buffers.md) · [Measurements](../benchmarks/QIM_BUFFERS.md)
+
+Matching signed and unsigned 8-, 16- and 32-bit Gaussian derivative outputs now preserve signed Float64 intermediates and round once at the final store. The checked workspace query covers taps, line and tiled rolling cache. A 64 × 96 × 128 UInt16 case used 443,352 bytes of scratch. Independent numerical, overlap and short-buffer tests passed.
+
+Original report follows.
+
 ```markdown
 Integer sources already support floating output. Add matching signed and unsigned 8/16/32-bit output to gaussian_derivative_into. Preserve negative partials through smoothing. Round once to nearest even and saturate at the final write.
 
@@ -61,6 +67,12 @@ See [workspace proposal](https://github.com/sporring/ChunkProcessing/blob/5ea1ad
 
 ## [Specify exceptional floating-point behavior across equivalent filter paths](https://github.com/sporring/ChunkProcessing/issues/5)
 
+**Closed.** [Contract](../spec/operations/qim3d-buffers.md) · [Measurements](../benchmarks/QIM_BUFFERS.md)
+
+Added an opt-in propagation policy for Float32 and Float64 ranks, flat morphology and Gaussian smoothing. Existing defaults are unchanged. Tests cover active and excluded NaNs, signed zeros, infinities, zero-weight taps, finite overflow and equivalent filter paths. Derivative, Sobel and sampling restrictions are documented separately.
+
+Original report follows.
+
 ```markdown
 Offer an explicit policy for Float32/64 ranks and smoothing while retaining total-order selection for existing callers.
 
@@ -72,6 +84,12 @@ See [current eligibility rules](https://github.com/sporring/ChunkProcessing/blob
 ```
 
 ## [Borrow strided NumPy views without channel repacking](https://github.com/sporring/ChunkProcessing/issues/6)
+
+**Closed.** [Contract](../spec/operations/qim3d-buffers.md) · [Measurements](../benchmarks/QIM_BUFFERS.md)
+
+Implemented the sampling scope of #6. Point sampling and sampling plans borrow positive-stride NumPy channels, stepped crops, transposes and Fortran arrays directly. Tests verify the source address, output, guard values and overlap rejection. Dense performance was unchanged within measurement noise on M1. Strided filter inputs, writable views and reversed axes are tracked in [#9](https://github.com/sporring/ChunkProcessing/issues/9).
+
+Original report follows.
 
 ```markdown
 Start with positive-stride source channels of interleaved YX or ZYX images in sample_into and sampling plans. Evaluate stepped crops, transposes, filters, disjoint destinations and negative strides separately.
@@ -110,6 +128,20 @@ Large counts and IDs already use wide integers. Image sample support needs a sep
 - [ ] Test both limits, adjacent samples near 2⁵³ and integer-to-Float32 double-rounding witnesses on Rust, Python and .NET.
 
 See [scalar coverage](https://github.com/sporring/ChunkProcessing/blob/5ea1ad3/spec/scalar-types.md).
+```
+
+## [Extend NumPy view support to filters, writable destinations and reversed axes](https://github.com/sporring/ChunkProcessing/issues/9)
+
+**Open.** Follow-up to [#6](https://github.com/sporring/ChunkProcessing/issues/6).
+
+```markdown
+Follow-up to #6. Sampling already borrows positive-stride YX and ZYX source views. Extend support incrementally, preserving whole-array calls and the existing .NET interfaces.
+
+- [ ] Support read-only positive-stride input channels and stepped crops for rank and Gaussian filters. Preserve logical borders and existing scratch bounds.
+- [ ] Allow disjoint writable views for sampling and filters. Prove that distinct logical outputs occupy distinct bytes. Check overlap with source samples, coordinates and workspace, including disjoint channels sharing one owner.
+- [ ] Evaluate negative strides separately for reads and writes. Validate signed offsets, both reachable endpoints, allocation bounds, alignment and lifetime before mutation. Reject layouts that cannot be verified without copying.
+- [ ] Compare against independent logical-index fixtures. Check actual pointers, reversed axes, transposes, channel sentinels, output gaps, read-only views, deliberately overlapping views and unchanged buffers on rejection.
+- [ ] Measure dense and strided throughput, allocations and peak workspace. Keep the dense fast path and avoid implicit repacking.
 ```
 
 ## Separate follow-ups

@@ -310,10 +310,10 @@ macro_rules! median {
     };
 }
 // SAFETY: the three parameter values must be readable through the call.
-unsafe fn triple<T: Copy, U>(
+pub(super) unsafe fn triple<T: Copy, U, W>(
     values: *const T,
     (dst, m): Span<U>,
-    (work, s): Span<U>,
+    (work, s): Span<W>,
 ) -> Result<[T; 3], i32> {
     let params = range(values, 3)?;
     disjoint(&[range(dst, size(m)?)?, params.clone()])?;

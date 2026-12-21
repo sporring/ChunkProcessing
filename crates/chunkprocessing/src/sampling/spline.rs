@@ -168,7 +168,31 @@ impl Spline {
         dst: &mut [T],
         work: &mut [f64],
     ) -> Result<()> {
-        if shape.elements()? != src.len() || output.elements()? != dst.len() {
+        self.resample_strided_into(
+            shape,
+            src,
+            super::dense_strides(shape, src.len())?,
+            output,
+            mapping,
+            dst,
+            work,
+        )
+    }
+
+    /// Sample borrowed positive-stride source storage. Strides count ZYX elements.
+    #[allow(clippy::too_many_arguments)]
+    pub fn resample_strided_into<T: Scalar>(
+        &self,
+        shape: Shape<3>,
+        src: &[T],
+        strides: [usize; 3],
+        output: Shape<3>,
+        mapping: Mapping<'_>,
+        dst: &mut [T],
+        work: &mut [f64],
+    ) -> Result<()> {
+        super::check_strides(shape, src.len(), strides)?;
+        if output.elements()? != dst.len() {
             return Err(ImageError::Buffer);
         }
         let coeff = work
@@ -188,14 +212,17 @@ impl Spline {
         let edge = |i: usize, a: usize| i.saturating_sub(pad[a]).min(dims[a] - 1);
         for (r, row) in coeff.chunks_exact_mut(w).enumerate() {
             let (z, y) = (r / h, r % h);
-            let start = (edge(z, 0) * dims[1] + edge(y, 1)) * dims[2];
+            let start = edge(z, 0) * strides[0] + edge(y, 1) * strides[1];
             if self.exterior == Exterior::GridConstant
                 && (!(pad[0]..size[0] - pad[0]).contains(&z) || !(pad[1]..h - pad[1]).contains(&y))
             {
                 row.fill(self.fill);
                 continue;
             }
-            for (v, &s) in row[pad[2]..w - pad[2]].iter_mut().zip(&src[start..]) {
+            for (v, &s) in row[pad[2]..w - pad[2]]
+                .iter_mut()
+                .zip(src[start..].iter().step_by(strides[2]))
+            {
                 *v = s.into();
             }
             if pad[2] > 0 {
@@ -234,8 +261,8 @@ impl Spline {
                     {
                         let [i, j, k] = p.map(|x| x as usize);
                         let i = if self.rank == 2 { 0 } else { i };
-                        let lo = (i * dims[1] + j) * dims[2] + k;
-                        let hi = lo + dims[a + 1..].iter().product::<usize>();
+                        let lo = i * strides[0] + j * strides[1] + k * strides[2];
+                        let hi = lo + strides[a];
                         return T::interpolated(0.5 * src[lo].into() + 0.5 * src[hi].into());
                     }
                 }

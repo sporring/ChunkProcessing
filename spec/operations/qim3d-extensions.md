@@ -1,5 +1,7 @@
 # Whole-array extensions for qim3d
 
+[Integer derivatives, exceptional floats and sampling views](qim3d-buffers.md) extend the dense defaults below.
+
 Target qim3d 55068cb and SciPy 1.18.1. Use [whole-array borrows](../python.md)
 and [spatial conventions](dense-spatial.md). Check shapes, types, writable
 destinations, disjointness and workspace before writes. Return the supplied
@@ -158,7 +160,8 @@ recurrence, spline inversion and basis evaluation are independent Rust
 implementations. Use the [independent acceptance criteria](../numerics.md#acceptance-evidence)
 to resolve differences with SciPy.
 
-For [host dispatch](../../benchmarks/QIM3D_EXTENSIONS.md), retain fallback
+For [host dispatch](../../benchmarks/QIM3D_EXTENSIONS.md) without the
+[new propagation policy](qim3d-buffers.md#exceptional-floats), retain fallback
 for nonfinite inputs, particularly rank operations, negative zero in rank
 inputs or constant votes, and overflowing intermediates. For instance
 on [1,NaN,2] with reflected size three, SciPy maximum returns [1,2,2]

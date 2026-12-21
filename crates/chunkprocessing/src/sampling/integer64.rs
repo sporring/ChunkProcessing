@@ -12,13 +12,35 @@ pub fn sample_integer64_into<T: Integer64>(
     options: Options,
     dst: &mut [T],
 ) -> Result<()> {
+    sample_integer64_strided_into(
+        shape,
+        src,
+        super::dense_strides(shape, src.len())?,
+        output,
+        points,
+        options,
+        dst,
+    )
+}
+
+/// Sample borrowed positive-stride source storage. Strides count ZYX elements.
+pub fn sample_integer64_strided_into<T: Integer64>(
+    shape: Shape<3>,
+    src: &[T],
+    strides: [usize; 3],
+    output: Shape<3>,
+    points: Mapping<'_>,
+    options: Options,
+    dst: &mut [T],
+) -> Result<()> {
+    super::check_strides(shape, src.len(), strides)?;
     let Mapping::Points(z, y, x) = points else {
         return Err(ImageError::Kernel);
     };
     if options.fill != 0. || options.exterior == Exterior::GridConstant {
         return Err(ImageError::Kernel);
     }
-    if shape.elements()? != src.len() || output.elements()? != dst.len() {
+    if output.elements()? != dst.len() {
         return Err(ImageError::Buffer);
     }
     let dims = shape.extents().map(|n| n as usize);
@@ -30,7 +52,13 @@ pub fn sample_integer64_into<T: Integer64>(
         options.exterior,
     )?;
     for (i, d) in dst.iter_mut().enumerate() {
-        *d = point(src, dims, [z.map_or(0., |a| a[i]), y[i], x[i]], options);
+        *d = point(
+            src,
+            dims,
+            strides,
+            [z.map_or(0., |a| a[i]), y[i], x[i]],
+            options,
+        );
     }
     Ok(())
 }
@@ -42,8 +70,13 @@ struct Axis {
     shift: usize,
 }
 
-fn point<T: Integer64>(src: &[T], dims: [usize; 3], p: [f64; 3], options: Options) -> T {
-    let strides = [dims[1] * dims[2], dims[2], 1];
+fn point<T: Integer64>(
+    src: &[T],
+    dims: [usize; 3],
+    strides: [usize; 3],
+    p: [f64; 3],
+    options: Options,
+) -> T {
     let mut origin = 0;
     let mut axes = [Axis::default(); 3];
     let mut count = 0;

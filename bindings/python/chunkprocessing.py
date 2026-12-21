@@ -5,7 +5,8 @@ or concurrently access writable storage during a call. No pixel data is copied
 across the binding. Labeling returns a count and float_bounds returns scalars.
 Image kernels return their destinations.
 
-Use native-endian, aligned, C-contiguous NumPy arrays. Spatial shapes
+Use native-endian, aligned, C-contiguous NumPy arrays. Sampling also
+borrows positive-stride source channels, crops and transposes. Spatial shapes
 are (height, width) or (depth, height, width). The common real dtypes are
 uint8, int8, uint16, int16, uint32, int32, float32 and float64. Masks
 use bool. Threshold, minimum, maximum, median, labeling, EDT and point
@@ -36,6 +37,7 @@ __all__ = [
     "fft_plan",
     "float_bounds",
     "gaussian_derivative_into",
+    "gaussian_derivative_workspace_bytes",
     "gaussian_into",
     "gaussian_zyx_into",
     "gradient_into",
@@ -138,7 +140,7 @@ def minimum_u16_into(src, out):
     return _native.minimum_u16_into(_library(), src, out)
 
 
-def median_into(src, radius, out, *, mode="zero", scratch=None):
+def median_into(src, radius, out, *, mode="zero", scratch=None, policy="total"):
     """Odd median on nonsingleton axes.
 
     Parameters
@@ -155,6 +157,10 @@ def median_into(src, radius, out, *, mode="zero", scratch=None):
         Flat source-typed workspace of width**k samples, where k counts axes longer
         than one. Allocated if omitted.
 
+    policy : {"total", "propagate"}, optional
+        For floats select total ordering or propagate any active NaN.
+        Propagation requires a flat footprint.
+
     Returns
     -------
     ndarray
@@ -165,7 +171,9 @@ def median_into(src, radius, out, *, mode="zero", scratch=None):
     A length-one axis contributes one vote. For an explicit footprint use
     median_plan.
     """
-    return _native.median_into(_library(), src, radius, out, mode=mode, scratch=scratch)
+    return _native.median_into(
+        _library(), src, radius, out, mode=mode, scratch=scratch, policy=policy
+    )
 
 
 def resize_into(src, out, *, mode="linear"):
@@ -214,10 +222,40 @@ def correlate_f32_into(src, weights, out):
     return _native.correlate_f32_into(_library(), src, weights, out)
 
 
-def gaussian_derivative_into(
-    src, sigma, out, *, order, axes=None, radius=None, mode="reflect", cval=0, scratch=None
+def gaussian_derivative_workspace_bytes(
+    shape, dtype, sigma, *, order, axes=None, radius=None, mode="reflect"
 ):
-    """Write floating Gaussian derivatives of orders 0–6 in selected axis order.
+    """Return scratch bytes for matching integer Gaussian derivatives.
+
+    Use the shape and dtype of the source and the same filter parameters
+    as gaussian_derivative_into. Allocate a flat native float64 workspace
+    of this many bytes divided by eight. Includes taps and rolling storage.
+    """
+    return _native.gaussian_derivative_workspace_bytes(
+        _library(),
+        shape,
+        dtype,
+        sigma,
+        order=order,
+        axes=axes,
+        radius=radius,
+        mode=mode,
+    )
+
+
+def gaussian_derivative_into(
+    src,
+    sigma,
+    out,
+    *,
+    order,
+    axes=None,
+    radius=None,
+    mode="reflect",
+    cval=0,
+    scratch=None,
+):
+    """Write Gaussian derivatives of orders 0–6 in selected axis order.
 
     Parameters
     ----------
@@ -226,7 +264,7 @@ def gaussian_derivative_into(
     sigma : float or tuple of float
         Nonnegative Gaussian scales in samples. Zero skips the corresponding axis.
     out : ndarray
-        Same shape, float32 or float64. Floating sources require matching precision.
+        Same shape. Match the input type or use float32 or float64 for integer input.
     order : int or tuple of int
         Orders 0 to 6 in axes order, including at least one derivative.
     axes : tuple of int, optional
@@ -241,8 +279,9 @@ def gaussian_derivative_into(
     cval : scalar, optional
         Exterior value for constant boundaries.
     scratch : ndarray, optional
-        Flat output-typed workspace of max(src.shape) elements. Allocated if
-        omitted.
+        For floating output, max(src.shape) output elements. For matching
+        integers, supply gaussian_derivative_workspace_bytes(...) // 8 float64
+        elements. Allocate automatically if omitted.
 
     Returns
     -------
@@ -251,7 +290,8 @@ def gaussian_derivative_into(
 
     Notes
     -----
-    Accumulate in float64 and store in output precision after each axis. A zero
+    Integer results round once to nearest even with saturation. Floating
+    outputs store in destination precision after each axis. A zero
     scale skips even a requested derivative.
     """
     return _native.gaussian_derivative_into(
@@ -269,7 +309,17 @@ def gaussian_derivative_into(
 
 
 def gaussian_zyx_into(
-    src, sigma, out, *, order=0, radius=None, scratch=None, mode="reflect", cval=0, axes=None
+    src,
+    sigma,
+    out,
+    *,
+    order=0,
+    radius=None,
+    scratch=None,
+    mode="reflect",
+    cval=0,
+    axes=None,
+    policy="standard",
 ):
     """Smooth selected axes or compute one floating first partial with order.
 
@@ -301,6 +351,10 @@ def gaussian_zyx_into(
         Distinct axes in pass order. Negative indices count from the end. Default is
         all axes.
 
+    policy : {"standard", "propagate"}, optional
+        For matching floats select propagate to omit zero taps and propagate
+        active NaNs and infinity signs. Only order zero supports this policy.
+
     Returns
     -------
     ndarray
@@ -322,6 +376,7 @@ def gaussian_zyx_into(
         mode=mode,
         cval=cval,
         axes=axes,
+        policy=policy,
     )
 
 
@@ -353,8 +408,8 @@ def threshold_into(src, level, out):
     return _native.threshold_into(_library(), src, level, out)
 
 
-def maximum_into(src, out):
-    """Centered 3×3×3 reflected maximum, using total order for floats.
+def maximum_into(src, out, *, policy="total"):
+    """Centered 3×3×3 reflected maximum, with total order by default.
 
     Parameters
     ----------
@@ -362,6 +417,10 @@ def maximum_into(src, out):
         Nonempty ZYX volume. Numeric and Boolean samples are supported.
     out : ndarray
         Writable destination with the input shape and dtype.
+
+    policy : {"total", "propagate"}, optional
+        For floats select total ordering or propagate any active NaN.
+        Propagation requires a flat footprint.
 
     Returns
     -------
@@ -372,11 +431,11 @@ def maximum_into(src, out):
     -----
     Each result uses radius one on all three axes. No image scratch is needed.
     """
-    return _native.maximum_into(_library(), src, out)
+    return _native.maximum_into(_library(), src, out, policy=policy)
 
 
-def minimum_into(src, out):
-    """Centered 3×3×3 reflected minimum, using total order for floats.
+def minimum_into(src, out, *, policy="total"):
+    """Centered 3×3×3 reflected minimum, with total order by default.
 
     Parameters
     ----------
@@ -384,6 +443,10 @@ def minimum_into(src, out):
         Nonempty ZYX volume. Numeric and Boolean samples are supported.
     out : ndarray
         Writable destination with the input shape and dtype.
+
+    policy : {"total", "propagate"}, optional
+        For floats select total ordering or propagate any active NaN.
+        Propagation requires a flat footprint.
 
     Returns
     -------
@@ -394,7 +457,7 @@ def minimum_into(src, out):
     -----
     Each result uses radius one on all three axes. No image scratch is needed.
     """
-    return _native.minimum_into(_library(), src, out)
+    return _native.minimum_into(_library(), src, out, policy=policy)
 
 
 def correlate_into(src, weights, out):
@@ -426,7 +489,17 @@ def correlate_into(src, weights, out):
 gaussian_into = gaussian_zyx_into
 
 
-def median_plan(dtype, size=None, footprint=None, origin=0, mode="reflect", cval=0, *, axes=None):
+def median_plan(
+    dtype,
+    size=None,
+    footprint=None,
+    origin=0,
+    mode="reflect",
+    cval=0,
+    *,
+    axes=None,
+    policy="total",
+):
     """Reusable upper-median plan for a box or a Boolean footprint.
 
     Parameters
@@ -447,6 +520,10 @@ def median_plan(dtype, size=None, footprint=None, origin=0, mode="reflect", cval
     axes : tuple of int, optional
         Distinct axes in pass order. Negative indices count from the end. Default is
         all axes.
+
+    policy : {"total", "propagate"}, optional
+        For floats select total ordering or propagate any active NaN.
+        Propagation requires a flat footprint.
 
     Returns
     -------
@@ -470,7 +547,9 @@ def median_plan(dtype, size=None, footprint=None, origin=0, mode="reflect", cval
     >>> int(plan.apply_into(a, np.empty_like(a), work)[1, 1])
     4
     """
-    return _native.median_plan(_library(), dtype, size, footprint, origin, mode, cval, axes=axes)
+    return _native.median_plan(
+        _library(), dtype, size, footprint, origin, mode, cval, axes=axes, policy=policy
+    )
 
 
 def grey_plan(
@@ -485,6 +564,7 @@ def grey_plan(
     axes=None,
     structure=None,
     arithmetic="typed",
+    policy="total",
 ):
     """Plan grayscale filtering.
 
@@ -516,6 +596,10 @@ def grey_plan(
         Wide uses int64 scratch for integer non-flat morphology and saturates once
         at the final write.
 
+    policy : {"total", "propagate"}, optional
+        For floats select total ordering or propagate any active NaN.
+        Propagation requires a flat footprint.
+
     Returns
     -------
     neighborhood plan
@@ -540,6 +624,7 @@ def grey_plan(
         axes=axes,
         structure=structure,
         arithmetic=arithmetic,
+        policy=policy,
     )
 
 
@@ -781,6 +866,8 @@ def zoom_plan(
     Returns
     -------
     sampling plan
+        Sources may have positive strides into same-type NumPy storage.
+        Destination and workspace must remain C-contiguous.
         Use output_shape and apply_into(src, out, work=None). Source and output have
         the planned dtype. workspace() counts float64 coefficients. Omit work for
         orders 0 and 1.
@@ -843,6 +930,8 @@ def affine_plan(
     Returns
     -------
     sampling plan
+        Sources may have positive strides into same-type NumPy storage.
+        Destination and workspace must remain C-contiguous.
         Use output_shape and apply_into(src, out, work=None). Source and output have
         the planned dtype. workspace() counts float64 coefficients. Omit work for
         orders 0 and 1.
@@ -906,6 +995,8 @@ def rotate_plan(
     Returns
     -------
     sampling plan
+        Sources may have positive strides into same-type NumPy storage.
+        Destination and workspace must remain C-contiguous.
         Use output_shape and apply_into(src, out, work=None). Source and output have
         the planned dtype. workspace() counts float64 coefficients. Omit work for
         orders 0 and 1.
@@ -915,7 +1006,16 @@ def rotate_plan(
     Integer samples are rounded once, with half ties away from zero, then saturated.
     """
     return _native.rotate_plan(
-        _library(), input_shape, dtype, angle, axes, reshape, order, mode, cval, prefilter=prefilter
+        _library(),
+        input_shape,
+        dtype,
+        angle,
+        axes,
+        reshape,
+        order,
+        mode,
+        cval,
+        prefilter=prefilter,
     )
 
 
@@ -925,7 +1025,9 @@ def sample_into(src, coords, order, mode, cval, out, *, prefilter=False, work=No
     Parameters
     ----------
     src : ndarray
-        YX or ZYX samples.
+        YX or ZYX samples. Positive strides into same-type contiguous NumPy
+        owners are supported, including individual channels and transposes.
+        The reachable span including gaps must be disjoint from writable arrays.
     coords : sequence of ndarrays or ndarray
         One finite float64 field per source axis in array order. Each field has the
         output shape. A leading axis can stack the fields.
@@ -984,6 +1086,8 @@ def shear_plan(shape, dtype, shifts_zyx, order=1, mode="nearest"):
     Returns
     -------
     sampling plan
+        Sources may have positive strides into same-type NumPy storage.
+        Destination and workspace must remain C-contiguous.
         Use output_shape and apply_into(src, out, work=None). Source and output have
         the planned dtype. workspace() counts float64 coefficients. Omit work for
         orders 0 and 1.

@@ -1,6 +1,12 @@
 //! Dense whole-array numerical variants for the Python adapter.
 use crate::{filters::MedianSample, region::Result, ImageError, Scalar};
 
+mod integer_derivative;
+pub use integer_derivative::{
+    gaussian_derivative_workspace_bytes, gaussian_integer_derivative_into,
+};
+mod exceptional;
+pub use exceptional::{gaussian_propagate_into, Propagate};
 mod extended;
 pub use extended::{gaussian_derivative_into, Derivative};
 mod smoothing;
