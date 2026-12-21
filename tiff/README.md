@@ -61,6 +61,63 @@ both builds. Ordinary numerical CI remains independent.
 With `CARGO_TARGET_DIR` set use that target directory instead. Load a
 trusted matching native build. No TIFF binary is included in PyPI or NuGet.
 
+## One operation in three languages
+
+Copy the first physical page of an existing TIFF to a new uncompressed
+file. Use a fresh output path for each example. These examples copy
+samples and layout only. Supply description and resolution explicitly
+when required.
+
+For the Rust snippet, use the [shared dependency and error setup](../docs/API.md#readers-and-writers).
+
+```rust
+use chunkprocessing_tiff::{Limits, Options, Reader, Writer};
+use std::path::Path;
+
+let reader = Reader::open(Path::new("scan.tif"), Limits::default())?;
+let info = reader.page_info(0)?;
+if info.status != 0 {
+    return Err("unsupported page or limit exceeded".into());
+}
+let mut page = vec![0u8; info.layout.byte_len()?];
+reader.read_page_into(0, info.layout, &mut page)?;
+let mut writer = Writer::create(Path::new("first.tif"), Options::default())?;
+writer.write_page(info.layout, &page, "")?;
+writer.finish()?;
+```
+
+```python
+import numpy as np
+from chunkprocessing_tiff import TiffReader, TiffWriter
+
+with TiffReader("scan.tif") as reader:
+    info = reader.page_info(0)
+    if info.status != 0:
+        raise ValueError("unsupported page or limit exceeded")
+    page = np.empty(info.shape, dtype=info.dtype)
+    reader.read_page_into(0, page)
+with TiffWriter("first.tif") as writer:
+    writer.write_page(page)
+```
+
+```csharp
+using var reader = new ChunkProcessing.TiffReader("scan.tif");
+var info = reader.PageInfo(0);
+if (info.Status != 0)
+    throw new System.NotSupportedException("Unsupported page or limit exceeded");
+byte[] page = new byte[checked((int)info.Bytes)];
+reader.ReadPageInto(0, info.Layout, page);
+using var writer = new ChunkProcessing.TiffWriter("first.tif");
+writer.WritePage(info.Layout, page);
+writer.Finish();
+```
+
+Reuse the page buffer for subsequent pages with the same layout. Keep
+one writer open and finish after the final page. The writer stages a new
+file and needs hard-link support to install it without replacing a target.
+A failed page invalidates the writer. Closing an unfinished writer discards
+the stage. For whole scalar stacks see the [Python helpers](../docs/TIFF_QIM3D.md).
+
 ## Smoke test and independent verification
 
 Python production calls require NumPy only. For the independent suite

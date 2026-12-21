@@ -1,6 +1,6 @@
 # ChunkProcessing API guide
 
-For storage see [TIFF and BigTIFF](#tiff-and-bigtiff), [local Zarr v3](#local-zarr-v3) and [HDF5](#hdf5-regions).
+For [readers and writers](#readers-and-writers) see [TIFF and BigTIFF](#tiff-and-bigtiff), [local Zarr v3](#local-zarr-v3) and [HDF5](#hdf5-regions).
 
 Start with the [same maximum filter in three languages](#maximum-in-three-languages)
 or jump to [filters](#filters-and-morphology), [geometry](#geometry-and-objects),
@@ -18,6 +18,8 @@ Use a current stable Rust toolchain from the repository root. The Rust
 core runs directly. Python and .NET need the shared library from the
 same checkout. Precompiled PyPI wheels and NuGet packages are planned.
 This guide describes the source build before those packages are available.
+The command below builds the numerical library. For file I/O, follow
+the [separate storage builds](#readers-and-writers).
 
 ```sh
 cargo build --release --locked -p chunkprocessing-ffi
@@ -619,6 +621,62 @@ For distribution verify help from an installed wheel and ship
 `ChunkProcessing.xml` next to `ChunkProcessing.dll` in the NuGet package.
 Keep both release checks separate from the local source build.
 
+## Readers and writers
+
+Pick the format by its unit of transfer. TIFF uses physical page indices,
+Zarr block calls use chunk-grid indices and HDF5 uses logical sample
+coordinates. All indices start at zero. Pass native-endian, packed data
+with the last axis fastest. Lend only the active bytes or elements of a
+pooled buffer. Keep it alive until the synchronous call returns.
+
+Each format has an independent Cargo workspace. Follow the build link for
+the native filename, prerequisites and verification commands. Python uses
+the named module with NumPy and an absolute library path. For .NET place
+the matching native library beside `ChunkProcessing.dll`.
+
+| Build and examples | Rust crate and Python module | Python library variable | .NET handles in `ChunkProcessing` |
+|---|---|---|---|
+| [TIFF and BigTIFF](../tiff/README.md) | `chunkprocessing_tiff` | `CHUNKPROCESSING_TIFF_LIB` | `TiffReader`, `TiffWriter` |
+| [Local Zarr v3](../zarr/README.md) | `chunkprocessing_zarr` | `CHUNKPROCESSING_ZARR_LIB` | `ZarrArray` |
+| [HDF5](../hdf5/README.md) | `chunkprocessing_hdf5` | `CHUNKPROCESSING_HDF5_LIB` | `Hdf5Reader`, `Hdf5Writer` |
+
+For Rust, add the desired crates as path dependencies. For example, from
+an application directory beside this checkout use the following entries.
+
+```toml
+[dependencies]
+chunkprocessing-tiff = { path = "../ChunkProcessing/tiff" }
+chunkprocessing-zarr = { path = "../ChunkProcessing/zarr" }
+chunkprocessing-hdf5 = { path = "../ChunkProcessing/hdf5" }
+```
+
+TIFF also requires the [pinned geotiff-rust checkout](../tiff/README.md#source-and-build).
+The Rust snippets in the three guides can share this entry point. Keep
+each example in its own scope because the crates use some of the same type
+names. The error bounds allow `?` to propagate HDF5 and Zarr errors.
+
+```rust
+fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    // Insert a format example here.
+    Ok(())
+}
+```
+
+### Completion, failure and memory
+
+- **TIFF and HDF5** stage new files. Finish explicitly in Rust or .NET.
+  In Python a normal writer context exit finishes and an exception aborts.
+  Closing or disposing an unfinished writer attempts to remove the stage.
+  Both require local hard-link support and refuse to replace an existing file.
+- **Zarr** replaces each key individually in an existing array. Earlier keys
+  remain visible after a later failure. The host creates metadata, handles
+  incomplete datasets and decides when to expose a new store.
+- **All formats** require stable metadata and coordinated access. Discard
+  a destination after a failed transfer. Finishing a file or replacing a key
+  provides no directory sync guarantee. The caller schedules workers and
+  budgets live buffers, metadata, codec scratch and caches per active handle.
+  Size limits below apply to individual transfers or storage blocks.
+
 ## TIFF and BigTIFF
 
 [Build the optional format library](../tiff/README.md) with the pinned
@@ -632,8 +690,12 @@ geotiff-rust checkout. It is independent of the numerical ABI.
 | Install or discard | finish, abort, Drop | finish, abort, context manager | Finish, Abort, Dispose |
 | Whole images or stack | Loop over borrowed pages | read_tiff, write_tiff, read_stack, write_stack | Loop over active subspans |
 
-Only successful finish installs a file. Python also finishes on normal
-writer context exit. Streams and whole images share the same page calls.
+Start with `page_info(index)` or `PageInfo(index)`. Check status zero
+before allocating and reading. The default read limits are 1 GiB per page
+and 64 MiB per stored or decoded block. Tiled reads require explicit
+opt-in and can use a second decoded page. Python's scalar helpers use YX
+or ZYX. Use explicit page calls for RGB8 or paired floats. A multi-file
+stack is published one file at a time.
 Use explicit supported layouts and native-endian, tightly packed samples.
 [Python examples](TIFF_QIM3D.md) and [F# examples](TIFF_STACKPROCESSING.md)
 cover memory ownership and compatibility decisions.
@@ -648,7 +710,11 @@ and workspace requirements differ.
 
 Open a dataset by name. Pass zero-based origin and extent in dataset
 order. Buffers hold native scalar values with the last axis fastest.
-The Python extent is the shape of the supplied array.
+The Python extent is the shape of the supplied array. Ranks 1–5 support
+signed and unsigned 8/16/32/64-bit integers and Float32/64. A region can
+cross multiple chunks. The default decoded limit is 64 MiB per chunk. For a full
+dataset pass a zero origin and the dataset shape. A writer can patch regions
+until finish. Existing files are read-only. Unwritten values are zero.
 
 | Operation | Rust | Python | .NET |
 |---|---|---|---|
@@ -657,6 +723,7 @@ The Python extent is the shape of the supplied array.
 | New file | `Writer::create::<T>` | `Hdf5Writer` | `Hdf5Writer.Create<T>` |
 | Write | `write(origin, count, src)` | `write(origin, src)` | `Write<T>(origin, count, src)` |
 | Publish | `finish()` | `finish()` or successful context exit | `Finish()` |
+| Discard unfinished file | Drop | `close()` | `Dispose()` |
 
 See [source build and examples](../hdf5/README.md), [supported types,
 filters and ownership](../spec/operations/hdf5.md) and [h5py benchmarks](../benchmarks/hdf5/README.md).
@@ -677,6 +744,17 @@ gather/scatter. The caller owns all image buffers.
 | Read volume | `read_into(dst)` | `read_into(dst)` | Host traverses blocks |
 | Write volume | `write(src, skip_fill)` | `write(src, *, skip_fill=False)` | Host traverses blocks |
 | Release | Drop | Context manager or `close()` | `using` or `Dispose()` |
+
+Default access is read-only. For writes use Rust `Access::Close`, Python
+`access="close"` or .NET `ZarrAccess.Close`. Use `SyncAll`, `"sync"` or
+`ZarrAccess.SyncAll` to sync each staged file before renaming it. Missing
+keys read as the declared fill. Whole-array writes with `skip_fill=True`
+can omit absent keys whose pixels match the fill bit for bit. Existing
+keys are replaced, including when writing fill over prior data.
+
+The default decoded chunk limit is 64 MiB. Keep the block interface for
+[host-scheduled parallelism](../benchmarks/zarr/VOLUME.md) and cancellation
+between keys. Whole-array calls traverse keys serially.
 
 See [build and examples](../zarr/README.md), [layout and durability](../spec/operations/zarr.md)
 and [measurements](../benchmarks/zarr/README.md). The optional library is

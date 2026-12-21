@@ -37,11 +37,14 @@ assembly. No wheel or NuGet asset is released by these commands.
 
 ## One operation in three languages
 
-Assume a regular UInt16 array at `scan.zarr/0` and read its first block.
-Read-only access is the default in both adapters. Reuse the buffer for
-subsequent blocks. The handle exposes shape, chunks, native fill, data
+Copy the first block of a regular UInt16 array at `scan.zarr/0` to an
+existing array at `copy.zarr/0` with the same shape, chunks and dtype.
+Read-only access is the default in Python and .NET. Reuse the buffer
+for subsequent blocks. The handle exposes shape, chunks, native fill, data
 type, chunk byte count, direct-path eligibility and original metadata
 (parsed JSON in Python).
+
+For the Rust snippet, use the [shared dependency and error setup](../docs/API.md#readers-and-writers).
 
 ```rust
 use chunkprocessing_zarr::{Access, ZarrArray, DEFAULT_LIMIT};
@@ -49,6 +52,8 @@ let a = ZarrArray::open("scan.zarr/0", Access::ReadOnly, DEFAULT_LIMIT)?;
 let index = vec![0; a.shape().len()];
 let mut block = vec![0; a.chunk_bytes()];
 a.read_chunk_into(&index, &mut block)?;
+let target = ZarrArray::open("copy.zarr/0", Access::Close, DEFAULT_LIMIT)?;
+target.write_chunk(&index, &block)?;
 ```
 
 ```python
@@ -72,11 +77,8 @@ using var target = new ChunkProcessing.ZarrArray("copy.zarr/0", ChunkProcessing.
 target.WriteChunk(index, block);
 ```
 
-The copy examples assume a pre-created compatible destination. For a fresh
-dataset use Python Zarr or the host metadata writer to create arrays and
-attributes. Use `Access::Close` or `Access::SyncAll` in Rust with
-`target.write_chunk(&index, &block)?`. All writers replace a full key
-including padding. Check dtype, axis order, logical shape and chunk shape
+For a fresh dataset use Python Zarr or the host metadata writer to create
+arrays and attributes. All block writes replace a full key including padding. Check dtype, axis order, logical shape and chunk shape
 before reusing bytes. Only complete a dataset after all keys succeed.
 
 ## Resident arrays in Python and Rust
@@ -86,6 +88,9 @@ input array and independently created output metadata of the same logical
 shape and dtype, chunk layouts can differ.
 
 ```python
+import numpy as np
+from chunkprocessing_zarr import ZarrArray
+
 with ZarrArray("scan.zarr/0") as reader:
     pixels = reader.read_into(np.empty(reader.shape, dtype=reader.dtype))
 with ZarrArray("copy.zarr/0", access="close") as writer:

@@ -318,7 +318,7 @@ StackProcessing owns the memory budget for its pipelines. Each kernel documents 
 
 Under a strict limit use a defensible bound or decline the job. Keep measured estimates separate from guarantees.
 
-**One scheduler owns each job.** StackProcessing owns its stage graph, window retention, worker count and cost model. In that case the library executes the supplied region within a worker allowance. When Dask schedules blocks, avoid nested thread pools and duplicated halo handling. For standalone file-to-file execution, Rust runs a bounded queue of reads, processing and writes. Slow writers apply backpressure. Stop issuing work on cancellation, drain or safely cancel outstanding jobs, then release leases.
+**One scheduler owns each job.** StackProcessing owns its stage graph, window retention, worker count and cost model. In that case the library executes the supplied region within a worker allowance. When Dask schedules blocks, avoid nested thread pools and duplicated halo handling. A proposed standalone file-to-file executor would use a bounded queue of reads, processing and writes. Slow writers apply backpressure. Stop issuing work on cancellation, drain or safely cancel outstanding jobs, then release leases.
 
 | Operation class | Execution strategy | Required test |
 |---|---|---|
@@ -368,7 +368,24 @@ streamed groups and own discovery, retention, scheduling and metadata policy.
 Include retained IFDs, block records and codec scratch in addition to pixels
 when assessing memory. Tiled reads explicitly opt into a second page.
 
-**First formats.** Start with raw binary for verification, TIFF and BigTIFF for stacks, and Zarr for chunked N-dimensional images. Evaluate [`zarrs`](https://docs.rs/zarrs/latest/zarrs/array/struct.Array.html) for the Rust Zarr adapter. Measure decoded bytes, temporary allocations and partial writes with representative chunk shapes. Add HDF5, OME metadata, PNG and JPEG according to the compatibility inventory. Reuse maintained codecs. Evaluate licensing, binary distribution, security updates, thread safety, and the ability to decode directly into caller memory. No format needs a new implementation in Futhark.
+**Implemented Zarr boundary.** The [local v3 workspace](spec/operations/zarr.md)
+uses zarrs to validate existing arrays and their codecs. Both bindings
+transfer complete padded blocks. Rust and Python can also traverse a
+resident array synchronously, borrowing packed blocks and reusing at most
+one decoded chunk for gathering or scattering. Each write replaces a key.
+The host owns array creation, dataset publication and scheduling. The
+[concurrency experiment](benchmarks/zarr/VOLUME.md) used host workers.
+
+**Implemented HDF5 boundary.** The [dataset workspace](spec/operations/hdf5.md)
+uses rust-hdf5 for packed logical regions of a named dataset. Regions may
+cross storage chunks. A single writer stages one new file and publishes it
+on finish. Account for metadata, chunk caches and codec state separately
+from the caller's region. Keep NeXus interpretation in the host.
+
+**Format integration goals.** The [current interfaces](docs/API.md#readers-and-writers)
+are format-specific. The common operations above and broader metadata
+handling below are design goals. Evaluate additional codecs and formats
+against measured memory costs, licensing, binary distribution and portability.
 
 - **Raw.** Require shape, dtype, byte order, axis order and offset. Check offsets against the file length. Memory-map only when layout, lifetime and access semantics permit.
 - **TIFF.** Read strips or tiles into their correct position where possible. Group successive pages into a thick chunk for Z operations. Preserve sample format, photometric interpretation, spacing, channel layout and page order. Use BigTIFF when file offsets require it.
@@ -403,7 +420,7 @@ The provisional selection order is semantic compatibility, memory feasibility, t
 |---|---|---|
 | 0. Freeze behavior | Inventory public qim3d functions, classes and kwargs. Map StackProcessing stages, shape and ownership rules. Capture reference fixtures and current timings. | A clean baseline run, pinned versions and explicit owners for discrepancies. |
 | 1. Connect the two clients | Build rank-aware views, borrowed windows, error handling, NumPy and .NET bindings. Port one same-type operation such as UInt16 maximum. | Exercise ranks 1–4 in Rust. Both bindings process a non-cubic volume and write directly to caller storage. Verify addresses, unchanged input, logical length, errors and cleanup. |
-| 2. Prove bounded I/O | Implement raw region I/O, then TIFF stacks and Zarr. Connect StackProcessing's existing chunk reader and writer before replacing codecs. | File-to-file job larger than the RAM limit, correct output and a measured plateau in memory use. |
+| 2. Prove bounded I/O | Exercise raw regions, TIFF stacks, Zarr blocks and HDF5 regions in the host. Compare against the existing chunk reader and writer before switching defaults. | File-to-file job larger than the RAM limit, correct output and a measured plateau in memory use. |
 | 3. Share neighborhood filters | Port separable Gaussian, box, extrema and Sobel primitives. Compare current C++ and Rust. Build one Futhark Gaussian alongside them. | Match each client's semantics at seams and boundaries. Publish cold and warm timings, memory, copies and fallback coverage. |
 | 4. Expand by use | Add median, morphology, statistics, threshold estimation, threshold application and resampling. | Upstream tests pass on each enabled combination. Unported cases continue to use existing code. |
 | 5. Tackle global operations | Add connected components, distance transforms, FFT and registration selectively. Retain proven implementations until alternatives meet the gates. | Test whole-volume correctness, deterministic public ordering, temporary space, cancellation and restart behavior. |

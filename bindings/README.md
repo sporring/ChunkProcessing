@@ -1,9 +1,18 @@
 # Local .NET and Python checks
 
-[Optional TIFF and BigTIFF checks](../tiff/README.md) require the
-local reader fork and a separate native library. The [Python module](python/chunkprocessing_tiff.py)
-and [.NET handles](dotnet/Tiff.cs) share one [format contract](../spec/operations/tiff.md).
-The checks below remain independent of that build.
+## Optional readers and writers
+
+Each [storage adapter](../docs/API.md#readers-and-writers) has its own native
+build and verification suite. Follow the format links for build commands
+and Python and .NET interoperability tests.
+
+| Build and test | Python | .NET | Contract |
+|---|---|---|---|
+| [TIFF and BigTIFF](../tiff/README.md) | [Page and stack I/O](python/chunkprocessing_tiff.py) | [Page handles](dotnet/Tiff.cs) | [Physical pages](../spec/operations/tiff.md) |
+| [Zarr v3](../zarr/README.md) | [Blocks and volumes](python/chunkprocessing_zarr.py) | [Block handle](dotnet/Zarr.cs) | [Local arrays](../spec/operations/zarr.md) |
+| [HDF5](../hdf5/README.md) | [Region I/O](python/chunkprocessing_hdf5.py) | [Dataset handles](dotnet/Hdf5.cs) | [Named regions](../spec/operations/hdf5.md) |
+
+## Numerical bindings
 
 See the [API guide](../docs/API.md) for all operations. For the latest
 bindings, use the same release library for the following checks.

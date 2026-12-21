@@ -1,9 +1,22 @@
 # Proposed roadmap
 
-[TIFF progress](../tiff/README.md) covers both bindings in a separate
-workspace. Next verify the pinned source on Windows and Linux, exercise
-pooled and resident client pipelines and evaluate Deflate costs before
-selecting defaults. See the [benchmark evidence](../benchmarks/TIFF.md).
+## Storage progress
+
+The [optional readers and writers](API.md#readers-and-writers) are available
+from source. Keep verification and scheduling decisions separate for each host.
+
+- [TIFF and BigTIFF](../tiff/README.md) support physical pages. Portable
+  Deflate remains the default after the [libdeflate trials](../benchmarks/tiff/DEFLATE.md).
+- [Zarr v3](../zarr/README.md) supports storage blocks in all three languages
+  and resident arrays in Rust and Python. Compare [host concurrency](../benchmarks/zarr/VOLUME.md)
+  at matched memory budgets before changing defaults.
+- [HDF5](../hdf5/README.md) supports named regions and staged new files.
+  Check [partial-chunk costs](../benchmarks/hdf5/README.md) on target datasets.
+
+Next verify deployment assets, end-to-end memory limits, cancellation and
+failure recovery on each target platform and filesystem.
+
+## Numerical migration
 
 The [core audit](CORE_AUDIT.md) records the current allocation checks,
 retained interfaces and memory limits to consider before release.
@@ -87,7 +100,7 @@ The [centered UInt16 neighborhood maximum](../spec/operations/maximum.md) on [bo
 | 1b · Subvolumes | Add [regular grid windows](../DESIGN.md#multidimensional-chunk-neighborhoods) to maximum using independently borrowed cells. Keep dense and slab dispatch independent of grid indexing. | Match the [27-cell fixture](../spec/operations/maximum.md#grid-example), including diagonal reads and partial cells. Reject a missing corner before writing. Verify cell reuse, bounded table size, original addresses and unchanged slab performance. |
 | 2 · Two adapters | Run threshold and maximum through NumPy and .NET against the shared synchronous C ABI. Start with local harnesses. Add F# plane-table support when testing real independently rented windows. Changes in client repositories require separate scope. | Shared fixtures, direct destination addresses, no hidden repack, oversized rental with guarded tail, correct metadata, pin/owner survival, injected errors and cancellation with balanced returns. For threshold require .NET UInt8 and NumPy bool with direct writes to the same storage as each returned result. Test missing extension, kwargs, output identity, class errors, intermediate results, actual native dispatch and fallback. |
 | 2b · RGB and vectors | Preserve StackProcessing layouts before broadening Python coverage. Borrow packed RGB8 and independent component chunks. Reuse scalar operations for independent components, then test a joint f32 magnitude. | Verify no .NET packing or widening, correct component order, per-plane lifetimes and rejection of overlapping outputs. Match Python's actual axis choices or use fallback. |
-| 3 · Bounded streaming | Use existing client readers first. Prove a tiny source-to-sink path with generated data and raw regions. Add TIFF/BigTIFF and Zarr individually. Keep the standalone executor optional. | Correct readback with mismatched storage and processing tiles, partial edge updates, axis and byte-order probes, slow writer and cancellation. Scale depth and frames past the memory budget while live bytes plateau. Test high 64-bit offsets without allocating a huge volume. |
+| 3 · Bounded streaming | Use existing client readers first. Prove a tiny source-to-sink path with generated data and raw regions. Exercise the optional TIFF, Zarr and HDF5 paths independently. Keep the standalone executor optional. | Correct readback with mismatched storage and processing tiles, partial edge updates, axis and byte-order probes, slow writer and cancellation. Scale depth and frames past the memory budget while live bytes plateau. Test high 64-bit offsets without allocating a huge volume. |
 | 4 · Common kernels | Use the [3D convolution](../spec/operations/convolution-3d.md) and [Gaussian](../spec/operations/gaussian-3d.md) fixtures to validate weighted windows and three bounded 1D passes. Add minimum, box, Sobel, histograms and threshold estimation one contract at a time. Then median, compound binary morphology, grayscale morphology, statistics and resampling. | Independent adapter defaults, asymmetric and even kernels, border and precision rules, stable reductions, bounded scratch, representative speed and copy measurements. |
 | 5 · Global algorithms | Select labeling, distance, FFT, registration or mesh based on demonstrated demand. Specify required passes, random access, spill space and cleanup first. | Adversarial topology across faces, edges and corners, exact public labels, transform-domain tests, restart or safe abort. Fail early when infeasible. |
 | 6 · Optional implementations | Compare isolated C++ specializations after provenance review. Try one Futhark CPU kernel such as Gaussian once the portable contract is stable, then evaluate device targets individually. | Same conformance tests, no leaks, explicit worker and transfer costs, measurable end-to-end benefit over portable Rust. Keep a working CPU fallback. |

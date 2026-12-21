@@ -5,7 +5,7 @@ with Python and .NET bindings. Use it when you need control over where
 pixels live, how much temporary memory an operation needs and when a
 buffer can be reused.
 
-[API guide](docs/API.md) · [Python](docs/API.md#python) · [.NET](docs/API.md#net) · [Rust](docs/API.md#rust) · [Benchmarks](benchmarks/README.md)
+[API guide](docs/API.md) · [Readers and writers](docs/API.md#readers-and-writers) · [Python](docs/API.md#python) · [.NET](docs/API.md#net) · [Rust](docs/API.md#rust) · [Benchmarks](benchmarks/README.md)
 
 > An algorithm operates on a logical image region independently of its physical partitioning. The caller determines storage, lifetime, scheduling and execution granularity. ChunkProcessing determines numerical computation and required input support.
 
@@ -30,26 +30,23 @@ assert np.count_nonzero(result) == 27
 You can reuse `result` for the next volume. See [the same operation in
 Rust and C#](docs/API.md#maximum-in-three-languages) and [local setup](docs/API.md#build-from-source).
 
+## Reading and writing images
+
+The optional [storage libraries](docs/API.md#readers-and-writers) share
+Rust implementations with Python and .NET. Build each format separately.
+The caller owns the buffers, scheduling and dataset interpretation.
+
+| Format and setup | Unit of work | Output |
+|---|---|---|
+| [TIFF and BigTIFF](tiff/README.md) | One physical page, with Python helpers for scalar volumes and stacks | Append pages to a new file, then finish |
+| [Local Zarr v3](zarr/README.md) | One padded storage chunk, or a resident logical array in Rust and Python | Replace individual keys in an existing array |
+| [HDF5](hdf5/README.md) | A packed region of a named dataset, including regions spanning storage chunks | Write regions of one dataset in a new file, then finish |
+
+See the [TIFF Deflate comparison](benchmarks/tiff/DEFLATE.md),
+[Zarr streaming](benchmarks/zarr/README.md) and [resident-array measurements](benchmarks/zarr/VOLUME.md),
+and [HDF5 comparison with h5py](benchmarks/hdf5/README.md) for speed and memory costs.
+
 ## Choosing an interface
-
-[HDF5](hdf5/README.md) supports logical region reads and staged new-file
-writes without linking libhdf5. Supply a contiguous buffer for the selected
-region. See the [h5py comparison](benchmarks/hdf5/README.md) for compressed
-and uncompressed datasets.
-
-[Local Zarr v3](zarr/README.md) is available as an optional Rust library
-with Python and .NET bindings. Read or replace complete storage blocks
-in existing raw, Zstd or Blosc arrays. Rust and Python also accept
-[whole dense arrays](benchmarks/zarr/VOLUME.md) with at most one decoded
-chunk of traversal scratch. The host owns the hierarchy and
-scheduling. See [the pipeline measurements](benchmarks/zarr/README.md)
-for memory costs and write durability choices.
-
-[TIFF and BigTIFF](tiff/README.md) are available through a separate
-opt-in Rust library with Python and .NET bindings. Read directly into a
-caller-owned page or write successive borrowed pages. The [format guide](docs/API.md#tiff-and-bigtiff)
-covers build requirements and limitations. The [optional libdeflate
-backend](benchmarks/tiff/DEFLATE.md) uses the same interfaces.
 
 | Interface | What you provide | Typical use |
 |---|---|---|

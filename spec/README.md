@@ -2,7 +2,7 @@
 
 [Local HDF5 datasets](operations/hdf5.md) support logical region reads and staged writes.
 
-[Local Zarr v3](operations/zarr.md) covers synchronous full-block I/O.
+[Local Zarr v3](operations/zarr.md) covers full storage blocks and resident arrays in logical order.
 
 [One-file TIFF and BigTIFF](operations/tiff.md) covers the optional storage workspace.
 
@@ -64,7 +64,7 @@ The [CPU operation interfaces](operations/cpu-extension.md) record the implement
 | [Objects](operations/objects.md) | Signed distance, labels, object edits, surfaces and measures | Global equivalences, exterior connectivity and units |
 | [Spectra](operations/spectra.md) | Complex samples, FFT and shift | Logical width, plan memory and Z batch length |
 | [Registration](operations/registration.md) | Distances, matching, serial sections, manifests and keypoints | Transform direction, window coordinates and global cost |
-| [Transport](operations/transport.md) | File metadata, TIFF, Zarr and host responsibilities | Codec buffers, ownership, axes and partial chunks |
+| [Transport](operations/transport.md) | File metadata, TIFF, Zarr, HDF5 and host responsibilities | Codec buffers, ownership, axes and partial chunks |
 
 ### Client compatibility
 

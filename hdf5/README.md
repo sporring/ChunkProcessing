@@ -34,15 +34,25 @@ Linux and macOS. No package is published.
 
 ## One operation in three languages
 
-Read 8×128×128 UInt16 values starting at (32,0,0) from an existing file.
+Read 8×128×128 UInt16 values starting at (32,0,0) from an existing file
+and save the crop. Each example requires a fresh output path.
 Reuse the buffer for subsequent reads. Inspect the dataset type and
 dimensions before processing an unfamiliar input.
 
+For the Rust snippet, use the [shared dependency and error setup](../docs/API.md#readers-and-writers).
+
 ```rust
-use chunkprocessing_hdf5::{Reader, DEFAULT_LIMIT};
+use chunkprocessing_hdf5::{Options, Reader, Writer, DEFAULT_LIMIT};
 let reader = Reader::open("scan.h5", "/entry/data", DEFAULT_LIMIT)?;
 let mut region = vec![0u16; 8 * 128 * 128];
-reader.read_into(&[32, 0, 0], &[8, 128, 128], &mut region)?;
+let count = [8, 128, 128];
+reader.read_into(&[32, 0, 0], &count, &mut region)?;
+let options = Options { deflate: 4, shuffle: true, ..Options::default() };
+let mut writer = Writer::create::<u16>(
+    "crop.h5", "/entry/data", &count, &[4, 128, 128], options,
+)?;
+writer.write(&[0, 0, 0], &count, &region)?;
+writer.finish()?;
 ```
 
 ```python
@@ -68,8 +78,9 @@ writer.Write<ushort>([0, 0, 0], count, region);
 writer.Finish();
 ```
 
-In Rust use `Writer::create::<u16>` with `Options`, then `write` and
-`finish`. Create one dataset, contiguous or chunked. Write disjoint or
+Create one dataset, contiguous or chunked. For contiguous storage omit
+chunks in Python and .NET or pass `&[]` in Rust. Deflate and shuffle
+require chunks. Deflate level zero disables compression. Write disjoint or
 overlapping regions in any order. Unwritten values are zero. Finishing
 closes the staged file and creates a hard link to the new target.
 Use a trusted writable local directory with hard-link support. Concurrent

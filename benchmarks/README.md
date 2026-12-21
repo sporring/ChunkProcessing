@@ -4,6 +4,8 @@
 [TIFF Deflate backends](tiff/DEFLATE.md) compare throughput,
 compressed size and live codec storage.
 
+[Zarr resident I/O](zarr/VOLUME.md) compares raw, Zstd and Blosc transfers in qim3d with controlled concurrency.
+
 [Zarr block I/O](zarr/README.md) measures the optional binding in the StackProcessing pipeline.
 
 [TIFF and BigTIFF](TIFF.md) measures the optional production page APIs,
