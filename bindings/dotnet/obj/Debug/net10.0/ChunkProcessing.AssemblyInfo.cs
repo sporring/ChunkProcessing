@@ -13,7 +13,7 @@ using System.Reflection;
 [assembly: System.Reflection.AssemblyCompanyAttribute("ChunkProcessing")]
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Debug")]
 [assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+4df83443eede23f01b563d24a296015a6517add6")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+761d2b30983b7570f1638b62cfd1e852732fd4d4")]
 [assembly: System.Reflection.AssemblyProductAttribute("ChunkProcessing")]
 [assembly: System.Reflection.AssemblyTitleAttribute("ChunkProcessing")]
 [assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]

@@ -2,3 +2,7 @@
 
 .fake
 /build/tiff-net/
+/benchmarks/bindings
+/benchmarks/obj
+/benchmarks/outer-product/obj
+/bindings/dotnet/obj
