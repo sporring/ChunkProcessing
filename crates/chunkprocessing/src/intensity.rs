@@ -178,11 +178,11 @@ pub fn range_into(a: &[f32], [lo, hi]: [f32; 2], out: &mut [u8]) -> Result<()> {
 
 /// Saturating Rust float-to-integer casts also map NaN to zero.
 pub fn cast_u8_into(a: &[f32], out: &mut [u8]) -> Result<()> {
-    map_into(a, out, |x| x.round_ties_even() as u8)
+    saturating_cast_into(a, out)
 }
 /// Round to nearest even and saturate into unsigned 16-bit samples.
 pub fn cast_u16_into(a: &[f32], out: &mut [u16]) -> Result<()> {
-    map_into(a, out, |x| x.round_ties_even() as u16)
+    saturating_cast_into(a, out)
 }
 
 /// Single-input pointwise Float32 transform.
@@ -259,7 +259,8 @@ pub fn clamp_extended_into(src: &[f32], lo: f32, hi: f32, dst: &mut [f32]) -> Re
 
 /// Write 1 for bytes greater than or equal to the threshold and 0 otherwise.
 pub fn threshold_u8_into(src: &[u8], level: u8, dst: &mut [u8]) -> Result<()> {
-    map_into(src, dst, |x| u8::from(x >= level))
+    crate::threshold_into(src, level, crate::Comparison::GreaterOrEqual, dst)
+        .map_err(|_| ImageError::Buffer)
 }
 
 /// Conversion between numeric pixel types, selected at compile time.

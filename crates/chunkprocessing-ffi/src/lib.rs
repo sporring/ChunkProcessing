@@ -10,6 +10,7 @@ use std::{mem::size_of, ops::Range, panic::catch_unwind, slice};
 mod eigen;
 mod fft;
 #[cfg(test)]
+#[path = "../tests/unit/mod.rs"]
 mod tests;
 
 const OK: i32 = 0;
@@ -30,66 +31,8 @@ pub extern "C" fn cp_v1_abi() -> u32 {
     1
 }
 
-macro_rules! extrema_plane {
-    ($name:ident,$t:ty,$op:ident) => {
-        /// # Safety
-        /// Caller provides live, immutable plane descriptors and initialized samples.
-        /// Output must remain writable and exclusive for the synchronous call.
-        #[no_mangle]
-        pub unsafe extern "C" fn $name(
-            depth: u64,
-            height: u64,
-            width: u64,
-            z: u64,
-            planes: *const Plane<$t>,
-            count: u64,
-            dst: *mut $t,
-            dst_len: u64,
-        ) -> i32 {
-            status(|| {
-                let shape = Shape::new([depth, height, width]).map_err(|_| INVALID)?;
-                if z >= depth || height.checked_mul(width) != Some(dst_len) {
-                    return Err(INVALID);
-                }
-                let first = z.saturating_sub(1);
-                if count != z.saturating_add(2).min(depth) - first {
-                    return Err(INVALID);
-                }
-                let n = size(dst_len)?;
-                let output = range(dst, n)?;
-                // SAFETY: the caller keeps the table and sample buffers live.
-                // read checks alignment and disjointness against the destination.
-                let table = unsafe { read(planes, size(count)?, &output)? };
-                let view = |i: usize| {
-                    let p = &table[i];
-                    if p.z != first + i as u64 || p.len != dst_len {
-                        return Err(INVALID);
-                    }
-                    let data = unsafe { read(p.data, n, &output)? };
-                    ImageView::new(data, [1, height, width])
-                        .and_then(|v| v.at([p.z, 0, 0]))
-                        .map_err(|_| INVALID)
-                };
-                let mut views = [view(0)?; 3];
-                for (i, v) in views[..table.len()].iter_mut().enumerate().skip(1) {
-                    *v = view(i)?
-                }
-                let src = Window::slabs(shape, 0, &views[..table.len()]).map_err(|_| INVALID)?;
-                // SAFETY: output range is valid and disjoint from all inputs.
-                let out = unsafe { slice::from_raw_parts_mut(dst, n) };
-                let target = ImageViewMut::new(out, [1, height, width])
-                    .and_then(|v| v.at([z, 0, 0]))
-                    .map_err(|_| INVALID)?;
-                chunkprocessing::$op(src, [true; 3], target).map_err(|_| INVALID)
-            })
-        }
-    };
-}
-extrema_plane!(cp_v1_maximum_u16, u16, maximum_into);
-extrema_plane!(cp_v1_maximum_i64, i64, maximum_into);
-extrema_plane!(cp_v1_maximum_u64, u64, maximum_into);
-extrema_plane!(cp_v1_minimum_i64, i64, minimum_into);
-extrema_plane!(cp_v1_minimum_u64, u64, minimum_into);
+mod extrema;
+pub use extrema::*;
 
 fn size(n: u64) -> Result<usize, i32> {
     usize::try_from(n).map_err(|_| INVALID)
@@ -110,9 +53,7 @@ fn range<T>(p: *const T, n: usize) -> Result<Range<usize>, i32> {
 /// Caller provides a live, initialized, immutable array for the returned lifetime.
 unsafe fn read<'a, T>(p: *const T, n: usize, output: &Range<usize>) -> Result<&'a [T], i32> {
     let input = range(p, n)?;
-    if input.start < output.end && output.start < input.end {
-        return Err(OVERLAP);
-    }
+    separate(&input, output)?;
     // SAFETY: checked range and alignment, caller guarantees valid storage.
     Ok(unsafe { slice::from_raw_parts(p, n) })
 }
@@ -274,68 +215,6 @@ unsafe fn convolve<T>(
 
 mod volume;
 pub use volume::*;
-
-/// # Safety
-/// Caller keeps the initialized descriptor table and all input slabs live
-/// and immutable, and supplies exclusive writable output through return.
-#[no_mangle]
-pub unsafe extern "C" fn cp_v1_maximum_slabs_u16(
-    depth: u64,
-    height: u64,
-    width: u64,
-    z: u64,
-    slabs: *const Plane<u16>,
-    count: u64,
-    dst: *mut u16,
-    dst_len: u64,
-) -> i32 {
-    status(|| {
-        let shape = Shape::new([depth, height, width]).map_err(|_| INVALID)?;
-        let area = height.checked_mul(width).ok_or(INVALID)?;
-        let dims = |len: u64| {
-            if len == 0 || !len.is_multiple_of(area) {
-                return Err(INVALID);
-            }
-            Ok([len / area, height, width])
-        };
-        let target_shape = dims(dst_len)?;
-        if count > depth {
-            return Err(INVALID);
-        }
-        let n = size(dst_len)?;
-        let output = range(dst, n)?;
-        // SAFETY: caller keeps descriptors and samples live. Check each range
-        // for overlap with the entire output before creating its mutable view.
-        let table = unsafe { read(slabs, size(count)?, &output)? };
-        let view = |p: &Plane<u16>| {
-            let extents = dims(p.len)?;
-            let data = unsafe { read(p.data, size(p.len)?, &output)? };
-            ImageView::new(data, extents)
-                .and_then(|v| v.at([p.z, 0, 0]))
-                .map_err(|_| INVALID)
-        };
-        // Most groups use one center owner and up to two halo owners.
-        let mut inline = [view(&table[0])?; 3];
-        let mut extra = Vec::new();
-        let views = if table.len() <= inline.len() {
-            &mut inline[..table.len()]
-        } else {
-            extra.try_reserve_exact(table.len()).map_err(|_| INVALID)?;
-            extra.resize(table.len(), inline[0]);
-            &mut extra[..]
-        };
-        for (v, p) in views.iter_mut().zip(table).skip(1) {
-            *v = view(p)?;
-        }
-        let window = Window::slabs(shape, 0, views).map_err(|_| INVALID)?;
-        // SAFETY: range and disjointness checked above. Caller guarantees storage.
-        let out = unsafe { slice::from_raw_parts_mut(dst, n) };
-        let target = ImageViewMut::new(out, target_shape)
-            .and_then(|v| v.at([z, 0, 0]))
-            .map_err(|_| INVALID)?;
-        maximum_into(window, [true; 3], target).map_err(|_| INVALID)
-    })
-}
 
 mod spatial;
 pub use spatial::*;

@@ -1,5 +1,8 @@
 # Proposed roadmap
 
+The [core audit](CORE_AUDIT.md) records the current allocation checks,
+retained interfaces and memory limits to consider before release.
+
 [Int64 and UInt64 steps 1–3](../spec/operations/integer64.md) are ready
 for consumer integration. Repeat the [qim3d trial](../benchmarks/INTEGER64.md)
 with host dispatch enabled, then check StackProcessing's typed thresholds

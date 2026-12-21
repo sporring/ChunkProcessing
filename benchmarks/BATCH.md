@@ -46,7 +46,7 @@ The [F# test](../bindings/dotnet/stream.fsx) loads the actual StackProcessing Ch
 
 The long run generated 35,620,200,000 input bytes (33.17 GiB) and balanced 2,200,000 rentals. The seven live owners comprise three inputs, two queued outputs, one held by the writer and one waiting for space. The 224 KiB capacity excludes idle pool reserves and the runtime. Cumulative managed allocations over the long run were 813,607,864 bytes, including host objects. Whole-process peak RSS across the F# session including compilation was 422,363,136 bytes (macOS child resource usage). The test bounds live pixel storage. It does not isolate idle pool memory or prove constant process RSS.
 
-The former Python streaming test has moved to the [native ABI suite](../crates/chunkprocessing-ffi/src/tests.rs). At depths 13, 131 and 1,301 it checks short output groups and at most B + 2 source owners for B outputs. Python exposes full volumes only.
+The former Python streaming test has moved to the [native ABI suite](../crates/chunkprocessing-ffi/tests/unit/extrema.rs). At depths 13, 131 and 1,301 it checks short output groups and at most B + 2 source owners for B outputs. Python exposes full volumes only.
 
 ## Reproduce
 

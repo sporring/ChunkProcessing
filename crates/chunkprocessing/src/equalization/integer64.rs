@@ -44,11 +44,8 @@ fn replay<T: Integer64>(
         // All masses are doubled to keep the half-rank exact.
         let value = if i < keys.len() && keys[i] == x {
             let count = counts[i];
-            let j = rank[i];
-            let mass = 2 * u128::from(prefix[i] + j) + u128::from(count != 0);
-            if count != 0 {
-                rank[i] = if j + 1 == count { 0 } else { j + 1 };
-            }
+            let whole = super::advance(prefix[i], count, &mut rank[i]);
+            let mass = 2 * u128::from(whole) + u128::from(count != 0);
             scale(low, width, total, mass, 0, 1, 0)
         } else if i == 0 || i == keys.len() {
             scale(low, width, total, midpoint(i.saturating_sub(1)), 0, 1, 0)

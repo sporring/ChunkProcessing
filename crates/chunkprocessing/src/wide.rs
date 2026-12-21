@@ -14,21 +14,21 @@ impl Integer64 for i64 {}
 impl Integer64 for u64 {}
 
 #[derive(Clone, Copy)]
-pub(crate) struct Words<const N: usize>(pub [u64; N]);
+pub(crate) struct Words<const N: usize>(pub(crate) [u64; N]);
 
 impl<const N: usize> Words<N> {
-    pub fn from_u128(v: u128) -> Self {
+    pub(crate) fn from_u128(v: u128) -> Self {
         let mut a = [0; N];
         a[0] = v as u64;
         a[1] = (v >> 64) as u64;
         Self(a)
     }
 
-    pub fn cmp(&self, b: &Self) -> std::cmp::Ordering {
+    pub(crate) fn cmp(&self, b: &Self) -> std::cmp::Ordering {
         self.0.iter().rev().cmp(b.0.iter().rev())
     }
 
-    pub fn add(mut self, b: Self) -> Self {
+    pub(crate) fn add(mut self, b: Self) -> Self {
         let mut carry = 0;
         for (x, y) in self.0.iter_mut().zip(b.0) {
             let v = u128::from(*x) + u128::from(y) + carry;
@@ -39,7 +39,7 @@ impl<const N: usize> Words<N> {
         self
     }
 
-    pub fn sub(mut self, b: Self) -> Self {
+    pub(crate) fn sub(mut self, b: Self) -> Self {
         let mut borrow = 0;
         for (x, y) in self.0.iter_mut().zip(b.0) {
             let v = i128::from(*x) - i128::from(y) + borrow;
@@ -50,7 +50,7 @@ impl<const N: usize> Words<N> {
         self
     }
 
-    pub fn mul(mut self, m: u64) -> Self {
+    pub(crate) fn mul(mut self, m: u64) -> Self {
         let mut carry = 0;
         for x in &mut self.0 {
             let v = u128::from(*x) * u128::from(m) + carry;
@@ -61,7 +61,7 @@ impl<const N: usize> Words<N> {
         self
     }
 
-    pub fn shift(self, bits: usize) -> Self {
+    pub(crate) fn shift(self, bits: usize) -> Self {
         let (words, tail) = (bits / 64, bits % 64);
         let mut out = [0; N];
         for i in words..N {

@@ -1,24 +1,8 @@
 //! Dedicated test binary so counting allocations never affects library callers.
 use chunkprocessing::*;
-use std::alloc::{GlobalAlloc, Layout, System};
-use std::cell::Cell;
-
-thread_local! { static COUNT: Cell<usize> = const { Cell::new(0) }; }
-struct Counting;
-#[global_allocator]
-static ALLOC: Counting = Counting;
-
-// SAFETY: forward each allocation and its matching layout unchanged to System.
-// The thread-local counter is a const-initialized primitive without a destructor.
-unsafe impl GlobalAlloc for Counting {
-    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        COUNT.with(|c| c.set(c.get() + 1));
-        unsafe { System.alloc(layout) }
-    }
-    unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
-        unsafe { System.dealloc(ptr, layout) }
-    }
-}
+#[path = "../../../tests/support/allocations.rs"]
+mod allocations;
+use allocations::count;
 
 #[test]
 fn no_heap_in_constructor_or_kernel_loops() {
@@ -28,7 +12,7 @@ fn no_heap_in_constructor_or_kernel_loops() {
     let mut mask = [0; 24];
     let mut work = [0; 32];
     let mut filtered = [0.; 24];
-    let before = COUNT.with(Cell::get);
+    let before = count();
     let s = [3, 2, 4];
     let parts = std::array::from_fn::<_, 3, _>(|i| {
         ImageView::new(&input[i * 8..], [1, 2, 4])
@@ -63,7 +47,7 @@ fn no_heap_in_constructor_or_kernel_loops() {
     )
     .unwrap();
     std::hint::black_box((&dst, &mask, &filtered));
-    assert_eq!(COUNT.with(Cell::get) - before, 0);
+    assert_eq!(count() - before, 0);
 }
 
 #[test]
@@ -74,7 +58,7 @@ fn axis_and_reduction_passes_use_caller_storage() {
     let mut counts = [0; 256];
     let mut state = Moments3::default();
     let mut rows = [0.; 9];
-    let before = COUNT.with(Cell::get);
+    let before = count();
     for axis in [Axis::X, Axis::Y, Axis::Z] {
         convolve_axis_plane_into([1, 1, 131], 0, &[&input], axis, &[0.25; 63], &mut dst).unwrap();
         state.update([&input, &input, &dst]).unwrap();
@@ -92,7 +76,7 @@ fn axis_and_reduction_passes_use_caller_storage() {
     }
     state.covariance_into(&mut rows).unwrap();
     std::hint::black_box(&rows);
-    assert_eq!(COUNT.with(Cell::get) - before, 0);
+    assert_eq!(count() - before, 0);
 }
 
 #[test]
@@ -116,7 +100,7 @@ fn planned_operations_do_not_allocate_in_the_kernel() {
     let mut values = [0.; 3];
     let mut rows = [0.; 9];
     let plan = box_filter([1; 3]).unwrap();
-    let before = COUNT.with(Cell::get);
+    let before = count();
     for _ in 0..3 {
         for (op, line) in binary_plan(BinaryFilter::Close, 5).unwrap() {
             let planes = [&mask[..8]; 3];
@@ -165,12 +149,12 @@ fn planned_operations_do_not_allocate_in_the_kernel() {
         fft.inverse_into(&mut spectrum, &mut dst).unwrap();
         std::hint::black_box((&dst, &image, &rows, &components, &labels));
     }
-    assert_eq!(COUNT.with(Cell::get) - before, 0);
+    assert_eq!(count() - before, 0);
 }
 
 #[test]
 fn zero_sigma_needs_no_heap_even_during_planning() {
-    let before = COUNT.with(Cell::get);
+    let before = count();
     for mode in [GaussianMode::XyzZero, GaussianMode::ZyxReflect] {
         let plan = Gaussian::new([0.; 3], Some([100; 3]), mode).unwrap();
         let mut dst = [0; 3];
@@ -186,7 +170,7 @@ fn zero_sigma_needs_no_heap_even_during_planning() {
         .unwrap()
         .write_taps(&mut [0.; 3])
         .unwrap();
-    assert_eq!(COUNT.with(Cell::get) - before, 0);
+    assert_eq!(count() - before, 0);
 }
 
 #[test]
@@ -210,12 +194,12 @@ fn reflected_passes_cross_uneven_x_seams_without_allocating() {
     for sigma in [[0., 0., 2.5], [0., 1., 1.], [1., 1., 1.]] {
         let plan = Gaussian::new(sigma, None, GaussianMode::ZyxReflect).unwrap();
         let mut work = vec![0; plan.workspace_len(shape).unwrap()];
-        let before = COUNT.with(Cell::get);
+        let before = count();
         for (src, dst) in [(dense, &mut expected), (split, &mut out)] {
             plan.apply_u16(src, ImageViewMut::new(dst, dims).unwrap(), &mut work)
                 .unwrap();
         }
-        assert_eq!(COUNT.with(Cell::get), before);
+        assert_eq!(count(), before);
         assert_eq!(out, expected);
     }
 }
@@ -227,7 +211,7 @@ fn typed_volume_loops_do_not_allocate() {
     let mut out = [0.; 24];
     let mut work = [0.; 27];
     let s = [3, 2, 4];
-    let before = COUNT.with(Cell::get);
+    let before = count();
     let src = Window::whole(&input, s).unwrap();
     plan.apply_into(src, ImageViewMut::new(&mut out, s).unwrap(), &mut work)
         .unwrap();
@@ -245,7 +229,7 @@ fn typed_volume_loops_do_not_allocate() {
         ImageViewMut::new(&mut out, s).unwrap(),
     )
     .unwrap();
-    assert_eq!(COUNT.with(Cell::get), before);
+    assert_eq!(count(), before);
 }
 
 #[test]
@@ -256,7 +240,7 @@ fn plane_primitives_reuse_all_pixel_storage() {
     let mut field = [0f64; 24];
     let mut line = [0f64; 12];
     let mut bins = [0u64; 256];
-    let before = COUNT.with(Cell::get);
+    let before = count();
     let s = Shape::new([2, 4]).unwrap();
     geometry::resize_pair_into(
         s,
@@ -280,7 +264,7 @@ fn plane_primitives_reuse_all_pixel_storage() {
     )
     .unwrap();
     reductions::accumulate_histogram_into(&[0u8, 255, 1], &mut bins).unwrap();
-    assert_eq!(COUNT.with(Cell::get), before);
+    assert_eq!(count(), before);
 }
 
 #[test]
@@ -291,7 +275,7 @@ fn large_plane_windows_use_only_caller_storage() {
     let mut scratch = vec![99; 65usize.pow(3) + 1];
     let mut out = [77; 6];
     let shape = Shape::new([65, 2, 3]).unwrap();
-    let before = COUNT.with(Cell::get);
+    let before = count();
     assert_eq!(
         filters::median_plane_into(shape, 32, &planes, 32, &mut out, &mut scratch[..274624]),
         Err(ImageError::Workspace)
@@ -326,7 +310,7 @@ fn large_plane_windows_use_only_caller_storage() {
         .unwrap();
         assert_eq!(out, [sum; 6]);
     }
-    assert_eq!(COUNT.with(Cell::get), before);
+    assert_eq!(count(), before);
 }
 
 #[test]
@@ -338,7 +322,7 @@ fn replay_and_counter_noise_use_only_caller_storage() {
     let mut y = [0; 123];
     let keys = std::array::from_fn::<_, 256, _>(|i| i as u8);
     let edges = keys.map(f64::from);
-    let before = COUNT.with(Cell::get);
+    let before = count();
     prepare_equalization(&counts, &mut p, &mut r).unwrap();
     equalize_dense_into(&x, &counts, &p, &mut r, &mut y).unwrap();
     equalize_keys_into(&x, &keys, &counts, &p, &mut r, &mut y).unwrap();
@@ -348,7 +332,7 @@ fn replay_and_counter_noise_use_only_caller_storage() {
     add_poisson_into(&x, 500., 45, 0, &mut y).unwrap();
     salt_and_pepper_into(&x, 0.5, 0., 10., 45, 0, &mut y).unwrap();
     std::hint::black_box(&y);
-    assert_eq!(COUNT.with(Cell::get), before);
+    assert_eq!(count(), before);
 }
 
 #[test]
@@ -367,7 +351,7 @@ fn fft_execution_uses_only_caller_storage() {
     let mut f = vec![Complex32::default(); 3 * 5 * 49];
     let mut row = [0.; 97];
     let mut output = [0.; 3 * 5 * 97];
-    let before = COUNT.with(Cell::get);
+    let before = count();
     real.forward_real_into(&[1.; 3 * 5 * 97], &mut f, &mut row, &mut work)
         .unwrap();
     let (a, b) = f.split_at_mut(5 * 49);
@@ -380,7 +364,7 @@ fn fft_execution_uses_only_caller_storage() {
     c.complex_in_place(&mut f, true, &mut work).unwrap();
     real.inverse_real_consume(&mut f, &mut output, &mut work)
         .unwrap();
-    assert_eq!(COUNT.with(Cell::get), before);
+    assert_eq!(count(), before);
     assert!(output.iter().all(|v| (v - 1.).abs() < 1e-5));
 }
 
@@ -402,7 +386,7 @@ fn batched_matrix_and_prepared_replay_allocations() {
     let mut prefix = [0; 257];
     let mut rank = [0; 256];
     let mut y = [0u8; 3];
-    let before = COUNT.with(Cell::get);
+    let before = count();
     prepare_equalization(&[1; 256], &mut prefix, &mut rank).unwrap();
     equalize_prepared_dense_into(&[0u8, 1, 255], &prefix, &mut rank, &mut y).unwrap();
     symmetric_eigensystem3_into(a, out.each_mut().map(|x| &mut x[..])).unwrap();
@@ -412,7 +396,7 @@ fn batched_matrix_and_prepared_replay_allocations() {
         symmetric_eigenvector3_into(a, i, part.each_mut().map(|x| &mut x[..])).unwrap();
         assert_eq!(part, out[3 + i * 3..6 + i * 3]);
     }
-    assert_eq!(COUNT.with(Cell::get), before);
+    assert_eq!(count(), before);
     assert!(symmetric_eigenvector3_into(a, 3, part.each_mut().map(|x| &mut x[..])).is_err());
     assert!(symmetric_eigenvalues3_into(a, part.each_mut().map(|x| &mut x[..2])).is_err());
     assert!(symmetric_eigensystem3_into([&[]; 6], std::array::from_fn(|_| &mut [][..])).is_ok());
@@ -430,7 +414,7 @@ fn integer64_uses_only_borrowed_storage() {
     let mut rank = [0; 2];
     let mut labels = [0u32; 8];
     let mut distances = [0.; 8];
-    let before = COUNT.with(Cell::get);
+    let before = count();
     let window = Window::whole(&src, dims).unwrap();
     maximum_into(
         window,
@@ -472,5 +456,5 @@ fn integer64_uses_only_borrowed_storage() {
     )
     .unwrap();
     std::hint::black_box((&dst, &labels, &distances, &rank));
-    assert_eq!(COUNT.with(Cell::get) - before, 0);
+    assert_eq!(count() - before, 0);
 }

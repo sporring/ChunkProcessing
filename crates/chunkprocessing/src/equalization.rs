@@ -45,6 +45,22 @@ fn validate(counts: &[u64], prefix: &[u64], rank: &[u64]) -> Result<()> {
     Ok(())
 }
 
+// Return the integer part of this occurrence's mass. Validation guarantees
+// rank < count for occupied bins, so both additions fit even at u64::MAX.
+fn advance(start: u64, count: u64, rank: &mut u64) -> u64 {
+    let j = *rank;
+    if count != 0 {
+        *rank = if j + 1 == count { 0 } else { j + 1 };
+    }
+    start + j
+}
+
+fn next_mass(start: u64, count: u64, rank: &mut u64) -> f64 {
+    let whole = advance(start, count, rank);
+    // CPU numerics: round the integer once before applying the half-rank.
+    whole as f64 + if count == 0 { 0.0 } else { 0.5 }
+}
+
 struct Mapping<'a> {
     counts: &'a [u64],
     prefix: &'a [u64],
@@ -75,13 +91,7 @@ impl<'a> Mapping<'a> {
             .clamp(self.low, self.high)
     }
     fn next(&mut self, i: usize) -> f64 {
-        let c = self.counts[i];
-        let j = self.rank[i];
-        let mut mass = self.prefix[i] as f64;
-        if c != 0 {
-            self.rank[i] = if j + 1 == c { 0 } else { j + 1 };
-            mass = (self.prefix[i] + j) as f64 + 0.5;
-        }
+        let mass = next_mass(self.prefix[i], self.counts[i], &mut self.rank[i]);
         self.value(mass)
     }
     fn midpoint(&self, i: usize) -> f64 {
@@ -151,13 +161,7 @@ pub fn equalize_prepared_dense_into<T: Scalar + Sample>(
         if end > total || (j != 0 && j >= count) {
             return Err(ImageError::Kernel);
         }
-        // j < end - start for populated bins, so neither addition can wrap.
-        let mass = if count == 0 {
-            start as f64
-        } else {
-            rank[i] = if j + 1 == count { 0 } else { j + 1 };
-            (start + j) as f64 + 0.5
-        };
+        let mass = next_mass(start, count, &mut rank[i]);
         // CPU numerics: match Mapping::next including UInt64 rounding.
         *d = T::nearest(mass.mul_add(scale, low).clamp(low, high));
     }
