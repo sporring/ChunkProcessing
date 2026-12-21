@@ -125,6 +125,45 @@ pub fn equalize_dense_into<T: Scalar + Sample>(
     )
 }
 
+/// Apply a dense prefix from [prepare_equalization] in O(samples).
+/// Keep the prefix immutable, preserving rank in stream order. Only visited
+/// bins are checked. On error discard the destination and advancing ranks.
+pub fn equalize_prepared_dense_into<T: Scalar + Sample>(
+    src: &[T],
+    prefix: &[u64],
+    rank: &mut [u64],
+    dst: &mut [T],
+) -> Result<()> {
+    if prefix.len() != T::BINS + 1 || rank.len() != T::BINS || src.len() != dst.len() {
+        return Err(ImageError::Buffer);
+    }
+    let total = prefix[T::BINS];
+    if prefix[0] != 0 || total == 0 {
+        return Err(ImageError::Kernel);
+    }
+    let (low, high): (f64, f64) = (T::LOW.into(), T::HIGH.into());
+    let scale = (high - low) / total as f64;
+    for (&x, d) in src.iter().zip(dst) {
+        let value: i32 = x.into();
+        let i = (value - T::MINIMUM) as usize;
+        let (start, end, j) = (prefix[i], prefix[i + 1], rank[i]);
+        let count = end.checked_sub(start).ok_or(ImageError::Kernel)?;
+        if end > total || (j != 0 && j >= count) {
+            return Err(ImageError::Kernel);
+        }
+        // j < end - start for populated bins, so neither addition can wrap.
+        let mass = if count == 0 {
+            start as f64
+        } else {
+            rank[i] = if j + 1 == count { 0 } else { j + 1 };
+            (start + j) as f64 + 0.5
+        };
+        // CPU numerics: match Mapping::next including UInt64 rounding.
+        *d = T::nearest(mass.mul_add(scale, low).clamp(low, high));
+    }
+    Ok(())
+}
+
 // The owned Equalizer validates once at creation and keeps its state private.
 pub(crate) fn apply_dense<T: Scalar + Sample>(
     src: &[T],

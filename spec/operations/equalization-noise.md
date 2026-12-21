@@ -7,6 +7,7 @@ Implements the [StackProcessing requests at b9f7a42b](https://github.com/sporrin
 ```csharp
 void PrepareEqualization(ReadOnlySpan<ulong> counts, Span<ulong> prefix, Span<ulong> rank)
 void EqualizeDenseInto(ReadOnlySpan<T> src, ReadOnlySpan<ulong> counts, ReadOnlySpan<ulong> prefix, Span<ulong> rank, Span<T> dst)
+void EqualizePreparedDenseInto(ReadOnlySpan<T> src, ReadOnlySpan<ulong> prefix, Span<ulong> rank, Span<T> dst)
 void EqualizeKeysInto(ReadOnlySpan<T> src, ReadOnlySpan<T> keys, ReadOnlySpan<ulong> counts, ReadOnlySpan<ulong> prefix, Span<ulong> rank, Span<T> dst)
 void EqualizeBinsInto(ReadOnlySpan<T> src, ReadOnlySpan<double> leftEdges, ReadOnlySpan<ulong> counts, ReadOnlySpan<ulong> prefix, Span<ulong> rank, Span<T> dst)
 void AddNormalInto(ReadOnlySpan<T> src, double mean, double stddev, ulong seed, ulong firstSample, Span<T> dst)
@@ -14,15 +15,15 @@ void AddPoissonInto(ReadOnlySpan<T> src, double lambda, ulong seed, ulong firstS
 void SaltAndPepperInto(ReadOnlySpan<T> src, double probability, double pepper, double salt, ulong seed, ulong firstSample, Span<T> dst)
 ```
 
-Static Native methods with the [eight numeric types](../scalar-types.md), except dense which takes signed or unsigned 8/16-bit pixels. Rust functions in `equalization` are `prepare_equalization`, `equalize_dense_into`, `equalize_keys_into` and `equalize_bins_into`. In `noise` use `add_normal_into`, `add_poisson_into` and `salt_and_pepper_into`. Same arguments in order, as slices, mutable slices, f64 and u64. Return Result<(), ImageError>. The [v1 C ABI](../bindings.md) uses cp_v1_prepare_equalization and cp_v1_{equalize_dense,equalize_keys,equalize_bins,add_normal,add_poisson,salt_and_pepper}_T with Rust suffixes. Each span becomes a pointer and a UInt64 element count.
+Static Native methods with the [eight numeric types](../scalar-types.md), except dense which takes signed or unsigned 8/16-bit pixels. Rust functions in `equalization` are `prepare_equalization`, `equalize_dense_into`, `equalize_prepared_dense_into`, `equalize_keys_into` and `equalize_bins_into`. In `noise` use `add_normal_into`, `add_poisson_into` and `salt_and_pepper_into`. Same arguments in order, as slices, mutable slices, f64 and u64. Return Result<(), ImageError>. The [v1 C ABI](../bindings.md) uses cp_v1_prepare_equalization and cp_v1_{equalize_dense,equalize_prepared_dense,equalize_keys,equalize_bins,add_normal,add_poisson,salt_and_pepper}_T with Rust suffixes. Each span becomes a pointer and a UInt64 element count.
 
-Use active, aligned, contiguous native-endian regions of 1–4D images, excluding halos. Equal source and destination sizes. As with other pointwise calls pass nonempty pixels at the ABI. Writable spans must be disjoint from all other active spans. Borrow synchronously, with O(1) private state, no retained pointers, additional images, heap allocation or worker threads. Validate lengths, alignment, products, overlaps, parameters and model before writes. Count and final sample index overflow report status 4. Discard mutable state and output after unexpected execution failure.
+Use active, aligned, contiguous native-endian regions of 1–4D images, excluding halos. Equal source and destination sizes. Both dense replay calls accept empty pixel spans. Pass nonempty pixels for the other operations. Writable spans must be disjoint from all other active spans. Borrow synchronously, with O(1) private state, no retained pointers, additional images, heap allocation or worker threads. Validate lengths, alignment, products, overlaps and parameters before writes. Validate the full model up front except in prepared dense replay, which checks each visited bin. Count and final sample index overflow report status 4. Discard mutable state and output after unexpected execution failure.
 
 ## Ordered replay
 
 1. Compute or estimate the histogram with existing [reductions](reductions.md). The host supplies sorted map entries for sparse replay, or every original left edge and count for binned replay, including empty bins. Preserve binning metadata. Dense accumulation may return a sparse map.
 2. Prepare once before the second sweep. For B > 0 UInt64 counts require B+1 prefix entries, prefix[0] = 0, prefix[i+1] = prefix[i]+counts[i], checked nonzero total. Zero B ranks. Counts and prefixes stay immutable, ranks are exclusive to one enumeration. Storage including counts is 24B+8 bytes plus keys or edges. Reuse the prefix and clear ranks on a fresh replay. Restart on cancellation. No image traversal during preparation.
-3. Apply spans sequentially in logical order. Tiling must preserve that order, including across X splits. Each call checks the supplied state and domain in O(B). For count c>0 and prefix p use mass p+rank+½ and increment rank modulo c. For zero counts require rank zero and use mass p. Compute scale=(high−low)/total and use Float64 FMA mass × scale + low, clamped to the domain. Use nearest-even saturation only at integer storage. This intentionally removes the dense Float32 rounding step, including in the Rust convenience Equalizer with explicit bounds. Counts and ranks remain exact above 2^53, though adjacent masses can then coincide in Float64.
+3. Apply spans sequentially in logical order. Tiling must preserve that order, including across X splits. Fully checked calls validate state and domain in O(B). Prepared dense replay checks only the visited bins after constant-time preflight. For count c>0 and prefix p use mass p+rank+½ and increment rank modulo c. For zero counts require rank zero and use mass p. Compute scale=(high−low)/total and use Float64 FMA mass × scale + low, clamped to the domain. Use nearest-even saturation only at integer storage. This intentionally removes the dense Float32 rounding step, including in the Rust convenience Equalizer with explicit bounds. Counts and ranks remain exact above 2^53, though adjacent masses can then coincide in Float64.
 4. Dense uses the full pixel domain, indexed from the type minimum. Keys and edges must be finite, strictly increasing with a finite extent. Map to the first and last coordinate. A singleton maps all finite samples to its coordinate. Preserve nonfinite source bits without advancing ranks. For bins, select the last left edge ≤ sample with clamped tails. For sparse keys, only exact matches consume ranks. Missing values interpolate linearly between the mapped masses p+c/2 of adjacent keys using Float64 FMA. Clamp outside samples to the nearest representative. Treat signed zeros as equal. Both searches are O(log B).
 
 For [0,10] with counts [2,2] and input [0,5,0], sparse outputs [1.25,5,3.75], bins [1.25,3.75,1.25]. The binned UInt16 result is [1,4,1].
@@ -46,3 +47,42 @@ Use [Philox4x32-10](https://www.thesalmons.org/john/random123/papers/random123sc
 * Poisson adds an independent count with constant lambda. Use the product method below 10 and [Hörmann's PTRS](https://research.wu.ac.at/ws/portalfiles/portal/18953249/document.pdf) from 10 through 2^40. Reject larger rates to keep sub-unit proposal offsets well resolved in binary64. This replaces the old Gaussian approximation at 30. Evaluate the acceptance test in log space. No draw buffer or work proportional to large lambda.
 
 Check seeded exact partitions, independent replay, nonfinite values, invalid state and guards. Use deterministic seeds and 120,000 samples. Require mean error below six standard errors and sample variance within 4%. At lambda 30 check the third central moment against 30 with absolute tolerance 9 to distinguish the historical rounded Gaussian. Benchmark ordered spans, small and large lambda and allocation counts separately from CI.
+
+## Prepared dense replay (issue #3)
+
+Use the existing `prepare_equalization(counts,prefix,rank)` or
+`Native.PrepareEqualization` once. It checks a positive non-overflowing
+UInt64 sum, writes B+1 cumulative offsets and resets B ranks. B is 256
+for UInt8/Int8 and 65,536 for UInt16/Int16. Keep that prefix immutable.
+Counts are no longer needed. Each enumeration owns a fresh zeroed rank
+array. Pass spans in logical order. No implicit reset between chunks.
+
+Rust `equalization::equalize_prepared_dense_into(src,prefix,rank,dst)` and
+.NET `Native.EqualizePreparedDenseInto(ReadOnlySpan<T> src, ReadOnlySpan<ulong>
+prefix, Span<ulong> rank, Span<T> dst)` use the four dense pixel types.
+Private C `cp_v1_equalize_prepared_dense_{u8,i8,u16,i16}` takes these four
+pointers, each followed by its UInt64 element count. No Python replay
+state is needed for the current whole-volume adapter.
+
+Preflight all lengths, disjoint writable spans, prefix[0]=0 and total
+prefix[B]>0, even for empty spans. Empty pixel buffers may be null.
+For every sample use bin i = sample − minimum. Check start ≤ end ≤ total
+at prefix[i..i+2]. Count c = end − start. If c=0 require rank=0 and
+map mass=start. Otherwise require rank<c, use mass=Float64(start+rank)+0.5
+and advance rank modulo c. Use the same Float64 FMA, clamp and ties-even
+conversion as fully checked dense replay. No unchecked addition can wrap
+even when total is UInt64.MaxValue. Example counts [2,0,...,1] with
+UInt8 samples [0,0,0,1] give [42,128,42,170] and rank[0]=1.
+
+Structural errors leave state and destination untouched. An invalid
+accessed entry may be detected mid-call. Discard the destination and
+replay state, restore the model and restart the enumeration. Never retry
+from the failing span with partially advanced ranks. Unvisited corruption
+cannot be diagnosed in O(samples). Use the existing fully checked API for
+untrusted models. Preparation is O(B), application O(samples) with fixed
+local storage. No heap allocation, retained pointers or internal scheduling.
+
+Require bit-identical pixels and final ranks against checked replay for
+all valid streams, including arbitrary partitions across 8192, sparse and
+sampled counts, zero bins, extreme counts and signed endpoints. Verify
+invalid entries, overlaps, untouched guards and allocation counts.

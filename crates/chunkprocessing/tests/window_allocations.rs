@@ -383,3 +383,37 @@ fn fft_execution_uses_only_caller_storage() {
     assert_eq!(COUNT.with(Cell::get), before);
     assert!(output.iter().all(|v| (v - 1.).abs() < 1e-5));
 }
+
+#[test]
+fn batched_matrix_and_prepared_replay_allocations() {
+    use equalization::*;
+    use tensor::*;
+    let src = [
+        [2., 1., 0.],
+        [1., 1., 0.],
+        [0., 1., 0.],
+        [3., 1., 0.],
+        [1., 1., 0.],
+        [-1., 1., 0.],
+    ];
+    let a = src.each_ref().map(|x| &x[..]);
+    let mut out = [[0f32; 3]; 12];
+    let mut part = [[0f32; 3]; 3];
+    let mut prefix = [0; 257];
+    let mut rank = [0; 256];
+    let mut y = [0u8; 3];
+    let before = COUNT.with(Cell::get);
+    prepare_equalization(&[1; 256], &mut prefix, &mut rank).unwrap();
+    equalize_prepared_dense_into(&[0u8, 1, 255], &prefix, &mut rank, &mut y).unwrap();
+    symmetric_eigensystem3_into(a, out.each_mut().map(|x| &mut x[..])).unwrap();
+    symmetric_eigenvalues3_into(a, part.each_mut().map(|x| &mut x[..])).unwrap();
+    assert_eq!(part, out[..3]);
+    for i in 0..3 {
+        symmetric_eigenvector3_into(a, i, part.each_mut().map(|x| &mut x[..])).unwrap();
+        assert_eq!(part, out[3 + i * 3..6 + i * 3]);
+    }
+    assert_eq!(COUNT.with(Cell::get), before);
+    assert!(symmetric_eigenvector3_into(a, 3, part.each_mut().map(|x| &mut x[..])).is_err());
+    assert!(symmetric_eigenvalues3_into(a, part.each_mut().map(|x| &mut x[..2])).is_err());
+    assert!(symmetric_eigensystem3_into([&[]; 6], std::array::from_fn(|_| &mut [][..])).is_ok());
+}

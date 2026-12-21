@@ -46,6 +46,12 @@ typedef struct {
 enum { CP_OK = 0, CP_INVALID = 1, CP_OVERLAP = 2, CP_PANIC = 3, CP_OVERFLOW = 4 };
 uint32_t cp_v1_abi(void); /* returns 1 */
 
+/* Six XX,XY,XZ,YY,YZ,ZZ inputs. All spans have n active Float32 samples.
+   Exclusive outputs in descending value order followed by XYZ vectors. */
+int32_t cp_v1_symmetric_eigenvalues3_f32(const float *const a[6], float *const out[3], uint64_t n);
+int32_t cp_v1_symmetric_eigenvector3_f32(const float *const a[6], float *const out[3], uint64_t n, int32_t index);
+int32_t cp_v1_symmetric_eigensystem3_f32(const float *const a[6], float *const out[12], uint64_t n);
+
 /* FFT plans own tables only. Hold until the last synchronous call returns.
    kind 0 real, 1 complex, 2 complex Z only (h=w=1). All lengths in floats.
    Complex data uses adjacent native float pairs (real, imaginary), X fastest.
@@ -1276,6 +1282,9 @@ int32_t cp_v1_cast_f64_f32(
 int32_t cp_v1_prepare_equalization(
     const uint64_t *counts, uint64_t countsLength, uint64_t *prefix, uint64_t prefixLength,
     uint64_t *rank, uint64_t rankLength);
+int32_t cp_v1_equalize_prepared_dense_u8(
+    const uint8_t *src, uint64_t srcLength, const uint64_t *prefix, uint64_t prefixLength,
+    uint64_t *rank, uint64_t rankLength, uint8_t *dst, uint64_t dstLength);
 int32_t cp_v1_equalize_dense_u8(
     const uint8_t *src, uint64_t srcLength, const uint64_t *counts, uint64_t countsLength,
     const uint64_t *prefix, uint64_t prefixLength, uint64_t *rank, uint64_t rankLength,
@@ -1297,6 +1306,9 @@ int32_t cp_v1_add_poisson_u8(
 int32_t cp_v1_salt_and_pepper_u8(
     const uint8_t *src, uint64_t srcLength, double probability, double pepper, double salt,
     uint64_t seed, uint64_t firstSample, uint8_t *dst, uint64_t dstLength);
+int32_t cp_v1_equalize_prepared_dense_i8(
+    const int8_t *src, uint64_t srcLength, const uint64_t *prefix, uint64_t prefixLength,
+    uint64_t *rank, uint64_t rankLength, int8_t *dst, uint64_t dstLength);
 int32_t cp_v1_equalize_dense_i8(
     const int8_t *src, uint64_t srcLength, const uint64_t *counts, uint64_t countsLength,
     const uint64_t *prefix, uint64_t prefixLength, uint64_t *rank, uint64_t rankLength,
@@ -1318,6 +1330,9 @@ int32_t cp_v1_add_poisson_i8(
 int32_t cp_v1_salt_and_pepper_i8(
     const int8_t *src, uint64_t srcLength, double probability, double pepper, double salt,
     uint64_t seed, uint64_t firstSample, int8_t *dst, uint64_t dstLength);
+int32_t cp_v1_equalize_prepared_dense_u16(
+    const uint16_t *src, uint64_t srcLength, const uint64_t *prefix, uint64_t prefixLength,
+    uint64_t *rank, uint64_t rankLength, uint16_t *dst, uint64_t dstLength);
 int32_t cp_v1_equalize_dense_u16(
     const uint16_t *src, uint64_t srcLength, const uint64_t *counts, uint64_t countsLength,
     const uint64_t *prefix, uint64_t prefixLength, uint64_t *rank, uint64_t rankLength,
@@ -1339,6 +1354,9 @@ int32_t cp_v1_add_poisson_u16(
 int32_t cp_v1_salt_and_pepper_u16(
     const uint16_t *src, uint64_t srcLength, double probability, double pepper, double salt,
     uint64_t seed, uint64_t firstSample, uint16_t *dst, uint64_t dstLength);
+int32_t cp_v1_equalize_prepared_dense_i16(
+    const int16_t *src, uint64_t srcLength, const uint64_t *prefix, uint64_t prefixLength,
+    uint64_t *rank, uint64_t rankLength, int16_t *dst, uint64_t dstLength);
 int32_t cp_v1_equalize_dense_i16(
     const int16_t *src, uint64_t srcLength, const uint64_t *counts, uint64_t countsLength,
     const uint64_t *prefix, uint64_t prefixLength, uint64_t *rank, uint64_t rankLength,

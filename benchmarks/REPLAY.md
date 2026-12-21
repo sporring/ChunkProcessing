@@ -1,5 +1,9 @@
 # Ordered equalization and seeded noise
 
+These are the original fully checked replay measurements. For the
+short-span fix in issue #3, see the [same-run comparison of prepared
+replay, checked replay and F#](batched/README.md#prepared-dense-replay).
+
 Two independent runs on Apple M1, macOS arm64, one worker, Rust 1.100.1 release, .NET SDK 10.0.203 with tiered compilation disabled. [Driver](replay.fsx), [first run](results/m1-replay.csv) and [repeat](results/m1-replay-repeat.csv). The host is StackProcessing `b9f7a42b` and the new bindings were built together in the ChunkProcessing working tree based on `4df8344`.
 
 Each case uses random UInt16 input and includes renting the final pooled destination. The driver alternates route order, checks every output element and verifies unchanged input. It measures the first call for each case separately from the next ten. Warm-up includes any first-use costs and pool effects. All times are milliseconds. The tables show the first process and the range of speedups from both processes where the methods are comparable. The unusually high first calls for large dense replay (also 33.58 ms on repeat) and normal noise (9.39 ms on repeat) are included. Their cause was not isolated.

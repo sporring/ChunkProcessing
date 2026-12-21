@@ -1,5 +1,104 @@
 # StackProcessing handover — adopt ChunkProcessing numerical and memory defaults
 
+## Batched matrices and dense replay
+
+Reviewed the working tree at StackProcessing `2786511c`, including
+CHUNKPROCESSING_REMAINING.md, STACKPROCESSING_CORE_AUDIT.md and
+CHUNKPROCESSING_REQUIREMENTS.md. Rebuild the managed wrapper and native
+library together. The [F# binding tests](../bindings/dotnet/batched.fsx)
+show the calls. The [one-worker comparison](../benchmarks/batched/README.md)
+excludes scheduling, rentals and I/O.
+
+### Replace the three StackChunk.fs numerical loops
+
+Keep the existing six-component validation, output rentals, metadata,
+worker limits and exception cleanup. Pass equal active `Chunk.span<float32>`
+lengths in upper triangular order. Use the existing three or twelve output
+rentals and one synchronous call per active span.
+
+```fsharp
+Native.SymmetricEigenvalues3Into(xx, xy, xz, yy, yz, zz, e0, e1, e2)
+Native.SymmetricEigenvector3Into(xx, xy, xz, yy, yz, zz, int eigenIndex, x, y, z)
+Native.SymmetricEigensystem3Into(xx, xy, xz, yy, yz, zz, e0, e1, e2,
+    x0, y0, z0, x1, y1, z1, x2, y2, z2)
+```
+
+These are alternatives. Choose the smallest result the next stage needs.
+The [numerical contract](../spec/operations/batched-eigen.md) uses descending
+algebraic order, including negative values. Check the DSL index in 0u..2u
+before conversion. Float64 arithmetic, Float32 storage, no caller scratch,
+no additional images. Inputs occupy 24 bytes per voxel and outputs 12 or
+48. Existing concatenated storage works directly. Keep separate rentals
+separate. No mutable aliases. The host can share immutable zero components.
+
+For nonfinite inputs all requested outputs of the affected sample are NaN.
+Finite eigenvalues outside Float32 range can round to infinity. The largest
+absolute stored vector component is positive with X, Y, Z tie priority.
+Expect different bases for repeated roots. Compare projectors and residuals,
+including rotated tiny matrices that previously fell below the host's
+absolute tolerance. Test both a signed Hessian and a rank-one structure
+tensor. Preserve the specialized detector response calls where eigenvectors
+are unnecessary.
+
+### Replace shortDense16 in ChunkReplay.fs
+
+For explicit dense UInt8, Int8, UInt16 and Int16 models, use
+`Native.PrepareEqualization(counts, prefix, rank)` once per model.
+Keep the resulting prefix immutable. Give each independent enumeration
+its own zeroed rank state. In the existing ordered mapper use
+`Native.EqualizePreparedDenseInto(src, prefix, rank, dst)` for every
+active span, including empty spans. Remove the 8,192-sample dispatch
+and shortDense16 after validating this route in the pipeline. Retain the
+fully checked `EqualizeDenseInto` for untrusted or modified models.
+Keep the existing sparse-key and binned routes, including exact-key maps
+produced by imageHistogramDense.
+
+For B bins, retain B+1 UInt64 prefix entries and B UInt64 ranks.
+That is 1,048,584 bytes total for 16-bit and 4,104 bytes for 8-bit.
+Counts can be released after preparation. Slices advance the same state
+in logical order. Never share mutable ranks between workers. Do not retry
+after invalid accessed state. Discard the destination and ranks, restore
+the prepared model and restart the enumeration. See [issue #3](https://github.com/sporring/ChunkProcessing/issues/3)
+and [replay details](../spec/operations/equalization-noise.md#prepared-dense-replay-issue-3).
+
+Before removing the F# routes, verify repeated enumeration after cancellation,
+last partial slices, sampled rank wrap, signed endpoints, oversized rentals,
+balanced releases and both deployed and missing-library behavior. Compare
+end-to-end throughput on real host workloads, particularly singleton spans.
+
+## FFT integration
+
+The StackProcessing trial at `2786511c` with local edits keeps FFTW as
+the default. It can select ChunkProcessing for Z alone or for both XY
+and Z. Match the plan to the **stored spectrum**.
+
+| StackProcessing route | XY plan | Complex samples per row | Z columns per plane |
+|---|---|---:|---:|
+| Full `fft` and `invFft` | `FftPlan.ComplexXY(H, W)` | W | H × W |
+| Packed `fftRealXY` and its inverse | `FftPlan.RealXY(H, W)` | K = floor(W/2) + 1 | H × K |
+
+1. Keep the original spatial width and packing metadata. For full `fft`
+   with real input, put the samples and zero imaginary parts directly
+   into the final complex plane. Each complex value is two adjacent
+   Float32 values, real first. For packed output use `ForwardInto` on
+   the real input and final packed plane.
+2. Reuse `FftPlan.ComplexZ(D)` over the complete logical depth. For
+   independent planes use consecutive local Z indices, active byte
+   lengths and a descriptor buffer sized by `Native.PlaneWorkspaceBytes`.
+   Give each worker its own scratch. For out-of-core work the host can
+   supply a dense tile of complete columns across storage chunk boundaries.
+   A shorter plan is correct only for a separate, shorter transform.
+3. Run inverse Z before inverse XY. The plans include normalization.
+   Reserve in-place and consuming calls for exclusive buffers. Keep
+   the scratch, pooled planes and plan alive through each call. Dispose
+   plans after the last worker finishes.
+
+See the [API examples](API.md#fourier-transforms), [workspace contract](../spec/operations/fft-plans.md),
+[NumPy exchange with pooled chunks](../reference/README.md#fft-layout-exchange)
+and [kernel benchmarks](../benchmarks/fft/README.md). Verify the host's
+complete spectra, short final windows, shared inputs, pool balance and
+peak memory with real I/O before switching defaults.
+
 ## Hessian, LoG and DoG
 
 The request at StackProcessing `32760545` has an opt-in Float32

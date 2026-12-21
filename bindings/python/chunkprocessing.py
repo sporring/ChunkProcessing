@@ -6,9 +6,10 @@ across the binding. Labeling returns a count and float_bounds returns scalars.
 Image kernels return their destinations.
 
 Use native-endian, aligned, C-contiguous NumPy arrays. Spatial shapes
-are (height, width) or (depth, height, width). The numeric dtypes are
+are (height, width) or (depth, height, width). The real image dtypes are
 uint8, int8, uint16, int16, uint32, int32, float32 and float64. Masks
-use bool. Plan scratch sizes count elements unless marked as bytes.
+use bool. FFT plans use complex64 for spectra and complex input.
+Plan scratch sizes count elements unless marked as bytes.
 
 Set CHUNKPROCESSING_LIB to the matching shared library before the first
 call. Missing builds raise RuntimeError. Invalid parameters, incompatible
@@ -51,6 +52,9 @@ __all__ = [
     "sample_into",
     "shear_plan",
     "sobel_magnitude_into",
+    "symmetric_eigensystem3_into",
+    "symmetric_eigenvalues3_into",
+    "symmetric_eigenvector3_into",
     "tensor_plan",
     "threshold_into",
     "threshold_u16_into",
@@ -1041,3 +1045,45 @@ def fft_plan(shape, *, real=True):
     True
     """
     return _native.fft_plan(_library(), shape, real=real)
+
+
+def symmetric_eigenvalues3_into(a, out):
+    """Write three descending algebraic eigenvalues for each symmetric matrix.
+
+    Use the same input convention as symmetric_eigensystem3_into. Supply
+    three exclusive Float32 ZYX outputs. Return out. Nonfinite inputs
+    yield NaNs for the affected voxel.
+    """
+    return _native.symmetric_eigenvalues3_into(_library(), a, out)
+
+
+def symmetric_eigenvector3_into(a, index, out):
+    """Write the selected unit XYZ direction and return out.
+
+    Use the same inputs as symmetric_eigensystem3_into. Index 0 selects
+    the largest eigenvalue, 1 the middle and 2 the smallest. Supply three
+    exclusive Float32 ZYX outputs. Nonfinite matrices yield NaNs.
+    """
+    return _native.symmetric_eigenvector3_into(_library(), a, index, out)
+
+
+def symmetric_eigensystem3_into(a, out):
+    """Solve independent real symmetric matrices using Float64 arithmetic.
+
+    Parameters
+    ----------
+    a : sequence of arrays or ndarray
+        Six dense Float32 ZYX arrays in XX, XY, XZ, YY, YZ, ZZ order, or
+        one (6, D, H, W) array. The Hessian binding uses reversed order.
+    out : sequence of arrays or ndarray
+        Twelve disjoint writable Float32 components. Three descending
+        algebraic eigenvalues followed by their three unit XYZ vectors.
+        The largest absolute vector component is positive, with XYZ ties.
+
+    Returns
+    -------
+    out
+        Caller storage. Nonfinite inputs yield NaNs at that sample.
+        Compare repeated eigenspaces by their projection matrices.
+    """
+    return _native.symmetric_eigensystem3_into(_library(), a, out)

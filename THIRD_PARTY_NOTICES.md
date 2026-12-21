@@ -240,3 +240,12 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
+
+# Batched matrix and histogram benchmark
+
+The [opt-in runner](benchmarks/batched/run.py) reads the numerical loops
+from StackProcessing [StackChunk.fs](https://github.com/sporring/stackProcessing/blob/2786511c/src/StackProcessing.Core/StackChunk.fs#L1064-L1397)
+and [ChunkReplay.fs](https://github.com/sporring/stackProcessing/blob/2786511c/src/Chunk/ChunkReplay.fs#L13-L32)
+under [MPL-2.0](LICENSE). It adapts them to preallocated spans in the
+temporary benchmark project. A second comparator changes the sort parameter
+types. Neither baseline is linked into the distributed library.

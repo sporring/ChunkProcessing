@@ -24,6 +24,24 @@ public static unsafe partial class Native
     }
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_equalize_prepared_dense_u8(
+        byte* src, ulong srcLength, ulong* prefix, ulong prefixLength, ulong* rank, ulong rankLength,
+        byte* dst, ulong dstLength);
+    /// <summary>Replay a prefix from PrepareEqualization. Keep it immutable. Only visited bins are checked. Discard output and ranks after failure.</summary>
+    public static void EqualizePreparedDenseInto(
+        ReadOnlySpan<byte> src, ReadOnlySpan<ulong> prefix, Span<ulong> rank, Span<byte> dst)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        fixed (byte* psrc = src)
+        fixed (ulong* pprefix = prefix)
+        fixed (ulong* prank = rank)
+        fixed (byte* pdst = dst)
+            Check(cp_v1_equalize_prepared_dense_u8(
+                psrc, (ulong)src.Length, pprefix, (ulong)prefix.Length, prank, (ulong)rank.Length, pdst,
+                (ulong)dst.Length));
+    }
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     private static extern int cp_v1_equalize_dense_u8(
         byte* src, ulong srcLength, ulong* counts, ulong countsLength, ulong* prefix,
         ulong prefixLength, ulong* rank, ulong rankLength, byte* dst, ulong dstLength);
@@ -131,6 +149,24 @@ public static unsafe partial class Native
         fixed (byte* pdst = dst)
             Check(cp_v1_salt_and_pepper_u8(
                 psrc, (ulong)src.Length, probability, pepper, salt, seed, firstSample, pdst,
+                (ulong)dst.Length));
+    }
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_equalize_prepared_dense_i8(
+        sbyte* src, ulong srcLength, ulong* prefix, ulong prefixLength, ulong* rank,
+        ulong rankLength, sbyte* dst, ulong dstLength);
+    /// <summary>Replay a prefix from PrepareEqualization. Keep it immutable. Only visited bins are checked. Discard output and ranks after failure.</summary>
+    public static void EqualizePreparedDenseInto(
+        ReadOnlySpan<sbyte> src, ReadOnlySpan<ulong> prefix, Span<ulong> rank, Span<sbyte> dst)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        fixed (sbyte* psrc = src)
+        fixed (ulong* pprefix = prefix)
+        fixed (ulong* prank = rank)
+        fixed (sbyte* pdst = dst)
+            Check(cp_v1_equalize_prepared_dense_i8(
+                psrc, (ulong)src.Length, pprefix, (ulong)prefix.Length, prank, (ulong)rank.Length, pdst,
                 (ulong)dst.Length));
     }
 
@@ -247,6 +283,24 @@ public static unsafe partial class Native
     }
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_equalize_prepared_dense_u16(
+        ushort* src, ulong srcLength, ulong* prefix, ulong prefixLength, ulong* rank,
+        ulong rankLength, ushort* dst, ulong dstLength);
+    /// <summary>Replay a prefix from PrepareEqualization. Keep it immutable. Only visited bins are checked. Discard output and ranks after failure.</summary>
+    public static void EqualizePreparedDenseInto(
+        ReadOnlySpan<ushort> src, ReadOnlySpan<ulong> prefix, Span<ulong> rank, Span<ushort> dst)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        fixed (ushort* psrc = src)
+        fixed (ulong* pprefix = prefix)
+        fixed (ulong* prank = rank)
+        fixed (ushort* pdst = dst)
+            Check(cp_v1_equalize_prepared_dense_u16(
+                psrc, (ulong)src.Length, pprefix, (ulong)prefix.Length, prank, (ulong)rank.Length, pdst,
+                (ulong)dst.Length));
+    }
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     private static extern int cp_v1_equalize_dense_u16(
         ushort* src, ulong srcLength, ulong* counts, ulong countsLength, ulong* prefix,
         ulong prefixLength, ulong* rank, ulong rankLength, ushort* dst, ulong dstLength);
@@ -355,6 +409,24 @@ public static unsafe partial class Native
         fixed (ushort* pdst = dst)
             Check(cp_v1_salt_and_pepper_u16(
                 psrc, (ulong)src.Length, probability, pepper, salt, seed, firstSample, pdst,
+                (ulong)dst.Length));
+    }
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_equalize_prepared_dense_i16(
+        short* src, ulong srcLength, ulong* prefix, ulong prefixLength, ulong* rank,
+        ulong rankLength, short* dst, ulong dstLength);
+    /// <summary>Replay a prefix from PrepareEqualization. Keep it immutable. Only visited bins are checked. Discard output and ranks after failure.</summary>
+    public static void EqualizePreparedDenseInto(
+        ReadOnlySpan<short> src, ReadOnlySpan<ulong> prefix, Span<ulong> rank, Span<short> dst)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        fixed (short* psrc = src)
+        fixed (ulong* pprefix = prefix)
+        fixed (ulong* prank = rank)
+        fixed (short* pdst = dst)
+            Check(cp_v1_equalize_prepared_dense_i16(
+                psrc, (ulong)src.Length, pprefix, (ulong)prefix.Length, prank, (ulong)rank.Length, pdst,
                 (ulong)dst.Length));
     }
 

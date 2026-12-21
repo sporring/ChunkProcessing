@@ -1,5 +1,15 @@
 # Proposed roadmap
 
+The [planar 3×3 eigen and prepared replay handover](STACKPROCESSING_HANDOVER.md#batched-matrices-and-dense-replay)
+is ready for host integration. Validate real streams and target CPUs using
+the [kernel comparison](../benchmarks/batched/README.md) as the starting point.
+
+The [FFT trial](STACKPROCESSING_HANDOVER.md#fft-integration) covers both
+packed real and full complex storage. Compare complete host pipelines
+with FFTW, including peak memory for full-depth Z tiles. The
+[qim3d translation trial](https://github.com/sporring/qim3d/blob/54d080c/docs/CHUNKPROCESSING_FFT.md)
+uses a resident real plan for phase correlation.
+
 The [inventory](INVENTORY.md) maps current operations. The [review](REVIEW.md) records the initial assessment. Each phase should leave a usable CPU path and allow either client to keep its existing implementation.
 
 See the [current StackProcessing binding review](BINDING_REVIEW.md) for priorities after the host retired its computational C++ exports. The initial checkpoint below predates that migration.

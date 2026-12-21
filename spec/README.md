@@ -10,6 +10,8 @@ A specification defines what to preserve. A reference driver records what a part
 
 | Operation | Scope | Upstream evidence | Implementation | Next check |
 |---|---|---|---|---|
+| [Batched eigenproblems](operations/batched-eigen.md) | Six independent Float32 components | Float64 LAPACK | Rust, Python and .NET | [Host comparison](../benchmarks/batched/README.md) |
+| [Prepared dense replay](operations/equalization-noise.md#prepared-dense-replay-issue-3) | UInt8, Int8, UInt16, Int16 | Checked replay and F# shortcut | Rust and .NET | [Ordered replay timings](../benchmarks/batched/README.md) |
 | [FFT plans](operations/fft-plans.md) | Float32 and Complex64 XYZ, separate XY and Z | Direct Float64 DFT | Rust, Python and .NET | [Measure host pipelines](../benchmarks/fft/README.md) |
 | [Array revision 2](operations/array-round-two.md) | Mixed-output filters, per-axis extrema, wide Sobel and YX measurements | qim3d d2d9cc0 | [Independent checks including integer splines](../bindings/python/test_array_round_two.py) | [Release measurements and consumer handover](../benchmarks/ARRAY_ROUND_TWO.md) |
 | [Wide integer morphology](operations/wide-morphology.md) | Six non-flat operations on YX and ZYX | [Independent Python integer calculations](../bindings/python/test_wide_morphology.py) | Explicit wide arithmetic | Consumer adoption and [measurements](../benchmarks/WIDE_MORPHOLOGY.md) on target hosts |

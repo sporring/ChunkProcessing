@@ -1,5 +1,17 @@
 # Local .NET and Python checks
 
+See the [API guide](../docs/API.md) for all operations. For the latest
+bindings, use the same release library for the following checks.
+
+| Operation | Python | .NET |
+|---|---|---|
+| [Real and complex FFT plans](../docs/API.md#fourier-transforms) | [Whole volumes](python/test_fft.py) | [XYZ, XY and Z](dotnet/fft.fsx) |
+| [Symmetric 3×3 eigensystems](../docs/API.md#batched-symmetric-matrices) | [Component arrays](python/test_eigen.py) | [Independent spans](dotnet/batched.fsx) |
+| [Prepared dense equalization](../docs/API.md#prepared-histogram-equalization) | Ordered replay is a Rust and .NET operation | [State across slices](dotnet/batched.fsx) |
+
+The optional [FFT layout exchange](../reference/README.md#fft-layout-exchange)
+also checks packed and full complex data between NumPy and F# pooled chunks.
+
 Both probes load the same Rust **release** library through the [private C header](../crates/chunkprocessing-ffi/include/chunkprocessing.h). The [contract](../spec/bindings.md) covers UInt16 threshold, [UInt16 neighborhood maximum](../spec/windows.md#maximum-binding-subset) and [typed fixed and axis convolution](../spec/numerics.md). The portable Rust crate still forbids unsafe code. Pointer handling is isolated in the separate FFI crate and thin adapters.
 
 The [C# wrapper](dotnet/Native.cs) takes typed spans for threshold, weights and output. For maximum and convolution the caller supplies an ordered span of plane records backed by byte arrays with active byte lengths. The wrapper pins each array, builds descriptors on the stack or in caller workspace, invokes Rust once and releases the pins in a finally block. The F# caller keeps responsibility for pool references, metadata and cancellation between calls.
@@ -70,7 +82,15 @@ See the [plane and slab contract](../spec/operations/stack-planes.md), [F# calls
 
 ## Ordered replay and noise
 
-The [replay methods](dotnet/Replay.g.cs) use flat spans. Prepare once, then call EqualizeDenseInto, EqualizeKeysInto or EqualizeBinsInto for each consecutive part of the second sweep. Keep counts, original coordinates and prefixes immutable. Give each enumeration fresh ranks. The host can issue AddNormalInto, AddPoissonInto and SaltAndPepperInto in any order with matching absolute sample positions. See the [contract](../spec/operations/equalization-noise.md), [F# tests](dotnet/replay.fsx) and [measurements](../benchmarks/REPLAY.md).
+The [replay methods](dotnet/Replay.g.cs) use flat spans. Prepare once and
+give each enumeration fresh ranks. For a dense 8-bit or 16-bit model call
+`EqualizePreparedDenseInto` in order with the immutable prefix and advancing
+ranks. Only the [fully checked dense, key and bin routes](dotnet/replay.fsx)
+need the original counts during replay. See the [contract](../spec/operations/equalization-noise.md)
+and [checked versus prepared timings](../benchmarks/batched/README.md#prepared-dense-replay).
+
+The host can issue AddNormalInto, AddPoissonInto and SaltAndPepperInto in
+any order with matching absolute sample positions. See the [noise measurements](../benchmarks/REPLAY.md).
 
 ## Typed dense arrays
 
@@ -149,11 +169,12 @@ dotnet fsi --lib:"$host" --exec reference/stackprocessing/check.fsx
 cp "$CHUNKPROCESSING_LIB" "$managed/"
 dotnet fsi --reference:"$managed/ChunkProcessing.dll" --exec bindings/dotnet/spatial.fsx
 dotnet fsi --reference:"$managed/ChunkProcessing.dll" --exec bindings/dotnet/logic.fsx
-for script in fft outer_product keypoints axis pointwise reductions typed replay median gaussian scalar planes kernels; do
+for script in batched fft outer_product keypoints axis pointwise reductions typed replay median gaussian scalar planes kernels; do
   dotnet fsi --reference:"$managed/ChunkProcessing.dll" --exec "bindings/dotnet/$script.fsx" || exit 1
 done
 dotnet fsi --lib:../stackProcessing/src/Chunk --reference:"$managed/ChunkProcessing.dll" --exec bindings/dotnet/stream.fsx
 python -B bindings/python/test_native.py -v
+python -B bindings/python/test_eigen.py
 python -B bindings/python/test_fft.py -v
 python -B bindings/python/test_array_filters.py -v
 python -B bindings/python/test_analysis.py -v

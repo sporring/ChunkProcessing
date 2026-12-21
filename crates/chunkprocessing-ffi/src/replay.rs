@@ -69,20 +69,66 @@ macro_rules! equalize {
         ) -> i32 {
             status(|| {
                 let (nr, len) = (size(nr)?, size(len)?);
+                if size(n)? != len { return Err(INVALID); }
+                // Only dense replay permits empty pixel spans.
+                $(if len == 0 || $keys.is_null() { return Err(INVALID); })?
                 let a = range(rank, nr)?;
-                let b = range(dst, len)?;
+                let b = if len == 0 { 0..0 } else { range(dst, len)? };
                 separate(&a, &b)?;
                 // SAFETY: inputs check both ranges before forming mutable slices.
                 unsafe {
-                    let x = input(src, n, &a, &b)?;
+                    let x = if len == 0 { &[][..] } else { input(src, n, &a, &b)? };
                     $(let $keys = input($keys, nkeys, &a, &b)?;)?
                     let counts = input(counts, nc, &a, &b)?;
                     let prefix = input(prefix, np, &a, &b)?;
                     equalization::$op(
                         x, $($keys,)? counts, prefix,
                         slice::from_raw_parts_mut(rank, nr),
-                        slice::from_raw_parts_mut(dst, len),
+                        if len == 0 { &mut [] } else { slice::from_raw_parts_mut(dst, len) },
                     ).map_err(failure)
+                }
+            })
+        }
+    };
+}
+
+macro_rules! prepared_dense {
+    ($name:ident,$t:ty) => {
+        #[no_mangle]
+        unsafe extern "C" fn $name(
+            src: *const $t,
+            n: u64,
+            prefix: *const u64,
+            np: u64,
+            rank: *mut u64,
+            nr: u64,
+            dst: *mut $t,
+            len: u64,
+        ) -> i32 {
+            status(|| {
+                if n != len {
+                    return Err(INVALID);
+                }
+                let (len, nr) = (size(len)?, size(nr)?);
+                let a = range(rank, nr)?;
+                let b = if len == 0 { 0..0 } else { range(dst, len)? };
+                separate(&a, &b)?;
+                // SAFETY: caller supplies live storage. Validate readable and
+                // writable ranges before taking exclusive state and output.
+                unsafe {
+                    let p = input(prefix, np, &a, &b)?;
+                    let x = if len == 0 {
+                        &[][..]
+                    } else {
+                        input(src, n, &a, &b)?
+                    };
+                    let r = slice::from_raw_parts_mut(rank, nr);
+                    let y = if len == 0 {
+                        &mut []
+                    } else {
+                        slice::from_raw_parts_mut(dst, len)
+                    };
+                    equalization::equalize_prepared_dense_into(x, p, r, y).map_err(failure)
                 }
             })
         }

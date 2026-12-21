@@ -200,6 +200,11 @@ def replay_spans(header, managed):
         if t in ("u64", "mask"):
             continue
         src, dst = ("read", t, "src"), ("write", t, "dst")
+        if t in ("u8", "i8", "u16", "i16"):
+            name = f"cp_v1_equalize_prepared_dense_{t}"
+            rust.append(f"prepared_dense!({name}, {t});")
+            declare(t, "prepared_dense", name, "EqualizePreparedDenseInto",
+                    [src, *state[1:], dst], header, managed)
         for model, extra in [
             ("dense", []), ("keys", [("read", t, "keys")]),
             ("bins", [("read", "f64", "leftEdges")]),
@@ -323,6 +328,7 @@ SUMMARIES = {
     "CastInto": "Convert a span with saturated integer destinations and nearest-even rounding of fractional samples.",
     "PrepareEqualization": "Build counts.Length + 1 cumulative entries and reset one replay rank per bin.",
     "EqualizeDenseInto": "Replay a dense histogram in sample order. Reuse prefix and advancing rank across spans.",
+    "EqualizePreparedDenseInto": "Replay a prefix from PrepareEqualization. Keep it immutable. Only visited bins are checked. Discard output and ranks after failure.",
     "EqualizeKeysInto": "Equalize using sorted sparse keys with interpolation. Preserve rank across ordered spans.",
     "EqualizeBinsInto": "Replay a left-edge histogram with caller-owned prefix and running ranks.",
     "AddNormalInto": "Add Gaussian noise. Supply the global firstSample index to preserve the stream across partitions.",

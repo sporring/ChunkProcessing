@@ -1,5 +1,9 @@
 # CPU and streaming benchmarks
 
+[Batched eigensystems and prepared equalization](batched/README.md)
+compare the current host arithmetic with the matched .NET bindings and
+include an independent LAPACK validation step.
+
 [FFT plans](fft/README.md) compare dense and split passes, with a separate
 large-volume memory check and an opt-in FFTW reference.
 
@@ -35,7 +39,7 @@ The [median comparison](MEDIAN.md) includes a Rust-only dense and slab benchmark
 
 ## TIFF and Zarr
 
-The [storage results](STORAGE.md) compare full-block reads, writes and streaming copies with the [optional storage harness](storage/README.md). Its isolated Cargo workspace includes format libraries. The [Zarr.NET error report](../docs/ZARRNET_BLOSC_REPORT.md) reproduces the excluded Blosc cases.
+The [storage results](STORAGE.md) compare full-block reads, writes and streaming copies with the [optional storage harness](storage/README.md). Its isolated Cargo workspace includes format libraries. The [archived Zarr.NET error report](https://github.com/sporring/ChunkProcessing/blob/75ed471/docs/ZARRNET_BLOSC_REPORT.md) describes the Blosc cases excluded from those measurements.
 
 ## Run Rust only
 

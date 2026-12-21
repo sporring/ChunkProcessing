@@ -12,6 +12,8 @@ Follow the [qim3d dtype policy](scalar-types.md#qim3d-dtype-policy). For a valid
 
 | Python function | Contract |
 |---|---|
+| [`fft_plan(shape, *, real=True)`](operations/fft-plans.md) | Supply the original ZYX shape. Real transforms use Float32 and packed complex64 with X width W // 2 + 1. Complex transforms use full complex64 arrays. Use the plan as a context manager. |
+| [`symmetric_eigenvalues3_into(a, out)`, `symmetric_eigenvector3_into(a, index, out)`, `symmetric_eigensystem3_into(a, out)`](operations/batched-eigen.md) | Six Float32 ZYX arrays in XX, XY, XZ, YY, YZ, ZZ order. Pass separate arrays or a leading component axis. Supply 3, 3 or 12 output arrays respectively. Index 0 selects the largest algebraic eigenvalue. |
 | `threshold_into(src, level, out)` | Strict greater-than, ranks 1–4 including empty, level in the input type, direct canonical bytes into NumPy bool. |
 | `maximum_into(src, out)`, `minimum_into(src, out)` | 3D, centered side three, reflected edges, no scratch. |
 | `median_into(src, radius, out, *, mode="zero", scratch=None)` | 3D. [Median](operations/median.md) with zero exterior by default. Pass `mode="reflect"` for the previous behavior. The private qim3d adapter keeps its reflection default. Use odd sizes with feasible UInt32 radius. One flat typed scratch of (2r+1)^k elements, allocated if omitted. Floating total order is specific to ChunkProcessing. |
@@ -21,7 +23,14 @@ Follow the [qim3d dtype policy](scalar-types.md#qim3d-dtype-policy). For a valid
 
 Images are native-endian, aligned, C-order plain ndarrays without dtype metadata or negative strides. Nonempty ZYX unless stated otherwise. Allow read-only sources. Return the exact supplied writable disjoint output of the same shape and dtype unless stated otherwise. Check scratch including its unused tail for overlap. Reject unsupported arrays and arguments with ValueError before writes. Do not copy, coerce or assemble arrays. Failures after starting execution propagate and invalidate output. Host dispatch, warnings, tiny-sigma conventions, classes and fallback stay in qim3d.
 
-The [C header](../crates/chunkprocessing-ffi/include/chunkprocessing.h) uses checked element counts. New full-volume calls take depth, height, width, source pointer and length. Extrema append destination and length. Resize appends output dimensions and interpolation (0 nearest, 1 linear). Correlation appends kernel dimensions, weights and length. Median appends radius and boundary (0 zero, 1 reflect). Gaussian appends three doubles and optional three UInt64 radii by pointer. Each ends with destination and length, followed for median and Gaussian by typed scratch and length. Empty Gaussian scratch uses null and zero.
+FFT plans own native tables only. Use `forward_into` and `inverse_into` to
+preserve the input. Real `inverse_consume` overwrites the packed spectrum,
+saving one packed volume of scratch. Complex plans also offer
+`forward_in_place` and `inverse_in_place`. Give each concurrent call
+its own flat Float32 scratch from `plan.workspace_len(inverse, consume=...)`
+or omit scratch for automatic allocation. See the [examples](../docs/API.md#fourier-transforms).
+
+The [C header](../crates/chunkprocessing-ffi/include/chunkprocessing.h) uses checked element counts. The following full-volume filters take depth, height, width, source pointer and length. Extrema append destination and length. Resize appends output dimensions and interpolation (0 nearest, 1 linear). Correlation appends kernel dimensions, weights and length. Median appends radius and boundary (0 zero, 1 reflect). Gaussian appends three doubles and optional three UInt64 radii by pointer. Each ends with destination and length, followed for median and Gaussian by typed scratch and length. Empty Gaussian scratch uses null and zero.
 
 See [whole-array filters](operations/array-filters.md) for YX and ZYX
 neighborhood plans, grayscale morphology, additional Gaussian modes

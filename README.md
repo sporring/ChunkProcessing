@@ -54,9 +54,9 @@ which entry points support streaming.
 
 - [Filters and morphology](docs/API.md#filters-and-morphology) include extrema, median, convolution, Gaussian smoothing and derivatives.
 - [Geometry and objects](docs/API.md#geometry-and-objects) include resampling, labeling, bounding boxes and distance transforms.
-- [Measurements and features](docs/API.md#measurements-and-features) include statistics, histograms, structure tensors and keypoint responses.
-- [Intensity, masks and components](docs/API.md#intensity-masks-and-components) include thresholding, equalization, noise and vector operations.
-- [Fourier transforms](docs/API.md#fourier-transforms) support real and complex volumes, separate XY and Z passes and in-place Z across independent planes.
+- [Measurements and features](docs/API.md#measurements-and-features) include statistics, histograms, structure tensors and keypoint responses. For [symmetric 3×3 matrices](docs/API.md#batched-symmetric-matrices), request eigenvalues, one direction or the full eigensystem.
+- [Intensity, masks and components](docs/API.md#intensity-masks-and-components) include thresholding, noise and vector operations. Rust and .NET can [prepare a dense histogram once](docs/API.md#prepared-histogram-equalization) and equalize successive spans in order.
+- [Fourier transforms](docs/API.md#fourier-transforms) support real and complex volumes in all three languages. Rust and .NET also support separate XY and Z passes, with in-place Z across independently allocated planes.
 
 ## Release status
 

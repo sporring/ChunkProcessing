@@ -14,6 +14,13 @@
 //!   [Gaussian::workspace_len] or [filters::median_scratch_len_for] before
 //!   renting scratch. Both return element counts.
 //! - [array_filters] and [sampling] provide dense array operations.
+//! - For symmetric matrices, choose [tensor::symmetric_eigenvalues3_into],
+//!   [tensor::symmetric_eigenvector3_into] or [tensor::symmetric_eigensystem3_into]
+//!   according to the outputs you need.
+//! - For ordered replay, call [equalization::prepare_equalization] once and
+//!   reuse the prefix with [equalization::equalize_prepared_dense_into].
+//! - Enable the `fft` feature for reusable `fft::Plan` transforms over a
+//!   whole volume or separate XY and Z passes over borrowed storage.
 //! - [objects], [spectra] and [tensor] include algorithms with larger working
 //!   sets. Review the individual operation before splitting the input.
 //!

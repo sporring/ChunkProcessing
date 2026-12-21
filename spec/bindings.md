@@ -2,6 +2,12 @@
 
 P/Invoke and a ctypes adapter exercise a private, versioned [C interface](../crates/chunkprocessing-ffi/include/chunkprocessing.h) in the same release binary on 64-bit hosts. Only .NET currently exercises the binary line and component calls. Installed packages and production client dispatch remain separate work.
 
+[Symmetric 3×3 eigenproblems](operations/batched-eigen.md) accept independent
+component spans in Rust and .NET or full ZYX planes in Python.
+[Prepared dense equalization](operations/equalization-noise.md#prepared-dense-replay-issue-3)
+retains its ordered prefix and ranks in the calling application. Both families
+operate synchronously with fixed internal storage.
+
 [FFT plans](operations/fft-plans.md) add disposable native tables. The plan
 retains no buffer addresses. Python exposes dense XYZ. .NET also exposes XY
 and in-place Z over dense tiles or exclusive consecutive slabs. Both bindings

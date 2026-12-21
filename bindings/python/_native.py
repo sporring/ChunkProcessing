@@ -120,6 +120,9 @@ def _load(path):
             ]
             signatures["correlate_volume_" + kind] = image + image + dst
             signatures["gaussian_volume_" + kind] = image + [p, p] + dst + dst
+    signatures["symmetric_eigenvalues3_f32"] = [p, p, u]
+    signatures["symmetric_eigenvector3_f32"] = [p, p, u, c.c_int32]
+    signatures["symmetric_eigensystem3_f32"] = [p, p, u]
     signatures["fft_plan"] = [flag, u, u, u, p, p]
     signatures["fft_execute"] = [p, flag, p, u, p, u, p, u]
     signatures["fft_free"] = [p]
@@ -1545,3 +1548,34 @@ class _FftPlan:
 def fft_plan(lib, shape, *, real=True):
     """Plan a real or complex transform over a complete ZYX array."""
     return _FftPlan(lib, shape, real)
+
+
+def _symmetric(lib, op, a, out, count, *args):
+    if type(a) is np.ndarray and a.ndim == 4:
+        a = tuple(a)
+    if type(a) not in (tuple, list) or len(a) != 6 or not _volume(a[0], np.float32):
+        raise ValueError("Expected six Float32 ZYX components")
+    # Keep strong references to individual arrays through the GIL-free call.
+    parts = tuple(a)
+    shape = parts[0].shape
+    if any(not _dense(v, np.float32) or v.shape != shape for v in parts):
+        raise ValueError("Expected matching Float32 ZYX components")
+    dst = _components(out, (count,), shape, np.float32)
+    inputs = (c.c_void_p * 6)(*(v.ctypes.data for v in parts))
+    outputs = (c.c_void_p * count)(*(v.ctypes.data for v in dst))
+    _check(getattr(lib, "cp_v1_symmetric_" + op + "3_f32")(inputs, outputs, parts[0].size, *args))
+    return out
+
+
+def symmetric_eigenvalues3_into(lib, a, out):
+    return _symmetric(lib, "eigenvalues", a, out, 3)
+
+
+def symmetric_eigenvector3_into(lib, a, index, out):
+    if isinstance(index, bool) or not isinstance(index, (int, np.integer)) or not 0 <= index < 3:
+        raise ValueError("Expected eigenvector index 0, 1 or 2")
+    return _symmetric(lib, "eigenvector", a, out, 3, int(index))
+
+
+def symmetric_eigensystem3_into(lib, a, out):
+    return _symmetric(lib, "eigensystem", a, out, 12)

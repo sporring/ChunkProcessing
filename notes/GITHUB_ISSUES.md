@@ -30,6 +30,13 @@ See [original timings and method](https://github.com/sporring/ChunkProcessing/bl
 
 ## [Avoid full histogram validation on every short 16-bit equalization span](https://github.com/sporring/ChunkProcessing/issues/3)
 
+**Implemented locally.** [Prepared replay](../spec/operations/equalization-noise.md#prepared-dense-replay-issue-3)
+checks each accessed bin after one full preparation. [Regression tests](../crates/chunkprocessing/tests/prepared.rs)
+compare output and rank state across splits. The [same-run M1 comparison](../benchmarks/batched/README.md)
+measured 0.42 µs prepared versus 29.60 µs fully checked per 257-sample
+UInt16 span. [Removing the F# shortcut](../docs/STACKPROCESSING_HANDOVER.md#replace-shortdense16-in-chunkreplayfs)
+is a separate host change. Original report follows.
+
 ```markdown
 A 257-sample UInt16 replay took 36.95 µs via Rust versus 0.90 µs in the earlier managed implementation. Rechecking all 65,536 bins dominates short spans. StackProcessing retains a small-span path for explicit dense Int16 and UInt16 models.
 
@@ -105,4 +112,4 @@ See [scalar coverage](https://github.com/sporring/ChunkProcessing/blob/5ea1ad3/s
 - Before publishing, verify matching native assets in installed PyPI wheels and NuGet packages on clean Windows, Linux and macOS hosts. Repeat the [CPU-sensitive measurements](../docs/CPU.md) beyond Apple M1.
 - StackProcessing also mentions complex component bindings, local component labeling and face equivalences. Keep streaming state and scheduling in the host.
 - Consider batching 1, 2, 4 and 8 convolution outputs only if profiling shows call overhead matters. Account for extra retained planes and partial tails.
-- FFT integration has its own [evaluation notes](fft-comparison.md) and is now active.
+- The [FFT plans](../docs/API.md#fourier-transforms) and [batched eigensystems](../docs/API.md#batched-symmetric-matrices) are separate features outside issues 1–8.

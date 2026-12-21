@@ -2,7 +2,9 @@
 
 Start with the [same maximum filter in three languages](#maximum-in-three-languages)
 or jump to [filters](#filters-and-morphology), [geometry](#geometry-and-objects),
-[measurements](#measurements-and-features), [Fourier transforms](#fourier-transforms) or [pointwise operations](#intensity-masks-and-components).
+[measurements](#measurements-and-features), [eigensystems](#batched-symmetric-matrices),
+[Fourier transforms](#fourier-transforms), [equalization](#prepared-histogram-equalization)
+or [pointwise operations](#intensity-masks-and-components).
 Each row describes a computation once. Names in the language columns are
 entry points. A dash means there is no corresponding public call in that
 binding. A shared row does not imply identical defaults or interchangeable
@@ -322,6 +324,7 @@ assert n == 1 and tuple(stops[0]) == (3, 3)
 | [Statistics, projections and covariance](../spec/operations/typed-spans.md) | `reductions::Statistics`, `accumulate_projection`, `Moments3` | — | `StatisticsOf`, `Merge`, `AccumulateProjection`, `UpdateCovariance3`, `Covariance3Into` |
 | [Histogram counts](../spec/operations/typed-spans.md) | `reductions::histogram_into`, `accumulate_histogram_into`, `accumulate_binned_into`, `merge_counts` | — | `HistogramInto`, `AccumulateHistogramInto`, `AccumulateBinnedInto`, `MergeCounts` |
 | [Gradients and Hessians](../spec/operations/array-analysis.md) | `array_filters::Analysis`, `filters` plane stencils | `gradient_into`, `hessian_into` | `GradientPlaneInto`, `HessianPlaneInto`, `LaplacianPlaneInto` |
+| [Symmetric 3×3 matrices](../spec/operations/batched-eigen.md) | `tensor::symmetric_eigenvalues3_into`, `symmetric_eigenvector3_into`, `symmetric_eigensystem3_into` | Same three function names | `SymmetricEigenvalues3Into`, `SymmetricEigenvector3Into`, `SymmetricEigensystem3Into` |
 | [Structure tensor](../spec/operations/keypoints.md) | `tensor::TensorPlan`, `array_filters::Analysis` | `tensor_plan` | `PlanTensorKeypoints`, `OuterProduct3Into` and axis passes |
 | [Interest points](../spec/operations/keypoints.md#hessian-log-and-dog) | `keypoints` | — | `PlanKeypointGaussian`, `TensorResponse3Into`, `HessianResponse3Into`, `StrictMaximaPlaneInto`, `StrictScaleExtremaPlaneInto` |
 
@@ -330,6 +333,34 @@ The .NET plane stencils take already smoothed planes in Z order and
 write X, Y, Z or XX, XY, XZ, YY, YZ, ZZ. Keep the input planes alive
 across output groups. [Detector example](../benchmarks/keypoints/README.md).
 
+### Batched symmetric matrices
+
+Give the eigensolver six Float32 arrays in XX, XY, XZ, YY, YZ, ZZ order.
+Eigenvalues descend algebraically. For Python Hessian outputs in the reverse
+order, pass `tuple(reversed(hessian))` as the input. This reorders references.
+Use three disjoint outputs for values or one direction. The full call
+writes twelve components in order, three values followed by three XYZ
+vectors. No scratch or interleaving is required.
+
+For example, the smallest eigenvalue of diag(−4, 2, 1) is −4 and its
+direction is X. Here the leading output axis indexes components.
+
+```python
+import numpy as np
+import chunkprocessing as cp
+
+a = np.zeros((6, 2, 3, 5), np.float32)
+a[0], a[3], a[5] = -4, 2, 1
+xyz = np.empty((3, 2, 3, 5), np.float32)
+cp.symmetric_eigenvector3_into(a, 2, xyz)
+assert np.all(xyz[0] == 1) and np.all(xyz[1:] == 0)
+```
+
+Arithmetic uses Float64 internally. Nonfinite input produces NaNs only at
+that voxel. The largest absolute vector component is positive, with ties
+resolved X, Y, Z. For repeated roots compare the subspace spanned by the
+corresponding vectors. See the [numerical policy](../spec/operations/batched-eigen.md#numerical-policy).
+
 ## Intensity, masks and components
 
 | Computation | Rust | Python | .NET |
@@ -337,7 +368,7 @@ across output groups. [Detector example](../benchmarks/keypoints/README.md).
 | [Apply a threshold](../spec/operations/threshold.md) | `threshold_into`, `threshold_window_into` | `threshold_into`, `threshold_u16_into` | `ThresholdInto` |
 | [Pointwise operations](../spec/operations/typed-spans.md) | `intensity` | — | `ArithmeticInto`, `CompareInto`, `UnaryInto`, `ShiftScaleInto`, `ClampInto`, `ClampExtendedInto`, `RangeInto`, `CastInto`, `StretchInto` |
 | [Mask logic](../spec/bindings.md) | `intensity::logic_into`, `not_into` | — | `LogicInto`, `NotInto` |
-| [Histogram equalization](../spec/operations/equalization-noise.md) | `equalization` | — | `PrepareEqualization`, `EqualizeDenseInto`, `EqualizeKeysInto`, `EqualizeBinsInto` |
+| [Histogram equalization](../spec/operations/equalization-noise.md) | `equalization` | — | `PrepareEqualization`, `EqualizeDenseInto`, `EqualizePreparedDenseInto`, `EqualizeKeysInto`, `EqualizeBinsInto` |
 | [Reproducible noise](../spec/operations/equalization-noise.md) | `noise` | — | `AddNormalInto`, `AddPoissonInto`, `SaltAndPepperInto` |
 | [RGB and XYZ components](../spec/operations/cpu-extension.md) | `components` | — | `SplitRgbInto`, `JoinRgbInto`, `MapRgbInto`, `MagnitudeInto`, `SquaredMagnitudeInto`, `Project3Into` |
 | [Floating-point eligibility](../spec/operations/qim3d-extensions.md#floating-eligibility) | `sampling::float_bounds_f32`, `float_bounds_f64` | `float_bounds` | — |
@@ -352,6 +383,38 @@ Rust also exposes [registration](../spec/operations/registration.md),
 PCA through `tensor::Pca` and contiguous transforms through
 `spectra::FftPlan`. See the [complete operation index](../spec/README.md)
 for additional Rust-only computations and experimental limits.
+
+### Prepared histogram equalization
+
+For signed or unsigned 8-bit and 16-bit samples, build the dense histogram
+in the first sweep. Prepare it once, then use the same rank array across
+consecutive spans in the second sweep. Split a run of equal samples across
+two calls and each occurrence still gets its own rank.
+
+```csharp
+using System;
+using ChunkProcessing;
+
+var counts = new ulong[65536];
+counts[7] = 2;
+var prefix = new ulong[counts.Length + 1];
+var rank = new ulong[counts.Length];
+Native.PrepareEqualization(counts, prefix, rank);
+ushort[] src = { 7, 7 };
+var dst = new ushort[2];
+Native.EqualizePreparedDenseInto(src.AsSpan(0, 1), prefix, rank, dst.AsSpan(0, 1));
+Native.EqualizePreparedDenseInto(src.AsSpan(1), prefix, rank, dst.AsSpan(1));
+// dst is [16384, 49151]. The rank for 7 has wrapped to zero.
+```
+
+In Rust use `equalization::prepare_equalization` and
+`equalization::equalize_prepared_dense_into` with the same argument order.
+Keep the prefix immutable. Release counts after preparation and start each
+new enumeration with zeroed ranks. Each call checks only the visited bins
+and takes O(samples) time. For a full validation on every span, keep counts
+and use `EqualizeDenseInto`. After a replay error discard the output and
+ranks and restart from a valid model. See [prepared replay](../spec/operations/equalization-noise.md#prepared-dense-replay-issue-3)
+and [short-span timings](../benchmarks/batched/README.md).
 
 ## Fourier transforms
 
@@ -403,6 +466,10 @@ on one writable array. For real data, save memory by giving up the packed
 spectrum after its last use.
 
 ```python
+import numpy as np
+import chunkprocessing as cp
+
+x = np.arange(30, dtype=np.float32).reshape(2, 3, 5)
 with cp.fft_plan(x.shape) as plan:
     d, h, w = x.shape
     f = np.empty((d, h, w // 2 + 1), np.complex64)
@@ -410,7 +477,18 @@ with cp.fft_plan(x.shape) as plan:
                         plan.workspace_len(True, consume=True)), np.float32)
     plan.forward_into(x, f, work)
     restored = plan.inverse_consume(f, np.empty_like(x), work)
+np.testing.assert_allclose(restored, x, atol=1e-5)
 ```
+
+For a reusable spectrum, call `inverse_into` and size the inverse
+workspace with `plan.workspace_len(True)`. Supply a Hermitian-compatible
+spectrum to either real inverse. For a full complex transform, use
+`cp.fft_plan(x.shape, real=False)` on a complex64 volume.
+
+In Rust, `Plan::work_len(inverse)` counts **Complex32** elements.
+`forward_real_into` also needs a row of W Float32 elements. The Rust
+real inverse consumes the packed spectrum. Python and .NET workspace
+lengths count **Float32** elements, including the row when needed.
 
 In .NET a complex sample occupies two adjacent floats, real first.
 For a real XY plane, call `xy.ForwardInto(input, packed, scratch)`
@@ -438,12 +516,15 @@ z.InverseZInPlace(planes, columns, scratch, table);
 ```
 
 Finish with `xy.InverseConsume(packed, output, scratchXY)` for each
-plane. For full complex data use `ComplexXY`, `width * height` columns
+exclusive plane. A real XY plan needs `ForwardScratchLength` for forward,
+`ConsumeScratchLength` for destructive inverse or `InverseScratchLength`
+for preserving inverse. For full complex data use `ComplexXY`, `width * height` columns
 and `ForwardInPlace` or `InverseInPlace`. Size scratch for each plan
 or reuse the largest rental for sequential calls. A Z call requires the
 entire transformed depth. When memory is limited, supply fewer columns
 at a time using a full-depth dense tile. The host owns any temporary
-storage. See [measurements](../benchmarks/fft/README.md).
+storage. See [measurements](../benchmarks/fft/README.md) and the
+[NumPy and F# layout check](../reference/README.md#fft-layout-exchange).
 
 ## Maintaining the reference
 
@@ -455,7 +536,7 @@ for .NET. Keep mathematical conventions in the linked operation
 specifications. Update this guide and the relevant native help together.
 Edit `bindings/generate_scalar.py` for generated .NET overloads.
 
-Run `cargo test --workspace --locked`, `cargo doc --locked --no-deps -p chunkprocessing`,
+Run `cargo test --workspace --locked`, `cargo doc --locked --no-deps -p chunkprocessing --features fft`,
 `python -m doctest bindings/python/chunkprocessing.py` with the Python
 environment above, and `dotnet build bindings/dotnet/ChunkProcessing.csproj -c Release`.
 For distribution verify help from an installed wheel and ship

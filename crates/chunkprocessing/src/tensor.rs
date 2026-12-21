@@ -190,7 +190,7 @@ impl Pca {
         }
         let matrix = scratch.get_mut(..rows.len()).ok_or(ImageError::Workspace)?;
         self.covariance_into(matrix)?;
-        jacobi(matrix, values, rows, |x| x.hypot(1.))
+        jacobi::<true>(matrix, values, rows, |x| x.hypot(1.))
     }
 }
 
@@ -199,7 +199,7 @@ pub fn eigen3(matrix: [f64; 6]) -> Result<([f64; 3], [[f64; 3]; 3])> {
     solve3(matrix, |x| x.hypot(1.))
 }
 
-// CPU numerics: only the new dense tensor path uses this specialization.
+// CPU numerics: the dense tensor and batched 3x3 paths use this specialization.
 // After scaling a 3x3 matrix, |a_ii| <= 3 under orthogonal rotations.
 // The off-diagonal cutoff bounds |tau| below 4e15, and |t| <= 1.
 // Thus neither norm needs the overflow handling of a general hypot.
@@ -213,7 +213,7 @@ fn solve3(
 ) -> Result<([f64; 3], [[f64; 3]; 3])> {
     let mut values = [0.; 3];
     let mut vectors = [[0.; 3]; 3];
-    jacobi(
+    jacobi::<true>(
         &mut [a, b, c, b, d, e, c, e, f],
         &mut values,
         vectors.as_flattened_mut(),
@@ -224,7 +224,7 @@ fn solve3(
 
 // Cyclic symmetric Jacobi rotations. Rotate eigenvector rows in place.
 #[inline]
-fn jacobi(
+fn jacobi<const VECTORS: bool>(
     a: &mut [f64],
     values: &mut [f64],
     rows: &mut [f64],
@@ -240,9 +240,11 @@ fn jacobi(
             *x /= scale;
         }
     }
-    rows.fill(0.);
-    for i in 0..n {
-        rows[i * n + i] = 1.;
+    if VECTORS {
+        rows.fill(0.);
+        for i in 0..n {
+            rows[i * n + i] = 1.;
+        }
     }
     for _ in 0..64 {
         let mut done = true;
@@ -260,7 +262,9 @@ fn jacobi(
                 let rotate = |x, y| (c * x - s * y, s * x + c * y);
                 for k in 0..n {
                     let (p, q) = (i * n + k, j * n + k);
-                    (rows[p], rows[q]) = rotate(rows[p], rows[q]);
+                    if VECTORS {
+                        (rows[p], rows[q]) = rotate(rows[p], rows[q]);
+                    }
                     if k == i || k == j {
                         continue;
                     }
@@ -282,8 +286,10 @@ fn jacobi(
                 for j in i + 1..n {
                     if values[j] > values[i] {
                         values.swap(i, j);
-                        for k in 0..n {
-                            rows.swap(i * n + k, j * n + k);
+                        if VECTORS {
+                            for k in 0..n {
+                                rows.swap(i * n + k, j * n + k);
+                            }
                         }
                     }
                 }
@@ -293,3 +299,8 @@ fn jacobi(
     }
     Err(ImageError::Kernel)
 }
+
+mod batched;
+pub use batched::{
+    symmetric_eigensystem3_into, symmetric_eigenvalues3_into, symmetric_eigenvector3_into,
+};

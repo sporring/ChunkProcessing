@@ -19,6 +19,16 @@ The [flat span operations](operations/typed-spans.md) have separate storage rule
 
 [Equalization and seeded noise](operations/equalization-noise.md) preserve pixel type. Sparse keys use that same type, left edges are Float64, and counts, prefixes, ranks, seeds and offsets are UInt64. Dense replay is restricted to the four 8/16-bit integer domains to bound storage.
 
+[Batched symmetric eigensystems](operations/batched-eigen.md) read and write
+independent Float32 components. Float64 intermediates stay local to each
+matrix. There is no conversion image.
+
+[FFT plans](operations/fft-plans.md) use Float32 real samples and adjacent
+Float32 real and imaginary components for complex samples. Rust
+`fft::Complex32`, NumPy `complex64` and pairs of .NET `float` share that
+eight-byte layout. Complex data is specific to these transforms and is
+outside the general scalar dispatch table.
+
 ## qim3d dtype policy
 
 Leave standalone casts and general output dtype selection to qim3d and NumPy. Preserve the source dtype by default. An operation can define a different result type. Threshold writes a Boolean mask directly. [Integer Sobel](operations/array-analysis.md#integer-sobel) writes its square root directly to Float16, Float32 or Float64 for 8-, 16- or 32-bit inputs respectively.

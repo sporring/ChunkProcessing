@@ -1,5 +1,11 @@
 # StackProcessing binding review
 
+**Update for the 21 December trial.** The [FFT handover](STACKPROCESSING_HANDOVER.md#fft-integration)
+supersedes the original hold on packed transforms. [Batched eigensystems
+and prepared dense replay](STACKPROCESSING_HANDOVER.md#batched-matrices-and-dense-replay)
+are now available for host integration. The sections below preserve the
+earlier audits and their original limits.
+
 ## After the computational C++ retirement
 
 Reviewed ChunkProcessing `68f9e20` against StackProcessing [37b8a8a7](https://github.com/sporring/stackProcessing/blob/37b8a8a7/docs/CHUNKFUNCTIONS_AUDIT.md). Its audit covers host code at `52fae2c6`. The [current integration contract](https://github.com/sporring/stackProcessing/blob/37b8a8a7/docs/CHUNKPROCESSING.md) requires Rust for migrated operations. The backend switch is gone and `lowlevel` retains TIFF and FFTW. The [original binding requests](https://github.com/sporring/stackProcessing/blob/37b8a8a7/docs/CHUNKPROCESSING_REQUIREMENTS.md#remaining-chunkfunctions-bindings) are tracked below.
@@ -67,7 +73,7 @@ The [design principle](../README.md) applies to the logical image. A chunk edge 
 | 6 · Ordered reductions | [Statistics and merge, four dense integer histograms and checked count merge, five sum projections and three-component covariance](../spec/operations/reduction-bindings.md) | Use sample variance for statistics and population covariance for vectors. The host excludes halos and selects samples, order and replay. Ordered equalization still needs separate per-job prefixes and occurrence counters, with empty-bin and wraparound checks. |
 | 7 · Stencils | [Median plane bindings](../spec/operations/median.md) support UInt8, UInt16, Int32 and Float32 through radius 31 with (2r+1)^k scratch elements for k nonsingleton axes. Check the new singleton convention against consumer fallback. [Rust Sobel](../crates/chunkprocessing/src/filters.rs) is available. | Verify median in the pipeline and bind Sobel with radius one. Gradient, Hessian and Laplacian need new compositions on once-smoothed input. Pin signs, component order and mixed derivatives against F# before coding. |
 | 8 · Distance and geometry | [Signed distance](../crates/chunkprocessing/src/objects.rs) owns bounded scratch. Rust resampling exists. Borrowed workspace, independent output planes and .NET region queries are open. | Expose field and line requirements per operation. Share resize and affine coordinate calculations between support queries and execution. Permit an empty input interval for all-background output. |
-| 9 · Packed FFT | On hold. | Existing dense transforms provide no evidence for the requested split, packed or streaming routes. |
+| 9 · Packed FFT | On hold at the original review. | See [subsequent XY and Z measurements](../benchmarks/fft/README.md). |
 
 The [standalone allocation check](../bindings/dotnet/reductions.fsx) measured zero managed bytes on the calling thread in 1,000 warmed repetitions of a representative axis, arithmetic and reduction loop. A histogram still needs 2 KiB or 512 KiB per partial. Projection needs one Float32 accumulator per output pixel. Statistics and three-component covariance take 48 and 80 bytes respectively. These are working buffers, separate from pool capacity and runtime overhead.
 

@@ -36,3 +36,7 @@ fft = ["chunkprocessing/fft"]
 name = "cp-fft"
 path = "fft/plan.rs"
 required-features = ["fft"]
+
+[[bin]]
+name = "cp-eigen-reference"
+path = "batched/reference.rs"
