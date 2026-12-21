@@ -14,7 +14,7 @@ public enum Projection
     Square = 2,
     /// <summary>Square root of the absolute value.</summary>
     SqrtAbs = 3,
-    /// <summary>Natural logarithm of the absolute value.</summary>
+    /// <summary>Natural logarithm of one plus the absolute value.</summary>
     LogAbs = 4,
 }
 

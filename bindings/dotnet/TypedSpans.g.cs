@@ -25,7 +25,7 @@ public static unsafe partial class Native
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     private static extern int cp_v1_projection_u8(
         byte* plane, ulong planeLength, int op, float* sum, ulong sumLength);
-    /// <summary>Transform one plane and add each value to its corresponding double accumulator.</summary>
+    /// <summary>Transform samples in Float64, then round each term to Float32 and add it to the Float32 sum.</summary>
     public static void AccumulateProjection(
         ReadOnlySpan<byte> plane, Projection op, Span<float> sum)
     {
@@ -183,7 +183,7 @@ public static unsafe partial class Native
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     private static extern int cp_v1_projection_i8(
         sbyte* plane, ulong planeLength, int op, float* sum, ulong sumLength);
-    /// <summary>Transform one plane and add each value to its corresponding double accumulator.</summary>
+    /// <summary>Transform samples in Float64, then round each term to Float32 and add it to the Float32 sum.</summary>
     public static void AccumulateProjection(
         ReadOnlySpan<sbyte> plane, Projection op, Span<float> sum)
     {
@@ -342,7 +342,7 @@ public static unsafe partial class Native
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     private static extern int cp_v1_projection_u16(
         ushort* plane, ulong planeLength, int op, float* sum, ulong sumLength);
-    /// <summary>Transform one plane and add each value to its corresponding double accumulator.</summary>
+    /// <summary>Transform samples in Float64, then round each term to Float32 and add it to the Float32 sum.</summary>
     public static void AccumulateProjection(
         ReadOnlySpan<ushort> plane, Projection op, Span<float> sum)
     {
@@ -501,7 +501,7 @@ public static unsafe partial class Native
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     private static extern int cp_v1_projection_i16(
         short* plane, ulong planeLength, int op, float* sum, ulong sumLength);
-    /// <summary>Transform one plane and add each value to its corresponding double accumulator.</summary>
+    /// <summary>Transform samples in Float64, then round each term to Float32 and add it to the Float32 sum.</summary>
     public static void AccumulateProjection(
         ReadOnlySpan<short> plane, Projection op, Span<float> sum)
     {
@@ -660,7 +660,7 @@ public static unsafe partial class Native
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     private static extern int cp_v1_projection_u32(
         uint* plane, ulong planeLength, int op, float* sum, ulong sumLength);
-    /// <summary>Transform one plane and add each value to its corresponding double accumulator.</summary>
+    /// <summary>Transform samples in Float64, then round each term to Float32 and add it to the Float32 sum.</summary>
     public static void AccumulateProjection(
         ReadOnlySpan<uint> plane, Projection op, Span<float> sum)
     {
@@ -818,7 +818,7 @@ public static unsafe partial class Native
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     private static extern int cp_v1_projection_i32(
         int* plane, ulong planeLength, int op, float* sum, ulong sumLength);
-    /// <summary>Transform one plane and add each value to its corresponding double accumulator.</summary>
+    /// <summary>Transform samples in Float64, then round each term to Float32 and add it to the Float32 sum.</summary>
     public static void AccumulateProjection(
         ReadOnlySpan<int> plane, Projection op, Span<float> sum)
     {
@@ -976,7 +976,7 @@ public static unsafe partial class Native
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     private static extern int cp_v1_projection_f32(
         float* plane, ulong planeLength, int op, float* sum, ulong sumLength);
-    /// <summary>Transform one plane and add each value to its corresponding double accumulator.</summary>
+    /// <summary>Transform samples in Float64, then round each term to Float32 and add it to the Float32 sum.</summary>
     public static void AccumulateProjection(
         ReadOnlySpan<float> plane, Projection op, Span<float> sum)
     {
@@ -1135,7 +1135,7 @@ public static unsafe partial class Native
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     private static extern int cp_v1_projection_f64(
         double* plane, ulong planeLength, int op, float* sum, ulong sumLength);
-    /// <summary>Transform one plane and add each value to its corresponding double accumulator.</summary>
+    /// <summary>Transform samples in Float64, then round each term to Float32 and add it to the Float32 sum.</summary>
     public static void AccumulateProjection(
         ReadOnlySpan<double> plane, Projection op, Span<float> sum)
     {

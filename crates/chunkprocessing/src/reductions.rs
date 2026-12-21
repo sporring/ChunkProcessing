@@ -346,10 +346,10 @@ pub enum Projection {
     Square,
     /// Square root of the absolute value.
     SqrtAbs,
-    /// Natural logarithm of the absolute value.
+    /// Natural logarithm of one plus the absolute value.
     LogAbs,
 }
-/// Transform and add one plane into caller-owned double sums.
+/// Transform samples in Float64, then round each term to Float32 and add it to the Float32 sum.
 pub fn accumulate_projection<T: Copy + Into<f64>>(
     plane: &[T],
     op: Projection,

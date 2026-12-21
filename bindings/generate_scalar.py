@@ -317,7 +317,7 @@ SUMMARIES = {
     "ResizePairInto": "Resample two XY planes and interpolate at zFraction between them.",
     "Euler2DInto": "Rotate about (cx, cy) in radians and translate by (dx, dy), optionally inverting the transform.",
     "StatisticsOf": "Compute double-precision summary statistics for one span. Merge partial results in logical order.",
-    "AccumulateProjection": "Transform one plane and add each value to its corresponding double accumulator.",
+    "AccumulateProjection": "Transform samples in Float64, then round each term to Float32 and add it to the Float32 sum.",
     "AccumulateBinnedInto": "Add samples to caller counts using sorted left bin edges. Initialize counts before the first call.",
     "StretchInto": "Map the input interval to the output interval, clamp and convert at the final store.",
     "CastInto": "Convert a span with saturated integer destinations and nearest-even rounding of fractional samples.",
