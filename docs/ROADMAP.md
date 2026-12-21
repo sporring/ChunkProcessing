@@ -1,5 +1,10 @@
 # Proposed roadmap
 
+For [issue #8](../spec/operations/integer64.md), start with exact integer
+comparisons, selection and nonzero classification. Verify point sampling
+against exact rational results for qim3d and sparse replay against typed
+keys for StackProcessing. Gate each binding separately.
+
 The [planar 3×3 eigen and prepared replay handover](STACKPROCESSING_HANDOVER.md#batched-matrices-and-dense-replay)
 is ready for host integration. Validate real streams and target CPUs using
 the [kernel comparison](../benchmarks/batched/README.md) as the starting point.
