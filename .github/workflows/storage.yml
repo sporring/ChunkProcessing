@@ -5,6 +5,81 @@ permissions:
   contents: read
 
 jobs:
+  hdf5-regions:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - run: >-
+          python -m pip install --only-binary=:all: numpy==2.5.5 h5py==3.16.0 hdf5plugin==7.1.0
+      - run: cargo build --manifest-path hdf5/Cargo.toml --release --locked --target-dir build/hdf5
+      - run: cargo test --manifest-path hdf5/Cargo.toml --release --locked --target-dir build/hdf5
+      - run: dotnet build bindings/dotnet/ChunkProcessing.csproj -c Release --artifacts-path build/dotnet -warnaserror:CS1591
+      - name: Verify native HDF5 regions against h5py and F#
+        shell: pwsh
+        run: |
+          $asset = if ($IsWindows) { "chunkprocessing_hdf5.dll" } elseif ($IsMacOS) { "libchunkprocessing_hdf5.dylib" } else { "libchunkprocessing_hdf5.so" }
+          $managed = "build/dotnet/bin/ChunkProcessing/release"
+          $env:CHUNKPROCESSING_HDF5_LIB = (Resolve-Path "build/hdf5/release/$asset").Path
+          $env:PYTHONPATH = (Resolve-Path "bindings/python").Path
+          Copy-Item $env:CHUNKPROCESSING_HDF5_LIB $managed
+          python -B hdf5/tests/accept.py "$managed/ChunkProcessing.dll"
+
+  tiff-codecs:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: ChunkProcessing
+      - uses: actions/checkout@v4
+        with:
+          repository: sporring/geotiff-rust
+          ref: 39e1615f2f94d68b27ccc6f69615943907a38ee5
+          path: geotiff-rust
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - run: >-
+          python -m pip install --only-binary=:all: numpy==2.5.5 tifffile==2026.12.12 imagecodecs==2026.11.11
+      - name: Check both TIFF builds through the same bindings
+        working-directory: ChunkProcessing
+        shell: pwsh
+        run: |
+          dotnet build bindings/dotnet/ChunkProcessing.csproj -c Release --artifacts-path build/dotnet -warnaserror:CS1591
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $asset = if ($IsWindows) { "chunkprocessing_tiff.dll" } elseif ($IsMacOS) { "libchunkprocessing_tiff.dylib" } else { "libchunkprocessing_tiff.so" }
+          $managed = "build/dotnet/bin/ChunkProcessing/release"
+          $env:CP_TIFF_NET = (Resolve-Path "$managed/ChunkProcessing.dll").Path
+          $env:PYTHONPATH = (Resolve-Path "bindings/python").Path
+          foreach ($backend in @("portable", "native")) {
+            $flags = @("--no-default-features")
+            if ($backend -eq "native") { $flags += @("--features", "libdeflate") }
+            cargo build --manifest-path tiff/Cargo.toml --release --locked --target-dir build/tiff @flags
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            cargo test --manifest-path tiff/Cargo.toml --release --locked --target-dir build/tiff @flags
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            $env:CHUNKPROCESSING_TIFF_LIB = (Resolve-Path "build/tiff/release/$asset").Path
+            Copy-Item $env:CHUNKPROCESSING_TIFF_LIB $managed -Force
+            python -B tiff/tests/accept.py -v
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
+
   zarr-blocks:
     strategy:
       fail-fast: false

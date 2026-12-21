@@ -1,5 +1,10 @@
 # Deflate investigation for geotiff-rust
 
+**Implemented in fork revision `39e1615`.** See the
+[new integration results](../benchmarks/tiff/DEFLATE.md) and
+[build options](../tiff/README.md#selecting-a-deflate-build).
+The investigation below records the earlier baseline.
+
 **Request.** Profile the strip decoder and encoder in geotiff-rust
 `b848415f6ebded13c277c4b4c5800f55c718eb14`. Start with a bounded
 decode-into operation for native strips. Evaluate an optional libdeflate

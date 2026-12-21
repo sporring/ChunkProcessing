@@ -1,0 +1,14 @@
+[workspace]
+
+[package]
+name = "chunkprocessing-hdf5"
+edition = "2021"
+version = "0.1.0"
+license = "MPL-2.0"
+publish = false
+
+[lib]
+crate-type = ["rlib", "cdylib"]
+
+[dependencies]
+rust-hdf5 = { version = "=0.8.7", features = ["threadsafe", "lz4", "blosc", "zstd"] }

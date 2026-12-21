@@ -1,5 +1,9 @@
 # Synchronous CPU binding experiment
 
+[HDF5 regions](operations/hdf5.md) use a separate [private ABI](../hdf5/include/hdf5.h)
+with matching dtype, active byte length and rank checks. An unfinished
+writer aborts on release. The host pins the buffer for one synchronous call.
+
 [Local Zarr v3](operations/zarr.md) has a separate [private ABI](../zarr/include/zarr.h).
 The optional Python module and .NET ZarrArray use one synchronous call per
 physical block. No Zarr exports are required in the numerical library.

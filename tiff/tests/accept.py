@@ -5,6 +5,7 @@ import struct
 import subprocess
 import tempfile
 import unittest
+import zlib
 from pathlib import Path
 
 import chunkprocessing_tiff as cp
@@ -77,6 +78,46 @@ class Tiff(unittest.TestCase):
                                 byteorder=bo,
                             )
                             equal(cp.read_tiff(p), a)
+
+    def test_deflate_independent_streams(self):
+        image = np.random.default_rng(42).integers(0, 65536, (137, 257), dtype="u2")
+        for level in range(10):
+            cp.write_tiff(self.p, image, compression=True, rows_per_strip=32, deflate_level=level)
+            with tf.TiffFile(self.p) as f:
+                offsets, sizes = f.pages[0].dataoffsets, f.pages[0].databytecounts
+            raw = self.p.read_bytes()
+            self.assertEqual(len(offsets), 5)
+            for i, (offset, size) in enumerate(zip(offsets, sizes)):
+                d = zlib.decompressobj()
+                block = d.decompress(raw[offset : offset + size])
+                self.assertTrue(d.eof and not d.unused_data)
+                self.assertEqual(block, image[i * 32 : (i + 1) * 32].tobytes())
+            equal(cp.read_tiff(self.p), image)
+            broken = bytearray(raw)
+            broken[offsets[-1] + sizes[-1] - 1] ^= 1
+            self.p.write_bytes(broken)
+            with self.assertRaises(OSError):
+                cp.read_tiff(self.p)
+            self.p.unlink()
+
+    def test_direct_deflate_exact_stream(self):
+        image = np.arange(221, dtype="u2").reshape(13, 17)
+        stream = zlib.compress(image.tobytes())
+        for data in (stream, stream[:-1], stream + b"x", stream + stream[-4:], stream * 2):
+            with tf.TiffWriter(self.p) as f:
+                f.write(
+                    iter([data]),
+                    shape=image.shape,
+                    dtype=image.dtype,
+                    compression="deflate",
+                    photometric="minisblack",
+                    metadata=None,
+                )
+            if data == stream:
+                equal(cp.read_tiff(self.p), image)
+            else:
+                with self.assertRaises(OSError):
+                    cp.read_tiff(self.p)
 
     def test_deflate_level(self):
         for codec, level in [(False, 2), ("lzw", 2), (True, 10), (True, -1)]:

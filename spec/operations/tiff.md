@@ -133,9 +133,21 @@ release timings, live pixel cost separately from metadata and allocation
 measurements. Never infer virtual-stack or series compatibility from pixel
 tests.
 
-## Deflate fork experiment
+## Deflate backends
 
-Keep codec experiments outside production. Compare the fork's byte encoder
+The optional Cargo feature `libdeflate` enables both geotiff-rust codecs
+together. Keep the public signatures, default level 6, levels 1–9, caller
+buffers, strip budgets, layout and error handling identical. Reuse a
+page-local encoder and encoded capacity across independent strips. No
+worker threads or retained pixel pointers. Require equal decoded bits,
+including partial last strips. Compressed byte counts may differ.
+Use the fork's eligible direct reader with its cache disabled. Other
+profiles keep their existing bounded decoder. Count native codec memory
+separately from Rust allocator statistics.
+
+### Comparison
+
+Compare the fork's byte encoder
 and bounded decoder with reusable flate2 zlib state on the same buffers.
 For reads use identical libdeflate streams at level 6. Require exact
 output length and contents, complete streams, no trailing data and

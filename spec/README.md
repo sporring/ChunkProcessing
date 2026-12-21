@@ -1,5 +1,7 @@
 # Operation specifications
 
+[Local HDF5 datasets](operations/hdf5.md) support logical region reads and staged writes.
+
 [Local Zarr v3](operations/zarr.md) covers synchronous full-block I/O.
 
 [One-file TIFF and BigTIFF](operations/tiff.md) covers the optional storage workspace.

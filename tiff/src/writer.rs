@@ -180,6 +180,16 @@ impl Writer {
         }
         let image = w.add_image(b)?;
         let mut swapped = Vec::new();
+        // Reuse workspace within this page. Each strip is still a complete stream.
+        let mut deflate = if self.codec == Compression::Deflate {
+            let level = self.options.deflate_level;
+            Some(tiff_writer::compress::DeflateEncoder::new(
+                (level != 0).then_some(level),
+            )?)
+        } else {
+            None
+        };
+        let mut compressed = Vec::new();
         for (index, strip) in src.chunks(row * rows as usize).enumerate() {
             // CPU tuning: no predictor or packing. Only non-native multi-byte
             // samples need a strip buffer. The fork can encode borrowed bytes.
@@ -196,14 +206,12 @@ impl Writer {
             let encoded;
             let payload = if self.codec == Compression::None {
                 bytes
+            } else if let Some(encoder) = &mut deflate {
+                encoder.compress_into(bytes, &mut compressed, index)?;
+                &compressed
             } else {
-                let level = self.options.deflate_level;
-                encoded = tiff_writer::compress::compress_with_level(
-                    bytes,
-                    self.codec,
-                    (level != 0).then_some(level),
-                    index,
-                )?;
+                encoded =
+                    tiff_writer::compress::compress_with_level(bytes, self.codec, None, index)?;
                 &encoded
             };
             w.write_block_raw(&image, index, payload)?;

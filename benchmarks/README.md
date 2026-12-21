@@ -1,5 +1,9 @@
 # CPU and streaming benchmarks
 
+[HDF5 region I/O](hdf5/README.md) compares h5py with the Rust adapter.
+[TIFF Deflate backends](tiff/DEFLATE.md) compare throughput,
+compressed size and live codec storage.
+
 [Zarr block I/O](zarr/README.md) measures the optional binding in the StackProcessing pipeline.
 
 [TIFF and BigTIFF](TIFF.md) measures the optional production page APIs,

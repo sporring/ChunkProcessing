@@ -1,6 +1,6 @@
 # ChunkProcessing API guide
 
-For storage see [TIFF and BigTIFF](#tiff-and-bigtiff) and [local Zarr v3](#local-zarr-v3).
+For storage see [TIFF and BigTIFF](#tiff-and-bigtiff), [local Zarr v3](#local-zarr-v3) and [HDF5](#hdf5-regions).
 
 Start with the [same maximum filter in three languages](#maximum-in-three-languages)
 or jump to [filters](#filters-and-morphology), [geometry](#geometry-and-objects),
@@ -638,6 +638,28 @@ Use explicit supported layouts and native-endian, tightly packed samples.
 [Python examples](TIFF_QIM3D.md) and [F# examples](TIFF_STACKPROCESSING.md)
 cover memory ownership and compatibility decisions.
 [Specification](../spec/operations/tiff.md) · [Measured memory](../benchmarks/TIFF.md#memory)
+
+Portable Deflate is the default. The optional [libdeflate
+build](../tiff/README.md#selecting-a-deflate-build) has the same
+entry points, level numbering and pixel semantics. Compressed sizes
+and workspace requirements differ.
+
+## HDF5 regions
+
+Open a dataset by name. Pass zero-based origin and extent in dataset
+order. Buffers hold native scalar values with the last axis fastest.
+The Python extent is the shape of the supplied array.
+
+| Operation | Rust | Python | .NET |
+|---|---|---|---|
+| Open | `Reader::open` | `Hdf5Reader` | `Hdf5Reader` |
+| Read | `read_into(origin, count, dst)` | `read_into(origin, dst)` | `ReadInto<T>(origin, count, dst)` |
+| New file | `Writer::create::<T>` | `Hdf5Writer` | `Hdf5Writer.Create<T>` |
+| Write | `write(origin, count, src)` | `write(origin, src)` | `Write<T>(origin, count, src)` |
+| Publish | `finish()` | `finish()` or successful context exit | `Finish()` |
+
+See [source build and examples](../hdf5/README.md), [supported types,
+filters and ownership](../spec/operations/hdf5.md) and [h5py benchmarks](../benchmarks/hdf5/README.md).
 
 ## Local Zarr v3
 

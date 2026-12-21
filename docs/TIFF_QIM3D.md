@@ -1,5 +1,10 @@
 # TIFF handover for qim3d
 
+**Deflate update.** Both codec builds pass the same Python API tests.
+See the [new comparison](../benchmarks/tiff/DEFLATE.md) for identical
+input streams and level tradeoffs. The earlier timings below predate
+the fork's direct Deflate path.
+
 **Reading.** Ready for an opt-in eager scalar trial on macOS arm64.
 All 909 physical pages of the six example files matched tifffile, including
 PackBits. Check eligibility before dispatch. Keep tifffile for virtual

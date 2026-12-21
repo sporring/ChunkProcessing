@@ -1,5 +1,10 @@
 # Python whole-array interface
 
+[HDF5 regions](operations/hdf5.md) use the separate `chunkprocessing_hdf5`
+module. Supply a complete aligned, native-order, C-contiguous NumPy buffer
+for each logical region. The caller retains its memory through the call.
+This storage interface has no effect on whole-volume numerical dispatch.
+
 [Local Zarr v3](operations/zarr.md) uses the separate `chunkprocessing_zarr`
 module. Each call accepts a whole, NumPy-owned C-contiguous block or a
 bounded contiguous view of such storage. Reject memmaps, foreign buffers,

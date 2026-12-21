@@ -1,5 +1,31 @@
 # TIFF handover for StackProcessing
 
+## Selecting the new Deflate backend
+
+Build the optional TIFF asset against geotiff-rust
+`39e1615f2f94d68b27ccc6f69615943907a38ee5`. The [build instructions](../tiff/README.md#selecting-a-deflate-build)
+cover all combinations. Replace only the matching native TIFF asset. Keep
+the current .NET calls, pinned spans, strip settings and level semantics.
+No extra capability probe or per-page flag is needed.
+
+* Keep portable as the distribution default. For Deflate-heavy reads
+  try `--features tiff-reader/libdeflate`. The fork directly decodes
+  eligible native-order, chunky, predictor-free strips into the active
+  rows with the cache disabled. Other layouts keep their existing paths.
+* For both directions use `--features libdeflate`. At level 6 the M1 fly
+  stack read 1.76× and wrote 1.48× faster. Ramp writes and noise reads
+  regressed. Include a level-1 trial for throughput-sensitive writers.
+* Budget per simultaneous page. Measured C state was 19,728 bytes for
+  reads and 202,759 / 668,295 / 864,903 bytes for write levels 1 / 2–4 /
+  5–9. Add the encoded buffer, any strip swap, IFD tables and pooled
+  pages. Level zero in the wrapper means default level 6. The 64 KiB
+  strip example needed about 910 KiB of writer scratch and metadata at
+  level 6, compared with 444 KiB portable. Check
+  [measurements and limitations](../benchmarks/tiff/DEFLATE.md) before
+  increasing parallelism. Discard partial output on decode failure.
+
+## Original page integration
+
 **Reading.** Ready for opt-in integration of supported physical pages.
 Use one reader per open file and independent handles for concurrent work.
 Read native-order, uncompressed scalar strips first. Test production
@@ -13,7 +39,7 @@ staging, naming, permissions and cancellation on each deployment filesystem.
 Retain existing handling for overwrite, unsupported metadata, predictors,
 tile encoding, packed bits and any filesystem without exclusive hard links.
 Evaluate Deflate separately. It costs significant time and codec heap.
-For a [faster Deflate trial](GEOTIFF_RUST_DEFLATE.md) use
+For a portable level-2 trial use
 `TiffOptions(0u, 0u, 8u, 64u, TiffResolution(), 2u)`.
 No default changes or automatic retry after starting I/O.
 

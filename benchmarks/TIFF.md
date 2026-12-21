@@ -1,5 +1,9 @@
 # TIFF and BigTIFF adapter measurements
 
+See [the updated portable and libdeflate comparison](tiff/DEFLATE.md)
+for the current page-local encoder, memory costs and backend selection.
+The following results describe the original fork revision.
+
 Apple M1, macOS arm64, one application thread, release builds, 21 December
 2026. [Versions and source revisions](../tiff/README.md). These are direct
 binding tests. No production qim3d or StackProcessing route was switched.

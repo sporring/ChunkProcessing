@@ -265,7 +265,7 @@ ChunkProcessing's TIFF integration is MPL-2.0. The optional
 [tiff workspace](tiff/README.md) uses tiff-core, tiff-reader and
 tiff-writer 0.11.1 from the [local fork](https://github.com/sporring/geotiff-rust)
 of [geotiff-rust](https://github.com/roteiro-gis/geotiff-rust),
-revision b848415f6ebded13c277c4b4c5800f55c718eb14, including borrowed
+revision 39e1615f2f94d68b27ccc6f69615943907a38ee5, including borrowed
 page reads. Copyright (c) 2026 Ian Norden. Upstream offers
 [MIT](tiff/licenses/geotiff-MIT.txt) OR [Apache-2.0](tiff/licenses/geotiff-Apache-2.0.txt).
 No fork source was vendored.
@@ -282,6 +282,14 @@ dual-licensed dependencies, with separate notices for
 in unicode-ident. Recheck the resolved dependency and notice set for
 each target before packaging. Include applicable license texts and
 corresponding sources with release materials.
+
+The optional TIFF `libdeflate` feature enables libdeflater and
+libdeflate-sys 1.27.1 ([Apache-2.0](tiff/licenses/libdeflater-Apache-2.0.txt)).
+The bundled libdeflate 1.27 is copyright 2016 Eric Biggers and 2024
+Google LLC. Include its [MIT notice](tiff/licenses/libdeflate.txt) in
+native distributions. The reader also enables [memchr 2.8.4](tiff/licenses/memchr.txt)
+(MIT OR Unlicense). cc, find-msvc-tools and shlex support the native build.
+The portable-only build excludes the native codec.
 
 The shared integer fixture is authored here. The independent scripts
 invoke tifffile, imagecodecs and LibTIFF tools for validation only.
@@ -305,3 +313,23 @@ The optional [pipeline benchmark](benchmarks/zarr/README.md) adapts
 StackProcessing's MPL-2.0 ZarrPathBench in a temporary build. Host binaries,
 Zarr.NET, Python Zarr and NumPy are external validation tools. No sibling
 library is bundled in this repository.
+
+# Optional HDF5 workspace
+
+The [HDF5 adapter](hdf5/README.md) is MPL-2.0. Its [lockfile](hdf5/Cargo.lock)
+pins rust-hdf5 0.8.7, copyright 2026 Sang Woo Kim
+([MIT](hdf5/licenses/rust-hdf5.txt)). Retain the accompanying
+[HDF5 notices](hdf5/licenses/HDF5.txt). The adapter links no HDF5 C library.
+The optional Rust filters bring in rust-zstd under both
+[BSD-3-Clause](hdf5/licenses/rust-zstd-BSD.txt) and
+[MIT](hdf5/licenses/rust-zstd-MIT.txt), [snap](hdf5/licenses/snap.txt),
+[simd-adler32](hdf5/licenses/simd-adler32.txt) and
+[zlib-rs](hdf5/licenses/zlib-rs.txt). Include applicable transitive
+notices, including [Unicode data](tiff/licenses/unicode-ident.txt), before
+binary distribution. No filter plug-in binaries are loaded by the Rust
+adapter. h5py and hdf5plugin are independent test dependencies.
+
+The acceptance matrix follows the user-supplied [HDF5 study](notes/hdf5-interop-probe.zip).
+The HDF5 and TIFF benchmarks read the fly example from the adjacent
+qim3d checkout. The repository records measurements and distributes
+no copies of those image samples.

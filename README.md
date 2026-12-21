@@ -32,6 +32,11 @@ Rust and C#](docs/API.md#maximum-in-three-languages) and [local setup](docs/API.
 
 ## Choosing an interface
 
+[HDF5](hdf5/README.md) supports logical region reads and staged new-file
+writes without linking libhdf5. Supply a contiguous buffer for the selected
+region. See the [h5py comparison](benchmarks/hdf5/README.md) for compressed
+and uncompressed datasets.
+
 [Local Zarr v3](zarr/README.md) is available as an optional Rust library
 with Python and .NET bindings. Read or replace complete storage blocks
 in existing raw, Zstd or Blosc arrays. The host owns the hierarchy and
@@ -41,7 +46,8 @@ for memory costs and write durability choices.
 [TIFF and BigTIFF](tiff/README.md) are available through a separate
 opt-in Rust library with Python and .NET bindings. Read directly into a
 caller-owned page or write successive borrowed pages. The [format guide](docs/API.md#tiff-and-bigtiff)
-covers build requirements and limitations.
+covers build requirements and limitations. The [optional libdeflate
+backend](benchmarks/tiff/DEFLATE.md) uses the same interfaces.
 
 | Interface | What you provide | Typical use |
 |---|---|---|

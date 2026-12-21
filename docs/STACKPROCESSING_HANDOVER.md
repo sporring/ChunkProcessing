@@ -1,5 +1,36 @@
 # StackProcessing handover — adopt ChunkProcessing numerical and memory defaults
 
+## TIFF Deflate selection
+
+Keep the existing page and span API. For compressed reads evaluate
+`--features tiff-reader/libdeflate` on the TIFF build, or `--features libdeflate`
+for both directions. Keep portable as the default. See the [TIFF handover](TIFF_STACKPROCESSING.md#selecting-the-new-deflate-backend)
+for the pin, eligibility, per-worker memory and level choices.
+
+## HDF5 regions
+
+Use the [optional HDF5 library](../hdf5/README.md) for named numeric
+datasets. Keep NeXus paths and axes, scheduling, pool lifetime and fallback
+in StackProcessing. Start with one read-only handle per worker and one
+exclusive writer for a new file. Pass origins and valid counts in file
+order and a matching typed span of the exact active length. Reuse uint64
+arrays for coordinates. See the [F# interoperability test](../hdf5/tests/interop.fsx).
+
+```fsharp
+let transfer (reader: ChunkProcessing.Hdf5Reader) (writer: ChunkProcessing.Hdf5Writer)
+             (origin: uint64[]) (count: uint64[]) (rental: uint16[]) (active: int) =
+    reader.ReadInto<uint16>(origin, count, rental.AsSpan(0, active))
+    writer.Write<uint16>(origin, count, ReadOnlySpan<uint16>(rental, 0, active))
+```
+
+Call `Finish()` only after all writes succeed. Dispose to abort on
+cancellation. Favor whole storage chunks. In the 64 MiB gzip test, aligned
+writes peaked at 64 MiB RSS versus 75 MiB for seven-plane writes crossing
+four-plane chunks. The chunk admission limit excludes caches and host
+buffers. [Measurements](../benchmarks/hdf5/README.md) include h5py
+comparisons. Keep existing routes for external links, virtual data, existing
+file edits and metadata-rich workflows.
+
 ## Local Zarr blocks
 
 Keep Zarr.NET for hierarchy creation, metadata and unsupported profiles.
