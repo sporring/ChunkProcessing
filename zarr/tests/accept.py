@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from unittest.mock import patch
 
 import numpy as np
 from chunkprocessing_zarr import ZarrArray
@@ -93,9 +94,106 @@ def matrix(tmp):
             assert a[region].tobytes() == data.tobytes()
             h.write_chunk((0,) * rank, np.full_like(data, 3))
             assert (a[region] == 3).all()
+            expected = a[:]
+            backing = np.full(expected.size + 2, 31, dtype=dt)
+            volume = backing[1:-1].reshape(shape)
+            assert h.read_into(volume) is volume
+            assert volume.tobytes() == expected.tobytes()
+            volume.flat[:] = np.arange(volume.size, dtype="u2")
+            if dt.kind == "c":
+                volume.imag[...] = -volume.real
+            volume.flags.writeable = False
+            saved = volume.tobytes()
+            h.write(volume)
+            assert a[:].tobytes() == saved == volume.tobytes()
+            assert backing[0] == backing[-1] == 31
         assert (path / "zarr.json").read_bytes() == before
         rejects(h.read_chunk_into, key, dst)
+        rejects(h.write, volume)
     print(n, "profiles verified")
+
+
+def volumes(tmp):
+    for profile, compressors in PROFILES.items():
+        path = tmp / f"special-{profile}"
+        a = zarr.create_array(
+            str(path),
+            shape=(4, 9),
+            chunks=(2, 3),
+            dtype="f4",
+            compressors=compressors,
+            zarr_format=3,
+        )
+        data = np.zeros(a.shape, dtype="f4")
+        bits = data.view("u4")
+        bits[0, 3] = 0x80000000
+        bits[-1, -1] = 0x7FC01234
+        with ZarrArray(path, access="close") as h:
+            for bad in [
+                data.T,
+                data[:, ::2],
+                data.view("i4"),
+                data.reshape(-1),
+                np.lib.stride_tricks.as_strided(data[:1], data.shape, data.strides),
+            ]:
+                rejects(h.write, bad)
+                rejects(h.read_into, bad)
+            rejects(h.write, data, skip_fill=2)
+            assert not (path / "c").exists()
+            data.flags.writeable = False
+            rejects(h.read_into, data)
+            with patch.object(
+                h._lib, "cp_zarr_v1_write_volume", wraps=h._lib.cp_zarr_v1_write_volume
+            ) as write:
+                h.write(data, skip_fill=True)
+                write.assert_called_once_with(
+                    h._handle, data.ctypes.data, data.nbytes, True
+                )
+            assert not (path / "c/0/0").exists()
+            assert a[:].tobytes() == data.tobytes()
+            out = np.empty_like(data)
+            with patch.object(
+                h._lib, "cp_zarr_v1_read_volume", wraps=h._lib.cp_zarr_v1_read_volume
+            ) as read:
+                assert h.read_into(out).tobytes() == data.tobytes()
+                read.assert_called_once_with(h._handle, out.ctypes.data, out.nbytes)
+            h.write(np.zeros_like(data), skip_fill=True)
+            assert not np.any(a[:].view("u4"))
+            h.write(np.zeros_like(data))
+            assert (path / "c/0/0").is_file()
+            key = path / "c/1/1"
+            key.write_bytes(b"bad")
+            rejects(h.read_into, out)
+            key.unlink()
+            key.mkdir()
+            rejects(h.write, data)
+            assert not list(path.rglob(".cp-*.tmp"))
+            key.rmdir()
+            h.write(data)
+            assert h.read_into(out).tobytes() == data.tobytes()
+        rejects(h.read_into, out)
+        with ZarrArray(path) as reader:
+            rejects(reader.write, np.zeros_like(data), skip_fill=True)
+    # Packed runs spanning axes, direct interior plus partial last slab,
+    # and discontiguous slabs with two outer axes and a packed suffix.
+    for i, chunks in enumerate([(5, 6, 7), (2, 6, 7), (1, 3, 7), (3, 4, 7), (1, 1, 4)]):
+        path = tmp / f"slabs-{i}"
+        a = create(path, "zstd", shape=(5, 6, 7), chunks=chunks)
+        src = np.arange(210, dtype="u2").reshape(a.shape)
+        with ZarrArray(path, access="sync") as h:
+            h.write(src)
+            np.testing.assert_array_equal(a[:], src)
+            a[:] = src[::-1]
+            np.testing.assert_array_equal(h.read_into(np.empty_like(src)), src[::-1])
+
+    path = tmp / "oversize"
+    a = create(path, "raw", shape=(1, 3), chunks=(3, 7))
+    with ZarrArray(path, access="close") as h:
+        h.write(np.full(a.shape, 7, dtype="u2"), skip_fill=True)
+        assert not (path / "c").exists()
+        h.write(np.zeros(a.shape, dtype="u2"), skip_fill=True)
+        block = h.read_chunk_into((0, 0), np.empty(h.chunks, dtype="u2"))
+        assert (block.ravel()[:3] == 0).all() and (block.ravel()[3:] == 7).all()
 
 
 def errors(tmp):
@@ -203,6 +301,7 @@ def managed(tmp, dll):
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as root:
         tmp = Path(root)
+        volumes(tmp)
         matrix(tmp)
         errors(tmp)
         malformed(tmp)

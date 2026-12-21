@@ -1,6 +1,7 @@
 //! Synchronous full-block I/O for existing local Zarr v3 arrays.
 //! See spec/operations/zarr.md for the supported profiles and ownership contract.
 mod ffi;
+mod volume;
 
 use std::{
     borrow::Cow,
@@ -196,20 +197,24 @@ impl ZarrArray {
         Ok(self.root.join(self.array.chunk_key(index).as_str()))
     }
 
+    fn fill_block(&self, dst: &mut [u8]) {
+        let fill = self.fill();
+        if fill.iter().all(|&b| b == fill[0]) {
+            dst.fill(fill[0])
+        } else {
+            for p in dst.chunks_exact_mut(fill.len()) {
+                p.copy_from_slice(fill)
+            }
+        }
+    }
+
     /// Read one complete block. Discard the destination on I/O or codec error.
     pub fn read_chunk_into(&self, index: &[u64], dst: &mut [u8]) -> Result<()> {
         let path = self.path(index, dst.len())?;
         let mut file = match File::open(path) {
             Ok(f) => f,
             Err(e) if e.kind() == io::ErrorKind::NotFound => {
-                let fill = self.fill();
-                if fill.iter().all(|&b| b == fill[0]) {
-                    dst.fill(fill[0])
-                } else {
-                    for p in dst.chunks_exact_mut(fill.len()) {
-                        p.copy_from_slice(fill)
-                    }
-                }
+                self.fill_block(dst);
                 return Ok(());
             }
             Err(e) => return Err(e.into()),

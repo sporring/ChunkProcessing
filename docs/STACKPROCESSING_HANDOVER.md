@@ -33,6 +33,18 @@ file edits and metadata-rich workflows.
 
 ## Local Zarr blocks
 
+Keep the .NET block API and schedule independent keys in StackProcessing.
+The [qim3d experiment](../benchmarks/zarr/VOLUME.md) found that concurrent
+compression explained most of the Zstd time difference on one M1. Four was
+an experimental setting. Choose concurrency from the pipeline budget,
+including live inputs, destinations, codec state and queued work across
+**all** stages. Use one handle per active worker, one writer per key and
+bounded queues. Stop admission on cancellation, drain in-flight calls,
+then release their buffers. Avoid an additional pool inside the storage
+binding. The new Rust and Python resident-array calls also run serially.
+The existing zarrs dependency can initialize idle Rayon threads on first
+open. Include that process overhead when measuring worker budgets.
+
 Keep Zarr.NET for hierarchy creation, metadata and unsupported profiles.
 For existing compatible v3 arrays, try the [optional Zarr handle](../zarr/README.md)
 on compressed reads first. Use a fully qualified name when importing ZarrNET.

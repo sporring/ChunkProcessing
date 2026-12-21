@@ -6,9 +6,11 @@ for each logical region. The caller retains its memory through the call.
 This storage interface has no effect on whole-volume numerical dispatch.
 
 [Local Zarr v3](operations/zarr.md) uses the separate `chunkprocessing_zarr`
-module. Each call accepts a whole, NumPy-owned C-contiguous block or a
-bounded contiguous view of such storage. Reject memmaps, foreign buffers,
-casts, stepped layouts and read-only destinations. Hosts retain lazy execution.
+module. Use `read_into(dst)` or `write(src, skip_fill=True)` on a resident
+logical array, or the chunk methods on a full padded block. Both require
+NumPy-owned C-contiguous data or a bounded contiguous view of such storage.
+Reject memmaps, foreign buffers, casts, stepped layouts and read-only
+destinations. Hosts retain lazy execution.
 
 [TIFF and BigTIFF](operations/tiff.md) use the separate
 `chunkprocessing_tiff` module. Its page API permits caller-owned NumPy

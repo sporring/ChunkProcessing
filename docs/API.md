@@ -663,15 +663,19 @@ filters and ownership](../spec/operations/hdf5.md) and [h5py benchmarks](../benc
 
 ## Local Zarr v3
 
-Open an existing array directory once. Each call transfers one complete
+Open an existing array directory once. Each block call transfers one complete
 storage block in native byte order, including padding. Pass zero-based
-chunk indices in metadata order. The caller owns all image buffers.
+chunk indices in metadata order. Volume calls accept the logical shape
+and internally handle partial edges with at most one reusable chunk for
+gather/scatter. The caller owns all image buffers.
 
 | Operation | Rust | Python | .NET |
 |---|---|---|---|
 | Open | `ZarrArray::open(path, access, limit)` | `ZarrArray(path, access="read")` | `new ZarrArray(path)` |
 | Read | `read_chunk_into(index, dst)` | `read_chunk_into(index, dst)` | `ReadChunkInto(indices, destination)` |
 | Replace | `write_chunk(index, src)` | `write_chunk(index, src)` | `WriteChunk(indices, source)` |
+| Read volume | `read_into(dst)` | `read_into(dst)` | Host traverses blocks |
+| Write volume | `write(src, skip_fill)` | `write(src, *, skip_fill=False)` | Host traverses blocks |
 | Release | Drop | Context manager or `close()` | `using` or `Dispose()` |
 
 See [build and examples](../zarr/README.md), [layout and durability](../spec/operations/zarr.md)

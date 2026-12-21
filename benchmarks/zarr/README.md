@@ -1,5 +1,7 @@
 # Zarr block I/O in StackProcessing
 
+See also [qim3d resident arrays, compression and concurrency](VOLUME.md).
+
 Apple M1, macOS 26.7.4 arm64, .NET SDK 10.0.203, Rust 1.100.1 release,
 Python 3.12, NumPy 2.5.5 and Zarr 3.4.2. The [runner](run.py) builds
 a temporary variant of StackProcessing's ZarrPathBench at `d3ff6041`.

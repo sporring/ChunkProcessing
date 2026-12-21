@@ -131,6 +131,44 @@ unsafe extern "C" fn cp_zarr_v1_write(
 }
 
 #[no_mangle]
+unsafe extern "C" fn cp_zarr_v1_read_volume(
+    handle: *const ZarrArray,
+    data: *mut u8,
+    bytes: usize,
+) -> i32 {
+    guard(-1, || {
+        let a = unsafe { handle.as_ref() }.ok_or("closed array")?;
+        if data.is_null() || bytes > isize::MAX as usize {
+            return Err("invalid volume destination".into());
+        }
+        // SAFETY: the caller pins an exclusive writable span for this call.
+        a.read_into(unsafe { slice::from_raw_parts_mut(data, bytes) })?;
+        Ok(0)
+    })
+}
+
+#[no_mangle]
+unsafe extern "C" fn cp_zarr_v1_write_volume(
+    handle: *const ZarrArray,
+    data: *const u8,
+    bytes: usize,
+    skip_fill: u32,
+) -> i32 {
+    guard(-1, || {
+        let a = unsafe { handle.as_ref() }.ok_or("closed array")?;
+        if data.is_null() || bytes > isize::MAX as usize || skip_fill > 1 {
+            return Err("invalid volume source or fill policy".into());
+        }
+        // SAFETY: the caller pins a readable span for this call.
+        a.write(
+            unsafe { slice::from_raw_parts(data, bytes) },
+            skip_fill == 1,
+        )?;
+        Ok(0)
+    })
+}
+
+#[no_mangle]
 unsafe extern "C" fn cp_zarr_v1_close(handle: *mut ZarrArray) {
     if !handle.is_null() {
         guard((), || {

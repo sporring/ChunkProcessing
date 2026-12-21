@@ -68,5 +68,29 @@ fn no_second_decoded_buffer() {
         measure(name, || a.read_chunk_into(&[0], &mut dst).unwrap());
         assert_eq!(dst, data);
     }
+    for (chunks, scratch) in [("[128,4096]", 0usize), ("[256,2048]", 524288)] {
+        let dir = dir.join(format!("grid-{scratch}"));
+        fs::create_dir(&dir).unwrap();
+        let template = r#"{"zarr_format":3,"node_type":"array","shape":[1024,4096],"data_type":"uint8",
+        "chunk_grid":{"name":"regular","configuration":{"chunk_shape":CHUNKS}},
+        "chunk_key_encoding":{"name":"default"},"fill_value":7,"codecs":[{"name":"bytes"}]}"#;
+        fs::write(dir.join("zarr.json"), template.replace("CHUNKS", chunks)).unwrap();
+        let a = ZarrArray::open(&dir, Access::Close, data.len()).unwrap();
+        dst.fill(0);
+        for write in [true, false] {
+            MAX.store(0, Ordering::Relaxed);
+            TOTAL.store(0, Ordering::Relaxed);
+            if write {
+                a.write(&data, false).unwrap()
+            } else {
+                a.read_into(&mut dst).unwrap()
+            }
+            let total = TOTAL.load(Ordering::Relaxed);
+            let largest = MAX.load(Ordering::Relaxed);
+            println!("{chunks} write={write} largest={largest} total={total}");
+            assert!(largest <= scratch.max(65536usize) && total < scratch + 131072);
+        }
+        assert_eq!(dst, data);
+    }
     fs::remove_dir_all(dir).unwrap();
 }

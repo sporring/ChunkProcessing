@@ -1,4 +1,4 @@
-# Local Zarr v3 blocks
+# Local Zarr v3 blocks and resident arrays
 
 This optional workspace adds `chunkprocessing_zarr` to Rust, Python and
 .NET. It leaves the numerical library, its build and its ABI independent
@@ -79,9 +79,36 @@ attributes. Use `Access::Close` or `Access::SyncAll` in Rust with
 including padding. Check dtype, axis order, logical shape and chunk shape
 before reusing bytes. Only complete a dataset after all keys succeed.
 
+## Resident arrays in Python and Rust
+
+Build the matching wrapper and native library together. With an existing
+input array and independently created output metadata of the same logical
+shape and dtype, chunk layouts can differ.
+
+```python
+with ZarrArray("scan.zarr/0") as reader:
+    pixels = reader.read_into(np.empty(reader.shape, dtype=reader.dtype))
+with ZarrArray("copy.zarr/0", access="close") as writer:
+    writer.write(pixels, skip_fill=True)
+```
+
+In Rust call `reader.read_into(&mut bytes)?` and `writer.write(&bytes, true)?`.
+The last argument allows absent keys to remain absent only when every sample
+matches the native fill bits. Existing keys are always replaced. The default
+Python write stores every key. An I/O error can leave earlier keys written.
+Discard a failed read destination and let the host handle incomplete stores.
+
+Whole-array transfers traverse the grid synchronously in Rust. Full packed
+blocks borrow the volume directly. Partial or strided blocks share one
+`chunk_bytes` buffer per call. Edge writes pad with the metadata fill.
+Budget codec allocations independently, as for individual block calls.
+Check `chunk_bytes` before allocating if a chunk could dwarf a small image.
+Use the block API for host-managed workers, cancellation between keys and
+out-of-core execution. See [qim3d measurements and guidance](../benchmarks/zarr/VOLUME.md).
+
 ## Memory and durability
 
-* Reads and writes are synchronous. Each call accepts a full nominal chunk
+* Reads and writes are synchronous. Each block call accepts a full nominal chunk
   in last-axis-fastest native order. On the final block distinguish the
   valid image region from stored padding. An absent key reads as the
   declared fill, including nonzero and complex values.

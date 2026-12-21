@@ -36,7 +36,7 @@ the entire destination, including padding. Store even all-fill blocks.
 No threshold, cast, axis permutation, component repacking or implicit ROI.
 
 Validate rank, grid indices, access and exact active byte length before I/O.
-Never multiply out total volume or chunk count. A synchronous transfer borrows
+Block calls never multiply out total volume or chunk count. A synchronous transfer borrows
 one full physical chunk for the call only. Native raw I/O goes directly to/from
 the active buffer. Compressed reads use a bounded encoded buffer and decode directly
 into the caller block. Swapped samples reverse scalar components in place.
@@ -65,3 +65,38 @@ warm read, write, copy and threshold in the StackProcessing harness with
 identical geometry, verification and explicit durability. Keep Zarr.NET
 available pending host validation. V2, sharding, remote stores, arbitrary
 regions, concurrent mutations and encoded passthrough are deferred.
+
+## Whole resident array (qim3d)
+
+Rust `ZarrArray::read_into(&mut [u8])` and `write(&[u8], skip_fill: bool)`
+take exactly the logical shape's byte count in native C order. Python
+`a.read_into(dst)` returns dst and `a.write(src, *, skip_fill=False)` returns
+None. For example, `dst = a.read_into(np.empty(a.shape, dtype=a.dtype))`.
+Use the same dtype, alignment, NumPy-owned backing span and access checks
+as for blocks. Sources may be read-only. Keep buffers alive and exclusively
+available until the synchronous call returns. Check the addressable byte
+product before volume I/O. Opening huge sparse arrays and block calls
+remain independent of this limit.
+
+Visit keys in metadata order, last index fastest. Borrow each full packed
+block directly. Reuse one decoded chunk for all other blocks, copying only
+active contiguous runs. Crop edge reads and pad edge writes with native
+fill bits. Additional traversal scratch is zero for a grid of full packed
+blocks, otherwise at most `chunk_bytes`, plus fixed rank-5 counters. The
+block codec and endian costs above still apply. A nominal chunk can exceed
+the logical array, so hosts may reject that layout before allocating.
+No key list, second volume, background job or retained data pointer.
+
+By default replace every key. With `skip_fill=True`, leave absent keys
+absent when every sample matches the metadata fill **bitwise**. Replace
+existing keys even when writing fill over stale data. Exclusive writer
+ownership applies throughout. Keep per-key staging, durability and partial
+failure semantics. The host still creates metadata and publishes the store.
+This is an additional Python and Rust entry point. StackProcessing continues
+to schedule individual blocks.
+
+Verify independent Python reads and writes across ranks, codecs, partial
+edges, padding, missing keys, signed zeros, NaN payloads, byte order, guard
+bytes, invalid buffers, failure cleanup and allocation bounds. Compare raw,
+Zstd and Blosc with the qim3d block loop and Python Zarr on matched layouts
+and real data. Measure concurrency separately before recommending dispatch.

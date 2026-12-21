@@ -39,7 +39,9 @@ and uncompressed datasets.
 
 [Local Zarr v3](zarr/README.md) is available as an optional Rust library
 with Python and .NET bindings. Read or replace complete storage blocks
-in existing raw, Zstd or Blosc arrays. The host owns the hierarchy and
+in existing raw, Zstd or Blosc arrays. Rust and Python also accept
+[whole dense arrays](benchmarks/zarr/VOLUME.md) with at most one decoded
+chunk of traversal scratch. The host owns the hierarchy and
 scheduling. See [the pipeline measurements](benchmarks/zarr/README.md)
 for memory costs and write durability choices.
 

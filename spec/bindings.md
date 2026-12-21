@@ -6,7 +6,10 @@ writer aborts on release. The host pins the buffer for one synchronous call.
 
 [Local Zarr v3](operations/zarr.md) has a separate [private ABI](../zarr/include/zarr.h).
 The optional Python module and .NET ZarrArray use one synchronous call per
-physical block. No Zarr exports are required in the numerical library.
+physical block. Python additionally uses `cp_zarr_v1_read_volume` and
+`cp_zarr_v1_write_volume` for one complete resident array per call.
+Pair this wrapper with the extended storage binary. The .NET ABI is unchanged.
+No Zarr exports are required in the numerical library.
 
 [One-file TIFF I/O](operations/tiff.md) has its own optional
 [private ABI](../tiff/include/tiff.h), shared by the Python module and
