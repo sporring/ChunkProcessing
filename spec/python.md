@@ -31,6 +31,44 @@ The `chunkprocessing` module takes one NumPy array per image. It has no list of 
 
 The [wheel](packages.md) loads the matching adjacent Rust shared library once. Source builds require `CHUNKPROCESSING_LIB`. An explicit override takes precedence and an invalid path fails before execution. Use its private C calling convention directly via ctypes. One synchronous native computation per operation, with the GIL released and strong array references alive. The caller prevents resizing, concurrent mutation and aliasing during the call. Rust retains no pointers and starts no threads. No compiled Python or C shim is required.
 
+## Selecting a numerical backend
+
+For qim3d at b41e739, `chunkprocessing.API_REVISION == 1` identifies this
+Python interface, independent of the private C ABI and array filter revision.
+Use the [scalar type table](scalar-types.md) and operation contracts for
+eligibility. There is no runtime operation discovery.
+
+* `open_backend(path=None)` resolves an explicit filesystem path, otherwise
+  the current `CHUNKPROCESSING_LIB`, otherwise the wheel asset. Source use
+  requires a path or override. An empty override is an error. Accept text
+  paths and path objects. Check pointer width, ABI and the complete numerical
+  symbol set before returning a backend. Raise `BackendUnavailableError`
+  (a RuntimeError) on unavailable, wrong or incomplete builds. Never fall
+  through from a bad selection. No destination is required to open a backend.
+* Cache up to four successful selections by absolute path. Reopening a cached
+  selection shares the backend and avoids symbol checks. Existing objects
+  and their plans stay bound across later selections and cache eviction.
+  Changes of path take effect on the next open. Restart after replacing a
+  binary in place. Existing module calls retain their first successful
+  default for the process. Import alone requires no native library.
+* The returned object exposes the module's numerical operations, workspace
+  queries and plan factories with identical signatures and ownership rules.
+  A consumer may fall back on availability failure before execution. Never
+  retry a failed write. Keep storage selection separate.
+* `backend.validate_sampling_source(src)` and the module function of the
+  same name return the original array or raise ValueError. Accept exactly the
+  source layouts and dtypes of order-zero point sampling, including read-only
+  YX and ZYX views. Check native dtype, rank, positive extents, alignment,
+  owner, strides and reachable bytes using the sampling validator before any
+  consumer reduction. No pixel scan, cast, allocation of pixel storage or
+  retention of pointers. This does not certify interpolation options, other
+  buffers or their disjointness. Sampling repeats its checks at execution.
+
+For example, `backend = chunkprocessing.open_backend()` followed by
+`backend.maximum_into(src, dst)` writes into the supplied array.
+
+## Whole-array operations
+
 These functions use the [scalar types and arithmetic rules](scalar-types.md). Dispatch once by source dtype. The explicit threshold_u16_into, maximum_u16_into, minimum_u16_into and correlate_f32_into names keep their typed restrictions. gaussian_zyx_into also accepts the new numeric types.
 
 Follow the [qim3d dtype policy](scalar-types.md#qim3d-dtype-policy). For a valid public request with an unsupported dtype pair, qim3d should select its original implementation before native dispatch. Do not insert a cast before or after a kernel to make the pair fit. Direct binding calls reject unsupported pairs before writing.

@@ -25,6 +25,13 @@ a separate `build/ChunkProcessing-source.zip` from the top-level .tex and
 .dat files in a local manuscript directory containing main.tex. Keep
 the manuscript and the compiled PDF outside this benchmark directory.
 
+The manuscript lives in the sibling repository `../ChunkProcessingReport`
+relative to the ChunkProcessing root. From `benchmarks/layout`, use
+`python3 -B package.py --paper ../../../ChunkProcessingReport` to read
+the manuscript and write both archives locally. To check the tables before
+packaging, run `tables.py` with a fresh output directory and compare its
+nine files with the files beside `main.tex` in the report repository.
+
 The local measurement bundle can include a source patch against
 d5d67cd. To reproduce the tested tree without changing a checkout,
 run the following in the extracted bundle, with REPO pointing at a

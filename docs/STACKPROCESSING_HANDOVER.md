@@ -3,17 +3,17 @@
 ## 0.1 package integration
 
 The [package guide](PACKAGING.md#stackprocessing) describes the optional
-NuGet route. Keep the existing source workflow for development. In
-`ChunkProcessingMode=NuGet`, add enabled storage references to
-StackProcessing.Core. Use exact version `[0.1.0]` for ChunkProcessing.Zarr,
-ChunkProcessing.Tiff and ChunkProcessing.Hdf5. Keep Zarr for the default
-storage configuration. The numerical package owns the managed types.
-Have NuGet resolve the native assets and disable matching manual file
-copies in package mode.
+NuGet route. Keep the existing source workflow for development. Use
+`ChunkProcessingMode=NuGet` with `ChunkProcessingStorageMode=NuGet`
+for a full package trial. Enable TIFF and HDF5 with `WithTiff=true` and
+`WithHdf5=true`. Zarr is selected by default. StackProcessing.Core now
+references the enabled packages. No external targets or manual native file
+copies are needed. Use storage mode `Files` for prepared storage instead.
 
-On Apple M1 all 203 tests passed at StackProcessing 51976c8b with a
-temporary MSBuild import supplying all three references and an empty
-storage directory. No change to StackProcessing was needed for the test.
+On Apple M1 the refreshed 0.1.0 feed passed all 203 StackProcessing tests
+at 8935b70c with the consumer's in-progress package changes. Its verifier
+matched the dependency graph and deployed assets for all four packages.
+The Python API additions require no changes to managed callers.
 Use the [verified feed](PACKAGING.md#download-a-verified-feed) from one
 commit and a fresh NuGet cache for further trials. Check application
 publish and trimming separately before changing defaults.

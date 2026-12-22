@@ -50,15 +50,17 @@ build, even when reusing the same version.
   and [types](../spec/scalar-types.md). Unsupported views do not justify
   implicit conversion images. General ndarray support and full SciPy
   compatibility are outside 0.1. Keep qim3d fallback and Dask scheduling
-  in qim3d. In a wheel, preserve a way for its adapter to import the
-  matched native loader without requiring this repository on sys.path.
+  in qim3d. Use the public [matched backend](../spec/python.md#selecting-a-numerical-backend)
+  for numerical calls without a checkout. Retain the private adapter for
+  existing dispatch tests during migration.
 * Keep the .NET 10 public span and plane interfaces, the existing
   assembly name and AssemblyVersion 1.0.0.0 for binary references.
   Use 0.1.0 for package and product versions and 0.1.0.0 for file version.
   StackProcessing can still pass a local assembly and the matching
   library paths. Its current source preparation includes Zarr by default,
-  with TIFF and HDF5 opt-in. Keep source and package modes mutually
-  exclusive in future consumer builds. Exercise both build and publish.
+  with TIFF and HDF5 opt-in. The consumer can select NuGet for numerical
+  code alone or [for storage too](PACKAGING.md#stackprocessing).
+  Exercise both build and publish.
 * The private C ABI uses its own version. Ship a matched wrapper/native
   set. Retain the ABI and missing-library checks. Never infer that all v1
   binaries have the same symbols. Keep the environment overrides for

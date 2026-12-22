@@ -1356,6 +1356,13 @@ def _axes(axes, rank):
     return normalized
 
 
+def validate_sampling_source(src):
+    """Run the same source-only checks as order-zero point sampling."""
+    _kind(src, types=_SELECT_TYPES)
+    _sampling_storage(src, src.dtype, _shape(src.shape))
+    return src
+
+
 def _sampling_storage(src, dtype, shape):
     if (
         type(src) is not np.ndarray

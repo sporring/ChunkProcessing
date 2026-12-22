@@ -5,6 +5,7 @@ import sys
 import unittest
 from importlib.metadata import distribution
 from pathlib import Path
+from unittest.mock import patch
 
 import chunkprocessing as cp
 import numpy as np
@@ -24,6 +25,19 @@ class Installed(unittest.TestCase):
             any(name.startswith("chunkprocessing_") for name in sys.modules)
         )
         self.assertEqual(Path(cp._library()._name).parent, package.parent)
+
+    def test_select_after_bundled_success(self):
+        bundled = cp.open_backend()
+        src = np.arange(6, dtype=np.uint16).reshape(1, 2, 3)
+        out = np.full_like(src, 99)
+        with patch.dict(os.environ, CHUNKPROCESSING_LIB=""):
+            with self.assertRaises(cp.BackendUnavailableError):
+                cp.open_backend().maximum_into(src, out)
+            np.testing.assert_array_equal(out, 99)
+            self.assertIs(cp.open_backend(cp._library()._name), bundled)
+            self.assertIs(bundled.maximum_into(src, out), out)
+            np.testing.assert_array_equal(out, [[[4, 5, 5], [4, 5, 5]]])
+        self.assertIs(cp.open_backend(), bundled)
 
     def test_maximum(self):
         src = np.zeros((3, 5, 7), dtype=np.uint16)

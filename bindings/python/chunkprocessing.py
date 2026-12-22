@@ -16,13 +16,15 @@ Plan scratch sizes count elements unless marked as bytes.
 
 The wheel loads its adjacent numerical library. For a source build or an
 explicit override, set CHUNKPROCESSING_LIB before the first call.
-Missing builds raise RuntimeError. Invalid parameters, incompatible
+For explicit selection, use open_backend(). Missing or incompatible builds
+raise BackendUnavailableError. Invalid parameters, incompatible
 buffers or insufficient scratch generally raise ValueError. Discard
 output if execution fails.
 """
 
 import os
 from functools import lru_cache
+from threading import RLock
 
 if __package__:
     from . import _native
@@ -31,7 +33,11 @@ else:
 
 __version__ = "0.1.0"
 
+API_REVISION = 1
+
 __all__ = [
+    "API_REVISION",
+    "BackendUnavailableError",
     "affine_plan",
     "boxes_into",
     "correlate_f32_into",
@@ -55,6 +61,7 @@ __all__ = [
     "median_preferred_scratch_len",
     "minimum_into",
     "minimum_u16_into",
+    "open_backend",
     "resize_into",
     "rotate_plan",
     "sample_into",
@@ -66,1189 +73,1316 @@ __all__ = [
     "tensor_plan",
     "threshold_into",
     "threshold_u16_into",
+    "validate_sampling_source",
     "zoom_plan",
 ]
 
 
-@lru_cache(maxsize=1)
-def _library():
-    path = os.environ.get("CHUNKPROCESSING_LIB")
-    if path is None and __package__ == "chunkprocessing":
-        from ._asset import LIBRARY
+class BackendUnavailableError(RuntimeError):
+    """The selected numerical library could not be loaded or matched."""
 
-        path = LIBRARY
+
+_open_lock = RLock()
+
+
+@lru_cache(maxsize=4)
+def _open_matched(path):
     lib = _native.load_matched(path)
     if lib is None:
-        raise RuntimeError("Set CHUNKPROCESSING_LIB to the matching native library")
-    return lib
+        raise BackendUnavailableError(
+            f"Unavailable or incompatible numerical library: {path!r}"
+        )
+    return _Backend(lib)
 
 
-def threshold_u16_into(src, level, out):
-    """Write strict UInt16 > integer level into a Boolean array of rank 1–4.
-
-    Parameters
-    ----------
-    src : ndarray
-        Rank 1 to 4, uint16 only.
-    level : int
-        Python integer in [0, 65535].
-    out : ndarray of bool
-        Same shape as src. Equality gives False.
-
-    Returns
-    -------
-    ndarray
-        The supplied output array.
-    """
-    if out is None or _native.threshold(_library(), src, level, out) is NotImplemented:
-        raise ValueError("Invalid UInt16 threshold input or level")
-    return out
-
-
-def maximum_u16_into(src, out):
-    """Centered 3×3×3 reflected maximum.
+def open_backend(path=None):
+    """Select and validate a numerical library before supplying any arrays.
 
     Parameters
     ----------
-    src : ndarray of uint16
-        Nonempty ZYX volume.
-    out : ndarray
-        Writable destination with the input shape and dtype.
+    path : str or path-like, optional
+        Explicit library file. If omitted, use the current CHUNKPROCESSING_LIB
+        override or, if unset, the library shipped with the wheel.
 
     Returns
     -------
-    ndarray
-        The supplied output array.
+    backend
+        Cached object with the same numerical methods and plans as this
+        module. Retain it across calls. Its selection stays fixed even if the
+        environment changes. Restart after replacing a binary in place.
 
-    Notes
-    -----
-    Each result uses radius one on all three axes. No image scratch is needed.
+    Raises
+    ------
+    BackendUnavailableError
+        Missing library, unsupported ABI or incomplete export set. An invalid
+        override never falls back to the bundled library.
     """
-    return _native.maximum_u16_into(_library(), src, out)
+    if path is None:
+        path = os.environ.get("CHUNKPROCESSING_LIB")
+        if path is None and __package__ == "chunkprocessing":
+            try:
+                from ._asset import LIBRARY
+            except ImportError as exc:
+                raise BackendUnavailableError("Missing numerical wheel asset") from exc
+
+            path = LIBRARY
+    if path is None:
+        raise BackendUnavailableError(
+            "Set CHUNKPROCESSING_LIB or supply a library path"
+        )
+    path = os.fspath(path)
+    if not isinstance(path, str) or not path or "\0" in path:
+        raise BackendUnavailableError("Expected a nonempty library file path")
+    # Keep the working directory in the key for relative overrides. Resolve
+    # symlinks in the loader on cache misses only.
+    if not os.path.isabs(path):
+        path = os.path.abspath(path)
+    # CDLL releases the GIL. Serialize first opens, never numerical work.
+    with _open_lock:
+        return _open_matched(path)
 
 
-def minimum_u16_into(src, out):
-    """Centered 3×3×3 reflected minimum.
-
-    Parameters
-    ----------
-    src : ndarray of uint16
-        Nonempty ZYX volume.
-    out : ndarray
-        Writable destination with the input shape and dtype.
-
-    Returns
-    -------
-    ndarray
-        The supplied output array.
-
-    Notes
-    -----
-    Each result uses radius one on all three axes. No image scratch is needed.
-    """
-    return _native.minimum_u16_into(_library(), src, out)
+@lru_cache(maxsize=1)
+def _library():
+    return open_backend()._lib
 
 
-def median_preferred_scratch_len(shape, dtype, radius):
-    """Return the preferred flat workspace length for median_into.
+class _Operations:
+    __slots__ = ()
 
-    Parameters
-    ----------
-    shape : tuple of int
-        Positive ZYX dimensions.
-    dtype : numpy.dtype
-        Native input dtype.
-    radius : int
-        Nonnegative median radius.
+    @staticmethod
+    def validate_sampling_source(src):
+        """Check storage before reading a YX or ZYX sampling source.
 
-    Returns
-    -------
-    int
-        Input elements per concurrent call. For uint8 and uint16 inputs
-        with three nonsingleton axes, supplying this many enables rolling
-        histograms at radii 2 and 3. Other cases return the minimum.
+        Return src by identity or raise ValueError. Accept the dtypes and
+        layouts of order-zero point sampling, including read-only sources.
+        No pixels are read or copied. Sampling still checks order, mode,
+        output, workspace and aliasing at execution.
+        """
+        return _native.validate_sampling_source(src)
 
-    Notes
-    -----
-    A flat buffer can be reused without clearing. The returned length
-    applies to median_into. For median_plan use plan.workspace(shape).
-    """
-    return _native.median_preferred_scratch_len(_library(), shape, dtype, radius)
+    def threshold_u16_into(self, src, level, out):
+        """Write strict UInt16 > integer level into a Boolean array of rank 1–4.
 
+        Parameters
+        ----------
+        src : ndarray
+            Rank 1 to 4, uint16 only.
+        level : int
+            Python integer in [0, 65535].
+        out : ndarray of bool
+            Same shape as src. Equality gives False.
 
-def median_into(src, radius, out, *, mode="zero", scratch=None, policy="total"):
-    """Odd median on nonsingleton axes.
+        Returns
+        -------
+        ndarray
+            The supplied output array.
+        """
+        if (
+            out is None
+            or _native.threshold(self._lib, src, level, out) is NotImplemented
+        ):
+            raise ValueError("Invalid UInt16 threshold input or level")
+        return out
 
-    Parameters
-    ----------
-    src : ndarray
-        Nonempty ZYX volume. Numeric and Boolean samples are supported.
-    radius : int
-        Nonnegative radius. Width is 2*radius + 1.
-    out : ndarray
-        Writable destination with the input shape and dtype.
-    mode : {"zero", "reflect"}, optional
-        Count exterior zeros by default. Reflection repeats the edge sample.
-    scratch : ndarray, optional
-        Flat writable workspace in the source dtype, disjoint from src
-        and out. The minimum is width**k elements, where k counts axes
-        longer than one. Omit for minimum allocation. If the preferred
-        length is available, the kernel may overwrite that entire prefix.
-        Pass only the minimum slice to preserve the rest of a larger array.
-    policy : {"total", "propagate"}, optional
-        Floats use total order by default. Only floating inputs accept
-        "propagate", which returns NaN for any NaN in the neighborhood.
+    def maximum_u16_into(self, src, out):
+        """Centered 3×3×3 reflected maximum.
 
-    Returns
-    -------
-    ndarray
-        The supplied output array.
+        Parameters
+        ----------
+        src : ndarray of uint16
+            Nonempty ZYX volume.
+        out : ndarray
+            Writable destination with the input shape and dtype.
 
-    Notes
-    -----
-    Rank the whole neighborhood together. A length-one axis contributes
-    one position. For a YX image or explicit footprint use median_plan.
+        Returns
+        -------
+        ndarray
+            The supplied output array.
 
-    Examples
-    --------
-    >>> import numpy as np
-    >>> src = np.arange(125, dtype=np.uint16).reshape(5, 5, 5)
-    >>> n = median_preferred_scratch_len(src.shape, src.dtype, 2)
-    >>> work = np.empty(n, dtype=src.dtype)
-    >>> dst = median_into(src, 2, np.empty_like(src), scratch=work)
-    >>> int(dst[2, 2, 2]), int(dst[0, 0, 0])
-    (62, 0)
-    """
-    return _native.median_into(
-        _library(), src, radius, out, mode=mode, scratch=scratch, policy=policy
-    )
+        Notes
+        -----
+        Each result uses radius one on all three axes. No image scratch is needed.
+        """
+        return _native.maximum_u16_into(self._lib, src, out)
 
+    def minimum_u16_into(self, src, out):
+        """Centered 3×3×3 reflected minimum.
 
-def resize_into(src, out, *, mode="linear"):
-    """Resize to out.shape using endpoint linear or nearest sampling.
+        Parameters
+        ----------
+        src : ndarray of uint16
+            Nonempty ZYX volume.
+        out : ndarray
+            Writable destination with the input shape and dtype.
 
-    Parameters
-    ----------
-    src : ndarray
-        Nonempty ZYX volume. Numeric and Boolean samples are supported.
-    out : ndarray
-        ZYX destination of the same dtype. Its shape defines the resize.
-    mode : {"linear", "nearest"}, optional
-        Default is linear. Boolean data requires nearest.
+        Returns
+        -------
+        ndarray
+            The supplied output array.
 
-    Returns
-    -------
-    ndarray
-        The supplied output array.
-    """
-    return _native.resize_into(_library(), src, out, mode=mode)
+        Notes
+        -----
+        Each result uses radius one on all three axes. No image scratch is needed.
+        """
+        return _native.minimum_u16_into(self._lib, src, out)
 
+    def median_preferred_scratch_len(self, shape, dtype, radius):
+        """Return the preferred flat workspace length for median_into.
 
-def correlate_f32_into(src, weights, out):
-    """Apply finite Float32 weights in ZYX order with a zero exterior.
+        Parameters
+        ----------
+        shape : tuple of int
+            Positive ZYX dimensions.
+        dtype : numpy.dtype
+            Native input dtype.
+        radius : int
+            Nonnegative median radius.
 
-    Parameters
-    ----------
-    src : ndarray of float32
-        ZYX volume.
-    weights : ndarray
-        Finite odd-sized ZYX kernel in stored order, with no axis reversal. Use
-        float64 for float64 input and float32 otherwise.
-    out : ndarray
-        Writable destination with the input shape and dtype.
+        Returns
+        -------
+        int
+            Input elements per concurrent call. For uint8 and uint16 inputs
+            with three nonsingleton axes, supplying this many enables rolling
+            histograms at radii 2 and 3. Other cases return the minimum.
 
-    Returns
-    -------
-    ndarray
-        The supplied output array.
+        Notes
+        -----
+        A flat buffer can be reused without clearing. The returned length
+        applies to median_into. For median_plan use plan.workspace(shape).
+        """
+        return _native.median_preferred_scratch_len(self._lib, shape, dtype, radius)
 
-    Notes
-    -----
-    Use an asymmetric kernel to distinguish this operation from flipped convolution.
-    Outside samples are zero.
-    """
-    return _native.correlate_f32_into(_library(), src, weights, out)
+    def median_into(
+        self, src, radius, out, *, mode="zero", scratch=None, policy="total"
+    ):
+        """Odd median on nonsingleton axes.
 
+        Parameters
+        ----------
+        src : ndarray
+            Nonempty ZYX volume. Numeric and Boolean samples are supported.
+        radius : int
+            Nonnegative radius. Width is 2*radius + 1.
+        out : ndarray
+            Writable destination with the input shape and dtype.
+        mode : {"zero", "reflect"}, optional
+            Count exterior zeros by default. Reflection repeats the edge sample.
+        scratch : ndarray, optional
+            Flat writable workspace in the source dtype, disjoint from src
+            and out. The minimum is width**k elements, where k counts axes
+            longer than one. Omit for minimum allocation. If the preferred
+            length is available, the kernel may overwrite that entire prefix.
+            Pass only the minimum slice to preserve the rest of a larger array.
+        policy : {"total", "propagate"}, optional
+            Floats use total order by default. Only floating inputs accept
+            "propagate", which returns NaN for any NaN in the neighborhood.
 
-def gaussian_derivative_workspace_bytes(
-    shape, dtype, sigma, *, order, axes=None, radius=None, mode="reflect"
-):
-    """Return scratch bytes for matching integer Gaussian derivatives.
+        Returns
+        -------
+        ndarray
+            The supplied output array.
 
-    Use the shape and dtype of the source and the same filter parameters
-    as gaussian_derivative_into. Allocate a flat native float64 workspace
-    of this many bytes divided by eight. Includes taps and rolling storage.
-    """
-    return _native.gaussian_derivative_workspace_bytes(
-        _library(),
-        shape,
+        Notes
+        -----
+        Rank the whole neighborhood together. A length-one axis contributes
+        one position. For a YX image or explicit footprint use median_plan.
+
+        Examples
+        --------
+        >>> import numpy as np
+        >>> src = np.arange(125, dtype=np.uint16).reshape(5, 5, 5)
+        >>> n = median_preferred_scratch_len(src.shape, src.dtype, 2)
+        >>> work = np.empty(n, dtype=src.dtype)
+        >>> dst = median_into(src, 2, np.empty_like(src), scratch=work)
+        >>> int(dst[2, 2, 2]), int(dst[0, 0, 0])
+        (62, 0)
+        """
+        return _native.median_into(
+            self._lib, src, radius, out, mode=mode, scratch=scratch, policy=policy
+        )
+
+    def resize_into(self, src, out, *, mode="linear"):
+        """Resize to out.shape using endpoint linear or nearest sampling.
+
+        Parameters
+        ----------
+        src : ndarray
+            Nonempty ZYX volume. Numeric and Boolean samples are supported.
+        out : ndarray
+            ZYX destination of the same dtype. Its shape defines the resize.
+        mode : {"linear", "nearest"}, optional
+            Default is linear. Boolean data requires nearest.
+
+        Returns
+        -------
+        ndarray
+            The supplied output array.
+        """
+        return _native.resize_into(self._lib, src, out, mode=mode)
+
+    def correlate_f32_into(self, src, weights, out):
+        """Apply finite Float32 weights in ZYX order with a zero exterior.
+
+        Parameters
+        ----------
+        src : ndarray of float32
+            ZYX volume.
+        weights : ndarray
+            Finite odd-sized ZYX kernel in stored order, with no axis reversal. Use
+            float64 for float64 input and float32 otherwise.
+        out : ndarray
+            Writable destination with the input shape and dtype.
+
+        Returns
+        -------
+        ndarray
+            The supplied output array.
+
+        Notes
+        -----
+        Use an asymmetric kernel to distinguish this operation from flipped convolution.
+        Outside samples are zero.
+        """
+        return _native.correlate_f32_into(self._lib, src, weights, out)
+
+    def gaussian_derivative_workspace_bytes(
+        self, shape, dtype, sigma, *, order, axes=None, radius=None, mode="reflect"
+    ):
+        """Return scratch bytes for matching integer Gaussian derivatives.
+
+        Use the shape and dtype of the source and the same filter parameters
+        as gaussian_derivative_into. Allocate a flat native float64 workspace
+        of this many bytes divided by eight. Includes taps and rolling storage.
+        """
+        return _native.gaussian_derivative_workspace_bytes(
+            self._lib,
+            shape,
+            dtype,
+            sigma,
+            order=order,
+            axes=axes,
+            radius=radius,
+            mode=mode,
+        )
+
+    def gaussian_derivative_into(
+        self,
+        src,
+        sigma,
+        out,
+        *,
+        order,
+        axes=None,
+        radius=None,
+        mode="reflect",
+        cval=0,
+        scratch=None,
+    ):
+        """Write Gaussian derivatives of orders 0–6 in selected axis order.
+
+        Parameters
+        ----------
+        src : ndarray
+            Nonempty numeric YX or ZYX array.
+        sigma : float or tuple of float
+            Nonnegative Gaussian scales in samples. Zero skips the corresponding axis.
+        out : ndarray
+            Same shape. Match the input type or use float32 or float64 for integer input.
+        order : int or tuple of int
+            Orders 0 to 6 in axes order, including at least one derivative.
+        axes : tuple of int, optional
+            Distinct axes in pass order. Negative indices count from the end. Default is
+            all axes.
+        radius : int or tuple of int, optional
+            Nonnegative support radius per selected axis. Default is floor(4*sigma +
+            0.5).
+        mode : str or tuple of str, optional
+            Reflect, mirror, nearest, wrap or constant in lowercase, once or per
+            selected axis.
+        cval : scalar, optional
+            Exterior value for constant boundaries.
+        scratch : ndarray, optional
+            For floating output, max(src.shape) output elements. For matching
+            integers, supply gaussian_derivative_workspace_bytes(...) // 8 float64
+            elements. Allocate automatically if omitted.
+
+        Returns
+        -------
+        ndarray
+            The supplied output array.
+
+        Notes
+        -----
+        Integer results round once to nearest even with saturation. Floating
+        outputs store in destination precision after each axis. A zero
+        scale skips even a requested derivative.
+        """
+        return _native.gaussian_derivative_into(
+            self._lib,
+            src,
+            sigma,
+            out,
+            order=order,
+            axes=axes,
+            radius=radius,
+            mode=mode,
+            cval=cval,
+            scratch=scratch,
+        )
+
+    def gaussian_zyx_into(
+        self,
+        src,
+        sigma,
+        out,
+        *,
+        order=0,
+        radius=None,
+        scratch=None,
+        mode="reflect",
+        cval=0,
+        axes=None,
+        policy="standard",
+    ):
+        """Smooth selected axes or compute one floating first partial with order.
+
+        Parameters
+        ----------
+        src : ndarray
+            Nonempty numeric YX or ZYX array.
+        sigma : float or tuple of float
+            Nonnegative Gaussian scales in samples. Zero skips the corresponding axis.
+        out : ndarray
+            Same shape and dtype, or float32 or float64 for integer input with at least
+            one positive smoothing scale.
+        order : int or tuple of int, optional
+            Zero smooths. For one first partial specify a single 1 and otherwise zeros.
+            Partials require matching floats, increasing axes and reflect or nearest.
+        radius : int or tuple of int, optional
+            Nonnegative support radius per selected axis. Default is floor(4*sigma +
+            0.5).
+        scratch : ndarray, optional
+            Flat output-typed scratch. For mixed types, reordered axes or per-axis modes
+            use max(src.shape) elements. Otherwise use H*W*max(0, number of positive
+            scales - 1). Allocated if omitted.
+        mode : str or tuple of str, optional
+            Reflect, mirror, nearest, wrap or constant in lowercase, once or per
+            selected axis.
+        cval : scalar, optional
+            Exterior value for constant boundaries.
+        axes : tuple of int, optional
+            Distinct axes in pass order. Negative indices count from the end. Default is
+            all axes.
+
+        policy : {"standard", "propagate", "auto"}, optional
+            For matching floats select propagate to omit zero taps and propagate
+            active NaNs and infinity signs. Auto uses standard smoothing unless
+            samples or constant padding contain negative zero, nonfinite samples
+            or magnitudes above one quarter of the Float64 maximum. Padding
+            must be finite. Auto and propagate require order zero.
+
+        Returns
+        -------
+        ndarray
+            The supplied output array.
+
+        Notes
+        -----
+        Also exported as gaussian_into. Values are stored in the destination dtype
+        between separable passes. Float64 propagation preserves finite constants
+        and local bounds without a preliminary scan. Standard smoothing can round
+        a finite constant by a few last bits. Auto decides once for the whole
+        array with at most one bounds scan. Use an explicit policy if processing
+        independent regions must give the same rounding throughout.
+        """
+        return _native.gaussian_zyx_into(
+            self._lib,
+            src,
+            sigma,
+            out,
+            order=order,
+            radius=radius,
+            scratch=scratch,
+            mode=mode,
+            cval=cval,
+            axes=axes,
+            policy=policy,
+        )
+
+    def threshold_into(self, src, level, out):
+        """Write strict src > level into a Boolean array of rank 1–4.
+
+        Parameters
+        ----------
+        src : ndarray
+            Rank 1 to 4, numeric or Boolean.
+        level : scalar
+            Finite threshold in the source range. Use an integer for integer data.
+            For 64-bit integer inputs, Boolean and floating levels are rejected.
+        out : ndarray of bool
+            Same shape as src. Equality gives False.
+
+        Returns
+        -------
+        ndarray
+            The supplied output array.
+
+        Examples
+        --------
+        >>> import numpy as np
+        >>> x = np.array([4, 5, 6], dtype=np.uint16)
+        >>> threshold_into(x, 5, np.empty(x.shape, dtype=bool)).tolist()
+        [False, False, True]
+        """
+        return _native.threshold_into(self._lib, src, level, out)
+
+    def maximum_into(self, src, out, *, policy="total"):
+        """Centered 3×3×3 reflected maximum, with total order by default.
+
+        Parameters
+        ----------
+        src : ndarray
+            Nonempty ZYX volume. Numeric and Boolean samples are supported.
+        out : ndarray
+            Writable destination with the input shape and dtype.
+
+        policy : {"total", "propagate"}, optional
+            For floats select total ordering or propagate any active NaN.
+            Propagation requires a flat footprint.
+
+        Returns
+        -------
+        ndarray
+            The supplied output array.
+
+        Notes
+        -----
+        Each result uses radius one on all three axes. No image scratch is needed.
+        """
+        return _native.maximum_into(self._lib, src, out, policy=policy)
+
+    def minimum_into(self, src, out, *, policy="total"):
+        """Centered 3×3×3 reflected minimum, with total order by default.
+
+        Parameters
+        ----------
+        src : ndarray
+            Nonempty ZYX volume. Numeric and Boolean samples are supported.
+        out : ndarray
+            Writable destination with the input shape and dtype.
+
+        policy : {"total", "propagate"}, optional
+            For floats select total ordering or propagate any active NaN.
+            Propagation requires a flat footprint.
+
+        Returns
+        -------
+        ndarray
+            The supplied output array.
+
+        Notes
+        -----
+        Each result uses radius one on all three axes. No image scratch is needed.
+        """
+        return _native.minimum_into(self._lib, src, out, policy=policy)
+
+    def correlate_into(self, src, weights, out):
+        """Apply ZYX weights with zero exterior.
+
+        Parameters
+        ----------
+        src : ndarray
+            Numeric ZYX volume.
+        weights : ndarray
+            Finite odd-sized ZYX kernel in stored order, with no axis reversal. Use
+            float64 for float64 input and float32 otherwise.
+        out : ndarray
+            Writable destination with the input shape and dtype.
+
+        Returns
+        -------
+        ndarray
+            The supplied output array.
+
+        Notes
+        -----
+        Use an asymmetric kernel to distinguish this operation from flipped convolution.
+        Outside samples are zero.
+        """
+        return _native.correlate_into(self._lib, src, weights, out)
+
+    gaussian_into = gaussian_zyx_into
+
+    def median_plan(
+        self,
         dtype,
-        sigma,
-        order=order,
-        axes=axes,
-        radius=radius,
-        mode=mode,
-    )
+        size=None,
+        footprint=None,
+        origin=0,
+        mode="reflect",
+        cval=0,
+        *,
+        axes=None,
+        policy="total",
+    ):
+        """Reusable upper-median plan for a box or a Boolean footprint.
 
+        Parameters
+        ----------
+        dtype : dtype-like
+            Source sample type.
+        size : int or tuple of int, optional
+            Positive widths on the selected axes.
+        footprint : ndarray of bool, optional
+            Active votes on the selected axes. At least one entry must be true.
+        origin : int or tuple of int, optional
+            Anchor offset from floor(size/2) on each selected axis.
+        mode : str, optional
+            Physical border rule. Choose reflect (repeat endpoints), mirror, nearest,
+            wrap or constant.
+        cval : scalar, optional
+            Exterior value for constant boundaries.
+        axes : tuple of int, optional
+            Distinct axes in pass order. Negative indices count from the end. Default is
+            all axes.
 
-def gaussian_derivative_into(
-    src,
-    sigma,
-    out,
-    *,
-    order,
-    axes=None,
-    radius=None,
-    mode="reflect",
-    cval=0,
-    scratch=None,
-):
-    """Write Gaussian derivatives of orders 0–6 in selected axis order.
+        policy : {"total", "propagate"}, optional
+            For floats select total ordering or propagate any active NaN.
+            Propagation requires a flat footprint.
 
-    Parameters
-    ----------
-    src : ndarray
-        Nonempty numeric YX or ZYX array.
-    sigma : float or tuple of float
-        Nonnegative Gaussian scales in samples. Zero skips the corresponding axis.
-    out : ndarray
-        Same shape. Match the input type or use float32 or float64 for integer input.
-    order : int or tuple of int
-        Orders 0 to 6 in axes order, including at least one derivative.
-    axes : tuple of int, optional
-        Distinct axes in pass order. Negative indices count from the end. Default is
-        all axes.
-    radius : int or tuple of int, optional
-        Nonnegative support radius per selected axis. Default is floor(4*sigma +
-        0.5).
-    mode : str or tuple of str, optional
-        Reflect, mirror, nearest, wrap or constant in lowercase, once or per
-        selected axis.
-    cval : scalar, optional
-        Exterior value for constant boundaries.
-    scratch : ndarray, optional
-        For floating output, max(src.shape) output elements. For matching
-        integers, supply gaussian_derivative_workspace_bytes(...) // 8 float64
-        elements. Allocate automatically if omitted.
+        Returns
+        -------
+        neighborhood plan
+            Call apply_into(src, out, work=None) on YX or ZYX arrays. workspace(shape)
+            counts flat workspace_dtype elements. workspace_bytes(shape) gives bytes.
+            The plan allocates scratch when omitted.
 
-    Returns
-    -------
-    ndarray
-        The supplied output array.
+        Notes
+        -----
+        Use one of size or footprint. Each selected footprint entry contributes, even on
+        singleton axes. For integer rank filters a float32 or float64 output converts
+        only the selected value.
 
-    Notes
-    -----
-    Integer results round once to nearest even with saturation. Floating
-    outputs store in destination precision after each axis. A zero
-    scale skips even a requested derivative.
-    """
-    return _native.gaussian_derivative_into(
-        _library(),
-        src,
-        sigma,
-        out,
-        order=order,
-        axes=axes,
-        radius=radius,
-        mode=mode,
-        cval=cval,
-        scratch=scratch,
-    )
+        Examples
+        --------
+        >>> import numpy as np
+        >>> a = np.arange(9, dtype=np.int16).reshape(3, 3)
+        >>> plan = median_plan(a.dtype, size=3)
+        >>> work = np.empty(plan.workspace(a.shape), plan.workspace_dtype)
+        >>> int(plan.apply_into(a, np.empty_like(a), work)[1, 1])
+        4
+        """
+        return _native.median_plan(
+            self._lib,
+            dtype,
+            size,
+            footprint,
+            origin,
+            mode,
+            cval,
+            axes=axes,
+            policy=policy,
+        )
 
-
-def gaussian_zyx_into(
-    src,
-    sigma,
-    out,
-    *,
-    order=0,
-    radius=None,
-    scratch=None,
-    mode="reflect",
-    cval=0,
-    axes=None,
-    policy="standard",
-):
-    """Smooth selected axes or compute one floating first partial with order.
-
-    Parameters
-    ----------
-    src : ndarray
-        Nonempty numeric YX or ZYX array.
-    sigma : float or tuple of float
-        Nonnegative Gaussian scales in samples. Zero skips the corresponding axis.
-    out : ndarray
-        Same shape and dtype, or float32 or float64 for integer input with at least
-        one positive smoothing scale.
-    order : int or tuple of int, optional
-        Zero smooths. For one first partial specify a single 1 and otherwise zeros.
-        Partials require matching floats, increasing axes and reflect or nearest.
-    radius : int or tuple of int, optional
-        Nonnegative support radius per selected axis. Default is floor(4*sigma +
-        0.5).
-    scratch : ndarray, optional
-        Flat output-typed scratch. For mixed types, reordered axes or per-axis modes
-        use max(src.shape) elements. Otherwise use H*W*max(0, number of positive
-        scales - 1). Allocated if omitted.
-    mode : str or tuple of str, optional
-        Reflect, mirror, nearest, wrap or constant in lowercase, once or per
-        selected axis.
-    cval : scalar, optional
-        Exterior value for constant boundaries.
-    axes : tuple of int, optional
-        Distinct axes in pass order. Negative indices count from the end. Default is
-        all axes.
-
-    policy : {"standard", "propagate", "auto"}, optional
-        For matching floats select propagate to omit zero taps and propagate
-        active NaNs and infinity signs. Auto uses standard smoothing unless
-        samples or constant padding contain negative zero, nonfinite samples
-        or magnitudes above one quarter of the Float64 maximum. Padding
-        must be finite. Auto and propagate require order zero.
-
-    Returns
-    -------
-    ndarray
-        The supplied output array.
-
-    Notes
-    -----
-    Also exported as gaussian_into. Values are stored in the destination dtype
-    between separable passes. Float64 propagation preserves finite constants
-    and local bounds without a preliminary scan. Standard smoothing can round
-    a finite constant by a few last bits. Auto decides once for the whole
-    array with at most one bounds scan. Use an explicit policy if processing
-    independent regions must give the same rounding throughout.
-    """
-    return _native.gaussian_zyx_into(
-        _library(),
-        src,
-        sigma,
-        out,
-        order=order,
-        radius=radius,
-        scratch=scratch,
-        mode=mode,
-        cval=cval,
-        axes=axes,
-        policy=policy,
-    )
-
-
-def threshold_into(src, level, out):
-    """Write strict src > level into a Boolean array of rank 1–4.
-
-    Parameters
-    ----------
-    src : ndarray
-        Rank 1 to 4, numeric or Boolean.
-    level : scalar
-        Finite threshold in the source range. Use an integer for integer data.
-        For 64-bit integer inputs, Boolean and floating levels are rejected.
-    out : ndarray of bool
-        Same shape as src. Equality gives False.
-
-    Returns
-    -------
-    ndarray
-        The supplied output array.
-
-    Examples
-    --------
-    >>> import numpy as np
-    >>> x = np.array([4, 5, 6], dtype=np.uint16)
-    >>> threshold_into(x, 5, np.empty(x.shape, dtype=bool)).tolist()
-    [False, False, True]
-    """
-    return _native.threshold_into(_library(), src, level, out)
-
-
-def maximum_into(src, out, *, policy="total"):
-    """Centered 3×3×3 reflected maximum, with total order by default.
-
-    Parameters
-    ----------
-    src : ndarray
-        Nonempty ZYX volume. Numeric and Boolean samples are supported.
-    out : ndarray
-        Writable destination with the input shape and dtype.
-
-    policy : {"total", "propagate"}, optional
-        For floats select total ordering or propagate any active NaN.
-        Propagation requires a flat footprint.
-
-    Returns
-    -------
-    ndarray
-        The supplied output array.
-
-    Notes
-    -----
-    Each result uses radius one on all three axes. No image scratch is needed.
-    """
-    return _native.maximum_into(_library(), src, out, policy=policy)
-
-
-def minimum_into(src, out, *, policy="total"):
-    """Centered 3×3×3 reflected minimum, with total order by default.
-
-    Parameters
-    ----------
-    src : ndarray
-        Nonempty ZYX volume. Numeric and Boolean samples are supported.
-    out : ndarray
-        Writable destination with the input shape and dtype.
-
-    policy : {"total", "propagate"}, optional
-        For floats select total ordering or propagate any active NaN.
-        Propagation requires a flat footprint.
-
-    Returns
-    -------
-    ndarray
-        The supplied output array.
-
-    Notes
-    -----
-    Each result uses radius one on all three axes. No image scratch is needed.
-    """
-    return _native.minimum_into(_library(), src, out, policy=policy)
-
-
-def correlate_into(src, weights, out):
-    """Apply ZYX weights with zero exterior.
-
-    Parameters
-    ----------
-    src : ndarray
-        Numeric ZYX volume.
-    weights : ndarray
-        Finite odd-sized ZYX kernel in stored order, with no axis reversal. Use
-        float64 for float64 input and float32 otherwise.
-    out : ndarray
-        Writable destination with the input shape and dtype.
-
-    Returns
-    -------
-    ndarray
-        The supplied output array.
-
-    Notes
-    -----
-    Use an asymmetric kernel to distinguish this operation from flipped convolution.
-    Outside samples are zero.
-    """
-    return _native.correlate_into(_library(), src, weights, out)
-
-
-gaussian_into = gaussian_zyx_into
-
-
-def median_plan(
-    dtype,
-    size=None,
-    footprint=None,
-    origin=0,
-    mode="reflect",
-    cval=0,
-    *,
-    axes=None,
-    policy="total",
-):
-    """Reusable upper-median plan for a box or a Boolean footprint.
-
-    Parameters
-    ----------
-    dtype : dtype-like
-        Source sample type.
-    size : int or tuple of int, optional
-        Positive widths on the selected axes.
-    footprint : ndarray of bool, optional
-        Active votes on the selected axes. At least one entry must be true.
-    origin : int or tuple of int, optional
-        Anchor offset from floor(size/2) on each selected axis.
-    mode : str, optional
-        Physical border rule. Choose reflect (repeat endpoints), mirror, nearest,
-        wrap or constant.
-    cval : scalar, optional
-        Exterior value for constant boundaries.
-    axes : tuple of int, optional
-        Distinct axes in pass order. Negative indices count from the end. Default is
-        all axes.
-
-    policy : {"total", "propagate"}, optional
-        For floats select total ordering or propagate any active NaN.
-        Propagation requires a flat footprint.
-
-    Returns
-    -------
-    neighborhood plan
-        Call apply_into(src, out, work=None) on YX or ZYX arrays. workspace(shape)
-        counts flat workspace_dtype elements. workspace_bytes(shape) gives bytes.
-        The plan allocates scratch when omitted.
-
-    Notes
-    -----
-    Use one of size or footprint. Each selected footprint entry contributes, even on
-    singleton axes. For integer rank filters a float32 or float64 output converts
-    only the selected value.
-
-    Examples
-    --------
-    >>> import numpy as np
-    >>> a = np.arange(9, dtype=np.int16).reshape(3, 3)
-    >>> plan = median_plan(a.dtype, size=3)
-    >>> work = np.empty(plan.workspace(a.shape), plan.workspace_dtype)
-    >>> int(plan.apply_into(a, np.empty_like(a), work)[1, 1])
-    4
-    """
-    return _native.median_plan(
-        _library(), dtype, size, footprint, origin, mode, cval, axes=axes, policy=policy
-    )
-
-
-def grey_plan(
-    kind,
-    dtype,
-    footprint=None,
-    origin=0,
-    mode="reflect",
-    cval=0,
-    *,
-    size=None,
-    axes=None,
-    structure=None,
-    arithmetic="typed",
-    policy="total",
-):
-    """Plan grayscale filtering.
-
-    Parameters
-    ----------
-    kind : str
-        Choose minimum, maximum, erosion, dilation, opening, closing, white_tophat
-        or black_tophat.
-    dtype : dtype-like
-        Source sample type.
-    footprint : ndarray of bool, optional
-        Active votes on the selected axes. At least one entry must be true.
-    origin : int or tuple of int, optional
-        Anchor offset from floor(size/2) on each selected axis.
-    mode : str or tuple of str, optional
-        Reflect, mirror, nearest, wrap or constant in lowercase. Rectangular extrema
-        also accept one mode per selected axis.
-    cval : scalar, optional
-        Exterior value for constant boundaries.
-    size : int or tuple of int, optional
-        Positive widths on the selected axes.
-    axes : tuple of int, optional
-        Distinct axes in pass order. Negative indices count from the end. Default is
-        all axes.
-    structure : ndarray, optional
-        Non-flat heights for morphology. With no footprint, the whole structure is
-        active.
-    arithmetic : {"typed", "wide"}, optional
-        Wide uses int64 scratch for integer non-flat morphology and saturates once
-        at the final write.
-
-    policy : {"total", "propagate"}, optional
-        For floats select total ordering or propagate any active NaN.
-        Propagation requires a flat footprint.
-
-    Returns
-    -------
-    neighborhood plan
-        Call apply_into(src, out, work=None) on YX or ZYX arrays. workspace(shape)
-        counts flat workspace_dtype elements. workspace_bytes(shape) gives bytes.
-        The plan allocates scratch when omitted.
-
-    Notes
-    -----
-    Supply size, footprint or a structure. Integer minimum and maximum can write
-    float32 or float64. Dilation reverses the footprint offsets.
-    """
-    return _native.grey_plan(
-        _library(),
+    def grey_plan(
+        self,
         kind,
         dtype,
-        footprint,
-        origin,
-        mode,
-        cval,
-        size=size,
-        axes=axes,
-        structure=structure,
-        arithmetic=arithmetic,
-        policy=policy,
-    )
+        footprint=None,
+        origin=0,
+        mode="reflect",
+        cval=0,
+        *,
+        size=None,
+        axes=None,
+        structure=None,
+        arithmetic="typed",
+        policy="total",
+    ):
+        """Plan grayscale filtering.
 
+        Parameters
+        ----------
+        kind : str
+            Choose minimum, maximum, erosion, dilation, opening, closing, white_tophat
+            or black_tophat.
+        dtype : dtype-like
+            Source sample type.
+        footprint : ndarray of bool, optional
+            Active votes on the selected axes. At least one entry must be true.
+        origin : int or tuple of int, optional
+            Anchor offset from floor(size/2) on each selected axis.
+        mode : str or tuple of str, optional
+            Reflect, mirror, nearest, wrap or constant in lowercase. Rectangular extrema
+            also accept one mode per selected axis.
+        cval : scalar, optional
+            Exterior value for constant boundaries.
+        size : int or tuple of int, optional
+            Positive widths on the selected axes.
+        axes : tuple of int, optional
+            Distinct axes in pass order. Negative indices count from the end. Default is
+            all axes.
+        structure : ndarray, optional
+            Non-flat heights for morphology. With no footprint, the whole structure is
+            active.
+        arithmetic : {"typed", "wide"}, optional
+            Wide uses int64 scratch for integer non-flat morphology and saturates once
+            at the final write.
 
-def sobel_magnitude_into(src, out, work=None, *, directional="wrap"):
-    """Reflected Sobel magnitude.
+        policy : {"total", "propagate"}, optional
+            For floats select total ordering or propagate any active NaN.
+            Propagation requires a flat footprint.
 
-    Parameters
-    ----------
-    src : ndarray
-        Nonempty numeric YX or ZYX array.
-    out : ndarray
-        Same shape. Preserve floating dtype. For 8-, 16- or 32-bit integers use
-        float16, float32 or float64 respectively.
-    work : ndarray, optional
-        No scratch required. Leave unset.
-    directional : {"wrap", "wide", "saturate"}, optional
-        Integer arithmetic wraps by default. Wide keeps signed directions and exact
-        squared sums. Saturate is available for 32-bit integers only.
+        Returns
+        -------
+        neighborhood plan
+            Call apply_into(src, out, work=None) on YX or ZYX arrays. workspace(shape)
+            counts flat workspace_dtype elements. workspace_bytes(shape) gives bytes.
+            The plan allocates scratch when omitted.
 
-    Returns
-    -------
-    ndarray
-        The supplied output array.
+        Notes
+        -----
+        Supply size, footprint or a structure. Integer minimum and maximum can write
+        float32 or float64. Dilation reverses the footprint offsets.
+        """
+        return _native.grey_plan(
+            self._lib,
+            kind,
+            dtype,
+            footprint,
+            origin,
+            mode,
+            cval,
+            size=size,
+            axes=axes,
+            structure=structure,
+            arithmetic=arithmetic,
+            policy=policy,
+        )
 
-    Notes
-    -----
-    No normalization. An interior unit ramp gives magnitude 8 in YX or 32 in ZYX.
-    """
-    return _native.sobel_magnitude_into(_library(), src, out, work, directional=directional)
+    def sobel_magnitude_into(self, src, out, work=None, *, directional="wrap"):
+        """Reflected Sobel magnitude.
 
+        Parameters
+        ----------
+        src : ndarray
+            Nonempty numeric YX or ZYX array.
+        out : ndarray
+            Same shape. Preserve floating dtype. For 8-, 16- or 32-bit integers use
+            float16, float32 or float64 respectively.
+        work : ndarray, optional
+            No scratch required. Leave unset.
+        directional : {"wrap", "wide", "saturate"}, optional
+            Integer arithmetic wraps by default. Wide keeps signed directions and exact
+            squared sums. Saturate is available for 32-bit integers only.
 
-def gradient_into(src, sigma, out, *, method, mode="nearest", work=None):
-    """Write Z,Y,X gradients using centered4, centered (three-point) or gaussian.
+        Returns
+        -------
+        ndarray
+            The supplied output array.
 
-    Parameters
-    ----------
-    src : ndarray
-        ZYX float32 or float64 volume.
-    sigma : float
-        Nonnegative smoothing scale in voxels.
-    out : ndarray or sequence
-        Source-typed volumes in Z, Y, X order, separate or stacked on a leading
-        axis.
-    method : str
-        Use centered for three-point differences, centered4 for five points or
-        gaussian for sampled derivatives with positive sigma.
-    mode : {"nearest"}, optional
-        Clamp reads at the physical boundaries.
-    work : ndarray, optional
-        Flat source-typed scratch, allocated if omitted. Use five XY planes for
-        centered differences, two for gaussian or 7*H*W + 12*(H+W) samples for
-        centered4.
+        Notes
+        -----
+        No normalization. An interior unit ramp gives magnitude 8 in YX or 32 in ZYX.
+        """
+        return _native.sobel_magnitude_into(
+            self._lib, src, out, work, directional=directional
+        )
 
-    Returns
-    -------
-    ndarray or sequence
-        The supplied component storage.
-    """
-    return _native.gradient_into(_library(), src, sigma, out, method=method, mode=mode, work=work)
+    def gradient_into(self, src, sigma, out, *, method, mode="nearest", work=None):
+        """Write Z,Y,X gradients using centered4, centered (three-point) or gaussian.
 
+        Parameters
+        ----------
+        src : ndarray
+            ZYX float32 or float64 volume.
+        sigma : float
+            Nonnegative smoothing scale in voxels.
+        out : ndarray or sequence
+            Source-typed volumes in Z, Y, X order, separate or stacked on a leading
+            axis.
+        method : str
+            Use centered for three-point differences, centered4 for five points or
+            gaussian for sampled derivatives with positive sigma.
+        mode : {"nearest"}, optional
+            Clamp reads at the physical boundaries.
+        work : ndarray, optional
+            Flat source-typed scratch, allocated if omitted. Use five XY planes for
+            centered differences, two for gaussian or 7*H*W + 12*(H+W) samples for
+            centered4.
 
-def hessian_into(src, sigma, out, *, mode="nearest", work=None):
-    """Write ZZ, ZY, ZX, YY, YX, XX centered differences after a single smoothing.
+        Returns
+        -------
+        ndarray or sequence
+            The supplied component storage.
+        """
+        return _native.gradient_into(
+            self._lib, src, sigma, out, method=method, mode=mode, work=work
+        )
 
-    Parameters
-    ----------
-    src : ndarray
-        ZYX float32 or float64 volume.
-    sigma : float
-        Nonnegative smoothing scale in voxels.
-    out : ndarray or sequence
-        Source-typed volumes in ZZ, ZY, ZX, YY, YX, XX order, separate or stacked on
-        a leading axis.
-    mode : {"nearest"}, optional
-        Clamp reads at the physical boundaries.
-    work : ndarray, optional
-        Five flat XY planes in the input dtype. Allocated if omitted.
+    def hessian_into(self, src, sigma, out, *, mode="nearest", work=None):
+        """Write ZZ, ZY, ZX, YY, YX, XX centered differences after a single smoothing.
 
-    Returns
-    -------
-    ndarray or sequence
-        The supplied component storage.
-    """
-    return _native.hessian_into(_library(), src, sigma, out, mode=mode, work=work)
+        Parameters
+        ----------
+        src : ndarray
+            ZYX float32 or float64 volume.
+        sigma : float
+            Nonnegative smoothing scale in voxels.
+        out : ndarray or sequence
+            Source-typed volumes in ZZ, ZY, ZX, YY, YX, XX order, separate or stacked on
+            a leading axis.
+        mode : {"nearest"}, optional
+            Clamp reads at the physical boundaries.
+        work : ndarray, optional
+            Five flat XY planes in the input dtype. Allocated if omitted.
 
+        Returns
+        -------
+        ndarray or sequence
+            The supplied component storage.
+        """
+        return _native.hessian_into(self._lib, src, sigma, out, mode=mode, work=work)
 
-def tensor_plan(dtype, sigma, rho, full=False, *, method="centered4"):
-    """Plan ascending eigenvalues and the smallest or all XYZ eigenvectors.
+    def tensor_plan(self, dtype, sigma, rho, full=False, *, method="centered4"):
+        """Plan ascending eigenvalues and the smallest or all XYZ eigenvectors.
 
-    Parameters
-    ----------
-    dtype : dtype-like
-        float32 or float64.
-    sigma : float
-        Nonnegative smoothing scale in voxels.
-    rho : float
-        Nonnegative integration scale in voxels.
-    full : bool, optional
-        Return all three eigenvectors instead of only the smallest eigenvector.
-    method : str, optional
-        Use centered for three-point differences, centered4 for five points or
-        gaussian for sampled derivatives with positive sigma.
+        Parameters
+        ----------
+        dtype : dtype-like
+            float32 or float64.
+        sigma : float
+            Nonnegative smoothing scale in voxels.
+        rho : float
+            Nonnegative integration scale in voxels.
+        full : bool, optional
+            Return all three eigenvectors instead of only the smallest eigenvector.
+        method : str, optional
+            Use centered for three-point differences, centered4 for five points or
+            gaussian for sampled derivatives with positive sigma.
 
-    Returns
-    -------
-    tensor plan
-        Call apply_into(src, values, vectors, work=None) on ZYX volumes.
-        workspace(shape) counts source-typed elements. Ascending values have shape
-        (3, Z, Y, X). XYZ vectors have the same shape or (3, 3, Z, Y, X) with
-        full=True.
-    """
-    return _native.tensor_plan(_library(), dtype, sigma, rho, full, method=method)
+        Returns
+        -------
+        tensor plan
+            Call apply_into(src, values, vectors, work=None) on ZYX volumes.
+            workspace(shape) counts source-typed elements. Ascending values have shape
+            (3, Z, Y, X). XYZ vectors have the same shape or (3, 3, Z, Y, X) with
+            full=True.
+        """
+        return _native.tensor_plan(self._lib, dtype, sigma, rho, full, method=method)
 
+    def label_workspace_len(self, shape_zyx, connectivity):
+        """Parent entries required for full-volume component labeling.
 
-def label_workspace_len(shape_zyx, connectivity):
-    """Parent entries required for full-volume component labeling.
+        Parameters
+        ----------
+        shape_zyx : tuple of int
+            Positive YX or ZYX dimensions.
+        connectivity : int
+            1 or 2 in YX for 4 or 8 neighbors. In ZYX, 1, 2 or 3 for 6, 18 or 26
+            neighbors.
 
-    Parameters
-    ----------
-    shape_zyx : tuple of int
-        Positive YX or ZYX dimensions.
-    connectivity : int
-        1 or 2 in YX for 4 or 8 neighbors. In ZYX, 1, 2 or 3 for 6, 18 or 26
-        neighbors.
+        Returns
+        -------
+        int
+            ceil(number of samples / 2) + 1 unsigned parent entries.
+        """
+        return _native.label_workspace_len(shape_zyx, connectivity)
 
-    Returns
-    -------
-    int
-        ceil(number of samples / 2) + 1 unsigned parent entries.
-    """
-    return _native.label_workspace_len(shape_zyx, connectivity)
+    def label_into(self, src, connectivity, labels, parents):
+        """Write compact YX or ZYX labels and return the component count.
 
+        Parameters
+        ----------
+        src : ndarray
+            YX or ZYX numeric or Boolean input. Nonzero samples are foreground.
+        connectivity : int
+            1 or 2 in YX for 4 or 8 neighbors. In ZYX, 1, 2 or 3 for 6, 18 or 26
+            neighbors.
+        labels : ndarray
+            Same shape, int32 below 2**31 - 2 samples and intp otherwise. Zero is
+            background.
+        parents : ndarray
+            Flat uint32 or uintp scratch matching the label width. Size with
+            label_workspace_len.
 
-def label_into(src, connectivity, labels, parents):
-    """Write compact YX or ZYX labels and return the component count.
+        Returns
+        -------
+        int
+            Number of components, numbered from one by first occurrence.
+        """
+        return _native.label_into(self._lib, src, connectivity, labels, parents)
 
-    Parameters
-    ----------
-    src : ndarray
-        YX or ZYX numeric or Boolean input. Nonzero samples are foreground.
-    connectivity : int
-        1 or 2 in YX for 4 or 8 neighbors. In ZYX, 1, 2 or 3 for 6, 18 or 26
-        neighbors.
-    labels : ndarray
-        Same shape, int32 below 2**31 - 2 samples and intp otherwise. Zero is
-        background.
-    parents : ndarray
-        Flat uint32 or uintp scratch matching the label width. Size with
-        label_workspace_len.
+    def boxes_into(self, labels, max_label, starts, stops, present):
+        """Write half-open YX or ZYX bounds and presence for IDs 1 through max_label.
 
-    Returns
-    -------
-    int
-        Number of components, numbered from one by first occurrence.
-    """
-    return _native.label_into(_library(), src, connectivity, labels, parents)
+        Parameters
+        ----------
+        labels : ndarray
+            YX or ZYX int32 or intp labels.
+        max_label : int
+            Largest positive ID to include.
+        starts : ndarray
+            Inclusive intp coordinates of shape (max_label, labels.ndim).
+        stops : ndarray
+            Exclusive intp coordinates with the same shape as starts.
+        present : ndarray
+            Boolean flags of length max_label. Row i describes ID i+1.
 
+        Returns
+        -------
+        tuple
+            The supplied starts, stops and present arrays. Absent IDs have zero bounds.
+        """
+        return _native.boxes_into(self._lib, labels, max_label, starts, stops, present)
 
-def boxes_into(labels, max_label, starts, stops, present):
-    """Write half-open YX or ZYX bounds and presence for IDs 1 through max_label.
+    def edt_into(self, mask, distances, work=None):
+        """Exact unsigned unit-grid Float64 distance to zero in YX or ZYX.
 
-    Parameters
-    ----------
-    labels : ndarray
-        YX or ZYX int32 or intp labels.
-    max_label : int
-        Largest positive ID to include.
-    starts : ndarray
-        Inclusive intp coordinates of shape (max_label, labels.ndim).
-    stops : ndarray
-        Exclusive intp coordinates with the same shape as starts.
-    present : ndarray
-        Boolean flags of length max_label. Row i describes ID i+1.
+        Parameters
+        ----------
+        mask : ndarray
+            Numeric or Boolean YX or ZYX array.
+        distances : ndarray
+            Writable float64 array matching the input shape.
+        work : ndarray, optional
+            Flat float64 scratch with 3*max(mask.shape) elements. Allocated if omitted.
 
-    Returns
-    -------
-    tuple
-        The supplied starts, stops and present arrays. Absent IDs have zero bounds.
-    """
-    return _native.boxes_into(_library(), labels, max_label, starts, stops, present)
+        Returns
+        -------
+        ndarray
+            The supplied distances. With no zeros the virtual zero lies at (-1, 0) in YX
+            or (-1, 0, 0) in ZYX.
+        """
+        return _native.edt_into(self._lib, mask, distances, work)
 
-
-def edt_into(mask, distances, work=None):
-    """Exact unsigned unit-grid Float64 distance to zero in YX or ZYX.
-
-    Parameters
-    ----------
-    mask : ndarray
-        Numeric or Boolean YX or ZYX array.
-    distances : ndarray
-        Writable float64 array matching the input shape.
-    work : ndarray, optional
-        Flat float64 scratch with 3*max(mask.shape) elements. Allocated if omitted.
-
-    Returns
-    -------
-    ndarray
-        The supplied distances. With no zeros the virtual zero lies at (-1, 0) in YX
-        or (-1, 0, 0) in ZYX.
-    """
-    return _native.edt_into(_library(), mask, distances, work)
-
-
-def zoom_plan(
-    input_shape,
-    output_shape,
-    dtype,
-    order=1,
-    mode="constant",
-    cval=0,
-    grid_mode=False,
-    *,
-    prefilter=False,
-):
-    """Plan endpoint or pixel-center resampling.
-
-    Parameters
-    ----------
-    input_shape : tuple of int
-        Positive YX or ZYX input dimensions.
-    output_shape : tuple of int
-        Positive destination dimensions in the same axis order.
-    dtype : dtype-like
-        Source sample type.
-    order : int, optional
-        0 for nearest, 1 for linear, or 2 to 5 with prefilter enabled. Masks require
-        0.
-    mode : str, optional
-        Choose constant outside the center domain, grid-constant for individual
-        exterior taps, or nearest to clamp taps.
-    cval : scalar, optional
-        Exterior value for constant boundaries.
-    grid_mode : bool, optional
-        Map pixel centers across the full extent. False aligns endpoints.
-    prefilter : bool, optional
-        Enable spline coefficient generation for orders 2 to 5. Requires one float64
-        field, padded by 12 per side except in constant mode.
-
-    Returns
-    -------
-    sampling plan
-        Sources may have positive strides into same-type NumPy storage.
-        Destination and workspace must remain C-contiguous.
-        Use output_shape and apply_into(src, out, work=None). Source and output have
-        the planned dtype. workspace() counts float64 coefficients. Omit work for
-        orders 0 and 1.
-
-    Notes
-    -----
-    Integer samples are rounded once, with half ties away from zero, then saturated.
-    """
-    return _native.zoom_plan(
-        _library(),
+    def zoom_plan(
+        self,
         input_shape,
         output_shape,
         dtype,
-        order,
-        mode,
-        cval,
-        grid_mode,
-        prefilter=prefilter,
-    )
+        order=1,
+        mode="constant",
+        cval=0,
+        grid_mode=False,
+        *,
+        prefilter=False,
+    ):
+        """Plan endpoint or pixel-center resampling.
 
+        Parameters
+        ----------
+        input_shape : tuple of int
+            Positive YX or ZYX input dimensions.
+        output_shape : tuple of int
+            Positive destination dimensions in the same axis order.
+        dtype : dtype-like
+            Source sample type.
+        order : int, optional
+            0 for nearest, 1 for linear, or 2 to 5 with prefilter enabled. Masks require
+            0.
+        mode : str, optional
+            Choose constant outside the center domain, grid-constant for individual
+            exterior taps, or nearest to clamp taps.
+        cval : scalar, optional
+            Exterior value for constant boundaries.
+        grid_mode : bool, optional
+            Map pixel centers across the full extent. False aligns endpoints.
+        prefilter : bool, optional
+            Enable spline coefficient generation for orders 2 to 5. Requires one float64
+            field, padded by 12 per side except in constant mode.
 
-def affine_plan(
-    input_shape,
-    output_shape,
-    dtype,
-    matrix,
-    offset,
-    order=1,
-    mode="constant",
-    cval=0,
-    *,
-    prefilter=False,
-):
-    """Plan inverse affine mapping in array-axis order.
+        Returns
+        -------
+        sampling plan
+            Sources may have positive strides into same-type NumPy storage.
+            Destination and workspace must remain C-contiguous.
+            Use output_shape and apply_into(src, out, work=None). Source and output have
+            the planned dtype. workspace() counts float64 coefficients. Omit work for
+            orders 0 and 1.
 
-    Parameters
-    ----------
-    input_shape : tuple of int
-        Positive YX or ZYX input dimensions.
-    output_shape : tuple of int
-        Positive destination dimensions in the same axis order.
-    dtype : dtype-like
-        Source sample type.
-    matrix : array_like
-        Square inverse coordinate matrix in array order.
-    offset : array_like
-        One additive input-coordinate offset per axis.
-    order : int, optional
-        0 for nearest, 1 for linear, or 2 to 5 with prefilter enabled. Masks require
-        0.
-    mode : str, optional
-        Choose constant outside the center domain, grid-constant for individual
-        exterior taps, or nearest to clamp taps.
-    cval : scalar, optional
-        Exterior value for constant boundaries.
-    prefilter : bool, optional
-        Enable spline coefficient generation for orders 2 to 5. Requires one float64
-        field, padded by 12 per side except in constant mode.
+        Notes
+        -----
+        Integer samples are rounded once, with half ties away from zero, then saturated.
+        """
+        return _native.zoom_plan(
+            self._lib,
+            input_shape,
+            output_shape,
+            dtype,
+            order,
+            mode,
+            cval,
+            grid_mode,
+            prefilter=prefilter,
+        )
 
-    Returns
-    -------
-    sampling plan
-        Sources may have positive strides into same-type NumPy storage.
-        Destination and workspace must remain C-contiguous.
-        Use output_shape and apply_into(src, out, work=None). Source and output have
-        the planned dtype. workspace() counts float64 coefficients. Omit work for
-        orders 0 and 1.
-
-    Notes
-    -----
-    Integer samples are rounded once, with half ties away from zero, then saturated.
-    """
-    return _native.affine_plan(
-        _library(),
+    def affine_plan(
+        self,
         input_shape,
         output_shape,
         dtype,
         matrix,
         offset,
-        order,
-        mode,
-        cval,
-        prefilter=prefilter,
-    )
+        order=1,
+        mode="constant",
+        cval=0,
+        *,
+        prefilter=False,
+    ):
+        """Plan inverse affine mapping in array-axis order.
 
+        Parameters
+        ----------
+        input_shape : tuple of int
+            Positive YX or ZYX input dimensions.
+        output_shape : tuple of int
+            Positive destination dimensions in the same axis order.
+        dtype : dtype-like
+            Source sample type.
+        matrix : array_like
+            Square inverse coordinate matrix in array order.
+        offset : array_like
+            One additive input-coordinate offset per axis.
+        order : int, optional
+            0 for nearest, 1 for linear, or 2 to 5 with prefilter enabled. Masks require
+            0.
+        mode : str, optional
+            Choose constant outside the center domain, grid-constant for individual
+            exterior taps, or nearest to clamp taps.
+        cval : scalar, optional
+            Exterior value for constant boundaries.
+        prefilter : bool, optional
+            Enable spline coefficient generation for orders 2 to 5. Requires one float64
+            field, padded by 12 per side except in constant mode.
 
-def rotate_plan(
-    input_shape,
-    dtype,
-    angle,
-    axes=(1, 0),
-    reshape=True,
-    order=1,
-    mode="constant",
-    cval=0,
-    *,
-    prefilter=False,
-):
-    """Plan a centered rotation in degrees with optional expansion.
+        Returns
+        -------
+        sampling plan
+            Sources may have positive strides into same-type NumPy storage.
+            Destination and workspace must remain C-contiguous.
+            Use output_shape and apply_into(src, out, work=None). Source and output have
+            the planned dtype. workspace() counts float64 coefficients. Omit work for
+            orders 0 and 1.
 
-    Parameters
-    ----------
-    input_shape : tuple of int
-        Positive YX or ZYX input dimensions.
-    dtype : dtype-like
-        Source sample type.
-    angle : float
-        Angle in degrees about the image center.
-    axes : pair of int, optional
-        Rotation plane. Defaults to axes 1 and 0.
-    reshape : bool, optional
-        Expand to contain the rotated image.
-    order : int, optional
-        0 for nearest, 1 for linear, or 2 to 5 with prefilter enabled. Masks require
-        0.
-    mode : str, optional
-        Choose constant outside the center domain, grid-constant for individual
-        exterior taps, or nearest to clamp taps.
-    cval : scalar, optional
-        Exterior value for constant boundaries.
-    prefilter : bool, optional
-        Enable spline coefficient generation for orders 2 to 5. Requires one float64
-        field, padded by 12 per side except in constant mode.
+        Notes
+        -----
+        Integer samples are rounded once, with half ties away from zero, then saturated.
+        """
+        return _native.affine_plan(
+            self._lib,
+            input_shape,
+            output_shape,
+            dtype,
+            matrix,
+            offset,
+            order,
+            mode,
+            cval,
+            prefilter=prefilter,
+        )
 
-    Returns
-    -------
-    sampling plan
-        Sources may have positive strides into same-type NumPy storage.
-        Destination and workspace must remain C-contiguous.
-        Use output_shape and apply_into(src, out, work=None). Source and output have
-        the planned dtype. workspace() counts float64 coefficients. Omit work for
-        orders 0 and 1.
-
-    Notes
-    -----
-    Integer samples are rounded once, with half ties away from zero, then saturated.
-    """
-    return _native.rotate_plan(
-        _library(),
+    def rotate_plan(
+        self,
         input_shape,
         dtype,
         angle,
-        axes,
-        reshape,
-        order,
-        mode,
-        cval,
-        prefilter=prefilter,
-    )
+        axes=(1, 0),
+        reshape=True,
+        order=1,
+        mode="constant",
+        cval=0,
+        *,
+        prefilter=False,
+    ):
+        """Plan a centered rotation in degrees with optional expansion.
+
+        Parameters
+        ----------
+        input_shape : tuple of int
+            Positive YX or ZYX input dimensions.
+        dtype : dtype-like
+            Source sample type.
+        angle : float
+            Angle in degrees about the image center.
+        axes : pair of int, optional
+            Rotation plane. Defaults to axes 1 and 0.
+        reshape : bool, optional
+            Expand to contain the rotated image.
+        order : int, optional
+            0 for nearest, 1 for linear, or 2 to 5 with prefilter enabled. Masks require
+            0.
+        mode : str, optional
+            Choose constant outside the center domain, grid-constant for individual
+            exterior taps, or nearest to clamp taps.
+        cval : scalar, optional
+            Exterior value for constant boundaries.
+        prefilter : bool, optional
+            Enable spline coefficient generation for orders 2 to 5. Requires one float64
+            field, padded by 12 per side except in constant mode.
+
+        Returns
+        -------
+        sampling plan
+            Sources may have positive strides into same-type NumPy storage.
+            Destination and workspace must remain C-contiguous.
+            Use output_shape and apply_into(src, out, work=None). Source and output have
+            the planned dtype. workspace() counts float64 coefficients. Omit work for
+            orders 0 and 1.
+
+        Notes
+        -----
+        Integer samples are rounded once, with half ties away from zero, then saturated.
+        """
+        return _native.rotate_plan(
+            self._lib,
+            input_shape,
+            dtype,
+            angle,
+            axes,
+            reshape,
+            order,
+            mode,
+            cval,
+            prefilter=prefilter,
+        )
+
+    def sample_into(
+        self, src, coords, order, mode, cval, out, *, prefilter=False, work=None
+    ):
+        """Interpolate at borrowed Float64 array coordinates.
+
+        Parameters
+        ----------
+        src : ndarray
+            YX or ZYX samples. Positive strides into same-type contiguous NumPy
+            owners are supported, including individual channels and transposes.
+            The reachable span including gaps must be disjoint from writable arrays.
+        coords : sequence of ndarrays or ndarray
+            One finite float64 field per source axis in array order. Each field has the
+            output shape. A leading axis can stack the fields.
+        order : int
+            0 for nearest, 1 for linear, or 2 to 5 with prefilter enabled. Masks require
+            0.
+        mode : str
+            Choose constant outside the center domain, grid-constant for individual
+            exterior taps, or nearest to clamp taps.
+        cval : scalar, optional
+            Exterior value for constant boundaries.
+        out : ndarray
+            Rank 1 to 3 destination of the source dtype.
+        prefilter : bool, optional
+            Enable spline coefficient generation for orders 2 to 5. Requires one float64
+            field, padded by 12 per side except in constant mode.
+        work : ndarray, optional
+            Flat float64 coefficient workspace for prefiltering. Allocate product(n +
+            2*p) elements with p=0 for constant and 12 otherwise. Omission allocates it
+            internally.
+
+        Returns
+        -------
+        ndarray
+            The supplied output array.
+
+        Notes
+        -----
+        Integer samples are rounded once, with half ties away from zero, then saturated.
+        For int64 and uint64, use order 0 or 1, constant or nearest mode, cval=0
+        and prefilter=False. Selected values and knots retain all 64 bits.
+        Linear interpolation rounds the exact result for the given coordinates.
+        """
+        return _native.sample_into(
+            self._lib,
+            src,
+            coords,
+            order,
+            mode,
+            cval,
+            out,
+            prefilter=prefilter,
+            work=work,
+        )
+
+    def shear_plan(self, shape, dtype, shifts_zyx, order=1, mode="nearest"):
+        """Generate linspace shear coordinates directly during sampling.
+
+        Parameters
+        ----------
+        shape : tuple of int
+            Positive ZYX dimensions.
+        dtype : dtype-like
+            Source sample type.
+        shifts_zyx : array_like
+            Integer 3 by 3 shifts with zero diagonal. Row is displaced axis and column
+            is driving axis.
+        order : int, optional
+            0 for nearest or 1 for linear. Boolean requires 0.
+        mode : {"nearest"}, optional
+            Clamp exterior taps.
+
+        Returns
+        -------
+        sampling plan
+            Sources may have positive strides into same-type NumPy storage.
+            Destination and workspace must remain C-contiguous.
+            Use output_shape and apply_into(src, out, work=None). Source and output have
+            the planned dtype. workspace() counts float64 coefficients. Omit work for
+            orders 0 and 1.
+
+        Notes
+        -----
+        Integer samples are rounded once, with half ties away from zero, then saturated.
+        """
+        return _native.shear_plan(self._lib, shape, dtype, shifts_zyx, order, mode)
+
+    def float_bounds(self, src):
+        """Return finite minimum, maximum, nonfinite and negative-zero flags.
+
+        Parameters
+        ----------
+        src : ndarray
+            Rank 1 to 4 float32 or float64 array.
+
+        Returns
+        -------
+        tuple
+            Finite minimum, finite maximum, nonfinite flag and negative-zero flag. Both
+            extrema are NaN if no finite samples exist.
+        """
+        return _native.float_bounds(self._lib, src)
+
+    def fft_plan(self, shape, *, real=True):
+        """Plan an unshifted, single-precision XYZ FFT and its normalized inverse.
+
+        Parameters
+        ----------
+        shape : tuple of int
+            Original spatial (depth, height, width), including for inverse calls.
+        real : bool, default True
+            Transform float32 to complex64 with width // 2 + 1 bins along X.
+            False uses complex64 with the full shape in both directions.
+            Each native-endian complex64 sample stores real then imaginary
+            float32. The C-contiguous X axis has one pair per frequency bin.
+
+        Returns
+        -------
+        plan
+            Context manager with forward_into(src, out, work=None) and
+            inverse_into(src, out, work=None). Both preserve src and return out.
+            For real plans, inverse_consume instead overwrites a writable packed
+            spectrum, saving one spectrum of scratch. Supply a Hermitian-compatible
+            spectrum to either real inverse. For complex plans, forward_in_place
+            and inverse_in_place take one writable complex64 volume and optional
+            work, returning the same array. The optional work array is flat float32
+            with at least workspace_len(inverse=False, consume=False) elements
+            for the chosen direction. Use separate buffers per simultaneous call.
+            Use a with block or close() to release native tables.
+
+        Examples
+        --------
+        >>> import numpy as np
+        >>> x = np.ones((2, 3, 5), np.float32)
+        >>> f = np.empty((2, 3, 3), np.complex64)
+        >>> with fft_plan(x.shape) as plan:
+        ...     _ = plan.forward_into(x, f)
+        ...     y = plan.inverse_consume(f, np.empty_like(x))
+        >>> np.allclose(x, y)
+        True
+        """
+        return _native.fft_plan(self._lib, shape, real=real)
+
+    def symmetric_eigenvalues3_into(self, a, out):
+        """Write three descending algebraic eigenvalues for each symmetric matrix.
+
+        Use the same input convention as symmetric_eigensystem3_into. Supply
+        three exclusive Float32 ZYX outputs. Return out. Nonfinite inputs
+        yield NaNs for the affected voxel.
+        """
+        return _native.symmetric_eigenvalues3_into(self._lib, a, out)
+
+    def symmetric_eigenvector3_into(self, a, index, out):
+        """Write the selected unit XYZ direction and return out.
+
+        Use the same inputs as symmetric_eigensystem3_into. Index 0 selects
+        the largest eigenvalue, 1 the middle and 2 the smallest. Supply three
+        exclusive Float32 ZYX outputs. Nonfinite matrices yield NaNs.
+        """
+        return _native.symmetric_eigenvector3_into(self._lib, a, index, out)
+
+    def symmetric_eigensystem3_into(self, a, out):
+        """Solve independent real symmetric matrices using Float64 arithmetic.
+
+        Parameters
+        ----------
+        a : sequence of arrays or ndarray
+            Six dense Float32 ZYX arrays in XX, XY, XZ, YY, YZ, ZZ order, or
+            one (6, D, H, W) array. The Hessian binding uses reversed order.
+        out : sequence of arrays or ndarray
+            Twelve disjoint writable Float32 components. Three descending
+            algebraic eigenvalues followed by their three unit XYZ vectors.
+            The largest absolute vector component is positive, with XYZ ties.
+
+        Returns
+        -------
+        out
+            Caller storage. Nonfinite inputs yield NaNs at that sample.
+            Compare repeated eigenspaces by their projection matrices.
+        """
+        return _native.symmetric_eigensystem3_into(self._lib, a, out)
 
 
-def sample_into(src, coords, order, mode, cval, out, *, prefilter=False, work=None):
-    """Interpolate at borrowed Float64 array coordinates.
+class _Backend(_Operations):
+    __slots__ = ("_lib",)
 
-    Parameters
-    ----------
-    src : ndarray
-        YX or ZYX samples. Positive strides into same-type contiguous NumPy
-        owners are supported, including individual channels and transposes.
-        The reachable span including gaps must be disjoint from writable arrays.
-    coords : sequence of ndarrays or ndarray
-        One finite float64 field per source axis in array order. Each field has the
-        output shape. A leading axis can stack the fields.
-    order : int
-        0 for nearest, 1 for linear, or 2 to 5 with prefilter enabled. Masks require
-        0.
-    mode : str
-        Choose constant outside the center domain, grid-constant for individual
-        exterior taps, or nearest to clamp taps.
-    cval : scalar, optional
-        Exterior value for constant boundaries.
-    out : ndarray
-        Rank 1 to 3 destination of the source dtype.
-    prefilter : bool, optional
-        Enable spline coefficient generation for orders 2 to 5. Requires one float64
-        field, padded by 12 per side except in constant mode.
-    work : ndarray, optional
-        Flat float64 coefficient workspace for prefiltering. Allocate product(n +
-        2*p) elements with p=0 for constant and 12 otherwise. Omission allocates it
-        internally.
-
-    Returns
-    -------
-    ndarray
-        The supplied output array.
-
-    Notes
-    -----
-    Integer samples are rounded once, with half ties away from zero, then saturated.
-    For int64 and uint64, use order 0 or 1, constant or nearest mode, cval=0
-    and prefilter=False. Selected values and knots retain all 64 bits.
-    Linear interpolation rounds the exact result for the given coordinates.
-    """
-    return _native.sample_into(
-        _library(), src, coords, order, mode, cval, out, prefilter=prefilter, work=work
-    )
+    def __init__(self, lib):
+        self._lib = lib
 
 
-def shear_plan(shape, dtype, shifts_zyx, order=1, mode="nearest"):
-    """Generate linspace shear coordinates directly during sampling.
+class _Default(_Operations):
+    __slots__ = ()
 
-    Parameters
-    ----------
-    shape : tuple of int
-        Positive ZYX dimensions.
-    dtype : dtype-like
-        Source sample type.
-    shifts_zyx : array_like
-        Integer 3 by 3 shifts with zero diagonal. Row is displaced axis and column
-        is driving axis.
-    order : int, optional
-        0 for nearest or 1 for linear. Boolean requires 0.
-    mode : {"nearest"}, optional
-        Clamp exterior taps.
-
-    Returns
-    -------
-    sampling plan
-        Sources may have positive strides into same-type NumPy storage.
-        Destination and workspace must remain C-contiguous.
-        Use output_shape and apply_into(src, out, work=None). Source and output have
-        the planned dtype. workspace() counts float64 coefficients. Omit work for
-        orders 0 and 1.
-
-    Notes
-    -----
-    Integer samples are rounded once, with half ties away from zero, then saturated.
-    """
-    return _native.shear_plan(_library(), shape, dtype, shifts_zyx, order, mode)
+    @property
+    def _lib(self):
+        return _library()
 
 
-def float_bounds(src):
-    """Return finite minimum, maximum, nonfinite and negative-zero flags.
-
-    Parameters
-    ----------
-    src : ndarray
-        Rank 1 to 4 float32 or float64 array.
-
-    Returns
-    -------
-    tuple
-        Finite minimum, finite maximum, nonfinite flag and negative-zero flag. Both
-        extrema are NaN if no finite samples exist.
-    """
-    return _native.float_bounds(_library(), src)
-
-
-def fft_plan(shape, *, real=True):
-    """Plan an unshifted, single-precision XYZ FFT and its normalized inverse.
-
-    Parameters
-    ----------
-    shape : tuple of int
-        Original spatial (depth, height, width), including for inverse calls.
-    real : bool, default True
-        Transform float32 to complex64 with width // 2 + 1 bins along X.
-        False uses complex64 with the full shape in both directions.
-        Each native-endian complex64 sample stores real then imaginary
-        float32. The C-contiguous X axis has one pair per frequency bin.
-
-    Returns
-    -------
-    plan
-        Context manager with forward_into(src, out, work=None) and
-        inverse_into(src, out, work=None). Both preserve src and return out.
-        For real plans, inverse_consume instead overwrites a writable packed
-        spectrum, saving one spectrum of scratch. Supply a Hermitian-compatible
-        spectrum to either real inverse. For complex plans, forward_in_place
-        and inverse_in_place take one writable complex64 volume and optional
-        work, returning the same array. The optional work array is flat float32
-        with at least workspace_len(inverse=False, consume=False) elements
-        for the chosen direction. Use separate buffers per simultaneous call.
-        Use a with block or close() to release native tables.
-
-    Examples
-    --------
-    >>> import numpy as np
-    >>> x = np.ones((2, 3, 5), np.float32)
-    >>> f = np.empty((2, 3, 3), np.complex64)
-    >>> with fft_plan(x.shape) as plan:
-    ...     _ = plan.forward_into(x, f)
-    ...     y = plan.inverse_consume(f, np.empty_like(x))
-    >>> np.allclose(x, y)
-    True
-    """
-    return _native.fft_plan(_library(), shape, real=real)
-
-
-def symmetric_eigenvalues3_into(a, out):
-    """Write three descending algebraic eigenvalues for each symmetric matrix.
-
-    Use the same input convention as symmetric_eigensystem3_into. Supply
-    three exclusive Float32 ZYX outputs. Return out. Nonfinite inputs
-    yield NaNs for the affected voxel.
-    """
-    return _native.symmetric_eigenvalues3_into(_library(), a, out)
-
-
-def symmetric_eigenvector3_into(a, index, out):
-    """Write the selected unit XYZ direction and return out.
-
-    Use the same inputs as symmetric_eigensystem3_into. Index 0 selects
-    the largest eigenvalue, 1 the middle and 2 the smallest. Supply three
-    exclusive Float32 ZYX outputs. Nonfinite matrices yield NaNs.
-    """
-    return _native.symmetric_eigenvector3_into(_library(), a, index, out)
-
-
-def symmetric_eigensystem3_into(a, out):
-    """Solve independent real symmetric matrices using Float64 arithmetic.
-
-    Parameters
-    ----------
-    a : sequence of arrays or ndarray
-        Six dense Float32 ZYX arrays in XX, XY, XZ, YY, YZ, ZZ order, or
-        one (6, D, H, W) array. The Hessian binding uses reversed order.
-    out : sequence of arrays or ndarray
-        Twelve disjoint writable Float32 components. Three descending
-        algebraic eigenvalues followed by their three unit XYZ vectors.
-        The largest absolute vector component is positive, with XYZ ties.
-
-    Returns
-    -------
-    out
-        Caller storage. Nonfinite inputs yield NaNs at that sample.
-        Compare repeated eigenspaces by their projection matrices.
-    """
-    return _native.symmetric_eigensystem3_into(_library(), a, out)
+# Share signatures and documentation while keeping import lazy. Only the
+# module-level functions use the first successful default selection.
+_default = _Default()
+affine_plan = _default.affine_plan
+boxes_into = _default.boxes_into
+correlate_f32_into = _default.correlate_f32_into
+correlate_into = _default.correlate_into
+edt_into = _default.edt_into
+fft_plan = _default.fft_plan
+float_bounds = _default.float_bounds
+gaussian_derivative_into = _default.gaussian_derivative_into
+gaussian_derivative_workspace_bytes = _default.gaussian_derivative_workspace_bytes
+gaussian_into = _default.gaussian_into
+gaussian_zyx_into = _default.gaussian_zyx_into
+gradient_into = _default.gradient_into
+grey_plan = _default.grey_plan
+hessian_into = _default.hessian_into
+label_into = _default.label_into
+label_workspace_len = _default.label_workspace_len
+maximum_into = _default.maximum_into
+maximum_u16_into = _default.maximum_u16_into
+median_into = _default.median_into
+median_plan = _default.median_plan
+median_preferred_scratch_len = _default.median_preferred_scratch_len
+minimum_into = _default.minimum_into
+minimum_u16_into = _default.minimum_u16_into
+resize_into = _default.resize_into
+rotate_plan = _default.rotate_plan
+sample_into = _default.sample_into
+shear_plan = _default.shear_plan
+sobel_magnitude_into = _default.sobel_magnitude_into
+symmetric_eigensystem3_into = _default.symmetric_eigensystem3_into
+symmetric_eigenvalues3_into = _default.symmetric_eigenvalues3_into
+symmetric_eigenvector3_into = _default.symmetric_eigenvector3_into
+tensor_plan = _default.tensor_plan
+threshold_into = _default.threshold_into
+threshold_u16_into = _default.threshold_u16_into
+validate_sampling_source = _default.validate_sampling_source
+zoom_plan = _default.zoom_plan

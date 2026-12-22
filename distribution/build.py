@@ -235,7 +235,8 @@ def source_archive(dest, storage):
         "distribution/test/requirements.txt",
         "distribution/test/*.cs",
         "distribution/test/*.csproj",
-        "spec/packages.md",
+        "spec/**/*.md",
+        "docs/API.md",
         "docs/PACKAGING.md",
     ]
     if storage:

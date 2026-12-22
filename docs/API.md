@@ -58,8 +58,39 @@ python -m pydoc chunkprocessing
 Use `import chunkprocessing as cp` and `help(cp.median_plan)`.
 The [Python module](../bindings/python/chunkprocessing.py) documents the
 arguments and results of all public functions. Use `python -m pydoc -w chunkprocessing`
-for a local HTML copy. The adapter loads the native library on first use
-and caches the handle. Restart the interpreter after changing binaries.
+for a local HTML copy. Module calls keep their first successful numerical
+library. Restart the interpreter after replacing a binary in place.
+
+#### Selecting a numerical library
+
+Adapters can select a library before allocating an output or reading samples.
+The returned backend has the same numerical methods and plan factories as
+the module. Keep it for subsequent calls.
+
+```python
+import chunkprocessing as cp
+import numpy as np
+
+try:
+    backend = cp.open_backend()
+except cp.BackendUnavailableError:
+    backend = None  # The host can choose its fallback here.
+
+if backend is not None:
+    volume = np.arange(60, dtype=np.uint16).reshape(3, 4, 5)
+    result = np.empty_like(volume)
+    backend.validate_sampling_source(volume)
+    backend.maximum_into(volume, result)
+```
+
+An explicit `open_backend(path)` takes precedence over the current
+`CHUNKPROCESSING_LIB`, then the wheel asset. A bad override raises an
+availability error. A new selection cannot redirect existing objects or
+plans. Keep execution outside the availability handler. Never retry a failed
+write. `validate_sampling_source` checks the source metadata for point
+sampling and returns the same array. It neither reads pixels nor certifies
+the input for other filters. See the [revision 1 contract](../spec/python.md#selecting-a-numerical-backend)
+and [dtype tables](../spec/scalar-types.md) for supported combinations.
 
 ### .NET
 

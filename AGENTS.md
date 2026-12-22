@@ -4,6 +4,7 @@ Read [README.md](README.md) and [DESIGN.md](DESIGN.md) first. The design is a pr
 
 ## Repository boundaries
 
+- The manuscript lives in `../ChunkProcessingReport` with `main.tex` at its root. Treat it as read-only when working here. Keep benchmark drivers, measurements and table generation in [benchmarks/layout](benchmarks/layout/README.md).
 - Develop here. Treat `../stackProcessing` (F# and C++) and `../qim3d` (Python) as read-only behavioral references. Check their revisions and working trees against the inventory. Avoid writes there, including worktrees, build outputs, caches, regenerated fixtures and benchmark logs. Keep reference drivers here. Do not copy entire libraries.
 - Keep the Rust core portable, simple and independent of StackProcessing's DSL, UI, optimizer and scheduler. Keep Python imports, signatures, validation, classes, metadata, saved results, warnings and fallback behavior in qim3d. Use private adapters. Preserve consumer differences explicitly.
 - Start with portable safe Rust and justify dependencies against measured need, licensing, build complexity and memory cost. Isolate unsafe interop. Keep C++ only where demonstrated beneficial. Evaluate Futhark incrementally with the same tests and include transfers and synchronization. Maintain a CPU path on Windows, Linux and macOS.

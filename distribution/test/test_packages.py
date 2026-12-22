@@ -8,6 +8,29 @@ from packages import TARGETS, asset, host, validate, write_manifest
 
 
 class Packages(unittest.TestCase):
+    def test_source_contract(self):
+        import zipfile
+
+        from packages import VERSION
+
+        from build import source_archive
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source_archive(root, False)
+            stem = f"chunkprocessing-{VERSION}-source"
+            with zipfile.ZipFile(root / (stem + ".zip")) as archive:
+                for path in (
+                    "docs/API.md",
+                    "spec/python.md",
+                    "spec/operations/qim3d-buffers.md",
+                    "bindings/python/test_backend.py",
+                ):
+                    self.assertIn(f"{stem}/{path}", archive.namelist())
+                self.assertFalse(
+                    any("/test/qim3d/bindings/" in p for p in archive.namelist())
+                )
+
     def test_platforms(self):
         for system, arch, rid, filename in [
             ("darwin", "arm64", "osx-arm64", "libchunkprocessing_ffi.dylib"),

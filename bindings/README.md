@@ -117,7 +117,7 @@ The [generator](generate_scalar.py) writes the Rust macro invocations, private h
 
 ## Python volumes
 
-The [Python module](python/chunkprocessing.py) exposes [whole-array operations](../spec/python.md) only. Use the release library below, set `CHUNKPROCESSING_LIB` to its path and put `bindings/python` on `PYTHONPATH`. No additional compilation step or PyO3 dependency is needed. This source-tree interface is not yet a wheel.
+The [Python module](python/chunkprocessing.py) exposes [whole-array operations](../spec/python.md) only. Use the [wheel](../docs/PACKAGING.md#qim3d) or put `bindings/python` on `PYTHONPATH` and set `CHUNKPROCESSING_LIB` to the release library below. Both forms provide [explicit backend selection](../spec/python.md#selecting-a-numerical-backend) and sampling source validation.
 
 ```python
 import numpy as np

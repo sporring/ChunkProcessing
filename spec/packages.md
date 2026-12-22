@@ -33,7 +33,10 @@ use. An explicit CHUNKPROCESSING_LIB or CHUNKPROCESSING_{TIFF,ZARR,HDF5}_LIB
 takes precedence even if invalid. Keep source-based development working.
 Reject unavailable or incompatible assets before writes. Do not search the
 working directory, install global bindings or _native modules, or mutate the
-environment. The private adapter remains chunkprocessing._native.
+environment. Expose [matched numerical backends](python.md#selecting-a-numerical-backend)
+in both source and installed forms. Keep the private adapter available
+as chunkprocessing._native for existing instrumentation. Verify override
+changes after a successful bundled call, including failure before mutation.
 
 ## .NET
 
@@ -51,7 +54,9 @@ resolution. Missing or incompatible core must leave Native.IsAvailable false.
 Build wheels independently, verify their checksums and commit identity,
 assemble a complete feed and compare corresponding native bytes and notices.
 Include MPL-2.0, relevant license texts, a working source ZIP, revision and
-SHA-256 checksums. On every target verify the assembled feed before making
+SHA-256 checksums. Bundle the API guide and operation specifications in the
+source ZIP. Exercise installed imports without a shim for the source tree.
+On every target verify the assembled feed before making
 the final download available. Cover the core alone, each optional format
 and all formats together. Exercise maximum, FFT, invalid overrides,
 unchanged guards, F# tests, build and relocated publish output, storage

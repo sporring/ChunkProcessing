@@ -9,6 +9,9 @@ Python and .NET 10.
   caller-owned destinations. Supported operations include filters,
   geometry, segmentation, measurements, feature detection and real and
   complex Fourier transforms.
+* Python API revision 1 adds `open_backend(path=None)` for selecting a
+  matched numerical library, `BackendUnavailableError` for pre-execution
+  fallback and `validate_sampling_source` for zero-copy layout checks.
 * The Python interface works on resident arrays. Rust and .NET also
   support independently allocated planes for selected operations, including
   separate XY and Z Fourier passes. The host schedules work and retains

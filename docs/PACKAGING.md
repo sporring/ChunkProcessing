@@ -133,47 +133,68 @@ describes the checks.
 
 ## StackProcessing
 
-Use `ChunkProcessingMode=NuGet` for the package trial. Add exact-version
-storage PackageReferences to StackProcessing.Core for enabled formats.
-Disable manual native file copies in that mode, including those from lib/.
-For a trial without editing the host, point `ChunkProcessingStorageDir`
-at an empty directory and inject the references with a scratch MSBuild
-targets file via `CustomAfterMicrosoftCommonTargets`. Confirm that all
-four native files in the output match the NuGet assets. A successful
-test suite alone does not establish that the storage add-ons were loaded.
-Keep source and package routes mutually exclusive. Retain the host's default until it
-selects a release.
+The consumer defaults to source mode. For the complete feed set
+`ChunkProcessingMode=NuGet`, `ChunkProcessingStorageMode=NuGet`,
+`WithTiff=true` and `WithHdf5=true` throughout restore, build and publish.
+Zarr is enabled by default. This mode handles the exact package references
+and transitive native deployment. Skip manual file staging. For numerical
+NuGet with separately prepared storage use `ChunkProcessingStorageMode=Files`.
+
+Use a fresh NuGet cache and output directories for each candidate, especially
+when rebuilding 0.1.0. From StackProcessing, run
+`python -B scripts/check-chunkprocessing-nuget.py FEED RID APPLICATION.dll`
+against each application and its complete deployment. For the full trial
+require four verified packages. Run the tests and format round trips after
+relocation. The consumer's `docs/CHUNKPROCESSING_NUGET.md` covers the modes.
 
 ## qim3d
 
-Use the installed numerical adapter and its paired
-`chunkprocessing._native` where explicit handles are necessary. Import
-the standalone storage modules directly. Omit overrides for bundled
-assets. Explicit paths take precedence and invalid overrides fail.
-The pre-wheel adapter at 5bb1a48 used a source-tree import bridge. The
-updated working tree used for the checks below needed no bridge.
-Keep fallback and backend selection in qim3d.
+Use [Python API revision 1](../spec/python.md#selecting-a-numerical-backend)
+in the refreshed wheel. Check `chunkprocessing.API_REVISION` because older
+local 0.1.0 candidates lack this interface. Replace private loader and
+explicit-handle calls with `backend = chunkprocessing.open_backend(path)`,
+then e.g. `backend.maximum_into(src, dst)`. Before computing coordinate
+bounds, use `backend.validate_sampling_source(src)`. Keep operation eligibility
+and fallback decisions in qim3d. The private adapter remains available for
+instrumentation. The current consumer still uses it.
+
+Import the standalone storage modules directly for optional I/O. Test
+bundled selection with the override variables unset. Also exercise explicit
+paths and invalid overrides. Use a fresh environment and the wheel checksum
+from the tested feed.
 
 ## Verification record
 
 On 22 December 2026 on an Apple M1, macOS 26.7.4, Python 3.12.16,
-NumPy 2.5.5 and .NET SDK 10.0.203 the single-host feed passed these checks.
+NumPy 2.5.5 and .NET SDK 10.0.203 the refreshed single-host feed from
+`646c192` plus the Python API revision 1 working changes passed these checks.
+The feed records `local-working-tree`. Use its manifest to distinguish
+it from earlier 0.1.0 builds.
 
 | Check | Result |
 |---|---|
-| Python | 104 numerical binding tests plus installation, failure and standalone storage checks |
+| Python | 109 numerical binding tests plus installation, failure and standalone storage checks. All 35 existing callable signatures and docstrings matched the previous wheel |
 | NuGet | Core, each add-on individually and all together restored, built, published and ran after relocation |
 | .NET bindings | 17 F# scripts plus format interoperability |
 | TIFF | 15 passed including libtiff, six real examples, a sparse file and managed interchange |
 | Zarr | 96 profiles and managed checks |
 | HDF5 | 64 reads, 30 writes or patches and two sparse logical 1 PiB cases |
-| StackProcessing 51976c8b | 203 passed with the three format references supplied externally and the file-copy directory empty |
-| qim3d 5bb1a48 plus in-progress wheel edits | 261 required-native and 388 automatic-dispatch tests passed without an override |
-| qim3d storage | 67 passed with explicit paths to the installed format libraries |
+| StackProcessing 8935b70c with local package updates | 203 passed with both modes set to NuGet. The consumer verifier matched all four packages and deployed binaries |
+| qim3d b41e739 | 261 required-native including 8 wheel tests and 388 automatic-dispatch tests passed without an override |
+| qim3d storage and translation | 89 passed with explicit paths to the three installed format libraries |
 
 The two numerical selections overlap. The storage adapter still requires
-explicit library paths at this revision. The
-four-RID packaging layout also passed a test with non-executable marker
+explicit library paths at this revision. The numerical trial uses qim3d's
+existing private adapter. Running the binding suite separately through
+the public backend passed the same 109 tests.
+
+StackProcessing separately reported 362 solution tests, a relocated
+partial-trim application and a 1,100,000-plane stream with 224 KiB peak
+rented capacity and all 2,200,000 rentals returned on its earlier trial.
+Those are consumer results for earlier artifacts. Rented capacity measures
+pooled buffers only.
+
+The four-RID packaging layout also passed a test with non-executable marker
 bytes. Actual Windows, Linux and Intel macOS builds require the workflow.
 These local trials do not establish public signing, clean-machine coverage,
 cross-platform speed or registry readiness.
