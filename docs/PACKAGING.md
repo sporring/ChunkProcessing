@@ -1,132 +1,179 @@
-# Local numerical packages for 0.1.0
+# Candidate packages
 
-These are **unpublished macOS arm64 candidates**. They contain the same
-Rust numerical library with FFT. Python includes the NumPy adapter. NuGet
-includes the .NET 10 assembly and XML documentation. The managed storage
-types remain in the assembly for compatibility. Neither package includes
-TIFF, Zarr or HDF5 binaries.
+The [Candidate packages workflow](../.github/workflows/packages.yml)
+prepares downloads for testing. It has no PyPI, NuGet.org or GitHub
+Release publication step. The first local checks ran on Apple M1.
+Check the workflow result for the **exact revision** before assuming
+that all four targets passed.
+
+| Component | Python distribution | Import | NuGet package |
+|---|---|---|---|
+| Numerical and FFT | chunkprocessing | chunkprocessing | ChunkProcessing |
+| TIFF and BigTIFF | chunkprocessing-tiff | chunkprocessing_tiff | ChunkProcessing.Tiff |
+| Local Zarr v3 | chunkprocessing-zarr | chunkprocessing_zarr | ChunkProcessing.Zarr |
+| HDF5 | chunkprocessing-hdf5 | chunkprocessing_hdf5 | ChunkProcessing.Hdf5 |
+
+Each wheel includes its own Rust library and requires Python >=3.12 and
+NumPy >=2. Each .NET 10 add-on carries its format library and depends on
+the exact numerical package version. Only the base ships the DLL and XML.
+The numerical package has no native storage dependency. TIFF uses the
+portable Deflate profile. Build the [alternative profile](../tiff/README.md#selecting-a-deflate-build)
+from source when needed.
+
+## Download a verified feed
+
+Run **Candidate packages** from Actions or push a relevant source change
+to main. In a successful run download **chunkprocessing-<full commit SHA>**
+and extract it into a fresh directory. The intermediate wheels and
+candidate-feed artifacts are for diagnostics. Only the final download
+requires all installation jobs to pass. Retention is set to 30 days.
+
+From a checkout of the expected revision, the following POSIX commands
+use an authenticated GitHub CLI. Supply the numeric run ID for a
+successful run on that commit. Verify the SHA against your chosen revision
+before executing any downloaded binary.
+
+```sh
+repo=sporring/ChunkProcessing
+sha=$(git rev-parse HEAD)
+feed=$(mktemp -d)
+gh run download "$RUN_ID" --repo "$repo" --name "chunkprocessing-$sha" --dir "$feed"
+GITHUB_SHA="$sha" python3.12 -B distribution/packages.py "$feed"
+```
+
+The helper checks REVISION and every SHA256SUMS entry and rejects extra
+files. The sums detect corruption and mixing of builds. They are not a
+publisher signature. Use a trusted workflow run. The local build writes
+`local-working-tree` when GITHUB_SHA is unset.
+
+| Runner | .NET runtime | Wheel platform |
+|---|---|---|
+| macos-15 | osx-arm64 | macosx_11_0_arm64 |
+| macos-15-intel | osx-x64 | macosx_11_0_x86_64 |
+| windows-2022 | win-x64 | win_amd64 |
+| ubuntu-22.04 | linux-x64 | linux_x86_64 |
+
+The Linux wheel targets the build distribution for local installation.
+The tag alone cannot guarantee runtime compatibility on older systems.
+There is no manylinux or musl claim. The macOS tag describes the native
+deployment target. Python and NumPy can require a newer OS. Signatures
+on the macOS libraries are ad hoc. Other CPU architectures are untested.
+
+## Install from a local feed
+
+Remove source paths and CHUNKPROCESSING_* library overrides first.
+For a Python 3.12 virtual environment with NumPy installed, choose a
+numerical-only installation, independent storage module or combination.
+
+```sh
+python -m pip install --no-index --find-links "$feed" "chunkprocessing==0.1.0"
+python -m pip install --no-index --find-links "$feed" "chunkprocessing-tiff==0.1.0"
+python -m pip install --no-index --find-links "$feed" "chunkprocessing[tiff,zarr,hdf5]==0.1.0"
+```
+
+A .NET project can reference just the required packages. NuGet resolves
+the native asset through the application dependency manifest. For example,
+the following gives the application Zarr and computation.
+
+```sh
+dotnet add MyApp.csproj package ChunkProcessing.Zarr --version 0.1.0 --source "$feed"
+```
+
+Use a clean Python environment and a fresh NuGet cache when changing builds
+of the same version. A read-only local feed may be combined with the
+consumer's usual package sources for unrelated dependencies.
 
 ## Build locally
 
-Use an Apple Silicon Mac with the command line developer tools, Rust,
-Python 3.12 and .NET 10 SDK. From the repository root or the extracted
-numerical source archive, use a dedicated build environment.
+Use a native host in the table, Rust, the platform C/C++ toolchain,
+Clang, Python 3.12 and .NET 10 SDK. Windows uses MSVC and LLVM. A full
+storage build needs the clean [TIFF fork](../tiff/README.md#source-and-build)
+next to the repository at `39e1615f2f94d68b27ccc6f69615943907a38ee5`.
+No consumer checkout is needed. From the project root run
 
 ```sh
 python3.12 -m venv build/pack-env
 build/pack-env/bin/python -m pip install setuptools==84.2.1
-build/pack-env/bin/python -B distribution/build.py
-feed="$PWD/build/packages/0.1.0"
-(cd "$feed" && shasum -a 256 -c SHA256SUMS)
+build/pack-env/bin/python -B distribution/build.py --storage
+feed="$PWD/build/packages/0.1.0-all"
 ```
 
-The build uses Cargo's lockfile, setuptools for a platform wheel, and
-`dotnet pack` with a private staging directory. Normal .NET builds
-leave packing disabled. Setuptools is a build tool only. The packaging
-step invokes no registry upload. It checks the macOS deployment target,
-CPU, dependency paths and native symbols against the header, rewrites
-the dylib ID to `@rpath/libchunkprocessing_ffi.dylib` and applies an
-ad-hoc signature. The deployment target in the wheel tag describes the
-native binary. The interpreter and NumPy can require a newer system.
+On Windows use Scripts/python.exe under the environment. Without
+`--storage` the build needs no TIFF checkout and outputs numerical-only
+packages to `build/packages/0.1.0`. A local build covers the current host.
+The source ZIP contains the corresponding working sources and build scripts.
+Keep it with the packages. It is not a pip source distribution. For the
+full build, obtain the same external TIFF fork beside the extracted tree.
 
-The feed includes a wheel, a NuGet package, SHA-256 checksums and the
-corresponding numerical source ZIP for this working tree. Keep that ZIP
-with the binaries. The archive is a buildable snapshot, including local
-changes. It is not a pip source distribution. Both binary packages carry
-the MPL text and numerical third-party notices.
+CI uses `--wheels` on each runner. The assembly job checks each revision
+and checksum, copies the native bytes directly from the 16 wheels into
+four multi-runtime NuGet packages and includes the source ZIP. Each wheel
+and matching NuGet package shares its native library bytes and notices.
+Recompiling separately can produce different binary hashes.
 
-## Install and test
+## Test installed packages
 
-For Python start with a clean environment and no library overrides.
-The following commands use the local wheel. NumPy can also come from a
-local wheelhouse.
+Install the four wheels in a clean virtual environment as above. From
+the checkout use that environment's Python for the following commands.
 
 ```sh
-python3.12 -m venv build/package-test
-py="$PWD/build/package-test/bin/python"
-"$py" -m pip install numpy==2.5.5
-"$py" -m pip install --no-index "$feed"/chunkprocessing-*.whl
-"$py" -I -c 'import chunkprocessing as cp; print(cp.__version__)'
-"$py" -I -B distribution/verify.py "$feed"
+python -m pip install --only-binary=:all: -r distribution/test/requirements.txt
+python -m pip check
+python -I -B distribution/verify.py "$feed" --storage --combined
 ```
 
-For .NET add the package to an application using the same local feed.
+Omit `--combined` for single-host builds. Omit `--storage` and the
+format test requirements for numerical-only builds. Verification needs
+the SDK and Clang for the wrong-ABI fixture. Running installed applications
+requires neither Rust nor Clang. The verifier checks the installed files,
+wrong and missing libraries, caller-owned destinations, F# tests,
+transitive package restore, build, relocated publish and independent
+format interoperability. The [package contract](../spec/packages.md)
+describes the checks.
 
-```sh
-dotnet add MyApp.csproj package ChunkProcessing --version 0.1.0 --source "$feed"
-```
+## StackProcessing
 
-Use a fresh NuGet cache when retesting candidates with the same version.
-The verifier uses a temporary feed consumer and cache automatically.
-It checks installed Python files against the wheel, compares native bytes
-and notices across packages, runs the Python binding suite, restores a
-standalone .NET project, tests build and relocated publish output and runs
-the F# binding scripts. It also checks missing libraries, a deliberately
-wrong ABI and unchanged destination sentinels. The invalid ABI fixture
-requires Clang on the verification host. Running the packages themselves
-requires no Rust toolchain or C compiler.
+Use `ChunkProcessingMode=NuGet` for the package trial. Add exact-version
+storage PackageReferences to StackProcessing.Core for enabled formats.
+Disable manual native file copies in that mode, including those from lib/.
+For a trial without editing the host, point `ChunkProcessingStorageDir`
+at an empty directory and inject the references with a scratch MSBuild
+targets file via `CustomAfterMicrosoftCommonTargets`. Confirm that all
+four native files in the output match the NuGet assets. A successful
+test suite alone does not establish that the storage add-ons were loaded.
+Keep source and package routes mutually exclusive. Retain the host's default until it
+selects a release.
 
-## Consumer integration
+## qim3d
 
-### StackProcessing
-
-Keep the existing source preparation until the optional native storage
-packages are available. For a local trial, supply the restored NuGet
-assets to StackProcessing's existing `ChunkProcessingAssembly` and
-`ChunkProcessingNative` properties. Relative to the restored package
-directory they are `lib/net10.0/ChunkProcessing.dll` and
-`runtimes/osx-arm64/native/libchunkprocessing_ffi.dylib`. Alternatively,
-place those two files together in a fresh staging directory and point
-`ChunkProcessingAssembly` there. Retain the native Zarr library and any
-selected TIFF and HDF5 libraries alongside them for the consumer tests.
-Keep package and local references mutually exclusive.
-
-### qim3d
-
-Ordinary wheel users import `chunkprocessing` and need no environment
-variable. An explicit `CHUNKPROCESSING_LIB` overrides the packaged library
-and fails if invalid. The current qim3d branch requires an explicit path
-and imports `bindings.python._native`. The wheel keeps the private module
-under `chunkprocessing._native`. To test that branch without modifying
-it, stage the test-only import bridge and four original shared fixtures
-in an isolated directory. The consumer test derives its fixture location
-from the adapter's file path.
-
-```sh
-trial=$(mktemp -d)
-mkdir -p "$trial/bridge" "$trial/tests/fixtures"
-cp -R distribution/test/qim3d/bindings "$trial/bridge/"
-cp tests/fixtures/array-filters.json tests/fixtures/maximum.json \
-   tests/fixtures/threshold-u16.json tests/fixtures/gaussian-singletons.json \
-   "$trial/tests/fixtures/"
-"$py" -m pip install --no-index --no-deps --target "$trial/site" "$feed"/chunkprocessing-*.whl
-export PYTHONPATH="$trial/bridge:$trial/site:$(cd ../qim3d && pwd)"
-export CHUNKPROCESSING_LIB="$trial/site/chunkprocessing/libchunkprocessing_ffi.dylib"
-```
-
-Run the consumer's focused suites from the scratch directory with its own
-test interpreter. The bridge only re-exports the installed module. For
-permanent integration qim3d should import the installed adapter directly,
-allow its bundled library when no override is set, and make its test
-fixture location independent of the installed module. Keep backend
-selection and fallback in qim3d.
+Use the installed numerical adapter and its paired
+`chunkprocessing._native` where explicit handles are necessary. Import
+the standalone storage modules directly. Omit overrides for bundled
+assets. Explicit paths take precedence and invalid overrides fail.
+The pre-wheel adapter at 5bb1a48 used a source-tree import bridge. The
+updated working tree used for the checks below needed no bridge.
+Keep fallback and backend selection in qim3d.
 
 ## Verification record
 
 On 22 December 2026 on an Apple M1, macOS 26.7.4, Python 3.12.16,
-NumPy 2.5.5 and .NET SDK 10.0.203, the local checks gave these results.
+NumPy 2.5.5 and .NET SDK 10.0.203 the single-host feed passed these checks.
 
 | Check | Result |
 |---|---|
-| Installed Python | 104 binding tests passed, including FFT, plus package and failure checks |
-| Restored NuGet | Build, relocated publish, maximum, FFT round trip, missing and wrong ABI checks passed |
-| F# | 17 binding scripts passed using the packaged assembly and native library |
-| StackProcessing `0549865e` | 203 passed with the NuGet binaries and separately built storage libraries |
-| Streaming harness | 1,100,000 planes, 229,376 bytes peak rented capacity, 2,200,000 rentals returned |
-| qim3d `5bb1a48` | 253 required-native and 388 automatic-dispatch tests passed with the bridge and staged fixtures |
+| Python | 104 numerical binding tests plus installation, failure and standalone storage checks |
+| NuGet | Core, each add-on individually and all together restored, built, published and ran after relocation |
+| .NET bindings | 17 F# scripts plus format interoperability |
+| TIFF | 15 passed including libtiff, six real examples, a sparse file and managed interchange |
+| Zarr | 96 profiles and managed checks |
+| HDF5 | 64 reads, 30 writes or patches and two sparse logical 1 PiB cases |
+| StackProcessing 51976c8b | 203 passed with the three format references supplied externally and the file-copy directory empty |
+| qim3d 5bb1a48 plus in-progress wheel edits | 261 required-native and 388 automatic-dispatch tests passed without an override |
+| qim3d storage | 67 passed with explicit paths to the installed format libraries |
 
-The two qim3d selections overlap. The original run without the four
-fixtures failed only the shared-fixture test in each selection.
-These are local development-host results. Clean machines without build
-tools, public signing, additional platforms, storage packages and
-registry distribution remain unverified. No consumer defaults changed.
+The two numerical selections overlap. The storage adapter still requires
+explicit library paths at this revision. The
+four-RID packaging layout also passed a test with non-executable marker
+bytes. Actual Windows, Linux and Intel macOS builds require the workflow.
+These local trials do not establish public signing, clean-machine coverage,
+cross-platform speed or registry readiness.

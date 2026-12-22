@@ -29,6 +29,10 @@ class _Dims(c.Structure):
 @lru_cache(maxsize=1)
 def _library():
     path = os.environ.get("CHUNKPROCESSING_HDF5_LIB")
+    if path is None and __package__ == "chunkprocessing_hdf5":
+        from ._asset import LIBRARY
+
+        path = LIBRARY
     if not path:
         raise OSError("Set CHUNKPROCESSING_HDF5_LIB to the matching native library")
     lib = c.CDLL(path)

@@ -1,6 +1,6 @@
 # ChunkProcessing 0.1.0
 
-A local numerical package for macOS arm64. ChunkProcessing runs synchronous
+An unpublished numerical package for macOS arm64 and x64, Windows x64 and Linux x64. ChunkProcessing runs synchronous
 scientific image processing and FFT kernels in Rust. The caller supplies
 destinations, keeps input buffers alive and chooses how to schedule work.
 Python operates on NumPy arrays. .NET 10 also supports independently
@@ -32,6 +32,6 @@ Native.MaximumInto(new Shape3(3, 5, 7), image, result);
 
 See the [API guide](https://github.com/sporring/ChunkProcessing/blob/main/docs/API.md)
 for layout, numerical and scratch requirements. Use matching managed
-and native components. The numerical source archive accompanying these
+and native components. The source archive accompanying these
 local packages contains the source for this candidate under MPL-2.0.
 See LICENSE and NOTICE.txt in the distribution.

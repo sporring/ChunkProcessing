@@ -78,13 +78,16 @@ which entry points support streaming.
 
 ## Release status
 
-**0.1.0 is available for local testing on macOS arm64.** Build and install
-the [numerical wheel and NuGet package](docs/PACKAGING.md) or
-[build from source](docs/API.md#build-from-source). Both packages include FFT.
-TIFF, Zarr and HDF5 have separate native builds. No packages have been
-published to PyPI or NuGet. The [0.1 scope](docs/RELEASE.md) describes the supported
-layouts, precision limits and proposed packages. See the [verification
-record](docs/BASELINE.md) for what has run on macOS arm64.
+**0.1.0 is available for local testing.** The [package guide](docs/PACKAGING.md)
+covers the numerical library with FFT and separate TIFF, Zarr and HDF5
+packages. The [Candidate packages workflow](.github/workflows/packages.yml)
+targets macOS arm64 and x64, Windows x64 and Linux x64. Use the artifact
+named for the exact commit from a successful run. No packages have been
+published to PyPI or NuGet.
+
+See [verified configurations](docs/PACKAGING.md#verification-record),
+[0.1 scope and precision limits](docs/RELEASE.md) and
+[building from source](docs/API.md#build-from-source).
 
 The [private C ABI](spec/bindings.md) connects both bindings to Rust.
 See the [change log](CHANGELOG.md), [contribution guide](CONTRIBUTING.md)

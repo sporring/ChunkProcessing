@@ -1,5 +1,9 @@
 # TIFF and BigTIFF source build
 
+For the [optional binary packages](../docs/PACKAGING.md) use Python
+`chunkprocessing-tiff` or NuGet `ChunkProcessing.Tiff`. Installed modules
+resolve their native library automatically. Source build instructions follow.
+
 This opt-in Cargo workspace builds `chunkprocessing_tiff` as both a Rust
 library and a separate dynamic library. The numerical workspace has no
 TIFF dependency. The Python and .NET wrappers use exactly the same
@@ -173,8 +177,8 @@ builds passed 15 Python cases including
 120 scalar combinations in each direction with tifffile, 12 LibTIFF
 transcodes, six real examples, managed interchange in both directions,
 cancellation, out-of-order access, guards and the sparse offset case.
-Linux, Windows, other architectures, network filesystems and packaged
-installations remain unverified.
+See the [installed package results](../docs/PACKAGING.md#verification-record)
+for local coverage. Other platforms and network filesystems need independent checks.
 
 ## Scope of verification
 

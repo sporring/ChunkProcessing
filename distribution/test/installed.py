@@ -20,6 +20,9 @@ class Installed(unittest.TestCase):
             package, dist.locate_file("chunkprocessing/__init__.py").resolve()
         )
         self.assertNotIn("CHUNKPROCESSING_LIB", os.environ)
+        self.assertFalse(
+            any(name.startswith("chunkprocessing_") for name in sys.modules)
+        )
         self.assertEqual(Path(cp._library()._name).parent, package.parent)
 
     def test_maximum(self):

@@ -4,6 +4,9 @@
     <TargetFramework>net10.0</TargetFramework>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="ChunkProcessing" Version="[0.1.0]" />
+    <PackageReference Include="ChunkProcessing" Version="[0.1.0]" Condition="'$(Formats)' == 'core'" />
+    <PackageReference Include="ChunkProcessing.Tiff" Version="[0.1.0]" Condition="'$(Formats)' == 'tiff' Or '$(Formats)' == 'all'" />
+    <PackageReference Include="ChunkProcessing.Zarr" Version="[0.1.0]" Condition="'$(Formats)' == 'zarr' Or '$(Formats)' == 'all'" />
+    <PackageReference Include="ChunkProcessing.Hdf5" Version="[0.1.0]" Condition="'$(Formats)' == 'hdf5' Or '$(Formats)' == 'all'" />
   </ItemGroup>
 </Project>

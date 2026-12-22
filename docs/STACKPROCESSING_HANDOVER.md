@@ -1,17 +1,22 @@
 # StackProcessing handover — adopt ChunkProcessing numerical and memory defaults
 
-## 0.1 source builds
+## 0.1 package integration
 
-Keep the current development workflow. The managed assembly retains
-its public types and assembly identity. Its product version is 0.1.0.
-Supply the matching numerical library and any selected storage libraries.
-The [release definition](RELEASE.md) describes the proposed native
-add-ons. Keep Zarr present for StackProcessing's default build.
-The [source checks](BASELINE.md) run independently of package installation.
-The [local NuGet trial](PACKAGING.md#stackprocessing) passed all 203 tests
-with the restored DLL and native library, plus separate storage builds.
-Use those restored paths together for testing. Continue using the current
-source preparation by default until the storage packages are ready.
+The [package guide](PACKAGING.md#stackprocessing) describes the optional
+NuGet route. Keep the existing source workflow for development. In
+`ChunkProcessingMode=NuGet`, add enabled storage references to
+StackProcessing.Core. Use exact version `[0.1.0]` for ChunkProcessing.Zarr,
+ChunkProcessing.Tiff and ChunkProcessing.Hdf5. Keep Zarr for the default
+storage configuration. The numerical package owns the managed types.
+Have NuGet resolve the native assets and disable matching manual file
+copies in package mode.
+
+On Apple M1 all 203 tests passed at StackProcessing 51976c8b with a
+temporary MSBuild import supplying all three references and an empty
+storage directory. No change to StackProcessing was needed for the test.
+Use the [verified feed](PACKAGING.md#download-a-verified-feed) from one
+commit and a fresh NuGet cache for further trials. Check application
+publish and trimming separately before changing defaults.
 
 ## Float32 median on borrowed planes
 

@@ -1,44 +1,59 @@
-# Local numerical packages for 0.1.0
+# Candidate package contract
 
-Build a wheel and NuGet package from one locked release build of
-`chunkprocessing-ffi`, with FFT. The first target is macOS arm64.
-Use a relocatable install name, ad-hoc sign after editing and check the
-architecture, minimum OS, dependencies and exported C names. Use identical
-native bytes in both packages. Include MPL-2.0, applicable third-party
-notices and a corresponding source archive beside the packages.
-No upload, registry authentication, storage binaries or storage dependencies.
+The numerical component is ChunkProcessing 0.1.0, including FFT. The
+optional TIFF, Zarr and HDF5 components use their own locked workspaces.
+A single native build of each component per host supplies Python and .NET.
+No upload to a package registry or automatic adoption by consumers.
+
+| Native host | Runtime identifier | Wheel platform |
+|---|---|---|
+| macOS Apple Silicon | osx-arm64 | macosx_11_0_arm64 |
+| macOS Intel | osx-x64 | macosx_11_0_x86_64 |
+| Windows x64 | win-x64 | win_amd64 |
+| Linux x64 | linux-x64 | linux_x86_64 |
+
+Use native runners. Reject mismatched host and target, unexpected exports,
+missing assets and incomplete aggregation. Require macOS deployment target
+11.0, relocatable install names and verified ad-hoc signatures. Build on
+Ubuntu 22.04 for the local Linux wheel. No manylinux or musl claim.
+Use the portable Deflate TIFF build and the pinned geotiff-rust checkout
+specified in the TIFF guide.
 
 ## Python
 
-Install `chunkprocessing` with NumPy. Keep the public functions, signatures,
-exceptions and ownership guarantees in [the Python contract](python.md).
-Ship the module as the package initializer with private `._native`.
-Load the adjacent numerical library lazily via its absolute path on first
-use. An explicit `CHUNKPROCESSING_LIB` takes precedence even if invalid.
-Reject missing, incomplete and ABI-incompatible builds before execution.
-The source module still uses the explicit environment path. Never search
-the working directory, import a sibling checkout or mutate the environment.
-Use a platform wheel tagged py3-none with a Python version floor.
-Install no global `_native` or `bindings` module.
+Use py3-none platform wheels with Python >=3.12 and NumPy >=2.
+Import names are chunkprocessing, chunkprocessing_tiff,
+chunkprocessing_zarr and chunkprocessing_hdf5. Each wheel operates
+independently. The numerical wheel offers tiff, zarr and hdf5 extras
+that select the corresponding exact-version distributions.
+Keep the functions, exceptions and ownership rules of the source modules.
+
+Resolve the packaged native file relative to the installed module on first
+use. An explicit CHUNKPROCESSING_LIB or CHUNKPROCESSING_{TIFF,ZARR,HDF5}_LIB
+takes precedence even if invalid. Keep source-based development working.
+Reject unavailable or incompatible assets before writes. Do not search the
+working directory, install global bindings or _native modules, or mutate the
+environment. The private adapter remains chunkprocessing._native.
 
 ## .NET
 
-Use `PackageReference Include="ChunkProcessing" Version="0.1.0"` with
-.NET 10. Include the release DLL and XML documentation under lib/net10.0,
-and the native library under runtimes/osx-arm64/native. Preserve existing
-public types and the assembly identity. Resolve the matching native asset
-using the runtime's normal search. An unavailable or wrong ABI must leave
-`Native.IsAvailable` false. The package is for local testing on the stated
-target only. Do not enable packing on ordinary builds.
+Use PackageReference to ChunkProcessing, ChunkProcessing.Tiff,
+ChunkProcessing.Zarr and ChunkProcessing.Hdf5. One package per component
+covers all four RIDs. Only the numerical package ships the managed assembly
+and XML under lib/net10.0. Preserve public types and assembly identity.
+Each add-on depends on the exact core version and carries just its own
+native files under runtimes/<rid>/native plus documentation and notices.
+Normal source builds keep packing disabled. Rely on normal runtime
+resolution. Missing or incompatible core must leave Native.IsAvailable false.
 
-## Acceptance
+## Evidence required before final artifact upload
 
-Inspect the archives, compare native bytes, check notices, then install
-from local files into fresh environments with the checkout off the import
-path. Exercise the same 3 × 5 × 7 impulse example as the README, including
-the supplied destination and unchanged source. Check failure before writes,
-FFT, framework-dependent build and publish outputs after relocation,
-and missing native assets. Compare the installed binaries against the
-[consumer baseline](../docs/BASELINE.md) separately, recording any path
-overrides or import bridges required by the current clients. Keep their
-checkouts read-only. Source tests and installed tests have distinct roles.
+Build wheels independently, verify their checksums and commit identity,
+assemble a complete feed and compare corresponding native bytes and notices.
+Include MPL-2.0, relevant license texts, a working source ZIP, revision and
+SHA-256 checksums. On every target verify the assembled feed before making
+the final download available. Cover the core alone, each optional format
+and all formats together. Exercise maximum, FFT, invalid overrides,
+unchanged guards, F# tests, build and relocated publish output, storage
+round trips and independent format interoperability. Do not require consumer
+checkouts. Record local validation separately from actual GitHub runs.

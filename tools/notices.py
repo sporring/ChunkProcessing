@@ -1,4 +1,4 @@
-"""Reproduce the macOS arm64 source notice bundle from locked Cargo sources."""
+"""Reproduce the four-target source notice bundle from locked Cargo sources."""
 
 import argparse
 import json
@@ -8,7 +8,12 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "notices"
-TARGET = "aarch64-apple-darwin"
+TARGETS = (
+    "aarch64-apple-darwin",
+    "x86_64-apple-darwin",
+    "x86_64-pc-windows-msvc",
+    "x86_64-unknown-linux-gnu",
+)
 FORK = "39e1615f2f94d68b27ccc6f69615943907a38ee5"
 # Paths within the exact archives. Include native code, ports and data notices.
 ADDITIONAL = {
@@ -49,26 +54,29 @@ def notices(pkg):
         raise ValueError(f"Review combined license of {name}")
     candidates = (
         "LICENSE-MIT",
+        "license-mit",
         "LICENCE-MIT",
         "LICENSE-MIT.md",
         "LICENSE",
         "LICENSE.md",
         "COPYING",
     )
-    filename = next((f for f in candidates if (base / f).is_file()), None)
+    # Use the actual archive spelling even on case-insensitive file systems.
+    files = {f.name for f in base.iterdir() if f.is_file()}
+    filename = next((f for f in candidates if f in files), None)
     if not filename:
         raise ValueError(f"No notice for {name} {version}")
     for path in [filename, *ADDITIONAL.get(name, [])]:
         yield path, base / path
 
 
-def dependencies():
+def dependencies(target):
     fork = ROOT.parent / "geotiff-rust"
     rev = subprocess.check_output(
         ["git", "-C", fork, "rev-parse", "HEAD"], text=True
     ).strip()
     if rev != FORK or subprocess.check_output(
-        ["git", "-C", fork, "status", "--porcelain"]
+        ["git", "--no-optional-locks", "-C", fork, "status", "--porcelain"]
     ):
         raise ValueError(f"Need clean geotiff-rust {FORK}")
     groups = defaultdict(set)
@@ -87,7 +95,7 @@ def dependencies():
             "--format-version",
             "1",
             "--filter-platform",
-            TARGET,
+            target,
             *extra,
         ]
         data = json.loads(subprocess.check_output(command, cwd=ROOT / workspace))
@@ -104,7 +112,15 @@ def dependencies():
 
 
 def generate():
-    packages, groups = dependencies()
+    packages = {}
+    groups = defaultdict(set)
+    for target in TARGETS:
+        resolved, components = dependencies(target)
+        for key, pkg in resolved.items():
+            previous = packages.setdefault(key, pkg)
+            if previous["id"] != pkg["id"]:
+                raise ValueError(f"Different sources for {key}")
+            groups[key].update(components[key])
     texts = defaultdict(list)
     rows = ["crate\tversion\tcomponents\tdeclared_license\ttext_ids"]
     for key, pkg in sorted(packages.items()):
@@ -124,7 +140,7 @@ def generate():
             )
         )
     sections = [
-        f"ChunkProcessing source dependencies for {TARGET}",
+        "ChunkProcessing source dependencies for " + ", ".join(TARGETS),
         "Includes build and test dependencies. See notices/README.md for scope and provenance.",
     ]
     for i, (text, sources) in enumerate(texts.items(), 1):

@@ -23,7 +23,6 @@ output if execution fails.
 
 import os
 from functools import lru_cache
-from pathlib import Path
 
 if __package__:
     from . import _native
@@ -75,7 +74,9 @@ __all__ = [
 def _library():
     path = os.environ.get("CHUNKPROCESSING_LIB")
     if path is None and __package__ == "chunkprocessing":
-        path = Path(__file__).with_name("libchunkprocessing_ffi.dylib")
+        from ._asset import LIBRARY
+
+        path = LIBRARY
     lib = _native.load_matched(path)
     if lib is None:
         raise RuntimeError("Set CHUNKPROCESSING_LIB to the matching native library")

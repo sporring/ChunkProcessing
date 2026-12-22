@@ -18,9 +18,9 @@ scratch buffers.
 
 Use a current stable Rust toolchain from the repository root. The Rust
 core runs directly. Python and .NET need the shared library from the
-same checkout. For macOS arm64 you can also
-[build and install local numerical packages](PACKAGING.md). Both
-resolve their native library automatically. Source builds use the
+same checkout. You can also [install the candidate packages](PACKAGING.md)
+for computation and the optional readers and writers. Installed packages
+resolve their native libraries automatically. Source builds use the
 explicit setup below.
 The command below builds the numerical library. For file I/O, follow
 the [separate storage builds](#readers-and-writers).

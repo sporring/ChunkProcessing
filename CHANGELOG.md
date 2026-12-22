@@ -15,8 +15,9 @@ Python and .NET 10.
   the required input region.
 * TIFF and BigTIFF, local Zarr v3 and HDF5 use separate optional native
   libraries. Building the numerical library requires none of them.
-* The [local numerical wheel and NuGet package](docs/PACKAGING.md) include
-  matched native binaries for macOS arm64. The Python wheel resolves the
+* The [candidate workflow](docs/PACKAGING.md) builds numerical and optional
+  TIFF, Zarr and HDF5 packages for macOS arm64 and x64, Windows x64 and
+  Linux x64. It checks installation before assembling the verified download. The Python wheel resolves the
   bundled library unless an explicit path override is given.
 * Source version 0.1.0 is shared across the Rust, Python and managed
   components. The .NET assembly identity remains 1.0.0.0 so existing

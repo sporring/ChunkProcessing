@@ -1,6 +1,6 @@
 # 0.1.0 release definition
 
-The [local wheel and NuGet package](PACKAGING.md) cover numerical operations on macOS arm64. Public distribution is disabled. See the [source baseline](BASELINE.md) for what has actually run and [the API guide](API.md) for supported operations.
+The [candidate packages](PACKAGING.md) include numerical operations and three optional storage components. Public distribution is disabled. See the [source baseline](BASELINE.md) for what has actually run and [the API guide](API.md) for supported operations.
 
 ## Scope
 
@@ -10,25 +10,24 @@ FFT. No storage library or reader should be necessary to import or use
 numerical operations. Keep one repository and version all four components
 together initially.
 
-| Component | Proposed PyPI name | Proposed NuGet ID | Rust native library |
+| Component | Python distribution | NuGet ID | Rust native library |
 |---|---|---|---|
 | Numerical | chunkprocessing | ChunkProcessing | chunkprocessing_ffi |
 | TIFF and BigTIFF | chunkprocessing-tiff | ChunkProcessing.Tiff | chunkprocessing_tiff |
 | Local Zarr v3 | chunkprocessing-zarr | ChunkProcessing.Zarr | chunkprocessing_zarr |
 | HDF5 | chunkprocessing-hdf5 | ChunkProcessing.Hdf5 | chunkprocessing_hdf5 |
 
-Numerical package names are in use locally. Storage names are proposals.
-No registry reservation or public availability is implied. Storage components can follow the numerical
-release independently. The proposed Python extras tiff, zarr and hdf5
-would install the matching distributions. Each .NET add-on should bring
-only its native assets and a dependency on the matching base package.
+No registry reservation or public availability is implied. The Python
+extras tiff, zarr and hdf5 install matching distributions. Each storage
+wheel is also usable independently. Each .NET add-on includes its native
+assets and a dependency on the exact numerical package version.
 Keep the existing public storage types in ChunkProcessing.dll. Numeric-only
 users pay no native storage dependency. Each format has its own source,
 lockfile, documentation and tests. The TIFF build requires the [pinned
 fork](../tiff/README.md#source-and-build).
 
 The local packages include identical native bytes and matching license
-texts. Rebuilding from the extracted source ZIP produced both packages
+texts. Rebuilding the numerical source ZIP produced both numerical packages
 and passed 210 Rust tests. Binary hashes varied across builds. Retain the
 checksum file with each candidate and repeat installed tests for any new
 build, even when reusing the same version.
@@ -70,7 +69,9 @@ build, even when reusing the same version.
 The reference development target is macOS arm64 on Apple M1 with Python
 3.12, NumPy 2.5.5 and .NET 10. The [core workflow](../.github/workflows/rust.yml)
 also exercises Windows and Linux source builds. The [storage workflow](../.github/workflows/storage.yml)
-is manual. A configured job is not evidence that a package passed.
+is manual. The [candidate workflow](../.github/workflows/packages.yml)
+requires installed checks on four runners before producing the final
+download. See the [package guide](PACKAGING.md) for observed results.
 Cross-platform performance studies, unrestricted views, higher derivative
 orders and alternative convolution precision are deferred. Int32 plane
 convolution uses Float32 inputs to the accumulator. Even an identity

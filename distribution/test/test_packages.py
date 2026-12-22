@@ -1,0 +1,89 @@
+"""Portable checks of the artifact handoff, before building native code."""
+
+import tempfile
+import unittest
+from pathlib import Path
+
+from packages import TARGETS, asset, host, validate, write_manifest
+
+
+class Packages(unittest.TestCase):
+    def test_platforms(self):
+        for system, arch, rid, filename in [
+            ("darwin", "arm64", "osx-arm64", "libchunkprocessing_ffi.dylib"),
+            ("darwin", "x86_64", "osx-x64", "libchunkprocessing_ffi.dylib"),
+            ("win32", "AMD64", "win-x64", "chunkprocessing_ffi.dll"),
+            ("linux", "x86_64", "linux-x64", "libchunkprocessing_ffi.so"),
+        ]:
+            self.assertEqual(host(system, arch), rid)
+            self.assertEqual(asset("core", rid), filename)
+            self.assertEqual(asset("zarr", rid), filename.replace("_ffi", "_zarr"))
+        self.assertEqual(len(set(TARGETS.values())), 4)
+        with self.assertRaises(ValueError):
+            host("linux", "aarch64")
+
+    def test_integrity(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            f = directory / "one.whl"
+            f.write_bytes(b"wheel")
+            write_manifest(directory, "abc")
+            validate(directory, "abc")
+            with self.assertRaises(ValueError):
+                validate(directory, "other")
+            f.write_bytes(b"corrupted")
+            with self.assertRaises(ValueError):
+                validate(directory, "abc")
+            f.unlink()
+            with self.assertRaises(ValueError):
+                validate(directory, "abc")
+
+    def test_four_runtime_layout(self):
+        # Marker bytes exercise the packer only. Never publish or load test fixtures.
+        import zipfile
+
+        from packages import STORAGE, VERSION, module, nuget, wheel
+
+        from build import collect, common, pack
+
+        components = ("core", *STORAGE)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            dest = root / "dist"
+            dest.mkdir()
+            for rid in TARGETS:
+                part = root / f"wheels-{rid}"
+                part.mkdir()
+                for c in components:
+                    common(part, c)
+                    with zipfile.ZipFile(part / wheel(c, rid), "w") as whl:
+                        whl.writestr(
+                            f"{module(c)}/{asset(c, rid)}", f"marker:{c}:{rid}"
+                        )
+                        for f in ("NOTICE.txt", "LICENSE"):
+                            whl.write(
+                                part / f,
+                                f"{module(c)}-{VERSION}.dist-info/licenses/{f}",
+                            )
+                for f in ("LICENSE", "NOTICE.txt", "README.md"):
+                    (part / f).unlink()
+                write_manifest(part, "fixture")
+            collect(root, dest, "fixture", components)
+            self.assertEqual(len(list(dest.glob("*.whl"))), 16)
+            for c in components:
+                pack(root / c, dest, c, TARGETS)
+                with zipfile.ZipFile(dest / nuget(c)) as nupkg:
+                    for rid in TARGETS:
+                        self.assertEqual(
+                            nupkg.read(f"runtimes/{rid}/native/{asset(c, rid)}"),
+                            f"marker:{c}:{rid}".encode(),
+                        )
+                    self.assertEqual(
+                        "lib/net10.0/ChunkProcessing.dll" in nupkg.namelist(),
+                        c == "core",
+                    )
+            part = root / "wheels-win-x64"
+            (part / wheel("zarr", "win-x64")).unlink()
+            write_manifest(part, "fixture")
+            with self.assertRaises(ValueError):
+                collect(root, dest, "fixture", components)

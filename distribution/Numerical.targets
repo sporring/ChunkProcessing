@@ -4,14 +4,14 @@
     <IsPackable>true</IsPackable>
     <PackageId>ChunkProcessing</PackageId>
     <Authors>Jon Sporring</Authors>
-    <Description>Low-level scientific image processing and FFT with caller-owned buffers. Local macOS arm64 candidate.</Description>
+    <Description>Low-level scientific image processing and FFT with caller-owned buffers. Unpublished candidate.</Description>
     <RepositoryUrl>https://github.com/sporring/ChunkProcessing</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
     <PackageReadmeFile>README.md</PackageReadmeFile>
   </PropertyGroup>
   <ItemGroup>
-    <None Include="$(NumericalPackageDir)/chunkprocessing/libchunkprocessing_ffi.dylib"
-          Pack="true" PackagePath="runtimes/osx-arm64/native/" />
+    <None Include="$(NumericalPackageDir)/runtimes/**/*"
+          Pack="true" PackagePath="runtimes/" />
     <None Include="$(NumericalPackageDir)/README.md;$(NumericalPackageDir)/LICENSE;$(NumericalPackageDir)/NOTICE.txt"
           Pack="true" PackagePath="" />
   </ItemGroup>

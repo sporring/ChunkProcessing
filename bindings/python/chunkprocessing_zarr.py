@@ -32,6 +32,10 @@ class _Info(c.Structure):
 @lru_cache(maxsize=1)
 def _library():
     path = os.environ.get("CHUNKPROCESSING_ZARR_LIB")
+    if path is None and __package__ == "chunkprocessing_zarr":
+        from ._asset import LIBRARY
+
+        path = LIBRARY
     if not path:
         raise OSError("Set CHUNKPROCESSING_ZARR_LIB to the matching native library")
     lib = c.CDLL(path)

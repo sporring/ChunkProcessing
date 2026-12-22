@@ -2,8 +2,9 @@
 
 For version 0.1.0 use the [release definition](RELEASE.md) and
 [source baseline](BASELINE.md). The dated migration assessments below
-explain earlier design decisions. The [numerical packages](PACKAGING.md) have passed local consumer checks.
-Optional storage packaging and clean-machine verification remain.
+explain earlier design decisions. The [numerical and storage packages](PACKAGING.md)
+have passed local checks on Apple Silicon. Confirm all four runner results
+and clean-machine installation before publishing.
 
 ## Storage progress
 

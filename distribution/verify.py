@@ -1,6 +1,7 @@
-"""Verify local candidates with the interpreter where the wheel was installed."""
+"""Install and exercise local candidates. Run with the target Python -I."""
 
-import hashlib
+import argparse
+import importlib
 import os
 import shutil
 import subprocess
@@ -9,83 +10,148 @@ import tempfile
 import zipfile
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
+# With -I only the packaging tools, never bindings/python, are added to the path.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from packages import (
+    HERE,
+    ROOT,
+    STORAGE,
+    TARGETS,
+    asset,
+    host,
+    module,
+    nuget,
+    validate,
+    wheel,
+)
+
 TEST = HERE / "test"
-LIB = "libchunkprocessing_ffi.dylib"
-ASSET = Path("runtimes/osx-arm64/native") / LIB
+RID = host()
+PYTHON = (sys.executable, "-I", "-B")
 
 
-def verify_files(feed):
-    for line in (feed / "SHA256SUMS").read_text().splitlines():
-        digest, name = line.split()
-        if hashlib.sha256((feed / name).read_bytes()).hexdigest() != digest:
-            raise ValueError(f"Checksum mismatch: {name}")
-    (wheel,) = feed.glob("*.whl")
-    (nuget,) = feed.glob("*.nupkg")
-    with zipfile.ZipFile(wheel) as py, zipfile.ZipFile(nuget) as net:
-        data = py.read(f"chunkprocessing/{LIB}")
-        if net.read(str(ASSET)) != data:
-            raise ValueError("Native builds differ")
-        for name in ("NOTICE.txt", "LICENSE"):
-            (entry,) = [
-                x for x in py.namelist() if x.endswith(".dist-info/licenses/" + name)
-            ]
-            if not net.read(name) or py.read(entry) != net.read(name):
-                raise ValueError(f"Check {name}")
-        net.getinfo("lib/net10.0/ChunkProcessing.xml")
-        for archive in (py, net):
-            if any(
-                "chunkprocessing_" in name.lower() and LIB not in name
-                for name in archive.namelist()
-            ):
-                raise ValueError("Unexpected component in numerical package")
-        import chunkprocessing as cp
+def verify_files(feed, components, rids):
+    validate(feed, os.environ.get("GITHUB_SHA"))
+    expected = {wheel(c, r) for c in components for r in rids}
+    if expected != {f.name for f in feed.glob("*.whl")}:
+        raise ValueError("Unexpected wheel set")
+    if {nuget(c) for c in components} != {f.name for f in feed.glob("*.nupkg")}:
+        raise ValueError("Unexpected NuGet package set")
+    for c in components:
+        with zipfile.ZipFile(feed / nuget(c)) as net:
+            if c == "core":
+                net.getinfo("lib/net10.0/ChunkProcessing.xml")
+            elif any(n.endswith("ChunkProcessing.dll") for n in net.namelist()):
+                raise ValueError("Duplicate managed library")
+            for rid in rids:
+                lib = asset(c, rid)
+                with zipfile.ZipFile(feed / wheel(c, rid)) as py:
+                    data = py.read(f"{module(c)}/{lib}")
+                    if net.read(f"runtimes/{rid}/native/{lib}") != data:
+                        raise ValueError(f"Native builds differ for {c} {rid}")
+                    for name in ("NOTICE.txt", "LICENSE"):
+                        (entry,) = [
+                            x
+                            for x in py.namelist()
+                            if x.endswith(".dist-info/licenses/" + name)
+                        ]
+                        if not net.read(name) or py.read(entry) != net.read(name):
+                            raise ValueError(f"Check {name}")
+                    if rid == RID:
+                        folder = (
+                            Path(importlib.import_module(module(c)).__file__)
+                            .resolve()
+                            .parent
+                        )
+                        if not folder.is_relative_to(Path(sys.prefix).resolve()):
+                            raise ValueError(
+                                f"Unexpected installation location: {folder}"
+                            )
+                        for name in (
+                            "__init__.py",
+                            "_asset.py",
+                            lib,
+                            *(["_native.py"] if c == "core" else []),
+                        ):
+                            if (folder / name).read_bytes() != py.read(
+                                f"{module(c)}/{name}"
+                            ):
+                                raise ValueError(
+                                    f"Installed file differs from wheel: {name}"
+                                )
 
-        package = Path(cp.__file__).parent
-        for name in ("__init__.py", "_native.py", LIB):
-            if (package / name).read_bytes() != py.read("chunkprocessing/" + name):
-                raise ValueError(f"Installed file does not match wheel: {name}")
-    return data
 
-
-def verify(feed, work):
+def run(*cmd, cwd, **extra):
     env = os.environ.copy()
-    for key in (
+    for name in (
         "PYTHONPATH",
-        "CHUNKPROCESSING_LIB",
         "DYLD_LIBRARY_PATH",
         "DOTNET_ADDITIONAL_DEPS",
+        "CHUNKPROCESSING_LIB",
+        *(f"CHUNKPROCESSING_{c.upper()}_LIB" for c in STORAGE),
     ):
-        env.pop(key, None)
-    env["NUGET_PACKAGES"] = str(work / "nuget")
+        env.pop(name, None)
+    subprocess.run(cmd, check=True, cwd=cwd, env={**env, **extra})
 
-    def run(*cmd, **extra):
-        subprocess.run(cmd, check=True, cwd=work, env={**env, **extra})
 
-    native = verify_files(feed)
-    python = (sys.executable, "-I", "-B")
-    run(*python, TEST / "installed.py")
-    run(*python, TEST / "failure.py", CHUNKPROCESSING_LIB=str(work / "absent"))
-    for test in sorted((HERE.parent / "bindings/python").glob("test_*.py")):
-        run(*python, TEST / "binding_suite.py", test)
-
-    # No project reference, pre-existing local package cache or additional feeds.
-    for name in ("Probe.csproj", "Program.cs"):
-        shutil.copy(TEST / name, work)
-    run("dotnet", "restore", "--source", feed, "-p:NuGetAudit=false")
+def check_python(feed, work, storage):
+    run(*PYTHON, TEST / "installed.py", cwd=work)
     run(
-        "dotnet",
+        *PYTHON, TEST / "failure.py", cwd=work, CHUNKPROCESSING_LIB=str(work / "absent")
+    )
+    for test in sorted((ROOT / "bindings/python").glob("test_*.py")):
+        run(*PYTHON, TEST / "binding_suite.py", test, cwd=work)
+    if storage:
+        for c in STORAGE:
+            site = work / c
+            run(
+                *PYTHON,
+                "-m",
+                "pip",
+                "--no-cache-dir",
+                "install",
+                "--no-index",
+                "--no-deps",
+                "--target",
+                site,
+                feed / wheel(c, RID),
+                cwd=work,
+            )
+            run(*PYTHON, TEST / "storage.py", site, c, cwd=work)
+            run(
+                *PYTHON,
+                TEST / "storage.py",
+                site,
+                c,
+                cwd=work,
+                **{f"CHUNKPROCESSING_{c.upper()}_LIB": str(work / "absent")},
+            )
+
+
+def managed(feed, work, formats):
+    project = work / ("probe-" + formats)
+    project.mkdir()
+    for name in ("Probe.csproj", "Program.cs"):
+        shutil.copy(TEST / name, project)
+
+    def dotnet(*args):
+        run("dotnet", *args, cwd=project, NUGET_PACKAGES=str(work / "nuget"))
+
+    select = f"-p:Formats={formats}"
+    dotnet("restore", select, "--source", feed, "-p:NuGetAudit=false")
+    dotnet(
         "build",
+        select,
         "-c",
         "Release",
         "--no-restore",
         "-p:UseSharedCompilation=false",
         "--disable-build-servers",
     )
-    run("dotnet", "bin/Release/net10.0/Probe.dll")
-    run(
-        "dotnet",
+    dotnet("bin/Release/net10.0/Probe.dll", formats)
+    dotnet(
         "publish",
+        select,
         "-c",
         "Release",
         "--no-restore",
@@ -93,43 +159,70 @@ def verify(feed, work):
         "-o",
         "publish",
     )
-    moved = work / "relocated"
-    (work / "publish").rename(moved)
-    asset = moved / ASSET
-    if asset.read_bytes() != native:
-        raise ValueError("Published asset differs from the wheel")
-    run("codesign", "--verify", "--strict", asset)
-    run("dotnet", moved / "Probe.dll")
+    moved = project / "relocated"
+    (project / "publish").rename(moved)
+    dotnet(moved / "Probe.dll", formats)
+
     # FSI resolves native libraries next to its referenced assembly.
-    fsi = work / "fsi"
+    fsi = project / "fsi"
     fsi.mkdir()
-    shutil.copy(moved / "ChunkProcessing.dll", fsi)
-    shutil.copy(asset, fsi)
-    for script in sorted((HERE.parent / "bindings/dotnet").glob("*.fsx")):
-        if script.name not in (
-            "check.fsx",
-            "stream.fsx",
-        ):  # Those require StackProcessing.
-            run(
-                "dotnet",
-                "fsi",
-                f"--reference:{fsi / 'ChunkProcessing.dll'}",
-                "--exec",
-                script,
-            )
-
-    asset.rename(work / "withheld.dylib")
-    run("dotnet", moved / "Probe.dll", "--missing")
-
-    # A loadable library with a different ABI must also fail before mutation.
-    stub = work / "wrong.c"
-    stub.write_text("int cp_v1_abi(void) { return 99; }\n")
-    run("clang", "-dynamiclib", stub, "-o", asset)
-    run("dotnet", moved / "Probe.dll", "--missing")
-    run(*python, TEST / "failure.py", CHUNKPROCESSING_LIB=str(asset))
+    dll = fsi / "ChunkProcessing.dll"
+    shutil.copy(moved / dll.name, dll)
+    directory = moved / "runtimes" / RID / "native"
+    for c in ("core", *STORAGE):
+        path = directory / asset(c, RID)
+        if c in ("core", formats) or formats == "all":
+            with zipfile.ZipFile(feed / nuget(c)) as package:
+                if path.read_bytes() != package.read(
+                    f"runtimes/{RID}/native/{path.name}"
+                ):
+                    raise ValueError(f"Published {c} differs")
+            if RID.startswith("osx"):
+                run("codesign", "--verify", "--strict", path, cwd=project)
+            shutil.copy(path, fsi)
+        elif path.exists():
+            raise ValueError(f"Unrequested {c} library")
+    if formats == "core":
+        for script in sorted((ROOT / "bindings/dotnet").glob("*.fsx")):
+            if script.name not in ("check.fsx", "stream.fsx"):
+                dotnet("fsi", f"--reference:{dll}", "--exec", script)
+        path = directory / asset("core", RID)
+        path.rename(project / "withheld")
+        dotnet(moved / "Probe.dll", "--missing")
+        stub = project / "wrong.c"
+        stub.write_text(
+            "#ifdef _WIN32\n__declspec(dllexport)\n#endif\nint cp_v1_abi(void) {return 99;}\n"
+        )
+        flags = ["-dynamiclib"] if RID.startswith("osx") else ["-shared"]
+        if RID == "win-x64":
+            flags += ["-nostdlib", "-fuse-ld=lld", "-Wl,/noentry"]
+        run("clang", *flags, stub, "-o", path, cwd=project)
+        dotnet(moved / "Probe.dll", "--missing")
+        run(*PYTHON, TEST / "failure.py", cwd=project, CHUNKPROCESSING_LIB=str(path))
+    if formats == "all":
+        for c in STORAGE:
+            script = ROOT / c / "tests/accept.py"
+            if c == "tiff":
+                run(*PYTHON, script, "-v", cwd=project, CP_TIFF_NET=str(dll))
+            else:
+                run(*PYTHON, script, dll, cwd=project)
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("feed", type=Path)
+    parser.add_argument("--storage", action="store_true")
+    parser.add_argument(
+        "--combined", action="store_true", help="Require all four targets"
+    )
+    args = parser.parse_args()
+    feed = args.feed.resolve()
+    components = ("core", *STORAGE) if args.storage else ("core",)
+    verify_files(feed, components, TARGETS if args.combined else [RID])
     with tempfile.TemporaryDirectory() as tmp:
-        verify(Path(sys.argv[1]).resolve(), Path(tmp))
-    print("Both installed numerical packages passed")
+        check_python(feed, Path(tmp), args.storage)
+        for selection in components:
+            managed(feed, Path(tmp), selection)
+        if args.storage:
+            managed(feed, Path(tmp), "all")
+    print("Installed package checks passed on", RID)

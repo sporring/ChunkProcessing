@@ -1,4 +1,4 @@
-"""Opt-in synchronous physical TIFF pages. Set CHUNKPROCESSING_TIFF_LIB before use."""
+"""Opt-in synchronous physical TIFF pages. Source builds require CHUNKPROCESSING_TIFF_LIB."""
 
 import ctypes as c
 import json
@@ -90,7 +90,14 @@ class PageInfo(c.Structure):
 
 @lru_cache(maxsize=1)
 def _library():
-    lib = c.CDLL(os.environ["CHUNKPROCESSING_TIFF_LIB"])
+    path = os.environ.get("CHUNKPROCESSING_TIFF_LIB")
+    if path is None and __package__ == "chunkprocessing_tiff":
+        from ._asset import LIBRARY
+
+        path = LIBRARY
+    if not path:
+        raise OSError("Set CHUNKPROCESSING_TIFF_LIB to the matching native library")
+    lib = c.CDLL(path)
     lib.cp_tiff_v1_error.restype = c.c_char_p
     for name, args in {
         "open": [c.c_char_p, _Q, _Q, _U, _P, _P],

@@ -1,0 +1,8 @@
+# Test-only independent format implementations.
+numpy==2.5.5
+tifffile==2026.12.12
+imagecodecs==2026.11.11
+zarr==3.4.2
+numcodecs==0.17.1
+h5py==3.16.0
+hdf5plugin==7.1.0

@@ -1,0 +1,24 @@
+<?xml version="1.0"?>
+<package>
+  <metadata>
+    <id>{id}</id>
+    <version>{version}</version>
+    <authors>Jon Sporring</authors>
+    <description>{description}. Unpublished candidate.</description>
+    <license type="expression">MPL-2.0</license>
+    <readme>README.md</readme>
+    <repository type="git" url="https://github.com/sporring/ChunkProcessing" />
+    <dependencies>
+      <group targetFramework="net10.0">
+        <dependency id="ChunkProcessing" version="[{version}]" />
+      </group>
+    </dependencies>
+  </metadata>
+  <files>
+    <file src="_._" target="lib/net10.0/_._" />
+    <file src="runtimes/**/*" target="runtimes" />
+    <file src="README.md" target="README.md" />
+    <file src="LICENSE" target="LICENSE" />
+    <file src="NOTICE.txt" target="NOTICE.txt" />
+  </files>
+</package>

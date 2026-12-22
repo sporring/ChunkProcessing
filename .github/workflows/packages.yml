@@ -1,0 +1,162 @@
+name: Candidate packages
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/packages.yml"
+      - "distribution/**"
+      - "bindings/**"
+      - "Cargo.*"
+      - "crates/**"
+      - "tiff/**"
+      - "zarr/**"
+      - "hdf5/**"
+      - "notices/**"
+      - "tools/notices.py"
+      - "LICENSE"
+      - "THIRD_PARTY_NOTICES.md"
+
+permissions:
+  contents: read
+
+env:
+  PYTHONUTF8: '1'
+  PIP_DISABLE_PIP_VERSION_CHECK: '1'
+
+jobs:
+  wheels:
+    strategy:
+      fail-fast: false
+      matrix: &platforms
+        include:
+          - {rid: osx-arm64, runner: macos-15}
+          - {rid: osx-x64, runner: macos-15-intel}
+          - {rid: linux-x64, runner: ubuntu-22.04}
+          - {rid: win-x64, runner: windows-2022}
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          path: ChunkProcessing
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          repository: sporring/geotiff-rust
+          ref: 39e1615f2f94d68b27ccc6f69615943907a38ee5
+          path: geotiff-rust
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - run: python -m pip install setuptools==84.2.1
+      - name: Check four-target notice inventory
+        if: runner.os == 'Linux'
+        working-directory: ChunkProcessing
+        run: python -B tools/notices.py --check
+      - name: Build native wheels
+        working-directory: ChunkProcessing
+        run: python -B distribution/build.py --storage --wheels --rid ${{ matrix.rid }} --out build/wheels
+      - uses: actions/upload-artifact@v7
+        with:
+          name: wheels-${{ matrix.rid }}
+          path: ChunkProcessing/build/wheels/
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+          overwrite: true
+
+  assemble:
+    needs: wheels
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: wheels-*
+          path: build/incoming
+      - run: python -B -m unittest discover -s test
+        working-directory: distribution
+      - name: Assemble multi-runtime NuGet packages and complete feed
+        run: python -B distribution/build.py --storage --assemble build/incoming --out build/feed
+      - uses: actions/upload-artifact@v7
+        with:
+          name: candidate-feed
+          path: build/feed/
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+          overwrite: true
+
+  install:
+    needs: assemble
+    strategy:
+      fail-fast: false
+      matrix: *platforms
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/download-artifact@v8
+        with:
+          name: candidate-feed
+          path: build/feed
+      - name: Verify revision and checksums before installing
+        run: python -B distribution/packages.py build/feed --rid ${{ matrix.rid }}
+      - name: Prepare isolated Python
+        run: python -m venv build/venv
+      - name: Test core alone and all optional packages
+        shell: pwsh
+        run: |
+          $py = if ($IsWindows) { "build/venv/Scripts/python.exe" } else { "build/venv/bin/python" }
+          & $py -m pip install --only-binary=:all: numpy==2.5.5
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & $py -m pip install --no-index --find-links build/feed chunkprocessing
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & $py -I -B distribution/test/installed.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & $py -m pip install --no-index --find-links build/feed "chunkprocessing[tiff,zarr,hdf5]"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & $py -m pip install --only-binary=:all: -r distribution/test/requirements.txt
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & $py -m pip check
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & $py -I -B distribution/verify.py build/feed --storage --combined
+
+  verified:
+    needs: install
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: candidate-feed
+          path: feed
+      - name: Confirm the tested feed
+        working-directory: feed
+        run: |
+          test "$(cat REVISION)" = "$GITHUB_SHA"
+          sha256sum --check SHA256SUMS
+      - uses: actions/upload-artifact@v7
+        with:
+          name: chunkprocessing-${{ github.sha }}
+          path: feed/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
+          overwrite: true

@@ -3,9 +3,11 @@
 The [inventory](dependencies.tsv) maps each Cargo package and version to
 the [numbered texts](licenses.txt). The included components are the Rust
 numerical workspace with FFT, portable TIFF, TIFF with libdeflate, local
-Zarr and HDF5. The 160 distinct dependencies include development tools,
+Zarr and HDF5. The 161 distinct dependencies include development tools,
 build scripts and packages shared across workspaces. This is a conservative
-source inventory for `aarch64-apple-darwin`. It does not assert that every
+union of four target graphs for macOS arm64 and x64, Windows x64 MSVC and
+Linux x64 GNU. It includes windows-link for Windows. These are resolved
+dependencies, independent of which hosts ran tests. It does not assert that every
 listed crate is linked into a particular binary.
 
 Read this together with [project notices](../THIRD_PARTY_NOTICES.md) and

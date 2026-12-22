@@ -1,5 +1,9 @@
 # Local Zarr v3 blocks and resident arrays
 
+For the [optional binary packages](../docs/PACKAGING.md) use Python
+`chunkprocessing-zarr` or NuGet `ChunkProcessing.Zarr`. Installed modules
+resolve their native library automatically. Source build instructions follow.
+
 This optional workspace adds `chunkprocessing_zarr` to Rust, Python and
 .NET. It leaves the numerical library, its build and its ABI independent
 of the storage codecs. Use it when the application already knows which

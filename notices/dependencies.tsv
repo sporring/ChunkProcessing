@@ -142,6 +142,7 @@ unsafe_cell_slice	0.2.4	zarr	MIT OR Apache-2.0	26
 uuid	1.29.3	zarr	Apache-2.0 OR MIT	69
 vcpkg	0.2.15	zarr	MIT/Apache-2.0	70
 weezl	0.2.1	tiff,tiff+libdeflate	MIT OR Apache-2.0	71
+windows-link	0.2.1	tiff,tiff+libdeflate,zarr	MIT OR Apache-2.0	72
 zarrs	0.23.15	zarr	MIT OR Apache-2.0	26
 zarrs_chunk_grid	0.5.2	zarr	MIT OR Apache-2.0	26
 zarrs_chunk_key_encoding	0.2.1	zarr	MIT OR Apache-2.0	26
@@ -151,11 +152,11 @@ zarrs_metadata	0.7.6	zarr	MIT OR Apache-2.0	26
 zarrs_metadata_ext	0.4.5	zarr	MIT OR Apache-2.0	26
 zarrs_plugin	0.4.2	zarr	MIT OR Apache-2.0	26
 zarrs_storage	0.4.6	zarr	MIT OR Apache-2.0	26
-zerocopy	0.8.66	zarr	BSD-2-Clause OR Apache-2.0 OR MIT	72
-zerocopy-derive	0.8.66	zarr	BSD-2-Clause OR Apache-2.0 OR MIT	72
-zlib-rs	0.6.10	hdf5	Zlib	73
-zlib-rs	0.6.5	tiff,tiff+libdeflate	Zlib	73
+zerocopy	0.8.66	zarr	BSD-2-Clause OR Apache-2.0 OR MIT	73
+zerocopy-derive	0.8.66	zarr	BSD-2-Clause OR Apache-2.0 OR MIT	73
+zlib-rs	0.6.10	hdf5	Zlib	74
+zlib-rs	0.6.5	tiff,tiff+libdeflate	Zlib	74
 zmij	1.0.23	compute,zarr	MIT	1
-zstd	0.13.6	zarr	BSD-3-Clause	74
-zstd-safe	7.4.2	zarr	BSD-3-Clause	74
-zstd-sys	2.2.0+zstd.1.6.0	zarr	BSD-3-Clause AND BSD-2-Clause	74,75,76,53
+zstd	0.13.6	zarr	BSD-3-Clause	75
+zstd-safe	7.4.2	zarr	BSD-3-Clause	75
+zstd-sys	2.2.0+zstd.1.6.0	zarr	BSD-3-Clause AND BSD-2-Clause	75,76,77,53

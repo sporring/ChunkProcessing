@@ -1,5 +1,9 @@
 # HDF5 dataset regions
 
+For the [optional binary packages](../docs/PACKAGING.md) use Python
+`chunkprocessing-hdf5` or NuGet `ChunkProcessing.Hdf5`. Installed modules
+resolve their native library automatically. Source build instructions follow.
+
 An optional standalone Rust workspace with .NET and Python bindings.
 The native library uses `rust-hdf5` 0.8.7 without a libhdf5 runtime.
 Use one dataset handle for repeated reads or for building a new file.

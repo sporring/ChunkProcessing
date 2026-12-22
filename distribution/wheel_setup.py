@@ -13,8 +13,8 @@ class NativeDistribution(Distribution):
 class NumericalWheel(bdist_wheel):
     def get_tag(self):
         # The Rust library has a C ABI independent of the CPython minor version.
-        # build.py verifies the deployment target and CPU before staging.
-        return "py3", "none", "macosx_11_0_arm64"
+        # build.py supplies the validated platform at staging time.
+        return "py3", "none", "@PLATFORM@"
 
 
 setup(distclass=NativeDistribution, cmdclass={"bdist_wheel": NumericalWheel})

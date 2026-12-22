@@ -3,7 +3,7 @@
 The [source inventory](notices/README.md) supplements these direct
 attributions with [component and version mappings](notices/dependencies.tsv)
 and [dependency license texts](notices/licenses.txt). It covers the locked
-macOS arm64 source builds, including FFT and both TIFF profiles. Check
+macOS arm64 and x64, Windows x64 and Linux x64 source dependency graphs, including FFT and both TIFF profiles. Check
 the actual artifacts and target dependencies again before distribution.
 
 ## Morphology parameters
@@ -317,7 +317,7 @@ The [collected texts](notices/licenses.txt) include C-Blosc and its
 Bitshuffle, FastLZ and zlib-ng attributions, the native compression
 libraries, Moka's NOTICE and Unicode data. The [inventory notes](notices/README.md)
 explain the missing standalone blosc-src license and record its declared
-terms. This workspace has no publication or packaging step.
+terms. The [local packages](docs/PACKAGING.md) include these records. Public distribution is pending.
 
 The optional [pipeline benchmark](benchmarks/zarr/README.md) adapts
 StackProcessing's MPL-2.0 ZarrPathBench in a temporary build. Host binaries,
