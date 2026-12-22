@@ -2,6 +2,10 @@
 
 19 December 2026 · [Revisions and operation map](INVENTORY.md) · [Proposed sequence](ROADMAP.md)
 
+This review describes the initial checkout. For current release scope,
+dependencies and test coverage see the [0.1 source baseline](BASELINE.md)
+and [notice inventory](../notices/README.md).
+
 **Recommendation.** Keep the independent Rust core and the two compatibility adapters. Start with one synchronous, allocation-free neighborhood kernel. Let StackProcessing plan and own memory for its jobs. Defer the public resource query, general executor, format work and backend framework until a real caller needs them. Preserve explicit byte and lifetime contracts from day one.
 
 ## Checks run

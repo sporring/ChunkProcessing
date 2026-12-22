@@ -29,7 +29,7 @@ the same v1 ABI. Use matching managed and native builds. Source pixels,
 levels and sparse keys are fixed-width integers. Label capacity and
 descriptor layout are unchanged.
 
-P/Invoke and a ctypes adapter exercise a private, versioned [C interface](../crates/chunkprocessing-ffi/include/chunkprocessing.h) in the same release binary on 64-bit hosts. Only .NET currently exercises the binary line and component calls. Installed packages and production client dispatch remain separate work.
+P/Invoke and a ctypes adapter exercise a private, versioned [C interface](../crates/chunkprocessing-ffi/include/chunkprocessing.h) in the same release binary on 64-bit hosts. Only .NET currently exercises the binary line and component calls. The [local numerical packages](packages.md) pair both adapters with the same release binary. The host chooses production dispatch.
 
 [Symmetric 3×3 eigenproblems](operations/batched-eigen.md) accept independent
 component spans in Rust and .NET or full ZYX planes in Python.

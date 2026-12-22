@@ -1,0 +1,13 @@
+"""An unavailable override must never silently select the bundled library."""
+
+import chunkprocessing as cp
+import numpy as np
+
+src = np.ones((3, 5, 7), dtype=np.uint16)
+dst = np.full_like(src, 123)
+try:
+    cp.maximum_into(src, dst)
+except RuntimeError:
+    np.testing.assert_array_equal(dst, 123)
+else:
+    raise AssertionError("Unexpected native dispatch")

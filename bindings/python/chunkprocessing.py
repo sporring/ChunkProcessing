@@ -14,19 +14,23 @@ sampling also accept int64 and uint64. FFT plans use complex64 for spectra
 and complex input.
 Plan scratch sizes count elements unless marked as bytes.
 
-Set CHUNKPROCESSING_LIB to the matching shared library before the first
-call. Missing builds raise RuntimeError. Invalid parameters, incompatible
+The wheel loads its adjacent numerical library. For a source build or an
+explicit override, set CHUNKPROCESSING_LIB before the first call.
+Missing builds raise RuntimeError. Invalid parameters, incompatible
 buffers or insufficient scratch generally raise ValueError. Discard
 output if execution fails.
 """
 
 import os
 from functools import lru_cache
+from pathlib import Path
 
 if __package__:
     from . import _native
 else:
     import _native
+
+__version__ = "0.1.0"
 
 __all__ = [
     "affine_plan",
@@ -69,7 +73,10 @@ __all__ = [
 
 @lru_cache(maxsize=1)
 def _library():
-    lib = _native.load_matched(os.environ.get("CHUNKPROCESSING_LIB"))
+    path = os.environ.get("CHUNKPROCESSING_LIB")
+    if path is None and __package__ == "chunkprocessing":
+        path = Path(__file__).with_name("libchunkprocessing_ffi.dylib")
+    lib = _native.load_matched(path)
     if lib is None:
         raise RuntimeError("Set CHUNKPROCESSING_LIB to the matching native library")
     return lib

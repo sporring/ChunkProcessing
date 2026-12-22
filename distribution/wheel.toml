@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "chunkprocessing"
+dynamic = ["version"]
+authors = [{name = "Jon Sporring"}]
+description = "Low-level scientific image processing and FFT with caller-owned NumPy arrays"
+readme = "README.md"
+license = "MPL-2.0"
+license-files = ["LICENSE", "NOTICE.txt"]
+requires-python = ">=3.12"
+dependencies = ["numpy>=2"]
+
+[project.urls]
+Source = "https://github.com/sporring/ChunkProcessing"
+
+[tool.setuptools]
+packages = ["chunkprocessing"]
+
+[tool.setuptools.dynamic]
+version = {attr = "chunkprocessing.__version__"}
+
+[tool.setuptools.package-data]
+chunkprocessing = ["libchunkprocessing_ffi.dylib"]

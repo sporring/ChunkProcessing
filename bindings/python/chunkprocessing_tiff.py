@@ -10,6 +10,8 @@ from threading import RLock
 
 import numpy as np
 
+__version__ = "0.1.0"
+
 _U, _Q, _P, _N = c.c_uint32, c.c_uint64, c.c_void_p, c.c_size_t
 _TYPES = {
     (fmt, bits): np.dtype(kind + str(bits // 8))

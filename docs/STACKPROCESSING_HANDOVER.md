@@ -1,5 +1,18 @@
 # StackProcessing handover — adopt ChunkProcessing numerical and memory defaults
 
+## 0.1 source builds
+
+Keep the current development workflow. The managed assembly retains
+its public types and assembly identity. Its product version is 0.1.0.
+Supply the matching numerical library and any selected storage libraries.
+The [release definition](RELEASE.md) describes the proposed native
+add-ons. Keep Zarr present for StackProcessing's default build.
+The [source checks](BASELINE.md) run independently of package installation.
+The [local NuGet trial](PACKAGING.md#stackprocessing) passed all 203 tests
+with the restored DLL and native library, plus separate storage builds.
+Use those restored paths together for testing. Continue using the current
+source preparation by default until the storage packages are ready.
+
 ## Float32 median on borrowed planes
 
 Rebuild the release native library with the matching managed assembly.

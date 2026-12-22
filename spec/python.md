@@ -29,7 +29,7 @@ nearest exterior and no prefilter. Keep the general dtype table unchanged.
 
 The `chunkprocessing` module takes one NumPy array per image. It has no list of owners, plane index, halo, output origin, scheduling or library handle argument. A whole array with a singleton dimension is still one image. The private `_native.py` module takes an explicit library handle for qim3d development. It also accepts whole images only.
 
-The module loads the matching Rust shared library from `CHUNKPROCESSING_LIB` once. Use its private C calling convention directly via ctypes. One synchronous native computation per operation, with the GIL released and strong array references alive. The caller prevents resizing, concurrent mutation and aliasing during the call. Rust retains no pointers and starts no threads. No compiled Python or C shim is required.
+The [wheel](packages.md) loads the matching adjacent Rust shared library once. Source builds require `CHUNKPROCESSING_LIB`. An explicit override takes precedence and an invalid path fails before execution. Use its private C calling convention directly via ctypes. One synchronous native computation per operation, with the GIL released and strong array references alive. The caller prevents resizing, concurrent mutation and aliasing during the call. Rust retains no pointers and starts no threads. No compiled Python or C shim is required.
 
 These functions use the [scalar types and arithmetic rules](scalar-types.md). Dispatch once by source dtype. The explicit threshold_u16_into, maximum_u16_into, minimum_u16_into and correlate_f32_into names keep their typed restrictions. gaussian_zyx_into also accepts the new numeric types.
 

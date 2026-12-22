@@ -10,6 +10,8 @@ from weakref import finalize
 
 import numpy as np
 
+__version__ = "0.1.0"
+
 
 class _Info(c.Structure):
     _fields_ = [

@@ -9,6 +9,8 @@ from weakref import finalize
 
 import numpy as np
 
+__version__ = "0.1.0"
+
 _TYPES = tuple(
     map(np.dtype, ("u1", "i1", "u2", "i2", "u4", "i4", "u8", "i8", "f4", "f8"))
 )

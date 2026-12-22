@@ -1,4 +1,12 @@
-# Morphology parameters
+# Third-party notices
+
+The [source inventory](notices/README.md) supplements these direct
+attributions with [component and version mappings](notices/dependencies.tsv)
+and [dependency license texts](notices/licenses.txt). It covers the locked
+macOS arm64 source builds, including FFT and both TIFF profiles. Check
+the actual artifacts and target dependencies again before distribution.
+
+## Morphology parameters
 
 StackProcessing credits the zonohedral line coefficients to [Gorpho](https://github.com/patmjen/gorpho/blob/master/LICENSE.txt) and [pygorpho](https://github.com/patmjen/pygorpho/blob/master/LICENSE.txt). Their MIT notices are reproduced together below. See the [operation specification](spec/operations/binary-morphology.md) for the numerical reference.
 
@@ -305,9 +313,11 @@ metadata. Direct use of zstd 0.13.6 and blosc-src 0.3.9 (both BSD-3-Clause)
 reuses zarrs' native backends for bounded destination decoding. zstd-sys
 declares BSD-3-Clause AND BSD-2-Clause. Native builds also include C-Blosc
 and dependencies such as LZ4, zlib and Snappy through enabled features.
-Before distributing any binary collect the applicable license texts and
-copyright notices for its full dependency graph, including vendored C/C++
-sources. This workspace has no publication or packaging step.
+The [collected texts](notices/licenses.txt) include C-Blosc and its
+Bitshuffle, FastLZ and zlib-ng attributions, the native compression
+libraries, Moka's NOTICE and Unicode data. The [inventory notes](notices/README.md)
+explain the missing standalone blosc-src license and record its declared
+terms. This workspace has no publication or packaging step.
 
 The optional [pipeline benchmark](benchmarks/zarr/README.md) adapts
 StackProcessing's MPL-2.0 ZarrPathBench in a temporary build. Host binaries,

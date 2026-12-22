@@ -1,5 +1,7 @@
 # ChunkProcessing API guide
 
+See the [0.1.0 release scope](RELEASE.md) and [tested configurations](BASELINE.md) for source and package status.
+
 For [readers and writers](#readers-and-writers) see [TIFF and BigTIFF](#tiff-and-bigtiff), [local Zarr v3](#local-zarr-v3) and [HDF5](#hdf5-regions).
 
 Start with the [same maximum filter in three languages](#maximum-in-three-languages)
@@ -16,8 +18,10 @@ scratch buffers.
 
 Use a current stable Rust toolchain from the repository root. The Rust
 core runs directly. Python and .NET need the shared library from the
-same checkout. Precompiled PyPI wheels and NuGet packages are planned.
-This guide describes the source build before those packages are available.
+same checkout. For macOS arm64 you can also
+[build and install local numerical packages](PACKAGING.md). Both
+resolve their native library automatically. Source builds use the
+explicit setup below.
 The command below builds the numerical library. For file I/O, follow
 the [separate storage builds](#readers-and-writers).
 

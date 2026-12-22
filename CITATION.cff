@@ -1,0 +1,10 @@
+cff-version: 1.2.0
+message: "If you use ChunkProcessing, please cite this software."
+type: software
+title: ChunkProcessing
+authors:
+  - family-names: Sporring
+    given-names: Jon
+version: "0.1.0"
+license: MPL-2.0
+repository-code: "https://github.com/sporring/ChunkProcessing"

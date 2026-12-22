@@ -1,0 +1,37 @@
+# ChunkProcessing 0.1.0
+
+A local numerical package for macOS arm64. ChunkProcessing runs synchronous
+scientific image processing and FFT kernels in Rust. The caller supplies
+destinations, keeps input buffers alive and chooses how to schedule work.
+Python operates on NumPy arrays. .NET 10 also supports independently
+allocated planes for selected kernels. Storage libraries are separate.
+
+Apply a 3 × 3 × 3 maximum to a UInt16 image in Python.
+
+```python
+import numpy as np
+import chunkprocessing as cp
+
+volume = np.zeros((3, 5, 7), dtype=np.uint16)
+volume[1, 2, 3] = 100
+result = np.empty_like(volume)
+cp.maximum_into(volume, result)
+assert np.count_nonzero(result) == 27
+```
+
+The same operation in C# uses spans.
+
+```csharp
+using ChunkProcessing;
+
+var image = new ushort[105];
+image[52] = 100;
+var result = new ushort[105];
+Native.MaximumInto(new Shape3(3, 5, 7), image, result);
+```
+
+See the [API guide](https://github.com/sporring/ChunkProcessing/blob/main/docs/API.md)
+for layout, numerical and scratch requirements. Use matching managed
+and native components. The numerical source archive accompanying these
+local packages contains the source for this candidate under MPL-2.0.
+See LICENSE and NOTICE.txt in the distribution.

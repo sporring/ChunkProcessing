@@ -4,6 +4,8 @@
 
 **Design proposal · 19 December 2026 · StackProcessing and qim3d**
 
+See the [release definition](docs/RELEASE.md) for the subset targeted by 0.1.0 and the [API guide](docs/API.md) for implemented interfaces.
+
 > An algorithm operates on a logical image region independently of its physical partitioning. The caller determines storage, lifetime, scheduling and execution granularity. ChunkProcessing determines numerical computation and required input support.
 
 For example, the [axis pass](spec/operations/axis-pass.md) reports which global Z planes an output needs. Rust can borrow those planes from one allocation or several pooled chunks. The current .NET adapter takes separate full XY plane records. Only a physical image boundary clips the support. A partition boundary never changes the numerical result of that pass.

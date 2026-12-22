@@ -1,3 +1,3 @@
 {
-    "cmake.sourceDirectory": "/Users/jrh630/repositories/ChunkProcessing/benchmarks"
+    "cmake.sourceDirectory": "${workspaceFolder}/benchmarks"
 }

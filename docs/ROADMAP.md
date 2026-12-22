@@ -1,5 +1,10 @@
 # Proposed roadmap
 
+For version 0.1.0 use the [release definition](RELEASE.md) and
+[source baseline](BASELINE.md). The dated migration assessments below
+explain earlier design decisions. The [numerical packages](PACKAGING.md) have passed local consumer checks.
+Optional storage packaging and clean-machine verification remain.
+
 ## Storage progress
 
 The [optional readers and writers](API.md#readers-and-writers) are available

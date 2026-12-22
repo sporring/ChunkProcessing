@@ -1,6 +1,6 @@
 # Optional local storage benchmark
 
-Run from the repository root. Read the [protocol](PROTOCOL.md), [M1 results](../STORAGE.md) and [Zarr.NET error report](../../docs/ZARRNET_BLOSC_REPORT.md). This harness tests storage calls used by the consumers. It does not import either application. No storage dependency enters the core, bindings or routine tests.
+Run from the repository root. Read the [protocol](PROTOCOL.md), [M1 results](../STORAGE.md) and [Zarr.NET error report](https://github.com/sporring/ChunkProcessing/blob/75ed4717f80c6376bf021c97978085094ee02da0/docs/ZARRNET_BLOSC_REPORT.md). This harness tests storage calls used by the consumers. It does not import either application. The numerical library and its tests are independent of this harness.
 
 ## Setup
 

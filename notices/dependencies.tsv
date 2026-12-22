@@ -1,0 +1,161 @@
+crate	version	components	declared_license	text_ids
+adler2	2.0.1	hdf5	0BSD OR MIT OR Apache-2.0	1
+aho-corasick	1.1.5	zarr	Unlicense OR MIT	2
+allocator-api2	0.2.22	zarr	MIT OR Apache-2.0	1
+async-lock	3.5.0	zarr	Apache-2.0 OR MIT	1
+auto_impl	1.4.0	zarr	MIT OR Apache-2.0	3
+autocfg	1.5.1	tiff,tiff+libdeflate	Apache-2.0 OR MIT	4
+autocfg	1.5.2	compute,zarr	Apache-2.0 OR MIT	4
+base64	0.22.1	zarr	MIT OR Apache-2.0	5
+blosc-src	0.3.9	zarr	BSD-3-Clause	6,7,8,9,10
+bytemuck	1.25.2	hdf5,zarr	Zlib OR Apache-2.0 OR MIT	11
+bytemuck_derive	1.12.1	zarr	Zlib OR Apache-2.0 OR MIT	11
+bytes	1.12.2	zarr	MIT	12
+cc	1.15.0	tiff+libdeflate,zarr	MIT OR Apache-2.0	13
+cfg-if	1.0.4	tiff,tiff+libdeflate	MIT OR Apache-2.0	13
+cfg-if	1.0.5	hdf5,zarr	MIT OR Apache-2.0	13
+convert_case	0.10.0	zarr	MIT	14
+crc32fast	1.5.6	hdf5	MIT OR Apache-2.0	15
+crossbeam-channel	0.5.17	zarr	MIT OR Apache-2.0	16
+crossbeam-deque	0.8.8	zarr	MIT OR Apache-2.0	16
+crossbeam-epoch	0.9.21	zarr	MIT OR Apache-2.0	16
+crossbeam-utils	0.8.23	zarr	MIT OR Apache-2.0	16
+derive_more	2.1.1	zarr	MIT	17
+derive_more-impl	2.1.1	zarr	MIT	17
+either	1.19.0	zarr	MIT OR Apache-2.0	18
+equivalent	1.0.3	zarr	Apache-2.0 OR MIT	19
+event-listener	5.4.2	zarr	Apache-2.0 OR MIT	1
+event-listener-strategy	0.5.4	zarr	Apache-2.0 OR MIT	1
+fearless_simd	1.3.0	hdf5	Apache-2.0 OR MIT	20
+fearless_simd_macros	0.1.0	hdf5	Apache-2.0 OR MIT	21
+find-msvc-tools	0.1.18	tiff+libdeflate,zarr	MIT OR Apache-2.0	13
+flate2	1.1.11	hdf5	MIT OR Apache-2.0	22
+flate2	1.1.9	tiff,tiff+libdeflate	MIT OR Apache-2.0	22
+foldhash	0.2.0	tiff,tiff+libdeflate,zarr	Zlib	23
+futures	0.3.34	zarr	MIT OR Apache-2.0	24
+futures-channel	0.3.34	zarr	MIT OR Apache-2.0	24
+futures-core	0.3.34	zarr	MIT OR Apache-2.0	24
+futures-executor	0.3.34	zarr	MIT OR Apache-2.0	24
+futures-io	0.3.34	zarr	MIT OR Apache-2.0	24
+futures-macro	0.3.34	zarr	MIT OR Apache-2.0	24
+futures-sink	0.3.34	zarr	MIT OR Apache-2.0	24
+futures-task	0.3.34	zarr	MIT OR Apache-2.0	24
+futures-util	0.3.34	zarr	MIT OR Apache-2.0	24
+getrandom	0.4.4	zarr	MIT OR Apache-2.0	25
+half	2.7.1	zarr	MIT OR Apache-2.0	26
+hashbrown	0.16.1	zarr	MIT OR Apache-2.0	27
+hashbrown	0.17.1	tiff,tiff+libdeflate	MIT OR Apache-2.0	27
+hashbrown	0.17.2	zarr	MIT OR Apache-2.0	27
+indexmap	2.15.0	zarr	Apache-2.0 OR MIT	28
+inventory	0.3.27	zarr	MIT OR Apache-2.0	1
+itertools	0.14.0	zarr	MIT OR Apache-2.0	18
+itoa	1.0.19	compute,zarr	MIT OR Apache-2.0	1
+jobserver	0.1.36	zarr	MIT OR Apache-2.0	13
+lerc-core	0.5.2	tiff,tiff+libdeflate	MIT OR Apache-2.0	29
+lerc-reader	0.5.2	tiff,tiff+libdeflate	MIT OR Apache-2.0	29
+lerc-writer	0.5.2	tiff,tiff+libdeflate	MIT OR Apache-2.0	29
+libc	0.2.186	tiff,tiff+libdeflate	MIT OR Apache-2.0	30
+libc	0.2.192	hdf5,zarr	MIT OR Apache-2.0	30
+libdeflate-sys	1.27.1	tiff+libdeflate	Apache-2.0	31,32
+libdeflater	1.27.1	tiff+libdeflate	Apache-2.0	31
+libz-sys	1.1.33	zarr	MIT OR Apache-2.0	33,34
+link-cplusplus	1.0.12	zarr	MIT OR Apache-2.0	1
+lock_api	0.4.14	tiff,tiff+libdeflate,zarr	MIT OR Apache-2.0	35
+log	0.4.35	zarr	MIT OR Apache-2.0	36
+lru	0.16.4	zarr	MIT	37
+lru	0.19.0	tiff,tiff+libdeflate	MIT	37
+lz4-sys	1.11.1+lz4-1.10.0	zarr	MIT	38,39
+matrixmultiply	0.3.10	tiff,tiff+libdeflate	MIT/Apache-2.0	40
+memchr	2.8.4	compute,tiff+libdeflate,zarr	Unlicense OR MIT	2
+memmap2	0.9.11	tiff,tiff+libdeflate	MIT OR Apache-2.0	41
+miniz_oxide	0.9.1	hdf5	MIT OR Zlib OR Apache-2.0	42
+moka	0.12.16	zarr	(MIT OR Apache-2.0) AND Apache-2.0	43,44,45
+monostate	1.0.3	zarr	MIT OR Apache-2.0	1
+monostate-impl	1.0.3	zarr	MIT OR Apache-2.0	1
+ndarray	0.17.2	tiff,tiff+libdeflate	MIT OR Apache-2.0	46
+num	0.4.3	zarr	MIT OR Apache-2.0	36
+num-bigint	0.4.8	zarr	MIT OR Apache-2.0	36
+num-complex	0.4.6	compute,tiff,tiff+libdeflate,zarr	MIT OR Apache-2.0	36
+num-integer	0.1.46	tiff,tiff+libdeflate	MIT OR Apache-2.0	36
+num-integer	0.1.47	compute,zarr	MIT OR Apache-2.0	36
+num-iter	0.1.46	zarr	MIT OR Apache-2.0	36
+num-rational	0.4.2	zarr	MIT OR Apache-2.0	36
+num-traits	0.2.19	compute,tiff,tiff+libdeflate,zarr	MIT OR Apache-2.0	36
+parking	2.2.1	zarr	Apache-2.0 OR MIT	1
+parking_lot	0.12.5	tiff,tiff+libdeflate,zarr	MIT OR Apache-2.0	35
+parking_lot_core	0.9.12	tiff,tiff+libdeflate,zarr	MIT OR Apache-2.0	35
+paste	1.0.15	zarr	MIT OR Apache-2.0	1
+pin-project-lite	0.2.19	zarr	Apache-2.0 OR MIT	1
+pkg-config	0.3.34	zarr	MIT OR Apache-2.0	13
+portable-atomic	1.15.0	zarr	Apache-2.0 OR MIT	1
+primal-check	0.3.4	compute	MIT OR Apache-2.0	47
+proc-macro2	1.0.106	tiff,tiff+libdeflate	MIT OR Apache-2.0	1
+proc-macro2	1.0.107	hdf5,zarr	MIT OR Apache-2.0	1
+quote	1.0.45	tiff,tiff+libdeflate	MIT OR Apache-2.0	1
+quote	1.0.47	hdf5,zarr	MIT OR Apache-2.0	1
+rawpointer	0.2.1	tiff,tiff+libdeflate	MIT/Apache-2.0	18
+rayon	1.12.0	zarr	MIT OR Apache-2.0	48
+rayon-core	1.13.0	zarr	MIT OR Apache-2.0	48
+rayon_iter_concurrent_limit	0.2.0	zarr	MIT OR Apache-2.0	26
+realfft	3.5.1	compute	MIT	49
+regex	1.13.2	zarr	MIT OR Apache-2.0	36
+regex-automata	0.4.19	zarr	MIT OR Apache-2.0	36
+regex-syntax	0.8.12	zarr	MIT OR Apache-2.0	36,50
+rust-hdf5	0.8.7	hdf5	MIT	51,52
+rust-zstd	0.5.0	hdf5	BSD-3-Clause AND MIT	51,53,54
+rustc_version	0.4.1	zarr	MIT OR Apache-2.0	35
+rustfft	6.4.1	compute	MIT OR Apache-2.0	55
+scopeguard	1.2.0	tiff,tiff+libdeflate,zarr	MIT OR Apache-2.0	56
+semver	1.0.28	zarr	MIT OR Apache-2.0	1
+serde	1.0.230	zarr	MIT OR Apache-2.0	1
+serde_core	1.0.230	compute,zarr	MIT OR Apache-2.0	1
+serde_derive	1.0.230	zarr	MIT OR Apache-2.0	1
+serde_json	1.0.157	compute,zarr	MIT OR Apache-2.0	1
+serde_repr	0.1.21	zarr	MIT OR Apache-2.0	1
+shlex	2.0.1	tiff+libdeflate,zarr	MIT OR Apache-2.0	57
+simd-adler32	0.3.10	hdf5	MIT	58
+slab	0.4.12	zarr	MIT	59
+smallvec	1.15.2	tiff,tiff+libdeflate	MIT OR Apache-2.0	60
+smallvec	1.16.7	zarr	MIT OR Apache-2.0	60
+snap	1.1.2	hdf5	BSD-3-Clause	61
+snappy_src	0.2.7+snappy.1.3.1	zarr	MIT OR Apache-2.0	26,62
+strength_reduce	0.2.4	compute	MIT OR Apache-2.0	55
+syn	2.0.118	tiff,tiff+libdeflate	MIT OR Apache-2.0	1
+syn	2.0.119	zarr	MIT OR Apache-2.0	1
+syn	3.0.10	hdf5,zarr	MIT OR Apache-2.0	1
+tagptr	0.2.0	zarr	MIT/Apache-2.0	63
+thiserror	2.0.18	tiff,tiff+libdeflate	MIT OR Apache-2.0	1
+thiserror	2.0.21	zarr	MIT OR Apache-2.0	1
+thiserror-impl	2.0.18	tiff,tiff+libdeflate	MIT OR Apache-2.0	1
+thiserror-impl	2.0.21	zarr	MIT OR Apache-2.0	1
+thread_local	1.1.10	zarr	MIT OR Apache-2.0	35
+tiff-core	0.11.1	tiff,tiff+libdeflate	MIT OR Apache-2.0	64
+tiff-reader	0.11.1	tiff,tiff+libdeflate	MIT OR Apache-2.0	64
+tiff-writer	0.11.1	tiff,tiff+libdeflate	MIT OR Apache-2.0	64
+tinyvec	1.13.3	zarr	Zlib OR Apache-2.0 OR MIT	65
+transpose	0.2.3	compute	MIT OR Apache-2.0	66
+unicode-ident	1.0.24	tiff,tiff+libdeflate	(MIT OR Apache-2.0) AND Unicode-3.0	1,67
+unicode-ident	1.0.27	hdf5,zarr	(MIT OR Apache-2.0) AND Unicode-3.0	1,67
+unicode-segmentation	1.14.0	zarr	MIT OR Apache-2.0	68
+unicode-xid	0.2.6	zarr	MIT OR Apache-2.0	68
+unsafe_cell_slice	0.2.4	zarr	MIT OR Apache-2.0	26
+uuid	1.29.3	zarr	Apache-2.0 OR MIT	69
+vcpkg	0.2.15	zarr	MIT/Apache-2.0	70
+weezl	0.2.1	tiff,tiff+libdeflate	MIT OR Apache-2.0	71
+zarrs	0.23.15	zarr	MIT OR Apache-2.0	26
+zarrs_chunk_grid	0.5.2	zarr	MIT OR Apache-2.0	26
+zarrs_chunk_key_encoding	0.2.1	zarr	MIT OR Apache-2.0	26
+zarrs_codec	0.2.2	zarr	MIT OR Apache-2.0	26
+zarrs_data_type	0.9.1	zarr	MIT OR Apache-2.0	26
+zarrs_metadata	0.7.6	zarr	MIT OR Apache-2.0	26
+zarrs_metadata_ext	0.4.5	zarr	MIT OR Apache-2.0	26
+zarrs_plugin	0.4.2	zarr	MIT OR Apache-2.0	26
+zarrs_storage	0.4.6	zarr	MIT OR Apache-2.0	26
+zerocopy	0.8.66	zarr	BSD-2-Clause OR Apache-2.0 OR MIT	72
+zerocopy-derive	0.8.66	zarr	BSD-2-Clause OR Apache-2.0 OR MIT	72
+zlib-rs	0.6.10	hdf5	Zlib	73
+zlib-rs	0.6.5	tiff,tiff+libdeflate	Zlib	73
+zmij	1.0.23	compute,zarr	MIT	1
+zstd	0.13.6	zarr	BSD-3-Clause	74
+zstd-safe	7.4.2	zarr	BSD-3-Clause	74
+zstd-sys	2.2.0+zstd.1.6.0	zarr	BSD-3-Clause AND BSD-2-Clause	74,75,76,53

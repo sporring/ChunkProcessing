@@ -8,7 +8,7 @@ The archive below describes the earlier experiment.
 
 ## What the archive measured
 
-The [benchmark archive](fft-comparison.zip) contains the source, locked dependencies, three runs and a summary. It compares RustFFT 6.4.1 and RealFFT 3.5.1 together against single-precision FFTW 3.3.10 on a virtualized AMD EPYC 9V74 running Linux x86-64. All paths use one thread, dense Float32 input and packed complex output. The Rust timings include copying each X row to preserve input and gathering and scattering up to eight Y or Z lines at a time.
+The original benchmark archive (not distributed here) contains the source, locked dependencies, three runs and a summary. It compares RustFFT 6.4.1 and RealFFT 3.5.1 together against single-precision FFTW 3.3.10 on a virtualized AMD EPYC 9V74 running Linux x86-64. All paths use one thread, dense Float32 input and packed complex output. The Rust timings include copying each X row to preserve input and gathering and scattering up to eight Y or Z lines at a time.
 
 Each process ran three warm-up rounds and nine timed rounds, rotating execution order. Times below are medians of the three process medians, in milliseconds per forward transform. Planning was timed separately. Dimensions are X × Y × Z.
 

@@ -14,6 +14,8 @@ and Python and .NET interoperability tests.
 
 ## Numerical bindings
 
+For macOS arm64 see the [local installation and verification guide](../docs/PACKAGING.md).
+
 See the [API guide](../docs/API.md) for all operations. For the latest
 bindings, use the same release library for the following checks.
 

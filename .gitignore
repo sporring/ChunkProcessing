@@ -1,8 +1,12 @@
 .DS_Store
 
 .fake
-/build/tiff-net/
-/benchmarks/bindings
-/benchmarks/obj
-/benchmarks/outer-product/obj
-/bindings/dotnet/obj
+/build/
+target/
+obj/
+bin/Debug/
+bin/Release/
+__pycache__/
+.pytest_cache/
+.venv/
+*.py[cod]

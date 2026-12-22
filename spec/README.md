@@ -1,5 +1,7 @@
 # Operation specifications
 
+[Local numerical packages](packages.md) define how the Python and .NET adapters locate the matching native library.
+
 [Local HDF5 datasets](operations/hdf5.md) support logical region reads and staged writes.
 
 [Local Zarr v3](operations/zarr.md) covers full storage blocks and resident arrays in logical order.
