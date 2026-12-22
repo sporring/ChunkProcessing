@@ -24,6 +24,25 @@ candidate for optimization and does not predict the eventual speedup.
 
 ## Matched binding comparisons
 
+Use the standard public call for each tool. Match the mathematical
+operation through documented parameters. Keep independent reference
+implementations outside the timer. Exclude private adapters and custom
+implementations from the comparison tables. Report a missing operation
+when a tool lacks the corresponding public call.
+
+| Tool | Median | Threshold | Six-neighbour labels |
+|---|---|---|---|
+| ITK | MedianImageFilter | BinaryThresholdImageFilter | ConnectedComponentImageFilter |
+| NumPy and SciPy | ndimage.median_filter | numpy.greater | ndimage.label |
+| MATLAB | medfilt3 | > | bwlabeln |
+| ChunkProcessing Python | median_into | threshold_into | label_into |
+| ChunkProcessing .NET | MedianInto or MedianPlaneInto | ThresholdInto | Unavailable as a public volume call |
+
+SciPy 1.18.1 has no direct ndimage operation for a strict scalar
+comparison into a Boolean array. Use NumPy's greater with out= for
+thresholding. A callback inside a generic neighbourhood filter would
+measure an additional traversal mechanism.
+
 Use the median trial's two 32 × 128 × 128 Float32 arrays with zero faces.
 Include MATLAB medfilt3 with a zero exterior. Compare strict thresholds
 127 on the ramp and 0.125 on the uniform image. For inclusive Float32
@@ -47,3 +66,23 @@ Use four paired launches with alternating order. Run the existing
 Record the first visit and the per-process median separately. Use
 `compare.py` for the median over four processes and the range of
 within-pair speedups. Keep timing outside CI.
+
+## ITK threshold order control
+
+Keep the original ITK Update observations. In a separate experiment
+run the same single-thread BinaryThresholdImageFilter on the original
+and permuted inputs. Shuffle the ramp and sort the uniform input,
+permuting reference masks by the same indices. Keep input addresses,
+thresholds and foreground counts fixed within each pair. Prepare data,
+invalidate filter output and check all bytes outside the clock. Retain
+six visits after the first in each of three fresh processes. Run the
+permuted input first in the second process. Keep these records separate
+from the cross-language comparison.
+
+## ITK thread control
+
+On the original two inputs compare one thread and one work unit with
+ITK's default settings. Use the same binary and filter, with a separate
+process per setting. Reverse launch order in the middle of three pairs.
+Record configured limits, verify every mask and discard trial zero from
+the summaries. Keep the comparison table single-threaded.

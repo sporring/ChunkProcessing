@@ -101,6 +101,16 @@ done
 export MANAGED="$managed" ITK_BIN="$PWD/build/itk"
 sh run_masks.sh
 for n in 1 2 3; do
+    mode=--original-first
+    if [ "$n" = 2 ]; then mode=--permuted-first; fi
+    "$ITK_BIN/itk_masks" "$mode" > "threshold-control-$n.csv"
+    modes="one-thread default-threads"
+    if [ "$n" = 2 ]; then modes="default-threads one-thread"; fi
+    for mode in $modes; do
+        "$ITK_BIN/itk_masks" "--$mode" > "itk-$mode-$n.csv"
+    done
+done
+for n in 1 2 3; do
     /Applications/MATLAB_R2026b.app/bin/matlab -singleCompThread -batch "compare_matlab($n)"
 done
 python3 -B tables.py
@@ -111,9 +121,9 @@ greater than 127 or 0.125. The F# and ITK drivers pass the immediate
 Float32 successor to inclusive operators. A scalar comparison and
 a separate breadth-first search in masks.py generate all expected
 bytes and component labels. The F# label driver pins checked fixture
-arrays and calls cp_v1_label_u8 via a benchmark-only P/Invoke. This
-is a private symbol, with no public .NET labelling API implied.
-The other .NET rows use public methods. ITK, SciPy and ChunkProcessing
+arrays and calls cp_v1_label_u8 via a benchmark-only P/Invoke. The
+raw records preserve this diagnostic. The comparison tables exclude
+it because the binding has no corresponding public .NET volume call. ITK, SciPy and ChunkProcessing
 return 32-bit dense labels. MATLAB bwlabeln returns doubles, which
 are renumbered by first occurrence outside timing. MATLAB medfilt3
 uses explicit zero padding. Its input has dimensions X,Y,Z so linear
@@ -128,6 +138,50 @@ The three formal runs exclude a separate compilation and setup pilot.
 Timing precision and outliers on the measured host are visible in
 the raw records. These experiments do not establish end-to-end speedups
 or performance on another processor.
+
+## Float32 threshold controls
+
+The original [ITK filter timer](itk_masks.cpp) covers only Update().
+The Apple Clang release build used `-O3 -DNDEBUG`. The timer excludes
+compilation, loading, filter construction, Modified() and verification.
+All CSV times are **nanoseconds**. The first call is trial 0, excluded
+from the process medians. On the ramp, those first calls took
+1.32–1.98 ms and the three retained process medians ranged from
+1.27 to 1.30 ms. On the uniform input the corresponding ranges
+were 2.85–3.02 ms and 2.88–2.98 ms.
+
+The separate order control uses the same standard ITK filter and
+timer. It reorders samples and reference mask bytes together outside
+the timed region. The second launch tests the permuted image first.
+All 84 complete mask comparisons passed. These measurements are
+separate from the original cross-language rows.
+
+| Input order | Median (ms) | Range of process medians (ms) |
+|---|---:|---:|
+| Ramp | 1.238 | 1.236–1.445 |
+| Shuffled ramp | 3.058 | 3.046–3.270 |
+| Uniform | 2.838 | 2.835–2.847 |
+| Sorted uniform | 1.186 | 1.184–1.193 |
+
+The Apple M1 release binary's scanline loop contains scalar comparisons
+and conditional branches for ITK's inclusive interval. Sample order
+changes the time even at fixed foreground count. Branch prediction is
+one plausible explanation. We did not measure hardware counters.
+
+The thread control used the same binary for both settings. The standard
+ITK configuration on this machine allowed eight threads and 32 work
+units. These are configuration limits. Actual simultaneous CPU use can
+vary. Each row summarizes three process medians, with all 84 outputs
+checked across the two images and settings.
+
+| Input | One thread (ms) | Default (ms) | Default range (ms) | Speedup |
+|---|---:|---:|---:|---:|
+| Ramp | 1.242 | 0.284 | 0.277–1.084 | 4.38× |
+| Uniform | 2.860 | 0.621 | 0.553–1.336 | 4.60× |
+
+The main comparison uses one ITK thread and work unit, MATLAB with
+one computational thread and synchronous ChunkProcessing calls.
+NumPy and SciPy use their default settings without a forced thread cap.
 
 ## Matched descriptor experiment
 

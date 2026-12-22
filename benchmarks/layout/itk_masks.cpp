@@ -8,7 +8,10 @@
 #include <fstream>
 #include <iostream>
 #include <limits>
+#include <numeric>
+#include <random>
 #include <stdexcept>
+#include <string>
 #include <vector>
 
 using Image = itk::Image<float, 3>;
@@ -23,9 +26,14 @@ void load(const std::string &filename, T *out) {
 }
 
 template<class Filter, class Pixel>
-void measure(const std::string &op, const std::string &name, Filter &filter, const Pixel *ref) {
+void measure(const std::string &op, const std::string &name, Filter &filter,
+             const Pixel *ref, bool defaults = false) {
     using Clock = std::chrono::steady_clock;
-    filter.SetNumberOfWorkUnits(1);
+    if (!defaults) filter.SetNumberOfWorkUnits(1);
+    if (op == "threshold_threads")
+        std::cerr << name << " configured threads "
+                  << filter.GetMultiThreader()->GetMaximumNumberOfThreads()
+                  << " work units " << filter.GetNumberOfWorkUnits() << std::endl;
     for (int rep = 0; rep <= 6; ++rep) {
         filter.Modified();
         auto start = Clock::now();
@@ -37,9 +45,17 @@ void measure(const std::string &op, const std::string &name, Filter &filter, con
     }
 }
 
-int main() {
-    itk::MultiThreaderBase::SetGlobalMaximumNumberOfThreads(1);
-    itk::MultiThreaderBase::SetGlobalDefaultNumberOfThreads(1);
+int main(int argc, char **argv) {
+    const std::string mode = argc == 2 ? argv[1] : "";
+    const bool defaults = mode == "--default-threads";
+    const bool threadTest = defaults || mode == "--one-thread";
+    if (argc > 2 || (argc == 2 && !threadTest && mode != "--original-first"
+                    && mode != "--permuted-first"))
+        throw std::invalid_argument("Unknown ITK control mode");
+    if (!defaults) {
+        itk::MultiThreaderBase::SetGlobalMaximumNumberOfThreads(1);
+        itk::MultiThreaderBase::SetGlobalDefaultNumberOfThreads(1);
+    }
     for (std::string name: {"ramp", "uniform"}) {
         auto src = Image::New();
         auto mask = Mask::New();
@@ -56,6 +72,34 @@ int main() {
         threshold->SetLowerThreshold(std::nextafter(name=="ramp" ? 127.f : 0.125f, std::numeric_limits<float>::infinity()));
         threshold->SetInsideValue(1);
         threshold->SetOutsideValue(0);
+        if (threadTest) {
+            measure("threshold_threads", name, *threshold, mask->GetBufferPointer(), defaults);
+            continue;
+        }
+        if (!mode.empty()) {
+            // Only reorder the fixtures. Both measurements use the same ITK filter.
+            auto *pixels = src->GetBufferPointer();
+            auto *ref = mask->GetBufferPointer();
+            const std::vector<float> raw(pixels, pixels + n);
+            const std::vector<uint8_t> original(ref, ref + n);
+            std::vector<size_t> order(n);
+            std::iota(order.begin(), order.end(), 0);
+            if (name == "ramp")
+                std::shuffle(order.begin(), order.end(), std::mt19937(42));
+            else
+                std::sort(order.begin(), order.end(),
+                          [&](size_t a, size_t b) { return raw[a] < raw[b]; });
+            for (bool permuted : {mode == "--permuted-first", mode != "--permuted-first"}) {
+                for (size_t j = 0; j < n; ++j) {
+                    size_t i = permuted ? order[j] : j;
+                    pixels[j] = raw[i];
+                    ref[j] = original[i];
+                }
+                src->Modified();
+                measure("threshold_order", name + (permuted ? "_reordered" : ""), *threshold, ref);
+            }
+            continue;
+        }
         measure("threshold",name,*threshold,mask->GetBufferPointer());
         auto labels = itk::ConnectedComponentImageFilter<Mask,Labels>::New();
         labels->SetInput(mask);

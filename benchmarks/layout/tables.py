@@ -127,7 +127,7 @@ for op, filename, methods in [
         "threshold",
         ["Python", "NetVolume", "NetPlanes", "ITK", "NumPy", "MATLAB"],
     ),
-    ("labels", "labels", ["Python", "NetABI", "ITK", "SciPy", "MATLAB"]),
+    ("labels", "labels", ["Python", "ITK", "SciPy", "MATLAB"]),
 ]:
     scale = 1000 if op == "threshold" else 1e6
     rows = []
@@ -137,7 +137,6 @@ for op, filename, methods in [
                 "Python": "Python volume",
                 "NetVolume": ".NET volume",
                 "NetPlanes": ".NET planes",
-                "NetABI": "F\\# native call",
                 "ITK": "C++/ITK",
             }.get(method, method)
         ]
@@ -151,6 +150,33 @@ for op, filename, methods in [
             row.extend([f"{median(m):.2f}", spread])
         rows.append(row)
     table(filename, rows)
+
+# Supplementary ITK controls never contribute to a comparison row.
+for driver, operation, inputs in [
+    (
+        "threshold-control",
+        "threshold_order",
+        ("ramp", "ramp_reordered", "uniform", "uniform_reordered"),
+    ),
+    ("itk-one-thread", "threshold_threads", ("ramp", "uniform")),
+    ("itk-default-threads", "threshold_threads", ("ramp", "uniform")),
+]:
+    control = defaultdict(list)
+    for run in (1, 2, 3):
+        with (here / f"{driver}-{run}.csv").open() as f:
+            for op, img, method, trial, ns in csv.reader(f):
+                assert (op, method) == (operation, "ITK") and img in inputs
+                group = control[img, run]
+                assert int(trial) == len(group) and int(ns) > 0
+                group.append(int(ns))
+    assert len(control) == len(inputs) * 3 and all(
+        len(g) == 7 for g in control.values()
+    )
+    for img in inputs:
+        times = [median(control[img, i][1:]) / 1e6 for i in (1, 2, 3)]
+        print(
+            f"{driver} {img}: {median(times):.4f} ms ({min(times):.4f}–{max(times):.4f})"
+        )
 
 # Report only the tested library across input layouts.
 data = defaultdict(list)

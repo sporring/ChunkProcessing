@@ -51,7 +51,15 @@ files = [
 files.extend(
     f"{driver}-{i}.csv"
     for i in range(1, 4)
-    for driver in ("arrays", "planes", "itk", "controls")
+    for driver in (
+        "arrays",
+        "planes",
+        "itk",
+        "controls",
+        "threshold-control",
+        "itk-one-thread",
+        "itk-default-threads",
+    )
 )
 for pattern in ("mask-*.csv", "matlab-*.csv", "initial/*.csv"):
     files.extend(str(p.relative_to(here)) for p in sorted(here.glob(pattern)))

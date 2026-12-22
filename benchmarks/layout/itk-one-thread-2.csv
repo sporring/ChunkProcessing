@@ -1,0 +1,14 @@
+threshold_threads,ramp,ITK,0,1383000
+threshold_threads,ramp,ITK,1,1244333
+threshold_threads,ramp,ITK,2,1246625
+threshold_threads,ramp,ITK,3,1220291
+threshold_threads,ramp,ITK,4,1226167
+threshold_threads,ramp,ITK,5,1331500
+threshold_threads,ramp,ITK,6,1239667
+threshold_threads,uniform,ITK,0,3092458
+threshold_threads,uniform,ITK,1,2861833
+threshold_threads,uniform,ITK,2,2852833
+threshold_threads,uniform,ITK,3,2817875
+threshold_threads,uniform,ITK,4,2928166
+threshold_threads,uniform,ITK,5,2935292
+threshold_threads,uniform,ITK,6,2816625
