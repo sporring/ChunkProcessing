@@ -21,6 +21,38 @@ class TestNative(unittest.TestCase):
     def setUp(self):
         self.assertIsNotNone(LIB, "expected the v1 library")
 
+    def test_float_median_preserves_total_order_bits(self):
+        shape = (5, 6, 19)
+        rng = np.random.default_rng(42)
+        bits = rng.choice(
+            np.array(
+                [0, 0x80000000, 0xFF800001, 0x7FC00007, 0xFFFFFFFF, 0x7F800000, 1],
+                dtype=np.uint32,
+            ),
+            size=shape,
+        )
+        src = bits.view(np.float32)
+        src.flags.writeable = False
+        for r in (1, 2, 3):
+            k = 2 * r + 1
+            for mode in ("zero", "reflect"):
+                padded = np.pad(
+                    bits, r, mode="constant" if mode == "zero" else "symmetric"
+                )
+                cubes = np.lib.stride_tricks.sliding_window_view(padded, (k, k, k))
+                # Sort encodings as signed integers with negative payloads reversed.
+                signed = cubes.view(np.int32)
+                order = np.where(signed < 0, signed ^ 0x7FFFFFFF, signed)
+                middle = np.sort(order.reshape(*shape, -1), axis=-1)[..., k**3 // 2]
+                expected = np.where(middle < 0, middle ^ 0x7FFFFFFF, middle)
+                dst = np.empty_like(src)
+                work = np.full(k**3 + 2, 177, dtype=np.float32)
+                self.assertIs(
+                    volume.median_into(src, r, dst, mode=mode, scratch=work[1:]), dst
+                )
+                np.testing.assert_array_equal(dst.view(np.int32), expected)
+                self.assertEqual((work[0], work[-1]), (177, 177))
+
     def test_preferred_median_workspace(self):
         shape = (4, 5, 67)
         rng = np.random.default_rng(42)

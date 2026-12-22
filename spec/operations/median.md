@@ -82,6 +82,33 @@ One reusable scratch span of at least N elements per worker. With minimum storag
 
 Check against a full-sort oracle on asymmetric volumes, repeated and extreme values, signed zero, infinities, distinct NaNs, physical borders, oversized support and faces, edges and corners across partitions. Vary output groups independently. Check invalid calls, pin cleanup, disjoint concurrent workers and allocations. Independently compare the four historical types to the original C++ exports on finite samples. Time one worker with identical clipped input windows, one output per call, pinning and rotation of the live planes. Report first call, warm medians, scratch and retained capacity separately from correctness tests.
 
+## Float32 sliding selection
+
+For three nonsingleton axes, sides 3, 5 and 7 and directly borrowed
+complete XY planes, use the same Rust, C, Python total-order and .NET
+entry points and the same N-element Float32 scratch prefix. This includes
+reflected and zero borders. Keep general selection for other radii, partial
+XY output, fragmented support and singleton dimensions. Explicit NaN
+propagation retains its own policy.
+
+Keep K faces of K² ordered unsigned keys in a fixed stack ring, N = K³
+(108, 500 or 1,372 bytes plus K² borrowed row slices and scalar state).
+Invert all bits of a negative encoding and flip only the sign bit of a
+nonnegative encoding. This bijection gives exactly the Float32 total order,
+including NaN payloads. Replace just the departing face on each X step.
+Start each row independently. Never persist state across calls.
+
+The previous median, two nearby keys and the center predict pivots only.
+Count strict smaller and greater votes across **all** N for each pivot.
+Return a pivot only if neither side exceeds floor(N/2). Otherwise exclude
+the pivot and the side proven too small or too large in value. Keep the
+tightest interval, subtract the number below it from the desired rank and
+select exactly within the interval in caller scratch. Never interpolate,
+assume monotonic data or take a median of medians. A poor predictor may
+increase work but cannot change the selected bits.
+
+See the [stage timings and measured alternatives](../../benchmarks/median/FLOAT.md).
+
 ## Preferred integer workspace
 
 For a full packed XY output and individually contiguous XY inputs, the
@@ -90,7 +117,7 @@ dense volumes, independently borrowed Z slabs and one-plane calls. Z is
 global. Each output plane uses at most seven borrowed plane references.
 No rolling state crosses output planes. Zero and half-sample reflection contribute
 the same votes as selection. Integer-to-float outputs convert once after
-ranking. Singleton axes, other sample types, fragmented rows, partial XY
+ranking. Singleton axes, other integer types, fragmented rows, partial XY
 outputs and other radii retain the general path.
 
 | Type and side | Algorithm | Minimum elements | Preferred elements | Preferred bytes |

@@ -1,6 +1,6 @@
 # Cubic median on borrowed planes
 
-See the [production integer median measurements](median/PRODUCTION.md) for
+See the [Float32 sliding median](median/FLOAT.md) and [production integer median measurements](median/PRODUCTION.md) for
 the current fast paths. The original selection results below predate them.
 See also the [integer network and rolling histogram trials](median/README.md)
 for matched MATLAB comparisons and bounded per-plane workspace experiments.

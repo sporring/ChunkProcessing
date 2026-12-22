@@ -543,3 +543,140 @@ fn preferred_workspace_on_x_fragments_and_partial_thick_slabs() {
         }
     }
 }
+
+#[test]
+fn float_sliding_ranks_match_full_sort_and_split_outputs() {
+    // Includes both extreme order keys, signaling and quiet NaNs, signed
+    // zeros, ties, subnormals, infinities and uncorrelated bit patterns.
+    let bits = [
+        0,
+        0x80000000,
+        1,
+        0x80000001,
+        0x7f800000,
+        0xff800000,
+        0x7f800001,
+        0xff800007,
+        0x7fc00003,
+        0xffc00012,
+        u32::MAX,
+        0x7fffffff,
+    ];
+    let mut seed = 71u32;
+    for (d, h, w) in [(2, 2, 2), (4, 5, 11), (7, 8, 33)] {
+        let planes: Vec<Vec<_>> = (0..d)
+            .map(|_| {
+                (0..h * w)
+                    .map(|i| {
+                        seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+                        f32::from_bits(if i % 3 == 0 {
+                            seed
+                        } else {
+                            bits[(seed >> 8) as usize % bits.len()]
+                        })
+                    })
+                    .collect()
+            })
+            .collect();
+        let dims = [d as u64, h as u64, w as u64];
+        let shape = Shape::new(dims).unwrap();
+        let flat = planes.concat();
+        let dense = Window::whole(&flat, dims).unwrap();
+        let views: Vec<_> = planes
+            .iter()
+            .enumerate()
+            .map(|(z, p)| {
+                ImageView::new(p, [1, dims[1], dims[2]])
+                    .unwrap()
+                    .at([z as u64, 0, 0])
+                    .unwrap()
+            })
+            .collect();
+        let slabs = Window::slabs(shape, 0, &views).unwrap();
+        for r in 1..=3 {
+            let n = (2 * r + 1usize).pow(3);
+            let mut work = vec![42.; n + 2];
+            for b in [Boundary::Zero, Boundary::Reflect] {
+                let mut expected = Vec::new();
+                let mut votes = Vec::with_capacity(n);
+                let support = |i: usize| i as isize - r as isize..=i as isize + r as isize;
+                for z in 0..d {
+                    for y in 0..h {
+                        for x in 0..w {
+                            votes.clear();
+                            for k in support(z) {
+                                for j in support(y) {
+                                    for i in support(x) {
+                                        votes.push(
+                                            match (fold(k, d, b), fold(j, h, b), fold(i, w, b)) {
+                                                (Some(k), Some(j), Some(i)) => planes[k][j * w + i],
+                                                _ => 0.,
+                                            },
+                                        );
+                                    }
+                                }
+                            }
+                            votes.sort_unstable_by(f32::total_cmp);
+                            expected.push(votes[n / 2].to_bits());
+                        }
+                    }
+                }
+                let mut out = vec![42.; flat.len() + 2];
+                for src in [dense, slabs] {
+                    out.fill(42.);
+                    median_with_boundary_into(
+                        src,
+                        r,
+                        b,
+                        ImageViewMut::new(&mut out[1..], dims).unwrap(),
+                        &mut work[1..],
+                    )
+                    .unwrap();
+                    assert!(out[1..]
+                        .iter()
+                        .map(|v| v.to_bits())
+                        .take(flat.len())
+                        .eq(expected.iter().copied()));
+                    assert_eq!((out[0], out[flat.len() + 1]), (42., 42.));
+                }
+                for z in (0..d).rev() {
+                    let want = &expected[z * h * w..][..h * w];
+                    if b == Boundary::Zero {
+                        let src = &planes[z.saturating_sub(r)..=(z + r).min(d - 1)];
+                        let dst = &mut out[1..=h * w];
+                        dst.fill(42.);
+                        median_plane_into(shape, z as u64, src, r, dst, &mut work[1..]).unwrap();
+                        assert!(dst.iter().map(|v| v.to_bits()).eq(want.iter().copied()));
+                    }
+                    // A partial XY destination forces the general selection path.
+                    for (left, len) in [(0, w / 2), (w / 2, w - w / 2)] {
+                        let part = &mut out[..h * len];
+                        part.fill(42.);
+                        let dst = ImageViewMut::new(part, [1, h as u64, len as u64])
+                            .unwrap()
+                            .at([z as u64, 0, left as u64])
+                            .unwrap();
+                        median_with_boundary_into(slabs, r, b, dst, &mut work[1..]).unwrap();
+                        for (row, reference) in part.chunks_exact(len).zip(want.chunks_exact(w)) {
+                            assert!(row
+                                .iter()
+                                .map(|v| v.to_bits())
+                                .eq(reference[left..][..len].iter().copied()));
+                        }
+                    }
+                }
+                assert_eq!((work[0], work[n + 1]), (42., 42.));
+            }
+        }
+    }
+}
+
+#[test]
+fn float_plane_specialization_keeps_minimum_workspace() {
+    for r in 1usize..=3 {
+        assert_eq!(
+            f32::plane_kernel::<f32>(r).map(|(n, _)| n),
+            Some((2 * r + 1).pow(3))
+        );
+    }
+}

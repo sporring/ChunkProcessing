@@ -1,9 +1,41 @@
 //! Odd median on the nonsingleton axes of a logical volume. Borrowed planes with caller-owned scratch.
 use crate::{region::Result, Boundary, ImageError, ImageViewMut, Shape, Window};
 
+mod float;
 mod integer;
 
 type PlaneKernel<T, U> = fn(&[&[T]], usize, Boundary, &mut [U], &mut [T]);
+
+struct Plane<'a, T> {
+    src: &'a [&'a [T]],
+    h: usize,
+    w: usize,
+    r: usize,
+    b: Boundary,
+}
+impl<'a, T: MedianSample> Plane<'a, T> {
+    fn coord(&self, i: isize, n: usize) -> Option<usize> {
+        if (i as usize) < n {
+            Some(i as usize)
+        } else {
+            self.b.map(i as i128, n as u64).map(|p| p as usize)
+        }
+    }
+    fn row(&self, k: usize, y: isize) -> &'a [T] {
+        let plane = self.src[k];
+        if plane.is_empty() {
+            return &[];
+        }
+        self.coord(y, self.h)
+            .map_or(&[], |j| &plane[j * self.w..(j + 1) * self.w])
+    }
+    fn sample(&self, row: &[T], x: isize) -> T {
+        if row.is_empty() {
+            return T::default();
+        }
+        self.coord(x, self.w).map_or_else(T::default, |i| row[i])
+    }
+}
 
 /// A zero default and an in-place order statistic for a nonempty odd cube.
 /// Floating-point samples use total order, including signed zeros and NaNs.
@@ -37,12 +69,50 @@ macro_rules! integer_samples {
 integer_samples!(u32, u64, u128, usize, i8, i16, i32, i64, i128, isize);
 
 impl MedianSample for f32 {
+    fn plane_kernel<U: MedianOutput<Self>>(r: usize) -> Option<(usize, PlaneKernel<Self, U>)> {
+        match r {
+            1 => Some((27, sliding_float::<U, 3, 9, 27>)),
+            2 => Some((125, sliding_float::<U, 5, 25, 125>)),
+            3 => Some((343, sliding_float::<U, 7, 49, 343>)),
+            _ => None,
+        }
+    }
+
     fn select_middle(cube: &mut [Self]) -> Self {
         *cube
             .select_nth_unstable_by(cube.len() / 2, Self::total_cmp)
             .1
     }
 }
+
+// K samples per axis, F = K² keys per face and N = K³ per cube.
+fn sliding_float<U: MedianOutput<f32>, const K: usize, const F: usize, const N: usize>(
+    src: &[&[f32]],
+    w: usize,
+    b: Boundary,
+    out: &mut [U],
+    scratch: &mut [f32],
+) {
+    let plane = Plane {
+        src,
+        w,
+        h: out.len() / w,
+        r: K / 2,
+        b,
+    };
+    let r = plane.r as isize;
+    let mut ring = [0u32; N];
+    for (y, row) in out.chunks_exact_mut(w).enumerate() {
+        let rows: [_; F] = std::array::from_fn(|i| plane.row(i / K, (y + i % K) as isize - r));
+        let mut previous = float::key(0.);
+        for (x, dst) in row.iter_mut().enumerate() {
+            float::advance::<K, F, N>(&mut ring, &rows, x, |i| plane.coord(i, w));
+            previous = float::rank::<K, F, N>(&ring, x, previous, scratch);
+            *dst = U::store(float::decode(previous));
+        }
+    }
+}
+
 impl MedianSample for f64 {
     fn select_middle(cube: &mut [Self]) -> Self {
         *cube
@@ -85,6 +155,7 @@ float_output!(f64, u8, i8, u16, i16, u32, i32);
 /// `u16` use a selection network at radius one. At radii two and three,
 /// passing at least this length enables rolling histograms. The kernel
 /// may overwrite the preferred prefix, even if the buffer is larger.
+/// Float32 sliding selection at radii 1–3 uses only the minimum.
 /// Pass only the [minimum](median_scratch_len_for) to keep memory low.
 /// The result is identical for either length. Reuse scratch without clearing.
 ///

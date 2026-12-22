@@ -1,5 +1,22 @@
 # StackProcessing handover — adopt ChunkProcessing numerical and memory defaults
 
+## Float32 median on borrowed planes
+
+Rebuild the release native library with the matching managed assembly.
+Keep calling `Native.MedianPlaneInto` with the same clipped, ordered
+plane descriptors, exact output span and `MedianRequirementsFor` scratch.
+For 3³, 5³ and 7³, rent 27, 125 and 343 Float32 elements respectively.
+The native stack also holds a fixed ring of the same byte size and at most
+49 borrowed row descriptors. Each output row starts independently. Keep
+the current worker count, pinning and halo retention policies.
+
+The [sliding algorithm](../spec/operations/median.md#float32-sliding-selection)
+preserves total order bit for bit. No host checks or numerical tolerances
+are needed. The [single-worker measurements](../benchmarks/median/FLOAT.md)
+justify retesting the LMIP TIFF pipelines, particularly 5³. Match physical
+borders and thread counts for kernel comparisons and report I/O separately.
+The original C++/ITK pipeline numbers alone cannot establish the new ranking.
+
 ## Integer median on borrowed planes
 
 Rebuild the matching native and .NET libraries. The 3³ UInt8 and UInt16
@@ -37,7 +54,7 @@ scratch takes 64 or 128 KiB for 5³ or 7³. UInt8 takes 16 KiB for both.
 **The active span is the opt-in.** Submitting a full oversized rental can
 now modify scratch past the minimum, up to the preferred length. Slice to
 the minimum for low-memory selection or to preserve that tail. Zero
-exterior, singleton handling and ranks are unchanged. Other types and
+exterior, singleton handling and ranks are unchanged. Other integer types and
 radii keep the minimum and selection.
 
 The [F# probe](../bindings/dotnet/median.fsx) and [M1 measurements](../benchmarks/median/PRODUCTION.md)

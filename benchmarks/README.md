@@ -51,7 +51,9 @@ The [wide correlation and reflected Gaussian comparison](WIDE.md) separates Floa
 
 The [separable Gaussian benchmark](GAUSSIAN.md) compares reflected ZYX passes against SciPy on UInt16 volumes, including single-axis timings and a width sweep.
 
-The [production median benchmark](median/PRODUCTION.md) compares .NET plane calls with the previous build.
+The [Float32 median trials](median/FLOAT.md) compare exact ranks, SIMD partitioning and reuse of neighboring samples.
+
+The [production integer median benchmark](median/PRODUCTION.md) compares .NET plane calls with the previous build.
 The [integer median experiment](median/README.md) tests SIMD networks and rolling histograms against selection and MATLAB.
 
 The [median comparison](MEDIAN.md) includes a Rust-only dense and slab benchmark and an optional .NET rolling-window benchmark with StackProcessing's native library.

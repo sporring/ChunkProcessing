@@ -44,3 +44,10 @@ path = "batched/reference.rs"
 [[bin]]
 name = "cp-median-trial"
 path = "median/trial.rs"
+
+[[bin]]
+name = "cp-median-f32"
+path = "median/float.rs"
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(cp_baseline)'] }

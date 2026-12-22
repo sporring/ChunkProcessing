@@ -130,4 +130,30 @@ let integerWorkspace () =
         for _ in 1..16 do call()
         check (GC.GetAllocatedBytesForCurrentThread()=before)
 integerWorkspace()
+let floatWorkspace () =
+    let shape = Shape3(7UL,7UL,67UL)
+    let size = 7*67
+    for r in [1u;2u;3u] do
+        let struct(first,count,n) = Native.MedianRequirementsFor(shape,3UL,r)
+        let planes = Array.init count (fun i ->
+            let z = first + uint64 i
+            let values = Array.init size (fun j -> float32 (int z*1000 + j - 3000))
+            let bytes = Array.create (4*size+8) 201uy
+            Buffer.BlockCopy(values,0,bytes,0,4*size)
+            Plane(z,bytes,4*size))
+        let dst = Array.create (size+2) -17.f
+        let scratch = Array.create (n+2) -23.f
+        let call () =
+            Native.MedianPlaneInto(shape,3UL,ReadOnlySpan planes,r,dst.AsSpan(1,size),scratch.AsSpan(1))
+        call()
+        let before = GC.GetAllocatedBytesForCurrentThread()
+        for _ in 1..16 do call()
+        check (GC.GetAllocatedBytesForCurrentThread()=before)
+        // The middle Z plane of this strictly increasing ramp contains
+        // the median at the center of every complete neighborhood.
+        for x in int r..66-int r do
+            check (dst[1+3*67+x]=float32 (3*67+x))
+        check (dst[0]= -17.f && dst[size+1]= -17.f)
+        check (scratch[0]= -23.f && scratch[n+1]= -23.f)
+floatWorkspace()
 printfn "Median planes, total order, cleanup and allocations passed"

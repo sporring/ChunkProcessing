@@ -1,6 +1,7 @@
 # Integer median trials on borrowed planes
 
-For the integrated algorithms, see the [production .NET measurements](PRODUCTION.md).
+For later Float32 results, see [exact sliding selection](FLOAT.md).
+For the integrated integer algorithms, see the [production .NET measurements](PRODUCTION.md).
 The following report records the earlier design experiment.
 
 See [the experiment plan](TRIAL.md), [candidate algorithms](candidates.rs),

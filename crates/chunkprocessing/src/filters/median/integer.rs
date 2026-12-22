@@ -1,5 +1,5 @@
 //! Exact odd integer ranks on clipped, independently borrowed planes.
-use super::{Boundary, MedianOutput, MedianSample, PlaneKernel};
+use super::{Boundary, MedianOutput, MedianSample, Plane, PlaneKernel};
 
 // CPU tuning: include both halos in the 16 KiB rental.
 const COLUMNS: usize = 64;
@@ -29,37 +29,6 @@ impl MedianSample for u16 {
             3 => Some((BINS, faces::<_, false>)),
             _ => None,
         }
-    }
-}
-
-struct Plane<'a, T> {
-    src: &'a [&'a [T]],
-    h: usize,
-    w: usize,
-    r: usize,
-    b: Boundary,
-}
-impl<'a, T: MedianSample> Plane<'a, T> {
-    fn coord(&self, i: isize, n: usize) -> Option<usize> {
-        if (i as usize) < n {
-            Some(i as usize)
-        } else {
-            self.b.map(i as i128, n as u64).map(|p| p as usize)
-        }
-    }
-    fn row(&self, k: usize, y: isize) -> &'a [T] {
-        let plane = self.src[k];
-        if plane.is_empty() {
-            return &[];
-        }
-        self.coord(y, self.h)
-            .map_or(&[], |j| &plane[j * self.w..(j + 1) * self.w])
-    }
-    fn sample(&self, row: &[T], x: isize) -> T {
-        if row.is_empty() {
-            return T::default();
-        }
-        self.coord(x, self.w).map_or_else(T::default, |i| row[i])
     }
 }
 

@@ -20,6 +20,15 @@ fn no_heap_in_constructor_or_kernel_loops() {
         filters::median_plane_into(
             Shape::new([3, 2, 4]).unwrap(),
             1,
+            &[&[1.25f32; 8][..]; 3],
+            r,
+            &mut filtered[..8],
+            &mut [0.; 343],
+        )
+        .unwrap();
+        filters::median_plane_into(
+            Shape::new([3, 2, 4]).unwrap(),
+            1,
             &[&input[..8]; 3],
             r,
             &mut dst[..8],
