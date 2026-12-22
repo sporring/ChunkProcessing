@@ -18,6 +18,7 @@ from packages import (
     TARGETS,
     VERSION,
     asset,
+    check_wheel,
     host,
     module,
     nuget,
@@ -81,7 +82,7 @@ def readme(component):
         f"In Python import `{module(component)}`. The .NET add-on includes "
         "the matching numerical package as a dependency. See the "
         f"[format guide](https://github.com/sporring/ChunkProcessing/tree/main/{component}).\n\n"
-        "Unpublished candidate under MPL-2.0. Keep the matching source ZIP and notices.\n"
+        "Distributed under MPL-2.0. Keep the matching source ZIP and notices.\n"
     )
 
 
@@ -94,6 +95,34 @@ def common(stage, component):
         ("NOTICE.txt", notices(component)),
     ]:
         (stage / name).write_bytes(text.encode("utf-8"))
+
+
+def repair_linux(component, original, dest):
+    """Check policy before accepting a manylinux tag. Never vendor silently."""
+    audit = [sys.executable, "-m", "auditwheel"]
+    platform = TARGETS["linux-x64"]
+    run(*audit, "show", original)
+    run(
+        *audit,
+        "repair",
+        "--only-plat",
+        "--plat",
+        platform,
+        "--wheel-dir",
+        dest,
+        original,
+    )
+    repaired = dest / wheel(component, "linux-x64")
+    if not repaired.is_file():
+        raise ValueError(f"Missing audited wheel {repaired.name}")
+    with zipfile.ZipFile(original) as before, zipfile.ZipFile(repaired) as after:
+        native = check_wheel(after, component, "linux-x64")
+        path = f"{module(component)}/{asset(component, 'linux-x64')}"
+        if native != before.read(path):
+            raise ValueError(
+                "Audit changed the native payload. Review build dependencies."
+            )
+    run(*audit, "show", repaired)
 
 
 def build_wheel(stage, dest, component, rid):
@@ -112,8 +141,11 @@ def build_wheel(stage, dest, component, rid):
         encoding="utf-8",
     )
     setup = (HERE / "wheel_setup.py").read_text(encoding="utf-8")
+    # Keep unaudited Linux binaries out of the candidate directory.
+    platform = "linux_x86_64" if rid == "linux-x64" else TARGETS[rid]
+    output = stage / "raw" if rid == "linux-x64" else dest
     (stage / "setup.py").write_text(
-        setup.replace("@PLATFORM@", TARGETS[rid]), encoding="utf-8"
+        setup.replace("@PLATFORM@", platform), encoding="utf-8"
     )
     project = (
         (HERE / "wheel.toml")
@@ -140,10 +172,14 @@ def build_wheel(stage, dest, component, rid):
         "--no-deps",
         "--no-index",
         "--wheel-dir",
-        dest,
+        output,
         ".",
         cwd=stage,
     )
+    if rid == "linux-x64":
+        repair_linux(
+            component, output / f"{name}-{VERSION}-py3-none-{platform}.whl", dest
+        )
     if not (dest / wheel(component, rid)).is_file():
         raise ValueError(f"Unexpected wheel for {component} {rid}")
 
@@ -156,7 +192,7 @@ def pack(stage, dest, component, rids):
         directory = stage / "runtimes" / rid / "native"
         directory.mkdir(parents=True)
         with zipfile.ZipFile(dest / wheel(component, rid)) as whl:
-            data = whl.read(f"{module(component)}/{name}")
+            data = check_wheel(whl, component, rid)
             (directory / name).write_bytes(data)
             for filename in ("NOTICE.txt", "LICENSE"):
                 entry = f"{module(component)}-{VERSION}.dist-info/licenses/{filename}"

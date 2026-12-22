@@ -51,6 +51,10 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m pip install setuptools==84.2.1
+      - name: Install Linux wheel auditing tools
+        if: runner.os == 'Linux'
+        run: >-
+          python -m pip install --only-binary=:all: auditwheel==6.8.2 patchelf==0.19.3.0
       - name: Check four-target notice inventory
         if: runner.os == 'Linux'
         working-directory: ChunkProcessing
@@ -88,6 +92,10 @@ jobs:
         working-directory: distribution
       - name: Assemble multi-runtime NuGet packages and complete feed
         run: python -B distribution/build.py --storage --assemble build/incoming --out build/feed
+      - name: Validate Python package metadata
+        run: |
+          python -m pip install --only-binary=:all: twine==7.0.0
+          python -m twine check --strict build/feed/*.whl
       - uses: actions/upload-artifact@v7
         with:
           name: candidate-feed

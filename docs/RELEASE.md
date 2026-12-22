@@ -1,6 +1,9 @@
 # 0.1.0 release definition
 
-The [candidate packages](PACKAGING.md) include numerical operations and three optional storage components. Public distribution is disabled. See the [source baseline](BASELINE.md) for what has actually run and [the API guide](API.md) for supported operations.
+The [candidate packages](PACKAGING.md) include numerical operations and three optional storage components. Registry publication requires a [separate manual dispatch](PACKAGING.md#manual-publication) for each registry. See the [source baseline](BASELINE.md) for what has actually run and [the API guide](API.md) for supported operations.
+
+The [preview announcement](ANNOUNCEMENT.md) includes Python and C# examples
+for an extracted candidate feed. Use it for testing before registry publication.
 
 ## Scope
 

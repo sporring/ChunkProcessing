@@ -3,6 +3,7 @@
 import hashlib
 import platform
 import sys
+from email.parser import BytesParser
 from pathlib import Path
 
 import tomllib
@@ -15,7 +16,7 @@ VERSION = tomllib.loads(
 TARGETS = {
     "osx-arm64": "macosx_11_0_arm64",
     "osx-x64": "macosx_11_0_x86_64",
-    "linux-x64": "linux_x86_64",
+    "linux-x64": "manylinux_2_35_x86_64",
     "win-x64": "win_amd64",
 }
 STORAGE = ("tiff", "zarr", "hdf5")
@@ -53,6 +54,23 @@ def asset(component, rid):
 
 def wheel(component, rid):
     return f"{module(component)}-{VERSION}-py3-none-{TARGETS[rid]}.whl"
+
+
+def check_wheel(archive, component, rid):
+    """Keep the internal tag and stand-alone native payload in sync with NuGet."""
+    meta = f"{module(component)}-{VERSION}.dist-info/WHEEL"
+    tags = BytesParser().parsebytes(archive.read(meta)).get_all("Tag")
+    if tags != [f"py3-none-{TARGETS[rid]}"]:
+        raise ValueError(f"Unexpected wheel platform for {component} {rid}: {tags}")
+    path = f"{module(component)}/{asset(component, rid)}"
+    native = [
+        name
+        for name in archive.namelist()
+        if name.endswith((".dll", ".dylib", ".so")) or ".so." in name
+    ]
+    if native != [path]:
+        raise ValueError(f"Unexpected native libraries in {archive.filename}: {native}")
+    return archive.read(path)
 
 
 def nuget(component):

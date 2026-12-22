@@ -13,19 +13,19 @@ jobs:
         os: [ubuntu-latest, macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - run: cargo test --workspace --locked
       - run: cargo test --workspace --locked --release
       - name: Check public Rust documentation
         run: cargo doc --locked --no-deps -p chunkprocessing --features fft
         env:
           RUSTDOCFLAGS: "-D warnings -D missing-docs"
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: '10.0.x'
       - run: cargo build --release --locked -p chunkprocessing-ffi
       - run: dotnet build bindings/dotnet/ChunkProcessing.csproj -c Release --artifacts-path build/dotnet -warnaserror:CS1591
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
       - run: python -B -X warn_default_encoding -W error::EncodingWarning bindings/generate_scalar.py --check

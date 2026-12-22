@@ -4,7 +4,7 @@
     <id>{id}</id>
     <version>{version}</version>
     <authors>Jon Sporring</authors>
-    <description>{description}. Unpublished candidate.</description>
+    <description>{description}.</description>
     <license type="expression">MPL-2.0</license>
     <readme>README.md</readme>
     <repository type="git" url="https://github.com/sporring/ChunkProcessing" />

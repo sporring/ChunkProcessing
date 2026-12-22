@@ -3,19 +3,24 @@
 The numerical component is ChunkProcessing 0.1.0, including FFT. The
 optional TIFF, Zarr and HDF5 components use their own locked workspaces.
 A single native build of each component per host supplies Python and .NET.
-No upload to a package registry or automatic adoption by consumers.
+Building, testing or tagging a candidate never publishes to a registry.
 
 | Native host | Runtime identifier | Wheel platform |
 |---|---|---|
 | macOS Apple Silicon | osx-arm64 | macosx_11_0_arm64 |
 | macOS Intel | osx-x64 | macosx_11_0_x86_64 |
 | Windows x64 | win-x64 | win_amd64 |
-| Linux x64 | linux-x64 | linux_x86_64 |
+| Linux x64 | linux-x64 | manylinux_2_35_x86_64 |
 
 Use native runners. Reject mismatched host and target, unexpected exports,
 missing assets and incomplete aggregation. Require macOS deployment target
 11.0, relocatable install names and verified ad-hoc signatures. Build on
-Ubuntu 22.04 for the local Linux wheel. No manylinux or musl claim.
+Ubuntu 22.04 for the Linux build. Stage plain linux_x86_64 wheels privately.
+Require auditwheel analysis and repair against the glibc 2.35 x86-64 policy
+for every component. Check the final filename, WHEEL tag, library bytes
+and contents. Reject unreviewed bundled libraries or modified native payloads
+because NuGet deploys a single native file per component. Test installation
+from the repaired wheels. No musl or older glibc claim.
 Use the portable Deflate TIFF build and the pinned geotiff-rust checkout
 specified in the TIFF guide.
 
@@ -62,3 +67,19 @@ and all formats together. Exercise maximum, FFT, invalid overrides,
 unchanged guards, F# tests, build and relocated publish output, storage
 round trips and independent format interoperability. Do not require consumer
 checkouts. Record local validation separately from actual GitHub runs.
+
+## Manual registry promotion
+
+Only a manual dispatch from main can select one registry and a successful
+Candidate packages run for that same full commit. Check the originating
+repository, workflow, branch, revision, run result, final artifact, manifest
+and exact file set. Reject raw Linux wheels, mismatched native assets and
+stale versions. The final feed contains sixteen wheels, four NuGet packages,
+the source ZIP, REVISION and SHA256SUMS. Never rebuild for publication.
+
+Default to verification only. Require an explicit registry and version
+confirmation for a live request, with a separate environment for each
+registry. Re-running a job cannot repeat a publication. Give only the
+selected publishing job OIDC access. Pass it only the selected tested
+packages. Keep the corresponding source publicly available with the release.
+No registry credentials are required for validation.

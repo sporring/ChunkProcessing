@@ -4,7 +4,8 @@ The [Candidate packages workflow](../.github/workflows/packages.yml)
 prepares downloads for testing. It has no PyPI, NuGet.org or GitHub
 Release publication step. The first local checks ran on Apple M1.
 Check the workflow result for the **exact revision** before assuming
-that all four targets passed.
+that all four targets passed. A [separate manual workflow](#manual-publication)
+can promote those files after review.
 
 | Component | Python distribution | Import | NuGet package |
 |---|---|---|---|
@@ -51,11 +52,16 @@ publisher signature. Use a trusted workflow run. The local build writes
 | macos-15 | osx-arm64 | macosx_11_0_arm64 |
 | macos-15-intel | osx-x64 | macosx_11_0_x86_64 |
 | windows-2022 | win-x64 | win_amd64 |
-| ubuntu-22.04 | linux-x64 | linux_x86_64 |
+| ubuntu-22.04 | linux-x64 | manylinux_2_35_x86_64 |
 
-The Linux wheel targets the build distribution for local installation.
-The tag alone cannot guarantee runtime compatibility on older systems.
-There is no manylinux or musl claim. The macOS tag describes the native
+The Linux wheels target x86-64 with glibc 2.35 or later. This includes
+Ubuntu 22.04 and excludes older glibc and musl systems. Each component
+starts as a private `linux_x86_64` wheel. [auditwheel](https://github.com/pypa/auditwheel)
+checks the ELF dependencies and symbol versions, repairs to the requested
+policy and reports the resulting compatibility. The build rejects additional
+shared libraries or changes to the native bytes. Investigate such dependencies
+and their licensing before accepting them. Never relabel a raw wheel by hand.
+The macOS tag describes the native
 deployment target. Python and NumPy can require a newer OS. Signatures
 on the macOS libraries are ad hoc. Other CPU architectures are untested.
 
@@ -94,6 +100,9 @@ No consumer checkout is needed. From the project root run
 ```sh
 python3.12 -m venv build/pack-env
 build/pack-env/bin/python -m pip install setuptools==84.2.1
+if [ "$(uname -s)" = Linux ]; then
+    build/pack-env/bin/python -m pip install --only-binary=:all: auditwheel==6.8.2 patchelf==0.19.3.0
+fi
 build/pack-env/bin/python -B distribution/build.py --storage
 feed="$PWD/build/packages/0.1.0-all"
 ```
@@ -110,6 +119,68 @@ and checksum, copies the native bytes directly from the 16 wheels into
 four multi-runtime NuGet packages and includes the source ZIP. Each wheel
 and matching NuGet package shares its native library bytes and notices.
 Recompiling separately can produce different binary hashes.
+The assembly job also runs Twine's strict metadata checks on all 16 wheels.
+These tools are build dependencies only.
+
+## Manual publication
+
+The [publication workflow](../.github/workflows/publish.yml) has only
+`workflow_dispatch`. A push, tag, release or successful test cannot trigger
+it. Each dispatch selects **one** registry. No long-lived upload keys are
+needed. There is no automatic GitHub Release.
+
+### Verify without publishing
+
+1. Select the successful **Candidate packages** run for the current main
+   commit. Copy its numeric run ID from the URL after `/actions/runs/`.
+2. Select **Actions → Manual package publication → Run workflow** on
+   `main`. Enter the run ID, select `pypi` or `nuget` and **leave
+   `confirm` empty**. Repeat separately for the other registry.
+3. Expect the verify job to list 16 wheels or four NuGet packages and
+   report `Publication requested: False`. The publish job must be skipped.
+   This path needs read access to the candidate artifact and no registry
+   configuration. It does not test registry credentials or reserve names.
+
+The verifier requires a completed successful run of `packages.yml` in
+this repository from main at the dispatch SHA. It checks the final artifact,
+revision, manifest, complete file set, platform tags and matching native
+bytes and notices. If main has advanced, build and test a fresh candidate
+for that revision. Old local feeds and intermediate artifacts cannot be
+promoted. Publication uses the staged bytes without rebuilding.
+
+### Configure before a live dispatch
+
+* Create separate [GitHub environments](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments)
+  named `pypi` and `nuget`. Limit deployment to main. Configure required
+  reviewers where available and protect changes to the workflow files.
+  GitHub does not add reviewers automatically. Without environment protection,
+  the typed confirmation is the final human approval.
+* Configure [PyPI Trusted Publishing](https://docs.pypi.org/trusted-publishers/adding-a-publisher/)
+  for **each** of the four Python distributions above. Use owner `sporring`,
+  repository `ChunkProcessing`, workflow filename `publish.yml` and
+  environment `pypi`. For new names use
+  [pending publishers](https://docs.pypi.org/trusted-publishers/creating-a-project-through-oidc/).
+* Set up [NuGet Trusted Publishing](https://learn.microsoft.com/en-us/nuget/nuget-org/trusted-publishing)
+  for the same repository and workflow filename with environment `nuget`.
+  Set the GitHub environment variable `NUGET_USER` to the NuGet account's
+  profile name. Check ownership or availability of all four package IDs.
+* Complete the [release review](RELEASE.md#targets-and-acceptance), including
+  consumer checks. Make the matching source ZIP and notices publicly
+  available at a durable location. Actions artifacts expire.
+
+### Publish only with release authorization
+
+Start a **fresh** dispatch with the same run ID and the selected registry.
+For 0.1.0, the exact live confirmations are `PUBLISH pypi 0.1.0` and
+`PUBLISH nuget 0.1.0` respectively. A nonempty mismatch fails. Review
+the SHA, version, inventory and destination before granting environment
+approval. Only the publish job can request an OIDC token. It retrieves the
+selected artifact by ID and has no repository checkout.
+
+Uploads are individual and can partially succeed. Re-running a job cannot
+publish again. After any failure inspect the registry and compare uploaded
+files with the verified feed before planning recovery. Never overwrite an
+existing version or silently skip conflicting files.
 
 ## Test installed packages
 
@@ -165,7 +236,36 @@ from the tested feed.
 
 ## Verification record
 
-On 22 December 2026 on an Apple M1, macOS 26.7.4, Python 3.12.16,
+### Manual publication preparation
+
+On Apple M1 with the working changes after `497b155`, all four rebuilt
+macOS arm64 wheels passed strict Twine checks. The installed package suite
+passed, including all three storage formats and NuGet relocation. Eight
+packaging tests passed. The four-target layout and registry staging tests
+used marker binaries. Linux repair was simulated locally. The real Linux
+audit, the full Actions run and registry trust configuration still need
+verification. No packages were published.
+
+### Supplemental macOS checks
+
+On 22 December 2026 the Apple M1 host ran x86-64 test executables under
+Rosetta using the Rust sources at `497b155`. Rust 1.100.1 cross-compiled
+for `x86_64-apple-darwin` with `MACOSX_DEPLOYMENT_TARGET=11.0`. The workspace
+passed 210 tests in debug and the same 210 in release. The debug storage
+suites passed five TIFF tests (including the separately invoked sparse
+large-file test), three Zarr tests and two HDF5 tests. These checks cover
+translated Rust executables. Native Intel execution and installation of
+the Intel Python and .NET packages remain unverified.
+
+The [preview examples](ANNOUNCEMENT.md) ran separately against the local
+arm64 packages with a fresh Python environment and NuGet cache. Both
+reported nine bright pixels on each of three planes. The four-target
+candidate workflow still requires both hosted macOS jobs at each stage.
+
+### Earlier candidate
+
+Before the manylinux and manual publication changes, on 22 December 2026
+on an Apple M1, macOS 26.7.4, Python 3.12.16,
 NumPy 2.5.5 and .NET SDK 10.0.203 the refreshed single-host feed from
 `646c192` plus the Python API revision 1 working changes passed these checks.
 The feed records `local-working-tree`. Use its manifest to distinguish

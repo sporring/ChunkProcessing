@@ -18,6 +18,7 @@ from packages import (
     STORAGE,
     TARGETS,
     asset,
+    check_wheel,
     host,
     module,
     nuget,
@@ -30,8 +31,8 @@ RID = host()
 PYTHON = (sys.executable, "-I", "-B")
 
 
-def verify_files(feed, components, rids):
-    validate(feed, os.environ.get("GITHUB_SHA"))
+def verify_files(feed, components, rids, *, installed=True, revision=None):
+    validate(feed, revision or os.environ.get("GITHUB_SHA"))
     expected = {wheel(c, r) for c in components for r in rids}
     if expected != {f.name for f in feed.glob("*.whl")}:
         raise ValueError("Unexpected wheel set")
@@ -46,7 +47,7 @@ def verify_files(feed, components, rids):
             for rid in rids:
                 lib = asset(c, rid)
                 with zipfile.ZipFile(feed / wheel(c, rid)) as py:
-                    data = py.read(f"{module(c)}/{lib}")
+                    data = check_wheel(py, c, rid)
                     if net.read(f"runtimes/{rid}/native/{lib}") != data:
                         raise ValueError(f"Native builds differ for {c} {rid}")
                     for name in ("NOTICE.txt", "LICENSE"):
@@ -57,7 +58,7 @@ def verify_files(feed, components, rids):
                         ]
                         if not net.read(name) or py.read(entry) != net.read(name):
                             raise ValueError(f"Check {name}")
-                    if rid == RID:
+                    if installed and rid == RID:
                         folder = (
                             Path(importlib.import_module(module(c)).__file__)
                             .resolve()

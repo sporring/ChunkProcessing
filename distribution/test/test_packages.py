@@ -83,6 +83,10 @@ class Packages(unittest.TestCase):
                         whl.writestr(
                             f"{module(c)}/{asset(c, rid)}", f"marker:{c}:{rid}"
                         )
+                        whl.writestr(
+                            f"{module(c)}-{VERSION}.dist-info/WHEEL",
+                            f"Tag: py3-none-{TARGETS[rid]}\n",
+                        )
                         for f in ("NOTICE.txt", "LICENSE"):
                             whl.write(
                                 part / f,
@@ -105,6 +109,47 @@ class Packages(unittest.TestCase):
                         "lib/net10.0/ChunkProcessing.dll" in nupkg.namelist(),
                         c == "core",
                     )
+            from promotion import stage
+
+            from build import source_archive
+
+            sha = "a" * 40
+            source_archive(dest, True)
+            write_manifest(dest, sha)
+            for registry, pattern, count in (
+                ("pypi", "*.whl", 16),
+                ("nuget", "*.nupkg", 4),
+            ):
+                upload = root / registry
+                stage(dest, upload, sha, registry)
+                self.assertEqual(len(list(upload.iterdir())), count)
+                for f in dest.glob(pattern):
+                    self.assertEqual(f.read_bytes(), (upload / f.name).read_bytes())
+
+            def reject():
+                with self.assertRaises(ValueError):
+                    stage(dest, root / "bad", sha, "pypi")
+                self.assertFalse((root / "bad").exists())
+
+            write_manifest(dest, "b" * 40)
+            reject()
+            extra = dest / "unreviewed.whl"
+            extra.write_bytes(b"bad")
+            write_manifest(dest, sha)
+            reject()
+            extra.unlink()
+            linux = dest / wheel("tiff", "linux-x64")
+            raw = linux.with_name(linux.name.replace("manylinux_2_35", "linux"))
+            linux.rename(raw)
+            write_manifest(dest, sha)
+            reject()
+            raw.rename(linux)
+            write_manifest(dest, sha)
+            with zipfile.ZipFile(linux, "a") as archive:
+                archive.writestr("libunexpected.so", b"unreviewed")
+            reject()
+            write_manifest(dest, sha)
+            reject()
             part = root / "wheels-win-x64"
             (part / wheel("zarr", "win-x64")).unlink()
             write_manifest(part, "fixture")
