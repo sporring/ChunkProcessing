@@ -1,22 +1,6 @@
 name: Candidate packages
 
-on:
-  workflow_dispatch:
-  push:
-    branches: [main]
-    paths:
-      - ".github/workflows/packages.yml"
-      - "distribution/**"
-      - "bindings/**"
-      - "Cargo.*"
-      - "crates/**"
-      - "tiff/**"
-      - "zarr/**"
-      - "hdf5/**"
-      - "notices/**"
-      - "tools/notices.py"
-      - "LICENSE"
-      - "THIRD_PARTY_NOTICES.md"
+on: workflow_dispatch
 
 permissions:
   contents: read

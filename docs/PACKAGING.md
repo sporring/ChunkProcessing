@@ -23,8 +23,11 @@ from source when needed.
 
 ## Download a verified feed
 
-Run **Candidate packages** from Actions or push a relevant source change
-to main. In a successful run download **chunkprocessing-<full commit SHA>**
+All four GitHub Actions workflows are manual. For a release candidate,
+open **Actions → Candidate packages → Run workflow** and select `main`.
+Run **Rust conformance** separately for the same commit.
+
+From the successful **Candidate packages** run, download **chunkprocessing-<full commit SHA>**
 and extract it into a fresh directory. The intermediate wheels and
 candidate-feed artifacts are for diagnostics. Only the final download
 requires all installation jobs to pass. Retention is set to 30 days.
