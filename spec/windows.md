@@ -96,3 +96,63 @@ Python `maximum(lib, volume, size, *, output=None)` targets a plain aligned nati
 ## Acceptance
 
 Use [reviewed fixtures](../tests/fixtures/) and independent whole-array oracles. Check error-before-write and guards, physical and internal boundaries, wide and asymmetric support, singleton, uneven slabs, nonzero grid starts, diagonal reads, missing cells, 64-bit origins, inactive time axes, padded rows, source addresses, allocation counts and concurrent disjoint calls. Compare generalized convolution against the existing release plane kernel on matching asymmetric inputs. Keep timing outside normal tests.
+
+## Owner lookup in threshold and radius-one extrema
+
+After coverage validation, threshold intersects the output with each
+touched slab on any split axis. Compare contiguous active samples in one call
+where possible. Skip pitch gaps, oversized tails and unused owners.
+For complete X rows in leading-axis slabs of rank three or four, maximum
+and minimum resolve support on that axis once per output slice. In 3D
+this is the Z axis. At most three
+borrowed owners are needed, even for an arbitrarily long or uneven list.
+When the split axis is inactive use only the center. Preserve the existing reduction
+order, including repeated last rows in a short group and the X-last pass.
+Keep direct dense and singleton access. Other axes, partial rows and
+grids must still resolve physical borders in global coordinates.
+
+No pointer survives the call. Require bitwise equivalence on the same
+inputs and axes, zero allocation requests, unchanged caller workspace,
+and rejection of incomplete support before writes. Measure fixed pixel
+addresses with 1 to 32 descriptors separately from independently
+allocated planes. Compare against d5d67cd on dense, clipped and fragmented
+layouts. Require a reproducible drop in long-list time without a material
+dense-path regression before adopting a specialization.
+
+## Reusing owners across operations
+
+Resolve ownership at the coarsest granularity that preserves the requested
+mapping. Keep all public interfaces, pass order and workspace queries unchanged.
+Never join adjacent allocations. A validated list with uniform thickness
+may use its relative coordinate to locate an owner directly. Uneven lists
+must still support arbitrary positive thickness and a short final slab.
+
+* `geometry::crop_into` translates the destination origin by the checked
+  offset and copies only the intersected runs. Threshold and identity
+  Gaussian may use the same traversal. Preserve unused pitches and tails.
+* `geometry::resize_into` uses global endpoint mapping including singleton
+  axes. For whole source rows, validate the extreme required samples on
+  each axis before writing. Monotonic coordinates imply coverage in between.
+  Borrow at most four source rows at once, one for nearest. Preserve sample
+  selection at integral coordinates, the original X, Y, Z Float64
+  interpolation sequence and final conversion. Do not fetch a successor
+  at an exact coordinate. Rows split along X and general affine mappings
+  still require owner-aware sampling.
+* `Gaussian::apply_into` and typed wrappers must preserve both boundary
+  profiles, skipped passes, block tails and per-pass rounding. Reuse an
+  input row across X taps where possible. Any local plane references
+  must be bounded independently of radius and image size. Retain the
+  general path for wider or fragmented supports.
+
+Check guarded and pitched partial outputs, nonzero origins, singleton
+axes, seams, missing coverage, exact selected bits and zero heap requests.
+Compare matched single-worker timings for dense, fixed-address slab,
+uneven and independently allocated inputs. Keep timing gates outside
+routine tests. Require lower long-list times and no material dense
+regression before adopting a specialization.
+
+For `geometry::affine_into`, retain the two-pass validation and the
+strict upper exterior for linear interpolation. The Z support can change
+along an output row. For complete XY owners, cache at most two owner
+references and check membership on each mapped sample. Test a decreasing
+Z coordinate across uneven slabs, X seams, and incomplete coverage.

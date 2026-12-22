@@ -33,3 +33,94 @@ One [run](results/m1-maximum.csv) per shape and worker count in ascending order.
 | 8 | 0.189 | 0.376 | 0.215 | 3.484 | 8.433 | 5.082 |
 
 Input plus output occupies 192 KiB or 30 MiB respectively. The benchmark also holds an oracle output. The [allocation test](../crates/chunkprocessing/tests/window_allocations.rs) counts Rust heap calls during window construction and application separately. Gaussian coefficient planning, host allocations, thread stacks, live pooled capacity and peak process memory are separate costs. Worker scaling here gives no fixed worker-count recommendation for StackProcessing.
+
+## Traversal across operations
+
+See [the matched crop, Gaussian, resize and affine experiments](layout/README.md#traversal-across-operations)
+for measurements with independent allocations and with cuts along X.
+The [control results](layout/retention.csv) measure the effect of those
+changes on threshold and maximum.
+
+## Threshold and maximum owner lookup
+
+On Apple M1, replacing row-by-row slab searches reduced the time for
+a list of 32 independently allocated 128² planes by **6.28× for UInt16
+threshold and 2.78× for UInt16 maximum**. The baseline is the Rust core
+at `d5d67cd`. The candidate uses the same public APIs and scratch contract.
+
+Threshold finds the first overlapping slab once, visits the intersecting
+owners in order and compares contiguous runs directly. A run can span
+many rows. If either side has gaps the kernel restricts each row to the
+intersection. The new path eliminates both row searches and many short
+comparisons. The dense Python and .NET threshold bindings already call
+the flat slice implementation. These gains apply to `threshold_window_into`.
+
+For full-width extrema on leading-axis slabs in rank 3 or 4, a cursor
+tracks the center owner. At most three borrowed references resolve its
+radius-one support. The row loop keeps the original reduction order and
+vectorization opportunities. Minimum shares the implementation. No
+client changes, halo image, heap workspace or global cache. General
+extrema for fragmented X, partial rows and grids still resolve row spans.
+
+### Results
+
+Microseconds per complete 32 × W × W sweep, one worker. For each
+build take the median of four process medians, each from eleven sweeps
+after one excluded trial. Alternate launch order by pair. Each route
+occupies each position once per process. See the [process data](layout/owners.csv).
+
+| W | Layout | Threshold before | After | Speedup | Maximum before | After | Speedup |
+|---:|---|---:|---:|---:|---:|---:|---:|
+| 128 | Dense | 30.17 | 15.21 | 1.98× | 327.10 | 291.65 | 1.12× |
+| 128 | Singleton | 30.08 | 15.52 | 1.94× | 326.52 | 289.54 | 1.13× |
+| 128 | 32 views of one buffer | 110.58 | 16.15 | 6.85× | 853.75 | 306.08 | 2.79× |
+| 128 | 32 allocations | 110.54 | 17.60 | 6.28× | 858.15 | 308.27 | 2.78× |
+| 128 | Clipped per plane | 31.27 | 17.98 | 1.74× | 543.62 | 308.35 | 1.76× |
+| 128 | Packed per plane | 48.19 | 30.29 | 1.59× | 394.27 | 359.83 | 1.10× |
+| 128 | Split X | 83.60 | 34.10 | 2.45× | 1006.54 | 1036.06 | 0.97× |
+| 512 | Dense | 404.42 | 397.98 | 1.02× | 2998.50 | 2768.44 | 1.08× |
+| 512 | Singleton | 392.65 | 388.60 | 1.01× | 2993.08 | 2766.65 | 1.08× |
+| 512 | 32 views of one buffer | 853.00 | 386.50 | 2.21× | 5226.71 | 2860.06 | 1.83× |
+| 512 | 32 allocations | 851.04 | 389.67 | 2.18× | 5214.08 | 2864.38 | 1.82× |
+| 512 | Clipped per plane | 398.54 | 385.48 | 1.03× | 3988.50 | 2848.94 | 1.40× |
+| 512 | Packed per plane | 586.96 | 555.33 | 1.06× | 4055.71 | 3821.44 | 1.06× |
+| 512 | Split X | 777.62 | 502.67 | 1.55× | 7776.50 | 7584.46 | 1.03× |
+
+The fixed-address control presents one volume as 1, 2, 4, 8, 16 or
+32 equal Z slabs. At width 128, changing from one descriptor to 32
+increased maximum time by 161% before and 6% after the change.
+Separate allocations use the same values. Clipped borrows a local list
+per output plane. Packed first copies the same inputs into a reusable
+slab and includes that copy in timing. For maximum with W = 128, packed
+previously beat clipped. Clipped is now about 14% faster and avoids the
+96 KiB staging buffer. For W = 512 the staging buffer is 1.5 MiB.
+Split X divides each row across two views. The general maximum case
+was 2.9% slower at W = 128 and 2.5% faster at W = 512. Treat small
+differences as host-specific. The timings exclude language bindings,
+allocation of source and output, I/O, scheduling and output checks.
+
+[Driver](layout/owners.rs) and [paired runner](layout/owners.py). Rust 1.100.1, macOS
+arm64, default target, optimization level 3. Each timed sweep includes
+window validation and destination construction. Input views are prepared
+once. Every result is checked against a scalar inclusive comparison at
+32768 or a direct clipped 3³ maximum. The workspace allocation test
+separately checks both extrema and threshold.
+
+Run from the root with a local copy of the baseline revision.
+
+```sh
+work=$(mktemp -d)
+git archive d5d67cd crates/chunkprocessing/src | tar -xf - -C "$work"
+for build in base candidate; do
+    src=crates/chunkprocessing/src/lib.rs
+    if [ "$build" = base ]; then src="$work/$src"; fi
+    rustc --edition=2021 -C opt-level=3 --crate-name chunkprocessing --crate-type rlib \
+        "$src" -o "$work/lib$build.rlib"
+    rustc --edition=2021 -C opt-level=3 --extern chunkprocessing="$work/lib$build.rlib" \
+        benchmarks/layout/owners.rs -o "$work/driver-$build"
+done
+python3 -B benchmarks/layout/owners.py "$work/driver-base" "$work/driver-candidate" > "$work/owners.csv"
+```
+
+For the current library alone, run
+`cargo run --manifest-path benchmarks/Cargo.toml --release --locked --bin cp-owners`.

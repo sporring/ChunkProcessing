@@ -234,15 +234,12 @@ impl Gaussian {
         let n = self.workspace_len(src.shape())?;
         let work = work.get_mut(..n).ok_or(ImageError::Workspace)?;
         if self.is_identity() {
-            for p in output.rows() {
-                src.visit_shifted(p, 0, dst.row_mut(p), |s, d| d.copy_from_slice(s));
-            }
-            return Ok(());
+            return src.map_runs(dst, |s, d| d.copy_from_slice(s));
         }
         if n == 0 {
             let axis = self.weights.iter().position(|k| !k.is_empty()).unwrap();
-            for p in output.rows() {
-                self.source_row(src, axis, p, dst.row_mut(p));
+            for z in output.start[0]..output.end[0] {
+                self.source_plane(&src, axis, z, &mut dst);
             }
             return Ok(());
         }
@@ -266,15 +263,15 @@ impl Gaussian {
                 }
             }
         };
-        let first_plane = |z, plane: &mut [T]| {
-            for (y, row) in plane.chunks_exact_mut(width).enumerate() {
-                self.source_row(src, first, [z, y as u64, 0], row);
-            }
+        let first_plane = |z, plane: &mut [T]| -> Result<()> {
+            let mut view = ImageViewMut::new(plane, [1, h, w])?.at([z, 0, 0])?;
+            self.source_plane(&src, first, z, &mut view);
+            Ok(())
         };
         if self.mode == GaussianMode::ZyxReflect {
             let (tmp, buffer) = work.split_at_mut(area);
             for z in output.start[0]..output.end[0] {
-                first_plane(z, tmp);
+                first_plane(z, tmp)?;
                 let mut last = &tmp[..];
                 if !kz.is_empty() && !ky.is_empty() {
                     for y in 0..h {
@@ -307,7 +304,7 @@ impl Gaussian {
         let slot = |z: u64| (z % slots) as usize * area;
         for z in output.start[0]..output.end[0] {
             if kz.is_empty() {
-                first_plane(z, tmp);
+                first_plane(z, tmp)?;
                 for y in 0..h {
                     y_pass(tmp, y, dst.row_mut([z, y, 0]));
                 }
@@ -317,12 +314,12 @@ impl Gaussian {
                 let base = slot(next);
                 let plane = &mut buffer[base..base + area];
                 if xy {
-                    first_plane(next, tmp);
+                    first_plane(next, tmp)?;
                     for (y, row) in plane.chunks_exact_mut(width).enumerate() {
                         y_pass(tmp, y as u64, row);
                     }
                 } else {
-                    first_plane(next, plane);
+                    first_plane(next, plane)?;
                 }
                 next += 1;
             }
@@ -335,9 +332,58 @@ impl Gaussian {
         Ok(())
     }
 
+    // CPU tuning (docs/CPU.md): retain only references to complete XY owners
+    // for the first pass. Handle pitched rows without packing a plane.
+    fn source_plane<T: Pixel>(
+        &self,
+        src: &Window<T, 3>,
+        axis: usize,
+        z: u64,
+        dst: &mut ImageViewMut<T, 3>,
+    ) {
+        const INLINE_PLANES: usize = 9;
+        let shape = src.shape().extents();
+        let k = &self.weights[axis];
+        let r = if axis == 0 { (k.len() / 2) as u64 } else { 0 };
+        let start = z.saturating_sub(r);
+        let end = (z + 1).saturating_add(r).min(shape[0]);
+        let first = src.view_at([start, 0, 0]);
+        // A slab or a regular grid has the same transverse cuts at every Z.
+        if first.region().end()[1..] != shape[1..] || end - start > INLINE_PLANES as u64 {
+            for y in 0..shape[1] {
+                let p = [z, y, 0];
+                self.source_row(src, axis, p, dst.row_mut(p));
+            }
+            return;
+        }
+        let mut owners = [first; INLINE_PLANES];
+        for (slot, i) in owners[1..].iter_mut().zip(start + 1..end) {
+            *slot = src.view_at([i, 0, 0]);
+        }
+        for y in 0..shape[1] {
+            let out = dst.row_mut([z, y, 0]);
+            let row = |i| {
+                if axis == 0 {
+                    owners[(i - start) as usize].row([i, y, 0])
+                } else {
+                    first.row([z, i, 0])
+                }
+            };
+            let center = if axis == 0 { z } else { y };
+            match (self.mode, axis) {
+                (GaussianMode::XyzZero, 2) => zero_x(k, row(y), out),
+                (GaussianMode::ZyxReflect, 2) => reflect_x(k, row(y), out),
+                (GaussianMode::XyzZero, _) => zero_columns(k, center, shape[axis], out, row),
+                (GaussianMode::ZyxReflect, _) => {
+                    reflect_columns(k, center, shape[axis], out, |i, x| &row(i)[x..])
+                }
+            }
+        }
+    }
+
     // Read the first active axis from the original owners, including when
     // a skipped pass would previously have produced a contiguous XY plane.
-    fn source_row<T: Pixel>(&self, src: Window<T, 3>, axis: usize, p: [u64; 3], row: &mut [T]) {
+    fn source_row<T: Pixel>(&self, src: &Window<T, 3>, axis: usize, p: [u64; 3], row: &mut [T]) {
         let k = &self.weights[axis];
         let len = src.shape().extents()[axis];
         match (self.mode, axis) {
@@ -411,6 +457,17 @@ fn zero_row<T: Pixel>(k: &[f64], out: &mut [T], mut add: impl FnMut(i128, f32, u
             *v = T::nearest(f64::from(a))
         }
     }
+}
+
+fn zero_x<T: Pixel>(k: &[f64], input: &[T], out: &mut [T]) {
+    zero_row(k, out, |delta, w, x, acc| {
+        let first = x as i128 + delta;
+        let skip = (-first).max(0) as usize;
+        let start = first.max(0) as usize;
+        if skip < acc.len() && start < input.len() {
+            add_scaled(w)(&input[start..], &mut acc[skip..]);
+        }
+    });
 }
 
 fn zero_columns<'a, T: Pixel + 'a>(

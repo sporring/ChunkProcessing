@@ -34,6 +34,15 @@ impl<const D: usize> Layout<D> {
         })
     }
 
+    // A validated subregion is packed if its first and last elements
+    // span exactly its sample count. Strides are positive and disjoint.
+    fn packed_range(self, region: Region<D>) -> Option<std::ops::Range<usize>> {
+        debug_assert_eq!(self.region.intersection(region), Some(region));
+        let start = self.range(region.start).start;
+        let end = self.range(region.end.map(|n| n - 1)).start + 1;
+        (end - start == region.shape().elements().ok()?).then_some(start..end)
+    }
+
     // Only called with a point inside the validated region.
     fn range(self, point: [u64; D]) -> std::ops::Range<usize> {
         let offset: usize = (0..D)
@@ -86,12 +95,18 @@ macro_rules! constructors {
 }
 impl<'a, T, const D: usize> ImageView<'a, T, D> {
     constructors!(&'a [T]);
+    pub(crate) fn packed(&self, region: Region<D>) -> Option<&'a [T]> {
+        Some(&self.data[self.layout.packed_range(region)?])
+    }
     pub(crate) fn row(&self, p: [u64; D]) -> &'a [T] {
         &self.data[self.layout.range(p)]
     }
 }
 impl<'a, T, const D: usize> ImageViewMut<'a, T, D> {
     constructors!(&'a mut [T]);
+    pub(crate) fn packed_mut(&mut self, region: Region<D>) -> Option<&mut [T]> {
+        Some(&mut self.data[self.layout.packed_range(region)?])
+    }
     pub(crate) fn row_mut(&mut self, p: [u64; D]) -> &mut [T] {
         &mut self.data[self.layout.range(p)]
     }

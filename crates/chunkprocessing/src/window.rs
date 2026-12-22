@@ -8,6 +8,8 @@ enum Storage<'a, T, const D: usize> {
     Dense(ImageView<'a, T, D>),
     Slabs {
         axis: usize,
+        // Zero marks unequal slab lengths. Valid slabs are nonempty.
+        step: u64,
         views: &'a [ImageView<'a, T, D>],
     },
     Grid {
@@ -63,6 +65,7 @@ impl<'a, T: Copy, const D: usize> Window<'a, T, D> {
             return Self::dense(domain, first);
         }
         let mut coverage = first.region();
+        let mut step = coverage.end[axis] - coverage.start[axis];
         for v in &views[1..] {
             let r = v.region();
             for i in 0..D {
@@ -74,6 +77,9 @@ impl<'a, T: Copy, const D: usize> Window<'a, T, D> {
                     return Err(ImageError::Window);
                 }
             }
+            if r.end[axis] - r.start[axis] != step {
+                step = 0;
+            }
             coverage.end[axis] = r.end[axis];
         }
         if (0..D).any(|i| coverage.end[i] > domain.extents()[i]) {
@@ -82,7 +88,7 @@ impl<'a, T: Copy, const D: usize> Window<'a, T, D> {
         Ok(Self {
             domain,
             coverage,
-            storage: Storage::Slabs { axis, views },
+            storage: Storage::Slabs { axis, step, views },
         })
     }
 
@@ -158,8 +164,14 @@ impl<'a, T: Copy, const D: usize> Window<'a, T, D> {
     pub(crate) fn view_at(&self, p: [u64; D]) -> &ImageView<'a, T, D> {
         match &self.storage {
             Storage::Dense(view) => view,
-            Storage::Slabs { axis, views } => {
-                let idx = views.partition_point(|v| v.region().end[*axis] <= p[*axis]);
+            Storage::Slabs { axis, step, views } => {
+                // CPU tuning: equal slabs permit direct indexing, including
+                // for a local list whose first coordinate is nonzero.
+                let idx = if *step == 0 {
+                    views.partition_point(|v| v.region().end[*axis] <= p[*axis])
+                } else {
+                    ((p[*axis] - self.coverage.start[*axis]) / step) as usize
+                };
                 &views[idx]
             }
             Storage::Grid {
@@ -173,6 +185,56 @@ impl<'a, T: Copy, const D: usize> Window<'a, T, D> {
                 }
                 &views[slot]
             }
+        }
+    }
+
+    /// Map equal-length runs at matching global coordinates. Validate
+    /// the complete input before the first destination write.
+    pub(crate) fn map_runs<U>(
+        &self,
+        mut dst: crate::ImageViewMut<U, D>,
+        mut apply: impl FnMut(&[T], &mut [U]),
+    ) -> Result<()> {
+        let region = dst.region();
+        self.require(region, [0; D])?;
+        // CPU tuning (docs/CPU.md): traverse each owner once. A packed intersection is
+        // one run, even if it covers several planes.
+        let mut visit = |v: &ImageView<T, D>, part: Region<D>| {
+            if let (Some(input), Some(out)) = (v.packed(part), dst.packed_mut(part)) {
+                apply(input, out);
+                return;
+            }
+            let width = (part.end[D - 1] - part.start[D - 1]) as usize;
+            for p in part.rows() {
+                apply(&v.row(p)[..width], &mut dst.row_mut(p)[..width]);
+            }
+        };
+        match &self.storage {
+            Storage::Dense(view) => visit(view, region),
+            Storage::Slabs { axis, views, .. } => {
+                let first = views.partition_point(|v| v.region().end[*axis] <= region.start[*axis]);
+                for v in &views[first..] {
+                    let Some(part) = region.intersection(v.region()) else {
+                        break;
+                    };
+                    visit(v, part);
+                }
+            }
+            Storage::Grid { .. } => {
+                for p in region.rows() {
+                    self.visit_shifted(p, 0, dst.row_mut(p), &mut apply);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Every reachable X row lies in one owner, possibly at a nonzero origin.
+    pub(crate) fn whole_rows(&self) -> bool {
+        match &self.storage {
+            Storage::Dense(_) => true,
+            Storage::Slabs { axis, .. } => *axis != D - 1,
+            Storage::Grid { counts, .. } => counts[D - 1] == 1,
         }
     }
 
@@ -249,13 +311,6 @@ pub fn extrema_output_into<
     axes: [bool; D],
     mut dst: crate::ImageViewMut<U, D>,
 ) -> Result<()> {
-    let combine = |a: T, b: T| {
-        if MIN {
-            a.lower(b)
-        } else {
-            a.higher(b)
-        }
-    };
     let radius = axes.map(u64::from);
     let region = dst.region();
     src.require(region, radius)?;
@@ -265,6 +320,66 @@ pub fn extrema_output_into<
     let full_rows = region.start[x] == 0
         && region.end[x] == shape[x]
         && src.view_at(region.start).region().end[x] == shape[x];
+    // CPU tuning (docs/CPU.md): a leading-axis slab owns every transverse row at a
+    // given coordinate. Resolve its radius-one support once per plane.
+    match &src.storage {
+        Storage::Slabs { axis: 0, views, .. } if D >= 3 && full_rows => {
+            let mut index = views.partition_point(|v| v.region().end[0] <= region.start[0]);
+            for z in region.start[0]..region.end[0] {
+                // Consecutive planes can cross at most one owner boundary.
+                if z == views[index].region().end[0] {
+                    index += 1;
+                }
+                let center = &views[index];
+                let mut owners = [center; 3];
+                // Coverage was checked above, so any required adjacent
+                // owner exists. Other neighbors stay in the center slab.
+                if axes[0] && z > 0 && z == center.region().start[0] {
+                    owners[0] = &views[index - 1];
+                }
+                if axes[0] && z + 1 < shape[0] && z + 1 == center.region().end[0] {
+                    owners[2] = &views[index + 1];
+                }
+                let mut plane = region;
+                plane.start[0] = z;
+                plane.end[0] = z + 1;
+                extrema_rows::<D, MIN, _, _>(&src, plane, axes, &mut dst, true, |q| {
+                    owners[(q[0] + 1 - z) as usize].row(q)
+                });
+            }
+        }
+        Storage::Dense(view) if full_rows => {
+            extrema_rows::<D, MIN, _, _>(&src, region, axes, &mut dst, true, |q| view.row(q))
+        }
+        _ => extrema_rows::<D, MIN, _, _>(&src, region, axes, &mut dst, full_rows, |q| src.span(q)),
+    }
+    Ok(())
+}
+
+fn extrema_rows<
+    'a,
+    const D: usize,
+    const MIN: bool,
+    T: crate::OrderedSample + 'a,
+    U: crate::RankStorage<T>,
+>(
+    src: &Window<'a, T, D>,
+    region: Region<D>,
+    axes: [bool; D],
+    dst: &mut crate::ImageViewMut<U, D>,
+    full_rows: bool,
+    row: impl Fn([u64; D]) -> &'a [T],
+) {
+    let shape = src.shape().extents();
+    let radius = axes.map(u64::from);
+    let x = D - 1;
+    let combine = |a: T, b: T| {
+        if MIN {
+            a.lower(b)
+        } else {
+            a.higher(b)
+        }
+    };
     for p in region.rows() {
         let out = dst.row_mut(p);
         let identity = if MIN { T::GREATEST } else { T::LEAST };
@@ -286,7 +401,7 @@ pub fn extrema_output_into<
             // reduction. Compare with one row per iteration on each target.
             // Combine three neighbors per destination load/store. Repeating
             // the last available row in a short group preserves the maximum.
-            let mut lines = rows.rows().map(|q| src.span(q));
+            let mut lines = rows.rows().map(&row);
             while let Some(a) = lines.next() {
                 let b = lines.next().unwrap_or(a);
                 let c = lines.next().unwrap_or(b);
@@ -330,7 +445,6 @@ pub fn extrema_output_into<
             }
         }
     }
-    Ok(())
 }
 
 /// Compare only the requested output region and write byte 0 or 1 for each sample.
@@ -338,13 +452,9 @@ pub fn threshold_window_into<const D: usize, T: Copy + PartialOrd>(
     src: Window<T, D>,
     level: T,
     comparison: crate::Comparison,
-    mut dst: crate::ImageViewMut<u8, D>,
+    dst: crate::ImageViewMut<u8, D>,
 ) -> Result<()> {
-    src.require(dst.region(), [0; D])?;
-    for p in dst.region().rows() {
-        src.visit_shifted(p, 0, dst.row_mut(p), |s, d| {
-            crate::threshold_into(s, level, comparison, d).expect("equal row lengths");
-        });
-    }
-    Ok(())
+    src.map_runs(dst, |s, d| {
+        crate::threshold_into(s, level, comparison, d).expect("equal run lengths");
+    })
 }

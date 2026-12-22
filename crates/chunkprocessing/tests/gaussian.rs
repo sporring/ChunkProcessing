@@ -321,3 +321,118 @@ fn reflected_radius_zero_starts_with_positive_zero_on_all_axes() {
         assert_eq!(out[0].to_bits(), 0);
     }
 }
+
+#[test]
+fn pitched_z_owners_and_split_rows_agree_on_all_first_passes() {
+    let dims = [5, 3, 67];
+    let data: Vec<_> = (0..5 * 3 * 67)
+        .map(|i| (i * 97 % 109) as f32 - 36.5)
+        .collect();
+    let dense = Window::whole(&data, dims).unwrap();
+    let pages: Vec<_> = data
+        .as_chunks::<201>()
+        .0
+        .iter()
+        .map(|plane| {
+            let mut p = vec![f32::NAN; 210];
+            for (src, dst) in plane
+                .as_chunks::<67>()
+                .0
+                .iter()
+                .zip(p.as_chunks_mut::<70>().0)
+            {
+                dst[..67].copy_from_slice(src);
+            }
+            p
+        })
+        .collect();
+    let views: Vec<_> = pages
+        .iter()
+        .enumerate()
+        .map(|(z, p)| {
+            ImageView::strided(p, [1, 3, 67], [210, 70, 1])
+                .unwrap()
+                .at([z as u64, 0, 0])
+                .unwrap()
+        })
+        .collect();
+    let planes = Window::slabs(dense.shape(), 0, &views).unwrap();
+    let parts = [0, 29].map(|x| {
+        ImageView::strided(
+            &data[x..],
+            [5, 3, if x == 0 { 29 } else { 38 }],
+            [201, 67, 1],
+        )
+        .unwrap()
+        .at([0, 0, x as u64])
+        .unwrap()
+    });
+    let split = Window::slabs(dense.shape(), 2, &parts).unwrap();
+    for mode in [XyzZero, ZyxReflect] {
+        for mask in 0..8 {
+            let sigma = std::array::from_fn(|i| if mask & (1 << i) == 0 { 0. } else { 1.2 });
+            let plan = Gaussian::new(sigma, Some([6, 2, 4]), mode).unwrap();
+            let run = |s| {
+                let mut out = vec![-999.; 210 * 3];
+                let dst = ImageViewMut::strided(&mut out, [3, 3, 67], [210, 70, 1])
+                    .unwrap()
+                    .at([1, 0, 0])
+                    .unwrap();
+                let mut work = vec![0.; plan.workspace_len(dense.shape()).unwrap()];
+                plan.apply_into(s, dst, &mut work).unwrap();
+                assert!(out
+                    .as_chunks::<70>()
+                    .0
+                    .iter()
+                    .all(|row| row[67..] == [-999.; 3]));
+                out
+            };
+            let expected = run(split);
+            assert_eq!(run(planes), expected);
+            assert_eq!(run(dense), expected);
+        }
+    }
+}
+
+#[test]
+fn wide_z_support_handles_missing_coverage_and_partial_output() {
+    let shape = Shape::new([13, 1, 1]).unwrap();
+    let data: Vec<_> = (0..13).map(|i| (i * i) as f32).collect();
+    let views: Vec<_> = data
+        .iter()
+        .enumerate()
+        .map(|(i, p)| {
+            ImageView::new(std::slice::from_ref(p), [1; 3])
+                .unwrap()
+                .at([i as u64, 0, 0])
+                .unwrap()
+        })
+        .collect();
+    let full = Window::slabs(shape, 0, &views).unwrap();
+    let missing = Window::slabs(shape, 0, &views[..11]).unwrap();
+    for mode in [XyzZero, ZyxReflect] {
+        let g = Gaussian::new([2., 0., 0.], Some([5, 0, 0]), mode).unwrap();
+        let mut out = [-1.; 13];
+        g.apply_into(
+            full,
+            ImageViewMut::new(&mut out, [13, 1, 1]).unwrap(),
+            &mut [],
+        )
+        .unwrap();
+        let mut part = [-1.; 7];
+        let run = |s, v: &mut [f32]| {
+            g.apply_into(
+                s,
+                ImageViewMut::new(v, [7, 1, 1])
+                    .unwrap()
+                    .at([1, 0, 0])
+                    .unwrap(),
+                &mut [],
+            )
+        };
+        assert_eq!(run(missing, &mut part), Err(ImageError::Coverage));
+        assert_eq!(part, [-1.; 7]);
+        run(full, &mut part).unwrap();
+        assert_eq!(part, out[1..8]);
+    }
+}

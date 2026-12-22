@@ -1,5 +1,7 @@
 # CPU and streaming benchmarks
 
+[Owner lookup](WINDOWS.md#threshold-and-maximum-owner-lookup) compares fixed addresses, independent slabs, clipped halos, packing and X splits for threshold and maximum.
+
 [HDF5 region I/O](hdf5/README.md) compares h5py with the Rust adapter.
 [TIFF Deflate backends](tiff/DEFLATE.md) compare throughput,
 compressed size and live codec storage.
@@ -88,6 +90,11 @@ python -B benchmarks/threshold.py "$out/baseline.dylib" "$out/candidate.dylib" >
 The [M1 measurements](BATCH.md) compare UInt16 convolution with the actual StackProcessing C++ kernel and record the historical savings from batching maximum. Current Python benchmarks use whole volumes. The same report covers bounded source and sink checks including cancellation.
 
 ## Borrowed windows
+
+The [layout experiments](layout/README.md) compare dense volumes, borrowed
+slices, clipped lists and packing. They include fixed-address controls for
+descriptor overhead, live-memory measurements and a cross-language median
+comparison. Regenerate the summaries directly from the archived CSVs.
 
 The [maximum and convolution SIMD study](FILTER_SIMD.md) compares revised loops with the previous Rust implementation and isolates the effect of grouping rows. Its speedups are specific to the measured Apple M1 host.
 

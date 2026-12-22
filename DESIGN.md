@@ -209,7 +209,7 @@ Check products, offsets, address ranges, alignment, overlap, lifetime and write 
 
 #### One operation on a chunk or a list
 
-The [implemented Rust interface](spec/windows.md) stores global extent in the input window and the requested output box in the destination view. A single kernel call covers all three storage arrangements below. The CPU implementation resolves owners by row span, with a [shared plane loop](benchmarks/WINDOWS.md) for eligible convolution calls.
+The [implemented Rust interface](spec/windows.md) stores global extent in the input window and the requested output box in the destination view. A single kernel call covers all three storage arrangements below. Resolve ownership at the coarsest granularity permitted by the sampling rule. Borrow an intersected run for pointwise work, up to four input rows for trilinear resize and a bounded set of plane references for local stencils. Check cached references whenever a mapping can cross an owner boundary within a row. A reference never extends the lifetime of a host rental. See the [layout comparisons](benchmarks/layout/README.md#traversal-across-operations) and [shared convolution plane loop](benchmarks/WINDOWS.md).
 
 **Proposed core contract.** A neighborhood operation takes a borrowed input window, the global image extent, the requested output box and a disjoint destination. The host chooses which owners to retain. The image core resolves reads across entries. No caller needs to construct a larger image to use the operation.
 

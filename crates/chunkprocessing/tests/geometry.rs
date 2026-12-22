@@ -196,3 +196,218 @@ fn resize_repeats_singleton_axes_even_for_positioned_outputs() {
         assert_eq!(out, [7.; 9]);
     }
 }
+
+#[test]
+fn resize_uses_global_coordinates_across_pitched_partial_rows() {
+    // f(z,y,x) = 100z + 10y + x on a local part of the domain.
+    let shape = Shape::new([6, 5, 8]).unwrap();
+    let target = Shape::new([11, 9, 15]).unwrap();
+    let slabs = [1, 2].map(|d| {
+        let start = if d == 1 { 2 } else { 3 };
+        let mut a = vec![f64::NAN; d * 24];
+        for z in 0..d {
+            for y in 0..3 {
+                for x in 0..4 {
+                    a[z * 24 + y * 7 + x] = (100 * (z + start) + 10 * (y + 1) + x + 3) as f64;
+                }
+            }
+        }
+        a
+    });
+    let views = [0, 1].map(|i| {
+        ImageView::strided(&slabs[i], [1 + i as u64, 3, 4], [24, 7, 1])
+            .unwrap()
+            .at([2 + i as u64, 1, 3])
+            .unwrap()
+    });
+    let src = Window::slabs(shape, 0, &views).unwrap();
+    for mode in [Interpolation::Nearest, Interpolation::Linear] {
+        let mut out = [-1.; 80];
+        let dst = ImageViewMut::strided(&mut out, [4, 3, 5], [20, 6, 1])
+            .unwrap()
+            .at([5, 4, 8])
+            .unwrap();
+        resize_into(src, target, mode, dst).unwrap();
+        let mut expected = [-1.; 80];
+        let f = |i: usize| {
+            if mode == Interpolation::Nearest {
+                (i as f64 / 2.).round()
+            } else {
+                i as f64 / 2.
+            }
+        };
+        for z in 0..4 {
+            for y in 0..3 {
+                for x in 0..5 {
+                    expected[z * 20 + y * 6 + x] = 100. * f(z + 5) + 10. * f(y + 4) + f(x + 8);
+                }
+            }
+        }
+        assert_eq!(out, expected);
+        let dst = ImageViewMut::new(&mut out, [4, 3, 6])
+            .unwrap()
+            .at([5, 4, 8])
+            .unwrap();
+        assert_eq!(
+            resize_into(src, target, mode, dst),
+            Err(ImageError::Coverage)
+        );
+        assert_eq!(out, expected);
+    }
+}
+
+#[test]
+fn resize_retains_exact_samples_and_matches_fragmented_rows() {
+    let a = [f32::from_bits(0xffc01234), -0., f32::INFINITY, 3., 4., 5.];
+    let src = Window::whole(&a, [1, 2, 3]).unwrap();
+    let mut out = [1.; 6];
+    resize_into(
+        src,
+        src.shape(),
+        Interpolation::Linear,
+        ImageViewMut::new(&mut out, [1, 2, 3]).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(out.map(f32::to_bits), a.map(f32::to_bits));
+
+    let a: Vec<_> = (0..60).map(|i| ((i * 71) % 113) as f64 / 17.).collect();
+    let src = Window::whole(&a, [3, 4, 5]).unwrap();
+    let parts = [0, 2].map(|x| {
+        ImageView::strided(&a[x..], [3, 4, if x == 0 { 2 } else { 3 }], [20, 5, 1])
+            .unwrap()
+            .at([0, 0, x as u64])
+            .unwrap()
+    });
+    let split = Window::slabs(src.shape(), 2, &parts).unwrap();
+    for dims in [[8, 7, 14], [1, 8, 2], [5, 1, 9]] {
+        let shape = Shape::new(dims).unwrap();
+        for mode in [Interpolation::Nearest, Interpolation::Linear] {
+            let run = |s| {
+                let mut out = vec![0.; shape.elements().unwrap()];
+                resize_into(s, shape, mode, ImageViewMut::new(&mut out, dims).unwrap()).unwrap();
+                out
+            };
+            assert_eq!(run(src), run(split));
+        }
+    }
+}
+
+#[test]
+fn offset_crop_crosses_x_seam_without_copying_padding() {
+    let a = [1, 2, 3, 99, 4, 5, 6];
+    let b = [7, 8, 99, 9, 10];
+    let parts = [
+        ImageView::strided(&a, [1, 2, 3], [8, 4, 1])
+            .unwrap()
+            .at([6, 5, 4])
+            .unwrap(),
+        ImageView::strided(&b, [1, 2, 2], [6, 3, 1])
+            .unwrap()
+            .at([6, 5, 7])
+            .unwrap(),
+    ];
+    let src = Window::slabs(Shape::new([9, 9, 9]).unwrap(), 2, &parts).unwrap();
+    let mut out = [-1; 10];
+    let dst = ImageViewMut::strided(&mut out, [1, 2, 3], [9, 5, 1])
+        .unwrap()
+        .at([1, 2, 3])
+        .unwrap();
+    crop_into(src, [5, 3, 2], dst).unwrap();
+    assert_eq!(out, [2, 3, 7, -1, -1, 5, 6, 9, -1, -1]);
+}
+
+#[test]
+fn affine_shear_changes_planes_across_one_output_row() {
+    let a: Vec<_> = (0..6 * 3 * 9)
+        .map(|i| (100 * (i / 27) + 10 * (i / 9 % 3) + i % 9) as f32)
+        .collect();
+    let dense = Window::whole(&a, [6, 3, 9]).unwrap();
+    let views = [(0, 2), (2, 1), (3, 3)].map(|(z, d)| {
+        ImageView::new(&a[z * 27..], [d, 3, 9])
+            .unwrap()
+            .at([z as u64, 0, 0])
+            .unwrap()
+    });
+    let uneven = Window::slabs(dense.shape(), 0, &views).unwrap();
+    let halves = [0, 5].map(|x| {
+        ImageView::strided(&a[x..], [6, 3, if x == 0 { 5 } else { 4 }], [27, 9, 1])
+            .unwrap()
+            .at([0, 0, x as u64])
+            .unwrap()
+    });
+    let split = Window::slabs(dense.shape(), 2, &halves).unwrap();
+    // Source Z falls from 4.25 to 0.75. Both owner slots must change.
+    let map = [[1., 0., 0., 0.5], [0., 1., 0., 0.25], [-0.5, 0., 1., 4.25]];
+    for src in [dense, uneven, split] {
+        let mut out = [-9.; 9];
+        affine_into(
+            src,
+            map,
+            -1.,
+            ImageViewMut::new(&mut out, [1, 1, 9]).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(out, [428., 379., 330., 281., 232., 183., 134., 85., -1.]);
+    }
+    let missing = Window::slabs(dense.shape(), 0, &views[1..]).unwrap();
+    let mut out = [-9.; 9];
+    assert_eq!(
+        affine_into(
+            missing,
+            map,
+            -1.,
+            ImageViewMut::new(&mut out, [1, 1, 9]).unwrap()
+        ),
+        Err(ImageError::Coverage)
+    );
+    assert_eq!(out, [-9.; 9]);
+}
+
+#[test]
+fn trilinear_samples_cross_xyz_grid_corners() {
+    // Each tile owns its own storage. A half-sample offset alternates
+    // between an interior pair and the next tile along each axis.
+    let shape = Shape::new([6; 3]).unwrap();
+    let value = |z, y, x| (100 * z + 10 * y + x) as f32;
+    let tiles: Vec<_> = (0..27)
+        .map(|i| {
+            std::array::from_fn::<_, 8, _>(|j| {
+                value(
+                    2 * (i / 9) + j / 4,
+                    2 * (i / 3 % 3) + j / 2 % 2,
+                    2 * (i % 3) + j % 2,
+                )
+            })
+        })
+        .collect();
+    let parts: Vec<_> = tiles
+        .iter()
+        .enumerate()
+        .map(|(i, a)| {
+            let i = i as u64;
+            ImageView::new(a, [2; 3])
+                .unwrap()
+                .at([2 * (i / 9), 2 * (i / 3 % 3), 2 * (i % 3)])
+                .unwrap()
+        })
+        .collect();
+    let src = Window::grid(shape, [2; 3], &parts).unwrap();
+    let map = [[1., 0., 0., 0.5], [0., 1., 0., 0.5], [0., 0., 1., 0.5]];
+    let mut out = [-1.; 125];
+    affine_into(src, map, -1., ImageViewMut::new(&mut out, [5; 3]).unwrap()).unwrap();
+    for (i, &v) in out.iter().enumerate() {
+        assert_eq!(v, value(i / 25, i / 5 % 5, i % 5) + 55.5);
+    }
+    let mut resized = [-1.; 1331];
+    let dims = [11; 3];
+    resize_into(
+        src,
+        Shape::new(dims).unwrap(),
+        Interpolation::Linear,
+        ImageViewMut::new(&mut resized, dims).unwrap(),
+    )
+    .unwrap();
+    for (i, &v) in resized.iter().enumerate() {
+        assert_eq!(v, 0.5 * value(i / 121, i / 11 % 11, i % 11));
+    }
+}

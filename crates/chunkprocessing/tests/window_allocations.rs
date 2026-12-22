@@ -52,6 +52,38 @@ fn no_heap_in_constructor_or_kernel_loops() {
             .at([i as u64, 0, 0])
             .unwrap()
     });
+    let slabs = Window::slabs(Shape::new(s).unwrap(), 0, &parts).unwrap();
+    maximum_into(slabs, [true; 3], ImageViewMut::new(&mut dst, s).unwrap()).unwrap();
+    minimum_into(slabs, [true; 3], ImageViewMut::new(&mut dst, s).unwrap()).unwrap();
+    threshold_window_into(
+        slabs,
+        2,
+        Comparison::GreaterOrEqual,
+        ImageViewMut::new(&mut mask, s).unwrap(),
+    )
+    .unwrap();
+    geometry::crop_into(slabs, [0; 3], ImageViewMut::new(&mut dst, s).unwrap()).unwrap();
+    for mode in [
+        geometry::Interpolation::Nearest,
+        geometry::Interpolation::Linear,
+    ] {
+        geometry::resize_into(
+            slabs,
+            Shape::new([4, 3, 5]).unwrap(),
+            mode,
+            ImageViewMut::new(&mut dst, s).unwrap(),
+        )
+        .unwrap();
+    }
+    plan.apply_u16(slabs, ImageViewMut::new(&mut dst, s).unwrap(), &mut work)
+        .unwrap();
+    geometry::affine_into(
+        Window::whole(&[1f32; 24], s).unwrap(),
+        [[1., 0., 0., 0.5], [0., 1., 0., 0.25], [0., 0., 1., 0.5]],
+        0.,
+        ImageViewMut::new(&mut filtered, s).unwrap(),
+    )
+    .unwrap();
     let grid = Window::grid(Shape::new(s).unwrap(), [1, 2, 4], &parts).unwrap();
     maximum_into(grid, [true; 3], ImageViewMut::new(&mut dst, s).unwrap()).unwrap();
     threshold_window_into(
