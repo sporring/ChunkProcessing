@@ -143,3 +143,76 @@ fn large_file_finalization() {
     }
     std::fs::remove_dir(root).unwrap();
 }
+
+#[test]
+fn direct_is_visible_exclusive_and_matches_staged() {
+    let dir = path("direct");
+    std::fs::create_dir(&dir).unwrap();
+    let p = dir.join("direct.tif");
+    let staged = dir.join("staged.tif");
+    let (layout, src) = image();
+    for (variant, compression) in [(0, 1), (2, 8), (1, 5)] {
+        let options = Options {
+            variant,
+            compression,
+            rows: 2,
+            ..Options::default()
+        };
+        let mut direct = Writer::create_direct(&p, options).unwrap();
+        assert!(p.is_file());
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+        assert!(matches!(
+            Writer::create_direct(&p, options),
+            Err(Error(5, _))
+        ));
+        let mut buffered = Writer::create(&staged, options).unwrap();
+        for w in [&mut direct, &mut buffered] {
+            w.write_page(layout, &src, "first").unwrap();
+            w.write_page(layout, &[0; 30], "second").unwrap();
+        }
+        assert!(!staged.exists());
+        let a = direct.finish().unwrap();
+        let b = buffered.finish().unwrap();
+        assert_eq!((a.pages, a.bytes, a.big), (2, b.bytes, b.big));
+        assert!(matches!(
+            Writer::create_direct(&p, options),
+            Err(Error(5, _))
+        ));
+        assert_eq!(std::fs::read(&p).unwrap(), std::fs::read(&staged).unwrap());
+        std::fs::remove_file(&p).unwrap();
+        std::fs::remove_file(&staged).unwrap();
+    }
+    std::fs::remove_dir(dir).unwrap();
+}
+
+#[test]
+fn direct_leaves_cleanup_to_host() {
+    let p = path("incomplete-direct");
+    let (layout, src) = image();
+    assert!(Writer::create_direct(
+        &p,
+        Options {
+            compression: 999,
+            ..Options::default()
+        }
+    )
+    .is_err());
+    assert!(!p.exists());
+    for mode in 0..4 {
+        let mut w = Writer::create_direct(&p, Options::default()).unwrap();
+        if mode != 0 {
+            w.write_page(layout, &src, "").unwrap();
+        }
+        match mode {
+            0 => assert!(w.finish().is_err()),
+            1 => w.abort().unwrap(),
+            2 => drop(w),
+            _ => {
+                assert!(w.write_page(layout, &src[..28], "").is_err());
+                assert!(w.finish().is_err());
+            }
+        }
+        assert!(p.exists());
+        std::fs::remove_file(&p).unwrap();
+    }
+}

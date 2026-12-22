@@ -46,12 +46,34 @@ pub struct Finished {
     pub big: u64,
 }
 
-struct Stage(PathBuf);
+struct Stage {
+    tmp: PathBuf,
+    target: PathBuf,
+}
 impl Stage {
+    fn create(path: &Path) -> Result<(File, Self)> {
+        let target = std::path::absolute(path)?;
+        if target.try_exists()? {
+            return Err(io::Error::from(io::ErrorKind::AlreadyExists).into());
+        }
+        static ID: AtomicU64 = AtomicU64::new(0);
+        let tmp = target.with_file_name(format!(
+            ".cp-tiff-{}-{}-{}.tmp",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos(),
+            ID.fetch_add(1, Ordering::Relaxed)
+        ));
+        let file = OpenOptions::new().write(true).create_new(true).open(&tmp)?;
+        Ok((file, Self { tmp, target }))
+    }
+
     fn remove(&mut self) -> Result<()> {
-        if !self.0.as_os_str().is_empty() {
-            fs::remove_file(&self.0)?;
-            self.0.clear();
+        if !self.tmp.as_os_str().is_empty() {
+            fs::remove_file(&self.tmp)?;
+            self.tmp.clear();
         }
         Ok(())
     }
@@ -61,22 +83,31 @@ impl Drop for Stage {
         let _ = self.remove();
     }
 }
-/// One streaming file. Drop discards unfinished output.
+/// One streaming file. Dropping a staged writer removes its temporary file.
+/// The caller owns cleanup of direct files, including on failure.
 pub struct Writer {
     inner: Option<TiffWriter<io::BufWriter<File>>>,
-    stage: Stage,
-    target: PathBuf,
+    stage: Option<Stage>,
     options: Options,
     codec: Compression,
     pages: u64,
 }
 impl Writer {
     /// Create an exclusive staged file next to the target.
-    pub fn create(path: &Path, mut options: Options) -> Result<Self> {
-        let target = std::path::absolute(path)?;
-        if target.try_exists()? {
-            return Err(io::Error::from(io::ErrorKind::AlreadyExists).into());
-        }
+    pub fn create(path: &Path, options: Options) -> Result<Self> {
+        Self::open(path, options, false)
+    }
+
+    /// Create a new file directly in a private directory owned by the caller.
+    ///
+    /// The name is visible immediately. Existing names are never replaced.
+    /// On any failure, including initialization, discard the private series.
+    /// Neither abort nor drop removes a direct file.
+    pub fn create_direct(path: &Path, options: Options) -> Result<Self> {
+        Self::open(path, options, true)
+    }
+
+    fn open(path: &Path, mut options: Options, direct: bool) -> Result<Self> {
         let variant = match options.variant {
             0 => TiffVariant::Auto,
             1 => TiffVariant::Classic,
@@ -107,18 +138,15 @@ impl Writer {
         if fields.iter().any(|&v| v != 0) && (fields.contains(&0) || r.unit > 3) {
             return Err(invalid("invalid TIFF resolution"));
         }
-        static ID: AtomicU64 = AtomicU64::new(0);
-        let tmp = target.with_file_name(format!(
-            ".cp-tiff-{}-{}-{}.tmp",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap_or_default()
-                .as_nanos(),
-            ID.fetch_add(1, Ordering::Relaxed)
-        ));
-        let file = OpenOptions::new().write(true).create_new(true).open(&tmp)?;
-        let stage = Stage(tmp);
+        let (file, stage) = if direct {
+            (
+                OpenOptions::new().write(true).create_new(true).open(path)?,
+                None,
+            )
+        } else {
+            let (file, stage) = Stage::create(path)?;
+            (file, Some(stage))
+        };
         let inner = TiffWriter::new(
             // Coalesce small IFD writes. Ordinary strips bypass this buffer.
             io::BufWriter::with_capacity(4096, file),
@@ -130,7 +158,6 @@ impl Writer {
         Ok(Self {
             inner: Some(inner),
             stage,
-            target,
             options,
             codec,
             pages: 0,
@@ -220,7 +247,7 @@ impl Writer {
         self.pages += 1;
         Ok(())
     }
-    /// Flush and install exclusively. Requires one or more successful pages.
+    /// Finalize and close. Only staged files need a separate exclusive install.
     pub fn finish(mut self) -> Result<Finished> {
         let w = self.inner.take().ok_or_else(poisoned)?;
         if self.pages == 0 {
@@ -230,18 +257,20 @@ impl Writer {
         file.flush()?;
         let bytes = file.stream_position()?;
         drop(file);
-        fs::hard_link(&self.stage.0, &self.target)?;
-        self.stage.remove()?;
+        if let Some(stage) = &mut self.stage {
+            fs::hard_link(&stage.tmp, &stage.target)?;
+            stage.remove()?;
+        }
         Ok(Finished {
             pages: self.pages,
             bytes,
             big: u64::from(self.options.variant == 2 || bytes > u32::MAX as u64),
         })
     }
-    /// Discard uncommitted output and report cleanup failures.
+    /// Close without finalizing. Only staged files are removed.
     pub fn abort(mut self) -> Result<()> {
         drop(self.inner.take());
-        self.stage.remove()
+        self.stage.as_mut().map_or(Ok(()), Stage::remove)
     }
 }
 fn poisoned() -> Error {

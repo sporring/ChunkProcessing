@@ -45,6 +45,12 @@ cover the binding. Repeat LMIP with fixed worker count and matching borders,
 including a full-range UInt16 scan. Record actual pool capacities, peak RSS
 and TIFF-to-TIFF times separately from the isolated kernel results.
 
+## TIFF directory publication
+
+For a fresh, job-owned series use the [host publication protocol](TIFF_STACKPROCESSING.md#publish-a-fresh-series-once)
+and `TiffWriter.CreateDirect` in the private directory. Keep standalone
+file staging as the default. See the [StackProcessing measurements](../benchmarks/tiff/SERIES.md).
+
 ## TIFF Deflate selection
 
 Keep the existing page and span API. For compressed reads evaluate

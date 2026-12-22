@@ -115,8 +115,28 @@ writer.Finish();
 Reuse the page buffer for subsequent pages with the same layout. Keep
 one writer open and finish after the final page. The writer stages a new
 file and needs hard-link support to install it without replacing a target.
+Finish flushes buffered writes and closes the file, creates the final link
+and removes the temporary name. It does not force a durability sync.
+This cost applies once per file. See [measurements for a directory of
+uncompressed slices](../benchmarks/tiff/RAW_COPY.md).
 A failed page invalidates the writer. Closing an unfinished writer discards
 the stage. For whole scalar stacks see the [Python helpers](../docs/TIFF_QIM3D.md).
+
+## Private series output
+
+Keep the constructor above for standalone files. For a **new private
+directory** owned by a host job, use Rust `Writer::create_direct(path, options)`,
+.NET `TiffWriter.CreateDirect(path, options)` or Python
+`TiffWriter(path, direct=True)`. Direct mode creates each new file
+exclusively without hard links. Its name is visible before finish.
+Only publish the directory after every file is complete. On failure,
+including failed creation, cancellation or abort, the host cleans up the
+whole private directory after all writers close. Neither mode replaces
+files. Pair updated bindings with the matching native library.
+
+See [directory ownership and publication](../docs/TIFF_STACKPROCESSING.md#publish-a-fresh-series-once),
+[reference F# implementation](../reference/stackprocessing/TiffSeries.fs)
+and [timings](../benchmarks/tiff/SERIES.md).
 
 ## Smoke test and independent verification
 
@@ -134,7 +154,7 @@ export CP_TIFF_NET="$assembly/ChunkProcessing.dll"
 CP_TIFF_LIBTIFF=1 CP_TIFF_EXAMPLES=../qim3d/qim3d/examples python -B tiff/tests/accept.py -v
 ```
 
-The F# script is launched by [accept.py](tests/accept.py) inside a fresh
+The F# interchange and series tests are launched by [accept.py](tests/accept.py) inside a fresh
 temporary directory. Unset `CP_TIFF_NET`, `CP_TIFF_LIBTIFF` (needs
 `tiffcp` on PATH) or `CP_TIFF_EXAMPLES` to explicitly skip that check.
 For a filesystem known to support sparse files, also run the following.
@@ -147,9 +167,9 @@ CP_TIFF_SPARSE=1 python -B tiff/tests/accept.py -v
 
 Verified on macOS arm64, Apple M1, Rust 1.100.1, Python 3.12.16,
 NumPy 2.5.5, tifffile 2026.12.12, imagecodecs 2026.11.11, LibTIFF
-4.7.2 and .NET 10. The three Rust tests include a forced Classic IFD
+4.7.2 and .NET 10. The five Rust tests include a forced Classic IFD
 overflow and auto BigTIFF with a sparse gap. Both portable and combined
-builds passed 14 Python cases including
+builds passed 15 Python cases including
 120 scalar combinations in each direction with tifffile, 12 LibTIFF
 transcodes, six real examples, managed interchange in both directions,
 cancellation, out-of-order access, guards and the sparse offset case.

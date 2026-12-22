@@ -768,10 +768,12 @@ fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
 
 ### Completion, failure and memory
 
-- **TIFF and HDF5** stage new files. Finish explicitly in Rust or .NET.
+- **TIFF and HDF5** stage new files by default. Finish explicitly in Rust or .NET.
   In Python a normal writer context exit finishes and an exception aborts.
   Closing or disposing an unfinished writer attempts to remove the stage.
-  Both require local hard-link support and refuse to replace an existing file.
+  Staged publication requires local hard-link support. All file modes refuse
+  to replace an existing file. TIFF also offers direct-exclusive output
+  for a caller-owned private directory.
 - **Zarr** replaces each key individually in an existing array. Earlier keys
   remain visible after a later failure. The host creates metadata, handles
   incomplete datasets and decides when to expose a new store.
@@ -791,15 +793,25 @@ geotiff-rust checkout. It is independent of the numerical ABI.
 | Open and inspect | Reader::open, page_count, page_info, description | TiffReader, page_count, page_info | TiffReader, PageCount, PageInfo, Description |
 | Decode one physical IFD | read_page_into | read_page_into | ReadPageInto |
 | Stream file output | Writer::create, write_page | TiffWriter, write_page | TiffWriter, WritePage |
-| Install or discard | finish, abort, Drop | finish, abort, context manager | Finish, Abort, Dispose |
+| Create directly in a private directory | `Writer::create_direct` | `TiffWriter(path, direct=True)` | `TiffWriter.CreateDirect(path, options)` |
+| Finalize or abort | finish, abort, Drop | finish, abort, context manager | Finish, Abort, Dispose |
 | Whole images or stack | Loop over borrowed pages | read_tiff, write_tiff, read_stack, write_stack | Loop over active subspans |
 
 Start with `page_info(index)` or `PageInfo(index)`. Check status zero
 before allocating and reading. The default read limits are 1 GiB per page
 and 64 MiB per stored or decoded block. Tiled reads require explicit
 opt-in and can use a second decoded page. Python's scalar helpers use YX
-or ZYX. Use explicit page calls for RGB8 or paired floats. A multi-file
-stack is published one file at a time.
+or ZYX. Use explicit page calls for RGB8 or paired floats. The default publishes one file at a time.
+
+**Direct-exclusive TIFF output** creates the requested file immediately.
+Use it only in a private work directory. On any failure, including creation
+or abort, the host owns partial files. Finish every writer, join workers
+and verify the series before publishing the directory once. See the
+[F# host example](TIFF_STACKPROCESSING.md#publish-a-fresh-series-once)
+and [measurements](../benchmarks/tiff/SERIES.md). Python `write_tiff` and
+`write_stack` also forward `direct=True`. Neither publishes a directory.
+
+
 Use explicit supported layouts and native-endian, tightly packed samples.
 [Python examples](TIFF_QIM3D.md) and [F# examples](TIFF_STACKPROCESSING.md)
 cover memory ownership and compatibility decisions.

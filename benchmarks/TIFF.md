@@ -1,5 +1,8 @@
 # TIFF and BigTIFF adapter measurements
 
+See [one directory publication per series](tiff/SERIES.md) for the direct
+writer with host-owned cleanup, and [uncompressed StackProcessing copies](tiff/RAW_COPY.md) for per-file
+costs of strip writes, TIFF finalization and publishing the completed file.
 See [the updated portable and libdeflate comparison](tiff/DEFLATE.md)
 for the current page-local encoder, memory costs and backend selection.
 The following results describe the original fork revision.

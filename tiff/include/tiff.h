@@ -32,6 +32,9 @@ int cp_tiff_v1_description(void*,uint64_t,uint8_t*,size_t);
 int cp_tiff_v1_read(void*,uint64_t,cp_tiff_layout,uint8_t*,size_t);
 int cp_tiff_v1_close(void*);
 int cp_tiff_v1_create(const char*,cp_tiff_options,void**);
+/* Exclusive, immediately visible file in a private directory.
+   Caller cleans up partial files, even after abort or failure. */
+int cp_tiff_v1_create_direct(const char*,cp_tiff_options,void**);
 int cp_tiff_v1_write(void*,cp_tiff_layout,const uint8_t*,size_t,const uint8_t *description,size_t);
 int cp_tiff_v1_finish(void*,cp_tiff_finished*);
 int cp_tiff_v1_abort(void*);

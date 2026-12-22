@@ -97,6 +97,7 @@ def _library():
         "description": [_P, _Q, _P, _N],
         "read": [_P, _Q, Layout, _P, _N],
         "create": [c.c_char_p, _Options, _P],
+        "create_direct": [c.c_char_p, _Options, _P],
         "write": [_P, Layout, _P, _N, c.c_char_p, _N],
         "finish": [_P, _P],
         "abort": [_P],
@@ -196,7 +197,7 @@ class _Handle:
             self.close()
 
     def close(self):
-        """Close once. Discard any unfinished writer."""
+        """Close once. Remove unfinished staging files. Direct files remain."""
         with self._lock:
             if self._handle:
                 handle, self._handle = self._handle, None
@@ -253,6 +254,11 @@ class TiffReader(_Handle):
 class TiffWriter(_Handle):
     """Exclusive file creation. A successful context exit calls finish.
 
+    The default publishes a staged file at finish. Use direct=True only
+    in a private directory. The file is visible immediately. The caller
+    owns cleanup on all failures, including creation, abort and close.
+    Neither mode replaces an existing path.
+
     Compression True selects Deflate. Set deflate_level from 1 through 9
     or leave zero for the codec default. Resolution is (x, y, TIFF unit).
     """
@@ -267,7 +273,10 @@ class TiffWriter(_Handle):
         rows_per_strip=0,
         resolution=None,
         deflate_level=0,
+        direct=False,
     ):
+        if type(direct) is not bool:
+            raise TypeError("direct must be a bool")
         self._lock = RLock()
         self._lib = _library()
         self._release = self._lib.cp_tiff_v1_abort
@@ -293,7 +302,8 @@ class TiffWriter(_Handle):
             _number(deflate_level),
         )
         handle = _P()
-        _check(self._lib.cp_tiff_v1_create(_path(path), opts, c.byref(handle)))
+        create = self._lib.cp_tiff_v1_create_direct if direct else self._lib.cp_tiff_v1_create
+        _check(create(_path(path), opts, c.byref(handle)))
         self._handle = handle
 
     def write_page(self, array, *, description=""):
@@ -312,7 +322,7 @@ class TiffWriter(_Handle):
                 raise
 
     def finish(self):
-        """Finalize and install the new file, returning its sizes."""
+        """Finalize and close, installing staged files. Return page and byte counts."""
         with self._lock:
             result = Finished()
             handle, self._handle = self._active(), None
@@ -407,7 +417,7 @@ def read_tiff(path, out=None, *, volume=None, **limits):
 
 
 def write_tiff(path, array, **options):
-    """Write scalar YX or ZYX with no channel inference."""
+    """Write scalar YX or ZYX. See TiffWriter for direct=True and cleanup."""
     _validate(array)
     if array.ndim not in (2, 3):
         raise ValueError("Expected YX or ZYX")
@@ -444,7 +454,11 @@ def read_stack(paths, out=None, **limits):
 
 
 def write_stack(paths, array, *, sliced_dim=0, **options):
-    """Write one contiguous scalar plane to each explicit destination."""
+    """Write one contiguous scalar plane to each explicit destination.
+
+    With direct=True, supply paths in a private directory and discard the
+    directory on failure. The caller controls publication of the series.
+    """
     _validate(array)
     if array.ndim != 3 or sliced_dim not in (0, 1, 2) or len(paths) != array.shape[sliced_dim]:
         raise ValueError("Expected one path per slice")

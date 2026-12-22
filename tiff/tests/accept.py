@@ -267,6 +267,33 @@ class Tiff(unittest.TestCase):
                     equal(actual, p.asarray())
                 equal(cp.read_tiff(path), f.asarray())
 
+    def test_direct_series(self):
+        for invalid in [None, "true", 1]:
+            with self.assertRaises((ValueError, TypeError)):
+                cp.TiffWriter(self.p, direct=invalid)
+            self.assertFalse(self.p.exists())
+        a = pixels.copy()
+        a.flags.writeable = False
+        with cp.TiffWriter(self.p, direct=True, variant="big") as writer:
+            self.assertEqual(list(self.d.iterdir()), [self.p])
+            writer.write_page(a)
+            writer.write_page(a)
+        before = self.p.read_bytes()
+        with self.assertRaises(FileExistsError):
+            cp.write_tiff(self.p, a, direct=True)
+        self.assertEqual(before, self.p.read_bytes())
+        equal(tf.imread(self.p), np.stack([pixels, pixels]))
+        files = [self.d / f"{i}.tif" for i in range(2)]
+        cp.write_stack(files, np.stack([pixels, pixels]), direct=True)
+        for f in files:
+            equal(tf.imread(f), pixels)
+        partial = self.d / "partial.tif"
+        with self.assertRaises(RuntimeError), cp.TiffWriter(partial, direct=True) as w:
+            w.write_page(a)
+            raise RuntimeError("cancel")
+        self.assertTrue(partial.is_file())
+        partial.unlink()
+
     def test_failures(self):
         with self.assertRaises(OSError):
             cp.read_tiff(self.p)
@@ -306,17 +333,18 @@ class Tiff(unittest.TestCase):
     @unittest.skipUnless(os.getenv("CP_TIFF_NET"), "supply path to .NET assembly")
     def test_net(self):
         a = exchange(self.d)
-        subprocess.run(
-            [
-                "dotnet",
-                "fsi",
-                "--reference:" + os.environ["CP_TIFF_NET"],
-                "--exec",
-                str(Path(__file__).with_name("interop.fsx")),
-            ],
-            env=dict(os.environ, CP_TIFF_TEST=str(self.d)),
-            check=True,
-        )
+        for script in ("interop.fsx", "series.fsx"):
+            subprocess.run(
+                [
+                    "dotnet",
+                    "fsi",
+                    "--reference:" + os.environ["CP_TIFF_NET"],
+                    "--exec",
+                    str(Path(__file__).with_name(script)),
+                ],
+                env=dict(os.environ, CP_TIFF_TEST=str(self.d)),
+                check=True,
+            )
         equal(cp.read_tiff(self.d / "net.tif"), a)
         with tf.TiffFile(self.d / "net.tif") as f:
             self.assertEqual((f.byteorder, f.is_bigtiff, len(f.pages)), (">", False, 5))

@@ -41,6 +41,7 @@ Rust `chunkprocessing_tiff` functions return `Result<T, Error>`.
   Drop closes. Use `Limits::default()` or set `page_bytes`, `block_bytes`
   and `allow_tiles`. Input must be stable for the handle lifetime.
 - `Writer::create(path: &Path, options: Options) -> Result<Writer>`,
+  `Writer::create_direct(path: &Path, options: Options) -> Result<Writer>`,
   `write_page(&mut self, layout: Layout, src: &[u8], description: &str) -> Result<()>`,
   `finish(self) -> Result<Finished>`, `abort(self) -> Result<()>`.
   Options set variant (0 auto, 1 Classic, 2 Big), byte order (0 native,
@@ -57,7 +58,9 @@ Rust `chunkprocessing_tiff` functions return `Result<T, Error>`.
 `reader.read_page_into(0, reader.page_info(0)?.layout, &mut bytes)?;`
 then `writer.write_page(layout, &bytes, "")?; let file = writer.finish()?;`
 
-Create exclusively. Stage in the same directory, finish IFDs, flush,
+## File publication
+
+The default `create` stages in the same directory. Finish IFDs, flush,
 install with no-replace hard link, then unlink staging. Requires a
 filesystem supporting hard links. No durability sync guarantee. Existing
 targets survive races. A failed page poisons the writer. Finish requires
@@ -65,6 +68,49 @@ a successful page. Drop or close without finish discards staging, with
 best-effort cleanup on drop. Explicit abort reports cleanup failures.
 If unlink fails after installation the complete target can exist despite
 a reported error. A process crash may leave staging files.
+
+### Direct-exclusive creation
+
+For a host-owned private directory, use `Writer::create_direct`,
+`TiffWriter.CreateDirect(string path, TiffOptions options = default)` in
+.NET or `TiffWriter(path, direct=True)` in Python. The private C entry
+`cp_tiff_v1_create_direct(path, options, out)` takes exactly the same
+arguments and status codes as `cp_tiff_v1_create`. Keep the options
+layout and existing constructors unchanged. Python accepts a bool only.
+
+- Validate options before opening. Use one exclusive create at the requested
+  name. Never truncate, replace, hard-link or unlink this path. If creation
+  succeeds the file is visible immediately and may be incomplete.
+- The two modes share page validation, encoding, scratch bounds and
+  `finish` results. Require one or more successful pages, finalize IFDs
+  and header, flush and close. No extra pixel copy, forced sync or rename.
+- The host owns the directory and all cleanup from the start, including
+  partial files after initialization failure, abort, disposal or a failed
+  finish. Drop the entire private series on any error. Never remove an
+  existing target on a failed exclusive create. Never retry a failed page
+  or publish an incomplete series. Do not write directly in a shared series.
+
+### Host publication
+
+The [F# reference](../../reference/stackprocessing/TiffSeries.fs) exposes
+`TiffSeries.publish destination cancellationToken writeAll`. In a trusted
+parent create a unique sibling directory exclusively, with private access.
+Pass its absolute path to the synchronous callback. The callback owns
+scheduling and must join all workers, finish all writers and validate
+completeness before returning. Reject an empty series. Check cancellation
+before work and again immediately before publication. Publish by a single
+same-filesystem no-replace directory rename. Rejection, a competing
+destination, failure or cancellation before publication leaves the final
+name untouched. Remove only the owned temporary directory after writers
+stop. Surface cleanup failures. Successful rename commits the series even
+if later cancellation arrives. No overwrite or directory merge, crash
+recovery or power-loss durability guarantee. Fail closed if unavailable.
+
+Test visible direct names, duplicate creators, bad options, abort, poisoned
+handles, byte parity, borrowed views, independent parallel writes, hidden
+partial series, concurrent destination creation (including an empty
+directory), cancellation and cleanup. Time successful 64-file series
+including directory creation, all finishes and the final rename.
 
 ## Bindings
 
@@ -77,13 +123,13 @@ Python `chunkprocessing_tiff`
   singleton volume by this writer. `volume=True` preserves a singleton Z.
   `read_stack(paths, out=None, **limits)` takes ordered single-page files.
 - `TiffWriter(path, *, variant="auto", byteorder="native", compression=False,
-  rows_per_strip=0, resolution=None, deflate_level=0)`, `write_page(array, *, description="")`,
+  rows_per_strip=0, resolution=None, deflate_level=0, direct=False)`, `write_page(array, *, description="")`,
   `finish()` and `abort()`. `write_tiff(path, array, **options)` treats rank 3
   as scalar ZYX, including widths 3 and 4. Explicit `write_page` accepts
   YX or YXC. `write_stack(paths, array, *, sliced_dim=0, **options)` validates
   all slice layouts before creating files. Only C-contiguous planes, no
   repacking. True means Deflate. Context success finishes, exceptions
-  abort. `close()` is idempotent and discards unfinished work.
+  abort. `close()` is idempotent. Only staged mode removes unfinished files.
 - `a = read_tiff("a.tif"); write_tiff("b.tif", a, compression=True)`.
   Exact native aligned ndarray or memmap, read-only input allowed, output
   writable and returned by identity. No mapping of a TIFF as a virtual
@@ -99,8 +145,8 @@ Python `chunkprocessing_tiff`
   `void ReadPageInto(ulong index, TiffLayout layout, Span<byte> active)`.
 - `new TiffWriter(string path, TiffOptions options = default)`,
   `void WritePage(TiffLayout layout, ReadOnlySpan<byte> active, string description = "")`,
-  `TiffFinished Finish()` and `void Abort()`. Dispose discards unfinished
-  work. `reader.ReadPageInto(z, layout, pool.AsSpan(offset, pageBytes));`
+  `TiffFinished Finish()` and `void Abort()`. Dispose closes the file. Only staged mode removes unfinished
+  files. `reader.ReadPageInto(z, layout, pool.AsSpan(offset, pageBytes));`
   Never pass rented capacity. Handles own native state, pin only during calls.
 
 ## Memory and errors

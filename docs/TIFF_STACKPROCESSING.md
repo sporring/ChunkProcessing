@@ -1,5 +1,70 @@
 # TIFF handover for StackProcessing
 
+## Publish a fresh series once
+
+Use `TiffWriter.CreateDirect(path, options)` only inside a private directory
+owned by the current job. The normal constructor still stages and publishes
+one file at a time. Both modes reject existing file names. Direct creation
+makes an unfinished file visible under its private name and leaves cleanup
+to the host, including on open, write or finish failure.
+
+The [original probe](../benchmarks/tiff/RAW_COPY.md) identified hard-link
+publication as the main small-page cost. The [directory experiment](../benchmarks/tiff/SERIES.md)
+took 30.01 ms instead of 52.34 ms for 64 UInt16 512² pages on one M1.
+It includes the final directory rename. The [executable F# example](../benchmarks/tiff/series.fsx)
+runs a separate write stage on the StackProcessing pipeline. The host
+checkout was read-only during this work.
+
+### Integration in StackProcessing
+
+1. Rebuild the managed and native TIFF artifacts together. Add the
+   [reference directory owner](../reference/stackprocessing/TiffSeries.fs)
+   to the host before the code that runs the output pipeline.
+2. Select this path only for an absent final directory under a trusted
+   existing parent. Call `TiffSeries.publish finalDirectory token writeAll`
+   **once per execution**, around the complete terminal operation. Construct
+   the output stage inside `writeAll` using its private path. Avoid creating
+   the final directory in the planner or CLI beforehand.
+3. In `src/StackProcessing.Core/StackIO.fs` pass an explicit private-series
+   choice down to `writeNativePages` for slice and thick output. Choose
+   `TiffWriter.CreateDirect(fileName, options)` there. Keep existing
+   constructors for standalone files and pre-existing output directories.
+   Do not infer ownership by checking that a directory looks empty.
+4. Keep current naming, physical page order, pool accounting, descriptor
+   lifetimes and `Chunk.decRef` in `finally`. Require a successful `Finish`
+   and check its page count for every file. The callback must join all
+   writers on success, error or cancellation, then validate the expected
+   series before returning. Propagate failures. A per-chunk mapper cannot
+   decide when the entire job has succeeded.
+
+```fsharp
+// runAndJoin receives the synchronous action used to write each slice.
+let writeSeries destination token options runAndJoin =
+    TiffSeries.publish destination token (fun privateDirectory ->
+        runAndJoin (fun index (layout: TiffLayout) (pool: byte[]) offset count ->
+            let path = System.IO.Path.Combine(privateDirectory, $"image_{index:D3}.tiff")
+            use writer = TiffWriter.CreateDirect(path, options)
+            writer.WritePage(layout, System.ReadOnlySpan<byte>(pool, offset, count))
+            if writer.Finish().Pages <> 1UL then failwith "Incomplete TIFF"))
+```
+
+The helper reserves an exclusive sibling directory (Unix mode 0700,
+Windows inherited parent ACL). Permissions travel with the published
+directory. Choose a trusted, suitably restricted parent. The helper
+checks cancellation before starting and just before publication. A successful
+rename commits the series. Failure cleans up only the owned directory and
+surfaces cleanup errors. A crash can leave an orphan. Neither path promises
+durability after power loss.
+
+Publication uses [Darwin RENAME_EXCL](https://raw.githubusercontent.com/apple-oss-distributions/xnu/main/bsd/man/man2/rename.2),
+[Linux RENAME_NOREPLACE](https://man7.org/linux/man-pages/man2/rename.2.html)
+or [Windows MoveFileExW](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-movefileexw)
+without replacement or copy flags. Require a local filesystem supporting
+exclusive same-filesystem directory rename. Missing support must fail
+closed. No copy fallback, overwrite, merge, or check-then-rename.
+Only macOS was exercised locally. Run the [series tests](../tiff/tests/series.fsx)
+on each target before deployment.
+
 ## Selecting the new Deflate backend
 
 Build the optional TIFF asset against geotiff-rust
@@ -33,8 +98,7 @@ pipeline performance before changing defaults. The real 4 GiB Float32
 stack was I/O sensitive. The standalone .NET test held warmed managed
 pixel loops to zero allocation. See [measurements](../benchmarks/TIFF.md).
 
-**Writing.** Ready for controlled new-file trials on local filesystems
-with hard links. Start with uncompressed native-order strips. Verify
+**Staged writing.** Use a local filesystem with hard links. Start with uncompressed native-order strips. Verify
 staging, naming, permissions and cancellation on each deployment filesystem.
 Retain existing handling for overwrite, unsupported metadata, predictors,
 tile encoding, packed bits and any filesystem without exclusive hard links.
@@ -87,7 +151,7 @@ three pages starting 16 bytes into the allocation. Pass the active byte
 length of the group, never the capacity. For the final partial group
 reduce both count and active length. For independent planes call
 `ReadPageInto` on each plane span. For a multipage output keep one writer
-through the loop and call `Finish` once. Dispose before finish discards it.
+through the loop and call `Finish` once. Disposing a staged writer before finish discards it.
 `Abort` also reports cleanup errors. Hold each chunk through its synchronous
 call and balance retention on both exceptions and cancellation. The host
 still owns pool accounting, page ordering, source depth, indices and cleanup.

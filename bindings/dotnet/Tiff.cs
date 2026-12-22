@@ -93,6 +93,8 @@ internal sealed unsafe class TiffHandle : SafeHandleZeroOrMinusOneIsInvalid
     [DllImport(Lib)] internal static extern int cp_tiff_v1_read(TiffHandle reader, ulong index, TiffLayout layout, byte* dst, nuint bytes);
     [DllImport(Lib)] internal static extern int cp_tiff_v1_create(
         [MarshalAs(UnmanagedType.LPUTF8Str)] string path, TiffOptions options, out IntPtr writer);
+    [DllImport(Lib)] internal static extern int cp_tiff_v1_create_direct(
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string path, TiffOptions options, out IntPtr writer);
     [DllImport(Lib)] internal static extern int cp_tiff_v1_write(TiffHandle writer, TiffLayout layout, byte* src, nuint bytes,
         byte* text, nuint length);
     [DllImport(Lib)] private static extern int cp_tiff_v1_finish(IntPtr writer, out TiffFinished result);
@@ -157,15 +159,27 @@ public sealed unsafe class TiffReader : IDisposable
     public void Dispose() { lock (handle) handle.Dispose(); }
 }
 
-/// <summary>Exclusive TIFF writer. Finish explicitly to install the file.</summary>
+/// <summary>Exclusive TIFF writer. Always call Finish after the last page.</summary>
 public sealed unsafe class TiffWriter : IDisposable
 {
     private readonly TiffHandle handle = new(true);
 
     /// <summary>Create a staged file in the destination directory.</summary>
-    public TiffWriter(string path, TiffOptions options = default)
+    public TiffWriter(string path, TiffOptions options = default) : this(path, options, false) { }
+
+    /// <summary>Create an immediately visible new file in a private directory.</summary>
+    /// <remarks>The caller owns cleanup of partial files on any failure, including
+    /// creation, abort and disposal. Existing files are never replaced.</remarks>
+    public static TiffWriter CreateDirect(string path, TiffOptions options = default)
+        => new(path, options, true);
+
+    private TiffWriter(string path, TiffOptions options, bool direct)
     {
-        TiffHandle.Check(TiffHandle.cp_tiff_v1_create(TiffHandle.PathName(path), options, out var value));
+        path = TiffHandle.PathName(path);
+        IntPtr value;
+        TiffHandle.Check(direct
+            ? TiffHandle.cp_tiff_v1_create_direct(path, options, out value)
+            : TiffHandle.cp_tiff_v1_create(path, options, out value));
         handle.Init(value);
     }
 
@@ -183,12 +197,12 @@ public sealed unsafe class TiffWriter : IDisposable
         }
     }
 
-    /// <summary>Finalize and install exclusively. Consumes the handle even on error.</summary>
+    /// <summary>Finalize and close, installing staged files. Consumes the handle even on error.</summary>
     public TiffFinished Finish() { lock (handle) return handle.Complete(true); }
 
-    /// <summary>Discard staging and report cleanup errors.</summary>
+    /// <summary>Close without finalizing. Only staged files are removed.</summary>
     public void Abort() { lock (handle) if (!handle.IsClosed) handle.Complete(false); }
 
-    /// <summary>Discard any unfinished file. Safe to repeat.</summary>
+    /// <summary>Close and discard any staging file. Direct files remain. Safe to repeat.</summary>
     public void Dispose() { lock (handle) handle.Dispose(); }
 }

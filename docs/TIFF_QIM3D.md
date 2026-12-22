@@ -65,7 +65,12 @@ original writer for these cases. No transaction spans multiple files.
 `TiffWriter` finishes on normal context exit. An exception aborts the
 current file. A successful explicit `finish()` returns byte length, page
 count and BigTIFF status. Staging requires local no-replace hard links.
-Check a destination is safe before any consumer-side replacement.
+Keep staged publication by default. For a caller-owned private working
+directory, `TiffWriter(path, direct=True)`, `write_tiff` and `write_stack`
+can create new files directly. The caller must discard partial files on
+failure and publish the directory only after all writes succeed. No mode
+overwrites an existing file. Check a destination is safe before any
+consumer-side replacement.
 Do not retry failed native I/O. Invalid buffers raise ValueError,
 unsupported layouts raise NotImplementedError and file failures raise
 OSError. Discard partially filled data after an error.

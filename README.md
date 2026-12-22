@@ -38,7 +38,7 @@ The caller owns the buffers, scheduling and dataset interpretation.
 
 | Format and setup | Unit of work | Output |
 |---|---|---|
-| [TIFF and BigTIFF](tiff/README.md) | One physical page, with Python helpers for scalar volumes and stacks | Append pages to a new file, then finish |
+| [TIFF and BigTIFF](tiff/README.md) | One physical page, with Python helpers for scalar volumes and stacks | Append pages, then finish. [Direct creation](tiff/README.md#private-series-output) for private series |
 | [Local Zarr v3](zarr/README.md) | One padded storage chunk, or a resident logical array in Rust and Python | Replace individual keys in an existing array |
 | [HDF5](hdf5/README.md) | A packed region of a named dataset, including regions spanning storage chunks | Write regions of one dataset in a new file, then finish |
 

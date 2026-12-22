@@ -137,6 +137,21 @@ unsafe extern "C" fn cp_tiff_v1_create(
     })
 }
 #[no_mangle]
+unsafe extern "C" fn cp_tiff_v1_create_direct(
+    p: *const c_char,
+    opts: Options,
+    out: *mut *mut Writer,
+) -> i32 {
+    call(|| {
+        check(out)?;
+        out.write(Box::into_raw(Box::new(Writer::create_direct(
+            path(p)?,
+            opts,
+        )?)));
+        Ok(())
+    })
+}
+#[no_mangle]
 unsafe extern "C" fn cp_tiff_v1_write(
     w: *mut Writer,
     l: Layout,
