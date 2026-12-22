@@ -12,8 +12,14 @@ on:
         required: true
         type: choice
         options: [pypi, nuget]
+      scope:
+        description: First PyPI release uses core then storage. Use all for NuGet and subsequent releases.
+        required: true
+        type: choice
+        options: [all, core, storage]
+        default: all
       confirm:
-        description: Leave blank to verify only. To publish type PUBLISH followed by registry and version separated by spaces.
+        description: Leave blank to verify only. To publish type PUBLISH followed by registry, scope (omit all) and version.
         required: false
         type: string
         default: ''
@@ -32,10 +38,12 @@ jobs:
       actions: read
     outputs:
       publish: ${{ steps.stage.outputs.publish }}
+      targets: ${{ steps.stage.outputs.targets }}
       artifact: ${{ steps.handoff.outputs.artifact-id }}
     env:
       RUN_ID: ${{ inputs.run_id }}
       REGISTRY: ${{ inputs.registry }}
+      SCOPE: ${{ inputs.scope }}
     steps:
       - name: Identify the candidate run
         env:
@@ -77,7 +85,10 @@ jobs:
     needs: verify
     if: needs.verify.outputs.publish == 'true' && needs.verify.outputs.artifact != '' && github.run_attempt == '1'
     runs-on: ubuntu-24.04
-    environment: ${{ inputs.registry }}
+    strategy:
+      matrix:
+        target: ${{ fromJSON(needs.verify.outputs.targets) }}
+    environment: ${{ matrix.target }}
     permissions:
       id-token: write
     steps:
@@ -90,6 +101,8 @@ jobs:
       - name: Publish wheels using PyPI Trusted Publishing
         if: inputs.registry == 'pypi'
         uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # release/v1
+        with:
+          packages-dir: dist/${{ matrix.target }}/
       - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5
         if: inputs.registry == 'nuget'
         with:

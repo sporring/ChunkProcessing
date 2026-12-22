@@ -78,8 +78,18 @@ stale versions. The final feed contains sixteen wheels, four NuGet packages,
 the source ZIP, REVISION and SHA256SUMS. Never rebuild for publication.
 
 Default to verification only. Require an explicit registry and version
-confirmation for a live request, with a separate environment for each
-registry. Re-running a job cannot repeat a publication. Give only the
-selected publishing job OIDC access. Pass it only the selected tested
-packages. Keep the corresponding source publicly available with the release.
+confirmation for a live request. Use a distinct GitHub environment for
+each PyPI pending publisher. Stage the core wheels under `pypi/` and
+the add-ons under `pypi-tiff/`, `pypi-zarr/` and `pypi-hdf5/`. Each
+publish job uploads only its own four verified wheels. Keep the four
+NuGet packages together in one `nuget` job. Re-running a job cannot
+repeat a publication. Give only selected publishing jobs OIDC access.
+Keep the corresponding source publicly available with the release.
 No registry credentials are required for validation.
+
+The first PyPI release must work with three pending publisher slots.
+Allow scopes `core` (four wheels), `storage` (twelve wheels) and `all`
+(sixteen wheels). Check the complete candidate in every case. Derive
+the upload jobs from the selected environments and omit every unselected
+file. A partial release requires its scope in the typed confirmation.
+Keep the existing confirmation for `all`. NuGet accepts only `all`.

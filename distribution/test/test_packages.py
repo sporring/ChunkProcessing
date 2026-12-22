@@ -121,10 +121,44 @@ class Packages(unittest.TestCase):
                 ("nuget", "*.nupkg", 4),
             ):
                 upload = root / registry
-                stage(dest, upload, sha, registry)
-                self.assertEqual(len(list(upload.iterdir())), count)
-                for f in dest.glob(pattern):
-                    self.assertEqual(f.read_bytes(), (upload / f.name).read_bytes())
+                jobs = stage(dest, upload, sha, registry)
+                self.assertEqual(
+                    jobs,
+                    ["pypi", "pypi-tiff", "pypi-zarr", "pypi-hdf5"]
+                    if registry == "pypi"
+                    else ["nuget"],
+                )
+                files = [f for f in upload.rglob("*") if f.is_file()]
+                self.assertEqual(len(files), count)
+                self.assertEqual(
+                    {f.name for f in files}, {f.name for f in dest.glob(pattern)}
+                )
+                for f in files:
+                    self.assertEqual(f.read_bytes(), (dest / f.name).read_bytes())
+                if registry == "pypi":
+                    for c in components:
+                        environment = "pypi" if c == "core" else f"pypi-{c}"
+                        self.assertEqual(
+                            {f.name for f in (upload / environment).iterdir()},
+                            {wheel(c, rid) for rid in TARGETS},
+                        )
+                else:
+                    self.assertTrue(all(f.parent == upload for f in files))
+
+            for scope, chosen, jobs in (
+                ("core", ("core",), ["pypi"]),
+                ("storage", STORAGE, ["pypi-tiff", "pypi-zarr", "pypi-hdf5"]),
+            ):
+                upload = root / f"selected-{scope}"
+                self.assertEqual(stage(dest, upload, sha, "pypi", scope), jobs)
+                self.assertEqual(
+                    {f.relative_to(upload) for f in upload.rglob("*") if f.is_file()},
+                    {
+                        Path(job) / wheel(c, rid)
+                        for job, c in zip(jobs, chosen, strict=True)
+                        for rid in TARGETS
+                    },
+                )
 
             def reject():
                 with self.assertRaises(ValueError):

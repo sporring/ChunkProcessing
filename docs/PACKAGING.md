@@ -137,10 +137,10 @@ needed. There is no automatic GitHub Release.
 1. Select the successful **Candidate packages** run for the current main
    commit. Copy its numeric run ID from the URL after `/actions/runs/`.
 2. Select **Actions → Manual package publication → Run workflow** on
-   `main`. Enter the run ID, select `pypi` or `nuget` and **leave
-   `confirm` empty**. Repeat separately for the other registry.
-3. Expect the verify job to list 16 wheels or four NuGet packages and
-   report `Publication requested: False`. The publish job must be skipped.
+   `main`. Enter the run ID, select `pypi` or `nuget`, choose the intended
+   scope below and **leave `confirm` empty**. Repeat for each planned dispatch.
+3. Expect the verify job to list the selected wheels or four NuGet packages and
+   report `Publication requested: False`. All publishing jobs must be skipped.
    This path needs read access to the candidate artifact and no registry
    configuration. It does not test registry credentials or reserve names.
 
@@ -153,16 +153,30 @@ promoted. Publication uses the staged bytes without rebuilding.
 
 ### Configure before a live dispatch
 
-* Create separate [GitHub environments](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments)
-  named `pypi` and `nuget`. Limit deployment to main. Configure required
+Create the four [GitHub environments](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments)
+below and a fifth named `nuget`. Use the exact same environment names
+when configuring the registries.
+
+| PyPI project | GitHub environment |
+|---|---|
+| `chunkprocessing` | `pypi` |
+| `chunkprocessing-tiff` | `pypi-tiff` |
+| `chunkprocessing-zarr` | `pypi-zarr` |
+| `chunkprocessing-hdf5` | `pypi-hdf5` |
+
+* Limit deployment to main for each environment. Configure required
   reviewers where available and protect changes to the workflow files.
   GitHub does not add reviewers automatically. Without environment protection,
   the typed confirmation is the final human approval.
 * Configure [PyPI Trusted Publishing](https://docs.pypi.org/trusted-publishers/adding-a-publisher/)
   for **each** of the four Python distributions above. Use owner `sporring`,
   repository `ChunkProcessing`, workflow filename `publish.yml` and
-  environment `pypi`. For new names use
+  the environment from the table. For new names use
   [pending publishers](https://docs.pypi.org/trusted-publishers/creating-a-project-through-oidc/).
+  PyPI requires a [unique pending configuration](https://github.com/pypi/warehouse/blob/main/warehouse/oidc/models/github.py#L379-L389)
+  across owner, repository, workflow and environment. With three pending
+  slots, register the core and up to two add-ons now. Keep the remaining
+  environment ready. No PyPI username or token is needed.
 * Set up [NuGet Trusted Publishing](https://learn.microsoft.com/en-us/nuget/nuget-org/trusted-publishing)
   for the same repository and workflow filename with environment `nuget`.
   Set the GitHub environment variable `NUGET_USER` to the NuGet account's
@@ -173,12 +187,27 @@ promoted. Publication uses the staged bytes without rebuilding.
 
 ### Publish only with release authorization
 
-Start a **fresh** dispatch with the same run ID and the selected registry.
-For 0.1.0, the exact live confirmations are `PUBLISH pypi 0.1.0` and
-`PUBLISH nuget 0.1.0` respectively. A nonempty mismatch fails. Review
+For the first PyPI release use two **fresh** manual dispatches on the
+same main commit with the same candidate run ID. Publish `core` first and
+verify that all four core wheels are on PyPI. First use converts its
+pending publisher to a regular publisher, freeing a slot. Register the
+remaining add-on and check all three storage registrations before
+publishing `storage`. This second dispatch excludes the core. Reserve
+`all` for later PyPI versions. NuGet always uses `all`.
+
+| Registry | Scope | Upload | Confirmation for 0.1.0 |
+|---|---|---|---|
+| pypi | core | 4 wheels | `PUBLISH pypi core 0.1.0` |
+| pypi | storage | 12 wheels | `PUBLISH pypi storage 0.1.0` |
+| nuget | all | 4 packages | `PUBLISH nuget 0.1.0` |
+
+For a complete PyPI release use `PUBLISH pypi VERSION` with the actual
+version. A nonempty mismatch fails. Review
 the SHA, version, inventory and destination before granting environment
-approval. Only the publish job can request an OIDC token. It retrieves the
-selected artifact by ID and has no repository checkout.
+approval. Only publishing jobs can request OIDC tokens. They retrieve the
+selected artifact by ID without checking out the repository. Each selected
+PyPI project runs one job uploading its own four wheels from the
+directory named for its environment. A NuGet dispatch runs one upload job.
 
 Uploads are individual and can partially succeed. Re-running a job cannot
 publish again. After any failure inspect the registry and compare uploaded

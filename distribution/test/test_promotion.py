@@ -69,6 +69,22 @@ class Release(unittest.TestCase):
         with self.assertRaises(ValueError):
             authorize("other", "", "1")
 
+    def test_first_release_confirmation(self):
+        for scope in ("core", "storage"):
+            confirmation = f"PUBLISH pypi {scope} {VERSION}"
+            self.assertFalse(authorize("pypi", "", "1", scope))
+            self.assertTrue(authorize("pypi", confirmation, "1", scope))
+            with self.assertRaises(ValueError):
+                authorize("pypi", confirmation, "2", scope)
+            with self.assertRaises(ValueError):
+                authorize("pypi", confirmation, "1", "all")
+            with self.assertRaises(ValueError):
+                authorize("pypi", f"PUBLISH pypi {VERSION}", "1", scope)
+            with self.assertRaises(ValueError):
+                authorize("nuget", "", "1", scope)
+        with self.assertRaises(ValueError):
+            authorize("pypi", "", "1", "unknown")
+
     def test_dispatch_defaults_to_no_publication(self):
         with tempfile.TemporaryDirectory() as tmp:
             run = Path(tmp) / "run.json"
@@ -89,7 +105,7 @@ class Release(unittest.TestCase):
                 patch.object(
                     sys, "argv", ["promotion.py", str(run), "feed", "selected"]
                 ),
-                patch("promotion.stage") as stage,
+                patch("promotion.stage", return_value=["pypi"]) as stage,
             ):
                 for key, bad in (
                     ("GITHUB_EVENT_NAME", "push"),
@@ -102,9 +118,15 @@ class Release(unittest.TestCase):
                         main()
                 stage.assert_not_called()
                 self.assertFalse(output.exists())
-                main()
-                stage.assert_called_once()
-                self.assertEqual(output.read_text(encoding="utf-8"), "publish=false\n")
+                with patch.dict(os.environ, {"SCOPE": "core"}):
+                    main()
+                stage.assert_called_once_with(
+                    Path("feed"), Path("selected"), self.sha, "pypi", "core"
+                )
+                self.assertEqual(
+                    output.read_text(encoding="utf-8").splitlines(),
+                    ["publish=false", 'targets=["pypi"]'],
+                )
 
 
 class Linux(unittest.TestCase):
