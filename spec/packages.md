@@ -61,6 +61,13 @@ assemble a complete feed and compare corresponding native bytes and notices.
 Include MPL-2.0, relevant license texts, a working source ZIP, revision and
 SHA-256 checksums. Bundle the API guide and operation specifications in the
 source ZIP. Exercise installed imports without a shim for the source tree.
+
+For both per-runner artifacts and the assembled feed, write `SHA256SUMS`
+in case-sensitive ASCII filename order, independent of host path rules.
+Include `REVISION` and every payload, excluding the manifest itself. Each
+line contains the lowercase hex digest, two spaces, the exact filename and
+LF. Require byte-for-byte agreement when verifying on another platform.
+
 On every target verify the assembled feed before making
 the final download available. Cover the core alone, each optional format
 and all formats together. Exercise maximum, FFT, invalid overrides,

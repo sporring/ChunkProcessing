@@ -1,8 +1,9 @@
 """Portable checks of the artifact handoff, before building native code."""
 
+import hashlib
 import tempfile
 import unittest
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 from packages import TARGETS, asset, host, validate, write_manifest
 
@@ -60,6 +61,35 @@ class Packages(unittest.TestCase):
             f.unlink()
             with self.assertRaises(ValueError):
                 validate(directory, "abc")
+
+    def test_cross_platform_manifest(self):
+        # Exercise Windows filename comparison with real files on every runner.
+        class WindowsOrder(type(Path())):
+            def __lt__(self, other):
+                return PureWindowsPath(self.name) < PureWindowsPath(other.name)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            for name in ("chunkprocessing.whl", "ChunkProcessing.nupkg"):
+                (directory / name).write_bytes(name.encode("ascii"))
+            expected = b"".join(
+                hashlib.sha256(data).hexdigest().encode("ascii") + b"  " + name + b"\n"
+                for name, data in (
+                    (b"ChunkProcessing.nupkg", b"ChunkProcessing.nupkg"),
+                    (b"REVISION", b"abc\n"),
+                    (b"chunkprocessing.whl", b"chunkprocessing.whl"),
+                )
+            )
+            windows = WindowsOrder(tmp)
+            write_manifest(windows, "abc")
+            manifest = directory / "SHA256SUMS"
+            self.assertEqual(manifest.read_bytes(), expected)
+            validate(directory, "abc")
+            write_manifest(directory, "abc")
+            validate(windows, "abc")
+            manifest.write_bytes(b"".join(reversed(expected.splitlines(keepends=True))))
+            with self.assertRaises(ValueError):
+                validate(windows, "abc")
 
     def test_four_runtime_layout(self):
         # Marker bytes exercise the packer only. Never publish or load test fixtures.

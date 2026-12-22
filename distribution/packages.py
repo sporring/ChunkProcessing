@@ -79,7 +79,8 @@ def nuget(component):
 
 def checksums(directory):
     lines = []
-    for path in sorted(directory.iterdir()):
+    # Windows Path ordering folds case. The same manifest must verify on Linux.
+    for path in sorted(directory.iterdir(), key=lambda entry: entry.name):
         if path.name == "SHA256SUMS":
             continue
         if not path.is_file() or path.is_symlink():
