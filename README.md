@@ -9,6 +9,57 @@ buffer can be reused.
 
 > An algorithm operates on a logical image region independently of its physical partitioning. The caller determines storage, lifetime, scheduling and execution granularity. ChunkProcessing determines numerical computation and required input support.
 
+## Installation
+
+The Python and .NET packages include precompiled Rust libraries for
+macOS (Apple Silicon and Intel), Windows x64 and Linux x64 (glibc 2.35
+or later). You can use them without installing Rust.
+
+[Version 0.1.0](https://github.com/sporring/ChunkProcessing/releases/tag/v0.1.0)
+passed [installation checks on all four platforms](https://github.com/sporring/ChunkProcessing/actions/runs/51168803403).
+Rust users can [build from source](docs/API.md#build-from-source).
+
+### Python via PyPI
+
+In a virtual environment with Python 3.12 or newer, install the
+[numerical library](https://pypi.org/project/chunkprocessing/) including
+FFT support. Pip installs NumPy 2 or newer as a dependency.
+
+```sh
+python -m pip install "chunkprocessing==0.1.0"
+```
+
+For file I/O, include any combination of the `tiff`, `zarr` and `hdf5`
+extras. This command installs the numerical library and all three formats.
+
+```sh
+python -m pip install "chunkprocessing[tiff,zarr,hdf5]==0.1.0"
+```
+
+Import each format separately as `chunkprocessing_tiff`,
+`chunkprocessing_zarr` or `chunkprocessing_hdf5`.
+
+### C# and F# via NuGet
+
+Install the [numerical package](https://www.nuget.org/packages/ChunkProcessing/)
+from the directory containing your .NET 10 project.
+
+```sh
+dotnet package add ChunkProcessing --version 0.1.0
+```
+
+The package includes the managed API and native libraries. NuGet selects
+the native library for your platform. See the [C# example](docs/API.md#maximum-in-three-languages).
+
+For file I/O, add the packages you need. Each one also pulls in the
+matching numerical package.
+
+```sh
+dotnet package add ChunkProcessing.Tiff --version 0.1.0
+dotnet package add ChunkProcessing.Zarr --version 0.1.0
+dotnet package add ChunkProcessing.Hdf5 --version 0.1.0
+```
+
 ## A first example
 
 Apply a 3 × 3 × 3 maximum to a NumPy volume. A bright voxel influences
@@ -33,7 +84,8 @@ Rust and C#](docs/API.md#maximum-in-three-languages) and [local setup](docs/API.
 ## Reading and writing images
 
 The optional [storage libraries](docs/API.md#readers-and-writers) share
-Rust implementations with Python and .NET. Build each format separately.
+Rust implementations with Python and .NET. Install only the formats you
+need using the [matching packages](docs/PACKAGING.md#candidate-packages).
 The caller owns the buffers, scheduling and dataset interpretation.
 
 | Format and setup | Unit of work | Output |
@@ -76,14 +128,7 @@ which entry points support streaming.
 - [Intensity, masks and components](docs/API.md#intensity-masks-and-components) include thresholding, noise and vector operations. Rust and .NET can [prepare a dense histogram once](docs/API.md#prepared-histogram-equalization) and equalize successive spans in order.
 - [Fourier transforms](docs/API.md#fourier-transforms) support real and complex volumes in all three languages. Rust and .NET also support separate XY and Z passes, with in-place Z across independently allocated planes.
 
-## Release status
-
-**0.1.0 is available for local testing.** The [package guide](docs/PACKAGING.md)
-covers the numerical library with FFT and separate TIFF, Zarr and HDF5
-packages. The [Candidate packages workflow](.github/workflows/packages.yml)
-targets macOS arm64 and x64, Windows x64 and Linux x64. Use the artifact
-named for the exact commit from a successful run. No packages have been
-published to PyPI or NuGet.
+## Compatibility
 
 See [verified configurations](docs/PACKAGING.md#verification-record),
 [0.1 scope and precision limits](docs/RELEASE.md) and
