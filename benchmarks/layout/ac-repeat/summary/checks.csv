@@ -1,0 +1,43 @@
+run,checked_destinations,checked_voxels,oracle,timed_rust_allocations
+layout-1,990,1834680320,all bits against scalar reference or full sort,0
+slabs-1,624,2167406592,all bits and allocation assertion,0
+layout-2,990,1834680320,all bits against scalar reference or full sort,0
+slabs-2,624,2167406592,all bits and allocation assertion,0
+layout-3,990,1834680320,all bits against scalar reference or full sort,0
+slabs-3,624,2167406592,all bits and allocation assertion,0
+layout-4,990,1834680320,all bits against scalar reference or full sort,0
+slabs-4,624,2167406592,all bits and allocation assertion,0
+layout-5,990,1834680320,all bits against scalar reference or full sort,0
+slabs-5,624,2167406592,all bits and allocation assertion,0
+median-128-1,112,1835008,"full sort of 125 votes using total_cmp, bitwise",0
+median-1024-1,28,29360128,"full sort of 125 votes using total_cmp, bitwise",0
+median-128-2,112,1835008,"full sort of 125 votes using total_cmp, bitwise",0
+median-1024-2,28,29360128,"full sort of 125 votes using total_cmp, bitwise",0
+median-128-3,112,1835008,"full sort of 125 votes using total_cmp, bitwise",0
+median-1024-3,28,29360128,"full sort of 125 votes using total_cmp, bitwise",0
+median-128-4,112,1835008,"full sort of 125 votes using total_cmp, bitwise",0
+median-1024-4,28,29360128,"full sort of 125 votes using total_cmp, bitwise",0
+median-128-5,112,1835008,"full sort of 125 votes using total_cmp, bitwise",0
+median-1024-5,28,29360128,"full sort of 125 votes using total_cmp, bitwise",0
+arrays-1,28,14680064,full sorting,
+planes-1,28,14680064,full sorting,
+itk-1,14,7340032,full sorting,
+mask-arrays-1,56,29360128,full comparison with fixtures,
+mask-planes-1,42,22020096,full comparison with fixtures,
+mask-itk-1,28,14680064,full comparison with fixtures,
+matlab-1,42,22020096,full comparison with fixtures,
+arrays-2,28,14680064,full sorting,
+planes-2,28,14680064,full sorting,
+itk-2,14,7340032,full sorting,
+mask-arrays-2,56,29360128,full comparison with fixtures,
+mask-planes-2,42,22020096,full comparison with fixtures,
+mask-itk-2,28,14680064,full comparison with fixtures,
+matlab-2,42,22020096,full comparison with fixtures,
+arrays-3,28,14680064,full sorting,
+planes-3,28,14680064,full sorting,
+itk-3,14,7340032,full sorting,
+mask-arrays-3,56,29360128,full comparison with fixtures,
+mask-planes-3,42,22020096,full comparison with fixtures,
+mask-itk-3,28,14680064,full comparison with fixtures,
+matlab-3,42,22020096,full comparison with fixtures,
+depth,30,765460480,analytical clipped sum for each voxel,

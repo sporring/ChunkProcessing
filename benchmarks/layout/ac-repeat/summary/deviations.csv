@@ -1,0 +1,3 @@
+metric,cases,median_pct,below_2pct,below_6pct,max_pct
+list_abs_pct,18,0.4723402447925129,13,17,19.982547993019196
+ratio_of_medians_abs_pct,18,0.4568531871078141,13,17,26.903553299492366
