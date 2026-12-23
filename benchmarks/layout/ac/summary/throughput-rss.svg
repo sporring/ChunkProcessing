@@ -1,0 +1,176 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1160" height="542" viewBox="0 0 1160 542">
+<title>Float32 box convolution on Apple M1, matched trials before and after connecting power</title>
+<rect width="100%" height="100%" fill="white"/>
+<g font-family="Helvetica,Arial,sans-serif" fill="#162e44" font-size="16">
+<circle cx="175" cy="20" r="4" fill="#007a75"/>
+<text x="191" y="26" text-anchor="start" font-weight="400">Borrowed window</text>
+<rect x="399" y="16" width="8" height="8" fill="#b64910"/>
+<text x="419" y="26" text-anchor="start" font-weight="400">Packed window</text>
+<path fill="#1d355a" d="M631,25l-6,-10h12Z"/>
+<text x="647" y="26" text-anchor="start" font-weight="400">Resident volume</text>
+<path fill="#7750a6" d="M859,15l-6,10h12Z"/>
+<text x="875" y="26" text-anchor="start" font-weight="400">Resident list</text>
+<g transform="translate(22 261)rotate(-90)">
+<text x="0" y="0" text-anchor="middle" font-weight="400">Sweep throughput (Mvox/s)</text>
+</g>
+<text x="315" y="60" text-anchor="middle" font-weight="600">512 × 512 × 512</text>
+<path d="M80,441.0h482" stroke="#d7dee5"/>
+<text x="72" y="446.0" text-anchor="end" font-weight="400">200</text>
+<path d="M80,351.0h482" stroke="#d7dee5"/>
+<text x="72" y="356.0" text-anchor="end" font-weight="400">300</text>
+<path d="M80,261.0h482" stroke="#d7dee5"/>
+<text x="72" y="266.0" text-anchor="end" font-weight="400">400</text>
+<path d="M80,171.0h482" stroke="#d7dee5"/>
+<text x="72" y="176.0" text-anchor="end" font-weight="400">500</text>
+<path d="M80,81.0h482" stroke="#d7dee5"/>
+<text x="72" y="86.0" text-anchor="end" font-weight="400">600</text>
+<text x="80.0" y="463" text-anchor="middle" font-weight="400">4</text>
+<text x="132.0" y="463" text-anchor="middle" font-weight="400">8</text>
+<text x="184.0" y="463" text-anchor="middle" font-weight="400">16</text>
+<text x="236.0" y="463" text-anchor="middle" font-weight="400">32</text>
+<text x="288.0" y="463" text-anchor="middle" font-weight="400">64</text>
+<text x="340.0" y="463" text-anchor="middle" font-weight="400">128</text>
+<text x="392.0" y="463" text-anchor="middle" font-weight="400">256</text>
+<text x="444.0" y="463" text-anchor="middle" font-weight="400">512</text>
+<text x="496.0" y="463" text-anchor="middle" font-weight="400">1024</text>
+<text x="548.0" y="463" text-anchor="middle" font-weight="400">2048</text>
+<text x="431" y="144.9" text-anchor="middle" font-weight="600">AC power</text>
+<path stroke="#007a75" d="M105.158,139.32V121.431M102.158,139.32h6M102.158,121.431h6"/>
+<path stroke="#007a75" d="M244.182,132.099V127.586M241.182,132.099h6M241.182,127.586h6"/>
+<path stroke="#007a75" d="M128.244,152.258V120.491M125.244,152.258h6M125.244,120.491h6"/>
+<path stroke="#007a75" d="M292.272,132.113V123.19M289.272,132.113h6M289.272,123.19h6"/>
+<path stroke="#007a75" d="M160.137,135.037V124.562M157.137,135.037h6M157.137,124.562h6"/>
+<path stroke="#007a75" d="M199.44,182.937V128.482M196.44,182.937h6M196.44,128.482h6"/>
+<path stroke="#7750a6" d="M496.265,133.21V123.856M493.265,133.21h6M493.265,123.856h6"/>
+<path stroke="#b64910" d="M137.643,184.968V178.102M134.643,184.968h6M134.643,178.102h6"/>
+<path stroke="#b64910" d="M274.841,176.246V165.907M271.841,176.246h6M271.841,165.907h6"/>
+<path stroke="#b64910" d="M160.137,187.929V165.173M157.137,187.929h6M157.137,165.173h6"/>
+<path stroke="#b64910" d="M322.794,191.338V170.831M319.794,191.338h6M319.794,170.831h6"/>
+<path stroke="#b64910" d="M191.39,176.293V161.759M188.39,176.293h6M188.39,161.759h6"/>
+<path stroke="#b64910" d="M230.333,191.09V171.544M227.333,191.09h6M227.333,171.544h6"/>
+<path stroke="#1d355a" d="M496.118,139.916V126.537M493.118,139.916h6M493.118,126.537h6"/>
+<circle cx="105.158" cy="126.521" r="4" fill="#007a75"/>
+<circle cx="244.182" cy="128.726" r="4" fill="#007a75"/>
+<circle cx="128.244" cy="127.887" r="4" fill="#007a75"/>
+<circle cx="292.272" cy="130.86" r="4" fill="#007a75"/>
+<circle cx="160.137" cy="133.953" r="4" fill="#007a75"/>
+<circle cx="199.44" cy="134.404" r="4" fill="#007a75"/>
+<path fill="#7750a6" d="M496.265,130.197l-6,10h12Z"/>
+<rect x="133.643" y="175.998" width="8" height="8" fill="#b64910"/>
+<rect x="270.841" y="162.953" width="8" height="8" fill="#b64910"/>
+<rect x="156.137" y="166.661" width="8" height="8" fill="#b64910"/>
+<rect x="318.794" y="181.809" width="8" height="8" fill="#b64910"/>
+<rect x="187.39" y="160.067" width="8" height="8" fill="#b64910"/>
+<rect x="226.333" y="173.822" width="8" height="8" fill="#b64910"/>
+<path fill="#1d355a" d="M496.118,134.485l-6,-10h12Z"/>
+<text x="431" y="325.8" text-anchor="middle" font-weight="600">Earlier</text>
+<path stroke="#007a75" d="M105.158,315.897V311.115M102.158,315.897h6M102.158,311.115h6"/>
+<path stroke="#007a75" d="M244.182,332.929V311.856M241.182,332.929h6M241.182,311.856h6"/>
+<path stroke="#007a75" d="M128.244,314.545V311.515M125.244,314.545h6M125.244,311.515h6"/>
+<path stroke="#007a75" d="M292.272,319.815V311.451M289.272,319.815h6M289.272,311.451h6"/>
+<path stroke="#007a75" d="M160.137,370.718V313.654M157.137,370.718h6M157.137,313.654h6"/>
+<path stroke="#007a75" d="M199.44,314.747V312.831M196.44,314.747h6M196.44,312.831h6"/>
+<path stroke="#7750a6" d="M496.266,323.871V313.075M493.266,323.871h6M493.266,313.075h6"/>
+<path stroke="#b64910" d="M137.643,347.143V344.318M134.643,347.143h6M134.643,344.318h6"/>
+<path stroke="#b64910" d="M274.841,329.964V328.38M271.841,329.964h6M271.841,328.38h6"/>
+<path stroke="#b64910" d="M160.137,355.52V333.607M157.137,355.52h6M157.137,333.607h6"/>
+<path stroke="#b64910" d="M322.794,362.384V327.224M319.794,362.384h6M319.794,327.224h6"/>
+<path stroke="#b64910" d="M191.39,355.469V331.289M188.39,355.469h6M188.39,331.289h6"/>
+<path stroke="#b64910" d="M230.333,346.216V329.982M227.333,346.216h6M227.333,329.982h6"/>
+<path stroke="#1d355a" d="M496.118,338.737V311.819M493.118,338.737h6M493.118,311.819h6"/>
+<circle cx="105.158" cy="312.244" r="4" fill="#007a75"/>
+<circle cx="244.182" cy="312.932" r="4" fill="#007a75"/>
+<circle cx="128.244" cy="313.377" r="4" fill="#007a75"/>
+<circle cx="292.272" cy="312.81" r="4" fill="#007a75"/>
+<circle cx="160.137" cy="317.784" r="4" fill="#007a75"/>
+<circle cx="199.44" cy="314.238" r="4" fill="#007a75"/>
+<path fill="#7750a6" d="M496.266,315.568l-6,10h12Z"/>
+<rect x="133.643" y="341.655" width="8" height="8" fill="#b64910"/>
+<rect x="270.841" y="324.828" width="8" height="8" fill="#b64910"/>
+<rect x="156.137" y="332.01" width="8" height="8" fill="#b64910"/>
+<rect x="318.794" y="324.936" width="8" height="8" fill="#b64910"/>
+<rect x="187.39" y="328.275" width="8" height="8" fill="#b64910"/>
+<rect x="226.333" y="327.347" width="8" height="8" fill="#b64910"/>
+<path fill="#1d355a" d="M496.118,313.878l-6,-10h12Z"/>
+<text x="864" y="60" text-anchor="middle" font-weight="600">1024 × 512 × 512</text>
+<path d="M629,441.0h482" stroke="#d7dee5"/>
+<text x="621" y="446.0" text-anchor="end" font-weight="400">200</text>
+<path d="M629,351.0h482" stroke="#d7dee5"/>
+<text x="621" y="356.0" text-anchor="end" font-weight="400">300</text>
+<path d="M629,261.0h482" stroke="#d7dee5"/>
+<text x="621" y="266.0" text-anchor="end" font-weight="400">400</text>
+<path d="M629,171.0h482" stroke="#d7dee5"/>
+<text x="621" y="176.0" text-anchor="end" font-weight="400">500</text>
+<path d="M629,81.0h482" stroke="#d7dee5"/>
+<text x="621" y="86.0" text-anchor="end" font-weight="400">600</text>
+<text x="629.0" y="463" text-anchor="middle" font-weight="400">4</text>
+<text x="681.0" y="463" text-anchor="middle" font-weight="400">8</text>
+<text x="733.0" y="463" text-anchor="middle" font-weight="400">16</text>
+<text x="785.0" y="463" text-anchor="middle" font-weight="400">32</text>
+<text x="837.0" y="463" text-anchor="middle" font-weight="400">64</text>
+<text x="889.0" y="463" text-anchor="middle" font-weight="400">128</text>
+<text x="941.0" y="463" text-anchor="middle" font-weight="400">256</text>
+<text x="993.0" y="463" text-anchor="middle" font-weight="400">512</text>
+<text x="1045.0" y="463" text-anchor="middle" font-weight="400">1024</text>
+<text x="1097.0" y="463" text-anchor="middle" font-weight="400">2048</text>
+<text x="980" y="144.9" text-anchor="middle" font-weight="600">AC power</text>
+<path stroke="#007a75" d="M654.158,158.75V124.234M651.158,158.75h6M651.158,124.234h6"/>
+<path stroke="#007a75" d="M793.182,156.756V128.221M790.182,156.756h6M790.182,128.221h6"/>
+<path stroke="#007a75" d="M677.244,130.108V124.494M674.244,130.108h6M674.244,124.494h6"/>
+<path stroke="#007a75" d="M841.272,142.83V127.368M838.272,142.83h6M838.272,127.368h6"/>
+<path stroke="#007a75" d="M709.137,131.603V128.621M706.137,131.603h6M706.137,128.621h6"/>
+<path stroke="#007a75" d="M748.44,148.874V130.311M745.44,148.874h6M745.44,130.311h6"/>
+<path stroke="#7750a6" d="M1097.206,170.425V127.647M1094.206,170.425h6M1094.206,127.647h6"/>
+<path stroke="#b64910" d="M686.643,187.576V179.592M683.643,187.576h6M683.643,179.592h6"/>
+<path stroke="#b64910" d="M823.841,174.548V167.685M820.841,174.548h6M820.841,167.685h6"/>
+<path stroke="#b64910" d="M709.137,277.997V165.503M706.137,277.997h6M706.137,165.503h6"/>
+<path stroke="#b64910" d="M871.794,182.229V165.398M868.794,182.229h6M868.794,165.398h6"/>
+<path stroke="#b64910" d="M740.39,204.185V163.744M737.39,204.185h6M737.39,163.744h6"/>
+<path stroke="#b64910" d="M779.333,172.794V170.391M776.333,172.794h6M776.333,170.391h6"/>
+<path stroke="#1d355a" d="M1097.059,133.058V127.659M1094.059,133.058h6M1094.059,127.659h6"/>
+<circle cx="654.158" cy="125.799" r="4" fill="#007a75"/>
+<circle cx="793.182" cy="143.676" r="4" fill="#007a75"/>
+<circle cx="677.244" cy="128.038" r="4" fill="#007a75"/>
+<circle cx="841.272" cy="131.496" r="4" fill="#007a75"/>
+<circle cx="709.137" cy="129.821" r="4" fill="#007a75"/>
+<circle cx="748.44" cy="131.314" r="4" fill="#007a75"/>
+<path fill="#7750a6" d="M1097.206,135.654l-6,10h12Z"/>
+<rect x="682.643" y="179.375" width="8" height="8" fill="#b64910"/>
+<rect x="819.841" y="166.138" width="8" height="8" fill="#b64910"/>
+<rect x="705.137" y="162.277" width="8" height="8" fill="#b64910"/>
+<rect x="867.794" y="163.215" width="8" height="8" fill="#b64910"/>
+<rect x="736.39" y="160.554" width="8" height="8" fill="#b64910"/>
+<rect x="775.333" y="166.922" width="8" height="8" fill="#b64910"/>
+<path fill="#1d355a" d="M1097.059,129.844l-6,-10h12Z"/>
+<text x="980" y="325.8" text-anchor="middle" font-weight="600">Earlier</text>
+<path stroke="#007a75" d="M654.158,347.803V312.247M651.158,347.803h6M651.158,312.247h6"/>
+<path stroke="#007a75" d="M793.182,361.713V313.043M790.182,361.713h6M790.182,313.043h6"/>
+<path stroke="#007a75" d="M677.244,313.845V313.034M674.244,313.845h6M674.244,313.034h6"/>
+<path stroke="#007a75" d="M841.272,365.61V312.644M838.272,365.61h6M838.272,312.644h6"/>
+<path stroke="#007a75" d="M709.137,315.131V313.921M706.137,315.131h6M706.137,313.921h6"/>
+<path stroke="#007a75" d="M748.44,355.581V314.132M745.44,355.581h6M745.44,314.132h6"/>
+<path stroke="#7750a6" d="M1097.206,317.24V313.522M1094.206,317.24h6M1094.206,313.522h6"/>
+<path stroke="#b64910" d="M686.643,426.921V345.799M683.643,426.921h6M683.643,345.799h6"/>
+<path stroke="#b64910" d="M823.841,384.636V329.031M820.841,384.636h6M820.841,329.031h6"/>
+<path stroke="#b64910" d="M709.137,336.739V335.729M706.137,336.739h6M706.137,335.729h6"/>
+<path stroke="#b64910" d="M871.794,373.936V328.031M868.794,373.936h6M868.794,328.031h6"/>
+<path stroke="#b64910" d="M740.39,333.274V332.37M737.39,333.274h6M737.39,332.37h6"/>
+<path stroke="#b64910" d="M779.333,382.11V331.603M776.333,382.11h6M776.333,331.603h6"/>
+<path stroke="#1d355a" d="M1097.059,350.207V312.9M1094.059,350.207h6M1094.059,312.9h6"/>
+<circle cx="654.158" cy="312.81" r="4" fill="#007a75"/>
+<circle cx="793.182" cy="313.347" r="4" fill="#007a75"/>
+<circle cx="677.244" cy="313.373" r="4" fill="#007a75"/>
+<circle cx="841.272" cy="313.025" r="4" fill="#007a75"/>
+<circle cx="709.137" cy="314.663" r="4" fill="#007a75"/>
+<circle cx="748.44" cy="315.505" r="4" fill="#007a75"/>
+<path fill="#7750a6" d="M1097.206,315.499l-6,10h12Z"/>
+<rect x="682.643" y="342.21" width="8" height="8" fill="#b64910"/>
+<rect x="819.841" y="325.854" width="8" height="8" fill="#b64910"/>
+<rect x="705.137" y="332.524" width="8" height="8" fill="#b64910"/>
+<rect x="867.794" y="324.509" width="8" height="8" fill="#b64910"/>
+<rect x="736.39" y="328.951" width="8" height="8" fill="#b64910"/>
+<rect x="775.333" y="327.933" width="8" height="8" fill="#b64910"/>
+<path fill="#1d355a" d="M1097.059,314.008l-6,-10h12Z"/>
+<text x="592" y="494" text-anchor="middle" font-weight="400">Peak process RSS (MiB, logarithmic scale)</text>
+<text x="592" y="525" text-anchor="middle" font-weight="400">Medians and ranges across five launches. Window groups increase from 1 to 32 output planes in powers of two.</text>
+</g></svg>

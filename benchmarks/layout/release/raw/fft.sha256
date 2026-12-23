@@ -1,0 +1,6 @@
+6323b1febc0e3ca83085e11c21d30c1a269ee42f7070c68fc9f685ddd3a9a433  packages/chunkprocessing/0.1.0/chunkprocessing.0.1.0.nupkg
+36ec17f2c563328b96f491602935c8a32aece67e24f6c47b1fa0e2118b84147f  fft/bin/Release/net10.0/ChunkProcessing.dll
+4bdba45a5840c24971523a9728dfe4ec5c0ddca649880b67c20209ec3c8ac2ad  fft/bin/Release/net10.0/runtimes/osx-x64/native/libchunkprocessing_ffi.dylib
+1838e9c92095f8e035679e1617cc77e7a38f9a0cb8d356ff0ea191dd92f24957  fft/bin/Release/net10.0/runtimes/osx-arm64/native/libchunkprocessing_ffi.dylib
+7557f2dd58b981cdb11fcecb6ce12ae2dea7cae375db2aa9ba27bc9a0e24760e  fft/bin/Release/net10.0/runtimes/win-x64/native/chunkprocessing_ffi.dll
+b31e8df0384dce192fb232d8e9b3aacc8cefea9ce80b9b2a89b02d0742366699  fft/bin/Release/net10.0/runtimes/linux-x64/native/libchunkprocessing_ffi.so

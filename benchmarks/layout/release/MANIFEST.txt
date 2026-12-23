@@ -1,0 +1,82 @@
+Apple M1 (8 cores), 17179869184 bytes of physical memory
+macOS 26.7.4 (25G429), arm64
+Start before setup: swap used 1454.31 MiB, total 3072 MiB
+Wed Dec 23 16:48:20 UTC 2026
+System VM counters are in 16384-byte pages
+Numerical source v0.1.0
+a2dbb1c6d888d6dc5ef4b95ac967d90e5d98e9f7
+Git tree for crates/
+e9ee3b5d4910c5775f927109ea70220ce53f0a0f
+Driver base (new source hashes in DRIVERS.sha256)
+c2be85e8c7981c04567cdc7ff886301b76243e5e
+Read-only handover checkout (untracked handover)
+c8181b23cde9d58fd813cd80b07659b72f06028a
+88f686efb9697a2db12b84212b711fe20eb654777dd0fbe3e19c3810cc64b622  ../../../../ChunkProcessingReport/chunkprocessing-handover.md
+rustc 1.100.1 (20ddd0171 2026-11-25)
+binary: rustc
+commit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf
+commit-date: 2026-11-25
+host: aarch64-apple-darwin
+release: 1.100.1
+LLVM version: 23.1.5
+cargo 1.100.1 (3acc79c0c 2026-11-05)
+target_feature="aes"
+target_feature="crc"
+target_feature="dit"
+target_feature="dotprod"
+target_feature="dpb"
+target_feature="dpb2"
+target_feature="fcma"
+target_feature="fhm"
+target_feature="flagm"
+target_feature="fp16"
+target_feature="frintts"
+target_feature="jsconv"
+target_feature="lor"
+target_feature="lse"
+target_feature="neon"
+target_feature="paca"
+target_feature="pacg"
+target_feature="pan"
+target_feature="pmuv3"
+target_feature="ras"
+target_feature="rcpc"
+target_feature="rcpc2"
+target_feature="rdm"
+target_feature="sb"
+target_feature="sha2"
+target_feature="sha3"
+target_feature="ssbs"
+target_feature="vh"
+RUSTFLAGS unset, release, default CPU target
+Python 3.12.16
+NumPy 2.5.5 SciPy 1.18.1
+Apple clang version 21.0.0 (clang-2100.5.3.3)
+Target: arm64-apple-darwin25.6.0
+cmake version 4.5.2
+ITK 5.4.8_1 (Homebrew), -O3 -DNDEBUG -std=c++17, work units = 1
+MATLAB -singleCompThread, version, maxNumCompThreads and Image Processing Toolbox
+26.2.0.3433840 (R2026b) Update 1
+     1
+
+26.2
+.NET SDK
+10.0.203
+SHA256 of machine-specific executables
+bc5e8ac1dbd9006f61707943221e23b896130e0b853003841014ef08db674165  rust/release/cp-bench
+ee956fc6eba6f040ce1ea7b7bb72231a16c2818f8f2a6387a6e44c285bf7d308  sweep
+a7cc79ce70d41da0fc6ed9acfa783a575a1aad45b392e876d0382ad570aefce6  itk/cp-itk
+5053881ec30d76eedc59da730f8d5b96cfb80e31308a73679a1260d576fefc1e  extra
+2ef43a9c13c0f9e04362234e4d4a156d57be50e81320d2818c058df2f92b6869  extra-itk/extra-itk
+96557c7e28e1c0ab58fcfd0951f32f8fb24184d4653c9efd16ae5c6cb8ed44fa  real
+d46e9c04fd301f9e20225bab739cbfc972d731b66273f345ca0aeff353c4bd93  fft/bin/Release/net10.0/ReleaseFFT.dll
+f8dd40ca4261141c593c490ab6fe9828bbe4cbe23afa01b19947c9e5fc11dacc  controls/release
+534d66fb009b1fcb9f16cf6bb86046590542c2ed4a7a6f902326b74c0b25d1c9  controls/release-count
+3a57260f7d7d9a49908fe31833c3af336f42af9c21dfa5fa267fc2eb39bd0515  controls/per_tap
+a64630a1ba0833611890f9f698309a5e740bbae61dfa25c7dec6764dfa64ca28  controls/per_tap-count
+5239fb3121691ce99958dfde2b82fccbe4507964d7afac6e3f372479187c293a  controls/binary_search
+e6a42a17ab9c4e7484d6c0f7281b52c1e45ebf9cf2ee65a87dbee6d995ba95bb  controls/binary_search-count
+c8b6f03ae177f3837364665a948be66628a4bfac592559f836db2c22a4832615  controls/recompute
+64288cfb6a3cc75dae80673508560598ca9099011f223fda9c1e5307a81b700e  controls/recompute-count
+957e73ab90e00bac1c002071d689edbaedf48d748312f655770001bd7258d8cf  controls/uncached_shear
+0c4f72440f7cdf8146eda89d28594b626dde72ee8649ab76852b561b7ce1f773  controls/uncached_shear-count

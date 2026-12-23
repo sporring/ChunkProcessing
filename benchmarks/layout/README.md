@@ -1,5 +1,14 @@
 # Volumes and borrowed slices
 
+Use the [AC power repeat](ac/README.md) for the Apple M1 release
+measurements. It includes a [matched comparison](ac/summary/comparison.csv)
+with the first campaign and a log of the machine's power source.
+
+The [v0.1.0 report experiments](release/README.md) include matched
+time and memory sweeps, independent external comparisons, storage
+controls and diagnostic runs. Their [results](release/RESULTS.md)
+and raw tables are separate from the earlier measurements below.
+
 The Rust experiments separate descriptor count, pixel placement and
 caller-managed streaming. The cross-language comparison measures a
 5 × 5 × 5 Float32 median, strict thresholding and six-neighbour labelling. See [protocol.md](protocol.md) for the controls.

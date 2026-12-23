@@ -1,0 +1,554 @@
+run_id,reference,comparison,checked_voxels,output_digest,passed,notes
+B-256-256-threshold-rust-resident--1.1,run.py/threshold,exact output bytes,16777216,4920635545acf34631547c31e3e9779b8ca5f1f60a97ca15fe5099c5948305fc,1,final destination of 10 calls
+B-256-256-threshold-itk-resident--1.1,run.py/threshold,exact output bytes,16777216,4920635545acf34631547c31e3e9779b8ca5f1f60a97ca15fe5099c5948305fc,1,final destination of 10 calls
+B-256-256-threshold-numpy-u8-resident--1.1,run.py/threshold,exact output bytes,16777216,4920635545acf34631547c31e3e9779b8ca5f1f60a97ca15fe5099c5948305fc,1,final destination of 10 calls
+B-256-256-threshold-matlab-resident--1.1,run.py/threshold,exact output bytes,16777216,4920635545acf34631547c31e3e9779b8ca5f1f60a97ca15fe5099c5948305fc,1,final destination of 10 calls
+B-256-256-threshold-numpy-bool-resident--1.1,run.py/threshold,exact output bytes,16777216,4920635545acf34631547c31e3e9779b8ca5f1f60a97ca15fe5099c5948305fc,1,final destination of 10 calls
+B-256-256-threshold-ramp-rust-resident--1.1,run.py/threshold,exact output bytes,16777216,06f39a5a4839068684a104f6a1ed662d68f25f5690ea18445d4689ef492c38aa,1,final destination of 10 calls
+B-256-256-threshold-ramp-itk-resident--1.1,run.py/threshold,exact output bytes,16777216,06f39a5a4839068684a104f6a1ed662d68f25f5690ea18445d4689ef492c38aa,1,final destination of 10 calls
+B-256-256-threshold-ramp-numpy-u8-resident--1.1,run.py/threshold,exact output bytes,16777216,06f39a5a4839068684a104f6a1ed662d68f25f5690ea18445d4689ef492c38aa,1,final destination of 10 calls
+B-256-256-threshold-ramp-matlab-resident--1.1,run.py/threshold,exact output bytes,16777216,06f39a5a4839068684a104f6a1ed662d68f25f5690ea18445d4689ef492c38aa,1,final destination of 10 calls
+B-256-256-threshold-ramp-numpy-bool-resident--1.1,run.py/threshold,exact output bytes,16777216,06f39a5a4839068684a104f6a1ed662d68f25f5690ea18445d4689ef492c38aa,1,final destination of 10 calls
+B-256-256-dilate-rust-ring--1.1,run.py/dilate,exact output bytes,16777216,214af1ba89baeda38873eafbe331d8ce45ff4e46141e96e3ed83061b67a599e3,1,final destination of 10 calls
+B-256-256-dilate-itk-resident--1.1,run.py/dilate,exact output bytes,16777216,214af1ba89baeda38873eafbe331d8ce45ff4e46141e96e3ed83061b67a599e3,1,final destination of 10 calls
+B-256-256-dilate-scipy-resident--1.1,run.py/dilate,exact output bytes,16777216,214af1ba89baeda38873eafbe331d8ce45ff4e46141e96e3ed83061b67a599e3,1,final destination of 10 calls
+B-256-256-dilate-matlab-resident--1.1,run.py/dilate,exact output bytes,16777216,214af1ba89baeda38873eafbe331d8ce45ff4e46141e96e3ed83061b67a599e3,1,final destination of 10 calls
+C-256-256-dilate-rust-full--1.1,run.py/dilate,exact output bytes,16777216,214af1ba89baeda38873eafbe331d8ce45ff4e46141e96e3ed83061b67a599e3,1,final destination of 10 calls
+B-256-256-erode-rust-ring--1.1,run.py/erode,exact output bytes,16777216,557bf8d5a6b83fc582cfd6bce0b9762280c2d573e188bcec67d3dde8ade28797,1,final destination of 10 calls
+B-256-256-erode-itk-resident--1.1,run.py/erode,exact output bytes,16777216,557bf8d5a6b83fc582cfd6bce0b9762280c2d573e188bcec67d3dde8ade28797,1,final destination of 10 calls
+B-256-256-erode-scipy-resident--1.1,run.py/erode,exact output bytes,16777216,557bf8d5a6b83fc582cfd6bce0b9762280c2d573e188bcec67d3dde8ade28797,1,final destination of 10 calls
+B-256-256-erode-matlab-resident--1.1,run.py/erode,exact output bytes,16777216,557bf8d5a6b83fc582cfd6bce0b9762280c2d573e188bcec67d3dde8ade28797,1,final destination of 10 calls
+C-256-256-erode-rust-full--1.1,run.py/erode,exact output bytes,16777216,557bf8d5a6b83fc582cfd6bce0b9762280c2d573e188bcec67d3dde8ade28797,1,final destination of 10 calls
+B-256-256-convolve-rust-resident--1.1,run.py/convolve,exact output bytes,16777216,74a931079e990d392acc5b8a762171cc1af82330016279afa5034dac872ae69e,1,final destination of 10 calls
+B-256-256-convolve-itk-resident--1.1,run.py/convolve,exact output bytes,16777216,74a931079e990d392acc5b8a762171cc1af82330016279afa5034dac872ae69e,1,final destination of 10 calls
+B-256-256-convolve-scipy-resident--1.1,run.py/convolve,exact output bytes,16777216,74a931079e990d392acc5b8a762171cc1af82330016279afa5034dac872ae69e,1,final destination of 10 calls
+B-256-256-convolve-matlab-resident--1.1,run.py/convolve,exact output bytes,16777216,74a931079e990d392acc5b8a762171cc1af82330016279afa5034dac872ae69e,1,final destination of 10 calls
+C-256-256-dilate3-rust-ring--1.1,run.py/dilate3,exact output bytes,16777216,188f64b4e4e972ab13459a2177e1a9e91456673a4086442e696ce83df139e218,1,final destination of 10 calls
+C-256-256-dilate3-rust-full--1.1,run.py/dilate3,exact output bytes,16777216,188f64b4e4e972ab13459a2177e1a9e91456673a4086442e696ce83df139e218,1,final destination of 10 calls
+C-256-256-dilate3-rust-full--2.1,run.py/dilate3,exact output bytes,16777216,188f64b4e4e972ab13459a2177e1a9e91456673a4086442e696ce83df139e218,1,final destination of 10 calls
+C-256-256-dilate3-rust-ring--2.1,run.py/dilate3,exact output bytes,16777216,188f64b4e4e972ab13459a2177e1a9e91456673a4086442e696ce83df139e218,1,final destination of 10 calls
+B-256-256-convolve-matlab-resident--2.1,run.py/convolve,exact output bytes,16777216,74a931079e990d392acc5b8a762171cc1af82330016279afa5034dac872ae69e,1,final destination of 10 calls
+B-256-256-convolve-scipy-resident--2.1,run.py/convolve,exact output bytes,16777216,74a931079e990d392acc5b8a762171cc1af82330016279afa5034dac872ae69e,1,final destination of 10 calls
+B-256-256-convolve-itk-resident--2.1,run.py/convolve,exact output bytes,16777216,74a931079e990d392acc5b8a762171cc1af82330016279afa5034dac872ae69e,1,final destination of 10 calls
+B-256-256-convolve-rust-resident--2.1,run.py/convolve,exact output bytes,16777216,74a931079e990d392acc5b8a762171cc1af82330016279afa5034dac872ae69e,1,final destination of 10 calls
+C-256-256-erode-rust-full--2.1,run.py/erode,exact output bytes,16777216,557bf8d5a6b83fc582cfd6bce0b9762280c2d573e188bcec67d3dde8ade28797,1,final destination of 10 calls
+B-256-256-erode-matlab-resident--2.1,run.py/erode,exact output bytes,16777216,557bf8d5a6b83fc582cfd6bce0b9762280c2d573e188bcec67d3dde8ade28797,1,final destination of 10 calls
+B-256-256-erode-scipy-resident--2.1,run.py/erode,exact output bytes,16777216,557bf8d5a6b83fc582cfd6bce0b9762280c2d573e188bcec67d3dde8ade28797,1,final destination of 10 calls
+B-256-256-erode-itk-resident--2.1,run.py/erode,exact output bytes,16777216,557bf8d5a6b83fc582cfd6bce0b9762280c2d573e188bcec67d3dde8ade28797,1,final destination of 10 calls
+B-256-256-erode-rust-ring--2.1,run.py/erode,exact output bytes,16777216,557bf8d5a6b83fc582cfd6bce0b9762280c2d573e188bcec67d3dde8ade28797,1,final destination of 10 calls
+C-256-256-dilate-rust-full--2.1,run.py/dilate,exact output bytes,16777216,214af1ba89baeda38873eafbe331d8ce45ff4e46141e96e3ed83061b67a599e3,1,final destination of 10 calls
+B-256-256-dilate-matlab-resident--2.1,run.py/dilate,exact output bytes,16777216,214af1ba89baeda38873eafbe331d8ce45ff4e46141e96e3ed83061b67a599e3,1,final destination of 10 calls
+B-256-256-dilate-scipy-resident--2.1,run.py/dilate,exact output bytes,16777216,214af1ba89baeda38873eafbe331d8ce45ff4e46141e96e3ed83061b67a599e3,1,final destination of 10 calls
+B-256-256-dilate-itk-resident--2.1,run.py/dilate,exact output bytes,16777216,214af1ba89baeda38873eafbe331d8ce45ff4e46141e96e3ed83061b67a599e3,1,final destination of 10 calls
+B-256-256-dilate-rust-ring--2.1,run.py/dilate,exact output bytes,16777216,214af1ba89baeda38873eafbe331d8ce45ff4e46141e96e3ed83061b67a599e3,1,final destination of 10 calls
+B-256-256-threshold-ramp-numpy-bool-resident--2.1,run.py/threshold,exact output bytes,16777216,06f39a5a4839068684a104f6a1ed662d68f25f5690ea18445d4689ef492c38aa,1,final destination of 10 calls
+B-256-256-threshold-ramp-matlab-resident--2.1,run.py/threshold,exact output bytes,16777216,06f39a5a4839068684a104f6a1ed662d68f25f5690ea18445d4689ef492c38aa,1,final destination of 10 calls
+B-256-256-threshold-ramp-numpy-u8-resident--2.1,run.py/threshold,exact output bytes,16777216,06f39a5a4839068684a104f6a1ed662d68f25f5690ea18445d4689ef492c38aa,1,final destination of 10 calls
+B-256-256-threshold-ramp-itk-resident--2.1,run.py/threshold,exact output bytes,16777216,06f39a5a4839068684a104f6a1ed662d68f25f5690ea18445d4689ef492c38aa,1,final destination of 10 calls
+B-256-256-threshold-ramp-rust-resident--2.1,run.py/threshold,exact output bytes,16777216,06f39a5a4839068684a104f6a1ed662d68f25f5690ea18445d4689ef492c38aa,1,final destination of 10 calls
+B-256-256-threshold-numpy-bool-resident--2.1,run.py/threshold,exact output bytes,16777216,4920635545acf34631547c31e3e9779b8ca5f1f60a97ca15fe5099c5948305fc,1,final destination of 10 calls
+B-256-256-threshold-matlab-resident--2.1,run.py/threshold,exact output bytes,16777216,4920635545acf34631547c31e3e9779b8ca5f1f60a97ca15fe5099c5948305fc,1,final destination of 10 calls
+B-256-256-threshold-numpy-u8-resident--2.1,run.py/threshold,exact output bytes,16777216,4920635545acf34631547c31e3e9779b8ca5f1f60a97ca15fe5099c5948305fc,1,final destination of 10 calls
+B-256-256-threshold-itk-resident--2.1,run.py/threshold,exact output bytes,16777216,4920635545acf34631547c31e3e9779b8ca5f1f60a97ca15fe5099c5948305fc,1,final destination of 10 calls
+B-256-256-threshold-rust-resident--2.1,run.py/threshold,exact output bytes,16777216,4920635545acf34631547c31e3e9779b8ca5f1f60a97ca15fe5099c5948305fc,1,final destination of 10 calls
+B-256-256-threshold-ramp-itk-resident--3.1,run.py/threshold,exact output bytes,16777216,06f39a5a4839068684a104f6a1ed662d68f25f5690ea18445d4689ef492c38aa,1,final destination of 10 calls
+B-256-256-threshold-ramp-numpy-u8-resident--3.1,run.py/threshold,exact output bytes,16777216,06f39a5a4839068684a104f6a1ed662d68f25f5690ea18445d4689ef492c38aa,1,final destination of 10 calls
+B-256-256-threshold-ramp-matlab-resident--3.1,run.py/threshold,exact output bytes,16777216,06f39a5a4839068684a104f6a1ed662d68f25f5690ea18445d4689ef492c38aa,1,final destination of 10 calls
+B-256-256-threshold-ramp-numpy-bool-resident--3.1,run.py/threshold,exact output bytes,16777216,06f39a5a4839068684a104f6a1ed662d68f25f5690ea18445d4689ef492c38aa,1,final destination of 10 calls
+B-256-256-threshold-ramp-rust-resident--3.1,run.py/threshold,exact output bytes,16777216,06f39a5a4839068684a104f6a1ed662d68f25f5690ea18445d4689ef492c38aa,1,final destination of 10 calls
+B-256-256-dilate-itk-resident--3.1,run.py/dilate,exact output bytes,16777216,214af1ba89baeda38873eafbe331d8ce45ff4e46141e96e3ed83061b67a599e3,1,final destination of 10 calls
+B-256-256-dilate-scipy-resident--3.1,run.py/dilate,exact output bytes,16777216,214af1ba89baeda38873eafbe331d8ce45ff4e46141e96e3ed83061b67a599e3,1,final destination of 10 calls
+B-256-256-dilate-matlab-resident--3.1,run.py/dilate,exact output bytes,16777216,214af1ba89baeda38873eafbe331d8ce45ff4e46141e96e3ed83061b67a599e3,1,final destination of 10 calls
+C-256-256-dilate-rust-full--3.1,run.py/dilate,exact output bytes,16777216,214af1ba89baeda38873eafbe331d8ce45ff4e46141e96e3ed83061b67a599e3,1,final destination of 10 calls
+B-256-256-dilate-rust-ring--3.1,run.py/dilate,exact output bytes,16777216,214af1ba89baeda38873eafbe331d8ce45ff4e46141e96e3ed83061b67a599e3,1,final destination of 10 calls
+B-256-256-erode-itk-resident--3.1,run.py/erode,exact output bytes,16777216,557bf8d5a6b83fc582cfd6bce0b9762280c2d573e188bcec67d3dde8ade28797,1,final destination of 10 calls
+B-256-256-erode-scipy-resident--3.1,run.py/erode,exact output bytes,16777216,557bf8d5a6b83fc582cfd6bce0b9762280c2d573e188bcec67d3dde8ade28797,1,final destination of 10 calls
+B-256-256-erode-matlab-resident--3.1,run.py/erode,exact output bytes,16777216,557bf8d5a6b83fc582cfd6bce0b9762280c2d573e188bcec67d3dde8ade28797,1,final destination of 10 calls
+C-256-256-erode-rust-full--3.1,run.py/erode,exact output bytes,16777216,557bf8d5a6b83fc582cfd6bce0b9762280c2d573e188bcec67d3dde8ade28797,1,final destination of 10 calls
+B-256-256-erode-rust-ring--3.1,run.py/erode,exact output bytes,16777216,557bf8d5a6b83fc582cfd6bce0b9762280c2d573e188bcec67d3dde8ade28797,1,final destination of 10 calls
+B-256-256-convolve-itk-resident--3.1,run.py/convolve,exact output bytes,16777216,74a931079e990d392acc5b8a762171cc1af82330016279afa5034dac872ae69e,1,final destination of 10 calls
+B-256-256-convolve-scipy-resident--3.1,run.py/convolve,exact output bytes,16777216,74a931079e990d392acc5b8a762171cc1af82330016279afa5034dac872ae69e,1,final destination of 10 calls
+B-256-256-convolve-matlab-resident--3.1,run.py/convolve,exact output bytes,16777216,74a931079e990d392acc5b8a762171cc1af82330016279afa5034dac872ae69e,1,final destination of 10 calls
+B-256-256-convolve-rust-resident--3.1,run.py/convolve,exact output bytes,16777216,74a931079e990d392acc5b8a762171cc1af82330016279afa5034dac872ae69e,1,final destination of 10 calls
+C-256-256-dilate3-rust-full--3.1,run.py/dilate3,exact output bytes,16777216,188f64b4e4e972ab13459a2177e1a9e91456673a4086442e696ce83df139e218,1,final destination of 10 calls
+C-256-256-dilate3-rust-ring--3.1,run.py/dilate3,exact output bytes,16777216,188f64b4e4e972ab13459a2177e1a9e91456673a4086442e696ce83df139e218,1,final destination of 10 calls
+B-256-256-threshold-itk-resident--3.1,run.py/threshold,exact output bytes,16777216,4920635545acf34631547c31e3e9779b8ca5f1f60a97ca15fe5099c5948305fc,1,final destination of 10 calls
+B-256-256-threshold-numpy-u8-resident--3.1,run.py/threshold,exact output bytes,16777216,4920635545acf34631547c31e3e9779b8ca5f1f60a97ca15fe5099c5948305fc,1,final destination of 10 calls
+B-256-256-threshold-matlab-resident--3.1,run.py/threshold,exact output bytes,16777216,4920635545acf34631547c31e3e9779b8ca5f1f60a97ca15fe5099c5948305fc,1,final destination of 10 calls
+B-256-256-threshold-numpy-bool-resident--3.1,run.py/threshold,exact output bytes,16777216,4920635545acf34631547c31e3e9779b8ca5f1f60a97ca15fe5099c5948305fc,1,final destination of 10 calls
+B-256-256-threshold-rust-resident--3.1,run.py/threshold,exact output bytes,16777216,4920635545acf34631547c31e3e9779b8ca5f1f60a97ca15fe5099c5948305fc,1,final destination of 10 calls
+B-256-256-threshold-rust-resident--4.1,run.py/threshold,exact output bytes,16777216,4920635545acf34631547c31e3e9779b8ca5f1f60a97ca15fe5099c5948305fc,1,final destination of 10 calls
+B-256-256-threshold-numpy-bool-resident--4.1,run.py/threshold,exact output bytes,16777216,4920635545acf34631547c31e3e9779b8ca5f1f60a97ca15fe5099c5948305fc,1,final destination of 10 calls
+B-256-256-threshold-numpy-u8-resident--4.1,run.py/threshold,exact output bytes,16777216,4920635545acf34631547c31e3e9779b8ca5f1f60a97ca15fe5099c5948305fc,1,final destination of 10 calls
+B-256-256-threshold-itk-resident--4.1,run.py/threshold,exact output bytes,16777216,4920635545acf34631547c31e3e9779b8ca5f1f60a97ca15fe5099c5948305fc,1,final destination of 10 calls
+C-256-256-dilate3-rust-ring--4.1,run.py/dilate3,exact output bytes,16777216,188f64b4e4e972ab13459a2177e1a9e91456673a4086442e696ce83df139e218,1,final destination of 10 calls
+C-256-256-dilate3-rust-full--4.1,run.py/dilate3,exact output bytes,16777216,188f64b4e4e972ab13459a2177e1a9e91456673a4086442e696ce83df139e218,1,final destination of 10 calls
+B-256-256-convolve-rust-resident--4.1,run.py/convolve,exact output bytes,16777216,74a931079e990d392acc5b8a762171cc1af82330016279afa5034dac872ae69e,1,final destination of 10 calls
+B-256-256-erode-rust-ring--4.1,run.py/erode,exact output bytes,16777216,557bf8d5a6b83fc582cfd6bce0b9762280c2d573e188bcec67d3dde8ade28797,1,final destination of 10 calls
+C-256-256-erode-rust-full--4.1,run.py/erode,exact output bytes,16777216,557bf8d5a6b83fc582cfd6bce0b9762280c2d573e188bcec67d3dde8ade28797,1,final destination of 10 calls
+B-256-256-dilate-rust-ring--4.1,run.py/dilate,exact output bytes,16777216,214af1ba89baeda38873eafbe331d8ce45ff4e46141e96e3ed83061b67a599e3,1,final destination of 10 calls
+C-256-256-dilate-rust-full--4.1,run.py/dilate,exact output bytes,16777216,214af1ba89baeda38873eafbe331d8ce45ff4e46141e96e3ed83061b67a599e3,1,final destination of 10 calls
+B-256-256-threshold-ramp-rust-resident--4.1,run.py/threshold,exact output bytes,16777216,06f39a5a4839068684a104f6a1ed662d68f25f5690ea18445d4689ef492c38aa,1,final destination of 10 calls
+B-256-256-threshold-ramp-numpy-bool-resident--4.1,run.py/threshold,exact output bytes,16777216,06f39a5a4839068684a104f6a1ed662d68f25f5690ea18445d4689ef492c38aa,1,final destination of 10 calls
+B-256-256-threshold-ramp-numpy-u8-resident--4.1,run.py/threshold,exact output bytes,16777216,06f39a5a4839068684a104f6a1ed662d68f25f5690ea18445d4689ef492c38aa,1,final destination of 10 calls
+B-256-256-threshold-ramp-itk-resident--4.1,run.py/threshold,exact output bytes,16777216,06f39a5a4839068684a104f6a1ed662d68f25f5690ea18445d4689ef492c38aa,1,final destination of 10 calls
+C-256-256-dilate-rust-full--5.1,run.py/dilate,exact output bytes,16777216,214af1ba89baeda38873eafbe331d8ce45ff4e46141e96e3ed83061b67a599e3,1,final destination of 10 calls
+B-256-256-dilate-rust-ring--5.1,run.py/dilate,exact output bytes,16777216,214af1ba89baeda38873eafbe331d8ce45ff4e46141e96e3ed83061b67a599e3,1,final destination of 10 calls
+C-256-256-erode-rust-full--5.1,run.py/erode,exact output bytes,16777216,557bf8d5a6b83fc582cfd6bce0b9762280c2d573e188bcec67d3dde8ade28797,1,final destination of 10 calls
+B-256-256-erode-rust-ring--5.1,run.py/erode,exact output bytes,16777216,557bf8d5a6b83fc582cfd6bce0b9762280c2d573e188bcec67d3dde8ade28797,1,final destination of 10 calls
+B-256-256-convolve-rust-resident--5.1,run.py/convolve,exact output bytes,16777216,74a931079e990d392acc5b8a762171cc1af82330016279afa5034dac872ae69e,1,final destination of 10 calls
+C-256-256-dilate3-rust-ring--5.1,run.py/dilate3,exact output bytes,16777216,188f64b4e4e972ab13459a2177e1a9e91456673a4086442e696ce83df139e218,1,final destination of 10 calls
+C-256-256-dilate3-rust-full--5.1,run.py/dilate3,exact output bytes,16777216,188f64b4e4e972ab13459a2177e1a9e91456673a4086442e696ce83df139e218,1,final destination of 10 calls
+B-256-256-threshold-numpy-u8-resident--5.1,run.py/threshold,exact output bytes,16777216,4920635545acf34631547c31e3e9779b8ca5f1f60a97ca15fe5099c5948305fc,1,final destination of 10 calls
+B-256-256-threshold-numpy-bool-resident--5.1,run.py/threshold,exact output bytes,16777216,4920635545acf34631547c31e3e9779b8ca5f1f60a97ca15fe5099c5948305fc,1,final destination of 10 calls
+B-256-256-threshold-rust-resident--5.1,run.py/threshold,exact output bytes,16777216,4920635545acf34631547c31e3e9779b8ca5f1f60a97ca15fe5099c5948305fc,1,final destination of 10 calls
+B-256-256-threshold-itk-resident--5.1,run.py/threshold,exact output bytes,16777216,4920635545acf34631547c31e3e9779b8ca5f1f60a97ca15fe5099c5948305fc,1,final destination of 10 calls
+B-256-256-threshold-ramp-numpy-u8-resident--5.1,run.py/threshold,exact output bytes,16777216,06f39a5a4839068684a104f6a1ed662d68f25f5690ea18445d4689ef492c38aa,1,final destination of 10 calls
+B-256-256-threshold-ramp-numpy-bool-resident--5.1,run.py/threshold,exact output bytes,16777216,06f39a5a4839068684a104f6a1ed662d68f25f5690ea18445d4689ef492c38aa,1,final destination of 10 calls
+B-256-256-threshold-ramp-rust-resident--5.1,run.py/threshold,exact output bytes,16777216,06f39a5a4839068684a104f6a1ed662d68f25f5690ea18445d4689ef492c38aa,1,final destination of 10 calls
+B-256-256-threshold-ramp-itk-resident--5.1,run.py/threshold,exact output bytes,16777216,06f39a5a4839068684a104f6a1ed662d68f25f5690ea18445d4689ef492c38aa,1,final destination of 10 calls
+B-512-512-threshold-rust-resident--1.1,run.py/threshold,exact output bytes,134217728,91f9321ecd7bfd2b31da57b90dc67a5e50af76dd9e65dc738ed8810ad9fb538f,1,final destination of 10 calls
+B-512-512-threshold-itk-resident--1.1,run.py/threshold,exact output bytes,134217728,91f9321ecd7bfd2b31da57b90dc67a5e50af76dd9e65dc738ed8810ad9fb538f,1,final destination of 10 calls
+B-512-512-threshold-numpy-u8-resident--1.1,run.py/threshold,exact output bytes,134217728,91f9321ecd7bfd2b31da57b90dc67a5e50af76dd9e65dc738ed8810ad9fb538f,1,final destination of 10 calls
+B-512-512-threshold-matlab-resident--1.1,run.py/threshold,exact output bytes,134217728,91f9321ecd7bfd2b31da57b90dc67a5e50af76dd9e65dc738ed8810ad9fb538f,1,final destination of 10 calls
+B-512-512-threshold-numpy-bool-resident--1.1,run.py/threshold,exact output bytes,134217728,91f9321ecd7bfd2b31da57b90dc67a5e50af76dd9e65dc738ed8810ad9fb538f,1,final destination of 10 calls
+B-512-512-threshold-ramp-rust-resident--1.1,run.py/threshold,exact output bytes,134217728,1b0020e3fef381ace98510950580b7273cd6ea14ef7920f363bff738d90bf53a,1,final destination of 10 calls
+B-512-512-threshold-ramp-itk-resident--1.1,run.py/threshold,exact output bytes,134217728,1b0020e3fef381ace98510950580b7273cd6ea14ef7920f363bff738d90bf53a,1,final destination of 10 calls
+B-512-512-threshold-ramp-numpy-u8-resident--1.1,run.py/threshold,exact output bytes,134217728,1b0020e3fef381ace98510950580b7273cd6ea14ef7920f363bff738d90bf53a,1,final destination of 10 calls
+B-512-512-threshold-ramp-matlab-resident--1.1,run.py/threshold,exact output bytes,134217728,1b0020e3fef381ace98510950580b7273cd6ea14ef7920f363bff738d90bf53a,1,final destination of 10 calls
+B-512-512-threshold-ramp-numpy-bool-resident--1.1,run.py/threshold,exact output bytes,134217728,1b0020e3fef381ace98510950580b7273cd6ea14ef7920f363bff738d90bf53a,1,final destination of 10 calls
+B-512-512-dilate-rust-ring--1.1,run.py/dilate,exact output bytes,134217728,9f84b8f9ca91d1272f7a70ed281100c417d2208f2709edd19ac2e784f3321816,1,final destination of 10 calls
+B-512-512-dilate-itk-resident--1.1,run.py/dilate,exact output bytes,134217728,9f84b8f9ca91d1272f7a70ed281100c417d2208f2709edd19ac2e784f3321816,1,final destination of 10 calls
+B-512-512-dilate-scipy-resident--1.1,run.py/dilate,exact output bytes,134217728,9f84b8f9ca91d1272f7a70ed281100c417d2208f2709edd19ac2e784f3321816,1,final destination of 10 calls
+B-512-512-dilate-matlab-resident--1.1,run.py/dilate,exact output bytes,134217728,9f84b8f9ca91d1272f7a70ed281100c417d2208f2709edd19ac2e784f3321816,1,final destination of 10 calls
+C-512-512-dilate-rust-full--1.1,run.py/dilate,exact output bytes,134217728,9f84b8f9ca91d1272f7a70ed281100c417d2208f2709edd19ac2e784f3321816,1,final destination of 10 calls
+B-512-512-erode-rust-ring--1.1,run.py/erode,exact output bytes,134217728,6d5bc056a70929d5157eb7e0e36d127a72628ebebd835f9be65b5935a16af806,1,final destination of 10 calls
+B-512-512-erode-itk-resident--1.1,run.py/erode,exact output bytes,134217728,6d5bc056a70929d5157eb7e0e36d127a72628ebebd835f9be65b5935a16af806,1,final destination of 10 calls
+B-512-512-erode-scipy-resident--1.1,run.py/erode,exact output bytes,134217728,6d5bc056a70929d5157eb7e0e36d127a72628ebebd835f9be65b5935a16af806,1,final destination of 10 calls
+B-512-512-erode-matlab-resident--1.1,run.py/erode,exact output bytes,134217728,6d5bc056a70929d5157eb7e0e36d127a72628ebebd835f9be65b5935a16af806,1,final destination of 10 calls
+C-512-512-erode-rust-full--1.1,run.py/erode,exact output bytes,134217728,6d5bc056a70929d5157eb7e0e36d127a72628ebebd835f9be65b5935a16af806,1,final destination of 10 calls
+B-512-512-convolve-rust-resident--1.1,run.py/convolve,exact output bytes,134217728,8497244bfc4c5b682ce60822d0440db6f92fe4123e30f5c8169564d04662a096,1,final destination of 10 calls
+B-512-512-convolve-itk-resident--1.1,run.py/convolve,exact output bytes,134217728,8497244bfc4c5b682ce60822d0440db6f92fe4123e30f5c8169564d04662a096,1,final destination of 10 calls
+B-512-512-convolve-scipy-resident--1.1,run.py/convolve,exact output bytes,134217728,8497244bfc4c5b682ce60822d0440db6f92fe4123e30f5c8169564d04662a096,1,final destination of 10 calls
+B-512-512-convolve-matlab-resident--1.1,run.py/convolve,exact output bytes,134217728,8497244bfc4c5b682ce60822d0440db6f92fe4123e30f5c8169564d04662a096,1,final destination of 10 calls
+C-512-512-dilate3-rust-ring--1.1,run.py/dilate3,exact output bytes,134217728,cadcd1b9de945d758b3f67ce3d2f2b61a391f62fd9943aa44b18de3252d2d831,1,final destination of 10 calls
+C-512-512-dilate3-rust-full--1.1,run.py/dilate3,exact output bytes,134217728,cadcd1b9de945d758b3f67ce3d2f2b61a391f62fd9943aa44b18de3252d2d831,1,final destination of 10 calls
+C-512-512-dilate3-rust-full--2.1,run.py/dilate3,exact output bytes,134217728,cadcd1b9de945d758b3f67ce3d2f2b61a391f62fd9943aa44b18de3252d2d831,1,final destination of 10 calls
+C-512-512-dilate3-rust-ring--2.1,run.py/dilate3,exact output bytes,134217728,cadcd1b9de945d758b3f67ce3d2f2b61a391f62fd9943aa44b18de3252d2d831,1,final destination of 10 calls
+B-512-512-convolve-matlab-resident--2.1,run.py/convolve,exact output bytes,134217728,8497244bfc4c5b682ce60822d0440db6f92fe4123e30f5c8169564d04662a096,1,final destination of 10 calls
+B-512-512-convolve-scipy-resident--2.1,run.py/convolve,exact output bytes,134217728,8497244bfc4c5b682ce60822d0440db6f92fe4123e30f5c8169564d04662a096,1,final destination of 10 calls
+B-512-512-convolve-itk-resident--2.1,run.py/convolve,exact output bytes,134217728,8497244bfc4c5b682ce60822d0440db6f92fe4123e30f5c8169564d04662a096,1,final destination of 10 calls
+B-512-512-convolve-rust-resident--2.1,run.py/convolve,exact output bytes,134217728,8497244bfc4c5b682ce60822d0440db6f92fe4123e30f5c8169564d04662a096,1,final destination of 10 calls
+C-512-512-erode-rust-full--2.1,run.py/erode,exact output bytes,134217728,6d5bc056a70929d5157eb7e0e36d127a72628ebebd835f9be65b5935a16af806,1,final destination of 10 calls
+B-512-512-erode-matlab-resident--2.1,run.py/erode,exact output bytes,134217728,6d5bc056a70929d5157eb7e0e36d127a72628ebebd835f9be65b5935a16af806,1,final destination of 10 calls
+B-512-512-erode-scipy-resident--2.1,run.py/erode,exact output bytes,134217728,6d5bc056a70929d5157eb7e0e36d127a72628ebebd835f9be65b5935a16af806,1,final destination of 10 calls
+B-512-512-erode-itk-resident--2.1,run.py/erode,exact output bytes,134217728,6d5bc056a70929d5157eb7e0e36d127a72628ebebd835f9be65b5935a16af806,1,final destination of 10 calls
+B-512-512-erode-rust-ring--2.1,run.py/erode,exact output bytes,134217728,6d5bc056a70929d5157eb7e0e36d127a72628ebebd835f9be65b5935a16af806,1,final destination of 10 calls
+C-512-512-dilate-rust-full--2.1,run.py/dilate,exact output bytes,134217728,9f84b8f9ca91d1272f7a70ed281100c417d2208f2709edd19ac2e784f3321816,1,final destination of 10 calls
+B-512-512-dilate-matlab-resident--2.1,run.py/dilate,exact output bytes,134217728,9f84b8f9ca91d1272f7a70ed281100c417d2208f2709edd19ac2e784f3321816,1,final destination of 10 calls
+B-512-512-dilate-scipy-resident--2.1,run.py/dilate,exact output bytes,134217728,9f84b8f9ca91d1272f7a70ed281100c417d2208f2709edd19ac2e784f3321816,1,final destination of 10 calls
+B-512-512-dilate-itk-resident--2.1,run.py/dilate,exact output bytes,134217728,9f84b8f9ca91d1272f7a70ed281100c417d2208f2709edd19ac2e784f3321816,1,final destination of 10 calls
+B-512-512-dilate-rust-ring--2.1,run.py/dilate,exact output bytes,134217728,9f84b8f9ca91d1272f7a70ed281100c417d2208f2709edd19ac2e784f3321816,1,final destination of 10 calls
+B-512-512-threshold-ramp-numpy-bool-resident--2.1,run.py/threshold,exact output bytes,134217728,1b0020e3fef381ace98510950580b7273cd6ea14ef7920f363bff738d90bf53a,1,final destination of 10 calls
+B-512-512-threshold-ramp-matlab-resident--2.1,run.py/threshold,exact output bytes,134217728,1b0020e3fef381ace98510950580b7273cd6ea14ef7920f363bff738d90bf53a,1,final destination of 10 calls
+B-512-512-threshold-ramp-numpy-u8-resident--2.1,run.py/threshold,exact output bytes,134217728,1b0020e3fef381ace98510950580b7273cd6ea14ef7920f363bff738d90bf53a,1,final destination of 10 calls
+B-512-512-threshold-ramp-itk-resident--2.1,run.py/threshold,exact output bytes,134217728,1b0020e3fef381ace98510950580b7273cd6ea14ef7920f363bff738d90bf53a,1,final destination of 10 calls
+B-512-512-threshold-ramp-rust-resident--2.1,run.py/threshold,exact output bytes,134217728,1b0020e3fef381ace98510950580b7273cd6ea14ef7920f363bff738d90bf53a,1,final destination of 10 calls
+B-512-512-threshold-numpy-bool-resident--2.1,run.py/threshold,exact output bytes,134217728,91f9321ecd7bfd2b31da57b90dc67a5e50af76dd9e65dc738ed8810ad9fb538f,1,final destination of 10 calls
+B-512-512-threshold-matlab-resident--2.1,run.py/threshold,exact output bytes,134217728,91f9321ecd7bfd2b31da57b90dc67a5e50af76dd9e65dc738ed8810ad9fb538f,1,final destination of 10 calls
+B-512-512-threshold-numpy-u8-resident--2.1,run.py/threshold,exact output bytes,134217728,91f9321ecd7bfd2b31da57b90dc67a5e50af76dd9e65dc738ed8810ad9fb538f,1,final destination of 10 calls
+B-512-512-threshold-itk-resident--2.1,run.py/threshold,exact output bytes,134217728,91f9321ecd7bfd2b31da57b90dc67a5e50af76dd9e65dc738ed8810ad9fb538f,1,final destination of 10 calls
+B-512-512-threshold-rust-resident--2.1,run.py/threshold,exact output bytes,134217728,91f9321ecd7bfd2b31da57b90dc67a5e50af76dd9e65dc738ed8810ad9fb538f,1,final destination of 10 calls
+B-512-512-threshold-ramp-itk-resident--3.1,run.py/threshold,exact output bytes,134217728,1b0020e3fef381ace98510950580b7273cd6ea14ef7920f363bff738d90bf53a,1,final destination of 10 calls
+B-512-512-threshold-ramp-numpy-u8-resident--3.1,run.py/threshold,exact output bytes,134217728,1b0020e3fef381ace98510950580b7273cd6ea14ef7920f363bff738d90bf53a,1,final destination of 10 calls
+B-512-512-threshold-ramp-matlab-resident--3.1,run.py/threshold,exact output bytes,134217728,1b0020e3fef381ace98510950580b7273cd6ea14ef7920f363bff738d90bf53a,1,final destination of 10 calls
+B-512-512-threshold-ramp-numpy-bool-resident--3.1,run.py/threshold,exact output bytes,134217728,1b0020e3fef381ace98510950580b7273cd6ea14ef7920f363bff738d90bf53a,1,final destination of 10 calls
+B-512-512-threshold-ramp-rust-resident--3.1,run.py/threshold,exact output bytes,134217728,1b0020e3fef381ace98510950580b7273cd6ea14ef7920f363bff738d90bf53a,1,final destination of 10 calls
+B-512-512-dilate-itk-resident--3.1,run.py/dilate,exact output bytes,134217728,9f84b8f9ca91d1272f7a70ed281100c417d2208f2709edd19ac2e784f3321816,1,final destination of 10 calls
+B-512-512-dilate-scipy-resident--3.1,run.py/dilate,exact output bytes,134217728,9f84b8f9ca91d1272f7a70ed281100c417d2208f2709edd19ac2e784f3321816,1,final destination of 10 calls
+B-512-512-dilate-matlab-resident--3.1,run.py/dilate,exact output bytes,134217728,9f84b8f9ca91d1272f7a70ed281100c417d2208f2709edd19ac2e784f3321816,1,final destination of 10 calls
+C-512-512-dilate-rust-full--3.1,run.py/dilate,exact output bytes,134217728,9f84b8f9ca91d1272f7a70ed281100c417d2208f2709edd19ac2e784f3321816,1,final destination of 10 calls
+B-512-512-dilate-rust-ring--3.1,run.py/dilate,exact output bytes,134217728,9f84b8f9ca91d1272f7a70ed281100c417d2208f2709edd19ac2e784f3321816,1,final destination of 10 calls
+B-512-512-erode-itk-resident--3.1,run.py/erode,exact output bytes,134217728,6d5bc056a70929d5157eb7e0e36d127a72628ebebd835f9be65b5935a16af806,1,final destination of 10 calls
+B-512-512-erode-scipy-resident--3.1,run.py/erode,exact output bytes,134217728,6d5bc056a70929d5157eb7e0e36d127a72628ebebd835f9be65b5935a16af806,1,final destination of 10 calls
+B-512-512-erode-matlab-resident--3.1,run.py/erode,exact output bytes,134217728,6d5bc056a70929d5157eb7e0e36d127a72628ebebd835f9be65b5935a16af806,1,final destination of 10 calls
+C-512-512-erode-rust-full--3.1,run.py/erode,exact output bytes,134217728,6d5bc056a70929d5157eb7e0e36d127a72628ebebd835f9be65b5935a16af806,1,final destination of 10 calls
+B-512-512-erode-rust-ring--3.1,run.py/erode,exact output bytes,134217728,6d5bc056a70929d5157eb7e0e36d127a72628ebebd835f9be65b5935a16af806,1,final destination of 10 calls
+B-512-512-convolve-itk-resident--3.1,run.py/convolve,exact output bytes,134217728,8497244bfc4c5b682ce60822d0440db6f92fe4123e30f5c8169564d04662a096,1,final destination of 10 calls
+B-512-512-convolve-scipy-resident--3.1,run.py/convolve,exact output bytes,134217728,8497244bfc4c5b682ce60822d0440db6f92fe4123e30f5c8169564d04662a096,1,final destination of 10 calls
+B-512-512-convolve-matlab-resident--3.1,run.py/convolve,exact output bytes,134217728,8497244bfc4c5b682ce60822d0440db6f92fe4123e30f5c8169564d04662a096,1,final destination of 10 calls
+B-512-512-convolve-rust-resident--3.1,run.py/convolve,exact output bytes,134217728,8497244bfc4c5b682ce60822d0440db6f92fe4123e30f5c8169564d04662a096,1,final destination of 10 calls
+C-512-512-dilate3-rust-full--3.1,run.py/dilate3,exact output bytes,134217728,cadcd1b9de945d758b3f67ce3d2f2b61a391f62fd9943aa44b18de3252d2d831,1,final destination of 10 calls
+C-512-512-dilate3-rust-ring--3.1,run.py/dilate3,exact output bytes,134217728,cadcd1b9de945d758b3f67ce3d2f2b61a391f62fd9943aa44b18de3252d2d831,1,final destination of 10 calls
+B-512-512-threshold-itk-resident--3.1,run.py/threshold,exact output bytes,134217728,91f9321ecd7bfd2b31da57b90dc67a5e50af76dd9e65dc738ed8810ad9fb538f,1,final destination of 10 calls
+B-512-512-threshold-numpy-u8-resident--3.1,run.py/threshold,exact output bytes,134217728,91f9321ecd7bfd2b31da57b90dc67a5e50af76dd9e65dc738ed8810ad9fb538f,1,final destination of 10 calls
+B-512-512-threshold-matlab-resident--3.1,run.py/threshold,exact output bytes,134217728,91f9321ecd7bfd2b31da57b90dc67a5e50af76dd9e65dc738ed8810ad9fb538f,1,final destination of 10 calls
+B-512-512-threshold-numpy-bool-resident--3.1,run.py/threshold,exact output bytes,134217728,91f9321ecd7bfd2b31da57b90dc67a5e50af76dd9e65dc738ed8810ad9fb538f,1,final destination of 10 calls
+B-512-512-threshold-rust-resident--3.1,run.py/threshold,exact output bytes,134217728,91f9321ecd7bfd2b31da57b90dc67a5e50af76dd9e65dc738ed8810ad9fb538f,1,final destination of 10 calls
+A-512-32-box-rust-volume--1.1,clipped first moments,bitwise fifth sweep + ordered checksum,8388608,d89663013f280e92,1,"four timed sweeps, zero Rust heap requests"
+A-512-32-box-rust-list--1.1,clipped first moments,bitwise fifth sweep + ordered checksum,8388608,d89663013f280e92,1,"four timed sweeps, zero Rust heap requests"
+A-512-32-box-rust-borrowed-1-1.1,clipped first moments,bitwise fifth sweep + ordered checksum,8388608,d89663013f280e92,1,"four timed sweeps, zero Rust heap requests"
+A-512-32-box-rust-packed-1-1.1,clipped first moments,bitwise fifth sweep + ordered checksum,8388608,d89663013f280e92,1,"four timed sweeps, zero Rust heap requests"
+A-512-32-box-rust-borrowed-2-1.1,clipped first moments,bitwise fifth sweep + ordered checksum,8388608,d89663013f280e92,1,"four timed sweeps, zero Rust heap requests"
+A-512-32-box-rust-packed-2-1.1,clipped first moments,bitwise fifth sweep + ordered checksum,8388608,d89663013f280e92,1,"four timed sweeps, zero Rust heap requests"
+A-512-32-box-rust-borrowed-4-1.1,clipped first moments,bitwise fifth sweep + ordered checksum,8388608,d89663013f280e92,1,"four timed sweeps, zero Rust heap requests"
+A-512-32-box-rust-packed-4-1.1,clipped first moments,bitwise fifth sweep + ordered checksum,8388608,d89663013f280e92,1,"four timed sweeps, zero Rust heap requests"
+A-512-32-box-rust-borrowed-8-1.1,clipped first moments,bitwise fifth sweep + ordered checksum,8388608,d89663013f280e92,1,"four timed sweeps, zero Rust heap requests"
+A-512-32-box-rust-packed-8-1.1,clipped first moments,bitwise fifth sweep + ordered checksum,8388608,d89663013f280e92,1,"four timed sweeps, zero Rust heap requests"
+A-512-32-box-rust-borrowed-16-1.1,clipped first moments,bitwise fifth sweep + ordered checksum,8388608,d89663013f280e92,1,"four timed sweeps, zero Rust heap requests"
+A-512-32-box-rust-packed-16-1.1,clipped first moments,bitwise fifth sweep + ordered checksum,8388608,d89663013f280e92,1,"four timed sweeps, zero Rust heap requests"
+A-512-32-box-rust-borrowed-32-1.1,clipped first moments,bitwise fifth sweep + ordered checksum,8388608,d89663013f280e92,1,"four timed sweeps, zero Rust heap requests"
+A-512-32-box-rust-packed-32-1.1,clipped first moments,bitwise fifth sweep + ordered checksum,8388608,d89663013f280e92,1,"four timed sweeps, zero Rust heap requests"
+A-512-32-box-rust-borrowed-2-2.1,clipped first moments,bitwise fifth sweep + ordered checksum,8388608,d89663013f280e92,1,"four timed sweeps, zero Rust heap requests"
+A-512-32-box-rust-packed-1-2.1,clipped first moments,bitwise fifth sweep + ordered checksum,8388608,d89663013f280e92,1,"four timed sweeps, zero Rust heap requests"
+A-512-32-box-rust-borrowed-1-2.1,clipped first moments,bitwise fifth sweep + ordered checksum,8388608,d89663013f280e92,1,"four timed sweeps, zero Rust heap requests"
+A-512-32-box-rust-list--2.1,clipped first moments,bitwise fifth sweep + ordered checksum,8388608,d89663013f280e92,1,"four timed sweeps, zero Rust heap requests"
+A-512-32-box-rust-volume--2.1,clipped first moments,bitwise fifth sweep + ordered checksum,8388608,d89663013f280e92,1,"four timed sweeps, zero Rust heap requests"
+A-512-32-box-rust-packed-32-2.1,clipped first moments,bitwise fifth sweep + ordered checksum,8388608,d89663013f280e92,1,"four timed sweeps, zero Rust heap requests"
+A-512-32-box-rust-borrowed-32-2.1,clipped first moments,bitwise fifth sweep + ordered checksum,8388608,d89663013f280e92,1,"four timed sweeps, zero Rust heap requests"
+A-512-32-box-rust-packed-16-2.1,clipped first moments,bitwise fifth sweep + ordered checksum,8388608,d89663013f280e92,1,"four timed sweeps, zero Rust heap requests"
+A-512-32-box-rust-borrowed-16-2.1,clipped first moments,bitwise fifth sweep + ordered checksum,8388608,d89663013f280e92,1,"four timed sweeps, zero Rust heap requests"
+A-512-32-box-rust-packed-8-2.1,clipped first moments,bitwise fifth sweep + ordered checksum,8388608,d89663013f280e92,1,"four timed sweeps, zero Rust heap requests"
+A-512-32-box-rust-borrowed-8-2.1,clipped first moments,bitwise fifth sweep + ordered checksum,8388608,d89663013f280e92,1,"four timed sweeps, zero Rust heap requests"
+A-512-32-box-rust-packed-4-2.1,clipped first moments,bitwise fifth sweep + ordered checksum,8388608,d89663013f280e92,1,"four timed sweeps, zero Rust heap requests"
+A-512-32-box-rust-borrowed-4-2.1,clipped first moments,bitwise fifth sweep + ordered checksum,8388608,d89663013f280e92,1,"four timed sweeps, zero Rust heap requests"
+A-512-32-box-rust-packed-2-2.1,clipped first moments,bitwise fifth sweep + ordered checksum,8388608,d89663013f280e92,1,"four timed sweeps, zero Rust heap requests"
+A-512-32-box-rust-packed-16-3.1,clipped first moments,bitwise fifth sweep + ordered checksum,8388608,d89663013f280e92,1,"four timed sweeps, zero Rust heap requests"
+A-512-32-box-rust-borrowed-32-3.1,clipped first moments,bitwise fifth sweep + ordered checksum,8388608,d89663013f280e92,1,"four timed sweeps, zero Rust heap requests"
+A-512-32-box-rust-packed-32-3.1,clipped first moments,bitwise fifth sweep + ordered checksum,8388608,d89663013f280e92,1,"four timed sweeps, zero Rust heap requests"
+A-512-32-box-rust-volume--3.1,clipped first moments,bitwise fifth sweep + ordered checksum,8388608,d89663013f280e92,1,"four timed sweeps, zero Rust heap requests"
+A-512-32-box-rust-list--3.1,clipped first moments,bitwise fifth sweep + ordered checksum,8388608,d89663013f280e92,1,"four timed sweeps, zero Rust heap requests"
+A-512-32-box-rust-borrowed-1-3.1,clipped first moments,bitwise fifth sweep + ordered checksum,8388608,d89663013f280e92,1,"four timed sweeps, zero Rust heap requests"
+A-512-32-box-rust-packed-1-3.1,clipped first moments,bitwise fifth sweep + ordered checksum,8388608,d89663013f280e92,1,"four timed sweeps, zero Rust heap requests"
+A-512-32-box-rust-borrowed-2-3.1,clipped first moments,bitwise fifth sweep + ordered checksum,8388608,d89663013f280e92,1,"four timed sweeps, zero Rust heap requests"
+A-512-32-box-rust-packed-2-3.1,clipped first moments,bitwise fifth sweep + ordered checksum,8388608,d89663013f280e92,1,"four timed sweeps, zero Rust heap requests"
+A-512-32-box-rust-borrowed-4-3.1,clipped first moments,bitwise fifth sweep + ordered checksum,8388608,d89663013f280e92,1,"four timed sweeps, zero Rust heap requests"
+A-512-32-box-rust-packed-4-3.1,clipped first moments,bitwise fifth sweep + ordered checksum,8388608,d89663013f280e92,1,"four timed sweeps, zero Rust heap requests"
+A-512-32-box-rust-borrowed-8-3.1,clipped first moments,bitwise fifth sweep + ordered checksum,8388608,d89663013f280e92,1,"four timed sweeps, zero Rust heap requests"
+A-512-32-box-rust-packed-8-3.1,clipped first moments,bitwise fifth sweep + ordered checksum,8388608,d89663013f280e92,1,"four timed sweeps, zero Rust heap requests"
+A-512-32-box-rust-borrowed-16-3.1,clipped first moments,bitwise fifth sweep + ordered checksum,8388608,d89663013f280e92,1,"four timed sweeps, zero Rust heap requests"
+A-512-32-box-rust-list--4.1,clipped first moments,bitwise fifth sweep + ordered checksum,8388608,d89663013f280e92,1,"four timed sweeps, zero Rust heap requests"
+A-512-32-box-rust-volume--4.1,clipped first moments,bitwise fifth sweep + ordered checksum,8388608,d89663013f280e92,1,"four timed sweeps, zero Rust heap requests"
+A-512-32-box-rust-packed-32-4.1,clipped first moments,bitwise fifth sweep + ordered checksum,8388608,d89663013f280e92,1,"four timed sweeps, zero Rust heap requests"
+A-512-32-box-rust-borrowed-32-4.1,clipped first moments,bitwise fifth sweep + ordered checksum,8388608,d89663013f280e92,1,"four timed sweeps, zero Rust heap requests"
+A-512-32-box-rust-packed-16-4.1,clipped first moments,bitwise fifth sweep + ordered checksum,8388608,d89663013f280e92,1,"four timed sweeps, zero Rust heap requests"
+A-512-32-box-rust-borrowed-16-4.1,clipped first moments,bitwise fifth sweep + ordered checksum,8388608,d89663013f280e92,1,"four timed sweeps, zero Rust heap requests"
+A-512-32-box-rust-packed-8-4.1,clipped first moments,bitwise fifth sweep + ordered checksum,8388608,d89663013f280e92,1,"four timed sweeps, zero Rust heap requests"
+A-512-32-box-rust-borrowed-8-4.1,clipped first moments,bitwise fifth sweep + ordered checksum,8388608,d89663013f280e92,1,"four timed sweeps, zero Rust heap requests"
+A-512-32-box-rust-packed-4-4.1,clipped first moments,bitwise fifth sweep + ordered checksum,8388608,d89663013f280e92,1,"four timed sweeps, zero Rust heap requests"
+A-512-32-box-rust-borrowed-4-4.1,clipped first moments,bitwise fifth sweep + ordered checksum,8388608,d89663013f280e92,1,"four timed sweeps, zero Rust heap requests"
+A-512-32-box-rust-packed-2-4.1,clipped first moments,bitwise fifth sweep + ordered checksum,8388608,d89663013f280e92,1,"four timed sweeps, zero Rust heap requests"
+A-512-32-box-rust-borrowed-2-4.1,clipped first moments,bitwise fifth sweep + ordered checksum,8388608,d89663013f280e92,1,"four timed sweeps, zero Rust heap requests"
+A-512-32-box-rust-packed-1-4.1,clipped first moments,bitwise fifth sweep + ordered checksum,8388608,d89663013f280e92,1,"four timed sweeps, zero Rust heap requests"
+A-512-32-box-rust-borrowed-1-4.1,clipped first moments,bitwise fifth sweep + ordered checksum,8388608,d89663013f280e92,1,"four timed sweeps, zero Rust heap requests"
+A-512-32-box-rust-borrowed-8-5.1,clipped first moments,bitwise fifth sweep + ordered checksum,8388608,d89663013f280e92,1,"four timed sweeps, zero Rust heap requests"
+A-512-32-box-rust-packed-8-5.1,clipped first moments,bitwise fifth sweep + ordered checksum,8388608,d89663013f280e92,1,"four timed sweeps, zero Rust heap requests"
+A-512-32-box-rust-borrowed-16-5.1,clipped first moments,bitwise fifth sweep + ordered checksum,8388608,d89663013f280e92,1,"four timed sweeps, zero Rust heap requests"
+A-512-32-box-rust-packed-16-5.1,clipped first moments,bitwise fifth sweep + ordered checksum,8388608,d89663013f280e92,1,"four timed sweeps, zero Rust heap requests"
+A-512-32-box-rust-borrowed-32-5.1,clipped first moments,bitwise fifth sweep + ordered checksum,8388608,d89663013f280e92,1,"four timed sweeps, zero Rust heap requests"
+A-512-32-box-rust-packed-32-5.1,clipped first moments,bitwise fifth sweep + ordered checksum,8388608,d89663013f280e92,1,"four timed sweeps, zero Rust heap requests"
+A-512-32-box-rust-volume--5.1,clipped first moments,bitwise fifth sweep + ordered checksum,8388608,d89663013f280e92,1,"four timed sweeps, zero Rust heap requests"
+A-512-32-box-rust-list--5.1,clipped first moments,bitwise fifth sweep + ordered checksum,8388608,d89663013f280e92,1,"four timed sweeps, zero Rust heap requests"
+A-512-32-box-rust-borrowed-1-5.1,clipped first moments,bitwise fifth sweep + ordered checksum,8388608,d89663013f280e92,1,"four timed sweeps, zero Rust heap requests"
+A-512-32-box-rust-packed-1-5.1,clipped first moments,bitwise fifth sweep + ordered checksum,8388608,d89663013f280e92,1,"four timed sweeps, zero Rust heap requests"
+A-512-32-box-rust-borrowed-2-5.1,clipped first moments,bitwise fifth sweep + ordered checksum,8388608,d89663013f280e92,1,"four timed sweeps, zero Rust heap requests"
+A-512-32-box-rust-packed-2-5.1,clipped first moments,bitwise fifth sweep + ordered checksum,8388608,d89663013f280e92,1,"four timed sweeps, zero Rust heap requests"
+A-512-32-box-rust-borrowed-4-5.1,clipped first moments,bitwise fifth sweep + ordered checksum,8388608,d89663013f280e92,1,"four timed sweeps, zero Rust heap requests"
+A-512-32-box-rust-packed-4-5.1,clipped first moments,bitwise fifth sweep + ordered checksum,8388608,d89663013f280e92,1,"four timed sweeps, zero Rust heap requests"
+A-512-35-box-rust-volume--1.1,clipped first moments,bitwise fifth sweep + ordered checksum,9175040,f4a1f824d734bcd1,1,"four timed sweeps, zero Rust heap requests"
+A-512-35-box-rust-list--1.1,clipped first moments,bitwise fifth sweep + ordered checksum,9175040,f4a1f824d734bcd1,1,"four timed sweeps, zero Rust heap requests"
+A-512-35-box-rust-borrowed-1-1.1,clipped first moments,bitwise fifth sweep + ordered checksum,9175040,f4a1f824d734bcd1,1,"four timed sweeps, zero Rust heap requests"
+A-512-35-box-rust-packed-1-1.1,clipped first moments,bitwise fifth sweep + ordered checksum,9175040,f4a1f824d734bcd1,1,"four timed sweeps, zero Rust heap requests"
+A-512-35-box-rust-borrowed-2-1.1,clipped first moments,bitwise fifth sweep + ordered checksum,9175040,f4a1f824d734bcd1,1,"four timed sweeps, zero Rust heap requests"
+A-512-35-box-rust-packed-2-1.1,clipped first moments,bitwise fifth sweep + ordered checksum,9175040,f4a1f824d734bcd1,1,"four timed sweeps, zero Rust heap requests"
+A-512-35-box-rust-borrowed-4-1.1,clipped first moments,bitwise fifth sweep + ordered checksum,9175040,f4a1f824d734bcd1,1,"four timed sweeps, zero Rust heap requests"
+A-512-35-box-rust-packed-4-1.1,clipped first moments,bitwise fifth sweep + ordered checksum,9175040,f4a1f824d734bcd1,1,"four timed sweeps, zero Rust heap requests"
+A-512-35-box-rust-borrowed-8-1.1,clipped first moments,bitwise fifth sweep + ordered checksum,9175040,f4a1f824d734bcd1,1,"four timed sweeps, zero Rust heap requests"
+A-512-35-box-rust-packed-8-1.1,clipped first moments,bitwise fifth sweep + ordered checksum,9175040,f4a1f824d734bcd1,1,"four timed sweeps, zero Rust heap requests"
+A-512-35-box-rust-borrowed-16-1.1,clipped first moments,bitwise fifth sweep + ordered checksum,9175040,f4a1f824d734bcd1,1,"four timed sweeps, zero Rust heap requests"
+A-512-35-box-rust-packed-16-1.1,clipped first moments,bitwise fifth sweep + ordered checksum,9175040,f4a1f824d734bcd1,1,"four timed sweeps, zero Rust heap requests"
+A-512-35-box-rust-borrowed-32-1.1,clipped first moments,bitwise fifth sweep + ordered checksum,9175040,f4a1f824d734bcd1,1,"four timed sweeps, zero Rust heap requests"
+A-512-35-box-rust-packed-32-1.1,clipped first moments,bitwise fifth sweep + ordered checksum,9175040,f4a1f824d734bcd1,1,"four timed sweeps, zero Rust heap requests"
+A-512-35-box-rust-borrowed-2-2.1,clipped first moments,bitwise fifth sweep + ordered checksum,9175040,f4a1f824d734bcd1,1,"four timed sweeps, zero Rust heap requests"
+A-512-35-box-rust-packed-1-2.1,clipped first moments,bitwise fifth sweep + ordered checksum,9175040,f4a1f824d734bcd1,1,"four timed sweeps, zero Rust heap requests"
+A-512-35-box-rust-borrowed-1-2.1,clipped first moments,bitwise fifth sweep + ordered checksum,9175040,f4a1f824d734bcd1,1,"four timed sweeps, zero Rust heap requests"
+A-512-35-box-rust-list--2.1,clipped first moments,bitwise fifth sweep + ordered checksum,9175040,f4a1f824d734bcd1,1,"four timed sweeps, zero Rust heap requests"
+A-512-35-box-rust-volume--2.1,clipped first moments,bitwise fifth sweep + ordered checksum,9175040,f4a1f824d734bcd1,1,"four timed sweeps, zero Rust heap requests"
+A-512-35-box-rust-packed-32-2.1,clipped first moments,bitwise fifth sweep + ordered checksum,9175040,f4a1f824d734bcd1,1,"four timed sweeps, zero Rust heap requests"
+A-512-35-box-rust-borrowed-32-2.1,clipped first moments,bitwise fifth sweep + ordered checksum,9175040,f4a1f824d734bcd1,1,"four timed sweeps, zero Rust heap requests"
+A-512-35-box-rust-packed-16-2.1,clipped first moments,bitwise fifth sweep + ordered checksum,9175040,f4a1f824d734bcd1,1,"four timed sweeps, zero Rust heap requests"
+A-512-35-box-rust-borrowed-16-2.1,clipped first moments,bitwise fifth sweep + ordered checksum,9175040,f4a1f824d734bcd1,1,"four timed sweeps, zero Rust heap requests"
+A-512-35-box-rust-packed-8-2.1,clipped first moments,bitwise fifth sweep + ordered checksum,9175040,f4a1f824d734bcd1,1,"four timed sweeps, zero Rust heap requests"
+A-512-35-box-rust-borrowed-8-2.1,clipped first moments,bitwise fifth sweep + ordered checksum,9175040,f4a1f824d734bcd1,1,"four timed sweeps, zero Rust heap requests"
+A-512-35-box-rust-packed-4-2.1,clipped first moments,bitwise fifth sweep + ordered checksum,9175040,f4a1f824d734bcd1,1,"four timed sweeps, zero Rust heap requests"
+A-512-35-box-rust-borrowed-4-2.1,clipped first moments,bitwise fifth sweep + ordered checksum,9175040,f4a1f824d734bcd1,1,"four timed sweeps, zero Rust heap requests"
+A-512-35-box-rust-packed-2-2.1,clipped first moments,bitwise fifth sweep + ordered checksum,9175040,f4a1f824d734bcd1,1,"four timed sweeps, zero Rust heap requests"
+A-512-35-box-rust-packed-16-3.1,clipped first moments,bitwise fifth sweep + ordered checksum,9175040,f4a1f824d734bcd1,1,"four timed sweeps, zero Rust heap requests"
+A-512-35-box-rust-borrowed-32-3.1,clipped first moments,bitwise fifth sweep + ordered checksum,9175040,f4a1f824d734bcd1,1,"four timed sweeps, zero Rust heap requests"
+A-512-35-box-rust-packed-32-3.1,clipped first moments,bitwise fifth sweep + ordered checksum,9175040,f4a1f824d734bcd1,1,"four timed sweeps, zero Rust heap requests"
+A-512-35-box-rust-volume--3.1,clipped first moments,bitwise fifth sweep + ordered checksum,9175040,f4a1f824d734bcd1,1,"four timed sweeps, zero Rust heap requests"
+A-512-35-box-rust-list--3.1,clipped first moments,bitwise fifth sweep + ordered checksum,9175040,f4a1f824d734bcd1,1,"four timed sweeps, zero Rust heap requests"
+A-512-35-box-rust-borrowed-1-3.1,clipped first moments,bitwise fifth sweep + ordered checksum,9175040,f4a1f824d734bcd1,1,"four timed sweeps, zero Rust heap requests"
+A-512-35-box-rust-packed-1-3.1,clipped first moments,bitwise fifth sweep + ordered checksum,9175040,f4a1f824d734bcd1,1,"four timed sweeps, zero Rust heap requests"
+A-512-35-box-rust-borrowed-2-3.1,clipped first moments,bitwise fifth sweep + ordered checksum,9175040,f4a1f824d734bcd1,1,"four timed sweeps, zero Rust heap requests"
+A-512-35-box-rust-packed-2-3.1,clipped first moments,bitwise fifth sweep + ordered checksum,9175040,f4a1f824d734bcd1,1,"four timed sweeps, zero Rust heap requests"
+A-512-35-box-rust-borrowed-4-3.1,clipped first moments,bitwise fifth sweep + ordered checksum,9175040,f4a1f824d734bcd1,1,"four timed sweeps, zero Rust heap requests"
+A-512-35-box-rust-packed-4-3.1,clipped first moments,bitwise fifth sweep + ordered checksum,9175040,f4a1f824d734bcd1,1,"four timed sweeps, zero Rust heap requests"
+A-512-35-box-rust-borrowed-8-3.1,clipped first moments,bitwise fifth sweep + ordered checksum,9175040,f4a1f824d734bcd1,1,"four timed sweeps, zero Rust heap requests"
+A-512-35-box-rust-packed-8-3.1,clipped first moments,bitwise fifth sweep + ordered checksum,9175040,f4a1f824d734bcd1,1,"four timed sweeps, zero Rust heap requests"
+A-512-35-box-rust-borrowed-16-3.1,clipped first moments,bitwise fifth sweep + ordered checksum,9175040,f4a1f824d734bcd1,1,"four timed sweeps, zero Rust heap requests"
+A-512-35-box-rust-list--4.1,clipped first moments,bitwise fifth sweep + ordered checksum,9175040,f4a1f824d734bcd1,1,"four timed sweeps, zero Rust heap requests"
+A-512-35-box-rust-volume--4.1,clipped first moments,bitwise fifth sweep + ordered checksum,9175040,f4a1f824d734bcd1,1,"four timed sweeps, zero Rust heap requests"
+A-512-35-box-rust-packed-32-4.1,clipped first moments,bitwise fifth sweep + ordered checksum,9175040,f4a1f824d734bcd1,1,"four timed sweeps, zero Rust heap requests"
+A-512-35-box-rust-borrowed-32-4.1,clipped first moments,bitwise fifth sweep + ordered checksum,9175040,f4a1f824d734bcd1,1,"four timed sweeps, zero Rust heap requests"
+A-512-35-box-rust-packed-16-4.1,clipped first moments,bitwise fifth sweep + ordered checksum,9175040,f4a1f824d734bcd1,1,"four timed sweeps, zero Rust heap requests"
+A-512-35-box-rust-borrowed-16-4.1,clipped first moments,bitwise fifth sweep + ordered checksum,9175040,f4a1f824d734bcd1,1,"four timed sweeps, zero Rust heap requests"
+A-512-35-box-rust-packed-8-4.1,clipped first moments,bitwise fifth sweep + ordered checksum,9175040,f4a1f824d734bcd1,1,"four timed sweeps, zero Rust heap requests"
+A-512-35-box-rust-borrowed-8-4.1,clipped first moments,bitwise fifth sweep + ordered checksum,9175040,f4a1f824d734bcd1,1,"four timed sweeps, zero Rust heap requests"
+A-512-35-box-rust-packed-4-4.1,clipped first moments,bitwise fifth sweep + ordered checksum,9175040,f4a1f824d734bcd1,1,"four timed sweeps, zero Rust heap requests"
+A-512-35-box-rust-borrowed-4-4.1,clipped first moments,bitwise fifth sweep + ordered checksum,9175040,f4a1f824d734bcd1,1,"four timed sweeps, zero Rust heap requests"
+A-512-35-box-rust-packed-2-4.1,clipped first moments,bitwise fifth sweep + ordered checksum,9175040,f4a1f824d734bcd1,1,"four timed sweeps, zero Rust heap requests"
+A-512-35-box-rust-borrowed-2-4.1,clipped first moments,bitwise fifth sweep + ordered checksum,9175040,f4a1f824d734bcd1,1,"four timed sweeps, zero Rust heap requests"
+A-512-35-box-rust-packed-1-4.1,clipped first moments,bitwise fifth sweep + ordered checksum,9175040,f4a1f824d734bcd1,1,"four timed sweeps, zero Rust heap requests"
+A-512-35-box-rust-borrowed-1-4.1,clipped first moments,bitwise fifth sweep + ordered checksum,9175040,f4a1f824d734bcd1,1,"four timed sweeps, zero Rust heap requests"
+A-512-35-box-rust-borrowed-8-5.1,clipped first moments,bitwise fifth sweep + ordered checksum,9175040,f4a1f824d734bcd1,1,"four timed sweeps, zero Rust heap requests"
+A-512-35-box-rust-packed-8-5.1,clipped first moments,bitwise fifth sweep + ordered checksum,9175040,f4a1f824d734bcd1,1,"four timed sweeps, zero Rust heap requests"
+A-512-35-box-rust-borrowed-16-5.1,clipped first moments,bitwise fifth sweep + ordered checksum,9175040,f4a1f824d734bcd1,1,"four timed sweeps, zero Rust heap requests"
+A-512-35-box-rust-packed-16-5.1,clipped first moments,bitwise fifth sweep + ordered checksum,9175040,f4a1f824d734bcd1,1,"four timed sweeps, zero Rust heap requests"
+A-512-35-box-rust-borrowed-32-5.1,clipped first moments,bitwise fifth sweep + ordered checksum,9175040,f4a1f824d734bcd1,1,"four timed sweeps, zero Rust heap requests"
+A-512-35-box-rust-packed-32-5.1,clipped first moments,bitwise fifth sweep + ordered checksum,9175040,f4a1f824d734bcd1,1,"four timed sweeps, zero Rust heap requests"
+A-512-35-box-rust-volume--5.1,clipped first moments,bitwise fifth sweep + ordered checksum,9175040,f4a1f824d734bcd1,1,"four timed sweeps, zero Rust heap requests"
+A-512-35-box-rust-list--5.1,clipped first moments,bitwise fifth sweep + ordered checksum,9175040,f4a1f824d734bcd1,1,"four timed sweeps, zero Rust heap requests"
+A-512-35-box-rust-borrowed-1-5.1,clipped first moments,bitwise fifth sweep + ordered checksum,9175040,f4a1f824d734bcd1,1,"four timed sweeps, zero Rust heap requests"
+A-512-35-box-rust-packed-1-5.1,clipped first moments,bitwise fifth sweep + ordered checksum,9175040,f4a1f824d734bcd1,1,"four timed sweeps, zero Rust heap requests"
+A-512-35-box-rust-borrowed-2-5.1,clipped first moments,bitwise fifth sweep + ordered checksum,9175040,f4a1f824d734bcd1,1,"four timed sweeps, zero Rust heap requests"
+A-512-35-box-rust-packed-2-5.1,clipped first moments,bitwise fifth sweep + ordered checksum,9175040,f4a1f824d734bcd1,1,"four timed sweeps, zero Rust heap requests"
+A-512-35-box-rust-borrowed-4-5.1,clipped first moments,bitwise fifth sweep + ordered checksum,9175040,f4a1f824d734bcd1,1,"four timed sweeps, zero Rust heap requests"
+A-512-35-box-rust-packed-4-5.1,clipped first moments,bitwise fifth sweep + ordered checksum,9175040,f4a1f824d734bcd1,1,"four timed sweeps, zero Rust heap requests"
+FFT-512-512-roundtrip-dotnet-planes--1.1,Program.cs Sample,relative L2 < 2e-5,134217728,23b0f396e3655ed2,1,"four round trips, relative errors 2.781832065263554e-07 2.781832065263554e-07 2.781832065263554e-07 2.781832065263554e-07"
+FFT-512-512-roundtrip-dotnet-batch--1.1,Program.cs Sample,relative L2 < 2e-5,134217728,23b0f396e3655ed2,1,"four round trips, relative errors 2.781832065263554e-07 2.781832065263554e-07 2.781832065263554e-07 2.781832065263554e-07"
+FFT-512-512-roundtrip-dotnet-batch--2.1,Program.cs Sample,relative L2 < 2e-5,134217728,23b0f396e3655ed2,1,"four round trips, relative errors 2.781832065263554e-07 2.781832065263554e-07 2.781832065263554e-07 2.781832065263554e-07"
+FFT-512-512-roundtrip-dotnet-planes--2.1,Program.cs Sample,relative L2 < 2e-5,134217728,23b0f396e3655ed2,1,"four round trips, relative errors 2.781832065263554e-07 2.781832065263554e-07 2.781832065263554e-07 2.781832065263554e-07"
+FFT-512-512-roundtrip-dotnet-planes--3.1,Program.cs Sample,relative L2 < 2e-5,134217728,23b0f396e3655ed2,1,"four round trips, relative errors 2.781832065263554e-07 2.781832065263554e-07 2.781832065263554e-07 2.781832065263554e-07"
+FFT-512-512-roundtrip-dotnet-batch--3.1,Program.cs Sample,relative L2 < 2e-5,134217728,23b0f396e3655ed2,1,"four round trips, relative errors 2.781832065263554e-07 2.781832065263554e-07 2.781832065263554e-07 2.781832065263554e-07"
+A-512-512-box-rust-volume--1.1,clipped first moments,bitwise fifth sweep + ordered checksum,134217728,d9293542fa76be7c,1,"four timed sweeps, zero Rust heap requests"
+A-512-512-box-rust-list--1.1,clipped first moments,bitwise fifth sweep + ordered checksum,134217728,d9293542fa76be7c,1,"four timed sweeps, zero Rust heap requests"
+A-512-512-box-rust-borrowed-1-1.1,clipped first moments,bitwise fifth sweep + ordered checksum,134217728,d9293542fa76be7c,1,"four timed sweeps, zero Rust heap requests"
+A-512-512-box-rust-packed-1-1.1,clipped first moments,bitwise fifth sweep + ordered checksum,134217728,d9293542fa76be7c,1,"four timed sweeps, zero Rust heap requests"
+A-512-512-box-rust-borrowed-2-1.1,clipped first moments,bitwise fifth sweep + ordered checksum,134217728,d9293542fa76be7c,1,"four timed sweeps, zero Rust heap requests"
+A-512-512-box-rust-packed-2-1.1,clipped first moments,bitwise fifth sweep + ordered checksum,134217728,d9293542fa76be7c,1,"four timed sweeps, zero Rust heap requests"
+A-512-512-box-rust-borrowed-4-1.1,clipped first moments,bitwise fifth sweep + ordered checksum,134217728,d9293542fa76be7c,1,"four timed sweeps, zero Rust heap requests"
+A-512-512-box-rust-packed-4-1.1,clipped first moments,bitwise fifth sweep + ordered checksum,134217728,d9293542fa76be7c,1,"four timed sweeps, zero Rust heap requests"
+A-512-512-box-rust-borrowed-8-1.1,clipped first moments,bitwise fifth sweep + ordered checksum,134217728,d9293542fa76be7c,1,"four timed sweeps, zero Rust heap requests"
+A-512-512-box-rust-packed-8-1.1,clipped first moments,bitwise fifth sweep + ordered checksum,134217728,d9293542fa76be7c,1,"four timed sweeps, zero Rust heap requests"
+A-512-512-box-rust-borrowed-16-1.1,clipped first moments,bitwise fifth sweep + ordered checksum,134217728,d9293542fa76be7c,1,"four timed sweeps, zero Rust heap requests"
+A-512-512-box-rust-packed-16-1.1,clipped first moments,bitwise fifth sweep + ordered checksum,134217728,d9293542fa76be7c,1,"four timed sweeps, zero Rust heap requests"
+A-512-512-box-rust-borrowed-32-1.1,clipped first moments,bitwise fifth sweep + ordered checksum,134217728,d9293542fa76be7c,1,"four timed sweeps, zero Rust heap requests"
+A-512-512-box-rust-packed-32-1.1,clipped first moments,bitwise fifth sweep + ordered checksum,134217728,d9293542fa76be7c,1,"four timed sweeps, zero Rust heap requests"
+A-512-512-box-rust-borrowed-2-2.1,clipped first moments,bitwise fifth sweep + ordered checksum,134217728,d9293542fa76be7c,1,"four timed sweeps, zero Rust heap requests"
+A-512-512-box-rust-packed-1-2.1,clipped first moments,bitwise fifth sweep + ordered checksum,134217728,d9293542fa76be7c,1,"four timed sweeps, zero Rust heap requests"
+A-512-512-box-rust-borrowed-1-2.1,clipped first moments,bitwise fifth sweep + ordered checksum,134217728,d9293542fa76be7c,1,"four timed sweeps, zero Rust heap requests"
+A-512-512-box-rust-list--2.1,clipped first moments,bitwise fifth sweep + ordered checksum,134217728,d9293542fa76be7c,1,"four timed sweeps, zero Rust heap requests"
+A-512-512-box-rust-volume--2.1,clipped first moments,bitwise fifth sweep + ordered checksum,134217728,d9293542fa76be7c,1,"four timed sweeps, zero Rust heap requests"
+A-512-512-box-rust-packed-32-2.1,clipped first moments,bitwise fifth sweep + ordered checksum,134217728,d9293542fa76be7c,1,"four timed sweeps, zero Rust heap requests"
+A-512-512-box-rust-borrowed-32-2.1,clipped first moments,bitwise fifth sweep + ordered checksum,134217728,d9293542fa76be7c,1,"four timed sweeps, zero Rust heap requests"
+A-512-512-box-rust-packed-16-2.1,clipped first moments,bitwise fifth sweep + ordered checksum,134217728,d9293542fa76be7c,1,"four timed sweeps, zero Rust heap requests"
+A-512-512-box-rust-borrowed-16-2.1,clipped first moments,bitwise fifth sweep + ordered checksum,134217728,d9293542fa76be7c,1,"four timed sweeps, zero Rust heap requests"
+A-512-512-box-rust-packed-8-2.1,clipped first moments,bitwise fifth sweep + ordered checksum,134217728,d9293542fa76be7c,1,"four timed sweeps, zero Rust heap requests"
+A-512-512-box-rust-borrowed-8-2.1,clipped first moments,bitwise fifth sweep + ordered checksum,134217728,d9293542fa76be7c,1,"four timed sweeps, zero Rust heap requests"
+A-512-512-box-rust-packed-4-2.1,clipped first moments,bitwise fifth sweep + ordered checksum,134217728,d9293542fa76be7c,1,"four timed sweeps, zero Rust heap requests"
+A-512-512-box-rust-borrowed-4-2.1,clipped first moments,bitwise fifth sweep + ordered checksum,134217728,d9293542fa76be7c,1,"four timed sweeps, zero Rust heap requests"
+A-512-512-box-rust-packed-2-2.1,clipped first moments,bitwise fifth sweep + ordered checksum,134217728,d9293542fa76be7c,1,"four timed sweeps, zero Rust heap requests"
+A-512-512-box-rust-packed-16-3.1,clipped first moments,bitwise fifth sweep + ordered checksum,134217728,d9293542fa76be7c,1,"four timed sweeps, zero Rust heap requests"
+A-512-512-box-rust-borrowed-32-3.1,clipped first moments,bitwise fifth sweep + ordered checksum,134217728,d9293542fa76be7c,1,"four timed sweeps, zero Rust heap requests"
+A-512-512-box-rust-packed-32-3.1,clipped first moments,bitwise fifth sweep + ordered checksum,134217728,d9293542fa76be7c,1,"four timed sweeps, zero Rust heap requests"
+A-512-512-box-rust-volume--3.1,clipped first moments,bitwise fifth sweep + ordered checksum,134217728,d9293542fa76be7c,1,"four timed sweeps, zero Rust heap requests"
+A-512-512-box-rust-list--3.1,clipped first moments,bitwise fifth sweep + ordered checksum,134217728,d9293542fa76be7c,1,"four timed sweeps, zero Rust heap requests"
+A-512-512-box-rust-borrowed-1-3.1,clipped first moments,bitwise fifth sweep + ordered checksum,134217728,d9293542fa76be7c,1,"four timed sweeps, zero Rust heap requests"
+A-512-512-box-rust-packed-1-3.1,clipped first moments,bitwise fifth sweep + ordered checksum,134217728,d9293542fa76be7c,1,"four timed sweeps, zero Rust heap requests"
+A-512-512-box-rust-borrowed-2-3.1,clipped first moments,bitwise fifth sweep + ordered checksum,134217728,d9293542fa76be7c,1,"four timed sweeps, zero Rust heap requests"
+A-512-512-box-rust-packed-2-3.1,clipped first moments,bitwise fifth sweep + ordered checksum,134217728,d9293542fa76be7c,1,"four timed sweeps, zero Rust heap requests"
+A-512-512-box-rust-borrowed-4-3.1,clipped first moments,bitwise fifth sweep + ordered checksum,134217728,d9293542fa76be7c,1,"four timed sweeps, zero Rust heap requests"
+A-512-512-box-rust-packed-4-3.1,clipped first moments,bitwise fifth sweep + ordered checksum,134217728,d9293542fa76be7c,1,"four timed sweeps, zero Rust heap requests"
+A-512-512-box-rust-borrowed-8-3.1,clipped first moments,bitwise fifth sweep + ordered checksum,134217728,d9293542fa76be7c,1,"four timed sweeps, zero Rust heap requests"
+A-512-512-box-rust-packed-8-3.1,clipped first moments,bitwise fifth sweep + ordered checksum,134217728,d9293542fa76be7c,1,"four timed sweeps, zero Rust heap requests"
+A-512-512-box-rust-borrowed-16-3.1,clipped first moments,bitwise fifth sweep + ordered checksum,134217728,d9293542fa76be7c,1,"four timed sweeps, zero Rust heap requests"
+A-512-512-box-rust-list--4.1,clipped first moments,bitwise fifth sweep + ordered checksum,134217728,d9293542fa76be7c,1,"four timed sweeps, zero Rust heap requests"
+A-512-512-box-rust-volume--4.1,clipped first moments,bitwise fifth sweep + ordered checksum,134217728,d9293542fa76be7c,1,"four timed sweeps, zero Rust heap requests"
+A-512-512-box-rust-packed-32-4.1,clipped first moments,bitwise fifth sweep + ordered checksum,134217728,d9293542fa76be7c,1,"four timed sweeps, zero Rust heap requests"
+A-512-512-box-rust-borrowed-32-4.1,clipped first moments,bitwise fifth sweep + ordered checksum,134217728,d9293542fa76be7c,1,"four timed sweeps, zero Rust heap requests"
+A-512-512-box-rust-packed-16-4.1,clipped first moments,bitwise fifth sweep + ordered checksum,134217728,d9293542fa76be7c,1,"four timed sweeps, zero Rust heap requests"
+A-512-512-box-rust-borrowed-16-4.1,clipped first moments,bitwise fifth sweep + ordered checksum,134217728,d9293542fa76be7c,1,"four timed sweeps, zero Rust heap requests"
+A-512-512-box-rust-packed-8-4.1,clipped first moments,bitwise fifth sweep + ordered checksum,134217728,d9293542fa76be7c,1,"four timed sweeps, zero Rust heap requests"
+A-512-512-box-rust-borrowed-8-4.1,clipped first moments,bitwise fifth sweep + ordered checksum,134217728,d9293542fa76be7c,1,"four timed sweeps, zero Rust heap requests"
+A-512-512-box-rust-packed-4-4.1,clipped first moments,bitwise fifth sweep + ordered checksum,134217728,d9293542fa76be7c,1,"four timed sweeps, zero Rust heap requests"
+A-512-512-box-rust-borrowed-4-4.1,clipped first moments,bitwise fifth sweep + ordered checksum,134217728,d9293542fa76be7c,1,"four timed sweeps, zero Rust heap requests"
+A-512-512-box-rust-packed-2-4.1,clipped first moments,bitwise fifth sweep + ordered checksum,134217728,d9293542fa76be7c,1,"four timed sweeps, zero Rust heap requests"
+A-512-512-box-rust-borrowed-2-4.1,clipped first moments,bitwise fifth sweep + ordered checksum,134217728,d9293542fa76be7c,1,"four timed sweeps, zero Rust heap requests"
+A-512-512-box-rust-packed-1-4.1,clipped first moments,bitwise fifth sweep + ordered checksum,134217728,d9293542fa76be7c,1,"four timed sweeps, zero Rust heap requests"
+A-512-512-box-rust-borrowed-1-4.1,clipped first moments,bitwise fifth sweep + ordered checksum,134217728,d9293542fa76be7c,1,"four timed sweeps, zero Rust heap requests"
+A-512-512-box-rust-borrowed-8-5.1,clipped first moments,bitwise fifth sweep + ordered checksum,134217728,d9293542fa76be7c,1,"four timed sweeps, zero Rust heap requests"
+A-512-512-box-rust-packed-8-5.1,clipped first moments,bitwise fifth sweep + ordered checksum,134217728,d9293542fa76be7c,1,"four timed sweeps, zero Rust heap requests"
+A-512-512-box-rust-borrowed-16-5.1,clipped first moments,bitwise fifth sweep + ordered checksum,134217728,d9293542fa76be7c,1,"four timed sweeps, zero Rust heap requests"
+A-512-512-box-rust-packed-16-5.1,clipped first moments,bitwise fifth sweep + ordered checksum,134217728,d9293542fa76be7c,1,"four timed sweeps, zero Rust heap requests"
+A-512-512-box-rust-borrowed-32-5.1,clipped first moments,bitwise fifth sweep + ordered checksum,134217728,d9293542fa76be7c,1,"four timed sweeps, zero Rust heap requests"
+A-512-512-box-rust-packed-32-5.1,clipped first moments,bitwise fifth sweep + ordered checksum,134217728,d9293542fa76be7c,1,"four timed sweeps, zero Rust heap requests"
+A-512-512-box-rust-volume--5.1,clipped first moments,bitwise fifth sweep + ordered checksum,134217728,d9293542fa76be7c,1,"four timed sweeps, zero Rust heap requests"
+A-512-512-box-rust-list--5.1,clipped first moments,bitwise fifth sweep + ordered checksum,134217728,d9293542fa76be7c,1,"four timed sweeps, zero Rust heap requests"
+A-512-512-box-rust-borrowed-1-5.1,clipped first moments,bitwise fifth sweep + ordered checksum,134217728,d9293542fa76be7c,1,"four timed sweeps, zero Rust heap requests"
+A-512-512-box-rust-packed-1-5.1,clipped first moments,bitwise fifth sweep + ordered checksum,134217728,d9293542fa76be7c,1,"four timed sweeps, zero Rust heap requests"
+A-512-512-box-rust-borrowed-2-5.1,clipped first moments,bitwise fifth sweep + ordered checksum,134217728,d9293542fa76be7c,1,"four timed sweeps, zero Rust heap requests"
+A-512-512-box-rust-packed-2-5.1,clipped first moments,bitwise fifth sweep + ordered checksum,134217728,d9293542fa76be7c,1,"four timed sweeps, zero Rust heap requests"
+A-512-512-box-rust-borrowed-4-5.1,clipped first moments,bitwise fifth sweep + ordered checksum,134217728,d9293542fa76be7c,1,"four timed sweeps, zero Rust heap requests"
+A-512-512-box-rust-packed-4-5.1,clipped first moments,bitwise fifth sweep + ordered checksum,134217728,d9293542fa76be7c,1,"four timed sweeps, zero Rust heap requests"
+A-512-1024-box-rust-volume--1.1,clipped first moments,bitwise fifth sweep + ordered checksum,268435456,5a4e977a24c41451,1,"four timed sweeps, zero Rust heap requests"
+A-512-1024-box-rust-list--1.1,clipped first moments,bitwise fifth sweep + ordered checksum,268435456,5a4e977a24c41451,1,"four timed sweeps, zero Rust heap requests"
+A-512-1024-box-rust-borrowed-1-1.1,clipped first moments,bitwise fifth sweep + ordered checksum,268435456,5a4e977a24c41451,1,"four timed sweeps, zero Rust heap requests"
+A-512-1024-box-rust-packed-1-1.1,clipped first moments,bitwise fifth sweep + ordered checksum,268435456,5a4e977a24c41451,1,"four timed sweeps, zero Rust heap requests"
+A-512-1024-box-rust-borrowed-2-1.1,clipped first moments,bitwise fifth sweep + ordered checksum,268435456,5a4e977a24c41451,1,"four timed sweeps, zero Rust heap requests"
+A-512-1024-box-rust-packed-2-1.1,clipped first moments,bitwise fifth sweep + ordered checksum,268435456,5a4e977a24c41451,1,"four timed sweeps, zero Rust heap requests"
+A-512-1024-box-rust-borrowed-4-1.1,clipped first moments,bitwise fifth sweep + ordered checksum,268435456,5a4e977a24c41451,1,"four timed sweeps, zero Rust heap requests"
+A-512-1024-box-rust-packed-4-1.1,clipped first moments,bitwise fifth sweep + ordered checksum,268435456,5a4e977a24c41451,1,"four timed sweeps, zero Rust heap requests"
+A-512-1024-box-rust-borrowed-8-1.1,clipped first moments,bitwise fifth sweep + ordered checksum,268435456,5a4e977a24c41451,1,"four timed sweeps, zero Rust heap requests"
+A-512-1024-box-rust-packed-8-1.1,clipped first moments,bitwise fifth sweep + ordered checksum,268435456,5a4e977a24c41451,1,"four timed sweeps, zero Rust heap requests"
+A-512-1024-box-rust-borrowed-16-1.1,clipped first moments,bitwise fifth sweep + ordered checksum,268435456,5a4e977a24c41451,1,"four timed sweeps, zero Rust heap requests"
+A-512-1024-box-rust-packed-16-1.1,clipped first moments,bitwise fifth sweep + ordered checksum,268435456,5a4e977a24c41451,1,"four timed sweeps, zero Rust heap requests"
+A-512-1024-box-rust-borrowed-32-1.1,clipped first moments,bitwise fifth sweep + ordered checksum,268435456,5a4e977a24c41451,1,"four timed sweeps, zero Rust heap requests"
+A-512-1024-box-rust-packed-32-1.1,clipped first moments,bitwise fifth sweep + ordered checksum,268435456,5a4e977a24c41451,1,"four timed sweeps, zero Rust heap requests"
+A-512-1024-box-rust-borrowed-2-2.1,clipped first moments,bitwise fifth sweep + ordered checksum,268435456,5a4e977a24c41451,1,"four timed sweeps, zero Rust heap requests"
+A-512-1024-box-rust-packed-1-2.1,clipped first moments,bitwise fifth sweep + ordered checksum,268435456,5a4e977a24c41451,1,"four timed sweeps, zero Rust heap requests"
+A-512-1024-box-rust-borrowed-1-2.1,clipped first moments,bitwise fifth sweep + ordered checksum,268435456,5a4e977a24c41451,1,"four timed sweeps, zero Rust heap requests"
+A-512-1024-box-rust-list--2.1,clipped first moments,bitwise fifth sweep + ordered checksum,268435456,5a4e977a24c41451,1,"four timed sweeps, zero Rust heap requests"
+A-512-1024-box-rust-volume--2.1,clipped first moments,bitwise fifth sweep + ordered checksum,268435456,5a4e977a24c41451,1,"four timed sweeps, zero Rust heap requests"
+A-512-1024-box-rust-packed-32-2.1,clipped first moments,bitwise fifth sweep + ordered checksum,268435456,5a4e977a24c41451,1,"four timed sweeps, zero Rust heap requests"
+A-512-1024-box-rust-borrowed-32-2.1,clipped first moments,bitwise fifth sweep + ordered checksum,268435456,5a4e977a24c41451,1,"four timed sweeps, zero Rust heap requests"
+A-512-1024-box-rust-packed-16-2.1,clipped first moments,bitwise fifth sweep + ordered checksum,268435456,5a4e977a24c41451,1,"four timed sweeps, zero Rust heap requests"
+A-512-1024-box-rust-borrowed-16-2.1,clipped first moments,bitwise fifth sweep + ordered checksum,268435456,5a4e977a24c41451,1,"four timed sweeps, zero Rust heap requests"
+A-512-1024-box-rust-packed-8-2.1,clipped first moments,bitwise fifth sweep + ordered checksum,268435456,5a4e977a24c41451,1,"four timed sweeps, zero Rust heap requests"
+A-512-1024-box-rust-borrowed-8-2.1,clipped first moments,bitwise fifth sweep + ordered checksum,268435456,5a4e977a24c41451,1,"four timed sweeps, zero Rust heap requests"
+A-512-1024-box-rust-packed-4-2.1,clipped first moments,bitwise fifth sweep + ordered checksum,268435456,5a4e977a24c41451,1,"four timed sweeps, zero Rust heap requests"
+A-512-1024-box-rust-borrowed-4-2.1,clipped first moments,bitwise fifth sweep + ordered checksum,268435456,5a4e977a24c41451,1,"four timed sweeps, zero Rust heap requests"
+A-512-1024-box-rust-packed-2-2.1,clipped first moments,bitwise fifth sweep + ordered checksum,268435456,5a4e977a24c41451,1,"four timed sweeps, zero Rust heap requests"
+A-512-1024-box-rust-packed-16-3.1,clipped first moments,bitwise fifth sweep + ordered checksum,268435456,5a4e977a24c41451,1,"four timed sweeps, zero Rust heap requests"
+A-512-1024-box-rust-borrowed-32-3.1,clipped first moments,bitwise fifth sweep + ordered checksum,268435456,5a4e977a24c41451,1,"four timed sweeps, zero Rust heap requests"
+A-512-1024-box-rust-packed-32-3.1,clipped first moments,bitwise fifth sweep + ordered checksum,268435456,5a4e977a24c41451,1,"four timed sweeps, zero Rust heap requests"
+A-512-1024-box-rust-volume--3.1,clipped first moments,bitwise fifth sweep + ordered checksum,268435456,5a4e977a24c41451,1,"four timed sweeps, zero Rust heap requests"
+A-512-1024-box-rust-list--3.1,clipped first moments,bitwise fifth sweep + ordered checksum,268435456,5a4e977a24c41451,1,"four timed sweeps, zero Rust heap requests"
+A-512-1024-box-rust-borrowed-1-3.1,clipped first moments,bitwise fifth sweep + ordered checksum,268435456,5a4e977a24c41451,1,"four timed sweeps, zero Rust heap requests"
+A-512-1024-box-rust-packed-1-3.1,clipped first moments,bitwise fifth sweep + ordered checksum,268435456,5a4e977a24c41451,1,"four timed sweeps, zero Rust heap requests"
+A-512-1024-box-rust-borrowed-2-3.1,clipped first moments,bitwise fifth sweep + ordered checksum,268435456,5a4e977a24c41451,1,"four timed sweeps, zero Rust heap requests"
+A-512-1024-box-rust-packed-2-3.1,clipped first moments,bitwise fifth sweep + ordered checksum,268435456,5a4e977a24c41451,1,"four timed sweeps, zero Rust heap requests"
+A-512-1024-box-rust-borrowed-4-3.1,clipped first moments,bitwise fifth sweep + ordered checksum,268435456,5a4e977a24c41451,1,"four timed sweeps, zero Rust heap requests"
+A-512-1024-box-rust-packed-4-3.1,clipped first moments,bitwise fifth sweep + ordered checksum,268435456,5a4e977a24c41451,1,"four timed sweeps, zero Rust heap requests"
+A-512-1024-box-rust-borrowed-8-3.1,clipped first moments,bitwise fifth sweep + ordered checksum,268435456,5a4e977a24c41451,1,"four timed sweeps, zero Rust heap requests"
+A-512-1024-box-rust-packed-8-3.1,clipped first moments,bitwise fifth sweep + ordered checksum,268435456,5a4e977a24c41451,1,"four timed sweeps, zero Rust heap requests"
+A-512-1024-box-rust-borrowed-16-3.1,clipped first moments,bitwise fifth sweep + ordered checksum,268435456,5a4e977a24c41451,1,"four timed sweeps, zero Rust heap requests"
+A-512-1024-box-rust-list--4.1,clipped first moments,bitwise fifth sweep + ordered checksum,268435456,5a4e977a24c41451,1,"four timed sweeps, zero Rust heap requests"
+A-512-1024-box-rust-volume--4.1,clipped first moments,bitwise fifth sweep + ordered checksum,268435456,5a4e977a24c41451,1,"four timed sweeps, zero Rust heap requests"
+A-512-1024-box-rust-packed-32-4.1,clipped first moments,bitwise fifth sweep + ordered checksum,268435456,5a4e977a24c41451,1,"four timed sweeps, zero Rust heap requests"
+A-512-1024-box-rust-borrowed-32-4.1,clipped first moments,bitwise fifth sweep + ordered checksum,268435456,5a4e977a24c41451,1,"four timed sweeps, zero Rust heap requests"
+A-512-1024-box-rust-packed-16-4.1,clipped first moments,bitwise fifth sweep + ordered checksum,268435456,5a4e977a24c41451,1,"four timed sweeps, zero Rust heap requests"
+A-512-1024-box-rust-borrowed-16-4.1,clipped first moments,bitwise fifth sweep + ordered checksum,268435456,5a4e977a24c41451,1,"four timed sweeps, zero Rust heap requests"
+A-512-1024-box-rust-packed-8-4.1,clipped first moments,bitwise fifth sweep + ordered checksum,268435456,5a4e977a24c41451,1,"four timed sweeps, zero Rust heap requests"
+A-512-1024-box-rust-borrowed-8-4.1,clipped first moments,bitwise fifth sweep + ordered checksum,268435456,5a4e977a24c41451,1,"four timed sweeps, zero Rust heap requests"
+A-512-1024-box-rust-packed-4-4.1,clipped first moments,bitwise fifth sweep + ordered checksum,268435456,5a4e977a24c41451,1,"four timed sweeps, zero Rust heap requests"
+A-512-1024-box-rust-borrowed-4-4.1,clipped first moments,bitwise fifth sweep + ordered checksum,268435456,5a4e977a24c41451,1,"four timed sweeps, zero Rust heap requests"
+A-512-1024-box-rust-packed-2-4.1,clipped first moments,bitwise fifth sweep + ordered checksum,268435456,5a4e977a24c41451,1,"four timed sweeps, zero Rust heap requests"
+A-512-1024-box-rust-borrowed-2-4.1,clipped first moments,bitwise fifth sweep + ordered checksum,268435456,5a4e977a24c41451,1,"four timed sweeps, zero Rust heap requests"
+A-512-1024-box-rust-packed-1-4.1,clipped first moments,bitwise fifth sweep + ordered checksum,268435456,5a4e977a24c41451,1,"four timed sweeps, zero Rust heap requests"
+A-512-1024-box-rust-borrowed-1-4.1,clipped first moments,bitwise fifth sweep + ordered checksum,268435456,5a4e977a24c41451,1,"four timed sweeps, zero Rust heap requests"
+A-512-1024-box-rust-borrowed-8-5.1,clipped first moments,bitwise fifth sweep + ordered checksum,268435456,5a4e977a24c41451,1,"four timed sweeps, zero Rust heap requests"
+A-512-1024-box-rust-packed-8-5.1,clipped first moments,bitwise fifth sweep + ordered checksum,268435456,5a4e977a24c41451,1,"four timed sweeps, zero Rust heap requests"
+A-512-1024-box-rust-borrowed-16-5.1,clipped first moments,bitwise fifth sweep + ordered checksum,268435456,5a4e977a24c41451,1,"four timed sweeps, zero Rust heap requests"
+A-512-1024-box-rust-packed-16-5.1,clipped first moments,bitwise fifth sweep + ordered checksum,268435456,5a4e977a24c41451,1,"four timed sweeps, zero Rust heap requests"
+A-512-1024-box-rust-borrowed-32-5.1,clipped first moments,bitwise fifth sweep + ordered checksum,268435456,5a4e977a24c41451,1,"four timed sweeps, zero Rust heap requests"
+A-512-1024-box-rust-packed-32-5.1,clipped first moments,bitwise fifth sweep + ordered checksum,268435456,5a4e977a24c41451,1,"four timed sweeps, zero Rust heap requests"
+A-512-1024-box-rust-volume--5.1,clipped first moments,bitwise fifth sweep + ordered checksum,268435456,5a4e977a24c41451,1,"four timed sweeps, zero Rust heap requests"
+A-512-1024-box-rust-list--5.1,clipped first moments,bitwise fifth sweep + ordered checksum,268435456,5a4e977a24c41451,1,"four timed sweeps, zero Rust heap requests"
+A-512-1024-box-rust-borrowed-1-5.1,clipped first moments,bitwise fifth sweep + ordered checksum,268435456,5a4e977a24c41451,1,"four timed sweeps, zero Rust heap requests"
+A-512-1024-box-rust-packed-1-5.1,clipped first moments,bitwise fifth sweep + ordered checksum,268435456,5a4e977a24c41451,1,"four timed sweeps, zero Rust heap requests"
+A-512-1024-box-rust-borrowed-2-5.1,clipped first moments,bitwise fifth sweep + ordered checksum,268435456,5a4e977a24c41451,1,"four timed sweeps, zero Rust heap requests"
+A-512-1024-box-rust-packed-2-5.1,clipped first moments,bitwise fifth sweep + ordered checksum,268435456,5a4e977a24c41451,1,"four timed sweeps, zero Rust heap requests"
+A-512-1024-box-rust-borrowed-4-5.1,clipped first moments,bitwise fifth sweep + ordered checksum,268435456,5a4e977a24c41451,1,"four timed sweeps, zero Rust heap requests"
+A-512-1024-box-rust-packed-4-5.1,clipped first moments,bitwise fifth sweep + ordered checksum,268435456,5a4e977a24c41451,1,"four timed sweeps, zero Rust heap requests"
+pilot-256-256-labels-ramp-rust-resident--1.1,six-face flood fill,zero background and bijection,16777216,8f8563ca43f64d0365286af375ef9e6338a212240eae569ccee3edc19b6052eb,1,"<u4, 19 objects"
+pilot-256-256-labels-ramp-itk-resident--1.1,six-face flood fill,zero background and bijection,16777216,8f8563ca43f64d0365286af375ef9e6338a212240eae569ccee3edc19b6052eb,1,"<i4, 19 objects"
+pilot-256-256-labels-ramp-scipy-resident--1.1,six-face flood fill,zero background and bijection,16777216,8f8563ca43f64d0365286af375ef9e6338a212240eae569ccee3edc19b6052eb,1,"<i4, 19 objects"
+pilot-256-256-labels-ramp-matlab-resident--1.1,six-face flood fill,zero background and bijection,16777216,6468d3d45d99f6c3a69574276ac6d3de5561e5ba962489d2994a8c696d631daf,1,"<f8, 19 objects"
+pilot-256-256-labels-ramp-matlab-resident--2.1,six-face flood fill,zero background and bijection,16777216,6468d3d45d99f6c3a69574276ac6d3de5561e5ba962489d2994a8c696d631daf,1,"<f8, 19 objects"
+pilot-256-256-labels-ramp-scipy-resident--2.1,six-face flood fill,zero background and bijection,16777216,8f8563ca43f64d0365286af375ef9e6338a212240eae569ccee3edc19b6052eb,1,"<i4, 19 objects"
+pilot-256-256-labels-ramp-itk-resident--2.1,six-face flood fill,zero background and bijection,16777216,8f8563ca43f64d0365286af375ef9e6338a212240eae569ccee3edc19b6052eb,1,"<i4, 19 objects"
+pilot-256-256-labels-ramp-rust-resident--2.1,six-face flood fill,zero background and bijection,16777216,8f8563ca43f64d0365286af375ef9e6338a212240eae569ccee3edc19b6052eb,1,"<u4, 19 objects"
+pilot-256-256-labels-ramp-itk-resident--3.1,six-face flood fill,zero background and bijection,16777216,8f8563ca43f64d0365286af375ef9e6338a212240eae569ccee3edc19b6052eb,1,"<i4, 19 objects"
+pilot-256-256-labels-ramp-scipy-resident--3.1,six-face flood fill,zero background and bijection,16777216,8f8563ca43f64d0365286af375ef9e6338a212240eae569ccee3edc19b6052eb,1,"<i4, 19 objects"
+pilot-256-256-labels-ramp-matlab-resident--3.1,six-face flood fill,zero background and bijection,16777216,6468d3d45d99f6c3a69574276ac6d3de5561e5ba962489d2994a8c696d631daf,1,"<f8, 19 objects"
+pilot-256-256-labels-ramp-rust-resident--3.1,six-face flood fill,zero background and bijection,16777216,8f8563ca43f64d0365286af375ef9e6338a212240eae569ccee3edc19b6052eb,1,"<u4, 19 objects"
+pilot-256-256-labels-uniform-rust-resident--1.1,six-face flood fill,zero background and bijection,16777216,b5a30a2550cd637f53d5100eec3b7e9519c434aa109b9cd74c2af1dd9b75d4ad,1,"<u4, 285722 objects"
+pilot-256-256-labels-uniform-itk-resident--1.1,six-face flood fill,zero background and bijection,16777216,b5a30a2550cd637f53d5100eec3b7e9519c434aa109b9cd74c2af1dd9b75d4ad,1,"<i4, 285722 objects"
+pilot-256-256-labels-uniform-scipy-resident--1.1,six-face flood fill,zero background and bijection,16777216,b5a30a2550cd637f53d5100eec3b7e9519c434aa109b9cd74c2af1dd9b75d4ad,1,"<i4, 285722 objects"
+pilot-256-256-labels-uniform-matlab-resident--1.1,six-face flood fill,zero background and bijection,16777216,b357e72f98eab5715804d5127669cabf548cbcab800f54c92750dba97713cbe2,1,"<f8, 285722 objects"
+pilot-256-256-labels-uniform-matlab-resident--2.1,six-face flood fill,zero background and bijection,16777216,b357e72f98eab5715804d5127669cabf548cbcab800f54c92750dba97713cbe2,1,"<f8, 285722 objects"
+pilot-256-256-labels-uniform-scipy-resident--2.1,six-face flood fill,zero background and bijection,16777216,b5a30a2550cd637f53d5100eec3b7e9519c434aa109b9cd74c2af1dd9b75d4ad,1,"<i4, 285722 objects"
+pilot-256-256-labels-uniform-itk-resident--2.1,six-face flood fill,zero background and bijection,16777216,b5a30a2550cd637f53d5100eec3b7e9519c434aa109b9cd74c2af1dd9b75d4ad,1,"<i4, 285722 objects"
+pilot-256-256-labels-uniform-rust-resident--2.1,six-face flood fill,zero background and bijection,16777216,b5a30a2550cd637f53d5100eec3b7e9519c434aa109b9cd74c2af1dd9b75d4ad,1,"<u4, 285722 objects"
+pilot-256-256-labels-uniform-itk-resident--3.1,six-face flood fill,zero background and bijection,16777216,b5a30a2550cd637f53d5100eec3b7e9519c434aa109b9cd74c2af1dd9b75d4ad,1,"<i4, 285722 objects"
+pilot-256-256-labels-uniform-scipy-resident--3.1,six-face flood fill,zero background and bijection,16777216,b5a30a2550cd637f53d5100eec3b7e9519c434aa109b9cd74c2af1dd9b75d4ad,1,"<i4, 285722 objects"
+pilot-256-256-labels-uniform-matlab-resident--3.1,six-face flood fill,zero background and bijection,16777216,b357e72f98eab5715804d5127669cabf548cbcab800f54c92750dba97713cbe2,1,"<f8, 285722 objects"
+pilot-256-256-labels-uniform-rust-resident--3.1,six-face flood fill,zero background and bijection,16777216,b5a30a2550cd637f53d5100eec3b7e9519c434aa109b9cd74c2af1dd9b75d4ad,1,"<u4, 285722 objects"
+pilot-256-256-median-ramp-rust-resident--1.1,"full sorting, 125 votes",exact Float32 SHA256,16777216,2ecbcfb9d1728dfb73bad7e3cce6d6b2487a13681ab6f9ef746b530f68813565,1,zero faces and zero exterior
+pilot-256-256-median-ramp-itk-resident--1.1,"full sorting, 125 votes",exact Float32 SHA256,16777216,2ecbcfb9d1728dfb73bad7e3cce6d6b2487a13681ab6f9ef746b530f68813565,1,zero faces and zero exterior
+pilot-256-256-median-ramp-scipy-resident--1.1,"full sorting, 125 votes",exact Float32 SHA256,16777216,2ecbcfb9d1728dfb73bad7e3cce6d6b2487a13681ab6f9ef746b530f68813565,1,zero faces and zero exterior
+pilot-256-256-median-ramp-matlab-resident--1.1,"full sorting, 125 votes",exact Float32 SHA256,16777216,2ecbcfb9d1728dfb73bad7e3cce6d6b2487a13681ab6f9ef746b530f68813565,1,zero faces and zero exterior
+pilot-256-256-median-ramp-matlab-resident--2.1,"full sorting, 125 votes",exact Float32 SHA256,16777216,2ecbcfb9d1728dfb73bad7e3cce6d6b2487a13681ab6f9ef746b530f68813565,1,zero faces and zero exterior
+pilot-256-256-median-ramp-scipy-resident--2.1,"full sorting, 125 votes",exact Float32 SHA256,16777216,2ecbcfb9d1728dfb73bad7e3cce6d6b2487a13681ab6f9ef746b530f68813565,1,zero faces and zero exterior
+pilot-256-256-median-ramp-itk-resident--2.1,"full sorting, 125 votes",exact Float32 SHA256,16777216,2ecbcfb9d1728dfb73bad7e3cce6d6b2487a13681ab6f9ef746b530f68813565,1,zero faces and zero exterior
+pilot-256-256-median-ramp-rust-resident--2.1,"full sorting, 125 votes",exact Float32 SHA256,16777216,2ecbcfb9d1728dfb73bad7e3cce6d6b2487a13681ab6f9ef746b530f68813565,1,zero faces and zero exterior
+pilot-256-256-median-ramp-itk-resident--3.1,"full sorting, 125 votes",exact Float32 SHA256,16777216,2ecbcfb9d1728dfb73bad7e3cce6d6b2487a13681ab6f9ef746b530f68813565,1,zero faces and zero exterior
+pilot-256-256-median-ramp-scipy-resident--3.1,"full sorting, 125 votes",exact Float32 SHA256,16777216,2ecbcfb9d1728dfb73bad7e3cce6d6b2487a13681ab6f9ef746b530f68813565,1,zero faces and zero exterior
+pilot-256-256-median-ramp-matlab-resident--3.1,"full sorting, 125 votes",exact Float32 SHA256,16777216,2ecbcfb9d1728dfb73bad7e3cce6d6b2487a13681ab6f9ef746b530f68813565,1,zero faces and zero exterior
+pilot-256-256-median-ramp-rust-resident--3.1,"full sorting, 125 votes",exact Float32 SHA256,16777216,2ecbcfb9d1728dfb73bad7e3cce6d6b2487a13681ab6f9ef746b530f68813565,1,zero faces and zero exterior
+pilot-256-256-median-uniform-rust-resident--1.1,"full sorting, 125 votes",exact Float32 SHA256,16777216,0fbc1dfce4a720000b75e63c910c1da6fba077007ab146215c0eb3b52ead8cf2,1,zero faces and zero exterior
+pilot-256-256-median-uniform-itk-resident--1.1,"full sorting, 125 votes",exact Float32 SHA256,16777216,0fbc1dfce4a720000b75e63c910c1da6fba077007ab146215c0eb3b52ead8cf2,1,zero faces and zero exterior
+pilot-256-256-median-uniform-scipy-resident--1.1,"full sorting, 125 votes",exact Float32 SHA256,16777216,0fbc1dfce4a720000b75e63c910c1da6fba077007ab146215c0eb3b52ead8cf2,1,zero faces and zero exterior
+pilot-256-256-median-uniform-matlab-resident--1.1,"full sorting, 125 votes",exact Float32 SHA256,16777216,0fbc1dfce4a720000b75e63c910c1da6fba077007ab146215c0eb3b52ead8cf2,1,zero faces and zero exterior
+pilot-256-256-median-uniform-matlab-resident--2.1,"full sorting, 125 votes",exact Float32 SHA256,16777216,0fbc1dfce4a720000b75e63c910c1da6fba077007ab146215c0eb3b52ead8cf2,1,zero faces and zero exterior
+pilot-256-256-median-uniform-scipy-resident--2.1,"full sorting, 125 votes",exact Float32 SHA256,16777216,0fbc1dfce4a720000b75e63c910c1da6fba077007ab146215c0eb3b52ead8cf2,1,zero faces and zero exterior
+pilot-256-256-median-uniform-itk-resident--2.1,"full sorting, 125 votes",exact Float32 SHA256,16777216,0fbc1dfce4a720000b75e63c910c1da6fba077007ab146215c0eb3b52ead8cf2,1,zero faces and zero exterior
+pilot-256-256-median-uniform-rust-resident--2.1,"full sorting, 125 votes",exact Float32 SHA256,16777216,0fbc1dfce4a720000b75e63c910c1da6fba077007ab146215c0eb3b52ead8cf2,1,zero faces and zero exterior
+pilot-256-256-median-uniform-itk-resident--3.1,"full sorting, 125 votes",exact Float32 SHA256,16777216,0fbc1dfce4a720000b75e63c910c1da6fba077007ab146215c0eb3b52ead8cf2,1,zero faces and zero exterior
+pilot-256-256-median-uniform-scipy-resident--3.1,"full sorting, 125 votes",exact Float32 SHA256,16777216,0fbc1dfce4a720000b75e63c910c1da6fba077007ab146215c0eb3b52ead8cf2,1,zero faces and zero exterior
+pilot-256-256-median-uniform-matlab-resident--3.1,"full sorting, 125 votes",exact Float32 SHA256,16777216,0fbc1dfce4a720000b75e63c910c1da6fba077007ab146215c0eb3b52ead8cf2,1,zero faces and zero exterior
+pilot-256-256-median-uniform-rust-resident--3.1,"full sorting, 125 votes",exact Float32 SHA256,16777216,0fbc1dfce4a720000b75e63c910c1da6fba077007ab146215c0eb3b52ead8cf2,1,zero faces and zero exterior
+D3-224-224-median-5880-rust-volume--1.1,full sort total_cmp,four checksums and final SHA256,11239424,2fe8251ff89308bf36a8171a8fa1d3de27c9cb30f5924ad17d0dc8c7d1b97a0e,1,EMD-5880
+D3-224-224-median-5880-rust-list--1.1,full sort total_cmp,four checksums and final SHA256,11239424,2fe8251ff89308bf36a8171a8fa1d3de27c9cb30f5924ad17d0dc8c7d1b97a0e,1,EMD-5880
+D3-224-224-median-5880-rust-clipped--1.1,full sort total_cmp,four checksums and final SHA256,11239424,2fe8251ff89308bf36a8171a8fa1d3de27c9cb30f5924ad17d0dc8c7d1b97a0e,1,EMD-5880
+D3-224-224-median-5880-rust-list--2.1,full sort total_cmp,four checksums and final SHA256,11239424,2fe8251ff89308bf36a8171a8fa1d3de27c9cb30f5924ad17d0dc8c7d1b97a0e,1,EMD-5880
+D3-224-224-median-5880-rust-clipped--2.1,full sort total_cmp,four checksums and final SHA256,11239424,2fe8251ff89308bf36a8171a8fa1d3de27c9cb30f5924ad17d0dc8c7d1b97a0e,1,EMD-5880
+D3-224-224-median-5880-rust-volume--2.1,full sort total_cmp,four checksums and final SHA256,11239424,2fe8251ff89308bf36a8171a8fa1d3de27c9cb30f5924ad17d0dc8c7d1b97a0e,1,EMD-5880
+D3-224-224-median-5880-rust-clipped--3.1,full sort total_cmp,four checksums and final SHA256,11239424,2fe8251ff89308bf36a8171a8fa1d3de27c9cb30f5924ad17d0dc8c7d1b97a0e,1,EMD-5880
+D3-224-224-median-5880-rust-volume--3.1,full sort total_cmp,four checksums and final SHA256,11239424,2fe8251ff89308bf36a8171a8fa1d3de27c9cb30f5924ad17d0dc8c7d1b97a0e,1,EMD-5880
+D3-224-224-median-5880-rust-list--3.1,full sort total_cmp,four checksums and final SHA256,11239424,2fe8251ff89308bf36a8171a8fa1d3de27c9cb30f5924ad17d0dc8c7d1b97a0e,1,EMD-5880
+pilot-512-512-labels-ramp-rust-resident--1.1,six-face flood fill,zero background and bijection,134217728,68c8c63bb5102fb6731bc5e9875d01580f28cd13149196b9eb81a0207d4593a8,1,"<u4, 38 objects"
+pilot-512-512-labels-ramp-itk-resident--1.1,six-face flood fill,zero background and bijection,134217728,68c8c63bb5102fb6731bc5e9875d01580f28cd13149196b9eb81a0207d4593a8,1,"<i4, 38 objects"
+pilot-512-512-labels-ramp-scipy-resident--1.1,six-face flood fill,zero background and bijection,134217728,68c8c63bb5102fb6731bc5e9875d01580f28cd13149196b9eb81a0207d4593a8,1,"<i4, 38 objects"
+pilot-512-512-labels-ramp-matlab-resident--1.1,six-face flood fill,zero background and bijection,134217728,d3c15aa2fd65109363b967c4901b6a2bf9c2d33a77cf17d8bc1422f4bb5a3d09,1,"<f8, 38 objects"
+pilot-512-512-labels-ramp-matlab-resident--2.1,six-face flood fill,zero background and bijection,134217728,d3c15aa2fd65109363b967c4901b6a2bf9c2d33a77cf17d8bc1422f4bb5a3d09,1,"<f8, 38 objects"
+pilot-512-512-labels-ramp-scipy-resident--2.1,six-face flood fill,zero background and bijection,134217728,68c8c63bb5102fb6731bc5e9875d01580f28cd13149196b9eb81a0207d4593a8,1,"<i4, 38 objects"
+pilot-512-512-labels-ramp-itk-resident--2.1,six-face flood fill,zero background and bijection,134217728,68c8c63bb5102fb6731bc5e9875d01580f28cd13149196b9eb81a0207d4593a8,1,"<i4, 38 objects"
+pilot-512-512-labels-ramp-rust-resident--2.1,six-face flood fill,zero background and bijection,134217728,68c8c63bb5102fb6731bc5e9875d01580f28cd13149196b9eb81a0207d4593a8,1,"<u4, 38 objects"
+pilot-512-512-labels-ramp-itk-resident--3.1,six-face flood fill,zero background and bijection,134217728,68c8c63bb5102fb6731bc5e9875d01580f28cd13149196b9eb81a0207d4593a8,1,"<i4, 38 objects"
+pilot-512-512-labels-ramp-scipy-resident--3.1,six-face flood fill,zero background and bijection,134217728,68c8c63bb5102fb6731bc5e9875d01580f28cd13149196b9eb81a0207d4593a8,1,"<i4, 38 objects"
+pilot-512-512-labels-ramp-matlab-resident--3.1,six-face flood fill,zero background and bijection,134217728,d3c15aa2fd65109363b967c4901b6a2bf9c2d33a77cf17d8bc1422f4bb5a3d09,1,"<f8, 38 objects"
+pilot-512-512-labels-ramp-rust-resident--3.1,six-face flood fill,zero background and bijection,134217728,68c8c63bb5102fb6731bc5e9875d01580f28cd13149196b9eb81a0207d4593a8,1,"<u4, 38 objects"
+pilot-512-512-labels-uniform-rust-resident--1.1,six-face flood fill,zero background and bijection,134217728,fd463d415e620a654b03049db275f6a12c7c82360bf223cd4155c4393eb2351b,1,"<u4, 2287974 objects"
+pilot-512-512-labels-uniform-itk-resident--1.1,six-face flood fill,zero background and bijection,134217728,fd463d415e620a654b03049db275f6a12c7c82360bf223cd4155c4393eb2351b,1,"<i4, 2287974 objects"
+pilot-512-512-labels-uniform-scipy-resident--1.1,six-face flood fill,zero background and bijection,134217728,fd463d415e620a654b03049db275f6a12c7c82360bf223cd4155c4393eb2351b,1,"<i4, 2287974 objects"
+pilot-512-512-labels-uniform-matlab-resident--1.1,six-face flood fill,zero background and bijection,134217728,c6fea3ce0df9d90a284e9840dd5a165214c3a4daa2389c942d8be1d5865427be,1,"<f8, 2287974 objects"
+pilot-512-512-labels-uniform-matlab-resident--2.1,six-face flood fill,zero background and bijection,134217728,c6fea3ce0df9d90a284e9840dd5a165214c3a4daa2389c942d8be1d5865427be,1,"<f8, 2287974 objects"
+pilot-512-512-labels-uniform-scipy-resident--2.1,six-face flood fill,zero background and bijection,134217728,fd463d415e620a654b03049db275f6a12c7c82360bf223cd4155c4393eb2351b,1,"<i4, 2287974 objects"
+pilot-512-512-labels-uniform-itk-resident--2.1,six-face flood fill,zero background and bijection,134217728,fd463d415e620a654b03049db275f6a12c7c82360bf223cd4155c4393eb2351b,1,"<i4, 2287974 objects"
+pilot-512-512-labels-uniform-rust-resident--2.1,six-face flood fill,zero background and bijection,134217728,fd463d415e620a654b03049db275f6a12c7c82360bf223cd4155c4393eb2351b,1,"<u4, 2287974 objects"
+pilot-512-512-labels-uniform-itk-resident--3.1,six-face flood fill,zero background and bijection,134217728,fd463d415e620a654b03049db275f6a12c7c82360bf223cd4155c4393eb2351b,1,"<i4, 2287974 objects"
+pilot-512-512-labels-uniform-scipy-resident--3.1,six-face flood fill,zero background and bijection,134217728,fd463d415e620a654b03049db275f6a12c7c82360bf223cd4155c4393eb2351b,1,"<i4, 2287974 objects"
+pilot-512-512-labels-uniform-matlab-resident--3.1,six-face flood fill,zero background and bijection,134217728,c6fea3ce0df9d90a284e9840dd5a165214c3a4daa2389c942d8be1d5865427be,1,"<f8, 2287974 objects"
+pilot-512-512-labels-uniform-rust-resident--3.1,six-face flood fill,zero background and bijection,134217728,fd463d415e620a654b03049db275f6a12c7c82360bf223cd4155c4393eb2351b,1,"<u4, 2287974 objects"

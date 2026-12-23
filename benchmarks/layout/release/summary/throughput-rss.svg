@@ -1,0 +1,116 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1060" height="452" viewBox="0 0 1060 452">
+<title>Throughput and peak resident memory for a single-worker Float32 box convolution on Apple M1</title>
+<rect width="100%" height="100%" fill="white"/>
+<g font-family="Helvetica,Arial,sans-serif" fill="#162e44" font-size="15">
+<circle cx="160" cy="20" r="4" fill="#007a75"/>
+<text x="176" y="25" text-anchor="start" font-weight="400">Borrowed window</text>
+<rect x="362" y="16" width="8" height="8" fill="#bc4d12"/>
+<text x="382" y="25" text-anchor="start" font-weight="400">Packed window</text>
+<path fill="#162e44" d="M572,24l-6,-10h12Z"/>
+<text x="588" y="25" text-anchor="start" font-weight="400">Resident volume</text>
+<path fill="#7550a3" d="M778,15l-6,10h12Z"/>
+<text x="794" y="25" text-anchor="start" font-weight="400">Resident list</text>
+<g transform="translate(22 215)rotate(-90)">
+<text x="0" y="0" text-anchor="middle" font-weight="400">Sweep throughput (Mvox/s)</text>
+</g>
+<text x="300" y="61" text-anchor="middle" font-weight="600">512 × 512 × 512</text>
+<path d="M80,355.0h449" stroke="#d7dee5"/>
+<text x="71" y="360.0" text-anchor="end" font-weight="400">200</text>
+<path d="M80,287.0h449" stroke="#d7dee5"/>
+<text x="71" y="292.0" text-anchor="end" font-weight="400">240</text>
+<path d="M80,219.0h449" stroke="#d7dee5"/>
+<text x="71" y="224.0" text-anchor="end" font-weight="400">280</text>
+<path d="M80,151.0h449" stroke="#d7dee5"/>
+<text x="71" y="156.0" text-anchor="end" font-weight="400">320</text>
+<path d="M80,83.0h449" stroke="#d7dee5"/>
+<text x="71" y="88.0" text-anchor="end" font-weight="400">360</text>
+<text x="80.0" y="377" text-anchor="middle" font-weight="400">4</text>
+<text x="126.0" y="377" text-anchor="middle" font-weight="400">8</text>
+<text x="172.0" y="377" text-anchor="middle" font-weight="400">16</text>
+<text x="218.0" y="377" text-anchor="middle" font-weight="400">32</text>
+<text x="264.0" y="377" text-anchor="middle" font-weight="400">64</text>
+<text x="310.0" y="377" text-anchor="middle" font-weight="400">128</text>
+<text x="356.0" y="377" text-anchor="middle" font-weight="400">256</text>
+<text x="402.0" y="377" text-anchor="middle" font-weight="400">512</text>
+<text x="448.0" y="377" text-anchor="middle" font-weight="400">1024</text>
+<text x="494.0" y="377" text-anchor="middle" font-weight="400">2048</text>
+<path stroke="#007a75" d="M102.2555,118.69363010000004V109.66101160000002M99.2555,118.69363010000004h6M99.2555,109.66101160000002h6"/>
+<path stroke="#007a75" d="M122.6778,116.14079790000005V110.41753029999995M119.6778,116.14079790000005h6M119.6778,110.41753029999995h6"/>
+<path stroke="#007a75" d="M150.8904,222.24500079999999V114.45847790000005M147.8904,222.24500079999999h6M147.8904,114.45847790000005h6"/>
+<path stroke="#007a75" d="M185.6581,116.52273349999996V112.9029439M182.6581,116.52273349999996h6M182.6581,112.9029439h6"/>
+<path stroke="#007a75" d="M225.238,150.86537020000006V111.0604074M222.238,150.86537020000006h6M222.238,111.0604074h6"/>
+<path stroke="#007a75" d="M267.7789,126.09422649999996V110.29643930000003M264.7789,126.09422649999996h6M264.7789,110.29643930000003h6"/>
+<circle cx="102.2555" cy="111.79449629999996" r="4" fill="#007a75"/>
+<circle cx="122.6778" cy="113.93450050000004" r="4" fill="#007a75"/>
+<circle cx="150.8904" cy="122.25779400000005" r="4" fill="#007a75"/>
+<circle cx="185.6581" cy="115.56093810000004" r="4" fill="#007a75"/>
+<circle cx="225.238" cy="113.09388960000001" r="4" fill="#007a75"/>
+<circle cx="267.7789" cy="112.86389660000003" r="4" fill="#007a75"/>
+<path stroke="#bc4d12" d="M130.9921,177.7143831V172.37816640000005M127.9921,177.7143831h6M127.9921,172.37816640000005h6"/>
+<path stroke="#bc4d12" d="M150.8904,193.5379627V152.14738440000002M147.8904,193.5379627h6M147.8904,152.14738440000002h6"/>
+<path stroke="#bc4d12" d="M178.5369,193.44233599999995V147.76772709999997M175.5369,193.44233599999995h6M175.5369,147.76772709999997h6"/>
+<path stroke="#bc4d12" d="M212.9871,175.96334060000004V145.29928969999997M209.9871,175.96334060000004h6M209.9871,145.29928969999997h6"/>
+<path stroke="#bc4d12" d="M252.359,145.26468789999998V142.27264030000003M249.359,145.26468789999998h6M249.359,142.27264030000003h6"/>
+<path stroke="#bc4d12" d="M294.7789,206.50328810000005V140.0895479M291.7789,206.50328810000005h6M291.7789,140.0895479h6"/>
+<rect x="126.9921" y="170.9030319" width="8" height="8" fill="#bc4d12"/>
+<rect x="146.8904" y="152.68492579999997" width="8" height="8" fill="#bc4d12"/>
+<rect x="174.5369" y="145.63106310000003" width="8" height="8" fill="#bc4d12"/>
+<rect x="208.9871" y="143.87784119999998" width="8" height="8" fill="#bc4d12"/>
+<rect x="248.359" y="139.12017529999997" width="8" height="8" fill="#bc4d12"/>
+<rect x="290.7789" y="139.32288500000004" width="8" height="8" fill="#bc4d12"/>
+<path stroke="#162e44" d="M448.1042,161.83655989999997V110.99140779999999M445.1042,161.83655989999997h6M445.1042,110.99140779999999h6"/>
+<path fill="#162e44" d="M448.1042,114.88098739999995l-6,-10h12Z"/>
+<path stroke="#7550a3" d="M448.2355,133.75602280000004V113.36404679999998M445.2355,133.75602280000004h6M445.2355,113.36404679999998h6"/>
+<path fill="#7550a3" d="M448.2355,118.0726847l-6,10h12Z"/>
+<text x="796" y="61" text-anchor="middle" font-weight="600">1024 × 512 × 512</text>
+<path d="M576,355.0h449" stroke="#d7dee5"/>
+<text x="567" y="360.0" text-anchor="end" font-weight="400">200</text>
+<path d="M576,287.0h449" stroke="#d7dee5"/>
+<text x="567" y="292.0" text-anchor="end" font-weight="400">240</text>
+<path d="M576,219.0h449" stroke="#d7dee5"/>
+<text x="567" y="224.0" text-anchor="end" font-weight="400">280</text>
+<path d="M576,151.0h449" stroke="#d7dee5"/>
+<text x="567" y="156.0" text-anchor="end" font-weight="400">320</text>
+<path d="M576,83.0h449" stroke="#d7dee5"/>
+<text x="567" y="88.0" text-anchor="end" font-weight="400">360</text>
+<text x="576.0" y="377" text-anchor="middle" font-weight="400">4</text>
+<text x="622.0" y="377" text-anchor="middle" font-weight="400">8</text>
+<text x="668.0" y="377" text-anchor="middle" font-weight="400">16</text>
+<text x="714.0" y="377" text-anchor="middle" font-weight="400">32</text>
+<text x="760.0" y="377" text-anchor="middle" font-weight="400">64</text>
+<text x="806.0" y="377" text-anchor="middle" font-weight="400">128</text>
+<text x="852.0" y="377" text-anchor="middle" font-weight="400">256</text>
+<text x="898.0" y="377" text-anchor="middle" font-weight="400">512</text>
+<text x="944.0" y="377" text-anchor="middle" font-weight="400">1024</text>
+<text x="990.0" y="377" text-anchor="middle" font-weight="400">2048</text>
+<path stroke="#007a75" d="M598.2555,178.96075679999998V111.80070810000004M595.2555,178.96075679999998h6M595.2555,111.80070810000004h6"/>
+<path stroke="#007a75" d="M618.6778,114.81857360000004V113.28604229999999M615.6778,114.81857360000004h6M615.6778,113.28604229999999h6"/>
+<path stroke="#007a75" d="M646.8904,117.24755230000002V114.96114580000003M643.8904,117.24755230000002h6M643.8904,114.96114580000003h6"/>
+<path stroke="#007a75" d="M681.6581,193.65243730000003V115.35970400000002M678.6581,193.65243730000003h6M678.6581,115.35970400000002h6"/>
+<path stroke="#007a75" d="M721.238,205.23517310000005V113.3027567M718.238,205.23517310000005h6M718.238,113.3027567h6"/>
+<path stroke="#007a75" d="M763.7789,212.59593510000005V112.54923170000006M760.7789,212.59593510000005h6M760.7789,112.54923170000006h6"/>
+<circle cx="598.2555" cy="112.86374190000004" r="4" fill="#007a75"/>
+<circle cx="618.6778" cy="113.92716160000003" r="4" fill="#007a75"/>
+<circle cx="646.8904" cy="116.36420680000003" r="4" fill="#007a75"/>
+<circle cx="681.6581" cy="117.95316279999997" r="4" fill="#007a75"/>
+<circle cx="721.238" cy="113.87752330000001" r="4" fill="#007a75"/>
+<circle cx="763.7789" cy="113.2703462" r="4" fill="#007a75"/>
+<path stroke="#bc4d12" d="M626.9921,328.4072264V175.176125M623.9921,328.4072264h6M623.9921,175.176125h6"/>
+<path stroke="#bc4d12" d="M646.8904,158.06273329999996V156.15509359999996M643.8904,158.06273329999996h6M643.8904,156.15509359999996h6"/>
+<path stroke="#bc4d12" d="M674.5369,151.5178132V149.81010540000005M671.5369,151.5178132h6M671.5369,149.81010540000005h6"/>
+<path stroke="#bc4d12" d="M708.9871,243.7635651V148.36178869999998M705.9871,243.7635651h6M705.9871,148.36178869999998h6"/>
+<path stroke="#bc4d12" d="M748.359,248.53524579999998V143.5031751M745.359,248.53524579999998h6M745.359,143.5031751h6"/>
+<path stroke="#bc4d12" d="M790.7789,228.32328280000002V141.61401610000001M787.7789,228.32328280000002h6M787.7789,141.61401610000001h6"/>
+<rect x="622.9921" y="171.95138619999997" width="8" height="8" fill="#bc4d12"/>
+<rect x="642.8904" y="153.65612050000001" width="8" height="8" fill="#bc4d12"/>
+<rect x="670.5369" y="146.9081082" width="8" height="8" fill="#bc4d12"/>
+<rect x="704.9871" y="144.98486079999998" width="8" height="8" fill="#bc4d12"/>
+<rect x="744.359" y="141.05754969999998" width="8" height="8" fill="#bc4d12"/>
+<rect x="786.7789" y="138.51655630000005" width="8" height="8" fill="#bc4d12"/>
+<path stroke="#162e44" d="M990.0521,183.50182909999998V113.03371980000003M987.0521,183.50182909999998h6M987.0521,113.03371980000003h6"/>
+<path fill="#162e44" d="M990.0521,115.12590980000004l-6,-10h12Z"/>
+<path stroke="#7550a3" d="M990.1825,121.23059620000001V114.20809510000004M987.1825,121.23059620000001h6M987.1825,114.20809510000004h6"/>
+<path fill="#7550a3" d="M990.1825,117.94221819999996l-6,10h12Z"/>
+<text x="550" y="408" text-anchor="middle" font-weight="400">Peak process RSS (MiB, logarithmic scale)</text>
+<text x="550" y="437" text-anchor="middle" font-weight="400">Medians and throughput ranges over five launches. Window groups from left to right contain 1, 2, 4, 8, 16 and 32 output planes.</text>
+</g></svg>

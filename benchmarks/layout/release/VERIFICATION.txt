@@ -1,0 +1,36 @@
+Apple M1, 2026-12-23. See MANIFEST.txt for exact revisions and tool versions.
+The benchmark sources are identified by DRIVERS.sha256. Published FFT assets
+are identified separately in raw/fft.sha256.
+
+cargo test --workspace --locked --offline                         210 passed
+python3 -B benchmarks/layout/release/test_release.py               4 passed
+python3 -B benchmarks/layout/release/test_verification.py          2 passed
+Ruff check and formatting, rustfmt check, sh -n                    passed
+git diff --exit-code v0.1.0 -- crates bindings Cargo.toml Cargo.lock passed
+
+Number of primary launches with full verification, by study
+A matched sweeps                 280
+B external                       154
+C additional morphology           32
+C .NET FFT                         6
+Extended B 256 and 512            72
+D3 acquired median                 9
+Each launch has a record in raw/checks.csv. For output-file comparisons,
+the final destination per launch is verified. See README.md for checks
+performed within a process. No primary failures or timeouts.
+Separate preliminary series       84 (raw/preliminary/checks.csv)
+D2 traversal                       25 timed processes, 5 counter processes
+D1 native x86-64 Linux             unavailable
+512-cubed external median          deferred after the 256-cubed pilot
+
+MATLAB needed a host launch after a sandboxed version probe failed.
+No failed timing was substituted. Run IDs and start times in raw/runs.csv
+include the actual order. See PROTOCOL.md for the change in competing load.
+
+python3 -B benchmarks/layout/release/verify.py
+553 accepted processes, 137 configurations, 0 failed
+84 accepted processes, 28 configurations, 0 failed
+553 accepted; 3544 individual calls or sweeps; 0 failures
+Counter({'A': 280, 'B': 154, 'pilot': 72, 'C': 32, 'D3': 9, 'FFT': 6})
+0 missing launch(es), 0 extra
+All checks passed. Summaries reproduced byte for byte.
