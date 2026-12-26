@@ -35,6 +35,7 @@ fn emit(
     let plane = n * n;
     // At most three planes per pass for the benchmark radii 1 and 3.
     let mut views = [&[][..]; 3];
+    let first = range.start;
     let len = range.len();
     if let Some((ring, earlier)) = rings.split_last_mut() {
         while ring.next < range.end {
@@ -67,7 +68,13 @@ fn emit(
             *view = &src[i * plane..(i + 1) * plane];
         }
     }
-    line.apply_into(op, [n; 3], z, &views[..len], dst).unwrap();
+    line.apply_into(
+        op,
+        chunkprocessing::PlaneWindow::new([n; 3], first, &views[..len]).unwrap(),
+        z,
+        dst,
+    )
+    .unwrap();
 }
 
 fn main() {
@@ -133,11 +140,19 @@ fn main() {
                         for (z, dest) in target.chunks_mut(n * n).enumerate() {
                             let range = line.input_range(n, z).unwrap();
                             let mut views = [&[][..]; 3];
+                            let first = range.start;
                             let len = range.len();
                             for (v, j) in views.iter_mut().zip(range) {
                                 *v = &input[j * n * n..(j + 1) * n * n];
                             }
-                            line.apply_into(op, [n; 3], z, &views[..len], dest).unwrap();
+                            line.apply_into(
+                                op,
+                                chunkprocessing::PlaneWindow::new([n; 3], first, &views[..len])
+                                    .unwrap(),
+                                z,
+                                dest,
+                            )
+                            .unwrap();
                         }
                     }
                 },

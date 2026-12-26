@@ -121,7 +121,7 @@ with UInt64 samples and a UInt8 output. On the same data the inclusive
 |---|---|---|
 | `minimum_into(window, axes, dst)`, `maximum_into(window, axes, dst)` | `minimum_into(src, out)`, `maximum_into(src, out)` | `MinimumInto(Shape3 shape, R src, W dst)`, `MaximumInto(Shape3 shape, R src, W dst)` |
 | `filters::median_with_boundary_into(window, radius, boundary, dst, scratch)` | `median_into(src, radius, out, *, mode="zero", scratch=None)` | `MedianInto(Shape3 shape, R src, uint radius, W dst, W scratch, bool reflect = false)` |
-| `filters::median_plane_into(shape, z, planes, radius, dst, scratch)` | Whole arrays only | `MedianPlaneInto(Shape3 shape, ulong z, ReadOnlySpan<Plane> src, uint radius, W dst, W scratch[, Span<byte> planeWorkspace])` |
+| `filters::median_plane_into(src, z, radius, dst, scratch)` | Whole arrays only | `MedianPlaneInto(Shape3 shape, ulong z, ReadOnlySpan<Plane> src, uint radius, W dst, W scratch[, Span<byte> planeWorkspace])` |
 
 Use `cp_v1_{minimum,maximum,median}_volume_T` and `cp_v1_median_T` for
 one output plane. Keep dense bindings ZYX. Rust extrema select axes in

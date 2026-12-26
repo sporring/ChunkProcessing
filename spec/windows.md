@@ -4,7 +4,7 @@
 
 ```rust
 let src = Window::whole(&pixels, [3, 5, 7])?;
-let dst = ImageViewMut::new(&mut result, [3, 5, 7])?;
+let dst = ViewMut::new(&mut result, [3, 5, 7])?;
 maximum_into(src, [true; 3], dst)?;
 ```
 
@@ -12,9 +12,14 @@ For a streamed call the kernel signature stays the same.
 
 ```rust
 let src = Window::slabs(shape, 0, &planes)?;
-let dst = ImageViewMut::new(&mut result, [1, height, width])?.at([z, 0, 0])?;
+let dst = ViewMut::new(&mut result, [1, height, width])?.at([z, 0, 0])?;
 maximum_into(src, [true; 3], dst)?;
 ```
+
+A `View` borrows one buffer for reading. A `ViewMut` borrows one buffer
+exclusively for writing. Each describes a region and its strides in elements.
+A `Window` provides read access across one or more views within a logical
+domain, including any available halo.
 
 ## Coordinates and storage
 
@@ -37,11 +42,11 @@ Boundary::{Zero, Reflect}.map(index: i128, length: u64) -> Option<u64>
 A shape need not fit memory. Only local dense allocations and element counts require an addressable product. Region creation checks end overflow. Touching regions have no intersection. Expand requires an in-domain region, saturates outward and clips to the physical domain, including near u64::MAX. Zero maps outside to None. Reflect repeats edge samples with period 2n including negative indices. Both return None for length zero. Distinguish the modes even where maxima happen to agree.
 
 ```text
-ImageView<'a,T,D>::new(data: &'a [T], extents: [u64; D]) -> Result<Self>
-ImageView<'a,T,D>::strided(data: &'a [T], extents: [u64; D], strides: [usize; D]) -> Result<Self>
+View<'a,T,D>::new(data: &'a [T], extents: [u64; D]) -> Result<Self>
+View<'a,T,D>::strided(data: &'a [T], extents: [u64; D], strides: [usize; D]) -> Result<Self>
     .at(origin: [u64; D]) -> Result<Self>
     .region() -> Region<D>
-ImageViewMut<'a,T,D> has the same constructors with &'a mut [T] and the same methods.
+ViewMut<'a,T,D> has the same constructors with &'a mut [T] and the same methods.
 ```
 
 A view starts at the slice's first sample. Use subslices for an offset. Only the reachable prefix must fit. Larger tails and row padding are untouched. Strides are **elements** in Rust, in logical axis order. Require unit X stride and positive, non-overlapping outer pitches, each at least the occupied span of the faster axes. Check local indexing and byte reach. Dense constructors derive C order. The adapters check dtype, alignment, byte order, divisibility of byte strides, active byte range, writeability and overlap before forming slices. Negative strides, transposed rows, interleaved components or broadcasting require separate adapter paths. No implicit layout conversion.
@@ -50,9 +55,9 @@ A view starts at the slice's first sample. Use subslices for an offset. Only the
 
 ```text
 Window<'a,T,D>::whole(data: &'a [T], extents: [u64; D]) -> Result<Self>
-Window<'a,T,D>::dense(domain: Shape<D>, view: ImageView<'a,T,D>) -> Result<Self>
-Window<'a,T,D>::slabs(domain: Shape<D>, axis: usize, views: &'a [ImageView<'a,T,D>]) -> Result<Self>
-Window<'a,T,D>::grid(domain: Shape<D>, cell: [u64; D], views: &'a [ImageView<'a,T,D>]) -> Result<Self>
+Window<'a,T,D>::dense(domain: Shape<D>, view: View<'a,T,D>) -> Result<Self>
+Window<'a,T,D>::slabs(domain: Shape<D>, axis: usize, views: &'a [View<'a,T,D>]) -> Result<Self>
+Window<'a,T,D>::grid(domain: Shape<D>, cell: [u64; D], views: &'a [View<'a,T,D>]) -> Result<Self>
     .shape() -> Shape<D>
     .region() -> Region<D>
     .row(point: [u64; D]) -> Option<&'a [T]>
@@ -62,29 +67,75 @@ Shape is the logical domain, region is available coverage. All views must lie wi
 
 Row returns the original contiguous samples starting at point through the current view's X end, or None outside coverage. Walk row spans across allocations. Resolve slabs and grid cells outside the inner pixel loop. Owners and the small descriptor table are borrowed synchronously, with safe Rust enforcing destination exclusivity. No global index cache or assembly of a new center-plus-halo image.
 
+## Full XY plane windows
+
+Use `PlaneWindow` for kernels that emit one XY plane at a global Z coordinate.
+The window describes available input independently of the output request.
+All plane coordinates are zero-based `usize` in the Rust plane API.
+
+```text
+PlaneWindow<'a,T,P = &'a [T]>
+    ::new(dims: [usize; 3], first_z: usize, planes: &'a [&'a [T]]) -> Result<Self>
+    ::from_owners(dims: [usize; 3], first_z: usize, planes: &'a [P]) -> Result<Self>
+    .dims() -> [usize; 3]
+    .range() -> Range<usize>
+    .plane(z: usize) -> Option<&'a [T]>
+```
+
+Dimensions describe the entire [depth, height, width] domain. A nonempty
+table supplies consecutive independent planes starting at `first_z`.
+Both constructors check positive extents, checked height × width, exact
+active lengths and the checked exclusive Z end within depth. The domain
+product need never fit local memory. The default table stores slices.
+Operation signatures abbreviate `PlaneWindow<'_, T, impl AsRef<[T]>>`
+as `PlaneWindow<T>`.
+`from_owners` also accepts stable `P: AsRef<[T]>` descriptors in place.
+The caller guarantees their order and the same immutable slice on each lookup.
+The window borrows both table and pixels. Construction checks each entry
+once without scanning pixels. Copying the window copies only metadata.
+
+```rust
+let src = PlaneWindow::new([100, 512, 512], 40, &planes)?;
+line.apply_into(op, src, 42, &mut dst)?;
+```
+
+Each operation computes support for the requested global output Z, clips
+at physical ends and selects that subrange in constant time before writing.
+Extra planes are allowed on either side. Reject missing interior support,
+including a shifted table of the right length, without changing output or
+scratch. Check identity of borrowed pointers, asymmetric halos, singleton
+axes, coordinate overflow, wide windows reused across outputs and equality
+with exact clipped input. Require zero heap allocations during construction
+and execution. Window reuse requires keeping all borrowed planes live.
+
+The C and .NET interfaces still require exactly the clipped interval with
+explicit global indices. Dense arrays, single XY operations, fixed triples
+of real neighbors for keypoint selection and multi-output distance slabs
+retain their existing contracts.
+
 ## Operation signatures
 
 ```text
-threshold_window_into<const D, T: Copy + PartialOrd>(src: Window<T,D>, level: T, comparison: Comparison, dst: ImageViewMut<u8,D>) -> Result<()>
-maximum_into<const D, T: Scalar>(src: Window<T,D>, axes: [bool; D], dst: ImageViewMut<T,D>) -> Result<()>
-minimum_into<const D, T: Scalar>(src: Window<T,D>, axes: [bool; D], dst: ImageViewMut<T,D>) -> Result<()>
-correlate_wide_into<T: Scalar, K: Copy + Into<f64>>(src: Window<T,3>, kernel: ImageView<K,3>, dst: ImageViewMut<T,3>) -> Result<()>
-geometry::resize_into<T: Scalar>(src: Window<T,3>, shape: Shape<3>, mode: Interpolation, dst: ImageViewMut<T,3>) -> Result<()>
-convolve_into(src: Window<f32,3>, kernel: ImageView<f32,3>, dst: ImageViewMut<f32,3>) -> Result<()>
+threshold_window_into<const D, T: Copy + PartialOrd>(src: Window<T,D>, level: T, comparison: Comparison, dst: ViewMut<u8,D>) -> Result<()>
+maximum_into<const D, T: Scalar>(src: Window<T,D>, axes: [bool; D], dst: ViewMut<T,D>) -> Result<()>
+minimum_into<const D, T: Scalar>(src: Window<T,D>, axes: [bool; D], dst: ViewMut<T,D>) -> Result<()>
+correlate_wide_into<T: Scalar, K: Copy + Into<f64>>(src: Window<T,3>, kernel: View<K,3>, dst: ViewMut<T,3>) -> Result<()>
+geometry::resize_into<T: Scalar>(src: Window<T,3>, shape: Shape<3>, mode: Interpolation, dst: ViewMut<T,3>) -> Result<()>
+convolve_into<T: ConvolutionSample>(src: Window<T,3>, kernel: View<T::Weight,3>, dst: ViewMut<T,3>) -> Result<()>
 Gaussian::new(sigma: [f64;3], radius: Option<[usize;3]>, mode: GaussianMode) -> Result<Self>
     .is_identity() -> bool
     .radii() -> [usize;3]
     .workspace_len(domain: Shape<3>) -> Result<usize>
-    .apply_into<T: Scalar>(src: Window<T,3>, dst: ImageViewMut<T,3>, workspace: &mut [T]) -> Result<()>
-    .apply_u16(src: Window<u16,3>, dst: ImageViewMut<u16,3>, workspace: &mut [u16]) -> Result<()>
-    .apply_f32(src: Window<f32,3>, dst: ImageViewMut<f32,3>, workspace: &mut [f32]) -> Result<()>
+    .apply_into<T: Scalar>(src: Window<T,3>, dst: ViewMut<T,3>, workspace: &mut [T]) -> Result<()>
+    .apply_u16(src: Window<u16,3>, dst: ViewMut<u16,3>, workspace: &mut [u16]) -> Result<()>
+    .apply_f32(src: Window<f32,3>, dst: ViewMut<f32,3>, workspace: &mut [f32]) -> Result<()>
 ```
 
-See [scalar storage and rounding](scalar-types.md) for the eight numeric types. The destination's region alone selects the output. Validate domain and complete clipped support before the first write. Reject invalid requests with ImageError variants Rank, Extent, Overflow, Bounds, Layout, Buffer, Axis, Window, Coverage, Kernel or Workspace. Never pad at a seam. No heap allocation during window construction or application. The first three operations use one pass with only rank-bounded index state. No threads, pool management or callbacks. Existing slice and plane entry points stay available.
+See [scalar storage and rounding](scalar-types.md) for the eight numeric types. The destination's region alone selects the output. Validate domain and complete clipped support before the first write. Reject invalid requests with ImageError variants Rank, Extent, Overflow, Bounds, Layout, Buffer, Axis, Window, Coverage, Kernel or Workspace. Never pad at a seam. No heap allocation during window construction or application. The first three operations use one pass with only rank-bounded index state. No threads, pool management or callbacks. See the [plane interface](#full-xy-plane-windows) for single-plane outputs.
 
 - [Threshold](operations/threshold.md) needs only matching samples. Preserve both explicit comparisons and canonical bytes.
 - [Maximum](operations/maximum.md) uses radius one and half-sample reflection on true axes, zero radius on others. All false gives identity. Use [false,true,true,true] for spatial TZYX and all true for scalar size three. The typed axis mask excludes duplicate and out-of-rank selectors.
-- [Convolution](operations/convolution-3d.md) uses the supplied kernel's local ZYX order, independent of its view origin. Require positive odd sizes and finite weights, zero exterior, fused f32 accumulation for convolve_into and fused f64 for correlate_wide_into. Input samples and sums must be finite. Support partial destinations, kernels wider than a cell and all three window layouts. The existing specialized plane loop remains the benchmark control.
+- [Convolution](operations/convolution-3d.md) uses the supplied kernel's local ZYX order, independent of its view origin. Require positive odd sizes and finite weights, zero exterior, [type-dependent fused accumulation](operations/convolution-3d.md#rust-calls) for convolve_into and fused f64 for correlate_wide_into. Input samples and sums must be finite. Support partial destinations, kernels wider than a cell and all three window layouts. The existing specialized plane loop remains the benchmark control.
 - [Gaussian](operations/gaussian-3d.md) accepts nonnegative finite sigmas with representable coefficients, explicit radii or client defaults. GaussianMode::XyzZero selects the StackProcessing convention. GaussianMode::ZyxReflect selects half-sample reflection with fused accumulation at every radius. Adapters resolve unsupported options, including SciPy-specific tiny positive sigma handling, before calling. The reusable plan allocates checked weight vectors once, outside execution. This first subset emits full XY planes or consecutive groups of them. Reject partial XY output. Accept any validated input layout covering the necessary planes. Omit zero-sigma axes. For XY area A, depth d and Z radius r, X-first needs A elements when both X and Y are active plus A × min(d,2r+1) if Z follows any active XY pass. Z-first uses A × max(0, active axis count − 1). Zero or one active axis always takes empty scratch. Compute each required XY intermediate once per X-first call and retain a rolling ring. Preserve per-pass dtype and boundary behavior. Reject short workspace before mutation, including workspace mutation. Use f32 and nearest-even saturation for StackProcessing, f64 and integer truncation toward zero for the reflected profile. Compare using the existing shared fixtures.
 
 ## Maximum binding subset

@@ -1,5 +1,5 @@
 //! Up to three one-dimensional passes. Scratch belongs to the caller.
-use crate::{region::Result, Boundary, ImageError, ImageViewMut, Scalar as Pixel, Shape, Window};
+use crate::{region::Result, Boundary, ImageError, Scalar as Pixel, Shape, ViewMut, Window};
 
 /// Order, exterior and arithmetic for separable smoothing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -201,7 +201,7 @@ impl Gaussian {
     pub fn apply_u16(
         &self,
         src: Window<u16, 3>,
-        dst: ImageViewMut<u16, 3>,
+        dst: ViewMut<u16, 3>,
         workspace: &mut [u16],
     ) -> Result<()> {
         self.apply_into(src, dst, workspace)
@@ -210,7 +210,7 @@ impl Gaussian {
     pub fn apply_f32(
         &self,
         src: Window<f32, 3>,
-        dst: ImageViewMut<f32, 3>,
+        dst: ViewMut<f32, 3>,
         workspace: &mut [f32],
     ) -> Result<()> {
         self.apply_into(src, dst, workspace)
@@ -220,7 +220,7 @@ impl Gaussian {
     pub fn apply_into<T: Pixel>(
         &self,
         src: Window<T, 3>,
-        mut dst: ImageViewMut<T, 3>,
+        mut dst: ViewMut<T, 3>,
         work: &mut [T],
     ) -> Result<()> {
         let [depth, h, w] = src.shape().extents();
@@ -264,7 +264,7 @@ impl Gaussian {
             }
         };
         let first_plane = |z, plane: &mut [T]| -> Result<()> {
-            let mut view = ImageViewMut::new(plane, [1, h, w])?.at([z, 0, 0])?;
+            let mut view = ViewMut::new(plane, [1, h, w])?.at([z, 0, 0])?;
             self.source_plane(&src, first, z, &mut view);
             Ok(())
         };
@@ -339,7 +339,7 @@ impl Gaussian {
         src: &Window<T, 3>,
         axis: usize,
         z: u64,
-        dst: &mut ImageViewMut<T, 3>,
+        dst: &mut ViewMut<T, 3>,
     ) {
         const INLINE_PLANES: usize = 9;
         let shape = src.shape().extents();

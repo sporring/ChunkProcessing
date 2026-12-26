@@ -325,7 +325,7 @@ fn clipped_stencils_and_guards() {
         let mut expected = [0.; 4];
         chunkprocessing::filters::sobel_into(
             Window::whole(&input, [2, 1, 2]).unwrap(),
-            ImageViewMut::new(&mut expected, [2, 1, 2]).unwrap(),
+            ViewMut::new(&mut expected, [2, 1, 2]).unwrap(),
         )
         .unwrap();
         assert_eq!(out, [99., expected[0], expected[1], 99.]);

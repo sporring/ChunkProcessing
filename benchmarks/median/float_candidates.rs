@@ -1,5 +1,5 @@
 //! Candidate kernels. One radius per monomorphization, no per-voxel dispatch.
-use super::{median_plane_into, Shape};
+use super::median_plane_into;
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 pub enum Method {
@@ -307,16 +307,14 @@ pub fn apply(
     }
     if method == Library || [src.len(), h, w].contains(&1) {
         let dz = if src.len() == 1 { 0 } else { r };
-        let shape = Shape::new([src.len() as u64, h as u64, w as u64]).unwrap();
-        return median_plane_into(
-            shape,
-            z as u64,
-            &src[z.saturating_sub(dz)..(z + 1 + dz).min(src.len())],
-            r,
-            out,
-            cube,
+        let start = z.saturating_sub(dz);
+        let window = chunkprocessing::PlaneWindow::from_owners(
+            [src.len(), h, w],
+            start,
+            &src[start..(z + 1 + dz).min(src.len())],
         )
         .unwrap();
+        return median_plane_into(window, z, r, out, cube).unwrap();
     }
     match r {
         1 => plane::<3, 9, 27>(method, src, w, z, out, cube, work),

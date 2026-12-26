@@ -1,11 +1,8 @@
-use chunkprocessing::{filters::median_into, ImageError, ImageView, ImageViewMut, Shape, Window};
+use chunkprocessing::{filters::median_into, ImageError, Shape, View, ViewMut, Window};
 
 fn center(a: &[f32]) -> u32 {
     let mut dst = [99.];
-    let out = ImageViewMut::new(&mut dst, [1; 3])
-        .unwrap()
-        .at([1; 3])
-        .unwrap();
+    let out = ViewMut::new(&mut dst, [1; 3]).unwrap().at([1; 3]).unwrap();
     median_into(Window::whole(a, [3; 3]).unwrap(), 1, out, &mut [0.; 27]).unwrap();
     dst[0].to_bits()
 }
@@ -77,7 +74,7 @@ fn borrowed_rows_and_fragmented_grid_match_sorted_cube() {
         .iter()
         .enumerate()
         .map(|(i, p)| {
-            ImageView::new(p, [(p.len() / 44) as u64, 4, 11])
+            View::new(p, [(p.len() / 44) as u64, 4, 11])
                 .unwrap()
                 .at([i as u64 * 2, 0, 0])
                 .unwrap()
@@ -87,7 +84,7 @@ fn borrowed_rows_and_fragmented_grid_match_sorted_cube() {
         .iter()
         .enumerate()
         .map(|(i, v)| {
-            ImageView::new(std::slice::from_ref(v), [1; 3])
+            View::new(std::slice::from_ref(v), [1; 3])
                 .unwrap()
                 .at([(i / 44) as u64, (i / 11 % 4) as u64, (i % 11) as u64])
                 .unwrap()
@@ -97,7 +94,7 @@ fn borrowed_rows_and_fragmented_grid_match_sorted_cube() {
     for (i, p) in a.chunks(11).enumerate() {
         padded[i * 13..i * 13 + 11].copy_from_slice(p);
     }
-    let single = [ImageView::strided(&padded, dims, [52, 13, 1]).unwrap()];
+    let single = [View::strided(&padded, dims, [52, 13, 1]).unwrap()];
     for r in [0usize, 1, 2, 3, 4, 8] {
         let expected = oracle(&a, [5, 4, 11], r);
         let n = (2 * r + 1).pow(3);
@@ -110,7 +107,7 @@ fn borrowed_rows_and_fragmented_grid_match_sorted_cube() {
         ] {
             let mut actual = [99; 221];
             for (i, out) in actual[..220].chunks_mut(132).enumerate() {
-                let dst = ImageViewMut::new(out, [(out.len() / 44) as u64, 4, 11])
+                let dst = ViewMut::new(out, [(out.len() / 44) as u64, 4, 11])
                     .unwrap()
                     .at([3 * i as u64, 0, 0])
                     .unwrap();
@@ -119,7 +116,7 @@ fn borrowed_rows_and_fragmented_grid_match_sorted_cube() {
             assert_eq!(&actual[..220], expected);
             assert_eq!((actual[220], scratch[n]), (99, 42));
             let mut tile = [99; 16];
-            let dst = ImageViewMut::strided(&mut tile, [1, 2, 6], [16, 8, 1])
+            let dst = ViewMut::strided(&mut tile, [1, 2, 6], [16, 8, 1])
                 .unwrap()
                 .at([2, 1, 3])
                 .unwrap();
@@ -135,7 +132,7 @@ fn borrowed_rows_and_fragmented_grid_match_sorted_cube() {
 fn missing_halo_and_overflow_leave_storage_untouched() {
     let src = Window::dense(
         Shape::new([3; 3]).unwrap(),
-        ImageView::new(&[1u16; 9], [1, 3, 3])
+        View::new(&[1u16; 9], [1, 3, 3])
             .unwrap()
             .at([1, 0, 0])
             .unwrap(),
@@ -147,7 +144,7 @@ fn missing_halo_and_overflow_leave_storage_untouched() {
         (1, ImageError::Coverage),
         (usize::MAX, ImageError::Overflow),
     ] {
-        let out = ImageViewMut::new(&mut dst, [1, 3, 3])
+        let out = ViewMut::new(&mut dst, [1, 3, 3])
             .unwrap()
             .at([1, 0, 0])
             .unwrap();
@@ -162,14 +159,11 @@ fn wide_support_exceeds_the_row_table_without_changing_the_median() {
     let data: Vec<u16> = (1..=2197).rev().collect();
     let input = Window::whole(&data, [13; 3]).unwrap();
     let mut dst = [0];
-    let out = ImageViewMut::new(&mut dst, [1; 3])
-        .unwrap()
-        .at([6; 3])
-        .unwrap();
+    let out = ViewMut::new(&mut dst, [1; 3]).unwrap().at([6; 3]).unwrap();
     median_into(input, 6, out, &mut [0; 2197]).unwrap();
     assert_eq!(dst, [1099]);
     // The Rust window API has no foreign descriptor cap.
-    let out = ImageViewMut::new(&mut dst, [1; 3]).unwrap();
+    let out = ViewMut::new(&mut dst, [1; 3]).unwrap();
     median_into(input, 32, out, &mut vec![0; 65usize.pow(3)]).unwrap();
     assert_eq!(dst, [0]);
 }
@@ -187,11 +181,11 @@ fn cube_size_and_high_coordinates() {
     let a: Vec<_> = (1u8..=27).collect();
     let src = Window::dense(
         Shape::new([u64::MAX; 3]).unwrap(),
-        ImageView::new(&a, [3; 3]).unwrap().at(origin).unwrap(),
+        View::new(&a, [3; 3]).unwrap().at(origin).unwrap(),
     )
     .unwrap();
     let mut dst = [99; 2];
-    let out = ImageViewMut::new(&mut dst, [1, 1, 2])
+    let out = ViewMut::new(&mut dst, [1, 1, 2])
         .unwrap()
         .at([u64::MAX - 2; 3])
         .unwrap();
@@ -213,13 +207,13 @@ fn singleton_axes_use_logical_extents_and_exact_scratch() {
             .map(|(i, x)| {
                 let mut start = [0; 3];
                 start[axis] = i as u64;
-                ImageView::new(std::slice::from_ref(x), [1; 3])
+                View::new(std::slice::from_ref(x), [1; 3])
                     .unwrap()
                     .at(start)
                     .unwrap()
             })
             .collect();
-        let single = [ImageView::new(&a, dims).unwrap()];
+        let single = [View::new(&a, dims).unwrap()];
         for input in [
             Window::whole(&a, dims).unwrap(),
             Window::slabs(domain, axis, &single).unwrap(),
@@ -231,7 +225,7 @@ fn singleton_axes_use_logical_extents_and_exact_scratch() {
             median_into(
                 input,
                 1,
-                ImageViewMut::new(&mut out, dims).unwrap(),
+                ViewMut::new(&mut out, dims).unwrap(),
                 &mut scratch,
             )
             .unwrap();
@@ -240,7 +234,7 @@ fn singleton_axes_use_logical_extents_and_exact_scratch() {
                 input,
                 1,
                 Boundary::Reflect,
-                ImageViewMut::new(&mut out, dims).unwrap(),
+                ViewMut::new(&mut out, dims).unwrap(),
                 &mut scratch,
             )
             .unwrap();
@@ -257,19 +251,13 @@ fn singleton_axes_use_logical_extents_and_exact_scratch() {
             median_into(
                 src,
                 1,
-                ImageViewMut::new(&mut out, dims).unwrap(),
+                ViewMut::new(&mut out, dims).unwrap(),
                 &mut scratch[..8]
             ),
             Err(ImageError::Workspace)
         );
         assert_eq!((out, scratch), ([99; 9], [77; 9]));
-        median_into(
-            src,
-            1,
-            ImageViewMut::new(&mut out, dims).unwrap(),
-            &mut scratch,
-        )
-        .unwrap();
+        median_into(src, 1, ViewMut::new(&mut out, dims).unwrap(), &mut scratch).unwrap();
         assert_eq!(out, [0, 2, 0, 2, 5, 3, 0, 5, 0]);
     }
     for bits in [0x80000000, 0x7fa12345, 0xffc54321] {
@@ -280,7 +268,7 @@ fn singleton_axes_use_logical_extents_and_exact_scratch() {
         median_into(
             input,
             31,
-            ImageViewMut::new(&mut out, [1; 3]).unwrap(),
+            ViewMut::new(&mut out, [1; 3]).unwrap(),
             &mut [0.],
         )
         .unwrap();
@@ -350,7 +338,7 @@ where
         .iter()
         .enumerate()
         .map(|(z, p)| {
-            ImageView::new(p, [1, dims[1], dims[2]])
+            View::new(p, [1, dims[1], dims[2]])
                 .unwrap()
                 .at([z as u64, 0, 0])
                 .unwrap()
@@ -393,7 +381,7 @@ where
                     src,
                     r,
                     b,
-                    ImageViewMut::new(&mut out[1..], dims).unwrap(),
+                    ViewMut::new(&mut out[1..], dims).unwrap(),
                     &mut work[1..],
                 )
                 .unwrap();
@@ -409,25 +397,31 @@ where
                 slabs,
                 r,
                 b,
-                ImageViewMut::new(&mut floats, dims).unwrap(),
+                ViewMut::new(&mut floats, dims).unwrap(),
                 &mut work,
             )
             .unwrap();
             assert!(floats.iter().zip(&expected).all(|(&x, &v)| x == v.into()));
             if b == Boundary::Zero {
                 for z in (0..d).rev() {
-                    let src = &planes[z.saturating_sub(r)..=(z + r).min(d - 1)];
+                    let first = z.saturating_sub(r);
+                    let src = chunkprocessing::PlaneWindow::from_owners(
+                        [d, h, w],
+                        first,
+                        &planes[first..=(z + r).min(d - 1)],
+                    )
+                    .unwrap();
                     let dst = &mut out[1..=h * w];
                     dst.fill(sentinel);
                     work.fill(sentinel);
                     assert_eq!(
-                        median_plane_into(shape, z as u64, src, r, dst, &mut work[..n - 1]),
+                        median_plane_into(src, z, r, dst, &mut work[..n - 1]),
                         Err(ImageError::Workspace)
                     );
                     assert!(dst.iter().chain(&work).all(|&v| v == sentinel));
                     for len in [n, preferred.saturating_sub(1).max(n), preferred + 2] {
                         dst.fill(sentinel);
-                        median_plane_into(shape, z as u64, src, r, dst, &mut work[..len]).unwrap();
+                        median_plane_into(src, z, r, dst, &mut work[..len]).unwrap();
                         assert_eq!(dst, &expected[z * h * w..(z + 1) * h * w]);
                         let used = if len < preferred { n } else { preferred };
                         assert!(work[used..].iter().all(|&v| v == sentinel));
@@ -480,15 +474,15 @@ fn preferred_workspace_on_x_fragments_and_partial_thick_slabs() {
     let area = 6 * 69;
     let input: Vec<u8> = (0..5 * area).map(|i| (i * 191 + i / 7) as u8).collect();
     let slabs = [
-        ImageView::new(&input[..area * 2], [2, 6, 69]).unwrap(),
-        ImageView::new(&input[area * 2..], [3, 6, 69])
+        View::new(&input[..area * 2], [2, 6, 69]).unwrap(),
+        View::new(&input[area * 2..], [3, 6, 69])
             .unwrap()
             .at([2, 0, 0])
             .unwrap(),
     ];
     let fragments = [
-        ImageView::strided(&input, [5, 6, 21], [area, 69, 1]).unwrap(),
-        ImageView::strided(&input[21..], [5, 6, 48], [area, 69, 1])
+        View::strided(&input, [5, 6, 21], [area, 69, 1]).unwrap(),
+        View::strided(&input[21..], [5, 6, 48], [area, 69, 1])
             .unwrap()
             .at([0, 0, 21])
             .unwrap(),
@@ -502,7 +496,7 @@ fn preferred_workspace_on_x_fragments_and_partial_thick_slabs() {
                 Window::whole(&input, dims).unwrap(),
                 r,
                 b,
-                ImageViewMut::new(&mut expected, dims).unwrap(),
+                ViewMut::new(&mut expected, dims).unwrap(),
                 &mut work[..n],
             )
             .unwrap();
@@ -512,7 +506,7 @@ fn preferred_workspace_on_x_fragments_and_partial_thick_slabs() {
                 Window::slabs(shape, 2, &fragments).unwrap(),
                 r,
                 b,
-                ImageViewMut::new(&mut actual, dims).unwrap(),
+                ViewMut::new(&mut actual, dims).unwrap(),
                 &mut work,
             )
             .unwrap();
@@ -521,7 +515,7 @@ fn preferred_workspace_on_x_fragments_and_partial_thick_slabs() {
             let src = Window::slabs(shape, 0, &slabs).unwrap();
             actual.fill(73);
             for (i, dst) in actual.chunks_mut(3 * area).enumerate() {
-                let out = ImageViewMut::new(dst, [(dst.len() / area) as u64, 6, 69])
+                let out = ViewMut::new(dst, [(dst.len() / area) as u64, 6, 69])
                     .unwrap()
                     .at([(3 * i) as u64, 0, 0])
                     .unwrap();
@@ -530,7 +524,7 @@ fn preferred_workspace_on_x_fragments_and_partial_thick_slabs() {
             assert_eq!(actual, expected);
             let mut tile = [73; 2 * 8];
             work.fill(99);
-            let dst = ImageViewMut::new(&mut tile, [1, 2, 8])
+            let dst = ViewMut::new(&mut tile, [1, 2, 8])
                 .unwrap()
                 .at([2, 3, 58])
                 .unwrap();
@@ -586,7 +580,7 @@ fn float_sliding_ranks_match_full_sort_and_split_outputs() {
             .iter()
             .enumerate()
             .map(|(z, p)| {
-                ImageView::new(p, [1, dims[1], dims[2]])
+                View::new(p, [1, dims[1], dims[2]])
                     .unwrap()
                     .at([z as u64, 0, 0])
                     .unwrap()
@@ -628,7 +622,7 @@ fn float_sliding_ranks_match_full_sort_and_split_outputs() {
                         src,
                         r,
                         b,
-                        ImageViewMut::new(&mut out[1..], dims).unwrap(),
+                        ViewMut::new(&mut out[1..], dims).unwrap(),
                         &mut work[1..],
                     )
                     .unwrap();
@@ -642,17 +636,23 @@ fn float_sliding_ranks_match_full_sort_and_split_outputs() {
                 for z in (0..d).rev() {
                     let want = &expected[z * h * w..][..h * w];
                     if b == Boundary::Zero {
-                        let src = &planes[z.saturating_sub(r)..=(z + r).min(d - 1)];
+                        let first = z.saturating_sub(r);
+                        let src = chunkprocessing::PlaneWindow::from_owners(
+                            [d, h, w],
+                            first,
+                            &planes[first..=(z + r).min(d - 1)],
+                        )
+                        .unwrap();
                         let dst = &mut out[1..=h * w];
                         dst.fill(42.);
-                        median_plane_into(shape, z as u64, src, r, dst, &mut work[1..]).unwrap();
+                        median_plane_into(src, z, r, dst, &mut work[1..]).unwrap();
                         assert!(dst.iter().map(|v| v.to_bits()).eq(want.iter().copied()));
                     }
                     // A partial XY destination forces the general selection path.
                     for (left, len) in [(0, w / 2), (w / 2, w - w / 2)] {
                         let part = &mut out[..h * len];
                         part.fill(42.);
-                        let dst = ImageViewMut::new(part, [1, h as u64, len as u64])
+                        let dst = ViewMut::new(part, [1, h as u64, len as u64])
                             .unwrap()
                             .at([z as u64, 0, left as u64])
                             .unwrap();

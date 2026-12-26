@@ -2,7 +2,7 @@ use chunkprocessing::{
     geometry::Interpolation,
     objects::{boxes_into, edt_into, label_into},
     sampling::{resample_into, Exterior, Mapping, Options},
-    ImageError, ImageView, Shape, Window,
+    ImageError, Shape, View, Window,
 };
 
 #[test]
@@ -10,11 +10,8 @@ fn face_edge_corner_across_independent_planes() {
     let a = [1u16, 0, 0, 0, 1, 0, 0, 0, 0];
     let b = [0u16, 0, 0, 0, 0, 0, 0, 0, 1];
     let planes = [
-        ImageView::new(&a, [1, 3, 3]).unwrap(),
-        ImageView::new(&b, [1, 3, 3])
-            .unwrap()
-            .at([1, 0, 0])
-            .unwrap(),
+        View::new(&a, [1, 3, 3]).unwrap(),
+        View::new(&b, [1, 3, 3]).unwrap().at([1, 0, 0]).unwrap(),
     ];
     let window = Window::slabs(Shape::new([2, 3, 3]).unwrap(), 0, &planes).unwrap();
     let mut ids = [99usize; 18];

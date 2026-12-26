@@ -14,6 +14,10 @@ caller-managed streaming. The cross-language comparison measures a
 5 × 5 × 5 Float32 median, strict thresholding and six-neighbour labelling. See [protocol.md](protocol.md) for the controls.
 No manuscript or TeX installation is required to run the benchmarks.
 
+The current Rust drivers use `View` and `ViewMut`. For historical comparisons
+against d5d67cd or v0.1.0, use the [matching benchmark snapshot](release/README.md#matching-drivers)
+at `a916f28` for both sides. The archived `owners.patch` still targets d5d67cd.
+
 ## Reproduce the summaries
 
 Run from this directory. The scripts use only Python's standard library.

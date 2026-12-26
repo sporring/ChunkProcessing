@@ -1,4 +1,4 @@
-use chunkprocessing::{binary_lines, BinaryOp, MorphologyError};
+use chunkprocessing::{binary_lines, BinaryOp, MorphologyError, PlaneWindow};
 use serde_json::{from_str, from_value, Value};
 
 #[test]
@@ -29,11 +29,16 @@ fn composed_lines_match_stackprocessing() {
             planes = (0..depth)
                 .map(|z| {
                     let range = line.input_range(depth, z).unwrap();
-                    let window: Vec<_> = planes[range].iter().map(Vec::as_slice).collect();
+                    let window: Vec<_> = planes[range.clone()].iter().map(Vec::as_slice).collect();
                     let mut out = vec![99; width * height + 2];
                     let end = out.len() - 1;
-                    line.apply_into(op, shape, z, &window, &mut out[1..end])
-                        .unwrap();
+                    line.apply_into(
+                        op,
+                        PlaneWindow::new(shape, range.start, &window).unwrap(),
+                        z,
+                        &mut out[1..end],
+                    )
+                    .unwrap();
                     assert_eq!((out[0], out[end]), (99, 99));
                     out[1..end].to_vec()
                 })
@@ -93,9 +98,8 @@ fn z_pass_borrows_planes_from_dense_and_split_chunks() {
             let range = line.input_range(7, z).unwrap();
             line.apply_into(
                 BinaryOp::Dilate,
-                [7, 1, 1],
+                PlaneWindow::new([7, 1, 1], range.start, &planes[range]).unwrap(),
                 z,
-                &planes[range],
                 &mut out[z..=z],
             )
             .unwrap();
@@ -112,11 +116,21 @@ fn z_pass_borrows_planes_from_dense_and_split_chunks() {
     let forward = binary_lines(1).unwrap().nth(2).unwrap();
     let mut dst = [99];
     let window = [&center[..]];
-    let status = forward.apply_into(BinaryOp::Dilate, [7, 1, 1], 2, &window, &mut dst);
+    let status = forward.apply_into(
+        BinaryOp::Dilate,
+        PlaneWindow::new([7, 1, 1], 2, &window).unwrap(),
+        2,
+        &mut dst,
+    );
     assert_eq!(status, Err(MorphologyError::Window));
     assert_eq!(dst, [99]);
     forward
-        .apply_into(BinaryOp::Dilate, [7, 1, 1], 6, &window, &mut dst)
+        .apply_into(
+            BinaryOp::Dilate,
+            PlaneWindow::new([7, 1, 1], 6, &window).unwrap(),
+            6,
+            &mut dst,
+        )
         .unwrap();
     assert_eq!(dst, [0]);
 }
@@ -134,9 +148,11 @@ fn invalid_windows_leave_output_untouched() {
         ([2, usize::MAX, 2], 0, vec![row, row]),
         ([1, 1, 1], 0, vec![&row[..1]]),
     ] {
-        assert!(z
-            .apply_into(BinaryOp::Dilate, shape, index, &input, &mut out)
-            .is_err());
+        if let Ok(src) = PlaneWindow::new(shape, 0, &input) {
+            assert!(z
+                .apply_into(BinaryOp::Dilate, src, index, &mut out)
+                .is_err());
+        }
         assert_eq!(out, [99; 2]);
     }
 }

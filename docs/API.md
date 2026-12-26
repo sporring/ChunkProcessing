@@ -123,6 +123,45 @@ From this checkout run
 rustdoc reference. The [crate root](../crates/chunkprocessing/src/lib.rs)
 lists the modules and re-exports.
 
+`View` borrows a single buffer for reading and `ViewMut` borrows one
+exclusively for writing. A [`Window`](../spec/windows.md) lets a kernel
+read across several views. When updating Rust code from v0.1.0, replace
+`ImageView` with `View` and `ImageViewMut` with `ViewMut`. Constructors,
+layout rules and lifetimes are unchanged.
+
+### Borrow full XY planes in Rust
+
+For binary morphology, fixed and axis convolution, median, gradient,
+Hessian and Laplacian plane calls, replace the former `dims, z, planes`
+arguments with `src, z`. The [plane window](../spec/windows.md#full-xy-plane-windows)
+records the full volume dimensions and the global Z of its first slice.
+The separate `z` selects the output. Both use `usize`, including for median.
+The general `Window` and `Shape` APIs continue to use `u64` coordinates.
+
+```rust
+use chunkprocessing::{binary_lines, BinaryOp, PlaneWindow};
+
+let planes: [&[u8]; 3] = [&[0, 0], &[1, 0], &[0, 1]];
+let src = PlaneWindow::new([100, 1, 2], 40, &planes).unwrap();
+let line = binary_lines(1).unwrap().nth(2).unwrap(); // +Z
+let mut dst = [0; 2];
+for z in [40, 41] {
+    line.apply_into(BinaryOp::Dilate, src, z, &mut dst).unwrap();
+    // Consume this output before reusing dst.
+}
+assert_eq!(dst, [1, 1]);
+```
+
+This pass reads Z and Z + 1. The input covers `40..43`, so a request for
+output 42 would fail before writing. Query `line.input_range(depth, z)`
+for the minimum planes to retain. Reuse an existing wider window when
+those buffers are already live. For a table such as `Vec<Vec<f32>>`,
+use `PlaneWindow::from_owners(dims, first_z, &owners)` to borrow it
+directly. Both constructors check each plane length once. The caller
+supplies consecutive planes in ascending order. Slice addresses alone
+cannot identify a reordered table. The .NET and private C calls still
+take the exact clipped interval with global indices on each plane.
+
 ## Maximum in three languages
 
 For each output voxel take the greatest value in the centered 3 × 3 × 3
@@ -146,7 +185,7 @@ assert np.count_nonzero(dst) == 27
 ### Rust with borrowed views
 
 ```rust
-use chunkprocessing::{maximum_into, ImageError, ImageViewMut, Window};
+use chunkprocessing::{maximum_into, ImageError, ViewMut, Window};
 
 fn main() -> Result<(), ImageError> {
     let shape = [3, 5, 7];
@@ -154,7 +193,7 @@ fn main() -> Result<(), ImageError> {
     src[(5 + 2) * 7 + 3] = 100;
     let mut dst = [0u16; 105];
     maximum_into(Window::whole(&src, shape)?, [true; 3],
-                 ImageViewMut::new(&mut dst, shape)?)?;
+                 ViewMut::new(&mut dst, shape)?)?;
     assert_eq!(dst.iter().filter(|&&v| v != 0).count(), 27);
     Ok(())
 }
@@ -193,7 +232,7 @@ if (dst |> Array.filter ((<>) 0us) |> Array.length) <> 27 then
 
 These call patterns use the same UInt16 volume as above. In Rust, import
 the crate's re-exports, set `w = Window::whole(&src, shape)?` and create
-a fresh `view = ImageViewMut::new(&mut dst, shape)?` for each output.
+a fresh `view = ViewMut::new(&mut dst, shape)?` for each output.
 Propagate errors with `?` in a compatible function. In .NET, `shape` is a
 `Shape3`. Use a separate Boolean or byte destination for `mask`.
 
@@ -284,22 +323,22 @@ even if 17 ends a storage chunk. Emit only plane 17. To continue, retain
 The caller owns retention, parallel work, cancellation and I/O.
 
 Rust can express this with `Window::slabs` and a destination positioned
-with `ImageViewMut::at`. The following three independent planes contain
+with `ViewMut::at`. The following three independent planes contain
 one sample each. The largest value comes from a different owner.
 
 ```rust
-use chunkprocessing::{maximum_into, ImageError, ImageView, ImageViewMut, Shape, Window};
+use chunkprocessing::{maximum_into, ImageError, Shape, View, ViewMut, Window};
 
 fn main() -> Result<(), ImageError> {
     let (a, b, c) = ([2u16], [3u16], [9u16]);
     let planes = [
-        ImageView::new(&a, [1; 3])?.at([16, 0, 0])?,
-        ImageView::new(&b, [1; 3])?.at([17, 0, 0])?,
-        ImageView::new(&c, [1; 3])?.at([18, 0, 0])?,
+        View::new(&a, [1; 3])?.at([16, 0, 0])?,
+        View::new(&b, [1; 3])?.at([17, 0, 0])?,
+        View::new(&c, [1; 3])?.at([18, 0, 0])?,
     ];
     let src = Window::slabs(Shape::new([40, 1, 1])?, 0, &planes)?;
     let mut dst = [0u16];
-    maximum_into(src, [true; 3], ImageViewMut::new(&mut dst, [1; 3])?.at([17, 0, 0])?)?;
+    maximum_into(src, [true; 3], ViewMut::new(&mut dst, [1; 3])?.at([17, 0, 0])?)?;
     assert_eq!(dst, [9]);
     Ok(())
 }
@@ -325,11 +364,22 @@ and memory contracts.
 | [Odd median](#median-filter) on nonsingleton axes | `filters::median_into`, `median_with_boundary_into`, `median_output_into`, `median_plane_into` | `median_into` | `MedianInto`, `MedianPlaneInto` |
 | [Footprint ranks and grayscale morphology](../spec/operations/array-filters.md) | `array_filters::Neighborhood`, `Rectangle` | `median_plan`, `grey_plan` | — |
 | [Binary line passes](../spec/operations/binary-morphology.md) | `binary_plan`, `binary_branches` | — | `BinaryPlan`, `BinaryPass.ApplyInto` |
-| [Zero-exterior correlation](../spec/numerics.md) with weights in stored order | `convolve_into` for f32, `correlate_wide_into` for wider accumulation | `correlate_into`, `correlate_f32_into` | `CorrelateInto` |
-| [Float32 accumulation on planes](../spec/operations/axis-pass.md) | `convolve_integer_plane_into`, `convolve_f32_plane_into`, `convolve_axis_plane_into`, `convolve_xy_plane_into` | — | `ConvolvePlaneInto`, `ConvolveAxisPlaneInto` |
+| [Zero-exterior correlation](../spec/numerics.md) with weights in stored order | `convolve_into` with typed precision, `correlate_wide_into` for Float64 accumulation | `correlate_into`, `correlate_f32_into` | `CorrelateInto` |
+| [Fixed and axis plane calls](../spec/operations/axis-pass.md) | `convolve_plane_into`, `convolve_axis_plane_into`, `convolve_xy_plane_into` | — | `ConvolvePlaneInto`, `ConvolveAxisPlaneInto` |
 | [Separable Gaussian](../spec/operations/gaussian-3d.md) | `Gaussian::new` then `apply_into`, `GaussianPass` for one axis | `gaussian_into`, alias `gaussian_zyx_into` | `GaussianZyxInto` or `PlanGaussianAxis` and axis calls |
 | [Sampled Gaussian derivatives](../spec/operations/array-round-two.md) | `array_filters::gaussian_derivative_into` | `gaussian_derivative_into` | — |
 | [Sobel magnitude](../spec/operations/array-analysis.md) | `array_filters::sobel_wide_into` or `sobel_magnitude_into`, `filters::sobel_into` for normalized response | `sobel_magnitude_into` | `SobelMagnitudePlaneInto`, normalized |
+
+**Choosing convolution precision.** In Rust, the [three generic calls](../spec/operations/convolution-3d.md#rust-calls)
+use the same precision for a window, one output plane or one axis. Supply
+Float32 weights for integer and Float32 images and Float64 weights for
+Float64 images. UInt32, Int32 and Float64 use Float64 sums. All other
+supported samples use Float32 sums. Specify a sample type on Rust literals
+when necessary, for example `[1f32, 2., 3.]`. The older typed plane names
+still work. The .NET fixed and axis bindings cover 8- and 16-bit integers,
+Int32 and Float32. Python and .NET dense correlation keep their separate
+[precision rules](../spec/scalar-types.md), including Float64 sums for
+small integers. All these calls use the supplied kernel orientation.
 
 **Matching integer derivatives.** For signed and unsigned 8-, 16- and
 32-bit images, reuse the workspace returned by the
@@ -426,14 +476,14 @@ assert dst[2, 2, 2] == 62 and dst[0, 0, 0] == 0
 **Rust**
 
 ```rust
-use chunkprocessing::{filters, ImageViewMut, Window};
+use chunkprocessing::{filters, ViewMut, Window};
 
 let src: Vec<u16> = (0..125).collect();
 let input = Window::whole(&src, [5, 5, 5]).unwrap();
 let mut dst = [0u16; 125];
 let n = filters::median_preferred_scratch_len::<u16>(input.shape(), 2).unwrap();
 let mut work = vec![0u16; n];
-let output = ImageViewMut::new(&mut dst, [5, 5, 5]).unwrap();
+let output = ViewMut::new(&mut dst, [5, 5, 5]).unwrap();
 filters::median_into(input, 2, output, &mut work).unwrap();
 assert_eq!((dst[62], dst[0]), (62, 0));
 ```
@@ -458,8 +508,9 @@ if (dst[62] != 62 || dst[0] != 0) throw new InvalidOperationException();
 Use the global shape even for one output plane. At radius two, an
 interior plane reads five independently borrowed XY planes. At Z = 0
 it reads planes 0, 1 and 2, with two planes of exterior zero votes.
-Pass the clipped interval in ascending Z to `filters::median_plane_into`
-or `Native.MedianPlaneInto`. Both use zero exterior. A storage seam
+In Rust, pass a [plane window](#borrow-full-xy-planes-in-rust) covering
+this interval to `filters::median_plane_into(src, z, radius, dst, scratch)`.
+Pass exactly the clipped interval in ascending Z to `Native.MedianPlaneInto`. Both use zero exterior. A storage seam
 inside the volume always requires the actual neighboring samples.
 
 Rust gives the minimum via `filters::median_scratch_len_for`. In .NET
@@ -550,9 +601,44 @@ The .NET plane stencils take already smoothed planes in Z order and
 write X, Y, Z or XX, XY, XZ, YY, YZ, ZZ. Keep the input planes alive
 across output groups. [Detector example](../benchmarks/keypoints/README.md).
 
+### Named symmetric tensors in Rust
+
+Use [`SymmetricTensor3<C>`](../spec/operations/cpu-extension.md#named-symmetric-tensors)
+to name the six independent entries of a symmetric 3 × 3 matrix. For
+a field of matrices each component can be an independently allocated
+array. Construct it with named fields in any order. If the caller
+already has six slices, the struct stores only the borrows.
+
+```rust
+use chunkprocessing::{keypoints::{tensor_response3_into, TensorResponse}, SymmetricTensor3};
+
+let t = SymmetricTensor3 {
+    xx: [4., 1.], yy: [5., 1.], zz: [6., 1.],
+    xy: [1., 0.], xz: [2., 0.], yz: [3., 0.],
+};
+let mut scores = [0.; 2];
+tensor_response3_into(t.as_slices(), TensorResponse::Forstner, &mut scores).unwrap();
+assert_eq!(scores, [70. / 15., 1. / 3.]);
+```
+
+| Rust component storage | Used by |
+|---|---|
+| `SymmetricTensor3<&[f32]>` | `tensor_response3_into`, `hessian_response3_into` and the three batched eigensolvers |
+| `SymmetricTensor3<&mut [f32]>` | `components::outer_product3_into`, `filters::hessian_plane_into` and its explicit boundary variant |
+| `SymmetricTensor3<ViewMut<f32, 3>>` | `tensor::TensorPlan::apply_into` with six matching output regions |
+| `SymmetricTensor3<f64>` | `tensor::eigen3` for one matrix |
+
+Use `t.as_mut_slices()` for an output and then `t.as_slices()` to read
+the same storage. A Rust caller migrating from the six-element array
+API can wrap an existing array with `SymmetricTensor3::from_upper_triangle(array)`.
+The order is XX, XY, XZ, YY, YZ, ZZ. `into_upper_triangle()` reverses
+that conversion. Both move the components by value. For borrowed slices
+only the descriptors move. See the [performance comparison](../benchmarks/SYMMETRIC_TENSOR.md).
+
 ### Batched symmetric matrices
 
-Give the eigensolver six Float32 arrays in XX, XY, XZ, YY, YZ, ZZ order.
+Rust takes a [named tensor](#named-symmetric-tensors-in-rust). Python and
+.NET take six Float32 arrays or spans in XX, XY, XZ, YY, YZ, ZZ order.
 Eigenvalues descend algebraically. For Python Hessian outputs in the reverse
 order, pass `tuple(reversed(hessian))` as the input. This reorders references.
 Use three disjoint outputs for values or one direction. The full call
@@ -589,6 +675,14 @@ corresponding vectors. See the [numerical policy](../spec/operations/batched-eig
 | [Reproducible noise](../spec/operations/equalization-noise.md) | `noise` | — | `AddNormalInto`, `AddPoissonInto`, `SaltAndPepperInto` |
 | [RGB and XYZ components](../spec/operations/cpu-extension.md) | `components` | — | `SplitRgbInto`, `JoinRgbInto`, `MapRgbInto`, `MagnitudeInto`, `SquaredMagnitudeInto`, `Project3Into` |
 | [Floating-point eligibility](../spec/operations/qim3d-extensions.md#floating-eligibility) | `sampling::float_bounds_f32`, `float_bounds_f64` | `float_bounds` | — |
+
+**Intensity stretch.** In Rust, `intensity::stretch_into(&src, [0., 4096.], [0., 255.], &mut dst)`
+can read UInt16 and write UInt8 directly. The destination determines the
+output type. Explicit Rust type arguments now take two types, for example
+`stretch_into::<u16, u8>`. The existing .NET `StretchInto` overloads keep
+the same input and output type. Both use Float64 arithmetic for UInt32,
+Int32 or Float64 on either side and Float32 otherwise. See the
+[range and rounding rules](../spec/operations/typed-spans.md#fused-intensity-stretch).
 
 **Threshold equality matters.** For input `[4, 5, 6]` and level 5,
 `cp.threshold_into(src, 5, out)` produces `[False, False, True]`.

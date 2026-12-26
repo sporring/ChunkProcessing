@@ -1,12 +1,8 @@
 //! Map global output coordinates into borrowed input regions.
-use crate::{region::Result, ImageError, ImageViewMut, Shape, Window};
+use crate::{region::Result, ImageError, Shape, ViewMut, Window};
 
 /// Copy the input region at the output origin plus a ZYX offset into the destination.
-pub fn crop_into<T: Copy>(
-    src: Window<T, 3>,
-    offset: [u64; 3],
-    dst: ImageViewMut<T, 3>,
-) -> Result<()> {
+pub fn crop_into<T: Copy>(src: Window<T, 3>, offset: [u64; 3], dst: ViewMut<T, 3>) -> Result<()> {
     let output = dst.region();
     let mut origin = output.origin();
     for (a, b) in origin.iter_mut().zip(offset) {
@@ -29,7 +25,7 @@ pub fn resize_into<T: crate::Scalar>(
     src: Window<T, 3>,
     shape: Shape<3>,
     mode: Interpolation,
-    dst: ImageViewMut<T, 3>,
+    dst: ViewMut<T, 3>,
 ) -> Result<()> {
     let input = src.shape().extents();
     let output = shape.extents();
@@ -92,7 +88,7 @@ pub fn resize_into<T: crate::Scalar>(
 }
 
 fn resize_rows<T: crate::Scalar, R: FnMut(u64) -> T>(
-    mut dst: ImageViewMut<T, 3>,
+    mut dst: ViewMut<T, 3>,
     nearest: bool,
     position: impl Fn(usize, u64) -> f64,
     row: impl Fn(u64, u64) -> R,
@@ -137,7 +133,7 @@ pub fn affine_into(
     src: Window<f32, 3>,
     rows: [[f64; 4]; 3],
     background: f32,
-    mut dst: ImageViewMut<f32, 3>,
+    mut dst: ViewMut<f32, 3>,
 ) -> Result<()> {
     let [[a, b, c, _], [d, e, f, _], [g, h, i, _]] = rows;
     let det = a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g);

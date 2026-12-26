@@ -7,14 +7,14 @@ These contracts narrow the [family drafts](../README.md#family-specifications) t
 The [portable crate](../../crates/chunkprocessing/src/lib.rs) exposes the following calls. Keep the plan and work buffer across repeated blocks of the same shape. A real streaming caller uses global coordinates in a [window](../windows.md) and supplies the clipped input support for the requested output.
 
 ```rust
-use chunkprocessing::{components, filters, ImageError, ImageViewMut, Window};
+use chunkprocessing::{components, filters, ImageError, ViewMut, Window};
 
 fn example() -> Result<(), ImageError> {
     let source = Window::whole(&[3.0, 6.0, 9.0], [1, 1, 3])?;
     let plan = filters::box_filter([0, 0, 1])?;
     let mut work = vec![0.0; plan.workspace_len(source.shape())?];
     let mut out = [0.0; 3];
-    plan.apply_f32(source, ImageViewMut::new(&mut out, [1, 1, 3])?, &mut work)?;
+    plan.apply_f32(source, ViewMut::new(&mut out, [1, 1, 3])?, &mut work)?;
     assert_eq!(out, [3.0, 6.0, 5.0]);
 
     let mut magnitude = [0.0];
@@ -34,7 +34,7 @@ Private C entry points cp_v1_rgb_split, cp_v1_rgb_join and cp_v1_magnitude_f32 t
 
 ## Local kernels
 
-Use [filters](filters.md) and [intensity](intensity.md) for formulas. `minimum_into(src,axes,dst)` matches maximum_into with min, including selected axes, ranks 1–4, reflected radius one and caller region. For example [1,4,2,9,3] becomes [1,1,2,2,3]. In `filters` use Window<T,3> and ImageViewMut<T,3> in ZYX order.
+Use [filters](filters.md) and [intensity](intensity.md) for formulas. `minimum_into(src,axes,dst)` matches maximum_into with min, including selected axes, ranks 1–4, reflected radius one and caller region. For example [1,4,2,9,3] becomes [1,1,2,2,3]. In `filters` use Window<T,3> and ViewMut<T,3> in ZYX order.
 
 * `box_filter([rz,ry,rx])` returns a reusable separable plan with the Gaussian workspace_len, apply_u16 and apply_f32 interfaces. Equal f32 weights, XYZ typed passes, zero exterior, full XY output with clipped Z support. Allocate only the three coefficient lists on construction. `derivative_into(src,axis,order,dst)` uses the listed order 1–6 stencil via f32 convolution on a single axis (Z=0,Y=1,X=2).
 * `sobel_into(src,dst)` returns StackProcessing f32 magnitude, using the specified three smoothing orders, zero exterior and one neighbor per axis. No working image. [median_into(src,radius,dst,scratch)](median.md) takes MedianSample values (integer or total-ordered floating point) with zero exterior and a caller selection buffer of at least (2r+1)^k samples for k nonsingleton domain axes. All three support partial output regions and reject missing internal halo before writing.
@@ -49,11 +49,47 @@ In `reductions` follow the [reduction rules](reductions.md). `Statistics::from_s
 
 ## Geometry
 
-`geometry::crop_into(src,offset,dst)` copies from global output indices plus a ZYX u64 offset, using contiguous runs across borrowed windows. The adapter resolves inclusive bounds and client-specific zero maxima before calling. `resize_into(src,output_shape,Interpolation::Nearest | Linear,dst)` uses f32 windows, global output coordinates, XYZ endpoint spacing and f64 interpolation. Half ties round up. Each singleton input axis maps all output coordinates to source index zero. A singleton output axis samples source index zero. `affine_into(src,xyz_rows,background,dst)` takes three f64 rows of four coefficients mapping global output XYZ indices to input XYZ. The host composes physical geometry. Require a finite nonsingular linear part, interpolate XYZ using f32 fractions, fill outside [0,size−1) per axis including exact final indices. Reject spatial indices above 2^53. Verify coverage of every needed neighbor before writes. All three take Window<T,3> and ImageViewMut<T,3>, constant scratch. See [geometry](geometry.md).
+`geometry::crop_into(src,offset,dst)` copies from global output indices plus a ZYX u64 offset, using contiguous runs across borrowed windows. The adapter resolves inclusive bounds and client-specific zero maxima before calling. `resize_into(src,output_shape,Interpolation::Nearest | Linear,dst)` uses f32 windows, global output coordinates, XYZ endpoint spacing and f64 interpolation. Half ties round up. Each singleton input axis maps all output coordinates to source index zero. A singleton output axis samples source index zero. `affine_into(src,xyz_rows,background,dst)` takes three f64 rows of four coefficients mapping global output XYZ indices to input XYZ. The host composes physical geometry. Require a finite nonsingular linear part, interpolate XYZ using f32 fractions, fill outside [0,size−1) per axis including exact final indices. Reject spatial indices above 2^53. Verify coverage of every needed neighbor before writes. All three take Window<T,3> and ViewMut<T,3>, constant scratch. See [geometry](geometry.md).
+
+## Named symmetric tensors
+
+Rust exports `SymmetricTensor3<C>` from the crate root and `tensor`. The
+six public fields `xx`, `xy`, `xz`, `yy`, `yz`, `zz` all have type C.
+They describe the symmetric matrix with rows (xx,xy,xz), (xy,yy,yz),
+(xz,yz,zz). A field can hold a scalar, an entire component slice or a
+positioned view. The axes name spatial directions independently of the
+ZYX order used to locate pixels. Field order in a literal is immaterial.
+
+```rust
+let tensor = SymmetricTensor3 { xx, xy, xz, yy, yz, zz };
+tensor_response3_into(tensor, TensorResponse::Forstner, dst)?;
+```
+
+- `SymmetricTensor3::from_upper_triangle([C; 6]) -> Self` and
+  `into_upper_triangle(self) -> [C; 6]` move components in XX, XY, XZ,
+  YY, YZ, ZZ order. Use this mapping explicitly at array boundaries.
+- `as_slices<T>(&self) -> SymmetricTensor3<&[T]>` for `C: AsRef<[T]>`
+  and `as_mut_slices<T>(&mut self) -> SymmetricTensor3<&mut [T]>`
+  for `C: AsMut<[T]>` reborrow existing storage. No pixel copy, heap
+  allocation, interleaving or new scratch. Shared slices can alias.
+  Exclusive slices must be disjoint.
+- Component construction is structural. Kernels check their own lengths,
+  output regions and workspace before writing. Retain the existing
+  operation-specific empty-input, precision and exceptional-value rules.
+  No implicit array conversion at public Rust kernel entry points.
+- The private ABI, .NET and Python retain their own signatures, ordering
+  and validation. Keep variable-rank analysis, vector outputs, the twelve
+  eigensystem outputs and the C layout of `Moments3` unchanged.
+
+Test shuffled field declarations, six distinguishable values, address
+identity, invalid lengths and regions, guards and zero allocations. Check
+the outer product at (2, −3, 5) against (4, −6, 10, 9, −15, 25). The
+symmetric matrix with upper triangle (4, 1, 2, 5, 3, 6) has determinant
+70 and trace 15. Compare the same numerical fixtures across bindings.
 
 ## Symmetric outer product
 
-`components::outer_product3_into([gx, gy, gz]: [&[f32]; 3], [xx, xy, xz, yy, yz, zz]: [&mut [f32]; 6]) -> Result<(), ImageError>`
+`components::outer_product3_into([gx, gy, gz]: [&[f32]; 3], dst: SymmetricTensor3<&mut [f32]>) -> Result<(), ImageError>`
 takes nine equally long nonempty flat spans of corresponding samples.
 Return ImageError::Buffer before any write for unequal or zero lengths.
 Inputs may repeat. The [binding](../bindings.md#symmetric-outer-product-of-three-float32-components)
@@ -68,9 +104,9 @@ independent components of a symmetric matrix in the order used by eigen3.
 
 ## Tensors and PCA
 
-`tensor::TensorPlan::new(sigma,rho)` takes two optional (f64 sigma, usize radius) pairs. None or zero sigma skips that smoothing and its support. Omit the smoothed slab for inactive initial smoothing and write products directly to the outputs for inactive integration. Derivatives remain active. An explicit radius resolves differing scalar/vector defaults. On `apply_into(src, [dst;6], work)` supply six equally located full XY f32 slabs in XX,XY,XZ,YY,YZ,ZZ order and at least `workspace_len(domain,output_region)` f32 elements. Read output expanded by integration radius, one derivative neighbor and initial radius in Z, clipping at each step. Preserve zero exterior at each stage. Use one smoothed slab expanded by integration and derivative support, three gradient slabs and one reusable product slab expanded by integration support, plus shared Gaussian scratch. Fixed-size output slabs bound memory as depth grows.
+`tensor::TensorPlan::new(sigma,rho)` takes two optional (f64 sigma, usize radius) pairs. None or zero sigma skips that smoothing and its support. Omit the smoothed slab for inactive initial smoothing and write products directly to the outputs for inactive integration. Derivatives remain active. An explicit radius resolves differing scalar/vector defaults. On `apply_into(src, dst: SymmetricTensor3<ViewMut<f32, 3>>, work)` supply six equally located full XY f32 slabs and at least `workspace_len(domain,output_region)` f32 elements. Read output expanded by integration radius, one derivative neighbor and initial radius in Z, clipping at each step. Preserve zero exterior at each stage. Use one smoothed slab expanded by integration and derivative support, three gradient slabs and one reusable product slab expanded by integration support, plus shared Gaussian scratch. Fixed-size output slabs bound memory as depth grows.
 
-`tensor::eigen3([xx,xy,xz,yy,yz,zz])` takes finite f64 values. Return descending eigenvalues and corresponding orthonormal rows. Compare signs up to ± and repeated eigenspaces via projectors. `Pca::new(components)` requires at least two channels. Call `update(&[&[T]])` with equal-length active component slices (f32 or f64), accumulating sums and products in f64. `covariance_into(&mut [f64])` gives the population matrix in row-major order. `solve_into(values,rows,scratch)` takes C, C² and at least C² f64 samples, respectively. Reject empty population, invalid geometry and count overflow. State holds C+C² doubles. On eigensolver nonconvergence discard the result. Example two samples (0,0,0), (2,0,0) produce eigenvalues [1,0,0]. See [reductions](reductions.md#covariance-and-pca). Python tensor noise and ascending order remain adapter responsibilities.
+`tensor::eigen3(matrix: SymmetricTensor3<f64>)` takes finite f64 values. Return descending eigenvalues and corresponding orthonormal rows. Compare signs up to ± and repeated eigenspaces via projectors. `Pca::new(components)` requires at least two channels. Call `update(&[&[T]])` with equal-length active component slices (f32 or f64), accumulating sums and products in f64. `covariance_into(&mut [f64])` gives the population matrix in row-major order. `solve_into(values,rows,scratch)` takes C, C² and at least C² f64 samples, respectively. Reject empty population, invalid geometry and count overflow. State holds C+C² doubles. On eigensolver nonconvergence discard the result. Example two samples (0,0,0), (2,0,0) produce eigenvalues [1,0,0]. See [reductions](reductions.md#covariance-and-pca). Python tensor noise and ascending order remain adapter responsibilities.
 
 ## Components, distance and object edits
 

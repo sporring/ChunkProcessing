@@ -23,18 +23,18 @@ Total ordering is a ChunkProcessing definition. Only finite Float32 has a StackP
 
 ## Interfaces
 
-See the [worked example in three languages](../../docs/API.md#median-filter).
+The [plane window](../windows.md#full-xy-plane-windows) can cover multiple output requests. Use its logical dimensions for scratch queries. See the [worked example in three languages](../../docs/API.md#median-filter).
 
 ```rust
-filters::median_plane_into<T: MedianSample>(shape: Shape<3>, z: u64,
-    planes: &[impl AsRef<[T]>], radius: usize, dst: &mut [T], scratch: &mut [T])
+filters::median_plane_into<T: MedianSample>(src: PlaneWindow<T>, z: usize,
+    radius: usize, dst: &mut [T], scratch: &mut [T])
     -> Result<(), ImageError>
 filters::median_into<T: MedianSample>(src: Window<T, 3>, radius: usize,
-    dst: ImageViewMut<T, 3>, scratch: &mut [T]) -> Result<(), ImageError>
+    dst: ViewMut<T, 3>, scratch: &mut [T]) -> Result<(), ImageError>
 filters::median_with_boundary_into<T: MedianSample>(src: Window<T, 3>, radius: usize,
-    boundary: Boundary, dst: ImageViewMut<T, 3>, scratch: &mut [T]) -> Result<(), ImageError>
+    boundary: Boundary, dst: ViewMut<T, 3>, scratch: &mut [T]) -> Result<(), ImageError>
 filters::median_output_into<T: MedianSample, U: MedianOutput<T>>(src: Window<T, 3>,
-    radius: usize, boundary: Boundary, dst: ImageViewMut<U, 3>, scratch: &mut [T])
+    radius: usize, boundary: Boundary, dst: ViewMut<U, 3>, scratch: &mut [T])
     -> Result<(), ImageError>
 filters::median_preferred_scratch_len<T: MedianSample>(shape: Shape<3>, radius: usize)
     -> Result<usize, ImageError>

@@ -5,6 +5,7 @@ use chunkprocessing::{
     Axis,
     PlaneBoundary::*,
 };
+use chunkprocessing::{PlaneWindow, SymmetricTensor3};
 
 #[test]
 fn determinant_trace_and_cutoff() {
@@ -12,8 +13,12 @@ fn determinant_trace_and_cutoff() {
         serde_json::from_str(include_str!("../../../tests/fixtures/keypoints.json")).unwrap();
     let score = |a: [f32; 6], kind| {
         let mut out = [-77.; 3];
-        tensor_response3_into(a.each_ref().map(std::slice::from_ref), kind, &mut out[1..2])
-            .unwrap();
+        tensor_response3_into(
+            SymmetricTensor3::from_upper_triangle(a.each_ref().map(std::slice::from_ref)),
+            kind,
+            &mut out[1..2],
+        )
+        .unwrap();
         assert_eq!([out[0], out[2]], [-77.; 2]);
         out[1]
     };
@@ -47,9 +52,19 @@ fn determinant_trace_and_cutoff() {
     assert_eq!(cutoff(-1.), 0.);
     assert!(cutoff(f32::NAN).is_nan());
     let mut dst = [77.; 2];
-    assert!(tensor_response3_into([&[1.]; 6], Forstner, &mut dst).is_err());
+    assert!(tensor_response3_into(
+        SymmetricTensor3::from_upper_triangle([&[1.]; 6]),
+        Forstner,
+        &mut dst
+    )
+    .is_err());
     assert_eq!(dst, [77.; 2]);
-    tensor_response3_into([&[]; 6], Forstner, &mut []).unwrap();
+    tensor_response3_into(
+        SymmetricTensor3::from_upper_triangle([&[]; 6]),
+        Forstner,
+        &mut [],
+    )
+    .unwrap();
 }
 
 #[test]
@@ -67,10 +82,17 @@ fn independent_expanded_determinant_and_partial_batches() {
     for kind in [Harris(0.04), Forstner] {
         let mut all = [0.; 137];
         let mut split = [0.; 137];
-        tensor_response3_into(data.each_ref().map(|a| a.as_slice()), kind, &mut all).unwrap();
+        tensor_response3_into(
+            SymmetricTensor3::from_upper_triangle(data.each_ref().map(|a| a.as_slice())),
+            kind,
+            &mut all,
+        )
+        .unwrap();
         for (i, dst) in split.chunks_mut(13).enumerate() {
             tensor_response3_into(
-                data.each_ref().map(|a| &a[i * 13..i * 13 + dst.len()]),
+                SymmetricTensor3::from_upper_triangle(
+                    data.each_ref().map(|a| &a[i * 13..i * 13 + dst.len()]),
+                ),
                 kind,
                 dst,
             )
@@ -176,9 +198,8 @@ fn physical_xy_edges_do_not_replace_z_neighbors() {
         }
         let mut g: [Vec<f32>; 3] = std::array::from_fn(|_| vec![77.; n]);
         gradient_plane_with_boundary_into(
-            [3, h, w],
+            PlaneWindow::new([3, h, w], 0, &[&vec![7.; n], &src, &vec![1.; n]]).unwrap(),
             1,
-            &[&vec![7.; n], &src, &vec![1.; n]],
             Replicate,
             g.each_mut().map(Vec::as_mut_slice),
         )
@@ -209,7 +230,7 @@ fn hessian_scores_and_replicated_diagonals() {
         ([2., 0., 0., 2., 0., -2.], 2., 2., 2.),
         ([1., 1., 1., 1., 1., 1.], 3., 0., 0.),
     ] {
-        let src = m.each_ref().map(std::slice::from_ref);
+        let src = SymmetricTensor3::from_upper_triangle(m.each_ref().map(std::slice::from_ref));
         for (kind, refval) in [
             (Blob, a * b * c),
             (Tube, b * c / (a + 1e-12)),
@@ -236,14 +257,19 @@ fn hessian_scores_and_replicated_diagonals() {
         let mut f: [Vec<f32>; 6] = std::array::from_fn(|_| vec![0.; h * w]);
         let mut lap = vec![0.; w * h];
         hessian_plane_with_boundary_into(
-            [3, h, w],
+            PlaneWindow::new([3, h, w], 0, &refs).unwrap(),
             1,
-            &refs,
             Replicate,
-            f.each_mut().map(Vec::as_mut_slice),
+            SymmetricTensor3::from_upper_triangle(f.each_mut().map(Vec::as_mut_slice)),
         )
         .unwrap();
-        laplacian_plane_with_boundary_into([3, h, w], 1, &refs, Replicate, [&mut lap]).unwrap();
+        laplacian_plane_with_boundary_into(
+            PlaneWindow::new([3, h, w], 0, &refs).unwrap(),
+            1,
+            Replicate,
+            [&mut lap],
+        )
+        .unwrap();
         for i in 0..h * w {
             let (x, y) = (i % w, i / w);
             let fx = (x.saturating_add(1).min(w - 1) - x.saturating_sub(1)) as f32 / 2.;
@@ -331,13 +357,21 @@ fn hessian_rotated_spectra_and_batches() {
     }
     for kind in [Blob, Tube, Sheet] {
         let mut out = vec![0.; spectra.len()];
-        hessian_response3_into(fields.each_ref().map(Vec::as_slice), kind, 1., &mut out).unwrap();
+        hessian_response3_into(
+            SymmetricTensor3::from_upper_triangle(fields.each_ref().map(Vec::as_slice)),
+            kind,
+            1.,
+            &mut out,
+        )
+        .unwrap();
         let mut split = out.clone();
         split.fill(99.);
         for (j, chunk) in split.chunks_mut(17).enumerate() {
             let i = j * 17;
             hessian_response3_into(
-                fields.each_ref().map(|f| &f[i..i + chunk.len()]),
+                SymmetricTensor3::from_upper_triangle(
+                    fields.each_ref().map(|f| &f[i..i + chunk.len()]),
+                ),
                 kind,
                 1.,
                 chunk,

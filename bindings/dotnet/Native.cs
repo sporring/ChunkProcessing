@@ -278,13 +278,13 @@ public static unsafe partial class Native
         ReadOnlySpan<float> weights, Span<short> output, Span<byte> planeWorkspace)
         => Convolve(depth, height, width, z, planes, kz, ky, kx, weights, output, planeWorkspace);
 
-    /// <summary>Correlate one XY plane with an odd ZYX kernel, zero exterior and Float32 fused accumulation.</summary>
+    /// <summary>Correlate one XY plane with an odd ZYX kernel, zero exterior and Float32 weights with Float64 fused accumulation.</summary>
     public static void ConvolvePlaneInto(ulong depth, ulong height, ulong width, ulong z,
         ReadOnlySpan<Plane> planes, ulong kz, ulong ky, ulong kx,
         ReadOnlySpan<float> weights, Span<int> output)
         => Convolve(depth, height, width, z, planes, kz, ky, kx, weights, output, default);
 
-    /// <summary>Correlate one XY plane with an odd ZYX kernel, zero exterior and Float32 fused accumulation.</summary>
+    /// <summary>Correlate one XY plane with an odd ZYX kernel, zero exterior and Float32 weights with Float64 fused accumulation.</summary>
     public static void ConvolvePlaneInto(ulong depth, ulong height, ulong width, ulong z,
         ReadOnlySpan<Plane> planes, ulong kz, ulong ky, ulong kx,
         ReadOnlySpan<float> weights, Span<int> output, Span<byte> planeWorkspace)

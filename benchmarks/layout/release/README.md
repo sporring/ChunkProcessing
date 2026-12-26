@@ -8,6 +8,22 @@ Numerical code from tag `v0.1.0`, commit
 the tag was README.md. The new benchmark files are identified by content
 hash, independently of the library release. No report checkout is required.
 
+## Matching drivers
+
+The recorded hashes identify the drivers before the Rust view types were
+renamed. For the original release, AC repeats and Linux replication, use
+the companion archive or extract the matching drivers from Git. From the
+repository root, set `RELEASE` to a separate, fresh v0.1.0 checkout with
+full history and run
+
+```sh
+git archive a916f28 benchmarks | tar -xf - -C "${RELEASE:?}"
+cd "$RELEASE"
+```
+
+Run the commands below there. The current development drivers use the
+current Rust API and have different checksums.
+
 ## Using the data
 
 Run from the repository root with Python 3.12. Summary regeneration needs

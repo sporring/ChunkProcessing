@@ -1,7 +1,7 @@
 use chunkprocessing::{
     convolve_into,
     filters::{median_into, median_preferred_scratch_len},
-    maximum_into, threshold_window_into, Comparison, ImageView, ImageViewMut, Shape, Window,
+    maximum_into, threshold_window_into, Comparison, Shape, View, ViewMut, Window,
 };
 use std::{
     alloc::{GlobalAlloc, Layout, System},
@@ -32,7 +32,7 @@ fn measure<T: Copy, U: Copy + Default + std::fmt::Debug>(
     src: &[T],
     expected: &[U],
     scratch: usize,
-    mut op: impl FnMut(Window<T, 3>, ImageViewMut<U, 3>),
+    mut op: impl FnMut(Window<T, 3>, ViewMut<U, 3>),
     bits: impl Fn(U) -> u32,
 ) {
     let [d, h, w] = dims;
@@ -43,7 +43,7 @@ fn measure<T: Copy, U: Copy + Default + std::fmt::Debug>(
         .iter()
         .enumerate()
         .map(|(z, p)| {
-            ImageView::new(p, [1, h, w])
+            View::new(p, [1, h, w])
                 .unwrap()
                 .at([z as u64, 0, 0])
                 .unwrap()
@@ -65,7 +65,7 @@ fn measure<T: Copy, U: Copy + Default + std::fmt::Debug>(
                 src.chunks_exact(area * depth as usize)
                     .enumerate()
                     .map(|(i, part)| {
-                        ImageView::new(part, [depth, h, w])
+                        View::new(part, [depth, h, w])
                             .unwrap()
                             .at([i as u64 * depth, 0, 0])
                             .unwrap()
@@ -91,7 +91,7 @@ fn measure<T: Copy, U: Copy + Default + std::fmt::Debug>(
                 let before = REQUESTS.load(Ordering::Relaxed);
                 let start = Instant::now();
                 let input = Window::slabs(domain, 0, table).unwrap();
-                op(input, ImageViewMut::new(&mut out, dims).unwrap());
+                op(input, ViewMut::new(&mut out, dims).unwrap());
                 let ns = start.elapsed().as_nanos();
                 assert_eq!(REQUESTS.load(Ordering::Relaxed), before);
                 assert!(out.iter().zip(expected).all(|(&x, &y)| bits(x) == bits(y)));
@@ -118,14 +118,14 @@ fn measure<T: Copy, U: Copy + Default + std::fmt::Debug>(
             let before = REQUESTS.load(Ordering::Relaxed);
             let start = Instant::now();
             if route < 3 {
-                let whole = [ImageView::new(src, dims).unwrap()];
+                let whole = [View::new(src, dims).unwrap()];
                 let input = match route {
                     0 => Window::dense(domain, whole[0]),
                     1 => Window::slabs(domain, 0, &whole),
                     _ => Window::slabs(domain, 0, &views),
                 }
                 .unwrap();
-                op(input, ImageViewMut::new(&mut out, dims).unwrap());
+                op(input, ViewMut::new(&mut out, dims).unwrap());
             } else {
                 for (z, dst) in out.chunks_exact_mut(area).enumerate() {
                     let first = z.saturating_sub(r);
@@ -136,7 +136,7 @@ fn measure<T: Copy, U: Copy + Default + std::fmt::Debug>(
                         for (row, page) in buffer.chunks_exact_mut(area).zip(&pages[first..end]) {
                             row.copy_from_slice(page);
                         }
-                        let view = ImageView::new(&buffer, [(end - first) as u64, h, w])
+                        let view = View::new(&buffer, [(end - first) as u64, h, w])
                             .unwrap()
                             .at([first as u64, 0, 0])
                             .unwrap();
@@ -144,7 +144,7 @@ fn measure<T: Copy, U: Copy + Default + std::fmt::Debug>(
                     };
                     op(
                         input,
-                        ImageViewMut::new(dst, [1, h, w])
+                        ViewMut::new(dst, [1, h, w])
                             .unwrap()
                             .at([z as u64, 0, 0])
                             .unwrap(),
@@ -201,7 +201,7 @@ fn run(d: usize, w: usize) {
     let mut maxima = vec![0u16; n];
     let mut convolution = vec![0f32; n];
     let kernel: [f32; 27] = std::array::from_fn(|i| (i as f32 - 13.) / 512.);
-    let view = ImageView::new(&kernel, [3; 3]).unwrap();
+    let view = View::new(&kernel, [3; 3]).unwrap();
     let mut med16 = vec![0u16; n];
     let mut med32 = vec![0f32; n];
     for z in 0..d {

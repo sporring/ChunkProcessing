@@ -114,7 +114,9 @@ unsafe fn apply<T: MedianSample>(
     // SAFETY: both spans are live, initialized, checked and exclusive.
     let out = unsafe { slice::from_raw_parts_mut(dst, pixels) };
     let buf = unsafe { slice::from_raw_parts_mut(scratch, work) };
-    median_plane_into(domain, z, table, radius as usize, out, buf).map_err(|_| INVALID)
+    let dims = [size(shape[0])?, size(height)?, size(width)?];
+    let src = PlaneWindow::from_owners(dims, size(first)?, table).map_err(|_| INVALID)?;
+    median_plane_into(src, size(z)?, radius as usize, out, buf).map_err(|_| INVALID)
 }
 
 macro_rules! median_export {

@@ -1,21 +1,21 @@
 //! A validated, gap-free local rectangle of independently borrowed views.
 use crate::region::Result;
-use crate::{Halo, ImageError, ImageView, Region, Shape};
+use crate::{Halo, ImageError, Region, Shape, View};
 use std::array::from_fn;
 
 #[derive(Clone, Copy, Debug)]
 enum Storage<'a, T, const D: usize> {
-    Dense(ImageView<'a, T, D>),
+    Dense(View<'a, T, D>),
     Slabs {
         axis: usize,
         // Zero marks unequal slab lengths. Valid slabs are nonempty.
         step: u64,
-        views: &'a [ImageView<'a, T, D>],
+        views: &'a [View<'a, T, D>],
     },
     Grid {
         cell: [u64; D],
         counts: [usize; D],
-        views: &'a [ImageView<'a, T, D>],
+        views: &'a [View<'a, T, D>],
     },
 }
 
@@ -39,11 +39,11 @@ impl<'a, T: Copy, const D: usize> Window<'a, T, D> {
 
     /// Borrow a dense slice covering the entire logical domain at origin zero.
     pub fn whole(data: &'a [T], extents: [u64; D]) -> Result<Self> {
-        Self::dense(Shape::new(extents)?, ImageView::new(data, extents)?)
+        Self::dense(Shape::new(extents)?, View::new(data, extents)?)
     }
 
     /// Borrow one view located inside a possibly larger logical domain.
-    pub fn dense(domain: Shape<D>, view: ImageView<'a, T, D>) -> Result<Self> {
+    pub fn dense(domain: Shape<D>, view: View<'a, T, D>) -> Result<Self> {
         let coverage = view.region();
         if (0..D).any(|i| coverage.end[i] > domain.extents()[i]) {
             return Err(ImageError::Bounds);
@@ -56,7 +56,7 @@ impl<'a, T: Copy, const D: usize> Window<'a, T, D> {
     }
 
     /// Borrow consecutive views along one axis. Their other extents and origins must agree.
-    pub fn slabs(domain: Shape<D>, axis: usize, views: &'a [ImageView<'a, T, D>]) -> Result<Self> {
+    pub fn slabs(domain: Shape<D>, axis: usize, views: &'a [View<'a, T, D>]) -> Result<Self> {
         if axis >= D {
             return Err(ImageError::Axis);
         }
@@ -94,11 +94,7 @@ impl<'a, T: Copy, const D: usize> Window<'a, T, D> {
 
     /// Borrow a regular grid in row-major order with X cells varying fastest.
     /// The first and last cells determine the local table's bounding rectangle.
-    pub fn grid(
-        domain: Shape<D>,
-        cell: [u64; D],
-        views: &'a [ImageView<'a, T, D>],
-    ) -> Result<Self> {
+    pub fn grid(domain: Shape<D>, cell: [u64; D], views: &'a [View<'a, T, D>]) -> Result<Self> {
         Shape::new(cell)?;
         let start = views.first().ok_or(ImageError::Window)?.region().start;
         let end = views.last().unwrap().region().end;
@@ -161,7 +157,7 @@ impl<'a, T: Copy, const D: usize> Window<'a, T, D> {
         self.view_at(p).row(p)
     }
 
-    pub(crate) fn view_at(&self, p: [u64; D]) -> &ImageView<'a, T, D> {
+    pub(crate) fn view_at(&self, p: [u64; D]) -> &View<'a, T, D> {
         match &self.storage {
             Storage::Dense(view) => view,
             Storage::Slabs { axis, step, views } => {
@@ -192,14 +188,14 @@ impl<'a, T: Copy, const D: usize> Window<'a, T, D> {
     /// the complete input before the first destination write.
     pub(crate) fn map_runs<U>(
         &self,
-        mut dst: crate::ImageViewMut<U, D>,
+        mut dst: crate::ViewMut<U, D>,
         mut apply: impl FnMut(&[T], &mut [U]),
     ) -> Result<()> {
         let region = dst.region();
         self.require(region, [0; D])?;
         // CPU tuning (docs/CPU.md): traverse each owner once. A packed intersection is
         // one run, even if it covers several planes.
-        let mut visit = |v: &ImageView<T, D>, part: Region<D>| {
+        let mut visit = |v: &View<T, D>, part: Region<D>| {
             if let (Some(input), Some(out)) = (v.packed(part), dst.packed_mut(part)) {
                 apply(input, out);
                 return;
@@ -274,11 +270,11 @@ impl<'a, T: Copy, const D: usize> Window<'a, T, D> {
 /// # Examples
 ///
 /// ```
-/// use chunkprocessing::{maximum_into, ImageError, ImageViewMut, Window};
+/// use chunkprocessing::{maximum_into, ImageError, ViewMut, Window};
 /// # fn main() -> Result<(), ImageError> {
 /// let input = Window::whole(&[1u16, 2, 8, 3, 5, 1], [2, 3])?;
 /// let mut dst = [0; 6];
-/// maximum_into(input, [false, true], ImageViewMut::new(&mut dst, [2, 3])?)?;
+/// maximum_into(input, [false, true], ViewMut::new(&mut dst, [2, 3])?)?;
 /// assert_eq!(dst, [2, 8, 8, 5, 5, 5]);
 /// # Ok(())
 /// # }
@@ -286,7 +282,7 @@ impl<'a, T: Copy, const D: usize> Window<'a, T, D> {
 pub fn maximum_into<const D: usize, T: crate::OrderedSample>(
     src: Window<T, D>,
     axes: [bool; D],
-    dst: crate::ImageViewMut<T, D>,
+    dst: crate::ViewMut<T, D>,
 ) -> Result<()> {
     extrema_output_into::<D, false, T, T>(src, axes, dst)
 }
@@ -295,7 +291,7 @@ pub fn maximum_into<const D: usize, T: crate::OrderedSample>(
 pub fn minimum_into<const D: usize, T: crate::OrderedSample>(
     src: Window<T, D>,
     axes: [bool; D],
-    dst: crate::ImageViewMut<T, D>,
+    dst: crate::ViewMut<T, D>,
 ) -> Result<()> {
     extrema_output_into::<D, true, T, T>(src, axes, dst)
 }
@@ -309,7 +305,7 @@ pub fn extrema_output_into<
 >(
     src: Window<T, D>,
     axes: [bool; D],
-    mut dst: crate::ImageViewMut<U, D>,
+    mut dst: crate::ViewMut<U, D>,
 ) -> Result<()> {
     let radius = axes.map(u64::from);
     let region = dst.region();
@@ -366,7 +362,7 @@ fn extrema_rows<
     src: &Window<'a, T, D>,
     region: Region<D>,
     axes: [bool; D],
-    dst: &mut crate::ImageViewMut<U, D>,
+    dst: &mut crate::ViewMut<U, D>,
     full_rows: bool,
     row: impl Fn([u64; D]) -> &'a [T],
 ) {
@@ -452,7 +448,7 @@ pub fn threshold_window_into<const D: usize, T: Copy + PartialOrd>(
     src: Window<T, D>,
     level: T,
     comparison: crate::Comparison,
-    dst: crate::ImageViewMut<u8, D>,
+    dst: crate::ViewMut<u8, D>,
 ) -> Result<()> {
     src.map_runs(dst, |s, d| {
         crate::threshold_into(s, level, comparison, d).expect("equal run lengths");

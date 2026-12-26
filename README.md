@@ -109,7 +109,8 @@ and [HDF5 comparison with h5py](benchmarks/hdf5/README.md) for speed and memory 
 For a radius-one maximum in a deep stack, the interior output plane needs
 only three input planes. The host can keep those planes alive, lend them
 to the kernel and retire the oldest when no longer needed. No combined
-halo image is required. Calling a whole-volume filter separately on each
+halo image is required. Rust [plane calls](docs/API.md#borrow-full-xy-planes-in-rust)
+can reuse a checked `PlaneWindow` for successive output coordinates. Calling a whole-volume filter separately on each
 piece would instead create artificial image boundaries.
 
 Memory requirements vary by operation. A threshold needs only input and
@@ -124,7 +125,7 @@ which entry points support streaming.
 
 - [Filters and morphology](docs/API.md#filters-and-morphology) include extrema, median, convolution, Gaussian smoothing and derivatives.
 - [Geometry and objects](docs/API.md#geometry-and-objects) include resampling, labeling, bounding boxes and distance transforms.
-- [Measurements and features](docs/API.md#measurements-and-features) include statistics, histograms, structure tensors and keypoint responses. For [symmetric 3×3 matrices](docs/API.md#batched-symmetric-matrices), request eigenvalues, one direction or the full eigensystem.
+- [Measurements and features](docs/API.md#measurements-and-features) include statistics, histograms, structure tensors and keypoint responses. Rust [names the six tensor components](docs/API.md#named-symmetric-tensors-in-rust) and borrows each separately. For [symmetric 3×3 matrices](docs/API.md#batched-symmetric-matrices), request eigenvalues, one direction or the full eigensystem.
 - [Intensity, masks and components](docs/API.md#intensity-masks-and-components) include thresholding, noise and vector operations. Rust and .NET can [prepare a dense histogram once](docs/API.md#prepared-histogram-equalization) and equalize successive spans in order.
 - [Fourier transforms](docs/API.md#fourier-transforms) support real and complex volumes in all three languages. Rust and .NET also support separate XY and Z passes, with in-place Z across independently allocated planes.
 

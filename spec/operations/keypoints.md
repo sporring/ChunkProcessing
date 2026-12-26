@@ -51,15 +51,15 @@ The XY overload takes Shape2, ReadOnlySpan<float>, Axis (X or Y),
 ReadOnlySpan<float> (finite odd taps), PlaneBoundary, Span<float>.
 The gradient overload adds PlaneBoundary before the three destinations.
 Rust `convolve_xy_plane_into([h,w], src, axis, taps, boundary, dst)`
-and `filters::gradient_plane_with_boundary_into([d,h,w], z, planes, boundary, dst)`
-use usize extents and borrowed f32 slices. Apply [axis](axis-pass.md)
+and `filters::gradient_plane_with_boundary_into(src, z, boundary, dst)`
+use usize coordinates. The XY call borrows one f32 slice and the gradient borrows a [plane window](../windows.md#full-xy-plane-windows). Apply [axis](axis-pass.md)
 tap order with Float32 FMA. No padded image.
 
 ## Response
 
 `Native.TensorResponse3Into` consumes six ReadOnlySpan<float> in the
 order above, TensorResponse (Harris=0 or Forstner=1), float k, Span<float>.
-Rust `keypoints::tensor_response3_into([&[f32];6], TensorResponse, &mut [f32])`
+Rust `keypoints::tensor_response3_into(SymmetricTensor3<&[f32]>, TensorResponse, &mut [f32])`
 uses Harris(k) or Forstner. Any equal active lengths including zero.
 For components a,b,c,d,e,f compute in Float32
 
@@ -136,7 +136,7 @@ Use existing stencil order and six-component layout.
 * `Native.HessianResponse3Into(xx,xy,xz,yy,yz,zz,HessianResponse kind,
   double sigma, Span<float> dst)` uses equal active ReadOnlySpan<float>
   inputs including empty. Reject invalid scales, nonrepresentable σ⁶ and
-  overlap. Rust `keypoints::hessian_response3_into(src,kind,sigma,dst)`.
+  overlap. Rust `keypoints::hessian_response3_into(src: SymmetricTensor3<&[f32]>, kind, sigma, dst)`.
   Compute invariants in Float64. Blob=|det| without eigenanalysis.
   For descending absolute eigenvalues a,b,c, Tube=b·c/(a+1e−12),
   Sheet=a·c/(b+1e−12). Use a symmetric solver without eigenvectors.

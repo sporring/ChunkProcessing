@@ -6,24 +6,21 @@ fn exact_windows_and_classification() {
     let a = [b + 1, b];
     let last = [u64::MAX];
     let parts = [
-        ImageView::new(&a, [1, 1, 2]).unwrap(),
-        ImageView::new(&last, [1, 1, 1])
-            .unwrap()
-            .at([0, 0, 2])
-            .unwrap(),
+        View::new(&a, [1, 1, 2]).unwrap(),
+        View::new(&last, [1, 1, 1]).unwrap().at([0, 0, 2]).unwrap(),
     ];
     let dims = [1, 1, 3];
     let src = Window::slabs(Shape::new(dims).unwrap(), 2, &parts).unwrap();
     let mut dst = [0; 3];
-    maximum_into(src, [true; 3], ImageViewMut::new(&mut dst, dims).unwrap()).unwrap();
+    maximum_into(src, [true; 3], ViewMut::new(&mut dst, dims).unwrap()).unwrap();
     assert_eq!(dst, [b + 1, u64::MAX, u64::MAX]);
-    minimum_into(src, [true; 3], ImageViewMut::new(&mut dst, dims).unwrap()).unwrap();
+    minimum_into(src, [true; 3], ViewMut::new(&mut dst, dims).unwrap()).unwrap();
     assert_eq!(dst, [b; 3]);
     filters::median_with_boundary_into(
         src,
         1,
         Boundary::Reflect,
-        ImageViewMut::new(&mut dst, dims).unwrap(),
+        ViewMut::new(&mut dst, dims).unwrap(),
         &mut [0; 3],
     )
     .unwrap();

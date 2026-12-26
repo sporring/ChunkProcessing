@@ -1,6 +1,6 @@
 //! Pointer tables for fixed numbers of separate, equal-length components.
 use super::{disjoint, range, separate, size, status, INVALID};
-use chunkprocessing::{tensor, ImageError};
+use chunkprocessing::{tensor, ImageError, SymmetricTensor3};
 use std::slice;
 
 // SAFETY: caller supplies readable pointer tables, six initialized inputs
@@ -9,11 +9,15 @@ unsafe fn batch<const N: usize>(
     inputs: *const *const f32,
     outputs: *const *mut f32,
     n: u64,
-    run: impl FnOnce([&[f32]; 6], [&mut [f32]; N]) -> Result<(), ImageError>,
+    run: impl FnOnce(SymmetricTensor3<&[f32]>, [&mut [f32]; N]) -> Result<(), ImageError>,
 ) -> Result<(), i32> {
     let n = size(n)?;
     if n == 0 {
-        return run([&[]; 6], std::array::from_fn(|_| &mut [][..])).map_err(|_| INVALID);
+        return run(
+            SymmetricTensor3::from_upper_triangle([&[]; 6]),
+            std::array::from_fn(|_| &mut [][..]),
+        )
+        .map_err(|_| INVALID);
     }
     let tables = [range(inputs, 6)?, range(outputs, N)?];
     // SAFETY: copy the small pointer tables after address and alignment checks.
@@ -37,7 +41,7 @@ unsafe fn batch<const N: usize>(
     // other. The binding holds storage alive until this call returns.
     let a = src.map(|p| unsafe { slice::from_raw_parts(p, n) });
     let b = dst.map(|p| unsafe { slice::from_raw_parts_mut(p, n) });
-    run(a, b).map_err(|_| INVALID)
+    run(SymmetricTensor3::from_upper_triangle(a), b).map_err(|_| INVALID)
 }
 
 #[no_mangle]

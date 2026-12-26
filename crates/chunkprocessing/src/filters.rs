@@ -1,13 +1,13 @@
 //! Zero-exterior StackProcessing filters. Axis indices use ZYX order.
 pub use crate::gaussian::box_filter;
-use crate::{convolve_into, region::Result, ImageError, ImageView, ImageViewMut, Window};
+use crate::{convolve_into, region::Result, ImageError, View, ViewMut, Window};
 
 /// Apply a zero-exterior finite difference of order 1 through 6 on one ZYX axis.
 pub fn derivative_into(
     src: Window<f32, 3>,
     axis: usize,
     order: usize,
-    dst: ImageViewMut<f32, 3>,
+    dst: ViewMut<f32, 3>,
 ) -> Result<()> {
     let taps: &[f32] = match order {
         1 => &[0.5, 0., -0.5],
@@ -20,12 +20,12 @@ pub fn derivative_into(
     };
     let mut shape = [1; 3];
     *shape.get_mut(axis).ok_or(ImageError::Axis)? = taps.len() as u64;
-    convolve_into(src, ImageView::new(taps, shape)?, dst)
+    convolve_into(src, View::new(taps, shape)?, dst)
 }
 
 /// Smooth Z then Y/X for the first two differences, X then Y for the last.
 /// Reuse the same 3 by 3 neighborhood of row segments for all three.
-pub fn sobel_into(src: Window<f32, 3>, mut dst: ImageViewMut<f32, 3>) -> Result<()> {
+pub fn sobel_into(src: Window<f32, 3>, mut dst: ViewMut<f32, 3>) -> Result<()> {
     src.require(dst.region(), [1; 3])?;
     let [depth, height, width] = src.shape().extents();
     for [z, y, x] in dst.region().rows() {

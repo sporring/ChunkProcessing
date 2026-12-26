@@ -155,38 +155,25 @@ fn stencil_composition() {
             let planes = pixels.chunks_exact(w * h).collect::<Vec<_>>();
             for z in 0..d {
                 let slab = &planes[z.saturating_sub(1)..(z + 2).min(d)];
-                let mut g = vec![vec![0.; h * w]; 3];
-                let mut m = vec![vec![0.; h * w]; 6];
+                let src = chunkprocessing::PlaneWindow::new(s, z.saturating_sub(1), slab).unwrap();
+                let mut g: [Vec<f32>; 3] = std::array::from_fn(|_| vec![0.; h * w]);
+                let mut hessian =
+                    SymmetricTensor3::from_upper_triangle(std::array::from_fn(|_| vec![0.; h * w]));
                 let mut l = vec![0.; h * w];
-                gradient_plane_into(
-                    s,
-                    z,
-                    slab,
-                    g.iter_mut()
-                        .map(Vec::as_mut_slice)
-                        .collect::<Vec<_>>()
-                        .try_into()
-                        .unwrap(),
-                )
-                .unwrap();
-                hessian_plane_into(
-                    s,
-                    z,
-                    slab,
-                    m.iter_mut()
-                        .map(Vec::as_mut_slice)
-                        .collect::<Vec<_>>()
-                        .try_into()
-                        .unwrap(),
-                )
-                .unwrap();
-                laplacian_plane_into(s, z, slab, [&mut l]).unwrap();
+                gradient_plane_into(src, z, g.each_mut().map(Vec::as_mut_slice)).unwrap();
+                hessian_plane_into(src, z, hessian.as_mut_slices()).unwrap();
+                let m = hessian.into_upper_triangle();
+                laplacian_plane_into(src, z, [&mut l]).unwrap();
                 let axis = |p: &[&[f32]], a: Axis, second: bool| {
                     let mut r = vec![0.; h * w];
                     convolve_axis_plane_into(
-                        s,
+                        chunkprocessing::PlaneWindow::new(
+                            s,
+                            if a == Axis::Z { z.saturating_sub(1) } else { z },
+                            p,
+                        )
+                        .unwrap(),
                         z,
-                        p,
                         a,
                         if second {
                             &[1., -2., 1.]

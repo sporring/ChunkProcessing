@@ -2,7 +2,7 @@
 use chunkprocessing::{
     filters::median_into,
     objects::{connected_components_into, label_workspace_len},
-    ImageViewMut, Window,
+    ViewMut, Window,
 };
 use std::fs::File;
 use std::io::{BufReader, BufWriter, Read, Write};
@@ -53,7 +53,7 @@ fn main() {
             median_into(
                 Window::whole(&data, dims).unwrap(),
                 2,
-                ImageViewMut::new(&mut dst, dims).unwrap(),
+                ViewMut::new(&mut dst, dims).unwrap(),
                 &mut scratch,
             )
             .unwrap();

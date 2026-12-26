@@ -60,25 +60,13 @@ pub unsafe extern "C" fn cp_v1_binary_line(
         }
         let n = size(len)?;
         let output = range(dst, n)?;
-        // SAFETY: read checks alignment and disjointness for caller-owned storage.
-        let table = unsafe { read(planes, need.len(), &output)? };
-        let mut views = [&[][..]; 14];
-        for ((p, z), v) in table.iter().zip(need).zip(&mut views) {
-            if p.z != z as u64 || p.len != len {
-                return Err(INVALID);
-            }
-            *v = unsafe { read(p.data, n, &output)? };
-        }
+        // SAFETY: validate ordering and disjointness before borrowing the table in place.
+        let table = unsafe { checked_planes(planes, need.len(), need.start as u64, n, &[output])? };
+        let dims = [size(depth)?, size(height)?, size(width)?];
+        let src = PlaneWindow::from_owners(dims, need.start, table).map_err(|_| INVALID)?;
         // SAFETY: no active input overlaps this range.
         let out = unsafe { slice::from_raw_parts_mut(dst, n) };
-        line.apply_into(
-            op,
-            [size(depth)?, size(height)?, size(width)?],
-            size(z)?,
-            &views[..table.len()],
-            out,
-        )
-        .map_err(|_| INVALID)
+        line.apply_into(op, src, size(z)?, out).map_err(|_| INVALID)
     })
 }
 
@@ -328,7 +316,9 @@ pub unsafe extern "C" fn cp_v1_outer_product3_f32(
         unsafe {
             components::outer_product3_into(
                 [gx, gy, gz].map(|p| slice::from_raw_parts(p, n)),
-                [xx, xy, xz, yy, yz, zz].map(|p| slice::from_raw_parts_mut(p, n)),
+                SymmetricTensor3::from_upper_triangle(
+                    [xx, xy, xz, yy, yz, zz].map(|p| slice::from_raw_parts_mut(p, n)),
+                ),
             )
         }
         .map_err(|_| INVALID)

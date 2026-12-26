@@ -104,13 +104,13 @@ public static unsafe partial class Native
         Span<short> output, Span<byte> planeWorkspace)
         => Convolve(depth, height, width, z, planes, 1, 1, 1, taps, output, planeWorkspace, axis);
 
-    /// <summary>Correlate along one axis using odd Float32 taps in stored order. Integer stores round to nearest even and saturate.</summary>
+    /// <summary>Correlate along one axis using odd Float32 taps in stored order. Accumulate in Float64. Integer stores round to nearest even and saturate.</summary>
     public static void ConvolveAxisPlaneInto(ulong depth, ulong height, ulong width, ulong z,
         ReadOnlySpan<Plane> planes, Axis axis, ReadOnlySpan<float> taps,
         Span<int> output)
         => Convolve(depth, height, width, z, planes, 1, 1, 1, taps, output, default, axis);
 
-    /// <summary>Correlate along one axis using odd Float32 taps in stored order. Integer stores round to nearest even and saturate.</summary>
+    /// <summary>Correlate along one axis using odd Float32 taps in stored order. Accumulate in Float64. Integer stores round to nearest even and saturate.</summary>
     public static void ConvolveAxisPlaneInto(ulong depth, ulong height, ulong width, ulong z,
         ReadOnlySpan<Plane> planes, Axis axis, ReadOnlySpan<float> taps,
         Span<int> output, Span<byte> planeWorkspace)

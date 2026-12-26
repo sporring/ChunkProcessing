@@ -60,22 +60,25 @@ impl<'a, T: Trial> Plane<'a, T> {
         let shape = Shape::new(dims).unwrap();
         let z = self.z as u64;
         if self.b == Boundary::Zero {
-            median_plane_into(shape, z, self.src, self.r, dst, scratch).unwrap();
+            let src = chunkprocessing::PlaneWindow::from_owners(
+                [self.d, self.h, self.w],
+                self.z.saturating_sub(self.r),
+                self.src,
+            )
+            .unwrap();
+            median_plane_into(src, self.z, self.r, dst, scratch).unwrap();
         } else {
             let plane = [1, dims[1], dims[2]];
             let first = self.z.saturating_sub(self.r);
             let views: [_; 7] = std::array::from_fn(|i| {
                 let j = i.min(self.src.len() - 1);
-                ImageView::new(&self.src[j], plane)
+                View::new(&self.src[j], plane)
                     .unwrap()
                     .at([(first + j) as u64, 0, 0])
                     .unwrap()
             });
             let window = Window::slabs(shape, 0, &views[..self.src.len()]).unwrap();
-            let out = ImageViewMut::new(dst, plane)
-                .unwrap()
-                .at([z, 0, 0])
-                .unwrap();
+            let out = ViewMut::new(dst, plane).unwrap().at([z, 0, 0]).unwrap();
             median_with_boundary_into(window, self.r, self.b, out, scratch).unwrap();
         }
     }

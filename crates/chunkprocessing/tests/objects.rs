@@ -6,7 +6,7 @@ fn late_bridge_and_corner() {
     let b = [1, 0, 1, 0, 0, 0, 0, 0, 0];
     let c = [1, 1, 1, 0, 0, 0, 0, 0, 1];
     let parts: [_; 3] = std::array::from_fn(|i| {
-        ImageView::new([&a, &b, &c][i], [1, 3, 3])
+        View::new([&a, &b, &c][i], [1, 3, 3])
             .unwrap()
             .at([i as u64, 0, 0])
             .unwrap()
@@ -77,7 +77,7 @@ fn distance_brute_force_and_slab_seams() {
             .iter()
             .enumerate()
             .map(|(i, p)| {
-                ImageView::new(p, [1, 3, 7])
+                View::new(p, [1, 3, 7])
                     .unwrap()
                     .at([i as u64, 0, 0])
                     .unwrap()
@@ -92,7 +92,7 @@ fn distance_brute_force_and_slab_seams() {
                     Window::slabs(shape, 0, &parts[z.saturating_sub(r)..(end + r).min(5)]).unwrap();
                 work.signed_into(
                     src,
-                    ImageViewMut::new(&mut dst[21 * z..], [(end - z) as u64, 3, 7])
+                    ViewMut::new(&mut dst[21 * z..], [(end - z) as u64, 3, 7])
                         .unwrap()
                         .at([z as u64, 0, 0])
                         .unwrap(),
@@ -138,7 +138,7 @@ fn shared_reference_labels() {
             .chunks(depth * 9)
             .enumerate()
             .map(|(i, s)| {
-                ImageView::new(s, [(s.len() / 9) as u64, 3, 3])
+                View::new(s, [(s.len() / 9) as u64, 3, 3])
                     .unwrap()
                     .at([(i * depth) as u64, 0, 0])
                     .unwrap()

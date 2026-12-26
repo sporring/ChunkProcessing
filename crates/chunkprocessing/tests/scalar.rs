@@ -15,8 +15,8 @@ fn signed_windows_across_owner_boundaries() {
     };
     let data = row("input");
     let parts = [
-        ImageView::new(&data[..2], [1, 1, 2]).unwrap(),
-        ImageView::new(&data[2..], [1, 1, 3])
+        View::new(&data[..2], [1, 1, 2]).unwrap(),
+        View::new(&data[2..], [1, 1, 3])
             .unwrap()
             .at([0, 0, 2])
             .unwrap(),
@@ -24,14 +24,14 @@ fn signed_windows_across_owner_boundaries() {
     let shape = [1, 1, 5];
     let win = Window::slabs(Shape::new(shape).unwrap(), 2, &parts).unwrap();
     let mut dst = [0i16; 5];
-    maximum_into(win, [true; 3], ImageViewMut::new(&mut dst, shape).unwrap()).unwrap();
+    maximum_into(win, [true; 3], ViewMut::new(&mut dst, shape).unwrap()).unwrap();
     assert_eq!(dst.as_slice(), row("maximum"));
-    minimum_into(win, [true; 3], ImageViewMut::new(&mut dst, shape).unwrap()).unwrap();
+    minimum_into(win, [true; 3], ViewMut::new(&mut dst, shape).unwrap()).unwrap();
     assert_eq!(dst.as_slice(), row("minimum"));
     correlate_wide_into(
         win,
-        ImageView::new(&[0f32, 1., 2.], [1, 1, 3]).unwrap(),
-        ImageViewMut::new(&mut dst, shape).unwrap(),
+        View::new(&[0f32, 1., 2.], [1, 1, 3]).unwrap(),
+        ViewMut::new(&mut dst, shape).unwrap(),
     )
     .unwrap();
     assert_eq!(dst.as_slice(), row("correlation"));
@@ -40,7 +40,7 @@ fn signed_windows_across_owner_boundaries() {
         win,
         6,
         Comparison::GreaterOrEqual,
-        ImageViewMut::new(&mut mask, shape).unwrap(),
+        ViewMut::new(&mut mask, shape).unwrap(),
     )
     .unwrap();
     assert_eq!(mask.map(i16::from).as_slice(), row("inclusive"));
@@ -52,8 +52,8 @@ fn wide_correlation_crosses_blocks_and_preserves_partial_rows() {
     let mut dst = [0; 134];
     correlate_wide_into(
         Window::whole(&src, [1, 1, 140]).unwrap(),
-        ImageView::new(&[0.5f32, 0., 0.5], [1, 1, 3]).unwrap(),
-        ImageViewMut::new(&mut dst, [1, 1, 134])
+        View::new(&[0.5f32, 0., 0.5], [1, 1, 3]).unwrap(),
+        ViewMut::new(&mut dst, [1, 1, 134])
             .unwrap()
             .at([0, 0, 3])
             .unwrap(),
@@ -69,8 +69,8 @@ fn wide_correlation_fuses_before_the_typed_store() {
     let mut out = [0.; 3];
     correlate_wide_into(
         Window::whole(&[1., 1. + e, 0.], [1, 1, 3]).unwrap(),
-        ImageView::new(&[-1., 1. - e, 0.], [1, 1, 3]).unwrap(),
-        ImageViewMut::new(&mut out, [1, 1, 3]).unwrap(),
+        View::new(&[-1., 1. - e, 0.], [1, 1, 3]).unwrap(),
+        ViewMut::new(&mut out, [1, 1, 3]).unwrap(),
     )
     .unwrap();
     assert_eq!(out[1], -e * e);
@@ -81,8 +81,8 @@ fn wide_correlation_fuses_before_the_typed_store() {
     let mut ints = [0; 3];
     correlate_wide_into(
         Window::whole(&input, [1, 1, 3]).unwrap(),
-        ImageView::new(&[-w, w, 0.], [1, 1, 3]).unwrap(),
-        ImageViewMut::new(&mut ints, [1, 1, 3]).unwrap(),
+        View::new(&[-w, w, 0.], [1, 1, 3]).unwrap(),
+        ViewMut::new(&mut ints, [1, 1, 3]).unwrap(),
     )
     .unwrap();
     assert_eq!(ints[1], 8_388_609);
@@ -97,7 +97,7 @@ fn wide_fma_respects_partial_rows_and_x_seams() {
         let mut views = Vec::new();
         for x in (0..w).step_by(tile) {
             views.push(
-                ImageView::strided(&flat[x..], [2, 3, (w - x).min(tile) as u64], [3 * w, w, 1])
+                View::strided(&flat[x..], [2, 3, (w - x).min(tile) as u64], [3 * w, w, 1])
                     .unwrap()
                     .at([0, 0, x as u64])
                     .unwrap(),
@@ -122,8 +122,8 @@ fn wide_fma_respects_partial_rows_and_x_seams() {
                     let mut out = vec![77.; width + 2];
                     correlate_wide_into(
                         src,
-                        ImageView::new(&kernel, [3, 3, kw as u64]).unwrap(),
-                        ImageViewMut::new(&mut out[1..=width], [1, 1, width as u64])
+                        View::new(&kernel, [3, 3, kw as u64]).unwrap(),
+                        ViewMut::new(&mut out[1..=width], [1, 1, width as u64])
                             .unwrap()
                             .at([0, 1, x0 as u64])
                             .unwrap(),

@@ -1,8 +1,11 @@
 //! Slab structure tensors and global population PCA.
 use crate::{
     filled, filters::derivative_into, region::Result, Gaussian, GaussianMode, Halo, ImageError,
-    ImageView, ImageViewMut, Region, Shape, Window,
+    Region, Shape, View, ViewMut, Window,
 };
+
+mod symmetric;
+pub use symmetric::SymmetricTensor3;
 
 /// Reusable smoothing and integration kernels for six structure tensor components.
 pub struct TensorPlan {
@@ -53,11 +56,12 @@ impl TensorPlan {
     pub fn apply_into(
         &self,
         src: Window<f32, 3>,
-        dst: [ImageViewMut<f32, 3>; 6],
+        dst: SymmetricTensor3<ViewMut<f32, 3>>,
         work: &mut [f32],
     ) -> Result<()> {
         let domain = src.shape();
-        let out = dst[0].region();
+        let out = dst.xx.region();
+        let dst = dst.into_upper_triangle();
         if dst.iter().any(|d| d.region() != out) {
             return Err(ImageError::Layout);
         }
@@ -76,12 +80,12 @@ impl TensorPlan {
         } else {
             self.initial.apply_f32(
                 src,
-                ImageViewMut::new(smoothed, s.shape().extents())?.at(s.origin())?,
+                ViewMut::new(smoothed, s.shape().extents())?.at(s.origin())?,
                 scratch,
             )?;
             Window::dense(
                 domain,
-                ImageView::new(smoothed, s.shape().extents())?.at(s.origin())?,
+                View::new(smoothed, s.shape().extents())?.at(s.origin())?,
             )?
         };
         for (axis, g) in gradients.chunks_exact_mut(n).enumerate() {
@@ -89,7 +93,7 @@ impl TensorPlan {
                 window,
                 2 - axis,
                 1,
-                ImageViewMut::new(g, p.shape().extents())?.at(p.origin())?,
+                ViewMut::new(g, p.shape().extents())?.at(p.origin())?,
             )?;
         }
         for ((i, j), mut d) in [(0, 0), (0, 1), (0, 2), (1, 1), (1, 2), (2, 2)]
@@ -111,7 +115,7 @@ impl TensorPlan {
             }
             let products = Window::dense(
                 domain,
-                ImageView::new(product, p.shape().extents())?.at(p.origin())?,
+                View::new(product, p.shape().extents())?.at(p.origin())?,
             )?;
             self.integration.apply_f32(products, d, scratch)?;
         }
@@ -195,8 +199,8 @@ impl Pca {
 }
 
 /// Compute eigenvalues and eigenvectors of a real symmetric three-by-three matrix.
-pub fn eigen3(matrix: [f64; 6]) -> Result<([f64; 3], [[f64; 3]; 3])> {
-    solve3(matrix, |x| x.hypot(1.))
+pub fn eigen3(matrix: SymmetricTensor3<f64>) -> Result<([f64; 3], [[f64; 3]; 3])> {
+    solve3(matrix.into_upper_triangle(), |x| x.hypot(1.))
 }
 
 // CPU numerics: the dense tensor and batched 3x3 paths use this specialization.

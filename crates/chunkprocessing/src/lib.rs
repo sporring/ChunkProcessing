@@ -1,20 +1,24 @@
 //! Low-level, synchronous image processing on borrowed buffers.
 //!
-//! Use [Window::whole] for a dense image. [Window::slabs] accepts a list
+//! A [View] borrows one buffer for reading. A [ViewMut] borrows one for
+//! writing. Use [Window::whole] for a dense image. [Window::slabs] accepts a list
 //! of consecutive allocations and [Window::grid] accepts a local table of
 //! subvolumes. A [Window] distinguishes the global domain from the data
-//! available for this call. Place the [ImageViewMut] at the global origin
+//! available for this call. Place the [ViewMut] at the global origin
 //! of the output region. The caller retains the data and schedules calls.
 //!
 //! # Choosing a kernel
 //!
 //! - Use [threshold_into] for a flat span or [threshold_window_into] for a region.
 //! - Use [maximum_into], [minimum_into] and [filters] for local operations.
+//! - Use [convolve_into] for a 3D window, [convolve_plane_into] for a
+//!   borrowed [PlaneWindow] or [convolve_axis_plane_into] for one axis.
+//!   See [ConvolutionSample] for weights and accumulator precision.
 //! - Choose [GaussianMode] explicitly for separable smoothing. Query
 //!   [Gaussian::workspace_len] or [filters::median_scratch_len_for] before
 //!   renting scratch. Both return element counts.
 //! - [array_filters] and [sampling] provide dense array operations.
-//! - For symmetric matrices, choose [tensor::symmetric_eigenvalues3_into],
+//! - For a [SymmetricTensor3], choose [tensor::symmetric_eigenvalues3_into],
 //!   [tensor::symmetric_eigenvector3_into] or [tensor::symmetric_eigensystem3_into]
 //!   according to the outputs you need.
 //! - For ordered replay, call [equalization::prepare_equalization] once and
@@ -29,15 +33,15 @@
 //! A destination view selects the region to emit. Both input allocations
 //! stay borrowed for the synchronous call, including at the seam.
 //! ```
-//! use chunkprocessing::{maximum_into, ImageError, ImageView, ImageViewMut, Shape, Window};
+//! use chunkprocessing::{maximum_into, ImageError, Shape, View, ViewMut, Window};
 //! # fn main() -> Result<(), ImageError> {
 //! let parts = [
-//!     ImageView::new(&[1, 4, 2], [3])?,
-//!     ImageView::new(&[9, 3], [2])?.at([3])?,
+//!     View::new(&[1, 4, 2], [3])?,
+//!     View::new(&[9, 3], [2])?.at([3])?,
 //! ];
 //! let src = Window::slabs(Shape::new([5])?, 0, &parts)?;
 //! let mut result = [0; 2];
-//! maximum_into(src, [true], ImageViewMut::new(&mut result, [2])?.at([2])?)?;
+//! maximum_into(src, [true], ViewMut::new(&mut result, [2])?.at([2])?)?;
 //! assert_eq!(result, [9, 9]);
 //! # Ok(())
 //! # }
@@ -59,7 +63,9 @@ pub mod intensity;
 pub mod keypoints;
 pub mod noise;
 pub mod objects;
+mod plane_window;
 pub mod reductions;
+pub use plane_window::PlaneWindow;
 mod region;
 pub mod registration;
 pub mod sampling;
@@ -69,6 +75,7 @@ mod wide;
 pub use wide::Integer64;
 pub mod spectra;
 pub mod tensor;
+pub use tensor::SymmetricTensor3;
 mod threshold;
 mod view;
 mod window;
@@ -82,13 +89,13 @@ pub use binary_morphology::{
     MorphologyError,
 };
 pub use convolution::{
-    convolve_f32_plane_into, convolve_integer_plane_into, convolve_into, convolve_u16_plane_into,
-    correlate_wide_into, ConvolutionError,
+    convolve_f32_plane_into, convolve_integer_plane_into, convolve_into, convolve_plane_into,
+    convolve_u16_plane_into, correlate_wide_into, ConvolutionError, ConvolutionSample,
 };
 pub use gaussian::{Gaussian, GaussianMode, GaussianPass};
 pub use region::{Boundary, Halo, ImageError, Region, Shape};
 pub use threshold::{threshold_into, Comparison, LengthMismatch};
-pub use view::{ImageView, ImageViewMut};
+pub use view::{View, ViewMut};
 pub use window::{extrema_output_into, maximum_into, minimum_into, threshold_window_into, Window};
 
 fn filled<T: Clone>(n: usize, value: T) -> region::Result<Vec<T>> {

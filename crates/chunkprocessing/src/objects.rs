@@ -1,5 +1,5 @@
 //! Connected objects and Euclidean distance transforms.
-use crate::{filled, region::Result, ImageError, ImageViewMut, Region, Shape, Window};
+use crate::{filled, region::Result, ImageError, Region, Shape, ViewMut, Window};
 
 /// Return the parent entry count for a whole volume, including background.
 pub fn label_workspace_len(shape: Shape<3>) -> Result<usize> {
@@ -380,7 +380,7 @@ impl DistanceWorkspace {
         })
     }
     /// Compute signed distances to the opposite class in a full-XY slab using the reserved scratch.
-    pub fn signed_into(&mut self, src: Window<u8, 3>, dst: ImageViewMut<f32, 3>) -> Result<()> {
+    pub fn signed_into(&mut self, src: Window<u8, 3>, dst: ViewMut<f32, 3>) -> Result<()> {
         let output = dst.region();
         if src.shape() != self.domain || output.shape().extents()[0] > self.limit as u64 {
             return Err(ImageError::Layout);

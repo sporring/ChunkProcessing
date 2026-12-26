@@ -31,6 +31,18 @@ check (dst[1..ramp.Length] = bytes "inverted_0_6_to_3_0" && dst[0]=99uy && dst[r
 rejects(fun () -> Native.StretchInto(ReadOnlySpan ramp,0.,6.,3.,0.,ramp.AsSpan()))
 rejects(fun () -> Native.StretchInto(ReadOnlySpan ramp,1.,1.,3.,0.,dst.AsSpan(1,ramp.Length)))
 check (ramp = bytes "ramp")
+let levels = values<uint32> "stretch_u32"
+let identity = Array.zeroCreate<uint32> levels.Length
+Native.StretchInto(ReadOnlySpan levels,0.,float UInt32.MaxValue,0.,float UInt32.MaxValue,identity.AsSpan())
+check (identity = levels)
+let low = values<int> "stretch_i32"
+let reversed = Array.zeroCreate<int> low.Length
+Native.StretchInto(ReadOnlySpan low,float low[0],float low[2],1.,-1.,reversed.AsSpan())
+check (reversed = [|1;0;-1|])
+let close = values<double> "stretch_f64"
+let fraction = Array.zeroCreate<double> close.Length
+Native.StretchInto(ReadOnlySpan close,close[0],close[2],0.,1.,fraction.AsSpan())
+check (fraction = [|0.;0.5;1.|])
 let signed = Array.zeroCreate<int> 5
 Native.CastInto(ReadOnlySpan [|Double.NaN;-2.5;1.5;16777217.;Double.PositiveInfinity|],signed.AsSpan())
 check (signed=[|0;-2;2;16777217;Int32.MaxValue|])

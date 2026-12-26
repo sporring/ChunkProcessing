@@ -157,7 +157,8 @@ int32_t cp_v1_convolve(uint64_t depth, uint64_t height, uint64_t width, uint64_t
                        uint64_t kz, uint64_t ky, uint64_t kx,
                        const float *weights, uint64_t weight_count,
                        float *dst, uint64_t dst_len);
-/* Same geometry. Float32 accumulation and nearest-even saturation. */
+/* Integer planes use Float32 taps and nearest-even saturation.
+   Accumulate in Float64 for Int32 and Float32 for smaller types. */
 int32_t cp_v1_convolve_u16(uint64_t depth, uint64_t height, uint64_t width, uint64_t z,
                        const cp_plane_u16 *planes, uint64_t count,
                        uint64_t kz, uint64_t ky, uint64_t kx,
@@ -1052,8 +1053,8 @@ int32_t cp_v1_maximum_slabs_u16(uint64_t depth, uint64_t height, uint64_t width,
    with count floats fills active taps. Identity has no taps. */
 int32_t cp_v1_plan_gaussian_axis(double sigma, uint8_t has_window, uint32_t window_size,
                                  float *taps, uint64_t len, uint64_t info[3]);
-/* Axis contract in spec/operations/axis-pass.md. This arithmetic is
-   distinct from fixed-plane convolution. pair = {first Z, plane count}. */
+/* Axis contract in spec/operations/axis-pass.md. Use the same arithmetic as
+   fixed-plane convolution. pair = {first Z, plane count}. */
 enum { CP_AXIS_X = 0, CP_AXIS_Y = 1, CP_AXIS_Z = 2 };
 #define CP_MAX_AXIS_TAPS (INT64_MAX / 4)
 int32_t cp_v1_axis_range(uint64_t depth, uint64_t z, int32_t axis, uint64_t count, uint64_t pair[2]);

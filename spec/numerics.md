@@ -27,11 +27,21 @@ This is the ChunkProcessing contract for Windows, Linux and macOS. Target verifi
 
 ## Fixed and axis plane calls
 
-Apply finite binary32 coefficients as supplied, X fastest, in Z then Y then X order. Omit taps beyond physical edges without renormalization. Start each output at +0. Convert each source sample directly to binary32 before multiplication. A one-tap identity maps Int32 16777217 to 16777216. Keep the running sum in binary32.
+Follow the [convolution type table](operations/convolution-3d.md#rust-calls)
+for windows, fixed planes and axis passes. Start at +0, use finite coefficients
+in ZYX order with X fastest, and omit exterior taps without renormalization.
+Use one correctly rounded fused multiply-add per term. Keep the assigned
+precision across all terms, edges and partitions. Each single-axis fixed kernel
+must match its axis call bit for bit. Agreement across different types requires
+the same accumulator precision and representable results.
 
-**All six plane types** use one correctly rounded Float32 fused multiply-add per contributing tap, in supplied order. This applies to every axis, kernel length, physical edge and chunk layout. Never round the product separately, widen the accumulator or reassociate terms. A single-axis fixed kernel and the corresponding axis call must produce identical output, including Float32 bits. Nonnegative inputs representable in several integer types must yield the same result wherever the output fits all of those types.
-
-The same rule applies to Rust Float32 window convolution, dense Float32 correlation, finite differences and zero-exterior Gaussian and box passes. Preserve each typed intermediate between passes. Reflected Gaussian and wide correlation use the binary64 rule below. These choices do not change Int32 input precision.
+Int32 and UInt32 convert directly to Float64 with exactly widened Float32 taps.
+Version 0.1.0 rounded Int32 16777217 to 16777216 even with an identity kernel.
+The new result is 16777217. With unit weights the sum of [16777217, 1,
+−16777216] is now 2. Twice the largest finite Float32 weight fits in Float64,
+so opposite such terms now cancel exactly. Float32 correlation, finite
+differences and the Float32 Gaussian and box passes retain binary32 arithmetic.
+Reflected Gaussian and wide correlation use the binary64 rule below.
 
 **Intentional change from StackProcessing on M1.** Some C++ Float32 paths rounded products separately, including fixed kernels and groups of four taps in X or width-one Y. The original sixth-order [axis witnesses](operations/convolution-3d.md#stackprocessing-axis-compatibility-limit) distinguish the results. Always use fused arithmetic, even on targets without hardware acceleration.
 
@@ -47,7 +57,7 @@ For locality, accumulate adjacent X outputs together even when the kernel runs a
 
 ## Interfaces and resource bounds
 
-Rust accepts full borrowed XY planes as slices of plane owners implementing AsRef<[T]>. The functions take shape [D,H,W], z, ordered planes, then kernel shape [kz,ky,kx] and weights for fixed calls or Axis and taps for axis calls, then a disjoint mutable typed destination slice. All dimensions use usize. All return Result<(), ConvolutionError>. Use convolve_integer_plane_into for u8, i8, u16, i16 or i32, convolve_f32_plane_into for Float32 and convolve_axis_plane_into for all six. Keep convolve_u16_plane_into. For example, convolve_integer_plane_into([1,1,1], 0, &[&[5u8]], [1;3], &[0.1], &mut out) writes 0. UInt32 and Float64 have no corresponding StackProcessing plane request and would lose input precision. Use the existing dense interfaces when their arithmetic is intended.
+Rust accepts full borrowed XY planes in a [PlaneWindow](windows.md#full-xy-plane-windows). The functions take the window, global output z, then kernel shape [kz,ky,kx] and weights for fixed calls or Axis and taps for axis calls, then a disjoint mutable typed destination slice. All dimensions use usize. All return Result<(), ConvolutionError>. Use `convolve_plane_into` or `convolve_axis_plane_into` for all eight Rust types. The existing typed Rust wrappers delegate to the same kernels. For example, `convolve_plane_into(PlaneWindow::new([1; 3], 0, &[&[5u8]])?, 0, [1; 3], &[0.1], &mut out)` writes 0.
 
 The [private C header](../crates/chunkprocessing-ffi/include/chunkprocessing.h) uses cp_v1_convolve_{u8,i8,u16,i16,i32} and cp_v1_convolve for fixed Float32, and cp_v1_convolve_axis_{u8,i8,u16,i16,i32,f32}. Same typed input and output. The .NET methods have concrete overloads for byte, sbyte, ushort, short, int and float. Median planes support byte, ushort, int, float, long and ulong.
 
@@ -65,4 +75,4 @@ void Native.MedianPlaneInto(Shape3 shape, ulong z, ReadOnlySpan<Plane> src, uint
 
 All positive odd extents that fit the actual buffers and checked index arithmetic are eligible. The [axis query](operations/axis-pass.md) also gives the fixed support with Axis.Z and tapCount = kz. Pass only real planes in ascending Z over [max(0,z−r), min(D,z+r+1)), with r = kz/2 for fixed or half the Z tap count for a Z pass. X and Y always take one plane. Use [MedianRequirementsFor](operations/median.md) for median support and typed selection scratch. Dense median also accepts feasible UInt32 radii. Shape-aware queries ignore singleton axes even if the conservative cube would overflow. Require positive extents and exact active lengths.
 
-On 64-bit .NET request PlaneWorkspaceBytes(planes.Length). Up to 64 actual inputs use the stack. For larger windows supply at least 32 bytes per actual plane aligned to 8, exclusive of inputs, weights, output and typed scratch. The adapter clears the active table on return including partial pin failures. Reserve independent workspace per worker. For example, 65 Z planes require 2080 bytes, a 65-tap X pass requires none. The native side borrows the validated table directly. Keep the bounded 128 Float32 partial sums for integer and axis convolution, and the [minimum or preferred median scratch](operations/median.md#preferred-integer-workspace). No image conversion, heap allocation, copied halo or worker pool. Reject incomplete windows, aliases, invalid dimensions, insufficient capacity or overflow before pixel writes. Managed spans and byte rentals must fit their respective Int32 lengths. Unused rental capacity outside the active span remains untouched. Host lifetime and budgeting follow the [binding contract](bindings.md).
+On 64-bit .NET request PlaneWorkspaceBytes(planes.Length). Up to 64 actual inputs use the stack. For larger windows supply at least 32 bytes per actual plane aligned to 8, exclusive of inputs, weights, output and typed scratch. The adapter clears the active table on return including partial pin failures. Reserve independent workspace per worker. For example, 65 Z planes require 2080 bytes, a 65-tap X pass requires none. The native side borrows the validated table directly. Keep the bounded 128 Float32 or 64 Float64 partial sums for integer and axis convolution, and the [minimum or preferred median scratch](operations/median.md#preferred-integer-workspace). No image conversion, heap allocation, copied halo or worker pool. Reject incomplete windows, aliases, invalid dimensions, insufficient capacity or overflow before pixel writes. Managed spans and byte rentals must fit their respective Int32 lengths. Unused rental capacity outside the active span remains untouched. Host lifetime and budgeting follow the [binding contract](bindings.md).

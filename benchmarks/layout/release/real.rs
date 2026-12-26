@@ -1,6 +1,6 @@
 //! D3. The diagnostic uses an independently gathered and fully sorted box.
 //! Mirror pivot order and face rotation to count how selection is resolved.
-use chunkprocessing::{filters::median_into, ImageView, ImageViewMut, Shape, Window};
+use chunkprocessing::{filters::median_into, Shape, View, ViewMut, Window};
 use std::fs::File;
 use std::io::{BufReader, BufWriter, Read, Write};
 use std::time::Instant;
@@ -129,12 +129,7 @@ fn main() {
     let views: Vec<_> = planes
         .iter()
         .enumerate()
-        .map(|(i, p)| {
-            ImageView::new(p, one)
-                .unwrap()
-                .at([i as u64, 0, 0])
-                .unwrap()
-        })
+        .map(|(i, p)| View::new(p, one).unwrap().at([i as u64, 0, 0]).unwrap())
         .collect();
     let mut dst = vec![0f32; N * A];
     let mut scratch = [0f32; 125];
@@ -147,10 +142,7 @@ fn main() {
                 median_into(
                     src,
                     2,
-                    ImageViewMut::new(p, one)
-                        .unwrap()
-                        .at([z as u64, 0, 0])
-                        .unwrap(),
+                    ViewMut::new(p, one).unwrap().at([z as u64, 0, 0]).unwrap(),
                     &mut scratch,
                 )
                 .unwrap();
@@ -162,13 +154,7 @@ fn main() {
                 Window::slabs(shape, 0, &views)
             }
             .unwrap();
-            median_into(
-                src,
-                2,
-                ImageViewMut::new(&mut dst, dims).unwrap(),
-                &mut scratch,
-            )
-            .unwrap();
+            median_into(src, 2, ViewMut::new(&mut dst, dims).unwrap(), &mut scratch).unwrap();
         }
         let ns = start.elapsed().as_nanos();
         let mut digest = 0u64;

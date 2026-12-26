@@ -1,5 +1,5 @@
 use super::*;
-use crate::{Gaussian, GaussianMode, ImageViewMut, Shape, Window};
+use crate::{Gaussian, GaussianMode, Shape, ViewMut, Window};
 
 /// Dense ZYX smoothing. Keep the existing reflected implementation and tap planning.
 pub fn gaussian_into<T: Scalar>(
@@ -103,11 +103,7 @@ fn gaussian_passes<T: Scalar>(
     }
     let dims = shape.map(|v| v as u64);
     if mode == Mode::Reflect && derivative.is_none() {
-        return plan.apply_into(
-            Window::whole(src, dims)?,
-            ImageViewMut::new(dst, dims)?,
-            work,
-        );
+        return plan.apply_into(Window::whole(src, dims)?, ViewMut::new(dst, dims)?, work);
     }
     let work = work
         .get_mut(..plan.workspace_len(Shape::new(dims)?)?)

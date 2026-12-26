@@ -4,7 +4,7 @@ use chunkprocessing::{
     convolve_into, correlate_wide_into,
     filters::median_output_into,
     geometry::{resize_into, Interpolation},
-    minimum_into, Boundary, Gaussian, GaussianMode, ImageView,
+    minimum_into, Boundary, Gaussian, GaussianMode, View,
 };
 
 type Span<T> = (*mut T, u64);
@@ -24,11 +24,7 @@ unsafe fn volumes<T: Copy, U>(
     output: [u64; 3],
     (dst, dst_len): Span<U>,
     (work, work_len): Span<T>,
-    apply: impl FnOnce(
-        Window<T, 3>,
-        ImageViewMut<U, 3>,
-        &mut [T],
-    ) -> Result<(), chunkprocessing::ImageError>,
+    apply: impl FnOnce(Window<T, 3>, ViewMut<U, 3>, &mut [T]) -> Result<(), chunkprocessing::ImageError>,
 ) -> Result<(), i32> {
     // SAFETY: same ownership contract, with checked slice borrows below.
     unsafe {
@@ -41,7 +37,7 @@ unsafe fn volumes<T: Copy, U>(
             |input, out, scratch| {
                 apply(
                     Window::whole(input, dims)?,
-                    ImageViewMut::new(out, output)?,
+                    ViewMut::new(out, output)?,
                     scratch,
                 )
             },
@@ -206,7 +202,7 @@ macro_rules! correlate {
                 }
                 // SAFETY: read checks weights against the entire writable range.
                 let taps = unsafe { read(weights, size(count)?, &range(dst, size(m)?)?)? };
-                let kernel = ImageView::new(taps, k).map_err(|_| INVALID)?;
+                let kernel = View::new(taps, k).map_err(|_| INVALID)?;
                 // SAFETY: remaining ranges validated in volumes.
                 unsafe {
                     volumes(

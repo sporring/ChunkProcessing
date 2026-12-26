@@ -18,27 +18,24 @@ fn no_heap_in_constructor_or_kernel_loops() {
     let before = count();
     for r in 1..=3 {
         filters::median_plane_into(
-            Shape::new([3, 2, 4]).unwrap(),
+            PlaneWindow::new([3, 2, 4], 0, &[&[1.25f32; 8][..]; 3]).unwrap(),
             1,
-            &[&[1.25f32; 8][..]; 3],
             r,
             &mut filtered[..8],
             &mut [0.; 343],
         )
         .unwrap();
         filters::median_plane_into(
-            Shape::new([3, 2, 4]).unwrap(),
+            PlaneWindow::new([3, 2, 4], 0, &[&input[..8]; 3]).unwrap(),
             1,
-            &[&input[..8]; 3],
             r,
             &mut dst[..8],
             &mut word_histogram,
         )
         .unwrap();
         filters::median_plane_into(
-            Shape::new([3, 2, 4]).unwrap(),
+            PlaneWindow::new([3, 2, 4], 0, &[&[7u8; 8][..]; 3]).unwrap(),
             1,
-            &[&[7u8; 8][..]; 3],
             r,
             &mut byte_out,
             &mut byte_histogram,
@@ -47,22 +44,22 @@ fn no_heap_in_constructor_or_kernel_loops() {
     }
     let s = [3, 2, 4];
     let parts = std::array::from_fn::<_, 3, _>(|i| {
-        ImageView::new(&input[i * 8..], [1, 2, 4])
+        View::new(&input[i * 8..], [1, 2, 4])
             .unwrap()
             .at([i as u64, 0, 0])
             .unwrap()
     });
     let slabs = Window::slabs(Shape::new(s).unwrap(), 0, &parts).unwrap();
-    maximum_into(slabs, [true; 3], ImageViewMut::new(&mut dst, s).unwrap()).unwrap();
-    minimum_into(slabs, [true; 3], ImageViewMut::new(&mut dst, s).unwrap()).unwrap();
+    maximum_into(slabs, [true; 3], ViewMut::new(&mut dst, s).unwrap()).unwrap();
+    minimum_into(slabs, [true; 3], ViewMut::new(&mut dst, s).unwrap()).unwrap();
     threshold_window_into(
         slabs,
         2,
         Comparison::GreaterOrEqual,
-        ImageViewMut::new(&mut mask, s).unwrap(),
+        ViewMut::new(&mut mask, s).unwrap(),
     )
     .unwrap();
-    geometry::crop_into(slabs, [0; 3], ImageViewMut::new(&mut dst, s).unwrap()).unwrap();
+    geometry::crop_into(slabs, [0; 3], ViewMut::new(&mut dst, s).unwrap()).unwrap();
     for mode in [
         geometry::Interpolation::Nearest,
         geometry::Interpolation::Linear,
@@ -71,34 +68,33 @@ fn no_heap_in_constructor_or_kernel_loops() {
             slabs,
             Shape::new([4, 3, 5]).unwrap(),
             mode,
-            ImageViewMut::new(&mut dst, s).unwrap(),
+            ViewMut::new(&mut dst, s).unwrap(),
         )
         .unwrap();
     }
-    plan.apply_u16(slabs, ImageViewMut::new(&mut dst, s).unwrap(), &mut work)
+    plan.apply_u16(slabs, ViewMut::new(&mut dst, s).unwrap(), &mut work)
         .unwrap();
     geometry::affine_into(
         Window::whole(&[1f32; 24], s).unwrap(),
         [[1., 0., 0., 0.5], [0., 1., 0., 0.25], [0., 0., 1., 0.5]],
         0.,
-        ImageViewMut::new(&mut filtered, s).unwrap(),
+        ViewMut::new(&mut filtered, s).unwrap(),
     )
     .unwrap();
     let grid = Window::grid(Shape::new(s).unwrap(), [1, 2, 4], &parts).unwrap();
-    maximum_into(grid, [true; 3], ImageViewMut::new(&mut dst, s).unwrap()).unwrap();
+    maximum_into(grid, [true; 3], ViewMut::new(&mut dst, s).unwrap()).unwrap();
     threshold_window_into(
         grid,
         2,
         Comparison::Greater,
-        ImageViewMut::new(&mut mask, s).unwrap(),
+        ViewMut::new(&mut mask, s).unwrap(),
     )
     .unwrap();
-    plan.apply_u16(grid, ImageViewMut::new(&mut dst, s).unwrap(), &mut work)
+    plan.apply_u16(grid, ViewMut::new(&mut dst, s).unwrap(), &mut work)
         .unwrap();
     convolve_u16_plane_into(
-        [3, 2, 4],
+        PlaneWindow::new([3, 2, 4], 0, &[&input[..8], &input[8..16], &input[16..]]).unwrap(),
         1,
-        &[&input[..8], &input[8..16], &input[16..]],
         [3; 3],
         &[0.25; 27],
         &mut dst[..8],
@@ -106,8 +102,8 @@ fn no_heap_in_constructor_or_kernel_loops() {
     .unwrap();
     convolve_into(
         Window::whole(&[1.; 24], s).unwrap(),
-        ImageView::new(&[1.; 27], [3; 3]).unwrap(),
-        ImageViewMut::new(&mut filtered, s).unwrap(),
+        View::new(&[1.; 27], [3; 3]).unwrap(),
+        ViewMut::new(&mut filtered, s).unwrap(),
     )
     .unwrap();
     std::hint::black_box((&dst, &mask, &filtered));
@@ -124,13 +120,24 @@ fn axis_and_reduction_passes_use_caller_storage() {
     let mut rows = [0.; 9];
     let before = count();
     for axis in [Axis::X, Axis::Y, Axis::Z] {
-        convolve_axis_plane_into([1, 1, 131], 0, &[&input], axis, &[0.25; 63], &mut dst).unwrap();
+        convolve_axis_plane_into(
+            PlaneWindow::new([1, 1, 131], 0, &[&input]).unwrap(),
+            0,
+            axis,
+            &[0.25; 63],
+            &mut dst,
+        )
+        .unwrap();
         state.update([&input, &input, &dst]).unwrap();
         accumulate_projection(&input, Projection::Square, &mut dst).unwrap();
         let mut stats = Statistics::from_samples(&input);
         let mut converted = [0u16; 131];
         intensity::saturating_cast_into(&input, &mut converted).unwrap();
         intensity::stretch_into(&input, [0., 5.], [1., 2.], &mut dst).unwrap();
+        intensity::stretch_into(&input, [0., 5.], [1., 2.], &mut converted).unwrap();
+        let mut wide = [0u32; 131];
+        intensity::stretch_into(&converted, [0., 5.], [1., 2.], &mut wide).unwrap();
+        std::hint::black_box(&wide);
         accumulate_binned_into(&converted, &[0., 2.], &mut counts[..2]).unwrap();
         std::hint::black_box(Statistics::of(&converted));
         stats.merge(Statistics::from_samples(&dst)).unwrap();
@@ -168,37 +175,42 @@ fn planned_operations_do_not_allocate_in_the_kernel() {
     for _ in 0..3 {
         for (op, line) in binary_plan(BinaryFilter::Close, 5).unwrap() {
             let planes = [&mask[..8]; 3];
-            let n = line.input_range(3, 1).unwrap().len();
-            line.apply_into(op, [3, 2, 4], 1, &planes[..n], &mut image[..8])
-                .unwrap();
+            let src = PlaneWindow::new([3, 2, 4], 0, &planes).unwrap();
+            line.apply_into(op, src, 1, &mut image[..8]).unwrap();
         }
         let u = Window::whole(&mask, s).unwrap();
         map_rgb_into(&mask, &[0; 768], &mut image).unwrap();
         magnitude_into([&a; 3], &mut dst).unwrap();
         squared_magnitude_into([&a; 3], &mut dst).unwrap();
-        outer_product3_into([&a; 3], components.each_mut().map(|a| &mut a[..])).unwrap();
+        outer_product3_into(
+            [&a; 3],
+            SymmetricTensor3::from_upper_triangle(components.each_mut().map(|a| &mut a[..])),
+        )
+        .unwrap();
+        let t = SymmetricTensor3::from_upper_triangle(components.each_ref().map(|p| &p[..]));
+        keypoints::tensor_response3_into(t, keypoints::TensorResponse::Forstner, &mut dst).unwrap();
+        std::hint::black_box(&dst);
+        keypoints::hessian_response3_into(t, keypoints::HessianResponse::Blob, 1., &mut dst)
+            .unwrap();
+        std::hint::black_box(&dst);
         std::hint::black_box(&components);
         let [x, y, z, ..] = &mut components;
         project_into([&a; 3], [[1., 2., 3.]; 3], [x, y, z]).unwrap();
         intensity::logic_into(&mask, &mask, intensity::Logic::Difference, &mut image).unwrap();
         intensity::not_into(&mask, &mut image).unwrap();
         std::hint::black_box((&dst, &image, &components));
-        sobel_into(src, ImageViewMut::new(&mut dst, s).unwrap()).unwrap();
-        median_into(
-            src,
-            1,
-            ImageViewMut::new(&mut dst, s).unwrap(),
-            &mut [0.; 27],
-        )
-        .unwrap();
-        plan.apply_f32(src, ImageViewMut::new(&mut dst, s).unwrap(), &mut work)
+        sobel_into(src, ViewMut::new(&mut dst, s).unwrap()).unwrap();
+        median_into(src, 1, ViewMut::new(&mut dst, s).unwrap(), &mut [0.; 27]).unwrap();
+        plan.apply_f32(src, ViewMut::new(&mut dst, s).unwrap(), &mut work)
             .unwrap();
         tensor
             .apply_into(
                 src,
-                components
-                    .each_mut()
-                    .map(|slice| ImageViewMut::new(slice, s).unwrap()),
+                SymmetricTensor3::from_upper_triangle(
+                    components
+                        .each_mut()
+                        .map(|slice| ViewMut::new(slice, s).unwrap()),
+                ),
                 &mut work,
             )
             .unwrap();
@@ -207,7 +219,7 @@ fn planned_operations_do_not_allocate_in_the_kernel() {
             .unwrap();
         connected_components_into(u, &mut labels, &mut [0; 13]).unwrap();
         distance
-            .signed_into(u, ImageViewMut::new(&mut dst, s).unwrap())
+            .signed_into(u, ViewMut::new(&mut dst, s).unwrap())
             .unwrap();
         fft.forward_into(&a, &mut spectrum).unwrap();
         fft.inverse_into(&mut spectrum, &mut dst).unwrap();
@@ -224,7 +236,7 @@ fn zero_sigma_needs_no_heap_even_during_planning() {
         let mut dst = [0; 3];
         plan.apply_u16(
             Window::whole(&[4, 5, 6], [1, 1, 3]).unwrap(),
-            ImageViewMut::new(&mut dst, [1, 1, 3]).unwrap(),
+            ViewMut::new(&mut dst, [1, 1, 3]).unwrap(),
             &mut [],
         )
         .unwrap();
@@ -246,7 +258,7 @@ fn reflected_passes_cross_uneven_x_seams_without_allocating() {
     let mut views = Vec::new();
     for (x, width) in [(0, 3), (3, 66), (69, 68)] {
         views.push(
-            ImageView::strided(&data[x..], [3, 5, width], [685, 137, 1])
+            View::strided(&data[x..], [3, 5, width], [685, 137, 1])
                 .unwrap()
                 .at([0, 0, x as u64])
                 .unwrap(),
@@ -260,7 +272,7 @@ fn reflected_passes_cross_uneven_x_seams_without_allocating() {
         let mut work = vec![0; plan.workspace_len(shape).unwrap()];
         let before = count();
         for (src, dst) in [(dense, &mut expected), (split, &mut out)] {
-            plan.apply_u16(src, ImageViewMut::new(dst, dims).unwrap(), &mut work)
+            plan.apply_u16(src, ViewMut::new(dst, dims).unwrap(), &mut work)
                 .unwrap();
         }
         assert_eq!(count(), before);
@@ -277,20 +289,20 @@ fn typed_volume_loops_do_not_allocate() {
     let s = [3, 2, 4];
     let before = count();
     let src = Window::whole(&input, s).unwrap();
-    plan.apply_into(src, ImageViewMut::new(&mut out, s).unwrap(), &mut work)
+    plan.apply_into(src, ViewMut::new(&mut out, s).unwrap(), &mut work)
         .unwrap();
     correlate_wide_into(
         src,
-        ImageView::new(&[0.25f64; 27], [3; 3]).unwrap(),
-        ImageViewMut::new(&mut out, s).unwrap(),
+        View::new(&[0.25f64; 27], [3; 3]).unwrap(),
+        ViewMut::new(&mut out, s).unwrap(),
     )
     .unwrap();
-    filters::median_into(src, 1, ImageViewMut::new(&mut out, s).unwrap(), &mut work).unwrap();
+    filters::median_into(src, 1, ViewMut::new(&mut out, s).unwrap(), &mut work).unwrap();
     geometry::resize_into(
         src,
         Shape::new(s).unwrap(),
         geometry::Interpolation::Linear,
-        ImageViewMut::new(&mut out, s).unwrap(),
+        ViewMut::new(&mut out, s).unwrap(),
     )
     .unwrap();
     assert_eq!(count(), before);
@@ -316,7 +328,12 @@ fn plane_primitives_reuse_all_pixel_storage() {
         &mut dst[0],
     )
     .unwrap();
-    filters::hessian_plane_into([3, 2, 4], 1, &planes, dst.each_mut().map(|d| &mut d[..])).unwrap();
+    filters::hessian_plane_into(
+        PlaneWindow::new([3, 2, 4], 0, &planes).unwrap(),
+        1,
+        SymmetricTensor3::from_upper_triangle(dst.each_mut().map(|d| &mut d[..])),
+    )
+    .unwrap();
     objects::signed_distance_slab_into(
         Shape::new([3, 2, 4]).unwrap(),
         2,
@@ -338,24 +355,23 @@ fn large_plane_windows_use_only_caller_storage() {
     let planes: Vec<_> = (0..65).map(|z| vec![z + 1i32; 6]).collect();
     let mut scratch = vec![99; 65usize.pow(3) + 1];
     let mut out = [77; 6];
-    let shape = Shape::new([65, 2, 3]).unwrap();
     let before = count();
+    let src = PlaneWindow::from_owners([65, 2, 3], 0, &planes).unwrap();
     assert_eq!(
-        filters::median_plane_into(shape, 32, &planes, 32, &mut out, &mut scratch[..274624]),
+        filters::median_plane_into(src, 32, 32, &mut out, &mut scratch[..274624]),
         Err(ImageError::Workspace)
     );
     assert_eq!(out, [77; 6]);
     assert!(scratch.iter().all(|&x| x == 99));
-    filters::median_plane_into(shape, 32, &planes, 32, &mut out, &mut scratch).unwrap();
+    filters::median_plane_into(src, 32, 32, &mut out, &mut scratch).unwrap();
     assert_eq!(out, [0; 6]);
     assert_eq!(scratch[274625], 99);
     for z in [0, 32, 64] {
         let needed = axis_input_range(65, z, Axis::Z, 65).unwrap();
         let sum = needed.clone().map(|k| k as i32 + 1).sum::<i32>();
         convolve_axis_plane_into(
-            [65, 2, 3],
+            PlaneWindow::from_owners([65, 2, 3], needed.start, &planes[needed.clone()]).unwrap(),
             z,
-            &planes[needed.clone()],
             Axis::Z,
             &[1.; 65],
             &mut out,
@@ -363,15 +379,7 @@ fn large_plane_windows_use_only_caller_storage() {
         .unwrap();
         assert_eq!(out, [sum; 6]);
         out.fill(-1);
-        convolve_integer_plane_into(
-            [65, 2, 3],
-            z,
-            &planes[needed],
-            [65, 1, 1],
-            &[1.; 65],
-            &mut out,
-        )
-        .unwrap();
+        convolve_integer_plane_into(src, z, [65, 1, 1], &[1.; 65], &mut out).unwrap();
         assert_eq!(out, [sum; 6]);
     }
     assert_eq!(count(), before);
@@ -444,7 +452,7 @@ fn batched_matrix_and_prepared_replay_allocations() {
         [1., 1., 0.],
         [-1., 1., 0.],
     ];
-    let a = src.each_ref().map(|x| &x[..]);
+    let a = SymmetricTensor3::from_upper_triangle(src.each_ref().map(|x| &x[..]));
     let mut out = [[0f32; 3]; 12];
     let mut part = [[0f32; 3]; 3];
     let mut prefix = [0; 257];
@@ -463,7 +471,11 @@ fn batched_matrix_and_prepared_replay_allocations() {
     assert_eq!(count(), before);
     assert!(symmetric_eigenvector3_into(a, 3, part.each_mut().map(|x| &mut x[..])).is_err());
     assert!(symmetric_eigenvalues3_into(a, part.each_mut().map(|x| &mut x[..2])).is_err());
-    assert!(symmetric_eigensystem3_into([&[]; 6], std::array::from_fn(|_| &mut [][..])).is_ok());
+    assert!(symmetric_eigensystem3_into(
+        SymmetricTensor3::from_upper_triangle([&[]; 6]),
+        std::array::from_fn(|_| &mut [][..])
+    )
+    .is_ok());
 }
 
 #[test]
@@ -480,19 +492,8 @@ fn integer64_uses_only_borrowed_storage() {
     let mut distances = [0.; 8];
     let before = count();
     let window = Window::whole(&src, dims).unwrap();
-    maximum_into(
-        window,
-        [true; 3],
-        ImageViewMut::new(&mut dst, dims).unwrap(),
-    )
-    .unwrap();
-    filters::median_into(
-        window,
-        1,
-        ImageViewMut::new(&mut dst, dims).unwrap(),
-        &mut votes,
-    )
-    .unwrap();
+    maximum_into(window, [true; 3], ViewMut::new(&mut dst, dims).unwrap()).unwrap();
+    filters::median_into(window, 1, ViewMut::new(&mut dst, dims).unwrap(), &mut votes).unwrap();
     objects::label_into(window, 1, &mut labels, &mut [0; 5]).unwrap();
     objects::edt_into(shape, &src, &mut distances, &mut [[0.; 3]; 2]).unwrap();
     let x = [f64::from_bits(1), 0.5, 0.3];
@@ -576,4 +577,46 @@ fn integer_derivative_and_channel_sampling_need_no_heap() {
     .unwrap();
     assert_eq!(samples, [0, 30]);
     assert_eq!(count(), before);
+}
+
+#[test]
+fn generic_convolution_allocates_no_pixel_storage() {
+    let before = count();
+    macro_rules! check {
+        ($t:ty,$k:ty) => {{
+            let src = std::hint::black_box([3 as $t; 131]);
+            let mut dst = [0 as $t; 131];
+            let taps = [1 as $k; 3];
+            convolve_into(
+                Window::whole(&src, [1, 1, 131]).unwrap(),
+                View::new(&taps, [1, 1, 3]).unwrap(),
+                ViewMut::new(&mut dst, [1, 1, 131]).unwrap(),
+            )
+            .unwrap();
+            std::hint::black_box(&dst);
+            convolve_plane_into(
+                PlaneWindow::new([1, 1, 131], 0, &[&src]).unwrap(),
+                0,
+                [1, 1, 3],
+                &taps,
+                &mut dst,
+            )
+            .unwrap();
+            std::hint::black_box(&dst);
+            convolve_axis_plane_into(
+                PlaneWindow::new([1, 1, 131], 0, &[&src]).unwrap(),
+                0,
+                Axis::X,
+                &taps,
+                &mut dst,
+            )
+            .unwrap();
+            std::hint::black_box(&dst);
+        }};
+    }
+    check!(u16, f32);
+    check!(u32, f32);
+    check!(i32, f32);
+    check!(f64, f64);
+    assert_eq!(before, count());
 }

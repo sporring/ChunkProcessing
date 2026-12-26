@@ -1,3 +1,4 @@
+use chunkprocessing::PlaneWindow;
 use chunkprocessing::{
     axis_input_range, convolve_axis_plane_into,
     Axis::{self, *},
@@ -17,19 +18,21 @@ fn clipped_windows_and_rejections() {
     for n in [0, 2, 64, usize::MAX] {
         assert!(axis_input_range(3, 1, X, n).is_err());
     }
-    let row = [10., 20., 30.];
+    let row = [10f32, 20., 30.];
     let mut dst = [77.; 3];
+    let table = [&row[..]];
+    let src = PlaneWindow::new([3, 1, 3], 1, &table).unwrap();
     for taps in [&[][..], &[1.; 2], &[f32::NAN], &[1.; 66]] {
-        assert!(convolve_axis_plane_into([3, 1, 3], 1, &[&row], X, taps, &mut dst).is_err());
+        assert!(convolve_axis_plane_into(src, 1, X, taps, &mut dst).is_err());
     }
     assert_eq!(
-        convolve_axis_plane_into([3, 1, 3], 1, &[&row], Z, &[1.; 3], &mut dst),
+        convolve_axis_plane_into(src, 1, Z, &[1.; 3], &mut dst),
         Err(ConvolutionError::Window)
     );
     assert_eq!(dst, [77.; 3]);
-    convolve_axis_plane_into([3, 1, 3], 1, &[&row], X, &[1.; 65], &mut dst).unwrap();
+    convolve_axis_plane_into(src, 1, X, &[1.; 65], &mut dst).unwrap();
     assert_eq!(dst, [60.; 3]);
-    convolve_axis_plane_into([3, 1, 3], 1, &[&row], X, &[1., 2., 3.], &mut dst).unwrap();
+    convolve_axis_plane_into(src, 1, X, &[1., 2., 3.], &mut dst).unwrap();
     assert_eq!(dst, [80., 140., 80.]);
 }
 #[test]
@@ -38,7 +41,14 @@ fn z_support_crosses_independent_input_and_output_partitions() {
     let taps = [1., 2., 3., 4., 5.];
     let apply = |planes: &[&[u16]], z, dst: &mut [u16]| {
         let support = axis_input_range(7, z, Z, taps.len()).unwrap();
-        convolve_axis_plane_into([7, 2, 3], z, &planes[support], Z, &taps, dst).unwrap();
+        convolve_axis_plane_into(
+            PlaneWindow::new([7, 2, 3], support.start, &planes[support]).unwrap(),
+            z,
+            Z,
+            &taps,
+            dst,
+        )
+        .unwrap();
     };
     let contiguous: Vec<_> = data.chunks(6).collect();
     let mut expected = [0; 42];
@@ -87,15 +97,36 @@ fn fused_integer_axis_rounding() {
         ),
     ] {
         let mut out = [0; 7];
-        convolve_axis_plane_into([1, 7 / w, w], 0, &[&row], axis, &taps, &mut out).unwrap();
+        convolve_axis_plane_into(
+            PlaneWindow::new([1, 7 / w, w], 0, &[&row]).unwrap(),
+            0,
+            axis,
+            &taps,
+            &mut out,
+        )
+        .unwrap();
         assert_eq!(out[3], expected);
     }
     let a = [0u16, 1, 3, 5, 65535];
     let mut out = [0; 5];
-    convolve_axis_plane_into([1, 1, 5], 0, &[&a], X, &[0.5], &mut out).unwrap();
+    convolve_axis_plane_into(
+        PlaneWindow::new([1, 1, 5], 0, &[&a]).unwrap(),
+        0,
+        X,
+        &[0.5],
+        &mut out,
+    )
+    .unwrap();
     assert_eq!(out, [0, 0, 2, 2, 32768]);
     for (tap, expected) in [(-1., 0), (2., 65535)] {
-        convolve_axis_plane_into([1, 1, 5], 0, &[&a], Z, &[tap], &mut out).unwrap();
+        convolve_axis_plane_into(
+            PlaneWindow::new([1, 1, 5], 0, &[&a]).unwrap(),
+            0,
+            Z,
+            &[tap],
+            &mut out,
+        )
+        .unwrap();
         assert_eq!(out[4], expected);
     }
 }
@@ -114,9 +145,8 @@ fn clipped_axis_profile_and_block_tails() {
                     let mut out = vec![77.; h * w + 2];
                     let range = axis_input_range(d, z, axis, n).unwrap();
                     convolve_axis_plane_into(
-                        [d, h, w],
+                        PlaneWindow::new([d, h, w], range.start, &all[range]).unwrap(),
                         z,
-                        &all[range],
                         axis,
                         &taps,
                         &mut out[1..=h * w],

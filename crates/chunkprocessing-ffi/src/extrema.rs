@@ -70,7 +70,7 @@ unsafe fn apply<T: OrderedSample, const MIN: bool, const SLABS: bool>(
         let d = thickness(p.len)?;
         // SAFETY: caller keeps each owner live. Check against the whole output.
         let data = unsafe { read(p.data, size(p.len)?, &output)? };
-        ImageView::new(data, [d, height, width])
+        View::new(data, [d, height, width])
             .and_then(|v| v.at([p.z, 0, 0]))
             .map_err(|_| INVALID)
     };
@@ -108,7 +108,7 @@ unsafe fn apply<T: OrderedSample, const MIN: bool, const SLABS: bool>(
         if start < stop {
             let window = Window::slabs(shape, 0, &views[..slots]).map_err(|_| INVALID)?;
             let offset = size((start - z) * area)?;
-            let target = ImageViewMut::new(
+            let target = ViewMut::new(
                 &mut out[offset..size((stop - z) * area)?],
                 [stop - start, height, width],
             )

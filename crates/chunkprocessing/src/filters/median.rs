@@ -1,5 +1,5 @@
 //! Odd median on the nonsingleton axes of a logical volume. Borrowed planes with caller-owned scratch.
-use crate::{region::Result, Boundary, ImageError, ImageViewMut, Shape, Window};
+use crate::{region::Result, Boundary, ImageError, PlaneWindow, Shape, ViewMut, Window};
 
 mod float;
 mod integer;
@@ -166,14 +166,14 @@ float_output!(f64, u8, i8, u16, i16, u32, i32);
 /// # Examples
 ///
 /// ```
-/// use chunkprocessing::{filters, ImageViewMut, Window};
+/// use chunkprocessing::{filters, ViewMut, Window};
 ///
 /// let src: Vec<u16> = (0..125).collect();
 /// let input = Window::whole(&src, [5, 5, 5]).unwrap();
 /// let mut dst = [0u16; 125];
 /// let n = filters::median_preferred_scratch_len::<u16>(input.shape(), 2).unwrap();
 /// let mut work = vec![0u16; n];
-/// let output = ImageViewMut::new(&mut dst, [5, 5, 5]).unwrap();
+/// let output = ViewMut::new(&mut dst, [5, 5, 5]).unwrap();
 /// filters::median_into(input, 2, output, &mut work).unwrap();
 /// assert_eq!((dst[62], dst[0]), (62, 0));
 /// ```
@@ -248,7 +248,7 @@ const MAX_ROWS: usize = 11 * 11;
 pub fn median_into<T: MedianSample>(
     src: Window<T, 3>,
     radius: usize,
-    dst: ImageViewMut<T, 3>,
+    dst: ViewMut<T, 3>,
     scratch: &mut [T],
 ) -> Result<()> {
     median_with_boundary_into(src, radius, Boundary::Zero, dst, scratch)
@@ -259,7 +259,7 @@ pub fn median_with_boundary_into<T: MedianSample>(
     src: Window<T, 3>,
     radius: usize,
     boundary: Boundary,
-    dst: ImageViewMut<T, 3>,
+    dst: ViewMut<T, 3>,
     scratch: &mut [T],
 ) -> Result<()> {
     median_output_into(src, radius, boundary, dst, scratch)
@@ -271,7 +271,7 @@ pub fn median_output_into<T: MedianSample, U: MedianOutput<T>>(
     src: Window<T, 3>,
     radius: usize,
     boundary: Boundary,
-    mut dst: ImageViewMut<U, 3>,
+    mut dst: ViewMut<U, 3>,
     scratch: &mut [T],
 ) -> Result<()> {
     let n = median_scratch_len_for(src.shape(), radius)?;
@@ -326,7 +326,7 @@ fn radii(shape: Shape<3>, radius: usize) -> [u64; 3] {
         .map(|n| if n == 1 { 0 } else { radius as u64 })
 }
 
-/// Write one full XY plane with zero exterior. Supply exactly the clipped
+/// Write one full XY plane with zero exterior. Cover at least the clipped
 /// Z interval in ascending order, with `height * width` samples per plane.
 /// Use the global shape and Z coordinate even with independently allocated
 /// inputs. No state persists across output planes.
@@ -334,13 +334,14 @@ fn radii(shape: Shape<3>, radius: usize) -> [u64; 3] {
 /// Pass only the active scratch prefix. A buffer at least as large as
 /// [median_preferred_scratch_len] permits using that entire prefix.
 pub fn median_plane_into<T: MedianSample>(
-    shape: Shape<3>,
-    z: u64,
-    planes: &[impl AsRef<[T]>],
+    src: PlaneWindow<'_, T, impl AsRef<[T]>>,
+    z: usize,
     radius: usize,
     dst: &mut [T],
     scratch: &mut [T],
 ) -> Result<()> {
+    let shape = Shape::new(src.dims().map(|n| n as u64))?;
+    let z = z as u64;
     let [_, h, w] = shape.extents();
     let n = median_scratch_len_for(shape, radius)?;
     if scratch.len() < n {
@@ -351,14 +352,10 @@ pub fn median_plane_into<T: MedianSample>(
     if dst.len() != area {
         return Err(ImageError::Buffer);
     }
-    let mut out = ImageViewMut::new(dst, [1, h, w])?.at([z, 0, 0])?;
+    let mut out = ViewMut::new(dst, [1, h, w])?.at([z, 0, 0])?;
     let support = out.region().expand(crate::Halo::new(radii, radii), shape)?;
     let first = support.origin()[0];
-    if planes.len() as u64 != support.end()[0] - first
-        || planes.iter().any(|p| p.as_ref().len() != area)
-    {
-        return Err(ImageError::Window);
-    }
+    let planes = src.require(first as usize..support.end()[0] as usize)?;
     if let Some((len, apply)) = plan::<T, T>(shape, radius).filter(|(len, _)| *len <= scratch.len())
     {
         let table = taps(shape, z, radius, Boundary::Zero, |k| {
@@ -395,7 +392,7 @@ fn median_rows<'a, T: MedianSample + 'a, U: MedianOutput<T>>(
     radii: [u64; 3],
     boundary: Boundary,
     row_at: impl Fn([u64; 3]) -> &'a [T],
-    mut dst: ImageViewMut<U, 3>,
+    mut dst: ViewMut<U, 3>,
     buf: &mut [T],
 ) {
     let n = buf.len();

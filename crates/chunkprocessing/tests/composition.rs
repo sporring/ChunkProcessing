@@ -1,4 +1,4 @@
-use chunkprocessing::{binary_plan, components::*, BinaryFilter::*, BinaryOp};
+use chunkprocessing::{binary_plan, components::*, BinaryFilter::*, BinaryOp, SymmetricTensor3};
 #[test]
 fn plans() {
     for (r, n) in [(0, 0), (1, 3), (3, 7), (5, 13), (32, 13)] {
@@ -89,7 +89,11 @@ fn outer_product3_order_special_values_and_partitions() {
     let [x, y, z]: [f32; 3] = serde_json::from_value(fixture["gradient"].clone()).unwrap();
     let expected: [f32; 6] = serde_json::from_value(fixture["symmetric"].clone()).unwrap();
     let mut single = [[0.; 1]; 6];
-    outer_product3_into([&[x], &[y], &[z]], single.each_mut().map(|a| &mut a[..])).unwrap();
+    outer_product3_into(
+        [&[x], &[y], &[z]],
+        SymmetricTensor3::from_upper_triangle(single.each_mut().map(|a| &mut a[..])),
+    )
+    .unwrap();
     assert_eq!(single.map(|a| a[0]), expected);
 
     const N: usize = 131;
@@ -117,13 +121,13 @@ fn outer_product3_order_special_values_and_partitions() {
     let mut split = [[0.; N]; 6];
     outer_product3_into(
         input.each_ref().map(|a| &a[..]),
-        whole.each_mut().map(|a| &mut a[..]),
+        SymmetricTensor3::from_upper_triangle(whole.each_mut().map(|a| &mut a[..])),
     )
     .unwrap();
     for (lo, hi) in [(0, 1), (1, 64), (64, 129), (129, N)] {
         outer_product3_into(
             input.each_ref().map(|a| &a[lo..hi]),
-            split.each_mut().map(|a| &mut a[lo..hi]),
+            SymmetricTensor3::from_upper_triangle(split.each_mut().map(|a| &mut a[lo..hi])),
         )
         .unwrap();
     }
@@ -157,10 +161,14 @@ fn outer_product3_invalid_lengths_are_atomic() {
             &mut d[..len]
         });
         assert_eq!(
-            outer_product3_into(inputs, outputs),
+            outer_product3_into(inputs, SymmetricTensor3::from_upper_triangle(outputs)),
             Err(chunkprocessing::ImageError::Buffer)
         );
         assert_eq!(out, [[17.; 2]; 6]);
     }
-    assert!(outer_product3_into([&[]; 3], out.each_mut().map(|a| &mut a[..0])).is_err());
+    assert!(outer_product3_into(
+        [&[]; 3],
+        SymmetricTensor3::from_upper_triangle(out.each_mut().map(|a| &mut a[..0]))
+    )
+    .is_err());
 }

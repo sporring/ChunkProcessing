@@ -1,16 +1,15 @@
 //! Radius-one derivatives of already smoothed Float32 planes.
-use crate::{region::Result, ImageError, PlaneBoundary};
+use crate::{region::Result, ImageError, PlaneBoundary, PlaneWindow, SymmetricTensor3};
 
 macro_rules! operation {
     ($name:ident,$n:literal,$help:literal) => {
         #[doc = $help]
         pub fn $name(
-            shape: [usize; 3],
+            src: PlaneWindow<'_, f32, impl AsRef<[f32]>>,
             z: usize,
-            planes: &[&[f32]],
             dst: [&mut [f32]; $n],
         ) -> Result<()> {
-            compute(shape, z, planes, PlaneBoundary::Zero, dst)
+            compute(src, z, PlaneBoundary::Zero, dst)
         }
     };
 }
@@ -19,11 +18,14 @@ operation!(
     3,
     "Write X, Y and Z first differences on one plane with zero exterior."
 );
-operation!(
-    hessian_plane_into,
-    6,
-    "Write XX, XY, XZ, YY, YZ and ZZ second differences on one plane with zero exterior."
-);
+/// Write the six Hessian components on one plane with zero exterior.
+pub fn hessian_plane_into(
+    src: PlaneWindow<'_, f32, impl AsRef<[f32]>>,
+    z: usize,
+    dst: SymmetricTensor3<&mut [f32]>,
+) -> Result<()> {
+    hessian_plane_with_boundary_into(src, z, PlaneBoundary::Zero, dst)
+}
 operation!(
     laplacian_plane_into,
     1,
@@ -78,39 +80,44 @@ macro_rules! bounded {
     ($name:ident,$n:literal) => {
         /// XY replication leaves supplied Z neighbors unchanged.
         pub fn $name(
-            shape: [usize; 3],
+            src: PlaneWindow<'_, f32, impl AsRef<[f32]>>,
             z: usize,
-            planes: &[&[f32]],
             boundary: PlaneBoundary,
             dst: [&mut [f32]; $n],
         ) -> Result<()> {
-            compute(shape, z, planes, boundary, dst)
+            compute(src, z, boundary, dst)
         }
     };
 }
 bounded!(gradient_plane_with_boundary_into, 3);
-bounded!(hessian_plane_with_boundary_into, 6);
+/// Write the Hessian with an explicit XY boundary rule and zero Z exterior.
+pub fn hessian_plane_with_boundary_into(
+    src: PlaneWindow<'_, f32, impl AsRef<[f32]>>,
+    z: usize,
+    boundary: PlaneBoundary,
+    dst: SymmetricTensor3<&mut [f32]>,
+) -> Result<()> {
+    compute(src, z, boundary, dst.into_upper_triangle())
+}
 bounded!(laplacian_plane_with_boundary_into, 1);
 
 fn compute<const N: usize>(
-    [d, h, w]: [usize; 3],
+    src: PlaneWindow<'_, f32, impl AsRef<[f32]>>,
     z: usize,
-    planes: &[&[f32]],
     boundary: PlaneBoundary,
     mut dst: [&mut [f32]; N],
 ) -> Result<()> {
-    let area = h
-        .checked_mul(w)
-        .filter(|&n| n > 0)
-        .ok_or(ImageError::Extent)?;
-    if z >= d
-        || planes.len() != 1 + usize::from(z > 0) + usize::from(z < d - 1)
-        || planes.iter().any(|a| a.len() != area)
-        || dst.iter().any(|a| a.len() != area)
-    {
+    let [d, h, w] = src.dims();
+    if z >= d || dst.iter().any(|a| a.len() != h * w) {
         return Err(ImageError::Coverage);
     }
-    let center = usize::from(z > 0);
+    let inputs = src.require(z.saturating_sub(1)..z.saturating_add(2).min(d))?;
+    // CPU tuning: resolve each owner once, including for edge pixels.
+    // The center is always slot 1. Empty slices only occur at physical ends.
+    let mut planes = [&[][..]; 3];
+    for (slot, input) in planes[usize::from(z == 0)..].iter_mut().zip(inputs) {
+        *slot = input.as_ref();
+    }
     for y in 0..h {
         let start = y * w;
         let edge = |x: usize, dst: &mut [&mut [f32]; N]| {
@@ -130,15 +137,16 @@ fn compute<const N: usize>(
                             (i, j)
                         }
                     };
-                    planes
-                        .get(center.wrapping_add_signed(dz))
-                        .map_or(0., |p| p[j * w + i])
+                    planes[(dz + 1) as usize]
+                        .get(j * w + i)
+                        .copied()
+                        .unwrap_or(0.)
                 },
                 dst,
                 start + x,
             )
         };
-        if planes.len() != 3 || y == 0 || y + 1 == h || w <= 2 {
+        if inputs.len() != 3 || y == 0 || y + 1 == h || w <= 2 {
             for x in 0..w {
                 edge(x, &mut dst)
             }

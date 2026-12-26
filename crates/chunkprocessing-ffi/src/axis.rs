@@ -1,4 +1,4 @@
-//! Axis passes use a distinct contract from fixed kernels.
+//! Axis passes share the fixed-plane arithmetic and validate axis-specific support.
 use super::*;
 use chunkprocessing::{axis_input_range, convolve_axis_plane_into, Axis};
 
@@ -71,9 +71,7 @@ macro_rules! axis_export {
                         kernel,
                         (taps, n),
                         (dst, len),
-                        |s, z, planes, _, taps, out| {
-                            convolve_axis_plane_into(s, z, planes, axis, taps, out)
-                        },
+                        |src, z, _, taps, out| convolve_axis_plane_into(src, z, axis, taps, out),
                     )
                 }
             })

@@ -15,7 +15,11 @@ fn signed_diagonal_rank_one_and_tiny_rotated_matrix() {
     ];
     let src = a.each_ref().map(|x| &x[..]);
     let mut dst = [[0f32; 4]; 12];
-    symmetric_eigensystem3_into(src, dst.each_mut().map(|x| &mut x[..])).unwrap();
+    symmetric_eigensystem3_into(
+        SymmetricTensor3::from_upper_triangle(src),
+        dst.each_mut().map(|x| &mut x[..]),
+    )
+    .unwrap();
     assert_eq!(
         dst.map(|p| p[0]),
         [2., 1., -4., 0., 1., 0., 0., 0., 1., 1., 0., 0.]
@@ -43,7 +47,7 @@ fn signed_diagonal_rank_one_and_tiny_rotated_matrix() {
     for start in [0, 1] {
         let end = if start == 0 { 1 } else { 4 };
         symmetric_eigenvalues3_into(
-            src.map(|x| &x[start..end]),
+            SymmetricTensor3::from_upper_triangle(src.map(|x| &x[start..end])),
             parts.each_mut().map(|x| &mut x[start..end]),
         )
         .unwrap();
@@ -59,9 +63,16 @@ fn reject_length_or_index_before_writing() {
     let mut src = [&a[..]; 6];
     let mut out = [[17.; 3]; 3];
     src[4] = &a[1..];
-    assert!(symmetric_eigenvalues3_into(src, out.each_mut().map(|x| &mut x[..])).is_err());
-    assert!(
-        symmetric_eigenvector3_into([&a[..]; 6], 3, out.each_mut().map(|x| &mut x[..])).is_err()
-    );
+    assert!(symmetric_eigenvalues3_into(
+        SymmetricTensor3::from_upper_triangle(src),
+        out.each_mut().map(|x| &mut x[..])
+    )
+    .is_err());
+    assert!(symmetric_eigenvector3_into(
+        SymmetricTensor3::from_upper_triangle([&a[..]; 6]),
+        3,
+        out.each_mut().map(|x| &mut x[..])
+    )
+    .is_err());
     assert_eq!(out, [[17.; 3]; 3]);
 }

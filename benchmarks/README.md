@@ -1,5 +1,11 @@
 # CPU and streaming benchmarks
 
+[Named tensor components](SYMMETRIC_TENSOR.md) compares six borrowed component slices with the ordered array interface.
+
+[Plane windows](PLANE_WINDOW.md) compares exact and reused input intervals for morphology, convolution, Laplacian and median.
+
+[Generic convolution](GENERIC_CONVOLUTION.md) compares 3D windows, fixed planes and individual axis calls at the specified arithmetic precision.
+
 [Owner lookup](WINDOWS.md#threshold-and-maximum-owner-lookup) compares fixed addresses, independent slabs, clipped halos, packing and X splits for threshold and maximum.
 
 [HDF5 region I/O](hdf5/README.md) compares h5py with the Rust adapter.

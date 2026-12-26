@@ -16,7 +16,9 @@ Radius one uses lengths (2,0,0) in directions +X, −Y and +Z. A central impulse
 
 ## Region and memory contract
 
-Given an output plane z, take the minimum and maximum of the two endpoint offsets along Z. Add them to z, clip to the image and borrow exactly that ordered range of full XY planes. A radius-one Z pass needs z and z+1. A negative Z direction can need a preceding plane instead. Never substitute zero at a chunk seam. Reject zero extents, overflow, invalid z, missing planes or wrong lengths before writing. The caller supplies canonical mask bytes and disjoint output. Validate structure without rescanning mask values on every pass.
+Rust `BinaryLine::apply_into(&self, op: BinaryOp, src: PlaneWindow<u8>, z: usize, dst: &mut [u8]) -> Result<(), MorphologyError>` accepts a [retained interval](../windows.md#full-xy-plane-windows). Query `line.input_range(depth, z)` for the minimum required input.
+
+Given an output plane z, take the minimum and maximum of the two endpoint offsets along Z. Add them to z, clip to the image and select that ordered range of full XY planes. A radius-one Z pass needs z and z+1. A negative Z direction can need a preceding plane instead. Never substitute zero at a chunk seam. Reject zero extents, overflow, invalid z, missing planes or wrong lengths before writing. The caller supplies canonical mask bytes and disjoint output. Validate structure without rescanning mask values on every pass.
 
 For consecutive outputs the host can retain overlapping planes and release them at last use. Each pass requires at most L input planes and one destination for a single output, with one input for purely XY directions. The kernel uses no heap scratch. Budget the union of live owners across **all** passes, including required intermediate planes, queues, workers and shared references. A full volume per pass is suitable only for tiny conformance tests. Do not copy the center and halo into a temporary image.
 

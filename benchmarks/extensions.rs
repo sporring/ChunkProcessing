@@ -87,7 +87,7 @@ fn main() {
         "minimum",
         n,
         &mut vec![0; n],
-        |out| minimum_into(grid, [true; 3], ImageViewMut::new(out, dims).unwrap()).unwrap(),
+        |out| minimum_into(grid, [true; 3], ViewMut::new(out, dims).unwrap()).unwrap(),
         |out| {
             for (&v, &a) in out.iter().zip(&input) {
                 assert_eq!(v, a.saturating_sub(1))
@@ -102,7 +102,7 @@ fn main() {
         n,
         &mut dst,
         |out| {
-            plan.apply_f32(src, ImageViewMut::new(out, dims).unwrap(), &mut work)
+            plan.apply_f32(src, ViewMut::new(out, dims).unwrap(), &mut work)
                 .unwrap()
         },
         |out| {
@@ -124,7 +124,7 @@ fn main() {
         "derivative_x",
         n,
         &mut dst,
-        |out| derivative_into(src, 2, 1, ImageViewMut::new(out, dims).unwrap()).unwrap(),
+        |out| derivative_into(src, 2, 1, ViewMut::new(out, dims).unwrap()).unwrap(),
         |out| {
             for (i, &v) in out.iter().enumerate() {
                 let col = i % w;
@@ -154,7 +154,7 @@ fn main() {
         "sobel",
         n,
         &mut dst,
-        |out| sobel_into(src, ImageViewMut::new(out, dims).unwrap()).unwrap(),
+        |out| sobel_into(src, ViewMut::new(out, dims).unwrap()).unwrap(),
         |out| {
             for (i, &v) in out.iter().enumerate() {
                 let (a, b, c) = (i % w, i / w % h, i / w / h);
@@ -177,7 +177,7 @@ fn main() {
         "median",
         n,
         &mut dst,
-        |out| median_into(src, 1, ImageViewMut::new(out, dims).unwrap(), &mut [0.; 27]).unwrap(),
+        |out| median_into(src, 1, ViewMut::new(out, dims).unwrap(), &mut [0.; 27]).unwrap(),
         |out| {
             for (i, &v) in out.iter().enumerate() {
                 let count = available(i / w % h, h) * available(i / w / h, d);
@@ -213,7 +213,7 @@ fn main() {
                 src,
                 shape,
                 Interpolation::Linear,
-                ImageViewMut::new(out, dims).unwrap(),
+                ViewMut::new(out, dims).unwrap(),
             )
             .unwrap()
         },
@@ -230,7 +230,9 @@ fn main() {
             tensor
                 .apply_into(
                     src,
-                    out.each_mut().map(|s| ImageViewMut::new(s, dims).unwrap()),
+                    SymmetricTensor3::from_upper_triangle(
+                        out.each_mut().map(|s| ViewMut::new(s, dims).unwrap()),
+                    ),
                     &mut scratch,
                 )
                 .unwrap()
@@ -280,7 +282,7 @@ fn main() {
         &mut dst,
         |out| {
             for (i, slab) in out.chunks_mut(4 * h * w).enumerate() {
-                let view = ImageViewMut::new(slab, [4, h as u64, w as u64])
+                let view = ViewMut::new(slab, [4, h as u64, w as u64])
                     .unwrap()
                     .at([4 * i as u64, 0, 0])
                     .unwrap();

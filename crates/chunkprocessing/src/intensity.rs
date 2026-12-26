@@ -279,10 +279,13 @@ macro_rules! integer_target {
             }
         )*
         impl SaturatingFrom<f32> for $dst {
-            fn saturated(x: f32) -> Self { x.round_ties_even() as Self }
+            fn saturated(x: f32) -> Self { <Self as crate::Scalar>::nearest_f32(x) }
         }
         impl SaturatingFrom<f64> for $dst {
-            fn saturated(x: f64) -> Self { x.round_ties_even() as Self }
+            #[inline]
+            fn saturated(x: f64) -> Self {
+                <Self as crate::Scalar>::nearest(x)
+            }
         }
     };
 }
@@ -313,41 +316,81 @@ impl SaturatingFrom<f32> for f64 {
         x.into()
     }
 }
+impl SaturatingFrom<f64> for f64 {
+    fn saturated(x: f64) -> Self {
+        x
+    }
+}
 
 /// Convert samples with saturation and nearest-even rounding for integer destinations.
 pub fn saturating_cast_into<T: Copy, U: SaturatingFrom<T>>(src: &[T], dst: &mut [U]) -> Result<()> {
     map_into(src, dst, U::saturated)
 }
 
-/// StackProcessing scalar intensity stretch with a single destination store.
-pub fn stretch_into<T: crate::Scalar + SaturatingFrom<f32>>(
-    src: &[T],
+/// Stretch and convert in one pass, with no scratch storage.
+///
+/// Clamp outside the increasing input interval. Output endpoints may be
+/// reversed. Use Float64 if either type is u32, i32 or f64, otherwise
+/// Float32. Round integer outputs to nearest even and saturate (NaN maps
+/// to zero). Invalid ranges and unequal lengths leave the output untouched.
+///
+/// ```
+/// use chunkprocessing::intensity::stretch_into;
+/// let mut pixels = [0u8; 3];
+/// stretch_into(&[0u16, 2048, 4096], [0., 4096.], [0., 255.], &mut pixels).unwrap();
+/// assert_eq!(pixels, [0, 128, 255]);
+/// ```
+pub fn stretch_into<S, D>(
+    src: &[S],
     [lo, hi]: [f64; 2],
     [start, end]: [f64; 2],
-    dst: &mut [T],
-) -> Result<()> {
-    let scale = ((end - start) / (hi - lo)) as f32;
-    let [lo, hi, start, end] = [lo, hi, start, end].map(|v| v as f32);
-    if lo >= hi
-        || ![lo, hi, hi - lo, start, end, scale]
-            .iter()
-            .all(|v| v.is_finite())
-    {
-        return Err(ImageError::Kernel);
+    dst: &mut [D],
+) -> Result<()>
+where
+    S: crate::Scalar,
+    D: crate::Scalar + SaturatingFrom<f64>,
+{
+    // CPU numerics: compute the scale before narrowing any endpoints.
+    let scale = (end - start) / (hi - lo);
+    macro_rules! stretch {
+        ($real:ty, $store:ident) => {{
+            let [lo, hi, start, end, scale] = [lo, hi, start, end, scale].map(|v| v as $real);
+            if lo >= hi
+                || ![lo, hi, hi - lo, start, end, scale]
+                    .iter()
+                    .all(|v| v.is_finite())
+            {
+                return Err(ImageError::Kernel);
+            }
+            let lower = start.min(end);
+            let upper = start.max(end);
+            // CPU tuning: the clamped affine map and integer store are
+            // monotone. If hi stores the requested endpoint, both tails
+            // are correct without per-sample endpoint comparisons.
+            if S::IS_INTEGER && D::IS_INTEGER && scale != 0. {
+                let store =
+                    |x: $real| D::$store((x - lo).mul_add(scale, start).max(lower).min(upper));
+                if store(hi).into() == D::$store(end).into() {
+                    return map_into(src, dst, |sample| store(sample.into() as $real));
+                }
+            }
+            map_into(src, dst, |sample| {
+                let x = sample.into() as $real;
+                let y = if x <= lo {
+                    start
+                } else if x >= hi {
+                    end
+                } else {
+                    (x - lo).mul_add(scale, start).clamp(lower, upper)
+                };
+                D::$store(y)
+            })
+        }};
     }
-    let lower = start.min(end);
-    let upper = start.max(end);
-    map_into(src, dst, |sample| {
-        let x = sample.into() as f32;
-        // CPU numerics: narrow the scale once and fuse only the interior affine step.
-        let y = if x <= lo {
-            start
-        } else if x >= hi {
-            end
-        } else {
-            (x - lo).mul_add(scale, start).clamp(lower, upper)
-        };
-        // CPU tuning: widening y to f64 here scalarizes the M1 integer stores.
-        T::saturated(y)
-    })
+    if S::EXACT_IN_F32 && D::EXACT_IN_F32 {
+        // CPU tuning: widening the final value scalarizes M1 integer stores.
+        stretch!(f32, nearest_f32)
+    } else {
+        stretch!(f64, saturated)
+    }
 }

@@ -1,6 +1,6 @@
 //! Single-threaded owner lookup trial. Compare releases with the same driver.
 use chunkprocessing::{
-    maximum_into, threshold_window_into, Comparison, ImageView, ImageViewMut, Shape, Window,
+    maximum_into, threshold_window_into, Comparison, Shape, View, ViewMut, Window,
 };
 use std::time::Instant;
 
@@ -34,7 +34,7 @@ fn run(w: usize) {
         .iter()
         .enumerate()
         .map(|(z, p)| {
-            ImageView::new(p, [1, dims[1], dims[2]])
+            View::new(p, [1, dims[1], dims[2]])
                 .unwrap()
                 .at([z as u64, 0, 0])
                 .unwrap()
@@ -47,7 +47,7 @@ fn run(w: usize) {
             src.chunks_exact(area * depth)
                 .enumerate()
                 .map(|(i, part)| {
-                    ImageView::new(part, [depth as u64, dims[1], dims[2]])
+                    View::new(part, [depth as u64, dims[1], dims[2]])
                         .unwrap()
                         .at([(i * depth) as u64, 0, 0])
                         .unwrap()
@@ -58,7 +58,7 @@ fn run(w: usize) {
     let halves: Vec<_> = [0, w / 2]
         .into_iter()
         .map(|x| {
-            ImageView::strided(&src[x..], [32, dims[1], dims[2] / 2], [area, w, 1])
+            View::strided(&src[x..], [32, dims[1], dims[2] / 2], [area, w, 1])
                 .unwrap()
                 .at([0, 0, x as u64])
                 .unwrap()
@@ -85,13 +85,13 @@ fn run(w: usize) {
                     let origin = [z as u64, 0, 0];
                     let size = [len as u64, dims[1], dims[2]];
                     if threshold {
-                        let dst = ImageViewMut::new(&mut mask[z * area..], size)
+                        let dst = ViewMut::new(&mut mask[z * area..], size)
                             .unwrap()
                             .at(origin)
                             .unwrap();
                         threshold_window_into(s, 32768, Comparison::GreaterOrEqual, dst).unwrap();
                     } else {
-                        let dst = ImageViewMut::new(&mut out[z * area..], size)
+                        let dst = ViewMut::new(&mut out[z * area..], size)
                             .unwrap()
                             .at(origin)
                             .unwrap();
@@ -111,11 +111,10 @@ fn run(w: usize) {
                                 for (dst, p) in packed.chunks_exact_mut(area).zip(&pages[lo..hi]) {
                                     dst.copy_from_slice(p);
                                 }
-                                let v =
-                                    ImageView::new(&packed, [(hi - lo) as u64, dims[1], dims[2]])
-                                        .unwrap()
-                                        .at([lo as u64, 0, 0])
-                                        .unwrap();
+                                let v = View::new(&packed, [(hi - lo) as u64, dims[1], dims[2]])
+                                    .unwrap()
+                                    .at([lo as u64, 0, 0])
+                                    .unwrap();
                                 apply(Window::dense(shape, v).unwrap(), z, 1);
                             } else {
                                 apply(Window::slabs(shape, 0, &plane_views[lo..hi]).unwrap(), z, 1);

@@ -10,6 +10,8 @@
 
 [Integer derivatives, exceptional floats and sampling views](operations/qim3d-buffers.md) extend the dense defaults below.
 
+Use [named symmetric tensors](operations/cpu-extension.md#named-symmetric-tensors) for Rust 3D tensor fields and matrices.
+
 See the [portable numerical contract](numerics.md) for rounding, integer plane types and caller-owned descriptor workspace.
 
 Check [scalar type coverage](scalar-types.md) in Rust and each binding. Specify coefficient, accumulator, result and scratch types, overflow and NaN rules. Give a numerical or performance reason for exclusions.
@@ -34,10 +36,10 @@ A specification defines what to preserve. A reference driver records what a part
 | [Whole-array filters](operations/array-filters.md) | Footprints, grayscale morphology, Gaussian boundaries and reflected Sobel | [SciPy comparisons](../reference/qim3d/array_filters.py) | Rust and Python | Verify public qim3d dispatch and fallback |
 | [Cubic median](operations/median.md) | Zero or reflected exterior on nonsingleton axes, minimum and preferred typed scratch | [StackProcessing stages](../reference/stackprocessing/median.fsx) and full-sort oracle | Rust windows, C and .NET planes and volumes, Python volumes | [Plane timings](../benchmarks/median/PRODUCTION.md). Check pipeline speed and retention |
 | [Neighborhood maximum](operations/maximum.md) | UInt16, selected axes in ranks 1–4 | qim3d function and class, hand cases | Rust windows and private 3D adapters | Validate host dispatch and fallback in real pipelines |
-| [3D convolution](operations/convolution-3d.md) | Odd Float32 kernel on five integer types or Float32 | StackProcessing public stages and independent SciPy correlation | Rust Float32 windows and six plane types | [Fused integer arithmetic](numerics.md) |
+| [3D convolution](operations/convolution-3d.md) | Odd 3D weights in sampling order | StackProcessing public stages and independent SciPy correlation | Eight Rust window and plane types, six .NET plane types | [Fused integer arithmetic](numerics.md) |
 | [Sequential raw I/O](operations/raw-stream.md) | Headerless Float32 ZYX | [File benchmarks](../benchmarks/CONVOLUTION.md) | Benchmark hosts only | Verify short reads, write failures and offset arithmetic before public use |
 | [Separable 3D Gaussian](operations/gaussian-3d.md) | Up to three 1D passes, isotropic or anisotropic | StackProcessing and qim3d, separate expected results | Rust full XY output with caller scratch | Check coefficients and rounding on each target before adapter dispatch |
-| [Single-axis convolution](operations/axis-pass.md) | Independent X, Y or Z pass on six plane types | C++ axis exports and F# differences 1–6 on M1 | Rust, C and .NET full XY planes | [Integer differences from C++](../reference/README.md#integer-plane-profiles) |
+| [Single-axis convolution](operations/axis-pass.md) | Independent X, Y or Z pass on eight Rust and six binding types | C++ axis exports and F# differences 1–6 on M1 | Rust, C and .NET full XY planes | [Integer differences from C++](../reference/README.md#integer-plane-profiles) |
 | [Pointwise operations](operations/pointwise-bindings.md) | Arithmetic, transforms, comparisons, thresholds and casts | F# stages including IEEE and rounding cases | Rust, C and .NET spans | Measure client throughput with pooled buffers |
 | [Ordered equalization and noise](operations/equalization-noise.md) | Dense, sparse and binned replay, additive normal and Poisson, salt and pepper | StackProcessing b9f7a42b and independent fixtures | Rust, C and .NET | Host owns replay order, seed and global sample offsets |
 | [Typed spans](operations/typed-spans.md) | Left-edge accumulation, statistics, projections, saturating casts and fused stretch | StackProcessing 37b8a8a7 and independent fixtures | Rust, C and .NET, eight types | Check end-to-end rentals and ordered merges |

@@ -3,7 +3,7 @@
 use chunkprocessing::{
     keypoints::{strict_maxima_plane_into, tensor_response3_into, TensorResponse},
     tensor::TensorPlan,
-    ImageView, ImageViewMut, Region, Shape, Window,
+    Region, Shape, SymmetricTensor3, View, ViewMut, Window,
 };
 use std::time::Instant;
 
@@ -30,7 +30,7 @@ fn main() {
     let views: Vec<_> = (0..depth)
         .map(|z| {
             let p = source.get(z.wrapping_sub(PAD)).unwrap_or(&zero);
-            ImageView::new(p, [1, 64, 64])
+            View::new(p, [1, 64, 64])
                 .unwrap()
                 .at([z as u64, 0, 0])
                 .unwrap()
@@ -50,10 +50,11 @@ fn main() {
         let input = Window::slabs(domain, 0, &views).unwrap();
         let dst = fields
             .each_mut()
-            .map(|p| ImageViewMut::new(p, shape).unwrap().at(origin).unwrap());
-        plan.apply_into(input, dst, &mut work).unwrap();
+            .map(|p| ViewMut::new(p, shape).unwrap().at(origin).unwrap());
+        plan.apply_into(input, SymmetricTensor3::from_upper_triangle(dst), &mut work)
+            .unwrap();
         tensor_response3_into(
-            fields.each_ref().map(Vec::as_slice),
+            SymmetricTensor3::from_upper_triangle(fields.each_ref().map(Vec::as_slice)),
             TensorResponse::Harris(0.005),
             &mut scores,
         )

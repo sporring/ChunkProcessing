@@ -1,4 +1,5 @@
 //! Ordered line passes for StackProcessing-compatible 3D binary morphology.
+use crate::PlaneWindow;
 use std::ops::Range;
 
 /// Operation performed by each directional line.
@@ -88,24 +89,23 @@ impl BinaryLine {
         Ok(z.saturating_add_signed(a.min(b))..(z + 1).saturating_add_signed(a.max(b)).min(depth))
     }
 
-    /// Write one full XY plane. Supply exactly input_range() in independent
+    /// Write one full XY plane. Cover the required input_range() with independent
     /// X-contiguous planes of 0/1 bytes. Outside the image each pass reads zero.
     pub fn apply_into(
         &self,
         op: BinaryOp,
-        [depth, height, width]: [usize; 3],
+        src: PlaneWindow<'_, u8, impl AsRef<[u8]>>,
         z: usize,
-        planes: &[&[u8]],
         dst: &mut [u8],
     ) -> Result<(), MorphologyError> {
-        let pixels = height.checked_mul(width).ok_or(MorphologyError::Shape)?;
-        if pixels == 0 || pixels != dst.len() {
+        let [depth, height, width] = src.dims();
+        if height * width != dst.len() {
             return Err(MorphologyError::Shape);
         }
         let range = self.input_range(depth, z)?;
-        if planes.len() != range.len() || planes.iter().any(|p| p.len() != pixels) {
-            return Err(MorphologyError::Window);
-        }
+        let planes = src
+            .require(range.clone())
+            .map_err(|_| MorphologyError::Window)?;
 
         let [dx, dy, dz] = self.direction;
         dst.fill(u8::from(op == BinaryOp::Erode));
@@ -117,7 +117,7 @@ impl BinaryLine {
                 }
                 continue;
             };
-            let plane = planes[source_z - range.start];
+            let plane = planes[source_z - range.start].as_ref();
             let shift = t * dx;
             let x = (-shift).max(0) as usize;
             let source_x = shift.max(0) as usize;

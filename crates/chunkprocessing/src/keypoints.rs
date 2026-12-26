@@ -1,5 +1,5 @@
 //! Pointwise structure-tensor responses and three-plane spatial selection.
-use crate::{region::Result, ImageError};
+use crate::{region::Result, ImageError, SymmetricTensor3};
 
 /// Corner response from a symmetric structure tensor.
 #[derive(Clone, Copy, Debug)]
@@ -12,10 +12,18 @@ pub enum TensorResponse {
 
 /// Score xx, xy, xz, yy, yz, zz directly, without materializing invariants.
 pub fn tensor_response3_into(
-    [xx, xy, xz, yy, yz, zz]: [&[f32]; 6],
+    src: SymmetricTensor3<&[f32]>,
     kind: TensorResponse,
     dst: &mut [f32],
 ) -> Result<()> {
+    let SymmetricTensor3 {
+        xx,
+        xy,
+        xz,
+        yy,
+        yz,
+        zz,
+    } = src;
     let n = dst.len();
     if xx.len() != n
         || xy.len() != n
@@ -174,7 +182,7 @@ fn jacobi_spectrum([a, b, c, d, e, f]: [f64; 6]) -> [f64; 3] {
 
 /// Score six Hessian planes in xx, xy, xz, yy, yz, zz order.
 pub fn hessian_response3_into(
-    src: [&[f32]; 6],
+    src: SymmetricTensor3<&[f32]>,
     kind: HessianResponse,
     sigma: f64,
     dst: &mut [f32],
@@ -184,10 +192,21 @@ pub fn hessian_response3_into(
     if sigma <= 0. || !scale.is_finite() || scale == 0. {
         return Err(ImageError::Kernel);
     }
-    if src.iter().any(|a| a.len() != dst.len()) {
+    if src
+        .into_upper_triangle()
+        .iter()
+        .any(|a| a.len() != dst.len())
+    {
         return Err(ImageError::Buffer);
     }
-    let [xx, xy, xz, yy, yz, zz] = src;
+    let SymmetricTensor3 {
+        xx,
+        xy,
+        xz,
+        yy,
+        yz,
+        zz,
+    } = src;
     for (i, v) in dst.iter_mut().enumerate() {
         let m = [xx[i], xy[i], xz[i], yy[i], yz[i], zz[i]].map(f64::from);
         let value = if kind == HessianResponse::Blob {

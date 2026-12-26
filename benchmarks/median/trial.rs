@@ -1,7 +1,7 @@
 //! Single-worker, benchmark-only integer median alternatives.
 use chunkprocessing::{
     filters::{median_plane_into, median_with_boundary_into, MedianSample},
-    Boundary, ImageView, ImageViewMut, Shape, Window,
+    Boundary, Shape, View, ViewMut, Window,
 };
 
 mod candidates;

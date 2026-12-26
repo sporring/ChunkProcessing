@@ -1,5 +1,5 @@
 //! Planar symmetric 3×3 problems. No per-voxel pointer tables.
-use super::{dense_eigen3, ImageError, Result};
+use super::{dense_eigen3, ImageError, Result, SymmetricTensor3};
 
 type Matrix = [f64; 6];
 type Row = [f64; 3];
@@ -7,14 +7,17 @@ type Row = [f64; 3];
 /// Write three descending algebraic eigenvalues per XX, XY, XZ, YY, YZ, ZZ sample.
 /// Nonfinite matrices yield NaNs locally. The six inputs and three outputs
 /// must have identical lengths. No workspace or heap allocation is needed.
-pub fn symmetric_eigenvalues3_into(a: [&[f32]; 6], out: [&mut [f32]; 3]) -> Result<()> {
+pub fn symmetric_eigenvalues3_into(
+    a: SymmetricTensor3<&[f32]>,
+    out: [&mut [f32]; 3],
+) -> Result<()> {
     apply::<3>(a, None, out)
 }
 
 /// Write XYZ for the requested unit eigenvector (0 largest, 2 smallest).
 /// See [symmetric_eigensystem3_into] for ordering, signs and exceptional values.
 pub fn symmetric_eigenvector3_into(
-    a: [&[f32]; 6],
+    a: SymmetricTensor3<&[f32]>,
     index: usize,
     out: [&mut [f32]; 3],
 ) -> Result<()> {
@@ -29,7 +32,10 @@ pub fn symmetric_eigenvector3_into(
 /// Largest absolute component positive, XYZ tie order. Repeated roots use
 /// coordinate axes for diagonal matrices or a fixed-order Jacobi basis.
 /// Nonfinite matrices yield twelve NaNs. All spans have equal active length.
-pub fn symmetric_eigensystem3_into(a: [&[f32]; 6], out: [&mut [f32]; 12]) -> Result<()> {
+pub fn symmetric_eigensystem3_into(
+    a: SymmetricTensor3<&[f32]>,
+    out: [&mut [f32]; 12],
+) -> Result<()> {
     apply::<12>(a, None, out)
 }
 
@@ -75,7 +81,9 @@ fn direction([xx, b, c, yy, e, zz]: Matrix, lambda: f64) -> Row {
 
 // Float32 inputs widened before products. Even fourth powers of finite
 // Float32 entries fit in Float64. Centering avoids loss of the mean.
-#[inline]
+// CPU tuning: inline the common root calculation in each specialized
+// loop to keep the matrix entries in registers on the M1.
+#[inline(always)]
 fn roots([xx, b, c, yy, e, zz]: Matrix) -> Option<Row> {
     let q = (xx + yy + zz) / 3.;
     let (a, d, f) = (xx - q, yy - q, zz - q);
@@ -131,16 +139,31 @@ fn diagonal([a, _, _, b, _, c]: Matrix) -> (Row, [Row; 3]) {
 // and solving for one direction needs just one adjugate column.
 #[inline(always)]
 fn apply<const N: usize>(
-    a: [&[f32]; 6],
+    a: SymmetricTensor3<&[f32]>,
     index: Option<usize>,
     mut out: [&mut [f32]; N],
 ) -> Result<()> {
-    let n = a[0].len();
-    if a.iter().any(|s| s.len() != n) || out.iter().any(|s| s.len() != n) {
+    let n = a.xx.len();
+    if a.xy.len() != n
+        || a.xz.len() != n
+        || a.yy.len() != n
+        || a.yz.len() != n
+        || a.zz.len() != n
+        || out.iter().any(|s| s.len() != n)
+    {
         return Err(ImageError::Buffer);
     }
     for i in 0..n {
-        let m = a.map(|s| f64::from(s[i]));
+        // CPU tuning: load the six components directly. Array::map can
+        // leave an out-of-line helper in this loop on Apple M1.
+        let m = [
+            f64::from(a.xx[i]),
+            f64::from(a.xy[i]),
+            f64::from(a.xz[i]),
+            f64::from(a.yy[i]),
+            f64::from(a.yz[i]),
+            f64::from(a.zz[i]),
+        ];
         if m.iter().any(|v| !v.is_finite()) {
             for plane in &mut out {
                 plane[i] = f32::NAN;

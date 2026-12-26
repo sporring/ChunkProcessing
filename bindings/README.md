@@ -73,7 +73,7 @@ The [axis methods](dotnet/Axis.cs) report the required input planes and compute 
 
 ## StackProcessing plane operations
 
-Use the concrete ConvolvePlaneInto and ConvolveAxisPlaneInto overloads with byte, sbyte, ushort, short, int or float. Keep the separately rounded typed result between axis calls. Int16 axis is an extension. The [arithmetic table](../spec/numerics.md) describes the UInt8 and Int8 rounding cases. Deploy matching native and managed builds together.
+Use the concrete ConvolvePlaneInto and ConvolveAxisPlaneInto overloads with byte, sbyte, ushort, short, int or float. Keep the separately rounded typed result between axis calls. Both fixed and axis calls take Float32 weights. Int32 now accumulates in Float64. The five other managed plane types accumulate in Float32. The [arithmetic table](../spec/numerics.md) describes the UInt8 and Int8 rounding cases. Deploy matching native and managed builds together.
 
 The existing call forms handle up to 64 **active planes**, regardless of kernel length or radius. For larger windows use the overload with a final Span<byte> argument. Query Native.PlaneWorkspaceBytes(count) once at maximum live depth and supply a disjoint 8-byte-aligned rental per worker. Reuse it for clipped calls. For median pass the typed scratch first, then the descriptor workspace. For example, the following F# call uses preallocated buffers. The [standalone test](dotnet/kernels.fsx) includes a 65-plane example.
 
@@ -95,7 +95,7 @@ See the [plane and slab contract](../spec/operations/stack-planes.md), [F# calls
 
 ## Typed spans
 
-[Native](dotnet/TypedSpans.g.cs) exposes StatisticsOf, AccumulateProjection, AccumulateBinnedInto and StretchInto on all eight numeric types. CastInto covers all 56 distinct pairs. Reuse a single UInt64 counts span per worker and discard the partial after overflow. StretchInto uses Float32 working precision and handles reversed output ranges in one pass. See the [contract and F# example](../spec/operations/typed-spans.md), [matrix tests](dotnet/typed.fsx) and [one-worker measurements](../benchmarks/TYPED.md).
+[Native](dotnet/TypedSpans.g.cs) exposes StatisticsOf, AccumulateProjection, AccumulateBinnedInto and StretchInto on all eight numeric types. CastInto covers all 56 distinct pairs. Reuse a single UInt64 counts span per worker and discard the partial after overflow. StretchInto keeps the same pixel type and handles reversed output ranges in one pass. Working precision is Float64 for UInt32, Int32 and Float64 and Float32 otherwise. Mixed-type stretch is currently Rust-only. See the [contract and F# example](../spec/operations/typed-spans.md), [matrix tests](dotnet/typed.fsx) and [one-worker measurements](../benchmarks/TYPED.md).
 
 ## Ordered replay and noise
 

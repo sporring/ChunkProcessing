@@ -29,7 +29,7 @@ fn main() {
             let mut base = [0; 3];
             base[axis] = i;
             views.push(
-                ImageView::strided(
+                View::strided(
                     &data[(i * step[axis]) as usize..],
                     ext,
                     step.map(|k| k as usize),
@@ -46,7 +46,7 @@ fn main() {
             let domain = Shape::new(out).unwrap();
             let mut dst = vec![0.; domain.elements().unwrap()];
             for mode in [Interpolation::Nearest, Interpolation::Linear] {
-                resize_into(src, domain, mode, ImageViewMut::new(&mut dst, out).unwrap()).unwrap();
+                resize_into(src, domain, mode, ViewMut::new(&mut dst, out).unwrap()).unwrap();
                 report(&dst);
             }
             affine_into(
@@ -57,7 +57,7 @@ fn main() {
                     [-0.012, 0.1, 0.2, 1.],
                 ],
                 -1.,
-                ImageViewMut::new(&mut dst, out).unwrap(),
+                ViewMut::new(&mut dst, out).unwrap(),
             )
             .unwrap();
             report(&dst);
@@ -69,7 +69,7 @@ fn main() {
                         .unwrap();
                     let mut work = vec![0.; plan.workspace_len(src.shape()).unwrap()];
                     let mut dst = vec![0.; n];
-                    plan.apply_into(src, ImageViewMut::new(&mut dst, dims).unwrap(), &mut work)
+                    plan.apply_into(src, ViewMut::new(&mut dst, dims).unwrap(), &mut work)
                         .unwrap();
                     report(&dst);
                 }

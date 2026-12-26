@@ -1,5 +1,5 @@
 //! Single-axis cross-correlation with the fused arithmetic in spec/numerics.md.
-use crate::ConvolutionError;
+use crate::{convolution::Accumulator, ConvolutionError, ConvolutionSample, PlaneWindow};
 use std::ops::Range;
 
 /// Largest addressable odd Float32 slice on this target.
@@ -41,91 +41,64 @@ pub fn axis_input_range(
     Ok(z.saturating_sub(r)..(z + 1).saturating_add(r).min(depth))
 }
 
-pub trait Sample: Copy {
-    fn sample(self) -> f32;
-    fn from_sum(sum: f32) -> Self;
-}
-pub trait Integer: Sample {}
-impl Sample for f32 {
-    fn sample(self) -> f32 {
-        self
-    }
-    fn from_sum(sum: f32) -> Self {
-        sum
-    }
-}
-macro_rules! integer {
-    ($t:ty) => {
-        impl Integer for $t {}
-        impl Sample for $t {
-            #[inline]
-            fn sample(self) -> f32 {
-                self as f32
-            }
-            #[inline]
-            fn from_sum(sum: f32) -> Self {
-                // Saturating cast maps NaN to zero. Never widen the accumulator.
-                sum.round_ties_even() as Self
-            }
-        }
-    };
-}
-integer!(u8);
-integer!(i8);
-integer!(u16);
-integer!(i16);
-integer!(i32);
-
 fn support(i: usize, size: usize, r: usize) -> Range<usize> {
     r.saturating_sub(i)..(2 * r + 1).min((size - i).saturating_add(r))
 }
 
 // CPU numerics: use the same fused tap order at physical edges and in full blocks.
 #[inline]
-fn clipped_sum<T: Sample>(input: &[T], taps: &[f32]) -> f32 {
-    let mut acc = 0.;
+fn clipped_sum<T: ConvolutionSample>(input: &[T], taps: &[T::Weight]) -> T {
+    let mut acc = T::Sum::default();
     for (&x, &t) in input.iter().zip(taps) {
-        acc = x.sample().mul_add(t, acc);
+        acc = acc.add(x, t);
     }
-    acc
+    acc.store()
 }
 
-const BLOCK: usize = 128;
 #[inline]
-pub(crate) fn add_fused<T: Sample>(acc: &mut [f32], input: &[T], tap: f32) {
+pub(crate) fn add_fused<A: Accumulator, T: Copy + Into<f64>, W: Copy + Into<f64>>(
+    acc: &mut [A],
+    input: &[T],
+    tap: W,
+) {
     for (sum, &v) in acc.iter_mut().zip(input) {
-        *sum = v.sample().mul_add(tap, *sum)
+        *sum = sum.add(v, tap);
     }
 }
 
 // One contiguous run per contributing tap. Bound the partial sums even
 // for very wide rows and convert to the destination type just once.
 #[inline]
-fn blocks<'a, T: Sample + 'a>(out: &mut [T], taps: &[f32], source: impl Fn(usize) -> &'a [T]) {
-    for (i, dst) in out.chunks_mut(BLOCK).enumerate() {
-        let mut sums = [0.; BLOCK];
-        let start = i * BLOCK;
+fn blocks<'a, T: ConvolutionSample + 'a>(
+    out: &mut [T],
+    taps: &[T::Weight],
+    source: impl Fn(usize) -> &'a [T],
+) {
+    let block_size = T::Sum::LEN;
+    for (i, dst) in out.chunks_mut(block_size).enumerate() {
+        let mut storage = T::Sum::zeros();
+        let sums = storage.as_mut();
+        let start = i * block_size;
         for (k, &t) in taps.iter().enumerate() {
             let row = &source(k)[start..start + dst.len()];
             add_fused(&mut sums[..dst.len()], row, t);
         }
-        for (d, v) in dst.iter_mut().zip(&sums) {
-            *d = T::from_sum(*v)
+        for (d, v) in dst.iter_mut().zip(sums.iter()) {
+            *d = v.store()
         }
     }
 }
 
-/// Write one full XY plane from the exact interval returned by axis_input_range.
-/// Uses finite taps and assumes finite Float32 samples with representable partials.
-pub fn convolve_axis_plane_into<T: Sample>(
-    shape: [usize; 3],
+/// Write one full XY plane from a window covering [axis_input_range].
+/// Uses finite taps and assumes finite floating samples with representable partials.
+pub fn convolve_axis_plane_into<T: ConvolutionSample>(
+    src: PlaneWindow<'_, T, impl AsRef<[T]>>,
     z: usize,
-    planes: &[impl AsRef<[T]>],
     axis: Axis,
-    taps: &[f32],
+    taps: &[T::Weight],
     dst: &mut [T],
 ) -> Result<(), ConvolutionError> {
-    convolve::<T, false>(shape, z, planes, axis, taps, dst)
+    convolve::<T, false>(src, z, axis, taps, dst)
 }
 
 /// Float32 in-plane pass. The source covers the complete physical XY plane.
@@ -140,28 +113,44 @@ pub fn convolve_xy_plane_into(
     if axis == Axis::Z {
         return Err(ConvolutionError::Shape);
     }
+    let table = [src];
+    let input = PlaneWindow::new([1, h, w], 0, &table).map_err(|err| match err {
+        crate::ImageError::Buffer => ConvolutionError::Window,
+        _ => ConvolutionError::Shape,
+    })?;
     match boundary {
-        PlaneBoundary::Zero => convolve::<_, false>([1, h, w], 0, &[src], axis, taps, dst),
-        PlaneBoundary::Replicate => convolve::<_, true>([1, h, w], 0, &[src], axis, taps, dst),
+        PlaneBoundary::Zero => convolve::<_, false>(input, 0, axis, taps, dst),
+        PlaneBoundary::Replicate => convolve::<_, true>(input, 0, axis, taps, dst),
     }
 }
 
-fn convolve<T: Sample, const REPLICATE: bool>(
-    [d, h, w]: [usize; 3],
+#[inline]
+// CPU tuning: specialize short X passes to keep partial sums in registers on M1.
+fn interior<T: ConvolutionSample, const N: usize>(src: &[T], taps: &[T::Weight], dst: &mut [T]) {
+    let taps: &[T::Weight; N] = taps.try_into().unwrap();
+    for (d, w) in dst.iter_mut().zip(src.windows(N)) {
+        let mut sum = T::Sum::default();
+        for i in 0..N {
+            sum = sum.add(w[i], taps[i]);
+        }
+        *d = sum.store();
+    }
+}
+
+fn convolve<T: ConvolutionSample, const REPLICATE: bool>(
+    src: PlaneWindow<'_, T, impl AsRef<[T]>>,
     z: usize,
-    planes: &[impl AsRef<[T]>],
     axis: Axis,
-    taps: &[f32],
+    taps: &[T::Weight],
     dst: &mut [T],
 ) -> Result<(), ConvolutionError> {
+    let [d, h, w] = src.dims();
     let need = axis_input_range(d, z, axis, taps.len())?;
-    if dst.is_empty() || h.checked_mul(w) != Some(dst.len()) {
+    if dst.len() != h * w {
         return Err(ConvolutionError::Shape);
     }
-    if planes.len() != need.len() || planes.iter().any(|p| p.as_ref().len() != dst.len()) {
-        return Err(ConvolutionError::Window);
-    }
-    if taps.iter().any(|v| !v.is_finite()) {
+    let planes = src.require(need).map_err(|_| ConvolutionError::Window)?;
+    if taps.iter().any(|&v| !v.into().is_finite()) {
         return Err(ConvolutionError::Kernel);
     }
     let r = taps.len() / 2;
@@ -193,22 +182,23 @@ fn convolve<T: Sample, const REPLICATE: bool>(
                 let hi = len.saturating_sub(r).max(lo);
                 let edge = |i: usize| {
                     if REPLICATE {
-                        let mut sum = 0.;
+                        let mut sum = T::Sum::default();
                         for (k, &t) in taps.iter().enumerate() {
                             let j = (i + k).saturating_sub(r).min(len - 1);
-                            sum = src[j].sample().mul_add(t, sum);
+                            sum = sum.add(src[j], t);
                         }
-                        return T::from_sum(sum);
+                        return sum.store();
                     }
-                    T::from_sum(clipped_sum(
-                        &src[i.saturating_sub(r)..],
-                        &taps[support(i, len, r)],
-                    ))
+                    clipped_sum(&src[i.saturating_sub(r)..], &taps[support(i, len, r)])
                 };
                 for (i, v) in out[..lo].iter_mut().enumerate() {
                     *v = edge(i)
                 }
-                blocks(&mut out[lo..hi], taps, |k| &src[k..]);
+                match taps.len() {
+                    3 => interior::<T, 3>(src, taps, &mut out[lo..hi]),
+                    5 => interior::<T, 5>(src, taps, &mut out[lo..hi]),
+                    _ => blocks(&mut out[lo..hi], taps, |k| &src[k..]),
+                }
                 for (i, v) in out[hi..].iter_mut().enumerate() {
                     *v = edge(hi + i)
                 }

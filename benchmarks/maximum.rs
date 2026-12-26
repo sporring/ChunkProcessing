@@ -1,5 +1,5 @@
 //! Resident borrowed XY planes. The benchmark host partitions output Z.
-use chunkprocessing::{maximum_into, ImageView, ImageViewMut, Shape, Window};
+use chunkprocessing::{maximum_into, Shape, View, ViewMut, Window};
 use std::time::Instant;
 
 fn run([d, h, w]: [usize; 3]) {
@@ -20,7 +20,7 @@ fn run([d, h, w]: [usize; 3]) {
         .iter()
         .enumerate()
         .map(|(z, p)| {
-            ImageView::new(p, [1, h as u64, w as u64])
+            View::new(p, [1, h as u64, w as u64])
                 .unwrap()
                 .at([z as u64, 0, 0])
                 .unwrap()
@@ -50,7 +50,7 @@ fn run([d, h, w]: [usize; 3]) {
         let count = out.len() / area;
         let inputs = &views[first.saturating_sub(1)..d.min(first + count + 1)];
         let window = Window::slabs(domain, 0, inputs).unwrap();
-        let dst = ImageViewMut::new(out, [count as u64, h as u64, w as u64])
+        let dst = ViewMut::new(out, [count as u64, h as u64, w as u64])
             .unwrap()
             .at([first as u64, 0, 0])
             .unwrap();

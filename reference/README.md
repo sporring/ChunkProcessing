@@ -140,9 +140,20 @@ The [stage comparison](stackprocessing/passes.fsx) passed on the same host. It c
 
 ### Integer plane profiles
 
-The [integer driver](stackprocessing/integer_planes.py) compares five fixed types and four axis types with the installed StackProcessing lowlevel library. The earlier implementation matched all 219,480 fixed and 873,744 axis samples by reproducing the M1 compiler’s split products. The [current contract](../spec/numerics.md) fuses every integer tap. Both comparison drivers now count differences and independently recompute **every differing output** with scalar C `fmaf` and Python nearest-even rounding and saturation. Any disagreement with this calculation fails the check. Each pass receives identical inputs in the two implementations, using the previous Rust output for chains. Counts measure individual passes.
+The [integer driver](stackprocessing/integer_planes.py) compares five fixed types and four axis types with the installed StackProcessing lowlevel library. The earlier implementation matched all 219,480 fixed and 873,744 axis samples by reproducing the M1 compiler’s split products. The [current contract](../spec/numerics.md) fuses every integer tap. Both comparison drivers now count differences and independently recompute **every differing output** with scalar C `fma` for Int32 and `fmaf` for smaller types, followed by Python nearest-even rounding and saturation. Any disagreement with this calculation fails the check. Each pass receives identical inputs in the two implementations, using the previous Rust output for chains. Counts measure individual passes.
 
-These are results from Apple M1, Rust 1.100.1 release, lowlevel SHA-256 `d8feaeb1524a8f2ad698d6f75e65e86d2dbca1f9aed1532e25a92cc83f8f1f18`. Cases include full-range random input, signed coefficients, independent planes, 65-plane support, 129 taps and deliberately sensitive half-integers. They do not estimate the frequency of changes in a particular dataset.
+With the new Int32 profile on Apple M1, using lowlevel SHA-256
+`6a94ccd01e629986831e1f63608365bfbb7f7bd591d8defe2131bfe6df9d801f`,
+40,224 of 43,896 fixed and 184,364 of 218,436 axis samples differed from
+C++. All differing Int32 samples matched the scalar Float64 FMA check.
+The maximum absolute differences were 976 and 1,511 levels, respectively.
+The input includes full-range integers. These counts describe the probe,
+not a typical image. With this C++ build the fixed differences for
+UInt8, Int8, UInt16 and Int16 were 11, 11, 42 and 41 respectively. Their
+axis counts matched the table below where available. Each difference
+for these smaller types was one level and matched the Float32 FMA check.
+
+The table predates Float64 accumulation for Int32 and records the Float32 profile on Apple M1, Rust 1.100.1 release, lowlevel SHA-256 `d8feaeb1524a8f2ad698d6f75e65e86d2dbca1f9aed1532e25a92cc83f8f1f18`. Cases include full-range random input, signed coefficients, independent planes, 65-plane support, 129 taps and deliberately sensitive half-integers. They do not estimate the frequency of changes in a particular dataset.
 
 | Type | Fixed differences / 43,896 | Axis differences / 218,436 | Largest absolute difference |
 |---|---:|---:|---:|

@@ -116,6 +116,7 @@ For the optional StackProcessing integration checks load matching compiled `Chun
 
 ## Batched maximum and typed convolution
 
+- Fixed and axis Int32 calls retain Float32 coefficients and now accumulate in Float64. The [type table](operations/convolution-3d.md#rust-calls) also covers the Rust-only UInt32 and Float64 plane calls.
 - `cp_v1_convolve_u16` matches `cp_v1_convolve` with cp_plane_u16 inputs and uint16_t output. Weights remain Float32. The managed overload infers the type from the destination. Apply the [UInt16 fixed plane](operations/convolution-3d.md#uint16-fixed-plane) rules. Release all pins on partial setup, rejection and success.
 - `cp_v1_maximum_volume_u16(depth,height,width,src,len,dst,dst_len)` takes one whole volume. `cp_v1_maximum_slabs_u16(depth,height,width,z_start,slabs,count,dst,dst_len)` takes ordered cp_plane_u16 records. Each record describes a full XY slab starting at its global Z. Derive each slab depth and output depth from exact positive multiples of height × width. All dimensions, origins and counts are u64. Inputs are const and output is writable UInt16. Preserve the original single-plane C entry point.
 - The C slab call takes a local array of descriptors. Python uses the dense entry point only. Use aligned native C-order 3D UInt16 arrays with positive extents. Require a disjoint writable destination. Allow read-only sources. Emit exactly the requested full XY group starting at z_start. Check abutting order, bounds, no gaps and clipped radius-one coverage before writing. Extra coverage is allowed. In Python return out by identity. Invalid direct calls raise ValueError. Retain the existing maximum wrapper fallback for unsupported calls. The wrapper uses one native call per supported volume.
@@ -135,6 +136,13 @@ StackProcessing 05a9e98d supplies equally located active spans. LogicInto, NotIn
 For projection and squared magnitude use finite Float32 samples and weights with representable products and sums. Keep separate Float32 multiply and add rounding. Check exact results on simple cases, including (3,4,0) → 25 and a nonsymmetric matrix. Exercise all byte pairs, repeated inputs, singleton and irregular tails, guard bytes, invalid sizes, late overlap, parallel disjoint calls and release after failure. The scheduler retains both branches through Difference and owns each result.
 
 ### Symmetric outer product of three Float32 components
+
+The adapter maps XX, XY, XZ, YY, YZ, ZZ to Rust
+[`SymmetricTensor3`](operations/cpu-extension.md#named-symmetric-tensors)
+once per call. This also applies to the Hessian plane outputs, tensor
+and Hessian responses and batched symmetric eigenproblems. The Rust
+struct has no ABI layout guarantee. Keep the existing private C pointer
+and length arguments or pointer tables and validate before borrowing.
 
 StackProcessing `d1cda8f1`, StackChunk.fs `structureTensorOuterProductFloat32`,
 already owns the gradients and schedules later smoothing. Use

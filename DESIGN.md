@@ -188,7 +188,7 @@ Start with these responsibilities as modules where practical. Split crates when 
 | Object | Purpose |
 |---|---|
 | `ImageDescription` | Rank, 64-bit extents, axis names and roles, scalar type, components, spacing, origin, direction, units and optional metadata |
-| `ImageView` and `ImageViewMut` | Borrowed data, active byte range, logical offset, signed byte strides, alignment, memory location and access permissions |
+| `View` and `ViewMut` | Borrowed data, active byte range, logical offset, signed byte strides, alignment, memory location and access permissions |
 | `ImageBuffer` | Owned storage with an allocator-specific release action, logical length, reserved capacity and lifetime |
 | `ImageSource` and `ImageSink` | Read or write a region of a potentially much larger dataset |
 | `ExecutionContext` | Host and device budgets, worker allowance, workspace, cancellation, backend policy and diagnostics |
@@ -221,6 +221,13 @@ The [implemented Rust interface](spec/windows.md) stores global extent in the in
 | `Slabs` | An ordered list along one declared axis, with matching extents and origins on every other axis | Walk consecutive intervals, allowing uneven thickness |
 | `Grid` | A local rectangular array of views indexed along several axes | Resolve neighboring tiles or subvolumes by their grid coordinates |
 
+For one full XY output at global Z, [PlaneWindow](spec/windows.md#full-xy-plane-windows)
+records the logical volume dimensions and first Z of a borrowed table.
+The same input can serve several output coordinates. Each call checks
+the required interval and selects only those entries. Keep the table
+small when extra coverage would extend the lifetime of pooled buffers.
+Use the general `Window` for thick slabs, partial XY coverage and grids.
+
 A Rust convenience call can borrow a single descriptor as a slice of length one with `std::slice::from_ref`. The C ABI can use an address and count for both forms. Neither requires allocating a list for a single view. A list element may span many planes. Keep those planes together in its descriptor. Begin with consecutive Z slabs on a common XY grid. The same rule works for consecutive intervals of a 1D signal.
 
 Each descriptor carries global origin, extent, strides and active byte range. The output box determines which samples to emit. It may start or end inside an entry and span several entries. There is no distinguished middle element. A one-sided morphology pass, a clipped edge and a halo wider than one entry all follow the same rule.
@@ -231,7 +238,7 @@ Implement `Dense` and `Slabs` first, starting with Z streaming. Add `Grid` as a 
 
 #### Destinations and callable passes
 
-Extend the existing `Window` and `ImageViewMut` conventions where a client needs multiple writable owners. The current general Rust output is one destination view. A proposed writable window would accept one view, a singleton list with the same direct path, or independently allocated slabs and eventually grid cells. Input and output partitions may differ. Require complete, disjoint coverage of the requested output, write every active element once and leave padding and pool tails untouched. Validate the entire input support, output table and scratch before the first write. Keep shared inputs read-only. Check output/output and input/output overlap, including across descriptors. Resolve contiguous row runs outside the pixel loop.
+Extend the existing `Window` and `ViewMut` conventions where a client needs multiple writable owners. The current general Rust output is one destination view. A proposed writable window would accept one view, a singleton list with the same direct path, or independently allocated slabs and eventually grid cells. Input and output partitions may differ. Require complete, disjoint coverage of the requested output, write every active element once and leave padding and pool tails untouched. Validate the entire input support, output table and scratch before the first write. Keep shared inputs read-only. Check output/output and input/output overlap, including across descriptors. Resolve contiguous row runs outside the pixel loop.
 
 Expose equivalent layouts through bindings as individual operations earn them. A wrapper can borrow a thick slab by offset and active length without manufacturing one allocation per plane. A full XY plane kernel can remain a fast path. For pointwise operations, let the caller intersect matching spans and call the same flat loop for each run. Avoid a descriptor lookup per pixel.
 

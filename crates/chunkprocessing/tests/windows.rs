@@ -42,15 +42,15 @@ fn geometry_and_borders_do_not_require_the_domain_to_fit_in_memory() {
 
 #[test]
 fn checked_storage_and_regions() {
-    assert!(ImageView::new(&[1, 2], [1, 3]).is_err());
-    assert!(ImageView::new(&[1u16], [u64::MAX, 2]).is_err());
-    assert!(ImageView::strided(&[0; 8], [2, 3], [2, 1]).is_err());
-    assert!(ImageView::strided(&[0; 8], [2, 2], [4, 2]).is_err());
-    assert!(ImageViewMut::strided(&mut [0u16; 8], [2, 3], [usize::MAX, 1]).is_err());
-    assert!(ImageViewMut::strided(&mut [0u16; 7], [2, 3], [5, 1]).is_err());
-    assert!(ImageView::new(&[1], [1]).unwrap().at([u64::MAX]).is_err());
+    assert!(View::new(&[1, 2], [1, 3]).is_err());
+    assert!(View::new(&[1u16], [u64::MAX, 2]).is_err());
+    assert!(View::strided(&[0; 8], [2, 3], [2, 1]).is_err());
+    assert!(View::strided(&[0; 8], [2, 2], [4, 2]).is_err());
+    assert!(ViewMut::strided(&mut [0u16; 8], [2, 3], [usize::MAX, 1]).is_err());
+    assert!(ViewMut::strided(&mut [0u16; 7], [2, 3], [5, 1]).is_err());
+    assert!(View::new(&[1], [1]).unwrap().at([u64::MAX]).is_err());
     let pixels = [12u16, 14, 16, 88, 88, 20, 22, 24, 88, 88];
-    let view = ImageView::strided(&pixels, [2, 3], [5, 1])
+    let view = View::strided(&pixels, [2, 3], [5, 1])
         .unwrap()
         .at([5, 1])
         .unwrap();
@@ -65,7 +65,7 @@ fn checked_storage_and_regions() {
         assert!(win.row(point).is_none());
     }
     let mut dst = [99; 10];
-    let out = ImageViewMut::strided(&mut dst[1..], [2, 3], [5, 1])
+    let out = ViewMut::strided(&mut dst[1..], [2, 3], [5, 1])
         .unwrap()
         .at([5, 1])
         .unwrap();
@@ -77,7 +77,7 @@ fn checked_storage_and_regions() {
         win,
         16,
         Comparison::Greater,
-        ImageViewMut::new(&mut strict, [2, 3])
+        ViewMut::new(&mut strict, [2, 3])
             .unwrap()
             .at([5, 1])
             .unwrap(),
@@ -89,7 +89,7 @@ fn checked_storage_and_regions() {
 #[test]
 fn malformed_tables_and_incomplete_halos_leave_output_untouched() {
     let shape = Shape::new([5]).unwrap();
-    let a = ImageView::new(&[1u16, 2], [2]).unwrap();
+    let a = View::new(&[1u16, 2], [2]).unwrap();
     let b = a.at([2]).unwrap();
     let c = a.at([3]).unwrap();
     assert!(Window::<u16, 1>::slabs(shape, 0, &[]).is_err());
@@ -97,7 +97,7 @@ fn malformed_tables_and_incomplete_halos_leave_output_untouched() {
     for pair in [[a, c], [b, a], [b, c], [a, a]] {
         assert!(Window::slabs(shape, 0, &pair).is_err());
     }
-    let v = ImageView::new(&[1u16, 2], [1, 2]).unwrap();
+    let v = View::new(&[1u16, 2], [1, 2]).unwrap();
     assert!(Window::slabs(Shape::new([2, 3]).unwrap(), 0, &[v, v.at([1, 1]).unwrap()]).is_err());
     assert!(Window::grid(shape, [0], &[a]).is_err());
     assert!(Window::grid(shape, [2], &[a, c]).is_err());
@@ -110,10 +110,7 @@ fn malformed_tables_and_incomplete_halos_leave_output_untouched() {
         Window::slabs(shape, 0, &one).unwrap(),
     ] {
         for origin in [0, 2, 4] {
-            let target = ImageViewMut::new(&mut out, [2])
-                .unwrap()
-                .at([origin])
-                .unwrap();
+            let target = ViewMut::new(&mut out, [2]).unwrap().at([origin]).unwrap();
             assert!(maximum_into(win, [true], target).is_err());
             assert_eq!(out, [77; 2]);
         }
@@ -125,14 +122,11 @@ fn high_origin_and_singleton_window() {
     let shape = Shape::new([u64::MAX]).unwrap();
     let data = [1u16, 4, 2, 9, 3];
     let base = u64::MAX - 5;
-    let v = ImageView::new(&data, [5]).unwrap().at([base]).unwrap();
+    let v = View::new(&data, [5]).unwrap().at([base]).unwrap();
     let list = [v];
     let splits = [
-        ImageView::new(&data[..3], [3]).unwrap().at([base]).unwrap(),
-        ImageView::new(&data[3..], [2])
-            .unwrap()
-            .at([base + 3])
-            .unwrap(),
+        View::new(&data[..3], [3]).unwrap().at([base]).unwrap(),
+        View::new(&data[3..], [2]).unwrap().at([base + 3]).unwrap(),
     ];
     for win in [
         Window::dense(shape, v).unwrap(),
@@ -144,10 +138,7 @@ fn high_origin_and_singleton_window() {
         maximum_into(
             win,
             [true],
-            ImageViewMut::new(&mut out, [4])
-                .unwrap()
-                .at([base + 1])
-                .unwrap(),
+            ViewMut::new(&mut out, [4]).unwrap().at([base + 1]).unwrap(),
         )
         .unwrap();
         assert_eq!(out, [4, 9, 9, 9]);
@@ -160,7 +151,7 @@ fn explicit_axes_keep_frames_independent() {
     let dims = [2, 1, 2, 3];
     let dense = Window::whole(&data, dims).unwrap();
     let frames = [0, 1].map(|i| {
-        ImageView::new(&data[i * 6..], [1, 1, 2, 3])
+        View::new(&data[i * 6..], [1, 1, 2, 3])
             .unwrap()
             .at([i as u64, 0, 0, 0])
             .unwrap()
@@ -176,7 +167,7 @@ fn explicit_axes_keep_frames_independent() {
     ] {
         for src in [dense, slabs] {
             let mut dst = [0; 12];
-            maximum_into(src, axes, ImageViewMut::new(&mut dst, dims).unwrap()).unwrap();
+            maximum_into(src, axes, ViewMut::new(&mut dst, dims).unwrap()).unwrap();
             assert_eq!(dst, expected);
         }
     }
@@ -184,7 +175,7 @@ fn explicit_axes_keep_frames_independent() {
     maximum_into(
         Window::whole(&data[..6], [2, 3]).unwrap(),
         [false, true],
-        ImageViewMut::strided(&mut padded, [2, 3], [4, 1]).unwrap(),
+        ViewMut::strided(&mut padded, [2, 3], [4, 1]).unwrap(),
     )
     .unwrap();
     assert_eq!(padded, [3, 3, 3, 77, 2, 4, 4, 77]);
@@ -226,7 +217,7 @@ fn shared_maximum_fixtures() {
         maximum_into(
             Window::whole(&src, s).unwrap(),
             [true; 3],
-            ImageViewMut::new(&mut dst, s).unwrap(),
+            ViewMut::new(&mut dst, s).unwrap(),
         )
         .unwrap();
         assert_eq!(dst, expected);
@@ -250,12 +241,12 @@ fn grid_check(src: &[u16], s: [u64; 3], cell: [u64; 3], expected: &[u16]) {
         .collect();
     let mut views: Vec<_> = parts
         .iter()
-        .map(|(o, e, b)| ImageView::new(b, *e).unwrap().at(*o).unwrap())
+        .map(|(o, e, b)| View::new(b, *e).unwrap().at(*o).unwrap())
         .collect();
     let shape = Shape::new(s).unwrap();
     let grid = Window::grid(shape, cell, &views).unwrap();
     let mut full = vec![0; src.len()];
-    maximum_into(grid, [true; 3], ImageViewMut::new(&mut full, s).unwrap()).unwrap();
+    maximum_into(grid, [true; 3], ViewMut::new(&mut full, s).unwrap()).unwrap();
     assert_eq!(full, expected);
     for (o, e, b) in &parts {
         assert_eq!(grid.row(*o).unwrap().as_ptr(), b.as_ptr());
@@ -270,7 +261,7 @@ fn grid_check(src: &[u16], s: [u64; 3], cell: [u64; 3], expected: &[u16]) {
         maximum_into(
             Window::grid(shape, cell, &local).unwrap(),
             [true; 3],
-            ImageViewMut::new(&mut tile, *e).unwrap().at(*o).unwrap(),
+            ViewMut::new(&mut tile, *e).unwrap().at(*o).unwrap(),
         )
         .unwrap();
         for (i, p) in points(*e).enumerate() {
@@ -321,11 +312,11 @@ fn partition_invariance_on_each_axis() {
             });
             let views = blocks
                 .each_ref()
-                .map(|(o, e, b)| ImageView::new(b, *e).unwrap().at(*o).unwrap());
+                .map(|(o, e, b)| View::new(b, *e).unwrap().at(*o).unwrap());
             let win = Window::slabs(Shape::new(s).unwrap(), axis, &views).unwrap();
             // Crop across the seam or start inside the second owner.
             let mut mask = [9; 2 * 3 * 6];
-            let dst = ImageViewMut::strided(&mut mask, [2, 3, 5], [18, 6, 1])
+            let dst = ViewMut::strided(&mut mask, [2, 3, 5], [18, 6, 1])
                 .unwrap()
                 .at([1; 3])
                 .unwrap();
@@ -339,7 +330,7 @@ fn partition_invariance_on_each_axis() {
                 assert_eq!(mask[index([2, 3, 6], p)], v);
             }
             let mut out = vec![88; src.len()];
-            maximum_into(win, [true; 3], ImageViewMut::new(&mut out, s).unwrap()).unwrap();
+            maximum_into(win, [true; 3], ViewMut::new(&mut out, s).unwrap()).unwrap();
             assert_eq!(out, expected);
         }
     }
@@ -358,7 +349,7 @@ fn maximum_full_rows_match_direct_boxes_for_all_spatial_axis_masks() {
         let parts: Vec<_> = (0..width)
             .step_by(split as usize)
             .map(|x| {
-                ImageView::strided(
+                View::strided(
                     &pixels[x as usize..],
                     [3, 4, split.min(width - x)],
                     [(4 * width) as usize, width as usize, 1],
@@ -377,7 +368,7 @@ fn maximum_full_rows_match_direct_boxes_for_all_spatial_axis_masks() {
             for src in [dense, slabs] {
                 out.fill(99);
                 let pitch = width as usize + 1;
-                let dst = ImageViewMut::strided(&mut out, s, [4 * pitch, pitch, 1]).unwrap();
+                let dst = ViewMut::strided(&mut out, s, [4 * pitch, pitch, 1]).unwrap();
                 maximum_into(src, axes, dst).unwrap();
                 for p in points(s) {
                     let range =
@@ -413,7 +404,7 @@ fn shared_sources_across_parallel_disjoint_rows() {
                 maximum_into(
                     input,
                     [true; 2],
-                    ImageViewMut::new(row, [1, 4])
+                    ViewMut::new(row, [1, 4])
                         .unwrap()
                         .at([i as u64, 0])
                         .unwrap(),
@@ -451,7 +442,7 @@ fn uneven_z_owners_with_clipped_output_and_pitched_rows() {
             .iter()
             .zip(&owners)
             .map(|(&(start, depth), data)| {
-                ImageView::strided(data, [depth as u64, 4, 9], [4 * pitch, pitch, 1])
+                View::strided(data, [depth as u64, 4, 9], [4 * pitch, pitch, 1])
                     .unwrap()
                     .at([z0 + start as u64, 0, 0])
                     .unwrap()
@@ -462,14 +453,14 @@ fn uneven_z_owners_with_clipped_output_and_pitched_rows() {
             let origin = [z0 + start as u64, 0, 0];
             let dims = [depth as u64, 4, 9];
             let mut mask = vec![99; depth * 4 * pitch + 3];
-            let dst = ImageViewMut::strided(&mut mask, dims, [4 * pitch, pitch, 1])
+            let dst = ViewMut::strided(&mut mask, dims, [4 * pitch, pitch, 1])
                 .unwrap()
                 .at(origin)
                 .unwrap();
             threshold_window_into(src, 103, Comparison::GreaterOrEqual, dst).unwrap();
             for minimum in [false, true] {
                 let mut out = vec![999; depth * 4 * pitch + 3];
-                let dst = ImageViewMut::strided(&mut out, dims, [4 * pitch, pitch, 1])
+                let dst = ViewMut::strided(&mut out, dims, [4 * pitch, pitch, 1])
                     .unwrap()
                     .at(origin)
                     .unwrap();
@@ -504,7 +495,7 @@ fn uneven_z_owners_with_clipped_output_and_pitched_rows() {
             }
         }
         let mut untouched = [99; 36];
-        let first = ImageViewMut::new(&mut untouched, [1, 4, 9])
+        let first = ViewMut::new(&mut untouched, [1, 4, 9])
             .unwrap()
             .at([z0, 0, 0])
             .unwrap();
@@ -525,7 +516,7 @@ fn equal_and_short_final_slabs_index_relative_to_coverage() {
         let start = u64::MAX - 4 - tail;
         let views = [&a, &b, &c].map(|p| {
             let i = (p[0] / 10 - 1) as u64;
-            ImageView::new(p, [if i == 2 { tail } else { 2 }, 1, 2])
+            View::new(p, [if i == 2 { tail } else { 2 }, 1, 2])
                 .unwrap()
                 .at([start + 2 * i, 0, 0])
                 .unwrap()

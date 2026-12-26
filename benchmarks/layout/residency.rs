@@ -1,4 +1,4 @@
-use chunkprocessing::{convolve_into, ImageView, ImageViewMut, Shape, Window};
+use chunkprocessing::{convolve_into, Shape, View, ViewMut, Window};
 const W: usize = 256;
 const A: usize = W * W;
 fn fill(z: usize, plane: &mut [f32]) {
@@ -25,7 +25,7 @@ fn main() {
     let d: usize = args[2].parse().unwrap();
     let dims = [d as u64, W as u64, W as u64];
     let shape = Shape::new(dims).unwrap();
-    let kernel = ImageView::new(&[1.; 27], [3; 3]).unwrap();
+    let kernel = View::new(&[1.; 27], [3; 3]).unwrap();
     if args[1] == "volume" {
         let mut src = vec![0.; A * d];
         for (z, p) in src.chunks_exact_mut(A).enumerate() {
@@ -35,7 +35,7 @@ fn main() {
         convolve_into(
             Window::whole(&src, dims).unwrap(),
             kernel,
-            ImageViewMut::new(&mut dst, dims).unwrap(),
+            ViewMut::new(&mut dst, dims).unwrap(),
         )
         .unwrap();
         for (z, p) in dst.chunks_exact(A).enumerate() {
@@ -53,9 +53,9 @@ fn main() {
             }
             let start = z.saturating_sub(1);
             let end = (z + 2).min(d);
-            let mut views = [ImageView::new(&ring[start % 3], slice).unwrap(); 3];
+            let mut views = [View::new(&ring[start % 3], slice).unwrap(); 3];
             for k in start..end {
-                views[k - start] = ImageView::new(&ring[k % 3], slice)
+                views[k - start] = View::new(&ring[k % 3], slice)
                     .unwrap()
                     .at([k as u64, 0, 0])
                     .unwrap();
@@ -63,7 +63,7 @@ fn main() {
             convolve_into(
                 Window::slabs(shape, 0, &views[..end - start]).unwrap(),
                 kernel,
-                ImageViewMut::new(&mut dst, slice)
+                ViewMut::new(&mut dst, slice)
                     .unwrap()
                     .at([z as u64, 0, 0])
                     .unwrap(),

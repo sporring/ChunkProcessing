@@ -2,6 +2,10 @@
 
 /// Exact extrema in total order, plus the storage rules for real results.
 pub trait Scalar: Copy + Default + Into<f64> {
+    /// Whether every sample can be represented in Float32 without rounding.
+    const EXACT_IN_F32: bool = false;
+    /// Integer storage has neither signed zeros nor nonfinite samples.
+    const IS_INTEGER: bool = false;
     /// Least sample under this type's ordering.
     const LOW: Self;
     /// Greatest sample under this type's ordering.
@@ -12,6 +16,10 @@ pub trait Scalar: Copy + Default + Into<f64> {
     fn max_sample(self, other: Self) -> Self;
     /// Store a real value, rounding integer destinations to nearest even.
     fn nearest(value: f64) -> Self;
+    /// Same storage policy as [Self::nearest], directly from a Float32 result.
+    fn nearest_f32(value: f32) -> Self {
+        Self::nearest(value.into())
+    }
     /// Store a real value, truncating fractional parts for integer destinations.
     fn truncate(value: f64) -> Self;
     /// ndimage interpolation rounds integer half ties away from zero.
@@ -27,11 +35,23 @@ pub trait Scalar: Copy + Default + Into<f64> {
 macro_rules! integers {
     ($($t:ty),*) => {$(
         impl Scalar for $t {
+            const EXACT_IN_F32: bool = Self::BITS <= f32::MANTISSA_DIGITS;
+            const IS_INTEGER: bool = true;
             const LOW: Self = Self::MIN;
             const HIGH: Self = Self::MAX;
             fn min_sample(self, other: Self) -> Self { self.min(other) }
             fn max_sample(self, other: Self) -> Self { self.max(other) }
-            fn nearest(value: f64) -> Self { value.round_ties_even() as Self }
+            #[inline]
+            fn nearest(value: f64) -> Self {
+                // CPU tuning: same-width Float64 to Int64 lanes vectorize on
+                // Apple M1. Saturating to i64 first covers both 32-bit ranges.
+                if Self::BITS == 32 && cfg!(target_arch = "aarch64") {
+                    (value.round_ties_even() as i64).clamp(Self::MIN as i64, Self::MAX as i64) as Self
+                } else {
+                    value.round_ties_even() as Self
+                }
+            }
+            fn nearest_f32(value: f32) -> Self { value.round_ties_even() as Self }
             fn truncate(value: f64) -> Self { value as Self }
         }
     )*};
@@ -41,6 +61,7 @@ integers!(u8, i8, u16, i16, u32, i32);
 macro_rules! floating {
     ($t:ty, $bits:ty) => {
         impl Scalar for $t {
+            const EXACT_IN_F32: bool = Self::MANTISSA_DIGITS <= f32::MANTISSA_DIGITS;
             // total_cmp puts negative NaNs before -inf and positive ones after +inf.
             const LOW: Self = Self::from_bits(<$bits>::MAX);
             const HIGH: Self = Self::from_bits(<$bits>::MAX >> 1);
@@ -59,6 +80,9 @@ macro_rules! floating {
                 }
             }
             fn nearest(value: f64) -> Self {
+                value as Self
+            }
+            fn nearest_f32(value: f32) -> Self {
                 value as Self
             }
             fn interpolated(value: f64) -> Self {

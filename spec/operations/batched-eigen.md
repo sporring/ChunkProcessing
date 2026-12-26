@@ -13,9 +13,10 @@ writing. All memory stays caller-owned and live for the synchronous call.
 No retained pointer, native execution allocation, worker or external scratch.
 Use bounded per-matrix locals, independent of the number of matrices.
 
-- Rust `tensor::symmetric_eigenvalues3_into(a: [R;6], out: [W;3])`,
-  `symmetric_eigenvector3_into(a: [R;6], index: usize, out: [W;3])` and
-  `symmetric_eigensystem3_into(a: [R;6], out: [W;12])` return
+- Rust uses [named components](cpu-extension.md#named-symmetric-tensors).
+  `tensor::symmetric_eigenvalues3_into(a: SymmetricTensor3<R>, out: [W;3])`,
+  `symmetric_eigenvector3_into(a: SymmetricTensor3<R>, index: usize, out: [W;3])` and
+  `symmetric_eigensystem3_into(a: SymmetricTensor3<R>, out: [W;12])` return
   `Result<(), ImageError>`.
 - Private C `cp_v1_symmetric_eigenvalues3_f32`, `cp_v1_symmetric_eigenvector3_f32`
   and `cp_v1_symmetric_eigensystem3_f32` take a table of six input pointers,

@@ -36,7 +36,7 @@ The [typed span specification](../spec/operations/typed-spans.md) covers the fir
 
 1. **Left-edge histograms.** In the [host reducer](https://github.com/sporring/stackProcessing/blob/37b8a8a7/src/StackProcessing.Core/StackChunk.fs#L2621) create one counts array per worker and enumeration. Pass active spans to `AccumulateBinnedInto`. Discard a failed partial, merge only matching domains and convert to the result map once. The existing Float64 overwrite call remains available.
 2. **Statistics and projection.** Use `StatisticsOf` on all eight types, then ordered `Merge`. For `AccumulateProjection`, supply one XY Float32 accumulator in Z order. Keep the rounded transformed term separate from the addition. Exercise actual partition sizes on large-offset, low-variance data.
-3. **Conversions and fused stretch.** Use `CastInto` for all distinct pairs of the eight types. Retain the host's 64-bit integer conversions. Replace the three-stage scalar stretch with one `StretchInto` call. Validate input bounds before enumeration, allow inverted output and expect Float32 working precision. Test explicit FMA near integer ties before switching.
+3. **Conversions and fused stretch.** Use `CastInto` for all distinct pairs of the eight types. Retain the host's 64-bit integer conversions. Replace the three-stage scalar stretch with one `StretchInto` call. Validate input bounds before enumeration, allow inverted output and follow the [working precision by pixel type](../spec/operations/typed-spans.md#fused-intensity-stretch). Test explicit FMA near integer ties before switching.
 
 ### Ordered equalization and noise delivered here
 

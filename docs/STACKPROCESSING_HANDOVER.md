@@ -1,5 +1,17 @@
 # StackProcessing handover — adopt ChunkProcessing numerical and memory defaults
 
+The Rust [PlaneWindow](API.md#borrow-full-xy-planes-in-rust) records
+the first global Z of a retained interval. Existing .NET and private C
+signatures are unchanged. Keep supplying the exact clipped input range
+with one global Z per descriptor. There is no need to change pinning,
+pooling or scheduling. The [single-worker measurements](../benchmarks/PLANE_WINDOW.md)
+cover Rust kernel calls only.
+
+The [named Rust tensor](API.md#named-symmetric-tensors-in-rust) preserves
+the existing .NET component order XX, XY, XZ, YY, YZ, ZZ. Continue
+lending the six component spans separately. The adapter maps them
+once per call. No change to F# tensor ownership or scheduling is needed.
+
 ## 0.1 package integration
 
 The [package guide](PACKAGING.md#stackprocessing) describes the optional
@@ -17,6 +29,19 @@ The Python API additions require no changes to managed callers.
 Use the [verified feed](PACKAGING.md#download-a-verified-feed) from one
 commit and a fresh NuGet cache for further trials. Check application
 publish and trimming separately before changing defaults.
+
+## Intensity stretch after 0.1.0
+
+Keep calling `Native.StretchInto` with same-type spans and double bounds.
+Pass the original bounds without narrowing. The new native implementation
+uses Float64 throughout for UInt32, Int32 and Float64. For example, an
+identity stretch over [0, 4294967295] now preserves 16777217. Compare
+against the [shared fixtures](../tests/fixtures/typed-spans.json) when
+updating the native build. Check pipelines that rely on old rounded
+values or on rejection of closely spaced bounds. The other five types
+keep Float32 arithmetic. Mixed source and destination types are currently
+available through [Rust](../spec/operations/typed-spans.md#fused-intensity-stretch)
+only. No new scratch or pooled buffers are required.
 
 ## Float32 median on borrowed planes
 
@@ -394,9 +419,9 @@ Read both repositories' project instructions. Review the host's `docs/CHUNKPROCE
 
 ## Numerical standard
 
-1. Use `Native.ConvolvePlaneInto` and `Native.ConvolveAxisPlaneInto` for UInt8, Int8, UInt16, Int16, Int32 and Float32. Keep supplied, unflipped Float32 taps in ZYX order with X fastest. Start at +0 and perform one Float32 fused multiply-add per contributing tap in order. Clip at physical edges with zero exterior and no renormalization. Fixed and axis calls with equivalent kernels must agree bit for bit. Preserve the distinction between full 3D kernels and separable passes.
-2. Convert integer samples directly to Float32 at use. Round ties to even and saturate once per output **after each pass**. Preserve typed intermediates. Int32 values above 2²⁴ in magnitude can lose precision. Include the one-tap witness 16,777,217 → 16,777,216. Full-range Int32 differences from C++ can exceed one level. Do not introduce conversion images or silently substitute Float64.
-3. Replace the exact-XY eligibility workaround using `CorrelateInto` with typed plane calls. Dense wide correlation uses Float64 FMA for integer and Float64 images and has a different precision contract. Retain it only for operations explicitly defined that way.
+1. Use `Native.ConvolvePlaneInto` and `Native.ConvolveAxisPlaneInto` for UInt8, Int8, UInt16, Int16, Int32 and Float32. Keep supplied, unflipped Float32 taps in ZYX order with X fastest. Start at +0 and perform one fused multiply-add per contributing tap in order. For Int32 use Float64 accumulation with exactly widened Float32 weights. Use Float32 accumulation for the other five types. Clip at physical edges with zero exterior and no renormalization. Fixed and axis calls with equivalent kernels must agree bit for bit. Preserve the distinction between full 3D kernels and separable passes.
+2. Round ties to even and saturate once per output **after each pass**. Preserve typed intermediates. Update Int32 expectations when upgrading from 0.1.0. A unit tap now preserves 16,777,217. Three unit taps on [16,777,217, 1, −16,777,216] give 2 at the center. Check both fixed and axis calls with `bindings/dotnet/kernels.fsx`. Keep the existing overloads, clipped planes and workspace query. The [M1 measurements](../benchmarks/GENERIC_CONVOLUTION.md) quantify the Int32 precision cost. In the [full-range comparison](../reference/README.md#integer-plane-profiles), 40,224 of 43,896 fixed and 184,364 of 218,436 axis results differed from the local C++ build. Every differing Int32 result matched the scalar Float64 FMA check. Test downstream thresholds against the new standard before adoption.
+3. Replace the exact-XY eligibility workaround using `CorrelateInto` with typed plane calls. Dense wide correlation uses Float64 FMA for integer and Float64 images, so it differs from plane calls on 8- and 16-bit integers. Retain it only for operations explicitly defined that way.
 4. Keep StackProcessing Gaussian zero-exterior, separable X → Y → Z with `Native.PlanGaussianAxis`. Validate every argument. Skip only identity axes, including ±0 sigma. Forward the original owner when all axes are disabled. Keep subsequent derivatives active. The reflected Z → Y → X Gaussian uses Float64 FMA and truncating integer stores for other consumers. Keep it separate.
 5. Apply fused arithmetic to finite differences and Sobel according to the stencil specification. Preserve derivative signs, component order, Float32 intermediate stores for mixed derivatives and trace order. Do not change unrelated vector, geometry or reduction arithmetic.
 

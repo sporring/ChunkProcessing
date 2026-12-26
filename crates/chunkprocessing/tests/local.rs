@@ -4,8 +4,8 @@ fn minimum_seams() {
     let a = [1, 4, 2, 9, 3];
     for cut in 1..5 {
         let v = [
-            ImageView::new(&a, [cut]).unwrap(),
-            ImageView::new(&a[cut as usize..], [5 - cut])
+            View::new(&a, [cut]).unwrap(),
+            View::new(&a[cut as usize..], [5 - cut])
                 .unwrap()
                 .at([cut])
                 .unwrap(),
@@ -14,7 +14,7 @@ fn minimum_seams() {
         minimum_into(
             Window::slabs(Shape::new([5]).unwrap(), 0, &v).unwrap(),
             [true],
-            ImageViewMut::new(&mut b, [5]).unwrap(),
+            ViewMut::new(&mut b, [5]).unwrap(),
         )
         .unwrap();
         assert_eq!(b, [1, 1, 2, 2, 3, 77]);
@@ -27,7 +27,7 @@ fn box_and_differences() {
     let plan = box_filter([0, 0, 1]).unwrap();
     plan.apply_f32(
         src,
-        ImageViewMut::new(&mut dst, [1, 1, 3]).unwrap(),
+        ViewMut::new(&mut dst, [1, 1, 3]).unwrap(),
         &mut [0.; 6],
     )
     .unwrap();
@@ -39,7 +39,7 @@ fn box_and_differences() {
             Window::whole(&signal, [1, 1, 7]).unwrap(),
             2,
             order,
-            ImageViewMut::new(&mut out, [1; 3])
+            ViewMut::new(&mut out, [1; 3])
                 .unwrap()
                 .at([0, 0, 3])
                 .unwrap(),
@@ -58,7 +58,7 @@ fn sobel_grid_median_and_missing_coverage() {
         .iter()
         .enumerate()
         .map(|(i, p)| {
-            ImageView::new(p, [1, 5, 5])
+            View::new(p, [1, 5, 5])
                 .unwrap()
                 .at([i as u64, 0, 0])
                 .unwrap()
@@ -67,8 +67,8 @@ fn sobel_grid_median_and_missing_coverage() {
     let shape = Shape::new([5; 3]).unwrap();
     let grid = Window::grid(shape, [1, 5, 5], &parts).unwrap();
     let mut out = [99.; 2];
-    fn point(s: &mut [f32]) -> ImageViewMut<'_, f32, 3> {
-        ImageViewMut::new(s, [1; 3]).unwrap().at([2; 3]).unwrap()
+    fn point(s: &mut [f32]) -> ViewMut<'_, f32, 3> {
+        ViewMut::new(s, [1; 3]).unwrap().at([2; 3]).unwrap()
     }
     sobel_into(grid, point(&mut out)).unwrap();
     assert_eq!(out, [2., 99.]);
@@ -85,7 +85,7 @@ fn sobel_grid_median_and_missing_coverage() {
     median_into(
         Window::whole(&[7], [1; 3]).unwrap(),
         1,
-        ImageViewMut::new(&mut b, [1; 3]).unwrap(),
+        ViewMut::new(&mut b, [1; 3]).unwrap(),
         &mut [0; 27],
     )
     .unwrap();
@@ -195,15 +195,15 @@ fn sobel_borrowed_x_seams() {
     let dims = [d, h, w];
     for split in [1, 64, 130] {
         let parts = [
-            ImageView::strided(&data, [d, h, split], [524, 131, 1]).unwrap(),
-            ImageView::strided(&data[split as usize..], [d, h, w - split], [524, 131, 1])
+            View::strided(&data, [d, h, split], [524, 131, 1]).unwrap(),
+            View::strided(&data[split as usize..], [d, h, w - split], [524, 131, 1])
                 .unwrap()
                 .at([0, 0, split])
                 .unwrap(),
         ];
         let src = Window::slabs(Shape::new(dims).unwrap(), 2, &parts).unwrap();
         let mut out = vec![0.; data.len()];
-        sobel_into(src, ImageViewMut::new(&mut out, dims).unwrap()).unwrap();
+        sobel_into(src, ViewMut::new(&mut out, dims).unwrap()).unwrap();
         for (i, &v) in out.iter().enumerate() {
             let p = [i / 524, i / 131 % 4, i % 131];
             let mut grad = [0f32; 3];
@@ -286,7 +286,7 @@ fn sobel_fuses_squared_components_in_xyz_order() {
     let mut dst = [0.; 27];
     sobel_into(
         Window::whole(&input, [3; 3]).unwrap(),
-        ImageViewMut::new(&mut dst, [3; 3]).unwrap(),
+        ViewMut::new(&mut dst, [3; 3]).unwrap(),
     )
     .unwrap();
     assert_eq!(dst[13].to_bits(), 1105327220);

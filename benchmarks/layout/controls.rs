@@ -1,7 +1,7 @@
 //! Fixed-address diagnostic for other consumers of Window.
 use chunkprocessing::{
     geometry::{affine_into, crop_into, resize_into, Interpolation},
-    Gaussian, GaussianMode, ImageView, ImageViewMut, Shape, Window,
+    Gaussian, GaussianMode, Shape, View, ViewMut, Window,
 };
 use std::time::Instant;
 
@@ -11,7 +11,7 @@ fn measure(
     src: &[f32],
     dims: [u64; 3],
     expected: &[f32],
-    mut apply: impl FnMut(Window<f32, 3>, ImageViewMut<f32, 3>),
+    mut apply: impl FnMut(Window<f32, 3>, ViewMut<f32, 3>),
 ) {
     let shape = Shape::new(input).unwrap();
     let groups = [1, 2, 4, 8, 16, 32].map(|count| {
@@ -19,7 +19,7 @@ fn measure(
         src.chunks_exact(src.len() / count as usize)
             .enumerate()
             .map(|(i, a)| {
-                ImageView::new(a, [d, input[1], input[2]])
+                View::new(a, [d, input[1], input[2]])
                     .unwrap()
                     .at([i as u64 * d, 0, 0])
                     .unwrap()
@@ -38,7 +38,7 @@ fn measure(
         .iter()
         .enumerate()
         .map(|(z, p)| {
-            ImageView::new(p, [1, h, w])
+            View::new(p, [1, h, w])
                 .unwrap()
                 .at([z as u64, 0, 0])
                 .unwrap()
@@ -48,13 +48,13 @@ fn measure(
     let uneven = [1, 3, 2, 7, 2, 1, 6, 9, 1].map(|d| {
         let start = z;
         z += d;
-        ImageView::new(&src[(start * h * w) as usize..], [d, h, w])
+        View::new(&src[(start * h * w) as usize..], [d, h, w])
             .unwrap()
             .at([start, 0, 0])
             .unwrap()
     });
     let halves = [0, w / 2].map(|x| {
-        ImageView::strided(
+        View::strided(
             &src[x as usize..],
             [input[0], h, w / 2],
             [(h * w) as usize, w as usize, 1],
@@ -81,7 +81,7 @@ fn measure(
             let start = Instant::now();
             apply(
                 Window::slabs(shape, axis, views).unwrap(),
-                ImageViewMut::new(&mut out, dims).unwrap(),
+                ViewMut::new(&mut out, dims).unwrap(),
             );
             let ns = start.elapsed().as_nanos();
             assert_eq!(out, expected);

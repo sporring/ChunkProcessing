@@ -54,14 +54,14 @@ impl<const D: usize> Layout<D> {
 
 /// Immutable pitched or contiguous samples. Strides are measured in elements.
 #[derive(Clone, Copy, Debug)]
-pub struct ImageView<'a, T, const D: usize> {
+pub struct View<'a, T, const D: usize> {
     data: &'a [T],
     layout: Layout<D>,
 }
 
 /// Exclusive output with padding and unused capacity excluded from writes.
 #[derive(Debug)]
-pub struct ImageViewMut<'a, T, const D: usize> {
+pub struct ViewMut<'a, T, const D: usize> {
     data: &'a mut [T],
     layout: Layout<D>,
 }
@@ -93,7 +93,7 @@ macro_rules! constructors {
         }
     };
 }
-impl<'a, T, const D: usize> ImageView<'a, T, D> {
+impl<'a, T, const D: usize> View<'a, T, D> {
     constructors!(&'a [T]);
     pub(crate) fn packed(&self, region: Region<D>) -> Option<&'a [T]> {
         Some(&self.data[self.layout.packed_range(region)?])
@@ -102,7 +102,7 @@ impl<'a, T, const D: usize> ImageView<'a, T, D> {
         &self.data[self.layout.range(p)]
     }
 }
-impl<'a, T, const D: usize> ImageViewMut<'a, T, D> {
+impl<'a, T, const D: usize> ViewMut<'a, T, D> {
     constructors!(&'a mut [T]);
     pub(crate) fn packed_mut(&mut self, region: Region<D>) -> Option<&mut [T]> {
         Some(&mut self.data[self.layout.packed_range(region)?])
@@ -119,7 +119,7 @@ impl Layout<3> {
     }
 }
 
-impl<'a, T> ImageView<'a, T, 3> {
+impl<'a, T> View<'a, T, 3> {
     pub(crate) fn dense_data(&self) -> Option<&'a [T]> {
         Some(&self.data[..self.layout.dense_len()?])
     }
@@ -134,7 +134,7 @@ impl<'a, T> ImageView<'a, T, 3> {
     }
 }
 
-impl<T> ImageViewMut<'_, T, 3> {
+impl<T> ViewMut<'_, T, 3> {
     pub(crate) fn dense_data_mut(&mut self) -> Option<&mut [T]> {
         Some(&mut self.data[..self.layout.dense_len()?])
     }

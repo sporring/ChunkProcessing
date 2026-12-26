@@ -114,14 +114,11 @@ pub unsafe extern "C" fn cp_v1_stencil_f32(
         let shape = [size(d)?, size(h)?, size(w)?];
         let index = size(z)?;
         validate(input, output, area, first, &[])?;
-        let mut sources = [&[][..]; 3];
+        // SAFETY: validate checked all immutable sample ranges, lengths,
+        // table order and disjointness with every output.
+        let planes = unsafe { validated_table(input) };
         let mut targets: [&mut [f32]; 6] = std::array::from_fn(|_| &mut [][..]);
-        let planes = &mut sources[..input.len()];
         let out = &mut targets[..output.len()];
-        for (p, s) in input.iter().zip(planes.iter_mut()) {
-            // SAFETY: validate checked these immutable source ranges.
-            *s = unsafe { slice::from_raw_parts(p.data, area) };
-        }
         for (p, s) in output.iter().zip(out.iter_mut()) {
             // SAFETY: validate checked exclusive output ranges.
             *s = unsafe { slice::from_raw_parts_mut(p.data, area) };
@@ -131,10 +128,12 @@ pub unsafe extern "C" fn cp_v1_stencil_f32(
         } else {
             chunkprocessing::PlaneBoundary::Zero
         };
+        let window =
+            || PlaneWindow::from_owners(shape, first as usize, planes).map_err(|_| INVALID);
         let result = match (op, out) {
             (0, [dst]) => {
                 let view = |i: usize| {
-                    ImageView::new(planes[i], [1, h, w])
+                    View::new(planes[i].as_ref(), [1, h, w])
                         .and_then(|v| v.at([first + i as u64, 0, 0]))
                         .map_err(|_| INVALID)
                 };
@@ -143,27 +142,29 @@ pub unsafe extern "C" fn cp_v1_stencil_f32(
                     *v = view(i)?;
                 }
                 let win = Window::slabs(domain, 0, &views[..planes.len()]).map_err(|_| INVALID)?;
-                let target = ImageViewMut::new(dst, [1, h, w])
+                let target = ViewMut::new(dst, [1, h, w])
                     .and_then(|v| v.at([z, 0, 0]))
                     .map_err(|_| INVALID)?;
                 filters::sobel_into(win, target)
             }
-            (1 | 4, [x, y, z]) => filters::gradient_plane_with_boundary_into(
-                shape,
-                index,
-                planes,
-                boundary,
-                [x, y, z],
-            ),
+            (1 | 4, [x, y, z]) => {
+                filters::gradient_plane_with_boundary_into(window()?, index, boundary, [x, y, z])
+            }
             (2 | 5, [xx, xy, xz, yy, yz, zz]) => filters::hessian_plane_with_boundary_into(
-                shape,
+                window()?,
                 index,
-                planes,
                 boundary,
-                [xx, xy, xz, yy, yz, zz],
+                SymmetricTensor3 {
+                    xx,
+                    xy,
+                    xz,
+                    yy,
+                    yz,
+                    zz,
+                },
             ),
             (3 | 6, [dst]) => {
-                filters::laplacian_plane_with_boundary_into(shape, index, planes, boundary, [dst])
+                filters::laplacian_plane_with_boundary_into(window()?, index, boundary, [dst])
             }
             _ => return Err(INVALID),
         };
