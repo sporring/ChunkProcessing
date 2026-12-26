@@ -1,0 +1,238 @@
+{
+  "os": "Windows",
+  "release": "11",
+  "arch": "AMD64",
+  "logical_cpus": 16,
+  "rustc": "rustc 1.101.0 (4fe83d837 2026-12-22)\nbinary: rustc\ncommit-hash: 4fe83d837d4fb63f0c49e9bf5c74ea07cb8ced25\ncommit-date: 2026-12-22\nhost: x86_64-pc-windows-msvc\nrelease: 1.101.0\nLLVM version: 23.1.8",
+  "cargo": "cargo 1.101.0 (6b5fa4792 2026-12-16)",
+  "python": "3.12.10",
+  "revision": "20aa80f364df3bce105bf039e540de0820fce8e4",
+  "dirty": false,
+  "model": "{\"Name\":\"AMD Ryzen 7 4800HS with Radeon Graphics         \",\"NumberOfCores\":8,\"NumberOfLogicalProcessors\":16}",
+  "memory_bytes": "16556564480",
+  "power": "Power Scheme GUID: 381b4222-f694-41f0-9685-ff5bb260df2e  (Balanced)",
+  "start": "2026-12-26T18:04:31.602802+00:00",
+  "triple": "x86_64-pc-windows-msvc",
+  "launches": 4,
+  "samples": 7,
+  "profiles": {
+    "portable": {
+      "flags": [],
+      "features": {
+        "sse2": {
+          "compiled": true,
+          "detected": true
+        },
+        "sse4.1": {
+          "compiled": false,
+          "detected": true
+        },
+        "popcnt": {
+          "compiled": false,
+          "detected": true
+        },
+        "avx": {
+          "compiled": false,
+          "detected": true
+        },
+        "avx2": {
+          "compiled": false,
+          "detected": true
+        },
+        "fma": {
+          "compiled": false,
+          "detected": true
+        },
+        "avx512f": {
+          "compiled": false,
+          "detected": false
+        },
+        "avx512bw": {
+          "compiled": false,
+          "detected": false
+        },
+        "avx512vpopcntdq": {
+          "compiled": false,
+          "detected": false
+        }
+      },
+      "cfg": [
+        "debug_assertions",
+        "panic=\"unwind\"",
+        "target_abi=\"\"",
+        "target_arch=\"x86_64\"",
+        "target_endian=\"little\"",
+        "target_env=\"msvc\"",
+        "target_family=\"windows\"",
+        "target_feature=\"cmpxchg16b\"",
+        "target_feature=\"fxsr\"",
+        "target_feature=\"sse\"",
+        "target_feature=\"sse2\"",
+        "target_feature=\"sse3\"",
+        "target_has_atomic=\"128\"",
+        "target_has_atomic=\"16\"",
+        "target_has_atomic=\"32\"",
+        "target_has_atomic=\"64\"",
+        "target_has_atomic=\"8\"",
+        "target_has_atomic=\"ptr\"",
+        "target_has_atomic_primitive_alignment=\"128\"",
+        "target_has_atomic_primitive_alignment=\"16\"",
+        "target_has_atomic_primitive_alignment=\"32\"",
+        "target_has_atomic_primitive_alignment=\"64\"",
+        "target_has_atomic_primitive_alignment=\"8\"",
+        "target_has_atomic_primitive_alignment=\"ptr\"",
+        "target_os=\"windows\"",
+        "target_pointer_width=\"64\"",
+        "target_vendor=\"pc\"",
+        "windows"
+      ]
+    },
+    "native": {
+      "flags": [
+        "-Ctarget-cpu=native"
+      ],
+      "features": {
+        "sse2": {
+          "compiled": true,
+          "detected": true
+        },
+        "sse4.1": {
+          "compiled": true,
+          "detected": true
+        },
+        "popcnt": {
+          "compiled": true,
+          "detected": true
+        },
+        "avx": {
+          "compiled": true,
+          "detected": true
+        },
+        "avx2": {
+          "compiled": true,
+          "detected": true
+        },
+        "fma": {
+          "compiled": true,
+          "detected": true
+        },
+        "avx512f": {
+          "compiled": false,
+          "detected": false
+        },
+        "avx512bw": {
+          "compiled": false,
+          "detected": false
+        },
+        "avx512vpopcntdq": {
+          "compiled": false,
+          "detected": false
+        }
+      },
+      "cfg": [
+        "debug_assertions",
+        "panic=\"unwind\"",
+        "target_abi=\"\"",
+        "target_arch=\"x86_64\"",
+        "target_endian=\"little\"",
+        "target_env=\"msvc\"",
+        "target_family=\"windows\"",
+        "target_feature=\"adx\"",
+        "target_feature=\"aes\"",
+        "target_feature=\"avx\"",
+        "target_feature=\"avx2\"",
+        "target_feature=\"bmi1\"",
+        "target_feature=\"bmi2\"",
+        "target_feature=\"cmpxchg16b\"",
+        "target_feature=\"f16c\"",
+        "target_feature=\"fma\"",
+        "target_feature=\"fxsr\"",
+        "target_feature=\"lzcnt\"",
+        "target_feature=\"movbe\"",
+        "target_feature=\"pclmulqdq\"",
+        "target_feature=\"popcnt\"",
+        "target_feature=\"rdrand\"",
+        "target_feature=\"rdseed\"",
+        "target_feature=\"sha\"",
+        "target_feature=\"sse\"",
+        "target_feature=\"sse2\"",
+        "target_feature=\"sse3\"",
+        "target_feature=\"sse4.1\"",
+        "target_feature=\"sse4.2\"",
+        "target_feature=\"sse4a\"",
+        "target_feature=\"ssse3\"",
+        "target_feature=\"xsave\"",
+        "target_feature=\"xsavec\"",
+        "target_feature=\"xsaveopt\"",
+        "target_feature=\"xsaves\"",
+        "target_has_atomic=\"128\"",
+        "target_has_atomic=\"16\"",
+        "target_has_atomic=\"32\"",
+        "target_has_atomic=\"64\"",
+        "target_has_atomic=\"8\"",
+        "target_has_atomic=\"ptr\"",
+        "target_has_atomic_primitive_alignment=\"128\"",
+        "target_has_atomic_primitive_alignment=\"16\"",
+        "target_has_atomic_primitive_alignment=\"32\"",
+        "target_has_atomic_primitive_alignment=\"64\"",
+        "target_has_atomic_primitive_alignment=\"8\"",
+        "target_has_atomic_primitive_alignment=\"ptr\"",
+        "target_os=\"windows\"",
+        "target_pointer_width=\"64\"",
+        "target_vendor=\"pc\"",
+        "windows"
+      ]
+    }
+  },
+  "runs": [
+    {
+      "profile": "portable",
+      "launch": 1,
+      "start": "2026-12-26T18:04:58.688098+00:00",
+      "end": "2026-12-26T18:05:00.389436+00:00"
+    },
+    {
+      "profile": "native",
+      "launch": 1,
+      "start": "2026-12-26T18:05:00.396433+00:00",
+      "end": "2026-12-26T18:05:01.612979+00:00"
+    },
+    {
+      "profile": "native",
+      "launch": 2,
+      "start": "2026-12-26T18:05:01.614986+00:00",
+      "end": "2026-12-26T18:05:02.810103+00:00"
+    },
+    {
+      "profile": "portable",
+      "launch": 2,
+      "start": "2026-12-26T18:05:02.811522+00:00",
+      "end": "2026-12-26T18:05:04.399474+00:00"
+    },
+    {
+      "profile": "portable",
+      "launch": 3,
+      "start": "2026-12-26T18:05:04.401459+00:00",
+      "end": "2026-12-26T18:05:05.973693+00:00"
+    },
+    {
+      "profile": "native",
+      "launch": 3,
+      "start": "2026-12-26T18:05:05.975710+00:00",
+      "end": "2026-12-26T18:05:07.170414+00:00"
+    },
+    {
+      "profile": "native",
+      "launch": 4,
+      "start": "2026-12-26T18:05:07.170414+00:00",
+      "end": "2026-12-26T18:05:08.374942+00:00"
+    },
+    {
+      "profile": "portable",
+      "launch": 4,
+      "start": "2026-12-26T18:05:08.378001+00:00",
+      "end": "2026-12-26T18:05:09.953810+00:00"
+    }
+  ],
+  "end": "2026-12-26T18:05:09.959289+00:00"
+}

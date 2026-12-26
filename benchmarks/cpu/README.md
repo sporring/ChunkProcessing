@@ -68,7 +68,13 @@ On an Apple M1 with macOS arm64 and Rust 1.100.1, the full run verified
 and warm-up visits reported zero allocations. Both builds reported the
 same Rust target features. The median of the 30 paired speedups was
 1.00× (individual cases 0.93–1.04×). This run gives no reason to require
-a host-tuned M1 build. Linux and Windows still need on-machine runs.
+a host-tuned M1 build.
+
+On [Windows 11 with a Ryzen 7 4800HS](../results/cpu/windows-4800hs-20aa80f/README.md),
+the native build ran the 256 × 512 Float32 X convolution 41.15× faster.
+The linked measurements include an FMA comparison with AVX2 held constant,
+a working-set sweep and a fixed-image strip test. Linux still needs an
+on-machine run.
 
 ## How to read the first results
 

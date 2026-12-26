@@ -1,6 +1,6 @@
 # CPU portability and future specializations
 
-The baseline is safe Rust compiled with the target's normal release settings. It already benefits from compiler vectorization. We measured the current loops on Apple M1, macOS arm64 with Rust 1.100.1. No Intel, AMD or other Arm speedup is established. Continue developing on M1 while collecting evidence elsewhere as hosts become available.
+The baseline is safe Rust compiled with the target's normal release settings. It already benefits from compiler vectorization. Measurements cover Apple M1 on macOS arm64 with Rust 1.100.1 and [AMD Ryzen 7 4800HS on Windows 11](../benchmarks/results/cpu/windows-4800hs-20aa80f/README.md) with Rust 1.101.0. The Windows results make Float32 convolution a priority for testing runtime FMA selection. Confirm the results on other processors before changing package defaults.
 
 The [portable numerical contract](../spec/numerics.md) requires fused multiply-add for every convolution tap, including physical edges. Use Float64 sums for Int32, UInt32 and Float64, Float32 for smaller integers and Float32. Use Rust `mul_add` regardless of hardware support. Measure software fallback costs on generic x86-64 builds. Any future CPU dispatch must preserve these results. For integer planes run the [native comparison](../reference/stackprocessing/integer_planes.py) separately from the hand-derived fixtures. Check UInt8 fixed rows, clipped X taps, width-one Y and Int32 inputs outside the exact Float32 integer range.
 
