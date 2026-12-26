@@ -273,6 +273,9 @@ macro_rules! integer_target {
     ($dst:ty, $($src:ty),*) => {
         $(
             impl SaturatingFrom<$src> for $dst {
+                // CPU tuning: expose the clamp to the caller's vectorizer
+                // even when the typed loop is in the bindings crate.
+                #[inline]
                 fn saturated(x: $src) -> Self {
                     i64::from(x).clamp(Self::MIN as i64, Self::MAX as i64) as Self
                 }

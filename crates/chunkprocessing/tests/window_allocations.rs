@@ -620,3 +620,35 @@ fn generic_convolution_allocates_no_pixel_storage() {
     check!(f64, f64);
     assert_eq!(before, count());
 }
+
+#[test]
+fn integer_and_vector_blocks_use_no_heap() {
+    use std::hint::black_box;
+    let input = vec![257u16; 32771];
+    let mut bytes = vec![0u8; input.len()];
+    let x = vec![1.0; input.len()];
+    let mut planes = [(); 3].map(|_| vec![99.; input.len()]);
+    let before = count();
+    intensity::saturating_cast_into(black_box(&input), &mut bytes).unwrap();
+    let s = reductions::Statistics::of(&bytes);
+    components::project_into(
+        [&x; 3],
+        [[1., 2., 3.]; 3],
+        planes.each_mut().map(Vec::as_mut_slice),
+    )
+    .unwrap();
+    black_box(&planes);
+    components::cross_into(
+        [&x; 3],
+        [1., 2., 3.],
+        planes.each_mut().map(Vec::as_mut_slice),
+    )
+    .unwrap();
+    black_box((&planes, s));
+    assert_eq!(count() - before, 0);
+    assert_eq!(s.sum, 255. * input.len() as f64);
+    assert!(planes
+        .iter()
+        .zip([1., -2., 1.])
+        .all(|(p, v)| p.iter().all(|&x| x == v)));
+}

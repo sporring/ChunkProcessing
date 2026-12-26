@@ -56,6 +56,29 @@ pub fn magnitude_into([x, y, z]: [&[f32]; 3], out: &mut [f32]) -> Result<()> {
     }
     Ok(())
 }
+
+// CPU tuning: reuse each XYZ block for the three output rows. The
+// measured block size is specific to the AArch64 build. No scratch.
+#[inline]
+fn vector_blocks(
+    src: [&[f32]; 3],
+    dst: [&mut [f32]; 3],
+    apply: impl Fn([&[f32]; 3], [&mut [f32]; 3]),
+) {
+    const BLOCK: usize = 4096;
+    if !cfg!(target_arch = "aarch64") || src[0].len() <= BLOCK {
+        return apply(src, dst);
+    }
+    let mut dst = dst;
+    for start in (0..src[0].len()).step_by(BLOCK) {
+        let end = (start + BLOCK).min(src[0].len());
+        apply(
+            src.map(|s| &s[start..end]),
+            dst.each_mut().map(|d| &mut d[start..end]),
+        );
+    }
+}
+
 /// Multiply each XYZ vector by a three-row basis into three output slices.
 pub fn project_into(
     [x, y, z]: [&[f32]; 3],
@@ -64,11 +87,13 @@ pub fn project_into(
 ) -> Result<()> {
     sizes(x.len(), [x.len(), y.len(), z.len()])?;
     sizes(x.len(), dst.each_ref().map(|d| d.len()))?;
-    for (row, [a, b, c]) in dst.into_iter().zip(basis) {
-        for (i, d) in row.iter_mut().enumerate() {
-            *d = a * x[i] + b * y[i] + c * z[i];
+    vector_blocks([x, y, z], dst, |[x, y, z], dst| {
+        for (row, [a, b, c]) in dst.into_iter().zip(basis) {
+            for (i, d) in row.iter_mut().enumerate() {
+                *d = a * x[i] + b * y[i] + c * z[i];
+            }
         }
-    }
+    });
     Ok(())
 }
 
@@ -119,12 +144,14 @@ pub fn dot_into(v: [&[f32]; 3], r: [f32; 3], out: &mut [f32]) -> Result<()> {
 pub fn cross_into(v: [&[f32]; 3], r: [f32; 3], out: [&mut [f32]; 3]) -> Result<()> {
     validate(v, r, v[0].len())?;
     sizes(v[0].len(), out.each_ref().map(|d| d.len()))?;
-    for (i, d) in out.into_iter().enumerate() {
-        let (j, k) = ((i + 1) % 3, (i + 2) % 3);
-        for (t, a) in d.iter_mut().enumerate() {
-            *a = v[j][t] * r[k] - v[k][t] * r[j];
+    vector_blocks(v, out, |v, out| {
+        for (i, d) in out.into_iter().enumerate() {
+            let (j, k) = ((i + 1) % 3, (i + 2) % 3);
+            for (t, a) in d.iter_mut().enumerate() {
+                *a = v[j][t] * r[k] - v[k][t] * r[j];
+            }
         }
-    }
+    });
     Ok(())
 }
 /// Write angles to a nonzero reference in radians. A near-zero input vector gives NaN.

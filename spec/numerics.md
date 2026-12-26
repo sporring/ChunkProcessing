@@ -25,6 +25,46 @@ This is the ChunkProcessing contract for Windows, Linux and macOS. Target verifi
    differences visible even when a later reference release changes.
    Preserve existing consumer profiles until adoption is explicit.
 
+## CPU optimization acceptance
+
+Apply the same rules in vector lanes and scalar tails. Prefer portable
+Rust with compile-time instruction selection. Keep the default target
+usable on the supported baseline CPUs. A faster host or extra instruction
+set must never be required to read a given image. Retain the operation's
+existing rounding points. A small average error cannot justify an
+outlier beyond the numerical contract.
+
+For the following optimizations require exact results against the previous
+implementation, including finite Float32 bits and signed zeros. Check NaN
+classification separately. Preserve length checks before mutation, the
+existing caller buffers, constant local storage and zero kernel allocations.
+
+* [Typed spans](operations/typed-spans.md) — integer casts clamp the exact
+  source to the destination range before narrowing. Check all 30 distinct
+  integer pairs, including negative values and both 32-bit extremes. The
+  optimized cross-crate loop should have no per-pixel conversion call.
+* [Statistics](operations/typed-spans.md) — for byte inputs keep the
+  existing 2²⁰-sample outer blocks and Float64 merge order. Exact partial
+  integer sums and sums of squares may use narrower registers if proven
+  safe even for a constant image of the largest magnitude. Test lengths
+  either side of every internal block size.
+* [Components](operations/cpu-extension.md#components-and-color) — projection
+  evaluates each row as `(a*x + b*y) + c*z` with separately rounded
+  Float32 products and sums. Cross products subtract separately rounded
+  products. Test cancellation, shared input slices and scalar tails.
+* [Binary lines](operations/binary-morphology.md) — a length-two pass
+  combines the center and the signed forward neighbor. Preserve canonical
+  bytes, including zero exterior independently on every axis. Test all
+  directions, erosion and dilation, singleton axes and odd widths.
+* [Window extrema](windows.md) — preserve the storage order including
+  signed zero and NaN bits for total-order selection. Test clipped and
+  full rows, short groups and split owners.
+
+Inspect optimized assembly and compare alternating warmed batches on
+identical inputs. Retain changes with a repeatable benefit and no
+systematic slowdown on the measured workloads. Report other targets'
+code generation and execution results separately.
+
 ## Fixed and axis plane calls
 
 Follow the [convolution type table](operations/convolution-3d.md#rust-calls)

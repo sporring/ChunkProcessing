@@ -1,5 +1,7 @@
 # CPU and streaming benchmarks
 
+[CPU operators](operators/README.md) compares saturation, statistics, vector arithmetic, binary masks and extrema, with a separate packed-mask control and cross-target assembly probes.
+
 [Named tensor components](SYMMETRIC_TENSOR.md) compares six borrowed component slices with the ordered array interface.
 
 [Plane windows](PLANE_WINDOW.md) compares exact and reused input intervals for morphology, convolution, Laplacian and median.

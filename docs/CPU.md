@@ -4,6 +4,31 @@ The baseline is safe Rust compiled with the target's normal release settings. It
 
 The [portable numerical contract](../spec/numerics.md) requires fused multiply-add for every convolution tap, including physical edges. Use Float64 sums for Int32, UInt32 and Float64, Float32 for smaller integers and Float32. Use Rust `mul_add` regardless of hardware support. Measure software fallback costs on generic x86-64 builds. Any future CPU dispatch must preserve these results. For integer planes run the [native comparison](../reference/stackprocessing/integer_planes.py) separately from the hand-derived fixtures. Check UInt8 fixed rows, clipped X taps, width-one Y and Int32 inputs outside the exact Float32 integer range.
 
+## Arithmetic and instruction selection
+
+The [operator measurements](../benchmarks/operators/README.md) compare
+the same input and destination addresses with the Rust kernels at
+`262d89c`. See the [acceptance criteria](../spec/numerics.md#cpu-optimization-acceptance).
+Rust selects the scalar type at compile time. LLVM selects instructions
+for the build target. The following decisions require no new runtime
+dispatch, public CPU flags, dependencies or unsafe code.
+
+| Family | Implementation and limits |
+|---|---|
+| Integer saturation | [SaturatingFrom](../crates/chunkprocessing/src/intensity.rs) exposes each exact integer clamp to the caller's vectorizer. Float-to-integer stores retain nearest-even rounding and NaN to zero. A rounded right shift or rounded pair average has different tie behavior. The [flat grayscale differences](../crates/chunkprocessing/src/array_filters.rs) explicitly wrap. [Non-flat morphology](../crates/chunkprocessing/src/array_filters/extended.rs) keeps signed heights and intermediate extrema wide until the final store. Saturating each intermediate would change both contracts. |
+| Fused arithmetic | [Convolution](../crates/chunkprocessing/src/convolution.rs), [Gaussian](../crates/chunkprocessing/src/gaussian.rs), stretch and [tensor scores](../crates/chunkprocessing/src/keypoints.rs) already request fused operations where specified. A negative multiplier expresses a fused subtraction. Keep real coefficients, tap order and accumulator width. A fixed-point or pairwise integer dot product would need a separate exactness and overflow proof. |
+| Widening and dot products | [Statistics](../crates/chunkprocessing/src/reductions.rs) accumulates 32,768 byte samples at a time in Int32. Even 32,768 × 255² = 2,130,739,200 fits. On AArch64 with `dotprod`, translate UInt8 by −128 in registers for signed dot products. The centered numerator nΣx² − (Σx)² is translation invariant. Restore the exact sum before computing the mean. All other builds accumulate unshifted bytes. Keep Int64 for 16-bit samples and Int128 for the centered numerator. |
+| Extrema | [Window extrema](../crates/chunkprocessing/src/window.rs) initialize full output rows from the first group of up to three real inputs. Partial rows still use a neutral initial value and explicit side halos. Integer min/max vectorize directly. Floating total order and the optional NaN propagation policy require their own comparisons. |
+| Mask logic and population count | [Binary lines](../crates/chunkprocessing/src/binary_morphology.rs) combine the center with the signed forward neighbor in one pass, then fold any remaining offsets. Keep canonical 0/1 bytes through the .NET boundary. A popcount discards positions. Packed storage is promising for several consecutive passes if callers can retain it. See the [packing experiment](../benchmarks/operators/README.md#packed-mask-control). |
+| Vector math | [Projection and cross product](../crates/chunkprocessing/src/components.rs) reuse 4,096-sample blocks on AArch64. Other targets and short spans use the direct rows. Preserve Float32 product rounding and XYZ order. For example, 4097² rounds to 16785408 in Float32. Subtracting that rounded value gives zero, while a fused operation gives one. See the [cancellation test](../crates/chunkprocessing/tests/cpu_operators.rs). Keep exact square root and division for normalized vectors. |
+| Absolute differences | [Registration](../crates/chunkprocessing/src/registration.rs) uses Euclidean point distances. A sum of absolute byte differences would change the metric. Revisit `abs_diff` with a widened sum if an image block matching operation needs that metric. |
+
+The default x86-64 targets still call `fmaf` in the stretch probe. An
+AVX2 and FMA build emitted vector instructions. A single portable package
+cannot assume those extensions on every x86-64 host. Keep baseline builds
+and benchmark an explicitly targeted build on Intel and AMD before deciding
+whether to offer variants. Do not set `target-cpu=native` on package builders.
+
 ## Where to look
 
 Run `rg 'CPU tuning|CPU numerics' crates/chunkprocessing/src`. A tuning choice may change after measurement. A numerical choice affects compatibility and requires an oracle before it changes.

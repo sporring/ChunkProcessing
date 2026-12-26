@@ -108,13 +108,20 @@ impl BinaryLine {
             .map_err(|_| MorphologyError::Window)?;
 
         let [dx, dy, dz] = self.direction;
-        dst.fill(u8::from(op == BinaryOp::Erode));
-        for t in -((self.length - 1) / 2)..=self.length / 2 {
+        // Every planned line includes t=0 and t=1. AND and OR are exact
+        // in any order within a pass. Never reorder the passes themselves.
+        if op == BinaryOp::Erode && dz != 0 && planes.len() < self.length as usize {
+            dst.fill(0);
+            return Ok(());
+        }
+        let center = planes[z - range.start].as_ref();
+        let neighbor = z.checked_add_signed(dz).and_then(|q| src.plane(q));
+        pair_into(op, center, neighbor, [dx, dy], width, dst);
+        if self.length == 2 {
+            return Ok(());
+        }
+        for t in (-((self.length - 1) / 2)..0).chain(2..=self.length / 2) {
             let Some(source_z) = z.checked_add_signed(t * dz).filter(|&i| i < depth) else {
-                if op == BinaryOp::Erode {
-                    dst.fill(0);
-                    break;
-                }
                 continue;
             };
             let plane = planes[source_z - range.start].as_ref();
@@ -155,6 +162,63 @@ impl BinaryLine {
             }
         }
         Ok(())
+    }
+}
+
+// CPU tuning: start with p and p + direction. Combine both
+// byte spans in one traversal without initializing or rereading dst.
+fn pair_into(
+    op: BinaryOp,
+    center: &[u8],
+    neighbor: Option<&[u8]>,
+    [dx, dy]: [isize; 2],
+    width: usize,
+    dst: &mut [u8],
+) {
+    let edge = |src: &[u8], out: &mut [u8]| match op {
+        BinaryOp::Dilate => out.copy_from_slice(src),
+        BinaryOp::Erode => out.fill(0),
+    };
+    let Some(other) = neighbor else {
+        return edge(center, dst);
+    };
+    let start = if dy < 0 { width } else { 0 };
+    let end = if dy > 0 { dst.len() - width } else { dst.len() };
+    let from = if dy > 0 { width } else { 0 };
+    edge(&center[..start], &mut dst[..start]);
+    edge(&center[end..], &mut dst[end..]);
+    let center = &center[start..end];
+    let other = &other[from..from + center.len()];
+    let dst = &mut dst[start..end];
+    let combine = |a: &[u8], b: &[u8], d: &mut [u8]| {
+        let triples = d.iter_mut().zip(a).zip(b);
+        match op {
+            BinaryOp::Dilate => {
+                for ((v, x), y) in triples {
+                    *v = x | y;
+                }
+            }
+            BinaryOp::Erode => {
+                for ((v, x), y) in triples {
+                    *v = x & y & 1;
+                }
+            }
+        }
+    };
+    if dx == 0 {
+        return combine(center, other, dst);
+    }
+    let x = usize::from(dx < 0);
+    let from = 1 - x;
+    let border = if dx < 0 { 0 } else { width - 1 };
+    for ((d, a), b) in dst
+        .chunks_exact_mut(width)
+        .zip(center.chunks_exact(width))
+        .zip(other.chunks_exact(width))
+    {
+        d[border] = if op == BinaryOp::Dilate { a[border] } else { 0 };
+        let end = x + width - 1;
+        combine(&a[x..end], &b[from..from + width - 1], &mut d[x..end]);
     }
 }
 

@@ -379,7 +379,6 @@ fn extrema_rows<
     for p in region.rows() {
         let out = dst.row_mut(p);
         let identity = if MIN { T::GREATEST } else { T::LEAST };
-        out.fill(U::save(identity));
         let rows = Region {
             start: from_fn(|i| {
                 if i == x {
@@ -397,7 +396,15 @@ fn extrema_rows<
             // reduction. Compare with one row per iteration on each target.
             // Combine three neighbors per destination load/store. Repeating
             // the last available row in a short group preserves the maximum.
+            // The center is always present. Initialize from the first
+            // group directly, without filling or loading a neutral row.
             let mut lines = rows.rows().map(&row);
+            let a = lines.next().expect("nonempty output row support");
+            let b = lines.next().unwrap_or(a);
+            let c = lines.next().unwrap_or(b);
+            for (((dst, &a), &b), &c) in out.iter_mut().zip(a).zip(b).zip(c) {
+                *dst = U::save(combine(a, combine(b, c)));
+            }
             while let Some(a) = lines.next() {
                 let b = lines.next().unwrap_or(a);
                 let c = lines.next().unwrap_or(b);
@@ -406,6 +413,7 @@ fn extrema_rows<
                 }
             }
         } else {
+            out.fill(U::save(identity));
             for mut q in rows.rows() {
                 // First reduce across the other axes, including the two X
                 // neighbors outside a partial output. Never pad at a cell edge.
