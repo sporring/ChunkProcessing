@@ -67,6 +67,7 @@ fn no_second_decoded_buffer() {
         dst.fill(0);
         measure(name, || a.read_chunk_into(&[0], &mut dst).unwrap());
         assert_eq!(dst, data);
+        check_volume(&dir.join(name), codec);
     }
     for (chunks, scratch) in [("[128,4096]", 0usize), ("[256,2048]", 524288)] {
         let dir = dir.join(format!("grid-{scratch}"));
@@ -93,4 +94,82 @@ fn no_second_decoded_buffer() {
         assert_eq!(dst, data);
     }
     fs::remove_dir_all(dir).unwrap();
+}
+
+fn check_volume(dir: &std::path::Path, codec: &str) {
+    const BLOCK: usize = 262144;
+    const SIZE: usize = 8 * BLOCK - 13;
+    fs::create_dir(dir).unwrap();
+    let template = r#"{"zarr_format":3,"node_type":"array","shape":[SIZE],"data_type":"uint8",
+        "chunk_grid":{"name":"regular","configuration":{"chunk_shape":[BLOCK]}},
+        "chunk_key_encoding":{"name":"default"},"fill_value":7,"codecs":[{"name":"bytes"}CODEC]}"#;
+    fs::write(
+        dir.join("zarr.json"),
+        template
+            .replace("SIZE", &SIZE.to_string())
+            .replace("BLOCK", &BLOCK.to_string())
+            .replace("CODEC", codec),
+    )
+    .unwrap();
+    let a = ZarrArray::open(dir, Access::Close, BLOCK).unwrap();
+    let mut dst = vec![99; SIZE + 2];
+    let mut expected = vec![7; SIZE];
+    // Even the missing clipped edge needs only decoded traversal scratch.
+    TOTAL.store(0, Ordering::Relaxed);
+    a.read_into(&mut dst[1..=SIZE]).unwrap();
+    assert!(TOTAL.load(Ordering::Relaxed) < BLOCK + 65536);
+    assert_eq!(&dst[1..=SIZE], &expected);
+    dst.fill(99);
+    let mut state = 17u32;
+    let noise: Vec<_> = (0..BLOCK)
+        .map(|_| {
+            state ^= state << 13;
+            state ^= state >> 17;
+            state ^= state << 5;
+            state as u8
+        })
+        .collect();
+    let flat = vec![11; BLOCK];
+    for (i, chunk) in expected.chunks_mut(BLOCK).enumerate() {
+        if i == 3 {
+            continue; // Missing between two long frames.
+        }
+        let src = if [0, 4, 6].contains(&i) {
+            &flat
+        } else {
+            &noise
+        };
+        a.write_chunk(&[i as u64], src).unwrap();
+        chunk.copy_from_slice(&src[..chunk.len()]);
+    }
+    let size = |i| fs::metadata(dir.join(format!("c/{i}"))).unwrap().len() as usize;
+    let encoded = if codec.is_empty() {
+        0
+    } else {
+        assert!(size(0) < size(1) / 2);
+        size(0) + size(1)
+    };
+    TOTAL.store(0, Ordering::Relaxed);
+    a.read_into(&mut dst[1..=SIZE]).unwrap();
+    let total = TOTAL.load(Ordering::Relaxed);
+    assert_eq!(&dst[1..=SIZE], &expected);
+    assert_eq!((dst[0], dst[SIZE + 1]), (99, 99));
+    // At most two record lengths, one decoded edge buffer and small paths.
+    println!("volume {codec} total={total} encoded budget={encoded}");
+    assert!(total < encoded + BLOCK + 65536, "{codec} requested {total}");
+
+    // Key 2 duplicates key 1. Its missing suffix would be valid stale data.
+    let path = dir.join("c/2");
+    for len in [size(1) - 1, 0, BLOCK * 2 + (1 << 20) + 1] {
+        fs::File::options()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_len(len as u64)
+            .unwrap();
+        MAX.store(0, Ordering::Relaxed);
+        assert!(a.read_into(&mut dst[1..=SIZE]).is_err());
+        assert!(MAX.load(Ordering::Relaxed) < BLOCK * 2);
+        assert_eq!((dst[0], dst[SIZE + 1]), (99, 99));
+    }
 }

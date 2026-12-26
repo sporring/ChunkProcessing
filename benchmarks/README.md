@@ -1,5 +1,7 @@
 # CPU and streaming benchmarks
 
+[Unequal matching and sparse filters](PERF45.md) compares compact pair records and filter metadata, sparse medians and mixed-output extrema.
+
 [CPU operators](operators/README.md) compares saturation, statistics, vector arithmetic, binary masks and extrema, with a separate packed-mask control and cross-target assembly probes.
 
 [Packed morphology](packed/README.md) measures full line chains with byte endpoints, UInt16 thresholding, and packed endpoints. Separate streaming processes measure peak RSS.

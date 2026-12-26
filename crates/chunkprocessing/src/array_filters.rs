@@ -218,7 +218,8 @@ impl<T: GreySample> Neighborhood<'_, T> {
         }
         let (slots, rows) = self.cache_layout(shape);
         let block = rows * w;
-        let mut keys = crate::filled(slots, None)?;
+        // Every logical row index is below the checked row count.
+        let mut keys = crate::filled(slots, usize::MAX)?;
         let opening = matches!(self.operation, Opening | WhiteTophat);
         let sign = if opening { -1 } else { 1 };
         for (i, out) in dst.chunks_exact_mut(block).enumerate() {
@@ -238,9 +239,9 @@ impl<T: GreySample> Neighborhood<'_, T> {
                     let key = py * depth + pz;
                     let slot = key % slots;
                     let buf = &mut work[slot * block..(slot + 1) * block];
-                    if keys[slot] != Some(key) {
+                    if keys[slot] != key {
                         self.extrema(shape, src, [pz, py], buf, !opening, !opening);
-                        keys[slot] = Some(key);
+                        keys[slot] = key;
                     }
                     &*buf
                 });
@@ -350,29 +351,63 @@ impl<T: GreySample> Neighborhood<'_, T> {
             return self.median(shape, src, dst, work);
         }
         let [d, h, w] = shape;
+        // CPU tuning: reduce a small X block in source precision. Only the
+        // final winners cross the type boundary, even for UInt32 to Float32.
+        const BLOCK: usize = 128;
+        let max = self.operation == Maximum;
+        let initial = if max { T::LOW } else { T::HIGH };
+        let mut block = [initial; BLOCK];
         for (i, row) in dst.chunks_exact_mut(w).enumerate() {
-            for (x, v) in row.iter_mut().enumerate() {
-                let mut best = if self.operation == Minimum {
-                    T::HIGH
-                } else {
-                    T::LOW
-                };
+            for (k, out) in row.chunks_mut(BLOCK).enumerate() {
+                let best = &mut block[..out.len()];
+                best.fill(initial);
                 for &[dz, dy, dx] in self.offsets {
-                    let sample = match (
-                        self.mode.shift(i / h, dz.into(), d),
-                        self.mode.shift(i % h, dy.into(), h),
-                        self.mode.shift(x, dx.into(), w),
-                    ) {
-                        (Some(z), Some(y), Some(q)) => src[(z * h + y) * w + q],
-                        _ => self.cval,
+                    let z = self.mode.shift(i / h, dz.into(), d);
+                    let y = self.mode.shift(i % h, dy.into(), h);
+                    let source = z.zip(y).map(|(z, y)| &src[(z * h + y) * w..][..w]);
+                    let merge = |a: T, b: T| {
+                        if max {
+                            a.max_sample(b)
+                        } else {
+                            a.min_sample(b)
+                        }
                     };
-                    best = if self.operation == Minimum {
-                        best.min_sample(sample)
-                    } else {
-                        best.max_sample(sample)
+                    let Some(source) = source else {
+                        for v in &mut *best {
+                            *v = merge(*v, self.cval);
+                        }
+                        continue;
                     };
+                    let x = k * BLOCK;
+                    let dx = i64::from(dx);
+                    let lo = ((-dx).max(0) as usize).saturating_sub(x).min(best.len());
+                    let hi = w
+                        .saturating_sub(dx.max(0) as usize)
+                        .saturating_sub(x)
+                        .min(best.len());
+                    let border = |j: usize, v: &mut T| {
+                        let value = self
+                            .mode
+                            .shift(x + j, dx, w)
+                            .map_or(self.cval, |q| source[q]);
+                        *v = merge(*v, value);
+                    };
+                    for (j, v) in best[..lo].iter_mut().enumerate() {
+                        border(j, v);
+                    }
+                    if lo < hi {
+                        let first = ((x + lo) as i64 + dx) as usize;
+                        for (v, &s) in best[lo..hi].iter_mut().zip(&source[first..]) {
+                            *v = merge(*v, s);
+                        }
+                    }
+                    for (j, v) in best[hi..].iter_mut().enumerate() {
+                        border(hi + j, v);
+                    }
                 }
-                *v = U::finish(best);
+                for (v, &winner) in out.iter_mut().zip(best.iter()) {
+                    *v = U::finish(winner);
+                }
             }
         }
         Ok(())
@@ -386,21 +421,52 @@ impl<T: GreySample> Neighborhood<'_, T> {
         work: &mut [T],
     ) -> Result<()> {
         let [d, h, w] = shape;
-        let mut rows = crate::filled(self.offsets.len(), (None, 0i64))?;
+        let mut rows = crate::filled(self.offsets.len(), &[][..])?;
+        let mut start = 0;
+        let mut end = w;
+        for &[_, _, dx] in self.offsets {
+            start = start.max((-i64::from(dx)).max(0) as usize);
+            end = end.min(w.saturating_sub(dx.max(0) as usize));
+        }
+        let start = start.min(end);
         for (i, out) in dst.chunks_exact_mut(w).enumerate() {
-            for (r, &[dz, dy, dx]) in rows.iter_mut().zip(self.offsets) {
-                let z = self.mode.shift(i / h, dz as i64, d);
-                let y = self.mode.shift(i % h, dy as i64, h);
-                *r = (
-                    z.zip(y).map(|(z, y)| &src[(z * h + y) * w..][..w]),
-                    dx as i64,
-                );
+            // Share only adjacent equal ZY lookups, retaining every vote in
+            // input order (including the first NaN for propagation).
+            let mut remaining = &mut rows[..];
+            for group in self.offsets.chunk_by(|a, b| a[..2] == b[..2]) {
+                let [dz, dy, _] = group[0];
+                let z = self.mode.shift(i / h, dz.into(), d);
+                let y = self.mode.shift(i % h, dy.into(), h);
+                let source = z
+                    .zip(y)
+                    .map_or(&[][..], |(z, y)| &src[(z * h + y) * w..][..w]);
+                let (votes, rest) = remaining.split_at_mut(group.len());
+                votes.fill(source);
+                remaining = rest;
             }
-            for (x, v) in out.iter_mut().enumerate() {
-                for (sample, &(row, dx)) in work.iter_mut().zip(&rows) {
-                    *sample = row
-                        .and_then(|r| self.mode.shift(x, dx, w).map(|q| r[q]))
+            for x in (0..start).chain(end..w) {
+                for ((sample, row), &[_, _, dx]) in work.iter_mut().zip(&rows).zip(self.offsets) {
+                    *sample = self
+                        .mode
+                        .shift(x, dx.into(), w)
+                        .and_then(|q| row.get(q))
+                        .copied()
                         .unwrap_or(self.cval);
+                }
+                out[x] = U::finish(T::select_middle(work));
+            }
+            if start == end {
+                continue;
+            }
+            // CPU tuning: shift each borrowed row once for the entire interior.
+            for (row, &[_, _, dx]) in rows.iter_mut().zip(self.offsets) {
+                if !row.is_empty() {
+                    *row = &row[(start as i64 + i64::from(dx)) as usize..];
+                }
+            }
+            for (x, v) in out[start..end].iter_mut().enumerate() {
+                for (sample, row) in work.iter_mut().zip(&rows) {
+                    *sample = row.get(x).copied().unwrap_or(self.cval);
                 }
                 *v = U::finish(T::select_middle(work));
             }

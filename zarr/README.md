@@ -110,7 +110,11 @@ Discard a failed read destination and let the host handle incomplete stores.
 Whole-array transfers traverse the grid synchronously in Rust. Full packed
 blocks borrow the volume directly. Partial or strided blocks share one
 `chunk_bytes` buffer per call. Edge writes pad with the metadata fill.
-Budget codec allocations independently, as for individual block calls.
+Compressed volume reads also reuse one encoded buffer sized to the
+largest file seen so far, up to `2 * chunk_bytes + 1 MiB`. Growth
+releases the previous frame first. Raw and missing keys need no new
+encoded storage. Each call releases both buffers on return or error.
+Budget codec state separately. See the [allocation measurements](../benchmarks/zarr/REUSE.md).
 Check `chunk_bytes` before allocating if a chunk could dwarf a small image.
 Use the block API for host-managed workers, cancellation between keys and
 out-of-core execution. See [qim3d measurements and guidance](../benchmarks/zarr/VOLUME.md).

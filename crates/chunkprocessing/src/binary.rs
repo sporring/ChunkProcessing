@@ -86,9 +86,11 @@ impl<'a> BinaryView<'a> {
         let rows = Rows::new(width, data.len(), true)?;
         let tail = width % 64;
         if tail != 0
-            && data
-                .chunks_exact(width.div_ceil(64))
-                .any(|r| r[r.len() - 1] >> tail != 0)
+            && data.chunks_exact(width.div_ceil(64)).any(|r| {
+                #[cfg(test)]
+                padding_tests::INSPECTIONS.update(|n| n + 1);
+                r[r.len() - 1] >> tail != 0
+            })
         {
             return Err(ImageError::Layout);
         }
@@ -283,3 +285,7 @@ fn unpack_into(src: &[u64], w: usize, dst: &mut [u8]) {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "../tests/unit/packed_padding.rs"]
+mod padding_tests;

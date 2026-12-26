@@ -652,3 +652,47 @@ fn integer_and_vector_blocks_use_no_heap() {
         .zip([1., -2., 1.])
         .all(|(p, v)| p.iter().all(|&x| x == v)));
 }
+
+#[test]
+#[cfg(target_pointer_width = "64")]
+fn unequal_pair_table_and_masses() {
+    let a = std::hint::black_box([[1.; 3]; 17]);
+    let b = std::hint::black_box([[2.; 3]; 29]);
+    let before = allocations::bytes();
+    let score = registration::matching_distance(&a, &b).unwrap();
+    let bytes = allocations::bytes() - before;
+    assert!((score - 3f64.sqrt()).abs() < 1e-14);
+    assert_eq!(bytes, 16 * 17 * 29 + 8 * (17 + 29));
+}
+
+#[test]
+fn sparse_working_storage() {
+    use array_filters::{Mode, Neighborhood, Operation};
+    let shape = [1, 21, 129];
+    let src = [42u16; 21 * 129];
+    let mut dst = [0u16; 21 * 129];
+    let mut floats = [0f32; 21 * 129];
+    let offsets = std::array::from_fn::<_, 17, _>(|i| [0, i as i32 - 8, 0]);
+    let mut plan = Neighborhood {
+        operation: Operation::Maximum,
+        offsets: &offsets,
+        mode: Mode::Wrap,
+        cval: 0,
+    };
+    let before = count();
+    plan.rank_into(shape, &src, &mut floats, &mut []).unwrap();
+    assert_eq!(count(), before);
+    assert_eq!(floats, [42.; 21 * 129]);
+    for (op, words) in [(Operation::Opening, 1), (Operation::Median, 2)] {
+        plan.operation = op;
+        let mut work = vec![0; plan.workspace(shape).unwrap()];
+        let before = allocations::bytes();
+        plan.apply_into(shape, &src, &mut dst, &mut work).unwrap();
+        let bytes = allocations::bytes() - before;
+        assert!(
+            bytes <= words * size_of::<usize>() * offsets.len(),
+            "{bytes}"
+        );
+        assert_eq!(dst, src);
+    }
+}

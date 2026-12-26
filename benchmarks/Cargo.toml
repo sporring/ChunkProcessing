@@ -59,3 +59,7 @@ path = "layout/owners.rs"
 [[bin]]
 name = "cp-packed"
 path = "packed/main.rs"
+
+[[bin]]
+name = "cp-matching"
+path = "matching.rs"

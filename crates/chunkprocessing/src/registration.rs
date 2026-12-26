@@ -45,7 +45,7 @@ struct Vertex {
 enum Matcher {
     Equal(Vec<Vertex>),
     Unequal {
-        pairs: Vec<(f64, usize, usize)>,
+        pairs: Vec<(f64, usize)>,
         left: Vec<f64>,
         right: Vec<f64>,
     },
@@ -59,7 +59,7 @@ impl Matcher {
             )?))
         } else {
             Ok(Self::Unequal {
-                pairs: filled(n.checked_mul(m).ok_or(ImageError::Overflow)?, (0., 0, 0))?,
+                pairs: filled(n.checked_mul(m).ok_or(ImageError::Overflow)?, (0., 0))?,
                 left: filled(n, 0.)?,
                 right: filled(m, 0.)?,
             })
@@ -77,14 +77,16 @@ impl Matcher {
                         if !d.is_finite() {
                             return Err(ImageError::Overflow);
                         }
-                        pairs[i * b.len() + j] = (d, i, j);
+                        // Checked product at construction. This index orders ties
+                        // exactly like (i, j) without restricting either dimension.
+                        let index = i * b.len() + j;
+                        pairs[index] = (d, index);
                     }
                 }
-                pairs.sort_unstable_by(|x, y| {
-                    x.0.total_cmp(&y.0).then(x.1.cmp(&y.1)).then(x.2.cmp(&y.2))
-                });
+                pairs.sort_unstable_by(|x, y| x.0.total_cmp(&y.0).then(x.1.cmp(&y.1)));
                 let mut cost = 0.;
-                for &(d, i, j) in pairs.iter() {
+                for &(d, index) in pairs.iter() {
+                    let (i, j) = (index / b.len(), index % b.len());
                     let v = left[i].min(right[j]);
                     cost += v * d;
                     left[i] -= v;

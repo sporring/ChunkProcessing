@@ -93,3 +93,37 @@ fn assignment_matches_exhaustive_search() {
         assert!((matching_distance(&a, &b).unwrap() - expected).abs() < 1e-10);
     }
 }
+
+#[test]
+fn unequal_greedy_ties_and_replay_order() {
+    // Separate indices and a stable distance-only sort give row-major ties.
+    for (n, m) in [(2, 3), (13, 7), (9, 14), (1, 19), (31, 32)] {
+        let points = |len, k| {
+            (0..len)
+                .map(|i| [((i * k) % 7) as f64, (i % 3) as f64, 0.])
+                .collect::<Vec<_>>()
+        };
+        let (a, b) = (points(n, 3), points(m, 2));
+        let mut edges = Vec::new();
+        for (i, p) in a.iter().enumerate() {
+            for (j, q) in b.iter().enumerate() {
+                edges.push((((p[0] - q[0]).powi(2) + (p[1] - q[1]).powi(2)).sqrt(), i, j));
+            }
+        }
+        edges.sort_by(|x, y| x.0.total_cmp(&y.0));
+        let mut left = vec![1. / n as f64; n];
+        let mut right = vec![1. / m as f64; m];
+        let mut expected = 0.;
+        for (distance, i, j) in edges {
+            let flow = left[i].min(right[j]);
+            left[i] -= flow;
+            right[j] -= flow;
+            expected += distance * flow;
+        }
+        assert_eq!(
+            matching_distance(&a, &b).unwrap().to_bits(),
+            expected.to_bits()
+        );
+    }
+    assert!(matching_distance(&[[f64::MAX; 3]], &[[-f64::MAX; 3]; 2]).is_err());
+}

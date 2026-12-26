@@ -206,3 +206,68 @@ branch returned 1/1. Taking one pair on the synchronized fork returned
 may vary with scheduling. No ChunkProcessing assembly or native library
 was present. This isolates an independent host lifetime issue. The fix
 belongs in the synchronized tee and buffered zipper shutdown path.
+
+## Resident padding checks
+
+On 26 December 2026 we compared `ceaf0e2` with the same code checking
+packed tail bits once at each resident entry. Reuse is safe because the
+caller lends exclusive output and scratch, and every pass clears its
+padding. Public streamed calls still validate every required input plane.
+No layout, API or caller workspace change is needed.
+
+[Five paired M1 launches](results/padding/summary.csv) on AC power with
+Low Power Mode off, rustc 1.100.1, default release target and one worker.
+Each call chain applied opening at radius 3 and closing at radius 5
+to a packed 32 × 257 × W volume. Threshold, conversions, checking and
+popcount were excluded. Times are milliseconds per chain, median of
+the five process medians. Speedup is the median paired ratio, which
+can differ from the ratio of the two displayed medians.
+
+| Width | Rust resident before | After | Speedup | Python before | After | Speedup | Rust streamed speedup |
+|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1023 | 2.933 | 2.481 | 1.18× | 2.898 | 2.419 | 1.20× | 1.00× |
+| 1024 | 2.299 | 2.214 | 1.02× | 2.241 | 2.159 | 1.04× | 0.98× |
+| 1025 | 2.840 | 2.030 | 1.38× | 2.766 | 1.986 | 1.40× | 1.00× |
+
+At width 1024 neither build inspects tail bits. Small differences there
+can include code generation and run variability. At width 1025 the Rust
+paired ratios ranged from 1.38× to 1.41×. See the summary for narrower
+rows, which had more timing variation, and the 32 × 1024² control.
+Keep the resident optimization. StackProcessing's streamed interface
+cannot assume that a previously seen buffer is still valid.
+
+The [Rust driver](padding.rs) checked all words after both stages
+against the byte result and recorded zero heap allocations in all
+1,260 chain runs. Scratch is one packed volume for resident execution
+(1,118,464 bytes at width 1025), or the sum of input ring capacities
+for the two streamed filters. Both routes use separate preallocated
+input, opening and closing buffers for verification. The streamed
+control retains the opening output between filters. This differs from
+the fused pull schedule above. Scratch figures exclude fixtures, local
+variables and process overhead. Peak RSS was not measured.
+
+The [Python driver](padding_binding.py) alternated the matched libraries
+in the same process, comparing all words against the old build and final
+counts against the Rust byte reference. [Raw samples](results/padding/python.csv)
+include an excluded warm-up (visit 0) and eight measurements per build,
+width and launch. See [Python versions and hashes](results/padding/python-host.txt)
+and [Rust build and power log](results/padding/host.txt).
+The Rust executable builds warned that local rust-objcopy could not load
+libLLVM to strip debug information. Both optimized binaries ran, and
+the matched shared libraries built with the toolchain library path set.
+
+Run from the root with a fresh output directory. The shell driver
+uses the current benchmark sources and applies only the two binary
+kernel source files to the pinned baseline. To repeat the Python check
+build the corresponding release libraries in separate directories as
+in the [row cache comparison](../WIDE_MORPHOLOGY.md#reproduce), substituting
+`ceaf0e2` and copying `binary.rs` and `binary_morphology.rs` instead of
+`array_filters/extended.rs`. Supply those two paths below.
+
+```sh
+sh benchmarks/packed/padding.sh target/packed-padding
+python3 -B benchmarks/packed/padding_summary.py benchmarks/packed/results/padding
+for n in 1 2 3 4 5; do
+    python3 -B benchmarks/packed/padding_binding.py "$old" "$new" "$n"
+done > target/packed-padding/python.csv
+```

@@ -63,6 +63,14 @@ class BinaryTests(unittest.TestCase):
         self.assertEqual(cp.packed_count(out), 0)
         cp.packed_zonohedral_into(src, "close", 0, out)
         np.testing.assert_array_equal(out.words, src.words)
+        # Reusing the same storage must not reuse a past padding check.
+        src.words[-1, -1, -1] = 2
+        out.words.fill(77)
+        work.words.fill(99)
+        with self.assertRaises(ValueError):
+            cp.packed_zonohedral_into(src, "open", 3, out, scratch=work)
+        np.testing.assert_array_equal(out.words, 77)
+        np.testing.assert_array_equal(work.words, 99)
 
     def test_invalid(self):
         a = cp.PackedMask(np.array([4],np.uint64), 2)

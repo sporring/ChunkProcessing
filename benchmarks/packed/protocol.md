@@ -68,3 +68,23 @@ thresholding, BinaryLine::apply_packed_into and BinaryView::count.
 Keep the prototype route as the performance reference. Use the same
 input and output checks and eight rotated measured rounds after verification
 and warm-up. Check the packed budget against the prototype.
+
+## Resident padding checks
+
+Compare matched release builds before and after the padding change.
+Use the same 32 × 257 moving-block volume at widths 1023, 1024 and
+1025. Include narrow rows (63, 64, 65) and a 1024² plane control.
+Start packed, apply opening at radius 3 and closing at radius 5, and
+retain packed results. Compare a resident chain and a separate control
+using the checked public streamed passes. Verify complete results against
+the canonical byte chain outside each timer. Reject any heap allocation
+during application. Record first calls separately, rotate route order
+and compare paired launch medians across five fresh processes per build.
+Report caller workspace separately from fixture storage. No threshold,
+count, I/O or host scheduling inside these timed calls.
+
+For the Python binding use both matched libraries in the same process,
+preallocate the same input, intermediate, output and scratch arrays, and
+alternate build order. Check every opened and closed word against the
+baseline and check the final count against the byte-derived reference.
+Keep a warm-up and eight measured visits in each of five processes.

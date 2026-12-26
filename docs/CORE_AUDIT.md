@@ -34,9 +34,9 @@ storage and measures allocations on the test thread. Peak RSS was outside this c
 1. **Unequal point sets can dominate registration memory.**
    [Matcher::new](../crates/chunkprocessing/src/registration.rs) reserves
    `n × m` distance/index records plus two vectors for sets of unequal
-   sizes. On this 64-bit target the pairs alone need 24 bytes each.
-   Check that budget before using this route at scale. A replacement must
-   preserve the matching and tie rules. Equal-size matching uses linear
+   sizes. On the checked 64-bit target the [compact records](../benchmarks/PERF45.md)
+   now need 16 bytes each, down from 24. Check that budget before using
+   this route at scale. Equal-size matching uses linear
    auxiliary storage.
 2. **Pixel workspace does not cover every metadata allocation.**
    [General footprint median and compound morphology](../crates/chunkprocessing/src/array_filters.rs)

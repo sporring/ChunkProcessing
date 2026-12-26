@@ -797,7 +797,9 @@ array. Packing accepts Boolean arrays, including noncanonical true bytes.
 .NET rejects mask bytes outside 0 and 1. Both unpack to 0/1.
 
 For a resident ZYX volume, supply a separate packed work volume for
-nonzero radii. Reuse it across successive filters. The directional
+nonzero radii. Reuse it across successive filters. Each call checks
+the high padding bits of every partial input row once, even when reusing
+the same storage. Destination and scratch may be uninitialized. The directional
 approximation has zero exterior after each pass. Use `grey_plan` for
 arbitrary footprints or reflected boundaries.
 
@@ -812,7 +814,9 @@ foreground = cp.packed_count(a)
 
 For streaming, [lend the clipped planes](STACKPROCESSING_HANDOVER.md#packed-morphology-trial)
 required by each pass. No full work volume is needed. The caller retains
-each intermediate through its last use.
+each intermediate through its last use. Each streamed call validates
+the padding of its required inputs independently. See the [resident
+and streamed measurements](../benchmarks/packed/README.md#resident-padding-checks).
 
 ## Fourier transforms
 

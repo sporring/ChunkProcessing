@@ -68,6 +68,48 @@ Check singleton dimensions, word and block tails, guard bytes, poisoned
 destinations, invalid inputs, overlapping spans and a 14-plane Z pass.
 Benchmark complete chains and report conversion overhead separately.
 
+## Storage assessment
+
+Draft upstream requests cover [one-bit TIFF and BigTIFF strips](../../docs/GEOTIFF_RUST_PACKED_BITS.md)
+and [packed Zarr Boolean chunks](../../docs/ZARRS_PACKED_BITS.md).
+
+The [TIFF](tiff.md) and [Zarr](zarr.md) adapters currently transport
+UInt64 arrays. Writing `PackedMask.words` preserves the words but exposes
+ceil(width/64) columns of integers. The host must preserve the logical
+width and layout separately. Neither adapter recognizes a packed mask,
+validates tail padding or reconstructs its pixel shape.
+
+On macOS ARM64, Python round trips through classic TIFF, BigTIFF and
+raw Zarr v3 preserved the UInt64 words of five-row masks at widths
+1, 63, 64, 65 and 129. Independent tifffile and Python Zarr reads
+confirmed the words. One-bit BlackIsZero TIFF pages reported status 2
+and NumPy Boolean TIFF writes were rejected. Zarr `bool` stores were
+rejected at open for either direction.
+
+**Proposed interoperability work.** Keep logical dimensions in pixels
+and accept explicit packed destinations and sources. Limit temporary
+storage to a strip or chunk. Test independent readers and writers,
+odd-width multirow masks, nonzero row padding, aligned and misaligned X
+chunk origins, missing chunks and codec failures.
+
+* [TIFF 6.0](https://pdfa.org/wp-content/uploads/2020/07/TIFF6.pdf)
+  supports bilevel samples. Start with one-bit BlackIsZero strips,
+  default FillOrder (high bit first), byte-aligned rows and zero output
+  padding. Convert bit order and row alignment without a byte per pixel.
+  TIFF PackBits is a compression method. It does not set BitsPerSample.
+  The geotiff-rust fork at `39e1615` expands sub-byte samples on decoded
+  reads and restricts writes to byte-sized samples or wider. A packed
+  strip path in that fork would serve both bindings.
+* [Zarr v3 bytes](https://zarr-specs.readthedocs.io/en/latest/v3/codecs/bytes/index.html)
+  stores one byte per Boolean. Support this interoperable representation
+  first, packing or unpacking within each block. Evaluate true on-disk
+  packing separately. The optional zarrs 0.23.15 `packbits` codec and
+  Python Zarr 3.4.2 `numcodecs.packbits` use different names and bit
+  orders. With only column zero set in two 65-pixel rows, numcodecs
+  0.17.1 wrote a leading 6 (unused bits), then 0x80 at payload byte 0
+  and 0x40 at byte 8. The second row starts immediately after pixel 65.
+  ChunkProcessing starts it on the next UInt64 boundary.
+
 ## Resident directional morphology
 
 `packed_zonohedral_into([depth,height,width],src,filter,radius,dst,scratch)`
@@ -83,3 +125,19 @@ the same shape. Alternate output and scratch in plan order so the final
 pass always lands in output. For radius zero pass no scratch and copy
 identically. Validate all source padding and disjointness first. The
 streamed alternative remains the individual .NET or Rust line interface.
+
+### Padding validation lifetime
+
+Validate every partial source row exactly once per resident call before
+writing either output or scratch, including for radius zero. Full words
+need no padding inspection. Within that call, every completed pass writes
+zero to the unused high bits. A later pass may rely on that invariant
+while the caller lends exclusive intermediate storage. Neither output
+nor scratch requires initialization. Preserve the existing shapes, exact
+word counts, errors and zero heap allocations.
+
+Each public streamed line call checks all required input planes afresh,
+including a call that can immediately zero its output at an erosion
+boundary. Ignore any unneeded planes in a larger Rust window. No validation
+state survives a call. Poisoning the last input row between calls must
+cause rejection before any write, even at the same address.

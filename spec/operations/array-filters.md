@@ -64,6 +64,17 @@ typed element per active vote. Single extrema use no pixel workspace.
 Allow O(active votes) plan and row metadata. Centered reflected side-three
 extrema and odd reflected cubes may use existing fast paths.
 
+For sparse `Neighborhood::apply_into` and `rank_into`, keep offsets in
+caller order, including repeated displacements. Sharing row lookups may
+never drop votes or change the first propagated NaN. Limit flat compound
+cache tags to one machine word per slot and median row metadata to two
+words per vote, allocated once per call. Mixed-output sparse extrema
+require no heap or caller scratch. Reduce at most 128 pixels at a time
+in source precision and call `RankStorage::finish` only on the winner.
+Test full and partial blocks, no interior, singleton axes, Int32 offset
+extremes and all five modes. Integer results and selected float bits
+must agree exactly with direct coordinate-wise evaluation.
+
 ## Gaussian and Sobel
 
 `gaussian_into(src, sigma, out, *, order=0, radius=None, scratch=None, mode="reflect", cval=0, axes=None)`

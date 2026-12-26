@@ -87,6 +87,16 @@ block codec and endian costs above still apply. A nominal chunk can exceed
 the logical array, so hosts may reject that layout before allocating.
 No key list, second volume, background job or retained data pointer.
 
+For a compressed volume read, reuse one private encoded buffer across
+both direct and copied blocks. Reject empty files and lengths above
+`2 * chunk_bytes + 1 MiB` before allocation. Request space fallibly
+only at a new largest frame, releasing the previous allocation before
+growth. Keep the initialized high-water length until return, including
+across missing keys. Read exactly the current file length and expose only
+that prefix to the decoder. A short read or codec error fails the transfer.
+Raw and entirely absent grids need no encoded storage. No buffer survives
+success or failure, or is shared with another volume or block call.
+
 By default replace every key. With `skip_fill=True`, leave absent keys
 absent when every sample matches the metadata fill **bitwise**. Replace
 existing keys even when writing fill over stale data. Exclusive writer

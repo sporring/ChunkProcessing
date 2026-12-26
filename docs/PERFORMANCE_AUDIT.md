@@ -2,20 +2,22 @@
 
 Reviewed ChunkProcessing `9ed4677` on 26 December 2026 using
 [Nicholas Nethercote and contributors’ Rust Performance Book](https://nnethercote.github.io/perf-book/title-page.html).
-The source review used small correctness and layout checks. The
-[follow-up measurements](../benchmarks/WIDE_MORPHOLOGY.md#row-cache-comparison)
-cover the first item only. Other counts describe the reviewed loop
-structure or storage payloads.
+The source review used small correctness and layout checks. Follow-up
+measurements cover [non-flat morphology](../benchmarks/WIDE_MORPHOLOGY.md#row-cache-comparison),
+[packed morphology](../benchmarks/packed/README.md#resident-padding-checks),
+[Zarr reads](../benchmarks/zarr/REUSE.md) and
+[point matching and sparse filters](../benchmarks/PERF45.md).
+Other counts describe the reviewed loop structure or storage payloads.
 
 ## What to try first
 
 | Priority | Candidate | Expected effect | Constraint |
 |---|---|---|---|
 | 1 | Sparse non-flat morphology cache (implemented) | Removed quadratic row rebuilding in the regression case, timing depends on the footprint | Keep the same caller scratch and exact votes |
-| 2 | Reuse the padding invariant within resident packed morphology | Remove redundant partial-word reads | Check every external borrow, including independent plane calls |
-| 3 | Reuse the encoded Zarr read buffer within a volume transfer | Reduce allocation churn across compressed chunks | Cap retained capacity and preserve parallel safety |
-| 4 | Shrink unequal point-set matching records | Save one third of the pair table on the checked 64-bit target | Preserve Float64 distances, ordering and large input coverage |
-| 5 | Reduce sparse filter metadata and move invariant work out of inner loops | Lower allocation and coordinate calculation costs | Keep sparse, mixed-output and exceptional-value semantics |
+| 2 | Resident packed morphology (implemented) | Removed repeated checks of partial input words | Check every external borrow, including independent plane calls |
+| 3 | Zarr volume read buffer reuse (implemented) | 87–97% fewer cumulative Rust allocation bytes in compressed volume trials | Retain at most one encoded frame per active read |
+| 4 | Compact unequal matching records (implemented) | Saved one third of the pair table on the checked 64-bit target | Preserve Float64 distances, ordering and large input coverage |
+| 5 | Sparse rank filters (implemented) | Smaller row tables and vectorized mixed-output extrema | Keep sparse, mixed-output and exceptional-value semantics |
 
 ### 1. Sparse non-flat opening and closing
 
@@ -104,51 +106,43 @@ Float32 votes without collisions still cost about 6–7% more.
 
 ### 2. Check padding once within a resident packed call
 
-[The resident entry point](../crates/chunkprocessing/src/binary_morphology.rs#L406)
-checks every input tail before writing. Each
-[plane pass](../crates/chunkprocessing/src/binary_morphology.rs#L288)
-then checks every required plane again. Every produced row already has
-[zero high bits](../crates/chunkprocessing/src/binary.rs#L234). A width
-divisible by 64 skips the tail scan.
+At `ceaf0e2` the [resident entry point](../crates/chunkprocessing/src/binary_morphology.rs#L431)
+checked every partial input row before writing. Each [plane pass](../crates/chunkprocessing/src/binary_morphology.rs#L300)
+then checked every required plane again. For a 32 × 257 × 1025 opening
+at radius 3 followed by closing at radius 5, the 40 passes require
+2,272 input plane visits after clipping. Sum `line.input_range(32, z).len()`
+over each line and output Z. Multiplying by 257 yields 583,904 redundant
+tail inspections in addition to the 16,448 required at the two entries.
 
-For the existing 32 × 257 × 1025 opening-3 and closing-5 case, the 40
-passes use 2,272 input plane visits after clipping. This is 583,904
-row-tail checks in the plane calls, plus 16,448 for the two resident
-entry checks. To reproduce the count, sum `line.input_range(32, z).len()`
-over each line in both plans and every output Z, then multiply by 257.
+The [updated implementation](../spec/operations/binary-images.md#padding-validation-lifetime)
+uses the same private word loop for both paths. Only the resident caller
+can skip the repeated inspections. It owns exclusive access to the
+intermediates, and every produced row has [zero high bits](../crates/chunkprocessing/src/binary.rs#L236).
+No address or validation state is retained. The [counter tests](../crates/chunkprocessing/tests/unit/packed_padding.rs)
+also check the last input row after mutation. A width divisible by 64
+requires no padding checks in either version.
 
-**Experiment.** Factor the word loop into a private safe function used after
-validation. Check all source padding once at each resident entry, then use
-the invariant for exclusive intermediates that the same call just wrote.
-Keep checks on the public streamed path. An owner may mutate a plane
-between calls. Never cache validity by address. Keep poisoning, malformed
-padding, alias, missing support and maximum-coordinate tests. Measure
-widths 1023, 1024 and 1025 separately.
-
-The [previous comparison](../benchmarks/packed/README.md#checked-library-measurements)
-measured the streamed path. Its partial-word difference cannot be attributed
-to this check alone. The proposed resident change would leave those timings
-unaffected. Use the book's [bounds check guidance](https://nnethercote.github.io/perf-book/bounds-checks.html)
-to inspect indexing inside the word loop separately. Preserve the safe Rust path.
+[Paired M1 measurements](../benchmarks/packed/README.md#resident-padding-checks)
+gave 1.18× and 1.38× for resident Rust at widths 1023 and 1025.
+Independent streamed calls still validate every required plane. The
+[previous streamed comparison](../benchmarks/packed/README.md#checked-library-measurements)
+does not isolate validation costs. The book's [bounds check guidance](https://nnethercote.github.io/perf-book/bounds-checks.html)
+remains relevant to indexing inside the word loop. Preserve safe Rust.
 
 ### 3. Reuse storage locally
 
-[Zarr volume traversal](../zarr/src/volume.rs#L80) already reuses one
-decoded chunk when the caller's region is strided or clipped. The
-[compressed read path](../zarr/src/lib.rs#L212) allocates a fresh
-zero-initialized `Vec` for each present encoded chunk. A transfer with N
-such reads requests N buffers even when the sizes are identical. Raw
-chunks already read directly, and missing chunks use the fill value.
+[Zarr volume traversal](../zarr/src/volume.rs) now reuses an encoded
+buffer across direct and copied chunks alongside its optional decoded
+scratch. The [reader](../zarr/src/lib.rs) checks the frame length before
+fallible growth and decodes only the exact prefix read. Each new largest
+frame replaces the old allocation. The buffer drops on return, including
+failure. Independent block calls stay stateless.
 
-**Experiment.** Pass a private reusable encoded `Vec` from the volume loop.
-Grow fallibly, keep its initialized length at the high-water mark and
-read and decode only the active prefix. Enforce the encoded length bound
-before growing. Include retained capacity and possible growth peaks in
-the budget. A single unusually large chunk can increase memory retention.
-Keep independent chunk calls stateless. Test alternating long and short
-frames, short reads, corrupt input, missing chunks, raw controls and
-both codecs. Track cumulative allocation bytes separately from peak
-capacity. Reuse may help throughput while leaving peak memory unchanged.
+The [M1 experiment](../benchmarks/zarr/REUSE.md) compared 20 layout and
+codec combinations with `ceaf0e2`. For packed 32 KiB Zstd chunks, Rust
+requests fell from 4,817,938 to 123,552 cumulative bytes per 8 MiB read.
+Peak live requests grew by 179 bytes. Timings varied in both directions.
+Raw and block controls showed unchanged allocation counts and bytes.
 See [Heap Allocations](https://nnethercote.github.io/perf-book/heap-allocations.html).
 
 [TIFF writing](../tiff/src/writer.rs#L209) already borrows native raw
@@ -162,44 +156,38 @@ cannot benefit from cross-page reuse.
 
 The book's [Type Sizes](https://nnethercote.github.io/perf-book/type-sizes.html)
 chapter is particularly relevant to [unequal point-set matching](../crates/chunkprocessing/src/registration.rs#L47).
-Each pair currently holds a Float64 distance and two `usize` indices.
-Compile-time size assertions with rustc 1.100.1 on aarch64-apple-darwin
-gave 24 bytes for that tuple and 16 bytes with two `u32` indices.
-At 4,000 × 5,000 pairs the element payload would fall from 457.76 to
-305.18 MiB, saving 152.59 MiB. This excludes sorting, allocator overhead,
-other buffers and process memory.
+The checked pair count bounds the row-major index `i*m+j`. Store this
+index alongside the Float64 distance and sort by distance then index.
+This preserves the original lexicographic ties. Division and remainder
+on replay recover both indices without narrowing either dimension.
+On the M1, records shrank from 24 to 16 bytes. At 4,000 × 5,000 pairs,
+this would save 152.59 MiB of payload. The algorithm still uses O(nm)
+storage. The Hungarian path for equal sizes is unchanged.
 
-Use checked dimensions and retain a wide fallback. Another candidate is
-one row-major `usize` index with the distance. For a fixed column count,
-sorting by that index preserves the current lexicographic tie break.
-Measure the extra division and remainder on replay. Keep the same
-distance calculation, mass updates and exact score. The equal-size
-Hungarian path and the existing reuse across registration iterations
-should stay separate. This still scales as the product of the point counts.
+[Measured scores](../benchmarks/PERF45.md) matched bit for bit. For
+1,024 × 1,281 points the median paired speedup was 1.41× including
+index decoding. Median peak process RSS fell from 31.70 to 21.67 MiB.
 
 ### 5. Sparse filter metadata and inner loops
 
-* The [flat](../crates/chunkprocessing/src/array_filters.rs#L221) and
-  [structured](../crates/chunkprocessing/src/array_filters/extended.rs#L424)
-  caches allocate tags once per application. On the checked target
-  `Option<usize>` occupied 16 bytes and `Option<NonZeroUsize>` occupied 8.
-  This reduction now applies only to the flat cache. Structured slots
-  use the second word to track which output row is using the slot.
-  A one-based key fits because the row index is below the checked row
-  count. Only pursue this where the metadata is material. A two-slot
-  table saves just 16 bytes.
-* [Sparse median](../crates/chunkprocessing/src/array_filters.rs#L389)
-  allocates one row descriptor per active vote once per call. A descriptor
-  with an optional UInt16 slice and i64 offset occupied 24 bytes here.
-  Prefer grouping shared rows and testing a contiguous interior where X
-  shifts need no boundary mapping. Keep exact vote multiplicity and
-  ordering. Do not trade this table for a large fixed stack array.
-* [Mixed-output sparse extrema](../crates/chunkprocessing/src/array_filters.rs#L334)
-  resolve Z and Y for every X and vote. Compare a bounded block of
-  source-precision extrema with pre-resolved rows, converting only at
-  the final write. Check all boundary modes, signed zero, NaN and wide
-  integer ordering. Inspect [machine code](https://nnethercote.github.io/perf-book/machine-code.html)
-  before assuming a source-level branch survives optimization.
+[Flat sparse neighborhoods](../crates/chunkprocessing/src/array_filters.rs)
+now use one machine word per compound cache tag. The sentinel usize::MAX
+exceeds every valid zero-based row index. Structured morphology still
+needs the second word to track which output row is using the slot.
+
+Sparse medians borrow one slice per vote (16 bytes on the M1, previously
+24). Adjacent votes sharing Z and Y resolve the row together. Shift slices
+once for the common X interior. Preserve offset order and multiplicity,
+including the first propagated NaN. A one-word row-offset variant also
+passed correctness but slowed the Float32 line case on wider rows.
+
+Mixed-output sparse extrema resolve source rows per block of up to
+128 X positions. Reduce in source precision and convert each winner
+once. The [assembly and benchmark comparison](../benchmarks/PERF45.md)
+showed vector integer extrema in the M1 build. The separate same-type
+row loop avoids a measured regression when sharing the block loop.
+The [machine code guidance](https://nnethercote.github.io/perf-book/machine-code.html)
+applies independently to each compiler and processor.
 
 ## Build and verification policy
 

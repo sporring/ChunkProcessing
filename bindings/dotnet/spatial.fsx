@@ -134,3 +134,13 @@ rejects (fun () -> volume result)
 check (result=Array.create 9 77UL)
 volume temp
 check (result=[|0UL;3UL;3UL;0UL;3UL;3UL;0UL;0UL;0UL|])
+
+// The host can reuse or modify an owner between synchronous calls.
+impulse[8] <- 8UL
+Array.fill result 0 result.Length 77UL
+Array.fill temp 0 temp.Length 99UL
+rejects (fun () -> volume temp)
+check (result=Array.create 9 77UL && temp=Array.create 9 99UL)
+BitConverter.GetBytes(2UL).CopyTo(savedPlane.Storage,8)
+rejects applyPacked
+check (wordOut=[|0UL;1UL;77UL|])

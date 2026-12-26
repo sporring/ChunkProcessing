@@ -226,3 +226,122 @@ fn float64_propagation_is_independent_of_plane_scratch() {
         }
     }
 }
+
+#[test]
+fn sparse_ranks_against_sorted_votes() {
+    // Fold each axis independently, including offsets spanning many periods.
+    fn index(p: usize, delta: i32, len: usize, mode: Mode) -> Option<usize> {
+        let q = p as i64 + i64::from(delta);
+        let n = len as i64;
+        Some(match mode {
+            Mode::Constant if !(0..n).contains(&q) => return None,
+            Mode::Constant | Mode::Nearest => q.clamp(0, n - 1),
+            Mode::Wrap => q.rem_euclid(n),
+            Mode::Mirror if n == 1 => 0,
+            Mode::Mirror => (q + n - 1).rem_euclid(2 * (n - 1)).abs_diff(n - 1) as i64,
+            Mode::Reflect => {
+                let t = q.rem_euclid(2 * n);
+                if t < n {
+                    t
+                } else {
+                    2 * n - 1 - t
+                }
+            }
+        } as usize)
+    }
+    let offsets = [
+        [0, 0, -2],
+        [0, 0, 1],
+        [0, 0, 1],
+        [1, -1, 0],
+        [1, -1, 2],
+        [-1, 2, -1],
+        [0, 0, 0],
+        [0, 0, 3],
+        [i32::MIN, 0, i32::MAX],
+        [0, i32::MAX, i32::MIN],
+    ];
+    let values = [0, u32::MAX, 1 << 24, (1 << 24) + 1, 17, u32::MAX - 5, 23];
+    let special = [
+        -0.0,
+        0.0,
+        f32::from_bits(0xffc00012),
+        -1.,
+        f32::INFINITY,
+        f32::from_bits(0x7fc00013),
+        1.,
+    ];
+    for shape @ [d, h, w] in [[1, 1, 1], [1, 3, 4], [2, 3, 129], [3, 2, 257]] {
+        let n = d * h * w;
+        let src: Vec<_> = values.into_iter().cycle().take(n).collect();
+        let floats: Vec<_> = special.into_iter().cycle().take(n).collect();
+        let prop: Vec<_> = floats.iter().copied().map(Propagate).collect();
+        for mode in [
+            Mode::Nearest,
+            Mode::Constant,
+            Mode::Reflect,
+            Mode::Mirror,
+            Mode::Wrap,
+        ] {
+            for votes in [&offsets[..7], &offsets[..8], &offsets[..]] {
+                for operation in [Operation::Minimum, Operation::Maximum, Operation::Median] {
+                    let plan = Neighborhood {
+                        operation,
+                        offsets: votes,
+                        mode,
+                        cval: 13u32,
+                    };
+                    let mut out = vec![0f64; n];
+                    let mut rounded = vec![0f32; n];
+                    let mut total = vec![0f32; n];
+                    let mut propagated = vec![Propagate(0f32); n];
+                    plan.rank_into(shape, &src, &mut out, &mut [0; 10]).unwrap();
+                    plan.rank_into(shape, &src, &mut rounded, &mut [0; 10])
+                        .unwrap();
+                    Neighborhood {
+                        operation,
+                        offsets: votes,
+                        mode,
+                        cval: -0f32,
+                    }
+                    .rank_into(shape, &floats, &mut total, &mut [0.; 10])
+                    .unwrap();
+                    Neighborhood {
+                        operation,
+                        offsets: votes,
+                        mode,
+                        cval: Propagate(-0f32),
+                    }
+                    .rank_into(shape, &prop, &mut propagated, &mut [Propagate(0.); 10])
+                    .unwrap();
+                    let rank = match operation {
+                        Operation::Median => votes.len() / 2,
+                        Operation::Minimum => 0,
+                        _ => votes.len() - 1,
+                    };
+                    for i in 0..n {
+                        let indices = votes.iter().map(|&[dz, dy, dx]| {
+                            let z = index(i / w / h, dz, d, mode)?;
+                            let y = index(i / w % h, dy, h, mode)?;
+                            let x = index(i % w, dx, w, mode)?;
+                            Some((z * h + y) * w + x)
+                        });
+                        let mut integers: Vec<_> =
+                            indices.clone().map(|p| p.map_or(13, |j| src[j])).collect();
+                        integers.sort_unstable();
+                        assert_eq!(out[i], integers[rank] as f64);
+                        assert_eq!(rounded[i], integers[rank] as f32);
+                        let mut f: Vec<_> = indices.map(|p| p.map_or(-0., |j| floats[j])).collect();
+                        let first_nan = f.iter().copied().find(|x| x.is_nan());
+                        f.sort_by(f32::total_cmp);
+                        assert_eq!(total[i].to_bits(), f[rank].to_bits());
+                        assert_eq!(
+                            propagated[i].0.to_bits(),
+                            first_nan.unwrap_or(f[rank]).to_bits()
+                        );
+                    }
+                }
+            }
+        }
+    }
+}

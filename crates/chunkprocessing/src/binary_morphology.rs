@@ -305,6 +305,19 @@ impl BinaryLine {
         z: usize,
         dst: &mut [u64],
     ) -> Result<(), MorphologyError> {
+        self.apply_packed_window::<true>(op, src, w, z, dst)
+    }
+
+    // Only the resident plan may supply previously validated rows. Every
+    // other caller borrows new storage, even if the addresses are unchanged.
+    fn apply_packed_window<const CHECK_PADDING: bool>(
+        &self,
+        op: BinaryOp,
+        src: PlaneWindow<'_, u64, impl AsRef<[u64]>>,
+        w: usize,
+        z: usize,
+        dst: &mut [u64],
+    ) -> Result<(), MorphologyError> {
         let [depth, h, pitch] = src.dims();
         if pitch != w.div_ceil(64) || dst.len() != pitch * h || h.checked_mul(w).is_none() {
             return Err(MorphologyError::Shape);
@@ -312,7 +325,7 @@ impl BinaryLine {
         let range = self.input_range(depth, z)?;
         let first = range.start;
         let planes = src.require(range).map_err(|_| MorphologyError::Window)?;
-        if !w.is_multiple_of(64) {
+        if CHECK_PADDING && !w.is_multiple_of(64) {
             for plane in planes {
                 crate::BinaryView::packed(plane.as_ref(), w)
                     .map_err(|_| MorphologyError::Window)?;
@@ -449,7 +462,10 @@ pub fn packed_zonohedral_into(
             }
             let win = PlaneWindow::new([depth, h, pitch], need.start, entries)
                 .map_err(|_| MorphologyError::Window)?;
-            line.apply_packed_into(op, win, w, z, d)?;
+            // The source passed BinaryView::packed above. Subsequent
+            // inputs were written exclusively by this plan, which clears
+            // every tail (or fills the entire plane with zero).
+            line.apply_packed_window::<false>(op, win, w, z, d)?;
         }
         Ok(())
     };
