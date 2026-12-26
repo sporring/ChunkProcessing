@@ -1,5 +1,48 @@
 # StackProcessing handover — adopt ChunkProcessing numerical and memory defaults
 
+## Six-connected slab labels
+
+StackProcessing `6da38c0c` can keep the order of operations in
+`StackConnectedComponents.fs`. Use matching development builds of
+[Native](../bindings/dotnet/Labels.cs) and the native library. Start
+with the existing UInt8 to UInt32 path. The Python volume API is unchanged.
+
+1. In `labelConnectedComponentsSliceSauf3DArrayUf`, call
+   `TryLabelPlaneInto` on active spans. Replace nextLabel with the
+   **number already issued**, starting at zero. Pass an empty previous
+   span for the first plane of each piece. Otherwise pass the preceding
+   provisional plane. Keep one parent rental per concurrent scan.
+   `LabelParentLength(Shape3(pieceDepth,h,w))` gives the worst-case
+   number of entries including zero. For a smaller rental, on false grow
+   to at least count + 1, copy only the used + 1 prefix, then retry with
+   the **original** used count. On true set used to count. The existing
+   prefix must fit on every call. Return rentals on exceptions and cancellation.
+2. In `labelConnectedComponentChunkWindow`, call
+   `CompactLabels(parents.AsSpan(0,used+1))` once. The result is the
+   object count. The consumed prefix is now the lookup for
+   `RemapLabels(plane,lookup,0)` on every plane in this piece.
+3. In `SlabStitcher.Append`, preserve the sum of earlier object counts
+   as each piece's base offset. Use checked addition and a separate
+   zero-initialized parent table. Preserve earlier entries and clear
+   only new slots. Call `MergeLabelFaces(last,previousOffset,first,offset,
+   activeParents)` on corresponding compact XY faces. The active prefix
+   ends at offset + currentCount inclusive. Include empty pieces. Keep
+   enumeration order when workers complete out of order.
+4. Use the same compaction and remapping calls at worker joins and after
+   the final slab. Replay with each original offset. Keep the existing
+   spool, lifetime handling and cancellation policy. Release provisional
+   tables only after the last dependent call. Never reuse a compacted map
+   for additional unions.
+
+All four calls have UInt64 overloads. A single managed parent span is
+still bounded by Int32.MaxValue elements. The global table can grow
+with the sum of local counts even for a bounded slab window. Budget it
+separately. Do not mix the F# rank-based forest with Rust's parent format.
+Compare final UInt32 IDs exactly, including the late bridge and partial
+last slab. The provisional IDs can differ. See the [contract](../spec/operations/slab-labels.md),
+[executable F# checks](../bindings/dotnet/labels.fsx) and
+[measured binding calls](../benchmarks/stack-regressions/README.md#production-binding).
+
 ## Borrowing thick chunks and selecting XY morphology
 
 Development sources for StackProcessing `0863e418` with local edits.

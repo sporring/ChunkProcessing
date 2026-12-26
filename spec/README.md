@@ -22,6 +22,7 @@ A specification defines what to preserve. A reference driver records what a part
 
 | Operation | Scope | Upstream evidence | Implementation | Next check |
 |---|---|---|---|---|
+| [Six-connected slab labels](operations/slab-labels.md) | Local scans, face joins, compaction and replay | StackProcessing 6da38c0c | Rust and .NET | Host streaming comparison |
 | [Int64 and UInt64 image samples](operations/integer64.md) | Exact selection, nonzero classification, sampling and sparse keys | [Issue #8](../notes/GITHUB_ISSUES.md) and consumer handovers | Rust, Python and .NET by operation | [Measurements and host trial](../benchmarks/INTEGER64.md) |
 | [Batched eigenproblems](operations/batched-eigen.md) | Six independent Float32 components | Float64 LAPACK | Rust, Python and .NET | [Host comparison](../benchmarks/batched/README.md) |
 | [Prepared dense replay](operations/equalization-noise.md#prepared-dense-replay-issue-3) | UInt8, Int8, UInt16, Int16 | Checked replay and F# shortcut | Rust and .NET | [Ordered replay timings](../benchmarks/batched/README.md) |

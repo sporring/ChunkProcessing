@@ -1567,6 +1567,24 @@ int32_t cp_v1_boxes_yx_i32(uint64_t d, uint64_t h, uint64_t w, const int32_t *sr
                          uint64_t rows, intptr_t *lo, intptr_t *hi, uint8_t *present);
 int32_t cp_v1_boxes_yx_intp(uint64_t d, uint64_t h, uint64_t w, const intptr_t *src, uint64_t n,
                           uint64_t rows, intptr_t *lo, intptr_t *hi, uint8_t *present);
+/* Six-connected plane scans. On success count excludes zero. If count >=
+   len, retry with count + 1 parent entries. No spans changed in that case. */
+int32_t cp_v1_slab_parent_len(uint64_t d, uint64_t h, uint64_t w, uint64_t *count);
+int32_t cp_v1_label_plane_u32(uint64_t h, uint64_t w, const uint8_t *mask, uint64_t n,
+    const uint32_t *previous, uint64_t m, uint64_t used, uint32_t *parents, uint64_t len,
+    uint32_t *labels, uint64_t out_len, uint64_t *count);
+int32_t cp_v1_merge_label_faces_u32(const uint32_t *left, uint64_t n, uint64_t a,
+    const uint32_t *right, uint64_t m, uint64_t b, uint32_t *parents, uint64_t len);
+int32_t cp_v1_compact_labels_u32(uint32_t *parents, uint64_t len, uint64_t *count);
+int32_t cp_v1_remap_labels_u32(uint32_t *labels, uint64_t n, const uint32_t *map, uint64_t len, uint64_t offset);
+int32_t cp_v1_label_plane_u64(uint64_t h, uint64_t w, const uint8_t *mask, uint64_t n,
+    const uint64_t *previous, uint64_t m, uint64_t used, uint64_t *parents, uint64_t len,
+    uint64_t *labels, uint64_t out_len, uint64_t *count);
+int32_t cp_v1_merge_label_faces_u64(const uint64_t *left, uint64_t n, uint64_t a,
+    const uint64_t *right, uint64_t m, uint64_t b, uint64_t *parents, uint64_t len);
+int32_t cp_v1_compact_labels_u64(uint64_t *parents, uint64_t len, uint64_t *count);
+int32_t cp_v1_remap_labels_u64(uint64_t *labels, uint64_t n, const uint64_t *map, uint64_t len, uint64_t offset);
+
 int32_t cp_v1_label_u8(uint64_t d, uint64_t h, uint64_t w, const uint8_t *src, uint64_t n,
     uint8_t connectivity, uint8_t bits, void *labels, uint64_t m, void *parents, uint64_t len, uint64_t *count);
 int32_t cp_v1_edt_u8(uint64_t d, uint64_t h, uint64_t w, const uint8_t *src, uint64_t n,

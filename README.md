@@ -116,9 +116,11 @@ piece would instead create artificial image boundaries.
 Memory requirements vary by operation. A threshold needs only input and
 output. The [median filter](docs/API.md#median-filter) lets you choose
 between minimum workspace and faster rolling histograms for 5³ and 7³
-UInt8 and UInt16 neighborhoods. Both give identical results. Connected-component
-labeling needs global state, and spline interpolation needs a coefficient
-field. The [API guide](docs/API.md) describes the storage contract and
+UInt8 and UInt16 neighborhoods. Both give identical results. [Six-connected labeling](spec/operations/slab-labels.md)
+in the Rust and .NET development builds can process separate planes.
+The caller retains global equivalences and replays labels after the final
+join. Python uses whole-volume labeling. Spline interpolation needs a
+coefficient field. The [API guide](docs/API.md) describes the storage contract and
 which entry points support streaming.
 
 ## What you can compute

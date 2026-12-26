@@ -11,6 +11,10 @@ median in both bindings. Python also accepts these pixels for labeling,
 EDT and restricted point sampling. .NET adds exact comparisons and sparse
 key replay. Keep the general arithmetic matrix below unchanged.
 
+[Six-connected plane scans](operations/slab-labels.md) accept UInt8 masks
+and matching UInt32 or UInt64 labels, parents and maps in Rust and .NET.
+Offsets index the supplied table. The .NET span length limit still applies.
+
 [Array revision 2](operations/array-round-two.md) extends the original subset below with mixed-output filters, widened Sobel, per-axis extrema, integer splines and YX measurements.
 
 Use this checklist for each scalar operation. State which combinations of source, result, coefficients and scratch are supported in each interface. Give a numerical or performance reason for each exclusion. This first set applies to the seven dense operations below. For fixed and axis convolution see the [default arithmetic for window, fixed-plane and axis calls](numerics.md). Slab, affine and specialized pointwise contracts remain independent.

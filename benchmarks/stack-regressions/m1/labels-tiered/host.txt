@@ -1,0 +1,64 @@
+TieredCompilation default
+ProductName:		macOS
+ProductVersion:		26.7.4
+BuildVersion:		25G429
+arm64
+rustc 1.100.1 (20ddd0171 2026-11-25)
+binary: rustc
+commit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf
+commit-date: 2026-11-25
+host: aarch64-apple-darwin
+release: 1.100.1
+LLVM version: 23.1.5
+10.0.203
+v0.1.0 a2dbb1c6d888d6dc5ef4b95ac967d90e5d98e9f7
+HEAD 20aa80f364df3bce105bf039e540de0820fce8e4
+2026-12-26T21:30:55.334240+01:00 Now drawing from 'AC Power' ['lowpowermode         0']
+0 components w=512 split=22+21 objects=18 parents=2883585
+w=1024 split=6+5 objects=32 parents=3145729
+
+2026-12-26T21:30:56.841131+01:00 Now drawing from 'AC Power' ['lowpowermode         0']
+0 fsharp w=512 objects=18
+w=1024 objects=32
+
+2026-12-26T21:30:58.147277+01:00 Now drawing from 'AC Power' ['lowpowermode         0']
+1 fsharp w=1024 objects=32
+w=512 objects=18
+
+2026-12-26T21:30:59.487764+01:00 Now drawing from 'AC Power' ['lowpowermode         0']
+1 components w=1024 split=6+5 objects=32 parents=3145729
+w=512 split=22+21 objects=18 parents=2883585
+
+2026-12-26T21:31:00.975166+01:00 Now drawing from 'AC Power' ['lowpowermode         0']
+2 components w=512 split=22+21 objects=18 parents=2883585
+w=1024 split=6+5 objects=32 parents=3145729
+
+2026-12-26T21:31:02.463164+01:00 Now drawing from 'AC Power' ['lowpowermode         0']
+2 fsharp w=512 objects=18
+w=1024 objects=32
+
+2026-12-26T21:31:03.737341+01:00 Now drawing from 'AC Power' ['lowpowermode         0']
+3 fsharp w=1024 objects=32
+w=512 objects=18
+
+2026-12-26T21:31:05.092872+01:00 Now drawing from 'AC Power' ['lowpowermode         0']
+3 components w=1024 split=6+5 objects=32 parents=3145729
+w=512 split=22+21 objects=18 parents=2883585
+
+2026-12-26T21:31:06.554015+01:00 Now drawing from 'AC Power' ['lowpowermode         0']
+4 components w=512 split=22+21 objects=18 parents=2883585
+w=1024 split=6+5 objects=32 parents=3145729
+
+2026-12-26T21:31:08.036501+01:00 Now drawing from 'AC Power' ['lowpowermode         0']
+4 fsharp w=512 objects=18
+w=1024 objects=32
+
+2026-12-26T21:31:09.311396+01:00 Now drawing from 'AC Power' ['lowpowermode         0']
+5 fsharp w=1024 objects=32
+w=512 objects=18
+
+2026-12-26T21:31:10.670337+01:00 Now drawing from 'AC Power' ['lowpowermode         0']
+5 components w=1024 split=6+5 objects=32 parents=3145729
+w=512 split=22+21 objects=18 parents=2883585
+
+2026-12-26T21:31:12.137213+01:00 Now drawing from 'AC Power' ['lowpowermode         0']

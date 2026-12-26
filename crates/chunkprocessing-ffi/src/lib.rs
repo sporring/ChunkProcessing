@@ -10,6 +10,8 @@ use std::{mem::size_of, ops::Range, panic::catch_unwind, slice};
 mod binary;
 pub use binary::*;
 mod eigen;
+mod slab_labels;
+pub use slab_labels::*;
 mod fft;
 #[cfg(test)]
 #[path = "../tests/unit/mod.rs"]

@@ -21,6 +21,7 @@ bindings, use the same release library for the following checks.
 
 | Operation | Python | .NET |
 |---|---|---|
+| [Six-connected plane scans](../spec/operations/slab-labels.md) | Whole volumes only | [Pooled labels, face joins and replay](dotnet/labels.fsx) |
 | [Int64 and UInt64 pixels](../docs/API.md#64-bit-integer-images) | [Exact ordering, objects and sampling](python/test_integer64.py) | [Spans, planes and sparse keys](dotnet/integer64.fsx) |
 | [Real and complex FFT plans](../docs/API.md#fourier-transforms) | [Whole volumes](python/test_fft.py) | [XYZ, XY and Z](dotnet/fft.fsx) |
 | [Symmetric 3×3 eigensystems](../docs/API.md#batched-symmetric-matrices) | [Component arrays](python/test_eigen.py) | [Independent spans](dotnet/batched.fsx) |
@@ -186,7 +187,7 @@ dotnet fsi --lib:"$host" --exec reference/stackprocessing/check.fsx
 cp "$CHUNKPROCESSING_LIB" "$managed/"
 dotnet fsi --reference:"$managed/ChunkProcessing.dll" --exec bindings/dotnet/spatial.fsx
 dotnet fsi --reference:"$managed/ChunkProcessing.dll" --exec bindings/dotnet/logic.fsx
-for script in integer64 batched fft outer_product keypoints axis pointwise reductions typed replay median gaussian scalar planes kernels; do
+for script in integer64 labels batched fft outer_product keypoints axis pointwise reductions typed replay median gaussian scalar planes kernels; do
   dotnet fsi --reference:"$managed/ChunkProcessing.dll" --exec "bindings/dotnet/$script.fsx" || exit 1
 done
 dotnet fsi --lib:../stackProcessing/src/Chunk --reference:"$managed/ChunkProcessing.dll" --exec bindings/dotnet/stream.fsx

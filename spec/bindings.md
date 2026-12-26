@@ -232,3 +232,14 @@ mode codes to its two Int32 triples of sizes and anchors. YX measurement
 calls use a trailing singleton, distinct from filter layout.
 [Integer spline exports](operations/qim3d-extensions.md#prefiltered-splines)
 share the floating spline signature with typed source and destination.
+
+### Six-connected slab labels
+
+[Local scans, face joins and ordered replay](operations/slab-labels.md)
+use the private cp_v1_slab_parent_len, cp_v1_label_plane_{u32,u64},
+cp_v1_merge_label_faces_{u32,u64}, cp_v1_compact_labels_{u32,u64} and
+cp_v1_remap_labels_{u32,u64} exports. The scan returns the total
+provisional count via a separate disjoint UInt64. On status 0, count
+at least the parent length means insufficient space and no span writes.
+All other failures use the usual status codes. The .NET wrapper pins
+active spans only for each call. There are no Python slab exports.

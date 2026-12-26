@@ -1,0 +1,64 @@
+TieredCompilation default
+ProductName:		macOS
+ProductVersion:		26.7.4
+BuildVersion:		25G429
+arm64
+rustc 1.100.1 (20ddd0171 2026-11-25)
+binary: rustc
+commit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf
+commit-date: 2026-11-25
+host: aarch64-apple-darwin
+release: 1.100.1
+LLVM version: 23.1.5
+10.0.203
+v0.1.0 a2dbb1c6d888d6dc5ef4b95ac967d90e5d98e9f7
+HEAD 20aa80f364df3bce105bf039e540de0820fce8e4
+2026-12-26T21:49:25.990937+01:00 Now drawing from 'AC Power' ['lowpowermode         0']
+0 binding w=512 objects=18 provisional=67672,64597 reserved=262145
+w=1024 objects=32 provisional=73776,61480 reserved=655361
+
+2026-12-26T21:49:26.816812+01:00 Now drawing from 'AC Power' ['lowpowermode         0']
+0 fsharp w=512 objects=18
+w=1024 objects=32
+
+2026-12-26T21:49:28.122123+01:00 Now drawing from 'AC Power' ['lowpowermode         0']
+1 fsharp w=1024 objects=32
+w=512 objects=18
+
+2026-12-26T21:49:29.489126+01:00 Now drawing from 'AC Power' ['lowpowermode         0']
+1 binding w=1024 objects=32 provisional=73776,61480 reserved=655361
+w=512 objects=18 provisional=67672,64597 reserved=262145
+
+2026-12-26T21:49:30.240669+01:00 Now drawing from 'AC Power' ['lowpowermode         0']
+2 binding w=512 objects=18 provisional=67672,64597 reserved=262145
+w=1024 objects=32 provisional=73776,61480 reserved=655361
+
+2026-12-26T21:49:30.956747+01:00 Now drawing from 'AC Power' ['lowpowermode         0']
+2 fsharp w=512 objects=18
+w=1024 objects=32
+
+2026-12-26T21:49:32.244865+01:00 Now drawing from 'AC Power' ['lowpowermode         0']
+3 fsharp w=1024 objects=32
+w=512 objects=18
+
+2026-12-26T21:49:33.575313+01:00 Now drawing from 'AC Power' ['lowpowermode         0']
+3 binding w=1024 objects=32 provisional=73776,61480 reserved=655361
+w=512 objects=18 provisional=67672,64597 reserved=262145
+
+2026-12-26T21:49:34.372810+01:00 Now drawing from 'AC Power' ['lowpowermode         0']
+4 binding w=512 objects=18 provisional=67672,64597 reserved=262145
+w=1024 objects=32 provisional=73776,61480 reserved=655361
+
+2026-12-26T21:49:35.082533+01:00 Now drawing from 'AC Power' ['lowpowermode         0']
+4 fsharp w=512 objects=18
+w=1024 objects=32
+
+2026-12-26T21:49:36.295494+01:00 Now drawing from 'AC Power' ['lowpowermode         0']
+5 fsharp w=1024 objects=32
+w=512 objects=18
+
+2026-12-26T21:49:37.607150+01:00 Now drawing from 'AC Power' ['lowpowermode         0']
+5 binding w=1024 objects=32 provisional=73776,61480 reserved=655361
+w=512 objects=18 provisional=67672,64597 reserved=262145
+
+2026-12-26T21:49:38.317922+01:00 Now drawing from 'AC Power' ['lowpowermode         0']

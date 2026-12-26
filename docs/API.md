@@ -567,6 +567,7 @@ slices, broadcast strides and strided destinations are unsupported.
 | [Spacing and Euler transforms](../spec/operations/stack-planes.md) | `geometry::resample_2d_into`, `resize_pair_into`, `euler_2d_into` | — | `Resample2DInto`, `ResizePairInto`, `Euler2DInto` |
 | [Coordinate interpolation](../spec/operations/dense-spatial.md) and [prefiltered splines](../spec/operations/qim3d-extensions.md#prefiltered-splines) | `sampling::resample_into`, `sampling::Spline` | `zoom_plan`, `affine_plan`, `rotate_plan`, `sample_into`, `shear_plan` | — |
 | [Connected components](../spec/operations/array-round-two.md#objects) | `objects::label_workspace_len`, `label_into`, `boxes_rank_into` | `label_workspace_len`, `label_into`, `boxes_into` | — |
+| [Six-connected plane scans](../spec/operations/slab-labels.md) | `objects::slab_parent_len`, `label_plane_into`, `merge_label_faces`, `compact_labels`, `remap_labels` | — | `LabelParentLength`, `TryLabelPlaneInto`, `MergeLabelFaces`, `CompactLabels`, `RemapLabels` |
 | [Unsigned distance to zero](../spec/operations/dense-spatial.md) | `objects::edt_into` | `edt_into` | — |
 | [Banded signed distance](../spec/operations/stack-planes.md) | `objects::signed_distance_planes_into` | — | `SignedDistanceSlabInto` |
 
@@ -576,7 +577,17 @@ when prefiltering. Orders 2–5 need one coefficient field. Use the
 [coordinate and rounding rules](../spec/operations/qim3d-extensions.md)
 when choosing between resize and zoom.
 
-Labeling needs the full domain. Connectivity 1/2 selects 4/8 neighbors
+**Six-connected plane scans (development build).** Borrow one nonzero
+byte mask and the previous provisional label plane. Use independently
+allocated UInt32 or UInt64 outputs with matching parent storage. Scan in
+Z order, compact each piece, then join adjacent faces in order. A late
+bridge can change any earlier ID. Remap through the final table only after
+the last join. See the [F# example](../bindings/dotnet/labels.fsx) and
+[capacity and replay rules](../spec/operations/slab-labels.md).
+Each worker needs at most 1 + ceil(piece pixels / 2) parent entries.
+The separate global table needs one plus the sum of piece counts.
+
+**Dense labeling** needs the full domain. Connectivity 1/2 selects 4/8 neighbors
 in YX and 1/2/3 selects 6/18/26 in ZYX. Label zero is background.
 `label_into` returns the count. Box row `i` describes label `i+1`
 with an inclusive start and exclusive stop.

@@ -1,5 +1,7 @@
 # CPU and streaming benchmarks
 
+[StackProcessing regression probes](stack-regressions/README.md) compare UInt8 convolution through .NET and six-connected slab labelling on the M1.
+
 [First CPU probe](cpu/README.md) compares portable and host-tuned builds on macOS, Linux and Windows. Start here for a new machine.
 
 [Unequal matching and sparse filters](PERF45.md) compares compact pair records and filter metadata, sparse medians and mixed-output extrema.

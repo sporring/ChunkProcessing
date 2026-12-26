@@ -1,12 +1,14 @@
 //! Connected objects and Euclidean distance transforms.
 use crate::{filled, region::Result, ImageError, Region, Shape, ViewMut, Window};
 
+mod slabs;
+pub use slabs::{
+    compact_labels, label_plane_into, merge_label_faces, remap_labels, slab_parent_len, LabelScan,
+};
+
 /// Return the parent entry count for a whole volume, including background.
 pub fn label_workspace_len(shape: Shape<3>) -> Result<usize> {
-    // Provisional starts form an independent set on the rectangular lattice.
-    let max = shape.elements()?.div_ceil(2);
-    u32::try_from(max).map_err(|_| ImageError::Overflow)?;
-    max.checked_add(1).ok_or(ImageError::Overflow)
+    slab_parent_len::<u32>(shape)
 }
 
 fn root<L: Label>(parents: &mut [L], mut x: usize) -> usize {
@@ -28,6 +30,15 @@ pub trait Label: Copy {
 impl Label for u32 {
     fn index(self) -> usize {
         self as usize
+    }
+    fn checked(id: usize) -> Option<Self> {
+        id.try_into().ok()
+    }
+}
+impl Label for u64 {
+    fn index(self) -> usize {
+        // An unaddressable external ID must fail the table bounds check.
+        self.try_into().unwrap_or(usize::MAX)
     }
     fn checked(id: usize) -> Option<Self> {
         id.try_into().ok()
