@@ -18,6 +18,6 @@ dst = np.empty_like(src)
 weights = np.fromfile(kernel, dtype="<f4").reshape(k, k, k)
 for _ in range(10):
     start = time.perf_counter_ns()
-    cp.correlate_f32_into(src, weights, dst)
+    cp.correlate_into(src, weights, dst)
     print("ms", (time.perf_counter_ns() - start) / 1e6)
 dst.tofile(dest)

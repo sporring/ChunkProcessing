@@ -6,6 +6,13 @@ The [portable numerical contract](../spec/numerics.md) requires fused multiply-a
 
 See the [Rust performance audit](PERFORMANCE_AUDIT.md) for source-level opportunities, correctness checks and proposed experiments.
 
+## Probing a new machine
+
+Use the [command-line CPU probe](../benchmarks/cpu/README.md) for a
+single-worker comparison with a build tuned to that machine. Keep each
+host’s metadata, raw samples and summary together. Inspect compile-time
+and detected features before attributing a timing difference to SIMD.
+
 ## Arithmetic and instruction selection
 
 The [operator measurements](../benchmarks/operators/README.md) compare
@@ -50,7 +57,7 @@ Run `rg 'CPU tuning|CPU numerics' crates/chunkprocessing/src`. A tuning choice m
 | [Integer median](../crates/chunkprocessing/src/filters/median/integer.rs) | 16 UInt8 or 8 UInt16 lanes for 3³. Keep 64 columns including halos for UInt8, pack fine UInt16 counters at 5³. | [M1 plane measurements](../benchmarks/median/PRODUCTION.md). Check packed min/max, short rows, full-range input, histogram cache pressure and pool capacities on other processors. |
 | [Median](../crates/chunkprocessing/src/filters/median.rs) · `MAX_ROWS` and `copy_rows` | Cache up to 121 row references per output row and specialize copies of length 3, 5 and 7. Wider or fragmented support can use the general gather. | Compare [dense, slab and pinned plane calls](../benchmarks/MEDIAN.md) on the target. Preserve total order for floating samples and check stack use per worker. |
 | [Convolution](../crates/chunkprocessing/src/convolution.rs) · `accumulate_full_row`, `accumulate_fixed` | Specialize X widths 3, 5, 7, 9 and 11. The shifted-row loop handles the others and rows shorter than a kernel. | Check register spills, edge cost, unaligned rows and tails. Keep ZYX order and one rounding per fused term. Compare output bits with a scalar FMA loop. [Results](../benchmarks/FILTER_SIMD.md#float32-convolution) |
-| [UInt16 convolution](../spec/operations/convolution-3d.md#uint16-fixed-plane) · `convolve_u16_plane_into` | Up to 128 Float32 partial sums per worker. Fused multiply-add matches the M1 low-level library. | Compare the [generic paths](../benchmarks/GENERIC_CONVOLUTION.md). Run the [native comparison](../reference/stackprocessing/u16.py) before dispatch. Check tie cases, support across block boundaries and cost on CPUs lacking hardware FMA. |
+| [UInt16 convolution](../spec/operations/convolution-3d.md#uint16-fixed-plane) · `convolve_plane_into::<u16>` | Up to 128 Float32 partial sums per worker. Fused multiply-add matches the M1 low-level library. | Compare the [generic paths](../benchmarks/GENERIC_CONVOLUTION.md). Run the [native comparison](../reference/stackprocessing/u16.py) before dispatch. Check tie cases, support across block boundaries and cost on CPUs lacking hardware FMA. |
 | [Gaussian](../crates/chunkprocessing/src/gaussian.rs) · `reflect_forward`, `reflect_x` | Accumulate up to 64 contiguous samples per block. Pair opposite X borders when disjoint. The block size has no measured optimum. | Recheck [individual passes and full ZYX timings](../benchmarks/GAUSSIAN.md), widths around block boundaries, overlapping borders and split rows. |
 | [Gaussian](../crates/chunkprocessing/src/gaussian.rs) · `pairwise_sum` | Use binary64 pairwise normalization and one FMA per symmetric pair at every radius. Integer truncation can expose a one-bit difference in weights. | Check [singletons and intermediate results](../spec/operations/gaussian-3d.md#evidence) and split spans against the scalar fused calculation. |
 | [Wide correlation](../crates/chunkprocessing/src/convolution.rs) · `short_row`, `correlate_wide_into` | Reuse contiguous input runs across X taps. Combine three or five taps on complete runs. Preserve each output's ZYX order. | [M1 results](../benchmarks/WIDE.md) cover three and seven taps per axis. Recheck fragmented rows, narrow images and targets without hardware FMA. |

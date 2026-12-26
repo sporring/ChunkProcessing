@@ -15,7 +15,7 @@ fn integer_stores_and_input_precision() {
             let mut dst = [42; 3];
             let table = [[x]];
             let src = PlaneWindow::from_owners([1; 3], 0, &table).unwrap();
-            convolve_integer_plane_into(src, 0, [1; 3], &[k], &mut dst[1..2]).unwrap();
+            convolve_plane_into(src, 0, [1; 3], &[k], &mut dst[1..2]).unwrap();
             assert_eq!(dst, [42, y, 42]);
             for axis in [Axis::X, Axis::Y, Axis::Z] {
                 dst[1] = 42;
@@ -49,7 +49,7 @@ fn fused_integer_terms_at_centers_and_clipped_edges() {
         dst,
         from_value::<[u8; 5]>(cases["axis_x_u8"].clone()).unwrap()
     );
-    convolve_integer_plane_into(src, 0, [1, 1, 5], &w, &mut dst).unwrap();
+    convolve_plane_into(src, 0, [1, 1, 5], &w, &mut dst).unwrap();
     assert_eq!(
         dst,
         from_value::<[u8; 5]>(cases["fixed_u8"].clone()).unwrap()
@@ -77,7 +77,7 @@ fn fused_integer_terms_at_centers_and_clipped_edges() {
     let mut nine = [1u8; 9];
     nine[1] = 7;
     let mut out = [99; 9];
-    convolve_integer_plane_into(
+    convolve_plane_into(
         PlaneWindow::new([1, 1, 9], 0, &[&nine]).unwrap(),
         0,
         [1, 1, 9],
@@ -116,7 +116,7 @@ fn integer_fusion_is_independent_of_type_axis_and_support() {
                     let mut pass = [42; 9];
                     let table = [&input[..]];
                     let src = PlaneWindow::new(shape, 0, &table).unwrap();
-                    convolve_integer_plane_into(src, 0, kernel, &k, &mut fixed).unwrap();
+                    convolve_plane_into(src, 0, kernel, &k, &mut fixed).unwrap();
                     convolve_axis_plane_into(src, 0, axis, &k, &mut pass).unwrap();
                     assert_eq!(fixed[i], 1);
                     assert_eq!(fixed, pass);
@@ -131,7 +131,7 @@ fn integer_fusion_is_independent_of_type_axis_and_support() {
                 .unwrap();
                 convolve_axis_plane_into(window, i, Axis::Z, &k, &mut dst).unwrap();
                 assert_eq!(dst, [1]);
-                convolve_integer_plane_into(window, i, [9, 1, 1], &k, &mut dst).unwrap();
+                convolve_plane_into(window, i, [9, 1, 1], &k, &mut dst).unwrap();
                 assert_eq!(dst, [1]);
             }
         }};
@@ -151,7 +151,7 @@ fn long_seams_and_typed_intermediates() {
     k[128] = 2.;
     let mut out = [42i16; 2];
     let src = PlaneWindow::from_owners([129, 1, 2], 0, &owners).unwrap();
-    convolve_integer_plane_into(src, 64, [129, 1, 1], &k, &mut out).unwrap();
+    convolve_plane_into(src, 64, [129, 1, 1], &k, &mut out).unwrap();
     assert_eq!(out, [192, 7]);
     convolve_axis_plane_into(src, 64, Axis::Z, &k, &mut out).unwrap();
     assert_eq!(out, [192, 7]);
@@ -195,7 +195,7 @@ fn wide_fixed_integer_rows_match_exact_quarter_sums() {
             let needed = z.saturating_sub(6)..15.min(z + 7);
             let mut out = vec![77; 3 * width];
             let mut independent = out.clone();
-            convolve_integer_plane_into(
+            convolve_plane_into(
                 PlaneWindow::new(shape, needed.start, &views[needed.clone()]).unwrap(),
                 z,
                 [13, 3, 9],
@@ -203,7 +203,7 @@ fn wide_fixed_integer_rows_match_exact_quarter_sums() {
                 &mut out,
             )
             .unwrap();
-            convolve_integer_plane_into(
+            convolve_plane_into(
                 PlaneWindow::from_owners(shape, needed.start, &owners[needed]).unwrap(),
                 z,
                 [13, 3, 9],
@@ -235,7 +235,7 @@ fn wide_fixed_integer_rows_match_exact_quarter_sums() {
 fn signed_cancellation_and_fused_overflow() {
     let line = [16_777_217i32, 1, -16_777_216];
     let mut out = [77; 3];
-    convolve_integer_plane_into(
+    convolve_plane_into(
         PlaneWindow::new([1, 1, 3], 0, &[&line]).unwrap(),
         0,
         [1, 1, 3],
@@ -303,7 +303,7 @@ fn float_pair_fuses_at_the_center_and_both_physical_edges() {
         let mut axis = [0.; 5];
         let table = [&line[..]];
         let src = PlaneWindow::new([1, 1, 5], 0, &table).unwrap();
-        convolve_f32_plane_into(src, 0, [1, 1, 5], &taps, &mut fixed).unwrap();
+        convolve_plane_into(src, 0, [1, 1, 5], &taps, &mut fixed).unwrap();
         convolve_axis_plane_into(src, 0, Axis::X, &taps, &mut axis).unwrap();
         assert_eq!(fixed[i].to_bits(), bits);
         assert_eq!(fixed.map(f32::to_bits), axis.map(f32::to_bits));

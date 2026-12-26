@@ -75,7 +75,7 @@ def main():
     paths = {k: v.resolve() for k, v in vars(args).items() if v}
     if len(set(paths.values())) != len(paths):
         parser.error("Use distinct release libraries")
-    builds = {name: _native.load(path) for name, path in paths.items()}
+    builds = {name: _native._load(str(Path(path).resolve()))[0] for name, path in paths.items()}
     if None in builds.values():
         parser.error("All release libraries must load")
     writer = csv.writer(sys.stdout, lineterminator="\n")

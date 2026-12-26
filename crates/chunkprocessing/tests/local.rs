@@ -25,7 +25,7 @@ fn box_and_differences() {
     let src = Window::whole(&[3., 6., 9.], [1, 1, 3]).unwrap();
     let mut dst = [0.; 3];
     let plan = box_filter([0, 0, 1]).unwrap();
-    plan.apply_f32(
+    plan.apply_into::<f32>(
         src,
         ViewMut::new(&mut dst, [1, 1, 3]).unwrap(),
         &mut [0.; 6],
@@ -145,9 +145,9 @@ fn distributions() {
     assert_eq!(quantile(&keys, &[3, 0, 3], 1.).unwrap(), 10.);
     assert_eq!(otsu(&keys, &[1, 1, 1]).unwrap(), 2.5);
     for cut in 0..=3 {
-        let a = [0., 2., 4.];
-        let mut s = Statistics::from_samples(&a[..cut]);
-        s.merge(Statistics::from_samples(&a[cut..])).unwrap();
+        let a = [0f32, 2., 4.];
+        let mut s = Statistics::of(&a[..cut]);
+        s.merge(Statistics::of(&a[cut..])).unwrap();
         assert_eq!(
             (
                 s.count,
@@ -178,8 +178,8 @@ fn explicit_narrowing_and_unary() {
     ];
     let mut a = [1; 9];
     let mut b = [1; 9];
-    cast_u8_into(&source, &mut a).unwrap();
-    cast_u16_into(&source, &mut b).unwrap();
+    saturating_cast_into::<_, u8>(&source, &mut a).unwrap();
+    saturating_cast_into::<_, u16>(&source, &mut b).unwrap();
     assert_eq!(a, [0, 0, 2, 2, 255, 255, 255, 0, 0]);
     assert_eq!(b, [0, 0, 2, 2, 256, 65535, 65535, 0, 0]);
     let mut c = [0.; 2];
@@ -234,13 +234,14 @@ fn ordered_reductions() {
     bins[3] = 2;
     let mut eq = Equalizer::new(&bins, [0., 8.]).unwrap();
     let mut dst = [99; 6];
-    eq.apply_u8(&[1], &mut dst[..1]).unwrap();
-    eq.apply_u8(&[1, 2, 3, 3, 1], &mut dst[1..]).unwrap();
+    eq.apply_into::<u8>(&[1], &mut dst[..1]).unwrap();
+    eq.apply_into::<u8>(&[1, 2, 3, 3, 1], &mut dst[1..])
+        .unwrap();
     assert_eq!(dst, [1, 3, 4, 5, 7, 1]);
     eq.reset();
-    eq.apply_u8(&[1], &mut dst[..1]).unwrap();
+    eq.apply_into::<u8>(&[1], &mut dst[..1]).unwrap();
     assert_eq!(dst[0], 1);
-    assert!(eq.apply_u16(&[1], &mut [0]).is_err());
+    assert!(eq.apply_into::<u16>(&[1], &mut [0]).is_err());
     for (op, expected) in [
         (Projection::Identity, 1.),
         (Projection::Abs, 7.),
@@ -256,9 +257,7 @@ fn ordered_reductions() {
 
 #[test]
 fn pointwise_binding_arithmetic() {
-    use chunkprocessing::intensity::{
-        arithmetic_into, threshold_u8_into, Arithmetic::*, Operand::*,
-    };
+    use chunkprocessing::intensity::{arithmetic_into, Arithmetic::*, Operand::*};
     let mut out = [0.; 4];
     let a = [0., -0., f32::NAN, 2.];
     let b = [-0., 0., 3., f32::NAN];
@@ -271,7 +270,7 @@ fn pointwise_binding_arithmetic() {
     assert!(out[2].is_nan());
     assert_eq!(out[3], 0.5);
     let mut mask = [9; 4];
-    threshold_u8_into(&[0, 1, 2, 255], 2, &mut mask).unwrap();
+    threshold_into(&[0u8, 1, 2, 255], 2, Comparison::GreaterOrEqual, &mut mask).unwrap();
     assert_eq!(mask, [0, 0, 1, 1]);
 }
 

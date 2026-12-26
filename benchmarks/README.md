@@ -1,5 +1,7 @@
 # CPU and streaming benchmarks
 
+[First CPU probe](cpu/README.md) compares portable and host-tuned builds on macOS, Linux and Windows. Start here for a new machine.
+
 [Unequal matching and sparse filters](PERF45.md) compares compact pair records and filter metadata, sparse medians and mixed-output extrema.
 
 [CPU operators](operators/README.md) compares saturation, statistics, vector arithmetic, binary masks and extrema, with a separate packed-mask control and cross-target assembly probes.

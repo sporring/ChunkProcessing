@@ -309,30 +309,8 @@ boxes!(cp_v1_boxes_i32, i32, 3);
 boxes!(cp_v1_boxes_yx_i32, i32, 2);
 boxes!(cp_v1_boxes_intp, isize, 3);
 boxes!(cp_v1_boxes_yx_intp, isize, 2);
-segmentation!(cp_v1_label_u8, cp_v1_edt_u8, u8);
-sample!(cp_v1_sample_u8, u8, false);
-segmentation!(cp_v1_label_i8, cp_v1_edt_i8, i8);
-sample!(cp_v1_sample_i8, i8, false);
-segmentation!(cp_v1_label_u16, cp_v1_edt_u16, u16);
-sample!(cp_v1_sample_u16, u16, false);
-segmentation!(cp_v1_label_i16, cp_v1_edt_i16, i16);
-sample!(cp_v1_sample_i16, i16, false);
-segmentation!(cp_v1_label_u32, cp_v1_edt_u32, u32);
-sample!(cp_v1_sample_u32, u32, false);
-segmentation!(cp_v1_label_i32, cp_v1_edt_i32, i32);
-sample!(cp_v1_sample_i32, i32, false);
-segmentation!(cp_v1_label_f32, cp_v1_edt_f32, f32);
-sample!(cp_v1_sample_f32, f32, false);
-segmentation!(cp_v1_label_f64, cp_v1_edt_f64, f64);
-sample!(cp_v1_sample_f64, f64, false);
-segmentation!(cp_v1_label_i64, cp_v1_edt_i64, i64);
-segmentation!(cp_v1_label_u64, cp_v1_edt_u64, u64);
-sample!(cp_v1_sample_i64, i64, false, sample_integer64_into);
-sample!(cp_v1_sample_u64, u64, false, sample_integer64_into);
-sample!(cp_v1_sample_mask, volume::Mask, true);
-
 macro_rules! float_bounds {
-    ($name:ident,$t:ty,$func:ident) => {
+    ($name:ident,$t:ty) => {
         /// # Safety
         /// Provide n live immutable samples and four exclusive doubles.
         #[no_mangle]
@@ -340,7 +318,7 @@ macro_rules! float_bounds {
             status(|| {
                 // SAFETY: check the entire result against the input before writing.
                 let a = unsafe { read(src, size(n)?, &range(result, 4)?)? };
-                let (lo, hi, bad, neg) = sampling::$func(a).map_err(|_| INVALID)?;
+                let (lo, hi, bad, neg) = sampling::float_bounds(a).map_err(|_| INVALID)?;
                 unsafe {
                     result
                         .cast::<[f64; 4]>()
@@ -351,8 +329,8 @@ macro_rules! float_bounds {
         }
     };
 }
-float_bounds!(cp_v1_float_bounds_f32, f32, float_bounds_f32);
-float_bounds!(cp_v1_float_bounds_f64, f64, float_bounds_f64);
+float_bounds!(cp_v1_float_bounds_f32, f32);
+float_bounds!(cp_v1_float_bounds_f64, f64);
 
 macro_rules! spline {
     ($name:ident,$t:ty) => {spline!($name,$t,resample_into);};
@@ -420,93 +398,107 @@ macro_rules! spline {
         }
     };
 }
-spline!(cp_v1_spline_f32, f32);
-spline!(cp_v1_spline_f64, f64);
-spline!(cp_v1_spline_u8, u8);
-spline!(cp_v1_spline_i8, i8);
-spline!(cp_v1_spline_u16, u16);
-spline!(cp_v1_spline_i16, i16);
-spline!(cp_v1_spline_u32, u32);
-spline!(cp_v1_spline_i32, i32);
 
-sample!(
-    cp_v1_sample_strided_u8,
+// Each row lists the available entry points for a pixel type. All point
+// samplers use the same validated mapping for dense and strided storage.
+macro_rules! spatial {
+    ($t:ty, $dense:ident, $strided:ident, $label:ident, $edt:ident $(, $spline:ident, $spline_steps:ident)?) => {
+        segmentation!($label, $edt, $t);
+        sample!($dense, $t, false);
+        sample!($strided, $t, false, resample_strided_into, steps);
+        $(
+            spline!($spline, $t);
+            spline!($spline_steps, $t, resample_strided_into, steps);
+        )?
+    };
+}
+spatial!(
     u8,
-    false,
-    resample_strided_into,
-    steps
+    cp_v1_sample_u8,
+    cp_v1_sample_strided_u8,
+    cp_v1_label_u8,
+    cp_v1_edt_u8,
+    cp_v1_spline_u8,
+    cp_v1_spline_strided_u8
 );
-spline!(cp_v1_spline_strided_u8, u8, resample_strided_into, steps);
-sample!(
-    cp_v1_sample_strided_i8,
+spatial!(
     i8,
-    false,
-    resample_strided_into,
-    steps
+    cp_v1_sample_i8,
+    cp_v1_sample_strided_i8,
+    cp_v1_label_i8,
+    cp_v1_edt_i8,
+    cp_v1_spline_i8,
+    cp_v1_spline_strided_i8
 );
-spline!(cp_v1_spline_strided_i8, i8, resample_strided_into, steps);
-sample!(
-    cp_v1_sample_strided_u16,
+spatial!(
     u16,
-    false,
-    resample_strided_into,
-    steps
+    cp_v1_sample_u16,
+    cp_v1_sample_strided_u16,
+    cp_v1_label_u16,
+    cp_v1_edt_u16,
+    cp_v1_spline_u16,
+    cp_v1_spline_strided_u16
 );
-spline!(cp_v1_spline_strided_u16, u16, resample_strided_into, steps);
-sample!(
-    cp_v1_sample_strided_i16,
+spatial!(
     i16,
-    false,
-    resample_strided_into,
-    steps
+    cp_v1_sample_i16,
+    cp_v1_sample_strided_i16,
+    cp_v1_label_i16,
+    cp_v1_edt_i16,
+    cp_v1_spline_i16,
+    cp_v1_spline_strided_i16
 );
-spline!(cp_v1_spline_strided_i16, i16, resample_strided_into, steps);
-sample!(
-    cp_v1_sample_strided_u32,
+spatial!(
     u32,
-    false,
-    resample_strided_into,
-    steps
+    cp_v1_sample_u32,
+    cp_v1_sample_strided_u32,
+    cp_v1_label_u32,
+    cp_v1_edt_u32,
+    cp_v1_spline_u32,
+    cp_v1_spline_strided_u32
 );
-spline!(cp_v1_spline_strided_u32, u32, resample_strided_into, steps);
-sample!(
-    cp_v1_sample_strided_i32,
+spatial!(
     i32,
-    false,
-    resample_strided_into,
-    steps
+    cp_v1_sample_i32,
+    cp_v1_sample_strided_i32,
+    cp_v1_label_i32,
+    cp_v1_edt_i32,
+    cp_v1_spline_i32,
+    cp_v1_spline_strided_i32
 );
-spline!(cp_v1_spline_strided_i32, i32, resample_strided_into, steps);
-sample!(
-    cp_v1_sample_strided_f32,
+spatial!(
     f32,
-    false,
-    resample_strided_into,
-    steps
+    cp_v1_sample_f32,
+    cp_v1_sample_strided_f32,
+    cp_v1_label_f32,
+    cp_v1_edt_f32,
+    cp_v1_spline_f32,
+    cp_v1_spline_strided_f32
 );
-spline!(cp_v1_spline_strided_f32, f32, resample_strided_into, steps);
-sample!(
-    cp_v1_sample_strided_f64,
+spatial!(
     f64,
-    false,
-    resample_strided_into,
-    steps
+    cp_v1_sample_f64,
+    cp_v1_sample_strided_f64,
+    cp_v1_label_f64,
+    cp_v1_edt_f64,
+    cp_v1_spline_f64,
+    cp_v1_spline_strided_f64
 );
-spline!(cp_v1_spline_strided_f64, f64, resample_strided_into, steps);
-sample!(
-    cp_v1_sample_strided_u64,
+spatial!(
     u64,
-    false,
-    sample_integer64_strided_into,
-    steps
+    cp_v1_sample_u64,
+    cp_v1_sample_strided_u64,
+    cp_v1_label_u64,
+    cp_v1_edt_u64
 );
-sample!(
-    cp_v1_sample_strided_i64,
+spatial!(
     i64,
-    false,
-    sample_integer64_strided_into,
-    steps
+    cp_v1_sample_i64,
+    cp_v1_sample_strided_i64,
+    cp_v1_label_i64,
+    cp_v1_edt_i64
 );
+sample!(cp_v1_sample_mask, volume::Mask, true);
 sample!(
     cp_v1_sample_strided_mask,
     volume::Mask,

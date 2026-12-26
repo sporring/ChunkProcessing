@@ -18,8 +18,8 @@ def check():
         src.flags.writeable = False
         out = np.empty_like(src)
         for func, oracle in [
-            (cp.maximum_u16_into, ndimage.maximum_filter),
-            (cp.minimum_u16_into, ndimage.minimum_filter),
+            (cp.maximum_into, ndimage.maximum_filter),
+            (cp.minimum_into, ndimage.minimum_filter),
         ]:
             func(src, out)
             np.testing.assert_array_equal(out, oracle(src, size=3), strict=True)

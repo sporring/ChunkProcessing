@@ -1,6 +1,6 @@
 # ChunkProcessing API guide
 
-See the [0.1.0 release scope](RELEASE.md) and [tested configurations](BASELINE.md) for source and package status.
+This guide follows the development tree. See the [type migration notes](TYPE_AUDIT.md) for source changes since 0.1.0. See the [0.1.0 release scope](RELEASE.md) and [tested configurations](BASELINE.md) for source and package status.
 
 For [readers and writers](#readers-and-writers) see [TIFF and BigTIFF](#tiff-and-bigtiff), [local Zarr v3](#local-zarr-v3) and [HDF5](#hdf5-regions).
 
@@ -290,7 +290,7 @@ same signedness. The supported operations are listed below.
 | Select an extremum | `minimum_into`, `maximum_into` | `minimum_into`, `maximum_into` | `MinimumInto`, `MaximumInto`, `MinimumPlaneInto`, `MaximumPlaneInto` |
 | Median | `filters::median_into`, `median_with_boundary_into`, `median_plane_into` | `median_into` | `MedianInto`, `MedianPlaneInto` |
 | Classify nonzero samples | `objects::label_into`, `objects::edt_into` | `label_into`, `edt_into` | — |
-| Sample coordinates | `sampling::sample_integer64_into` | `sample_into` | — |
+| Sample coordinates | `sampling::resample_into`, `resample_strided_into` | `sample_into` | — |
 | Equalize sorted keys | `equalization::equalize_keys_into` | — | `EqualizeKeysInto` |
 
 Keep levels and keys as integers even when their values are close.
@@ -371,11 +371,11 @@ and memory contracts.
 
 | Computation | Rust | Python | .NET |
 |---|---|---|---|
-| [Radius-one extrema](../spec/windows.md) | `maximum_into`, `minimum_into` with axis flags | `maximum_into`, `minimum_into` on ZYX, also `maximum_u16_into`, `minimum_u16_into` | `MaximumInto`, `MinimumInto`, UInt16 `MaximumPlaneInto` |
+| [Radius-one extrema](../spec/windows.md) | `maximum_into`, `minimum_into` with axis flags | `maximum_into`, `minimum_into` on ZYX | `MaximumInto`, `MinimumInto`, UInt16 `MaximumPlaneInto` |
 | [Odd median](#median-filter) on nonsingleton axes | `filters::median_into`, `median_with_boundary_into`, `median_output_into`, `median_plane_into` | `median_into` | `MedianInto`, `MedianPlaneInto` |
 | [Footprint ranks and grayscale morphology](../spec/operations/array-filters.md) | `array_filters::Neighborhood`, `Rectangle` | `median_plan`, `grey_plan` | — |
 | [Binary line passes](../spec/operations/binary-morphology.md) | `binary_plan`, `binary_plan_xy`, `binary_branches` | — | `BinaryPlan`, `BinaryPlanXY`, `BinaryPass.ApplyInto`, `BinaryPass.ApplyPackedInto` |
-| [Zero-exterior correlation](../spec/numerics.md) with weights in stored order | `convolve_into` with typed precision, `correlate_wide_into` for Float64 accumulation | `correlate_into`, `correlate_f32_into` | `CorrelateInto` |
+| [Zero-exterior correlation](../spec/numerics.md) with weights in stored order | `convolve_into` with typed precision, `correlate_wide_into` for Float64 accumulation | `correlate_into` | `CorrelateInto` |
 | [Fixed and axis plane calls](../spec/operations/axis-pass.md) | `convolve_plane_into`, `convolve_axis_plane_into`, `convolve_xy_plane_into` | — | `ConvolvePlaneInto`, `ConvolveAxisPlaneInto` |
 | [Separable Gaussian](../spec/operations/gaussian-3d.md) | `Gaussian::new` then `apply_into`, `GaussianPass` for one axis | `gaussian_into`, alias `gaussian_zyx_into` | `GaussianZyxInto` or `PlanGaussianAxis` and axis calls |
 | [Sampled Gaussian derivatives](../spec/operations/array-round-two.md) | `array_filters::gaussian_derivative_into` | `gaussian_derivative_into` | — |
@@ -600,8 +600,8 @@ assert n == 1 and tuple(stops[0]) == (3, 3)
 
 | Computation | Rust | Python | .NET |
 |---|---|---|---|
-| [Statistics, projections and covariance](../spec/operations/typed-spans.md) | `reductions::Statistics`, `accumulate_projection`, `Moments3` | — | `StatisticsOf`, `Merge`, `AccumulateProjection`, `UpdateCovariance3`, `Covariance3Into` |
-| [Histogram counts](../spec/operations/typed-spans.md) | `reductions::histogram_into`, `accumulate_histogram_into`, `accumulate_binned_into`, `merge_counts` | — | `HistogramInto`, `AccumulateHistogramInto`, `AccumulateBinnedInto`, `MergeCounts` |
+| [Statistics, projections and covariance](../spec/operations/typed-spans.md) | `reductions::Statistics::of`, `accumulate_projection`, `Moments3` | — | `StatisticsOf`, `Merge`, `AccumulateProjection`, `UpdateCovariance3`, `Covariance3Into` |
+| [Histogram counts](../spec/operations/typed-spans.md) | `reductions::histogram_into`, `accumulate_histogram_into`, `binned_into`, `accumulate_binned_into`, `merge_counts` | — | `HistogramInto`, `AccumulateHistogramInto`, `AccumulateBinnedInto`, `MergeCounts` |
 | [Gradients and Hessians](../spec/operations/array-analysis.md) | `array_filters::Analysis`, `filters` plane stencils | `gradient_into`, `hessian_into` | `GradientPlaneInto`, `HessianPlaneInto`, `LaplacianPlaneInto` |
 | [Symmetric 3×3 matrices](../spec/operations/batched-eigen.md) | `tensor::symmetric_eigenvalues3_into`, `symmetric_eigenvector3_into`, `symmetric_eigensystem3_into` | Same three function names | `SymmetricEigenvalues3Into`, `SymmetricEigenvector3Into`, `SymmetricEigensystem3Into` |
 | [Structure tensor](../spec/operations/keypoints.md) | `tensor::TensorPlan`, `array_filters::Analysis` | `tensor_plan` | `PlanTensorKeypoints`, `OuterProduct3Into` and axis passes |
@@ -679,13 +679,13 @@ corresponding vectors. See the [numerical policy](../spec/operations/batched-eig
 
 | Computation | Rust | Python | .NET |
 |---|---|---|---|
-| [Apply a threshold](../spec/operations/threshold.md) | `threshold_into`, `threshold_window_into` | `threshold_into`, `threshold_u16_into` | `ThresholdInto` |
+| [Apply a threshold](../spec/operations/threshold.md) | `threshold_into`, `threshold_window_into` | `threshold_into` | `ThresholdInto` |
 | [Pointwise operations](../spec/operations/typed-spans.md) | `intensity` | — | `ArithmeticInto`, `CompareInto`, `UnaryInto`, `ShiftScaleInto`, `ClampInto`, `ClampExtendedInto`, `RangeInto`, `CastInto`, `StretchInto` |
 | [Mask logic](../spec/bindings.md) | `intensity::logic_into`, `not_into` | — | `LogicInto`, `NotInto` |
 | [Histogram equalization](../spec/operations/equalization-noise.md) | `equalization` | — | `PrepareEqualization`, `EqualizeDenseInto`, `EqualizePreparedDenseInto`, `EqualizeKeysInto`, `EqualizeBinsInto` |
 | [Reproducible noise](../spec/operations/equalization-noise.md) | `noise` | — | `AddNormalInto`, `AddPoissonInto`, `SaltAndPepperInto` |
 | [RGB and XYZ components](../spec/operations/cpu-extension.md) | `components` | — | `SplitRgbInto`, `JoinRgbInto`, `MapRgbInto`, `MagnitudeInto`, `SquaredMagnitudeInto`, `Project3Into` |
-| [Floating-point eligibility](../spec/operations/qim3d-extensions.md#floating-eligibility) | `sampling::float_bounds_f32`, `float_bounds_f64` | `float_bounds` | — |
+| [Floating-point eligibility](../spec/operations/qim3d-extensions.md#floating-eligibility) | `sampling::float_bounds` | `float_bounds` | — |
 
 **Intensity stretch.** In Rust, `intensity::stretch_into(&src, [0., 4096.], [0., 255.], &mut dst)`
 can read UInt16 and write UInt8 directly. The destination determines the
@@ -705,6 +705,14 @@ Rust also exposes [registration](../spec/operations/registration.md),
 PCA through `tensor::Pca` and contiguous transforms through
 `spectra::FftPlan`. See the [complete operation index](../spec/README.md)
 for additional Rust-only computations and experimental limits.
+
+### Dense equalization with a custom output range
+
+For a custom Rust output interval, prepare
+`reductions::Equalizer::new(&counts, [low, high])?` once and use
+`plan.apply_into(&src, &mut dst)?` on successive spans of one type.
+The plan borrows counts and owns its prefix and ranks. Use `reset()`
+before a new sweep. For caller-owned state use the following interface.
 
 ### Prepared histogram equalization
 

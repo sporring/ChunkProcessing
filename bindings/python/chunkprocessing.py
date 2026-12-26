@@ -50,7 +50,6 @@ __all__ = [
     "packed_zonohedral_into",
     "affine_plan",
     "boxes_into",
-    "correlate_f32_into",
     "correlate_into",
     "edt_into",
     "fft_plan",
@@ -65,12 +64,10 @@ __all__ = [
     "label_into",
     "label_workspace_len",
     "maximum_into",
-    "maximum_u16_into",
     "median_into",
     "median_plan",
     "median_preferred_scratch_len",
     "minimum_into",
-    "minimum_u16_into",
     "open_backend",
     "resize_into",
     "rotate_plan",
@@ -82,7 +79,6 @@ __all__ = [
     "symmetric_eigenvector3_into",
     "tensor_plan",
     "threshold_into",
-    "threshold_u16_into",
     "validate_sampling_source",
     "zoom_plan",
 ]
@@ -174,72 +170,6 @@ class _Operations:
         output, workspace and aliasing at execution.
         """
         return _native.validate_sampling_source(src)
-
-    def threshold_u16_into(self, src, level, out):
-        """Write strict UInt16 > integer level into a Boolean array of rank 1–4.
-
-        Parameters
-        ----------
-        src : ndarray
-            Rank 1 to 4, uint16 only.
-        level : int
-            Python integer in [0, 65535].
-        out : ndarray of bool
-            Same shape as src. Equality gives False.
-
-        Returns
-        -------
-        ndarray
-            The supplied output array.
-        """
-        if (
-            out is None
-            or _native.threshold(self._lib, src, level, out) is NotImplemented
-        ):
-            raise ValueError("Invalid UInt16 threshold input or level")
-        return out
-
-    def maximum_u16_into(self, src, out):
-        """Centered 3×3×3 reflected maximum.
-
-        Parameters
-        ----------
-        src : ndarray of uint16
-            Nonempty ZYX volume.
-        out : ndarray
-            Writable destination with the input shape and dtype.
-
-        Returns
-        -------
-        ndarray
-            The supplied output array.
-
-        Notes
-        -----
-        Each result uses radius one on all three axes. No image scratch is needed.
-        """
-        return _native.maximum_u16_into(self._lib, src, out)
-
-    def minimum_u16_into(self, src, out):
-        """Centered 3×3×3 reflected minimum.
-
-        Parameters
-        ----------
-        src : ndarray of uint16
-            Nonempty ZYX volume.
-        out : ndarray
-            Writable destination with the input shape and dtype.
-
-        Returns
-        -------
-        ndarray
-            The supplied output array.
-
-        Notes
-        -----
-        Each result uses radius one on all three axes. No image scratch is needed.
-        """
-        return _native.minimum_u16_into(self._lib, src, out)
 
     def median_preferred_scratch_len(self, shape, dtype, radius):
         """Return the preferred flat workspace length for median_into.
@@ -334,31 +264,6 @@ class _Operations:
             The supplied output array.
         """
         return _native.resize_into(self._lib, src, out, mode=mode)
-
-    def correlate_f32_into(self, src, weights, out):
-        """Apply finite Float32 weights in ZYX order with a zero exterior.
-
-        Parameters
-        ----------
-        src : ndarray of float32
-            ZYX volume.
-        weights : ndarray
-            Finite odd-sized ZYX kernel in stored order, with no axis reversal. Use
-            float64 for float64 input and float32 otherwise.
-        out : ndarray
-            Writable destination with the input shape and dtype.
-
-        Returns
-        -------
-        ndarray
-            The supplied output array.
-
-        Notes
-        -----
-        Use an asymmetric kernel to distinguish this operation from flipped convolution.
-        Outside samples are zero.
-        """
-        return _native.correlate_f32_into(self._lib, src, weights, out)
 
     def gaussian_derivative_workspace_bytes(
         self, shape, dtype, sigma, *, order, axes=None, radius=None, mode="reflect"
@@ -645,7 +550,7 @@ class _Operations:
         Parameters
         ----------
         src : ndarray
-            Numeric ZYX volume.
+            ZYX volume with 8-, 16- or 32-bit integers, float32 or float64.
         weights : ndarray
             Finite odd-sized ZYX kernel in stored order, with no axis reversal. Use
             float64 for float64 input and float32 otherwise.
@@ -1404,7 +1309,6 @@ class _Default(_Operations):
 _default = _Default()
 affine_plan = _default.affine_plan
 boxes_into = _default.boxes_into
-correlate_f32_into = _default.correlate_f32_into
 correlate_into = _default.correlate_into
 edt_into = _default.edt_into
 fft_plan = _default.fft_plan
@@ -1419,12 +1323,10 @@ hessian_into = _default.hessian_into
 label_into = _default.label_into
 label_workspace_len = _default.label_workspace_len
 maximum_into = _default.maximum_into
-maximum_u16_into = _default.maximum_u16_into
 median_into = _default.median_into
 median_plan = _default.median_plan
 median_preferred_scratch_len = _default.median_preferred_scratch_len
 minimum_into = _default.minimum_into
-minimum_u16_into = _default.minimum_u16_into
 resize_into = _default.resize_into
 rotate_plan = _default.rotate_plan
 sample_into = _default.sample_into
@@ -1443,6 +1345,5 @@ packed_not_into = _default.packed_not_into
 packed_count = _default.packed_count
 packed_zonohedral_into = _default.packed_zonohedral_into
 threshold_into = _default.threshold_into
-threshold_u16_into = _default.threshold_u16_into
 validate_sampling_source = _default.validate_sampling_source
 zoom_plan = _default.zoom_plan

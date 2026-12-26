@@ -1,4 +1,4 @@
-"""Private full-array calls for the experimental qim3d adapter."""
+"""Private synchronous full-array operations for the Python binding."""
 
 import ctypes as c
 import math
@@ -47,10 +47,11 @@ def _kind(src, *, masks=True, types=_TYPES):
     return types[src.dtype]
 
 
-def _threshold_name(kind):
-    if kind == "u16":
-        return "threshold"
-    return "threshold_array_" + kind
+_THRESHOLDS = {
+    dtype: "cp_v1_threshold" if kind == "u16" else "cp_v1_threshold_array_" + kind
+    for dtype, kind in _SELECT_TYPES.items()
+    if kind != "mask"
+}
 
 
 @lru_cache(maxsize=4)
@@ -67,29 +68,37 @@ def _load(path):
         name: image + [u, p, p, p]
         for name in ("boxes_i32", "boxes_intp", "boxes_yx_i32", "boxes_yx_intp")
     }
-    for dtype, kind in _TYPES.items():
+    signatures["median_preferred_scratch_len"] = [u, u, u, c.c_uint32, flag, p]
+    signatures["derivative_workspace_bytes"] = [u, u, u, p, p, p, p, p, p]
+    derivative = image + [p, p, p, p, p, c.c_double] + dst + dst
+    for dtype, kind in _SELECT_TYPES.items():
         signatures["sample_" + kind] = image + image + [flag, flag, flag, c.c_double, p, p, p]
+        signatures["sample_strided_" + kind] = signatures["sample_" + kind] + [p]
+        signatures["maximum_volume_" + kind] = image + dst
+        signatures["minimum_volume_" + kind] = image + dst
+        signatures["median_volume_" + kind] = image + [c.c_uint32, flag] + dst + dst
         if kind != "mask":
-            signatures["spline_" + kind] = signatures["sample_" + kind] + [flag] + dst
+            signatures[_THRESHOLDS[dtype].removeprefix("cp_v1_")] = [
+                p, u, np.ctypeslib.as_ctypes_type(dtype), flag, p, u
+            ]
             signatures["label_" + kind] = image + [flag, flag] + dst + dst + [p]
             signatures["edt_" + kind] = image + dst + dst
+            if dtype in _WIDE:
+                continue
+            signatures["spline_" + kind] = signatures["sample_" + kind] + [flag] + dst
+            signatures["spline_strided_" + kind] = signatures["spline_" + kind] + [p]
             for result in (kind, "f32", "f64") if dtype.kind in "iu" else (kind,):
                 signatures[f"gaussian_lines_{kind}_{result}"] = (
                     image + [p, p, p, p, c.c_double] + dst + dst
                 )
-        signatures["maximum_volume_" + kind] = image + dst
-        signatures["minimum_volume_" + kind] = image + dst
         signatures["resize_volume_" + kind] = image + [u, u, u, flag] + dst
-        signatures["median_volume_" + kind] = image + [c.c_uint32, flag] + dst + dst
         border = [flag, c.c_double]
         signatures["neighborhood_volume_" + kind] = image + [flag, p, u] + border + dst + dst
         signatures["rectangle_volume_" + kind] = signatures["neighborhood_volume_" + kind]
         if dtype.kind in "iu":
             signatures["sobel_wide_volume_" + kind] = image + [flag] + dst
             for result in ("f32", "f64"):
-                signatures[f"derivative_volume_{kind}_{result}"] = (
-                    image + [p, p, p, p, p, c.c_double] + dst + dst
-                )
+                signatures[f"derivative_volume_{kind}_{result}"] = derivative
                 signatures[f"extrema_volume_{kind}_{result}"] = image + [flag] + dst
                 signatures[f"median_volume_{kind}_{result}"] = signatures["median_volume_" + kind]
                 for op in ("rectangle", "neighborhood"):
@@ -97,9 +106,6 @@ def _load(path):
         if kind in ("u32", "i32"):
             signatures["sobel_saturate_volume_" + kind] = image + [flag] + dst
         if kind in ("f32", "f64"):
-            signatures["derivative_volume_" + kind] = (
-                image + [p, p, p, p, p, c.c_double] + dst + dst
-            )
             signatures["float_bounds_" + kind] = [p, u, p]
             signatures["gaussian_partial_" + kind] = image + [p, p, flag, flag] + dst + dst
             signatures["analysis_volume_" + kind] = (
@@ -115,45 +121,14 @@ def _load(path):
                 ]
             signatures["sobel_volume_" + kind] = image + [flag] + dst
             signatures["gaussian_mode_volume_" + kind] = image + [p, p] + border + dst + dst
-            signatures[_threshold_name(kind)] = [
-                p,
-                u,
-                np.ctypeslib.as_ctypes_type(dtype),
-                flag,
-                p,
-                u,
-            ]
             signatures["correlate_volume_" + kind] = image + image + dst
             signatures["gaussian_volume_" + kind] = image + [p, p] + dst + dst
-    for dtype, kind in _WIDE.items():
-        signatures[_threshold_name(kind)] = [
-            p,
-            u,
-            np.ctypeslib.as_ctypes_type(dtype),
-            flag,
-            p,
-            u,
-        ]
-        signatures["maximum_volume_" + kind] = image + dst
-        signatures["minimum_volume_" + kind] = image + dst
-        signatures["median_volume_" + kind] = image + [c.c_uint32, flag] + dst + dst
-        signatures["label_" + kind] = image + [flag, flag] + dst + dst + [p]
-        signatures["edt_" + kind] = image + dst + dst
-        signatures["sample_" + kind] = image + image + [flag, flag, flag, c.c_double, p, p, p]
-    signatures["median_preferred_scratch_len"] = [u, u, u, c.c_uint32, flag, p]
-    signatures["derivative_workspace_bytes"] = [u, u, u, p, p, p, p, p, p]
-    for dtype, kind in _SELECT_TYPES.items():
-        signatures["sample_strided_" + kind] = signatures["sample_" + kind] + [p]
-        if dtype in _WIDE or kind == "mask":
-            continue
-        signatures["spline_strided_" + kind] = signatures["spline_" + kind] + [p]
-        if dtype.kind in "iu":
-            signatures["derivative_volume_" + kind] = signatures["derivative_volume_f64"]
-        else:
-            signatures["gaussian_propagate_" + kind] = signatures["derivative_volume_" + kind]
-            for op in ("maximum", "minimum", "median", "neighborhood", "rectangle"):
-                base = f"{op}_volume_{kind}"
-                signatures[base + "_propagate"] = signatures[base]
+            signatures["derivative_volume_" + kind] = derivative
+            if dtype.kind == "f":
+                signatures["gaussian_propagate_" + kind] = derivative
+                for op in ("maximum", "minimum", "median", "neighborhood", "rectangle"):
+                    base = f"{op}_volume_{kind}"
+                    signatures[base + "_propagate"] = signatures[base]
     signatures["symmetric_eigenvalues3_f32"] = [p, p, u]
     signatures["symmetric_eigenvector3_f32"] = [p, p, u, c.c_int32]
     signatures["symmetric_eigensystem3_f32"] = [p, p, u]
@@ -181,20 +156,11 @@ def _load(path):
 
 def load_matched(path):
     """Require the complete export set for this array adapter."""
-    return _open_library(path, True)
-
-
-def load(path):
-    """Allow archived builds for the original threshold and benchmark probes."""
-    return _open_library(path, False)
-
-
-def _open_library(path, matched):
     if not path or c.sizeof(c.c_void_p) != 8:
         return None
     try:
         lib, complete = _load(str(Path(path).resolve()))
-        return lib if complete or not matched else None
+        return lib if complete else None
     except (OSError, AttributeError):
         return None
 
@@ -377,49 +343,31 @@ def packed_count(lib, src):
     return n.value
 
 
-def threshold(lib, x, level, out=None):
-    if (
-        lib is None
-        or not _dense(x, np.uint16)
-        or not 1 <= x.ndim <= 4
-        or type(level) is not int
-        or not 0 <= level <= 65535
-    ):
-        return NotImplemented
-    if out is None:
-        out = np.empty(x.shape, dtype=np.bool_)
-    if not _dense(out, np.bool_) or out.shape != x.shape or not out.flags.writeable:
-        raise ValueError("Need a matching writable contiguous bool destination")
-    _check(lib.cp_v1_threshold(x.ctypes.data, x.size, level, 0, out.ctypes.data, out.size))
-    return out
-
-
 def threshold_into(lib, src, level, out):
-    if type(src) is np.ndarray and src.dtype == np.uint16 and type(level) is int:
-        if out is None or threshold(lib, src, level, out) is NotImplemented:
-            raise ValueError("Invalid UInt16 threshold input or level")
-        return out
-    kind = _kind(src, types=_SELECT_TYPES)
-    if not _dense(src, src.dtype) or not 1 <= src.ndim <= 4:
+    if type(src) is not np.ndarray or not _dense(src, src.dtype) or not 1 <= src.ndim <= 4:
         raise ValueError("Expected a dense image of rank 1–4")
     if not _dense(out, np.bool_) or out.shape != src.shape or not out.flags.writeable:
         raise ValueError("Expected a matching writable bool destination")
-    if kind == "mask":
+    dtype = src.dtype
+    limits = _LIMITS.get(dtype)
+    if limits is not None:
+        if type(level) is not int:
+            if not isinstance(level, (int, np.integer)) or (dtype in _WIDE and type(level) is bool):
+                raise ValueError("Expected an integer threshold")
+            level = int(level)
+        if not limits[0] <= level <= limits[1]:
+            raise ValueError("Expected an integer level in the source range")
+    elif dtype == np.bool_:
         if not isinstance(level, (bool, int, np.bool_, np.integer)) or level not in (
             0,
             1,
         ):
             raise ValueError("Expected a Boolean level")
         # Raw true bytes can be any nonzero value. No byte compares above 255.
-        kind, level = "u8", 255 if level else 0
-    elif src.dtype.kind in "iu":
-        if src.dtype in _WIDE and isinstance(level, (bool, np.bool_)):
-            raise ValueError("Expected an integer threshold")
-        low, high = _LIMITS[src.dtype]
-        if not isinstance(level, (int, np.integer)) or not low <= int(level) <= high:
-            raise ValueError("Expected an integer level in the source range")
-        level = int(level)
+        dtype, level = np.dtype("u1"), 255 if level else 0
     else:
+        if dtype not in _THRESHOLDS:
+            raise ValueError("Unsupported scalar image dtype")
         if not isinstance(level, (float, int, np.floating, np.integer)):
             raise ValueError("Expected a floating level")
         try:
@@ -428,7 +376,7 @@ def threshold_into(lib, src, level, out):
             raise ValueError("Level out of range") from e
         if not math.isfinite(level) or abs(level) > float(np.finfo(src.dtype).max):
             raise ValueError("Expected a finite level in the source range")
-    fn = getattr(lib, "cp_v1_" + _threshold_name(kind))
+    fn = getattr(lib, _THRESHOLDS[dtype])
     _check(fn(src.ctypes.data, src.size, level, 0, out.ctypes.data, out.size))
     return out
 
@@ -441,9 +389,9 @@ def _rank_suffix(policy, dtype):
     raise ValueError("Expected total ordering or propagation for floating ranks")
 
 
-def _extrema(lib, op, src, out, dtype=None, *, policy="total"):
+def _extrema(lib, op, src, out, *, policy="total"):
     kind = _kind(src, types=_SELECT_TYPES)
-    _validate(src, out, src.dtype if dtype is None else dtype)
+    _validate(src, out, src.dtype)
     fn = getattr(lib, "cp_v1_" + op + "_volume_" + kind + _rank_suffix(policy, src.dtype))
     _check(fn(*src.shape, src.ctypes.data, src.size, out.ctypes.data, out.size))
     return out
@@ -455,42 +403,6 @@ def maximum_into(lib, src, out, *, policy="total"):
 
 def minimum_into(lib, src, out, *, policy="total"):
     return _extrema(lib, "minimum", src, out, policy=policy)
-
-
-def maximum_u16_into(lib, src, out):
-    return _extrema(lib, "maximum", src, out, np.uint16)
-
-
-def minimum_u16_into(lib, src, out):
-    return _extrema(lib, "minimum", src, out, np.uint16)
-
-
-def maximum(lib, volume, size, *, output=None):
-    if (
-        not hasattr(lib, "cp_v1_maximum_volume_u16")
-        or type(size) is not int
-        or size != 3
-        or not _volume(volume, np.uint16)
-    ):
-        return NotImplemented
-    return maximum_u16_into(lib, volume, np.empty_like(volume) if output is None else output)
-
-
-def minimum(lib, volume, size, *, output=None):
-    if (
-        not hasattr(lib, "cp_v1_minimum_volume_u16")
-        or type(size) is not int
-        or size != 3
-        or not _volume(volume, np.uint16)
-    ):
-        return NotImplemented
-    return minimum_u16_into(lib, volume, np.empty_like(volume) if output is None else output)
-
-
-def correlate_f32_into(lib, src, weights, out):
-    if not _volume(src, np.float32):
-        raise ValueError("Expected Float32 input")
-    return correlate_into(lib, src, weights, out)
 
 
 def correlate_into(lib, src, weights, out):

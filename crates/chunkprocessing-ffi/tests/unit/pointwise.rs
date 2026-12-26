@@ -191,7 +191,7 @@ fn pointwise_rejects_bad_codes_and_cross_type_overlap() {
             INVALID
         );
         assert_eq!(
-            cp_v1_threshold_u8(std::ptr::null(), 0, 1, std::ptr::null_mut(), 0),
+            cp_v1_threshold_array_u8(std::ptr::null(), 0, 1, 1, std::ptr::null_mut(), 0),
             OK
         );
     }

@@ -72,7 +72,7 @@ fn no_heap_in_constructor_or_kernel_loops() {
         )
         .unwrap();
     }
-    plan.apply_u16(slabs, ViewMut::new(&mut dst, s).unwrap(), &mut work)
+    plan.apply_into::<u16>(slabs, ViewMut::new(&mut dst, s).unwrap(), &mut work)
         .unwrap();
     geometry::affine_into(
         Window::whole(&[1f32; 24], s).unwrap(),
@@ -90,9 +90,9 @@ fn no_heap_in_constructor_or_kernel_loops() {
         ViewMut::new(&mut mask, s).unwrap(),
     )
     .unwrap();
-    plan.apply_u16(grid, ViewMut::new(&mut dst, s).unwrap(), &mut work)
+    plan.apply_into::<u16>(grid, ViewMut::new(&mut dst, s).unwrap(), &mut work)
         .unwrap();
-    convolve_u16_plane_into(
+    convolve_plane_into(
         PlaneWindow::new([3, 2, 4], 0, &[&input[..8], &input[8..16], &input[16..]]).unwrap(),
         1,
         [3; 3],
@@ -130,7 +130,7 @@ fn axis_and_reduction_passes_use_caller_storage() {
         .unwrap();
         state.update([&input, &input, &dst]).unwrap();
         accumulate_projection(&input, Projection::Square, &mut dst).unwrap();
-        let mut stats = Statistics::from_samples(&input);
+        let mut stats = Statistics::of(&input);
         let mut converted = [0u16; 131];
         intensity::saturating_cast_into(&input, &mut converted).unwrap();
         intensity::stretch_into(&input, [0., 5.], [1., 2.], &mut dst).unwrap();
@@ -140,7 +140,7 @@ fn axis_and_reduction_passes_use_caller_storage() {
         std::hint::black_box(&wide);
         accumulate_binned_into(&converted, &[0., 2.], &mut counts[..2]).unwrap();
         std::hint::black_box(Statistics::of(&converted));
-        stats.merge(Statistics::from_samples(&dst)).unwrap();
+        stats.merge(Statistics::of(&dst)).unwrap();
         histogram_into(&[1u8, 2, 3], &mut counts).unwrap();
         merge_counts(&mut counts, &[1; 256]).unwrap();
         std::hint::black_box((stats, &counts, &dst));
@@ -201,7 +201,7 @@ fn planned_operations_do_not_allocate_in_the_kernel() {
         std::hint::black_box((&dst, &image, &components));
         sobel_into(src, ViewMut::new(&mut dst, s).unwrap()).unwrap();
         median_into(src, 1, ViewMut::new(&mut dst, s).unwrap(), &mut [0.; 27]).unwrap();
-        plan.apply_f32(src, ViewMut::new(&mut dst, s).unwrap(), &mut work)
+        plan.apply_into::<f32>(src, ViewMut::new(&mut dst, s).unwrap(), &mut work)
             .unwrap();
         tensor
             .apply_into(
@@ -234,7 +234,7 @@ fn zero_sigma_needs_no_heap_even_during_planning() {
     for mode in [GaussianMode::XyzZero, GaussianMode::ZyxReflect] {
         let plan = Gaussian::new([0.; 3], Some([100; 3]), mode).unwrap();
         let mut dst = [0; 3];
-        plan.apply_u16(
+        plan.apply_into::<u16>(
             Window::whole(&[4, 5, 6], [1, 1, 3]).unwrap(),
             ViewMut::new(&mut dst, [1, 1, 3]).unwrap(),
             &mut [],
@@ -272,7 +272,7 @@ fn reflected_passes_cross_uneven_x_seams_without_allocating() {
         let mut work = vec![0; plan.workspace_len(shape).unwrap()];
         let before = count();
         for (src, dst) in [(dense, &mut expected), (split, &mut out)] {
-            plan.apply_u16(src, ViewMut::new(dst, dims).unwrap(), &mut work)
+            plan.apply_into::<u16>(src, ViewMut::new(dst, dims).unwrap(), &mut work)
                 .unwrap();
         }
         assert_eq!(count(), before);
@@ -379,7 +379,7 @@ fn large_plane_windows_use_only_caller_storage() {
         .unwrap();
         assert_eq!(out, [sum; 6]);
         out.fill(-1);
-        convolve_integer_plane_into(src, z, [65, 1, 1], &[1.; 65], &mut out).unwrap();
+        convolve_plane_into(src, z, [65, 1, 1], &[1.; 65], &mut out).unwrap();
         assert_eq!(out, [sum; 6]);
     }
     assert_eq!(count(), before);
@@ -497,7 +497,7 @@ fn integer64_uses_only_borrowed_storage() {
     objects::label_into(window, 1, &mut labels, &mut [0; 5]).unwrap();
     objects::edt_into(shape, &src, &mut distances, &mut [[0.; 3]; 2]).unwrap();
     let x = [f64::from_bits(1), 0.5, 0.3];
-    sampling::sample_integer64_into(
+    sampling::resample_into(
         shape,
         &src,
         Shape::new([1, 1, 3]).unwrap(),
@@ -695,4 +695,73 @@ fn sparse_working_storage() {
         );
         assert_eq!(dst, src);
     }
+}
+
+#[test]
+fn typed_dispatch_uses_no_heap_or_conversion_image() {
+    use sampling::{
+        float_bounds, resample_into, resample_strided_into, Exterior, Mapping, Options,
+    };
+    let mut counts = vec![0; 65536];
+    counts[0] = 2;
+    let mut replay = reductions::Equalizer::new(&counts, [-10., 10.]).unwrap();
+    let source = Shape::new([1, 1, 2]).unwrap();
+    let target = Shape::new([1, 1, 3]).unwrap();
+    let points = Mapping::Points(None, &[0.; 3], &[0., 0.5, 1.]);
+    let opts = Options {
+        exterior: Exterior::Constant,
+        interpolation: geometry::Interpolation::Linear,
+        fill: 0.,
+    };
+    let mut signed = [42i64; 3];
+    let mut unsigned = [0u64; 3];
+    let mut bounds = [1f32; 17];
+    bounds[3] = f32::INFINITY;
+    bounds[16] = -0.;
+    let before = count();
+    let mut d = [77i16; 3];
+    replay.apply_into(&[i16::MIN], &mut d[..1]).unwrap();
+    assert!(replay.apply_into(&[i16::MIN], &mut d[1..]).is_err());
+    let mut wrong = [55i8];
+    assert!(replay.apply_into(&[i8::MIN], &mut wrong).is_err());
+    assert_eq!((wrong, d), ([55], [-5, 77, 77]));
+    replay.apply_into(&[i16::MIN; 2], &mut d[1..]).unwrap();
+    assert_eq!(d, [-5, 5, -5]);
+    assert_eq!(float_bounds(&bounds).unwrap(), (0., 1., true, true));
+    assert_eq!(
+        float_bounds(&[-1e300, f64::NAN, 1e300]).unwrap(),
+        (-1e300, 1e300, true, false)
+    );
+    assert!(float_bounds::<f64>(&[]).is_err());
+    let a = [i64::MIN, 17, i64::MAX];
+    for (mapping, options) in [
+        (Mapping::Zoom { grid: false }, opts),
+        (points, Options { fill: 1., ..opts }),
+        (
+            points,
+            Options {
+                exterior: Exterior::GridConstant,
+                ..opts
+            },
+        ),
+    ] {
+        assert_eq!(
+            resample_strided_into(source, &a, [4, 4, 2], target, mapping, options, &mut signed),
+            Err(ImageError::Kernel)
+        );
+        assert_eq!(signed, [42; 3]);
+    }
+    resample_strided_into(source, &a, [4, 4, 2], target, points, opts, &mut signed).unwrap();
+    resample_into(
+        source,
+        &[u64::MAX - 1, u64::MAX],
+        target,
+        points,
+        opts,
+        &mut unsigned,
+    )
+    .unwrap();
+    assert_eq!(signed, [i64::MIN, -1, i64::MAX]);
+    assert_eq!(unsigned, [u64::MAX - 1, u64::MAX, u64::MAX]);
+    assert_eq!(count(), before);
 }

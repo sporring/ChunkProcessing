@@ -101,7 +101,7 @@ fn dense_signed_domain_and_final_rounding() {
     // 0.50000001 would round to 0 via Float32.
     let mut e = chunkprocessing::reductions::Equalizer::new(&c, [0., 4.00000008]).unwrap();
     let mut d = [0];
-    e.apply_u8(&[0], &mut d).unwrap();
+    e.apply_into::<u8>(&[0], &mut d).unwrap();
     assert_eq!(d, [1]);
 }
 

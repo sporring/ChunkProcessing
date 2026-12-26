@@ -28,8 +28,6 @@ pub trait Kernel<W>: Scalar {
     ) -> Result<(), ConvolutionError>;
 }
 
-pub trait Integer: ConvolutionSample<Weight = f32> {}
-
 // CPU numerics: never round through Float32 on the wide path. Both
 // accumulator widths reserve 512 bytes per block independent of the image.
 pub trait Accumulator: Copy + Default {
@@ -98,18 +96,12 @@ macro_rules! sample {
         }
     };
 }
-macro_rules! integer {
-    ($t:ty,$sum:ty) => {
-        impl Integer for $t {}
-        sample!($t, f32, $sum, typed_window, blocked_plane);
-    };
-}
-integer!(u8, f32);
-integer!(i8, f32);
-integer!(u16, f32);
-integer!(i16, f32);
-integer!(u32, f64);
-integer!(i32, f64);
+sample!(u8, f32, f32, typed_window, blocked_plane);
+sample!(i8, f32, f32, typed_window, blocked_plane);
+sample!(u16, f32, f32, typed_window, blocked_plane);
+sample!(i16, f32, f32, typed_window, blocked_plane);
+sample!(u32, f32, f64, typed_window, blocked_plane);
+sample!(i32, f32, f64, typed_window, blocked_plane);
 sample!(f32, f32, f32, float_window, float_plane);
 sample!(f64, f64, f64, typed_window, blocked_plane);
 
@@ -307,17 +299,6 @@ pub fn convolve_plane_into<T: ConvolutionSample>(
     T::plane(src, z, kernel_shape, weights, dst)
 }
 
-/// Float32 convenience entry point for [convolve_plane_into].
-pub fn convolve_f32_plane_into(
-    src: PlaneWindow<'_, f32, impl AsRef<[f32]>>,
-    z: usize,
-    kernel_shape: [usize; 3],
-    weights: &[f32],
-    dst: &mut [f32],
-) -> Result<(), ConvolutionError> {
-    convolve_plane_into(src, z, kernel_shape, weights, dst)
-}
-
 fn float_plane(
     src: PlaneWindow<'_, f32, impl AsRef<[f32]>>,
     z: usize,
@@ -358,29 +339,6 @@ fn validate_plane<'a, T, W: Copy + Into<f64>, P: AsRef<[T]>>(
         .require(first..end)
         .map_err(|_| ConvolutionError::Window)?;
     Ok(((kd / 2).saturating_sub(z), planes))
-}
-
-/// Fixed UInt16 cross-correlation with the same window as the Float32 path.
-/// Widen only active samples and narrow once after the last contributing tap.
-pub fn convolve_u16_plane_into(
-    src: PlaneWindow<'_, u16, impl AsRef<[u16]>>,
-    z: usize,
-    kernel_shape: [usize; 3],
-    weights: &[f32],
-    dst: &mut [u16],
-) -> Result<(), ConvolutionError> {
-    convolve_integer_plane_into(src, z, kernel_shape, weights, dst)
-}
-
-/// Integer convenience entry point for [convolve_plane_into].
-pub fn convolve_integer_plane_into<T: Integer>(
-    src: PlaneWindow<'_, T, impl AsRef<[T]>>,
-    z: usize,
-    kernel_shape: [usize; 3],
-    weights: &[f32],
-    dst: &mut [T],
-) -> Result<(), ConvolutionError> {
-    convolve_plane_into(src, z, kernel_shape, weights, dst)
 }
 
 fn blocked_plane<T: ConvolutionSample>(

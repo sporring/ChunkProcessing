@@ -1,6 +1,15 @@
 # Change log
 
-## 0.1.0 (unreleased)
+## Unreleased
+
+* [Typed API consolidation](docs/TYPE_AUDIT.md) removes type-suffixed Rust
+  and Python convenience calls. Use the generic entry points. .NET callers
+  keep the same public overloads. Deploy matching native and managed builds.
+* Rust dense equalization now accepts signed 8- and 16-bit spans with a
+  custom output interval. Left-edge histogram replacement and accumulation
+  accept the same eight source types.
+
+## 0.1.0
 
 Initial source candidate for low-level scientific image processing in Rust,
 Python and .NET 10.

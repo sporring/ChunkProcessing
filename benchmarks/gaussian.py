@@ -56,7 +56,7 @@ def main():
     args = parser.parse_args()
     if args.baseline.samefile(args.candidate):
         parser.error("Provide two different library files")
-    libraries = {name: _native.load(path) for name, path in vars(args).items()}
+    libraries = {name: _native._load(str(Path(path).resolve()))[0] for name, path in vars(args).items()}
     if None in libraries.values():
         parser.error("Both paths must point to working release libraries")
     writer = csv.writer(sys.stdout, lineterminator="\n")

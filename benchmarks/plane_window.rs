@@ -104,7 +104,7 @@ fn main() {
                     };
                     match op {
                         "fixed" => {
-                            chunkprocessing::convolve_f32_plane_into(src, z, [3; 3], &taps, dst)
+                            chunkprocessing::convolve_plane_into(src, z, [3; 3], &taps, dst)
                                 .unwrap()
                         }
                         "axis_z" => chunkprocessing::convolve_axis_plane_into(

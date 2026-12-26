@@ -95,7 +95,7 @@ See the [plane and slab contract](../spec/operations/stack-planes.md), [F# calls
 
 ## Typed spans
 
-[Native](dotnet/TypedSpans.g.cs) exposes StatisticsOf, AccumulateProjection, AccumulateBinnedInto and StretchInto on all eight numeric types. CastInto covers all 56 distinct pairs. Reuse a single UInt64 counts span per worker and discard the partial after overflow. StretchInto keeps the same pixel type and handles reversed output ranges in one pass. Working precision is Float64 for UInt32, Int32 and Float64 and Float32 otherwise. Mixed-type stretch is currently Rust-only. See the [contract and F# example](../spec/operations/typed-spans.md), [matrix tests](dotnet/typed.fsx) and [one-worker measurements](../benchmarks/TYPED.md).
+[Native](dotnet/TypedSpans.g.cs) exposes HistogramInto and AccumulateHistogramInto for signed and unsigned 8- and 16-bit spans. Use 256 or 65,536 bins respectively, starting at the type minimum. It also exposes StatisticsOf, AccumulateProjection, AccumulateBinnedInto and StretchInto on all eight numeric types. CastInto covers all 56 distinct pairs. Reuse a single UInt64 counts span per worker and discard the partial after overflow. StretchInto keeps the same pixel type and handles reversed output ranges in one pass. Working precision is Float64 for UInt32, Int32 and Float64 and Float32 otherwise. Mixed-type stretch is currently Rust-only. See the [contract and F# example](../spec/operations/typed-spans.md), [matrix tests](dotnet/typed.fsx) and [one-worker measurements](../benchmarks/TYPED.md).
 
 ## Ordered replay and noise
 
@@ -113,7 +113,7 @@ any order with matching absolute sample positions. See the [noise measurements](
 
 Use the [seven dense operations](../spec/scalar-types.md) with any of the eight numeric image types. The [.NET overloads](dotnet/Volumes.g.cs) pin only the supplied spans during each synchronous call. The [F# probe](dotnet/scalar.fsx) shows how to pass typed arrays and pooled storage. Use the existing plane calls for separately owned inputs. The dense correlation on UInt16 has a different accumulator from the StackProcessing plane profile.
 
-The [generator](generate_scalar.py) writes the Rust macro invocations, private header declarations and managed overloads. Run `python -B bindings/generate_scalar.py` after editing its operation table. CI runs the same command with `--check`. The generated files are checked in so Rust and .NET builds have no Python dependency.
+ThresholdInto covers all ten numeric types. Use the same public name for byte, UInt16 and other types. The [generator](generate_scalar.py) writes the Rust macro invocations, private header declarations and managed overloads. Run `python -B bindings/generate_scalar.py` after editing its operation table. CI runs the same command with `--check`. The generated files are checked in so Rust and .NET builds have no Python dependency.
 
 ## Python volumes
 
@@ -155,7 +155,7 @@ existing stencil. See the [boundary study](../benchmarks/ANALYSIS.md#where-the-o
 
 The standalone median now defaults to zero exterior, matching Rust and .NET. To keep the earlier reflected result, use `cp.median_into(source, 1, result, mode="reflect")`. The private qim3d adapter still defaults to reflection.
 
-Each call borrows aligned C-order arrays, releases the GIL during native execution and returns the supplied output. Keep inputs immutable and outputs and scratch exclusive. Do not resize arrays until return. No per-plane Python loops, halo packing, coercions or staging images. Scratch, when needed, is flat and reusable. The [private adapter](python/_native.py) retains the development library handle convention for qim3d. Its threshold and extrema helpers can decline unsupported combinations before allocation. The consumer controls fallback.
+Each call borrows aligned C-order arrays, releases the GIL during native execution and returns the supplied output. Keep inputs immutable and outputs and scratch exclusive. Do not resize arrays until return. No per-plane Python loops, halo packing, coercions or staging images. Scratch, when needed, is flat and reusable. Use `threshold_into`, `maximum_into`, `minimum_into` and `correlate_into` for every supported dtype. Backend selection requires all numerical symbols. The consumer controls fallback before execution. See the [type migration guide](../docs/TYPE_AUDIT.md).
 
 These harnesses leave both client repositories unchanged. Test installed wheels and NuGet assets separately on each target before release.
 

@@ -63,3 +63,7 @@ path = "packed/main.rs"
 [[bin]]
 name = "cp-matching"
 path = "matching.rs"
+
+[[bin]]
+name = "cp-cpu"
+path = "cpu/main.rs"

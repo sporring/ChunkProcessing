@@ -1,6 +1,6 @@
 //! Benchmark-only, native little-endian Float32 streams.
 use chunkprocessing::PlaneWindow;
-use chunkprocessing::{convolve_f32_plane_into, convolve_into, Shape, View, ViewMut, Window};
+use chunkprocessing::{convolve_plane_into, convolve_into, Shape, View, ViewMut, Window};
 use std::fs::File;
 use std::io::{Read, Write};
 use std::time::Instant;
@@ -137,7 +137,7 @@ pub fn run(case: &str, n: usize, input: &str, output: &str, extra: &[String]) {
                     .unwrap();
                 convolve_into(src, weights, dst).unwrap();
             } else {
-                convolve_f32_plane_into(
+                convolve_plane_into(
                     PlaneWindow::new([n, height, width], z.saturating_sub(radius), window).unwrap(),
                     z,
                     shape,

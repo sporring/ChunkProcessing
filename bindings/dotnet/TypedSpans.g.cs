@@ -8,6 +8,34 @@ public static unsafe partial class Native
 {
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_histogram_u8(
+        byte* src, ulong srcLength, ulong* bins, ulong binsLength);
+    /// <summary>Replace all dense bins with sample counts. Bin zero represents the minimum of the input type.</summary>
+    public static void HistogramInto(
+        ReadOnlySpan<byte> src, Span<ulong> bins)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        fixed (byte* psrc = src)
+        fixed (ulong* pbins = bins)
+            Check(cp_v1_histogram_u8(
+                psrc, (ulong)src.Length, pbins, (ulong)bins.Length));
+    }
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_accumulate_histogram_u8(
+        byte* src, ulong srcLength, ulong* bins, ulong binsLength);
+    /// <summary>Add sample counts to existing dense bins. Discard partial counts on overflow.</summary>
+    public static void AccumulateHistogramInto(
+        ReadOnlySpan<byte> src, Span<ulong> bins)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        fixed (byte* psrc = src)
+        fixed (ulong* pbins = bins)
+            Check(cp_v1_accumulate_histogram_u8(
+                psrc, (ulong)src.Length, pbins, (ulong)bins.Length));
+    }
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     private static extern int cp_v1_stats_u8(
         byte* src, ulong srcLength, Statistics* dst);
     /// <summary>Compute double-precision summary statistics for one span. Merge partial results in logical order.</summary>
@@ -163,6 +191,34 @@ public static unsafe partial class Native
         fixed (double* pdst = dst)
             Check(cp_v1_cast_u8_f64(
                 psrc, (ulong)src.Length, pdst, (ulong)dst.Length));
+    }
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_histogram_i8(
+        sbyte* src, ulong srcLength, ulong* bins, ulong binsLength);
+    /// <summary>Replace all dense bins with sample counts. Bin zero represents the minimum of the input type.</summary>
+    public static void HistogramInto(
+        ReadOnlySpan<sbyte> src, Span<ulong> bins)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        fixed (sbyte* psrc = src)
+        fixed (ulong* pbins = bins)
+            Check(cp_v1_histogram_i8(
+                psrc, (ulong)src.Length, pbins, (ulong)bins.Length));
+    }
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_accumulate_histogram_i8(
+        sbyte* src, ulong srcLength, ulong* bins, ulong binsLength);
+    /// <summary>Add sample counts to existing dense bins. Discard partial counts on overflow.</summary>
+    public static void AccumulateHistogramInto(
+        ReadOnlySpan<sbyte> src, Span<ulong> bins)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        fixed (sbyte* psrc = src)
+        fixed (ulong* pbins = bins)
+            Check(cp_v1_accumulate_histogram_i8(
+                psrc, (ulong)src.Length, pbins, (ulong)bins.Length));
     }
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
@@ -325,6 +381,34 @@ public static unsafe partial class Native
     }
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_histogram_u16(
+        ushort* src, ulong srcLength, ulong* bins, ulong binsLength);
+    /// <summary>Replace all dense bins with sample counts. Bin zero represents the minimum of the input type.</summary>
+    public static void HistogramInto(
+        ReadOnlySpan<ushort> src, Span<ulong> bins)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        fixed (ushort* psrc = src)
+        fixed (ulong* pbins = bins)
+            Check(cp_v1_histogram_u16(
+                psrc, (ulong)src.Length, pbins, (ulong)bins.Length));
+    }
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_accumulate_histogram_u16(
+        ushort* src, ulong srcLength, ulong* bins, ulong binsLength);
+    /// <summary>Add sample counts to existing dense bins. Discard partial counts on overflow.</summary>
+    public static void AccumulateHistogramInto(
+        ReadOnlySpan<ushort> src, Span<ulong> bins)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        fixed (ushort* psrc = src)
+        fixed (ulong* pbins = bins)
+            Check(cp_v1_accumulate_histogram_u16(
+                psrc, (ulong)src.Length, pbins, (ulong)bins.Length));
+    }
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     private static extern int cp_v1_stats_u16(
         ushort* src, ulong srcLength, Statistics* dst);
     /// <summary>Compute double-precision summary statistics for one span. Merge partial results in logical order.</summary>
@@ -481,6 +565,34 @@ public static unsafe partial class Native
         fixed (double* pdst = dst)
             Check(cp_v1_cast_u16_f64(
                 psrc, (ulong)src.Length, pdst, (ulong)dst.Length));
+    }
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_histogram_i16(
+        short* src, ulong srcLength, ulong* bins, ulong binsLength);
+    /// <summary>Replace all dense bins with sample counts. Bin zero represents the minimum of the input type.</summary>
+    public static void HistogramInto(
+        ReadOnlySpan<short> src, Span<ulong> bins)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        fixed (short* psrc = src)
+        fixed (ulong* pbins = bins)
+            Check(cp_v1_histogram_i16(
+                psrc, (ulong)src.Length, pbins, (ulong)bins.Length));
+    }
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_accumulate_histogram_i16(
+        short* src, ulong srcLength, ulong* bins, ulong binsLength);
+    /// <summary>Add sample counts to existing dense bins. Discard partial counts on overflow.</summary>
+    public static void AccumulateHistogramInto(
+        ReadOnlySpan<short> src, Span<ulong> bins)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        fixed (short* psrc = src)
+        fixed (ulong* pbins = bins)
+            Check(cp_v1_accumulate_histogram_i16(
+                psrc, (ulong)src.Length, pbins, (ulong)bins.Length));
     }
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]

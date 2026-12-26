@@ -65,9 +65,6 @@ public static unsafe partial class Native
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     private static extern int cp_v1_range_f32(float* src, ulong n, float lo, float hi, byte* dst, ulong len);
 
-    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
-    private static extern int cp_v1_threshold_u8(byte* src, ulong n, byte level, byte* dst, ulong len);
-
     /// <summary>Evaluate the chosen operation in operand order at every sample.</summary>
     public static void ArithmeticInto(Arithmetic op, ReadOnlySpan<float> a, ReadOnlySpan<float> b, Span<float> dst)
     {
@@ -128,14 +125,6 @@ public static unsafe partial class Native
         fixed (float* x = src)
         fixed (byte* d = dst)
             Check(cp_v1_range_f32(x, (ulong)src.Length, lo, hi, d, (ulong)dst.Length));
-    }
-
-    /// <summary>Write byte 1 for samples greater than or equal to level and 0 otherwise.</summary>
-    public static void ThresholdInto(ReadOnlySpan<byte> src, byte level, Span<byte> dst)
-    {
-        if (!IsAvailable) throw new PlatformNotSupportedException();
-        fixed (byte* x = src, d = dst)
-            Check(cp_v1_threshold_u8(x, (ulong)src.Length, level, d, (ulong)dst.Length));
     }
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]

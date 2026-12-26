@@ -190,8 +190,9 @@ are active buffer sizes and exclude allocator capacity.
 
 Extend Python `sample_into(src, coords, order, mode, cval, out, *, prefilter=False, work=None)`.
 Use `cp_v1_sample_T` with the existing points operation (3) and matching
-T output. For Rust use a separate `sampling::sample_integer64_into(shape,
-src, output, points, options, dst) -> Result<(), ImageError>` with
+T output. Use `sampling::resample_into(shape, src, output, points, options, dst)`
+or `resample_strided_into(shape, src, strides, output, points, options, dst)`
+for all supported sample types. For i64 and u64 both forms use
 `Shape<3>` shapes, R and W slices, `Mapping::Points` and `sampling::Options`.
 Reject every other mapping up front. Keep the existing general
 `resample_into` behavior for the eight scalar types.

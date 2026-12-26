@@ -1,30 +1,7 @@
 use super::{validate, Exterior, Interpolation, Mapping, Options};
 use crate::{region::Result, wide::Words, ImageError, Integer64, Shape};
 
-/// Evaluate nearest or linear points on i64 or u64 images. Accepts constant
-/// zero or nearest exterior. Linear results round once, half away from zero.
-/// Coordinates are finite Float64 values in array order. No image scratch.
-pub fn sample_integer64_into<T: Integer64>(
-    shape: Shape<3>,
-    src: &[T],
-    output: Shape<3>,
-    points: Mapping<'_>,
-    options: Options,
-    dst: &mut [T],
-) -> Result<()> {
-    sample_integer64_strided_into(
-        shape,
-        src,
-        super::dense_strides(shape, src.len())?,
-        output,
-        points,
-        options,
-        dst,
-    )
-}
-
-/// Sample borrowed positive-stride source storage. Strides count ZYX elements.
-pub fn sample_integer64_strided_into<T: Integer64>(
+pub(super) fn points<T: Integer64>(
     shape: Shape<3>,
     src: &[T],
     strides: [usize; 3],

@@ -118,7 +118,7 @@ span (including gaps) and writable storage. Coordinates, destinations and
 scratch remain dense. No source repack. Spline coefficients retain their
 existing storage. Preserve every dense dtype, order and boundary restriction.
 
-Rust `sampling::resample_strided_into`, `sample_integer64_strided_into`
+Rust `sampling::resample_strided_into`
 and `Spline::resample_strided_into` add ZYX element strides after the
 borrowed storage slice. Validate the last reachable element using checked
 arithmetic. Dense and strided calls share interpolation and rounding.

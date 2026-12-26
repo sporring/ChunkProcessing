@@ -19,7 +19,7 @@ fn explicit_identity_copies_only_the_requested_slab_bit_for_bit() {
             assert_eq!(plan.radii(), [0; 3]);
             assert_eq!(plan.workspace_len(shape).unwrap(), 0);
             let mut out = [9.; 6];
-            plan.apply_f32(
+            plan.apply_into::<f32>(
                 src,
                 ViewMut::strided(&mut out, dims, [6, 3, 1])
                     .unwrap()
@@ -42,10 +42,10 @@ fn explicit_identity_copies_only_the_requested_slab_bit_for_bit() {
             assert_eq!(input.map(f32::to_bits), bits);
             let mut result = [9; 4];
             assert!(plan
-                .apply_u16(ints, ViewMut::new(&mut result, dims).unwrap(), &mut [])
+                .apply_into::<u16>(ints, ViewMut::new(&mut result, dims).unwrap(), &mut [])
                 .is_err());
             assert_eq!(result, [9; 4]);
-            plan.apply_u16(
+            plan.apply_into::<u16>(
                 ints,
                 ViewMut::new(&mut result, dims).unwrap().at(at).unwrap(),
                 &mut [],
@@ -73,7 +73,7 @@ fn y_only_ignores_absent_z_halo_and_keeps_real_borders() {
         let plan = Gaussian::new([0., 1., 0.], Some([8, 1, 7]), mode).unwrap();
         assert_eq!(plan.radii(), [0, 1, 0]);
         let mut out = [9.; 9];
-        plan.apply_f32(
+        plan.apply_into::<f32>(
             src,
             ViewMut::new(&mut out, [3, 3, 1])
                 .unwrap()
@@ -119,7 +119,7 @@ fn all_axis_subsets_across_grid_seams_match_typed_one_tap_controls() {
             let control = Gaussian::new([1.; 3], Some(radii), mode).unwrap();
             let mut expected = [0; 105];
             control
-                .apply_u16(dense, ViewMut::new(&mut expected, s).unwrap(), &mut [0; 84])
+                .apply_into::<u16>(dense, ViewMut::new(&mut expected, s).unwrap(), &mut [0; 84])
                 .unwrap();
             let count = plan.workspace_len(shape).unwrap();
             let planes = match mode {
@@ -133,7 +133,7 @@ fn all_axis_subsets_across_grid_seams_match_typed_one_tap_controls() {
                 .unwrap()
                 .at([1, 0, 0])
                 .unwrap();
-            plan.apply_u16(grid, dst, &mut scratch).unwrap();
+            plan.apply_into::<u16>(grid, dst, &mut scratch).unwrap();
             assert_eq!(out, expected[21..84], "{mode:?} {mask}");
         }
     }
@@ -178,7 +178,7 @@ fn planning_checks_width_even_for_identity_and_preserves_positive_rounding() {
     let mut out = [0; 3];
     let shape = [1, 1, 3];
     let plan = Gaussian::new([1.; 3], Some([0, 0, 1]), XyzZero).unwrap();
-    plan.apply_u16(
+    plan.apply_into::<u16>(
         Window::whole(&input, shape).unwrap(),
         ViewMut::new(&mut out, shape).unwrap(),
         &mut [0; 6],
@@ -242,13 +242,13 @@ fn reflected_x_only_walks_split_rows_in_both_directions() {
         let plan = Gaussian::new([0., 0., 4.], Some([1, 1, 19]), ZyxReflect).unwrap();
         let mut expected = vec![0; input.len()];
         let mut actual = expected.clone();
-        plan.apply_u16(
+        plan.apply_into::<u16>(
             Window::whole(&input, s).unwrap(),
             ViewMut::new(&mut expected, s).unwrap(),
             &mut [],
         )
         .unwrap();
-        plan.apply_u16(grid, ViewMut::new(&mut actual, s).unwrap(), &mut [])
+        plan.apply_into::<u16>(grid, ViewMut::new(&mut actual, s).unwrap(), &mut [])
             .unwrap();
         assert_eq!(actual, expected);
     }

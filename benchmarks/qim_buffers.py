@@ -61,7 +61,7 @@ def main():
         np.testing.assert_array_equal(result, expected)
 
     if old:
-        baseline = _native.load(old)
+        baseline = _native._load(os.path.abspath(old))[0]
         measure("baseline_dense", lambda: sample(baseline, src), verify)
     measure("dense", lambda: sample(lib, src), verify)
     measure("channel", lambda: sample(lib, channel), verify)

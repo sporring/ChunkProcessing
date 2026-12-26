@@ -1,5 +1,10 @@
 # Volumes and borrowed slices
 
+For a fresh Apple M1 campaign see the [manuscript runner](study/README.md).
+From the repository root, `sh benchmarks/layout/study/m1.sh --tool rust`
+measures the current Rust kernels, Python and .NET bindings and the FFT.
+The runner records which external measurements came from the archived AC studies.
+
 Use the [AC power repeat](ac/README.md) for the Apple M1 release
 measurements. It includes a [matched comparison](ac/summary/comparison.csv)
 with the first campaign and a log of the machine's power source.

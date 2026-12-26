@@ -102,7 +102,7 @@ fn main() {
         n,
         &mut dst,
         |out| {
-            plan.apply_f32(src, ViewMut::new(out, dims).unwrap(), &mut work)
+            plan.apply_into::<f32>(src, ViewMut::new(out, dims).unwrap(), &mut work)
                 .unwrap()
         },
         |out| {

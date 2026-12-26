@@ -4,7 +4,6 @@ use crate::{geometry::Interpolation, region::Result, ImageError, Scalar, Shape};
 
 mod integer64;
 mod spline;
-pub use integer64::{sample_integer64_into, sample_integer64_strided_into};
 pub use spline::Spline;
 
 /// Output-to-input coordinate rule in array order.
@@ -143,8 +142,81 @@ fn sample<T: Scalar, const DENSE: bool>(
     T::interpolated(sum)
 }
 
+/// Sample types supported by [resample_into] and [resample_strided_into].
+/// Int64 and UInt64 support only [Mapping::Points], zero fill and constant
+/// or nearest exterior. Linear ties round away from zero.
+pub trait SamplingPixel: kernel::Resample {}
+impl<T: kernel::Resample> SamplingPixel for T {}
+
+// CPU tuning: select the traversal once. Keep the wide integer point loop
+// independent so that the compiler can specialize it for YX and ZYX.
+mod kernel {
+    use super::*;
+    pub trait Resample: Copy {
+        fn resample<const DENSE: bool>(
+            shape: Shape<3>,
+            src: &[Self],
+            strides: [usize; 3],
+            output: Shape<3>,
+            mapping: Mapping<'_>,
+            options: Options,
+            dst: &mut [Self],
+        ) -> Result<()>;
+    }
+
+    impl<T: Scalar> Resample for T {
+        fn resample<const DENSE: bool>(
+            shape: Shape<3>,
+            src: &[Self],
+            strides: [usize; 3],
+            output: Shape<3>,
+            mapping: Mapping<'_>,
+            options: Options,
+            dst: &mut [Self],
+        ) -> Result<()> {
+            if !DENSE {
+                check_strides(shape, src.len(), strides)?;
+            }
+            if output.elements()? != dst.len() {
+                return Err(ImageError::Buffer);
+            }
+            if !options.fill.is_finite() {
+                return Err(ImageError::Kernel);
+            }
+            let dims = shape.extents().map(|n| n as usize);
+            let target = output.extents().map(|n| n as usize);
+            validate(mapping, dims, target, dst.len(), options.exterior)?;
+
+            map_into(dims, target, dst, mapping, |p| {
+                sample::<T, DENSE>(src, dims, strides, p, options)
+            });
+            Ok(())
+        }
+    }
+
+    macro_rules! wide {
+        ($t:ty) => {
+            impl Resample for $t {
+                fn resample<const DENSE: bool>(
+                    shape: Shape<3>,
+                    src: &[Self],
+                    strides: [usize; 3],
+                    output: Shape<3>,
+                    mapping: Mapping<'_>,
+                    options: Options,
+                    dst: &mut [Self],
+                ) -> Result<()> {
+                    integer64::points(shape, src, strides, output, mapping, options, dst)
+                }
+            }
+        };
+    }
+    wide!(i64);
+    wide!(u64);
+}
+
 /// Evaluate the mapping directly into the destination without allocating a coordinate grid.
-pub fn resample_into<T: Scalar>(
+pub fn resample_into<T: SamplingPixel>(
     shape: Shape<3>,
     src: &[T],
     output: Shape<3>,
@@ -152,7 +224,7 @@ pub fn resample_into<T: Scalar>(
     options: Options,
     dst: &mut [T],
 ) -> Result<()> {
-    resample::<T, true>(
+    T::resample::<true>(
         shape,
         src,
         dense_strides(shape, src.len())?,
@@ -164,7 +236,7 @@ pub fn resample_into<T: Scalar>(
 }
 
 /// Sample borrowed positive-stride source storage. Strides count ZYX elements.
-pub fn resample_strided_into<T: Scalar>(
+pub fn resample_strided_into<T: SamplingPixel>(
     shape: Shape<3>,
     src: &[T],
     strides: [usize; 3],
@@ -173,32 +245,7 @@ pub fn resample_strided_into<T: Scalar>(
     options: Options,
     dst: &mut [T],
 ) -> Result<()> {
-    check_strides(shape, src.len(), strides)?;
-    resample::<T, false>(shape, src, strides, output, mapping, options, dst)
-}
-
-fn resample<T: Scalar, const DENSE: bool>(
-    shape: Shape<3>,
-    src: &[T],
-    strides: [usize; 3],
-    output: Shape<3>,
-    mapping: Mapping<'_>,
-    options: Options,
-    dst: &mut [T],
-) -> Result<()> {
-    if output.elements()? != dst.len() {
-        return Err(ImageError::Buffer);
-    }
-    if !options.fill.is_finite() {
-        return Err(ImageError::Kernel);
-    }
-    let dims = shape.extents().map(|n| n as usize);
-    let target = output.extents().map(|n| n as usize);
-    validate(mapping, dims, target, dst.len(), options.exterior)?;
-    map_into(dims, target, dst, mapping, |p| {
-        sample::<T, DENSE>(src, dims, strides, p, options)
-    });
-    Ok(())
+    T::resample::<false>(shape, src, strides, output, mapping, options, dst)
 }
 
 fn validate(
@@ -324,49 +371,62 @@ fn map_into<T: Scalar>(
     }
 }
 
+/// Floating samples with a native-width bounds scan.
+pub trait FloatSample: Scalar {
+    #[doc(hidden)]
+    fn bounds(values: &[Self]) -> Result<(f64, f64, bool, bool)>;
+}
+
+/// Return finite minimum and maximum, nonfinite flag and negative-zero flag.
+/// Reject empty input. Both extrema are NaN if all samples are nonfinite.
+pub fn float_bounds<T: FloatSample>(values: &[T]) -> Result<(f64, f64, bool, bool)> {
+    T::bounds(values)
+}
+
 // CPU tuning: independent lanes let the compiler vectorize the finite
 // extrema and both flags without converting every Float32 sample to Float64.
 macro_rules! float_bounds {
-    ($name:ident,$t:ty,$u:ty) => {
-        /// Finite extrema and independent exception flags in one pass.
-        pub fn $name(values: &[$t]) -> Result<(f64, f64, bool, bool)> {
-            if values.is_empty() {
-                return Err(ImageError::Buffer);
-            }
-            const LANES: usize = 16;
-            let mut low = [<$t>::INFINITY; LANES];
-            let mut high = [<$t>::NEG_INFINITY; LANES];
-            let mut bad = [0 as $u; LANES];
-            let mut neg = [0 as $u; LANES];
-            let (blocks, tail) = values.as_chunks::<LANES>();
-            for block in blocks {
-                for i in 0..LANES {
-                    let x = block[i];
-                    neg[i] |= (x.to_bits() == (-0. as $t).to_bits()) as $u;
-                    bad[i] |= (!x.is_finite()) as $u;
-                    low[i] = low[i].min(if x.is_finite() { x } else { <$t>::INFINITY });
-                    high[i] = high[i].max(if x.is_finite() { x } else { <$t>::NEG_INFINITY });
+    ($t:ty,$u:ty) => {
+        impl FloatSample for $t {
+            fn bounds(values: &[Self]) -> Result<(f64, f64, bool, bool)> {
+                if values.is_empty() {
+                    return Err(ImageError::Buffer);
                 }
-            }
-            let mut lo = low.into_iter().reduce(<$t>::min).unwrap();
-            let mut hi = high.into_iter().reduce(<$t>::max).unwrap();
-            let mut bad = bad.into_iter().any(|v| v != 0);
-            let mut neg = neg.into_iter().any(|v| v != 0);
-            for &x in tail {
-                neg |= x.to_bits() == (-0. as $t).to_bits();
-                if x.is_finite() {
-                    lo = lo.min(x);
-                    hi = hi.max(x);
-                } else {
-                    bad = true;
+                const LANES: usize = 16;
+                let mut low = [<$t>::INFINITY; LANES];
+                let mut high = [<$t>::NEG_INFINITY; LANES];
+                let mut bad = [0 as $u; LANES];
+                let mut neg = [0 as $u; LANES];
+                let (blocks, tail) = values.as_chunks::<LANES>();
+                for block in blocks {
+                    for i in 0..LANES {
+                        let x = block[i];
+                        neg[i] |= (x.to_bits() == (-0. as $t).to_bits()) as $u;
+                        bad[i] |= (!x.is_finite()) as $u;
+                        low[i] = low[i].min(if x.is_finite() { x } else { <$t>::INFINITY });
+                        high[i] = high[i].max(if x.is_finite() { x } else { <$t>::NEG_INFINITY });
+                    }
                 }
+                let mut lo = low.into_iter().reduce(<$t>::min).unwrap();
+                let mut hi = high.into_iter().reduce(<$t>::max).unwrap();
+                let mut bad = bad.into_iter().any(|v| v != 0);
+                let mut neg = neg.into_iter().any(|v| v != 0);
+                for &x in tail {
+                    neg |= x.to_bits() == (-0. as $t).to_bits();
+                    if x.is_finite() {
+                        lo = lo.min(x);
+                        hi = hi.max(x);
+                    } else {
+                        bad = true;
+                    }
+                }
+                if lo > hi {
+                    return Ok((f64::NAN, f64::NAN, bad, neg));
+                }
+                Ok((lo.into(), hi.into(), bad, neg))
             }
-            if lo > hi {
-                return Ok((f64::NAN, f64::NAN, bad, neg));
-            }
-            Ok((lo.into(), hi.into(), bad, neg))
         }
     };
 }
-float_bounds!(float_bounds_f32, f32, u32);
-float_bounds!(float_bounds_f64, f64, u64);
+float_bounds!(f32, u32);
+float_bounds!(f64, u64);

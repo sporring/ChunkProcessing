@@ -36,6 +36,8 @@ fn seeded_edges_are_split_invariant() {
     );
     accumulate_binned_into(&[16777217u32], &[0., 16777217.], &mut b).unwrap();
     assert_eq!(b, [0, 2]);
+    binned_into(&[16777216u32, 16777217, u32::MAX], &[0., 16777217.], &mut b).unwrap();
+    assert_eq!(b, [1, 2]);
 }
 
 #[test]

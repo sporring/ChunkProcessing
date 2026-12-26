@@ -1,6 +1,6 @@
 # Threshold
 
-**Status** — The [dense bindings](../scalar-types.md) cover eight numeric types and Boolean masks. The reference example uses UInt16 input and an integral level in the range 0–65535. This is a pointwise comparison. Threshold estimation is a separate operation.
+**Status** — The [dense bindings](../scalar-types.md) cover ten numeric types including [Int64 and UInt64](integer64.md). Python also accepts Boolean masks. The reference example uses UInt16 input and an integral level in the range 0–65535. This is a pointwise comparison. Threshold estimation is a separate operation.
 
 ## Client behavior
 
@@ -20,9 +20,9 @@ pub fn threshold_into<T: Copy + PartialOrd>(input: &[T], level: T, comparison: C
 
 For example, `threshold_into(&[255, 256, 257], 256, Comparison::Greater, &mut mask)?` writes `[0, 0, 1]` into a three-byte mask. Select the comparison once per slice. Both modes must work at every UInt16 level, including strict comparison at 65535 and inclusive comparison at zero. Require only natural element alignment. Process partial final vectors without reading or writing beyond the slices. Check optimized code generation separately from the portable correctness tests.
 
-For each output interval read only the matching input interval. No halo, reduction or shared mutable state is needed. The Rust prototype takes a borrowed slice of typed values, an explicit comparison mode and a caller-owned mutable byte slice. It writes one 0 or 1 per sample, performs no allocation and requires no scratch buffer. The [private Python adapter](../../bindings/README.md) validates and lends the Boolean destination directly.
+For each output interval read only the matching input interval. No halo, reduction or shared mutable state is needed. The Rust API takes a borrowed slice of typed values, an explicit comparison mode and a caller-owned mutable byte slice. It writes one 0 or 1 per sample, performs no allocation and requires no scratch buffer. The [private Python adapter](../../bindings/README.md) validates and lends the Boolean destination directly.
 
-An empty input and empty output succeed. Unequal lengths return `LengthMismatch` before any write. The safe Rust signature excludes aliasing. Future bindings must check the actual memory ranges before constructing slices. Fractional levels, out-of-range levels, non-dense views and other types remain outside this prototype.
+An empty input and empty output succeed. Unequal lengths return `LengthMismatch` before any write. The safe Rust signature excludes aliasing. The private ABI checks memory ranges before constructing slices. Python requires a finite level in the source range and an integer level for integer samples. See the [level rules](../scalar-types.md) for floating-point and Boolean inputs.
 
 ## Evidence
 

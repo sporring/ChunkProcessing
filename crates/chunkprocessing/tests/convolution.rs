@@ -1,5 +1,5 @@
 use chunkprocessing::PlaneWindow;
-use chunkprocessing::{convolve_f32_plane_into, ConvolutionError};
+use chunkprocessing::{convolve_plane_into, ConvolutionError};
 use serde_json::{from_str, from_value, Value};
 
 #[test]
@@ -18,7 +18,7 @@ fn fractional_rows_preserve_each_rounding_and_clipped_tap() {
                 .collect();
             let mut out = vec![-99.; 3 * w + 2];
             let mut other = out.clone();
-            convolve_f32_plane_into(
+            convolve_plane_into::<f32>(
                 PlaneWindow::new([3, 3, w], 0, &planes).unwrap(),
                 1,
                 [3, 3, k],
@@ -78,7 +78,7 @@ fn float_windows_match_the_reference() {
             let stop = (z + 1 + k[0] / 2).min(shape[0]);
             let window: Vec<_> = planes[start..stop].iter().map(Vec::as_slice).collect();
             let mut out = vec![-99.; size + 2];
-            convolve_f32_plane_into(
+            convolve_plane_into::<f32>(
                 PlaneWindow::new(shape, start, &window).unwrap(),
                 z,
                 k,
@@ -97,7 +97,7 @@ fn singleton_clips_a_kernel_wider_than_the_image() {
     let mut dst = [0.];
     let mut taps = [1.; 125];
     taps[62] = 3.;
-    convolve_f32_plane_into(
+    convolve_plane_into::<f32>(
         PlaneWindow::new([1; 3], 0, &[&[4.]]).unwrap(),
         0,
         [5; 3],
@@ -122,7 +122,7 @@ fn invalid_requests_leave_destination_untouched() {
     );
     let mut check = |shape, z, views: &[&[f32]], k, weights: &[f32], error| {
         assert_eq!(
-            convolve_f32_plane_into(
+            convolve_plane_into::<f32>(
                 PlaneWindow::new(shape, 0, views).unwrap(),
                 z,
                 k,
@@ -145,7 +145,6 @@ fn invalid_requests_leave_destination_untouched() {
 
 #[test]
 fn u16_fixtures_use_independent_clipped_planes() {
-    use chunkprocessing::convolve_u16_plane_into;
     let cases: Vec<Value> =
         from_str(include_str!("../../../tests/fixtures/convolution-3d.json")).unwrap();
     for case in cases {
@@ -161,7 +160,7 @@ fn u16_fixtures_use_independent_clipped_planes() {
             let hi = (z + 1 + k[0] / 2).min(shape[0]);
             let rows: Vec<_> = planes[lo..hi].iter().map(Vec::as_slice).collect();
             let mut output = vec![47; area + 2];
-            convolve_u16_plane_into(
+            convolve_plane_into::<u16>(
                 PlaneWindow::new(shape, lo, &rows).unwrap(),
                 z,
                 k,
@@ -182,14 +181,13 @@ fn u16_fixtures_use_independent_clipped_planes() {
 
 #[test]
 fn u16_contracts_before_rounding_and_saturates_once() {
-    use chunkprocessing::convolve_u16_plane_into;
     for w in [3, 127, 128, 129, 263] {
         let mut src = vec![7; w];
         let mut dst = vec![42; w];
         for i in (0..w).step_by(2) {
             src[i] = 1;
         }
-        convolve_u16_plane_into(
+        convolve_plane_into::<u16>(
             PlaneWindow::new([1, 1, w], 0, &[&src]).unwrap(),
             0,
             [1, 1, 3],
@@ -207,7 +205,7 @@ fn u16_contracts_before_rounding_and_saturates_once() {
         ([0., f32::MAX, 0.], [65535; 3]),
         ([0., -f32::MAX, 0.], [0; 3]),
     ] {
-        convolve_u16_plane_into(
+        convolve_plane_into::<u16>(
             PlaneWindow::new([1, 1, 3], 0, &[&[1, 65535, 1]]).unwrap(),
             0,
             [1, 1, 3],
@@ -219,7 +217,7 @@ fn u16_contracts_before_rounding_and_saturates_once() {
     }
     for taps in [&[f32::NAN][..], &[f32::INFINITY], &[1., 2.]] {
         assert_eq!(
-            convolve_u16_plane_into(
+            convolve_plane_into::<u16>(
                 PlaneWindow::new([1, 1, 3], 0, &[&[1, 2, 3]]).unwrap(),
                 0,
                 [1, 1, 1],
@@ -230,7 +228,7 @@ fn u16_contracts_before_rounding_and_saturates_once() {
         );
     }
     assert_eq!(
-        convolve_u16_plane_into(
+        convolve_plane_into::<u16>(
             PlaneWindow::new([3, 1, 3], 0, &[&[1, 2, 3]]).unwrap(),
             1,
             [3, 1, 1],
@@ -273,7 +271,7 @@ fn sixth_difference_axis_rounding_witnesses() {
         shape[axis] = 7;
         let planes: Vec<_> = line.chunks(shape[1]).collect();
         let mut dst = [0.; 7];
-        convolve_f32_plane_into(
+        convolve_plane_into::<f32>(
             PlaneWindow::new(shape, 0, &planes).unwrap(),
             shape[0] / 2,
             shape,

@@ -46,7 +46,7 @@ fn exact_points() {
     let src = [i64::MIN, i64::MAX];
     let mut dst = [77; 5];
     let run = |op, points, dst: &mut [i64]| {
-        sample_integer64_into(
+        resample_into(
             Shape::new([1, 1, 2]).unwrap(),
             &src,
             Shape::new([1, 1, 5]).unwrap(),

@@ -105,7 +105,7 @@ centered_samples!(i32, u32, f64);
 
 impl StatisticsSample for f32 {
     fn summarize(samples: &[Self]) -> Statistics {
-        Statistics::from_samples(samples)
+        Statistics::centered_samples(samples, 0.)
     }
 }
 
@@ -113,11 +113,6 @@ impl Statistics {
     /// Summarize the supplied samples, excluding any padding or halos omitted by the caller.
     pub fn of<T: StatisticsSample>(samples: &[T]) -> Self {
         T::summarize(samples)
-    }
-
-    /// Compute a partial summary from a Float32 slice.
-    pub fn from_samples(a: &[f32]) -> Self {
-        Self::centered_samples(a, 0.)
     }
 
     fn centered_samples<T: Copy + Into<f64>>(a: &[T], origin: f64) -> Self {
@@ -173,10 +168,15 @@ impl Statistics {
     }
 }
 
-pub(crate) mod sealed {
+mod sealed {
     pub trait Sample: Copy + Into<i32> {
         const MINIMUM: i32;
         const BINS: usize;
+
+        #[inline]
+        fn bin(self) -> usize {
+            (self.into() - Self::MINIMUM) as usize
+        }
     }
     macro_rules! sample {
         ($t:ty) => {
@@ -192,14 +192,18 @@ pub(crate) mod sealed {
     sample!(i16);
 }
 
+/// Signed or unsigned 8- or 16-bit samples with one bin per representable value.
+pub trait DenseSample: sealed::Sample + crate::Scalar {}
+impl<T: sealed::Sample + crate::Scalar> DenseSample for T {}
+
 /// Replace all dense histogram bins with counts from this slice.
-pub fn histogram_into<T: sealed::Sample>(samples: &[T], bins: &mut [u64]) -> Result<()> {
+pub fn histogram_into<T: DenseSample>(samples: &[T], bins: &mut [u64]) -> Result<()> {
     if bins.len() != T::BINS {
         return Err(ImageError::Buffer);
     }
     bins.fill(0);
     for &x in samples {
-        bins[(x.into() - T::MINIMUM) as usize] += 1;
+        bins[x.bin()] += 1;
     }
     Ok(())
 }
@@ -216,7 +220,11 @@ fn check(keys: &[f64], bins: &[u64]) -> Result<()> {
     Ok(())
 }
 /// Replace counts for a supplied sequence of bin edges.
-pub fn binned_into(samples: &[f64], edges: &[f64], bins: &mut [u64]) -> Result<()> {
+pub fn binned_into<T: Copy + Into<f64>>(
+    samples: &[T],
+    edges: &[f64],
+    bins: &mut [u64],
+) -> Result<()> {
     check(edges, bins)?;
     bins.fill(0);
     add_bins(samples, edges, bins)
@@ -422,19 +430,9 @@ impl<'a> Equalizer<'a> {
     pub fn reset(&mut self) {
         self.rank.fill(0)
     }
-    /// Equalize a byte span, advancing the replay ranks.
-    pub fn apply_u8(&mut self, src: &[u8], dst: &mut [u8]) -> Result<()> {
-        crate::equalization::apply_dense(
-            src,
-            self.counts,
-            &self.prefix,
-            &mut self.rank,
-            self.domain,
-            dst,
-        )
-    }
-    /// Equalize a UInt16 span, advancing the replay ranks.
-    pub fn apply_u16(&mut self, src: &[u16], dst: &mut [u16]) -> Result<()> {
+    /// Replay one span without allocating. Bin zero is the minimum of T.
+    /// Use the same sample type throughout each ordered sweep.
+    pub fn apply_into<T: DenseSample>(&mut self, src: &[T], dst: &mut [T]) -> Result<()> {
         crate::equalization::apply_dense(
             src,
             self.counts,
@@ -507,12 +505,12 @@ impl Moments3 {
 
 /// Add in sample order. On overflow the accumulator contains a partial
 /// update and must be discarded. Validation failures leave it untouched.
-pub fn accumulate_histogram_into<T: sealed::Sample>(samples: &[T], bins: &mut [u64]) -> Result<()> {
+pub fn accumulate_histogram_into<T: DenseSample>(samples: &[T], bins: &mut [u64]) -> Result<()> {
     if bins.len() != T::BINS {
         return Err(ImageError::Buffer);
     }
     for &x in samples {
-        let bin = &mut bins[(x.into() - T::MINIMUM) as usize];
+        let bin = &mut bins[x.bin()];
         *bin = bin.checked_add(1).ok_or(ImageError::Overflow)?;
     }
     Ok(())

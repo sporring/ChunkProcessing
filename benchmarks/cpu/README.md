@@ -1,0 +1,103 @@
+# First CPU probe
+
+Run from the repository root on the computer being measured. Use a native
+shell, a stable Rust toolchain with Cargo, the system linker and Python 3.10+
+(standard library only). Windows Rust MSVC needs the C++ build tools.
+Use the same revision, Rust version and options across machines. Connect
+power, disable energy saving if practical and close competing jobs.
+
+| Host | Command |
+|---|---|
+| macOS | `bash benchmarks/cpu/macos.sh` |
+| Linux | `bash benchmarks/cpu/linux.sh` |
+| Windows PowerShell | `./benchmarks/cpu/windows.ps1` |
+
+Append `--quick` for a short setup check. The default compares the normal
+Rust target and a separate local `-Ctarget-cpu=native` build. Use
+`--portable-only` on a machine that forbids host tuning. Run natively,
+especially on Apple Silicon. Keep the executable on its build machine.
+CPU detection is diagnostic only. This probe cannot change package flags
+or production dispatch. It uses the Rust numerical core without FFT or I/O.
+
+If PowerShell prevents script execution, use
+`py -3 -B benchmarks/cpu/probe.py` from the repository root.
+Run `python3 -B benchmarks/cpu/test_probe.py` to test the analysis alone.
+The first build may need Cargo registry access. No NumPy, .NET or
+installed ChunkProcessing package is required.
+
+## Protocol
+
+Build both profiles before measurement, with separate target directories.
+Use one computational thread and preallocate storage. Check a deterministic
+oracle for every output before and after timing each case. Require zero
+heap allocations inside the measured Rust calls. Record one first visit
+(including first writes), one warm-up and seven measured batches per case.
+Repeat in four fresh processes per build, alternating which build goes first
+in each pair. The quick check runs one pair and three measured batches.
+Reject differing case sets or result fingerprints before summarizing.
+Report the median of process medians, their range, millions of output
+samples per second and the paired portable time divided by native time.
+Compilation, setup, oracle checks and file writes are outside timing.
+Both release builds retain symbols for inspection. Host detection is
+reported by the portable executable. A native executable may report
+compile-time features as present without querying the CPU.
+
+The quick check uses 32 rows of width 257. The full run adds a 512 × 1024
+plane, a 2048 × 4096 plane for the bandwidth cases, five 256 × 512
+planes for maximum, a five-tap X convolution and a 128² median plane.
+The output shape in the CSV counts samples processed per call. Both 5³
+medians read five independent planes and produce one. The inputs use
+the same random integer intensities, exactly representable in Float32.
+The zero-padded full-sort reference checks both paths. Packed and byte
+threshold plus count include the reusable mask in scratch bytes.
+The allocation counter covers allocation requests through Rust's global
+allocator on the calling thread.
+
+Results go in a fresh directory under `target/cpu-probe/results` or the
+new directory given with `--out PATH`. Share the small results directory
+after inspecting host metadata. Keep `host.json`, `raw.csv` and
+`summary.csv` together. Missing optional system information is recorded
+as unavailable. Allocations cover the calling thread during kernel
+execution. Scratch counts explicit caller buffers. Process RSS, verifier
+arrays, instruction counters and binding overhead are outside this probe.
+
+## First local check
+
+On an Apple M1 with macOS arm64 and Rust 1.100.1, the full run verified
+30 cases across eight launches. All 2,160 timed batches including first
+and warm-up visits reported zero allocations. Both builds reported the
+same Rust target features. The median of the 30 paired speedups was
+1.00× (individual cases 0.93–1.04×). This run gives no reason to require
+a host-tuned M1 build. Linux and Windows still need on-machine runs.
+
+## How to read the first results
+
+* Compare the detected CPU features with the features enabled by each
+  build. On Intel and AMD, inspect FMA, AVX2, AVX-512 and POPCNT. On Arm,
+  check NEON and dot product. A CPU feature alone does not establish that
+  a loop used it. Inspect generated assembly before choosing intrinsics.
+* Look for a portable penalty in Float32 convolution and intensity
+  stretching. A software fused operation can be expensive. Preserve fused
+  rounding in any specialization. Compare saturation and threshold times
+  with the copy control on the same host to spot bandwidth limits.
+* Compare packed threshold plus count with byte threshold plus count.
+  Both end with a scalar. Include packing cost and watch the last partial
+  word. Compare UInt8 statistics for widening and dot-product behavior.
+* Compare the same UInt16 maximum over dense and independently allocated
+  planes. Watch widths just past a vector or word boundary and the larger
+  working set. A different layout is independent of CPU targeting.
+* Compare the UInt16 rolling histogram with Float32 selection as two
+  independent workloads. Check the effect of cache capacity and of the
+  chosen workspace. The ratio between different dtypes cannot establish
+  a speedup for an individual algorithm.
+* On Windows record the CPU model and power plan. On Linux check governor,
+  CPU quotas and virtualized feature flags. On macOS check for Rosetta
+  translation and whether the system is on AC power. If the machine hides
+  its model, supply it with the results. Avoid sharing host identifiers.
+* Check ranges before interpreting ratios. Repeat with stable clock,
+  power and thermal conditions if ranges overlap or the ordering flips.
+  Keep machines separate. Try more than one CPU family before promoting
+  a specialization. For promising x86 results isolate FMA from vector
+  width in a follow-up build. Generic wheels must remain runnable on older
+  CPUs. For any discrepancy save the raw results and run the locked
+  workspace tests before optimizing.

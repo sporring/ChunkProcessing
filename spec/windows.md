@@ -127,8 +127,6 @@ Gaussian::new(sigma: [f64;3], radius: Option<[usize;3]>, mode: GaussianMode) -> 
     .radii() -> [usize;3]
     .workspace_len(domain: Shape<3>) -> Result<usize>
     .apply_into<T: Scalar>(src: Window<T,3>, dst: ViewMut<T,3>, workspace: &mut [T]) -> Result<()>
-    .apply_u16(src: Window<u16,3>, dst: ViewMut<u16,3>, workspace: &mut [u16]) -> Result<()>
-    .apply_f32(src: Window<f32,3>, dst: ViewMut<f32,3>, workspace: &mut [f32]) -> Result<()>
 ```
 
 See [scalar storage and rounding](scalar-types.md) for the eight numeric types. The destination's region alone selects the output. Validate domain and complete clipped support before the first write. Reject invalid requests with ImageError variants Rank, Extent, Overflow, Bounds, Layout, Buffer, Axis, Window, Coverage, Kernel or Workspace. Never pad at a seam. No heap allocation during window construction or application. The first three operations use one pass with only rank-bounded index state. No threads, pool management or callbacks. See the [plane interface](#full-xy-plane-windows) for single-plane outputs.
@@ -142,7 +140,7 @@ See [scalar storage and rounding](scalar-types.md) for the eight numeric types. 
 
 Keep these private entry points beside the existing [probes](bindings.md). .NET `MaximumPlaneInto(depth,height,width,z,planes,output)` accepts the same ordered Plane records as convolution and a `Span<ushort>`. Bind `cp_v1_maximum_u16(depth,height,width,z,planes,count,dst,dst_len)` with u64 dimensions and counts, u16 pointers, and the existing C status rules. Require the exact clipped ascending Z neighborhood and element counts. Pin only active rentals for the synchronous call. The operation has no effect on StackProcessing maxOfPair.
 
-Python `maximum(lib, volume, size, *, output=None)` targets a plain aligned native C-order 3D UInt16 array and integer size 3. Preserve a matching disjoint writable output by identity. Reject overlapping destinations before any writes. Unsupported inputs, sizes or unavailable dispatch return NotImplemented for original-client fallback. The host keeps footprint, Dask, kwargs and function/class validation. No new public client signatures. Python executes an entire dense array in one call. The [C slab entry point](bindings.md#batched-maximum-and-typed-convolution) remains available for native window checks.
+Python `maximum_into(src, out)` accepts a plain aligned native C-order ZYX array of a [supported type](scalar-types.md). The footprint is 3×3×3. Preserve a matching disjoint writable output by identity. Invalid arrays raise ValueError before writes. An unavailable backend raises BackendUnavailableError. The host keeps footprint, Dask, kwargs and function/class validation. No new public client signatures. Python executes an entire dense array in one call. The [C slab entry point](bindings.md#batched-maximum-and-typed-convolution) remains available for native window checks.
 
 ## Acceptance
 

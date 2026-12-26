@@ -50,22 +50,6 @@ macro_rules! histogram {
         }
     };
 }
-histogram!(cp_v1_histogram_u8, u8, histogram_into);
-histogram!(cp_v1_accumulate_histogram_u8, u8, accumulate_histogram_into);
-histogram!(cp_v1_histogram_i8, i8, histogram_into);
-histogram!(cp_v1_accumulate_histogram_i8, i8, accumulate_histogram_into);
-histogram!(cp_v1_histogram_u16, u16, histogram_into);
-histogram!(
-    cp_v1_accumulate_histogram_u16,
-    u16,
-    accumulate_histogram_into
-);
-histogram!(cp_v1_histogram_i16, i16, histogram_into);
-histogram!(
-    cp_v1_accumulate_histogram_i16,
-    i16,
-    accumulate_histogram_into
-);
 
 /// # Safety
 /// Caller keeps counts initialized and writable and partial immutable.

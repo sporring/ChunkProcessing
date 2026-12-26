@@ -34,7 +34,7 @@ onward. Compare integer geometry exactly, floats within the spatial budget.
 `float_bounds(src)` returns (finite_min, finite_max, has_nonfinite,
 has_negative_zero). Accept nonempty Float32/64 of rank 1–4, including
 read-only views. Both extrema are NaN if no finite sample exists. Use
-`sampling::float_bounds_f32 / float_bounds_f64` in one pass with constant storage and no image
+`sampling::float_bounds(&[T])` for Float32 and Float64 in one pass with constant storage and no image
 mask. Flags are independent of extrema. Never cache across calls. Keep
 total-order ranks and extrema unchanged. Hosts should route exceptional
 rank inputs and unsafe magnitudes to their existing implementation. The
@@ -163,14 +163,12 @@ caller ownership and expanded rotations.
 
 The explicit-handle adapter mirrors these functions with a leading lib
 argument. For example, use `_native.gaussian_derivative_into(lib, a, 1,
-out, order=(0,1,1))`. The current qim3d loader manually checks an older
-list of symbols. Use `_native.load_matched(path)` to check the fixed
+out, order=(0,1,1))`. Use `_native.load_matched(path)` internally to check the fixed
 Python export set once when assigning ctypes signatures. Return None
 for an absent file, wrong ABI or any missing entry point. The public
-module uses this strict pairing. Keep `_native.load(path)` for archived
+module uses this strict pairing. Only benchmarks may use archived
 comparison builds. Never infer support for the corrected sampler from
-the ABI number alone. Only replace qim3d's exterior correction with a
-matched pair from this revision onward.
+the ABI number alone.
 
 ## Evidence and limits
 

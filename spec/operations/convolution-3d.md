@@ -89,14 +89,7 @@ The [cases](../../tests/fixtures/convolution-3d.json) cover direction, halfway r
 
 ## UInt16 fixed plane
 
-Target the [StackProcessing integration request](https://github.com/sporring/stackProcessing/blob/597b5a66010c9bdd5abf0784d4d67d7f027ea151/docs/CHUNKPROCESSING_REQUIREMENTS.md). The Rust interface is
-
-```rust
-pub fn convolve_u16_plane_into(
-    src: PlaneWindow<u16>, z: usize,
-    kernel_shape: [usize; 3], weights: &[f32], dst: &mut [u16],
-) -> Result<(), ConvolutionError>
-```
+Target the [StackProcessing integration request](https://github.com/sporring/stackProcessing/blob/597b5a66010c9bdd5abf0784d4d67d7f027ea151/docs/CHUNKPROCESSING_REQUIREMENTS.md). Use `convolve_plane_into` with `PlaneWindow<u16>`, Float32 weights and a UInt16 destination.
 
 Use the same zero exterior, ZYX order, exact active lengths and required support as the Float32 plane call. Require positive odd kernel extents and finite weights. Validate shape, products, kernel and window before writing. In .NET use caller descriptor workspace for more than 64 borrowed planes. Each 1D pass uses two singleton extents and produces typed samples before the next pass.
 

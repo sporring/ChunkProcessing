@@ -197,25 +197,7 @@ impl Gaussian {
             .ok_or(ImageError::Overflow)
     }
 
-    /// Smooth a borrowed UInt16 window into a full-XY output region with caller scratch.
-    pub fn apply_u16(
-        &self,
-        src: Window<u16, 3>,
-        dst: ViewMut<u16, 3>,
-        workspace: &mut [u16],
-    ) -> Result<()> {
-        self.apply_into(src, dst, workspace)
-    }
-    /// Smooth a borrowed Float32 window into a full-XY output region with caller scratch.
-    pub fn apply_f32(
-        &self,
-        src: Window<f32, 3>,
-        dst: ViewMut<f32, 3>,
-        workspace: &mut [f32],
-    ) -> Result<()> {
-        self.apply_into(src, dst, workspace)
-    }
-
+    /// Smooth a borrowed window into a full-XY region with caller scratch.
     /// ZyxReflect accumulates in f64. XyzZero explicitly selects f32 arithmetic.
     pub fn apply_into<T: Pixel>(
         &self,

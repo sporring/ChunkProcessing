@@ -28,17 +28,17 @@ fn wide_rows_cross_grid_boundaries_without_touching_padding() {
         let plan = Gaussian::new([1.2, 0.6, 1.5], Some([2, 3, 4]), mode).unwrap();
         let mut work = vec![0; plan.workspace_len(domain).unwrap()];
         let mut expected = vec![0; input.len()];
-        plan.apply_u16(dense, ViewMut::new(&mut expected, s).unwrap(), &mut work)
+        plan.apply_into::<u16>(dense, ViewMut::new(&mut expected, s).unwrap(), &mut work)
             .unwrap();
         let mut out = [99; 264];
         let row = ViewMut::new(&mut out, [1, 1, 131]).unwrap();
-        assert!(plan.apply_u16(grid, row, &mut work).is_err());
+        assert!(plan.apply_into::<u16>(grid, row, &mut work).is_err());
         assert_eq!(out, [99; 264]);
         let target = ViewMut::strided(&mut out, [1, 2, 131], [264, 132, 1])
             .unwrap()
             .at([1, 0, 0])
             .unwrap();
-        plan.apply_u16(grid, target, &mut work).unwrap();
+        plan.apply_into::<u16>(grid, target, &mut work).unwrap();
         assert_eq!(&out[..131], &expected[262..393]);
         assert_eq!(&out[132..263], &expected[393..524]);
         assert_eq!([out[131], out[263]], [99; 2]);
@@ -196,7 +196,7 @@ fn reflected_gaussian_preserves_per_pass_integer_truncation() {
         let plan = Gaussian::new([sigma; 3], None, GaussianMode::ZyxReflect).unwrap();
         let got = [1, 7, 255, 65535].map(|v| {
             let mut out = [0];
-            plan.apply_u16(
+            plan.apply_into::<u16>(
                 Window::whole(&[v], [1; 3]).unwrap(),
                 ViewMut::new(&mut out, [1; 3]).unwrap(),
                 &mut [0; 2],
@@ -232,7 +232,7 @@ fn gaussian_profiles_match_fixtures_and_partitioned_outputs() {
                 let expected: Vec<u16> = from_value(c[key].clone()).unwrap();
                 let mut dst = [0; 24];
                 let mut work = vec![99; len + 1];
-                plan.apply_u16(
+                plan.apply_into::<u16>(
                     Window::whole(&input, [3, 2, 4]).unwrap(),
                     ViewMut::new(&mut dst, [3, 2, 4]).unwrap(),
                     &mut work,
@@ -263,7 +263,7 @@ fn gaussian_profiles_match_fixtures_and_partitioned_outputs() {
                             .unwrap()
                             .at([(i * batch) as u64, 0, 0])
                             .unwrap();
-                        plan.apply_f32(win, out, &mut work).unwrap();
+                        plan.apply_into::<f32>(win, out, &mut work).unwrap();
                     }
                     for (&got, &want) in dst.iter().zip(&expected) {
                         assert!(
@@ -292,14 +292,14 @@ fn gaussian_workspace_is_bounded_and_reused_over_long_streams() {
         let mut dst = [-77.; 17];
         let src = Window::whole(&values, [17, 1, 1]).unwrap();
         assert!(plan
-            .apply_f32(
+            .apply_into::<f32>(
                 src,
                 ViewMut::new(&mut dst, [17, 1, 1]).unwrap(),
                 &mut work[..n - 1]
             )
             .is_err());
         assert!(plan
-            .apply_f32(
+            .apply_into::<f32>(
                 Window::dense(shape, View::new(&values, [16, 1, 1]).unwrap()).unwrap(),
                 ViewMut::new(&mut dst, [17, 1, 1]).unwrap(),
                 &mut work
@@ -307,7 +307,7 @@ fn gaussian_workspace_is_bounded_and_reused_over_long_streams() {
             .is_err());
         assert_eq!(dst, [-77.; 17]);
         assert_eq!(work, vec![-1.; n]);
-        plan.apply_f32(src, ViewMut::new(&mut dst, [17, 1, 1]).unwrap(), &mut work)
+        plan.apply_into::<f32>(src, ViewMut::new(&mut dst, [17, 1, 1]).unwrap(), &mut work)
             .unwrap();
         for i in 0usize..17 {
             let next = if i < 16 {

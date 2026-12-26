@@ -1,0 +1,430 @@
+"""Assemble only complete, verified series. Never substitute for a requested launch."""
+
+import csv
+import hashlib
+import json
+import shutil
+import subprocess
+import sys
+from collections import Counter
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+L = HERE.parent
+AC = L / "ac/raw"
+REP = L / "ac-repeat/raw"
+TOOLS = {"rust", "dotnet", "python", "scipy", "matlab", "itk"}
+
+
+def select(args):
+    chosen = set(",".join(args or ["rust"]).lower().split(","))
+    if "numpy" in chosen:
+        chosen.remove("numpy")
+        chosen.add("scipy")
+    if chosen - TOOLS - {"all"}:
+        raise ValueError(f"Choose from {sorted(TOOLS)} or all")
+    if "rust" in chosen:
+        chosen.update(("python", "dotnet"))
+    return TOOLS if "all" in chosen else chosen
+
+
+def sha(path):
+    with path.open("rb") as f:
+        return hashlib.file_digest(f, "sha256").hexdigest()
+
+
+def read(path):
+    with path.open(newline="") as f:
+        return list(csv.DictReader(f))
+
+
+def write(path, rows):
+    with path.open("w", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=list(rows[0]), lineterminator="\n")
+        w.writeheader()
+        w.writerows(rows)
+
+
+def power_ok(source, mode):
+    if (source, mode) != ("AC Power", "0"):
+        raise ValueError(
+            f"AC power and Low Power Mode off required, got {source}, {mode}"
+        )
+
+
+def primary(row):
+    return "scipy" if row["backend"].startswith("numpy") else row["backend"]
+
+
+def repeat(key):
+    return {
+        "arrays": "python",
+        "planes": "dotnet",
+        "itk": "itk",
+        "matlab": "matlab",
+    }.get(key.removeprefix("mask-").split("-")[0], "rust")
+
+
+def paired(tools):
+    return tools | ({"python"} if "scipy" in tools else set())
+
+
+def keys(tools):
+    return (
+        {r["run_id"] for r in read(AC / "runs.csv") if primary(r) in tools},
+        {
+            r["run"]
+            for r in read(REP / "launches.csv")
+            if repeat(r["run"]) in paired(tools)
+        },
+    )
+
+
+def required(tools):
+    return tuple(map(len, keys(tools)))
+
+
+def join(old, new, selected, *fields):
+    def key(r):
+        return tuple(r[k] for k in fields)
+
+    expected = Counter(key(r) for r in old if r[fields[0]] in selected)
+    got = Counter(map(key, new))
+    if got != expected:
+        raise ValueError(
+            f"Coverage mismatch {fields}, missing {list((expected - got).items())[:5]}, unexpected {list((got - expected).items())[:5]}"
+        )
+    by_key = {key(r): r for r in new}
+    return [by_key.get(key(r), r) for r in old]
+
+
+def index_claims(tex, out):
+    """Anchor to this manuscript. Keep line IDs and short locators, not manuscript text."""
+    import re
+
+    tables = {
+        "tab:precedents": "literature",
+        "fig:borrow": "model",
+        "tab:scope": "api",
+        "fig:hosts": "api",
+        "tab:algorithms": "api",
+        "fig:faces": "algorithm",
+        "tab:sweeps": "sweeps",
+        "fig:throughput": "plot-512 plot-1024",
+        "tab:resident": "resident",
+        "tab:selection": "selection",
+        "tab:cuts": "traversal",
+        "tab:large-storage": "storage",
+        "tab:paired-costs": "external",
+        "tab:additional": "additional",
+        "tab:public": "public",
+        "tab:scratch": "algorithm",
+    }
+    # Numerical methods, results, discussion and repeated claims in the abstract/conclusion.
+    ranges = [
+        (51, "external sweeps storage public"),
+        (553, "platform"),
+        (574, "sweeps"),
+        (579, "resident"),
+        (582, "emd"),
+        (588, "sweeps"),
+        (590, "emd"),
+        (593, "resident"),
+        (598, "selection"),
+        (604, "traversal"),
+        (626, "sweeps"),
+        (628, "depth"),
+        (632, "storage"),
+        (644, "external"),
+        (647, "additional"),
+        (653, "public"),
+        (664, "checks"),
+        (735, "sweeps"),
+        (756, "resident"),
+        (780, "selection"),
+        (783, "emd"),
+        (807, "traversal"),
+        (817, "sweeps"),
+        (819, "depth"),
+        (839, "storage"),
+        (862, "external"),
+        (876, "additional"),
+        (899, "public external"),
+        (906, "checks"),
+        (917, "traversal sweeps selection"),
+        (923, "sweeps"),
+        (926, "storage"),
+        (932, "external storage additional"),
+        (938, "platform"),
+        (941, "checks resident selection"),
+        (943, "sweeps storage"),
+        (945, "external"),
+    ]
+    lines = tex.read_text().splitlines()
+    rows = []
+    for i, line in enumerate(lines, 1):
+        m = re.search(r"\\label\{((?:fig|tab):[^}]+)\}", line)
+        if m:
+            label = m[1]
+            rows.append({"line": i, "claim": label, "evidence": tables.pop(label)})
+        if (i == 51 or 550 <= i <= 945) and line[:1].isalpha() and "&" not in line:
+            group = next(v for end, v in ranges if i <= end)
+            rows.append({"line": i, "claim": line[:60], "evidence": group})
+    if tables or "methods" not in lines[547] or "sec:public" not in lines[876]:
+        raise ValueError(f"Report structure changed. Review the claim index {tables}")
+    write(out / "index.csv", rows)
+
+
+def validate_primary(out, tools, dest):
+    old_ids, _ = keys(tools)
+    fresh = out / "raw"
+    provenance = []
+    for name, fields in [
+        (
+            "runs",
+            (
+                "run_id",
+                "backend",
+                "study",
+                "case",
+                "route",
+                "z",
+                "y",
+                "x",
+                "q",
+                "order",
+                "launch",
+            ),
+        ),
+        ("checks", ("run_id", "checked_voxels")),
+        ("samples", ("run_id", "iteration", "warmup")),
+    ]:
+        file = name + ".csv"
+        old = read(AC / file)
+        new = read(fresh / file) if old_ids else []
+        rows = join(old, new, old_ids, *fields)
+        if name == "runs":
+            if len(rows) != 553 or any(
+                r["status"] != "ok"
+                or r["threads"] != "1"
+                or int(r["peak_rss_bytes"]) <= 0
+                for r in rows
+            ):
+                raise ValueError("Invalid run status, memory or worker count")
+            if [r["run_id"] for r in new] != [
+                r["run_id"] for r in old if r["run_id"] in old_ids
+            ]:
+                raise ValueError("Primary launch order differs")
+            for r in rows:
+                provenance.append(
+                    {
+                        "series": "primary",
+                        "key": r["run_id"],
+                        "tool": primary(r),
+                        "origin": "new" if r["run_id"] in old_ids else "AC v0.1.0",
+                    }
+                )
+        write(dest / file, rows)
+    for p in AC.glob("*.sha256"):
+        path = p
+        if p.name == "fft.sha256":
+            if "dotnet" in tools:
+                path = fresh / p.name
+                if len((fresh / "fft-images.txt").read_text().splitlines()) != 6:
+                    raise ValueError("FFT native images incomplete")
+        elif tools & {"rust", "scipy", "itk", "matlab"}:
+            path = fresh / p.name
+            if sha(path) != sha(p):
+                raise ValueError(f"Input reference differs {p.name}")
+        shutil.copyfile(path, dest / p.name)
+    source = fresh if "rust" in tools else AC
+    for name in ["lookup-counts", "traversal", "pivots", "acquisition"]:
+        file = name + ".csv"
+        actual = read(source / file)
+        if name in ("lookup-counts", "traversal"):
+            fields = [
+                "variant",
+                "launch",
+                "order",
+                "op",
+                "width",
+                "layout",
+                "round",
+                "position",
+            ]
+            if [[r[f] for f in fields] for r in actual] != [
+                [r[f] for f in fields] for r in read(AC / file)
+            ]:
+                raise ValueError(f"Incomplete or reordered {name}")
+            if any(int(r.get("ns", 1)) <= 0 for r in actual):
+                raise ValueError("Nonpositive traversal time")
+        if (
+            name == "acquisition"
+            and actual[0]["input_sha256"] != read(AC / file)[0]["input_sha256"]
+        ):
+            raise ValueError("EMD-5880 digest differs")
+        shutil.copyfile(source / file, dest / file)
+        provenance.append(
+            {
+                "series": "primary",
+                "key": name,
+                "tool": "rust",
+                "origin": "new" if "rust" in tools else "AC v0.1.0",
+            }
+        )
+    return provenance
+
+
+def validate_repeat(out, tools, dest):
+    _, ids = keys(tools)
+    fresh = out / "repeat"
+    new = read(fresh / "launches.csv") if ids else []
+    old = read(REP / "launches.csv")
+    logs = join(old, new, ids, "run")
+    if len(logs) != 42 or [r["run"] for r in new] != [
+        r["run"] for r in old if r["run"] in ids
+    ]:
+        raise ValueError("Repeat coverage or launch order")
+    write(dest / "launches.csv", logs)
+    power = [r for r in read(REP / "power.csv") if r["run"] not in ids]
+    if ids:
+        power += read(fresh / "power.csv")
+    write(dest / "power.csv", power)
+    provenance = []
+    for r in logs:
+        key = r["run"]
+        folder = fresh if key in ids else REP
+        for file in {key + ".csv", key.removesuffix("-log") + ".csv"}:
+            shutil.copyfile(folder / file, dest / file)
+        provenance.append(
+            {
+                "series": "repeat",
+                "key": key,
+                "tool": repeat(key),
+                "origin": "new" if key in ids else "AC repeat v0.1.0",
+            }
+        )
+    for name, needed in [
+        ("fixtures.sha256", bool(paired(tools) - {"rust"})),
+        ("median-inputs.sha256", "rust" in tools),
+    ]:
+        src = (fresh if needed else REP) / name
+        if sha(src) != sha(REP / name):
+            raise ValueError(f"Fixture mismatch {name}")
+        shutil.copyfile(src, dest / name)
+    images = []
+    hashes = []
+    for tool, root in [("python", "python/"), ("dotnet", "managed/")]:
+        folder = fresh if tool in paired(tools) else REP
+        images.extend(
+            s
+            for s in (folder / "images.txt").read_text().splitlines()
+            if s.split()[1].startswith(root)
+        )
+        hashes.extend(
+            s
+            for s in (folder / "packages.sha256").read_text().splitlines()
+            if s.split()[1].startswith(root)
+        )
+    (dest / "images.txt").write_text("\n".join(images) + "\n")
+    (dest / "packages.sha256").write_text("\n".join(hashes) + "\n")
+    return provenance
+
+
+def render(paper, dest):
+    # The manuscript renderer's input checks pin the prior build, its winner,
+    # exact number of power polls and plot limits. Validate the new ledger
+    # separately. Reuse its numerical formatting and paired ratios verbatim.
+    s = (paper / "evidence/generate.py").read_text()
+    s = s[: s.index("for entry in")] + s[s.index("def rows(") :]
+    s = (
+        s[: s.index("repeat = HERE")]
+        + "repeat = HERE/'repeat'\n"
+        + s[s.index("def repeat_rows(") :]
+    )
+    s = s[: s.index("images = [")] + s[s.index("assert sum(int") :]
+    s = s.replace("    assert r['lowest_rss']=='itk'\n", "")
+    s = s.replace(
+        "'numpy-bool':'NumPy','matlab':'MATLAB'",
+        "'numpy-bool':'NumPy','numpy-u8':'NumPy (byte)','matlab':'MATLAB','scipy':'SciPy','itk':'ITK'",
+    )
+    s = s.replace("assert 0 < low <= y <= high < 200", "assert low <= y <= high")
+    script = dest / "render.py"
+    script.write_text(s)
+    subprocess.run([sys.executable, "-B", script], check=True)
+
+
+def assemble(out, tools, root=None):
+    if not __debug__:
+        raise RuntimeError("Enable assertions")
+    root = root or out
+    dest = root / "analysis"
+    raw = dest / "raw"
+    rep = dest / "repeat"
+    raw.mkdir(parents=True)
+    (rep / "raw").mkdir(parents=True)
+    provenance = validate_primary(out, tools, raw)
+    provenance += validate_repeat(out, tools, rep / "raw")
+    write(dest / "provenance.csv", provenance)
+    subprocess.run(
+        [sys.executable, "-B", L / "release/analyze.py", raw, dest / "summary"],
+        check=True,
+    )
+    for name in ("analyze.py", "verify.py"):
+        text = (REP.parent / name).read_text()
+        # A future run may have no >=2% outliers. Still emit header-only files.
+        text = text.replace(
+            '    with (OUT / (name + ".csv")).open',
+            """    if not rows and name in ("outliers","launch-outliers"):
+        src = "layout" if name=="outliers" else "layout-launches"
+        header = (OUT/(src+".csv")).read_text().splitlines()[0]
+        (OUT/(name+".csv")).write_text(header+(",list_abs_pct" if src!="layout" else "")+"\\n")
+        return
+    with (OUT / (name + ".csv")).open""",
+        )
+        (rep / name).write_text(text)
+    for script in ("analyze", "verify"):
+        subprocess.run([sys.executable, "-B", rep / (script + ".py")], check=True)
+    render(out / "paper", dest)
+    actual = {p.name for p in (root / "results").glob("*.tex")}
+    expected = {p.name for p in (out / "paper/results").glob("*.tex")}
+    if actual != expected or len(actual) != 10:
+        raise ValueError("Missing or unexpected tables")
+    if not tools:
+        for name in actual:
+            if sha(root / "results" / name) != sha(out / "paper/results" / name):
+                raise ValueError(f"Replay differs from report: {name}")
+    from claims import summarize
+
+    summarize(dest, tools)
+
+
+if __name__ == "__main__":
+    import tempfile
+
+    out = HERE.parents[3]
+    meta = json.loads((out / "run.json").read_text())
+    if sys.argv[1:] == ["--assemble"]:
+        assemble(out, set(meta["tools"]))
+        sys.exit(0)
+    if meta["status"] not in ("complete", "replay passed"):
+        raise ValueError("This archive is incomplete or diagnostic only")
+    for line in (out / "SHA256SUMS").read_text().splitlines():
+        digest, name = line.split("  ", 1)
+        if sha(out / name) != digest:
+            raise ValueError(name)
+    with tempfile.TemporaryDirectory() as work:
+        root = Path(work)
+        assemble(out, set(meta["tools"]), root)
+        for directory in ("analysis", "results"):
+
+            def files(p, directory=directory):
+                return {
+                    f.relative_to(p): sha(f)
+                    for f in (p / directory).rglob("*")
+                    if f.is_file()
+                }
+
+            if files(out) != files(root):
+                raise ValueError(f"Regeneration differs: {directory}")
+        print("Verified archive, summaries and all manuscript fragments")

@@ -78,7 +78,7 @@ impl TensorPlan {
         let window = if self.initial.is_identity() {
             src
         } else {
-            self.initial.apply_f32(
+            self.initial.apply_into::<f32>(
                 src,
                 ViewMut::new(smoothed, s.shape().extents())?.at(s.origin())?,
                 scratch,
@@ -117,7 +117,7 @@ impl TensorPlan {
                 domain,
                 View::new(product, p.shape().extents())?.at(p.origin())?,
             )?;
-            self.integration.apply_f32(products, d, scratch)?;
+            self.integration.apply_into::<f32>(products, d, scratch)?;
         }
         Ok(())
     }

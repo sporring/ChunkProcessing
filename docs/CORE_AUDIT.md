@@ -1,5 +1,7 @@
 # Rust core and native boundary audit
 
+See the [subsequent typed API audit](TYPE_AUDIT.md) for the current migration guide and performance checks.
+
 21 December 2026 · Baseline `1b2cb73` · Apple M1, macOS arm64, Rust 1.100.1
 
 The review covered the two Rust source trees, the changed numerical paths,

@@ -1,5 +1,5 @@
 //! Ordered second sweep over caller-owned histogram state.
-use crate::{reductions::sealed::Sample, region::Result, ImageError, Scalar};
+use crate::{reductions::DenseSample, region::Result, ImageError, Scalar};
 
 fn dimensions(counts: &[u64], prefix: &[u64], rank: &[u64]) -> Result<()> {
     if counts.is_empty() || prefix.len() != counts.len() + 1 || rank.len() != counts.len() {
@@ -117,7 +117,7 @@ impl<'a> Mapping<'a> {
 }
 
 /// Replay samples against a dense histogram. Preserve ranks across spans in logical order.
-pub fn equalize_dense_into<T: Scalar + Sample>(
+pub fn equalize_dense_into<T: DenseSample>(
     src: &[T],
     counts: &[u64],
     prefix: &[u64],
@@ -138,7 +138,7 @@ pub fn equalize_dense_into<T: Scalar + Sample>(
 /// Apply a dense prefix from [prepare_equalization] in O(samples).
 /// Keep the prefix immutable, preserving rank in stream order. Only visited
 /// bins are checked. On error discard the destination and advancing ranks.
-pub fn equalize_prepared_dense_into<T: Scalar + Sample>(
+pub fn equalize_prepared_dense_into<T: DenseSample>(
     src: &[T],
     prefix: &[u64],
     rank: &mut [u64],
@@ -154,8 +154,7 @@ pub fn equalize_prepared_dense_into<T: Scalar + Sample>(
     let (low, high): (f64, f64) = (T::LOW.into(), T::HIGH.into());
     let scale = (high - low) / total as f64;
     for (&x, d) in src.iter().zip(dst) {
-        let value: i32 = x.into();
-        let i = (value - T::MINIMUM) as usize;
+        let i = x.bin();
         let (start, end, j) = (prefix[i], prefix[i + 1], rank[i]);
         let count = end.checked_sub(start).ok_or(ImageError::Kernel)?;
         if end > total || (j != 0 && j >= count) {
@@ -169,7 +168,7 @@ pub fn equalize_prepared_dense_into<T: Scalar + Sample>(
 }
 
 // The owned Equalizer validates once at creation and keeps its state private.
-pub(crate) fn apply_dense<T: Scalar + Sample>(
+pub(crate) fn apply_dense<T: DenseSample>(
     src: &[T],
     counts: &[u64],
     prefix: &[u64],
@@ -182,8 +181,7 @@ pub(crate) fn apply_dense<T: Scalar + Sample>(
     }
     let mut m = Mapping::new(counts, prefix, rank, domain);
     for (&x, d) in src.iter().zip(dst) {
-        let v: i32 = x.into();
-        *d = T::nearest(m.next((v - T::MINIMUM) as usize));
+        *d = T::nearest(m.next(x.bin()));
     }
     Ok(())
 }

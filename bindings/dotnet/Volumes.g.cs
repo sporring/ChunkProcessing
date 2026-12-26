@@ -8,6 +8,20 @@ public static unsafe partial class Native
 {
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_threshold_array_u8(
+        byte* src, ulong srcLength, byte level, byte inclusive, byte* dst, ulong dstLength);
+    /// <summary>Write byte 1 for samples greater than or equal to level and 0 otherwise.</summary>
+    public static void ThresholdInto(
+        ReadOnlySpan<byte> src, byte level, Span<byte> dst)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        fixed (byte* psrc = src)
+        fixed (byte* pdst = dst)
+            Check(cp_v1_threshold_array_u8(
+                psrc, (ulong)src.Length, level, 1, pdst, (ulong)dst.Length));
+    }
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     private static extern int cp_v1_minimum_volume_u8(
         ulong shapeDepth, ulong shapeHeight, ulong shapeWidth, byte* src, ulong srcLength, byte* dst,
         ulong dstLength);
@@ -336,6 +350,21 @@ public static unsafe partial class Native
             Check(cp_v1_euler2d_i8(
                 shape.Height, shape.Width, cx, cy, radians, dx, dy, (byte)(inverse ? 1 : 0), (int)mode, psrc,
                 (ulong)src.Length, pdst, (ulong)dst.Length));
+    }
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_threshold(
+        ushort* input, ulong inputLength, ushort level, byte inclusive, byte* output,
+        ulong outputLength);
+    /// <summary>Write byte 1 for samples greater than or equal to level and 0 otherwise.</summary>
+    public static void ThresholdInto(
+        ReadOnlySpan<ushort> input, ushort level, Span<byte> output)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        fixed (ushort* pinput = input)
+        fixed (byte* poutput = output)
+            Check(cp_v1_threshold(
+                pinput, (ulong)input.Length, level, 1, poutput, (ulong)output.Length));
     }
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]

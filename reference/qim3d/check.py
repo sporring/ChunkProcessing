@@ -23,18 +23,18 @@ print("qim3d threshold fixture passed")
 
 if "CHUNKPROCESSING_LIB" in os.environ:
     sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "bindings/python"))
-    import _native
+    import chunkprocessing
 
-    lib = _native.load(os.environ["CHUNKPROCESSING_LIB"])
-    if lib is None:
-        raise RuntimeError("Expected the native v1 library")
+    lib = chunkprocessing.open_backend()
     threshold = qim3d.filters.Threshold(case["threshold"])
     for engine, x, native in [(lib, source, True), (lib, source[..., ::-1], False),
                               (None, source, False)]:
-        actual = _native.threshold(engine, x, threshold.threshold)
-        if (actual is not NotImplemented) != native:
+        eligible = engine is not None and x.flags.c_contiguous
+        if eligible != native:
             raise AssertionError("Unexpected dispatch")
-        if actual is NotImplemented:
+        if eligible:
+            actual = engine.threshold_into(x, threshold.threshold, np.empty(x.shape, dtype=bool))
+        else:
             actual = threshold(x)
         np.testing.assert_array_equal(actual, threshold(x), strict=True)
     np.testing.assert_array_equal(source, original, strict=True)

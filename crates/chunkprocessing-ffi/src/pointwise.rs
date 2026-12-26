@@ -214,22 +214,6 @@ pub unsafe extern "C" fn cp_v1_range_f32(
     status(|| unsafe { unary(src, n, dst, len, |x, d| ops::range_into(x, [lo, hi], d)) })
 }
 
-/// # Safety
-/// Provide live, readable input and an exclusive writable destination.
-#[no_mangle]
-pub unsafe extern "C" fn cp_v1_threshold_u8(
-    src: *const u8,
-    n: u64,
-    level: u8,
-    dst: *mut u8,
-    len: u64,
-) -> i32 {
-    if n == 0 && len == 0 {
-        return OK;
-    }
-    // SAFETY: unary validates both supplied spans.
-    status(|| unsafe { unary(src, n, dst, len, |x, d| ops::threshold_u8_into(x, level, d)) })
-}
 macro_rules! cast {
     ($name:ident,$t:ty,$u:ty) => {
         /// # Safety

@@ -57,10 +57,6 @@ public static unsafe partial class Native
         PlaneDescriptor* planes, ulong count, ulong* output, ulong outputLength);
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
-    private static extern int cp_v1_threshold(ushort* input, ulong length, ushort level,
-        byte inclusive, byte* output, ulong outputLength);
-
-    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     private static extern int cp_v1_convolve(ulong depth, ulong height, ulong width, ulong z,
         PlaneDescriptor* planes, ulong count, ulong kz, ulong ky, ulong kx,
         float* weights, ulong weightCount, float* output, ulong outputLength);
@@ -112,15 +108,6 @@ public static unsafe partial class Native
             case 4: throw new OverflowException("Count overflow. Discard accumulator.");
             default: throw new InvalidOperationException("Native execution failed. Discard output.");
         }
-    }
-
-    /// <summary>Write byte 1 for samples greater than or equal to level and 0 otherwise.</summary>
-    public static void ThresholdInto(ReadOnlySpan<ushort> input, ushort level, Span<byte> output)
-    {
-        if (!IsAvailable) throw new PlatformNotSupportedException();
-        fixed (ushort* src = input)
-        fixed (byte* dst = output)
-            Check(cp_v1_threshold(src, (ulong)input.Length, level, 1, dst, (ulong)output.Length));
     }
 
     private static void Pin(ReadOnlySpan<Plane> planes, int elementSize, PlaneDescriptor* table,
