@@ -1,5 +1,10 @@
 # Python whole-array interface
 
+[PackedMask](operations/binary-images.md) is an opt-in whole-array wrapper.
+The caller supplies UInt64 storage and a logical width or explicitly
+allocates it with PackedMask.empty. Default mask results remain NumPy bool.
+[Examples and memory requirements](../docs/API.md#packed-binary-images)
+
 [HDF5 regions](operations/hdf5.md) use the separate `chunkprocessing_hdf5`
 module. Supply a complete aligned, native-order, C-contiguous NumPy buffer
 for each logical region. The caller retains its memory through the call.

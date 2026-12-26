@@ -327,3 +327,49 @@ fn extended_clamp_validates_before_constant_fills() {
         );
     }
 }
+
+#[test]
+fn packed_rejects_bad_borrows_before_writes() {
+    let a = [1u64, 2];
+    let mut dst = [77u64; 2];
+    let d = dst.as_mut_ptr();
+    let mut owners = [
+        Plane {
+            data: a.as_ptr(),
+            len: 1,
+            z: 0,
+        },
+        Plane {
+            data: a[1..].as_ptr(),
+            len: 1,
+            z: 1,
+        },
+    ];
+    unsafe {
+        let line = |p, n, out| cp_v1_binary_line_packed(1, 2, 0, 2, 1, 2, 0, p, n, out, 1);
+        assert_eq!(line(owners.as_ptr(), 1, d), INVALID);
+        assert_eq!(
+            line(owners.as_ptr(), 2, owners.as_ptr().cast_mut().cast()),
+            OVERLAP
+        );
+        owners[1].z = 2;
+        assert_eq!(line(owners.as_ptr(), 2, d), INVALID);
+        owners[1].z = 1;
+        owners[1].data = d;
+        assert_eq!(line(owners.as_ptr(), 2, d), OVERLAP);
+        owners[1].data = a.as_ptr().cast::<u8>().add(1).cast();
+        assert_eq!(line(owners.as_ptr(), 2, d), INVALID);
+        assert_eq!(cp_v1_pack_mask(d.cast(), 1, 1, 0, d, 1), OVERLAP);
+        assert_eq!(cp_v1_packed_count(d, 1, 64, d), OVERLAP);
+        assert_eq!(cp_v1_packed_not(a.as_ptr(), 2, 1, d, 2), INVALID);
+        assert_eq!(
+            cp_v1_packed_logic(4, a.as_ptr(), 2, a.as_ptr(), 2, 2, d, 2),
+            INVALID
+        );
+        assert_eq!(cp_v1_pack_mask([1u8, 2].as_ptr(), 2, 2, 1, d, 1), INVALID);
+        assert_eq!(dst, [77; 2]);
+        owners[1].data = a[1..].as_ptr();
+        assert_eq!(line(owners.as_ptr(), 2, d), OK);
+        assert_eq!(dst, [3, 77]);
+    }
+}

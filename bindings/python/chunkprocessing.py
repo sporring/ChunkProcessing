@@ -9,7 +9,8 @@ Use native-endian, aligned, C-contiguous NumPy arrays. Sampling also
 borrows positive-stride source channels, crops and transposes. Spatial shapes
 are (height, width) or (depth, height, width). The common real dtypes are
 uint8, int8, uint16, int16, uint32, int32, float32 and float64. Masks
-use bool. Threshold, minimum, maximum, median, labeling, EDT and point
+use bool by default. PackedMask explicitly borrows native UInt64 words.
+Threshold, minimum, maximum, median, labeling, EDT and point
 sampling also accept int64 and uint64. FFT plans use complex64 for spectra
 and complex input.
 Plan scratch sizes count elements unless marked as bytes.
@@ -38,6 +39,15 @@ API_REVISION = 1
 __all__ = [
     "API_REVISION",
     "BackendUnavailableError",
+    "PackedMask",
+    "pack_mask_into",
+    "unpack_mask_into",
+    "threshold_packed_into",
+    "compare_packed_into",
+    "packed_logic_into",
+    "packed_not_into",
+    "packed_count",
+    "packed_zonohedral_into",
     "affine_plan",
     "boxes_into",
     "correlate_f32_into",
@@ -147,8 +157,12 @@ def _library():
     return open_backend()._lib
 
 
+PackedMask = _native.PackedMask
+
+
 class _Operations:
     __slots__ = ()
+    PackedMask = PackedMask
 
     @staticmethod
     def validate_sampling_source(src):
@@ -509,6 +523,44 @@ class _Operations:
             axes=axes,
             policy=policy,
         )
+
+    def pack_mask_into(self, src, out):
+        """Pack a dense NumPy bool array into out. Any nonzero byte means true."""
+        return _native.pack_mask_into(self._lib, src, out)
+
+    def unpack_mask_into(self, src, out):
+        """Write canonical 0/1 bytes to a matching NumPy bool array."""
+        return _native.unpack_mask_into(self._lib, src, out)
+
+    def threshold_packed_into(self, src, level, out):
+        """Write the strict UInt16 comparison src > level into a PackedMask."""
+        return _native.threshold_packed_into(self._lib, src, level, out)
+
+    def compare_packed_into(self, a, b, op, out):
+        """Compare UInt16 arrays into a PackedMask using eq, ne, lt, le, gt or ge."""
+        return _native.compare_packed_into(self._lib, a, b, op, out)
+
+    def packed_logic_into(self, a, b, op, out):
+        """Combine PackedMask inputs using and, or, xor or difference (a AND NOT b)."""
+        return _native.packed_logic_into(self._lib, a, b, op, out)
+
+    def packed_not_into(self, src, out):
+        """Complement a PackedMask and clear high padding in each output row."""
+        return _native.packed_not_into(self._lib, src, out)
+
+    def packed_zonohedral_into(self, src, op, radius, out, *, scratch=None):
+        """Apply a directional approximation of a ball to a packed ZYX volume.
+
+        Select dilate, erode, open or close. Use zero exterior at each
+        directional pass. For radii 1–32 supply a separate PackedMask
+        scratch volume of the same shape. Radius zero copies without scratch.
+        Return out. For arbitrary footprints use grey_plan on dense arrays.
+        """
+        return _native.packed_zonohedral_into(self._lib, src, op, radius, out, scratch)
+
+    def packed_count(self, src):
+        """Return the exact number of foreground pixels in a PackedMask."""
+        return _native.packed_count(self._lib, src)
 
     def threshold_into(self, src, level, out):
         """Write strict src > level into a Boolean array of rank 1–4.
@@ -1382,6 +1434,14 @@ symmetric_eigensystem3_into = _default.symmetric_eigensystem3_into
 symmetric_eigenvalues3_into = _default.symmetric_eigenvalues3_into
 symmetric_eigenvector3_into = _default.symmetric_eigenvector3_into
 tensor_plan = _default.tensor_plan
+pack_mask_into = _default.pack_mask_into
+unpack_mask_into = _default.unpack_mask_into
+threshold_packed_into = _default.threshold_packed_into
+compare_packed_into = _default.compare_packed_into
+packed_logic_into = _default.packed_logic_into
+packed_not_into = _default.packed_not_into
+packed_count = _default.packed_count
+packed_zonohedral_into = _default.packed_zonohedral_into
 threshold_into = _default.threshold_into
 threshold_u16_into = _default.threshold_u16_into
 validate_sampling_source = _default.validate_sampling_source

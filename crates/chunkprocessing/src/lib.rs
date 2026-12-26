@@ -50,6 +50,7 @@
 
 pub mod array_filters;
 mod axis;
+mod binary;
 mod binary_morphology;
 pub mod components;
 mod convolution;
@@ -84,9 +85,10 @@ pub use axis::{
     axis_input_range, convolve_axis_plane_into, convolve_xy_plane_into, Axis, PlaneBoundary,
     MAX_AXIS_TAPS,
 };
+pub use binary::{BinaryView, BinaryViewMut};
 pub use binary_morphology::{
-    binary_branches, binary_lines, binary_plan, BinaryContrast, BinaryFilter, BinaryLine, BinaryOp,
-    MorphologyError,
+    binary_branches, binary_lines, binary_plan, packed_zonohedral_into, BinaryContrast,
+    BinaryFilter, BinaryLine, BinaryOp, MorphologyError,
 };
 pub use convolution::{
     convolve_f32_plane_into, convolve_integer_plane_into, convolve_into, convolve_plane_into,

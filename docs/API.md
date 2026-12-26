@@ -727,6 +727,82 @@ and use `EqualizeDenseInto`. After a replay error discard the output and
 ranks and restart from a valid model. See [prepared replay](../spec/operations/equalization-noise.md#prepared-dense-replay-issue-3)
 and [short-span timings](../benchmarks/batched/README.md).
 
+### Packed binary images
+
+Available in the development sources with matching native and managed or
+Python builds. The published 0.1.0 packages predate these calls. Ordinary
+NumPy bool and UInt8 APIs are unchanged. Keep a chain packed to save
+conversions. A single short filter can be faster on bytes.
+
+Each row starts at bit zero of a native UInt64 word. A logical width of
+65 needs two words, including 63 unused high bits that must be zero on
+input. Slice active buffers exactly. Keep all destinations disjoint from
+inputs and each other. [Binary image contract](../spec/operations/binary-images.md)
+
+| Operation | Rust | Python | .NET Native |
+|---|---|---|---|
+| Encode or decode | `BinaryView::copy_into` | `pack_mask_into`, `unpack_mask_into` | `PackMaskInto`, `UnpackMaskInto` |
+| UInt16 threshold | `BinaryViewMut::threshold_into` | `threshold_packed_into` (>) | `ThresholdPackedInto` (≥) |
+| UInt16 comparisons | `BinaryViewMut::compare_into` | `compare_packed_into` | `ComparePackedInto` |
+| AND, OR, XOR, difference | `BinaryView::logic_into` | `packed_logic_into` | `LogicPackedInto` |
+| Complement | `BinaryView::not_into` | `packed_not_into` | `NotPackedInto` |
+| Foreground count | `BinaryView::count` | `packed_count` | `CountPacked` |
+| ZYX directional morphology | `packed_zonohedral_into` | `packed_zonohedral_into` | `PackedZonohedralInto` |
+| One streamed plane | `BinaryLine::apply_packed_into` | — | `BinaryPass.ApplyPackedInto` |
+
+For example, count pixels with value at least 128. Python uses a strict
+threshold, so the equivalent UInt16 level is 127.
+
+```rust
+use chunkprocessing::{BinaryView, BinaryViewMut, Comparison};
+let src = [127u16, 128, 255];
+let mut words = [0u64];
+BinaryViewMut::packed(&mut words, 3).unwrap()
+    .threshold_into(&src, 128, Comparison::GreaterOrEqual).unwrap();
+assert_eq!(BinaryView::packed(&words, 3).unwrap().count(), 2);
+```
+
+```python
+import numpy as np
+import chunkprocessing as cp
+
+src = np.array([127, 128, 255], dtype=np.uint16)
+mask = cp.PackedMask.empty(src.shape)
+cp.threshold_packed_into(src, 127, mask)
+assert cp.packed_count(mask) == 2
+```
+
+```csharp
+using ChunkProcessing;
+ushort[] src = [127, 128, 255];
+Span<ulong> words = stackalloc ulong[1];
+Native.ThresholdPackedInto(src, 128, 3, words);
+Console.WriteLine(Native.CountPacked(words, 3)); // 2
+```
+
+Python can also borrow caller storage with `cp.PackedMask(words, width)`.
+The shape property counts pixels and `mask.words` returns the original
+array. Packing accepts Boolean arrays, including noncanonical true bytes.
+.NET rejects mask bytes outside 0 and 1. Both unpack to 0/1.
+
+For a resident ZYX volume, supply a separate packed work volume for
+nonzero radii. Reuse it across successive filters. The directional
+approximation has zero exterior after each pass. Use `grey_plan` for
+arbitrary footprints or reflected boundaries.
+
+```python
+# src is a dense ZYX UInt16 volume.
+a, b, work = (cp.PackedMask.empty(src.shape) for _ in range(3))
+cp.threshold_packed_into(src, 127, a)
+cp.packed_zonohedral_into(a, "open", 3, b, scratch=work)
+cp.packed_zonohedral_into(b, "close", 5, a, scratch=work)
+foreground = cp.packed_count(a)
+```
+
+For streaming, [lend the clipped planes](STACKPROCESSING_HANDOVER.md#packed-morphology-trial)
+required by each pass. No full work volume is needed. The caller retains
+each intermediate through its last use.
+
 ## Fourier transforms
 
 Use [reusable FFT plans](../spec/operations/fft-plans.md) for a single

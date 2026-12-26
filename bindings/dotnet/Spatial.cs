@@ -47,7 +47,13 @@ public readonly struct BinaryPass
     /// <summary>Filter one XY mask plane from the ordered inputs given by InputRange.</summary>
     public void ApplyInto(ulong depth, ulong height, ulong width, ulong z,
         ReadOnlySpan<Plane> planes, Span<byte> output)
-        => Native.ApplyLine(this, depth, height, width, z, planes, output);
+        => Native.ApplyLine(this, depth, height, width, z, planes, output, false);
+
+    /// <summary>Filter one packed XY plane. Width counts pixels. Each Plane has
+    /// height × ceil(width/64) active native UInt64 words with zero high padding.</summary>
+    public void ApplyPackedInto(ulong depth, ulong height, ulong width, ulong z,
+        ReadOnlySpan<Plane> planes, Span<ulong> output)
+        => Native.ApplyLine(this, depth, height, width, z, planes, MemoryMarshal.AsBytes(output), true);
 }
 
 public static unsafe partial class Native
@@ -92,7 +98,7 @@ public static unsafe partial class Native
     }
 
     internal static void ApplyLine(BinaryPass pass, ulong depth, ulong height, ulong width,
-        ulong z, ReadOnlySpan<Plane> planes, Span<byte> output)
+        ulong z, ReadOnlySpan<Plane> planes, Span<byte> output, bool packed)
     {
         if (!IsAvailable) throw new PlatformNotSupportedException();
         if (planes.Length != pass.InputRange(depth,z).Count)
@@ -102,10 +108,16 @@ public static unsafe partial class Native
         int pinned = 0;
         try
         {
-            Pin(planes, 1, table, pins, ref pinned);
+            Pin(planes, packed ? sizeof(ulong) : 1, table, pins, ref pinned);
             fixed (byte* dst = output)
-                Check(cp_v1_binary_line(pass.Radius, pass.Index, pass.Erode, depth, height,
-                    width, z, table, (ulong)planes.Length, dst, (ulong)output.Length));
+            {
+                if (packed)
+                    Check(cp_v1_binary_line_packed(pass.Radius, pass.Index, pass.Erode, depth, height,
+                        width, z, table, (ulong)planes.Length, (ulong*)dst, (ulong)output.Length / sizeof(ulong)));
+                else
+                    Check(cp_v1_binary_line(pass.Radius, pass.Index, pass.Erode, depth, height,
+                        width, z, table, (ulong)planes.Length, dst, (ulong)output.Length));
+            }
         }
         finally
         {

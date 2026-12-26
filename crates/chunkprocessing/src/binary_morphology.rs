@@ -281,3 +281,175 @@ pub fn binary_branches(
         Contour => (None, Some(Erode), 1),
     })
 }
+
+impl BinaryLine {
+    /// Apply this pass to packed XY planes. The window width counts words.
+    /// The separate logical width counts pixels. Require zero row padding.
+    pub fn apply_packed_into(
+        &self,
+        op: BinaryOp,
+        src: PlaneWindow<'_, u64, impl AsRef<[u64]>>,
+        w: usize,
+        z: usize,
+        dst: &mut [u64],
+    ) -> Result<(), MorphologyError> {
+        let [depth, h, pitch] = src.dims();
+        if pitch != w.div_ceil(64) || dst.len() != pitch * h || h.checked_mul(w).is_none() {
+            return Err(MorphologyError::Shape);
+        }
+        let range = self.input_range(depth, z)?;
+        let first = range.start;
+        let planes = src.require(range).map_err(|_| MorphologyError::Window)?;
+        if !w.is_multiple_of(64) {
+            for plane in planes {
+                crate::BinaryView::packed(plane.as_ref(), w)
+                    .map_err(|_| MorphologyError::Window)?;
+            }
+        }
+        let [dx, dy, dz] = self.direction;
+        let center = planes[z - first].as_ref();
+        let erode = op == BinaryOp::Erode;
+        if erode && dz != 0 && planes.len() < self.length as usize {
+            dst.fill(0);
+            return Ok(());
+        }
+        // Every line has t=0 and t=1. Read the center in the first
+        // combination. Subsequent offsets update the same destination.
+        for t in (1..=self.length / 2).chain(-((self.length - 1) / 2)..0) {
+            let Some(zz) = z.checked_add_signed(t * dz).filter(|&i| i < depth) else {
+                if t == 1 {
+                    dst.copy_from_slice(center);
+                }
+                continue;
+            };
+            let source = planes[zz - first].as_ref();
+            let dy = dy * t;
+            let top = (-dy).max(0) as usize;
+            let bottom = dy.max(0) as usize;
+            let n = h.saturating_sub(top + bottom) * pitch;
+            let first_row = top.min(h) * pitch;
+            let border = |a: &[u64], out: &mut [u64]| {
+                if erode {
+                    out.fill(0);
+                } else if t == 1 {
+                    out.copy_from_slice(a);
+                }
+            };
+            border(&center[..first_row], &mut dst[..first_row]);
+            let end = first_row + n;
+            border(&center[end..], &mut dst[end..]);
+            if n == 0 {
+                continue;
+            }
+            let b = &source[bottom * pitch..bottom * pitch + n];
+            let d = &mut dst[first_row..end];
+            let a = &center[first_row..end];
+            let shift = t * dx;
+            match (t == 1, erode) {
+                (true, true) => merge_words::<true, true>(a, b, shift, pitch, d),
+                (true, false) => merge_words::<true, false>(a, b, shift, pitch, d),
+                (false, true) => merge_words::<false, true>(a, b, shift, pitch, d),
+                (false, false) => merge_words::<false, false>(a, b, shift, pitch, d),
+            }
+        }
+        crate::binary::clear_tail(dst, w);
+        Ok(())
+    }
+}
+
+// CPU tuning: merge adjacent words only within the same physical row.
+// The longest supported line has offsets of at most seven bits.
+#[inline]
+fn merge_words<const FIRST: bool, const ERODE: bool>(
+    a: &[u64],
+    b: &[u64],
+    shift: isize,
+    pitch: usize,
+    dst: &mut [u64],
+) {
+    let combine = |out: &mut u64, x: u64, y: u64| {
+        let v = if FIRST { x } else { *out };
+        *out = if ERODE { v & y } else { v | y };
+    };
+    if shift == 0 {
+        for ((d, &x), &y) in dst.iter_mut().zip(a).zip(b) {
+            combine(d, x, y);
+        }
+        return;
+    }
+    let k = shift.unsigned_abs();
+    let last = pitch - 1;
+    for ((d, x), y) in dst
+        .chunks_exact_mut(pitch)
+        .zip(a.chunks_exact(pitch))
+        .zip(b.chunks_exact(pitch))
+    {
+        if shift > 0 {
+            for i in 0..last {
+                combine(&mut d[i], x[i], (y[i] >> k) | (y[i + 1] << (64 - k)));
+            }
+            combine(&mut d[last], x[last], y[last] >> k);
+        } else {
+            combine(&mut d[0], x[0], y[0] << k);
+            for i in 1..pitch {
+                combine(&mut d[i], x[i], (y[i] << k) | (y[i - 1] >> (64 - k)));
+            }
+        }
+    }
+}
+
+/// Apply a full directional plan to a resident packed ZYX volume.
+///
+/// Supply logical dimensions in pixels. All arrays contain native UInt64
+/// words. For radius zero pass empty scratch. Otherwise provide one disjoint
+/// packed volume as scratch. For streaming use [BinaryLine::apply_packed_into].
+pub fn packed_zonohedral_into(
+    [depth, h, w]: [usize; 3],
+    src: &[u64],
+    filter: BinaryFilter,
+    radius: u32,
+    dst: &mut [u64],
+    scratch: &mut [u64],
+) -> Result<(), MorphologyError> {
+    let mut plan = binary_plan(filter, radius)?;
+    let pitch = w.div_ceil(64);
+    let area = h.checked_mul(pitch).ok_or(MorphologyError::Shape)?;
+    if depth.checked_mul(area) != Some(src.len())
+        || src.len() != dst.len()
+        || scratch.len() != if radius == 0 { 0 } else { src.len() }
+    {
+        return Err(MorphologyError::Shape);
+    }
+    crate::BinaryView::packed(src, w).map_err(|_| MorphologyError::Shape)?;
+    let Some(first) = plan.next() else {
+        dst.copy_from_slice(src);
+        return Ok(());
+    };
+    let apply = |(op, line): (BinaryOp, BinaryLine), a: &[u64], b: &mut [u64]| {
+        // The largest Z support in LENGTHS is fourteen. Borrow just
+        // its row-major interval, with no plane copies or heap table.
+        let mut table: [&[u64]; 14] = [&[]; 14];
+        for (z, d) in b.chunks_exact_mut(area).enumerate() {
+            let need = line.input_range(depth, z)?;
+            let entries = &mut table[..need.len()];
+            for (p, i) in entries.iter_mut().zip(need.clone()) {
+                *p = &a[i * area..(i + 1) * area];
+            }
+            let win = PlaneWindow::new([depth, h, pitch], need.start, entries)
+                .map_err(|_| MorphologyError::Window)?;
+            line.apply_packed_into(op, win, w, z, d)?;
+        }
+        Ok(())
+    };
+    let (mut current, mut next) = if binary_plan(filter, radius)?.count() % 2 == 1 {
+        (dst, scratch)
+    } else {
+        (scratch, dst)
+    };
+    apply(first, src, current)?;
+    for pass in plan {
+        apply(pass, current, next)?;
+        std::mem::swap(&mut current, &mut next);
+    }
+    Ok(())
+}

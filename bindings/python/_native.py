@@ -159,6 +159,14 @@ def _load(path):
     signatures["symmetric_eigensystem3_f32"] = [p, p, u]
     signatures["fft_plan"] = [flag, u, u, u, p, p]
     signatures["fft_execute"] = [p, flag, p, u, p, u, p, u]
+    signatures["pack_mask"] = dst + [u, flag] + dst
+    signatures["unpack_mask"] = dst + [u] + dst
+    signatures["threshold_packed_u16"] = dst + [c.c_uint16, flag, u] + dst
+    signatures["compare_packed_u16"] = [c.c_int32] + dst + dst + [u] + dst
+    signatures["packed_logic"] = [c.c_int32] + dst + dst + [u] + dst
+    signatures["packed_not"] = dst + [u] + dst
+    signatures["packed_zonohedral"] = [u, u, u, flag, c.c_uint32] + dst + dst + dst
+    signatures["packed_count"] = dst + [u, p]
     signatures["fft_free"] = [p]
     complete = True
     for name, args in signatures.items():
@@ -223,6 +231,150 @@ def _validate(src, out, dtype, *, resize=False):
         or (not resize and src.shape != out.shape)
     ):
         raise ValueError("Expected contiguous ZYX arrays and a writable destination")
+
+
+class PackedMask:
+    """Borrow dense native UInt64 words with a logical pixel width.
+
+    The last axis has ceil(width / 64) words. Low X occupies the low bits.
+    Inputs must have zero high padding. Writable destinations may be uninitialized.
+    Use empty(shape) to allocate or pass a caller-owned ndarray and width.
+    """
+
+    __slots__ = ("_words", "_shape")
+
+    def __init__(self, words, width):
+        if not _dense(words, np.uint64) or not 1 <= words.ndim <= 4:
+            raise ValueError("Expected aligned contiguous UInt64 words of rank 1–4")
+        self._shape = _mask_shape(words.shape[:-1] + (width,))
+        self._words = words
+        self._storage(False)
+
+    @classmethod
+    def empty(cls, shape):
+        """Allocate uninitialized packed storage for a positive logical shape."""
+        shape = _mask_shape(tuple(shape))
+        return cls(np.empty(shape[:-1] + ((shape[-1] + 63) // 64,), np.uint64), shape[-1])
+
+    @property
+    def shape(self):
+        """Logical pixel shape, including the unpadded X extent."""
+        return self._shape
+
+    @property
+    def words(self):
+        """The original native-endian UInt64 ndarray, borrowed without copying."""
+        return self._words
+
+    def _storage(self, write):
+        words = self.words
+        shape = self.shape
+        if (
+            not _dense(words, np.uint64)
+            or words.shape != shape[:-1] + ((shape[-1] + 63) // 64,)
+            or (write and not words.flags.writeable)
+        ):
+            raise ValueError("Invalid packed storage, pitch or write access")
+        return words
+
+
+def _mask_shape(shape):
+    if not 1 <= len(shape) <= 4 or any(
+        not isinstance(x, (int, np.integer)) or isinstance(x, (bool, np.bool_))
+        or not 0 < int(x) <= np.iinfo(np.intp).max for x in shape
+    ):
+        raise ValueError("Expected one to four positive pixel dimensions")
+    return tuple(map(int, shape))
+
+
+def _words(mask, write=False, shape=None):
+    if type(mask) is not PackedMask or (shape is not None and mask.shape != shape):
+        raise ValueError("Expected a PackedMask with matching pixel shape")
+    return mask._storage(write)
+
+
+def _pixels(a, dtype, shape, write=False):
+    if not _dense(a, dtype) or a.shape != shape or (write and not a.flags.writeable):
+        raise ValueError("Invalid pixel shape, dtype, layout or write access")
+    return a.ctypes.data, a.size
+
+
+def pack_mask_into(lib, src, out):
+    d = _words(out, True)
+    a = _pixels(src, np.bool_, out.shape)
+    _check(lib.cp_v1_pack_mask(*a, out.shape[-1], 0, d.ctypes.data, d.size))
+    return out
+
+
+def unpack_mask_into(lib, src, out):
+    a = _words(src)
+    d = _pixels(out, np.bool_, src.shape, True)
+    _check(lib.cp_v1_unpack_mask(a.ctypes.data, a.size, src.shape[-1], *d))
+    return out
+
+
+def threshold_packed_into(lib, src, level, out):
+    d = _words(out, True)
+    a = _pixels(src, np.uint16, out.shape)
+    if not isinstance(level, (int, np.integer)) or not 0 <= int(level) <= 65535:
+        raise ValueError("Expected a UInt16 threshold")
+    _check(lib.cp_v1_threshold_packed_u16(*a, int(level), 0, out.shape[-1], d.ctypes.data, d.size))
+    return out
+
+
+def compare_packed_into(lib, a, b, op, out):
+    d = _words(out, True)
+    x = _pixels(a, np.uint16, out.shape)
+    y = _pixels(b, np.uint16, out.shape)
+    code = ("eq", "ne", "lt", "le", "gt", "ge").index(op)
+    _check(lib.cp_v1_compare_packed_u16(code, *x, *y, out.shape[-1], d.ctypes.data, d.size))
+    return out
+
+
+def packed_logic_into(lib, a, b, op, out):
+    d = _words(out, True)
+    x = _words(a, shape=out.shape)
+    y = _words(b, shape=out.shape)
+    code = ("and", "or", "xor", "difference").index(op)
+    _check(lib.cp_v1_packed_logic(code, x.ctypes.data, x.size, y.ctypes.data, y.size,
+                                  out.shape[-1], d.ctypes.data, d.size))
+    return out
+
+
+def packed_not_into(lib, src, out):
+    d = _words(out, True)
+    a = _words(src, shape=out.shape)
+    _check(lib.cp_v1_packed_not(a.ctypes.data, a.size, out.shape[-1], d.ctypes.data, d.size))
+    return out
+
+
+def packed_zonohedral_into(lib, src, op, radius, out, scratch):
+    a = _words(src)
+    d = _words(out, True, src.shape)
+    if (
+        len(src.shape) != 3
+        or not isinstance(radius, (int, np.integer))
+        or isinstance(radius, (bool, np.bool_))
+        or not 0 <= int(radius) <= 32
+        or (radius == 0) != (scratch is None)
+    ):
+        raise ValueError("Expected ZYX, radius 0–32 and scratch only for positive radii")
+    code = ("dilate", "erode", "open", "close").index(op)
+    temp = (None, 0)
+    if scratch is not None:
+        t = _words(scratch, True, src.shape)
+        temp = (t.ctypes.data, t.size)
+    _check(lib.cp_v1_packed_zonohedral(
+        *src.shape, code, int(radius), a.ctypes.data, a.size, d.ctypes.data, d.size, *temp
+    ))
+    return out
+
+
+def packed_count(lib, src):
+    a = _words(src)
+    n = c.c_uint64()
+    _check(lib.cp_v1_packed_count(a.ctypes.data, a.size, src.shape[-1], c.byref(n)))
+    return n.value
 
 
 def threshold(lib, x, level, out=None):

@@ -65,6 +65,16 @@ The executor maps between these boundaries within the memory budget. Changing th
 
 For example, a 3 × 3 × 3 spatial maximum on `[t, z, y, x]` has radius `[0, 1, 1, 1]`. It reads neighboring planes within one time point. A temporal maximum needs a radius along `t`. Only use the spatial interpretation when it matches the requested operation.
 
+### Binary images
+
+Binary is a logical pixel type. [Binary views](spec/operations/binary-images.md)
+borrow whole rows stored as bytes or packed UInt64 words. Keep logical
+width explicit. Raw UInt8 intensities require a predicate or validation
+before admission as canonical masks. NumPy bool can be borrowed as bytes
+with nonzero truth. Encoding is explicit and independent of the operation's
+threshold equality, footprint and boundary rules. The caller chooses when
+to retain packed storage and when to convert at a consumer boundary.
+
 ## Compatibility
 
 ### Numerical decisions

@@ -1,5 +1,9 @@
 # Synchronous CPU binding experiment
 
+[Packed binary masks](operations/binary-images.md) add private v1 calls for
+whole rows and volumes plus independently borrowed Z planes. Pair the
+new wrappers with a matching native build. No changes to the byte ABI.
+
 [HDF5 regions](operations/hdf5.md) use a separate [private ABI](../hdf5/include/hdf5.h)
 with matching dtype, active byte length and rank checks. An unfinished
 writer aborts on release. The host pins the buffer for one synchronous call.

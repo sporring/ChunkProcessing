@@ -7,6 +7,8 @@ use chunkprocessing::{
 };
 use std::{mem::size_of, ops::Range, panic::catch_unwind, slice};
 
+mod binary;
+pub use binary::*;
 mod eigen;
 mod fft;
 #[cfg(test)]

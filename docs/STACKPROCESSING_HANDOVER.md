@@ -12,6 +12,52 @@ the existing .NET component order XX, XY, XZ, YY, YZ, ZZ. Continue
 lending the six component spans separately. The adapter maps them
 once per call. No change to F# tensor ownership or scheduling is needed.
 
+## Packed morphology trial
+
+The StackProcessing trial on 713b95f3 with local edits reports 2.97×
+for opening radius 3 and 3.23× for closing radius 5 with one worker
+on 32 × 1024². Three-worker dilation radius 1 was 0.96×. The
+[whole pipeline experiment](../benchmarks/packed/README.md#whole-binary-pipeline)
+also supports retaining packed planes between filters. The new
+[.NET calls](API.md#packed-binary-images) require a matching source build.
+Replace the benchmark bridge and its four-owner table. The published
+0.1.0 assembly predates this API.
+
+1. For a UInt16 source call `Native.ThresholdPackedInto(src, level, width, words)`
+   directly (inclusive). For a canonical mask use `Native.PackMaskInto`.
+   Use active spans only. Reject noncanonical grayscale bytes at admission.
+2. Keep the existing `Native.BinaryPlan` and `pass.InputRange` schedule.
+   For each global Z call `pass.ApplyPackedInto(depth,height,width,z,planes,output)`.
+   Keep the pixel width in metadata and set each Plane.ByteLength to
+   height × 8 × ceil(width/64). Use a Span<ulong> covering exactly those
+   active bytes. All planned radii 0–32 are supported, including the
+   14-owner Z pass. An empty plan forwards the source.
+3. For paired branches use `Native.LogicPackedInto(Logic.Difference,...)`
+   to subtract without decoding. Use `Native.CountPacked(words,width)`
+   to count foreground, or `Native.UnpackMaskInto` at a byte boundary.
+   Preserve physical voxel scaling and reduction order in the host.
+4. Retest against the byte backend including validation, scheduling,
+   partial words, actual rentals and disposal. Keep the byte path
+   available for short chains. For a resident comparison use
+   `Native.PackedZonohedralInto` with separate packed workspace.
+
+Treat binary as a logical pixel type with explicit byte or packed
+storage. Preserve the existing UInt8 and NumPy bool interfaces. Carry
+logical pixel width separately from row pitch. Use independent UInt64
+planes, low X in low bits, zero padding and 8 × ceil(width/64) bytes
+per row. Reuse BinaryPlan and clipped Z support. Prefer blocked threshold,
+packed passes and a UInt64 foreground count for the next private trial.
+Keep scheduling, pooling and physical voxel units in the host. Benchmark
+comparisons and word logic separately, including zero tail bits after NOT.
+Avoid automatic conversion of arbitrary UInt8 intensity images.
+
+The [managed identity control](../benchmarks/packed/README.md#managed-fork-isolation)
+reproduces outstanding rentals without any Rust dependency. Test early
+stop, cancellation and producer failure separately from the numerical
+trial. Both producers must stop, pending requests must complete or cancel,
+and every queued or in-flight reference must be released exactly once
+unless ownership has already transferred to the consumer.
+
 ## 0.1 package integration
 
 The [package guide](PACKAGING.md#stackprocessing) describes the optional

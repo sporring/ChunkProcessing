@@ -82,6 +82,28 @@ int32_t cp_v1_fft_execute(const void *plan, uint8_t op, float *src, uint64_t n,
    columns counts complex samples per plane. */
 int32_t cp_v1_fft_z_slabs(const void *plan, uint8_t inverse, cp_fft_slab *table,
                           uint64_t count, uint64_t columns, float *work, uint64_t len);
+/* Packed rows have ceil(width/64) native words, low X first and zero tail.
+   strict=1 requires 0/1 input, strict=0 interprets any nonzero byte as true.
+   Packed lengths count words. Relation and logic codes match byte operations. */
+int32_t cp_v1_pack_mask(const uint8_t *src, uint64_t n, uint64_t width, uint8_t strict,
+    uint64_t *dst, uint64_t m);
+int32_t cp_v1_unpack_mask(const uint64_t *src, uint64_t n, uint64_t width, uint8_t *dst, uint64_t m);
+int32_t cp_v1_threshold_packed_u16(const uint16_t *src, uint64_t n, uint16_t level,
+    uint8_t inclusive, uint64_t width, uint64_t *dst, uint64_t m);
+int32_t cp_v1_compare_packed_u16(int32_t op, const uint16_t *a, uint64_t n,
+    const uint16_t *b, uint64_t k, uint64_t width, uint64_t *dst, uint64_t m);
+int32_t cp_v1_packed_logic(int32_t op, const uint64_t *a, uint64_t n,
+    const uint64_t *b, uint64_t k, uint64_t width, uint64_t *dst, uint64_t m);
+int32_t cp_v1_packed_not(const uint64_t *src, uint64_t n, uint64_t width, uint64_t *dst, uint64_t m);
+int32_t cp_v1_packed_count(const uint64_t *src, uint64_t n, uint64_t width, uint64_t *result);
+/* Filter 0..3 = dilate, erode, open, close. Supply one packed volume
+   as scratch for positive radii, zero words for radius zero. */
+int32_t cp_v1_packed_zonohedral(uint64_t depth, uint64_t height, uint64_t width,
+    uint8_t filter, uint32_t radius, const uint64_t *src, uint64_t n,
+    uint64_t *dst, uint64_t m, uint64_t *scratch, uint64_t k);
+int32_t cp_v1_binary_line_packed(uint32_t radius, uint32_t index, uint8_t erode,
+    uint64_t depth, uint64_t height, uint64_t width, uint64_t z,
+    const cp_plane_u64 *planes, uint64_t count, uint64_t *dst, uint64_t len);
 /* 27 bytes: count then 13 (before,after) pairs. */
 int32_t cp_v1_binary_plan(uint32_t radius, uint8_t *plan, uint64_t len);
 int32_t cp_v1_binary_line(uint32_t radius, uint32_t index, uint8_t erode,

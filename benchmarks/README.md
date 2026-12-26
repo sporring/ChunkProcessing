@@ -2,6 +2,8 @@
 
 [CPU operators](operators/README.md) compares saturation, statistics, vector arithmetic, binary masks and extrema, with a separate packed-mask control and cross-target assembly probes.
 
+[Packed morphology](packed/README.md) measures full line chains with byte endpoints, UInt16 thresholding, and packed endpoints. Separate streaming processes measure peak RSS.
+
 [Named tensor components](SYMMETRIC_TENSOR.md) compares six borrowed component slices with the ordered array interface.
 
 [Plane windows](PLANE_WINDOW.md) compares exact and reused input intervals for morphology, convolution, Laplacian and median.

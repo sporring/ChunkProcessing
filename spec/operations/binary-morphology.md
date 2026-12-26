@@ -14,6 +14,9 @@ Read the three lengths for the radius. Apply the reference directions in order, 
 
 Radius one uses lengths (2,0,0) in directions +X, −Y and +Z. A central impulse on a 3³ grid dilates to x in {0,1}, y in {1,2}, z in {0,1}. Eroding an all-one 3³ grid leaves that same set. Radius three uses (3,0,2) and seven passes. Radius five uses (3,2,2) and all thirteen.
 
+The [packed form](binary-images.md) uses these same passes with a logical
+width independent of the row pitch. It also exposes a resident ZYX plan.
+
 ## Region and memory contract
 
 Rust `BinaryLine::apply_into(&self, op: BinaryOp, src: PlaneWindow<u8>, z: usize, dst: &mut [u8]) -> Result<(), MorphologyError>` accepts a [retained interval](../windows.md#full-xy-plane-windows). Query `line.input_range(depth, z)` for the minimum required input.

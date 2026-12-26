@@ -55,3 +55,7 @@ unexpected_cfgs = { level = "warn", check-cfg = ['cfg(cp_baseline)'] }
 [[bin]]
 name = "cp-owners"
 path = "layout/owners.rs"
+
+[[bin]]
+name = "cp-packed"
+path = "packed/main.rs"
