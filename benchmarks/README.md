@@ -70,6 +70,8 @@ The [integer median experiment](median/README.md) tests SIMD networks and rollin
 
 The [median comparison](MEDIAN.md) includes a Rust-only dense and slab benchmark and an optional .NET rolling-window benchmark with StackProcessing's native library.
 
+[Non-flat morphology row cache](WIDE_MORPHOLOGY.md#row-cache-comparison) compares sparse and dense supports on deep and shallow volumes.
+
 ## TIFF and Zarr
 
 The [storage results](STORAGE.md) compare full-block reads, writes and streaming copies with the [optional storage harness](storage/README.md). Its isolated Cargo workspace includes format libraries. The [archived Zarr.NET error report](https://github.com/sporring/ChunkProcessing/blob/75ed471/docs/ZARRNET_BLOSC_REPORT.md) describes the Blosc cases excluded from those measurements.

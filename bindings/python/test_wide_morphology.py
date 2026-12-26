@@ -144,6 +144,29 @@ class WideMorphology(unittest.TestCase):
             f.fill(0)
             np.testing.assert_array_equal(plan.apply_into(a, np.empty_like(a)), ref)
 
+    def test_shared_rows_and_shifted_blocks(self):
+        # Integer-exact in all three profiles, including the floating control.
+        # Two physical rows force one row to be evaluated in blocks. With
+        # seven rows all three active Y offsets fit, including edge aliases.
+        heights = np.array([[1, 0, -2], [0, 3, 0], [4, 0, 5]], dtype=np.int16)
+        mask = heights != 0
+        for rows in (2, 7):
+            a = (np.arange(rows * 131).reshape(rows, 131) * 31 % 251).astype("i2")
+            for mode in ("nearest", "reflect", "mirror", "wrap", "constant"):
+                expected = reference(a, heights, mask, (0, 1), (0, 0), mode, 11)
+                for dtype, arithmetic in (("i2", "wide"), ("i2", "typed"), ("f4", "typed")):
+                    src = a.astype(dtype)
+                    for op in ("opening", "closing", "white_tophat", "black_tophat"):
+                        plan = cp.grey_plan(
+                            op, dtype, structure=heights, footprint=mask,
+                            mode=mode, cval=11, arithmetic=arithmetic,
+                        )
+                        work = np.full(plan.workspace(a.shape) + 1, -53, plan.workspace_dtype)
+                        out = np.empty_like(src)
+                        self.assertIs(plan.apply_into(src, out, work), out)
+                        np.testing.assert_array_equal(out, expected[op])
+                        self.assertEqual(work[-1], -53)
+
     def test_workspace_is_bounded_and_opt_in(self):
         h = np.ones((3, 3, 3), dtype=np.int16)
         wide = cp.grey_plan("opening", "u1", structure=h, arithmetic="wide")

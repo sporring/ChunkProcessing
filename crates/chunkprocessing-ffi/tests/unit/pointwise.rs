@@ -373,3 +373,29 @@ fn packed_rejects_bad_borrows_before_writes() {
         assert_eq!(dst, [3, 77]);
     }
 }
+
+#[test]
+fn xy_indices_and_guards() {
+    let mut plan = [77; 14];
+    let mut out = [99; 4];
+    let src = [0u8, 1, 0];
+    let plane = Plane {
+        data: src.as_ptr(),
+        len: 3,
+        z: 4,
+    };
+    // SAFETY: all buffers are disjoint and live for each synchronous call.
+    unsafe {
+        assert_eq!(cp_v1_binary_plan_xy(33, plan.as_mut_ptr(), 13), INVALID);
+        assert_eq!(cp_v1_binary_plan_xy(1, plan.as_mut_ptr(), 12), INVALID);
+        assert_eq!(plan, [77; 14]);
+        assert_eq!(cp_v1_binary_plan_xy(1, plan.as_mut_ptr(), 13), OK);
+        assert_eq!(plan[0], 2);
+        assert_eq!(plan[13], 77);
+        let apply = |i, p| cp_v1_binary_line(1, i, 0, 9, 1, 3, 4, &plane, 1, p, 3);
+        assert_eq!(apply(u32::from(plan[2]) + 1, out.as_mut_ptr()), INVALID);
+        assert_eq!(out, [99; 4]);
+        assert_eq!(apply(u32::from(plan[1]), out.as_mut_ptr()), OK);
+        assert_eq!(out, [1, 1, 0, 99]);
+    }
+}

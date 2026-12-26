@@ -106,8 +106,7 @@ public static unsafe partial class Native
     private static void CheckTableStorage(Span<byte> table, ReadOnlySpan<Plane> planes)
     {
         foreach (ref readonly var p in planes)
-            if (p.Storage is null || (uint)p.ByteLength > p.Storage.Length ||
-                table.Overlaps(p.Storage.AsSpan(0, p.ByteLength)))
+            if (!p.InBounds || table.Overlaps(p.Storage.AsSpan(p.ByteOffset, p.ByteLength)))
                 throw new ArgumentException("Invalid plane or overlapping descriptor workspace.");
     }
 

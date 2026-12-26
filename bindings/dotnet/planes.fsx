@@ -157,4 +157,76 @@ deep()
 Parallel.For(0,16,fun _ -> distance()) |> ignore
 stencils()
 counts()
-printfn "Geometry, distance, stencils and accumulating counts passed"
+
+let thickOwners () =
+    // Two planes from one owner followed by a partial last chunk.
+    let slab, tail = Array.create 80 231uy, Array.create 40 232uy
+    let planes = [|Plane(0UL,slab,8,9); Plane(1UL,slab,24,9); Plane(2UL,tail,16,9)|]
+    for i in 0..2 do
+        let p = planes[i]
+        p.Storage.AsSpan(p.ByteOffset,9).Fill(byte (i+1))
+    let separate = planes |> Array.map(fun p -> Plane(p.Z,p.Storage.AsSpan(p.ByteOffset,9).ToArray(),9))
+    let before = Array.copy slab, Array.copy tail
+    let convolve (ps:Plane[]) (dst:byte[]) start =
+        Native.ConvolvePlaneInto(3UL,3UL,3UL,1UL,ReadOnlySpan ps,3UL,1UL,1UL,
+                                 ReadOnlySpan [|1.f;2.f;4.f|],dst.AsSpan(start,9))
+    let median (ps:Plane[]) (dst:byte[]) =
+        Native.MedianPlaneInto(Shape3(3UL,3UL,3UL),1UL,ReadOnlySpan ps,1u,dst.AsSpan(),Array.zeroCreate<byte>(27).AsSpan())
+    let a,b = Array.zeroCreate<byte> 9,Array.zeroCreate<byte> 9
+    convolve planes a 0
+    convolve separate b 0
+    check (a=b && a=Array.create 9 17uy)
+    median planes a
+    median separate b
+    check (a=b && a[4]=2uy)
+    rejects(fun () -> convolve planes slab 25)
+    for offset,length in [(-1,9);(72,9);(Int32.MaxValue,9);(1,-1);(8,Int32.MaxValue)] do
+        let bad = Array.copy planes
+        bad[1] <- Plane(1UL,slab,offset,length)
+        rejects(fun () -> convolve bad slab 48)
+    check (before=(slab,tail))
+    convolve planes slab 48
+    check (slab[48..56]=Array.create 9 17uy && slab[47]=231uy && slab[57]=231uy)
+    // Nonzero aligned offsets for packed Z pass. Misalignment must fail.
+    let pass = Native.BinaryPlan(BinaryFilter.Dilate,1u)[2]
+    let packed = Array.create 48 231uy
+    BitConverter.GetBytes(1UL).CopyTo(packed,8)
+    BitConverter.GetBytes(4UL).CopyTo(packed,24)
+    let apply (ps:Plane[]) (result:uint64[]) =
+        pass.ApplyPackedInto(2UL,1UL,3UL,0UL,ReadOnlySpan ps,result.AsSpan())
+    let ps = [|Plane(0UL,packed,8,8);Plane(1UL,packed,24,8)|]
+    let r = [|99UL|]
+    rejects(fun () -> apply [|ps[0];Plane(1UL,packed,25,8)|] r)
+    check (r[0]=99UL)
+    apply ps r
+    let independent = [|Plane(0UL,packed[8..15],8);Plane(1UL,packed[24..31],8)|]
+    let other = [|99UL|]
+    apply independent other
+    check (r=other && r[0]=5UL)
+    let start = GC.GetAllocatedBytesForCurrentThread()
+    for _ in 1..100 do apply ps r
+    check (GC.GetAllocatedBytesForCurrentThread()=start)
+thickOwners()
+
+let xyPlans () =
+    rejects(fun () -> Native.BinaryPlanXY(BinaryFilter.Open,33u) |> ignore)
+    check (Native.BinaryPlanXY(BinaryFilter.Open,0u).Length=0)
+    check (Native.BinaryPlanXY(BinaryFilter.Open,3u).Length=12)
+    check (Native.BinaryPlanXY(BinaryFilter.Close,5u).Length=24)
+    for depth,z in [(1UL,0UL);(8UL,3UL)] do
+        let mutable mask = Array.create 9 1uy
+        let mutable words = Array.create 3 7UL
+        for pass in Native.BinaryPlanXY(BinaryFilter.Erode,1u) do
+            check (pass.InputRange(depth,z)=struct(z,1))
+            let src = Array.create 56 231uy
+            mask.CopyTo(src,3)
+            Buffer.BlockCopy(words,0,src,24,24)
+            pass.ApplyInto(depth,3UL,3UL,z,ReadOnlySpan [|Plane(z,src,3,9)|],mask.AsSpan())
+            pass.ApplyPackedInto(depth,3UL,3UL,z,ReadOnlySpan [|Plane(z,src,24,24)|],words.AsSpan())
+        check (mask=[|0uy;0uy;0uy;1uy;1uy;0uy;1uy;1uy;0uy|] && words=[|0UL;3UL;3UL|])
+    let output = Array.create 9 1uy
+    for pass in Native.BinaryPlan(BinaryFilter.Erode,1u) do
+        pass.ApplyInto(1UL,3UL,3UL,0UL,ReadOnlySpan [|Plane(0UL,Array.copy output,9)|],output.AsSpan())
+    check (output=Array.zeroCreate<byte> 9)
+xyPlans()
+printfn "Geometry, distance, stencils, counts, plane offsets and XY morphology passed"

@@ -1,6 +1,45 @@
 //! Borrowed line windows and color/component spans.
 use super::*;
-use chunkprocessing::{binary_lines, components, intensity, BinaryOp};
+use chunkprocessing::{
+    binary_lines, binary_plan_xy, components, intensity, BinaryFilter, BinaryLine, BinaryOp,
+};
+
+const XY_BASE: u8 = 128;
+
+/// # Safety
+/// Caller provides a writable 13-byte buffer for this call.
+#[no_mangle]
+pub unsafe extern "C" fn cp_v1_binary_plan_xy(radius: u32, dst: *mut u8, len: u64) -> i32 {
+    status(|| {
+        if len != 13 {
+            return Err(INVALID);
+        }
+        range(dst, 13)?;
+        let mut plan = [0u8; 13];
+        let lines = binary_plan_xy(BinaryFilter::Dilate, radius).map_err(|_| INVALID)?;
+        for (i, _) in lines.enumerate() {
+            plan[0] += 1;
+            plan[i + 1] = XY_BASE + i as u8;
+        }
+        // SAFETY: checked length and caller guarantees exclusive storage.
+        unsafe { slice::from_raw_parts_mut(dst, 13) }.copy_from_slice(&plan);
+        Ok(())
+    })
+}
+
+pub(super) fn binary_line(radius: u32, index: u32) -> Result<BinaryLine, i32> {
+    if let Some(i) = index.checked_sub(u32::from(XY_BASE)) {
+        return binary_plan_xy(BinaryFilter::Dilate, radius)
+            .map_err(|_| INVALID)?
+            .nth(i as usize)
+            .map(|(_, line)| line)
+            .ok_or(INVALID);
+    }
+    binary_lines(radius)
+        .map_err(|_| INVALID)?
+        .nth(index as usize)
+        .ok_or(INVALID)
+}
 
 /// # Safety
 /// Caller provides a writable 27-byte buffer for this call.
@@ -48,10 +87,7 @@ pub unsafe extern "C" fn cp_v1_binary_line(
             1 => BinaryOp::Erode,
             _ => return Err(INVALID),
         };
-        let line = binary_lines(radius)
-            .map_err(|_| INVALID)?
-            .nth(index as usize)
-            .ok_or(INVALID)?;
+        let line = crate::spatial::binary_line(radius, index)?;
         let need = line
             .input_range(size(depth)?, size(z)?)
             .map_err(|_| INVALID)?;

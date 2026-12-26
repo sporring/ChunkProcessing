@@ -4,6 +4,8 @@ The baseline is safe Rust compiled with the target's normal release settings. It
 
 The [portable numerical contract](../spec/numerics.md) requires fused multiply-add for every convolution tap, including physical edges. Use Float64 sums for Int32, UInt32 and Float64, Float32 for smaller integers and Float32. Use Rust `mul_add` regardless of hardware support. Measure software fallback costs on generic x86-64 builds. Any future CPU dispatch must preserve these results. For integer planes run the [native comparison](../reference/stackprocessing/integer_planes.py) separately from the hand-derived fixtures. Check UInt8 fixed rows, clipped X taps, width-one Y and Int32 inputs outside the exact Float32 integer range.
 
+See the [Rust performance audit](PERFORMANCE_AUDIT.md) for source-level opportunities, correctness checks and proposed experiments.
+
 ## Arithmetic and instruction selection
 
 The [operator measurements](../benchmarks/operators/README.md) compare

@@ -252,6 +252,18 @@ pub fn binary_plan(
     ))
 }
 
+/// Apply the existing signed line plan in XY only, as if the selected
+/// slice repeated indefinitely through Z. Keep even anchors and duplicates.
+pub fn binary_plan_xy(
+    op: BinaryFilter,
+    radius: u32,
+) -> Result<impl Iterator<Item = (BinaryOp, BinaryLine)>, MorphologyError> {
+    Ok(binary_plan(op, radius)?.filter_map(|(op, mut line)| {
+        line.direction[2] = 0;
+        (line.direction != [0; 3]).then_some((op, line))
+    }))
+}
+
 /// Pair of binary branches combined by mask difference.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BinaryContrast {

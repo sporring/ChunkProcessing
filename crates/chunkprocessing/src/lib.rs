@@ -87,8 +87,8 @@ pub use axis::{
 };
 pub use binary::{BinaryView, BinaryViewMut};
 pub use binary_morphology::{
-    binary_branches, binary_lines, binary_plan, packed_zonohedral_into, BinaryContrast,
-    BinaryFilter, BinaryLine, BinaryOp, MorphologyError,
+    binary_branches, binary_lines, binary_plan, binary_plan_xy, packed_zonohedral_into,
+    BinaryContrast, BinaryFilter, BinaryLine, BinaryOp, MorphologyError,
 };
 pub use convolution::{
     convolve_f32_plane_into, convolve_integer_plane_into, convolve_into, convolve_plane_into,

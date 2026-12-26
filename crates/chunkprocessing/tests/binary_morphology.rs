@@ -156,3 +156,71 @@ fn invalid_windows_leave_output_untouched() {
         assert_eq!(out, [99; 2]);
     }
 }
+
+#[test]
+fn xy_is_the_per_pass_projection_of_an_infinite_stack() {
+    use chunkprocessing::{binary_plan, binary_plan_xy, BinaryFilter::*};
+    assert!(binary_plan_xy(Open, 33).is_err());
+    let (h, w) = (17, 65);
+    for r in 0..=32 {
+        for filter in [Erode, Dilate, Open, Close] {
+            let mut projected = binary_plan_xy(filter, r).unwrap();
+            let count = binary_lines(r).unwrap().count();
+            for (i, (op, line)) in binary_plan(filter, r).unwrap().enumerate() {
+                let range = line.input_range(33, 16).unwrap();
+                // Pure Z is always the third pass in each nonempty group.
+                let src: Vec<u8> = (0..h * w)
+                    .map(|p| u8::from((p * 31 % 97 < 9) == (op == BinaryOp::Dilate)))
+                    .collect();
+                let mut expected = vec![0; h * w];
+                let repeated = vec![src.as_slice(); range.len()];
+                line.apply_into(
+                    op,
+                    PlaneWindow::new([33, h, w], range.start, &repeated).unwrap(),
+                    16,
+                    &mut expected,
+                )
+                .unwrap();
+                if i % count == 2 {
+                    assert_eq!(expected, src);
+                    continue;
+                }
+                let (xy_op, xy) = projected.next().unwrap();
+                assert_eq!(xy_op, op);
+                let mut words = vec![0u64; h * 2];
+                for (p, &x) in src.iter().enumerate() {
+                    words[p / w * 2 + p % w / 64] |= u64::from(x) << (p % w % 64);
+                }
+                for (depth, z) in [(1, 0), (7, 4)] {
+                    assert_eq!(xy.input_range(depth, z).unwrap(), z..z + 1);
+                    let mut out = vec![9; h * w];
+                    xy.apply_into(
+                        op,
+                        PlaneWindow::new([depth, h, w], z, &[&src]).unwrap(),
+                        z,
+                        &mut out,
+                    )
+                    .unwrap();
+                    assert_eq!(out, expected);
+                    let mut bits = vec![u64::MAX; h * 2];
+                    xy.apply_packed_into(
+                        op,
+                        PlaneWindow::new([depth, h, 2], z, &[&words]).unwrap(),
+                        w,
+                        z,
+                        &mut bits,
+                    )
+                    .unwrap();
+                    for (p, &x) in expected.iter().enumerate() {
+                        assert_eq!(
+                            (bits[p / w * 2 + p % w / 64] >> (p % w % 64)) & 1,
+                            u64::from(x)
+                        );
+                    }
+                    assert!(bits.chunks_exact(2).all(|pair| pair[1] <= 1));
+                }
+            }
+            assert!(projected.next().is_none());
+        }
+    }
+}

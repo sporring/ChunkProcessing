@@ -1,11 +1,37 @@
 # StackProcessing handover — adopt ChunkProcessing numerical and memory defaults
 
-The Rust [PlaneWindow](API.md#borrow-full-xy-planes-in-rust) records
-the first global Z of a retained interval. Existing .NET and private C
-signatures are unchanged. Keep supplying the exact clipped input range
-with one global Z per descriptor. There is no need to change pinning,
-pooling or scheduling. The [single-worker measurements](../benchmarks/PLANE_WINDOW.md)
-cover Rust kernel calls only.
+## Borrowing thick chunks and selecting XY morphology
+
+Development sources for StackProcessing `0863e418` with local edits.
+Rebuild and deploy the matching managed and native libraries together.
+Keep the existing three-argument constructor for zero offsets.
+
+* For global plane z inside a retained slab starting at firstZ, use
+  `Plane(z, storage, offset, planeBytes)`. Compute the offset with checked
+  arithmetic as the active slab start plus (z − firstZ) × planeBytes.
+  Check the interval against the active slab length, especially on the last
+  chunk. The wrapper only knows the physical array capacity. Use
+  8 × height × ceil(width/64) bytes for packed masks. For other types
+  use height × width × sample bytes. Keep offsets aligned.
+* Fill the existing descriptor span in increasing global Z, mixing owners
+  as needed. The wrapper pins each descriptor for the synchronous call
+  and passes its adjusted pointer to Rust. The caller retains the owner
+  through its last use. Disjoint output spans may use the same backing
+  array. Keep descriptor workspace clear of all active intervals.
+* For an explicitly planar filter use
+  `Native.BinaryPlanXY(BinaryFilter.Open, radius)`. Each pass returns
+  `(z, 1)` from `InputRange(depth, z)`. Use the original depth and global Z
+  with `ApplyInto` or `ApplyPackedInto`. Radius zero forwards the input.
+  Keep `Native.BinaryPlan` for XYZ, including depth-one volumes. Never
+  infer the numerical axes from how many planes the host delivered.
+
+The [XY definition](../spec/operations/binary-morphology.md#explicit-xy-projection-development-sources)
+projects the signed 3D approximation, including diagonals. It matches
+a slice repeated indefinitely through Z. Review the even-length anchors
+before mapping a DSL operation that promises a centered Euclidean disk.
+No Python API or host scheduling change is required. The [managed checks](../bindings/dotnet/planes.fsx)
+cover mixed owners, packed and byte planes, offset validation and the
+depth-one distinction. Repeat them in the consumer with real pooled slabs.
 
 The [named Rust tensor](API.md#named-symmetric-tensors-in-rust) preserves
 the existing .NET component order XX, XY, XZ, YY, YZ, ZZ. Continue

@@ -247,6 +247,33 @@ impl<T: GreySample + Into<i64> + TryFrom<i64>> Votes<T> for i64 {
     }
 }
 
+// Keep each physical row pinned until all X blocks of this output row
+// have consumed it. A probe only crosses pinned slots, so a later lookup
+// of the same key follows the same path. Both indices are below D * H.
+#[derive(Clone, Copy)]
+struct RowTag {
+    key: usize,
+    pinned_by: usize,
+}
+
+fn claim_row(tags: &mut [RowTag], start: usize, key: usize, output: usize) -> Option<usize> {
+    let mut slot = start;
+    loop {
+        let tag = &mut tags[slot];
+        if tag.key == key || tag.pinned_by != output {
+            tag.pinned_by = output;
+            return Some(slot);
+        }
+        slot += 1;
+        if slot == tags.len() {
+            slot = 0;
+        }
+        if slot == start {
+            return None;
+        }
+    }
+}
+
 impl<T: GreySample> Neighborhood<'_, T> {
     /// Number of typed scratch elements for non-flat morphology.
     pub fn structured_workspace(&self, shape: [usize; 3]) -> Result<usize> {
@@ -369,6 +396,8 @@ impl<T: GreySample> Neighborhood<'_, T> {
         };
         const BLOCK: usize = 64;
         let first = |row: usize, b: usize, len: usize| {
+            #[cfg(test)]
+            tests::FIRST_PIXELS.update(|n| n + len);
             let mut best = [A::initial(!opening); BLOCK];
             for (&offset, &height) in self.offsets.iter().zip(heights) {
                 let (zy, dx) = location(row, offset, !opening);
@@ -388,39 +417,74 @@ impl<T: GreySample> Neighborhood<'_, T> {
             }
             return Ok(());
         }
-        // Consume a vote before reusing its slot. A collision costs one
-        // recomputation, including at a wrapped seam.
+        // CPU tuning: keep the spatial mapping for reuse across output
+        // rows, but resolve conflicts before another block needs the row.
         let slots = work.len() / w;
-        let planes = self.cache_layout(shape).0;
-        let mut keys = crate::filled(slots, None)?;
+        let planes = self.cache_layout(shape).0.min(d);
+        let mut tags = crate::filled(
+            slots,
+            RowTag {
+                key: usize::MAX,
+                pinned_by: usize::MAX,
+            },
+        )?;
+        // All physical rows can exceed scratch by one. Shifted X votes
+        // often straddle the same two blocks. Keep both, even across a
+        // wrap seam where the first and last blocks may have equal parity.
+        let mut extra = [[A::initial(!opening); BLOCK]; 2];
+        let mut cached = [None; 2];
+        let mut recent = 0;
+        let mut extra_sample = |key: usize, x: usize| {
+            let k = x / BLOCK;
+            if cached[recent] != Some((key, k)) {
+                recent ^= 1;
+                if cached[recent] != Some((key, k)) {
+                    extra[recent] = first(key, k, BLOCK.min(w - k * BLOCK));
+                    cached[recent] = Some((key, k));
+                }
+            }
+            extra[recent][x % BLOCK].cache().into()
+        };
         for (i, row) in dst.chunks_exact_mut(w).enumerate() {
+            let mut overflow = None;
             for (b, chunk) in row.chunks_mut(BLOCK).enumerate() {
                 let mut best = [A::initial(opening); BLOCK];
+                let sums = &mut best[..chunk.len()];
                 for (&offset, &height) in self.offsets.iter().zip(heights) {
                     let (zy, dx) = location(i, offset, opening);
-                    let input = zy.map(|(z, y)| {
-                        let key = z * h + y;
-                        let slot = y.wrapping_mul(planes).wrapping_add(z) % slots;
-                        let block = &mut work[slot * w..(slot + 1) * w];
-                        if keys[slot] != Some(key) {
-                            for (j, part) in block.chunks_mut(BLOCK).enumerate() {
-                                let values = first(key, j, part.len());
-                                for (v, value) in part.iter_mut().zip(values) {
-                                    *v = value.cache();
-                                }
-                            }
-                            keys[slot] = Some(key);
+                    let Some((z, y)) = zy else {
+                        self.vote::<A, A::Cache>(sums, None, b * BLOCK, dx, height, opening);
+                        continue;
+                    };
+                    let key = z * h + y;
+                    let start = y.wrapping_mul(planes).wrapping_add(z) % slots;
+                    let slot = if overflow == Some(key) {
+                        None
+                    } else {
+                        claim_row(&mut tags, start, key, i)
+                    };
+                    let Some(slot) = slot else {
+                        overflow = Some(key);
+                        for (j, v) in sums.iter_mut().enumerate() {
+                            let sample = self
+                                .mode
+                                .shift(b * BLOCK + j, dx, w)
+                                .map_or_else(|| self.cval.into(), |x| extra_sample(key, x));
+                            *v = A::combine(*v, sample, height, opening);
                         }
-                        &*block
-                    });
-                    self.vote(
-                        &mut best[..chunk.len()],
-                        input,
-                        b * BLOCK,
-                        dx,
-                        height,
-                        opening,
-                    );
+                        continue;
+                    };
+                    let block = &mut work[slot * w..(slot + 1) * w];
+                    if tags[slot].key != key {
+                        for (j, part) in block.chunks_mut(BLOCK).enumerate() {
+                            let values = first(key, j, part.len());
+                            for (v, value) in part.iter_mut().zip(values) {
+                                *v = value.cache();
+                            }
+                        }
+                        tags[slot].key = key;
+                    }
+                    self.vote(sums, Some(block), b * BLOCK, dx, height, opening);
                 }
                 for (x, v) in chunk.iter_mut().enumerate() {
                     *v = best[x].finish(src[i * w + b * BLOCK + x], self.operation);
@@ -430,3 +494,7 @@ impl<T: GreySample> Neighborhood<'_, T> {
         Ok(())
     }
 }
+
+#[cfg(test)]
+#[path = "../../tests/unit/structured.rs"]
+mod tests;

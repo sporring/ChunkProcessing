@@ -40,3 +40,31 @@ The reference attributes its parameters to Gorpho/pygorpho and Jensen et al., *Z
 `Native.BinaryPlan(BinaryFilter.Open, 3u)` returns a reusable array of BinaryPass. For each pass, `pass.InputRange(depth,z)` returns (first,count) clipped to physical ends. Supply that exact span to `pass.ApplyInto(depth,height,width,z,planes,output)` using the existing Plane and Span<byte> conventions. Empty plan forwards the source. Never combine passes into a single larger halo at physical edges.
 
 The private C header defines cp_v1_binary_plan(radius,plan,len) with exactly 27 bytes (line count, then up to thirteen pairs of lower and upper Z reach, unused pairs zero). cp_v1_binary_line takes radius, zero-based line index, erosion flag (0 dilation, 1 erosion), depth, height, width, output Z, cp_plane_u8 pointer and count, output pointer and length. At most 14 independent planes. Validate radius, index, dimensions, flag, coverage, active lengths, alignment and aliasing before writing. Standard v1 status and lifetime rules apply. Host must keep canonical masks, cancel between calls and release delayed planes even on failure. For consecutive outputs a ring of min(depth,1+lower+upper) input planes per pass suffices. Allocate no image in the adapter.
+
+## Explicit XY projection (development sources)
+
+Use Rust `binary_plan_xy(filter, radius)` or .NET
+`Native.BinaryPlanXY(filter, radius)` to run a slice independently. Use
+the same pass methods and global Z as for the 3D plan. Every pass needs
+exactly that plane, even inside a deeper dataset. Only an explicit
+plan choice selects XY. The ordinary 3D plan retains zero exterior in Z
+even at depth one.
+
+Define XY by repeating the slice indefinitely through Z, then taking
+the central output. With identical planes, each intermediate remains
+constant through Z. Equivalently project each XYZ line to (dx,dy,0),
+omitting only pure Z lines. Keep duplicate directions, signed order,
+lengths, even anchors, radius limits and per-pass zero XY exterior.
+This is the projection of the existing approximation, not an exact
+Euclidean disk. At radius one the two passes are +X then −Y. An
+all-one 3 × 3 plane erodes to ones in columns 0–1 of rows 1–2,
+whereas the 3D erosion at depth one leaves no foreground. Radius
+three has six XY passes per operation, radius five has twelve.
+No extra pixel workspace, retained owner or synthesized halo.
+
+The private `cp_v1_binary_plan_xy(radius, plan, 13)` returns a count
+then up to twelve opaque byte indices for either existing line entry
+point, with unused bytes zero. Indices 128 through 139 select projected
+passes when present. Original 3D indices and signatures are unchanged.
+Validate the requested pass against its radius before mutation.
+Test all radii against a repeated-plane reference for both encodings.

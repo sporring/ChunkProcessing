@@ -68,7 +68,19 @@ The [typed span contract](operations/typed-spans.md) extends statistics, project
 
 For fixed, axis and median calls see the [full plane overloads and workspace query](numerics.md#interfaces-and-resource-bounds). Short forms remain available. For UInt8 and UInt16 median use the [optional typed workspace query](operations/median.md#preferred-integer-workspace) to opt into blocked or hierarchical histograms with a larger active span. The existing queries still return the minimum.
 
-The [managed wrapper](../bindings/dotnet/Native.cs) exposes synchronous static methods on `ChunkProcessing.Native`. Check `IsAvailable` before calling and deploy the matching native build. Each `Plane(ulong Z, byte[] Storage, int ByteLength)` describes one active rental. Dimensions and plane coordinates are in ZYX order. The method determines the sample type.
+The [managed wrapper](../bindings/dotnet/Native.cs) exposes synchronous static methods on `ChunkProcessing.Native`. Check `IsAvailable` before calling and deploy the matching native build. In development sources, `Plane(ulong Z, byte[] Storage, int ByteOffset, int ByteLength)`
+names an active byte interval. The existing three-argument constructor
+starts at zero. Keep global Z independent of the owner and offset.
+Require nonnegative offset and length, length at most storage size minus
+offset, and correct element alignment and length. Pin for the call and
+advance the data pointer before passing the original native descriptor.
+Disjoint planes may share an owner. Include only active intervals in
+alias checks, including writable distance planes and external descriptor
+tables. Reject malformed or overlapping writable ranges before writing
+results, and release all pins on failure. The caller must enforce rental
+limits within physical capacity. For example, `Plane(7UL, slab, 128, 64)`
+borrows bytes 128 through 191. No copying or per-plane allocation.
+Dimensions and plane coordinates are in ZYX order. The method determines the sample type.
 
 ```csharp
 void ThresholdInto(ReadOnlySpan<ushort> input, ushort level, Span<byte> output)
@@ -81,6 +93,7 @@ void ConvolvePlaneInto(ulong depth, ulong height, ulong width, ulong z,
     ReadOnlySpan<Plane> planes, ulong kz, ulong ky, ulong kx,
     ReadOnlySpan<float> weights, Span<ushort> output)
 BinaryPass[] BinaryPlan(BinaryFilter filter, uint radius)
+BinaryPass[] BinaryPlanXY(BinaryFilter filter, uint radius)
 void MapRgbInto(ReadOnlySpan<byte> packed, ReadOnlySpan<byte> table, Span<byte> output)
 void SplitRgbInto(ReadOnlySpan<byte> packed, Span<byte> r, Span<byte> g, Span<byte> b)
 void JoinRgbInto(ReadOnlySpan<byte> r, ReadOnlySpan<byte> g, ReadOnlySpan<byte> b, Span<byte> packed)

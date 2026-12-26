@@ -87,6 +87,28 @@ typed elements for a row cache. Plan and cache metadata use O(votes)
 storage. Compare exact integers and the floating budgets
 above. Keep Boolean morphology flat.
 
+For each output row of a non-flat opening, closing or top-hat, build
+each required physical intermediate row at most once when the rows fit.
+Resolve boundary aliases before identifying a row. Reuse it across X
+blocks and votes with different X shifts. When every physical row is
+needed and the cache holds one fewer, evaluate the remaining row in
+bounded blocks without evicting rows already in use. Retain two adjacent
+64-sample blocks so that consecutive X shifts crossing a block edge can
+share their first-pass work. For a 2 × 1024 image with a full 3 × 31
+support and wrap edges, require at most four first-pass pixels per output
+pixel across the opening, including all partial-row recomputation.
+Preserve vote order, per-pass conversion and the same workspace bound
+for both typed and
+[widened](wide-morphology.md) arithmetic.
+
+Regression case — shape (2, 7, W), nearest edges, offsets (0, −1, 0)
+and (0, 1, 0), heights 1 and 3. Count first-pass pixels independently
+of timing. At widths 64, 65, 257, 1024 and 4096 at most 28 × W pixels
+may be evaluated across the 14 output rows. Check both passes against
+direct extrema, including the final partial block. Also check a two-plane
+volume with a full 3 × 3 × 3 support and reflect edges. At most six
+physical intermediate rows per output row are needed, independent of W.
+
 The current qim3d adapter keeps UInt32 structured morphology and
 potentially overflowing votes on its existing SciPy path. This is a
 dispatch decision pending adoption of the widened profile. In SciPy 1.18.1

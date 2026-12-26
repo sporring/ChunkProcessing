@@ -1,7 +1,6 @@
 //! Binary rows, with all word lengths measured in native UInt64 elements.
 use super::*;
 use chunkprocessing::{
-    binary_lines,
     intensity::{Logic, Relation},
     BinaryOp, BinaryView as Mask, BinaryViewMut as Out,
 };
@@ -225,10 +224,7 @@ pub unsafe extern "C" fn cp_v1_binary_line_packed(
             1 => BinaryOp::Erode,
             _ => return Err(INVALID),
         };
-        let line = binary_lines(radius)
-            .map_err(|_| INVALID)?
-            .nth(index as usize)
-            .ok_or(INVALID)?;
+        let line = crate::spatial::binary_line(radius, index)?;
         let (depth, h, w, z) = (size(depth)?, size(height)?, size(width)?, size(z)?);
         let need = line.input_range(depth, z).map_err(|_| INVALID)?;
         let n = size(len)?;

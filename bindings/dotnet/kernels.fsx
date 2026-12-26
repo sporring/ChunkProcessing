@@ -117,6 +117,8 @@ let exercise () =
     let bad = Array.copy planes
     bad[64] <- Plane(64UL,ws,1)
     rejects(fun () -> run bad ws)
+    bad[64] <- Plane(64UL,ws,count-1,1)
+    rejects(fun () -> run bad ws)
     check (Array.forall ((=) 44uy) ws)
     bad[64] <- Plane(64UL,planes[64].Storage,88)
     rejects(fun () -> run bad ws)
@@ -125,6 +127,10 @@ let exercise () =
     rejects(fun () -> Native.MedianPlaneInto(shape,32UL,ReadOnlySpan planes,32u,ws.AsSpan(0,1),scratch.AsSpan(),ws.AsSpan()))
     rejects(fun () -> Native.MedianPlaneInto(shape,32UL,ReadOnlySpan planes,32u,dst.AsSpan(1,1),ws.AsSpan(0,n),ws.AsSpan()))
     check (dst=[|77uy;77uy;77uy|] && scratch=Array.create 66 99uy)
+    // A disjoint active range in the same backing array is legal.
+    bad[64] <- Plane(64UL,ws,count,1)
+    run bad ws
+    check (dst[1]=88uy && ws[count]=44uy)
     let all () =
         run planes ws
         check (dst[1]=128uy)

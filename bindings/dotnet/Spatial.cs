@@ -62,6 +62,9 @@ public static unsafe partial class Native
     private static extern int cp_v1_binary_plan(uint radius, byte* plan, ulong len);
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_binary_plan_xy(uint radius, byte* plan, ulong len);
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     private static extern int cp_v1_binary_line(uint radius, uint index, byte erode,
         ulong depth, ulong height, ulong width, ulong z, PlaneDescriptor* src,
         ulong count, byte* dst, ulong len);
@@ -80,19 +83,29 @@ public static unsafe partial class Native
 
     /// <summary>Plan directional binary passes in execution order. Keep the intermediate planes in caller storage.</summary>
     public static BinaryPass[] BinaryPlan(BinaryFilter filter, uint radius)
+        => MakeBinaryPlan(filter, radius, false);
+
+    /// <summary>Project the signed 3D plan into XY. Each byte or packed pass
+    /// reads only the selected plane and uses zero exterior in X and Y.</summary>
+    public static BinaryPass[] BinaryPlanXY(BinaryFilter filter, uint radius)
+        => MakeBinaryPlan(filter, radius, true);
+
+    private static BinaryPass[] MakeBinaryPlan(BinaryFilter filter, uint radius, bool xy)
     {
         if (!IsAvailable) throw new PlatformNotSupportedException();
         if (!Enum.IsDefined(filter)) throw new ArgumentOutOfRangeException(nameof(filter));
         byte* plan = stackalloc byte[27];
-        Check(cp_v1_binary_plan(radius, plan, 27));
+        Check(xy ? cp_v1_binary_plan_xy(radius, plan, 13) : cp_v1_binary_plan(radius, plan, 27));
         int n = plan[0];
         bool firstErodes = filter is BinaryFilter.Erode or BinaryFilter.Open;
         var passes = new BinaryPass[filter is BinaryFilter.Open or BinaryFilter.Close ? 2*n : n];
         for (int i = 0; i < passes.Length; i++)
         {
             int line = i % n;
-            passes[i] = new BinaryPass(radius, (uint)line, (i < n) == firstErodes,
-                plan[1 + 2*line], plan[2 + 2*line]);
+            bool erode = (i < n) == firstErodes;
+            passes[i] = xy
+                ? new BinaryPass(radius, plan[1 + line], erode, 0, 0)
+                : new BinaryPass(radius, (uint)line, erode, plan[1 + 2*line], plan[2 + 2*line]);
         }
         return passes;
     }

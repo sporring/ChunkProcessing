@@ -346,11 +346,22 @@ fn main() -> Result<(), ImageError> {
 
 For .NET use `Native.MaximumPlaneInto(depth, height, width, z, planes, dst)`.
 Each `Plane(Z, Storage, ByteLength)` names a global Z and the active prefix
-of a byte array. Keep the rentals alive. The wrapper pins each array for
+of a byte array. In development builds, use
+`Plane(Z, Storage, ByteOffset, ByteLength)` for a plane inside a larger
+rental. Several planes can share storage. Offsets and active lengths
+count bytes and must respect sample alignment. Keep the rentals alive.
+The wrapper pins each array for
 the call. For general kernels use `AxisInputRange`, `MedianRequirementsFor`,
 `PlaneWorkspaceBytes` and `DistanceScratchFor` where applicable.
 [Window contracts](../spec/windows.md) cover uneven slabs, multidimensional
 grids and missing coverage. Python exposes whole-array operations only.
+
+For slice-wise binary morphology in development builds, choose
+`Native.BinaryPlanXY(BinaryFilter.Erode, 1u)` or Rust
+`binary_plan_xy(BinaryFilter::Erode, 1)`. The projected signed lines read
+only the selected plane and use zero exterior in X and Y. The existing
+XYZ plan also uses zero exterior in Z, even for a single plane.
+See the [XY example](../spec/operations/binary-morphology.md#explicit-xy-projection-development-sources).
 
 ## Filters and morphology
 
@@ -363,7 +374,7 @@ and memory contracts.
 | [Radius-one extrema](../spec/windows.md) | `maximum_into`, `minimum_into` with axis flags | `maximum_into`, `minimum_into` on ZYX, also `maximum_u16_into`, `minimum_u16_into` | `MaximumInto`, `MinimumInto`, UInt16 `MaximumPlaneInto` |
 | [Odd median](#median-filter) on nonsingleton axes | `filters::median_into`, `median_with_boundary_into`, `median_output_into`, `median_plane_into` | `median_into` | `MedianInto`, `MedianPlaneInto` |
 | [Footprint ranks and grayscale morphology](../spec/operations/array-filters.md) | `array_filters::Neighborhood`, `Rectangle` | `median_plan`, `grey_plan` | — |
-| [Binary line passes](../spec/operations/binary-morphology.md) | `binary_plan`, `binary_branches` | — | `BinaryPlan`, `BinaryPass.ApplyInto` |
+| [Binary line passes](../spec/operations/binary-morphology.md) | `binary_plan`, `binary_plan_xy`, `binary_branches` | — | `BinaryPlan`, `BinaryPlanXY`, `BinaryPass.ApplyInto`, `BinaryPass.ApplyPackedInto` |
 | [Zero-exterior correlation](../spec/numerics.md) with weights in stored order | `convolve_into` with typed precision, `correlate_wide_into` for Float64 accumulation | `correlate_into`, `correlate_f32_into` | `CorrelateInto` |
 | [Fixed and axis plane calls](../spec/operations/axis-pass.md) | `convolve_plane_into`, `convolve_axis_plane_into`, `convolve_xy_plane_into` | — | `ConvolvePlaneInto`, `ConvolveAxisPlaneInto` |
 | [Separable Gaussian](../spec/operations/gaussian-3d.md) | `Gaussian::new` then `apply_into`, `GaussianPass` for one axis | `gaussian_into`, alias `gaussian_zyx_into` | `GaussianZyxInto` or `PlanGaussianAxis` and axis calls |

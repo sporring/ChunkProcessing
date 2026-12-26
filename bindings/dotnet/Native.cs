@@ -3,11 +3,22 @@ using System.Runtime.InteropServices;
 
 namespace ChunkProcessing;
 
-/// <summary>A borrowed XY plane at global index Z. Only the first ByteLength bytes of Storage belong to the plane.</summary>
+/// <summary>A borrowed XY plane at global index Z. The three-argument constructor starts at byte zero.</summary>
 /// <param name="Z">Zero-based global plane coordinate.</param>
 /// <param name="Storage">Caller-owned storage, retained until the last consumer finishes.</param>
-/// <param name="ByteLength">Active prefix in bytes, excluding unused pool capacity.</param>
-public readonly record struct Plane(ulong Z, byte[] Storage, int ByteLength);
+/// <param name="ByteLength">Active length in bytes, excluding unused pool capacity.</param>
+public readonly record struct Plane(ulong Z, byte[] Storage, int ByteLength)
+{
+    /// <summary>First active byte in the owner, independent of global Z.</summary>
+    public int ByteOffset { get; init; }
+
+    /// <summary>Borrow ByteLength bytes starting at ByteOffset within a retained owner.</summary>
+    public Plane(ulong Z, byte[] Storage, int ByteOffset, int ByteLength)
+        : this(Z, Storage, ByteLength) => this.ByteOffset = ByteOffset;
+
+    internal bool InBounds => Storage is not null && (uint)ByteOffset <= Storage.Length &&
+        (uint)ByteLength <= Storage.Length - ByteOffset;
+}
 
 /// <summary>Synchronous numerical kernels. Keep active inputs alive and writable spans disjoint until the call returns.</summary>
 public static unsafe partial class Native
@@ -118,13 +129,12 @@ public static unsafe partial class Native
         for (int i = 0; i < planes.Length; ++i)
         {
             ref readonly Plane p = ref planes[i];
-            if (p.Storage is null || (uint)p.ByteLength > p.Storage.Length ||
-                p.ByteLength % elementSize != 0)
-                throw new ArgumentException("Invalid active byte length.");
+            if (!p.InBounds || p.ByteOffset % elementSize != 0 || p.ByteLength % elementSize != 0)
+                throw new ArgumentException("Invalid active byte range or alignment.");
             pins[i] = GCHandle.Alloc(p.Storage, GCHandleType.Pinned);
             ++pinned;
             table[i] = new PlaneDescriptor {
-                Data = pins[i].AddrOfPinnedObject(),
+                Data = pins[i].AddrOfPinnedObject() + p.ByteOffset,
                 Length = (ulong)(p.ByteLength / elementSize), Z = p.Z
             };
         }
@@ -199,7 +209,7 @@ public static unsafe partial class Native
     }
 
     // One descriptor and handle per real plane. Stack use never scales
-    // beyond InlinePlanes. Only the active prefix of a rental is borrowed.
+    // beyond InlinePlanes. Only the active interval of a rental is borrowed.
     /// <summary>Get caller workspace bytes for a plane descriptor table beyond the small-window stack limit.</summary>
     public static int PlaneWorkspaceBytes(int planeCount)
     {
