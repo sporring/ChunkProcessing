@@ -1,8 +1,38 @@
 """Driver checks. No timing or host-specific expectations."""
 
 import unittest
+from unittest.mock import patch
 
-from probe import summarize, supports_fma_control
+from probe import ROOT, sharing_instructions, stored_path, summarize, supports_fma_control
+
+
+class StorageTests(unittest.TestCase):
+    def test_only_suggest_sharing_clean_branch_runs(self):
+        info = dict(os="Linux", revision="123456789abc", branch="work/feature", dirty=False)
+        path = stored_path("epyc7643", info, "first")
+        with patch("builtins.print") as log:
+            sharing_instructions(path, info)
+            log.assert_any_call("git push origin HEAD")
+            log.assert_any_call("git add -- benchmarks/results/cpu/linux-epyc7643-1234567/first")
+        for change in (dict(branch=None), dict(dirty=True), dict(dirty=None)):
+            with patch("builtins.print") as log:
+                sharing_instructions(path, {**info, **change})
+                self.assertFalse(any(c.args[0].startswith("git ") for c in log.call_args_list))
+
+    def test_revision_and_timestamp_identify_each_run(self):
+        info = dict(os="Linux", revision="123456789abc", branch="work/feature")
+        base = ROOT / "benchmarks/results/cpu/linux-epyc7643-1234567"
+        self.assertEqual(stored_path("epyc7643", info, "first"), base / "first")
+        info["branch"] = None
+        self.assertEqual(stored_path("epyc7643", info, "second"), base / "second")
+
+    def test_reject_invalid_labels_and_missing_revision(self):
+        info = dict(os="Windows", revision="abcdef123456")
+        for label in ("", "..", "a/b", "a\\b", "two words", "a$1"):
+            with self.assertRaises(ValueError):
+                stored_path(label, info, "run")
+        with self.assertRaises(ValueError):
+            stored_path("m1", dict(os="Darwin", revision=None), "run")
 
 
 def trial(profile, launch, ns=20):

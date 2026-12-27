@@ -48,6 +48,29 @@
 //! ```
 #![forbid(unsafe_code)]
 
+// CPU tuning: keep the original expression on other targets. On x86-64
+// the closure must inline into its target context, including the hot loop.
+// Eligibility is a compile-time type property, never a scan of the data.
+macro_rules! cpu_kernel {
+    ($dispatch:ident, $eligible:expr, $body:expr) => {{
+        #[cfg(all(target_arch = "x86_64", feature = "cpu-dispatch"))]
+        {
+            if $eligible {
+                chunkprocessing_cpu::$dispatch(
+                    #[inline(always)]
+                    || $body,
+                )
+            } else {
+                $body
+            }
+        }
+        #[cfg(not(all(target_arch = "x86_64", feature = "cpu-dispatch")))]
+        {
+            $body
+        }
+    }};
+}
+
 pub mod array_filters;
 mod axis;
 mod binary;

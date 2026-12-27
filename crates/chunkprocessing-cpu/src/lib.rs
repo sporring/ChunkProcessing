@@ -19,3 +19,33 @@ pub fn with_fma(kernel: impl FnOnce()) {
         kernel()
     }
 }
+
+// CPU tuning: keep every target feature paired with its runtime check.
+// A build already targeting these instructions needs only the ordinary loop.
+macro_rules! dispatch {
+    ($name:ident, $($feature:tt),+) => {
+        #[doc = concat!("Run an inlined kernel with ", $(stringify!($feature), " ",)+ "when available.")]
+        #[inline]
+        pub fn $name<R>(kernel: impl FnOnce() -> R) -> R {
+            $(#[target_feature(enable = $feature)])+
+            unsafe fn specialized<R>(kernel: impl FnOnce() -> R) -> R {
+                kernel()
+            }
+
+            if cfg!(all($(target_feature = $feature),+)) {
+                return kernel();
+            }
+            if $(is_x86_feature_detected!($feature))&&+ {
+                // SAFETY: all features on specialized are checked above,
+                // including AVX register support for the vector paths.
+                unsafe { specialized(kernel) }
+            } else {
+                kernel()
+            }
+        }
+    };
+}
+
+dispatch!(with_avx2_fma, "avx", "avx2", "fma");
+dispatch!(with_avx2, "avx", "avx2");
+dispatch!(with_popcnt, "popcnt");

@@ -116,3 +116,23 @@ void Native.MedianPlaneInto(Shape3 shape, ulong z, ReadOnlySpan<Plane> src, uint
 All positive odd extents that fit the actual buffers and checked index arithmetic are eligible. The [axis query](operations/axis-pass.md) also gives the fixed support with Axis.Z and tapCount = kz. Pass only real planes in ascending Z over [max(0,z−r), min(D,z+r+1)), with r = kz/2 for fixed or half the Z tap count for a Z pass. X and Y always take one plane. Use [MedianRequirementsFor](operations/median.md) for median support and typed selection scratch. Dense median also accepts feasible UInt32 radii. Shape-aware queries ignore singleton axes even if the conservative cube would overflow. Require positive extents and exact active lengths.
 
 On 64-bit .NET request PlaneWorkspaceBytes(planes.Length). Up to 64 actual inputs use the stack. For larger windows supply at least 32 bytes per actual plane aligned to 8, exclusive of inputs, weights, output and typed scratch. The adapter clears the active table on return including partial pin failures. Reserve independent workspace per worker. For example, 65 Z planes require 2080 bytes, a 65-tap X pass requires none. The native side borrows the validated table directly. Keep the bounded 128 Float32 or 64 Float64 partial sums for integer and axis convolution, and the [minimum or preferred median scratch](operations/median.md#preferred-integer-workspace). No image conversion, heap allocation, copied halo or worker pool. Reject incomplete windows, aliases, invalid dimensions, insufficient capacity or overflow before pixel writes. Managed spans and byte rentals must fit their respective Int32 lengths. Unused rental capacity outside the active span remains untouched. Host lifetime and budgeting follow the [binding contract](bindings.md).
+
+## Short integer stretch and byte reductions on x86-64
+
+Keep the public interfaces, validation, storage and fallbacks of
+[typed spans](operations/typed-spans.md) and [binary images](operations/binary-images.md).
+Select instructions once per call, independently for these three operations.
+Check each required feature before entering specialized code. Preserve the
+ordinary LLVM path when dispatch is disabled. Other architectures keep
+their existing code, including AArch64 dot products.
+
+| Operation | Eligible work | Required result |
+|---|---|---|
+| `intensity::stretch_into` | AVX2 and FMA for the existing clamped integer fast path with Float32 working precision | Exact rounded, saturated output. For [0,4000] → [255,7], the rounded Float32 scale gives 23 at 3750. Splitting the multiply and add incorrectly gives 22. Preserve endpoint checks, constant ranges and the Float64 paths. |
+| `Statistics::of` | AVX2 for UInt8 and Int8 | Identical records including the centered moment. Preserve 2¹⁵ integer partials, 2²⁰ outer blocks and ordered floating merges. |
+| `BinaryView::count` | AVX2 for byte truth and POPCNT for packed words with independent feature checks | Each nonzero byte counts once. Count all active bits of validated words, including short final rows. Accumulate in UInt64. |
+
+Test misaligned starts, vector boundaries, zero-length typed spans, signed
+extremes, partial blocks, reversed ranges, scratch-free execution and guard
+regions. Check full masks and separate the cost of counting already validated
+views from creating masks and validating padding in the CPU probe.

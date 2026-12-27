@@ -4,6 +4,13 @@ from evidence import join, power_ok, required, select
 
 
 class Study(unittest.TestCase):
+    def test_managed_measurement_settings(self):
+        from run import FILES, managed_settings
+
+        self.assertIn("bindings/dotnet/ChunkProcessing.Memory.csv", FILES)
+        self.assertEqual(managed_settings(False), {"DOTNET_TieredCompilation": "0"})
+        self.assertEqual(managed_settings(True), {"DOTNET_TieredCompilation": "1"})
+
     def test_schedule(self):
         self.assertEqual(
             select(["numpy,matlab", "rust"]),

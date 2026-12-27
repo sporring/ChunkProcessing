@@ -359,7 +359,11 @@ where
                 let store =
                     |x: $real| D::$store((x - lo).mul_add(scale, start).max(lower).min(upper));
                 if store(hi).into() == D::$store(end).into() {
-                    return map_into(src, dst, |sample| store(sample.into() as $real));
+                    return cpu_kernel!(
+                        with_avx2_fma,
+                        S::EXACT_IN_F32 && D::EXACT_IN_F32,
+                        map_into(src, dst, |sample| store(sample.into() as $real))
+                    );
                 }
             }
             map_into(src, dst, |sample| {

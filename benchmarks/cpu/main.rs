@@ -131,6 +131,11 @@ fn linear(h: usize, w: usize, samples: usize, bandwidth_only: bool) {
         },
     );
     assert_eq!(bytes, expected);
+    // Isolate reductions on already validated masks from creation and padding checks.
+    let mask = BinaryView::bytes(&bytes, w).unwrap();
+    measure("byte_count", shape, 0, samples, &[count], |d| {
+        d[0] = black_box(mask).count()
+    });
     drop(bytes);
     let mut words = vec![0u64; h * w.div_ceil(64)];
     measure(
@@ -159,6 +164,10 @@ fn linear(h: usize, w: usize, samples: usize, bandwidth_only: bool) {
                 .fold(0u64, |b, (i, &v)| b | (u64::from(v) << i))
         );
     }
+    let mask = BinaryView::packed(&words, w).unwrap();
+    measure("packed_count", shape, 0, samples, &[count], |d| {
+        d[0] = black_box(mask).count()
+    });
     let clipped: Vec<_> = x.iter().map(|&v| v.min(255) as u8).collect();
     measure("saturate_u16_u8", shape, 0, samples, &clipped, |d| {
         intensity::saturating_cast_into(black_box(&x), d).unwrap()

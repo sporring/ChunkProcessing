@@ -1,6 +1,8 @@
 # CPU portability and specialization
 
 The baseline is safe Rust compiled with the target's normal release settings. It already benefits from compiler vectorization. Measurements cover Apple M1 on macOS arm64 with Rust 1.100.1 and [AMD Ryzen 7 4800HS on Windows 11](../benchmarks/results/cpu/windows-4800hs-20aa80f/README.md) with Rust 1.101.0. The Windows results motivated instruction selection for short Float32 X passes.
+The [AMD EPYC 7643 Linux probe](../benchmarks/results/cpu/linux-epyc7643-20e3c88/summary.csv)
+with Rust 1.101.0 motivated separate checks for stretch and byte reductions.
 
 The [portable numerical contract](../spec/numerics.md) requires fused multiply-add for every convolution tap, including physical edges. Use Float64 sums for Int32, UInt32 and Float64, Float32 for smaller integers and Float32. Use Rust `mul_add` regardless of hardware support. Measure software fallback costs on generic x86-64 builds. CPU dispatch must preserve these results. For integer planes run the [native comparison](../reference/stackprocessing/integer_planes.py) separately from the hand-derived fixtures. Check UInt8 fixed rows, clipped X taps, width-one Y and Int32 inputs outside the exact Float32 integer range.
 
@@ -38,6 +40,27 @@ closure must inline into its target context. A jump to the baseline loop
 can pass every numerical check yet lose the intended acceleration. See
 [paired M1 and cross-target checks](../benchmarks/results/cpu/m1-axis-dispatch/README.md).
 
+## Integer stretch and binary reductions
+
+The generic x86-64 build uses the same cached detection mechanism for
+four more loops. The checks are independent of short X convolution.
+
+| Loop | Features | Limits |
+|---|---|---|
+| Integer stretch | AVX, AVX2, FMA | Only the clamped Float32 path for 8- and 16-bit integers after the endpoint check |
+| UInt8 and Int8 statistics | AVX, AVX2 | Preserve partial sums, block boundaries and merge order |
+| Count nonzero bytes | AVX, AVX2 | Each nonzero sample contributes one |
+| Count packed bits | POPCNT | Operate on validated UInt64 words |
+
+The [CPU helper](../crates/chunkprocessing-cpu/src/lib.rs) checks features
+once per span. Builds which already target the requested features use the
+loop directly. LLVM lowers the same expression for the fallback, including
+software fused arithmetic where needed. Keep the closure inlined and
+inspect the specialized symbol when changing compilers. AArch64 keeps
+its existing direct loops and dot-product specialization. See the
+[numerical criteria](../spec/numerics.md#short-integer-stretch-and-byte-reductions-on-x86-64)
+and [M1 controls and x86 checks](../benchmarks/results/cpu/m1-byte-dispatch/README.md).
+
 ## Arithmetic and instruction selection
 
 The [operator measurements](../benchmarks/operators/README.md) compare
@@ -57,11 +80,9 @@ dispatch, public CPU flags, dependencies or unsafe code.
 | Vector math | [Projection and cross product](../crates/chunkprocessing/src/components.rs) reuse 4,096-sample blocks on AArch64. Other targets and short spans use the direct rows. Preserve Float32 product rounding and XYZ order. For example, 4097² rounds to 16785408 in Float32. Subtracting that rounded value gives zero, while a fused operation gives one. See the [cancellation test](../crates/chunkprocessing/tests/cpu_operators.rs). Keep exact square root and division for normalized vectors. |
 | Absolute differences | [Registration](../crates/chunkprocessing/src/registration.rs) uses Euclidean point distances. A sum of absolute byte differences would change the metric. Revisit `abs_diff` with a widened sum if an image block matching operation needs that metric. |
 
-The default x86-64 targets still call `fmaf` in the stretch probe. An
-AVX2 and FMA build emitted vector instructions. A single portable package
-cannot assume those extensions on every x86-64 host. Keep baseline builds
-and benchmark an explicitly targeted build on Intel and AMD before deciding
-whether to offer variants. Do not set `target-cpu=native` on package builders.
+Do not set `target-cpu=native` on package builders. Retain the generic
+target and check the shipping build against the portable and native
+controls on each host.
 
 ## Where to look
 

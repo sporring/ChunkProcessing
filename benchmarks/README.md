@@ -78,6 +78,28 @@ The [median comparison](MEDIAN.md) includes a Rust-only dense and slab benchmark
 
 [Non-flat morphology row cache](WIDE_MORPHOLOGY.md#row-cache-comparison) compares sparse and dense supports on deep and shallow volumes.
 
+## Managed timing policy
+
+For steady-state measurements use Release and disable tiered compilation
+before process startup. [Directory.Build.props](Directory.Build.props)
+sets this default for benchmark executables built here. F# Interactive,
+generated projects and binaries supplied by another checkout can use
+`DOTNET_TieredCompilation=0` in the launching environment. For a separate
+production-style comparison set it to `1` on .NET 10. Record the setting
+with each run. Keep earlier data under its original settings.
+
+Keep the first visit and warm-ups separate. Exercise each measured method,
+type and native entry point before summarizing warm calls. First-use JIT,
+pinning setup, native loading and faults can remain in cold measurements.
+For end-to-end startup studies include those costs explicitly. Keep
+ReadyToRun at the runtime default. Turning off tiering still permits JIT
+compilation. Native AOT would require a separately published executable
+and a distinct measurement series. The library imposes no runtime policy
+on applications.
+
+See the [.NET runtime compilation settings](https://learn.microsoft.com/en-us/dotnet/core/runtime-config/compilation)
+and [Native AOT deployment](https://learn.microsoft.com/en-us/dotnet/core/deploying/native-aot/).
+
 ## TIFF and Zarr
 
 The [storage results](STORAGE.md) compare full-block reads, writes and streaming copies with the [optional storage harness](storage/README.md). Its isolated Cargo workspace includes format libraries. The [archived Zarr.NET error report](https://github.com/sporring/ChunkProcessing/blob/75ed471/docs/ZARRNET_BLOSC_REPORT.md) describes the Blosc cases excluded from those measurements.
@@ -145,7 +167,7 @@ python -B benchmarks/run.py "$out" --ramp > "$out/ramp.csv"
 python -B benchmarks/summarize.py "$out/all.csv" "$out/ramp.csv"
 ```
 
-To select backends, append e.g. `--backends stack rust`. The `--ramp` switch runs only threshold on the StackProcessing ramp. To repeat the JIT sensitivity check, set `DOTNET_TieredCompilation=0` for a StackProcessing run with and without `--ramp`. Keep that experiment separate from default settings.
+To select backends, append e.g. `--backends stack rust`. The `--ramp` switch runs only threshold on the StackProcessing ramp. To repeat the JIT sensitivity check, compare `DOTNET_TieredCompilation=0` and `1` for StackProcessing runs with and without `--ramp`. Keep the two series separate.
 
 ## Convolution and raw I/O
 

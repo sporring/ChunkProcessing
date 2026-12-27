@@ -39,48 +39,50 @@ macro_rules! small_integers {
     ($partial:ty, $limit:expr, $($t:ty),*) => {$(
         impl StatisticsSample for $t {
             fn summarize(samples: &[Self]) -> Statistics {
-                // CPU tuning: signed byte dot products on AArch64. Translate
-                // u8 to [-128,127] in registers, keeping the original extrema.
-                const SHIFT: bool = cfg!(all(target_arch = "aarch64", target_feature = "dotprod"))
-                    && <$t>::MIN == 0 && <$t>::BITS == 8;
-                let mut all = Statistics::default();
-                // CPU tuning: independent integer reductions permit vectorization.
-                // At most 2^20 samples of magnitude <= 65535, so even sum_sq
-                // fits in i64. Form n*sum_sq - sum^2 exactly once per block.
-                for block in samples.chunks(1 << 20) {
-                    let (mut lo, mut hi) = (Self::MAX, Self::MIN);
-                    let (mut sum, mut sq) = (0i64, 0i64);
-                    for part in block.chunks($limit) {
-                        let (mut s, mut q): ($partial, $partial) = (0, 0);
-                        for &x in part {
-                            lo = lo.min(x);
-                            hi = hi.max(x);
-                            let v = if SHIFT {
-                                // Flipping the sign bit implements x - 128 exactly.
-                                <$partial>::from((x as u8 ^ 128) as i8)
-                            } else {
-                                <$partial>::from(x)
-                            };
-                            s += v;
-                            q += v * v;
+                cpu_kernel!(with_avx2, <$t>::BITS == 8, {
+                    // CPU tuning: signed byte dot products on AArch64. Translate
+                    // u8 to [-128,127] in registers, keeping the original extrema.
+                    const SHIFT: bool = cfg!(all(target_arch = "aarch64", target_feature = "dotprod"))
+                        && <$t>::MIN == 0 && <$t>::BITS == 8;
+                    let mut all = Statistics::default();
+                    // CPU tuning: independent integer reductions permit vectorization.
+                    // At most 2^20 samples of magnitude <= 65535, so even sum_sq
+                    // fits in i64. Form n*sum_sq - sum^2 exactly once per block.
+                    for block in samples.chunks(1 << 20) {
+                        let (mut lo, mut hi) = (Self::MAX, Self::MIN);
+                        let (mut sum, mut sq) = (0i64, 0i64);
+                        for part in block.chunks($limit) {
+                            let (mut s, mut q): ($partial, $partial) = (0, 0);
+                            for &x in part {
+                                lo = lo.min(x);
+                                hi = hi.max(x);
+                                let v = if SHIFT {
+                                    // Flipping the sign bit implements x - 128 exactly.
+                                    <$partial>::from((x as u8 ^ 128) as i8)
+                                } else {
+                                    <$partial>::from(x)
+                                };
+                                s += v;
+                                q += v * v;
+                            }
+                            sum += i64::from(s);
+                            sq += i64::from(q);
                         }
-                        sum += i64::from(s);
-                        sq += i64::from(q);
+                        let n = block.len() as i128;
+                        let centered = n * i128::from(sq) - i128::from(sum).pow(2);
+                        // Centered moments are invariant under a constant shift.
+                        if SHIFT {
+                            sum += 128 * block.len() as i64;
+                        }
+                        all.merge(Statistics {
+                            count: block.len() as u64,
+                            min: lo.into(), max: hi.into(), sum: sum as f64,
+                            mean: sum as f64 / n as f64,
+                            centered: centered as f64 / n as f64,
+                        }).expect("disjoint blocks cannot exceed the input length");
                     }
-                    let n = block.len() as i128;
-                    let centered = n * i128::from(sq) - i128::from(sum).pow(2);
-                    // Centered moments are invariant under a constant shift.
-                    if SHIFT {
-                        sum += 128 * block.len() as i64;
-                    }
-                    all.merge(Statistics {
-                        count: block.len() as u64,
-                        min: lo.into(), max: hi.into(), sum: sum as f64,
-                        mean: sum as f64 / n as f64,
-                        centered: centered as f64 / n as f64,
-                    }).expect("disjoint blocks cannot exceed the input length");
-                }
-                all
+                    all
+                })
             }
         }
     )*};

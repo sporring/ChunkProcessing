@@ -12,7 +12,7 @@ for rev in v0.1.0 HEAD; do
     ref="$rev"
     if [[ $rev == HEAD ]]; then ref="${CANDIDATE:-HEAD}"; fi
     git rev-parse "$ref" > "$dest/revision"
-    git archive "$ref" Cargo.toml Cargo.lock crates/chunkprocessing crates/chunkprocessing-ffi bindings/dotnet | tar xf - -C "$dest"
+    git archive "$ref" Cargo.toml Cargo.lock crates bindings/dotnet | tar xf - -C "$dest"
     (
         cd "$dest"
         cargo build --locked --release -p chunkprocessing-ffi

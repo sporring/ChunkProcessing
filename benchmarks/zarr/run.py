@@ -111,6 +111,7 @@ def run(work):
         shutil.copyfile(src, out / filename)
     env = dict(
         os.environ,
+        DOTNET_TieredCompilation=os.environ.get("DOTNET_TieredCompilation", "0"),
         ZARR_BENCH_DLL=str(out / "ZarrPathBench.dll"),
         CARGO_TARGET_DIR=str(work / "native"),
     )

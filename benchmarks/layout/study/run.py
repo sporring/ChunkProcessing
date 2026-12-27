@@ -40,6 +40,7 @@ FILES = [
     "bindings/python/_native.py",
     "bindings/dotnet/*.cs",
     "bindings/dotnet/*.csproj",
+    "bindings/dotnet/ChunkProcessing.Memory.csv",
     "benchmarks/Cargo.*",
     "benchmarks/main.rs",
     "benchmarks/convolution.rs",
@@ -146,6 +147,12 @@ def power(out, stage):
     power_ok(source, mode)
 
 
+def managed_settings(tiered):
+    # F# Interactive and the temporary FFT project launch outside MSBuild
+    # defaults for the benchmark executables. Set this before starting either.
+    return {"DOTNET_TieredCompilation": "1" if tiered else "0"}
+
+
 def environment(args, out, tools):
     if sys.platform != "darwin" or platform.machine() != "arm64":
         raise RuntimeError("Run on Apple M1 using native arm64 Python")
@@ -208,6 +215,10 @@ def environment(args, out, tools):
     cmds = ["sw_vers", "rustc -Vv", "rustc --print cfg", "cargo -V", "cc --version"]
     if "dotnet" in tools:
         cmds += ["dotnet --info"]
+        versions["dotnet_runtime"] = {
+            k: os.environ.get(k, "runtime default")
+            for k in ("DOTNET_TieredCompilation", "DOTNET_ReadyToRun")
+        }
     if "itk" in tools:
         cmds += ["cmake --version"]
     versions.update({c: output(*c.split()) for c in cmds})
@@ -438,6 +449,9 @@ def main():
     parser.add_argument(
         "--version", default="0.1.1", help="Expected package version with --packages"
     )
+    parser.add_argument(
+        "--tiered", action="store_true", help="enable tiered compilation for a separate .NET comparison"
+    )
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--smoke", action="store_true")
     mode.add_argument("--replay", action="store_true")
@@ -485,6 +499,9 @@ def main():
         DOTNET_NOLOGO="1",
         DOTNET_CLI_TELEMETRY_OPTOUT="1",
     )
+    if "dotnet" in tools:
+        os.environ.pop("COMPlus_TieredCompilation", None)
+        os.environ.update(managed_settings(args.tiered))
     if args.smoke:
         os.environ["CP_SMOKE"] = "1"
     os.environ.setdefault("ITK_DIR", "/opt/homebrew/opt/itk/lib/cmake/ITK-5.4")

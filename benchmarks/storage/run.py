@@ -32,6 +32,7 @@ def execute(root, case, count, backend):
         env["CP_BUFFERED"] = backend
     if backend == "libtiff":
         env["CP_LIBTIFF"] = str(Path(env["CP_LIBTIFF"]).resolve(strict=True))
+    env.setdefault("DOTNET_TieredCompilation", "0")
     args = command(backend) + [str(root), case.fmt, case.codec,
                                *map(str, (*case.shape, *case.block, count))]
     with tempfile.TemporaryFile() as output:

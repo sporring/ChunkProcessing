@@ -9,6 +9,7 @@ import json
 import os
 from pathlib import Path
 import platform
+import re
 import shutil
 from statistics import median
 import subprocess
@@ -91,7 +92,7 @@ def facts(*args):
 def host():
     status = facts(
         "git", "status", "--porcelain", "--",
-        "crates", "Cargo.toml", "Cargo.lock", "benchmarks",
+        "crates", "Cargo.toml", "Cargo.lock", "benchmarks", ":(exclude)benchmarks/results",
     )
     info = dict(
         os=platform.system(),
@@ -102,6 +103,7 @@ def host():
         cargo=command("cargo", "--version"),
         python=platform.python_version(),
         revision=facts("git", "rev-parse", "HEAD"),
+        branch=facts("git", "symbolic-ref", "--short", "-q", "HEAD"),
         dirty=bool(status) if status is not None else None,
     )
     if sys.platform == "darwin":
@@ -210,9 +212,39 @@ def now():
     return dt.datetime.now(dt.timezone.utc)
 
 
+def stored_path(label, info, stamp):
+    if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9-]*", label):
+        raise ValueError("Use a short CPU label with letters, digits and hyphens")
+    if not info["revision"]:
+        raise ValueError("--store requires a Git checkout with a commit. Use --out elsewhere.")
+    system = "macos" if info["os"] == "Darwin" else info["os"].lower()
+    name = f"{system}-{label.lower()}-{info['revision'][:7]}"
+    return ROOT / "benchmarks/results/cpu" / name / stamp
+
+
+def sharing_instructions(out, info):
+    path = out.relative_to(ROOT).as_posix()
+    print(f"Verified files in {path}")
+    if not info["branch"]:
+        print("No checked-out branch. Saved results locally.")
+    elif info["dirty"] is not False:
+        print("Source changes or unknown Git status. Repeat on a clean checkout before sharing.")
+    else:
+        print("Optional commands from the repository root after reviewing host.json:")
+        print("git status --short --branch")
+        print(f"git add -- {path}")
+        print(f"git diff --cached --stat -- {path}")
+        print(f'git commit --only -m "Record CPU probe for {out.parent.name}" -- {path}')
+        print("git push origin HEAD")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--out", type=Path, help="new results directory")
+    destination = parser.add_mutually_exclusive_group()
+    destination.add_argument("--out", type=Path, help="new results directory")
+    destination.add_argument(
+        "--store", metavar="CPU", help="save a timestamped probe in benchmarks/results/cpu"
+    )
     parser.add_argument("--quick", action="store_true", help="smoke test only")
     parser.add_argument(
         "--portable-only", action="store_true", help="skip local CPU tuning"
@@ -234,12 +266,18 @@ def main():
         if not shutil.which(tool):
             parser.error(f"Install the stable Rust toolchain and put {tool} on PATH")
     start = now()
-    out = args.out or TARGET / "results" / start.strftime("%Y%m%dT%H%M%S%fZ")
+    stamp = start.strftime("%Y%m%dT%H%M%S%fZ")
+    info = host()
+    out = args.out or TARGET / "results" / stamp
+    if args.store is not None:
+        try:
+            out = stored_path(args.store, info, stamp)
+        except ValueError as error:
+            parser.error(str(error))
     if out.exists():
         parser.error(f"Choose a new directory to preserve existing results in {out}")
     out.mkdir(parents=True, exist_ok=False)
     print(f"Results in {out.resolve()}", flush=True)
-    info = host()
     if not info.get("model"):
         print(
             "CPU name unavailable. Include the model when sharing results.",
@@ -314,6 +352,8 @@ def main():
             f"{row['case']:24} {row['depth']}x{row['height']}x{row['width']}  "
             f"{row['portable_mpix_s']:.1f}{speed}"
         )
+    if args.store:
+        sharing_instructions(out, info)
 
 
 if __name__ == "__main__":

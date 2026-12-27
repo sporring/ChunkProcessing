@@ -102,6 +102,8 @@ def command(backend, args, build):
 def run(cmd, log):
     env = dict(os.environ, OMP_NUM_THREADS="1", OPENBLAS_NUM_THREADS="1",
                MKL_NUM_THREADS="1", ITK_GLOBAL_DEFAULT_NUMBER_OF_THREADS="1")
+    if cmd[0] == "dotnet":
+        env.setdefault("DOTNET_TieredCompilation", "0")
     with log.open("w") as stream:
         start = time.perf_counter()
         with subprocess.Popen(cmd, cwd=ROOT, env=env, stdout=stream, stderr=subprocess.STDOUT) as proc:

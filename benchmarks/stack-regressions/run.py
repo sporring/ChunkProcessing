@@ -11,7 +11,7 @@ dest.mkdir()
 env = dict(os.environ, DOTNET_CLI_TELEMETRY_OPTOUT="1")
 if "--tiered" in sys.argv:
     sys.argv.remove("--tiered")
-    env.pop("DOTNET_TieredCompilation", None)
+    env["DOTNET_TieredCompilation"] = "1"
 else:
     env["DOTNET_TieredCompilation"] = "0"
 log = (dest / "host.txt").open("w")

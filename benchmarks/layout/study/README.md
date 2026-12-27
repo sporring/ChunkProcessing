@@ -6,6 +6,13 @@ results carry their own revision and source fingerprint.
 
     sh benchmarks/layout/study/m1.sh --tool rust
 
+New .NET measurements run with `DOTNET_TieredCompilation=0` for both
+F# Interactive and FFT. The selected setting is recorded in `host.json`.
+Keep cold visits separate from warm timings. Add `--tiered` for a separate
+comparison with tiering enabled. Earlier study results retain their original
+runtime settings. Compare like configurations before attributing changes
+to a kernel. See the [managed timing policy](../../README.md#managed-timing-policy).
+
 The wrapper keeps the Mac awake. Connect power, disable Low Power Mode
 and leave the machine otherwise idle. It uses the project-local
 `target/manuscript-tools/{rust,venv}` if present, falling back to PATH.

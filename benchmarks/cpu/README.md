@@ -30,7 +30,8 @@ natively, especially on Apple Silicon.
 - `--fma-control` adds two local builds holding AVX2 enabled, with FMA
   explicitly disabled and enabled respectively. The portable executable
   must detect AVX, AVX2 and FMA before building and running them. This is
-  a diagnostic for capable x86-64 machines. The shipping path needs no AVX2.
+  a diagnostic for capable x86-64 machines. The shipping build checks
+  optional instructions per kernel. This pair does not isolate POPCNT.
 - `--sweep` adds five-tap X passes at widths near 128, 256, 512 and 1024
   with about 32K pixels. It also varies height from 2 to 4096 at width
   1024, with UInt16 copy and threshold controls. Input plus output for
@@ -38,8 +39,8 @@ natively, especially on Apple Silicon.
   the same buffers. Width changes both stride and tail. The quick sweep
   adds just one shape.
 
-For the next Windows comparison run
-`./benchmarks/cpu/windows.ps1 --sweep --fma-control` on the Ryzen 7 4800HS.
+For the Ryzen 7 4800HS run `./benchmarks/cpu/windows.ps1 --sweep --fma-control`.
+For the EPYC 7643 run `bash benchmarks/cpu/linux.sh --sweep --fma-control`.
 On a machine with unknown capabilities start with the ordinary command.
 
 If PowerShell prevents script execution, use
@@ -47,6 +48,35 @@ If PowerShell prevents script execution, use
 Run `python3 -B benchmarks/cpu/test_probe.py` to test the analysis alone.
 The first build may need Cargo registry access. No NumPy, .NET or
 installed ChunkProcessing package is required.
+
+## Saving results on the checked-out branch
+
+Run `git status --short --branch` first. Use a clean checkout for measurements
+you intend to share. Add `--store` followed by a short CPU label to save
+the three result files under `benchmarks/results/cpu/`.
+
+| Host | Command from the repository root |
+|---|---|
+| Apple M1 | `bash benchmarks/cpu/macos.sh --sweep --store m1` |
+| Linux EPYC 7643 | `bash benchmarks/cpu/linux.sh --sweep --fma-control --store epyc7643` |
+| Windows Ryzen 7 4800HS | `./benchmarks/cpu/windows.ps1 --sweep --fma-control --store 4800hs` |
+
+Use letters, digits and hyphens in the label. Each run creates
+`<os>-<label>-<short-revision>/<UTC timestamp>/`. The branch, full
+revision and working tree status for the measured sources are recorded
+in `host.json`. Prior results under `benchmarks/results/` do not make
+the measured sources dirty. The revision identifies the code even after a
+subsequent results commit. Use `--out` instead for a custom destination.
+
+After verification on a clean branch the probe prints optional Git commands
+to stage and commit just this run. Review `host.json` for identifying
+details and check that `dirty` is false. Inspect the staged changes before
+committing. The commands use
+`git push origin HEAD` to push the currently checked-out branch to the
+same branch on origin. Check the branch and any other outgoing commits
+before pushing. A detached HEAD has no current branch. In that case the
+probe still saves the data and omits the Git commands. The probe itself
+never stages, commits or pushes files.
 
 ## Protocol
 
@@ -74,12 +104,16 @@ plane, a 2048 × 4096 plane for the bandwidth cases, five 256 × 512
 planes for maximum, three- and five-tap X passes and a 128² median plane.
 The original `axis_fma_f32` still means five taps. `axis3_fma_f32` uses
 the middle three coefficients. Both use a scalar fused oracle including
-clipped edges. There are 32 default cases and 96 with the full sweep.
+clipped edges. There are 38 default cases and 102 with the full sweep.
 The output shape in the CSV counts samples processed per call. Both 5³
 medians read five independent planes and produce one. The inputs use
 the same random integer intensities, exactly representable in Float32.
 The zero-padded full-sort reference checks both paths. Packed and byte
 threshold plus count include the reusable mask in scratch bytes.
+The six additional cases since the [EPYC study](../results/cpu/linux-epyc7643-20e3c88/summary.csv)
+measure `byte_count` and `packed_count` at three sizes on previously
+validated views. They exclude thresholding, packing and padding checks.
+Compare them separately from the combined operations.
 The allocation counter covers allocation requests through Rust's global
 allocator on the calling thread.
 
@@ -93,8 +127,9 @@ arrays, instruction counters and binding overhead are outside this probe.
 
 ## Evidence
 
-See the [paired M1 baseline and dispatch checks](../results/cpu/m1-axis-dispatch/README.md)
-for the current driver. Host metadata includes executable hashes, compiler
+See the paired M1 checks for [short X passes](../results/cpu/m1-axis-dispatch/README.md)
+and [stretch and byte reductions](../results/cpu/m1-byte-dispatch/README.md).
+Host metadata includes executable hashes, compiler
 flags and Cargo feature overrides.
 
 ### Earlier two-profile runs
@@ -109,8 +144,9 @@ a host-tuned M1 build.
 On [Windows 11 with a Ryzen 7 4800HS](../results/cpu/windows-4800hs-20aa80f/README.md),
 the native build ran the 256 × 512 Float32 X convolution 41.15× faster.
 The linked measurements include an FMA comparison with AVX2 held constant,
-a working-set sweep and a fixed-image strip test. Linux still needs an
-on-machine run.
+a working-set sweep and a fixed-image strip test. The [Linux EPYC 7643
+results](../results/cpu/linux-epyc7643-20e3c88/summary.csv) cover the
+earlier 96-case sweep.
 
 ## How to read the first results
 

@@ -255,3 +255,98 @@ fn signed_line_offsets_preserve_each_longer_pass_at_physical_edges() {
         }
     }
 }
+
+#[test]
+fn narrow_stretch_keeps_fused_rounding_and_active_ranges() {
+    use chunkprocessing::intensity::stretch_into;
+    let input = [0, 1, 3750u16, 3999, 4000, 4001, u16::MAX, 3750];
+    let expected = [255, 255, 23, 7, 7, 7, 7, 23];
+    let src: [u16; 260] = std::array::from_fn(|i| input[i % 8]);
+    for n in [0, 1, 7, 8, 15, 16, 17, 31, 32, 33, 257] {
+        let mut dst = [99u8; 260];
+        stretch_into(&src[1..1 + n], [0., 4000.], [255., 7.], &mut dst[1..1 + n]).unwrap();
+        for (i, &v) in dst.iter().enumerate() {
+            assert_eq!(
+                v,
+                if (1..=n).contains(&i) {
+                    expected[i % 8]
+                } else {
+                    99
+                }
+            );
+        }
+    }
+    let mut dst = [0i16; 257];
+    let src: [i16; 257] = std::array::from_fn(|i| [i16::MIN, -3, -1, 1, 3, i16::MAX][i % 6]);
+    stretch_into(&src, [-4., 4.], [-2., 2.], &mut dst).unwrap();
+    for (i, &v) in dst.iter().enumerate() {
+        assert_eq!(v, [-2, -2, 0, 0, 2, 2][i % 6]);
+    }
+}
+
+#[test]
+fn count_noncanonical_bytes_and_partial_words_without_padding_votes() {
+    use chunkprocessing::BinaryView;
+    for w in [
+        1usize, 7, 8, 15, 16, 31, 32, 33, 63, 64, 65, 127, 128, 129, 257, 4097,
+    ] {
+        let n = 5 * w;
+        let mut bytes = vec![255u8; n + 2];
+        let pitch = w.div_ceil(64);
+        let mut packed = vec![0u64; 5 * pitch + 2];
+        packed[0] = u64::MAX;
+        packed[1 + 5 * pitch] = u64::MAX;
+        let mut expected = 0;
+        for i in 0..n {
+            bytes[i + 1] = [0, 1, 2, 0, 128, 255, 0][i % 7];
+            if bytes[i + 1] != 0 {
+                packed[1 + i / w * pitch + i % w / 64] |= 1 << (i % w % 64);
+                expected += 1;
+            }
+        }
+        let a = BinaryView::bytes(&bytes[1..=n], w).unwrap();
+        let b = BinaryView::packed(&packed[1..=5 * pitch], w).unwrap();
+        assert_eq!((a.count(), b.count()), (expected, expected));
+        if w % 64 != 0 {
+            packed[pitch] |= 1 << (w % 64);
+            assert!(BinaryView::packed(&packed[1..=5 * pitch], w).is_err());
+        }
+    }
+}
+
+#[test]
+fn mixed_byte_statistics_preserve_outer_merge_order() {
+    let n = (1 << 20) + 133;
+    let buf: Vec<_> = (0..=n).map(|i| ((i * 13 + i / 17) % 256) as u8).collect();
+    let data = &buf[1..];
+    let signed: Vec<i8> = data.iter().map(|&x| x as i8).collect();
+    fn verify<T: chunkprocessing::reductions::StatisticsSample + Into<i64>>(src: &[T]) {
+        let mut expected = Statistics::default();
+        for block in src.chunks(1 << 20) {
+            let n = block.len() as i128;
+            let (mut sum, mut sq) = (0i128, 0i128);
+            for &x in block {
+                let v = i128::from(x.into());
+                sum += v;
+                sq += v * v;
+            }
+            let stats = Statistics::of(block);
+            assert_eq!(stats.sum, sum as f64);
+            assert_eq!(stats.mean, sum as f64 / n as f64);
+            assert_eq!(
+                stats.variance(),
+                (n * sq - sum * sum) as f64 / n as f64 / (n - 1) as f64
+            );
+            expected.merge(stats).unwrap();
+        }
+        let got = Statistics::of(src);
+        assert_eq!(
+            (got.count, got.min, got.max, got.sum),
+            (expected.count, expected.min, expected.max, expected.sum)
+        );
+        assert_eq!(got.mean.to_bits(), expected.mean.to_bits());
+        assert_eq!(got.variance().to_bits(), expected.variance().to_bits());
+    }
+    verify(data);
+    verify(&signed);
+}

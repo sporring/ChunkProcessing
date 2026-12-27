@@ -6,6 +6,7 @@ bench=$(cd "$(dirname "$0")" && pwd)
 : "${ITK_BIN:?Set ITK_BIN to the directory containing itk_masks}"
 export DYLD_LIBRARY_PATH="$MANAGED${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}"
 export LD_LIBRARY_PATH="$MANAGED${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+export DOTNET_TieredCompilation="${DOTNET_TieredCompilation:-0}"
 python3 -B "$bench/masks.py"
 for run in 1 2 3; do
     case "$run" in

@@ -1,0 +1,7 @@
+<Project>
+  <!-- Benchmark executables only. Keep the .NET runtime's first-use JIT,
+       with a single optimization tier unless a comparison requests tiers. -->
+  <PropertyGroup>
+    <TieredCompilation Condition="'$(TieredCompilation)' == ''">false</TieredCompilation>
+  </PropertyGroup>
+</Project>

@@ -102,6 +102,7 @@ cargo build --manifest-path "$ROOT/Cargo.toml" --locked --release \
     -p chunkprocessing-ffi --target-dir "$PWD/build/rust"
 dotnet build "$ROOT/bindings/dotnet/ChunkProcessing.csproj" -c Release \
     --artifacts-path "$PWD/build" -p:UseSharedCompilation=false --disable-build-servers
+export DOTNET_TieredCompilation=0
 managed="$PWD/build/bin/ChunkProcessing/release"
 cp build/rust/release/libchunkprocessing_ffi.dylib "$managed/"
 export PYTHONPATH="$ROOT/bindings/python"

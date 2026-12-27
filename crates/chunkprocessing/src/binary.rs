@@ -102,8 +102,14 @@ impl<'a> BinaryView<'a> {
     /// Number of true pixels. No physical voxel scaling.
     pub fn count(self) -> u64 {
         match self.data {
-            Input::Bytes(v) => v.iter().map(|&x| u64::from(x != 0)).sum(),
-            Input::Words(v) => v.iter().map(|x| u64::from(x.count_ones())).sum(),
+            Input::Bytes(v) => {
+                cpu_kernel!(with_avx2, true, v.iter().map(|&x| u64::from(x != 0)).sum())
+            }
+            Input::Words(v) => cpu_kernel!(
+                with_popcnt,
+                true,
+                v.iter().map(|x| u64::from(x.count_ones())).sum()
+            ),
         }
     }
     /// Convert or copy to matching logical rows. Byte output is canonical.

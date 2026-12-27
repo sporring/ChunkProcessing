@@ -8,7 +8,8 @@ import sys
 
 def run(dll, mode, n):
     with subprocess.Popen(
-        ["dotnet", dll, mode, str(n)], stdout=subprocess.PIPE, text=True
+        ["dotnet", dll, mode, str(n)], stdout=subprocess.PIPE, text=True,
+        env=dict(os.environ, DOTNET_TieredCompilation=os.getenv("DOTNET_TieredCompilation", "0")),
     ) as process:
         lines = list(process.stdout)
         _, status, usage = os.wait4(process.pid, 0)
