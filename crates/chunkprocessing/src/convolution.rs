@@ -1,5 +1,5 @@
 //! StackProcessing's fixed-kernel convention, with zero exterior.
-use crate::{Boundary, ImageError, PlaneWindow, Scalar, View, ViewMut, Window};
+use crate::{Axis, Boundary, ImageError, PlaneWindow, Scalar, View, ViewMut, Window};
 
 /// Supported pixel types for fixed and axis convolution.
 ///
@@ -127,6 +127,25 @@ pub fn convolve_into<T: ConvolutionSample>(
     T::window(src, kernel, dst)
 }
 
+/// Apply one odd-length kernel in sampling order with zero exterior.
+pub fn convolve_axis_into<T: ConvolutionSample>(
+    src: Window<T, 3>,
+    axis: Axis,
+    taps: &[T::Weight],
+    dst: ViewMut<T, 3>,
+) -> Result<(), ImageError> {
+    if taps.len().is_multiple_of(2) {
+        return Err(ImageError::Kernel);
+    }
+    let mut dims = [1; 3];
+    dims[match axis {
+        Axis::X => 2,
+        Axis::Y => 1,
+        Axis::Z => 0,
+    }] = taps.len() as u64;
+    convolve_into(src, View::new(taps, dims)?, dst)
+}
+
 fn float_window(
     src: Window<f32, 3>,
     kernel: View<f32, 3>,
@@ -149,9 +168,8 @@ fn float_window(
     // Larger supports and partial rows use the unrestricted span loop below.
     const INLINE_PLANES: usize = 11;
     if k[0] <= INLINE_PLANES as u64 && output.shape().extents()[1..] == shape[1..] {
-        let plane = |z| src.view_at([z, 0, 0]).plane(z, shape);
         if let (Some(taps), Some(out)) = (kernel.dense_data(), dst.dense_data_mut()) {
-            if (need.start[0]..need.end[0]).all(|z| plane(z).is_some()) {
+            if let Some(plane) = src.full_planes(need) {
                 let [_, h, w] = shape.map(|n| n as usize);
                 let r = radius[0];
                 let mut table = [&[][..]; INLINE_PLANES];
@@ -161,7 +179,7 @@ fn float_window(
                     let end = (z + 1).saturating_add(r).min(shape[0]);
                     let planes = &mut table[..(end - first) as usize];
                     for (p, i) in planes.iter_mut().zip(first..end) {
-                        *p = plane(i).unwrap()
+                        *p = plane(i)
                     }
                     accumulate_plane(
                         h,

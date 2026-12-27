@@ -1,5 +1,7 @@
 # Operation specifications
 
+[Whole volumes](operations/volume.md) and [paired binding calls](bindings.md#whole-volumes-and-z-windows) cover the direct and windowed forms.
+
 [Local numerical packages](packages.md) define how the Python and .NET adapters locate the matching native library.
 
 [Local HDF5 datasets](operations/hdf5.md) support logical region reads and staged writes.

@@ -278,6 +278,10 @@ def source_archive(dest, storage):
         "distribution/test/*.csproj",
         "spec/**/*.md",
         "docs/API.md",
+        "docs/MIGRATION.md",
+        "docs/STACKPROCESSING_HANDOVER.md",
+        "docs/TYPE_AUDIT.md",
+        "CHANGELOG.md",
         "docs/PACKAGING.md",
     ]
     if storage:

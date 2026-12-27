@@ -1,3 +1,5 @@
+#[path = "../../../../tests/support/allocations.rs"]
+pub(crate) mod allocations;
 mod extrema;
 mod keypoints;
 mod planes;

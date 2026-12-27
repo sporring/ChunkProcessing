@@ -173,7 +173,11 @@ fn planned_operations_do_not_allocate_in_the_kernel() {
     let plan = box_filter([1; 3]).unwrap();
     let before = count();
     for _ in 0..3 {
-        for (op, line) in Ball::zonohedral(5).unwrap().passes(BinaryFilter::Close) {
+        for (op, line) in Ball::new(5)
+            .unwrap()
+            .approximate()
+            .passes(BinaryFilter::Close)
+        {
             let planes = [&mask[..8]; 3];
             let src = PlaneWindow::new([3, 2, 4], 0, &planes).unwrap();
             line.apply(src, op, 1, &mut image[..8]).unwrap();
@@ -832,4 +836,91 @@ fn named_footprint_calls_borrow_storage() {
     .unwrap();
     assert_eq!(count(), before);
     assert_eq!(output, [5; 28]);
+}
+
+#[test]
+fn reusable_windows_cover_pitched_planes_and_mixed_owners() {
+    use filters::median_into;
+    let shape = Shape::new([9, 3, 5]).unwrap();
+    // Global planes 2..7, padding between planes, then between rows.
+    let data: [f32; 100] = std::array::from_fn(|i| (i * 43 % 101) as f32);
+    let whole = View::strided(&data, [5, 3, 5], [20, 5, 1])
+        .unwrap()
+        .at([2, 0, 0])
+        .unwrap();
+    let one = [whole];
+    let first = View::strided(&data, [3, 3, 5], [20, 5, 1])
+        .unwrap()
+        .at([2, 0, 0])
+        .unwrap();
+    let mut padded = [f32::NAN; 40];
+    for z in 0..2 {
+        for y in 0..3 {
+            let at = z * 20 + y * 6;
+            let i = (z + 3) * 20 + y * 5;
+            padded[at..at + 5].copy_from_slice(&data[i..i + 5]);
+        }
+    }
+    let split = [
+        first,
+        View::strided(&padded, [2, 3, 5], [20, 6, 1])
+            .unwrap()
+            .at([5, 0, 0])
+            .unwrap(),
+    ];
+    let taps = View::new(&[1., 2., 3.], [3, 1, 1]).unwrap();
+    let mut scratch = [0f32; 27];
+    let mut out = [99.; 46];
+    let before = count();
+    for window in [
+        Window::dense(shape, whole).unwrap(),
+        Window::slabs(shape, 0, &one).unwrap(),
+        Window::slabs(shape, 0, &split).unwrap(),
+    ] {
+        for median in [false, true] {
+            for group in [3, 1] {
+                out.fill(99.);
+                for (i, dst) in out[..45].chunks_exact_mut(group * 15).enumerate() {
+                    let target = ViewMut::new(dst, [group as u64, 3, 5])
+                        .unwrap()
+                        .at([(3 + i * group) as u64, 0, 0])
+                        .unwrap();
+                    if median {
+                        median_into(window, 1, target, &mut scratch).unwrap();
+                    } else {
+                        convolve_into(window, taps, target).unwrap();
+                    }
+                }
+                for (i, &v) in out[..45].iter().enumerate() {
+                    let z = i / 15;
+                    let k = z * 20 + i % 15;
+                    if median {
+                        let mut votes = [0.; 27];
+                        let mut n = 0;
+                        for plane in z..=z + 2 {
+                            for y in (i / 5 % 3).saturating_sub(1)..=(i / 5 % 3 + 1).min(2) {
+                                for x in (i % 5).saturating_sub(1)..=(i % 5 + 1).min(4) {
+                                    votes[n] = data[plane * 20 + y * 5 + x];
+                                    n += 1;
+                                }
+                            }
+                        }
+                        votes.sort_unstable_by(f32::total_cmp);
+                        assert_eq!(v, votes[13]);
+                    } else {
+                        assert_eq!(v, data[k] + 2. * data[k + 20] + 3. * data[k + 40]);
+                    }
+                }
+                assert_eq!(out[45], 99.);
+            }
+        }
+        let original = out;
+        let dst = ViewMut::new(&mut out[..15], [1, 3, 5])
+            .unwrap()
+            .at([6, 0, 0])
+            .unwrap();
+        assert_eq!(convolve_into(window, taps, dst), Err(ImageError::Coverage));
+        assert_eq!(out, original);
+    }
+    assert_eq!(count(), before);
 }

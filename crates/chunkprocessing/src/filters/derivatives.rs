@@ -1,5 +1,7 @@
 //! Radius-one derivatives of already smoothed Float32 planes.
-use crate::{region::Result, ImageError, PlaneBoundary, PlaneWindow, SymmetricMatrix3};
+use crate::{
+    region::Result, ImageError, PlaneBoundary, PlaneWindow, SymmetricMatrix3, ViewMut, Window,
+};
 
 macro_rules! operation {
     ($name:ident,$n:literal,$help:literal) => {
@@ -105,7 +107,7 @@ fn compute<const N: usize>(
     src: PlaneWindow<'_, f32, impl AsRef<[f32]>>,
     z: usize,
     boundary: PlaneBoundary,
-    mut dst: [&mut [f32]; N],
+    dst: [&mut [f32]; N],
 ) -> Result<()> {
     let [d, h, w] = src.dims();
     if z >= d || dst.iter().any(|a| a.len() != h * w) {
@@ -118,6 +120,69 @@ fn compute<const N: usize>(
     for (slot, input) in planes[usize::from(z == 0)..].iter_mut().zip(inputs) {
         *slot = input.as_ref();
     }
+    stencil(planes, h, w, boundary, dst);
+    Ok(())
+}
+
+/// Write first differences in XYZ order for a full-XY interval.
+pub fn gradient_into(
+    src: Window<f32, 3>,
+    boundary: PlaneBoundary,
+    dst: [ViewMut<f32, 3>; 3],
+) -> Result<()> {
+    interval(src, boundary, dst)
+}
+/// Write six independent Hessian components for a full-XY interval.
+pub fn hessian_into(
+    src: Window<f32, 3>,
+    boundary: PlaneBoundary,
+    dst: SymmetricMatrix3<ViewMut<f32, 3>>,
+) -> Result<()> {
+    interval(src, boundary, dst.into_upper_triangle())
+}
+/// Write the trace of the Hessian for a full-XY interval.
+pub fn laplacian_into(
+    src: Window<f32, 3>,
+    boundary: PlaneBoundary,
+    dst: ViewMut<f32, 3>,
+) -> Result<()> {
+    interval(src, boundary, [dst])
+}
+
+fn interval<const N: usize>(
+    src: Window<f32, 3>,
+    boundary: PlaneBoundary,
+    mut dst: [ViewMut<f32, 3>; N],
+) -> Result<()> {
+    let out = dst[0].region();
+    let [depth, h, w] = src.shape().extents();
+    if out.shape().extents()[1..] != [h, w] || dst.iter().any(|v| v.region() != out) {
+        return Err(ImageError::Layout);
+    }
+    let support = src.require(out, [1, 0, 0])?;
+    let plane = src.full_planes(support).ok_or(ImageError::Layout)?;
+    let mut fields = dst.each_mut().map(|v| v.packed_mut(out));
+    if fields.iter().any(Option::is_none) {
+        return Err(ImageError::Layout);
+    }
+    let area = h as usize * w as usize;
+    for (i, z) in (out.origin()[0]..out.end()[0]).enumerate() {
+        let planes = [z.wrapping_sub(1), z, z + 1].map(|p| if p < depth { plane(p) } else { &[] });
+        let targets = fields
+            .each_mut()
+            .map(|v| &mut v.as_deref_mut().unwrap()[i * area..(i + 1) * area]);
+        stencil(planes, h as usize, w as usize, boundary, targets);
+    }
+    Ok(())
+}
+
+fn stencil<const N: usize>(
+    planes: [&[f32]; 3],
+    h: usize,
+    w: usize,
+    boundary: PlaneBoundary,
+    mut dst: [&mut [f32]; N],
+) {
     for y in 0..h {
         let start = y * w;
         let edge = |x: usize, dst: &mut [&mut [f32]; N]| {
@@ -146,7 +211,7 @@ fn compute<const N: usize>(
                 start + x,
             )
         };
-        if inputs.len() != 3 || y == 0 || y + 1 == h || w <= 2 {
+        if planes[0].is_empty() || planes[2].is_empty() || y == 0 || y + 1 == h || w <= 2 {
             for x in 0..w {
                 edge(x, &mut dst)
             }
@@ -192,7 +257,6 @@ fn compute<const N: usize>(
         }
         edge(w - 1, &mut dst);
     }
-    Ok(())
 }
 
 fn pairs(out: &mut [f32], a: &[f32], b: &[f32]) {

@@ -1,11 +1,11 @@
 # ChunkProcessing API guide
 
-This guide follows the development tree. See the [type migration notes](TYPE_AUDIT.md) for source changes since 0.1.0. See the [0.1.0 release scope](RELEASE.md) and [tested configurations](BASELINE.md) for source and package status.
+This guide follows the development tree. See [migration from 0.1.0](MIGRATION.md) for changes across all three interfaces. See the [0.1.0 release scope](RELEASE.md) and [tested configurations](BASELINE.md) for source and package status.
 
 For [readers and writers](#readers-and-writers) see [TIFF and BigTIFF](#tiff-and-bigtiff), [local Zarr v3](#local-zarr-v3) and [HDF5](#hdf5-regions).
 
 Start with the [same maximum filter in three languages](#maximum-in-three-languages)
-or jump to [filters](#filters-and-morphology), [geometry](#geometry-and-objects),
+or jump to [volumes and Z windows](#whole-volumes-and-z-windows), [filters](#filters-and-morphology), [geometry](#geometry-and-objects),
 [measurements](#measurements-and-features), [eigensystems](#batched-symmetric-matrices),
 [Fourier transforms](#fourier-transforms), [equalization](#prepared-histogram-equalization)
 or [pointwise operations](#intensity-masks-and-components).
@@ -182,7 +182,7 @@ The dense methods share the rectangle calling convention.
 ```rust
 use chunkprocessing::{Ball, View, ViewMut, array_filters::Operation};
 
-let ball = Ball::exact(1).unwrap(); // or Ball::zonohedral(1).unwrap()
+let ball = Ball::new(1).unwrap();
 let mut pixels = [0u16; 27];
 pixels[13] = 1;
 let src = View::new(&pixels, [3; 3])?;
@@ -192,9 +192,11 @@ ball.dilate(src, &mut work, ViewMut::new(&mut out, [3; 3])?)?;
 assert_eq!(out.iter().sum::<u16>(), 7);
 ```
 
-At radius one the exact ball covers seven voxels. The zonohedral
-approximation covers eight with a half-grid anchor. Both support radii
-0–32 and zero exterior. Use `ball.xy()` for independent slices.
+At radius one the exact ball covers seven voxels. Select the faster
+directional algorithm with `let approx = ball.approximate();`. The
+zonohedral approximation covers eight with a half-grid anchor. Use
+`approx.workspace_len(...)` and `approx.passes(...)` for that algorithm.
+Both support radii 0–32 and zero exterior. Use `ball.xy()` for independent slices.
 A single exact dilation or erosion uses no scratch. A resident multi-pass
 operation needs one caller-owned work volume. For packed storage use
 `ball.packed_workspace_len(filter, dims)` and
@@ -222,7 +224,7 @@ use chunkprocessing::{Ball, PlaneWindow};
 
 let planes: [&[u8]; 3] = [&[0, 0], &[1, 0], &[0, 1]];
 let src = PlaneWindow::new([100, 1, 2], 40, &planes).unwrap();
-let line = Ball::zonohedral(1).unwrap().decompose().nth(2).unwrap(); // +Z
+let line = Ball::new(1).unwrap().approximate().decompose().nth(2).unwrap(); // +Z
 let mut dst = [0; 2];
 for z in [40, 41] {
     line.dilate(src, z, &mut dst).unwrap();
@@ -263,15 +265,21 @@ assert np.count_nonzero(dst) == 27
 
 ### Rust with borrowed views
 
+For several outputs from the same resident input, create `Window::whole`
+once and reuse it with each destination. Use `Window::dense` for one view
+at a global offset. A singleton passed to `Window::slabs` also selects the
+dense path. When streaming, rebuild the window as its owners change and
+release buffers at last use. Each output must have its required halo.
+
 ```rust
-use chunkprocessing::{maximum_into, ImageError, ViewMut, Window};
+use chunkprocessing::{volume, ImageError, View, ViewMut};
 
 fn main() -> Result<(), ImageError> {
     let shape = [3, 5, 7];
     let mut src = [0u16; 105];
     src[(5 + 2) * 7 + 3] = 100;
     let mut dst = [0u16; 105];
-    maximum_into(Window::whole(&src, shape)?, [true; 3],
+    volume::maximum_into(View::new(&src, shape)?, [true; 3],
                  ViewMut::new(&mut dst, shape)?)?;
     assert_eq!(dst.iter().filter(|&&v| v != 0).count(), 27);
     Ok(())
@@ -310,7 +318,7 @@ if (dst |> Array.filter ((<>) 0us) |> Array.length) <> 27 then
 ### Common calls at a glance
 
 These call patterns use the same UInt16 volume as above. In Rust, import
-the crate's re-exports, set `w = Window::whole(&src, shape)?` and create
+the crate's re-exports, set `v = View::new(&src, shape)?` and create
 a fresh `view = ViewMut::new(&mut dst, shape)?` for each output.
 Propagate errors with `?` in a compatible function. In .NET, `shape` is a
 `Shape3`. Use a separate Boolean or byte destination for `mask`.
@@ -318,17 +326,17 @@ Propagate errors with `?` in a compatible function. In .NET, `shape` is a
 | Task | Python | C# | Rust |
 |---|---|---|---|
 | Threshold at 5 | `cp.threshold_into(src, 5, mask)` | `Native.ThresholdInto(src, 5, mask)` | `threshold_into(&src, 5, Comparison::Greater, &mut mask)` |
-| Reflected minimum | `cp.minimum_into(src, dst)` | `Native.MinimumInto(shape, src, dst)` | `minimum_into(w, [true; 3], view)` |
-| Radius-one median | `cp.median_into(src, 1, dst, scratch=work)` | `Native.MedianInto(shape, src, 1, dst, work)` | `filters::median_into(w, 1, view, &mut work)` |
-| Linear resize | `cp.resize_into(src, resized)` | `Native.ResizeInto(shape, src, target, resized)` | `geometry::resize_into(w, target, geometry::Interpolation::Linear, resized_view)` |
-| Correlation | `cp.correlate_into(src, weights, dst)` | `Native.CorrelateInto(shape, src, kernelShape, weights, dst)` | `correlate_wide_into(w, kernel_view, view)` |
-| Reflected Gaussian | `cp.gaussian_into(src, 1.0, dst, scratch=work)` | `Native.GaussianZyxInto(shape, src, sigma, dst, work)` | `gaussian_into(w, [1.0; 3], None, GaussianMode::ZyxReflect, view)` |
+| Reflected minimum | `cp.minimum_into(src, dst)` | `Native.MinimumInto(shape, src, dst)` | `volume::minimum_into(v, [true; 3], view)` |
+| Radius-one median | `cp.median_into(src, 1, dst, scratch=work)` | `Native.MedianInto(shape, src, 1, dst, work)` | `volume::median_into(v, 1, &mut work, view)` |
+| Linear resize | `cp.resize_into(src, resized)` | `Native.ResizeInto(shape, src, target, resized)` | `volume::resize_into(v, geometry::Interpolation::Linear, resized_view)` |
+| Correlation | `cp.correlate_into(src, weights, dst)` | `Native.CorrelateInto(shape, src, kernelShape, weights, dst)` | `volume::correlate_wide_into(v, kernel_view, view)` |
+| Reflected Gaussian | `cp.gaussian_into(src, 1.0, dst, scratch=work)` | `Native.GaussianZyxInto(shape, src, sigma, dst, work)` | `volume::gaussian_into(v, [1.0; 3], None, GaussianMode::ZyxReflect, view)` |
 
 For the 3 × 5 × 7 example, use 27 UInt16 scratch elements for the median
 and 70 for three active Gaussian axes. Set the .NET sigma triple to
 `new double[] { 1, 1, 1 }`. The Rust call above allocates temporary coefficients and scratch.
 For repeated calls prepare `Gaussian::new([1.0; 3], None, GaussianMode::ZyxReflect)?`
-once and call `plan.apply(w, &mut work, view)?`.
+once and call `plan.apply_volume(v, &mut work, view)?`.
 For resize, `target` describes the output shape. For correlation,
 `kernel_view` describes the same odd-shaped Float32 weights as the
 NumPy kernel or the flat .NET span with shape `kernelShape`.
@@ -372,6 +380,10 @@ same signedness. The supported operations are listed below.
 | Classify nonzero samples | `objects::label_into`, `objects::edt_into` | `label_into`, `edt_into` | — |
 | Sample coordinates | `sampling::resample_into`, `resample_strided_into` | `sample_into` | — |
 | Equalize sorted keys | `equalization::equalize_keys_into` | — | `EqualizeKeysInto` |
+
+The [new window calls](#paired-operations) also support Int64 and UInt64
+threshold, extrema, median and Python labeling. Coordinate sampling and
+EDT retain their existing layouts.
 
 Keep levels and keys as integers even when their values are close.
 For example, the following two UInt64 samples would coincide in Float64.
@@ -434,14 +446,134 @@ The wrapper pins each array for
 the call. For general kernels use `AxisInputRange`, `MedianRequirementsFor`,
 `PlaneWorkspaceBytes` and `DistanceScratchFor` where applicable.
 [Window contracts](../spec/windows.md) cover uneven slabs, multidimensional
-grids and missing coverage. Python exposes whole-array operations only.
+grids and missing coverage. Python accepts consecutive full-XY slabs with `cp.window`.
 
 For slice-wise binary morphology in development builds, choose
 `Native.BinaryPlanXY(BinaryFilter.Erode, 1u)` or Rust
-`Ball::zonohedral(1)?.xy().passes(BinaryFilter::Erode)`. The projected signed lines read
+`Ball::new(1)?.approximate().xy().passes(BinaryFilter::Erode)`. The projected signed lines read
 only the selected plane and use zero exterior in X and Y. The existing
 XYZ plan also uses zero exterior in Z, even for a single plane.
 See the [XY example](../spec/operations/binary-morphology.md#explicit-xy-projection-development-sources).
+
+## Whole volumes and Z windows
+
+These examples need the [development build](MIGRATION.md). One call
+writes the entire destination, which can span several planes. The caller
+chooses the output interval. Rust validates the required support.
+A singleton list follows the dense window path, including when its global
+origin is nonzero. No path concatenates input pixels.
+
+Resizing four to seven planes gives 0, 5, 10, 15, 20, 25, 30. To write
+planes 2 through 4 we can borrow just the middle two input planes.
+Their input starts at Z = 1 and the output starts at Z = 2.
+
+```python
+import numpy as np
+import chunkprocessing as cp
+
+src = np.array([0, 10, 20, 30], dtype=np.uint16).reshape(4, 1, 1)
+dst = np.empty((7, 1, 1), dtype=src.dtype)
+cp.resize_into(src, dst)
+
+middle = np.array([10, 20], dtype=np.uint16).reshape(2, 1, 1)
+window = cp.window(src.shape, [middle], first_z=1)
+part = np.empty((3, 1, 1), dtype=src.dtype)
+window.resize_into(dst.shape, 2, part)
+np.testing.assert_array_equal(part, dst[2:5])
+```
+
+```csharp
+using System;
+using ChunkProcessing;
+
+var shape = new Shape3(4, 1, 1);
+var target = new Shape3(7, 1, 1);
+ushort[] src = [0, 10, 20, 30];
+ushort[] dst = new ushort[7];
+Native.ResizeInto(shape, src, target, dst);
+
+Plane[] slabs = [new Plane(1, new byte[] { 10, 0, 20, 0 }, 4)];
+ushort[] part = new ushort[3];
+Native.ResizeWindowInto<ushort>(shape, slabs, target, 2, part);
+if (!part.AsSpan().SequenceEqual(dst.AsSpan(2, 3))) throw new Exception();
+```
+
+```rust
+use chunkprocessing::{geometry::{self, Interpolation}, volume, ImageError, Shape, View, ViewMut, Window};
+
+fn main() -> Result<(), ImageError> {
+    let src = View::new(&[0u16, 10, 20, 30], [4, 1, 1])?;
+    let mut dst = [0; 7];
+    let target = [7, 1, 1];
+    volume::resize_into(src, Interpolation::Linear, ViewMut::new(&mut dst, target)?)?;
+
+    let middle = [View::new(&[10u16, 20], [2, 1, 1])?.at([1, 0, 0])?];
+    let w = Window::slabs(src.shape(), 0, &middle)?;
+    let mut part = [0; 3];
+    geometry::resize_into(w, Shape::new(target)?, Interpolation::Linear,
+                          ViewMut::new(&mut part, [3, 1, 1])?.at([2, 0, 0])?)?;
+    assert_eq!(part, dst[2..5]);
+    Ok(())
+}
+```
+
+### Paired operations
+
+Rust takes the following names under [`volume::`](../spec/operations/volume.md).
+See the linked contract for the corresponding window functions and
+scratch types. Python replaces the leading array of a module call with
+a window receiver and a global destination Z. In .NET insert `Window`
+before `Into` and replace the input span with the slab list and global Z.
+Resize places the logical target shape before Z in both bindings.
+.NET crop and affine take the output shape after Z. Python infers it.
+Labeling and edits take the whole domain and omit Z.
+
+| Rust volume call | Python module or window method | .NET volume method |
+|---|---|---|
+| `threshold_into` | `threshold_into` | `ThresholdInto` |
+| `minimum_into`, `maximum_into` | `minimum_into`, `maximum_into` | `MinimumInto`, `MaximumInto` |
+| `median_into`, `median_with_boundary_into` | `median_into` | `MedianInto` |
+| `convolve_into`, `convolve_axis_into` | `convolve_into`, `convolve_axis_into` | `ConvolveInto<T,K>`, `ConvolveAxisInto<T,K>` |
+| `correlate_wide_into` or Float32 `convolve_into` | `correlate_into` | `CorrelateInto` |
+| `gaussian_into` | `gaussian_zyx_into` | `GaussianZyxInto` |
+| `derivative_into`, `sobel_into` | `derivative_into`, `sobel3_into` | `DerivativeInto`, `SobelMagnitudeInto` |
+| `gradient_into`, `hessian_into`, `laplacian_into` | `gradient3_into`, `hessian3_into`, `laplacian_into` | `GradientInto`, `HessianInto`, `LaplacianInto` |
+| `structure_tensor_into` | `structure_tensor_into` | `StructureTensorInto` |
+| `crop_into`, `resize_into`, `affine_into` | `crop_into`, `resize_into`, `affine_into` | `CropInto<T>`, `ResizeInto`, `AffineInto` |
+| `connected_components_into`, `label_into` | `label_into` | `ConnectedComponentsInto` for six-connected bytes |
+| `edit_into`, `signed_distance_into` | `edit_into`, `signed_distance_into` | `EditInto`, `SignedDistanceInto` |
+
+- Each slab is a contiguous, positive-depth ZYX block with the complete XY
+  shape. Python accepts a list or tuple of arrays and retains references
+  until the window is released. It borrows fresh addresses per call.
+  .NET takes `ReadOnlySpan<Plane>`. Each descriptor's Z is global and
+  its offset and length are bytes. Owners must be in order and abut.
+  The caller keeps all buffers alive and writable loans exclusive.
+- In .NET pass `workspace` with at least
+  `Native.WindowWorkspaceBytes(slabs.Length)` aligned bytes. Omit it
+  when the query returns zero. This storage is separate from numerical
+  scratch. Python allocates metadata proportional to the number of owners.
+  One slab can hold many planes. Keep the existing plane APIs for
+  independently writable output planes.
+- The [binding contract](../spec/bindings.md#whole-volumes-and-z-windows)
+  lists the type rules. Python uses strict threshold, .NET inclusive.
+  Pass ZYX axis indices in Python and `Axis.X`, `Axis.Y` or `Axis.Z`
+  in .NET. Axis weights are a vector. Fixed weights use ZYX order.
+- Direct Float32 stencils operate on the supplied data without smoothing.
+  Use XYZ output order for gradients and XX, XY, XZ, YY, YZ, ZZ for
+  symmetric fields. The optional replicated boundary applies to XY only.
+  For tensor smoothing supply two (sigma, radius) pairs. Query
+  `cp.structure_tensor_workspace_len(shape, z, depth, sigma, rho)` or
+  `Native.StructureTensorWorkspaceLength` for Float32 elements.
+- For signed distance use `cp.signed_distance_workspace(shape, depth, radius)`
+  for two Float64 counts. In .NET use `DistanceScratchFor` and supply
+  `FieldLength` and `LineBytes / 8` doubles. The latter is a safe upper
+  bound that includes descriptor space for the separate plane API.
+  For edits supply N UInt32 labels, ceil(N/2)+1 UInt32 parents and
+  the same count of UInt64 sizes. Set a nonzero fill byte to fill holes.
+- [Python tests](../bindings/python/test_windows.py) and the
+  [F# checks](../bindings/dotnet/labels.fsx) show complete calls,
+  guards, failures and scratch reuse.
 
 ## Filters and morphology
 
@@ -455,19 +587,18 @@ and memory contracts.
 | [Odd median](#median-filter) on nonsingleton axes | `filters::median_into`, `median_with_boundary_into`, `median_output_into`, `median_plane_into` | `median_into` | `MedianInto`, `MedianPlaneInto` |
 | [Footprint ranks and grayscale morphology](../spec/operations/array-filters.md) | `array_filters::Neighborhood`, `Rectangle` | `median_plan`, `grey_plan` | — |
 | [Binary line passes](../spec/operations/binary-morphology.md) | `Ball::passes`, `Ball::xy`, `Ball::branches` | — | `BinaryPlan`, `BinaryPlanXY`, `BinaryPass.ApplyInto`, `BinaryPass.ApplyPackedInto` |
-| [Zero-exterior correlation](../spec/numerics.md) with weights in stored order | `convolve_into` with typed precision, `correlate_wide_into` for Float64 accumulation | `correlate_into` | `CorrelateInto` |
+| [Zero-exterior correlation](../spec/numerics.md) with weights in stored order | `convolve_into` with typed precision, `correlate_wide_into` for Float64 accumulation | `convolve_into`, `correlate_into` | `ConvolveInto`, `CorrelateInto` |
 | [Fixed and axis plane calls](../spec/operations/axis-pass.md) | `convolve_plane_into`, `convolve_axis_plane_into`, `convolve_xy_plane_into` | — | `ConvolvePlaneInto`, `ConvolveAxisPlaneInto` |
 | [Separable Gaussian](../spec/operations/gaussian-3d.md) | `gaussian_into` or `Gaussian::new` then `apply`, `GaussianPass` for one axis | `gaussian_into`, alias `gaussian_zyx_into` | `GaussianZyxInto` or `PlanGaussianAxis` and axis calls |
 | [Sampled Gaussian derivatives](../spec/operations/array-round-two.md) | `array_filters::gaussian_derivative_into` | `gaussian_derivative_into` | — |
-| [Sobel magnitude](../spec/operations/array-analysis.md) | `array_filters::sobel_wide_into` or `sobel_magnitude_into`, `filters::sobel_into` for normalized response | `sobel_magnitude_into` | `SobelMagnitudePlaneInto`, normalized |
+| [Sobel magnitude](../spec/operations/array-analysis.md) | `array_filters::sobel_wide_into` or `sobel_magnitude_into`, `filters::sobel_into` for normalized response | `sobel_magnitude_into`, `sobel3_into` | `SobelMagnitudeInto`, `SobelMagnitudePlaneInto` |
 
-**Choosing convolution precision.** In Rust, the [three generic calls](../spec/operations/convolution-3d.md#rust-calls)
+**Choosing convolution precision.** In Rust, the [generic calls](../spec/operations/convolution-3d.md#rust-calls)
 use the same precision for a window, one output plane or one axis. Supply
 Float32 weights for integer and Float32 images and Float64 weights for
 Float64 images. UInt32, Int32 and Float64 use Float64 sums. All other
 supported samples use Float32 sums. Specify a sample type on Rust literals
-when necessary, for example `[1f32, 2., 3.]`. The older typed plane names
-still work. The .NET fixed and axis bindings cover 8- and 16-bit integers,
+when necessary, for example `[1f32, 2., 3.]`. The .NET fixed and axis plane bindings cover 8- and 16-bit integers,
 Int32 and Float32. Python and .NET dense correlation keep their separate
 [precision rules](../spec/scalar-types.md), including Float64 sums for
 small integers. All these calls use the supplied kernel orientation.
@@ -643,13 +774,15 @@ slices, broadcast strides and strided destinations are unsupported.
 
 | Computation | Rust | Python | .NET |
 |---|---|---|---|
-| [Endpoint resize](../spec/operations/geometry.md) | `geometry::resize_into` | `resize_into` | `ResizeInto` |
+| [Endpoint resize](../spec/operations/geometry.md) | `volume::resize_into`, `geometry::resize_into` | `resize_into` | `ResizeInto`, `ResizeWindowInto` |
+| [Crop and inverse affine](../spec/operations/geometry.md) | `volume::crop_into`, `volume::affine_into` | `crop_into`, `affine_into` | `CropInto`, `AffineInto` |
 | [Spacing and Euler transforms](../spec/operations/stack-planes.md) | `geometry::resample_2d_into`, `resize_pair_into`, `euler_2d_into` | — | `Resample2DInto`, `ResizePairInto`, `Euler2DInto` |
 | [Coordinate interpolation](../spec/operations/dense-spatial.md) and [prefiltered splines](../spec/operations/qim3d-extensions.md#prefiltered-splines) | `sampling::resample_into`, `sampling::Spline` | `zoom_plan`, `affine_plan`, `rotate_plan`, `sample_into`, `shear_plan` | — |
-| [Connected components](../spec/operations/array-round-two.md#objects) | `objects::label_workspace_len`, `label_into`, `boxes_rank_into` | `label_workspace_len`, `label_into`, `boxes_into` | — |
+| [Connected components](../spec/operations/array-round-two.md#objects) | `volume::connected_components_into`, `objects::label_workspace_len`, `objects::label_into`, `objects::boxes_rank_into` | `label_workspace_len`, `label_into`, `boxes_into` | `ConnectedComponentsInto`, `ConnectedComponentsWindowInto` |
+| [Object edits](../spec/operations/objects.md) | `volume::edit_into`, `objects::edit_into` | `edit_into` | `EditInto` |
 | [Six-connected plane scans](../spec/operations/slab-labels.md) | `objects::slab_parent_len`, `label_plane_into`, `merge_label_faces`, `compact_labels`, `remap_labels` | — | `LabelParentLength`, `TryLabelPlaneInto`, `MergeLabelFaces`, `CompactLabels`, `RemapLabels` |
 | [Unsigned distance to zero](../spec/operations/dense-spatial.md) | `objects::edt_into` | `edt_into` | — |
-| [Banded signed distance](../spec/operations/stack-planes.md) | `objects::signed_distance_planes_into` | — | `SignedDistanceSlabInto` |
+| [Banded signed distance](../spec/operations/stack-planes.md) | `volume::signed_distance_into`, `objects::signed_distance_into`, `objects::signed_distance_planes_into` | `signed_distance_into` | `SignedDistanceInto`, `SignedDistanceSlabInto` |
 
 For interpolation plans, allocate `plan.output_shape` and pass
 `plan.workspace()` Float64 entries to `plan.apply_into(src, dst, work)`
@@ -694,9 +827,9 @@ assert n == 1 and tuple(stops[0]) == (3, 3)
 | [Statistics, projections and covariance](../spec/operations/typed-spans.md) | `reductions::Statistics::of`, `accumulate_projection`, `Moments3` | — | `StatisticsOf`, `Merge`, `AccumulateProjection`, `UpdateCovariance3`, `Covariance3Into` |
 | [Histogram counts](../spec/operations/typed-spans.md) | `reductions::histogram_into`, `accumulate_histogram_into`, `binned_into`, `accumulate_binned_into`, `merge_counts` | — | `HistogramInto`, `AccumulateHistogramInto`, `AccumulateBinnedInto`, `MergeCounts` |
 | [Histogram queries](#histogram-queries) | `reductions::HistogramView` methods `otsu_threshold`, `moments_threshold`, `quantile` | — | `HistogramView` with `Native.OtsuThreshold`, `Native.MomentsThreshold`, `Native.Quantile` |
-| [Gradients and Hessians](../spec/operations/array-analysis.md) | `array_filters::Analysis`, `filters` plane stencils | `gradient_into`, `hessian_into` | `GradientPlaneInto`, `HessianPlaneInto`, `LaplacianPlaneInto` |
+| [Gradients and Hessians](../spec/operations/array-analysis.md) | `array_filters::Analysis`, `filters` plane stencils | `gradient_into`, `hessian_into`, [direct stencils](#paired-operations) | `GradientInto`, `HessianInto`, `GradientPlaneInto`, `HessianPlaneInto`, `LaplacianPlaneInto` |
 | [Symmetric 3×3 matrices](../spec/operations/batched-eigen.md) | `tensor::symmetric_eigenvalues3_into`, `symmetric_eigenvector3_into`, `symmetric_eigensystem3_into` | Same three function names | `SymmetricEigenvalues3Into`, `SymmetricEigenvector3Into`, `SymmetricEigensystem3Into` |
-| [Structure tensor](../spec/operations/keypoints.md) | `structure_tensor_into`, `StructureTensor`, `array_filters::Analysis` | `tensor_plan` | `PlanTensorKeypoints`, `OuterProduct3Into` and axis passes |
+| [Structure tensor](../spec/operations/keypoints.md) | `structure_tensor_into`, `StructureTensor`, `array_filters::Analysis` | `structure_tensor_into`, `tensor_plan` | `StructureTensorInto`, `PlanTensorKeypoints`, `OuterProduct3Into` and axis passes |
 | [Interest points](../spec/operations/keypoints.md#hessian-log-and-dog) | `keypoints` | — | `PlanKeypointGaussian`, `TensorResponse3Into`, `HessianResponse3Into`, `StrictMaximaPlaneInto`, `StrictScaleExtremaPlaneInto` |
 
 Python derivatives include smoothing and return components in array order.

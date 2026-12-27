@@ -287,8 +287,7 @@ pub unsafe extern "C" fn cp_v1_packed_zonohedral(
         };
         // SAFETY: validate both remaining ranges before creating the borrows.
         let (a, d) = unsafe { spans(src, n, dst, m)? };
-        chunkprocessing::Ball::zonohedral(radius)
-            .map_err(|_| INVALID)?
+        crate::spatial::approximate_ball(radius)?
             .apply_packed(a, shape, filter, temp, d)
             .map_err(|_| INVALID)
     })

@@ -67,6 +67,19 @@ Shape is the logical domain, region is available coverage. All views must lie wi
 
 Row returns the original contiguous samples starting at point through the current view's X end, or None outside coverage. Walk row spans across allocations. Resolve slabs and grid cells outside the inner pixel loop. Owners and the small descriptor table are borrowed synchronously, with safe Rust enforcing destination exclusivity. No global index cache or assembly of a new center-plus-halo image.
 
+### Reusing a window in a sweep
+
+Construct `Window::whole` directly for a resident volume. A list with one
+owner selects dense storage during construction. Reuse the window for
+successive output regions while its coverage and owners remain valid.
+Validate each output's full support before writing. A single view may
+begin at a nonzero global coordinate and may have padding between planes.
+For full XY convolution and median, check plane contiguity once per
+intersected owner per call. If any needed plane spans multiple owners
+or has padding between rows, use the general row kernel for the call.
+Do not allocate or retain a depth-sized table. A sweep must agree with
+one whole output, including clipped halos, word seams and physical borders.
+
 ## Full XY plane windows
 
 Use `PlaneWindow` for kernels that emit one XY plane at a global Z coordinate.
@@ -117,17 +130,30 @@ retain their existing contracts.
 
 ```text
 threshold_window_into<const D, T: Copy + PartialOrd>(src: Window<T,D>, level: T, comparison: Comparison, dst: ViewMut<u8,D>) -> Result<()>
-maximum_into<const D, T: Scalar>(src: Window<T,D>, axes: [bool; D], dst: ViewMut<T,D>) -> Result<()>
-minimum_into<const D, T: Scalar>(src: Window<T,D>, axes: [bool; D], dst: ViewMut<T,D>) -> Result<()>
+maximum_into<const D, T: OrderedSample>(src: Window<T,D>, axes: [bool; D], dst: ViewMut<T,D>) -> Result<()>
+minimum_into<const D, T: OrderedSample>(src: Window<T,D>, axes: [bool; D], dst: ViewMut<T,D>) -> Result<()>
 correlate_wide_into<T: Scalar, K: Copy + Into<f64>>(src: Window<T,3>, kernel: View<K,3>, dst: ViewMut<T,3>) -> Result<()>
 geometry::resize_into<T: Scalar>(src: Window<T,3>, shape: Shape<3>, mode: Interpolation, dst: ViewMut<T,3>) -> Result<()>
+volume::resize_into<T: Scalar>(src: View<T,3>, mode: Interpolation, dst: ViewMut<T,3>) -> Result<()>
+volume::connected_components_into(src: View<u8,3>, parents: &mut [u32], dst: ViewMut<u32,3>) -> Result<u32>
 convolve_into<T: ConvolutionSample>(src: Window<T,3>, kernel: View<T::Weight,3>, dst: ViewMut<T,3>) -> Result<()>
+convolve_axis_into<T: ConvolutionSample>(src: Window<T,3>, axis: Axis, taps: &[T::Weight], dst: ViewMut<T,3>) -> Result<()>
 Gaussian::new(sigma: [f64;3], radius: Option<[usize;3]>, mode: GaussianMode) -> Result<Self>
     .is_identity() -> bool
     .radii() -> [usize;3]
     .workspace_len(domain: Shape<3>) -> Result<usize>
     .apply<T: Scalar>(src: Window<T,3>, workspace: &mut [T], dst: ViewMut<T,3>) -> Result<()>
+    .apply_volume<T: Scalar>(src: View<T,3>, workspace: &mut [T], dst: ViewMut<T,3>) -> Result<()>
 ```
+
+The [volume functions](operations/volume.md) infer the complete domain
+from zero-origin views and borrow the source as one dense window.
+Resize and connected components both allow pitched input. Resize accepts pitched output and takes no
+scratch. Component labels must be contiguous and match the input shape.
+Reject shifted origins with Bounds and incompatible label storage with
+Layout. Preserve all inactive storage and return before touching either
+mutable buffer on validation errors. The window calls remain available
+for multiple owners or explicit global coordinates.
 
 See [scalar storage and rounding](scalar-types.md) for the eight numeric types. The destination's region alone selects the output. Validate domain and complete clipped support before the first write. Reject invalid requests with ImageError variants Rank, Extent, Overflow, Bounds, Layout, Buffer, Axis, Window, Coverage, Kernel or Workspace. Never pad at a seam. No heap allocation during window construction or application. The first three operations use one pass with only rank-bounded index state. No threads, pool management or callbacks. See the [plane interface](#full-xy-plane-windows) for single-plane outputs.
 
@@ -140,7 +166,7 @@ See [scalar storage and rounding](scalar-types.md) for the eight numeric types. 
 
 Keep these private entry points beside the existing [probes](bindings.md). .NET `MaximumPlaneInto(depth,height,width,z,planes,output)` accepts the same ordered Plane records as convolution and a `Span<ushort>`. Bind `cp_v1_maximum_u16(depth,height,width,z,planes,count,dst,dst_len)` with u64 dimensions and counts, u16 pointers, and the existing C status rules. Require the exact clipped ascending Z neighborhood and element counts. Pin only active rentals for the synchronous call. The operation has no effect on StackProcessing maxOfPair.
 
-Python `maximum_into(src, out)` accepts a plain aligned native C-order ZYX array of a [supported type](scalar-types.md). The footprint is 3×3×3. Preserve a matching disjoint writable output by identity. Invalid arrays raise ValueError before writes. An unavailable backend raises BackendUnavailableError. The host keeps footprint, Dask, kwargs and function/class validation. No new public client signatures. Python executes an entire dense array in one call. The [C slab entry point](bindings.md#batched-maximum-and-typed-convolution) remains available for native window checks.
+Python `maximum_into(src, out)` accepts a plain aligned native C-order ZYX array of a [supported type](scalar-types.md). The footprint is 3×3×3. Preserve a matching disjoint writable output by identity. Invalid arrays raise ValueError before writes. An unavailable backend raises BackendUnavailableError. The host keeps footprint, Dask, kwargs and function/class validation. No new public client signatures. Python executes an entire dense array in one call. For an explicit sequence of owners use the [Python window interface](bindings.md#whole-volumes-and-z-windows). The [C slab entry point](bindings.md#batched-maximum-and-typed-convolution) remains available for native window checks.
 
 ## Acceptance
 

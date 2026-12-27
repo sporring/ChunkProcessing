@@ -30,7 +30,7 @@ fn composed_lines_match_directional_fixtures() {
         } else {
             chunkprocessing::BinaryFilter::Dilate
         };
-        for (op, line) in Ball::zonohedral(radius).unwrap().passes(filter) {
+        for (op, line) in Ball::new(radius).unwrap().approximate().passes(filter) {
             planes = (0..depth)
                 .map(|z| {
                     let range = line.input_range(op, depth, z).unwrap();
@@ -69,20 +69,35 @@ fn composed_lines_match_directional_fixtures() {
 
 #[test]
 fn asymmetric_halos_clip_only_at_physical_edges() {
-    let z = Ball::zonohedral(1).unwrap().decompose().nth(2).unwrap();
+    let z = Ball::new(1)
+        .unwrap()
+        .approximate()
+        .decompose()
+        .nth(2)
+        .unwrap();
     assert_eq!(z.input_range(BinaryOp::Dilate, 5, 0).unwrap(), 0..2);
     assert_eq!(z.input_range(BinaryOp::Dilate, 5, 4).unwrap(), 4..5);
-    let backwards = Ball::zonohedral(3).unwrap().decompose().nth(3).unwrap();
+    let backwards = Ball::new(3)
+        .unwrap()
+        .approximate()
+        .decompose()
+        .nth(3)
+        .unwrap();
     assert_eq!(backwards.input_range(BinaryOp::Dilate, 5, 3).unwrap(), 2..4);
     assert_eq!(backwards.input_range(BinaryOp::Dilate, 5, 0).unwrap(), 0..1);
-    assert_eq!(Ball::zonohedral(32).unwrap().decompose().count(), 13);
-    assert!(matches!(Ball::zonohedral(33), Err(MorphologyError::Radius)));
+    assert_eq!(Ball::new(32).unwrap().approximate().decompose().count(), 13);
+    assert!(matches!(Ball::new(33), Err(MorphologyError::Radius)));
 }
 
 #[test]
 fn z_pass_borrows_planes_from_dense_and_split_chunks() {
     // Radius two uses a four-sample Z line with offsets -1, 0, 1, 2.
-    let line = Ball::zonohedral(2).unwrap().decompose().nth(2).unwrap();
+    let line = Ball::new(2)
+        .unwrap()
+        .approximate()
+        .decompose()
+        .nth(2)
+        .unwrap();
     let dense = [0u8, 0, 0, 1, 0, 0, 0];
     let expected = [0, 1, 1, 1, 1, 0, 0];
     let left = [0u8, 0];
@@ -118,7 +133,12 @@ fn z_pass_borrows_planes_from_dense_and_split_chunks() {
     }
 
     // Only the last physical plane can use a singleton window for this +Z pass.
-    let forward = Ball::zonohedral(1).unwrap().decompose().nth(2).unwrap();
+    let forward = Ball::new(1)
+        .unwrap()
+        .approximate()
+        .decompose()
+        .nth(2)
+        .unwrap();
     let mut dst = [99];
     let window = [&center[..]];
     let status = forward.apply(
@@ -142,7 +162,12 @@ fn z_pass_borrows_planes_from_dense_and_split_chunks() {
 
 #[test]
 fn invalid_windows_leave_output_untouched() {
-    let z = Ball::zonohedral(1).unwrap().decompose().nth(2).unwrap();
+    let z = Ball::new(1)
+        .unwrap()
+        .approximate()
+        .decompose()
+        .nth(2)
+        .unwrap();
     let mut out = [99; 2];
     let row: &[u8] = &[1, 0];
     for (shape, index, input) in [
@@ -163,13 +188,18 @@ fn invalid_windows_leave_output_untouched() {
 #[test]
 fn xy_is_the_per_pass_projection_of_an_infinite_stack() {
     use chunkprocessing::BinaryFilter::*;
-    assert!(Ball::zonohedral(33).is_err());
+    assert!(Ball::new(33).is_err());
     let (h, w) = (17, 65);
     for r in 0..=32 {
         for filter in [Erode, Dilate, Open, Close] {
-            let mut projected = Ball::zonohedral(r).unwrap().xy().passes(filter);
-            let count = Ball::zonohedral(r).unwrap().decompose().count();
-            for (i, (op, line)) in Ball::zonohedral(r).unwrap().passes(filter).enumerate() {
+            let mut projected = Ball::new(r).unwrap().approximate().xy().passes(filter);
+            let count = Ball::new(r).unwrap().approximate().decompose().count();
+            for (i, (op, line)) in Ball::new(r)
+                .unwrap()
+                .approximate()
+                .passes(filter)
+                .enumerate()
+            {
                 let range = line.input_range(op, 33, 16).unwrap();
                 // The third dilation element is pure Z. Erosion reverses the order.
                 let src: Vec<u8> = (0..h * w)

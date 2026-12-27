@@ -4,6 +4,13 @@ use chunkprocessing::{components, intensity, Ball, BallPass, BinaryOp};
 
 const XY_BASE: u8 = 128;
 
+// These binding operations explicitly request the directional algorithm.
+pub(super) fn approximate_ball(radius: u32) -> Result<Ball, i32> {
+    Ball::new(radius)
+        .map(Ball::approximate)
+        .map_err(|_| INVALID)
+}
+
 /// # Safety
 /// Caller provides a writable 13-byte buffer for this call.
 #[no_mangle]
@@ -14,10 +21,7 @@ pub unsafe extern "C" fn cp_v1_binary_plan_xy(radius: u32, dst: *mut u8, len: u6
         }
         range(dst, 13)?;
         let mut plan = [0u8; 13];
-        let lines = Ball::zonohedral(radius)
-            .map_err(|_| INVALID)?
-            .xy()
-            .decompose();
+        let lines = approximate_ball(radius)?.xy().decompose();
         for (i, _) in lines.enumerate() {
             plan[0] += 1;
             plan[i + 1] = XY_BASE + i as u8;
@@ -29,19 +33,12 @@ pub unsafe extern "C" fn cp_v1_binary_plan_xy(radius: u32, dst: *mut u8, len: u6
 }
 
 pub(super) fn binary_line(radius: u32, index: u32) -> Result<BallPass, i32> {
-    if let Some(i) = index.checked_sub(u32::from(XY_BASE)) {
-        return Ball::zonohedral(radius)
-            .map_err(|_| INVALID)?
-            .xy()
-            .decompose()
-            .nth(i as usize)
-            .ok_or(INVALID);
-    }
-    Ball::zonohedral(radius)
-        .map_err(|_| INVALID)?
-        .decompose()
-        .nth(index as usize)
-        .ok_or(INVALID)
+    let ball = approximate_ball(radius)?;
+    let (ball, i) = match index.checked_sub(u32::from(XY_BASE)) {
+        Some(i) => (ball.xy(), i),
+        None => (ball, index),
+    };
+    ball.decompose().nth(i as usize).ok_or(INVALID)
 }
 
 /// # Safety
@@ -54,11 +51,7 @@ pub unsafe extern "C" fn cp_v1_binary_plan(radius: u32, dst: *mut u8, len: u64) 
         }
         range(dst, 27)?;
         let mut plan = [0u8; 27];
-        for (i, line) in Ball::zonohedral(radius)
-            .map_err(|_| INVALID)?
-            .decompose()
-            .enumerate()
-        {
+        for (i, line) in approximate_ball(radius)?.decompose().enumerate() {
             // The longest line has fourteen samples. Query an interior point.
             let r = line
                 .input_range(BinaryOp::Dilate, 33, 16)

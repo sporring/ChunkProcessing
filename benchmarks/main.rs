@@ -122,8 +122,9 @@ fn main() {
         } else {
             chunkprocessing::BinaryFilter::Dilate
         };
-        let lines: Vec<_> = Ball::zonohedral(radius)
+        let lines: Vec<_> = Ball::new(radius)
             .unwrap()
+            .approximate()
             .passes(filter)
             .map(|(_, pass)| pass)
             .collect();

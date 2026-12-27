@@ -70,7 +70,7 @@ The managed descriptor borrows its spans without copying. Rust checks
 the current counts and coordinates on each query. The Python threshold
 estimation policy remains in qim3d.
 
-The [Python volume interface](python.md) is the target for new Python integrations. Python accepts complete arrays only. StackProcessing retains its plane and window interfaces.
+The [Python volume interface](python.md) is the target for new Python integrations. The optional [window calls](#whole-volumes-and-z-windows) accept consecutive Z owners. StackProcessing retains its plane and window interfaces.
 
 The additional .NET contracts cover [Gaussian axis planning](operations/gaussian-3d.md#identity-and-pass-planning), [median support, typed scratch and plane output](operations/median.md#interfaces), [individual axis passes and their required planes](operations/axis-pass.md), [pointwise spans](operations/pointwise-bindings.md) and [ordered reductions with caller-owned state](operations/reduction-bindings.md). These additions require matching v1 binaries. Python Gaussian uses the reflected ZYX volume path and Python median offers reflected or zero exterior.
 
@@ -148,7 +148,7 @@ For the optional StackProcessing integration checks load matching compiled `Chun
 - Fixed and axis Int32 calls retain Float32 coefficients and now accumulate in Float64. The [type table](operations/convolution-3d.md#rust-calls) also covers the Rust-only UInt32 and Float64 plane calls.
 - `cp_v1_convolve_u16` matches `cp_v1_convolve` with cp_plane_u16 inputs and uint16_t output. Weights remain Float32. The managed overload infers the type from the destination. Apply the [UInt16 fixed plane](operations/convolution-3d.md#uint16-fixed-plane) rules. Release all pins on partial setup, rejection and success.
 - `cp_v1_maximum_volume_u16(depth,height,width,src,len,dst,dst_len)` takes one whole volume. `cp_v1_maximum_slabs_u16(depth,height,width,z_start,slabs,count,dst,dst_len)` takes ordered cp_plane_u16 records. Each record describes a full XY slab starting at its global Z. Derive each slab depth and output depth from exact positive multiples of height × width. All dimensions, origins and counts are u64. Inputs are const and output is writable UInt16. Preserve the original single-plane C entry point.
-- The C slab call takes a local array of descriptors. Python uses the dense entry point only. Use aligned native C-order 3D UInt16 arrays with positive extents. Require a disjoint writable destination. Allow read-only sources. Emit exactly the requested full XY group starting at z_start. Check abutting order, bounds, no gaps and clipped radius-one coverage before writing. Extra coverage is allowed. In Python return out by identity. Invalid direct calls raise ValueError. The wrapper uses one native call per supported volume.
+- The C slab call takes a local array of descriptors. The Python module uses the dense entry point for arrays and the region entry point for explicit windows. Use aligned native C-order 3D UInt16 arrays with positive extents. Require a disjoint writable destination. Allow read-only sources. Emit exactly the requested full XY group starting at z_start. Check abutting order, bounds, no gaps and clipped radius-one coverage before writing. Extra coverage is allowed. In Python return out by identity. Invalid direct calls raise ValueError. The wrapper uses one native call per supported volume.
 - Apply radius one on all axes with reflection at physical edges. Check dense, singleton and uneven groups against shared fixtures and SciPy. One call borrows every source without pixel staging. The caller supplies one descriptor per local owner and bounds that count independently of global depth. Native application uses constant workspace for dense and slab inputs, with at most three active slab views and no heap allocation. Validate the entire table before the first output write, including extra owners outside the requested support. No internal scheduling.
 
 ## Byte logic and three-component transforms
@@ -202,6 +202,17 @@ tables, rectangle descriptors and promoted Sobel outputs.
 
 [Whole-volume segmentation and resampling](operations/dense-spatial.md) extends the private Python ABI. Labeling returns a count and boxes return three output arrays.
 
+For a complete ZYX mask, .NET exposes
+`int Native.ConnectedComponentsInto(Shape3 shape, ReadOnlySpan<byte> src, Span<uint> parents, Span<uint> dst)`.
+Use `Native.LabelParentLength(shape)` for the minimum number of parents.
+Both .NET routes use `cp_v1_region` with connectivity 1 and UInt32 labels.
+Require disjoint buffers and exact source and destination lengths N.
+Python retains its existing signed label width selection. No extra heap storage.
+See [whole-volume six-connectivity](operations/objects.md#whole-volume-six-connectivity).
+The Python equivalents remain `label_into(src, 1, labels, parents)` and
+`resize_into(src, out, mode=...)`. The existing .NET `ResizeInto` takes
+the two explicit shapes.
+
 See [qim3d extensions](operations/qim3d-extensions.md) for private
 `cp_v1_spline_*`, `cp_v1_derivative_volume_*`, `cp_v1_structured_volume_*`
 and `cp_v1_float_bounds_*` entries. The original `cp_v1_sample_*` signature
@@ -254,7 +265,7 @@ cp_v1_remap_labels_{u32,u64} exports. The scan returns the total
 provisional count via a separate disjoint UInt64. On status 0, count
 at least the parent length means insufficient space and no span writes.
 All other failures use the usual status codes. The .NET wrapper pins
-active spans only for each call. There are no Python slab exports.
+active spans only for each call. Label replay is exclusive to Rust and .NET. Python window labeling still needs the entire domain.
 
 ## .NET numerical memory accounting
 
@@ -296,7 +307,10 @@ The CSV uses ASCII identifiers, one header, no quoting and the following fields.
   Use zero at zero sigma. Otherwise take the explicit odd width or round
   ceil(2 sigma + 1) up to odd.
 - `keypoint_taps` uses 2 ceil(3 sigma) + 1. For `tensor_taps` sum the
-  counts for sigma and rho. Plan once and retain the managed arrays.
+  counts for sigma and rho for PlanTensorKeypoints. For StructureTensorInto,
+  StructureTensorWindowInto and StructureTensorWorkspaceLength, use the
+  explicit radii. Each positive scale contributes 3 × (2r + 1) Float64
+  taps, zero scale contributes none. These calls retain no coefficients.
 - `zyx_taps` sums 2r + 1 over axes with positive sigma. Use the supplied
   radius or floor(4 sigma + 0.5). GaussianZyxInto holds Float64 weights
   during the call. For sigma [0,1,2] and default radii the peak is 208
@@ -317,3 +331,81 @@ already includes external descriptors. For other large plane tables consult
 PlaneWorkspaceBytes. Up to 64 descriptors and pin handles use bounded stack
 storage (32 bytes per pair on 64-bit targets). Worker stack headroom also
 covers compiler frames and fixed local arrays.
+
+## Whole volumes and Z windows
+
+The [volume contract](operations/volume.md) applies to both adapters.
+A dense call goes straight to the Rust volume operation. The matching
+window call lends increasing, consecutive full-XY slabs (one or more
+planes each) to the window operation in one native call. A single slab
+can cover a proper subregion. Pass the global input shape, owners, first
+output Z and contiguous destination. For resize pass the logical output
+shape too. For crop and affine the destination supplies XY and depth.
+The caller supplies halos. Rust checks coverage and physical boundaries.
+There is no concatenation, plane loop or numerical fallback in either host.
+
+Python uses `cp.window(shape, slabs, first_z=0)` with a sequence of ZYX
+ndarrays. Call e.g. `w.resize_into(output_shape, z, out, mode="linear")`,
+`w.maximum_into(z, out)` or `w.label_into(connectivity, labels, parents)`.
+Resident `cp.resize_into`, `cp.maximum_into` and `cp.label_into` stay
+unchanged. The explicit window API has the same numerical conventions
+as the corresponding default resident call, including strict threshold,
+total order, zero median and reflected ZYX smoothing. Keep Python's
+existing scale-space analysis methods distinct from the direct Float32
+stencils (`gradient3_into`, `hessian3_into`, `laplacian_into`, `sobel3_into`).
+.NET uses `Native.ResizeWindowInto<T>(shape, slabs, output, z, dst, ...)`
+and similarly named methods. Each Plane gives the initial Z and the active
+byte interval of a slab. Preserve inclusive threshold and UInt32 labels.
+Both label calls and object edits require full source and output coverage.
+For crop and affine .NET takes the global target shape after Z. Python
+infers the local extent and uses Z for the first global output plane.
+The slab replay primitives remain separate.
+
+Test dense, singleton and split versions directly, including partial
+destinations, missing halos, wrong lengths, gaps, byte offsets and
+overlaps. Recheck all array properties at call time. Loan metadata for
+large owner lists via Native.WindowWorkspaceBytes(count) in .NET.
+Python creates owner metadata when numerical scratch is supplied. Gaussian and tensor calls also prepare native coefficients.
+Clear externally loaned pointer tables on return. A matching native build
+is required. No runtime capability negotiation or automatic scheduling.
+
+### Private region descriptor
+
+The [C header](../crates/chunkprocessing-ffi/include/chunkprocessing.h)
+defines `cp_region`. Use `cp_v1_region_bytes(count)` to size the native
+view table, aligned to eight bytes. Up to 16 owners need no external
+view loan. The managed `WindowWorkspaceBytes` includes the additional
+pin table beyond 64 owners. No pixel or numerical scratch is included.
+The request, source, table and weights are immutable. Destination, scratch
+and external metadata must be mutually disjoint and separate from all
+immutable ranges. All slots use byte lengths except slab descriptors,
+which count typed elements. The return is a nonnegative result or a
+negated status. Use the same binary as the adapter.
+
+| Operation | Integer arguments | Real values | Additional storage |
+|---|---|---|---|
+| Resize | 0 nearest or 1 linear | — | Output shape is global |
+| Minimum, maximum | — | — | Matching destination |
+| Threshold | Level bits in native scalar representation, inclusive flag | — | Byte destination |
+| Median | Radius, reflected flag | — | Typed rank scratch |
+| Gaussian | ZYX radii, all UINT64_MAX selects defaults | ZYX sigmas | Typed scratch |
+| Crop | ZYX offsets | — | Matching destination |
+| Affine | Float32 background bits | Three XYZ rows | Float32 destination |
+| Convolve, correlate | Kernel ZYX shape | — | Borrowed weights |
+| Axis convolution | X/Y/Z = 0/1/2 | — | Borrowed taps |
+| Derivative | X/Y/Z = 0/1/2, order | — | Float32 destination |
+| Sobel | — | — | Float32 destination |
+| Gradient, Hessian, Laplacian | XY replication flag | — | 3, 6 or 1 Float32 destinations |
+| Tensor, tensor length | Smoothing and integration radii | Sigma and rho | Six destinations and one Float32 loan for execution. The length query takes the local output extents and global Z. |
+| Label | Connectivity, 32 or 64 label bits | — | Parents and labels with matching widths |
+| Distance | Band radius | — | Float64 field and line |
+| Edit | Size limit, zero for removal or a nonzero fill byte | — | UInt32 labels and parents, UInt64 sizes |
+
+Use ordinary 8/16/32-bit signed or unsigned samples and Float32/64 for
+scalar windows. Additional Int64/UInt64 support covers threshold, rank and
+Python labels. Boolean Python windows support nearest resize, rank,
+threshold, labeling and signed distance. Float32 stencils, tensors and
+affine maps, UInt8 edits, mask distance and .NET six-connected byte
+labels retain the narrower types specified above. The existing Python
+whole-array extensions for mixed dtypes, per-axis modes, propagation
+and sampling strides remain separate.

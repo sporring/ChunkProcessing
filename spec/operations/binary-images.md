@@ -114,7 +114,7 @@ chunk origins, missing chunks and codec failures.
 
 ## Resident directional morphology
 
-`Ball::zonohedral(radius)?.apply_packed(src,[depth,height,width],filter,scratch,dst)`
+`Ball::new(radius)?.approximate().apply_packed(src,[depth,height,width],filter,scratch,dst)`
 runs a complete directional plan on a dense packed ZYX array. Python
 `packed_zonohedral_into(src, op, radius, out, *, scratch=None)` accepts
 dilate, erode, open or close. .NET

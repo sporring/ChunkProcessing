@@ -38,11 +38,14 @@ impl<'a, T: Copy, const D: usize> Window<'a, T, D> {
     }
 
     /// Borrow a dense slice covering the entire logical domain at origin zero.
+    #[inline]
     pub fn whole(data: &'a [T], extents: [u64; D]) -> Result<Self> {
-        Self::dense(Shape::new(extents)?, View::new(data, extents)?)
+        let view = View::new(data, extents)?;
+        Self::dense(view.shape(), view)
     }
 
     /// Borrow one view located inside a possibly larger logical domain.
+    #[inline]
     pub fn dense(domain: Shape<D>, view: View<'a, T, D>) -> Result<Self> {
         let coverage = view.region();
         if (0..D).any(|i| coverage.end[i] > domain.extents()[i]) {
@@ -448,6 +451,24 @@ fn extrema_rows<
                 *v = U::finish(v.load());
             }
         }
+    }
+}
+
+impl<'a, T: Copy> Window<'a, T, 3> {
+    // CPU tuning: after require(), check each owner of full XY planes once.
+    // A dense or singleton window needs just one check, regardless of depth.
+    // Pitched Z is fine. Split or padded rows need the general row kernel.
+    pub(crate) fn full_planes(&self, support: Region<3>) -> Option<impl Fn(u64) -> &'a [T] + '_> {
+        let shape = self.domain.extents();
+        let mut z = support.start[0];
+        while z < support.end[0] {
+            let view = self.view_at([z, 0, 0]);
+            if !view.has_full_planes(shape) {
+                return None;
+            }
+            z = view.region().end[0];
+        }
+        Some(move |z| self.view_at([z, 0, 0]).plane(z, shape))
     }
 }
 

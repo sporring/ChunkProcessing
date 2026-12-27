@@ -5,6 +5,23 @@ namespace ChunkProcessing;
 
 public static unsafe partial class Native
 {
+    /// <summary>Label six-connected nonzero voxels and return the component count.
+    /// Supply LabelParentLength(shape) parent entries and one UInt32 per voxel.</summary>
+    public static int ConnectedComponentsInto(Shape3 shape, ReadOnlySpan<byte> src, Span<uint> parents, Span<uint> dst)
+    {
+        var call = RegionFor<byte>(shape, RegionOp.Label);
+        call.A = 1;
+        call.B = 32;
+        fixed (byte* mask = src)
+        fixed (uint* p = parents, labels = dst)
+        {
+            call.Source = Loan.Of(mask, src.Length);
+            call.Dst[0] = Loan.Of(labels, dst.Length);
+            call.Work[0] = Loan.Of(p, parents.Length);
+            return RunRegion(&call);
+        }
+    }
+
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     private static extern int cp_v1_slab_parent_len(ulong depth, ulong height, ulong width, ulong* count);
 

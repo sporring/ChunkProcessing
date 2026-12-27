@@ -1,4 +1,4 @@
-"""Synchronous whole-array operations using the matching Rust shared library.
+"""Synchronous whole-array and borrowed-window operations using the matching Rust shared library.
 
 Use disjoint writable destinations. Keep inputs immutable and do not resize
 or concurrently access writable storage during a call. No pixel data is copied
@@ -37,6 +37,21 @@ __version__ = "0.1.0"
 API_REVISION = 1
 
 __all__ = [
+    "window",
+    "structure_tensor_workspace_len",
+    "signed_distance_workspace",
+    "crop_into",
+    "affine_into",
+    "convolve_into",
+    "convolve_axis_into",
+    "derivative_into",
+    "sobel3_into",
+    "gradient3_into",
+    "hessian3_into",
+    "laplacian_into",
+    "structure_tensor_into",
+    "signed_distance_into",
+    "edit_into",
     "API_REVISION",
     "BackendUnavailableError",
     "PackedMask",
@@ -159,6 +174,74 @@ PackedMask = _native.PackedMask
 class _Operations:
     __slots__ = ()
     PackedMask = PackedMask
+
+    def window(self, shape, slabs, *, first_z=0):
+        """Borrow consecutive ZYX arrays in a logical ZYX domain.
+
+        Each slab covers the complete XY cross-section. The first begins at
+        first_z. The returned object keeps owners alive, never raw pointers.
+        Pass the global output Z to its local filter methods. Labeling and
+        object edits require complete domain coverage.
+        """
+        return _native._Window(self._lib, shape, slabs, first_z)
+
+    def structure_tensor_workspace_len(self, shape, z, depth, sigma, rho):
+        """Float32 elements for the requested interval and two (scale, radius) pairs."""
+        return _native.tensor_length(self._lib, shape, z, depth, sigma, rho)
+
+    def signed_distance_workspace(self, shape, depth, radius):
+        """Return (field, line) lengths in Float64 elements for an output slab."""
+        return _native.distance_lengths(self._lib, shape, depth, radius)
+
+    def crop_into(self, src, offset, out):
+        """Copy a box from a ZYX offset into out."""
+        return _native._region(self._lib, src, _native._Op.CROP, 0, out, arg=_native._offset(offset))
+
+    def affine_into(self, src, rows, background, out):
+        """Sample Float32 with three inverse XYZ rows and constant background."""
+        args, real = _native._affine_args(rows, background)
+        return _native._region(self._lib, src, _native._Op.AFFINE, 0, out, arg=args, real=real)
+
+    def convolve_axis_into(self, src, axis, taps, out):
+        """One odd zero-exterior pass on ZYX axis 0–2."""
+        return _native._region(self._lib, src, _native._Op.CONVOLVE_AXIS, 0, out, arg=(axis,), weights=taps)
+
+    def convolve_into(self, src, weights, out):
+        """Apply a fixed odd ZYX kernel in sampling order with zero exterior."""
+        return _native._region(self._lib, src, _native._Op.CONVOLVE, 0, out, weights=weights)
+
+    def derivative_into(self, src, axis, order, out):
+        """Zero-exterior Float32 difference on ZYX axis 0–2, order 1–6."""
+        return _native._region(self._lib, src, _native._Op.DERIVATIVE, 0, out, arg=(axis, order))
+
+    def sobel3_into(self, src, out):
+        """Zero-exterior Float32 3D Sobel magnitude."""
+        return _native._region(self._lib, src, _native._Op.SOBEL, 0, out)
+
+    def gradient3_into(self, src, out, *, mode="zero"):
+        """First differences into three Float32 XYZ arrays. Mode applies to XY."""
+        return _native._region(self._lib, src, _native._Op.GRADIENT, 0, out, arg=_native._replicate(mode), components=3)
+
+    def hessian3_into(self, src, out, *, mode="zero"):
+        """Write Float32 XX, XY, XZ, YY, YZ, ZZ. Mode applies to XY."""
+        return _native._region(self._lib, src, _native._Op.HESSIAN, 0, out, arg=_native._replicate(mode), components=6)
+
+    def laplacian_into(self, src, out, *, mode="zero"):
+        """Float32 trace of the Hessian. Mode applies to XY."""
+        return _native._region(self._lib, src, _native._Op.LAPLACIAN, 0, out, arg=_native._replicate(mode))
+
+    def structure_tensor_into(self, src, sigma, rho, scratch, out):
+        """Write six Float32 fields. Pass (scale, radius) twice and flat Float32 scratch."""
+        args, real = _native._tensor_args(sigma, rho)
+        return _native._region(self._lib, src, _native._Op.TENSOR, 0, out, arg=args, real=real, work=(scratch,), components=6)
+
+    def signed_distance_into(self, src, radius, field, line, out):
+        """Banded signed distance from a byte or bool mask into Float32."""
+        return _native._region(self._lib, src, _native._Op.DISTANCE, 0, out, arg=(_native._uint(radius, 32),), work=(field, line))
+
+    def edit_into(self, src, limit, labels, parents, sizes, out, *, fill=0):
+        """Clear small components or fill enclosed holes with a nonzero fill byte."""
+        return _native._region(self._lib, src, _native._Op.EDIT, 0, out, arg=(_native._uint(limit, 32), _native._uint(fill, 8)), work=(labels, parents, sizes))
 
     @staticmethod
     def validate_sampling_source(src):
@@ -1348,3 +1431,18 @@ packed_zonohedral_into = _default.packed_zonohedral_into
 threshold_into = _default.threshold_into
 validate_sampling_source = _default.validate_sampling_source
 zoom_plan = _default.zoom_plan
+window = _default.window
+structure_tensor_workspace_len = _default.structure_tensor_workspace_len
+signed_distance_workspace = _default.signed_distance_workspace
+crop_into = _default.crop_into
+affine_into = _default.affine_into
+convolve_into = _default.convolve_into
+derivative_into = _default.derivative_into
+sobel3_into = _default.sobel3_into
+gradient3_into = _default.gradient3_into
+hessian3_into = _default.hessian3_into
+laplacian_into = _default.laplacian_into
+structure_tensor_into = _default.structure_tensor_into
+signed_distance_into = _default.signed_distance_into
+edit_into = _default.edit_into
+convolve_axis_into = _default.convolve_axis_into

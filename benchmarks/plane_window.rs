@@ -126,8 +126,9 @@ fn main() {
         let table: Vec<_> = masks.iter().map(Vec::as_slice).collect();
         let retained = PlaneWindow::new(dims, FIRST, &table).unwrap();
         let old = baseline::binary_lines(2).unwrap().nth(2).unwrap();
-        let line = chunkprocessing::Ball::zonohedral(2)
+        let line = chunkprocessing::Ball::new(2)
             .unwrap()
+            .approximate()
             .decompose()
             .nth(2)
             .unwrap();

@@ -88,7 +88,12 @@ fn invalid_masks_are_atomic() {
         .unwrap()
         .threshold_into(&[1], 0, Comparison::Greater)
         .is_err());
-    let line = Ball::zonohedral(1).unwrap().decompose().nth(2).unwrap();
+    let line = Ball::new(1)
+        .unwrap()
+        .approximate()
+        .decompose()
+        .nth(2)
+        .unwrap();
     let planes = [&[1u64][..]];
     let win = PlaneWindow::new([2, 1, 1], 0, &planes).unwrap();
     assert!(line
@@ -125,7 +130,7 @@ fn all_packed_passes_match_bytes() {
             let mut out = vec![77; h * p + 2];
             let mut actual = vec![77; h * w];
             for radius in 0..=32 {
-                for line in Ball::zonohedral(radius).unwrap().decompose() {
+                for line in Ball::new(radius).unwrap().approximate().decompose() {
                     for z in [0, 8, d - 1] {
                         let range = line.input_range(op, d, z).unwrap();
                         let src =
@@ -158,25 +163,29 @@ fn resident_plan_checks_scratch_and_final_destination() {
     let mut work = [99u64; 9];
     let mut src = [0; 9];
     src[4] = 2;
-    assert!(Ball::zonohedral(1)
+    assert!(Ball::new(1)
         .unwrap()
+        .approximate()
         .apply_packed(&src, [3; 3], Dilate, &mut work[..8], &mut dst)
         .is_err());
     assert_eq!(dst, [77; 9]);
     assert_eq!(work, [99; 9]);
     let before = allocations::count();
-    Ball::zonohedral(1)
+    Ball::new(1)
         .unwrap()
+        .approximate()
         .apply_packed(&src, [3; 3], Dilate, &mut work, &mut dst)
         .unwrap();
     assert_eq!(dst, [0, 3, 3, 0, 3, 3, 0, 0, 0]);
-    Ball::zonohedral(1)
+    Ball::new(1)
         .unwrap()
+        .approximate()
         .apply_packed(&src, [3; 3], Open, &mut work, &mut dst)
         .unwrap();
     assert_eq!(dst, [0; 9]);
-    Ball::zonohedral(0)
+    Ball::new(0)
         .unwrap()
+        .approximate()
         .apply_packed(&src, [3; 3], Close, &mut [], &mut dst)
         .unwrap();
     assert_eq!(dst, src);
@@ -186,7 +195,12 @@ fn resident_plan_checks_scratch_and_final_destination() {
 #[test]
 fn packed_window_near_coordinate_limit() {
     let z = usize::MAX - 1;
-    let line = Ball::zonohedral(32).unwrap().decompose().nth(2).unwrap();
+    let line = Ball::new(32)
+        .unwrap()
+        .approximate()
+        .decompose()
+        .nth(2)
+        .unwrap();
     let need = line.input_range(BinaryOp::Dilate, usize::MAX, z).unwrap();
     let planes = [&[1u64][..]; 7];
     let win = PlaneWindow::new([usize::MAX, 1, 1], need.start, &planes).unwrap();

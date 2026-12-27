@@ -11,7 +11,7 @@ use std::{marker::PhantomData, ops::Range};
 /// use chunkprocessing::{Ball, PlaneWindow};
 /// let planes: [&[u8]; 3] = [&[0, 0], &[1, 0], &[0, 1]];
 /// let src = PlaneWindow::new([100, 1, 2], 40, &planes).unwrap();
-/// let line = Ball::zonohedral(1).unwrap().decompose().nth(2).unwrap(); // +Z
+/// let line = Ball::new(1).unwrap().approximate().decompose().nth(2).unwrap(); // +Z
 /// let mut dst = [0; 2];
 /// line.dilate(src, 40, &mut dst).unwrap();
 /// assert_eq!(dst, [1, 0]);

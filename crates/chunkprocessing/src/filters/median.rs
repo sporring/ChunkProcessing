@@ -285,16 +285,14 @@ pub fn median_output_into<T: MedianSample, U: MedianOutput<T>>(
     if let Some((len, apply)) = plan::<T, U>(src.shape(), radius)
         .filter(|(len, _)| *len <= scratch.len() && output.shape().extents()[1..] == shape[1..])
     {
-        let plane = |z| src.view_at([z, 0, 0]).plane(z, shape);
         if let Some(out) = dst.dense_data_mut() {
-            // Require a direct borrow for the entire clipped halo before writing.
-            if (support.origin()[0]..support.end()[0]).all(|z| plane(z).is_some()) {
+            if let Some(plane) = src.full_planes(support) {
                 let width = shape[2] as usize;
                 let area = width * shape[1] as usize;
                 for (z, target) in
                     (output.origin()[0]..output.end()[0]).zip(out.chunks_exact_mut(area))
                 {
-                    let table = taps(src.shape(), z, radius, boundary, |k| plane(k).unwrap());
+                    let table = taps(src.shape(), z, radius, boundary, &plane);
                     apply(
                         &table[..2 * radius + 1],
                         width,

@@ -141,8 +141,9 @@ fn main() {
         macro_rules! line {
             ($name:literal,$r:literal,$i:literal,$op:ident) => {{
                 let old = baseline::binary_lines($r).unwrap().nth($i).unwrap();
-                let new = current::Ball::zonohedral($r)
+                let new = current::Ball::new($r)
                     .unwrap()
+                    .approximate()
                     .decompose()
                     .nth($i)
                     .unwrap();
@@ -175,8 +176,9 @@ fn main() {
             ("erode-y-vs-scalar", 1, 1, 0, 1),
             ("erode-xyz-vs-scalar", 5, 9, 1, 2),
         ] {
-            let pass = current::Ball::zonohedral(r)
+            let pass = current::Ball::new(r)
                 .unwrap()
+                .approximate()
                 .decompose()
                 .nth(index)
                 .unwrap();

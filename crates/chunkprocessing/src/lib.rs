@@ -1,7 +1,7 @@
 //! Low-level, synchronous image processing on borrowed buffers.
 //!
 //! A [View] borrows one buffer for reading. A [ViewMut] borrows one for
-//! writing. Use [Window::whole] for a dense image. [Window::slabs] accepts a list
+//! writing. Use [volume] for a complete image or reuse [Window::whole]. [Window::slabs] accepts a list
 //! of consecutive allocations and [Window::grid] accepts a local table of
 //! subvolumes. A [Window] distinguishes the global domain from the data
 //! available for this call. Place the [ViewMut] at the global origin
@@ -101,6 +101,7 @@ mod wide;
 pub use wide::Integer64;
 pub mod spectra;
 pub mod tensor;
+pub mod volume;
 pub use tensor::{structure_tensor_into, StructureTensor, SymmetricMatrix3};
 mod threshold;
 mod view;
@@ -115,7 +116,8 @@ pub use binary_morphology::{
     Ball, BallPass, BinaryContrast, BinaryFilter, BinaryOp, MorphologyError,
 };
 pub use convolution::{
-    convolve_into, convolve_plane_into, correlate_wide_into, ConvolutionError, ConvolutionSample,
+    convolve_axis_into, convolve_into, convolve_plane_into, correlate_wide_into, ConvolutionError,
+    ConvolutionSample,
 };
 pub use gaussian::{gaussian_into, Gaussian, GaussianMode, GaussianPass};
 pub use region::{Boundary, Halo, ImageError, Region, Shape};

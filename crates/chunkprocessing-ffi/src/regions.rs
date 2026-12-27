@@ -1,0 +1,648 @@
+//! Whole views and Z slab lists. This boundary translates memory descriptors
+//! once per call. Coverage and all numerical choices belong to the kernels.
+use super::*;
+use chunkprocessing::{
+    filters,
+    geometry::{self, Interpolation},
+    objects, volume as dense, Boundary, ConvolutionSample, Gaussian, GaussianMode, ImageError,
+    OrderedSample, PlaneBoundary, Region, StructureTensor,
+};
+use std::mem::{align_of, MaybeUninit};
+
+// Values shared with cp_region_op in the private C header.
+mod op {
+    pub(super) const RESIZE: u64 = 1;
+    pub(super) const MINIMUM: u64 = 2;
+    pub(super) const MAXIMUM: u64 = 3;
+    pub(super) const MEDIAN: u64 = 4;
+    pub(super) const GAUSSIAN: u64 = 5;
+    pub(super) const THRESHOLD: u64 = 6;
+    pub(super) const LABEL: u64 = 7;
+    pub(super) const CROP: u64 = 8;
+    pub(super) const AFFINE: u64 = 9;
+    pub(super) const CONVOLVE: u64 = 10;
+    pub(super) const CORRELATE: u64 = 11;
+    pub(super) const DERIVATIVE: u64 = 12;
+    pub(super) const SOBEL: u64 = 13;
+    pub(super) const GRADIENT: u64 = 14;
+    pub(super) const HESSIAN: u64 = 15;
+    pub(super) const LAPLACIAN: u64 = 16;
+    pub(super) const TENSOR: u64 = 17;
+    pub(super) const DISTANCE: u64 = 18;
+    pub(super) const EDIT: u64 = 19;
+    pub(super) const TENSOR_LENGTH: u64 = 20;
+    pub(super) const CONVOLVE_AXIS: u64 = 21;
+}
+
+const INLINE: usize = 16;
+
+#[derive(Clone, Copy)]
+#[repr(C)]
+struct Buffer {
+    data: *mut u8,
+    bytes: u64,
+}
+
+/// Private 64-bit request. See cp_region in chunkprocessing.h.
+#[derive(Clone, Copy)]
+#[repr(C)]
+pub struct RegionCall {
+    shape: [u64; 3],
+    kind: u64,
+    op: u64,
+    src: Buffer,
+    owners: *const Plane<u8>,
+    count: u64,
+    metadata: Buffer,
+    output: [u64; 3],
+    z: u64,
+    dst: [Buffer; 6],
+    work: [Buffer; 3],
+    weights: Buffer,
+    arg: [u64; 3],
+    real: [f64; 12],
+}
+
+/// Bytes needed for checked Rust views beyond inline storage. Zero on overflow.
+#[no_mangle]
+pub extern "C" fn cp_v1_region_bytes(count: u64) -> u64 {
+    if count <= INLINE as u64 {
+        0
+    } else {
+        count
+            .checked_mul(size_of::<View<u8, 3>>() as u64)
+            .unwrap_or(0)
+    }
+}
+
+type R<T> = Result<T, i32>;
+fn checked<T>(v: Result<T, ImageError>) -> R<T> {
+    v.map_err(|_| INVALID)
+}
+
+impl Buffer {
+    fn span(self) -> R<Range<usize>> {
+        if self.bytes == 0 {
+            Ok(0..0)
+        } else {
+            range(self.data, size(self.bytes)?)
+        }
+    }
+    fn len<T>(self) -> R<usize> {
+        let bytes = size(self.bytes)?;
+        if !bytes.is_multiple_of(size_of::<T>())
+            || (bytes != 0 && !self.data.cast::<T>().is_aligned())
+        {
+            return Err(INVALID);
+        }
+        Ok(bytes / size_of::<T>())
+    }
+    // SAFETY: validated exclusive span, live for 'a. T is a primitive with
+    // all bit patterns valid. Each slot is borrowed at most once.
+    unsafe fn write<'a, T>(self) -> R<&'a mut [T]> {
+        let n = self.len::<T>()?;
+        if n == 0 {
+            return Ok(&mut []);
+        }
+        Ok(unsafe { slice::from_raw_parts_mut(self.data.cast(), n) })
+    }
+}
+
+// Ensure a caller's metadata loan never retains pointers after return or unwind.
+struct Clear(*mut u8, usize);
+impl Drop for Clear {
+    fn drop(&mut self) {
+        // SAFETY: constructed only for the validated, exclusive view prefix.
+        unsafe { self.0.write_bytes(0, self.1) }
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Source<'a, T> {
+    Dense(View<'a, T, 3>),
+    Slabs(Window<'a, T, 3>),
+}
+
+impl RegionCall {
+    // All ranges are verified before constructing writable borrows.
+    unsafe fn borrow<T: Copy>(&self, apply: impl FnOnce(Source<T>) -> R<u64>) -> R<u64> {
+        let shape = checked(Shape::new(self.shape))?;
+        let mut writes = [const { 0..0 }; 10];
+        for (r, b) in writes
+            .iter_mut()
+            .zip(self.dst.iter().chain(&self.work).chain([&self.metadata]))
+        {
+            *r = b.span()?;
+        }
+        disjoint(&writes)?;
+        let immutable = |r: Range<usize>| -> R<()> {
+            for w in &writes {
+                separate(&r, w)?;
+            }
+            Ok(())
+        };
+        immutable(range(self, 1)?)?;
+        immutable(self.weights.span()?)?;
+        let n = size(self.count)?;
+        if n == 0 {
+            immutable(self.src.span()?)?;
+            let len = self.src.len::<T>()?;
+            if self.z != 0 || len != checked(shape.elements())? {
+                return Err(INVALID);
+            }
+            // SAFETY: live, immutable and disjoint, aligned and nonempty.
+            let data = unsafe { slice::from_raw_parts(self.src.data.cast::<T>(), len) };
+            return apply(Source::Dense(checked(View::new(data, self.shape))?));
+        }
+        let [depth, h, w] = self.shape;
+        if self.count > depth || self.src.bytes != 0 {
+            return Err(INVALID);
+        }
+        let area = h.checked_mul(w).ok_or(INVALID)?;
+        immutable(range(self.owners, n)?)?;
+        // SAFETY: table range checked above. Descriptors are supplied by the host.
+        let table = unsafe { slice::from_raw_parts(self.owners, n) };
+        for p in table {
+            if !p.len.is_multiple_of(area) {
+                return Err(INVALID);
+            }
+            immutable(range(p.data.cast::<T>(), size(p.len)?)?)?;
+        }
+        let mut local = [MaybeUninit::uninit(); INLINE];
+        let _clear;
+        let views = if n <= INLINE {
+            &mut local[..n]
+        } else {
+            let bytes = n.checked_mul(size_of::<View<T, 3>>()).ok_or(INVALID)?;
+            if size(self.metadata.bytes)? < bytes
+                || !(self.metadata.data as usize).is_multiple_of(align_of::<View<T, 3>>())
+            {
+                return Err(INVALID);
+            }
+            _clear = Clear(self.metadata.data, bytes);
+            // SAFETY: aligned, exclusive raw storage. Clear runs after the
+            // closure on both success and failure, while all owners are live.
+            unsafe { slice::from_raw_parts_mut(self.metadata.data.cast(), n) }
+        };
+        for (slot, p) in views.iter_mut().zip(table) {
+            // SAFETY: all sample ranges checked in the preflight above.
+            let data = unsafe { slice::from_raw_parts(p.data.cast::<T>(), size(p.len)?) };
+            slot.write(checked(
+                View::new(data, [p.len / area, h, w]).and_then(|v| v.at([p.z, 0, 0])),
+            )?);
+        }
+        // SAFETY: every entry was initialized above, and none escapes apply.
+        let views = unsafe { views.assume_init_ref() };
+        apply(Source::Slabs(checked(Window::slabs(shape, 0, views))?))
+    }
+
+    fn extent<T>(&self) -> R<[u64; 3]> {
+        let [depth, h, w] = self.output;
+        let area = h.checked_mul(w).filter(|&x| x > 0).ok_or(INVALID)?;
+        let n = self.dst[0].len::<T>()? as u64;
+        if !n.is_multiple_of(area) {
+            return Err(INVALID);
+        }
+        let d = n / area;
+        if d == 0
+            || self.z.checked_add(d).is_none_or(|end| end > depth)
+            || (self.count == 0 && d != depth)
+        {
+            return Err(INVALID);
+        }
+        Ok([d, h, w])
+    }
+
+    // SAFETY: called only within borrow. First N disjoint outputs are
+    // borrowed once. Owner storage remains pinned until return.
+    unsafe fn outputs<'a, T, const N: usize>(&self) -> R<[ViewMut<'a, T, 3>; N]> {
+        let dims = self.extent::<T>()?;
+        let mut targets = [const { MaybeUninit::uninit() }; N];
+        for (slot, b) in targets.iter_mut().zip(self.dst) {
+            if b.bytes != self.dst[0].bytes {
+                return Err(INVALID);
+            }
+            slot.write(checked(
+                ViewMut::new(unsafe { b.write()? }, dims).and_then(|v| v.at([self.z, 0, 0])),
+            )?);
+        }
+        // SAFETY: N is always 1, 3 or 6. All slots are initialized.
+        Ok(targets.map(|v| unsafe { v.assume_init() }))
+    }
+
+    fn global(&self) -> R<()> {
+        if self.z != 0 || self.output != self.shape {
+            return Err(INVALID);
+        }
+        Ok(())
+    }
+
+    // SAFETY: typed dispatch fixes the element type of every borrowed buffer.
+    unsafe fn ranks<T: OrderedSample + filters::MedianSample>(&self) -> R<u64> {
+        let [a, b, _] = self.arg;
+        let op = self.op;
+        // SAFETY: each branch below consumes disjoint output and work slots
+        // once. Weights are a separate validated, immutable buffer.
+        unsafe {
+            self.borrow::<T>(|src| {
+                if self.output != self.shape {
+                    return Err(INVALID);
+                }
+                if op == op::LABEL {
+                    self.global()?;
+                    let k = u8::try_from(a).map_err(|_| INVALID)?;
+                    let n = checked(Shape::new(self.shape).and_then(|s| s.elements()))?;
+                    macro_rules! label {
+                        ($l:ty) => {{
+                            let parents = self.work[0].write::<$l>()?;
+                            let labels = self.dst[0].write::<$l>()?;
+                            if labels.len() != n {
+                                return Err(INVALID);
+                            }
+                            Ok(checked(match src {
+                                Source::Dense(v) => dense::label_into(
+                                    v,
+                                    k,
+                                    parents,
+                                    checked(ViewMut::new(labels, self.shape))?,
+                                ),
+                                Source::Slabs(w) => objects::label_into(w, k, labels, parents),
+                            })? as u64)
+                        }};
+                    }
+                    return match b {
+                        32 => label!(u32),
+                        64 => label!(u64),
+                        _ => Err(INVALID),
+                    };
+                }
+                let [dst] = self.outputs::<T, 1>()?;
+                let work = self.work[0].write::<T>()?;
+                let result = match op {
+                    op::MINIMUM => match src {
+                        Source::Dense(v) => dense::minimum_into(v, [true; 3], dst),
+                        Source::Slabs(w) => chunkprocessing::minimum_into(w, [true; 3], dst),
+                    },
+                    op::MAXIMUM => match src {
+                        Source::Dense(v) => dense::maximum_into(v, [true; 3], dst),
+                        Source::Slabs(w) => chunkprocessing::maximum_into(w, [true; 3], dst),
+                    },
+                    op::MEDIAN => {
+                        let boundary = match b {
+                            0 => Boundary::Zero,
+                            1 => Boundary::Reflect,
+                            _ => return Err(INVALID),
+                        };
+                        match src {
+                            Source::Dense(v) => {
+                                dense::median_with_boundary_into(v, size(a)?, boundary, work, dst)
+                            }
+                            Source::Slabs(w) => {
+                                filters::median_with_boundary_into(w, size(a)?, boundary, dst, work)
+                            }
+                        }
+                    }
+                    _ => return Err(INVALID),
+                };
+                checked(result)?;
+                Ok(0)
+            })
+        }
+    }
+
+    unsafe fn threshold<T: Copy + PartialOrd>(&self) -> R<u64> {
+        if self.output != self.shape {
+            return Err(INVALID);
+        }
+        let b = self.arg[1];
+        // SAFETY: this operation only borrows a byte destination.
+        unsafe {
+            self.borrow::<T>(|src| {
+                // Raw threshold bytes preserve the precision of integer levels.
+                let level = self.arg.as_ptr().cast::<T>().read_unaligned();
+                let comparison = match b {
+                    0 => Comparison::Greater,
+                    1 => Comparison::GreaterOrEqual,
+                    _ => return Err(INVALID),
+                };
+                let [dst] = self.outputs::<u8, 1>()?;
+                checked(match src {
+                    Source::Dense(v) => dense::threshold_into(v, level, comparison, dst),
+                    Source::Slabs(w) => {
+                        chunkprocessing::threshold_window_into(w, level, comparison, dst)
+                    }
+                })?;
+                Ok(0)
+            })
+        }
+    }
+
+    unsafe fn resize<T: chunkprocessing::Scalar>(&self) -> R<u64> {
+        let a = self.arg[0];
+        // SAFETY: the single destination has the same type as the input.
+        unsafe {
+            self.borrow::<T>(|src| {
+                let [dst] = self.outputs::<T, 1>()?;
+                checked({
+                    let mode = match a {
+                        0 => Interpolation::Nearest,
+                        1 => Interpolation::Linear,
+                        _ => return Err(INVALID),
+                    };
+                    match src {
+                        Source::Dense(v) => dense::resize_into(v, mode, dst),
+                        Source::Slabs(w) => {
+                            geometry::resize_into(w, checked(Shape::new(self.output))?, mode, dst)
+                        }
+                    }
+                })?;
+                Ok(0)
+            })
+        }
+    }
+
+    unsafe fn apply<T: ConvolutionSample>(&self) -> R<u64> {
+        let [a, b, c] = self.arg;
+        let op = self.op;
+        // SAFETY: each branch below consumes disjoint output and work slots
+        // once. Weights are a separate validated, immutable buffer.
+        unsafe {
+            self.borrow::<T>(|src| {
+                if op != op::CROP && self.output != self.shape {
+                    return Err(INVALID);
+                }
+                let [dst] = self.outputs::<T, 1>()?;
+                let work = self.work[0].write::<T>()?;
+                let result = match op {
+                    op::GAUSSIAN => {
+                        let radii = if self.arg == [u64::MAX; 3] {
+                            None
+                        } else {
+                            Some([size(a)?, size(b)?, size(c)?])
+                        };
+                        let g = checked(Gaussian::new(
+                            [self.real[0], self.real[1], self.real[2]],
+                            radii,
+                            GaussianMode::ZyxReflect,
+                        ))?;
+                        match src {
+                            Source::Dense(v) => g.apply_volume(v, work, dst),
+                            Source::Slabs(w) => g.apply(w, work, dst),
+                        }
+                    }
+                    op::CROP => match src {
+                        Source::Dense(v) => dense::crop_into(v, self.arg, dst),
+                        Source::Slabs(w) => geometry::crop_into(w, self.arg, dst),
+                    },
+                    op::CONVOLVE_AXIS => {
+                        let axis = match a {
+                            0 => chunkprocessing::Axis::X,
+                            1 => chunkprocessing::Axis::Y,
+                            2 => chunkprocessing::Axis::Z,
+                            _ => return Err(INVALID),
+                        };
+                        let n = self.weights.len::<T::Weight>()?;
+                        if n == 0 {
+                            return Err(INVALID);
+                        }
+                        let taps = slice::from_raw_parts(self.weights.data.cast::<T::Weight>(), n);
+                        match src {
+                            Source::Dense(v) => dense::convolve_axis_into(v, axis, taps, dst),
+                            Source::Slabs(w) => {
+                                chunkprocessing::convolve_axis_into(w, axis, taps, dst)
+                            }
+                        }
+                    }
+                    op::CONVOLVE | op::CORRELATE => {
+                        let n = self.weights.len::<T::Weight>()?;
+                        if n != checked(Shape::new(self.arg).and_then(|s| s.elements()))? {
+                            return Err(INVALID);
+                        }
+                        let kernel = checked(View::new(
+                            slice::from_raw_parts(self.weights.data.cast::<T::Weight>(), n),
+                            self.arg,
+                        ))?;
+                        // CorrelateInto has always used the fixed Float32 path for Float32.
+                        match (src, op == op::CORRELATE && self.kind != 7) {
+                            (Source::Dense(v), false) => dense::convolve_into(v, kernel, dst),
+                            (Source::Slabs(w), false) => {
+                                chunkprocessing::convolve_into(w, kernel, dst)
+                            }
+                            (Source::Dense(v), true) => dense::correlate_wide_into(v, kernel, dst),
+                            (Source::Slabs(w), true) => {
+                                chunkprocessing::correlate_wide_into(w, kernel, dst)
+                            }
+                        }
+                    }
+                    _ => return Err(INVALID),
+                };
+                checked(result)?;
+                Ok(0)
+            })
+        }
+    }
+    unsafe fn spatial(&self) -> R<u64> {
+        let [a, b, _] = self.arg;
+        if self.op != op::AFFINE && self.output != self.shape {
+            return Err(INVALID);
+        }
+        let boundary = if a == 0 {
+            PlaneBoundary::Zero
+        } else {
+            PlaneBoundary::Replicate
+        };
+        // SAFETY: Float32 sources. Outputs and scratch use distinct validated slots.
+        unsafe {
+            self.borrow::<f32>(|src| {
+                checked(match self.op {
+                    op::AFFINE => {
+                        let rows = *self.real.as_chunks::<4>().0.first_chunk::<3>().unwrap();
+                        let bg = f32::from_bits(a as u32);
+                        let [dst] = self.outputs::<f32, 1>()?;
+                        match src {
+                            Source::Dense(v) => dense::affine_into(v, rows, bg, dst),
+                            Source::Slabs(w) => geometry::affine_into(w, rows, bg, dst),
+                        }
+                    }
+                    op::DERIVATIVE => {
+                        let a = 2u64.checked_sub(a).ok_or(INVALID)?;
+                        let [dst] = self.outputs::<f32, 1>()?;
+                        match src {
+                            Source::Dense(v) => dense::derivative_into(v, size(a)?, size(b)?, dst),
+                            Source::Slabs(w) => {
+                                filters::derivative_into(w, size(a)?, size(b)?, dst)
+                            }
+                        }
+                    }
+                    op::SOBEL => {
+                        let [dst] = self.outputs::<f32, 1>()?;
+                        match src {
+                            Source::Dense(v) => dense::sobel_into(v, dst),
+                            Source::Slabs(w) => filters::sobel_into(w, dst),
+                        }
+                    }
+                    op::GRADIENT if a <= 1 => {
+                        let dst = self.outputs::<f32, 3>()?;
+                        match src {
+                            Source::Dense(v) => dense::gradient_into(v, boundary, dst),
+                            Source::Slabs(w) => filters::gradient_into(w, boundary, dst),
+                        }
+                    }
+                    op::HESSIAN if a <= 1 => {
+                        let dst = SymmetricMatrix3::from_upper_triangle(self.outputs::<f32, 6>()?);
+                        match src {
+                            Source::Dense(v) => dense::hessian_into(v, boundary, dst),
+                            Source::Slabs(w) => filters::hessian_into(w, boundary, dst),
+                        }
+                    }
+                    op::LAPLACIAN if a <= 1 => {
+                        let [dst] = self.outputs::<f32, 1>()?;
+                        match src {
+                            Source::Dense(v) => dense::laplacian_into(v, boundary, dst),
+                            Source::Slabs(w) => filters::laplacian_into(w, boundary, dst),
+                        }
+                    }
+                    op::TENSOR => {
+                        let plan = self.tensor()?;
+                        let dst = SymmetricMatrix3::from_upper_triangle(self.outputs::<f32, 6>()?);
+                        let work = self.work[0].write::<f32>()?;
+                        match src {
+                            Source::Dense(v) => plan.apply_volume(v, work, dst),
+                            Source::Slabs(w) => plan.apply(w, work, dst),
+                        }
+                    }
+                    _ => return Err(INVALID),
+                })?;
+                Ok(0)
+            })
+        }
+    }
+    fn tensor(&self) -> R<StructureTensor> {
+        checked(StructureTensor::new(
+            Some((self.real[0], size(self.arg[0])?)),
+            Some((self.real[1], size(self.arg[1])?)),
+        ))
+    }
+    unsafe fn objects(&self) -> R<u64> {
+        let [a, b, _] = self.arg;
+        if self.output != self.shape {
+            return Err(INVALID);
+        }
+        // SAFETY: Byte masks. Only the selected branch constructs mutable borrows.
+        unsafe {
+            self.borrow::<u8>(|src| {
+                checked(if self.op == op::DISTANCE {
+                    let [dst] = self.outputs::<f32, 1>()?;
+                    let field = self.work[0].write::<f64>()?;
+                    let line = self.work[1].write::<f64>()?;
+                    match src {
+                        Source::Dense(v) => {
+                            dense::signed_distance_into(v, size(a)?, field, line, dst)
+                        }
+                        Source::Slabs(w) => {
+                            objects::signed_distance_into(w, size(a)?, field, line, dst)
+                        }
+                    }
+                } else {
+                    self.global()?;
+                    let limit = u32::try_from(a).map_err(|_| INVALID)?;
+                    let edit = match b {
+                        0 => objects::Edit::RemoveSmall(limit),
+                        1..=255 => objects::Edit::FillHoles(limit, b as u8),
+                        _ => return Err(INVALID),
+                    };
+                    let labels = self.work[0].write::<u32>()?;
+                    let parents = self.work[1].write::<u32>()?;
+                    let sizes = self.work[2].write::<u64>()?;
+                    let dst = self.dst[0].write::<u8>()?;
+                    if dst.len() != checked(Shape::new(self.shape).and_then(|s| s.elements()))? {
+                        return Err(INVALID);
+                    }
+                    match src {
+                        Source::Dense(v) => dense::edit_into(
+                            v,
+                            edit,
+                            labels,
+                            parents,
+                            sizes,
+                            checked(ViewMut::new(dst, self.shape))?,
+                        ),
+                        Source::Slabs(w) => {
+                            objects::edit_into(w, edit, labels, parents, sizes, dst)
+                        }
+                    }
+                })?;
+                Ok(0)
+            })
+        }
+    }
+    unsafe fn dispatch(&self) -> R<u64> {
+        // SAFETY: only these scalar types cross the ABI. Every bit pattern
+        // is valid. Sizes and alignment are checked before typed access.
+        macro_rules! scalar {
+            ($t:ty) => {
+                match self.op {
+                    op::RESIZE => self.resize::<$t>(),
+                    op::MINIMUM..=op::MEDIAN | op::LABEL => self.ranks::<$t>(),
+                    op::THRESHOLD => self.threshold::<$t>(),
+                    _ => self.apply::<$t>(),
+                }
+            };
+        }
+        unsafe {
+            match (self.kind, self.op) {
+                (9, op::MINIMUM..=op::MEDIAN | op::LABEL) => self.ranks::<u64>(),
+                (10, op::MINIMUM..=op::MEDIAN | op::LABEL) => self.ranks::<i64>(),
+                (9, op::THRESHOLD) => self.threshold::<u64>(),
+                (10, op::THRESHOLD) => self.threshold::<i64>(),
+                (11, op::MINIMUM..=op::MEDIAN) => self.ranks::<Mask>(),
+                (11, op::RESIZE) if self.arg[0] == 0 => self.resize::<Mask>(),
+                (7, op::AFFINE | op::DERIVATIVE..=op::TENSOR) => self.spatial(),
+                (1, op::DISTANCE | op::EDIT) => self.objects(),
+                (7, op::TENSOR_LENGTH) => {
+                    let domain = checked(Shape::new(self.shape))?;
+                    let out = checked(Region::new([self.z, 0, 0], self.output))?;
+                    if self.output[1..] != self.shape[1..] || out.end()[0] > self.shape[0] {
+                        return Err(INVALID);
+                    }
+                    Ok(checked(self.tensor()?.workspace_len(domain, out))? as u64)
+                }
+                (1, _) => scalar!(u8),
+                (2, _) => scalar!(i8),
+                (3, _) => scalar!(u16),
+                (4, _) => scalar!(i16),
+                (5, _) => scalar!(u32),
+                (6, _) => scalar!(i32),
+                (7, _) => scalar!(f32),
+                (8, _) => scalar!(f64),
+                _ => Err(INVALID),
+            }
+        }
+    }
+}
+
+/// Apply a checked region operation. Negative values are negated status codes.
+///
+/// # Safety
+/// Keep the request and all descriptors and inputs live and immutable, with
+/// exclusive writable destinations and scratch, until this function returns.
+#[no_mangle]
+pub unsafe extern "C" fn cp_v1_region(request: *const RegionCall) -> i64 {
+    let mut result = 0;
+    let rc = status(std::panic::AssertUnwindSafe(|| {
+        range(request, 1)?;
+        // SAFETY: the header remains immutable until return.
+        let call = unsafe { &*request };
+        result = i64::try_from(unsafe { call.dispatch() }?).map_err(|_| OVERFLOW)?;
+        Ok(())
+    }));
+    if rc == OK {
+        result
+    } else {
+        -i64::from(rc)
+    }
+}
+
+#[cfg(test)]
+#[path = "../tests/unit/regions.rs"]
+mod tests;

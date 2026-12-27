@@ -43,7 +43,12 @@ fn converted(src: &[u8], width: usize, out: &mut [u8]) {
 
 fn main() {
     println!("operation,samples,round,position,route,calls,batch_ns");
-    let line = Ball::zonohedral(1).unwrap().decompose().next().unwrap();
+    let line = Ball::new(1)
+        .unwrap()
+        .approximate()
+        .decompose()
+        .next()
+        .unwrap();
     let mut state = 0xda3f2a81u32;
     for w in [64, 256, 512, 1024] {
         let n = w * w;

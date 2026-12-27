@@ -1,10 +1,12 @@
 //! Dense volumes use the same validated views as the plane and slab calls.
 use super::*;
 use chunkprocessing::{
-    convolve_into, correlate_wide_into,
-    filters::median_output_into,
-    geometry::{resize_into, Interpolation},
-    minimum_into, Boundary, Gaussian, GaussianMode, View,
+    geometry::Interpolation,
+    volume::{
+        convolve_into, correlate_wide_into, maximum_into, median_output_into, minimum_into,
+        resize_into,
+    },
+    Boundary, Gaussian, GaussianMode, View,
 };
 
 type Span<T> = (*mut T, u64);
@@ -24,7 +26,7 @@ unsafe fn volumes<T: Copy, U>(
     output: [u64; 3],
     (dst, dst_len): Span<U>,
     (work, work_len): Span<T>,
-    apply: impl FnOnce(Window<T, 3>, ViewMut<U, 3>, &mut [T]) -> Result<(), chunkprocessing::ImageError>,
+    apply: impl FnOnce(View<T, 3>, ViewMut<U, 3>, &mut [T]) -> Result<(), chunkprocessing::ImageError>,
 ) -> Result<(), i32> {
     // SAFETY: same ownership contract, with checked slice borrows below.
     unsafe {
@@ -35,11 +37,7 @@ unsafe fn volumes<T: Copy, U>(
             (dst, dst_len),
             (work, work_len),
             |input, out, scratch| {
-                apply(
-                    Window::whole(input, dims)?,
-                    ViewMut::new(out, output)?,
-                    scratch,
-                )
+                apply(View::new(input, dims)?, ViewMut::new(out, output)?, scratch)
             },
         )
     }
@@ -152,7 +150,7 @@ macro_rules! mixed_extrema {
             dst: *mut $u,
             m: u64,
         ) -> i32 {
-            use chunkprocessing::extrema_output_into;
+            use chunkprocessing::volume::extrema_output_into;
             status(|| unsafe {
                 if minimum > 1 {
                     return Err(INVALID);
@@ -244,7 +242,6 @@ macro_rules! resize {
                     _ => return Err(INVALID),
                 };
                 let output = [od, oh, ow];
-                let shape = Shape::new(output).map_err(|_| INVALID)?;
                 // SAFETY: caller owns buffers. volumes checks each length independently.
                 unsafe {
                     volumes(
@@ -253,7 +250,7 @@ macro_rules! resize {
                         output,
                         (dst, m),
                         (std::ptr::null_mut(), 0),
-                        |input, out, _| resize_into(input, shape, mode, out),
+                        |input, out, _| resize_into(input, mode, out),
                     )
                 }
             })
@@ -297,7 +294,7 @@ macro_rules! median {
                         (dst, m),
                         (work, s),
                         |input, out, scratch| {
-                            median_output_into(input, radius as usize, boundary, out, scratch)
+                            median_output_into(input, radius as usize, boundary, scratch, out)
                         },
                     )
                 }
@@ -359,7 +356,7 @@ macro_rules! gaussian {
                         (work, s),
                         |input, out, scratch| {
                             Gaussian::new(sigma, radius, GaussianMode::ZyxReflect)?
-                                .apply(input, scratch, out)
+                                .apply_volume(input, scratch, out)
                         },
                     )
                 }

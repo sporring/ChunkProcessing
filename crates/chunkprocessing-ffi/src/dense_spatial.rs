@@ -30,14 +30,15 @@ unsafe fn labels<T: OrderedSample, L: objects::Label>(
         range(work, len)?,
         range(count, 1)?,
     ])?;
-    let window = Window::whole(src, shape.extents()).map_err(|_| INVALID)?;
+    let view = View::new(src, shape.extents()).map_err(|_| INVALID)?;
     // SAFETY: exclusive spans checked above, including the scalar result.
     unsafe {
-        let n = objects::label_into(
-            window,
+        let n = chunkprocessing::volume::label_into(
+            view,
             k,
-            slice::from_raw_parts_mut(dst, src.len()),
             slice::from_raw_parts_mut(work, len),
+            ViewMut::new(slice::from_raw_parts_mut(dst, src.len()), shape.extents())
+                .map_err(|_| INVALID)?,
         )
         .map_err(|_| INVALID)?;
         count.write(n as u64);

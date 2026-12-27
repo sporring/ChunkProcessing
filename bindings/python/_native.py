@@ -68,6 +68,7 @@ def _load(path):
         name: image + [u, p, p, p]
         for name in ("boxes_i32", "boxes_intp", "boxes_yx_i32", "boxes_yx_intp")
     }
+    signatures["distance_scratch"] = [u, u, u, c.c_uint32, c.c_uint32, p]
     signatures["median_preferred_scratch_len"] = [u, u, u, c.c_uint32, flag, p]
     signatures["derivative_workspace_bytes"] = [u, u, u, p, p, p, p, p, p]
     derivative = image + [p, p, p, p, p, c.c_double] + dst + dst
@@ -151,6 +152,13 @@ def _load(path):
         else:
             fn.argtypes = args
             fn.restype = c.c_int32
+    for name, args, result in (("cp_v1_region", [p], c.c_int64),
+                               ("cp_v1_region_bytes", [u], u)):
+        fn = getattr(lib, name, None)
+        if fn is None:
+            complete = False
+        else:
+            fn.argtypes, fn.restype = args, result
     return (lib if hasattr(lib, "cp_v1_threshold") else None), complete
 
 
@@ -348,7 +356,13 @@ def threshold_into(lib, src, level, out):
         raise ValueError("Expected a dense image of rank 1–4")
     if not _dense(out, np.bool_) or out.shape != src.shape or not out.flags.writeable:
         raise ValueError("Expected a matching writable bool destination")
-    dtype = src.dtype
+    dtype, level = _threshold_level(src.dtype, level)
+    fn = getattr(lib, _THRESHOLDS[dtype])
+    _check(fn(src.ctypes.data, src.size, level, 0, out.ctypes.data, out.size))
+    return out
+
+
+def _threshold_level(dtype, level):
     limits = _LIMITS.get(dtype)
     if limits is not None:
         if type(level) is not int:
@@ -374,11 +388,9 @@ def threshold_into(lib, src, level, out):
             level = float(level)
         except OverflowError as e:
             raise ValueError("Level out of range") from e
-        if not math.isfinite(level) or abs(level) > float(np.finfo(src.dtype).max):
+        if not math.isfinite(level) or abs(level) > float(np.finfo(dtype).max):
             raise ValueError("Expected a finite level in the source range")
-    fn = getattr(lib, _THRESHOLDS[dtype])
-    _check(fn(src.ctypes.data, src.size, level, 0, out.ctypes.data, out.size))
-    return out
+    return dtype, level
 
 
 def _rank_suffix(policy, dtype):
@@ -1865,3 +1877,312 @@ def symmetric_eigenvector3_into(lib, a, index, out):
 
 def symmetric_eigensystem3_into(lib, a, out):
     return _symmetric(lib, "eigensystem", a, out, 12)
+
+
+class _Op:
+    RESIZE = 1
+    MINIMUM = 2
+    MAXIMUM = 3
+    MEDIAN = 4
+    GAUSSIAN = 5
+    THRESHOLD = 6
+    LABEL = 7
+    CROP = 8
+    AFFINE = 9
+    CONVOLVE = 10
+    CORRELATE = 11
+    DERIVATIVE = 12
+    SOBEL = 13
+    GRADIENT = 14
+    HESSIAN = 15
+    LAPLACIAN = 16
+    TENSOR = 17
+    DISTANCE = 18
+    EDIT = 19
+    TENSOR_LENGTH = 20
+    CONVOLVE_AXIS = 21
+
+
+# Private cp_region layout. Slab lengths count typed samples. All other
+# lengths count bytes. The header and pins exist only for the native call.
+class _Buffer(c.Structure):
+    _fields_ = [("data", c.c_void_p), ("bytes", c.c_uint64)]
+
+
+class _Slab(c.Structure):
+    _fields_ = [("data", c.c_void_p), ("length", c.c_uint64), ("z", c.c_uint64)]
+
+
+class _Region(c.Structure):
+    u = c.c_uint64
+    _fields_ = [
+        ("shape", u * 3), ("kind", u), ("op", u), ("src", _Buffer),
+        ("owners", c.POINTER(_Slab)), ("count", u), ("metadata", _Buffer),
+        ("output", u * 3), ("z", u), ("dst", _Buffer * 6), ("work", _Buffer * 3),
+        ("weights", _Buffer), ("arg", u * 3), ("real", c.c_double * 12),
+    ]
+
+
+_REGION_KIND = {np.dtype(t): i for i, t in enumerate(
+    ("u1", "i1", "u2", "i2", "u4", "i4", "f4", "f8", "u8", "i8", "?"), 1
+)}
+
+
+def _uint(n, bits=64):
+    if (isinstance(n, bool) or not isinstance(n, (int, np.integer))
+            or not 0 <= int(n) < 1 << bits):
+        raise ValueError(f"Expected an unsigned {bits}-bit integer")
+    return int(n)
+
+
+def _buffer(a):
+    return _Buffer(a.ctypes.data, a.nbytes)
+
+
+def _region_result(lib, call):
+    result = lib.cp_v1_region(c.byref(call))
+    if result < 0:
+        _check(-result)
+    return result
+
+
+def _tensor_args(sigma, rho):
+    for scale in (sigma, rho):
+        if not isinstance(scale, (tuple, list)) or len(scale) != 2:
+            raise ValueError("Expected (sigma, radius) for each smoothing stage")
+    return (_uint(sigma[1]), _uint(rho[1])), (float(sigma[0]), float(rho[0]))
+
+
+def tensor_length(lib, shape, z, depth, sigma, rho):
+    shape = _shape(shape, (3,))
+    args, real = _tensor_args(sigma, rho)
+    call = _Region(shape=shape, kind=7, op=_Op.TENSOR_LENGTH, output=(_uint(depth), *shape[1:]), z=_uint(z))
+    call.arg[:2], call.real[:2] = args, real
+    return _region_result(lib, call)
+
+
+def distance_lengths(lib, shape, depth, radius):
+    triple = (c.c_uint64 * 3)()
+    _check(lib.cp_v1_distance_scratch(*_shape(shape, (3,)), _uint(depth, 32),
+                                      _uint(radius, 32), triple))
+    return triple[0], triple[1] // 8
+
+
+def _region(lib, src, op, z, out, *, output=None, arg=(), real=(), weights=None,
+            work=(), components=1, threshold=None):
+    """Check all current array metadata, then lend addresses for one call."""
+    window = isinstance(src, _Window)
+    if window:
+        owners, first, shape = src._owners, src._first, _shape(src.shape, (3,))
+    else:
+        if type(src) is not np.ndarray:
+            raise ValueError("Expected a ZYX array")
+        owners, first, shape = (src,), 0, src.shape
+    sample = owners[0]
+    dtype = sample.dtype
+    kind = _REGION_KIND.get(dtype)
+    if dtype == np.bool_ and op in (_Op.THRESHOLD, _Op.LABEL, _Op.DISTANCE):
+        kind = 1
+    if not kind or (op in (_Op.AFFINE, _Op.DERIVATIVE, _Op.SOBEL, _Op.GRADIENT, _Op.HESSIAN, _Op.LAPLACIAN, _Op.TENSOR) and kind != 7) or (
+        op in (_Op.DISTANCE, _Op.EDIT) and kind != 1
+    ):
+        raise ValueError("Unsupported dtype for region operation")
+    if len(shape) != 3:
+        raise ValueError("Expected ZYX input")
+    call = _Region(shape=shape, kind=kind, op=op, z=_uint(z))
+    if window:
+        table = (_Slab * len(owners))()
+        call.owners, call.count = table, len(owners)
+        length = lib.cp_v1_region_bytes(len(owners))
+        if length:
+            metadata = (c.c_uint64 * ((length + 7) // 8))()
+            call.metadata = _Buffer(c.addressof(metadata), length)
+    for i, a in enumerate(owners):
+        if not _volume(a, dtype) or a.shape[1:] != shape[1:]:
+            raise ValueError("Expected contiguous slabs with matching XY and dtype")
+        if window:
+            table[i] = _Slab(a.ctypes.data, a.size, _uint(first))
+            first += a.shape[0]
+        else:
+            call.src = _buffer(a)
+    outputs = (out,) if components == 1 else tuple(out)
+    if len(outputs) != components:
+        raise ValueError("Incorrect number of output components")
+    result = dtype
+    if op == _Op.THRESHOLD:
+        result = np.bool_
+        storage, level = _threshold_level(dtype, threshold)
+        value = storage.type(level)
+        arg = (int.from_bytes(value.tobytes(), "little"), 0)
+    elif op == _Op.LABEL:
+        result = np.int32 if math.prod(shape) < 2**31 - 2 else np.intp
+        arg = (*arg, np.dtype(result).itemsize * 8)
+    elif op == _Op.DISTANCE:
+        result = np.float32
+    if type(outputs[0]) is not np.ndarray or outputs[0].ndim != 3:
+        raise ValueError("Expected a ZYX destination")
+    dims = outputs[0].shape
+    if op in (_Op.CROP, _Op.AFFINE):
+        output = (_uint(z + dims[0]), *dims[1:])
+    domain = shape if output is None else _shape(output, (3,))
+    call.output[:] = domain
+    if (dims[1:] != domain[1:] or (not window and dims != domain)
+            or (op in (_Op.LABEL, _Op.EDIT) and dims != shape)):
+        raise ValueError("Invalid output extent")
+    for i, a in enumerate(outputs):
+        _destination(a, dims, result)
+        if a.ndim != 3 or not a.size:
+            raise ValueError("Expected nonempty ZYX destination")
+        call.dst[i] = _buffer(a)
+    if weights is not None:
+        if not _dense(weights, np.float64 if kind == 8 else np.float32) or weights.ndim != (1 if op == _Op.CONVOLVE_AXIS else 3):
+            raise ValueError("Expected contiguous weights of the matching rank and precision")
+        call.weights = _buffer(weights)
+        if op != _Op.CONVOLVE_AXIS:
+            arg = weights.shape
+    for i, a in enumerate(work):
+        if a is not None:
+            required = {
+                _Op.LABEL: (np.uint32 if result == np.int32 else np.uint64,),
+                _Op.DISTANCE: (np.float64, np.float64),
+                _Op.EDIT: (np.uint32, np.uint32, np.uint64),
+            }.get(op, (dtype,))[i]
+            if not _dense(a, required) or a.ndim != 1 or not a.flags.writeable:
+                raise ValueError("Expected writable flat scratch of the required dtype")
+            call.work[i] = _buffer(a)
+    if op in (_Op.DERIVATIVE, _Op.CONVOLVE_AXIS):
+        arg = (2 - _uint(arg[0]), *arg[1:])
+    call.arg[:len(arg)] = tuple(_uint(a) for a in arg)
+    call.real[:len(real)] = real
+    count = _region_result(lib, call)
+    return count if op == _Op.LABEL else out
+
+
+def _affine_args(rows, background):
+    rows = tuple(tuple(row) for row in rows)
+    if len(rows) != 3 or any(len(row) != 4 for row in rows):
+        raise ValueError("Expected three XYZ rows of four coefficients")
+    bits = int.from_bytes(np.float32(background).tobytes(), "little")
+    return (bits,), tuple(float(x) for row in rows for x in row)
+
+
+def _offset(offset):
+    values = _integers(offset)
+    if len(values) != 3:
+        raise ValueError("Expected a ZYX offset")
+    return values
+
+
+def _replicate(mode):
+    if mode not in ("zero", "replicate"):
+        raise ValueError("Expected zero or replicate for XY")
+    return (int(mode == "replicate"),)
+
+
+class _Window:
+    """Borrow consecutive, independent full-XY slabs. Z indices are global."""
+    __slots__ = ("_lib", "_owners", "_first", "shape")
+
+    def __init__(self, lib, shape, slabs, first_z):
+        self._lib = lib
+        self.shape = _shape(shape, (3,))
+        self._first = _uint(first_z)
+        if not isinstance(slabs, (tuple, list)) or not slabs:
+            raise ValueError("Expected a nonempty sequence of ZYX slabs")
+        self._owners = tuple(slabs)
+        if any(type(a) is not np.ndarray for a in self._owners):
+            raise ValueError("Expected NumPy owners")
+
+    def resize_into(self, output_shape, z, out, *, mode="linear"):
+        """Resize using the logical output shape and first destination Z."""
+        if mode not in ("nearest", "linear"):
+            raise ValueError("Expected nearest or linear")
+        return _region(self._lib, self, _Op.RESIZE, z, out, output=output_shape, arg=(int(mode == "linear"),))
+
+    def minimum_into(self, z, out):
+        """Reflected radius-one minimum, with total floating order."""
+        return _region(self._lib, self, _Op.MINIMUM, z, out)
+
+    def maximum_into(self, z, out):
+        """Reflected radius-one maximum, with total floating order."""
+        return _region(self._lib, self, _Op.MAXIMUM, z, out)
+
+    def median_into(self, z, radius, out, *, mode="zero", scratch=None):
+        """Median on globally nonsingleton axes, with total floating order."""
+        if mode not in ("zero", "reflect"):
+            raise ValueError("Expected zero or reflect")
+        r = _uint(radius, 32)
+        src = self._owners[0]
+        scratch = _workspace(src, scratch, (2*r + 1)**sum(n > 1 for n in self.shape))
+        return _region(self._lib, self, _Op.MEDIAN, z, out, arg=(r, int(mode == "reflect")), work=(scratch,))
+
+    def gaussian_zyx_into(self, z, sigma, out, *, radius=None, scratch=None):
+        """Matching-type ZYX smoothing with reflected exterior."""
+        _, values, _, radii, _ = _gaussian_parameters(3, sigma, None, radius, 0)
+        arg = (2**64 - 1,) * 3 if radii is None else tuple(radii)
+        planes = max(0, sum(s > 0 for s in values) - 1)
+        work = _workspace(self._owners[0], scratch, planes * math.prod(self.shape[1:]))
+        return _region(self._lib, self, _Op.GAUSSIAN, z, out, arg=arg, real=values, work=(work,))
+
+    def threshold_into(self, z, level, out):
+        """Strict comparison into a Boolean destination."""
+        return _region(self._lib, self, _Op.THRESHOLD, z, out, threshold=level)
+
+    def label_into(self, connectivity, labels, parents):
+        """Label the complete domain and return the component count."""
+        label_workspace_len(self.shape, connectivity)
+        return _region(self._lib, self, _Op.LABEL, 0, labels, arg=(connectivity,), work=(parents,))
+
+    def correlate_into(self, z, weights, out):
+        """Apply the same stored-order weights and arithmetic as correlate_into."""
+        return _region(self._lib, self, _Op.CORRELATE, z, out, weights=weights)
+
+    def crop_into(self, z, offset, out):
+        """Copy a box from a ZYX offset into out."""
+        return _region(self._lib, self, _Op.CROP, z, out, arg=_offset(offset))
+
+    def affine_into(self, z, rows, background, out):
+        """Sample Float32 with three inverse XYZ rows and constant background."""
+        args, real = _affine_args(rows, background)
+        return _region(self._lib, self, _Op.AFFINE, z, out, arg=args, real=real)
+
+    def convolve_into(self, z, weights, out):
+        """Apply a fixed odd ZYX kernel in sampling order with zero exterior."""
+        return _region(self._lib, self, _Op.CONVOLVE, z, out, weights=weights)
+
+    def derivative_into(self, z, axis, order, out):
+        """Zero-exterior Float32 difference on ZYX axis 0–2, order 1–6."""
+        return _region(self._lib, self, _Op.DERIVATIVE, z, out, arg=(axis, order))
+
+    def sobel3_into(self, z, out):
+        """Zero-exterior Float32 3D Sobel magnitude."""
+        return _region(self._lib, self, _Op.SOBEL, z, out)
+
+    def gradient3_into(self, z, out, *, mode="zero"):
+        """First differences into three Float32 XYZ arrays. Mode applies to XY."""
+        return _region(self._lib, self, _Op.GRADIENT, z, out, arg=_replicate(mode), components=3)
+
+    def hessian3_into(self, z, out, *, mode="zero"):
+        """Write Float32 XX, XY, XZ, YY, YZ, ZZ. Mode applies to XY."""
+        return _region(self._lib, self, _Op.HESSIAN, z, out, arg=_replicate(mode), components=6)
+
+    def laplacian_into(self, z, out, *, mode="zero"):
+        """Float32 trace of the Hessian. Mode applies to XY."""
+        return _region(self._lib, self, _Op.LAPLACIAN, z, out, arg=_replicate(mode))
+
+    def structure_tensor_into(self, z, sigma, rho, scratch, out):
+        """Write six Float32 fields. Pass (scale, radius) twice and flat Float32 scratch."""
+        args, real = _tensor_args(sigma, rho)
+        return _region(self._lib, self, _Op.TENSOR, z, out, arg=args, real=real, work=(scratch,), components=6)
+
+    def signed_distance_into(self, z, radius, field, line, out):
+        """Banded signed distance from a byte or bool mask into Float32."""
+        return _region(self._lib, self, _Op.DISTANCE, z, out, arg=(_uint(radius, 32),), work=(field, line))
+
+    def edit_into(self, limit, labels, parents, sizes, out, *, fill=0):
+        """Clear small components or fill enclosed holes with a nonzero fill byte."""
+        return _region(self._lib, self, _Op.EDIT, 0, out, arg=(_uint(limit, 32), _uint(fill, 8)), work=(labels, parents, sizes))
+
+    def convolve_axis_into(self, z, axis, taps, out):
+        """One odd zero-exterior pass on ZYX axis 0–2."""
+        return _region(self._lib, self, _Op.CONVOLVE_AXIS, z, out, arg=(axis,), weights=taps)

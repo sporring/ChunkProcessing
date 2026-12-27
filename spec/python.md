@@ -1,4 +1,4 @@
-# Python whole-array interface
+# Python array and window interface
 
 [PackedMask](operations/binary-images.md) is an opt-in whole-array wrapper.
 The caller supplies UInt64 storage and a logical width or explicitly
@@ -32,7 +32,32 @@ nearest exterior and no prefilter. Keep the general dtype table unchanged.
 
 [Array revision 2](operations/array-round-two.md) extends the original subset below with mixed-output filters, widened Sobel, per-axis extrema, integer splines and YX measurements.
 
-The `chunkprocessing` module takes one NumPy array per image. It has no list of owners, plane index, halo, output origin, scheduling or library handle argument. A whole array with a singleton dimension is still one image. The private `_native.py` module takes an explicit library handle for qim3d development. It also accepts whole images only.
+Whole-array calls take one NumPy source per image, including images with
+a singleton dimension. For consecutive ZYX allocations use the explicit
+[window interface](bindings.md#whole-volumes-and-z-windows). Keep qim3d
+on its existing resident calls unless it opts in.
+
+## Direct spatial calls
+
+Use [paired operations](../docs/API.md#paired-operations) for the complete
+cross-language mapping. The signatures below apply to the module and to
+`open_backend()`. For local `w = cp.window(shape, slabs, first_z=0)` calls
+replace `src` with global output `z`, as in `w.convolve_into(z, weights, out)`.
+For `w.resize_into(output_shape, z, out, mode="linear")` give the full target.
+For `w.edit_into` and `w.label_into` omit `src` and `z`. All work arrays below
+are flat, writable, disjoint loans. No window writes past the active destination.
+
+| Whole-volume operation | Arguments and semantics |
+|---|---|
+| `crop_into(src, offset, out)` | Nonnegative ZYX offset from the global output origin |
+| `affine_into(src, rows, background, out)` | Float32 inverse XYZ 3×4 map, [strict interpolation bounds](operations/geometry.md#affine-resampling) |
+| `convolve_into(src, weights, out)`, `convolve_axis_into(src, axis, taps, out)` | Zero exterior, [typed accumulation](operations/convolution-3d.md), ZYX index for one axis |
+| `derivative_into(src, axis, order, out)`, `sobel3_into(src, out)` | Zero-exterior Float32 differences of order 1–6, or 3D Sobel magnitude |
+| `gradient3_into(src, out, mode="zero")`, `hessian3_into`, `laplacian_into` | Three, six or one Float32 destinations. Optional keyword `mode="replicate"` extends XY. Z stays zero. |
+| `structure_tensor_into(src, sigma, rho, scratch, out)` | Six Float32 outputs. Each scale is (sigma, radius). Size Float32 storage by `structure_tensor_workspace_len(shape, z, depth, sigma, rho)`. |
+| `signed_distance_into(src, radius, field, line, out)` | Byte or Boolean to Float32. Query two Float64 counts with `signed_distance_workspace(shape, depth, radius)`. |
+| `edit_into(src, limit, labels, parents, sizes, out, fill=0)` | UInt8, complete domain, UInt32 label and parent scratch, UInt64 sizes. Keyword `fill` selects removal (0) or hole filling (1–255). |
+
 
 The [wheel](packages.md) loads the matching adjacent Rust shared library once. Source builds require `CHUNKPROCESSING_LIB`. An explicit override takes precedence and an invalid path fails before execution. Use its private C calling convention directly via ctypes. One synchronous native computation per operation, with the GIL released and strong array references alive. The caller prevents resizing, concurrent mutation and aliasing during the call. Rust retains no pointers and starts no threads. No compiled Python or C shim is required.
 

@@ -128,13 +128,15 @@ impl<'a, T> View<'a, T, 3> {
         Some(&self.data[..self.layout.dense_len()?])
     }
 
-    // Called at [z,0,0] after full XY coverage has been checked.
-    pub(crate) fn plane(&self, z: u64, shape: [u64; 3]) -> Option<&'a [T]> {
-        if self.region().end()[1..] != shape[1..] || self.layout.strides[1] as u64 != shape[2] {
-            return None;
-        }
+    pub(crate) fn has_full_planes(&self, shape: [u64; 3]) -> bool {
+        self.region().end()[1..] == shape[1..] && self.layout.strides[1] as u64 == shape[2]
+    }
+
+    // Window::full_planes has checked each owner before the first write.
+    pub(crate) fn plane(&self, z: u64, shape: [u64; 3]) -> &'a [T] {
+        debug_assert!(self.has_full_planes(shape));
         let offset = self.layout.range([z, 0, 0]).start;
-        Some(&self.data[offset..offset + shape[1] as usize * shape[2] as usize])
+        &self.data[offset..offset + shape[1] as usize * shape[2] as usize]
     }
 }
 

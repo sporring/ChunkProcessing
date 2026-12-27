@@ -65,7 +65,12 @@ fn reuse_a_nonzero_origin_across_kernels_and_output_planes() {
 
 #[test]
 fn asymmetric_line_reuses_extra_planes_and_clips_at_the_physical_end() {
-    let line = Ball::zonohedral(1).unwrap().decompose().nth(2).unwrap();
+    let line = Ball::new(1)
+        .unwrap()
+        .approximate()
+        .decompose()
+        .nth(2)
+        .unwrap();
     let src = PlaneWindow::new([8, 1, 1], 4, &[&[1], &[0], &[0], &[1]]).unwrap();
     for (z, expected) in [(5, 0), (6, 1), (7, 1)] {
         let mut dst = [99];
@@ -128,7 +133,12 @@ fn repeated_calls_only_visit_the_requested_support() {
     let src = PlaneWindow::from_owners([100, 1, 1], 40, &owners).unwrap();
     let visits = || owners.each_ref().map(|p| p.visits.get());
     assert_eq!(visits(), [1; 7]);
-    let line = Ball::zonohedral(1).unwrap().decompose().nth(2).unwrap();
+    let line = Ball::new(1)
+        .unwrap()
+        .approximate()
+        .decompose()
+        .nth(2)
+        .unwrap();
     let mut dst = [99];
     line.apply(src, BinaryOp::Dilate, 42, &mut dst).unwrap();
     assert_eq!(dst, [1]);

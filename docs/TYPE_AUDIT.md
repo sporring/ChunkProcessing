@@ -1,5 +1,7 @@
 # Typed API audit and migration
 
+For all three interfaces see [migration from 0.1.0](MIGRATION.md).
+
 These changes apply to development sources after `ffe7c84`. The published
 0.1.0 artifacts are unchanged. Rebuild the managed wrapper and native
 library together. The public .NET overloads and named parameters are unchanged.

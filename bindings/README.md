@@ -127,7 +127,7 @@ ThresholdInto covers all ten numeric types. Use the same public name for byte, U
 
 ## Python volumes
 
-The [Python module](python/chunkprocessing.py) exposes [whole-array operations](../spec/python.md) only. Use the [wheel](../docs/PACKAGING.md#qim3d) or put `bindings/python` on `PYTHONPATH` and set `CHUNKPROCESSING_LIB` to the release library below. Both forms provide [explicit backend selection](../spec/python.md#selecting-a-numerical-backend) and sampling source validation.
+The [Python module](python/chunkprocessing.py) exposes [whole-array operations](../spec/python.md) and explicit [Z windows](../docs/API.md#whole-volumes-and-z-windows). Use the [wheel](../docs/PACKAGING.md#qim3d) or put `bindings/python` on `PYTHONPATH` and set `CHUNKPROCESSING_LIB` to the release library below. Both forms provide [explicit backend selection](../spec/python.md#selecting-a-numerical-backend) and sampling source validation.
 
 ```python
 import numpy as np

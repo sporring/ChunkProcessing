@@ -160,6 +160,7 @@ pub use median::{
 
 mod derivatives;
 pub use derivatives::{
-    gradient_plane_into, gradient_plane_with_boundary_into, hessian_plane_into,
-    hessian_plane_with_boundary_into, laplacian_plane_into, laplacian_plane_with_boundary_into,
+    gradient_into, gradient_plane_into, gradient_plane_with_boundary_into, hessian_into,
+    hessian_plane_into, hessian_plane_with_boundary_into, laplacian_into, laplacian_plane_into,
+    laplacian_plane_with_boundary_into,
 };

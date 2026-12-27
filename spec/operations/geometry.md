@@ -28,6 +28,13 @@ For f32/f64 magnitude use sqrt(sum of squares). For squared magnitude omit the s
 
 ## Resampling
 
+For a whole image use `volume::resize_into(src, mode, dst)?`.
+The source and destination views supply the full shapes. Preserve the
+same endpoint coordinates, nearest ties, linear arithmetic and destination
+rounding as `geometry::resize_into(window, output_shape, mode, dst)` for
+every Scalar type. See the [volume contract](../windows.md#operation-signatures).
+Check against a hand-computed ramp and a partitioned resize in both modes.
+
 StackChunk 349–555 uses explicit output sizes for resize and positive factors for resample. Round scaled sizes to nearest with midpoint away from zero and a minimum of one. For explicit resize the endpoint spacing is (input−1)/(output−1) unless either length is one, when spacing is one. Preserve the factor path's own spacing and missing source metadata behavior. Accept normalized nearest-neighbor and linear names including nn. Reject unknown names, zero lengths and nonpositive factors.
 
 ChunkProcessing explicit-size resize uses the same endpoint mapping on Z, Y and X. When an input axis has one sample, every requested output coordinate on that axis maps to zero. A singleton output samples index zero. This revises the previous XY exterior rule independently of the historical StackProcessing spacing convention. Both nearest and linear must replicate a single 7 to a constant image and a 1×3 row to three identical rows at 3×3. Use global extents even for a partial destination. Explicit physical transforms retain their own background rules.

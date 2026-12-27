@@ -1,32 +1,30 @@
 #!/bin/sh
-# Build the baseline and candidate with the same benchmark driver.
+# Use each revision's spelling of the Ball API with the same workload.
 set -eu
-out=${1:-target/packed-padding}
+out=${1:-target/packed-sweep}
 mkdir -p "$(dirname "$out")"
 mkdir "$out"
+out=$(cd "$out" && pwd)
 root="$out/source"
 mkdir "$root"
-base=ceaf0e281800fd9646f4274a9c939696c43a5f53
-git archive "$base" crates/chunkprocessing | tar -xf - -C "$root"
-mkdir -p "$root/benchmarks/packed" "$root/tests/support"
-cp benchmarks/Cargo.* "$root/benchmarks/"
-cp benchmarks/packed/*.rs "$root/benchmarks/packed/"
-cp tests/support/allocations.rs "$root/tests/support/"
+base=0565aea865a696635263170a6bc95b41f7ebca17
+git archive "$base" crates/chunkprocessing/src benchmarks/packed tests/support | tar -xf - -C "$root"
 {
     echo "Baseline $base"
-    echo "Candidate changes to binary.rs and binary_morphology.rs relative to $base"
-    git hash-object crates/chunkprocessing/src/binary.rs crates/chunkprocessing/src/binary_morphology.rs
+    git rev-parse HEAD
+    git status --short -- crates/chunkprocessing/src benchmarks/packed tests/support
+    git hash-object crates/chunkprocessing/src/binary_morphology.rs benchmarks/packed/padding.rs
     rustc -Vv
     uname -msr
-    echo "RUSTFLAGS=${RUSTFLAGS:-}"
 } > "$out/host.txt"
-for label in old new; do
-    if [ "$label" = new ]; then
-        cp crates/chunkprocessing/src/binary.rs crates/chunkprocessing/src/binary_morphology.rs "$root/crates/chunkprocessing/src/"
-    fi
-    cargo build --manifest-path "$root/benchmarks/Cargo.toml" --locked --release --bin cp-packed --target-dir "$out/build"
-    cp "$out/build/release/cp-packed" "$out/$label"
-done
+build() {
+    rustc -O --edition 2021 --crate-name chunkprocessing --crate-type rlib \
+        crates/chunkprocessing/src/lib.rs --out-dir "$out"
+    rustc -O --edition 2021 --extern chunkprocessing="$out/libchunkprocessing.rlib" \
+        benchmarks/packed/main.rs -o "$out/$1"
+}
+(cd "$root" && build old)
+build new
 stamp() {
     date -u '+%Y-%m-%dT%H:%M:%SZ'
     if command -v pmset >/dev/null; then
@@ -34,7 +32,9 @@ stamp() {
         pmset -g custom | grep -E '^AC Power|^Battery Power|lowpowermode' || :
     fi
 }
-for n in 1 2 3 4 5; do
+# Warm the host before rotating process order. Keep the warm-up observations.
+"$out/new" --padding > "$out/warmup.csv"
+for n in 1 2 3 4 5 6 7 8; do
     if [ $((n%2)) = 1 ]; then order="old new"; else order="new old"; fi
     for label in $order; do
         echo "$n $label" >> "$out/host.txt"
@@ -43,4 +43,4 @@ for n in 1 2 3 4 5; do
         stamp >> "$out/host.txt"
     done
 done
-python3 -B benchmarks/packed/padding_summary.py "$out" > "$out/summary.csv"
+python3 -B benchmarks/packed/padding_summary.py "$out" 8 > "$out/summary.csv"

@@ -1,0 +1,79 @@
+# From 0.1.0 to the development tree
+
+This guide compares the Git tag `v0.1.0` with the working sources intended
+for 0.1.1. The source version fields still read `0.1.0`. Use a matching
+local build of the [Python wheel and NuGet package](PACKAGING.md) or
+[build from source](API.md#build-from-source). A package installed from
+the public 0.1.0 release lacks these additions. Keep the numerical library
+beside its matching adapter. An old `CHUNKPROCESSING_LIB` override can
+select an incompatible binary.
+
+## Choose a call by input layout
+
+| Input | Rust | Python | .NET |
+|---|---|---|---|
+| One complete image | `volume::` functions taking `View` and `ViewMut` | `cp.*_into(src, …)` | `Native.*Into(shape, src, …)` or a flat span for threshold |
+| Consecutive Z owners, possibly with a halo | `Window::slabs` and the existing window functions | `w = cp.window(shape, slabs, first_z=…)` then `w.*_into(z, …)` | `Native.*WindowInto(shape, slabs, z, …)` |
+| One scheduled output plane | `PlaneWindow` where supported | Use a depth-one output on a window | Existing `*PlaneInto` methods |
+| Independently tiled X, Y and Z | `Window::grid` for kernels supporting tiled rows | No general grid adapter | No general grid adapter |
+
+Full-volume Rust calls infer the complete shape from the views. Keep
+the window call for a global offset. Reuse plans for repeated applications.
+Windowed labeling and object edits require **all** input owners and an entire
+destination. For genuinely streamed labels use the Rust or .NET scan,
+face merge, compaction and remapping calls. A label may change after a
+bridge in the last plane.
+
+See [paired calls and examples](API.md#whole-volumes-and-z-windows) and
+the [operation contract](../spec/operations/volume.md) for precise
+signatures. The numerical kernel controls halo coverage. Scheduling,
+ownership and release stay with the caller.
+
+## Rust source changes
+
+| Earlier code | Current code |
+|---|---|
+| `ImageView`, `ImageViewMut` | `View`, `ViewMut`. Keep ZYX extents and element strides. |
+| Separate plane dimensions and implicitly positioned slices | `PlaneWindow::new(dims, first_z, &planes)?`. Pass the global output Z separately. Use `from_owners` for custom owners. |
+| Typed convolution helpers | `convolve_into`, `convolve_axis_into`, `convolve_plane_into` and `convolve_axis_plane_into` infer sample and weight types. Keep `correlate_wide_into` for Float64 accumulation. |
+| `Gaussian::apply_into` or typed helpers | `g.apply(window, work, dst)` or `g.apply_volume(view, work, dst)`. A one-off `gaussian_into` allocates its own taps and workspace. |
+| `TensorPlan`, six unnamed inputs or outputs | `StructureTensor` with `apply` or `apply_volume`. Use `SymmetricMatrix3` with named XX, XY, XZ, YY, YZ, ZZ fields for tensors, Hessians, responses and eigensystems. |
+| Footprint and rectangle `apply_into`, `rank_into`, `workspace` | [Prepared filters](API.md#reuse-rust-filters) take views, an operation and caller scratch before the destination. Use `apply`, `rank`, `workspace_len` and named filter methods. Analysis and spline sizing also use `workspace_len`. |
+| `binary_lines`, `binary_plan`, `binary_branches` | [Ball](API.md#ball-morphology-in-rust) uses `Ball::new(radius)?`. Select `.approximate()` for directional passes. Use `.xy()` for two spatial dimensions. Query `passes`, `decompose` or `branches` on the chosen ball. |
+| `Plan::columns`, `z_slabs_in_place` | [FFT](API.md#fourier-transforms) uses `fft::Plan::complex_1d(length)` and `complex_1d_in_place`. Batch size counts independent transforms. One-call real and complex transforms accept dense views. |
+| Separate noise seed and first sample | Pass a mutable [RandomGenerator](API.md#noise-generation). Use `new`, `seeded` or `seeded_at`. Advance once per new sample and reuse halos. |
+| `otsu(keys, counts)`, `moments(keys, counts)`, `quantile(keys, counts, q)` | Construct `HistogramView::integer`, `uniform` or `explicit`. Call `otsu_threshold()`, `moments_threshold()` or `quantile(q)`. `moment(order, center)` is a population moment. See [histogram queries](API.md#histogram-queries) for statistics macros. |
+| Same-type `stretch_into` | `stretch_into::<S, D>` accepts independent source and destination types. Type inference normally suffices. The scale is computed in Float64. The per-sample map uses Float64 if either endpoint type is Int32, UInt32 or Float64, otherwise Float32. |
+
+See the [typed function mapping](TYPE_AUDIT.md) for casts, histogram
+accumulation, equalization, sampling, statistics and removed aliases.
+
+## Binding changes
+
+- **Python** uses `threshold_into`, `maximum_into`, `minimum_into` and
+  `correlate_into` in place of the four old type-suffixed convenience
+  functions. The module and `open_backend()` expose the same functions.
+  Existing whole-array callers need no window construction. The new
+  direct stencil names are distinct from the existing smoothed analysis
+  functions. Read [Python layouts and eligibility](../spec/python.md).
+- **.NET** supports offsets in `Plane`, full-XY slabs, `BinaryPlanXY`,
+  `HistogramView`, generator overloads, six-connected label replay and
+  [memory accounting](../spec/bindings.md#net-numerical-memory-accounting).
+  Read the table from the **loaded assembly**. Use `WindowWorkspaceBytes`
+  for new window calls and `PlaneWorkspaceBytes` for existing plane calls.
+- **Packed masks** use caller-owned UInt64 rows. Threshold, comparison,
+  Boolean algebra, counting and approximate morphology can stay packed.
+  See [packed binary images](API.md#packed-binary-images) for row pitch
+  and tail rules. Ordinary Python bool and .NET byte outputs remain available.
+
+## Results to recheck
+
+Zonohedral erosion now reflects offsets and reverses the order of the
+directional passes. Regenerate expected erosion, opening and closing
+results. Exact ball filtering and directional approximation have different
+footprints. Selecting XY also changes the treatment of the Z exterior.
+Check stretch values near rounding boundaries when moving to Float64
+arithmetic. Int32 fixed and axis convolution now accumulate in Float64.
+A unit coefficient preserves 16,777,217. See the [numerical rules](../spec/numerics.md). Preserve strict Python versus inclusive .NET thresholding,
+the selected correlation precision and the distinction between reflected
+ZYX and zero-exterior XYZ Gaussian smoothing.

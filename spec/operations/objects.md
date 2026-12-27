@@ -16,6 +16,19 @@ Check a single foreground voxel in a large zero field with r = 2. Expect −1 at
 
 ## Labels
 
+### Whole-volume six-connectivity
+
+`volume::connected_components_into(src, parents, dst)?` returns the
+UInt32 count, excluding background. Use the [volume views](../windows.md#operation-signatures)
+and at least `objects::label_workspace_len(src.shape())?` UInt32 parents
+(ceil(N/2) + 1). The source is UInt8. Any nonzero value is foreground.
+Label face-connected samples in first ZYX occurrence order, starting at
+one, with zero background. Resolve late bridges before returning. Reuse
+the global window algorithm, with no allocation or temporary mask.
+Test a late bridge, diagonal contacts, a singleton and insufficient scratch.
+
+### Consumer references
+
 StackProcessing connectedComponents groups nonzero u8 samples with six face neighbors in 3D. Emit u32 labels with zero background. The SAUF implementation labels slabs, resolves unions across Z and retains labeled slabs through stitching. A final ID can depend on a bridge in the last plane.
 
 **Proposed** — Validate positive window size and check label capacity. Budget at least 4N bytes for N retained labels plus equivalence tables and input or require explicit replay/spill. Keep component equivalence, deterministic numbering and presentation order as separate checks. Compare exact public IDs on the pinned input for each supported partition. Establish whether reference numbering changes with window size before promising invariant IDs.

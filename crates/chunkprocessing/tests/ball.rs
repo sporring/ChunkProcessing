@@ -16,8 +16,9 @@ fn opening_and_closing_do_not_walk() {
         let mut a = cube;
         let mut b = [0; 17 * 17];
         for _ in 0..2 {
-            Ball::zonohedral(1)
+            Ball::new(1)
                 .unwrap()
+                .approximate()
                 .apply_packed(&a, [17; 3], op, &mut work, &mut b)
                 .unwrap();
             assert!(b == cube, "{op:?} translated the block");
@@ -76,12 +77,8 @@ fn dense_streaming_and_packed_agree() {
     for xy in [false, true] {
         for r in [0, 1, 2, 3] {
             for exact in [true, false] {
-                let b = if exact {
-                    Ball::exact(r)
-                } else {
-                    Ball::zonohedral(r)
-                }
-                .unwrap();
+                let ball = Ball::new(r).unwrap();
+                let b = if exact { ball } else { ball.approximate() };
                 let ball = if xy { b.xy() } else { b };
                 for (filter, op) in [
                     (Dilate, Operation::Dilation),
@@ -140,7 +137,7 @@ fn dense_streaming_and_packed_agree() {
 
 #[test]
 fn typed_shortcuts_and_errors() {
-    let exact = Ball::exact(1).unwrap();
+    let exact = Ball::new(1).unwrap();
     let mut a = [0i16; 27];
     a[13] = 100;
     let src = View::new(&a, [3; 3]).unwrap();
@@ -158,8 +155,8 @@ fn typed_shortcuts_and_errors() {
         .maximum(src, &mut [], ViewMut::new(&mut out, [3; 3]).unwrap())
         .unwrap();
     assert_eq!(out.iter().filter(|&&v| v == 100).count(), 5);
-    assert!(Ball::exact(33).is_err());
-    assert!(Ball::zonohedral(33).is_err());
+    assert!(Ball::new(33).is_err());
+    assert!(Ball::new(33).map(Ball::approximate).is_err());
     let mut mask = [99];
     let pass = exact.decompose().next().unwrap();
     assert!(pass
@@ -170,12 +167,47 @@ fn typed_shortcuts_and_errors() {
         )
         .is_err());
     assert_eq!(mask, [99]);
-    let line = Ball::zonohedral(1)
+    let line = Ball::new(1)
         .unwrap()
+        .approximate()
         .passes(BinaryFilter::Erode)
         .next()
         .unwrap()
         .1;
     assert_eq!(line.input_range(BinaryOp::Erode, 8, 4).unwrap(), 3..5);
     assert_eq!(line.input_range(BinaryOp::Dilate, 8, 4).unwrap(), 4..6);
+}
+
+#[test]
+fn approximation_is_an_explicit_per_sweep_choice() {
+    let ball = Ball::new(1).unwrap();
+    let approx = ball.approximate();
+    assert_eq!(ball.xy().approximate(), approx.xy());
+    assert_eq!(approx.approximate(), approx);
+    assert_eq!(ball.passes(Dilate).count(), 1);
+    assert_eq!(approx.passes(Dilate).count(), 3);
+    assert_eq!(approx.xy().passes(Dilate).count(), 2);
+
+    // Check an exact 65-plane diameter at both Z boundaries and a word seam.
+    let shape = [65, 1, 65];
+    let mut src = [0u64; 130];
+    src[2 * 32 + 1] = 1;
+    let mut out = [u64::MAX; 131];
+    let before = allocations::count();
+    Ball::new(32)
+        .unwrap()
+        .apply_packed(&src, shape, Dilate, &mut [], &mut out[..130])
+        .unwrap();
+    assert_eq!(before, allocations::count());
+    for z in 0..65i32 {
+        let i = 2 * z as usize;
+        assert_eq!(out[i + 1], 1);
+        for x in 0..64i32 {
+            assert_eq!(
+                out[i] >> x & 1,
+                u64::from((x - 64).pow(2) + (z - 32).pow(2) <= 1024)
+            );
+        }
+    }
+    assert_eq!(out[130], u64::MAX);
 }

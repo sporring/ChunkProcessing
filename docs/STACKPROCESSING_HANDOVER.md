@@ -1,5 +1,53 @@
 # StackProcessing handover — adopt ChunkProcessing numerical and memory defaults
 
+## Resident and independently owned Z inputs
+
+Use [the development interface](MIGRATION.md) with its matching native
+library. [Paired methods](API.md#paired-operations) accept either a dense
+span or a borrowed Z interval. Existing plane calls remain useful when
+only one output plane is ready. Do not copy adjacent rentals into a
+combined input buffer or run separate complete-volume filters per rental.
+
+For a general Z interval, hand off one `Plane` per contiguous full-XY
+slab. Set Z to its global start, ByteOffset to the first active byte in
+the owner and ByteLength to the active bytes across all its planes. The
+first and last slabs may include extra valid samples. Size the output
+span to exactly the requested number of complete XY planes. A singleton
+input descriptor can represent a proper subregion.
+
+```fsharp
+open System
+open ChunkProcessing
+
+let input = Shape3(4UL, 1UL, 1UL)
+let target = Shape3(7UL, 1UL, 1UL)
+let owners = [| Plane(1UL, [|99uy; 10uy; 20uy; 99uy|], 1, 2) |]
+let dst = Array.zeroCreate<byte> 3
+Native.ResizeWindowInto<byte>(input, owners, target, 2UL, dst.AsSpan())
+assert (dst = [|10uy; 15uy; 20uy|])
+```
+
+- Rent `Native.WindowWorkspaceBytes(owners.Length)` aligned bytes when
+  nonzero. Pass that loan as the last argument. It includes checked Rust
+  views and the managed descriptors and pins beyond their inline limits.
+  Numerical scratch is additional. All borrows end before return. Retain
+  each owner through its last consumer, including error paths.
+- `Native.ConvolveInto<T,K>` and `ConvolveWindowInto<T,K>` use the
+  fixed-plane arithmetic. Choose `K = float32` except for Float64 source.
+  `CorrelateInto` and `CorrelateWindowInto` retain wider integer sums.
+- `Native.ConnectedComponentsInto` and `ConnectedComponentsWindowInto`
+  require **complete coverage**, N UInt32 output entries and
+  `Native.LabelParentLength(shape)` UInt32 parents. The returned count
+  excludes background. Keep the existing five scan and replay primitives
+  for bounded-memory streams with delayed global equivalences.
+- Tensor operations accept two explicit scales and radii. Query
+  `Native.StructureTensorWorkspaceLength` for the requested interval.
+  Budget the short-lived Float64 coefficient arrays separately according
+  to the [memory contract](../spec/bindings.md#net-numerical-memory-accounting).
+
+The [managed tests](../bindings/dotnet/labels.fsx) include late bridges,
+subranges of thick owners, invalid overlaps, repeated loans and cleanup.
+
 ## Development build CPU and memory integration
 
 Keep using the ordinary Cargo release and the same .NET methods. On x86-64

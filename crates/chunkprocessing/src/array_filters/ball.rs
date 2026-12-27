@@ -55,8 +55,7 @@ impl Ball {
                     out,
                 );
             }
-            Ok(())
-        })?;
+        });
         if matches!(op, WhiteTophat | BlackTophat) {
             for (v, &s) in dst.iter_mut().zip(src) {
                 *v = if op == WhiteTophat {

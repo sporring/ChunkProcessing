@@ -256,18 +256,63 @@ The Rust executable builds warned that local rust-objcopy could not load
 libLLVM to strip debug information. Both optimized binaries ran, and
 the matched shared libraries built with the toolchain library path set.
 
-Run from the root with a fresh output directory. The shell driver
-uses the current benchmark sources and applies only the two binary
-kernel source files to the pinned baseline. To repeat the Python check
+To regenerate the historical summary, use the archived five pairs.
+To repeat the Python check
 build the corresponding release libraries in separate directories as
 in the [row cache comparison](../WIDE_MORPHOLOGY.md#reproduce), substituting
 `ceaf0e2` and copying `binary.rs` and `binary_morphology.rs` instead of
 `array_filters/extended.rs`. Supply those two paths below.
 
 ```sh
-sh benchmarks/packed/padding.sh target/packed-padding
 python3 -B benchmarks/packed/padding_summary.py benchmarks/packed/results/padding
 for n in 1 2 3 4 5; do
     python3 -B benchmarks/packed/padding_binding.py "$old" "$new" "$n"
 done > target/packed-padding/python.csv
 ```
+
+## Reusing resident planes
+
+The Rust volume call borrows one packed slice per pass. The streamed call
+borrows a checked plane table. Both use a generic plane accessor in the
+same kernel. This removes the resident array of 65 slice descriptors
+(1,040 bytes of source-level storage on a 64-bit target). It does not
+change caller scratch. Erosion includes the center so the high bits
+of a partial word stay zero. Only directional dilations with an X shift
+can need a separate tail cleanup.
+
+The [driver](padding.rs) measures opening at radius 3 followed by closing
+at radius 5, with every output word checked against a byte reference
+after each stage. The [runner](padding.sh) compares `0565aea` with the
+working tree, compiling the driver at each revision to match the Rust
+constructor spelling. It uses standalone `rustc -O` and the default
+target, one worker, one initial process for warm-up and eight alternating
+pairs of fresh processes. Each process rotates the routes, retains round
+zero as warm-up and measures eight rounds. The summary gives medians of
+process medians in milliseconds and the median paired baseline/current
+time ratio. It checks foreground counts, unchanged scratch and zero heap
+allocations. Run from the repository root with a fresh destination.
+
+```sh
+sh benchmarks/packed/padding.sh target/packed-sweep
+```
+
+On Apple M1 with rustc 1.100.1, AC power and Low Power Mode off, a first
+version removing the descriptor table was slower at width 1,025. Keeping
+the merge loop out of line, preserving early exits and skipping redundant
+tail writes removed that regression. Recheck both aligned and unaligned
+widths on other processors and compiler versions.
+
+The [M1 measurements](results/reuse/summary.csv) include [per-process
+observations and power readings](results/reuse/). Representative paired
+speedups for the complete opening and closing sequence are below.
+
+| Z × Y × X | Resident | Streamed |
+|---|---:|---:|
+| 32 × 257 × 64 | 2.35× | 1.93× |
+| 32 × 257 × 65 | 1.24× | 1.14× |
+| 32 × 257 × 1,025 | 1.10× | 1.05× |
+| 32 × 1,024 × 1,024 | 1.01× | 1.01× |
+
+The largest case was effectively tied. At width 1,025 all eight pairs
+favored the new implementation for both layouts. The comparison includes
+both descriptor handling and changes to the packed merge loop.

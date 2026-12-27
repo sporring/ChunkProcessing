@@ -2,15 +2,17 @@
 
 ## Rust interface
 
-Choose `Ball::exact(radius)?` for the filled integer Euclidean ball or
-`Ball::zonohedral(radius)?` for the directional approximation. Both accept
-0..=32 in this implementation. The approximation uses the Jensen parameters.
+Construct a filled integer Euclidean ball with `Ball::new(radius)?` for
+0..=32. The default is exact. Use `ball.approximate()` to select the
+directional algorithm with the Jensen parameters. It returns a copy and
+preserves the radius and XY selection. Query scratch and passes on the
+same selection used for computation.
 Neither changes algorithm with CPU, storage or budget. Call `.xy()` for an
 explicit disk or projected approximation on each slice. The default is 3D,
 including when depth is one.
 
 ```rust
-let ball = Ball::zonohedral(3)?;
+let ball = Ball::new(3)?.approximate();
 let mut work = vec![0u8; ball.workspace_len(Operation::Opening, src.shape())?];
 ball.open(src, &mut work, dst)?;
 ```
@@ -33,6 +35,12 @@ then `pass.apply(src, op, z, dst)` for canonical 0/1 bytes or
 `pass.apply_packed(src, op, width, z, dst)` for packed words. The low-level
 `ball.decompose()` gives the forward sequence of elements. Reverse the sequence
 for erosion. Radius zero gives an empty sequence. No pass allocates.
+
+For resident input, borrow the full volume once per pass and index planes
+directly without constructing a descriptor table per output. Share the
+packed plane computation with streamed calls. Each streamed call validates
+only the required padding and support before mutation. The resident call
+validates external padding once before its first write.
 
 ## Numerical contract
 
@@ -89,7 +97,7 @@ For erosion the managed caller reverses the line indices and swaps before/after.
 
 ## Explicit XY projection (development sources)
 
-Use Rust `Ball::zonohedral(radius)?.xy().passes(filter)` or .NET
+Use Rust `Ball::new(radius)?.approximate().xy().passes(filter)` or .NET
 `Native.BinaryPlanXY(filter, radius)` to run a slice independently. Use
 the same pass methods and global Z as for the 3D plan. Every pass needs
 exactly that plane, even inside a deeper dataset. Only an explicit

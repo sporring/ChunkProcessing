@@ -67,12 +67,14 @@ fn trial(shape: [usize; 3]) {
             let before = allocations::count();
             let start = Instant::now();
             if resident {
-                Ball::zonohedral(3)
+                Ball::new(3)
                     .unwrap()
+                    .approximate()
                     .apply_packed(&dense, shape, Open, &mut scratch, &mut a)
                     .unwrap();
-                Ball::zonohedral(5)
+                Ball::new(5)
                     .unwrap()
+                    .approximate()
                     .apply_packed(&a, shape, Close, &mut scratch, &mut b)
                     .unwrap();
             } else {

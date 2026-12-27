@@ -1,0 +1,685 @@
+using System;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+
+namespace ChunkProcessing;
+
+public static unsafe partial class Native
+{
+    private enum RegionOp : ulong
+    {
+        Resize = 1,
+        Minimum = 2,
+        Maximum = 3,
+        Median = 4,
+        Gaussian = 5,
+        Threshold = 6,
+        Label = 7,
+        Crop = 8,
+        Affine = 9,
+        Convolve = 10,
+        Correlate = 11,
+        Derivative = 12,
+        Sobel = 13,
+        Gradient = 14,
+        Hessian = 15,
+        Laplacian = 16,
+        Tensor = 17,
+        Distance = 18,
+        Edit = 19,
+        TensorLength = 20,
+        ConvolveAxis = 21,
+    }
+
+    // Private cp_region layout. Only the slab descriptors use element counts.
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Loan(void* data, ulong bytes)
+    {
+        public void* Data = data;
+        public ulong Bytes = bytes;
+        public static Loan Of<T>(T* data, int length) where T : unmanaged
+            => new(data, (ulong)length * (ulong)sizeof(T));
+    }
+
+    [InlineArray(6)] private struct Targets { private Loan first; }
+    [InlineArray(3)] private struct Scratch { private Loan first; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct RegionCall
+    {
+        public Shape3 Shape;
+        public ulong Kind;
+        public RegionOp Op;
+        public Loan Source;
+        public PlaneDescriptor* Owners;
+        public ulong Count;
+        public Loan Metadata;
+        public Shape3 Output;
+        public ulong Z;
+        public Targets Dst;
+        public Scratch Work;
+        public Loan Weights;
+        public ulong A, B, C;
+        public fixed double Real[12];
+    }
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern long cp_v1_region(RegionCall* call);
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern ulong cp_v1_region_bytes(ulong count);
+
+    /// <summary>Combined pin, descriptor and native view workspace in bytes for a window.
+    /// Use an eight-byte aligned loan, separate from all samples and scratch.</summary>
+    public static int WindowWorkspaceBytes(int count)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        return checked(PlaneWorkspaceBytes(count) + (int)cp_v1_region_bytes((ulong)count));
+    }
+
+    private static RegionCall RegionFor<T>(Shape3 shape, RegionOp op, ulong z = 0) where T : unmanaged
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        ulong kind = typeof(T) == typeof(byte) ? 1UL : typeof(T) == typeof(sbyte) ? 2UL
+            : typeof(T) == typeof(ushort) ? 3UL : typeof(T) == typeof(short) ? 4UL
+            : typeof(T) == typeof(uint) ? 5UL : typeof(T) == typeof(int) ? 6UL
+            : typeof(T) == typeof(float) ? 7UL : typeof(T) == typeof(double) ? 8UL
+            : typeof(T) == typeof(ulong) ? 9UL : typeof(T) == typeof(long) ? 10UL
+            : throw new NotSupportedException("Expected an integer or Float32/64.");
+        return new RegionCall { Shape = shape, Output = shape, Kind = kind, Op = op, Z = z };
+    }
+
+    private static int RunRegion(RegionCall* call)
+    {
+        long result = cp_v1_region(call);
+        if (result < 0) Check(checked((int)-result));
+        return checked((int)result);
+    }
+
+    private static void Separate(Loan a, Loan b)
+    {
+        if (a.Bytes != 0 && b.Bytes != 0 && (byte*)a.Data < (byte*)b.Data + b.Bytes &&
+            (byte*)b.Data < (byte*)a.Data + a.Bytes)
+            throw new ArgumentException("Overlapping window workspace.");
+    }
+
+    private static int RunWindow<T>(RegionCall* call, ReadOnlySpan<Plane> slabs,
+        Span<byte> workspace) where T : unmanaged
+    {
+        int n = slabs.Length;
+        int bytes = WindowWorkspaceBytes(n);
+        if (workspace.Length < bytes) throw new ArgumentException("Short window workspace.");
+        var loan = workspace[..bytes];
+        int tableBytes = PlaneWorkspaceBytes(n);
+        Span<PlaneDescriptor> table = tableBytes == 0 ? stackalloc PlaneDescriptor[n]
+            : MemoryMarshal.Cast<byte, PlaneDescriptor>(loan[..(n * sizeof(PlaneDescriptor))]);
+        Span<GCHandle> pins = tableBytes == 0 ? stackalloc GCHandle[n]
+            : MemoryMarshal.Cast<byte, GCHandle>(loan[(n * sizeof(PlaneDescriptor))..tableBytes]);
+        fixed (byte* start = loan)
+        fixed (PlaneDescriptor* descriptors = table)
+        {
+            if (bytes != 0)
+            {
+                if (((nuint)start & 7) != 0) throw new ArgumentException("Unaligned window workspace.");
+                CheckTableStorage(loan, slabs);
+                var storage = Loan.Of(start, bytes);
+                for (int i = 0; i < 6; ++i) Separate(storage, call->Dst[i]);
+                for (int i = 0; i < 3; ++i) Separate(storage, call->Work[i]);
+                Separate(storage, call->Weights);
+            }
+            int pinned = 0;
+            try
+            {
+                Pin(slabs, sizeof(T), descriptors, pins, ref pinned);
+                call->Count = (ulong)n;
+                call->Owners = descriptors;
+                call->Metadata = Loan.Of(start + tableBytes, bytes - tableBytes);
+                return RunRegion(call);
+            }
+            finally
+            {
+                while (pinned > 0) pins[--pinned].Free();
+                loan.Clear();
+            }
+        }
+    }
+
+    /// <summary>Resize a Z window. Output is the global shape and z is the first requested output plane.</summary>
+    public static void ResizeWindowInto<T>(Shape3 shape, ReadOnlySpan<Plane> slabs, Shape3 output,
+        ulong z, Span<T> dst, bool linear = true, Span<byte> workspace = default) where T : unmanaged
+    {
+        var call = RegionFor<T>(shape, RegionOp.Resize, z);
+        call.Output = output;
+        call.A = linear ? 1UL : 0;
+        fixed (T* p = dst)
+        {
+            call.Dst[0] = Loan.Of(p, dst.Length);
+            RunWindow<T>(&call, slabs, workspace);
+        }
+    }
+
+    /// <summary>Reflected radius-one minimum over a borrowed Z interval.</summary>
+    public static void MinimumWindowInto<T>(Shape3 shape, ReadOnlySpan<Plane> slabs, ulong z,
+        Span<T> dst, Span<byte> workspace = default) where T : unmanaged
+        => ExtremaWindow(shape, slabs, z, dst, workspace, RegionOp.Minimum);
+
+    /// <summary>Reflected radius-one maximum over a borrowed Z interval.</summary>
+    public static void MaximumWindowInto<T>(Shape3 shape, ReadOnlySpan<Plane> slabs, ulong z,
+        Span<T> dst, Span<byte> workspace = default) where T : unmanaged
+        => ExtremaWindow(shape, slabs, z, dst, workspace, RegionOp.Maximum);
+
+    private static void ExtremaWindow<T>(Shape3 shape, ReadOnlySpan<Plane> slabs, ulong z,
+        Span<T> dst, Span<byte> workspace, RegionOp op) where T : unmanaged
+    {
+        var call = RegionFor<T>(shape, op, z);
+        fixed (T* p = dst)
+        {
+            call.Dst[0] = Loan.Of(p, dst.Length);
+            RunWindow<T>(&call, slabs, workspace);
+        }
+    }
+
+    /// <summary>Exact median using globally active axes. Supply typed scratch and optional descriptor bytes.</summary>
+    public static void MedianWindowInto<T>(Shape3 shape, ReadOnlySpan<Plane> slabs, ulong z, uint radius,
+        Span<T> dst, Span<T> scratch, bool reflect = false, Span<byte> workspace = default) where T : unmanaged
+    {
+        var call = RegionFor<T>(shape, RegionOp.Median, z);
+        call.A = radius;
+        call.B = reflect ? 1UL : 0;
+        fixed (T* p = dst, w = scratch)
+        {
+            call.Dst[0] = Loan.Of(p, dst.Length);
+            call.Work[0] = Loan.Of(w, scratch.Length);
+            RunWindow<T>(&call, slabs, workspace);
+        }
+    }
+
+    /// <summary>Reflected ZYX smoothing. Supply the same triples and scratch as GaussianZyxInto.</summary>
+    public static void GaussianZyxWindowInto<T>(Shape3 shape, ReadOnlySpan<Plane> slabs, ulong z,
+        ReadOnlySpan<double> sigma, Span<T> dst, Span<T> scratch, ReadOnlySpan<ulong> radius = default,
+        Span<byte> workspace = default) where T : unmanaged
+    {
+        if (sigma.Length != 3 || radius.Length is not (0 or 3)) throw new ArgumentException("Expected ZYX triples.");
+        var call = RegionFor<T>(shape, RegionOp.Gaussian, z);
+        for (int i = 0; i < 3; ++i) call.Real[i] = sigma[i];
+        call.A = call.B = call.C = ulong.MaxValue;
+        if (!radius.IsEmpty) (call.A, call.B, call.C) = (radius[0], radius[1], radius[2]);
+        fixed (T* p = dst, w = scratch)
+        {
+            call.Dst[0] = Loan.Of(p, dst.Length);
+            call.Work[0] = Loan.Of(w, scratch.Length);
+            RunWindow<T>(&call, slabs, workspace);
+        }
+    }
+
+    /// <summary>Write byte 1 for samples greater than or equal to level and 0 otherwise.</summary>
+    public static void ThresholdWindowInto<T>(Shape3 shape, ReadOnlySpan<Plane> slabs, ulong z,
+        T level, Span<byte> dst, Span<byte> workspace = default) where T : unmanaged
+    {
+        var call = RegionFor<T>(shape, RegionOp.Threshold, z);
+        *(T*)&call.A = level;
+        call.B = 1;
+        fixed (byte* p = dst)
+        {
+            call.Dst[0] = Loan.Of(p, dst.Length);
+            RunWindow<T>(&call, slabs, workspace);
+        }
+    }
+
+    /// <summary>Label six-connected nonzero voxels in a complete list of byte slabs. Return the component count.</summary>
+    public static int ConnectedComponentsWindowInto(Shape3 shape, ReadOnlySpan<Plane> slabs,
+        Span<uint> parents, Span<uint> dst, Span<byte> workspace = default)
+    {
+        var call = RegionFor<byte>(shape, RegionOp.Label);
+        call.A = 1;
+        call.B = 32;
+        fixed (uint* p = dst, w = parents)
+        {
+            call.Dst[0] = Loan.Of(p, dst.Length);
+            call.Work[0] = Loan.Of(w, parents.Length);
+            return RunWindow<byte>(&call, slabs, workspace);
+        }
+    }
+
+    private static void Kernel<T, K>(ref RegionCall call, Shape3 kernel, K* weights, int length)
+        where T : unmanaged where K : unmanaged
+    {
+        if (typeof(K) != (typeof(T) == typeof(double) ? typeof(double) : typeof(float)))
+            throw new ArgumentException("Expected Float64 weights for Float64 samples, otherwise Float32.");
+        (call.A, call.B, call.C) = (kernel.Depth, kernel.Height, kernel.Width);
+        call.Weights = Loan.Of(weights, length);
+    }
+
+    private static void Tensor(RegionCall* call, double sigma, uint radius, double rho, uint integrationRadius)
+    {
+        call->A = radius;
+        call->B = integrationRadius;
+        call->Real[0] = sigma;
+        call->Real[1] = rho;
+    }
+
+    /// <summary>Number of caller Float32 elements for one tensor output interval at global Z.</summary>
+    public static int StructureTensorWorkspaceLength(Shape3 shape, ulong z, ulong depth,
+        double sigma, uint radius, double rho, uint integrationRadius)
+    {
+        var call = RegionFor<float>(shape, RegionOp.TensorLength, z);
+        call.Output = new(depth, shape.Height, shape.Width);
+        Tensor(&call, sigma, radius, rho, integrationRadius);
+        return RunRegion(&call);
+    }
+
+    /// <summary>Copy a box starting at the supplied ZYX offset.</summary>
+    public static void CropInto<T>(Shape3 shape, ReadOnlySpan<T> src, Shape3 output, ulong offsetZ, ulong offsetY,
+        ulong offsetX, Span<T> dst)
+        where T : unmanaged
+    {
+        var call = RegionFor<T>(shape, RegionOp.Crop);
+        call.Output = output;
+        (call.A, call.B, call.C) = (offsetZ, offsetY, offsetX);
+        fixed (T* input = src)
+        fixed (T* pdst = dst)
+        {
+            call.Source = Loan.Of(input, src.Length);
+            call.Dst[0] = Loan.Of(pdst, dst.Length);
+            RunRegion(&call);
+        }
+    }
+
+    /// <summary>Copy a box starting at the supplied ZYX offset. Supply full-XY slabs and descriptor workspace as needed.</summary>
+    public static void CropWindowInto<T>(Shape3 shape, ReadOnlySpan<Plane> slabs, ulong z, Shape3 output,
+        ulong offsetZ, ulong offsetY, ulong offsetX, Span<T> dst, Span<byte> workspace = default)
+        where T : unmanaged
+    {
+        var call = RegionFor<T>(shape, RegionOp.Crop, z);
+        call.Output = output;
+        (call.A, call.B, call.C) = (offsetZ, offsetY, offsetX);
+        fixed (T* pdst = dst)
+        {
+            call.Dst[0] = Loan.Of(pdst, dst.Length);
+            RunWindow<T>(&call, slabs, workspace);
+        }
+    }
+
+    /// <summary>Apply three inverse XYZ rows with constant background.</summary>
+    public static void AffineInto(Shape3 shape, ReadOnlySpan<float> src, Shape3 output, ReadOnlySpan<double> rows,
+        float background, Span<float> dst)
+    {
+        var call = RegionFor<float>(shape, RegionOp.Affine);
+        if (rows.Length != 12) throw new ArgumentException("Expected three inverse XYZ rows.");
+        call.Output = output;
+        call.A = BitConverter.SingleToUInt32Bits(background);
+        for (int i = 0; i < 12; ++i) call.Real[i] = rows[i];
+        fixed (float* input = src)
+        fixed (float* pdst = dst)
+        {
+            call.Source = Loan.Of(input, src.Length);
+            call.Dst[0] = Loan.Of(pdst, dst.Length);
+            RunRegion(&call);
+        }
+    }
+
+    /// <summary>Apply three inverse XYZ rows with constant background. Supply full-XY slabs and descriptor workspace as needed.</summary>
+    public static void AffineWindowInto(Shape3 shape, ReadOnlySpan<Plane> slabs, ulong z, Shape3 output,
+        ReadOnlySpan<double> rows, float background, Span<float> dst, Span<byte> workspace = default)
+    {
+        var call = RegionFor<float>(shape, RegionOp.Affine, z);
+        if (rows.Length != 12) throw new ArgumentException("Expected three inverse XYZ rows.");
+        call.Output = output;
+        call.A = BitConverter.SingleToUInt32Bits(background);
+        for (int i = 0; i < 12; ++i) call.Real[i] = rows[i];
+        fixed (float* pdst = dst)
+        {
+            call.Dst[0] = Loan.Of(pdst, dst.Length);
+            RunWindow<float>(&call, slabs, workspace);
+        }
+    }
+
+    /// <summary>Apply an odd ZYX kernel in sampling order with ConvolvePlaneInto precision.</summary>
+    public static void ConvolveInto<T, K>(Shape3 shape, ReadOnlySpan<T> src, Shape3 kernel, ReadOnlySpan<K> weights,
+        Span<T> dst)
+        where T : unmanaged where K : unmanaged
+    {
+        var call = RegionFor<T>(shape, RegionOp.Convolve);
+        fixed (T* input = src)
+        fixed (K* taps = weights)
+        fixed (T* pdst = dst)
+        {
+            call.Source = Loan.Of(input, src.Length);
+            Kernel<T, K>(ref call, kernel, taps, weights.Length);
+            call.Dst[0] = Loan.Of(pdst, dst.Length);
+            RunRegion(&call);
+        }
+    }
+
+    /// <summary>Apply an odd ZYX kernel in sampling order with ConvolvePlaneInto precision. Supply full-XY slabs and descriptor workspace as needed.</summary>
+    public static void ConvolveWindowInto<T, K>(Shape3 shape, ReadOnlySpan<Plane> slabs, ulong z, Shape3 kernel,
+        ReadOnlySpan<K> weights, Span<T> dst, Span<byte> workspace = default)
+        where T : unmanaged where K : unmanaged
+    {
+        var call = RegionFor<T>(shape, RegionOp.Convolve, z);
+        fixed (K* taps = weights)
+        fixed (T* pdst = dst)
+        {
+            Kernel<T, K>(ref call, kernel, taps, weights.Length);
+            call.Dst[0] = Loan.Of(pdst, dst.Length);
+            RunWindow<T>(&call, slabs, workspace);
+        }
+    }
+
+    /// <summary>Apply one odd axis pass in sampling order with ConvolvePlaneInto precision.</summary>
+    public static void ConvolveAxisInto<T, K>(Shape3 shape, ReadOnlySpan<T> src, Axis axis, ReadOnlySpan<K> weights,
+        Span<T> dst)
+        where T : unmanaged where K : unmanaged
+    {
+        var call = RegionFor<T>(shape, RegionOp.ConvolveAxis);
+        fixed (T* input = src)
+        fixed (K* taps = weights)
+        fixed (T* pdst = dst)
+        {
+            call.Source = Loan.Of(input, src.Length);
+            Kernel<T, K>(ref call, default, taps, weights.Length);
+            call.A = (ulong)axis;
+            call.Dst[0] = Loan.Of(pdst, dst.Length);
+            RunRegion(&call);
+        }
+    }
+
+    /// <summary>Apply one odd axis pass in sampling order with ConvolvePlaneInto precision. Supply full-XY slabs and descriptor workspace as needed.</summary>
+    public static void ConvolveAxisWindowInto<T, K>(Shape3 shape, ReadOnlySpan<Plane> slabs, ulong z, Axis axis,
+        ReadOnlySpan<K> weights, Span<T> dst, Span<byte> workspace = default)
+        where T : unmanaged where K : unmanaged
+    {
+        var call = RegionFor<T>(shape, RegionOp.ConvolveAxis, z);
+        fixed (K* taps = weights)
+        fixed (T* pdst = dst)
+        {
+            Kernel<T, K>(ref call, default, taps, weights.Length);
+            call.A = (ulong)axis;
+            call.Dst[0] = Loan.Of(pdst, dst.Length);
+            RunWindow<T>(&call, slabs, workspace);
+        }
+    }
+
+    /// <summary>Apply an odd ZYX kernel in sampling order with CorrelateInto precision. Supply full-XY slabs and descriptor workspace as needed.</summary>
+    public static void CorrelateWindowInto<T, K>(Shape3 shape, ReadOnlySpan<Plane> slabs, ulong z, Shape3 kernel,
+        ReadOnlySpan<K> weights, Span<T> dst, Span<byte> workspace = default)
+        where T : unmanaged where K : unmanaged
+    {
+        var call = RegionFor<T>(shape, RegionOp.Correlate, z);
+        fixed (K* taps = weights)
+        fixed (T* pdst = dst)
+        {
+            Kernel<T, K>(ref call, kernel, taps, weights.Length);
+            call.Dst[0] = Loan.Of(pdst, dst.Length);
+            RunWindow<T>(&call, slabs, workspace);
+        }
+    }
+
+    /// <summary>Zero-exterior difference on the selected axis, order 1–6.</summary>
+    public static void DerivativeInto(Shape3 shape, ReadOnlySpan<float> src, Axis axis, uint order, Span<float> dst)
+    {
+        var call = RegionFor<float>(shape, RegionOp.Derivative);
+        call.A = (ulong)axis;
+        call.B = order;
+        fixed (float* input = src)
+        fixed (float* pdst = dst)
+        {
+            call.Source = Loan.Of(input, src.Length);
+            call.Dst[0] = Loan.Of(pdst, dst.Length);
+            RunRegion(&call);
+        }
+    }
+
+    /// <summary>Zero-exterior difference on the selected axis, order 1–6. Supply full-XY slabs and descriptor workspace as needed.</summary>
+    public static void DerivativeWindowInto(Shape3 shape, ReadOnlySpan<Plane> slabs, ulong z, Axis axis, uint order,
+        Span<float> dst, Span<byte> workspace = default)
+    {
+        var call = RegionFor<float>(shape, RegionOp.Derivative, z);
+        call.A = (ulong)axis;
+        call.B = order;
+        fixed (float* pdst = dst)
+        {
+            call.Dst[0] = Loan.Of(pdst, dst.Length);
+            RunWindow<float>(&call, slabs, workspace);
+        }
+    }
+
+    /// <summary>Compute the zero-exterior Float32 3D Sobel magnitude.</summary>
+    public static void SobelMagnitudeInto(Shape3 shape, ReadOnlySpan<float> src, Span<float> dst)
+    {
+        var call = RegionFor<float>(shape, RegionOp.Sobel);
+        fixed (float* input = src)
+        fixed (float* pdst = dst)
+        {
+            call.Source = Loan.Of(input, src.Length);
+            call.Dst[0] = Loan.Of(pdst, dst.Length);
+            RunRegion(&call);
+        }
+    }
+
+    /// <summary>Compute the zero-exterior Float32 3D Sobel magnitude. Supply full-XY slabs and descriptor workspace as needed.</summary>
+    public static void SobelMagnitudeWindowInto(Shape3 shape, ReadOnlySpan<Plane> slabs, ulong z, Span<float> dst,
+        Span<byte> workspace = default)
+    {
+        var call = RegionFor<float>(shape, RegionOp.Sobel, z);
+        fixed (float* pdst = dst)
+        {
+            call.Dst[0] = Loan.Of(pdst, dst.Length);
+            RunWindow<float>(&call, slabs, workspace);
+        }
+    }
+
+    /// <summary>Write the Gradient with explicit XY boundary and zero Z exterior.</summary>
+    public static void GradientInto(Shape3 shape, ReadOnlySpan<float> src, Span<float> dx, Span<float> dy,
+        Span<float> dz, PlaneBoundary boundary = PlaneBoundary.Zero)
+    {
+        var call = RegionFor<float>(shape, RegionOp.Gradient);
+        call.A = (ulong)boundary;
+        fixed (float* input = src)
+        fixed (float* pdx = dx, pdy = dy, pdz = dz)
+        {
+            call.Source = Loan.Of(input, src.Length);
+            call.Dst[0] = Loan.Of(pdx, dx.Length);
+            call.Dst[1] = Loan.Of(pdy, dy.Length);
+            call.Dst[2] = Loan.Of(pdz, dz.Length);
+            RunRegion(&call);
+        }
+    }
+
+    /// <summary>Write the Gradient with explicit XY boundary and zero Z exterior. Supply full-XY slabs and descriptor workspace as needed.</summary>
+    public static void GradientWindowInto(Shape3 shape, ReadOnlySpan<Plane> slabs, ulong z, Span<float> dx,
+        Span<float> dy, Span<float> dz, PlaneBoundary boundary = PlaneBoundary.Zero, Span<byte> workspace = default)
+    {
+        var call = RegionFor<float>(shape, RegionOp.Gradient, z);
+        call.A = (ulong)boundary;
+        fixed (float* pdx = dx, pdy = dy, pdz = dz)
+        {
+            call.Dst[0] = Loan.Of(pdx, dx.Length);
+            call.Dst[1] = Loan.Of(pdy, dy.Length);
+            call.Dst[2] = Loan.Of(pdz, dz.Length);
+            RunWindow<float>(&call, slabs, workspace);
+        }
+    }
+
+    /// <summary>Write the Hessian with explicit XY boundary and zero Z exterior.</summary>
+    public static void HessianInto(Shape3 shape, ReadOnlySpan<float> src, Span<float> xx, Span<float> xy,
+        Span<float> xz, Span<float> yy, Span<float> yz, Span<float> zz, PlaneBoundary boundary = PlaneBoundary.Zero)
+    {
+        var call = RegionFor<float>(shape, RegionOp.Hessian);
+        call.A = (ulong)boundary;
+        fixed (float* input = src)
+        fixed (float* pxx = xx, pxy = xy, pxz = xz, pyy = yy, pyz = yz, pzz = zz)
+        {
+            call.Source = Loan.Of(input, src.Length);
+            call.Dst[0] = Loan.Of(pxx, xx.Length);
+            call.Dst[1] = Loan.Of(pxy, xy.Length);
+            call.Dst[2] = Loan.Of(pxz, xz.Length);
+            call.Dst[3] = Loan.Of(pyy, yy.Length);
+            call.Dst[4] = Loan.Of(pyz, yz.Length);
+            call.Dst[5] = Loan.Of(pzz, zz.Length);
+            RunRegion(&call);
+        }
+    }
+
+    /// <summary>Write the Hessian with explicit XY boundary and zero Z exterior. Supply full-XY slabs and descriptor workspace as needed.</summary>
+    public static void HessianWindowInto(Shape3 shape, ReadOnlySpan<Plane> slabs, ulong z, Span<float> xx,
+        Span<float> xy, Span<float> xz, Span<float> yy, Span<float> yz, Span<float> zz,
+        PlaneBoundary boundary = PlaneBoundary.Zero, Span<byte> workspace = default)
+    {
+        var call = RegionFor<float>(shape, RegionOp.Hessian, z);
+        call.A = (ulong)boundary;
+        fixed (float* pxx = xx, pxy = xy, pxz = xz, pyy = yy, pyz = yz, pzz = zz)
+        {
+            call.Dst[0] = Loan.Of(pxx, xx.Length);
+            call.Dst[1] = Loan.Of(pxy, xy.Length);
+            call.Dst[2] = Loan.Of(pxz, xz.Length);
+            call.Dst[3] = Loan.Of(pyy, yy.Length);
+            call.Dst[4] = Loan.Of(pyz, yz.Length);
+            call.Dst[5] = Loan.Of(pzz, zz.Length);
+            RunWindow<float>(&call, slabs, workspace);
+        }
+    }
+
+    /// <summary>Write the Laplacian with explicit XY boundary and zero Z exterior.</summary>
+    public static void LaplacianInto(Shape3 shape, ReadOnlySpan<float> src, Span<float> dst,
+        PlaneBoundary boundary = PlaneBoundary.Zero)
+    {
+        var call = RegionFor<float>(shape, RegionOp.Laplacian);
+        call.A = (ulong)boundary;
+        fixed (float* input = src)
+        fixed (float* pdst = dst)
+        {
+            call.Source = Loan.Of(input, src.Length);
+            call.Dst[0] = Loan.Of(pdst, dst.Length);
+            RunRegion(&call);
+        }
+    }
+
+    /// <summary>Write the Laplacian with explicit XY boundary and zero Z exterior. Supply full-XY slabs and descriptor workspace as needed.</summary>
+    public static void LaplacianWindowInto(Shape3 shape, ReadOnlySpan<Plane> slabs, ulong z, Span<float> dst,
+        PlaneBoundary boundary = PlaneBoundary.Zero, Span<byte> workspace = default)
+    {
+        var call = RegionFor<float>(shape, RegionOp.Laplacian, z);
+        call.A = (ulong)boundary;
+        fixed (float* pdst = dst)
+        {
+            call.Dst[0] = Loan.Of(pdst, dst.Length);
+            RunWindow<float>(&call, slabs, workspace);
+        }
+    }
+
+    /// <summary>Write six fields with scratch sized by StructureTensorWorkspaceLength.</summary>
+    public static void StructureTensorInto(Shape3 shape, ReadOnlySpan<float> src, double sigma, uint radius,
+        double rho, uint integrationRadius, Span<float> scratch, Span<float> xx, Span<float> xy, Span<float> xz,
+        Span<float> yy, Span<float> yz, Span<float> zz)
+    {
+        var call = RegionFor<float>(shape, RegionOp.Tensor);
+        Tensor(&call, sigma, radius, rho, integrationRadius);
+        fixed (float* input = src)
+        fixed (float* pscratch = scratch, pxx = xx, pxy = xy, pxz = xz, pyy = yy, pyz = yz, pzz = zz)
+        {
+            call.Source = Loan.Of(input, src.Length);
+            call.Work[0] = Loan.Of(pscratch, scratch.Length);
+            call.Dst[0] = Loan.Of(pxx, xx.Length);
+            call.Dst[1] = Loan.Of(pxy, xy.Length);
+            call.Dst[2] = Loan.Of(pxz, xz.Length);
+            call.Dst[3] = Loan.Of(pyy, yy.Length);
+            call.Dst[4] = Loan.Of(pyz, yz.Length);
+            call.Dst[5] = Loan.Of(pzz, zz.Length);
+            RunRegion(&call);
+        }
+    }
+
+    /// <summary>Write six fields with scratch sized by StructureTensorWorkspaceLength. Supply full-XY slabs and descriptor workspace as needed.</summary>
+    public static void StructureTensorWindowInto(Shape3 shape, ReadOnlySpan<Plane> slabs, ulong z, double sigma,
+        uint radius, double rho, uint integrationRadius, Span<float> scratch, Span<float> xx, Span<float> xy,
+        Span<float> xz, Span<float> yy, Span<float> yz, Span<float> zz, Span<byte> workspace = default)
+    {
+        var call = RegionFor<float>(shape, RegionOp.Tensor, z);
+        Tensor(&call, sigma, radius, rho, integrationRadius);
+        fixed (float* pscratch = scratch, pxx = xx, pxy = xy, pxz = xz, pyy = yy, pyz = yz, pzz = zz)
+        {
+            call.Work[0] = Loan.Of(pscratch, scratch.Length);
+            call.Dst[0] = Loan.Of(pxx, xx.Length);
+            call.Dst[1] = Loan.Of(pxy, xy.Length);
+            call.Dst[2] = Loan.Of(pxz, xz.Length);
+            call.Dst[3] = Loan.Of(pyy, yy.Length);
+            call.Dst[4] = Loan.Of(pyz, yz.Length);
+            call.Dst[5] = Loan.Of(pzz, zz.Length);
+            RunWindow<float>(&call, slabs, workspace);
+        }
+    }
+
+    /// <summary>Compute banded distance. Use DistanceScratchFor and supply line storage in doubles.</summary>
+    public static void SignedDistanceInto(Shape3 shape, ReadOnlySpan<byte> src, uint radius, Span<double> field,
+        Span<double> line, Span<float> dst)
+    {
+        var call = RegionFor<byte>(shape, RegionOp.Distance);
+        call.A = radius;
+        fixed (byte* input = src)
+        fixed (double* pfield = field, pline = line)
+        fixed (float* pdst = dst)
+        {
+            call.Source = Loan.Of(input, src.Length);
+            call.Work[0] = Loan.Of(pfield, field.Length);
+            call.Work[1] = Loan.Of(pline, line.Length);
+            call.Dst[0] = Loan.Of(pdst, dst.Length);
+            RunRegion(&call);
+        }
+    }
+
+    /// <summary>Compute banded distance. Use DistanceScratchFor and supply line storage in doubles. Supply full-XY slabs and descriptor workspace as needed.</summary>
+    public static void SignedDistanceWindowInto(Shape3 shape, ReadOnlySpan<Plane> slabs, ulong z, uint radius,
+        Span<double> field, Span<double> line, Span<float> dst, Span<byte> workspace = default)
+    {
+        var call = RegionFor<byte>(shape, RegionOp.Distance, z);
+        call.A = radius;
+        fixed (double* pfield = field, pline = line)
+        fixed (float* pdst = dst)
+        {
+            call.Work[0] = Loan.Of(pfield, field.Length);
+            call.Work[1] = Loan.Of(pline, line.Length);
+            call.Dst[0] = Loan.Of(pdst, dst.Length);
+            RunWindow<byte>(&call, slabs, workspace);
+        }
+    }
+
+    /// <summary>Remove small objects or fill enclosed holes with a nonzero fill byte. Requires full coverage.</summary>
+    public static void EditInto(Shape3 shape, ReadOnlySpan<byte> src, uint limit, Span<uint> labels,
+        Span<uint> parents, Span<ulong> sizes, Span<byte> dst, byte fill = 0)
+    {
+        var call = RegionFor<byte>(shape, RegionOp.Edit);
+        call.A = limit;
+        call.B = fill;
+        fixed (byte* input = src)
+        fixed (uint* plabels = labels, pparents = parents)
+        fixed (ulong* psizes = sizes)
+        fixed (byte* pdst = dst)
+        {
+            call.Source = Loan.Of(input, src.Length);
+            call.Work[0] = Loan.Of(plabels, labels.Length);
+            call.Work[1] = Loan.Of(pparents, parents.Length);
+            call.Work[2] = Loan.Of(psizes, sizes.Length);
+            call.Dst[0] = Loan.Of(pdst, dst.Length);
+            RunRegion(&call);
+        }
+    }
+
+    /// <summary>Remove small objects or fill enclosed holes with a nonzero fill byte. Requires full coverage. Supply full-XY slabs and descriptor workspace as needed.</summary>
+    public static void EditWindowInto(Shape3 shape, ReadOnlySpan<Plane> slabs, uint limit, Span<uint> labels,
+        Span<uint> parents, Span<ulong> sizes, Span<byte> dst, byte fill = 0, Span<byte> workspace = default)
+    {
+        var call = RegionFor<byte>(shape, RegionOp.Edit);
+        call.A = limit;
+        call.B = fill;
+        fixed (uint* plabels = labels, pparents = parents)
+        fixed (ulong* psizes = sizes)
+        fixed (byte* pdst = dst)
+        {
+            call.Work[0] = Loan.Of(plabels, labels.Length);
+            call.Work[1] = Loan.Of(pparents, parents.Length);
+            call.Work[2] = Loan.Of(psizes, sizes.Length);
+            call.Dst[0] = Loan.Of(pdst, dst.Length);
+            RunWindow<byte>(&call, slabs, workspace);
+        }
+    }
+}

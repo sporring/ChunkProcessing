@@ -44,6 +44,8 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python -B bindings/python/test_binary.py
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -B bindings/python/test_windows.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python -B bindings/python/test_backend.py
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python -B bindings/python/test_integer64.py

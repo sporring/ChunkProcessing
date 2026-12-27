@@ -9,6 +9,10 @@ buffer can be reused.
 
 > An algorithm operates on a logical image region independently of its physical partitioning. The caller determines storage, lifetime, scheduling and execution granularity. ChunkProcessing determines numerical computation and required input support.
 
+**Using the development sources?** See [changes since 0.1.0](docs/MIGRATION.md)
+and [whole volumes and Z windows](docs/API.md#whole-volumes-and-z-windows).
+The installation commands below install the published release.
+
 ## Installation
 
 The Python and .NET packages include precompiled Rust libraries for
@@ -103,7 +107,7 @@ and [HDF5 comparison with h5py](benchmarks/hdf5/README.md) for speed and memory 
 | Interface | What you provide | Typical use |
 |---|---|---|
 | Rust | Slices, views and borrowed windows over dense data, slabs or a grid of chunks | Compute a region using real neighbors across chunk boundaries |
-| Python | Whole, contiguous NumPy arrays and optional reusable scratch | Process resident images and volumes without implicit layout conversions |
+| Python | Contiguous NumPy arrays or explicit Z windows in development builds | Process resident images and volumes without implicit layout conversions |
 | .NET | Typed spans or independently allocated planes with active byte lengths | Integrate kernels into pooled, streaming F# or C# pipelines |
 
 For a radius-one maximum in a deep stack, the interior output plane needs
@@ -119,7 +123,7 @@ between minimum workspace and faster rolling histograms for 5³ and 7³
 UInt8 and UInt16 neighborhoods. Both give identical results. [Six-connected labeling](spec/operations/slab-labels.md)
 in the Rust and .NET development builds can process separate planes.
 The caller retains global equivalences and replays labels after the final
-join. Python uses whole-volume labeling. Spline interpolation needs a
+join. Python accepts one array or a complete list of Z slabs for labeling. Spline interpolation needs a
 coefficient field. The [API guide](docs/API.md) describes the storage contract and
 which entry points support streaming.
 

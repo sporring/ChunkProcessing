@@ -3,14 +3,14 @@ use chunkprocessing::{components::*, Ball, BinaryFilter::*, BinaryOp, SymmetricM
 fn plans() {
     for (r, n) in [(0, 0), (1, 3), (3, 7), (5, 13), (32, 13)] {
         for (f, first) in [(Open, BinaryOp::Erode), (Close, BinaryOp::Dilate)] {
-            let plan: Vec<_> = Ball::zonohedral(r).unwrap().passes(f).collect();
+            let plan: Vec<_> = Ball::new(r).unwrap().approximate().passes(f).collect();
             assert_eq!(plan.len(), 2 * n);
             for (i, (op, _)) in plan.iter().enumerate() {
                 assert_eq!(*op == first, i < n)
             }
         }
     }
-    assert!(Ball::zonohedral(33).is_err());
+    assert!(Ball::new(33).is_err());
 }
 #[test]
 fn components() {
@@ -75,11 +75,11 @@ fn compounds() {
         (Contour, (None, Some(Erode), 1)),
     ] {
         assert_eq!(
-            Ball::zonohedral(3).unwrap().branches(op),
+            Ball::new(3).unwrap().approximate().branches(op),
             (
                 expected.0,
                 expected.1,
-                Ball::zonohedral(expected.2).unwrap()
+                Ball::new(expected.2).unwrap().approximate()
             )
         );
     }

@@ -47,8 +47,9 @@ impl<T: Storage> Stream<T> {
     pub fn new(shape: [usize; 3], filter: BinaryFilter, r: u32, borrow_input: bool) -> Self {
         let [depth, h, w] = shape;
         let lines = bits::lines(r);
-        let stages = Ball::zonohedral(r)
+        let stages = Ball::new(r)
             .unwrap()
+            .approximate()
             .passes(filter)
             .enumerate()
             .map(|(i, (op, byte))| {

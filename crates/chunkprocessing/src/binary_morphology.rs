@@ -27,7 +27,7 @@ pub enum MorphologyError {
 ///
 /// ```
 /// use chunkprocessing::{Ball, View, ViewMut};
-/// let ball = Ball::exact(1).unwrap().xy();
+/// let ball = Ball::new(1).unwrap().xy();
 /// let src = View::new(&[0u8, 1, 0, 0, 0, 0], [1, 2, 3]).unwrap();
 /// let mut out = [0; 6];
 /// ball.dilate(src, &mut [], ViewMut::new(&mut out, [1, 2, 3]).unwrap()).unwrap();
@@ -35,14 +35,9 @@ pub enum MorphologyError {
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Ball {
-    kind: Kind,
+    radius: u8,
     xy: bool,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Kind {
-    Exact(u32),
-    Zonohedral([u8; 3]),
+    approximate: bool,
 }
 
 /// One element of a [Ball] decomposition. Query support for the same
@@ -80,26 +75,26 @@ const LENGTHS: [[u8; 3]; 33] = [
 
 impl Ball {
     /// Filled Euclidean ball with integer radius 0..=32.
-    pub fn exact(radius: u32) -> Result<Self, MorphologyError> {
-        if radius > 32 {
+    pub fn new(radius: u32) -> Result<Self, MorphologyError> {
+        if radius as usize >= LENGTHS.len() {
             return Err(MorphologyError::Radius);
         }
         Ok(Self {
-            kind: Kind::Exact(radius),
+            radius: radius as u8,
             xy: false,
+            approximate: false,
         })
     }
 
-    /// Separable approximation with radius 0..=32. Even lines have a
-    /// half-sample anchor. Erosion and dilation use opposite offsets.
-    pub fn zonohedral(radius: u32) -> Result<Self, MorphologyError> {
-        let lengths = *LENGTHS
-            .get(radius as usize)
-            .ok_or(MorphologyError::Radius)?;
-        Ok(Self {
-            kind: Kind::Zonohedral(lengths),
-            xy: false,
-        })
+    /// Select the directional approximation for this radius and axes.
+    /// Even lines have a half-sample anchor. Erosion and dilation use
+    /// opposite offsets. Query workspace on the returned value.
+    #[must_use]
+    pub fn approximate(self) -> Self {
+        Self {
+            approximate: true,
+            ..self
+        }
     }
 
     /// Restrict operations to XY, projecting the directional approximation.
@@ -109,15 +104,14 @@ impl Ball {
 
     /// Forward elements in dilation order. Use [Self::passes] for a filter.
     pub fn decompose(self) -> impl DoubleEndedIterator<Item = BallPass> {
-        let (exact, [axis, face, body]) = match self.kind {
-            Kind::Exact(r) => (
-                (r != 0).then_some(BallPass(Element::Exact {
-                    radius: r as isize,
-                    xy: self.xy,
-                })),
-                [0; 3],
-            ),
-            Kind::Zonohedral(lengths) => (None, lengths),
+        let (exact, [axis, face, body]) = if self.approximate {
+            (None, LENGTHS[self.radius as usize])
+        } else {
+            let exact = (self.radius != 0).then_some(BallPass(Element::Exact {
+                radius: self.radius as isize,
+                xy: self.xy,
+            }));
+            (exact, [0; 3])
         };
         // Signed XYZ directions matter for even lengths.
         let groups: [(u8, &[[isize; 3]]); 3] = [
@@ -197,6 +191,10 @@ impl BallPass {
         if z >= depth {
             return Err(MorphologyError::Shape);
         }
+        Ok(self.support(op, depth, z))
+    }
+
+    fn support(self, op: BinaryOp, depth: usize, z: usize) -> Range<usize> {
         let (a, b) = match self.oriented(op) {
             Element::Line {
                 direction: [_, _, dz],
@@ -210,7 +208,7 @@ impl BallPass {
                 }
             }
         };
-        Ok(z.saturating_add_signed(a.min(b))..(z + 1).saturating_add_signed(a.max(b)).min(depth))
+        z.saturating_add_signed(a.min(b))..(z + 1).saturating_add_signed(a.max(b)).min(depth)
     }
 
     fn offsets(self, op: BinaryOp, mut vote: impl FnMut([isize; 3])) {
@@ -459,17 +457,7 @@ impl Ball {
             WhiteTopHat => (None, Some(Open), self),
             BlackTopHat => (Some(Close), None, self),
             Gradient => (Some(Dilate), Some(Erode), self),
-            Contour => (
-                None,
-                Some(Erode),
-                Self {
-                    kind: match self.kind {
-                        Kind::Exact(_) => Kind::Exact(1),
-                        Kind::Zonohedral(_) => Kind::Zonohedral(LENGTHS[1]),
-                    },
-                    ..self
-                },
-            ),
+            Contour => (None, Some(Erode), Self { radius: 1, ..self }),
         }
     }
 }
@@ -509,19 +497,6 @@ impl BallPass {
         z: usize,
         dst: &mut [u64],
     ) -> Result<(), MorphologyError> {
-        self.apply_packed_window::<true>(op, src, w, z, dst)
-    }
-
-    // Only the resident plan may supply previously validated rows. Every
-    // other caller borrows new storage, even if the addresses are unchanged.
-    fn apply_packed_window<const CHECK_PADDING: bool>(
-        &self,
-        op: BinaryOp,
-        src: PlaneWindow<'_, u64, impl AsRef<[u64]>>,
-        w: usize,
-        z: usize,
-        dst: &mut [u64],
-    ) -> Result<(), MorphologyError> {
         let [depth, h, pitch] = src.dims();
         if pitch != w.div_ceil(64) || dst.len() != pitch * h || h.checked_mul(w).is_none() {
             return Err(MorphologyError::Shape);
@@ -529,12 +504,27 @@ impl BallPass {
         let range = self.input_range(op, depth, z)?;
         let first = range.start;
         let planes = src.require(range).map_err(|_| MorphologyError::Window)?;
-        if CHECK_PADDING && !w.is_multiple_of(64) {
+        if !w.is_multiple_of(64) {
             for plane in planes {
                 crate::BinaryView::packed(plane.as_ref(), w)
                     .map_err(|_| MorphologyError::Window)?;
             }
         }
+        self.packed_plane(op, [depth, h, w], z, |q| planes[q - first].as_ref(), dst);
+        Ok(())
+    }
+
+    // CPU tuning: specialize the plane accessor for a dense slice or an
+    // independently borrowed table. Both callers have checked the support.
+    fn packed_plane<'a>(
+        &self,
+        op: BinaryOp,
+        [depth, h, w]: [usize; 3],
+        z: usize,
+        plane: impl Fn(usize) -> &'a [u64],
+        dst: &mut [u64],
+    ) {
+        let pitch = w.div_ceil(64);
         let Element::Line {
             direction: [dx, dy, dz],
             length,
@@ -543,7 +533,7 @@ impl BallPass {
             let erode = op == BinaryOp::Erode;
             dst.fill(if erode { !0 } else { 0 });
             self.offsets(op, |[dx, dy, dz]| {
-                let Some(source) = z.checked_add_signed(dz).and_then(|q| src.plane(q)) else {
+                let Some(q) = z.checked_add_signed(dz).filter(|&q| q < depth) else {
                     if erode {
                         dst.fill(0);
                     }
@@ -560,7 +550,7 @@ impl BallPass {
                     return;
                 }
                 let from = dy.max(0) as usize * pitch;
-                let b = &source[from..from + n];
+                let b = &plane(q)[from..from + n];
                 let out = &mut dst[start..start + n];
                 if erode {
                     merge_words::<false, true>(b, b, dx, pitch, out);
@@ -569,14 +559,14 @@ impl BallPass {
                 }
             });
             crate::binary::clear_tail(dst, w);
-            return Ok(());
+            return;
         };
-        let center = planes[z - first].as_ref();
         let erode = op == BinaryOp::Erode;
-        if erode && dz != 0 && planes.len() < length as usize {
+        if erode && dz != 0 && self.support(op, depth, z).len() < length as usize {
             dst.fill(0);
-            return Ok(());
+            return;
         }
+        let center = plane(z);
         // Every line has t=0 and t=1. Read the center in the first
         // combination. Subsequent offsets update the same destination.
         for t in (1..=length / 2).chain(-((length - 1) / 2)..0) {
@@ -586,7 +576,7 @@ impl BallPass {
                 }
                 continue;
             };
-            let source = planes[zz - first].as_ref();
+            let source = plane(zz);
             let dy = dy * t;
             let top = (-dy).max(0) as usize;
             let bottom = dy.max(0) as usize;
@@ -616,14 +606,19 @@ impl BallPass {
                 (false, false) => merge_words::<false, false>(a, b, shift, pitch, d),
             }
         }
-        crate::binary::clear_tail(dst, w);
-        Ok(())
+        // AND includes the validated center. Only a horizontal shift in
+        // a dilation can introduce ones into the unused high bits.
+        if !erode && dx != 0 {
+            crate::binary::clear_tail(dst, w);
+        }
     }
 }
 
 // CPU tuning: merge adjacent words only within the same physical row.
 // Maximum shifts are seven bits for lines and 32 bits for exact balls.
-#[inline]
+// Inlining this loop into each accessor slowed 17-word rows on M1 with
+// rustc 1.100.1. Recheck aligned and partial rows with packed/padding.sh.
+#[inline(never)]
 fn merge_words<const FIRST: bool, const ERODE: bool>(
     a: &[u64],
     b: &[u64],
@@ -687,7 +682,7 @@ impl Ball {
         scratch: &mut [u64],
         dst: &mut [u64],
     ) -> Result<(), MorphologyError> {
-        let [depth, h, w] = shape;
+        let [_, h, w] = shape;
         let pitch = w.div_ceil(64);
         if packed_len(shape)? != src.len() || dst.len() != src.len() {
             return Err(MorphologyError::Shape);
@@ -697,52 +692,40 @@ impl Ball {
             .ok_or(MorphologyError::Shape)?;
         crate::BinaryView::packed(src, w).map_err(|_| MorphologyError::Shape)?;
         let area = h * pitch;
-        let apply = |(op, line): (BinaryOp, BallPass), a: &[u64], b: &mut [u64]| {
-            // Exact balls need up to 65 planes. Borrow just
-            // its row-major interval, with no plane copies or heap table.
-            let mut table: [&[u64]; 65] = [&[]; 65];
-            for (z, d) in b.chunks_exact_mut(area).enumerate() {
-                let need = line.input_range(op, depth, z)?;
-                let entries = &mut table[..need.len()];
-                for (p, i) in entries.iter_mut().zip(need.clone()) {
-                    *p = &a[i * area..(i + 1) * area];
-                }
-                let win = PlaneWindow::new([depth, h, pitch], need.start, entries)
-                    .map_err(|_| MorphologyError::Window)?;
-                // The source passed BinaryView::packed above. Subsequent
-                // inputs were written exclusively by this plan, which clears
-                // every tail (or fills the entire plane with zero).
-                line.apply_packed_window::<false>(op, win, w, z, d)?;
+        // A whole pass borrows one contiguous volume. Subsequent inputs
+        // were written by this plan, which clears all row padding.
+        self.run(filter, src, scratch, dst, |(op, pass), a, b| {
+            let plane = |q: usize| &a[q * area..(q + 1) * area];
+            for (z, out) in b.chunks_exact_mut(area).enumerate() {
+                pass.packed_plane(op, shape, z, plane, out);
             }
-            Ok(())
-        };
-        self.run(filter, src, scratch, dst, apply)
+        });
+        Ok(())
     }
 
-    pub(crate) fn run<T: Copy, E>(
+    pub(crate) fn run<T: Copy>(
         self,
         filter: BinaryFilter,
         src: &[T],
         scratch: &mut [T],
         dst: &mut [T],
-        apply: impl Fn((BinaryOp, BallPass), &[T], &mut [T]) -> Result<(), E>,
-    ) -> Result<(), E> {
+        apply: impl Fn((BinaryOp, BallPass), &[T], &mut [T]),
+    ) {
         let mut plan = self.passes(filter);
         let Some(first) = plan.next() else {
             dst.copy_from_slice(src);
-            return Ok(());
+            return;
         };
         let (mut current, mut next) = if self.passes(filter).count() % 2 == 1 {
             (dst, scratch)
         } else {
             (scratch, dst)
         };
-        apply(first, src, current)?;
+        apply(first, src, current);
         for pass in plan {
-            apply(pass, current, next)?;
+            apply(pass, current, next);
             std::mem::swap(&mut current, &mut next);
         }
-        Ok(())
     }
 }
 

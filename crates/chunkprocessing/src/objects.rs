@@ -396,17 +396,29 @@ impl DistanceWorkspace {
         if src.shape() != self.domain || output.shape().extents()[0] > self.limit as u64 {
             return Err(ImageError::Layout);
         }
-        src.require(output, [self.radius as u64, 0, 0])?;
-        distance(
-            self.domain,
-            output,
-            self.radius,
-            &mut (src, dst),
-            |(src, _), p| src.span(p),
-            |(_, dst), p| dst.row_mut(p),
-            (&mut self.field, &mut self.line),
-        )
+        signed_distance_into(src, self.radius, &mut self.field, &mut self.line, dst)
     }
+}
+
+/// Compute a signed distance slab with caller scratch from [distance_scratch_for].
+pub fn signed_distance_into(
+    src: Window<u8, 3>,
+    radius: usize,
+    field: &mut [f64],
+    line: &mut [f64],
+    dst: ViewMut<f32, 3>,
+) -> Result<()> {
+    let output = dst.region();
+    src.require(output, [radius as u64, 0, 0])?;
+    distance(
+        src.shape(),
+        output,
+        radius,
+        &mut (src, dst),
+        |(src, _), p| src.span(p),
+        |(_, dst), p| dst.row_mut(p),
+        (field, line),
+    )
 }
 
 /// A checked descriptor table can lend one plane at a time without

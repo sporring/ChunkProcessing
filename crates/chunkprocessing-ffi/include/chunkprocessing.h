@@ -58,6 +58,49 @@ typedef struct {
 enum { CP_OK = 0, CP_INVALID = 1, CP_OVERLAP = 2, CP_PANIC = 3, CP_OVERFLOW = 4 };
 uint32_t cp_v1_abi(void); /* returns 1 */
 
+/* Region calls use byte counts in cp_loan and element counts in the owner
+   table. For a volume set count=0 and supply src. Otherwise leave src empty
+   and describe full-XY slabs with global Z coordinates, plus 8-byte aligned
+   metadata from cp_v1_region_bytes. Zero unused fields. See spec/bindings.md. */
+typedef struct { void *data; uint64_t bytes; } cp_loan;
+enum cp_region_op {
+    CP_REGION_RESIZE = 1,
+    CP_REGION_MINIMUM = 2,
+    CP_REGION_MAXIMUM = 3,
+    CP_REGION_MEDIAN = 4,
+    CP_REGION_GAUSSIAN = 5,
+    CP_REGION_THRESHOLD = 6,
+    CP_REGION_LABEL = 7,
+    CP_REGION_CROP = 8,
+    CP_REGION_AFFINE = 9,
+    CP_REGION_CONVOLVE = 10,
+    CP_REGION_CORRELATE = 11,
+    CP_REGION_DERIVATIVE = 12,
+    CP_REGION_SOBEL = 13,
+    CP_REGION_GRADIENT = 14,
+    CP_REGION_HESSIAN = 15,
+    CP_REGION_LAPLACIAN = 16,
+    CP_REGION_TENSOR = 17,
+    CP_REGION_DISTANCE = 18,
+    CP_REGION_EDIT = 19,
+    CP_REGION_TENSOR_LENGTH = 20,
+    CP_REGION_CONVOLVE_AXIS = 21
+};
+typedef struct {
+    uint64_t shape[3], kind, op; /* u8,i8,u16,i16,u32,i32,f32,f64,u64,i64,mask = 1..11 */
+    cp_loan src;
+    const cp_plane_u8 *owners;
+    uint64_t count;
+    cp_loan metadata;
+    uint64_t output[3], z;
+    cp_loan dst[6], work[3], weights;
+    uint64_t arg[3];
+    double real[12];
+} cp_region;
+
+uint64_t cp_v1_region_bytes(uint64_t count);
+int64_t cp_v1_region(const cp_region *call); /* result or negated status */
+
 /* Six XX,XY,XZ,YY,YZ,ZZ inputs. All spans have n active Float32 samples.
    Exclusive outputs in descending value order followed by XYZ vectors. */
 int32_t cp_v1_symmetric_eigenvalues3_f32(const float *const a[6], float *const out[3], uint64_t n);

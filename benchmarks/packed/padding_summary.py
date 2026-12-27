@@ -6,10 +6,11 @@ from statistics import median
 import sys
 
 out = Path(sys.argv[1])
+launches = range(1, 1 + (int(sys.argv[2]) if len(sys.argv) > 2 else 5))
 shapes = [(32, 257, w) for w in (63, 64, 65, 1023, 1024, 1025)] + [(32, 1024, 1024)]
 routes = ("resident", "streamed")
 times, work, counts = {}, {}, {}
-for n in range(1, 6):
+for n in launches:
     for build in ("old", "new"):
         with (out / f"{n}-{build}.csv").open() as stream:
             for record in csv.DictReader(stream):
@@ -48,7 +49,7 @@ for shape in shapes:
         old, new = (
             [
                 median(times[shape, route, build, n, r] for r in range(1, 9))
-                for n in range(1, 6)
+                for n in launches
             ]
             for build in ("old", "new")
         )

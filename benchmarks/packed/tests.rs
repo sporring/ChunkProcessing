@@ -69,9 +69,13 @@ fn every_line_matches_original() {
                     .collect();
                 for r in [1, 2, 3, 5] {
                     let plan = lines(r);
-                    assert_eq!(plan.len(), Ball::zonohedral(r).unwrap().decompose().count());
-                    for (line, reference) in
-                        plan.iter().zip(Ball::zonohedral(r).unwrap().decompose())
+                    assert_eq!(
+                        plan.len(),
+                        Ball::new(r).unwrap().approximate().decompose().count()
+                    );
+                    for (line, reference) in plan
+                        .iter()
+                        .zip(Ball::new(r).unwrap().approximate().decompose())
                     {
                         for z in 0..d {
                             let range = reference.input_range(op, d, z).unwrap();
@@ -121,7 +125,7 @@ fn ring_outputs_match_full_volume_passes() {
             for op in [Dilate, Erode, Open, Close] {
                 let mut expected = input.clone();
                 let mut tmp = vec![vec![0; h * w]; depth];
-                for (kind, line) in Ball::zonohedral(r).unwrap().passes(op) {
+                for (kind, line) in Ball::new(r).unwrap().approximate().passes(op) {
                     let src = PlaneWindow::from_owners(shape, 0, &expected).unwrap();
                     for (z, dst) in tmp.iter_mut().enumerate() {
                         line.apply(src, kind, z, dst).unwrap();

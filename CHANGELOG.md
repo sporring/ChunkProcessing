@@ -2,17 +2,36 @@
 
 ## Unreleased
 
+* [Migration from 0.1.0](docs/MIGRATION.md) covers Rust source changes,
+  Python and .NET calls, workspace and numerical changes.
+* [Paired image operations](docs/API.md#whole-volumes-and-z-windows)
+  add Rust `volume::` calls, Python `window` and .NET `*WindowInto`.
+  The bindings expose the same direct stencils and volume computations,
+  including resize, labeling, signed distance and structure tensors.
+  Use `Native.WindowWorkspaceBytes` for large owner lists. Deploy the
+  matching native binary with each adapter.
+* Rust `View`, `ViewMut` and `PlaneWindow` make storage and global Z
+  explicit. .NET `Plane` accepts a byte offset. Packed binary operations
+  and six-connected replay are available in the development sources.
+  `stretch_into<S,D>` combines range mapping with conversion.
+
 * Rust [histogram queries](docs/API.md#histogram-queries) now distinguish
   `otsu_threshold()` and `moments_threshold()` from `moment(order, center)`.
   Use `mean!`, `var!`, `std!`, `skew!` and `kurt!` for population statistics.
   The .NET threshold methods are `Native.OtsuThreshold` and
   `Native.MomentsThreshold`.
-* Rust [Ball](docs/API.md#ball-morphology-in-rust) supports exact and
-  zonohedral morphology on dense views, byte planes and packed masks.
+* Rust [Ball](docs/API.md#ball-morphology-in-rust) uses `Ball::new(radius)?`
+  for exact morphology. Select the directional algorithm with `ball.approximate()`
+  before querying scratch or passes. Python and .NET keep their existing calls.
+  Packed volumes now borrow planes directly throughout each pass.
   **Numerical change in all three languages.** Zonohedral erosion now
   reflects the offsets and reverses the passes. Opening and closing no
   longer translate interior blocks. Rebuild the managed and native parts
   together and regenerate expected results involving erosion.
+
+* Float32 convolution and optimized median sweeps share the full-plane
+  layout check. A contiguous input owner needs a single check per call
+  regardless of its depth.
 
 * Rust [structure tensor filtering](docs/API.md#structure-tensors-in-rust)
   now uses `StructureTensor` in place of `TensorPlan`. Call

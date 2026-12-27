@@ -20,8 +20,9 @@ fn resident_checks_only_external_padding() {
             let mut out = vec![!0; src.len()];
             let mut scratch = vec![!0; if radius == 0 { 0 } else { src.len() }];
             INSPECTIONS.set(0);
-            Ball::zonohedral(radius)
+            Ball::new(radius)
                 .unwrap()
+                .approximate()
                 .apply_packed(&src, [5, 3, w], filter, &mut scratch, &mut out)
                 .unwrap();
             assert_eq!(
@@ -36,8 +37,9 @@ fn resident_checks_only_external_padding() {
                 *src.last_mut().unwrap() |= 1 << 63;
                 out.fill(77);
                 scratch.fill(99);
-                assert!(Ball::zonohedral(radius)
+                assert!(Ball::new(radius)
                     .unwrap()
+                    .approximate()
                     .apply_packed(&src, [5, 3, w], filter, &mut scratch, &mut out)
                     .is_err());
                 assert!(out.iter().all(|&x| x == 77));
@@ -50,7 +52,12 @@ fn resident_checks_only_external_padding() {
 
 #[test]
 fn streamed_pass_rechecks_only_its_support_even_when_clipped() {
-    let line = Ball::zonohedral(1).unwrap().decompose().nth(2).unwrap();
+    let line = Ball::new(1)
+        .unwrap()
+        .approximate()
+        .decompose()
+        .nth(2)
+        .unwrap();
     let mut inputs = [[1u64; 4]; 3];
     inputs[2][3] = 2; // excluded from both windows
     let mut out = [77; 4];

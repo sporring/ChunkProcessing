@@ -118,7 +118,12 @@ fn image_layout_is_validated_before_writes() {
 
 #[test]
 fn binary_line_named_and_dynamic_calls() {
-    let line = Ball::zonohedral(1).unwrap().decompose().next().unwrap();
+    let line = Ball::new(1)
+        .unwrap()
+        .approximate()
+        .decompose()
+        .next()
+        .unwrap();
     let bytes = PlaneWindow::new([1, 1, 4], 0, &[&[0u8, 1, 1, 0]]).unwrap();
     let words = PlaneWindow::new([1, 1, 1], 0, &[&[6u64]]).unwrap();
     let mut a = [9; 4];
