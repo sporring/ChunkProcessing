@@ -613,6 +613,7 @@ assert n == 1 and tuple(stops[0]) == (3, 3)
 |---|---|---|---|
 | [Statistics, projections and covariance](../spec/operations/typed-spans.md) | `reductions::Statistics::of`, `accumulate_projection`, `Moments3` | — | `StatisticsOf`, `Merge`, `AccumulateProjection`, `UpdateCovariance3`, `Covariance3Into` |
 | [Histogram counts](../spec/operations/typed-spans.md) | `reductions::histogram_into`, `accumulate_histogram_into`, `binned_into`, `accumulate_binned_into`, `merge_counts` | — | `HistogramInto`, `AccumulateHistogramInto`, `AccumulateBinnedInto`, `MergeCounts` |
+| [Histogram queries](#histogram-queries) | `reductions::HistogramView` methods `otsu`, `moments`, `quantile` | — | `HistogramView` with `Native.Otsu`, `Native.Moments`, `Native.Quantile` |
 | [Gradients and Hessians](../spec/operations/array-analysis.md) | `array_filters::Analysis`, `filters` plane stencils | `gradient_into`, `hessian_into` | `GradientPlaneInto`, `HessianPlaneInto`, `LaplacianPlaneInto` |
 | [Symmetric 3×3 matrices](../spec/operations/batched-eigen.md) | `tensor::symmetric_eigenvalues3_into`, `symmetric_eigenvector3_into`, `symmetric_eigensystem3_into` | Same three function names | `SymmetricEigenvalues3Into`, `SymmetricEigenvector3Into`, `SymmetricEigensystem3Into` |
 | [Structure tensor](../spec/operations/keypoints.md) | `tensor::TensorPlan`, `array_filters::Analysis` | `tensor_plan` | `PlanTensorKeypoints`, `OuterProduct3Into` and axis passes |
@@ -724,6 +725,44 @@ For a custom Rust output interval, prepare
 `plan.apply_into(&src, &mut dst)?` on successive spans of one type.
 The plan borrows counts and owns its prefix and ranks. Use `reset()`
 before a new sweep. For caller-owned state use the following interface.
+
+### Histogram queries
+
+In the development build, borrow the final counts after merging partial
+histograms. With consecutive or uniformly spaced bins, the view computes
+coordinates during traversal. A 65,536-bin histogram saves 512 KiB if
+the caller would otherwise construct a Float64 key array.
+
+```rust
+use chunkprocessing::reductions::HistogramView;
+
+let h = HistogramView::integer(-1, &[3, 0, 3])?;
+assert_eq!(h.otsu()?, 0.0);
+assert_eq!(h.moments()?, 0.0);
+assert_eq!(h.quantile(0.5)?, -1.0);
+```
+
+For existing key and count slices, replace the previous Rust free
+functions with `HistogramView::explicit(keys, counts)?` and reuse that
+view across queries. Use `HistogramView::uniform(first, step, counts)?`
+when the representative of bin i is exactly `first + i * step`.
+The view checks the total once. Its `prepare_equalization(prefix, rank)`
+method also reuses that check. The replay mapping remains caller-selected.
+
+```csharp
+ReadOnlySpan<ulong> counts = [3, 0, 3];
+var h = HistogramView.Integer(-1, counts);
+double level = Native.Otsu(h);
+double median = Native.Quantile(h, 0.5);
+```
+
+The .NET factories `Integer`, `Uniform` and `Explicit` borrow spans.
+Each native call revalidates the backing data. Both APIs ignore empty
+bins, reject zero total mass and return the sole occupied coordinate for
+a constant image. Otsu returns the midpoint at the first optimal split.
+The histogram median is the lower middle observation. Direct selection
+and local median filtering require no histogram view. See the
+[numerical limits](../spec/operations/reductions.md#borrowed-histogram-estimators).
 
 ### Prepared histogram equalization
 

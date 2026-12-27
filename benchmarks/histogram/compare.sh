@@ -12,8 +12,14 @@ rustc -O --edition 2021 --crate-type rlib --crate-name chunkprocessing -C metada
     crates/chunkprocessing/src/lib.rs -o "$d/libcurrent.rlib"
 rustc -O --edition 2021 benchmarks/histogram/main.rs --extern baseline="$d/libprevious.rlib" \
     --extern chunkprocessing="$d/libcurrent.rlib" -o "$d/compare"
+rustc -O --edition 2021 benchmarks/histogram/selection.rs \
+    --extern chunkprocessing="$d/libcurrent.rlib" -o "$d/selection"
 {
     echo 'launch,input,query,variant,visit,calls,elapsed_ns,allocations,result_bits'
     for i in 0 1 2 3; do "$d/compare" "$i"; done
 } > "$d/raw.csv"
-python3 -B benchmarks/histogram/summary.py "$d/raw.csv"
+{
+    echo 'launch,input,samples,variant,visit,calls,elapsed_ns,allocations'
+    for i in 0 1 2 3; do "$d/selection" "$i"; done
+} > "$d/selection.csv"
+python3 -B benchmarks/histogram/summary.py "$d/raw.csv" "$d/selection.csv"

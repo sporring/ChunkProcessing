@@ -58,6 +58,13 @@ Keep the existing missing-library and ABI guards. The public Python module uses 
 
 ## Adapter signatures
 
+The [borrowed histogram contract](operations/reductions.md#borrowed-histogram-estimators)
+adds `Native.Otsu`, `Native.Moments` and `Native.Quantile` to the development
+binding. Pair it with a native build exporting `cp_v1_histogram_estimate`.
+The managed descriptor borrows its spans without copying. Rust checks
+the current counts and coordinates on each query. The Python threshold
+estimation policy remains in qim3d.
+
 The [Python volume interface](python.md) is the target for new Python integrations. Python accepts complete arrays only. StackProcessing retains its plane and window interfaces.
 
 The additional .NET contracts cover [Gaussian axis planning](operations/gaussian-3d.md#identity-and-pass-planning), [median support, typed scratch and plane output](operations/median.md#interfaces), [individual axis passes and their required planes](operations/axis-pass.md), [pointwise spans](operations/pointwise-bindings.md) and [ordered reductions with caller-owned state](operations/reduction-bindings.md). These additions require matching v1 binaries. Python Gaussian uses the reflected ZYX volume path and Python median offers reflected or zero exterior.

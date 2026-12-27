@@ -1163,6 +1163,13 @@ enum { CP_PROJ_IDENTITY = 0, CP_PROJ_ABS = 1, CP_PROJ_SQUARE = 2,
        CP_PROJ_SQRT_ABS = 3, CP_PROJ_LOG_ABS = 4 };
 int32_t cp_v1_stats_merge(const cp_statistics *a, const cp_statistics *b, cp_statistics *dst);
 int32_t cp_v1_merge_counts(uint64_t *counts, uint64_t len, const uint64_t *partial, uint64_t n);
+/* Only CP_BINS_EXPLICIT uses keys. Other kinds require nkeys == 0.
+   The scalar result must be disjoint from both input spans. */
+enum { CP_BINS_INTEGER = 0, CP_BINS_UNIFORM = 1, CP_BINS_EXPLICIT = 2 };
+enum { CP_ESTIMATE_OTSU = 0, CP_ESTIMATE_MOMENTS = 1, CP_ESTIMATE_QUANTILE = 2 };
+int32_t cp_v1_histogram_estimate(uint32_t kind, int64_t origin, double first, double step,
+    const double *keys, uint64_t nkeys, const uint64_t *counts, uint64_t len,
+    uint32_t estimator, double q, double *dst);
 int32_t cp_v1_moments3_update(cp_moments3 *state, const float *x, uint64_t nx, const float *y,
     uint64_t ny, const float *z, uint64_t nz);
 int32_t cp_v1_covariance3(const cp_moments3 *state, double *rows, uint64_t len);

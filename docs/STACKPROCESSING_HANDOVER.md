@@ -28,6 +28,37 @@ pinning and runtime overhead. FFT planning is explicitly unknown. Use
 a separate reservation or measure it before admitting the job. Storage
 adapters and older packages need their own estimates.
 
+## Histogram threshold estimation
+
+Use the matching development assembly and native library. In StackProcessing
+`6e30887f`, `otsuThresholdFromInput` in `StackProcessing.fs` reflects over
+the map, converts keys and sorts occupied pairs. Where the reducer already
+has dense counts, query them directly after merging the partial histograms.
+
+```fsharp
+let estimateInt16 (counts: uint64[]) =
+    let h = ChunkProcessing.HistogramView.Integer(-32768L, System.ReadOnlySpan(counts, 0, 65536))
+    ChunkProcessing.Native.Otsu(h)
+```
+
+Use 0 for unsigned origins and −128 for Int8. Pass only active counts.
+Call `Native.Moments(h)` for the moment threshold and `Native.Quantile(h, q)`
+for one quantile. The .NET descriptor is stack-only. Each call checks the
+live spans, including the total. Keep them stable until return. No additional
+heap, key table, native handle or scratch loan is required for dense bins.
+
+Use `HistogramView.Uniform(first, step, counts)` only if the generated
+coordinates match the existing representatives. Use `Explicit(keys, counts)`
+for ordered Float64 coordinates with gaps or irregular spacing. Keep the
+existing map route if conversion would lose key precision. A map that has
+already discarded empty bins cannot be used as consecutive counts.
+
+Check the first winning midpoint, single-value histograms, zero mass and
+the lower median for even totals. The median rank is exact above 2⁵³.
+Float64 moment and Otsu scores can still lose precision for large offsets.
+See the [contract](../spec/operations/reductions.md#borrowed-histogram-estimators).
+Keep prepared dense replay, sparse interpolation and local medians unchanged.
+
 ## Six-connected slab labels
 
 StackProcessing `6da38c0c` can keep the order of operations in

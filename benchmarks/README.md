@@ -1,5 +1,7 @@
 # CPU and streaming benchmarks
 
+[Histogram queries and selection](histogram/README.md) compare explicit and implicit coordinates, view reuse and lower medians from raw samples.
+
 [StackProcessing regression probes](stack-regressions/README.md) compare UInt8 convolution through .NET and six-connected slab labelling on the M1.
 
 [CPU probe](cpu/README.md) compares portable, shipping and host-tuned builds on macOS, Linux and Windows. Start here for a new machine.
