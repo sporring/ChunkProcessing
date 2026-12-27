@@ -11,20 +11,23 @@ fn dimensions(counts: &[u64], prefix: &[u64], rank: &[u64]) -> Result<()> {
 /// Fill a prefix of length counts.len() + 1 and reset one replay rank per bin.
 pub fn prepare_equalization(counts: &[u64], prefix: &mut [u64], rank: &mut [u64]) -> Result<()> {
     dimensions(counts, prefix, rank)?;
-    // Check the whole sum before initializing either caller-owned buffer.
-    let total = counts
-        .iter()
-        .try_fold(0u64, |sum, &c| sum.checked_add(c))
-        .ok_or(ImageError::Overflow)?;
-    if total == 0 {
-        return Err(ImageError::Extent);
-    }
+    crate::reductions::checked_mass(counts)?;
+    initialize(counts, prefix, rank);
+    Ok(())
+}
+
+pub(crate) fn prepare_checked(counts: &[u64], prefix: &mut [u64], rank: &mut [u64]) -> Result<()> {
+    dimensions(counts, prefix, rank)?;
+    initialize(counts, prefix, rank);
+    Ok(())
+}
+
+fn initialize(counts: &[u64], prefix: &mut [u64], rank: &mut [u64]) {
     prefix[0] = 0;
     for (i, &c) in counts.iter().enumerate() {
         prefix[i + 1] = prefix[i] + c;
     }
     rank.fill(0);
-    Ok(())
 }
 
 fn validate(counts: &[u64], prefix: &[u64], rank: &[u64]) -> Result<()> {

@@ -1,0 +1,19 @@
+#!/bin/sh
+# Use a fresh directory. Only the historical core source is extracted.
+set -eu
+cd "$(dirname "$0")/../.."
+d=${1:-target/histogram}
+mkdir -p "$(dirname "$d")"
+mkdir "$d"
+git archive 5a3bbe8 crates/chunkprocessing/src | tar xf - -C "$d"
+rustc -O --edition 2021 --crate-type rlib --crate-name chunkprocessing -C metadata=previous \
+    "$d/crates/chunkprocessing/src/lib.rs" -o "$d/libprevious.rlib"
+rustc -O --edition 2021 --crate-type rlib --crate-name chunkprocessing -C metadata=current \
+    crates/chunkprocessing/src/lib.rs -o "$d/libcurrent.rlib"
+rustc -O --edition 2021 benchmarks/histogram/main.rs --extern baseline="$d/libprevious.rlib" \
+    --extern chunkprocessing="$d/libcurrent.rlib" -o "$d/compare"
+{
+    echo 'launch,input,query,variant,visit,calls,elapsed_ns,allocations,result_bits'
+    for i in 0 1 2 3; do "$d/compare" "$i"; done
+} > "$d/raw.csv"
+python3 -B benchmarks/histogram/summary.py "$d/raw.csv"

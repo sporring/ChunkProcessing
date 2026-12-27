@@ -65,8 +65,10 @@ Native.MergeCounts,apply,exact,one,0,0,-
 Native.MergeLabelFaces,apply,exact,one,0,0,-
 Native.MinimumInto,apply,exact,one,0,0,-
 Native.MinimumPlaneInto,apply,exact,one,0,0,-
+Native.Moments,apply,exact,one,0,0,-
 Native.NotInto,apply,exact,one,0,0,-
 Native.NotPackedInto,apply,exact,one,0,0,-
+Native.Otsu,apply,exact,one,0,0,-
 Native.OuterProduct3Into,apply,exact,one,0,0,-
 Native.PackMaskInto,apply,exact,one,0,0,-
 Native.PackedZonohedralInto,apply,exact,one,0,0,-
@@ -76,6 +78,7 @@ Native.PlanTensorKeypoints,plan,exact,tensor_taps,4,4,-
 Native.PlaneWorkspaceBytes,query,exact,one,0,0,-
 Native.PrepareEqualization,apply,exact,one,0,0,-
 Native.Project3Into,apply,exact,one,0,0,-
+Native.Quantile,apply,exact,one,0,0,-
 Native.RangeInto,apply,exact,one,0,0,-
 Native.RemapLabels,apply,exact,one,0,0,-
 Native.Resample2DInto,apply,exact,one,0,0,-

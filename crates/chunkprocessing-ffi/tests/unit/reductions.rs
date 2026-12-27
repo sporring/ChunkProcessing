@@ -97,3 +97,43 @@ fn equalization_and_noise_check_all_writes_before_borrow() {
         assert_eq!(dst, [1.25, 3.75, 1.25]);
     }
 }
+
+#[test]
+fn histogram_queries_validate_before_writing() {
+    let keys = [1., 3., 5.];
+    let counts = [1, 0, 1];
+    let mut dst = 99.;
+    let call = |kind, keys, n, counts, op, q, out| unsafe {
+        cp_v1_histogram_estimate(kind, -1, 1., 2., keys, n, counts, 3, op, q, out)
+    };
+    let null = std::ptr::null();
+    let c = counts.as_ptr();
+    for (kind, k, n, op, q, status) in [
+        (2, keys.as_ptr(), 2, 0, 0., INVALID),
+        (2, null, 3, 0, 0., INVALID),
+        (0, null, 0, 2, 2., INVALID),
+        (0, null, 0, 10, 0., INVALID),
+        (9, null, 0, 0, 0., INVALID),
+        (1, keys.as_ptr(), 3, 0, 0., INVALID),
+    ] {
+        assert_eq!(call(kind, k, n, c, op, q, &mut dst), status);
+    }
+    assert_eq!(call(0, null, 0, c, 0, 0., c.cast_mut().cast()), OVERLAP);
+    assert_eq!(
+        call(2, keys.as_ptr(), 3, c, 0, 0., keys.as_ptr().cast_mut()),
+        OVERLAP
+    );
+    assert_eq!(
+        call(0, null, 0, [1, u64::MAX, 0].as_ptr(), 0, 0., &mut dst),
+        OVERFLOW
+    );
+    assert_eq!(dst, 99.);
+    for (kind, k, n, op, q, want) in [
+        (0, null, 0, 0, 0., 0.),
+        (1, null, 0, 1, 0., 3.),
+        (2, keys.as_ptr(), 3, 2, 0.5, 1.),
+    ] {
+        assert_eq!(call(kind, k, n, c, op, q, &mut dst), OK);
+        assert_eq!(dst, want);
+    }
+}

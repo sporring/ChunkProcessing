@@ -136,14 +136,22 @@ fn distributions() {
     assert_eq!(counts, [3, 1, 2]);
     assert!(merge_counts(&mut counts, &[1, 1, u64::MAX]).is_err());
     assert_eq!(counts, [3, 1, 2]);
-    for estimate in [otsu, moments] {
-        assert_eq!(estimate(&keys, &[3, 0, 3]).unwrap(), 5.);
-        assert_eq!(estimate(&keys, &[0, 1, 0]).unwrap(), 5.);
-        assert!(estimate(&keys, &[0; 3]).is_err());
+    let h = HistogramView::explicit(&keys, &[3, 0, 3]).unwrap();
+    let single = HistogramView::explicit(&keys, &[0, 1, 0]).unwrap();
+    for estimate in [HistogramView::otsu, HistogramView::moments] {
+        assert_eq!(estimate(h).unwrap(), 5.);
+        assert_eq!(estimate(single).unwrap(), 5.);
     }
-    assert_eq!(quantile(&keys, &[3, 0, 3], 0.5).unwrap(), 0.);
-    assert_eq!(quantile(&keys, &[3, 0, 3], 1.).unwrap(), 10.);
-    assert_eq!(otsu(&keys, &[1, 1, 1]).unwrap(), 2.5);
+    assert!(HistogramView::explicit(&keys, &[0; 3]).is_err());
+    assert_eq!(h.quantile(0.5).unwrap(), 0.);
+    assert_eq!(h.quantile(1.).unwrap(), 10.);
+    assert_eq!(
+        HistogramView::explicit(&keys, &[1, 1, 1])
+            .unwrap()
+            .otsu()
+            .unwrap(),
+        2.5
+    );
     for cut in 0..=3 {
         let a = [0f32, 2., 4.];
         let mut s = Statistics::of(&a[..cut]);

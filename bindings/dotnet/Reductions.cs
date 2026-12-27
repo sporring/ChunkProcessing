@@ -66,8 +66,72 @@ public struct Moments3
     public double ZZ;
 }
 
+/// <summary>Borrowed histogram coordinates and counts. Keep both spans
+/// unchanged during each synchronous call. Rust validates them on each use.</summary>
+public readonly ref struct HistogramView
+{
+    internal readonly uint Kind;
+    internal readonly long Origin;
+    internal readonly double First, Step;
+    internal readonly ReadOnlySpan<double> Keys;
+    internal readonly ReadOnlySpan<ulong> Counts;
+
+    private HistogramView(uint kind, long origin, double first, double step,
+        ReadOnlySpan<double> keys, ReadOnlySpan<ulong> counts)
+    {
+        Kind = kind;
+        Origin = origin;
+        First = first;
+        Step = step;
+        Keys = keys;
+        Counts = counts;
+    }
+
+    /// <summary>Consecutive integer coordinates in the exact Double range ±2⁵³.</summary>
+    public static HistogramView Integer(long first, ReadOnlySpan<ulong> counts)
+        => new(0, first, 0, 0, default, counts);
+
+    /// <summary>Increasing, finite representatives first + i * step.</summary>
+    public static HistogramView Uniform(double first, double step, ReadOnlySpan<ulong> counts)
+        => new(1, 0, first, step, default, counts);
+
+    /// <summary>One increasing, finite coordinate per count, including empty bins.</summary>
+    public static HistogramView Explicit(ReadOnlySpan<double> keys, ReadOnlySpan<ulong> counts)
+        => new(2, 0, 0, 0, keys, counts);
+}
+
 public static unsafe partial class Native
 {
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_histogram_estimate(uint kind, long origin,
+        double first, double step, double* keys, ulong nkeys, ulong* counts,
+        ulong len, uint estimator, double q, double* dst);
+
+    private static double Estimate(HistogramView h, uint estimator, double q = 0)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        double result;
+        fixed (ulong* counts = h.Counts)
+        fixed (double* keys = h.Keys)
+        {
+            int status = cp_v1_histogram_estimate(h.Kind, h.Origin, h.First, h.Step,
+                keys, (ulong)h.Keys.Length, counts, (ulong)h.Counts.Length, estimator, q, &result);
+            if (status == 4) throw new OverflowException("Histogram total, coordinate or estimate overflow.");
+            Check(status);
+        }
+        return result;
+    }
+
+    /// <summary>Midpoint at the first split maximizing between-class variance.</summary>
+    public static double Otsu(HistogramView histogram) => Estimate(histogram, 0);
+
+    /// <summary>Moment-preserving threshold using the first three raw moments.</summary>
+    public static double Moments(HistogramView histogram) => Estimate(histogram, 1);
+
+    /// <summary>First occupied coordinate reaching rank max(1, ceil(q × total)).
+    /// For q = 0.5 this selects the lower median.</summary>
+    public static double Quantile(HistogramView histogram, double q) => Estimate(histogram, 2, q);
+
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     private static extern int cp_v1_stats_merge(Statistics* earlier, Statistics* later, Statistics* dst);
 

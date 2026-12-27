@@ -185,3 +185,53 @@ macro_rules! typed_reductions {
     };
 }
 include!("reduction_exports.rs");
+
+/// Compute a scalar from dense, uniform or explicit histogram coordinates.
+///
+/// # Safety
+/// Caller keeps both input spans immutable and the disjoint output live
+/// until return. Only explicit histograms supply a nonempty key span.
+#[no_mangle]
+pub unsafe extern "C" fn cp_v1_histogram_estimate(
+    kind: u32,
+    origin: i64,
+    first: f64,
+    step: f64,
+    keys: *const f64,
+    nkeys: u64,
+    counts: *const u64,
+    len: u64,
+    estimator: u32,
+    q: f64,
+    dst: *mut f64,
+) -> i32 {
+    status(|| {
+        let output = range(dst, 1)?;
+        // SAFETY: read checks alignment, span size and separation from dst.
+        let counts = unsafe { read(counts, size(len)?, &output)? };
+        let hist = match kind {
+            0 if nkeys == 0 => ops::HistogramView::integer(origin, counts),
+            1 if nkeys == 0 => ops::HistogramView::uniform(first, step, counts),
+            2 if nkeys == len => {
+                // SAFETY: same input guarantees as counts.
+                let keys = unsafe { read(keys, size(nkeys)?, &output)? };
+                ops::HistogramView::explicit(keys, counts)
+            }
+            _ => return Err(INVALID),
+        };
+        let estimate = hist
+            .and_then(|h| match estimator {
+                0 => h.otsu(),
+                1 => h.moments(),
+                2 => h.quantile(q),
+                _ => Err(chunkprocessing::ImageError::Kernel),
+            })
+            .map_err(|e| match e {
+                chunkprocessing::ImageError::Overflow => OVERFLOW,
+                _ => INVALID,
+            })?;
+        // SAFETY: the single output was checked before borrowing the inputs.
+        unsafe { dst.write(estimate) };
+        Ok(())
+    })
+}

@@ -271,8 +271,10 @@ pub fn merge_counts(dst: &mut [u64], counts: &[u64]) -> Result<()> {
     }
     Ok(())
 }
-fn total(keys: &[f64], counts: &[u64]) -> Result<u64> {
-    check(keys, counts)?;
+mod histogram;
+pub use histogram::{Bins, HistogramView};
+
+pub(crate) fn checked_mass(counts: &[u64]) -> Result<u64> {
     let n = counts
         .iter()
         .try_fold(0u64, |sum, &v| sum.checked_add(v))
@@ -282,88 +284,6 @@ fn total(keys: &[f64], counts: &[u64]) -> Result<u64> {
     } else {
         Ok(n)
     }
-}
-fn occupied<'a>(keys: &'a [f64], counts: &'a [u64]) -> impl Iterator<Item = (f64, u64)> + 'a {
-    keys.iter()
-        .copied()
-        .zip(counts.iter().copied())
-        .filter(|p| p.1 != 0)
-}
-/// Select a quantile from ordered keys and their frequencies.
-pub fn quantile(keys: &[f64], counts: &[u64], q: f64) -> Result<f64> {
-    if !(0.0..=1.0).contains(&q) {
-        return Err(ImageError::Kernel);
-    }
-    let n = total(keys, counts)?;
-    let mut rank = if q == 1. {
-        n
-    } else {
-        ((q * n as f64).ceil() as u64).clamp(1, n)
-    };
-    for (key, mass) in occupied(keys, counts) {
-        if rank <= mass {
-            return Ok(key);
-        }
-        rank -= mass;
-    }
-    Err(ImageError::Extent)
-}
-/// Select a threshold by maximizing between-class variance.
-pub fn otsu(keys: &[f64], counts: &[u64]) -> Result<f64> {
-    let n = total(keys, counts)?;
-    let sum: f64 = occupied(keys, counts).map(|(x, m)| x * m as f64).sum();
-    let mut it = occupied(keys, counts).peekable();
-    let mut result = it.peek().unwrap().0;
-    let (mut best, mut weight, mut prefix) = (-1., 0u64, 0.);
-    while let Some((x, m)) = it.next() {
-        let Some(&(next, _)) = it.peek() else { break };
-        weight += m;
-        prefix += x * m as f64;
-        let (a, b) = (weight as f64, (n - weight) as f64);
-        let diff = prefix / a - (sum - prefix) / b;
-        let score = a * b * diff * diff;
-        if score > best {
-            best = score;
-            result = x.midpoint(next);
-        }
-    }
-    Ok(result)
-}
-/// Estimate a moment-preserving threshold from histogram keys and counts.
-pub fn moments(keys: &[f64], counts: &[u64]) -> Result<f64> {
-    let n = total(keys, counts)? as f64;
-    let moment = |power| {
-        occupied(keys, counts)
-            .map(|(x, m)| x.powi(power) * m as f64)
-            .sum::<f64>()
-            / n
-    };
-    let (a, b, c) = (moment(1), moment(2), moment(3));
-    let den = b - a * a;
-    if den.abs() < 1e-12 {
-        return Ok(a);
-    }
-    let c0 = (a * c - b * b) / den;
-    let c1 = (b * a - c) / den;
-    let disc = c1 * c1 - 4. * c0;
-    if disc < 0. {
-        return Ok(a);
-    }
-    let root = disc.sqrt();
-    let (lo, hi) = ((-c1 - root) * 0.5, (-c1 + root) * 0.5);
-    if (hi - lo).abs() < 1e-12 {
-        return Ok(a);
-    }
-    let target = ((hi - a) / (hi - lo)).clamp(0., 1.) * n;
-    let mut cumulative = 0.;
-    let mut it = occupied(keys, counts).peekable();
-    while let Some((x, m)) = it.next() {
-        cumulative += m as f64;
-        if cumulative >= target || it.peek().is_none() {
-            return Ok(it.peek().map_or(x, |p| x.midpoint(p.0)));
-        }
-    }
-    Err(ImageError::Extent)
 }
 
 /// Transform applied before adding each input plane into an accumulator.

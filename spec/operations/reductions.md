@@ -31,6 +31,57 @@ Preserve binning metadata, key order and key/count correspondence through histog
 
 For equalization, read or compute the histogram, then revisit the source in reference order. Keep counts, prefixes and seen counters across calls in one job. For parallel execution require per-bin exclusive prefixes in that same order. Budget O(bins) per state. The [ordered replay contract](equalization-noise.md) requires fresh rank state per enumeration and exposes three separate numerical mappings.
 
+## Borrowed histogram estimators
+
+Rust `reductions::HistogramView::new(bins: Bins<'a>, counts: &'a [u64])`
+returns a checked, copyable view. Constructors below take the same borrowed
+counts last. The view caches the checked positive UInt64 total. Counts
+remain immutable for the borrow. No sorting, copies, heap storage, retained
+pointers across foreign calls or pixel traversal. Dispatch on the coordinate
+representation outside the bin loops. Construction and each query take
+O(bins) time with constant auxiliary space.
+
+| Rust constructor | Bins variant | Coordinate of bin i |
+|---|---|---|
+| `integer(first: i64, counts)` | `Integer { first }` | first + i, restricted to [−2⁵³, 2⁵³] so consecutive integers remain exact in Float64 |
+| `uniform(first: f64, step: f64, counts)` | `Uniform { first, step }` | Float64 `first + (i as f64) * step`, separate rounding, positive finite step |
+| `explicit(keys: &[f64], counts)` | `Explicit(keys)` | keys[i], one per count including zero bins |
+
+All coordinates must be finite and strictly increasing, including after
+rounding. Use the actual representatives (e.g. left edges), with no implicit
+half-bin offset. Reject unequal lengths (Buffer), empty coordinates or
+invalid order/spacing (Kernel), all-zero counts (Extent), out-of-domain
+integer coordinates and total overflow (Overflow). The view does not
+convert sparse Int64/UInt64 keys. Preserve exact integer replay separately.
+
+`hist.otsu()?`, `hist.moments()?` and `hist.quantile(q)?` return Float64.
+Use the threshold and quantile rules here, preserve the order of sums,
+ignore empty bins and return the key for one occupied bin. Reject nonfinite
+threshold arithmetic on extreme coordinates (Overflow). For even mass,
+q = 0.5 selects the lower median. Compute this rank as UInt64 ceil(N/2)
+even for N > 2⁵³, and use N directly at q = 1. Other probabilities
+retain Float64 multiplication before rounding the rank up and clamping
+to [1,N]. This query is for existing histograms.
+Keep sample selection and local median filters independent.
+`hist.prepare_equalization(prefix, rank)?` uses the validated counts to
+initialize the same caller-owned state as `prepare_equalization`. It
+makes no decision about the mapping for subsequent replay.
+
+.NET `HistogramView.Integer(long first, ReadOnlySpan<ulong> counts)`,
+`Uniform(double first, double step, counts)` and
+`Explicit(ReadOnlySpan<double> keys, counts)` are stack-only descriptors.
+Call `Native.Otsu(hist)`, `Native.Moments(hist)` or `Native.Quantile(hist, q)`.
+Pin only during the call. Revalidate each time because the backing memory
+can change between calls. No concurrent mutation is permitted.
+The private `cp_v1_histogram_estimate` accepts coordinate kind 0/1/2
+(integer/uniform/explicit), signed origin, uniform origin and step,
+optional key and required count spans, estimator 0/1/2 (Otsu/moments/quantile),
+q and one disjoint result. On error leave the result untouched.
+Test equivalence across representations, saturation of the count domain,
+ties, sparse gaps, signed offsets, validation failures, guard storage and
+allocation-free calls. Compare against the previous explicit-key Rust
+implementation on identical histograms before adoption.
+
 ## Threshold estimation
 
 Take a histogram or estimate and return a scalar f64. Keep this separate from [applying a level](threshold.md).
