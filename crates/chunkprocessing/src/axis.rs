@@ -173,37 +173,61 @@ fn convolve<T: ConvolutionSample, const REPLICATE: bool>(
         }
         Axis::X | Axis::Y => {
             let len = if axis == Axis::X { w } else { h };
-            for (src, out) in planes[0]
-                .as_ref()
-                .chunks_exact(len)
-                .zip(dst.chunks_exact_mut(len))
-            {
-                let lo = r.min(len);
-                let hi = len.saturating_sub(r).max(lo);
-                let edge = |i: usize| {
-                    if REPLICATE {
-                        let mut sum = T::Sum::default();
-                        for (k, &t) in taps.iter().enumerate() {
-                            let j = (i + k).saturating_sub(r).min(len - 1);
-                            sum = sum.add(src[j], t);
-                        }
-                        return sum.store();
-                    }
-                    clipped_sum(&src[i.saturating_sub(r)..], &taps[support(i, len, r)])
-                };
-                for (i, v) in out[..lo].iter_mut().enumerate() {
-                    *v = edge(i)
-                }
-                match taps.len() {
-                    3 => interior::<T, 3>(src, taps, &mut out[lo..hi]),
-                    5 => interior::<T, 5>(src, taps, &mut out[lo..hi]),
-                    _ => blocks(&mut out[lo..hi], taps, |k| &src[k..]),
-                }
-                for (i, v) in out[hi..].iter_mut().enumerate() {
-                    *v = edge(hi + i)
-                }
+            let input = planes[0].as_ref();
+            // CPU tuning: select once per validated Float32 X plane. Keep
+            // integer, Float64, other axes and longer kernels on the baseline.
+            #[cfg(all(
+                target_arch = "x86_64",
+                feature = "cpu-dispatch",
+                not(target_feature = "fma")
+            ))]
+            if axis == Axis::X && !T::IS_INTEGER && T::EXACT_IN_F32 && matches!(taps.len(), 3 | 5) {
+                chunkprocessing_cpu::with_fma(
+                    #[inline(always)]
+                    || rows::<T, REPLICATE>(input, len, taps, dst),
+                );
+                return Ok(());
             }
+            rows::<T, REPLICATE>(input, len, taps, dst);
         }
     }
     Ok(())
+}
+
+// CPU tuning: inline the same loop in both target contexts. Keep the
+// numerical operations in one place, including the two physical edges.
+#[inline(always)]
+fn rows<T: ConvolutionSample, const REPLICATE: bool>(
+    input: &[T],
+    len: usize,
+    taps: &[T::Weight],
+    dst: &mut [T],
+) {
+    let r = taps.len() / 2;
+    for (src, out) in input.chunks_exact(len).zip(dst.chunks_exact_mut(len)) {
+        let lo = r.min(len);
+        let hi = len.saturating_sub(r).max(lo);
+        let edge = |i: usize| {
+            if REPLICATE {
+                let mut sum = T::Sum::default();
+                for (k, &t) in taps.iter().enumerate() {
+                    let j = (i + k).saturating_sub(r).min(len - 1);
+                    sum = sum.add(src[j], t);
+                }
+                return sum.store();
+            }
+            clipped_sum(&src[i.saturating_sub(r)..], &taps[support(i, len, r)])
+        };
+        for (i, v) in out[..lo].iter_mut().enumerate() {
+            *v = edge(i)
+        }
+        match taps.len() {
+            3 => interior::<T, 3>(src, taps, &mut out[lo..hi]),
+            5 => interior::<T, 5>(src, taps, &mut out[lo..hi]),
+            _ => blocks(&mut out[lo..hi], taps, |k| &src[k..]),
+        }
+        for (i, v) in out[hi..].iter_mut().enumerate() {
+            *v = edge(hi + i)
+        }
+    }
 }

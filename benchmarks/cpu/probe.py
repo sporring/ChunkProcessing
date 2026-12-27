@@ -1,8 +1,9 @@
-"""Build and compare portable and host-specific single-threaded CPU probes."""
+"""Build and compare baseline, shipping and host-specific single-threaded CPU probes."""
 
 import argparse
 import csv
 import datetime as dt
+import hashlib
 import io
 import json
 import os
@@ -18,10 +19,9 @@ TARGET = ROOT / "target" / "cpu-probe"
 KEY = ("case", "depth", "height", "width", "scratch_bytes")
 
 
-def summarize(rows, launches, samples, compare):
+def summarize(rows, launches, samples, profiles):
     """Match complete batches first. Each process contributes one median."""
     cases = {}
-    profiles = ["portable", "native"] if compare else ["portable"]
     expected = {(p, i) for p in profiles for i in range(1, launches + 1)}
     for row in rows:
         key = tuple(row[k] for k in KEY)
@@ -56,10 +56,14 @@ def summarize(rows, launches, samples, compare):
             summary[profile + "_max_ns"] = max(values)
             pixels = summary["depth"] * summary["height"] * summary["width"]
             summary[profile + "_mpix_s"] = 1000 * pixels / median(values)
-        if compare:
-            summary["speedup"] = median(
-                a / b for a, b in zip(times["portable"], times["native"])
-            )
+        for label, left, right in (
+            ("speedup", "portable", "native"),
+            ("shipping_speedup", "portable", "shipping"),
+            ("shipping_over_native", "shipping", "native"),
+            ("fma_speedup", "avx2", "avx2_fma"),
+        ):
+            if left in times and right in times:
+                summary[label] = median(a / b for a, b in zip(times[left], times[right]))
         result.append(summary)
     return result
 
@@ -86,7 +90,8 @@ def facts(*args):
 
 def host():
     status = facts(
-        "git", "status", "--porcelain", "--", "crates/chunkprocessing", "benchmarks"
+        "git", "status", "--porcelain", "--",
+        "crates", "Cargo.toml", "Cargo.lock", "benchmarks",
     )
     info = dict(
         os=platform.system(),
@@ -103,6 +108,7 @@ def host():
         info.update(
             model=facts("sysctl", "-n", "machdep.cpu.brand_string"),
             hardware=facts("sysctl", "-n", "hw.model"),
+            low_power=facts("pmset", "-g", "custom"),
             macos=platform.mac_ver()[0],
             memory_bytes=facts("sysctl", "-n", "hw.memsize"),
             translated=facts("sysctl", "-n", "sysctl.proc_translated"),
@@ -136,8 +142,21 @@ def host():
     return info
 
 
+def supports_fma_control(features):
+    return all(
+        features.get(f, {}).get("detected", False) for f in ("avx", "avx2", "fma")
+    )
+
+
 def build(name, triple):
-    tuning = [] if name == "portable" else ["-Ctarget-cpu=native"]
+    tuning = {
+        "portable": [],
+        "shipping": [],
+        "native": ["-Ctarget-cpu=native"],
+        "avx2": ["-Ctarget-feature=+avx2,-fma"],
+        "avx2_fma": ["-Ctarget-feature=+avx2,+fma"],
+    }[name]
+    cargo_flags = [] if name == "shipping" else ["--no-default-features"]
     env = dict(
         os.environ,
         CARGO_PROFILE_RELEASE_STRIP="none",
@@ -154,6 +173,7 @@ def build(name, triple):
             "--bin",
             "cp-cpu",
             "--locked",
+            *cargo_flags,
             "--target",
             triple,
             "--target-dir",
@@ -170,6 +190,8 @@ def build(name, triple):
         features[key] = dict(compiled=enabled == "true", detected=detected == "true")
     return exe, dict(
         flags=tuning,
+        cargo_flags=cargo_flags,
+        binary_sha256=hashlib.sha256(exe.read_bytes()).hexdigest(),
         features=features,
         cfg=command(
             "rustc", "--print", "cfg", "--target", triple, *tuning
@@ -195,7 +217,17 @@ def main():
     parser.add_argument(
         "--portable-only", action="store_true", help="skip local CPU tuning"
     )
+    parser.add_argument(
+        "--fma-control", action="store_true",
+        help="also hold AVX2 fixed and vary FMA on capable x86-64 hosts",
+    )
+    parser.add_argument(
+        "--sweep", action="store_true",
+        help="add X width and working set sweeps with bandwidth controls",
+    )
     args = parser.parse_args()
+    if args.portable_only and args.fma_control:
+        parser.error("--fma-control requires locally tuned profiles")
     if sys.version_info < (3, 10):
         parser.error("Use Python 3.10 or later")
     for tool in ("cargo", "rustc"):
@@ -216,27 +248,45 @@ def main():
     triple = next(
         s.split()[1] for s in info["rustc"].splitlines() if s.startswith("host:")
     )
-    profiles = ["portable"] if args.portable_only else ["portable", "native"]
+    profiles = ["portable"] if args.portable_only else ["portable", "shipping", "native"]
+    if args.fma_control:
+        profiles.extend(["avx2", "avx2_fma"])
     launches, samples = (1, 3) if args.quick else (4, 7)
     info.update(
         start=start.isoformat(),
         triple=triple,
         launches=launches,
         samples=samples,
+        sweep=args.sweep,
         profiles={},
         runs=[],
     )
     executables = {}
     for name in profiles:
-        executables[name], info["profiles"][name] = build(name, triple)
+        executable, profile = build(name, triple)
+        executables[name], info["profiles"][name] = executable, profile
+        if name == "portable" and args.fma_control:
+            if not supports_fma_control(profile["features"]):
+                parser.error("--fma-control requires detected AVX, AVX2 and FMA")
+        if name.startswith("avx2"):
+            features = profile["features"]
+            if not features["avx2"]["compiled"] or features["fma"]["compiled"] != (
+                name == "avx2_fma"
+            ):
+                raise RuntimeError(f"Compiler did not honor {name} control")
     rows = []
     for i in range(1, launches + 1):
-        for name in profiles if i % 2 else reversed(profiles):
+        # Mirror every pair and vary the middle position between pairs.
+        offset = ((i - 1) // 2) % len(profiles)
+        order = profiles[offset:] + profiles[:offset]
+        for name in order if i % 2 else reversed(order):
             print(f"Running {name} {i}/{launches}", flush=True)
             run = dict(profile=name, launch=i, start=now().isoformat())
             cmd = [executables[name]]
             if args.quick:
                 cmd.append("--quick")
+            if args.sweep:
+                cmd.append("--sweep")
             data = subprocess.check_output(cmd, cwd=ROOT, text=True)
             run["end"] = now().isoformat()
             info["runs"].append(run)
@@ -251,11 +301,15 @@ def main():
     (out / "host.json").write_text(json.dumps(info, indent=2) + "\n", encoding="utf-8")
     if rows:
         write_rows(out / "raw.csv", rows)
-    summary = summarize(rows, launches, samples, not args.portable_only)
+    summary = summarize(rows, launches, samples, profiles)
     write_rows(out / "summary.csv", summary)
     print(f"{len(summary)} cases verified. Portable throughput in Mpix/s.")
     for row in summary:
         speed = f"  {row['speedup']:.2f}x native" if "speedup" in row else ""
+        if "shipping_speedup" in row:
+            speed += f"  {row['shipping_speedup']:.2f}x shipping"
+        if "fma_speedup" in row:
+            speed += f"  {row['fma_speedup']:.2f}x FMA control"
         print(
             f"{row['case']:24} {row['depth']}x{row['height']}x{row['width']}  "
             f"{row['portable_mpix_s']:.1f}{speed}"

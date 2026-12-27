@@ -1,8 +1,8 @@
-# CPU portability and future specializations
+# CPU portability and specialization
 
-The baseline is safe Rust compiled with the target's normal release settings. It already benefits from compiler vectorization. Measurements cover Apple M1 on macOS arm64 with Rust 1.100.1 and [AMD Ryzen 7 4800HS on Windows 11](../benchmarks/results/cpu/windows-4800hs-20aa80f/README.md) with Rust 1.101.0. The Windows results make Float32 convolution a priority for testing runtime FMA selection. Confirm the results on other processors before changing package defaults.
+The baseline is safe Rust compiled with the target's normal release settings. It already benefits from compiler vectorization. Measurements cover Apple M1 on macOS arm64 with Rust 1.100.1 and [AMD Ryzen 7 4800HS on Windows 11](../benchmarks/results/cpu/windows-4800hs-20aa80f/README.md) with Rust 1.101.0. The Windows results motivated instruction selection for short Float32 X passes.
 
-The [portable numerical contract](../spec/numerics.md) requires fused multiply-add for every convolution tap, including physical edges. Use Float64 sums for Int32, UInt32 and Float64, Float32 for smaller integers and Float32. Use Rust `mul_add` regardless of hardware support. Measure software fallback costs on generic x86-64 builds. Any future CPU dispatch must preserve these results. For integer planes run the [native comparison](../reference/stackprocessing/integer_planes.py) separately from the hand-derived fixtures. Check UInt8 fixed rows, clipped X taps, width-one Y and Int32 inputs outside the exact Float32 integer range.
+The [portable numerical contract](../spec/numerics.md) requires fused multiply-add for every convolution tap, including physical edges. Use Float64 sums for Int32, UInt32 and Float64, Float32 for smaller integers and Float32. Use Rust `mul_add` regardless of hardware support. Measure software fallback costs on generic x86-64 builds. CPU dispatch must preserve these results. For integer planes run the [native comparison](../reference/stackprocessing/integer_planes.py) separately from the hand-derived fixtures. Check UInt8 fixed rows, clipped X taps, width-one Y and Int32 inputs outside the exact Float32 integer range.
 
 See the [Rust performance audit](PERFORMANCE_AUDIT.md) for source-level opportunities, correctness checks and proposed experiments.
 
@@ -12,6 +12,31 @@ Use the [command-line CPU probe](../benchmarks/cpu/README.md) for a
 single-worker comparison with a build tuned to that machine. Keep each
 host’s metadata, raw samples and summary together. Inspect compile-time
 and detected features before attributing a timing difference to SIMD.
+
+## Short Float32 X convolution
+
+For [axis passes](../spec/operations/axis-pass.md#short-float32-x-passes-on-x86-64)
+with three or five taps the default x86-64 build checks AVX and FMA once
+per plane using Rust's cached feature detection. The private
+[CPU helper](../crates/chunkprocessing-cpu/src/lib.rs) isolates the one
+guarded target-feature call. It requires no third-party dependency. The
+[core](../crates/chunkprocessing/src/axis.rs) keeps its unsafe-code ban.
+Both variants run the same loop and use the same validated borrows,
+edge rules and ordered `mul_add` operations. LLVM generates the vector
+code. AVX2 is optional. Baseline processors use LLVM's usual lowering,
+which can call a software fused operation.
+
+AArch64 including M1, other architectures and compile-time FMA builds skip
+the dispatcher. Cargo enables `cpu-dispatch` by default. Direct standalone
+rustc builds without the feature and the probe's portable control omit
+dispatch. Use Cargo defaults to test a consumer build. Full 3D convolution,
+Y/Z, longer filters and other types remain separate controls.
+
+Inspect release assembly inside the `with_fma...fused` symbol when changing
+the [row loop](../crates/chunkprocessing/src/axis.rs) or compiler. The
+closure must inline into its target context. A jump to the baseline loop
+can pass every numerical check yet lose the intended acceleration. See
+[paired M1 and cross-target checks](../benchmarks/results/cpu/m1-axis-dispatch/README.md).
 
 ## Arithmetic and instruction selection
 

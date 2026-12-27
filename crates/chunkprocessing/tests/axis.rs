@@ -177,3 +177,59 @@ fn clipped_axis_profile_and_block_tails() {
         }
     }
 }
+
+#[test]
+fn short_x_fused_edges_lanes_and_tails() {
+    use chunkprocessing::{convolve_xy_plane_into, PlaneBoundary::*};
+    for w in [1, 2, 3, 4, 5, 8, 15, 16, 17, 33, 127, 128, 257, 512] {
+        let n = 3 * w;
+        let mut input = vec![0f32; n + 1];
+        for (i, v) in input[1..].iter_mut().enumerate() {
+            *v = [-16785408., 4097., -0., 0., -1.25, f32::MIN_POSITIVE, 0.3][i % 7];
+        }
+        let src = &input[1..];
+        let mut dst = vec![123f32; n + 2];
+        for taps in [&[1f32, 4097., 0.][..], &[1., 4097., 0., -0.5, 0.17]] {
+            let r = taps.len() / 2;
+            for boundary in [Zero, Replicate] {
+                convolve_xy_plane_into([3, w], src, X, taps, boundary, &mut dst[1..=n]).unwrap();
+                for i in 0..n {
+                    let mut sum = 0f32;
+                    for (k, &t) in taps.iter().enumerate() {
+                        let j = (i % w + k) as isize - r as isize;
+                        if boundary == Zero && !(0..w as isize).contains(&j) {
+                            continue;
+                        }
+                        let x = j.clamp(0, w as isize - 1) as usize;
+                        sum = src[i / w * w + x].mul_add(t, sum);
+                    }
+                    assert_eq!(dst[i + 1].to_bits(), sum.to_bits(), "{w} {i} {boundary:?}");
+                }
+                if w >= 2 && taps.len() == 3 {
+                    assert_eq!(dst[2], 1.);
+                }
+                assert_eq!((dst[0], dst[n + 1]), (123., 123.));
+            }
+        }
+    }
+}
+
+#[test]
+fn short_x_signed_zero_at_the_final_tap() {
+    // The negative half-subnormal tie rounds to negative zero.
+    let values = [f32::from_bits(0x8000_0001); 131];
+    let mut dst = [1f32; 131];
+    let table = [values.as_slice()];
+    let src = PlaneWindow::new([1, 1, 131], 0, &table).unwrap();
+    for taps in [&[0., 0., 0.5][..], &[0., 0., 0., 0., 0.5]] {
+        convolve_axis_plane_into(src, 0, X, taps, &mut dst).unwrap();
+        for (i, v) in dst.iter().enumerate() {
+            let expected = if i + taps.len() / 2 < 131 {
+                -0f32
+            } else {
+                0f32
+            };
+            assert_eq!(v.to_bits(), expected.to_bits(), "index {i}");
+        }
+    }
+}

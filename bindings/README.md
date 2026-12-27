@@ -14,6 +14,11 @@ and Python and .NET interoperability tests.
 
 ## Numerical bindings
 
+For StackProcessing scheduling, use the [memory table](dotnet/ChunkProcessing.Memory.csv)
+embedded in the matching assembly. The [accounting rules](../spec/bindings.md#net-numerical-memory-accounting)
+separate library heap payload from caller-owned loans and retained plans.
+The [coverage check](dotnet/memory.fsx) compares the table with the public numerical methods.
+
 See the [installation and verification guide](../docs/PACKAGING.md) for the numerical and storage packages.
 
 See the [API guide](../docs/API.md) for all operations. For the latest
@@ -187,7 +192,7 @@ dotnet fsi --lib:"$host" --exec reference/stackprocessing/check.fsx
 cp "$CHUNKPROCESSING_LIB" "$managed/"
 dotnet fsi --reference:"$managed/ChunkProcessing.dll" --exec bindings/dotnet/spatial.fsx
 dotnet fsi --reference:"$managed/ChunkProcessing.dll" --exec bindings/dotnet/logic.fsx
-for script in integer64 labels batched fft outer_product keypoints axis pointwise reductions typed replay median gaussian scalar planes kernels; do
+for script in memory integer64 labels batched fft outer_product keypoints axis pointwise reductions typed replay median gaussian scalar planes kernels; do
   dotnet fsi --reference:"$managed/ChunkProcessing.dll" --exec "bindings/dotnet/$script.fsx" || exit 1
 done
 dotnet fsi --lib:../stackProcessing/src/Chunk --reference:"$managed/ChunkProcessing.dll" --exec bindings/dotnet/stream.fsx

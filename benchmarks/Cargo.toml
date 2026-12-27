@@ -7,7 +7,7 @@ publish = false
 [workspace]
 
 [dependencies]
-chunkprocessing = { path = "../crates/chunkprocessing" }
+chunkprocessing = { path = "../crates/chunkprocessing", default-features = false }
 
 [[bin]]
 name = "cp-bench"
@@ -30,6 +30,8 @@ name = "cp-keypoints"
 path = "keypoints/plan.rs"
 
 [features]
+default = ["cpu-dispatch"]
+cpu-dispatch = ["chunkprocessing/cpu-dispatch"]
 fft = ["chunkprocessing/fft"]
 
 [[bin]]

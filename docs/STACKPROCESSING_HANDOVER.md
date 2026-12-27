@@ -1,5 +1,33 @@
 # StackProcessing handover — adopt ChunkProcessing numerical and memory defaults
 
+## Development build CPU and memory integration
+
+Keep using the ordinary Cargo release and the same .NET methods. On x86-64
+three- and five-tap Float32 X passes use AVX and FMA when detected. No
+host CPU flag or change in halo retention is needed. The M1 uses the
+normal compiler target. Compare with the [CPU probe](../benchmarks/cpu/README.md)
+before attributing an end-to-end difference to the new path.
+
+Read the [memory table](../bindings/dotnet/ChunkProcessing.Memory.csv)
+once at planning time, from the assembly loaded by the application.
+
+```fsharp
+use stream = typeof<ChunkProcessing.Native>.Assembly.GetManifestResourceStream("ChunkProcessing.Memory.csv")
+if isNull stream then failwith "No memory table for this assembly"
+use reader = new System.IO.StreamReader(stream)
+let header = reader.ReadLine()
+```
+
+Follow the [schema and examples](../spec/bindings.md#net-numerical-memory-accounting).
+Use checked arithmetic. Charge input, output, parent spans and rented scratch
+once in the host. Add the table's incremental peak for each simultaneous
+call and retain plan payloads across their uses. For median, count the
+typed scratch rental and any external plane table once. The additional
+library heap payload is zero. Keep a separate allowance for worker stacks,
+pinning and runtime overhead. FFT planning is explicitly unknown. Use
+a separate reservation or measure it before admitting the job. Storage
+adapters and older packages need their own estimates.
+
 ## Six-connected slab labels
 
 StackProcessing `6da38c0c` can keep the order of operations in

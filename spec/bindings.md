@@ -243,3 +243,65 @@ provisional count via a separate disjoint UInt64. On status 0, count
 at least the parent length means insufficient space and no span writes.
 All other failures use the usual status codes. The .NET wrapper pins
 active spans only for each call. There are no Python slab exports.
+
+## .NET numerical memory accounting
+
+Ship [ChunkProcessing.Memory.csv](../bindings/dotnet/ChunkProcessing.Memory.csv)
+as an assembly resource of that name and a standalone file in the core NuGet
+package. Each public numerical method on Native, BinaryPass and FftPlan
+has one entry across its overloads. Load once at planning time. The resource
+requires no native call or source checkout. Storage codecs have separate
+lifetimes and are outside this table.
+
+Count the incremental live **heap payload** requested by one successful
+call after runtime initialization. Borrowed inputs, outputs, descriptors,
+caller workspace and previously held plans contribute zero here. Budget
+them once in StackProcessing. Account for stack reservation, runtime handle
+tables, object headers, allocator overhead and pool slack separately.
+The result is a numerical payload model, unsuitable as a bound on RSS.
+
+For each operation multiply the two byte columns by the unit count with
+checked arithmetic. Peak includes the part retained on return. A plan's
+retained payload stays live until its last user releases it. Use the maximum
+for serial calls with disjoint lifetimes and sum simultaneously live calls.
+A missing entry, unsupported model or unknown cost must never mean zero.
+Only use estimates for forecasting. Use bounds for admission control.
+
+The CSV uses ASCII identifiers, one header, no quoting and the following fields.
+
+| Field | Meaning |
+|---|---|
+| operation | Type.Method within ChunkProcessing |
+| phase | query, plan, apply or release |
+| quality | exact requested payload, upper bound or unknown |
+| units | See below |
+| peak_bytes_per_unit | Additional peak heap payload, including any result retained |
+| retained_bytes_per_unit | Portion still live after success |
+| loan_query | Optional existing sizing helpers separated by +. These identify excluded loans, never additional internal allocations. A dash means no helper listed. |
+
+- `one` uses count 1. This includes zero-cost cases.
+- `axis_taps` uses the nonidentity Float32 tap count from PlanGaussianAxis.
+  Use zero at zero sigma. Otherwise take the explicit odd width or round
+  ceil(2 sigma + 1) up to odd.
+- `keypoint_taps` uses 2 ceil(3 sigma) + 1. For `tensor_taps` sum the
+  counts for sigma and rho. Plan once and retain the managed arrays.
+- `zyx_taps` sums 2r + 1 over axes with positive sigma. Use the supplied
+  radius or floor(4 sigma + 0.5). GaussianZyxInto holds Float64 weights
+  during the call. For sigma [0,1,2] and default radii the peak is 208
+  bytes and retained storage is zero, independent of voxel type and shape.
+- `binary_lines` uses 13 for BinaryPlan or 12 for BinaryPlanXY, doubled
+  for opening and closing. The managed BinaryPass array has 20 bytes per
+  element on supported targets. After planning use its actual length.
+- `opaque` has blank byte fields. FFT planner tables and transient planning
+  memory depend on backend and factorization. Reserve separately before
+  scheduling. The execution scratch lengths are Float32 element counts.
+
+For example, a UInt32 label scan with a borrowed parent span adds zero
+image heap bytes. Use LabelParentLength for worst-case capacity, or budget
+a possible retry with old and new rentals simultaneously live. A typical
+component count is unsafe as a capacity guarantee. For signed distance,
+the caller provides 8 × FieldLength + LineBytes. The line count in bytes
+already includes external descriptors. For other large plane tables consult
+PlaneWorkspaceBytes. Up to 64 descriptors and pin handles use bounded stack
+storage (32 bytes per pair on 64-bit targets). Worker stack headroom also
+covers compiler frames and fixed local arrays.

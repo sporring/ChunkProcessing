@@ -31,3 +31,18 @@ Use [fused multiply-add](../numerics.md) in the precision selected by the sample
 ## Acceptance
 
 Check finite differences 1–6 on all axes, including the [Y6 and Z6 witnesses](../../reference/README.md#float32-axis-probe). Require exact fused results. Record C++ deviations using the original 1e-6 + 1e-6 × |reference| threshold. Test widths 1, 3, 128 and 131, clipped borders, uneven shapes, singleton axes, odd supports 1–11 and longer Z, independent oversized planes, missing coverage, overlap and partial pin cleanup. Require exact UInt16 samples after each pass of anisotropic chains. At sigma one, radius three, X center for [12070,64950,5757,24685,29366,62365,49555] must be 25501. Y center at width one for [41578,18487,40871,38259,12279,44097,27252] must be 31816. The corresponding historical M1 results were 25500 and 31817. With a fused operation at every tap the unconverted sums are 25500.501953125 and 31816.5. Compare complete chains including managed pinning, warm-up and intermediate buffers separately from correctness tests.
+
+## Short Float32 X passes on x86-64
+
+For three or five taps the default build may select an FMA-enabled version
+of the same Rust loop once per validated plane. Require AVX and FMA usable
+by the process. Keep a baseline LLVM build for other x86-64 processors and
+for the probe control. AArch64 continues to use its normal target. No
+change to callers, allocated bytes, scratch, input support or tap order.
+This choice does not apply to full 3D convolution or to other axes.
+
+Require bitwise equality including signed zero for all supported inputs,
+both clipped and replicated edges, short rows, unaligned subslices and
+vector tails. In particular, accumulating −16785408 followed by 4097 ×
+4097 must produce 1. Compare both builds against scalar fused sums. Inspect
+release instructions and check allocation counts independently of timing.

@@ -1,3 +1,3 @@
 [workspace]
-members = ["crates/chunkprocessing", "crates/chunkprocessing-ffi"]
+members = ["crates/chunkprocessing", "crates/chunkprocessing-cpu", "crates/chunkprocessing-ffi"]
 resolver = "2"

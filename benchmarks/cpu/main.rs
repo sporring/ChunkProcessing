@@ -104,7 +104,7 @@ fn data(n: usize) -> Vec<u16> {
         .collect()
 }
 
-fn linear(h: usize, w: usize, samples: usize) {
+fn linear(h: usize, w: usize, samples: usize, bandwidth_only: bool) {
     let shape = [1, h, w];
     let x = data(h * w);
     measure("copy_u16", shape, 0, samples, &x, |d| {
@@ -114,6 +114,9 @@ fn linear(h: usize, w: usize, samples: usize) {
     measure("threshold_u16", shape, 0, samples, &expected, |d| {
         threshold_into(black_box(&x), 32768, GreaterOrEqual, d).unwrap()
     });
+    if bandwidth_only {
+        return;
+    }
     let count = expected.iter().map(|&v| u64::from(v)).sum::<u64>();
     let mut bytes = vec![0u8; x.len()];
     measure(
@@ -233,32 +236,69 @@ fn spatial(h: usize, w: usize, samples: usize) {
             maximum_into(black_box(src), [true; 3], ViewMut::new(d, shape).unwrap()).unwrap()
         });
     }
-    let a: Vec<_> = x.iter().map(|&v| f32::from(v) / 71. - 300.).collect();
-    let center = [&a[2 * h * w..3 * h * w]];
-    let src = PlaneWindow::new(dims, 2, &center).unwrap();
-    let taps = [0.1f32, -0.23, 0.07, 0.31, 0.43];
-    let oracle: Vec<_> = (0..h * w)
-        .map(|i| {
-            let mut sum = 0f32;
-            for (j, &k) in taps.iter().enumerate() {
-                let col = i % w + j;
-                if (2..w + 2).contains(&col) {
-                    sum = a[2 * h * w + i + j - 2].mul_add(k, sum);
-                }
-            }
-            sum
-        })
+    axis_passes(h, w, samples, &x, false);
+}
+
+fn axis_passes(h: usize, w: usize, samples: usize, x: &[u16], sweep: bool) {
+    // Reuse the original generator's central plane, including its offset.
+    let a: Vec<_> = x[2 * h * w..3 * h * w]
+        .iter()
+        .map(|&v| f32::from(v) / 71. - 300.)
         .collect();
-    measure("axis_fma_f32", [1, h, w], 0, samples, &oracle, |d| {
-        chunkprocessing::convolve_axis_plane_into(
-            black_box(src),
-            2,
-            chunkprocessing::Axis::X,
-            black_box(&taps),
-            d,
-        )
-        .unwrap()
-    });
+    let center = [a.as_slice()];
+    let src = PlaneWindow::new([5, h, w], 2, &center).unwrap();
+    let taps = [0.1f32, -0.23, 0.07, 0.31, 0.43];
+    for (name, taps) in [
+        ("axis_fma_f32", taps.as_slice()),
+        ("axis3_fma_f32", &taps[1..4]),
+    ] {
+        let r = taps.len() / 2;
+        let oracle: Vec<_> = (0..h * w)
+            .map(|i| {
+                let mut sum = 0f32;
+                for (j, &k) in taps.iter().enumerate() {
+                    let col = i % w + j;
+                    if (r..w + r).contains(&col) {
+                        sum = a[i + j - r].mul_add(k, sum);
+                    }
+                }
+                sum
+            })
+            .collect();
+        measure(name, [1, h, w], 0, samples, &oracle, |d| {
+            chunkprocessing::convolve_axis_plane_into(
+                black_box(src),
+                2,
+                chunkprocessing::Axis::X,
+                black_box(taps),
+                d,
+            )
+            .unwrap()
+        });
+        if sweep {
+            break;
+        }
+    }
+}
+
+fn sweep(samples: usize) {
+    for w in [
+        127, 128, 129, 132, 255, 256, 257, 260, 511, 512, 513, 516, 1023, 1024, 1025, 1028,
+    ] {
+        let h = 32768 / w;
+        axis_passes(h, w, samples, &data(3 * h * w), true);
+    }
+    for h in [
+        2, 4, 8, 16, 32, 48, 64, 96, 128, 256, 384, 512, 768, 1024, 1536, 2048, 4096,
+    ] {
+        // Skip duplicates of the standard linear cases and width controls.
+        if h != 512 {
+            linear(h, 1024, samples, true);
+        }
+        if h != 32 {
+            axis_passes(h, 1024, samples, &data(3 * h * 1024), true);
+        }
+    }
 }
 
 // A common full-sort oracle for two algorithms. Every UInt16 value, including
@@ -318,18 +358,25 @@ fn main() {
         features();
         return;
     }
-    let quick = arg.as_deref() == Some("--quick");
+    let quick = std::env::args().any(|a| a == "--quick");
     let samples = if quick { 3 } else { 7 };
     println!(
         "case,depth,height,width,scratch_bytes,phase,elapsed_ns,calls,allocations,fingerprint"
     );
-    linear(32, 257, samples);
+    linear(32, 257, samples, false);
     spatial(32, 257, samples);
     medians(32, 257, samples);
     if !quick {
-        linear(512, 1024, samples);
+        linear(512, 1024, samples, false);
         spatial(256, 512, samples);
         medians(128, 128, samples);
-        linear(2048, 4096, samples);
+        linear(2048, 4096, samples, false);
+    }
+    if std::env::args().any(|a| a == "--sweep") {
+        if quick {
+            axis_passes(32, 1024, samples, &data(3 * 32 * 1024), true);
+        } else {
+            sweep(samples);
+        }
     }
 }

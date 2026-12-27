@@ -232,6 +232,10 @@ def pack(stage, dest, component, rids):
         "--disable-build-servers",
     )
     with zipfile.ZipFile(dest / nuget(component)) as archive:
+        if component == "core":
+            table = "ChunkProcessing.Memory.csv"
+            if archive.read(table) != (ROOT / "bindings/dotnet" / table).read_bytes():
+                raise ValueError("Mismatched numerical memory table")
         files = {f for f in archive.namelist() if f.startswith("runtimes/")}
         expected = {f"runtimes/{rid}/native/{asset(component, rid)}" for rid in rids}
         if files != expected:
@@ -257,6 +261,7 @@ def source_archive(dest, storage):
         "tests/fixtures/*.json",
         "bindings/generate_scalar.py",
         "bindings/dotnet/*.csproj",
+        "bindings/dotnet/ChunkProcessing.Memory.csv",
         "bindings/dotnet/*.cs",
         "bindings/dotnet/*.fsx",
         "bindings/python/_native.py",

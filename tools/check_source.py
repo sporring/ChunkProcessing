@@ -15,6 +15,7 @@ version = tomllib.loads((core / "Cargo.toml").read_text(encoding="utf-8"))["pack
 ]
 for project in (
     core,
+    core.with_name("chunkprocessing-cpu"),
     core.with_name("chunkprocessing-ffi"),
     root / "tiff",
     root / "zarr",

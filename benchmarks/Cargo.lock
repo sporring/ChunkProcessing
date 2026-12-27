@@ -12,9 +12,14 @@ checksum = "107d767ae7f210ff0fc54d5c3a5b82d419af40bac5d038cc0a8a85c1c9720d0c"
 name = "chunkprocessing"
 version = "0.1.0"
 dependencies = [
+ "chunkprocessing-cpu",
  "realfft",
  "rustfft",
 ]
+
+[[package]]
+name = "chunkprocessing-cpu"
+version = "0.1.0"
 
 [[package]]
 name = "cp-bench"

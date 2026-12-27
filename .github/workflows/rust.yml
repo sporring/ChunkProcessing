@@ -16,6 +16,7 @@ jobs:
       - uses: actions/checkout@v6
       - run: cargo test --workspace --locked
       - run: cargo test --workspace --locked --release
+      - run: cargo test --locked --release -p chunkprocessing --no-default-features --test axis
       - name: Check public Rust documentation
         run: cargo doc --locked --no-deps -p chunkprocessing --features fft
         env:
@@ -29,6 +30,7 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -B -X warn_default_encoding -W error::EncodingWarning bindings/generate_scalar.py --check
+      - run: python -B benchmarks/cpu/test_probe.py
       - run: python -m pip install numpy
       - run: python -B tools/check_source.py
       - name: Check whole-volume NumPy calls
@@ -69,7 +71,7 @@ jobs:
           $managed = "build/dotnet/bin/ChunkProcessing/release"
           $asset = if ($IsWindows) { "chunkprocessing_ffi.dll" } elseif ($IsMacOS) { "libchunkprocessing_ffi.dylib" } else { "libchunkprocessing_ffi.so" }
           Copy-Item "target/release/$asset" $managed
-          foreach ($script in "integer64", "labels", "batched", "fft", "logic", "outer_product", "keypoints", "spatial", "axis", "pointwise", "reductions", "typed", "replay", "median", "gaussian", "scalar", "planes", "kernels") {
+          foreach ($script in "memory", "integer64", "labels", "batched", "fft", "logic", "outer_product", "keypoints", "spatial", "axis", "pointwise", "reductions", "typed", "replay", "median", "gaussian", "scalar", "planes", "kernels") {
             dotnet fsi --reference:"$managed/ChunkProcessing.dll" --exec "bindings/dotnet/$script.fsx"
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
           }

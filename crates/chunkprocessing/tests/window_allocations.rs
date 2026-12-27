@@ -765,3 +765,28 @@ fn typed_dispatch_uses_no_heap_or_conversion_image() {
     assert_eq!(unsigned, [u64::MAX - 1, u64::MAX, u64::MAX]);
     assert_eq!(count(), before);
 }
+
+#[test]
+fn managed_volume_gaussian_only_allocates_active_f64_taps() {
+    // Match the GaussianZyxInto plan created by the volume ABI on every call.
+    let x = [1u16; 24];
+    let mut dst = [0; 24];
+    let mut work = [0; 24];
+    for (sigma, radii, taps) in [
+        ([0., 1., 2.], None, 26),
+        ([0., 0., 0.], Some([5, 6, 7]), 0),
+        ([1., 0., 2.], Some([0, 100, 4]), 10),
+    ] {
+        let start = allocations::bytes();
+        let plan = Gaussian::new(sigma, radii, GaussianMode::ZyxReflect).unwrap();
+        assert_eq!(allocations::bytes() - start, 8 * taps);
+        let before = count();
+        plan.apply_into(
+            Window::whole(&x, [2, 3, 4]).unwrap(),
+            ViewMut::new(&mut dst, [2, 3, 4]).unwrap(),
+            &mut work,
+        )
+        .unwrap();
+        assert_eq!(count(), before);
+    }
+}
