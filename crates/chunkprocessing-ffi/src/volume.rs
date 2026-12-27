@@ -359,7 +359,7 @@ macro_rules! gaussian {
                         (work, s),
                         |input, out, scratch| {
                             Gaussian::new(sigma, radius, GaussianMode::ZyxReflect)?
-                                .apply_into(input, out, scratch)
+                                .apply(input, scratch, out)
                         },
                     )
                 }

@@ -158,7 +158,7 @@ fn stencil_composition() {
                 let src = chunkprocessing::PlaneWindow::new(s, z.saturating_sub(1), slab).unwrap();
                 let mut g: [Vec<f32>; 3] = std::array::from_fn(|_| vec![0.; h * w]);
                 let mut hessian =
-                    SymmetricTensor3::from_upper_triangle(std::array::from_fn(|_| vec![0.; h * w]));
+                    SymmetricMatrix3::from_upper_triangle(std::array::from_fn(|_| vec![0.; h * w]));
                 let mut l = vec![0.; h * w];
                 gradient_plane_into(src, z, g.each_mut().map(Vec::as_mut_slice)).unwrap();
                 hessian_plane_into(src, z, hessian.as_mut_slices()).unwrap();

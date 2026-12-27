@@ -112,8 +112,12 @@ ranks. Only the [fully checked dense, key and bin routes](dotnet/replay.fsx)
 need the original counts during replay. See the [contract](../spec/operations/equalization-noise.md)
 and [checked versus prepared timings](../benchmarks/batched/README.md#prepared-dense-replay).
 
-The host can issue AddNormalInto, AddPoissonInto and SaltAndPepperInto in
-any order with matching absolute sample positions. See the [noise measurements](../benchmarks/REPLAY.md).
+For `AddNormalInto`, `AddPoissonInto` and `SaltAndPepperInto`, construct a
+[RandomGenerator](dotnet/RandomGenerator.cs) per worker and reuse it across
+calls. The generator automatically advances. Pass a seed to its constructor
+for ordered replay. The indexed overloads remain available for arbitrary
+scheduling with a fixed global sample order. See [examples](../docs/API.md#noise-generation)
+and [noise measurements](../benchmarks/REPLAY.md).
 
 ## Typed dense arrays
 

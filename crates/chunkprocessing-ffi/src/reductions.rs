@@ -221,8 +221,8 @@ pub unsafe extern "C" fn cp_v1_histogram_estimate(
         };
         let estimate = hist
             .and_then(|h| match estimator {
-                0 => h.otsu(),
-                1 => h.moments(),
+                0 => h.otsu_threshold(),
+                1 => h.moments_threshold(),
                 2 => h.quantile(q),
                 _ => Err(chunkprocessing::ImageError::Kernel),
             })

@@ -54,7 +54,9 @@ generation, initialization and verification are outside the timer.
   line 9 of radius five and X4 uses radius two. All combine the center
   and signed forward neighbor in one write. Longer lines fold remaining
   neighbors into that destination. The two-tap Y and Z cases can combine
-  whole contiguous spans.
+  whole contiguous spans. For the two erosion controls, the development
+  driver now uses an independent scalar reference with the corrected
+  offsets. These rows have a different baseline from the archived table.
 * Extrema produce the middle plane of a three-plane volume using all
   27 neighbors. Full rows start from the first group of available rows.
   Clipped outputs keep the existing halo and neutral initialization.

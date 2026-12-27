@@ -2,6 +2,42 @@
 
 ## Unreleased
 
+* Rust [histogram queries](docs/API.md#histogram-queries) now distinguish
+  `otsu_threshold()` and `moments_threshold()` from `moment(order, center)`.
+  Use `mean!`, `var!`, `std!`, `skew!` and `kurt!` for population statistics.
+  The .NET threshold methods are `Native.OtsuThreshold` and
+  `Native.MomentsThreshold`.
+* Rust [Ball](docs/API.md#ball-morphology-in-rust) supports exact and
+  zonohedral morphology on dense views, byte planes and packed masks.
+  **Numerical change in all three languages.** Zonohedral erosion now
+  reflects the offsets and reverses the passes. Opening and closing no
+  longer translate interior blocks. Rebuild the managed and native parts
+  together and regenerate expected results involving erosion.
+
+* Rust [structure tensor filtering](docs/API.md#structure-tensors-in-rust)
+  now uses `StructureTensor` in place of `TensorPlan`. Call
+  `structure_tensor_into` for a single operation. The six-component
+  representation is now `SymmetricMatrix3` (formerly `SymmetricTensor3`).
+  The borrowed layout, component order and binding signatures are unchanged.
+
+* Rust [prepared filters](docs/API.md#reuse-rust-filters) use `apply` with
+  the source first and destination last. Pass scratch before the destination.
+  The new `gaussian_into` prepares temporary coefficients and scratch.
+  Binary lines have named byte and packed erosion and dilation methods.
+  `Rectangle` and `Neighborhood` now borrow dense views at execution and
+  take the operation per call. Use `workspace_len` for scratch sizing,
+  including on `Analysis` and `Spline`. Python, .NET and C signatures are unchanged.
+
+* Rust [Fourier transforms](docs/API.md#fourier-transforms) now accept dense
+  views directly. Reusable plans still support caller-owned workspace.
+  Replace `Plan::columns(depth)` with `Plan::complex_1d(length)` and
+  `z_slabs_in_place` with `complex_1d_in_place`. For Z, the batch size
+  is the number of complex values per plane. Python and .NET are unchanged.
+
+* Noise operations take a caller-owned [RandomGenerator](docs/API.md#noise-generation).
+  In Rust replace the seed and offset arguments with `&mut rng`. In .NET
+  the generator overloads supplement the indexed calls. No C ABI change.
+
 * [Typed API consolidation](docs/TYPE_AUDIT.md) removes type-suffixed Rust
   and Python convenience calls. Use the generic entry points. .NET callers
   keep the same public overloads. Deploy matching native and managed builds.

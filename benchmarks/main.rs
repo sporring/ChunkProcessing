@@ -1,6 +1,6 @@
 //! Serial benchmark host. All scheduling and workspace stay outside the crate.
 mod convolution;
-use chunkprocessing::{binary_lines, threshold_into, BinaryLine, BinaryOp, Comparison};
+use chunkprocessing::{threshold_into, Ball, BallPass, BinaryOp, Comparison};
 use std::hint::black_box;
 use std::time::Instant;
 
@@ -22,7 +22,7 @@ struct Ring {
 }
 
 fn emit(
-    lines: &[BinaryLine],
+    lines: &[BallPass],
     rings: &mut [Ring],
     op: BinaryOp,
     src: &[u8],
@@ -31,7 +31,7 @@ fn emit(
     dst: &mut [u8],
 ) {
     let (line, previous) = lines.split_last().unwrap();
-    let range = line.input_range(n, z).unwrap();
+    let range = line.input_range(op, n, z).unwrap();
     let plane = n * n;
     // At most three planes per pass for the benchmark radii 1 and 3.
     let mut views = [&[][..]; 3];
@@ -68,9 +68,9 @@ fn emit(
             *view = &src[i * plane..(i + 1) * plane];
         }
     }
-    line.apply_into(
-        op,
+    line.apply(
         chunkprocessing::PlaneWindow::new([n; 3], first, &views[..len]).unwrap(),
+        op,
         z,
         dst,
     )
@@ -117,7 +117,16 @@ fn main() {
             BinaryOp::Dilate
         };
         let radius = if case.contains('3') { 3 } else { 1 };
-        let lines: Vec<_> = binary_lines(radius).unwrap().collect();
+        let filter = if op == BinaryOp::Erode {
+            chunkprocessing::BinaryFilter::Erode
+        } else {
+            chunkprocessing::BinaryFilter::Dilate
+        };
+        let lines: Vec<_> = Ball::zonohedral(radius)
+            .unwrap()
+            .passes(filter)
+            .map(|(_, pass)| pass)
+            .collect();
         if case.ends_with("-full") {
             // Control: materialize each pass, reusing two full intermediate buffers.
             let mut a = vec![0; src.len()];
@@ -138,17 +147,17 @@ fn main() {
                             output.as_mut_slice()
                         };
                         for (z, dest) in target.chunks_mut(n * n).enumerate() {
-                            let range = line.input_range(n, z).unwrap();
+                            let range = line.input_range(op, n, z).unwrap();
                             let mut views = [&[][..]; 3];
                             let first = range.start;
                             let len = range.len();
                             for (v, j) in views.iter_mut().zip(range) {
                                 *v = &input[j * n * n..(j + 1) * n * n];
                             }
-                            line.apply_into(
-                                op,
+                            line.apply(
                                 chunkprocessing::PlaneWindow::new([n; 3], first, &views[..len])
                                     .unwrap(),
+                                op,
                                 z,
                                 dest,
                             )
@@ -162,7 +171,7 @@ fn main() {
             let mut rings: Vec<_> = lines[1..]
                 .iter()
                 .map(|line| {
-                    let capacity = line.input_range(n, n / 2).unwrap().len();
+                    let capacity = line.input_range(op, n, n / 2).unwrap().len();
                     Ring {
                         data: vec![0; capacity * n * n],
                         capacity,
@@ -172,6 +181,8 @@ fn main() {
                     }
                 })
                 .collect();
+            let scratch: usize = rings.iter().map(|ring| ring.data.len()).sum();
+            println!("ring_bytes {scratch}");
             measure(
                 |out| {
                     for ring in &mut rings {

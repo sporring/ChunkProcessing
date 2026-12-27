@@ -134,7 +134,7 @@ impl Spline {
     }
 
     /// Number of Float64 coefficients, including the border extension on real axes.
-    pub fn workspace(&self, shape: Shape<3>) -> Result<usize> {
+    pub fn workspace_len(&self, shape: Shape<3>) -> Result<usize> {
         if !(2..=3).contains(&self.rank) || (self.rank == 2 && shape.extents()[0] != 1) {
             return Err(ImageError::Rank);
         }
@@ -196,7 +196,7 @@ impl Spline {
             return Err(ImageError::Buffer);
         }
         let coeff = work
-            .get_mut(..self.workspace(shape)?)
+            .get_mut(..self.workspace_len(shape)?)
             .ok_or(ImageError::Workspace)?;
         let dims = shape.extents().map(|n| n as usize);
         let target = output.extents().map(|n| n as usize);

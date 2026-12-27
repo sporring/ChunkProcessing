@@ -87,6 +87,10 @@ macro_rules! constructors {
             self.layout.region = Region::new(origin, self.region().shape().extents())?;
             Ok(self)
         }
+        /// Logical image dimensions, excluding padding and unused capacity.
+        pub fn shape(&self) -> crate::Shape<D> {
+            self.region().shape()
+        }
         /// Return the global region covered by this view.
         pub fn region(&self) -> Region<D> {
             self.layout.region

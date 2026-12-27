@@ -64,7 +64,7 @@ typed element per active vote. Single extrema use no pixel workspace.
 Allow O(active votes) plan and row metadata. Centered reflected side-three
 extrema and odd reflected cubes may use existing fast paths.
 
-For sparse `Neighborhood::apply_into` and `rank_into`, keep offsets in
+For sparse `Neighborhood::apply` and `rank`, keep offsets in
 caller order, including repeated displacements. Sharing row lookups may
 never drop votes or change the first propagated NaN. Limit flat compound
 cache tags to one machine word per slot and median row metadata to two
@@ -106,9 +106,21 @@ unsupported layouts with qim3d.
 
 ## Rust and private ABI
 
-In `array_filters` use `Neighborhood { operation, offsets, mode, cval }`
-with signed ZYX triples, `workspace(shape)` and
-`apply_into(shape, src, dst, work)`. Use
+In `array_filters`, reuse `Neighborhood { offsets, mode, cval }` with
+signed ZYX triples or `Rectangle { size, anchor, mode, cval }` across
+operations. Query `workspace_len(op, src.shape())` in source elements
+or supply a `Shape<3>` before borrowing an image. Apply with
+`apply(src, op, work, dst)` or a named method such as
+`minimum(src, work, dst)`. A `View<T,3>` and `ViewMut<U,3>` carry the
+image extents independently of the footprint. Both views must describe
+a complete dense image of equal shape, with local sample coordinates.
+Reject gaps or shape mismatches with Layout before mutation. Ignore any
+capacity beyond the views. Do not copy or repack. Use `minimum` or `erode` for Minimum, `maximum` for
+Maximum, `dilate` for Dilation, `open` for Opening, `close` for Closing,
+`white_tophat` and `black_tophat` for the two top hats. Only Neighborhood
+offers `median`. Dilation reverses offsets even for an asymmetric anchor.
+Use `rank(src, op, work, dst)` for a separate result type. Preserve
+each kernel's existing scratch, validation and arithmetic. Use
 `gaussian_into(shape, src, dst, work, &plan, mode, cval)` with a
 ZyxReflect Gaussian coefficient plan and
 `sobel_magnitude_into(shape, rank, src, dst)`. Dense shapes have three

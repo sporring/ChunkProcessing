@@ -354,7 +354,7 @@ impl<'a> Equalizer<'a> {
     }
     /// Replay one span without allocating. Bin zero is the minimum of T.
     /// Use the same sample type throughout each ordered sweep.
-    pub fn apply_into<T: DenseSample>(&mut self, src: &[T], dst: &mut [T]) -> Result<()> {
+    pub fn apply<T: DenseSample>(&mut self, src: &[T], dst: &mut [T]) -> Result<()> {
         crate::equalization::apply_dense(
             src,
             self.counts,

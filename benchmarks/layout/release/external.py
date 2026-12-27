@@ -13,6 +13,7 @@ def verify(text, dst, expected, n_side):
     samples = [float(l.split()[1]) for l in text.splitlines() if l.startswith("ms ")]
     if len(samples) != 10 or not all(0 < t < 1e6 for t in samples):
         raise ValueError("invalid timings")
+    ring = [int(l.split()[1]) for l in text.splitlines() if l.startswith("ring_bytes ")]
     digest = hashlib.sha256()
     with dst.open("rb") as a, expected.open("rb") as b:
         while True:
@@ -24,7 +25,7 @@ def verify(text, dst, expected, n_side):
             digest.update(block)
     dst.unlink()
     return [
-        {"warmup": int(i < 3), "call_ms": t, "calls": 1} for i, t in enumerate(samples)
+        {"warmup": int(i < 3), "call_ms": t, "calls": 1, "scratch_bytes": ring[0] if ring else ""} for i, t in enumerate(samples)
     ], (
         "run.py/" + expected.name,
         "exact output bytes",

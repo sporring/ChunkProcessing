@@ -64,7 +64,7 @@ Exclude file I/O and physical spacing conversion. Use 32 planes at 256²,
 ## Production comparison
 
 Repeat the whole pipeline with a fourth route using BinaryViewMut
-thresholding, BinaryLine::apply_packed_into and BinaryView::count.
+thresholding, BallPass::apply_packed and BinaryView::count.
 Keep the prototype route as the performance reference. Use the same
 input and output checks and eight rotated measured rounds after verification
 and warm-up. Check the packed budget against the prototype.

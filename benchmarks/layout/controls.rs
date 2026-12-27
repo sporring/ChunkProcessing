@@ -169,7 +169,7 @@ fn run(input: [u64; 3]) {
             });
         }
         measure(input, name, &src, input, &expected, |s, d| {
-            plan.apply_into(s, d, &mut work).unwrap()
+            plan.apply(s, &mut work, d).unwrap()
         });
     }
 

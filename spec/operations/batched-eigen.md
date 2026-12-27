@@ -13,10 +13,10 @@ writing. All memory stays caller-owned and live for the synchronous call.
 No retained pointer, native execution allocation, worker or external scratch.
 Use bounded per-matrix locals, independent of the number of matrices.
 
-- Rust uses [named components](cpu-extension.md#named-symmetric-tensors).
-  `tensor::symmetric_eigenvalues3_into(a: SymmetricTensor3<R>, out: [W;3])`,
-  `symmetric_eigenvector3_into(a: SymmetricTensor3<R>, index: usize, out: [W;3])` and
-  `symmetric_eigensystem3_into(a: SymmetricTensor3<R>, out: [W;12])` return
+- Rust uses [named components](cpu-extension.md#named-symmetric-matrices).
+  `tensor::symmetric_eigenvalues3_into(a: SymmetricMatrix3<R>, out: [W;3])`,
+  `symmetric_eigenvector3_into(a: SymmetricMatrix3<R>, index: usize, out: [W;3])` and
+  `symmetric_eigensystem3_into(a: SymmetricMatrix3<R>, out: [W;12])` return
   `Result<(), ImageError>`.
 - Private C `cp_v1_symmetric_eigenvalues3_f32`, `cp_v1_symmetric_eigenvector3_f32`
   and `cp_v1_symmetric_eigensystem3_f32` take a table of six input pointers,
@@ -32,7 +32,7 @@ Use bounded per-matrix locals, independent of the number of matrices.
   a tuple/list of independent dense ZYX Float32 arrays or a C-order 4D
   array with leading component axis. Keep the same component order as Rust.
   A ZYX Hessian in ZZ,ZY,ZX,YY,YX,XX order requires reversing the six
-  component references. Keep the existing fused tensor plan unchanged.
+  component references. Reuse the structure tensor output directly.
 
 ## Numerical policy
 

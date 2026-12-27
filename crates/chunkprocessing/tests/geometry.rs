@@ -37,7 +37,7 @@ fn crop_resize_affine() {
 }
 #[test]
 fn matrix_and_pca() {
-    let (d, q) = eigen3(SymmetricTensor3 {
+    let (d, q) = eigen3(SymmetricMatrix3 {
         xx: 1.,
         xy: 0.,
         xz: 0.,
@@ -48,7 +48,7 @@ fn matrix_and_pca() {
     .unwrap();
     assert_eq!(d, [3., 2., 1.]);
     assert_eq!(q[0][1].abs(), 1.);
-    let (d, q) = eigen3(SymmetricTensor3 {
+    let (d, q) = eigen3(SymmetricMatrix3 {
         xx: 2.,
         xy: 1.,
         xz: 0.,
@@ -87,7 +87,7 @@ fn tensor_uses_global_halo() {
     let a: Vec<_> = (0..729).map(|i| (i % 9) as f32).collect();
     let s = Shape::new([9; 3]).unwrap();
     let out = Region::new([4, 0, 0], [1, 9, 9]).unwrap();
-    let plan = TensorPlan::new(Some((1., 1)), Some((1., 1))).unwrap();
+    let plan = StructureTensor::new(Some((1., 1)), Some((1., 1))).unwrap();
     let n = plan.workspace_len(s, out).unwrap();
     assert_eq!(
         n,
@@ -113,7 +113,7 @@ fn tensor_uses_global_halo() {
         let dst = data
             .each_mut()
             .map(|x| ViewMut::new(x, [1, 9, 9]).unwrap().at([4, 0, 0]).unwrap());
-        let res = plan.apply_into(src, SymmetricTensor3::from_upper_triangle(dst), &mut work);
+        let res = plan.apply(src, &mut work, SymmetricMatrix3::from_upper_triangle(dst));
         if first == 2 {
             assert_eq!(res, Err(ImageError::Coverage));
             assert_eq!(data, [[77.; 81]; 6]);
@@ -131,16 +131,16 @@ fn tensor_uneven_output_matches_whole() {
     let dims = [7, 4, 5];
     let shape = Shape::new(dims).unwrap();
     let input: Vec<_> = (0..140).map(|i| (i * 73 % 31) as f32 - 15.).collect();
-    let plan = TensorPlan::new(Some((1., 2)), Some((1., 1))).unwrap();
+    let plan = StructureTensor::new(Some((1., 2)), Some((1., 1))).unwrap();
     let src = Window::whole(&input, dims).unwrap();
     let mut whole = [[0.; 140]; 6];
     let mut scratch = vec![0.; plan.workspace_len(shape, src.region()).unwrap()];
-    plan.apply_into(
+    plan.apply(
         src,
-        SymmetricTensor3::from_upper_triangle(
+        &mut scratch,
+        SymmetricMatrix3::from_upper_triangle(
             whole.each_mut().map(|p| ViewMut::new(p, dims).unwrap()),
         ),
-        &mut scratch,
     )
     .unwrap();
     let mut result = [[0.; 140]; 6];
@@ -152,10 +152,10 @@ fn tensor_uneven_output_matches_whole() {
                 .at([start as u64, 0, 0])
                 .unwrap()
         });
-        plan.apply_into(
+        plan.apply(
             src,
-            SymmetricTensor3::from_upper_triangle(dst),
             &mut scratch,
+            SymmetricMatrix3::from_upper_triangle(dst),
         )
         .unwrap();
     }

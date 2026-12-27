@@ -10,7 +10,7 @@
 
 [Integer derivatives, exceptional floats and sampling views](operations/qim3d-buffers.md) extend the dense defaults below.
 
-Use [named symmetric tensors](operations/cpu-extension.md#named-symmetric-tensors) for Rust 3D tensor fields and matrices.
+Use [named symmetric matrices](operations/cpu-extension.md#named-symmetric-matrices) for structure tensors, Hessians and symmetric eigensystems in Rust.
 
 See the [portable numerical contract](numerics.md) for rounding, integer plane types and caller-owned descriptor workspace.
 
@@ -32,7 +32,7 @@ A specification defines what to preserve. A reference driver records what a part
 | [Sampling and filter extensions](operations/qim3d-extensions.md) | Whole YX and ZYX images | qim3d 55068cb and SciPy 1.18.1 | [Adapter checks](../bindings/python/test_extensions.py) | [Verify dispatch limits](../benchmarks/QIM3D_EXTENSIONS.md) on target hosts |
 | [Threshold](operations/threshold.md) | UInt16 input, integral threshold in range, slices and windows | F# chunk kernel and qim3d 1.7.0 | Rust and private adapters | Test installed builds |
 | [Binary images](operations/binary-images.md) | Byte and packed masks, dense rows and ZYX planes | UInt16 predicates, logic, counts and directional filters | Rust, Python whole arrays and .NET | Verify consumer chains |
-| [Binary morphology](operations/binary-morphology.md) | 3D UInt8 masks, radii 0–32 | StackProcessing zonohedral line passes | Rust plans and .NET line calls | Verify chains within the consumer scheduler |
+| [Ball morphology](operations/binary-morphology.md) | Dense samples and byte or packed masks, radii 0–32 | Squared distances and reflected directional passes | Rust exact and approximate, .NET and Python approximate | Verify chains within the consumer scheduler |
 | [RGB and vectors](operations/cpu-extension.md#components-and-color) | Packed RGB8 and three independent Float32 components | F# lookup loop and StackProcessing magnitude | Rust and private .NET calls | Confirm real reader layouts and metadata |
 | [Dense derivatives and rectangles](operations/array-analysis.md) | Gradient, Hessian, tensor eigenpairs, sliding extrema, integer Sobel | [Comparison](../reference/qim3d/analysis.py) | Rust and Python | Verify other CPUs and tensor degeneracies |
 | [Whole-array filters](operations/array-filters.md) | Footprints, grayscale morphology, Gaussian boundaries and reflected Sobel | [SciPy comparisons](../reference/qim3d/array_filters.py) | Rust and Python | Verify public qim3d dispatch and fallback |
@@ -43,7 +43,7 @@ A specification defines what to preserve. A reference driver records what a part
 | [Separable 3D Gaussian](operations/gaussian-3d.md) | Up to three 1D passes, isotropic or anisotropic | StackProcessing and qim3d, separate expected results | Rust full XY output with caller scratch | Check coefficients and rounding on each target before adapter dispatch |
 | [Single-axis convolution](operations/axis-pass.md) | Independent X, Y or Z pass on eight Rust and six binding types | C++ axis exports and F# differences 1–6 on M1 | Rust, C and .NET full XY planes | [Integer differences from C++](../reference/README.md#integer-plane-profiles) |
 | [Pointwise operations](operations/pointwise-bindings.md) | Arithmetic, transforms, comparisons, thresholds and casts | F# stages including IEEE and rounding cases | Rust, C and .NET spans | Measure client throughput with pooled buffers |
-| [Ordered equalization and noise](operations/equalization-noise.md) | Dense, sparse and binned replay, additive normal and Poisson, salt and pepper | StackProcessing b9f7a42b and independent fixtures | Rust, C and .NET | Host owns replay order, seed and global sample offsets |
+| [Ordered equalization and noise](operations/equalization-noise.md) | Dense, sparse and binned replay, additive normal and Poisson, salt and pepper | StackProcessing b9f7a42b and independent fixtures | Rust, C and .NET | Host owns replay order and one generator per worker. Indexed replay is optional. |
 | [Typed spans](operations/typed-spans.md) | Left-edge accumulation, statistics, projections, saturating casts and fused stretch | StackProcessing 37b8a8a7 and independent fixtures | Rust, C and .NET, eight types | Check end-to-end rentals and ordered merges |
 | [Ordered reductions](operations/reduction-bindings.md) | Statistics, dense histograms, projection and three-component covariance | F# stages and hand cases | Rust, C and .NET spans and partials | Check real merge orders and conditioning |
 

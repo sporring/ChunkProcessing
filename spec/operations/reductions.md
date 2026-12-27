@@ -54,7 +54,7 @@ invalid order/spacing (Kernel), all-zero counts (Extent), out-of-domain
 integer coordinates and total overflow (Overflow). The view does not
 convert sparse Int64/UInt64 keys. Preserve exact integer replay separately.
 
-`hist.otsu()?`, `hist.moments()?` and `hist.quantile(q)?` return Float64.
+`hist.otsu_threshold()?`, `hist.moments_threshold()?` and `hist.quantile(q)?` return Float64.
 Use the threshold and quantile rules here, preserve the order of sums,
 ignore empty bins and return the key for one occupied bin. Reject nonfinite
 threshold arithmetic on extreme coordinates (Overflow). For even mass,
@@ -70,7 +70,7 @@ makes no decision about the mapping for subsequent replay.
 .NET `HistogramView.Integer(long first, ReadOnlySpan<ulong> counts)`,
 `Uniform(double first, double step, counts)` and
 `Explicit(ReadOnlySpan<double> keys, counts)` are stack-only descriptors.
-Call `Native.Otsu(hist)`, `Native.Moments(hist)` or `Native.Quantile(hist, q)`.
+Call `Native.OtsuThreshold(hist)`, `Native.MomentsThreshold(hist)` or `Native.Quantile(hist, q)`.
 Pin only during the call. Revalidate each time because the backing memory
 can change between calls. No concurrent mutation is permitted.
 The private `cp_v1_histogram_estimate` accepts coordinate kind 0/1/2
@@ -105,3 +105,27 @@ qim3d's [local structure tensor](filters.md#structure-tensor-and-eigenvectors) h
 StackBias fits all monomials of total degree ≤ d for nonnegative d. Normalize each index to [−1,1] using the original extent, with singleton coordinates zero. Preserve term order, coefficients, depth and original slice indices. A nonzero u8 mask selects fit samples. Correction subtracts the fitted field and returns f32. Masked-out samples pass through converted to f32. Check matching mask indices and XY shape, source depth, out-of-range indices, negative orders and singular fits. A constant 7 fitted at order zero should yield zero residual on selected pixels. Test a delayed crop whose global Z index is nonzero.
 
 The source can collect planes to infer depth. For a bounded version supply depth first, accumulate normal equations for P = (d+1)(d+2)(d+3)/6 terms, budget O(P²) plus coordinate powers, then revisit the input to correct it. Reject infeasible work before collecting data. The serial 2D f32/f64 correction fits per section and needs separate coefficient tests. No matching public qim3d operation was located.
+
+## Histogram moments (Rust development API)
+
+For occupied representative x with count c and total N,
+`hist.moment(order: u32, center: f64) -> Result<f64>` returns
+Σ c (x − center)^order / N. A finite center of zero gives raw moments.
+The zeroth moment is one, including when x equals the center.
+`hist.central_moment(order)` uses the histogram mean, retaining small
+differences when even the mean itself rounds to a bin coordinate.
+`hist.standardized_moment(order)` divides deviations by the population
+standard deviation before raising them to the requested power.
+
+The Rust macros `mean!(hist)`, `var!(hist)`, `std!(hist)`, `skew!(hist)`
+and `kurt!(hist)` return the first raw moment, population variance μ₂,
+its square root, μ₃/μ₂^(3/2) and Pearson kurtosis μ₄/μ₂² respectively.
+No sample correction or excess subtraction. The existing streaming
+`Statistics::variance` keeps its sample denominator N−1. All macros evaluate
+the expression once and return the same Result type. A point mass has zero
+variance and standard deviation. Standardization requires positive spread
+and returns Kernel on a point mass. Reject nonfinite centers with Kernel
+and nonfinite arithmetic with Overflow. Use Float64, constant state, no
+expanded sample array and no heap. Test counts [3,0,1] at [0,1,2], exact
+integer bins near 2⁵³, sparse bins, extreme scales and zero mass handling.
+Use 1e−12 relative or absolute tolerance on ordinary hand calculations.

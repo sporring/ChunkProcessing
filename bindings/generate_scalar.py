@@ -122,7 +122,7 @@ def integer_extensions(t, rust, header, managed):
         for op in ("rectangle", "neighborhood"):
             name = f"cp_v1_{op}_volume_{t}_{u}"
             ordered = str(op == "rectangle").lower()
-            rust.append(f"neighborhood!({name}, {t}, {ordered}, {u}, rank_into);")
+            rust.append(f"neighborhood!({name}, {t}, {ordered}, {u}, rank);")
             args = params[op][:-2] + [("write", u, "dst"), ("write", t, "scratch")]
             declare(t, op, name, None, args, header, managed)
         image = [("shape", "shape"), ("read", t, "src"), ("triple", "f64", "sigma"),
@@ -241,6 +241,22 @@ def replay_spans(header, managed):
             args = [("value", "f64", param) for param in params]
             args += [("value", "u64", "seed"), ("value", "u64", "firstSample")]
             declare(t, op, name, method, [src, *args, dst], header, managed)
+            # Each typed overload reuses the indexed native call. Commit only
+            # after it succeeds, including validation of the final sample index.
+            cs = TYPES[t][1]
+            signature = [f"ReadOnlySpan<{cs}> src", *(f"double {p}" for p in params),
+                         "RandomGenerator rng", f"Span<{cs}> dst"]
+            active = "probability" if op == "salt_and_pepper" else params[-1]
+            managed.extend([
+                "",
+                "    /// <summary>Use a caller-owned generator. Successful active calls advance it by the span length.</summary>",
+                f"    public static void {method}(" + wrap(signature, 8) + ")",
+                "    {",
+                f"        using var draw = new RandomGenerator.Draw(rng, src.Length, {active} > 0);",
+                f"        {method}(src, {', '.join(params)}, draw.Seed, draw.First, dst);",
+                "        draw.Commit();",
+                "    }",
+            ])
         rust.append("")
     yield FFI / "src/replay_exports.rs", "\n".join(rust)
 

@@ -1,6 +1,6 @@
 //! Matched packed input and output. Only morphology runs under the timer.
 use super::{allocations, bits, stream::Stream};
-use chunkprocessing::{packed_zonohedral_into, BinaryFilter::*};
+use chunkprocessing::{Ball, BinaryFilter::*};
 use std::time::Instant;
 
 fn trial(shape: [usize; 3]) {
@@ -67,8 +67,14 @@ fn trial(shape: [usize; 3]) {
             let before = allocations::count();
             let start = Instant::now();
             if resident {
-                packed_zonohedral_into(shape, &dense, Open, 3, &mut a, &mut scratch).unwrap();
-                packed_zonohedral_into(shape, &a, Close, 5, &mut b, &mut scratch).unwrap();
+                Ball::zonohedral(3)
+                    .unwrap()
+                    .apply_packed(&dense, shape, Open, &mut scratch, &mut a)
+                    .unwrap();
+                Ball::zonohedral(5)
+                    .unwrap()
+                    .apply_packed(&a, shape, Close, &mut scratch, &mut b)
+                    .unwrap();
             } else {
                 open.run(&src, |_, _| unreachable!(), &mut c, |_, _| {});
                 close.run(&c, |_, _| unreachable!(), &mut d, |_, _| {});

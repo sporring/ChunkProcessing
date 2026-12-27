@@ -30,6 +30,14 @@ class Study(unittest.TestCase):
             join(old, [{"id": "a", "value": "3"}], {"a"}, "id")[0]["value"], "3"
         )
 
+    def test_erosion_requires_matching_support(self):
+        from evidence import excluded_erosions
+        self.assertFalse(excluded_erosions(select(["all"])))
+        self.assertFalse(excluded_erosions(set()))
+        excluded = excluded_erosions(select(["rust"]))
+        self.assertEqual(len(excluded), 18)
+        self.assertTrue(all("-erode-" in k and "-rust-" not in k for k in excluded))
+
     def test_power(self):
         for state, mode in [("Battery Power", "0"), ("AC Power", "1"), ("", "")]:
             with self.assertRaises(ValueError):

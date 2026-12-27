@@ -1,6 +1,6 @@
 use chunkprocessing::{
-    binary_lines, components, intensity::saturating_cast_into, maximum_into, minimum_into,
-    reductions::Statistics, BinaryOp, PlaneWindow, ViewMut, Window,
+    components, intensity::saturating_cast_into, maximum_into, minimum_into,
+    reductions::Statistics, Ball, BinaryOp, PlaneWindow, ViewMut, Window,
 };
 
 #[test]
@@ -141,17 +141,19 @@ fn two_tap_binary_lines_respect_signed_offsets_and_zero_faces() {
             .collect();
         let window = PlaneWindow::from_owners([depth, h, w], 0, &planes).unwrap();
         let mut out = vec![77; h * w + 2];
-        let lines = binary_lines(1)
+        let lines = Ball::zonohedral(1)
             .unwrap()
-            .chain(binary_lines(5).unwrap().skip(3));
+            .decompose()
+            .chain(Ball::zonohedral(5).unwrap().decompose().skip(3));
         for (line, [dx, dy, dz]) in lines.zip(directions) {
             for z in 0..depth {
                 for op in [BinaryOp::Erode, BinaryOp::Dilate] {
-                    line.apply_into(op, window, z, &mut out[1..=h * w]).unwrap();
+                    line.apply(window, op, z, &mut out[1..=h * w]).unwrap();
                     for i in 0..h * w {
-                        let x = (i % w).wrapping_add_signed(dx);
-                        let y = (i / w).wrapping_add_signed(dy);
-                        let q = z.wrapping_add_signed(dz);
+                        let s = if op == BinaryOp::Erode { -1 } else { 1 };
+                        let x = (i % w).wrapping_add_signed(s * dx);
+                        let y = (i / w).wrapping_add_signed(s * dy);
+                        let q = z.wrapping_add_signed(s * dz);
                         let b = if x < w && y < h && q < depth {
                             planes[q][y * w + x]
                         } else {
@@ -224,13 +226,14 @@ fn signed_line_offsets_preserve_each_longer_pass_at_physical_edges() {
         for (r, len) in [(2, 4), (3, 3), (32, 14)] {
             let src = PlaneWindow::from_owners([depth, h, w], 0, &planes).unwrap();
             let directions = [[1, 0, 0], [0, -1, 0], [0, 0, 1]];
-            for (line, [dx, dy, dz]) in binary_lines(r).unwrap().zip(directions) {
+            for (line, [dx, dy, dz]) in Ball::zonohedral(r).unwrap().decompose().zip(directions) {
                 for z in [0, 1, 8, 15, 16] {
                     let mut out = vec![99; h * w];
-                    line.apply_into(op, src, z, &mut out).unwrap();
+                    line.apply(src, op, z, &mut out).unwrap();
                     for (i, &v) in out.iter().enumerate() {
                         let votes = (0..len).map(|offset| {
-                            let t = offset - (len - 1) / 2;
+                            let t = (offset - (len - 1) / 2)
+                                * if op == BinaryOp::Erode { -1 } else { 1 };
                             let x = (i % w).wrapping_add_signed(t * dx);
                             let y = (i / w).wrapping_add_signed(t * dy);
                             let q = z.wrapping_add_signed(t * dz);

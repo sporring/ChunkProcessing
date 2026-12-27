@@ -9,18 +9,18 @@ removed convenience names must migrate before upgrading.
 
 | Former call | Current call | What selects the operation |
 |---|---|---|
-| Rust `Gaussian::apply_f32`, `apply_u16` | `plan.apply_into(src, dst, work)` | Window pixel type, same typed workspace |
+| Rust `Gaussian::apply_f32`, `apply_u16` | `plan.apply(src, work, dst)` | Window pixel type, same typed workspace |
 | Rust `convolve_f32_plane_into`, `convolve_u16_plane_into`, `convolve_integer_plane_into` | `convolve_plane_into(src, z, shape, weights, dst)` | Pixel type selects weights and accumulator at compile time |
 | Rust `intensity::cast_u8_into`, `cast_u16_into` | `intensity::saturating_cast_into(src, dst)` | Destination type selects the range |
 | Rust `intensity::threshold_u8_into` | `threshold_into(src, level, Comparison::GreaterOrEqual, dst)` | Explicit comparison, returns `LengthMismatch` on unequal lengths |
 | Rust `Statistics::from_samples` | `Statistics::of(src)` | Use `f32` literals to retain Float32 input |
-| Rust `Equalizer::apply_u8`, `apply_u16` | `plan.apply_into(src, dst)` | [Dense replay](API.md#prepared-histogram-equalization) also accepts i8 and i16 |
+| Rust `Equalizer::apply_u8`, `apply_u16` | `plan.apply(src, dst)` | [Dense replay](API.md#prepared-histogram-equalization) also accepts i8 and i16 |
 | Rust `sampling::float_bounds_f32`, `float_bounds_f64` | `sampling::float_bounds(src)` | Native lane width, finite extrema and two flags |
 | Rust `sampling::sample_integer64_into`, `sample_integer64_strided_into` | `sampling::resample_into`, `resample_strided_into` | [Exact point mapping](../spec/operations/integer64.md) for i64 and u64 |
 | Python `threshold_u16_into`, `maximum_u16_into`, `minimum_u16_into`, `correlate_f32_into` | `threshold_into`, `maximum_into`, `minimum_into`, `correlate_into` | Same positional arguments. Validate the source dtype in the caller if only one type is permissible. |
 
 Rust callers with untyped literals or empty buffers can specify the sample
-type, e.g. `plan.apply_into::<u16>(src, dst, work)` for a Gaussian plan.
+type, e.g. `plan.apply::<u16>(src, work, dst)` for a Gaussian plan.
 Left-edge `binned_into` now accepts the same eight source types as
 `accumulate_binned_into`. The first replaces bins and the second increments.
 Dense counts and equalization share one signed bin index calculation.

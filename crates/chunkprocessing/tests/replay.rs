@@ -101,7 +101,7 @@ fn dense_signed_domain_and_final_rounding() {
     // 0.50000001 would round to 0 via Float32.
     let mut e = chunkprocessing::reductions::Equalizer::new(&c, [0., 4.00000008]).unwrap();
     let mut d = [0];
-    e.apply_into::<u8>(&[0], &mut d).unwrap();
+    e.apply::<u8>(&[0], &mut d).unwrap();
     assert_eq!(d, [1]);
 }
 
@@ -136,29 +136,37 @@ fn invalid_models_are_atomic() {
 }
 
 #[test]
-fn stochastic_fields_depend_only_on_logical_indices() {
+fn generators_continue_or_replay_in_order() {
     let x = [3.5f64; 97];
     let origin = u32::MAX as u64 - 13;
     for op in 0..4 {
-        let run = |seed, offset, y: &mut [f64]| {
+        let run = |rng: &mut RandomGenerator, y: &mut [f64]| {
             let a = &x[..y.len()];
             match op {
-                0 => add_normal_into(a, 1., 2., seed, offset, y),
-                1 => add_poisson_into(a, 3., seed, offset, y),
-                2 => add_poisson_into(a, 300., seed, offset, y),
-                _ => salt_and_pepper_into(a, 0.65, -9., 12., seed, offset, y),
+                0 => add_normal_into(a, 1., 2., rng, y),
+                1 => add_poisson_into(a, 3., rng, y),
+                2 => add_poisson_into(a, 300., rng, y),
+                _ => salt_and_pepper_into(a, 0.65, -9., 12., rng, y),
             }
             .unwrap()
         };
         let mut a = [0.; 97];
         let mut b = [0.; 97];
-        run(92, origin, &mut a);
-        run(93, origin, &mut b);
+        run(&mut RandomGenerator::seeded_at(92, origin), &mut a);
+        run(&mut RandomGenerator::seeded_at(93, origin), &mut b);
         assert_ne!(a, b);
         for block in [1, 7, 32] {
+            let mut rng = RandomGenerator::seeded_at(92, origin);
+            for chunk in b.chunks_mut(block) {
+                run(&mut rng, chunk);
+            }
+            assert_eq!(a, b);
             b.fill(0.);
             for (i, chunk) in b.chunks_mut(block).enumerate().rev() {
-                run(92, origin + (i * block) as u64, chunk);
+                run(
+                    &mut RandomGenerator::seeded_at(92, origin + (i * block) as u64),
+                    chunk,
+                );
             }
             assert_eq!(a, b);
         }
@@ -166,27 +174,119 @@ fn stochastic_fields_depend_only_on_logical_indices() {
 }
 
 #[test]
+fn one_sequence_across_distributions_and_failed_calls() {
+    let mut rng = RandomGenerator::seeded(71);
+    let mut y = [42u16; 23];
+    let x = [7u16; 23];
+    add_normal_into(&x, 0., 1., &mut rng, &mut y).unwrap();
+    add_poisson_into(&x, 0., &mut rng, &mut y).unwrap();
+    add_normal_into(&x, 1., 0., &mut rng, &mut y).unwrap();
+    salt_and_pepper_into(&x, -1., 0., 1., &mut rng, &mut y).unwrap();
+    assert!(add_poisson_into(&x, f64::NAN, &mut rng, &mut y).is_err());
+    assert!(add_normal_into(&x, 1., 1., &mut rng, &mut y[..1]).is_err());
+    assert_eq!(x, y);
+    add_poisson_into::<u16>(&[], 4., &mut rng, &mut []).unwrap();
+    salt_and_pepper_into(&x, 0.001, 0., 1., &mut rng, &mut y).unwrap();
+    add_poisson_into(&x, 11., &mut rng, &mut y).unwrap();
+    let mut expected = [0; 23];
+    add_poisson_into(
+        &x,
+        11.,
+        &mut RandomGenerator::seeded_at(71, 46),
+        &mut expected,
+    )
+    .unwrap();
+    assert_eq!(y, expected);
+    let mut last = RandomGenerator::seeded_at(4, u64::MAX);
+    assert_eq!(
+        add_poisson_into(&x, 11., &mut last, &mut y),
+        Err(ImageError::Overflow)
+    );
+    add_poisson_into(&x[..1], 11., &mut last, &mut y[..1]).unwrap();
+    assert_eq!(
+        add_poisson_into(&x[..1], 11., &mut last, &mut y[..1]),
+        Err(ImageError::Overflow)
+    );
+    add_poisson_into(&x, 0., &mut last, &mut y).unwrap();
+    assert_eq!(x, y);
+}
+
+#[test]
+fn automatic_generator_can_be_reused() {
+    let mut rng = RandomGenerator::new();
+    let mut a = [0f64; 64];
+    let mut b = a;
+    add_normal_into(&[0.; 64], 0., 1., &mut rng, &mut a).unwrap();
+    add_normal_into(&[0.; 64], 0., 1., &mut rng, &mut b).unwrap();
+    assert_ne!(a, b);
+    assert!(a.iter().chain(&b).all(|x| x.is_finite()));
+}
+
+#[test]
 fn noise_validation_identity_and_saturation() {
     let x = [-0., f64::from_bits(0xfff8000000000044), f64::INFINITY, 3.];
     let mut d = [11.; 4];
-    assert!(add_normal_into(&x, 0., f64::NAN, 0, 0, &mut d).is_err());
-    assert!(add_poisson_into(&x, 2f64.powi(40) + 1., 0, 0, &mut d).is_err());
-    assert!(salt_and_pepper_into(&x, 0., f64::INFINITY, 0., 0, 0, &mut d).is_err());
-    assert!(add_normal_into(&x, 1., 1., 1, u64::MAX - 2, &mut d).is_err());
-    assert!(add_normal_into(&x, 1., 1., 1, 1, &mut d[..3]).is_err());
+    assert!(add_normal_into(&x, 0., f64::NAN, &mut RandomGenerator::seeded(0), &mut d).is_err());
+    assert!(add_poisson_into(
+        &x,
+        2f64.powi(40) + 1.,
+        &mut RandomGenerator::seeded(0),
+        &mut d
+    )
+    .is_err());
+    assert!(salt_and_pepper_into(
+        &x,
+        0.,
+        f64::INFINITY,
+        0.,
+        &mut RandomGenerator::seeded(0),
+        &mut d
+    )
+    .is_err());
+    assert!(add_normal_into(
+        &x,
+        1.,
+        1.,
+        &mut RandomGenerator::seeded_at(1, u64::MAX - 2),
+        &mut d
+    )
+    .is_err());
+    assert!(add_normal_into(
+        &x,
+        1.,
+        1.,
+        &mut RandomGenerator::seeded_at(1, 1),
+        &mut d[..3]
+    )
+    .is_err());
     assert_eq!(d, [11.; 4]);
-    add_normal_into(&x, 7., 0., 1, 0, &mut d).unwrap();
+    add_normal_into(&x, 7., 0., &mut RandomGenerator::seeded(1), &mut d).unwrap();
     assert_eq!(x.map(f64::to_bits), d.map(f64::to_bits));
-    add_poisson_into(&x, -1., 1, 0, &mut d).unwrap();
+    add_poisson_into(&x, -1., &mut RandomGenerator::seeded(1), &mut d).unwrap();
     assert_eq!(x.map(f64::to_bits), d.map(f64::to_bits));
-    salt_and_pepper_into(&x, 0., 0., 1., 1, 0, &mut d).unwrap();
+    salt_and_pepper_into(&x, 0., 0., 1., &mut RandomGenerator::seeded(1), &mut d).unwrap();
     assert_eq!(x.map(f64::to_bits), d.map(f64::to_bits));
     let mut b = [0u8; 2];
-    salt_and_pepper_into(&[0, 0], 2., 2.5, 2.5, 0, u64::MAX - 1, &mut b).unwrap();
+    salt_and_pepper_into(
+        &[0, 0],
+        2.,
+        2.5,
+        2.5,
+        &mut RandomGenerator::seeded_at(0, u64::MAX - 1),
+        &mut b,
+    )
+    .unwrap();
     assert_eq!(b, [2, 2]);
-    add_normal_into(&[250, 251], 100., 1., 0, 0, &mut b).unwrap();
+    add_normal_into(
+        &[250, 251],
+        100.,
+        1.,
+        &mut RandomGenerator::seeded(0),
+        &mut b,
+    )
+    .unwrap();
     assert_eq!(b, [255, 255]);
-    add_poisson_into(&[250, 251], 1e6, 0, 0, &mut b).unwrap();
+    add_poisson_into(&[250, 251], 1e6, &mut RandomGenerator::seeded(0), &mut b).unwrap();
     assert_eq!(b, [255, 255]);
 }
 
@@ -199,10 +299,10 @@ fn noise_moments_and_distribution_boundaries() {
         assert!((s.mean - mean).abs() < 6. * (var / a.len() as f64).sqrt());
         assert!((s.variance() / var - 1.).abs() < 0.04);
     };
-    add_normal_into(&x, -2., 3., 15, 0, &mut y).unwrap();
+    add_normal_into(&x, -2., 3., &mut RandomGenerator::seeded(15), &mut y).unwrap();
     moments(&y, 3., 9.);
     for lambda in [0.5, 9.99, 10., 30., 1e6, 2f64.powi(40)] {
-        add_poisson_into(&x, lambda, 19, 0, &mut y).unwrap();
+        add_poisson_into(&x, lambda, &mut RandomGenerator::seeded(19), &mut y).unwrap();
         assert!(y.iter().all(|v| *v >= 5. && v.fract() == 0.));
         moments(&y, lambda + 5., lambda);
         if lambda == 30. {
@@ -213,7 +313,7 @@ fn noise_moments_and_distribution_boundaries() {
             assert!((third - lambda).abs() < 9.);
         }
     }
-    salt_and_pepper_into(&x, 0.5, -1., 8., 12, 0, &mut y).unwrap();
+    salt_and_pepper_into(&x, 0.5, -1., 8., &mut RandomGenerator::seeded(12), &mut y).unwrap();
     for (level, expected) in [(-1., 30000), (8., 30000), (5., 60000)] {
         assert!(y.iter().filter(|&&v| v == level).count().abs_diff(expected) < 1100);
     }

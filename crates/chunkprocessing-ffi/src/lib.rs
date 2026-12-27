@@ -3,7 +3,7 @@
 
 use chunkprocessing::{
     convolve_plane_into, maximum_into, threshold_into, Comparison, PlaneWindow, Shape,
-    SymmetricTensor3, View, ViewMut, Window,
+    SymmetricMatrix3, View, ViewMut, Window,
 };
 use std::{mem::size_of, ops::Range, panic::catch_unwind, slice};
 

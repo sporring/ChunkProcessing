@@ -1,9 +1,9 @@
-//! Compare the existing zero-exterior TensorPlan against the full captured
+//! Compare the existing zero-exterior StructureTensor against the full captured
 //! .NET stream. Every real input plane is a separate allocation.
 use chunkprocessing::{
     keypoints::{strict_maxima_plane_into, tensor_response3_into, TensorResponse},
-    tensor::TensorPlan,
-    Region, Shape, SymmetricTensor3, View, ViewMut, Window,
+    tensor::StructureTensor,
+    Region, Shape, SymmetricMatrix3, View, ViewMut, Window,
 };
 use std::time::Instant;
 
@@ -38,7 +38,7 @@ fn main() {
         .collect();
     let origin = [(PAD - 1) as u64, 0, 0];
     let shape = [OUTPUT as u64, 64, 64];
-    let plan = TensorPlan::new(Some((3., 9)), Some((1.5, 5))).unwrap();
+    let plan = StructureTensor::new(Some((3., 9)), Some((1.5, 5))).unwrap();
     let len = plan
         .workspace_len(domain, Region::new(origin, shape).unwrap())
         .unwrap();
@@ -51,10 +51,10 @@ fn main() {
         let dst = fields
             .each_mut()
             .map(|p| ViewMut::new(p, shape).unwrap().at(origin).unwrap());
-        plan.apply_into(input, SymmetricTensor3::from_upper_triangle(dst), &mut work)
+        plan.apply(input, &mut work, SymmetricMatrix3::from_upper_triangle(dst))
             .unwrap();
         tensor_response3_into(
-            SymmetricTensor3::from_upper_triangle(fields.each_ref().map(Vec::as_slice)),
+            SymmetricMatrix3::from_upper_triangle(fields.each_ref().map(Vec::as_slice)),
             TensorResponse::Harris(0.005),
             &mut scores,
         )
@@ -112,5 +112,5 @@ fn main() {
     }
     samples.sort_by(f64::total_cmp);
     assert_eq!(run(true), count);
-    println!("TensorPlan Harris zero XY warm={warmup:.3?} median={:.3} ms count={count} scratch={} tensor+score={} indices={}",samples[5],4*len,4*7*N*OUTPUT,4*indices.len());
+    println!("StructureTensor Harris zero XY warm={warmup:.3?} median={:.3} ms count={count} scratch={} tensor+score={} indices={}",samples[5],4*len,4*7*N*OUTPUT,4*indices.len());
 }

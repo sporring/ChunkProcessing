@@ -226,7 +226,7 @@ pub unsafe extern "C" fn cp_v1_binary_line_packed(
         };
         let line = crate::spatial::binary_line(radius, index)?;
         let (depth, h, w, z) = (size(depth)?, size(height)?, size(width)?, size(z)?);
-        let need = line.input_range(depth, z).map_err(|_| INVALID)?;
+        let need = line.input_range(op, depth, z).map_err(|_| INVALID)?;
         let n = size(len)?;
         let pitch = w.div_ceil(64);
         if need.len() != size(count)?
@@ -242,8 +242,7 @@ pub unsafe extern "C" fn cp_v1_binary_line_packed(
             PlaneWindow::from_owners([depth, h, pitch], need.start, table).map_err(|_| INVALID)?;
         // SAFETY: output range is valid and disjoint from all inputs.
         let out = unsafe { slice::from_raw_parts_mut(dst, n) };
-        line.apply_packed_into(op, src, w, z, out)
-            .map_err(|_| INVALID)
+        line.apply_packed(src, op, w, z, out).map_err(|_| INVALID)
     })
 }
 
@@ -288,7 +287,9 @@ pub unsafe extern "C" fn cp_v1_packed_zonohedral(
         };
         // SAFETY: validate both remaining ranges before creating the borrows.
         let (a, d) = unsafe { spans(src, n, dst, m)? };
-        chunkprocessing::packed_zonohedral_into(shape, a, filter, radius, d, temp)
+        chunkprocessing::Ball::zonohedral(radius)
+            .map_err(|_| INVALID)?
+            .apply_packed(a, shape, filter, temp, d)
             .map_err(|_| INVALID)
     })
 }

@@ -25,7 +25,7 @@ overflow and writable separation before mutation. No image staging.
   mode=..., cval=...)` accepts one boundary per selected axis in sequence.
   Same five modes as scalar, including constant in source units. Require
   a full rectangle, reject sparse tuples. Missing axes have width one.
-  `Rectangle::apply_ordered_into` takes three (axis,Mode) pairs, full
+  `Rectangle::apply_ordered(src, op, passes, work, dst)` takes three (axis,Mode) pairs, full
   permutation with unselected axes last. Preserve typed scalar defaults.
 * The same extrema and `median_plan` accept integer sources and Float32
   or Float64 destinations via `plan.apply_into(src, out, work=None)`.

@@ -1,12 +1,12 @@
 # Harris and Förstner on independent planes
 
 Use [plane composition](../../spec/operations/keypoints.md) for StackProcessing.
-The existing Rust `TensorPlan` accepts independently allocated input slabs,
+The Rust `StructureTensor` filter accepts independently allocated input slabs,
 but needs six contiguous output regions per call, holds expanded gradient
 fields and implements zero XY exterior. A rolling composition lets the host
 reuse each stage across emit groups and choose replicated edges. It also
 used less workspace and ran faster in the matched local comparison.
-Keep the existing Rust plan available. There is no new whole-detector ABI.
+Reuse the Rust filter for repeated slab calls. There is no new whole-detector ABI.
 
 ## Measurements
 
@@ -41,7 +41,7 @@ four-lane FMLA/FMLS and vector division for Förstner. Verify other targets
 independently. The measured edge cost and different point sets are reasons
 to compare identical boundary contracts.
 
-For the 16-plane pattern with **zero XY**, [Rust TensorPlan](plan.rs)
+For the 16-plane pattern with **zero XY**, [Rust StructureTensor](plan.rs)
 plus the same Harris and selection kernels took **20.077 / 10.960 ms**.
 The .NET fused-gradient composition took **6.506 / 6.479 ms**.
 Both consume 48 source planes including shared virtual zeros and compute
@@ -57,7 +57,7 @@ implementations. It does not isolate interop overhead.
   plane (16,384 bytes), the input planes retained by the caller, taps,
   array headers and descriptor tables. The verification harness keeps
   resident inputs. Only the current source plane is read at each step.
-- For the 16-plane output, TensorPlan used 2,654,208 scratch bytes,
+- For the 16-plane output, `StructureTensor` used 2,654,208 scratch bytes,
   2,064,384 bytes for the six tensor fields and response and 15,376
   index bytes, **4,733,968 bytes** total excluding source and metadata.
   Smaller output groups reduce its workspace at the cost of recomputing

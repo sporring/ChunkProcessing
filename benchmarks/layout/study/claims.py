@@ -3,7 +3,7 @@
 import json
 from statistics import median
 
-from evidence import read, write
+from evidence import excluded_erosions, read, write
 
 # Paths relative to analysis/. Each manuscript locator in ../index.csv
 # points to one or more of these evidence groups.
@@ -171,6 +171,11 @@ def summarize(dest, tools):
         record("public", image, median_spread_pct=100 * (max(v) / min(v) - 1))
     write(dest / "claims.csv", rows)
     notes = []
+    if excluded_erosions(tools):
+        notes.append(
+            "Erosion support changed. Archived erosion observations have been "
+            "excluded. Use --tool all for a matched external comparison."
+        )
     if checks["swapouts"]:
         notes.append(
             "Swapouts recorded during new measurements. Review memory pressure."

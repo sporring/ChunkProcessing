@@ -5,7 +5,7 @@ use chunkprocessing::{
     Axis,
     PlaneBoundary::*,
 };
-use chunkprocessing::{PlaneWindow, SymmetricTensor3};
+use chunkprocessing::{PlaneWindow, SymmetricMatrix3};
 
 #[test]
 fn determinant_trace_and_cutoff() {
@@ -14,7 +14,7 @@ fn determinant_trace_and_cutoff() {
     let score = |a: [f32; 6], kind| {
         let mut out = [-77.; 3];
         tensor_response3_into(
-            SymmetricTensor3::from_upper_triangle(a.each_ref().map(std::slice::from_ref)),
+            SymmetricMatrix3::from_upper_triangle(a.each_ref().map(std::slice::from_ref)),
             kind,
             &mut out[1..2],
         )
@@ -53,14 +53,14 @@ fn determinant_trace_and_cutoff() {
     assert!(cutoff(f32::NAN).is_nan());
     let mut dst = [77.; 2];
     assert!(tensor_response3_into(
-        SymmetricTensor3::from_upper_triangle([&[1.]; 6]),
+        SymmetricMatrix3::from_upper_triangle([&[1.]; 6]),
         Forstner,
         &mut dst
     )
     .is_err());
     assert_eq!(dst, [77.; 2]);
     tensor_response3_into(
-        SymmetricTensor3::from_upper_triangle([&[]; 6]),
+        SymmetricMatrix3::from_upper_triangle([&[]; 6]),
         Forstner,
         &mut [],
     )
@@ -83,14 +83,14 @@ fn independent_expanded_determinant_and_partial_batches() {
         let mut all = [0.; 137];
         let mut split = [0.; 137];
         tensor_response3_into(
-            SymmetricTensor3::from_upper_triangle(data.each_ref().map(|a| a.as_slice())),
+            SymmetricMatrix3::from_upper_triangle(data.each_ref().map(|a| a.as_slice())),
             kind,
             &mut all,
         )
         .unwrap();
         for (i, dst) in split.chunks_mut(13).enumerate() {
             tensor_response3_into(
-                SymmetricTensor3::from_upper_triangle(
+                SymmetricMatrix3::from_upper_triangle(
                     data.each_ref().map(|a| &a[i * 13..i * 13 + dst.len()]),
                 ),
                 kind,
@@ -230,7 +230,7 @@ fn hessian_scores_and_replicated_diagonals() {
         ([2., 0., 0., 2., 0., -2.], 2., 2., 2.),
         ([1., 1., 1., 1., 1., 1.], 3., 0., 0.),
     ] {
-        let src = SymmetricTensor3::from_upper_triangle(m.each_ref().map(std::slice::from_ref));
+        let src = SymmetricMatrix3::from_upper_triangle(m.each_ref().map(std::slice::from_ref));
         for (kind, refval) in [
             (Blob, a * b * c),
             (Tube, b * c / (a + 1e-12)),
@@ -260,7 +260,7 @@ fn hessian_scores_and_replicated_diagonals() {
             PlaneWindow::new([3, h, w], 0, &refs).unwrap(),
             1,
             Replicate,
-            SymmetricTensor3::from_upper_triangle(f.each_mut().map(Vec::as_mut_slice)),
+            SymmetricMatrix3::from_upper_triangle(f.each_mut().map(Vec::as_mut_slice)),
         )
         .unwrap();
         laplacian_plane_with_boundary_into(
@@ -358,7 +358,7 @@ fn hessian_rotated_spectra_and_batches() {
     for kind in [Blob, Tube, Sheet] {
         let mut out = vec![0.; spectra.len()];
         hessian_response3_into(
-            SymmetricTensor3::from_upper_triangle(fields.each_ref().map(Vec::as_slice)),
+            SymmetricMatrix3::from_upper_triangle(fields.each_ref().map(Vec::as_slice)),
             kind,
             1.,
             &mut out,
@@ -369,7 +369,7 @@ fn hessian_rotated_spectra_and_batches() {
         for (j, chunk) in split.chunks_mut(17).enumerate() {
             let i = j * 17;
             hessian_response3_into(
-                SymmetricTensor3::from_upper_triangle(
+                SymmetricMatrix3::from_upper_triangle(
                     fields.each_ref().map(|f| &f[i..i + chunk.len()]),
                 ),
                 kind,

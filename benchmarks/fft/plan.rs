@@ -34,7 +34,7 @@ fn run([d, h, w]: [usize; 3]) {
     let xyz_ms = ms(t);
     let t = Instant::now();
     let xy = Plan::real([1, h, w]).unwrap();
-    let z = Plan::columns(d).unwrap();
+    let z = Plan::complex_1d(d).unwrap();
     let plans = [old_ms, xyz_ms, ms(t)];
     let count = |p: &Plan| p.work_len(false).max(p.work_len(true));
     let mut work = vec![C::default(); count(&xyz).max(count(&xy)).max(count(&z))];
@@ -57,7 +57,7 @@ fn run([d, h, w]: [usize; 3]) {
                     for (s, f) in src.chunks_exact(w * h).zip(&mut slabs) {
                         xy.forward_real_into(s, f, &mut row, &mut work).unwrap();
                     }
-                    z.z_slabs_in_place(&mut slabs, cols, false, &mut work)
+                    z.complex_1d_in_place(&mut slabs, cols, false, &mut work)
                         .unwrap();
                 }
             }
@@ -74,7 +74,7 @@ fn run([d, h, w]: [usize; 3]) {
                     .inverse_real_consume(&mut dense, &mut dst, &mut work)
                     .unwrap(),
                 _ => {
-                    z.z_slabs_in_place(&mut slabs, cols, true, &mut work)
+                    z.complex_1d_in_place(&mut slabs, cols, true, &mut work)
                         .unwrap();
                     for (f, s) in slabs.iter_mut().zip(dst.chunks_exact_mut(w * h)) {
                         xy.inverse_real_consume(f, s, &mut work).unwrap();

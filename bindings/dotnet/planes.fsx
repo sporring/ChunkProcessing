@@ -223,7 +223,7 @@ let xyPlans () =
             Buffer.BlockCopy(words,0,src,24,24)
             pass.ApplyInto(depth,3UL,3UL,z,ReadOnlySpan [|Plane(z,src,3,9)|],mask.AsSpan())
             pass.ApplyPackedInto(depth,3UL,3UL,z,ReadOnlySpan [|Plane(z,src,24,24)|],words.AsSpan())
-        check (mask=[|0uy;0uy;0uy;1uy;1uy;0uy;1uy;1uy;0uy|] && words=[|0UL;3UL;3UL|])
+        check (mask=[|0uy;1uy;1uy;0uy;1uy;1uy;0uy;0uy;0uy|] && words=[|6UL;6UL;0UL|])
     let output = Array.create 9 1uy
     for pass in Native.BinaryPlan(BinaryFilter.Erode,1u) do
         pass.ApplyInto(1UL,3UL,3UL,0UL,ReadOnlySpan [|Plane(0UL,Array.copy output,9)|],output.AsSpan())

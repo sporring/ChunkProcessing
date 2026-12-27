@@ -1,9 +1,8 @@
 #[path = "../../../tests/support/allocations.rs"]
 mod allocations;
 use chunkprocessing::{
-    binary_lines,
     intensity::{Logic, Relation},
-    BinaryOp, BinaryView as B, BinaryViewMut as M, Comparison, PlaneWindow,
+    Ball, BinaryOp, BinaryView as B, BinaryViewMut as M, Comparison, PlaneWindow,
 };
 
 #[test]
@@ -89,11 +88,11 @@ fn invalid_masks_are_atomic() {
         .unwrap()
         .threshold_into(&[1], 0, Comparison::Greater)
         .is_err());
-    let line = binary_lines(1).unwrap().nth(2).unwrap();
+    let line = Ball::zonohedral(1).unwrap().decompose().nth(2).unwrap();
     let planes = [&[1u64][..]];
     let win = PlaneWindow::new([2, 1, 1], 0, &planes).unwrap();
     assert!(line
-        .apply_packed_into(BinaryOp::Dilate, win, 1, 0, &mut dst)
+        .apply_packed(win, BinaryOp::Dilate, 1, 0, &mut dst)
         .is_err());
     assert_eq!(dst, [77]);
 }
@@ -126,17 +125,17 @@ fn all_packed_passes_match_bytes() {
             let mut out = vec![77; h * p + 2];
             let mut actual = vec![77; h * w];
             for radius in 0..=32 {
-                for line in binary_lines(radius).unwrap() {
+                for line in Ball::zonohedral(radius).unwrap().decompose() {
                     for z in [0, 8, d - 1] {
-                        let range = line.input_range(d, z).unwrap();
+                        let range = line.input_range(op, d, z).unwrap();
                         let src =
                             PlaneWindow::from_owners([d, h, p], range.start, &words[range.clone()])
                                 .unwrap();
                         let raw = PlaneWindow::from_owners([d, h, w], 0, &masks).unwrap();
-                        line.apply_into(op, raw, z, &mut expected).unwrap();
+                        line.apply(raw, op, z, &mut expected).unwrap();
                         out.fill(77);
                         let before = allocations::count();
-                        line.apply_packed_into(op, src, w, z, &mut out[1..=h * p])
+                        line.apply_packed(src, op, w, z, &mut out[1..=h * p])
                             .unwrap();
                         assert_eq!(before, allocations::count());
                         assert_eq!((out[0], out[h * p + 1]), (77, 77));
@@ -154,20 +153,32 @@ fn all_packed_passes_match_bytes() {
 
 #[test]
 fn resident_plan_checks_scratch_and_final_destination() {
-    use chunkprocessing::{packed_zonohedral_into as run, BinaryFilter::*};
+    use chunkprocessing::BinaryFilter::*;
     let mut dst = [77u64; 9];
     let mut work = [99u64; 9];
     let mut src = [0; 9];
     src[4] = 2;
-    assert!(run([3, 3, 3], &src, Dilate, 1, &mut dst, &mut work[..8]).is_err());
+    assert!(Ball::zonohedral(1)
+        .unwrap()
+        .apply_packed(&src, [3; 3], Dilate, &mut work[..8], &mut dst)
+        .is_err());
     assert_eq!(dst, [77; 9]);
     assert_eq!(work, [99; 9]);
     let before = allocations::count();
-    run([3, 3, 3], &src, Dilate, 1, &mut dst, &mut work).unwrap();
+    Ball::zonohedral(1)
+        .unwrap()
+        .apply_packed(&src, [3; 3], Dilate, &mut work, &mut dst)
+        .unwrap();
     assert_eq!(dst, [0, 3, 3, 0, 3, 3, 0, 0, 0]);
-    run([3, 3, 3], &src, Open, 1, &mut dst, &mut work).unwrap();
+    Ball::zonohedral(1)
+        .unwrap()
+        .apply_packed(&src, [3; 3], Open, &mut work, &mut dst)
+        .unwrap();
     assert_eq!(dst, [0; 9]);
-    run([3, 3, 3], &src, Close, 0, &mut dst, &mut []).unwrap();
+    Ball::zonohedral(0)
+        .unwrap()
+        .apply_packed(&src, [3; 3], Close, &mut [], &mut dst)
+        .unwrap();
     assert_eq!(dst, src);
     assert_eq!(allocations::count(), before);
 }
@@ -175,12 +186,12 @@ fn resident_plan_checks_scratch_and_final_destination() {
 #[test]
 fn packed_window_near_coordinate_limit() {
     let z = usize::MAX - 1;
-    let line = binary_lines(32).unwrap().nth(2).unwrap();
-    let need = line.input_range(usize::MAX, z).unwrap();
+    let line = Ball::zonohedral(32).unwrap().decompose().nth(2).unwrap();
+    let need = line.input_range(BinaryOp::Dilate, usize::MAX, z).unwrap();
     let planes = [&[1u64][..]; 7];
     let win = PlaneWindow::new([usize::MAX, 1, 1], need.start, &planes).unwrap();
     let mut dst = [77];
-    line.apply_packed_into(BinaryOp::Dilate, win, 1, z, &mut dst)
+    line.apply_packed(win, BinaryOp::Dilate, 1, z, &mut dst)
         .unwrap();
     assert_eq!(dst, [1]);
 }

@@ -34,7 +34,33 @@ The Rust model uses 24B+8 bytes for B counts, ranks and prefixes, plus keys or e
 | Add Poisson, λ = 30 | 15.7183 | 15.8549 | 15.1697 | 15.1832 |
 | Add Poisson, λ = 10,000 | 9.3542 | 9.2755 | 9.3052 | 9.3028 |
 
-Both columns call the new seeded Rust code. A single span and 251-element blocks with a short tail produced identical images. There is no comparison with Random.Shared or the host Gaussian approximation at high lambda. The [Rust tests](../crates/chunkprocessing/tests/replay.rs) also check reversed block order, split indices crossing 2^32, and distribution moments on Float64 samples. The [allocation test](../crates/chunkprocessing/tests/window_allocations.rs) and [managed probe](../bindings/dotnet/replay.fsx) check calls with preallocated outputs.
+These archived timings used explicit seed and position arguments. The current driver creates a seeded generator for each route outside timing and reuses it across visits. A single span and 251-element blocks with a short tail produced identical images. There is no comparison with Random.Shared or the host Gaussian approximation at high lambda. The [Rust tests](../crates/chunkprocessing/tests/replay.rs) also check sequential generators, indexed replay in reverse order, splits crossing 2^32, exhaustion and distribution moments on Float64 samples. The [allocation test](../crates/chunkprocessing/tests/window_allocations.rs) and [managed probe](../bindings/dotnet/replay.fsx) check calls with preallocated outputs.
+
+## Caller-owned generators on Apple M1
+
+[First process](results/m1-generator-1.csv) and [second process](results/m1-generator-2.csv)
+on 2026-12-27, macOS 26.7.4, AC power, Low Power Mode off, Rust 1.100.1
+release, .NET SDK 10.0.203 with tiering disabled and FSI optimization
+enabled. Development tree based on d9f8f28. The same locally cached
+Chunk.Core assembly supplied the chunk pool to both paths (SHA-256
+`be246d5152837213d905ac30bb6ce37564d24631e10aa8d3094f7ffbbc9b6a32`).
+Only noise rows are included. Each route reused a separate generator
+seeded with 27. The whole and split routes had identical outputs on
+every visit for 257, 65,536 and 262,144 UInt16 samples. The input stayed
+unchanged. For 262,144 samples, the range of warm process medians was
+
+| Operation | Whole span (ms) | 251-sample blocks (ms) |
+|---|---:|---:|
+| Normal | 9.238–9.361 | 9.261–9.402 |
+| Salt and pepper | 2.818–2.819 | 2.840–2.841 |
+| Poisson λ = 2 | 12.513–12.534 | 12.531–12.579 |
+| Poisson λ = 30 | 14.910–14.970 | 14.955–14.982 |
+| Poisson λ = 10,000 | 9.347–9.363 | 9.379–9.395 |
+
+Both routes measured 176 managed bytes per timed 262,144-sample operation
+including the rented destination wrapper. The separate preallocated
+binding test measured zero managed allocation in the noise calls.
+No speed comparison with the older indexed runs is implied.
 
 ## Reproduce
 

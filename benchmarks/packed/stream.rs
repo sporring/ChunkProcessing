@@ -1,6 +1,6 @@
 //! Single-worker pull driver. Each stage owns only its input window.
 use crate::bits;
-use chunkprocessing::{binary_plan, BinaryFilter, BinaryLine, BinaryOp, PlaneWindow};
+use chunkprocessing::{Ball, BallPass, BinaryFilter, BinaryOp, PlaneWindow};
 
 pub trait Storage: Copy + Default {
     fn area(h: usize, w: usize) -> usize;
@@ -12,7 +12,7 @@ impl Storage for u8 {
     }
     fn apply(stage: &Stage<Self>, src: &[&[Self]], z: usize, start: usize, dst: &mut [Self]) {
         let win = PlaneWindow::new(stage.shape, start, src).unwrap();
-        stage.byte.apply_into(stage.op, win, z, dst).unwrap();
+        stage.byte.apply(win, stage.op, z, dst).unwrap();
     }
 }
 impl Storage for u64 {
@@ -25,17 +25,14 @@ impl Storage for u64 {
         } else {
             let [depth, h, w] = stage.shape;
             let win = PlaneWindow::new([depth, h, w.div_ceil(64)], start, src).unwrap();
-            stage
-                .byte
-                .apply_packed_into(stage.op, win, w, z, dst)
-                .unwrap();
+            stage.byte.apply_packed(win, stage.op, w, z, dst).unwrap();
         }
     }
 }
 
 pub struct Stage<T> {
     shape: [usize; 3],
-    byte: BinaryLine,
+    byte: BallPass,
     line: Option<bits::Line>,
     op: BinaryOp,
     ring: Vec<Vec<T>>,
@@ -50,15 +47,16 @@ impl<T: Storage> Stream<T> {
     pub fn new(shape: [usize; 3], filter: BinaryFilter, r: u32, borrow_input: bool) -> Self {
         let [depth, h, w] = shape;
         let lines = bits::lines(r);
-        let stages = binary_plan(filter, r)
+        let stages = Ball::zonohedral(r)
             .unwrap()
+            .passes(filter)
             .enumerate()
             .map(|(i, (op, byte))| {
                 let slots = if i == 0 && borrow_input {
                     0
                 } else {
                     (0..depth)
-                        .map(|z| byte.input_range(depth, z).unwrap().len())
+                        .map(|z| byte.input_range(op, depth, z).unwrap().len())
                         .max()
                         .unwrap()
                 };
@@ -66,7 +64,13 @@ impl<T: Storage> Stream<T> {
                 Stage {
                     shape,
                     byte,
-                    line: Some(lines[i % lines.len()]),
+                    line: Some(
+                        lines[if op == BinaryOp::Erode {
+                            lines.len() - 1 - i % lines.len()
+                        } else {
+                            i % lines.len()
+                        }],
+                    ),
                     op,
                     ring: vec![vec![T::default(); T::area(h, w)]; slots],
                     next: 0,
@@ -126,7 +130,7 @@ fn emit<T: Storage>(
     let Some((stage, prev)) = stages.split_last_mut() else {
         return fill(z, dst);
     };
-    let range = stage.byte.input_range(stage.shape[0], z).unwrap();
+    let range = stage.byte.input_range(stage.op, stage.shape[0], z).unwrap();
     let mut table: [&[T]; 4] = [&[]; 4];
     let refs = &mut table[..range.len()];
     let slots = stage.ring.len();

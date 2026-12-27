@@ -5,16 +5,49 @@ use crate::{
 };
 
 mod symmetric;
-pub use symmetric::SymmetricTensor3;
+pub use symmetric::SymmetricMatrix3;
 
-/// Reusable smoothing and integration kernels for six structure tensor components.
-pub struct TensorPlan {
+/// Compute a structure tensor field with temporary coefficients and scratch.
+///
+/// `sigma` smooths the image and `rho` smooths the gradient products.
+/// Each is an optional (standard deviation, radius) pair in samples.
+/// Use [StructureTensor] to reuse coefficients and supply scratch.
+///
+/// ```
+/// use chunkprocessing::{structure_tensor_into, SymmetricMatrix3, ViewMut, Window};
+/// # fn main() -> Result<(), chunkprocessing::ImageError> {
+/// let ramp: [f32; 27] = std::array::from_fn(|i| (i % 3) as f32);
+/// let src = Window::whole(&ramp, [3; 3])?;
+/// let mut fields = [[0.; 27]; 6];
+/// let dst = SymmetricMatrix3::from_upper_triangle(
+///     fields.each_mut().map(|p| ViewMut::new(p, [3; 3]).unwrap())
+/// );
+/// structure_tensor_into(src, None, None, dst)?;
+/// assert_eq!(fields.map(|p| p[13]), [1., 0., 0., 0., 0., 0.]);
+/// # Ok(())
+/// # }
+/// ```
+pub fn structure_tensor_into(
+    src: Window<f32, 3>,
+    sigma: Option<(f64, usize)>,
+    rho: Option<(f64, usize)>,
+    dst: SymmetricMatrix3<ViewMut<f32, 3>>,
+) -> Result<()> {
+    StructureTensor::new(sigma, rho)?.execute(src, None, dst)
+}
+
+/// Reusable structure tensor filter. Each output matrix is the outer product
+/// of the image gradient, optionally smoothed over a neighborhood.
+/// Use [Self::workspace_len] and [Self::apply] for allocation-free execution.
+pub struct StructureTensor {
     initial: Gaussian,
     integration: Gaussian,
 }
 
-impl TensorPlan {
-    /// Plan optional initial and integration smoothing from (sigma, radius) pairs.
+impl StructureTensor {
+    /// Prepare optional smoothing of the input (`sigma`) and gradient products
+    /// (`rho`). Each pair gives the standard deviation and radius in samples.
+    /// Omit either stage with `None` or a zero standard deviation.
     pub fn new(sigma: Option<(f64, usize)>, rho: Option<(f64, usize)>) -> Result<Self> {
         let filter = |(s, r)| Gaussian::new([s; 3], Some([r; 3]), GaussianMode::XyzZero);
         Ok(Self {
@@ -40,6 +73,10 @@ impl TensorPlan {
     /// Return the number of Float32 scratch elements needed to emit a full-XY region.
     pub fn workspace_len(&self, domain: Shape<3>, out: Region<3>) -> Result<usize> {
         let (s, p) = self.regions(domain, out)?;
+        self.scratch_len(domain, s, p)
+    }
+
+    fn scratch_len(&self, domain: Shape<3>, s: Region<3>, p: Region<3>) -> Result<usize> {
         let tmp = self
             .initial
             .workspace_len(domain)?
@@ -52,12 +89,23 @@ impl TensorPlan {
             .and_then(|v| v.checked_add(tmp))
             .ok_or(ImageError::Overflow)
     }
-    /// Write the six symmetric tensor components for the output region into separate slices.
-    pub fn apply_into(
+
+    /// Write six matrix entries to independently borrowed full-XY regions.
+    /// All six views must have the same origin and shape.
+    pub fn apply(
         &self,
         src: Window<f32, 3>,
-        dst: SymmetricTensor3<ViewMut<f32, 3>>,
         work: &mut [f32],
+        dst: SymmetricMatrix3<ViewMut<f32, 3>>,
+    ) -> Result<()> {
+        self.execute(src, Some(work), dst)
+    }
+
+    fn execute(
+        &self,
+        src: Window<f32, 3>,
+        work: Option<&mut [f32]>,
+        dst: SymmetricMatrix3<ViewMut<f32, 3>>,
     ) -> Result<()> {
         let domain = src.shape();
         let out = dst.xx.region();
@@ -67,9 +115,15 @@ impl TensorPlan {
         }
         let (s, p) = self.regions(domain, out)?;
         src.require(s, [self.initial.radii()[0] as u64, 0, 0])?;
-        if work.len() < self.workspace_len(domain, out)? {
-            return Err(ImageError::Workspace);
-        }
+        let len = self.scratch_len(domain, s, p)?;
+        let mut temporary;
+        let work = match work {
+            Some(work) => work.get_mut(..len).ok_or(ImageError::Workspace)?,
+            None => {
+                temporary = filled(len, 0.)?;
+                &mut temporary
+            }
+        };
         let n = p.shape().elements()?;
         let (smoothed, rest) = work.split_at_mut(self.smoothed_len(s)?);
         let (gradients, rest) = rest.split_at_mut(3 * n);
@@ -78,10 +132,10 @@ impl TensorPlan {
         let window = if self.initial.is_identity() {
             src
         } else {
-            self.initial.apply_into::<f32>(
+            self.initial.apply::<f32>(
                 src,
-                ViewMut::new(smoothed, s.shape().extents())?.at(s.origin())?,
                 scratch,
+                ViewMut::new(smoothed, s.shape().extents())?.at(s.origin())?,
             )?;
             Window::dense(
                 domain,
@@ -117,7 +171,7 @@ impl TensorPlan {
                 domain,
                 View::new(product, p.shape().extents())?.at(p.origin())?,
             )?;
-            self.integration.apply_into::<f32>(products, d, scratch)?;
+            self.integration.apply::<f32>(products, scratch, d)?;
         }
         Ok(())
     }
@@ -199,7 +253,7 @@ impl Pca {
 }
 
 /// Compute eigenvalues and eigenvectors of a real symmetric three-by-three matrix.
-pub fn eigen3(matrix: SymmetricTensor3<f64>) -> Result<([f64; 3], [[f64; 3]; 3])> {
+pub fn eigen3(matrix: SymmetricMatrix3<f64>) -> Result<([f64; 3], [[f64; 3]; 3])> {
     solve3(matrix.into_upper_triangle(), |x| x.hypot(1.))
 }
 

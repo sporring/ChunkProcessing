@@ -72,7 +72,7 @@ fn no_heap_in_constructor_or_kernel_loops() {
         )
         .unwrap();
     }
-    plan.apply_into::<u16>(slabs, ViewMut::new(&mut dst, s).unwrap(), &mut work)
+    plan.apply::<u16>(slabs, &mut work, ViewMut::new(&mut dst, s).unwrap())
         .unwrap();
     geometry::affine_into(
         Window::whole(&[1f32; 24], s).unwrap(),
@@ -90,7 +90,7 @@ fn no_heap_in_constructor_or_kernel_loops() {
         ViewMut::new(&mut mask, s).unwrap(),
     )
     .unwrap();
-    plan.apply_into::<u16>(grid, ViewMut::new(&mut dst, s).unwrap(), &mut work)
+    plan.apply::<u16>(grid, &mut work, ViewMut::new(&mut dst, s).unwrap())
         .unwrap();
     convolve_plane_into(
         PlaneWindow::new([3, 2, 4], 0, &[&input[..8], &input[8..16], &input[16..]]).unwrap(),
@@ -164,7 +164,7 @@ fn planned_operations_do_not_allocate_in_the_kernel() {
     let mut fft = FftPlan::new([3, 2, 4], 2).unwrap();
     let mut spectrum = [[0.; 2]; 24];
     let mut distance = DistanceWorkspace::new(shape, 3, 2).unwrap();
-    let tensor = TensorPlan::new(Some((1., 1)), Some((1., 1))).unwrap();
+    let tensor = StructureTensor::new(Some((1., 1)), Some((1., 1))).unwrap();
     let src = Window::whole(&a, s).unwrap();
     let mut work = vec![0.; tensor.workspace_len(shape, src.region()).unwrap()];
     let mut pca = Pca::new(3).unwrap();
@@ -173,10 +173,10 @@ fn planned_operations_do_not_allocate_in_the_kernel() {
     let plan = box_filter([1; 3]).unwrap();
     let before = count();
     for _ in 0..3 {
-        for (op, line) in binary_plan(BinaryFilter::Close, 5).unwrap() {
+        for (op, line) in Ball::zonohedral(5).unwrap().passes(BinaryFilter::Close) {
             let planes = [&mask[..8]; 3];
             let src = PlaneWindow::new([3, 2, 4], 0, &planes).unwrap();
-            line.apply_into(op, src, 1, &mut image[..8]).unwrap();
+            line.apply(src, op, 1, &mut image[..8]).unwrap();
         }
         let u = Window::whole(&mask, s).unwrap();
         map_rgb_into(&mask, &[0; 768], &mut image).unwrap();
@@ -184,10 +184,10 @@ fn planned_operations_do_not_allocate_in_the_kernel() {
         squared_magnitude_into([&a; 3], &mut dst).unwrap();
         outer_product3_into(
             [&a; 3],
-            SymmetricTensor3::from_upper_triangle(components.each_mut().map(|a| &mut a[..])),
+            SymmetricMatrix3::from_upper_triangle(components.each_mut().map(|a| &mut a[..])),
         )
         .unwrap();
-        let t = SymmetricTensor3::from_upper_triangle(components.each_ref().map(|p| &p[..]));
+        let t = SymmetricMatrix3::from_upper_triangle(components.each_ref().map(|p| &p[..]));
         keypoints::tensor_response3_into(t, keypoints::TensorResponse::Forstner, &mut dst).unwrap();
         std::hint::black_box(&dst);
         keypoints::hessian_response3_into(t, keypoints::HessianResponse::Blob, 1., &mut dst)
@@ -201,17 +201,17 @@ fn planned_operations_do_not_allocate_in_the_kernel() {
         std::hint::black_box((&dst, &image, &components));
         sobel_into(src, ViewMut::new(&mut dst, s).unwrap()).unwrap();
         median_into(src, 1, ViewMut::new(&mut dst, s).unwrap(), &mut [0.; 27]).unwrap();
-        plan.apply_into::<f32>(src, ViewMut::new(&mut dst, s).unwrap(), &mut work)
+        plan.apply::<f32>(src, &mut work, ViewMut::new(&mut dst, s).unwrap())
             .unwrap();
         tensor
-            .apply_into(
+            .apply(
                 src,
-                SymmetricTensor3::from_upper_triangle(
+                &mut work,
+                SymmetricMatrix3::from_upper_triangle(
                     components
                         .each_mut()
                         .map(|slice| ViewMut::new(slice, s).unwrap()),
                 ),
-                &mut work,
             )
             .unwrap();
         pca.update(&[&a[..]; 3]).unwrap();
@@ -234,10 +234,10 @@ fn zero_sigma_needs_no_heap_even_during_planning() {
     for mode in [GaussianMode::XyzZero, GaussianMode::ZyxReflect] {
         let plan = Gaussian::new([0.; 3], Some([100; 3]), mode).unwrap();
         let mut dst = [0; 3];
-        plan.apply_into::<u16>(
+        plan.apply::<u16>(
             Window::whole(&[4, 5, 6], [1, 1, 3]).unwrap(),
-            ViewMut::new(&mut dst, [1, 1, 3]).unwrap(),
             &mut [],
+            ViewMut::new(&mut dst, [1, 1, 3]).unwrap(),
         )
         .unwrap();
         std::hint::black_box(dst);
@@ -272,7 +272,7 @@ fn reflected_passes_cross_uneven_x_seams_without_allocating() {
         let mut work = vec![0; plan.workspace_len(shape).unwrap()];
         let before = count();
         for (src, dst) in [(dense, &mut expected), (split, &mut out)] {
-            plan.apply_into::<u16>(src, ViewMut::new(dst, dims).unwrap(), &mut work)
+            plan.apply::<u16>(src, &mut work, ViewMut::new(dst, dims).unwrap())
                 .unwrap();
         }
         assert_eq!(count(), before);
@@ -289,7 +289,7 @@ fn typed_volume_loops_do_not_allocate() {
     let s = [3, 2, 4];
     let before = count();
     let src = Window::whole(&input, s).unwrap();
-    plan.apply_into(src, ViewMut::new(&mut out, s).unwrap(), &mut work)
+    plan.apply(src, &mut work, ViewMut::new(&mut out, s).unwrap())
         .unwrap();
     correlate_wide_into(
         src,
@@ -331,7 +331,7 @@ fn plane_primitives_reuse_all_pixel_storage() {
     filters::hessian_plane_into(
         PlaneWindow::new([3, 2, 4], 0, &planes).unwrap(),
         1,
-        SymmetricTensor3::from_upper_triangle(dst.each_mut().map(|d| &mut d[..])),
+        SymmetricMatrix3::from_upper_triangle(dst.each_mut().map(|d| &mut d[..])),
     )
     .unwrap();
     objects::signed_distance_slab_into(
@@ -399,10 +399,11 @@ fn replay_and_counter_noise_use_only_caller_storage() {
     equalize_dense_into(&x, &counts, &p, &mut r, &mut y).unwrap();
     equalize_keys_into(&x, &keys, &counts, &p, &mut r, &mut y).unwrap();
     equalize_bins_into(&x, &edges, &counts, &p, &mut r, &mut y).unwrap();
-    add_normal_into(&x, 0., 1., 45, 0, &mut y).unwrap();
-    add_poisson_into(&x, 2., 45, 0, &mut y).unwrap();
-    add_poisson_into(&x, 500., 45, 0, &mut y).unwrap();
-    salt_and_pepper_into(&x, 0.5, 0., 10., 45, 0, &mut y).unwrap();
+    let mut rng = RandomGenerator::seeded(45);
+    add_normal_into(&x, 0., 1., &mut rng, &mut y).unwrap();
+    add_poisson_into(&x, 2., &mut rng, &mut y).unwrap();
+    add_poisson_into(&x, 500., &mut rng, &mut y).unwrap();
+    salt_and_pepper_into(&x, 0.5, 0., 10., &mut rng, &mut y).unwrap();
     std::hint::black_box(&y);
     assert_eq!(count(), before);
 }
@@ -412,7 +413,7 @@ fn replay_and_counter_noise_use_only_caller_storage() {
 fn fft_execution_uses_only_caller_storage() {
     use fft::{Complex32, Plan};
     let real = Plan::real([3, 5, 97]).unwrap();
-    let z = Plan::columns(3).unwrap();
+    let z = Plan::complex_1d(3).unwrap();
     let c = Plan::complex([3, 5, 49]).unwrap();
     let n = [&real, &z, &c]
         .into_iter()
@@ -428,9 +429,9 @@ fn fft_execution_uses_only_caller_storage() {
         .unwrap();
     let (a, b) = f.split_at_mut(5 * 49);
     let mut planes = [a, b];
-    z.z_slabs_in_place(&mut planes, 5 * 49, false, &mut work)
+    z.complex_1d_in_place(&mut planes, 5 * 49, false, &mut work)
         .unwrap();
-    z.z_slabs_in_place(&mut planes, 5 * 49, true, &mut work)
+    z.complex_1d_in_place(&mut planes, 5 * 49, true, &mut work)
         .unwrap();
     c.complex_in_place(&mut f, false, &mut work).unwrap();
     c.complex_in_place(&mut f, true, &mut work).unwrap();
@@ -452,7 +453,7 @@ fn batched_matrix_and_prepared_replay_allocations() {
         [1., 1., 0.],
         [-1., 1., 0.],
     ];
-    let a = SymmetricTensor3::from_upper_triangle(src.each_ref().map(|x| &x[..]));
+    let a = SymmetricMatrix3::from_upper_triangle(src.each_ref().map(|x| &x[..]));
     let mut out = [[0f32; 3]; 12];
     let mut part = [[0f32; 3]; 3];
     let mut prefix = [0; 257];
@@ -472,7 +473,7 @@ fn batched_matrix_and_prepared_replay_allocations() {
     assert!(symmetric_eigenvector3_into(a, 3, part.each_mut().map(|x| &mut x[..])).is_err());
     assert!(symmetric_eigenvalues3_into(a, part.each_mut().map(|x| &mut x[..2])).is_err());
     assert!(symmetric_eigensystem3_into(
-        SymmetricTensor3::from_upper_triangle([&[]; 6]),
+        SymmetricMatrix3::from_upper_triangle([&[]; 6]),
         std::array::from_fn(|_| &mut [][..])
     )
     .is_ok());
@@ -673,21 +674,32 @@ fn sparse_working_storage() {
     let mut dst = [0u16; 21 * 129];
     let mut floats = [0f32; 21 * 129];
     let offsets = std::array::from_fn::<_, 17, _>(|i| [0, i as i32 - 8, 0]);
-    let mut plan = Neighborhood {
-        operation: Operation::Maximum,
+    let plan = Neighborhood {
         offsets: &offsets,
         mode: Mode::Wrap,
         cval: 0,
     };
     let before = count();
-    plan.rank_into(shape, &src, &mut floats, &mut []).unwrap();
+    let input = View::new(&src, shape.map(|n| n as u64)).unwrap();
+    plan.rank(
+        input,
+        Operation::Maximum,
+        &mut [],
+        ViewMut::new(&mut floats, input.shape().extents()).unwrap(),
+    )
+    .unwrap();
     assert_eq!(count(), before);
     assert_eq!(floats, [42.; 21 * 129]);
     for (op, words) in [(Operation::Opening, 1), (Operation::Median, 2)] {
-        plan.operation = op;
-        let mut work = vec![0; plan.workspace(shape).unwrap()];
+        let mut work = vec![0; plan.workspace_len(op, input.shape()).unwrap()];
         let before = allocations::bytes();
-        plan.apply_into(shape, &src, &mut dst, &mut work).unwrap();
+        plan.apply(
+            input,
+            op,
+            &mut work,
+            ViewMut::new(&mut dst, input.shape().extents()).unwrap(),
+        )
+        .unwrap();
         let bytes = allocations::bytes() - before;
         assert!(
             bytes <= words * size_of::<usize>() * offsets.len(),
@@ -720,12 +732,12 @@ fn typed_dispatch_uses_no_heap_or_conversion_image() {
     bounds[16] = -0.;
     let before = count();
     let mut d = [77i16; 3];
-    replay.apply_into(&[i16::MIN], &mut d[..1]).unwrap();
-    assert!(replay.apply_into(&[i16::MIN], &mut d[1..]).is_err());
+    replay.apply(&[i16::MIN], &mut d[..1]).unwrap();
+    assert!(replay.apply(&[i16::MIN], &mut d[1..]).is_err());
     let mut wrong = [55i8];
-    assert!(replay.apply_into(&[i8::MIN], &mut wrong).is_err());
+    assert!(replay.apply(&[i8::MIN], &mut wrong).is_err());
     assert_eq!((wrong, d), ([55], [-5, 77, 77]));
-    replay.apply_into(&[i16::MIN; 2], &mut d[1..]).unwrap();
+    replay.apply(&[i16::MIN; 2], &mut d[1..]).unwrap();
     assert_eq!(d, [-5, 5, -5]);
     assert_eq!(float_bounds(&bounds).unwrap(), (0., 1., true, true));
     assert_eq!(
@@ -781,12 +793,43 @@ fn managed_volume_gaussian_only_allocates_active_f64_taps() {
         let plan = Gaussian::new(sigma, radii, GaussianMode::ZyxReflect).unwrap();
         assert_eq!(allocations::bytes() - start, 8 * taps);
         let before = count();
-        plan.apply_into(
+        plan.apply(
             Window::whole(&x, [2, 3, 4]).unwrap(),
-            ViewMut::new(&mut dst, [2, 3, 4]).unwrap(),
             &mut work,
+            ViewMut::new(&mut dst, [2, 3, 4]).unwrap(),
         )
         .unwrap();
         assert_eq!(count(), before);
     }
+}
+
+#[test]
+fn named_footprint_calls_borrow_storage() {
+    use array_filters::{Mode, Operation, Rectangle};
+    let rect = Rectangle {
+        size: [1, 3, 5],
+        anchor: [0, 1, 2],
+        mode: Mode::Nearest,
+        cval: 0,
+    };
+    let dims = [1, 4, 7];
+    let input = View::new(&[5u16; 28], dims).unwrap();
+    let mut output = [0; 28];
+    let mut work = [0; 42];
+    let before = count();
+    assert_eq!(
+        rect.workspace_len(Operation::Dilation, input.shape()),
+        Ok(work.len())
+    );
+    rect.dilate(input, &mut work, ViewMut::new(&mut output, dims).unwrap())
+        .unwrap();
+    rect.apply(
+        input,
+        Operation::Opening,
+        &mut work,
+        ViewMut::new(&mut output, dims).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(count(), before);
+    assert_eq!(output, [5; 28]);
 }

@@ -107,7 +107,8 @@ int32_t cp_v1_binary_line_packed(uint32_t radius, uint32_t index, uint8_t erode,
 /* 13 bytes: count then opaque XY indices for either binary line call.
    Every such pass needs only the requested global plane. */
 int32_t cp_v1_binary_plan_xy(uint32_t radius, uint8_t *plan, uint64_t len);
-/* 27 bytes: count then 13 (before,after) pairs. */
+/* 27 bytes: count then 13 dilation (before,after) pairs. For erosion
+   reverse the indices and swap before/after, also reverse XY indices. */
 int32_t cp_v1_binary_plan(uint32_t radius, uint8_t *plan, uint64_t len);
 int32_t cp_v1_binary_line(uint32_t radius, uint32_t index, uint8_t erode,
     uint64_t depth, uint64_t height, uint64_t width, uint64_t z,

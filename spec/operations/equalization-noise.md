@@ -1,6 +1,6 @@
 # Histogram replay and seeded noise
 
-Implements the [StackProcessing requests at b9f7a42b](https://github.com/sporring/stackProcessing/blob/b9f7a42b/docs/CHUNKPROCESSING_REQUIREMENTS.md#ordered-equalization). StackProcessing owns both sweeps, sampling, stage lifetimes, logical ordering, offsets, seeds and all buffers. No Python dispatch change. The qim3d synthetic gradient fields are a different operation.
+Implements the [StackProcessing requests at b9f7a42b](https://github.com/sporring/stackProcessing/blob/b9f7a42b/docs/CHUNKPROCESSING_REQUIREMENTS.md#ordered-equalization). StackProcessing owns both sweeps, sampling, stage lifetimes, logical ordering, generator lifetime and all buffers. No Python dispatch change. The qim3d synthetic gradient fields are a different operation.
 
 ## Interfaces
 
@@ -10,14 +10,14 @@ void EqualizeDenseInto(ReadOnlySpan<T> src, ReadOnlySpan<ulong> counts, ReadOnly
 void EqualizePreparedDenseInto(ReadOnlySpan<T> src, ReadOnlySpan<ulong> prefix, Span<ulong> rank, Span<T> dst)
 void EqualizeKeysInto(ReadOnlySpan<T> src, ReadOnlySpan<T> keys, ReadOnlySpan<ulong> counts, ReadOnlySpan<ulong> prefix, Span<ulong> rank, Span<T> dst)
 void EqualizeBinsInto(ReadOnlySpan<T> src, ReadOnlySpan<double> leftEdges, ReadOnlySpan<ulong> counts, ReadOnlySpan<ulong> prefix, Span<ulong> rank, Span<T> dst)
-void AddNormalInto(ReadOnlySpan<T> src, double mean, double stddev, ulong seed, ulong firstSample, Span<T> dst)
-void AddPoissonInto(ReadOnlySpan<T> src, double lambda, ulong seed, ulong firstSample, Span<T> dst)
-void SaltAndPepperInto(ReadOnlySpan<T> src, double probability, double pepper, double salt, ulong seed, ulong firstSample, Span<T> dst)
+void AddNormalInto(ReadOnlySpan<T> src, double mean, double stddev, RandomGenerator rng, Span<T> dst)
+void AddPoissonInto(ReadOnlySpan<T> src, double lambda, RandomGenerator rng, Span<T> dst)
+void SaltAndPepperInto(ReadOnlySpan<T> src, double probability, double pepper, double salt, RandomGenerator rng, Span<T> dst)
 ```
 
-Static Native methods with the [eight numeric types](../scalar-types.md), except dense which takes signed or unsigned 8/16-bit pixels. Rust functions in `equalization` are `prepare_equalization`, `equalize_dense_into`, `equalize_prepared_dense_into`, `equalize_keys_into` and `equalize_bins_into`. In `noise` use `add_normal_into`, `add_poisson_into` and `salt_and_pepper_into`. Same arguments in order, as slices, mutable slices, f64 and u64. Return Result<(), ImageError>. The [v1 C ABI](../bindings.md) uses cp_v1_prepare_equalization and cp_v1_{equalize_dense,equalize_prepared_dense,equalize_keys,equalize_bins,add_normal,add_poisson,salt_and_pepper}_T with Rust suffixes. Each span becomes a pointer and a UInt64 element count.
+Static Native methods with the [eight numeric types](../scalar-types.md), except dense which takes signed or unsigned 8/16-bit pixels. Rust functions in `equalization` are `prepare_equalization`, `equalize_dense_into`, `equalize_prepared_dense_into`, `equalize_keys_into` and `equalize_bins_into`. In `noise` use `add_normal_into`, `add_poisson_into` and `salt_and_pepper_into`. Same arguments in order, using slices, f64 parameters, an exclusive `&mut RandomGenerator` and a mutable destination slice. Return Result<(), ImageError>. The [v1 C ABI](../bindings.md) uses cp_v1_prepare_equalization and cp_v1_{equalize_dense,equalize_prepared_dense,equalize_keys,equalize_bins,add_normal,add_poisson,salt_and_pepper}_T with Rust suffixes. Each span becomes a pointer and a UInt64 element count.
 
-Use active, aligned, contiguous native-endian regions of 1–4D images, excluding halos. Equal source and destination sizes. Both dense replay calls accept empty pixel spans. Pass nonempty pixels for the other operations. Writable spans must be disjoint from all other active spans. Borrow synchronously, with O(1) private state, no retained pointers, additional images, heap allocation or worker threads. Validate lengths, alignment, products, overlaps and parameters before writes. Validate the full model up front except in prepared dense replay, which checks each visited bin. Count and final sample index overflow report status 4. Discard mutable state and output after unexpected execution failure.
+Use active, aligned, contiguous native-endian regions of 1–4D images, excluding halos. Equal source and destination sizes. Both dense replay calls and all noise calls accept empty pixel spans. Pass nonempty pixels for the other operations. Writable spans must be disjoint from all other active spans. Borrow synchronously, with O(1) private state, no retained pointers, additional images, heap allocation or worker threads. Validate lengths, alignment, products, overlaps and parameters before writes. Validate the full model up front except in prepared dense replay, which checks each visited bin. Count and final sample index overflow report status 4. Discard mutable state and output after unexpected execution failure.
 
 ## Ordered replay
 
@@ -36,9 +36,46 @@ Native.EqualizeBinsInto(ReadOnlySpan pixels, ReadOnlySpan edges, ReadOnlySpan co
                         ReadOnlySpan prefix, rank.AsSpan(), output.AsSpan())
 ```
 
-## Stateless noise
+## Caller-owned random generator
 
-Use one host-selected UInt64 seed per independent operation and run. For each sample use its absolute logical index firstSample+i, X fastest. For noncontiguous tiles call once per contiguous row at its global offset. A chunk number alone is insufficient. Verify firstSample+n−1 without wrapping. Adjacent spans can run on different workers in any order. Seeds reproduce results across splits on a given build. Platform math libraries may differ for logarithms, cosine and rejection decisions. No claim of historical Random.Shared parity or cross-platform bit identity of transcendental results.
+Use `noise::RandomGenerator::new()` (also `Default`) or
+`RandomGenerator::seeded(seed: u64)` in Rust. In .NET construct
+`new RandomGenerator()` or `new RandomGenerator(ulong seed)`. Automatic
+initialization chooses a simulation seed once per generator. No security
+or uniqueness guarantee. Construction may initialize runtime randomness.
+Applications borrow the generator and perform no heap allocation.
+
+```rust
+use chunkprocessing::noise::{add_poisson_into, RandomGenerator};
+let mut rng = RandomGenerator::new();
+add_poisson_into(&[1u16, 2], 3.0, &mut rng, &mut [0u16; 2])?;
+```
+
+All three distributions advance the same sequence by one position per
+active sample on success, including pixels left unchanged by a salt and
+pepper draw. Empty and identity operations consume nothing. Validate
+parameters, lengths and capacity before mutation. Errors never advance
+the generator. Discard output after a mid-call sampling failure. Allow
+all 2⁶⁴ positions exactly once, then reject further draws with overflow.
+Never wrap. No public mutable position or automatic reseeding per span.
+
+The same seed, ordered samples, parameters and distribution calls reproduce
+the same realization on a given build, including any consecutive subdivision
+of a call. Separate workers own separate generators. Different scheduling
+or traversal can change the realization while preserving its distribution.
+Use distinct seeds or automatic initialization for independent workers.
+Retain generated samples if overlapping windows must see identical values.
+Reject concurrent use of one managed generator. Rust requires an exclusive
+borrow. Math library differences can affect logarithms, cosine and Poisson
+acceptance across platforms.
+
+For explicitly indexed, out-of-order jobs use `RandomGenerator::seeded_at(seed,
+first_sample)` or the existing .NET overloads taking `ulong seed, ulong
+firstSample`. These follow the same sequence starting at the requested
+position. This preserves StackProcessing's deterministic worker scheduling
+option. The private synchronous C functions continue to take seed and
+position values. The managed generator commits its position only after
+a successful call. Neither a native handle nor a retained pointer is needed.
 
 Use [Philox4x32-10](https://www.thesalmons.org/john/random123/papers/random123sc11.pdf) for simulation. Key words are seed low then high, counter words are index low, index high, per-sample block number starting at zero, distribution (0 replacement, 1 normal, 2 Poisson). Combine consecutive output words high first. Use the high 52 bits with a half-unit offset divided by 2^52 for two open-interval uniforms. Retry draws stay local to each sample.
 
@@ -46,7 +83,7 @@ Use [Philox4x32-10](https://www.thesalmons.org/john/random123/papers/random123sc
 * Normal adds mean + stddev × Z with an explicit FMA, Z from cosine Box–Muller. Salt and pepper replaces when the first uniform is below min(probability,1). Select pepper if the second is below ½, otherwise salt. Host chooses levels.
 * Poisson adds an independent count with constant lambda. Use the product method below 10 and [Hörmann's PTRS](https://research.wu.ac.at/ws/portalfiles/portal/18953249/document.pdf) from 10 through 2^40. Reject larger rates to keep sub-unit proposal offsets well resolved in binary64. This replaces the old Gaussian approximation at 30. Evaluate the acceptance test in log space. No draw buffer or work proportional to large lambda.
 
-Check seeded exact partitions, independent replay, nonfinite values, invalid state and guards. Use deterministic seeds and 120,000 samples. Require mean error below six standard errors and sample variance within 4%. At lambda 30 check the third central moment against 30 with absolute tolerance 9 to distinguish the historical rounded Gaussian. Benchmark ordered spans, small and large lambda and allocation counts separately from CI.
+Check continuous streams, seeded replay across consecutive splits, indexed replay in reverse order, independent generators, exhaustion, nonfinite values, invalid state and guards. Use deterministic seeds and 120,000 samples. Require mean error below six standard errors and sample variance within 4%. At lambda 30 check the third central moment against 30 with absolute tolerance 9 to distinguish the historical rounded Gaussian. Benchmark ordered spans, small and large lambda and allocation counts separately from CI.
 
 ## Prepared dense replay (issue #3)
 

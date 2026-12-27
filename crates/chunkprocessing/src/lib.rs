@@ -14,17 +14,19 @@
 //! - Use [convolve_into] for a 3D window, [convolve_plane_into] for a
 //!   borrowed [PlaneWindow] or [convolve_axis_plane_into] for one axis.
 //!   See [ConvolutionSample] for weights and accumulator precision.
-//! - Choose [GaussianMode] explicitly for separable smoothing. Query
+//! - Choose [GaussianMode] explicitly for [gaussian_into]. Query
 //!   [Gaussian::workspace_len] or [filters::median_scratch_len_for] before
 //!   renting scratch. Both return element counts.
 //! - [array_filters] and [sampling] provide dense array operations.
-//! - For a [SymmetricTensor3], choose [tensor::symmetric_eigenvalues3_into],
+//! - Use [structure_tensor_into] for one structure tensor field or reuse
+//!   [StructureTensor] and its scratch across calls.
+//! - For a [SymmetricMatrix3], choose [tensor::symmetric_eigenvalues3_into],
 //!   [tensor::symmetric_eigenvector3_into] or [tensor::symmetric_eigensystem3_into]
 //!   according to the outputs you need.
 //! - For ordered replay, call [equalization::prepare_equalization] once and
 //!   reuse the prefix with [equalization::equalize_prepared_dense_into].
-//! - Enable the `fft` feature for reusable `fft::Plan` transforms over a
-//!   whole volume or separate XY and Z passes over borrowed storage.
+//! - Enable the `fft` feature for `fft::forward_real_into` and other dense
+//!   transforms. Use `fft::Plan` for repeated calls or separate axis passes.
 //! - [objects], [spectra] and [tensor] include algorithms with larger working
 //!   sets. Review the individual operation before splitting the input.
 //!
@@ -99,7 +101,7 @@ mod wide;
 pub use wide::Integer64;
 pub mod spectra;
 pub mod tensor;
-pub use tensor::SymmetricTensor3;
+pub use tensor::{structure_tensor_into, StructureTensor, SymmetricMatrix3};
 mod threshold;
 mod view;
 mod window;
@@ -110,13 +112,12 @@ pub use axis::{
 };
 pub use binary::{BinaryView, BinaryViewMut};
 pub use binary_morphology::{
-    binary_branches, binary_lines, binary_plan, binary_plan_xy, packed_zonohedral_into,
-    BinaryContrast, BinaryFilter, BinaryLine, BinaryOp, MorphologyError,
+    Ball, BallPass, BinaryContrast, BinaryFilter, BinaryOp, MorphologyError,
 };
 pub use convolution::{
     convolve_into, convolve_plane_into, correlate_wide_into, ConvolutionError, ConvolutionSample,
 };
-pub use gaussian::{Gaussian, GaussianMode, GaussianPass};
+pub use gaussian::{gaussian_into, Gaussian, GaussianMode, GaussianPass};
 pub use region::{Boundary, Halo, ImageError, Region, Shape};
 pub use threshold::{threshold_into, Comparison, LengthMismatch};
 pub use view::{View, ViewMut};

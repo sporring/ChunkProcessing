@@ -34,7 +34,7 @@ fn array_operation(op: u8) -> Result<local::Operation, i32> {
 
 macro_rules! neighborhood {
     ($name:ident,$t:ty,$rectangle:expr) => {
-        neighborhood!($name, $t, $rectangle, $t, apply_into);
+        neighborhood!($name, $t, $rectangle, $t, apply);
     };
     ($name:ident,$t:ty,$rectangle:expr,$u:ty,$apply:ident) => {
         /// # Safety
@@ -60,7 +60,7 @@ macro_rules! neighborhood {
             status(|| {
                 let operation = array_operation(op)?;
                 let fill = <$t as local::GreySample>::constant(cval).ok_or(INVALID)?;
-                let dims = [size(d)?, size(h)?, size(w)?];
+                let dims = [d, h, w];
                 let mode = array_mode(mode)?;
                 let count = size(count)?;
                 if !count.is_multiple_of(3) {
@@ -82,7 +82,6 @@ macro_rules! neighborhood {
                         return Err(INVALID);
                     }
                     let filter = local::Rectangle {
-                        operation,
                         mode,
                         cval: fill,
                         size: offsets[0].map(|v| v as usize),
@@ -107,17 +106,18 @@ macro_rules! neighborhood {
                             (dst, m),
                             (work, s),
                             |a, b, tmp| {
+                                let a = View::new(a, dims)?;
+                                let b = ViewMut::new(b, dims)?;
                                 if ordered {
-                                    filter.apply_ordered_into(dims, a, b, tmp, passes)
+                                    filter.apply_ordered(a, operation, passes, tmp, b)
                                 } else {
-                                    filter.$apply(dims, a, b, tmp)
+                                    filter.$apply(a, operation, tmp, b)
                                 }
                             },
                         )
                     };
                 }
                 let filter = local::Neighborhood {
-                    operation,
                     offsets,
                     mode,
                     cval: fill,
@@ -130,7 +130,9 @@ macro_rules! neighborhood {
                         [d, h, w],
                         (dst, m),
                         (work, s),
-                        |a, b, tmp| filter.$apply(dims, a, b, tmp),
+                        |a, b, tmp| filter.$apply(
+                            View::new(a, dims)?, operation, tmp, ViewMut::new(b, dims)?
+                        ),
                     )
                 }
             })
@@ -254,7 +256,7 @@ macro_rules! analysis {
                     .copied()
                     .ok_or(INVALID)?;
                 let len = elements([d, h, w])?;
-                let dims = [size(d)?, size(h)?, size(w)?];
+                let dims = [d, h, w];
                 if size(count)? != expected || size(m)? != len || n != m {
                     return Err(INVALID);
                 }
@@ -283,7 +285,11 @@ macro_rules! analysis {
                 }
                 let source = unsafe { slice::from_raw_parts(src, len) };
                 let tmp = unsafe { slice::from_raw_parts_mut(work, size(s)?) };
-                plan.apply_into(dims, source, &mut out[..expected], tmp)
+                plan.apply(
+                    View::new(source, dims).map_err(|_| INVALID)?,
+                    tmp,
+                    &mut out[..expected]
+                )
                     .map_err(|_| INVALID)
             })
         }
@@ -564,10 +570,10 @@ macro_rules! derivative {
 
 macro_rules! structured {
     ($name:ident,$t:ty) => {
-        structured!($name, $t, f64, $t, structured_into);
+        structured!($name, $t, f64, $t, structured);
     };
     (wide $name:ident, $t:ty) => {
-        structured!($name, $t, i64, i64, structured_wide_into);
+        structured!($name, $t, i64, i64, structured_wide);
     };
     ($name:ident,$t:ty,$height:ty,$cache:ty,$apply:ident) => {
         /// # Safety
@@ -592,7 +598,7 @@ macro_rules! structured {
             s: u64,
         ) -> i32 {
             status(|| {
-                let dims = [size(d)?, size(h)?, size(w)?];
+                let dims = [d, h, w];
                 let operation = array_operation(op)?;
                 let mode = array_mode(mode)?;
                 let cval = <$t as local::GreySample>::constant(cval).ok_or(INVALID)?;
@@ -611,7 +617,6 @@ macro_rules! structured {
                     let offsets = read(offsets.cast::<[i32; 3]>(), len, &target)?;
                     let heights = read(heights, len, &target)?;
                     let filter = local::Neighborhood {
-                        operation,
                         offsets,
                         mode,
                         cval,
@@ -622,7 +627,9 @@ macro_rules! structured {
                         [d, h, w],
                         (dst, m),
                         (work, s),
-                        |a, b, tmp| filter.$apply(dims, a, b, tmp, heights),
+                        |a, b, tmp| filter.$apply(
+                            View::new(a, dims)?, operation, heights, tmp, ViewMut::new(b, dims)?
+                        ),
                     )
                 }
             })

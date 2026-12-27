@@ -1,9 +1,24 @@
 use super::*;
 
-/// A full rectangular footprint. The anchors include the requested origin.
+/// A full rectangular footprint. The views supply the image dimensions.
+/// The anchor is the position of the current pixel inside the footprint.
+/// Dilation reverses the offsets, while maximum uses them directly.
+///
+/// ```
+/// use chunkprocessing::{array_filters::{Mode, Operation, Rectangle}, View, ViewMut};
+/// # fn main() -> Result<(), chunkprocessing::ImageError> {
+/// let rect = Rectangle {
+///     size: [1, 1, 2], anchor: [0; 3], mode: Mode::Nearest, cval: 0u16,
+/// };
+/// let src = View::new(&[2, 7, 1, 5], [1, 1, 4])?;
+/// let mut out = [0; 4];
+/// let mut work = vec![0; rect.workspace_len(Operation::Dilation, src.shape())?];
+/// rect.dilate(src, &mut work, ViewMut::new(&mut out, [1, 1, 4])?)?;
+/// assert_eq!(out, [2, 7, 7, 5]);
+/// # Ok(())
+/// # }
+/// ```
 pub struct Rectangle<T> {
-    /// Computation to apply to the selected samples.
-    pub operation: Operation,
     /// Positive widths of the rectangle in ZYX order.
     pub size: [usize; 3],
     /// Zero-based position of the center vote along each axis.
@@ -15,11 +30,13 @@ pub struct Rectangle<T> {
 }
 
 impl<T: GreySample> Rectangle<T> {
+    flat_methods!();
+
     /// Return the number of typed scratch elements for this ZYX shape.
-    pub fn workspace(&self, shape: [usize; 3]) -> Result<usize> {
-        elements(shape)?;
-        if self.operation == Median
-            || (!T::TOPHAT && matches!(self.operation, WhiteTophat | BlackTophat))
+    pub fn workspace_len(&self, op: Operation, shape: Shape<3>) -> Result<usize> {
+        let shape = dimensions(shape)?;
+        if op == Median
+            || (!T::TOPHAT && matches!(op, WhiteTophat | BlackTophat))
             || (0..3).any(|i| self.anchor[i] >= self.size[i] || self.size[i] > i32::MAX as usize)
         {
             return Err(ImageError::Kernel);
@@ -33,18 +50,20 @@ impl<T: GreySample> Rectangle<T> {
     }
 
     /// Apply the prepared neighborhood into a separate dense destination with caller scratch.
-    pub fn apply_into(
+    pub fn apply(
         &self,
-        shape: [usize; 3],
-        src: &[T],
-        dst: &mut [T],
+        src: View<T, 3>,
+        op: Operation,
         work: &mut [T],
+        mut dst: ViewMut<T, 3>,
     ) -> Result<()> {
         let passes = [2, 1, 0].map(|a| (a, self.mode));
-        self.run(shape, src, dst, work, passes)?;
-        if matches!(self.operation, WhiteTophat | BlackTophat) {
+        let shape = src.shape();
+        let (src, dst) = dense_pair(src, &mut dst)?;
+        self.run(op, shape, src, dst, work, passes)?;
+        if matches!(op, WhiteTophat | BlackTophat) {
             for (v, &s) in dst.iter_mut().zip(src) {
-                *v = if self.operation == WhiteTophat {
+                *v = if op == WhiteTophat {
                     s.difference(*v)
                 } else {
                     v.difference(s)
@@ -55,52 +74,52 @@ impl<T: GreySample> Rectangle<T> {
     }
 
     /// Select rectangular extrema in the source type and convert at the final store.
-    pub fn rank_into<U: RankStorage<T>>(
+    pub fn rank<U: RankStorage<T>>(
         &self,
-        shape: [usize; 3],
-        src: &[T],
-        dst: &mut [U],
+        src: View<T, 3>,
+        op: Operation,
         work: &mut [T],
+        dst: ViewMut<U, 3>,
     ) -> Result<()> {
-        self.apply_ordered_into(shape, src, dst, work, [2, 1, 0].map(|a| (a, self.mode)))
+        self.apply_ordered(src, op, [2, 1, 0].map(|a| (a, self.mode)), work, dst)
     }
 
     /// Apply rectangular extrema in the given axis permutation, with an independent border rule per pass.
-    pub fn apply_ordered_into<U: RankStorage<T>>(
+    pub fn apply_ordered<U: RankStorage<T>>(
         &self,
-        shape: [usize; 3],
-        src: &[T],
-        dst: &mut [U],
-        work: &mut [T],
+        src: View<T, 3>,
+        op: Operation,
         passes: [(usize, Mode); 3],
+        work: &mut [T],
+        mut dst: ViewMut<U, 3>,
     ) -> Result<()> {
         let mut axes = passes.map(|p| p.0);
         axes.sort_unstable();
-        if axes != [0, 1, 2] || !matches!(self.operation, Minimum | Maximum) {
+        if axes != [0, 1, 2] || !matches!(op, Minimum | Maximum) {
             return Err(ImageError::Kernel);
         }
-        self.run(shape, src, dst, work, passes)
+        let shape = src.shape();
+        let (src, dst) = dense_pair(src, &mut dst)?;
+        self.run(op, shape, src, dst, work, passes)
     }
 
     fn run<U: RankStorage<T>>(
         &self,
-        shape: [usize; 3],
+        op: Operation,
+        shape: Shape<3>,
         src: &[T],
         dst: &mut [U],
         work: &mut [T],
         passes: [(usize, Mode); 3],
     ) -> Result<()> {
-        let n = elements(shape)?;
-        if src.len() != n || dst.len() != n {
-            return Err(ImageError::Buffer);
-        }
         let work = work
-            .get_mut(..self.workspace(shape)?)
+            .get_mut(..self.workspace_len(op, shape)?)
             .ok_or(ImageError::Workspace)?;
-        let stages: &[Operation] = match self.operation {
+        let shape = dimensions(shape)?;
+        let stages: &[Operation] = match op {
             Opening | WhiteTophat => &[Minimum, Dilation],
             Closing | BlackTophat => &[Dilation, Minimum],
-            _ => std::slice::from_ref(&self.operation),
+            _ => std::slice::from_ref(&op),
         };
         let mut first = true;
         for &op in stages {
@@ -133,7 +152,7 @@ impl<T: GreySample> Rectangle<T> {
                 }
                 let stride = shape[axis + 1..].iter().product::<usize>();
                 let (line, tail) = work.split_at_mut(len + left + right);
-                for base in (0..n).step_by(stride * len) {
+                for base in (0..src.len()).step_by(stride * len) {
                     for i in base..base + stride {
                         // Only the first pass reads the source. Following
                         // passes consume the destination a line at a time.

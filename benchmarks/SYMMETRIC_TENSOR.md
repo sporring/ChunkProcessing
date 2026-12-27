@@ -1,7 +1,7 @@
-# Named symmetric tensor components
+# Named symmetric matrix entries
 
 The [driver](symmetric_tensor.rs) compares the array API at `a916f28`
-with [named tensor components](../docs/API.md#named-symmetric-tensors-in-rust).
+with [named matrix entries](../docs/API.md#named-symmetric-matrices-in-rust).
 Both routes run in the same process, on the same six independently
 allocated Float32 input planes and the same caller-owned destinations.
 Each batch starts with NaN destinations. After timing, every output must

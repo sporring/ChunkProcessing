@@ -1,5 +1,5 @@
 //! Packed RGB and independently owned components, in spatial sample order.
-use crate::{region::Result, ImageError, SymmetricTensor3};
+use crate::{region::Result, ImageError, SymmetricMatrix3};
 
 fn sizes(n: usize, lens: [usize; 3]) -> Result<()> {
     if lens == [n; 3] {
@@ -180,9 +180,9 @@ pub fn angle_into(v: [&[f32]; 3], r: [f32; 3], out: &mut [f32]) -> Result<()> {
 #[inline]
 pub fn outer_product3_into(
     [gx, gy, gz]: [&[f32]; 3],
-    dst: SymmetricTensor3<&mut [f32]>,
+    dst: SymmetricMatrix3<&mut [f32]>,
 ) -> Result<()> {
-    let SymmetricTensor3 {
+    let SymmetricMatrix3 {
         xx,
         xy,
         xz,

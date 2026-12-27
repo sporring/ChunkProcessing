@@ -12,7 +12,7 @@
 
 [Packed morphology](packed/README.md) measures full line chains with byte endpoints, UInt16 thresholding, and packed endpoints. Separate streaming processes measure peak RSS.
 
-[Named tensor components](SYMMETRIC_TENSOR.md) compares six borrowed component slices with the ordered array interface.
+[Named matrix components](SYMMETRIC_TENSOR.md) compares six borrowed component slices with the ordered array interface.
 
 [Plane windows](PLANE_WINDOW.md) compares exact and reused input intervals for morphology, convolution, Laplacian and median.
 
@@ -48,7 +48,7 @@ with fresh and reused storage. [Scale detectors](keypoints/README.md#scale-detec
 covers the Hessian, LoG and stateless DoG plane calls.
 
 [Harris and Förstner](keypoints/README.md) compares a rolling .NET
-composition with separate and fused gradients and Rust TensorPlan.
+composition with separate and fused gradients and Rust `StructureTensor`.
 The correctness-only mode uses direct Float64 Gaussian sums.
 
 See the [in-memory comparison](RESULTS.md), [convolution and raw I/O study](CONVOLUTION.md) and [raw CSV files](results/). These opt-in benchmarks live in a separate Cargo workspace. Routine library tests do not compile them, time code or start clients. The CPU benchmark depends only on the local crate. No application or binding code changes are required.

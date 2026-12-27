@@ -120,6 +120,15 @@ public static unsafe partial class Native
                 psrc, (ulong)src.Length, mean, stddev, seed, firstSample, pdst, (ulong)dst.Length));
     }
 
+    /// <summary>Use a caller-owned generator. Successful active calls advance it by the span length.</summary>
+    public static void AddNormalInto(
+        ReadOnlySpan<byte> src, double mean, double stddev, RandomGenerator rng, Span<byte> dst)
+    {
+        using var draw = new RandomGenerator.Draw(rng, src.Length, stddev > 0);
+        AddNormalInto(src, mean, stddev, draw.Seed, draw.First, dst);
+        draw.Commit();
+    }
+
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     private static extern int cp_v1_add_poisson_u8(
         byte* src, ulong srcLength, double lambda, ulong seed, ulong firstSample, byte* dst,
@@ -133,6 +142,15 @@ public static unsafe partial class Native
         fixed (byte* pdst = dst)
             Check(cp_v1_add_poisson_u8(
                 psrc, (ulong)src.Length, lambda, seed, firstSample, pdst, (ulong)dst.Length));
+    }
+
+    /// <summary>Use a caller-owned generator. Successful active calls advance it by the span length.</summary>
+    public static void AddPoissonInto(
+        ReadOnlySpan<byte> src, double lambda, RandomGenerator rng, Span<byte> dst)
+    {
+        using var draw = new RandomGenerator.Draw(rng, src.Length, lambda > 0);
+        AddPoissonInto(src, lambda, draw.Seed, draw.First, dst);
+        draw.Commit();
     }
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
@@ -150,6 +168,16 @@ public static unsafe partial class Native
             Check(cp_v1_salt_and_pepper_u8(
                 psrc, (ulong)src.Length, probability, pepper, salt, seed, firstSample, pdst,
                 (ulong)dst.Length));
+    }
+
+    /// <summary>Use a caller-owned generator. Successful active calls advance it by the span length.</summary>
+    public static void SaltAndPepperInto(
+        ReadOnlySpan<byte> src, double probability, double pepper, double salt, RandomGenerator rng,
+        Span<byte> dst)
+    {
+        using var draw = new RandomGenerator.Draw(rng, src.Length, probability > 0);
+        SaltAndPepperInto(src, probability, pepper, salt, draw.Seed, draw.First, dst);
+        draw.Commit();
     }
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
@@ -250,6 +278,15 @@ public static unsafe partial class Native
                 psrc, (ulong)src.Length, mean, stddev, seed, firstSample, pdst, (ulong)dst.Length));
     }
 
+    /// <summary>Use a caller-owned generator. Successful active calls advance it by the span length.</summary>
+    public static void AddNormalInto(
+        ReadOnlySpan<sbyte> src, double mean, double stddev, RandomGenerator rng, Span<sbyte> dst)
+    {
+        using var draw = new RandomGenerator.Draw(rng, src.Length, stddev > 0);
+        AddNormalInto(src, mean, stddev, draw.Seed, draw.First, dst);
+        draw.Commit();
+    }
+
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     private static extern int cp_v1_add_poisson_i8(
         sbyte* src, ulong srcLength, double lambda, ulong seed, ulong firstSample, sbyte* dst,
@@ -263,6 +300,15 @@ public static unsafe partial class Native
         fixed (sbyte* pdst = dst)
             Check(cp_v1_add_poisson_i8(
                 psrc, (ulong)src.Length, lambda, seed, firstSample, pdst, (ulong)dst.Length));
+    }
+
+    /// <summary>Use a caller-owned generator. Successful active calls advance it by the span length.</summary>
+    public static void AddPoissonInto(
+        ReadOnlySpan<sbyte> src, double lambda, RandomGenerator rng, Span<sbyte> dst)
+    {
+        using var draw = new RandomGenerator.Draw(rng, src.Length, lambda > 0);
+        AddPoissonInto(src, lambda, draw.Seed, draw.First, dst);
+        draw.Commit();
     }
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
@@ -280,6 +326,16 @@ public static unsafe partial class Native
             Check(cp_v1_salt_and_pepper_i8(
                 psrc, (ulong)src.Length, probability, pepper, salt, seed, firstSample, pdst,
                 (ulong)dst.Length));
+    }
+
+    /// <summary>Use a caller-owned generator. Successful active calls advance it by the span length.</summary>
+    public static void SaltAndPepperInto(
+        ReadOnlySpan<sbyte> src, double probability, double pepper, double salt, RandomGenerator rng,
+        Span<sbyte> dst)
+    {
+        using var draw = new RandomGenerator.Draw(rng, src.Length, probability > 0);
+        SaltAndPepperInto(src, probability, pepper, salt, draw.Seed, draw.First, dst);
+        draw.Commit();
     }
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
@@ -380,6 +436,15 @@ public static unsafe partial class Native
                 psrc, (ulong)src.Length, mean, stddev, seed, firstSample, pdst, (ulong)dst.Length));
     }
 
+    /// <summary>Use a caller-owned generator. Successful active calls advance it by the span length.</summary>
+    public static void AddNormalInto(
+        ReadOnlySpan<ushort> src, double mean, double stddev, RandomGenerator rng, Span<ushort> dst)
+    {
+        using var draw = new RandomGenerator.Draw(rng, src.Length, stddev > 0);
+        AddNormalInto(src, mean, stddev, draw.Seed, draw.First, dst);
+        draw.Commit();
+    }
+
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     private static extern int cp_v1_add_poisson_u16(
         ushort* src, ulong srcLength, double lambda, ulong seed, ulong firstSample, ushort* dst,
@@ -393,6 +458,15 @@ public static unsafe partial class Native
         fixed (ushort* pdst = dst)
             Check(cp_v1_add_poisson_u16(
                 psrc, (ulong)src.Length, lambda, seed, firstSample, pdst, (ulong)dst.Length));
+    }
+
+    /// <summary>Use a caller-owned generator. Successful active calls advance it by the span length.</summary>
+    public static void AddPoissonInto(
+        ReadOnlySpan<ushort> src, double lambda, RandomGenerator rng, Span<ushort> dst)
+    {
+        using var draw = new RandomGenerator.Draw(rng, src.Length, lambda > 0);
+        AddPoissonInto(src, lambda, draw.Seed, draw.First, dst);
+        draw.Commit();
     }
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
@@ -410,6 +484,16 @@ public static unsafe partial class Native
             Check(cp_v1_salt_and_pepper_u16(
                 psrc, (ulong)src.Length, probability, pepper, salt, seed, firstSample, pdst,
                 (ulong)dst.Length));
+    }
+
+    /// <summary>Use a caller-owned generator. Successful active calls advance it by the span length.</summary>
+    public static void SaltAndPepperInto(
+        ReadOnlySpan<ushort> src, double probability, double pepper, double salt,
+        RandomGenerator rng, Span<ushort> dst)
+    {
+        using var draw = new RandomGenerator.Draw(rng, src.Length, probability > 0);
+        SaltAndPepperInto(src, probability, pepper, salt, draw.Seed, draw.First, dst);
+        draw.Commit();
     }
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
@@ -510,6 +594,15 @@ public static unsafe partial class Native
                 psrc, (ulong)src.Length, mean, stddev, seed, firstSample, pdst, (ulong)dst.Length));
     }
 
+    /// <summary>Use a caller-owned generator. Successful active calls advance it by the span length.</summary>
+    public static void AddNormalInto(
+        ReadOnlySpan<short> src, double mean, double stddev, RandomGenerator rng, Span<short> dst)
+    {
+        using var draw = new RandomGenerator.Draw(rng, src.Length, stddev > 0);
+        AddNormalInto(src, mean, stddev, draw.Seed, draw.First, dst);
+        draw.Commit();
+    }
+
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     private static extern int cp_v1_add_poisson_i16(
         short* src, ulong srcLength, double lambda, ulong seed, ulong firstSample, short* dst,
@@ -523,6 +616,15 @@ public static unsafe partial class Native
         fixed (short* pdst = dst)
             Check(cp_v1_add_poisson_i16(
                 psrc, (ulong)src.Length, lambda, seed, firstSample, pdst, (ulong)dst.Length));
+    }
+
+    /// <summary>Use a caller-owned generator. Successful active calls advance it by the span length.</summary>
+    public static void AddPoissonInto(
+        ReadOnlySpan<short> src, double lambda, RandomGenerator rng, Span<short> dst)
+    {
+        using var draw = new RandomGenerator.Draw(rng, src.Length, lambda > 0);
+        AddPoissonInto(src, lambda, draw.Seed, draw.First, dst);
+        draw.Commit();
     }
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
@@ -540,6 +642,16 @@ public static unsafe partial class Native
             Check(cp_v1_salt_and_pepper_i16(
                 psrc, (ulong)src.Length, probability, pepper, salt, seed, firstSample, pdst,
                 (ulong)dst.Length));
+    }
+
+    /// <summary>Use a caller-owned generator. Successful active calls advance it by the span length.</summary>
+    public static void SaltAndPepperInto(
+        ReadOnlySpan<short> src, double probability, double pepper, double salt, RandomGenerator rng,
+        Span<short> dst)
+    {
+        using var draw = new RandomGenerator.Draw(rng, src.Length, probability > 0);
+        SaltAndPepperInto(src, probability, pepper, salt, draw.Seed, draw.First, dst);
+        draw.Commit();
     }
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
@@ -601,6 +713,15 @@ public static unsafe partial class Native
                 psrc, (ulong)src.Length, mean, stddev, seed, firstSample, pdst, (ulong)dst.Length));
     }
 
+    /// <summary>Use a caller-owned generator. Successful active calls advance it by the span length.</summary>
+    public static void AddNormalInto(
+        ReadOnlySpan<uint> src, double mean, double stddev, RandomGenerator rng, Span<uint> dst)
+    {
+        using var draw = new RandomGenerator.Draw(rng, src.Length, stddev > 0);
+        AddNormalInto(src, mean, stddev, draw.Seed, draw.First, dst);
+        draw.Commit();
+    }
+
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     private static extern int cp_v1_add_poisson_u32(
         uint* src, ulong srcLength, double lambda, ulong seed, ulong firstSample, uint* dst,
@@ -614,6 +735,15 @@ public static unsafe partial class Native
         fixed (uint* pdst = dst)
             Check(cp_v1_add_poisson_u32(
                 psrc, (ulong)src.Length, lambda, seed, firstSample, pdst, (ulong)dst.Length));
+    }
+
+    /// <summary>Use a caller-owned generator. Successful active calls advance it by the span length.</summary>
+    public static void AddPoissonInto(
+        ReadOnlySpan<uint> src, double lambda, RandomGenerator rng, Span<uint> dst)
+    {
+        using var draw = new RandomGenerator.Draw(rng, src.Length, lambda > 0);
+        AddPoissonInto(src, lambda, draw.Seed, draw.First, dst);
+        draw.Commit();
     }
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
@@ -631,6 +761,16 @@ public static unsafe partial class Native
             Check(cp_v1_salt_and_pepper_u32(
                 psrc, (ulong)src.Length, probability, pepper, salt, seed, firstSample, pdst,
                 (ulong)dst.Length));
+    }
+
+    /// <summary>Use a caller-owned generator. Successful active calls advance it by the span length.</summary>
+    public static void SaltAndPepperInto(
+        ReadOnlySpan<uint> src, double probability, double pepper, double salt, RandomGenerator rng,
+        Span<uint> dst)
+    {
+        using var draw = new RandomGenerator.Draw(rng, src.Length, probability > 0);
+        SaltAndPepperInto(src, probability, pepper, salt, draw.Seed, draw.First, dst);
+        draw.Commit();
     }
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
@@ -692,6 +832,15 @@ public static unsafe partial class Native
                 psrc, (ulong)src.Length, mean, stddev, seed, firstSample, pdst, (ulong)dst.Length));
     }
 
+    /// <summary>Use a caller-owned generator. Successful active calls advance it by the span length.</summary>
+    public static void AddNormalInto(
+        ReadOnlySpan<int> src, double mean, double stddev, RandomGenerator rng, Span<int> dst)
+    {
+        using var draw = new RandomGenerator.Draw(rng, src.Length, stddev > 0);
+        AddNormalInto(src, mean, stddev, draw.Seed, draw.First, dst);
+        draw.Commit();
+    }
+
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     private static extern int cp_v1_add_poisson_i32(
         int* src, ulong srcLength, double lambda, ulong seed, ulong firstSample, int* dst,
@@ -705,6 +854,15 @@ public static unsafe partial class Native
         fixed (int* pdst = dst)
             Check(cp_v1_add_poisson_i32(
                 psrc, (ulong)src.Length, lambda, seed, firstSample, pdst, (ulong)dst.Length));
+    }
+
+    /// <summary>Use a caller-owned generator. Successful active calls advance it by the span length.</summary>
+    public static void AddPoissonInto(
+        ReadOnlySpan<int> src, double lambda, RandomGenerator rng, Span<int> dst)
+    {
+        using var draw = new RandomGenerator.Draw(rng, src.Length, lambda > 0);
+        AddPoissonInto(src, lambda, draw.Seed, draw.First, dst);
+        draw.Commit();
     }
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
@@ -722,6 +880,16 @@ public static unsafe partial class Native
             Check(cp_v1_salt_and_pepper_i32(
                 psrc, (ulong)src.Length, probability, pepper, salt, seed, firstSample, pdst,
                 (ulong)dst.Length));
+    }
+
+    /// <summary>Use a caller-owned generator. Successful active calls advance it by the span length.</summary>
+    public static void SaltAndPepperInto(
+        ReadOnlySpan<int> src, double probability, double pepper, double salt, RandomGenerator rng,
+        Span<int> dst)
+    {
+        using var draw = new RandomGenerator.Draw(rng, src.Length, probability > 0);
+        SaltAndPepperInto(src, probability, pepper, salt, draw.Seed, draw.First, dst);
+        draw.Commit();
     }
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
@@ -784,6 +952,15 @@ public static unsafe partial class Native
                 psrc, (ulong)src.Length, mean, stddev, seed, firstSample, pdst, (ulong)dst.Length));
     }
 
+    /// <summary>Use a caller-owned generator. Successful active calls advance it by the span length.</summary>
+    public static void AddNormalInto(
+        ReadOnlySpan<float> src, double mean, double stddev, RandomGenerator rng, Span<float> dst)
+    {
+        using var draw = new RandomGenerator.Draw(rng, src.Length, stddev > 0);
+        AddNormalInto(src, mean, stddev, draw.Seed, draw.First, dst);
+        draw.Commit();
+    }
+
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     private static extern int cp_v1_add_poisson_f32(
         float* src, ulong srcLength, double lambda, ulong seed, ulong firstSample, float* dst,
@@ -797,6 +974,15 @@ public static unsafe partial class Native
         fixed (float* pdst = dst)
             Check(cp_v1_add_poisson_f32(
                 psrc, (ulong)src.Length, lambda, seed, firstSample, pdst, (ulong)dst.Length));
+    }
+
+    /// <summary>Use a caller-owned generator. Successful active calls advance it by the span length.</summary>
+    public static void AddPoissonInto(
+        ReadOnlySpan<float> src, double lambda, RandomGenerator rng, Span<float> dst)
+    {
+        using var draw = new RandomGenerator.Draw(rng, src.Length, lambda > 0);
+        AddPoissonInto(src, lambda, draw.Seed, draw.First, dst);
+        draw.Commit();
     }
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
@@ -814,6 +1000,16 @@ public static unsafe partial class Native
             Check(cp_v1_salt_and_pepper_f32(
                 psrc, (ulong)src.Length, probability, pepper, salt, seed, firstSample, pdst,
                 (ulong)dst.Length));
+    }
+
+    /// <summary>Use a caller-owned generator. Successful active calls advance it by the span length.</summary>
+    public static void SaltAndPepperInto(
+        ReadOnlySpan<float> src, double probability, double pepper, double salt, RandomGenerator rng,
+        Span<float> dst)
+    {
+        using var draw = new RandomGenerator.Draw(rng, src.Length, probability > 0);
+        SaltAndPepperInto(src, probability, pepper, salt, draw.Seed, draw.First, dst);
+        draw.Commit();
     }
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
@@ -876,6 +1072,15 @@ public static unsafe partial class Native
                 psrc, (ulong)src.Length, mean, stddev, seed, firstSample, pdst, (ulong)dst.Length));
     }
 
+    /// <summary>Use a caller-owned generator. Successful active calls advance it by the span length.</summary>
+    public static void AddNormalInto(
+        ReadOnlySpan<double> src, double mean, double stddev, RandomGenerator rng, Span<double> dst)
+    {
+        using var draw = new RandomGenerator.Draw(rng, src.Length, stddev > 0);
+        AddNormalInto(src, mean, stddev, draw.Seed, draw.First, dst);
+        draw.Commit();
+    }
+
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     private static extern int cp_v1_add_poisson_f64(
         double* src, ulong srcLength, double lambda, ulong seed, ulong firstSample, double* dst,
@@ -889,6 +1094,15 @@ public static unsafe partial class Native
         fixed (double* pdst = dst)
             Check(cp_v1_add_poisson_f64(
                 psrc, (ulong)src.Length, lambda, seed, firstSample, pdst, (ulong)dst.Length));
+    }
+
+    /// <summary>Use a caller-owned generator. Successful active calls advance it by the span length.</summary>
+    public static void AddPoissonInto(
+        ReadOnlySpan<double> src, double lambda, RandomGenerator rng, Span<double> dst)
+    {
+        using var draw = new RandomGenerator.Draw(rng, src.Length, lambda > 0);
+        AddPoissonInto(src, lambda, draw.Seed, draw.First, dst);
+        draw.Commit();
     }
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
@@ -906,6 +1120,16 @@ public static unsafe partial class Native
             Check(cp_v1_salt_and_pepper_f64(
                 psrc, (ulong)src.Length, probability, pepper, salt, seed, firstSample, pdst,
                 (ulong)dst.Length));
+    }
+
+    /// <summary>Use a caller-owned generator. Successful active calls advance it by the span length.</summary>
+    public static void SaltAndPepperInto(
+        ReadOnlySpan<double> src, double probability, double pepper, double salt,
+        RandomGenerator rng, Span<double> dst)
+    {
+        using var draw = new RandomGenerator.Draw(rng, src.Length, probability > 0);
+        SaltAndPepperInto(src, probability, pepper, salt, draw.Seed, draw.First, dst);
+        draw.Commit();
     }
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]

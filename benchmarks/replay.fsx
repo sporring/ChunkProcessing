@@ -74,15 +74,17 @@ let run n =
                                         ReadOnlySpan masses,ReadOnlySpan p,r.AsSpan(),Chunk.span dst))
         // Compare whole and split outputs. Both timed paths use the same Rust build.
         for mode,lambda in ["normal",0.;"salt",0.;"poisson2",2.;"poisson30",30.;"poisson1e4",1e4] do
-            let generate block (dst:Chunk.Chunk<uint16>) =
-                for i in 0..block..n-1 do
-                    let count = min block (n-i)
-                    let src = Span<uint16>.op_Implicit((Chunk.span x).Slice(i,count))
-                    let y = (Chunk.span dst).Slice(i,count)
-                    match mode with
-                    | "normal" -> Native.AddNormalInto(src,0.,10.,27UL,uint64 i,y)
-                    | "salt" -> Native.SaltAndPepperInto(src,0.2,0.,65535.,27UL,uint64 i,y)
-                    | _ -> Native.AddPoissonInto(src,lambda,27UL,uint64 i,y)
+            let generate block =
+                let rng = RandomGenerator(27UL)
+                fun (dst:Chunk.Chunk<uint16>) ->
+                    for i in 0..block..n-1 do
+                        let count = min block (n-i)
+                        let src = Span<uint16>.op_Implicit((Chunk.span x).Slice(i,count))
+                        let y = (Chunk.span dst).Slice(i,count)
+                        match mode with
+                        | "normal" -> Native.AddNormalInto(src,0.,10.,rng,y)
+                        | "salt" -> Native.SaltAndPepperInto(src,0.2,0.,65535.,rng,y)
+                        | _ -> Native.AddPoissonInto(src,lambda,rng,y)
             measure mode n [|"whole",rented (generate n); "split",rented (generate 251)|]
         if original<>raw() then failwith "Source changed"
     finally Chunk.decRef x

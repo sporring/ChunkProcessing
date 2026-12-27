@@ -28,6 +28,33 @@ pinning and runtime overhead. FFT planning is explicitly unknown. Use
 a separate reservation or measure it before admitting the job. Storage
 adapters and older packages need their own estimates.
 
+## Noise generators
+
+The existing indexed calls in `src/Chunk/NativeKernels.fs` keep their
+signatures and deterministic position mapping. The new overloads simplify
+ordinary stochastic operations. In each enumeration, create one
+`ChunkProcessing.RandomGenerator()` per worker, outside the per-chunk loop.
+For a fixed seed use `ChunkProcessing.RandomGenerator(42UL)`.
+
+```fsharp
+let rng = ChunkProcessing.RandomGenerator()
+let apply (src: System.ReadOnlySpan<uint16>) (dst: System.Span<uint16>) =
+    ChunkProcessing.Native.AddPoissonInto(src, 3.0, rng, dst)
+```
+
+Use the same argument position for normal and salt-and-pepper noise. Keep
+each generator exclusive. The managed object has no disposal requirement
+and holds no native resources. Construction is a one-time managed cost.
+Each application has zero additional heap payload. Distinct workers should
+use automatic initialization or distinct seeds. Seeding every worker with
+the same number repeats the same stream.
+
+Reuse the generator when advancing the window. Apply noise to each new
+sample once and retain the generated halo through its final use. The
+generator cannot identify repeated voxels. If a job requires identical
+realizations across schedules or recomputation of earlier regions, keep
+the indexed route. See the [sequence contract](../spec/operations/equalization-noise.md#caller-owned-random-generator).
+
 ## Histogram threshold estimation
 
 Use the matching development assembly and native library. In StackProcessing
@@ -38,11 +65,11 @@ has dense counts, query them directly after merging the partial histograms.
 ```fsharp
 let estimateInt16 (counts: uint64[]) =
     let h = ChunkProcessing.HistogramView.Integer(-32768L, System.ReadOnlySpan(counts, 0, 65536))
-    ChunkProcessing.Native.Otsu(h)
+    ChunkProcessing.Native.OtsuThreshold(h)
 ```
 
 Use 0 for unsigned origins and −128 for Int8. Pass only active counts.
-Call `Native.Moments(h)` for the moment threshold and `Native.Quantile(h, q)`
+Call `Native.MomentsThreshold(h)` for the moment threshold and `Native.Quantile(h, q)`
 for one quantile. The .NET descriptor is stack-only. Each call checks the
 live spans, including the total. Keep them stable until return. No additional
 heap, key table, native handle or scratch loan is required for dense bins.
@@ -102,6 +129,23 @@ last slab. The provisional IDs can differ. See the [contract](../spec/operations
 [executable F# checks](../bindings/dotnet/labels.fsx) and
 [measured binding calls](../benchmarks/stack-regressions/README.md#production-binding).
 
+## Corrected zonohedral erosion
+
+Rebuild the managed and native code together. Keep using `BinaryPlan`
+or `BinaryPlanXY` and each pass’s `InputRange` in the order returned.
+Dilation is unchanged. Erosion reflects the offsets and reverses the
+line order. At radius one the first 3D erosion pass now reads z−1 and z,
+clipped at the first plane. Recompute any cached halo sizes or ring budgets
+from the actual passes. Existing byte and packed methods have the same
+signatures. The exact Euclidean alternative currently has a Rust API only.
+
+Regenerate expected masks for erosion and dependent stages, including
+top hats and contours. Check that opening and closing a centered 5³ block
+at radius one twice gives exactly the original block on a 17³ background.
+Zero exterior at each pass still affects the physical frame. The
+[shared cases](../tests/fixtures/binary-morphology.json) give the corrected
+rows for both bindings.
+
 ## Borrowing thick chunks and selecting XY morphology
 
 Development sources for StackProcessing `0863e418` with local edits.
@@ -135,7 +179,7 @@ No Python API or host scheduling change is required. The [managed checks](../bin
 cover mixed owners, packed and byte planes, offset validation and the
 depth-one distinction. Repeat them in the consumer with real pooled slabs.
 
-The [named Rust tensor](API.md#named-symmetric-tensors-in-rust) preserves
+The [named Rust matrix](API.md#named-symmetric-matrices-in-rust) preserves
 the existing .NET component order XX, XY, XZ, YY, YZ, ZZ. Continue
 lending the six component spans separately. The adapter maps them
 once per call. No change to F# tensor ownership or scheduling is needed.

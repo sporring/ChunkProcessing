@@ -83,7 +83,7 @@ pub struct Line {
 }
 
 // Mirror the four selected rows of binary_morphology.rs (Gorpho parameters,
-// see THIRD_PARTY_NOTICES.md). The public BinaryLine keeps these private.
+// see THIRD_PARTY_NOTICES.md). The public BallPass keeps these private.
 // Tests compare each line with the real production plan.
 pub fn lines(r: u32) -> Vec<Line> {
     let [axis, face, body] = match r {
@@ -126,7 +126,11 @@ impl Line {
         planes: &[&[u64]],
         dst: &mut [u64],
     ) {
-        let [dx, dy, dz] = self.xyz;
+        let [dx, dy, dz] = if op == BinaryOp::Erode {
+            self.xyz.map(|x| -x)
+        } else {
+            self.xyz
+        };
         let pitch = w.div_ceil(64);
         let center = planes[z - first];
         let erode = op == BinaryOp::Erode;

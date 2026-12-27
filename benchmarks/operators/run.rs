@@ -140,32 +140,66 @@ fn main() {
         let planes = masks.each_ref().map(Vec::as_slice);
         macro_rules! line {
             ($name:literal,$r:literal,$i:literal,$op:ident) => {{
-                macro_rules! call {
-                    ($lib:ident) => {{
-                        let line = $lib::binary_lines($r).unwrap().nth($i).unwrap();
-                        let src = $lib::PlaneWindow::new([3, w, w], 0, &planes).unwrap();
-                        move |d: &mut [u8]| {
-                            line.apply_into(black_box($lib::BinaryOp::$op), src, 1, d)
-                                .unwrap()
-                        }
-                    }};
-                }
+                let old = baseline::binary_lines($r).unwrap().nth($i).unwrap();
+                let new = current::Ball::zonohedral($r)
+                    .unwrap()
+                    .decompose()
+                    .nth($i)
+                    .unwrap();
+                let input = baseline::PlaneWindow::new([3, w, w], 0, &planes).unwrap();
+                let src = current::PlaneWindow::new([3, w, w], 0, &planes).unwrap();
                 measure(
                     $name,
                     n,
                     &mut out,
                     99,
                     std::convert::identity,
-                    call!(baseline),
-                    call!(current),
+                    |d| {
+                        old.apply_into(black_box(baseline::BinaryOp::$op), input, 1, d)
+                            .unwrap()
+                    },
+                    |d| {
+                        new.apply(src, black_box(current::BinaryOp::$op), 1, d)
+                            .unwrap()
+                    },
                 );
             }};
         }
         line!("dilate-x", 1, 0, Dilate);
-        line!("erode-y", 1, 1, Erode);
         line!("dilate-z", 1, 2, Dilate);
-        line!("erode-xyz", 5, 9, Erode);
         line!("dilate-x4", 2, 0, Dilate);
+
+        // A direct two-tap reference uses the same sampling offsets as
+        // the production erosion. Both routes read the same three planes.
+        for (name, r, index, dx, plane) in [
+            ("erode-y-vs-scalar", 1, 1, 0, 1),
+            ("erode-xyz-vs-scalar", 5, 9, 1, 2),
+        ] {
+            let pass = current::Ball::zonohedral(r)
+                .unwrap()
+                .decompose()
+                .nth(index)
+                .unwrap();
+            let src = current::PlaneWindow::new([3, w, w], 0, &planes).unwrap();
+            measure(
+                name,
+                n,
+                &mut out,
+                99,
+                std::convert::identity,
+                |d| {
+                    for (i, p) in d.iter_mut().enumerate() {
+                        let other = if i / w + 1 < w && i % w + dx < w {
+                            planes[plane][i + w + dx]
+                        } else {
+                            0
+                        };
+                        *p = planes[1][i] & other;
+                    }
+                },
+                |d| pass.erode(src, 1, d).unwrap(),
+            );
+        }
 
         macro_rules! extrema {
             ($name:literal,$op:ident,$src:expr,$dst:expr,$sentinel:expr,$bits:expr) => {{

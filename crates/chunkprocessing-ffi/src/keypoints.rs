@@ -9,14 +9,14 @@ unsafe fn response(
     inputs: [(*const f32, u64); 6],
     dst: *mut f32,
     len: u64,
-    apply: impl FnOnce(SymmetricTensor3<&[f32]>, &mut [f32]) -> Result<(), chunkprocessing::ImageError>,
+    apply: impl FnOnce(SymmetricMatrix3<&[f32]>, &mut [f32]) -> Result<(), chunkprocessing::ImageError>,
 ) -> Result<(), i32> {
     if inputs.iter().any(|&(_, n)| n != len) {
         return Err(INVALID);
     }
     let n = size(len)?;
     if n == 0 {
-        return apply(SymmetricTensor3::from_upper_triangle([&[]; 6]), &mut [])
+        return apply(SymmetricMatrix3::from_upper_triangle([&[]; 6]), &mut [])
             .map_err(|_| INVALID);
     }
     let target = range(dst, n)?;
@@ -25,7 +25,7 @@ unsafe fn response(
         *v = unsafe { read(p, n, &target)? };
     }
     // SAFETY: all input ranges have been validated against the output.
-    apply(SymmetricTensor3::from_upper_triangle(components), unsafe {
+    apply(SymmetricMatrix3::from_upper_triangle(components), unsafe {
         slice::from_raw_parts_mut(dst, n)
     })
     .map_err(|_| INVALID)

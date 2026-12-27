@@ -17,8 +17,8 @@ fn signed_bins_and_lower_median() {
         HistogramView::new(Bins::Integer { first: -3 }, &counts).unwrap(),
     ] {
         assert_eq!(h.total(), 4);
-        assert_eq!(h.otsu(), Ok(-1.5));
-        assert_eq!(h.moments(), Ok(-1.5));
+        assert_eq!(h.otsu_threshold(), Ok(-1.5));
+        assert_eq!(h.moments_threshold(), Ok(-1.5));
         for (q, v) in [(0., -3.), (0.5, -3.), (0.51, 0.), (1., 0.)] {
             assert_eq!(h.quantile(q), Ok(v));
         }
@@ -27,11 +27,11 @@ fn signed_bins_and_lower_median() {
         }
     }
     let h = HistogramView::uniform(-0.25, 0.5, &[1, 1, 1]).unwrap();
-    assert_eq!(h.otsu(), Ok(0.)); // first split wins the tie
+    assert_eq!(h.otsu_threshold(), Ok(0.)); // first split wins the tie
     assert_eq!(h.quantile(0.5), Ok(0.25));
     let h = HistogramView::explicit(&[-8., -2., 1., 9.], &[1, 0, 5, 1]).unwrap();
     // Scores for the two occupied splits are 62²/6 and 57²/6 respectively.
-    assert_eq!(h.otsu(), Ok(-3.5));
+    assert_eq!(h.otsu_threshold(), Ok(-3.5));
     assert_eq!(h.quantile(0.5), Ok(1.));
 }
 
@@ -68,12 +68,12 @@ fn checked_before_queries() {
     }
     let h = HistogramView::integer((1 << 53) - 1, &[0, u64::MAX]).unwrap();
     assert_eq!(h.total(), u64::MAX);
-    assert_eq!(h.otsu(), Ok(2f64.powi(53)));
-    assert_eq!(h.moments(), h.otsu());
-    assert_eq!(h.quantile(1.), h.otsu());
+    assert_eq!(h.otsu_threshold(), Ok(2f64.powi(53)));
+    assert_eq!(h.moments_threshold(), h.otsu_threshold());
+    assert_eq!(h.quantile(1.), h.otsu_threshold());
     let extreme = HistogramView::explicit(&[-f64::MAX, f64::MAX], &[1, 1]).unwrap();
-    assert_eq!(extreme.otsu(), Err(Overflow));
-    assert_eq!(extreme.moments(), Err(Overflow));
+    assert_eq!(extreme.otsu_threshold(), Err(Overflow));
+    assert_eq!(extreme.moments_threshold(), Err(Overflow));
 }
 
 #[test]
@@ -85,8 +85,8 @@ fn dense_i16_replay_and_estimators_do_not_allocate() {
     let mut ranks = vec![99; 65536];
     let before = allocations::count();
     let h = HistogramView::integer(-32768, &counts).unwrap();
-    assert_eq!(h.otsu(), Ok(-0.5));
-    assert_eq!(h.moments(), Ok(-0.5));
+    assert_eq!(h.otsu_threshold(), Ok(-0.5));
+    assert_eq!(h.moments_threshold(), Ok(-0.5));
     assert_eq!(h.quantile(0.5), Ok(-32768.));
     assert_eq!(
         h.prepare_equalization(&mut prefix[1..], &mut ranks),
@@ -109,4 +109,57 @@ fn median_rank_preserves_the_deciding_count_above_float_precision() {
     assert_eq!(h.quantile(0.5), Ok(1.));
     let even = HistogramView::integer(0, &[1 << 52, 1 << 52]).unwrap();
     assert_eq!(even.quantile(0.5), Ok(0.));
+}
+
+#[test]
+fn raw_central_and_standardized_histogram_moments() {
+    use chunkprocessing::{kurt, mean, skew, std, var};
+    for h in [
+        HistogramView::integer(0, &[3, 0, 1]).unwrap(),
+        HistogramView::uniform(0., 0.5, &[3, 0, 0, 0, 1]).unwrap(),
+        HistogramView::explicit(&[0., 2.], &[3, 1]).unwrap(),
+    ] {
+        let before = allocations::count();
+        assert_eq!(h.moment(0, 0.), Ok(1.));
+        assert_eq!(h.moment(1, 0.), Ok(0.5));
+        assert_eq!(h.moment(2, 0.), Ok(1.));
+        assert_eq!(h.moment(3, 0.5), Ok(0.75));
+        assert_eq!(h.moment(5, 1.), Ok(-0.5));
+        assert_eq!(h.moment(4, 0.5), h.central_moment(4));
+        assert_eq!(mean!(h), Ok(0.5));
+        assert_eq!(var!(h), Ok(0.75));
+        assert_eq!(std!(h), Ok(0.75f64.sqrt()));
+        assert!((skew!(h).unwrap() - 2. / 3f64.sqrt()).abs() < 1e-12);
+        assert!((kurt!(h).unwrap() - 7. / 3.).abs() < 1e-12);
+        assert_eq!(before, allocations::count());
+        let mut calls = 0;
+        let mut get = || {
+            calls += 1;
+            h
+        };
+        assert_eq!(var!(get()), Ok(0.75));
+        assert_eq!(calls, 1);
+    }
+}
+
+#[test]
+fn histogram_moment_bounds_and_precision() {
+    let h = HistogramView::integer(7, &[u64::MAX]).unwrap();
+    assert_eq!(chunkprocessing::mean!(h), Ok(7.));
+    assert_eq!(chunkprocessing::var!(h), Ok(0.));
+    assert_eq!(chunkprocessing::std!(h), Ok(0.));
+    assert_eq!(chunkprocessing::skew!(h), Err(Kernel));
+    assert_eq!(chunkprocessing::kurt!(h), Err(Kernel));
+    assert_eq!(h.moment(0, f64::NAN), Err(Kernel));
+    assert_eq!(h.moment(2, f64::INFINITY), Err(Kernel));
+    assert_eq!(h.moment(1024, 0.), Err(Overflow));
+    let offset = HistogramView::integer((1 << 53) - 1, &[1, 1]).unwrap();
+    assert_eq!(chunkprocessing::var!(offset), Ok(0.25));
+    assert_eq!(chunkprocessing::skew!(offset), Ok(0.));
+    assert_eq!(chunkprocessing::kurt!(offset), Ok(1.));
+    for scale in [1e-140, 1e140] {
+        let h = HistogramView::uniform(-scale, 2. * scale, &[1, 1]).unwrap();
+        assert_eq!(chunkprocessing::skew!(h), Ok(0.));
+        assert!((chunkprocessing::kurt!(h).unwrap() - 1.).abs() < 1e-12);
+    }
 }

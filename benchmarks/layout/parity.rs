@@ -69,7 +69,7 @@ fn main() {
                         .unwrap();
                     let mut work = vec![0.; plan.workspace_len(src.shape()).unwrap()];
                     let mut dst = vec![0.; n];
-                    plan.apply_into(src, ViewMut::new(&mut dst, dims).unwrap(), &mut work)
+                    plan.apply(src, &mut work, ViewMut::new(&mut dst, dims).unwrap())
                         .unwrap();
                     report(&dst);
                 }

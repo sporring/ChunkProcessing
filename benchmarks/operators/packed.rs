@@ -1,6 +1,6 @@
 //! Experimental radius-one +X dilation on complete groups of 64 mask bytes.
 //! This is an isolated layout control. The production API retains byte masks.
-use chunkprocessing::{binary_lines, BinaryOp, PlaneWindow};
+use chunkprocessing::{Ball, BinaryOp, PlaneWindow};
 use std::{hint::black_box, time::Instant};
 
 fn pack(src: &[u8]) -> u64 {
@@ -43,7 +43,7 @@ fn converted(src: &[u8], width: usize, out: &mut [u8]) {
 
 fn main() {
     println!("operation,samples,round,position,route,calls,batch_ns");
-    let line = binary_lines(1).unwrap().next().unwrap();
+    let line = Ball::zonohedral(1).unwrap().decompose().next().unwrap();
     let mut state = 0xda3f2a81u32;
     for w in [64, 256, 512, 1024] {
         let n = w * w;
@@ -77,13 +77,8 @@ fn main() {
                 match route {
                     "bytes" => {
                         for _ in 0..calls {
-                            line.apply_into(
-                                black_box(BinaryOp::Dilate),
-                                window,
-                                0,
-                                black_box(&mut out),
-                            )
-                            .unwrap();
+                            line.apply(window, black_box(BinaryOp::Dilate), 0, black_box(&mut out))
+                                .unwrap();
                         }
                     }
                     "packed" => {

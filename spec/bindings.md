@@ -58,8 +58,13 @@ Keep the existing missing-library and ABI guards. The public Python module uses 
 
 ## Adapter signatures
 
+For [zonohedral morphology](operations/binary-morphology.md), pair
+managed and native binaries from the same build. Development erosion
+uses reflected offsets and reverse line order. Query each pass for its
+own support. The exact ball and statistical histogram macros are Rust-only.
+
 The [borrowed histogram contract](operations/reductions.md#borrowed-histogram-estimators)
-adds `Native.Otsu`, `Native.Moments` and `Native.Quantile` to the development
+adds `Native.OtsuThreshold`, `Native.MomentsThreshold` and `Native.Quantile` to the development
 binding. Pair it with a native build exporting `cp_v1_histogram_estimate`.
 The managed descriptor borrows its spans without copying. Rust checks
 the current counts and coordinates on each query. The Python threshold
@@ -71,7 +76,7 @@ The additional .NET contracts cover [Gaussian axis planning](operations/gaussian
 
 The [typed span contract](operations/typed-spans.md) extends statistics, projections and casts and adds accumulating left-edge histograms and fused stretch. Use the generated concrete overloads in [TypedSpans.g.cs](../bindings/dotnet/TypedSpans.g.cs).
 
-[Equalization and noise](operations/equalization-noise.md) use the [generated replay overloads](../bindings/dotnet/Replay.g.cs). Prepare B+1 cumulative entries and B exclusive ranks per replay. Dense equalization supports signed and unsigned 8/16-bit pixels. Sparse and left-edge replay and all noise calls support the eight numeric types. Use one seed per operation, an absolute sample offset for each contiguous span and finite parameters. The maximum Poisson rate is 2^40. See [measurements](../benchmarks/REPLAY.md) before routing small spans.
+[Equalization and noise](operations/equalization-noise.md) use the [generated replay overloads](../bindings/dotnet/Replay.g.cs). Prepare B+1 cumulative entries and B exclusive ranks per replay. Dense equalization supports signed and unsigned 8/16-bit pixels. Sparse and left-edge replay and all noise calls support the eight numeric types. Use finite parameters and one [RandomGenerator](operations/equalization-noise.md#caller-owned-random-generator) per worker, created once outside the span loop. The indexed overloads also support order-independent replay. The maximum Poisson rate is 2^40. See [measurements](../benchmarks/REPLAY.md) before routing small spans.
 
 For fixed, axis and median calls see the [full plane overloads and workspace query](numerics.md#interfaces-and-resource-bounds). Short forms remain available. For UInt8 and UInt16 median use the [optional typed workspace query](operations/median.md#preferred-integer-workspace) to opt into blocked or hierarchical histograms with a larger active span. The existing queries still return the minimum.
 
@@ -162,7 +167,7 @@ For projection and squared magnitude use finite Float32 samples and weights with
 ### Symmetric outer product of three Float32 components
 
 The adapter maps XX, XY, XZ, YY, YZ, ZZ to Rust
-[`SymmetricTensor3`](operations/cpu-extension.md#named-symmetric-tensors)
+[`SymmetricMatrix3`](operations/cpu-extension.md#named-symmetric-matrices)
 once per call. This also applies to the Hessian plane outputs, tensor
 and Hessian responses and batched symmetric eigenproblems. The Rust
 struct has no ABI layout guarantee. Keep the existing private C pointer

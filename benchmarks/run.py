@@ -69,7 +69,10 @@ def generate(n, directory, ramp):
     for op in ("dilate", "erode", "dilate3"):
         combine = np.minimum if op == "erode" else np.maximum
         result = mask
-        for direction in axes + (diagonals if op == "dilate3" else []):
+        directions = axes + (diagonals if op == "dilate3" else [])
+        if op == "erode":
+            directions = [tuple(-v for v in d) for d in reversed(directions)]
+        for direction in directions:
             shifts = (-1, 1) if op == "dilate3" and direction in axes else (1,)
             padded = np.pad(result, 1)
             for shift in shifts:

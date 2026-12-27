@@ -1,0 +1,190 @@
+use chunkprocessing::{
+    array_filters::{Mode, Neighborhood, Operation, Rectangle},
+    gaussian_into, Ball, BinaryOp, Gaussian, GaussianMode, ImageError, PlaneWindow, View, ViewMut,
+    Window,
+};
+
+#[test]
+fn reusable_footprints_preserve_orientation() {
+    // At x use {x,x+1} for ranks and {x,x-1} for dilation.
+    let dims = [1, 1, 4];
+    let src = View::new(&[2u16, 7, 1, 5], dims).unwrap();
+    let rect = Rectangle {
+        size: [1, 1, 2],
+        anchor: [0; 3],
+        mode: Mode::Nearest,
+        cval: 0,
+    };
+    let sparse = Neighborhood {
+        offsets: &[[0; 3], [0, 0, 1]],
+        mode: Mode::Nearest,
+        cval: 0,
+    };
+    macro_rules! check {
+        ($name:ident, $op:ident, $expected:expr) => {{
+            let op = Operation::$op;
+            for n in [
+                rect.workspace_len(op, src.shape()).unwrap(),
+                sparse.workspace_len(op, src.shape()).unwrap(),
+            ] {
+                assert!(n <= 24);
+            }
+            let mut work = [0; 24];
+            let mut out = [99; 5];
+            rect.$name(src, &mut work, ViewMut::new(&mut out, dims).unwrap())
+                .unwrap();
+            assert_eq!(out[..4], $expected);
+            out[..4].fill(99);
+            sparse
+                .$name(src, &mut work, ViewMut::new(&mut out, dims).unwrap())
+                .unwrap();
+            assert_eq!(out[..4], $expected);
+            out[..4].fill(99);
+            rect.apply(src, op, &mut work, ViewMut::new(&mut out, dims).unwrap())
+                .unwrap();
+            assert_eq!(out[..4], $expected);
+            assert_eq!(out[4], 99);
+        }};
+    }
+    check!(minimum, Minimum, [2, 1, 1, 5]);
+    check!(erode, Minimum, [2, 1, 1, 5]);
+    check!(maximum, Maximum, [7, 7, 5, 5]);
+    check!(dilate, Dilation, [2, 7, 7, 5]);
+    check!(open, Opening, [2, 2, 1, 5]);
+    check!(close, Closing, [2, 7, 5, 5]);
+    check!(white_tophat, WhiteTophat, [0, 5, 0, 0]);
+    check!(black_tophat, BlackTophat, [0, 0, 4, 0]);
+    let mut out = [99; 4];
+    sparse
+        .median(src, &mut [0; 2], ViewMut::new(&mut out, dims).unwrap())
+        .unwrap();
+    assert_eq!(out, [7, 7, 5, 5]);
+    let mut mixed = [0f32; 4];
+    rect.rank(
+        src,
+        Operation::Minimum,
+        &mut [0; 24],
+        ViewMut::new(&mut mixed, dims).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(mixed, [2., 1., 1., 5.]);
+}
+
+#[test]
+fn image_layout_is_validated_before_writes() {
+    let rect = Rectangle {
+        size: [1, 1, 2],
+        anchor: [0; 3],
+        mode: Mode::Nearest,
+        cval: 0,
+    };
+    let src = View::new(&[1u16; 4], [1, 2, 2]).unwrap();
+    let mut out = [9; 5];
+    assert_eq!(
+        rect.minimum(
+            src,
+            &mut [0; 12],
+            ViewMut::new(&mut out, [1, 1, 4]).unwrap()
+        ),
+        Err(ImageError::Layout)
+    );
+    assert_eq!(
+        rect.minimum(
+            src,
+            &mut [0; 12],
+            ViewMut::strided(&mut out, [1, 2, 2], [6, 3, 1]).unwrap()
+        ),
+        Err(ImageError::Layout)
+    );
+    assert_eq!(
+        rect.minimum(
+            src,
+            &mut [0; 11],
+            ViewMut::new(&mut out, [1, 2, 2]).unwrap()
+        ),
+        Err(ImageError::Workspace)
+    );
+    assert_eq!(
+        rect.apply(
+            src,
+            Operation::Median,
+            &mut [0; 12],
+            ViewMut::new(&mut out, [1, 2, 2]).unwrap()
+        ),
+        Err(ImageError::Kernel)
+    );
+    assert_eq!(out, [9; 5]);
+}
+
+#[test]
+fn binary_line_named_and_dynamic_calls() {
+    let line = Ball::zonohedral(1).unwrap().decompose().next().unwrap();
+    let bytes = PlaneWindow::new([1, 1, 4], 0, &[&[0u8, 1, 1, 0]]).unwrap();
+    let words = PlaneWindow::new([1, 1, 1], 0, &[&[6u64]]).unwrap();
+    let mut a = [9; 4];
+    let mut b = [9; 1];
+    line.dilate(bytes, 0, &mut a).unwrap();
+    line.dilate_packed(words, 4, 0, &mut b).unwrap();
+    assert_eq!(a, [1, 1, 1, 0]);
+    assert_eq!(b, [7]);
+    line.erode(bytes, 0, &mut a).unwrap();
+    line.erode_packed(words, 4, 0, &mut b).unwrap();
+    assert_eq!(a, [0, 0, 1, 0]);
+    assert_eq!(b, [4]);
+    line.apply(bytes, BinaryOp::Dilate, 0, &mut a).unwrap();
+    line.apply_packed(words, BinaryOp::Dilate, 4, 0, &mut b)
+        .unwrap();
+    assert_eq!(a, [1, 1, 1, 0]);
+    assert_eq!(b, [7]);
+}
+
+#[test]
+fn one_call_and_reusable_gaussian() {
+    let dims = [2, 2, 3];
+    let src = Window::whole(&[4f32; 12], dims).unwrap();
+    for mode in [GaussianMode::XyzZero, GaussianMode::ZyxReflect] {
+        let mut a = [0.; 12];
+        let mut b = [0.; 12];
+        let sigma = [1.; 3];
+        let radius = Some([1; 3]);
+        gaussian_into(
+            src,
+            sigma,
+            radius,
+            mode,
+            ViewMut::new(&mut a, dims).unwrap(),
+        )
+        .unwrap();
+        let g = Gaussian::new(sigma, radius, mode).unwrap();
+        let mut work = vec![0.; g.workspace_len(src.shape()).unwrap()];
+        g.apply(src, &mut work, ViewMut::new(&mut b, dims).unwrap())
+            .unwrap();
+        assert_eq!(a, b);
+        let edge = (1. + (-0.5f32).exp()) / (1. + 2. * (-0.5f32).exp());
+        let want = if mode == GaussianMode::XyzZero {
+            4. * edge.powi(3)
+        } else {
+            4.
+        };
+        assert!((a[0] - want).abs() < 1e-5);
+    }
+}
+
+#[test]
+fn one_call_rejects_partial_xy_before_sizing_scratch() {
+    // The logical plane cannot fit locally. Only a single voxel is borrowed.
+    let domain = chunkprocessing::Shape::new([1, u64::MAX, 2]).unwrap();
+    let src = Window::dense(domain, View::new(&[1u16], [1; 3]).unwrap()).unwrap();
+    let mut out = [77];
+    assert_eq!(
+        gaussian_into(
+            src,
+            [1.; 3],
+            Some([1; 3]),
+            GaussianMode::XyzZero,
+            ViewMut::new(&mut out, [1; 3]).unwrap()
+        ),
+        Err(ImageError::Layout)
+    );
+    assert_eq!(out, [77]);
+}

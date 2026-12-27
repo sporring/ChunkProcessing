@@ -1,5 +1,5 @@
 //! Radius-one derivatives of already smoothed Float32 planes.
-use crate::{region::Result, ImageError, PlaneBoundary, PlaneWindow, SymmetricTensor3};
+use crate::{region::Result, ImageError, PlaneBoundary, PlaneWindow, SymmetricMatrix3};
 
 macro_rules! operation {
     ($name:ident,$n:literal,$help:literal) => {
@@ -22,7 +22,7 @@ operation!(
 pub fn hessian_plane_into(
     src: PlaneWindow<'_, f32, impl AsRef<[f32]>>,
     z: usize,
-    dst: SymmetricTensor3<&mut [f32]>,
+    dst: SymmetricMatrix3<&mut [f32]>,
 ) -> Result<()> {
     hessian_plane_with_boundary_into(src, z, PlaneBoundary::Zero, dst)
 }
@@ -95,7 +95,7 @@ pub fn hessian_plane_with_boundary_into(
     src: PlaneWindow<'_, f32, impl AsRef<[f32]>>,
     z: usize,
     boundary: PlaneBoundary,
-    dst: SymmetricTensor3<&mut [f32]>,
+    dst: SymmetricMatrix3<&mut [f32]>,
 ) -> Result<()> {
     compute(src, z, boundary, dst.into_upper_triangle())
 }

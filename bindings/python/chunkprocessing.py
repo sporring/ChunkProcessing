@@ -457,7 +457,8 @@ class _Operations:
         """Apply a directional approximation of a ball to a packed ZYX volume.
 
         Select dilate, erode, open or close. Use zero exterior at each
-        directional pass. For radii 1–32 supply a separate PackedMask
+        directional pass. Erosion reflects the dilation offsets and reverses
+        the pass order. For radii 1–32 supply a separate PackedMask
         scratch volume of the same shape. Radius zero copies without scratch.
         Return out. For arbitrary footprints use grey_plan on dense arrays.
         """

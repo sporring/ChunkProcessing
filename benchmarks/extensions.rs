@@ -102,7 +102,7 @@ fn main() {
         n,
         &mut dst,
         |out| {
-            plan.apply_into::<f32>(src, ViewMut::new(out, dims).unwrap(), &mut work)
+            plan.apply::<f32>(src, &mut work, ViewMut::new(out, dims).unwrap())
                 .unwrap()
         },
         |out| {
@@ -219,7 +219,7 @@ fn main() {
         },
         |out| assert_eq!(*out, x),
     );
-    let tensor = TensorPlan::new(None, None).unwrap();
+    let tensor = StructureTensor::new(None, None).unwrap();
     let mut scratch = vec![0.; tensor.workspace_len(shape, src.region()).unwrap()];
     let mut components: [Vec<f32>; 6] = std::array::from_fn(|_| vec![0.; n]);
     measure(
@@ -228,12 +228,12 @@ fn main() {
         &mut components,
         |out| {
             tensor
-                .apply_into(
+                .apply(
                     src,
-                    SymmetricTensor3::from_upper_triangle(
+                    &mut scratch,
+                    SymmetricMatrix3::from_upper_triangle(
                         out.each_mut().map(|s| ViewMut::new(s, dims).unwrap()),
                     ),
-                    &mut scratch,
                 )
                 .unwrap()
         },

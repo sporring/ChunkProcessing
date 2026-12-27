@@ -96,7 +96,7 @@ once without scanning pixels. Copying the window copies only metadata.
 
 ```rust
 let src = PlaneWindow::new([100, 512, 512], 40, &planes)?;
-line.apply_into(op, src, 42, &mut dst)?;
+line.apply(src, op, 42, &mut dst)?;
 ```
 
 Each operation computes support for the requested global output Z, clips
@@ -126,7 +126,7 @@ Gaussian::new(sigma: [f64;3], radius: Option<[usize;3]>, mode: GaussianMode) -> 
     .is_identity() -> bool
     .radii() -> [usize;3]
     .workspace_len(domain: Shape<3>) -> Result<usize>
-    .apply_into<T: Scalar>(src: Window<T,3>, dst: ViewMut<T,3>, workspace: &mut [T]) -> Result<()>
+    .apply<T: Scalar>(src: Window<T,3>, workspace: &mut [T], dst: ViewMut<T,3>) -> Result<()>
 ```
 
 See [scalar storage and rounding](scalar-types.md) for the eight numeric types. The destination's region alone selects the output. Validate domain and complete clipped support before the first write. Reject invalid requests with ImageError variants Rank, Extent, Overflow, Bounds, Layout, Buffer, Axis, Window, Coverage, Kernel or Workspace. Never pad at a seam. No heap allocation during window construction or application. The first three operations use one pass with only rank-bounded index state. No threads, pool management or callbacks. See the [plane interface](#full-xy-plane-windows) for single-plane outputs.
@@ -187,7 +187,7 @@ must still support arbitrary positive thickness and a short final slab.
   interpolation sequence and final conversion. Do not fetch a successor
   at an exact coordinate. Rows split along X and general affine mappings
   still require owner-aware sampling.
-* `Gaussian::apply_into` and typed wrappers must preserve both boundary
+* `Gaussian::apply` and typed wrappers must preserve both boundary
   profiles, skipped passes, block tails and per-pass rounding. Reuse an
   input row across X taps where possible. Any local plane references
   must be bounded independently of radius and image size. Retain the

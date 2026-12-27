@@ -81,7 +81,8 @@ public static unsafe partial class Native
     private static extern int cp_v1_magnitude_f32(float* x, ulong nx, float* y, ulong ny,
         float* z, ulong nz, float* dst, ulong len);
 
-    /// <summary>Plan directional binary passes in execution order. Keep the intermediate planes in caller storage.</summary>
+    /// <summary>Plan directional binary passes in execution order. Erosion reflects
+    /// the dilation offsets and reverses their order. Use each pass’s InputRange.</summary>
     public static BinaryPass[] BinaryPlan(BinaryFilter filter, uint radius)
         => MakeBinaryPlan(filter, radius, false);
 
@@ -103,9 +104,13 @@ public static unsafe partial class Native
         {
             int line = i % n;
             bool erode = (i < n) == firstErodes;
+            // The native table describes dilation. Erosion reflects the
+            // sampling offsets and visits the same lines in reverse order.
+            if (erode) line = n - 1 - line;
             passes[i] = xy
                 ? new BinaryPass(radius, plan[1 + line], erode, 0, 0)
-                : new BinaryPass(radius, (uint)line, erode, plan[1 + 2*line], plan[2 + 2*line]);
+                : new BinaryPass(radius, (uint)line, erode,
+                    plan[(erode ? 2 : 1) + 2*line], plan[(erode ? 1 : 2) + 2*line]);
         }
         return passes;
     }

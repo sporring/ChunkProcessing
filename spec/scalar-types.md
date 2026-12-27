@@ -32,7 +32,7 @@ NumPy bool supports threshold, min, max, median (majority for odd counts, true o
 
 The [flat span operations](operations/typed-spans.md) have separate storage rules for typed reductions, stretch and conversions. They use the same eight source types in Rust, the private C ABI and .NET.
 
-[Equalization and seeded noise](operations/equalization-noise.md) preserve pixel type. Sparse keys use that same type, left edges are Float64, and counts, prefixes, ranks, seeds and offsets are UInt64. Dense replay is restricted to the four 8/16-bit integer domains to bound storage.
+[Equalization and seeded noise](operations/equalization-noise.md) preserve pixel type. Sparse keys use that same type, left edges are Float64, and counts, prefixes, ranks and optional simulation seeds are UInt64. A caller-owned generator tracks sample positions. Dense replay is restricted to the four 8/16-bit integer domains to bound storage.
 
 [Batched symmetric eigensystems](operations/batched-eigen.md) read and write
 independent Float32 components. Float64 intermediates stay local to each
@@ -65,7 +65,7 @@ Python signatures and defaults are in [python.md](python.md). In .NET, S is Shap
 | correlate_into | CorrelateInto(S shape, R<T> src, S kernel, R<K> weights, W<T> dst) |
 | gaussian_into | GaussianZyxInto(S shape, R<T> src, R<double> sigma, W<T> dst, W<T> scratch, R<ulong> radius=default) |
 
-The [private C declarations](../crates/chunkprocessing-ffi/include/chunkprocessing.h) define pointer order, counts and flags. Pass three sigma values and either zero or three radii. Use the same typed scratch lengths as Python. Rust keeps the existing threshold_into, threshold_window_into, minimum_into, maximum_into, median_with_boundary_into and geometry::resize_into names with inferred sample type. Gaussian::apply_into accepts typed windows and scratch. The reflected mode below is used by both dense bindings. XYZ zero still explicitly selects Float32 arithmetic. For correlation use convolve_into for Float32 and correlate_wide_into for the binary64 accumulator.
+The [private C declarations](../crates/chunkprocessing-ffi/include/chunkprocessing.h) define pointer order, counts and flags. Pass three sigma values and either zero or three radii. Use the same typed scratch lengths as Python. Rust keeps the existing threshold_into, threshold_window_into, minimum_into, maximum_into, median_with_boundary_into and geometry::resize_into names with inferred sample type. Gaussian::apply accepts typed windows and scratch. The reflected mode below is used by both dense bindings. XYZ zero still explicitly selects Float32 arithmetic. For correlation use convolve_into for Float32 and correlate_wide_into for the binary64 accumulator.
 
 ## Numerical rules
 

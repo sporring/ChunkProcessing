@@ -1,16 +1,16 @@
-use chunkprocessing::{binary_plan, components::*, BinaryFilter::*, BinaryOp, SymmetricTensor3};
+use chunkprocessing::{components::*, Ball, BinaryFilter::*, BinaryOp, SymmetricMatrix3};
 #[test]
 fn plans() {
     for (r, n) in [(0, 0), (1, 3), (3, 7), (5, 13), (32, 13)] {
         for (f, first) in [(Open, BinaryOp::Erode), (Close, BinaryOp::Dilate)] {
-            let plan: Vec<_> = binary_plan(f, r).unwrap().collect();
+            let plan: Vec<_> = Ball::zonohedral(r).unwrap().passes(f).collect();
             assert_eq!(plan.len(), 2 * n);
             for (i, (op, _)) in plan.iter().enumerate() {
                 assert_eq!(*op == first, i < n)
             }
         }
     }
-    assert!(binary_plan(Open, 33).is_err());
+    assert!(Ball::zonohedral(33).is_err());
 }
 #[test]
 fn components() {
@@ -65,7 +65,6 @@ fn vectors_and_lookup() {
 #[test]
 fn compounds() {
     use chunkprocessing::{
-        binary_branches,
         intensity::{logic_into, Logic},
         BinaryContrast::*,
     };
@@ -75,7 +74,14 @@ fn compounds() {
         (Gradient, (Some(Dilate), Some(Erode), 3)),
         (Contour, (None, Some(Erode), 1)),
     ] {
-        assert_eq!(binary_branches(op, 3).unwrap(), expected);
+        assert_eq!(
+            Ball::zonohedral(3).unwrap().branches(op),
+            (
+                expected.0,
+                expected.1,
+                Ball::zonohedral(expected.2).unwrap()
+            )
+        );
     }
     let mut out = [99; 4];
     logic_into(&[0, 0, 1, 1], &[0, 1, 0, 1], Logic::Difference, &mut out).unwrap();
@@ -91,7 +97,7 @@ fn outer_product3_order_special_values_and_partitions() {
     let mut single = [[0.; 1]; 6];
     outer_product3_into(
         [&[x], &[y], &[z]],
-        SymmetricTensor3::from_upper_triangle(single.each_mut().map(|a| &mut a[..])),
+        SymmetricMatrix3::from_upper_triangle(single.each_mut().map(|a| &mut a[..])),
     )
     .unwrap();
     assert_eq!(single.map(|a| a[0]), expected);
@@ -121,13 +127,13 @@ fn outer_product3_order_special_values_and_partitions() {
     let mut split = [[0.; N]; 6];
     outer_product3_into(
         input.each_ref().map(|a| &a[..]),
-        SymmetricTensor3::from_upper_triangle(whole.each_mut().map(|a| &mut a[..])),
+        SymmetricMatrix3::from_upper_triangle(whole.each_mut().map(|a| &mut a[..])),
     )
     .unwrap();
     for (lo, hi) in [(0, 1), (1, 64), (64, 129), (129, N)] {
         outer_product3_into(
             input.each_ref().map(|a| &a[lo..hi]),
-            SymmetricTensor3::from_upper_triangle(split.each_mut().map(|a| &mut a[lo..hi])),
+            SymmetricMatrix3::from_upper_triangle(split.each_mut().map(|a| &mut a[lo..hi])),
         )
         .unwrap();
     }
@@ -161,14 +167,14 @@ fn outer_product3_invalid_lengths_are_atomic() {
             &mut d[..len]
         });
         assert_eq!(
-            outer_product3_into(inputs, SymmetricTensor3::from_upper_triangle(outputs)),
+            outer_product3_into(inputs, SymmetricMatrix3::from_upper_triangle(outputs)),
             Err(chunkprocessing::ImageError::Buffer)
         );
         assert_eq!(out, [[17.; 2]; 6]);
     }
     assert!(outer_product3_into(
         [&[]; 3],
-        SymmetricTensor3::from_upper_triangle(out.each_mut().map(|a| &mut a[..0]))
+        SymmetricMatrix3::from_upper_triangle(out.each_mut().map(|a| &mut a[..0]))
     )
     .is_err());
 }

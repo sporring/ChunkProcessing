@@ -1,4 +1,4 @@
-# Reusable FFT plans
+# Fourier transforms and reusable plans
 
 Experimental, single worker. Follow [spectral conventions](spectra.md) and
 the [memory analysis](../../notes/fft-comparison.md). Keep the existing
@@ -62,14 +62,35 @@ row and plane transitions. Verify caller addresses and guards.
 
 ## APIs
 
-- Rust feature `fft`, `fft::Plan::real([d,h,w])`, `complex([d,h,w])` or
-  `columns(depth)`. XY uses d=1. `forward_real_into(src,dst,row,work)`
+- Rust feature `fft`. For one complete dense volume use
+  `fft::forward_real_into(src,dst)`, `fft::inverse_real_consume(src,dst)`,
+  `fft::inverse_real_into(src,dst)`, `fft::complex_into(src,dst,inverse)`
+  or `fft::complex_in_place(data,inverse)`. Inputs are `View<T,3>`, outputs
+  and destructive inputs are `ViewMut<T,3>`, with T = f32 or Complex32.
+  Use the real view to determine W in either direction. A transform starts
+  at the view's first sample regardless of global origin. Ignore unused
+  capacity. Reject gaps and mismatched shapes with Layout before mutation.
+  Each call builds a temporary plan and allocates its direction-specific
+  work plus one W-float row for real forward. Only
+  the preserving real inverse copies a complete packed spectrum. Prefer
+  `inverse_real_consume` after the last use of the spectrum.
+- For repeated transforms or caller-controlled workspace, use
+  `fft::Plan::real([d,h,w])`, `complex([d,h,w])` or
+  `complex_1d(length)`. XY uses d=1. `forward_real_into(src,dst,row,work)`
   preserves the input, using a row of W floats. `inverse_real_consume(src,dst,work)`
   consumes exclusive packed input. `complex_into(src,dst,inverse,work)`
   preserves input. `complex_in_place(data,inverse,work)` transforms a full
-  complex volume or a tile of complete Z columns. `z_slabs_in_place(slabs,
-  columns,inverse,work)` accepts consecutive exclusive Z slabs with X
-  contiguous. Lengths count complex samples. `work_len(inverse)` counts
+  complex volume or a dense batch on a one-dimensional plan.
+  `complex_1d_in_place(blocks,batch_size,inverse,work)` transforms
+  `batch_size` independent signals. Sample t of signal b is at
+  `t * batch_size + b` in the logical concatenation. Blocks are consecutive,
+  exclusive and independently allocated. Each holds a positive multiple of
+  batch_size complex samples. Check positive batch size and exact coverage
+  of length sample positions before mutation (Buffer). Reject a wrong
+  plan (Kernel) or short scratch (Workspace). Length one is identity.
+  The batch size may change on reuse. For Z, length = D and batch_size =
+  H×C. No axis metadata, transpose or additional plans for singleton axes
+  are needed for this operation. `work_len(inverse)` counts
   Complex32 scratch elements beyond the real forward row.
 - Python `fft_plan(shape, *, real=True)` returns a reusable plan with
   `forward_into(src,out,work=None)`, `inverse_into(src,out,work=None)`
@@ -106,8 +127,9 @@ ForwardScratchLength, InverseScratchLength and ConsumeScratchLength
 report these counts. Check lengths, overlap, alignment, coverage and
 ordering before mutation. Reject gaps, overlapping slabs, unsupported
 layouts, partial columns and short scratch. Never retry failed execution.
-Execution uses bounded line groups and library scratch with no native
-per-call heap allocation. Copy no full image for forward or consuming
+Execution with a reusable plan and supplied workspace uses bounded line
+groups and library scratch with no native per-call heap allocation.
+Copy no full image for forward or consuming
 inverse. Pin active buffers synchronously and release on all paths.
 
 ```python

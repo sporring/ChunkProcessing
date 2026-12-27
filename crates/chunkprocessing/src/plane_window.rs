@@ -8,14 +8,14 @@ use std::{marker::PhantomData, ops::Range};
 /// global output Z. Reuse this window while all its inputs remain live.
 ///
 /// ```
-/// use chunkprocessing::{binary_lines, BinaryOp, PlaneWindow};
+/// use chunkprocessing::{Ball, PlaneWindow};
 /// let planes: [&[u8]; 3] = [&[0, 0], &[1, 0], &[0, 1]];
 /// let src = PlaneWindow::new([100, 1, 2], 40, &planes).unwrap();
-/// let line = binary_lines(1).unwrap().nth(2).unwrap(); // +Z
+/// let line = Ball::zonohedral(1).unwrap().decompose().nth(2).unwrap(); // +Z
 /// let mut dst = [0; 2];
-/// line.apply_into(BinaryOp::Dilate, src, 40, &mut dst).unwrap();
+/// line.dilate(src, 40, &mut dst).unwrap();
 /// assert_eq!(dst, [1, 0]);
-/// line.apply_into(BinaryOp::Dilate, src, 41, &mut dst).unwrap();
+/// line.dilate(src, 41, &mut dst).unwrap();
 /// assert_eq!(dst, [1, 1]);
 /// ```
 #[derive(Debug)]

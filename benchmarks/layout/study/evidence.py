@@ -175,8 +175,27 @@ def index_claims(tex, out):
     write(out / "index.csv", rows)
 
 
+# The current erosion samples the reflected footprint. Its independent
+# shift-oracle bytes were also checked against SciPy minimum_filter.
+EROSION = {
+    "inputs-256.sha256": "5c3441cfca38311f37cd9bc09654ccb0bae61b5f32491e39785b9508ac5fd478",
+    "inputs-512.sha256": "55412fbd20964effb2bbede4f071105ea35e28138071a0c71a7022cb69994318",
+}
+MATRIX = {"rust", "scipy", "itk", "matlab"}
+
+
+def excluded_erosions(tools):
+    if not MATRIX & tools:
+        return set()
+    return {
+        r["run_id"] for r in read(AC / "runs.csv")
+        if r["case"] == "erode" and primary(r) not in tools
+    }
+
+
 def validate_primary(out, tools, dest):
     old_ids, _ = keys(tools)
+    excluded = excluded_erosions(tools)
     fresh = out / "raw"
     provenance = []
     for name, fields in [
@@ -216,6 +235,8 @@ def validate_primary(out, tools, dest):
             ]:
                 raise ValueError("Primary launch order differs")
             for r in rows:
+                if r["run_id"] in excluded:
+                    continue
                 provenance.append(
                     {
                         "series": "primary",
@@ -224,7 +245,7 @@ def validate_primary(out, tools, dest):
                         "origin": "new" if r["run_id"] in old_ids else "AC v0.1.0",
                     }
                 )
-        write(dest / file, rows)
+        write(dest / file, [r for r in rows if r["run_id"] not in excluded])
     for p in AC.glob("*.sha256"):
         path = p
         if p.name == "fft.sha256":
@@ -232,9 +253,13 @@ def validate_primary(out, tools, dest):
                 path = fresh / p.name
                 if len((fresh / "fft-images.txt").read_text().splitlines()) != 6:
                     raise ValueError("FFT native images incomplete")
-        elif tools & {"rust", "scipy", "itk", "matlab"}:
+        elif tools & MATRIX:
             path = fresh / p.name
-            if sha(path) != sha(p):
+            expected = p.read_bytes()
+            if p.name in EROSION:
+                import re
+                expected = re.sub(rb"(?m)^[0-9a-f]{64}  erode$", EROSION[p.name].encode() + b"  erode", expected)
+            if path.read_bytes() != expected:
                 raise ValueError(f"Input reference differs {p.name}")
         shutil.copyfile(path, dest / p.name)
     source = fresh if "rust" in tools else AC
@@ -344,6 +369,7 @@ def render(paper, dest):
     )
     s = s[: s.index("images = [")] + s[s.index("assert sum(int") :]
     s = s.replace("    assert r['lowest_rss']=='itk'\n", "")
+    s = s.replace("if len(external)==5:", "if external and external[-1][0]!=r['side']:")
     s = s.replace(
         "'numpy-bool':'NumPy','matlab':'MATLAB'",
         "'numpy-bool':'NumPy','numpy-u8':'NumPy (byte)','matlab':'MATLAB','scipy':'SciPy','itk':'ITK'",

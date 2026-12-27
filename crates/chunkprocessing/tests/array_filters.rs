@@ -1,4 +1,4 @@
-use chunkprocessing::{array_filters::*, Gaussian, GaussianMode};
+use chunkprocessing::{array_filters::*, Gaussian, GaussianMode, Shape, View, ViewMut};
 
 #[test]
 fn upper_median_and_reflected_ramp() {
@@ -16,19 +16,32 @@ fn upper_median_and_reflected_ramp() {
         .map(|i| [i / 4 - 1, i / 2 % 2 - 1, i % 2 - 1])
         .collect();
     let plan = Neighborhood {
-        operation: Operation::Median,
         offsets: &offsets,
         mode: Mode::Reflect,
         cval: 0,
     };
     let mut dst = [99; 8];
-    assert_eq!(plan.workspace([2; 3]).unwrap(), 8);
+    assert_eq!(
+        plan.workspace_len(Operation::Median, Shape::new([2; 3]).unwrap())
+            .unwrap(),
+        8
+    );
     assert!(plan
-        .apply_into([2; 3], &data("cube"), &mut dst, &mut [0; 7])
+        .apply(
+            View::new(&data("cube"), [2; 3]).unwrap(),
+            Operation::Median,
+            &mut [0; 7],
+            ViewMut::new(&mut dst, [2; 3]).unwrap()
+        )
         .is_err());
     assert_eq!(dst, [99; 8]);
-    plan.apply_into([2; 3], &data("cube"), &mut dst, &mut [0; 8])
-        .unwrap();
+    plan.apply(
+        View::new(&data("cube"), [2; 3]).unwrap(),
+        Operation::Median,
+        &mut [0; 8],
+        ViewMut::new(&mut dst, [2; 3]).unwrap(),
+    )
+    .unwrap();
     assert_eq!(dst.as_slice(), data("median2"));
     for rank in [2, 3] {
         let mut out = [0f32; 3];
@@ -54,15 +67,24 @@ fn boundaries_and_invalid_layouts() {
         (Mode::Nearest, 2),
     ] {
         let plan = Neighborhood {
-            operation: Operation::Maximum,
             offsets: &[[0, 0, -1]],
             mode,
             cval: 5,
         };
-        plan.apply_into([1, 1, 3], &[2, 7, 9], &mut out, &mut [])
-            .unwrap();
+        plan.apply(
+            View::new(&[2, 7, 9], [1, 1, 3]).unwrap(),
+            Operation::Maximum,
+            &mut [],
+            ViewMut::new(&mut out, [1, 1, 3]).unwrap(),
+        )
+        .unwrap();
         assert_eq!(out, [expected, 2, 7]);
-        assert!(plan.workspace([usize::MAX, 2, 1]).is_err());
+        assert!(plan
+            .workspace_len(
+                Operation::Maximum,
+                Shape::new([usize::MAX, 2, 1].map(|n| n as u64)).unwrap()
+            )
+            .is_err());
     }
     let g = Gaussian::new([1.; 3], Some([1; 3]), GaussianMode::ZyxReflect).unwrap();
     let mut dst = [77.; 3];
@@ -96,12 +118,11 @@ fn shared_centered_ramp_and_promoted_sobel() {
         serde_json::from_str(include_str!("../../../tests/fixtures/array-analysis.json")).unwrap();
     let mut x = [0f64; 5];
     let plan = Analysis::new(Kind::Gradient, Method::Centered, 0., 0.).unwrap();
-    let mut work = vec![0.; plan.workspace([1, 1, 5]).unwrap()];
-    plan.apply_into(
-        [1, 1, 5],
-        &[0., 1., 2., 3., 4.],
-        &mut [&mut [0.; 5], &mut [0.; 5], &mut x],
+    let mut work = vec![0.; plan.workspace_len(Shape::new([1, 1, 5]).unwrap()).unwrap()];
+    plan.apply(
+        View::new(&[0., 1., 2., 3., 4.], [1, 1, 5]).unwrap(),
         &mut work,
+        &mut [&mut [0.; 5], &mut [0.; 5], &mut x],
     )
     .unwrap();
     for (i, &v) in x.iter().enumerate() {
@@ -118,28 +139,32 @@ fn fourth_order_extends_before_smoothing() {
         serde_json::from_str(include_str!("../../../tests/fixtures/array-analysis.json")).unwrap();
     let plan = Analysis::new(Kind::Gradient, Method::Centered4, 1., 0.).unwrap();
     assert!(Analysis::new(Kind::Hessian, Method::Centered4, 1., 0.).is_err());
-    assert!(plan.workspace([1, 1, usize::MAX]).is_err());
+    assert!(plan
+        .workspace_len(Shape::new([1, 1, usize::MAX].map(|n| n as u64)).unwrap())
+        .is_err());
     for shape in [[5, 1, 1], [1, 5, 1], [1, 1, 5]] {
         let [_, h, w] = shape;
         let n = 7 * h * w + 12 * (h + w);
-        assert_eq!(plan.workspace(shape).unwrap(), n);
+        assert_eq!(
+            plan.workspace_len(Shape::new(shape.map(|n| n as u64)).unwrap())
+                .unwrap(),
+            n
+        );
         let mut work = vec![42.; n + 1];
         let mut out = [[99.; 5]; 3];
         let a = [0., 1., 2., 3., 4.];
         assert!(plan
-            .apply_into(
-                shape,
-                &a,
-                &mut out.each_mut().map(|x| x.as_mut_slice()),
-                &mut work[..n - 1]
+            .apply(
+                View::new(&a, shape.map(|n| n as u64)).unwrap(),
+                &mut work[..n - 1],
+                &mut out.each_mut().map(|x| x.as_mut_slice())
             )
             .is_err());
         assert_eq!(out, [[99.; 5]; 3]);
-        plan.apply_into(
-            shape,
-            &a,
-            &mut out.each_mut().map(|x| x.as_mut_slice()),
+        plan.apply(
+            View::new(&a, shape.map(|n| n as u64)).unwrap(),
             &mut work,
+            &mut out.each_mut().map(|x| x.as_mut_slice()),
         )
         .unwrap();
         assert_eq!(work[n], 42.);
@@ -286,7 +311,6 @@ fn sparse_ranks_against_sorted_votes() {
             for votes in [&offsets[..7], &offsets[..8], &offsets[..]] {
                 for operation in [Operation::Minimum, Operation::Maximum, Operation::Median] {
                     let plan = Neighborhood {
-                        operation,
                         offsets: votes,
                         mode,
                         cval: 13u32,
@@ -295,24 +319,43 @@ fn sparse_ranks_against_sorted_votes() {
                     let mut rounded = vec![0f32; n];
                     let mut total = vec![0f32; n];
                     let mut propagated = vec![Propagate(0f32); n];
-                    plan.rank_into(shape, &src, &mut out, &mut [0; 10]).unwrap();
-                    plan.rank_into(shape, &src, &mut rounded, &mut [0; 10])
-                        .unwrap();
-                    Neighborhood {
+                    plan.rank(
+                        View::new(&src, shape.map(|n| n as u64)).unwrap(),
                         operation,
+                        &mut [0; 10],
+                        ViewMut::new(&mut out, shape.map(|n| n as u64)).unwrap(),
+                    )
+                    .unwrap();
+                    plan.rank(
+                        View::new(&src, shape.map(|n| n as u64)).unwrap(),
+                        operation,
+                        &mut [0; 10],
+                        ViewMut::new(&mut rounded, shape.map(|n| n as u64)).unwrap(),
+                    )
+                    .unwrap();
+                    Neighborhood {
                         offsets: votes,
                         mode,
                         cval: -0f32,
                     }
-                    .rank_into(shape, &floats, &mut total, &mut [0.; 10])
+                    .rank(
+                        View::new(&floats, shape.map(|n| n as u64)).unwrap(),
+                        operation,
+                        &mut [0.; 10],
+                        ViewMut::new(&mut total, shape.map(|n| n as u64)).unwrap(),
+                    )
                     .unwrap();
                     Neighborhood {
-                        operation,
                         offsets: votes,
                         mode,
                         cval: Propagate(-0f32),
                     }
-                    .rank_into(shape, &prop, &mut propagated, &mut [Propagate(0.); 10])
+                    .rank(
+                        View::new(&prop, shape.map(|n| n as u64)).unwrap(),
+                        operation,
+                        &mut [Propagate(0.); 10],
+                        ViewMut::new(&mut propagated, shape.map(|n| n as u64)).unwrap(),
+                    )
                     .unwrap();
                     let rank = match operation {
                         Operation::Median => votes.len() / 2,

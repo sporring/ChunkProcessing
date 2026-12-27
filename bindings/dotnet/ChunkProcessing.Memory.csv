@@ -65,10 +65,10 @@ Native.MergeCounts,apply,exact,one,0,0,-
 Native.MergeLabelFaces,apply,exact,one,0,0,-
 Native.MinimumInto,apply,exact,one,0,0,-
 Native.MinimumPlaneInto,apply,exact,one,0,0,-
-Native.Moments,apply,exact,one,0,0,-
+Native.MomentsThreshold,apply,exact,one,0,0,-
 Native.NotInto,apply,exact,one,0,0,-
 Native.NotPackedInto,apply,exact,one,0,0,-
-Native.Otsu,apply,exact,one,0,0,-
+Native.OtsuThreshold,apply,exact,one,0,0,-
 Native.OuterProduct3Into,apply,exact,one,0,0,-
 Native.PackMaskInto,apply,exact,one,0,0,-
 Native.PackedZonohedralInto,apply,exact,one,0,0,-

@@ -144,3 +144,14 @@ check (result=Array.create 9 77UL && temp=Array.create 9 99UL)
 BitConverter.GetBytes(2UL).CopyTo(savedPlane.Storage,8)
 rejects applyPacked
 check (wordOut=[|0UL;1UL;77UL|])
+
+// A radius-one opening must restore the block at its original position.
+let cube = Array.init 49 (fun i -> if i/7>=2 && i/7<=4 && i%7>=2 && i%7<=4 then 28UL else 0UL)
+let opened = Array.zeroCreate<uint64> 49
+let work = Array.zeroCreate<uint64> 49
+Native.PackedZonohedralInto(Shape3(7UL,7UL,7UL),BinaryFilter.Open,1u,
+                            ReadOnlySpan cube,opened.AsSpan(),work.AsSpan())
+check (opened=cube)
+let erosion = Native.BinaryPlan(BinaryFilter.Erode,1u)
+check (erosion[0].InputRange(7UL,3UL)=struct(2UL,2))
+check (erosion[0].InputRange(7UL,0UL)=struct(0UL,1))

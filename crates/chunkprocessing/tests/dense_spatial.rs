@@ -2,7 +2,7 @@ use chunkprocessing::{
     geometry::Interpolation,
     objects::{boxes_into, edt_into, label_into},
     sampling::{resample_into, Exterior, Mapping, Options},
-    ImageError, Shape, View, Window,
+    ImageError, Shape, View, ViewMut, Window,
 };
 
 #[test]
@@ -213,7 +213,7 @@ fn spline_reconstructs_centers_and_midpoint() {
             exterior: Exterior::Constant,
             fill: 0.,
         };
-        assert_eq!(spline.workspace(shape), Ok(2));
+        assert_eq!(spline.workspace_len(shape), Ok(2));
         let mut dst = [-7.; 3];
         let mut work = [-1.; 3];
         let mut run = |dst: &mut [f64], n| {
@@ -252,14 +252,19 @@ fn derivative_and_structured_votes() {
     gaussian_derivative_into([1, 1, 3], &[0., 1., 0.], &mut dst, &mut [0.; 3], &params).unwrap();
     assert!((dst[1] + 1. / (1. + 2. * (-0.5f64).exp())).abs() < 1e-12);
     let filter = Neighborhood {
-        operation: Operation::Minimum,
         offsets: &[[0, 0, -1], [0, 0, 0], [0, 0, 1]],
         mode: Mode::Reflect,
         cval: 0u8,
     };
     let mut tmp = [0; 3];
     filter
-        .structured_into([1, 1, 3], &[0, 1, 2], &mut tmp, &mut [], &[0., 4., 0.])
+        .structured(
+            View::new(&[0, 1, 2], [1, 1, 3]).unwrap(),
+            Operation::Minimum,
+            &[0., 4., 0.],
+            &mut [],
+            ViewMut::new(&mut tmp, [1, 1, 3]).unwrap(),
+        )
         .unwrap();
     assert_eq!(tmp, [252, 253, 254]);
 }
@@ -288,7 +293,6 @@ fn widened_integer_morphology_saturates_only_after_all_passes() {
             let heights: [i64; 3] = serde_json::from_value(c["heights"].clone()).unwrap();
             for (operation, name) in $cases {
                 let filter = Neighborhood {
-                    operation,
                     offsets: &offsets,
                     mode: Mode::Reflect,
                     cval: 0,
@@ -296,27 +300,44 @@ fn widened_integer_morphology_saturates_only_after_all_passes() {
                 let mut work = [-11i64; 4];
                 let mut dst = [17; 3];
                 let want: [$t; 3] = serde_json::from_value(c[name].clone()).unwrap();
-                let n = filter.structured_workspace(shape).unwrap();
+                let n = filter
+                    .structured_workspace_len(
+                        operation,
+                        Shape::new(shape.map(|n| n as u64)).unwrap(),
+                    )
+                    .unwrap();
                 if n > 0 {
                     assert_eq!(
-                        filter.structured_wide_into(
-                            shape,
-                            &src,
-                            &mut dst,
+                        filter.structured_wide(
+                            View::new(&src, shape.map(|n| n as u64)).unwrap(),
+                            operation,
+                            &heights,
                             &mut work[..n - 1],
-                            &heights
+                            ViewMut::new(&mut dst, shape.map(|n| n as u64)).unwrap()
                         ),
                         Err(ImageError::Workspace)
                     );
                 }
                 let invalid = [0, i64::MIN, 0];
                 assert_eq!(
-                    filter.structured_wide_into(shape, &src, &mut dst, &mut work, &invalid),
+                    filter.structured_wide(
+                        View::new(&src, shape.map(|n| n as u64)).unwrap(),
+                        operation,
+                        &invalid,
+                        &mut work,
+                        ViewMut::new(&mut dst, shape.map(|n| n as u64)).unwrap()
+                    ),
                     Err(ImageError::Kernel)
                 );
                 assert_eq!(dst, [17; 3]);
                 filter
-                    .structured_wide_into(shape, &src, &mut dst, &mut work, &heights)
+                    .structured_wide(
+                        View::new(&src, shape.map(|n| n as u64)).unwrap(),
+                        operation,
+                        &heights,
+                        &mut work,
+                        ViewMut::new(&mut dst, shape.map(|n| n as u64)).unwrap(),
+                    )
                     .unwrap();
                 assert_eq!(dst, want);
                 assert_eq!(work[n], -11);

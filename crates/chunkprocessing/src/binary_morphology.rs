@@ -1,5 +1,5 @@
-//! Ordered line passes for StackProcessing-compatible 3D binary morphology.
-use crate::PlaneWindow;
+//! Exact and directional ball morphology on borrowed storage.
+use crate::{PlaneWindow, Scalar};
 use std::ops::Range;
 
 /// Operation performed by each directional line.
@@ -22,11 +22,44 @@ pub enum MorphologyError {
     Window,
 }
 
-/// One directional pass. Apply in plan order, using the previous pass's results.
+/// A filled 3D structuring element with zero exterior. Use [Self::xy]
+/// to process each XY slice independently. Reuse across pixel types.
+///
+/// ```
+/// use chunkprocessing::{Ball, View, ViewMut};
+/// let ball = Ball::exact(1).unwrap().xy();
+/// let src = View::new(&[0u8, 1, 0, 0, 0, 0], [1, 2, 3]).unwrap();
+/// let mut out = [0; 6];
+/// ball.dilate(src, &mut [], ViewMut::new(&mut out, [1, 2, 3]).unwrap()).unwrap();
+/// assert_eq!(out, [1, 1, 1, 0, 1, 0]);
+/// ```
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Ball {
+    kind: Kind,
+    xy: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Kind {
+    Exact(u32),
+    Zonohedral([u8; 3]),
+}
+
+/// One element of a [Ball] decomposition. Query support for the same
+/// operation used to apply this pass. Erosion reflects the sampling offsets.
 #[derive(Clone, Copy, Debug)]
-pub struct BinaryLine {
-    direction: [isize; 3],
-    length: isize,
+pub struct BallPass(Element);
+
+#[derive(Clone, Copy, Debug)]
+enum Element {
+    Exact {
+        radius: isize,
+        xy: bool,
+    },
+    Line {
+        direction: [isize; 3],
+        length: isize,
+    },
 }
 
 // Jensen et al. zonohedral approximation, Gorpho/pygorpho parameters.
@@ -45,56 +78,215 @@ const LENGTHS: [[u8; 3]; 33] = [
     [9, 8, 6], [10, 9, 5], [12, 8, 6], [14, 7, 7],
 ];
 
-/// Return the separable plan for radius 0..=32. An empty plan means identity.
-pub fn binary_lines(radius: u32) -> Result<impl Iterator<Item = BinaryLine>, MorphologyError> {
-    let &[axis, face, body] = LENGTHS
-        .get(radius as usize)
-        .ok_or(MorphologyError::Radius)?;
-    // Signed XYZ directions matter for even lengths.
-    let groups: [(u8, &[[isize; 3]]); 3] = [
-        (axis, &[[1, 0, 0], [0, -1, 0], [0, 0, 1]]),
-        (
-            face,
-            &[
-                [1, 1, 0],
-                [-1, 1, 0],
-                [-1, 0, -1],
-                [1, 0, -1],
-                [0, 1, 1],
-                [0, -1, 1],
-            ],
-        ),
-        (body, &[[-1, -1, -1], [1, 1, -1], [1, -1, 1], [-1, 1, 1]]),
-    ];
-    Ok(groups
-        .into_iter()
-        .filter(|(length, _)| *length > 1)
-        .flat_map(|(length, directions)| {
-            directions.iter().map(move |&direction| BinaryLine {
-                direction,
-                length: length.into(),
+impl Ball {
+    /// Filled Euclidean ball with integer radius 0..=32.
+    pub fn exact(radius: u32) -> Result<Self, MorphologyError> {
+        if radius > 32 {
+            return Err(MorphologyError::Radius);
+        }
+        Ok(Self {
+            kind: Kind::Exact(radius),
+            xy: false,
+        })
+    }
+
+    /// Separable approximation with radius 0..=32. Even lines have a
+    /// half-sample anchor. Erosion and dilation use opposite offsets.
+    pub fn zonohedral(radius: u32) -> Result<Self, MorphologyError> {
+        let lengths = *LENGTHS
+            .get(radius as usize)
+            .ok_or(MorphologyError::Radius)?;
+        Ok(Self {
+            kind: Kind::Zonohedral(lengths),
+            xy: false,
+        })
+    }
+
+    /// Restrict operations to XY, projecting the directional approximation.
+    pub fn xy(self) -> Self {
+        Self { xy: true, ..self }
+    }
+
+    /// Forward elements in dilation order. Use [Self::passes] for a filter.
+    pub fn decompose(self) -> impl DoubleEndedIterator<Item = BallPass> {
+        let (exact, [axis, face, body]) = match self.kind {
+            Kind::Exact(r) => (
+                (r != 0).then_some(BallPass(Element::Exact {
+                    radius: r as isize,
+                    xy: self.xy,
+                })),
+                [0; 3],
+            ),
+            Kind::Zonohedral(lengths) => (None, lengths),
+        };
+        // Signed XYZ directions matter for even lengths.
+        let groups: [(u8, &[[isize; 3]]); 3] = [
+            (axis, &[[1, 0, 0], [0, -1, 0], [0, 0, 1]]),
+            (
+                face,
+                &[
+                    [1, 1, 0],
+                    [-1, 1, 0],
+                    [-1, 0, -1],
+                    [1, 0, -1],
+                    [0, 1, 1],
+                    [0, -1, 1],
+                ],
+            ),
+            (body, &[[-1, -1, -1], [1, 1, -1], [1, -1, 1], [-1, 1, 1]]),
+        ];
+        exact.into_iter().chain(
+            groups
+                .into_iter()
+                .filter(|(length, _)| *length > 1)
+                .flat_map(move |(length, directions)| {
+                    directions.iter().copied().filter_map(move |mut direction| {
+                        if self.xy {
+                            direction[2] = 0;
+                        }
+                        (direction != [0; 3]).then_some(BallPass(Element::Line {
+                            direction,
+                            length: length.into(),
+                        }))
+                    })
+                }),
+        )
+    }
+
+    /// Ordered passes with operation-specific support. Empty means identity.
+    pub fn passes(self, filter: BinaryFilter) -> impl Iterator<Item = (BinaryOp, BallPass)> {
+        use BinaryOp::*;
+        let ops: &[BinaryOp] = match filter {
+            BinaryFilter::Dilate => &[Dilate],
+            BinaryFilter::Erode => &[Erode],
+            BinaryFilter::Open => &[Erode, Dilate],
+            BinaryFilter::Close => &[Dilate, Erode],
+        };
+        ops.iter().flat_map(move |&op| {
+            let mut passes = self.decompose();
+            std::iter::from_fn(move || {
+                let pass = if op == Erode {
+                    passes.next_back()
+                } else {
+                    passes.next()
+                };
+                pass.map(|pass| (op, pass))
             })
-        }))
+        })
+    }
 }
 
-impl BinaryLine {
+impl BallPass {
+    fn oriented(self, op: BinaryOp) -> Element {
+        match (self.0, op) {
+            (Element::Line { direction, length }, BinaryOp::Erode) => Element::Line {
+                direction: direction.map(|v| -v),
+                length,
+            },
+            _ => self.0,
+        }
+    }
+
     /// Required input planes in ascending Z order, clipped to physical bounds.
-    pub fn input_range(&self, depth: usize, z: usize) -> Result<Range<usize>, MorphologyError> {
+    pub fn input_range(
+        &self,
+        op: BinaryOp,
+        depth: usize,
+        z: usize,
+    ) -> Result<Range<usize>, MorphologyError> {
         if z >= depth {
             return Err(MorphologyError::Shape);
         }
-        let dz = self.direction[2];
-        let a = -((self.length - 1) / 2) * dz;
-        let b = (self.length / 2) * dz;
+        let (a, b) = match self.oriented(op) {
+            Element::Line {
+                direction: [_, _, dz],
+                length,
+            } => (-((length - 1) / 2) * dz, (length / 2) * dz),
+            Element::Exact { radius, xy } => {
+                if xy {
+                    (0, 0)
+                } else {
+                    (-radius, radius)
+                }
+            }
+        };
         Ok(z.saturating_add_signed(a.min(b))..(z + 1).saturating_add_signed(a.max(b)).min(depth))
+    }
+
+    fn offsets(self, op: BinaryOp, mut vote: impl FnMut([isize; 3])) {
+        match self.oriented(op) {
+            Element::Line { direction, length } => {
+                for t in -((length - 1) / 2)..=length / 2 {
+                    vote(direction.map(|v| t * v));
+                }
+            }
+            Element::Exact { radius: r, xy } => {
+                let depth = if xy { 0 } else { r };
+                for z in -depth..=depth {
+                    let rr = r * r - z * z;
+                    let h = rr.isqrt();
+                    for y in -h..=h {
+                        let w = (rr - y * y).isqrt();
+                        for x in -w..=w {
+                            vote([x, y, z]);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    pub(crate) fn extrema<'a, T: Scalar + 'a>(
+        self,
+        op: BinaryOp,
+        max: bool,
+        z: usize,
+        w: usize,
+        plane: impl Fn(usize) -> Option<&'a [T]>,
+        dst: &mut [T],
+    ) {
+        dst.fill(if max { T::LOW } else { T::HIGH });
+        self.offsets(op, |[dx, dy, dz]| {
+            crate::array_filters::combine(
+                (crate::array_filters::Mode::Constant, T::default()),
+                z.checked_add_signed(dz).and_then(&plane),
+                dst,
+                w,
+                dy as i64,
+                dx as i64,
+                max,
+            );
+        });
+    }
+
+    /// Erode one byte-mask plane with this element. See [Self::apply].
+    #[inline]
+    pub fn erode(
+        &self,
+        src: PlaneWindow<'_, u8, impl AsRef<[u8]>>,
+        z: usize,
+        dst: &mut [u8],
+    ) -> Result<(), MorphologyError> {
+        self.apply(src, BinaryOp::Erode, z, dst)
+    }
+
+    /// Dilate one byte-mask plane with this element. See [Self::apply].
+    #[inline]
+    pub fn dilate(
+        &self,
+        src: PlaneWindow<'_, u8, impl AsRef<[u8]>>,
+        z: usize,
+        dst: &mut [u8],
+    ) -> Result<(), MorphologyError> {
+        self.apply(src, BinaryOp::Dilate, z, dst)
     }
 
     /// Write one full XY plane. Cover the required input_range() with independent
     /// X-contiguous planes of 0/1 bytes. Outside the image each pass reads zero.
-    pub fn apply_into(
+    pub fn apply(
         &self,
-        op: BinaryOp,
         src: PlaneWindow<'_, u8, impl AsRef<[u8]>>,
+        op: BinaryOp,
         z: usize,
         dst: &mut [u8],
     ) -> Result<(), MorphologyError> {
@@ -102,25 +294,32 @@ impl BinaryLine {
         if height * width != dst.len() {
             return Err(MorphologyError::Shape);
         }
-        let range = self.input_range(depth, z)?;
+        let range = self.input_range(op, depth, z)?;
         let planes = src
             .require(range.clone())
             .map_err(|_| MorphologyError::Window)?;
 
-        let [dx, dy, dz] = self.direction;
-        // Every planned line includes t=0 and t=1. AND and OR are exact
+        let Element::Line {
+            direction: [dx, dy, dz],
+            length,
+        } = self.oriented(op)
+        else {
+            self.extrema(op, op == BinaryOp::Dilate, z, width, |q| src.plane(q), dst);
+            return Ok(());
+        };
+        // Every directional line includes t=0 and t=1. AND and OR are exact
         // in any order within a pass. Never reorder the passes themselves.
-        if op == BinaryOp::Erode && dz != 0 && planes.len() < self.length as usize {
+        if op == BinaryOp::Erode && dz != 0 && planes.len() < length as usize {
             dst.fill(0);
             return Ok(());
         }
         let center = planes[z - range.start].as_ref();
         let neighbor = z.checked_add_signed(dz).and_then(|q| src.plane(q));
         pair_into(op, center, neighbor, [dx, dy], width, dst);
-        if self.length == 2 {
+        if length == 2 {
             return Ok(());
         }
-        for t in (-((self.length - 1) / 2)..0).chain(2..=self.length / 2) {
+        for t in (-((length - 1) / 2)..0).chain(2..=length / 2) {
             let Some(source_z) = z.checked_add_signed(t * dz).filter(|&i| i < depth) else {
                 continue;
             };
@@ -222,7 +421,7 @@ fn pair_into(
     }
 }
 
-/// Sequence of directional operations approximating a 3D ball.
+/// Binary operations on a ball.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BinaryFilter {
     /// Expand the foreground along the line.
@@ -233,35 +432,6 @@ pub enum BinaryFilter {
     Open,
     /// Dilate then erode.
     Close,
-}
-
-/// A pass consumes the previous pass's domain, including physical edges.
-pub fn binary_plan(
-    op: BinaryFilter,
-    radius: u32,
-) -> Result<impl Iterator<Item = (BinaryOp, BinaryLine)>, MorphologyError> {
-    use BinaryOp::*;
-    let (a, b) = match op {
-        BinaryFilter::Dilate => (Dilate, None),
-        BinaryFilter::Erode => (Erode, None),
-        BinaryFilter::Open => (Erode, Some(Dilate)),
-        BinaryFilter::Close => (Dilate, Some(Erode)),
-    };
-    Ok(binary_lines(radius)?.map(move |line| (a, line)).chain(
-        binary_lines(if b.is_some() { radius } else { 0 })?.map(move |line| (b.unwrap_or(a), line)),
-    ))
-}
-
-/// Apply the existing signed line plan in XY only, as if the selected
-/// slice repeated indefinitely through Z. Keep even anchors and duplicates.
-pub fn binary_plan_xy(
-    op: BinaryFilter,
-    radius: u32,
-) -> Result<impl Iterator<Item = (BinaryOp, BinaryLine)>, MorphologyError> {
-    Ok(binary_plan(op, radius)?.filter_map(|(op, mut line)| {
-        line.direction[2] = 0;
-        (line.direction != [0; 3]).then_some((op, line))
-    }))
 }
 
 /// Pair of binary branches combined by mask difference.
@@ -276,31 +446,65 @@ pub enum BinaryContrast {
     /// Foreground remaining after subtracting the erosion.
     Contour,
 }
-/// Branches for foreground difference. None means retain the input.
-pub fn binary_branches(
-    op: BinaryContrast,
-    radius: u32,
-) -> Result<(Option<BinaryFilter>, Option<BinaryFilter>, u32), MorphologyError> {
-    use BinaryContrast::*;
-    use BinaryFilter::*;
-    if radius > 32 && op != Contour {
-        return Err(MorphologyError::Radius);
+impl Ball {
+    /// Foreground difference branches and effective geometry. None forwards
+    /// the input. Contour uses radius one of the selected family.
+    pub fn branches(
+        self,
+        op: BinaryContrast,
+    ) -> (Option<BinaryFilter>, Option<BinaryFilter>, Self) {
+        use BinaryContrast::*;
+        use BinaryFilter::*;
+        match op {
+            WhiteTopHat => (None, Some(Open), self),
+            BlackTopHat => (Some(Close), None, self),
+            Gradient => (Some(Dilate), Some(Erode), self),
+            Contour => (
+                None,
+                Some(Erode),
+                Self {
+                    kind: match self.kind {
+                        Kind::Exact(_) => Kind::Exact(1),
+                        Kind::Zonohedral(_) => Kind::Zonohedral(LENGTHS[1]),
+                    },
+                    ..self
+                },
+            ),
+        }
     }
-    Ok(match op {
-        WhiteTopHat => (None, Some(Open), radius),
-        BlackTopHat => (Some(Close), None, radius),
-        Gradient => (Some(Dilate), Some(Erode), radius),
-        Contour => (None, Some(Erode), 1),
-    })
 }
 
-impl BinaryLine {
+impl BallPass {
+    /// Erode one packed plane with this element. See [Self::apply_packed].
+    #[inline]
+    pub fn erode_packed(
+        &self,
+        src: PlaneWindow<'_, u64, impl AsRef<[u64]>>,
+        width: usize,
+        z: usize,
+        dst: &mut [u64],
+    ) -> Result<(), MorphologyError> {
+        self.apply_packed(src, BinaryOp::Erode, width, z, dst)
+    }
+
+    /// Dilate one packed plane with this element. See [Self::apply_packed].
+    #[inline]
+    pub fn dilate_packed(
+        &self,
+        src: PlaneWindow<'_, u64, impl AsRef<[u64]>>,
+        width: usize,
+        z: usize,
+        dst: &mut [u64],
+    ) -> Result<(), MorphologyError> {
+        self.apply_packed(src, BinaryOp::Dilate, width, z, dst)
+    }
+
     /// Apply this pass to packed XY planes. The window width counts words.
     /// The separate logical width counts pixels. Require zero row padding.
-    pub fn apply_packed_into(
+    pub fn apply_packed(
         &self,
-        op: BinaryOp,
         src: PlaneWindow<'_, u64, impl AsRef<[u64]>>,
+        op: BinaryOp,
         w: usize,
         z: usize,
         dst: &mut [u64],
@@ -322,7 +526,7 @@ impl BinaryLine {
         if pitch != w.div_ceil(64) || dst.len() != pitch * h || h.checked_mul(w).is_none() {
             return Err(MorphologyError::Shape);
         }
-        let range = self.input_range(depth, z)?;
+        let range = self.input_range(op, depth, z)?;
         let first = range.start;
         let planes = src.require(range).map_err(|_| MorphologyError::Window)?;
         if CHECK_PADDING && !w.is_multiple_of(64) {
@@ -331,16 +535,51 @@ impl BinaryLine {
                     .map_err(|_| MorphologyError::Window)?;
             }
         }
-        let [dx, dy, dz] = self.direction;
+        let Element::Line {
+            direction: [dx, dy, dz],
+            length,
+        } = self.oriented(op)
+        else {
+            let erode = op == BinaryOp::Erode;
+            dst.fill(if erode { !0 } else { 0 });
+            self.offsets(op, |[dx, dy, dz]| {
+                let Some(source) = z.checked_add_signed(dz).and_then(|q| src.plane(q)) else {
+                    if erode {
+                        dst.fill(0);
+                    }
+                    return;
+                };
+                let top = dy.saturating_neg().max(0) as usize;
+                let start = top.min(h) * pitch;
+                let n = h.saturating_sub(dy.unsigned_abs()) * pitch;
+                if erode {
+                    dst[..start].fill(0);
+                    dst[start + n..].fill(0);
+                }
+                if n == 0 {
+                    return;
+                }
+                let from = dy.max(0) as usize * pitch;
+                let b = &source[from..from + n];
+                let out = &mut dst[start..start + n];
+                if erode {
+                    merge_words::<false, true>(b, b, dx, pitch, out);
+                } else {
+                    merge_words::<false, false>(b, b, dx, pitch, out);
+                }
+            });
+            crate::binary::clear_tail(dst, w);
+            return Ok(());
+        };
         let center = planes[z - first].as_ref();
         let erode = op == BinaryOp::Erode;
-        if erode && dz != 0 && planes.len() < self.length as usize {
+        if erode && dz != 0 && planes.len() < length as usize {
             dst.fill(0);
             return Ok(());
         }
         // Every line has t=0 and t=1. Read the center in the first
         // combination. Subsequent offsets update the same destination.
-        for t in (1..=self.length / 2).chain(-((self.length - 1) / 2)..0) {
+        for t in (1..=length / 2).chain(-((length - 1) / 2)..0) {
             let Some(zz) = z.checked_add_signed(t * dz).filter(|&i| i < depth) else {
                 if t == 1 {
                     dst.copy_from_slice(center);
@@ -383,7 +622,7 @@ impl BinaryLine {
 }
 
 // CPU tuning: merge adjacent words only within the same physical row.
-// The longest supported line has offsets of at most seven bits.
+// Maximum shifts are seven bits for lines and 32 bits for exact balls.
 #[inline]
 fn merge_words<const FIRST: bool, const ERODE: bool>(
     a: &[u64],
@@ -423,61 +662,93 @@ fn merge_words<const FIRST: bool, const ERODE: bool>(
     }
 }
 
-/// Apply a full directional plan to a resident packed ZYX volume.
-///
-/// Supply logical dimensions in pixels. All arrays contain native UInt64
-/// words. For radius zero pass empty scratch. Otherwise provide one disjoint
-/// packed volume as scratch. For streaming use [BinaryLine::apply_packed_into].
-pub fn packed_zonohedral_into(
-    [depth, h, w]: [usize; 3],
-    src: &[u64],
-    filter: BinaryFilter,
-    radius: u32,
-    dst: &mut [u64],
-    scratch: &mut [u64],
-) -> Result<(), MorphologyError> {
-    let mut plan = binary_plan(filter, radius)?;
-    let pitch = w.div_ceil(64);
-    let area = h.checked_mul(pitch).ok_or(MorphologyError::Shape)?;
-    if depth.checked_mul(area) != Some(src.len())
-        || src.len() != dst.len()
-        || scratch.len() != if radius == 0 { 0 } else { src.len() }
-    {
-        return Err(MorphologyError::Shape);
+impl Ball {
+    /// Number of caller-owned UInt64 scratch words for [Self::apply_packed].
+    pub fn packed_workspace_len(
+        self,
+        filter: BinaryFilter,
+        shape: [usize; 3],
+    ) -> Result<usize, MorphologyError> {
+        let words = packed_len(shape)?;
+        Ok(if self.passes(filter).nth(1).is_some() {
+            words
+        } else {
+            0
+        })
     }
-    crate::BinaryView::packed(src, w).map_err(|_| MorphologyError::Shape)?;
-    let Some(first) = plan.next() else {
-        dst.copy_from_slice(src);
-        return Ok(());
-    };
-    let apply = |(op, line): (BinaryOp, BinaryLine), a: &[u64], b: &mut [u64]| {
-        // The largest Z support in LENGTHS is fourteen. Borrow just
-        // its row-major interval, with no plane copies or heap table.
-        let mut table: [&[u64]; 14] = [&[]; 14];
-        for (z, d) in b.chunks_exact_mut(area).enumerate() {
-            let need = line.input_range(depth, z)?;
-            let entries = &mut table[..need.len()];
-            for (p, i) in entries.iter_mut().zip(need.clone()) {
-                *p = &a[i * area..(i + 1) * area];
+
+    /// Apply to a resident packed ZYX volume with logical dimensions in pixels.
+    /// For streaming use [Self::passes] and [BallPass::apply_packed].
+    pub fn apply_packed(
+        self,
+        src: &[u64],
+        shape: [usize; 3],
+        filter: BinaryFilter,
+        scratch: &mut [u64],
+        dst: &mut [u64],
+    ) -> Result<(), MorphologyError> {
+        let [depth, h, w] = shape;
+        let pitch = w.div_ceil(64);
+        if packed_len(shape)? != src.len() || dst.len() != src.len() {
+            return Err(MorphologyError::Shape);
+        }
+        let scratch = scratch
+            .get_mut(..self.packed_workspace_len(filter, shape)?)
+            .ok_or(MorphologyError::Shape)?;
+        crate::BinaryView::packed(src, w).map_err(|_| MorphologyError::Shape)?;
+        let area = h * pitch;
+        let apply = |(op, line): (BinaryOp, BallPass), a: &[u64], b: &mut [u64]| {
+            // Exact balls need up to 65 planes. Borrow just
+            // its row-major interval, with no plane copies or heap table.
+            let mut table: [&[u64]; 65] = [&[]; 65];
+            for (z, d) in b.chunks_exact_mut(area).enumerate() {
+                let need = line.input_range(op, depth, z)?;
+                let entries = &mut table[..need.len()];
+                for (p, i) in entries.iter_mut().zip(need.clone()) {
+                    *p = &a[i * area..(i + 1) * area];
+                }
+                let win = PlaneWindow::new([depth, h, pitch], need.start, entries)
+                    .map_err(|_| MorphologyError::Window)?;
+                // The source passed BinaryView::packed above. Subsequent
+                // inputs were written exclusively by this plan, which clears
+                // every tail (or fills the entire plane with zero).
+                line.apply_packed_window::<false>(op, win, w, z, d)?;
             }
-            let win = PlaneWindow::new([depth, h, pitch], need.start, entries)
-                .map_err(|_| MorphologyError::Window)?;
-            // The source passed BinaryView::packed above. Subsequent
-            // inputs were written exclusively by this plan, which clears
-            // every tail (or fills the entire plane with zero).
-            line.apply_packed_window::<false>(op, win, w, z, d)?;
+            Ok(())
+        };
+        self.run(filter, src, scratch, dst, apply)
+    }
+
+    pub(crate) fn run<T: Copy, E>(
+        self,
+        filter: BinaryFilter,
+        src: &[T],
+        scratch: &mut [T],
+        dst: &mut [T],
+        apply: impl Fn((BinaryOp, BallPass), &[T], &mut [T]) -> Result<(), E>,
+    ) -> Result<(), E> {
+        let mut plan = self.passes(filter);
+        let Some(first) = plan.next() else {
+            dst.copy_from_slice(src);
+            return Ok(());
+        };
+        let (mut current, mut next) = if self.passes(filter).count() % 2 == 1 {
+            (dst, scratch)
+        } else {
+            (scratch, dst)
+        };
+        apply(first, src, current)?;
+        for pass in plan {
+            apply(pass, current, next)?;
+            std::mem::swap(&mut current, &mut next);
         }
         Ok(())
-    };
-    let (mut current, mut next) = if binary_plan(filter, radius)?.count() % 2 == 1 {
-        (dst, scratch)
-    } else {
-        (scratch, dst)
-    };
-    apply(first, src, current)?;
-    for pass in plan {
-        apply(pass, current, next)?;
-        std::mem::swap(&mut current, &mut next);
     }
-    Ok(())
+}
+
+fn packed_len([d, h, w]: [usize; 3]) -> Result<usize, MorphologyError> {
+    if d == 0 || h == 0 || w == 0 || d.checked_mul(h).and_then(|n| n.checked_mul(w)).is_none() {
+        return Err(MorphologyError::Shape);
+    }
+    Ok(d * h * w.div_ceil(64))
 }

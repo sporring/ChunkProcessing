@@ -276,13 +276,12 @@ fn claim_row(tags: &mut [RowTag], start: usize, key: usize, output: usize) -> Op
 
 impl<T: GreySample> Neighborhood<'_, T> {
     /// Number of typed scratch elements for non-flat morphology.
-    pub fn structured_workspace(&self, shape: [usize; 3]) -> Result<usize> {
-        let [d, h, w] = shape;
-        elements(shape)?;
-        if self.offsets.is_empty() || !T::TOPHAT || matches!(self.operation, Median | Maximum) {
+    pub fn structured_workspace_len(&self, op: Operation, shape: Shape<3>) -> Result<usize> {
+        let [d, h, w] = dimensions(shape)?;
+        if self.offsets.is_empty() || !T::TOPHAT || matches!(op, Median | Maximum) {
             return Err(ImageError::Kernel);
         }
-        Ok(if matches!(self.operation, Minimum | Dilation) {
+        Ok(if matches!(op, Minimum | Dilation) {
             0
         } else {
             self.offsets.len().min((d * h - 1).max(1)) * w
@@ -290,28 +289,28 @@ impl<T: GreySample> Neighborhood<'_, T> {
     }
 
     /// Heights apply before the extrema and conversion occurs once per pass.
-    pub fn structured_into(
+    pub fn structured(
         &self,
-        shape: [usize; 3],
-        src: &[T],
-        dst: &mut [T],
-        work: &mut [T],
+        src: View<T, 3>,
+        op: Operation,
         heights: &[f64],
+        work: &mut [T],
+        dst: ViewMut<T, 3>,
     ) -> Result<()> {
         if heights.iter().any(|&v| !T::valid_height(v)) {
             return Err(ImageError::Kernel);
         }
-        self.structured_passes(shape, src, dst, work, heights)
+        self.structured_passes(src, op, heights, work, dst)
     }
 
     /// Keep exact signed votes through both passes and any top-hat difference.
-    pub fn structured_wide_into(
+    pub fn structured_wide(
         &self,
-        shape: [usize; 3],
-        src: &[T],
-        dst: &mut [T],
-        work: &mut [i64],
+        src: View<T, 3>,
+        op: Operation,
         heights: &[i64],
+        work: &mut [i64],
+        dst: ViewMut<T, 3>,
     ) -> Result<()>
     where
         T: Into<i64> + TryFrom<i64>,
@@ -321,7 +320,7 @@ impl<T: GreySample> Neighborhood<'_, T> {
         if heights.iter().any(|v| v.unsigned_abs() > 1 << 32) {
             return Err(ImageError::Kernel);
         }
-        self.structured_passes(shape, src, dst, work, heights)
+        self.structured_passes(src, op, heights, work, dst)
     }
 
     // CPU tuning: contiguous X spans keep the boundary and height
@@ -367,27 +366,25 @@ impl<T: GreySample> Neighborhood<'_, T> {
 
     fn structured_passes<A: Votes<T>>(
         &self,
-        shape: [usize; 3],
-        src: &[T],
-        dst: &mut [T],
-        work: &mut [A::Cache],
+        src: View<T, 3>,
+        op: Operation,
         heights: &[A],
+        work: &mut [A::Cache],
+        mut dst: ViewMut<T, 3>,
     ) -> Result<()>
     where
         T: Into<A>,
     {
-        let n = elements(shape)?;
-        if src.len() != n || dst.len() != n {
-            return Err(ImageError::Buffer);
-        }
+        let domain = src.shape();
+        let (src, dst) = dense_pair(src, &mut dst)?;
         if heights.len() != self.offsets.len() {
             return Err(ImageError::Kernel);
         }
         let work = work
-            .get_mut(..self.structured_workspace(shape)?)
+            .get_mut(..self.structured_workspace_len(op, domain)?)
             .ok_or(ImageError::Workspace)?;
-        let [d, h, w] = shape;
-        let opening = matches!(self.operation, Minimum | Opening | WhiteTophat);
+        let [d, h, w] = dimensions(domain)?;
+        let opening = matches!(op, Minimum | Opening | WhiteTophat);
         let location = |row: usize, [dz, dy, dx]: [i32; 3], dilate: bool| {
             let sign = if dilate { -1i64 } else { 1 };
             let z = self.mode.shift(row / h, sign * i64::from(dz), d);
@@ -411,7 +408,7 @@ impl<T: GreySample> Neighborhood<'_, T> {
                 for (b, chunk) in row.chunks_mut(BLOCK).enumerate() {
                     let best = first(i, b, chunk.len());
                     for (v, value) in chunk.iter_mut().zip(best) {
-                        *v = value.finish(self.cval, self.operation);
+                        *v = value.finish(self.cval, op);
                     }
                 }
             }
@@ -420,7 +417,7 @@ impl<T: GreySample> Neighborhood<'_, T> {
         // CPU tuning: keep the spatial mapping for reuse across output
         // rows, but resolve conflicts before another block needs the row.
         let slots = work.len() / w;
-        let planes = self.cache_layout(shape).0.min(d);
+        let planes = self.cache_layout([d, h, w]).0.min(d);
         let mut tags = crate::filled(
             slots,
             RowTag {
@@ -487,7 +484,7 @@ impl<T: GreySample> Neighborhood<'_, T> {
                     self.vote(sums, Some(block), b * BLOCK, dx, height, opening);
                 }
                 for (x, v) in chunk.iter_mut().enumerate() {
-                    *v = best[x].finish(src[i * w + b * BLOCK + x], self.operation);
+                    *v = best[x].finish(src[i * w + b * BLOCK + x], op);
                 }
             }
         }

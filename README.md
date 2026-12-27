@@ -125,9 +125,9 @@ which entry points support streaming.
 
 ## What you can compute
 
-- [Filters and morphology](docs/API.md#filters-and-morphology) include extrema, median, convolution, Gaussian smoothing and derivatives.
+- [Filters and morphology](docs/API.md#filters-and-morphology) include extrema, median, convolution, Gaussian smoothing and derivatives. The Rust development API offers [exact and zonohedral balls](docs/API.md#ball-morphology-in-rust).
 - [Geometry and objects](docs/API.md#geometry-and-objects) include resampling, labeling, bounding boxes and distance transforms.
-- [Measurements and features](docs/API.md#measurements-and-features) include statistics, histograms, structure tensors and keypoint responses. Rust [names the six tensor components](docs/API.md#named-symmetric-tensors-in-rust) and borrows each separately. For [symmetric 3×3 matrices](docs/API.md#batched-symmetric-matrices), request eigenvalues, one direction or the full eigensystem.
+- [Measurements and features](docs/API.md#measurements-and-features) include statistics, [histogram moments and thresholds](docs/API.md#histogram-queries), structure tensors and keypoint responses. Rust [borrows the six independent matrix entries](docs/API.md#named-symmetric-matrices-in-rust) separately. For [symmetric 3×3 matrices](docs/API.md#batched-symmetric-matrices), request eigenvalues, one direction or the full eigensystem.
 - [Packed binary images](docs/API.md#packed-binary-images) in the development sources support thresholding, comparisons, logic, morphology and foreground counts. Keep masks packed between operations or continue using byte masks.
 - [Intensity, masks and components](docs/API.md#intensity-masks-and-components) include thresholding, noise and vector operations. Rust and .NET can [prepare a dense histogram once](docs/API.md#prepared-histogram-equalization) and equalize successive spans in order.
 - [Fourier transforms](docs/API.md#fourier-transforms) support real and complex volumes in all three languages. Rust and .NET also support separate XY and Z passes, with in-place Z across independently allocated planes.

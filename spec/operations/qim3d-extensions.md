@@ -80,9 +80,9 @@ votes too. Compare in Float64, store once per pass in the source type.
 For integral images require integral heights of magnitude ≤ 2³²,
 truncate and wrap to the storage width. Top-hat subtractions wrap as
 before. Use finite floating samples with representable intermediates.
-Rust `Neighborhood::structured_into(shape, src, dst, work, heights)`
+Rust `Neighborhood::structured(src, op, heights, work, dst)`
 uses constant pixel scratch for a single pass. For two passes,
-`structured_workspace(shape)` counts W × min(active votes, max(1, D×H−1))
+`structured_workspace_len(op, shape)` counts W × min(active votes, max(1, D×H−1))
 typed elements for a row cache. Plan and cache metadata use O(votes)
 storage. Compare exact integers and the floating budgets
 above. Keep Boolean morphology flat.
@@ -140,7 +140,7 @@ For example, `zoom_plan(a.shape, (7,9), a.dtype, order=3,
 prefilter=True).apply_into(a, out)`.
 
 Rust `sampling::Spline { rank, order, exterior, fill }` provides
-`workspace(shape)` and `resample_into(shape, src, output, mapping, dst,
+`workspace_len(shape)` and `resample_into(shape, src, output, mapping, dst,
 work)`. Filter full real axes in array order with the stable poles of
 the centered cardinal B-spline, causal then anticausal, skipping singletons
 of the coefficient field. Evaluate the tensor product of order+1 taps

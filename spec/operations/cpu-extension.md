@@ -14,7 +14,7 @@ fn example() -> Result<(), ImageError> {
     let plan = filters::box_filter([0, 0, 1])?;
     let mut work = vec![0.0; plan.workspace_len(source.shape())?];
     let mut out = [0.0; 3];
-    plan.apply_into(source, ViewMut::new(&mut out, [1, 1, 3])?, &mut work)?;
+    plan.apply(source, &mut work, ViewMut::new(&mut out, [1, 1, 3])?)?;
     assert_eq!(out, [3.0, 6.0, 5.0]);
 
     let mut magnitude = [0.0];
@@ -36,7 +36,7 @@ Private C entry points cp_v1_rgb_split, cp_v1_rgb_join and cp_v1_magnitude_f32 t
 
 Use [filters](filters.md) and [intensity](intensity.md) for formulas. `minimum_into(src,axes,dst)` matches maximum_into with min, including selected axes, ranks 1–4, reflected radius one and caller region. For example [1,4,2,9,3] becomes [1,1,2,2,3]. In `filters` use Window<T,3> and ViewMut<T,3> in ZYX order.
 
-* `box_filter([rz,ry,rx])` returns a reusable separable plan with the Gaussian workspace_len, apply_into interfaces. Equal f32 weights, XYZ typed passes, zero exterior, full XY output with clipped Z support. Allocate only the three coefficient lists on construction. `derivative_into(src,axis,order,dst)` uses the listed order 1–6 stencil via f32 convolution on a single axis (Z=0,Y=1,X=2).
+* `box_filter([rz,ry,rx])` returns a reusable separable plan with the Gaussian workspace_len, apply interfaces. Equal f32 weights, XYZ typed passes, zero exterior, full XY output with clipped Z support. Allocate only the three coefficient lists on construction. `derivative_into(src,axis,order,dst)` uses the listed order 1–6 stencil via f32 convolution on a single axis (Z=0,Y=1,X=2).
 * `sobel_into(src,dst)` returns StackProcessing f32 magnitude, using the specified three smoothing orders, zero exterior and one neighbor per axis. No working image. [median_into(src,radius,dst,scratch)](median.md) takes MedianSample values (integer or total-ordered floating point) with zero exterior and a caller selection buffer of at least (2r+1)^k samples for k nonsingleton domain axes. All three support partial output regions and reject missing internal halo before writing.
 * `intensity::arithmetic_into(a,b,op,out)` uses f32 slices and Operand::Samples(slice) or Scalar(value) on either side. Arithmetic is Add, Subtract, Multiply, Divide, Minimum or Maximum. Reject zero divisors before writing. `compare_into(a,b,relation,out)` accepts matching typed slices and emits byte masks for Equal, NotEqual, Less, LessEqual, Greater and GreaterEqual. `range_into(a,[lo,hi],out)` accepts f32 and includes both bounds.
 * `mask_into(a,mask,outside,out)` selects typed samples on nonzero bytes. `logic_into(a,b,op,out)` applies byte And, Or, Xor or Difference (nonzero a and zero b), and `not_into(a,out)` tests zero. `cast_into(a,out)` accepts lossless conversions implementing From, including u8/u16 to f32. No narrowing policy is implied. All are single-pass constant scratch except division validation.
@@ -45,15 +45,15 @@ Use [filters](filters.md) and [intensity](intensity.md) for formulas. `minimum_i
 
 In `reductions` follow the [reduction rules](reductions.md). `Statistics::of(&[f32])` returns a mergeable state with count, min, max, sum, mean, variance() and std_dev(). Call merge(other) in source order. Empty partials are identities with infinite extrema and zero other fields. Use f64 centered sums, sample variance and checked u64 counts.
 
-`histogram_into(samples,bins)` for u8/i8/u16/i16 overwrites 256 or 65536 u64 bins respectively. `binned_into(&[T],edges,bins)` replaces counts for the same eight types as `accumulate_binned_into`. It uses strictly increasing finite left edges and skips nonfinite samples. Clamp underflow and overflow into the first and last bins. `merge_counts(dst,counts)` assumes identical domains and checks for overflow before addition. [HistogramView](reductions.md#borrowed-histogram-estimators) accepts integer, uniform or explicit coordinates and u64 masses for `otsu()`, `moments()` and `quantile(q)`. Skip empty bins, reject zero total. For keys [0,10] with counts [3,3] the two thresholds are 5, median is 0. No heap storage. These are StackProcessing conventions. Keep Python threshold estimation separate.
+`histogram_into(samples,bins)` for u8/i8/u16/i16 overwrites 256 or 65536 u64 bins respectively. `binned_into(&[T],edges,bins)` replaces counts for the same eight types as `accumulate_binned_into`. It uses strictly increasing finite left edges and skips nonfinite samples. Clamp underflow and overflow into the first and last bins. `merge_counts(dst,counts)` assumes identical domains and checks for overflow before addition. [HistogramView](reductions.md#borrowed-histogram-estimators) accepts integer, uniform or explicit coordinates and u64 masses for `otsu_threshold()`, `moments_threshold()` and `quantile(q)`. Skip empty bins, reject zero total. For keys [0,10] with counts [3,3] the two thresholds are 5, median is 0. No heap storage. These are StackProcessing conventions. Keep Python threshold estimation separate.
 
 ## Geometry
 
 `geometry::crop_into(src,offset,dst)` copies from global output indices plus a ZYX u64 offset, using contiguous runs across borrowed windows. The adapter resolves inclusive bounds and client-specific zero maxima before calling. `resize_into(src,output_shape,Interpolation::Nearest | Linear,dst)` uses f32 windows, global output coordinates, XYZ endpoint spacing and f64 interpolation. Half ties round up. Each singleton input axis maps all output coordinates to source index zero. A singleton output axis samples source index zero. `affine_into(src,xyz_rows,background,dst)` takes three f64 rows of four coefficients mapping global output XYZ indices to input XYZ. The host composes physical geometry. Require a finite nonsingular linear part, interpolate XYZ using f32 fractions, fill outside [0,size−1) per axis including exact final indices. Reject spatial indices above 2^53. Verify coverage of every needed neighbor before writes. All three take Window<T,3> and ViewMut<T,3>, constant scratch. See [geometry](geometry.md).
 
-## Named symmetric tensors
+## Named symmetric matrices
 
-Rust exports `SymmetricTensor3<C>` from the crate root and `tensor`. The
+Rust exports `SymmetricMatrix3<C>` from the crate root and `tensor`. The
 six public fields `xx`, `xy`, `xz`, `yy`, `yz`, `zz` all have type C.
 They describe the symmetric matrix with rows (xx,xy,xz), (xy,yy,yz),
 (xz,yz,zz). A field can hold a scalar, an entire component slice or a
@@ -61,15 +61,15 @@ positioned view. The axes name spatial directions independently of the
 ZYX order used to locate pixels. Field order in a literal is immaterial.
 
 ```rust
-let tensor = SymmetricTensor3 { xx, xy, xz, yy, yz, zz };
-tensor_response3_into(tensor, TensorResponse::Forstner, dst)?;
+let matrix = SymmetricMatrix3 { xx, xy, xz, yy, yz, zz };
+tensor_response3_into(matrix, TensorResponse::Forstner, dst)?;
 ```
 
-- `SymmetricTensor3::from_upper_triangle([C; 6]) -> Self` and
+- `SymmetricMatrix3::from_upper_triangle([C; 6]) -> Self` and
   `into_upper_triangle(self) -> [C; 6]` move components in XX, XY, XZ,
   YY, YZ, ZZ order. Use this mapping explicitly at array boundaries.
-- `as_slices<T>(&self) -> SymmetricTensor3<&[T]>` for `C: AsRef<[T]>`
-  and `as_mut_slices<T>(&mut self) -> SymmetricTensor3<&mut [T]>`
+- `as_slices<T>(&self) -> SymmetricMatrix3<&[T]>` for `C: AsRef<[T]>`
+  and `as_mut_slices<T>(&mut self) -> SymmetricMatrix3<&mut [T]>`
   for `C: AsMut<[T]>` reborrow existing storage. No pixel copy, heap
   allocation, interleaving or new scratch. Shared slices can alias.
   Exclusive slices must be disjoint.
@@ -89,7 +89,7 @@ symmetric matrix with upper triangle (4, 1, 2, 5, 3, 6) has determinant
 
 ## Symmetric outer product
 
-`components::outer_product3_into([gx, gy, gz]: [&[f32]; 3], dst: SymmetricTensor3<&mut [f32]>) -> Result<(), ImageError>`
+`components::outer_product3_into([gx, gy, gz]: [&[f32]; 3], dst: SymmetricMatrix3<&mut [f32]>) -> Result<(), ImageError>`
 takes nine equally long nonempty flat spans of corresponding samples.
 Return ImageError::Buffer before any write for unequal or zero lengths.
 Inputs may repeat. The [binding](../bindings.md#symmetric-outer-product-of-three-float32-components)
@@ -104,9 +104,38 @@ independent components of a symmetric matrix in the order used by eigen3.
 
 ## Tensors and PCA
 
-`tensor::TensorPlan::new(sigma,rho)` takes two optional (f64 sigma, usize radius) pairs. None or zero sigma skips that smoothing and its support. Omit the smoothed slab for inactive initial smoothing and write products directly to the outputs for inactive integration. Derivatives remain active. An explicit radius resolves differing scalar/vector defaults. On `apply_into(src, dst: SymmetricTensor3<ViewMut<f32, 3>>, work)` supply six equally located full XY f32 slabs and at least `workspace_len(domain,output_region)` f32 elements. Read output expanded by integration radius, one derivative neighbor and initial radius in Z, clipping at each step. Preserve zero exterior at each stage. Use one smoothed slab expanded by integration and derivative support, three gradient slabs and one reusable product slab expanded by integration support, plus shared Gaussian scratch. Fixed-size output slabs bound memory as depth grows.
+The structure tensor at a pixel is the outer product of the image
+gradient, optionally integrated over a neighborhood. `StructureTensor`
+prepares the computation. `SymmetricMatrix3` stores its six Cartesian
+components. The matrix type also accepts Hessians and general real
+symmetric matrices, including indefinite ones.
 
-`tensor::eigen3(matrix: SymmetricTensor3<f64>)` takes finite f64 values. Return descending eigenvalues and corresponding orthonormal rows. Compare signs up to ± and repeated eigenspaces via projectors. `Pca::new(components)` requires at least two channels. Call `update(&[&[T]])` with equal-length active component slices (f32 or f64), accumulating sums and products in f64. `covariance_into(&mut [f64])` gives the population matrix in row-major order. `solve_into(values,rows,scratch)` takes C, C² and at least C² f64 samples, respectively. Reject empty population, invalid geometry and count overflow. State holds C+C² doubles. On eigensolver nonconvergence discard the result. Example two samples (0,0,0), (2,0,0) produce eigenvalues [1,0,0]. See [reductions](reductions.md#covariance-and-pca). Python tensor noise and ascending order remain adapter responsibilities.
+Use `structure_tensor_into(src, sigma, rho, dst)` for one call or
+`StructureTensor::new(sigma, rho)?.apply(src, work, dst)` for caller-owned
+scratch. Both names are exported at the crate root and in `tensor`.
+The source is a `Window<f32, 3>`. The destination is a
+`SymmetricMatrix3<ViewMut<f32, 3>>` of six independently borrowed,
+equally positioned full XY regions. Use the same kernels and require
+identical output for both calls, including slab boundaries.
+
+Each scale is an `Option<(f64, usize)>` giving standard deviation and
+radius in samples. Sigma smooths the input before centered differences.
+Rho integrates the six products. None or zero sigma at either stage skips
+its smoothing and support. Derivatives remain active. Use zero exterior at
+each stage. Require the requested output expanded along Z by the integration
+radius, one derivative neighbor and the initial radius, clipping at each step.
+
+Validate all six regions and source support before allocating pixel
+scratch or writing. `workspace_len(domain, output_region)` counts f32
+elements. The one-call function allocates this amount temporarily. Prepared
+execution requires at least that many elements and allocates nothing.
+Use a smoothed slab expanded by integration and derivative support only
+when initial smoothing is active. Keep three gradient slabs expanded by
+integration support. Reuse one product slab when integrating, otherwise
+write directly to output. Share Gaussian scratch. Fixed-size output slabs
+bound memory as depth grows.
+
+`tensor::eigen3(matrix: SymmetricMatrix3<f64>)` takes finite f64 values. Return descending eigenvalues and corresponding orthonormal rows. Compare signs up to ± and repeated eigenspaces via projectors. `Pca::new(components)` requires at least two channels. Call `update(&[&[T]])` with equal-length active component slices (f32 or f64), accumulating sums and products in f64. `covariance_into(&mut [f64])` gives the population matrix in row-major order. `solve_into(values,rows,scratch)` takes C, C² and at least C² f64 samples, respectively. Reject empty population, invalid geometry and count overflow. State holds C+C² doubles. On eigensolver nonconvergence discard the result. Example two samples (0,0,0), (2,0,0) produce eigenvalues [1,0,0]. See [reductions](reductions.md#covariance-and-pca). Python tensor noise and ascending order remain adapter responsibilities.
 
 ## Components, distance and object edits
 
@@ -135,10 +164,10 @@ See [registration](registration.md). In `registration`, Point is finite f64 XYZ.
 * `components::map_rgb_into(packed, table, output)` maps each packed RGB8 triple in storage order to a disjoint packed output using three 256-byte lookup tables in RGB order. The .NET call `Native.MapRgbInto(packed,table,output)` uses a contiguous 768-byte table and the same span and alias rules as the other component calls. Use the same scalar lookup per component on separate buffers without assembling a packed temporary.
 * `dot_into(components,reference,out)`, `cross_into(components,reference,[dx,dy,dz])`, `angle_into(components,reference,out)` and `squared_magnitude_into(components,out)` operate on three f32 slices and a fixed XYZ f32 vector where applicable. Cross is sample × reference. Angle uses f64 intermediates with the 1e-18 norm rule in geometry.md, output f32 radians. Require finite reference coordinates. All use constant scratch.
 * `intensity::saturating_cast_into` narrows f32 spans to u8 or u16 with ties to even, saturating to the destination range, NaN to zero. This explicit policy matches ChunkFunctions clampRoundToByte and clampRoundToUInt16. `unary_into(a,op,out)` applies Abs, Log, Sqrt, Square, ShiftScale(shift,scale), Invert(max) or Clamp(low,high) on f32 slices. Log and sqrt use IEEE results for nonpositive values. Check bound ordering before writing.
-* `binary_branches(contrast,radius)` returns the ordered pair of optional BinaryFilter values for WhiteTopHat, BlackTopHat, Gradient or Contour plus effective radius. None forwards the original mask. Use `binary_plan` per branch and combine equal active spans with `Logic::Difference`. Contour always uses radius one. The host retains both branches only until aligned and emits the result immediately. See [composition](filters.md#compound-morphology).
+* `ball.branches(contrast)` returns the ordered pair of optional BinaryFilter values for WhiteTopHat, BlackTopHat, Gradient or Contour plus the effective ball. None forwards the original mask. Use `ball.passes(filter)` per branch and combine equal active spans with `Logic::Difference`. Contour always uses radius one. The host retains both branches only until aligned and emits the result immediately. See [composition](filters.md#compound-morphology).
 
 ## Ordered global passes and complex components
 
 * `reductions::accumulate_projection(plane,transform,sum)` reads each numeric sample as f64, applies Identity, Abs, Square, SqrtAbs or LogAbs (log of one plus absolute value), casts to f32 and adds to the corresponding f32 accumulator. The caller zeroes the active plane and visits input in Z order. No hidden storage.
-* `Equalizer::new(counts,[low,high])` borrows 256 or 65536 dense u64 counts and checks total mass and finite increasing bounds. Allocate two u64 arrays for prefixes and occurrence counters. Use `apply_into(&[T], &mut [T])` for u8/i8 or u16/i16 respectively. Bin zero represents the minimum of T. Use a single sample type for each ordered sweep. Width or length mismatch leaves output and ranks untouched. Apply the [ordered occurrence rule](reductions.md#sampling-quantiles-and-equalization) and [nearest-even storage directly from f64](equalization-noise.md) with no per-call allocation or full histogram scan. The host replays disjoint samples in order. Identity of a job is the lifetime of the mutable state. `reset()` clears only the counters. Empty bins map to the preceding CDF endpoint. After the expected count of a bin, its occurrence counter wraps to zero.
+* `Equalizer::new(counts,[low,high])` borrows 256 or 65536 dense u64 counts and checks total mass and finite increasing bounds. Allocate two u64 arrays for prefixes and occurrence counters. Use `apply(&[T], &mut [T])` for u8/i8 or u16/i16 respectively. Bin zero represents the minimum of T. Use a single sample type for each ordered sweep. Width or length mismatch leaves output and ranks untouched. Apply the [ordered occurrence rule](reductions.md#sampling-quantiles-and-equalization) and [nearest-even storage directly from f64](equalization-noise.md) with no per-call allocation or full histogram scan. The host replays disjoint samples in order. Identity of a job is the lifetime of the mutable state. `reset()` clears only the counters. Empty bins map to the preceding CDF endpoint. After the expected count of a bin, its occurrence counter wraps to zero.
 * `spectra::complex_into(a,b,polar,dst)` converts two equal f64 component slices to interleaved pairs. Select rectangular coordinates with false or radius/angle in radians with true. `component_into(src,component,dst)` yields f32 Real, Imaginary, Magnitude or Phase. `conjugate_into(src,dst)` negates the imaginary channel. Constant scratch, strict active lengths. Preserve signed zero on the phase branch cut.

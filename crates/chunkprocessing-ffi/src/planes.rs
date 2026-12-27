@@ -154,7 +154,7 @@ pub unsafe extern "C" fn cp_v1_stencil_f32(
                 window()?,
                 index,
                 boundary,
-                SymmetricTensor3 {
+                SymmetricMatrix3 {
                     xx,
                     xy,
                     xz,

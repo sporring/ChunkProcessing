@@ -119,7 +119,9 @@ int main(int argc, char** argv) {
         kernel.SetRadius(1);
         for (size_t i = 0; i < kernel.Size(); ++i) {
             auto offset = kernel.GetOffset(i);
-            kernel[i] = offset[0] >= 0 && offset[1] <= 0 && offset[2] >= 0;
+            kernel[i] = op == "erode"
+                ? offset[0] <= 0 && offset[1] >= 0 && offset[2] <= 0
+                : offset[0] >= 0 && offset[1] <= 0 && offset[2] >= 0;
         }
         auto run = [&](auto filter) {
             filter->SetKernel(kernel);

@@ -103,10 +103,8 @@ fn main() {
                         retained
                     };
                     match op {
-                        "fixed" => {
-                            chunkprocessing::convolve_plane_into(src, z, [3; 3], &taps, dst)
-                                .unwrap()
-                        }
+                        "fixed" => chunkprocessing::convolve_plane_into(src, z, [3; 3], &taps, dst)
+                            .unwrap(),
                         "axis_z" => chunkprocessing::convolve_axis_plane_into(
                             src,
                             z,
@@ -128,7 +126,11 @@ fn main() {
         let table: Vec<_> = masks.iter().map(Vec::as_slice).collect();
         let retained = PlaneWindow::new(dims, FIRST, &table).unwrap();
         let old = baseline::binary_lines(2).unwrap().nth(2).unwrap();
-        let line = chunkprocessing::binary_lines(2).unwrap().nth(2).unwrap();
+        let line = chunkprocessing::Ball::zonohedral(2)
+            .unwrap()
+            .decompose()
+            .nth(2)
+            .unwrap();
         measure("dilate_z", w, 99u8, |mode, z, dst| {
             let i = z - 1 - FIRST;
             if mode == 0 {
@@ -140,7 +142,7 @@ fn main() {
                 } else {
                     retained
                 };
-                line.apply_into(chunkprocessing::BinaryOp::Dilate, src, z, dst)
+                line.apply(src, chunkprocessing::BinaryOp::Dilate, z, dst)
                     .unwrap();
             }
         });

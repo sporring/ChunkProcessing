@@ -238,7 +238,9 @@ the required interval and selects only those entries. Keep the table
 small when extra coverage would extend the lifetime of pooled buffers.
 Use the general `Window` for thick slabs, partial XY coverage and grids.
 
-A Rust convenience call can borrow a single descriptor as a slice of length one with `std::slice::from_ref`. The C ABI can use an address and count for both forms. Neither requires allocating a list for a single view. A list element may span many planes. Keep those planes together in its descriptor. Begin with consecutive Z slabs on a common XY grid. The same rule works for consecutive intervals of a 1D signal.
+When the input is known to be one volume, construct a dense window directly with `Window::whole` or `Window::dense`. For a caller-supplied list, recognize a singleton once during window construction. Reuse the validated window across output regions while the borrows and coverage remain valid. Check the required support for each output. Rebuild the window when the available owners change. Never retain extra planes solely to avoid rebuilding a descriptor.
+
+Share the numerical kernel across layouts wherever this preserves performance and memory use. Before consolidating paths, compare each affected layout with its own baseline, including setup and repeated small outputs in a sweep. Require equivalent results, no repeatable slowdown beyond measurement noise and no increase in scratch, retained storage, copies or allocations. Keep a specialized loop when it has a measured advantage. Inconclusive timings warrant more measurements before removing a fast path.
 
 Each descriptor carries global origin, extent, strides and active byte range. The output box determines which samples to emit. It may start or end inside an entry and span several entries. There is no distinguished middle element. A one-sided morphology pass, a clipped edge and a halo wider than one entry all follow the same rule.
 

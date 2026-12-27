@@ -30,7 +30,9 @@ may contain poison on entry. Exact active spans exclude pool slack.
   For packed output use ≤1024 bytes of local mask scratch and no conversion
   image. Expose UInt16 producers in the first bindings. Other pointwise
   operations use constant scalar scratch. No heap allocations in kernels.
-* `line.apply_packed_into(op, planes, width, z, dst)` takes a
+* `line.dilate_packed(planes, width, z, dst)` and
+  `line.erode_packed(planes, width, z, dst)` select the corresponding operation.
+  `line.apply_packed(planes, op, width, z, dst)` takes a
   `PlaneWindow<u64>` with physical dimensions [depth,height,words per row].
   Logical width is independent. Same global Z, signed taps, clipped
   support, per-pass zero exterior, ordered plans and radii 0–32 as bytes.
@@ -112,7 +114,7 @@ chunk origins, missing chunks and codec failures.
 
 ## Resident directional morphology
 
-`packed_zonohedral_into([depth,height,width],src,filter,radius,dst,scratch)`
+`Ball::zonohedral(radius)?.apply_packed(src,[depth,height,width],filter,scratch,dst)`
 runs a complete directional plan on a dense packed ZYX array. Python
 `packed_zonohedral_into(src, op, radius, out, *, scratch=None)` accepts
 dilate, erode, open or close. .NET

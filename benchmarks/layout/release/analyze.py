@@ -147,7 +147,9 @@ def analyze(raw, dest):
         if r["study"] in ("B", "C") and r["backend"] == "rust":
             side = int(r["x"])
             if r["route"] == "ring":
-                row["scratch_bytes"] = (12 if r["case"] == "dilate3" else 3) * side**2
+                row["scratch_bytes"] = row["scratch_bytes"] or (
+                    12 if r["case"] == "dilate3" else 3
+                ) * side**2
             elif r["route"] == "full":
                 row["scratch_bytes"] = 2 * side**3
             else:

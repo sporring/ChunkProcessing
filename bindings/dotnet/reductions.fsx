@@ -27,19 +27,19 @@ let test () =
     check (bins[0]=99UL && bins[1]=1UL && bins[65536]=2UL && bins[65537]=99UL)
     rejects(fun () -> Native.HistogramInto(ReadOnlySpan [|1uy|],bins.AsSpan()))
     let signed = HistogramView.Integer(-32768L,ReadOnlySpan(bins,1,65536))
-    check (Native.Otsu(signed) = -0.5 && Native.Moments(signed) = -0.5)
+    check (Native.OtsuThreshold(signed) = -0.5 && Native.MomentsThreshold(signed) = -0.5)
     check (Native.Quantile(signed,0.25) = -32768. && Native.Quantile(signed,0.5) = 32767.)
     let large = [|1UL <<< 52; (1UL <<< 52) + 1UL|]
     check (Native.Quantile(HistogramView.Integer(0L,ReadOnlySpan large),0.5) = 1.)
     let mass = [|3UL;0UL;3UL|]
     let h = HistogramView.Uniform(0.,5.,ReadOnlySpan mass)
-    check (Native.Otsu(h) = 5. && Native.Quantile(h,0.5) = 0.)
+    check (Native.OtsuThreshold(h) = 5. && Native.Quantile(h,0.5) = 0.)
     let edges = [|0.;5.;10.|]
     let e = HistogramView.Explicit(ReadOnlySpan edges,ReadOnlySpan mass)
-    check (Native.Moments(e) = 5.)
+    check (Native.MomentsThreshold(e) = 5.)
     mass[2] <- 0UL
-    check (Native.Otsu(e) = 0. && Native.Quantile(e,1.) = 0.)
-    rejects(fun () -> Native.Otsu(HistogramView.Explicit(ReadOnlySpan [|1.;1.;2.|],ReadOnlySpan mass)) |> ignore)
+    check (Native.OtsuThreshold(e) = 0. && Native.Quantile(e,1.) = 0.)
+    rejects(fun () -> Native.OtsuThreshold(HistogramView.Explicit(ReadOnlySpan [|1.;1.;2.|],ReadOnlySpan mass)) |> ignore)
     rejects(fun () -> Native.Quantile(HistogramView.Integer(0L,ReadOnlySpan mass),Double.NaN) |> ignore)
     check (bins[0]=99UL && bins[65537]=99UL && edges=[|0.;5.;10.|])
     let counts = [|1UL;UInt64.MaxValue|]
@@ -95,8 +95,8 @@ let allocationCheck () =
         Native.HistogramInto(ReadOnlySpan packed,bins.AsSpan())
         Native.MergeCounts(bins.AsSpan(),ReadOnlySpan other)
         let h = HistogramView.Integer(0L,ReadOnlySpan bins)
-        Native.Otsu(h) |> ignore
-        Native.Moments(h) |> ignore
+        Native.OtsuThreshold(h) |> ignore
+        Native.MomentsThreshold(h) |> ignore
         Native.Quantile(h,0.5) |> ignore
         let s = Native.StatisticsOf(ReadOnlySpan input)
         Native.Merge(s,s) |> ignore

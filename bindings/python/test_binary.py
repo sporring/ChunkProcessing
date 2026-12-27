@@ -43,6 +43,15 @@ class BinaryTests(unittest.TestCase):
         self.assertEqual(lib.packed_count(d),101)
         np.testing.assert_array_equal(lib.unpack_mask_into(d,out), x<=100)
 
+    def test_no_drift_at_a_word_boundary(self):
+        a = np.zeros((9, 9, 69), dtype=bool)
+        a[2:7, 2:7, 62:67] = True
+        src, out, work = (cp.PackedMask.empty(a.shape) for _ in range(3))
+        cp.pack_mask_into(a, src)
+        for op in ("open", "close"):
+            cp.packed_zonohedral_into(src, op, 1, out, scratch=work)
+            np.testing.assert_array_equal(out.words, src.words)
+
     def test_directional_volume(self):
         shape = (3, 3, 65)
         src, out, work = (cp.PackedMask.empty(shape) for _ in range(3))

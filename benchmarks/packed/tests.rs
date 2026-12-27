@@ -1,5 +1,5 @@
 use super::bits::*;
-use chunkprocessing::{binary_lines, BinaryOp, PlaneWindow};
+use chunkprocessing::{Ball, BinaryOp, PlaneWindow};
 
 #[test]
 fn bit_order_and_half_words() {
@@ -69,10 +69,12 @@ fn every_line_matches_original() {
                     .collect();
                 for r in [1, 2, 3, 5] {
                     let plan = lines(r);
-                    assert_eq!(plan.len(), binary_lines(r).unwrap().count());
-                    for (line, reference) in plan.iter().zip(binary_lines(r).unwrap()) {
+                    assert_eq!(plan.len(), Ball::zonohedral(r).unwrap().decompose().count());
+                    for (line, reference) in
+                        plan.iter().zip(Ball::zonohedral(r).unwrap().decompose())
+                    {
                         for z in 0..d {
-                            let range = reference.input_range(d, z).unwrap();
+                            let range = reference.input_range(op, d, z).unwrap();
                             let bytes = PlaneWindow::from_owners(
                                 shape,
                                 range.start,
@@ -80,7 +82,7 @@ fn every_line_matches_original() {
                             )
                             .unwrap();
                             let mut a = vec![42; w * h];
-                            reference.apply_into(op, bytes, z, &mut a).unwrap();
+                            reference.apply(bytes, op, z, &mut a).unwrap();
                             let mut b = vec![!0; words + 2];
                             let src: Vec<_> =
                                 packed[range.clone()].iter().map(Vec::as_slice).collect();
@@ -105,7 +107,7 @@ fn every_line_matches_original() {
 #[test]
 fn ring_outputs_match_full_volume_passes() {
     use crate::stream::Stream;
-    use chunkprocessing::{binary_plan, BinaryFilter::*};
+    use chunkprocessing::BinaryFilter::*;
     for shape in [[1, 1, 1], [9, 5, 65], [33, 11, 129]] {
         let [depth, h, w] = shape;
         let input: Vec<Vec<u8>> = (0..depth)
@@ -119,10 +121,10 @@ fn ring_outputs_match_full_volume_passes() {
             for op in [Dilate, Erode, Open, Close] {
                 let mut expected = input.clone();
                 let mut tmp = vec![vec![0; h * w]; depth];
-                for (kind, line) in binary_plan(op, r).unwrap() {
+                for (kind, line) in Ball::zonohedral(r).unwrap().passes(op) {
                     let src = PlaneWindow::from_owners(shape, 0, &expected).unwrap();
                     for (z, dst) in tmp.iter_mut().enumerate() {
-                        line.apply_into(kind, src, z, dst).unwrap();
+                        line.apply(src, kind, z, dst).unwrap();
                     }
                     std::mem::swap(&mut tmp, &mut expected);
                 }

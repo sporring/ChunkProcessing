@@ -1,5 +1,5 @@
 //! Planar symmetric 3×3 problems. No per-voxel pointer tables.
-use super::{dense_eigen3, ImageError, Result, SymmetricTensor3};
+use super::{dense_eigen3, ImageError, Result, SymmetricMatrix3};
 
 type Matrix = [f64; 6];
 type Row = [f64; 3];
@@ -8,7 +8,7 @@ type Row = [f64; 3];
 /// Nonfinite matrices yield NaNs locally. The six inputs and three outputs
 /// must have identical lengths. No workspace or heap allocation is needed.
 pub fn symmetric_eigenvalues3_into(
-    a: SymmetricTensor3<&[f32]>,
+    a: SymmetricMatrix3<&[f32]>,
     out: [&mut [f32]; 3],
 ) -> Result<()> {
     apply::<3>(a, None, out)
@@ -17,7 +17,7 @@ pub fn symmetric_eigenvalues3_into(
 /// Write XYZ for the requested unit eigenvector (0 largest, 2 smallest).
 /// See [symmetric_eigensystem3_into] for ordering, signs and exceptional values.
 pub fn symmetric_eigenvector3_into(
-    a: SymmetricTensor3<&[f32]>,
+    a: SymmetricMatrix3<&[f32]>,
     index: usize,
     out: [&mut [f32]; 3],
 ) -> Result<()> {
@@ -33,7 +33,7 @@ pub fn symmetric_eigenvector3_into(
 /// coordinate axes for diagonal matrices or a fixed-order Jacobi basis.
 /// Nonfinite matrices yield twelve NaNs. All spans have equal active length.
 pub fn symmetric_eigensystem3_into(
-    a: SymmetricTensor3<&[f32]>,
+    a: SymmetricMatrix3<&[f32]>,
     out: [&mut [f32]; 12],
 ) -> Result<()> {
     apply::<12>(a, None, out)
@@ -139,7 +139,7 @@ fn diagonal([a, _, _, b, _, c]: Matrix) -> (Row, [Row; 3]) {
 // and solving for one direction needs just one adjugate column.
 #[inline(always)]
 fn apply<const N: usize>(
-    a: SymmetricTensor3<&[f32]>,
+    a: SymmetricMatrix3<&[f32]>,
     index: Option<usize>,
     mut out: [&mut [f32]; N],
 ) -> Result<()> {

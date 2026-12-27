@@ -103,7 +103,7 @@ fn gaussian_passes<T: Scalar>(
     }
     let dims = shape.map(|v| v as u64);
     if mode == Mode::Reflect && derivative.is_none() {
-        return plan.apply_into(Window::whole(src, dims)?, ViewMut::new(dst, dims)?, work);
+        return plan.apply(Window::whole(src, dims)?, work, ViewMut::new(dst, dims)?);
     }
     let work = work
         .get_mut(..plan.workspace_len(Shape::new(dims)?)?)

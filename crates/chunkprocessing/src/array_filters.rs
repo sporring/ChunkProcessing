@@ -1,5 +1,5 @@
 //! Dense whole-array numerical variants for the Python adapter.
-use crate::{filters::MedianSample, region::Result, ImageError, Scalar};
+use crate::{filters::MedianSample, region::Result, ImageError, Scalar, Shape, View, ViewMut};
 
 mod integer_derivative;
 pub use integer_derivative::{
@@ -135,8 +135,6 @@ impl GreySample for f64 {
 
 /// A borrowed list of active footprint offsets and a border policy.
 pub struct Neighborhood<'a, T> {
-    /// Computation to apply to the selected samples.
-    pub operation: Operation,
     /// Active displacements from the anchor in ZYX order.
     pub offsets: &'a [[i32; 3]],
     /// Border rule at the physical domain.
@@ -147,16 +145,59 @@ pub struct Neighborhood<'a, T> {
 
 use Operation::*;
 
+// A footprint is independent of the operation. Both representations
+// expose the same shortcuts and route through their own numerical kernel.
+macro_rules! footprint_methods {
+    ($generic:tt $($name:ident => $op:ident),+ $(,)?) => {$(
+    footprint_methods!(@one $generic $name => $op);
+    )+};
+    (@one [$($generic:tt)*] $name:ident => $op:ident) => {
+        #[doc = concat!("Apply [Operation::", stringify!($op), "] to the complete dense image.")]
+        #[inline]
+        pub fn $name $($generic)* (&self, src: View<T,3>, work: &mut [T], dst: ViewMut<T,3>) -> Result<()> {
+            self.apply(src, Operation::$op, work, dst)
+        }
+    };
+}
+
+macro_rules! flat_methods {
+    ($($generic:tt)*) => {
+        footprint_methods! { [$($generic)*]
+            minimum => Minimum, maximum => Maximum, erode => Minimum, dilate => Dilation,
+            open => Opening, close => Closing, white_tophat => WhiteTophat, black_tophat => BlackTophat,
+        }
+    };
+}
+
+fn dimensions(shape: Shape<3>) -> Result<[usize; 3]> {
+    shape.elements()?;
+    Ok(shape.extents().map(|n| n as usize))
+}
+
+fn dense_pair<'a, 'b, T, U>(
+    src: View<'a, T, 3>,
+    dst: &'b mut ViewMut<U, 3>,
+) -> Result<(&'a [T], &'b mut [U])> {
+    if src.shape() != dst.shape() {
+        return Err(ImageError::Layout);
+    }
+    Ok((
+        src.packed(src.region()).ok_or(ImageError::Layout)?,
+        dst.packed_mut(dst.region()).ok_or(ImageError::Layout)?,
+    ))
+}
+
 impl<T: GreySample> Neighborhood<'_, T> {
+    flat_methods!();
+    footprint_methods!([] median => Median);
+
     /// Return the number of typed scratch elements for this ZYX shape.
-    pub fn workspace(&self, shape: [usize; 3]) -> Result<usize> {
-        elements(shape)?;
-        if self.offsets.is_empty()
-            || (!T::TOPHAT && matches!(self.operation, WhiteTophat | BlackTophat))
-        {
+    pub fn workspace_len(&self, op: Operation, shape: Shape<3>) -> Result<usize> {
+        let shape = dimensions(shape)?;
+        if self.offsets.is_empty() || (!T::TOPHAT && matches!(op, WhiteTophat | BlackTophat)) {
             return Err(ImageError::Kernel);
         }
-        Ok(match self.operation {
+        Ok(match op {
             Median => self.offsets.len(),
             Minimum | Maximum | Dilation => 0,
             _ => {
@@ -184,35 +225,27 @@ impl<T: GreySample> Neighborhood<'_, T> {
     }
 
     /// Apply the prepared neighborhood into a separate dense destination with caller scratch.
-    pub fn apply_into(
+    pub fn apply(
         &self,
-        shape: [usize; 3],
-        src: &[T],
-        dst: &mut [T],
+        src: View<T, 3>,
+        op: Operation,
         work: &mut [T],
+        mut dst: ViewMut<T, 3>,
     ) -> Result<()> {
-        let n = elements(shape)?;
-        if src.len() != n || dst.len() != n {
-            return Err(ImageError::Buffer);
-        }
+        let domain = src.shape();
+        let (src, dst) = dense_pair(src, &mut dst)?;
         let work = work
-            .get_mut(..self.workspace(shape)?)
+            .get_mut(..self.workspace_len(op, domain)?)
             .ok_or(ImageError::Workspace)?;
+        let shape = dimensions(domain)?;
         let [depth, h, w] = shape;
         let area = h * w;
-        if self.operation == Median {
-            return self.median(shape, src, dst, work);
+        if op == Median {
+            return self.select_median(shape, src, dst, work);
         }
         if work.is_empty() {
             for (z, out) in dst.chunks_exact_mut(area).enumerate() {
-                self.extrema(
-                    shape,
-                    src,
-                    [z, 0],
-                    out,
-                    self.operation != Minimum,
-                    self.operation == Dilation,
-                );
+                self.extrema(shape, src, [z, 0], out, op != Minimum, op == Dilation);
             }
             return Ok(());
         }
@@ -220,7 +253,7 @@ impl<T: GreySample> Neighborhood<'_, T> {
         let block = rows * w;
         // Every logical row index is below the checked row count.
         let mut keys = crate::filled(slots, usize::MAX)?;
-        let opening = matches!(self.operation, Opening | WhiteTophat);
+        let opening = matches!(op, Opening | WhiteTophat);
         let sign = if opening { -1 } else { 1 };
         for (i, out) in dst.chunks_exact_mut(block).enumerate() {
             let z = i * rows / h;
@@ -245,9 +278,17 @@ impl<T: GreySample> Neighborhood<'_, T> {
                     }
                     &*buf
                 });
-                self.combine(plane, out, w, shift, sign * dx as i64, opening);
+                combine(
+                    (self.mode, self.cval),
+                    plane,
+                    out,
+                    w,
+                    shift,
+                    sign * dx as i64,
+                    opening,
+                );
             }
-            if matches!(self.operation, WhiteTophat | BlackTophat) {
+            if matches!(op, WhiteTophat | BlackTophat) {
                 for (v, &s) in out.iter_mut().zip(&src[i * block..]) {
                     *v = if opening {
                         s.difference(*v)
@@ -277,7 +318,8 @@ impl<T: GreySample> Neighborhood<'_, T> {
                 .mode
                 .shift(z, sign * dz as i64, d)
                 .map(|p| &src[p * h * w..(p + 1) * h * w]);
-            self.combine(
+            combine(
+                (self.mode, self.cval),
                 plane,
                 out,
                 w,
@@ -288,73 +330,31 @@ impl<T: GreySample> Neighborhood<'_, T> {
         }
     }
 
-    fn combine(&self, plane: Option<&[T]>, out: &mut [T], w: usize, dy: i64, dx: i64, max: bool) {
-        let merge = |a: T, b: T| {
-            if max {
-                a.max_sample(b)
-            } else {
-                a.min_sample(b)
-            }
-        };
-        let start = (-dx).max(0) as usize;
-        let end = w.saturating_sub(dx.max(0) as usize);
-        for (y, row) in out.chunks_exact_mut(w).enumerate() {
-            let Some(source) = plane.and_then(|p| {
-                self.mode
-                    .shift(y, dy, p.len() / w)
-                    .map(|q| &p[q * w..(q + 1) * w])
-            }) else {
-                for v in row {
-                    *v = merge(*v, self.cval);
-                }
-                continue;
-            };
-            // CPU tuning: contiguous X spans keep the boundary rule outside the interior loop.
-            let border = |x: usize, v: &mut T| {
-                *v = merge(
-                    *v,
-                    self.mode.shift(x, dx, w).map_or(self.cval, |q| source[q]),
-                );
-            };
-            for (x, v) in row[..start.min(w)].iter_mut().enumerate() {
-                border(x, v);
-            }
-            if start < end {
-                let first = (start as i64 + dx) as usize;
-                for (v, &s) in row[start..end].iter_mut().zip(&source[first..]) {
-                    *v = merge(*v, s);
-                }
-            }
-            for (i, v) in row[end..].iter_mut().enumerate() {
-                border(end + i, v);
-            }
-        }
-    }
-
     /// One direct order statistic per output. Never round input votes.
-    pub fn rank_into<U: RankStorage<T>>(
+    pub fn rank<U: RankStorage<T>>(
         &self,
-        shape: [usize; 3],
-        src: &[T],
-        dst: &mut [U],
+        src: View<T, 3>,
+        op: Operation,
         work: &mut [T],
+        mut dst: ViewMut<U, 3>,
     ) -> Result<()> {
-        let n = elements(shape)?;
-        if src.len() != n || dst.len() != n || !matches!(self.operation, Median | Minimum | Maximum)
-        {
+        if !matches!(op, Median | Minimum | Maximum) {
             return Err(ImageError::Buffer);
         }
+        let domain = src.shape();
+        let (src, dst) = dense_pair(src, &mut dst)?;
         let work = work
-            .get_mut(..self.workspace(shape)?)
+            .get_mut(..self.workspace_len(op, domain)?)
             .ok_or(ImageError::Workspace)?;
-        if self.operation == Median {
-            return self.median(shape, src, dst, work);
+        let shape = dimensions(domain)?;
+        if op == Median {
+            return self.select_median(shape, src, dst, work);
         }
         let [d, h, w] = shape;
         // CPU tuning: reduce a small X block in source precision. Only the
         // final winners cross the type boundary, even for UInt32 to Float32.
         const BLOCK: usize = 128;
-        let max = self.operation == Maximum;
+        let max = op == Maximum;
         let initial = if max { T::LOW } else { T::HIGH };
         let mut block = [initial; BLOCK];
         for (i, row) in dst.chunks_exact_mut(w).enumerate() {
@@ -413,7 +413,7 @@ impl<T: GreySample> Neighborhood<'_, T> {
         Ok(())
     }
 
-    fn median<U: RankStorage<T>>(
+    fn select_median<U: RankStorage<T>>(
         &self,
         shape: [usize; 3],
         src: &[T],
@@ -475,6 +475,55 @@ impl<T: GreySample> Neighborhood<'_, T> {
     }
 }
 
+pub(crate) fn combine<T: Scalar>(
+    (mode, cval): (Mode, T),
+    plane: Option<&[T]>,
+    out: &mut [T],
+    w: usize,
+    dy: i64,
+    dx: i64,
+    max: bool,
+) {
+    let merge = |a: T, b: T| {
+        if max {
+            a.max_sample(b)
+        } else {
+            a.min_sample(b)
+        }
+    };
+    let start = (-dx).max(0) as usize;
+    let end = w.saturating_sub(dx.max(0) as usize);
+    for (y, row) in out.chunks_exact_mut(w).enumerate() {
+        let Some(source) = plane.and_then(|p| {
+            mode.shift(y, dy, p.len() / w)
+                .map(|q| &p[q * w..(q + 1) * w])
+        }) else {
+            for v in row {
+                *v = merge(*v, cval);
+            }
+            continue;
+        };
+        // CPU tuning: contiguous X spans keep the boundary rule outside the interior loop.
+        let border = |x: usize, v: &mut T| {
+            *v = merge(*v, mode.shift(x, dx, w).map_or(cval, |q| source[q]));
+        };
+        for (x, v) in row[..start.min(w)].iter_mut().enumerate() {
+            border(x, v);
+        }
+        if start < end {
+            let first = (start as i64 + dx) as usize;
+            for (v, &s) in row[start..end].iter_mut().zip(&source[first..]) {
+                *v = merge(*v, s);
+            }
+        }
+        for (i, v) in row[end..].iter_mut().enumerate() {
+            border(end + i, v);
+        }
+    }
+}
+
+mod ball;
+pub use crate::Ball;
 mod rectangle;
 use crate::RankStorage;
 pub use rectangle::Rectangle;

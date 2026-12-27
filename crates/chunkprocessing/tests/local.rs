@@ -25,10 +25,10 @@ fn box_and_differences() {
     let src = Window::whole(&[3., 6., 9.], [1, 1, 3]).unwrap();
     let mut dst = [0.; 3];
     let plan = box_filter([0, 0, 1]).unwrap();
-    plan.apply_into::<f32>(
+    plan.apply::<f32>(
         src,
-        ViewMut::new(&mut dst, [1, 1, 3]).unwrap(),
         &mut [0.; 6],
+        ViewMut::new(&mut dst, [1, 1, 3]).unwrap(),
     )
     .unwrap();
     assert_eq!(dst, [3., 6., 5.]);
@@ -138,7 +138,10 @@ fn distributions() {
     assert_eq!(counts, [3, 1, 2]);
     let h = HistogramView::explicit(&keys, &[3, 0, 3]).unwrap();
     let single = HistogramView::explicit(&keys, &[0, 1, 0]).unwrap();
-    for estimate in [HistogramView::otsu, HistogramView::moments] {
+    for estimate in [
+        HistogramView::otsu_threshold,
+        HistogramView::moments_threshold,
+    ] {
         assert_eq!(estimate(h).unwrap(), 5.);
         assert_eq!(estimate(single).unwrap(), 5.);
     }
@@ -148,7 +151,7 @@ fn distributions() {
     assert_eq!(
         HistogramView::explicit(&keys, &[1, 1, 1])
             .unwrap()
-            .otsu()
+            .otsu_threshold()
             .unwrap(),
         2.5
     );
@@ -242,14 +245,13 @@ fn ordered_reductions() {
     bins[3] = 2;
     let mut eq = Equalizer::new(&bins, [0., 8.]).unwrap();
     let mut dst = [99; 6];
-    eq.apply_into::<u8>(&[1], &mut dst[..1]).unwrap();
-    eq.apply_into::<u8>(&[1, 2, 3, 3, 1], &mut dst[1..])
-        .unwrap();
+    eq.apply::<u8>(&[1], &mut dst[..1]).unwrap();
+    eq.apply::<u8>(&[1, 2, 3, 3, 1], &mut dst[1..]).unwrap();
     assert_eq!(dst, [1, 3, 4, 5, 7, 1]);
     eq.reset();
-    eq.apply_into::<u8>(&[1], &mut dst[..1]).unwrap();
+    eq.apply::<u8>(&[1], &mut dst[..1]).unwrap();
     assert_eq!(dst[0], 1);
-    assert!(eq.apply_into::<u16>(&[1], &mut [0]).is_err());
+    assert!(eq.apply::<u16>(&[1], &mut [0]).is_err());
     for (op, expected) in [
         (Projection::Identity, 1.),
         (Projection::Abs, 7.),

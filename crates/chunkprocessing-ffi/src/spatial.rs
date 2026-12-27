@@ -1,8 +1,6 @@
 //! Borrowed line windows and color/component spans.
 use super::*;
-use chunkprocessing::{
-    binary_lines, binary_plan_xy, components, intensity, BinaryFilter, BinaryLine, BinaryOp,
-};
+use chunkprocessing::{components, intensity, Ball, BallPass, BinaryOp};
 
 const XY_BASE: u8 = 128;
 
@@ -16,7 +14,10 @@ pub unsafe extern "C" fn cp_v1_binary_plan_xy(radius: u32, dst: *mut u8, len: u6
         }
         range(dst, 13)?;
         let mut plan = [0u8; 13];
-        let lines = binary_plan_xy(BinaryFilter::Dilate, radius).map_err(|_| INVALID)?;
+        let lines = Ball::zonohedral(radius)
+            .map_err(|_| INVALID)?
+            .xy()
+            .decompose();
         for (i, _) in lines.enumerate() {
             plan[0] += 1;
             plan[i + 1] = XY_BASE + i as u8;
@@ -27,16 +28,18 @@ pub unsafe extern "C" fn cp_v1_binary_plan_xy(radius: u32, dst: *mut u8, len: u6
     })
 }
 
-pub(super) fn binary_line(radius: u32, index: u32) -> Result<BinaryLine, i32> {
+pub(super) fn binary_line(radius: u32, index: u32) -> Result<BallPass, i32> {
     if let Some(i) = index.checked_sub(u32::from(XY_BASE)) {
-        return binary_plan_xy(BinaryFilter::Dilate, radius)
+        return Ball::zonohedral(radius)
             .map_err(|_| INVALID)?
+            .xy()
+            .decompose()
             .nth(i as usize)
-            .map(|(_, line)| line)
             .ok_or(INVALID);
     }
-    binary_lines(radius)
+    Ball::zonohedral(radius)
         .map_err(|_| INVALID)?
+        .decompose()
         .nth(index as usize)
         .ok_or(INVALID)
 }
@@ -51,9 +54,15 @@ pub unsafe extern "C" fn cp_v1_binary_plan(radius: u32, dst: *mut u8, len: u64) 
         }
         range(dst, 27)?;
         let mut plan = [0u8; 27];
-        for (i, line) in binary_lines(radius).map_err(|_| INVALID)?.enumerate() {
+        for (i, line) in Ball::zonohedral(radius)
+            .map_err(|_| INVALID)?
+            .decompose()
+            .enumerate()
+        {
             // The longest line has fourteen samples. Query an interior point.
-            let r = line.input_range(33, 16).map_err(|_| INVALID)?;
+            let r = line
+                .input_range(BinaryOp::Dilate, 33, 16)
+                .map_err(|_| INVALID)?;
             plan[0] += 1;
             plan[1 + 2 * i] = (16 - r.start) as u8;
             plan[2 + 2 * i] = (r.end - 17) as u8;
@@ -89,7 +98,7 @@ pub unsafe extern "C" fn cp_v1_binary_line(
         };
         let line = crate::spatial::binary_line(radius, index)?;
         let need = line
-            .input_range(size(depth)?, size(z)?)
+            .input_range(op, size(depth)?, size(z)?)
             .map_err(|_| INVALID)?;
         if need.len() != size(count)? || count > 14 || height.checked_mul(width) != Some(len) {
             return Err(INVALID);
@@ -102,7 +111,7 @@ pub unsafe extern "C" fn cp_v1_binary_line(
         let src = PlaneWindow::from_owners(dims, need.start, table).map_err(|_| INVALID)?;
         // SAFETY: no active input overlaps this range.
         let out = unsafe { slice::from_raw_parts_mut(dst, n) };
-        line.apply_into(op, src, size(z)?, out).map_err(|_| INVALID)
+        line.apply(src, op, size(z)?, out).map_err(|_| INVALID)
     })
 }
 
@@ -352,7 +361,7 @@ pub unsafe extern "C" fn cp_v1_outer_product3_f32(
         unsafe {
             components::outer_product3_into(
                 [gx, gy, gz].map(|p| slice::from_raw_parts(p, n)),
-                SymmetricTensor3::from_upper_triangle(
+                SymmetricMatrix3::from_upper_triangle(
                     [xx, xy, xz, yy, yz, zz].map(|p| slice::from_raw_parts_mut(p, n)),
                 ),
             )

@@ -1,5 +1,7 @@
-//! Up to three one-dimensional passes. Scratch belongs to the caller.
-use crate::{region::Result, Boundary, ImageError, Scalar as Pixel, Shape, ViewMut, Window};
+//! Separable smoothing with temporary or caller-owned scratch.
+use crate::{
+    region::Result, Boundary, ImageError, Region, Scalar as Pixel, Shape, ViewMut, Window,
+};
 
 /// Order, exterior and arithmetic for separable smoothing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -151,6 +153,22 @@ fn pairwise_sum(values: &[f64]) -> f64 {
     tail.iter().fold(partial, |sum, &v| sum + v)
 }
 
+/// Smooth a window into a full-XY region with temporary coefficients and scratch.
+/// For repeated calls use [Gaussian::new], [Gaussian::workspace_len] and
+/// [Gaussian::apply] to reuse both.
+pub fn gaussian_into<T: Pixel>(
+    src: Window<T, 3>,
+    sigma: [f64; 3],
+    radius: Option<[usize; 3]>,
+    mode: GaussianMode,
+    dst: ViewMut<T, 3>,
+) -> Result<()> {
+    let plan = Gaussian::new(sigma, radius, mode)?;
+    let required = plan.required(&src, dst.region())?;
+    let mut work = crate::filled(plan.workspace_len(src.shape())?, T::default())?;
+    plan.run(src, required, &mut work, dst)
+}
+
 impl Gaussian {
     /// Sigma and optional radii are in array order, independent of pass order.
     pub fn new(sigma: [f64; 3], radius: Option<[usize; 3]>, mode: GaussianMode) -> Result<Self> {
@@ -199,26 +217,45 @@ impl Gaussian {
 
     /// Smooth a borrowed window into a full-XY region with caller scratch.
     /// ZyxReflect accumulates in f64. XyzZero explicitly selects f32 arithmetic.
-    pub fn apply_into<T: Pixel>(
+    pub fn apply<T: Pixel>(
         &self,
         src: Window<T, 3>,
-        mut dst: ViewMut<T, 3>,
         work: &mut [T],
+        dst: ViewMut<T, 3>,
+    ) -> Result<()> {
+        let required = self.required(&src, dst.region())?;
+        let n = self.workspace_len(src.shape())?;
+        self.run(
+            src,
+            required,
+            work.get_mut(..n).ok_or(ImageError::Workspace)?,
+            dst,
+        )
+    }
+
+    fn required<T: Pixel>(&self, src: &Window<T, 3>, output: Region<3>) -> Result<Region<3>> {
+        if output.shape().extents()[1..] != src.shape().extents()[1..] {
+            return Err(ImageError::Layout);
+        }
+        let rz = (self.weights[0].len() / 2) as u64;
+        src.require(output, [rz, 0, 0])
+    }
+
+    fn run<T: Pixel>(
+        &self,
+        src: Window<T, 3>,
+        required: Region<3>,
+        work: &mut [T],
+        mut dst: ViewMut<T, 3>,
     ) -> Result<()> {
         let [depth, h, w] = src.shape().extents();
         let output = dst.region();
-        if output.shape().extents()[1..] != [h, w] {
-            return Err(ImageError::Layout);
-        }
         let [kz, ky, kx] = &self.weights;
         let rz = (kz.len() / 2) as u64;
-        let required = src.require(output, [rz, 0, 0])?;
-        let n = self.workspace_len(src.shape())?;
-        let work = work.get_mut(..n).ok_or(ImageError::Workspace)?;
         if self.is_identity() {
             return src.map_runs(dst, |s, d| d.copy_from_slice(s));
         }
-        if n == 0 {
+        if work.is_empty() {
             let axis = self.weights.iter().position(|k| !k.is_empty()).unwrap();
             for z in output.start[0]..output.end[0] {
                 self.source_plane(&src, axis, z, &mut dst);

@@ -108,3 +108,8 @@ original raw observations alone. Smoke runs cannot supply manuscript data.
   replace the earlier Rust signatures. Per-plane validation stays inside
   the measured call path. The historical median stays at 4811834. Timing
   and memory ratios across campaigns may reflect machine conditions.
+* Development erosion uses reflected offsets and reverse pass order.
+  Its ring needs two intermediate planes. Run `--tool all` for comparable
+  erosion timings across Rust, ITK, MATLAB and SciPy. A subset records
+  fresh timings and excludes incompatible archived erosion rows from the
+  analysis. Check `analysis/review.json` before using the tables.

@@ -20,8 +20,8 @@ plan.apply_into(a, out, cache)
 ```
 
 The matched private adapter takes lib first. Rust uses
-`Neighborhood::structured_wide_into(shape, src, dst, work: &mut [i64], heights: &[i64])`.
-`structured_workspace(shape)` returns a count of elements, with the
+`Neighborhood::structured_wide(src, op, heights: &[i64], work: &mut [i64], dst)`.
+`structured_workspace_len(op, shape)` returns a count of elements, with the
 same count for both profiles. Private `cp_v1_structured_wide_volume_T`
 uses the structured ABI with signed 64-bit heights and work, in elements.
 Use signed or unsigned 8-, 16- or 32-bit images, YX or ZYX with X

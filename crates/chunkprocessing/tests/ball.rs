@@ -1,0 +1,181 @@
+use chunkprocessing::{
+    array_filters::Operation, Ball, BinaryFilter, BinaryFilter::*, BinaryOp, PlaneWindow, Shape,
+    View, ViewMut,
+};
+
+#[test]
+fn opening_and_closing_do_not_walk() {
+    let mut cube = [0u64; 17 * 17];
+    for z in 6..=10 {
+        for y in 6..=10 {
+            cube[17 * z + y] = 31 << 6;
+        }
+    }
+    let mut work = [0; 17 * 17];
+    for op in [Open, Close] {
+        let mut a = cube;
+        let mut b = [0; 17 * 17];
+        for _ in 0..2 {
+            Ball::zonohedral(1)
+                .unwrap()
+                .apply_packed(&a, [17; 3], op, &mut work, &mut b)
+                .unwrap();
+            assert!(b == cube, "{op:?} translated the block");
+            std::mem::swap(&mut a, &mut b);
+        }
+    }
+}
+
+#[path = "../../../tests/support/allocations.rs"]
+mod allocations;
+
+// Independent scalar definition. Never consult a pass or its halo.
+fn oracle(a: &[u8], [d, h, w]: [usize; 3], r: i32, xy: bool, erode: bool) -> Vec<u8> {
+    (0..a.len())
+        .map(|i| {
+            let mut v = u8::from(erode);
+            for z in -r..=r {
+                if xy && z != 0 {
+                    continue;
+                }
+                for y in -r..=r {
+                    for x in -r..=r {
+                        if x * x + y * y + z * z > r * r {
+                            continue;
+                        }
+                        let zz = (i / (w * h)).wrapping_add_signed(z as isize);
+                        let yy = (i / w % h).wrapping_add_signed(y as isize);
+                        let xx = (i % w).wrapping_add_signed(x as isize);
+                        let b = if zz < d && yy < h && xx < w {
+                            a[(zz * h + yy) * w + xx]
+                        } else {
+                            0
+                        };
+                        v = if erode { v.min(b) } else { v.max(b) };
+                    }
+                }
+            }
+            v
+        })
+        .collect()
+}
+
+#[test]
+fn dense_streaming_and_packed_agree() {
+    let dims = [5usize, 6, 67];
+    let [d, h, w] = dims;
+    let shape = dims.map(|x| x as u64);
+    let pack = |a: &[u8]| {
+        a.chunks_exact(w)
+            .flat_map(|row| {
+                row.chunks(64)
+                    .map(|p| p.iter().rev().fold(0u64, |acc, &v| acc * 2 + v as u64))
+            })
+            .collect::<Vec<_>>()
+    };
+    for xy in [false, true] {
+        for r in [0, 1, 2, 3] {
+            for exact in [true, false] {
+                let b = if exact {
+                    Ball::exact(r)
+                } else {
+                    Ball::zonohedral(r)
+                }
+                .unwrap();
+                let ball = if xy { b.xy() } else { b };
+                for (filter, op) in [
+                    (Dilate, Operation::Dilation),
+                    (Erode, Operation::Minimum),
+                    (Open, Operation::Opening),
+                    (Close, Operation::Closing),
+                ] {
+                    let erode = matches!(filter, Erode | Open);
+                    let a: Vec<_> = (0..d * h * w)
+                        .map(|i| u8::from((i * 71 % 509 == 4) ^ erode))
+                        .collect();
+                    let mut planes: Vec<Vec<_>> =
+                        a.chunks_exact(h * w).map(|x| x.to_vec()).collect();
+                    for (kind, pass) in ball.passes(filter) {
+                        let mut next = vec![vec![99; h * w]; d];
+                        for (z, out) in next.iter_mut().enumerate() {
+                            let range = pass.input_range(kind, d, z).unwrap();
+                            let win = PlaneWindow::from_owners(dims, range.start, &planes[range])
+                                .unwrap();
+                            pass.apply(win, kind, z, out).unwrap();
+                        }
+                        planes = next;
+                    }
+                    let expected = planes.concat();
+                    if exact {
+                        let mut oracle_out = oracle(&a, dims, r as i32, xy, erode);
+                        if matches!(filter, Open | Close) {
+                            oracle_out = oracle(&oracle_out, dims, r as i32, xy, !erode);
+                        }
+                        assert!(expected == oracle_out);
+                    }
+                    let mut out = vec![99; a.len()];
+                    let mut work =
+                        vec![0; ball.workspace_len(op, Shape::new(shape).unwrap()).unwrap()];
+                    let bits = pack(&a);
+                    let mut words = vec![!0; bits.len()];
+                    let mut temp = vec![0; ball.packed_workspace_len(filter, dims).unwrap()];
+                    let before = allocations::count();
+                    ball.apply(
+                        View::new(&a, shape).unwrap(),
+                        op,
+                        &mut work,
+                        ViewMut::new(&mut out, shape).unwrap(),
+                    )
+                    .unwrap();
+                    ball.apply_packed(&bits, dims, filter, &mut temp, &mut words)
+                        .unwrap();
+                    assert_eq!(before, allocations::count());
+                    assert!(out == expected, "{filter:?} {ball:?}");
+                    assert_eq!(words, pack(&expected), "{filter:?} {ball:?}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn typed_shortcuts_and_errors() {
+    let exact = Ball::exact(1).unwrap();
+    let mut a = [0i16; 27];
+    a[13] = 100;
+    let src = View::new(&a, [3; 3]).unwrap();
+    let mut out = [99; 27];
+    assert!(exact
+        .open(src, &mut [0; 26], ViewMut::new(&mut out, [3; 3]).unwrap())
+        .is_err());
+    assert_eq!(out, [99; 27]);
+    exact
+        .dilate(src, &mut [], ViewMut::new(&mut out, [3; 3]).unwrap())
+        .unwrap();
+    assert_eq!(out.iter().filter(|&&v| v == 100).count(), 7);
+    exact
+        .xy()
+        .maximum(src, &mut [], ViewMut::new(&mut out, [3; 3]).unwrap())
+        .unwrap();
+    assert_eq!(out.iter().filter(|&&v| v == 100).count(), 5);
+    assert!(Ball::exact(33).is_err());
+    assert!(Ball::zonohedral(33).is_err());
+    let mut mask = [99];
+    let pass = exact.decompose().next().unwrap();
+    assert!(pass
+        .dilate(
+            PlaneWindow::new([3, 1, 1], 1, &[&[0]]).unwrap(),
+            1,
+            &mut mask
+        )
+        .is_err());
+    assert_eq!(mask, [99]);
+    let line = Ball::zonohedral(1)
+        .unwrap()
+        .passes(BinaryFilter::Erode)
+        .next()
+        .unwrap()
+        .1;
+    assert_eq!(line.input_range(BinaryOp::Erode, 8, 4).unwrap(), 3..5);
+    assert_eq!(line.input_range(BinaryOp::Dilate, 8, 4).unwrap(), 4..6);
+}

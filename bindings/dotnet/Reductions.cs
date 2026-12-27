@@ -123,10 +123,10 @@ public static unsafe partial class Native
     }
 
     /// <summary>Midpoint at the first split maximizing between-class variance.</summary>
-    public static double Otsu(HistogramView histogram) => Estimate(histogram, 0);
+    public static double OtsuThreshold(HistogramView histogram) => Estimate(histogram, 0);
 
     /// <summary>Moment-preserving threshold using the first three raw moments.</summary>
-    public static double Moments(HistogramView histogram) => Estimate(histogram, 1);
+    public static double MomentsThreshold(HistogramView histogram) => Estimate(histogram, 1);
 
     /// <summary>First occupied coordinate reaching rank max(1, ceil(q × total)).
     /// For q = 0.5 this selects the lower median.</summary>

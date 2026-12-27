@@ -1,5 +1,64 @@
-//! Independent counter streams per logical sample. Simulation use only.
+//! Caller-owned noise generators. Simulation use only.
 use crate::{region::Result, ImageError, Scalar};
+
+use std::{collections::hash_map::RandomState, hash::BuildHasher};
+
+/// A simulation stream shared by successive noise calls.
+/// Use one generator per worker. No synchronization or heap storage is needed.
+///
+/// ```
+/// use chunkprocessing::noise::{add_poisson_into, RandomGenerator};
+/// let mut rng = RandomGenerator::seeded(42);
+/// let mut dst = [0u16; 4];
+/// add_poisson_into(&[1, 2], 3., &mut rng, &mut dst[..2]).unwrap();
+/// add_poisson_into(&[3, 4], 3., &mut rng, &mut dst[2..]).unwrap();
+/// ```
+pub struct RandomGenerator {
+    seed: u64,
+    // One extra bit distinguishes exhaustion from the last usable position.
+    next: u128,
+}
+
+impl Default for RandomGenerator {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl RandomGenerator {
+    /// Initialize once with a randomized simulation seed.
+    pub fn new() -> Self {
+        // Use the standard library's randomly keyed hasher for initialization
+        // only. All draws come from Philox. No security or uniqueness guarantee.
+        Self::seeded(RandomState::new().hash_one(0u64))
+    }
+
+    /// Reproduce the same draws for the same ordered calls on a given build.
+    pub fn seeded(seed: u64) -> Self {
+        Self::seeded_at(seed, 0)
+    }
+
+    /// Start at a known position for explicitly indexed, out-of-order work.
+    pub fn seeded_at(seed: u64, first_sample: u64) -> Self {
+        Self {
+            seed,
+            next: first_sample.into(),
+        }
+    }
+
+    fn draw(&mut self, n: usize, apply: impl FnOnce(u64, u64) -> Result<()>) -> Result<()> {
+        if n == 0 {
+            return Ok(());
+        }
+        let end = self.next + n as u128;
+        if end > 1u128 << 64 {
+            return Err(ImageError::Overflow);
+        }
+        apply(self.seed, self.next as u64)?;
+        self.next = end;
+        Ok(())
+    }
+}
 
 // Philox4x32-10, Salmon et al. (SC11). Words ordered as in Random123.
 fn philox(mut c: [u32; 4], mut key: [u32; 2]) -> [u32; 4] {
@@ -31,70 +90,67 @@ fn pair(seed: u64, index: u64, block: u32, kind: u32) -> [f64; 2] {
     [open(a, b), open(c, d)]
 }
 
-fn validate<T>(x: &[T], dst: &[T], first: u64, params: &[f64]) -> Result<()> {
+fn validate<T>(x: &[T], dst: &[T], params: &[f64]) -> Result<()> {
     if x.len() != dst.len() {
         return Err(ImageError::Buffer);
     }
     if !params.iter().all(|v| v.is_finite()) {
         return Err(ImageError::Kernel);
     }
-    if !x.is_empty() {
-        first
-            .checked_add((x.len() - 1) as u64)
-            .ok_or(ImageError::Overflow)?;
-    }
     Ok(())
 }
 
-/// Add Gaussian noise using a seed and global sample positions for reproducible partitioning.
+/// Add Gaussian noise and advance the generator by one draw per sample for positive deviation.
 pub fn add_normal_into<T: Scalar>(
     src: &[T],
     mean: f64,
     stddev: f64,
-    seed: u64,
-    first_sample: u64,
+    rng: &mut RandomGenerator,
     dst: &mut [T],
 ) -> Result<()> {
-    validate(src, dst, first_sample, &[mean, stddev])?;
+    validate(src, dst, &[mean, stddev])?;
     if stddev <= 0. {
         dst.copy_from_slice(src);
         return Ok(());
     }
-    for (i, (&x, d)) in src.iter().zip(dst).enumerate() {
-        let [u, v] = pair(seed, first_sample + i as u64, 0, 1);
-        let z = (-2. * u.ln()).sqrt() * (std::f64::consts::TAU * v).cos();
-        *d = T::nearest(x.into() + stddev.mul_add(z, mean));
-    }
-    Ok(())
+    rng.draw(src.len(), |seed, first_sample| {
+        for (i, (&x, d)) in src.iter().zip(dst).enumerate() {
+            let [u, v] = pair(seed, first_sample + i as u64, 0, 1);
+            let z = (-2. * u.ln()).sqrt() * (std::f64::consts::TAU * v).cos();
+            *d = T::nearest(x.into() + stddev.mul_add(z, mean));
+        }
+        Ok(())
+    })
 }
 
-/// Replace selected samples by salt or pepper using a seed and global sample positions.
+/// Replace selected samples by salt or pepper. A positive probability consumes one position per sample.
 pub fn salt_and_pepper_into<T: Scalar>(
     src: &[T],
     probability: f64,
     pepper: f64,
     salt: f64,
-    seed: u64,
-    first_sample: u64,
+    rng: &mut RandomGenerator,
     dst: &mut [T],
 ) -> Result<()> {
-    validate(src, dst, first_sample, &[probability, pepper, salt])?;
+    validate(src, dst, &[probability, pepper, salt])?;
     if probability <= 0. {
         dst.copy_from_slice(src);
         return Ok(());
     }
-    let (dark, light) = (T::nearest(pepper), T::nearest(salt));
-    for (i, (&x, d)) in src.iter().zip(dst).enumerate() {
-        let [u, v] = pair(seed, first_sample + i as u64, 0, 0);
-        *d = if u >= probability {
-            x
-        } else if v < 0.5 {
-            dark
-        } else {
-            light
-        };
-    }
-    Ok(())
+    rng.draw(src.len(), |seed, first_sample| {
+        let (dark, light) = (T::nearest(pepper), T::nearest(salt));
+        for (i, (&x, d)) in src.iter().zip(dst).enumerate() {
+            let [u, v] = pair(seed, first_sample + i as u64, 0, 0);
+            *d = if u >= probability {
+                x
+            } else if v < 0.5 {
+                dark
+            } else {
+                light
+            };
+        }
+        Ok(())
+    })
 }
 
 // Hörmann (1992), transformed rejection with squeeze (PTRS).
@@ -166,15 +222,14 @@ fn product_count(limit: f64, seed: u64, index: u64) -> Result<f64> {
     Err(ImageError::Overflow)
 }
 
-/// Add Poisson noise using a seed and global sample positions.
+/// Add Poisson noise and advance the generator for a positive rate.
 pub fn add_poisson_into<T: Scalar>(
     src: &[T],
     lambda: f64,
-    seed: u64,
-    first_sample: u64,
+    rng: &mut RandomGenerator,
     dst: &mut [T],
 ) -> Result<()> {
-    validate(src, dst, first_sample, &[lambda])?;
+    validate(src, dst, &[lambda])?;
     if lambda > (1u64 << 40) as f64 {
         return Err(ImageError::Kernel);
     }
@@ -182,18 +237,20 @@ pub fn add_poisson_into<T: Scalar>(
         dst.copy_from_slice(src);
         return Ok(());
     }
-    if lambda < 10. {
-        let limit = (-lambda).exp();
-        for (i, (&x, d)) in src.iter().zip(dst).enumerate() {
-            *d = T::nearest(x.into() + product_count(limit, seed, first_sample + i as u64)?);
+    rng.draw(src.len(), |seed, first_sample| {
+        if lambda < 10. {
+            let limit = (-lambda).exp();
+            for (i, (&x, d)) in src.iter().zip(dst).enumerate() {
+                *d = T::nearest(x.into() + product_count(limit, seed, first_sample + i as u64)?);
+            }
+        } else {
+            let model = Rejection::new(lambda);
+            for (i, (&x, d)) in src.iter().zip(dst).enumerate() {
+                *d = T::nearest(x.into() + model.draw(seed, first_sample + i as u64)?);
+            }
         }
-    } else {
-        let model = Rejection::new(lambda);
-        for (i, (&x, d)) in src.iter().zip(dst).enumerate() {
-            *d = T::nearest(x.into() + model.draw(seed, first_sample + i as u64)?);
-        }
-    }
-    Ok(())
+        Ok(())
+    })
 }
 #[cfg(test)]
 #[path = "../tests/unit/noise.rs"]

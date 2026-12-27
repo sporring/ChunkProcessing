@@ -46,7 +46,7 @@ unsafe extern "C" fn cp_v1_fft_plan(
         let plan = match kind {
             REAL => Plan::real([d, h, w]),
             COMPLEX => Plan::complex([d, h, w]),
-            Z if h == 1 && w == 1 => Plan::columns(d),
+            Z if h == 1 && w == 1 => Plan::complex_1d(d),
             _ => return Err(INVALID),
         }
         .map_err(|_| INVALID)?;
@@ -245,7 +245,7 @@ unsafe extern "C" fn cp_v1_fft_z_slabs(
         // and live. The table is exclusively borrowed for this call.
         unsafe {
             p.plan
-                .z_slabs_in_place(
+                .complex_1d_in_place(
                     slice::from_raw_parts_mut(table.cast::<Checked>(), count),
                     columns,
                     inverse != 0,

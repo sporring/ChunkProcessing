@@ -51,12 +51,8 @@ a = reshape(fread(f, n^3, kind), [n n n]);
 fclose(f);
 if ~strcmp(op, 'threshold')
     footprint = false(3,3,3);
-    if strcmp(op, 'dilate')
-        % imdilate reflects the offsets.
-        footprint(1:2,2:3,1:2) = true;
-    else
-        footprint(2:3,1:2,2:3) = true;
-    end
+    % imdilate reflects the same element used by imerode.
+    footprint(1:2,2:3,1:2) = true;
     element = strel(footprint);
 end
 for i = 1:10
@@ -69,9 +65,9 @@ for i = 1:10
         case 'erode'
             result = imerode(a, element);
             % MATLAB uses a neutral exterior. Our erosion reads zero.
-            result(end,:,:) = 0;
-            result(:,1,:) = 0;
-            result(:,:,end) = 0;
+            result(1,:,:) = 0;
+            result(:,end,:) = 0;
+            result(:,:,1) = 0;
     end
     elapsed = toc(t);
     fprintf('ms %.9f\n', elapsed*1000);

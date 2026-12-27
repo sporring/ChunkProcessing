@@ -26,8 +26,8 @@ fn measure(name: &str, bins: Bins<'_>, keys: &[f64], counts: &[u64], offset: usi
             _ => black_box(checked),
         };
         match op {
-            0 => h.otsu(),
-            1 => h.moments(),
+            0 => h.otsu_threshold(),
+            1 => h.moments_threshold(),
             _ => h.quantile(0.5),
         }
         .unwrap()

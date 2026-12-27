@@ -75,8 +75,9 @@ Use five XY planes of typed work for three-point gradient or Hessian (three
 smoothed planes and two pass buffers), two for sampled gradient, three
 additional planes for tensor gradients. Reuse the pass buffers during
 integration. Coefficient storage is O(Rσ + Rρ). Omit work to allocate it.
-Rust `Analysis::new(kind, method, sigma, rho)`, `workspace(shape)`,
-`apply_into(shape, src, components, work)`. Private
+Rust uses a dense `View<T,3>` source and its `Shape<3>` for planning.
+Use `Analysis::new(kind, method, sigma, rho)`, `workspace_len(shape)`,
+`apply(src, work, components)`. Private
 `cp_v1_analysis_volume_{f32,f64}` takes the standard shape and source,
 kind byte (gradient, Hessian, smallest, full), method byte (centered,
 gaussian, centered4), double sigma and rho, pointer table, count, elements per
@@ -96,7 +97,9 @@ of at most three times the longest axis each, even if support exceeds the
 axis. Larger periodic supports cover a whole period. Constant and nearest
 need at most one axis length on each side. Preserve the existing small
 and sparse paths. Exact results on the previously supported domain.
-Rust `Rectangle::apply_into(shape, src, dst, work)`. Private
+Rust `Rectangle { size, anchor, mode, cval }` uses the
+[shared footprint methods](array-filters.md#rust-and-private-abi).
+Reject Median even on a singleton rectangle. Private
 `cp_v1_rectangle_volume_SUFFIX` follows neighborhood with offset span
 replaced by six Int32 values (three sizes, three anchors in ZYX).
 

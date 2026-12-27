@@ -1,5 +1,5 @@
 //! Compile against a916f28 and this checkout using SYMMETRIC_TENSOR.md.
-use chunkprocessing::{components, keypoints, tensor, SymmetricTensor3};
+use chunkprocessing::{components, keypoints, tensor, SymmetricMatrix3};
 use std::{hint::black_box, time::Instant};
 
 fn measure<const N: usize>(
@@ -45,7 +45,7 @@ fn measure<const N: usize>(
 fn main() {
     println!("operation,samples,round,position,route,calls,batch_ns");
     assert_eq!(
-        size_of::<SymmetricTensor3<&[f32]>>(),
+        size_of::<SymmetricMatrix3<&[f32]>>(),
         size_of::<[&[f32]; 6]>()
     );
     for n in [4096, 65536, 262144] {
@@ -68,7 +68,7 @@ fn main() {
             |out| {
                 components::outer_product3_into(
                     gradients,
-                    SymmetricTensor3::from_upper_triangle(out),
+                    SymmetricMatrix3::from_upper_triangle(out),
                 )
                 .unwrap()
             },
@@ -87,7 +87,7 @@ fn main() {
             },
             |[dst]| {
                 keypoints::tensor_response3_into(
-                    SymmetricTensor3::from_upper_triangle(a),
+                    SymmetricMatrix3::from_upper_triangle(a),
                     keypoints::TensorResponse::Harris(0.005),
                     dst,
                 )
@@ -109,7 +109,7 @@ fn main() {
             },
             |[dst]| {
                 keypoints::hessian_response3_into(
-                    SymmetricTensor3::from_upper_triangle(a),
+                    SymmetricMatrix3::from_upper_triangle(a),
                     keypoints::HessianResponse::Blob,
                     1.5,
                     dst,
@@ -123,7 +123,7 @@ fn main() {
             (32768 / n).max(1),
             |out| baseline::tensor::symmetric_eigenvalues3_into(a, out).unwrap(),
             |out| {
-                tensor::symmetric_eigenvalues3_into(SymmetricTensor3::from_upper_triangle(a), out)
+                tensor::symmetric_eigenvalues3_into(SymmetricMatrix3::from_upper_triangle(a), out)
                     .unwrap()
             },
         );
@@ -134,7 +134,7 @@ fn main() {
             |out| baseline::tensor::symmetric_eigenvector3_into(a, 1, out).unwrap(),
             |out| {
                 tensor::symmetric_eigenvector3_into(
-                    SymmetricTensor3::from_upper_triangle(a),
+                    SymmetricMatrix3::from_upper_triangle(a),
                     1,
                     out,
                 )
@@ -147,7 +147,7 @@ fn main() {
             (32768 / n).max(1),
             |out| baseline::tensor::symmetric_eigensystem3_into(a, out).unwrap(),
             |out| {
-                tensor::symmetric_eigensystem3_into(SymmetricTensor3::from_upper_triangle(a), out)
+                tensor::symmetric_eigensystem3_into(SymmetricMatrix3::from_upper_triangle(a), out)
                     .unwrap()
             },
         );

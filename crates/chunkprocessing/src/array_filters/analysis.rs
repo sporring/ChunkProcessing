@@ -1,11 +1,11 @@
 mod fourth;
 
 use super::{
-    elements,
+    dimensions,
     smoothing::{columns, odd_columns, odd_x, smooth_x},
     Mode,
 };
-use crate::{region::Result, ImageError, Scalar};
+use crate::{region::Result, ImageError, Scalar, Shape, View};
 use crate::{Gaussian, GaussianMode};
 
 /// Floating component storage for derivatives and eigenpairs.
@@ -92,8 +92,8 @@ impl Analysis {
     }
 
     /// Return the number of typed scratch elements for this ZYX shape.
-    pub fn workspace(&self, shape: [usize; 3]) -> Result<usize> {
-        elements(shape)?;
+    pub fn workspace_len(&self, shape: Shape<3>) -> Result<usize> {
+        let shape = dimensions(shape)?;
         let [depth, h, w] = shape;
         let planes = 2 + self.slots() + 3 * usize::from(self.tensor());
         let base = (h * w).checked_mul(planes).ok_or(ImageError::Overflow)?;
@@ -108,24 +108,26 @@ impl Analysis {
     }
 
     /// Write the planned derivative or tensor components to separate slices with typed scratch.
-    pub fn apply_into<T: AnalysisSample>(
+    pub fn apply<T: AnalysisSample>(
         &self,
-        shape: [usize; 3],
-        src: &[T],
-        out: &mut [&mut [T]],
+        src: View<T, 3>,
         work: &mut [T],
+        out: &mut [&mut [T]],
     ) -> Result<()> {
-        let n = elements(shape)?;
+        let domain = src.shape();
+        let shape = dimensions(domain)?;
+        let src = src.packed(src.region()).ok_or(ImageError::Layout)?;
+        let n = src.len();
         let count = match self.kind {
             Kind::Gradient => 3,
             Kind::Full => 12,
             _ => 6,
         };
-        if src.len() != n || out.len() != count || out.iter().any(|s| s.len() != n) {
+        if out.len() != count || out.iter().any(|s| s.len() != n) {
             return Err(ImageError::Buffer);
         }
         let work = work
-            .get_mut(..self.workspace(shape)?)
+            .get_mut(..self.workspace_len(domain)?)
             .ok_or(ImageError::Workspace)?;
         let [depth, h, w] = shape;
         let area = h * w;

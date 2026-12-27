@@ -148,13 +148,17 @@ macro_rules! noise_span {
                 if n != len {
                     return Err(INVALID);
                 }
+                let mut rng = noise::RandomGenerator::seeded_at(seed, first);
+                if n == 0 {
+                    return noise::$op::<$t>(&[], $($param,)+ &mut rng, &mut []).map_err(failure);
+                }
                 let len = size(len)?;
                 let output = range(dst, len)?;
                 // SAFETY: check the source against the validated destination first.
                 unsafe {
                     let x = read(src, len, &output)?;
                     let y = slice::from_raw_parts_mut(dst, len);
-                    noise::$op(x, $($param,)+ seed, first, y).map_err(failure)
+                    noise::$op(x, $($param,)+ &mut rng, y).map_err(failure)
                 }
             })
         }

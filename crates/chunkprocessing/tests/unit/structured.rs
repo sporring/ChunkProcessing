@@ -12,11 +12,17 @@ fn sparse_rows_do_not_evict_each_other_between_x_blocks() {
         for operation in [Opening, Closing, WhiteTophat, BlackTophat] {
             let plan = Neighborhood {
                 offsets: &[[0, -1, 0], [0, 1, 0]],
-                operation,
                 mode: Mode::Nearest,
                 cval: 0,
             };
-            assert_eq!(plan.structured_workspace(shape).unwrap(), 2 * w);
+            assert_eq!(
+                plan.structured_workspace_len(
+                    operation,
+                    Shape::new(shape.map(|n| n as u64)).unwrap()
+                )
+                .unwrap(),
+                2 * w
+            );
             // Complete first pass, then independent reversed spatial offsets.
             let opening = matches!(operation, Opening | WhiteTophat);
             let above = |p: usize| if p / w % 7 == 0 { p } else { p - w };
@@ -38,11 +44,23 @@ fn sparse_rows_do_not_evict_each_other_between_x_blocks() {
                 let mut out = vec![0; src.len()];
                 FIRST_PIXELS.set(0);
                 if wide {
-                    plan.structured_wide_into(shape, &src, &mut out, &mut vec![0; 2 * w], &[1, 3])
-                        .unwrap();
+                    plan.structured_wide(
+                        View::new(&src, shape.map(|n| n as u64)).unwrap(),
+                        operation,
+                        &[1, 3],
+                        &mut vec![0; 2 * w],
+                        ViewMut::new(&mut out, shape.map(|n| n as u64)).unwrap(),
+                    )
+                    .unwrap();
                 } else {
-                    plan.structured_into(shape, &src, &mut out, &mut vec![0; 2 * w], &[1., 3.])
-                        .unwrap();
+                    plan.structured(
+                        View::new(&src, shape.map(|n| n as u64)).unwrap(),
+                        operation,
+                        &[1., 3.],
+                        &mut vec![0; 2 * w],
+                        ViewMut::new(&mut out, shape.map(|n| n as u64)).unwrap(),
+                    )
+                    .unwrap();
                 }
                 for ((&x, &f), v) in input.iter().zip(&filtered).zip(out) {
                     let expected = match operation {
@@ -83,24 +101,33 @@ fn full_support_on_two_rows_has_only_one_scratch_row() {
         let heights = [2, 19, -3];
         let plan = Neighborhood {
             offsets: &offsets,
-            operation: Opening,
             mode: Mode::Wrap,
             cval: 0,
         };
         let mut out = vec![0; 2 * w];
-        assert_eq!(plan.structured_workspace(shape).unwrap(), w);
+        assert_eq!(
+            plan.structured_workspace_len(Opening, Shape::new(shape.map(|n| n as u64)).unwrap())
+                .unwrap(),
+            w
+        );
         for wide in [false, true] {
             FIRST_PIXELS.set(0);
             if wide {
-                plan.structured_wide_into(shape, &src, &mut out, &mut vec![0; w], &heights)
-                    .unwrap();
-            } else {
-                plan.structured_into(
-                    shape,
-                    &src,
-                    &mut out,
+                plan.structured_wide(
+                    View::new(&src, shape.map(|n| n as u64)).unwrap(),
+                    Opening,
+                    &heights,
                     &mut vec![0; w],
+                    ViewMut::new(&mut out, shape.map(|n| n as u64)).unwrap(),
+                )
+                .unwrap();
+            } else {
+                plan.structured(
+                    View::new(&src, shape.map(|n| n as u64)).unwrap(),
+                    Opening,
                     &heights.map(|x| x as f64),
+                    &mut vec![0; w],
+                    ViewMut::new(&mut out, shape.map(|n| n as u64)).unwrap(),
                 )
                 .unwrap();
             }
@@ -140,7 +167,6 @@ fn shifted_votes_share_adjacent_blocks_of_the_extra_row() {
         .collect();
     let plan = Neighborhood {
         offsets: &offsets,
-        operation: Opening,
         mode: Mode::Wrap,
         cval: 0u16,
     };
@@ -148,8 +174,14 @@ fn shifted_votes_share_adjacent_blocks_of_the_extra_row() {
     let mut dst = [0; 2048];
     let heights: Vec<_> = (0..93).map(|h| h - 46).collect();
     FIRST_PIXELS.set(0);
-    plan.structured_wide_into(shape, &[100; 2048], &mut dst, &mut [0; 1024], &heights)
-        .unwrap();
+    plan.structured_wide(
+        View::new(&[100; 2048], shape.map(|n| n as u64)).unwrap(),
+        Opening,
+        &heights,
+        &mut [0; 1024],
+        ViewMut::new(&mut dst, shape.map(|n| n as u64)).unwrap(),
+    )
+    .unwrap();
     // A constant loses the maximum height during erosion and regains it in dilation.
     assert_eq!(dst, [100; 2048]);
     let pixels = FIRST_PIXELS.get();
@@ -167,7 +199,6 @@ fn dense_cube_reuses_reflected_rows_on_two_planes() {
         .collect();
     let plan = Neighborhood {
         offsets: &offsets,
-        operation: Opening,
         mode: Mode::Reflect,
         cval: 0f32,
     };
@@ -175,12 +206,19 @@ fn dense_cube_reuses_reflected_rows_on_two_planes() {
     let mut dst = vec![0.; shape.iter().product()];
     let heights: Vec<_> = (0..27).map(|h| f64::from(h) / 4.).collect();
     FIRST_PIXELS.set(0);
-    plan.structured_into(
-        shape,
-        &vec![42.; dst.len()],
-        &mut dst,
-        &mut vec![0.; plan.structured_workspace(shape).unwrap()],
+    plan.structured(
+        View::new(&vec![42.; dst.len()], shape.map(|n| n as u64)).unwrap(),
+        Opening,
         &heights,
+        &mut vec![
+            0.;
+            plan.structured_workspace_len(
+                Opening,
+                Shape::new(shape.map(|n| n as u64)).unwrap()
+            )
+            .unwrap()
+        ],
+        ViewMut::new(&mut dst, shape.map(|n| n as u64)).unwrap(),
     )
     .unwrap();
     assert!(dst.iter().all(|&x| x == 42.));
