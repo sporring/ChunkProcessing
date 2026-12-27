@@ -6,12 +6,12 @@ fn crop_resize_affine() {
         .collect();
     let src = Window::whole(&a, [3; 3]).unwrap();
     let mut b = [0.; 3];
-    crop_into(src, [1, 1, 0], ViewMut::new(&mut b, [1, 1, 3]).unwrap()).unwrap();
+    crop_windowed_into(src, [1, 1, 0], ViewMut::new(&mut b, [1, 1, 3]).unwrap()).unwrap();
     assert_eq!(b, [110., 111., 112.]);
     let map = [[1., 0., 0., 0.], [0., 1., 0., 0.5], [0., 0., 1., 0.5]];
-    affine_into(src, map, -1., ViewMut::new(&mut b, [1, 1, 3]).unwrap()).unwrap();
+    affine_windowed_into(src, map, -1., ViewMut::new(&mut b, [1, 1, 3]).unwrap()).unwrap();
     assert_eq!(b, [55., 56., -1.]);
-    assert!(affine_into(
+    assert!(affine_windowed_into(
         src,
         [[0.; 4]; 3],
         0.,
@@ -20,12 +20,12 @@ fn crop_resize_affine() {
     .is_err());
     let partial = Window::dense(src.shape(), View::new(&a, [1, 3, 3]).unwrap()).unwrap();
     assert_eq!(
-        affine_into(partial, map, 0., ViewMut::new(&mut b, [1, 1, 3]).unwrap()),
+        affine_windowed_into(partial, map, 0., ViewMut::new(&mut b, [1, 1, 3]).unwrap()),
         Err(ImageError::Coverage)
     );
     assert_eq!(b, [55., 56., -1.]);
     for (mode, mid) in [(Interpolation::Linear, 5.), (Interpolation::Nearest, 10.)] {
-        resize_into(
+        resize_windowed_into(
             Window::whole(&[0., 10.], [1, 1, 2]).unwrap(),
             Shape::new([1, 1, 3]).unwrap(),
             mode,
@@ -74,11 +74,11 @@ fn matrix_and_pca() {
     p.covariance_into(&mut m).unwrap();
     assert_eq!(m, [1., 0., 0., 0., 0., 0., 0., 0., 0.]);
     let mut v = [0.; 3];
-    p.solve_into(&mut v, &mut m, &mut [0.; 9]).unwrap();
+    p.solve_into(&mut [0.; 9], (&mut v, &mut m)).unwrap();
     assert_eq!(v, [1., 0., 0.]);
     let mut p = Pca::new(2).unwrap();
     p.update(&[&[0., 2.], &[0., 4.]]).unwrap();
-    p.solve_into(&mut v[..2], &mut m[..4], &mut [0.; 4])
+    p.solve_into(&mut [0.; 4], (&mut v[..2], &mut m[..4]))
         .unwrap();
     assert!((v[0] - 5.).abs() < 1e-10 && v[1].abs() < 1e-10);
 }
@@ -113,7 +113,7 @@ fn tensor_uses_global_halo() {
         let dst = data
             .each_mut()
             .map(|x| ViewMut::new(x, [1, 9, 9]).unwrap().at([4, 0, 0]).unwrap());
-        let res = plan.apply(src, &mut work, SymmetricMatrix3::from_upper_triangle(dst));
+        let res = plan.apply_windowed(src, &mut work, SymmetricMatrix3::from_upper_triangle(dst));
         if first == 2 {
             assert_eq!(res, Err(ImageError::Coverage));
             assert_eq!(data, [[77.; 81]; 6]);
@@ -135,7 +135,7 @@ fn tensor_uneven_output_matches_whole() {
     let src = Window::whole(&input, dims).unwrap();
     let mut whole = [[0.; 140]; 6];
     let mut scratch = vec![0.; plan.workspace_len(shape, src.region()).unwrap()];
-    plan.apply(
+    plan.apply_windowed(
         src,
         &mut scratch,
         SymmetricMatrix3::from_upper_triangle(
@@ -152,7 +152,7 @@ fn tensor_uneven_output_matches_whole() {
                 .at([start as u64, 0, 0])
                 .unwrap()
         });
-        plan.apply(
+        plan.apply_windowed(
             src,
             &mut scratch,
             SymmetricMatrix3::from_upper_triangle(dst),
@@ -170,12 +170,13 @@ fn resize_repeats_singleton_axes_even_for_positioned_outputs() {
             let src = Window::whole(&[1., 2., 3.], dims).unwrap();
             let shape = Shape::new([3; 3]).unwrap();
             let mut out = [0.; 27];
-            resize_into(src, shape, mode, ViewMut::new(&mut out, [3; 3]).unwrap()).unwrap();
+            resize_windowed_into(src, shape, mode, ViewMut::new(&mut out, [3; 3]).unwrap())
+                .unwrap();
             for (i, &v) in out.iter().enumerate() {
                 assert_eq!(v, (1 + [i / 9, i / 3 % 3, i % 3][axis]) as f32);
             }
             let mut last = [0.];
-            resize_into(
+            resize_windowed_into(
                 src,
                 shape,
                 mode,
@@ -185,7 +186,7 @@ fn resize_repeats_singleton_axes_even_for_positioned_outputs() {
             assert_eq!(last, [3.]);
         }
         let mut out = [0.; 9];
-        resize_into(
+        resize_windowed_into(
             Window::whole(&[7.], [1; 3]).unwrap(),
             Shape::new([1, 3, 3]).unwrap(),
             mode,
@@ -226,7 +227,7 @@ fn resize_uses_global_coordinates_across_pitched_partial_rows() {
             .unwrap()
             .at([5, 4, 8])
             .unwrap();
-        resize_into(src, target, mode, dst).unwrap();
+        resize_windowed_into(src, target, mode, dst).unwrap();
         let mut expected = [-1.; 80];
         let f = |i: usize| {
             if mode == Interpolation::Nearest {
@@ -248,7 +249,7 @@ fn resize_uses_global_coordinates_across_pitched_partial_rows() {
             .at([5, 4, 8])
             .unwrap();
         assert_eq!(
-            resize_into(src, target, mode, dst),
+            resize_windowed_into(src, target, mode, dst),
             Err(ImageError::Coverage)
         );
         assert_eq!(out, expected);
@@ -260,7 +261,7 @@ fn resize_retains_exact_samples_and_matches_fragmented_rows() {
     let a = [f32::from_bits(0xffc01234), -0., f32::INFINITY, 3., 4., 5.];
     let src = Window::whole(&a, [1, 2, 3]).unwrap();
     let mut out = [1.; 6];
-    resize_into(
+    resize_windowed_into(
         src,
         src.shape(),
         Interpolation::Linear,
@@ -283,7 +284,8 @@ fn resize_retains_exact_samples_and_matches_fragmented_rows() {
         for mode in [Interpolation::Nearest, Interpolation::Linear] {
             let run = |s| {
                 let mut out = vec![0.; shape.elements().unwrap()];
-                resize_into(s, shape, mode, ViewMut::new(&mut out, dims).unwrap()).unwrap();
+                resize_windowed_into(s, shape, mode, ViewMut::new(&mut out, dims).unwrap())
+                    .unwrap();
                 out
             };
             assert_eq!(run(src), run(split));
@@ -311,7 +313,7 @@ fn offset_crop_crosses_x_seam_without_copying_padding() {
         .unwrap()
         .at([1, 2, 3])
         .unwrap();
-    crop_into(src, [5, 3, 2], dst).unwrap();
+    crop_windowed_into(src, [5, 3, 2], dst).unwrap();
     assert_eq!(out, [2, 3, 7, -1, -1, 5, 6, 9, -1, -1]);
 }
 
@@ -339,13 +341,13 @@ fn affine_shear_changes_planes_across_one_output_row() {
     let map = [[1., 0., 0., 0.5], [0., 1., 0., 0.25], [-0.5, 0., 1., 4.25]];
     for src in [dense, uneven, split] {
         let mut out = [-9.; 9];
-        affine_into(src, map, -1., ViewMut::new(&mut out, [1, 1, 9]).unwrap()).unwrap();
+        affine_windowed_into(src, map, -1., ViewMut::new(&mut out, [1, 1, 9]).unwrap()).unwrap();
         assert_eq!(out, [428., 379., 330., 281., 232., 183., 134., 85., -1.]);
     }
     let missing = Window::slabs(dense.shape(), 0, &views[1..]).unwrap();
     let mut out = [-9.; 9];
     assert_eq!(
-        affine_into(
+        affine_windowed_into(
             missing,
             map,
             -1.,
@@ -387,13 +389,13 @@ fn trilinear_samples_cross_xyz_grid_corners() {
     let src = Window::grid(shape, [2; 3], &parts).unwrap();
     let map = [[1., 0., 0., 0.5], [0., 1., 0., 0.5], [0., 0., 1., 0.5]];
     let mut out = [-1.; 125];
-    affine_into(src, map, -1., ViewMut::new(&mut out, [5; 3]).unwrap()).unwrap();
+    affine_windowed_into(src, map, -1., ViewMut::new(&mut out, [5; 3]).unwrap()).unwrap();
     for (i, &v) in out.iter().enumerate() {
         assert_eq!(v, value(i / 25, i / 5 % 5, i % 5) + 55.5);
     }
     let mut resized = [-1.; 1331];
     let dims = [11; 3];
-    resize_into(
+    resize_windowed_into(
         src,
         Shape::new(dims).unwrap(),
         Interpolation::Linear,

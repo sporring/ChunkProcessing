@@ -28,10 +28,10 @@ For f32/f64 magnitude use sqrt(sum of squares). For squared magnitude omit the s
 
 ## Resampling
 
-For a whole image use `volume::resize_into(src, mode, dst)?`.
+For a whole image use `geometry::resize_into(src, mode, dst)?`.
 The source and destination views supply the full shapes. Preserve the
 same endpoint coordinates, nearest ties, linear arithmetic and destination
-rounding as `geometry::resize_into(window, output_shape, mode, dst)` for
+rounding as `geometry::resize_windowed_into(window, output_shape, mode, dst)` for
 every Scalar type. See the [volume contract](../windows.md#operation-signatures).
 Check against a hand-computed ramp and a partitioned resize in both modes.
 

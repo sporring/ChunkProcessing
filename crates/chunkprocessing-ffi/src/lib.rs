@@ -2,8 +2,7 @@
 #![deny(unsafe_op_in_unsafe_fn)]
 
 use chunkprocessing::{
-    convolve_plane_into, threshold_into, Comparison, PlaneWindow, Shape, SymmetricMatrix3, View,
-    ViewMut, Window,
+    convolve_plane_into, Comparison, PlaneWindow, Shape, SymmetricMatrix3, View, ViewMut, Window,
 };
 use std::{mem::size_of, ops::Range, panic::catch_unwind, slice};
 

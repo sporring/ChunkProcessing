@@ -54,8 +54,8 @@ pub fn tensor_response3_into(
 
 /// Emit only interior XY offsets. Supplied Z neighbors are always real data.
 pub fn strict_maxima_plane_into(
-    [h, w]: [usize; 2],
     planes: [&[f32]; 3],
+    [h, w]: [usize; 2],
     threshold: f64,
     indices: &mut [i32],
 ) -> Result<usize> {
@@ -232,10 +232,10 @@ pub fn hessian_response3_into(
 
 /// One already differenced scale neighborhood. None denotes a real endpoint.
 pub fn strict_scale_extrema_plane_into(
-    [h, w]: [usize; 2],
     lower: Option<[&[f32]; 3]>,
     current: [&[f32]; 3],
     upper: Option<[&[f32]; 3]>,
+    [h, w]: [usize; 2],
     contrast: f64,
     indices: &mut [i32],
 ) -> Result<usize> {

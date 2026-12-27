@@ -1,7 +1,8 @@
 //! Slab structure tensors and global population PCA.
+pub use crate::volume::structure_tensor_into;
 use crate::{
-    filled, filters::derivative_into, region::Result, Gaussian, GaussianMode, Halo, ImageError,
-    Region, Shape, View, ViewMut, Window,
+    filled, filters::derivative_windowed_into, region::Result, Gaussian, GaussianMode, Halo,
+    ImageError, Region, Shape, View, ViewMut, Window,
 };
 
 mod symmetric;
@@ -14,7 +15,7 @@ pub use symmetric::SymmetricMatrix3;
 /// Use [StructureTensor] to reuse coefficients and supply scratch.
 ///
 /// ```
-/// use chunkprocessing::{structure_tensor_into, SymmetricMatrix3, ViewMut, Window};
+/// use chunkprocessing::{structure_tensor_windowed_into, SymmetricMatrix3, ViewMut, Window};
 /// # fn main() -> Result<(), chunkprocessing::ImageError> {
 /// let ramp: [f32; 27] = std::array::from_fn(|i| (i % 3) as f32);
 /// let src = Window::whole(&ramp, [3; 3])?;
@@ -22,12 +23,12 @@ pub use symmetric::SymmetricMatrix3;
 /// let dst = SymmetricMatrix3::from_upper_triangle(
 ///     fields.each_mut().map(|p| ViewMut::new(p, [3; 3]).unwrap())
 /// );
-/// structure_tensor_into(src, None, None, dst)?;
+/// structure_tensor_windowed_into(src, None, None, dst)?;
 /// assert_eq!(fields.map(|p| p[13]), [1., 0., 0., 0., 0., 0.]);
 /// # Ok(())
 /// # }
 /// ```
-pub fn structure_tensor_into(
+pub fn structure_tensor_windowed_into(
     src: Window<f32, 3>,
     sigma: Option<(f64, usize)>,
     rho: Option<(f64, usize)>,
@@ -92,7 +93,7 @@ impl StructureTensor {
 
     /// Write six matrix entries to independently borrowed full-XY regions.
     /// All six views must have the same origin and shape.
-    pub fn apply(
+    pub fn apply_windowed(
         &self,
         src: Window<f32, 3>,
         work: &mut [f32],
@@ -132,7 +133,7 @@ impl StructureTensor {
         let window = if self.initial.is_identity() {
             src
         } else {
-            self.initial.apply::<f32>(
+            self.initial.apply_windowed::<f32>(
                 src,
                 scratch,
                 ViewMut::new(smoothed, s.shape().extents())?.at(s.origin())?,
@@ -143,7 +144,7 @@ impl StructureTensor {
             )?
         };
         for (axis, g) in gradients.chunks_exact_mut(n).enumerate() {
-            derivative_into(
+            derivative_windowed_into(
                 window,
                 2 - axis,
                 1,
@@ -171,7 +172,8 @@ impl StructureTensor {
                 domain,
                 View::new(product, p.shape().extents())?.at(p.origin())?,
             )?;
-            self.integration.apply::<f32>(products, scratch, d)?;
+            self.integration
+                .apply_windowed::<f32>(products, scratch, d)?;
         }
         Ok(())
     }
@@ -236,12 +238,12 @@ impl Pca {
         }
         Ok(())
     }
-    /// Solve the accumulated covariance problem into caller-provided eigenvalue and vector storage.
+    /// Solve the accumulated covariance problem. Supply C² scratch elements,
+    /// then the output pair of C eigenvalues and C² row-major vector entries.
     pub fn solve_into(
         &self,
-        values: &mut [f64],
-        rows: &mut [f64],
         scratch: &mut [f64],
+        (values, rows): (&mut [f64], &mut [f64]),
     ) -> Result<()> {
         if values.len() != self.sums.len() || rows.len() != self.products.len() {
             return Err(ImageError::Buffer);

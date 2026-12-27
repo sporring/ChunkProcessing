@@ -447,7 +447,7 @@ def main():
         help="Directory containing published core wheel and/or nupkg",
     )
     parser.add_argument(
-        "--version", default="0.1.1", help="Expected package version with --packages"
+        "--version", default="0.2.0", help="Expected package version with --packages (default: %(default)s)"
     )
     parser.add_argument(
         "--tiered", action="store_true", help="enable tiered compilation for a separate .NET comparison"

@@ -1,5 +1,5 @@
 //! Reusable CPU FFT plans. Full or Hermitian X, disjoint depth batches.
-use crate::{filled, region::Result, ImageError};
+use crate::{filled, region::Result, ImageError, View, ViewMut};
 use std::f64::consts::TAU;
 
 /// Real and imaginary components of one single-precision complex sample.
@@ -284,11 +284,12 @@ impl FftPlan {
         Ok(())
     }
 }
-/// Reorder frequency samples into a separate destination by shifting each axis.
-pub fn shift_into([d, h, w]: [usize; 3], src: &[Complex], dst: &mut [Complex]) -> Result<()> {
-    if src.len() != elements([d, h, w])? || src.len() != dst.len() {
-        return Err(ImageError::Buffer);
-    }
+/// Shift each frequency axis into a separate destination. Both views must
+/// be contiguous, start at the origin and have matching extents.
+pub fn shift_into(src: View<Complex, 3>, dst: ViewMut<Complex, 3>) -> Result<()> {
+    let [d, h, w] = src.shape().extents().map(|n| n as usize);
+    let dst = dst.packed_for(src.shape())?;
+    let src = src.into_packed()?;
     for (i, row) in src.chunks_exact(w).enumerate() {
         let y = (i % h + h / 2) % h;
         let z = (i / h + d / 2) % d;

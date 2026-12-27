@@ -192,7 +192,7 @@ fn short_x_fused_edges_lanes_and_tails() {
         for taps in [&[1f32, 4097., 0.][..], &[1., 4097., 0., -0.5, 0.17]] {
             let r = taps.len() / 2;
             for boundary in [Zero, Replicate] {
-                convolve_xy_plane_into([3, w], src, X, taps, boundary, &mut dst[1..=n]).unwrap();
+                convolve_xy_plane_into(src, [3, w], X, taps, boundary, &mut dst[1..=n]).unwrap();
                 for i in 0..n {
                     let mut sum = 0f32;
                     for (k, &t) in taps.iter().enumerate() {

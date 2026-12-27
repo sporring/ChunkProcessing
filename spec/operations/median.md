@@ -27,20 +27,26 @@ The [plane window](../windows.md#full-xy-plane-windows) can cover multiple outpu
 
 ```rust
 filters::median_plane_into<T: MedianSample>(src: PlaneWindow<T>, z: usize,
-    radius: usize, dst: &mut [T], scratch: &mut [T])
+    radius: usize, scratch: &mut [T], dst: ViewMut<T, 2>)
     -> Result<(), ImageError>
-filters::median_into<T: MedianSample>(src: Window<T, 3>, radius: usize,
-    dst: ViewMut<T, 3>, scratch: &mut [T]) -> Result<(), ImageError>
-filters::median_with_boundary_into<T: MedianSample>(src: Window<T, 3>, radius: usize,
-    boundary: Boundary, dst: ViewMut<T, 3>, scratch: &mut [T]) -> Result<(), ImageError>
-filters::median_output_into<T: MedianSample, U: MedianOutput<T>>(src: Window<T, 3>,
-    radius: usize, boundary: Boundary, dst: ViewMut<U, 3>, scratch: &mut [T])
+filters::median_into<T: MedianSample>(src: View<T, 3>, radius: usize,
+    scratch: &mut [T], dst: ViewMut<T, 3>) -> Result<(), ImageError>
+filters::median_windowed_into<T: MedianSample>(src: Window<T, 3>, radius: usize,
+    scratch: &mut [T], dst: ViewMut<T, 3>) -> Result<(), ImageError>
+filters::median_with_boundary_windowed_into<T: MedianSample>(src: Window<T, 3>, radius: usize,
+    boundary: Boundary, scratch: &mut [T], dst: ViewMut<T, 3>) -> Result<(), ImageError>
+filters::median_output_windowed_into<T: MedianSample, U: MedianOutput<T>>(src: Window<T, 3>,
+    radius: usize, boundary: Boundary, scratch: &mut [T], dst: ViewMut<U, 3>)
     -> Result<(), ImageError>
 filters::median_preferred_scratch_len<T: MedianSample>(shape: Shape<3>, radius: usize)
     -> Result<usize, ImageError>
 filters::median_scratch_len_for(shape: Shape<3>, radius: usize) -> Result<usize, ImageError>
 filters::median_scratch_len(radius: usize) -> Result<usize, ImageError>
 ```
+
+For `median_plane_into` supply a complete contiguous zero-origin YX
+destination matching the plane dimensions. The windowed functions
+accept globally positioned three-dimensional destination views.
 
 `median_output_into` ranks in the input type and converts only the selected
 sample. In addition to same-type output, Rust supports `f32` or `f64`

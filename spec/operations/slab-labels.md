@@ -16,7 +16,7 @@ offsets and length results are usize. All calls return Result with ImageError.
 
 ```rust
 slab_parent_len::<L>(shape: Shape<3>) -> Result<usize>
-label_plane_into(shape: Shape<2>, mask: &[u8], previous: &[L], used: usize,
+label_plane_into(mask: &[u8], previous: &[L], shape: Shape<2>, used: usize,
                  parents: &mut [L], labels: &mut [L]) -> Result<LabelScan>
 merge_label_faces(left: &[L], left_offset: usize, right: &[L],
                   right_offset: usize, parents: &mut [L]) -> Result<()>

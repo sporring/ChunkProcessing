@@ -104,7 +104,13 @@ fn main() {
         measure(
             |out| {
                 for (input, output) in src.chunks(block).zip(out.chunks_mut(block)) {
-                    threshold_into(input, 128, Comparison::GreaterOrEqual, output).unwrap();
+                    threshold_into(
+                        chunkprocessing::View::new(input, [block as u64]).unwrap(),
+                        128,
+                        Comparison::GreaterOrEqual,
+                        chunkprocessing::ViewMut::new(output, [block as u64]).unwrap(),
+                    )
+                    .unwrap();
                 }
             },
             &mut dst,

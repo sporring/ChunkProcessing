@@ -314,7 +314,14 @@ pub fn apply(
             &src[start..(z + 1 + dz).min(src.len())],
         )
         .unwrap();
-        return median_plane_into(window, z, r, out, cube).unwrap();
+        return median_plane_into(
+            window,
+            z,
+            r,
+            cube,
+            chunkprocessing::ViewMut::new(out, [h as u64, w as u64]).unwrap(),
+        )
+        .unwrap();
     }
     match r {
         1 => plane::<3, 9, 27>(method, src, w, z, out, cube, work),

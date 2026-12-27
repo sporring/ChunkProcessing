@@ -142,9 +142,9 @@ unsafe extern "C" fn cp_v1_fft_execute(
             match (p.kind, op) {
                 (REAL, 0) => p.plan.forward_real_into(
                     slice::from_raw_parts(src, n),
-                    slice::from_raw_parts_mut(dst.cast(), m / 2),
                     slice::from_raw_parts_mut(tail, p.scratch[0] - 2 * count),
                     tmp,
+                    slice::from_raw_parts_mut(dst.cast(), m / 2),
                 ),
                 (REAL, 1 | 2) => {
                     let spectrum = if op == 1 {
@@ -155,15 +155,15 @@ unsafe extern "C" fn cp_v1_fft_execute(
                     };
                     p.plan.inverse_real_consume(
                         slice::from_raw_parts_mut(spectrum.cast(), n / 2),
-                        slice::from_raw_parts_mut(dst, m),
                         tmp,
+                        slice::from_raw_parts_mut(dst, m),
                     )
                 }
                 (COMPLEX, 0 | 1) => p.plan.complex_into(
                     slice::from_raw_parts(src.cast(), n / 2),
-                    slice::from_raw_parts_mut(dst.cast(), m / 2),
                     inverse,
                     tmp,
+                    slice::from_raw_parts_mut(dst.cast(), m / 2),
                 ),
                 _ => p.plan.complex_in_place(
                     slice::from_raw_parts_mut(dst.cast(), m / 2),

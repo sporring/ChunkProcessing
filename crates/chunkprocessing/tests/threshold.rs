@@ -1,4 +1,4 @@
-use chunkprocessing::{threshold_into, Comparison, LengthMismatch};
+use chunkprocessing::{threshold_into, Comparison, ImageError, View, ViewMut};
 use serde_json::{from_str, from_value, Value};
 
 #[test]
@@ -18,7 +18,13 @@ fn matches_each_client_for_whole_and_partitioned_input() {
             let mut dest = vec![99; samples.len() + 2];
             let out = &mut dest[1..=samples.len()];
             for (src, dst) in samples.chunks(size).zip(out.chunks_mut(size)) {
-                threshold_into(src, level, mode, dst).unwrap();
+                threshold_into(
+                    View::new(src, [src.len() as u64]).unwrap(),
+                    level,
+                    mode,
+                    ViewMut::new(dst, [src.len() as u64]).unwrap(),
+                )
+                .unwrap();
             }
             assert_eq!(out, expected.as_slice(), "mode={mode:?}, chunk size={size}");
             assert_eq!((dest[0], dest[samples.len() + 1]), (99, 99));
@@ -33,7 +39,13 @@ fn all_samples_match_both_comparisons_at_boundaries() {
     for level in [0, 1, 255, 256, 32767, 32768, 65534, 65535] {
         for mode in [Comparison::Greater, Comparison::GreaterOrEqual] {
             mask.fill(99);
-            threshold_into(&input, level, mode, &mut mask).unwrap();
+            threshold_into(
+                View::new(&input, [16, 64, 64]).unwrap(),
+                level,
+                mode,
+                ViewMut::new(&mut mask, [16, 64, 64]).unwrap(),
+            )
+            .unwrap();
             for (&sample, &value) in input.iter().zip(&mask) {
                 let expected = sample > level
                     || (sample == level && matches!(mode, Comparison::GreaterOrEqual));
@@ -44,41 +56,38 @@ fn all_samples_match_both_comparisons_at_boundaries() {
 }
 
 #[test]
-fn offset_slices_and_short_tails_preserve_guard_bytes() {
-    let input: Vec<_> = [0, 32767, 32768, 65535, 32767]
-        .into_iter()
-        .cycle()
-        .take(144)
-        .collect();
-    for (mode, pattern) in [
-        (Comparison::Greater, [0, 0, 1, 1, 0]),
-        (Comparison::GreaterOrEqual, [0, 1, 1, 1, 1]),
-    ] {
-        for start in 1..=16 {
-            for len in 0..=128 {
-                let mut dst = [99; 145];
-                let offset = 17 - start;
-                let src = &input[start..start + len];
-                threshold_into(src, 32767, mode, &mut dst[offset..offset + len]).unwrap();
-                assert_eq!(&dst[..offset], &[99; 145][..offset]);
-                for (i, &value) in dst[offset..offset + len].iter().enumerate() {
-                    assert_eq!(value, pattern[(start + i) % 5]);
-                }
-                assert!(dst[offset + len..].iter().all(|&x| x == 99));
-            }
-        }
+fn same_length_different_shape_fails_before_writes() {
+    let mut dst = [99; 6];
+    let status = threshold_into(
+        View::new(&[1u16; 6], [2, 1, 3]).unwrap(),
+        1,
+        Comparison::GreaterOrEqual,
+        ViewMut::new(&mut dst, [1, 2, 3]).unwrap(),
+    );
+    assert_eq!(status, Err(ImageError::Layout));
+    assert_eq!(dst, [99; 6]);
+}
+
+#[test]
+fn flat_views_exclude_pool_tails_and_reject_global_offsets() {
+    let src = View::new(&[4u16, 5, 6, 99], [3]).unwrap();
+    let mut mask = [9; 5];
+    for (input, output) in [(1, 0), (0, 1)] {
+        let result = threshold_into(
+            src.at([input]).unwrap(),
+            5,
+            Comparison::Greater,
+            ViewMut::new(&mut mask, [3]).unwrap().at([output]).unwrap(),
+        );
+        assert_eq!(result, Err(ImageError::Bounds));
+        assert_eq!(mask, [9; 5]);
     }
-}
-
-#[test]
-fn invalid_length_leaves_destination_unchanged() {
-    let mut dst = [99];
-    let status = threshold_into(&[1, 2], 0, Comparison::Greater, &mut dst);
-    assert_eq!(status, Err(LengthMismatch));
-    assert_eq!(dst, [99]);
-}
-
-#[test]
-fn empty_slices_are_valid() {
-    assert_eq!(threshold_into(&[], 0, Comparison::Greater, &mut []), Ok(()));
+    threshold_into(
+        src,
+        5,
+        Comparison::Greater,
+        ViewMut::new(&mut mask, [3]).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(mask, [0, 0, 1, 9, 9]);
 }

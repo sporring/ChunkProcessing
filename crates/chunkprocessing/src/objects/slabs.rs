@@ -92,9 +92,9 @@ fn starts<L: Label>(width: usize, mask: &[u8], previous: &[L], used: usize) -> R
 /// Discard mutable state on malformed input. [LabelScan::Insufficient]
 /// leaves both buffers intact for retry.
 pub fn label_plane_into<L: Label>(
-    shape: Shape<2>,
     mask: &[u8],
     previous: &[L],
+    shape: Shape<2>,
     used: usize,
     parents: &mut [L],
     labels: &mut [L],

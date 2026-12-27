@@ -4,8 +4,8 @@ use super::*;
 use chunkprocessing::{
     filters,
     geometry::{self, Interpolation},
-    objects, volume as dense, Boundary, ConvolutionSample, Gaussian, GaussianMode, ImageError,
-    OrderedSample, PlaneBoundary, Region, StructureTensor,
+    objects, Boundary, ConvolutionSample, Gaussian, GaussianMode, ImageError, OrderedSample,
+    PlaneBoundary, Region, StructureTensor,
 };
 use std::mem::{align_of, MaybeUninit};
 
@@ -259,14 +259,12 @@ impl RegionCall {
                             if labels.len() != n {
                                 return Err(INVALID);
                             }
+                            let dst = checked(ViewMut::new(labels, self.shape))?;
                             Ok(checked(match src {
-                                Source::Dense(v) => dense::label_into(
-                                    v,
-                                    k,
-                                    parents,
-                                    checked(ViewMut::new(labels, self.shape))?,
-                                ),
-                                Source::Slabs(w) => objects::label_into(w, k, labels, parents),
+                                Source::Dense(v) => objects::label_into(v, k, parents, dst),
+                                Source::Slabs(w) => {
+                                    objects::label_windowed_into(w, k, parents, dst)
+                                }
                             })? as u64)
                         }};
                     }
@@ -280,12 +278,16 @@ impl RegionCall {
                 let work = self.work[0].write::<T>()?;
                 let result = match op {
                     op::MINIMUM => match src {
-                        Source::Dense(v) => dense::minimum_into(v, [true; 3], dst),
-                        Source::Slabs(w) => chunkprocessing::minimum_into(w, [true; 3], dst),
+                        Source::Dense(v) => chunkprocessing::minimum_into(v, [true; 3], dst),
+                        Source::Slabs(w) => {
+                            chunkprocessing::minimum_windowed_into(w, [true; 3], dst)
+                        }
                     },
                     op::MAXIMUM => match src {
-                        Source::Dense(v) => dense::maximum_into(v, [true; 3], dst),
-                        Source::Slabs(w) => chunkprocessing::maximum_into(w, [true; 3], dst),
+                        Source::Dense(v) => chunkprocessing::maximum_into(v, [true; 3], dst),
+                        Source::Slabs(w) => {
+                            chunkprocessing::maximum_windowed_into(w, [true; 3], dst)
+                        }
                     },
                     op::MEDIAN => {
                         let boundary = match b {
@@ -295,11 +297,15 @@ impl RegionCall {
                         };
                         match src {
                             Source::Dense(v) => {
-                                dense::median_with_boundary_into(v, size(a)?, boundary, work, dst)
+                                filters::median_with_boundary_into(v, size(a)?, boundary, work, dst)
                             }
-                            Source::Slabs(w) => {
-                                filters::median_with_boundary_into(w, size(a)?, boundary, dst, work)
-                            }
+                            Source::Slabs(w) => filters::median_with_boundary_windowed_into(
+                                w,
+                                size(a)?,
+                                boundary,
+                                work,
+                                dst,
+                            ),
                         }
                     }
                     _ => return Err(INVALID),
@@ -327,9 +333,9 @@ impl RegionCall {
                 };
                 let [dst] = self.outputs::<u8, 1>()?;
                 checked(match src {
-                    Source::Dense(v) => dense::threshold_into(v, level, comparison, dst),
+                    Source::Dense(v) => chunkprocessing::threshold_into(v, level, comparison, dst),
                     Source::Slabs(w) => {
-                        chunkprocessing::threshold_window_into(w, level, comparison, dst)
+                        chunkprocessing::threshold_windowed_into(w, level, comparison, dst)
                     }
                 })?;
                 Ok(0)
@@ -350,10 +356,13 @@ impl RegionCall {
                         _ => return Err(INVALID),
                     };
                     match src {
-                        Source::Dense(v) => dense::resize_into(v, mode, dst),
-                        Source::Slabs(w) => {
-                            geometry::resize_into(w, checked(Shape::new(self.output))?, mode, dst)
-                        }
+                        Source::Dense(v) => geometry::resize_into(v, mode, dst),
+                        Source::Slabs(w) => geometry::resize_windowed_into(
+                            w,
+                            checked(Shape::new(self.output))?,
+                            mode,
+                            dst,
+                        ),
                     }
                 })?;
                 Ok(0)
@@ -386,13 +395,13 @@ impl RegionCall {
                             GaussianMode::ZyxReflect,
                         ))?;
                         match src {
-                            Source::Dense(v) => g.apply_volume(v, work, dst),
-                            Source::Slabs(w) => g.apply(w, work, dst),
+                            Source::Dense(v) => g.apply(v, work, dst),
+                            Source::Slabs(w) => g.apply_windowed(w, work, dst),
                         }
                     }
                     op::CROP => match src {
-                        Source::Dense(v) => dense::crop_into(v, self.arg, dst),
-                        Source::Slabs(w) => geometry::crop_into(w, self.arg, dst),
+                        Source::Dense(v) => geometry::crop_into(v, self.arg, dst),
+                        Source::Slabs(w) => geometry::crop_windowed_into(w, self.arg, dst),
                     },
                     op::CONVOLVE_AXIS => {
                         let axis = match a {
@@ -407,9 +416,11 @@ impl RegionCall {
                         }
                         let taps = slice::from_raw_parts(self.weights.data.cast::<T::Weight>(), n);
                         match src {
-                            Source::Dense(v) => dense::convolve_axis_into(v, axis, taps, dst),
+                            Source::Dense(v) => {
+                                chunkprocessing::convolve_axis_into(v, axis, taps, dst)
+                            }
                             Source::Slabs(w) => {
-                                chunkprocessing::convolve_axis_into(w, axis, taps, dst)
+                                chunkprocessing::convolve_axis_windowed_into(w, axis, taps, dst)
                             }
                         }
                     }
@@ -424,13 +435,17 @@ impl RegionCall {
                         ))?;
                         // CorrelateInto has always used the fixed Float32 path for Float32.
                         match (src, op == op::CORRELATE && self.kind != 7) {
-                            (Source::Dense(v), false) => dense::convolve_into(v, kernel, dst),
-                            (Source::Slabs(w), false) => {
-                                chunkprocessing::convolve_into(w, kernel, dst)
+                            (Source::Dense(v), false) => {
+                                chunkprocessing::convolve_into(v, kernel, dst)
                             }
-                            (Source::Dense(v), true) => dense::correlate_wide_into(v, kernel, dst),
+                            (Source::Slabs(w), false) => {
+                                chunkprocessing::convolve_windowed_into(w, kernel, dst)
+                            }
+                            (Source::Dense(v), true) => {
+                                chunkprocessing::correlate_wide_into(v, kernel, dst)
+                            }
                             (Source::Slabs(w), true) => {
-                                chunkprocessing::correlate_wide_into(w, kernel, dst)
+                                chunkprocessing::correlate_wide_windowed_into(w, kernel, dst)
                             }
                         }
                     }
@@ -460,46 +475,48 @@ impl RegionCall {
                         let bg = f32::from_bits(a as u32);
                         let [dst] = self.outputs::<f32, 1>()?;
                         match src {
-                            Source::Dense(v) => dense::affine_into(v, rows, bg, dst),
-                            Source::Slabs(w) => geometry::affine_into(w, rows, bg, dst),
+                            Source::Dense(v) => geometry::affine_into(v, rows, bg, dst),
+                            Source::Slabs(w) => geometry::affine_windowed_into(w, rows, bg, dst),
                         }
                     }
                     op::DERIVATIVE => {
                         let a = 2u64.checked_sub(a).ok_or(INVALID)?;
                         let [dst] = self.outputs::<f32, 1>()?;
                         match src {
-                            Source::Dense(v) => dense::derivative_into(v, size(a)?, size(b)?, dst),
+                            Source::Dense(v) => {
+                                filters::derivative_into(v, size(a)?, size(b)?, dst)
+                            }
                             Source::Slabs(w) => {
-                                filters::derivative_into(w, size(a)?, size(b)?, dst)
+                                filters::derivative_windowed_into(w, size(a)?, size(b)?, dst)
                             }
                         }
                     }
                     op::SOBEL => {
                         let [dst] = self.outputs::<f32, 1>()?;
                         match src {
-                            Source::Dense(v) => dense::sobel_into(v, dst),
-                            Source::Slabs(w) => filters::sobel_into(w, dst),
+                            Source::Dense(v) => filters::sobel_into(v, dst),
+                            Source::Slabs(w) => filters::sobel_windowed_into(w, dst),
                         }
                     }
                     op::GRADIENT if a <= 1 => {
                         let dst = self.outputs::<f32, 3>()?;
                         match src {
-                            Source::Dense(v) => dense::gradient_into(v, boundary, dst),
-                            Source::Slabs(w) => filters::gradient_into(w, boundary, dst),
+                            Source::Dense(v) => filters::gradient_into(v, boundary, dst),
+                            Source::Slabs(w) => filters::gradient_windowed_into(w, boundary, dst),
                         }
                     }
                     op::HESSIAN if a <= 1 => {
                         let dst = SymmetricMatrix3::from_upper_triangle(self.outputs::<f32, 6>()?);
                         match src {
-                            Source::Dense(v) => dense::hessian_into(v, boundary, dst),
-                            Source::Slabs(w) => filters::hessian_into(w, boundary, dst),
+                            Source::Dense(v) => filters::hessian_into(v, boundary, dst),
+                            Source::Slabs(w) => filters::hessian_windowed_into(w, boundary, dst),
                         }
                     }
                     op::LAPLACIAN if a <= 1 => {
                         let [dst] = self.outputs::<f32, 1>()?;
                         match src {
-                            Source::Dense(v) => dense::laplacian_into(v, boundary, dst),
-                            Source::Slabs(w) => filters::laplacian_into(w, boundary, dst),
+                            Source::Dense(v) => filters::laplacian_into(v, boundary, dst),
+                            Source::Slabs(w) => filters::laplacian_windowed_into(w, boundary, dst),
                         }
                     }
                     op::TENSOR => {
@@ -507,8 +524,8 @@ impl RegionCall {
                         let dst = SymmetricMatrix3::from_upper_triangle(self.outputs::<f32, 6>()?);
                         let work = self.work[0].write::<f32>()?;
                         match src {
-                            Source::Dense(v) => plan.apply_volume(v, work, dst),
-                            Source::Slabs(w) => plan.apply(w, work, dst),
+                            Source::Dense(v) => plan.apply(v, work, dst),
+                            Source::Slabs(w) => plan.apply_windowed(w, work, dst),
                         }
                     }
                     _ => return Err(INVALID),
@@ -537,10 +554,10 @@ impl RegionCall {
                     let line = self.work[1].write::<f64>()?;
                     match src {
                         Source::Dense(v) => {
-                            dense::signed_distance_into(v, size(a)?, field, line, dst)
+                            objects::signed_distance_into(v, size(a)?, field, line, dst)
                         }
                         Source::Slabs(w) => {
-                            objects::signed_distance_into(w, size(a)?, field, line, dst)
+                            objects::signed_distance_windowed_into(w, size(a)?, field, line, dst)
                         }
                     }
                 } else {
@@ -559,7 +576,7 @@ impl RegionCall {
                         return Err(INVALID);
                     }
                     match src {
-                        Source::Dense(v) => dense::edit_into(
+                        Source::Dense(v) => objects::edit_into(
                             v,
                             edit,
                             labels,
@@ -568,7 +585,7 @@ impl RegionCall {
                             checked(ViewMut::new(dst, self.shape))?,
                         ),
                         Source::Slabs(w) => {
-                            objects::edit_into(w, edit, labels, parents, sizes, dst)
+                            objects::edit_windowed_into(w, edit, labels, parents, sizes, dst)
                         }
                     }
                 })?;

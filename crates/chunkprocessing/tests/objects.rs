@@ -16,12 +16,21 @@ fn late_bridge_and_corner() {
     let mut dst = [77; 27];
     let mut work = [0; 15];
     assert_eq!(
-        connected_components_into(src, &mut dst, &mut work[..14]),
+        connected_components_windowed_into(
+            src,
+            &mut work[..14],
+            ViewMut::new(&mut dst, src.shape().extents()).unwrap()
+        ),
         Err(ImageError::Workspace)
     );
     assert_eq!(dst, [77; 27]);
     assert_eq!(
-        connected_components_into(src, &mut dst, &mut work).unwrap(),
+        connected_components_windowed_into(
+            src,
+            &mut work,
+            ViewMut::new(&mut dst, src.shape().extents()).unwrap()
+        )
+        .unwrap(),
         3
     );
     assert_eq!(
@@ -29,7 +38,7 @@ fn late_bridge_and_corner() {
         [1, 0, 1, 0, 0, 0, 0, 2, 0, 1, 0, 1, 0, 0, 0, 0, 0, 0, 1, 1, 1, 0, 0, 0, 0, 0, 3]
     );
     let mut output = [0; 27];
-    edit_into(
+    edit_windowed_into(
         src,
         Edit::RemoveSmall(1),
         &mut dst,
@@ -45,7 +54,7 @@ fn late_bridge_and_corner() {
         if escape {
             solid[22] = 0;
         }
-        edit_into(
+        edit_windowed_into(
             Window::whole(&solid, [3; 3]).unwrap(),
             Edit::FillHoles(2, 7),
             &mut dst,
@@ -90,7 +99,7 @@ fn distance_brute_force_and_slab_seams() {
                 let end = (z + 2).min(5);
                 let src =
                     Window::slabs(shape, 0, &parts[z.saturating_sub(r)..(end + r).min(5)]).unwrap();
-                work.signed_into(
+                work.signed_windowed_into(
                     src,
                     ViewMut::new(&mut dst[21 * z..], [(end - z) as u64, 3, 7])
                         .unwrap()
@@ -146,7 +155,12 @@ fn shared_reference_labels() {
             .collect();
         let data = Window::slabs(Shape::new(dims).unwrap(), 0, &parts).unwrap();
         let mut labels = [0; 27];
-        connected_components_into(data, &mut labels, &mut [0; 15]).unwrap();
+        connected_components_windowed_into(
+            data,
+            &mut [0; 15],
+            ViewMut::new(&mut labels, data.shape().extents()).unwrap(),
+        )
+        .unwrap();
         assert_eq!(labels.as_slice(), expected);
     }
 }

@@ -21,12 +21,14 @@ The [coverage check](dotnet/memory.fsx) compares the table with the public numer
 
 See the [installation and verification guide](../docs/PACKAGING.md) for the numerical and storage packages.
 
-See the [API guide](../docs/API.md) for all operations. For the latest
-bindings, use the same release library for the following checks.
+These checks target **v0.2.0 development**. Build the Release library
+from the same checkout as the adapters. See the [API guide](../docs/API.md)
+and [migration notes](../docs/MIGRATION.md).
 
 | Operation | Python | .NET |
 |---|---|---|
-| [Six-connected plane scans](../spec/operations/slab-labels.md) | Whole volumes only | [Pooled labels, face joins and replay](dotnet/labels.fsx) |
+| [Whole volumes and Z windows](../docs/API.md#paired-operations) | [Arrays and slab lists](python/test_windows.py) | [Spans and slab descriptors](dotnet/Regions.cs) |
+| [Six-connected plane scans](../spec/operations/slab-labels.md) | Label a complete array or a complete list of Z slabs | [Pooled labels, face joins and replay](dotnet/labels.fsx) |
 | [Int64 and UInt64 pixels](../docs/API.md#64-bit-integer-images) | [Exact ordering, objects and sampling](python/test_integer64.py) | [Spans, planes and sparse keys](dotnet/integer64.fsx) |
 | [Real and complex FFT plans](../docs/API.md#fourier-transforms) | [Whole volumes](python/test_fft.py) | [XYZ, XY and Z](dotnet/fft.fsx) |
 | [Symmetric 3×3 eigensystems](../docs/API.md#batched-symmetric-matrices) | [Component arrays](python/test_eigen.py) | [Independent spans](dotnet/batched.fsx) |
@@ -37,7 +39,7 @@ also checks packed and full complex data between NumPy and F# pooled chunks.
 
 Both probes load the same Rust **release** library through the [private C header](../crates/chunkprocessing-ffi/include/chunkprocessing.h). The [contract](../spec/bindings.md) covers UInt16 threshold, [UInt16 neighborhood maximum](../spec/windows.md#maximum-binding-subset) and [typed fixed and axis convolution](../spec/numerics.md). The portable Rust crate still forbids unsafe code. Pointer handling is isolated in the separate FFI crate and thin adapters.
 
-The [C# wrapper](dotnet/Native.cs) takes typed spans for threshold, weights and output. For maximum and convolution the caller supplies an ordered span of plane records backed by byte arrays with active byte lengths. The wrapper pins each array, builds descriptors on the stack or in caller workspace, invokes Rust once and releases the pins in a finally block. The F# caller keeps responsibility for pool references, metadata and cancellation between calls.
+The [C# wrapper](dotnet/Native.cs) takes typed spans for threshold, weights and output. For maximum and convolution choose a complete input span, an ordered list of slabs for a Z interval, or the dedicated single-plane call. Each `Plane` describes the first global Z, backing array, active byte offset and byte length. The wrapper pins each array, builds descriptors on the stack or in caller workspace, invokes Rust once and releases the pins in a finally block. The F# caller keeps responsibility for pool references, metadata and cancellation between calls.
 
 The [spatial methods](dotnet/Spatial.cs) add signed line windows for binary morphology, packed RGB8 split, join and lookup, and magnitude from separate Float32 spans. The [F# probe](dotnet/spatial.fsx) checks the active ranges, overlap handling and shared binary fixtures. See the [bounded ring example and component measurements](../benchmarks/EXTENSIONS.md) for complete managed calls using the StackProcessing pool.
 

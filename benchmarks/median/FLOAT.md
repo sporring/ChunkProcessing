@@ -17,7 +17,7 @@ milliseconds per plane. Each first and warm-up pair refers to the first
 two observations for that method and case in a running process. No process
 startup or I/O. Use the median of trials 2–6 after rotating method order.
 Throughput counts output pixels. Baseline is the actual Rust
-`median_plane_into::<f32>` at `4811834`. Library uses the same call.
+`median_plane_into::<f32>` at `4811834`. Library takes scratch before a contiguous YX destination view. Both routes use the same borrowed planes.
 
 | 1024² input | Side | Baseline first / warm-up | Library first / warm-up | Baseline median | Library median | Speedup | Library MPix/s |
 |---|---:|---:|---:|---:|---:|---:|---:|

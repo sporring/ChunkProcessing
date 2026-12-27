@@ -4,7 +4,7 @@ use serde_json::{from_str, from_value, Value};
 
 #[test]
 fn fractional_rows_preserve_each_rounding_and_clipped_tap() {
-    use chunkprocessing::{convolve_into, View, ViewMut, Window};
+    use chunkprocessing::{convolve_windowed_into, View, ViewMut, Window};
     for w in [
         1, 2, 3, 4, 7, 8, 11, 15, 16, 17, 31, 32, 33, 63, 64, 65, 127, 128, 129, 257,
     ] {
@@ -32,7 +32,7 @@ fn fractional_rows_preserve_each_rounding_and_clipped_tap() {
                 .unwrap()
                 .at([1, 0, 0])
                 .unwrap();
-            convolve_into(src, kernel, dst).unwrap();
+            convolve_windowed_into(src, kernel, dst).unwrap();
             assert_eq!(out[0], -99.);
             assert_eq!(out[3 * w + 1], -99.);
             assert_eq!(out, other);
@@ -286,7 +286,7 @@ fn sixth_difference_axis_rounding_witnesses() {
         assert_eq!(center.to_bits(), fused);
 
         // Repeat on X, width-one Y and Z, including a seam through the support.
-        use chunkprocessing::{filters::derivative_into, Shape, View, ViewMut, Window};
+        use chunkprocessing::{filters::derivative_windowed_into, Shape, View, ViewMut, Window};
         for direction in 0..3 {
             let mut extent = [1; 3];
             extent[direction] = 7;
@@ -302,7 +302,7 @@ fn sixth_difference_axis_rounding_witnesses() {
             ];
             let src = Window::slabs(Shape::new(extent).unwrap(), direction, &parts).unwrap();
             let mut result = [0.; 7];
-            derivative_into(
+            derivative_windowed_into(
                 src,
                 direction,
                 6,

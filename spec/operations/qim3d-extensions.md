@@ -55,8 +55,8 @@ samples by parity with positive slope for a first derivative. Accumulate
 in Float64 by fused multiply-add, center then farthest pairs first,
 store to output precision per pass. Use one output-typed line of
 max(shape) elements, allocated if omitted, plus tap storage. Rust
-`array_filters::gaussian_derivative_into(shape, src, dst, work, params)`
-takes ZYX extents and a borrowed `Derivative` with ZYX sigma, radius,
+`array_filters::gaussian_derivative_into(src, params, work, dst)`
+takes matching ZYX views and a borrowed `Derivative` with ZYX sigma, radius,
 orders, three ordered (axis, mode) passes and a scalar cval. Set excluded
 axes to zero sigma and append them to the pass list. Compare normalized finite samples
 at 2e−5 Float32 or 1e−10 Float64 absolute plus relative. Check NaN
@@ -140,8 +140,7 @@ For example, `zoom_plan(a.shape, (7,9), a.dtype, order=3,
 prefilter=True).apply_into(a, out)`.
 
 Rust `sampling::Spline { rank, order, exterior, fill }` provides
-`workspace_len(shape)` and `resample_into(shape, src, output, mapping, dst,
-work)`. Filter full real axes in array order with the stable poles of
+`workspace_len(shape)` and `resample_into(src, mapping, work, dst)`. Filter full real axes in array order with the stable poles of
 the centered cardinal B-spline, causal then anticausal, skipping singletons
 of the coefficient field. Evaluate the tensor product of order+1 taps
 per real axis in Float64. For constant mode, use whole-sample mirror

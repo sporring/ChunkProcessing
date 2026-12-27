@@ -161,21 +161,20 @@ impl Spline {
     /// Populate the coefficient field from source samples and interpolate directly into the output.
     pub fn resample_into<T: Scalar>(
         &self,
-        shape: Shape<3>,
-        src: &[T],
-        output: Shape<3>,
+        src: View<T, 3>,
         mapping: Mapping<'_>,
-        dst: &mut [T],
         work: &mut [f64],
+        dst: ViewMut<T, 3>,
     ) -> Result<()> {
+        let shape = src.shape();
+        let data = src.into_packed()?;
         self.resample_strided_into(
+            data,
             shape,
-            src,
-            super::dense_strides(shape, src.len())?,
-            output,
+            super::dense_strides(shape, data.len())?,
             mapping,
-            dst,
             work,
+            dst,
         )
     }
 
@@ -183,18 +182,16 @@ impl Spline {
     #[allow(clippy::too_many_arguments)]
     pub fn resample_strided_into<T: Scalar>(
         &self,
-        shape: Shape<3>,
         src: &[T],
+        shape: Shape<3>,
         strides: [usize; 3],
-        output: Shape<3>,
         mapping: Mapping<'_>,
-        dst: &mut [T],
         work: &mut [f64],
+        dst: ViewMut<T, 3>,
     ) -> Result<()> {
         super::check_strides(shape, src.len(), strides)?;
-        if output.elements()? != dst.len() {
-            return Err(ImageError::Buffer);
-        }
+        let output = dst.shape();
+        let dst = dst.into_packed()?;
         let coeff = work
             .get_mut(..self.workspace_len(shape)?)
             .ok_or(ImageError::Workspace)?;

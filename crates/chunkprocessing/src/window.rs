@@ -273,34 +273,34 @@ impl<'a, T: Copy, const D: usize> Window<'a, T, D> {
 /// # Examples
 ///
 /// ```
-/// use chunkprocessing::{maximum_into, ImageError, ViewMut, Window};
+/// use chunkprocessing::{maximum_windowed_into, ImageError, ViewMut, Window};
 /// # fn main() -> Result<(), ImageError> {
 /// let input = Window::whole(&[1u16, 2, 8, 3, 5, 1], [2, 3])?;
 /// let mut dst = [0; 6];
-/// maximum_into(input, [false, true], ViewMut::new(&mut dst, [2, 3])?)?;
+/// maximum_windowed_into(input, [false, true], ViewMut::new(&mut dst, [2, 3])?)?;
 /// assert_eq!(dst, [2, 8, 8, 5, 5, 5]);
 /// # Ok(())
 /// # }
 /// ```
-pub fn maximum_into<const D: usize, T: crate::OrderedSample>(
+pub fn maximum_windowed_into<const D: usize, T: crate::OrderedSample>(
     src: Window<T, D>,
     axes: [bool; D],
     dst: crate::ViewMut<T, D>,
 ) -> Result<()> {
-    extrema_output_into::<D, false, T, T>(src, axes, dst)
+    extrema_output_windowed_into::<D, false, T, T>(src, axes, dst)
 }
 
 /// Radius-one minimum on selected axes with reflected physical boundaries.
-pub fn minimum_into<const D: usize, T: crate::OrderedSample>(
+pub fn minimum_windowed_into<const D: usize, T: crate::OrderedSample>(
     src: Window<T, D>,
     axes: [bool; D],
     dst: crate::ViewMut<T, D>,
 ) -> Result<()> {
-    extrema_output_into::<D, true, T, T>(src, axes, dst)
+    extrema_output_windowed_into::<D, true, T, T>(src, axes, dst)
 }
 
 /// Use lossless rank storage in the destination until the last reduction.
-pub fn extrema_output_into<
+pub fn extrema_output_windowed_into<
     const D: usize,
     const MIN: bool,
     T: crate::OrderedSample,
@@ -473,13 +473,13 @@ impl<'a, T: Copy> Window<'a, T, 3> {
 }
 
 /// Compare only the requested output region and write byte 0 or 1 for each sample.
-pub fn threshold_window_into<const D: usize, T: Copy + PartialOrd>(
+pub fn threshold_windowed_into<const D: usize, T: Copy + PartialOrd>(
     src: Window<T, D>,
     level: T,
     comparison: crate::Comparison,
     dst: crate::ViewMut<u8, D>,
 ) -> Result<()> {
     src.map_runs(dst, |s, d| {
-        crate::threshold_into(s, level, comparison, d).expect("equal run lengths");
+        crate::threshold::run(s, level, comparison, d).expect("equal run lengths");
     })
 }

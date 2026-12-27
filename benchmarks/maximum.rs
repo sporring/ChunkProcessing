@@ -1,5 +1,5 @@
 //! Resident borrowed XY planes. The benchmark host partitions output Z.
-use chunkprocessing::{maximum_into, Shape, View, ViewMut, Window};
+use chunkprocessing::{maximum_windowed_into, Shape, View, ViewMut, Window};
 use std::time::Instant;
 
 fn run([d, h, w]: [usize; 3]) {
@@ -54,7 +54,7 @@ fn run([d, h, w]: [usize; 3]) {
             .unwrap()
             .at([first as u64, 0, 0])
             .unwrap();
-        maximum_into(window, [true; 3], dst).unwrap();
+        maximum_windowed_into(window, [true; 3], dst).unwrap();
     };
     for workers in [1, 2, 3, 4, 6, 8] {
         let mut times = [0.; 10];

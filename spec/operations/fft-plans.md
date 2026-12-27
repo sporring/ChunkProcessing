@@ -64,7 +64,7 @@ row and plane transitions. Verify caller addresses and guards.
 
 - Rust feature `fft`. For one complete dense volume use
   `fft::forward_real_into(src,dst)`, `fft::inverse_real_consume(src,dst)`,
-  `fft::inverse_real_into(src,dst)`, `fft::complex_into(src,dst,inverse)`
+  `fft::inverse_real_into(src,dst)`, `fft::complex_into(src,inverse,dst)`
   or `fft::complex_in_place(data,inverse)`. Inputs are `View<T,3>`, outputs
   and destructive inputs are `ViewMut<T,3>`, with T = f32 or Complex32.
   Use the real view to determine W in either direction. A transform starts
@@ -76,9 +76,9 @@ row and plane transitions. Verify caller addresses and guards.
   `inverse_real_consume` after the last use of the spectrum.
 - For repeated transforms or caller-controlled workspace, use
   `fft::Plan::real([d,h,w])`, `complex([d,h,w])` or
-  `complex_1d(length)`. XY uses d=1. `forward_real_into(src,dst,row,work)`
-  preserves the input, using a row of W floats. `inverse_real_consume(src,dst,work)`
-  consumes exclusive packed input. `complex_into(src,dst,inverse,work)`
+  `complex_1d(length)`. XY uses d=1. `forward_real_into(src,row,work,dst)`
+  preserves the input, using a row of W floats. `inverse_real_consume(src,work,dst)`
+  consumes exclusive packed input. `complex_into(src,inverse,work,dst)`
   preserves input. `complex_in_place(data,inverse,work)` transforms a full
   complex volume or a dense batch on a one-dimensional plan.
   `complex_1d_in_place(blocks,batch_size,inverse,work)` transforms

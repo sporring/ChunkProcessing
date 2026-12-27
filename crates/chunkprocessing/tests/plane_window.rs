@@ -45,7 +45,14 @@ fn reuse_a_nonzero_origin_across_kernels_and_output_planes() {
         assert_eq!(out, [sum]);
         convolve_axis_plane_into(src, z, Axis::X, &[1.], &mut out).unwrap();
         assert_eq!(out, [owners[z - 2][0]]);
-        median_plane_into(src, z, 1, &mut out, &mut [0.; 3]).unwrap();
+        median_plane_into(
+            src,
+            z,
+            1,
+            &mut [0.; 3],
+            ViewMut::new(&mut out, [1, 1]).unwrap(),
+        )
+        .unwrap();
         assert_eq!(out, [median]);
         let mut g = [[99.]; 3];
         gradient_plane_into(src, z, g.each_mut().map(|p| &mut p[..])).unwrap();
@@ -101,7 +108,13 @@ fn shifted_input_with_the_right_count_is_rejected_before_writes() {
             Err(ConvolutionError::Window)
         );
         assert_eq!(
-            median_plane_into(src, 3, 1, &mut dst, &mut work),
+            median_plane_into(
+                src,
+                3,
+                1,
+                &mut work,
+                ViewMut::new(&mut dst, [1, 1]).unwrap()
+            ),
             Err(ImageError::Coverage)
         );
         assert_eq!(
@@ -163,4 +176,43 @@ fn derivative_edges_resolve_each_owner_once_per_call() {
     assert_eq!(dst[0], -2.);
     assert_eq!(dst[7], 0.);
     assert_eq!(owners.each_ref().map(|p| p.0.get()), [1, 2, 2, 2, 1]);
+}
+
+#[test]
+fn median_plane_validates_yx_before_using_scratch() {
+    let src = PlaneWindow::new([1, 2, 3], 0, &[&[7u8; 6]]).unwrap();
+    let mut out = [99; 7];
+    let mut scratch = [99; 10];
+    assert_eq!(
+        median_plane_into(
+            src,
+            0,
+            1,
+            &mut scratch,
+            ViewMut::new(&mut out, [3, 2]).unwrap()
+        ),
+        Err(ImageError::Layout)
+    );
+    assert_eq!(
+        median_plane_into(
+            src,
+            0,
+            1,
+            &mut scratch,
+            ViewMut::strided(&mut out, [2, 3], [4, 1]).unwrap()
+        ),
+        Err(ImageError::Layout)
+    );
+    assert_eq!(scratch, [99; 10]);
+    assert_eq!(out, [99; 7]);
+    median_plane_into(
+        src,
+        0,
+        1,
+        &mut scratch,
+        ViewMut::new(&mut out, [2, 3]).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(out, [0, 7, 0, 0, 7, 0, 99]);
+    assert_eq!(scratch[9], 99);
 }

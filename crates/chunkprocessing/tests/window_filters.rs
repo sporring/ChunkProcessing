@@ -28,25 +28,25 @@ fn wide_rows_cross_grid_boundaries_without_touching_padding() {
         let plan = Gaussian::new([1.2, 0.6, 1.5], Some([2, 3, 4]), mode).unwrap();
         let mut work = vec![0; plan.workspace_len(domain).unwrap()];
         let mut expected = vec![0; input.len()];
-        plan.apply::<u16>(dense, &mut work, ViewMut::new(&mut expected, s).unwrap())
+        plan.apply_windowed::<u16>(dense, &mut work, ViewMut::new(&mut expected, s).unwrap())
             .unwrap();
         let mut out = [99; 264];
         let row = ViewMut::new(&mut out, [1, 1, 131]).unwrap();
-        assert!(plan.apply::<u16>(grid, &mut work, row).is_err());
+        assert!(plan.apply_windowed::<u16>(grid, &mut work, row).is_err());
         assert_eq!(out, [99; 264]);
         let target = ViewMut::strided(&mut out, [1, 2, 131], [264, 132, 1])
             .unwrap()
             .at([1, 0, 0])
             .unwrap();
-        plan.apply::<u16>(grid, &mut work, target).unwrap();
+        plan.apply_windowed::<u16>(grid, &mut work, target).unwrap();
         assert_eq!(&out[..131], &expected[262..393]);
         assert_eq!(&out[132..263], &expected[393..524]);
         assert_eq!([out[131], out[263]], [99; 2]);
     }
     let mut a = vec![0; input.len()];
     let mut b = vec![0; input.len()];
-    maximum_into(dense, [true; 3], ViewMut::new(&mut a, s).unwrap()).unwrap();
-    maximum_into(grid, [true; 3], ViewMut::new(&mut b, s).unwrap()).unwrap();
+    maximum_windowed_into(dense, [true; 3], ViewMut::new(&mut a, s).unwrap()).unwrap();
+    maximum_windowed_into(grid, [true; 3], ViewMut::new(&mut b, s).unwrap()).unwrap();
     assert_eq!(a, b);
 }
 
@@ -68,7 +68,7 @@ fn convolution_respects_mixed_pitches_and_kernel_origin() {
         View::strided(&[1., f32::NAN, 2., f32::NAN, 3.], [3, 1, 1], [2, 1, 1]).unwrap(),
     ] {
         let mut out = [-1.; 9];
-        convolve_into(
+        convolve_windowed_into(
             src,
             kernel.at([12, 6, 9]).unwrap(),
             ViewMut::new(&mut out, [2, 2, 2]).unwrap(),
@@ -113,11 +113,12 @@ fn asymmetric_kernel_reads_across_faces_edges_and_corners() {
         Window::grid(shape, [1; 3], &views).unwrap(),
     ] {
         let mut out = [-77.; 26];
-        convolve_into(win, kernel, ViewMut::new(&mut out[1..], [3, 2, 4]).unwrap()).unwrap();
+        convolve_windowed_into(win, kernel, ViewMut::new(&mut out[1..], [3, 2, 4]).unwrap())
+            .unwrap();
         assert_eq!(&out[1..25], expected);
         assert_eq!([out[0], out[25]], [-77.; 2]);
         let mut tile = [-77.; 8];
-        convolve_into(
+        convolve_windowed_into(
             win,
             kernel,
             ViewMut::strided(&mut tile, [2, 1, 2], [4, 2, 1])
@@ -160,7 +161,7 @@ fn wide_kernel_requires_real_neighbors_and_checked_weights() {
     let mut dst = [77.];
     let input = Window::slabs(shape, 0, &views).unwrap();
     let call = |win, kernel, d: &mut [f32]| {
-        convolve_into(
+        convolve_windowed_into(
             win,
             kernel,
             ViewMut::new(d, [1; 3]).unwrap().at([2, 0, 0]).unwrap(),
@@ -173,10 +174,10 @@ fn wide_kernel_requires_real_neighbors_and_checked_weights() {
     call(input, k, &mut dst).unwrap();
     assert_eq!(dst, [55.]);
     let mut out = [0.; 5];
-    convolve_into(input, k, ViewMut::new(&mut out, [5, 1, 1]).unwrap()).unwrap();
+    convolve_windowed_into(input, k, ViewMut::new(&mut out, [5, 1, 1]).unwrap()).unwrap();
     assert_eq!(out, [26., 40., 55., 40., 26.]);
     let mut single = [0.];
-    convolve_into(
+    convolve_windowed_into(
         Window::whole(&[4f32], [1; 3]).unwrap(),
         k,
         ViewMut::new(&mut single, [1; 3]).unwrap(),
@@ -196,7 +197,7 @@ fn reflected_gaussian_preserves_per_pass_integer_truncation() {
         let plan = Gaussian::new([sigma; 3], None, GaussianMode::ZyxReflect).unwrap();
         let got = [1, 7, 255, 65535].map(|v| {
             let mut out = [0];
-            plan.apply::<u16>(
+            plan.apply_windowed::<u16>(
                 Window::whole(&[v], [1; 3]).unwrap(),
                 &mut [0; 2],
                 ViewMut::new(&mut out, [1; 3]).unwrap(),
@@ -232,7 +233,7 @@ fn gaussian_profiles_match_fixtures_and_partitioned_outputs() {
                 let expected: Vec<u16> = from_value(c[key].clone()).unwrap();
                 let mut dst = [0; 24];
                 let mut work = vec![99; len + 1];
-                plan.apply::<u16>(
+                plan.apply_windowed::<u16>(
                     Window::whole(&input, [3, 2, 4]).unwrap(),
                     &mut work,
                     ViewMut::new(&mut dst, [3, 2, 4]).unwrap(),
@@ -263,7 +264,7 @@ fn gaussian_profiles_match_fixtures_and_partitioned_outputs() {
                             .unwrap()
                             .at([(i * batch) as u64, 0, 0])
                             .unwrap();
-                        plan.apply::<f32>(win, &mut work, out).unwrap();
+                        plan.apply_windowed::<f32>(win, &mut work, out).unwrap();
                     }
                     for (&got, &want) in dst.iter().zip(&expected) {
                         assert!(
@@ -292,14 +293,14 @@ fn gaussian_workspace_is_bounded_and_reused_over_long_streams() {
         let mut dst = [-77.; 17];
         let src = Window::whole(&values, [17, 1, 1]).unwrap();
         assert!(plan
-            .apply::<f32>(
+            .apply_windowed::<f32>(
                 src,
                 &mut work[..n - 1],
                 ViewMut::new(&mut dst, [17, 1, 1]).unwrap()
             )
             .is_err());
         assert!(plan
-            .apply::<f32>(
+            .apply_windowed::<f32>(
                 Window::dense(shape, View::new(&values, [16, 1, 1]).unwrap()).unwrap(),
                 &mut work,
                 ViewMut::new(&mut dst, [17, 1, 1]).unwrap()
@@ -307,7 +308,7 @@ fn gaussian_workspace_is_bounded_and_reused_over_long_streams() {
             .is_err());
         assert_eq!(dst, [-77.; 17]);
         assert_eq!(work, vec![-1.; n]);
-        plan.apply::<f32>(src, &mut work, ViewMut::new(&mut dst, [17, 1, 1]).unwrap())
+        plan.apply_windowed::<f32>(src, &mut work, ViewMut::new(&mut dst, [17, 1, 1]).unwrap())
             .unwrap();
         for i in 0usize..17 {
             let next = if i < 16 {

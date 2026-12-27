@@ -145,7 +145,7 @@ pub unsafe extern "C" fn cp_v1_stencil_f32(
                 let target = ViewMut::new(dst, [1, h, w])
                     .and_then(|v| v.at([z, 0, 0]))
                     .map_err(|_| INVALID)?;
-                filters::sobel_into(win, target)
+                filters::sobel_windowed_into(win, target)
             }
             (1 | 4, [x, y, z]) => {
                 filters::gradient_plane_with_boundary_into(window()?, index, boundary, [x, y, z])
@@ -253,7 +253,7 @@ pub unsafe extern "C" fn cp_v1_signed_distance_slab(
         // SAFETY: validate checked scratch against both tables and every plane.
         let f = unsafe { slice::from_raw_parts_mut(field, size(len)?) };
         let l = unsafe { slice::from_raw_parts_mut(line, size(bytes / 8)?) };
-        objects::signed_distance_planes_into(domain, radius as usize, first, &mut planes, f, l)
+        objects::signed_distance_planes_into(&mut planes, domain, radius as usize, first, f, l)
             .map_err(|_| INVALID)
     })
 }

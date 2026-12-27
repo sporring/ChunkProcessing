@@ -1,16 +1,3 @@
-//! Operations on complete, zero-origin views, including singleton dimensions.
-//!
-//! The dimensions come from the views. For a partial result or independent
-//! source owners, use the corresponding [Window] operation.
-//!
-//! ```
-//! use chunkprocessing::{geometry::Interpolation, volume, View, ViewMut};
-//! let src = View::new(&[0u8, 10], [1,1,2])?;
-//! let mut out = [99; 3];
-//! volume::resize_into(src, Interpolation::Linear, ViewMut::new(&mut out, [1,1,3])?)?;
-//! assert_eq!(out, [0,5,10]);
-//! # Ok::<(),chunkprocessing::ImageError>(())
-//! ```
 use crate::{
     filters,
     geometry::{self, Interpolation},
@@ -49,6 +36,18 @@ fn packed<'a, T>(dst: &'a mut ViewMut<T, 3>) -> Result<&'a mut [T]> {
 }
 
 /// Write a byte mask using the selected strict or inclusive comparison.
+/// A contiguous chunk of any positive length can use a one-dimensional view.
+/// For a subset or a list of owners use [crate::threshold_windowed_into].
+///
+/// ```
+/// use chunkprocessing::{threshold_into, Comparison, View, ViewMut};
+/// let shape = [2, 1, 2];
+/// let input = View::new(&[4u16, 5, 6, 7], shape)?;
+/// let mut mask = [0; 4];
+/// threshold_into(input, 5, Comparison::Greater, ViewMut::new(&mut mask, shape)?)?;
+/// assert_eq!(mask, [0, 0, 1, 1]);
+/// # Ok::<(),chunkprocessing::ImageError>(())
+/// ```
 #[inline]
 pub fn threshold_into<const D: usize, T: Copy + PartialOrd>(
     src: View<T, D>,
@@ -56,7 +55,14 @@ pub fn threshold_into<const D: usize, T: Copy + PartialOrd>(
     comparison: Comparison,
     dst: ViewMut<u8, D>,
 ) -> Result<()> {
-    crate::threshold_window_into(matching(src, &dst)?, level, comparison, dst)
+    let window = matching(src, &dst)?;
+    // CPU tuning: a rank-one view is always one contiguous run. Skip
+    // general window traversal for short spans from the bindings.
+    if D == 1 {
+        let mut dst = dst;
+        return crate::threshold::run(src.row([0; D]), level, comparison, dst.row_mut([0; D]));
+    }
+    crate::threshold_windowed_into(window, level, comparison, dst)
 }
 /// Reflected radius-one minimum on selected axes.
 #[inline]
@@ -83,7 +89,7 @@ pub fn extrema_output_into<const D: usize, const MIN: bool, T: OrderedSample, U:
     axes: [bool; D],
     dst: ViewMut<U, D>,
 ) -> Result<()> {
-    crate::extrema_output_into::<D, MIN, _, _>(matching(src, &dst)?, axes, dst)
+    crate::extrema_output_windowed_into::<D, MIN, _, _>(matching(src, &dst)?, axes, dst)
 }
 /// Apply a fixed 3D kernel with the accumulation precision of [ConvolutionSample].
 #[inline]
@@ -92,7 +98,7 @@ pub fn convolve_into<T: ConvolutionSample>(
     kernel: View<T::Weight, 3>,
     dst: ViewMut<T, 3>,
 ) -> Result<()> {
-    crate::convolve_into(matching(src, &dst)?, kernel, dst)
+    crate::convolve_windowed_into(matching(src, &dst)?, kernel, dst)
 }
 /// Apply one odd-length kernel in sampling order with zero exterior.
 pub fn convolve_axis_into<T: ConvolutionSample>(
@@ -101,7 +107,7 @@ pub fn convolve_axis_into<T: ConvolutionSample>(
     taps: &[T::Weight],
     dst: ViewMut<T, 3>,
 ) -> Result<()> {
-    crate::convolve_axis_into(matching(src, &dst)?, axis, taps, dst)
+    crate::convolve_axis_windowed_into(matching(src, &dst)?, axis, taps, dst)
 }
 /// Apply a 3D kernel with Float64 accumulation for all scalar types.
 #[inline]
@@ -110,7 +116,7 @@ pub fn correlate_wide_into<T: Scalar, K: Copy + Into<f64>>(
     kernel: View<K, 3>,
     dst: ViewMut<T, 3>,
 ) -> Result<()> {
-    crate::correlate_wide_into(matching(src, &dst)?, kernel, dst)
+    crate::correlate_wide_windowed_into(matching(src, &dst)?, kernel, dst)
 }
 /// Exact median using zero exterior on active axes.
 #[inline]
@@ -142,9 +148,9 @@ pub fn median_output_into<T: filters::MedianSample, U: filters::MedianOutput<T>>
     work: &mut [T],
     dst: ViewMut<U, 3>,
 ) -> Result<()> {
-    filters::median_output_into(matching(src, &dst)?, radius, boundary, dst, work)
+    filters::median_output_windowed_into(matching(src, &dst)?, radius, boundary, work, dst)
 }
-/// Smooth once with temporary coefficients and scratch. See [Gaussian::apply_volume] for reuse.
+/// Smooth once with temporary coefficients and scratch. See [Gaussian::apply] for reuse.
 pub fn gaussian_into<T: Scalar>(
     src: View<T, 3>,
     sigma: [f64; 3],
@@ -152,18 +158,31 @@ pub fn gaussian_into<T: Scalar>(
     mode: GaussianMode,
     dst: ViewMut<T, 3>,
 ) -> Result<()> {
-    crate::gaussian_into(matching(src, &dst)?, sigma, radius, mode, dst)
+    crate::gaussian_windowed_into(matching(src, &dst)?, sigma, radius, mode, dst)
 }
 impl Gaussian {
-    /// Smooth a whole view with [Self::workspace_len] caller elements.
+    /// Smooth a complete view using [Self::workspace_len] caller elements.
+    /// Use [Self::apply_windowed] for an output slab or independent owners.
+    ///
+    /// ```
+    /// use chunkprocessing::{Gaussian, GaussianMode, View, ViewMut};
+    /// let shape = [2, 2, 2];
+    /// let src = View::new(&[1f32; 8], shape)?;
+    /// let g = Gaussian::new([1.; 3], None, GaussianMode::ZyxReflect)?;
+    /// let mut work = vec![0.; g.workspace_len(src.shape())?];
+    /// let mut out = [0.; 8];
+    /// g.apply(src, &mut work, ViewMut::new(&mut out, shape)?)?;
+    /// assert_eq!(out, [1.; 8]);
+    /// # Ok::<(),chunkprocessing::ImageError>(())
+    /// ```
     #[inline]
-    pub fn apply_volume<T: Scalar>(
+    pub fn apply<T: Scalar>(
         &self,
         src: View<T, 3>,
         work: &mut [T],
         dst: ViewMut<T, 3>,
     ) -> Result<()> {
-        self.apply(matching(src, &dst)?, work, dst)
+        self.apply_windowed(matching(src, &dst)?, work, dst)
     }
 }
 /// Apply an order 1–6 finite difference on one ZYX axis.
@@ -173,11 +192,11 @@ pub fn derivative_into(
     order: usize,
     dst: ViewMut<f32, 3>,
 ) -> Result<()> {
-    filters::derivative_into(matching(src, &dst)?, axis, order, dst)
+    filters::derivative_windowed_into(matching(src, &dst)?, axis, order, dst)
 }
 /// Write the zero-exterior Sobel magnitude.
 pub fn sobel_into(src: View<f32, 3>, dst: ViewMut<f32, 3>) -> Result<()> {
-    filters::sobel_into(matching(src, &dst)?, dst)
+    filters::sobel_windowed_into(matching(src, &dst)?, dst)
 }
 /// Write XYZ first differences with an explicit XY boundary and zero Z exterior.
 pub fn gradient_into(
@@ -185,7 +204,7 @@ pub fn gradient_into(
     boundary: PlaneBoundary,
     dst: [ViewMut<f32, 3>; 3],
 ) -> Result<()> {
-    filters::gradient_into(matching(src, &dst[0])?, boundary, dst)
+    filters::gradient_windowed_into(matching(src, &dst[0])?, boundary, dst)
 }
 /// Write the symmetric Hessian with an explicit XY boundary and zero Z exterior.
 pub fn hessian_into(
@@ -193,7 +212,7 @@ pub fn hessian_into(
     boundary: PlaneBoundary,
     dst: SymmetricMatrix3<ViewMut<f32, 3>>,
 ) -> Result<()> {
-    filters::hessian_into(matching(src, &dst.xx)?, boundary, dst)
+    filters::hessian_windowed_into(matching(src, &dst.xx)?, boundary, dst)
 }
 /// Write the trace of the Hessian with an explicit XY boundary and zero Z exterior.
 pub fn laplacian_into(
@@ -201,7 +220,7 @@ pub fn laplacian_into(
     boundary: PlaneBoundary,
     dst: ViewMut<f32, 3>,
 ) -> Result<()> {
-    filters::laplacian_into(matching(src, &dst)?, boundary, dst)
+    filters::laplacian_windowed_into(matching(src, &dst)?, boundary, dst)
 }
 /// Compute six tensor components with temporary coefficients and scratch.
 pub fn structure_tensor_into(
@@ -210,31 +229,40 @@ pub fn structure_tensor_into(
     rho: Option<(f64, usize)>,
     dst: SymmetricMatrix3<ViewMut<f32, 3>>,
 ) -> Result<()> {
-    crate::structure_tensor_into(matching(src, &dst.xx)?, sigma, rho, dst)
+    crate::structure_tensor_windowed_into(matching(src, &dst.xx)?, sigma, rho, dst)
 }
 impl StructureTensor {
     /// Compute six tensor components with [Self::workspace_len] caller elements.
-    pub fn apply_volume(
+    pub fn apply(
         &self,
         src: View<f32, 3>,
         work: &mut [f32],
         dst: SymmetricMatrix3<ViewMut<f32, 3>>,
     ) -> Result<()> {
-        self.apply(matching(src, &dst.xx)?, work, dst)
+        self.apply_windowed(matching(src, &dst.xx)?, work, dst)
     }
 }
 /// Copy the box starting at the ZYX offset into the entire destination.
 pub fn crop_into<T: Copy>(src: View<T, 3>, offset: [u64; 3], dst: ViewMut<T, 3>) -> Result<()> {
-    geometry::crop_into(whole(src, &dst)?, offset, dst)
+    geometry::crop_windowed_into(whole(src, &dst)?, offset, dst)
 }
 /// Resize to the destination extents using endpoint-aligned coordinates.
+///
+/// ```
+/// use chunkprocessing::{geometry::{self, Interpolation}, View, ViewMut};
+/// let src = View::new(&[0u8, 10], [1,1,2])?;
+/// let mut out = [99; 3];
+/// geometry::resize_into(src, Interpolation::Linear, ViewMut::new(&mut out, [1,1,3])?)?;
+/// assert_eq!(out, [0,5,10]);
+/// # Ok::<(),chunkprocessing::ImageError>(())
+/// ```
 #[inline]
 pub fn resize_into<T: Scalar>(
     src: View<T, 3>,
     mode: Interpolation,
     dst: ViewMut<T, 3>,
 ) -> Result<()> {
-    geometry::resize_into(whole(src, &dst)?, dst.shape(), mode, dst)
+    geometry::resize_windowed_into(whole(src, &dst)?, dst.shape(), mode, dst)
 }
 /// Apply an inverse XYZ affine map with a constant background.
 pub fn affine_into(
@@ -243,39 +271,34 @@ pub fn affine_into(
     background: f32,
     dst: ViewMut<f32, 3>,
 ) -> Result<()> {
-    geometry::affine_into(whole(src, &dst)?, rows, background, dst)
+    geometry::affine_windowed_into(whole(src, &dst)?, rows, background, dst)
 }
 /// Label six-connected nonzero voxels and return the number of components.
 ///
 /// ```
-/// use chunkprocessing::{volume, View, ViewMut};
+/// use chunkprocessing::{objects, View, ViewMut};
 /// let src = View::new(&[1, 0, 0, 1], [1,2,2])?;
 /// let mut labels = [0; 4];
 /// let mut parents = [0; 3];
-/// let n = volume::connected_components_into(src, &mut parents, ViewMut::new(&mut labels,[1,2,2])?)?;
+/// let n = objects::connected_components_into(src, &mut parents, ViewMut::new(&mut labels,[1,2,2])?)?;
 /// assert_eq!((n,labels),(2,[1,0,0,2]));
 /// # Ok::<(),chunkprocessing::ImageError>(())
 /// ```
 pub fn connected_components_into(
     src: View<u8, 3>,
     parents: &mut [u32],
-    mut dst: ViewMut<u32, 3>,
+    dst: ViewMut<u32, 3>,
 ) -> Result<u32> {
-    objects::connected_components_into(matching(src, &dst)?, packed(&mut dst)?, parents)
+    objects::connected_components_windowed_into(whole(src, &dst)?, parents, dst)
 }
 /// Label nonzero voxels with connectivity 1, 2 or 3. Reserve ceil(N/2)+1 parents.
 pub fn label_into<T: OrderedSample, L: objects::Label>(
     src: View<T, 3>,
     connectivity: u8,
     parents: &mut [L],
-    mut dst: ViewMut<L, 3>,
+    dst: ViewMut<L, 3>,
 ) -> Result<usize> {
-    objects::label_into(
-        matching(src, &dst)?,
-        connectivity,
-        packed(&mut dst)?,
-        parents,
-    )
+    objects::label_windowed_into(whole(src, &dst)?, connectivity, parents, dst)
 }
 /// Edit small objects using caller labels, parents and sizes.
 pub fn edit_into(
@@ -286,7 +309,7 @@ pub fn edit_into(
     sizes: &mut [u64],
     mut dst: ViewMut<u8, 3>,
 ) -> Result<()> {
-    objects::edit_into(
+    objects::edit_windowed_into(
         matching(src, &dst)?,
         edit,
         labels,
@@ -303,11 +326,11 @@ pub fn signed_distance_into(
     line: &mut [f64],
     dst: ViewMut<f32, 3>,
 ) -> Result<()> {
-    objects::signed_distance_into(matching(src, &dst)?, radius, field, line, dst)
+    objects::signed_distance_windowed_into(matching(src, &dst)?, radius, field, line, dst)
 }
 impl objects::DistanceWorkspace {
     /// Compute a whole signed distance field within the reserved output depth.
-    pub fn signed_volume_into(&mut self, src: View<u8, 3>, dst: ViewMut<f32, 3>) -> Result<()> {
-        self.signed_into(matching(src, &dst)?, dst)
+    pub fn signed_into(&mut self, src: View<u8, 3>, dst: ViewMut<f32, 3>) -> Result<()> {
+        self.signed_windowed_into(matching(src, &dst)?, dst)
     }
 }

@@ -1,5 +1,5 @@
 // Standalone numerical probe. No scheduling or spool in either timed route.
-use chunkprocessing::{objects, Shape, View, Window};
+use chunkprocessing::{objects, Shape, View, ViewMut, Window};
 use std::{
     alloc::{GlobalAlloc, Layout, System},
     io::{BufWriter, Write},
@@ -171,16 +171,36 @@ fn run(w: usize, cut: usize, input: Vec<Vec<u8>>, pair: usize, check_only: bool)
                     if use_wide {
                         let (a, b) = wide.split_at_mut(split);
                         [
-                            objects::label_into(windows[0], 1, a, &mut wide_parents).unwrap(),
-                            objects::label_into(windows[1], 1, b, &mut wide_parents).unwrap(),
+                            objects::label_windowed_into(
+                                windows[0],
+                                1,
+                                &mut wide_parents,
+                                ViewMut::new(a, windows[0].shape().extents()).unwrap(),
+                            )
+                            .unwrap(),
+                            objects::label_windowed_into(
+                                windows[1],
+                                1,
+                                &mut wide_parents,
+                                ViewMut::new(b, windows[1].shape().extents()).unwrap(),
+                            )
+                            .unwrap(),
                         ]
                     } else {
                         let (a, b) = labels.split_at_mut(split);
                         [
-                            objects::connected_components_into(windows[0], a, &mut parents).unwrap()
-                                as usize,
-                            objects::connected_components_into(windows[1], b, &mut parents).unwrap()
-                                as usize,
+                            objects::connected_components_windowed_into(
+                                windows[0],
+                                &mut parents,
+                                ViewMut::new(a, windows[0].shape().extents()).unwrap(),
+                            )
+                            .unwrap() as usize,
+                            objects::connected_components_windowed_into(
+                                windows[1],
+                                &mut parents,
+                                ViewMut::new(b, windows[1].shape().extents()).unwrap(),
+                            )
+                            .unwrap() as usize,
                         ]
                     }
                 },

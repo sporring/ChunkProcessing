@@ -7,33 +7,17 @@ pub enum Comparison {
     GreaterOrEqual,
 }
 
-/// Input and mask lengths differ.
-#[derive(Debug, PartialEq, Eq)]
-pub struct LengthMismatch;
-
-/// Write a dense 0/1 mask into caller-owned storage. The caller chooses the
-/// comparison and is responsible for preserving the image shape.
-///
-/// # Errors
-///
-/// Returns [LengthMismatch] before writing if the slice lengths differ.
-///
-/// # Examples
-///
-/// ```
-/// use chunkprocessing::{threshold_into, Comparison};
-/// let mut mask = [0; 3];
-/// threshold_into(&[4u16, 5, 6], 5, Comparison::Greater, &mut mask).unwrap();
-/// assert_eq!(mask, [0, 0, 1]);
-/// ```
-pub fn threshold_into<T: Copy + PartialOrd>(
+// One contiguous run can span many planes. The checked views select
+// its exact length and exclude row padding and unused pool capacity.
+#[inline]
+pub(crate) fn run<T: Copy + PartialOrd>(
     input: &[T],
     level: T,
     comparison: Comparison,
     output: &mut [u8],
-) -> Result<(), LengthMismatch> {
+) -> crate::region::Result<()> {
     if input.len() != output.len() {
-        return Err(LengthMismatch);
+        return Err(crate::ImageError::Buffer);
     }
     // CPU tuning (docs/CPU.md): select once per slice. The M1 release build
     // computed both masks when the match was inside the sample loop.
@@ -52,3 +36,7 @@ pub fn threshold_into<T: Copy + PartialOrd>(
     }
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "../tests/unit/threshold.rs"]
+mod tests;

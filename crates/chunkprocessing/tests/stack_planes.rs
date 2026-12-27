@@ -12,14 +12,30 @@ fn explicit_spacing_pair_and_euler() {
     let t = Shape::new([1, 6]).unwrap();
     let mut out = [99; 6];
     for (mode, key) in [(Nearest, "nearest_xy_z"), (Linear, "half_xy_z")] {
-        resize_pair_into(s, t, [0.5, 1.], 0.5, mode, [&a, &b], &mut out).unwrap();
+        resize_pair_into(
+            [
+                View::new(&a, s.extents()).unwrap(),
+                View::new(&b, s.extents()).unwrap(),
+            ],
+            [0.5, 1.],
+            0.5,
+            mode,
+            ViewMut::new(&mut out, t.extents()).unwrap(),
+        )
+        .unwrap();
         assert_eq!(out.as_slice(), row(key));
     }
-    resample_2d_into(s, t, [0.5, 1.], Linear, &a, &mut out).unwrap();
+    resample_2d_into(
+        View::new(&a, s.extents()).unwrap(),
+        [0.5, 1.],
+        Linear,
+        ViewMut::new(&mut out, t.extents()).unwrap(),
+    )
+    .unwrap();
     assert_eq!(out, [0, 0, 1, 2, 2, 0]);
     for (inverse, key) in [(true, "inverse_shift"), (false, "shift")] {
         euler_2d_into(
-            s,
+            View::new(&a, s.extents()).unwrap(),
             Euler2D {
                 center: [1.5, 0.],
                 radians: 0.,
@@ -27,27 +43,58 @@ fn explicit_spacing_pair_and_euler() {
                 inverse,
             },
             Linear,
-            &a,
-            &mut out[..3],
+            ViewMut::new(&mut out[..3], s.extents()).unwrap(),
         )
         .unwrap();
         assert_eq!(&out[..3], row(key));
     }
     let one = Shape::new([1, 1]).unwrap();
-    resample_2d_into(one, t, [0.5, 1.], Linear, &[7i16], &mut out).unwrap();
+    resample_2d_into(
+        View::new(&[7i16], one.extents()).unwrap(),
+        [0.5, 1.],
+        Linear,
+        ViewMut::new(&mut out, t.extents()).unwrap(),
+    )
+    .unwrap();
     assert_eq!(out, [7, 0, 0, 0, 0, 0]);
     for invalid in [0., -1., f64::INFINITY, f64::NAN, f64::MAX] {
-        assert!(resample_2d_into(s, t, [invalid, 1.], Linear, &a, &mut out).is_err());
+        assert!(resample_2d_into(
+            View::new(&a, s.extents()).unwrap(),
+            [invalid, 1.],
+            Linear,
+            ViewMut::new(&mut out, t.extents()).unwrap()
+        )
+        .is_err());
     }
-    assert!(resize_pair_into(s, t, [1., 1.], 1.1, Nearest, [&a, &a], &mut out).is_err());
+    assert!(resize_pair_into(
+        [
+            View::new(&a, s.extents()).unwrap(),
+            View::new(&a, s.extents()).unwrap()
+        ],
+        [1., 1.],
+        1.1,
+        Nearest,
+        ViewMut::new(&mut out, t.extents()).unwrap()
+    )
+    .is_err());
     assert_eq!(out, [7, 0, 0, 0, 0, 0]);
     let mut q = [0u32; 3];
     let u = [u32::MAX, 0, 3];
-    resize_pair_into(s, s, [1., 1.], 0.75, Linear, [&u, &u], &mut q).unwrap();
+    resize_pair_into(
+        [
+            View::new(&u, s.extents()).unwrap(),
+            View::new(&u, s.extents()).unwrap(),
+        ],
+        [1., 1.],
+        0.75,
+        Linear,
+        ViewMut::new(&mut q, s.extents()).unwrap(),
+    )
+    .unwrap();
     assert_eq!(q, u);
     let mut f = [0.; 3];
     euler_2d_into(
-        s,
+        View::new(&[1.1f64, 2., 3.], s.extents()).unwrap(),
         Euler2D {
             center: [0.; 2],
             radians: 0.,
@@ -55,8 +102,7 @@ fn explicit_spacing_pair_and_euler() {
             inverse: false,
         },
         Nearest,
-        &[1.1f64, 2., 3.],
-        &mut f,
+        ViewMut::new(&mut f, s.extents()).unwrap(),
     )
     .unwrap();
     assert_eq!(f, [1.1, 2., 3.]);
@@ -78,13 +124,13 @@ fn borrowed_signed_distance() {
             let mut out = [[99.; 7]; 2];
             let mut views = out.each_mut().map(|p| &mut p[..6]);
             signed_distance_slab_into(
+                &planes[z.saturating_sub(2)..7.min(end + 2)],
                 shape,
                 2,
                 z as u64,
-                &planes[z.saturating_sub(2)..7.min(end + 2)],
-                &mut views[..end - z],
                 &mut f,
                 &mut line,
+                &mut views[..end - z],
             )
             .unwrap();
             for (i, p) in out[..end - z].iter().enumerate() {
@@ -103,23 +149,23 @@ fn borrowed_signed_distance() {
     assert_eq!((f[n], line[l]), (-3., -4.));
     let mut out = [77.; 6];
     assert!(signed_distance_slab_into(
+        &planes[1..5],
         shape,
         2,
         3,
-        &planes[1..5],
-        &mut [&mut out],
         &mut f,
-        &mut line
+        &mut line,
+        &mut [&mut out]
     )
     .is_err());
     assert!(signed_distance_slab_into(
+        &planes[1..6],
         shape,
         2,
         3,
-        &planes[1..6],
-        &mut [&mut out],
         &mut f[..29],
-        &mut line
+        &mut line,
+        &mut [&mut out]
     )
     .is_err());
     assert_eq!(out, [77.; 6]);

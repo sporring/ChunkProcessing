@@ -103,8 +103,8 @@ pub fn convolve_axis_plane_into<T: ConvolutionSample>(
 
 /// Float32 in-plane pass. The source covers the complete physical XY plane.
 pub fn convolve_xy_plane_into(
-    [h, w]: [usize; 2],
     src: &[f32],
+    [h, w]: [usize; 2],
     axis: Axis,
     taps: &[f32],
     boundary: PlaneBoundary,

@@ -162,7 +162,6 @@ macro_rules! gaussian_mode {
         ) -> i32 {
             status(|| {
                 let mode = array_mode(mode)?;
-                let dims = [size(d)?, size(h)?, size(w)?];
                 // SAFETY: triple checks both writable ranges before reading.
                 let sigma = unsafe { triple(sigma, (dst, m), (work, s))? };
                 let radius = if radius.is_null() {
@@ -181,7 +180,9 @@ macro_rules! gaussian_mode {
                         (work, s),
                         |a, b, tmp| {
                             let plan = Gaussian::new(sigma, radius, GaussianMode::ZyxReflect)?;
-                            local::gaussian_into(dims, a, b, tmp, &plan, mode, cval)
+                            local::gaussian_into(
+                                View::new(a, [d, h, w])?, &plan, mode, cval, tmp, ViewMut::new(b, [d, h, w])?,
+                            )
                         },
                     )
                 }
@@ -206,7 +207,6 @@ macro_rules! sobel {
             m: u64,
         ) -> i32 {
             status(|| {
-                let dims = [size(d)?, size(h)?, size(w)?];
                 // SAFETY: arrays checks lengths, alignment and overlap.
                 unsafe {
                     arrays(
@@ -215,7 +215,7 @@ macro_rules! sobel {
                         [d, h, w],
                         (dst, m),
                         (std::ptr::null_mut::<$t>(), 0),
-                        |a, b, _| local::$func(dims, rank as usize, a, b),
+                        |a, b, _| local::$func(View::new(a, [d, h, w])?, rank as usize, ViewMut::new(b, [d, h, w])?),
                     )
                 }
             })
@@ -321,7 +321,6 @@ macro_rules! ordered_gaussian {
                 if n != m || elements([d, h, w])? != size(n)? {
                     return Err(INVALID);
                 }
-                let shape = [size(d)?, size(h)?, size(w)?];
                 disjoint(&[
                     range(src, size(n)?)?,
                     range(dst, size(m)?)?,
@@ -356,13 +355,10 @@ macro_rules! ordered_gaussian {
                 // SAFETY: spans are live by contract and disjoint by the checks above.
                 unsafe {
                     local::gaussian_lines_into(
-                        shape,
-                        slice::from_raw_parts(src, size(n)?),
-                        slice::from_raw_parts_mut(dst, size(m)?),
+                        View::new(slice::from_raw_parts(src, size(n)?), [d, h, w]).map_err(|_| INVALID)?,
+                        &plan, passes, fill,
                         slice::from_raw_parts_mut(work, size(len)?),
-                        &plan,
-                        passes,
-                        fill,
+                        ViewMut::new(slice::from_raw_parts_mut(dst, size(m)?), [d, h, w]).map_err(|_| INVALID)?,
                     )
                     .map_err(|_| INVALID)
                 }
@@ -404,7 +400,6 @@ macro_rules! partial_gaussian {
             len: u64,
         ) -> i32 {
             status(|| {
-                let shape = [size(d)?, size(h)?, size(w)?];
                 let mode = array_mode(mode)?;
                 let axis = usize::from(axis);
                 if axis >= 3 {
@@ -429,13 +424,7 @@ macro_rules! partial_gaussian {
                         |a, b, tmp| {
                             let plan = Gaussian::new(sigmas, radii, GaussianMode::ZyxReflect)?;
                             local::gaussian_partial_into(
-                                shape,
-                                a,
-                                b,
-                                tmp,
-                                plan,
-                                mode,
-                                (axis, sigmas[axis]),
+                                View::new(a, [d, h, w])?, plan, mode, (axis, sigmas[axis]), tmp, ViewMut::new(b, [d, h, w])?,
                             )
                         },
                     )
@@ -542,7 +531,6 @@ macro_rules! derivative {
             s: u64,
         ) -> i32 {
             status(|| {
-                let dims = [size(d)?, size(h)?, size(w)?];
                 // SAFETY: triple checks both writable spans. arrays validates
                 // image and scratch lengths and disjointness before borrowing.
                 unsafe {
@@ -560,7 +548,7 @@ macro_rules! derivative {
                         [d, h, w],
                         (dst, m),
                         (work, s),
-                        |a, b, tmp| local::$apply(dims, a, b, tmp, &params),
+                        |a, b, tmp| local::$apply(View::new(a, [d, h, w])?, &params, tmp, ViewMut::new(b, [d, h, w])?),
                     )
                 }
             })

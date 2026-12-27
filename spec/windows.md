@@ -3,17 +3,18 @@
 **Contract for the first CPU implementation.** This fixes the function-level subset of the [design](../DESIGN.md#one-operation-on-a-chunk-or-a-list). The Rust crate stays independent of both clients. [StackProcessing 27da9d6](https://github.com/sporring/stackProcessing/tree/27da9d61b87eb19ef5c9a8c1eab36496ef986897) and [qim3d 1.7.0](https://github.com/qim-center/qim3d/tree/6bebbc454d45f562ebd219231e6bccadf95a6c1c) own their public APIs.
 
 ```rust
-let src = Window::whole(&pixels, [3, 5, 7])?;
+let src = View::new(&pixels, [3, 5, 7])?;
 let dst = ViewMut::new(&mut result, [3, 5, 7])?;
 maximum_into(src, [true; 3], dst)?;
 ```
 
-For a streamed call the kernel signature stays the same.
+For a streamed call use the windowed counterpart in the same module.
+See [complete views and paired names](operations/volume.md).
 
 ```rust
 let src = Window::slabs(shape, 0, &planes)?;
 let dst = ViewMut::new(&mut result, [1, height, width])?.at([z, 0, 0])?;
-maximum_into(src, [true; 3], dst)?;
+maximum_windowed_into(src, [true; 3], dst)?;
 ```
 
 A `View` borrows one buffer for reading. A `ViewMut` borrows one buffer
@@ -23,7 +24,7 @@ domain, including any available halo.
 
 ## Coordinates and storage
 
-Names are exported at the crate root. Window samples require `T: Copy`. Signatures below elide lifetimes and use D for const rank, T for scalar type, and Result<V> for Result<V, ImageError>. Constructors validate before returning. Rank is 1–4 with last axis X, usually ZYX or TZYX. Each extent is positive. Preserve singleton axes. Coordinates are global u64, zero-based and half-open. Empty dense threshold remains available via the original slice API.
+Names are exported at the crate root. Window samples require `T: Copy`. Signatures below elide lifetimes and use D for const rank, T for scalar type, and Result<V> for Result<V, ImageError>. Constructors validate before returning. Rank is 1–4 with last axis X, usually ZYX or TZYX. Each extent is positive. Preserve singleton axes. Coordinates are global u64, zero-based and half-open. Rust views require nonempty extents. Python and .NET span adapters can handle empty threshold buffers.
 
 ```text
 Shape<D>::new(extents: [u64; D]) -> Result<Self>
@@ -69,7 +70,8 @@ Row returns the original contiguous samples starting at point through the curren
 
 ### Reusing a window in a sweep
 
-Construct `Window::whole` directly for a resident volume. A list with one
+For a whole result use a `View`. To emit partial results from a resident
+volume, construct `Window::whole` once. A list with one
 owner selects dense storage during construction. Reuse the window for
 successive output regions while its coverage and owners remain valid.
 Validate each output's full support before writing. A single view may
@@ -129,21 +131,21 @@ retain their existing contracts.
 ## Operation signatures
 
 ```text
-threshold_window_into<const D, T: Copy + PartialOrd>(src: Window<T,D>, level: T, comparison: Comparison, dst: ViewMut<u8,D>) -> Result<()>
-maximum_into<const D, T: OrderedSample>(src: Window<T,D>, axes: [bool; D], dst: ViewMut<T,D>) -> Result<()>
-minimum_into<const D, T: OrderedSample>(src: Window<T,D>, axes: [bool; D], dst: ViewMut<T,D>) -> Result<()>
-correlate_wide_into<T: Scalar, K: Copy + Into<f64>>(src: Window<T,3>, kernel: View<K,3>, dst: ViewMut<T,3>) -> Result<()>
-geometry::resize_into<T: Scalar>(src: Window<T,3>, shape: Shape<3>, mode: Interpolation, dst: ViewMut<T,3>) -> Result<()>
-volume::resize_into<T: Scalar>(src: View<T,3>, mode: Interpolation, dst: ViewMut<T,3>) -> Result<()>
-volume::connected_components_into(src: View<u8,3>, parents: &mut [u32], dst: ViewMut<u32,3>) -> Result<u32>
-convolve_into<T: ConvolutionSample>(src: Window<T,3>, kernel: View<T::Weight,3>, dst: ViewMut<T,3>) -> Result<()>
-convolve_axis_into<T: ConvolutionSample>(src: Window<T,3>, axis: Axis, taps: &[T::Weight], dst: ViewMut<T,3>) -> Result<()>
+threshold_windowed_into<const D, T: Copy + PartialOrd>(src: Window<T,D>, level: T, comparison: Comparison, dst: ViewMut<u8,D>) -> Result<()>
+maximum_windowed_into<const D, T: OrderedSample>(src: Window<T,D>, axes: [bool; D], dst: ViewMut<T,D>) -> Result<()>
+minimum_windowed_into<const D, T: OrderedSample>(src: Window<T,D>, axes: [bool; D], dst: ViewMut<T,D>) -> Result<()>
+correlate_wide_windowed_into<T: Scalar, K: Copy + Into<f64>>(src: Window<T,3>, kernel: View<K,3>, dst: ViewMut<T,3>) -> Result<()>
+geometry::resize_windowed_into<T: Scalar>(src: Window<T,3>, shape: Shape<3>, mode: Interpolation, dst: ViewMut<T,3>) -> Result<()>
+geometry::resize_into<T: Scalar>(src: View<T,3>, mode: Interpolation, dst: ViewMut<T,3>) -> Result<()>
+objects::connected_components_into(src: View<u8,3>, parents: &mut [u32], dst: ViewMut<u32,3>) -> Result<u32>
+convolve_windowed_into<T: ConvolutionSample>(src: Window<T,3>, kernel: View<T::Weight,3>, dst: ViewMut<T,3>) -> Result<()>
+convolve_axis_windowed_into<T: ConvolutionSample>(src: Window<T,3>, axis: Axis, taps: &[T::Weight], dst: ViewMut<T,3>) -> Result<()>
 Gaussian::new(sigma: [f64;3], radius: Option<[usize;3]>, mode: GaussianMode) -> Result<Self>
     .is_identity() -> bool
     .radii() -> [usize;3]
     .workspace_len(domain: Shape<3>) -> Result<usize>
-    .apply<T: Scalar>(src: Window<T,3>, workspace: &mut [T], dst: ViewMut<T,3>) -> Result<()>
-    .apply_volume<T: Scalar>(src: View<T,3>, workspace: &mut [T], dst: ViewMut<T,3>) -> Result<()>
+    .apply_windowed<T: Scalar>(src: Window<T,3>, workspace: &mut [T], dst: ViewMut<T,3>) -> Result<()>
+    .apply<T: Scalar>(src: View<T,3>, workspace: &mut [T], dst: ViewMut<T,3>) -> Result<()>
 ```
 
 The [volume functions](operations/volume.md) infer the complete domain
@@ -202,10 +204,10 @@ Never join adjacent allocations. A validated list with uniform thickness
 may use its relative coordinate to locate an owner directly. Uneven lists
 must still support arbitrary positive thickness and a short final slab.
 
-* `geometry::crop_into` translates the destination origin by the checked
+* `geometry::crop_windowed_into` translates the destination origin by the checked
   offset and copies only the intersected runs. Threshold and identity
   Gaussian may use the same traversal. Preserve unused pitches and tails.
-* `geometry::resize_into` uses global endpoint mapping including singleton
+* `geometry::resize_windowed_into` uses global endpoint mapping including singleton
   axes. For whole source rows, validate the extreme required samples on
   each axis before writing. Monotonic coordinates imply coverage in between.
   Borrow at most four source rows at once, one for nearest. Preserve sample
@@ -213,7 +215,7 @@ must still support arbitrary positive thickness and a short final slab.
   interpolation sequence and final conversion. Do not fetch a successor
   at an exact coordinate. Rows split along X and general affine mappings
   still require owner-aware sampling.
-* `Gaussian::apply` and typed wrappers must preserve both boundary
+* `Gaussian::apply_windowed` and its full-volume counterpart must preserve both boundary
   profiles, skipped passes, block tails and per-pass rounding. Reuse an
   input row across X taps where possible. Any local plane references
   must be bounded independently of radius and image size. Retain the
@@ -226,7 +228,7 @@ uneven and independently allocated inputs. Keep timing gates outside
 routine tests. Require lower long-list times and no material dense
 regression before adopting a specialization.
 
-For `geometry::affine_into`, retain the two-pass validation and the
+For `geometry::affine_windowed_into`, retain the two-pass validation and the
 strict upper exterior for linear interpolation. The Z support can change
 along an output row. For complete XY owners, cache at most two owner
 references and check membership on each mapped sample. Test a decreasing

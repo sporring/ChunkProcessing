@@ -1,7 +1,9 @@
 //! Low-level, synchronous image processing on borrowed buffers.
 //!
 //! A [View] borrows one buffer for reading. A [ViewMut] borrows one for
-//! writing. Use [volume] for a complete image or reuse [Window::whole]. [Window::slabs] accepts a list
+//! writing. Use the short names for complete views. For example, call
+//! [Gaussian::apply] on a [View] or [Gaussian::apply_windowed] on a [Window].
+//! [Window::slabs] accepts a list
 //! of consecutive allocations and [Window::grid] accepts a local table of
 //! subvolumes. A [Window] distinguishes the global domain from the data
 //! available for this call. Place the [ViewMut] at the global origin
@@ -9,9 +11,9 @@
 //!
 //! # Choosing a kernel
 //!
-//! - Use [threshold_into] for a flat span or [threshold_window_into] for a region.
+//! - Use [threshold_into] for a complete view or [threshold_windowed_into] for a region.
 //! - Use [maximum_into], [minimum_into] and [filters] for local operations.
-//! - Use [convolve_into] for a 3D window, [convolve_plane_into] for a
+//! - Use [convolve_into] for a volume, [convolve_windowed_into] for a window, [convolve_plane_into] for a
 //!   borrowed [PlaneWindow] or [convolve_axis_plane_into] for one axis.
 //!   See [ConvolutionSample] for weights and accumulator precision.
 //! - Choose [GaussianMode] explicitly for [gaussian_into]. Query
@@ -35,7 +37,7 @@
 //! A destination view selects the region to emit. Both input allocations
 //! stay borrowed for the synchronous call, including at the seam.
 //! ```
-//! use chunkprocessing::{maximum_into, ImageError, Shape, View, ViewMut, Window};
+//! use chunkprocessing::{maximum_windowed_into, ImageError, Shape, View, ViewMut, Window};
 //! # fn main() -> Result<(), ImageError> {
 //! let parts = [
 //!     View::new(&[1, 4, 2], [3])?,
@@ -43,7 +45,7 @@
 //! ];
 //! let src = Window::slabs(Shape::new([5])?, 0, &parts)?;
 //! let mut result = [0; 2];
-//! maximum_into(src, [true], ViewMut::new(&mut result, [2])?.at([2])?)?;
+//! maximum_windowed_into(src, [true], ViewMut::new(&mut result, [2])?.at([2])?)?;
 //! assert_eq!(result, [9, 9]);
 //! # Ok(())
 //! # }
@@ -101,8 +103,14 @@ mod wide;
 pub use wide::Integer64;
 pub mod spectra;
 pub mod tensor;
-pub mod volume;
-pub use tensor::{structure_tensor_into, StructureTensor, SymmetricMatrix3};
+mod volume;
+pub use tensor::{
+    structure_tensor_into, structure_tensor_windowed_into, StructureTensor, SymmetricMatrix3,
+};
+pub use volume::{
+    convolve_axis_into, convolve_into, correlate_wide_into, extrema_output_into, gaussian_into,
+    maximum_into, minimum_into, threshold_into,
+};
 mod threshold;
 mod view;
 mod window;
@@ -116,14 +124,17 @@ pub use binary_morphology::{
     Ball, BallPass, BinaryContrast, BinaryFilter, BinaryOp, MorphologyError,
 };
 pub use convolution::{
-    convolve_axis_into, convolve_into, convolve_plane_into, correlate_wide_into, ConvolutionError,
-    ConvolutionSample,
+    convolve_axis_windowed_into, convolve_plane_into, convolve_windowed_into,
+    correlate_wide_windowed_into, ConvolutionError, ConvolutionSample,
 };
-pub use gaussian::{gaussian_into, Gaussian, GaussianMode, GaussianPass};
+pub use gaussian::{gaussian_windowed_into, Gaussian, GaussianMode, GaussianPass};
 pub use region::{Boundary, Halo, ImageError, Region, Shape};
-pub use threshold::{threshold_into, Comparison, LengthMismatch};
+pub use threshold::Comparison;
 pub use view::{View, ViewMut};
-pub use window::{extrema_output_into, maximum_into, minimum_into, threshold_window_into, Window};
+pub use window::{
+    extrema_output_windowed_into, maximum_windowed_into, minimum_windowed_into,
+    threshold_windowed_into, Window,
+};
 
 fn filled<T: Clone>(n: usize, value: T) -> region::Result<Vec<T>> {
     let mut v = Vec::new();

@@ -70,10 +70,10 @@ fn checked_storage_and_regions() {
         .at([5, 1])
         .unwrap();
     assert_eq!(out.region(), view.region());
-    threshold_window_into(win, 16, Comparison::GreaterOrEqual, out).unwrap();
+    threshold_windowed_into(win, 16, Comparison::GreaterOrEqual, out).unwrap();
     assert_eq!(dst, [99, 0, 0, 1, 99, 99, 1, 1, 1, 99]);
     let mut strict = [7; 6];
-    threshold_window_into(
+    threshold_windowed_into(
         win,
         16,
         Comparison::Greater,
@@ -111,7 +111,7 @@ fn malformed_tables_and_incomplete_halos_leave_output_untouched() {
     ] {
         for origin in [0, 2, 4] {
             let target = ViewMut::new(&mut out, [2]).unwrap().at([origin]).unwrap();
-            assert!(maximum_into(win, [true], target).is_err());
+            assert!(maximum_windowed_into(win, [true], target).is_err());
             assert_eq!(out, [77; 2]);
         }
     }
@@ -135,7 +135,7 @@ fn high_origin_and_singleton_window() {
     ] {
         assert_eq!(win.row([base + 3]).unwrap().as_ptr(), data[3..].as_ptr());
         let mut out = [0; 4];
-        maximum_into(
+        maximum_windowed_into(
             win,
             [true],
             ViewMut::new(&mut out, [4]).unwrap().at([base + 1]).unwrap(),
@@ -167,12 +167,12 @@ fn explicit_axes_keep_frames_independent() {
     ] {
         for src in [dense, slabs] {
             let mut dst = [0; 12];
-            maximum_into(src, axes, ViewMut::new(&mut dst, dims).unwrap()).unwrap();
+            maximum_windowed_into(src, axes, ViewMut::new(&mut dst, dims).unwrap()).unwrap();
             assert_eq!(dst, expected);
         }
     }
     let mut padded = [77; 8];
-    maximum_into(
+    maximum_windowed_into(
         Window::whole(&data[..6], [2, 3]).unwrap(),
         [false, true],
         ViewMut::strided(&mut padded, [2, 3], [4, 1]).unwrap(),
@@ -214,7 +214,7 @@ fn shared_maximum_fixtures() {
                 .collect()
         };
         let mut dst = vec![99; src.len()];
-        maximum_into(
+        maximum_windowed_into(
             Window::whole(&src, s).unwrap(),
             [true; 3],
             ViewMut::new(&mut dst, s).unwrap(),
@@ -246,7 +246,7 @@ fn grid_check(src: &[u16], s: [u64; 3], cell: [u64; 3], expected: &[u16]) {
     let shape = Shape::new(s).unwrap();
     let grid = Window::grid(shape, cell, &views).unwrap();
     let mut full = vec![0; src.len()];
-    maximum_into(grid, [true; 3], ViewMut::new(&mut full, s).unwrap()).unwrap();
+    maximum_windowed_into(grid, [true; 3], ViewMut::new(&mut full, s).unwrap()).unwrap();
     assert_eq!(full, expected);
     for (o, e, b) in &parts {
         assert_eq!(grid.row(*o).unwrap().as_ptr(), b.as_ptr());
@@ -258,7 +258,7 @@ fn grid_check(src: &[u16], s: [u64; 3], cell: [u64; 3], expected: &[u16]) {
             .filter(|v| v.region().intersection(need).is_some())
             .collect();
         let mut tile = vec![0; b.len()];
-        maximum_into(
+        maximum_windowed_into(
             Window::grid(shape, cell, &local).unwrap(),
             [true; 3],
             ViewMut::new(&mut tile, *e).unwrap().at(*o).unwrap(),
@@ -320,7 +320,7 @@ fn partition_invariance_on_each_axis() {
                 .unwrap()
                 .at([1; 3])
                 .unwrap();
-            threshold_window_into(win, 129, Comparison::Greater, dst).unwrap();
+            threshold_windowed_into(win, 129, Comparison::Greater, dst).unwrap();
             for p in points([2, 3, 6]) {
                 let v = if p[2] == 5 {
                     9
@@ -330,7 +330,7 @@ fn partition_invariance_on_each_axis() {
                 assert_eq!(mask[index([2, 3, 6], p)], v);
             }
             let mut out = vec![88; src.len()];
-            maximum_into(win, [true; 3], ViewMut::new(&mut out, s).unwrap()).unwrap();
+            maximum_windowed_into(win, [true; 3], ViewMut::new(&mut out, s).unwrap()).unwrap();
             assert_eq!(out, expected);
         }
     }
@@ -369,7 +369,7 @@ fn maximum_full_rows_match_direct_boxes_for_all_spatial_axis_masks() {
                 out.fill(99);
                 let pitch = width as usize + 1;
                 let dst = ViewMut::strided(&mut out, s, [4 * pitch, pitch, 1]).unwrap();
-                maximum_into(src, axes, dst).unwrap();
+                maximum_windowed_into(src, axes, dst).unwrap();
                 for p in points(s) {
                     let range =
                         |i: usize| p[i].saturating_sub(radii[i])..(p[i] + 1 + radii[i]).min(s[i]);
@@ -401,7 +401,7 @@ fn shared_sources_across_parallel_disjoint_rows() {
     std::thread::scope(|scope| {
         for (i, row) in dst.chunks_mut(4).enumerate() {
             scope.spawn(move || {
-                maximum_into(
+                maximum_windowed_into(
                     input,
                     [true; 2],
                     ViewMut::new(row, [1, 4])
@@ -457,7 +457,7 @@ fn uneven_z_owners_with_clipped_output_and_pitched_rows() {
                 .unwrap()
                 .at(origin)
                 .unwrap();
-            threshold_window_into(src, 103, Comparison::GreaterOrEqual, dst).unwrap();
+            threshold_windowed_into(src, 103, Comparison::GreaterOrEqual, dst).unwrap();
             for minimum in [false, true] {
                 let mut out = vec![999; depth * 4 * pitch + 3];
                 let dst = ViewMut::strided(&mut out, dims, [4 * pitch, pitch, 1])
@@ -465,9 +465,9 @@ fn uneven_z_owners_with_clipped_output_and_pitched_rows() {
                     .at(origin)
                     .unwrap();
                 if minimum {
-                    minimum_into(src, [true; 3], dst)
+                    minimum_windowed_into(src, [true; 3], dst)
                 } else {
-                    maximum_into(src, [true; 3], dst)
+                    maximum_windowed_into(src, [true; 3], dst)
                 }
                 .unwrap();
                 for i in 0..out.len() {
@@ -500,7 +500,7 @@ fn uneven_z_owners_with_clipped_output_and_pitched_rows() {
             .at([z0, 0, 0])
             .unwrap();
         assert_eq!(
-            maximum_into(src, [true; 3], first),
+            maximum_windowed_into(src, [true; 3], first),
             Err(ImageError::Coverage)
         );
         assert_eq!(untouched, [99; 36]);

@@ -1,7 +1,7 @@
 use chunkprocessing::{
-    convolve_into,
-    filters::{median_into, median_preferred_scratch_len},
-    maximum_into, threshold_window_into, Comparison, Shape, View, ViewMut, Window,
+    convolve_windowed_into,
+    filters::{median_preferred_scratch_len, median_windowed_into},
+    maximum_windowed_into, threshold_windowed_into, Comparison, Shape, View, ViewMut, Window,
 };
 use std::{
     alloc::{GlobalAlloc, Layout, System},
@@ -195,7 +195,7 @@ fn run(d: usize, w: usize) {
         &src,
         &masks,
         0,
-        |s, o| threshold_window_into(s, 32768, Comparison::GreaterOrEqual, o).unwrap(),
+        |s, o| threshold_windowed_into(s, 32768, Comparison::GreaterOrEqual, o).unwrap(),
         u32::from,
     );
     let mut maxima = vec![0u16; n];
@@ -250,7 +250,7 @@ fn run(d: usize, w: usize) {
         &src,
         &maxima,
         0,
-        |s, o| maximum_into(s, [true; 3], o).unwrap(),
+        |s, o| maximum_windowed_into(s, [true; 3], o).unwrap(),
         u32::from,
     );
     measure(
@@ -260,7 +260,7 @@ fn run(d: usize, w: usize) {
         &floats,
         &convolution,
         0,
-        |s, o| convolve_into(s, view, o).unwrap(),
+        |s, o| convolve_windowed_into(s, view, o).unwrap(),
         f32::to_bits,
     );
     if w <= 256 {
@@ -273,7 +273,7 @@ fn run(d: usize, w: usize) {
             &src,
             &med16,
             2 * scratch.len(),
-            |s, o| median_into(s, 2, o, &mut scratch).unwrap(),
+            |s, o| median_windowed_into(s, 2, &mut scratch, o).unwrap(),
             u32::from,
         );
         let mut scratch = [0f32; 125];
@@ -284,7 +284,7 @@ fn run(d: usize, w: usize) {
             &floats,
             &med32,
             500,
-            |s, o| median_into(s, 2, o, &mut scratch).unwrap(),
+            |s, o| median_windowed_into(s, 2, &mut scratch, o).unwrap(),
             f32::to_bits,
         );
     }

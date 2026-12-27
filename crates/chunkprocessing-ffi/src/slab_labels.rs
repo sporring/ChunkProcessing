@@ -73,9 +73,9 @@ macro_rules! exports {
                 // SAFETY: validated ranges above cover every exclusive borrow.
                 let scan = unsafe {
                     objects::label_plane_into(
-                        shape,
                         slice::from_raw_parts(mask, n),
                         prev,
+                        shape,
                         size(used)?,
                         slice::from_raw_parts_mut(parents, len),
                         slice::from_raw_parts_mut(labels, out_len),

@@ -69,7 +69,7 @@ fn one_call_complex_and_layout_validation() {
     let src = View::new(&x, shape).unwrap();
     let mut y = [a; 5];
     assert_eq!(
-        fft::complex_into(src, ViewMut::new(&mut y, [1, 1, 4]).unwrap(), false),
+        fft::complex_into(src, false, ViewMut::new(&mut y, [1, 1, 4]).unwrap()),
         Err(Layout)
     );
     assert_eq!(
@@ -84,13 +84,13 @@ fn one_call_complex_and_layout_validation() {
         Err(Layout)
     );
     assert_eq!(y, [a; 5]);
-    fft::complex_into(src, ViewMut::new(&mut y, shape).unwrap(), false).unwrap();
+    fft::complex_into(src, false, ViewMut::new(&mut y, shape).unwrap()).unwrap();
     assert_eq!(y, [a, -a, a, -a, a]);
     let mut z = [a; 4];
     fft::complex_into(
         View::new(&y, shape).unwrap(),
-        ViewMut::new(&mut z, shape).unwrap(),
         true,
+        ViewMut::new(&mut z, shape).unwrap(),
     )
     .unwrap();
     assert_eq!(z, x);

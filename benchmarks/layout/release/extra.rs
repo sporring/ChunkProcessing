@@ -1,7 +1,7 @@
 //! Additional pilot and independent six-face flood-fill oracle.
 use chunkprocessing::{
-    filters::median_into,
-    objects::{connected_components_into, label_workspace_len},
+    filters::median_windowed_into,
+    objects::{connected_components_windowed_into, label_workspace_len},
     ViewMut, Window,
 };
 use std::fs::File;
@@ -50,11 +50,11 @@ fn main() {
         let mut scratch = [0f32; 125];
         for _ in 0..rounds {
             let t = Instant::now();
-            median_into(
+            median_windowed_into(
                 Window::whole(&data, dims).unwrap(),
                 2,
-                ViewMut::new(&mut dst, dims).unwrap(),
                 &mut scratch,
+                ViewMut::new(&mut dst, dims).unwrap(),
             )
             .unwrap();
             println!("ms {}", t.elapsed().as_secs_f64() * 1000.);
@@ -73,7 +73,12 @@ fn main() {
             let mut scratch = vec![0u32; label_workspace_len(mask.shape()).unwrap()];
             for _ in 0..rounds {
                 let t = Instant::now();
-                connected_components_into(mask, &mut dst, &mut scratch).unwrap();
+                connected_components_windowed_into(
+                    mask,
+                    &mut scratch,
+                    ViewMut::new(&mut dst, mask.shape().extents()).unwrap(),
+                )
+                .unwrap();
                 println!("ms {}", t.elapsed().as_secs_f64() * 1000.);
             }
         }

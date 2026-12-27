@@ -39,7 +39,13 @@ fn count(mask: &[u8]) -> u64 {
 }
 
 fn threshold(src: &[u16], dst: &mut [u8]) {
-    threshold_into(src, black_box(128), Comparison::GreaterOrEqual, dst).unwrap();
+    threshold_into(
+        chunkprocessing::View::new(src, [src.len() as u64]).unwrap(),
+        black_box(128),
+        Comparison::GreaterOrEqual,
+        chunkprocessing::ViewMut::new(dst, [src.len() as u64]).unwrap(),
+    )
+    .unwrap();
 }
 
 pub fn trial(shape: [usize; 3], rounds: usize) {

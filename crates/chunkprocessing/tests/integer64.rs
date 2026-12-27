@@ -12,28 +12,35 @@ fn exact_windows_and_classification() {
     let dims = [1, 1, 3];
     let src = Window::slabs(Shape::new(dims).unwrap(), 2, &parts).unwrap();
     let mut dst = [0; 3];
-    maximum_into(src, [true; 3], ViewMut::new(&mut dst, dims).unwrap()).unwrap();
+    maximum_windowed_into(src, [true; 3], ViewMut::new(&mut dst, dims).unwrap()).unwrap();
     assert_eq!(dst, [b + 1, u64::MAX, u64::MAX]);
-    minimum_into(src, [true; 3], ViewMut::new(&mut dst, dims).unwrap()).unwrap();
+    minimum_windowed_into(src, [true; 3], ViewMut::new(&mut dst, dims).unwrap()).unwrap();
     assert_eq!(dst, [b; 3]);
-    filters::median_with_boundary_into(
+    filters::median_with_boundary_windowed_into(
         src,
         1,
         Boundary::Reflect,
-        ViewMut::new(&mut dst, dims).unwrap(),
         &mut [0; 3],
+        ViewMut::new(&mut dst, dims).unwrap(),
     )
     .unwrap();
     assert_eq!(dst, [b + 1, b + 1, u64::MAX]);
     let mut labels = [0u32; 3];
-    assert_eq!(objects::label_into(src, 1, &mut labels, &mut [0; 3]), Ok(1));
+    assert_eq!(
+        objects::label_windowed_into(
+            src,
+            1,
+            &mut [0; 3],
+            ViewMut::new(&mut labels, src.shape().extents()).unwrap()
+        ),
+        Ok(1)
+    );
     assert_eq!(labels, [1; 3]);
     let mut d = [0.; 3];
     objects::edt_into(
-        Shape::new(dims).unwrap(),
-        &[i64::MIN, 0, i64::MAX],
-        &mut d,
+        View::new(&[i64::MIN, 0, i64::MAX], dims).unwrap(),
         &mut [[0.; 3]; 3],
+        ViewMut::new(&mut d, dims).unwrap(),
     )
     .unwrap();
     assert_eq!(d, [1., 0., 1.]);
@@ -47,16 +54,14 @@ fn exact_points() {
     let mut dst = [77; 5];
     let run = |op, points, dst: &mut [i64]| {
         resample_into(
-            Shape::new([1, 1, 2]).unwrap(),
-            &src,
-            Shape::new([1, 1, 5]).unwrap(),
+            View::new(&src, Shape::new([1, 1, 2]).unwrap().extents()).unwrap(),
             points,
             Options {
                 interpolation: op,
                 exterior: Exterior::Constant,
                 fill: 0.,
             },
-            dst,
+            ViewMut::new(dst, Shape::new([1, 1, 5]).unwrap().extents()).unwrap(),
         )
     };
     let points = Mapping::Points(None, &y, &x);
@@ -157,7 +162,13 @@ fn keep_direct_float32_rounding_witnesses_distinct() {
     assert_eq!((u as f32) as u64, (1u64 << 63) + (1u64 << 40));
     assert_ne!(u as f32, u as f64 as f32);
     let mut dst = [0; 2];
-    threshold_into(&[u - 1, u], u, Comparison::GreaterOrEqual, &mut dst).unwrap();
+    threshold_into(
+        View::new(&[u - 1, u], [2]).unwrap(),
+        u,
+        Comparison::GreaterOrEqual,
+        ViewMut::new(&mut dst, [2]).unwrap(),
+    )
+    .unwrap();
     assert_eq!(dst, [0, 1]);
 }
 

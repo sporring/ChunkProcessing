@@ -167,7 +167,7 @@ pub unsafe extern "C" fn cp_v1_strict_maxima_plane_f32(
         } else {
             unsafe { slice::from_raw_parts_mut(indices, cap) }
         };
-        let found = strict_maxima_plane_into([size(h)?, size(w)?], inputs, threshold, out)
+        let found = strict_maxima_plane_into(inputs, [size(h)?, size(w)?], threshold, out)
             .map_err(|_| INVALID)?;
         unsafe {
             count.write(found as u64);
@@ -228,10 +228,10 @@ pub unsafe extern "C" fn cp_v1_strict_scale_extrema_plane_f32(
             unsafe { slice::from_raw_parts_mut(indices, cap) }
         };
         let found = strict_scale_extrema_plane_into(
-            [size(h)?, size(w)?],
             (mask & 1 != 0).then_some(scales[0]),
             scales[1],
             (mask & 2 != 0).then_some(scales[2]),
+            [size(h)?, size(w)?],
             contrast,
             out,
         )

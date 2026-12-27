@@ -2,8 +2,8 @@
 #[path = "../../tests/support/allocations.rs"]
 mod allocations;
 use chunkprocessing::{
-    intensity, maximum_into, reductions::Statistics, threshold_into, BinaryView, BinaryViewMut,
-    Comparison::GreaterOrEqual, PlaneWindow, Shape, View, ViewMut, Window,
+    intensity, maximum_windowed_into, reductions::Statistics, threshold_into, BinaryView,
+    BinaryViewMut, Comparison::GreaterOrEqual, PlaneWindow, Shape, View, ViewMut, Window,
 };
 use std::{hint::black_box, time::Instant};
 
@@ -112,7 +112,13 @@ fn linear(h: usize, w: usize, samples: usize, bandwidth_only: bool) {
     });
     let expected: Vec<_> = x.iter().map(|&v| u8::from(v >= 32768)).collect();
     measure("threshold_u16", shape, 0, samples, &expected, |d| {
-        threshold_into(black_box(&x), 32768, GreaterOrEqual, d).unwrap()
+        threshold_into(
+            View::new(black_box(&x), [x.len() as u64]).unwrap(),
+            32768,
+            GreaterOrEqual,
+            ViewMut::new(d, [x.len() as u64]).unwrap(),
+        )
+        .unwrap()
     });
     if bandwidth_only {
         return;
@@ -126,7 +132,13 @@ fn linear(h: usize, w: usize, samples: usize, bandwidth_only: bool) {
         samples,
         &[count],
         |d| {
-            threshold_into(black_box(&x), 32768, GreaterOrEqual, &mut bytes).unwrap();
+            threshold_into(
+                View::new(black_box(&x), [x.len() as u64]).unwrap(),
+                32768,
+                GreaterOrEqual,
+                ViewMut::new(&mut bytes, [x.len() as u64]).unwrap(),
+            )
+            .unwrap();
             d[0] = BinaryView::bytes(&bytes, w).unwrap().count();
         },
     );
@@ -242,7 +254,8 @@ fn spatial(h: usize, w: usize, samples: usize) {
         ),
     ] {
         measure(name, dims, 0, samples, &expected, |d| {
-            maximum_into(black_box(src), [true; 3], ViewMut::new(d, shape).unwrap()).unwrap()
+            maximum_windowed_into(black_box(src), [true; 3], ViewMut::new(d, shape).unwrap())
+                .unwrap()
         });
     }
     axis_passes(h, w, samples, &x, false);
@@ -346,7 +359,16 @@ fn medians(h: usize, w: usize, samples: usize) {
         scratch.len() * 2,
         samples,
         &expected,
-        |d| median_plane_into(black_box(src), 2, 2, d, &mut scratch).unwrap(),
+        |d| {
+            median_plane_into(
+                black_box(src),
+                2,
+                2,
+                &mut scratch,
+                ViewMut::new(d, [h as u64, w as u64]).unwrap(),
+            )
+            .unwrap()
+        },
     );
     let src = PlaneWindow::from_owners(dims, 0, &floats).unwrap();
     let expected: Vec<_> = expected.into_iter().map(f32::from).collect();
@@ -357,7 +379,16 @@ fn medians(h: usize, w: usize, samples: usize) {
         scratch.len() * 4,
         samples,
         &expected,
-        |d| median_plane_into(black_box(src), 2, 2, d, &mut scratch).unwrap(),
+        |d| {
+            median_plane_into(
+                black_box(src),
+                2,
+                2,
+                &mut scratch,
+                ViewMut::new(d, [h as u64, w as u64]).unwrap(),
+            )
+            .unwrap()
+        },
     );
 }
 

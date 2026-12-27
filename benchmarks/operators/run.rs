@@ -204,9 +204,9 @@ fn main() {
         }
 
         macro_rules! extrema {
-            ($name:literal,$op:ident,$src:expr,$dst:expr,$sentinel:expr,$bits:expr) => {{
+            ($name:literal,$old:ident,$new:ident,$src:expr,$dst:expr,$sentinel:expr,$bits:expr) => {{
                 macro_rules! call {
-                    ($lib:ident) => {{
+                    ($lib:ident,$op:ident) => {{
                         let src = $lib::Window::whole($src, [3, w as u64, w as u64]).unwrap();
                         move |d| {
                             $lib::$op(
@@ -227,14 +227,15 @@ fn main() {
                     $dst,
                     $sentinel,
                     $bits,
-                    call!(baseline),
-                    call!(current),
+                    call!(baseline, $old),
+                    call!(current, $new),
                 );
             }};
         }
         extrema!(
             "maximum-u16",
             maximum_into,
+            maximum_windowed_into,
             &words,
             &mut wide,
             91,
@@ -244,6 +245,7 @@ fn main() {
         extrema!(
             "minimum-f32",
             minimum_into,
+            minimum_windowed_into,
             &real,
             &mut vectors[..n],
             f32::NAN,

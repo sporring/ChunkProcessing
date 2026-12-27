@@ -1,4 +1,4 @@
-use chunkprocessing::{convolve_into, Shape, View, ViewMut, Window};
+use chunkprocessing::{convolve_windowed_into, Shape, View, ViewMut, Window};
 const W: usize = 256;
 const A: usize = W * W;
 fn fill(z: usize, plane: &mut [f32]) {
@@ -32,7 +32,7 @@ fn main() {
             fill(z, p);
         }
         let mut dst = vec![0.; A * d];
-        convolve_into(
+        convolve_windowed_into(
             Window::whole(&src, dims).unwrap(),
             kernel,
             ViewMut::new(&mut dst, dims).unwrap(),
@@ -60,7 +60,7 @@ fn main() {
                     .at([k as u64, 0, 0])
                     .unwrap();
             }
-            convolve_into(
+            convolve_windowed_into(
                 Window::slabs(shape, 0, &views[..end - start]).unwrap(),
                 kernel,
                 ViewMut::new(&mut dst, slice)

@@ -1,11 +1,18 @@
 # Change log
 
-## Unreleased
+## 0.2.0 (unreleased)
 
 * [Migration from 0.1.0](docs/MIGRATION.md) covers Rust source changes,
   Python and .NET calls, workspace and numerical changes.
+* [Rust numerical calls](spec/operations/argument-order.md) now put sources
+  first and destinations last, including windowed median and labeling,
+  FFT plans and sampling. Dense calls infer dimensions from views.
+  Use `Pca::solve_into(scratch, (values, rows))` and
+  `reductions::merge_counts_into(counts, dst)`. The Python, .NET and
+  private C argument order is unchanged.
 * [Paired image operations](docs/API.md#whole-volumes-and-z-windows)
-  add Rust `volume::` calls, Python `window` and .NET `*WindowInto`.
+  use short Rust names for complete views and `*_windowed_into` or
+  `apply_windowed` for windows. Python adds `window` and .NET adds `*WindowInto`.
   The bindings expose the same direct stencils and volume computations,
   including resize, labeling, signed distance and structure tensors.
   Use `Native.WindowWorkspaceBytes` for large owner lists. Deploy the
@@ -14,6 +21,11 @@
   explicit. .NET `Plane` accepts a byte offset. Packed binary operations
   and six-connected replay are available in the development sources.
   `stretch_into<S,D>` combines range mapping with conversion.
+
+* Rust [unsigned distance and label bounds](spec/operations/dense-spatial.md)
+  take the shape from the source view. Use `objects::edt_into(src, line, dst)`
+  and `objects::boxes_into(labels, starts, stops, present)` or its ranked
+  variant. Python and the native entry points keep their argument order.
 
 * Rust [histogram queries](docs/API.md#histogram-queries) now distinguish
   `otsu_threshold()` and `moments_threshold()` from `moment(order, center)`.
@@ -66,8 +78,8 @@
 
 ## 0.1.0
 
-Initial source candidate for low-level scientific image processing in Rust,
-Python and .NET 10.
+First published release of the Rust library with Python wheels on PyPI
+and .NET 10 packages on NuGet.
 
 * Synchronous CPU kernels operate on borrowed data and write to
   caller-owned destinations. Supported operations include filters,

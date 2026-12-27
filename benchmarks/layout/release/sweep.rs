@@ -1,5 +1,5 @@
 //! Release A. Reuses the clipped slab model and analytical check from residency.rs.
-use chunkprocessing::{convolve_into, Shape, View, ViewMut, Window};
+use chunkprocessing::{convolve_windowed_into, Shape, View, ViewMut, Window};
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
@@ -160,7 +160,7 @@ fn main() {
                 .at([first as u64, 0, 0])
                 .unwrap();
             let t = Instant::now();
-            convolve_into(input, kernel, dest).unwrap();
+            convolve_windowed_into(input, kernel, dest).unwrap();
             stats.call += t.elapsed();
             stats.calls += 1;
             stats.peak = stats

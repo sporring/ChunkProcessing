@@ -1,7 +1,7 @@
-# From 0.1.0 to the development tree
+# From v0.1.0 to v0.2.0 (in development)
 
 This guide compares the Git tag `v0.1.0` with the working sources intended
-for 0.1.1. The source version fields still read `0.1.0`. Use a matching
+for v0.2.0. The source version fields still read `0.1.0`. Use a matching
 local build of the [Python wheel and NuGet package](PACKAGING.md) or
 [build from source](API.md#build-from-source). A package installed from
 the public 0.1.0 release lacks these additions. Keep the numerical library
@@ -12,12 +12,12 @@ select an incompatible binary.
 
 | Input | Rust | Python | .NET |
 |---|---|---|---|
-| One complete image | `volume::` functions taking `View` and `ViewMut` | `cp.*_into(src, …)` | `Native.*Into(shape, src, …)` or a flat span for threshold |
-| Consecutive Z owners, possibly with a halo | `Window::slabs` and the existing window functions | `w = cp.window(shape, slabs, first_z=…)` then `w.*_into(z, …)` | `Native.*WindowInto(shape, slabs, z, …)` |
+| One complete image | Short names taking `View` and `ViewMut` | `cp.*_into(src, …)` | `Native.*Into(shape, src, …)` or a flat span for threshold |
+| Consecutive Z owners, possibly with a halo | `Window::slabs` with `*_windowed_into` or `apply_windowed` | `w = cp.window(shape, slabs, first_z=…)` then `w.*_into(z, …)` | `Native.*WindowInto(shape, slabs, z, …)` |
 | One scheduled output plane | `PlaneWindow` where supported | Use a depth-one output on a window | Existing `*PlaneInto` methods |
 | Independently tiled X, Y and Z | `Window::grid` for kernels supporting tiled rows | No general grid adapter | No general grid adapter |
 
-Full-volume Rust calls infer the complete shape from the views. Keep
+Paired full-volume Rust calls infer the complete shape from the views. Keep
 the window call for a global offset. Reuse plans for repeated applications.
 Windowed labeling and object edits require **all** input owners and an entire
 destination. For genuinely streamed labels use the Rust or .NET scan,
@@ -31,13 +31,43 @@ ownership and release stay with the caller.
 
 ## Rust source changes
 
+For a complete image pass a `View` directly. Import the function from
+the crate root or its operation module, such as `filters::median_into`,
+`geometry::resize_into` or `objects::label_into`. For an existing
+`Window`, insert `_windowed` before `_into` and place scratch before the
+destination.
+For example, use `maximum_windowed_into`, `threshold_windowed_into` and
+`objects::DistanceWorkspace::signed_windowed_into`. This preserves
+global origins, partial outputs and halo checks. See the [complete list of changed Rust signatures](../spec/operations/argument-order.md).
+
+- Pass `(window, radius, scratch, dst)` to `filters::median_windowed_into`.
+  Plane median takes `(planes, z, radius, scratch, dst)` with a contiguous
+  `ViewMut<T, 2>` for one complete YX plane.
+- Pass `(window, connectivity, parents, dst)` to `objects::label_windowed_into`.
+  For six-connected byte masks use `connected_components_windowed_into(window, parents, dst)`.
+  Both destinations are contiguous `ViewMut` values covering the full domain.
+- Dense Gaussian and Sobel variants, planar geometry, spectrum shift and
+  sampling take views. Keep explicit source shape and strides for interleaved
+  sampling. Pass workspace before output on splines and FFT plans.
+- Use `pca.solve_into(scratch, (values, rows))` and
+  `reductions::merge_counts_into(counts, dst)`. The output pair and
+  changed merge name prevent accidentally reusing the old buffer order.
+- Python, .NET and private C argument order stays the same.
+
+For flat thresholding use `threshold_into` with a pair of views of shape
+`[n]` for any positive sample count. Rust views require positive extents.
+The Python and .NET span adapters still accept empty buffers. Their public
+names and the private C entry points are unchanged by this Rust rename.
+
 | Earlier code | Current code |
 |---|---|
 | `ImageView`, `ImageViewMut` | `View`, `ViewMut`. Keep ZYX extents and element strides. |
+| `objects::edt_into(shape, src, dst, line)` | `objects::edt_into(src, line, dst)` with matching contiguous `View` and `ViewMut`. Keep one Float64 triple per position on the longest axis. |
+| `objects::boxes_into(shape, labels, starts, stops, present)` | `objects::boxes_into(labels, starts, stops, present)` with a contiguous label `View`. Make the same change for `boxes_rank_into`. |
 | Separate plane dimensions and implicitly positioned slices | `PlaneWindow::new(dims, first_z, &planes)?`. Pass the global output Z separately. Use `from_owners` for custom owners. |
 | Typed convolution helpers | `convolve_into`, `convolve_axis_into`, `convolve_plane_into` and `convolve_axis_plane_into` infer sample and weight types. Keep `correlate_wide_into` for Float64 accumulation. |
-| `Gaussian::apply_into` or typed helpers | `g.apply(window, work, dst)` or `g.apply_volume(view, work, dst)`. A one-off `gaussian_into` allocates its own taps and workspace. |
-| `TensorPlan`, six unnamed inputs or outputs | `StructureTensor` with `apply` or `apply_volume`. Use `SymmetricMatrix3` with named XX, XY, XZ, YY, YZ, ZZ fields for tensors, Hessians, responses and eigensystems. |
+| `Gaussian::apply_into` or typed helpers | `g.apply(view, work, dst)` or `g.apply_windowed(window, work, dst)`. A one-off `gaussian_into` allocates its own taps and workspace. |
+| `TensorPlan`, six unnamed inputs or outputs | `StructureTensor` with `apply` or `apply_windowed`. Use `SymmetricMatrix3` with named XX, XY, XZ, YY, YZ, ZZ fields for tensors, Hessians, responses and eigensystems. |
 | Footprint and rectangle `apply_into`, `rank_into`, `workspace` | [Prepared filters](API.md#reuse-rust-filters) take views, an operation and caller scratch before the destination. Use `apply`, `rank`, `workspace_len` and named filter methods. Analysis and spline sizing also use `workspace_len`. |
 | `binary_lines`, `binary_plan`, `binary_branches` | [Ball](API.md#ball-morphology-in-rust) uses `Ball::new(radius)?`. Select `.approximate()` for directional passes. Use `.xy()` for two spatial dimensions. Query `passes`, `decompose` or `branches` on the chosen ball. |
 | `Plan::columns`, `z_slabs_in_place` | [FFT](API.md#fourier-transforms) uses `fft::Plan::complex_1d(length)` and `complex_1d_in_place`. Batch size counts independent transforms. One-call real and complex transforms accept dense views. |
@@ -49,6 +79,8 @@ See the [typed function mapping](TYPE_AUDIT.md) for casts, histogram
 accumulation, equalization, sampling, statistics and removed aliases.
 
 ## Binding changes
+
+See the [consumer verification prompts](CONSUMER_PROMPTS.md) for qim3d and StackProcessing.
 
 - **Python** uses `threshold_into`, `maximum_into`, `minimum_into` and
   `correlate_into` in place of the four old type-suffixed convenience

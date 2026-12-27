@@ -1,12 +1,10 @@
 //! Dense volumes use the same validated views as the plane and slab calls.
 use super::*;
 use chunkprocessing::{
-    geometry::Interpolation,
-    volume::{
-        convolve_into, correlate_wide_into, maximum_into, median_output_into, minimum_into,
-        resize_into,
-    },
-    Boundary, Gaussian, GaussianMode, View,
+    convolve_into, correlate_wide_into,
+    filters::median_output_into,
+    geometry::{resize_into, Interpolation},
+    maximum_into, minimum_into, Boundary, Gaussian, GaussianMode, View,
 };
 
 type Span<T> = (*mut T, u64);
@@ -102,7 +100,13 @@ macro_rules! threshold {
                 // SAFETY: caller keeps storage alive. read checks disjointness first.
                 let input = unsafe { read(src, n, &output)? };
                 let mask = unsafe { slice::from_raw_parts_mut(dst, n) };
-                threshold_into(input, level, comparison, mask).map_err(|_| INVALID)
+                chunkprocessing::threshold_into(
+                    View::new(input, [len]).map_err(|_| INVALID)?,
+                    level,
+                    comparison,
+                    ViewMut::new(mask, [len]).map_err(|_| INVALID)?,
+                )
+                .map_err(|_| INVALID)
             })
         }
     };
@@ -150,7 +154,7 @@ macro_rules! mixed_extrema {
             dst: *mut $u,
             m: u64,
         ) -> i32 {
-            use chunkprocessing::volume::extrema_output_into;
+            use chunkprocessing::extrema_output_into;
             status(|| unsafe {
                 if minimum > 1 {
                     return Err(INVALID);
@@ -356,7 +360,7 @@ macro_rules! gaussian {
                         (work, s),
                         |input, out, scratch| {
                             Gaussian::new(sigma, radius, GaussianMode::ZyxReflect)?
-                                .apply_volume(input, scratch, out)
+                                .apply(input, scratch, out)
                         },
                     )
                 }

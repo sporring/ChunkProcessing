@@ -1,6 +1,6 @@
 //! Float64 intermediates for integer destinations. The caller owns all variable storage.
 use super::{elements, extended, Derivative, Mode};
-use crate::{region::Result, ImageError, Scalar};
+use crate::{region::Result, ImageError, Scalar, View, ViewMut};
 
 struct Layout {
     axes: [(usize, Mode); 3],
@@ -112,16 +112,15 @@ impl Pass<'_> {
 /// Apply sampled derivatives to matching integer storage. Supply the byte
 /// query divided by eight in Float64 elements. Round only on the final store.
 pub fn gaussian_integer_derivative_into<T: Scalar>(
-    shape: [usize; 3],
-    src: &[T],
-    dst: &mut [T],
-    work: &mut [f64],
+    src: View<T, 3>,
     p: &Derivative,
+    work: &mut [f64],
+    dst: ViewMut<T, 3>,
 ) -> Result<()> {
-    let n = elements(shape)?;
-    if src.len() != n || dst.len() != n {
-        return Err(ImageError::Buffer);
-    }
+    let shape = src.shape().extents().map(|v| v as usize);
+    let dst = dst.packed_for(src.shape())?;
+    let src = src.into_packed()?;
+
     let l = layout(shape, p)?;
     let mut remaining = work.get_mut(..l.len).ok_or(ImageError::Workspace)?;
     if l.active == 0 {

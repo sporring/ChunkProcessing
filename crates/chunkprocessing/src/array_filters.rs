@@ -1,4 +1,6 @@
 //! Dense whole-array numerical variants for the Python adapter.
+//! Gaussian and Sobel calls take matching contiguous zero-origin ZYX views.
+//! Use depth one for YX and pass spatial rank two to the Sobel functions.
 use crate::{filters::MedianSample, region::Result, ImageError, Scalar, Shape, View, ViewMut};
 
 mod integer_derivative;

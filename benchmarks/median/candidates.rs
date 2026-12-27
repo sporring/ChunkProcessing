@@ -66,7 +66,14 @@ impl<'a, T: Trial> Plane<'a, T> {
                 self.src,
             )
             .unwrap();
-            median_plane_into(src, self.z, self.r, dst, scratch).unwrap();
+            median_plane_into(
+                src,
+                self.z,
+                self.r,
+                scratch,
+                ViewMut::new(dst, [dims[1], dims[2]]).unwrap(),
+            )
+            .unwrap();
         } else {
             let plane = [1, dims[1], dims[2]];
             let first = self.z.saturating_sub(self.r);
@@ -79,7 +86,7 @@ impl<'a, T: Trial> Plane<'a, T> {
             });
             let window = Window::slabs(shape, 0, &views[..self.src.len()]).unwrap();
             let out = ViewMut::new(dst, plane).unwrap().at([z, 0, 0]).unwrap();
-            median_with_boundary_into(window, self.r, self.b, out, scratch).unwrap();
+            median_with_boundary_windowed_into(window, self.r, self.b, scratch, out).unwrap();
         }
     }
 }

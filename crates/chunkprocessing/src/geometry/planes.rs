@@ -1,7 +1,8 @@
 //! Explicit-spacing sampling for StackProcessing. Unlike endpoint resize,
 //! coordinates outside the selected source plane have a zero background.
+//! Each plane is a contiguous zero-origin YX view.
 use super::{Interpolation, Result, Shape};
-use crate::{ImageError, Scalar};
+use crate::{ImageError, Scalar, View, ViewMut};
 
 /// Rotation and translation of a single XY plane.
 #[derive(Clone, Copy, Debug)]
@@ -18,25 +19,21 @@ pub struct Euler2D {
 
 /// Resample an XY plane at the requested spacing with nearest or linear interpolation.
 pub fn resample_2d_into<T: Scalar>(
-    input: Shape<2>,
-    output: Shape<2>,
+    src: View<T, 2>,
     spacing: [f64; 2],
     mode: Interpolation,
-    src: &[T],
-    dst: &mut [T],
+    dst: ViewMut<T, 2>,
 ) -> Result<()> {
-    resize_pair_into(input, output, spacing, 0., mode, [src, src], dst)
+    resize_pair_into([src, src], spacing, 0., mode, dst)
 }
 
 /// Resample two independent XY planes and interpolate between them at the requested Z fraction.
 pub fn resize_pair_into<T: Scalar>(
-    input: Shape<2>,
-    output: Shape<2>,
+    [lower, upper]: [View<T, 2>; 2],
     [sx, sy]: [f64; 2],
     fraction: f64,
     mode: Interpolation,
-    [lower, upper]: [&[T]; 2],
-    dst: &mut [T],
+    dst: ViewMut<T, 2>,
 ) -> Result<()> {
     if !(0.0..=1.0).contains(&fraction)
         || !(sx > 0. && sy > 0.)
@@ -45,10 +42,13 @@ pub fn resize_pair_into<T: Scalar>(
     {
         return Err(ImageError::Kernel);
     }
-    let pixels = input.elements()?;
-    if lower.len() != pixels || upper.len() != pixels {
-        return Err(ImageError::Buffer);
+    let input = lower.shape();
+    if upper.shape() != input {
+        return Err(ImageError::Layout);
     }
+    let output = dst.shape();
+    let (lower, upper) = (lower.into_packed()?, upper.into_packed()?);
+    let dst = dst.into_packed()?;
     let coords = |x: f64, y: f64| [x * sx, y * sy];
     if mode == Interpolation::Nearest || fraction == 0. || std::ptr::eq(lower, upper) {
         let src = if fraction >= 0.5 { upper } else { lower };
@@ -76,11 +76,10 @@ pub fn resize_pair_into<T: Scalar>(
 
 /// Apply a planar Euler transform about a specified center.
 pub fn euler_2d_into<T: Scalar>(
-    shape: Shape<2>,
+    src: View<T, 2>,
     transform: Euler2D,
     mode: Interpolation,
-    src: &[T],
-    dst: &mut [T],
+    dst: ViewMut<T, 2>,
 ) -> Result<()> {
     let Euler2D {
         center: [cx, cy],
@@ -88,9 +87,9 @@ pub fn euler_2d_into<T: Scalar>(
         translation: [dx, dy],
         inverse,
     } = transform;
-    if src.len() != shape.elements()? {
-        return Err(ImageError::Buffer);
-    }
+    let shape = src.shape();
+    let src = src.into_packed()?;
+    let dst = dst.packed_for(shape)?;
     if ![cx, cy, radians, dx, dy].into_iter().all(f64::is_finite) {
         return Err(ImageError::Kernel);
     }

@@ -65,7 +65,8 @@ pub unsafe extern "C" fn cp_v1_merge_counts(
         let output = range(counts, len)?;
         // SAFETY: read rejects overlap before mutable access.
         let a = unsafe { read(partial, size(n)?, &output)? };
-        ops::merge_counts(unsafe { slice::from_raw_parts_mut(counts, len) }, a).map_err(|_| INVALID)
+        ops::merge_counts_into(a, unsafe { slice::from_raw_parts_mut(counts, len) })
+            .map_err(|_| INVALID)
     })
 }
 

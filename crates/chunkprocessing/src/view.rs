@@ -99,6 +99,13 @@ macro_rules! constructors {
 }
 impl<'a, T, const D: usize> View<'a, T, D> {
     constructors!(&'a [T]);
+    /// Return only the active extent of a complete contiguous image.
+    pub(crate) fn into_packed(self) -> Result<&'a [T]> {
+        if self.region().origin() != [0; D] {
+            return Err(ImageError::Bounds);
+        }
+        self.packed(self.region()).ok_or(ImageError::Layout)
+    }
     pub(crate) fn packed(&self, region: Region<D>) -> Option<&'a [T]> {
         Some(&self.data[self.layout.packed_range(region)?])
     }
@@ -108,6 +115,23 @@ impl<'a, T, const D: usize> View<'a, T, D> {
 }
 impl<'a, T, const D: usize> ViewMut<'a, T, D> {
     constructors!(&'a mut [T]);
+    /// Consume the exclusive borrow so the returned span cannot include pool tails.
+    pub(crate) fn into_packed(self) -> Result<&'a mut [T]> {
+        if self.region().origin() != [0; D] {
+            return Err(ImageError::Bounds);
+        }
+        let range = self
+            .layout
+            .packed_range(self.region())
+            .ok_or(ImageError::Layout)?;
+        Ok(&mut self.data[range])
+    }
+    pub(crate) fn packed_for(self, shape: crate::Shape<D>) -> Result<&'a mut [T]> {
+        if self.shape() != shape {
+            return Err(ImageError::Layout);
+        }
+        self.into_packed()
+    }
     pub(crate) fn packed_mut(&mut self, region: Region<D>) -> Option<&mut [T]> {
         Some(&mut self.data[self.layout.packed_range(region)?])
     }

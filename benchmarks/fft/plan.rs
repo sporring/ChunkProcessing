@@ -51,11 +51,11 @@ fn run([d, h, w]: [usize; 3]) {
             match id {
                 0 => old.forward_real_into(&src, &mut reference).unwrap(),
                 1 => xyz
-                    .forward_real_into(&src, &mut dense, &mut row, &mut work)
+                    .forward_real_into(&src, &mut row, &mut work, &mut dense)
                     .unwrap(),
                 _ => {
                     for (s, f) in src.chunks_exact(w * h).zip(&mut slabs) {
-                        xy.forward_real_into(s, f, &mut row, &mut work).unwrap();
+                        xy.forward_real_into(s, &mut row, &mut work, f).unwrap();
                     }
                     z.complex_1d_in_place(&mut slabs, cols, false, &mut work)
                         .unwrap();
@@ -71,13 +71,13 @@ fn run([d, h, w]: [usize; 3]) {
             match id {
                 0 => old.inverse_real_into(&mut reference, &mut dst).unwrap(),
                 1 => xyz
-                    .inverse_real_consume(&mut dense, &mut dst, &mut work)
+                    .inverse_real_consume(&mut dense, &mut work, &mut dst)
                     .unwrap(),
                 _ => {
                     z.complex_1d_in_place(&mut slabs, cols, true, &mut work)
                         .unwrap();
                     for (f, s) in slabs.iter_mut().zip(dst.chunks_exact_mut(w * h)) {
-                        xy.inverse_real_consume(f, s, &mut work).unwrap();
+                        xy.inverse_real_consume(f, &mut work, s).unwrap();
                     }
                 }
             }

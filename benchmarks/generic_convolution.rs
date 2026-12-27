@@ -1,8 +1,8 @@
 //! Compile against a916f28 and this checkout using GENERIC_CONVOLUTION.md.
 use chunkprocessing::PlaneWindow;
 use chunkprocessing::{
-    convolve_axis_plane_into, convolve_into, convolve_plane_into, Axis, Shape, View, ViewMut,
-    Window,
+    convolve_axis_plane_into, convolve_plane_into, convolve_windowed_into, Axis, Shape, View,
+    ViewMut, Window,
 };
 use std::time::Instant;
 
@@ -129,7 +129,7 @@ fn main() {
                             .unwrap()
                         }),
                         ("window", &|dst| {
-                            convolve_into(
+                            convolve_windowed_into(
                                 window,
                                 kernel,
                                 ViewMut::new(dst, one).unwrap().at(origin).unwrap(),

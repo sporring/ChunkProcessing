@@ -1,6 +1,6 @@
 //! Fixed-address diagnostic for other consumers of Window.
 use chunkprocessing::{
-    geometry::{affine_into, crop_into, resize_into, Interpolation},
+    geometry::{affine_windowed_into, crop_windowed_into, resize_windowed_into, Interpolation},
     Gaussian, GaussianMode, Shape, View, ViewMut, Window,
 };
 use std::time::Instant;
@@ -128,7 +128,7 @@ fn run(input: [u64; 3]) {
     let crop = [30, input[1] - 8, input[2] - 8];
     let expected = reference(crop, |[z, y, x]| get([z + 1, y + 4, x + 4]));
     measure(input, "crop", &src, crop, &expected, |s, d| {
-        crop_into(s, [1, 4, 4], d).unwrap()
+        crop_windowed_into(s, [1, 4, 4], d).unwrap()
     });
 
     // exp(-1 / (2 sigma^2)) = 1/2, giving [1, 2, 1]/4 after normalization.
@@ -169,7 +169,7 @@ fn run(input: [u64; 3]) {
             });
         }
         measure(input, name, &src, input, &expected, |s, d| {
-            plan.apply(s, &mut work, d).unwrap()
+            plan.apply_windowed(s, &mut work, d).unwrap()
         });
     }
 
@@ -201,7 +201,7 @@ fn run(input: [u64; 3]) {
             sum as f32 / den.iter().product::<usize>() as f32
         });
         measure(input, name, &src, resized, &expected, |s, d| {
-            resize_into(s, shape, mode, d).unwrap()
+            resize_windowed_into(s, shape, mode, d).unwrap()
         });
     }
 
@@ -223,7 +223,7 @@ fn run(input: [u64; 3]) {
             (1. - f) * at_depth(k) + f * at_depth(k + 1)
         });
         measure(input, "shear", &src, resized, &expected, |s, d| {
-            affine_into(s, shear, 0., d).unwrap()
+            affine_windowed_into(s, shear, 0., d).unwrap()
         });
     }
 }

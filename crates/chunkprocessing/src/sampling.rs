@@ -1,6 +1,8 @@
 //! Whole-array sampling in array-axis order. Keep the ndimage coordinate
 //! conventions separate from endpoint-clamped, ties-even resize.
-use crate::{geometry::Interpolation, region::Result, ImageError, Scalar, Shape};
+//! Dense calls take contiguous zero-origin views. Strided calls retain
+//! explicit input extents and pitches for interleaved source channels.
+use crate::{geometry::Interpolation, region::Result, ImageError, Scalar, Shape, View, ViewMut};
 
 mod integer64;
 mod spline;
@@ -217,13 +219,15 @@ mod kernel {
 
 /// Evaluate the mapping directly into the destination without allocating a coordinate grid.
 pub fn resample_into<T: SamplingPixel>(
-    shape: Shape<3>,
-    src: &[T],
-    output: Shape<3>,
+    src: View<T, 3>,
     mapping: Mapping<'_>,
     options: Options,
-    dst: &mut [T],
+    dst: ViewMut<T, 3>,
 ) -> Result<()> {
+    let shape = src.shape();
+    let src = src.into_packed()?;
+    let output = dst.shape();
+    let dst = dst.into_packed()?;
     T::resample::<true>(
         shape,
         src,
@@ -237,14 +241,15 @@ pub fn resample_into<T: SamplingPixel>(
 
 /// Sample borrowed positive-stride source storage. Strides count ZYX elements.
 pub fn resample_strided_into<T: SamplingPixel>(
-    shape: Shape<3>,
     src: &[T],
+    shape: Shape<3>,
     strides: [usize; 3],
-    output: Shape<3>,
     mapping: Mapping<'_>,
     options: Options,
-    dst: &mut [T],
+    dst: ViewMut<T, 3>,
 ) -> Result<()> {
+    let output = dst.shape();
+    let dst = dst.into_packed()?;
     T::resample::<false>(shape, src, strides, output, mapping, options, dst)
 }
 

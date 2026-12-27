@@ -116,7 +116,14 @@ unsafe fn apply<T: MedianSample>(
     let buf = unsafe { slice::from_raw_parts_mut(scratch, work) };
     let dims = [size(shape[0])?, size(height)?, size(width)?];
     let src = PlaneWindow::from_owners(dims, size(first)?, table).map_err(|_| INVALID)?;
-    median_plane_into(src, size(z)?, radius as usize, out, buf).map_err(|_| INVALID)
+    median_plane_into(
+        src,
+        size(z)?,
+        radius as usize,
+        buf,
+        ViewMut::new(out, [height, width]).map_err(|_| INVALID)?,
+    )
+    .map_err(|_| INVALID)
 }
 
 macro_rules! median_export {

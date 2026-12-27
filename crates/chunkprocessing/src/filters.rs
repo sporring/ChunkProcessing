@@ -1,9 +1,13 @@
 //! Zero-exterior StackProcessing filters. Axis indices use ZYX order.
 pub use crate::gaussian::box_filter;
-use crate::{convolve_into, region::Result, ImageError, View, ViewMut, Window};
+pub use crate::volume::{
+    derivative_into, gradient_into, hessian_into, laplacian_into, median_into, median_output_into,
+    median_with_boundary_into, sobel_into,
+};
+use crate::{convolve_windowed_into, region::Result, ImageError, View, ViewMut, Window};
 
 /// Apply a zero-exterior finite difference of order 1 through 6 on one ZYX axis.
-pub fn derivative_into(
+pub fn derivative_windowed_into(
     src: Window<f32, 3>,
     axis: usize,
     order: usize,
@@ -20,12 +24,12 @@ pub fn derivative_into(
     };
     let mut shape = [1; 3];
     *shape.get_mut(axis).ok_or(ImageError::Axis)? = taps.len() as u64;
-    convolve_into(src, View::new(taps, shape)?, dst)
+    convolve_windowed_into(src, View::new(taps, shape)?, dst)
 }
 
 /// Smooth Z then Y/X for the first two differences, X then Y for the last.
 /// Reuse the same 3 by 3 neighborhood of row segments for all three.
-pub fn sobel_into(src: Window<f32, 3>, mut dst: ViewMut<f32, 3>) -> Result<()> {
+pub fn sobel_windowed_into(src: Window<f32, 3>, mut dst: ViewMut<f32, 3>) -> Result<()> {
     src.require(dst.region(), [1; 3])?;
     let [depth, height, width] = src.shape().extents();
     for [z, y, x] in dst.region().rows() {
@@ -153,14 +157,14 @@ fn sobel_samples([[a, b, c], [d, e, f], [g, h, i]]: [[[f32; 3]; 3]; 3]) -> f32 {
 
 mod median;
 pub use median::{
-    median_into, median_output_into, median_plane_into, median_preferred_scratch_len,
-    median_scratch_len, median_scratch_len_for, median_with_boundary_into, MedianOutput,
-    MedianSample,
+    median_output_windowed_into, median_plane_into, median_preferred_scratch_len,
+    median_scratch_len, median_scratch_len_for, median_windowed_into,
+    median_with_boundary_windowed_into, MedianOutput, MedianSample,
 };
 
 mod derivatives;
 pub use derivatives::{
-    gradient_into, gradient_plane_into, gradient_plane_with_boundary_into, hessian_into,
-    hessian_plane_into, hessian_plane_with_boundary_into, laplacian_into, laplacian_plane_into,
-    laplacian_plane_with_boundary_into,
+    gradient_plane_into, gradient_plane_with_boundary_into, gradient_windowed_into,
+    hessian_plane_into, hessian_plane_with_boundary_into, hessian_windowed_into,
+    laplacian_plane_into, laplacian_plane_with_boundary_into, laplacian_windowed_into,
 };

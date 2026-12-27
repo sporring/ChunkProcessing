@@ -1,7 +1,7 @@
 use chunkprocessing::{
     filters,
     geometry::{self, Interpolation::*},
-    objects, volume as v, *,
+    objects, *,
 };
 #[path = "../../../tests/support/allocations.rs"]
 mod allocations;
@@ -17,7 +17,7 @@ fn resize_endpoints_and_pitched_storage() {
         (Nearest, [0, 10, 10, 66, 20, 30, 30, 66, 20, 30, 30, 66]),
     ] {
         let before = allocations::count();
-        v::resize_into(
+        geometry::resize_into(
             src,
             mode,
             ViewMut::strided(&mut b, dims, [12, 4, 1]).unwrap(),
@@ -28,7 +28,7 @@ fn resize_endpoints_and_pitched_storage() {
         assert_eq!(b[12..], expected);
         let mut full = [66; 24];
         let parts = [src];
-        geometry::resize_into(
+        geometry::resize_windowed_into(
             Window::slabs(src.shape(), 0, &parts).unwrap(),
             Shape::new(dims).unwrap(),
             mode,
@@ -40,11 +40,11 @@ fn resize_endpoints_and_pitched_storage() {
     let old = b;
     let shifted = src.at([2, 0, 0]).unwrap();
     assert_eq!(
-        v::resize_into(shifted, Linear, ViewMut::new(&mut b, dims).unwrap()),
+        geometry::resize_into(shifted, Linear, ViewMut::new(&mut b, dims).unwrap()),
         Err(ImageError::Bounds)
     );
     assert_eq!(
-        v::resize_into(
+        geometry::resize_into(
             src,
             Linear,
             ViewMut::new(&mut b, dims).unwrap().at([0, 1, 0]).unwrap()
@@ -80,12 +80,12 @@ fn late_bridge_scratch_and_guards() {
         ),
     ] {
         assert_eq!(
-            v::connected_components_into(src, &mut parents, bad),
+            objects::connected_components_into(src, &mut parents, bad),
             Err(expected)
         );
     }
     assert_eq!(
-        v::connected_components_into(
+        objects::connected_components_into(
             src,
             &mut parents[..5],
             ViewMut::new(&mut labels, dims).unwrap()
@@ -94,7 +94,7 @@ fn late_bridge_scratch_and_guards() {
     );
     assert_eq!(parents, [91; 7]);
     assert_eq!(labels, [82; 12]);
-    let n = v::connected_components_into(
+    let n = objects::connected_components_into(
         src,
         &mut parents,
         ViewMut::new(&mut labels[1..], dims).unwrap(),
@@ -104,7 +104,7 @@ fn late_bridge_scratch_and_guards() {
     assert_eq!(labels, [82, 1, 0, 1, 0, 0, 1, 1, 1, 0, 2, 82]);
     assert_eq!(parents[6], 91);
     let mut edited = [99; 11];
-    v::edit_into(
+    objects::edit_into(
         src,
         objects::Edit::RemoveSmall(1),
         &mut labels[1..11],
@@ -122,7 +122,7 @@ fn late_bridge_scratch_and_guards() {
         let mut wide = [0u64; 24];
         let dims = [2, 3, 4];
         assert_eq!(
-            v::label_into(
+            objects::label_into(
                 View::new(&data, dims).unwrap(),
                 k,
                 &mut [0u64; 13],
@@ -150,7 +150,7 @@ fn ranks_convolution_and_transforms() {
     let mut bits = [77; 45];
     let mut work = [0.; 27];
     let before = allocations::count();
-    v::threshold_into(
+    threshold_into(
         src,
         112.,
         Comparison::Greater,
@@ -158,36 +158,37 @@ fn ranks_convolution_and_transforms() {
     )
     .unwrap();
     assert_eq!(&bits[21..24], &[0, 0, 1]);
-    v::minimum_into(src, [true; 3], dest(&mut out)).unwrap();
+    minimum_into(src, [true; 3], dest(&mut out)).unwrap();
     assert_eq!(out[22], 1.);
-    v::maximum_into(src, [true; 3], dest(&mut out)).unwrap();
+    maximum_into(src, [true; 3], dest(&mut out)).unwrap();
     assert_eq!(out[22], 223.);
-    v::extrema_output_into::<3, true, _, _>(src, [false, true, false], dest(&mut out)).unwrap();
+    extrema_output_into::<3, true, _, _>(src, [false, true, false], dest(&mut out)).unwrap();
     assert_eq!(out[22], 102.);
-    v::median_into(src, 1, &mut work, dest(&mut out)).unwrap();
+    filters::median_into(src, 1, &mut work, dest(&mut out)).unwrap();
     assert_eq!(out[22], 112.);
     assert_eq!(out[0], 0.);
-    v::median_with_boundary_into(src, 1, Boundary::Reflect, &mut work, dest(&mut out)).unwrap();
+    filters::median_with_boundary_into(src, 1, Boundary::Reflect, &mut work, dest(&mut out))
+        .unwrap();
     assert_eq!(out[0], 10.);
-    v::median_output_into(src, 1, Boundary::Zero, &mut work, dest(&mut out)).unwrap();
+    filters::median_output_into(src, 1, Boundary::Zero, &mut work, dest(&mut out)).unwrap();
     assert_eq!(out[22], 112.);
     let k = View::new(&[1., 2., 3.], [3, 1, 1]).unwrap();
-    v::convolve_into(src, k, dest(&mut out)).unwrap();
+    convolve_into(src, k, dest(&mut out)).unwrap();
     assert_eq!(out[22], 872.);
     let expected = out;
-    v::correlate_wide_into(src, k, dest(&mut out)).unwrap();
+    correlate_wide_into(src, k, dest(&mut out)).unwrap();
     assert_eq!(out, expected);
-    v::convolve_axis_into(src, Axis::Z, &[1., 2., 3.], dest(&mut out)).unwrap();
+    convolve_axis_into(src, Axis::Z, &[1., 2., 3.], dest(&mut out)).unwrap();
     assert_eq!(out, expected);
-    v::derivative_into(src, 0, 1, dest(&mut out)).unwrap();
+    filters::derivative_into(src, 0, 1, dest(&mut out)).unwrap();
     assert_eq!(out[22], -100.);
-    v::sobel_into(src, dest(&mut out)).unwrap();
+    filters::sobel_into(src, dest(&mut out)).unwrap();
     let mut sobel = [0.; 45];
-    filters::sobel_into(Window::whole(&a, dims).unwrap(), dest(&mut sobel)).unwrap();
+    filters::sobel_windowed_into(Window::whole(&a, dims).unwrap(), dest(&mut sobel)).unwrap();
     assert_eq!(out[..45], sobel);
-    v::crop_into(src, [1, 1, 2], ViewMut::new(&mut out, [1, 1, 2]).unwrap()).unwrap();
+    geometry::crop_into(src, [1, 1, 2], ViewMut::new(&mut out, [1, 1, 2]).unwrap()).unwrap();
     assert_eq!(out[..2], [112., 113.]);
-    v::affine_into(
+    geometry::affine_into(
         src,
         [[1., 0., 0., 1.], [0., 1., 0., 0.], [0., 0., 1., 0.]],
         -1.,
@@ -220,21 +221,21 @@ fn stencils_and_prepared_plans() {
     let mut bad = fields(&mut g);
     bad[2] = ViewMut::new(&mut lap, [1, 3, 3]).unwrap();
     assert_eq!(
-        v::gradient_into(src, PlaneBoundary::Zero, bad),
+        filters::gradient_into(src, PlaneBoundary::Zero, bad),
         Err(ImageError::Layout)
     );
     assert_eq!(g, [[99.; 28]; 3]);
     let planes = [&a[..9], &a[9..18], &a[18..]];
     let win = PlaneWindow::new([3; 3], 0, &planes).unwrap();
     for b in [PlaneBoundary::Zero, PlaneBoundary::Replicate] {
-        v::gradient_into(src, b, fields(&mut g)).unwrap();
-        v::hessian_into(
+        filters::gradient_into(src, b, fields(&mut g)).unwrap();
+        filters::hessian_into(
             src,
             b,
             SymmetricMatrix3::from_upper_triangle(fields(&mut h)),
         )
         .unwrap();
-        v::laplacian_into(src, b, ViewMut::new(&mut lap, [3; 3]).unwrap()).unwrap();
+        filters::laplacian_into(src, b, ViewMut::new(&mut lap, [3; 3]).unwrap()).unwrap();
         assert_eq!(g.map(|x| x[13]), [-5., -8., -11.]);
         assert_eq!(h.map(|x| x[13]), [2., 1., 2., 4., 3., 6.]);
         assert_eq!(lap[13], 12.);
@@ -254,7 +255,7 @@ fn stencils_and_prepared_plans() {
     }
     assert_eq!(lap[27], 99.);
     assert_eq!(
-        tensor.apply_volume(
+        tensor.apply(
             src,
             &mut [],
             SymmetricMatrix3::from_upper_triangle(fields(&mut h))
@@ -262,7 +263,7 @@ fn stencils_and_prepared_plans() {
         Err(ImageError::Workspace)
     );
     tensor
-        .apply_volume(
+        .apply(
             src,
             &mut tmp,
             SymmetricMatrix3::from_upper_triangle(fields(&mut h)),
@@ -270,11 +271,11 @@ fn stencils_and_prepared_plans() {
         .unwrap();
     assert_eq!(h.map(|x| x[13]), [25., 40., 55., 64., 88., 121.]);
     gaussian
-        .apply_volume(src, &mut work, ViewMut::new(&mut lap, [3; 3]).unwrap())
+        .apply(src, &mut work, ViewMut::new(&mut lap, [3; 3]).unwrap())
         .unwrap();
     assert_eq!(allocations::count(), before);
     let mut other = [[99.; 28]; 6];
-    v::structure_tensor_into(
+    structure_tensor_into(
         src,
         None,
         None,
@@ -282,7 +283,7 @@ fn stencils_and_prepared_plans() {
     )
     .unwrap();
     assert_eq!(other, h);
-    v::gaussian_into(
+    gaussian_into(
         src,
         [1.; 3],
         Some([1; 3]),
@@ -306,7 +307,7 @@ fn signed_distance_uses_loaned_storage() {
     let mut b = a;
     let before = allocations::count();
     assert_eq!(
-        v::signed_distance_into(
+        objects::signed_distance_into(
             src,
             2,
             &mut field[..n - 1],
@@ -316,7 +317,7 @@ fn signed_distance_uses_loaned_storage() {
         Err(ImageError::Workspace)
     );
     assert_eq!(a, b);
-    v::signed_distance_into(
+    objects::signed_distance_into(
         src,
         2,
         &mut field,
@@ -324,9 +325,43 @@ fn signed_distance_uses_loaned_storage() {
         ViewMut::new(&mut a, [3; 3]).unwrap(),
     )
     .unwrap();
-    plan.signed_volume_into(src, ViewMut::new(&mut b, [3; 3]).unwrap())
+    plan.signed_into(src, ViewMut::new(&mut b, [3; 3]).unwrap())
         .unwrap();
     assert_eq!(allocations::count(), before);
     assert_eq!(a, b);
     assert_eq!([a[0], a[12], a[13], a[27]], [3f32.sqrt(), 1., -1., 99.]);
+}
+
+#[test]
+fn gaussian_default_view_and_windowed_seam() {
+    let shape = [3, 1, 1];
+    let input = [0.0f32, 1.0, 0.0];
+    let src = View::new(&input, shape).unwrap();
+    let parts = [
+        View::new(&input[..1], [1; 3]).unwrap(),
+        View::new(&input[1..], [2, 1, 1])
+            .unwrap()
+            .at([1, 0, 0])
+            .unwrap(),
+    ];
+    let window = Window::slabs(src.shape(), 0, &parts).unwrap();
+    let g = Gaussian::new([1., 0., 0.], Some([1, 0, 0]), GaussianMode::ZyxReflect).unwrap();
+    let mut work = vec![0.; g.workspace_len(src.shape()).unwrap()];
+    let mut all = [0.; 3];
+    let mut seam = [0.; 1];
+    let before = allocations::count();
+    g.apply(src, &mut work, ViewMut::new(&mut all, shape).unwrap())
+        .unwrap();
+    g.apply_windowed(
+        window,
+        &mut work,
+        ViewMut::new(&mut seam, [1; 3])
+            .unwrap()
+            .at([1, 0, 0])
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(before, allocations::count());
+    assert_eq!(all[1], seam[0]);
+    assert!(all[1] > all[0] && all[0] > 0.);
 }

@@ -1,9 +1,10 @@
 # 0.1.0 release definition
 
-The [candidate packages](PACKAGING.md) include numerical operations and three optional storage components. Registry publication requires a [separate manual dispatch](PACKAGING.md#manual-publication) for each registry. See the [source baseline](BASELINE.md) for what has actually run and [the API guide](API.md) for supported operations.
-
-The [preview announcement](ANNOUNCEMENT.md) includes Python and C# examples
-for an extracted candidate feed. Use it for testing before registry publication.
+This document records the scope and acceptance criteria for the
+[published v0.1.0 release](../README.md#installation). See the
+[v0.1.0 API guide](https://github.com/sporring/ChunkProcessing/blob/v0.1.0/docs/API.md),
+[source baseline](BASELINE.md) and [package verification](PACKAGING.md#verification-record).
+The [migration guide](MIGRATION.md) covers v0.2.0 development.
 
 ## Scope
 
@@ -20,7 +21,7 @@ together initially.
 | Local Zarr v3 | chunkprocessing-zarr | ChunkProcessing.Zarr | chunkprocessing_zarr |
 | HDF5 | chunkprocessing-hdf5 | ChunkProcessing.Hdf5 | chunkprocessing_hdf5 |
 
-No registry reservation or public availability is implied. The Python
+The Python
 extras tiff, zarr and hdf5 install matching distributions. Each storage
 wheel is also usable independently. Each .NET add-on includes its native
 assets and a dependency on the exact numerical package version.

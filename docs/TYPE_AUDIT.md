@@ -1,6 +1,6 @@
 # Typed API audit and migration
 
-For all three interfaces see [migration from 0.1.0](MIGRATION.md).
+For all three interfaces see [migration from v0.1.0 to v0.2.0](MIGRATION.md).
 
 These changes apply to development sources after `ffe7c84`. The published
 0.1.0 artifacts are unchanged. Rebuild the managed wrapper and native
@@ -11,10 +11,10 @@ removed convenience names must migrate before upgrading.
 
 | Former call | Current call | What selects the operation |
 |---|---|---|
-| Rust `Gaussian::apply_f32`, `apply_u16` | `plan.apply(src, work, dst)` | Window pixel type, same typed workspace |
+| Rust `Gaussian::apply_f32`, `apply_u16` | `plan.apply(view, work, dst)` or `plan.apply_windowed(window, work, dst)` | The input determines the pixel and scratch type |
 | Rust `convolve_f32_plane_into`, `convolve_u16_plane_into`, `convolve_integer_plane_into` | `convolve_plane_into(src, z, shape, weights, dst)` | Pixel type selects weights and accumulator at compile time |
 | Rust `intensity::cast_u8_into`, `cast_u16_into` | `intensity::saturating_cast_into(src, dst)` | Destination type selects the range |
-| Rust `intensity::threshold_u8_into` | `threshold_into(src, level, Comparison::GreaterOrEqual, dst)` | Explicit comparison, returns `LengthMismatch` on unequal lengths |
+| Rust `intensity::threshold_u8_into` | `threshold_into(src, level, Comparison::GreaterOrEqual, dst)` | Explicit comparison on matching views. Use `threshold_windowed_into` for several owners |
 | Rust `Statistics::from_samples` | `Statistics::of(src)` | Use `f32` literals to retain Float32 input |
 | Rust `Equalizer::apply_u8`, `apply_u16` | `plan.apply(src, dst)` | [Dense replay](API.md#prepared-histogram-equalization) also accepts i8 and i16 |
 | Rust `sampling::float_bounds_f32`, `float_bounds_f64` | `sampling::float_bounds(src)` | Native lane width, finite extrema and two flags |
@@ -31,6 +31,20 @@ Python's `threshold_into` uses strict comparison and writes Boolean bytes.
 The separate five-argument private byte export was removed. Use matching
 bindings. Python always requires a complete native backend and a supplied
 destination for these operations.
+
+## Rust argument order
+
+The 35 calls identified in the argument-order review now use the
+[standard Rust signatures](../spec/operations/argument-order.md).
+Out-of-place kernels take sources, parameters, workspace and outputs
+after any receiver. In-place calls and combined read/write plane
+providers have no separate destination. Layout constructors and
+workspace queries may start with dimensions.
+
+To avoid confusing two same-typed mutable slices, plane median and
+windowed labeling take destination views, PCA groups its two outputs,
+and histogram merging uses the new name `merge_counts_into`.
+See [Rust source changes](MIGRATION.md#rust-source-changes) for examples.
 
 ## Where specialization still matters
 

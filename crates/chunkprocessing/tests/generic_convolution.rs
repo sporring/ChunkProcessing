@@ -68,7 +68,7 @@ fn layouts<T: ConvolutionSample + PartialEq + Debug>(weights: [T::Weight; 27]) {
     ] {
         let guard = T::nearest(111.);
         let mut dst = vec![guard; src.len() + 1];
-        convolve_into(
+        convolve_windowed_into(
             window,
             View::new(&weights, [3; 3]).unwrap(),
             ViewMut::new(&mut dst, dims).unwrap(),
@@ -85,7 +85,7 @@ fn layouts<T: ConvolutionSample + PartialEq + Debug>(weights: [T::Weight; 27]) {
         .unwrap()
         .at([1, 0, 1])
         .unwrap();
-        convolve_into(
+        convolve_windowed_into(
             window,
             View::new(&weights, [3; 3]).unwrap().at([7; 3]).unwrap(),
             view,
@@ -145,7 +145,7 @@ fn wide_precision_across_axis_plane_and_window() {
             ] {
                 let shape = dims.map(|n| n as u64);
                 let mut out = src;
-                convolve_into(
+                convolve_windowed_into(
                     Window::whole(&src, shape).unwrap(),
                     View::new(&weights, shape).unwrap(),
                     ViewMut::new(&mut out, shape).unwrap(),
@@ -192,9 +192,9 @@ fn explicit_wide_profile_and_errors() {
     let src = Window::whole(&[5u8], [1; 3]).unwrap();
     let k = View::new(&[0.1f32], [1; 3]).unwrap();
     let mut dst = [77u8];
-    convolve_into(src, k, ViewMut::new(&mut dst, [1; 3]).unwrap()).unwrap();
+    convolve_windowed_into(src, k, ViewMut::new(&mut dst, [1; 3]).unwrap()).unwrap();
     assert_eq!(dst, [0]);
-    correlate_wide_into(src, k, ViewMut::new(&mut dst, [1; 3]).unwrap()).unwrap();
+    correlate_wide_windowed_into(src, k, ViewMut::new(&mut dst, [1; 3]).unwrap()).unwrap();
     assert_eq!(dst, [1]);
     let incomplete = Window::dense(
         Shape::new([2, 1, 1]).unwrap(),
@@ -202,7 +202,7 @@ fn explicit_wide_profile_and_errors() {
     )
     .unwrap();
     assert_eq!(
-        convolve_into(
+        convolve_windowed_into(
             incomplete,
             View::new(&[1.; 3], [3, 1, 1]).unwrap(),
             ViewMut::new(&mut dst, [1; 3]).unwrap()
@@ -286,7 +286,7 @@ fn short_taps_and_fallback_preserve_high_bits_across_block_edges() {
                     .unwrap()
                     .at([0, 0, x as u64])
                     .unwrap();
-                convolve_into(src, kernel, dst).unwrap();
+                convolve_windowed_into(src, kernel, dst).unwrap();
                 assert_eq!(one[0], want);
             }
         }

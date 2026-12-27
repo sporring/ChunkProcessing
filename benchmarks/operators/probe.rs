@@ -14,7 +14,7 @@ pub fn signed(src: &[i16], dst: &mut [u8]) {
 
 #[no_mangle]
 pub fn maximum(src: Window<u16, 3>, dst: ViewMut<u16, 3>) {
-    maximum_into(src, [true; 3], dst).unwrap();
+    maximum_windowed_into(src, [true; 3], dst).unwrap();
 }
 
 #[no_mangle]

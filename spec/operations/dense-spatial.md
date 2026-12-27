@@ -32,20 +32,32 @@ cp.edt_into(mask, distances, np.empty(3 * max(mask.shape), np.float64))
   Uintp respectively. All provisional starts are face-independent, so
   ceil(N/2)+1 entries suffice for every connectivity. Reuse label storage
   during union and compaction. No temporary mask. Rust
-  `objects::label_into(window, connectivity, labels, parents)`.
+  `objects::label_windowed_into(window, connectivity, parents, dst)`.
 * `boxes_into(labels, max_label, starts, stops, present)` accepts Int32 or
   Intp. Ignore nonpositive IDs and IDs above max_label. Write Intp tables
   (max_label, 3) in ZYX, lower inclusive and upper exclusive, and Boolean
   presence (max_label,). Row i describes ID i+1. Missing rows are zero,
   including all gaps after mutation. Return the three arrays. Zero rows
-  are valid. Rust `objects::boxes_into(shape, labels, starts, stops, present)`.
+  are valid. Rust `objects::boxes_into(labels, starts, stops, present)`
+  borrows a `View<L, 3>`. Use `boxes_rank_into` with the same argument
+  order for YX tables and input extents `[height, width, 1]`.
 * `edt_into(mask, distances, work=None)` uses the label input types and
   writes exact unsigned unit-grid Float64 Euclidean distances to the
   nearest zero. For all foreground use the SciPy convention of a single
   site at (−1,0,0). Three separable squared-distance passes reuse output,
   followed by sqrt. One flat Float64 envelope of 3 × longest axis elements,
-  allocated if omitted. Rust `objects::edt_into(shape, src, dst, line)`.
+  allocated if omitted. Rust `objects::edt_into(src, line, dst)`
+  takes a `View<T, 3>` for `T: OrderedSample`, `&mut [[f64; 3]]` with at
+  least `max(src.shape().extents())` triples and a `ViewMut<f64, 3>`.
   No feature indices, signed band, sampling parameter or watershed here.
+
+Both Rust operations borrow complete, contiguous, zero-origin images.
+Extents come from the source view. Ignore unused backing capacity.
+Reject shifted origins with `Bounds`, row or plane gaps with `Layout`,
+unequal EDT extents (even at equal sample counts) with `Layout`, and
+short line storage with `Workspace` before writing scratch or outputs.
+Neither operation allocates, repacks or retains a borrow. Python and the
+private C signatures stay unchanged.
 
 ## Sampling
 
@@ -75,7 +87,7 @@ turn.apply_into(src, np.empty(turn.output_shape, src.dtype))
   coordinate array per input axis, or a stacked leading axis. Each component
   matches the output shape (rank 1–3). Reject nonfinite coordinates.
   Zoom and affine generate coordinates in Rust without coordinate fields.
-* Rust `sampling::resample_into(shape, src, output_shape, mapping, options, dst)`
+* Rust `sampling::resample_into(src, mapping, options, dst)`
   uses YX or ZYX with leading unit Z for YX. Same-type numeric input and
   output. Boolean supports nearest only. Order 0 selects floor(x+0.5).
   Order 1 sums products in ZYX order in Float64. Match ndimage integer
@@ -98,7 +110,7 @@ with axes (2,0) disagreed with SciPy 1.18.1 for dilation and opening,
 while the corresponding rectangular size and rank filters agreed. For Gaussian, sigma and radius refer to the selected
 axes in pass order. Preserve existing bounded ZYX execution for increasing
 axes. For reordered axes, per-axis modes or mixed output, use
-`array_filters::gaussian_lines_into(shape, src, dst, work, plan, passes, cval)`.
+`array_filters::gaussian_lines_into(src, plan, passes, cval, work, dst)`.
 Modes are a scalar or one per selected axis. The ordered path uses one
 flat scratch line of max(shape) output elements, even for one pass. Each
 later pass copies a line from the preceding result into scratch before
@@ -127,7 +139,7 @@ Skip exact zero sigma, including a zero scale on the requested axis.
 On an active derivative axis use the normalized smoothing weights G at
 the chosen radius. Sum d G(d) / σ² times (sample(+d) − sample(−d))
 by Float64 FMA with d decreasing to 1. Radius zero gives zero.
-Rust `array_filters::gaussian_partial_into(shape, src, dst, work, plan, mode, partial)`
+Rust `array_filters::gaussian_partial_into(src, plan, mode, partial, work, dst)`
 takes (axis, sigma) for the selected pass. Produce just one component.
 For normalized images compare to SciPy within 2e−5 Float32 or 1e−10
 Float64 absolute plus relative tolerance.

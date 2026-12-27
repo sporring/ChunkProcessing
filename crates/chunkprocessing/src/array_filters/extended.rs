@@ -61,16 +61,15 @@ pub(super) fn differentiate(k: &mut [f64], order: u8, sigma: f64) -> Result<()> 
 
 /// Reuse the destination between axes and preserve a single line before overwriting.
 pub fn gaussian_derivative_into<T: Scalar, U: AnalysisSample>(
-    shape: [usize; 3],
-    src: &[T],
-    dst: &mut [U],
-    work: &mut [U],
+    src: View<T, 3>,
     params: &Derivative,
+    work: &mut [U],
+    dst: ViewMut<U, 3>,
 ) -> Result<()> {
-    let n = elements(shape)?;
-    if src.len() != n || dst.len() != n {
-        return Err(ImageError::Buffer);
-    }
+    let shape = src.shape().extents().map(|v| v as usize);
+    let dst = dst.packed_for(src.shape())?;
+    let src = src.into_packed()?;
+    let n = src.len();
     if work.len() < *shape.iter().max().unwrap() {
         return Err(ImageError::Workspace);
     }

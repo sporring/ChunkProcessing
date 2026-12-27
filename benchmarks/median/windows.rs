@@ -1,6 +1,6 @@
 //! Compare dense and independently owned Z planes. No external runtime.
 use chunkprocessing::{
-    filters::{median_into, median_scratch_len},
+    filters::{median_scratch_len, median_windowed_into},
     Shape, View, ViewMut, Window,
 };
 use std::time::Instant;
@@ -73,7 +73,7 @@ fn run(levels: &str, shift: u32) {
                 }
                 let dst = ViewMut::new(&mut output, dims).unwrap();
                 let start = Instant::now();
-                median_into(src, r, dst, &mut scratch).unwrap();
+                median_windowed_into(src, r, &mut scratch, dst).unwrap();
                 let ms = start.elapsed().as_secs_f64() * 1000.;
                 assert!(output == expected, "{levels} {r} {name}");
                 println!("{levels},{D},{H},{W},{r},{name},{trial},{ms:.6}");

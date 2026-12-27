@@ -118,7 +118,8 @@ fn structure_tensor_validates_every_origin_before_writes() {
             i += 1;
             ViewMut::new(p, [1, 3, 3]).unwrap().at([z, 0, 0]).unwrap()
         });
-        let result = plan.apply(src, &mut work, SymmetricMatrix3::from_upper_triangle(dst));
+        let result =
+            plan.apply_windowed(src, &mut work, SymmetricMatrix3::from_upper_triangle(dst));
         if mismatch < 6 {
             assert_eq!(result, Err(ImageError::Layout));
             assert_eq!(planes, [[77.; 9]; 6]);
@@ -132,7 +133,7 @@ fn structure_tensor_validates_every_origin_before_writes() {
 
 #[test]
 fn one_call_structure_tensor_matches_prepared_independent_planes() {
-    use chunkprocessing::{structure_tensor_into, Shape, View};
+    use chunkprocessing::{structure_tensor_windowed_into, Shape, View};
     let dims = [3; 3];
     let input: [[f32; 9]; 3] = std::array::from_fn(|z| {
         std::array::from_fn(|i| 2. * (i % 3) as f32 - 3. * (i / 3) as f32 + 5. * z as f32)
@@ -155,7 +156,7 @@ fn one_call_structure_tensor_matches_prepared_independent_planes() {
     }
     let missing = Window::slabs(src.shape(), 0, &views[1..]).unwrap();
     assert_eq!(
-        structure_tensor_into(missing, None, None, outputs(&mut field)),
+        structure_tensor_windowed_into(missing, None, None, outputs(&mut field)),
         Err(ImageError::Coverage)
     );
     assert_eq!(field, [[77.; 10]; 6]);
@@ -170,8 +171,10 @@ fn one_call_structure_tensor_matches_prepared_independent_planes() {
             .workspace_len(src.shape(), outputs(&mut field).xx.region())
             .unwrap();
         let mut work = vec![0.; n];
-        structure_tensor_into(src, sigma, rho, outputs(&mut field)).unwrap();
-        filter.apply(src, &mut work, outputs(&mut other)).unwrap();
+        structure_tensor_windowed_into(src, sigma, rho, outputs(&mut field)).unwrap();
+        filter
+            .apply_windowed(src, &mut work, outputs(&mut other))
+            .unwrap();
         assert_eq!(field, other);
         assert!(field.iter().all(|p| p[9] == 77.));
         if sigma.is_none() && rho.is_none() {

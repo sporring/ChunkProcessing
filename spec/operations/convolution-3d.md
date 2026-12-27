@@ -3,12 +3,14 @@
 ## Rust calls
 
 The crate exports `ConvolutionSample` with an associated `Weight` type.
-All three calls take samples and a disjoint destination of the same type.
+All calls take samples and a disjoint destination of the same type.
 They run synchronously without allocating, copying a halo or converting
 an image. The sample type selects arithmetic at compile time.
 
 ```text
-convolve_into<T: ConvolutionSample>(src: Window<T, 3>, kernel: View<T::Weight, 3>,
+convolve_into<T: ConvolutionSample>(src: View<T, 3>, kernel: View<T::Weight, 3>,
+    dst: ViewMut<T, 3>) -> Result<(), ImageError>
+convolve_windowed_into<T: ConvolutionSample>(src: Window<T, 3>, kernel: View<T::Weight, 3>,
     dst: ViewMut<T, 3>) -> Result<(), ImageError>
 convolve_plane_into<T: ConvolutionSample>(src: PlaneWindow<T>, z: usize,
     kernel_shape: [usize; 3],
@@ -33,8 +35,8 @@ The existing C and .NET Int32 fixed and axis calls adopt widened accumulation.
 The additional UInt32 and Float64 plane types are Rust-only.
 
 ```rust
-use chunkprocessing::{convolve_into, View, ViewMut, Window};
-let src = Window::whole(&[10u16, 20, 30], [1, 1, 3]).unwrap();
+use chunkprocessing::{convolve_into, View, ViewMut};
+let src = View::new(&[10u16, 20, 30], [1, 1, 3]).unwrap();
 let kernel = View::new(&[1f32, 2., 3.], [1, 1, 3]).unwrap();
 let mut dst = [0u16; 3];
 convolve_into(src, kernel, ViewMut::new(&mut dst, [1, 1, 3]).unwrap()).unwrap();

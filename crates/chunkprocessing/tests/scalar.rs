@@ -24,11 +24,11 @@ fn signed_windows_across_owner_boundaries() {
     let shape = [1, 1, 5];
     let win = Window::slabs(Shape::new(shape).unwrap(), 2, &parts).unwrap();
     let mut dst = [0i16; 5];
-    maximum_into(win, [true; 3], ViewMut::new(&mut dst, shape).unwrap()).unwrap();
+    maximum_windowed_into(win, [true; 3], ViewMut::new(&mut dst, shape).unwrap()).unwrap();
     assert_eq!(dst.as_slice(), row("maximum"));
-    minimum_into(win, [true; 3], ViewMut::new(&mut dst, shape).unwrap()).unwrap();
+    minimum_windowed_into(win, [true; 3], ViewMut::new(&mut dst, shape).unwrap()).unwrap();
     assert_eq!(dst.as_slice(), row("minimum"));
-    correlate_wide_into(
+    correlate_wide_windowed_into(
         win,
         View::new(&[0f32, 1., 2.], [1, 1, 3]).unwrap(),
         ViewMut::new(&mut dst, shape).unwrap(),
@@ -36,7 +36,7 @@ fn signed_windows_across_owner_boundaries() {
     .unwrap();
     assert_eq!(dst.as_slice(), row("correlation"));
     let mut mask = [0; 5];
-    threshold_window_into(
+    threshold_windowed_into(
         win,
         6,
         Comparison::GreaterOrEqual,
@@ -50,7 +50,7 @@ fn signed_windows_across_owner_boundaries() {
 fn wide_correlation_crosses_blocks_and_preserves_partial_rows() {
     let src = (0..140).map(|i| u32::MAX - 300 + i).collect::<Vec<_>>();
     let mut dst = [0; 134];
-    correlate_wide_into(
+    correlate_wide_windowed_into(
         Window::whole(&src, [1, 1, 140]).unwrap(),
         View::new(&[0.5f32, 0., 0.5], [1, 1, 3]).unwrap(),
         ViewMut::new(&mut dst, [1, 1, 134])
@@ -67,7 +67,7 @@ fn wide_correlation_fuses_before_the_typed_store() {
     // (1+2^-27)(1-2^-27) - 1 = -2^-54. Split products lose the residual.
     let e = 2f64.powi(-27);
     let mut out = [0.; 3];
-    correlate_wide_into(
+    correlate_wide_windowed_into(
         Window::whole(&[1., 1. + e, 0.], [1, 1, 3]).unwrap(),
         View::new(&[-1., 1. - e, 0.], [1, 1, 3]).unwrap(),
         ViewMut::new(&mut out, [1, 1, 3]).unwrap(),
@@ -79,7 +79,7 @@ fn wide_correlation_fuses_before_the_typed_store() {
     let w = 8_388_609f32;
     let input = [1i32 << 30, (1 << 30) + 1, 0];
     let mut ints = [0; 3];
-    correlate_wide_into(
+    correlate_wide_windowed_into(
         Window::whole(&input, [1, 1, 3]).unwrap(),
         View::new(&[-w, w, 0.], [1, 1, 3]).unwrap(),
         ViewMut::new(&mut ints, [1, 1, 3]).unwrap(),
@@ -120,7 +120,7 @@ fn wide_fma_respects_partial_rows_and_x_seams() {
                 }
                 for src in [Window::whole(&flat, shape).unwrap(), grid] {
                     let mut out = vec![77.; width + 2];
-                    correlate_wide_into(
+                    correlate_wide_windowed_into(
                         src,
                         View::new(&kernel, [3, 3, kw as u64]).unwrap(),
                         ViewMut::new(&mut out[1..=width], [1, 1, width as u64])

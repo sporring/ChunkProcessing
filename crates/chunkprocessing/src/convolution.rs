@@ -107,19 +107,19 @@ sample!(f64, f64, f64, typed_window, blocked_plane);
 
 /// Apply an odd 3D kernel in stored ZYX order (cross-correlation).
 /// Omit exterior taps. The destination selects the output region.
-/// See [ConvolutionSample] for precision and [correlate_wide_into] for
+/// See [ConvolutionSample] for precision and [correlate_wide_windowed_into] for
 /// explicit Float64 accumulation. Supply finite samples and weights with
 /// representable floating results.
 ///
 /// ```
-/// use chunkprocessing::{convolve_into, View, ViewMut, Window};
+/// use chunkprocessing::{convolve_windowed_into, View, ViewMut, Window};
 /// let src = Window::whole(&[10u16,20,30], [1,1,3]).unwrap();
 /// let kernel = View::new(&[1f32,2.,3.], [1,1,3]).unwrap();
 /// let mut dst = [0u16;3];
-/// convolve_into(src, kernel, ViewMut::new(&mut dst, [1,1,3]).unwrap()).unwrap();
+/// convolve_windowed_into(src, kernel, ViewMut::new(&mut dst, [1,1,3]).unwrap()).unwrap();
 /// assert_eq!(dst, [80,140,80]);
 /// ```
-pub fn convolve_into<T: ConvolutionSample>(
+pub fn convolve_windowed_into<T: ConvolutionSample>(
     src: Window<T, 3>,
     kernel: View<T::Weight, 3>,
     dst: ViewMut<T, 3>,
@@ -128,7 +128,7 @@ pub fn convolve_into<T: ConvolutionSample>(
 }
 
 /// Apply one odd-length kernel in sampling order with zero exterior.
-pub fn convolve_axis_into<T: ConvolutionSample>(
+pub fn convolve_axis_windowed_into<T: ConvolutionSample>(
     src: Window<T, 3>,
     axis: Axis,
     taps: &[T::Weight],
@@ -143,7 +143,7 @@ pub fn convolve_axis_into<T: ConvolutionSample>(
         Axis::Y => 1,
         Axis::Z => 0,
     }] = taps.len() as u64;
-    convolve_into(src, View::new(taps, dims)?, dst)
+    convolve_windowed_into(src, View::new(taps, dims)?, dst)
 }
 
 fn float_window(
@@ -500,7 +500,7 @@ fn typed_window<T: ConvolutionSample>(
 
 /// ZYX correlation with fused binary64 accumulation and a single rounded store.
 /// A fixed row block keeps partial sums independent of image and kernel size.
-pub fn correlate_wide_into<T: crate::Scalar, K: Copy + Into<f64>>(
+pub fn correlate_wide_windowed_into<T: crate::Scalar, K: Copy + Into<f64>>(
     src: Window<T, 3>,
     kernel: View<K, 3>,
     dst: ViewMut<T, 3>,

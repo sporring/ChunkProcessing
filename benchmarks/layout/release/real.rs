@@ -1,6 +1,6 @@
 //! D3. The diagnostic uses an independently gathered and fully sorted box.
 //! Mirror pivot order and face rotation to count how selection is resolved.
-use chunkprocessing::{filters::median_into, Shape, View, ViewMut, Window};
+use chunkprocessing::{filters::median_windowed_into, Shape, View, ViewMut, Window};
 use std::fs::File;
 use std::io::{BufReader, BufWriter, Read, Write};
 use std::time::Instant;
@@ -139,11 +139,11 @@ fn main() {
             for (z, p) in dst.chunks_exact_mut(A).enumerate() {
                 let src =
                     Window::slabs(shape, 0, &views[z.saturating_sub(2)..(z + 3).min(N)]).unwrap();
-                median_into(
+                median_windowed_into(
                     src,
                     2,
-                    ViewMut::new(p, one).unwrap().at([z as u64, 0, 0]).unwrap(),
                     &mut scratch,
+                    ViewMut::new(p, one).unwrap().at([z as u64, 0, 0]).unwrap(),
                 )
                 .unwrap();
             }
@@ -154,7 +154,8 @@ fn main() {
                 Window::slabs(shape, 0, &views)
             }
             .unwrap();
-            median_into(src, 2, ViewMut::new(&mut dst, dims).unwrap(), &mut scratch).unwrap();
+            median_windowed_into(src, 2, &mut scratch, ViewMut::new(&mut dst, dims).unwrap())
+                .unwrap();
         }
         let ns = start.elapsed().as_nanos();
         let mut digest = 0u64;

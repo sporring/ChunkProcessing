@@ -1,7 +1,7 @@
 # Apple M1 manuscript refresh
 
 Run from the ChunkProcessing root. A collection tests the current numerical
-source, including local edits. The target release is v0.1.1. Development
+source, including local edits. The target release is v0.2.0. Development
 results carry their own revision and source fingerprint.
 
     sh benchmarks/layout/study/m1.sh --tool rust
@@ -58,7 +58,7 @@ without building the drivers. `--smoke` uses reduced sizes and repetitions for
 diagnostics. `--replay` verifies the original AC data and manuscript rendering
 without launching benchmarks. None of these modes yields fresh paper results.
 
-For released bindings add `--packages /absolute/path/to/core-files --version 0.1.1`
+For released bindings add `--packages /absolute/path/to/core-files --version 0.2.0`
 after the release. Supply the trusted macOS ARM64 numerical wheel and the
 core NuGet package alone. Verify registry hashes before use. The scripts
 extract the platform files in isolation, record their hashes and verify

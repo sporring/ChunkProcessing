@@ -1,6 +1,6 @@
 //! Explicit floating-point policies for whole-array kernels.
-use super::{elements, AnalysisSample, Derivative, GreySample, MedianSample, Scalar};
-use crate::{region::Result, Gaussian, GaussianMode, ImageError};
+use super::{AnalysisSample, Derivative, GreySample, MedianSample, Scalar};
+use crate::{region::Result, Gaussian, GaussianMode, ImageError, View, ViewMut};
 
 /// Float storage with NaN-propagating rank operations and signed-zero order.
 #[repr(transparent)]
@@ -185,16 +185,15 @@ fn row<T: AnalysisSample>(k: &[f64], mode: super::Mode, fill: f64, line: &[T], o
 /// For active axes in ZYX order, one YX plane per intermediate pass
 /// enables block processing with the same numerical rules.
 pub fn gaussian_propagate_into<T: AnalysisSample>(
-    shape: [usize; 3],
-    src: &[T],
-    dst: &mut [T],
-    work: &mut [T],
+    src: View<T, 3>,
     p: &Derivative,
+    work: &mut [T],
+    dst: ViewMut<T, 3>,
 ) -> Result<()> {
-    let n = elements(shape)?;
-    if src.len() != n || dst.len() != n {
-        return Err(ImageError::Buffer);
-    }
+    let shape = src.shape().extents().map(|v| v as usize);
+    let dst = dst.packed_for(src.shape())?;
+    let src = src.into_packed()?;
+    let n = src.len();
     let mut axes = p.passes.map(|(axis, _)| axis);
     axes.sort_unstable();
     if axes != [0, 1, 2]

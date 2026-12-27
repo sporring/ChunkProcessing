@@ -1,29 +1,27 @@
 use super::*;
-use crate::{Gaussian, GaussianMode, Shape, ViewMut, Window};
+use crate::{Gaussian, GaussianMode};
 
 /// Dense ZYX smoothing. Keep the existing reflected implementation and tap planning.
 pub fn gaussian_into<T: Scalar>(
-    shape: [usize; 3],
-    src: &[T],
-    dst: &mut [T],
-    work: &mut [T],
+    src: View<T, 3>,
     plan: &Gaussian,
     mode: Mode,
     cval: f64,
+    work: &mut [T],
+    dst: ViewMut<T, 3>,
 ) -> Result<()> {
-    gaussian_passes(shape, src, dst, work, plan, mode, (cval, None))
+    gaussian_passes(src, plan, mode, (cval, None), work, dst)
 }
 
 /// One sampled first partial with smoothing on the other active axes.
 /// Consume the plan to reuse its tap storage for the odd weights.
 pub fn gaussian_partial_into<T: AnalysisSample>(
-    shape: [usize; 3],
-    src: &[T],
-    dst: &mut [T],
-    work: &mut [T],
+    src: View<T, 3>,
     mut plan: Gaussian,
     mode: Mode,
     (axis, sigma): (usize, f64),
+    work: &mut [T],
+    dst: ViewMut<T, 3>,
 ) -> Result<()> {
     if !matches!(mode, Mode::Reflect | Mode::Nearest)
         || axis >= 3
@@ -43,7 +41,7 @@ pub fn gaussian_partial_into<T: AnalysisSample>(
             return Err(ImageError::Kernel);
         }
     }
-    gaussian_passes(shape, src, dst, work, &plan, mode, (0., Some(axis)))
+    gaussian_passes(src, &plan, mode, (0., Some(axis)), work, dst)
 }
 
 // CPU numerics: positive slope gives a positive result, farthest pair first.
@@ -86,27 +84,29 @@ pub(super) fn odd_columns<T: Scalar>(
 }
 
 fn gaussian_passes<T: Scalar>(
-    shape: [usize; 3],
-    src: &[T],
-    dst: &mut [T],
-    work: &mut [T],
+    src: View<T, 3>,
     plan: &Gaussian,
     mode: Mode,
     (cval, derivative): (f64, Option<usize>),
+    work: &mut [T],
+    mut dst: ViewMut<T, 3>,
 ) -> Result<()> {
-    let n = elements(shape)?;
-    if src.len() != n || dst.len() != n {
-        return Err(ImageError::Buffer);
-    }
     if plan.mode != GaussianMode::ZyxReflect || !cval.is_finite() {
         return Err(ImageError::Kernel);
     }
-    let dims = shape.map(|v| v as u64);
+    let domain = src.shape();
     if mode == Mode::Reflect && derivative.is_none() {
-        return plan.apply(Window::whole(src, dims)?, work, ViewMut::new(dst, dims)?);
+        // Keep the dense layout contract while forwarding the original views.
+        if src.packed(src.region()).is_none() || dst.packed_mut(dst.region()).is_none() {
+            return Err(ImageError::Layout);
+        }
+        return plan.apply(src, work, dst);
     }
+    let shape = domain.extents().map(|v| v as usize);
+    let dst = dst.packed_for(domain)?;
+    let src = src.into_packed()?;
     let work = work
-        .get_mut(..plan.workspace_len(Shape::new(dims)?)?)
+        .get_mut(..plan.workspace_len(domain)?)
         .ok_or(ImageError::Workspace)?;
     let column = |axis: usize, src: &[T], pos: usize, out: &mut [T]| {
         let k = &plan.weights[axis];
@@ -337,40 +337,30 @@ integer_sobel!(i32, f64, f64::sqrt);
 
 /// Compute reflected Sobel magnitudes in two or three dimensions. Integer arithmetic wraps.
 pub fn sobel_magnitude_into<T: SobelSample>(
-    shape: [usize; 3],
+    src: View<T, 3>,
     rank: usize,
-    src: &[T],
-    dst: &mut [T::Output],
+    dst: ViewMut<T::Output, 3>,
 ) -> Result<()> {
-    sobel(
-        shape,
-        rank,
-        src,
-        dst,
-        |v| v,
-        (T::diff, T::smooth, T::magnitude),
-    )
+    sobel(src, rank, |v| v, (T::diff, T::smooth, T::magnitude), dst)
 }
 
 /// Explicit alternate directional stores for consumers using saturation.
 /// Squaring and addition retain the input width and always wrap.
 pub fn sobel_saturating_into<T: SobelSample<Output = f64>>(
-    shape: [usize; 3],
+    src: View<T, 3>,
     rank: usize,
-    src: &[T],
-    dst: &mut [f64],
+    dst: ViewMut<f64, 3>,
 ) -> Result<()> {
     sobel(
-        shape,
-        rank,
         src,
-        dst,
+        rank,
         |v| v,
         (
             |hi: T, lo: T| T::truncate(hi.into() - lo.into()),
             |a: T, b: T, c: T| T::truncate(2. * b.into() + (a.into() + c.into())),
             T::magnitude,
         ),
+        dst,
     )
 }
 
@@ -406,16 +396,13 @@ wide!(i32, |v| v);
 
 /// Compute reflected Sobel magnitudes with signed 64-bit directions and exact 128-bit squared sums.
 pub fn sobel_wide_into<T: WideSobel>(
-    shape: [usize; 3],
+    src: View<T, 3>,
     rank: usize,
-    src: &[T],
-    dst: &mut [T::Output],
+    dst: ViewMut<T::Output, 3>,
 ) -> Result<()> {
     sobel(
-        shape,
-        rank,
         src,
-        dst,
+        rank,
         |v: T| -> i64 { v.into() },
         (
             |a, b| a - b,
@@ -425,25 +412,24 @@ pub fn sobel_wide_into<T: WideSobel>(
                 T::store_root(((sq(a) + sq(b) + sq(c)) as f64).sqrt())
             },
         ),
+        dst,
     )
 }
 
 fn sobel<T: Copy, V: Copy + Default, U>(
-    shape: [usize; 3],
+    src: View<T, 3>,
     rank: usize,
-    src: &[T],
-    dst: &mut [U],
     load: impl Fn(T) -> V,
     (diff, smooth, magnitude): (
         impl Fn(V, V) -> V,
         impl Fn(V, V, V) -> V,
         impl Fn(V, V, V) -> U,
     ),
+    dst: ViewMut<U, 3>,
 ) -> Result<()> {
-    let n = elements(shape)?;
-    if src.len() != n || dst.len() != n {
-        return Err(ImageError::Buffer);
-    }
+    let shape = src.shape().extents().map(|v| v as usize);
+    let dst = dst.packed_for(src.shape())?;
+    let src = src.into_packed()?;
     if rank != 3 && !(rank == 2 && shape[0] == 1) {
         return Err(ImageError::Rank);
     }
@@ -478,18 +464,17 @@ fn sobel<T: Copy, V: Copy + Default, U>(
 /// Arbitrary pass order and per-axis modes. Borrow the original input on the first
 /// pass. Preserve one input line before replacing it on later passes.
 pub fn gaussian_lines_into<T: Scalar, U: Scalar>(
-    shape: [usize; 3],
-    src: &[T],
-    dst: &mut [U],
-    work: &mut [U],
+    src: View<T, 3>,
     plan: &Gaussian,
     passes: [(usize, Mode); 3],
     cval: f64,
+    work: &mut [U],
+    dst: ViewMut<U, 3>,
 ) -> Result<()> {
-    let n = elements(shape)?;
-    if src.len() != n || dst.len() != n {
-        return Err(ImageError::Buffer);
-    }
+    let shape = src.shape().extents().map(|v| v as usize);
+    let dst = dst.packed_for(src.shape())?;
+    let src = src.into_packed()?;
+    let n = src.len();
     if plan.mode != GaussianMode::ZyxReflect || !cval.is_finite() {
         return Err(ImageError::Kernel);
     }

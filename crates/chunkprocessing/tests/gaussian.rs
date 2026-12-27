@@ -19,7 +19,7 @@ fn explicit_identity_copies_only_the_requested_slab_bit_for_bit() {
             assert_eq!(plan.radii(), [0; 3]);
             assert_eq!(plan.workspace_len(shape).unwrap(), 0);
             let mut out = [9.; 6];
-            plan.apply::<f32>(
+            plan.apply_windowed::<f32>(
                 src,
                 &mut [],
                 ViewMut::strided(&mut out, dims, [6, 3, 1])
@@ -42,10 +42,10 @@ fn explicit_identity_copies_only_the_requested_slab_bit_for_bit() {
             assert_eq!(input.map(f32::to_bits), bits);
             let mut result = [9; 4];
             assert!(plan
-                .apply::<u16>(ints, &mut [], ViewMut::new(&mut result, dims).unwrap())
+                .apply_windowed::<u16>(ints, &mut [], ViewMut::new(&mut result, dims).unwrap())
                 .is_err());
             assert_eq!(result, [9; 4]);
-            plan.apply::<u16>(
+            plan.apply_windowed::<u16>(
                 ints,
                 &mut [],
                 ViewMut::new(&mut result, dims).unwrap().at(at).unwrap(),
@@ -73,7 +73,7 @@ fn y_only_ignores_absent_z_halo_and_keeps_real_borders() {
         let plan = Gaussian::new([0., 1., 0.], Some([8, 1, 7]), mode).unwrap();
         assert_eq!(plan.radii(), [0, 1, 0]);
         let mut out = [9.; 9];
-        plan.apply::<f32>(
+        plan.apply_windowed::<f32>(
             src,
             &mut [],
             ViewMut::new(&mut out, [3, 3, 1])
@@ -119,7 +119,7 @@ fn all_axis_subsets_across_grid_seams_match_typed_one_tap_controls() {
             let control = Gaussian::new([1.; 3], Some(radii), mode).unwrap();
             let mut expected = [0; 105];
             control
-                .apply::<u16>(dense, &mut [0; 84], ViewMut::new(&mut expected, s).unwrap())
+                .apply_windowed::<u16>(dense, &mut [0; 84], ViewMut::new(&mut expected, s).unwrap())
                 .unwrap();
             let count = plan.workspace_len(shape).unwrap();
             let planes = match mode {
@@ -133,7 +133,7 @@ fn all_axis_subsets_across_grid_seams_match_typed_one_tap_controls() {
                 .unwrap()
                 .at([1, 0, 0])
                 .unwrap();
-            plan.apply::<u16>(grid, &mut scratch, dst).unwrap();
+            plan.apply_windowed::<u16>(grid, &mut scratch, dst).unwrap();
             assert_eq!(out, expected[21..84], "{mode:?} {mask}");
         }
     }
@@ -178,7 +178,7 @@ fn planning_checks_width_even_for_identity_and_preserves_positive_rounding() {
     let mut out = [0; 3];
     let shape = [1, 1, 3];
     let plan = Gaussian::new([1.; 3], Some([0, 0, 1]), XyzZero).unwrap();
-    plan.apply::<u16>(
+    plan.apply_windowed::<u16>(
         Window::whole(&input, shape).unwrap(),
         &mut [0; 6],
         ViewMut::new(&mut out, shape).unwrap(),
@@ -213,7 +213,7 @@ fn disabled_tensor_smoothing_keeps_derivatives_and_only_their_halo() {
     let dst = data
         .each_mut()
         .map(|d| ViewMut::new(d, [1, 3, 3]).unwrap().at([4, 0, 0]).unwrap());
-    plan.apply(
+    plan.apply_windowed(
         src,
         &mut [0.; 27],
         SymmetricMatrix3::from_upper_triangle(dst),
@@ -242,13 +242,13 @@ fn reflected_x_only_walks_split_rows_in_both_directions() {
         let plan = Gaussian::new([0., 0., 4.], Some([1, 1, 19]), ZyxReflect).unwrap();
         let mut expected = vec![0; input.len()];
         let mut actual = expected.clone();
-        plan.apply::<u16>(
+        plan.apply_windowed::<u16>(
             Window::whole(&input, s).unwrap(),
             &mut [],
             ViewMut::new(&mut expected, s).unwrap(),
         )
         .unwrap();
-        plan.apply::<u16>(grid, &mut [], ViewMut::new(&mut actual, s).unwrap())
+        plan.apply_windowed::<u16>(grid, &mut [], ViewMut::new(&mut actual, s).unwrap())
             .unwrap();
         assert_eq!(actual, expected);
     }
@@ -279,7 +279,7 @@ fn reflected_fma_matches_across_axes_and_split_rows() {
             let split = Window::slabs(Shape::new(dims).unwrap(), axis, &parts).unwrap();
             for src in [Window::whole(&line, dims).unwrap(), split] {
                 let mut out = vec![0.; line.len()];
-                plan.apply(src, &mut [], ViewMut::new(&mut out, dims).unwrap())
+                plan.apply_windowed(src, &mut [], ViewMut::new(&mut out, dims).unwrap())
                     .unwrap();
                 let bits: Vec<_> = out.into_iter().map(f64::to_bits).collect();
                 if let Some(reference) = &expected {
@@ -301,7 +301,7 @@ fn reflected_radius_zero_starts_with_positive_zero_on_all_axes() {
         sigma[axis] = 1.;
         let plan = Gaussian::new(sigma, Some([0; 3]), ZyxReflect).unwrap();
         let mut out = [-1.; 1];
-        plan.apply(
+        plan.apply_windowed(
             Window::whole(&[-0.0f64], [1; 3]).unwrap(),
             &mut [],
             ViewMut::new(&mut out, [1; 3]).unwrap(),
@@ -368,7 +368,7 @@ fn pitched_z_owners_and_split_rows_agree_on_all_first_passes() {
                     .at([1, 0, 0])
                     .unwrap();
                 let mut work = vec![0.; plan.workspace_len(dense.shape()).unwrap()];
-                plan.apply(s, &mut work, dst).unwrap();
+                plan.apply_windowed(s, &mut work, dst).unwrap();
                 assert!(out
                     .as_chunks::<70>()
                     .0
@@ -402,11 +402,11 @@ fn wide_z_support_handles_missing_coverage_and_partial_output() {
     for mode in [XyzZero, ZyxReflect] {
         let g = Gaussian::new([2., 0., 0.], Some([5, 0, 0]), mode).unwrap();
         let mut out = [-1.; 13];
-        g.apply(full, &mut [], ViewMut::new(&mut out, [13, 1, 1]).unwrap())
+        g.apply_windowed(full, &mut [], ViewMut::new(&mut out, [13, 1, 1]).unwrap())
             .unwrap();
         let mut part = [-1.; 7];
         let run = |s, v: &mut [f32]| {
-            g.apply(
+            g.apply_windowed(
                 s,
                 &mut [],
                 ViewMut::new(v, [7, 1, 1]).unwrap().at([1, 0, 0]).unwrap(),

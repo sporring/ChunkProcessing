@@ -46,10 +46,11 @@ fn main() {
             let domain = Shape::new(out).unwrap();
             let mut dst = vec![0.; domain.elements().unwrap()];
             for mode in [Interpolation::Nearest, Interpolation::Linear] {
-                resize_into(src, domain, mode, ViewMut::new(&mut dst, out).unwrap()).unwrap();
+                resize_windowed_into(src, domain, mode, ViewMut::new(&mut dst, out).unwrap())
+                    .unwrap();
                 report(&dst);
             }
-            affine_into(
+            affine_windowed_into(
                 src,
                 [
                     [0.8, 0.12, 0., 0.3],
@@ -69,7 +70,7 @@ fn main() {
                         .unwrap();
                     let mut work = vec![0.; plan.workspace_len(src.shape()).unwrap()];
                     let mut dst = vec![0.; n];
-                    plan.apply(src, &mut work, ViewMut::new(&mut dst, dims).unwrap())
+                    plan.apply_windowed(src, &mut work, ViewMut::new(&mut dst, dims).unwrap())
                         .unwrap();
                     report(&dst);
                 }

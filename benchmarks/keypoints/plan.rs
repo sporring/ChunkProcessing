@@ -51,7 +51,7 @@ fn main() {
         let dst = fields
             .each_mut()
             .map(|p| ViewMut::new(p, shape).unwrap().at(origin).unwrap());
-        plan.apply(input, &mut work, SymmetricMatrix3::from_upper_triangle(dst))
+        plan.apply_windowed(input, &mut work, SymmetricMatrix3::from_upper_triangle(dst))
             .unwrap();
         tensor_response3_into(
             SymmetricMatrix3::from_upper_triangle(fields.each_ref().map(Vec::as_slice)),
@@ -81,8 +81,8 @@ fn main() {
         }
         for z in 0..DEPTH {
             let n = strict_maxima_plane_into(
-                [64, 64],
                 [plane(z), plane(z + 1), plane(z + 2)],
+                [64, 64],
                 0.1,
                 &mut indices,
             )

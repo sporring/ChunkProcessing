@@ -121,10 +121,10 @@ Maximum, `dilate` for Dilation, `open` for Opening, `close` for Closing,
 offers `median`. Dilation reverses offsets even for an asymmetric anchor.
 Use `rank(src, op, work, dst)` for a separate result type. Preserve
 each kernel's existing scratch, validation and arithmetic. Use
-`gaussian_into(shape, src, dst, work, &plan, mode, cval)` with a
+`gaussian_into(src, &plan, mode, cval, work, dst)` with a
 ZyxReflect Gaussian coefficient plan and
-`sobel_magnitude_into(shape, rank, src, dst)`. Dense shapes have three
-usize extents. Rank two uses a leading one, or a middle one for rolling
+`sobel_magnitude_into(src, rank, dst)`. Matching contiguous views supply
+three ZYX extents. Rank two uses a leading one, or a middle one for rolling
 rows in compound morphology. Validate lengths and checked products.
 
 Private typed cp_v1_{neighborhood,gaussian_mode,sobel}_volume_SUFFIX

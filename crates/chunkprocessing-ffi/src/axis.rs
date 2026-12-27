@@ -160,7 +160,7 @@ pub unsafe extern "C" fn cp_v1_convolve_xy_f32(
         let input = unsafe { read(src, area, &target)? };
         let weights = unsafe { read(taps, size(nt)?, &target)? };
         let out = unsafe { slice::from_raw_parts_mut(dst, area) };
-        convolve_xy_plane_into([size(h)?, size(w)?], input, axis(code)?, weights, edge, out)
+        convolve_xy_plane_into(input, [size(h)?, size(w)?], axis(code)?, weights, edge, out)
             .map_err(|_| INVALID)
     })
 }

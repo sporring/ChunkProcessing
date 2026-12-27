@@ -1,5 +1,7 @@
 # Operation specifications
 
+See the [v0.2.0 Rust argument order](operations/argument-order.md) for updated numerical signatures.
+
 [Whole volumes](operations/volume.md) and [paired binding calls](bindings.md#whole-volumes-and-z-windows) cover the direct and windowed forms.
 
 [Local numerical packages](packages.md) define how the Python and .NET adapters locate the matching native library.
@@ -32,15 +34,15 @@ A specification defines what to preserve. A reference driver records what a part
 | [Array revision 2](operations/array-round-two.md) | Mixed-output filters, per-axis extrema, wide Sobel and YX measurements | qim3d d2d9cc0 | [Independent checks including integer splines](../bindings/python/test_array_round_two.py) | [Release measurements and consumer handover](../benchmarks/ARRAY_ROUND_TWO.md) |
 | [Wide integer morphology](operations/wide-morphology.md) | Six non-flat operations on YX and ZYX | [Independent Python integer calculations](../bindings/python/test_wide_morphology.py) | Explicit wide arithmetic | Consumer adoption and [measurements](../benchmarks/WIDE_MORPHOLOGY.md) on target hosts |
 | [Sampling and filter extensions](operations/qim3d-extensions.md) | Whole YX and ZYX images | qim3d 55068cb and SciPy 1.18.1 | [Adapter checks](../bindings/python/test_extensions.py) | [Verify dispatch limits](../benchmarks/QIM3D_EXTENSIONS.md) on target hosts |
-| [Threshold](operations/threshold.md) | UInt16 input, integral threshold in range, slices and windows | F# chunk kernel and qim3d 1.7.0 | Rust and private adapters | Test installed builds |
+| [Threshold](operations/threshold.md) | Typed levels on complete views and windows | F# chunk kernel and qim3d 1.7.0 | Rust and private adapters | Test installed builds |
 | [Binary images](operations/binary-images.md) | Byte and packed masks, dense rows and ZYX planes | UInt16 predicates, logic, counts and directional filters | Rust, Python whole arrays and .NET | Verify consumer chains |
 | [Ball morphology](operations/binary-morphology.md) | Dense samples and byte or packed masks, radii 0–32 | Squared distances and reflected directional passes | Rust exact and approximate, .NET and Python approximate | Verify chains within the consumer scheduler |
 | [RGB and vectors](operations/cpu-extension.md#components-and-color) | Packed RGB8 and three independent Float32 components | F# lookup loop and StackProcessing magnitude | Rust and private .NET calls | Confirm real reader layouts and metadata |
 | [Dense derivatives and rectangles](operations/array-analysis.md) | Gradient, Hessian, tensor eigenpairs, sliding extrema, integer Sobel | [Comparison](../reference/qim3d/analysis.py) | Rust and Python | Verify other CPUs and tensor degeneracies |
 | [Whole-array filters](operations/array-filters.md) | Footprints, grayscale morphology, Gaussian boundaries and reflected Sobel | [SciPy comparisons](../reference/qim3d/array_filters.py) | Rust and Python | Verify public qim3d dispatch and fallback |
-| [Cubic median](operations/median.md) | Zero or reflected exterior on nonsingleton axes, minimum and preferred typed scratch | [StackProcessing stages](../reference/stackprocessing/median.fsx) and full-sort oracle | Rust windows, C and .NET planes and volumes, Python volumes | [Plane timings](../benchmarks/median/PRODUCTION.md). Check pipeline speed and retention |
-| [Neighborhood maximum](operations/maximum.md) | UInt16, selected axes in ranks 1–4 | qim3d function and class, hand cases | Rust windows and private 3D adapters | Validate host dispatch and fallback in real pipelines |
-| [3D convolution](operations/convolution-3d.md) | Odd 3D weights in sampling order | StackProcessing public stages and independent SciPy correlation | Eight Rust window and plane types, six .NET plane types | [Fused integer arithmetic](numerics.md) |
+| [Cubic median](operations/median.md) | Zero or reflected exterior on nonsingleton axes, minimum and preferred typed scratch | [StackProcessing stages](../reference/stackprocessing/median.fsx) and full-sort oracle | Rust, Python and .NET volumes and windows, plus Rust and .NET planes | [Plane timings](../benchmarks/median/PRODUCTION.md). Check pipeline speed and retention |
+| [Neighborhood maximum](operations/maximum.md) | Selected axes in Rust ranks 1–4 | qim3d function and class, hand cases | Rust views and windows, Python and .NET ZYX calls | Validate host dispatch and fallback in real pipelines |
+| [3D convolution](operations/convolution-3d.md) | Odd 3D weights in sampling order | StackProcessing public stages and independent SciPy correlation | Eight types on views and windows, six .NET plane types | [Fused integer arithmetic](numerics.md) |
 | [Sequential raw I/O](operations/raw-stream.md) | Headerless Float32 ZYX | [File benchmarks](../benchmarks/CONVOLUTION.md) | Benchmark hosts only | Verify short reads, write failures and offset arithmetic before public use |
 | [Separable 3D Gaussian](operations/gaussian-3d.md) | Up to three 1D passes, isotropic or anisotropic | StackProcessing and qim3d, separate expected results | Rust full XY output with caller scratch | Check coefficients and rounding on each target before adapter dispatch |
 | [Single-axis convolution](operations/axis-pass.md) | Independent X, Y or Z pass on eight Rust and six binding types | C++ axis exports and F# differences 1–6 on M1 | Rust, C and .NET full XY planes | [Integer differences from C++](../reference/README.md#integer-plane-profiles) |

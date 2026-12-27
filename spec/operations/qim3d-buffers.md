@@ -18,8 +18,9 @@ Omission allocates that scratch. Reject unsupported dtypes, undersized
 buffers and size overflow. Preserve the existing floating path.
 
 Rust `array_filters::gaussian_derivative_workspace_bytes(shape, &params)`
-and `gaussian_integer_derivative_into(shape, src, dst, work, &params)`
-take ZYX dimensions and `Derivative` as for the floating variant. Apply
+and `gaussian_integer_derivative_into(src, &params, work, dst)`
+share the same `Derivative` parameters. The query takes ZYX dimensions.
+The operation gets its dimensions from matching contiguous ZYX views. Apply
 the selected axes in order. Skip zero scales, even on a derivative axis.
 Require at least one requested derivative and orders 0–6. Use the same
 normalized sampled Gaussian and Hermite factors as the floating operation.
@@ -51,7 +52,7 @@ Do not promise NaN payloads. The same rule applies per flat morphology pass.
 
 For same-precision `gaussian_into` / `gaussian_zyx_into` smoothing use
 `policy="propagate"` or the existing `"standard"` default. Rust
-`array_filters::gaussian_propagate_into(shape, src, dst, work, &params)`
+`array_filters::gaussian_propagate_into(src, &params, work, dst)`
 requires all orders zero. Omit zero-weight taps entirely. A contributing
 NaN or opposing infinities yields NaN. A single infinity sign dominates.
 Scale finite inputs locally on overflow and bound by the active finite
@@ -119,8 +120,8 @@ scratch remain dense. No source repack. Spline coefficients retain their
 existing storage. Preserve every dense dtype, order and boundary restriction.
 
 Rust `sampling::resample_strided_into`
-and `Spline::resample_strided_into` add ZYX element strides after the
-borrowed storage slice. Validate the last reachable element using checked
+and `Spline::resample_strided_into` take a borrowed storage slice, its
+logical shape and ZYX element strides. Both write a contiguous destination view. Validate the last reachable element using checked
 arithmetic. Dense and strided calls share interpolation and rounding.
 Use logical-index oracles, verify original pointers, guard channels, gaps,
 read-only views, invalid ranges, overlap and dense timing. Defer writable

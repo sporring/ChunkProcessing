@@ -1,6 +1,6 @@
 //! Single-threaded owner lookup trial. Compare releases with the same driver.
 use chunkprocessing::{
-    maximum_into, threshold_window_into, Comparison, Shape, View, ViewMut, Window,
+    maximum_windowed_into, threshold_windowed_into, Comparison, Shape, View, ViewMut, Window,
 };
 use std::time::Instant;
 
@@ -89,13 +89,13 @@ fn run(w: usize) {
                             .unwrap()
                             .at(origin)
                             .unwrap();
-                        threshold_window_into(s, 32768, Comparison::GreaterOrEqual, dst).unwrap();
+                        threshold_windowed_into(s, 32768, Comparison::GreaterOrEqual, dst).unwrap();
                     } else {
                         let dst = ViewMut::new(&mut out[z * area..], size)
                             .unwrap()
                             .at(origin)
                             .unwrap();
-                        maximum_into(s, [true; 3], dst).unwrap();
+                        maximum_windowed_into(s, [true; 3], dst).unwrap();
                     }
                 };
                 match layout {

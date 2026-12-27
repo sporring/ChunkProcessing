@@ -1,5 +1,10 @@
 # Candidate packages
 
+The next release target is **v0.2.0**. Examples using `0.1.0` refer to
+the published release or a build with the current source version fields.
+Use the actual version in the candidate feed for paths, package references
+and approval text. Keep local builds isolated from registry caches.
+
 The [Candidate packages workflow](../.github/workflows/packages.yml)
 prepares downloads for testing. It has no PyPI, NuGet.org or GitHub
 Release publication step. The first local checks ran on Apple M1.

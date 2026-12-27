@@ -33,7 +33,7 @@ unsafe fn labels<T: OrderedSample, L: objects::Label>(
     let view = View::new(src, shape.extents()).map_err(|_| INVALID)?;
     // SAFETY: exclusive spans checked above, including the scalar result.
     unsafe {
-        let n = chunkprocessing::volume::label_into(
+        let n = chunkprocessing::objects::label_into(
             view,
             k,
             slice::from_raw_parts_mut(work, len),
@@ -126,10 +126,11 @@ macro_rules! segmentation {
                 // SAFETY: ranges checked above. A trailing incomplete triple is unused.
                 unsafe {
                     objects::edt_into(
-                        shape,
-                        slice::from_raw_parts(src, size(n)?),
-                        slice::from_raw_parts_mut(dst, size(m)?),
+                        View::new(slice::from_raw_parts(src, size(n)?), shape.extents())
+                            .map_err(|_| INVALID)?,
                         slice::from_raw_parts_mut(work.cast(), size(len)? / 3),
+                        ViewMut::new(slice::from_raw_parts_mut(dst, size(m)?), shape.extents())
+                            .map_err(|_| INVALID)?,
                     )
                     .map_err(|_| INVALID)
                 }
@@ -170,8 +171,8 @@ macro_rules! boxes {
                 // SAFETY: checked count, alignment and pairwise disjointness.
                 unsafe {
                     objects::boxes_rank_into(
-                        shape,
-                        slice::from_raw_parts(src, size(n)?),
+                        View::new(slice::from_raw_parts(src, size(n)?), shape.extents())
+                            .map_err(|_| INVALID)?,
                         slice::from_raw_parts_mut(lo, rows),
                         slice::from_raw_parts_mut(hi, rows),
                         slice::from_raw_parts_mut(present, rows),
@@ -223,6 +224,17 @@ unsafe fn sample_mapping<'a>(
 
 // Strided calls pass the reachable storage length rather than logical count.
 // The core validates offsets against that span before the first destination store.
+// Dense inputs carry their extents. Interleaved channels need the explicit
+// strides and shape because the innermost step may exceed one element.
+macro_rules! sample_source {
+    ($input:expr, $shape:expr) => {
+        View::new($input, $shape.extents()).map_err(|_| INVALID)?
+    };
+    ($input:expr, $shape:expr, $steps:ident) => {
+        $input
+    };
+}
+
 macro_rules! input_shape {
     ($d:expr,$h:expr,$w:expr,$n:expr) => {
         domain($d, $h, $w, $n)
@@ -285,19 +297,18 @@ macro_rules! sample {
                     let input = read(src, size(n)?, &target)?;
                     let mapping = sample_mapping(operation, [a, b, c], size(m)?, &target)?;
                     sampling::$apply(
-                        shape,
-                        input,
-                        $(pitches::<$t>(volume::triple(
+                        sample_source!(input, shape $(, $steps)?),
+                        $(shape, pitches::<$t>(volume::triple(
                             $steps, (dst, m), (std::ptr::null_mut::<u64>(), 0),
                         )?)?,)?
-                        output,
                         mapping,
                         Options {
                             interpolation,
                             exterior,
                             fill,
                         },
-                        slice::from_raw_parts_mut(dst, size(m)?),
+                        ViewMut::new(slice::from_raw_parts_mut(dst, size(m)?), output.extents())
+                            .map_err(|_| INVALID)?,
                     )
                     .map_err(|_| INVALID)
                 }
@@ -383,15 +394,14 @@ macro_rules! spline {
                     sample_mapping(operation, [a, b, c], m, &scratch)?;
                     let map = sample_mapping(operation, [a, b, c], m, &target)?;
                     plan.$apply(
-                        shape,
-                        input,
-                        $(pitches::<$t>(volume::triple(
+                        sample_source!(input, shape $(, $steps)?),
+                        $(shape, pitches::<$t>(volume::triple(
                             $steps, (dst, m as u64), (work, len as u64),
                         )?)?,)?
-                        output,
                         map,
-                        slice::from_raw_parts_mut(dst, m),
                         slice::from_raw_parts_mut(work, len),
+                        ViewMut::new(slice::from_raw_parts_mut(dst, m), output.extents())
+                            .map_err(|_| INVALID)?,
                     )
                     .map_err(|_| INVALID)
                 }

@@ -1,5 +1,6 @@
 //! Connected objects and Euclidean distance transforms.
-use crate::{filled, region::Result, ImageError, Region, Shape, ViewMut, Window};
+pub use crate::volume::{connected_components_into, edit_into, label_into, signed_distance_into};
+use crate::{filled, region::Result, ImageError, Region, Shape, View, ViewMut, Window};
 
 mod slabs;
 pub use slabs::{
@@ -54,21 +55,24 @@ impl Label for usize {
 }
 
 /// Label nonzero components in a fully covered domain using caller-provided parent storage.
-pub fn connected_components_into(
+pub fn connected_components_windowed_into(
     src: Window<u8, 3>,
-    labels: &mut [u32],
     parents: &mut [u32],
+    dst: ViewMut<u32, 3>,
 ) -> Result<u32> {
-    Ok(label_into(src, 1, labels, parents)? as u32)
+    Ok(label_windowed_into(src, 1, parents, dst)? as u32)
 }
 
 /// Faces (1), faces and edges (2), or all neighbors (3).
-pub fn label_into<T: crate::OrderedSample, L: Label>(
+/// Supply the entire domain, a parent table and a contiguous, zero-origin
+/// output view. The window may span multiple independent owners.
+pub fn label_windowed_into<T: crate::OrderedSample, L: Label>(
     src: Window<T, 3>,
     connectivity: u8,
-    labels: &mut [L],
     parents: &mut [L],
+    dst: ViewMut<L, 3>,
 ) -> Result<usize> {
+    let labels = dst.packed_for(src.shape())?;
     match connectivity {
         1 => label::<_, _, 1>(src, false, labels, parents),
         2 => label::<_, _, 2>(src, false, labels, parents),
@@ -173,27 +177,28 @@ fn label<T: crate::OrderedSample, L: Label, const K: u8>(
     Ok(count)
 }
 
-/// Half-open bounds for positive IDs. One row per ID, with zeroed gaps.
+/// Half-open ZYX bounds for positive IDs in a contiguous, zero-origin label view.
+/// One row per ID, with zeroed gaps.
 pub fn boxes_into<L: Copy + TryInto<usize>>(
-    shape: Shape<3>,
-    labels: &[L],
+    labels: View<L, 3>,
     starts: &mut [[usize; 3]],
     stops: &mut [[usize; 3]],
     present: &mut [u8],
 ) -> Result<()> {
-    boxes_rank_into(shape, labels, starts, stops, present)
+    boxes_rank_into(labels, starts, stops, present)
 }
 
-/// YX uses a trailing singleton axis. ZYX uses the full shape.
+/// Like [boxes_into] with either YX or ZYX output coordinates.
+/// For YX, supply a label view of shape `[height, width, 1]`.
 pub fn boxes_rank_into<L: Copy + TryInto<usize>, const D: usize>(
-    shape: Shape<3>,
-    labels: &[L],
+    labels: View<L, 3>,
     starts: &mut [[usize; D]],
     stops: &mut [[usize; D]],
     present: &mut [u8],
 ) -> Result<()> {
+    let shape = labels.shape();
+    let labels = labels.into_packed()?;
     if !(D == 3 || (D == 2 && shape.extents()[2] == 1))
-        || labels.len() != shape.elements()?
         || starts.len() != present.len()
         || stops.len() != present.len()
     {
@@ -235,7 +240,7 @@ pub enum Edit {
     FillHoles(u32, u8),
 }
 /// Edit a full mask by component size using caller-owned labels, parents and counts.
-pub fn edit_into(
+pub fn edit_windowed_into(
     src: Window<u8, 3>,
     edit: Edit,
     labels: &mut [u32],
@@ -391,17 +396,17 @@ impl DistanceWorkspace {
         })
     }
     /// Compute signed distances to the opposite class in a full-XY slab using the reserved scratch.
-    pub fn signed_into(&mut self, src: Window<u8, 3>, dst: ViewMut<f32, 3>) -> Result<()> {
+    pub fn signed_windowed_into(&mut self, src: Window<u8, 3>, dst: ViewMut<f32, 3>) -> Result<()> {
         let output = dst.region();
         if src.shape() != self.domain || output.shape().extents()[0] > self.limit as u64 {
             return Err(ImageError::Layout);
         }
-        signed_distance_into(src, self.radius, &mut self.field, &mut self.line, dst)
+        signed_distance_windowed_into(src, self.radius, &mut self.field, &mut self.line, dst)
     }
 }
 
 /// Compute a signed distance slab with caller scratch from [distance_scratch_for].
-pub fn signed_distance_into(
+pub fn signed_distance_windowed_into(
     src: Window<u8, 3>,
     radius: usize,
     field: &mut [f64],
@@ -448,23 +453,23 @@ impl DistancePlanes for (&[&[u8]], &mut [&mut [f32]]) {
 /// Input planes cover exactly distance_input_range. Independent outputs
 /// are consecutive in global Z, with no synthetic padding or scatter copy.
 pub fn signed_distance_slab_into(
+    masks: &[&[u8]],
     domain: Shape<3>,
     radius: usize,
     first: u64,
-    masks: &[&[u8]],
-    outputs: &mut [&mut [f32]],
     field: &mut [f64],
     line: &mut [f64],
+    outputs: &mut [&mut [f32]],
 ) -> Result<()> {
-    signed_distance_planes_into(domain, radius, first, &mut (masks, outputs), field, line)
+    signed_distance_planes_into(&mut (masks, outputs), domain, radius, first, field, line)
 }
 
 /// Compute on a borrowed plane table, including large windows.
 pub fn signed_distance_planes_into(
+    planes: &mut impl DistancePlanes,
     domain: Shape<3>,
     radius: usize,
     first: u64,
-    planes: &mut impl DistancePlanes,
     field: &mut [f64],
     line: &mut [f64],
 ) -> Result<()> {
@@ -592,18 +597,30 @@ fn distance<T>(
     Ok(())
 }
 
-/// Full-domain, unsigned unit-grid distance. Only the envelope needs scratch.
+/// Write the Euclidean distance to the nearest zero on a unit grid.
+///
+/// Both views must be contiguous, start at the origin and have equal ZYX
+/// extents. Supply one scratch triple per sample of the longest axis.
+/// The three passes reuse the destination. If every sample is foreground,
+/// distances are measured from a virtual site at `(-1, 0, 0)`.
+///
+/// ```
+/// use chunkprocessing::{objects::edt_into, View, ViewMut};
+/// let dims = [1, 2, 3];
+/// let mask = View::new(&[0u8, 1, 1, 1, 1, 1], dims)?;
+/// let mut distances = [0.; 6];
+/// edt_into(mask, &mut [[0.; 3]; 3], ViewMut::new(&mut distances, dims)?)?;
+/// assert_eq!(distances, [0., 1., 2., 1., 2f64.sqrt(), 5f64.sqrt()]);
+/// # Ok::<(), chunkprocessing::ImageError>(())
+/// ```
 pub fn edt_into<T: crate::OrderedSample>(
-    shape: Shape<3>,
-    src: &[T],
-    dst: &mut [f64],
+    src: View<T, 3>,
     line: &mut [[f64; 3]],
+    dst: ViewMut<f64, 3>,
 ) -> Result<()> {
-    let n = shape.elements()?;
-    let [d, h, w] = shape.extents().map(|v| v as usize);
-    if src.len() != n || dst.len() != n {
-        return Err(ImageError::Buffer);
-    }
+    let [d, h, w] = src.shape().extents().map(|v| v as usize);
+    let dst = dst.packed_for(src.shape())?;
+    let src = src.into_packed()?;
     if line.len() < d.max(h).max(w) {
         return Err(ImageError::Workspace);
     }

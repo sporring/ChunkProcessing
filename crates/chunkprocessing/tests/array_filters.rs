@@ -45,7 +45,12 @@ fn upper_median_and_reflected_ramp() {
     assert_eq!(dst.as_slice(), data("median2"));
     for rank in [2, 3] {
         let mut out = [0f32; 3];
-        sobel_magnitude_into([1, 1, 3], rank, &[0f32, 1., 2.], &mut out).unwrap();
+        sobel_magnitude_into(
+            View::new(&[0f32, 1., 2.], [1, 1, 3]).unwrap(),
+            rank,
+            ViewMut::new(&mut out, [1, 1, 3]).unwrap(),
+        )
+        .unwrap();
         assert_eq!(
             out.as_slice(),
             data(&format!("sobel{rank}"))
@@ -89,24 +94,22 @@ fn boundaries_and_invalid_layouts() {
     let g = Gaussian::new([1.; 3], Some([1; 3]), GaussianMode::ZyxReflect).unwrap();
     let mut dst = [77.; 3];
     assert!(gaussian_into(
-        [1, 1, 3],
-        &[1.; 3],
-        &mut dst,
-        &mut [0.; 5],
+        View::new(&[1.; 3], [1, 1, 3]).unwrap(),
         &g,
         Mode::Wrap,
-        0.
+        0.,
+        &mut [0.; 5],
+        ViewMut::new(&mut dst, [1, 1, 3]).unwrap()
     )
     .is_err());
     assert_eq!(dst, [77.; 3]);
     gaussian_into(
-        [1, 1, 3],
-        &[1.; 3],
-        &mut dst,
-        &mut [0.; 6],
+        View::new(&[1.; 3], [1, 1, 3]).unwrap(),
         &g,
         Mode::Constant,
         1.,
+        &mut [0.; 6],
+        ViewMut::new(&mut dst, [1, 1, 3]).unwrap(),
     )
     .unwrap();
     assert_eq!(dst, [1.; 3]);
@@ -129,7 +132,12 @@ fn shared_centered_ramp_and_promoted_sobel() {
         assert_eq!(Some(v), fixture["dx"][i].as_f64());
     }
     let mut bits = [0u16; 3];
-    sobel_magnitude_into([1, 1, 3], 2, &[0u8, 3, 6], &mut bits).unwrap();
+    sobel_magnitude_into(
+        View::new(&[0u8, 3, 6], [1, 1, 3]).unwrap(),
+        2,
+        ViewMut::new(&mut bits, [1, 1, 3]).unwrap(),
+    )
+    .unwrap();
     assert_eq!(bits, [0x4a00, 0x4800, 0x4a00]);
 }
 
@@ -222,14 +230,19 @@ fn float64_propagation_is_independent_of_plane_scratch() {
                         cval: if ordinary { 7.25 } else { -0. },
                     };
                     gaussian_propagate_into(
-                        shape,
-                        &src,
-                        &mut line,
-                        &mut scratch[..width.max(6)],
+                        View::new(&src, shape.map(|v| v as u64)).unwrap(),
                         &p,
+                        &mut scratch[..width.max(6)],
+                        ViewMut::new(&mut line, shape.map(|v| v as u64)).unwrap(),
                     )
                     .unwrap();
-                    gaussian_propagate_into(shape, &src, &mut out, &mut scratch, &p).unwrap();
+                    gaussian_propagate_into(
+                        View::new(&src, shape.map(|v| v as u64)).unwrap(),
+                        &p,
+                        &mut scratch,
+                        ViewMut::new(&mut out, shape.map(|v| v as u64)).unwrap(),
+                    )
+                    .unwrap();
                     for (&a, &b) in line.iter().zip(&out) {
                         assert!(a.to_bits() == b.to_bits() || a.is_nan() && b.is_nan());
                     }
@@ -246,7 +259,13 @@ fn float64_propagation_is_independent_of_plane_scratch() {
         };
         for constant in [0.1, -0., f64::MAX] {
             src.fill(constant);
-            gaussian_propagate_into(shape, &src, &mut out, &mut scratch, &p).unwrap();
+            gaussian_propagate_into(
+                View::new(&src, shape.map(|v| v as u64)).unwrap(),
+                &p,
+                &mut scratch,
+                ViewMut::new(&mut out, shape.map(|v| v as u64)).unwrap(),
+            )
+            .unwrap();
             assert!(out.iter().all(|v| v.to_bits() == constant.to_bits()));
         }
     }

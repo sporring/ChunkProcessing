@@ -254,8 +254,8 @@ fn add_bins<T: Copy + Into<f64>>(samples: &[T], edges: &[f64], bins: &mut [u64])
     }
     Ok(())
 }
-/// Add corresponding histogram counts. Discard partial state on overflow.
-pub fn merge_counts(dst: &mut [u64], counts: &[u64]) -> Result<()> {
+/// Add corresponding histogram counts into `dst`. Overflow leaves it unchanged.
+pub fn merge_counts_into(counts: &[u64], dst: &mut [u64]) -> Result<()> {
     if dst.len() != counts.len() {
         return Err(ImageError::Buffer);
     }

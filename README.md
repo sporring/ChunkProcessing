@@ -9,9 +9,15 @@ buffer can be reused.
 
 > An algorithm operates on a logical image region independently of its physical partitioning. The caller determines storage, lifetime, scheduling and execution granularity. ChunkProcessing determines numerical computation and required input support.
 
-**Using the development sources?** See [changes since 0.1.0](docs/MIGRATION.md)
-and [whole volumes and Z windows](docs/API.md#whole-volumes-and-z-windows).
-The installation commands below install the published release.
+**Published release [v0.1.0](https://github.com/sporring/ChunkProcessing/tree/v0.1.0)** ·
+[Installation](#installation) · [v0.1.0 API guide](https://github.com/sporring/ChunkProcessing/blob/v0.1.0/docs/API.md)
+
+**Next release v0.2.0 (in development)** · [Build from source](docs/API.md#build-from-source) ·
+[Migration from v0.1.0](docs/MIGRATION.md) · [What changed](CHANGELOG.md)
+
+The examples below use v0.1.0 unless marked as development features.
+For v0.2.0 development, build the bindings and native library from the
+same checkout. Local builds still carry the 0.1.0 version number.
 
 ## Installation
 
@@ -53,7 +59,7 @@ dotnet package add ChunkProcessing --version 0.1.0
 ```
 
 The package includes the managed API and native libraries. NuGet selects
-the native library for your platform. See the [C# example](docs/API.md#maximum-in-three-languages).
+the native library for your platform. See the [C# and F# examples](docs/API.md#maximum-in-three-languages).
 
 For file I/O, add the packages you need. Each one also pulls in the
 matching numerical package.
@@ -110,22 +116,47 @@ and [HDF5 comparison with h5py](benchmarks/hdf5/README.md) for speed and memory 
 | Python | Contiguous NumPy arrays or explicit Z windows in development builds | Process resident images and volumes without implicit layout conversions |
 | .NET | Typed spans or independently allocated planes with active byte lengths | Integrate kernels into pooled, streaming F# or C# pipelines |
 
+### Complete images and windows in v0.2.0 development
+
+Use the short call for a complete image. When the input spans several
+allocations or you need only part of the output, supply a window.
+Both paths use the same numerical kernel.
+
+| Interface | Complete input and output | Borrowed window |
+|---|---|---|
+| Rust | `maximum_into(view, axes, dst)` | `maximum_windowed_into(window, axes, dst)` |
+| Python | `cp.maximum_into(src, dst)` | `window.maximum_into(z, dst)` |
+| .NET | `Native.MaximumInto(shape, src, dst)` | `Native.MaximumWindowInto<T>(shape, slabs, z, dst)` |
+
+In Rust, pass the source first, then parameters, workspace and the
+destination. For example, use `filters::median_into(src, radius, work, dst)`
+or `filters::median_windowed_into(window, radius, work, dst)`. See the
+[v0.2.0 signatures](spec/operations/argument-order.md) for multi-output calls.
+
+For reusable Rust filters, call `gaussian.apply(view, work, dst)` or
+`gaussian.apply_windowed(window, work, dst)`. The caller supplies the
+same kind of scratch in either case. See [working examples and paired
+operations](docs/API.md#whole-volumes-and-z-windows).
+
 For a radius-one maximum in a deep stack, the interior output plane needs
 only three input planes. The host can keep those planes alive, lend them
 to the kernel and retire the oldest when no longer needed. No combined
 halo image is required. Rust [plane calls](docs/API.md#borrow-full-xy-planes-in-rust)
-can reuse a checked `PlaneWindow` for successive output coordinates. Calling a whole-volume filter separately on each
-piece would instead create artificial image boundaries.
+can reuse a checked `PlaneWindow` for successive output coordinates.
+Filtering each piece as a separate image creates artificial boundaries.
 
-Memory requirements vary by operation. A threshold needs only input and
-output. The [median filter](docs/API.md#median-filter) lets you choose
-between minimum workspace and faster rolling histograms for 5³ and 7³
-UInt8 and UInt16 neighborhoods. Both give identical results. [Six-connected labeling](spec/operations/slab-labels.md)
+Memory requirements vary by operation. Thresholding a contiguous chunk
+needs only input and output, regardless of how many planes it spans.
+The [median filter](docs/API.md#median-filter) lets you choose
+between minimum workspace and optional rolling histograms for 5³ and 7³
+UInt8 and UInt16 neighborhoods. Both give identical results.
+[Six-connected labeling](spec/operations/slab-labels.md)
 in the Rust and .NET development builds can process separate planes.
 The caller retains global equivalences and replays labels after the final
-join. Python accepts one array or a complete list of Z slabs for labeling. Spline interpolation needs a
-coefficient field. The [API guide](docs/API.md) describes the storage contract and
-which entry points support streaming.
+join. In development builds, Python labeling accepts either one array
+or a list of Z slabs covering the entire image. Spline interpolation
+needs a coefficient field. The [API guide](docs/API.md) describes the
+storage contract and which entry points support streaming.
 
 ## What you can compute
 

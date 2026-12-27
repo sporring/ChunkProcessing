@@ -12,6 +12,7 @@ Read [README.md](README.md) and [DESIGN.md](DESIGN.md) first. The design is a pr
 
 ## Performance and ownership
 
+- Follow the [Rust argument order](spec/operations/argument-order.md) for out-of-place numerical kernels. After any receiver, put sources first, then parameters and workspace, then destinations. Infer complete image extents from views where possible. Keep explicit layout metadata for flat planes, partial domains and interleaved strides.
 - Follow the [CPU portability notes](docs/CPU.md). Mark hardware-sensitive loops with `CPU tuning` and rounding-sensitive choices with `CPU numerics`. Preserve the safe Rust path. Record which builds and processors were measured. Keep CPU selection internal and independent of client semantics.
 - Pair wrappers with matching native builds. Document supported operations and limits in [the binding contract](spec/bindings.md) and verify them in tests. Avoid runtime operation discovery. Keep availability, ABI and buffer safety checks.
 

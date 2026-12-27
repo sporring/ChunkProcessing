@@ -13,16 +13,23 @@ At level 256, the samples 255, 256 and 257 produce respectively 0, 1, 1 in Stack
 
 ## Region and memory contract
 
-```rust
-pub fn threshold_into<T: Copy + PartialOrd>(input: &[T], level: T, comparison: Comparison,
-                      output: &mut [u8]) -> Result<(), LengthMismatch>
-```
+Use `threshold_into(src, level, comparison, dst)` for a complete
+`View<T, D>` and matching `ViewMut<u8, D>`. Use
+`threshold_windowed_into(window, level, comparison, dst)` for a
+`Window<T, D>` and a destination at global coordinates. Both return
+`Result<(), ImageError>`. Require the coverage and positive extents
+in the [window contract](../windows.md). Reject mismatched shapes on
+complete views before writing. A flat chunk of N samples can use extent
+`[N]`. Each contiguous intersection is one run even across plane boundaries.
+The slice loop is internal and has no spatial assumptions. After origin
+and shape checks, one-dimensional views can use this loop directly.
+Ignore unused capacity and reject nonzero origins even on this path.
 
-For example, `threshold_into(&[255, 256, 257], 256, Comparison::Greater, &mut mask)?` writes `[0, 0, 1]` into a three-byte mask. Select the comparison once per slice. Both modes must work at every UInt16 level, including strict comparison at 65535 and inclusive comparison at zero. Require only natural element alignment. Process partial final vectors without reading or writing beyond the slices. Check optimized code generation separately from the portable correctness tests.
+For example, `threshold_into(View::new(&[255, 256, 257], [3])?, 256, Comparison::Greater, ViewMut::new(&mut mask, [3])?)?` writes `[0, 0, 1]` into a three-byte mask. Select the comparison once per slice. Both modes must work at every UInt16 level, including strict comparison at 65535 and inclusive comparison at zero. Require only natural element alignment. Process partial final vectors without reading or writing beyond the slices. Check optimized code generation separately from the portable correctness tests.
 
-For each output interval read only the matching input interval. No halo, reduction or shared mutable state is needed. The Rust API takes a borrowed slice of typed values, an explicit comparison mode and a caller-owned mutable byte slice. It writes one 0 or 1 per sample, performs no allocation and requires no scratch buffer. The [private Python adapter](../../bindings/README.md) validates and lends the Boolean destination directly.
+For each output interval read only the matching input interval. No halo, reduction or shared mutable state is needed. The caller lends the input and byte mask and specifies the comparison. It writes one 0 or 1 per sample, performs no allocation and requires no scratch buffer. The [private Python adapter](../../bindings/README.md) validates and lends the Boolean destination directly.
 
-An empty input and empty output succeed. Unequal lengths return `LengthMismatch` before any write. The safe Rust signature excludes aliasing. The private ABI checks memory ranges before constructing slices. Python requires a finite level in the source range and an integer level for integer samples. See the [level rules](../scalar-types.md) for floating-point and Boolean inputs.
+The flat binding accepts two empty spans and rejects unequal lengths before any write. Rust views always have positive extents. The safe Rust signature excludes aliasing. The private ABI checks memory ranges before constructing slices. Python requires a finite level in the source range and an integer level for integer samples. See the [level rules](../scalar-types.md) for floating-point and Boolean inputs.
 
 ## Evidence
 

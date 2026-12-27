@@ -1,8 +1,13 @@
 //! Map global output coordinates into borrowed input regions.
+pub use crate::volume::{affine_into, crop_into, resize_into};
 use crate::{region::Result, ImageError, Shape, ViewMut, Window};
 
 /// Copy the input region at the output origin plus a ZYX offset into the destination.
-pub fn crop_into<T: Copy>(src: Window<T, 3>, offset: [u64; 3], dst: ViewMut<T, 3>) -> Result<()> {
+pub fn crop_windowed_into<T: Copy>(
+    src: Window<T, 3>,
+    offset: [u64; 3],
+    dst: ViewMut<T, 3>,
+) -> Result<()> {
     let output = dst.region();
     let mut origin = output.origin();
     for (a, b) in origin.iter_mut().zip(offset) {
@@ -21,7 +26,7 @@ pub enum Interpolation {
 }
 
 /// Resize using global endpoint coordinates and the selected interpolation rule.
-pub fn resize_into<T: crate::Scalar>(
+pub fn resize_windowed_into<T: crate::Scalar>(
     src: Window<T, 3>,
     shape: Shape<3>,
     mode: Interpolation,
@@ -129,7 +134,7 @@ fn resize_rows<T: crate::Scalar, R: FnMut(u64) -> T>(
 }
 
 /// Resample an output region by mapping global coordinates into a borrowed input window.
-pub fn affine_into(
+pub fn affine_windowed_into(
     src: Window<f32, 3>,
     rows: [[f64; 4]; 3],
     background: f32,

@@ -14,7 +14,7 @@ fn reusable_two_plane_state() {
         let input = if z == 4095 { [1; 4] } else { [1, 0, 0, 1] };
         let old = if z == 0 { &[][..] } else { &prev[..] };
         let LabelScan::Complete(n) =
-            label_plane_into(shape, &input, old, used, &mut table, &mut dst).unwrap()
+            label_plane_into(&input, old, shape, used, &mut table, &mut dst).unwrap()
         else {
             panic!()
         };

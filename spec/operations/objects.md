@@ -18,13 +18,16 @@ Check a single foreground voxel in a large zero field with r = 2. Expect −1 at
 
 ### Whole-volume six-connectivity
 
-`volume::connected_components_into(src, parents, dst)?` returns the
+`objects::connected_components_into(src, parents, dst)?` returns the
 UInt32 count, excluding background. Use the [volume views](../windows.md#operation-signatures)
 and at least `objects::label_workspace_len(src.shape())?` UInt32 parents
 (ceil(N/2) + 1). The source is UInt8. Any nonzero value is foreground.
 Label face-connected samples in first ZYX occurrence order, starting at
 one, with zero background. Resolve late bridges before returning. Reuse
 the global window algorithm, with no allocation or temporary mask.
+For independently allocated inputs use
+`objects::connected_components_windowed_into(window, parents, dst)`
+with a contiguous zero-origin destination view covering the entire domain.
 Test a late bridge, diagonal contacts, a singleton and insufficient scratch.
 
 ### Consumer references

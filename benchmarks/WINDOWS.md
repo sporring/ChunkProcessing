@@ -53,7 +53,7 @@ owners in order and compares contiguous runs directly. A run can span
 many rows. If either side has gaps the kernel restricts each row to the
 intersection. The new path eliminates both row searches and many short
 comparisons. The dense Python and .NET threshold bindings already call
-the flat slice implementation. These gains apply to `threshold_window_into`.
+the flat slice implementation. These gains apply to `threshold_windowed_into`.
 
 For full-width extrema on leading-axis slabs in rank 3 or 4, a cursor
 tracks the center owner. At most three borrowed references resolve its

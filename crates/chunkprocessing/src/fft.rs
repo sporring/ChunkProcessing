@@ -52,7 +52,7 @@ pub fn forward_real_into(src: View<f32, 3>, mut dst: ViewMut<Complex32, 3>) -> R
     let (src, dst) = (dense(src)?, dense_mut(&mut dst)?);
     let plan = real_plan(shape, spectrum)?;
     let mut row = crate::filled(shape.extents()[2] as usize, 0.)?;
-    plan.forward_real_into(src, dst, &mut row, &mut plan.scratch(false)?)
+    plan.forward_real_into(src, &mut row, &mut plan.scratch(false)?, dst)
 }
 
 /// Invert a packed spectrum, overwriting it to avoid a full spectrum copy.
@@ -65,7 +65,7 @@ pub fn inverse_real_consume(
     let spectrum = src.region().shape();
     let (src, dst) = (dense_mut(&mut src)?, dense_mut(&mut dst)?);
     let plan = real_plan(shape, spectrum)?;
-    plan.inverse_real_consume(src, dst, &mut plan.scratch(true)?)
+    plan.inverse_real_consume(src, &mut plan.scratch(true)?, dst)
 }
 
 /// Invert a packed spectrum, preserving it with one full packed copy.
@@ -78,15 +78,15 @@ pub fn inverse_real_into(src: View<Complex32, 3>, mut dst: ViewMut<f32, 3>) -> R
     let mut copy = Vec::new();
     copy.try_reserve_exact(src.len()).map_err(|_| Workspace)?;
     copy.extend_from_slice(src);
-    plan.inverse_real_consume(&mut copy, dst, &mut plan.scratch(true)?)
+    plan.inverse_real_consume(&mut copy, &mut plan.scratch(true)?, dst)
 }
 
 /// Transform a full complex volume into a separate destination of equal shape.
 /// Set `inverse` to true for the normalized inverse.
 pub fn complex_into(
     src: View<Complex32, 3>,
-    mut dst: ViewMut<Complex32, 3>,
     inverse: bool,
+    mut dst: ViewMut<Complex32, 3>,
 ) -> Result<()> {
     let shape = src.region().shape();
     if shape != dst.region().shape() {
@@ -94,7 +94,7 @@ pub fn complex_into(
     }
     let (src, dst) = (dense(src)?, dense_mut(&mut dst)?);
     let plan = Plan::complex(shape.extents().map(|n| n as usize))?;
-    plan.complex_into(src, dst, inverse, &mut plan.scratch(inverse)?)
+    plan.complex_into(src, inverse, &mut plan.scratch(inverse)?, dst)
 }
 
 /// Transform a full complex volume in place. Set `inverse` to true for
@@ -322,9 +322,9 @@ impl Plan {
     pub fn forward_real_into(
         &self,
         src: &[f32],
-        dst: &mut [C],
         row: &mut [f32],
         work: &mut [C],
+        dst: &mut [C],
     ) -> Result<()> {
         let Transform::Real(volume, f, _) = &self.0 else {
             return Err(Kernel);
@@ -345,8 +345,8 @@ impl Plan {
     pub fn inverse_real_consume(
         &self,
         src: &mut [C],
-        dst: &mut [f32],
         work: &mut [C],
+        dst: &mut [f32],
     ) -> Result<()> {
         let Transform::Real(volume, _, b) = &self.0 else {
             return Err(Kernel);
@@ -384,9 +384,9 @@ impl Plan {
     pub fn complex_into(
         &self,
         src: &[C],
-        dst: &mut [C],
         inverse: bool,
         work: &mut [C],
+        dst: &mut [C],
     ) -> Result<()> {
         let Transform::Complex(volume, a) = &self.0 else {
             return Err(Kernel);

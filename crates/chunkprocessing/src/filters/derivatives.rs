@@ -125,7 +125,7 @@ fn compute<const N: usize>(
 }
 
 /// Write first differences in XYZ order for a full-XY interval.
-pub fn gradient_into(
+pub fn gradient_windowed_into(
     src: Window<f32, 3>,
     boundary: PlaneBoundary,
     dst: [ViewMut<f32, 3>; 3],
@@ -133,7 +133,7 @@ pub fn gradient_into(
     interval(src, boundary, dst)
 }
 /// Write six independent Hessian components for a full-XY interval.
-pub fn hessian_into(
+pub fn hessian_windowed_into(
     src: Window<f32, 3>,
     boundary: PlaneBoundary,
     dst: SymmetricMatrix3<ViewMut<f32, 3>>,
@@ -141,7 +141,7 @@ pub fn hessian_into(
     interval(src, boundary, dst.into_upper_triangle())
 }
 /// Write the trace of the Hessian for a full-XY interval.
-pub fn laplacian_into(
+pub fn laplacian_windowed_into(
     src: Window<f32, 3>,
     boundary: PlaneBoundary,
     dst: ViewMut<f32, 3>,

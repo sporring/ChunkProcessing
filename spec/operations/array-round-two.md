@@ -15,7 +15,7 @@ overflow and writable separation before mutation. No image staging.
 
 * `sobel_magnitude_into(src, out, work=None, *, directional="wide")`
   is opt-in. Keep wrap as default and existing saturate unchanged.
-  Rust `array_filters::sobel_wide_into(shape, rank, src, dst)` uses
+  Rust `array_filters::sobel_wide_into(src, rank, dst)` uses
   reflected [-1,0,1] and [1,2,1] along other axes without normalization.
   Signed or unsigned 8/16/32-bit inputs give Float16/32/64 outputs respectively.
   Each signed Int64 direction is bounded by 16 times the input range.
@@ -37,7 +37,7 @@ overflow and writable separation before mutation. No image staging.
   order, axes=None, radius=None, mode="reflect", cval=0, scratch=None)`
   accept all six integer sources to Float32/64. Derivatives also retain
   equal floating types. Rust `gaussian_lines_into` and
-  `gaussian_derivative_into(shape, src, dst, work, params)` borrow source
+  `gaussian_derivative_into(src, params, work, dst)` borrow source
   values directly on pass one, including 32-bit integers. Float64 symmetric
   pair or odd difference, farthest first, FMA, typed destination between
   passes, one destination-typed longest line on these paths. Keep existing

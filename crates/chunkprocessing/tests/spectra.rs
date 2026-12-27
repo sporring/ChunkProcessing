@@ -1,4 +1,4 @@
-use chunkprocessing::{spectra::*, ImageError};
+use chunkprocessing::{spectra::*, ImageError, View, ViewMut};
 use std::f64::consts::TAU;
 fn close(x: f32, y: f64) {
     assert!(
@@ -69,7 +69,11 @@ fn dft_and_packing() {
 fn shift_and_validation() {
     let a = std::array::from_fn::<_, 5, _>(|i| [i as f32, -(i as f32)]);
     let mut b = [[0.; 2]; 5];
-    shift_into([5, 1, 1], &a, &mut b).unwrap();
+    shift_into(
+        View::new(&a, [5, 1, 1]).unwrap(),
+        ViewMut::new(&mut b, [5, 1, 1]).unwrap(),
+    )
+    .unwrap();
     assert_eq!(b, [a[3], a[4], a[0], a[1], a[2]]);
     assert!(FftPlan::new([5, 1, 1], 0).is_err());
     let mut plan = FftPlan::new([5, 1, 1], 3).unwrap();

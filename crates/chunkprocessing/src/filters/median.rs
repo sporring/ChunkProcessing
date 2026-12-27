@@ -166,15 +166,15 @@ float_output!(f64, u8, i8, u16, i16, u32, i32);
 /// # Examples
 ///
 /// ```
-/// use chunkprocessing::{filters, ViewMut, Window};
+/// use chunkprocessing::{filters, View, ViewMut};
 ///
 /// let src: Vec<u16> = (0..125).collect();
-/// let input = Window::whole(&src, [5, 5, 5]).unwrap();
+/// let input = View::new(&src, [5, 5, 5]).unwrap();
 /// let mut dst = [0u16; 125];
 /// let n = filters::median_preferred_scratch_len::<u16>(input.shape(), 2).unwrap();
 /// let mut work = vec![0u16; n];
 /// let output = ViewMut::new(&mut dst, [5, 5, 5]).unwrap();
-/// filters::median_into(input, 2, output, &mut work).unwrap();
+/// filters::median_into(input, 2, &mut work, output).unwrap();
 /// assert_eq!((dst[62], dst[0]), (62, 0));
 /// ```
 pub fn median_preferred_scratch_len<T: MedianSample>(
@@ -242,37 +242,37 @@ const MAX_ROWS: usize = 11 * 11;
 ///
 /// A singleton domain axis contributes one position. Exterior zeros count
 /// as votes. Floating samples use total order. For half-sample reflection
-/// use [median_with_boundary_into]. Supply the clipped halo and at least
+/// use [median_with_boundary_windowed_into]. Supply the clipped halo and at least
 /// [median_scratch_len_for] elements.
 /// See [median_preferred_scratch_len] for optional histogram workspace.
-pub fn median_into<T: MedianSample>(
+pub fn median_windowed_into<T: MedianSample>(
     src: Window<T, 3>,
     radius: usize,
-    dst: ViewMut<T, 3>,
     scratch: &mut [T],
+    dst: ViewMut<T, 3>,
 ) -> Result<()> {
-    median_with_boundary_into(src, radius, Boundary::Zero, dst, scratch)
+    median_with_boundary_windowed_into(src, radius, Boundary::Zero, scratch, dst)
 }
 
 /// Reflect or zero-extend only at the physical boundary.
-pub fn median_with_boundary_into<T: MedianSample>(
+pub fn median_with_boundary_windowed_into<T: MedianSample>(
     src: Window<T, 3>,
     radius: usize,
     boundary: Boundary,
-    dst: ViewMut<T, 3>,
     scratch: &mut [T],
+    dst: ViewMut<T, 3>,
 ) -> Result<()> {
-    median_output_into(src, radius, boundary, dst, scratch)
+    median_output_windowed_into(src, radius, boundary, scratch, dst)
 }
 
 /// Select each median in the input type and convert once. Use
 /// [median_scratch_len_for] or [median_preferred_scratch_len].
-pub fn median_output_into<T: MedianSample, U: MedianOutput<T>>(
+pub fn median_output_windowed_into<T: MedianSample, U: MedianOutput<T>>(
     src: Window<T, 3>,
     radius: usize,
     boundary: Boundary,
-    mut dst: ViewMut<U, 3>,
     scratch: &mut [T],
+    mut dst: ViewMut<U, 3>,
 ) -> Result<()> {
     let n = median_scratch_len_for(src.shape(), radius)?;
     if scratch.len() < n {
@@ -331,12 +331,13 @@ fn radii(shape: Shape<3>, radius: usize) -> [u64; 3] {
 /// The source can be a checked descriptor table of arbitrary feasible depth.
 /// Pass only the active scratch prefix. A buffer at least as large as
 /// [median_preferred_scratch_len] permits using that entire prefix.
+/// Pass a complete, contiguous zero-origin YX destination for the chosen Z.
 pub fn median_plane_into<T: MedianSample>(
     src: PlaneWindow<'_, T, impl AsRef<[T]>>,
     z: usize,
     radius: usize,
-    dst: &mut [T],
     scratch: &mut [T],
+    dst: ViewMut<T, 2>,
 ) -> Result<()> {
     let shape = Shape::new(src.dims().map(|n| n as u64))?;
     let z = z as u64;
@@ -346,10 +347,7 @@ pub fn median_plane_into<T: MedianSample>(
         return Err(ImageError::Workspace);
     }
     let radii = radii(shape, radius);
-    let area = Shape::new([h, w])?.elements()?;
-    if dst.len() != area {
-        return Err(ImageError::Buffer);
-    }
+    let dst = dst.packed_for(Shape::new([h, w])?)?;
     let mut out = ViewMut::new(dst, [1, h, w])?.at([z, 0, 0])?;
     let support = out.region().expand(crate::Halo::new(radii, radii), shape)?;
     let first = support.origin()[0];

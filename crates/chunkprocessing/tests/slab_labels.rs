@@ -55,7 +55,7 @@ fn verify<L: Label + Default>(mask: &[u8], dims: [usize; 3], piece: usize, expec
             };
             let mut out = vec![L::default(); area];
             let LabelScan::Complete(n) =
-                label_plane_into(shape, plane, prev, used, &mut parents[..len], &mut out).unwrap()
+                label_plane_into(plane, prev, shape, used, &mut parents[..len], &mut out).unwrap()
             else {
                 panic!("bound too small")
             };
@@ -134,33 +134,33 @@ fn retry_and_validation() {
     let mut parents = [0u32, 0, 0, 55];
     let mut out = [88; 3];
     assert_eq!(
-        label_plane_into(shape, &[1, 0, 1], &[], 0, &mut parents[..2], &mut out),
+        label_plane_into(&[1, 0, 1], &[], shape, 0, &mut parents[..2], &mut out),
         Ok(LabelScan::Insufficient(2))
     );
     assert_eq!(out, [88; 3]);
     assert_eq!(parents, [0, 0, 0, 55]);
     assert_eq!(
-        label_plane_into(shape, &[1, 0, 1], &[], 0, &mut parents[..3], &mut out),
+        label_plane_into(&[1, 0, 1], &[], shape, 0, &mut parents[..3], &mut out),
         Ok(LabelScan::Complete(2))
     );
     let prev = out;
     assert_eq!(
-        label_plane_into(shape, &[1; 3], &prev, 2, &mut parents[..3], &mut out),
+        label_plane_into(&[1; 3], &prev, shape, 2, &mut parents[..3], &mut out),
         Ok(LabelScan::Complete(2))
     );
     assert_eq!(compact_labels(&mut parents[..3]), Ok(1));
     assert_eq!(parents, [0, 1, 1, 55]);
     let mut state = [0u32, 0, 0];
     assert_eq!(
-        label_plane_into(shape, &[1, 0, 1], &[0, 4, 0], 0, &mut state[..1], &mut out),
+        label_plane_into(&[1, 0, 1], &[0, 4, 0], shape, 0, &mut state[..1], &mut out),
         Err(Bounds)
     );
     assert_eq!(
-        label_plane_into(shape, &[1; 2], &[], 0, &mut state, &mut out),
+        label_plane_into(&[1; 2], &[], shape, 0, &mut state, &mut out),
         Err(Buffer)
     );
-    assert!(label_plane_into(shape, &[1; 3], &[], 1, &mut state, &mut out).is_err());
-    assert!(label_plane_into(shape, &[1; 3], &[0, 0, 1], 0, &mut state, &mut out).is_err());
+    assert!(label_plane_into(&[1; 3], &[], shape, 1, &mut state, &mut out).is_err());
+    assert!(label_plane_into(&[1; 3], &[0, 0, 1], shape, 0, &mut state, &mut out).is_err());
     assert!(merge_label_faces(&[1], 0, &[2], 1, &mut state).is_err());
     assert!(merge_label_faces(&[1], 1, &[1], 0, &mut state).is_err());
     assert!(merge_label_faces(&[1], 0, &[1, 0], 1, &mut state).is_err());
@@ -190,13 +190,13 @@ fn retry_after_multiple_planes_preserves_the_forest() {
     let mut out = [77; 5];
     let mask = [1, 1, 1, 0, 1];
     assert_eq!(
-        label_plane_into(shape, &mask, &previous, 2, &mut table[..3], &mut out),
+        label_plane_into(&mask, &previous, shape, 2, &mut table[..3], &mut out),
         Ok(LabelScan::Insufficient(3))
     );
     assert_eq!(table, [0, 0, 0, 99]);
     assert_eq!(out, [77; 5]);
     assert_eq!(
-        label_plane_into(shape, &mask, &previous, 2, &mut table, &mut out),
+        label_plane_into(&mask, &previous, shape, 2, &mut table, &mut out),
         Ok(LabelScan::Complete(3))
     );
     assert_eq!(compact_labels(&mut table), Ok(2));

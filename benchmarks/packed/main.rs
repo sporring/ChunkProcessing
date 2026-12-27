@@ -111,10 +111,15 @@ fn trial(shape: [usize; 3], filter: BinaryFilter, r: u32, rounds: usize) {
                         &[],
                         |z, b| {
                             threshold_into(
-                                &intensities[z],
+                                chunkprocessing::View::new(
+                                    &intensities[z],
+                                    [intensities[z].len() as u64],
+                                )
+                                .unwrap(),
                                 black_box(LEVEL),
                                 Comparison::GreaterOrEqual,
-                                b,
+                                chunkprocessing::ViewMut::new(b, [intensities[z].len() as u64])
+                                    .unwrap(),
                             )
                             .unwrap()
                         },

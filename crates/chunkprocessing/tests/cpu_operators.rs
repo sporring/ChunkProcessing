@@ -1,5 +1,5 @@
 use chunkprocessing::{
-    components, intensity::saturating_cast_into, maximum_into, minimum_into,
+    components, intensity::saturating_cast_into, maximum_windowed_into, minimum_windowed_into,
     reductions::Statistics, Ball, BinaryOp, PlaneWindow, ViewMut, Window,
 };
 
@@ -185,7 +185,11 @@ fn total_order_survives_short_groups_and_vector_tails() {
         let shape = [h as u64, 67];
         let mut out = vec![0.; src.len()];
         for min in [false, true] {
-            let op = if min { minimum_into } else { maximum_into };
+            let op = if min {
+                minimum_windowed_into
+            } else {
+                maximum_windowed_into
+            };
             op(
                 Window::whole(&src, shape).unwrap(),
                 [true; 2],

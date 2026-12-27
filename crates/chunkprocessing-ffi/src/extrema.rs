@@ -1,6 +1,6 @@
 //! Radius-one extrema over separately owned XY planes or slabs.
 use super::*;
-use chunkprocessing::{extrema_output_into, OrderedSample};
+use chunkprocessing::{extrema_output_windowed_into, OrderedSample};
 
 macro_rules! extrema {
     ($name:ident, $t:ty, min = $min:literal, slabs = $slabs:literal) => {
@@ -114,7 +114,8 @@ unsafe fn apply<T: OrderedSample, const MIN: bool, const SLABS: bool>(
             )
             .and_then(|v| v.at([start, 0, 0]))
             .map_err(|_| INVALID)?;
-            extrema_output_into::<3, MIN, T, T>(window, [true; 3], target).map_err(|_| INVALID)?;
+            extrema_output_windowed_into::<3, MIN, T, T>(window, [true; 3], target)
+                .map_err(|_| INVALID)?;
             start = stop;
         }
         if start == end {

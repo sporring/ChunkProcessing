@@ -65,7 +65,7 @@ Python signatures and defaults are in [python.md](python.md). In .NET, S is Shap
 | correlate_into | CorrelateInto(S shape, R<T> src, S kernel, R<K> weights, W<T> dst) |
 | gaussian_into | GaussianZyxInto(S shape, R<T> src, R<double> sigma, W<T> dst, W<T> scratch, R<ulong> radius=default) |
 
-The [private C declarations](../crates/chunkprocessing-ffi/include/chunkprocessing.h) define pointer order, counts and flags. Pass three sigma values and either zero or three radii. Use the same typed scratch lengths as Python. Rust keeps the existing threshold_into, threshold_window_into, minimum_into, maximum_into, median_with_boundary_into and geometry::resize_into names with inferred sample type. Gaussian::apply accepts typed windows and scratch. The reflected mode below is used by both dense bindings. XYZ zero still explicitly selects Float32 arithmetic. For correlation use convolve_into for Float32 and correlate_wide_into for the binary64 accumulator.
+The [private C declarations](../crates/chunkprocessing-ffi/include/chunkprocessing.h) define pointer order, counts and flags. Pass three sigma values and either zero or three radii. Use the same typed scratch lengths as Python. Rust infers sample types from [complete views](operations/volume.md) or explicit windows. For example, use `threshold_into` or `threshold_windowed_into`, and `Gaussian::apply` or `Gaussian::apply_windowed` with typed scratch. The reflected mode below is used by both dense bindings. XYZ zero still explicitly selects Float32 arithmetic. For correlation use convolve_into for Float32 and correlate_wide_into for the binary64 accumulator.
 
 ## Numerical rules
 

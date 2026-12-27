@@ -199,7 +199,7 @@ impl<'a> BinaryViewMut<'a> {
         op: Comparison,
     ) -> Result<()> {
         self.produce(src.len(), |i, d| {
-            crate::threshold_into(&src[i..i + d.len()], level, op, d).expect("matched block")
+            crate::threshold::run(&src[i..i + d.len()], level, op, d).expect("matched block")
         })
     }
     /// Compare equally sized arrays in source precision.

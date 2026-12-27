@@ -1,7 +1,7 @@
 use chunkprocessing::{
     array_filters::{Mode, Neighborhood, Operation, Rectangle},
-    gaussian_into, Ball, BinaryOp, Gaussian, GaussianMode, ImageError, PlaneWindow, View, ViewMut,
-    Window,
+    gaussian_windowed_into, Ball, BinaryOp, Gaussian, GaussianMode, ImageError, PlaneWindow, View,
+    ViewMut, Window,
 };
 
 #[test]
@@ -152,7 +152,7 @@ fn one_call_and_reusable_gaussian() {
         let mut b = [0.; 12];
         let sigma = [1.; 3];
         let radius = Some([1; 3]);
-        gaussian_into(
+        gaussian_windowed_into(
             src,
             sigma,
             radius,
@@ -162,7 +162,7 @@ fn one_call_and_reusable_gaussian() {
         .unwrap();
         let g = Gaussian::new(sigma, radius, mode).unwrap();
         let mut work = vec![0.; g.workspace_len(src.shape()).unwrap()];
-        g.apply(src, &mut work, ViewMut::new(&mut b, dims).unwrap())
+        g.apply_windowed(src, &mut work, ViewMut::new(&mut b, dims).unwrap())
             .unwrap();
         assert_eq!(a, b);
         let edge = (1. + (-0.5f32).exp()) / (1. + 2. * (-0.5f32).exp());
@@ -182,7 +182,7 @@ fn one_call_rejects_partial_xy_before_sizing_scratch() {
     let src = Window::dense(domain, View::new(&[1u16], [1; 3]).unwrap()).unwrap();
     let mut out = [77];
     assert_eq!(
-        gaussian_into(
+        gaussian_windowed_into(
             src,
             [1.; 3],
             Some([1; 3]),

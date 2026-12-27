@@ -155,8 +155,8 @@ fn pairwise_sum(values: &[f64]) -> f64 {
 
 /// Smooth a window into a full-XY region with temporary coefficients and scratch.
 /// For repeated calls use [Gaussian::new], [Gaussian::workspace_len] and
-/// [Gaussian::apply] to reuse both.
-pub fn gaussian_into<T: Pixel>(
+/// [Gaussian::apply_windowed] to reuse both.
+pub fn gaussian_windowed_into<T: Pixel>(
     src: Window<T, 3>,
     sigma: [f64; 3],
     radius: Option<[usize; 3]>,
@@ -217,7 +217,7 @@ impl Gaussian {
 
     /// Smooth a borrowed window into a full-XY region with caller scratch.
     /// ZyxReflect accumulates in f64. XyzZero explicitly selects f32 arithmetic.
-    pub fn apply<T: Pixel>(
+    pub fn apply_windowed<T: Pixel>(
         &self,
         src: Window<T, 3>,
         work: &mut [T],

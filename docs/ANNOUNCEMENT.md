@@ -1,5 +1,9 @@
 # ChunkProcessing 0.1.0 preview
 
+This preview describes the original v0.1.0 candidate. For the published
+packages see [installation](../README.md#installation). For v0.2.0
+development see the [migration guide](MIGRATION.md).
+
 ChunkProcessing is an open-source Rust library for scientific image processing
 with Python and .NET bindings. It grew out of two ways of working with
 tomography data. In qim3d, a scientist might have a complete volume in a

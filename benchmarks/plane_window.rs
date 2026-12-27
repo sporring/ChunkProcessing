@@ -1,6 +1,6 @@
 //! Compare the pre-window plane API, one checked window per call and reuse.
 //! Build against two libraries as described in PLANE_WINDOW.md.
-use chunkprocessing::{filters, PlaneWindow};
+use chunkprocessing::{filters, PlaneWindow, ViewMut};
 use std::{hint::black_box, time::Instant};
 
 const FIRST: usize = 40;
@@ -114,7 +114,14 @@ fn main() {
                         )
                         .unwrap(),
                         "laplacian" => filters::laplacian_plane_into(src, z, [dst]).unwrap(),
-                        _ => filters::median_plane_into(src, z, 1, dst, &mut scratch).unwrap(),
+                        _ => filters::median_plane_into(
+                            src,
+                            z,
+                            1,
+                            &mut scratch,
+                            ViewMut::new(dst, [w as u64; 2]).unwrap(),
+                        )
+                        .unwrap(),
                     }
                 }
             });

@@ -87,7 +87,7 @@ fn main() {
         "minimum",
         n,
         &mut vec![0; n],
-        |out| minimum_into(grid, [true; 3], ViewMut::new(out, dims).unwrap()).unwrap(),
+        |out| minimum_windowed_into(grid, [true; 3], ViewMut::new(out, dims).unwrap()).unwrap(),
         |out| {
             for (&v, &a) in out.iter().zip(&input) {
                 assert_eq!(v, a.saturating_sub(1))
@@ -102,7 +102,7 @@ fn main() {
         n,
         &mut dst,
         |out| {
-            plan.apply::<f32>(src, &mut work, ViewMut::new(out, dims).unwrap())
+            plan.apply_windowed::<f32>(src, &mut work, ViewMut::new(out, dims).unwrap())
                 .unwrap()
         },
         |out| {
@@ -124,7 +124,7 @@ fn main() {
         "derivative_x",
         n,
         &mut dst,
-        |out| derivative_into(src, 2, 1, ViewMut::new(out, dims).unwrap()).unwrap(),
+        |out| derivative_windowed_into(src, 2, 1, ViewMut::new(out, dims).unwrap()).unwrap(),
         |out| {
             for (i, &v) in out.iter().enumerate() {
                 let col = i % w;
@@ -154,7 +154,7 @@ fn main() {
         "sobel",
         n,
         &mut dst,
-        |out| sobel_into(src, ViewMut::new(out, dims).unwrap()).unwrap(),
+        |out| sobel_windowed_into(src, ViewMut::new(out, dims).unwrap()).unwrap(),
         |out| {
             for (i, &v) in out.iter().enumerate() {
                 let (a, b, c) = (i % w, i / w % h, i / w / h);
@@ -177,7 +177,9 @@ fn main() {
         "median",
         n,
         &mut dst,
-        |out| median_into(src, 1, ViewMut::new(out, dims).unwrap(), &mut [0.; 27]).unwrap(),
+        |out| {
+            median_windowed_into(src, 1, &mut [0.; 27], ViewMut::new(out, dims).unwrap()).unwrap()
+        },
         |out| {
             for (i, &v) in out.iter().enumerate() {
                 let count = available(i / w % h, h) * available(i / w / h, d);
@@ -209,7 +211,7 @@ fn main() {
         n,
         &mut dst,
         |out| {
-            resize_into(
+            resize_windowed_into(
                 src,
                 shape,
                 Interpolation::Linear,
@@ -228,7 +230,7 @@ fn main() {
         &mut components,
         |out| {
             tensor
-                .apply(
+                .apply_windowed(
                     src,
                     &mut scratch,
                     SymmetricMatrix3::from_upper_triangle(
@@ -260,7 +262,12 @@ fn main() {
         n,
         &mut vec![0; n],
         |out| {
-            connected_components_into(masks, out, &mut parents).unwrap();
+            connected_components_windowed_into(
+                masks,
+                &mut parents,
+                ViewMut::new(out, masks.shape().extents()).unwrap(),
+            )
+            .unwrap();
         },
         |out| {
             for (i, &v) in out.iter().enumerate() {
@@ -286,7 +293,7 @@ fn main() {
                     .unwrap()
                     .at([4 * i as u64, 0, 0])
                     .unwrap();
-                edt.signed_into(masks, view).unwrap();
+                edt.signed_windowed_into(masks, view).unwrap();
             }
         },
         |out| {

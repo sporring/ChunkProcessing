@@ -79,7 +79,7 @@ return the supplied output except for the label count.
 
 | Rust | Python | .NET |
 |---|---|---|
-| `threshold_into(src, level, comparison, dst)` or `threshold_window_into(window, level, comparison, dst)` | `threshold_into(src, level, out)` | `ThresholdInto(R src, T level, Span<byte> dst)` |
+| `threshold_into(src, level, comparison, dst)` or `threshold_windowed_into(window, level, comparison, dst)` | `threshold_into(src, level, out)` | `ThresholdInto(R src, T level, Span<byte> dst)` |
 | `intensity::compare_into(a, b, op, dst)` | Existing NumPy comparisons | `CompareInto(Relation op, R a, R b, Span<byte> dst)` |
 
 Use `cp_v1_threshold_array_T` and `cp_v1_compare_T`. One pass, no halo or
@@ -111,7 +111,7 @@ cp.threshold_into(src, level, out)
 assert out.tolist() == [False, True]
 ```
 
-In Rust use `threshold_into(&src, level, Comparison::Greater, &mut out)`
+In Rust use `threshold_into(View::new(&src, [2])?, level, Comparison::Greater, ViewMut::new(&mut out, [2])?)`
 with UInt64 samples and a UInt8 output. On the same data the inclusive
 .NET call `Native.ThresholdInto(src, level, dst)` writes [1,1].
 
@@ -119,9 +119,9 @@ with UInt64 samples and a UInt8 output. On the same data the inclusive
 
 | Rust | Python | .NET |
 |---|---|---|
-| `minimum_into(window, axes, dst)`, `maximum_into(window, axes, dst)` | `minimum_into(src, out)`, `maximum_into(src, out)` | `MinimumInto(Shape3 shape, R src, W dst)`, `MaximumInto(Shape3 shape, R src, W dst)` |
-| `filters::median_with_boundary_into(window, radius, boundary, dst, scratch)` | `median_into(src, radius, out, *, mode="zero", scratch=None)` | `MedianInto(Shape3 shape, R src, uint radius, W dst, W scratch, bool reflect = false)` |
-| `filters::median_plane_into(src, z, radius, dst, scratch)` | Whole arrays only | `MedianPlaneInto(Shape3 shape, ulong z, ReadOnlySpan<Plane> src, uint radius, W dst, W scratch[, Span<byte> planeWorkspace])` |
+| `minimum_windowed_into(window, axes, dst)`, `maximum_windowed_into(window, axes, dst)` | `minimum_into(src, out)`, `maximum_into(src, out)` | `MinimumInto(Shape3 shape, R src, W dst)`, `MaximumInto(Shape3 shape, R src, W dst)` |
+| `filters::median_with_boundary_windowed_into(window, radius, boundary, scratch, dst)` | `median_into(src, radius, out, *, mode="zero", scratch=None)` | `MedianInto(Shape3 shape, R src, uint radius, W dst, W scratch, bool reflect = false)` |
+| `filters::median_plane_into(src, z, radius, scratch, dst)` | Whole arrays only | `MedianPlaneInto(Shape3 shape, ulong z, ReadOnlySpan<Plane> src, uint radius, W dst, W scratch[, Span<byte> planeWorkspace])` |
 
 Use `cp_v1_{minimum,maximum,median}_volume_T` and `cp_v1_median_T` for
 one output plane. Keep dense bindings ZYX. Rust extrema select axes in
@@ -153,7 +153,7 @@ either mode and the last is 4 with zero exterior or 9 with reflection.
 
 ### Nonzero classification
 
-* Rust `objects::label_into(window, connectivity, labels, parents)` and
+* Rust `objects::label_windowed_into(window, connectivity, parents, dst)` and
   Python `label_into(src, connectivity, labels, parents)` return the
   component count. Use `cp_v1_label_T`. Classify `x != 0` in T, irrespective
   of sign or magnitude. Touching different nonzero values are connected.
@@ -167,7 +167,7 @@ either mode and the last is 4 with zero exterior or 9 with reflection.
   `objects::label_workspace_len` checks UInt32 capacity. Keep its limit
   explicit when using the wider `usize` label path. A wider input warrants
   no automatic growth of the label or parent buffers.
-* Rust `objects::edt_into(shape, src, distances, line)` and Python
+* Rust `objects::edt_into(src, line, distances)` and Python
   `edt_into(mask, distances, work=None)` use `cp_v1_edt_T`. Test zero
   directly and initialize the caller's Float64 squared-distance image.
   Transform each nonsingleton axis and take the square root in place.
@@ -190,10 +190,12 @@ are active buffer sizes and exclude allocator capacity.
 
 Extend Python `sample_into(src, coords, order, mode, cval, out, *, prefilter=False, work=None)`.
 Use `cp_v1_sample_T` with the existing points operation (3) and matching
-T output. Use `sampling::resample_into(shape, src, output, points, options, dst)`
-or `resample_strided_into(shape, src, strides, output, points, options, dst)`
-for all supported sample types. For i64 and u64 both forms use
-`Shape<3>` shapes, R and W slices, `Mapping::Points` and `sampling::Options`.
+T output. Use `sampling::resample_into(src, points, options, dst)`
+or `resample_strided_into(src, shape, strides, points, options, dst)`
+for all supported sample types. Dense sampling takes matching pixel types
+in `View<T, 3>` and `ViewMut<T, 3>`. Strided sampling takes a flat source
+slice, `Shape<3>` and element strides with the same destination view type.
+For i64 and u64 both forms use `Mapping::Points` and `sampling::Options`.
 Reject every other mapping up front. Keep the existing general
 `resample_into` behavior for the eight scalar types.
 

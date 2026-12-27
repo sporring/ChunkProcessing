@@ -323,7 +323,7 @@ fn clipped_stencils_and_guards() {
             OK
         );
         let mut expected = [0.; 4];
-        chunkprocessing::filters::sobel_into(
+        chunkprocessing::filters::sobel_windowed_into(
             Window::whole(&input, [2, 1, 2]).unwrap(),
             ViewMut::new(&mut expected, [2, 1, 2]).unwrap(),
         )
