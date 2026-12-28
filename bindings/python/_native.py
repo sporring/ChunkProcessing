@@ -9,6 +9,7 @@ from sys import float_info
 
 import numpy as np
 
+API_REVISION = 2
 ARRAY_FILTER_REVISION = 2
 
 _TYPES = {
@@ -55,12 +56,25 @@ _THRESHOLDS = {
 
 
 @lru_cache(maxsize=4)
-def _load(path):
+def _load(path, *, minimum_revision=0):
+    # Only historical benchmark controls use the partial, unchecked adapter.
     lib = c.CDLL(path)  # Synchronous calls release the GIL. No Python callbacks.
     lib.cp_v1_abi.argtypes = []
     lib.cp_v1_abi.restype = c.c_uint32
-    if lib.cp_v1_abi() != 1:
+    abi = lib.cp_v1_abi()
+    if abi != 1:
+        if minimum_revision:
+            raise OSError(f"Native ABI {abi}, expected 1")
         return None, False
+    if minimum_revision:
+        query = getattr(lib, "cp_v1_api_revision", None)
+        if query is None:
+            raise OSError(f"Missing cp_v1_api_revision, need API revision >= {minimum_revision}")
+        query.argtypes = []
+        query.restype = c.c_uint32
+        revision = query()
+        if revision < minimum_revision:
+            raise OSError(f"Native API revision {revision}, need >= {minimum_revision}")
     u, p, flag = c.c_uint64, c.c_void_p, c.c_uint8
     image = [u, u, u, p, u]
     dst = [p, u]
@@ -151,31 +165,35 @@ def _load(path):
     signatures["packed_zonohedral"] = [u, u, u, flag, c.c_uint32] + dst + dst + dst
     signatures["packed_count"] = dst + [u, p]
     signatures["fft_free"] = [p]
+    signatures["region"] = [p]
+    signatures["region_bytes"] = [u]
+    results = {"region": c.c_int64, "region_bytes": u}
     complete = True
     for name, args in signatures.items():
-        fn = getattr(lib, "cp_v1_" + name, None)
+        symbol = "cp_v1_" + name
+        fn = getattr(lib, symbol, None)
         if fn is None:
+            if minimum_revision:
+                raise OSError(f"Missing required native export {symbol}")
             complete = False
         else:
             fn.argtypes = args
-            fn.restype = c.c_int32
-    for name, args, result in (("cp_v1_region", [p], c.c_int64),
-                               ("cp_v1_region_bytes", [u], u)):
-        fn = getattr(lib, name, None)
-        if fn is None:
-            complete = False
-        else:
-            fn.argtypes, fn.restype = args, result
+            fn.restype = results.get(name, c.c_int32)
     return (lib if hasattr(lib, "cp_v1_threshold") else None), complete
+
+
+def require_matched(path):
+    """Apply the numerical contract before returning a native handle."""
+    if not path or c.sizeof(c.c_void_p) != 8:
+        raise OSError("Expected a numerical library path and 64-bit pointers")
+    lib, _ = _load(str(Path(path).resolve()), minimum_revision=API_REVISION)
+    return lib
 
 
 def load_matched(path):
     """Require the complete export set for this array adapter."""
-    if not path or c.sizeof(c.c_void_p) != 8:
-        return None
     try:
-        lib, complete = _load(str(Path(path).resolve()))
-        return lib if complete else None
+        return require_matched(path)
     except (OSError, AttributeError):
         return None
 

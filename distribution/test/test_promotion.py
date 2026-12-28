@@ -9,7 +9,7 @@ from pathlib import Path
 from unittest.mock import patch
 from zipfile import ZipFile
 
-from packages import STORAGE, VERSION, asset, module, wheel
+from packages import PYTHON_VERSION, STORAGE, VERSION, asset, module, wheel
 from promotion import authorize, check_run, main
 
 
@@ -136,13 +136,13 @@ class Linux(unittest.TestCase):
         for c in ("core", *STORAGE):
             with self.subTest(c=c), tempfile.TemporaryDirectory() as tmp:
                 root = Path(tmp)
-                original = root / f"{module(c)}-{VERSION}-py3-none-linux_x86_64.whl"
+                original = root / f"{module(c)}-{PYTHON_VERSION}-py3-none-linux_x86_64.whl"
                 dest = root / "dist"
                 dest.mkdir()
                 expected = dest / wheel(c, "linux-x64")
                 self.assertEqual(
                     expected.name,
-                    f"{module(c)}-{VERSION}-py3-none-manylinux_2_35_x86_64.whl",
+                    f"{module(c)}-{PYTHON_VERSION}-py3-none-manylinux_2_35_x86_64.whl",
                 )
 
                 def fixture(
@@ -155,7 +155,7 @@ class Linux(unittest.TestCase):
                     with ZipFile(path, "w") as whl:
                         whl.writestr(f"{module(c)}/{asset(c, 'linux-x64')}", native)
                         whl.writestr(
-                            f"{module(c)}-{VERSION}.dist-info/WHEEL",
+                            f"{module(c)}-{PYTHON_VERSION}.dist-info/WHEEL",
                             f"Tag: py3-none-{tag}\n",
                         )
                         if extra:

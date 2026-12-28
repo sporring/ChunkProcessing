@@ -6,7 +6,7 @@ These changes apply to development sources after `ffe7c84`. The published
 0.1.0 artifacts are unchanged. Rebuild the managed wrapper and native
 library together. The public .NET overloads and named parameters are unchanged.
 The Python module and explicit backend share one set of operation names.
-The backend selection contract used by qim3d stays at revision 1. Code using
+The current [backend selection contract](MIGRATION.md#binding-compatibility) requires revision 2. Code using
 removed convenience names must migrate before upgrading.
 
 | Former call | Current call | What selects the operation |

@@ -13,6 +13,7 @@ from pathlib import Path
 from native import BUILD, run, stage_native
 from packages import (
     HERE,
+    PYTHON_VERSION,
     ROOT,
     STORAGE,
     TARGETS,
@@ -159,7 +160,7 @@ def build_wheel(stage, dest, component, rid):
     )
     if component == "core":
         project += "\n[project.optional-dependencies]\n" + "".join(
-            f'{fmt} = ["chunkprocessing-{fmt}=={VERSION}"]\n' for fmt in STORAGE
+            f'{fmt} = ["chunkprocessing-{fmt}=={PYTHON_VERSION}"]\n' for fmt in STORAGE
         )
     (stage / "pyproject.toml").write_text(project, encoding="utf-8")
     run(
@@ -178,7 +179,7 @@ def build_wheel(stage, dest, component, rid):
     )
     if rid == "linux-x64":
         repair_linux(
-            component, output / f"{name}-{VERSION}-py3-none-{platform}.whl", dest
+            component, output / f"{name}-{PYTHON_VERSION}-py3-none-{platform}.whl", dest
         )
     if not (dest / wheel(component, rid)).is_file():
         raise ValueError(f"Unexpected wheel for {component} {rid}")
@@ -195,7 +196,7 @@ def pack(stage, dest, component, rids):
             data = check_wheel(whl, component, rid)
             (directory / name).write_bytes(data)
             for filename in ("NOTICE.txt", "LICENSE"):
-                entry = f"{module(component)}-{VERSION}.dist-info/licenses/{filename}"
+                entry = f"{module(component)}-{PYTHON_VERSION}.dist-info/licenses/{filename}"
                 if whl.read(entry) != (stage / filename).read_bytes():
                     raise ValueError(f"Different {filename} on {rid}")
     options = []

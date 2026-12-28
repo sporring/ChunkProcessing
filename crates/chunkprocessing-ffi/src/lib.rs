@@ -36,6 +36,12 @@ pub extern "C" fn cp_v1_abi() -> u32 {
     1
 }
 
+/// Highest cumulative numerical contract supported within ABI generation 1.
+#[no_mangle]
+pub extern "C" fn cp_v1_api_revision() -> u32 {
+    2
+}
+
 mod extrema;
 pub use extrema::*;
 

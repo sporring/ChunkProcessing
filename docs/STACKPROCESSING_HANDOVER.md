@@ -1,5 +1,15 @@
 # StackProcessing handover — adopt ChunkProcessing numerical and memory defaults
 
+## Numerical compatibility for 0.2.0-dev.1
+
+Rebuild the managed assembly and native library together. Select the new
+contract with `Native.ApiRevision >= 2u` in F#. Test `Native.IsAvailable`
+once before dispatch and include `Native.UnavailableReason` in strict-mode
+diagnostics. The binding verifies ABI 1, native revision ≥ 2 and every
+required numerical symbol at initialization. Rebuild stale source assets
+and clear old deployment paths before testing. Keep optional storage
+selection separate. No per-kernel version checks are needed in the host.
+
 ## Resident and independently owned Z inputs
 
 Use [the development interface](MIGRATION.md) with its matching native

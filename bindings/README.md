@@ -14,6 +14,12 @@ and Python and .NET interoperability tests.
 
 ## Numerical bindings
 
+The development bindings implement [numerical API revision 2](../spec/bindings.md#numerical-compatibility).
+Use `chunkprocessing.open_backend()` in Python or `Native.IsAvailable` in
+.NET. Both verify ABI 1, the minimum revision and their required exports
+once during selection. Keep the generated managed import list current
+with `python -B bindings/generate_scalar.py` after changing P/Invokes.
+
 For StackProcessing scheduling, use the [memory table](dotnet/ChunkProcessing.Memory.csv)
 embedded in the matching assembly. The [accounting rules](../spec/bindings.md#net-numerical-memory-accounting)
 separate library heap payload from caller-owned loans and retained plans.

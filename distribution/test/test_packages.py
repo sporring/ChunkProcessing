@@ -9,6 +9,13 @@ from packages import TARGETS, asset, host, validate, write_manifest
 
 
 class Packages(unittest.TestCase):
+    def test_development_versions(self):
+        from packages import python_version
+
+        self.assertEqual(python_version("0.2.0-dev.1"), "0.2.0.dev1")
+        self.assertEqual(python_version("0.2.0-dev.11"), "0.2.0.dev11")
+        self.assertEqual(python_version("0.2.0"), "0.2.0")
+
     def test_source_contract(self):
         import zipfile
 
@@ -97,7 +104,7 @@ class Packages(unittest.TestCase):
         # Marker bytes exercise the packer only. Never publish or load test fixtures.
         import zipfile
 
-        from packages import STORAGE, VERSION, module, nuget, wheel
+        from packages import PYTHON_VERSION, STORAGE, module, nuget, wheel
 
         from build import collect, common, pack
 
@@ -116,13 +123,13 @@ class Packages(unittest.TestCase):
                             f"{module(c)}/{asset(c, rid)}", f"marker:{c}:{rid}"
                         )
                         whl.writestr(
-                            f"{module(c)}-{VERSION}.dist-info/WHEEL",
+                            f"{module(c)}-{PYTHON_VERSION}.dist-info/WHEEL",
                             f"Tag: py3-none-{TARGETS[rid]}\n",
                         )
                         for f in ("NOTICE.txt", "LICENSE"):
                             whl.write(
                                 part / f,
-                                f"{module(c)}-{VERSION}.dist-info/licenses/{f}",
+                                f"{module(c)}-{PYTHON_VERSION}.dist-info/licenses/{f}",
                             )
                 for f in ("LICENSE", "NOTICE.txt", "README.md"):
                     (part / f).unlink()

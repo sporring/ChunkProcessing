@@ -32,9 +32,9 @@ if __package__:
 else:
     import _native
 
-__version__ = "0.1.0"
+__version__ = "0.2.0.dev1"
 
-API_REVISION = 1
+API_REVISION = _native.API_REVISION
 
 __all__ = [
     "window",
@@ -110,11 +110,12 @@ _open_lock = RLock()
 
 @lru_cache(maxsize=4)
 def _open_matched(path):
-    lib = _native.load_matched(path)
-    if lib is None:
+    try:
+        lib = _native.require_matched(path)
+    except (OSError, AttributeError) as exc:
         raise BackendUnavailableError(
-            f"Unavailable or incompatible numerical library: {path!r}"
-        )
+            f"Unavailable or incompatible numerical library {path!r} ({exc})"
+        ) from exc
     return _Backend(lib)
 
 
@@ -137,7 +138,7 @@ def open_backend(path=None):
     Raises
     ------
     BackendUnavailableError
-        Missing library, unsupported ABI or incomplete export set. An invalid
+        Missing library, wrong ABI, insufficient API revision or missing export. An invalid
         override never falls back to the bundled library.
     """
     if path is None:

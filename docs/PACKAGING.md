@@ -1,9 +1,11 @@
 # Candidate packages
 
-The next release target is **v0.2.0**. Examples using `0.1.0` refer to
-the published release or a build with the current source version fields.
-Use the actual version in the candidate feed for paths, package references
-and approval text. Keep local builds isolated from registry caches.
+The next release target is **v0.2.0**. The four development wheels use
+`0.2.0.dev1`. Cargo, NuGet, the source ZIP and candidate directory use
+`0.2.0-dev.1`. The builder derives the Python spelling from Cargo and pins
+optional dependencies to the matching package version. Stable version
+numbers are identical across registries. Keep local builds isolated
+from registry caches. The published release remains `0.1.0`.
 
 The [Candidate packages workflow](../.github/workflows/packages.yml)
 prepares downloads for testing. It has no PyPI, NuGet.org or GitHub
@@ -80,9 +82,9 @@ For a Python 3.12 virtual environment with NumPy installed, choose a
 numerical-only installation, independent storage module or combination.
 
 ```sh
-python -m pip install --no-index --find-links "$feed" "chunkprocessing==0.1.0"
-python -m pip install --no-index --find-links "$feed" "chunkprocessing-tiff==0.1.0"
-python -m pip install --no-index --find-links "$feed" "chunkprocessing[tiff,zarr,hdf5]==0.1.0"
+python -m pip install --no-index --find-links "$feed" "chunkprocessing==0.2.0.dev1"
+python -m pip install --no-index --find-links "$feed" "chunkprocessing-tiff==0.2.0.dev1"
+python -m pip install --no-index --find-links "$feed" "chunkprocessing[tiff,zarr,hdf5]==0.2.0.dev1"
 ```
 
 A .NET project can reference just the required packages. NuGet resolves
@@ -90,7 +92,7 @@ the native asset through the application dependency manifest. For example,
 the following gives the application Zarr and computation.
 
 ```sh
-dotnet add MyApp.csproj package ChunkProcessing.Zarr --version 0.1.0 --source "$feed"
+dotnet add MyApp.csproj package ChunkProcessing.Zarr --version 0.2.0-dev.1 --source "$feed"
 ```
 
 Use a clean Python environment and a fresh NuGet cache when changing builds
@@ -112,12 +114,12 @@ if [ "$(uname -s)" = Linux ]; then
     build/pack-env/bin/python -m pip install --only-binary=:all: auditwheel==6.8.2 patchelf==0.19.3.0
 fi
 build/pack-env/bin/python -B distribution/build.py --storage
-feed="$PWD/build/packages/0.1.0-all"
+feed="$PWD/build/packages/0.2.0-dev.1-all"
 ```
 
 On Windows use Scripts/python.exe under the environment. Without
 `--storage` the build needs no TIFF checkout and outputs numerical-only
-packages to `build/packages/0.1.0`. A local build covers the current host.
+packages to `build/packages/0.2.0-dev.1`. A local build covers the current host.
 The source ZIP contains the corresponding working sources and build scripts.
 Keep it with the packages. It is not a pip source distribution. For the
 full build, obtain the same external TIFF fork beside the extracted tree.
@@ -249,7 +251,7 @@ and transitive native deployment. Skip manual file staging. For numerical
 NuGet with separately prepared storage use `ChunkProcessingStorageMode=Files`.
 
 Use a fresh NuGet cache and output directories for each candidate, especially
-when rebuilding 0.1.0. From StackProcessing, run
+when reusing a development version. From StackProcessing, run
 `python -B scripts/check-chunkprocessing-nuget.py FEED RID APPLICATION.dll`
 against each application and its complete deployment. For the full trial
 require four verified packages. Run the tests and format round trips after
@@ -257,9 +259,9 @@ relocation. The consumer's `docs/CHUNKPROCESSING_NUGET.md` covers the modes.
 
 ## qim3d
 
-Use [Python API revision 1](../spec/python.md#selecting-a-numerical-backend)
-in the refreshed wheel. Check `chunkprocessing.API_REVISION` because older
-local 0.1.0 candidates lack this interface. Replace private loader and
+Require [Python API revision 2 or later](../spec/python.md#selecting-a-numerical-backend)
+with `getattr(chunkprocessing, "API_REVISION", 0) >= 2`. ChunkProcessing
+checks the numerical library at open time. Replace private loader and
 explicit-handle calls with `backend = chunkprocessing.open_backend(path)`,
 then e.g. `backend.maximum_into(src, dst)`. Before computing coordinate
 bounds, use `backend.validate_sampling_source(src)`. Keep operation eligibility

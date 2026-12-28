@@ -1,6 +1,7 @@
 """Regenerate the checked-in Rust exports, C declarations and .NET overloads."""
 
 import argparse
+import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -346,6 +347,26 @@ public static unsafe partial class Native
     yield ROOT / "bindings/dotnet/TypedSpans.g.cs", "\n".join(spans) + "\n"
     yield FFI / "src/scalar_exports.rs", "\n".join(rust)
     yield ROOT / "bindings/dotnet/Volumes.g.cs", "\n".join(managed) + "\n"
+
+    # Generate from the same declarations, including the files above even
+    # when --check is running against stale files. Avoid runtime reflection.
+    dotnet = ROOT / "bindings/dotnet"
+    sources = ["\n".join(lines) for lines in (managed, spans, replay)]
+    sources += [p.read_text(encoding="utf-8") for p in dotnet.glob("*.cs")
+                if p.name not in {"Volumes.g.cs", "TypedSpans.g.cs", "Replay.g.cs", "Exports.g.cs"}]
+    imports = sorted(re.findall(r"\bextern\s+\w+\s+(cp_v1_\w+)\s*\(", "\n".join(sources)))
+    names = "\n".join(f"        nameof({name})," for name in imports)
+    yield dotnet / "Exports.g.cs", NOTICE + """namespace ChunkProcessing;
+
+public static unsafe partial class Native
+{
+    private static string[] RequiredExports() =>
+    [
+""" + names + """
+    ];
+}
+"""
+
 
 
 # XML summaries are emitted once for each typed overload.

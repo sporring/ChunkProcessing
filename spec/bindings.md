@@ -54,7 +54,35 @@ See [StackProcessing plane and slab operations](operations/stack-planes.md) for 
 
 The wrapper, [C header](../crates/chunkprocessing-ffi/include/chunkprocessing.h) and native library form a versioned set. Keep the supported calls and limits fixed for each set and verify the exported functions with the [binding checks](../bindings/README.md) at build and packaging time. A client can select a route from the documented operation, dtype, layout and parameter rules. No runtime `supports(operation)` interface is needed.
 
-Keep the existing missing-library and ABI guards. The public Python module uses `_native.load_matched(path)` to check the static set of required exports once at load time. Only benchmark drivers may use partially matched historical libraries. ABI version alone does not establish that all symbols are present. Validate each actual buffer before use. After a kernel starts, propagate errors and discard any partial result.
+### Numerical compatibility
+
+Keep distribution identity, ABI generation and cumulative numerical API
+revision independent. The private C queries are `uint32_t cp_v1_abi(void)`
+and `uint32_t cp_v1_api_revision(void)`. Both are constant, synchronous
+and allocation-free. The current native build reports 1 and 2 respectively.
+Revision 2 includes packed masks, mixed stretch and two-field cross products.
+Publish the binding's contract via Python `API_REVISION` and .NET
+`Native.ApiRevision`, independent of the selected binary.
+
+Require **equal ABI**, **native revision ≥ binding revision**, a supported
+pointer layout and **all** statically required exports for that binding.
+A future revision on the same ABI must preserve earlier contracts. A
+breaking change needs a separate compatibility boundary. Do not select
+operations dynamically. Pre-query libraries cannot establish revision 2
+and must fail. An installed historical wrapper retains its own checks.
+
+Validate once per selected Python backend or managed type initialization.
+Python raises `BackendUnavailableError` on a failed open. .NET reports
+`Native.IsAvailable == false` with `Native.UnavailableReason` and preserves
+the existing unavailable call behavior. No buffer is needed for negotiation.
+Only benchmark drivers may use partially matched historical libraries.
+Keep per-call buffer checks. After a kernel starts, propagate errors and
+discard any partial result. Optional storage libraries remain independent.
+
+Test same and later revisions, revision 1, missing query, wrong ABI,
+missing operation even at a valid revision, cache reuse and untouched
+destinations. An older wrapper that requires revision 1 and checks the
+minimum may accept either 1 or 2 if its exports are present.
 
 ## Adapter signatures
 

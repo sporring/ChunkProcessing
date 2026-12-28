@@ -150,7 +150,12 @@ availability error. A new selection cannot redirect existing objects or
 plans. Keep execution outside the availability handler. Never retry a failed
 write. `validate_sampling_source` checks the source metadata for point
 sampling and returns the same array. It neither reads pixels nor certifies
-the input for other filters. See the [revision 1 contract](../spec/python.md#selecting-a-numerical-backend)
+the input for other filters.
+
+Python `API_REVISION` describes the wrapper. For revision 2 features,
+first require `getattr(cp, "API_REVISION", 0) >= 2`. Opening the backend
+checks native ABI 1, a sufficient native revision and the full set of
+required symbols once per cached selection. See the [revision 2 contract](../spec/python.md#selecting-a-numerical-backend)
 and [dtype tables](../spec/scalar-types.md) for supported combinations.
 
 ### .NET
@@ -169,7 +174,10 @@ Copy the shared library beside the application's executable in
 run `dotnet run --project path/to/App.csproj -c Release`.
 The assembly's XML documentation supplies member help to C# and F#
 editors. The [F# tests](../bindings/dotnet/scalar.fsx) show additional span calls.
-`Native.IsAvailable` checks loading and ABI compatibility. Always pair
+`Native.ApiRevision` identifies the managed numerical contract.
+`Native.IsAvailable` caches the checks for loading, ABI 1, minimum
+native API revision 2 and all managed numerical imports. Read
+`Native.UnavailableReason` on failure. Always pair
 the wrapper with its native build. Check the [binding contract](../spec/bindings.md)
 before integrating a new build.
 

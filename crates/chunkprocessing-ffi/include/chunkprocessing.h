@@ -56,7 +56,8 @@ typedef struct {
 } cp_plane_i16;
 
 enum { CP_OK = 0, CP_INVALID = 1, CP_OVERLAP = 2, CP_PANIC = 3, CP_OVERFLOW = 4 };
-uint32_t cp_v1_abi(void); /* returns 1 */
+uint32_t cp_v1_abi(void); /* require exact generation 1 */
+uint32_t cp_v1_api_revision(void); /* cumulative numerical contract, currently 2 */
 
 /* Region calls use byte counts in cp_loan and element counts in the owner
    table. For a volume set count=0 and supply src. Otherwise leave src empty

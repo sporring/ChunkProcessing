@@ -1,12 +1,31 @@
 # From v0.1.0 to v0.2.0 (in development)
 
 This guide compares the Git tag `v0.1.0` with the working sources intended
-for v0.2.0. The source version fields still read `0.1.0`. Use a matching
+for v0.2.0. The current Python development version is `0.2.0.dev1` and the Cargo and NuGet version is `0.2.0-dev.1`. Use a matching
 local build of the [Python wheel and NuGet package](PACKAGING.md) or
 [build from source](API.md#build-from-source). A package installed from
 the public 0.1.0 release lacks these additions. Keep the numerical library
 beside its matching adapter. An old `CHUNKPROCESSING_LIB` override can
 select an incompatible binary.
+
+## Binding compatibility
+
+Use the distribution version to select packages. Use the public API
+revision to select a numerical adapter. Let ChunkProcessing validate its
+own native binary during initialization.
+
+| Check | Python | .NET |
+|---|---|---|
+| Binding implements the required contract | `getattr(cp, "API_REVISION", 0) >= 2` | `Native.ApiRevision >= 2` |
+| Native backend ready | `cp.open_backend()` succeeds | `Native.IsAvailable` |
+| Failure detail | `cp.BackendUnavailableError` | `Native.UnavailableReason` |
+
+A matching build reports ABI 1 and numerical API revision 2. A later
+revision on ABI 1 is acceptable if all required exports are present.
+A library without the revision query is too old for these bindings.
+Replace stale overrides and restart after replacing a loaded file.
+Storage backends have independent loading contracts. See the
+[compatibility specification](../spec/bindings.md#numerical-compatibility).
 
 ## Choose a call by input layout
 

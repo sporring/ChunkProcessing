@@ -9,11 +9,16 @@ Please verify qim3d against the **current working tree** of
 `docs/MIGRATION.md` and `docs/API.md` under “Whole volumes and Z windows”.
 Use qim3d's `scripts.run_chunkprocessing` and the procedure in
 `docs/CHUNKPROCESSING_WHEEL.md`. Record the source revision, dirty state,
-imported module and actual native library path. The development wheel
-still says 0.1.0 and API revision 1. Record a digest of the loaded binary.
-Exercise rejection of the old wheel and an incomplete native export set
-before writes. Keep the existing selection guard until the package and API
-versions distinguish the builds. Do not publish or change those versions here.
+imported module and actual native library path. The development wheel is
+`0.2.0.dev1`. Record a digest of the loaded binary.
+
+Replace the exact revision-1 and `PackedMask` checks with
+`getattr(package, "API_REVISION", 0) >= 2`. Call `package.open_backend()`
+once to validate the native library. Keep original mode independent,
+let auto fall back on unavailable or incompatible builds and surface the
+cause in require mode. Exercise a revision-1 package, a stale override,
+a missing required export and a compatible backend. Do not retry failed
+computations. No private ABI checks or symbol discovery belong in qim3d.
 
 From the qim3d root, start with the numerical suites below and repeat
 with `QIM3D_BACKEND=auto`. The runner builds into qim3d's own target directory.
@@ -70,9 +75,10 @@ Please verify StackProcessing against the **current working tree** of
 operations in `docs/API.md`. Use source mode with a matching Release
 assembly and native library. Record the source revision, dirty state
 and actual loaded paths. The public 0.1.0 NuGet package lacks the
-development additions. Record a digest of the native binary. The source
-package still reports 0.1.0. Rebuild both halves even if the package
-version looks unchanged. Use StackProcessing's source preparation procedure
+development additions. Record a digest of the native binary. Rebuild both
+halves at `0.2.0-dev.1`. Check `Native.ApiRevision >= 2u` and
+`Native.IsAvailable`. Verify that a stale native library fails selection
+with an informative `Native.UnavailableReason`. Use StackProcessing's source preparation procedure
 in `docs/CHUNKPROCESSING_NUGET.md` and keep all outputs in StackProcessing.
 
 ```sh

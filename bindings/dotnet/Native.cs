@@ -37,6 +37,9 @@ public static unsafe partial class Native
     private static extern uint cp_v1_abi();
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern uint cp_v1_api_revision();
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     private static extern int cp_v1_maximum_u16(ulong depth, ulong height, ulong width, ulong z,
         PlaneDescriptor* planes, ulong count, ushort* output, ulong outputLength);
 
@@ -86,16 +89,44 @@ public static unsafe partial class Native
         PlaneDescriptor* planes, ulong count, ulong kz, ulong ky, ulong kx,
         float* weights, ulong weightCount, int* output, ulong outputLength);
 
-    /// <summary>True if the current process can load the expected native ABI. Use matching managed and native builds.</summary>
-    public static bool IsAvailable { get; } = Probe();
+    /// <summary>Numerical contract implemented by this managed binding.</summary>
+    public static uint ApiRevision => 2;
 
-    private static bool Probe()
+    /// <summary>Cached initialization failure, or null for a compatible numerical library.</summary>
+    public static string? UnavailableReason { get; } = Probe();
+
+    /// <summary>True for ABI 1, a sufficient API revision and all required numerical exports.</summary>
+    public static bool IsAvailable => UnavailableReason is null;
+
+    private static string? Probe()
     {
-        if (IntPtr.Size != 8 || sizeof(PlaneDescriptor) != 24) return false;
-        try { return cp_v1_abi() == 1; }
-        catch (DllNotFoundException) { return false; }
-        catch (EntryPointNotFoundException) { return false; }
-        catch (BadImageFormatException) { return false; }
+        if (IntPtr.Size != 8 || sizeof(PlaneDescriptor) != 24)
+            return "Unsupported native layout.";
+        try
+        {
+            uint abi = cp_v1_abi();
+            if (abi != 1) return $"Native ABI {abi}, expected 1.";
+            uint revision = cp_v1_api_revision();
+            if (revision < ApiRevision)
+                return $"Native API revision {revision}, need at least {ApiRevision}.";
+
+            // The runtime holds its own P/Invoke reference. Release only this
+            // additional handle after checking the fixed import list.
+            IntPtr library = NativeLibrary.Load(Library, typeof(Native).Assembly, null);
+            try
+            {
+                foreach (string name in RequiredExports())
+                    if (!NativeLibrary.TryGetExport(library, name, out _))
+                        return $"Missing required native export {name}.";
+            }
+            finally { NativeLibrary.Free(library); }
+            return null;
+        }
+        catch (Exception ex) when (ex is DllNotFoundException or
+            EntryPointNotFoundException or BadImageFormatException)
+        {
+            return ex.Message;
+        }
     }
 
     internal static void Check(int status)

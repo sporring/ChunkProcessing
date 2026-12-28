@@ -15,6 +15,9 @@ class Installed(unittest.TestCase):
     def test_package(self):
         dist = distribution("chunkprocessing")
         self.assertEqual(cp.__version__, dist.version)
+        self.assertEqual(cp.API_REVISION, 2)
+        self.assertEqual(cp._library().cp_v1_abi(), 1)
+        self.assertGreaterEqual(cp._library().cp_v1_api_revision(), cp.API_REVISION)
         package = Path(cp.__file__).resolve()
         self.assertTrue(package.is_relative_to(Path(sys.prefix).resolve()))
         self.assertEqual(

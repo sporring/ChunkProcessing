@@ -63,15 +63,18 @@ The [wheel](packages.md) loads the matching adjacent Rust shared library once. S
 
 ## Selecting a numerical backend
 
-For qim3d at b41e739, `chunkprocessing.API_REVISION == 1` identifies this
-Python interface, independent of the private C ABI and array filter revision.
+The public numerical interface is `chunkprocessing.API_REVISION = 2`,
+independent of package version, private C ABI and array filter revision.
+Consumers requiring this contract check
+`getattr(package, "API_REVISION", 0) >= 2` and then call `open_backend()`.
+ChunkProcessing owns [native compatibility](bindings.md#numerical-compatibility).
 Use the [scalar type table](scalar-types.md) and operation contracts for
 eligibility. There is no runtime operation discovery.
 
 * `open_backend(path=None)` resolves an explicit filesystem path, otherwise
   the current `CHUNKPROCESSING_LIB`, otherwise the wheel asset. Source use
   requires a path or override. An empty override is an error. Accept text
-  paths and path objects. Check pointer width, ABI and the complete numerical
+  paths and path objects. Check pointer width, ABI, minimum API revision and the complete numerical
   symbol set before returning a backend. Raise `BackendUnavailableError`
   (a RuntimeError) on unavailable, wrong or incomplete builds. Never fall
   through from a bad selection. No destination is required to open a backend.

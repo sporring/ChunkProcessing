@@ -2,6 +2,11 @@
 
 ## 0.2.0 (unreleased)
 
+* Development packages now identify themselves as `0.2.0.dev1` in Python
+  and `0.2.0-dev.1` in Cargo and NuGet. Python and .NET require numerical
+  API revision 2 within ABI 1 and verify their required native exports
+  during initialization. See [migration guidance](docs/MIGRATION.md#binding-compatibility).
+
 * Python and .NET now expose [all 64 stretch pairs and two-field XYZ
   cross products](spec/operations/typed-spans.md). Use matched native builds.
   A direct stretch avoids intermediate quantization and storage. Rust adds

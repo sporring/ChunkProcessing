@@ -1,8 +1,12 @@
 using System;
 using ChunkProcessing;
 
-bool missing = args.Length == 1 && args[0] == "--missing";
-if (Native.IsAvailable == missing) throw new Exception("Unexpected availability");
+bool missing = args.Length >= 1 && args[0] == "--missing";
+if (Native.ApiRevision != 2 || Native.IsAvailable == missing ||
+    (Native.UnavailableReason != null) != missing)
+    throw new Exception(Native.UnavailableReason ?? "Unexpected numerical contract");
+if (missing && args.Length == 2 && !Native.UnavailableReason!.Contains(args[1]))
+    throw new Exception($"Expected {args[1]}, got {Native.UnavailableReason}");
 var shape = new Shape3(3, 5, 7);
 var input = new ushort[105];
 input[52] = 100;

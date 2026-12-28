@@ -1,6 +1,12 @@
 # Candidate package contract
 
-The numerical component is ChunkProcessing 0.1.0, including FFT. The
+The development line targets ChunkProcessing 0.2.0, including FFT.
+Use `0.2.0-dev.1` in Cargo and NuGet and `0.2.0.dev1` for Python modules,
+wheel metadata, filenames and extras. The package builder derives the
+Python spelling from the Cargo prerelease. Stable versions are identical.
+All four components share the version. Keep the .NET assembly identity
+independent of the file and package versions. The [numerical compatibility
+contract](bindings.md#numerical-compatibility) governs native selection. The
 optional TIFF, Zarr and HDF5 components use their own locked workspaces.
 A single native build of each component per host supplies Python and .NET.
 Building, testing or tagging a candidate never publishes to a registry.
