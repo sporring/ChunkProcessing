@@ -142,6 +142,13 @@ arrays, instruction counters and binding overhead are outside this probe.
 
 ## x86-64 image trials
 
+The [native results at afa8734](../results/cpu/x86-afa8734.md) include
+the public FFT comparison and a five-tap convolution regression in the trial.
+Before rebuilding on the Intel Mac or Linux EPYC host, run
+`python3 -B benchmarks/cpu/inspect_fma.py` to check the original executables.
+It reads the recorded digests and disassembles the two matching binaries
+without running or overwriting them.
+
 Run on the same clean revision with AVX, AVX2 and POPCNT. Use the usual
 M1 sweep without the trial flag. These runs include all 60 FFT cases.
 

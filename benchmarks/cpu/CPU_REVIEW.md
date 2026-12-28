@@ -3,8 +3,9 @@
 **Implementation after Linux and Intel replication.** The x86-64 public
 plan now stages at most eight signals for 512-point strided FFTs. Arm,
 256 and 1,024 keep their existing groups. The measurements below used
-forced groups before the change. Native timings for the updated public
-plan are pending. The image trials remain opt-in.
+forced groups before the change. The [native follow-up](../results/cpu/x86-afa8734.md)
+confirms gains on the public plan. Both image trials remain opt-in
+pending investigation of the five-tap X convolution slowdown.
 
 ## Fixed-length evidence
 
@@ -148,7 +149,8 @@ With the trial enabled, workspace and test targets compiled for
 x86-64 macOS, Linux GNU and Windows MSVC. Release assembly included
 256-bit `vpshufb` and `vpsadbw` in the packed reduction and `vpmaxuw`
 in the UInt16 maximum specialization on all three. This verifies
-instruction selection. Native execution and timing remain open.
+instruction selection. The [subsequent native trials](../results/cpu/x86-afa8734.md#image-trials)
+measure both kernels and their controls.
 
 Use the [native image trial commands](README.md#x86-64-image-trials)
 before deciding whether to enable either image change. Each profile
