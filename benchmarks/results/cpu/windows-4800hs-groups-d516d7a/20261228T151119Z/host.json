@@ -1,0 +1,63 @@
+{
+  "os": "Windows",
+  "release": "11",
+  "arch": "AMD64",
+  "logical_cpus": 16,
+  "rustc": "rustc 1.101.0 (4fe83d837 2026-12-22)\nbinary: rustc\ncommit-hash: 4fe83d837d4fb63f0c49e9bf5c74ea07cb8ced25\ncommit-date: 2026-12-22\nhost: x86_64-pc-windows-msvc\nrelease: 1.101.0\nLLVM version: 23.1.8",
+  "cargo": "cargo 1.101.0 (6b5fa4792 2026-12-16)",
+  "python": "3.12.10",
+  "revision": "d516d7ae99c67c1083be1908d82e560239e47af8",
+  "branch": "version-0.1.1",
+  "dirty": true,
+  "model": "{\"Name\":\"AMD Ryzen 7 4800HS with Radeon Graphics         \",\"NumberOfCores\":8,\"NumberOfLogicalProcessors\":16}",
+  "memory_bytes": "16556564480",
+  "power": "Power Scheme GUID: 381b4222-f694-41f0-9685-ff5bb260df2e  (Balanced)",
+  "start": "2026-12-28T15:11:18.984300+00:00",
+  "power_line": "Online",
+  "cargo_flags": [
+    "--manifest-path",
+    "benchmarks/Cargo.toml",
+    "--release",
+    "--bin",
+    "cp-cpu",
+    "--locked",
+    "--features",
+    "fft",
+    "--target",
+    "x86_64-pc-windows-msvc"
+  ],
+  "rustc_flags": [
+    "--edition=2021",
+    "-O",
+    "--target",
+    "x86_64-pc-windows-msvc"
+  ],
+  "rustfft": "registry+https://github.com/rust-lang/crates.io-index#rustfft@6.4.1",
+  "sha256": {
+    "z_groups.exe": "d7b6e1d0f9f92b812a42cbfb790f285919ef984bbf665427c956a7b60d9d6c3c",
+    "z_groups.py": "df960167e505deb1038dd8439b738374a7c3c9d1c4e88812dfe089e49294b4af",
+    "z_groups.rs": "eb47da232fdcf67b6c2accc6daeff5d236ffd49c7469a5929ec3b701be21debb"
+  },
+  "runs": [
+    {
+      "launch": 0,
+      "start": "2026-12-28T15:11:29.303315+00:00",
+      "end": "2026-12-28T15:12:27.875748+00:00"
+    },
+    {
+      "launch": 1,
+      "start": "2026-12-28T15:12:27.875748+00:00",
+      "end": "2026-12-28T15:13:26.225482+00:00"
+    },
+    {
+      "launch": 2,
+      "start": "2026-12-28T15:13:26.225482+00:00",
+      "end": "2026-12-28T15:14:24.289278+00:00"
+    },
+    {
+      "launch": 3,
+      "start": "2026-12-28T15:14:24.289278+00:00",
+      "end": "2026-12-28T15:15:23.113517+00:00"
+    }
+  ]
+}
