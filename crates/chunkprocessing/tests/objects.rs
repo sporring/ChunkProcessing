@@ -1,4 +1,4 @@
-use chunkprocessing::{objects::*, *};
+use chunkprocessing::{morphology::*, *};
 
 #[test]
 fn late_bridge_and_corner() {

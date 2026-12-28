@@ -1,22 +1,22 @@
-use chunkprocessing::array_filters as local;
+use chunkprocessing::{filters, morphology};
 
-impl local::GreySample for Mask {
+impl morphology::GreySample for Mask {
     const TOPHAT: bool = false;
     fn difference(self, _: Self) -> Self {
         unreachable!("Boolean top hats are rejected during planning")
     }
 }
 
-fn array_mode(value: u8) -> Result<local::Mode, i32> {
-    use local::Mode::*;
+fn array_mode(value: u8) -> Result<filters::Mode, i32> {
+    use filters::Mode::*;
     [Reflect, Mirror, Nearest, Wrap, Constant]
         .get(value as usize)
         .copied()
         .ok_or(INVALID)
 }
 
-fn array_operation(op: u8) -> Result<local::Operation, i32> {
-    use local::Operation::*;
+fn array_operation(op: u8) -> Result<morphology::Operation, i32> {
+    use morphology::Operation::*;
     [
         Median,
         Minimum,
@@ -59,7 +59,7 @@ macro_rules! neighborhood {
         ) -> i32 {
             status(|| {
                 let operation = array_operation(op)?;
-                let fill = <$t as local::GreySample>::constant(cval).ok_or(INVALID)?;
+                let fill = <$t as morphology::GreySample>::constant(cval).ok_or(INVALID)?;
                 let dims = [d, h, w];
                 let mode = array_mode(mode)?;
                 let count = size(count)?;
@@ -81,7 +81,7 @@ macro_rules! neighborhood {
                     if !matches!(offsets.len(), 2 | 4) || offsets.iter().flatten().any(|&v| v < 0) {
                         return Err(INVALID);
                     }
-                    let filter = local::Rectangle {
+                    let filter = morphology::Rectangle {
                         mode,
                         cval: fill,
                         size: offsets[0].map(|v| v as usize),
@@ -117,7 +117,7 @@ macro_rules! neighborhood {
                         )
                     };
                 }
-                let filter = local::Neighborhood {
+                let filter = morphology::Neighborhood {
                     offsets,
                     mode,
                     cval: fill,
@@ -130,9 +130,14 @@ macro_rules! neighborhood {
                         [d, h, w],
                         (dst, m),
                         (work, s),
-                        |a, b, tmp| filter.$apply(
-                            View::new(a, dims)?, operation, tmp, ViewMut::new(b, dims)?
-                        ),
+                        |a, b, tmp| {
+                            filter.$apply(
+                                View::new(a, dims)?,
+                                operation,
+                                tmp,
+                                ViewMut::new(b, dims)?,
+                            )
+                        },
                     )
                 }
             })
@@ -179,9 +184,18 @@ macro_rules! gaussian_mode {
                         (dst, m),
                         (work, s),
                         |a, b, tmp| {
-                            let plan = Gaussian::new(sigma, radius, GaussianMode::ZyxReflect)?;
-                            local::gaussian_into(
-                                View::new(a, [d, h, w])?, &plan, mode, cval, tmp, ViewMut::new(b, [d, h, w])?,
+                            let plan = Gaussian::with_options(
+                                sigma,
+                                radius,
+                                GaussianOptions::ZYX_REFLECT,
+                            )?;
+                            filters::gaussian_with_boundary_into(
+                                View::new(a, [d, h, w])?,
+                                &plan,
+                                mode,
+                                cval,
+                                tmp,
+                                ViewMut::new(b, [d, h, w])?,
                             )
                         },
                     )
@@ -215,7 +229,13 @@ macro_rules! sobel {
                         [d, h, w],
                         (dst, m),
                         (std::ptr::null_mut::<$t>(), 0),
-                        |a, b, _| local::$func(View::new(a, [d, h, w])?, rank as usize, ViewMut::new(b, [d, h, w])?),
+                        |a, b, _| {
+                            filters::$func(
+                                View::new(a, [d, h, w])?,
+                                rank as usize,
+                                ViewMut::new(b, [d, h, w])?,
+                            )
+                        },
                     )
                 }
             })
@@ -246,7 +266,7 @@ macro_rules! analysis {
             s: u64,
         ) -> i32 {
             status(|| {
-                use local::{Kind::*, Method::*};
+                use filters::{Kind::*, Method::*};
                 let (kind, expected) = [(Gradient, 3), (Hessian, 6), (Smallest, 6), (Full, 12)]
                     .get(kind as usize)
                     .copied()
@@ -276,7 +296,7 @@ macro_rules! analysis {
                         separate(&dest, &range(q, len)?)?;
                     }
                 }
-                let plan = local::Analysis::new(kind, method, sigma, rho).map_err(|_| INVALID)?;
+                let plan = filters::Analysis::new(kind, method, sigma, rho).map_err(|_| INVALID)?;
                 // SAFETY: disjoint live spans checked above. Only the leading
                 // expected entries are passed to the kernel.
                 let mut out: [&mut [$t]; 12] = std::array::from_fn(|_| &mut [][..]);
@@ -288,9 +308,9 @@ macro_rules! analysis {
                 plan.apply(
                     View::new(source, dims).map_err(|_| INVALID)?,
                     tmp,
-                    &mut out[..expected]
+                    &mut out[..expected],
                 )
-                    .map_err(|_| INVALID)
+                .map_err(|_| INVALID)
             })
         }
     };
@@ -341,24 +361,28 @@ macro_rules! ordered_gaussian {
                         triple(modes, (dst, m), (work, len))?,
                     )
                 };
-                let plan =
-                    Gaussian::new(sigmas, radii, GaussianMode::ZyxReflect).map_err(|_| INVALID)?;
+                let plan = Gaussian::with_options(sigmas, radii, GaussianOptions::ZYX_REFLECT)
+                    .map_err(|_| INVALID)?;
                 if std::any::TypeId::of::<$t>() != std::any::TypeId::of::<$u>()
                     && plan.is_identity()
                 {
                     return Err(INVALID);
                 }
-                let mut passes = [(0, local::Mode::Reflect); 3];
+                let mut passes = [(0, filters::Mode::Reflect); 3];
                 for i in 0..3 {
                     passes[i] = (axes[i] as usize, array_mode(modes[i])?);
                 }
                 // SAFETY: spans are live by contract and disjoint by the checks above.
                 unsafe {
-                    local::gaussian_lines_into(
-                        View::new(slice::from_raw_parts(src, size(n)?), [d, h, w]).map_err(|_| INVALID)?,
-                        &plan, passes, fill,
+                    filters::gaussian_lines_into(
+                        View::new(slice::from_raw_parts(src, size(n)?), [d, h, w])
+                            .map_err(|_| INVALID)?,
+                        &plan,
+                        passes,
+                        fill,
                         slice::from_raw_parts_mut(work, size(len)?),
-                        ViewMut::new(slice::from_raw_parts_mut(dst, size(m)?), [d, h, w]).map_err(|_| INVALID)?,
+                        ViewMut::new(slice::from_raw_parts_mut(dst, size(m)?), [d, h, w])
+                            .map_err(|_| INVALID)?,
                     )
                     .map_err(|_| INVALID)
                 }
@@ -422,9 +446,18 @@ macro_rules! partial_gaussian {
                         (dst, m),
                         (work, len),
                         |a, b, tmp| {
-                            let plan = Gaussian::new(sigmas, radii, GaussianMode::ZyxReflect)?;
-                            local::gaussian_partial_into(
-                                View::new(a, [d, h, w])?, plan, mode, (axis, sigmas[axis]), tmp, ViewMut::new(b, [d, h, w])?,
+                            let plan = Gaussian::with_options(
+                                sigmas,
+                                radii,
+                                GaussianOptions::ZYX_REFLECT,
+                            )?;
+                            filters::gaussian_partial_into(
+                                View::new(a, [d, h, w])?,
+                                plan,
+                                mode,
+                                (axis, sigmas[axis]),
+                                tmp,
+                                ViewMut::new(b, [d, h, w])?,
                             )
                         },
                     )
@@ -445,7 +478,7 @@ unsafe fn derivative_params<U, W>(
     cval: f64,
     (dst, m): Span<U>,
     (work, s): Span<W>,
-) -> Result<local::Derivative, i32> {
+) -> Result<filters::Derivative, i32> {
     unsafe {
         let sigma = triple(sigma, (dst, m), (work, s))?;
         let radius = if radius.is_null() {
@@ -457,11 +490,11 @@ unsafe fn derivative_params<U, W>(
         let orders = triple(orders, (dst, m), (work, s))?;
         let axes = triple(axes, (dst, m), (work, s))?;
         let modes = triple(modes, (dst, m), (work, s))?;
-        let mut passes = [(0, local::Mode::Reflect); 3];
+        let mut passes = [(0, filters::Mode::Reflect); 3];
         for i in 0..3 {
             passes[i] = (axes[i] as usize, array_mode(modes[i])?);
         }
-        Ok(local::Derivative {
+        Ok(filters::Derivative {
             sigma,
             radius,
             orders,
@@ -495,8 +528,9 @@ pub unsafe extern "C" fn cp_v1_derivative_workspace_bytes(
             (bytes, 1),
             (std::ptr::null_mut::<u64>(), 0),
         )?;
-        let n = local::gaussian_derivative_workspace_bytes([size(d)?, size(h)?, size(w)?], &params)
-            .map_err(|_| INVALID)?;
+        let n =
+            filters::gaussian_derivative_workspace_bytes([size(d)?, size(h)?, size(w)?], &params)
+                .map_err(|_| INVALID)?;
         bytes.write(n as u64);
         Ok(())
     })
@@ -548,7 +582,14 @@ macro_rules! derivative {
                         [d, h, w],
                         (dst, m),
                         (work, s),
-                        |a, b, tmp| local::$apply(View::new(a, [d, h, w])?, &params, tmp, ViewMut::new(b, [d, h, w])?),
+                        |a, b, tmp| {
+                            filters::$apply(
+                                View::new(a, [d, h, w])?,
+                                &params,
+                                tmp,
+                                ViewMut::new(b, [d, h, w])?,
+                            )
+                        },
                     )
                 }
             })
@@ -589,7 +630,7 @@ macro_rules! structured {
                 let dims = [d, h, w];
                 let operation = array_operation(op)?;
                 let mode = array_mode(mode)?;
-                let cval = <$t as local::GreySample>::constant(cval).ok_or(INVALID)?;
+                let cval = <$t as morphology::GreySample>::constant(cval).ok_or(INVALID)?;
                 let len = size(len)?;
                 if len.checked_mul(3) != Some(size(count)?) {
                     return Err(INVALID);
@@ -604,7 +645,7 @@ macro_rules! structured {
                 unsafe {
                     let offsets = read(offsets.cast::<[i32; 3]>(), len, &target)?;
                     let heights = read(heights, len, &target)?;
-                    let filter = local::Neighborhood {
+                    let filter = morphology::Neighborhood {
                         offsets,
                         mode,
                         cval,
@@ -615,9 +656,15 @@ macro_rules! structured {
                         [d, h, w],
                         (dst, m),
                         (work, s),
-                        |a, b, tmp| filter.$apply(
-                            View::new(a, dims)?, operation, heights, tmp, ViewMut::new(b, dims)?
-                        ),
+                        |a, b, tmp| {
+                            filter.$apply(
+                                View::new(a, dims)?,
+                                operation,
+                                heights,
+                                tmp,
+                                ViewMut::new(b, dims)?,
+                            )
+                        },
                     )
                 }
             })
@@ -683,7 +730,7 @@ derivative!(
     f64,
     gaussian_integer_derivative_into
 );
-use local::Propagate;
+use morphology::Propagate;
 derivative!(
     cp_v1_gaussian_propagate_f32,
     f32,

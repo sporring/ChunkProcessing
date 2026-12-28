@@ -21,7 +21,7 @@ nonempty ZYX, the same sample types and orders 0 and 1 as zoom, and
 a signed integer 3×3 matrix of shifts with zero diagonal and magnitudes
 at most 2⁵². Row = displaced axis, column = driving axis. Use
 `plan.apply_into(src, out)` with equal shapes and types. Rust
-`sampling::Mapping::Shear` uses the existing resampler with a fixed
+`resampling::Mapping::Shear` uses the existing resampler with a fixed
 descriptor. For shift s and length n, use i × (2s/(n−1)) − s, with
 separate Float64 operations, exact final s, and −s for n=1.
 Add shifts to the original index in X,Y,Z order excluding the displaced
@@ -34,7 +34,7 @@ onward. Compare integer geometry exactly, floats within the spatial budget.
 `float_bounds(src)` returns (finite_min, finite_max, has_nonfinite,
 has_negative_zero). Accept nonempty Float32/64 of rank 1–4, including
 read-only views. Both extrema are NaN if no finite sample exists. Use
-`sampling::float_bounds(&[T])` for Float32 and Float64 in one pass with constant storage and no image
+`resampling::float_bounds(&[T])` for Float32 and Float64 in one pass with constant storage and no image
 mask. Flags are independent of extrema. Never cache across calls. Keep
 total-order ranks and extrema unchanged. Hosts should route exceptional
 rank inputs and unsafe magnitudes to their existing implementation. The
@@ -55,7 +55,7 @@ samples by parity with positive slope for a first derivative. Accumulate
 in Float64 by fused multiply-add, center then farthest pairs first,
 store to output precision per pass. Use one output-typed line of
 max(shape) elements, allocated if omitted, plus tap storage. Rust
-`array_filters::gaussian_derivative_into(src, params, work, dst)`
+`filters::gaussian_derivative_into(src, params, work, dst)`
 takes matching ZYX views and a borrowed `Derivative` with ZYX sigma, radius,
 orders, three ordered (axis, mode) passes and a scalar cval. Set excluded
 axes to zero sigma and append them to the pass list. Compare normalized finite samples
@@ -139,7 +139,7 @@ to `sample_into`. Omission allocates that exact buffer once per call.
 For example, `zoom_plan(a.shape, (7,9), a.dtype, order=3,
 prefilter=True).apply_into(a, out)`.
 
-Rust `sampling::Spline { rank, order, exterior, fill }` provides
+Rust `resampling::Spline { rank, order, exterior, fill }` provides
 `workspace_len(shape)` and `resample_into(src, mapping, work, dst)`. Filter full real axes in array order with the stable poles of
 the centered cardinal B-spline, causal then anticausal, skipping singletons
 of the coefficient field. Evaluate the tensor product of order+1 taps

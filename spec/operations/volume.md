@@ -10,10 +10,10 @@ is needed for resize. Use the windowed functions for partial
 output, nonzero origins and independently allocated chunks.
 
 ```rust
-use chunkprocessing::{geometry::{self, Interpolation}, View, ViewMut};
+use chunkprocessing::{resampling::{self, Interpolation}, View, ViewMut};
 let src = View::new(&[0u8, 10], [1,1,2])?;
 let mut dst = [99; 3];
-geometry::resize_into(src, Interpolation::Linear, ViewMut::new(&mut dst, [1,1,3])?)?;
+resampling::resize_into(src, Interpolation::Linear, ViewMut::new(&mut dst, [1,1,3])?)?;
 assert_eq!(dst, [0,5,10]);
 ```
 
@@ -28,7 +28,7 @@ Each pair lives in the same module. For a `Window`, insert `_windowed`
 before `_into` or call `apply_windowed` on a prepared filter. Thus
 `Gaussian::apply` and `StructureTensor::apply` take a `View`, and their
 `apply_windowed` methods take a `Window`. The workspace pair is
-`objects::DistanceWorkspace::signed_into` and `signed_windowed_into`.
+`morphology::DistanceWorkspace::signed_into` and `signed_windowed_into`.
 Use extent `[N]` for a contiguous chunk of N samples.
 A name qualified with `plane` still computes a single plane.
 These are static entry points with no runtime layout dispatch added.
@@ -40,14 +40,14 @@ These are static entry points with no runtime layout dispatch added.
 | `convolve_into(src, kernel, dst)`, `correlate_wide_into(src, kernel, dst)` | [3D convolution](convolution-3d.md), ZYX, preserve respective accumulators |
 | `convolve_axis_into(src, axis, taps, dst)` | [One-axis pass](axis-pass.md), zero exterior, odd finite taps in sampling order |
 | `filters::median_into(src, radius, work, dst)`, `filters::median_with_boundary_into(src, radius, boundary, work, dst)`, `filters::median_output_into(src, radius, boundary, work, dst)` | [Median](median.md), zero default, typed scratch from filters::median_scratch_len_for or median_preferred_scratch_len |
-| `gaussian_into(src, sigma, radius, mode, dst)`, `Gaussian::apply(src, work, dst)` | [Gaussian](gaussian-3d.md), one-call allocates coefficients and scratch, prepared uses Gaussian::workspace_len |
+| `gaussian_into(src, sigma, radius, options, dst)`, `Gaussian::apply(src, work, dst)` | [Gaussian](gaussian-3d.md), one-call allocates coefficients and scratch, prepared uses Gaussian::workspace_len |
 | `filters::derivative_into(src, axis, order, dst)`, `filters::sobel_into(src, dst)` | [Float32 stencils](cpu-extension.md), axis index in ZYX order, zero exterior |
 | `filters::gradient_into(src, boundary, dst)`, `filters::hessian_into(src, boundary, dst)`, `filters::laplacian_into(src, boundary, dst)` | [Plane stencils](stack-planes.md), contiguous Float32, three XYZ views, SymmetricMatrix3 or one view respectively. PlaneBoundary applies to XY, Z exterior stays zero. |
 | `structure_tensor_into(src, sigma, rho, dst)`, `StructureTensor::apply(src, work, dst)` | [Tensor](cpu-extension.md), six independent Float32 views in SymmetricMatrix3, same temporary allocation as the one-call window path or reuse StructureTensor::workspace_len(src.shape(), src.region()) |
-| `geometry::crop_into(src, offset, dst)`, `geometry::resize_into(src, mode, dst)`, `geometry::affine_into(src, rows, background, dst)` | [Geometry](geometry.md), ZYX offsets, endpoint resize, XYZ affine rows |
-| `objects::connected_components_into(src, parents, dst) -> Result<u32>`, `objects::label_into(src, connectivity, parents, dst) -> Result<usize>` | [Labels](objects.md), UInt8 to UInt32 six-connected default or OrderedSample and Label with 1/2/3 connectivity. Contiguous output. Reserve ceil(N/2)+1 parents of label type. |
-| `objects::edit_into(src, edit, labels, parents, sizes, dst)` | [Object edits](objects.md), contiguous UInt8 destination, N UInt32 labels, parent-length UInt32 parents and UInt64 sizes |
-| `objects::signed_distance_into(src, radius, field, line, dst)`, `objects::DistanceWorkspace::signed_into(src, dst)` | [Banded distance](stack-planes.md), UInt8 to Float32. Use objects::distance_scratch_for with full output depth for both Float64 lengths or an existing workspace of sufficient depth. |
+| `resampling::crop_into(src, offset, dst)`, `resampling::resize_into(src, mode, dst)`, `resampling::affine_into(src, rows, background, dst)` | [Geometry](geometry.md), ZYX offsets, endpoint resize, XYZ affine rows |
+| `morphology::connected_components_into(src, parents, dst) -> Result<u32>`, `morphology::label_into(src, connectivity, parents, dst) -> Result<usize>` | [Labels](objects.md), UInt8 to UInt32 six-connected default or OrderedSample and Label with 1/2/3 connectivity. Contiguous output. Reserve ceil(N/2)+1 parents of label type. |
+| `morphology::edit_into(src, edit, labels, parents, sizes, dst)` | [Object edits](objects.md), contiguous UInt8 destination, N UInt32 labels, parent-length UInt32 parents and UInt64 sizes |
+| `morphology::signed_distance_into(src, radius, field, line, dst)`, `morphology::DistanceWorkspace::signed_into(src, dst)` | [Banded distance](stack-planes.md), UInt8 to Float32. Use morphology::distance_scratch_for with full output depth for both Float64 lengths or an existing workspace of sufficient depth. |
 
 Verify bitwise equality against the window or plane implementation,
 including guards, pitched rows, asymmetric shapes, singleton axes,
@@ -61,7 +61,7 @@ availability is recorded separately in the [API guide](../../docs/API.md).
 For paired access use `filters::{gradient_windowed_into,hessian_windowed_into,laplacian_windowed_into}`
 with a Window, PlaneBoundary and the same output types. The target is a
 contiguous full-XY interval, the required Z halo is one plane, and source
-planes may belong to separate owners. `objects::signed_distance_windowed_into`
+planes may belong to separate owners. `morphology::signed_distance_windowed_into`
 takes a Window and the same scratch and output arguments as the volume
 function. These calls validate the complete interval before writing.
 
@@ -73,3 +73,16 @@ For window bindings support 8/16/32-bit signed and unsigned integers and
 Float32/64. Also support Int64 and UInt64 for ordering, threshold and
 Python labeling, and NumPy bool for ordering, threshold, nearest resize,
 labeling and signed distance. .NET connected components take byte masks.
+
+## Source organization
+
+Group entry points by the operation they compute. Keep complete-view,
+windowed and plane variants together, with shared validation in the view
+and window modules. Public Rust paths and binding entry points stay the
+same. Organizing by operation must preserve the specialized traversal,
+workspace, precision and boundary rules of each variant.
+
+For example, endpoint-aligned linear resize is trilinear in 3D. A 2×2×2
+input containing 8 at the high corner and zero elsewhere gives z·y·x
+at each integer index of a 3×3×3 output. With matching spacing and Z
+fraction, sampling the two planes must give the same middle section.

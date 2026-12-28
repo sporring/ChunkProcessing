@@ -31,19 +31,59 @@ ownership and release stay with the caller.
 
 ## Rust source changes
 
+Update imports in Rust callers. The [module map](API.md#rust-modules)
+also covers the shorter crate-root exports. The module moves leave Python
+and .NET method names, buffer layouts and the private native symbols intact.
+
+| Previous Rust path | Development path |
+|---|---|
+| `components` | `vector`, with `vector::rgb` and `vector::linear_algebra` |
+| `tensor` | `structure_tensor`. For the matrix field itself use `types::SymmetricMatrix3` or `SymmetricMatrix3`. |
+| `equalization` | `intensity::equalization` |
+| `spectra` | `fft::spectra` in every build. The optional `fft` feature still provides `fft::Plan` and the one-call transforms. |
+
+Use `chunkprocessing::morphology` for structuring elements, footprint
+ranks, extrema, labeling, bounding boxes, object edits and distance
+transforms. Replace `objects::` with `morphology::`. Import `Ball`,
+`Rectangle`, `Neighborhood`, `Operation`, `GreySample` and `Propagate`
+from this same module. `morphology::Mode` and `filters::Mode` are the same
+boundary type. The Python and .NET calls are unchanged.
+
+Import Gaussian, median and derivative operations from `chunkprocessing::filters`. The
+`array_filters` module has been removed. Its explicit-border Gaussian call
+is now `filters::gaussian_with_boundary_into`. Use `Gaussian::new(sigma)?`
+for reflected ZYX smoothing. For explicit settings replace the old
+three-argument constructor with `Gaussian::with_options(sigma, radius, options)?`.
+The two previous numerical choices are `GaussianOptions::XYZ_ZERO` and
+`GaussianOptions::ZYX_REFLECT`. Both are values that can be customized.
+Changing `.boundary(...)` alone never changes the other settings. See
+[Gaussian smoothing](../spec/operations/gaussian-3d.md#rust-calls).
+
+`Convolution::new(kernel)?` and `Convolution::separable([kx, ky, kz])?`
+borrow the caller's weights. The latter rounds each axis result to the
+sample type. Both reuse caller storage through `apply` and `apply_windowed`.
+These new configuration choices are Rust APIs. Python and .NET keep
+their existing defaults and do not yet expose arbitrary combinations.
+
+Replace both `chunkprocessing::geometry` and `chunkprocessing::sampling`
+with `chunkprocessing::resampling`. The two former modules have been removed.
+For example, use `use chunkprocessing::resampling::{resize_into, Interpolation, Mapping, Spline};`
+for both endpoint resize and coordinate sampling. Python and .NET call names
+are unchanged by this module rename.
+
 For a complete image pass a `View` directly. Import the function from
 the crate root or its operation module, such as `filters::median_into`,
-`geometry::resize_into` or `objects::label_into`. For an existing
+`resampling::resize_into` or `morphology::label_into`. For an existing
 `Window`, insert `_windowed` before `_into` and place scratch before the
 destination.
 For example, use `maximum_windowed_into`, `threshold_windowed_into` and
-`objects::DistanceWorkspace::signed_windowed_into`. This preserves
+`morphology::DistanceWorkspace::signed_windowed_into`. This preserves
 global origins, partial outputs and halo checks. See the [complete list of changed Rust signatures](../spec/operations/argument-order.md).
 
 - Pass `(window, radius, scratch, dst)` to `filters::median_windowed_into`.
   Plane median takes `(planes, z, radius, scratch, dst)` with a contiguous
   `ViewMut<T, 2>` for one complete YX plane.
-- Pass `(window, connectivity, parents, dst)` to `objects::label_windowed_into`.
+- Pass `(window, connectivity, parents, dst)` to `morphology::label_windowed_into`.
   For six-connected byte masks use `connected_components_windowed_into(window, parents, dst)`.
   Both destinations are contiguous `ViewMut` values covering the full domain.
 - Dense Gaussian and Sobel variants, planar geometry, spectrum shift and
@@ -62,8 +102,8 @@ names and the private C entry points are unchanged by this Rust rename.
 | Earlier code | Current code |
 |---|---|
 | `ImageView`, `ImageViewMut` | `View`, `ViewMut`. Keep ZYX extents and element strides. |
-| `objects::edt_into(shape, src, dst, line)` | `objects::edt_into(src, line, dst)` with matching contiguous `View` and `ViewMut`. Keep one Float64 triple per position on the longest axis. |
-| `objects::boxes_into(shape, labels, starts, stops, present)` | `objects::boxes_into(labels, starts, stops, present)` with a contiguous label `View`. Make the same change for `boxes_rank_into`. |
+| `objects::edt_into(shape, src, dst, line)` | `morphology::edt_into(src, line, dst)` with matching contiguous `View` and `ViewMut`. Keep one Float64 triple per position on the longest axis. |
+| `objects::boxes_into(shape, labels, starts, stops, present)` | `morphology::boxes_into(labels, starts, stops, present)` with a contiguous label `View`. Make the same change for `boxes_rank_into`. |
 | Separate plane dimensions and implicitly positioned slices | `PlaneWindow::new(dims, first_z, &planes)?`. Pass the global output Z separately. Use `from_owners` for custom owners. |
 | Typed convolution helpers | `convolve_into`, `convolve_axis_into`, `convolve_plane_into` and `convolve_axis_plane_into` infer sample and weight types. Keep `correlate_wide_into` for Float64 accumulation. |
 | `Gaussian::apply_into` or typed helpers | `g.apply(view, work, dst)` or `g.apply_windowed(window, work, dst)`. A one-off `gaussian_into` allocates its own taps and workspace. |

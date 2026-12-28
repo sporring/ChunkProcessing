@@ -1,0 +1,341 @@
+use super::labeling_slabs::slab_parent_len;
+use crate::{
+    region::Result,
+    view::{matching, whole},
+    ImageError, OrderedSample, Region, Shape, View, ViewMut, Window,
+};
+
+/// Label six-connected nonzero voxels and return the number of components.
+///
+/// ```
+/// use chunkprocessing::{morphology, View, ViewMut};
+/// let src = View::new(&[1, 0, 0, 1], [1,2,2])?;
+/// let mut labels = [0; 4];
+/// let mut parents = [0; 3];
+/// let n = morphology::connected_components_into(src, &mut parents, ViewMut::new(&mut labels,[1,2,2])?)?;
+/// assert_eq!((n,labels),(2,[1,0,0,2]));
+/// # Ok::<(),chunkprocessing::ImageError>(())
+/// ```
+pub fn connected_components_into(
+    src: View<u8, 3>,
+    parents: &mut [u32],
+    dst: ViewMut<u32, 3>,
+) -> Result<u32> {
+    connected_components_windowed_into(whole(src, &dst)?, parents, dst)
+}
+/// Label nonzero voxels with connectivity 1, 2 or 3. Reserve ceil(N/2)+1 parents.
+pub fn label_into<T: OrderedSample, L: Label>(
+    src: View<T, 3>,
+    connectivity: u8,
+    parents: &mut [L],
+    dst: ViewMut<L, 3>,
+) -> Result<usize> {
+    label_windowed_into(whole(src, &dst)?, connectivity, parents, dst)
+}
+/// Edit small objects using caller labels, parents and sizes.
+pub fn edit_into(
+    src: View<u8, 3>,
+    edit: Edit,
+    labels: &mut [u32],
+    parents: &mut [u32],
+    sizes: &mut [u64],
+    dst: ViewMut<u8, 3>,
+) -> Result<()> {
+    edit_windowed_into(
+        matching(src, &dst)?,
+        edit,
+        labels,
+        parents,
+        sizes,
+        dst.into_packed()?,
+    )
+}
+
+/// Return the parent entry count for a whole volume, including background.
+pub fn label_workspace_len(shape: Shape<3>) -> Result<usize> {
+    slab_parent_len::<u32>(shape)
+}
+
+fn root<L: Label>(parents: &mut [L], mut x: usize) -> usize {
+    while parents[x].index() != x {
+        let next = parents[x].index();
+        parents[x] = parents[next];
+        x = next;
+    }
+    x
+}
+
+/// Unsigned storage for provisional and compact IDs.
+pub trait Label: Copy {
+    /// Convert a stored label to a table index.
+    fn index(self) -> usize;
+    /// Represent the given index if it fits in this label type.
+    fn checked(id: usize) -> Option<Self>;
+}
+impl Label for u32 {
+    fn index(self) -> usize {
+        self as usize
+    }
+    fn checked(id: usize) -> Option<Self> {
+        id.try_into().ok()
+    }
+}
+impl Label for u64 {
+    fn index(self) -> usize {
+        // An unaddressable external ID must fail the table bounds check.
+        self.try_into().unwrap_or(usize::MAX)
+    }
+    fn checked(id: usize) -> Option<Self> {
+        id.try_into().ok()
+    }
+}
+impl Label for usize {
+    fn index(self) -> usize {
+        self
+    }
+    fn checked(id: usize) -> Option<Self> {
+        Some(id)
+    }
+}
+
+/// Label nonzero components in a fully covered domain using caller-provided parent storage.
+pub fn connected_components_windowed_into(
+    src: Window<u8, 3>,
+    parents: &mut [u32],
+    dst: ViewMut<u32, 3>,
+) -> Result<u32> {
+    Ok(label_windowed_into(src, 1, parents, dst)? as u32)
+}
+
+/// Faces (1), faces and edges (2), or all neighbors (3).
+/// Supply the entire domain, a parent table and a contiguous, zero-origin
+/// output view. The window may span multiple independent owners.
+pub fn label_windowed_into<T: crate::OrderedSample, L: Label>(
+    src: Window<T, 3>,
+    connectivity: u8,
+    parents: &mut [L],
+    dst: ViewMut<L, 3>,
+) -> Result<usize> {
+    let labels = dst.packed_for(src.shape())?;
+    match connectivity {
+        1 => label::<_, _, 1>(src, false, labels, parents),
+        2 => label::<_, _, 2>(src, false, labels, parents),
+        3 => label::<_, _, 3>(src, false, labels, parents),
+        _ => Err(ImageError::Kernel),
+    }
+}
+
+fn label<T: crate::OrderedSample, L: Label, const K: u8>(
+    src: Window<T, 3>,
+    invert: bool,
+    labels: &mut [L],
+    parents: &mut [L],
+) -> Result<usize> {
+    let shape = src.shape();
+    let n = shape.elements()?;
+    if labels.len() != n {
+        return Err(ImageError::Buffer);
+    }
+    let limit = n.div_ceil(2);
+    L::checked(limit).ok_or(ImageError::Overflow)?;
+    if parents.len() <= limit {
+        return Err(ImageError::Workspace);
+    }
+    let domain = Region::new([0; 3], shape.extents())?;
+    src.require(domain, [0; 3])?;
+    let [_, h, w] = shape.extents().map(|v| v as usize);
+    let mut next = 0;
+    for [z, y, _] in domain.rows() {
+        let mut x = 0;
+        while x < w {
+            for &value in src.span([z, y, x as u64]) {
+                let i = (z as usize * h + y as usize) * w + x;
+                let mut id = 0;
+                if value.nonzero() != invert {
+                    // Only inspect earlier samples. Each union keeps the first root.
+                    let mut join = |j: usize| {
+                        let l = labels[j].index();
+                        if l == 0 || l == id {
+                            return;
+                        }
+                        let r = root(parents, l);
+                        if id == 0 {
+                            id = r;
+                        } else if id != r {
+                            parents[id.max(r)] = L::checked(id.min(r)).unwrap();
+                            id = id.min(r);
+                        }
+                    };
+                    if x > 0 {
+                        join(i - 1);
+                    }
+                    let mut row = |j: usize, edges: bool| {
+                        join(j);
+                        if edges && x > 0 {
+                            join(j - 1);
+                        }
+                        if edges && x + 1 < w {
+                            join(j + 1);
+                        }
+                    };
+                    if y > 0 {
+                        row(i - w, K >= 2);
+                    }
+                    if z > 0 {
+                        let above = i - w * h;
+                        row(above, K >= 2);
+                        if K >= 2 && y > 0 {
+                            row(above - w, K == 3);
+                        }
+                        if K >= 2 && y + 1 < h as u64 {
+                            row(above + w, K == 3);
+                        }
+                    }
+                    if id == 0 {
+                        next += 1;
+                        id = next;
+                        parents[id] = L::checked(id).unwrap();
+                    }
+                }
+                labels[i] = L::checked(id).unwrap();
+                x += 1;
+            }
+        }
+    }
+    // Smaller labels always win, so every parent is already compacted
+    // when the increasing scan reaches its child.
+    let mut count = 0;
+    parents[0] = L::checked(0).unwrap();
+    for i in 1..=next {
+        let p = parents[i].index();
+        parents[i] = if p == i {
+            count += 1;
+            L::checked(count).unwrap()
+        } else {
+            parents[p]
+        };
+    }
+    for l in labels {
+        *l = parents[l.index()];
+    }
+    Ok(count)
+}
+
+/// Half-open ZYX bounds for positive IDs in a contiguous, zero-origin label view.
+/// One row per ID, with zeroed gaps.
+pub fn boxes_into<L: Copy + TryInto<usize>>(
+    labels: View<L, 3>,
+    starts: &mut [[usize; 3]],
+    stops: &mut [[usize; 3]],
+    present: &mut [u8],
+) -> Result<()> {
+    boxes_rank_into(labels, starts, stops, present)
+}
+
+/// Like [boxes_into] with either YX or ZYX output coordinates.
+/// For YX, supply a label view of shape `[height, width, 1]`.
+pub fn boxes_rank_into<L: Copy + TryInto<usize>, const D: usize>(
+    labels: View<L, 3>,
+    starts: &mut [[usize; D]],
+    stops: &mut [[usize; D]],
+    present: &mut [u8],
+) -> Result<()> {
+    let shape = labels.shape();
+    let labels = labels.into_packed()?;
+    if !(D == 3 || (D == 2 && shape.extents()[2] == 1))
+        || starts.len() != present.len()
+        || stops.len() != present.len()
+    {
+        return Err(ImageError::Buffer);
+    }
+    starts.fill([0; D]);
+    stops.fill([0; D]);
+    present.fill(0);
+    let [_, h, w] = shape.extents().map(|a| a as usize);
+    for (z, plane) in labels.chunks_exact(h * w).enumerate() {
+        for (y, row) in plane.chunks_exact(w).enumerate() {
+            for (x, &id) in row.iter().enumerate() {
+                let Some(i) = id.try_into().ok().and_then(|v: usize| v.checked_sub(1)) else {
+                    continue;
+                };
+                if i >= present.len() {
+                    continue;
+                }
+                let pos: [usize; D] = std::array::from_fn(|i| [z, y, x][i]);
+                if present[i] == 0 {
+                    starts[i] = pos;
+                    present[i] = 1;
+                }
+                for (a, v) in pos.into_iter().enumerate() {
+                    starts[i][a] = starts[i][a].min(v);
+                    stops[i][a] = stops[i][a].max(v + 1);
+                }
+            }
+        }
+    }
+    Ok(())
+}
+/// Size-limited change to a labeled 3D mask.
+#[derive(Clone, Copy)]
+pub enum Edit {
+    /// Clear components with at most this many samples.
+    RemoveSmall(u32),
+    /// Fill enclosed background components up to the size limit with the supplied nonzero byte.
+    FillHoles(u32, u8),
+}
+/// Edit a full mask by component size using caller-owned labels, parents and counts.
+pub fn edit_windowed_into(
+    src: Window<u8, 3>,
+    edit: Edit,
+    labels: &mut [u32],
+    parents: &mut [u32],
+    sizes: &mut [u64],
+    dst: &mut [u8],
+) -> Result<()> {
+    let (holes, limit, value) = match edit {
+        Edit::RemoveSmall(limit) => (false, limit, 0),
+        Edit::FillHoles(limit, v) => (true, limit, v),
+    };
+    if (holes && value == 0) || limit > i32::MAX as u32 {
+        return Err(ImageError::Kernel);
+    }
+    if dst.len() != src.shape().elements()? {
+        return Err(ImageError::Buffer);
+    }
+    if sizes.len() < label_workspace_len(src.shape())? {
+        return Err(ImageError::Workspace);
+    }
+    let count = label::<_, _, 1>(src, holes, labels, parents)?;
+    sizes[..=count].fill(0);
+    let [d, h, w] = src.shape().extents().map(|v| v as usize);
+    for (i, &id) in labels.iter().enumerate() {
+        if id == 0 {
+            continue;
+        }
+        let (x, y, z) = (i % w, i / w % h, i / (w * h));
+        let size = &mut sizes[id as usize];
+        if holes && (x == 0 || x + 1 == w || y == 0 || y + 1 == h || z == 0 || z + 1 == d) {
+            *size = u64::MAX;
+        } else {
+            *size = size.saturating_add(1)
+        }
+    }
+    let mut i = 0;
+    for [z, y, _] in src.region().rows() {
+        let mut x = 0;
+        while x < w {
+            let row = src.span([z, y, x as u64]);
+            for &original in row {
+                let id = labels[i] as usize;
+                dst[i] = if id != 0 && sizes[id] <= u64::from(limit) {
+                    value
+                } else {
+                    original
+                };
+                i += 1;
+            }
+            x += row.len();
+        }
+    }
+    Ok(())
+}

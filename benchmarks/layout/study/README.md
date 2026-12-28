@@ -34,7 +34,7 @@ separate so it cannot silently combine builds or power sessions.
   Python 3.12.16, NumPy 2.5.5, SciPy 1.18.1 and tifffile 2026.12.12.
   The new fixture digests must match even if reader versions differ.
 * The current `../ChunkProcessingReport` checkout with `main.tex`,
-  `results/`, `evidence/generate.py` and its license. A changed manuscript
+  `results/`, `evidence/generate-v010.py` and its license. A changed manuscript
   structure requires review of the line index in `evidence.py`.
 * The original bone and fly TIFFs in `../qim3d/qim3d/examples/`.
   Place the [EMD-5880 map](https://ftp.ebi.ac.uk/pub/databases/emdb/structures/EMD-5880/map/emd_5880.map.gz)
@@ -55,7 +55,7 @@ separate so it cannot silently combine builds or power sessions.
 
 Repeat the flag or separate tools by commas. `--preflight` checks prerequisites
 without building the drivers. `--smoke` uses reduced sizes and repetitions for
-diagnostics. `--replay` verifies the original AC data and manuscript rendering
+diagnostics. `--replay` verifies the original AC data and rendering against the ten v0.1.0 fragment hashes in `v010-fragments.json`
 without launching benchmarks. None of these modes yields fresh paper results.
 
 For released bindings add `--packages /absolute/path/to/core-files --version 0.2.0`

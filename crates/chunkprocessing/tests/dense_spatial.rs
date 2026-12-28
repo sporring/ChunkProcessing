@@ -1,7 +1,6 @@
 use chunkprocessing::{
-    geometry::Interpolation,
-    objects::{boxes_into, edt_into, label_windowed_into},
-    sampling::{resample_into, Exterior, Mapping, Options},
+    morphology::{boxes_into, edt_into, label_windowed_into},
+    resampling::{resample_into, Exterior, Interpolation, Mapping, Options},
     ImageError, Shape, View, ViewMut, Window,
 };
 
@@ -136,10 +135,11 @@ fn half_ties_and_point_validation() {
 #[test]
 fn reordered_smoothing_preserves_intermediate_precision() {
     use chunkprocessing::{
-        array_filters::{gaussian_lines_into, Mode},
-        Gaussian, GaussianMode,
+        filters::{gaussian_lines_into, Mode},
+        Gaussian, GaussianOptions,
     };
-    let plan = Gaussian::new([1., 0., 1.], Some([1, 0, 1]), GaussianMode::ZyxReflect).unwrap();
+    let plan = Gaussian::with_options([1., 0., 1.], Some([1, 0, 1]), GaussianOptions::ZYX_REFLECT)
+        .unwrap();
     let mut work = [-1f32; 4];
     let mut out = [-1f32; 9];
     let modes = [(2, Mode::Reflect), (0, Mode::Wrap), (1, Mode::Mirror)];
@@ -179,10 +179,11 @@ fn reordered_smoothing_preserves_intermediate_precision() {
 #[test]
 fn single_partial_repeats_boundary_taps_and_respects_output_guards() {
     use chunkprocessing::{
-        array_filters::{gaussian_partial_into, Mode},
-        Gaussian, GaussianMode,
+        filters::{gaussian_partial_into, Mode},
+        Gaussian, GaussianOptions,
     };
-    let plan = Gaussian::new([0., 0., 1.], Some([0, 0, 2]), GaussianMode::ZyxReflect).unwrap();
+    let plan = Gaussian::with_options([0., 0., 1.], Some([0, 0, 2]), GaussianOptions::ZYX_REFLECT)
+        .unwrap();
     let mut dst = [7_f64; 4];
     gaussian_partial_into(
         View::new(&[-1., 1.], [1, 1, 2]).unwrap(),
@@ -234,7 +235,7 @@ fn distant_nearest_preserves_repeated_tap_weights() {
 
 #[test]
 fn spline_reconstructs_centers_and_midpoint() {
-    use chunkprocessing::sampling::Spline;
+    use chunkprocessing::resampling::Spline;
     let shape = Shape::new([1, 1, 2]).unwrap();
     let output = Shape::new([1, 1, 3]).unwrap();
     for order in 2..=5 {
@@ -267,9 +268,8 @@ fn spline_reconstructs_centers_and_midpoint() {
 
 #[test]
 fn derivative_and_structured_votes() {
-    use chunkprocessing::array_filters::{
-        gaussian_derivative_into, Derivative, Mode, Neighborhood, Operation,
-    };
+    use chunkprocessing::filters::{gaussian_derivative_into, Derivative, Mode};
+    use chunkprocessing::morphology::{Neighborhood, Operation};
     let params = Derivative {
         sigma: [0., 0., 1.],
         radius: Some([0, 0, 1]),
@@ -306,7 +306,7 @@ fn derivative_and_structured_votes() {
 
 #[test]
 fn widened_integer_morphology_saturates_only_after_all_passes() {
-    use chunkprocessing::array_filters::{Mode, Neighborhood, Operation::*};
+    use chunkprocessing::morphology::{Mode, Neighborhood, Operation::*};
     let fixture: serde_json::Value =
         serde_json::from_str(include_str!("../../../tests/fixtures/wide-morphology.json")).unwrap();
     let offsets = [[0, 0, -1], [0, 0, 0], [0, 0, 1]];
@@ -459,7 +459,7 @@ fn edt_checks_both_views_and_scratch_before_mutation() {
 
 #[test]
 fn boxes_borrow_the_active_label_view_only() {
-    use chunkprocessing::objects::boxes_rank_into;
+    use chunkprocessing::morphology::boxes_rank_into;
     let labels = View::new(&[1, 0, 0, 0, 1, 0, 1], [2, 3, 1]).unwrap();
     let (mut lo, mut hi, mut present) = ([[9; 2]], [[9; 2]], [9]);
     assert_eq!(
@@ -479,7 +479,7 @@ fn boxes_borrow_the_active_label_view_only() {
 #[test]
 fn dense_layout_checks_precede_scratch_and_destination_writes() {
     use chunkprocessing::{
-        array_filters::sobel_magnitude_into, objects::connected_components_windowed_into,
+        filters::sobel_magnitude_into, morphology::connected_components_windowed_into,
     };
     let dims = [1, 2, 3];
     let wrong = [1, 3, 2];

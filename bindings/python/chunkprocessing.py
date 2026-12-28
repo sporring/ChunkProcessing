@@ -470,7 +470,8 @@ class _Operations:
             scales - 1). Allocated if omitted.
         mode : str or tuple of str, optional
             Reflect, mirror, nearest, wrap or constant in lowercase, once or per
-            selected axis.
+            selected axis. Default is reflect, which repeats the edge sample.
+            Use nearest to replicate the edge or constant with cval=0 for zeros.
         cval : scalar, optional
             Exterior value for constant boundaries.
         axes : tuple of int, optional
@@ -492,7 +493,10 @@ class _Operations:
         Notes
         -----
         Also exported as gaussian_into. Values are stored in the destination dtype
-        between separable passes. Float64 propagation preserves finite constants
+        between separable passes. Matching integer smoothing uses Float64
+        sums and truncates toward zero after each pass. Choose a floating
+        output to retain fractional values. Changing mode leaves the support
+        and axis order unchanged. Float64 propagation preserves finite constants
         and local bounds without a preliminary scan. Standard smoothing can round
         a finite constant by a few last bits. Auto decides once for the whole
         array with at most one bounds scan. Use an explicit policy if processing

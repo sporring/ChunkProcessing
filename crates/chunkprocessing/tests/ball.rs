@@ -1,6 +1,6 @@
 use chunkprocessing::{
-    array_filters::Operation, Ball, BinaryFilter, BinaryFilter::*, BinaryOp, PlaneWindow, Shape,
-    View, ViewMut,
+    morphology::{Ball, BinaryFilter, BinaryFilter::*, BinaryOp, Operation},
+    PlaneWindow, Shape, View, ViewMut,
 };
 
 #[test]

@@ -20,7 +20,7 @@ organization, with no inference about binary size.
 | Test separation | Moved all 33 unit tests out of `src` into the [core](../crates/chunkprocessing/tests/unit/) and [ABI](../crates/chunkprocessing-ffi/tests/unit/) test directories. Four conditional module declarations keep private access. The [allocation counter](../tests/support/allocations.rs) is shared by test binaries only. The original tests were already excluded from production builds. |
 | Plane and slab extrema | The UInt16 slab adapter allocated a temporary descriptor array above three owners. [One implementation](../crates/chunkprocessing-ffi/src/extrema.rs) now checks the entire borrowed table and rolls three view slots across it. Each output sample is emitted once. Plane calls still require exactly the clipped neighborhood. The [slab contract](../spec/bindings.md) allows extra coverage. |
 | Pointwise compatibility | The Float32 to UInt8 and UInt16 helpers now use the generic saturating cast. The inclusive byte threshold delegates to the common threshold loop and retains its original error type. |
-| Histogram replay | Dense, prepared and sparse paths share occurrence advancement, including zero counts and wraparound. Prepared replay still checks only visited bins after checking the header. [64-bit sparse interpolation](../crates/chunkprocessing/src/equalization/integer64.rs) retains exact integer mass and rounding. |
+| Histogram replay | Dense, prepared and sparse paths share occurrence advancement, including zero counts and wraparound. Prepared replay still checks only visited bins after checking the header. [64-bit sparse interpolation](../crates/chunkprocessing/src/intensity/equalization/integer64.rs) retains exact integer mass and rounding. |
 | Visibility | Six methods on the internal fixed-width integer type were declared public despite their containing type being crate-private. They now have explicit crate visibility. The safe core still forbids unsafe code and has no default runtime dependencies. |
 
 The [allocation regression](../crates/chunkprocessing-ffi/tests/unit/extrema.rs)
@@ -34,29 +34,30 @@ storage and measures allocations on the test thread. Peak RSS was outside this c
 ## Remaining memory considerations
 
 1. **Unequal point sets can dominate registration memory.**
-   [Matcher::new](../crates/chunkprocessing/src/registration.rs) reserves
+   [Matcher::new](../crates/chunkprocessing/src/registration/mod.rs) reserves
    `n × m` distance/index records plus two vectors for sets of unequal
    sizes. On the checked 64-bit target the [compact records](../benchmarks/PERF45.md)
    now need 16 bytes each, down from 24. Check that budget before using
    this route at scale. Equal-size matching uses linear
    auxiliary storage.
 2. **Pixel workspace does not cover every metadata allocation.**
-   [General footprint median and compound morphology](../crates/chunkprocessing/src/array_filters.rs)
-   allocate row references or cache keys during application. The
-   [non-flat path](../crates/chunkprocessing/src/array_filters/extended.rs)
+   [General footprint median and compound morphology](../crates/chunkprocessing/src/morphology/neighborhood.rs)
+   use row offsets or cache keys during application. The
+   [non-flat path](../crates/chunkprocessing/src/morphology/structured.rs)
    also builds cache keys for compound operations. The
    [contract](../spec/operations/array-filters.md#neighborhoods) allows
-   metadata proportional to the active footprint. Profile repeated small
-   calls before adding a caller-owned metadata interface.
+   metadata proportional to the active footprint. The [allocation follow-up](PERFORMANCE_AUDIT.md#sparse-morphology-allocation-follow-up)
+   keeps up to 128 entries local, with one checked heap request for larger
+   tables. The pixel workspace query is unchanged.
 3. **Some algorithms require the full domain.**
-   [Connected components](../crates/chunkprocessing/src/objects.rs) needs
+   [Connected components](../crates/chunkprocessing/src/morphology/labeling.rs) needs
    labels and a parent table. The workspace query still checks UInt32
    capacity, including with wider label storage. Use the existing banded
    signed-distance interface for bounded slabs when its semantics apply.
 
 ## Deliberately retained interfaces
 
-- [Dense `spectra::FftPlan`](../crates/chunkprocessing/src/spectra.rs) supports
+- [Dense `fft::spectra::FftPlan`](../crates/chunkprocessing/src/fft/spectra.rs) supports
   independent depth batches with Float64 internal arithmetic. The
   [optional FFT plan](../spec/operations/fft-plans.md) serves the bindings
   and supports separate XY and Z passes. Substituting one for the other

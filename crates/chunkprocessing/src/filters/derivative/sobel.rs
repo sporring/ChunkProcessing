@@ -1,0 +1,332 @@
+//! Zero-exterior and reflected Sobel magnitude.
+use crate::{region::Result, view::matching, ImageError, Scalar, View, ViewMut, Window};
+
+/// Write the zero-exterior Sobel magnitude.
+pub fn sobel_into(src: View<f32, 3>, dst: ViewMut<f32, 3>) -> Result<()> {
+    sobel_windowed_into(matching(src, &dst)?, dst)
+}
+
+/// Smooth Z then Y/X for the first two differences, X then Y for the last.
+/// Reuse the same 3 by 3 neighborhood of row segments for all three.
+pub fn sobel_windowed_into(src: Window<f32, 3>, mut dst: ViewMut<f32, 3>) -> Result<()> {
+    src.require(dst.region(), [1; 3])?;
+    let [depth, height, width] = src.shape().extents();
+    for [z, y, x] in dst.region().rows() {
+        let mut out = dst.row_mut([z, y, x]);
+        let mut center = x;
+        while !out.is_empty() {
+            // The common case borrows nine rows. Limit the run to the
+            // innermost right halo in the current owner. At a seam resolve
+            // the individual neighbors directly, without copying pixels.
+            let mut rows = [[&[][..]; 3]; 3];
+            let mut run = if center > 0 { out.len() } else { 0 };
+            for (zi, layer) in rows.iter_mut().enumerate() {
+                let Some(sz) = z.checked_add_signed(zi as i64 - 1).filter(|&v| v < depth) else {
+                    continue;
+                };
+                for (yi, row) in layer.iter_mut().enumerate() {
+                    let Some(sy) = y.checked_add_signed(yi as i64 - 1).filter(|&v| v < height)
+                    else {
+                        continue;
+                    };
+                    *row = src.span([sz, sy, center.saturating_sub(1)]);
+                    run = run.min(row.len().saturating_sub(2));
+                }
+            }
+            if run == 0 {
+                // A physical edge usually has all its real X neighbors in
+                // the row already borrowed above. Only an internal X seam
+                // needs additional owner lookups.
+                let left = usize::from(center > 0);
+                let support = left + 1 + usize::from(center + 1 < width);
+                if rows
+                    .iter()
+                    .flatten()
+                    .all(|r| r.is_empty() || r.len() >= support)
+                {
+                    out[0] = sobel_at(|i, j, k| {
+                        rows[i][j]
+                            .get((left + k).wrapping_sub(1))
+                            .copied()
+                            .unwrap_or(0.)
+                    });
+                } else {
+                    out[0] = sobel_at(|i, j, k| {
+                        let Some(sz) = z.checked_add_signed(i as i64 - 1).filter(|&v| v < depth)
+                        else {
+                            return 0.;
+                        };
+                        let Some(sy) = y.checked_add_signed(j as i64 - 1).filter(|&v| v < height)
+                        else {
+                            return 0.;
+                        };
+                        let Some(sx) = center
+                            .checked_add_signed(k as i64 - 1)
+                            .filter(|&v| v < width)
+                        else {
+                            return 0.;
+                        };
+                        src.span([sz, sy, sx])[0]
+                    });
+                }
+                run = 1;
+            } else if rows.iter().flatten().all(|row| row.len() >= run + 2) {
+                sobel_row(rows, &mut out[..run]);
+            } else {
+                for (offset, d) in out[..run].iter_mut().enumerate() {
+                    *d = sobel_at(|i, j, k| rows[i][j].get(offset + k).copied().unwrap_or(0.));
+                }
+            }
+            center += run as u64;
+            out = &mut out[run..];
+        }
+    }
+    Ok(())
+}
+
+// CPU tuning: expose all nine bounds to the compiler outside the
+// interior loop. Clipped rows and owner seams keep the general path.
+fn sobel_row(rows: [[&[f32]; 3]; 3], out: &mut [f32]) {
+    let n = out.len() + 2;
+    let [[a, b, c], [d, e, f], [g, h, i]] = rows;
+    assert!(
+        a.len() >= n
+            && b.len() >= n
+            && c.len() >= n
+            && d.len() >= n
+            && e.len() >= n
+            && f.len() >= n
+            && g.len() >= n
+            && h.len() >= n
+            && i.len() >= n
+    );
+    for (x, v) in out.iter_mut().enumerate() {
+        let row = |r: &[f32]| [r[x], r[x + 1], r[x + 2]];
+        *v = sobel_samples([
+            [row(a), row(b), row(c)],
+            [row(d), row(e), row(f)],
+            [row(g), row(h), row(i)],
+        ]);
+    }
+}
+
+fn sobel_at(get: impl Fn(usize, usize, usize) -> f32) -> f32 {
+    use std::array::from_fn;
+    sobel_samples(from_fn(|i| from_fn(|j| from_fn(|k| get(i, j, k)))))
+}
+
+#[inline(always)]
+fn sobel_samples([[a, b, c], [d, e, f], [g, h, i]]: [[[f32; 3]; 3]; 3]) -> f32 {
+    // CPU numerics: preserve smoothing pass order and accumulate squares in XYZ order.
+    let smooth = |a: f32, b: f32, c: f32| c.mul_add(0.25, b.mul_add(0.5, a * 0.25));
+    let x = |[l, m, r]: [f32; 3]| smooth(l, m, r);
+    let z = |k: usize| {
+        [
+            smooth(a[k], d[k], g[k]),
+            smooth(b[k], e[k], h[k]),
+            smooth(c[k], f[k], i[k]),
+        ]
+    };
+    let [l, m, r] = [z(0), z(1), z(2)];
+    let dx = x(r) - x(l);
+    let dy = smooth(l[2], m[2], r[2]) - smooth(l[0], m[0], r[0]);
+    let dz = smooth(x(g), x(h), x(i)) - smooth(x(a), x(b), x(c));
+    dz.mul_add(dz, dy.mul_add(dy, dx * dx)).sqrt()
+}
+
+/// Arithmetic for the reflected unnormalized Sobel operator.
+pub trait SobelSample: Scalar {
+    /// Storage type for the final magnitude.
+    type Output;
+    /// Take the directional difference in this arithmetic.
+    fn diff(hi: Self, lo: Self) -> Self {
+        Self::truncate(hi.into() - lo.into())
+    }
+    /// Apply the unnormalized three-tap smoothing weights 1, 2, 1.
+    fn smooth(a: Self, b: Self, c: Self) -> Self {
+        Self::truncate(2. * b.into() + (a.into() + c.into()))
+    }
+    /// Combine directional responses into a magnitude.
+    fn magnitude(a: Self, b: Self, c: Self) -> Self::Output;
+}
+
+macro_rules! float_sobel {
+    ($t:ty) => {
+        impl SobelSample for $t {
+            type Output = Self;
+            fn magnitude(a: Self, b: Self, c: Self) -> Self {
+                (a * a + b * b + c * c).sqrt()
+            }
+        }
+    };
+}
+float_sobel!(f32);
+float_sobel!(f64);
+
+// The only binary16 outputs are roots of bytes. Nonzero roots are normal.
+// Round the Float32 significand to ten fraction bits, ties to even.
+fn half_root(x: f32) -> u16 {
+    if x < 0. {
+        return 0x7e00;
+    }
+    if x == 0. {
+        return 0;
+    }
+    let bits = x.sqrt().to_bits();
+    ((bits + 0xfff + ((bits >> 13) & 1) - (112 << 23)) >> 13) as u16
+}
+
+macro_rules! integer_sobel {
+    ($t:ty,$out:ty,$root:expr) => {
+        impl SobelSample for $t {
+            type Output = $out;
+            // CPU tuning: rectangular Sobel sums can stay in the
+            // original ring of integers modulo 2^bits throughout.
+            fn diff(hi: Self, lo: Self) -> Self {
+                hi.wrapping_sub(lo)
+            }
+            fn smooth(a: Self, b: Self, c: Self) -> Self {
+                a.wrapping_add(c).wrapping_add(b.wrapping_add(b))
+            }
+            fn magnitude(a: Self, b: Self, c: Self) -> Self::Output {
+                let v = a
+                    .wrapping_mul(a)
+                    .wrapping_add(b.wrapping_mul(b))
+                    .wrapping_add(c.wrapping_mul(c));
+                $root(v as _)
+            }
+        }
+    };
+}
+integer_sobel!(u8, u16, half_root);
+integer_sobel!(i8, u16, half_root);
+integer_sobel!(u16, f32, f32::sqrt);
+integer_sobel!(i16, f32, f32::sqrt);
+integer_sobel!(u32, f64, f64::sqrt);
+integer_sobel!(i32, f64, f64::sqrt);
+
+/// Compute reflected Sobel magnitudes in two or three dimensions. Integer arithmetic wraps.
+pub fn sobel_magnitude_into<T: SobelSample>(
+    src: View<T, 3>,
+    rank: usize,
+    dst: ViewMut<T::Output, 3>,
+) -> Result<()> {
+    sobel(src, rank, |v| v, (T::diff, T::smooth, T::magnitude), dst)
+}
+
+/// Explicit alternate directional stores for consumers using saturation.
+/// Squaring and addition retain the input width and always wrap.
+pub fn sobel_saturating_into<T: SobelSample<Output = f64>>(
+    src: View<T, 3>,
+    rank: usize,
+    dst: ViewMut<f64, 3>,
+) -> Result<()> {
+    sobel(
+        src,
+        rank,
+        |v| v,
+        (
+            |hi: T, lo: T| T::truncate(hi.into() - lo.into()),
+            |a: T, b: T, c: T| T::truncate(2. * b.into() + (a.into() + c.into())),
+            T::magnitude,
+        ),
+        dst,
+    )
+}
+
+/// Only 8, 16 and 32 bit integer input types implement this profile.
+pub trait WideSobel: SobelSample + Into<i64> {
+    /// Convert a nonnegative square root to the promoted output precision.
+    fn store_root(root: f64) -> Self::Output;
+}
+macro_rules! wide {
+    ($t:ty,$convert:expr) => {
+        impl WideSobel for $t {
+            fn store_root(root: f64) -> Self::Output {
+                ($convert)(root)
+            }
+        }
+    };
+}
+// A nonzero root for byte input is normal binary16 (1..=sqrt(3)*4080).
+// CPU numerics: round directly from binary64, avoiding an extra Float32 tie.
+fn wide_half(root: f64) -> u16 {
+    if root == 0. {
+        return 0;
+    }
+    let bits = root.to_bits();
+    ((bits + (1u64 << 41) - 1 + ((bits >> 42) & 1) - ((1023 - 15) << 52)) >> 42) as u16
+}
+wide!(u8, wide_half);
+wide!(i8, wide_half);
+wide!(u16, |v| v as f32);
+wide!(i16, |v| v as f32);
+wide!(u32, |v| v);
+wide!(i32, |v| v);
+
+/// Compute reflected Sobel magnitudes with signed 64-bit directions and exact 128-bit squared sums.
+pub fn sobel_wide_into<T: WideSobel>(
+    src: View<T, 3>,
+    rank: usize,
+    dst: ViewMut<T::Output, 3>,
+) -> Result<()> {
+    sobel(
+        src,
+        rank,
+        |v: T| -> i64 { v.into() },
+        (
+            |a, b| a - b,
+            |a, b, c| a + 2 * b + c,
+            |a, b, c| {
+                let sq = |v: i64| i128::from(v).unsigned_abs().pow(2);
+                T::store_root(((sq(a) + sq(b) + sq(c)) as f64).sqrt())
+            },
+        ),
+        dst,
+    )
+}
+
+fn sobel<T: Copy, V: Copy + Default, U>(
+    src: View<T, 3>,
+    rank: usize,
+    load: impl Fn(T) -> V,
+    (diff, smooth, magnitude): (
+        impl Fn(V, V) -> V,
+        impl Fn(V, V, V) -> V,
+        impl Fn(V, V, V) -> U,
+    ),
+    dst: ViewMut<U, 3>,
+) -> Result<()> {
+    let shape = src.shape().extents().map(|v| v as usize);
+    let dst = dst.packed_for(src.shape())?;
+    let src = src.into_packed()?;
+    if rank != 3 && !(rank == 2 && shape[0] == 1) {
+        return Err(ImageError::Rank);
+    }
+    // CPU numerics: the selected profile determines directional and magnitude precision.
+    let [_, h, w] = shape;
+    for (row, out) in dst.chunks_exact_mut(w).enumerate() {
+        let adjacent = |p: usize, n: usize| [p.saturating_sub(1), p, (p + 1).min(n - 1)];
+        let planes = adjacent(row / h, shape[0]).map(|z| z * h * w);
+        let rows = adjacent(row % h, h).map(|y| y * w);
+        for (x, v) in out.iter_mut().enumerate() {
+            let columns = adjacent(x, w);
+            let at =
+                |z: usize, y: usize, x: usize| -> V { load(src[planes[z] + rows[y] + columns[x]]) };
+            let across = |f: &dyn Fn(usize) -> V| smooth(f(0), f(1), f(2));
+            let dy = |z, x| diff(at(z, 2, x), at(z, 0, x));
+            let dx = |z, y| diff(at(z, y, 2), at(z, y, 0));
+            *v = if rank == 2 {
+                let b = across(&|x| dy(1, x));
+                let c = across(&|y| dx(1, y));
+                magnitude(b, c, V::default())
+            } else {
+                let a = across(&|x| across(&|y| diff(at(2, y, x), at(0, y, x))));
+                let b = across(&|x| across(&|z| dy(z, x)));
+                let c = across(&|y| across(&|z| dx(z, y)));
+                magnitude(a, b, c)
+            };
+        }
+    }
+    Ok(())
+}

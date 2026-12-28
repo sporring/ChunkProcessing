@@ -27,6 +27,10 @@ Read [README.md](README.md) and [DESIGN.md](DESIGN.md) first. The design is a pr
 
 ## Development and verification
 
+Group Rust implementations by [mathematical operation](CONTRIBUTING.md#finding-a-rust-implementation).
+Keep full-volume, windowed and plane entry points near their shared kernel.
+Use re-exports to separate public paths from private source layout.
+
 Follow the [numerical acceptance criteria](spec/numerics.md#acceptance-evidence).
 Use independent mathematical expectations for new behavior. Keep SciPy
 comparisons as separate compatibility evidence. Document and justify

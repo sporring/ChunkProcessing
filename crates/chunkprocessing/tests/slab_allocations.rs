@@ -1,4 +1,4 @@
-use chunkprocessing::{objects::*, Shape};
+use chunkprocessing::{morphology::*, Shape};
 #[path = "../../../tests/support/allocations.rs"]
 mod allocations;
 

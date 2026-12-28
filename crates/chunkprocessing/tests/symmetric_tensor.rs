@@ -1,8 +1,8 @@
 use chunkprocessing::{
-    components::outer_product3_into,
     filters::hessian_plane_into,
     keypoints::{hessian_response3_into, tensor_response3_into, HessianResponse, TensorResponse},
-    tensor::{eigen3, symmetric_eigenvalues3_into, StructureTensor},
+    structure_tensor::{eigen3, symmetric_eigenvalues3_into, StructureTensor},
+    vector::outer_product3_into,
     ImageError, PlaneWindow, SymmetricMatrix3, ViewMut, Window,
 };
 

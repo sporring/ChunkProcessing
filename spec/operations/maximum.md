@@ -2,6 +2,11 @@
 
 **Status** — Reference tested for qim3d. The [Rust window API](../windows.md) supports ranks 1–4. The [dense bindings](../scalar-types.md) support centered 3 × 3 × 3 maximum and minimum for all eight numeric types and Boolean masks. Minimum uses identical support and total ordering with the comparison reversed. The StackProcessing maximum plane path accepts UInt16.
 
+The [specialized extrema kernel](../../crates/chunkprocessing/src/morphology/extrema.rs)
+implements grayscale erosion and dilation with a symmetric, flat rectangular
+footprint of radius one on each selected axis. The complete-view and
+windowed minimum and maximum functions remain available at the crate root.
+
 ## Client behavior
 
 [qim3d 1.7.0 filters.maximum](https://github.com/qim-center/qim3d/blob/6bebbc454d45f562ebd219231e6bccadf95a6c1c/qim3d/filters/_common_filter_methods.py#L554) with `size=3` calls SciPy on NumPy input. The [Maximum class](https://github.com/qim-center/qim3d/blob/6bebbc454d45f562ebd219231e6bccadf95a6c1c/qim3d/filters/_common_filter_methods.py#L165) wraps that function. Omitting both size and footprint raises RuntimeError at the function and ValueError at construction. Preserve class and keyword behavior. Use fallback for unsupported footprints, origins, border modes, dtypes, strides and Dask.

@@ -17,7 +17,7 @@ for the length of a flat aligned writable native Float64 scratch array.
 Omission allocates that scratch. Reject unsupported dtypes, undersized
 buffers and size overflow. Preserve the existing floating path.
 
-Rust `array_filters::gaussian_derivative_workspace_bytes(shape, &params)`
+Rust `filters::gaussian_derivative_workspace_bytes(shape, &params)`
 and `gaussian_integer_derivative_into(src, &params, work, dst)`
 share the same `Derivative` parameters. The query takes ZYX dimensions.
 The operation gets its dimensions from matching contiguous ZYX views. Apply
@@ -45,14 +45,14 @@ singleton axes, wraps, radius zero and one-short scratch.
 For matching Float32/64 add keyword-only `policy="propagate"` to
 `maximum_into`, `minimum_into`, `median_into`, `median_plan` and flat
 `grey_plan`. Default `"total"` preserves the existing total order.
-Rust `array_filters::Propagate<T>` is transparent storage for the same
+Rust `morphology::Propagate<T>` is transparent storage for the same
 rank kernels. Any active NaN, including either sign, yields NaN. Ignore
 excluded votes. Use numerical infinities, −0 before +0 and upper median.
 Do not promise NaN payloads. The same rule applies per flat morphology pass.
 
 For same-precision `gaussian_into` / `gaussian_zyx_into` smoothing use
 `policy="propagate"` or the existing `"standard"` default. Rust
-`array_filters::gaussian_propagate_into(src, &params, work, dst)`
+`filters::gaussian_propagate_into(src, &params, work, dst)`
 requires all orders zero. Omit zero-weight taps entirely. A contributing
 NaN or opposing infinities yields NaN. A single infinity sign dominates.
 Scale finite inputs locally on overflow and bound by the active finite
@@ -119,7 +119,7 @@ span (including gaps) and writable storage. Coordinates, destinations and
 scratch remain dense. No source repack. Spline coefficients retain their
 existing storage. Preserve every dense dtype, order and boundary restriction.
 
-Rust `sampling::resample_strided_into`
+Rust `resampling::resample_strided_into`
 and `Spline::resample_strided_into` take a borrowed storage slice, its
 logical shape and ZYX element strides. Both write a contiguous destination view. Validate the last reachable element using checked
 arithmetic. Dense and strided calls share interpolation and rounding.

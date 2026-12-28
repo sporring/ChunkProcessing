@@ -13,7 +13,7 @@ git archive "$base" crates/chunkprocessing/src benchmarks/packed tests/support |
     echo "Baseline $base"
     git rev-parse HEAD
     git status --short -- crates/chunkprocessing/src benchmarks/packed tests/support
-    git hash-object crates/chunkprocessing/src/binary_morphology.rs benchmarks/packed/padding.rs
+    git hash-object crates/chunkprocessing/src/morphology/ball.rs benchmarks/packed/padding.rs
     rustc -Vv
     uname -msr
 } > "$out/host.txt"

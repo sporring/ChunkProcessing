@@ -34,7 +34,7 @@ I also probed maximum and Sobel on the installed wheel. The RGB example is discu
 
 ## Starter assessment
 
-[The workspace](../Cargo.toml) contains one unpublished Rust 2021 crate with unsafe code forbidden, no runtime dependencies and serde_json for tests. [threshold_into](../crates/chunkprocessing/src/threshold.rs) borrows two dense slices. Its length check precedes all writes. The [fixture](../tests/fixtures/threshold-u16.json) has 12 samples, repeated equality at 256, extremes and two planes. [Tests](../crates/chunkprocessing/tests/threshold.rs) use every uniform flat partition length 1–12, guard bytes, an empty success and one short destination failure.
+[The workspace](../Cargo.toml) contains one unpublished Rust 2021 crate with unsafe code forbidden, no runtime dependencies and serde_json for tests. [threshold_into](../crates/chunkprocessing/src/intensity/threshold.rs) borrows two dense slices. Its length check precedes all writes. The [fixture](../tests/fixtures/threshold-u16.json) has 12 samples, repeated equality at 256, extremes and two planes. [Tests](../crates/chunkprocessing/tests/threshold.rs) use every uniform flat partition length 1–12, guard bytes, an empty success and one short destination failure.
 
 This is strong evidence for the narrow [contract](../spec/operations/threshold.md). A shape product alone cannot detect an axis swap. There is no region, stride, pin, allocation counter, destination alias check across languages, codec or failure after partial execution in this prototype. The Python Boolean result is converted to bytes for Rust comparison. It still needs a real Python dtype check through a binding.
 
@@ -76,7 +76,7 @@ The [updated design](../DESIGN.md#plan-the-window-before-allocation) defers the 
 
 ### One mask representation, two public types
 
-**Observed.** [The Rust threshold loop](../crates/chunkprocessing/src/threshold.rs) writes exactly 0 or 1 to u8 storage. StackProcessing requires UInt8 masks. StackChunk.fs 1936–1951 uses bitwise binary operations and a nonzero mask predicate, while objectVolume rejects values outside 0/1. qim3d Threshold returns a Boolean array for NumPy input. The comparison still differs at equality.
+**Observed.** [The Rust threshold loop](../crates/chunkprocessing/src/intensity/threshold.rs) writes exactly 0 or 1 to u8 storage. StackProcessing requires UInt8 masks. StackChunk.fs 1936–1951 uses bitwise binary operations and a nonzero mask predicate, while objectVolume rejects values outside 0/1. qim3d Threshold returns a Boolean array for NumPy input. The comparison still differs at equality.
 
 **Storage probe.** With NumPy 2.5.5 I allocated a Boolean result of shape (2,2,3) and took a [dtype view](https://numpy.org/doc/stable/reference/generated/numpy.ndarray.view.html). Both item sizes were one byte. The writable view had identical data address and shape, shared memory and byte strides (6,3,1). Writing the fixture's strict comparison as integer bytes reproduced the expected mask under a strict Boolean dtype and value comparison. This probe exercised NumPy storage only.
 

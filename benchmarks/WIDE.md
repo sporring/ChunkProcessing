@@ -1,6 +1,6 @@
 # Wide correlation and reflected Gaussian
 
-On Apple M1, most of the gain for Float64 3³ correlation came from reusing contiguous input rows. The [wide kernel](../crates/chunkprocessing/src/convolution.rs) now locates each source span once per output block and kernel row. If a contiguous span covers a three-tap row, adjacent outputs use overlapping triples. At chunk seams, spans contribute in increasing X order. This preserves the ZYX tap order for each output without copying a halo.
+On Apple M1, most of the gain for Float64 3³ correlation came from reusing contiguous input rows. The [wide kernel](../crates/chunkprocessing/src/filters/convolution/mod.rs) now locates each source span once per output block and kernel row. If a contiguous span covers a three-tap row, adjacent outputs use overlapping triples. At chunk seams, spans contribute in increasing X order. This preserves the ZYX tap order for each output without copying a halo.
 
 ## Measurements
 

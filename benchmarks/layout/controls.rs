@@ -1,7 +1,7 @@
 //! Fixed-address diagnostic for other consumers of Window.
 use chunkprocessing::{
-    geometry::{affine_windowed_into, crop_windowed_into, resize_windowed_into, Interpolation},
-    Gaussian, GaussianMode, Shape, View, ViewMut, Window,
+    resampling::{affine_windowed_into, crop_windowed_into, resize_windowed_into, Interpolation},
+    Gaussian, GaussianOptions, Shape, View, ViewMut, Window,
 };
 use std::time::Instant;
 
@@ -146,11 +146,11 @@ fn run(input: [u64; 3]) {
             continue;
         }
         let mode = if reflect {
-            GaussianMode::ZyxReflect
+            GaussianOptions::ZYX_REFLECT
         } else {
-            GaussianMode::XyzZero
+            GaussianOptions::XYZ_ZERO
         };
-        let plan = Gaussian::new(axes, Some([1; 3]), mode).unwrap();
+        let plan = Gaussian::with_options(axes, Some([1; 3]), mode).unwrap();
         let mut work = vec![0.; plan.workspace_len(Shape::new(input).unwrap()).unwrap()];
         let mut expected = src.clone();
         for axis in (0..3).rev().filter(|&i| axes[i] != 0.) {

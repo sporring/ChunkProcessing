@@ -1,5 +1,5 @@
 //! Compile against a916f28 and this checkout using SYMMETRIC_TENSOR.md.
-use chunkprocessing::{components, keypoints, tensor, SymmetricMatrix3};
+use chunkprocessing::{keypoints, structure_tensor, vector, SymmetricMatrix3};
 use std::{hint::black_box, time::Instant};
 
 fn measure<const N: usize>(
@@ -66,11 +66,8 @@ fn main() {
             batch,
             |out| baseline::components::outer_product3_into(gradients, out).unwrap(),
             |out| {
-                components::outer_product3_into(
-                    gradients,
-                    SymmetricMatrix3::from_upper_triangle(out),
-                )
-                .unwrap()
+                vector::outer_product3_into(gradients, SymmetricMatrix3::from_upper_triangle(out))
+                    .unwrap()
             },
         );
         measure(
@@ -123,8 +120,11 @@ fn main() {
             (32768 / n).max(1),
             |out| baseline::tensor::symmetric_eigenvalues3_into(a, out).unwrap(),
             |out| {
-                tensor::symmetric_eigenvalues3_into(SymmetricMatrix3::from_upper_triangle(a), out)
-                    .unwrap()
+                structure_tensor::symmetric_eigenvalues3_into(
+                    SymmetricMatrix3::from_upper_triangle(a),
+                    out,
+                )
+                .unwrap()
             },
         );
         measure(
@@ -133,7 +133,7 @@ fn main() {
             (32768 / n).max(1),
             |out| baseline::tensor::symmetric_eigenvector3_into(a, 1, out).unwrap(),
             |out| {
-                tensor::symmetric_eigenvector3_into(
+                structure_tensor::symmetric_eigenvector3_into(
                     SymmetricMatrix3::from_upper_triangle(a),
                     1,
                     out,
@@ -147,8 +147,11 @@ fn main() {
             (32768 / n).max(1),
             |out| baseline::tensor::symmetric_eigensystem3_into(a, out).unwrap(),
             |out| {
-                tensor::symmetric_eigensystem3_into(SymmetricMatrix3::from_upper_triangle(a), out)
-                    .unwrap()
+                structure_tensor::symmetric_eigensystem3_into(
+                    SymmetricMatrix3::from_upper_triangle(a),
+                    out,
+                )
+                .unwrap()
             },
         );
     }

@@ -1,6 +1,6 @@
 # UInt16 threshold SIMD on Apple M1
 
-The [threshold kernel](../crates/chunkprocessing/src/threshold.rs) chooses strict or inclusive comparison once per slice. The former loop at `639aeeb` selected the comparison inside the sample loop. Both versions use safe Rust, caller storage and a single pass.
+The [threshold kernel](../crates/chunkprocessing/src/intensity/threshold.rs) chooses strict or inclusive comparison once per slice. The former loop at `639aeeb` selected the comparison inside the sample loop. Both versions use safe Rust, caller storage and a single pass.
 
 ## Code generation
 

@@ -66,7 +66,7 @@ runner. Differences across processes include load and thermal effects.
 | 256³ | 246.52 / 284.53 | 72.51 / 71.57 | 75.08 / 77.69 | 76.71 / 73.18 | 131.02 / 130.39 |
 
 Rust rotates execution order and compares spectra with the earlier
-`spectra::FftPlan` using wider internal arithmetic. Python alternates
+`fft::spectra::FftPlan` using wider internal arithmetic. Python alternates
 with FFTW Estimate using the same preallocated arrays. FFTW runs a dense
 3D plan and includes a NumPy scaling pass for its inverse. Each spectrum
 is checked against NumPy outside timing. At 128 × 96 × 32 FFTW wins.

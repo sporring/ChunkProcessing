@@ -17,13 +17,13 @@ allocation is introduced. Use rank three unless specified.
 
 | Module | Signatures and shape rules |
 |---|---|
-| `array_filters` | `gaussian_into(src, plan, mode, cval, work, dst)`, `gaussian_partial_into(src, plan, mode, (axis, sigma), work, dst)`, `gaussian_lines_into(src, plan, passes, cval, work, dst)`. Matching shapes. |
-| `array_filters` | `gaussian_derivative_into(src, params, work, dst)`, `gaussian_integer_derivative_into(src, params, work, dst)`, `gaussian_propagate_into(src, params, work, dst)`. Matching shapes. |
-| `array_filters` | `sobel_magnitude_into(src, rank, dst)`, `sobel_saturating_into(src, rank, dst)`, `sobel_wide_into(src, rank, dst)`. Matching shapes. Keep spatial rank explicit for singleton axes. |
-| `geometry` | `resample_2d_into(src, spacing, mode, dst)`, `resize_pair_into([lower, upper], spacing, fraction, mode, dst)`, `euler_2d_into(src, transform, mode, dst)`. YX views. Both source planes must match. Euler preserves shape. |
-| `spectra` | `shift_into(src, dst)` with matching extents. |
-| `sampling` | `resample_into(src, mapping, options, dst)` and `Spline::resample_into(&self, src, mapping, work, dst)`. Destination determines output shape. |
-| `sampling` | `resample_strided_into(src, shape, strides, mapping, options, dst)` and `Spline::resample_strided_into(&self, src, shape, strides, mapping, work, dst)`. Source remains a flat borrow with explicit ZYX element strides, including non-unit X. Destination is a view. |
+| `filters` | `gaussian_with_boundary_into(src, plan, mode, cval, work, dst)`, `gaussian_partial_into(src, plan, mode, (axis, sigma), work, dst)`, `gaussian_lines_into(src, plan, passes, cval, work, dst)`. Matching shapes. |
+| `filters` | `gaussian_derivative_into(src, params, work, dst)`, `gaussian_integer_derivative_into(src, params, work, dst)`, `gaussian_propagate_into(src, params, work, dst)`. Matching shapes. |
+| `filters` | `sobel_magnitude_into(src, rank, dst)`, `sobel_saturating_into(src, rank, dst)`, `sobel_wide_into(src, rank, dst)`. Matching shapes. Keep spatial rank explicit for singleton axes. |
+| `resampling` | `resample_2d_into(src, spacing, mode, dst)`, `resize_pair_into([lower, upper], spacing, fraction, mode, dst)`, `euler_2d_into(src, transform, mode, dst)`. YX views. Both source planes must match. Euler preserves shape. |
+| `resampling` | `resample_into(src, mapping, options, dst)` and `Spline::resample_into(&self, src, mapping, work, dst)`. Destination determines output shape. |
+| `resampling` | `resample_strided_into(src, shape, strides, mapping, options, dst)` and `Spline::resample_strided_into(&self, src, shape, strides, mapping, work, dst)`. Source remains a flat borrow with explicit ZYX element strides, including non-unit X. Destination is a view. |
+| `fft::spectra` | `shift_into(src, dst)` with matching extents. |
 
 ## Windows and planes
 
@@ -31,9 +31,9 @@ allocation is introduced. Use rank three unless specified.
 |---|---|
 | `filters` | `median_windowed_into(src, radius, scratch, dst)`, `median_with_boundary_windowed_into(src, radius, boundary, scratch, dst)`, `median_output_windowed_into(src, radius, boundary, scratch, dst)`. Destination retains global origin. |
 | `filters` | `median_plane_into(src, z, radius, scratch, dst)` takes a contiguous zero-origin YX `ViewMut` matching the plane. Z remains explicit. |
-| `objects` | `connected_components_windowed_into(src, parents, dst)`, `label_windowed_into(src, connectivity, parents, dst)` take contiguous zero-origin `ViewMut` covering the entire domain. |
-| `objects` | `label_plane_into(mask, previous, shape, used, parents, labels)`. Flat planes share one YX shape. |
-| `objects` | `signed_distance_slab_into(masks, domain, radius, first, field, line, outputs)`. For a combined read/write provider use `signed_distance_planes_into(planes, domain, radius, first, field, line)`. The provider is the in-place argument. |
+| `morphology` | `connected_components_windowed_into(src, parents, dst)`, `label_windowed_into(src, connectivity, parents, dst)` take contiguous zero-origin `ViewMut` covering the entire domain. |
+| `morphology` | `label_plane_into(mask, previous, shape, used, parents, labels)`. Flat planes share one YX shape. |
+| `morphology` | `signed_distance_slab_into(masks, domain, radius, first, field, line, outputs)`. For a combined read/write provider use `signed_distance_planes_into(planes, domain, radius, first, field, line)`. The provider is the in-place argument. |
 | Crate root | `convolve_xy_plane_into(src, [h, w], axis, taps, boundary, dst)`. Flat plane buffers. |
 | `keypoints` | `strict_maxima_plane_into(planes, [h, w], threshold, indices)`, `strict_scale_extrema_plane_into(lower, current, upper, [h, w], contrast, indices)`. The shape describes each source plane. |
 
@@ -43,7 +43,7 @@ allocation is introduced. Use rank three unless specified.
 |---|---|
 | `fft` | `complex_into(src, inverse, dst)` for whole volumes. |
 | `fft::Plan` | `forward_real_into(&self, src, row, work, dst)`, `inverse_real_consume(&self, src, work, dst)`, `complex_into(&self, src, inverse, work, dst)`. Retain flat buffers and plan dimensions. |
-| `tensor::Pca` | `solve_into(&self, scratch, (values, rows))` groups the two outputs to prevent a silent swap of same-typed slices. |
+| `structure_tensor::Pca` | `solve_into(&self, scratch, (values, rows))` groups the two outputs to prevent a silent swap of same-typed slices. |
 | `reductions` | `merge_counts_into(counts, dst)` gives the reordered accumulator a distinct name so old calls with two mutable borrows cannot silently modify the source. |
 
 Run the existing numerical, scratch, allocation, guard and binding tests

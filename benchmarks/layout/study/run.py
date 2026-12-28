@@ -106,11 +106,14 @@ def snapshot(out, tools):
     # Capture the table renderer, its license, expected fragments and the
     # manuscript line index. Never run a script in the report repository.
     for p in [
-        REPORT / "evidence/generate.py",
+        REPORT / "evidence/generate-v010.py",
         REPORT / "evidence/LICENSE",
         *sorted((REPORT / "results").glob("*.tex")),
     ]:
         dest = out / "paper" / p.relative_to(REPORT)
+        if p.name == "generate-v010.py":
+            # Use the numerical renderer. generate.py validates a specific ZIP.
+            dest = dest.with_name("generate.py")
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(p, dest)
     from evidence import index_claims

@@ -127,3 +127,13 @@ The separate typed `cp_v1_sobel_saturate_volume_{u32,i32}` exports take
 the same arguments. No CPU selection or implicit change in semantics.
 Require the wrap oracle on every host and compare both variants to local
 SciPy before enabling 32-bit adapter dispatch.
+
+## Rust source organization
+
+Group the dense gradient and structure tensor plan, its five-point
+`Centered4` stencil, Sobel and the volume, window and plane finite differences
+under [filters/derivative](../../crates/chunkprocessing/src/filters/derivative).
+Keep the public `filters::{Analysis, AnalysisSample, Kind, Method}`
+and `filters` function paths. Each family retains its component
+ordering, physical boundaries and scratch requirements. The Gaussian
+coefficient and smoothing kernels remain shared with the Gaussian filters.

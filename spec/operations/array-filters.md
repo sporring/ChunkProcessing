@@ -67,8 +67,14 @@ extrema and odd reflected cubes may use existing fast paths.
 For sparse `Neighborhood::apply` and `rank`, keep offsets in
 caller order, including repeated displacements. Sharing row lookups may
 never drop votes or change the first propagated NaN. Limit flat compound
-cache tags to one machine word per slot and median row metadata to two
-words per vote, allocated once per call. Mixed-output sparse extrema
+cache tags to one machine word per slot and median row metadata to one
+word per vote. Use local storage for up to 128 entries per table
+(including 5³ votes). Larger tables make one checked allocation of exactly
+the requested entry count before writing. Count the local array separately
+from caller scratch, at most 128 words for either table. No additional
+pixel storage or changes to the workspace query.
+Test both sides of the limit and repeated calls with reused scratch.
+Mixed-output sparse extrema
 require no heap or caller scratch. Reduce at most 128 pixels at a time
 in source precision and call `RankStorage::finish` only on the winner.
 Test full and partial blocks, no interior, singleton axes, Int32 offset
@@ -94,7 +100,7 @@ Compare exactly to sequential native calls. SciPy comparisons allow
 one level per active integer pass, Float32 1e-6 absolute plus relative,
 Float64 1e-10 each.
 
-`sobel_magnitude_into(src, out, work=None)` accepts Float32 and Float64.
+`filters::sobel_magnitude_into(src, out, work=None)` accepts Float32 and Float64.
 Reflect radius one on each real axis. Differentiate with [-1,0,1] then
 smooth each other axis in increasing order with [1,2,1]. Compute taps
 in Float64, store in source precision after every axis. Square and add
@@ -106,7 +112,7 @@ unsupported layouts with qim3d.
 
 ## Rust and private ABI
 
-In `array_filters`, reuse `Neighborhood { offsets, mode, cval }` with
+In `chunkprocessing::morphology`, reuse `Neighborhood { offsets, mode, cval }` with
 signed ZYX triples or `Rectangle { size, anchor, mode, cval }` across
 operations. Query `workspace_len(op, src.shape())` in source elements
 or supply a `Shape<3>` before borrowing an image. Apply with
@@ -121,9 +127,9 @@ Maximum, `dilate` for Dilation, `open` for Opening, `close` for Closing,
 offers `median`. Dilation reverses offsets even for an asymmetric anchor.
 Use `rank(src, op, work, dst)` for a separate result type. Preserve
 each kernel's existing scratch, validation and arithmetic. Use
-`gaussian_into(src, &plan, mode, cval, work, dst)` with a
-ZyxReflect Gaussian coefficient plan and
-`sobel_magnitude_into(src, rank, dst)`. Matching contiguous views supply
+`filters::gaussian_with_boundary_into(src, &plan, mode, cval, work, dst)` with a
+`Gaussian::new(sigma)?` coefficient plan and
+`filters::sobel_magnitude_into(src, rank, dst)`. Matching contiguous views supply
 three ZYX extents. Rank two uses a leading one, or a middle one for rolling
 rows in compound morphology. Validate lengths and checked products.
 

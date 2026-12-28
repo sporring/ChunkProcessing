@@ -1,7 +1,7 @@
 use chunkprocessing::{
-    filters,
-    geometry::{self, Interpolation::*},
-    objects, *,
+    filters, morphology,
+    resampling::{self, Interpolation::*},
+    *,
 };
 #[path = "../../../tests/support/allocations.rs"]
 mod allocations;
@@ -17,7 +17,7 @@ fn resize_endpoints_and_pitched_storage() {
         (Nearest, [0, 10, 10, 66, 20, 30, 30, 66, 20, 30, 30, 66]),
     ] {
         let before = allocations::count();
-        geometry::resize_into(
+        resampling::resize_into(
             src,
             mode,
             ViewMut::strided(&mut b, dims, [12, 4, 1]).unwrap(),
@@ -28,7 +28,7 @@ fn resize_endpoints_and_pitched_storage() {
         assert_eq!(b[12..], expected);
         let mut full = [66; 24];
         let parts = [src];
-        geometry::resize_windowed_into(
+        resampling::resize_windowed_into(
             Window::slabs(src.shape(), 0, &parts).unwrap(),
             Shape::new(dims).unwrap(),
             mode,
@@ -40,11 +40,11 @@ fn resize_endpoints_and_pitched_storage() {
     let old = b;
     let shifted = src.at([2, 0, 0]).unwrap();
     assert_eq!(
-        geometry::resize_into(shifted, Linear, ViewMut::new(&mut b, dims).unwrap()),
+        resampling::resize_into(shifted, Linear, ViewMut::new(&mut b, dims).unwrap()),
         Err(ImageError::Bounds)
     );
     assert_eq!(
-        geometry::resize_into(
+        resampling::resize_into(
             src,
             Linear,
             ViewMut::new(&mut b, dims).unwrap().at([0, 1, 0]).unwrap()
@@ -60,7 +60,7 @@ fn late_bridge_scratch_and_guards() {
     let src = View::strided(&[255u8, 0, 1, 0, 0, 77, 1, 1, 1, 0, 7], dims, [6, 5, 1]).unwrap();
     let mut parents = [91; 7];
     let mut labels = [82; 12];
-    assert_eq!(objects::label_workspace_len(src.shape()), Ok(6));
+    assert_eq!(morphology::label_workspace_len(src.shape()), Ok(6));
     let before = allocations::count();
     for (bad, expected) in [
         (
@@ -80,12 +80,12 @@ fn late_bridge_scratch_and_guards() {
         ),
     ] {
         assert_eq!(
-            objects::connected_components_into(src, &mut parents, bad),
+            morphology::connected_components_into(src, &mut parents, bad),
             Err(expected)
         );
     }
     assert_eq!(
-        objects::connected_components_into(
+        morphology::connected_components_into(
             src,
             &mut parents[..5],
             ViewMut::new(&mut labels, dims).unwrap()
@@ -94,7 +94,7 @@ fn late_bridge_scratch_and_guards() {
     );
     assert_eq!(parents, [91; 7]);
     assert_eq!(labels, [82; 12]);
-    let n = objects::connected_components_into(
+    let n = morphology::connected_components_into(
         src,
         &mut parents,
         ViewMut::new(&mut labels[1..], dims).unwrap(),
@@ -104,9 +104,9 @@ fn late_bridge_scratch_and_guards() {
     assert_eq!(labels, [82, 1, 0, 1, 0, 0, 1, 1, 1, 0, 2, 82]);
     assert_eq!(parents[6], 91);
     let mut edited = [99; 11];
-    objects::edit_into(
+    morphology::edit_into(
         src,
-        objects::Edit::RemoveSmall(1),
+        morphology::Edit::RemoveSmall(1),
         &mut labels[1..11],
         &mut parents,
         &mut [0; 6],
@@ -122,7 +122,7 @@ fn late_bridge_scratch_and_guards() {
         let mut wide = [0u64; 24];
         let dims = [2, 3, 4];
         assert_eq!(
-            objects::label_into(
+            morphology::label_into(
                 View::new(&data, dims).unwrap(),
                 k,
                 &mut [0u64; 13],
@@ -186,9 +186,9 @@ fn ranks_convolution_and_transforms() {
     let mut sobel = [0.; 45];
     filters::sobel_windowed_into(Window::whole(&a, dims).unwrap(), dest(&mut sobel)).unwrap();
     assert_eq!(out[..45], sobel);
-    geometry::crop_into(src, [1, 1, 2], ViewMut::new(&mut out, [1, 1, 2]).unwrap()).unwrap();
+    resampling::crop_into(src, [1, 1, 2], ViewMut::new(&mut out, [1, 1, 2]).unwrap()).unwrap();
     assert_eq!(out[..2], [112., 113.]);
-    geometry::affine_into(
+    resampling::affine_into(
         src,
         [[1., 0., 0., 1.], [0., 1., 0., 0.], [0., 0., 1., 0.]],
         -1.,
@@ -212,8 +212,8 @@ fn stencils_and_prepared_plans() {
     let mut g = [[99.; 28]; 3];
     let mut h = [[99.; 28]; 6];
     let mut lap = [99.; 28];
-    let mode = GaussianMode::XyzZero;
-    let gaussian = Gaussian::new([1.; 3], Some([1; 3]), mode).unwrap();
+    let mode = GaussianOptions::XYZ_ZERO;
+    let gaussian = Gaussian::with_options([1.; 3], Some([1; 3]), mode).unwrap();
     let mut work = vec![0.; gaussian.workspace_len(src.shape()).unwrap()];
     let tensor = StructureTensor::new(None, None).unwrap();
     let mut tmp = vec![0.; tensor.workspace_len(src.shape(), src.region()).unwrap()];
@@ -299,15 +299,15 @@ fn signed_distance_uses_loaned_storage() {
     let mut mask = [0; 27];
     mask[13] = 1;
     let src = View::new(&mask, [3; 3]).unwrap();
-    let (n, l) = objects::distance_scratch_for(src.shape(), 3, 2).unwrap();
+    let (n, l) = morphology::distance_scratch_for(src.shape(), 3, 2).unwrap();
     let mut field = vec![0.; n];
     let mut line = vec![0.; l];
-    let mut plan = objects::DistanceWorkspace::new(src.shape(), 3, 2).unwrap();
+    let mut plan = morphology::DistanceWorkspace::new(src.shape(), 3, 2).unwrap();
     let mut a = [99.; 28];
     let mut b = a;
     let before = allocations::count();
     assert_eq!(
-        objects::signed_distance_into(
+        morphology::signed_distance_into(
             src,
             2,
             &mut field[..n - 1],
@@ -317,7 +317,7 @@ fn signed_distance_uses_loaned_storage() {
         Err(ImageError::Workspace)
     );
     assert_eq!(a, b);
-    objects::signed_distance_into(
+    morphology::signed_distance_into(
         src,
         2,
         &mut field,
@@ -345,7 +345,8 @@ fn gaussian_default_view_and_windowed_seam() {
             .unwrap(),
     ];
     let window = Window::slabs(src.shape(), 0, &parts).unwrap();
-    let g = Gaussian::new([1., 0., 0.], Some([1, 0, 0]), GaussianMode::ZyxReflect).unwrap();
+    let g = Gaussian::with_options([1., 0., 0.], Some([1, 0, 0]), GaussianOptions::ZYX_REFLECT)
+        .unwrap();
     let mut work = vec![0.; g.workspace_len(src.shape()).unwrap()];
     let mut all = [0.; 3];
     let mut seam = [0.; 1];

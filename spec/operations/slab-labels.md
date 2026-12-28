@@ -11,7 +11,7 @@ This interface covers face adjacency only.
 
 ## Calls
 
-In Rust use `chunkprocessing::objects` with L = u32 or u64. Counts,
+In Rust use `chunkprocessing::morphology` with L = u32 or u64. Counts,
 offsets and length results are usize. All calls return Result with ImageError.
 
 ```rust
@@ -102,3 +102,10 @@ diagonals, long-lived components, singleton axes and partial final pieces.
 Check both widths, guards, exact capacity retry, invalid data, overlaps,
 zero allocations and large UInt64 lookup values. Compare measured .NET
 calls separately from scheduling and spool I/O.
+
+## Source layout
+
+Keep [slab primitives](../../crates/chunkprocessing/src/morphology/labeling_slabs.rs)
+beside [whole-domain labeling](../../crates/chunkprocessing/src/morphology/labeling.rs).
+Both use the same label types and parent capacity calculation. Rust callers
+import both sets of functions from `morphology`.

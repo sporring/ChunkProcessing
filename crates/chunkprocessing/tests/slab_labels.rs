@@ -1,4 +1,4 @@
-use chunkprocessing::{objects::*, ImageError, Shape};
+use chunkprocessing::{morphology::*, ImageError, Shape};
 
 // Independent flood fill with all six directions, numbered by first seed.
 fn reference(mask: &[u8], [d, h, w]: [usize; 3]) -> Vec<usize> {

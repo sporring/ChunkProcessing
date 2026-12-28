@@ -35,7 +35,7 @@ do not establish performance on other processors or supports.
 ## Row cache comparison
 
 On 26 December 2026, we compared `9ed4677` with that revision plus
-the row cache change in [extended.rs](../crates/chunkprocessing/src/array_filters/extended.rs).
+the row cache change in [structured.rs](../crates/chunkprocessing/src/morphology/structured.rs).
 The largest practical effect was on **shallow volumes**. A full non-flat
 3³ opening on two 512² planes improved about 23×. Reflection aliases
 several Z votes, and the previous row index sent distinct Y rows to the
@@ -118,7 +118,7 @@ out=$(mktemp -d)
 git archive 9ed4677 Cargo.toml Cargo.lock crates | tar -xf - -C "$out"
 src=crates/chunkprocessing/src/array_filters/extended.rs
 for build in old new; do
-    if [ "$build" = new ]; then cp "$src" "$out/$src"; fi
+    if [ "$build" = new ]; then git show "ceaf0e2:$src" > "$out/$src"; fi
     cargo build --manifest-path "$out/Cargo.toml" --locked --release -p chunkprocessing-ffi
     cp "$out/target/release/libchunkprocessing_ffi.dylib" "$out/$build.dylib"
 done

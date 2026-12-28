@@ -11,8 +11,8 @@ classification, point sampling and relabeling.
 
 | Source reviewed | Observation | Consequence |
 |---|---|---|
-| ChunkProcessing `a6a1ef9` | [Threshold](../../crates/chunkprocessing/src/threshold.rs), [pair comparisons](../../crates/chunkprocessing/src/intensity.rs) and [median selection](../../crates/chunkprocessing/src/filters/median.rs) already accept Rust `i64` and `u64`. The image bindings cover a narrower set. | Reuse the generic kernels. Test boundary dispatch separately. |
-| [Scalar](../../crates/chunkprocessing/src/scalar.rs), [windows](../../crates/chunkprocessing/src/window.rs) and [objects](../../crates/chunkprocessing/src/objects.rs) | `Scalar` requires `Into<f64>`. Window extrema need ordering. Labeling and EDT only test for zero. | Separate the minimum required capabilities. Keep `Scalar` and its existing callers working. |
+| ChunkProcessing `a6a1ef9` | [Threshold](../../crates/chunkprocessing/src/intensity/threshold.rs), [pair comparisons](../../crates/chunkprocessing/src/intensity/threshold.rs) and [median selection](../../crates/chunkprocessing/src/filters/median/mod.rs) already accept Rust `i64` and `u64`. The image bindings cover a narrower set. | Reuse the generic kernels. Test boundary dispatch separately. |
+| [Scalar](../../crates/chunkprocessing/src/types/scalar.rs), [windows](../../crates/chunkprocessing/src/types/window.rs) and [objects](../../crates/chunkprocessing/src/morphology/mod.rs) | `Scalar` requires `Into<f64>`. Window extrema need ordering. Labeling and EDT only test for zero. | Separate the minimum required capabilities. Keep `Scalar` and its existing callers working. |
 | [StackProcessing audit](https://github.com/sporring/stackProcessing/blob/2786511c/docs/CHUNKPROCESSING_REMAINING.md) and local edits at `2786511c` | `src/Chunk/NativeKernels.fs` takes a Double threshold. `ChunkReplay.fs` uses typed dictionary lookups but forms representative values and interpolation coordinates in Double. The host still handles wide sparse and binned replay. | Preserve typed levels and keys end to end. Already rounded arguments cannot be recovered in Rust. |
 | [qim3d handover](https://github.com/sporring/qim3d/blob/54d080c/docs/CHUNKPROCESSING_REMAINING.md) at `54d080c` | The earlier 101-test audit on `07874bc` observed eight Int64 linear slice calls and one Int64 labeling call falling back to SciPy. `_spatial.py` uses a shared volume eligibility check. | Prioritize these two paths for qim3d. Coordinate changes to the host guard separately. These counts describe the audited subset only. |
 
@@ -153,7 +153,7 @@ either mode and the last is 4 with zero exterior or 9 with reflection.
 
 ### Nonzero classification
 
-* Rust `objects::label_windowed_into(window, connectivity, parents, dst)` and
+* Rust `morphology::label_windowed_into(window, connectivity, parents, dst)` and
   Python `label_into(src, connectivity, labels, parents)` return the
   component count. Use `cp_v1_label_T`. Classify `x != 0` in T, irrespective
   of sign or magnitude. Touching different nonzero values are connected.
@@ -164,10 +164,10 @@ either mode and the last is 4 with zero exterior or 9 with reflection.
   otherwise Intp. Use unsigned parents of the corresponding width,
   `ceil(N/2)+1` entries from `label_workspace_len`. Reuse label storage.
   Check provisional capacity independently. Rust's current
-  `objects::label_workspace_len` checks UInt32 capacity. Keep its limit
+  `morphology::label_workspace_len` checks UInt32 capacity. Keep its limit
   explicit when using the wider `usize` label path. A wider input warrants
   no automatic growth of the label or parent buffers.
-* Rust `objects::edt_into(src, line, distances)` and Python
+* Rust `morphology::edt_into(src, line, distances)` and Python
   `edt_into(mask, distances, work=None)` use `cp_v1_edt_T`. Test zero
   directly and initialize the caller's Float64 squared-distance image.
   Transform each nonsingleton axis and take the square root in place.
@@ -190,12 +190,12 @@ are active buffer sizes and exclude allocator capacity.
 
 Extend Python `sample_into(src, coords, order, mode, cval, out, *, prefilter=False, work=None)`.
 Use `cp_v1_sample_T` with the existing points operation (3) and matching
-T output. Use `sampling::resample_into(src, points, options, dst)`
+T output. Use `resampling::resample_into(src, points, options, dst)`
 or `resample_strided_into(src, shape, strides, points, options, dst)`
 for all supported sample types. Dense sampling takes matching pixel types
 in `View<T, 3>` and `ViewMut<T, 3>`. Strided sampling takes a flat source
 slice, `Shape<3>` and element strides with the same destination view type.
-For i64 and u64 both forms use `Mapping::Points` and `sampling::Options`.
+For i64 and u64 both forms use `Mapping::Points` and `resampling::Options`.
 Reject every other mapping up front. Keep the existing general
 `resample_into` behavior for the eight scalar types.
 
@@ -229,7 +229,7 @@ Reject every other mapping up front. Keep the existing general
   common power-of-two denominator, at most 64 + 3 × 1,074 = 3,286 bits
   hold its numerator. Restore the signed offset before deciding ties.
   This bounds one accumulator at 52 UInt64 words, independent of image
-  size. The [kernel](../../crates/chunkprocessing/src/sampling/integer64.rs)
+  size. The [kernel](../../crates/chunkprocessing/src/resampling/integer64.rs)
   uses 2, 4 or 52 words per accumulator for fractional lengths up to 64,
   192 or 3,222 bits respectively. At most eight taps are live. The 52-word
   path has a separate stack frame.
@@ -250,7 +250,7 @@ StackProcessing. Supply strictly increasing T keys, one per populated
 or explicitly retained bin. Preserve zero-count entries. No table
 indexed by the full T domain. Continue to route binned models separately.
 
-Use `equalization::equalize_keys_into(src, keys, counts, prefix, rank, dst)`
+Use `intensity::equalization::equalize_keys_into(src, keys, counts, prefix, rank, dst)`
 with the same argument order as `Native.EqualizeKeysInto(R src, R keys,
 ReadOnlySpan<ulong> counts, ReadOnlySpan<ulong> prefix, Span<ulong> rank,
 W dst)` and `cp_v1_equalize_keys_T`. Preserve the existing generic Rust
@@ -276,7 +276,7 @@ For these two overloads only, specify exact integer output as follows.
    signed result to nearest even and clamp to [L,H]. A doubled mass needs
    up to 65 bits. The interpolated mass numerator can need 129 bits and
    multiplying by H−L can need 193. Use checked UInt128 arithmetic and fall back to
-   [four UInt64 words](../../crates/chunkprocessing/src/equalization/integer64.rs)
+   [four UInt64 words](../../crates/chunkprocessing/src/intensity/equalization/integer64.rs)
    if a product or sum overflows. Avoid
    rounding the offset before adding an odd L. This intentionally removes
    collisions and midpoint errors caused by Double coordinates and masses

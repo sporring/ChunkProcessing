@@ -7,7 +7,7 @@ These contracts narrow the [family drafts](../README.md#family-specifications) t
 The [portable crate](../../crates/chunkprocessing/src/lib.rs) exposes the following calls. Keep the plan and work buffer across repeated blocks of the same shape. A real streaming caller uses global coordinates in a [window](../windows.md) and supplies the clipped input support for the requested output.
 
 ```rust
-use chunkprocessing::{components, filters, ImageError, View, ViewMut};
+use chunkprocessing::{vector, filters, ImageError, View, ViewMut};
 
 fn example() -> Result<(), ImageError> {
     let source = View::new(&[3.0, 6.0, 9.0], [1, 1, 3])?;
@@ -18,7 +18,7 @@ fn example() -> Result<(), ImageError> {
     assert_eq!(out, [3.0, 6.0, 5.0]);
 
     let mut magnitude = [0.0];
-    components::magnitude_into([&[3.0], &[4.0], &[0.0]], &mut magnitude)?;
+    vector::magnitude_into([&[3.0], &[4.0], &[0.0]], &mut magnitude)?;
     assert_eq!(magnitude, [5.0]);
     Ok(())
 }
@@ -28,7 +28,18 @@ The [Rust driver](../../benchmarks/extensions.rs) has complete examples across f
 
 ## Components and color
 
-See [geometry](geometry.md#vectors-and-color). In `components`, `split_rgb_into(&[u8], [&mut [u8];3])` and `join_rgb_into([&[u8];3], &mut [u8])` explicitly convert 3N packed bytes to/from N elements per R,G,B channel. `rgb_scale_into(&[u8], [f64;2], [&mut [f32];3])` scales with increasing, f32-representable finite bounds in f64 before writing. `magnitude_into([&[f32];3], &mut [f32])` takes independent, possibly repeated components. `project_into([&[f32];3], [[f32;3];3], [&mut [f32];3])` multiplies by rows. For example [3,4,0] has magnitude 5. All use constant scratch. For component-wise operations call the scalar kernel on each original plane. Packed pointwise mappings that treat every channel identically can use the entire byte span.
+The [RGB operations](../../crates/chunkprocessing/src/vector/rgb/mod.rs) work on
+interleaved colors and separate channels. The [vector operations](../../crates/chunkprocessing/src/vector/linear_algebra/mod.rs)
+use independently stored XYZ components. Both are available through
+`chunkprocessing::vector` without conversion wrappers.
+
+For RGB split, join and scaling, each channel length must equal the number
+of packed RGB triples. Vector components must have one entry per vector.
+Likewise, pointwise masking, byte logic and comparisons require both input
+lengths to match the output length. A mismatch returns `ImageError::Buffer`
+before any destination is written.
+
+See [geometry](geometry.md#vectors-and-color). In `vector`, `split_rgb_into(&[u8], [&mut [u8];3])` and `join_rgb_into([&[u8];3], &mut [u8])` explicitly convert 3N packed bytes to/from N elements per R,G,B channel. `rgb_scale_into(&[u8], [f64;2], [&mut [f32];3])` scales with increasing, f32-representable finite bounds in f64 before writing. `magnitude_into([&[f32];3], &mut [f32])` takes independent, possibly repeated components. `project_into([&[f32];3], [[f32;3];3], [&mut [f32];3])` multiplies by rows. For example [3,4,0] has magnitude 5. All use constant scratch. For component-wise operations call the scalar kernel on each original plane. Packed pointwise mappings that treat every channel identically can use the entire byte span.
 
 Private C entry points cp_v1_rgb_split, cp_v1_rgb_join and cp_v1_magnitude_f32 take the packed or scalar span and three component spans as pointer/count pairs, as declared in the header. Check each range including output/output overlap. Managed Native.SplitRgbInto(packed,r,g,b), JoinRgbInto(r,g,b,packed), MagnitudeInto(x,y,z,output) use byte or float spans, no hidden packing or extra pixel buffers. Pin just for the call. RGB is always channel-last and vectors have independent planes. Reject empty FFI spans. Test guards, overlap, repeated inputs, component order and oversized rentals.
 
@@ -49,11 +60,11 @@ In `reductions` follow the [reduction rules](reductions.md). `Statistics::of(&[f
 
 ## Geometry
 
-`geometry::crop_windowed_into(src,offset,dst)` copies from global output indices plus a ZYX u64 offset, using contiguous runs across borrowed windows. The adapter resolves inclusive bounds and client-specific zero maxima before calling. `resize_windowed_into(src,output_shape,Interpolation::Nearest | Linear,dst)` uses f32 windows, global output coordinates, XYZ endpoint spacing and f64 interpolation. Half ties round up. Each singleton input axis maps all output coordinates to source index zero. A singleton output axis samples source index zero. `affine_windowed_into(src,xyz_rows,background,dst)` takes three f64 rows of four coefficients mapping global output XYZ indices to input XYZ. The host composes physical geometry. Require a finite nonsingular linear part, interpolate XYZ using f32 fractions, fill outside [0,size−1) per axis including exact final indices. Reject spatial indices above 2^53. Verify coverage of every needed neighbor before writes. All three take Window<T,3> and ViewMut<T,3>, constant scratch. See [geometry](geometry.md).
+`resampling::crop_windowed_into(src,offset,dst)` copies from global output indices plus a ZYX u64 offset, using contiguous runs across borrowed windows. The adapter resolves inclusive bounds and client-specific zero maxima before calling. `resize_windowed_into(src,output_shape,Interpolation::Nearest | Linear,dst)` uses f32 windows, global output coordinates, XYZ endpoint spacing and f64 interpolation. Half ties round up. Each singleton input axis maps all output coordinates to source index zero. A singleton output axis samples source index zero. `affine_windowed_into(src,xyz_rows,background,dst)` takes three f64 rows of four coefficients mapping global output XYZ indices to input XYZ. The host composes physical geometry. Require a finite nonsingular linear part, interpolate XYZ using f32 fractions, fill outside [0,size−1) per axis including exact final indices. Reject spatial indices above 2^53. Verify coverage of every needed neighbor before writes. All three take Window<T,3> and ViewMut<T,3>, constant scratch. See [geometry](geometry.md).
 
 ## Named symmetric matrices
 
-Rust exports `SymmetricMatrix3<C>` from the crate root and `tensor`. The
+Rust exports `SymmetricMatrix3<C>` from the crate root and `structure_tensor`. The
 six public fields `xx`, `xy`, `xz`, `yy`, `yz`, `zz` all have type C.
 They describe the symmetric matrix with rows (xx,xy,xz), (xy,yy,yz),
 (xz,yz,zz). A field can hold a scalar, an entire component slice or a
@@ -89,7 +100,7 @@ symmetric matrix with upper triangle (4, 1, 2, 5, 3, 6) has determinant
 
 ## Symmetric outer product
 
-`components::outer_product3_into([gx, gy, gz]: [&[f32]; 3], dst: SymmetricMatrix3<&mut [f32]>) -> Result<(), ImageError>`
+`vector::outer_product3_into([gx, gy, gz]: [&[f32]; 3], dst: SymmetricMatrix3<&mut [f32]>) -> Result<(), ImageError>`
 takes nine equally long nonempty flat spans of corresponding samples.
 Return ImageError::Buffer before any write for unequal or zero lengths.
 Inputs may repeat. The [binding](../bindings.md#symmetric-outer-product-of-three-float32-components)
@@ -112,7 +123,7 @@ symmetric matrices, including indefinite ones.
 
 Use `structure_tensor_into(src, sigma, rho, dst)` for one call or
 `StructureTensor::new(sigma, rho)?.apply(src, work, dst)` for caller-owned
-scratch. Both names are exported at the crate root and in `tensor`.
+scratch. Both names are exported at the crate root and in `structure_tensor`.
 The source is a `View<f32, 3>`. With a `Window<f32, 3>`, use
 `structure_tensor_windowed_into` or `apply_windowed`. The destination is a
 `SymmetricMatrix3<ViewMut<f32, 3>>` of six independently borrowed,
@@ -136,11 +147,11 @@ integration support. Reuse one product slab when integrating, otherwise
 write directly to output. Share Gaussian scratch. Fixed-size output slabs
 bound memory as depth grows.
 
-`tensor::eigen3(matrix: SymmetricMatrix3<f64>)` takes finite f64 values. Return descending eigenvalues and corresponding orthonormal rows. Compare signs up to ± and repeated eigenspaces via projectors. `Pca::new(components)` requires at least two channels. Call `update(&[&[T]])` with equal-length active component slices (f32 or f64), accumulating sums and products in f64. `covariance_into(&mut [f64])` gives the population matrix in row-major order. `solve_into(scratch,(values,rows))` takes at least C² f64 scratch elements followed by C values and C² row entries. Reject empty population, invalid geometry and count overflow. State holds C+C² doubles. On eigensolver nonconvergence discard the result. Example two samples (0,0,0), (2,0,0) produce eigenvalues [1,0,0]. See [reductions](reductions.md#covariance-and-pca). Python tensor noise and ascending order remain adapter responsibilities.
+`structure_tensor::eigen3(matrix: SymmetricMatrix3<f64>)` takes finite f64 values. Return descending eigenvalues and corresponding orthonormal rows. Compare signs up to ± and repeated eigenspaces via projectors. `Pca::new(components)` requires at least two channels. Call `update(&[&[T]])` with equal-length active component slices (f32 or f64), accumulating sums and products in f64. `covariance_into(&mut [f64])` gives the population matrix in row-major order. `solve_into(scratch,(values,rows))` takes at least C² f64 scratch elements followed by C values and C² row entries. Reject empty population, invalid geometry and count overflow. State holds C+C² doubles. On eigensolver nonconvergence discard the result. Example two samples (0,0,0), (2,0,0) produce eigenvalues [1,0,0]. See [reductions](reductions.md#covariance-and-pca). Python tensor noise and ascending order remain adapter responsibilities.
 
 ## Components, distance and object edits
 
-Follow [objects](objects.md). In `objects`, `connected_components_windowed_into(src,parents,dst)` consumes a full Window<u8,3> from dense, slab or grid owners. Supply a matching contiguous zero-origin label view with N u32 samples and at least `label_workspace_len(shape)` u32 parents, ceil(N/2)+1 including background. Require the provisional count to fit u32. Use six neighbors, nonzero foreground and compact labels 1..count in order of first ZYX occurrence, returning count. Keep the global destination until equivalences are resolved. No per-slab finalization. Public numbering needs consumer verification before dispatch.
+Follow [objects](objects.md). In `morphology`, `connected_components_windowed_into(src,parents,dst)` consumes a full Window<u8,3> from dense, slab or grid owners. Supply a matching contiguous zero-origin label view with N u32 samples and at least `label_workspace_len(shape)` u32 parents, ceil(N/2)+1 including background. Require the provisional count to fit u32. Use six neighbors, nonzero foreground and compact labels 1..count in order of first ZYX occurrence, returning count. Keep the global destination until equivalences are resolved. No per-slab finalization. Public numbering needs consumer verification before dispatch.
 
 `edit_windowed_into(src,edit,labels,parents,sizes,dst)` takes the same buffers plus one u64 per parent and N output bytes. RemoveSmall(limit) clears components of size ≤ limit. FillHoles(limit,value) selects zero components of size ≤ limit disconnected from every physical face, preserving other samples. Require a nonzero fill value and a size limit in 0..=i32::MAX. Use 6-connectivity. Both require complete-domain random access, with no automatic spill or whole-image temporary allocation.
 
@@ -148,7 +159,7 @@ Follow [objects](objects.md). In `objects`, `connected_components_windowed_into(
 
 ## Spectra
 
-In `spectra` a Complex sample is [f32;2], real then imaginary. `FftPlan::new([depth,height,width],batch_depth)` plans positive local dimensions with checked products. Use depth and batch depth one for XY. Longer inputs transform disjoint Z batches, including a separate short tail. Call `transform_in_place(&mut [Complex], inverse)` on full complex data. `forward_into(&[f32], &mut [Complex])` and `inverse_into(&mut [Complex], &mut [f32])` use a full spectrum. `forward_real_into` and `inverse_real_into` have the same signatures with packed X width floor(W/2)+1. Keep the original plan for the inverse. Both inverses consume the spectrum and emit its real inverse. Packed inverse assumes Hermitian input. Use the [spectral conventions](spectra.md) including normalized inverse and tolerance. `shift_into(src,dst)` shifts full pairs by floor(n/2) along each axis using the full shape.
+In `fft::spectra` a Complex sample is [f32;2], real then imaginary. `FftPlan::new([depth,height,width],batch_depth)` plans positive local dimensions with checked products. Use depth and batch depth one for XY. Longer inputs transform disjoint Z batches, including a separate short tail. Call `transform_in_place(&mut [Complex], inverse)` on full complex data. `forward_into(&[f32], &mut [Complex])` and `inverse_into(&mut [Complex], &mut [f32])` use a full spectrum. `forward_real_into` and `inverse_real_into` have the same signatures with packed X width floor(W/2)+1. Keep the original plan for the inverse. Both inverses consume the spectrum and emit its real inverse. Packed inverse assumes Hermitian input. Use the [spectral conventions](spectra.md) including normalized inverse and tolerance. `shift_into(src,dst)` shifts full pairs by floor(n/2) along each axis using the full shape.
 
 Separate reusable one-dimensional plans for X,Y,Z and an optional final depth. Power-of-two lengths use radix 2. Other lengths use Bluestein convolution padded to the next power of two ≥ 2n−1. Store f64 complex roots, chirps and transformed convolution kernels, plus one reusable f64 complex line of the maximum padded length. No volume scratch, no per-transform allocation. Plan one batch at a time for bounded streaming. Compare rectangular odd and even shapes to direct DFT, with off-center phases, DC, identities, batch tails and packed round trips. No FFTW dependency.
 
@@ -162,7 +173,7 @@ See [registration](registration.md). In `registration`, Point is finite f64 XYZ.
 
 ## Additional pointwise calls and composition
 
-* `components::map_rgb_into(packed, table, output)` maps each packed RGB8 triple in storage order to a disjoint packed output using three 256-byte lookup tables in RGB order. The .NET call `Native.MapRgbInto(packed,table,output)` uses a contiguous 768-byte table and the same span and alias rules as the other component calls. Use the same scalar lookup per component on separate buffers without assembling a packed temporary.
+* `vector::map_rgb_into(packed, table, output)` maps each packed RGB8 triple in storage order to a disjoint packed output using three 256-byte lookup tables in RGB order. The .NET call `Native.MapRgbInto(packed,table,output)` uses a contiguous 768-byte table and the same span and alias rules as the other component calls. Use the same scalar lookup per component on separate buffers without assembling a packed temporary.
 * `dot_into(components,reference,out)`, `cross_into(components,reference,[dx,dy,dz])`, `angle_into(components,reference,out)` and `squared_magnitude_into(components,out)` operate on three f32 slices and a fixed XYZ f32 vector where applicable. Cross is sample × reference. Angle uses f64 intermediates with the 1e-18 norm rule in geometry.md, output f32 radians. Require finite reference coordinates. All use constant scratch.
 * `intensity::saturating_cast_into` narrows f32 spans to u8 or u16 with ties to even, saturating to the destination range, NaN to zero. This explicit policy matches ChunkFunctions clampRoundToByte and clampRoundToUInt16. `unary_into(a,op,out)` applies Abs, Log, Sqrt, Square, ShiftScale(shift,scale), Invert(max) or Clamp(low,high) on f32 slices. Log and sqrt use IEEE results for nonpositive values. Check bound ordering before writing.
 * `ball.branches(contrast)` returns the ordered pair of optional BinaryFilter values for WhiteTopHat, BlackTopHat, Gradient or Contour plus the effective ball. None forwards the original mask. Use `ball.passes(filter)` per branch and combine equal active spans with `Logic::Difference`. Contour always uses radius one. The host retains both branches only until aligned and emits the result immediately. See [composition](filters.md#compound-morphology).
@@ -171,4 +182,4 @@ See [registration](registration.md). In `registration`, Point is finite f64 XYZ.
 
 * `reductions::accumulate_projection(plane,transform,sum)` reads each numeric sample as f64, applies Identity, Abs, Square, SqrtAbs or LogAbs (log of one plus absolute value), casts to f32 and adds to the corresponding f32 accumulator. The caller zeroes the active plane and visits input in Z order. No hidden storage.
 * `Equalizer::new(counts,[low,high])` borrows 256 or 65536 dense u64 counts and checks total mass and finite increasing bounds. Allocate two u64 arrays for prefixes and occurrence counters. Use `apply(&[T], &mut [T])` for u8/i8 or u16/i16 respectively. Bin zero represents the minimum of T. Use a single sample type for each ordered sweep. Width or length mismatch leaves output and ranks untouched. Apply the [ordered occurrence rule](reductions.md#sampling-quantiles-and-equalization) and [nearest-even storage directly from f64](equalization-noise.md) with no per-call allocation or full histogram scan. The host replays disjoint samples in order. Identity of a job is the lifetime of the mutable state. `reset()` clears only the counters. Empty bins map to the preceding CDF endpoint. After the expected count of a bin, its occurrence counter wraps to zero.
-* `spectra::complex_into(a,b,polar,dst)` converts two equal f64 component slices to interleaved pairs. Select rectangular coordinates with false or radius/angle in radians with true. `component_into(src,component,dst)` yields f32 Real, Imaginary, Magnitude or Phase. `conjugate_into(src,dst)` negates the imaginary channel. Constant scratch, strict active lengths. Preserve signed zero on the phase branch cut.
+* `fft::spectra::complex_into(a,b,polar,dst)` converts two equal f64 component slices to interleaved pairs. Select rectangular coordinates with false or radius/angle in radians with true. `component_into(src,component,dst)` yields f32 Real, Imaginary, Magnitude or Phase. `conjugate_into(src,dst)` negates the imaginary channel. Constant scratch, strict active lengths. Preserve signed zero on the phase branch cut.

@@ -14,7 +14,7 @@ No retained pointer, native execution allocation, worker or external scratch.
 Use bounded per-matrix locals, independent of the number of matrices.
 
 - Rust uses [named components](cpu-extension.md#named-symmetric-matrices).
-  `tensor::symmetric_eigenvalues3_into(a: SymmetricMatrix3<R>, out: [W;3])`,
+  `structure_tensor::symmetric_eigenvalues3_into(a: SymmetricMatrix3<R>, out: [W;3])`,
   `symmetric_eigenvector3_into(a: SymmetricMatrix3<R>, index: usize, out: [W;3])` and
   `symmetric_eigensystem3_into(a: SymmetricMatrix3<R>, out: [W;12])` return
   `Result<(), ImageError>`.

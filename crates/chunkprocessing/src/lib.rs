@@ -12,24 +12,26 @@
 //! # Choosing a kernel
 //!
 //! - Use [threshold_into] for a complete view or [threshold_windowed_into] for a region.
-//! - Use [maximum_into], [minimum_into] and [filters] for local operations.
+//! - Use [morphology] for balls, rectangles, sparse footprints and extrema.
+//!   For a radius of one, see [maximum_into] and [minimum_into].
 //! - Use [convolve_into] for a volume, [convolve_windowed_into] for a window, [convolve_plane_into] for a
 //!   borrowed [PlaneWindow] or [convolve_axis_plane_into] for one axis.
 //!   See [ConvolutionSample] for weights and accumulator precision.
-//! - Choose [GaussianMode] explicitly for [gaussian_into]. Query
+//! - Use [Gaussian::new] for separable smoothing. Query
 //!   [Gaussian::workspace_len] or [filters::median_scratch_len_for] before
 //!   renting scratch. Both return element counts.
-//! - [array_filters] and [sampling] provide dense array operations.
+//! - Use [filters] for dense filters and [resampling] for resizing,
+//!   coordinate maps, affine transforms and splines.
 //! - Use [structure_tensor_into] for one structure tensor field or reuse
 //!   [StructureTensor] and its scratch across calls.
-//! - For a [SymmetricMatrix3], choose [tensor::symmetric_eigenvalues3_into],
-//!   [tensor::symmetric_eigenvector3_into] or [tensor::symmetric_eigensystem3_into]
+//! - For a [SymmetricMatrix3], choose [structure_tensor::symmetric_eigenvalues3_into],
+//!   [structure_tensor::symmetric_eigenvector3_into] or [structure_tensor::symmetric_eigensystem3_into]
 //!   according to the outputs you need.
-//! - For ordered replay, call [equalization::prepare_equalization] once and
-//!   reuse the prefix with [equalization::equalize_prepared_dense_into].
+//! - For ordered replay, call [intensity::equalization::prepare_equalization] once and
+//!   reuse the prefix with [intensity::equalization::equalize_prepared_dense_into].
 //! - Enable the `fft` feature for `fft::forward_real_into` and other dense
 //!   transforms. Use `fft::Plan` for repeated calls or separate axis passes.
-//! - [objects], [spectra] and [tensor] include algorithms with larger working
+//! - [morphology::label_into], [fft::spectra] and [structure_tensor] include algorithms with larger working
 //!   sets. Review the individual operation before splitting the input.
 //!
 //! # A neighborhood across a seam
@@ -75,70 +77,44 @@ macro_rules! cpu_kernel {
     }};
 }
 
-pub mod array_filters;
-mod axis;
-mod binary;
-mod binary_morphology;
-pub mod components;
-mod convolution;
-pub mod equalization;
-#[cfg(feature = "fft")]
 pub mod fft;
 pub mod filters;
-mod gaussian;
-pub mod geometry;
 pub mod intensity;
 pub mod keypoints;
+pub mod morphology;
 pub mod noise;
-pub mod objects;
-mod plane_window;
 pub mod reductions;
-pub use plane_window::PlaneWindow;
-mod region;
 pub mod registration;
-pub mod sampling;
-mod scalar;
-pub use scalar::{OrderedSample, RankStorage, Scalar};
-mod wide;
-pub use wide::Integer64;
-pub mod spectra;
-pub mod tensor;
-mod volume;
-pub use tensor::{
-    structure_tensor_into, structure_tensor_windowed_into, StructureTensor, SymmetricMatrix3,
-};
-pub use volume::{
-    convolve_axis_into, convolve_into, correlate_wide_into, extrema_output_into, gaussian_into,
-    maximum_into, minimum_into, threshold_into,
-};
-mod threshold;
-mod view;
-mod window;
+pub mod resampling;
+pub mod structure_tensor;
+pub mod types;
+pub mod vector;
 
-pub use axis::{
+use types::{binary, region, view, wide};
+pub use types::{
+    BinaryView, BinaryViewMut, Boundary, Halo, ImageError, Integer64, OrderedSample, PlaneWindow,
+    RankStorage, Region, Scalar, Shape, SymmetricMatrix3, View, ViewMut, Window,
+};
+
+pub use filters::convolution::{
     axis_input_range, convolve_axis_plane_into, convolve_xy_plane_into, Axis, PlaneBoundary,
     MAX_AXIS_TAPS,
 };
-pub use binary::{BinaryView, BinaryViewMut};
-pub use binary_morphology::{
-    Ball, BallPass, BinaryContrast, BinaryFilter, BinaryOp, MorphologyError,
+pub use filters::convolution::{
+    convolve_axis_into, convolve_axis_windowed_into, convolve_into, convolve_plane_into,
+    convolve_windowed_into, correlate_wide_into, correlate_wide_windowed_into, Convolution,
+    ConvolutionError, ConvolutionSample,
 };
-pub use convolution::{
-    convolve_axis_windowed_into, convolve_plane_into, convolve_windowed_into,
-    correlate_wide_windowed_into, ConvolutionError, ConvolutionSample,
+pub use filters::gaussian::{
+    gaussian_into, gaussian_windowed_into, Gaussian, GaussianOptions, GaussianPass,
+    GaussianSupport, PassOrder, Precision, Rounding,
 };
-pub use gaussian::{gaussian_windowed_into, Gaussian, GaussianMode, GaussianPass};
-pub use region::{Boundary, Halo, ImageError, Region, Shape};
-pub use threshold::Comparison;
-pub use view::{View, ViewMut};
-pub use window::{
-    extrema_output_windowed_into, maximum_windowed_into, minimum_windowed_into,
-    threshold_windowed_into, Window,
+pub use intensity::threshold::{threshold_into, threshold_windowed_into, Comparison};
+pub use morphology::{
+    extrema_output_into, extrema_output_windowed_into, maximum_into, maximum_windowed_into,
+    minimum_into, minimum_windowed_into, Ball, BallPass, BinaryContrast, BinaryFilter, BinaryOp,
+    MorphologyError,
 };
-
-fn filled<T: Clone>(n: usize, value: T) -> region::Result<Vec<T>> {
-    let mut v = Vec::new();
-    v.try_reserve_exact(n).map_err(|_| ImageError::Workspace)?;
-    v.resize(n, value);
-    Ok(v)
-}
+pub use structure_tensor::{
+    structure_tensor_into, structure_tensor_windowed_into, StructureTensor,
+};

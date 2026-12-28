@@ -25,7 +25,7 @@ fn sparse_rows_do_not_evict_each_other_between_x_blocks() {
             );
             // Complete first pass, then independent reversed spatial offsets.
             let opening = matches!(operation, Opening | WhiteTophat);
-            let above = |p: usize| if p / w % 7 == 0 { p } else { p - w };
+            let above = |p: usize| if (p / w).is_multiple_of(7) { p } else { p - w };
             let below = |p: usize| if p / w % 7 == 6 { p } else { p + w };
             let pass = |image: &[i16], dilate: bool| -> Vec<i16> {
                 (0..image.len())

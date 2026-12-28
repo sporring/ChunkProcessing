@@ -1,6 +1,6 @@
 //! Borrowed line windows and color/component spans.
 use super::*;
-use chunkprocessing::{components, intensity, Ball, BallPass, BinaryOp};
+use chunkprocessing::{intensity, vector, Ball, BallPass, BinaryOp};
 
 const XY_BASE: u8 = 128;
 
@@ -135,7 +135,7 @@ pub unsafe extern "C" fn cp_v1_rgb_split(
         disjoint(&ranges)?;
         // SAFETY: all four ranges checked pairwise above.
         unsafe {
-            components::split_rgb_into(
+            vector::split_rgb_into(
                 slice::from_raw_parts(src, size(len)?),
                 [r, g, b].map(|p| slice::from_raw_parts_mut(p, n)),
             )
@@ -171,7 +171,7 @@ macro_rules! components_into {
                     ]
                 };
                 let out = unsafe { slice::from_raw_parts_mut(dst, n) };
-                components::$func(inputs, out).map_err(|_| INVALID)
+                vector::$func(inputs, out).map_err(|_| INVALID)
             })
         }
     };
@@ -220,7 +220,7 @@ pub unsafe extern "C" fn cp_v1_project3_f32(
             let inputs = [x, y, z].map(|p| slice::from_raw_parts(p, n));
             let basis = rows.cast::<[[f32; 3]; 3]>().read();
             let targets = [a, b, c].map(|p| slice::from_raw_parts_mut(p, n));
-            components::project_into(inputs, basis, targets)
+            vector::project_into(inputs, basis, targets)
         }
         .map_err(|_| INVALID)
     })
@@ -301,7 +301,7 @@ pub unsafe extern "C" fn cp_v1_rgb_map(
         let a = unsafe { read(src, n, &output)? };
         let lut = unsafe { read(table, 768, &output)? };
         let b = unsafe { slice::from_raw_parts_mut(dst, n) };
-        components::map_rgb_into(a, lut, b).map_err(|_| INVALID)
+        vector::map_rgb_into(a, lut, b).map_err(|_| INVALID)
     })
 }
 
@@ -352,7 +352,7 @@ pub unsafe extern "C" fn cp_v1_outer_product3_f32(
         // SAFETY: all nine ranges validated before borrowing. Only immutable
         // inputs can overlap and the call does not retain any borrow.
         unsafe {
-            components::outer_product3_into(
+            vector::outer_product3_into(
                 [gx, gy, gz].map(|p| slice::from_raw_parts(p, n)),
                 SymmetricMatrix3::from_upper_triangle(
                     [xx, xy, xz, yy, yz, zz].map(|p| slice::from_raw_parts_mut(p, n)),

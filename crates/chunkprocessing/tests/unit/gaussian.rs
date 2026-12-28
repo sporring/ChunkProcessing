@@ -19,7 +19,7 @@ fn reflected_pairs_match_physical_boundary_even_for_wide_support() {
 #[test]
 fn reflected_rows_keep_scalar_rounding_at_edges_and_block_tails() {
     for r in [0, 1, 4, 9, 10, 16] {
-        let k = weights(2.5, Some(r), GaussianMode::ZyxReflect).unwrap();
+        let k = weights(2.5, Some(r), GaussianOptions::ZYX_REFLECT).unwrap();
         for w in [1, 2, 7, 8, 9, 31, 32, 63, 64, 65, 72, 127, 128, 129, 257] {
             let src: Vec<_> = (0..w).map(|i| (i * 19391 + 7) as u16).collect();
             let mut out = vec![0.; w];

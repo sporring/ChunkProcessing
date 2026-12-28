@@ -1,4 +1,4 @@
-use chunkprocessing::{equalization::*, geometry::Interpolation, sampling::*, *};
+use chunkprocessing::{intensity::equalization::*, resampling::*, *};
 
 #[test]
 fn exact_windows_and_classification() {
@@ -27,7 +27,7 @@ fn exact_windows_and_classification() {
     assert_eq!(dst, [b + 1, b + 1, u64::MAX]);
     let mut labels = [0u32; 3];
     assert_eq!(
-        objects::label_windowed_into(
+        morphology::label_windowed_into(
             src,
             1,
             &mut [0; 3],
@@ -37,7 +37,7 @@ fn exact_windows_and_classification() {
     );
     assert_eq!(labels, [1; 3]);
     let mut d = [0.; 3];
-    objects::edt_into(
+    morphology::edt_into(
         View::new(&[i64::MIN, 0, i64::MAX], dims).unwrap(),
         &mut [[0.; 3]; 3],
         ViewMut::new(&mut d, dims).unwrap(),
@@ -179,15 +179,28 @@ fn singleton_and_invalid_sparse_state() {
     let mut dst = [99; 3];
     for (p, r) in [([1, 1], 0), ([0, 0], 0), ([0, 2], 0), ([0, 1], 1)] {
         rank[0] = r;
-        assert!(
-            equalization::equalize_keys_into(&[1, 2, 3], &[v], &[1], &p, &mut rank, &mut dst)
-                .is_err()
-        );
+        assert!(intensity::equalization::equalize_keys_into(
+            &[1, 2, 3],
+            &[v],
+            &[1],
+            &p,
+            &mut rank,
+            &mut dst
+        )
+        .is_err());
         assert_eq!(rank, [r]);
         assert_eq!(dst, [99; 3]);
     }
     rank.fill(0);
-    equalization::equalize_keys_into(&[0, v, 1], &[v], &[1], &[0, 1], &mut rank, &mut dst).unwrap();
+    intensity::equalization::equalize_keys_into(
+        &[0, v, 1],
+        &[v],
+        &[1],
+        &[0, 1],
+        &mut rank,
+        &mut dst,
+    )
+    .unwrap();
     assert_eq!(dst, [v; 3]);
     assert_eq!(rank, [0]);
 }

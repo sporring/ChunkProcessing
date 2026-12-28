@@ -1,8 +1,7 @@
 use super::*;
 use chunkprocessing::{
-    geometry::Interpolation,
-    objects,
-    sampling::{self, Exterior, Mapping, Options},
+    morphology,
+    resampling::{self, Exterior, Interpolation, Mapping, Options},
     OrderedSample,
 };
 
@@ -15,7 +14,7 @@ fn domain(d: u64, h: u64, w: u64, n: u64) -> Result<Shape<3>, i32> {
 }
 
 // SAFETY: caller provides live disjoint ranges for the entire call.
-unsafe fn labels<T: OrderedSample, L: objects::Label>(
+unsafe fn labels<T: OrderedSample, L: morphology::Label>(
     shape: Shape<3>,
     src: &[T],
     k: u8,
@@ -33,7 +32,7 @@ unsafe fn labels<T: OrderedSample, L: objects::Label>(
     let view = View::new(src, shape.extents()).map_err(|_| INVALID)?;
     // SAFETY: exclusive spans checked above, including the scalar result.
     unsafe {
-        let n = chunkprocessing::objects::label_into(
+        let n = chunkprocessing::morphology::label_into(
             view,
             k,
             slice::from_raw_parts_mut(work, len),
@@ -125,7 +124,7 @@ macro_rules! segmentation {
                 ])?;
                 // SAFETY: ranges checked above. A trailing incomplete triple is unused.
                 unsafe {
-                    objects::edt_into(
+                    morphology::edt_into(
                         View::new(slice::from_raw_parts(src, size(n)?), shape.extents())
                             .map_err(|_| INVALID)?,
                         slice::from_raw_parts_mut(work.cast(), size(len)? / 3),
@@ -170,7 +169,7 @@ macro_rules! boxes {
                 ])?;
                 // SAFETY: checked count, alignment and pairwise disjointness.
                 unsafe {
-                    objects::boxes_rank_into(
+                    morphology::boxes_rank_into(
                         View::new(slice::from_raw_parts(src, size(n)?), shape.extents())
                             .map_err(|_| INVALID)?,
                         slice::from_raw_parts_mut(lo, rows),
@@ -296,7 +295,7 @@ macro_rules! sample {
                 unsafe {
                     let input = read(src, size(n)?, &target)?;
                     let mapping = sample_mapping(operation, [a, b, c], size(m)?, &target)?;
-                    sampling::$apply(
+                    resampling::$apply(
                         sample_source!(input, shape $(, $steps)?),
                         $(shape, pitches::<$t>(volume::triple(
                             $steps, (dst, m), (std::ptr::null_mut::<u64>(), 0),
@@ -330,7 +329,7 @@ macro_rules! float_bounds {
             status(|| {
                 // SAFETY: check the entire result against the input before writing.
                 let a = unsafe { read(src, size(n)?, &range(result, 4)?)? };
-                let (lo, hi, bad, neg) = sampling::float_bounds(a).map_err(|_| INVALID)?;
+                let (lo, hi, bad, neg) = resampling::float_bounds(a).map_err(|_| INVALID)?;
                 unsafe {
                     result
                         .cast::<[f64; 4]>()
@@ -376,7 +375,7 @@ macro_rules! spline {
             status(|| {
                 let shape = input_shape!(d, h, w, n $(, $steps)?)?;
                 let output = domain(od, oh, ow, m)?;
-                let plan = sampling::Spline {
+                let plan = resampling::Spline {
                     rank: rank.into(),
                     order,
                     exterior: sample_exterior(mode)?,

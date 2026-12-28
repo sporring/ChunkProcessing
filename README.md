@@ -133,9 +133,14 @@ destination. For example, use `filters::median_into(src, radius, work, dst)`
 or `filters::median_windowed_into(window, radius, work, dst)`. See the
 [v0.2.0 signatures](spec/operations/argument-order.md) for multi-output calls.
 
-For reusable Rust filters, call `gaussian.apply(view, work, dst)` or
-`gaussian.apply_windowed(window, work, dst)`. The caller supplies the
-same kind of scratch in either case. See [working examples and paired
+For [Gaussian smoothing](docs/API.md#gaussian-smoothing), prepare `let g = Gaussian::new([sz, sy, sx])?;`
+and call `g.apply(view, work, dst)` or `g.apply_windowed(window, work, dst)`.
+The default reflects at the physical image edges and runs one pass per
+active axis, using at most two scratch planes. To change only the exterior,
+use `let g = g.boundary(Boundary::Zero);`.
+For other kernels use `Convolution::new(kernel)?` or provide
+factors in XYZ execution order with `Convolution::separable([kx, ky, kz])?`.
+Query `workspace_len(shape)` for the caller-owned scratch length. See [working examples and paired
 operations](docs/API.md#whole-volumes-and-z-windows).
 
 For a radius-one maximum in a deep stack, the interior output plane needs
@@ -160,8 +165,15 @@ storage contract and which entry points support streaming.
 
 ## What you can compute
 
-- [Filters and morphology](docs/API.md#filters-and-morphology) include extrema, median, convolution, Gaussian smoothing and derivatives. The Rust development API offers [exact and zonohedral balls](docs/API.md#ball-morphology-in-rust).
-- [Geometry and objects](docs/API.md#geometry-and-objects) include resampling, labeling, bounding boxes and distance transforms.
+The [Rust module map](docs/API.md#rust-modules) follows the source
+directories. For example, use `vector::rgb` for packed color channels,
+`structure_tensor` for eigensystems and `intensity::equalization` for ordered
+histogram replay. The [migration guide](docs/MIGRATION.md#rust-source-changes)
+lists changed imports for v0.2.0. Python and .NET keep their own call names.
+
+- [Filters](docs/API.md#filters) include median, convolution, Gaussian smoothing and derivatives.
+- [Morphology](docs/API.md#morphology) includes extrema, [exact and zonohedral ball operations](docs/API.md#ball-morphology-in-rust), connected components, bounding boxes and distance transforms. Import them from `chunkprocessing::morphology` in the Rust development API.
+- [Resampling](docs/API.md#resampling) includes resizing, coordinate interpolation and affine transformations.
 - [Measurements and features](docs/API.md#measurements-and-features) include statistics, [histogram moments and thresholds](docs/API.md#histogram-queries), structure tensors and keypoint responses. Rust [borrows the six independent matrix entries](docs/API.md#named-symmetric-matrices-in-rust) separately. For [symmetric 3×3 matrices](docs/API.md#batched-symmetric-matrices), request eigenvalues, one direction or the full eigensystem.
 - [Packed binary images](docs/API.md#packed-binary-images) in the development sources support thresholding, comparisons, logic, morphology and foreground counts. Keep masks packed between operations or continue using byte masks.
 - [Intensity, masks and components](docs/API.md#intensity-masks-and-components) include thresholding, noise and vector operations. Rust and .NET can [prepare a dense histogram once](docs/API.md#prepared-histogram-equalization) and equalize successive spans in order.
@@ -178,6 +190,10 @@ See the [change log](CHANGELOG.md), [contribution guide](CONTRIBUTING.md)
 and [software citation](CITATION.cff).
 
 ## Development
+
+The [Rust source guide](CONTRIBUTING.md#finding-a-rust-implementation)
+groups implementations by operation, including the complete-image and
+windowed entry points.
 
 Run `cargo test --workspace --locked` for Rust conformance tests.
 See [binding checks](bindings/README.md), [reference checks](reference/README.md)

@@ -122,3 +122,12 @@ point, with unused bytes zero. Indices 128 through 139 select projected
 passes when present. Original 3D indices and signatures are unchanged.
 Validate the requested pass against its radius before mutation.
 Test all radii against a repeated-plane reference for both encodings.
+
+## Source organization
+
+A ball, rectangle or arbitrary footprint specifies the neighbors used by
+a filter. Keep these structuring elements and their numerical passes in
+`src/morphology`, including byte and packed ball operations. The
+storage views in `types/binary.rs` are shared with other binary operations.
+Import `Ball` and `Rectangle` from `chunkprocessing::morphology`. The module also exposes
+`Mode` for the same boundary rules used by Gaussian and Sobel filters.

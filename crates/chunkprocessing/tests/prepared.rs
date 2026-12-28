@@ -1,4 +1,4 @@
-use chunkprocessing::equalization::*;
+use chunkprocessing::intensity::equalization::*;
 
 macro_rules! check_stream {
     ($t:ty) => {{

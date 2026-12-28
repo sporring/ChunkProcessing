@@ -5,6 +5,8 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
+from pathlib import Path
 
 from record import BENCH, ENV, HERE, OUT, RAW, verify_source
 
@@ -22,13 +24,25 @@ def replace(s, old, new):
 
 
 def generate(name, count):
-    src = ROOT / "src"
-    if not src.exists():
-        shutil.copytree(BENCH.parent / "crates/chunkprocessing/src", src)
-    for f in ("lib.rs", "geometry.rs", "window.rs"):
-        shutil.copyfile(BENCH.parent / "crates/chunkprocessing/src" / f, src / f)
-    w = (src / "window.rs").read_text()
-    g = (src / "geometry.rs").read_text()
+    # A previous build can have modules that were moved or removed.
+    # Give each variant a fresh source tree and keep only its executable.
+    with tempfile.TemporaryDirectory(dir=ROOT) as tmp:
+        build_variant(Path(tmp), name, count)
+
+
+def build_variant(build, name, count):
+    src = build / "src"
+    original = BENCH.parent / "crates/chunkprocessing/src"
+    shutil.copytree(original, src)
+    # The archived v0.1.0 tree has both operations in geometry.rs.
+    split = (original / "resampling/resize.rs").is_file()
+    resize = src / ("resampling/resize.rs" if split else "geometry.rs")
+    affine = src / "resampling/affine.rs" if split else resize
+    window = src / "types/window.rs"
+    if not window.is_file():
+        window = src / "window.rs"
+    w = window.read_text()
+    g = resize.read_text()
     driver = (HERE.parent / "controls.rs").read_text()
     # Restrict the original, exact endpoint and affine controls to the two operations.
     driver = (
@@ -66,14 +80,6 @@ def generate(name, count):
             let z = position(0,p[0]);
             let xy = |u: &mut R, v: &mut R|""",
         )
-    if name == "uncached_shear":
-        g = (
-            g[: g.index("                    let bounds = owner.region();")]
-            + """
-                    *owner = src.view_at([z,lo[1],lo[2]]);
-"""
-            + g[g.index("                    // If one of the four XY corners") :]
-        )
     if count:
         with (src / "lib.rs").open("a") as f:
             f.write("\n" + STATS)
@@ -102,9 +108,16 @@ def generate(name, count):
         driver = driver.replace(
             "{position},{ns}", "{position},{ns},{coord},{digest:016x}"
         ).replace("position,ns", "position,owner_lookups,positions,checksum")
-    (src / "geometry.rs").write_text(g)
-    (src / "window.rs").write_text(w)
-    (ROOT / "control.rs").write_text(driver)
+    resize.write_text(g)
+    if name == "uncached_shear":
+        a = affine.read_text()
+        affine.write_text(
+            a[: a.index("                    let bounds = owner.region();")]
+            + "                    *owner = src.view_at([z,lo[1],lo[2]]);\n"
+            + a[a.index("                    // If one of the four XY corners") :]
+        )
+    window.write_text(w)
+    (build / "control.rs").write_text(driver)
     flags = ["rustc", "--edition=2021", "-C", "opt-level=3", "-A", "unused"]
     subprocess.run(
         flags
@@ -117,7 +130,7 @@ def generate(name, count):
             "-o",
             "libcp.rlib",
         ],
-        cwd=ROOT,
+        cwd=build,
         check=True,
     )
     subprocess.run(
@@ -127,9 +140,9 @@ def generate(name, count):
             "chunkprocessing=libcp.rlib",
             "control.rs",
             "-o",
-            name + ("-count" if count else ""),
+            ROOT.resolve() / (name + ("-count" if count else "")),
         ],
-        cwd=ROOT,
+        cwd=build,
         check=True,
     )
 

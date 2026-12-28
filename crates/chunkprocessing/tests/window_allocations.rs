@@ -6,7 +6,7 @@ use allocations::count;
 
 #[test]
 fn no_heap_in_constructor_or_kernel_loops() {
-    let plan = Gaussian::new([1.; 3], None, GaussianMode::XyzZero).unwrap();
+    let plan = Gaussian::with_options([1.; 3], None, GaussianOptions::XYZ_ZERO).unwrap();
     let input = std::hint::black_box([3u16; 24]);
     let mut dst = [0; 24];
     let mut mask = [0; 24];
@@ -59,12 +59,12 @@ fn no_heap_in_constructor_or_kernel_loops() {
         ViewMut::new(&mut mask, s).unwrap(),
     )
     .unwrap();
-    geometry::crop_windowed_into(slabs, [0; 3], ViewMut::new(&mut dst, s).unwrap()).unwrap();
+    resampling::crop_windowed_into(slabs, [0; 3], ViewMut::new(&mut dst, s).unwrap()).unwrap();
     for mode in [
-        geometry::Interpolation::Nearest,
-        geometry::Interpolation::Linear,
+        resampling::Interpolation::Nearest,
+        resampling::Interpolation::Linear,
     ] {
-        geometry::resize_windowed_into(
+        resampling::resize_windowed_into(
             slabs,
             Shape::new([4, 3, 5]).unwrap(),
             mode,
@@ -74,7 +74,7 @@ fn no_heap_in_constructor_or_kernel_loops() {
     }
     plan.apply_windowed::<u16>(slabs, &mut work, ViewMut::new(&mut dst, s).unwrap())
         .unwrap();
-    geometry::affine_windowed_into(
+    resampling::affine_windowed_into(
         Window::whole(&[1f32; 24], s).unwrap(),
         [[1., 0., 0., 0.5], [0., 1., 0., 0.25], [0., 0., 1., 0.5]],
         0.,
@@ -152,7 +152,9 @@ fn axis_and_reduction_passes_use_caller_storage() {
 
 #[test]
 fn planned_operations_do_not_allocate_in_the_kernel() {
-    use chunkprocessing::{components::*, filters::*, objects::*, spectra::*, tensor::*};
+    use chunkprocessing::{
+        fft::spectra::*, filters::*, morphology::*, structure_tensor::*, vector::*,
+    };
     let s = [3, 2, 4];
     let shape = Shape::new(s).unwrap();
     let a = std::hint::black_box([1f32; 24]);
@@ -240,8 +242,8 @@ fn planned_operations_do_not_allocate_in_the_kernel() {
 #[test]
 fn zero_sigma_needs_no_heap_even_during_planning() {
     let before = count();
-    for mode in [GaussianMode::XyzZero, GaussianMode::ZyxReflect] {
-        let plan = Gaussian::new([0.; 3], Some([100; 3]), mode).unwrap();
+    for mode in [GaussianOptions::XYZ_ZERO, GaussianOptions::ZYX_REFLECT] {
+        let plan = Gaussian::with_options([0.; 3], Some([100; 3]), mode).unwrap();
         let mut dst = [0; 3];
         plan.apply_windowed::<u16>(
             Window::whole(&[4, 5, 6], [1, 1, 3]).unwrap(),
@@ -277,7 +279,7 @@ fn reflected_passes_cross_uneven_x_seams_without_allocating() {
     let mut expected = vec![0; data.len()];
     let mut out = vec![0; data.len()];
     for sigma in [[0., 0., 2.5], [0., 1., 1.], [1., 1., 1.]] {
-        let plan = Gaussian::new(sigma, None, GaussianMode::ZyxReflect).unwrap();
+        let plan = Gaussian::with_options(sigma, None, GaussianOptions::ZYX_REFLECT).unwrap();
         let mut work = vec![0; plan.workspace_len(shape).unwrap()];
         let before = count();
         for (src, dst) in [(dense, &mut expected), (split, &mut out)] {
@@ -291,7 +293,7 @@ fn reflected_passes_cross_uneven_x_seams_without_allocating() {
 
 #[test]
 fn typed_volume_loops_do_not_allocate() {
-    let plan = Gaussian::new([1.; 3], None, GaussianMode::ZyxReflect).unwrap();
+    let plan = Gaussian::with_options([1.; 3], None, GaussianOptions::ZYX_REFLECT).unwrap();
     let input = std::hint::black_box([3f64; 24]);
     let mut out = [0.; 24];
     let mut work = [0.; 27];
@@ -307,10 +309,10 @@ fn typed_volume_loops_do_not_allocate() {
     )
     .unwrap();
     filters::median_windowed_into(src, 1, &mut work, ViewMut::new(&mut out, s).unwrap()).unwrap();
-    geometry::resize_windowed_into(
+    resampling::resize_windowed_into(
         src,
         Shape::new(s).unwrap(),
-        geometry::Interpolation::Linear,
+        resampling::Interpolation::Linear,
         ViewMut::new(&mut out, s).unwrap(),
     )
     .unwrap();
@@ -327,14 +329,14 @@ fn plane_primitives_reuse_all_pixel_storage() {
     let mut bins = [0u64; 256];
     let before = count();
     let s = Shape::new([2, 4]).unwrap();
-    geometry::resize_pair_into(
+    resampling::resize_pair_into(
         [
             View::new(planes[0], s.extents()).unwrap(),
             View::new(planes[1], s.extents()).unwrap(),
         ],
         [1., 1.],
         0.5,
-        geometry::Interpolation::Linear,
+        resampling::Interpolation::Linear,
         ViewMut::new(&mut dst[0], s.extents()).unwrap(),
     )
     .unwrap();
@@ -344,7 +346,7 @@ fn plane_primitives_reuse_all_pixel_storage() {
         SymmetricMatrix3::from_upper_triangle(dst.each_mut().map(|d| &mut d[..])),
     )
     .unwrap();
-    objects::signed_distance_slab_into(
+    morphology::signed_distance_slab_into(
         &[&[0; 8], &[1; 8], &[0; 8]],
         Shape::new([3, 2, 4]).unwrap(),
         2,
@@ -410,7 +412,7 @@ fn large_plane_windows_use_only_caller_storage() {
 
 #[test]
 fn replay_and_counter_noise_use_only_caller_storage() {
-    use chunkprocessing::{equalization::*, noise::*};
+    use chunkprocessing::{intensity::equalization::*, noise::*};
     let (mut p, mut r) = ([0; 257], [0; 256]);
     let counts = [1; 256];
     let x = std::hint::black_box([2u8; 123]);
@@ -466,8 +468,8 @@ fn fft_execution_uses_only_caller_storage() {
 
 #[test]
 fn batched_matrix_and_prepared_replay_allocations() {
-    use equalization::*;
-    use tensor::*;
+    use intensity::equalization::*;
+    use structure_tensor::*;
     let src = [
         [2., 1., 0.],
         [1., 1., 0.],
@@ -504,8 +506,8 @@ fn batched_matrix_and_prepared_replay_allocations() {
 
 #[test]
 fn integer64_uses_only_borrowed_storage() {
-    use geometry::Interpolation;
-    use sampling::{Exterior, Mapping, Options};
+    use resampling::Interpolation;
+    use resampling::{Exterior, Mapping, Options};
     let src = std::hint::black_box([0, u64::MAX, 1, 1, 0, 2, 3, 4]);
     let dims = [2, 2, 2];
     let shape = Shape::new(dims).unwrap();
@@ -519,20 +521,20 @@ fn integer64_uses_only_borrowed_storage() {
     maximum_windowed_into(window, [true; 3], ViewMut::new(&mut dst, dims).unwrap()).unwrap();
     filters::median_windowed_into(window, 1, &mut votes, ViewMut::new(&mut dst, dims).unwrap())
         .unwrap();
-    objects::label_windowed_into(
+    morphology::label_windowed_into(
         window,
         1,
         &mut [0; 5],
         ViewMut::new(&mut labels, window.shape().extents()).unwrap(),
     )
     .unwrap();
-    objects::edt_into(
+    morphology::edt_into(
         View::new(&src, dims).unwrap(),
         &mut [[0.; 3]; 2],
         ViewMut::new(&mut distances, dims).unwrap(),
     )
     .unwrap();
-    objects::boxes_into(
+    morphology::boxes_into(
         View::new(&labels, dims).unwrap(),
         &mut [[0; 3]; 8],
         &mut [[0; 3]; 8],
@@ -540,7 +542,7 @@ fn integer64_uses_only_borrowed_storage() {
     )
     .unwrap();
     let x = [f64::from_bits(1), 0.5, 0.3];
-    sampling::resample_into(
+    resampling::resample_into(
         View::new(&src, shape.extents()).unwrap(),
         Mapping::Points(Some(&x), &x, &x),
         Options {
@@ -552,7 +554,7 @@ fn integer64_uses_only_borrowed_storage() {
     )
     .unwrap();
     std::hint::black_box(&dst);
-    equalization::equalize_keys_into(
+    intensity::equalization::equalize_keys_into(
         &src,
         &[0, u64::MAX],
         &[u64::MAX - 1, 1],
@@ -567,10 +569,10 @@ fn integer64_uses_only_borrowed_storage() {
 
 #[test]
 fn integer_derivative_and_channel_sampling_need_no_heap() {
-    use array_filters::{
+    use filters::{
         gaussian_derivative_workspace_bytes, gaussian_integer_derivative_into, Derivative, Mode,
     };
-    use sampling::{resample_strided_into, Exterior, Mapping, Options};
+    use resampling::{resample_strided_into, Exterior, Mapping, Options};
     let params = Derivative {
         sigma: [1.; 3],
         radius: Some([1, 1, 1]),
@@ -619,7 +621,7 @@ fn integer_derivative_and_channel_sampling_need_no_heap() {
         [21, 7, 2],
         Mapping::Points(Some(&[0., 0.75]), &[0., 1.], &[0., 1.]),
         Options {
-            interpolation: geometry::Interpolation::Linear,
+            interpolation: resampling::Interpolation::Linear,
             exterior: Exterior::Nearest,
             fill: 0.,
         },
@@ -682,14 +684,14 @@ fn integer_and_vector_blocks_use_no_heap() {
     let before = count();
     intensity::saturating_cast_into(black_box(&input), &mut bytes).unwrap();
     let s = reductions::Statistics::of(&bytes);
-    components::project_into(
+    vector::project_into(
         [&x; 3],
         [[1., 2., 3.]; 3],
         planes.each_mut().map(Vec::as_mut_slice),
     )
     .unwrap();
     black_box(&planes);
-    components::cross_into(
+    vector::cross_into(
         [&x; 3],
         [1., 2., 3.],
         planes.each_mut().map(Vec::as_mut_slice),
@@ -718,7 +720,7 @@ fn unequal_pair_table_and_masses() {
 
 #[test]
 fn sparse_working_storage() {
-    use array_filters::{Mode, Neighborhood, Operation};
+    use morphology::{Mode, Neighborhood, Operation};
     let shape = [1, 21, 129];
     let src = [42u16; 21 * 129];
     let mut dst = [0u16; 21 * 129];
@@ -760,8 +762,93 @@ fn sparse_working_storage() {
 }
 
 #[test]
+fn sparse_metadata_allocations_follow_active_table_size() {
+    use morphology::{Mode, Neighborhood, Operation};
+    // Alternating rows remain periodic across the wrap seam. Any opening
+    // with at least two consecutive votes returns the low row everywhere.
+    let dims = [1, 130, 3];
+    let src: [u16; 390] = std::array::from_fn(|i| (10 + i % 3 + 2 * (i / 3 % 2)) as u16);
+    let input = View::new(&src, dims).unwrap();
+    let mut dst = [99u16; 390];
+    for n in [7, 33, 125, 128, 129, 130] {
+        let offsets: Vec<_> = (0..n).map(|y| [0, y as i32, 0]).collect();
+        let plan = Neighborhood {
+            offsets: &offsets,
+            mode: Mode::Wrap,
+            cval: 0,
+        };
+        let slots = n.min(129);
+        let mut work = vec![0u16; slots * 3];
+        let mut wide = vec![0i64; slots * 3];
+        let heights = vec![1.; n];
+        let wide_heights = vec![1; n];
+        for _ in 0..2 {
+            for (method, entries, words) in [(0, n, 1), (1, slots, 1), (2, slots, 2), (3, slots, 2)]
+            {
+                dst.fill(99);
+                let out = ViewMut::new(&mut dst, dims).unwrap();
+                let before = (count(), allocations::bytes());
+                match method {
+                    0 => plan.median(input, &mut work, out),
+                    1 => plan.open(input, &mut work, out),
+                    2 => plan.structured(input, Operation::Opening, &heights, &mut work, out),
+                    _ => plan.structured_wide(
+                        input,
+                        Operation::Opening,
+                        &wide_heights,
+                        &mut wide,
+                        out,
+                    ),
+                }
+                .unwrap();
+                let calls = count() - before.0;
+                let bytes = allocations::bytes() - before.1;
+                let heap = usize::from(entries > 128);
+                assert_eq!(
+                    (calls, bytes),
+                    (heap, heap * entries * words * size_of::<usize>()),
+                    "method {method}, votes {n}"
+                );
+                for (i, &v) in dst.iter().enumerate() {
+                    let high = method == 0 && (n % 2 == 0 || i / 3 % 2 == 1);
+                    assert_eq!(v, (10 + i % 3 + 2 * usize::from(high)) as u16);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn many_offsets_can_share_a_small_row_cache() {
+    use morphology::{Mode, Neighborhood, Operation};
+    let offsets = std::array::from_fn::<_, 129, _>(|i| [0, 0, i as i32 - 64]);
+    let plan = Neighborhood {
+        offsets: &offsets,
+        mode: Mode::Wrap,
+        cval: 0,
+    };
+    let src = View::new(&[1u16, 2, 3, 4], [1, 2, 2]).unwrap();
+    let mut dst = [99; 4];
+    let before = count();
+    plan.open(src, &mut [0; 2], ViewMut::new(&mut dst, [1, 2, 2]).unwrap())
+        .unwrap();
+    assert_eq!(dst, [1, 1, 3, 3]);
+    dst.fill(99);
+    plan.structured_wide(
+        src,
+        Operation::Opening,
+        &[0; 129],
+        &mut [0; 2],
+        ViewMut::new(&mut dst, [1, 2, 2]).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(count(), before);
+    assert_eq!(dst, [1, 1, 3, 3]);
+}
+
+#[test]
 fn typed_dispatch_uses_no_heap_or_conversion_image() {
-    use sampling::{
+    use resampling::{
         float_bounds, resample_into, resample_strided_into, Exterior, Mapping, Options,
     };
     let mut counts = vec![0; 65536];
@@ -772,7 +859,7 @@ fn typed_dispatch_uses_no_heap_or_conversion_image() {
     let points = Mapping::Points(None, &[0.; 3], &[0., 0.5, 1.]);
     let opts = Options {
         exterior: Exterior::Constant,
-        interpolation: geometry::Interpolation::Linear,
+        interpolation: resampling::Interpolation::Linear,
         fill: 0.,
     };
     let mut signed = [42i64; 3];
@@ -853,7 +940,7 @@ fn managed_volume_gaussian_only_allocates_active_f64_taps() {
         ([1., 0., 2.], Some([0, 100, 4]), 10),
     ] {
         let start = allocations::bytes();
-        let plan = Gaussian::new(sigma, radii, GaussianMode::ZyxReflect).unwrap();
+        let plan = Gaussian::with_options(sigma, radii, GaussianOptions::ZYX_REFLECT).unwrap();
         assert_eq!(allocations::bytes() - start, 8 * taps);
         let before = count();
         plan.apply_windowed(
@@ -868,7 +955,7 @@ fn managed_volume_gaussian_only_allocates_active_f64_taps() {
 
 #[test]
 fn named_footprint_calls_borrow_storage() {
-    use array_filters::{Mode, Operation, Rectangle};
+    use morphology::{Mode, Operation, Rectangle};
     let rect = Rectangle {
         size: [1, 3, 5],
         anchor: [0, 1, 2],
@@ -984,5 +1071,28 @@ fn reusable_windows_cover_pitched_planes_and_mixed_owners() {
         );
         assert_eq!(out, original);
     }
+    assert_eq!(count(), before);
+}
+
+#[test]
+fn borrowed_factors_and_reconfigured_gaussian_use_caller_storage() {
+    let shape = [4, 3, 7];
+    let input = [13u16; 84];
+    let mut dst = [0; 84];
+    let mut work = [0; 84];
+    let g = Gaussian::new([1.; 3]).unwrap();
+    let src = View::new(&input, shape).unwrap();
+    let taps = [0.25f32, 0.5, 0.25];
+    let before = count();
+    let c = Convolution::separable([&taps; 3]).unwrap();
+    c.apply(src, &mut work, ViewMut::new(&mut dst, shape).unwrap())
+        .unwrap();
+    let fixed = Convolution::new(View::new(&taps, [1, 1, 3]).unwrap()).unwrap();
+    fixed
+        .apply(src, &mut [], ViewMut::new(&mut dst, shape).unwrap())
+        .unwrap();
+    let g = g.boundary(Boundary::Zero);
+    g.apply(src, &mut work, ViewMut::new(&mut dst, shape).unwrap())
+        .unwrap();
     assert_eq!(count(), before);
 }

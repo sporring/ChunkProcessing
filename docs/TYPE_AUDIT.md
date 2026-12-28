@@ -17,8 +17,8 @@ removed convenience names must migrate before upgrading.
 | Rust `intensity::threshold_u8_into` | `threshold_into(src, level, Comparison::GreaterOrEqual, dst)` | Explicit comparison on matching views. Use `threshold_windowed_into` for several owners |
 | Rust `Statistics::from_samples` | `Statistics::of(src)` | Use `f32` literals to retain Float32 input |
 | Rust `Equalizer::apply_u8`, `apply_u16` | `plan.apply(src, dst)` | [Dense replay](API.md#prepared-histogram-equalization) also accepts i8 and i16 |
-| Rust `sampling::float_bounds_f32`, `float_bounds_f64` | `sampling::float_bounds(src)` | Native lane width, finite extrema and two flags |
-| Rust `sampling::sample_integer64_into`, `sample_integer64_strided_into` | `sampling::resample_into`, `resample_strided_into` | [Exact point mapping](../spec/operations/integer64.md) for i64 and u64 |
+| Rust `sampling::float_bounds_f32`, `float_bounds_f64` | `resampling::float_bounds(src)` | Native lane width, finite extrema and two flags |
+| Rust `sampling::sample_integer64_into`, `sample_integer64_strided_into` | `resampling::resample_into`, `resample_strided_into` | [Exact point mapping](../spec/operations/integer64.md) for i64 and u64 |
 | Python `threshold_u16_into`, `maximum_u16_into`, `minimum_u16_into`, `correlate_f32_into` | `threshold_into`, `maximum_into`, `minimum_into`, `correlate_into` | Same positional arguments. Validate the source dtype in the caller if only one type is permissible. |
 
 Rust callers with untyped literals or empty buffers can specify the sample

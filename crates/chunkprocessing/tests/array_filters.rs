@@ -1,4 +1,8 @@
-use chunkprocessing::{array_filters::*, Gaussian, GaussianMode, Shape, View, ViewMut};
+use chunkprocessing::{
+    filters::*,
+    morphology::{Neighborhood, Operation, Propagate},
+    Gaussian, GaussianOptions, Shape, View, ViewMut,
+};
 
 #[test]
 fn upper_median_and_reflected_ramp() {
@@ -91,9 +95,9 @@ fn boundaries_and_invalid_layouts() {
             )
             .is_err());
     }
-    let g = Gaussian::new([1.; 3], Some([1; 3]), GaussianMode::ZyxReflect).unwrap();
+    let g = Gaussian::with_options([1.; 3], Some([1; 3]), GaussianOptions::ZYX_REFLECT).unwrap();
     let mut dst = [77.; 3];
-    assert!(gaussian_into(
+    assert!(gaussian_with_boundary_into(
         View::new(&[1.; 3], [1, 1, 3]).unwrap(),
         &g,
         Mode::Wrap,
@@ -103,7 +107,7 @@ fn boundaries_and_invalid_layouts() {
     )
     .is_err());
     assert_eq!(dst, [77.; 3]);
-    gaussian_into(
+    gaussian_with_boundary_into(
         View::new(&[1.; 3], [1, 1, 3]).unwrap(),
         &g,
         Mode::Constant,

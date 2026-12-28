@@ -1,7 +1,7 @@
 use chunkprocessing::{
-    array_filters::{Mode, Neighborhood, Operation, Rectangle},
-    gaussian_windowed_into, Ball, BinaryOp, Gaussian, GaussianMode, ImageError, PlaneWindow, View,
-    ViewMut, Window,
+    gaussian_windowed_into,
+    morphology::{Mode, Neighborhood, Operation, Rectangle},
+    Ball, BinaryOp, Gaussian, GaussianOptions, ImageError, PlaneWindow, View, ViewMut, Window,
 };
 
 #[test]
@@ -147,7 +147,7 @@ fn binary_line_named_and_dynamic_calls() {
 fn one_call_and_reusable_gaussian() {
     let dims = [2, 2, 3];
     let src = Window::whole(&[4f32; 12], dims).unwrap();
-    for mode in [GaussianMode::XyzZero, GaussianMode::ZyxReflect] {
+    for mode in [GaussianOptions::XYZ_ZERO, GaussianOptions::ZYX_REFLECT] {
         let mut a = [0.; 12];
         let mut b = [0.; 12];
         let sigma = [1.; 3];
@@ -160,13 +160,13 @@ fn one_call_and_reusable_gaussian() {
             ViewMut::new(&mut a, dims).unwrap(),
         )
         .unwrap();
-        let g = Gaussian::new(sigma, radius, mode).unwrap();
+        let g = Gaussian::with_options(sigma, radius, mode).unwrap();
         let mut work = vec![0.; g.workspace_len(src.shape()).unwrap()];
         g.apply_windowed(src, &mut work, ViewMut::new(&mut b, dims).unwrap())
             .unwrap();
         assert_eq!(a, b);
         let edge = (1. + (-0.5f32).exp()) / (1. + 2. * (-0.5f32).exp());
-        let want = if mode == GaussianMode::XyzZero {
+        let want = if mode == GaussianOptions::XYZ_ZERO {
             4. * edge.powi(3)
         } else {
             4.
@@ -186,7 +186,7 @@ fn one_call_rejects_partial_xy_before_sizing_scratch() {
             src,
             [1.; 3],
             Some([1; 3]),
-            GaussianMode::XyzZero,
+            GaussianOptions::XYZ_ZERO,
             ViewMut::new(&mut out, [1; 3]).unwrap()
         ),
         Err(ImageError::Layout)

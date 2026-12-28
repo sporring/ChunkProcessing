@@ -109,7 +109,7 @@ public static unsafe partial class Native
     private static extern int cp_v1_gaussian_volume_u8(
         ulong shapeDepth, ulong shapeHeight, ulong shapeWidth, byte* src, ulong srcLength,
         double* sigma, ulong* radius, byte* dst, ulong dstLength, byte* scratch, ulong scratchLength);
-    /// <summary>Smooth in ZYX order with reflection. Provide three scales and one XY scratch plane per active axis after the first.</summary>
+    /// <summary>Smooth in ZYX order with reflected edges and Float64 sums. Supply three scales in samples. Zero skips an axis. Radius defaults to floor(4*sigma + 0.5). Integer results truncate toward zero after each pass. Provide one XY scratch plane per active axis after the first.</summary>
     public static void GaussianZyxInto(
         Shape3 shape, ReadOnlySpan<byte> src, ReadOnlySpan<double> sigma, Span<byte> dst,
         Span<byte> scratch, ReadOnlySpan<ulong> radius = default)
@@ -282,7 +282,7 @@ public static unsafe partial class Native
         ulong shapeDepth, ulong shapeHeight, ulong shapeWidth, sbyte* src, ulong srcLength,
         double* sigma, ulong* radius, sbyte* dst, ulong dstLength, sbyte* scratch,
         ulong scratchLength);
-    /// <summary>Smooth in ZYX order with reflection. Provide three scales and one XY scratch plane per active axis after the first.</summary>
+    /// <summary>Smooth in ZYX order with reflected edges and Float64 sums. Supply three scales in samples. Zero skips an axis. Radius defaults to floor(4*sigma + 0.5). Integer results truncate toward zero after each pass. Provide one XY scratch plane per active axis after the first.</summary>
     public static void GaussianZyxInto(
         Shape3 shape, ReadOnlySpan<sbyte> src, ReadOnlySpan<double> sigma, Span<sbyte> dst,
         Span<sbyte> scratch, ReadOnlySpan<ulong> radius = default)
@@ -457,7 +457,7 @@ public static unsafe partial class Native
         ulong shapeDepth, ulong shapeHeight, ulong shapeWidth, ushort* src, ulong srcLength,
         double* sigma, ulong* radius, ushort* dst, ulong dstLength, ushort* scratch,
         ulong scratchLength);
-    /// <summary>Smooth in ZYX order with reflection. Provide three scales and one XY scratch plane per active axis after the first.</summary>
+    /// <summary>Smooth in ZYX order with reflected edges and Float64 sums. Supply three scales in samples. Zero skips an axis. Radius defaults to floor(4*sigma + 0.5). Integer results truncate toward zero after each pass. Provide one XY scratch plane per active axis after the first.</summary>
     public static void GaussianZyxInto(
         Shape3 shape, ReadOnlySpan<ushort> src, ReadOnlySpan<double> sigma, Span<ushort> dst,
         Span<ushort> scratch, ReadOnlySpan<ulong> radius = default)
@@ -631,7 +631,7 @@ public static unsafe partial class Native
         ulong shapeDepth, ulong shapeHeight, ulong shapeWidth, short* src, ulong srcLength,
         double* sigma, ulong* radius, short* dst, ulong dstLength, short* scratch,
         ulong scratchLength);
-    /// <summary>Smooth in ZYX order with reflection. Provide three scales and one XY scratch plane per active axis after the first.</summary>
+    /// <summary>Smooth in ZYX order with reflected edges and Float64 sums. Supply three scales in samples. Zero skips an axis. Radius defaults to floor(4*sigma + 0.5). Integer results truncate toward zero after each pass. Provide one XY scratch plane per active axis after the first.</summary>
     public static void GaussianZyxInto(
         Shape3 shape, ReadOnlySpan<short> src, ReadOnlySpan<double> sigma, Span<short> dst,
         Span<short> scratch, ReadOnlySpan<ulong> radius = default)
@@ -803,7 +803,7 @@ public static unsafe partial class Native
     private static extern int cp_v1_gaussian_volume_u32(
         ulong shapeDepth, ulong shapeHeight, ulong shapeWidth, uint* src, ulong srcLength,
         double* sigma, ulong* radius, uint* dst, ulong dstLength, uint* scratch, ulong scratchLength);
-    /// <summary>Smooth in ZYX order with reflection. Provide three scales and one XY scratch plane per active axis after the first.</summary>
+    /// <summary>Smooth in ZYX order with reflected edges and Float64 sums. Supply three scales in samples. Zero skips an axis. Radius defaults to floor(4*sigma + 0.5). Integer results truncate toward zero after each pass. Provide one XY scratch plane per active axis after the first.</summary>
     public static void GaussianZyxInto(
         Shape3 shape, ReadOnlySpan<uint> src, ReadOnlySpan<double> sigma, Span<uint> dst,
         Span<uint> scratch, ReadOnlySpan<ulong> radius = default)
@@ -975,7 +975,7 @@ public static unsafe partial class Native
     private static extern int cp_v1_gaussian_volume_i32(
         ulong shapeDepth, ulong shapeHeight, ulong shapeWidth, int* src, ulong srcLength,
         double* sigma, ulong* radius, int* dst, ulong dstLength, int* scratch, ulong scratchLength);
-    /// <summary>Smooth in ZYX order with reflection. Provide three scales and one XY scratch plane per active axis after the first.</summary>
+    /// <summary>Smooth in ZYX order with reflected edges and Float64 sums. Supply three scales in samples. Zero skips an axis. Radius defaults to floor(4*sigma + 0.5). Integer results truncate toward zero after each pass. Provide one XY scratch plane per active axis after the first.</summary>
     public static void GaussianZyxInto(
         Shape3 shape, ReadOnlySpan<int> src, ReadOnlySpan<double> sigma, Span<int> dst,
         Span<int> scratch, ReadOnlySpan<ulong> radius = default)
@@ -1148,7 +1148,7 @@ public static unsafe partial class Native
         ulong shapeDepth, ulong shapeHeight, ulong shapeWidth, float* src, ulong srcLength,
         double* sigma, ulong* radius, float* dst, ulong dstLength, float* scratch,
         ulong scratchLength);
-    /// <summary>Smooth in ZYX order with reflection. Provide three scales and one XY scratch plane per active axis after the first.</summary>
+    /// <summary>Smooth in ZYX order with reflected edges and Float64 sums. Supply three scales in samples. Zero skips an axis. Radius defaults to floor(4*sigma + 0.5). Integer results truncate toward zero after each pass. Provide one XY scratch plane per active axis after the first.</summary>
     public static void GaussianZyxInto(
         Shape3 shape, ReadOnlySpan<float> src, ReadOnlySpan<double> sigma, Span<float> dst,
         Span<float> scratch, ReadOnlySpan<ulong> radius = default)
@@ -1322,7 +1322,7 @@ public static unsafe partial class Native
         ulong shapeDepth, ulong shapeHeight, ulong shapeWidth, double* src, ulong srcLength,
         double* sigma, ulong* radius, double* dst, ulong dstLength, double* scratch,
         ulong scratchLength);
-    /// <summary>Smooth in ZYX order with reflection. Provide three scales and one XY scratch plane per active axis after the first.</summary>
+    /// <summary>Smooth in ZYX order with reflected edges and Float64 sums. Supply three scales in samples. Zero skips an axis. Radius defaults to floor(4*sigma + 0.5). Integer results truncate toward zero after each pass. Provide one XY scratch plane per active axis after the first.</summary>
     public static void GaussianZyxInto(
         Shape3 shape, ReadOnlySpan<double> src, ReadOnlySpan<double> sigma, Span<double> dst,
         Span<double> scratch, ReadOnlySpan<ulong> radius = default)

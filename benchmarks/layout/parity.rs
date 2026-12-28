@@ -1,5 +1,5 @@
 //! Emit a deterministic Float32 stream for byte comparison across builds.
-use chunkprocessing::{geometry::*, *};
+use chunkprocessing::{resampling::*, *};
 use std::io::{self, Write};
 fn main() {
     let mut stream = io::BufWriter::new(io::stdout().lock());
@@ -62,11 +62,11 @@ fn main() {
             )
             .unwrap();
             report(&dst);
-            for mode in [GaussianMode::XyzZero, GaussianMode::ZyxReflect] {
+            for mode in [GaussianOptions::XYZ_ZERO, GaussianOptions::ZYX_REFLECT] {
                 for mask in 0..8 {
                     let sig =
                         std::array::from_fn(|j| if mask & (1 << j) == 0 { 0. } else { 1.175 });
-                    let plan = Gaussian::new(sig, Some([t as usize % 8, 2, t as usize % 6]), mode)
+                    let plan = Gaussian::with_options(sig, Some([t as usize % 8, 2, t as usize % 6]), mode)
                         .unwrap();
                     let mut work = vec![0.; plan.workspace_len(src.shape()).unwrap()];
                     let mut dst = vec![0.; n];

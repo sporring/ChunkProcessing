@@ -1,5 +1,6 @@
 use chunkprocessing::*;
-use GaussianMode::{XyzZero, ZyxReflect};
+const XYZ_ZERO: GaussianOptions = GaussianOptions::XYZ_ZERO;
+const ZYX_REFLECT: GaussianOptions = GaussianOptions::ZYX_REFLECT;
 
 #[test]
 fn explicit_identity_copies_only_the_requested_slab_bit_for_bit() {
@@ -12,9 +13,9 @@ fn explicit_identity_copies_only_the_requested_slab_bit_for_bit() {
     let src = Window::slabs(shape, 0, &views).unwrap();
     let values = [0u16, u16::MAX, 1, 237];
     let ints = Window::dense(shape, View::new(&values, dims).unwrap().at(at).unwrap()).unwrap();
-    for mode in [XyzZero, ZyxReflect] {
+    for mode in [XYZ_ZERO, ZYX_REFLECT] {
         for radius in [None, Some([4, 3, 2])] {
-            let plan = Gaussian::new([-0., 0., -0.], radius, mode).unwrap();
+            let plan = Gaussian::with_options([-0., 0., -0.], radius, mode).unwrap();
             assert!(plan.is_identity());
             assert_eq!(plan.radii(), [0; 3]);
             assert_eq!(plan.workspace_len(shape).unwrap(), 0);
@@ -53,8 +54,8 @@ fn explicit_identity_copies_only_the_requested_slab_bit_for_bit() {
             .unwrap();
             assert_eq!(result, values);
         }
-        assert!(Gaussian::new([0.; 3], Some([usize::MAX; 3]), mode).is_err());
-        assert!(!Gaussian::new([1.; 3], Some([0; 3]), mode)
+        assert!(Gaussian::with_options([0.; 3], Some([usize::MAX; 3]), mode).is_err());
+        assert!(!Gaussian::with_options([1.; 3], Some([0; 3]), mode)
             .unwrap()
             .is_identity());
     }
@@ -69,8 +70,8 @@ fn y_only_ignores_absent_z_halo_and_keeps_real_borders() {
         View::new(&b, [2, 3, 1]).unwrap().at([3, 0, 0]).unwrap(),
     ];
     let src = Window::slabs(Shape::new([7, 3, 1]).unwrap(), 0, &parts).unwrap();
-    for mode in [XyzZero, ZyxReflect] {
-        let plan = Gaussian::new([0., 1., 0.], Some([8, 1, 7]), mode).unwrap();
+    for mode in [XYZ_ZERO, ZYX_REFLECT] {
+        let plan = Gaussian::with_options([0., 1., 0.], Some([8, 1, 7]), mode).unwrap();
         assert_eq!(plan.radii(), [0, 1, 0]);
         let mut out = [9.; 9];
         plan.apply_windowed::<f32>(
@@ -112,19 +113,19 @@ fn all_axis_subsets_across_grid_seams_match_typed_one_tap_controls() {
     }
     let grid = Window::grid(shape, [1, 3, 4], &parts).unwrap();
     let dense = Window::whole(&data, s).unwrap();
-    for mode in [XyzZero, ZyxReflect] {
+    for mode in [XYZ_ZERO, ZYX_REFLECT] {
         for mask in 0..8 {
             let radii = [4, 2, 1].map(|bit| usize::from(mask & bit != 0));
-            let plan = Gaussian::new(radii.map(|v| v as f64), Some([1; 3]), mode).unwrap();
-            let control = Gaussian::new([1.; 3], Some(radii), mode).unwrap();
+            let plan = Gaussian::with_options(radii.map(|v| v as f64), Some([1; 3]), mode).unwrap();
+            let control = Gaussian::with_options([1.; 3], Some(radii), mode).unwrap();
             let mut expected = [0; 105];
             control
                 .apply_windowed::<u16>(dense, &mut [0; 84], ViewMut::new(&mut expected, s).unwrap())
                 .unwrap();
             let count = plan.workspace_len(shape).unwrap();
-            let planes = match mode {
-                XyzZero => [0, 0, 0, 1, 0, 3, 3, 4],
-                ZyxReflect => [0, 0, 0, 1, 0, 1, 1, 2],
+            let planes = match mode.order {
+                PassOrder::Xyz => [0, 0, 0, 1, 0, 3, 3, 4],
+                PassOrder::Zyx => [0, 0, 0, 1, 0, 1, 1, 2],
             };
             assert_eq!(count, 21 * planes[mask]);
             let mut out = [0; 63];
@@ -177,7 +178,7 @@ fn planning_checks_width_even_for_identity_and_preserves_positive_rounding() {
     let input = [46155u16, 32012, 29087];
     let mut out = [0; 3];
     let shape = [1, 1, 3];
-    let plan = Gaussian::new([1.; 3], Some([0, 0, 1]), XyzZero).unwrap();
+    let plan = Gaussian::with_options([1.; 3], Some([0, 0, 1]), XYZ_ZERO).unwrap();
     plan.apply_windowed::<u16>(
         Window::whole(&input, shape).unwrap(),
         &mut [0; 6],
@@ -199,7 +200,7 @@ fn planning_checks_width_even_for_identity_and_preserves_positive_rounding() {
 
 #[test]
 fn disabled_tensor_smoothing_keeps_derivatives_and_only_their_halo() {
-    let plan = tensor::StructureTensor::new(Some((0., 4)), Some((-0., 2))).unwrap();
+    let plan = structure_tensor::StructureTensor::new(Some((0., 4)), Some((-0., 2))).unwrap();
     let domain = Shape::new([9, 3, 3]).unwrap();
     let output = Region::new([4, 0, 0], [1, 3, 3]).unwrap();
     assert_eq!(plan.workspace_len(domain, output).unwrap(), 27);
@@ -239,7 +240,7 @@ fn reflected_x_only_walks_split_rows_in_both_directions() {
             })
             .collect();
         let grid = Window::grid(Shape::new(s).unwrap(), [1, 1, tile], &views).unwrap();
-        let plan = Gaussian::new([0., 0., 4.], Some([1, 1, 19]), ZyxReflect).unwrap();
+        let plan = Gaussian::with_options([0., 0., 4.], Some([1, 1, 19]), ZYX_REFLECT).unwrap();
         let mut expected = vec![0; input.len()];
         let mut actual = expected.clone();
         plan.apply_windowed::<u16>(
@@ -264,7 +265,7 @@ fn reflected_fma_matches_across_axes_and_split_rows() {
             dims[axis] = 131;
             let mut sigma = [0.; 3];
             sigma[axis] = 3.;
-            let plan = Gaussian::new(sigma, Some([r; 3]), ZyxReflect).unwrap();
+            let plan = Gaussian::with_options(sigma, Some([r; 3]), ZYX_REFLECT).unwrap();
             let parts: Vec<_> = line
                 .chunks(13)
                 .enumerate()
@@ -299,7 +300,7 @@ fn reflected_radius_zero_starts_with_positive_zero_on_all_axes() {
     for axis in 0..3 {
         let mut sigma = [0.; 3];
         sigma[axis] = 1.;
-        let plan = Gaussian::new(sigma, Some([0; 3]), ZyxReflect).unwrap();
+        let plan = Gaussian::with_options(sigma, Some([0; 3]), ZYX_REFLECT).unwrap();
         let mut out = [-1.; 1];
         plan.apply_windowed(
             Window::whole(&[-0.0f64], [1; 3]).unwrap(),
@@ -357,10 +358,10 @@ fn pitched_z_owners_and_split_rows_agree_on_all_first_passes() {
         .unwrap()
     });
     let split = Window::slabs(dense.shape(), 2, &parts).unwrap();
-    for mode in [XyzZero, ZyxReflect] {
+    for mode in [XYZ_ZERO, ZYX_REFLECT] {
         for mask in 0..8 {
             let sigma = std::array::from_fn(|i| if mask & (1 << i) == 0 { 0. } else { 1.2 });
-            let plan = Gaussian::new(sigma, Some([6, 2, 4]), mode).unwrap();
+            let plan = Gaussian::with_options(sigma, Some([6, 2, 4]), mode).unwrap();
             let run = |s| {
                 let mut out = vec![-999.; 210 * 3];
                 let dst = ViewMut::strided(&mut out, [3, 3, 67], [210, 70, 1])
@@ -399,8 +400,8 @@ fn wide_z_support_handles_missing_coverage_and_partial_output() {
         .collect();
     let full = Window::slabs(shape, 0, &views).unwrap();
     let missing = Window::slabs(shape, 0, &views[..11]).unwrap();
-    for mode in [XyzZero, ZyxReflect] {
-        let g = Gaussian::new([2., 0., 0.], Some([5, 0, 0]), mode).unwrap();
+    for mode in [XYZ_ZERO, ZYX_REFLECT] {
+        let g = Gaussian::with_options([2., 0., 0.], Some([5, 0, 0]), mode).unwrap();
         let mut out = [-1.; 13];
         g.apply_windowed(full, &mut [], ViewMut::new(&mut out, [13, 1, 1]).unwrap())
             .unwrap();

@@ -59,7 +59,11 @@ number of active votes, R the product of extents before X and W the
 width. Cache S = min(V, max(1, R−1)) rows. The caller bound is
 **8 × S × W bytes**, reused between rows. Allocate that many bytes
 if omitted. Reject unaddressable sizes before allocation. The kernel
-also has O(S) row keys and fixed 64-sample accumulator blocks.
+also has two machine words per cached row and fixed 64-sample accumulator
+blocks. Typed and wide compound passes use a local table for S ≤ 128,
+with capacity 256 machine words. Above that bound they request one heap
+table of S entries before writing. The limit applies to slots, even if
+the number of votes is higher. Single passes need no row tags.
 The plan stores O(V) offsets and heights plus footprint metadata.
 No widened source or destination image, padded volume or internal
 scheduling. Keep the existing typed workspace for default calls.

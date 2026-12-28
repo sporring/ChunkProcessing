@@ -10,10 +10,21 @@ Please verify qim3d against the **current working tree** of
 Use qim3d's `scripts.run_chunkprocessing` and the procedure in
 `docs/CHUNKPROCESSING_WHEEL.md`. Record the source revision, dirty state,
 imported module and actual native library path. The development wheel
-still says 0.1.0, so version alone cannot identify it.
+still says 0.1.0 and API revision 1. Record a digest of the loaded binary.
+Exercise rejection of the old wheel and an incomplete native export set
+before writes. Keep the existing selection guard until the package and API
+versions distinguish the builds. Do not publish or change those versions here.
 
-The latest naming change is Rust-only. Complete images use the short
-names and explicit windows use `apply_windowed` or `*_windowed_into`.
+From the qim3d root, start with the numerical suites below and repeat
+with `QIM3D_BACKEND=auto`. The runner builds into qim3d's own target directory.
+
+```sh
+QIM3D_BACKEND=require uv run --locked --no-default-groups --group test python -m scripts.run_chunkprocessing -- -m pytest tests/filters tests/morphology tests/operations tests/processing/test_translation.py tests/processing/test_chunkprocessing_analysis.py tests/processing/test_structure_tensor.py tests/segmentation/test_segmentation.py
+```
+
+The Rust module moves to `vector`, `structure_tensor`,
+`intensity::equalization` and `fft::spectra` require no Python renames.
+Complete images use the short names and explicit windows use `apply_windowed` or `*_windowed_into`.
 Python still uses module functions or the same calls on an open backend.
 Keep qim3d on the whole-array path. Preserve public signatures, default
 backend, eligibility and fallback rules. No streaming feature is needed.
@@ -27,7 +38,13 @@ backend, eligibility and fallback rules. No streaming feature is needed.
    Boolean result [False, False, True]. Test empty arrays, thick volumes,
    equality, destination identity, input preservation and overlap rejection.
    Keep explicit packed-mask operations separate from Boolean outputs.
-3. Run the existing required-native and automatic suites, including
+3. Exercise a seven-vote cross median and a 33-vote ball, including a
+   singleton axis, borders, the five modes and poisoned destinations.
+   Check sparse median and flat and non-flat compound morphology on both
+   sides of the 128-entry metadata cutoff. Keep this separate from cubic
+   median benchmarks. Look for an extra allocation or a slowdown on the
+   seven-vote case. Check the packed paths separately, including tail bits.
+4. Run the existing required-native and automatic suites, including
    filter, morphology, translation, structure tensor and labeling coverage.
    Compare complete outputs and check for added copies. If timing threshold,
    distinguish small arrays from resident volumes and record warm-up.
@@ -44,9 +61,21 @@ Please verify StackProcessing against the **current working tree** of
 operations in `docs/API.md`. Use source mode with a matching Release
 assembly and native library. Record the source revision, dirty state
 and actual loaded paths. The public 0.1.0 NuGet package lacks the
-development additions.
+development additions. Record a digest of the native binary. The source
+package still reports 0.1.0. Rebuild both halves even if the package
+version looks unchanged. Use StackProcessing's source preparation procedure
+in `docs/CHUNKPROCESSING_NUGET.md` and keep all outputs in StackProcessing.
 
-Rust now uses short names for complete views and `apply_windowed` or
+```sh
+export ChunkProcessingMode=Source DOTNET_TieredCompilation=0
+dotnet msbuild scripts/ChunkProcessing.proj -p:WithTiff=true -p:WithHdf5=true
+dotnet build StackProcessing.sln -c Release
+dotnet test StackProcessing.sln -c Release --no-build
+```
+
+The Rust module moves to `vector`, `structure_tensor`,
+`intensity::equalization` and `fft::spectra` leave the .NET entry points
+unchanged. Rust uses short names for complete views and `apply_windowed` or
 `*_windowed_into` for explicit windows. The .NET methods retain
 `Native.*Into`, `Native.*WindowInto` and the dedicated plane calls.
 No managed rename is required. Preserve scheduling, pooling, memory
@@ -69,7 +98,18 @@ budgeting, halo lifetime and existing numerical choices.
    before writes, and check cleanup after errors and early disposal.
    Whole-domain labeling still needs all owners. Retain the existing
    streaming scan, merge and replay schedule.
-4. Run existing source and strict-native tests. Report full output
+4. Recheck byte and packed erosion, opening and closing against independent
+   directional votes. Erosion reflects the offsets and reverses the passes.
+   Use `Native.BinaryPlan` or `BinaryPlanXY` in the order returned and
+   query each pass's `InputRange`. At radius one the positive Z erosion
+   pass needs z−1 and z. Test seam impulses, physical ends and widths
+   63/64/65. Keep the 2D and depth-one 3D cases distinct.
+5. Check `Native.OtsuThreshold` and `Native.MomentsThreshold` with explicit
+   keys [0,2,10] and counts [3,0,3]. Both should give 5. Exercise prepared
+   histogram replay across uneven chunks and FFT across disjoint planes.
+   Keep the unresolved two-field cross product, mixed stretch and UInt32
+   convolution requests separate from this source verification.
+6. Run existing source and strict-native tests. Report full output
    equivalence, native call counts, peak rented bytes, outstanding rentals
    and managed allocations. For timings use Release with tiered compilation
    disabled, separate warm-up and compare the same worker count.

@@ -164,3 +164,13 @@ with cp.fft_plan(x.shape) as plan:
 - RustFFT and RealFFT may select different decompositions across machines.
   Require the numerical bounds above. Avoid using bitwise equality between
   FFT implementations as an acceptance criterion.
+
+## Rust source organization
+
+Keep the two Fourier implementations together under `src/fft/`.
+The module `fft::spectra`, including `FftPlan` and its paired-scalar
+representation, compiles without optional dependencies. The `fft` feature
+adds `fft::Plan`, `fft::Complex32` and the real and complex transform
+functions from [transforms.rs](../../crates/chunkprocessing/src/fft/transforms.rs).
+The feature leaves the spectral pair operations available. Keep each
+implementation's normalization, complex layout and workspace contract.

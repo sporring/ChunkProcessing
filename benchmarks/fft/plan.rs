@@ -1,7 +1,7 @@
 //! Resident Float32 real FFT, one worker. Validation is outside timed sections.
 use chunkprocessing::{
+    fft::spectra::FftPlan,
     fft::{Complex32 as C, Plan},
-    spectra::FftPlan,
 };
 use std::time::Instant;
 

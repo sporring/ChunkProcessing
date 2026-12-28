@@ -2,7 +2,7 @@
 //! .NET stream. Every real input plane is a separate allocation.
 use chunkprocessing::{
     keypoints::{strict_maxima_plane_into, tensor_response3_into, TensorResponse},
-    tensor::StructureTensor,
+    structure_tensor::StructureTensor,
     Region, Shape, SymmetricMatrix3, View, ViewMut, Window,
 };
 use std::time::Instant;

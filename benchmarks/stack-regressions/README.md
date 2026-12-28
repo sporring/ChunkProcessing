@@ -103,7 +103,7 @@ This omits StackProcessing dispatch, pooling, scheduling and I/O.
   and XY clipping class independently. All outputs passed. Warm measured
   calls had zero managed allocation. Native descriptor validation borrows
   the table directly. The .NET probe does not instrument the native heap.
-- In [blocked_plane](../../crates/chunkprocessing/src/convolution.rs),
+- In [blocked_plane](../../crates/chunkprocessing/src/filters/convolution/mod.rs),
   both integer builds keep 128 Float32 sums (512 bytes) on the stack.
   The new 3/5-tap X loops reuse each sum across adjacent taps. In the
   optimized UInt8 5-tap interior, four outputs share a vector loop with
@@ -134,7 +134,7 @@ throughout. Several indices have a signed Int32 limit. The separate
 `connectedComponentsSauf3DUInt8()` widens the completed labels. That
 wrapper cannot increase the algorithm's capacity. The benchmark skips it.
 
-The Rust [objects module](../../crates/chunkprocessing/src/objects.rs)
+The Rust [component labeling implementation](../../crates/chunkprocessing/src/morphology/labeling.rs)
 already had UInt32 and usize labels in v0.1.0. On this host usize is
 64 bits. Issue #8 extended source types. The Python dense interface
 selects 32 or 64 bits by sample count. Neither Rust label path runs in

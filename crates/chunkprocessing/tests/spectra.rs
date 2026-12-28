@@ -1,4 +1,4 @@
-use chunkprocessing::{spectra::*, ImageError, View, ViewMut};
+use chunkprocessing::{fft::spectra::*, ImageError, View, ViewMut};
 use std::f64::consts::TAU;
 fn close(x: f32, y: f64) {
     assert!(

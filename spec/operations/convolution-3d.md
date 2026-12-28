@@ -1,5 +1,23 @@
 # 3D convolution
 
+## Prepared fixed and separable kernels
+
+`Convolution::new(kernel)?` borrows a finite odd ZYX kernel view.
+`Convolution::separable([kx, ky, kz])?` borrows three nonempty finite odd
+slices in **execution order X, Y, Z**. The caller supplies the factors.
+Both offer `workspace_len(shape)`, `apply(src, work, dst)` and
+`apply_windowed(src, work, dst)`. Typed scratch and destinations belong to
+the caller. Preparation and application do not allocate. The fixed form
+uses zero scratch and the existing full-kernel operation. The separable
+form takes full XY output slabs and needs the clipped Z radius on each
+side. It uses one XY temporary and min(depth, kz.len()) rolling XY planes.
+Use checked size arithmetic and reject insufficient coverage or scratch
+before mutation. Passes follow the single-axis zero-exterior fused ordering
+and store in the image type after **each** pass, even for one-tap factors.
+This can differ from one outer-product convolution with a single store.
+Test asymmetric factors, wide supports, seams, integer ties, invalid kernels
+and guard storage against independent sums and sequential axis calls.
+
 ## Rust calls
 
 The crate exports `ConvolutionSample` with an associated `Weight` type.

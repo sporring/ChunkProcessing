@@ -35,3 +35,13 @@ Repeat reproduces the seed per plane. The F# stage can materialize copies. Prese
 ## Noise
 
 Normal noise adds a draw parameterized by mean and standard deviation. Salt and pepper replaces selected samples with the supplied levels. Poisson adds a draw with the supplied lambda. Preserve typed output and reference conversion. Test probability 0 and 1, equal replacement levels, zero variance with nonzero mean, zero lambda, negative parameters and saturation. Check copy ownership on no-op routes. K 2586–2657 uses shared random state. The [Rust and .NET noise calls](equalization-noise.md#caller-owned-random-generator) advance a caller-owned generator across spans. The host chooses replacement levels and can request seeded replay.
+
+## Rust source organization
+
+Group pointwise arithmetic, conversion, transforms, thresholding, mask
+logic and histogram replay under `src/intensity/`. The Rust entry points
+are `intensity::*`, `intensity::equalization::*` and the crate-level threshold
+functions and `Comparison`. Histogram construction and threshold estimation
+stay in reductions. Shared sample ordering, rank storage and rounding
+policies stay in `src/types/scalar.rs` for all algorithms. Keep scratch, alias
+checks and per-sample arithmetic unchanged.

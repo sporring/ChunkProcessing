@@ -1,6 +1,6 @@
 //! Checked scatter destinations for a clipped Z interval.
 use super::*;
-use chunkprocessing::{filters, objects};
+use chunkprocessing::{filters, morphology};
 
 /// Caller-owned packed Float32 output plane with active element count and global Z.
 #[repr(C)]
@@ -16,7 +16,7 @@ struct Borrowed<'a> {
     outputs: &'a [Output],
     area: usize,
 }
-impl objects::DistancePlanes for Borrowed<'_> {
+impl morphology::DistancePlanes for Borrowed<'_> {
     fn counts(&self) -> (usize, usize) {
         (self.masks.len(), self.outputs.len())
     }
@@ -186,8 +186,9 @@ pub unsafe extern "C" fn cp_v1_distance_scratch(
     status(|| {
         range(triple, 3)?;
         let shape = Shape::new([d, h, w]).map_err(|_| INVALID)?;
-        let (field, line) = objects::distance_scratch_for(shape, batch as usize, radius as usize)
-            .map_err(|_| INVALID)?;
+        let (field, line) =
+            morphology::distance_scratch_for(shape, batch as usize, radius as usize)
+                .map_err(|_| INVALID)?;
         // SAFETY: caller provides three live aligned elements.
         unsafe {
             triple
@@ -226,7 +227,7 @@ pub unsafe extern "C" fn cp_v1_signed_distance_slab(
         // SAFETY: nonempty live descriptor array.
         let output = unsafe { slice::from_raw_parts(dst, size(m)?) };
         let first = output[0].z;
-        let support = objects::distance_input_range(domain, first, size(m)?, radius as usize)
+        let support = morphology::distance_input_range(domain, first, size(m)?, radius as usize)
             .map_err(|_| INVALID)?;
         if n != support.end - support.start
             || output
@@ -253,7 +254,7 @@ pub unsafe extern "C" fn cp_v1_signed_distance_slab(
         // SAFETY: validate checked scratch against both tables and every plane.
         let f = unsafe { slice::from_raw_parts_mut(field, size(len)?) };
         let l = unsafe { slice::from_raw_parts_mut(line, size(bytes / 8)?) };
-        objects::signed_distance_planes_into(&mut planes, domain, radius as usize, first, f, l)
+        morphology::signed_distance_planes_into(&mut planes, domain, radius as usize, first, f, l)
             .map_err(|_| INVALID)
     })
 }

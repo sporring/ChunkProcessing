@@ -82,7 +82,7 @@ pub struct Line {
     len: isize,
 }
 
-// Mirror the four selected rows of binary_morphology.rs (Gorpho parameters,
+// Mirror the four selected rows of morphology/ball.rs (Gorpho parameters,
 // see THIRD_PARTY_NOTICES.md). The public BallPass keeps these private.
 // Tests compare each line with the real production plan.
 pub fn lines(r: u32) -> Vec<Line> {

@@ -1,7 +1,7 @@
 //! Additional pilot and independent six-face flood-fill oracle.
 use chunkprocessing::{
     filters::median_windowed_into,
-    objects::{connected_components_windowed_into, label_workspace_len},
+    morphology::{connected_components_windowed_into, label_workspace_len},
     ViewMut, Window,
 };
 use std::fs::File;

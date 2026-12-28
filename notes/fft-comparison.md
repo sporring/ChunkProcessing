@@ -71,6 +71,6 @@ Keep the [spectral conventions](../spec/operations/spectra.md), including the ac
 
 ## Next experiment on Apple M1
 
-Compare the existing StackProcessing FFTW stages, the [current ChunkProcessing FFT](../crates/chunkprocessing/src/spectra.rs), and RustFFT plus RealFFT with both contiguous and independently allocated planes. Keep the candidate dependencies isolated in a benchmark until the comparison justifies adoption. Retain FFTW as a reference and review [distribution terms](../docs/REVIEW.md#licensing-and-attribution) before any bundling.
+Compare the existing StackProcessing FFTW stages, the [current ChunkProcessing FFT](../crates/chunkprocessing/src/fft/spectra.rs), and RustFFT plus RealFFT with both contiguous and independently allocated planes. Keep the candidate dependencies isolated in a benchmark until the comparison justifies adoption. Retain FFTW as a reference and review [distribution terms](../docs/REVIEW.md#licensing-and-attribution) before any bundling.
 
 Use the same worker budget, batch partitions, input-preservation rules and output ownership. Test odd and even widths, prime sizes, non-cubic batches and short tails. Verify forward spectra, normalized inverses and round trips. Record planning, first call, warm execution, pinning, bytes copied, live and reserved memory, peak RSS and temporary I/O separately. The decision turns on whether independent planes remove the intermediate batch while sustaining throughput in the real pipeline.

@@ -114,11 +114,11 @@ fn main() {
         macro_rules! vector {
             ($op:ident,$arg:expr) => {{
                 macro_rules! call {
-                    ($lib:ident) => {
+                    ($lib:ident,$module:ident) => {
                         |d: &mut [f32]| {
                             let (x, d) = d.split_at_mut(n);
                             let (y, z) = d.split_at_mut(n);
-                            $lib::components::$op(v, black_box($arg), [x, y, z]).unwrap()
+                            $lib::$module::$op(v, black_box($arg), [x, y, z]).unwrap()
                         }
                     };
                 }
@@ -128,8 +128,8 @@ fn main() {
                     &mut vectors,
                     f32::NAN,
                     f32::to_bits,
-                    call!(baseline),
-                    call!(current),
+                    call!(baseline, components),
+                    call!(current, vector),
                 );
             }};
         }

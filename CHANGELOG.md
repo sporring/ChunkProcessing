@@ -4,6 +4,13 @@
 
 * [Migration from 0.1.0](docs/MIGRATION.md) covers Rust source changes,
   Python and .NET calls, workspace and numerical changes.
+* The [Rust modules](docs/API.md#rust-modules) follow the source tree.
+  Use `vector`, `structure_tensor`, `intensity::equalization` and
+  `fft::spectra`. The latter works without enabling the FFT feature.
+  Shared views and matrices are available under `types` and at the crate root.
+* Rust [morphology](docs/API.md#morphology) groups structuring elements,
+  extrema, connected components, object edits and distance transforms in
+  `chunkprocessing::morphology`. The separate `objects` module is removed.
 * [Rust numerical calls](spec/operations/argument-order.md) now put sources
   first and destinations last, including windowed median and labeling,
   FFT plans and sampling. Dense calls infer dimensions from views.
@@ -23,8 +30,8 @@
   `stretch_into<S,D>` combines range mapping with conversion.
 
 * Rust [unsigned distance and label bounds](spec/operations/dense-spatial.md)
-  take the shape from the source view. Use `objects::edt_into(src, line, dst)`
-  and `objects::boxes_into(labels, starts, stops, present)` or its ranked
+  take the shape from the source view. Use `morphology::edt_into(src, line, dst)`
+  and `morphology::boxes_into(labels, starts, stops, present)` or its ranked
   variant. Python and the native entry points keep their argument order.
 
 * Rust [histogram queries](docs/API.md#histogram-queries) now distinguish

@@ -3,8 +3,9 @@ use super::*;
 use chunkprocessing::{
     convolve_into, correlate_wide_into,
     filters::median_output_into,
-    geometry::{resize_into, Interpolation},
-    maximum_into, minimum_into, Boundary, Gaussian, GaussianMode, View,
+    maximum_into, minimum_into,
+    resampling::{resize_into, Interpolation},
+    Boundary, Gaussian, GaussianOptions, View,
 };
 
 type Span<T> = (*mut T, u64);
@@ -359,7 +360,7 @@ macro_rules! gaussian {
                         (dst, m),
                         (work, s),
                         |input, out, scratch| {
-                            Gaussian::new(sigma, radius, GaussianMode::ZyxReflect)?
+                            Gaussian::with_options(sigma, radius, GaussianOptions::ZYX_REFLECT)?
                                 .apply(input, scratch, out)
                         },
                     )
@@ -416,5 +417,5 @@ impl chunkprocessing::filters::MedianSample for Mask {
 }
 
 include!("array_filters.rs");
-include!("geometry.rs");
+include!("resampling.rs");
 include!("scalar_exports.rs");

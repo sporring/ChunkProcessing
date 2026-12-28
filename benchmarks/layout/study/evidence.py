@@ -123,42 +123,42 @@ def index_claims(tex, out):
     # Numerical methods, results, discussion and repeated claims in the abstract/conclusion.
     ranges = [
         (51, "external sweeps storage public"),
-        (553, "platform"),
-        (574, "sweeps"),
-        (579, "resident"),
-        (582, "emd"),
-        (588, "sweeps"),
-        (590, "emd"),
-        (593, "resident"),
-        (598, "selection"),
-        (604, "traversal"),
-        (626, "sweeps"),
-        (628, "depth"),
-        (632, "storage"),
-        (644, "external"),
-        (647, "additional"),
-        (653, "public"),
-        (664, "checks"),
-        (735, "sweeps"),
-        (756, "resident"),
-        (780, "selection"),
-        (783, "emd"),
-        (807, "traversal"),
-        (817, "sweeps"),
-        (819, "depth"),
-        (839, "storage"),
-        (862, "external"),
-        (876, "additional"),
-        (899, "public external"),
-        (906, "checks"),
-        (917, "traversal sweeps selection"),
-        (923, "sweeps"),
-        (926, "storage"),
-        (932, "external storage additional"),
-        (938, "platform"),
-        (941, "checks resident selection"),
-        (943, "sweeps storage"),
-        (945, "external"),
+        (530, "platform"),
+        (545, "sweeps"),
+        (550, "resident"),
+        (553, "emd"),
+        (559, "sweeps"),
+        (561, "emd"),
+        (564, "resident"),
+        (569, "selection"),
+        (574, "traversal"),
+        (597, "sweeps"),
+        (599, "depth"),
+        (603, "storage"),
+        (615, "external"),
+        (618, "additional"),
+        (623, "public"),
+        (634, "checks"),
+        (704, "sweeps"),
+        (727, "resident"),
+        (749, "selection"),
+        (753, "emd"),
+        (777, "traversal"),
+        (788, "sweeps"),
+        (790, "depth"),
+        (809, "storage"),
+        (831, "external"),
+        (846, "additional"),
+        (868, "public external"),
+        (876, "checks"),
+        (884, "traversal sweeps selection"),
+        (894, "sweeps"),
+        (896, "storage"),
+        (902, "external storage additional"),
+        (906, "platform"),
+        (912, "checks resident selection"),
+        (914, "sweeps storage"),
+        (918, "external public"),
     ]
     lines = tex.read_text().splitlines()
     rows = []
@@ -167,10 +167,12 @@ def index_claims(tex, out):
         if m:
             label = m[1]
             rows.append({"line": i, "claim": label, "evidence": tables.pop(label)})
-        if (i == 51 or 550 <= i <= 945) and line[:1].isalpha() and "&" not in line:
+        if (i == 51 or 520 <= i <= 918) and line[:1].isalpha() and "&" not in line and not line.startswith(
+            ("packed mark", "volume mark", "list mark")
+        ):
             group = next(v for end, v in ranges if i <= end)
             rows.append({"line": i, "claim": line[:60], "evidence": group})
-    if tables or "methods" not in lines[547] or "sec:public" not in lines[876]:
+    if tables or "methods" not in lines[518] or "sec:public" not in lines[848]:
         raise ValueError(f"Report structure changed. Review the claim index {tables}")
     write(out / "index.csv", rows)
 
@@ -417,9 +419,12 @@ def assemble(out, tools, root=None):
     if actual != expected or len(actual) != 10:
         raise ValueError("Missing or unexpected tables")
     if not tools:
+        # The report now shows development measurements. The original AC
+        # replay must still match the ten v0.1.0 fragments byte for byte.
+        original = json.loads((HERE / "v010-fragments.json").read_text())
         for name in actual:
-            if sha(root / "results" / name) != sha(out / "paper/results" / name):
-                raise ValueError(f"Replay differs from report: {name}")
+            if sha(root / "results" / name) != original[name]:
+                raise ValueError(f"Replay differs from v0.1.0: {name}")
     from claims import summarize
 
     summarize(dest, tools)

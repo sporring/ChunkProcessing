@@ -352,7 +352,7 @@ SUMMARIES = {
     "MinimumInto": "Write the reflected 3×3×3 minimum of a dense ZYX volume.",
     "MedianInto": "Select the median with zero or reflected exterior. Supply at least (2r+1)^k scratch elements for k nonsingleton axes. See MedianPreferredScratchLength for optional integer workspace.",
     "CorrelateInto": "Apply an odd ZYX kernel in stored order with zero exterior. Use disjoint source and destination spans.",
-    "GaussianZyxInto": "Smooth in ZYX order with reflection. Provide three scales and one XY scratch plane per active axis after the first.",
+    "GaussianZyxInto": "Smooth in ZYX order with reflected edges and Float64 sums. Supply three scales in samples. Zero skips an axis. Radius defaults to floor(4*sigma + 0.5). Integer results truncate toward zero after each pass. Provide one XY scratch plane per active axis after the first.",
     "ResizeInto": "Resize a dense ZYX volume with aligned endpoints, using linear or nearest interpolation.",
     "Resample2DInto": "Resample one XY plane at the requested spacing with nearest or linear interpolation.",
     "ResizePairInto": "Resample two XY planes and interpolate at zFraction between them.",

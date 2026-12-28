@@ -1,7 +1,7 @@
 //! Plane-local scans and caller-coordinated label joins.
 use super::*;
 use chunkprocessing::{
-    objects::{self, LabelScan},
+    morphology::{self, LabelScan},
     ImageError,
 };
 
@@ -20,7 +20,7 @@ pub unsafe extern "C" fn cp_v1_slab_parent_len(d: u64, h: u64, w: u64, count: *m
     status(|| {
         range(count, 1)?;
         let shape = Shape::new([d, h, w]).map_err(failure)?;
-        let n = objects::slab_parent_len::<u64>(shape).map_err(failure)?;
+        let n = morphology::slab_parent_len::<u64>(shape).map_err(failure)?;
         // SAFETY: count is a checked, caller-owned writable scalar.
         unsafe { count.write(n as u64) };
         Ok(())
@@ -72,7 +72,7 @@ macro_rules! exports {
                 };
                 // SAFETY: validated ranges above cover every exclusive borrow.
                 let scan = unsafe {
-                    objects::label_plane_into(
+                    morphology::label_plane_into(
                         slice::from_raw_parts(mask, n),
                         prev,
                         shape,
@@ -108,7 +108,7 @@ macro_rules! exports {
                 let output = range(parents, len)?;
                 // SAFETY: read checks both faces against the parent range.
                 unsafe {
-                    objects::merge_label_faces(
+                    morphology::merge_label_faces(
                         read(left, size(n)?, &output)?,
                         size(a)?,
                         read(right, size(m)?, &output)?,
@@ -129,7 +129,7 @@ macro_rules! exports {
                 separate(&range(parents, len)?, &range(count, 1)?)?;
                 // SAFETY: checked, disjoint exclusive storage.
                 unsafe {
-                    let n = objects::compact_labels(slice::from_raw_parts_mut(parents, len))
+                    let n = morphology::compact_labels(slice::from_raw_parts_mut(parents, len))
                         .map_err(failure)?;
                     count.write(n as u64);
                 }
@@ -152,7 +152,7 @@ macro_rules! exports {
                 // SAFETY: read verifies alignment and disjointness before mutation.
                 unsafe {
                     let table = read(map, size(len)?, &range(labels, n)?)?;
-                    objects::remap_labels(
+                    morphology::remap_labels(
                         slice::from_raw_parts_mut(labels, n),
                         table,
                         size(offset)?,

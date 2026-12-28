@@ -15,7 +15,7 @@ void AddPoissonInto(ReadOnlySpan<T> src, double lambda, RandomGenerator rng, Spa
 void SaltAndPepperInto(ReadOnlySpan<T> src, double probability, double pepper, double salt, RandomGenerator rng, Span<T> dst)
 ```
 
-Static Native methods with the [eight numeric types](../scalar-types.md), except dense which takes signed or unsigned 8/16-bit pixels. Rust functions in `equalization` are `prepare_equalization`, `equalize_dense_into`, `equalize_prepared_dense_into`, `equalize_keys_into` and `equalize_bins_into`. In `noise` use `add_normal_into`, `add_poisson_into` and `salt_and_pepper_into`. Same arguments in order, using slices, f64 parameters, an exclusive `&mut RandomGenerator` and a mutable destination slice. Return Result<(), ImageError>. The [v1 C ABI](../bindings.md) uses cp_v1_prepare_equalization and cp_v1_{equalize_dense,equalize_prepared_dense,equalize_keys,equalize_bins,add_normal,add_poisson,salt_and_pepper}_T with Rust suffixes. Each span becomes a pointer and a UInt64 element count.
+Static Native methods with the [eight numeric types](../scalar-types.md), except dense which takes signed or unsigned 8/16-bit pixels. Rust functions in `intensity::equalization` are `prepare_equalization`, `equalize_dense_into`, `equalize_prepared_dense_into`, `equalize_keys_into` and `equalize_bins_into`. In `noise` use `add_normal_into`, `add_poisson_into` and `salt_and_pepper_into`. Same arguments in order, using slices, f64 parameters, an exclusive `&mut RandomGenerator` and a mutable destination slice. Return Result<(), ImageError>. The [v1 C ABI](../bindings.md) uses cp_v1_prepare_equalization and cp_v1_{equalize_dense,equalize_prepared_dense,equalize_keys,equalize_bins,add_normal,add_poisson,salt_and_pepper}_T with Rust suffixes. Each span becomes a pointer and a UInt64 element count.
 
 Use active, aligned, contiguous native-endian regions of 1–4D images, excluding halos. Equal source and destination sizes. Both dense replay calls and all noise calls accept empty pixel spans. Pass nonempty pixels for the other operations. Writable spans must be disjoint from all other active spans. Borrow synchronously, with O(1) private state, no retained pointers, additional images, heap allocation or worker threads. Validate lengths, alignment, products, overlaps and parameters before writes. Validate the full model up front except in prepared dense replay, which checks each visited bin. Count and final sample index overflow report status 4. Discard mutable state and output after unexpected execution failure.
 
@@ -94,7 +94,7 @@ for UInt8/Int8 and 65,536 for UInt16/Int16. Keep that prefix immutable.
 Counts are no longer needed. Each enumeration owns a fresh zeroed rank
 array. Pass spans in logical order. No implicit reset between chunks.
 
-Rust `equalization::equalize_prepared_dense_into(src,prefix,rank,dst)` and
+Rust `intensity::equalization::equalize_prepared_dense_into(src,prefix,rank,dst)` and
 .NET `Native.EqualizePreparedDenseInto(ReadOnlySpan<T> src, ReadOnlySpan<ulong>
 prefix, Span<ulong> rank, Span<T> dst)` use the four dense pixel types.
 Private C `cp_v1_equalize_prepared_dense_{u8,i8,u16,i16}` takes these four

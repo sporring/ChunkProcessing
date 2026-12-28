@@ -35,7 +35,7 @@ DOTNET_TieredCompilation=0 dotnet fsi --optimize+ --lib:"$host" --exec benchmark
 
 Apple M1, macOS arm64, AC power, rustc 1.100.1, default target, one worker.
 The [Rust driver](stretch.rs) compares the source at `a916f28` with the new
-[stretch implementation](../crates/chunkprocessing/src/intensity.rs).
+[stretch implementation](../crates/chunkprocessing/src/intensity/transform.rs).
 Each call processes 262,144 resident pixels. Values below are microseconds
 per call, taking the median of three process medians. Each process alternates
 the routes for 15 measured batches of 16 calls after one warm-up batch.

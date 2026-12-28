@@ -9,6 +9,132 @@ measurements cover [non-flat morphology](../benchmarks/WIDE_MORPHOLOGY.md#row-ca
 [point matching and sparse filters](../benchmarks/PERF45.md).
 Other counts describe the reviewed loop structure or storage payloads.
 
+## M1 manuscript regression check, 27 December 2026
+
+Compared two local development snapshots, `ffe7c84` with fingerprint
+`30b437bdade69127` and `01a8ad7` with fingerprint `5a69eb6c6673877a`.
+The latter targets v0.2.0. Both had uncommitted changes. The
+[study command](../benchmarks/layout/study/README.md) used the default
+Apple M1 compiler target, Rust 1.100.1, one worker and monitored AC power
+with Low Power Mode off. The new .NET run disabled tiered compilation.
+The comparison covers the changes between snapshots as a group.
+
+All 385 new primary launches and 33 repeat records passed. There were
+no primary swap-outs. Each percentage below compares the new time with
+the old time for a single setting. The median column reports the median
+of those changes across settings. The range describes variation across settings.
+
+| Family | Settings | Median change | Range |
+|---|---:|---:|---:|
+| Complete convolution sweeps, including small controls | 56 | −0.06% | −3.87% to +4.00% |
+| Resident operations over five layouts | 90 | −0.80% | −6.40% to +6.69% |
+| Fixed-address slab counts | 48 | −0.18% | −2.23% to +5.35% |
+| Exact Float32 median, library path | 6 | −0.43% | −1.06% to −0.15% |
+| Resize and shear, production path | 24 | +0.19% | −2.80% to +1.94% |
+| Public Python and .NET calls | 14 | −1.24% | −4.51% to +4.44% |
+
+All timing increases above 5% had overlapping launch ranges. Overlap
+alone cannot establish equivalence. In particular, the 512³ UInt16
+threshold went from 7.47 to 8.34 ms on random input and from 8.46 to
+7.54 ms on a ramp. A separate control compiled both Rust snapshots
+together, alternated their calls on identical buffers and checked every
+output byte. Seven processes per input each retained twelve of fifteen
+visits per build. The median paired time changes were −0.2% on random
+input and −2.2% on the ramp. The large slowdown did not reproduce.
+
+Across 391 comparisons of scratch, pixel storage, allocation counts,
+capacity and copies, two changed. Radius-one erosion now uses two
+intermediate planes in the rolling schedule, down from three. The new
+mask reflects the offsets and reverses the passes. All 16 changed
+primary digests belong to this correction and match the new oracle.
+The largest increase in median process RSS was 32 KiB.
+
+The [report](../benchmarks/layout/study/README.md#reading-a-result)
+omits 18 archived ITK, MATLAB and SciPy erosion launches with the old
+support. The external median now covers two thresholds, dilation and
+convolution per size. It cannot be compared directly to the previous
+five-case median. The earlier AC data remain intact. The new campaign
+archive has SHA-256
+`92ad6ddc3d5de16c3a978aa5545c70499771aba58be8986767004f07721cc2fc`.
+
+## Sparse morphology allocation follow-up
+
+The v0.2.0 development kernels keep small metadata tables local. The
+[allocation regression](../crates/chunkprocessing/tests/window_allocations.rs)
+checks repeated calls with 7, 33, 125, 128, 129 and 130 votes. The
+[shared helper](../crates/chunkprocessing/src/morphology/mod.rs) uses a
+local array through 128 entries and one checked allocation above that
+limit. The cutoff is a storage choice that covers 5³ votes. It has no
+effect on the footprint, cache replacement policy or numeric results.
+
+| Kernel | Entries | Bytes per entry on 64-bit targets |
+|---|---|---:|
+| Sparse median | Active votes, including repeats | 8 |
+| Flat opening, closing and top hats | Cached planes or rows | 8 |
+| Typed and wide non-flat compounds | Cached rows | 16 |
+
+Budget up to 2 KiB of stack for the table in addition to the existing
+kernel stack and caller-owned pixels. A wider footprint can still fit if
+it needs few cache slots. Above the cutoff count the full table as a heap
+request. The caller's typed pixel scratch cannot hold arbitrary
+machine-word offsets or keys without changing its layout.
+
+The other two allocation sites in morphology belong to
+[`DistanceWorkspace::new`](../crates/chunkprocessing/src/morphology/distance.rs).
+Reuse the field and line buffers across calls or lend both explicitly.
+No additional allocation is needed in the signed distance passes.
+
+### Timing check
+
+Local arm64 macOS comparison of two development builds based on
+`01a8ad7`, immediately before and after the metadata change. Both used
+rustc 1.100.1 with `-O`, one worker, borrowed UInt16 inputs and reused
+pixel scratch. Each process alternated the two kernels for 13 paired
+visits, checked all outputs for equality and discarded two warm-ups.
+These are medians of five process medians, in microseconds per call.
+All rows use a seven-vote cross with reflected borders. Non-flat
+heights cycle through −2 to 2 in ZYX footprint order.
+
+| Rust operation | 4 × 64 × 129 before | After | 8 × 64 × 512 before | After |
+|---|---:|---:|---:|---:|
+| Sparse median | 988.0 | 914.1 | 5714.5 | 5223.5 |
+| Flat opening | 40.4 | 40.3 | 208.5 | 205.8 |
+| Non-flat opening, typed | 455.9 | 422.6 | 3094.4 | 2815.0 |
+| Non-flat opening, wide | 452.1 | 439.7 | 3006.6 | 2952.2 |
+
+The change removes one heap request per call in these cases. Timing
+also depends on compiler inlining and code layout. These observations
+do not establish a general speedup or a reduction in peak RSS.
+For the sparse median, a single checked addition before the loop verifies
+that even the exterior sentinel plus the largest X index fits in a machine
+word. This avoids a saturating addition per vote. Each lookup still checks
+the source bounds and supplies the configured exterior value when absent.
+For seven votes the same interior loop also receives fixed-length slices
+so the compiler can unroll the gather. The count alone selects this case.
+It works for arbitrary displacements and preserves duplicate votes.
+
+### Python sparse filter check
+
+The same M1 builds were compared separately through the Python
+[filter driver](../benchmarks/perf45.py) in five paired launches with
+alternating build order, one warm-up and six measured calls per case.
+Outputs matched byte for byte. The table gives median paired changes in
+elapsed time. Positive values indicate more time.
+
+| Filter | 4 × 64 × 129 | 8 × 64 × 512 |
+|---|---:|---:|
+| Seven-vote cross median, UInt16 to UInt16 | +2.5% | +1.3% |
+| 33-vote ball median, UInt16 to Float32 | −4.5% | −4.9% |
+| Float32 line median | −1.2% | −1.4% |
+| Flat cross opening | −0.7% | −1.3% |
+| Typed non-flat opening | −3.3% | −3.2% |
+| Wide non-flat opening | −0.5% | −0.8% |
+
+For the seven-vote case the paired changes ranged from −0.9% to +2.9%
+and from +1.2% to +1.9%, respectively. On the larger array the medians
+were 10.835 and 10.978 ms. The direct Rust gain above did not carry over
+to this Python case. The manuscript's cubic median uses a different path.
+
 ## What to try first
 
 | Priority | Candidate | Expected effect | Constraint |
@@ -24,8 +150,8 @@ Other counts describe the reviewed loop structure or storage payloads.
 At `9ed4677` the second pass processed 64 output pixels at a time.
 A miss rebuilt an entire intermediate row. The original slot was `(y * planes + z) % slots` for the small coordinates below.
 With two active votes on the same Z plane at Y offsets −1 and +1, the
-[layout](../crates/chunkprocessing/src/array_filters.rs#L169) gives
-`planes = 1` and [two row slots](../crates/chunkprocessing/src/array_filters/extended.rs#L279).
+[layout](../crates/chunkprocessing/src/morphology/neighborhood.rs) gives
+`planes = 1` and [two row slots](../crates/chunkprocessing/src/morphology/structured.rs).
 The two desired rows always have the same parity in the interior. Each
 evicted the other before the next block. Both rows would fit.
 
@@ -70,7 +196,7 @@ for width in (64, 65, 257, 1024, 4096):
     np.testing.assert_array_equal(out, np.maximum(e[:, nxt] + 1, e[:, prev] + 3))
 ```
 
-**Implemented follow-up.** The [row cache](../crates/chunkprocessing/src/array_filters/extended.rs#L422)
+**Implemented follow-up.** The [row cache](../crates/chunkprocessing/src/morphology/structured.rs)
 now keeps each physical row in its slot until all X blocks of the output
 row have used it. Colliding keys probe forward to an available slot.
 Multiple votes can read the same row with different X shifts. When the
@@ -106,8 +232,8 @@ Float32 votes without collisions still cost about 6–7% more.
 
 ### 2. Check padding once within a resident packed call
 
-At `ceaf0e2` the [resident entry point](../crates/chunkprocessing/src/binary_morphology.rs#L431)
-checked every partial input row before writing. Each [plane pass](../crates/chunkprocessing/src/binary_morphology.rs#L300)
+At `ceaf0e2` the [resident entry point](../crates/chunkprocessing/src/morphology/ball.rs)
+checked every partial input row before writing. Each [plane pass](../crates/chunkprocessing/src/morphology/ball.rs)
 then checked every required plane again. For a 32 × 257 × 1025 opening
 at radius 3 followed by closing at radius 5, the 40 passes require
 2,272 input plane visits after clipping. Sum `line.input_range(32, z).len()`
@@ -117,7 +243,7 @@ tail inspections in addition to the 16,448 required at the two entries.
 The [updated implementation](../spec/operations/binary-images.md#padding-validation-lifetime)
 uses the same private word loop for both paths. Only the resident caller
 can skip the repeated inspections. It owns exclusive access to the
-intermediates, and every produced row has [zero high bits](../crates/chunkprocessing/src/binary.rs#L236).
+intermediates, and every produced row has [zero high bits](../crates/chunkprocessing/src/types/binary.rs#L236).
 No address or validation state is retained. The [counter tests](../crates/chunkprocessing/tests/unit/packed_padding.rs)
 also check the last input row after mutation. A width divisible by 64
 requires no padding checks in either version.
@@ -155,7 +281,7 @@ cannot benefit from cross-page reuse.
 ### 4. Reduce the size of frequently repeated records
 
 The book's [Type Sizes](https://nnethercote.github.io/perf-book/type-sizes.html)
-chapter is particularly relevant to [unequal point-set matching](../crates/chunkprocessing/src/registration.rs#L47).
+chapter is particularly relevant to [unequal point-set matching](../crates/chunkprocessing/src/registration/mod.rs#L47).
 The checked pair count bounds the row-major index `i*m+j`. Store this
 index alongside the Float64 distance and sort by distance then index.
 This preserves the original lexicographic ties. Division and remainder
@@ -170,16 +296,19 @@ index decoding. Median peak process RSS fell from 31.70 to 21.67 MiB.
 
 ### 5. Sparse filter metadata and inner loops
 
-[Flat sparse neighborhoods](../crates/chunkprocessing/src/array_filters.rs)
+[Flat sparse neighborhoods](../crates/chunkprocessing/src/morphology/neighborhood.rs)
 now use one machine word per compound cache tag. The sentinel usize::MAX
 exceeds every valid zero-based row index. Structured morphology still
 needs the second word to track which output row is using the slot.
 
-Sparse medians borrow one slice per vote (16 bytes on the M1, previously
-24). Adjacent votes sharing Z and Y resolve the row together. Shift slices
-once for the common X interior. Preserve offset order and multiplicity,
-including the first propagated NaN. A one-word row-offset variant also
-passed correctness but slowed the Float32 line case on wider rows.
+Sparse medians share a single packed input. Each vote now needs only
+the start offset of its row (8 bytes on the M1), with the exclusive end
+of the input denoting a constant exterior row. Adjacent votes sharing
+Z and Y resolve the row together. Shift offsets once for the common X
+interior. Preserve order and multiplicity including the first propagated
+NaN. The earlier [sparse filter benchmark](../benchmarks/PERF45.md)
+used one borrowed slice per vote. Check the Float32 line case on wider
+rows when changing this representation.
 
 Mixed-output sparse extrema resolve source rows per block of up to
 128 X positions. Reduce in source precision and convert each winner

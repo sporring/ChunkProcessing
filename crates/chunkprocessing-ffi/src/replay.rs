@@ -1,6 +1,6 @@
 //! Two writable spans for equalization. Validate every pair before borrowing.
 use super::*;
-use chunkprocessing::{equalization, noise};
+use chunkprocessing::{intensity::equalization, noise};
 
 fn failure(error: chunkprocessing::ImageError) -> i32 {
     match error {

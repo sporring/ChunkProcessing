@@ -1,0 +1,631 @@
+//! StackProcessing's fixed-kernel convention, with zero exterior.
+use crate::{view::matching, Boundary, ImageError, PlaneWindow, Scalar, View, ViewMut, Window};
+
+pub(crate) mod axis;
+pub use axis::Axis;
+pub use axis::{
+    axis_input_range, convolve_axis_plane_into, convolve_xy_plane_into, PlaneBoundary,
+    MAX_AXIS_TAPS,
+};
+mod prepared;
+pub(super) mod rolling;
+pub use prepared::Convolution;
+
+/// Apply a fixed 3D kernel with the accumulation precision of [ConvolutionSample].
+#[inline]
+pub fn convolve_into<T: ConvolutionSample>(
+    src: View<T, 3>,
+    kernel: View<T::Weight, 3>,
+    dst: ViewMut<T, 3>,
+) -> crate::region::Result<()> {
+    convolve_windowed_into(matching(src, &dst)?, kernel, dst)
+}
+/// Apply one odd-length kernel in sampling order with zero exterior.
+pub fn convolve_axis_into<T: ConvolutionSample>(
+    src: View<T, 3>,
+    axis: Axis,
+    taps: &[T::Weight],
+    dst: ViewMut<T, 3>,
+) -> crate::region::Result<()> {
+    convolve_axis_windowed_into(matching(src, &dst)?, axis, taps, dst)
+}
+/// Apply a 3D kernel with Float64 accumulation for all scalar types.
+#[inline]
+pub fn correlate_wide_into<T: Scalar, K: Copy + Into<f64>>(
+    src: View<T, 3>,
+    kernel: View<K, 3>,
+    dst: ViewMut<T, 3>,
+) -> crate::region::Result<()> {
+    correlate_wide_windowed_into(matching(src, &dst)?, kernel, dst)
+}
+
+/// Supported pixel types for fixed and axis convolution.
+///
+/// Float64 pixels take Float64 weights. All other types take Float32
+/// weights. Int32, UInt32 and Float64 use Float64 sums, the rest Float32.
+pub trait ConvolutionSample: Scalar + Kernel<Self::Weight> {
+    /// Coefficient storage for this sample type.
+    type Weight: Copy + Into<f64>;
+}
+
+// Private dispatch keeps the direct Float32 loops independent of blocked
+// accumulation. All calls are monomorphized, including plane owner types.
+use dispatch::{Accumulator, Kernel};
+mod dispatch {
+    use super::{ConvolutionError, ImageError, PlaneWindow, Scalar, View, ViewMut, Window};
+    pub trait Kernel<W>: Scalar {
+        type Sum: Accumulator;
+        // Callers validate weights at construction or at the unprepared entry point.
+        fn window(
+            src: Window<Self, 3>,
+            kernel: View<W, 3>,
+            dst: ViewMut<Self, 3>,
+        ) -> Result<(), ImageError>;
+        fn plane(
+            src: PlaneWindow<'_, Self, impl AsRef<[Self]>>,
+            z: usize,
+            kernel_shape: [usize; 3],
+            weights: &[W],
+            dst: &mut [Self],
+        ) -> Result<(), ConvolutionError>;
+    }
+
+    // CPU numerics: never round through Float32 on the wide path. Both
+    // accumulator widths reserve 512 bytes per block independent of the image.
+    pub trait Accumulator: Copy + Default {
+        type Block: AsMut<[Self]>;
+        const LEN: usize = size_of::<Self::Block>() / size_of::<Self>();
+        fn zeros() -> Self::Block;
+        fn add(self, sample: impl Into<f64>, tap: impl Into<f64>) -> Self;
+        fn store<T: Scalar>(self) -> T;
+    }
+}
+impl Accumulator for f32 {
+    type Block = [f32; 128];
+    #[inline]
+    fn zeros() -> Self::Block {
+        [0.; 128]
+    }
+    #[inline]
+    fn add(self, sample: impl Into<f64>, tap: impl Into<f64>) -> Self {
+        (sample.into() as f32).mul_add(tap.into() as f32, self)
+    }
+    #[inline]
+    fn store<T: Scalar>(self) -> T {
+        T::nearest_f32(self)
+    }
+}
+impl Accumulator for f64 {
+    type Block = [f64; 64];
+    #[inline]
+    fn zeros() -> Self::Block {
+        [0.; 64]
+    }
+    #[inline]
+    fn add(self, sample: impl Into<f64>, tap: impl Into<f64>) -> Self {
+        sample.into().mul_add(tap.into(), self)
+    }
+    #[inline]
+    fn store<T: Scalar>(self) -> T {
+        T::nearest(self)
+    }
+}
+
+macro_rules! sample {
+    ($t:ty, $weight:ty, $sum:ty, $window:ident, $plane:ident) => {
+        impl ConvolutionSample for $t {
+            type Weight = $weight;
+        }
+        impl Kernel<$weight> for $t {
+            type Sum = $sum;
+            #[inline]
+            fn window(
+                src: Window<Self, 3>,
+                kernel: View<$weight, 3>,
+                dst: ViewMut<Self, 3>,
+            ) -> Result<(), ImageError> {
+                $window(src, kernel, dst)
+            }
+            #[inline]
+            fn plane(
+                src: PlaneWindow<'_, Self, impl AsRef<[Self]>>,
+                z: usize,
+                kernel_shape: [usize; 3],
+                weights: &[$weight],
+                dst: &mut [Self],
+            ) -> Result<(), ConvolutionError> {
+                $plane(src, z, kernel_shape, weights, dst)
+            }
+        }
+    };
+}
+sample!(u8, f32, f32, typed_window, blocked_plane);
+sample!(i8, f32, f32, typed_window, blocked_plane);
+sample!(u16, f32, f32, typed_window, blocked_plane);
+sample!(i16, f32, f32, typed_window, blocked_plane);
+sample!(u32, f32, f64, typed_window, blocked_plane);
+sample!(i32, f32, f64, typed_window, blocked_plane);
+sample!(f32, f32, f32, float_window, float_plane);
+sample!(f64, f64, f64, typed_window, blocked_plane);
+
+/// Apply an odd 3D kernel in stored ZYX order (cross-correlation).
+/// Omit exterior taps. The destination selects the output region.
+/// See [ConvolutionSample] for precision and [correlate_wide_windowed_into] for
+/// explicit Float64 accumulation. Supply finite samples and weights with
+/// representable floating results.
+///
+/// ```
+/// use chunkprocessing::{convolve_windowed_into, View, ViewMut, Window};
+/// let src = Window::whole(&[10u16,20,30], [1,1,3]).unwrap();
+/// let kernel = View::new(&[1f32,2.,3.], [1,1,3]).unwrap();
+/// let mut dst = [0u16;3];
+/// convolve_windowed_into(src, kernel, ViewMut::new(&mut dst, [1,1,3]).unwrap()).unwrap();
+/// assert_eq!(dst, [80,140,80]);
+/// ```
+pub fn convolve_windowed_into<T: ConvolutionSample>(
+    src: Window<T, 3>,
+    kernel: View<T::Weight, 3>,
+    dst: ViewMut<T, 3>,
+) -> Result<(), ImageError> {
+    validate_kernel(kernel)?;
+    T::window(src, kernel, dst)
+}
+
+/// Apply one odd-length kernel in sampling order with zero exterior.
+pub fn convolve_axis_windowed_into<T: ConvolutionSample>(
+    src: Window<T, 3>,
+    axis: Axis,
+    taps: &[T::Weight],
+    dst: ViewMut<T, 3>,
+) -> Result<(), ImageError> {
+    if taps.len().is_multiple_of(2) {
+        return Err(ImageError::Kernel);
+    }
+    let mut dims = [1; 3];
+    dims[match axis {
+        Axis::X => 2,
+        Axis::Y => 1,
+        Axis::Z => 0,
+    }] = taps.len() as u64;
+    convolve_windowed_into(src, View::new(taps, dims)?, dst)
+}
+
+fn validate_kernel<W: Copy + Into<f64>>(kernel: View<W, 3>) -> Result<(), ImageError> {
+    let k = kernel.region().shape().extents();
+    if k.iter().any(|d| d % 2 == 0)
+        || kernel
+            .region()
+            .rows()
+            .any(|p| kernel.row(p).iter().any(|&v| !v.into().is_finite()))
+    {
+        return Err(ImageError::Kernel);
+    }
+    Ok(())
+}
+
+fn float_window(
+    src: Window<f32, 3>,
+    kernel: View<f32, 3>,
+    mut dst: ViewMut<f32, 3>,
+) -> Result<(), ImageError> {
+    let k = kernel.shape().extents();
+    let radius = k.map(|d| d / 2);
+    let shape = src.shape().extents();
+    let output = dst.region();
+    let need = src.require(output, radius)?;
+    // Reuse the plane kernel when every required XY plane is contiguous.
+    // Larger supports and partial rows use the unrestricted span loop below.
+    const INLINE_PLANES: usize = 11;
+    if k[0] <= INLINE_PLANES as u64 && output.shape().extents()[1..] == shape[1..] {
+        if let (Some(taps), Some(out)) = (kernel.dense_data(), dst.dense_data_mut()) {
+            if let Some(plane) = src.full_planes(need) {
+                let [_, h, w] = shape.map(|n| n as usize);
+                let r = radius[0];
+                let mut table = [&[][..]; INLINE_PLANES];
+                for (z, target) in (output.start[0]..output.end[0]).zip(out.chunks_exact_mut(h * w))
+                {
+                    let first = z.saturating_sub(r);
+                    let end = (z + 1).saturating_add(r).min(shape[0]);
+                    let planes = &mut table[..(end - first) as usize];
+                    for (p, i) in planes.iter_mut().zip(first..end) {
+                        *p = plane(i)
+                    }
+                    accumulate_plane(
+                        h,
+                        w,
+                        r.saturating_sub(z) as usize,
+                        planes,
+                        k.map(|n| n as usize),
+                        taps,
+                        target,
+                    );
+                }
+                return Ok(());
+            }
+        }
+    }
+    let ko = kernel.region().origin();
+    for [z, y, x] in dst.region().rows() {
+        let out = dst.row_mut([z, y, x]);
+        out.fill(0.);
+        for iz in 0..k[0] {
+            let Some(sz) = Boundary::Zero.map(z as i128 + iz as i128 - radius[0] as i128, shape[0])
+            else {
+                continue;
+            };
+            for iy in 0..k[1] {
+                let Some(sy) =
+                    Boundary::Zero.map(y as i128 + iy as i128 - radius[1] as i128, shape[1])
+                else {
+                    continue;
+                };
+                let taps = kernel.row([ko[0] + iz, ko[1] + iy, ko[2]]);
+                if x == 0 && out.len() as u64 == shape[2] {
+                    let row = src.span([sz, sy, 0]);
+                    if row.len() == out.len() {
+                        accumulate_full_row(out, row, taps);
+                        continue;
+                    }
+                }
+                for (ix, &weight) in taps.iter().enumerate() {
+                    src.visit_shifted([sz, sy, x], ix as i128 - radius[2] as i128, out, |s, d| {
+                        axis::add_fused(d, s, weight);
+                    });
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+#[inline]
+fn accumulate_full_row(out: &mut [f32], row: &[f32], taps: &[f32]) {
+    // CPU tuning (docs/CPU.md): these X widths were measured on M1.
+    // Check register pressure and short rows before expanding the set.
+    // Other widths use the general shifted-row loop below.
+    if row.len() >= taps.len() {
+        match taps.len() {
+            3 => return accumulate_fixed::<3>(out, row, taps),
+            5 => return accumulate_fixed::<5>(out, row, taps),
+            7 => return accumulate_fixed::<7>(out, row, taps),
+            9 => return accumulate_fixed::<9>(out, row, taps),
+            11 => return accumulate_fixed::<11>(out, row, taps),
+            _ => {}
+        }
+    }
+    let radius = taps.len() / 2;
+    for (kx, &weight) in taps.iter().enumerate() {
+        let count = row.len().saturating_sub(kx.abs_diff(radius));
+        if count == 0 {
+            continue;
+        }
+        let src_x = kx.saturating_sub(radius);
+        let dst_x = radius.saturating_sub(kx);
+        let src = &row[src_x..src_x + count];
+        axis::add_fused(&mut out[dst_x..dst_x + count], src, weight);
+    }
+}
+
+fn accumulate_fixed<const N: usize>(out: &mut [f32], row: &[f32], taps: &[f32]) {
+    let taps: &[f32; N] = taps.try_into().unwrap();
+    let r = N / 2;
+    // CPU numerics (docs/CPU.md): vectorize across independent outputs.
+    // Preserve ZYX order and one fused rounding per tap, including both edges.
+    for (dst, w) in out[r..].iter_mut().zip(row.windows(N)) {
+        let mut sum = *dst;
+        for i in 0..N {
+            sum = w[i].mul_add(taps[i], sum);
+        }
+        *dst = sum;
+    }
+    // Clip the two edges independently, visiting taps in increasing order
+    // on both sides. The caller guarantees row.len() >= N.
+    let head = &row[..N];
+    let tail = &row[row.len() - N..];
+    for x in 0..r {
+        let right = row.len() - 1 - x;
+        let mut a = out[x];
+        let mut b = out[right];
+        for i in 0..N {
+            if x + i >= r {
+                a = head[x + i - r].mul_add(taps[i], a);
+            }
+            if i <= r + x {
+                b = tail[r - x + i].mul_add(taps[i], b);
+            }
+        }
+        out[x] = a;
+        out[right] = b;
+    }
+}
+
+/// Invalid convolution support, shape or plane coverage.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ConvolutionError {
+    /// Image dimensions, sample counts or output coordinates are invalid.
+    Shape,
+    /// The kernel or numerical parameters are invalid.
+    Kernel,
+    /// The supplied planes do not form the required neighborhood.
+    Window,
+}
+
+/// Compute one XY plane by cross-correlation with the supplied weights.
+///
+/// Shapes and flattened weights use ZYX order. Supply full, X-contiguous
+/// planes in ascending Z, covering at least z ± half the kernel depth clipped
+/// to the volume. The caller supplies finite input and non-overflowing sums.
+/// Validation precedes all writes. No allocation or halo assembly is needed.
+pub fn convolve_plane_into<T: ConvolutionSample>(
+    src: PlaneWindow<'_, T, impl AsRef<[T]>>,
+    z: usize,
+    kernel_shape: [usize; 3],
+    weights: &[T::Weight],
+    dst: &mut [T],
+) -> Result<(), ConvolutionError> {
+    T::plane(src, z, kernel_shape, weights, dst)
+}
+
+fn float_plane(
+    src: PlaneWindow<'_, f32, impl AsRef<[f32]>>,
+    z: usize,
+    kernel_shape: [usize; 3],
+    weights: &[f32],
+    dst: &mut [f32],
+) -> Result<(), ConvolutionError> {
+    let [_, height, width] = src.dims();
+    let (first_tap, planes) = validate_plane(src, z, kernel_shape, weights, dst)?;
+    accumulate_plane(height, width, first_tap, planes, kernel_shape, weights, dst);
+    Ok(())
+}
+
+fn validate_plane<'a, T, W: Copy + Into<f64>, P: AsRef<[T]>>(
+    src: PlaneWindow<'a, T, P>,
+    z: usize,
+    kernel_shape: [usize; 3],
+    weights: &[W],
+    dst: &[T],
+) -> Result<(usize, &'a [P]), ConvolutionError> {
+    let [depth, height, width] = src.dims();
+    if z >= depth || dst.len() != height * width {
+        return Err(ConvolutionError::Shape);
+    }
+    if kernel_shape.iter().any(|d| d % 2 == 0)
+        || kernel_shape
+            .into_iter()
+            .try_fold(1usize, usize::checked_mul)
+            != Some(weights.len())
+        || weights.iter().any(|&w| !w.into().is_finite())
+    {
+        return Err(ConvolutionError::Kernel);
+    }
+    let kd = kernel_shape[0];
+    let first = z.saturating_sub(kd / 2);
+    let end = (z + 1).saturating_add(kd / 2).min(depth);
+    let planes = src
+        .require(first..end)
+        .map_err(|_| ConvolutionError::Window)?;
+    Ok(((kd / 2).saturating_sub(z), planes))
+}
+
+fn blocked_plane<T: ConvolutionSample>(
+    src: PlaneWindow<'_, T, impl AsRef<[T]>>,
+    z: usize,
+    kernel_shape: [usize; 3],
+    weights: &[T::Weight],
+    dst: &mut [T],
+) -> Result<(), ConvolutionError> {
+    let (first, planes) = validate_plane(src, z, kernel_shape, weights, dst)?;
+    let [_, h, w] = src.dims();
+    let [_, kh, kw] = kernel_shape;
+    // CPU tuning (docs/CPU.md): bound partial sums independently of row length.
+    let block_size = T::Sum::LEN;
+    for (y, row) in dst.chunks_exact_mut(w).enumerate() {
+        for (block, out) in row.chunks_mut(block_size).enumerate() {
+            let x = block * block_size;
+            let mut storage = T::Sum::zeros();
+            let sums = storage.as_mut();
+            for (i, plane) in planes.iter().enumerate() {
+                let base = (first + i) * kh * kw;
+                for ky in 0..kh {
+                    let Some(sy) = (y + ky).checked_sub(kh / 2).filter(|&v| v < h) else {
+                        continue;
+                    };
+                    let input = &plane.as_ref()[sy * w..(sy + 1) * w];
+                    let start = base + ky * kw;
+                    let taps = &weights[start..start + kw];
+                    let acc = &mut sums[..out.len()];
+                    if matches!(kw, 3 | 5) {
+                        let left = x.saturating_sub(kw / 2);
+                        let right = (x + acc.len() + kw / 2).min(w);
+                        if short_row(acc, &input[left..right], taps, (kw / 2).saturating_sub(x)) {
+                            continue;
+                        }
+                    }
+                    // CPU numerics: fuse every tap, including clipped rows.
+                    for (kx, &tap) in taps.iter().enumerate() {
+                        let shifted = x + kx;
+                        let lo = (kw / 2).saturating_sub(shifted);
+                        let src = shifted.saturating_sub(kw / 2);
+                        let n = acc.len().saturating_sub(lo).min(w.saturating_sub(src));
+                        if n != 0 {
+                            axis::add_fused(&mut acc[lo..lo + n], &input[src..src + n], tap);
+                        }
+                    }
+                }
+            }
+            for (to, &sum) in out.iter_mut().zip(sums.iter()) {
+                *to = sum.store();
+            }
+        }
+    }
+    Ok(())
+}
+
+// Clip each shifted row once so the inner loop has contiguous operands.
+fn accumulate_plane(
+    height: usize,
+    width: usize,
+    first_tap: usize,
+    planes: &[impl AsRef<[f32]>],
+    [_, kh, kw]: [usize; 3],
+    weights: &[f32],
+    dst: &mut [f32],
+) {
+    for (y, out) in dst.chunks_exact_mut(width).enumerate() {
+        out.fill(0.);
+        for (i, plane) in planes.iter().enumerate() {
+            let base = (first_tap + i) * kh * kw;
+            for ky in 0..kh {
+                let Some(sy) = y
+                    .checked_add_signed(ky as isize - (kh / 2) as isize)
+                    .filter(|&v| v < height)
+                else {
+                    continue;
+                };
+                let row = &plane.as_ref()[sy * width..(sy + 1) * width];
+                let start = base + ky * kw;
+                accumulate_full_row(out, row, &weights[start..start + kw]);
+            }
+        }
+    }
+}
+
+// CPU tuning: combine adjacent X taps for each output in one pass over
+// the partial sums. The borrowed row includes the available X halo.
+#[inline]
+fn short_row<T: Scalar, K: Copy + Into<f64>, A: Accumulator>(
+    sums: &mut [A],
+    row: &[T],
+    taps: &[K],
+    missing: usize,
+) -> bool {
+    if row.len() < taps.len() {
+        return false;
+    }
+    match taps.len() {
+        3 => fixed_row::<3, _, _, _>(sums, row, taps, missing),
+        5 => fixed_row::<5, _, _, _>(sums, row, taps, missing),
+        _ => return false,
+    }
+    true
+}
+
+#[inline]
+fn fixed_row<const N: usize, T: Scalar, K: Copy + Into<f64>, A: Accumulator>(
+    sums: &mut [A],
+    row: &[T],
+    taps: &[K],
+    missing: usize,
+) {
+    let taps: &[K; N] = taps.try_into().unwrap();
+    let end = missing + row.len() + 1 - N;
+    for (i, s) in sums[..missing].iter_mut().enumerate() {
+        for j in missing - i..N {
+            *s = s.add(row[j - (missing - i)], taps[j]);
+        }
+    }
+    for (s, w) in sums[missing..end].iter_mut().zip(row.windows(N)) {
+        let mut acc = *s;
+        for i in 0..N {
+            acc = acc.add(w[i], taps[i]);
+        }
+        *s = acc;
+    }
+    for (i, s) in sums[end..].iter_mut().enumerate() {
+        for j in 0..N - 1 - i {
+            *s = s.add(row[row.len() - N + 1 + i + j], taps[j]);
+        }
+    }
+}
+
+fn typed_window<T: ConvolutionSample>(
+    src: Window<T, 3>,
+    kernel: View<T::Weight, 3>,
+    dst: ViewMut<T, 3>,
+) -> Result<(), ImageError> {
+    correlate_blocks::<T, _, T::Sum>(src, kernel, dst)
+}
+
+/// ZYX correlation with fused binary64 accumulation and a single rounded store.
+/// A fixed row block keeps partial sums independent of image and kernel size.
+pub fn correlate_wide_windowed_into<T: crate::Scalar, K: Copy + Into<f64>>(
+    src: Window<T, 3>,
+    kernel: View<K, 3>,
+    dst: ViewMut<T, 3>,
+) -> Result<(), ImageError> {
+    validate_kernel(kernel)?;
+    correlate_blocks::<T, _, f64>(src, kernel, dst)
+}
+
+fn correlate_blocks<T: Scalar, K: Copy + Into<f64>, A: Accumulator>(
+    src: Window<T, 3>,
+    kernel: View<K, 3>,
+    mut dst: ViewMut<T, 3>,
+) -> Result<(), ImageError> {
+    let k = kernel.shape().extents();
+    let radius = k.map(|d| d / 2);
+    src.require(dst.region(), radius)?;
+    let shape = src.shape().extents();
+    let ko = kernel.region().origin();
+    let block_size = A::LEN;
+    for [z, y, x] in dst.region().rows() {
+        for (i, out) in dst.row_mut([z, y, x]).chunks_mut(block_size).enumerate() {
+            let mut storage = A::zeros();
+            let sums = storage.as_mut();
+            let start = x + (i * block_size) as u64;
+            let left = start.saturating_sub(radius[2]);
+            let right = (start + out.len() as u64)
+                .saturating_add(radius[2])
+                .min(shape[2]);
+            let missing = radius[2].saturating_sub(start) as usize;
+            for iz in 0..k[0] {
+                let Some(sz) =
+                    Boundary::Zero.map(z as i128 + iz as i128 - radius[0] as i128, shape[0])
+                else {
+                    continue;
+                };
+                for iy in 0..k[1] {
+                    let Some(sy) =
+                        Boundary::Zero.map(y as i128 + iy as i128 - radius[1] as i128, shape[1])
+                    else {
+                        continue;
+                    };
+                    let taps = kernel.row([ko[0] + iz, ko[1] + iy, ko[2]]);
+                    // CPU tuning: reuse each contiguous source run across X taps.
+                    // CPU numerics: ascending source runs preserve tap order at seams.
+                    let mut pos = left;
+                    while pos < right {
+                        let row = src.span([sz, sy, pos]);
+                        let n = row.len().min((right - pos) as usize);
+                        if pos == left
+                            && n as u64 == right - left
+                            && short_row(&mut sums[..out.len()], &row[..n], taps, missing)
+                        {
+                            break;
+                        }
+                        let offset = missing + (pos - left) as usize;
+                        // Tap t and output j address source position t+j
+                        // in the unclipped support of this output block.
+                        let first = offset.saturating_sub(out.len() - 1);
+                        let end = taps.len().min(offset + n);
+                        for (t, &tap) in taps.iter().enumerate().take(end).skip(first) {
+                            let lo = offset.saturating_sub(t);
+                            let hi = out.len().min(offset + n - t);
+                            let from = t.saturating_sub(offset);
+
+                            for (a, &v) in sums[lo..hi].iter_mut().zip(&row[from..]) {
+                                *a = a.add(v, tap);
+                            }
+                        }
+                        pos += n as u64;
+                    }
+                }
+            }
+            for (dst, sum) in out.iter_mut().zip(sums.iter()) {
+                *dst = sum.store();
+            }
+        }
+    }
+    Ok(())
+}

@@ -24,8 +24,8 @@ fn wide_rows_cross_grid_boundaries_without_touching_padding() {
     }
     let grid = Window::grid(domain, [1, 1, 35], &views).unwrap();
     let dense = Window::whole(&input, s).unwrap();
-    for mode in [GaussianMode::XyzZero, GaussianMode::ZyxReflect] {
-        let plan = Gaussian::new([1.2, 0.6, 1.5], Some([2, 3, 4]), mode).unwrap();
+    for mode in [GaussianOptions::XYZ_ZERO, GaussianOptions::ZYX_REFLECT] {
+        let plan = Gaussian::with_options([1.2, 0.6, 1.5], Some([2, 3, 4]), mode).unwrap();
         let mut work = vec![0; plan.workspace_len(domain).unwrap()];
         let mut expected = vec![0; input.len()];
         plan.apply_windowed::<u16>(dense, &mut work, ViewMut::new(&mut expected, s).unwrap())
@@ -194,7 +194,7 @@ fn reflected_gaussian_preserves_per_pass_integer_truncation() {
     .unwrap();
     for c in cases {
         let sigma = c["sigma"].as_f64().unwrap();
-        let plan = Gaussian::new([sigma; 3], None, GaussianMode::ZyxReflect).unwrap();
+        let plan = Gaussian::with_options([sigma; 3], None, GaussianOptions::ZYX_REFLECT).unwrap();
         let got = [1, 7, 255, 65535].map(|v| {
             let mut out = [0];
             plan.apply_windowed::<u16>(
@@ -221,10 +221,10 @@ fn gaussian_profiles_match_fixtures_and_partitioned_outputs() {
         let sigma = from_value(c["sigma_zyx"].clone()).unwrap();
         let radius = from_value(c["radius_zyx"].clone()).unwrap();
         for (mode, key) in [
-            (GaussianMode::XyzZero, "stackprocessing"),
-            (GaussianMode::ZyxReflect, "qim3d"),
+            (GaussianOptions::XYZ_ZERO, "stackprocessing"),
+            (GaussianOptions::ZYX_REFLECT, "qim3d"),
         ] {
-            let plan = Gaussian::new(sigma, radius, mode).unwrap();
+            let plan = Gaussian::with_options(sigma, radius, mode).unwrap();
             let shape = Shape::new([3, 2, 4]).unwrap();
             let len = plan.workspace_len(shape).unwrap();
             assert_eq!(len, if key == "qim3d" { 16 } else { 32 });
@@ -284,11 +284,18 @@ fn gaussian_workspace_is_bounded_and_reused_over_long_streams() {
     let large = Shape::new([u64::MAX, 1, 1]).unwrap();
     let values: Vec<_> = (0..17).map(|i| (i * i) as f32).collect();
     let k = [0.27406862f32, 0.45186275, 0.27406862];
-    for mode in [GaussianMode::XyzZero, GaussianMode::ZyxReflect] {
-        let plan = Gaussian::new([1.; 3], Some([1, 0, 0]), mode).unwrap();
+    for mode in [GaussianOptions::XYZ_ZERO, GaussianOptions::ZYX_REFLECT] {
+        let plan = Gaussian::with_options([1.; 3], Some([1, 0, 0]), mode).unwrap();
         let n = plan.workspace_len(shape).unwrap();
         assert_eq!(n, plan.workspace_len(large).unwrap());
-        assert_eq!(n, if mode == GaussianMode::XyzZero { 4 } else { 2 });
+        assert_eq!(
+            n,
+            if mode == GaussianOptions::XYZ_ZERO {
+                4
+            } else {
+                2
+            }
+        );
         let mut work = vec![-1.; n];
         let mut dst = [-77.; 17];
         let src = Window::whole(&values, [17, 1, 1]).unwrap();
@@ -313,7 +320,7 @@ fn gaussian_workspace_is_bounded_and_reused_over_long_streams() {
         for i in 0usize..17 {
             let next = if i < 16 {
                 values[i + 1]
-            } else if mode == GaussianMode::XyzZero {
+            } else if mode == GaussianOptions::XYZ_ZERO {
                 0.
             } else {
                 values[i]
@@ -322,11 +329,16 @@ fn gaussian_workspace_is_bounded_and_reused_over_long_streams() {
             assert!((dst[i] - expected).abs() <= 1e-6 + expected * 1e-6);
         }
     }
-    for mode in [GaussianMode::XyzZero, GaussianMode::ZyxReflect] {
-        assert!(Gaussian::new([0.; 3], None, mode).unwrap().is_identity());
+    for mode in [GaussianOptions::XYZ_ZERO, GaussianOptions::ZYX_REFLECT] {
+        assert!(Gaussian::with_options([0.; 3], None, mode)
+            .unwrap()
+            .is_identity());
         for sigma in [-1., f64::NAN, f64::INFINITY] {
-            assert!(Gaussian::new([sigma; 3], None, mode).is_err());
+            assert!(Gaussian::with_options([sigma; 3], None, mode).is_err());
         }
     }
-    assert!(Gaussian::new([1.; 3], Some([usize::MAX; 3]), GaussianMode::ZyxReflect).is_err());
+    assert!(
+        Gaussian::with_options([1.; 3], Some([usize::MAX; 3]), GaussianOptions::ZYX_REFLECT)
+            .is_err()
+    );
 }

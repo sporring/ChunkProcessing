@@ -2,9 +2,9 @@
 //! once per call. Coverage and all numerical choices belong to the kernels.
 use super::*;
 use chunkprocessing::{
-    filters,
-    geometry::{self, Interpolation},
-    objects, Boundary, ConvolutionSample, Gaussian, GaussianMode, ImageError, OrderedSample,
+    filters, morphology,
+    resampling::{self, Interpolation},
+    Boundary, ConvolutionSample, Gaussian, GaussianOptions, ImageError, OrderedSample,
     PlaneBoundary, Region, StructureTensor,
 };
 use std::mem::{align_of, MaybeUninit};
@@ -261,9 +261,9 @@ impl RegionCall {
                             }
                             let dst = checked(ViewMut::new(labels, self.shape))?;
                             Ok(checked(match src {
-                                Source::Dense(v) => objects::label_into(v, k, parents, dst),
+                                Source::Dense(v) => morphology::label_into(v, k, parents, dst),
                                 Source::Slabs(w) => {
-                                    objects::label_windowed_into(w, k, parents, dst)
+                                    morphology::label_windowed_into(w, k, parents, dst)
                                 }
                             })? as u64)
                         }};
@@ -356,8 +356,8 @@ impl RegionCall {
                         _ => return Err(INVALID),
                     };
                     match src {
-                        Source::Dense(v) => geometry::resize_into(v, mode, dst),
-                        Source::Slabs(w) => geometry::resize_windowed_into(
+                        Source::Dense(v) => resampling::resize_into(v, mode, dst),
+                        Source::Slabs(w) => resampling::resize_windowed_into(
                             w,
                             checked(Shape::new(self.output))?,
                             mode,
@@ -389,10 +389,10 @@ impl RegionCall {
                         } else {
                             Some([size(a)?, size(b)?, size(c)?])
                         };
-                        let g = checked(Gaussian::new(
+                        let g = checked(Gaussian::with_options(
                             [self.real[0], self.real[1], self.real[2]],
                             radii,
-                            GaussianMode::ZyxReflect,
+                            GaussianOptions::ZYX_REFLECT,
                         ))?;
                         match src {
                             Source::Dense(v) => g.apply(v, work, dst),
@@ -400,8 +400,8 @@ impl RegionCall {
                         }
                     }
                     op::CROP => match src {
-                        Source::Dense(v) => geometry::crop_into(v, self.arg, dst),
-                        Source::Slabs(w) => geometry::crop_windowed_into(w, self.arg, dst),
+                        Source::Dense(v) => resampling::crop_into(v, self.arg, dst),
+                        Source::Slabs(w) => resampling::crop_windowed_into(w, self.arg, dst),
                     },
                     op::CONVOLVE_AXIS => {
                         let axis = match a {
@@ -475,8 +475,8 @@ impl RegionCall {
                         let bg = f32::from_bits(a as u32);
                         let [dst] = self.outputs::<f32, 1>()?;
                         match src {
-                            Source::Dense(v) => geometry::affine_into(v, rows, bg, dst),
-                            Source::Slabs(w) => geometry::affine_windowed_into(w, rows, bg, dst),
+                            Source::Dense(v) => resampling::affine_into(v, rows, bg, dst),
+                            Source::Slabs(w) => resampling::affine_windowed_into(w, rows, bg, dst),
                         }
                     }
                     op::DERIVATIVE => {
@@ -554,18 +554,18 @@ impl RegionCall {
                     let line = self.work[1].write::<f64>()?;
                     match src {
                         Source::Dense(v) => {
-                            objects::signed_distance_into(v, size(a)?, field, line, dst)
+                            morphology::signed_distance_into(v, size(a)?, field, line, dst)
                         }
                         Source::Slabs(w) => {
-                            objects::signed_distance_windowed_into(w, size(a)?, field, line, dst)
+                            morphology::signed_distance_windowed_into(w, size(a)?, field, line, dst)
                         }
                     }
                 } else {
                     self.global()?;
                     let limit = u32::try_from(a).map_err(|_| INVALID)?;
                     let edit = match b {
-                        0 => objects::Edit::RemoveSmall(limit),
-                        1..=255 => objects::Edit::FillHoles(limit, b as u8),
+                        0 => morphology::Edit::RemoveSmall(limit),
+                        1..=255 => morphology::Edit::FillHoles(limit, b as u8),
                         _ => return Err(INVALID),
                     };
                     let labels = self.work[0].write::<u32>()?;
@@ -576,7 +576,7 @@ impl RegionCall {
                         return Err(INVALID);
                     }
                     match src {
-                        Source::Dense(v) => objects::edit_into(
+                        Source::Dense(v) => morphology::edit_into(
                             v,
                             edit,
                             labels,
@@ -585,7 +585,7 @@ impl RegionCall {
                             checked(ViewMut::new(dst, self.shape))?,
                         ),
                         Source::Slabs(w) => {
-                            objects::edit_windowed_into(w, edit, labels, parents, sizes, dst)
+                            morphology::edit_windowed_into(w, edit, labels, parents, sizes, dst)
                         }
                     }
                 })?;

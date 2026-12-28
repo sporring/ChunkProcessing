@@ -32,13 +32,13 @@ cp.edt_into(mask, distances, np.empty(3 * max(mask.shape), np.float64))
   Uintp respectively. All provisional starts are face-independent, so
   ceil(N/2)+1 entries suffice for every connectivity. Reuse label storage
   during union and compaction. No temporary mask. Rust
-  `objects::label_windowed_into(window, connectivity, parents, dst)`.
+  `morphology::label_windowed_into(window, connectivity, parents, dst)`.
 * `boxes_into(labels, max_label, starts, stops, present)` accepts Int32 or
   Intp. Ignore nonpositive IDs and IDs above max_label. Write Intp tables
   (max_label, 3) in ZYX, lower inclusive and upper exclusive, and Boolean
   presence (max_label,). Row i describes ID i+1. Missing rows are zero,
   including all gaps after mutation. Return the three arrays. Zero rows
-  are valid. Rust `objects::boxes_into(labels, starts, stops, present)`
+  are valid. Rust `morphology::boxes_into(labels, starts, stops, present)`
   borrows a `View<L, 3>`. Use `boxes_rank_into` with the same argument
   order for YX tables and input extents `[height, width, 1]`.
 * `edt_into(mask, distances, work=None)` uses the label input types and
@@ -46,7 +46,7 @@ cp.edt_into(mask, distances, np.empty(3 * max(mask.shape), np.float64))
   nearest zero. For all foreground use the SciPy convention of a single
   site at (−1,0,0). Three separable squared-distance passes reuse output,
   followed by sqrt. One flat Float64 envelope of 3 × longest axis elements,
-  allocated if omitted. Rust `objects::edt_into(src, line, dst)`
+  allocated if omitted. Rust `morphology::edt_into(src, line, dst)`
   takes a `View<T, 3>` for `T: OrderedSample`, `&mut [[f64; 3]]` with at
   least `max(src.shape().extents())` triples and a `ViewMut<f64, 3>`.
   No feature indices, signed band, sampling parameter or watershed here.
@@ -87,7 +87,7 @@ turn.apply_into(src, np.empty(turn.output_shape, src.dtype))
   coordinate array per input axis, or a stacked leading axis. Each component
   matches the output shape (rank 1–3). Reject nonfinite coordinates.
   Zoom and affine generate coordinates in Rust without coordinate fields.
-* Rust `sampling::resample_into(src, mapping, options, dst)`
+* Rust `resampling::resample_into(src, mapping, options, dst)`
   uses YX or ZYX with leading unit Z for YX. Same-type numeric input and
   output. Boolean supports nearest only. Order 0 selects floor(x+0.5).
   Order 1 sums products in ZYX order in Float64. Match ndimage integer
@@ -110,7 +110,7 @@ with axes (2,0) disagreed with SciPy 1.18.1 for dilation and opening,
 while the corresponding rectangular size and rank filters agreed. For Gaussian, sigma and radius refer to the selected
 axes in pass order. Preserve existing bounded ZYX execution for increasing
 axes. For reordered axes, per-axis modes or mixed output, use
-`array_filters::gaussian_lines_into(src, plan, passes, cval, work, dst)`.
+`filters::gaussian_lines_into(src, plan, passes, cval, work, dst)`.
 Modes are a scalar or one per selected axis. The ordered path uses one
 flat scratch line of max(shape) output elements, even for one pass. Each
 later pass copies a line from the preceding result into scratch before
@@ -139,7 +139,7 @@ Skip exact zero sigma, including a zero scale on the requested axis.
 On an active derivative axis use the normalized smoothing weights G at
 the chosen radius. Sum d G(d) / σ² times (sample(+d) − sample(−d))
 by Float64 FMA with d decreasing to 1. Radius zero gives zero.
-Rust `array_filters::gaussian_partial_into(src, plan, mode, partial, work, dst)`
+Rust `filters::gaussian_partial_into(src, plan, mode, partial, work, dst)`
 takes (axis, sigma) for the selected pass. Produce just one component.
 For normalized images compare to SciPy within 2e−5 Float32 or 1e−10
 Float64 absolute plus relative tolerance.
@@ -154,3 +154,13 @@ nearest-exterior weights, shear, opt-in floating and integer splines, non-flat
 morphology and mixed derivatives. Keep unsupported layouts, rank-filter
 mode tuples and exceptional rank inputs on existing host routes. Match the private adapter and native build.
 Removing SciPy imports or dependencies from qim3d is separate host work.
+
+## Sampling source layout
+
+Keep the common mapping and stride checks in [coordinates.rs](../../crates/chunkprocessing/src/resampling/coordinates.rs).
+The [64-bit point sampler](../../crates/chunkprocessing/src/resampling/integer64.rs)
+and [spline evaluation](../../crates/chunkprocessing/src/resampling/spline.rs)
+are private siblings in the same directory. Import `Mapping`, `Options`,
+`Interpolation`, `Spline` and the resampling functions from
+`chunkprocessing::resampling`. Each operation retains its own boundary,
+coordinate and workspace rules.

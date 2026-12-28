@@ -1,4 +1,4 @@
-use chunkprocessing::{components::*, Ball, BinaryFilter::*, BinaryOp, SymmetricMatrix3};
+use chunkprocessing::{vector::*, Ball, BinaryFilter::*, BinaryOp, SymmetricMatrix3};
 #[test]
 fn plans() {
     for (r, n) in [(0, 0), (1, 3), (3, 7), (5, 13), (32, 13)] {
@@ -35,6 +35,36 @@ fn components() {
     )
     .unwrap();
     assert_eq!([u, v, w], [[2.], [3.], [1.]]);
+}
+#[test]
+fn mismatched_lengths_leave_destinations_untouched() {
+    use chunkprocessing::{
+        intensity::{compare_into, logic_into, mask_into, Logic, Relation},
+        ImageError,
+    };
+
+    let mut dst = [99; 2];
+    let wrong = Err(ImageError::Buffer);
+    for (a, b) in [(&[1][..], &[2, 3][..]), (&[1, 2][..], &[3, 4, 5][..])] {
+        assert_eq!(mask_into(a, b, 0, &mut dst), wrong);
+        assert_eq!(logic_into(a, b, Logic::And, &mut dst), wrong);
+        assert_eq!(compare_into(a, b, Relation::Equal, &mut dst), wrong);
+        assert_eq!(dst, [99; 2]);
+    }
+
+    for axis in 0..3 {
+        let [mut r, mut g, mut b] = [[99; 3]; 3];
+        let mut outputs = [&mut r[..2], &mut g[..], &mut b[..]];
+        outputs.rotate_right(axis);
+        assert_eq!(split_rgb_into(&[1; 9], outputs), wrong);
+        assert_eq!([r, g, b], [[99; 3]; 3]);
+
+        let mut vectors = [&[1.0; 2][..]; 3];
+        vectors[axis] = &[1.0; 3];
+        let mut magnitude = [99.0; 2];
+        assert_eq!(magnitude_into(vectors, &mut magnitude), wrong);
+        assert_eq!(magnitude, [99.0; 2]);
+    }
 }
 #[test]
 fn vectors_and_lookup() {
