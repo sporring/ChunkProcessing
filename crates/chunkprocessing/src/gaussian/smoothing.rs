@@ -47,10 +47,10 @@ pub fn gaussian_partial_into<T: AnalysisSample>(
 
 // CPU numerics: positive slope gives a positive result, farthest pair first.
 // Both modes supplied here always resolve a physical index.
-pub(in crate::filters) fn odd_x<T: Scalar>(weights: &[f64], mode: Mode, line: &[T], out: &mut [T]) {
+pub(crate) fn odd_x<T: Scalar>(weights: &[f64], mode: Mode, line: &[T], out: &mut [T]) {
     for (x, v) in out.iter_mut().enumerate() {
         let mut sum = 0.;
-        let get = |d| line[mode.shift(x, d, line.len()).unwrap()].into();
+        let get = |d| line[mode.boundary(x, d, line.len()).unwrap()].into();
         for (i, &wt) in weights.iter().enumerate() {
             let d = (weights.len() - i) as i64;
             sum = wt.mul_add(get(d) - get(-d), sum);
@@ -59,7 +59,7 @@ pub(in crate::filters) fn odd_x<T: Scalar>(weights: &[f64], mode: Mode, line: &[
     }
 }
 
-pub(in crate::filters) fn odd_columns<T: Scalar>(
+pub(crate) fn odd_columns<T: Scalar>(
     weights: &[f64],
     mode: Mode,
     src: &[T],
@@ -70,7 +70,7 @@ pub(in crate::filters) fn odd_columns<T: Scalar>(
     let len = src.len() / stride;
     for (block, chunk) in out.chunks_mut(64).enumerate() {
         let mut sums = [0.; 64];
-        let offset = |d| mode.shift(pos, d, len).unwrap() * stride + 64 * block;
+        let offset = |d| mode.boundary(pos, d, len).unwrap() * stride + 64 * block;
         for (i, &wt) in weights.iter().enumerate() {
             let d = (weights.len() - i) as i64;
             let (lo, hi) = (offset(-d), offset(d));
@@ -182,7 +182,7 @@ pub(super) fn plane_passes<T: Scalar>(
 
 // CPU numerics: center then symmetric pairs, farthest first. Typed store per pass.
 // CPU tuning: share the contiguous interior loop with the reflected path.
-pub(in crate::filters) fn smooth_x<T: Scalar, U: Scalar>(
+pub(crate) fn smooth_x<T: Scalar, U: Scalar>(
     k: &[f64],
     mode: Mode,
     cval: f64,
@@ -211,7 +211,7 @@ fn smooth_edge<T: Scalar, U: Scalar>(k: &[f64], mode: Mode, cval: f64, src: &[T]
     let r = k.len() / 2;
     let mut sum = k[r].mul_add(src[x].into(), 0.);
     let get = |shift| {
-        mode.shift(x, shift, src.len())
+        mode.boundary(x, shift, src.len())
             .map_or(cval, |q| src[q].into())
     };
     for (i, &wt) in k[..r].iter().enumerate() {
@@ -222,7 +222,7 @@ fn smooth_edge<T: Scalar, U: Scalar>(k: &[f64], mode: Mode, cval: f64, src: &[T]
 }
 
 // One Z plane or Y row. Resolve missing constant spans outside the interior loop.
-pub(in crate::filters) fn columns<T: Scalar, U: Scalar>(
+pub(crate) fn columns<T: Scalar, U: Scalar>(
     k: &[f64],
     mode: Mode,
     cval: f64,
@@ -243,7 +243,7 @@ pub(in crate::filters) fn columns<T: Scalar, U: Scalar>(
         }
         for (i, &wt) in k[..r].iter().enumerate() {
             let d = (r - i) as i64;
-            let get = |shift| mode.shift(pos, shift, len).map(span);
+            let get = |shift| mode.boundary(pos, shift, len).map(span);
             match (get(-d), get(d)) {
                 (Some(a), Some(b)) => {
                     for ((sum, &u), &v) in sums.iter_mut().zip(a).zip(b) {

@@ -1,4 +1,8 @@
-use super::{validate, ImageError, Result, SparseKey};
+//! Exact sparse histogram replay for signed and unsigned 64-bit keys.
+use super::{
+    equalization::{advance, validate},
+    ImageError, Result, SparseKey,
+};
 use crate::{wide::Words, Integer64};
 
 macro_rules! sparse {
@@ -44,7 +48,7 @@ fn replay<T: Integer64>(
         // All masses are doubled to keep the half-rank exact.
         let value = if i < keys.len() && keys[i] == x {
             let count = counts[i];
-            let whole = super::advance(prefix[i], count, &mut rank[i]);
+            let whole = advance(prefix[i], count, &mut rank[i]);
             let mass = 2 * u128::from(whole) + u128::from(count != 0);
             scale(low, width, total, mass, 0, 1, 0)
         } else if i == 0 || i == keys.len() {

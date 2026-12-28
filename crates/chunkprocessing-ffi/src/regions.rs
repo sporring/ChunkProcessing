@@ -2,7 +2,7 @@
 //! once per call. Coverage and all numerical choices belong to the kernels.
 use super::*;
 use chunkprocessing::{
-    filters, morphology,
+    derivative, median, morphology,
     resampling::{self, Interpolation},
     Boundary, ConvolutionSample, Gaussian, GaussianOptions, ImageError, OrderedSample,
     PlaneBoundary, Region, StructureTensor,
@@ -238,7 +238,7 @@ impl RegionCall {
     }
 
     // SAFETY: typed dispatch fixes the element type of every borrowed buffer.
-    unsafe fn ranks<T: OrderedSample + filters::MedianSample>(&self) -> R<u64> {
+    unsafe fn ranks<T: OrderedSample + median::MedianSample>(&self) -> R<u64> {
         let [a, b, _] = self.arg;
         let op = self.op;
         // SAFETY: each branch below consumes disjoint output and work slots
@@ -297,9 +297,9 @@ impl RegionCall {
                         };
                         match src {
                             Source::Dense(v) => {
-                                filters::median_with_boundary_into(v, size(a)?, boundary, work, dst)
+                                median::median_with_boundary_into(v, size(a)?, boundary, work, dst)
                             }
-                            Source::Slabs(w) => filters::median_with_boundary_windowed_into(
+                            Source::Slabs(w) => median::median_with_boundary_windowed_into(
                                 w,
                                 size(a)?,
                                 boundary,
@@ -484,39 +484,43 @@ impl RegionCall {
                         let [dst] = self.outputs::<f32, 1>()?;
                         match src {
                             Source::Dense(v) => {
-                                filters::derivative_into(v, size(a)?, size(b)?, dst)
+                                derivative::derivative_into(v, size(a)?, size(b)?, dst)
                             }
                             Source::Slabs(w) => {
-                                filters::derivative_windowed_into(w, size(a)?, size(b)?, dst)
+                                derivative::derivative_windowed_into(w, size(a)?, size(b)?, dst)
                             }
                         }
                     }
                     op::SOBEL => {
                         let [dst] = self.outputs::<f32, 1>()?;
                         match src {
-                            Source::Dense(v) => filters::sobel_into(v, dst),
-                            Source::Slabs(w) => filters::sobel_windowed_into(w, dst),
+                            Source::Dense(v) => derivative::sobel_into(v, dst),
+                            Source::Slabs(w) => derivative::sobel_windowed_into(w, dst),
                         }
                     }
                     op::GRADIENT if a <= 1 => {
                         let dst = self.outputs::<f32, 3>()?;
                         match src {
-                            Source::Dense(v) => filters::gradient_into(v, boundary, dst),
-                            Source::Slabs(w) => filters::gradient_windowed_into(w, boundary, dst),
+                            Source::Dense(v) => derivative::gradient_into(v, boundary, dst),
+                            Source::Slabs(w) => {
+                                derivative::gradient_windowed_into(w, boundary, dst)
+                            }
                         }
                     }
                     op::HESSIAN if a <= 1 => {
                         let dst = SymmetricMatrix3::from_upper_triangle(self.outputs::<f32, 6>()?);
                         match src {
-                            Source::Dense(v) => filters::hessian_into(v, boundary, dst),
-                            Source::Slabs(w) => filters::hessian_windowed_into(w, boundary, dst),
+                            Source::Dense(v) => derivative::hessian_into(v, boundary, dst),
+                            Source::Slabs(w) => derivative::hessian_windowed_into(w, boundary, dst),
                         }
                     }
                     op::LAPLACIAN if a <= 1 => {
                         let [dst] = self.outputs::<f32, 1>()?;
                         match src {
-                            Source::Dense(v) => filters::laplacian_into(v, boundary, dst),
-                            Source::Slabs(w) => filters::laplacian_windowed_into(w, boundary, dst),
+                            Source::Dense(v) => derivative::laplacian_into(v, boundary, dst),
+                            Source::Slabs(w) => {
+                                derivative::laplacian_windowed_into(w, boundary, dst)
+                            }
                         }
                     }
                     op::TENSOR => {

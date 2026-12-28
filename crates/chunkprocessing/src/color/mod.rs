@@ -1,5 +1,6 @@
-//! Packed RGB bytes and separate color channels.
-use super::check_lengths;
+//! Color operations. The RGB kernels use interleaved R, G, B bytes or
+//! three separate channels in the same order.
+use crate::types::check_lengths;
 use crate::{region::Result, ImageError};
 
 /// Split interleaved RGB bytes into three independent channel slices.

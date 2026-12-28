@@ -1,5 +1,5 @@
 //! Exact and directional ball morphology on borrowed storage.
-use super::{dense_pair, dimensions, GreySample, Operation, Operation::*};
+use super::{dense_pair, GreySample, Operation, Operation::*};
 use crate::{ImageError, PlaneWindow, Scalar, Shape, View, ViewMut};
 use std::ops::Range;
 
@@ -778,7 +778,7 @@ impl Ball {
         let work = work
             .get_mut(..self.workspace_len(op, shape)?)
             .ok_or(ImageError::Workspace)?;
-        let [_, h, w] = dimensions(shape)?;
+        let [_, h, w] = shape.local_extents()?;
         let area = h * w;
         self.run(filter(op)?, src, work, dst, |(kind, pass), a, b| {
             for (z, out) in b.chunks_exact_mut(area).enumerate() {

@@ -17,10 +17,10 @@
 //! Each free function prepares the transform and allocates temporary
 //! workspace. Use [Plan] to reuse tables and supply your own scratch, or
 //! [Plan::complex_1d] for batches split across independent allocations.
+use crate::types::Complex32;
 use crate::ImageError::{self, Buffer, Extent, Kernel, Layout, Overflow, Workspace};
 use crate::{Shape, View, ViewMut};
 use realfft::{ComplexToReal, RealFftPlanner, RealToComplex};
-pub use rustfft::num_complex::Complex32;
 use rustfft::{Fft, FftPlanner};
 use std::sync::Arc;
 

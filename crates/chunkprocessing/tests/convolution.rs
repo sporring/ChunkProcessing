@@ -286,7 +286,7 @@ fn sixth_difference_axis_rounding_witnesses() {
         assert_eq!(center.to_bits(), fused);
 
         // Repeat on X, width-one Y and Z, including a seam through the support.
-        use chunkprocessing::{filters::derivative_windowed_into, Shape, View, ViewMut, Window};
+        use chunkprocessing::{derivative::derivative_windowed_into, Shape, View, ViewMut, Window};
         for direction in 0..3 {
             let mut extent = [1; 3];
             extent[direction] = 7;

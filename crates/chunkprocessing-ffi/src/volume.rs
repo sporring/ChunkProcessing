@@ -1,9 +1,9 @@
 //! Dense volumes use the same validated views as the plane and slab calls.
 use super::*;
 use chunkprocessing::{
-    convolve_into, correlate_wide_into,
-    filters::median_output_into,
-    maximum_into, minimum_into,
+    convolve_into, correlate_wide_into, maximum_into,
+    median::median_output_into,
+    minimum_into,
     resampling::{resize_into, Interpolation},
     Boundary, Gaussian, GaussianOptions, View,
 };
@@ -403,7 +403,7 @@ impl chunkprocessing::Scalar for Mask {
     }
 }
 
-impl chunkprocessing::filters::MedianSample for Mask {
+impl chunkprocessing::median::MedianSample for Mask {
     fn select_middle(buf: &mut [Self]) -> Self {
         Self(u8::from(
             buf.iter().filter(|v| v.0 != 0).count() >= buf.len().div_ceil(2),

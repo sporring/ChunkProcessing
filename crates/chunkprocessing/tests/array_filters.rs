@@ -1,6 +1,8 @@
 use chunkprocessing::{
-    filters::*,
+    derivative::*,
+    gaussian::*,
     morphology::{Neighborhood, Operation, Propagate},
+    types::Mode,
     Gaussian, GaussianOptions, Shape, View, ViewMut,
 };
 

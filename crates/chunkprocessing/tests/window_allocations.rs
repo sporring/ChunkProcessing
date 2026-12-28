@@ -17,7 +17,7 @@ fn no_heap_in_constructor_or_kernel_loops() {
     let mut byte_out = [0u8; 8];
     let before = count();
     for r in 1..=3 {
-        filters::median_plane_into(
+        median::median_plane_into(
             PlaneWindow::new([3, 2, 4], 0, &[&[1.25f32; 8][..]; 3]).unwrap(),
             1,
             r,
@@ -25,7 +25,7 @@ fn no_heap_in_constructor_or_kernel_loops() {
             ViewMut::new(&mut filtered[..8], [2, 4]).unwrap(),
         )
         .unwrap();
-        filters::median_plane_into(
+        median::median_plane_into(
             PlaneWindow::new([3, 2, 4], 0, &[&input[..8]; 3]).unwrap(),
             1,
             r,
@@ -33,7 +33,7 @@ fn no_heap_in_constructor_or_kernel_loops() {
             ViewMut::new(&mut dst[..8], [2, 4]).unwrap(),
         )
         .unwrap();
-        filters::median_plane_into(
+        median::median_plane_into(
             PlaneWindow::new([3, 2, 4], 0, &[&[7u8; 8][..]; 3]).unwrap(),
             1,
             r,
@@ -153,7 +153,8 @@ fn axis_and_reduction_passes_use_caller_storage() {
 #[test]
 fn planned_operations_do_not_allocate_in_the_kernel() {
     use chunkprocessing::{
-        fft::spectra::*, filters::*, morphology::*, structure_tensor::*, vector::*,
+        color::map_rgb_into, derivative::sobel_windowed_into, fft::FftPlan, gaussian::box_filter,
+        linear_algebra::*, morphology::*, structure_tensor::*,
     };
     let s = [3, 2, 4];
     let shape = Shape::new(s).unwrap();
@@ -175,6 +176,7 @@ fn planned_operations_do_not_allocate_in_the_kernel() {
     let plan = box_filter([1; 3]).unwrap();
     let before = count();
     for _ in 0..3 {
+        fft::compose_into(&[1.; 24], &[0.; 24], false, &mut spectrum).unwrap();
         for (op, line) in Ball::new(5)
             .unwrap()
             .approximate()
@@ -206,7 +208,8 @@ fn planned_operations_do_not_allocate_in_the_kernel() {
         intensity::not_into(&mask, &mut image).unwrap();
         std::hint::black_box((&dst, &image, &components));
         sobel_windowed_into(src, ViewMut::new(&mut dst, s).unwrap()).unwrap();
-        median_windowed_into(src, 1, &mut [0.; 27], ViewMut::new(&mut dst, s).unwrap()).unwrap();
+        median::median_windowed_into(src, 1, &mut [0.; 27], ViewMut::new(&mut dst, s).unwrap())
+            .unwrap();
         plan.apply_windowed::<f32>(src, &mut work, ViewMut::new(&mut dst, s).unwrap())
             .unwrap();
         tensor
@@ -308,7 +311,7 @@ fn typed_volume_loops_do_not_allocate() {
         ViewMut::new(&mut out, s).unwrap(),
     )
     .unwrap();
-    filters::median_windowed_into(src, 1, &mut work, ViewMut::new(&mut out, s).unwrap()).unwrap();
+    median::median_windowed_into(src, 1, &mut work, ViewMut::new(&mut out, s).unwrap()).unwrap();
     resampling::resize_windowed_into(
         src,
         Shape::new(s).unwrap(),
@@ -340,7 +343,7 @@ fn plane_primitives_reuse_all_pixel_storage() {
         ViewMut::new(&mut dst[0], s.extents()).unwrap(),
     )
     .unwrap();
-    filters::hessian_plane_into(
+    derivative::hessian_plane_into(
         PlaneWindow::new([3, 2, 4], 0, &planes).unwrap(),
         1,
         SymmetricMatrix3::from_upper_triangle(dst.each_mut().map(|d| &mut d[..])),
@@ -370,7 +373,7 @@ fn large_plane_windows_use_only_caller_storage() {
     let before = count();
     let src = PlaneWindow::from_owners([65, 2, 3], 0, &planes).unwrap();
     assert_eq!(
-        filters::median_plane_into(
+        median::median_plane_into(
             src,
             32,
             32,
@@ -381,7 +384,7 @@ fn large_plane_windows_use_only_caller_storage() {
     );
     assert_eq!(out, [77; 6]);
     assert!(scratch.iter().all(|&x| x == 99));
-    filters::median_plane_into(
+    median::median_plane_into(
         src,
         32,
         32,
@@ -412,7 +415,7 @@ fn large_plane_windows_use_only_caller_storage() {
 
 #[test]
 fn replay_and_counter_noise_use_only_caller_storage() {
-    use chunkprocessing::{intensity::equalization::*, noise::*};
+    use chunkprocessing::{intensity::*, noise::*};
     let (mut p, mut r) = ([0; 257], [0; 256]);
     let counts = [1; 256];
     let x = std::hint::black_box([2u8; 123]);
@@ -468,7 +471,7 @@ fn fft_execution_uses_only_caller_storage() {
 
 #[test]
 fn batched_matrix_and_prepared_replay_allocations() {
-    use intensity::equalization::*;
+    use intensity::*;
     use structure_tensor::*;
     let src = [
         [2., 1., 0.],
@@ -519,7 +522,7 @@ fn integer64_uses_only_borrowed_storage() {
     let before = count();
     let window = Window::whole(&src, dims).unwrap();
     maximum_windowed_into(window, [true; 3], ViewMut::new(&mut dst, dims).unwrap()).unwrap();
-    filters::median_windowed_into(window, 1, &mut votes, ViewMut::new(&mut dst, dims).unwrap())
+    median::median_windowed_into(window, 1, &mut votes, ViewMut::new(&mut dst, dims).unwrap())
         .unwrap();
     morphology::label_windowed_into(
         window,
@@ -554,7 +557,7 @@ fn integer64_uses_only_borrowed_storage() {
     )
     .unwrap();
     std::hint::black_box(&dst);
-    intensity::equalization::equalize_keys_into(
+    intensity::equalize_keys_into(
         &src,
         &[0, u64::MAX],
         &[u64::MAX - 1, 1],
@@ -569,8 +572,8 @@ fn integer64_uses_only_borrowed_storage() {
 
 #[test]
 fn integer_derivative_and_channel_sampling_need_no_heap() {
-    use filters::{
-        gaussian_derivative_workspace_bytes, gaussian_integer_derivative_into, Derivative, Mode,
+    use gaussian::{
+        gaussian_derivative_workspace_bytes, gaussian_integer_derivative_into, Derivative,
     };
     use resampling::{resample_strided_into, Exterior, Mapping, Options};
     let params = Derivative {
@@ -684,14 +687,14 @@ fn integer_and_vector_blocks_use_no_heap() {
     let before = count();
     intensity::saturating_cast_into(black_box(&input), &mut bytes).unwrap();
     let s = reductions::Statistics::of(&bytes);
-    vector::project_into(
+    linear_algebra::project_into(
         [&x; 3],
         [[1., 2., 3.]; 3],
         planes.each_mut().map(Vec::as_mut_slice),
     )
     .unwrap();
     black_box(&planes);
-    vector::cross_into(
+    linear_algebra::cross_into(
         [&x; 3],
         [1., 2., 3.],
         planes.each_mut().map(Vec::as_mut_slice),
@@ -720,7 +723,7 @@ fn unequal_pair_table_and_masses() {
 
 #[test]
 fn sparse_working_storage() {
-    use morphology::{Mode, Neighborhood, Operation};
+    use morphology::{Neighborhood, Operation};
     let shape = [1, 21, 129];
     let src = [42u16; 21 * 129];
     let mut dst = [0u16; 21 * 129];
@@ -763,7 +766,7 @@ fn sparse_working_storage() {
 
 #[test]
 fn sparse_metadata_allocations_follow_active_table_size() {
-    use morphology::{Mode, Neighborhood, Operation};
+    use morphology::{Neighborhood, Operation};
     // Alternating rows remain periodic across the wrap seam. Any opening
     // with at least two consecutive votes returns the low row everywhere.
     let dims = [1, 130, 3];
@@ -820,7 +823,7 @@ fn sparse_metadata_allocations_follow_active_table_size() {
 
 #[test]
 fn many_offsets_can_share_a_small_row_cache() {
-    use morphology::{Mode, Neighborhood, Operation};
+    use morphology::{Neighborhood, Operation};
     let offsets = std::array::from_fn::<_, 129, _>(|i| [0, 0, i as i32 - 64]);
     let plan = Neighborhood {
         offsets: &offsets,
@@ -955,7 +958,7 @@ fn managed_volume_gaussian_only_allocates_active_f64_taps() {
 
 #[test]
 fn named_footprint_calls_borrow_storage() {
-    use morphology::{Mode, Operation, Rectangle};
+    use morphology::{Operation, Rectangle};
     let rect = Rectangle {
         size: [1, 3, 5],
         anchor: [0, 1, 2],
@@ -986,7 +989,7 @@ fn named_footprint_calls_borrow_storage() {
 
 #[test]
 fn reusable_windows_cover_pitched_planes_and_mixed_owners() {
-    use filters::median_windowed_into;
+    use median::median_windowed_into;
     let shape = Shape::new([9, 3, 5]).unwrap();
     // Global planes 2..7, padding between planes, then between rows.
     let data: [f32; 100] = std::array::from_fn(|i| (i * 43 % 101) as f32);

@@ -1,7 +1,6 @@
 use chunkprocessing::{
-    filters::{self, Mode},
-    Boundary, Convolution, Gaussian, GaussianOptions, GaussianSupport, ImageError, PassOrder,
-    Precision, Rounding, Shape, View, ViewMut, Window,
+    gaussian, types::Mode, Boundary, Convolution, Gaussian, GaussianOptions, GaussianSupport,
+    ImageError, PassOrder, Precision, Rounding, Shape, View, ViewMut, Window,
 };
 
 #[test]
@@ -24,7 +23,7 @@ fn default_and_independent_boundary() {
         assert!((v - expected).abs() < 1e-14);
     }
     let g = Gaussian::new([0., 0., 1.]).unwrap();
-    filters::gaussian_with_boundary_into(
+    gaussian::gaussian_with_boundary_into(
         input,
         &g,
         Mode::Wrap,

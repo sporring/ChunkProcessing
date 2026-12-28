@@ -56,9 +56,9 @@ ZYX needs one plane per intermediate pass. XYZ needs one plane when X and Y
 are both active, plus a ring of min(depth, Z tap count) planes when Z follows
 an active X or Y. Check all sizes before writing.
 
-For dense matching ZYX views, `filters::gaussian_with_boundary_into(src,
+For dense matching ZYX views, `gaussian::gaussian_with_boundary_into(src,
 plan, mode, cval, work, dst)` takes the ZYX Float64 truncating plan and an
-explicit five-way `filters::Mode` override. The Python and .NET adapters
+explicit five-way `types::Mode` override. The Python and .NET adapters
 retain their explicit numerical settings. See the [qim3d discussion](../../docs/QIM3D_GAUSSIAN.md)
 for a proposed evaluation of integer rounding.
 

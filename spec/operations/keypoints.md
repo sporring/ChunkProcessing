@@ -51,7 +51,7 @@ The XY overload takes Shape2, ReadOnlySpan<float>, Axis (X or Y),
 ReadOnlySpan<float> (finite odd taps), PlaneBoundary, Span<float>.
 The gradient overload adds PlaneBoundary before the three destinations.
 Rust `convolve_xy_plane_into(src, [h,w], axis, taps, boundary, dst)`
-and `filters::gradient_plane_with_boundary_into(src, z, boundary, dst)`
+and `derivative::gradient_plane_with_boundary_into(src, z, boundary, dst)`
 use usize coordinates. The XY call borrows one f32 slice and the gradient borrows a [plane window](../windows.md#full-xy-plane-windows). Apply [axis](axis-pass.md)
 tap order with Float32 FMA. No padded image.
 

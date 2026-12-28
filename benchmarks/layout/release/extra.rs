@@ -1,6 +1,6 @@
 //! Additional pilot and independent six-face flood-fill oracle.
 use chunkprocessing::{
-    filters::median_windowed_into,
+    median::median_windowed_into,
     morphology::{connected_components_windowed_into, label_workspace_len},
     ViewMut, Window,
 };

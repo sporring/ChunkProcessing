@@ -100,7 +100,7 @@ Compare exactly to sequential native calls. SciPy comparisons allow
 one level per active integer pass, Float32 1e-6 absolute plus relative,
 Float64 1e-10 each.
 
-`filters::sobel_magnitude_into(src, out, work=None)` accepts Float32 and Float64.
+`sobel_magnitude_into(src, out, work=None)` accepts Float32 and Float64.
 Reflect radius one on each real axis. Differentiate with [-1,0,1] then
 smooth each other axis in increasing order with [1,2,1]. Compute taps
 in Float64, store in source precision after every axis. Square and add
@@ -127,9 +127,9 @@ Maximum, `dilate` for Dilation, `open` for Opening, `close` for Closing,
 offers `median`. Dilation reverses offsets even for an asymmetric anchor.
 Use `rank(src, op, work, dst)` for a separate result type. Preserve
 each kernel's existing scratch, validation and arithmetic. Use
-`filters::gaussian_with_boundary_into(src, &plan, mode, cval, work, dst)` with a
+`gaussian::gaussian_with_boundary_into(src, &plan, mode, cval, work, dst)` with a
 `Gaussian::new(sigma)?` coefficient plan and
-`filters::sobel_magnitude_into(src, rank, dst)`. Matching contiguous views supply
+`derivative::sobel_magnitude_into(src, rank, dst)`. Matching contiguous views supply
 three ZYX extents. Rank two uses a leading one, or a middle one for rolling
 rows in compound morphology. Validate lengths and checked products.
 
@@ -141,3 +141,18 @@ white_tophat, black_tophat numbered from zero), flat Int32 offset span
 optional radius triples, mode and double cval. Modes follow the order
 above starting at zero. Sobel adds rank. End with destination and, except
 for Sobel, scratch span. Null plus zero denotes no scratch.
+
+## Rust modules and physical boundaries
+
+Import `convolution`, `derivative`, `gaussian` and `median` directly from
+`chunkprocessing`. Gaussian derivatives use `gaussian`. Finite differences
+and Sobel use `derivative`. Existing crate-root calls retain their signatures.
+
+Dense Gaussian and morphology operations share `types::Mode`, also exported
+at the crate root. For a nonempty axis the internal `Mode::boundary` maps
+a sample coordinate plus a signed offset onto that axis. In-range indices
+pass through. One position before the first sample on a four-sample axis,
+Reflect and Nearest select index 0, Mirror selects 1, Wrap selects 3
+and Constant requests the caller's fill value. A singleton mirrors to
+index 0. No padded buffer is needed. Window boundaries remain distinct
+from physical image boundaries.

@@ -1,6 +1,6 @@
 use chunkprocessing::{
-    intensity::saturating_cast_into, maximum_windowed_into, minimum_windowed_into,
-    reductions::Statistics, vector, Ball, BinaryOp, PlaneWindow, ViewMut, Window,
+    intensity::saturating_cast_into, linear_algebra, maximum_windowed_into, minimum_windowed_into,
+    reductions::Statistics, Ball, BinaryOp, PlaneWindow, ViewMut, Window,
 };
 
 #[test]
@@ -93,18 +93,18 @@ fn vector_products_keep_separate_rounding_and_operand_order() {
     let y = [4097f32; 259];
     let mut dst = [[99.; 259]; 3];
     let v = [&x[..], &y[..], &y[..]];
-    vector::project_into(
+    linear_algebra::project_into(
         v,
         [[-1., 4097., 0.], [0., 1., -1.], [1., 0., 0.]],
         dst.each_mut().map(|d| &mut d[..]),
     )
     .unwrap();
     assert_eq!(dst, [[0.; 259], [0.; 259], x]);
-    vector::cross_into(v, [4097., 1., -1.], dst.each_mut().map(|d| &mut d[..])).unwrap();
+    linear_algebra::cross_into(v, [4097., 1., -1.], dst.each_mut().map(|d| &mut d[..])).unwrap();
     assert_eq!(dst, [[-8194.; 259], [33570816.; 259], [0.; 259]]);
     let src = [&[1.0, -0.0, f32::INFINITY, f32::NAN][..]; 3];
     let mut out = [[99.; 4]; 3];
-    vector::project_into(src, [[1.; 3]; 3], out.each_mut().map(|d| &mut d[..])).unwrap();
+    linear_algebra::project_into(src, [[1.; 3]; 3], out.each_mut().map(|d| &mut d[..])).unwrap();
     for [a, b, c, d] in out {
         assert_eq!(a, 3.);
         assert_eq!(b.to_bits(), (-0.0f32).to_bits());

@@ -1,6 +1,7 @@
 use chunkprocessing::{
     gaussian_windowed_into,
-    morphology::{Mode, Neighborhood, Operation, Rectangle},
+    morphology::{Neighborhood, Operation, Rectangle},
+    types::Mode,
     Ball, BinaryOp, Gaussian, GaussianOptions, ImageError, PlaneWindow, View, ViewMut, Window,
 };
 

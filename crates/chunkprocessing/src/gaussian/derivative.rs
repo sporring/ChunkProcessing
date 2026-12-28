@@ -142,7 +142,7 @@ fn derivative_line<T: Scalar, U: Scalar>(
     };
     for i in (0..left).chain(right..len) {
         let get = |d| {
-            mode.shift(i, d, len)
+            mode.boundary(i, d, len)
                 .map_or(cval, |q| line[q * step].into())
         };
         let mut sum = k[r] * line[i * step].into();

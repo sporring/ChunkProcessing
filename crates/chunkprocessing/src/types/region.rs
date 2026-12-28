@@ -50,6 +50,12 @@ impl<const D: usize> Shape<D> {
         self.0
     }
 
+    /// Local dimensions for an array whose complete element count fits in usize.
+    pub(crate) fn local_extents(self) -> Result<[usize; D]> {
+        self.elements()?;
+        Ok(self.0.map(|n| n as usize))
+    }
+
     /// Only call this when the complete shape must be locally addressable.
     pub fn elements(self) -> Result<usize> {
         self.0

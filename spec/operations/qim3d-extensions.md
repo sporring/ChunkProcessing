@@ -55,7 +55,7 @@ samples by parity with positive slope for a first derivative. Accumulate
 in Float64 by fused multiply-add, center then farthest pairs first,
 store to output precision per pass. Use one output-typed line of
 max(shape) elements, allocated if omitted, plus tap storage. Rust
-`filters::gaussian_derivative_into(src, params, work, dst)`
+`gaussian::gaussian_derivative_into(src, params, work, dst)`
 takes matching ZYX views and a borrowed `Derivative` with ZYX sigma, radius,
 orders, three ordered (axis, mode) passes and a scalar cval. Set excluded
 axes to zero sigma and append them to the pass list. Compare normalized finite samples

@@ -1,5 +1,5 @@
 use super::map_into;
-use crate::{region::Result, vector::check_lengths, view::matching, View, ViewMut, Window};
+use crate::{region::Result, types::check_lengths, view::matching, View, ViewMut, Window};
 
 /// Choice of strict or inclusive threshold at equality.
 #[derive(Clone, Copy, Debug)]

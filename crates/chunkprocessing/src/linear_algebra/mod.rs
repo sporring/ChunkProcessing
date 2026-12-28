@@ -1,9 +1,9 @@
 //! Vector operations on independently stored XYZ components.
-use super::check_lengths;
-use crate::{region::Result, ImageError, SymmetricMatrix3};
+use crate::types::check_lengths;
+use crate::{region::Result, ImageError, SymmetricMatrix3, Vector3};
 
 /// Write the Euclidean length of each vector given separate XYZ components.
-pub fn magnitude_into([x, y, z]: [&[f32]; 3], out: &mut [f32]) -> Result<()> {
+pub fn magnitude_into([x, y, z]: Vector3<&[f32]>, out: &mut [f32]) -> Result<()> {
     check_lengths(out.len(), [x.len(), y.len(), z.len()])?;
     for (i, d) in out.iter_mut().enumerate() {
         *d = (x[i] * x[i] + y[i] * y[i] + z[i] * z[i]).sqrt();
@@ -15,9 +15,9 @@ pub fn magnitude_into([x, y, z]: [&[f32]; 3], out: &mut [f32]) -> Result<()> {
 // measured block size is specific to the AArch64 build. No scratch.
 #[inline]
 fn vector_blocks(
-    src: [&[f32]; 3],
-    dst: [&mut [f32]; 3],
-    apply: impl Fn([&[f32]; 3], [&mut [f32]; 3]),
+    src: Vector3<&[f32]>,
+    dst: Vector3<&mut [f32]>,
+    apply: impl Fn(Vector3<&[f32]>, Vector3<&mut [f32]>),
 ) {
     const BLOCK: usize = 4096;
     if !cfg!(target_arch = "aarch64") || src[0].len() <= BLOCK {
@@ -35,9 +35,9 @@ fn vector_blocks(
 
 /// Multiply each XYZ vector by a three-row basis into three output slices.
 pub fn project_into(
-    [x, y, z]: [&[f32]; 3],
-    basis: [[f32; 3]; 3],
-    dst: [&mut [f32]; 3],
+    [x, y, z]: Vector3<&[f32]>,
+    basis: [Vector3<f32>; 3],
+    dst: Vector3<&mut [f32]>,
 ) -> Result<()> {
     check_lengths(x.len(), [x.len(), y.len(), z.len()])?;
     check_lengths(x.len(), dst.each_ref().map(|d| d.len()))?;
@@ -51,7 +51,7 @@ pub fn project_into(
     Ok(())
 }
 
-fn validate(v: [&[f32]; 3], reference: [f32; 3], n: usize) -> Result<()> {
+fn validate(v: Vector3<&[f32]>, reference: Vector3<f32>, n: usize) -> Result<()> {
     check_lengths(n, v.map(<[f32]>::len))?;
     if reference.iter().any(|a| !a.is_finite()) {
         return Err(ImageError::Kernel);
@@ -59,7 +59,7 @@ fn validate(v: [&[f32]; 3], reference: [f32; 3], n: usize) -> Result<()> {
     Ok(())
 }
 /// Sum the squares of corresponding XYZ components.
-pub fn squared_magnitude_into([x, y, z]: [&[f32]; 3], out: &mut [f32]) -> Result<()> {
+pub fn squared_magnitude_into([x, y, z]: Vector3<&[f32]>, out: &mut [f32]) -> Result<()> {
     check_lengths(out.len(), [x.len(), y.len(), z.len()])?;
     for (i, d) in out.iter_mut().enumerate() {
         *d = x[i] * x[i] + y[i] * y[i] + z[i] * z[i];
@@ -67,7 +67,7 @@ pub fn squared_magnitude_into([x, y, z]: [&[f32]; 3], out: &mut [f32]) -> Result
     Ok(())
 }
 /// Take the dot product of each vector with the same reference vector.
-pub fn dot_into(v: [&[f32]; 3], r: [f32; 3], out: &mut [f32]) -> Result<()> {
+pub fn dot_into(v: Vector3<&[f32]>, r: Vector3<f32>, out: &mut [f32]) -> Result<()> {
     validate(v, r, out.len())?;
     for (i, d) in out.iter_mut().enumerate() {
         *d = v[0][i] * r[0] + v[1][i] * r[1] + v[2][i] * r[2];
@@ -75,7 +75,7 @@ pub fn dot_into(v: [&[f32]; 3], r: [f32; 3], out: &mut [f32]) -> Result<()> {
     Ok(())
 }
 /// Write each input vector crossed with the reference vector in XYZ order.
-pub fn cross_into(v: [&[f32]; 3], r: [f32; 3], out: [&mut [f32]; 3]) -> Result<()> {
+pub fn cross_into(v: Vector3<&[f32]>, r: Vector3<f32>, out: Vector3<&mut [f32]>) -> Result<()> {
     validate(v, r, v[0].len())?;
     check_lengths(v[0].len(), out.each_ref().map(|d| d.len()))?;
     vector_blocks(v, out, |v, out| {
@@ -89,7 +89,7 @@ pub fn cross_into(v: [&[f32]; 3], r: [f32; 3], out: [&mut [f32]; 3]) -> Result<(
     Ok(())
 }
 /// Write angles to a nonzero reference in radians. A near-zero input vector gives NaN.
-pub fn angle_into(v: [&[f32]; 3], r: [f32; 3], out: &mut [f32]) -> Result<()> {
+pub fn angle_into(v: Vector3<&[f32]>, r: Vector3<f32>, out: &mut [f32]) -> Result<()> {
     validate(v, r, out.len())?;
     let [a, b, c] = r.map(f64::from);
     let scale = (a * a + b * b + c * c).sqrt();
@@ -113,7 +113,7 @@ pub fn angle_into(v: [&[f32]; 3], r: [f32; 3], out: &mut [f32]) -> Result<()> {
 /// Pointwise symmetric outer product of three existing gradient components.
 #[inline]
 pub fn outer_product3_into(
-    [gx, gy, gz]: [&[f32]; 3],
+    [gx, gy, gz]: Vector3<&[f32]>,
     dst: SymmetricMatrix3<&mut [f32]>,
 ) -> Result<()> {
     let SymmetricMatrix3 {

@@ -110,7 +110,7 @@ fn row<T: AnalysisSample>(k: &[f64], mode: super::Mode, fill: f64, line: &[T], o
     let right = n.saturating_sub(r).max(left);
     for x in (0..left).chain(right..n) {
         out[x] = T::truncate(smooth(k, |d| {
-            mode.shift(x, d, n).map_or(fill, |q| line[q].into())
+            mode.boundary(x, d, n).map_or(fill, |q| line[q].into())
         }));
     }
     if left < right {
@@ -171,7 +171,8 @@ pub fn gaussian_propagate_into<T: AnalysisSample>(
                 let stride = out.len();
                 let mode = modes[axis];
                 spans(&plan.weights[axis], out, p.cval, |d| {
-                    mode.shift(pos, d, shape[axis]).map(|q| &src[q * stride..])
+                    mode.boundary(pos, d, shape[axis])
+                        .map(|q| &src[q * stride..])
                 });
             };
             super::smoothing::plane_passes(
@@ -199,7 +200,7 @@ pub fn gaussian_propagate_into<T: AnalysisSample>(
                 }
                 for i in 0..len {
                     dst[j + i * stride] = T::truncate(smooth(k, |d| {
-                        mode.shift(i, d, len).map_or(p.cval, |q| {
+                        mode.boundary(i, d, len).map_or(p.cval, |q| {
                             (if pass == 0 {
                                 src[j + q * stride]
                             } else {

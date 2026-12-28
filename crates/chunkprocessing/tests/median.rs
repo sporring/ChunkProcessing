@@ -1,4 +1,4 @@
-use chunkprocessing::{filters::median_windowed_into, ImageError, Shape, View, ViewMut, Window};
+use chunkprocessing::{median::median_windowed_into, ImageError, Shape, View, ViewMut, Window};
 
 fn center(a: &[f32]) -> u32 {
     let mut dst = [99.];
@@ -170,7 +170,7 @@ fn wide_support_exceeds_the_row_table_without_changing_the_median() {
 
 #[test]
 fn cube_size_and_high_coordinates() {
-    use chunkprocessing::filters::median_scratch_len;
+    use chunkprocessing::median::median_scratch_len;
     assert_eq!(median_scratch_len(0), Ok(1));
     assert_eq!(median_scratch_len(31), Ok(250047));
     assert_eq!(
@@ -195,7 +195,7 @@ fn cube_size_and_high_coordinates() {
 
 #[test]
 fn singleton_axes_use_logical_extents_and_exact_scratch() {
-    use chunkprocessing::filters::{median_scratch_len_for, median_with_boundary_windowed_into};
+    use chunkprocessing::median::{median_scratch_len_for, median_with_boundary_windowed_into};
     use chunkprocessing::Boundary;
     let a = [7u16, 1, 6, 9, 2];
     for dims in [[5, 1, 1], [1, 5, 1], [1, 1, 5]] {
@@ -277,7 +277,7 @@ fn singleton_axes_use_logical_extents_and_exact_scratch() {
 }
 
 use chunkprocessing::{
-    filters::{
+    median::{
         median_plane_into, median_preferred_scratch_len, median_scratch_len_for,
         median_with_boundary_windowed_into, MedianOutput, MedianSample,
     },
@@ -393,7 +393,7 @@ where
                 }
             }
             let mut floats = vec![0f32; expected.len()];
-            chunkprocessing::filters::median_output_windowed_into(
+            chunkprocessing::median::median_output_windowed_into(
                 slabs,
                 r,
                 b,

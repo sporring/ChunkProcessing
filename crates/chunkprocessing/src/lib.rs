@@ -9,6 +9,9 @@
 //! available for this call. Place the [ViewMut] at the global origin
 //! of the output region. The caller retains the data and schedules calls.
 //!
+//! [Vector3] groups independent XYZ components for [linear_algebra].
+//! See [color] for RGB channels and [types] for complex samples used by [fft].
+//!
 //! # Choosing a kernel
 //!
 //! - Use [threshold_into] for a complete view or [threshold_windowed_into] for a region.
@@ -18,20 +21,20 @@
 //!   borrowed [PlaneWindow] or [convolve_axis_plane_into] for one axis.
 //!   See [ConvolutionSample] for weights and accumulator precision.
 //! - Use [Gaussian::new] for separable smoothing. Query
-//!   [Gaussian::workspace_len] or [filters::median_scratch_len_for] before
+//!   [Gaussian::workspace_len] or [median::median_scratch_len_for] before
 //!   renting scratch. Both return element counts.
-//! - Use [filters] for dense filters and [resampling] for resizing,
+//! - Use [derivative] for gradients, Hessians and Sobel. Use [resampling] for resizing,
 //!   coordinate maps, affine transforms and splines.
 //! - Use [structure_tensor_into] for one structure tensor field or reuse
 //!   [StructureTensor] and its scratch across calls.
 //! - For a [SymmetricMatrix3], choose [structure_tensor::symmetric_eigenvalues3_into],
 //!   [structure_tensor::symmetric_eigenvector3_into] or [structure_tensor::symmetric_eigensystem3_into]
 //!   according to the outputs you need.
-//! - For ordered replay, call [intensity::equalization::prepare_equalization] once and
-//!   reuse the prefix with [intensity::equalization::equalize_prepared_dense_into].
+//! - For ordered replay, call [intensity::prepare_equalization] once and
+//!   reuse the prefix with [intensity::equalize_prepared_dense_into].
 //! - Enable the `fft` feature for `fft::forward_real_into` and other dense
 //!   transforms. Use `fft::Plan` for repeated calls or separate axis passes.
-//! - [morphology::label_into], [fft::spectra] and [structure_tensor] include algorithms with larger working
+//! - [morphology::label_into], [fft] and [structure_tensor] include algorithms with larger working
 //!   sets. Review the individual operation before splitting the input.
 //!
 //! # A neighborhood across a seam
@@ -77,10 +80,15 @@ macro_rules! cpu_kernel {
     }};
 }
 
+pub mod color;
+pub mod convolution;
+pub mod derivative;
 pub mod fft;
-pub mod filters;
+pub mod gaussian;
 pub mod intensity;
 pub mod keypoints;
+pub mod linear_algebra;
+pub mod median;
 pub mod morphology;
 pub mod noise;
 pub mod reductions;
@@ -88,24 +96,21 @@ pub mod registration;
 pub mod resampling;
 pub mod structure_tensor;
 pub mod types;
-pub mod vector;
 
 use types::{binary, region, view, wide};
 pub use types::{
-    BinaryView, BinaryViewMut, Boundary, Halo, ImageError, Integer64, OrderedSample, PlaneWindow,
-    RankStorage, Region, Scalar, Shape, SymmetricMatrix3, View, ViewMut, Window,
+    BinaryView, BinaryViewMut, Boundary, Halo, ImageError, Integer64, Mode, OrderedSample,
+    PlaneWindow, RankStorage, Region, Scalar, Shape, SymmetricMatrix3, Vector3, View, ViewMut,
+    Window,
 };
 
-pub use filters::convolution::{
-    axis_input_range, convolve_axis_plane_into, convolve_xy_plane_into, Axis, PlaneBoundary,
-    MAX_AXIS_TAPS,
+pub use convolution::{
+    axis_input_range, convolve_axis_into, convolve_axis_plane_into, convolve_axis_windowed_into,
+    convolve_into, convolve_plane_into, convolve_windowed_into, convolve_xy_plane_into,
+    correlate_wide_into, correlate_wide_windowed_into, Axis, Convolution, ConvolutionError,
+    ConvolutionSample, PlaneBoundary, MAX_AXIS_TAPS,
 };
-pub use filters::convolution::{
-    convolve_axis_into, convolve_axis_windowed_into, convolve_into, convolve_plane_into,
-    convolve_windowed_into, correlate_wide_into, correlate_wide_windowed_into, Convolution,
-    ConvolutionError, ConvolutionSample,
-};
-pub use filters::gaussian::{
+pub use gaussian::{
     gaussian_into, gaussian_windowed_into, Gaussian, GaussianOptions, GaussianPass,
     GaussianSupport, PassOrder, Precision, Rounding,
 };

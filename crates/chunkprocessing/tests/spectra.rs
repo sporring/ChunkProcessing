@@ -1,4 +1,7 @@
-use chunkprocessing::{fft::spectra::*, ImageError, View, ViewMut};
+use chunkprocessing::{
+    fft::{self, component_into, conjugate_into, shift_into, Complex, Component, FftPlan},
+    ImageError, View, ViewMut,
+};
 use std::f64::consts::TAU;
 fn close(x: f32, y: f64) {
     assert!(
@@ -95,7 +98,7 @@ fn shift_and_validation() {
 fn polar_and_cartesian() {
     let mut pairs = [[0.; 2]; 2];
     let mut out = [0.; 2];
-    complex_into(&[3., -1.], &[4., -0.], false, &mut pairs).unwrap();
+    fft::compose_into(&[3., -1.], &[4., -0.], false, &mut pairs).unwrap();
     component_into(&pairs, Component::Magnitude, &mut out).unwrap();
     assert_eq!(out, [5., 1.]);
     component_into(&pairs, Component::Phase, &mut out).unwrap();
@@ -103,7 +106,42 @@ fn polar_and_cartesian() {
     let mut flipped = [[0.; 2]; 2];
     conjugate_into(&pairs, &mut flipped).unwrap();
     assert_eq!(flipped[0], [3., -4.]);
-    complex_into(&[2.], &[std::f64::consts::FRAC_PI_2], true, &mut pairs[..1]).unwrap();
+    fft::compose_into(&[2.], &[std::f64::consts::FRAC_PI_2], true, &mut pairs[..1]).unwrap();
     close(pairs[0][0], 0.);
     close(pairs[0][1], 2.);
+}
+
+#[test]
+fn complex_storage_uses_adjacent_real_and_imaginary_samples() {
+    use chunkprocessing::types;
+    let pair: types::Complex = [3., -4.];
+    let mut output: [Complex; 1] = [[0.; 2]];
+    conjugate_into(&[pair], &mut output).unwrap();
+    assert_eq!(output, [[3., 4.]]);
+    assert_eq!(size_of::<types::Complex>(), 8);
+    assert_eq!(align_of::<types::Complex>(), 4);
+    #[cfg(feature = "fft")]
+    {
+        let c: chunkprocessing::fft::Complex32 = types::Complex32::new(3., -4.);
+        assert_eq!([c.re, c.im], pair);
+        assert_eq!(size_of::<types::Complex32>(), 8);
+        assert_eq!(align_of::<types::Complex32>(), 4);
+        assert_eq!(std::mem::offset_of!(types::Complex32, re), 0);
+        assert_eq!(std::mem::offset_of!(types::Complex32, im), 4);
+    }
+}
+
+#[test]
+fn composition_validates_both_channels_before_writing() {
+    let mut dst = [[7., -1.]; 2];
+    let channels = [1., 2.];
+    for polar in [false, true] {
+        for (a, b) in [(1, 2), (2, 1), (1, 1)] {
+            assert_eq!(
+                fft::compose_into(&channels[..a], &channels[..b], polar, &mut dst),
+                Err(ImageError::Buffer)
+            );
+            assert_eq!(dst, [[7., -1.]; 2]);
+        }
+    }
 }

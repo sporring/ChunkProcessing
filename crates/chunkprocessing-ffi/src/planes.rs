@@ -1,6 +1,6 @@
 //! Checked scatter destinations for a clipped Z interval.
 use super::*;
-use chunkprocessing::{filters, morphology};
+use chunkprocessing::{derivative, morphology};
 
 /// Caller-owned packed Float32 output plane with active element count and global Z.
 #[repr(C)]
@@ -145,12 +145,12 @@ pub unsafe extern "C" fn cp_v1_stencil_f32(
                 let target = ViewMut::new(dst, [1, h, w])
                     .and_then(|v| v.at([z, 0, 0]))
                     .map_err(|_| INVALID)?;
-                filters::sobel_windowed_into(win, target)
+                derivative::sobel_windowed_into(win, target)
             }
             (1 | 4, [x, y, z]) => {
-                filters::gradient_plane_with_boundary_into(window()?, index, boundary, [x, y, z])
+                derivative::gradient_plane_with_boundary_into(window()?, index, boundary, [x, y, z])
             }
-            (2 | 5, [xx, xy, xz, yy, yz, zz]) => filters::hessian_plane_with_boundary_into(
+            (2 | 5, [xx, xy, xz, yy, yz, zz]) => derivative::hessian_plane_with_boundary_into(
                 window()?,
                 index,
                 boundary,
@@ -164,7 +164,7 @@ pub unsafe extern "C" fn cp_v1_stencil_f32(
                 },
             ),
             (3 | 6, [dst]) => {
-                filters::laplacian_plane_with_boundary_into(window()?, index, boundary, [dst])
+                derivative::laplacian_plane_with_boundary_into(window()?, index, boundary, [dst])
             }
             _ => return Err(INVALID),
         };

@@ -5,9 +5,16 @@
 * [Migration from 0.1.0](docs/MIGRATION.md) covers Rust source changes,
   Python and .NET calls, workspace and numerical changes.
 * The [Rust modules](docs/API.md#rust-modules) follow the source tree.
-  Use `vector`, `structure_tensor`, `intensity::equalization` and
-  `fft::spectra`. The latter works without enabling the FFT feature.
-  Shared views and matrices are available under `types` and at the crate root.
+  Use `linear_algebra`, `structure_tensor`, `intensity` and
+  `fft`. Use `fft::compose_into` to combine two channels into complex samples
+  in every build. The `fft` feature adds `fft::complex_into` for a complex
+  Fourier transform.
+  Use `color` for RGB operations. Shared views, `Vector3` and
+  `SymmetricMatrix3` are available under `types` and at the crate root.
+  [Complex samples](docs/API.md#vector-fields-and-complex-samples) are
+  available under `types` as `Complex` and, with the FFT feature, `Complex32`.
+* Import `convolution`, `derivative`, `gaussian` and `median` directly from
+  `chunkprocessing`. Gaussian filtering and morphology share `types::Mode`.
 * Rust [morphology](docs/API.md#morphology) groups structuring elements,
   extrema, connected components, object edits and distance transforms in
   `chunkprocessing::morphology`. The separate `objects` module is removed.

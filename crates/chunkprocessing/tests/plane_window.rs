@@ -1,4 +1,4 @@
-use chunkprocessing::{filters::*, *};
+use chunkprocessing::{derivative::*, median::median_plane_into, *};
 
 #[test]
 fn validate_without_multiplying_the_volume_or_copying_pixels() {

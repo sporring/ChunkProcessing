@@ -110,7 +110,7 @@ with axes (2,0) disagreed with SciPy 1.18.1 for dilation and opening,
 while the corresponding rectangular size and rank filters agreed. For Gaussian, sigma and radius refer to the selected
 axes in pass order. Preserve existing bounded ZYX execution for increasing
 axes. For reordered axes, per-axis modes or mixed output, use
-`filters::gaussian_lines_into(src, plan, passes, cval, work, dst)`.
+`gaussian::gaussian_lines_into(src, plan, passes, cval, work, dst)`.
 Modes are a scalar or one per selected axis. The ordered path uses one
 flat scratch line of max(shape) output elements, even for one pass. Each
 later pass copies a line from the preceding result into scratch before
@@ -139,7 +139,7 @@ Skip exact zero sigma, including a zero scale on the requested axis.
 On an active derivative axis use the normalized smoothing weights G at
 the chosen radius. Sum d G(d) / σ² times (sample(+d) − sample(−d))
 by Float64 FMA with d decreasing to 1. Radius zero gives zero.
-Rust `filters::gaussian_partial_into(src, plan, mode, partial, work, dst)`
+Rust `gaussian::gaussian_partial_into(src, plan, mode, partial, work, dst)`
 takes (axis, sigma) for the selected pass. Produce just one component.
 For normalized images compare to SciPy within 2e−5 Float32 or 1e−10
 Float64 absolute plus relative tolerance.

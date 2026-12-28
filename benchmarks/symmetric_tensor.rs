@@ -1,5 +1,5 @@
 //! Compile against a916f28 and this checkout using SYMMETRIC_TENSOR.md.
-use chunkprocessing::{keypoints, structure_tensor, vector, SymmetricMatrix3};
+use chunkprocessing::{keypoints, linear_algebra, structure_tensor, SymmetricMatrix3};
 use std::{hint::black_box, time::Instant};
 
 fn measure<const N: usize>(
@@ -66,8 +66,11 @@ fn main() {
             batch,
             |out| baseline::components::outer_product3_into(gradients, out).unwrap(),
             |out| {
-                vector::outer_product3_into(gradients, SymmetricMatrix3::from_upper_triangle(out))
-                    .unwrap()
+                linear_algebra::outer_product3_into(
+                    gradients,
+                    SymmetricMatrix3::from_upper_triangle(out),
+                )
+                .unwrap()
             },
         );
         measure(

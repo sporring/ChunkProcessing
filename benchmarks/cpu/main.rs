@@ -326,7 +326,7 @@ fn sweep(samples: usize) {
 // A common full-sort oracle for two algorithms. Every UInt16 value, including
 // exterior zero, has an exact Float32 representation with identical rank.
 fn medians(h: usize, w: usize, samples: usize) {
-    use chunkprocessing::filters::{median_plane_into, median_preferred_scratch_len};
+    use chunkprocessing::median::{median_plane_into, median_preferred_scratch_len};
     let dims = [5, h, w];
     let shape = Shape::new(dims.map(|n| n as u64)).unwrap();
     let x = data(5 * h * w);

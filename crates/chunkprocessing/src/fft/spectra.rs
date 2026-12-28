@@ -2,8 +2,7 @@
 use crate::{region::Result, types::filled, ImageError, View, ViewMut};
 use std::f64::consts::TAU;
 
-/// Real and imaginary components of one single-precision complex sample.
-pub type Complex = [f32; 2];
+use super::Complex;
 type Pair = [f64; 2];
 fn mul([a, b]: Pair, [c, d]: Pair) -> Pair {
     [a * c - b * d, a * d + b * c]
@@ -315,8 +314,17 @@ pub enum Component {
     Phase,
 }
 
-/// Combine two channels as Cartesian or polar components.
-pub fn complex_into(a: &[f64], b: &[f64], polar: bool, dst: &mut [Complex]) -> Result<()> {
+/// Write complex samples from real and imaginary channels (`polar = false`)
+/// or magnitudes and angles in radians (`polar = true`).
+/// Both input lengths must match the destination. No FFT is performed.
+///
+/// ```
+/// use chunkprocessing::fft;
+/// let mut samples = [[0.; 2]; 2];
+/// fft::compose_into(&[3., 1.], &[4., -2.], false, &mut samples).unwrap();
+/// assert_eq!(samples, [[3., 4.], [1., -2.]]);
+/// ```
+pub fn compose_into(a: &[f64], b: &[f64], polar: bool, dst: &mut [Complex]) -> Result<()> {
     if a.len() != dst.len() || b.len() != dst.len() {
         return Err(ImageError::Buffer);
     }

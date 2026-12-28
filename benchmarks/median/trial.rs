@@ -1,6 +1,6 @@
 //! Single-worker, benchmark-only integer median alternatives.
 use chunkprocessing::{
-    filters::{median_plane_into, median_with_boundary_windowed_into, MedianSample},
+    median::{median_plane_into, median_with_boundary_windowed_into, MedianSample},
     Boundary, Shape, View, ViewMut, Window,
 };
 

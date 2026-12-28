@@ -104,7 +104,7 @@ struct Pass<'a> {
 impl Pass<'_> {
     // CPU numerics: match the sampled floating kernel's farthest-first pairs.
     fn apply(self, i: usize, get: impl Fn(usize) -> f64) -> f64 {
-        let at = |delta| self.mode.shift(i, delta, self.n).map_or(self.fill, &get);
+        let at = |delta| self.mode.boundary(i, delta, self.n).map_or(self.fill, &get);
         self.sum(get(i), |d| (at(-d), at(d)))
     }
     fn sum(self, center: f64, pair: impl Fn(i64) -> (f64, f64)) -> f64 {
@@ -209,14 +209,14 @@ pub fn gaussian_integer_derivative_into<T: Scalar>(
                     if wide {
                         Some(slot)
                     } else {
-                        c.mode.shift(0, slot as i64 - r as i64, c.n)
+                        c.mode.boundary(0, slot as i64 - r as i64, c.n)
                     },
                     cache,
                 );
             }
             for z in 0..c.n {
                 if !wide && z > 0 {
-                    populate((z - 1) % l.slots, c.mode.shift(z, r as i64, c.n), cache);
+                    populate((z - 1) % l.slots, c.mode.boundary(z, r as i64, c.n), cache);
                 }
                 for i in 0..rows {
                     for j in 0..cols {

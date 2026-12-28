@@ -201,15 +201,15 @@ float_output!(f64, u8, i8, u16, i16, u32, i32);
 /// # Examples
 ///
 /// ```
-/// use chunkprocessing::{filters, View, ViewMut};
+/// use chunkprocessing::{median, View, ViewMut};
 ///
 /// let src: Vec<u16> = (0..125).collect();
 /// let input = View::new(&src, [5, 5, 5]).unwrap();
 /// let mut dst = [0u16; 125];
-/// let n = filters::median_preferred_scratch_len::<u16>(input.shape(), 2).unwrap();
+/// let n = median::median_preferred_scratch_len::<u16>(input.shape(), 2).unwrap();
 /// let mut work = vec![0u16; n];
 /// let output = ViewMut::new(&mut dst, [5, 5, 5]).unwrap();
-/// filters::median_into(input, 2, &mut work, output).unwrap();
+/// median::median_into(input, 2, &mut work, output).unwrap();
 /// assert_eq!((dst[62], dst[0]), (62, 0));
 /// ```
 pub fn median_preferred_scratch_len<T: MedianSample>(

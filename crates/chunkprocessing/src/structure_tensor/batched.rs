@@ -1,6 +1,8 @@
 //! Planar symmetric 3×3 problems. No per-voxel pointer tables.
 use super::{dense_eigen3, ImageError, Result, SymmetricMatrix3};
 
+use crate::Vector3;
+
 type Matrix = [f64; 6];
 type Row = [f64; 3];
 
@@ -19,7 +21,7 @@ pub fn symmetric_eigenvalues3_into(
 pub fn symmetric_eigenvector3_into(
     a: SymmetricMatrix3<&[f32]>,
     index: usize,
-    out: [&mut [f32]; 3],
+    out: Vector3<&mut [f32]>,
 ) -> Result<()> {
     if index >= 3 {
         return Err(ImageError::Bounds);

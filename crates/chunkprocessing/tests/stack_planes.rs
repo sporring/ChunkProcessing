@@ -1,4 +1,4 @@
-use chunkprocessing::{filters::*, morphology::*, reductions::*, resampling::*, *};
+use chunkprocessing::{derivative::*, morphology::*, reductions::*, resampling::*, *};
 use Interpolation::*;
 
 #[test]

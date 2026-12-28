@@ -1,8 +1,8 @@
 //! Single-worker Float32 median trials, separate from the library.
-use chunkprocessing::filters::median_plane_into;
+use chunkprocessing::median::median_plane_into;
 mod float_candidates;
 // Measure the two kernel stages without publishing a benchmark API.
-#[path = "../../crates/chunkprocessing/src/filters/median/float.rs"]
+#[path = "../../crates/chunkprocessing/src/median/float.rs"]
 mod sliding;
 use float_candidates::{apply, Method, METHODS};
 

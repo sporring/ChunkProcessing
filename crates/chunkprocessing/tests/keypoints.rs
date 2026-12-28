@@ -1,6 +1,6 @@
 use chunkprocessing::{
     convolve_xy_plane_into,
-    filters::gradient_plane_with_boundary_into,
+    derivative::gradient_plane_with_boundary_into,
     keypoints::{strict_maxima_plane_into, tensor_response3_into, TensorResponse::*},
     Axis,
     PlaneBoundary::*,
@@ -220,7 +220,7 @@ fn physical_xy_edges_do_not_replace_z_neighbors() {
 
 #[test]
 fn hessian_scores_and_replicated_diagonals() {
-    use chunkprocessing::filters::{
+    use chunkprocessing::derivative::{
         hessian_plane_with_boundary_into, laplacian_plane_with_boundary_into,
     };
     use chunkprocessing::keypoints::{hessian_response3_into, HessianResponse::*};

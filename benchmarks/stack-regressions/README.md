@@ -103,7 +103,7 @@ This omits StackProcessing dispatch, pooling, scheduling and I/O.
   and XY clipping class independently. All outputs passed. Warm measured
   calls had zero managed allocation. Native descriptor validation borrows
   the table directly. The .NET probe does not instrument the native heap.
-- In [blocked_plane](../../crates/chunkprocessing/src/filters/convolution/mod.rs),
+- In [blocked_plane](../../crates/chunkprocessing/src/convolution/mod.rs),
   both integer builds keep 128 Float32 sums (512 bytes) on the stack.
   The new 3/5-tap X loops reuse each sum across adjacent taps. In the
   optimized UInt8 5-tap interior, four outputs share a vector loop with

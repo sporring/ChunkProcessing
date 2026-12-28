@@ -30,7 +30,7 @@ Median milliseconds at σ = 1 with the other axes disabled on 64 × 96 × 128. A
 | Y | 4.082 | 3.881 | 2.486 | 1.56× |
 | X | 4.859 | 7.560 | 2.207 | 3.43× |
 
-The [Rust loops](../crates/chunkprocessing/src/filters/gaussian/mod.rs) accumulate up to 64 independent samples along X for each pair of taps. Each lane keeps its original arithmetic order. The X pass handles the two borders together when they do not overlap. Overlapping borders retain repeated reflection, and fragmented X input retains its borrowed span traversal. At fixed voxel count the X-only improvement ranged from 4.76× at width 32 to 2.72× at width 1024.
+The [Rust loops](../crates/chunkprocessing/src/gaussian/mod.rs) accumulate up to 64 independent samples along X for each pair of taps. Each lane keeps its original arithmetic order. The X pass handles the two borders together when they do not overlap. Overlapping borders retain repeated reflection, and fragmented X input retains its borrowed span traversal. At fixed voxel count the X-only improvement ranged from 4.76× at width 32 to 2.72× at width 1024.
 
 Three active passes need two caller-owned XY planes, 48 KiB at 96 × 128 UInt16. Each block uses at most 512 bytes of Float64 accumulators. The [allocation check](../crates/chunkprocessing/tests/window_allocations.rs) covers dense and split input after planning. No padded row or assembled halo is allocated. The plan still stores the active coefficient vectors. Process RSS was not measured.
 

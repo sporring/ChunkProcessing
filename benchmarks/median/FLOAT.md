@@ -4,7 +4,7 @@ On Apple M1, replacing one face per horizontal step **and** narrowing
 the rank using the previous median improved all 27 tested combinations.
 The 5³ kernel took **95.5 ms instead of 245.3 ms** for one 1024² ramp
 plane. Uniform random values took **202.4 ms instead of 336.2 ms**.
-The [production code](../../crates/chunkprocessing/src/filters/median/float.rs)
+The [production code](../../crates/chunkprocessing/src/median/float.rs)
 is safe Rust. See the [contract](../../spec/operations/median.md#float32-sliding-selection),
 [experiment plan](FLOAT_TRIAL.md), [128² observations](m1/float.csv)
 and [1024² observations](m1/float-wide.csv).

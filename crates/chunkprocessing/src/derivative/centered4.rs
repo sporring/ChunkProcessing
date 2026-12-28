@@ -1,10 +1,10 @@
 //! Shared ZYX smoothing for the five-point first derivative.
 //! Plane index 0 denotes physical Z = -2. Interior planes start at 2.
-use crate::filters::{
-    boundary::Mode,
-    gaussian::smoothing::{columns, smooth_x},
-};
 use crate::Scalar;
+use crate::{
+    gaussian::smoothing::{columns, smooth_x},
+    Mode,
+};
 
 /// Smooth an exterior row or plane. The center and outward tap always
 /// reference the edge. Only the inward tap can reach a different sample.

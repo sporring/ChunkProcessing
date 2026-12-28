@@ -30,7 +30,7 @@ fn initialize(counts: &[u64], prefix: &mut [u64], rank: &mut [u64]) {
     rank.fill(0);
 }
 
-fn validate(counts: &[u64], prefix: &[u64], rank: &[u64]) -> Result<()> {
+pub(super) fn validate(counts: &[u64], prefix: &[u64], rank: &[u64]) -> Result<()> {
     dimensions(counts, prefix, rank)?;
     if prefix[0] != 0 || prefix[counts.len()] == 0 {
         return Err(ImageError::Kernel);
@@ -50,7 +50,7 @@ fn validate(counts: &[u64], prefix: &[u64], rank: &[u64]) -> Result<()> {
 
 // Return the integer part of this occurrence's mass. Validation guarantees
 // rank < count for occupied bins, so both additions fit even at u64::MAX.
-fn advance(start: u64, count: u64, rank: &mut u64) -> u64 {
+pub(super) fn advance(start: u64, count: u64, rank: &mut u64) -> u64 {
     let j = *rank;
     if count != 0 {
         *rank = if j + 1 == count { 0 } else { j + 1 };
@@ -207,8 +207,6 @@ fn domain<K: Scalar>(keys: &[K], bins: usize) -> Result<[f64; 2]> {
     }
     Ok([lo, hi])
 }
-
-mod integer64;
 
 /// Sparse model keys with a type-specific interpolation and rounding rule.
 pub trait SparseKey: Copy {

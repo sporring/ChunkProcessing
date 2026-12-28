@@ -1,5 +1,5 @@
 //! Merge valid samples only. Exclude halos and unused rented capacity.
-use crate::{region::Result, ImageError};
+use crate::{region::Result, ImageError, Vector3};
 
 /// Mergeable scalar statistics with a centered sum of squares.
 #[derive(Clone, Copy, Debug)]
@@ -340,7 +340,7 @@ impl<'a> Equalizer<'a> {
         }
         let mut prefix = crate::types::filled(counts.len() + 1, 0)?;
         let mut rank = crate::types::filled(counts.len(), 0)?;
-        crate::intensity::equalization::prepare_equalization(counts, &mut prefix, &mut rank)?;
+        crate::intensity::prepare_equalization(counts, &mut prefix, &mut rank)?;
         Ok(Self {
             counts,
             prefix,
@@ -355,7 +355,7 @@ impl<'a> Equalizer<'a> {
     /// Replay one span without allocating. Bin zero is the minimum of T.
     /// Use the same sample type throughout each ordered sweep.
     pub fn apply<T: DenseSample>(&mut self, src: &[T], dst: &mut [T]) -> Result<()> {
-        crate::intensity::equalization::apply_dense(
+        crate::intensity::apply_dense(
             src,
             self.counts,
             &self.prefix,
@@ -374,13 +374,13 @@ pub struct Moments3 {
     /// Number of samples accumulated.
     pub count: u64,
     /// Accumulated X, Y and Z component sums.
-    pub sums: [f64; 3],
+    pub sums: Vector3<f64>,
     /// Accumulated symmetric products in XX, XY, XZ, YY, YZ, ZZ order.
     pub products: [f64; 6],
 }
 impl Moments3 {
     /// Accumulate the next aligned component slices.
-    pub fn update(&mut self, [x, y, z]: [&[f32]; 3]) -> Result<()> {
+    pub fn update(&mut self, [x, y, z]: Vector3<&[f32]>) -> Result<()> {
         if x.len() != y.len() || x.len() != z.len() {
             return Err(ImageError::Buffer);
         }

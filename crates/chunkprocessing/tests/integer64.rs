@@ -1,4 +1,4 @@
-use chunkprocessing::{intensity::equalization::*, resampling::*, *};
+use chunkprocessing::{intensity::equalize_keys_into, resampling::*, *};
 
 #[test]
 fn exact_windows_and_classification() {
@@ -16,7 +16,7 @@ fn exact_windows_and_classification() {
     assert_eq!(dst, [b + 1, u64::MAX, u64::MAX]);
     minimum_windowed_into(src, [true; 3], ViewMut::new(&mut dst, dims).unwrap()).unwrap();
     assert_eq!(dst, [b; 3]);
-    filters::median_with_boundary_windowed_into(
+    median::median_with_boundary_windowed_into(
         src,
         1,
         Boundary::Reflect,
@@ -179,28 +179,14 @@ fn singleton_and_invalid_sparse_state() {
     let mut dst = [99; 3];
     for (p, r) in [([1, 1], 0), ([0, 0], 0), ([0, 2], 0), ([0, 1], 1)] {
         rank[0] = r;
-        assert!(intensity::equalization::equalize_keys_into(
-            &[1, 2, 3],
-            &[v],
-            &[1],
-            &p,
-            &mut rank,
-            &mut dst
-        )
-        .is_err());
+        assert!(
+            intensity::equalize_keys_into(&[1, 2, 3], &[v], &[1], &p, &mut rank, &mut dst).is_err()
+        );
         assert_eq!(rank, [r]);
         assert_eq!(dst, [99; 3]);
     }
     rank.fill(0);
-    intensity::equalization::equalize_keys_into(
-        &[0, v, 1],
-        &[v],
-        &[1],
-        &[0, 1],
-        &mut rank,
-        &mut dst,
-    )
-    .unwrap();
+    intensity::equalize_keys_into(&[0, v, 1], &[v], &[1], &[0, 1], &mut rank, &mut dst).unwrap();
     assert_eq!(dst, [v; 3]);
     assert_eq!(rank, [0]);
 }

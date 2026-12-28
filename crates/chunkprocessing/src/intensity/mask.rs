@@ -1,5 +1,5 @@
 use super::map_into;
-use crate::{region::Result, vector::check_lengths};
+use crate::{region::Result, types::check_lengths};
 
 /// Bitwise byte operations and directional mask difference.
 #[derive(Clone, Copy)]

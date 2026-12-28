@@ -1,6 +1,6 @@
 //! Compare dense and independently owned Z planes. No external runtime.
 use chunkprocessing::{
-    filters::{median_scratch_len, median_windowed_into},
+    median::{median_scratch_len, median_windowed_into},
     Shape, View, ViewMut, Window,
 };
 use std::time::Instant;

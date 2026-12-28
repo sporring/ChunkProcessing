@@ -1,7 +1,18 @@
 //! Single-threaded resident CPU measurements. Verify all samples outside timing.
 use chunkprocessing::{
-    fft::spectra::*, filters::*, intensity::*, morphology::*, reductions::*, registration,
-    resampling::*, structure_tensor::*, vector::*, *,
+    color::map_rgb_into,
+    derivative::{derivative_windowed_into, sobel_windowed_into},
+    fft::FftPlan,
+    gaussian::box_filter,
+    intensity::*,
+    linear_algebra::magnitude_into,
+    median::median_windowed_into,
+    morphology::*,
+    reductions::*,
+    registration,
+    resampling::*,
+    structure_tensor::*,
+    *,
 };
 use std::{hint::black_box, time::Instant};
 

@@ -1,0 +1,25 @@
+use super::{region::Result, ImageError};
+
+/// Components in Cartesian order `[x, y, z]`, independent of spatial indexing.
+///
+/// Use `Vector3<f32>` for one vector, `Vector3<&[f32]>` for three borrowed
+/// component buffers or `Vector3<ViewMut<f32, 3>>` for a gradient destination.
+/// This is an array. The kernel checks the lengths or positions of the
+/// components, which can come from independent allocations.
+///
+/// ```
+/// use chunkprocessing::{linear_algebra::magnitude_into, Vector3};
+/// let field: Vector3<&[f32]> = [&[3., 0.], &[4., 0.], &[0., 2.]];
+/// let mut lengths = [0.; 2];
+/// magnitude_into(field, &mut lengths).unwrap();
+/// assert_eq!(lengths, [5., 2.]);
+/// ```
+pub type Vector3<C> = [C; 3];
+
+pub(crate) fn check_lengths<const N: usize>(expected: usize, lengths: [usize; N]) -> Result<()> {
+    if lengths == [expected; N] {
+        Ok(())
+    } else {
+        Err(ImageError::Buffer)
+    }
+}

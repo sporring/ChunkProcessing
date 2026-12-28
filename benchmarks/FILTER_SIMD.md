@@ -39,7 +39,7 @@ The [Rust slab host](maximum.rs) on 96 × 256 × 320 went from 16.077 to 8.136 m
 
 ## Float32 convolution
 
-The previous loop updated the destination for each X tap. For widths 3, 5, 7, 9 and 11 that fit the input row, the [revised loop](../crates/chunkprocessing/src/filters/convolution/mod.rs) keeps partial sums across the X taps and clips the two edges separately. Release assembly showed vector `fmul.4s` and `fadd.4s` in tap order. Other kernel widths and rows shorter than the kernel keep the general shifted-row path. Split rows continue to use borrowed spans.
+The previous loop updated the destination for each X tap. For widths 3, 5, 7, 9 and 11 that fit the input row, the [revised loop](../crates/chunkprocessing/src/convolution/mod.rs) keeps partial sums across the X taps and clips the two edges separately. Release assembly showed vector `fmul.4s` and `fadd.4s` in tap order. Other kernel widths and rows shorter than the kernel keep the general shifted-row path. Split rows continue to use borrowed spans.
 
 Milliseconds per 64 × 96 × 128 volume for the [asymmetric sweep](SWEEP.md), previous → revised. The F# host uses actual pooled StackProcessing chunks and the .NET wrapper. The Python column uses the private adapter. These are resident filter timings. No I/O or full pipeline scheduling is timed.
 

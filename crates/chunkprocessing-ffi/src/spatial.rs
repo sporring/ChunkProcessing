@@ -1,6 +1,6 @@
 //! Borrowed line windows and color/component spans.
 use super::*;
-use chunkprocessing::{intensity, vector, Ball, BallPass, BinaryOp};
+use chunkprocessing::{color, intensity, linear_algebra, Ball, BallPass, BinaryOp};
 
 const XY_BASE: u8 = 128;
 
@@ -135,7 +135,7 @@ pub unsafe extern "C" fn cp_v1_rgb_split(
         disjoint(&ranges)?;
         // SAFETY: all four ranges checked pairwise above.
         unsafe {
-            vector::split_rgb_into(
+            color::split_rgb_into(
                 slice::from_raw_parts(src, size(len)?),
                 [r, g, b].map(|p| slice::from_raw_parts_mut(p, n)),
             )
@@ -145,7 +145,7 @@ pub unsafe extern "C" fn cp_v1_rgb_split(
 }
 
 macro_rules! components_into {
-    ($name:ident,$ty:ty,$func:ident) => {
+    ($name:ident,$ty:ty,$func:path) => {
         /// # Safety
         /// Caller guarantees live immutable input spans and exclusive writable output.
         #[no_mangle]
@@ -171,14 +171,18 @@ macro_rules! components_into {
                     ]
                 };
                 let out = unsafe { slice::from_raw_parts_mut(dst, n) };
-                vector::$func(inputs, out).map_err(|_| INVALID)
+                $func(inputs, out).map_err(|_| INVALID)
             })
         }
     };
 }
-components_into!(cp_v1_rgb_join, u8, join_rgb_into);
-components_into!(cp_v1_magnitude_f32, f32, magnitude_into);
-components_into!(cp_v1_squared_magnitude_f32, f32, squared_magnitude_into);
+components_into!(cp_v1_rgb_join, u8, color::join_rgb_into);
+components_into!(cp_v1_magnitude_f32, f32, linear_algebra::magnitude_into);
+components_into!(
+    cp_v1_squared_magnitude_f32,
+    f32,
+    linear_algebra::squared_magnitude_into
+);
 
 /// # Safety
 /// Caller provides live immutable input spans and three exclusive destinations.
@@ -220,7 +224,7 @@ pub unsafe extern "C" fn cp_v1_project3_f32(
             let inputs = [x, y, z].map(|p| slice::from_raw_parts(p, n));
             let basis = rows.cast::<[[f32; 3]; 3]>().read();
             let targets = [a, b, c].map(|p| slice::from_raw_parts_mut(p, n));
-            vector::project_into(inputs, basis, targets)
+            linear_algebra::project_into(inputs, basis, targets)
         }
         .map_err(|_| INVALID)
     })
@@ -301,7 +305,7 @@ pub unsafe extern "C" fn cp_v1_rgb_map(
         let a = unsafe { read(src, n, &output)? };
         let lut = unsafe { read(table, 768, &output)? };
         let b = unsafe { slice::from_raw_parts_mut(dst, n) };
-        vector::map_rgb_into(a, lut, b).map_err(|_| INVALID)
+        color::map_rgb_into(a, lut, b).map_err(|_| INVALID)
     })
 }
 
@@ -352,7 +356,7 @@ pub unsafe extern "C" fn cp_v1_outer_product3_f32(
         // SAFETY: all nine ranges validated before borrowing. Only immutable
         // inputs can overlap and the call does not retain any borrow.
         unsafe {
-            vector::outer_product3_into(
+            linear_algebra::outer_product3_into(
                 [gx, gy, gz].map(|p| slice::from_raw_parts(p, n)),
                 SymmetricMatrix3::from_upper_triangle(
                     [xx, xy, xz, yy, yz, zz].map(|p| slice::from_raw_parts_mut(p, n)),

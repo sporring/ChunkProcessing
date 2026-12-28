@@ -1,6 +1,6 @@
 //! D3. The diagnostic uses an independently gathered and fully sorted box.
 //! Mirror pivot order and face rotation to count how selection is resolved.
-use chunkprocessing::{filters::median_windowed_into, Shape, View, ViewMut, Window};
+use chunkprocessing::{median::median_windowed_into, Shape, View, ViewMut, Window};
 use std::fs::File;
 use std::io::{BufReader, BufWriter, Read, Write};
 use std::time::Instant;

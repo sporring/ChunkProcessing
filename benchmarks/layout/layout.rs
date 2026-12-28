@@ -1,6 +1,6 @@
 use chunkprocessing::{
     convolve_windowed_into,
-    filters::{median_preferred_scratch_len, median_windowed_into},
+    median::{median_preferred_scratch_len, median_windowed_into},
     maximum_windowed_into, threshold_windowed_into, Comparison, Shape, View, ViewMut, Window,
 };
 use std::{

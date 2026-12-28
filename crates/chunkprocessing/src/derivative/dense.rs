@@ -1,12 +1,11 @@
 //! Dense gradient, Hessian and structure tensor plans.
 use super::centered4;
-use crate::filters::{
-    boundary::Mode,
-    dimensions,
+use crate::{
     gaussian::{
         reflect_forward,
         smoothing::{columns, odd_columns, odd_x, smooth_x},
     },
+    Mode,
 };
 use crate::{region::Result, ImageError, Scalar, Shape, View};
 use crate::{Gaussian, GaussianOptions};
@@ -97,7 +96,7 @@ impl Analysis {
 
     /// Return the number of typed scratch elements for this ZYX shape.
     pub fn workspace_len(&self, shape: Shape<3>) -> Result<usize> {
-        let shape = dimensions(shape)?;
+        let shape = shape.local_extents()?;
         let [depth, h, w] = shape;
         let planes = 2 + self.slots() + 3 * usize::from(self.tensor());
         let base = (h * w).checked_mul(planes).ok_or(ImageError::Overflow)?;
@@ -119,7 +118,7 @@ impl Analysis {
         out: &mut [&mut [T]],
     ) -> Result<()> {
         let domain = src.shape();
-        let shape = dimensions(domain)?;
+        let shape = domain.local_extents()?;
         let src = src.packed(src.region()).ok_or(ImageError::Layout)?;
         let n = src.len();
         let count = match self.kind {

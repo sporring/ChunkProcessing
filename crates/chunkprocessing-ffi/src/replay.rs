@@ -1,6 +1,6 @@
 //! Two writable spans for equalization. Validate every pair before borrowing.
 use super::*;
-use chunkprocessing::{intensity::equalization, noise};
+use chunkprocessing::{intensity, noise};
 
 fn failure(error: chunkprocessing::ImageError) -> i32 {
     match error {
@@ -43,7 +43,7 @@ pub unsafe extern "C" fn cp_v1_prepare_equalization(
         // SAFETY: input checks both ranges before either output is borrowed.
         unsafe {
             let counts = input(counts, n, &a, &b)?;
-            equalization::prepare_equalization(
+            intensity::prepare_equalization(
                 counts,
                 slice::from_raw_parts_mut(prefix, np),
                 slice::from_raw_parts_mut(rank, nr),
@@ -81,7 +81,7 @@ macro_rules! equalize {
                     $(let $keys = input($keys, nkeys, &a, &b)?;)?
                     let counts = input(counts, nc, &a, &b)?;
                     let prefix = input(prefix, np, &a, &b)?;
-                    equalization::$op(
+                    intensity::$op(
                         x, $($keys,)? counts, prefix,
                         slice::from_raw_parts_mut(rank, nr),
                         if len == 0 { &mut [] } else { slice::from_raw_parts_mut(dst, len) },
@@ -128,7 +128,7 @@ macro_rules! prepared_dense {
                     } else {
                         slice::from_raw_parts_mut(dst, len)
                     };
-                    equalization::equalize_prepared_dense_into(x, p, r, y).map_err(failure)
+                    intensity::equalize_prepared_dense_into(x, p, r, y).map_err(failure)
                 }
             })
         }

@@ -16,7 +16,7 @@ impl<T: GreySample> Neighborhood<'_, T> {
 
     /// Return the number of typed scratch elements for this ZYX shape.
     pub fn workspace_len(&self, op: Operation, shape: Shape<3>) -> Result<usize> {
-        let shape = dimensions(shape)?;
+        let shape = shape.local_extents()?;
         if self.offsets.is_empty() || (!T::TOPHAT && matches!(op, WhiteTophat | BlackTophat)) {
             return Err(ImageError::Kernel);
         }
@@ -60,7 +60,7 @@ impl<T: GreySample> Neighborhood<'_, T> {
         let work = work
             .get_mut(..self.workspace_len(op, domain)?)
             .ok_or(ImageError::Workspace)?;
-        let shape = dimensions(domain)?;
+        let shape = domain.local_extents()?;
         let [depth, h, w] = shape;
         let area = h * w;
         if op == Median {
@@ -88,9 +88,9 @@ impl<T: GreySample> Neighborhood<'_, T> {
                     let (sy, shift) = if rows == h {
                         (Some(0), sign * dy as i64)
                     } else {
-                        (self.mode.shift(y, sign * dy as i64, h), 0)
+                        (self.mode.boundary(y, sign * dy as i64, h), 0)
                     };
-                    let sz = self.mode.shift(z, sign * dz as i64, depth);
+                    let sz = self.mode.boundary(z, sign * dz as i64, depth);
                     let plane = sz.zip(sy).map(|(pz, py)| {
                         let key = py * depth + pz;
                         let slot = key % slots;
@@ -139,7 +139,7 @@ impl<T: GreySample> Neighborhood<'_, T> {
         for &[dz, dy, dx] in self.offsets {
             let plane = self
                 .mode
-                .shift(z, sign * dz as i64, d)
+                .boundary(z, sign * dz as i64, d)
                 .map(|p| &src[p * h * w..(p + 1) * h * w]);
             combine(
                 (self.mode, self.cval),
@@ -169,7 +169,7 @@ impl<T: GreySample> Neighborhood<'_, T> {
         let work = work
             .get_mut(..self.workspace_len(op, domain)?)
             .ok_or(ImageError::Workspace)?;
-        let shape = dimensions(domain)?;
+        let shape = domain.local_extents()?;
         if op == Median {
             return self.select_median(shape, src, dst, work);
         }
@@ -185,8 +185,8 @@ impl<T: GreySample> Neighborhood<'_, T> {
                 let best = &mut block[..out.len()];
                 best.fill(initial);
                 for &[dz, dy, dx] in self.offsets {
-                    let z = self.mode.shift(i / h, dz.into(), d);
-                    let y = self.mode.shift(i % h, dy.into(), h);
+                    let z = self.mode.boundary(i / h, dz.into(), d);
+                    let y = self.mode.boundary(i % h, dy.into(), h);
                     let source = z.zip(y).map(|(z, y)| &src[(z * h + y) * w..][..w]);
                     let merge = |a: T, b: T| {
                         if max {
@@ -211,7 +211,7 @@ impl<T: GreySample> Neighborhood<'_, T> {
                     let border = |j: usize, v: &mut T| {
                         let value = self
                             .mode
-                            .shift(x + j, dx, w)
+                            .boundary(x + j, dx, w)
                             .map_or(self.cval, |q| source[q]);
                         *v = merge(*v, value);
                     };
@@ -265,8 +265,8 @@ impl<T: GreySample> Neighborhood<'_, T> {
                 let mut remaining = &mut rows[..];
                 for group in self.offsets.chunk_by(|a, b| a[..2] == b[..2]) {
                     let [dz, dy, _] = group[0];
-                    let z = self.mode.shift(i / h, dz.into(), d);
-                    let y = self.mode.shift(i % h, dy.into(), h);
+                    let z = self.mode.boundary(i / h, dz.into(), d);
+                    let y = self.mode.boundary(i % h, dy.into(), h);
                     let source = z.zip(y).map_or(src.len(), |(z, y)| (z * h + y) * w);
                     let (votes, rest) = remaining.split_at_mut(group.len());
                     votes.fill(source);
@@ -278,7 +278,7 @@ impl<T: GreySample> Neighborhood<'_, T> {
                     {
                         *sample = self
                             .mode
-                            .shift(x, dx.into(), w)
+                            .boundary(x, dx.into(), w)
                             .and_then(|q| src.get(*row + q))
                             .copied()
                             .unwrap_or(self.cval);

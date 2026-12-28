@@ -171,7 +171,7 @@ impl<'a> HistogramView<'a> {
 
     /// Fill a cumulative prefix and reset ranks without rechecking the total.
     pub fn prepare_equalization(self, prefix: &mut [u64], rank: &mut [u64]) -> Result<()> {
-        crate::intensity::equalization::prepare_checked(self.counts, prefix, rank)
+        crate::intensity::prepare_checked(self.counts, prefix, rank)
     }
 }
 

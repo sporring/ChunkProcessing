@@ -5,7 +5,7 @@ use super::*;
 /// Dilation reverses the offsets, while maximum uses them directly.
 ///
 /// ```
-/// use chunkprocessing::{morphology::{Mode, Operation, Rectangle}, View, ViewMut};
+/// use chunkprocessing::{morphology::{Operation, Rectangle}, Mode, View, ViewMut};
 /// # fn main() -> Result<(), chunkprocessing::ImageError> {
 /// let rect = Rectangle {
 ///     size: [1, 1, 2], anchor: [0; 3], mode: Mode::Nearest, cval: 0u16,
@@ -34,7 +34,7 @@ impl<T: GreySample> Rectangle<T> {
 
     /// Return the number of typed scratch elements for this ZYX shape.
     pub fn workspace_len(&self, op: Operation, shape: Shape<3>) -> Result<usize> {
-        let shape = dimensions(shape)?;
+        let shape = shape.local_extents()?;
         if op == Median
             || (!T::TOPHAT && matches!(op, WhiteTophat | BlackTophat))
             || (0..3).any(|i| self.anchor[i] >= self.size[i] || self.size[i] > i32::MAX as usize)
@@ -115,7 +115,7 @@ impl<T: GreySample> Rectangle<T> {
         let work = work
             .get_mut(..self.workspace_len(op, shape)?)
             .ok_or(ImageError::Workspace)?;
-        let shape = dimensions(shape)?;
+        let shape = shape.local_extents()?;
         let stages: &[Operation] = match op {
             Opening | WhiteTophat => &[Minimum, Dilation],
             Closing | BlackTophat => &[Dilation, Minimum],
@@ -166,7 +166,7 @@ impl<T: GreySample> Rectangle<T> {
                         for (j, v) in line[left..left + len].iter_mut().enumerate() {
                             *v = read(j);
                         }
-                        let border = |offset| mode.shift(0, offset, len).map_or(self.cval, read);
+                        let border = |offset| mode.boundary(0, offset, len).map_or(self.cval, read);
                         for (j, v) in line[..left].iter_mut().enumerate() {
                             *v = border(j as i64 - left as i64);
                         }

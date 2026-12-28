@@ -17,20 +17,20 @@ allocation is introduced. Use rank three unless specified.
 
 | Module | Signatures and shape rules |
 |---|---|
-| `filters` | `gaussian_with_boundary_into(src, plan, mode, cval, work, dst)`, `gaussian_partial_into(src, plan, mode, (axis, sigma), work, dst)`, `gaussian_lines_into(src, plan, passes, cval, work, dst)`. Matching shapes. |
-| `filters` | `gaussian_derivative_into(src, params, work, dst)`, `gaussian_integer_derivative_into(src, params, work, dst)`, `gaussian_propagate_into(src, params, work, dst)`. Matching shapes. |
-| `filters` | `sobel_magnitude_into(src, rank, dst)`, `sobel_saturating_into(src, rank, dst)`, `sobel_wide_into(src, rank, dst)`. Matching shapes. Keep spatial rank explicit for singleton axes. |
+| `gaussian` | `gaussian_with_boundary_into(src, plan, mode, cval, work, dst)`, `gaussian_partial_into(src, plan, mode, (axis, sigma), work, dst)`, `gaussian_lines_into(src, plan, passes, cval, work, dst)`. Matching shapes. |
+| `gaussian` | `gaussian_derivative_into(src, params, work, dst)`, `gaussian_integer_derivative_into(src, params, work, dst)`, `gaussian_propagate_into(src, params, work, dst)`. Matching shapes. |
+| `derivative` | `sobel_magnitude_into(src, rank, dst)`, `sobel_saturating_into(src, rank, dst)`, `sobel_wide_into(src, rank, dst)`. Matching shapes. Keep spatial rank explicit for singleton axes. |
 | `resampling` | `resample_2d_into(src, spacing, mode, dst)`, `resize_pair_into([lower, upper], spacing, fraction, mode, dst)`, `euler_2d_into(src, transform, mode, dst)`. YX views. Both source planes must match. Euler preserves shape. |
 | `resampling` | `resample_into(src, mapping, options, dst)` and `Spline::resample_into(&self, src, mapping, work, dst)`. Destination determines output shape. |
 | `resampling` | `resample_strided_into(src, shape, strides, mapping, options, dst)` and `Spline::resample_strided_into(&self, src, shape, strides, mapping, work, dst)`. Source remains a flat borrow with explicit ZYX element strides, including non-unit X. Destination is a view. |
-| `fft::spectra` | `shift_into(src, dst)` with matching extents. |
+| `fft` | `compose_into(a, b, polar, dst)` with equal lengths and `shift_into(src, dst)` with matching extents. |
 
 ## Windows and planes
 
 | Module | Signatures and shape rules |
 |---|---|
-| `filters` | `median_windowed_into(src, radius, scratch, dst)`, `median_with_boundary_windowed_into(src, radius, boundary, scratch, dst)`, `median_output_windowed_into(src, radius, boundary, scratch, dst)`. Destination retains global origin. |
-| `filters` | `median_plane_into(src, z, radius, scratch, dst)` takes a contiguous zero-origin YX `ViewMut` matching the plane. Z remains explicit. |
+| `median` | `median_windowed_into(src, radius, scratch, dst)`, `median_with_boundary_windowed_into(src, radius, boundary, scratch, dst)`, `median_output_windowed_into(src, radius, boundary, scratch, dst)`. Destination retains global origin. |
+| `median` | `median_plane_into(src, z, radius, scratch, dst)` takes a contiguous zero-origin YX `ViewMut` matching the plane. Z remains explicit. |
 | `morphology` | `connected_components_windowed_into(src, parents, dst)`, `label_windowed_into(src, connectivity, parents, dst)` take contiguous zero-origin `ViewMut` covering the entire domain. |
 | `morphology` | `label_plane_into(mask, previous, shape, used, parents, labels)`. Flat planes share one YX shape. |
 | `morphology` | `signed_distance_slab_into(masks, domain, radius, first, field, line, outputs)`. For a combined read/write provider use `signed_distance_planes_into(planes, domain, radius, first, field, line)`. The provider is the in-place argument. |

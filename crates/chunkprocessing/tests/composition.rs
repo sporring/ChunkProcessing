@@ -1,4 +1,6 @@
-use chunkprocessing::{vector::*, Ball, BinaryFilter::*, BinaryOp, SymmetricMatrix3};
+use chunkprocessing::{
+    color::*, linear_algebra::*, Ball, BinaryFilter::*, BinaryOp, SymmetricMatrix3,
+};
 #[test]
 fn plans() {
     for (r, n) in [(0, 0), (1, 3), (3, 7), (5, 13), (32, 13)] {
@@ -207,4 +209,26 @@ fn outer_product3_invalid_lengths_are_atomic() {
         SymmetricMatrix3::from_upper_triangle(out.each_mut().map(|a| &mut a[..0]))
     )
     .is_err());
+}
+
+#[test]
+fn vector_field_borrows_independent_xyz_components() {
+    use chunkprocessing::types::Vector3;
+    let x = [1., 2.];
+    let y = [3., 4.];
+    let z = [5., 6.];
+    let src: Vector3<&[f32]> = [&x, &y, &z];
+    let axis: Vector3<f32> = [0., 0., 1.];
+    let mut a = [99.; 3];
+    let mut b = [99.; 3];
+    let mut c = [99.; 3];
+    let dst: Vector3<&mut [f32]> = [&mut a[..2], &mut b[..2], &mut c[..2]];
+    cross_into(src, axis, dst).unwrap();
+    assert_eq!(a, [3., 4., 99.]);
+    assert_eq!(b, [-1., -2., 99.]);
+    assert_eq!(c, [0., 0., 99.]);
+    assert_eq!(
+        std::mem::size_of_val(&src),
+        3 * std::mem::size_of::<&[f32]>()
+    );
 }

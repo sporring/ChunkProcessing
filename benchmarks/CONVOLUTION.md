@@ -8,7 +8,7 @@ These are dense Float32 convolution measurements. For the three separable 1D pas
 
 ## Does the halo copy matter?
 
-The [Rust driver](convolution.rs) uses the [same plane kernel](../crates/chunkprocessing/src/filters/convolution/mod.rs) in both variants. Each staged call copies all available planes, including the center, into reusable contiguous scratch. Borrowing avoids copying 766 planes, **191.5 MiB per volume**, and avoids 768 KiB of staging storage. Every internal boundary uses its actual neighbors.
+The [Rust driver](convolution.rs) uses the [same plane kernel](../crates/chunkprocessing/src/convolution/mod.rs) in both variants. Each staged call copies all available planes, including the center, into reusable contiguous scratch. Borrowing avoids copying 766 planes, **191.5 MiB per volume**, and avoids 768 KiB of staging storage. Every internal boundary uses its actual neighbors.
 
 | Case | Borrowed medians, ms | Copied medians, ms |
 |---|---|---|

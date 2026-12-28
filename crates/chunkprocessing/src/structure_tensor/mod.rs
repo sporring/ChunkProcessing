@@ -1,6 +1,6 @@
 //! Slab structure tensors and global population PCA.
 use crate::{
-    filters::derivative_windowed_into, region::Result, types::filled, view::matching, Gaussian,
+    derivative::derivative_windowed_into, region::Result, types::filled, view::matching, Gaussian,
     GaussianOptions, Halo, ImageError, Region, Shape, View, ViewMut, Window,
 };
 

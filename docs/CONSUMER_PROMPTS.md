@@ -22,8 +22,9 @@ with `QIM3D_BACKEND=auto`. The runner builds into qim3d's own target directory.
 QIM3D_BACKEND=require uv run --locked --no-default-groups --group test python -m scripts.run_chunkprocessing -- -m pytest tests/filters tests/morphology tests/operations tests/processing/test_translation.py tests/processing/test_chunkprocessing_analysis.py tests/processing/test_structure_tensor.py tests/segmentation/test_segmentation.py
 ```
 
-The Rust module moves to `vector`, `structure_tensor`,
-`intensity::equalization` and `fft::spectra` require no Python renames.
+The Rust module moves to `convolution`, `derivative`, `gaussian`, `median`,
+`types::Mode`, `color`, `linear_algebra`, `structure_tensor`,
+`intensity` and `fft` require no Python renames.
 Complete images use the short names and explicit windows use `apply_windowed` or `*_windowed_into`.
 Python still uses module functions or the same calls on an open backend.
 Keep qim3d on the whole-array path. Preserve public signatures, default
@@ -73,8 +74,9 @@ dotnet build StackProcessing.sln -c Release
 dotnet test StackProcessing.sln -c Release --no-build
 ```
 
-The Rust module moves to `vector`, `structure_tensor`,
-`intensity::equalization` and `fft::spectra` leave the .NET entry points
+The Rust module moves to `convolution`, `derivative`, `gaussian`, `median`,
+`types::Mode`, `color`, `linear_algebra`, `structure_tensor`,
+`intensity` and `fft` leave the .NET entry points
 unchanged. Rust uses short names for complete views and `apply_windowed` or
 `*_windowed_into` for explicit windows. The .NET methods retain
 `Native.*Into`, `Native.*WindowInto` and the dedicated plane calls.

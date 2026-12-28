@@ -129,8 +129,8 @@ Both paths use the same numerical kernel.
 | .NET | `Native.MaximumInto(shape, src, dst)` | `Native.MaximumWindowInto<T>(shape, slabs, z, dst)` |
 
 In Rust, pass the source first, then parameters, workspace and the
-destination. For example, use `filters::median_into(src, radius, work, dst)`
-or `filters::median_windowed_into(window, radius, work, dst)`. See the
+destination. For example, use `median::median_into(src, radius, work, dst)`
+or `median::median_windowed_into(window, radius, work, dst)`. See the
 [v0.2.0 signatures](spec/operations/argument-order.md) for multi-output calls.
 
 For [Gaussian smoothing](docs/API.md#gaussian-smoothing), prepare `let g = Gaussian::new([sz, sy, sx])?;`
@@ -166,13 +166,18 @@ storage contract and which entry points support streaming.
 ## What you can compute
 
 The [Rust module map](docs/API.md#rust-modules) follows the source
-directories. For example, use `vector::rgb` for packed color channels,
-`structure_tensor` for eigensystems and `intensity::equalization` for ordered
+directories. For example, use `color` for RGB channels,
+`structure_tensor` for eigensystems and `intensity` for ordered
 histogram replay. The [migration guide](docs/MIGRATION.md#rust-source-changes)
 lists changed imports for v0.2.0. Python and .NET keep their own call names.
 
+The [shared types](docs/API.md#vector-fields-and-complex-samples) describe
+the storage. For example, `Vector3<&[f32]>` borrows the X, Y and Z
+components of a vector image from three independent buffers.
+
 - [Filters](docs/API.md#filters) include median, convolution, Gaussian smoothing and derivatives.
 - [Morphology](docs/API.md#morphology) includes extrema, [exact and zonohedral ball operations](docs/API.md#ball-morphology-in-rust), connected components, bounding boxes and distance transforms. Import them from `chunkprocessing::morphology` in the Rust development API.
+- [Fourier transforms](docs/API.md#fourier-transforms) include real and complex transforms. In the Rust development API, `fft::compose_into` combines two channels and `fft::complex_into` transforms a complex volume with the `fft` feature.
 - [Resampling](docs/API.md#resampling) includes resizing, coordinate interpolation and affine transformations.
 - [Measurements and features](docs/API.md#measurements-and-features) include statistics, [histogram moments and thresholds](docs/API.md#histogram-queries), structure tensors and keypoint responses. Rust [borrows the six independent matrix entries](docs/API.md#named-symmetric-matrices-in-rust) separately. For [symmetric 3×3 matrices](docs/API.md#batched-symmetric-matrices), request eigenvalues, one direction or the full eigensystem.
 - [Packed binary images](docs/API.md#packed-binary-images) in the development sources support thresholding, comparisons, logic, morphology and foreground counts. Keep masks packed between operations or continue using byte masks.

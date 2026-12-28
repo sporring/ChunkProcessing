@@ -11,7 +11,7 @@ mod options;
 mod propagate;
 mod separable;
 pub(crate) mod smoothing;
-use super::{boundary::Mode, convolution::rolling, derivative::AnalysisSample};
+use crate::{convolution::rolling, derivative::AnalysisSample, Mode};
 pub use derivative::{gaussian_derivative_into, Derivative};
 pub use integer_derivative::{
     gaussian_derivative_workspace_bytes, gaussian_integer_derivative_into,
@@ -573,5 +573,5 @@ pub fn box_filter(radius: [usize; 3]) -> Result<Gaussian> {
 }
 
 #[cfg(test)]
-#[path = "../../../tests/unit/gaussian.rs"]
+#[path = "../../tests/unit/gaussian.rs"]
 mod tests;

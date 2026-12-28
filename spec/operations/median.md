@@ -26,22 +26,22 @@ Total ordering is a ChunkProcessing definition. Only finite Float32 has a StackP
 The [plane window](../windows.md#full-xy-plane-windows) can cover multiple output requests. Use its logical dimensions for scratch queries. See the [worked example in three languages](../../docs/API.md#median-filter).
 
 ```rust
-filters::median_plane_into<T: MedianSample>(src: PlaneWindow<T>, z: usize,
+median::median_plane_into<T: MedianSample>(src: PlaneWindow<T>, z: usize,
     radius: usize, scratch: &mut [T], dst: ViewMut<T, 2>)
     -> Result<(), ImageError>
-filters::median_into<T: MedianSample>(src: View<T, 3>, radius: usize,
+median::median_into<T: MedianSample>(src: View<T, 3>, radius: usize,
     scratch: &mut [T], dst: ViewMut<T, 3>) -> Result<(), ImageError>
-filters::median_windowed_into<T: MedianSample>(src: Window<T, 3>, radius: usize,
+median::median_windowed_into<T: MedianSample>(src: Window<T, 3>, radius: usize,
     scratch: &mut [T], dst: ViewMut<T, 3>) -> Result<(), ImageError>
-filters::median_with_boundary_windowed_into<T: MedianSample>(src: Window<T, 3>, radius: usize,
+median::median_with_boundary_windowed_into<T: MedianSample>(src: Window<T, 3>, radius: usize,
     boundary: Boundary, scratch: &mut [T], dst: ViewMut<T, 3>) -> Result<(), ImageError>
-filters::median_output_windowed_into<T: MedianSample, U: MedianOutput<T>>(src: Window<T, 3>,
+median::median_output_windowed_into<T: MedianSample, U: MedianOutput<T>>(src: Window<T, 3>,
     radius: usize, boundary: Boundary, scratch: &mut [T], dst: ViewMut<U, 3>)
     -> Result<(), ImageError>
-filters::median_preferred_scratch_len<T: MedianSample>(shape: Shape<3>, radius: usize)
+median::median_preferred_scratch_len<T: MedianSample>(shape: Shape<3>, radius: usize)
     -> Result<usize, ImageError>
-filters::median_scratch_len_for(shape: Shape<3>, radius: usize) -> Result<usize, ImageError>
-filters::median_scratch_len(radius: usize) -> Result<usize, ImageError>
+median::median_scratch_len_for(shape: Shape<3>, radius: usize) -> Result<usize, ImageError>
+median::median_scratch_len(radius: usize) -> Result<usize, ImageError>
 ```
 
 For `median_plane_into` supply a complete contiguous zero-origin YX
@@ -143,7 +143,7 @@ Keep the UInt8 total or UInt16 coarse table on the stack (at most 512 bytes)
 to avoid crossing common power-of-two pool buckets.
 All counters start from known state per plane. No image-sized workspace.
 
-- Rust `filters::median_preferred_scratch_len::<T>(shape, radius)` returns
+- Rust `median::median_preferred_scratch_len::<T>(shape, radius)` returns
   a checked element count. Fall back to the minimum on unspecialized shapes.
 - .NET `Native.MedianPreferredScratchLength<T>(Shape3 shape, uint radius)`
   returns an Int32 count. Use `MedianRequirementsFor` as before for the

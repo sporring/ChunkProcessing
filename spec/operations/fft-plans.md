@@ -8,6 +8,13 @@ batches, grids or spatial halos. Use a separate plan for a short transform.
 
 ## Layout and mathematics
 
+`types::Complex` is the dependency-free `[f32; 2]` sample used by
+`fft::FftPlan` and `fft::compose_into`. With feature `fft`, `types::Complex32` is RustFFT's
+native complex type, also available as `fft::Complex32`. Both store
+real then imaginary Float32 components, with size 8 and alignment 4
+on supported targets. They remain distinct Rust types. Borrow the
+representation expected by the selected kernel directly.
+
 Logical ZYX shape (D,H,W), positive, X contiguous. Each axis is at most 2³¹−1. Planning needs
 memory for transform tables, so check the intended sizes against the
 host budget before planning. A real plan maps
@@ -168,8 +175,12 @@ with cp.fft_plan(x.shape) as plan:
 ## Rust source organization
 
 Keep the two Fourier implementations together under `src/fft/`.
-The module `fft::spectra`, including `FftPlan` and its paired-scalar
-representation, compiles without optional dependencies. The `fft` feature
+Export `FftPlan`, `Complex`, `Component`, `compose_into`, `component_into`,
+`conjugate_into` and `shift_into` directly from `fft` in every build.
+Use `fft::compose_into(a, b, polar, dst)` to form complex samples from
+two Float64 channels. Check both lengths against the destination before
+writing. This per-sample operation requires no transform or allocation.
+Reserve `fft::complex_into` for the complex Fourier transform. The `fft` feature
 adds `fft::Plan`, `fft::Complex32` and the real and complex transform
 functions from [transforms.rs](../../crates/chunkprocessing/src/fft/transforms.rs).
 The feature leaves the spectral pair operations available. Keep each

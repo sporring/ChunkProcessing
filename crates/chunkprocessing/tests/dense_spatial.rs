@@ -134,10 +134,7 @@ fn half_ties_and_point_validation() {
 
 #[test]
 fn reordered_smoothing_preserves_intermediate_precision() {
-    use chunkprocessing::{
-        filters::{gaussian_lines_into, Mode},
-        Gaussian, GaussianOptions,
-    };
+    use chunkprocessing::{gaussian::gaussian_lines_into, Gaussian, GaussianOptions, Mode};
     let plan = Gaussian::with_options([1., 0., 1.], Some([1, 0, 1]), GaussianOptions::ZYX_REFLECT)
         .unwrap();
     let mut work = [-1f32; 4];
@@ -178,10 +175,7 @@ fn reordered_smoothing_preserves_intermediate_precision() {
 
 #[test]
 fn single_partial_repeats_boundary_taps_and_respects_output_guards() {
-    use chunkprocessing::{
-        filters::{gaussian_partial_into, Mode},
-        Gaussian, GaussianOptions,
-    };
+    use chunkprocessing::{gaussian::gaussian_partial_into, Gaussian, GaussianOptions, Mode};
     let plan = Gaussian::with_options([0., 0., 1.], Some([0, 0, 2]), GaussianOptions::ZYX_REFLECT)
         .unwrap();
     let mut dst = [7_f64; 4];
@@ -268,8 +262,11 @@ fn spline_reconstructs_centers_and_midpoint() {
 
 #[test]
 fn derivative_and_structured_votes() {
-    use chunkprocessing::filters::{gaussian_derivative_into, Derivative, Mode};
     use chunkprocessing::morphology::{Neighborhood, Operation};
+    use chunkprocessing::{
+        gaussian::{gaussian_derivative_into, Derivative},
+        Mode,
+    };
     let params = Derivative {
         sigma: [0., 0., 1.],
         radius: Some([0, 0, 1]),
@@ -306,7 +303,10 @@ fn derivative_and_structured_votes() {
 
 #[test]
 fn widened_integer_morphology_saturates_only_after_all_passes() {
-    use chunkprocessing::morphology::{Mode, Neighborhood, Operation::*};
+    use chunkprocessing::{
+        morphology::{Neighborhood, Operation::*},
+        Mode,
+    };
     let fixture: serde_json::Value =
         serde_json::from_str(include_str!("../../../tests/fixtures/wide-morphology.json")).unwrap();
     let offsets = [[0, 0, -1], [0, 0, 0], [0, 0, 1]];
@@ -479,7 +479,7 @@ fn boxes_borrow_the_active_label_view_only() {
 #[test]
 fn dense_layout_checks_precede_scratch_and_destination_writes() {
     use chunkprocessing::{
-        filters::sobel_magnitude_into, morphology::connected_components_windowed_into,
+        derivative::sobel_magnitude_into, morphology::connected_components_windowed_into,
     };
     let dims = [1, 2, 3];
     let wrong = [1, 3, 2];

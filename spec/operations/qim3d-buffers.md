@@ -17,7 +17,7 @@ for the length of a flat aligned writable native Float64 scratch array.
 Omission allocates that scratch. Reject unsupported dtypes, undersized
 buffers and size overflow. Preserve the existing floating path.
 
-Rust `filters::gaussian_derivative_workspace_bytes(shape, &params)`
+Rust `gaussian::gaussian_derivative_workspace_bytes(shape, &params)`
 and `gaussian_integer_derivative_into(src, &params, work, dst)`
 share the same `Derivative` parameters. The query takes ZYX dimensions.
 The operation gets its dimensions from matching contiguous ZYX views. Apply
@@ -52,7 +52,7 @@ Do not promise NaN payloads. The same rule applies per flat morphology pass.
 
 For same-precision `gaussian_into` / `gaussian_zyx_into` smoothing use
 `policy="propagate"` or the existing `"standard"` default. Rust
-`filters::gaussian_propagate_into(src, &params, work, dst)`
+`gaussian::gaussian_propagate_into(src, &params, work, dst)`
 requires all orders zero. Omit zero-weight taps entirely. A contributing
 NaN or opposing infinities yields NaN. A single infinity sign dominates.
 Scale finite inputs locally on overflow and bound by the active finite

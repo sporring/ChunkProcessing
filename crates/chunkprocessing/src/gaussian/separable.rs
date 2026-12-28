@@ -3,7 +3,7 @@ use super::{
     add_scaled, configured::Kernel, reflect_blocks, reflect_columns, reflect_x, zero_columns,
     zero_row, zero_x, Gaussian, PassOrder, Pixel,
 };
-use crate::{filters::convolution::rolling, region::Result, Boundary, Region, ViewMut, Window};
+use crate::{convolution::rolling, region::Result, Boundary, Region, ViewMut, Window};
 
 impl Gaussian {
     pub(super) fn run<T: Pixel>(

@@ -132,8 +132,7 @@ SciPy before enabling 32-bit adapter dispatch.
 
 Group the dense gradient and structure tensor plan, its five-point
 `Centered4` stencil, Sobel and the volume, window and plane finite differences
-under [filters/derivative](../../crates/chunkprocessing/src/filters/derivative).
-Keep the public `filters::{Analysis, AnalysisSample, Kind, Method}`
-and `filters` function paths. Each family retains its component
+under [derivative](../../crates/chunkprocessing/src/derivative).
+Import `Analysis`, `AnalysisSample`, `Kind`, `Method` and the stencil functions directly from `derivative`. Each family retains its component
 ordering, physical boundaries and scratch requirements. The Gaussian
 coefficient and smoothing kernels remain shared with the Gaussian filters.

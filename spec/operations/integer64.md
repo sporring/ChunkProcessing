@@ -11,7 +11,7 @@ classification, point sampling and relabeling.
 
 | Source reviewed | Observation | Consequence |
 |---|---|---|
-| ChunkProcessing `a6a1ef9` | [Threshold](../../crates/chunkprocessing/src/intensity/threshold.rs), [pair comparisons](../../crates/chunkprocessing/src/intensity/threshold.rs) and [median selection](../../crates/chunkprocessing/src/filters/median/mod.rs) already accept Rust `i64` and `u64`. The image bindings cover a narrower set. | Reuse the generic kernels. Test boundary dispatch separately. |
+| ChunkProcessing `a6a1ef9` | [Threshold](../../crates/chunkprocessing/src/intensity/threshold.rs), [pair comparisons](../../crates/chunkprocessing/src/intensity/threshold.rs) and [median selection](../../crates/chunkprocessing/src/median/mod.rs) already accept Rust `i64` and `u64`. The image bindings cover a narrower set. | Reuse the generic kernels. Test boundary dispatch separately. |
 | [Scalar](../../crates/chunkprocessing/src/types/scalar.rs), [windows](../../crates/chunkprocessing/src/types/window.rs) and [objects](../../crates/chunkprocessing/src/morphology/mod.rs) | `Scalar` requires `Into<f64>`. Window extrema need ordering. Labeling and EDT only test for zero. | Separate the minimum required capabilities. Keep `Scalar` and its existing callers working. |
 | [StackProcessing audit](https://github.com/sporring/stackProcessing/blob/2786511c/docs/CHUNKPROCESSING_REMAINING.md) and local edits at `2786511c` | `src/Chunk/NativeKernels.fs` takes a Double threshold. `ChunkReplay.fs` uses typed dictionary lookups but forms representative values and interpolation coordinates in Double. The host still handles wide sparse and binned replay. | Preserve typed levels and keys end to end. Already rounded arguments cannot be recovered in Rust. |
 | [qim3d handover](https://github.com/sporring/qim3d/blob/54d080c/docs/CHUNKPROCESSING_REMAINING.md) at `54d080c` | The earlier 101-test audit on `07874bc` observed eight Int64 linear slice calls and one Int64 labeling call falling back to SciPy. `_spatial.py` uses a shared volume eligibility check. | Prioritize these two paths for qim3d. Coordinate changes to the host guard separately. These counts describe the audited subset only. |
@@ -120,8 +120,8 @@ with UInt64 samples and a UInt8 output. On the same data the inclusive
 | Rust | Python | .NET |
 |---|---|---|
 | `minimum_windowed_into(window, axes, dst)`, `maximum_windowed_into(window, axes, dst)` | `minimum_into(src, out)`, `maximum_into(src, out)` | `MinimumInto(Shape3 shape, R src, W dst)`, `MaximumInto(Shape3 shape, R src, W dst)` |
-| `filters::median_with_boundary_windowed_into(window, radius, boundary, scratch, dst)` | `median_into(src, radius, out, *, mode="zero", scratch=None)` | `MedianInto(Shape3 shape, R src, uint radius, W dst, W scratch, bool reflect = false)` |
-| `filters::median_plane_into(src, z, radius, scratch, dst)` | Whole arrays only | `MedianPlaneInto(Shape3 shape, ulong z, ReadOnlySpan<Plane> src, uint radius, W dst, W scratch[, Span<byte> planeWorkspace])` |
+| `median::median_with_boundary_windowed_into(window, radius, boundary, scratch, dst)` | `median_into(src, radius, out, *, mode="zero", scratch=None)` | `MedianInto(Shape3 shape, R src, uint radius, W dst, W scratch, bool reflect = false)` |
+| `median::median_plane_into(src, z, radius, scratch, dst)` | Whole arrays only | `MedianPlaneInto(Shape3 shape, ulong z, ReadOnlySpan<Plane> src, uint radius, W dst, W scratch[, Span<byte> planeWorkspace])` |
 
 Use `cp_v1_{minimum,maximum,median}_volume_T` and `cp_v1_median_T` for
 one output plane. Keep dense bindings ZYX. Rust extrema select axes in
@@ -250,7 +250,7 @@ StackProcessing. Supply strictly increasing T keys, one per populated
 or explicitly retained bin. Preserve zero-count entries. No table
 indexed by the full T domain. Continue to route binned models separately.
 
-Use `intensity::equalization::equalize_keys_into(src, keys, counts, prefix, rank, dst)`
+Use `intensity::equalize_keys_into(src, keys, counts, prefix, rank, dst)`
 with the same argument order as `Native.EqualizeKeysInto(R src, R keys,
 ReadOnlySpan<ulong> counts, ReadOnlySpan<ulong> prefix, Span<ulong> rank,
 W dst)` and `cp_v1_equalize_keys_T`. Preserve the existing generic Rust
@@ -276,7 +276,7 @@ For these two overloads only, specify exact integer output as follows.
    signed result to nearest even and clamp to [L,H]. A doubled mass needs
    up to 65 bits. The interpolated mass numerator can need 129 bits and
    multiplying by H−L can need 193. Use checked UInt128 arithmetic and fall back to
-   [four UInt64 words](../../crates/chunkprocessing/src/intensity/equalization/integer64.rs)
+   [four UInt64 words](../../crates/chunkprocessing/src/intensity/integer64.rs)
    if a product or sum overflows. Avoid
    rounding the offset before adding an odd L. This intentionally removes
    collisions and midpoint errors caused by Double coordinates and masses

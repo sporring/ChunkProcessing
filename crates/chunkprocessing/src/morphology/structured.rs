@@ -99,7 +99,7 @@ fn claim_row(tags: &mut [RowTag], start: usize, key: usize, output: usize) -> Op
 impl<T: GreySample> Neighborhood<'_, T> {
     /// Number of typed scratch elements for non-flat morphology.
     pub fn structured_workspace_len(&self, op: Operation, shape: Shape<3>) -> Result<usize> {
-        let [d, h, w] = dimensions(shape)?;
+        let [d, h, w] = shape.local_extents()?;
         if self.offsets.is_empty() || !T::TOPHAT || matches!(op, Median | Maximum) {
             return Err(ImageError::Kernel);
         }
@@ -180,7 +180,7 @@ impl<T: GreySample> Neighborhood<'_, T> {
         for i in (0..left).chain(right..best.len()) {
             let value = self
                 .mode
-                .shift(x + i, dx, w)
+                .boundary(x + i, dx, w)
                 .map_or_else(|| self.cval.into(), |q| row[q].into());
             best[i] = A::combine(best[i], value, height, dilate);
         }
@@ -205,12 +205,12 @@ impl<T: GreySample> Neighborhood<'_, T> {
         let work = work
             .get_mut(..self.structured_workspace_len(op, domain)?)
             .ok_or(ImageError::Workspace)?;
-        let [d, h, w] = dimensions(domain)?;
+        let [d, h, w] = domain.local_extents()?;
         let opening = matches!(op, Minimum | Opening | WhiteTophat);
         let location = |row: usize, [dz, dy, dx]: [i32; 3], dilate: bool| {
             let sign = if dilate { -1i64 } else { 1 };
-            let z = self.mode.shift(row / h, sign * i64::from(dz), d);
-            let y = self.mode.shift(row % h, sign * i64::from(dy), h);
+            let z = self.mode.boundary(row / h, sign * i64::from(dz), d);
+            let y = self.mode.boundary(row % h, sign * i64::from(dy), h);
             (z.zip(y), sign * i64::from(dx))
         };
         const BLOCK: usize = 64;
@@ -294,7 +294,7 @@ impl<T: GreySample> Neighborhood<'_, T> {
                                 for (j, v) in sums.iter_mut().enumerate() {
                                     let sample = self
                                         .mode
-                                        .shift(b * BLOCK + j, dx, w)
+                                        .boundary(b * BLOCK + j, dx, w)
                                         .map_or_else(|| self.cval.into(), |x| extra_sample(key, x));
                                     *v = A::combine(*v, sample, height, opening);
                                 }

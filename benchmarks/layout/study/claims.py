@@ -25,7 +25,7 @@ MAP = {
     "literature": "Literature review, no timing data",
     "model": "Illustrative support geometry, no timing data",
     "api": "Source snapshot under ../source/crates and ../source/bindings, manual scope review",
-    "algorithm": "../source/crates/chunkprocessing/src/filters/median, manual review of ring and scratch formulas",
+    "algorithm": "../source/crates/chunkprocessing/src/median, manual review of ring and scratch formulas",
 }
 
 

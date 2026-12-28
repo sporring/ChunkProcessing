@@ -7,7 +7,7 @@
 /// Kernels validate component lengths or regions before writing.
 ///
 /// ```
-/// use chunkprocessing::{vector::outer_product3_into, SymmetricMatrix3};
+/// use chunkprocessing::{linear_algebra::outer_product3_into, SymmetricMatrix3};
 /// use chunkprocessing::keypoints::{tensor_response3_into, TensorResponse};
 ///
 /// let mut t = SymmetricMatrix3 {

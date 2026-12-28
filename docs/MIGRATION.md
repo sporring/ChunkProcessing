@@ -37,21 +37,24 @@ and .NET method names, buffer layouts and the private native symbols intact.
 
 | Previous Rust path | Development path |
 |---|---|
-| `components` | `vector`, with `vector::rgb` and `vector::linear_algebra` |
+| `components` | `color` for RGB and `linear_algebra` for XYZ. Existing `[x, y, z]` arguments work directly with [`types::Vector3`](API.md#vector-fields-and-complex-samples). |
 | `tensor` | `structure_tensor`. For the matrix field itself use `types::SymmetricMatrix3` or `SymmetricMatrix3`. |
-| `equalization` | `intensity::equalization` |
-| `spectra` | `fft::spectra` in every build. The optional `fft` feature still provides `fft::Plan` and the one-call transforms. |
+| `equalization` | Import `SparseKey`, `prepare_equalization` and all `equalize_*_into` functions directly from `intensity`. |
+| `spectra` | Use `fft::FftPlan` and `fft::compose_into(a, b, polar, dst)` for the pair-based API. The `fft` feature adds `fft::Plan` and the one-call transforms, including `fft::complex_into(src, inverse, dst)`. |
 
 Use `chunkprocessing::morphology` for structuring elements, footprint
 ranks, extrema, labeling, bounding boxes, object edits and distance
 transforms. Replace `objects::` with `morphology::`. Import `Ball`,
 `Rectangle`, `Neighborhood`, `Operation`, `GreySample` and `Propagate`
-from this same module. `morphology::Mode` and `filters::Mode` are the same
-boundary type. The Python and .NET calls are unchanged.
+from this same module. Import the shared `Mode` from `chunkprocessing::types`
+or from the crate root. The Python and .NET calls are unchanged.
 
-Import Gaussian, median and derivative operations from `chunkprocessing::filters`. The
-`array_filters` module has been removed. Its explicit-border Gaussian call
-is now `filters::gaussian_with_boundary_into`. Use `Gaussian::new(sigma)?`
+The Rust modules `convolution`, `derivative`, `gaussian` and `median` now
+sit at the crate root. Replace the former `filters` imports with the
+corresponding operation module. For example, use `median::median_into`,
+`derivative::gradient_into` and `gaussian::gaussian_derivative_into`.
+The `array_filters` module has been removed. Its explicit-border Gaussian call
+is now `gaussian::gaussian_with_boundary_into`. Use `Gaussian::new(sigma)?`
 for reflected ZYX smoothing. For explicit settings replace the old
 three-argument constructor with `Gaussian::with_options(sigma, radius, options)?`.
 The two previous numerical choices are `GaussianOptions::XYZ_ZERO` and
@@ -72,7 +75,7 @@ for both endpoint resize and coordinate sampling. Python and .NET call names
 are unchanged by this module rename.
 
 For a complete image pass a `View` directly. Import the function from
-the crate root or its operation module, such as `filters::median_into`,
+the crate root or its operation module, such as `median::median_into`,
 `resampling::resize_into` or `morphology::label_into`. For an existing
 `Window`, insert `_windowed` before `_into` and place scratch before the
 destination.
@@ -80,7 +83,7 @@ For example, use `maximum_windowed_into`, `threshold_windowed_into` and
 `morphology::DistanceWorkspace::signed_windowed_into`. This preserves
 global origins, partial outputs and halo checks. See the [complete list of changed Rust signatures](../spec/operations/argument-order.md).
 
-- Pass `(window, radius, scratch, dst)` to `filters::median_windowed_into`.
+- Pass `(window, radius, scratch, dst)` to `median::median_windowed_into`.
   Plane median takes `(planes, z, radius, scratch, dst)` with a contiguous
   `ViewMut<T, 2>` for one complete YX plane.
 - Pass `(window, connectivity, parents, dst)` to `morphology::label_windowed_into`.

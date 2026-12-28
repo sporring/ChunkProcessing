@@ -1,4 +1,4 @@
-use chunkprocessing::{intensity::equalization::*, noise::*, ImageError};
+use chunkprocessing::{intensity::*, noise::*, ImageError};
 use serde_json::{from_value, Value};
 
 #[test]

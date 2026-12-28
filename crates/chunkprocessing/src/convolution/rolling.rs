@@ -1,7 +1,7 @@
 //! Shared storage for XYZ passes. The host owns the original Z window.
 use crate::{region::Result, ImageError, Region, Shape};
 
-pub(in crate::filters) fn workspace(shape: Shape<3>, planes: usize) -> Result<usize> {
+pub(crate) fn workspace(shape: Shape<3>, planes: usize) -> Result<usize> {
     if planes == 0 {
         return Ok(0);
     }
@@ -15,7 +15,7 @@ pub(in crate::filters) fn workspace(shape: Shape<3>, planes: usize) -> Result<us
 // The producer runs once for each required physical plane. Finish each
 // output before recycling its oldest input. A partial slab starts at the
 // clipped lower halo, never at the start of the dataset.
-pub(in crate::filters) fn rolling_z<T>(
+pub(crate) fn rolling_z<T>(
     output: Region<3>,
     required: Region<3>,
     radius: u64,

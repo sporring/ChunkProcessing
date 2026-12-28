@@ -1,4 +1,4 @@
-use chunkprocessing::{filters, morphology};
+use chunkprocessing::{derivative, gaussian, morphology, Mode};
 
 impl morphology::GreySample for Mask {
     const TOPHAT: bool = false;
@@ -7,8 +7,8 @@ impl morphology::GreySample for Mask {
     }
 }
 
-fn array_mode(value: u8) -> Result<filters::Mode, i32> {
-    use filters::Mode::*;
+fn array_mode(value: u8) -> Result<Mode, i32> {
+    use Mode::*;
     [Reflect, Mirror, Nearest, Wrap, Constant]
         .get(value as usize)
         .copied()
@@ -189,7 +189,7 @@ macro_rules! gaussian_mode {
                                 radius,
                                 GaussianOptions::ZYX_REFLECT,
                             )?;
-                            filters::gaussian_with_boundary_into(
+                            gaussian::gaussian_with_boundary_into(
                                 View::new(a, [d, h, w])?,
                                 &plan,
                                 mode,
@@ -230,7 +230,7 @@ macro_rules! sobel {
                         (dst, m),
                         (std::ptr::null_mut::<$t>(), 0),
                         |a, b, _| {
-                            filters::$func(
+                            derivative::$func(
                                 View::new(a, [d, h, w])?,
                                 rank as usize,
                                 ViewMut::new(b, [d, h, w])?,
@@ -266,7 +266,7 @@ macro_rules! analysis {
             s: u64,
         ) -> i32 {
             status(|| {
-                use filters::{Kind::*, Method::*};
+                use derivative::{Kind::*, Method::*};
                 let (kind, expected) = [(Gradient, 3), (Hessian, 6), (Smallest, 6), (Full, 12)]
                     .get(kind as usize)
                     .copied()
@@ -296,7 +296,7 @@ macro_rules! analysis {
                         separate(&dest, &range(q, len)?)?;
                     }
                 }
-                let plan = filters::Analysis::new(kind, method, sigma, rho).map_err(|_| INVALID)?;
+                let plan = derivative::Analysis::new(kind, method, sigma, rho).map_err(|_| INVALID)?;
                 // SAFETY: disjoint live spans checked above. Only the leading
                 // expected entries are passed to the kernel.
                 let mut out: [&mut [$t]; 12] = std::array::from_fn(|_| &mut [][..]);
@@ -368,13 +368,13 @@ macro_rules! ordered_gaussian {
                 {
                     return Err(INVALID);
                 }
-                let mut passes = [(0, filters::Mode::Reflect); 3];
+                let mut passes = [(0, Mode::Reflect); 3];
                 for i in 0..3 {
                     passes[i] = (axes[i] as usize, array_mode(modes[i])?);
                 }
                 // SAFETY: spans are live by contract and disjoint by the checks above.
                 unsafe {
-                    filters::gaussian_lines_into(
+                    gaussian::gaussian_lines_into(
                         View::new(slice::from_raw_parts(src, size(n)?), [d, h, w])
                             .map_err(|_| INVALID)?,
                         &plan,
@@ -451,7 +451,7 @@ macro_rules! partial_gaussian {
                                 radii,
                                 GaussianOptions::ZYX_REFLECT,
                             )?;
-                            filters::gaussian_partial_into(
+                            gaussian::gaussian_partial_into(
                                 View::new(a, [d, h, w])?,
                                 plan,
                                 mode,
@@ -478,7 +478,7 @@ unsafe fn derivative_params<U, W>(
     cval: f64,
     (dst, m): Span<U>,
     (work, s): Span<W>,
-) -> Result<filters::Derivative, i32> {
+) -> Result<gaussian::Derivative, i32> {
     unsafe {
         let sigma = triple(sigma, (dst, m), (work, s))?;
         let radius = if radius.is_null() {
@@ -490,11 +490,11 @@ unsafe fn derivative_params<U, W>(
         let orders = triple(orders, (dst, m), (work, s))?;
         let axes = triple(axes, (dst, m), (work, s))?;
         let modes = triple(modes, (dst, m), (work, s))?;
-        let mut passes = [(0, filters::Mode::Reflect); 3];
+        let mut passes = [(0, Mode::Reflect); 3];
         for i in 0..3 {
             passes[i] = (axes[i] as usize, array_mode(modes[i])?);
         }
-        Ok(filters::Derivative {
+        Ok(gaussian::Derivative {
             sigma,
             radius,
             orders,
@@ -529,7 +529,7 @@ pub unsafe extern "C" fn cp_v1_derivative_workspace_bytes(
             (std::ptr::null_mut::<u64>(), 0),
         )?;
         let n =
-            filters::gaussian_derivative_workspace_bytes([size(d)?, size(h)?, size(w)?], &params)
+            gaussian::gaussian_derivative_workspace_bytes([size(d)?, size(h)?, size(w)?], &params)
                 .map_err(|_| INVALID)?;
         bytes.write(n as u64);
         Ok(())
@@ -583,7 +583,7 @@ macro_rules! derivative {
                         (dst, m),
                         (work, s),
                         |a, b, tmp| {
-                            filters::$apply(
+                            gaussian::$apply(
                                 View::new(a, [d, h, w])?,
                                 &params,
                                 tmp,

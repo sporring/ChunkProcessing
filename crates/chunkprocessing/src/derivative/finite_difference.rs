@@ -1,7 +1,7 @@
 //! Finite differences on a ZYX volume, window or plane.
 use crate::{
     convolve_windowed_into, region::Result, view::matching, ImageError, PlaneBoundary, PlaneWindow,
-    SymmetricMatrix3, View, ViewMut, Window,
+    SymmetricMatrix3, Vector3, View, ViewMut, Window,
 };
 
 /// Apply an order 1–6 finite difference on one ZYX axis.
@@ -39,7 +39,7 @@ pub fn derivative_windowed_into(
 pub fn gradient_into(
     src: View<f32, 3>,
     boundary: PlaneBoundary,
-    dst: [ViewMut<f32, 3>; 3],
+    dst: Vector3<ViewMut<f32, 3>>,
 ) -> Result<()> {
     gradient_windowed_into(matching(src, &dst[0])?, boundary, dst)
 }
@@ -61,12 +61,12 @@ pub fn laplacian_into(
 }
 
 macro_rules! operation {
-    ($name:ident,$n:literal,$help:literal) => {
+    ($name:ident,$output:ty,$help:literal) => {
         #[doc = $help]
         pub fn $name(
             src: PlaneWindow<'_, f32, impl AsRef<[f32]>>,
             z: usize,
-            dst: [&mut [f32]; $n],
+            dst: $output,
         ) -> Result<()> {
             compute(src, z, PlaneBoundary::Zero, dst)
         }
@@ -74,7 +74,7 @@ macro_rules! operation {
 }
 operation!(
     gradient_plane_into,
-    3,
+    Vector3<&mut [f32]>,
     "Write X, Y and Z first differences on one plane with zero exterior."
 );
 /// Write the six Hessian components on one plane with zero exterior.
@@ -87,7 +87,7 @@ pub fn hessian_plane_into(
 }
 operation!(
     laplacian_plane_into,
-    1,
+    [&mut [f32]; 1],
     "Write the sum of axial second differences on one plane with zero exterior."
 );
 
@@ -136,19 +136,19 @@ fn pixel<const N: usize>(
 }
 
 macro_rules! bounded {
-    ($name:ident,$n:literal) => {
+    ($name:ident,$output:ty) => {
         /// XY replication leaves supplied Z neighbors unchanged.
         pub fn $name(
             src: PlaneWindow<'_, f32, impl AsRef<[f32]>>,
             z: usize,
             boundary: PlaneBoundary,
-            dst: [&mut [f32]; $n],
+            dst: $output,
         ) -> Result<()> {
             compute(src, z, boundary, dst)
         }
     };
 }
-bounded!(gradient_plane_with_boundary_into, 3);
+bounded!(gradient_plane_with_boundary_into, Vector3<&mut [f32]>);
 /// Write the Hessian with an explicit XY boundary rule and zero Z exterior.
 pub fn hessian_plane_with_boundary_into(
     src: PlaneWindow<'_, f32, impl AsRef<[f32]>>,
@@ -158,7 +158,7 @@ pub fn hessian_plane_with_boundary_into(
 ) -> Result<()> {
     compute(src, z, boundary, dst.into_upper_triangle())
 }
-bounded!(laplacian_plane_with_boundary_into, 1);
+bounded!(laplacian_plane_with_boundary_into, [&mut [f32]; 1]);
 
 fn compute<const N: usize>(
     src: PlaneWindow<'_, f32, impl AsRef<[f32]>>,
@@ -185,7 +185,7 @@ fn compute<const N: usize>(
 pub fn gradient_windowed_into(
     src: Window<f32, 3>,
     boundary: PlaneBoundary,
-    dst: [ViewMut<f32, 3>; 3],
+    dst: Vector3<ViewMut<f32, 3>>,
 ) -> Result<()> {
     interval(src, boundary, dst)
 }

@@ -1,4 +1,7 @@
-use chunkprocessing::{filters::*, intensity::*, reductions::*, *};
+use chunkprocessing::{
+    derivative::*, gaussian::box_filter, intensity::*, median::median_windowed_into, reductions::*,
+    *,
+};
 #[test]
 fn minimum_seams() {
     let a = [1, 4, 2, 9, 3];

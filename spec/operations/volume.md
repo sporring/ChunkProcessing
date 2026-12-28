@@ -39,10 +39,10 @@ These are static entry points with no runtime layout dispatch added.
 | `minimum_into(src, axes, dst)`, `maximum_into(src, axes, dst)`, `extrema_output_into::<D, MIN, T, U>(src, axes, dst)` | [Radius-one extrema](maximum.md), ranks 1–4 and the existing RankStorage combinations |
 | `convolve_into(src, kernel, dst)`, `correlate_wide_into(src, kernel, dst)` | [3D convolution](convolution-3d.md), ZYX, preserve respective accumulators |
 | `convolve_axis_into(src, axis, taps, dst)` | [One-axis pass](axis-pass.md), zero exterior, odd finite taps in sampling order |
-| `filters::median_into(src, radius, work, dst)`, `filters::median_with_boundary_into(src, radius, boundary, work, dst)`, `filters::median_output_into(src, radius, boundary, work, dst)` | [Median](median.md), zero default, typed scratch from filters::median_scratch_len_for or median_preferred_scratch_len |
+| `median::median_into(src, radius, work, dst)`, `median::median_with_boundary_into(src, radius, boundary, work, dst)`, `median::median_output_into(src, radius, boundary, work, dst)` | [Median](median.md), zero default, typed scratch from median::median_scratch_len_for or median_preferred_scratch_len |
 | `gaussian_into(src, sigma, radius, options, dst)`, `Gaussian::apply(src, work, dst)` | [Gaussian](gaussian-3d.md), one-call allocates coefficients and scratch, prepared uses Gaussian::workspace_len |
-| `filters::derivative_into(src, axis, order, dst)`, `filters::sobel_into(src, dst)` | [Float32 stencils](cpu-extension.md), axis index in ZYX order, zero exterior |
-| `filters::gradient_into(src, boundary, dst)`, `filters::hessian_into(src, boundary, dst)`, `filters::laplacian_into(src, boundary, dst)` | [Plane stencils](stack-planes.md), contiguous Float32, three XYZ views, SymmetricMatrix3 or one view respectively. PlaneBoundary applies to XY, Z exterior stays zero. |
+| `derivative::derivative_into(src, axis, order, dst)`, `derivative::sobel_into(src, dst)` | [Float32 stencils](cpu-extension.md), axis index in ZYX order, zero exterior |
+| `derivative::gradient_into(src, boundary, dst)`, `derivative::hessian_into(src, boundary, dst)`, `derivative::laplacian_into(src, boundary, dst)` | [Plane stencils](stack-planes.md), contiguous Float32, three XYZ views, SymmetricMatrix3 or one view respectively. PlaneBoundary applies to XY, Z exterior stays zero. |
 | `structure_tensor_into(src, sigma, rho, dst)`, `StructureTensor::apply(src, work, dst)` | [Tensor](cpu-extension.md), six independent Float32 views in SymmetricMatrix3, same temporary allocation as the one-call window path or reuse StructureTensor::workspace_len(src.shape(), src.region()) |
 | `resampling::crop_into(src, offset, dst)`, `resampling::resize_into(src, mode, dst)`, `resampling::affine_into(src, rows, background, dst)` | [Geometry](geometry.md), ZYX offsets, endpoint resize, XYZ affine rows |
 | `morphology::connected_components_into(src, parents, dst) -> Result<u32>`, `morphology::label_into(src, connectivity, parents, dst) -> Result<usize>` | [Labels](objects.md), UInt8 to UInt32 six-connected default or OrderedSample and Label with 1/2/3 connectivity. Contiguous output. Reserve ceil(N/2)+1 parents of label type. |
@@ -58,7 +58,7 @@ Dense FFT, sampling, rectangles and balls have separate contracts. Label replay,
 primitives remain explicit. This is a Rust convenience layer. Binding
 availability is recorded separately in the [API guide](../../docs/API.md).
 
-For paired access use `filters::{gradient_windowed_into,hessian_windowed_into,laplacian_windowed_into}`
+For paired access use `derivative::{gradient_windowed_into,hessian_windowed_into,laplacian_windowed_into}`
 with a Window, PlaneBoundary and the same output types. The target is a
 contiguous full-XY interval, the required Z halo is one plane, and source
 planes may belong to separate owners. `morphology::signed_distance_windowed_into`

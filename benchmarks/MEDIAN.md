@@ -47,7 +47,7 @@ Each case is one UInt16 volume call on 16 × 64 × 96 samples. Compare one dense
 | Eight levels | 5³ | 33.96 / 33.71 | 34.13 / 34.06 | 1.010 | 1.016 |
 | Eight levels | 7³ | 71.47 / 71.22 | 71.20 / 71.23 | 1.000 | 1.013 |
 
-The first 3³ random run had a 12.8% slab penalty. The repeat had 0.2%. Retain both measurements and avoid a universal timing threshold. The [kernel](../crates/chunkprocessing/src/filters/median/mod.rs) resolves up to 121 source row spans once per output row and copies short contiguous runs into selection scratch. An X-fragmented footprint or more than 121 contributing rows uses a general gather. The results here cover the cached row path. Test different radii, layouts and hardware before expanding the specialization.
+The first 3³ random run had a 12.8% slab penalty. The repeat had 0.2%. Retain both measurements and avoid a universal timing threshold. The [kernel](../crates/chunkprocessing/src/median/mod.rs) resolves up to 121 source row spans once per output row and copies short contiguous runs into selection scratch. An X-fragmented footprint or more than 121 contributing rows uses a general gather. The results here cover the cached row path. Test different radii, layouts and hardware before expanding the specialization.
 
 ## Reproduce
 

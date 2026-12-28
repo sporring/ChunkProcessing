@@ -1,6 +1,6 @@
 //! One clipped, borrowed Z interval and two caller-owned writable spans.
 use super::*;
-use chunkprocessing::filters::{
+use chunkprocessing::median::{
     median_plane_into, median_preferred_scratch_len, median_scratch_len, median_scratch_len_for,
     MedianSample,
 };
