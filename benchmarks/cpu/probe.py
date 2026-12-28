@@ -225,13 +225,21 @@ def stored_path(label, info, stamp):
 def sharing_instructions(out, info):
     path = out.relative_to(ROOT).as_posix()
     print(f"Verified files in {path}")
-    if not info["branch"]:
+    if not info["branch"] or not info["revision"]:
         print("No checked-out branch. Saved results locally.")
     elif info["dirty"] is not False:
         print("Source changes or unknown Git status. Repeat on a clean checkout before sharing.")
     else:
         print("Optional commands from the repository root after reviewing host.json:")
         print("git status --short --branch")
+        if out.parent == TARGET / "results":
+            model = re.search(r"\b(i[3579]-\d+[a-z]*|M\d+)\b", info.get("model") or "", re.I)
+            label = model.group() if model else ("arm64" if info["arch"] == "arm64" else "intel")
+            out = stored_path(label, info, out.name)
+            files = " ".join(f"{path}/{name}" for name in ("host.json", "raw.csv", "summary.csv"))
+            path = out.relative_to(ROOT).as_posix()
+            print(f"mkdir -p {path}")
+            print(f"cp -n {files} {path}/")
         print(f"git add -- {path}")
         print(f"git diff --cached --stat -- {path}")
         print(f'git commit --only -m "Record CPU probe for {out.parent.name}" -- {path}')
@@ -352,7 +360,7 @@ def main():
             f"{row['case']:24} {row['depth']}x{row['height']}x{row['width']}  "
             f"{row['portable_mpix_s']:.1f}{speed}"
         )
-    if args.store:
+    if args.store or (args.out is None and info["os"] == "Darwin"):
         sharing_instructions(out, info)
 
 

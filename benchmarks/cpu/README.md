@@ -68,7 +68,14 @@ in `host.json`. Prior results under `benchmarks/results/` do not make
 the measured sources dirty. The revision identifies the code even after a
 subsequent results commit. Use `--out` instead for a custom destination.
 
-After verification on a clean branch the probe prints optional Git commands
+On macOS, a plain `bash benchmarks/cpu/macos.sh` keeps results under
+`target/cpu-probe/results` and prints optional commands to copy the three
+verified files into `benchmarks/results/cpu` before sharing. Use `--store`
+to choose the CPU label and write there directly, or `--out` for a custom
+directory without sharing instructions.
+
+After verification on a clean branch the default macOS run and all
+`--store` runs print optional Git commands
 to stage and commit just this run. Review `host.json` for identifying
 details and check that `dirty` is false. Inspect the staged changes before
 committing. The commands use

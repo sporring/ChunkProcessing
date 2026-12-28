@@ -7,6 +7,21 @@ from probe import ROOT, sharing_instructions, stored_path, summarize, supports_f
 
 
 class StorageTests(unittest.TestCase):
+    def test_default_macos_run_suggests_copy_before_git(self):
+        info = dict(os="Darwin", revision="123456789abc", branch="work", dirty=False,
+                    model="Intel(R) Core(TM) i5-5287U CPU @ 2.90GHz", arch="x86_64")
+        out = ROOT / "target/cpu-probe/results/first"
+        dest = "benchmarks/results/cpu/macos-i5-5287u-1234567/first"
+        with patch("builtins.print") as log:
+            sharing_instructions(out, info)
+        lines = [call.args[0] for call in log.call_args_list]
+        self.assertIn(f"mkdir -p {dest}", lines)
+        copy = next(line for line in lines if line.startswith("cp "))
+        for name in ("host.json", "raw.csv", "summary.csv"):
+            self.assertIn(f"target/cpu-probe/results/first/{name}", copy)
+        self.assertLess(lines.index(copy), lines.index(f"git add -- {dest}"))
+        self.assertEqual(lines[-1], "git push origin HEAD")
+
     def test_only_suggest_sharing_clean_branch_runs(self):
         info = dict(os="Linux", revision="123456789abc", branch="work/feature", dirty=False)
         path = stored_path("epyc7643", info, "first")
