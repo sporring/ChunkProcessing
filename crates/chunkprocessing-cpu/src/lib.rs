@@ -1,13 +1,13 @@
 //! Internal instruction selection. Keep the numerical core free of unsafe code.
 #![cfg(target_arch = "x86_64")]
 
-/// Run a single plane kernel with FMA where supported. The closure must inline
-/// into the specialized function for LLVM to select fused instructions.
+/// Run a single plane kernel, passing whether this invocation targets FMA.
+/// Inline the closure so LLVM can fold the flag and select fused instructions.
 #[inline]
-pub fn with_fma(kernel: impl FnOnce()) {
+pub fn with_fma(kernel: impl FnOnce(bool)) {
     #[target_feature(enable = "fma")]
-    unsafe fn fused(kernel: impl FnOnce()) {
-        kernel()
+    unsafe fn fused(kernel: impl FnOnce(bool)) {
+        kernel(true)
     }
 
     // CPU tuning: std caches feature detection. No AVX2 requirement.
@@ -16,7 +16,7 @@ pub fn with_fma(kernel: impl FnOnce()) {
         // including OS support for the extended register state.
         unsafe { fused(kernel) }
     } else {
-        kernel()
+        kernel(false)
     }
 }
 

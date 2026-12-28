@@ -157,6 +157,16 @@ def trial(profile, launch, ns=20):
 
 
 class SummaryTests(unittest.TestCase):
+    def test_trial_axis_matrix_keeps_control_and_all_sweep_tails(self):
+        from probe import axis_cases
+
+        self.assertEqual(len(axis_cases(True, True)), 3)
+        cases = axis_cases(False, True)
+        self.assertEqual(len(cases), 36)
+        self.assertIn(("axis3_fma_f32", 1, 256, 512), cases)
+        self.assertIn(("axis_fma_f32", 1, 63, 516), cases)
+        self.assertIn(("axis_fma_f32", 1, 4096, 1024), cases)
+
     def setUp(self):
         self.rows = trial("portable", 1) + trial("native", 1, 10)
         self.rows += trial("native", 2, 20) + trial("portable", 2, 60)

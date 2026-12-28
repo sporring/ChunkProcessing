@@ -20,6 +20,43 @@ TARGET = ROOT / "target" / "cpu-probe"
 KEY = ("case", "depth", "height", "width")
 
 
+def axis_cases(quick, sweep):
+    shapes = [(32, 257)] if quick else [(32, 257), (256, 512)]
+    cases = {
+        (name, 1, h, w) for name in ("axis_fma_f32", "axis3_fma_f32") for h, w in shapes
+    }
+    if sweep:
+        heights = (
+            [32]
+            if quick
+            else [
+                2,
+                4,
+                8,
+                16,
+                32,
+                48,
+                64,
+                96,
+                128,
+                256,
+                384,
+                512,
+                768,
+                1024,
+                1536,
+                2048,
+                4096,
+            ]
+        )
+        cases.update(("axis_fma_f32", 1, h, 1024) for h in heights)
+        if not quick:
+            for base in (128, 256, 512, 1024):
+                for w in (base - 1, base, base + 1, base + 4):
+                    cases.add(("axis_fma_f32", 1, 32768 // w, w))
+    return cases
+
+
 def fft_cases(quick, sweep):
     """Require the full FFT matrix even if all binaries omit the same case."""
     cases = []
@@ -369,7 +406,7 @@ def main():
     parser.add_argument(
         "--image-trials",
         action="store_true",
-        help="add isolated x86-64 AVX2 maximum and packed count comparisons",
+        help="compare x86-64 grouped five-tap FMA, AVX2 maximum and packed count",
     )
     parser.add_argument("--quick", action="store_true", help="smoke test only")
     parser.add_argument(
@@ -444,10 +481,10 @@ def main():
             and args.image_trials
             and not all(
                 profile["features"].get(f, {}).get("detected")
-                for f in ("avx", "avx2", "popcnt")
+                for f in ("avx", "avx2", "fma", "popcnt")
             )
         ):
-            parser.error("--image-trials requires detected AVX, AVX2 and POPCNT")
+            parser.error("--image-trials requires detected AVX, AVX2, FMA and POPCNT")
         if (
             name == "portable"
             and args.fma_control
@@ -461,6 +498,23 @@ def main():
             ):
                 raise RuntimeError(f"Compiler did not honor {name} control")
     if args.image_trials:
+        from inspect_fma import inspect_binary
+
+        # Inspect the exact executables before timing. A stripped binary or
+        # missing disassembler should not prevent a native timing comparison.
+        for name in ("shipping", "image_trial"):
+            profile = info["profiles"][name]
+            try:
+                loops = inspect_binary(executables[name], profile["binary_sha256"])
+            except (OSError, ValueError, subprocess.CalledProcessError) as error:
+                profile["axis_inspection_error"] = str(error)
+                print(f"{name} axis inspection inconclusive. {error}", file=sys.stderr)
+            else:
+                profile["axis_pixels_per_iteration"] = loops
+                print(
+                    f"{name} pixels per iteration, three taps {loops[3]}, five taps {loops[5]}"
+                )
+
         # Exercise tails and invalid buffers on the actual dispatch target.
         tests = [
             "cargo",
@@ -473,8 +527,15 @@ def main():
             "fft,x86-image-trials",
             "--target",
             triple,
+            "--lib",
         ]
-        for suite in ("cpu_operators", "binary_images", "fft", "window_allocations"):
+        for suite in (
+            "axis",
+            "cpu_operators",
+            "binary_images",
+            "fft",
+            "window_allocations",
+        ):
             tests.extend(["--test", suite])
         info["trial_tests"] = tests
         subprocess.run(
@@ -540,6 +601,7 @@ def main():
             for case in ("maximum_dense", "maximum_planes")
             for h, w in ([(32, 257)] if args.quick else [(32, 257), (256, 512)])
         }
+        required.update(axis_cases(args.quick, args.sweep))
         missing = required - {tuple(row[k] for k in KEY) for row in summary}
         if missing:
             raise ValueError(f"Missing image comparisons: {missing}")
@@ -552,6 +614,8 @@ def main():
         if "fma_speedup" in row:
             speed += f"  {row['fma_speedup']:.2f}x FMA control"
         if "image_speedup" in row and row["case"] in (
+            "axis_fma_f32",
+            "axis3_fma_f32",
             "packed_count",
             "packed_threshold_count",
             "maximum_dense",

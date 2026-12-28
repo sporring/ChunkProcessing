@@ -1,0 +1,368 @@
+{
+  "os": "Darwin",
+  "release": "25.6.0",
+  "arch": "arm64",
+  "logical_cpus": 8,
+  "rustc": "rustc 1.101.0 (4fe83d837 2026-12-22)\nbinary: rustc\ncommit-hash: 4fe83d837d4fb63f0c49e9bf5c74ea07cb8ced25\ncommit-date: 2026-12-22\nhost: aarch64-apple-darwin\nrelease: 1.101.0\nLLVM version: 23.1.8",
+  "cargo": "cargo 1.101.0 (6b5fa4792 2026-12-16)",
+  "python": "3.15.3",
+  "revision": "173ddfba4607a46c65a360e86f2939130cedf41b",
+  "branch": "version-0.1.1",
+  "dirty": true,
+  "model": "Apple M1",
+  "hardware": "MacBookPro17,1",
+  "low_power": "AC Power:\n Sleep On Power Button 1\n lowpowermode         0\n standby              1\n ttyskeepawake        1\n hibernatemode        3\n powernap             1\n hibernatefile        /var/vm/sleepimage\n displaysleep         15\n womp                 1\n networkoversleep     0\n sleep                0\n tcpkeepalive         1\n disksleep            10",
+  "macos": "26.7.4",
+  "memory_bytes": null,
+  "translated": null,
+  "power": "Now drawing from 'AC Power'",
+  "start": "2026-12-28T17:17:56.416210+00:00",
+  "triple": "aarch64-apple-darwin",
+  "launches": 4,
+  "samples": 7,
+  "sweep": true,
+  "fft_only": false,
+  "image_trials": false,
+  "profiles": {
+    "portable": {
+      "flags": [],
+      "cargo_flags": [
+        "--no-default-features",
+        "--features",
+        "fft"
+      ],
+      "binary_sha256": "2576964b470d3179321b6834b9e68f176a7b0ca4c987e3ed5a8006693c15289c",
+      "features": {
+        "neon": {
+          "compiled": true,
+          "detected": true
+        },
+        "dotprod": {
+          "compiled": true,
+          "detected": true
+        },
+        "i8mm": {
+          "compiled": false,
+          "detected": false
+        },
+        "fp16": {
+          "compiled": true,
+          "detected": true
+        },
+        "sve": {
+          "compiled": false,
+          "detected": false
+        },
+        "sve2": {
+          "compiled": false,
+          "detected": false
+        }
+      },
+      "cfg": [
+        "debug_assertions",
+        "panic=\"unwind\"",
+        "target_abi=\"\"",
+        "target_arch=\"aarch64\"",
+        "target_endian=\"little\"",
+        "target_env=\"\"",
+        "target_family=\"unix\"",
+        "target_feature=\"aes\"",
+        "target_feature=\"crc\"",
+        "target_feature=\"dit\"",
+        "target_feature=\"dotprod\"",
+        "target_feature=\"dpb\"",
+        "target_feature=\"dpb2\"",
+        "target_feature=\"fcma\"",
+        "target_feature=\"fhm\"",
+        "target_feature=\"flagm\"",
+        "target_feature=\"fp16\"",
+        "target_feature=\"frintts\"",
+        "target_feature=\"jsconv\"",
+        "target_feature=\"lor\"",
+        "target_feature=\"lse\"",
+        "target_feature=\"neon\"",
+        "target_feature=\"paca\"",
+        "target_feature=\"pacg\"",
+        "target_feature=\"pan\"",
+        "target_feature=\"pmuv3\"",
+        "target_feature=\"ras\"",
+        "target_feature=\"rcpc\"",
+        "target_feature=\"rcpc2\"",
+        "target_feature=\"rdm\"",
+        "target_feature=\"sb\"",
+        "target_feature=\"sha2\"",
+        "target_feature=\"sha3\"",
+        "target_feature=\"ssbs\"",
+        "target_feature=\"vh\"",
+        "target_has_atomic=\"128\"",
+        "target_has_atomic=\"16\"",
+        "target_has_atomic=\"32\"",
+        "target_has_atomic=\"64\"",
+        "target_has_atomic=\"8\"",
+        "target_has_atomic=\"ptr\"",
+        "target_has_atomic_primitive_alignment=\"128\"",
+        "target_has_atomic_primitive_alignment=\"16\"",
+        "target_has_atomic_primitive_alignment=\"32\"",
+        "target_has_atomic_primitive_alignment=\"64\"",
+        "target_has_atomic_primitive_alignment=\"8\"",
+        "target_has_atomic_primitive_alignment=\"ptr\"",
+        "target_os=\"macos\"",
+        "target_pointer_width=\"64\"",
+        "target_vendor=\"apple\"",
+        "unix"
+      ]
+    },
+    "shipping": {
+      "flags": [],
+      "cargo_flags": [
+        "--features",
+        "fft"
+      ],
+      "binary_sha256": "0edeb3c146c784932df8b1e262d72289747387a9ce98b6cc6fbad2e4400bbb39",
+      "features": {
+        "neon": {
+          "compiled": true,
+          "detected": true
+        },
+        "dotprod": {
+          "compiled": true,
+          "detected": true
+        },
+        "i8mm": {
+          "compiled": false,
+          "detected": false
+        },
+        "fp16": {
+          "compiled": true,
+          "detected": true
+        },
+        "sve": {
+          "compiled": false,
+          "detected": false
+        },
+        "sve2": {
+          "compiled": false,
+          "detected": false
+        }
+      },
+      "cfg": [
+        "debug_assertions",
+        "panic=\"unwind\"",
+        "target_abi=\"\"",
+        "target_arch=\"aarch64\"",
+        "target_endian=\"little\"",
+        "target_env=\"\"",
+        "target_family=\"unix\"",
+        "target_feature=\"aes\"",
+        "target_feature=\"crc\"",
+        "target_feature=\"dit\"",
+        "target_feature=\"dotprod\"",
+        "target_feature=\"dpb\"",
+        "target_feature=\"dpb2\"",
+        "target_feature=\"fcma\"",
+        "target_feature=\"fhm\"",
+        "target_feature=\"flagm\"",
+        "target_feature=\"fp16\"",
+        "target_feature=\"frintts\"",
+        "target_feature=\"jsconv\"",
+        "target_feature=\"lor\"",
+        "target_feature=\"lse\"",
+        "target_feature=\"neon\"",
+        "target_feature=\"paca\"",
+        "target_feature=\"pacg\"",
+        "target_feature=\"pan\"",
+        "target_feature=\"pmuv3\"",
+        "target_feature=\"ras\"",
+        "target_feature=\"rcpc\"",
+        "target_feature=\"rcpc2\"",
+        "target_feature=\"rdm\"",
+        "target_feature=\"sb\"",
+        "target_feature=\"sha2\"",
+        "target_feature=\"sha3\"",
+        "target_feature=\"ssbs\"",
+        "target_feature=\"vh\"",
+        "target_has_atomic=\"128\"",
+        "target_has_atomic=\"16\"",
+        "target_has_atomic=\"32\"",
+        "target_has_atomic=\"64\"",
+        "target_has_atomic=\"8\"",
+        "target_has_atomic=\"ptr\"",
+        "target_has_atomic_primitive_alignment=\"128\"",
+        "target_has_atomic_primitive_alignment=\"16\"",
+        "target_has_atomic_primitive_alignment=\"32\"",
+        "target_has_atomic_primitive_alignment=\"64\"",
+        "target_has_atomic_primitive_alignment=\"8\"",
+        "target_has_atomic_primitive_alignment=\"ptr\"",
+        "target_os=\"macos\"",
+        "target_pointer_width=\"64\"",
+        "target_vendor=\"apple\"",
+        "unix"
+      ]
+    },
+    "native": {
+      "flags": [
+        "-Ctarget-cpu=native"
+      ],
+      "cargo_flags": [
+        "--no-default-features",
+        "--features",
+        "fft"
+      ],
+      "binary_sha256": "2576964b470d3179321b6834b9e68f176a7b0ca4c987e3ed5a8006693c15289c",
+      "features": {
+        "neon": {
+          "compiled": true,
+          "detected": true
+        },
+        "dotprod": {
+          "compiled": true,
+          "detected": true
+        },
+        "i8mm": {
+          "compiled": false,
+          "detected": false
+        },
+        "fp16": {
+          "compiled": true,
+          "detected": true
+        },
+        "sve": {
+          "compiled": false,
+          "detected": false
+        },
+        "sve2": {
+          "compiled": false,
+          "detected": false
+        }
+      },
+      "cfg": [
+        "debug_assertions",
+        "panic=\"unwind\"",
+        "target_abi=\"\"",
+        "target_arch=\"aarch64\"",
+        "target_endian=\"little\"",
+        "target_env=\"\"",
+        "target_family=\"unix\"",
+        "target_feature=\"aes\"",
+        "target_feature=\"crc\"",
+        "target_feature=\"dit\"",
+        "target_feature=\"dotprod\"",
+        "target_feature=\"dpb\"",
+        "target_feature=\"dpb2\"",
+        "target_feature=\"fcma\"",
+        "target_feature=\"fhm\"",
+        "target_feature=\"flagm\"",
+        "target_feature=\"fp16\"",
+        "target_feature=\"frintts\"",
+        "target_feature=\"jsconv\"",
+        "target_feature=\"lor\"",
+        "target_feature=\"lse\"",
+        "target_feature=\"neon\"",
+        "target_feature=\"paca\"",
+        "target_feature=\"pacg\"",
+        "target_feature=\"pan\"",
+        "target_feature=\"pmuv3\"",
+        "target_feature=\"ras\"",
+        "target_feature=\"rcpc\"",
+        "target_feature=\"rcpc2\"",
+        "target_feature=\"rdm\"",
+        "target_feature=\"sb\"",
+        "target_feature=\"sha2\"",
+        "target_feature=\"sha3\"",
+        "target_feature=\"ssbs\"",
+        "target_feature=\"vh\"",
+        "target_has_atomic=\"128\"",
+        "target_has_atomic=\"16\"",
+        "target_has_atomic=\"32\"",
+        "target_has_atomic=\"64\"",
+        "target_has_atomic=\"8\"",
+        "target_has_atomic=\"ptr\"",
+        "target_has_atomic_primitive_alignment=\"128\"",
+        "target_has_atomic_primitive_alignment=\"16\"",
+        "target_has_atomic_primitive_alignment=\"32\"",
+        "target_has_atomic_primitive_alignment=\"64\"",
+        "target_has_atomic_primitive_alignment=\"8\"",
+        "target_has_atomic_primitive_alignment=\"ptr\"",
+        "target_os=\"macos\"",
+        "target_pointer_width=\"64\"",
+        "target_vendor=\"apple\"",
+        "unix"
+      ]
+    }
+  },
+  "runs": [
+    {
+      "profile": "portable",
+      "launch": 1,
+      "start": "2026-12-28T17:18:27.707243+00:00",
+      "end": "2026-12-28T17:18:33.016038+00:00"
+    },
+    {
+      "profile": "shipping",
+      "launch": 1,
+      "start": "2026-12-28T17:18:33.020471+00:00",
+      "end": "2026-12-28T17:18:38.159332+00:00"
+    },
+    {
+      "profile": "native",
+      "launch": 1,
+      "start": "2026-12-28T17:18:38.163694+00:00",
+      "end": "2026-12-28T17:18:43.416560+00:00"
+    },
+    {
+      "profile": "native",
+      "launch": 2,
+      "start": "2026-12-28T17:18:43.420664+00:00",
+      "end": "2026-12-28T17:18:48.660143+00:00"
+    },
+    {
+      "profile": "shipping",
+      "launch": 2,
+      "start": "2026-12-28T17:18:48.664520+00:00",
+      "end": "2026-12-28T17:18:53.956427+00:00"
+    },
+    {
+      "profile": "portable",
+      "launch": 2,
+      "start": "2026-12-28T17:18:53.962988+00:00",
+      "end": "2026-12-28T17:18:59.438258+00:00"
+    },
+    {
+      "profile": "shipping",
+      "launch": 3,
+      "start": "2026-12-28T17:18:59.442662+00:00",
+      "end": "2026-12-28T17:19:04.769553+00:00"
+    },
+    {
+      "profile": "native",
+      "launch": 3,
+      "start": "2026-12-28T17:19:04.773788+00:00",
+      "end": "2026-12-28T17:19:10.249944+00:00"
+    },
+    {
+      "profile": "portable",
+      "launch": 3,
+      "start": "2026-12-28T17:19:10.254256+00:00",
+      "end": "2026-12-28T17:19:15.577078+00:00"
+    },
+    {
+      "profile": "portable",
+      "launch": 4,
+      "start": "2026-12-28T17:19:15.581494+00:00",
+      "end": "2026-12-28T17:19:20.957545+00:00"
+    },
+    {
+      "profile": "native",
+      "launch": 4,
+      "start": "2026-12-28T17:19:20.961808+00:00",
+      "end": "2026-12-28T17:19:26.206660+00:00"
+    },
+    {
+      "profile": "shipping",
+      "launch": 4,
+      "start": "2026-12-28T17:19:26.210842+00:00",
+      "end": "2026-12-28T17:19:31.289748+00:00"
+    }
+  ],
+  "end": "2026-12-28T17:19:31.294024+00:00"
+}

@@ -28,7 +28,7 @@ natively, especially on Apple Silicon.
 - `--fft-only` selects the [FFT cases](#fft-protocol) on all three platforms.
 - `--quick` checks the setup with one launch per build.
 - `--portable-only` runs only the baseline with dispatch disabled.
-- `--image-trials` adds [two x86-64 image experiments](#x86-64-image-trials)
+- `--image-trials` adds [three x86-64 image experiments](#x86-64-image-trials)
   to the ordinary profiles and checks the public FFT plans in the same run.
 - `--fma-control` adds two local builds holding AVX2 enabled, with FMA
   explicitly disabled and enabled respectively. The portable executable
@@ -144,12 +144,11 @@ arrays, instruction counters and binding overhead are outside this probe.
 
 The [native results at afa8734](../results/cpu/x86-afa8734.md) include
 the public FFT comparison and a five-tap convolution regression in the trial.
-Before rebuilding on the Intel Mac or Linux EPYC host, run
-`python3 -B benchmarks/cpu/inspect_fma.py` to check the original executables.
-It reads the recorded digests and disassembles the two matching binaries
-without running or overwriting them.
+Both the EPYC and Intel Mac measurements used a smaller five-tap loop
+in the trial build. The new trial specifies groups of 32 interior outputs
+in safe Rust. See the [repeat protocol and evidence](../results/cpu/axis-173ddfb.md).
 
-Run on the same clean revision with AVX, AVX2 and POPCNT. Use the usual
+Run on the same clean revision with AVX, AVX2, FMA and POPCNT. Use the usual
 M1 sweep without the trial flag. These runs include all 60 FFT cases.
 
 | Host | Command from the repository root |
@@ -159,13 +158,26 @@ M1 sweep without the trial flag. These runs include all 60 FFT cases.
 | Ryzen | `./benchmarks/cpu/windows.ps1 --sweep --image-trials --store 4800hs` |
 
 The driver checks CPU features in the baseline build and runs the release
-operator, binary, FFT and allocation tests before timing. The extra
+unit, axis, operator, binary, FFT and allocation tests before timing. The extra
 `image_trial` build adds only the `chunkprocessing/x86-image-trials`
 Cargo feature to shipping. It uses AVX2 for packed counts of 16 words
-or more and for full-width 3D UInt16 maximum. Check both maximum layouts,
-standalone counts and threshold plus count. Compare the other rows for
+or more and for full-width 3D UInt16 maximum. It also groups the five-tap
+Float32 X pass on FMA-capable targets. Check all 34 five-tap shapes,
+both three-tap controls, both maximum layouts, standalone counts and
+threshold plus count. Compare the other rows for
 unintended changes. The trial must match every shipping fingerprint and
 scratch size, including FFTs.
+
+The probe automatically inspects the shipping and trial executables
+before timing. It checks each binary digest and records the inferred
+pixels per iteration under `profiles.<profile>.axis_pixels_per_iteration`
+in `host.json`, with keys `3` and `5`. It counts AVX stores and fused
+operations at backward branches. This diagnostic needs `objdump` with
+symbols and AT&T syntax, plus `nm` on macOS. Missing tools, stripped
+symbols (common on Windows), timeouts and ambiguous loops produce
+`axis_inspection_error` and allow timings to proceed. A binary digest
+change stops the run. The standalone `inspect_fma.py` command is only for
+the archived `afa8734` binaries.
 
 The full trial sweep has 165 cases. The three extra `packed_count4` cases
 use four independent sums over the same validated words as `packed_count`.
@@ -175,7 +187,7 @@ excludes mask dispatch. Whole-machine targeting can vectorize this loop.
 with this control in the same process. `image_speedup` compares shipping
 time with trial time in separate processes, so addresses can vary.
 Both report medians and ranges of paired launch ratios. A value above
-one favours the candidate. Keep the two image decisions separate.
+one favours the candidate. Evaluate each kernel separately.
 
 ## Evidence
 

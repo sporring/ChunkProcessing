@@ -46,3 +46,20 @@ both clipped and replicated edges, short rows, unaligned subslices and
 vector tails. In particular, accumulating −16785408 followed by 4097 ×
 4097 must produce 1. Compare both builds against scalar fused sums. Inspect
 release instructions and check allocation counts independently of timing.
+
+### Experimental five-tap grouping
+
+The x86-64 image trial with AVX and FMA groups 32 interior Float32 X
+outputs at a time (four independent groups of eight). For group start
+`j`, read only `src[j..j+36]` within one row and write outputs centered
+at `j+2..j+34`. Start each sum at +0 and perform the five ordered FMAs
+independently. The existing loop handles remaining interior samples.
+Keep both physical edge policies, all other types, three taps and the
+baseline without FMA unchanged. No padding, extra passes or heap storage.
+At most 32 Float32 sums are live in the grouped loop.
+
+Verify every remainder after zero, one and several groups, offset input
+and output, guards and cancellation. Check optimized assembly separately
+from numerical tests. Compare the trial with the default build on the
+same host, including maximum, packed count and the three-tap control.
+Do not promote the trial if the five-tap slowdown persists.

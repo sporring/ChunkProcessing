@@ -1,7 +1,9 @@
 """No compiler, hardware counters or probe binaries required."""
 
 import subprocess
+import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 from inspect_fma import disassemble, vector_loops
@@ -49,3 +51,26 @@ class FmaTests(unittest.TestCase):
 
     def test_unrecognized_code_is_inconclusive(self):
         self.assertEqual(list(vector_loops(["other:", "100 jne 100"])), [])
+
+    def test_grouped_stores_skip_stack_spills_and_forward_branch(self):
+        body = (
+            ["100: vfmadd231ps %ymm0,%ymm1,%ymm2"] * 20
+            + ["110: vmovups %ymm1,-0x80(%rbp)", "111: vmovaps %ymm2,(%rsp)"]
+            + [
+                f"120: vmovups %ymm1,{offset}(%rcx)"
+                for offset in ("", "32", "64", "96")
+            ]
+        )
+        lines = ["<with_fma_fused_axis>:", *body, "130: je 150", *body, "150: jne 100"]
+        self.assertEqual(list(vector_loops(lines)), [(5, 32)])
+
+    @patch("inspect_fma.disassemble")
+    def test_probe_rejects_replaced_binary_before_inspection(self, run):
+        from inspect_fma import inspect_binary
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "cp-cpu"
+            path.write_bytes(b"replaced")
+            with self.assertRaisesRegex(RuntimeError, "differs"):
+                inspect_binary(path, "old")
+            run.assert_not_called()

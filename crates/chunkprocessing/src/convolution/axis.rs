@@ -138,6 +138,28 @@ fn interior<T: ConvolutionSample, const N: usize>(src: &[T], taps: &[T::Weight],
     }
 }
 
+// CPU tuning: LLVM otherwise varied between two and four independent
+// AVX vectors when unrelated kernels were compiled into the executable.
+#[cfg(any(test, all(target_arch = "x86_64", feature = "x86-image-trials")))]
+#[inline(always)]
+fn five_tap_groups<T: ConvolutionSample>(src: &[T], taps: &[T::Weight], dst: &mut [T]) {
+    let weights: [_; 5] = taps.try_into().unwrap();
+    let (groups, tail) = dst.as_chunks_mut::<32>();
+    let done = groups.len() * 32;
+    for (i, out) in groups.iter_mut().enumerate() {
+        let window = &src[i * 32..i * 32 + 36];
+        let mut sums = [T::Sum::default(); 32];
+        // CPU numerics: only interleave pixels, never reassociate a sum.
+        for (k, &tap) in weights.iter().enumerate() {
+            add_fused(&mut sums, &window[k..], tap);
+        }
+        for (d, sum) in out.iter_mut().zip(sums) {
+            *d = sum.store();
+        }
+    }
+    interior::<T, 5>(&src[done..], taps, tail);
+}
+
 fn convolve<T: ConvolutionSample, const REPLICATE: bool>(
     src: PlaneWindow<'_, T, impl AsRef<[T]>>,
     z: usize,
@@ -185,11 +207,12 @@ fn convolve<T: ConvolutionSample, const REPLICATE: bool>(
             if axis == Axis::X && !T::IS_INTEGER && T::EXACT_IN_F32 && matches!(taps.len(), 3 | 5) {
                 chunkprocessing_cpu::with_fma(
                     #[inline(always)]
-                    || rows::<T, REPLICATE>(input, len, taps, dst),
+                    |fma| rows::<T, REPLICATE>(input, len, taps, dst, fma),
                 );
                 return Ok(());
             }
-            rows::<T, REPLICATE>(input, len, taps, dst);
+            let fma_x = cfg!(target_feature = "fma") && axis == Axis::X;
+            rows::<T, REPLICATE>(input, len, taps, dst, fma_x);
         }
     }
     Ok(())
@@ -203,8 +226,11 @@ fn rows<T: ConvolutionSample, const REPLICATE: bool>(
     len: usize,
     taps: &[T::Weight],
     dst: &mut [T],
+    _fma: bool,
 ) {
     let r = taps.len() / 2;
+    #[cfg(all(target_arch = "x86_64", feature = "x86-image-trials"))]
+    let grouped = taps.len() == 5 && !T::IS_INTEGER && T::EXACT_IN_F32 && _fma;
     for (src, out) in input.chunks_exact(len).zip(dst.chunks_exact_mut(len)) {
         let lo = r.min(len);
         let hi = len.saturating_sub(r).max(lo);
@@ -224,6 +250,8 @@ fn rows<T: ConvolutionSample, const REPLICATE: bool>(
         }
         match taps.len() {
             3 => interior::<T, 3>(src, taps, &mut out[lo..hi]),
+            #[cfg(all(target_arch = "x86_64", feature = "x86-image-trials"))]
+            5 if grouped => five_tap_groups(src, taps, &mut out[lo..hi]),
             5 => interior::<T, 5>(src, taps, &mut out[lo..hi]),
             _ => blocks(&mut out[lo..hi], taps, |k| &src[k..]),
         }
@@ -232,3 +260,7 @@ fn rows<T: ConvolutionSample, const REPLICATE: bool>(
         }
     }
 }
+
+#[cfg(test)]
+#[path = "../../tests/unit/axis.rs"]
+mod tests;

@@ -6,8 +6,6 @@ import re
 import subprocess
 import sys
 
-from probe import ROOT, TARGET
-
 
 def axis_symbol(line):
     return "with_fma" in line and "fused" in line and "axis" in line
@@ -45,31 +43,47 @@ def vector_loops(lines):
         elif active:
             if re.search(r"\bvfmadd\d+ps\s+.*%ymm", line):
                 fmas += 1
-            if re.search(r"\bvmov[ua]ps\s+%ymm\d+,\s*[^()]*\([^)]*,\s*4\)", line):
+            # LLVM uses either a scaled index or a moving output pointer.
+            if re.search(r"\bvmov[ua]ps\s+%ymm\d+,\s*[^()]*\(%r(?!sp\)|bp\))", line):
                 stores += 1
             if re.search(r"\bj\w+\s+", line):
-                if stores and fmas in (3 * stores, 5 * stores):
+                # Exclude straight-line group setup and forward exits.
+                jump = re.match(
+                    r"\s*([0-9a-f]+):?.*?\bj\w+\s+(?:0x)?([0-9a-f]+)\b", line
+                )
+                if (
+                    jump
+                    and int(jump[2], 16) < int(jump[1], 16)
+                    and stores
+                    and fmas in (3 * stores, 5 * stores)
+                ):
                     yield fmas // stores, 8 * stores
                 fmas = stores = 0
 
 
-def inspect_pair(directory, target=TARGET):
+def inspect_binary(exe, expected):
+    if hashlib.sha256(exe.read_bytes()).hexdigest() != expected:
+        raise RuntimeError(f"{exe} differs from the measured executable")
+    loops = list(vector_loops(disassemble(exe).splitlines()))
+    if sorted(taps for taps, _ in loops) != [3, 5]:
+        raise ValueError(f"Unrecognized or ambiguous loops {loops}")
+    return dict(loops)
+
+
+def inspect_pair(directory, target):
     host = json.loads((directory / "host.json").read_text(encoding="utf-8"))
     results = {}
     for profile in ("shipping", "image_trial"):
         exe = target / profile / host["triple"] / "release" / "cp-cpu"
-        digest = hashlib.sha256(exe.read_bytes()).hexdigest()
-        if digest != host["profiles"][profile]["binary_sha256"]:
-            raise ValueError(f"{exe} differs from the measured {profile} executable")
-        assembly = disassemble(exe)
-        loops = list(vector_loops(assembly.splitlines()))
-        if sorted(taps for taps, _ in loops) != [3, 5]:
-            raise ValueError(f"Unrecognized or ambiguous {profile} loops {loops}")
-        results[profile] = dict(loops)
+        results[profile] = inspect_binary(
+            exe, host["profiles"][profile]["binary_sha256"]
+        )
     return results
 
 
 if __name__ == "__main__":
+    from probe import ROOT, TARGET
+
     os_name = {"darwin": "macos", "linux": "linux"}.get(sys.platform)
     if not os_name:
         sys.exit("Use the Intel Mac or Linux EPYC host.")
@@ -79,8 +93,8 @@ if __name__ == "__main__":
     if len(runs) != 1:
         sys.exit("Expected one archived afa8734 run for this OS.")
     try:
-        results = inspect_pair(runs[0].parent)
-    except (OSError, ValueError, subprocess.CalledProcessError) as error:
+        results = inspect_pair(runs[0].parent, TARGET)
+    except (OSError, RuntimeError, ValueError, subprocess.CalledProcessError) as error:
         sys.exit(f"Inspection inconclusive. {error}")
     print(
         f"Both binaries match {runs[0].parent.parent.name}. Inferred pixels per iteration"

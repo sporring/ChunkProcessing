@@ -56,7 +56,10 @@ The [opt-in x86-64 image trials](../benchmarks/cpu/README.md#x86-64-image-trials
 test AVX2 lowering of the same word count for at least 16 words and of
 radius-one UInt16 maximum for full-width 3D rows. The default build
 keeps POPCNT and the ordinary maximum loop. The trial falls back to those
-paths if AVX2 is unavailable. Neither change needs extra pixel storage.
+paths if AVX2 is unavailable. The trial also [groups 32 interior outputs](../spec/operations/axis-pass.md#experimental-five-tap-grouping)
+in the five-tap Float32 X pass under AVX and FMA. This leaves tap order
+and edge computations intact. It needs no caller scratch. Check generated
+code and paired timings on each x86 host before changing the defaults.
 
 The [CPU helper](../crates/chunkprocessing-cpu/src/lib.rs) checks features
 once per span. Builds which already target the requested features use the

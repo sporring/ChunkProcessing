@@ -4,8 +4,9 @@
 plan now stages at most eight signals for 512-point strided FFTs. Arm,
 256 and 1,024 keep their existing groups. The measurements below used
 forced groups before the change. The [native follow-up](../results/cpu/x86-afa8734.md)
-confirms gains on the public plan. Both image trials remain opt-in
-pending investigation of the five-tap X convolution slowdown.
+confirms gains on the public plan. The AVX2 kernels remain opt-in.
+The [next trial](../results/cpu/axis-173ddfb.md) controls grouping for
+five-tap X convolution and checks its generated loop in the same build.
 
 ## Fixed-length evidence
 
