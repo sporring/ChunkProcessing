@@ -130,6 +130,13 @@ def _load(path):
                 for op in ("maximum", "minimum", "median", "neighborhood", "rectangle"):
                     base = f"{op}_volume_{kind}"
                     signatures[base + "_propagate"] = signatures[base]
+    numeric = [kind for kind in _TYPES.values() if kind != "mask"]
+    for source in numeric:
+        for target in numeric:
+            suffix = source if source == target else f"{source}_{target}"
+            signatures["stretch_" + suffix] = dst + [c.c_double] * 4 + dst
+    for kind in ("f32", "f64"):
+        signatures["cross3_" + kind] = dst * 9
     signatures["symmetric_eigenvalues3_f32"] = [p, p, u]
     signatures["symmetric_eigenvector3_f32"] = [p, p, u, c.c_int32]
     signatures["symmetric_eigensystem3_f32"] = [p, p, u]
@@ -349,6 +356,17 @@ def packed_count(lib, src):
     n = c.c_uint64()
     _check(lib.cp_v1_packed_count(a.ctypes.data, a.size, src.shape[-1], c.byref(n)))
     return n.value
+
+
+def stretch_into(lib, src, in_lo, in_hi, out_lo, out_hi, out):
+    source, target = _kind(src, masks=False), _kind(out, masks=False)
+    if not (_dense(src, src.dtype) and 1 <= src.ndim <= 4 and src.size
+            and _dense(out, out.dtype) and out.shape == src.shape and out.flags.writeable):
+        raise ValueError("Expected matching dense images and a writable destination")
+    suffix = source if source == target else f"{source}_{target}"
+    fn = getattr(lib, "cp_v1_stretch_" + suffix)
+    _check(fn(src.ctypes.data, src.size, in_lo, in_hi, out_lo, out_hi, out.ctypes.data, out.size))
+    return out
 
 
 def threshold_into(lib, src, level, out):
@@ -1200,7 +1218,7 @@ def grey_plan(
     )
 
 
-def _components(out, leading, shape, dtype):
+def _components(out, leading, shape, dtype, *, writable=True):
     if type(out) is np.ndarray:
         if out.shape != leading + shape:
             raise ValueError("Wrong component shape")
@@ -1209,9 +1227,28 @@ def _components(out, leading, shape, dtype):
         parts = list(out)
     else:
         raise ValueError("Wrong number of component arrays")
-    if any(not _dense(v, dtype) or v.shape != shape or not v.flags.writeable for v in parts):
-        raise ValueError("Expected writable disjoint ZYX components")
+    if any(not _dense(v, dtype) or v.shape != shape or (writable and not v.flags.writeable) for v in parts):
+        raise ValueError("Expected matching dense components and writable outputs")
     return parts
+
+
+def cross3_into(lib, a, b, out):
+    if type(a) is np.ndarray and 2 <= a.ndim <= 5:
+        shape, dtype = a.shape[1:], a.dtype
+    elif (type(a) in (tuple, list) and len(a) == 3 and type(a[0]) is np.ndarray
+          and 1 <= a[0].ndim <= 4):
+        shape, dtype = a[0].shape, a[0].dtype
+    else:
+        raise ValueError("Expected three XYZ components of rank 1–4")
+    if dtype not in (np.float32, np.float64):
+        raise ValueError("Expected Float32 or Float64")
+    # Keep every component alive until the synchronous native call returns.
+    parts = _components(a, (3,), shape, dtype, writable=False)
+    parts += _components(b, (3,), shape, dtype, writable=False)
+    parts += _components(out, (3,), shape, dtype)
+    fn = getattr(lib, "cp_v1_cross3_" + _TYPES[dtype])
+    _check(fn(*(arg for v in parts for arg in (v.ctypes.data, v.size))))
+    return out
 
 
 def _scale(value):

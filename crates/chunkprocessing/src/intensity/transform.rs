@@ -110,6 +110,24 @@ where
             }
             let lower = start.min(end);
             let upper = start.max(end);
+            // CPU tuning: for full-range narrowing the saturating store
+            // already clips both tails. At hi the rounded scale must still
+            // produce the requested integer. NaN converts directly to zero.
+            if D::IS_INTEGER
+                && (!S::IS_INTEGER || size_of::<S>() > size_of::<D>())
+                && scale != 0.
+                && (lower as f64) <= D::LOW.into()
+                && (upper as f64) >= D::HIGH.into()
+            {
+                let store = |x: $real| D::$store((x - lo).mul_add(scale, start));
+                if store(hi).into() == D::$store(end).into() {
+                    return cpu_kernel!(
+                        with_avx2_fma,
+                        S::EXACT_IN_F32 && D::EXACT_IN_F32,
+                        map_into(src, dst, |sample| store(sample.into() as $real))
+                    );
+                }
+            }
             // CPU tuning: the clamped affine map and integer store are
             // monotone. If hi stores the requested endpoint, both tails
             // are correct without per-sample endpoint comparisons.

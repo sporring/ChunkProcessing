@@ -296,18 +296,81 @@ Use the [verified feed](PACKAGING.md#download-a-verified-feed) from one
 commit and a fresh NuGet cache for further trials. Check application
 publish and trimming separately before changing defaults.
 
-## Intensity stretch after 0.1.0
+## Mixed stretch and two-field cross products for 0.2.0
 
-Keep calling `Native.StretchInto` with same-type spans and double bounds.
-Pass the original bounds without narrowing. The new native implementation
-uses Float64 throughout for UInt32, Int32 and Float64. For example, an
-identity stretch over [0, 4294967295] now preserves 16777217. Compare
-against the [shared fixtures](../tests/fixtures/typed-spans.json) when
-updating the native build. Check pipelines that rely on old rounded
-values or on rejection of closely spaced bounds. The other five types
-keep Float32 arithmetic. Mixed source and destination types are currently
-available through [Rust](../spec/operations/typed-spans.md#fused-intensity-stretch)
-only. No new scratch or pooled buffers are required.
+Rebuild the managed and native libraries together. The following are
+concrete overloads on `Native`. S and D identify independent types.
+Use active spans only, including concatenated planes when contiguous.
+
+```csharp
+void StretchInto(ReadOnlySpan<S> src, double inLo, double inHi,
+                 double outLo, double outHi, Span<D> dst)
+void Cross3Into(ReadOnlySpan<T> ax, ReadOnlySpan<T> ay, ReadOnlySpan<T> az,
+                ReadOnlySpan<T> bx, ReadOnlySpan<T> by, ReadOnlySpan<T> bz,
+                Span<T> cx, Span<T> cy, Span<T> cz)
+```
+
+All spans in one call must have equal element counts. Read-only components
+can share storage. Destinations must be disjoint from all other spans,
+including across types. Invalid lengths, overlap and invalid ranges fail
+before any write. Both operations are synchronous, single-worker,
+allocation-free in steady state, with zero caller scratch and zero native
+heap bytes. Keep ownership, rental, pinning and scheduling in the host.
+Pass borrowed components directly without packing.
+
+### When to fuse intensityStretch and cast
+
+Use any of the 64 pairs of signed and unsigned 8/16/32-bit integers and
+Float32/64. Pass nonempty spans and original double bounds. Use Float64
+working precision for either side Int32, UInt32 or Float64 and Float32
+otherwise. This preserves 16777217 in a UInt32 identity stretch, a change
+from 0.1.0. The input bounds must increase with finite width after narrowing.
+All endpoints and the scale must be finite in working precision. Inverted
+and constant outputs are valid. Infinities map to the respective endpoints.
+NaN stays NaN for floating output and becomes zero for integer output.
+Use one final nearest-even saturating integer store.
+
+For a **saturating nearest-even** cast, start with Float32 → UInt8,
+Float32 → UInt16 and UInt16 → UInt8. All three are safe even with reversed
+output ranges. Only remove a single-use intermediate when it has no other
+observable effect. Verify the cast policy first. Truncating or wrapping
+conversions require separate analysis.
+
+* Same-type calls, Float64 source to any supported destination and Float32
+  to any 8/16-bit integer preserve the result for valid inputs.
+* For integer pairs at unchanged precision, fuse if D's range fits in S
+  or both rounded output endpoints fit in S. Otherwise clipping in S can
+  change results. UInt8 → UInt16 with mapped value 500 gives 255 in two
+  stages and 500 directly.
+* For integer to floating output, preserve the two calls unless the
+  intermediate is lossless, including signed zero. A mapped 0.5 can turn
+  into zero. If the working precision changes, also prove equivalence of
+  bounds and intermediate arithmetic. Float32 → Int32 at a mapped endpoint
+  of 0.50000001 gives zero in two stages and one directly.
+
+See the [fusion criteria](../spec/operations/typed-spans.md#fusion-conditions)
+and [regressions](../crates/chunkprocessing/tests/fields.rs). Test
+gradientMagnitude, laplacian, pcaGradientDirection and structureTensor
+with the same inputs and active lengths before changing dispatch.
+
+### Replacing vectorCross3D
+
+Use T = Float64 for the existing F# stage or Float32 for matching fields.
+Pass A then B in XYZ order. Empty fields succeed. Each component of A × B
+uses two separately rounded products followed by subtraction in T, matching
+the Float64 span loop at StackProcessing 52315878. No FMA contraction.
+Cancellation can lose residuals and intermediate products may overflow.
+Check NaNs by classification. Keep the existing chunk and component layout.
+
+### M1 evidence
+
+[Three launches through .NET](../benchmarks/fields/README.md) at 256²–2048²
+measured 2.38–2.50× for Float32 → UInt8, 2.61–2.84× for Float32 → UInt16
+and 1.43–1.53× for UInt16 → UInt8 against pooled composition over the full
+destination range. At 2048² a Float32 source avoids a 16 MiB intermediate.
+Cross measured 1.10–1.64× for Float64 and 1.91–2.85× for Float32 against
+the corresponding scalar F# span loops. These are kernel timings. Measure
+the complete pipeline and verify rental counts in StackProcessing.
 
 ## Float32 median on borrowed planes
 

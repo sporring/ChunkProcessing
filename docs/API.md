@@ -1107,7 +1107,9 @@ corresponding vectors. See the [numerical policy](../spec/operations/batched-eig
 | Computation | Rust | Python | .NET |
 |---|---|---|---|
 | [Apply a threshold](../spec/operations/threshold.md) | `threshold_into`, `threshold_windowed_into` | `threshold_into` | `ThresholdInto` |
-| [Pointwise operations](../spec/operations/typed-spans.md) | `intensity` | — | `ArithmeticInto`, `CompareInto`, `UnaryInto`, `ShiftScaleInto`, `ClampInto`, `ClampExtendedInto`, `RangeInto`, `CastInto`, `StretchInto` |
+| [Pointwise operations](../spec/operations/typed-spans.md) | `intensity` | — | `ArithmeticInto`, `CompareInto`, `UnaryInto`, `ShiftScaleInto`, `ClampInto`, `ClampExtendedInto`, `RangeInto`, `CastInto` |
+| [Stretch and convert](../spec/operations/typed-spans.md#fused-intensity-stretch) | `intensity::stretch_into` | `stretch_into` | `StretchInto` |
+| [Cross two XYZ fields](../spec/operations/typed-spans.md#two-field-xyz-cross-product) | `linear_algebra::cross_fields_into` | `cross3_into` | `Cross3Into` |
 | [Mask logic](../spec/bindings.md) | `intensity::logic_into`, `not_into` | — | `LogicInto`, `NotInto` |
 | [Histogram equalization](../spec/operations/equalization-noise.md) | `intensity` | — | `PrepareEqualization`, `EqualizeDenseInto`, `EqualizePreparedDenseInto`, `EqualizeKeysInto`, `EqualizeBinsInto` |
 | [Noise generation](#noise-generation) | `noise::RandomGenerator` and `noise` functions | — | `AddNormalInto`, `AddPoissonInto`, `SaltAndPepperInto` |
@@ -1117,10 +1119,23 @@ corresponding vectors. See the [numerical policy](../spec/operations/batched-eig
 **Intensity stretch.** In Rust, `intensity::stretch_into(&src, [0., 4096.], [0., 255.], &mut dst)`
 can read UInt16 and write UInt8 directly. The destination determines the
 output type. Explicit Rust type arguments now take two types, for example
-`stretch_into::<u16, u8>`. The existing .NET `StretchInto` overloads keep
-the same input and output type. Both use Float64 arithmetic for UInt32,
-Int32 or Float64 on either side and Float32 otherwise. See the
-[range and rounding rules](../spec/operations/typed-spans.md#fused-intensity-stretch).
+`stretch_into::<u16, u8>`. In Python use
+`cp.stretch_into(src, 0, 4096, 0, 255, out)`. In .NET call
+`Native.StretchInto(src, 0, 4096, 0, 255, dst)`. Both bindings accept all
+64 pairings of signed and unsigned 8/16/32-bit integers and Float32/64.
+Arithmetic uses Float64 for UInt32, Int32 or Float64 on either side and
+Float32 otherwise. Quantize once at the final integer store. See the
+[range and fusion rules](../spec/operations/typed-spans.md#fusion-conditions)
+before replacing a stretch followed by a cast.
+
+**Two vector fields.** Pass XYZ triples to
+`linear_algebra::cross_fields_into(a, b, dst)` or `cp.cross3_into(a, b, out)`.
+Use `Native.Cross3Into(ax, ay, az, bx, by, bz, cx, cy, cz)` in .NET.
+Each component can be a separate buffer. Use matching Float32 or Float64
+components. A × B rounds both products before subtraction. Use the existing
+Rust `cross_into` for one field and a constant reference vector.
+Both new bindings borrow the inputs and require disjoint caller-owned
+outputs. Neither kernel needs scratch.
 
 **Threshold equality matters.** For input `[4, 5, 6]` and level 5,
 `cp.threshold_into(src, 5, out)` produces `[False, False, True]`.

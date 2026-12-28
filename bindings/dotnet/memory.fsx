@@ -41,7 +41,7 @@ expect "Native.PlanKeypointGaussian" "exact" "keypoint_taps" 4 4
 for key in ["Native.BinaryPlan"; "Native.BinaryPlanXY"] do
     let size = Unsafe.SizeOf<BinaryPass>()
     expect key "upper" "binary_lines" size size
-for key in ["Native.TryLabelPlaneInto";"Native.ConvolveAxisPlaneInto";"Native.SignedDistanceSlabInto";"FftPlan.ForwardInto"] do
+for key in ["Native.Cross3Into"; "Native.StretchInto"; "Native.TryLabelPlaneInto";"Native.ConvolveAxisPlaneInto";"Native.SignedDistanceSlabInto";"FftPlan.ForwardInto"] do
     expect key "exact" "one" 0 0
 for key in ["ComplexXY"; "ComplexXYZ"; "ComplexZ"; "RealXY"; "RealXYZ"] do
     expect ("FftPlan." + key) "unknown" "opaque" "" ""

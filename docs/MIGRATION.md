@@ -136,6 +136,14 @@ See the [consumer verification prompts](CONSUMER_PROMPTS.md) for qim3d and Stack
   [memory accounting](../spec/bindings.md#net-numerical-memory-accounting).
   Read the table from the **loaded assembly**. Use `WindowWorkspaceBytes`
   for new window calls and `PlaneWorkspaceBytes` for existing plane calls.
+- **Mixed stretch** is available as `Native.StretchInto` and Python
+  `stretch_into` for all 64 scalar pairs. A direct integer store rounds
+  once. See [fusion conditions](../spec/operations/typed-spans.md#fusion-conditions)
+  before replacing an existing cast. Use matching native and wrapper builds.
+- **Two XYZ fields** use Rust `linear_algebra::cross_fields_into`, Python
+  `cross3_into` or .NET `Native.Cross3Into`. Float32 and Float64 products
+  round separately before subtraction. The Rust constant-vector call stays
+  `cross_into`.
 - **Packed masks** use caller-owned UInt64 rows. Threshold, comparison,
   Boolean algebra, counting and approximate morphology can stay packed.
   See [packed binary images](API.md#packed-binary-images) for row pitch

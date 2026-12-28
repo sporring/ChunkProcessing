@@ -121,8 +121,10 @@ budgeting, halo lifetime and existing numerical choices.
 5. Check `Native.OtsuThreshold` and `Native.MomentsThreshold` with explicit
    keys [0,2,10] and counts [3,0,3]. Both should give 5. Exercise prepared
    histogram replay across uneven chunks and FFT across disjoint planes.
-   Keep the unresolved two-field cross product, mixed stretch and UInt32
-   convolution requests separate from this source verification.
+   Check `Cross3Into` against the Float64 vectorCross3D loop, including
+   cancellation. Compare pooled stretch and cast with `StretchInto` for
+   [safe fusion pairs](STACKPROCESSING_HANDOVER.md#when-to-fuse-intensitystretch-and-cast).
+   Verify UInt32 convolution through the existing window calls separately.
 6. Run existing source and strict-native tests. Report full output
    equivalence, native call counts, peak rented bytes, outstanding rentals
    and managed allocations. For timings use Release with tiered compilation

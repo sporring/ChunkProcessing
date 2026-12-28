@@ -227,7 +227,7 @@ macro_rules! cast {
 }
 
 macro_rules! stretch {
-    ($name:ident, $t:ty) => {
+    ($name:ident, $t:ty, $u:ty) => {
         /// # Safety
         /// Provide live, readable input and an exclusive writable destination.
         #[no_mangle]
@@ -238,7 +238,7 @@ macro_rules! stretch {
             hi: f64,
             start: f64,
             end: f64,
-            dst: *mut $t,
+            dst: *mut $u,
             len: u64,
         ) -> i32 {
             // SAFETY: unary checks sizes, alignment and disjointness.
@@ -246,6 +246,63 @@ macro_rules! stretch {
                 unary(src, n, dst, len, |x, d| {
                     ops::stretch_into(x, [lo, hi], [start, end], d)
                 })
+            })
+        }
+    };
+}
+
+macro_rules! cross3 {
+    ($name:ident, $t:ty) => {
+        /// # Safety
+        /// Supply live, readable inputs and exclusive writable destinations.
+        /// Null pointers are permitted when all counts are zero.
+        #[no_mangle]
+        pub unsafe extern "C" fn $name(
+            ax: *const $t,
+            nax: u64,
+            ay: *const $t,
+            nay: u64,
+            az: *const $t,
+            naz: u64,
+            bx: *const $t,
+            nbx: u64,
+            by: *const $t,
+            nby: u64,
+            bz: *const $t,
+            nbz: u64,
+            cx: *mut $t,
+            ncx: u64,
+            cy: *mut $t,
+            ncy: u64,
+            cz: *mut $t,
+            ncz: u64,
+        ) -> i32 {
+            status(|| {
+                if [nay, naz, nbx, nby, nbz, ncx, ncy, ncz] != [nax; 8] {
+                    return Err(INVALID);
+                }
+                let n = size(nax)?;
+                if n == 0 {
+                    return Ok(());
+                }
+                let outputs = [range(cx, n)?, range(cy, n)?, range(cz, n)?];
+                disjoint(&outputs)?;
+                for p in [ax, ay, az, bx, by, bz] {
+                    let src = range(p, n)?;
+                    for dst in &outputs {
+                        separate(&src, dst)?;
+                    }
+                }
+                // SAFETY: all nine ranges checked before borrowing. Only
+                // read-only inputs may overlap, and nothing escapes the call.
+                unsafe {
+                    chunkprocessing::linear_algebra::cross_fields_into(
+                        [ax, ay, az].map(|p| slice::from_raw_parts(p, n)),
+                        [bx, by, bz].map(|p| slice::from_raw_parts(p, n)),
+                        [cx, cy, cz].map(|p| slice::from_raw_parts_mut(p, n)),
+                    )
+                }
+                .map_err(|_| INVALID)
             })
         }
     };

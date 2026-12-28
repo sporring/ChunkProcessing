@@ -144,3 +144,18 @@ plan's `workspace()` counts doubles. A grayscale plan's
 The default uses the image type. [Wide integer morphology](operations/wide-morphology.md)
 uses Int64. Use `plan.workspace_bytes(shape)` for the caller cache size. The private qim3d
 adapter takes the matched library handle first.
+
+## Stretch and XYZ fields
+
+Use `stretch_into(src, in_lo, in_hi, out_lo, out_hi, out)` for the
+[64 stretch pairs](operations/typed-spans.md#fused-intensity-stretch).
+Use equal nonempty shapes of rank 1–4 with dense native scalar arrays.
+The output dtype selects the final store. Boolean and 64-bit integer
+arrays are excluded. No general cast or inferred range is supplied.
+
+`cross3_into(a, b, out)` takes three XYZ triples of independent arrays
+or arrays with a leading component axis. All nine components have the
+same rank 1–4 shape and Float32 or Float64 dtype. Empty fields are valid.
+Both calls return the supplied output, require writable disjoint outputs,
+borrow aligned C-contiguous components synchronously, and allocate only
+fixed-size Python call metadata. See [field arithmetic](operations/typed-spans.md#two-field-xyz-cross-product).

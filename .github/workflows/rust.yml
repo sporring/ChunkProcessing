@@ -52,6 +52,8 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python -B bindings/python/test_eigen.py
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -B bindings/python/test_fields.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python -B bindings/python/test_fft.py
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python -B bindings/python/test_native.py

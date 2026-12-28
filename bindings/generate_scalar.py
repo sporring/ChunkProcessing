@@ -183,12 +183,18 @@ def typed_spans(header, managed):
         declare(t, "binned", binned, "AccumulateBinnedInto", [
             src, ("read", "f64", "leftEdges"), ("write", "u64", "counts")
         ], header, managed)
-        stretch = f"cp_v1_stretch_{t}"
-        intensity.append(f"stretch!({stretch}, {t});")
+        if t in ("f32", "f64"):
+            name = f"cp_v1_cross3_{t}"
+            intensity.append(f"cross3!({name}, {t});")
+            inputs = [("read", t, field + axis) for field in "ab" for axis in "xyz"]
+            outputs = [("write", t, "c" + axis) for axis in "xyz"]
+            declare(t, "cross3", name, "Cross3Into", inputs + outputs, header, managed)
         bounds = [("value", "f64", k) for k in ("inLo", "inHi", "outLo", "outHi")]
-        declare(t, "stretch", stretch, "StretchInto",
-                [src, *bounds, ("write", t, "dst")], header, managed)
         for u in numeric:
+            stretch = f"cp_v1_stretch_{t}" + ("" if u == t else f"_{u}")
+            intensity.append(f"stretch!({stretch}, {t}, {u});")
+            declare(t, "stretch", stretch, "StretchInto",
+                    [src, *bounds, ("write", u, "dst")], header, managed)
             if u == t:
                 continue
             cast = f"cp_v1_cast_{t}_{u}"
@@ -360,7 +366,8 @@ SUMMARIES = {
     "StatisticsOf": "Compute double-precision summary statistics for one span. Merge partial results in logical order.",
     "AccumulateProjection": "Transform samples in Float64, then round each term to Float32 and add it to the Float32 sum.",
     "AccumulateBinnedInto": "Add samples to caller counts using sorted left bin edges. Initialize counts before the first call.",
-    "StretchInto": "Map the input interval to the output interval, clamp and convert at the final store.",
+    "StretchInto": "Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.",
+    "Cross3Into": "Write A cross B for equal-length XYZ spans. Round both products before subtraction. Destinations must be disjoint from all other spans. Empty fields are valid.",
     "CastInto": "Convert a span with saturated integer destinations and nearest-even rounding of fractional samples.",
     "PrepareEqualization": "Build counts.Length + 1 cumulative entries and reset one replay rank per bin.",
     "EqualizeDenseInto": "Replay a dense histogram in sample order. Reuse prefix and advancing rank across spans.",

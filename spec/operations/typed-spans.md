@@ -9,10 +9,10 @@ Statistics StatisticsOf(ReadOnlySpan<T> src)
 void AccumulateProjection(ReadOnlySpan<T> plane, Projection op, Span<float> sum)
 void AccumulateBinnedInto(ReadOnlySpan<T> src, ReadOnlySpan<double> leftEdges, Span<ulong> counts)
 void CastInto(ReadOnlySpan<T> src, Span<U> dst)  // T != U
-void StretchInto(ReadOnlySpan<T> src, double inLo, double inHi, double outLo, double outHi, Span<T> dst)
+void StretchInto(ReadOnlySpan<T> src, double inLo, double inHi, double outLo, double outHi, Span<U> dst)
 ```
 
-Private v1 C symbols use cp_v1_ followed by stats_T, projection_T, accumulate_binned_T, cast_T_U or stretch_T with Rust primitive type names. Pass each span as a pointer followed by its UInt64 element count. Statistics writes one final record pointer. As in the original calls, require aligned, live spans and outputs disjoint from all inputs. Reject invalid codes, shapes, bounds and overlap before writing. Reject empty casts, stretches and projections at the ABI. Empty statistics and binned samples are valid. Keep existing status codes.
+Private v1 C symbols use cp_v1_ followed by stats_T, projection_T, accumulate_binned_T, cast_T_U, stretch_T (same type), stretch_T_U (different types) or cross3_T with Rust primitive type names. Pass each span as a pointer followed by its UInt64 element count. Statistics writes one final record pointer. As in the original calls, require aligned, live spans and outputs disjoint from all inputs. Reject invalid codes, shapes, bounds and overlap before writing. Reject empty casts, stretches and projections at the ABI. Empty statistics and binned samples are valid. Keep existing status codes.
 
 ## Numerical rules
 
@@ -23,7 +23,7 @@ Private v1 C symbols use cp_v1_ followed by stats_T, projection_T, accumulate_bi
 
 ## Fused intensity stretch
 
-Rust `intensity::stretch_into<S: Scalar, D: Scalar + SaturatingFrom<f64>>(src: &[S], input: [f64; 2], output: [f64; 2], dst: &mut [D]) -> Result<()>` supports every pairing of the eight scalar types. Read and transform each sample once and store directly into the caller's destination. Require equal lengths (both may be empty in Rust). Reject invalid ranges or lengths before any store. The existing private C and .NET calls remain same-type only and follow the same arithmetic.
+Rust `intensity::stretch_into<S: Scalar, D: Scalar + SaturatingFrom<f64>>(src: &[S], input: [f64; 2], output: [f64; 2], dst: &mut [D]) -> Result<()>` supports every pairing of the eight scalar types. Read and transform each sample once and store directly into the caller's destination. Require equal lengths (both may be empty in Rust). Reject invalid ranges or lengths before any store. The private C, .NET and Python interfaces expose the entire matrix. Stretch calls through these interfaces require nonempty spans.
 
 * Use Float64 throughout when **either** type is UInt32, Int32 or Float64. Version 0.1.0 narrowed these samples and bounds to Float32, losing adjacent levels above 2²⁴ and rejecting some distinct input bounds. This correction intentionally changes those results.
 * For pairs drawn from UInt8, Int8, UInt16, Int16 and Float32, keep the Float32 path. All samples of these types fit exactly in Float32. Compute the scale (end−start)/(hi−lo) from the supplied Float64 endpoints, then round the endpoints and scale once to Float32. Closely spaced bounds may coincide after rounding.
@@ -31,6 +31,73 @@ Rust `intensity::stretch_into<S: Scalar, D: Scalar + SaturatingFrom<f64>>(src: &
 * Convert only the final value. Round integer destinations to nearest even and saturate, mapping NaN to zero. Floating destinations preserve NaN classification and use IEEE conversion. No intermediate quantization to S or separate conversion image. Require exact integer fixtures, exact representable floating fixtures and identical outputs across span splits.
 
 For example, mapping UInt32 [4294967293, 4294967294, 4294967295] from [4294967293, 4294967295] into UInt8 [0, 255] gives [0, 128, 255]. The midpoint is 127.5 before the final store.
+
+### Full-range integer stores
+
+For finite nonzero scale, if the ordered output interval contains the entire
+integer destination domain and the unbounded affine expression at the upper
+input boundary stores exactly the requested endpoint, saturation alone can
+clip the result. The lower input boundary maps to the starting endpoint
+exactly. Monotonicity then fixes both exterior tails, including infinities.
+The integer store maps NaN to zero. Retain the checked path if any of these
+conditions fail, including a scale rounded to zero. No scan is needed.
+
+### Fusion conditions
+
+Compare the one-pass result with `stretch<S,S>` followed by the
+saturating `CastInto<S,D>`. Both stages must be valid. NaNs are compared by
+classification. Preserve the staged calculation unless equivalence is proven.
+
+* Same type, Float64 source, and Float32 to any 8- or 16-bit integer
+  are safe. The floating intermediate already has the working precision.
+* For integer S and D with identical working precision, conversion is
+  nearest-even followed by clipping. The two routes agree if D's range
+  is contained in S's, or if the rounded mapped values are representable
+  in S. Checking both mapped endpoints suffices for the latter. In particular
+  UInt16 to UInt8 is safe, even for inverted or saturated output.
+* For integer S and floating D at unchanged working precision, require
+  integral mapped values in S's range, including the correct zero sign
+  for floating output. An intermediate integer drops fractions and signed zero.
+* A small source (8/16-bit integer or Float32) mapped to Int32, UInt32 or
+  Float64 switches from Float32 to Float64 arithmetic. Neither validity
+  of the narrowed bounds nor agreement near ties is automatic. Exact
+  operations in both precisions plus lossless intermediate storage suffice.
+  Do not infer this from the endpoints alone.
+
+Check [0,2] to [0,1] at UInt8 1 (direct Float32 0.5, staged 0),
+[0,1] to [0,500] at UInt8 1 (direct UInt16 500, staged 255), and
+[0,1] to [0,0.50000001] at Float32 1 (direct Int32 1, staged 0).
+Validate partitions, poisoned destinations, active lengths and byte overlap.
+
+## Two-field XYZ cross product
+
+Rust `linear_algebra::cross_fields_into(a: Vector3<&[T]>, b: Vector3<&[T]>,
+dst: Vector3<&mut [T]>) -> Result<(), ImageError>` uses XYZ order. The
+constant-reference `cross_into` retains its existing call and validation.
+
+```csharp
+void Cross3Into(ReadOnlySpan<T> ax, ReadOnlySpan<T> ay, ReadOnlySpan<T> az,
+                ReadOnlySpan<T> bx, ReadOnlySpan<T> by, ReadOnlySpan<T> bz,
+                Span<T> cx, Span<T> cy, Span<T> cz)
+```
+
+Use one common Float32 or Float64 type across all nine spans. Each C
+`cp_v1_cross3_f32` or `cp_v1_cross3_f64` argument is a pointer followed
+by its own UInt64 length. All lengths must match. Nine empty spans are
+a successful no-op, including null pointers with zero counts. Read-only
+components may alias. Validate every range and all writable separation
+before any store. Rust borrowing enforces separation for safe callers.
+Each sample reads six scalars and writes three, without heap, workspace,
+packing or synchronization. No neighborhood or state spans calls.
+
+Use `cx = ay*bz - az*by` with cyclic permutations for Y and Z. Round
+each product and then the difference separately in T, with no FMA.
+This matches StackProcessing `52315878`, `src/Chunk/Chunk.fs`,
+`vectorCross3D` for Float64. Require exact finite bits including signed
+zeros, infinity signs and NaN classification. Products may underflow or
+overflow before subtraction. Test cancellation with (1+e)(1−e)−1 for
+e = 2⁻¹³ or 2⁻²⁷ respectively. It rounds to zero. Test basis orientation,
+swapped operands, collinear fields, tails, invalid lengths and overlaps.
 
 ## Accumulation example
 

@@ -51,7 +51,12 @@ existing caller buffers, constant local storage and zero kernel allocations.
 * [Components](operations/cpu-extension.md#components-and-color) — projection
   evaluates each row as `(a*x + b*y) + c*z` with separately rounded
   Float32 products and sums. Cross products subtract separately rounded
-  products. Test cancellation, shared input slices and scalar tails.
+  products. For [two XYZ fields](operations/typed-spans.md#two-field-xyz-cross-product)
+  keep the two multiplies and subtraction in the component precision.
+  Test cancellation, shared input slices and scalar tails.
+* [Mixed stretch](operations/typed-spans.md#fusion-conditions) uses
+  pair-dependent precision and one destination conversion. Intermediate
+  clipping, rounding or precision changes can make fusion observable.
 * [Binary lines](operations/binary-morphology.md) — a length-two pass
   combines the center and the signed forward neighbor. Preserve canonical
   bytes, including zero exterior independently on every axis. Test all
@@ -128,7 +133,7 @@ their existing code, including AArch64 dot products.
 
 | Operation | Eligible work | Required result |
 |---|---|---|
-| `intensity::stretch_into` | AVX2 and FMA for the existing clamped integer fast path with Float32 working precision | Exact rounded, saturated output. For [0,4000] → [255,7], the rounded Float32 scale gives 23 at 3750. Splitting the multiply and add incorrectly gives 22. Preserve endpoint checks, constant ranges and the Float64 paths. |
+| `intensity::stretch_into` | AVX2 and FMA for clamped integer pairs and eligible full-range integer stores with Float32 working precision | Exact rounded, saturated output. For [0,4000] → [255,7], the rounded Float32 scale gives 23 at 3750. Splitting the multiply and add incorrectly gives 22. Preserve endpoint checks, constant ranges and the Float64 paths. |
 | `Statistics::of` | AVX2 for UInt8 and Int8 | Identical records including the centered moment. Preserve 2¹⁵ integer partials, 2²⁰ outer blocks and ordered floating merges. |
 | `BinaryView::count` | AVX2 for byte truth and POPCNT for packed words with independent feature checks | Each nonzero byte counts once. Count all active bits of validated words, including short final rows. Accumulate in UInt64. |
 

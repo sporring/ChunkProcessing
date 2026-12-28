@@ -1,5 +1,7 @@
 # CPU and streaming benchmarks
 
+[Mixed stretch and field cross products](fields/README.md) compare pooled and fused .NET calls, same-type controls and F# vector kernels.
+
 [Histogram queries and selection](histogram/README.md) compare explicit and implicit coordinates, view reuse and lower medians from raw samples.
 
 [StackProcessing regression probes](stack-regressions/README.md) compare UInt8 convolution through .NET and six-connected slab labelling on the M1.

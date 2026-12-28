@@ -46,6 +46,7 @@ Native.CountPacked,apply,exact,one,0,0,-
 Native.Covariance3Into,apply,exact,one,0,0,-
 Native.CropInto,apply,exact,one,0,0,-
 Native.CropWindowInto,apply,exact,one,0,0,Native.WindowWorkspaceBytes
+Native.Cross3Into,apply,exact,one,0,0,-
 Native.DerivativeInto,apply,exact,one,0,0,-
 Native.DerivativeWindowInto,apply,exact,one,0,0,Native.WindowWorkspaceBytes
 Native.DistanceScratchFor,query,exact,one,0,0,-

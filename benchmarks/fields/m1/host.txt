@@ -1,0 +1,28 @@
+Mon Dec 28 06:50:15 UTC 2026
+9f1ff53a0c30f80c38b2929b1a54f7c03002729c
+ 21 files changed, 1621 insertions(+), 94 deletions(-)
+Same-type baseline 9f1ff53a0c30f80c38b2929b1a54f7c03002729c
+Darwin 25.6.0 arm64
+ProductName:		macOS
+ProductVersion:		26.7.4
+BuildVersion:		25G429
+rustc 1.100.1 (20ddd0171 2026-11-25)
+10.0.203
+Microsoft.AspNetCore.App 7.0.9
+Microsoft.AspNetCore.App 8.0.2
+Microsoft.AspNetCore.App 8.0.10
+Microsoft.AspNetCore.App 9.0.6
+Microsoft.AspNetCore.App 10.0.7
+Microsoft.NETCore.App 7.0.9
+Microsoft.NETCore.App 8.0.2
+Microsoft.NETCore.App 8.0.10
+Microsoft.NETCore.App 9.0.6
+Microsoft.NETCore.App 10.0.7
+Now drawing from 'AC Power'
+ lowpowermode         0
+0a953c403eb19aa311439362155c3261de854f8a49f1439e79a48612455b2d45  bench/libchunkprocessing_ffi.dylib
+30ccc1d305d22b78ffd78e71aa50beb408c0d191eb380f18b2a350d0436b6375  old/libchunkprocessing_ffi.dylib
+17802512f0701f4ff10057f3817d5960750aad04b3797c7d0d18e25c1d828928  bench/Fields.dll
+fe5abe7b338b8734606710971b9805370e816ab1481105d19263cf55b94e095a  bench/ChunkProcessing.dll
+Now drawing from 'AC Power'
+Mon Dec 28 06:50:29 UTC 2026

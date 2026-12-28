@@ -30,7 +30,7 @@ For the seven dense operations below, source, destination and scratch use the sa
 
 NumPy bool supports threshold, min, max, median (majority for odd counts, true on an even tie) and nearest resize. Read nonzero as true and write canonical bytes. The .NET equivalent uses canonical byte masks 0/1 directly. Linear interpolation and weighted filters have no agreed conversion of fractional values to truth. Reject Boolean inputs for these calls in Python. Use explicit numeric images for weighted operations.
 
-The [flat span operations](operations/typed-spans.md) have separate storage rules for typed reductions, stretch and conversions. They use the same eight source types in Rust, the private C ABI and .NET.
+The [flat span operations](operations/typed-spans.md) have separate storage rules for typed reductions, stretch and conversions. They use the same eight source types in Rust, the private C ABI and .NET. Stretch accepts all 64 source/destination pairs in these interfaces and Python. Two-field cross products require matching Float32 or Float64 components.
 
 [Equalization and seeded noise](operations/equalization-noise.md) preserve pixel type. Sparse keys use that same type, left edges are Float64, and counts, prefixes, ranks and optional simulation seeds are UInt64. A caller-owned generator tracks sample positions. Dense replay is restricted to the four 8/16-bit integer domains to bound storage.
 

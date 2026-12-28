@@ -84,7 +84,7 @@ public static unsafe partial class Native
     private static extern int cp_v1_stretch_u8(
         byte* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi, byte* dst,
         ulong dstLength);
-    /// <summary>Map the input interval to the output interval, clamp and convert at the final store.</summary>
+    /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
     public static void StretchInto(
         ReadOnlySpan<byte> src, double inLo, double inHi, double outLo, double outHi, Span<byte> dst)
     {
@@ -92,6 +92,22 @@ public static unsafe partial class Native
         fixed (byte* psrc = src)
         fixed (byte* pdst = dst)
             Check(cp_v1_stretch_u8(
+                psrc, (ulong)src.Length, inLo, inHi, outLo, outHi, pdst, (ulong)dst.Length));
+    }
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_stretch_u8_i8(
+        byte* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi, sbyte* dst,
+        ulong dstLength);
+    /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    public static void StretchInto(
+        ReadOnlySpan<byte> src, double inLo, double inHi, double outLo, double outHi,
+        Span<sbyte> dst)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        fixed (byte* psrc = src)
+        fixed (sbyte* pdst = dst)
+            Check(cp_v1_stretch_u8_i8(
                 psrc, (ulong)src.Length, inLo, inHi, outLo, outHi, pdst, (ulong)dst.Length));
     }
 
@@ -110,6 +126,22 @@ public static unsafe partial class Native
     }
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_stretch_u8_u16(
+        byte* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi,
+        ushort* dst, ulong dstLength);
+    /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    public static void StretchInto(
+        ReadOnlySpan<byte> src, double inLo, double inHi, double outLo, double outHi,
+        Span<ushort> dst)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        fixed (byte* psrc = src)
+        fixed (ushort* pdst = dst)
+            Check(cp_v1_stretch_u8_u16(
+                psrc, (ulong)src.Length, inLo, inHi, outLo, outHi, pdst, (ulong)dst.Length));
+    }
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     private static extern int cp_v1_cast_u8_u16(
         byte* src, ulong srcLength, ushort* dst, ulong dstLength);
     /// <summary>Convert a span with saturated integer destinations and nearest-even rounding of fractional samples.</summary>
@@ -121,6 +153,22 @@ public static unsafe partial class Native
         fixed (ushort* pdst = dst)
             Check(cp_v1_cast_u8_u16(
                 psrc, (ulong)src.Length, pdst, (ulong)dst.Length));
+    }
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_stretch_u8_i16(
+        byte* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi, short* dst,
+        ulong dstLength);
+    /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    public static void StretchInto(
+        ReadOnlySpan<byte> src, double inLo, double inHi, double outLo, double outHi,
+        Span<short> dst)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        fixed (byte* psrc = src)
+        fixed (short* pdst = dst)
+            Check(cp_v1_stretch_u8_i16(
+                psrc, (ulong)src.Length, inLo, inHi, outLo, outHi, pdst, (ulong)dst.Length));
     }
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
@@ -138,6 +186,21 @@ public static unsafe partial class Native
     }
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_stretch_u8_u32(
+        byte* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi, uint* dst,
+        ulong dstLength);
+    /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    public static void StretchInto(
+        ReadOnlySpan<byte> src, double inLo, double inHi, double outLo, double outHi, Span<uint> dst)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        fixed (byte* psrc = src)
+        fixed (uint* pdst = dst)
+            Check(cp_v1_stretch_u8_u32(
+                psrc, (ulong)src.Length, inLo, inHi, outLo, outHi, pdst, (ulong)dst.Length));
+    }
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     private static extern int cp_v1_cast_u8_u32(
         byte* src, ulong srcLength, uint* dst, ulong dstLength);
     /// <summary>Convert a span with saturated integer destinations and nearest-even rounding of fractional samples.</summary>
@@ -149,6 +212,21 @@ public static unsafe partial class Native
         fixed (uint* pdst = dst)
             Check(cp_v1_cast_u8_u32(
                 psrc, (ulong)src.Length, pdst, (ulong)dst.Length));
+    }
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_stretch_u8_i32(
+        byte* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi, int* dst,
+        ulong dstLength);
+    /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    public static void StretchInto(
+        ReadOnlySpan<byte> src, double inLo, double inHi, double outLo, double outHi, Span<int> dst)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        fixed (byte* psrc = src)
+        fixed (int* pdst = dst)
+            Check(cp_v1_stretch_u8_i32(
+                psrc, (ulong)src.Length, inLo, inHi, outLo, outHi, pdst, (ulong)dst.Length));
     }
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
@@ -166,6 +244,22 @@ public static unsafe partial class Native
     }
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_stretch_u8_f32(
+        byte* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi, float* dst,
+        ulong dstLength);
+    /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    public static void StretchInto(
+        ReadOnlySpan<byte> src, double inLo, double inHi, double outLo, double outHi,
+        Span<float> dst)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        fixed (byte* psrc = src)
+        fixed (float* pdst = dst)
+            Check(cp_v1_stretch_u8_f32(
+                psrc, (ulong)src.Length, inLo, inHi, outLo, outHi, pdst, (ulong)dst.Length));
+    }
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     private static extern int cp_v1_cast_u8_f32(
         byte* src, ulong srcLength, float* dst, ulong dstLength);
     /// <summary>Convert a span with saturated integer destinations and nearest-even rounding of fractional samples.</summary>
@@ -177,6 +271,22 @@ public static unsafe partial class Native
         fixed (float* pdst = dst)
             Check(cp_v1_cast_u8_f32(
                 psrc, (ulong)src.Length, pdst, (ulong)dst.Length));
+    }
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_stretch_u8_f64(
+        byte* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi,
+        double* dst, ulong dstLength);
+    /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    public static void StretchInto(
+        ReadOnlySpan<byte> src, double inLo, double inHi, double outLo, double outHi,
+        Span<double> dst)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        fixed (byte* psrc = src)
+        fixed (double* pdst = dst)
+            Check(cp_v1_stretch_u8_f64(
+                psrc, (ulong)src.Length, inLo, inHi, outLo, outHi, pdst, (ulong)dst.Length));
     }
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
@@ -267,18 +377,18 @@ public static unsafe partial class Native
     }
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
-    private static extern int cp_v1_stretch_i8(
-        sbyte* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi,
-        sbyte* dst, ulong dstLength);
-    /// <summary>Map the input interval to the output interval, clamp and convert at the final store.</summary>
+    private static extern int cp_v1_stretch_i8_u8(
+        sbyte* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi, byte* dst,
+        ulong dstLength);
+    /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
     public static void StretchInto(
         ReadOnlySpan<sbyte> src, double inLo, double inHi, double outLo, double outHi,
-        Span<sbyte> dst)
+        Span<byte> dst)
     {
         if (!IsAvailable) throw new PlatformNotSupportedException();
         fixed (sbyte* psrc = src)
-        fixed (sbyte* pdst = dst)
-            Check(cp_v1_stretch_i8(
+        fixed (byte* pdst = dst)
+            Check(cp_v1_stretch_i8_u8(
                 psrc, (ulong)src.Length, inLo, inHi, outLo, outHi, pdst, (ulong)dst.Length));
     }
 
@@ -297,6 +407,38 @@ public static unsafe partial class Native
     }
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_stretch_i8(
+        sbyte* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi,
+        sbyte* dst, ulong dstLength);
+    /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    public static void StretchInto(
+        ReadOnlySpan<sbyte> src, double inLo, double inHi, double outLo, double outHi,
+        Span<sbyte> dst)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        fixed (sbyte* psrc = src)
+        fixed (sbyte* pdst = dst)
+            Check(cp_v1_stretch_i8(
+                psrc, (ulong)src.Length, inLo, inHi, outLo, outHi, pdst, (ulong)dst.Length));
+    }
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_stretch_i8_u16(
+        sbyte* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi,
+        ushort* dst, ulong dstLength);
+    /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    public static void StretchInto(
+        ReadOnlySpan<sbyte> src, double inLo, double inHi, double outLo, double outHi,
+        Span<ushort> dst)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        fixed (sbyte* psrc = src)
+        fixed (ushort* pdst = dst)
+            Check(cp_v1_stretch_i8_u16(
+                psrc, (ulong)src.Length, inLo, inHi, outLo, outHi, pdst, (ulong)dst.Length));
+    }
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     private static extern int cp_v1_cast_i8_u16(
         sbyte* src, ulong srcLength, ushort* dst, ulong dstLength);
     /// <summary>Convert a span with saturated integer destinations and nearest-even rounding of fractional samples.</summary>
@@ -308,6 +450,22 @@ public static unsafe partial class Native
         fixed (ushort* pdst = dst)
             Check(cp_v1_cast_i8_u16(
                 psrc, (ulong)src.Length, pdst, (ulong)dst.Length));
+    }
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_stretch_i8_i16(
+        sbyte* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi,
+        short* dst, ulong dstLength);
+    /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    public static void StretchInto(
+        ReadOnlySpan<sbyte> src, double inLo, double inHi, double outLo, double outHi,
+        Span<short> dst)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        fixed (sbyte* psrc = src)
+        fixed (short* pdst = dst)
+            Check(cp_v1_stretch_i8_i16(
+                psrc, (ulong)src.Length, inLo, inHi, outLo, outHi, pdst, (ulong)dst.Length));
     }
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
@@ -325,6 +483,22 @@ public static unsafe partial class Native
     }
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_stretch_i8_u32(
+        sbyte* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi, uint* dst,
+        ulong dstLength);
+    /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    public static void StretchInto(
+        ReadOnlySpan<sbyte> src, double inLo, double inHi, double outLo, double outHi,
+        Span<uint> dst)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        fixed (sbyte* psrc = src)
+        fixed (uint* pdst = dst)
+            Check(cp_v1_stretch_i8_u32(
+                psrc, (ulong)src.Length, inLo, inHi, outLo, outHi, pdst, (ulong)dst.Length));
+    }
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     private static extern int cp_v1_cast_i8_u32(
         sbyte* src, ulong srcLength, uint* dst, ulong dstLength);
     /// <summary>Convert a span with saturated integer destinations and nearest-even rounding of fractional samples.</summary>
@@ -336,6 +510,21 @@ public static unsafe partial class Native
         fixed (uint* pdst = dst)
             Check(cp_v1_cast_i8_u32(
                 psrc, (ulong)src.Length, pdst, (ulong)dst.Length));
+    }
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_stretch_i8_i32(
+        sbyte* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi, int* dst,
+        ulong dstLength);
+    /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    public static void StretchInto(
+        ReadOnlySpan<sbyte> src, double inLo, double inHi, double outLo, double outHi, Span<int> dst)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        fixed (sbyte* psrc = src)
+        fixed (int* pdst = dst)
+            Check(cp_v1_stretch_i8_i32(
+                psrc, (ulong)src.Length, inLo, inHi, outLo, outHi, pdst, (ulong)dst.Length));
     }
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
@@ -353,6 +542,22 @@ public static unsafe partial class Native
     }
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_stretch_i8_f32(
+        sbyte* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi,
+        float* dst, ulong dstLength);
+    /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    public static void StretchInto(
+        ReadOnlySpan<sbyte> src, double inLo, double inHi, double outLo, double outHi,
+        Span<float> dst)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        fixed (sbyte* psrc = src)
+        fixed (float* pdst = dst)
+            Check(cp_v1_stretch_i8_f32(
+                psrc, (ulong)src.Length, inLo, inHi, outLo, outHi, pdst, (ulong)dst.Length));
+    }
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     private static extern int cp_v1_cast_i8_f32(
         sbyte* src, ulong srcLength, float* dst, ulong dstLength);
     /// <summary>Convert a span with saturated integer destinations and nearest-even rounding of fractional samples.</summary>
@@ -364,6 +569,22 @@ public static unsafe partial class Native
         fixed (float* pdst = dst)
             Check(cp_v1_cast_i8_f32(
                 psrc, (ulong)src.Length, pdst, (ulong)dst.Length));
+    }
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_stretch_i8_f64(
+        sbyte* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi,
+        double* dst, ulong dstLength);
+    /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    public static void StretchInto(
+        ReadOnlySpan<sbyte> src, double inLo, double inHi, double outLo, double outHi,
+        Span<double> dst)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        fixed (sbyte* psrc = src)
+        fixed (double* pdst = dst)
+            Check(cp_v1_stretch_i8_f64(
+                psrc, (ulong)src.Length, inLo, inHi, outLo, outHi, pdst, (ulong)dst.Length));
     }
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
@@ -454,18 +675,18 @@ public static unsafe partial class Native
     }
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
-    private static extern int cp_v1_stretch_u16(
+    private static extern int cp_v1_stretch_u16_u8(
         ushort* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi,
-        ushort* dst, ulong dstLength);
-    /// <summary>Map the input interval to the output interval, clamp and convert at the final store.</summary>
+        byte* dst, ulong dstLength);
+    /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
     public static void StretchInto(
         ReadOnlySpan<ushort> src, double inLo, double inHi, double outLo, double outHi,
-        Span<ushort> dst)
+        Span<byte> dst)
     {
         if (!IsAvailable) throw new PlatformNotSupportedException();
         fixed (ushort* psrc = src)
-        fixed (ushort* pdst = dst)
-            Check(cp_v1_stretch_u16(
+        fixed (byte* pdst = dst)
+            Check(cp_v1_stretch_u16_u8(
                 psrc, (ulong)src.Length, inLo, inHi, outLo, outHi, pdst, (ulong)dst.Length));
     }
 
@@ -484,6 +705,22 @@ public static unsafe partial class Native
     }
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_stretch_u16_i8(
+        ushort* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi,
+        sbyte* dst, ulong dstLength);
+    /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    public static void StretchInto(
+        ReadOnlySpan<ushort> src, double inLo, double inHi, double outLo, double outHi,
+        Span<sbyte> dst)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        fixed (ushort* psrc = src)
+        fixed (sbyte* pdst = dst)
+            Check(cp_v1_stretch_u16_i8(
+                psrc, (ulong)src.Length, inLo, inHi, outLo, outHi, pdst, (ulong)dst.Length));
+    }
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     private static extern int cp_v1_cast_u16_i8(
         ushort* src, ulong srcLength, sbyte* dst, ulong dstLength);
     /// <summary>Convert a span with saturated integer destinations and nearest-even rounding of fractional samples.</summary>
@@ -495,6 +732,38 @@ public static unsafe partial class Native
         fixed (sbyte* pdst = dst)
             Check(cp_v1_cast_u16_i8(
                 psrc, (ulong)src.Length, pdst, (ulong)dst.Length));
+    }
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_stretch_u16(
+        ushort* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi,
+        ushort* dst, ulong dstLength);
+    /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    public static void StretchInto(
+        ReadOnlySpan<ushort> src, double inLo, double inHi, double outLo, double outHi,
+        Span<ushort> dst)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        fixed (ushort* psrc = src)
+        fixed (ushort* pdst = dst)
+            Check(cp_v1_stretch_u16(
+                psrc, (ulong)src.Length, inLo, inHi, outLo, outHi, pdst, (ulong)dst.Length));
+    }
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_stretch_u16_i16(
+        ushort* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi,
+        short* dst, ulong dstLength);
+    /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    public static void StretchInto(
+        ReadOnlySpan<ushort> src, double inLo, double inHi, double outLo, double outHi,
+        Span<short> dst)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        fixed (ushort* psrc = src)
+        fixed (short* pdst = dst)
+            Check(cp_v1_stretch_u16_i16(
+                psrc, (ulong)src.Length, inLo, inHi, outLo, outHi, pdst, (ulong)dst.Length));
     }
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
@@ -512,6 +781,22 @@ public static unsafe partial class Native
     }
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_stretch_u16_u32(
+        ushort* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi,
+        uint* dst, ulong dstLength);
+    /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    public static void StretchInto(
+        ReadOnlySpan<ushort> src, double inLo, double inHi, double outLo, double outHi,
+        Span<uint> dst)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        fixed (ushort* psrc = src)
+        fixed (uint* pdst = dst)
+            Check(cp_v1_stretch_u16_u32(
+                psrc, (ulong)src.Length, inLo, inHi, outLo, outHi, pdst, (ulong)dst.Length));
+    }
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     private static extern int cp_v1_cast_u16_u32(
         ushort* src, ulong srcLength, uint* dst, ulong dstLength);
     /// <summary>Convert a span with saturated integer destinations and nearest-even rounding of fractional samples.</summary>
@@ -523,6 +808,22 @@ public static unsafe partial class Native
         fixed (uint* pdst = dst)
             Check(cp_v1_cast_u16_u32(
                 psrc, (ulong)src.Length, pdst, (ulong)dst.Length));
+    }
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_stretch_u16_i32(
+        ushort* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi, int* dst,
+        ulong dstLength);
+    /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    public static void StretchInto(
+        ReadOnlySpan<ushort> src, double inLo, double inHi, double outLo, double outHi,
+        Span<int> dst)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        fixed (ushort* psrc = src)
+        fixed (int* pdst = dst)
+            Check(cp_v1_stretch_u16_i32(
+                psrc, (ulong)src.Length, inLo, inHi, outLo, outHi, pdst, (ulong)dst.Length));
     }
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
@@ -540,6 +841,22 @@ public static unsafe partial class Native
     }
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_stretch_u16_f32(
+        ushort* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi,
+        float* dst, ulong dstLength);
+    /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    public static void StretchInto(
+        ReadOnlySpan<ushort> src, double inLo, double inHi, double outLo, double outHi,
+        Span<float> dst)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        fixed (ushort* psrc = src)
+        fixed (float* pdst = dst)
+            Check(cp_v1_stretch_u16_f32(
+                psrc, (ulong)src.Length, inLo, inHi, outLo, outHi, pdst, (ulong)dst.Length));
+    }
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     private static extern int cp_v1_cast_u16_f32(
         ushort* src, ulong srcLength, float* dst, ulong dstLength);
     /// <summary>Convert a span with saturated integer destinations and nearest-even rounding of fractional samples.</summary>
@@ -551,6 +868,22 @@ public static unsafe partial class Native
         fixed (float* pdst = dst)
             Check(cp_v1_cast_u16_f32(
                 psrc, (ulong)src.Length, pdst, (ulong)dst.Length));
+    }
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_stretch_u16_f64(
+        ushort* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi,
+        double* dst, ulong dstLength);
+    /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    public static void StretchInto(
+        ReadOnlySpan<ushort> src, double inLo, double inHi, double outLo, double outHi,
+        Span<double> dst)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        fixed (ushort* psrc = src)
+        fixed (double* pdst = dst)
+            Check(cp_v1_stretch_u16_f64(
+                psrc, (ulong)src.Length, inLo, inHi, outLo, outHi, pdst, (ulong)dst.Length));
     }
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
@@ -641,18 +974,18 @@ public static unsafe partial class Native
     }
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
-    private static extern int cp_v1_stretch_i16(
-        short* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi,
-        short* dst, ulong dstLength);
-    /// <summary>Map the input interval to the output interval, clamp and convert at the final store.</summary>
+    private static extern int cp_v1_stretch_i16_u8(
+        short* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi, byte* dst,
+        ulong dstLength);
+    /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
     public static void StretchInto(
         ReadOnlySpan<short> src, double inLo, double inHi, double outLo, double outHi,
-        Span<short> dst)
+        Span<byte> dst)
     {
         if (!IsAvailable) throw new PlatformNotSupportedException();
         fixed (short* psrc = src)
-        fixed (short* pdst = dst)
-            Check(cp_v1_stretch_i16(
+        fixed (byte* pdst = dst)
+            Check(cp_v1_stretch_i16_u8(
                 psrc, (ulong)src.Length, inLo, inHi, outLo, outHi, pdst, (ulong)dst.Length));
     }
 
@@ -671,6 +1004,22 @@ public static unsafe partial class Native
     }
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_stretch_i16_i8(
+        short* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi,
+        sbyte* dst, ulong dstLength);
+    /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    public static void StretchInto(
+        ReadOnlySpan<short> src, double inLo, double inHi, double outLo, double outHi,
+        Span<sbyte> dst)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        fixed (short* psrc = src)
+        fixed (sbyte* pdst = dst)
+            Check(cp_v1_stretch_i16_i8(
+                psrc, (ulong)src.Length, inLo, inHi, outLo, outHi, pdst, (ulong)dst.Length));
+    }
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     private static extern int cp_v1_cast_i16_i8(
         short* src, ulong srcLength, sbyte* dst, ulong dstLength);
     /// <summary>Convert a span with saturated integer destinations and nearest-even rounding of fractional samples.</summary>
@@ -682,6 +1031,22 @@ public static unsafe partial class Native
         fixed (sbyte* pdst = dst)
             Check(cp_v1_cast_i16_i8(
                 psrc, (ulong)src.Length, pdst, (ulong)dst.Length));
+    }
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_stretch_i16_u16(
+        short* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi,
+        ushort* dst, ulong dstLength);
+    /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    public static void StretchInto(
+        ReadOnlySpan<short> src, double inLo, double inHi, double outLo, double outHi,
+        Span<ushort> dst)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        fixed (short* psrc = src)
+        fixed (ushort* pdst = dst)
+            Check(cp_v1_stretch_i16_u16(
+                psrc, (ulong)src.Length, inLo, inHi, outLo, outHi, pdst, (ulong)dst.Length));
     }
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
@@ -699,6 +1064,38 @@ public static unsafe partial class Native
     }
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_stretch_i16(
+        short* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi,
+        short* dst, ulong dstLength);
+    /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    public static void StretchInto(
+        ReadOnlySpan<short> src, double inLo, double inHi, double outLo, double outHi,
+        Span<short> dst)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        fixed (short* psrc = src)
+        fixed (short* pdst = dst)
+            Check(cp_v1_stretch_i16(
+                psrc, (ulong)src.Length, inLo, inHi, outLo, outHi, pdst, (ulong)dst.Length));
+    }
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_stretch_i16_u32(
+        short* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi, uint* dst,
+        ulong dstLength);
+    /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    public static void StretchInto(
+        ReadOnlySpan<short> src, double inLo, double inHi, double outLo, double outHi,
+        Span<uint> dst)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        fixed (short* psrc = src)
+        fixed (uint* pdst = dst)
+            Check(cp_v1_stretch_i16_u32(
+                psrc, (ulong)src.Length, inLo, inHi, outLo, outHi, pdst, (ulong)dst.Length));
+    }
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     private static extern int cp_v1_cast_i16_u32(
         short* src, ulong srcLength, uint* dst, ulong dstLength);
     /// <summary>Convert a span with saturated integer destinations and nearest-even rounding of fractional samples.</summary>
@@ -710,6 +1107,21 @@ public static unsafe partial class Native
         fixed (uint* pdst = dst)
             Check(cp_v1_cast_i16_u32(
                 psrc, (ulong)src.Length, pdst, (ulong)dst.Length));
+    }
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_stretch_i16_i32(
+        short* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi, int* dst,
+        ulong dstLength);
+    /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    public static void StretchInto(
+        ReadOnlySpan<short> src, double inLo, double inHi, double outLo, double outHi, Span<int> dst)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        fixed (short* psrc = src)
+        fixed (int* pdst = dst)
+            Check(cp_v1_stretch_i16_i32(
+                psrc, (ulong)src.Length, inLo, inHi, outLo, outHi, pdst, (ulong)dst.Length));
     }
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
@@ -727,6 +1139,22 @@ public static unsafe partial class Native
     }
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_stretch_i16_f32(
+        short* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi,
+        float* dst, ulong dstLength);
+    /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    public static void StretchInto(
+        ReadOnlySpan<short> src, double inLo, double inHi, double outLo, double outHi,
+        Span<float> dst)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        fixed (short* psrc = src)
+        fixed (float* pdst = dst)
+            Check(cp_v1_stretch_i16_f32(
+                psrc, (ulong)src.Length, inLo, inHi, outLo, outHi, pdst, (ulong)dst.Length));
+    }
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     private static extern int cp_v1_cast_i16_f32(
         short* src, ulong srcLength, float* dst, ulong dstLength);
     /// <summary>Convert a span with saturated integer destinations and nearest-even rounding of fractional samples.</summary>
@@ -738,6 +1166,22 @@ public static unsafe partial class Native
         fixed (float* pdst = dst)
             Check(cp_v1_cast_i16_f32(
                 psrc, (ulong)src.Length, pdst, (ulong)dst.Length));
+    }
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_stretch_i16_f64(
+        short* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi,
+        double* dst, ulong dstLength);
+    /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    public static void StretchInto(
+        ReadOnlySpan<short> src, double inLo, double inHi, double outLo, double outHi,
+        Span<double> dst)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        fixed (short* psrc = src)
+        fixed (double* pdst = dst)
+            Check(cp_v1_stretch_i16_f64(
+                psrc, (ulong)src.Length, inLo, inHi, outLo, outHi, pdst, (ulong)dst.Length));
     }
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
@@ -800,17 +1244,17 @@ public static unsafe partial class Native
     }
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
-    private static extern int cp_v1_stretch_u32(
-        uint* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi, uint* dst,
+    private static extern int cp_v1_stretch_u32_u8(
+        uint* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi, byte* dst,
         ulong dstLength);
-    /// <summary>Map the input interval to the output interval, clamp and convert at the final store.</summary>
+    /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
     public static void StretchInto(
-        ReadOnlySpan<uint> src, double inLo, double inHi, double outLo, double outHi, Span<uint> dst)
+        ReadOnlySpan<uint> src, double inLo, double inHi, double outLo, double outHi, Span<byte> dst)
     {
         if (!IsAvailable) throw new PlatformNotSupportedException();
         fixed (uint* psrc = src)
-        fixed (uint* pdst = dst)
-            Check(cp_v1_stretch_u32(
+        fixed (byte* pdst = dst)
+            Check(cp_v1_stretch_u32_u8(
                 psrc, (ulong)src.Length, inLo, inHi, outLo, outHi, pdst, (ulong)dst.Length));
     }
 
@@ -829,6 +1273,22 @@ public static unsafe partial class Native
     }
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_stretch_u32_i8(
+        uint* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi, sbyte* dst,
+        ulong dstLength);
+    /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    public static void StretchInto(
+        ReadOnlySpan<uint> src, double inLo, double inHi, double outLo, double outHi,
+        Span<sbyte> dst)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        fixed (uint* psrc = src)
+        fixed (sbyte* pdst = dst)
+            Check(cp_v1_stretch_u32_i8(
+                psrc, (ulong)src.Length, inLo, inHi, outLo, outHi, pdst, (ulong)dst.Length));
+    }
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     private static extern int cp_v1_cast_u32_i8(
         uint* src, ulong srcLength, sbyte* dst, ulong dstLength);
     /// <summary>Convert a span with saturated integer destinations and nearest-even rounding of fractional samples.</summary>
@@ -840,6 +1300,22 @@ public static unsafe partial class Native
         fixed (sbyte* pdst = dst)
             Check(cp_v1_cast_u32_i8(
                 psrc, (ulong)src.Length, pdst, (ulong)dst.Length));
+    }
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_stretch_u32_u16(
+        uint* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi,
+        ushort* dst, ulong dstLength);
+    /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    public static void StretchInto(
+        ReadOnlySpan<uint> src, double inLo, double inHi, double outLo, double outHi,
+        Span<ushort> dst)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        fixed (uint* psrc = src)
+        fixed (ushort* pdst = dst)
+            Check(cp_v1_stretch_u32_u16(
+                psrc, (ulong)src.Length, inLo, inHi, outLo, outHi, pdst, (ulong)dst.Length));
     }
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
@@ -857,6 +1333,22 @@ public static unsafe partial class Native
     }
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_stretch_u32_i16(
+        uint* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi, short* dst,
+        ulong dstLength);
+    /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    public static void StretchInto(
+        ReadOnlySpan<uint> src, double inLo, double inHi, double outLo, double outHi,
+        Span<short> dst)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        fixed (uint* psrc = src)
+        fixed (short* pdst = dst)
+            Check(cp_v1_stretch_u32_i16(
+                psrc, (ulong)src.Length, inLo, inHi, outLo, outHi, pdst, (ulong)dst.Length));
+    }
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     private static extern int cp_v1_cast_u32_i16(
         uint* src, ulong srcLength, short* dst, ulong dstLength);
     /// <summary>Convert a span with saturated integer destinations and nearest-even rounding of fractional samples.</summary>
@@ -868,6 +1360,36 @@ public static unsafe partial class Native
         fixed (short* pdst = dst)
             Check(cp_v1_cast_u32_i16(
                 psrc, (ulong)src.Length, pdst, (ulong)dst.Length));
+    }
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_stretch_u32(
+        uint* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi, uint* dst,
+        ulong dstLength);
+    /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    public static void StretchInto(
+        ReadOnlySpan<uint> src, double inLo, double inHi, double outLo, double outHi, Span<uint> dst)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        fixed (uint* psrc = src)
+        fixed (uint* pdst = dst)
+            Check(cp_v1_stretch_u32(
+                psrc, (ulong)src.Length, inLo, inHi, outLo, outHi, pdst, (ulong)dst.Length));
+    }
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_stretch_u32_i32(
+        uint* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi, int* dst,
+        ulong dstLength);
+    /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    public static void StretchInto(
+        ReadOnlySpan<uint> src, double inLo, double inHi, double outLo, double outHi, Span<int> dst)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        fixed (uint* psrc = src)
+        fixed (int* pdst = dst)
+            Check(cp_v1_stretch_u32_i32(
+                psrc, (ulong)src.Length, inLo, inHi, outLo, outHi, pdst, (ulong)dst.Length));
     }
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
@@ -885,6 +1407,22 @@ public static unsafe partial class Native
     }
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_stretch_u32_f32(
+        uint* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi, float* dst,
+        ulong dstLength);
+    /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    public static void StretchInto(
+        ReadOnlySpan<uint> src, double inLo, double inHi, double outLo, double outHi,
+        Span<float> dst)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        fixed (uint* psrc = src)
+        fixed (float* pdst = dst)
+            Check(cp_v1_stretch_u32_f32(
+                psrc, (ulong)src.Length, inLo, inHi, outLo, outHi, pdst, (ulong)dst.Length));
+    }
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     private static extern int cp_v1_cast_u32_f32(
         uint* src, ulong srcLength, float* dst, ulong dstLength);
     /// <summary>Convert a span with saturated integer destinations and nearest-even rounding of fractional samples.</summary>
@@ -896,6 +1434,22 @@ public static unsafe partial class Native
         fixed (float* pdst = dst)
             Check(cp_v1_cast_u32_f32(
                 psrc, (ulong)src.Length, pdst, (ulong)dst.Length));
+    }
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_stretch_u32_f64(
+        uint* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi,
+        double* dst, ulong dstLength);
+    /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    public static void StretchInto(
+        ReadOnlySpan<uint> src, double inLo, double inHi, double outLo, double outHi,
+        Span<double> dst)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        fixed (uint* psrc = src)
+        fixed (double* pdst = dst)
+            Check(cp_v1_stretch_u32_f64(
+                psrc, (ulong)src.Length, inLo, inHi, outLo, outHi, pdst, (ulong)dst.Length));
     }
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
@@ -958,17 +1512,17 @@ public static unsafe partial class Native
     }
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
-    private static extern int cp_v1_stretch_i32(
-        int* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi, int* dst,
+    private static extern int cp_v1_stretch_i32_u8(
+        int* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi, byte* dst,
         ulong dstLength);
-    /// <summary>Map the input interval to the output interval, clamp and convert at the final store.</summary>
+    /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
     public static void StretchInto(
-        ReadOnlySpan<int> src, double inLo, double inHi, double outLo, double outHi, Span<int> dst)
+        ReadOnlySpan<int> src, double inLo, double inHi, double outLo, double outHi, Span<byte> dst)
     {
         if (!IsAvailable) throw new PlatformNotSupportedException();
         fixed (int* psrc = src)
-        fixed (int* pdst = dst)
-            Check(cp_v1_stretch_i32(
+        fixed (byte* pdst = dst)
+            Check(cp_v1_stretch_i32_u8(
                 psrc, (ulong)src.Length, inLo, inHi, outLo, outHi, pdst, (ulong)dst.Length));
     }
 
@@ -987,6 +1541,21 @@ public static unsafe partial class Native
     }
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_stretch_i32_i8(
+        int* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi, sbyte* dst,
+        ulong dstLength);
+    /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    public static void StretchInto(
+        ReadOnlySpan<int> src, double inLo, double inHi, double outLo, double outHi, Span<sbyte> dst)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        fixed (int* psrc = src)
+        fixed (sbyte* pdst = dst)
+            Check(cp_v1_stretch_i32_i8(
+                psrc, (ulong)src.Length, inLo, inHi, outLo, outHi, pdst, (ulong)dst.Length));
+    }
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     private static extern int cp_v1_cast_i32_i8(
         int* src, ulong srcLength, sbyte* dst, ulong dstLength);
     /// <summary>Convert a span with saturated integer destinations and nearest-even rounding of fractional samples.</summary>
@@ -998,6 +1567,22 @@ public static unsafe partial class Native
         fixed (sbyte* pdst = dst)
             Check(cp_v1_cast_i32_i8(
                 psrc, (ulong)src.Length, pdst, (ulong)dst.Length));
+    }
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_stretch_i32_u16(
+        int* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi, ushort* dst,
+        ulong dstLength);
+    /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    public static void StretchInto(
+        ReadOnlySpan<int> src, double inLo, double inHi, double outLo, double outHi,
+        Span<ushort> dst)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        fixed (int* psrc = src)
+        fixed (ushort* pdst = dst)
+            Check(cp_v1_stretch_i32_u16(
+                psrc, (ulong)src.Length, inLo, inHi, outLo, outHi, pdst, (ulong)dst.Length));
     }
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
@@ -1015,6 +1600,21 @@ public static unsafe partial class Native
     }
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_stretch_i32_i16(
+        int* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi, short* dst,
+        ulong dstLength);
+    /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    public static void StretchInto(
+        ReadOnlySpan<int> src, double inLo, double inHi, double outLo, double outHi, Span<short> dst)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        fixed (int* psrc = src)
+        fixed (short* pdst = dst)
+            Check(cp_v1_stretch_i32_i16(
+                psrc, (ulong)src.Length, inLo, inHi, outLo, outHi, pdst, (ulong)dst.Length));
+    }
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     private static extern int cp_v1_cast_i32_i16(
         int* src, ulong srcLength, short* dst, ulong dstLength);
     /// <summary>Convert a span with saturated integer destinations and nearest-even rounding of fractional samples.</summary>
@@ -1026,6 +1626,21 @@ public static unsafe partial class Native
         fixed (short* pdst = dst)
             Check(cp_v1_cast_i32_i16(
                 psrc, (ulong)src.Length, pdst, (ulong)dst.Length));
+    }
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_stretch_i32_u32(
+        int* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi, uint* dst,
+        ulong dstLength);
+    /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    public static void StretchInto(
+        ReadOnlySpan<int> src, double inLo, double inHi, double outLo, double outHi, Span<uint> dst)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        fixed (int* psrc = src)
+        fixed (uint* pdst = dst)
+            Check(cp_v1_stretch_i32_u32(
+                psrc, (ulong)src.Length, inLo, inHi, outLo, outHi, pdst, (ulong)dst.Length));
     }
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
@@ -1043,6 +1658,36 @@ public static unsafe partial class Native
     }
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_stretch_i32(
+        int* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi, int* dst,
+        ulong dstLength);
+    /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    public static void StretchInto(
+        ReadOnlySpan<int> src, double inLo, double inHi, double outLo, double outHi, Span<int> dst)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        fixed (int* psrc = src)
+        fixed (int* pdst = dst)
+            Check(cp_v1_stretch_i32(
+                psrc, (ulong)src.Length, inLo, inHi, outLo, outHi, pdst, (ulong)dst.Length));
+    }
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_stretch_i32_f32(
+        int* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi, float* dst,
+        ulong dstLength);
+    /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    public static void StretchInto(
+        ReadOnlySpan<int> src, double inLo, double inHi, double outLo, double outHi, Span<float> dst)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        fixed (int* psrc = src)
+        fixed (float* pdst = dst)
+            Check(cp_v1_stretch_i32_f32(
+                psrc, (ulong)src.Length, inLo, inHi, outLo, outHi, pdst, (ulong)dst.Length));
+    }
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     private static extern int cp_v1_cast_i32_f32(
         int* src, ulong srcLength, float* dst, ulong dstLength);
     /// <summary>Convert a span with saturated integer destinations and nearest-even rounding of fractional samples.</summary>
@@ -1054,6 +1699,22 @@ public static unsafe partial class Native
         fixed (float* pdst = dst)
             Check(cp_v1_cast_i32_f32(
                 psrc, (ulong)src.Length, pdst, (ulong)dst.Length));
+    }
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_stretch_i32_f64(
+        int* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi, double* dst,
+        ulong dstLength);
+    /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    public static void StretchInto(
+        ReadOnlySpan<int> src, double inLo, double inHi, double outLo, double outHi,
+        Span<double> dst)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        fixed (int* psrc = src)
+        fixed (double* pdst = dst)
+            Check(cp_v1_stretch_i32_f64(
+                psrc, (ulong)src.Length, inLo, inHi, outLo, outHi, pdst, (ulong)dst.Length));
     }
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
@@ -1116,18 +1777,45 @@ public static unsafe partial class Native
     }
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
-    private static extern int cp_v1_stretch_f32(
-        float* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi,
-        float* dst, ulong dstLength);
-    /// <summary>Map the input interval to the output interval, clamp and convert at the final store.</summary>
+    private static extern int cp_v1_cross3_f32(
+        float* ax, ulong axLength, float* ay, ulong ayLength, float* az, ulong azLength, float* bx,
+        ulong bxLength, float* by, ulong byLength, float* bz, ulong bzLength, float* cx,
+        ulong cxLength, float* cy, ulong cyLength, float* cz, ulong czLength);
+    /// <summary>Write A cross B for equal-length XYZ spans. Round both products before subtraction. Destinations must be disjoint from all other spans. Empty fields are valid.</summary>
+    public static void Cross3Into(
+        ReadOnlySpan<float> ax, ReadOnlySpan<float> ay, ReadOnlySpan<float> az,
+        ReadOnlySpan<float> bx, ReadOnlySpan<float> by, ReadOnlySpan<float> bz, Span<float> cx,
+        Span<float> cy, Span<float> cz)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        fixed (float* pax = ax)
+        fixed (float* pay = ay)
+        fixed (float* paz = az)
+        fixed (float* pbx = bx)
+        fixed (float* pby = by)
+        fixed (float* pbz = bz)
+        fixed (float* pcx = cx)
+        fixed (float* pcy = cy)
+        fixed (float* pcz = cz)
+            Check(cp_v1_cross3_f32(
+                pax, (ulong)ax.Length, pay, (ulong)ay.Length, paz, (ulong)az.Length, pbx, (ulong)bx.Length,
+                pby, (ulong)by.Length, pbz, (ulong)bz.Length, pcx, (ulong)cx.Length, pcy, (ulong)cy.Length,
+                pcz, (ulong)cz.Length));
+    }
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_stretch_f32_u8(
+        float* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi, byte* dst,
+        ulong dstLength);
+    /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
     public static void StretchInto(
         ReadOnlySpan<float> src, double inLo, double inHi, double outLo, double outHi,
-        Span<float> dst)
+        Span<byte> dst)
     {
         if (!IsAvailable) throw new PlatformNotSupportedException();
         fixed (float* psrc = src)
-        fixed (float* pdst = dst)
-            Check(cp_v1_stretch_f32(
+        fixed (byte* pdst = dst)
+            Check(cp_v1_stretch_f32_u8(
                 psrc, (ulong)src.Length, inLo, inHi, outLo, outHi, pdst, (ulong)dst.Length));
     }
 
@@ -1146,6 +1834,22 @@ public static unsafe partial class Native
     }
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_stretch_f32_i8(
+        float* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi,
+        sbyte* dst, ulong dstLength);
+    /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    public static void StretchInto(
+        ReadOnlySpan<float> src, double inLo, double inHi, double outLo, double outHi,
+        Span<sbyte> dst)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        fixed (float* psrc = src)
+        fixed (sbyte* pdst = dst)
+            Check(cp_v1_stretch_f32_i8(
+                psrc, (ulong)src.Length, inLo, inHi, outLo, outHi, pdst, (ulong)dst.Length));
+    }
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     private static extern int cp_v1_cast_f32_i8(
         float* src, ulong srcLength, sbyte* dst, ulong dstLength);
     /// <summary>Convert a span with saturated integer destinations and nearest-even rounding of fractional samples.</summary>
@@ -1157,6 +1861,22 @@ public static unsafe partial class Native
         fixed (sbyte* pdst = dst)
             Check(cp_v1_cast_f32_i8(
                 psrc, (ulong)src.Length, pdst, (ulong)dst.Length));
+    }
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_stretch_f32_u16(
+        float* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi,
+        ushort* dst, ulong dstLength);
+    /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    public static void StretchInto(
+        ReadOnlySpan<float> src, double inLo, double inHi, double outLo, double outHi,
+        Span<ushort> dst)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        fixed (float* psrc = src)
+        fixed (ushort* pdst = dst)
+            Check(cp_v1_stretch_f32_u16(
+                psrc, (ulong)src.Length, inLo, inHi, outLo, outHi, pdst, (ulong)dst.Length));
     }
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
@@ -1174,6 +1894,22 @@ public static unsafe partial class Native
     }
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_stretch_f32_i16(
+        float* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi,
+        short* dst, ulong dstLength);
+    /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    public static void StretchInto(
+        ReadOnlySpan<float> src, double inLo, double inHi, double outLo, double outHi,
+        Span<short> dst)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        fixed (float* psrc = src)
+        fixed (short* pdst = dst)
+            Check(cp_v1_stretch_f32_i16(
+                psrc, (ulong)src.Length, inLo, inHi, outLo, outHi, pdst, (ulong)dst.Length));
+    }
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     private static extern int cp_v1_cast_f32_i16(
         float* src, ulong srcLength, short* dst, ulong dstLength);
     /// <summary>Convert a span with saturated integer destinations and nearest-even rounding of fractional samples.</summary>
@@ -1185,6 +1921,22 @@ public static unsafe partial class Native
         fixed (short* pdst = dst)
             Check(cp_v1_cast_f32_i16(
                 psrc, (ulong)src.Length, pdst, (ulong)dst.Length));
+    }
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_stretch_f32_u32(
+        float* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi, uint* dst,
+        ulong dstLength);
+    /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    public static void StretchInto(
+        ReadOnlySpan<float> src, double inLo, double inHi, double outLo, double outHi,
+        Span<uint> dst)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        fixed (float* psrc = src)
+        fixed (uint* pdst = dst)
+            Check(cp_v1_stretch_f32_u32(
+                psrc, (ulong)src.Length, inLo, inHi, outLo, outHi, pdst, (ulong)dst.Length));
     }
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
@@ -1202,6 +1954,21 @@ public static unsafe partial class Native
     }
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_stretch_f32_i32(
+        float* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi, int* dst,
+        ulong dstLength);
+    /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    public static void StretchInto(
+        ReadOnlySpan<float> src, double inLo, double inHi, double outLo, double outHi, Span<int> dst)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        fixed (float* psrc = src)
+        fixed (int* pdst = dst)
+            Check(cp_v1_stretch_f32_i32(
+                psrc, (ulong)src.Length, inLo, inHi, outLo, outHi, pdst, (ulong)dst.Length));
+    }
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     private static extern int cp_v1_cast_f32_i32(
         float* src, ulong srcLength, int* dst, ulong dstLength);
     /// <summary>Convert a span with saturated integer destinations and nearest-even rounding of fractional samples.</summary>
@@ -1213,6 +1980,38 @@ public static unsafe partial class Native
         fixed (int* pdst = dst)
             Check(cp_v1_cast_f32_i32(
                 psrc, (ulong)src.Length, pdst, (ulong)dst.Length));
+    }
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_stretch_f32(
+        float* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi,
+        float* dst, ulong dstLength);
+    /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    public static void StretchInto(
+        ReadOnlySpan<float> src, double inLo, double inHi, double outLo, double outHi,
+        Span<float> dst)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        fixed (float* psrc = src)
+        fixed (float* pdst = dst)
+            Check(cp_v1_stretch_f32(
+                psrc, (ulong)src.Length, inLo, inHi, outLo, outHi, pdst, (ulong)dst.Length));
+    }
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_stretch_f32_f64(
+        float* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi,
+        double* dst, ulong dstLength);
+    /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    public static void StretchInto(
+        ReadOnlySpan<float> src, double inLo, double inHi, double outLo, double outHi,
+        Span<double> dst)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        fixed (float* psrc = src)
+        fixed (double* pdst = dst)
+            Check(cp_v1_stretch_f32_f64(
+                psrc, (ulong)src.Length, inLo, inHi, outLo, outHi, pdst, (ulong)dst.Length));
     }
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
@@ -1275,18 +2074,45 @@ public static unsafe partial class Native
     }
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
-    private static extern int cp_v1_stretch_f64(
+    private static extern int cp_v1_cross3_f64(
+        double* ax, ulong axLength, double* ay, ulong ayLength, double* az, ulong azLength,
+        double* bx, ulong bxLength, double* by, ulong byLength, double* bz, ulong bzLength,
+        double* cx, ulong cxLength, double* cy, ulong cyLength, double* cz, ulong czLength);
+    /// <summary>Write A cross B for equal-length XYZ spans. Round both products before subtraction. Destinations must be disjoint from all other spans. Empty fields are valid.</summary>
+    public static void Cross3Into(
+        ReadOnlySpan<double> ax, ReadOnlySpan<double> ay, ReadOnlySpan<double> az,
+        ReadOnlySpan<double> bx, ReadOnlySpan<double> by, ReadOnlySpan<double> bz, Span<double> cx,
+        Span<double> cy, Span<double> cz)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        fixed (double* pax = ax)
+        fixed (double* pay = ay)
+        fixed (double* paz = az)
+        fixed (double* pbx = bx)
+        fixed (double* pby = by)
+        fixed (double* pbz = bz)
+        fixed (double* pcx = cx)
+        fixed (double* pcy = cy)
+        fixed (double* pcz = cz)
+            Check(cp_v1_cross3_f64(
+                pax, (ulong)ax.Length, pay, (ulong)ay.Length, paz, (ulong)az.Length, pbx, (ulong)bx.Length,
+                pby, (ulong)by.Length, pbz, (ulong)bz.Length, pcx, (ulong)cx.Length, pcy, (ulong)cy.Length,
+                pcz, (ulong)cz.Length));
+    }
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_stretch_f64_u8(
         double* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi,
-        double* dst, ulong dstLength);
-    /// <summary>Map the input interval to the output interval, clamp and convert at the final store.</summary>
+        byte* dst, ulong dstLength);
+    /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
     public static void StretchInto(
         ReadOnlySpan<double> src, double inLo, double inHi, double outLo, double outHi,
-        Span<double> dst)
+        Span<byte> dst)
     {
         if (!IsAvailable) throw new PlatformNotSupportedException();
         fixed (double* psrc = src)
-        fixed (double* pdst = dst)
-            Check(cp_v1_stretch_f64(
+        fixed (byte* pdst = dst)
+            Check(cp_v1_stretch_f64_u8(
                 psrc, (ulong)src.Length, inLo, inHi, outLo, outHi, pdst, (ulong)dst.Length));
     }
 
@@ -1305,6 +2131,22 @@ public static unsafe partial class Native
     }
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_stretch_f64_i8(
+        double* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi,
+        sbyte* dst, ulong dstLength);
+    /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    public static void StretchInto(
+        ReadOnlySpan<double> src, double inLo, double inHi, double outLo, double outHi,
+        Span<sbyte> dst)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        fixed (double* psrc = src)
+        fixed (sbyte* pdst = dst)
+            Check(cp_v1_stretch_f64_i8(
+                psrc, (ulong)src.Length, inLo, inHi, outLo, outHi, pdst, (ulong)dst.Length));
+    }
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     private static extern int cp_v1_cast_f64_i8(
         double* src, ulong srcLength, sbyte* dst, ulong dstLength);
     /// <summary>Convert a span with saturated integer destinations and nearest-even rounding of fractional samples.</summary>
@@ -1316,6 +2158,22 @@ public static unsafe partial class Native
         fixed (sbyte* pdst = dst)
             Check(cp_v1_cast_f64_i8(
                 psrc, (ulong)src.Length, pdst, (ulong)dst.Length));
+    }
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_stretch_f64_u16(
+        double* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi,
+        ushort* dst, ulong dstLength);
+    /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    public static void StretchInto(
+        ReadOnlySpan<double> src, double inLo, double inHi, double outLo, double outHi,
+        Span<ushort> dst)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        fixed (double* psrc = src)
+        fixed (ushort* pdst = dst)
+            Check(cp_v1_stretch_f64_u16(
+                psrc, (ulong)src.Length, inLo, inHi, outLo, outHi, pdst, (ulong)dst.Length));
     }
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
@@ -1333,6 +2191,22 @@ public static unsafe partial class Native
     }
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_stretch_f64_i16(
+        double* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi,
+        short* dst, ulong dstLength);
+    /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    public static void StretchInto(
+        ReadOnlySpan<double> src, double inLo, double inHi, double outLo, double outHi,
+        Span<short> dst)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        fixed (double* psrc = src)
+        fixed (short* pdst = dst)
+            Check(cp_v1_stretch_f64_i16(
+                psrc, (ulong)src.Length, inLo, inHi, outLo, outHi, pdst, (ulong)dst.Length));
+    }
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     private static extern int cp_v1_cast_f64_i16(
         double* src, ulong srcLength, short* dst, ulong dstLength);
     /// <summary>Convert a span with saturated integer destinations and nearest-even rounding of fractional samples.</summary>
@@ -1344,6 +2218,22 @@ public static unsafe partial class Native
         fixed (short* pdst = dst)
             Check(cp_v1_cast_f64_i16(
                 psrc, (ulong)src.Length, pdst, (ulong)dst.Length));
+    }
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_stretch_f64_u32(
+        double* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi,
+        uint* dst, ulong dstLength);
+    /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    public static void StretchInto(
+        ReadOnlySpan<double> src, double inLo, double inHi, double outLo, double outHi,
+        Span<uint> dst)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        fixed (double* psrc = src)
+        fixed (uint* pdst = dst)
+            Check(cp_v1_stretch_f64_u32(
+                psrc, (ulong)src.Length, inLo, inHi, outLo, outHi, pdst, (ulong)dst.Length));
     }
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
@@ -1361,6 +2251,22 @@ public static unsafe partial class Native
     }
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_stretch_f64_i32(
+        double* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi, int* dst,
+        ulong dstLength);
+    /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    public static void StretchInto(
+        ReadOnlySpan<double> src, double inLo, double inHi, double outLo, double outHi,
+        Span<int> dst)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        fixed (double* psrc = src)
+        fixed (int* pdst = dst)
+            Check(cp_v1_stretch_f64_i32(
+                psrc, (ulong)src.Length, inLo, inHi, outLo, outHi, pdst, (ulong)dst.Length));
+    }
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     private static extern int cp_v1_cast_f64_i32(
         double* src, ulong srcLength, int* dst, ulong dstLength);
     /// <summary>Convert a span with saturated integer destinations and nearest-even rounding of fractional samples.</summary>
@@ -1375,6 +2281,22 @@ public static unsafe partial class Native
     }
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_stretch_f64_f32(
+        double* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi,
+        float* dst, ulong dstLength);
+    /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    public static void StretchInto(
+        ReadOnlySpan<double> src, double inLo, double inHi, double outLo, double outHi,
+        Span<float> dst)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        fixed (double* psrc = src)
+        fixed (float* pdst = dst)
+            Check(cp_v1_stretch_f64_f32(
+                psrc, (ulong)src.Length, inLo, inHi, outLo, outHi, pdst, (ulong)dst.Length));
+    }
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     private static extern int cp_v1_cast_f64_f32(
         double* src, ulong srcLength, float* dst, ulong dstLength);
     /// <summary>Convert a span with saturated integer destinations and nearest-even rounding of fractional samples.</summary>
@@ -1386,5 +2308,21 @@ public static unsafe partial class Native
         fixed (float* pdst = dst)
             Check(cp_v1_cast_f64_f32(
                 psrc, (ulong)src.Length, pdst, (ulong)dst.Length));
+    }
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_stretch_f64(
+        double* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi,
+        double* dst, ulong dstLength);
+    /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    public static void StretchInto(
+        ReadOnlySpan<double> src, double inLo, double inHi, double outLo, double outHi,
+        Span<double> dst)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        fixed (double* psrc = src)
+        fixed (double* pdst = dst)
+            Check(cp_v1_stretch_f64(
+                psrc, (ulong)src.Length, inLo, inHi, outLo, outHi, pdst, (ulong)dst.Length));
     }
 }

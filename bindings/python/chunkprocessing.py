@@ -41,6 +41,7 @@ __all__ = [
     "structure_tensor_workspace_len",
     "signed_distance_workspace",
     "crop_into",
+    "cross3_into",
     "affine_into",
     "convolve_into",
     "convolve_axis_into",
@@ -89,6 +90,7 @@ __all__ = [
     "sample_into",
     "shear_plan",
     "sobel_magnitude_into",
+    "stretch_into",
     "symmetric_eigensystem3_into",
     "symmetric_eigenvalues3_into",
     "symmetric_eigenvector3_into",
@@ -554,6 +556,28 @@ class _Operations:
     def packed_count(self, src):
         """Return the exact number of foreground pixels in a PackedMask."""
         return _native.packed_count(self._lib, src)
+
+    def stretch_into(self, src, in_lo, in_hi, out_lo, out_hi, out):
+        """Stretch intensities directly into a possibly different numeric dtype.
+
+        Supply matching nonempty dense arrays of rank 1–4. The finite input
+        bounds must increase. Output bounds may coincide or decrease. Samples
+        outside the window map to the corresponding endpoint. Use Float64
+        arithmetic for Int32, UInt32 or Float64 on either side, Float32
+        otherwise. Integer stores round to nearest even and saturate, with
+        NaN mapping to zero. Floating outputs preserve NaN. Return out.
+        """
+        return _native.stretch_into(self._lib, src, in_lo, in_hi, out_lo, out_hi, out)
+
+    def cross3_into(self, a, b, out):
+        """Write A cross B using separate XYZ components. Return out.
+
+        Each argument is a triple of dense arrays or a leading three-channel
+        array. All nine components have matching rank 1–4 shapes and one
+        Float32 or Float64 dtype. Products round before subtraction.
+        Writable components must be disjoint from all other components.
+        """
+        return _native.cross3_into(self._lib, a, b, out)
 
     def threshold_into(self, src, level, out):
         """Write strict src > level into a Boolean array of rank 1–4.
@@ -1432,6 +1456,8 @@ packed_logic_into = _default.packed_logic_into
 packed_not_into = _default.packed_not_into
 packed_count = _default.packed_count
 packed_zonohedral_into = _default.packed_zonohedral_into
+stretch_into = _default.stretch_into
+cross3_into = _default.cross3_into
 threshold_into = _default.threshold_into
 validate_sampling_source = _default.validate_sampling_source
 zoom_plan = _default.zoom_plan

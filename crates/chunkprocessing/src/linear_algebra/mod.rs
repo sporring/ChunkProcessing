@@ -1,6 +1,7 @@
 //! Vector operations on independently stored XYZ components.
 use crate::types::check_lengths;
 use crate::{region::Result, ImageError, SymmetricMatrix3, Vector3};
+use std::ops::{Mul, Sub};
 
 /// Write the Euclidean length of each vector given separate XYZ components.
 pub fn magnitude_into([x, y, z]: Vector3<&[f32]>, out: &mut [f32]) -> Result<()> {
@@ -74,6 +75,47 @@ pub fn dot_into(v: Vector3<&[f32]>, r: Vector3<f32>, out: &mut [f32]) -> Result<
     }
     Ok(())
 }
+// CPU numerics: round the two products separately. A one-sided FMA
+// can leave a residual even for a vector crossed with itself.
+#[inline]
+fn minor<T: Mul<Output = T> + Sub<Output = T>>(a: T, b: T, c: T, d: T) -> T {
+    a * b - c * d
+}
+
+/// Write the right-handed cross product of two independently stored XYZ fields.
+///
+/// All nine spans must have the same length. Empty fields are valid.
+/// Float32 and Float64 use two separately rounded products per difference.
+/// Other Rust element types follow their own multiplication and subtraction
+/// rules. Use [cross_into] for a constant Float32 reference vector.
+///
+/// ```
+/// use chunkprocessing::linear_algebra::cross_fields_into;
+/// let mut dst = [[0f64; 1]; 3];
+/// cross_fields_into([&[1.], &[0.], &[0.]], [&[0.], &[1.], &[0.]],
+///                   dst.each_mut().map(|d| &mut d[..])).unwrap();
+/// assert_eq!(dst, [[0.], [0.], [1.]]);
+/// ```
+pub fn cross_fields_into<T: Copy + Mul<Output = T> + Sub<Output = T>>(
+    a: Vector3<&[T]>,
+    b: Vector3<&[T]>,
+    dst: Vector3<&mut [T]>,
+) -> Result<()> {
+    let n = a[0].len();
+    check_lengths(n, a.map(<[T]>::len))?;
+    check_lengths(n, b.map(<[T]>::len))?;
+    check_lengths(n, dst.each_ref().map(|d| d.len()))?;
+    let [ax, ay, az] = a;
+    let [bx, by, bz] = b;
+    let [cx, cy, cz] = dst;
+    for i in 0..n {
+        cx[i] = minor(ay[i], bz[i], az[i], by[i]);
+        cy[i] = minor(az[i], bx[i], ax[i], bz[i]);
+        cz[i] = minor(ax[i], by[i], ay[i], bx[i]);
+    }
+    Ok(())
+}
+
 /// Write each input vector crossed with the reference vector in XYZ order.
 pub fn cross_into(v: Vector3<&[f32]>, r: Vector3<f32>, out: Vector3<&mut [f32]>) -> Result<()> {
     validate(v, r, v[0].len())?;
@@ -82,7 +124,7 @@ pub fn cross_into(v: Vector3<&[f32]>, r: Vector3<f32>, out: Vector3<&mut [f32]>)
         for (i, d) in out.into_iter().enumerate() {
             let (j, k) = ((i + 1) % 3, (i + 2) % 3);
             for (t, a) in d.iter_mut().enumerate() {
-                *a = v[j][t] * r[k] - v[k][t] * r[j];
+                *a = minor(v[j][t], r[k], v[k][t], r[j]);
             }
         }
     });

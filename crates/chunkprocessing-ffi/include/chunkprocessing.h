@@ -1233,18 +1233,39 @@ int32_t cp_v1_accumulate_binned_u8(
 int32_t cp_v1_stretch_u8(
     const uint8_t *src, uint64_t srcLength, double inLo, double inHi, double outLo, double outHi,
     uint8_t *dst, uint64_t dstLength);
+int32_t cp_v1_stretch_u8_i8(
+    const uint8_t *src, uint64_t srcLength, double inLo, double inHi, double outLo, double outHi,
+    int8_t *dst, uint64_t dstLength);
 int32_t cp_v1_cast_u8_i8(
     const uint8_t *src, uint64_t srcLength, int8_t *dst, uint64_t dstLength);
+int32_t cp_v1_stretch_u8_u16(
+    const uint8_t *src, uint64_t srcLength, double inLo, double inHi, double outLo, double outHi,
+    uint16_t *dst, uint64_t dstLength);
 int32_t cp_v1_cast_u8_u16(
     const uint8_t *src, uint64_t srcLength, uint16_t *dst, uint64_t dstLength);
+int32_t cp_v1_stretch_u8_i16(
+    const uint8_t *src, uint64_t srcLength, double inLo, double inHi, double outLo, double outHi,
+    int16_t *dst, uint64_t dstLength);
 int32_t cp_v1_cast_u8_i16(
     const uint8_t *src, uint64_t srcLength, int16_t *dst, uint64_t dstLength);
+int32_t cp_v1_stretch_u8_u32(
+    const uint8_t *src, uint64_t srcLength, double inLo, double inHi, double outLo, double outHi,
+    uint32_t *dst, uint64_t dstLength);
 int32_t cp_v1_cast_u8_u32(
     const uint8_t *src, uint64_t srcLength, uint32_t *dst, uint64_t dstLength);
+int32_t cp_v1_stretch_u8_i32(
+    const uint8_t *src, uint64_t srcLength, double inLo, double inHi, double outLo, double outHi,
+    int32_t *dst, uint64_t dstLength);
 int32_t cp_v1_cast_u8_i32(
     const uint8_t *src, uint64_t srcLength, int32_t *dst, uint64_t dstLength);
+int32_t cp_v1_stretch_u8_f32(
+    const uint8_t *src, uint64_t srcLength, double inLo, double inHi, double outLo, double outHi,
+    float *dst, uint64_t dstLength);
 int32_t cp_v1_cast_u8_f32(
     const uint8_t *src, uint64_t srcLength, float *dst, uint64_t dstLength);
+int32_t cp_v1_stretch_u8_f64(
+    const uint8_t *src, uint64_t srcLength, double inLo, double inHi, double outLo, double outHi,
+    double *dst, uint64_t dstLength);
 int32_t cp_v1_cast_u8_f64(
     const uint8_t *src, uint64_t srcLength, double *dst, uint64_t dstLength);
 int32_t cp_v1_histogram_i8(
@@ -1258,21 +1279,42 @@ int32_t cp_v1_projection_i8(
 int32_t cp_v1_accumulate_binned_i8(
     const int8_t *src, uint64_t srcLength, const double *leftEdges, uint64_t leftEdgesLength,
     uint64_t *counts, uint64_t countsLength);
+int32_t cp_v1_stretch_i8_u8(
+    const int8_t *src, uint64_t srcLength, double inLo, double inHi, double outLo, double outHi,
+    uint8_t *dst, uint64_t dstLength);
+int32_t cp_v1_cast_i8_u8(
+    const int8_t *src, uint64_t srcLength, uint8_t *dst, uint64_t dstLength);
 int32_t cp_v1_stretch_i8(
     const int8_t *src, uint64_t srcLength, double inLo, double inHi, double outLo, double outHi,
     int8_t *dst, uint64_t dstLength);
-int32_t cp_v1_cast_i8_u8(
-    const int8_t *src, uint64_t srcLength, uint8_t *dst, uint64_t dstLength);
+int32_t cp_v1_stretch_i8_u16(
+    const int8_t *src, uint64_t srcLength, double inLo, double inHi, double outLo, double outHi,
+    uint16_t *dst, uint64_t dstLength);
 int32_t cp_v1_cast_i8_u16(
     const int8_t *src, uint64_t srcLength, uint16_t *dst, uint64_t dstLength);
+int32_t cp_v1_stretch_i8_i16(
+    const int8_t *src, uint64_t srcLength, double inLo, double inHi, double outLo, double outHi,
+    int16_t *dst, uint64_t dstLength);
 int32_t cp_v1_cast_i8_i16(
     const int8_t *src, uint64_t srcLength, int16_t *dst, uint64_t dstLength);
+int32_t cp_v1_stretch_i8_u32(
+    const int8_t *src, uint64_t srcLength, double inLo, double inHi, double outLo, double outHi,
+    uint32_t *dst, uint64_t dstLength);
 int32_t cp_v1_cast_i8_u32(
     const int8_t *src, uint64_t srcLength, uint32_t *dst, uint64_t dstLength);
+int32_t cp_v1_stretch_i8_i32(
+    const int8_t *src, uint64_t srcLength, double inLo, double inHi, double outLo, double outHi,
+    int32_t *dst, uint64_t dstLength);
 int32_t cp_v1_cast_i8_i32(
     const int8_t *src, uint64_t srcLength, int32_t *dst, uint64_t dstLength);
+int32_t cp_v1_stretch_i8_f32(
+    const int8_t *src, uint64_t srcLength, double inLo, double inHi, double outLo, double outHi,
+    float *dst, uint64_t dstLength);
 int32_t cp_v1_cast_i8_f32(
     const int8_t *src, uint64_t srcLength, float *dst, uint64_t dstLength);
+int32_t cp_v1_stretch_i8_f64(
+    const int8_t *src, uint64_t srcLength, double inLo, double inHi, double outLo, double outHi,
+    double *dst, uint64_t dstLength);
 int32_t cp_v1_cast_i8_f64(
     const int8_t *src, uint64_t srcLength, double *dst, uint64_t dstLength);
 int32_t cp_v1_histogram_u16(
@@ -1286,21 +1328,42 @@ int32_t cp_v1_projection_u16(
 int32_t cp_v1_accumulate_binned_u16(
     const uint16_t *src, uint64_t srcLength, const double *leftEdges, uint64_t leftEdgesLength,
     uint64_t *counts, uint64_t countsLength);
+int32_t cp_v1_stretch_u16_u8(
+    const uint16_t *src, uint64_t srcLength, double inLo, double inHi, double outLo,
+    double outHi, uint8_t *dst, uint64_t dstLength);
+int32_t cp_v1_cast_u16_u8(
+    const uint16_t *src, uint64_t srcLength, uint8_t *dst, uint64_t dstLength);
+int32_t cp_v1_stretch_u16_i8(
+    const uint16_t *src, uint64_t srcLength, double inLo, double inHi, double outLo,
+    double outHi, int8_t *dst, uint64_t dstLength);
+int32_t cp_v1_cast_u16_i8(
+    const uint16_t *src, uint64_t srcLength, int8_t *dst, uint64_t dstLength);
 int32_t cp_v1_stretch_u16(
     const uint16_t *src, uint64_t srcLength, double inLo, double inHi, double outLo,
     double outHi, uint16_t *dst, uint64_t dstLength);
-int32_t cp_v1_cast_u16_u8(
-    const uint16_t *src, uint64_t srcLength, uint8_t *dst, uint64_t dstLength);
-int32_t cp_v1_cast_u16_i8(
-    const uint16_t *src, uint64_t srcLength, int8_t *dst, uint64_t dstLength);
+int32_t cp_v1_stretch_u16_i16(
+    const uint16_t *src, uint64_t srcLength, double inLo, double inHi, double outLo,
+    double outHi, int16_t *dst, uint64_t dstLength);
 int32_t cp_v1_cast_u16_i16(
     const uint16_t *src, uint64_t srcLength, int16_t *dst, uint64_t dstLength);
+int32_t cp_v1_stretch_u16_u32(
+    const uint16_t *src, uint64_t srcLength, double inLo, double inHi, double outLo,
+    double outHi, uint32_t *dst, uint64_t dstLength);
 int32_t cp_v1_cast_u16_u32(
     const uint16_t *src, uint64_t srcLength, uint32_t *dst, uint64_t dstLength);
+int32_t cp_v1_stretch_u16_i32(
+    const uint16_t *src, uint64_t srcLength, double inLo, double inHi, double outLo,
+    double outHi, int32_t *dst, uint64_t dstLength);
 int32_t cp_v1_cast_u16_i32(
     const uint16_t *src, uint64_t srcLength, int32_t *dst, uint64_t dstLength);
+int32_t cp_v1_stretch_u16_f32(
+    const uint16_t *src, uint64_t srcLength, double inLo, double inHi, double outLo,
+    double outHi, float *dst, uint64_t dstLength);
 int32_t cp_v1_cast_u16_f32(
     const uint16_t *src, uint64_t srcLength, float *dst, uint64_t dstLength);
+int32_t cp_v1_stretch_u16_f64(
+    const uint16_t *src, uint64_t srcLength, double inLo, double inHi, double outLo,
+    double outHi, double *dst, uint64_t dstLength);
 int32_t cp_v1_cast_u16_f64(
     const uint16_t *src, uint64_t srcLength, double *dst, uint64_t dstLength);
 int32_t cp_v1_histogram_i16(
@@ -1314,21 +1377,42 @@ int32_t cp_v1_projection_i16(
 int32_t cp_v1_accumulate_binned_i16(
     const int16_t *src, uint64_t srcLength, const double *leftEdges, uint64_t leftEdgesLength,
     uint64_t *counts, uint64_t countsLength);
+int32_t cp_v1_stretch_i16_u8(
+    const int16_t *src, uint64_t srcLength, double inLo, double inHi, double outLo, double outHi,
+    uint8_t *dst, uint64_t dstLength);
+int32_t cp_v1_cast_i16_u8(
+    const int16_t *src, uint64_t srcLength, uint8_t *dst, uint64_t dstLength);
+int32_t cp_v1_stretch_i16_i8(
+    const int16_t *src, uint64_t srcLength, double inLo, double inHi, double outLo, double outHi,
+    int8_t *dst, uint64_t dstLength);
+int32_t cp_v1_cast_i16_i8(
+    const int16_t *src, uint64_t srcLength, int8_t *dst, uint64_t dstLength);
+int32_t cp_v1_stretch_i16_u16(
+    const int16_t *src, uint64_t srcLength, double inLo, double inHi, double outLo, double outHi,
+    uint16_t *dst, uint64_t dstLength);
+int32_t cp_v1_cast_i16_u16(
+    const int16_t *src, uint64_t srcLength, uint16_t *dst, uint64_t dstLength);
 int32_t cp_v1_stretch_i16(
     const int16_t *src, uint64_t srcLength, double inLo, double inHi, double outLo, double outHi,
     int16_t *dst, uint64_t dstLength);
-int32_t cp_v1_cast_i16_u8(
-    const int16_t *src, uint64_t srcLength, uint8_t *dst, uint64_t dstLength);
-int32_t cp_v1_cast_i16_i8(
-    const int16_t *src, uint64_t srcLength, int8_t *dst, uint64_t dstLength);
-int32_t cp_v1_cast_i16_u16(
-    const int16_t *src, uint64_t srcLength, uint16_t *dst, uint64_t dstLength);
+int32_t cp_v1_stretch_i16_u32(
+    const int16_t *src, uint64_t srcLength, double inLo, double inHi, double outLo, double outHi,
+    uint32_t *dst, uint64_t dstLength);
 int32_t cp_v1_cast_i16_u32(
     const int16_t *src, uint64_t srcLength, uint32_t *dst, uint64_t dstLength);
+int32_t cp_v1_stretch_i16_i32(
+    const int16_t *src, uint64_t srcLength, double inLo, double inHi, double outLo, double outHi,
+    int32_t *dst, uint64_t dstLength);
 int32_t cp_v1_cast_i16_i32(
     const int16_t *src, uint64_t srcLength, int32_t *dst, uint64_t dstLength);
+int32_t cp_v1_stretch_i16_f32(
+    const int16_t *src, uint64_t srcLength, double inLo, double inHi, double outLo, double outHi,
+    float *dst, uint64_t dstLength);
 int32_t cp_v1_cast_i16_f32(
     const int16_t *src, uint64_t srcLength, float *dst, uint64_t dstLength);
+int32_t cp_v1_stretch_i16_f64(
+    const int16_t *src, uint64_t srcLength, double inLo, double inHi, double outLo, double outHi,
+    double *dst, uint64_t dstLength);
 int32_t cp_v1_cast_i16_f64(
     const int16_t *src, uint64_t srcLength, double *dst, uint64_t dstLength);
 int32_t cp_v1_stats_u32(
@@ -1338,21 +1422,42 @@ int32_t cp_v1_projection_u32(
 int32_t cp_v1_accumulate_binned_u32(
     const uint32_t *src, uint64_t srcLength, const double *leftEdges, uint64_t leftEdgesLength,
     uint64_t *counts, uint64_t countsLength);
+int32_t cp_v1_stretch_u32_u8(
+    const uint32_t *src, uint64_t srcLength, double inLo, double inHi, double outLo,
+    double outHi, uint8_t *dst, uint64_t dstLength);
+int32_t cp_v1_cast_u32_u8(
+    const uint32_t *src, uint64_t srcLength, uint8_t *dst, uint64_t dstLength);
+int32_t cp_v1_stretch_u32_i8(
+    const uint32_t *src, uint64_t srcLength, double inLo, double inHi, double outLo,
+    double outHi, int8_t *dst, uint64_t dstLength);
+int32_t cp_v1_cast_u32_i8(
+    const uint32_t *src, uint64_t srcLength, int8_t *dst, uint64_t dstLength);
+int32_t cp_v1_stretch_u32_u16(
+    const uint32_t *src, uint64_t srcLength, double inLo, double inHi, double outLo,
+    double outHi, uint16_t *dst, uint64_t dstLength);
+int32_t cp_v1_cast_u32_u16(
+    const uint32_t *src, uint64_t srcLength, uint16_t *dst, uint64_t dstLength);
+int32_t cp_v1_stretch_u32_i16(
+    const uint32_t *src, uint64_t srcLength, double inLo, double inHi, double outLo,
+    double outHi, int16_t *dst, uint64_t dstLength);
+int32_t cp_v1_cast_u32_i16(
+    const uint32_t *src, uint64_t srcLength, int16_t *dst, uint64_t dstLength);
 int32_t cp_v1_stretch_u32(
     const uint32_t *src, uint64_t srcLength, double inLo, double inHi, double outLo,
     double outHi, uint32_t *dst, uint64_t dstLength);
-int32_t cp_v1_cast_u32_u8(
-    const uint32_t *src, uint64_t srcLength, uint8_t *dst, uint64_t dstLength);
-int32_t cp_v1_cast_u32_i8(
-    const uint32_t *src, uint64_t srcLength, int8_t *dst, uint64_t dstLength);
-int32_t cp_v1_cast_u32_u16(
-    const uint32_t *src, uint64_t srcLength, uint16_t *dst, uint64_t dstLength);
-int32_t cp_v1_cast_u32_i16(
-    const uint32_t *src, uint64_t srcLength, int16_t *dst, uint64_t dstLength);
+int32_t cp_v1_stretch_u32_i32(
+    const uint32_t *src, uint64_t srcLength, double inLo, double inHi, double outLo,
+    double outHi, int32_t *dst, uint64_t dstLength);
 int32_t cp_v1_cast_u32_i32(
     const uint32_t *src, uint64_t srcLength, int32_t *dst, uint64_t dstLength);
+int32_t cp_v1_stretch_u32_f32(
+    const uint32_t *src, uint64_t srcLength, double inLo, double inHi, double outLo,
+    double outHi, float *dst, uint64_t dstLength);
 int32_t cp_v1_cast_u32_f32(
     const uint32_t *src, uint64_t srcLength, float *dst, uint64_t dstLength);
+int32_t cp_v1_stretch_u32_f64(
+    const uint32_t *src, uint64_t srcLength, double inLo, double inHi, double outLo,
+    double outHi, double *dst, uint64_t dstLength);
 int32_t cp_v1_cast_u32_f64(
     const uint32_t *src, uint64_t srcLength, double *dst, uint64_t dstLength);
 int32_t cp_v1_stats_i32(
@@ -1362,21 +1467,42 @@ int32_t cp_v1_projection_i32(
 int32_t cp_v1_accumulate_binned_i32(
     const int32_t *src, uint64_t srcLength, const double *leftEdges, uint64_t leftEdgesLength,
     uint64_t *counts, uint64_t countsLength);
+int32_t cp_v1_stretch_i32_u8(
+    const int32_t *src, uint64_t srcLength, double inLo, double inHi, double outLo, double outHi,
+    uint8_t *dst, uint64_t dstLength);
+int32_t cp_v1_cast_i32_u8(
+    const int32_t *src, uint64_t srcLength, uint8_t *dst, uint64_t dstLength);
+int32_t cp_v1_stretch_i32_i8(
+    const int32_t *src, uint64_t srcLength, double inLo, double inHi, double outLo, double outHi,
+    int8_t *dst, uint64_t dstLength);
+int32_t cp_v1_cast_i32_i8(
+    const int32_t *src, uint64_t srcLength, int8_t *dst, uint64_t dstLength);
+int32_t cp_v1_stretch_i32_u16(
+    const int32_t *src, uint64_t srcLength, double inLo, double inHi, double outLo, double outHi,
+    uint16_t *dst, uint64_t dstLength);
+int32_t cp_v1_cast_i32_u16(
+    const int32_t *src, uint64_t srcLength, uint16_t *dst, uint64_t dstLength);
+int32_t cp_v1_stretch_i32_i16(
+    const int32_t *src, uint64_t srcLength, double inLo, double inHi, double outLo, double outHi,
+    int16_t *dst, uint64_t dstLength);
+int32_t cp_v1_cast_i32_i16(
+    const int32_t *src, uint64_t srcLength, int16_t *dst, uint64_t dstLength);
+int32_t cp_v1_stretch_i32_u32(
+    const int32_t *src, uint64_t srcLength, double inLo, double inHi, double outLo, double outHi,
+    uint32_t *dst, uint64_t dstLength);
+int32_t cp_v1_cast_i32_u32(
+    const int32_t *src, uint64_t srcLength, uint32_t *dst, uint64_t dstLength);
 int32_t cp_v1_stretch_i32(
     const int32_t *src, uint64_t srcLength, double inLo, double inHi, double outLo, double outHi,
     int32_t *dst, uint64_t dstLength);
-int32_t cp_v1_cast_i32_u8(
-    const int32_t *src, uint64_t srcLength, uint8_t *dst, uint64_t dstLength);
-int32_t cp_v1_cast_i32_i8(
-    const int32_t *src, uint64_t srcLength, int8_t *dst, uint64_t dstLength);
-int32_t cp_v1_cast_i32_u16(
-    const int32_t *src, uint64_t srcLength, uint16_t *dst, uint64_t dstLength);
-int32_t cp_v1_cast_i32_i16(
-    const int32_t *src, uint64_t srcLength, int16_t *dst, uint64_t dstLength);
-int32_t cp_v1_cast_i32_u32(
-    const int32_t *src, uint64_t srcLength, uint32_t *dst, uint64_t dstLength);
+int32_t cp_v1_stretch_i32_f32(
+    const int32_t *src, uint64_t srcLength, double inLo, double inHi, double outLo, double outHi,
+    float *dst, uint64_t dstLength);
 int32_t cp_v1_cast_i32_f32(
     const int32_t *src, uint64_t srcLength, float *dst, uint64_t dstLength);
+int32_t cp_v1_stretch_i32_f64(
+    const int32_t *src, uint64_t srcLength, double inLo, double inHi, double outLo, double outHi,
+    double *dst, uint64_t dstLength);
 int32_t cp_v1_cast_i32_f64(
     const int32_t *src, uint64_t srcLength, double *dst, uint64_t dstLength);
 int32_t cp_v1_stats_f32(
@@ -1386,21 +1512,47 @@ int32_t cp_v1_projection_f32(
 int32_t cp_v1_accumulate_binned_f32(
     const float *src, uint64_t srcLength, const double *leftEdges, uint64_t leftEdgesLength,
     uint64_t *counts, uint64_t countsLength);
+int32_t cp_v1_cross3_f32(
+    const float *ax, uint64_t axLength, const float *ay, uint64_t ayLength, const float *az,
+    uint64_t azLength, const float *bx, uint64_t bxLength, const float *by, uint64_t byLength,
+    const float *bz, uint64_t bzLength, float *cx, uint64_t cxLength, float *cy,
+    uint64_t cyLength, float *cz, uint64_t czLength);
+int32_t cp_v1_stretch_f32_u8(
+    const float *src, uint64_t srcLength, double inLo, double inHi, double outLo, double outHi,
+    uint8_t *dst, uint64_t dstLength);
+int32_t cp_v1_cast_f32_u8(
+    const float *src, uint64_t srcLength, uint8_t *dst, uint64_t dstLength);
+int32_t cp_v1_stretch_f32_i8(
+    const float *src, uint64_t srcLength, double inLo, double inHi, double outLo, double outHi,
+    int8_t *dst, uint64_t dstLength);
+int32_t cp_v1_cast_f32_i8(
+    const float *src, uint64_t srcLength, int8_t *dst, uint64_t dstLength);
+int32_t cp_v1_stretch_f32_u16(
+    const float *src, uint64_t srcLength, double inLo, double inHi, double outLo, double outHi,
+    uint16_t *dst, uint64_t dstLength);
+int32_t cp_v1_cast_f32_u16(
+    const float *src, uint64_t srcLength, uint16_t *dst, uint64_t dstLength);
+int32_t cp_v1_stretch_f32_i16(
+    const float *src, uint64_t srcLength, double inLo, double inHi, double outLo, double outHi,
+    int16_t *dst, uint64_t dstLength);
+int32_t cp_v1_cast_f32_i16(
+    const float *src, uint64_t srcLength, int16_t *dst, uint64_t dstLength);
+int32_t cp_v1_stretch_f32_u32(
+    const float *src, uint64_t srcLength, double inLo, double inHi, double outLo, double outHi,
+    uint32_t *dst, uint64_t dstLength);
+int32_t cp_v1_cast_f32_u32(
+    const float *src, uint64_t srcLength, uint32_t *dst, uint64_t dstLength);
+int32_t cp_v1_stretch_f32_i32(
+    const float *src, uint64_t srcLength, double inLo, double inHi, double outLo, double outHi,
+    int32_t *dst, uint64_t dstLength);
+int32_t cp_v1_cast_f32_i32(
+    const float *src, uint64_t srcLength, int32_t *dst, uint64_t dstLength);
 int32_t cp_v1_stretch_f32(
     const float *src, uint64_t srcLength, double inLo, double inHi, double outLo, double outHi,
     float *dst, uint64_t dstLength);
-int32_t cp_v1_cast_f32_u8(
-    const float *src, uint64_t srcLength, uint8_t *dst, uint64_t dstLength);
-int32_t cp_v1_cast_f32_i8(
-    const float *src, uint64_t srcLength, int8_t *dst, uint64_t dstLength);
-int32_t cp_v1_cast_f32_u16(
-    const float *src, uint64_t srcLength, uint16_t *dst, uint64_t dstLength);
-int32_t cp_v1_cast_f32_i16(
-    const float *src, uint64_t srcLength, int16_t *dst, uint64_t dstLength);
-int32_t cp_v1_cast_f32_u32(
-    const float *src, uint64_t srcLength, uint32_t *dst, uint64_t dstLength);
-int32_t cp_v1_cast_f32_i32(
-    const float *src, uint64_t srcLength, int32_t *dst, uint64_t dstLength);
+int32_t cp_v1_stretch_f32_f64(
+    const float *src, uint64_t srcLength, double inLo, double inHi, double outLo, double outHi,
+    double *dst, uint64_t dstLength);
 int32_t cp_v1_cast_f32_f64(
     const float *src, uint64_t srcLength, double *dst, uint64_t dstLength);
 int32_t cp_v1_stats_f64(
@@ -1410,23 +1562,49 @@ int32_t cp_v1_projection_f64(
 int32_t cp_v1_accumulate_binned_f64(
     const double *src, uint64_t srcLength, const double *leftEdges, uint64_t leftEdgesLength,
     uint64_t *counts, uint64_t countsLength);
+int32_t cp_v1_cross3_f64(
+    const double *ax, uint64_t axLength, const double *ay, uint64_t ayLength, const double *az,
+    uint64_t azLength, const double *bx, uint64_t bxLength, const double *by, uint64_t byLength,
+    const double *bz, uint64_t bzLength, double *cx, uint64_t cxLength, double *cy,
+    uint64_t cyLength, double *cz, uint64_t czLength);
+int32_t cp_v1_stretch_f64_u8(
+    const double *src, uint64_t srcLength, double inLo, double inHi, double outLo, double outHi,
+    uint8_t *dst, uint64_t dstLength);
+int32_t cp_v1_cast_f64_u8(
+    const double *src, uint64_t srcLength, uint8_t *dst, uint64_t dstLength);
+int32_t cp_v1_stretch_f64_i8(
+    const double *src, uint64_t srcLength, double inLo, double inHi, double outLo, double outHi,
+    int8_t *dst, uint64_t dstLength);
+int32_t cp_v1_cast_f64_i8(
+    const double *src, uint64_t srcLength, int8_t *dst, uint64_t dstLength);
+int32_t cp_v1_stretch_f64_u16(
+    const double *src, uint64_t srcLength, double inLo, double inHi, double outLo, double outHi,
+    uint16_t *dst, uint64_t dstLength);
+int32_t cp_v1_cast_f64_u16(
+    const double *src, uint64_t srcLength, uint16_t *dst, uint64_t dstLength);
+int32_t cp_v1_stretch_f64_i16(
+    const double *src, uint64_t srcLength, double inLo, double inHi, double outLo, double outHi,
+    int16_t *dst, uint64_t dstLength);
+int32_t cp_v1_cast_f64_i16(
+    const double *src, uint64_t srcLength, int16_t *dst, uint64_t dstLength);
+int32_t cp_v1_stretch_f64_u32(
+    const double *src, uint64_t srcLength, double inLo, double inHi, double outLo, double outHi,
+    uint32_t *dst, uint64_t dstLength);
+int32_t cp_v1_cast_f64_u32(
+    const double *src, uint64_t srcLength, uint32_t *dst, uint64_t dstLength);
+int32_t cp_v1_stretch_f64_i32(
+    const double *src, uint64_t srcLength, double inLo, double inHi, double outLo, double outHi,
+    int32_t *dst, uint64_t dstLength);
+int32_t cp_v1_cast_f64_i32(
+    const double *src, uint64_t srcLength, int32_t *dst, uint64_t dstLength);
+int32_t cp_v1_stretch_f64_f32(
+    const double *src, uint64_t srcLength, double inLo, double inHi, double outLo, double outHi,
+    float *dst, uint64_t dstLength);
+int32_t cp_v1_cast_f64_f32(
+    const double *src, uint64_t srcLength, float *dst, uint64_t dstLength);
 int32_t cp_v1_stretch_f64(
     const double *src, uint64_t srcLength, double inLo, double inHi, double outLo, double outHi,
     double *dst, uint64_t dstLength);
-int32_t cp_v1_cast_f64_u8(
-    const double *src, uint64_t srcLength, uint8_t *dst, uint64_t dstLength);
-int32_t cp_v1_cast_f64_i8(
-    const double *src, uint64_t srcLength, int8_t *dst, uint64_t dstLength);
-int32_t cp_v1_cast_f64_u16(
-    const double *src, uint64_t srcLength, uint16_t *dst, uint64_t dstLength);
-int32_t cp_v1_cast_f64_i16(
-    const double *src, uint64_t srcLength, int16_t *dst, uint64_t dstLength);
-int32_t cp_v1_cast_f64_u32(
-    const double *src, uint64_t srcLength, uint32_t *dst, uint64_t dstLength);
-int32_t cp_v1_cast_f64_i32(
-    const double *src, uint64_t srcLength, int32_t *dst, uint64_t dstLength);
-int32_t cp_v1_cast_f64_f32(
-    const double *src, uint64_t srcLength, float *dst, uint64_t dstLength);
 /* Ordered replay. B counts, B+1 cumulative prefixes, B exclusive ranks. */
 int32_t cp_v1_prepare_equalization(
     const uint64_t *counts, uint64_t countsLength, uint64_t *prefix, uint64_t prefixLength,

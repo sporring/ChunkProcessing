@@ -2,6 +2,11 @@
 
 ## 0.2.0 (unreleased)
 
+* Python and .NET now expose [all 64 stretch pairs and two-field XYZ
+  cross products](spec/operations/typed-spans.md). Use matched native builds.
+  A direct stretch avoids intermediate quantization and storage. Rust adds
+  `linear_algebra::cross_fields_into` for independent component slices.
+
 * [Migration from 0.1.0](docs/MIGRATION.md) covers Rust source changes,
   Python and .NET calls, workspace and numerical changes.
 * The [Rust modules](docs/API.md#rust-modules) follow the source tree.

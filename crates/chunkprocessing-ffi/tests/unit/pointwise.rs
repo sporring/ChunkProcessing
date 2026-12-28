@@ -399,3 +399,31 @@ fn xy_indices_and_guards() {
         assert_eq!(out, [1, 1, 0, 99]);
     }
 }
+
+#[test]
+fn mixed_stretch_and_cross_check_all_ranges_before_borrowing() {
+    let mut a = [1f32; 10];
+    let mut dst = [77f32; 12];
+    let p = a.as_ptr();
+    let q = dst.as_mut_ptr();
+    unsafe {
+        assert_eq!(
+            cp_v1_stretch_f32_u8(p, 4, 0., 1., 0., 1., a.as_mut_ptr().cast::<u8>().add(15), 4),
+            OVERLAP
+        );
+        assert_eq!(a, [1.; 10]);
+        let run =
+            |az, n, y, z| cp_v1_cross3_f32(p, 4, p, 4, az, n, p, 4, p, 4, p, 4, q, 4, y, 4, z, 4);
+        assert_eq!(run(p, 3, q.add(4), q.add(8)), INVALID);
+        assert_eq!(run(p, 4, q.add(3), q.add(8)), OVERLAP);
+        assert_eq!(run(p, 4, q.add(4), q.add(7)), OVERLAP);
+        assert_eq!(run(q.add(6), 4, q.add(4), q.add(8)), OVERLAP);
+        assert_eq!(run(p, 4, q.add(4), a.as_mut_ptr()), OVERLAP);
+        assert_eq!(
+            run(p.cast::<u8>().add(1).cast(), 4, q.add(4), q.add(8)),
+            INVALID
+        );
+        assert_eq!(dst, [77.; 12]);
+        assert_eq!(a, [1.; 10]);
+    }
+}
