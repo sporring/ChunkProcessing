@@ -2,10 +2,12 @@
 #[path = "../../tests/support/allocations.rs"]
 mod allocations;
 mod fft;
+mod inputs;
 use chunkprocessing::{
     intensity, maximum_windowed_into, reductions::Statistics, threshold_into, BinaryView,
     BinaryViewMut, Comparison::GreaterOrEqual, PlaneWindow, Shape, View, ViewMut, Window,
 };
+use inputs::data;
 use std::{hint::black_box, time::Instant};
 
 fn features() {
@@ -93,16 +95,6 @@ fn measure<T: Bits>(
             calls = (2_000_000 / ns).clamp(1, 10_000);
         }
     }
-}
-
-fn data(n: usize) -> Vec<u16> {
-    let mut state = 37u32;
-    (0..n)
-        .map(|_| {
-            state = state.wrapping_mul(1664525).wrapping_add(1013904223);
-            (state >> 16) as u16
-        })
-        .collect()
 }
 
 // Same validated words as packed_count. Isolate independent accumulators

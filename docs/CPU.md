@@ -60,6 +60,9 @@ paths if AVX2 is unavailable. The trial also [groups 32 interior outputs](../spe
 in the five-tap Float32 X pass under AVX and FMA. This leaves tap order
 and edge computations intact. It needs no caller scratch. Check generated
 code and paired timings on each x86 host before changing the defaults.
+Use the [isolated CPU probe](../benchmarks/cpu/ISOLATION.md) to compare
+`x86-maximum-trial`, `x86-count-trial` and `x86-axis-trial` separately.
+`x86-image-trials` enables all three together. None is enabled by default.
 
 The [CPU helper](../crates/chunkprocessing-cpu/src/lib.rs) checks features
 once per span. Builds which already target the requested features use the

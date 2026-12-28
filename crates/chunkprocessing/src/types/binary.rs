@@ -112,7 +112,7 @@ impl<'a> BinaryView<'a> {
                 fn count(words: &[u64]) -> u64 {
                     words.iter().map(|x| u64::from(x.count_ones())).sum()
                 }
-                #[cfg(all(target_arch = "x86_64", feature = "x86-image-trials"))]
+                #[cfg(all(target_arch = "x86_64", feature = "x86-count-trial"))]
                 if v.len() >= 16 {
                     return cpu_kernel!(with_avx2_or_popcnt, true, count(v));
                 }

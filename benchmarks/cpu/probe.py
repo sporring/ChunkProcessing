@@ -18,6 +18,7 @@ from statistics import median
 ROOT = Path(__file__).resolve().parents[2]
 TARGET = ROOT / "target" / "cpu-probe"
 KEY = ("case", "depth", "height", "width")
+CANDIDATES = ("maximum", "count", "axis")
 
 
 def axis_cases(quick, sweep):
@@ -145,10 +146,13 @@ def summarize(rows, launches, samples, profiles):
             summary[profile + "_max_ns"] = max(values)
             pixels = summary["depth"] * summary["height"] * summary["width"]
             summary[profile + "_mpix_s"] = 1000 * pixels / median(values)
-        if "image_trial" in profiles:
+        for name in ("image_trial", *CANDIDATES):
+            if name not in profiles:
+                continue
             for field in ("scratch_bytes", "fingerprint"):
-                if summary["image_trial_" + field] != summary["shipping_" + field]:
-                    raise ValueError(f"Image trial changed {field} for {key}")
+                if summary[name + "_" + field] != summary["shipping_" + field]:
+                    raise ValueError(f"Image trial changed {field} for {key} ({name})")
+        if "image_trial" in profiles:
             if key[0] in ("packed_count", "packed_count4"):
                 counts[key] = (times["shipping"], summary["fingerprint"])
             summary.update(count4_speedup="", count4_min_ratio="", count4_max_ratio="")
@@ -158,13 +162,15 @@ def summarize(rows, launches, samples, profiles):
             ("shipping_over_native", "shipping", "native"),
             ("fma_speedup", "avx2", "avx2_fma"),
             ("image_speedup", "shipping", "image_trial"),
+            *((name + "_speedup", "shipping", name) for name in CANDIDATES),
         ):
             if left in times and right in times:
                 ratios = [a / b for a, b in zip(times[left], times[right])]
                 summary[label] = median(ratios)
-                if label == "image_speedup":
-                    summary["image_min_ratio"] = min(ratios)
-                    summary["image_max_ratio"] = max(ratios)
+                if right in ("image_trial", *CANDIDATES):
+                    prefix = label.removesuffix("speedup")
+                    summary[prefix + "min_ratio"] = min(ratios)
+                    summary[prefix + "max_ratio"] = max(ratios)
         result.append(summary)
     for row in result:
         if not counts or row["case"] != "packed_count":
@@ -277,47 +283,62 @@ def supports_fma_control(features):
     )
 
 
-def build(name, triple):
+def cargo_flags(name):
+    flags = (
+        []
+        if name in ("shipping", "image_trial", *CANDIDATES)
+        else ["--no-default-features"]
+    )
+    flags.extend(["--features", "fft"])
+    if name == "image_trial":
+        flags.extend(["--features", "chunkprocessing/x86-image-trials"])
+    elif name in CANDIDATES:
+        flags.extend(["--features", f"chunkprocessing/x86-{name}-trial"])
+    return flags
+
+
+def build(name, triple, artifacts=None):
     tuning = {
         "portable": [],
         "shipping": [],
         "image_trial": [],
+        **{key: [] for key in CANDIDATES},
         "native": ["-Ctarget-cpu=native"],
         "avx2": ["-Ctarget-feature=+avx2,-fma"],
         "avx2_fma": ["-Ctarget-feature=+avx2,+fma"],
     }[name]
-    cargo_flags = (
-        [] if name in ("shipping", "image_trial") else ["--no-default-features"]
-    )
-    cargo_flags.extend(["--features", "fft"])
-    if name == "image_trial":
-        cargo_flags.extend(["--features", "chunkprocessing/x86-image-trials"])
+    flags = cargo_flags(name)
     env = dict(
         os.environ,
         CARGO_PROFILE_RELEASE_STRIP="none",
         CARGO_ENCODED_RUSTFLAGS="\x1f".join(tuning),
     )
     target = TARGET / name
-    subprocess.run(
-        [
-            "cargo",
-            "build",
-            "--manifest-path",
-            "benchmarks/Cargo.toml",
-            "--release",
-            "--bin",
-            "cp-cpu",
-            "--locked",
-            *cargo_flags,
-            "--target",
-            triple,
-            "--target-dir",
-            str(target),
-        ],
-        cwd=ROOT,
-        env=env,
-        check=True,
-    )
+    cmd = [
+        "cargo",
+        "build",
+        "--manifest-path",
+        "benchmarks/Cargo.toml",
+        "--release",
+        "--bin",
+        "cp-cpu",
+        "--locked",
+        *flags,
+        "--target",
+        triple,
+        "--target-dir",
+        str(target),
+    ]
+    if artifacts is None:
+        subprocess.run(cmd, cwd=ROOT, env=env, check=True)
+    else:
+        data = subprocess.check_output(
+            [*cmd, "--message-format=json-render-diagnostics"],
+            cwd=ROOT,
+            env=env,
+            text=True,
+        )
+        artifacts[name] = [json.loads(line) for line in data.splitlines()]
     exe = target / triple / "release" / ("cp-cpu.exe" if os.name == "nt" else "cp-cpu")
     features = {}
     for line in command(exe, "--features").splitlines():
@@ -325,7 +346,7 @@ def build(name, triple):
         features[key] = {"compiled": enabled == "true", "detected": detected == "true"}
     return exe, {
         "flags": tuning,
-        "cargo_flags": cargo_flags,
+        "cargo_flags": flags,
         "binary_sha256": hashlib.sha256(exe.read_bytes()).hexdigest(),
         "features": features,
         "cfg": command(
@@ -342,7 +363,7 @@ def write_rows(path, rows):
 
 
 def now():
-    return dt.datetime.now(dt.timezone.utc)
+    return dt.datetime.now(dt.timezone.utc)  # noqa: UP017 - support Python 3.10
 
 
 def stored_path(label, info, stamp):
@@ -371,7 +392,7 @@ def sharing_instructions(out, info):
         print("git status --short --branch")
         if out.parent == TARGET / "results":
             model = re.search(
-                r"\b(i[3579]-\d+[a-z]*|M\d+)\b", info.get("model") or "", re.I
+                r"\b(i[3579]-\d+[a-z]*|M\d+)\b", info.get("model") or "", re.IGNORECASE
             )
             label = (
                 model.group()
@@ -379,9 +400,10 @@ def sharing_instructions(out, info):
                 else ("arm64" if info["arch"] == "arm64" else "intel")
             )
             out = stored_path(label, info, out.name)
-            files = " ".join(
-                f"{path}/{name}" for name in ("host.json", "raw.csv", "summary.csv")
-            )
+            names = ["host.json", "raw.csv", "summary.csv"]
+            if "fixed" in info:
+                names.extend(["fixed-raw.csv", "fixed-summary.csv"])
+            files = " ".join(f"{path}/{name}" for name in names)
             path = out.relative_to(ROOT).as_posix()
             print(f"mkdir -p {path}")
             print(f"cp -n {files} {path}/")
@@ -408,6 +430,14 @@ def main():
         action="store_true",
         help="compare x86-64 grouped five-tap FMA, AVX2 maximum and packed count",
     )
+    parser.add_argument(
+        "--isolate-images",
+        action="store_true",
+        help="compare individual x86 image features in separate processes and shared buffers",
+    )
+    parser.add_argument(
+        "--cpu", type=int, help="Linux CPU for timed --isolate-images children"
+    )
     parser.add_argument("--quick", action="store_true", help="smoke test only")
     parser.add_argument(
         "--portable-only", action="store_true", help="skip local CPU tuning"
@@ -423,11 +453,17 @@ def main():
         help="add FFT length and batch controls, plus image width and working set sweeps",
     )
     args = parser.parse_args()
+    if args.cpu is not None and (not args.isolate_images or sys.platform != "linux"):
+        parser.error("--cpu requires --isolate-images on Linux")
+    if args.isolate_images and (
+        args.image_trials or args.fft_only or args.portable_only or args.fma_control
+    ):
+        parser.error("--isolate-images is a standalone comparison")
     if args.image_trials and (args.fft_only or args.portable_only):
         parser.error("--image-trials requires images and shipping dispatch")
     if args.portable_only and args.fma_control:
         parser.error("--fma-control requires locally tuned profiles")
-    if sys.version_info < (3, 10):
+    if sys.version_info < (3, 10):  # noqa: UP036 - standalone script outside the package
         parser.error("Use Python 3.10 or later")
     for tool in ("cargo", "rustc"):
         if not shutil.which(tool):
@@ -456,6 +492,16 @@ def main():
     profiles = (
         ["portable"] if args.portable_only else ["portable", "shipping", "native"]
     )
+    artifacts = None
+    if args.isolate_images:
+        import isolate
+
+        profiles = list(isolate.PROFILES)
+        artifacts = {}
+        try:
+            isolate.configure(info, args.cpu)
+        except ValueError as error:
+            parser.error(str(error))
     if args.fma_control:
         profiles.extend(["avx2", "avx2_fma"])
     if args.image_trials:
@@ -469,12 +515,25 @@ def main():
         sweep=args.sweep,
         fft_only=args.fft_only,
         image_trials=args.image_trials,
+        isolate_images=args.isolate_images,
         profiles={},
         runs=[],
     )
     executables = {}
     for name in profiles:
-        executable, profile = build(name, triple)
+        executable, profile = (
+            build(name, triple, artifacts)
+            if args.isolate_images
+            else build(name, triple)
+        )
+        if args.isolate_images and name == "shipping":
+            info["isolation_control_only"] = not isolate.supported(profile, triple)
+            if info["isolation_control_only"]:
+                if not args.quick:
+                    parser.error(
+                        "--isolate-images requires native x86-64 AVX2, FMA and POPCNT. Use --quick for protocol checks."
+                    )
+                print("Protocol check only. No x86 performance inference on this host.")
         executables[name], info["profiles"][name] = executable, profile
         if (
             name == "portable"
@@ -497,12 +556,16 @@ def main():
                 name == "avx2_fma"
             ):
                 raise RuntimeError(f"Compiler did not honor {name} control")
-    if args.image_trials:
+    if args.isolate_images:
+        fixed = isolate.link(artifacts, info)
+    if args.image_trials or args.isolate_images:
         from inspect_fma import inspect_binary
 
         # Inspect the exact executables before timing. A stripped binary or
         # missing disassembler should not prevent a native timing comparison.
-        for name in ("shipping", "image_trial"):
+        for name in profiles if args.isolate_images else ("shipping", "image_trial"):
+            if info.get("isolation_control_only"):
+                break
             profile = info["profiles"][name]
             try:
                 loops = inspect_binary(executables[name], profile["binary_sha256"])
@@ -548,12 +611,17 @@ def main():
                 CARGO_PROFILE_RELEASE_STRIP="none",
             ),
         )
+    if args.isolate_images:
+        isolate.pin(info)
     rows = []
     for i in range(1, launches + 1):
         # Mirror every pair and vary the middle position between pairs.
         offset = ((i - 1) // 2) % len(profiles)
         order = profiles[offset:] + profiles[:offset]
-        for name in order if i % 2 else reversed(order):
+        sequence = order if i % 2 else reversed(order)
+        if args.isolate_images:
+            sequence = isolate.order(i)
+        for name in sequence:
             print(f"Running {name} {i}/{launches}", flush=True)
             run = {"profile": name, "launch": i, "start": now().isoformat()}
             cmd = [executables[name]]
@@ -578,9 +646,17 @@ def main():
                         val if key in ("case", "phase", "fingerprint") else int(val)
                     )
                 rows.append(row)
+    if args.isolate_images:
+        # Retain independent observations if a shared-buffer check fails.
+        write_rows(out / "raw.csv", rows)
+        (out / "host.json").write_text(
+            json.dumps(info, indent=2) + "\n", encoding="utf-8"
+        )
+        fixed_rows = isolate.run(fixed, info, args.quick)
+        write_rows(out / "fixed-raw.csv", fixed_rows)
     info["end"] = now().isoformat()
     (out / "host.json").write_text(json.dumps(info, indent=2) + "\n", encoding="utf-8")
-    if rows:
+    if rows and not args.isolate_images:
         write_rows(out / "raw.csv", rows)
     summary = summarize(rows, launches, samples, profiles)
     actual = {
@@ -605,6 +681,18 @@ def main():
         missing = required - {tuple(row[k] for k in KEY) for row in summary}
         if missing:
             raise ValueError(f"Missing image comparisons: {missing}")
+    if args.isolate_images:
+        isolate.finish(
+            out,
+            summary,
+            fixed_rows,
+            args.quick,
+            args.sweep,
+            info["isolation_control_only"],
+        )
+        if args.store or (args.out is None and info["os"] == "Darwin"):
+            sharing_instructions(out, info)
+        return
     write_rows(out / "summary.csv", summary)
     print(f"{len(summary)} cases verified. Portable throughput in Mpix/s.")
     for row in summary:

@@ -140,7 +140,7 @@ fn interior<T: ConvolutionSample, const N: usize>(src: &[T], taps: &[T::Weight],
 
 // CPU tuning: LLVM otherwise varied between two and four independent
 // AVX vectors when unrelated kernels were compiled into the executable.
-#[cfg(any(test, all(target_arch = "x86_64", feature = "x86-image-trials")))]
+#[cfg(any(test, all(target_arch = "x86_64", feature = "x86-axis-trial")))]
 #[inline(always)]
 fn five_tap_groups<T: ConvolutionSample>(src: &[T], taps: &[T::Weight], dst: &mut [T]) {
     let weights: [_; 5] = taps.try_into().unwrap();
@@ -229,7 +229,7 @@ fn rows<T: ConvolutionSample, const REPLICATE: bool>(
     _fma: bool,
 ) {
     let r = taps.len() / 2;
-    #[cfg(all(target_arch = "x86_64", feature = "x86-image-trials"))]
+    #[cfg(all(target_arch = "x86_64", feature = "x86-axis-trial"))]
     let grouped = taps.len() == 5 && !T::IS_INTEGER && T::EXACT_IN_F32 && _fma;
     for (src, out) in input.chunks_exact(len).zip(dst.chunks_exact_mut(len)) {
         let lo = r.min(len);
@@ -250,7 +250,7 @@ fn rows<T: ConvolutionSample, const REPLICATE: bool>(
         }
         match taps.len() {
             3 => interior::<T, 3>(src, taps, &mut out[lo..hi]),
-            #[cfg(all(target_arch = "x86_64", feature = "x86-image-trials"))]
+            #[cfg(all(target_arch = "x86_64", feature = "x86-axis-trial"))]
             5 if grouped => five_tap_groups(src, taps, &mut out[lo..hi]),
             5 => interior::<T, 5>(src, taps, &mut out[lo..hi]),
             _ => blocks(&mut out[lo..hi], taps, |k| &src[k..]),

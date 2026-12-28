@@ -28,6 +28,9 @@ natively, especially on Apple Silicon.
 - `--fft-only` selects the [FFT cases](#fft-protocol) on all three platforms.
 - `--quick` checks the setup with one launch per build.
 - `--portable-only` runs only the baseline with dispatch disabled.
+- `--isolate-images --sweep` runs the [independent x86-64 trials](ISOLATION.md)
+  and repeats the key comparisons with shared buffers. This is the
+  follow-up to the [combined trial results](../results/cpu/x86-aea0c1d.md).
 - `--image-trials` adds [three x86-64 image experiments](#x86-64-image-trials)
   to the ordinary profiles and checks the public FFT plans in the same run.
 - `--fma-control` adds two local builds holding AVX2 enabled, with FMA
@@ -142,11 +145,15 @@ arrays, instruction counters and binding overhead are outside this probe.
 
 ## x86-64 image trials
 
+For the next native measurements use [the isolated commands](ISOLATION.md#commands).
+The following protocol retains the combined comparison.
+
 The [native results at afa8734](../results/cpu/x86-afa8734.md) include
 the public FFT comparison and a five-tap convolution regression in the trial.
 Both the EPYC and Intel Mac measurements used a smaller five-tap loop
 in the trial build. The new trial specifies groups of 32 interior outputs
-in safe Rust. See the [repeat protocol and evidence](../results/cpu/axis-173ddfb.md).
+in safe Rust. See the [repeat protocol](../results/cpu/axis-173ddfb.md)
+and [native results at aea0c1d](../results/cpu/x86-aea0c1d.md).
 
 Run on the same clean revision with AVX, AVX2, FMA and POPCNT. Use the usual
 M1 sweep without the trial flag. These runs include all 60 FFT cases.

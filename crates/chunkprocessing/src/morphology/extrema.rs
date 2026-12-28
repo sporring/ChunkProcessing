@@ -93,7 +93,7 @@ pub fn extrema_output_windowed_into<
     // 16-bit samples only the unsigned type has zero as its least value.
     cpu_kernel!(
         with_avx2,
-        cfg!(feature = "x86-image-trials")
+        cfg!(feature = "x86-maximum-trial")
             && !MIN
             && D == 3
             && full_rows
@@ -139,7 +139,7 @@ pub fn extrema_output_windowed_into<
 }
 
 #[cfg_attr(
-    all(target_arch = "x86_64", feature = "x86-image-trials"),
+    all(target_arch = "x86_64", feature = "x86-maximum-trial"),
     inline(always)
 )]
 fn extrema_rows<'a, const D: usize, const MIN: bool, T: OrderedSample + 'a, U: RankStorage<T>>(
