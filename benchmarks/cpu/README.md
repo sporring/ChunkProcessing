@@ -142,6 +142,8 @@ arrays, instruction counters and binding overhead are outside this probe.
 
 The [four-machine comparison](../results/cpu/fft-fbcd91e.md) covers
 the full image and FFT sweeps on EPYC, Ryzen, Intel Mac and Apple M1.
+The [Intel Mac handover to M1](INTEL_MAC_HANDOVER.md) reports individual
+process timings and proposes follow-up experiments for the i5-5287U.
 The [Windows follow-up](WINDOWS_HANDOVER.md) isolates the effect of
 transfer group size at a fixed FFT length on Ryzen.
 
