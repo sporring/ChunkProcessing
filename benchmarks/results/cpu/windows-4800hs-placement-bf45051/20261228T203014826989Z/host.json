@@ -1,0 +1,945 @@
+{
+  "os": "Windows",
+  "release": "11",
+  "arch": "AMD64",
+  "logical_cpus": 16,
+  "rustc": "rustc 1.101.0 (4fe83d837 2026-12-22)\nbinary: rustc\ncommit-hash: 4fe83d837d4fb63f0c49e9bf5c74ea07cb8ced25\ncommit-date: 2026-12-22\nhost: x86_64-pc-windows-msvc\nrelease: 1.101.0\nLLVM version: 23.1.8",
+  "cargo": "cargo 1.101.0 (6b5fa4792 2026-12-16)",
+  "python": "3.12.10",
+  "revision": "bf45051fe41b8c11eb6cf0e8e4594697b97db316",
+  "branch": "version-0.1.1",
+  "dirty": false,
+  "model": "{\"Name\":\"AMD Ryzen 7 4800HS with Radeon Graphics         \",\"NumberOfCores\":8,\"NumberOfLogicalProcessors\":16}",
+  "memory_bytes": "16556564480",
+  "power": "Power Scheme GUID: 381b4222-f694-41f0-9685-ff5bb260df2e  (Balanced)",
+  "start": "2026-12-28T20:30:14.826989+00:00",
+  "triple": "x86_64-pc-windows-msvc",
+  "launches": 16,
+  "samples": 7,
+  "sweep": false,
+  "fft_only": false,
+  "image_trials": false,
+  "isolate_images": false,
+  "profiles": {
+    "control": {
+      "features": [
+        "cpu-dispatch",
+        "fft"
+      ],
+      "cargo_flags": [
+        "--no-default-features"
+      ],
+      "binary_sha256": "fe805293dbe331c21a821dea49c8207456c28628fafa8799df91a39157c326e4",
+      "axis_inspection_error": "[WinError 2] The system cannot find the file specified"
+    },
+    "shipping": {
+      "features": [
+        "cpu-dispatch",
+        "fft",
+        "x86-packed-count"
+      ],
+      "cargo_flags": [],
+      "binary_sha256": "8734a30c847a43479f02edd6bb5d28ec0d46285d3dfe39fbcb96fd8e10c91832",
+      "axis_inspection_error": "[WinError 2] The system cannot find the file specified"
+    },
+    "maximum": {
+      "features": [
+        "cpu-dispatch",
+        "fft",
+        "x86-maximum-trial",
+        "x86-packed-count"
+      ],
+      "cargo_flags": [
+        "--features",
+        "chunkprocessing/x86-maximum-trial"
+      ],
+      "binary_sha256": "4e5686bec90eb5e1785f4381681c32290483923ad4e19d11e0b82dabef4c6d1c",
+      "axis_inspection_error": "[WinError 2] The system cannot find the file specified"
+    },
+    "grouped": {
+      "features": [
+        "cpu-dispatch",
+        "fft",
+        "x86-axis-trial",
+        "x86-maximum-trial",
+        "x86-packed-count"
+      ],
+      "cargo_flags": [
+        "--features",
+        "chunkprocessing/x86-maximum-trial,chunkprocessing/x86-axis-trial"
+      ],
+      "binary_sha256": "82bb4decfc31a793a72d5ff59c24b2f054f78b25a4cc081a8699b7afcb6458b3",
+      "axis_inspection_error": "[WinError 2] The system cannot find the file specified"
+    }
+  },
+  "runs": [
+    {
+      "launch": 1,
+      "started": "2026-12-28T20:30:20.970516+00:00",
+      "finished": "2026-12-28T20:30:21.503119+00:00",
+      "load_order": [
+        "control",
+        "shipping",
+        "grouped",
+        "maximum"
+      ],
+      "anchor_mod_2MiB": {
+        "control": 1835008,
+        "shipping": 655360,
+        "grouped": 1310720,
+        "maximum": 1966080
+      },
+      "loops_mod_2MiB": {
+        "shipping": [
+          {
+            "3": 1397648,
+            "5": 1398128
+          },
+          {
+            "3": 86096,
+            "5": 86576
+          },
+          {
+            "3": 90544,
+            "5": 91056
+          }
+        ],
+        "maximum": [
+          {
+            "3": 1559888,
+            "5": 1560368
+          },
+          {
+            "3": 1406992,
+            "5": 1407472
+          },
+          {
+            "3": 1411440,
+            "5": 1411952
+          }
+        ]
+      }
+    },
+    {
+      "launch": 2,
+      "started": "2026-12-28T20:30:21.508120+00:00",
+      "finished": "2026-12-28T20:30:22.056458+00:00",
+      "load_order": [
+        "shipping",
+        "maximum",
+        "control",
+        "grouped"
+      ],
+      "anchor_mod_2MiB": {
+        "shipping": 1835008,
+        "maximum": 655360,
+        "control": 1310720,
+        "grouped": 1966080
+      },
+      "loops_mod_2MiB": {
+        "shipping": [
+          {
+            "3": 480144,
+            "5": 480624
+          },
+          {
+            "3": 1265744,
+            "5": 1266224
+          },
+          {
+            "3": 1270192,
+            "5": 1270704
+          }
+        ],
+        "maximum": [
+          {
+            "3": 249168,
+            "5": 249648
+          },
+          {
+            "3": 96272,
+            "5": 96752
+          },
+          {
+            "3": 100720,
+            "5": 101232
+          }
+        ]
+      }
+    },
+    {
+      "launch": 3,
+      "started": "2026-12-28T20:30:22.073350+00:00",
+      "finished": "2026-12-28T20:30:22.590261+00:00",
+      "load_order": [
+        "maximum",
+        "grouped",
+        "shipping",
+        "control"
+      ],
+      "anchor_mod_2MiB": {
+        "maximum": 1835008,
+        "grouped": 655360,
+        "shipping": 1310720,
+        "control": 1966080
+      },
+      "loops_mod_2MiB": {
+        "shipping": [
+          {
+            "3": 2053008,
+            "5": 2053488
+          },
+          {
+            "3": 741456,
+            "5": 741936
+          },
+          {
+            "3": 745904,
+            "5": 746416
+          }
+        ],
+        "maximum": [
+          {
+            "3": 1428816,
+            "5": 1429296
+          },
+          {
+            "3": 1275920,
+            "5": 1276400
+          },
+          {
+            "3": 1280368,
+            "5": 1280880
+          }
+        ]
+      }
+    },
+    {
+      "launch": 4,
+      "started": "2026-12-28T20:30:22.599365+00:00",
+      "finished": "2026-12-28T20:30:23.118315+00:00",
+      "load_order": [
+        "grouped",
+        "control",
+        "maximum",
+        "shipping"
+      ],
+      "anchor_mod_2MiB": {
+        "grouped": 1835008,
+        "control": 655360,
+        "maximum": 1310720,
+        "shipping": 1966080
+      },
+      "loops_mod_2MiB": {
+        "shipping": [
+          {
+            "3": 611216,
+            "5": 611696
+          },
+          {
+            "3": 1396816,
+            "5": 1397296
+          },
+          {
+            "3": 1401264,
+            "5": 1401776
+          }
+        ],
+        "maximum": [
+          {
+            "3": 904528,
+            "5": 905008
+          },
+          {
+            "3": 751632,
+            "5": 752112
+          },
+          {
+            "3": 756080,
+            "5": 756592
+          }
+        ]
+      }
+    },
+    {
+      "launch": 5,
+      "started": "2026-12-28T20:30:23.128299+00:00",
+      "finished": "2026-12-28T20:30:23.645486+00:00",
+      "load_order": [
+        "shipping",
+        "maximum",
+        "control",
+        "grouped"
+      ],
+      "anchor_mod_2MiB": {
+        "shipping": 1835008,
+        "maximum": 655360,
+        "control": 1310720,
+        "grouped": 1966080
+      },
+      "loops_mod_2MiB": {
+        "shipping": [
+          {
+            "3": 480144,
+            "5": 480624
+          },
+          {
+            "3": 1265744,
+            "5": 1266224
+          },
+          {
+            "3": 1270192,
+            "5": 1270704
+          }
+        ],
+        "maximum": [
+          {
+            "3": 249168,
+            "5": 249648
+          },
+          {
+            "3": 96272,
+            "5": 96752
+          },
+          {
+            "3": 100720,
+            "5": 101232
+          }
+        ]
+      }
+    },
+    {
+      "launch": 6,
+      "started": "2026-12-28T20:30:23.661175+00:00",
+      "finished": "2026-12-28T20:30:24.186058+00:00",
+      "load_order": [
+        "maximum",
+        "grouped",
+        "shipping",
+        "control"
+      ],
+      "anchor_mod_2MiB": {
+        "maximum": 1835008,
+        "grouped": 655360,
+        "shipping": 1310720,
+        "control": 1966080
+      },
+      "loops_mod_2MiB": {
+        "shipping": [
+          {
+            "3": 2053008,
+            "5": 2053488
+          },
+          {
+            "3": 741456,
+            "5": 741936
+          },
+          {
+            "3": 745904,
+            "5": 746416
+          }
+        ],
+        "maximum": [
+          {
+            "3": 1428816,
+            "5": 1429296
+          },
+          {
+            "3": 1275920,
+            "5": 1276400
+          },
+          {
+            "3": 1280368,
+            "5": 1280880
+          }
+        ]
+      }
+    },
+    {
+      "launch": 7,
+      "started": "2026-12-28T20:30:24.201741+00:00",
+      "finished": "2026-12-28T20:30:24.741275+00:00",
+      "load_order": [
+        "grouped",
+        "control",
+        "maximum",
+        "shipping"
+      ],
+      "anchor_mod_2MiB": {
+        "grouped": 1835008,
+        "control": 655360,
+        "maximum": 1310720,
+        "shipping": 1966080
+      },
+      "loops_mod_2MiB": {
+        "shipping": [
+          {
+            "3": 611216,
+            "5": 611696
+          },
+          {
+            "3": 1396816,
+            "5": 1397296
+          },
+          {
+            "3": 1401264,
+            "5": 1401776
+          }
+        ],
+        "maximum": [
+          {
+            "3": 904528,
+            "5": 905008
+          },
+          {
+            "3": 751632,
+            "5": 752112
+          },
+          {
+            "3": 756080,
+            "5": 756592
+          }
+        ]
+      }
+    },
+    {
+      "launch": 8,
+      "started": "2026-12-28T20:30:24.755072+00:00",
+      "finished": "2026-12-28T20:30:25.324701+00:00",
+      "load_order": [
+        "control",
+        "shipping",
+        "grouped",
+        "maximum"
+      ],
+      "anchor_mod_2MiB": {
+        "control": 1835008,
+        "shipping": 655360,
+        "grouped": 1310720,
+        "maximum": 1966080
+      },
+      "loops_mod_2MiB": {
+        "shipping": [
+          {
+            "3": 1397648,
+            "5": 1398128
+          },
+          {
+            "3": 86096,
+            "5": 86576
+          },
+          {
+            "3": 90544,
+            "5": 91056
+          }
+        ],
+        "maximum": [
+          {
+            "3": 1559888,
+            "5": 1560368
+          },
+          {
+            "3": 1406992,
+            "5": 1407472
+          },
+          {
+            "3": 1411440,
+            "5": 1411952
+          }
+        ]
+      }
+    },
+    {
+      "launch": 9,
+      "started": "2026-12-28T20:30:25.341899+00:00",
+      "finished": "2026-12-28T20:30:25.863668+00:00",
+      "load_order": [
+        "maximum",
+        "grouped",
+        "shipping",
+        "control"
+      ],
+      "anchor_mod_2MiB": {
+        "maximum": 1835008,
+        "grouped": 655360,
+        "shipping": 1310720,
+        "control": 1966080
+      },
+      "loops_mod_2MiB": {
+        "shipping": [
+          {
+            "3": 2053008,
+            "5": 2053488
+          },
+          {
+            "3": 741456,
+            "5": 741936
+          },
+          {
+            "3": 745904,
+            "5": 746416
+          }
+        ],
+        "maximum": [
+          {
+            "3": 1428816,
+            "5": 1429296
+          },
+          {
+            "3": 1275920,
+            "5": 1276400
+          },
+          {
+            "3": 1280368,
+            "5": 1280880
+          }
+        ]
+      }
+    },
+    {
+      "launch": 10,
+      "started": "2026-12-28T20:30:25.882796+00:00",
+      "finished": "2026-12-28T20:30:26.428745+00:00",
+      "load_order": [
+        "grouped",
+        "control",
+        "maximum",
+        "shipping"
+      ],
+      "anchor_mod_2MiB": {
+        "grouped": 1835008,
+        "control": 655360,
+        "maximum": 1310720,
+        "shipping": 1966080
+      },
+      "loops_mod_2MiB": {
+        "shipping": [
+          {
+            "3": 611216,
+            "5": 611696
+          },
+          {
+            "3": 1396816,
+            "5": 1397296
+          },
+          {
+            "3": 1401264,
+            "5": 1401776
+          }
+        ],
+        "maximum": [
+          {
+            "3": 904528,
+            "5": 905008
+          },
+          {
+            "3": 751632,
+            "5": 752112
+          },
+          {
+            "3": 756080,
+            "5": 756592
+          }
+        ]
+      }
+    },
+    {
+      "launch": 11,
+      "started": "2026-12-28T20:30:26.448785+00:00",
+      "finished": "2026-12-28T20:30:26.970588+00:00",
+      "load_order": [
+        "control",
+        "shipping",
+        "grouped",
+        "maximum"
+      ],
+      "anchor_mod_2MiB": {
+        "control": 1835008,
+        "shipping": 655360,
+        "grouped": 1310720,
+        "maximum": 1966080
+      },
+      "loops_mod_2MiB": {
+        "shipping": [
+          {
+            "3": 1397648,
+            "5": 1398128
+          },
+          {
+            "3": 86096,
+            "5": 86576
+          },
+          {
+            "3": 90544,
+            "5": 91056
+          }
+        ],
+        "maximum": [
+          {
+            "3": 1559888,
+            "5": 1560368
+          },
+          {
+            "3": 1406992,
+            "5": 1407472
+          },
+          {
+            "3": 1411440,
+            "5": 1411952
+          }
+        ]
+      }
+    },
+    {
+      "launch": 12,
+      "started": "2026-12-28T20:30:26.992728+00:00",
+      "finished": "2026-12-28T20:30:27.550972+00:00",
+      "load_order": [
+        "shipping",
+        "maximum",
+        "control",
+        "grouped"
+      ],
+      "anchor_mod_2MiB": {
+        "shipping": 1835008,
+        "maximum": 655360,
+        "control": 1310720,
+        "grouped": 1966080
+      },
+      "loops_mod_2MiB": {
+        "shipping": [
+          {
+            "3": 480144,
+            "5": 480624
+          },
+          {
+            "3": 1265744,
+            "5": 1266224
+          },
+          {
+            "3": 1270192,
+            "5": 1270704
+          }
+        ],
+        "maximum": [
+          {
+            "3": 249168,
+            "5": 249648
+          },
+          {
+            "3": 96272,
+            "5": 96752
+          },
+          {
+            "3": 100720,
+            "5": 101232
+          }
+        ]
+      }
+    },
+    {
+      "launch": 13,
+      "started": "2026-12-28T20:30:27.566848+00:00",
+      "finished": "2026-12-28T20:30:28.097714+00:00",
+      "load_order": [
+        "grouped",
+        "control",
+        "maximum",
+        "shipping"
+      ],
+      "anchor_mod_2MiB": {
+        "grouped": 1835008,
+        "control": 655360,
+        "maximum": 1310720,
+        "shipping": 1966080
+      },
+      "loops_mod_2MiB": {
+        "shipping": [
+          {
+            "3": 611216,
+            "5": 611696
+          },
+          {
+            "3": 1396816,
+            "5": 1397296
+          },
+          {
+            "3": 1401264,
+            "5": 1401776
+          }
+        ],
+        "maximum": [
+          {
+            "3": 904528,
+            "5": 905008
+          },
+          {
+            "3": 751632,
+            "5": 752112
+          },
+          {
+            "3": 756080,
+            "5": 756592
+          }
+        ]
+      }
+    },
+    {
+      "launch": 14,
+      "started": "2026-12-28T20:30:28.123284+00:00",
+      "finished": "2026-12-28T20:30:28.671517+00:00",
+      "load_order": [
+        "control",
+        "shipping",
+        "grouped",
+        "maximum"
+      ],
+      "anchor_mod_2MiB": {
+        "control": 1835008,
+        "shipping": 655360,
+        "grouped": 1310720,
+        "maximum": 1966080
+      },
+      "loops_mod_2MiB": {
+        "shipping": [
+          {
+            "3": 1397648,
+            "5": 1398128
+          },
+          {
+            "3": 86096,
+            "5": 86576
+          },
+          {
+            "3": 90544,
+            "5": 91056
+          }
+        ],
+        "maximum": [
+          {
+            "3": 1559888,
+            "5": 1560368
+          },
+          {
+            "3": 1406992,
+            "5": 1407472
+          },
+          {
+            "3": 1411440,
+            "5": 1411952
+          }
+        ]
+      }
+    },
+    {
+      "launch": 15,
+      "started": "2026-12-28T20:30:28.689865+00:00",
+      "finished": "2026-12-28T20:30:29.197148+00:00",
+      "load_order": [
+        "shipping",
+        "maximum",
+        "control",
+        "grouped"
+      ],
+      "anchor_mod_2MiB": {
+        "shipping": 1835008,
+        "maximum": 655360,
+        "control": 1310720,
+        "grouped": 1966080
+      },
+      "loops_mod_2MiB": {
+        "shipping": [
+          {
+            "3": 480144,
+            "5": 480624
+          },
+          {
+            "3": 1265744,
+            "5": 1266224
+          },
+          {
+            "3": 1270192,
+            "5": 1270704
+          }
+        ],
+        "maximum": [
+          {
+            "3": 249168,
+            "5": 249648
+          },
+          {
+            "3": 96272,
+            "5": 96752
+          },
+          {
+            "3": 100720,
+            "5": 101232
+          }
+        ]
+      }
+    },
+    {
+      "launch": 16,
+      "started": "2026-12-28T20:30:29.228663+00:00",
+      "finished": "2026-12-28T20:30:29.790020+00:00",
+      "load_order": [
+        "maximum",
+        "grouped",
+        "shipping",
+        "control"
+      ],
+      "anchor_mod_2MiB": {
+        "maximum": 1835008,
+        "grouped": 655360,
+        "shipping": 1310720,
+        "control": 1966080
+      },
+      "loops_mod_2MiB": {
+        "shipping": [
+          {
+            "3": 2053008,
+            "5": 2053488
+          },
+          {
+            "3": 741456,
+            "5": 741936
+          },
+          {
+            "3": 745904,
+            "5": 746416
+          }
+        ],
+        "maximum": [
+          {
+            "3": 1428816,
+            "5": 1429296
+          },
+          {
+            "3": 1275920,
+            "5": 1276400
+          },
+          {
+            "3": 1280368,
+            "5": 1280880
+          }
+        ]
+      }
+    }
+  ],
+  "native_bindings": true,
+  "control_only": false,
+  "detected": {
+    "avx": true,
+    "avx2": true,
+    "fma": true,
+    "popcnt": true
+  },
+  "driver_sha256": "a6c4ad619274d0cdaf79a8e3c9a6a6f790eb1384cc9d85311724fb2b8bee5564",
+  "quick": false,
+  "placement": {
+    "source": "archived binaries",
+    "reference": "benchmarks/results/cpu/windows-4800hs-native-3fc118f/20261228T190911874284Z/host.json",
+    "loops": {
+      "shipping": {
+        "source": "PE .text candidates, image-relative",
+        "pairs": [
+          {
+            "3": {
+              "address": 2839440,
+              "mod64": 16,
+              "pixels": 32,
+              "bytes": "c4417c100487c4621d98c4c4417c104c8720c4621d98ccc4417c10548740c4621d98d4c4417c105c8760c4621d98dcc44265b8448704c44265b84c8724c44265b8548744c44265b85c8764c44255b8448708c44255b84c8728c44255b8548748c44255b85c8768c4417c110480c4417c114c8020c4417c11548040c4417c115c80604883c0204839c10f8571ffffff"
+            },
+            "5": {
+              "address": 2839920,
+              "mod64": 48,
+              "pixels": 16,
+              "bytes": "c4417c102482c4420d98e2c4417c106c8220c4420d98eac44235b8648204c44235b86c8224c4423db8648208c4423db86c8228c44255b864820cc44255b86c822cc44225b8648210c44225b86c8230c4417c116481e0c4417c112c814883c0104839c1759b"
+            }
+          },
+          {
+            "3": {
+              "address": 5722192,
+              "mod64": 16,
+              "pixels": 32,
+              "bytes": "c4417c100487c4621d98c4c4417c104c8720c4621d98ccc4417c10548740c4621d98d4c4417c105c8760c4621d98dcc44265b8448704c44265b84c8724c44265b8548744c44265b85c8764c44255b8448708c44255b84c8728c44255b8548748c44255b85c8768c4417c110480c4417c114c8020c4417c11548040c4417c115c80604883c0204839c10f8571ffffff"
+            },
+            "5": {
+              "address": 5722672,
+              "mod64": 48,
+              "pixels": 16,
+              "bytes": "c4417c102482c4420d98e2c4417c106c8220c4420d98eac44235b8648204c44235b86c8224c4423db8648208c4423db86c8228c44255b864820cc44255b86c822cc44225b8648210c44225b86c8230c4417c116481e0c4417c112c814883c0104839c1759b"
+            }
+          },
+          {
+            "3": {
+              "address": 5726640,
+              "mod64": 48,
+              "pixels": 32,
+              "bytes": "c4417c100481c4621d98c4c4417c104c8120c4621d98ccc4417c10548140c4621d98d4c4417c105c8160c4621d98dcc44265b8448104c44265b84c8124c44265b8548144c44265b85c8164c44255b8448108c44255b84c8128c44255b8548148c44255b85c8168c57c110481c57c114c8120c57c11548140c57c115c81604883c0204939c00f8575ffffff"
+            },
+            "5": {
+              "address": 5727152,
+              "mod64": 48,
+              "pixels": 16,
+              "bytes": "c4417c106481d0c4420d98e2c4417c106c81f0c4420d98eac44235b86481d4c44235b86c81f4c4423db86481d8c4423db86c81f8c44255b86481dcc44255b86c81fcc44225b86481e0c44225b82c81c4417c116480e0c4417c112c804883c0104839c1759b"
+            }
+          }
+        ]
+      },
+      "maximum": {
+        "source": "PE .text candidates, image-relative",
+        "pairs": [
+          {
+            "3": {
+              "address": 1690960,
+              "mod64": 16,
+              "pixels": 32,
+              "bytes": "c4417c100487c4621d98c4c4417c104c8720c4621d98ccc4417c10548740c4621d98d4c4417c105c8760c4621d98dcc44265b8448704c44265b84c8724c44265b8548744c44265b85c8764c44255b8448708c44255b84c8728c44255b8548748c44255b85c8768c4417c110480c4417c114c8020c4417c11548040c4417c115c80604883c0204839c10f8571ffffff"
+            },
+            "5": {
+              "address": 1691440,
+              "mod64": 48,
+              "pixels": 16,
+              "bytes": "c4417c102482c4420d98e2c4417c106c8220c4420d98eac44235b8648204c44235b86c8224c4423db8648208c4423db86c8228c44255b864820cc44255b86c822cc44225b8648210c44225b86c8230c4417c116481e0c4417c112c814883c0104839c1759b"
+            }
+          },
+          {
+            "3": {
+              "address": 5732368,
+              "mod64": 16,
+              "pixels": 32,
+              "bytes": "c4417c100487c4621d98c4c4417c104c8720c4621d98ccc4417c10548740c4621d98d4c4417c105c8760c4621d98dcc44265b8448704c44265b84c8724c44265b8548744c44265b85c8764c44255b8448708c44255b84c8728c44255b8548748c44255b85c8768c4417c110480c4417c114c8020c4417c11548040c4417c115c80604883c0204839c10f8571ffffff"
+            },
+            "5": {
+              "address": 5732848,
+              "mod64": 48,
+              "pixels": 16,
+              "bytes": "c4417c102482c4420d98e2c4417c106c8220c4420d98eac44235b8648204c44235b86c8224c4423db8648208c4423db86c8228c44255b864820cc44255b86c822cc44225b8648210c44225b86c8230c4417c116481e0c4417c112c814883c0104839c1759b"
+            }
+          },
+          {
+            "3": {
+              "address": 5736816,
+              "mod64": 48,
+              "pixels": 32,
+              "bytes": "c4417c100481c4621d98c4c4417c104c8120c4621d98ccc4417c10548140c4621d98d4c4417c105c8160c4621d98dcc44265b8448104c44265b84c8124c44265b8548144c44265b85c8164c44255b8448108c44255b84c8128c44255b8548148c44255b85c8168c57c110481c57c114c8120c57c11548140c57c115c81604883c0204939c00f8575ffffff"
+            },
+            "5": {
+              "address": 5737328,
+              "mod64": 48,
+              "pixels": 16,
+              "bytes": "c4417c106481d0c4420d98e2c4417c106c81f0c4420d98eac44235b86481d4c44235b86c81f4c4423db86481d8c4423db86c81f8c44255b86481dcc44255b86c81fcc44225b86481e0c44225b82c81c4417c116480e0c4417c112c804883c0104839c1759b"
+            }
+          }
+        ]
+      }
+    }
+  },
+  "shapes": [
+    "imagex256x1024",
+    "imagex256x512"
+  ],
+  "end": "2026-12-28T20:30:29.910603+00:00",
+  "verified_cases": 8
+}
