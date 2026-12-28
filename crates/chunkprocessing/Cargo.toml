@@ -14,6 +14,8 @@ chunkprocessing-cpu = { path = "../chunkprocessing-cpu", optional = true }
 [features]
 default = ["cpu-dispatch"]
 cpu-dispatch = ["dep:chunkprocessing-cpu", "chunkprocessing-fft?/apple-neon"]
+# Isolated comparison against shipping dispatch in benchmarks/cpu.
+x86-image-trials = ["cpu-dispatch"]
 fft = ["dep:rustfft", "dep:realfft", "dep:chunkprocessing-fft"]
 
 [dependencies]

@@ -200,6 +200,16 @@ and handle partial groups without padding the physical image. Include the
 entire group and backend scratch in the plan query. Re-query after a
 build change. Independent allocations retain their logical row order.
 
+On x86-64 cap the portable group at eight for exactly 512-point
+strided transforms. This affects batches of at least 16 signals. Use
+the same selector for execution and the scratch query, including on
+the preserving inverse. With 512 complex elements of RustFFT work the
+axis bound is (8 × 512 + 512) × 8 = 36 KiB. Query actual backend work
+per direction. A volume uses the maximum over its axes. Retain the
+existing groups at 511 and 513 and on Arm. Check widths 15–17,
+partial final groups, exact and one-short workspaces, irregular slabs
+and equivalent dense calls. Grouping must preserve bits within a build.
+
 For a planned preserving inverse, gather the first active strided axis
 (Z or Y) from the input and scatter its normalized result to writable
 storage when length is 512–1024 and the complex row stride

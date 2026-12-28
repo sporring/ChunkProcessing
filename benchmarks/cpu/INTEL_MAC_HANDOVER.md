@@ -2,6 +2,12 @@
 
 28 December 2026 · Core i5-5287U · macOS 12.7.6 · one worker on AC power
 
+**Follow-up.** The [fixed-group results](CPU_REVIEW.md) now cover all
+four hosts. At 1,024 points four signals slowed the Intel plane case,
+while 16 improved it at the cost of more scratch and slower dense calls.
+The [image trial command](README.md#x86-64-image-trials) now covers
+packed counts and maximum alongside the updated 512-point public plan.
+
 **Recommendation from the Intel Mac.** Prioritize the Z transfer experiment
 if independent planes are common in the target workload. For a smaller
 image experiment, start with packed counting.

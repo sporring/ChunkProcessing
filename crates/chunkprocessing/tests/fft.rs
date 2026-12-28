@@ -239,10 +239,10 @@ fn preserving_inverse_uses_only_the_supplied_prefix() {
 
 #[test]
 fn batched_axes_match_direct_phase_and_uneven_planes() {
-    for n in [16usize, 32, 64, 128, 256, 512, 1024, 65, 521] {
+    for n in [16usize, 32, 64, 128, 256, 511, 512, 513, 1024, 65, 521] {
         let p = Plan::complex_1d(n).unwrap();
         let mut work = vec![C::default(); p.work_len(false).max(p.work_len(true))];
-        for width in [1, 3, 4, 7, 8, 15, 16, 19, 32, 33] {
+        for width in [1, 3, 4, 7, 8, 15, 16, 17, 19, 32, 33] {
             let mut x = vec![C::default(); n * width];
             for j in 0..width {
                 x[((j * 17 + 3) % n) * width + j] = C::new(0.75, -0.5);
@@ -266,6 +266,39 @@ fn batched_axes_match_direct_phase_and_uneven_planes() {
                 .unwrap();
             for (&v, original) in slabs.iter().flatten().zip(x) {
                 near(v, original);
+            }
+        }
+    }
+}
+
+#[cfg(target_arch = "x86_64")]
+#[test]
+fn x86_axis_workspace_tracks_the_transfer_limit() {
+    let mut planner = rustfft::FftPlanner::<f32>::new();
+    for (n, lines) in [(256, 16), (511, 16), (512, 8), (513, 8), (1024, 8)] {
+        let plan = Plan::complex_1d(n).unwrap();
+        for inverse in [false, true] {
+            let fft = if inverse {
+                planner.plan_fft_inverse(n)
+            } else {
+                planner.plan_fft_forward(n)
+            };
+            let size = n * lines + fft.get_inplace_scratch_len();
+            assert_eq!(plan.work_len(inverse), size, "length {n}");
+            let guard = C::new(72., -43.);
+            let mut work = vec![guard; size + 2];
+            for width in [15, 16, 17] {
+                let mut data = vec![C::new(1., -2.); n * width];
+                let saved = data.clone();
+                let mut blocks: Vec<_> = data.chunks_mut(13 * width).collect();
+                assert_eq!(
+                    plan.complex_1d_in_place(&mut blocks, width, inverse, &mut work[1..size]),
+                    Err(Workspace)
+                );
+                assert_eq!(data, saved);
+                plan.complex_in_place(&mut data, inverse, &mut work[1..=size])
+                    .unwrap();
+                assert_eq!((work[0], work[size + 1]), (guard, guard));
             }
         }
     }

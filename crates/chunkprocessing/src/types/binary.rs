@@ -105,11 +105,19 @@ impl<'a> BinaryView<'a> {
             Input::Bytes(v) => {
                 cpu_kernel!(with_avx2, true, v.iter().map(|&x| u64::from(x != 0)).sum())
             }
-            Input::Words(v) => cpu_kernel!(
-                with_popcnt,
-                true,
-                v.iter().map(|x| u64::from(x.count_ones())).sum()
-            ),
+            Input::Words(v) => {
+                // CPU tuning: LLVM lowers the same reduction to byte shuffles
+                // and sums on AVX2. Keep short masks on the POPCNT path.
+                #[inline(always)]
+                fn count(words: &[u64]) -> u64 {
+                    words.iter().map(|x| u64::from(x.count_ones())).sum()
+                }
+                #[cfg(all(target_arch = "x86_64", feature = "x86-image-trials"))]
+                if v.len() >= 16 {
+                    return cpu_kernel!(with_avx2_or_popcnt, true, count(v));
+                }
+                cpu_kernel!(with_popcnt, true, count(v))
+            }
         }
     }
     /// Convert or copy to matching logical rows. Byte output is canonical.

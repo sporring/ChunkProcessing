@@ -1,11 +1,16 @@
 //! RustFFT fallback for arbitrary lengths, platforms and borrowed blocks.
 use super::{Fft, C};
 
-// CPU tuning: limit the staging area to 64 KiB for 512-point signals.
-// Longer signals use fewer neighbours to limit cache pressure. Keep the
-// group contiguous because RustFFT accepts tightly packed batches.
+// CPU tuning: at 512 points the staged signals are 4096 bytes apart.
+// Eight reduced transfer time on x86-64 but regressed Arm plane reads.
+// Keep the plan query and both layouts on this selector (CPU_REVIEW.md).
 pub(super) fn group(len: usize, width: usize) -> usize {
-    if width >= 16 && (16..=512).contains(&len) {
+    let max_len_for_16 = if cfg!(target_arch = "x86_64") {
+        511
+    } else {
+        512
+    };
+    if width >= 16 && (16..=max_len_for_16).contains(&len) {
         16
     } else if width >= 8 {
         8

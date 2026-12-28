@@ -141,3 +141,21 @@ Test misaligned starts, vector boundaries, zero-length typed spans, signed
 extremes, partial blocks, reversed ranges, scratch-free execution and guard
 regions. Check full masks and separate the cost of counting already validated
 views from creating masks and validating padding in the CPU probe.
+
+## x86-64 image kernel trials
+
+Compare packed word counts from the existing POPCNT path with an
+independently accumulated reduction and AVX2 compiler vectorization.
+Validate the borrowed words once. Include unaligned vector starts,
+word and row tails, invalid padding, zero and full masks, and the
+combined threshold and count. The sum is exact in UInt64.
+
+For radius-one UInt16 maximum, compare the ordinary full-row loop with
+the same computation compiled for AVX2. Check both dense and independent
+planes, clipped destination regions, axis selection, vector tails and
+physical faces against a direct neighbourhood scan. Preserve signed,
+floating, mixed storage and minimum paths. Both trials require exact
+results, intact guards, zero timed allocations and no image scratch.
+Keep CPU checks outside pixel loops. Test the fallback on a baseline
+build and measure candidates against the current shipping profile on
+the same host before promotion.

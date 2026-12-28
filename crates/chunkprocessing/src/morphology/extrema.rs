@@ -89,42 +89,59 @@ pub fn extrema_output_windowed_into<
     let full_rows = region.start[x] == 0
         && region.end[x] == shape[x]
         && src.view_at(region.start).region().end[x] == shape[x];
-    // CPU tuning (docs/CPU.md): a leading-axis slab owns every transverse row at a
-    // given coordinate. Resolve its radius-one support once per plane.
-    match (src.leading_slabs(), src.dense_view()) {
-        (Some(views), _) if D >= 3 && full_rows => {
-            let mut index = views.partition_point(|v| v.region().end[0] <= region.start[0]);
-            for z in region.start[0]..region.end[0] {
-                // Consecutive planes can cross at most one owner boundary.
-                if z == views[index].region().end[0] {
-                    index += 1;
+    // CPU tuning: dispatch once for full-width 3D UInt16 maximum. Among
+    // 16-bit samples only the unsigned type has zero as its least value.
+    cpu_kernel!(
+        with_avx2,
+        cfg!(feature = "x86-image-trials")
+            && !MIN
+            && D == 3
+            && full_rows
+            && size_of::<T>() == 2
+            && size_of::<U>() == 2
+            && !T::LEAST.nonzero(),
+        // CPU tuning (docs/CPU.md): a leading-axis slab owns every transverse row at a
+        // given coordinate. Resolve its radius-one support once per plane.
+        match (src.leading_slabs(), src.dense_view()) {
+            (Some(views), _) if D >= 3 && full_rows => {
+                let mut index = views.partition_point(|v| v.region().end[0] <= region.start[0]);
+                for z in region.start[0]..region.end[0] {
+                    // Consecutive planes can cross at most one owner boundary.
+                    if z == views[index].region().end[0] {
+                        index += 1;
+                    }
+                    let center = &views[index];
+                    let mut owners = [center; 3];
+                    // Coverage was checked above, so any required adjacent
+                    // owner exists. Other neighbors stay in the center slab.
+                    if axes[0] && z > 0 && z == center.region().start[0] {
+                        owners[0] = &views[index - 1];
+                    }
+                    if axes[0] && z + 1 < shape[0] && z + 1 == center.region().end[0] {
+                        owners[2] = &views[index + 1];
+                    }
+                    let mut plane = region;
+                    plane.start[0] = z;
+                    plane.end[0] = z + 1;
+                    extrema_rows::<D, MIN, _, _>(&src, plane, axes, &mut dst, true, |q| {
+                        owners[(q[0] + 1 - z) as usize].row(q)
+                    });
                 }
-                let center = &views[index];
-                let mut owners = [center; 3];
-                // Coverage was checked above, so any required adjacent
-                // owner exists. Other neighbors stay in the center slab.
-                if axes[0] && z > 0 && z == center.region().start[0] {
-                    owners[0] = &views[index - 1];
-                }
-                if axes[0] && z + 1 < shape[0] && z + 1 == center.region().end[0] {
-                    owners[2] = &views[index + 1];
-                }
-                let mut plane = region;
-                plane.start[0] = z;
-                plane.end[0] = z + 1;
-                extrema_rows::<D, MIN, _, _>(&src, plane, axes, &mut dst, true, |q| {
-                    owners[(q[0] + 1 - z) as usize].row(q)
-                });
             }
+            (_, Some(view)) if full_rows => {
+                extrema_rows::<D, MIN, _, _>(&src, region, axes, &mut dst, true, |q| view.row(q))
+            }
+            _ => extrema_rows::<D, MIN, _, _>(&src, region, axes, &mut dst, full_rows, |q| src
+                .span(q)),
         }
-        (_, Some(view)) if full_rows => {
-            extrema_rows::<D, MIN, _, _>(&src, region, axes, &mut dst, true, |q| view.row(q))
-        }
-        _ => extrema_rows::<D, MIN, _, _>(&src, region, axes, &mut dst, full_rows, |q| src.span(q)),
-    }
+    );
     Ok(())
 }
 
+#[cfg_attr(
+    all(target_arch = "x86_64", feature = "x86-image-trials"),
+    inline(always)
+)]
 fn extrema_rows<'a, const D: usize, const MIN: bool, T: OrderedSample + 'a, U: RankStorage<T>>(
     src: &Window<'a, T, D>,
     region: Region<D>,

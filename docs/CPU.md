@@ -52,6 +52,12 @@ four more loops. The checks are independent of short X convolution.
 | Count nonzero bytes | AVX, AVX2 | Each nonzero sample contributes one |
 | Count packed bits | POPCNT | Operate on validated UInt64 words |
 
+The [opt-in x86-64 image trials](../benchmarks/cpu/README.md#x86-64-image-trials)
+test AVX2 lowering of the same word count for at least 16 words and of
+radius-one UInt16 maximum for full-width 3D rows. The default build
+keeps POPCNT and the ordinary maximum loop. The trial falls back to those
+paths if AVX2 is unavailable. Neither change needs extra pixel storage.
+
 The [CPU helper](../crates/chunkprocessing-cpu/src/lib.rs) checks features
 once per span. Builds which already target the requested features use the
 loop directly. LLVM lowers the same expression for the fallback, including
@@ -188,18 +194,21 @@ layout retains four-byte alignment. The helper uses intrinsics and a
 checked scratch reinterpretation. The image crate remains safe Rust.
 
 For other lengths, targets and builds without CPU dispatch, RustFFT
-processes groups of up to 16 signals at lengths 16–512 and up to eight
-otherwise, with smaller groups at the tail. RustFFT retains its own
+processes groups of up to 16 signals at lengths 16–511 on x86-64 and
+16–512 elsewhere. Other lengths use up to eight, with smaller groups
+at the tail. RustFFT retains its own
 CPU selection. To exercise this route locally run
 `cargo test --locked -p chunkprocessing --no-default-features --features fft --test fft --test window_allocations`.
 Use the plan's workspace query on each build. At 512 points the largest
 specialized line buffer uses 64 KiB with no extra butterfly scratch.
 Equal Y and Z lengths share the immutable coefficient table.
 
-The [Ryzen, Intel and M1 review](../benchmarks/cpu/CPU_REVIEW.md)
-tracks the proposed changes to transfer sizes and the evidence required
-for an x86-specific choice. The current portable selector is shared
-across architectures, including 1,024-point transforms on Apple Silicon.
+The [EPYC, Ryzen, Intel Mac and M1 comparisons](../benchmarks/cpu/CPU_REVIEW.md)
+motivate a compile-time x86-64 limit of eight at length 512. The staging
+area for 16 or more signals falls from 64 to 32 KiB plus RustFFT scratch.
+The same selector governs strided Y and Z, dense and fragmented buffers,
+both directions and the plan's workspace query. All four hosts retain
+eight at length 1,024.
 
 The preserving inverse can gather directly from its read-only source
 on a first pass of 512–1024 rows with a stride of at most 8 KiB.

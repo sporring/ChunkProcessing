@@ -54,6 +54,7 @@ def summarize(rows, launches, samples, profiles):
     if not cases:
         raise ValueError("No measurements")
     result = []
+    counts = {}
     for key, groups in cases.items():
         if set(groups) != expected:
             raise ValueError(f"Missing or extra process for {key}")
@@ -107,17 +108,41 @@ def summarize(rows, launches, samples, profiles):
             summary[profile + "_max_ns"] = max(values)
             pixels = summary["depth"] * summary["height"] * summary["width"]
             summary[profile + "_mpix_s"] = 1000 * pixels / median(values)
+        if "image_trial" in profiles:
+            for field in ("scratch_bytes", "fingerprint"):
+                if summary["image_trial_" + field] != summary["shipping_" + field]:
+                    raise ValueError(f"Image trial changed {field} for {key}")
+            if key[0] in ("packed_count", "packed_count4"):
+                counts[key] = (times["shipping"], summary["fingerprint"])
+            summary.update(count4_speedup="", count4_min_ratio="", count4_max_ratio="")
         for label, left, right in (
             ("speedup", "portable", "native"),
             ("shipping_speedup", "portable", "shipping"),
             ("shipping_over_native", "shipping", "native"),
             ("fma_speedup", "avx2", "avx2_fma"),
+            ("image_speedup", "shipping", "image_trial"),
         ):
             if left in times and right in times:
-                summary[label] = median(
-                    a / b for a, b in zip(times[left], times[right])
-                )
+                ratios = [a / b for a, b in zip(times[left], times[right])]
+                summary[label] = median(ratios)
+                if label == "image_speedup":
+                    summary["image_min_ratio"] = min(ratios)
+                    summary["image_max_ratio"] = max(ratios)
         result.append(summary)
+    for row in result:
+        if not counts or row["case"] != "packed_count":
+            continue
+        key = tuple(row[k] for k in KEY)
+        current, fingerprint = counts[key]
+        control, check = counts.get(("packed_count4", *key[1:]), (None, None))
+        if control is None or check != fingerprint:
+            raise ValueError(f"Packed control missing or inconsistent for {key}")
+        ratios = [a / b for a, b in zip(current, control)]
+        row.update(
+            count4_speedup=median(ratios),
+            count4_min_ratio=min(ratios),
+            count4_max_ratio=max(ratios),
+        )
     return result
 
 
@@ -219,12 +244,17 @@ def build(name, triple):
     tuning = {
         "portable": [],
         "shipping": [],
+        "image_trial": [],
         "native": ["-Ctarget-cpu=native"],
         "avx2": ["-Ctarget-feature=+avx2,-fma"],
         "avx2_fma": ["-Ctarget-feature=+avx2,+fma"],
     }[name]
-    cargo_flags = [] if name == "shipping" else ["--no-default-features"]
+    cargo_flags = (
+        [] if name in ("shipping", "image_trial") else ["--no-default-features"]
+    )
     cargo_flags.extend(["--features", "fft"])
+    if name == "image_trial":
+        cargo_flags.extend(["--features", "chunkprocessing/x86-image-trials"])
     env = dict(
         os.environ,
         CARGO_PROFILE_RELEASE_STRIP="none",
@@ -336,6 +366,11 @@ def main():
         help="save a timestamped probe in benchmarks/results/cpu",
     )
     parser.add_argument("--fft-only", action="store_true", help="run only FFT cases")
+    parser.add_argument(
+        "--image-trials",
+        action="store_true",
+        help="add isolated x86-64 AVX2 maximum and packed count comparisons",
+    )
     parser.add_argument("--quick", action="store_true", help="smoke test only")
     parser.add_argument(
         "--portable-only", action="store_true", help="skip local CPU tuning"
@@ -351,6 +386,8 @@ def main():
         help="add FFT length and batch controls, plus image width and working set sweeps",
     )
     args = parser.parse_args()
+    if args.image_trials and (args.fft_only or args.portable_only):
+        parser.error("--image-trials requires images and shipping dispatch")
     if args.portable_only and args.fma_control:
         parser.error("--fma-control requires locally tuned profiles")
     if sys.version_info < (3, 10):
@@ -384,6 +421,8 @@ def main():
     )
     if args.fma_control:
         profiles.extend(["avx2", "avx2_fma"])
+    if args.image_trials:
+        profiles.append("image_trial")
     launches, samples = (1, 3) if args.quick else (4, 7)
     info.update(
         start=start.isoformat(),
@@ -392,6 +431,7 @@ def main():
         samples=samples,
         sweep=args.sweep,
         fft_only=args.fft_only,
+        image_trials=args.image_trials,
         profiles={},
         runs=[],
     )
@@ -399,6 +439,15 @@ def main():
     for name in profiles:
         executable, profile = build(name, triple)
         executables[name], info["profiles"][name] = executable, profile
+        if (
+            name == "portable"
+            and args.image_trials
+            and not all(
+                profile["features"].get(f, {}).get("detected")
+                for f in ("avx", "avx2", "popcnt")
+            )
+        ):
+            parser.error("--image-trials requires detected AVX, AVX2 and POPCNT")
         if (
             name == "portable"
             and args.fma_control
@@ -411,6 +460,33 @@ def main():
                 name == "avx2_fma"
             ):
                 raise RuntimeError(f"Compiler did not honor {name} control")
+    if args.image_trials:
+        # Exercise tails and invalid buffers on the actual dispatch target.
+        tests = [
+            "cargo",
+            "test",
+            "--release",
+            "--locked",
+            "-p",
+            "chunkprocessing",
+            "--features",
+            "fft,x86-image-trials",
+            "--target",
+            triple,
+        ]
+        for suite in ("cpu_operators", "binary_images", "fft", "window_allocations"):
+            tests.extend(["--test", suite])
+        info["trial_tests"] = tests
+        subprocess.run(
+            tests,
+            cwd=ROOT,
+            check=True,
+            env=dict(
+                os.environ,
+                CARGO_ENCODED_RUSTFLAGS="",
+                CARGO_PROFILE_RELEASE_STRIP="none",
+            ),
+        )
     rows = []
     for i in range(1, launches + 1):
         # Mirror every pair and vary the middle position between pairs.
@@ -422,6 +498,8 @@ def main():
             cmd = [executables[name]]
             if args.fft_only:
                 cmd.append("--fft-only")
+            if args.image_trials:
+                cmd.append("--image-trials")
             if args.quick:
                 cmd.append("--quick")
             if args.sweep:
@@ -450,6 +528,21 @@ def main():
     expected = fft_cases(args.quick, args.sweep)
     if actual != expected or (args.fft_only and len(summary) != len(expected)):
         raise ValueError(f"Unexpected FFT coverage: {actual ^ expected}")
+    if args.image_trials:
+        required = {
+            (case, 1, h, w)
+            for case in ("packed_count", "packed_count4", "packed_threshold_count")
+            for h, w in (
+                [(32, 257)] if args.quick else [(32, 257), (512, 1024), (2048, 4096)]
+            )
+        } | {
+            (case, 5, h, w)
+            for case in ("maximum_dense", "maximum_planes")
+            for h, w in ([(32, 257)] if args.quick else [(32, 257), (256, 512)])
+        }
+        missing = required - {tuple(row[k] for k in KEY) for row in summary}
+        if missing:
+            raise ValueError(f"Missing image comparisons: {missing}")
     write_rows(out / "summary.csv", summary)
     print(f"{len(summary)} cases verified. Portable throughput in Mpix/s.")
     for row in summary:
@@ -458,6 +551,15 @@ def main():
             speed += f"  {row['shipping_speedup']:.2f}x shipping"
         if "fma_speedup" in row:
             speed += f"  {row['fma_speedup']:.2f}x FMA control"
+        if "image_speedup" in row and row["case"] in (
+            "packed_count",
+            "packed_threshold_count",
+            "maximum_dense",
+            "maximum_planes",
+        ):
+            speed += f"  {row['image_speedup']:.2f}x image trial"
+        if row.get("count4_speedup"):
+            speed += f"  {row['count4_speedup']:.2f}x four accumulators"
         print(
             f"{row['case']:24} {row['depth']}x{row['height']}x{row['width']}  "
             f"{row['portable_mpix_s']:.1f}{speed}"

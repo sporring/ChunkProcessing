@@ -169,6 +169,35 @@ class SummaryTests(unittest.TestCase):
             missing = dict(full, **{key: {"compiled": True, "detected": False}})
             self.assertFalse(supports_fma_control(missing))
 
+    def test_image_trial_is_paired_against_shipping(self):
+        profiles = ["portable", "shipping", "image_trial"]
+        rows = []
+        for i, times in enumerate([(180, 90, 30), (90, 30, 20)], 1):
+            for name, elapsed in zip(profiles, times):
+                rows.extend(trial(name, i, elapsed))
+        row = summarize(rows, 2, 1, profiles)[0]
+        self.assertEqual(row["image_speedup"], 2.25)
+        self.assertEqual(row["image_min_ratio"], 1.5)
+        self.assertEqual(row["image_max_ratio"], 3)
+
+    def test_packed_control_pairs_shipping_visits_and_checks_results(self):
+        profiles = ["portable", "shipping", "image_trial"]
+        rows = []
+        for case, times in (("packed_count4", [20, 30]), ("packed_count", [40, 90])):
+            for name in profiles:
+                for i, elapsed in enumerate(times, 1):
+                    rows.extend(dict(r, case=case) for r in trial(name, i, elapsed))
+        control, current = summarize(rows, 2, 1, profiles)
+        self.assertEqual(control["count4_speedup"], "")
+        self.assertEqual(current["count4_speedup"], 2.5)
+        self.assertEqual(current["count4_min_ratio"], 2)
+        self.assertEqual(current["count4_max_ratio"], 3)
+        for row in rows:
+            if row["case"] == "packed_count4":
+                row["fingerprint"] = "ffff"
+        with self.assertRaisesRegex(ValueError, "Packed control"):
+            summarize(rows, 2, 1, profiles)
+
     def test_shipping_and_isolated_fma(self):
         profiles = ["portable", "shipping", "native", "avx2", "avx2_fma"]
         rows = []

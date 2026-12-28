@@ -105,6 +105,21 @@ fn data(n: usize) -> Vec<u16> {
         .collect()
 }
 
+// Same validated words as packed_count. Isolate independent accumulators
+// from AVX2 targeting in the shipping profile.
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "popcnt")]
+unsafe fn count_four(words: &[u64]) -> u64 {
+    let (blocks, tail) = words.as_chunks::<4>();
+    let mut sums = [0u64; 4];
+    for block in blocks {
+        for i in 0..4 {
+            sums[i] += u64::from(block[i].count_ones());
+        }
+    }
+    sums.iter().sum::<u64>() + tail.iter().map(|v| u64::from(v.count_ones())).sum::<u64>()
+}
+
 fn linear(h: usize, w: usize, samples: usize, bandwidth_only: bool) {
     let shape = [1, h, w];
     let x = data(h * w);
@@ -181,6 +196,14 @@ fn linear(h: usize, w: usize, samples: usize, bandwidth_only: bool) {
     measure("packed_count", shape, 0, samples, &[count], |d| {
         d[0] = black_box(mask).count()
     });
+    #[cfg(target_arch = "x86_64")]
+    if std::env::args().any(|a| a == "--image-trials") {
+        assert!(is_x86_feature_detected!("popcnt"));
+        measure("packed_count4", shape, 0, samples, &[count], |d| {
+            // SAFETY: checked POPCNT before entering the timed loop.
+            d[0] = unsafe { count_four(black_box(words.as_slice())) }
+        });
+    }
     let clipped: Vec<_> = x.iter().map(|&v| v.min(255) as u8).collect();
     measure("saturate_u16_u8", shape, 0, samples, &clipped, |d| {
         intensity::saturating_cast_into(black_box(&x), d).unwrap()

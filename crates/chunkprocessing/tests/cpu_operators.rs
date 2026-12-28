@@ -328,6 +328,78 @@ fn count_noncanonical_bytes_and_partial_words_without_padding_votes() {
 }
 
 #[test]
+fn packed_count_handles_offset_words_and_vector_remainders() {
+    use chunkprocessing::BinaryView;
+    for words in [1, 3, 4, 5, 15, 16, 17, 31, 32, 33, 8193] {
+        for value in [0, u64::MAX, 0xaaaa_aaaa_aaaa_aaaa] {
+            let mut input = vec![value; words + 2];
+            input[0] = !value;
+            input[words + 1] = !value;
+            let mask = BinaryView::packed(&input[1..=words], words * 64).unwrap();
+            let per_word = if value == 0 {
+                0
+            } else if value == u64::MAX {
+                64
+            } else {
+                32
+            };
+            assert_eq!(mask.count(), words as u64 * per_word);
+        }
+    }
+}
+
+#[test]
+fn u16_maximum_matches_direct_votes_at_faces_and_across_planes() {
+    use chunkprocessing::{Shape, View};
+    for width in [1usize, 15, 16, 17, 31, 32, 33, 257] {
+        let shape = [5, 4, width as u64];
+        let plane = 4 * width;
+        let input: Vec<_> = (0..5 * plane).map(|i| (i * 40499 + 333) as u16).collect();
+        let owners: Vec<_> = input.chunks(plane).map(<[_]>::to_vec).collect();
+        let views: Vec<_> = owners
+            .iter()
+            .enumerate()
+            .map(|(z, p)| {
+                View::new(p, [1, 4, width as u64])
+                    .unwrap()
+                    .at([z as u64, 0, 0])
+                    .unwrap()
+            })
+            .collect();
+        for src in [
+            Window::whole(&input, shape).unwrap(),
+            Window::slabs(Shape::new(shape).unwrap(), 0, &views).unwrap(),
+        ] {
+            for axes in [[true; 3], [true, false, true], [false, true, false]] {
+                for trim in 0..=usize::from(width > 2) {
+                    let w = width - 2 * trim;
+                    let mut buf = vec![0x6789; 20 * w + 2];
+                    let dst = ViewMut::new(&mut buf[1..=20 * w], [5, 4, w as u64])
+                        .unwrap()
+                        .at([0, 0, trim as u64])
+                        .unwrap();
+                    maximum_windowed_into(src, axes, dst).unwrap();
+                    let [rz, ry, rx] = axes.map(usize::from);
+                    for (i, &v) in buf[1..=20 * w].iter().enumerate() {
+                        let (z, y, x) = (i / (4 * w), i / w % 4, i % w + trim);
+                        let mut want = 0;
+                        for k in z.saturating_sub(rz)..=(z + rz).min(4) {
+                            for j in y.saturating_sub(ry)..=(y + ry).min(3) {
+                                for l in x.saturating_sub(rx)..=(x + rx).min(width - 1) {
+                                    want = want.max(input[k * plane + j * width + l]);
+                                }
+                            }
+                        }
+                        assert_eq!(v, want);
+                    }
+                    assert_eq!((buf[0], buf[20 * w + 1]), (0x6789, 0x6789));
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn mixed_byte_statistics_preserve_outer_merge_order() {
     let n = (1 << 20) + 133;
     let buf: Vec<_> = (0..=n).map(|i| ((i * 13 + i / 17) % 256) as u8).collect();

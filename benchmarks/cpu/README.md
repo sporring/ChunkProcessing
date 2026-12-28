@@ -28,6 +28,8 @@ natively, especially on Apple Silicon.
 - `--fft-only` selects the [FFT cases](#fft-protocol) on all three platforms.
 - `--quick` checks the setup with one launch per build.
 - `--portable-only` runs only the baseline with dispatch disabled.
+- `--image-trials` adds [two x86-64 image experiments](#x86-64-image-trials)
+  to the ordinary profiles and checks the public FFT plans in the same run.
 - `--fma-control` adds two local builds holding AVX2 enabled, with FMA
   explicitly disabled and enabled respectively. The portable executable
   must detect AVX, AVX2 and FMA before building and running them. This is
@@ -138,6 +140,36 @@ as unavailable. Allocations cover the calling thread during kernel
 execution. Scratch counts explicit caller buffers. Process RSS, verifier
 arrays, instruction counters and binding overhead are outside this probe.
 
+## x86-64 image trials
+
+Run on the same clean revision with AVX, AVX2 and POPCNT. Use the usual
+M1 sweep without the trial flag. These runs include all 60 FFT cases.
+
+| Host | Command from the repository root |
+|---|---|
+| EPYC | `bash benchmarks/cpu/linux.sh --sweep --image-trials --store epyc7643` |
+| Intel Mac | `bash benchmarks/cpu/macos.sh --sweep --image-trials --store i5-5287u` |
+| Ryzen | `./benchmarks/cpu/windows.ps1 --sweep --image-trials --store 4800hs` |
+
+The driver checks CPU features in the baseline build and runs the release
+operator, binary, FFT and allocation tests before timing. The extra
+`image_trial` build adds only the `chunkprocessing/x86-image-trials`
+Cargo feature to shipping. It uses AVX2 for packed counts of 16 words
+or more and for full-width 3D UInt16 maximum. Check both maximum layouts,
+standalone counts and threshold plus count. Compare the other rows for
+unintended changes. The trial must match every shipping fingerprint and
+scratch size, including FFTs.
+
+The full trial sweep has 165 cases. The three extra `packed_count4` cases
+use four independent sums over the same validated words as `packed_count`.
+Use the shipping profile for this POPCNT control. Its raw slice call
+excludes mask dispatch. Whole-machine targeting can vectorize this loop.
+`count4_speedup` on each packed count row compares shipping count time
+with this control in the same process. `image_speedup` compares shipping
+time with trial time in separate processes, so addresses can vary.
+Both report medians and ranges of paired launch ratios. A value above
+one favours the candidate. Keep the two image decisions separate.
+
 ## Evidence
 
 The [four-machine comparison](../results/cpu/fft-fbcd91e.md) covers
@@ -149,12 +181,14 @@ transfer group size at a fixed FFT length on Ryzen.
 
 ### Fixed-length portable FFT comparison
 
-See the [joint CPU review](CPU_REVIEW.md) for the measured Ryzen and
-M1 trade-offs and the open Intel and EPYC comparisons.
+See the [joint CPU review](CPU_REVIEW.md) for the measured trade-offs
+on EPYC, Ryzen, Intel Mac and M1.
 
 Use the [same Rust driver](z_groups.rs) on each host to compare the
 default transfer with forced groups of 4, 8 and 16. The ordinary probe
 sweeps lengths and widths without controlling the group at fixed length.
+Method 0 follows the current selector. At 512 points on x86-64 it now
+selects eight. The archived experiments used 16 as their default.
 Run on AC power, from a clean checkout at the repository root.
 
 | Host | Command |

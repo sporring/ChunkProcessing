@@ -1,9 +1,11 @@
 # M1 handover for the 512-point portable FFT
 
-**Coordinator update.** See the [joint CPU review](CPU_REVIEW.md) before
-applying the proposed diff below. The global change regressed the M1
-portable path. The [shared runner](README.md#fixed-length-portable-fft-comparison)
-now supports Linux and both Mac architectures without a separate copy.
+**Coordinator update.** EPYC and Intel replication is complete. The
+[joint CPU review](CPU_REVIEW.md) records the switch to eight signals at
+512 on x86-64 only. The global diff proposed in the original handover
+below would regress the M1 portable path.
+
+## Original Windows handover
 
 **Decision pending Linux EPYC replication.** Keep the current default while
 collecting evidence. The Windows investigation added benchmark files only.
