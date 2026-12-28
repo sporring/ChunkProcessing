@@ -147,6 +147,39 @@ process timings and proposes follow-up experiments for the i5-5287U.
 The [Windows follow-up](WINDOWS_HANDOVER.md) isolates the effect of
 transfer group size at a fixed FFT length on Ryzen.
 
+### Fixed-length portable FFT comparison
+
+See the [joint CPU review](CPU_REVIEW.md) for the measured Ryzen and
+M1 trade-offs and the open Intel and EPYC comparisons.
+
+Use the [same Rust driver](z_groups.rs) on each host to compare the
+default transfer with forced groups of 4, 8 and 16. The ordinary probe
+sweeps lengths and widths without controlling the group at fixed length.
+Run on AC power, from a clean checkout at the repository root.
+
+| Host | Command |
+|---|---|
+| EPYC | `python3 -B benchmarks/cpu/z_groups.py --store epyc7643` |
+| Intel Mac | `python3 -B benchmarks/cpu/z_groups.py --store i5-5287u` |
+| Windows Ryzen | `py -3 -B benchmarks/cpu/z_groups.py --store 4800hs` |
+| Apple M1 | `python3 -B benchmarks/cpu/z_groups.py --store m1` |
+
+Use shipping libraries on x86. On Apple Silicon use the portable build
+for this experiment so the 3D reference plan and forced Z passes both
+use RustFFT. Check the shipping NEON implementation separately with
+`macos.sh --fft-only --sweep`. On Linux record the governor, permitted
+CPUs and available cgroup quota information. A server may lack a mains
+sensor. Record an unavailable reading explicitly.
+
+The runner saves a fresh directory under `benchmarks/results/cpu`.
+Keep the four launches, original order rotation and full matrix from the
+[Ryzen study](../results/cpu/windows-4800hs-groups-d516d7a/20261228T151119Z/README.md).
+Check all 8,928 visits before accepting the summary. Compare full forward
+and inverse calls on dense and separate planes at fixed length. Use the
+transfer and pre-gathered controls to interpret those times. The composed
+XYZ case measures an XY plan plus a variable Z pass. Confirm any candidate
+in the public plan before adoption.
+
 See the paired M1 checks for [short X passes](../results/cpu/m1-axis-dispatch/README.md)
 and [stretch and byte reductions](../results/cpu/m1-byte-dispatch/README.md).
 Host metadata includes executable hashes, compiler

@@ -196,6 +196,11 @@ Use the plan's workspace query on each build. At 512 points the largest
 specialized line buffer uses 64 KiB with no extra butterfly scratch.
 Equal Y and Z lengths share the immutable coefficient table.
 
+The [Ryzen, Intel and M1 review](../benchmarks/cpu/CPU_REVIEW.md)
+tracks the proposed changes to transfer sizes and the evidence required
+for an x86-specific choice. The current portable selector is shared
+across architectures, including 1,024-point transforms on Apple Silicon.
+
 The preserving inverse can gather directly from its read-only source
 on a first pass of 512–1024 rows with a stride of at most 8 KiB.
 Other cases use a linear copy followed by in-place passes. On M1 the extra sequential

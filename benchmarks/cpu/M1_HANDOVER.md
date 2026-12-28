@@ -1,5 +1,10 @@
 # M1 handover for the 512-point portable FFT
 
+**Coordinator update.** See the [joint CPU review](CPU_REVIEW.md) before
+applying the proposed diff below. The global change regressed the M1
+portable path. The [shared runner](README.md#fixed-length-portable-fft-comparison)
+now supports Linux and both Mac architectures without a separate copy.
+
 **Decision pending Linux EPYC replication.** Keep the current default while
 collecting evidence. The Windows investigation added benchmark files only.
 Leave public interfaces, bindings, dispatch, Apple NEON and all other
