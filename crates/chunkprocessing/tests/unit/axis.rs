@@ -18,3 +18,19 @@ fn every_group_tail_preserves_the_ordered_fused_sum() {
         assert_eq!((dst[0], dst[n + 1]), (123., 123.));
     }
 }
+
+#[test]
+fn grouping_requires_a_wide_five_tap_f32_fma_pass() {
+    use super::group_five;
+    assert!(!group_five::<f32>(511, 5, true, true, false));
+    assert!(group_five::<f32>(512, 5, true, true, false));
+    assert!(group_five::<f32>(1025, 5, true, true, false));
+    assert!(!group_five::<f32>(1024, 5, true, false, false));
+    assert!(group_five::<f32>(128, 5, true, false, true));
+    for forced in [false, true] {
+        assert!(!group_five::<f32>(1024, 5, false, true, forced));
+        assert!(!group_five::<f32>(1024, 3, true, true, forced));
+        assert!(!group_five::<f64>(1024, 5, true, true, forced));
+        assert!(!group_five::<u16>(1024, 5, true, true, forced));
+    }
+}

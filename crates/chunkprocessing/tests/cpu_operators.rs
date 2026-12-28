@@ -351,7 +351,7 @@ fn packed_count_handles_offset_words_and_vector_remainders() {
 #[test]
 fn u16_maximum_matches_direct_votes_at_faces_and_across_planes() {
     use chunkprocessing::{Shape, View};
-    for width in [1usize, 15, 16, 17, 31, 32, 33, 257] {
+    for width in [1usize, 15, 16, 17, 31, 32, 33, 257, 511, 512, 513, 1024] {
         let shape = [5, 4, width as u64];
         let plane = 4 * width;
         let input: Vec<_> = (0..5 * plane).map(|i| (i * 40499 + 333) as u16).collect();

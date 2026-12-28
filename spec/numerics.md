@@ -142,7 +142,16 @@ extremes, partial blocks, reversed ranges, scratch-free execution and guard
 regions. Check full masks and separate the cost of counting already validated
 views from creating masks and validating padding in the CPU probe.
 
-## x86-64 image kernel trials
+## x86-64 image kernel selection
+
+With Cargo defaults, use the AVX2 specialization for full-width 3D
+UInt16 radius-one maximum on x86-64 Linux and macOS when AVX and AVX2
+are available. Preserve the existing Windows loop by default. Keep
+the explicit maximum feature for the isolated comparison and for
+Windows workloads dominated by maximum. Unsupported CPUs use the same
+portable calculation. Minimum, clipped X regions, other types and
+other ranks retain their existing paths. See the [five-tap selection
+rule](operations/axis-pass.md#five-tap-grouping) for X convolution.
 
 Compare [default packed counting](operations/binary-images.md#packed-population-count-dispatch)
 with the POPCNT control and an independently accumulated reduction.

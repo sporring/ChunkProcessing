@@ -1,9 +1,12 @@
 # Native image comparison
 
 Compare four independently built release versions of the binding
-library on identical borrowed storage. Run the pre-promotion control,
-the current default (AVX2 packed count), the default plus AVX2 maximum,
-and that pair plus grouped five-tap X convolution. No target-cpu=native.
+library on identical borrowed storage. Preserve the four profiles of the
+original study with explicit Cargo features and the ordinary compiler target.
+Here `control` uses POPCNT where available, `shipping` adds AVX2 packed count,
+`maximum` also enables AVX2 maximum and `grouped` additionally groups the
+five-tap X pass at every width. For the [current platform defaults](../../docs/CPU.md#default-image-kernels-by-build-target)
+use the regular CPU probe.
 Verify the actual Cargo features, binary hashes, ABI and API revision.
 Use full comparisons against independent scalar oracles after each
 visit, including first and warm-up calls. Require exact Float32 bits,
@@ -16,10 +19,9 @@ Use the isolated trial input sequence and both natural and displaced
 starts. Keep the 256 × 512 Intel control. Rotate the four configurations
 in balanced order across four launches and visits. After first and warm-up
 visits use seven samples. Report per-launch median nanoseconds per call
-and matched ratios across launches. Compare maximum to the new default
-and grouping to ordinary convolution with maximum enabled. Keep maximum
-experimental until it wins in both layouts without a repeatable regression
-in other calls. Treat grouped convolution as a separate experiment.
+and matched ratios across launches. Compare maximum to the packed-count baseline
+and grouping to ordinary convolution with maximum enabled. Enable maximum by default on targets where it wins in both layouts
+without a repeatable regression in other calls. Treat grouped convolution as a separate experiment.
 
 ## Commands
 
@@ -99,6 +101,10 @@ correctness. See the [native x86-64 results](../results/cpu/x86-3fc118f.md)
 for measured times on all three hosts.
 
 ## Axis placement experiment
+
+The [completed Ryzen and Intel Mac comparison](../results/cpu/x86-bf45051.md)
+records the timings, instruction comparisons and decisions for the
+general build. The following instructions reproduce that study.
 
 The [native results](../results/cpu/x86-3fc118f.md) showed small losses
 in three-tap Ryzen and five-tap Intel Mac controls when enabling maximum.

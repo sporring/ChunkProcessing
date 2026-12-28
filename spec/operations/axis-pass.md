@@ -47,9 +47,17 @@ vector tails. In particular, accumulating −16785408 followed by 4097 ×
 4097 must produce 1. Compare both builds against scalar fused sums. Inspect
 release instructions and check allocation counts independently of timing.
 
-### Experimental five-tap grouping
+### Five-tap grouping
 
-The x86-64 image trial with AVX and FMA groups 32 interior Float32 X
+For x86-64 macOS builds with the default CPU policy, use grouping for
+Float32 X rows at least 512 pixels wide with AVX and FMA. Check width
+once for each plane. The cutoff is the smaller width in the repeated
+Intel Mac measurement. Throughput on other Intel Mac models and wider
+rows remains to be verified. Linux, Windows, other targets and smaller
+widths keep the ordinary loop. The comparison feature can force grouping
+on other x86-64 FMA targets and shorter rows for controlled experiments.
+
+The grouped loop computes 32 interior Float32 X
 outputs at a time (four independent groups of eight). For group start
 `j`, read only `src[j..j+36]` within one row and write outputs centered
 at `j+2..j+34`. Start each sum at +0 and perform the five ordered FMAs
@@ -62,4 +70,4 @@ Verify every remainder after zero, one and several groups, offset input
 and output, guards and cancellation. Check optimized assembly separately
 from numerical tests. Compare the trial with the default build on the
 same host, including maximum, packed count and the three-tap control.
-Do not promote the trial if the five-tap slowdown persists.
+Keep grouping out of the default builds where measurements showed a slowdown.

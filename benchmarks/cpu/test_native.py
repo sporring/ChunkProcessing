@@ -15,7 +15,12 @@ class NativeTests(unittest.TestCase):
             if feature:
                 expected.add(feature)
             self.assertEqual(native.expected(name), expected)
-        self.assertEqual(native.flags("shipping"), [])
+        self.assertEqual(
+            native.flags("shipping"),
+            ["--no-default-features", "--features", "chunkprocessing/x86-packed-count"],
+        )
+        for name in native.PROFILES:
+            self.assertIn("--no-default-features", native.flags(name))
         self.assertEqual(native.flags("control"), ["--no-default-features"])
 
     def test_validate_paired_samples(self):

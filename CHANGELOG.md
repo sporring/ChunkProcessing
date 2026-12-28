@@ -2,6 +2,12 @@
 
 ## 0.2.0 (unreleased)
 
+* [CPU dispatch](docs/CPU.md#default-image-kernels-by-build-target) now
+  enables AVX2 UInt16 maximum on x86-64 Linux and macOS. Intel Mac builds
+  group wide five-tap Float32 X passes with AVX and FMA. Windows retains
+  ordinary maximum and convolution. These choices preserve the binding
+  interfaces, numerical contracts and workspace requirements.
+
 * Development packages now identify themselves as `0.2.0.dev1` in Python
   and `0.2.0-dev.1` in Cargo and NuGet. Python and .NET require numerical
   API revision 2 within ABI 1 and verify their required native exports

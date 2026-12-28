@@ -138,9 +138,28 @@ fn interior<T: ConvolutionSample, const N: usize>(src: &[T], taps: &[T::Weight],
     }
 }
 
+// CPU tuning: the Intel Mac repeat covered 512 and 1024 columns. Both
+// AMD hosts favoured the ordinary loop. The trial forces the width policy
+// only, never the hardware check or numerical eligibility.
+#[cfg(any(test, all(target_arch = "x86_64", feature = "cpu-dispatch")))]
+#[inline(always)]
+fn group_five<T: ConvolutionSample>(
+    width: usize,
+    taps: usize,
+    fma_x: bool,
+    wide_rows: bool,
+    force_trial: bool,
+) -> bool {
+    (force_trial || (wide_rows && width >= 512))
+        && fma_x
+        && taps == 5
+        && !T::IS_INTEGER
+        && T::EXACT_IN_F32
+}
+
 // CPU tuning: LLVM otherwise varied between two and four independent
 // AVX vectors when unrelated kernels were compiled into the executable.
-#[cfg(any(test, all(target_arch = "x86_64", feature = "x86-axis-trial")))]
+#[cfg(any(test, all(target_arch = "x86_64", feature = "cpu-dispatch")))]
 #[inline(always)]
 fn five_tap_groups<T: ConvolutionSample>(src: &[T], taps: &[T::Weight], dst: &mut [T]) {
     let weights: [_; 5] = taps.try_into().unwrap();
@@ -229,8 +248,14 @@ fn rows<T: ConvolutionSample, const REPLICATE: bool>(
     _fma: bool,
 ) {
     let r = taps.len() / 2;
-    #[cfg(all(target_arch = "x86_64", feature = "x86-axis-trial"))]
-    let grouped = taps.len() == 5 && !T::IS_INTEGER && T::EXACT_IN_F32 && _fma;
+    #[cfg(all(target_arch = "x86_64", feature = "cpu-dispatch"))]
+    let grouped = group_five::<T>(
+        len,
+        taps.len(),
+        _fma,
+        cfg!(all(feature = "x86-image-defaults", target_os = "macos")),
+        cfg!(feature = "x86-axis-trial"),
+    );
     for (src, out) in input.chunks_exact(len).zip(dst.chunks_exact_mut(len)) {
         let lo = r.min(len);
         let hi = len.saturating_sub(r).max(lo);
@@ -250,7 +275,7 @@ fn rows<T: ConvolutionSample, const REPLICATE: bool>(
         }
         match taps.len() {
             3 => interior::<T, 3>(src, taps, &mut out[lo..hi]),
-            #[cfg(all(target_arch = "x86_64", feature = "x86-axis-trial"))]
+            #[cfg(all(target_arch = "x86_64", feature = "cpu-dispatch"))]
             5 if grouped => five_tap_groups(src, taps, &mut out[lo..hi]),
             5 => interior::<T, 5>(src, taps, &mut out[lo..hi]),
             _ => blocks(&mut out[lo..hi], taps, |k| &src[k..]),

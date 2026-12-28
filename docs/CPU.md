@@ -60,19 +60,45 @@ the AVX2 reduction won all 72 same-buffer pairs. This justifies enabling
 by about 1% on those workloads. The cutoff is in words across the
 validated mask, independent of the number of rows.
 
-Two [x86-64 image trials](../benchmarks/cpu/README.md#x86-64-image-trials)
-remain opt-in. The `x86-maximum-trial` feature uses AVX2 for radius-one
-UInt16 maximum on full-width 3D rows. The `x86-axis-trial` feature
-[groups 32 interior outputs](../spec/operations/axis-pass.md#experimental-five-tap-grouping)
-in the five-tap Float32 X pass with AVX and FMA. Both preserve order,
-edges and caller scratch. `x86-image-trials` enables both alongside
-packed counting. In the [three-host native comparison](../benchmarks/results/cpu/x86-3fc118f.md)
-maximum won all 192 pairs. Some convolution controls slowed slightly
-in the same build. Five-tap grouping helped the Intel Mac and slowed
-both AMD hosts. Use the [native library probe](../benchmarks/cpu/NATIVE.md)
-to measure the actual binding exports and the
-[isolated probe](../benchmarks/cpu/ISOLATION.md) for individual features
-against the earlier baseline.
+## Default image kernels by build target
+
+Cargo enables `x86-image-defaults` for the core, native binding library
+and standard CPU probe. Target selection happens at compile time. Existing
+AVX, AVX2 and FMA checks still protect each specialized call. The same
+library serves Python and .NET. Neither caller needs a new option.
+
+| Build target | Radius-one UInt16 maximum | Five-tap Float32 X convolution |
+|---|---|---|
+| x86-64 Linux | AVX2 on full-width 3D rows | Ordinary fused loop |
+| x86-64 macOS | AVX2 on full-width 3D rows | [Groups of 32](../spec/operations/axis-pass.md#five-tap-grouping) at widths ≥512 with AVX and FMA |
+| x86-64 Windows | Ordinary loop | Ordinary fused loop |
+| AArch64 and other targets | Existing target loop | Existing target loop |
+
+The [native comparison](../benchmarks/results/cpu/x86-3fc118f.md)
+found 192 maximum wins in 192 pairs across dense and independently
+allocated planes. The [placement follow-up](../benchmarks/results/cpu/x86-bf45051.md)
+confirmed a 1.55% three-tap loss on Windows Ryzen in the maximum build.
+Changing a runtime CPU check cannot undo a change in the linked code,
+so Windows keeps the previous kernel selection at compile time.
+For a maximum-heavy Windows build, add
+`--features chunkprocessing/x86-maximum-trial` to the native Cargo build
+and measure the workload.
+
+On the Intel Mac, grouping beat the ordinary five-tap loop in 64/64
+pairs at widths 512 and 1024. The smaller width is the conservative
+cutoff. Narrower rows retain the ordinary loop. The policy extrapolates
+to other x86-64 Macs and wider rows. Performance on those machines
+remains unverified. Neither AMD machine benefited from forcing grouping.
+These decisions apply to the build target, with no CPU brand lookup.
+All paths preserve the same tap order, edges and scratch bounds.
+
+Use the [normal probe](../benchmarks/cpu/README.md) for today's Cargo
+defaults. The [native comparison](../benchmarks/cpu/NATIVE.md) and
+[isolated probe](../benchmarks/cpu/ISOLATION.md) reproduce fixed feature
+combinations. The comparison features `x86-maximum-trial` and
+`x86-axis-trial` force eligibility for maximum and grouping respectively
+on x86-64. `x86-image-trials` enables both alongside packed counting.
+Even the forced builds require the respective hardware features.
 
 The [CPU helper](../crates/chunkprocessing-cpu/src/lib.rs) checks features
 once per span. Builds which already target the requested features use the

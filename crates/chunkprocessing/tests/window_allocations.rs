@@ -1131,3 +1131,34 @@ fn batched_fft_plan_reuses_all_storage() {
     assert_eq!(count(), before);
     assert!(planes.iter().flatten().all(|v| *v == C::new(1., -1.)));
 }
+
+#[test]
+fn wide_image_dispatch_uses_only_borrowed_storage() {
+    for w in [511, 512, 513, 1024] {
+        let planes = [vec![2u16; w], vec![7; w], vec![5; w]];
+        let views = std::array::from_fn::<_, 3, _>(|z| {
+            View::new(&planes[z], [1, 1, w as u64])
+                .unwrap()
+                .at([z as u64, 0, 0])
+                .unwrap()
+        });
+        let dims = [3, 1, w as u64];
+        let src = Window::slabs(Shape::new(dims).unwrap(), 0, &views).unwrap();
+        let mut maximum = vec![0u16; 3 * w];
+        let input = vec![1f32; w];
+        let mut axis = vec![0f32; w];
+        let before = count();
+        maximum_windowed_into(src, [true; 3], ViewMut::new(&mut maximum, dims).unwrap()).unwrap();
+        convolve_axis_plane_into(
+            PlaneWindow::new([1, 1, w], 0, &[input.as_slice()]).unwrap(),
+            0,
+            Axis::X,
+            &[1.; 5],
+            &mut axis,
+        )
+        .unwrap();
+        assert_eq!(count(), before);
+        assert!(maximum.iter().all(|&x| x == 7));
+        assert_eq!((axis[0], axis[2], axis[w - 1]), (3., 5., 3.));
+    }
+}

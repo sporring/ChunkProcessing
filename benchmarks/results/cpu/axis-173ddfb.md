@@ -8,7 +8,7 @@ packed count enabled and explicitly groups 32 interior outputs in the
 Each group reads 36 consecutive inputs. The five coefficients are held
 locally. Each output retains its ordered fused sum, with no horizontal
 reduction. Edges and the last 0–31 outputs use the ordinary routines.
-The [contract](../../../spec/operations/axis-pass.md#experimental-five-tap-grouping)
+The [contract](../../../spec/operations/axis-pass.md#five-tap-grouping)
 requires no heap or caller scratch.
 
 ## Code generation

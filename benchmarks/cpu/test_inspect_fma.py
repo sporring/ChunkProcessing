@@ -75,3 +75,12 @@ class FmaTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "differs"):
                 inspect_binary(path, "old")
             run.assert_not_called()
+
+    def test_width_selected_loops_keep_both_widths(self):
+        from inspect_fma import loop_widths
+
+        self.assertEqual(loop_widths([(5, 32), (3, 32), (5, 16)]), {3: 32, 5: [16, 32]})
+        self.assertEqual(loop_widths([(3, 32), (5, 16)]), {3: 32, 5: 16})
+        for malformed in ([], [(5, 16), (5, 32)], [(3, 32), (5, 16), (5, 16)]):
+            with self.assertRaises(ValueError):
+                loop_widths(malformed)

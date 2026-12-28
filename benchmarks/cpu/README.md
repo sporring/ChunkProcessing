@@ -14,7 +14,8 @@ power, disable energy saving if practical and close competing jobs.
 
 For the focused Ryzen and Intel Mac convolution check, use
 [`--axis-placement`](NATIVE.md#axis-placement-experiment) with the
-previous native libraries still in the build cache.
+previous native libraries still in the build cache. See the
+[placement results](../results/cpu/x86-bf45051.md).
 
 For the full x86-64 native comparison use
 [`--native-bindings`](NATIVE.md#commands). It times the actual shared
@@ -30,9 +31,11 @@ core including FFTs. Storage and interop are outside the probe.
 | shipping | Same target, normal Cargo features | What does a locally built generic library deliver? |
 | native | Dispatch disabled, `-Ctarget-cpu=native` | How much does whole-machine tuning change? |
 
-Outside the historical isolation control, shipping refers to the current
-source configuration. These three profiles time Rust calls directly. Keep the executables on their build machine. Run
-natively, especially on Apple Silicon.
+These three profiles time Rust calls directly. In the ordinary probe,
+shipping uses the [current target defaults](../../docs/CPU.md#default-image-kernels-by-build-target).
+The isolation and native comparisons preserve their historical baselines.
+Keep the executables on their build machine. Run natively, especially
+on Apple Silicon.
 
 - `--fft-only` selects the [FFT cases](#fft-protocol) on all three platforms.
 - `--quick` checks the setup with one launch per build.
@@ -178,8 +181,9 @@ The driver checks CPU features in the baseline build and runs the release
 unit, axis, operator, binary, FFT and allocation tests before timing. The extra
 `image_trial` build adds only the `chunkprocessing/x86-image-trials`
 Cargo feature to shipping. Both builds now use AVX2 for packed counts of
-16 words or more. The trial adds AVX2 full-width 3D UInt16 maximum
-and groups the five-tap Float32 X pass on FMA-capable targets.
+16 words or more. The trial forces AVX2 full-width 3D UInt16 maximum
+and groups the five-tap Float32 X pass on FMA-capable targets regardless
+of width. Some of these paths are now selected by default.
 Check all 34 five-tap shapes,
 both three-tap controls, both maximum layouts, standalone counts and
 threshold plus count. Compare the other rows for
@@ -189,7 +193,8 @@ scratch size, including FFTs.
 The probe automatically inspects the shipping and trial executables
 before timing. It checks each binary digest and records the inferred
 pixels per iteration under `profiles.<profile>.axis_pixels_per_iteration`
-in `host.json`, with keys `3` and `5`. It counts AVX stores and fused
+in `host.json`, with keys `3` and `5`. The two widths `[16, 32]` indicate
+both ordinary and grouped five-tap loops. It counts AVX stores and fused
 operations at backward branches. This diagnostic needs `objdump` with
 symbols and AT&T syntax, plus `nm` on macOS. Missing tools, stripped
 symbols (common on Windows), timeouts and ambiguous loops produce

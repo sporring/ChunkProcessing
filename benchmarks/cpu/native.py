@@ -25,14 +25,12 @@ def expected(name):
 
 
 def flags(name):
-    if name == "control":
-        return ["--no-default-features"]
-    extras = FEATURES[1 : PROFILES.index(name)]
-    return (
-        ["--features", ",".join("chunkprocessing/" + f for f in extras)]
-        if extras
-        else []
-    )
+    # Reproduce the original four profiles independently of platform defaults.
+    args = ["--no-default-features"]
+    extras = FEATURES[: PROFILES.index(name)]
+    if extras:
+        args.extend(["--features", ",".join("chunkprocessing/" + f for f in extras)])
+    return args
 
 
 def order(launch, visit):
@@ -51,9 +49,7 @@ def inspect_library(path):
     for symbol in symbols:
         asm = run("objdump", "-d", option + symbol)
         widths = list(inspect_fma.vector_loops(asm.splitlines()))
-        if sorted(taps for taps, _ in widths) != [3, 5]:
-            raise ValueError(f"Unrecognized axis loops {widths}")
-        loops[symbol] = dict(widths)
+        loops[symbol] = inspect_fma.loop_widths(widths)
     if not loops:
         raise ValueError("No individually inspectable axis symbols")
     return loops

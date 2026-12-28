@@ -61,13 +61,20 @@ def vector_loops(lines):
                 fmas = stores = 0
 
 
+def loop_widths(loops):
+    """Keep distinct ordinary and grouped five-tap loops in width-selected builds."""
+    if sorted(taps for taps, _ in loops) == [3, 5]:
+        return dict(loops)
+    if sorted(loops) == [(3, 32), (5, 16), (5, 32)]:
+        return {3: 32, 5: [16, 32]}
+    raise ValueError(f"Unrecognized or ambiguous loops {loops}")
+
+
 def inspect_binary(exe, expected):
     if hashlib.sha256(exe.read_bytes()).hexdigest() != expected:
         raise RuntimeError(f"{exe} differs from the measured executable")
     loops = list(vector_loops(disassemble(exe).splitlines()))
-    if sorted(taps for taps, _ in loops) != [3, 5]:
-        raise ValueError(f"Unrecognized or ambiguous loops {loops}")
-    return dict(loops)
+    return loop_widths(loops)
 
 
 def inspect_pair(directory, target):

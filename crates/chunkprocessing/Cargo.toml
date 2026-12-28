@@ -12,9 +12,11 @@ serde_json = "1"
 chunkprocessing-cpu = { path = "../chunkprocessing-cpu", optional = true }
 
 [features]
-default = ["cpu-dispatch", "x86-packed-count"]
+default = ["cpu-dispatch", "x86-image-defaults"]
 cpu-dispatch = ["dep:chunkprocessing-cpu", "chunkprocessing-fft?/apple-neon"]
 x86-packed-count = ["cpu-dispatch"]
+# Select the measured platform defaults separately from forced probe builds.
+x86-image-defaults = ["x86-packed-count"]
 # Isolated comparison against shipping dispatch in benchmarks/cpu.
 x86-maximum-trial = ["cpu-dispatch"]
 x86-axis-trial = ["cpu-dispatch"]

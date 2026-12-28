@@ -89,12 +89,19 @@ pub fn extrema_output_windowed_into<
     let full_rows = region.start[x] == 0
         && region.end[x] == shape[x]
         && src.view_at(region.start).region().end[x] == shape[x];
-    // CPU tuning: dispatch once for full-width 3D UInt16 maximum. Among
+    // CPU tuning: keep the original Windows build after the repeatable
+    // Ryzen three-tap loss. See benchmarks/results/cpu/x86-bf45051.md.
+    // Dispatch once for full-width 3D UInt16 maximum. Among
     // 16-bit samples only the unsigned type has zero as its least value.
     cpu_kernel!(
         with_avx2,
-        cfg!(feature = "x86-maximum-trial")
-            && !MIN
+        cfg!(any(
+            feature = "x86-maximum-trial",
+            all(
+                feature = "x86-image-defaults",
+                any(target_os = "linux", target_os = "macos")
+            )
+        )) && !MIN
             && D == 3
             && full_rows
             && size_of::<T>() == 2
@@ -139,7 +146,16 @@ pub fn extrema_output_windowed_into<
 }
 
 #[cfg_attr(
-    all(target_arch = "x86_64", feature = "x86-maximum-trial"),
+    all(
+        target_arch = "x86_64",
+        any(
+            feature = "x86-maximum-trial",
+            all(
+                feature = "x86-image-defaults",
+                any(target_os = "linux", target_os = "macos")
+            )
+        )
+    ),
     inline(always)
 )]
 fn extrema_rows<'a, const D: usize, const MIN: bool, T: OrderedSample + 'a, U: RankStorage<T>>(

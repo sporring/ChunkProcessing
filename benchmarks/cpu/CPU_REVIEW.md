@@ -10,9 +10,13 @@ packed count and UInt16 maximum. The earlier EPYC Z FFT loss did not
 recur at the same scale. In the maximum-only executable the Intel
 five-tap loop shrank again. The [native comparison](../results/cpu/x86-3fc118f.md)
 showed 192 wins in 192 maximum pairs and much smaller convolution
-losses on Ryzen and Intel. Maximum remains opt-in pending a focused
-control. Five-tap grouping helped the Intel Mac and slowed both AMD
-hosts, so it remains optional.
+losses on Ryzen and Intel. The [placement repeat](../results/cpu/x86-bf45051.md)
+confirmed a 1.55% three-tap loss on Ryzen across all four load orders.
+The Intel five-tap loss did not recur.
+The [implemented policy](../../docs/CPU.md#default-image-kernels-by-build-target)
+enables maximum on x86-64 Linux and macOS and keeps it optional on
+Windows. Five-tap grouping is enabled on x86-64 macOS from width 512.
+Both AMD hosts retain the ordinary convolution loop.
 
 ## Fixed-length evidence
 

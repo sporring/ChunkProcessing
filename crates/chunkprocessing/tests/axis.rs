@@ -182,7 +182,8 @@ fn clipped_axis_profile_and_block_tails() {
 fn short_x_fused_edges_lanes_and_tails() {
     use chunkprocessing::{convolve_xy_plane_into, PlaneBoundary::*};
     for w in [
-        1, 2, 3, 4, 5, 8, 15, 16, 17, 33, 35, 36, 37, 67, 68, 69, 127, 128, 257, 512, 1024,
+        1, 2, 3, 4, 5, 8, 15, 16, 17, 33, 35, 36, 37, 67, 68, 69, 127, 128, 257, 511, 512, 513,
+        515, 516, 517, 1023, 1024, 1025,
     ] {
         let n = 3 * w;
         let mut input = vec![0f32; n + 1];
