@@ -19,12 +19,19 @@ From the qim3d root, start with the numerical suites below and repeat
 with `QIM3D_BACKEND=auto`. The runner builds into qim3d's own target directory.
 
 ```sh
-QIM3D_BACKEND=require uv run --locked --no-default-groups --group test python -m scripts.run_chunkprocessing -- -m pytest tests/filters tests/morphology tests/operations tests/processing/test_translation.py tests/processing/test_chunkprocessing_analysis.py tests/processing/test_structure_tensor.py tests/segmentation/test_segmentation.py
+QIM3D_BACKEND=require uv run --locked --no-default-groups --group test python -m scripts.run_chunkprocessing -- -m pytest tests/filters tests/morphology tests/operations tests/processing/test_translation.py tests/processing/test_chunkprocessing_analysis.py tests/processing/test_structure_tensor.py tests/processing/test_local_thickness.py tests/segmentation/test_segmentation.py
 ```
 
-The Rust module moves to `convolution`, `derivative`, `gaussian`, `median`,
-`types::Mode`, `color`, `linear_algebra`, `structure_tensor`,
-`intensity` and `fft` require no Python renames.
+The Rust module reorganization requires no Python renames. Since qim3d's
+`01a8ad7` check, the Python binding diff documents Gaussian behavior.
+Check that matching integer smoothing still truncates after each pass and
+that changing the boundary mode preserves support and pass order.
+Run the FFT-backed translation checks on odd and even shapes. The Rust
+helper `fft::compose_into` combines channels. `fft::complex_into` performs
+a transform. Neither changes Python's complex64 layout or normalization.
+Compare against the previous test selections in `docs/CHUNKPROCESSING_WHEEL.md`
+and explain changes in coverage. Do not update pins to an uncommitted tree.
+
 Complete images use the short names and explicit windows use `apply_windowed` or `*_windowed_into`.
 Python still uses module functions or the same calls on an open backend.
 Keep qim3d on the whole-array path. Preserve public signatures, default
@@ -51,6 +58,7 @@ backend, eligibility and fallback rules. No streaming feature is needed.
    distinguish small arrays from resident volumes and record warm-up.
 
 Report failures, skips, API gaps and any necessary adapter changes.
+Make only fixes justified by a reproducible integration failure.
 Keep changes confined to qim3d, preserve unrelated work and leave
 neighboring repositories read-only. Do not commit, push or publish.
 
@@ -74,10 +82,14 @@ dotnet build StackProcessing.sln -c Release
 dotnet test StackProcessing.sln -c Release --no-build
 ```
 
-The Rust module moves to `convolution`, `derivative`, `gaussian`, `median`,
-`types::Mode`, `color`, `linear_algebra`, `structure_tensor`,
-`intensity` and `fft` leave the .NET entry points
-unchanged. Rust uses short names for complete views and `apply_windowed` or
+The Rust module reorganization leaves the .NET entry points unchanged.
+Verify the rebuilt pair through the existing calls for RGB split and join,
+XYZ projection and magnitude, prepared histogram replay, and XY plus Z FFT
+round trips on independent planes. Check real-imaginary order and inverse
+normalization. The new Rust name `fft::compose_into` applies only to
+combining channels. Keep the existing .NET `FftPlan` calls.
+
+Rust uses short names for complete views and `apply_windowed` or
 `*_windowed_into` for explicit windows. The .NET methods retain
 `Native.*Into`, `Native.*WindowInto` and the dedicated plane calls.
 No managed rename is required. Preserve scheduling, pooling, memory
@@ -117,5 +129,6 @@ budgeting, halo lifetime and existing numerical choices.
    disabled, separate warm-up and compare the same worker count.
 
 Identify useful adoption opportunities separately from required fixes.
+Make only fixes justified by a reproducible integration failure.
 Keep changes confined to StackProcessing, preserve unrelated work and
 leave neighboring repositories read-only. Do not commit, push or publish.
