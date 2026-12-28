@@ -13,6 +13,7 @@ name = "chunkprocessing"
 version = "0.2.0-dev.1"
 dependencies = [
  "chunkprocessing-cpu",
+ "chunkprocessing-fft",
  "realfft",
  "rustfft",
  "serde_json",
@@ -27,6 +28,13 @@ name = "chunkprocessing-ffi"
 version = "0.2.0-dev.1"
 dependencies = [
  "chunkprocessing",
+]
+
+[[package]]
+name = "chunkprocessing-fft"
+version = "0.2.0-dev.1"
+dependencies = [
+ "rustfft",
 ]
 
 [[package]]

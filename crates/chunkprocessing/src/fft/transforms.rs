@@ -20,13 +20,14 @@
 use crate::types::Complex32;
 use crate::ImageError::{self, Buffer, Extent, Kernel, Layout, Overflow, Workspace};
 use crate::{Shape, View, ViewMut};
+use chunkprocessing_fft::Axis;
 use realfft::{ComplexToReal, RealFftPlanner, RealToComplex};
 use rustfft::{Fft, FftPlanner};
 use std::sync::Arc;
 
 type Result<T> = std::result::Result<T, ImageError>;
 type C = Complex32;
-type Axis = [Arc<dyn Fft<f32>>; 2];
+type Contiguous = [Arc<dyn Fft<f32>>; 2];
 
 fn dense<T>(src: View<'_, T, 3>) -> Result<&[T]> {
     src.packed(src.region()).ok_or(Layout)
@@ -68,13 +69,15 @@ pub fn inverse_real_consume(
     plan.inverse_real_consume(src, &mut plan.scratch(true)?, dst)
 }
 
-/// Invert a packed spectrum, preserving it with one full packed copy.
+/// Invert a packed spectrum, preserving it with one writable packed spectrum.
 /// Use [inverse_real_consume] to avoid that allocation.
 pub fn inverse_real_into(src: View<Complex32, 3>, mut dst: ViewMut<f32, 3>) -> Result<()> {
     let shape = dst.region().shape();
     let spectrum = src.region().shape();
     let (src, dst) = (dense(src)?, dense_mut(&mut dst)?);
     let plan = real_plan(shape, spectrum)?;
+    // Initialize the temporary directly from the input. The reusable plan
+    // can instead fuse preservation into an already allocated destination.
     let mut copy = Vec::new();
     copy.try_reserve_exact(src.len()).map_err(|_| Workspace)?;
     copy.extend_from_slice(src);
@@ -116,7 +119,7 @@ enum Transform {
         Arc<dyn RealToComplex<f32>>,
         Arc<dyn ComplexToReal<f32>>,
     ),
-    Complex(Volume, Axis),
+    Complex(Volume, Contiguous),
     Complex1d(Axis),
 }
 
@@ -124,49 +127,6 @@ struct Volume {
     shape: [usize; 3],
     y: Axis,
     z: Axis,
-}
-
-// CPU tuning: gather adjacent signals to amortize strided loads. The
-// transformed axis stays complete even when the last group is short.
-const GROUP: usize = 8;
-
-fn gather<T: AsMut<[C]>>(
-    blocks: &mut [T],
-    batch_size: usize,
-    fft: &dyn Fft<f32>,
-    inverse: bool,
-    work: &mut [C],
-) {
-    let len = fft.len();
-    if len == 1 {
-        return;
-    }
-    // CPU numerics: normalize each inverse axis once during scatter.
-    let scale = 1. / len as f32;
-    for start in (0..batch_size).step_by(GROUP) {
-        let n = GROUP.min(batch_size - start);
-        let (lines, scratch) = work.split_at_mut(len * n);
-        let mut i = 0;
-        for block in &mut *blocks {
-            for row in block.as_mut().chunks_exact(batch_size) {
-                for j in 0..n {
-                    lines[j * len + i] = row[start + j];
-                }
-                i += 1;
-            }
-        }
-        fft.process_with_scratch(lines, scratch);
-        i = 0;
-        for block in &mut *blocks {
-            for row in block.as_mut().chunks_exact_mut(batch_size) {
-                for j in 0..n {
-                    let v = lines[j * len + i];
-                    row[start + j] = if inverse { v * scale } else { v };
-                }
-                i += 1;
-            }
-        }
-    }
 }
 
 fn validate(shape: &[usize]) -> Result<()> {
@@ -183,49 +143,44 @@ fn validate(shape: &[usize]) -> Result<()> {
     Ok(())
 }
 
-fn axis(planner: &mut FftPlanner<f32>, n: usize) -> Axis {
-    [planner.plan_fft_forward(n), planner.plan_fft_inverse(n)]
-}
-
 impl Volume {
     fn new(shape: [usize; 3], planner: &mut FftPlanner<f32>) -> Self {
-        Self {
-            shape,
-            y: axis(planner, shape[1]),
-            z: axis(planner, shape[0]),
-        }
+        let y = Axis::new(planner, shape[1]);
+        let z = if shape[0] == shape[1] {
+            y.clone()
+        } else {
+            Axis::new(planner, shape[0])
+        };
+        Self { shape, y, z }
     }
 
-    fn yz(&self, mut data: &mut [C], k: usize, inverse: bool, work: &mut [C]) {
-        let cols = self.shape[1] * k;
-        if inverse {
-            gather(
-                std::slice::from_mut(&mut data),
-                cols,
-                &*self.z[1],
-                true,
-                work,
-            );
-        }
-        if self.shape[1] > 1 {
-            for mut plane in data.chunks_exact_mut(cols) {
-                gather(
-                    std::slice::from_mut(&mut plane),
-                    k,
-                    &*self.y[inverse as usize],
-                    inverse,
-                    work,
-                );
+    fn yz(&self, mut src: Option<&[C]>, data: &mut [C], k: usize, inverse: bool, work: &mut [C]) {
+        let [depth, height, _] = self.shape;
+        let cols = height * k;
+        // CPU tuning: separate, widely strided reads and writes lost to a
+        // linear copy plus in-place traversal on the M1. Fuse only when
+        // the first pass has 512–1024 rows and at most an 8 KiB stride.
+        let (rows, stride) = if depth > 1 {
+            (depth, cols)
+        } else {
+            (height, k)
+        };
+        if !(512..=1024).contains(&rows) || stride > 1024 {
+            if let Some(input) = src.take() {
+                data.copy_from_slice(input);
             }
         }
-        if !inverse {
-            gather(
-                std::slice::from_mut(&mut data),
-                cols,
-                &*self.z[0],
-                false,
-                work,
-            );
+        if inverse && depth > 1 {
+            self.z.dense(src.take(), data, cols, true, work);
+        }
+        if height > 1 {
+            for plane in data.chunks_exact_mut(cols) {
+                // A remaining source implies depth one, hence just this plane.
+                self.y.dense(src, plane, k, inverse, work);
+            }
+        }
+        if !inverse && depth > 1 {
+            self.z.dense(None, data, cols, false, work);
         }
     }
 }
@@ -246,7 +201,10 @@ impl Plan {
     pub fn complex(shape: [usize; 3]) -> Result<Self> {
         validate(&shape)?;
         let mut planner = FftPlanner::new();
-        let x = axis(&mut planner, shape[2]);
+        let x = [
+            planner.plan_fft_forward(shape[2]),
+            planner.plan_fft_inverse(shape[2]),
+        ];
         Ok(Self(Transform::Complex(
             Volume::new(shape, &mut planner),
             x,
@@ -257,7 +215,7 @@ impl Plan {
     /// between calls to [Self::complex_1d_in_place].
     pub fn complex_1d(length: usize) -> Result<Self> {
         validate(&[length])?;
-        Ok(Self(Transform::Complex1d(axis(
+        Ok(Self(Transform::Complex1d(Axis::new(
             &mut FftPlanner::new(),
             length,
         ))))
@@ -270,13 +228,6 @@ impl Plan {
     /// Complex scratch count, excluding the additional real forward row.
     pub fn work_len(&self, inverse: bool) -> usize {
         let i = inverse as usize;
-        let line = |a: &Axis, batch_size: usize| {
-            if a[i].len() == 1 {
-                0
-            } else {
-                GROUP.min(batch_size) * a[i].len() + a[i].get_inplace_scratch_len()
-            }
-        };
         let (volume, x, k) = match &self.0 {
             Transform::Real(v, f, b) => {
                 let x = if inverse {
@@ -293,11 +244,11 @@ impl Plan {
                 }
                 (v, x, v.shape[2])
             }
-            Transform::Complex1d(a) => return line(a, GROUP).max(1),
+            Transform::Complex1d(a) => return a.work_len(usize::MAX, inverse).max(1),
         };
         x.max(1)
-            .max(line(&volume.y, k))
-            .max(line(&volume.z, volume.shape[1] * k))
+            .max(volume.y.work_len(k, inverse))
+            .max(volume.z.work_len(volume.shape[1] * k, inverse))
     }
 
     fn check_real(
@@ -337,8 +288,20 @@ impl Plan {
             row.copy_from_slice(s);
             f.process_with_scratch(row, d, work).map_err(|_| Kernel)?;
         }
-        volume.yz(dst, k, false, work);
+        volume.yz(None, dst, k, false, work);
         Ok(())
+    }
+
+    /// Preserve the input using a separate writable packed spectrum.
+    /// Supply at least src.len() complex values in spectrum in addition to work_len(true).
+    pub fn inverse_real_into(
+        &self,
+        src: &[C],
+        spectrum: &mut [C],
+        work: &mut [C],
+        dst: &mut [f32],
+    ) -> Result<()> {
+        self.inverse_real(Some(src), spectrum, work, dst)
     }
 
     /// Consume the packed Hermitian spectrum, writing normalized real output.
@@ -348,13 +311,25 @@ impl Plan {
         work: &mut [C],
         dst: &mut [f32],
     ) -> Result<()> {
+        self.inverse_real(None, src, work, dst)
+    }
+
+    fn inverse_real(
+        &self,
+        input: Option<&[C]>,
+        src: &mut [C],
+        work: &mut [C],
+        dst: &mut [f32],
+    ) -> Result<()> {
         let Transform::Real(volume, _, b) = &self.0 else {
             return Err(Kernel);
         };
-        self.check_real(volume, dst.len(), src.len(), work.len(), true)?;
+        let packed = input.map_or(src.len(), |v| v.len());
+        self.check_real(volume, dst.len(), packed, work.len(), true)?;
+        let src = src.get_mut(..packed).ok_or(Workspace)?;
         let w = volume.shape[2];
         let k = w / 2 + 1;
-        volume.yz(src, k, true, work);
+        volume.yz(input, src, k, true, work);
         let scale = 1. / w as f32;
         for (s, d) in src.chunks_exact_mut(k).zip(dst.chunks_exact_mut(w)) {
             // Self-conjugate bins are real only after undoing Z and Y.
@@ -396,11 +371,12 @@ impl Plan {
             return Err(Buffer);
         }
         if inverse {
-            dst.copy_from_slice(src);
-            return self.complex_in_place(dst, true, work);
+            volume.yz(Some(src), dst, volume.shape[2], true, work);
+            inverse_x(dst, &*a[1], work);
+            return Ok(());
         }
         a[0].process_immutable_with_scratch(src, dst, work);
-        volume.yz(dst, volume.shape[2], false, work);
+        volume.yz(None, dst, volume.shape[2], false, work);
         Ok(())
     }
 
@@ -412,7 +388,7 @@ impl Plan {
         work: &mut [C],
     ) -> Result<()> {
         if let Transform::Complex1d(axis) = &self.0 {
-            let length = axis[0].len();
+            let length = axis.length();
             if !data.len().is_multiple_of(length) {
                 return Err(Buffer);
             }
@@ -430,16 +406,11 @@ impl Plan {
         let w = volume.shape[2];
         self.check_complex(volume, data.len(), work.len(), inverse)?;
         if inverse {
-            volume.yz(data, w, true, work);
-        }
-        a[inverse as usize].process_with_scratch(data, work);
-        if inverse {
-            let scale = 1. / w as f32;
-            for v in data {
-                *v *= scale;
-            }
+            volume.yz(None, data, w, true, work);
+            inverse_x(data, &*a[1], work);
         } else {
-            volume.yz(data, w, false, work);
+            a[0].process_with_scratch(data, work);
+            volume.yz(None, data, w, false, work);
         }
         Ok(())
     }
@@ -466,8 +437,7 @@ impl Plan {
         if batch_size == 0 {
             return Err(Buffer);
         }
-        let fft = &*axis[inverse as usize];
-        let mut remaining = fft.len();
+        let mut remaining = axis.length();
         for block in &mut *blocks {
             let len = block.as_mut().len();
             if len == 0 || !len.is_multiple_of(batch_size) {
@@ -478,7 +448,15 @@ impl Plan {
         if remaining != 0 {
             return Err(Buffer);
         }
-        gather(blocks, batch_size, fft, inverse, work);
+        axis.in_place(blocks, batch_size, inverse, work);
         Ok(())
+    }
+}
+
+fn inverse_x(data: &mut [C], fft: &dyn Fft<f32>, work: &mut [C]) {
+    fft.process_with_scratch(data, work);
+    let scale = 1. / fft.len() as f32;
+    for v in data {
+        *v *= scale;
     }
 }

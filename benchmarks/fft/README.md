@@ -1,5 +1,11 @@
 # FFT throughput and live memory
 
+See the [internal FFT implementation on M1](m1/integrated.md) for the
+current development build and the [traversal and SIMD experiments](m1/phases.md)
+for the earlier prototype.
+See also the [M1 dense FFT and SciPy controls](m1/README.md) for a separate
+comparison of axis costs and fixed-width transfers.
+
 Apple M1, macOS arm64, one worker, release builds, 21 December 2026.
 Rust 1.100.1, RustFFT 6.4.1, RealFFT 3.5.1, .NET 10, Python 3.12,
 NumPy 2.5.5 and local single-precision FFTW 3.3.11. Dimensions below

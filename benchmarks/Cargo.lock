@@ -13,6 +13,7 @@ name = "chunkprocessing"
 version = "0.2.0-dev.1"
 dependencies = [
  "chunkprocessing-cpu",
+ "chunkprocessing-fft",
  "realfft",
  "rustfft",
 ]
@@ -20,6 +21,13 @@ dependencies = [
 [[package]]
 name = "chunkprocessing-cpu"
 version = "0.2.0-dev.1"
+
+[[package]]
+name = "chunkprocessing-fft"
+version = "0.2.0-dev.1"
+dependencies = [
+ "rustfft",
+]
 
 [[package]]
 name = "cp-bench"

@@ -164,7 +164,7 @@ def environment(args, out, tools):
     if "dotnet" in tools:
         needed += ["dotnet"]
     if "itk" in tools:
-        needed += ["cmake"]
+        needed += ["cmake", "otool"]
     if "matlab" in tools:
         needed += [os.environ["MATLAB"]]
     missing = [k for k in needed if not shutil.which(k)]
@@ -177,6 +177,7 @@ def environment(args, out, tools):
                 pkg == "numpy"
                 or pkg == "scipy"
                 and "python" in paired(tools)
+                and "fft" not in tools
                 or pkg == "tifffile"
                 and "rust" in tools
             ):
@@ -246,7 +247,11 @@ def environment(args, out, tools):
             + [
                 "-c",
                 "import numpy"
-                + (", scipy.ndimage, scipy.fft" if "python" in paired(tools) else "")
+                + (
+                    ", scipy.ndimage, scipy.fft"
+                    if "python" in paired(tools) and "fft" not in tools
+                    else ""
+                )
                 + (", tifffile" if "rust" in tools else ""),
             ],
             check=True,
@@ -304,7 +309,7 @@ def collect(args, out, tools, work, meta):
             raise ValueError(f"Failed primary launch, see {raw}/failures.csv")
 
     flags = ["rustc", "--edition=2021", "-C", "opt-level=3"]
-    matrix = tools & {"rust", "scipy", "itk", "matlab"}
+    matrix = not args.fft_only and tools & {"rust", "scipy", "itk", "matlab"}
     if matrix:
         run("sh", rel / "compile.sh")
         (lib,) = (release / "rust/release").rglob("libchunkprocessing-*.rlib")
@@ -358,6 +363,11 @@ def collect(args, out, tools, work, meta):
         driver(rel / "controls.py", "build")
     if "itk" in tools:
         itk = "-DITK_DIR=" + os.environ["ITK_DIR"]
+        fft_dir = release / "itk-fft"
+        run("cmake", "-S", b / "study", "-B", fft_dir, "-DCMAKE_BUILD_TYPE=Release", itk)
+        run("cmake", "--build", fft_dir)
+        run("otool", "-L", fft_dir / "resident-itk")
+    if "itk" in tools and matrix:
         run("sh", rel / "itk.sh", itk)
         for directory, target in [(rel, release / "extra-itk"), (b, repeatdir / "itk")]:
             run(
@@ -387,7 +397,7 @@ def collect(args, out, tools, work, meta):
 
     before = binaries()
     (out / "binaries.json").write_text(json.dumps(before, indent=2))
-    if tools & {"matlab", "scipy"}:
+    if tools & {"matlab", "scipy", "itk", "fft"}:
         driver(b / "study/external_fft.py")
     if "rust" in tools:
         driver(
@@ -411,7 +421,7 @@ def collect(args, out, tools, work, meta):
         driver(rel / "acquired.py")
         driver(rep / "run.py", "layout")
         driver(rep / "plane.py", "run")
-    if paired(tools) - {"rust"}:
+    if not args.fft_only and paired(tools) - {"rust"}:
         driver(rep / "binding_trials.py", "all")
         if "matlab" in tools:
             driver(rep / "binding_trials.py", "matlab")
@@ -492,6 +502,11 @@ def main():
         action="append",
         help="rust (includes Python and .NET), python, dotnet, scipy/numpy, itk, matlab, all. Repeat or comma-separate.",
     )
+    parser.add_argument(
+        "--fft-only",
+        action="store_true",
+        help="refresh Python and .NET FFT measurements, optionally adding --tool itk",
+    )
     parser.add_argument("--emd", type=Path, default=L / "build/release/emd_5880.map.gz")
     parser.add_argument(
         "--reuse-rust",
@@ -520,6 +535,10 @@ def main():
     mode.add_argument("--preflight", action="store_true")
     args = parser.parse_args()
     tools = set() if args.replay else select(args.tool)
+    if args.fft_only:
+        if (args.tool and tools != {"itk"}) or args.replay or args.reuse_rust:
+            parser.error("--fft-only supports Python and .NET plus optional --tool itk")
+        tools = {"fft", "python", "dotnet"} | (tools & {"itk"})
     if args.reuse_rust and (
         not tools or tools - {"scipy", "matlab", "itk"} or args.packages
     ):
@@ -586,7 +605,7 @@ def main():
 
     print(
         out,
-        required(tools),
+        (6, 0) if args.fft_only else required(tools),
         "additional resident FFT launches:",
         len(list(schedule(tools, args.smoke))),
         flush=True,
@@ -615,7 +634,11 @@ def main():
         if kind in ("measurement", "smoke"):
             with tempfile.TemporaryDirectory(dir=out.parent) as tmp:
                 collect(args, out, tools, Path(tmp) / "work", meta)
-        if kind in ("measurement", "replay"):
+        if args.fft_only and kind in ("measurement", "smoke"):
+            subprocess.run(
+                [*PY, out / "source/benchmarks/layout/study/fft_update.py"], check=True
+            )
+        elif kind in ("measurement", "replay"):
             script = out / "source/benchmarks/layout/study/evidence.py"
             subprocess.run([*PY, script, "--assemble"], check=True)
         meta["status"] = "complete" if kind == "measurement" else kind + " passed"

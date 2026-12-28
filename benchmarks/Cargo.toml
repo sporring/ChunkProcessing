@@ -69,3 +69,4 @@ path = "matching.rs"
 [[bin]]
 name = "cp-cpu"
 path = "cpu/main.rs"
+required-features = ["fft"]

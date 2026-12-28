@@ -118,6 +118,8 @@ def index_claims(tex, out):
         "tab:cuts": "traversal",
         "tab:large-storage": "storage",
         "tab:paired-costs": "external",
+        "tab:external-memory": "external",
+        "tab:fft-resident": "resident-fft",
         "tab:additional": "additional",
         "tab:public": "public",
         "tab:scratch": "algorithm",
@@ -139,28 +141,30 @@ def index_claims(tex, out):
         (603, "storage"),
         (615, "external"),
         (618, "additional"),
-        (623, "public"),
-        (634, "checks"),
-        (704, "sweeps"),
-        (727, "resident"),
-        (749, "selection"),
-        (753, "emd"),
-        (777, "traversal"),
-        (788, "sweeps"),
-        (790, "depth"),
-        (809, "storage"),
-        (831, "external"),
-        (846, "additional"),
-        (868, "public external"),
-        (876, "checks"),
-        (884, "traversal sweeps selection"),
-        (894, "sweeps"),
-        (896, "storage"),
-        (902, "external storage additional"),
-        (906, "platform"),
-        (912, "checks resident selection"),
-        (914, "sweeps storage"),
-        (918, "external public"),
+        (621, "resident-fft"),
+        (626, "public"),
+        (637, "checks"),
+        (707, "sweeps"),
+        (730, "resident"),
+        (752, "selection"),
+        (756, "emd"),
+        (780, "traversal"),
+        (791, "sweeps"),
+        (793, "depth"),
+        (812, "storage"),
+        (849, "external"),
+        (864, "additional"),
+        (868, "resident-fft"),
+        (903, "public external"),
+        (911, "checks"),
+        (919, "traversal sweeps selection"),
+        (929, "sweeps"),
+        (931, "storage"),
+        (937, "external storage additional"),
+        (943, "platform"),
+        (947, "checks resident selection"),
+        (949, "sweeps storage"),
+        (953, "external public"),
     ]
     lines = tex.read_text().splitlines()
     rows = []
@@ -170,14 +174,14 @@ def index_claims(tex, out):
             label = m[1]
             rows.append({"line": i, "claim": label, "evidence": tables.pop(label)})
         if (
-            (i == 51 or 520 <= i <= 918)
+            (i == 51 or 520 <= i <= 953)
             and line[:1].isalpha()
             and "&" not in line
             and not line.startswith(("packed mark", "volume mark", "list mark"))
         ):
             group = next(v for end, v in ranges if i <= end)
             rows.append({"line": i, "claim": line[:60], "evidence": group})
-    if tables or "methods" not in lines[518] or "sec:public" not in lines[848]:
+    if tables or "methods" not in lines[519] or "sec:public" not in lines[883]:
         raise ValueError(f"Report structure changed. Review the claim index {tables}")
     write(out / "index.csv", rows)
 
@@ -474,7 +478,8 @@ def assemble(out, tools, root=None):
     render(out / "paper", dest)
     actual = {p.name for p in (root / "results").glob("*.tex")}
     expected = {p.name for p in (out / "paper/results").glob("*.tex")}
-    if actual != expected or len(actual) != 10:
+    # The report adds two external tables through its own postprocessor.
+    if actual != expected - {"external-memory.tex", "fft-resident.tex"} or len(actual) != 10:
         raise ValueError("Missing or unexpected tables")
     if not tools:
         # The report now shows development measurements. The original AC
@@ -486,7 +491,7 @@ def assemble(out, tools, root=None):
     from claims import summarize
 
     summarize(dest, tools)
-    if tools & {"matlab", "scipy"}:
+    if tools & {"matlab", "scipy", "itk"}:
         from external_summary import summarize_external
 
         summarize_external(out, tools, dest)

@@ -7,17 +7,37 @@ import hashlib
 import io
 import json
 import os
-from pathlib import Path
 import platform
 import re
 import shutil
-from statistics import median
 import subprocess
 import sys
+from pathlib import Path
+from statistics import median
 
 ROOT = Path(__file__).resolve().parents[2]
 TARGET = ROOT / "target" / "cpu-probe"
-KEY = ("case", "depth", "height", "width", "scratch_bytes")
+KEY = ("case", "depth", "height", "width")
+
+
+def fft_cases(quick, sweep):
+    """Require the full FFT matrix even if all binaries omit the same case."""
+    cases = []
+    z = []
+    for n in [256] if quick else [256, 512]:
+        cases.extend([("x", 1, 64, n), ("y", 1, n, n // 2 + 1), ("xyz", n, n, 16)])
+        z.append((n, 4099))
+    if sweep:
+        z.append((65, 257))
+        if not quick:
+            z.extend((n, 4099) for n in (64, 128, 1024))
+            z.extend((512, w) for w in (1023, 1024, 1025, 2047, 2048, 2049))
+    cases.extend((mode, n, 1, w) for n, w in z for mode in ("z_dense", "z_planes"))
+    return {
+        (f"fft_{case}_{direction}", d, h, w)
+        for case, d, h, w in cases
+        for direction in ("forward", "inverse")
+    }
 
 
 def summarize(rows, launches, samples, profiles):
@@ -37,12 +57,42 @@ def summarize(rows, launches, samples, profiles):
     for key, groups in cases.items():
         if set(groups) != expected:
             raise ValueError(f"Missing or extra process for {key}")
-        fingerprints = {r["fingerprint"] for group in groups.values() for r in group}
-        if len(fingerprints) != 1:
-            raise ValueError(f"Result mismatch for {key}")
-        summary = dict(zip(KEY, key), fingerprint=fingerprints.pop())
+        fft = key[0].startswith("fft_")
+        summary = dict(zip(KEY, key))
+        for field in ("scratch_bytes", "fingerprint"):
+            values = {r[field] for group in groups.values() for r in group}
+            if len(values) != 1 and not fft:
+                raise ValueError(f"{field} mismatch for {key}")
+            summary[field] = next(iter(values)) if len(values) == 1 else ""
+        if fft:
+            other = (
+                key[0].replace("_z_dense_", "_z_planes_")
+                if "_z_dense_" in key[0]
+                else key[0].replace("_z_planes_", "_z_dense_")
+            )
+            if other != key[0]:
+                paired = cases.get((other, *key[1:]), {})
+                for run, group in groups.items():
+                    if [r["fingerprint"] for r in group] != [
+                        r["fingerprint"] for r in paired.get(run, [])
+                    ]:
+                        raise ValueError(f"Z layout mismatch for {key} {run}")
         times = {}
         for profile in profiles:
+            visits = [
+                r for (p, _), group in groups.items() if p == profile for r in group
+            ]
+            for field in ("scratch_bytes", "fingerprint"):
+                unique = {r[field] for r in visits}
+                if len(unique) != 1:
+                    raise ValueError(f"Unstable {field} for {key} {profile}")
+                summary[profile + "_" + field] = unique.pop()
+            summary[profile + "_max_relative_l2"] = ""
+            if fft:
+                errors = [r.get("relative_l2") for r in visits]
+                if not all(e is not None and 0 <= e < 2e-5 for e in errors):
+                    raise ValueError(f"Unverified FFT data for {key} {profile}")
+                summary[profile + "_max_relative_l2"] = max(errors)
             values = []
             for i in range(1, launches + 1):
                 group = groups[profile, i]
@@ -64,7 +114,9 @@ def summarize(rows, launches, samples, profiles):
             ("fma_speedup", "avx2", "avx2_fma"),
         ):
             if left in times and right in times:
-                summary[label] = median(a / b for a, b in zip(times[left], times[right]))
+                summary[label] = median(
+                    a / b for a, b in zip(times[left], times[right])
+                )
         result.append(summary)
     return result
 
@@ -91,21 +143,28 @@ def facts(*args):
 
 def host():
     status = facts(
-        "git", "status", "--porcelain", "--",
-        "crates", "Cargo.toml", "Cargo.lock", "benchmarks", ":(exclude)benchmarks/results",
+        "git",
+        "status",
+        "--porcelain",
+        "--",
+        "crates",
+        "Cargo.toml",
+        "Cargo.lock",
+        "benchmarks",
+        ":(exclude)benchmarks/results",
     )
-    info = dict(
-        os=platform.system(),
-        release=platform.release(),
-        arch=platform.machine(),
-        logical_cpus=os.cpu_count(),
-        rustc=command("rustc", "-vV"),
-        cargo=command("cargo", "--version"),
-        python=platform.python_version(),
-        revision=facts("git", "rev-parse", "HEAD"),
-        branch=facts("git", "symbolic-ref", "--short", "-q", "HEAD"),
-        dirty=bool(status) if status is not None else None,
-    )
+    info = {
+        "os": platform.system(),
+        "release": platform.release(),
+        "arch": platform.machine(),
+        "logical_cpus": os.cpu_count(),
+        "rustc": command("rustc", "-vV"),
+        "cargo": command("cargo", "--version"),
+        "python": platform.python_version(),
+        "revision": facts("git", "rev-parse", "HEAD"),
+        "branch": facts("git", "symbolic-ref", "--short", "-q", "HEAD"),
+        "dirty": bool(status) if status is not None else None,
+    }
     if sys.platform == "darwin":
         info.update(
             model=facts("sysctl", "-n", "machdep.cpu.brand_string"),
@@ -116,6 +175,12 @@ def host():
             translated=facts("sysctl", "-n", "sysctl.proc_translated"),
             power=(facts("pmset", "-g", "batt") or "").partition("\n")[0] or None,
         )
+        if not info["model"]:
+            details = facts("system_profiler", "SPHardwareDataType") or ""
+            for field, key in [("Chip", "model"), ("Model Identifier", "hardware")]:
+                match = re.search(rf"(?m)^\s*{field}:[ \t]*(.+)$", details)
+                if match:
+                    info[key] = match[1].strip()
     elif sys.platform == "win32":
         info.update(
             model=facts(
@@ -159,6 +224,7 @@ def build(name, triple):
         "avx2_fma": ["-Ctarget-feature=+avx2,+fma"],
     }[name]
     cargo_flags = [] if name == "shipping" else ["--no-default-features"]
+    cargo_flags.extend(["--features", "fft"])
     env = dict(
         os.environ,
         CARGO_PROFILE_RELEASE_STRIP="none",
@@ -189,16 +255,16 @@ def build(name, triple):
     features = {}
     for line in command(exe, "--features").splitlines():
         key, enabled, detected = line.split()
-        features[key] = dict(compiled=enabled == "true", detected=detected == "true")
-    return exe, dict(
-        flags=tuning,
-        cargo_flags=cargo_flags,
-        binary_sha256=hashlib.sha256(exe.read_bytes()).hexdigest(),
-        features=features,
-        cfg=command(
+        features[key] = {"compiled": enabled == "true", "detected": detected == "true"}
+    return exe, {
+        "flags": tuning,
+        "cargo_flags": cargo_flags,
+        "binary_sha256": hashlib.sha256(exe.read_bytes()).hexdigest(),
+        "features": features,
+        "cfg": command(
             "rustc", "--print", "cfg", "--target", triple, *tuning
         ).splitlines(),
-    )
+    }
 
 
 def write_rows(path, rows):
@@ -216,7 +282,9 @@ def stored_path(label, info, stamp):
     if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9-]*", label):
         raise ValueError("Use a short CPU label with letters, digits and hyphens")
     if not info["revision"]:
-        raise ValueError("--store requires a Git checkout with a commit. Use --out elsewhere.")
+        raise ValueError(
+            "--store requires a Git checkout with a commit. Use --out elsewhere."
+        )
     system = "macos" if info["os"] == "Darwin" else info["os"].lower()
     name = f"{system}-{label.lower()}-{info['revision'][:7]}"
     return ROOT / "benchmarks/results/cpu" / name / stamp
@@ -228,21 +296,33 @@ def sharing_instructions(out, info):
     if not info["branch"] or not info["revision"]:
         print("No checked-out branch. Saved results locally.")
     elif info["dirty"] is not False:
-        print("Source changes or unknown Git status. Repeat on a clean checkout before sharing.")
+        print(
+            "Source changes or unknown Git status. Repeat on a clean checkout before sharing."
+        )
     else:
         print("Optional commands from the repository root after reviewing host.json:")
         print("git status --short --branch")
         if out.parent == TARGET / "results":
-            model = re.search(r"\b(i[3579]-\d+[a-z]*|M\d+)\b", info.get("model") or "", re.I)
-            label = model.group() if model else ("arm64" if info["arch"] == "arm64" else "intel")
+            model = re.search(
+                r"\b(i[3579]-\d+[a-z]*|M\d+)\b", info.get("model") or "", re.I
+            )
+            label = (
+                model.group()
+                if model
+                else ("arm64" if info["arch"] == "arm64" else "intel")
+            )
             out = stored_path(label, info, out.name)
-            files = " ".join(f"{path}/{name}" for name in ("host.json", "raw.csv", "summary.csv"))
+            files = " ".join(
+                f"{path}/{name}" for name in ("host.json", "raw.csv", "summary.csv")
+            )
             path = out.relative_to(ROOT).as_posix()
             print(f"mkdir -p {path}")
             print(f"cp -n {files} {path}/")
         print(f"git add -- {path}")
         print(f"git diff --cached --stat -- {path}")
-        print(f'git commit --only -m "Record CPU probe for {out.parent.name}" -- {path}')
+        print(
+            f'git commit --only -m "Record CPU probe for {out.parent.name}" -- {path}'
+        )
         print("git push origin HEAD")
 
 
@@ -251,19 +331,24 @@ def main():
     destination = parser.add_mutually_exclusive_group()
     destination.add_argument("--out", type=Path, help="new results directory")
     destination.add_argument(
-        "--store", metavar="CPU", help="save a timestamped probe in benchmarks/results/cpu"
+        "--store",
+        metavar="CPU",
+        help="save a timestamped probe in benchmarks/results/cpu",
     )
+    parser.add_argument("--fft-only", action="store_true", help="run only FFT cases")
     parser.add_argument("--quick", action="store_true", help="smoke test only")
     parser.add_argument(
         "--portable-only", action="store_true", help="skip local CPU tuning"
     )
     parser.add_argument(
-        "--fma-control", action="store_true",
+        "--fma-control",
+        action="store_true",
         help="also hold AVX2 fixed and vary FMA on capable x86-64 hosts",
     )
     parser.add_argument(
-        "--sweep", action="store_true",
-        help="add X width and working set sweeps with bandwidth controls",
+        "--sweep",
+        action="store_true",
+        help="add FFT length and batch controls, plus image width and working set sweeps",
     )
     args = parser.parse_args()
     if args.portable_only and args.fma_control:
@@ -294,7 +379,9 @@ def main():
     triple = next(
         s.split()[1] for s in info["rustc"].splitlines() if s.startswith("host:")
     )
-    profiles = ["portable"] if args.portable_only else ["portable", "shipping", "native"]
+    profiles = (
+        ["portable"] if args.portable_only else ["portable", "shipping", "native"]
+    )
     if args.fma_control:
         profiles.extend(["avx2", "avx2_fma"])
     launches, samples = (1, 3) if args.quick else (4, 7)
@@ -304,6 +391,7 @@ def main():
         launches=launches,
         samples=samples,
         sweep=args.sweep,
+        fft_only=args.fft_only,
         profiles={},
         runs=[],
     )
@@ -311,9 +399,12 @@ def main():
     for name in profiles:
         executable, profile = build(name, triple)
         executables[name], info["profiles"][name] = executable, profile
-        if name == "portable" and args.fma_control:
-            if not supports_fma_control(profile["features"]):
-                parser.error("--fma-control requires detected AVX, AVX2 and FMA")
+        if (
+            name == "portable"
+            and args.fma_control
+            and not supports_fma_control(profile["features"])
+        ):
+            parser.error("--fma-control requires detected AVX, AVX2 and FMA")
         if name.startswith("avx2"):
             features = profile["features"]
             if not features["avx2"]["compiled"] or features["fma"]["compiled"] != (
@@ -327,8 +418,10 @@ def main():
         order = profiles[offset:] + profiles[:offset]
         for name in order if i % 2 else reversed(order):
             print(f"Running {name} {i}/{launches}", flush=True)
-            run = dict(profile=name, launch=i, start=now().isoformat())
+            run = {"profile": name, "launch": i, "start": now().isoformat()}
             cmd = [executables[name]]
+            if args.fft_only:
+                cmd.append("--fft-only")
             if args.quick:
                 cmd.append("--quick")
             if args.sweep:
@@ -337,8 +430,11 @@ def main():
             run["end"] = now().isoformat()
             info["runs"].append(run)
             for record in csv.DictReader(io.StringIO(data)):
-                row = dict(profile=name, launch=i)
+                row = {"profile": name, "launch": i}
                 for key, val in record.items():
+                    if key == "relative_l2":
+                        row[key] = float(val) if val else None
+                        continue
                     row[key] = (
                         val if key in ("case", "phase", "fingerprint") else int(val)
                     )
@@ -348,6 +444,12 @@ def main():
     if rows:
         write_rows(out / "raw.csv", rows)
     summary = summarize(rows, launches, samples, profiles)
+    actual = {
+        tuple(row[k] for k in KEY) for row in summary if row["case"].startswith("fft_")
+    }
+    expected = fft_cases(args.quick, args.sweep)
+    if actual != expected or (args.fft_only and len(summary) != len(expected)):
+        raise ValueError(f"Unexpected FFT coverage: {actual ^ expected}")
     write_rows(out / "summary.csv", summary)
     print(f"{len(summary)} cases verified. Portable throughput in Mpix/s.")
     for row in summary:

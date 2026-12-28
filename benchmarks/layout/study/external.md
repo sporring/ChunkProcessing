@@ -1,6 +1,6 @@
 # Optional manuscript comparisons
 
-Selecting SciPy or MATLAB adds resident-volume FFT trials to the existing
+Selecting ITK, SciPy or MATLAB adds resident-volume FFT trials to the existing
 external image and small binding trials. The default Rust campaign retains
 its original schedule. Do not mix the resident XYZ comparison with the
 streaming XY plus Z storage experiment.
@@ -41,7 +41,7 @@ ChunkProcessing uses its public Python real XYZ plan with caller-allocated
 destinations and scratch. It preserves the spectrum. SciPy uses rfftn and
 irfftn with workers=1. Both store n × n × (n/2+1) complex64 in ZYX order.
 MATLAB uses single input, fftn and ifftn with symmetric output, full
-n × n × n complex single storage in XYZ column-major order. All three
+n × n × n complex single storage in XYZ column-major order. All backends
 store X fastest. Charge the native MATLAB representation in full.
 Time only public transform calls, including any implicit planning, output
 allocation, internal copies and scratch inside those calls. Exclude explicit
@@ -50,6 +50,23 @@ Do not retain a previous allocating result while timing its replacement.
 Both directions share one peak. Compute reference data outside the measured
 process and never include it in that peak. Preserve raw measurements on
 failure and reject incomplete or incompatible comparisons.
+
+### Resident ITK FFT
+
+Use ITK's public Float32 FFTW real-to-half-Hermitian and inverse image
+filters, one global worker and one work unit. Store the same X-packed
+spectrum as Python. Preserve both inputs. Use FFTW_ESTIMATE with persistent
+wisdom disabled. Time each Update separately, including output allocation,
+FFTW plan construction and disposal, ITK preservation copies and inverse
+normalization. Exclude filter construction and fixture I/O. Use fresh filters
+for each pair to exclude pipeline cache hits. Require the exact requested
+grid, unchanged input, a distinct output and the same numerical checks as
+Python. Record ITK and FFTW versions and reject missing FFTW float support.
+
+    sh benchmarks/layout/study/m1.sh --fft-only --tool itk
+
+This focused supplement reruns Python and .NET alongside ITK and keeps
+earlier SciPy, MATLAB and morphology rows in its captured tables.
 
 ## Results and limitations
 

@@ -172,3 +172,253 @@ fn invalid_batches_fail_before_writing() {
     );
     assert_eq!(data, [[a; 6]]);
 }
+
+#[test]
+fn preserving_inverse_uses_only_the_supplied_prefix() {
+    for shape in [
+        [1, 1, 7],
+        [1, 64, 35],
+        [32, 1, 34],
+        [3, 7, 33],
+        [64, 32, 31],
+        [17, 33, 1],
+        [2, 513, 8],
+        [1, 512, 35],
+        [512, 2, 17],
+        [1024, 1, 5],
+    ] {
+        let [d, h, w] = shape;
+        let x: Vec<_> = (0..d * h * w)
+            .map(|i| ((i * 11 % 53) as f32 - 26.) / 31.)
+            .collect();
+        let p = Plan::real(shape).unwrap();
+        let mut f = vec![C::default(); d * h * (w / 2 + 1)];
+        p.forward_real_into(
+            &x,
+            &mut vec![0.; w],
+            &mut vec![C::default(); p.work_len(false)],
+            &mut f,
+        )
+        .unwrap();
+        let saved = f.clone();
+        let guard = C::new(-29., 11.);
+        let mut scratch = vec![guard; p.work_len(true) + 1];
+        let mut staging = vec![guard; f.len() + 1];
+        let mut dst = vec![99.; x.len()];
+        assert_eq!(
+            p.inverse_real_into(&f, &mut staging[..f.len() - 1], &mut scratch, &mut dst),
+            Err(Workspace)
+        );
+        assert_eq!(
+            p.inverse_real_into(
+                &f,
+                &mut staging,
+                &mut scratch[..p.work_len(true) - 1],
+                &mut dst
+            ),
+            Err(Workspace)
+        );
+        assert_eq!(
+            p.inverse_real_into(&f[1..], &mut staging, &mut scratch, &mut dst),
+            Err(Buffer)
+        );
+        assert!(staging.iter().chain(&scratch).all(|&v| v == guard));
+        assert!(dst.iter().all(|&v| v == 99.));
+        p.inverse_real_into(&f, &mut staging, &mut scratch, &mut dst)
+            .unwrap();
+        assert_eq!(f, saved);
+        assert_eq!(staging[f.len()], guard);
+        assert_eq!(scratch[p.work_len(true)], guard);
+        assert!(dst.iter().zip(&x).all(|(a, b)| (a - b).abs() < 1e-5));
+        let mut consumed = vec![0.; x.len()];
+        p.inverse_real_consume(&mut f, &mut scratch, &mut consumed)
+            .unwrap();
+        assert_eq!(dst, consumed);
+    }
+}
+
+#[test]
+fn batched_axes_match_direct_phase_and_uneven_planes() {
+    for n in [16usize, 32, 64, 128, 256, 512, 1024, 65, 521] {
+        let p = Plan::complex_1d(n).unwrap();
+        let mut work = vec![C::default(); p.work_len(false).max(p.work_len(true))];
+        for width in [1, 3, 4, 7, 8, 15, 16, 19, 32, 33] {
+            let mut x = vec![C::default(); n * width];
+            for j in 0..width {
+                x[((j * 17 + 3) % n) * width + j] = C::new(0.75, -0.5);
+            }
+            let mut a = x.clone();
+            let mut slabs: Vec<_> = x.chunks(width * 7).map(<[_]>::to_vec).collect();
+            p.complex_in_place(&mut a, false, &mut work).unwrap();
+            p.complex_1d_in_place(&mut slabs, width, false, &mut work)
+                .unwrap();
+            assert!(slabs.iter().flatten().eq(&a), "n={n} width={width}");
+            for (i, &v) in a.iter().enumerate() {
+                let phase = -std::f64::consts::TAU
+                    * ((i / width) * (((i % width) * 17 + 3) % n) % n) as f64
+                    / n as f64;
+                near(
+                    v,
+                    C::new(0.75, -0.5) * C::new(phase.cos() as f32, phase.sin() as f32),
+                );
+            }
+            p.complex_1d_in_place(&mut slabs, width, true, &mut work)
+                .unwrap();
+            for (&v, original) in slabs.iter().flatten().zip(x) {
+                near(v, original);
+            }
+        }
+    }
+}
+
+#[test]
+fn complex_preserving_and_in_place_inverse_agree() {
+    for shape in [
+        [1, 1, 7],
+        [1, 32, 17],
+        [64, 3, 19],
+        [32, 64, 16],
+        [5, 11, 33],
+        [512, 1, 19],
+        [1, 513, 31],
+    ] {
+        let p = Plan::complex(shape).unwrap();
+        let x: Vec<_> = (0..shape.iter().product())
+            .map(|i: usize| C::new((i % 13) as f32 * 0.2, (i % 31) as f32 * 0.05))
+            .collect();
+        let mut data = x.clone();
+        let mut work = vec![C::default(); p.work_len(false).max(p.work_len(true))];
+        p.complex_in_place(&mut data, false, &mut work).unwrap();
+        let mut out = vec![C::default(); x.len()];
+        p.complex_into(&data, true, &mut work, &mut out).unwrap();
+        p.complex_in_place(&mut data, true, &mut work).unwrap();
+        assert_eq!(out, data);
+        for (v, want) in out.into_iter().zip(x) {
+            near(v, want);
+        }
+    }
+}
+
+#[test]
+fn apple_axis_scratch_is_bounded_and_respects_the_active_prefix() {
+    for n in [64, 128, 256, 512] {
+        let p = Plan::complex_1d(n).unwrap();
+        let size = p.work_len(false);
+        #[cfg(all(
+            feature = "cpu-dispatch",
+            target_os = "macos",
+            target_arch = "aarch64",
+            target_feature = "neon"
+        ))]
+        if matches!(n, 256 | 512) {
+            assert_eq!(size, 16 * n);
+        } else {
+            let fft = rustfft::FftPlanner::<f32>::new().plan_fft_forward(n);
+            assert_eq!(size, 16 * n + fft.get_inplace_scratch_len());
+        }
+        let guard = C::new(-59., 17.);
+        let mut work = vec![guard; size + 2];
+        let width = 2049;
+        let mut x = vec![C::default(); width * n + 2];
+        x[0] = guard;
+        x[width * n + 1] = guard;
+        let active = &mut x[1..=width * n];
+        for (i, r) in active.chunks_exact_mut(width).enumerate() {
+            let v = C::new((i % 31) as f32 / 31., (i % 19) as f32 / 19. - 0.5);
+            r.fill(v);
+        }
+        let first = active[0];
+        assert_eq!(
+            p.complex_in_place(active, false, &mut work[..size - 1]),
+            Err(Workspace)
+        );
+        assert_eq!(active[0], first);
+        let mut planes: Vec<_> = active.chunks_mut(width).collect();
+        p.complex_1d_in_place(&mut planes, width, false, &mut work[1..=size])
+            .unwrap();
+        for (k, row) in active.chunks_exact(width).enumerate() {
+            assert!(row.iter().all(|v| *v == row[0]));
+            let (mut re, mut im) = (0., 0.);
+            for t in 0..n {
+                let v = C::new((t % 31) as f32 / 31., (t % 19) as f32 / 19. - 0.5);
+                let (s, c) = (-std::f64::consts::TAU * (k * t) as f64 / n as f64).sin_cos();
+                re += v.re as f64 * c - v.im as f64 * s;
+                im += v.re as f64 * s + v.im as f64 * c;
+            }
+            near(row[0], C::new(re as f32, im as f32));
+        }
+        assert_eq!(
+            (x[0], x[n * width + 1], work[0], work[size + 1]),
+            (guard, guard, guard, guard)
+        );
+    }
+}
+
+#[cfg(all(
+    feature = "cpu-dispatch",
+    target_os = "macos",
+    target_arch = "aarch64",
+    target_feature = "neon"
+))]
+#[test]
+fn apple_batch_reuses_reserved_lines_without_growing_volume_scratch() {
+    for n in [256, 512] {
+        let plan = Plan::complex_1d(n).unwrap();
+        let guard = C::new(-59., 17.);
+        let mut work = vec![guard; 16 * n + 1];
+        for width in [1023, 1024, 1025, 2047, 2048, 2049] {
+            let used = if width >= 1024 { 16 * n } else { 4 * n };
+            let mut input = vec![C::default(); width * n];
+            input[..width].fill(C::new(1., -2.));
+            work.fill(guard);
+            plan.complex_in_place(&mut input, false, &mut work).unwrap();
+            assert!(input.iter().all(|&x| x == C::new(1., -2.)));
+            assert_ne!(work[used - 1], guard, "{n} × {width}");
+            assert!(work[used..].iter().all(|&x| x == guard));
+            let volume = Plan::complex([1, n, width]).unwrap();
+            let x = rustfft::FftPlanner::<f32>::new().plan_fft_forward(width);
+            let xy = if width >= 2048 { 16 * n } else { 4 * n };
+            assert_eq!(
+                volume.work_len(false),
+                xy.max(x.get_inplace_scratch_len())
+                    .max(x.get_immutable_scratch_len())
+            );
+        }
+    }
+}
+
+#[cfg(all(
+    feature = "cpu-dispatch",
+    target_os = "macos",
+    target_arch = "aarch64",
+    target_feature = "neon"
+))]
+#[test]
+fn apple_independent_planes_and_dense_batches_match_across_staging_sizes() {
+    for n in [256, 512] {
+        let plan = Plan::complex_1d(n).unwrap();
+        let guard = C::new(-59., 17.);
+        let mut work = vec![guard; 16 * n + 1];
+        for width in [255, 256, 257, 511, 1023] {
+            let mut dense: Vec<_> = (0..width * n)
+                .map(|i| C::new((i % 13) as f32, (i % 37) as f32 - 19.))
+                .collect();
+            let mut rows: Vec<_> = dense.chunks_exact(width).map(<[_]>::to_vec).collect();
+            for inv in [false, true] {
+                work.fill(guard);
+                plan.complex_in_place(&mut dense, inv, &mut work).unwrap();
+                assert!(work[4 * n..].iter().all(|&x| x == guard));
+                plan.complex_1d_in_place(&mut rows, width, inv, &mut work)
+                    .unwrap();
+                assert_eq!(work[16 * n], guard);
+                assert_eq!(work[16 * n - 1] != guard, width >= 256);
+                assert!(rows
+                    .iter()
+                    .flatten()
+                    .zip(&dense)
+                    .all(|(a, b)| a.re.to_bits() == b.re.to_bits()
+                        && a.im.to_bits() == b.im.to_bits()));
+            }
+        }
+    }
+}

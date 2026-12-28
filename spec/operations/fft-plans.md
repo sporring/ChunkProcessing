@@ -78,14 +78,18 @@ row and plane transitions. Verify caller addresses and guards.
   at the view's first sample regardless of global origin. Ignore unused
   capacity. Reject gaps and mismatched shapes with Layout before mutation.
   Each call builds a temporary plan and allocates its direction-specific
-  work plus one W-float row for real forward. Only
-  the preserving real inverse copies a complete packed spectrum. Prefer
+  work plus one W-float row for real forward. The preserving real inverse
+  reserves a complete writable packed spectrum. Prefer
   `inverse_real_consume` after the last use of the spectrum.
 - For repeated transforms or caller-controlled workspace, use
   `fft::Plan::real([d,h,w])`, `complex([d,h,w])` or
   `complex_1d(length)`. XY uses d=1. `forward_real_into(src,row,work,dst)`
   preserves the input, using a row of W floats. `inverse_real_consume(src,work,dst)`
-  consumes exclusive packed input. `complex_into(src,inverse,work,dst)`
+  consumes exclusive packed input. `inverse_real_into(src,spectrum,work,dst)`
+  borrows a read-only packed input and a caller-owned writable spectrum
+  of at least DHK complex values. Check the same lengths as the consuming
+  path and reject short writable storage with Workspace before mutation.
+  Use only the requested prefix. `complex_into(src,inverse,work,dst)`
   preserves input. `complex_in_place(data,inverse,work)` transforms a full
   complex volume or a dense batch on a one-dimensional plan.
   `complex_1d_in_place(blocks,batch_size,inverse,work)` transforms
@@ -174,7 +178,7 @@ with cp.fft_plan(x.shape) as plan:
 
 ## Rust source organization
 
-Keep the two Fourier implementations together under `src/fft/`.
+Keep the public Fourier entry points together under `src/fft/`.
 Export `FftPlan`, `Complex`, `Component`, `compose_into`, `component_into`,
 `conjugate_into` and `shift_into` directly from `fft` in every build.
 Use `fft::compose_into(a, b, polar, dst)` to form complex samples from
@@ -185,3 +189,70 @@ adds `fft::Plan`, `fft::Complex32` and the real and complex transform
 functions from [transforms.rs](../../crates/chunkprocessing/src/fft/transforms.rs).
 The feature leaves the spectral pair operations available. Keep each
 implementation's normalization, complex layout and workspace contract.
+
+## Batched execution
+
+Keep the existing layout, signs, normalization per axis, single-worker
+execution and binding contracts. A dense transform can gather complete
+signals in fixed-width groups, selecting a width from axis length and
+available columns. Bound the group at 16, reduce it for long transforms,
+and handle partial groups without padding the physical image. Include the
+entire group and backend scratch in the plan query. Re-query after a
+build change. Independent allocations retain their logical row order.
+
+For a planned preserving inverse, gather the first active strided axis
+(Z or Y) from the input and scatter its normalized result to writable
+storage when length is 512–1024 and the complex row stride
+is at most 1024. For other passes copy first and work in place. The one-call Rust
+real inverse initializes its private spectrum directly from the input
+to avoid zero-filling it before writing.
+For X alone the real backend needs a mutable input. A preserving complex
+inverse can use the destination for intermediate work. Keep consuming and
+preserving results equal for a given arithmetic path.
+
+## Internal strided FFT engine
+
+The private `chunkprocessing-fft` crate owns the Y, Z and independent
+one-axis passes. The image crate owns view validation, spatial dimensions,
+packed layout, pass order and the contiguous X backend. Public calls,
+the native ABI and Python and .NET signatures stay unchanged.
+
+- Plan once with `Axis::new(&mut FftPlanner<f32>, length)`. Query
+  `work_len(width, inverse)` in Complex32 elements. A reusable variable-width
+  plan uses the worst case over widths. A dense pass calls
+  `dense(src, dst, width, inverse, work)`. For separate owners use
+  `in_place(blocks, width, inverse, work)`. The host validates complete
+  row coverage, lengths and workspace before executing any pass.
+- With CPU dispatch enabled, specialize macOS AArch64 NEON at lengths
+  256 and 512. The M1 independent-plane trial rejected 64 and 128.
+  Otherwise use the existing RustFFT batch implementation. Select at plan
+  creation. Keep fallback available on this host through a build without
+  CPU dispatch. No additional public flags or runtime probing.
+- The specialized transform uses four independent complex signals per
+  vector with separate real and imaginary lanes in scratch. Coefficients
+  come from Float64 sine and cosine rounded to Float32 at plan creation.
+  Use radix-4 decimation in frequency, a final radix-2 stage as needed,
+  and binary bit reversal during scatter. Normalize each inverse once.
+  Pad incomplete vectors with zeros in scratch only. Padding adds no
+  samples along the transformed axis. No reading past active rows.
+- Use at most 16 complete lines of scratch, shared across batches.
+  Preserve four-byte complex alignment, no allocations during application,
+  and worker-local workspace. The same signal must give the same result
+  across dense, fragmented, tail and full SIMD groups. Match the direct
+  DFT and relative L2 bounds above. Recheck all bins against Float64,
+  arbitrary complex inputs, the consuming and preserving inverses, and
+  the portable build. Keep the 1024-point diagnostic on RustFFT.
+
+### Apple Silicon batch staging
+
+Keep the current fixed-volume workspace query. A variable-width one-axis
+plan already reserves 16 lines at the two specialized lengths. For batches
+of at least 1024 signals, use that space to gather and scatter 16 at once.
+With one block per sample position the extra block visits are expensive
+even at smaller widths. Use sixteen from 256 signals in that layout.
+Otherwise stage four. Require bitwise equivalence across these policies
+for both directions, including tail lanes. A fixed-width volume retains its
+2048 crossover even when a larger scratch buffer is supplied. Exercise
+255–257, 1023–1025 and 2047–2049 with identical spectra and
+reconstructions across grouping strategies.
+Check both the active scratch prefix and the caller's guard region.

@@ -13,6 +13,45 @@ class External(unittest.TestCase):
         self.assertEqual(len({(n, b, rep) for n, b, rep, _ in cases}), 18)
         self.assertEqual(list(schedule({"rust", "dotnet", "python"})), [])
 
+    def test_fft_supplement(self):
+        self.assertEqual(
+            list(schedule({"fft", "python", "dotnet"})),
+            [(n, "python", rep, 0) for n in (256, 512) for rep in range(3)],
+        )
+        self.assertEqual(
+            list(schedule({"fft", "python", "dotnet"}, True)), [(16, "python", 0, 0)]
+        )
+
+    def test_itk_supplement(self):
+        from fft_update import resident_line
+
+        self.assertEqual(
+            list(schedule({"fft", "itk", "python", "dotnet"})),
+            [
+                (n, b, rep, order)
+                for n in (256, 512)
+                for rep in range(3)
+                for order, b in enumerate(("python", "itk")[:: (-1) ** rep])
+            ],
+        )
+        self.assertEqual(len(list(schedule({"itk"}))), 6)
+        lines = [r"256 & \cp{} (Python) & old", "256 & SciPy & prior"]
+        for _ in range(2):
+            resident_line(
+                lines,
+                dict(
+                    side=256,
+                    backend="itk",
+                    forward_ms=1,
+                    inverse_ms=2,
+                    spectrum_mib=64.5,
+                    peak_mib=220,
+                ),
+            )
+        self.assertEqual(len(lines), 3)
+        self.assertTrue(lines[1].startswith("256 & ITK & 1.0 & 2.0 & 64.5 & 220.0"))
+        self.assertEqual(lines[-1], "256 & SciPy & prior")
+
     def test_spectrum(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp)
@@ -26,7 +65,11 @@ class External(unittest.TestCase):
             # Explicit three-dimensional DFT independent of the FFT implementation.
             u = np.exp((-2j * np.pi / n) * np.outer(np.arange(n), np.arange(n)))
             f = np.einsum("az,by,cx,zyx->abc", u, u, u, a, optimize=True).astype("<c8")
-            for backend, data in [("scipy", f[:, :, :5]), ("matlab", f)]:
+            for backend, data in [
+                ("scipy", f[:, :, :5]),
+                ("itk", f[:, :, :5]),
+                ("matlab", f),
+            ]:
                 data.tofile(path / "output")
                 self.assertLess(verify_spectrum(path, n, backend), 1e-6)
                 for bad in [data.conj(), data * 2, data.swapaxes(0, 1), data[:-1]]:

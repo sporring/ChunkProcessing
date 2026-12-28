@@ -97,6 +97,33 @@ class FFT(unittest.TestCase):
                 with self.assertRaises(RuntimeError):
                     p.forward_into(x, saved)
 
+    def test_batched_preserving_inverse(self):
+        for shape in (
+            (1, 256, 512),
+            (64, 32, 35),
+            (256, 121, 33),
+            (17, 7, 32),
+            (513, 3, 5),
+            (1, 512, 512),
+        ):
+            x = np.random.default_rng(42).standard_normal(shape, dtype=np.float32)
+            f = np.fft.rfftn(x.astype(np.float64)).astype(np.complex64)
+            saved = f.copy()
+            f.flags.writeable = False
+            with cp.fft_plan(shape) as plan:
+                y = np.full_like(x, -19)
+                w = np.full(plan.workspace_len(True) + 2, -11, dtype=np.float32)
+                with self.assertRaises(ValueError):
+                    plan.inverse_into(f, y, w[1:-2])
+                np.testing.assert_array_equal(y, -19)
+                plan.inverse_into(f, y, w[1:-1])
+                np.testing.assert_array_equal(f, saved)
+                np.testing.assert_array_equal(w[[0, -1]], -11)
+                np.testing.assert_allclose(y, x, rtol=1e-5, atol=1e-5)
+                z = np.empty_like(x)
+                plan.inverse_consume(saved, z)
+                np.testing.assert_array_equal(y, z)
+
     def test_reuse_and_edges(self):
         shape = (5, 3, 8)
         with cp.fft_plan(shape) as p:

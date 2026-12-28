@@ -1,15 +1,74 @@
 """Driver checks. No timing or host-specific expectations."""
 
 import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from probe import ROOT, sharing_instructions, stored_path, summarize, supports_fma_control
+from probe import (
+    ROOT,
+    fft_cases,
+    main,
+    sharing_instructions,
+    stored_path,
+    summarize,
+    supports_fma_control,
+)
 
 
 class StorageTests(unittest.TestCase):
+    def test_macos_default_prints_guide_after_image_and_fft_verification(self):
+        info = dict(
+            os="Darwin",
+            revision="123456789abc",
+            branch="work",
+            dirty=False,
+            model="Intel(R) Core(TM) i5-5287U CPU @ 2.90GHz",
+            arch="x86_64",
+            rustc="host: x86_64-apple-darwin",
+        )
+        cases = [("copy", 1, 2, 5), *sorted(fft_cases(False, False))]
+        data = "case,depth,height,width,phase,elapsed_ns,calls,allocations,scratch_bytes,fingerprint,relative_l2\n"
+        data += "".join(
+            f"{case},{d},{h},{w},{phase},20,1,0,0,abcd,0\n"
+            for case, d, h, w in cases
+            for phase in ["first", "warmup"] + ["sample"] * 7
+        )
+        with (
+            TemporaryDirectory() as tmp,
+            patch("probe.ROOT", Path(tmp)),
+            patch("probe.TARGET", Path(tmp) / "target/cpu-probe"),
+            patch("probe.sys.argv", ["probe.py"]),
+            patch("probe.host", return_value=info),
+            patch("probe.shutil.which", return_value="tool"),
+            patch("probe.build", return_value=("cp-cpu", {})),
+            patch("probe.subprocess.check_output", return_value=data),
+            patch("builtins.print") as log,
+        ):
+            main()
+            lines = [call.args[0] for call in log.call_args_list]
+            verified = next(
+                i
+                for i, line in enumerate(lines)
+                if line.startswith(f"{len(cases)} cases verified")
+            )
+            guide = next(i for i, line in enumerate(lines) if line.startswith("cp -n "))
+            self.assertLess(verified, guide)
+            self.assertIn("macos-i5-5287u-1234567/", lines[guide])
+            self.assertTrue(
+                any(line.startswith("git commit --only ") for line in lines[guide:])
+            )
+            self.assertEqual(lines[-1], "git push origin HEAD")
+
     def test_default_macos_run_suggests_copy_before_git(self):
-        info = dict(os="Darwin", revision="123456789abc", branch="work", dirty=False,
-                    model="Intel(R) Core(TM) i5-5287U CPU @ 2.90GHz", arch="x86_64")
+        info = dict(
+            os="Darwin",
+            revision="123456789abc",
+            branch="work",
+            dirty=False,
+            model="Intel(R) Core(TM) i5-5287U CPU @ 2.90GHz",
+            arch="x86_64",
+        )
         out = ROOT / "target/cpu-probe/results/first"
         dest = "benchmarks/results/cpu/macos-i5-5287u-1234567/first"
         with patch("builtins.print") as log:
@@ -23,49 +82,76 @@ class StorageTests(unittest.TestCase):
         self.assertEqual(lines[-1], "git push origin HEAD")
 
     def test_only_suggest_sharing_clean_branch_runs(self):
-        info = dict(os="Linux", revision="123456789abc", branch="work/feature", dirty=False)
+        info = {
+            "os": "Linux",
+            "revision": "123456789abc",
+            "branch": "work/feature",
+            "dirty": False,
+        }
         path = stored_path("epyc7643", info, "first")
         with patch("builtins.print") as log:
             sharing_instructions(path, info)
             log.assert_any_call("git push origin HEAD")
-            log.assert_any_call("git add -- benchmarks/results/cpu/linux-epyc7643-1234567/first")
-        for change in (dict(branch=None), dict(dirty=True), dict(dirty=None)):
+            log.assert_any_call(
+                "git add -- benchmarks/results/cpu/linux-epyc7643-1234567/first"
+            )
+        for change in ({"branch": None}, {"dirty": True}, {"dirty": None}):
             with patch("builtins.print") as log:
                 sharing_instructions(path, {**info, **change})
-                self.assertFalse(any(c.args[0].startswith("git ") for c in log.call_args_list))
+                self.assertFalse(
+                    any(c.args[0].startswith("git ") for c in log.call_args_list)
+                )
+
+    def test_mac_fallback_records_model_without_identifiers(self):
+        from probe import host
+
+        def replies(*args):
+            if args[0] == "system_profiler":
+                return "    Chip: Apple M1\n    Model Identifier: MacBookPro17,1\n    Serial Number: private"
+            return None
+
+        with (
+            patch("probe.sys.platform", "darwin"),
+            patch("probe.facts", replies),
+            patch("probe.command", return_value=""),
+        ):
+            result = host()
+        self.assertEqual(result["model"], "Apple M1")
+        self.assertEqual(result["hardware"], "MacBookPro17,1")
+        self.assertNotIn("private", str(result))
 
     def test_revision_and_timestamp_identify_each_run(self):
-        info = dict(os="Linux", revision="123456789abc", branch="work/feature")
+        info = {"os": "Linux", "revision": "123456789abc", "branch": "work/feature"}
         base = ROOT / "benchmarks/results/cpu/linux-epyc7643-1234567"
         self.assertEqual(stored_path("epyc7643", info, "first"), base / "first")
         info["branch"] = None
         self.assertEqual(stored_path("epyc7643", info, "second"), base / "second")
 
     def test_reject_invalid_labels_and_missing_revision(self):
-        info = dict(os="Windows", revision="abcdef123456")
+        info = {"os": "Windows", "revision": "abcdef123456"}
         for label in ("", "..", "a/b", "a\\b", "two words", "a$1"):
             with self.assertRaises(ValueError):
                 stored_path(label, info, "run")
         with self.assertRaises(ValueError):
-            stored_path("m1", dict(os="Darwin", revision=None), "run")
+            stored_path("m1", {"os": "Darwin", "revision": None}, "run")
 
 
 def trial(profile, launch, ns=20):
     return [
-        dict(
-            profile=profile,
-            launch=launch,
-            case="copy",
-            width=5,
-            height=2,
-            depth=1,
-            phase=phase,
-            elapsed_ns=t,
-            calls=2,
-            allocations=0,
-            scratch_bytes=0,
-            fingerprint="abcd",
-        )
+        {
+            "profile": profile,
+            "launch": launch,
+            "case": "copy",
+            "width": 5,
+            "height": 2,
+            "depth": 1,
+            "phase": phase,
+            "elapsed_ns": t,
+            "calls": 2,
+            "allocations": 0,
+            "scratch_bytes": 0,
+            "fingerprint": "abcd",
+        }
         for phase, t in [("first", 999), ("warmup", 500), ("sample", ns)]
     ]
 
@@ -96,13 +182,63 @@ class SummaryTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             summarize(rows[:-3], 1, 1, profiles)
 
+    def test_coverage_includes_fft_sweep_and_control_lengths(self):
+        self.assertEqual(len(fft_cases(False, False)), 20)
+        self.assertEqual(len(fft_cases(False, True)), 60)
+        self.assertEqual(len(fft_cases(True, True)), 14)
+        self.assertIn(("fft_z_planes_forward", 512, 1, 1023), fft_cases(False, True))
+        self.assertIn(("fft_z_planes_forward", 512, 1, 2048), fft_cases(False, True))
+        self.assertIn(("fft_z_dense_inverse", 1024, 1, 4099), fft_cases(False, True))
+        self.assertIn(("fft_xyz_forward", 256, 256, 16), fft_cases(True, False))
+
+    def test_fft_allows_different_plans_with_verified_outputs(self):
+        rows = [
+            dict(
+                r,
+                case="fft_xyz_forward",
+                relative_l2=1e-7,
+                scratch_bytes=32 if r["profile"] == "native" else 64,
+                fingerprint=r["profile"],
+            )
+            for r in self.rows
+        ]
+        row = summarize(rows, 2, 1, ["portable", "native"])[0]
+        self.assertEqual(row["native_scratch_bytes"], 32)
+        self.assertEqual(row["portable_scratch_bytes"], 64)
+        self.assertEqual(row["native_max_relative_l2"], 1e-7)
+        self.assertEqual(row["speedup"], 2.5)
+        for change in (
+            {"relative_l2": float("nan")},
+            {"relative_l2": 2e-5},
+            {"relative_l2": None},
+            {"scratch_bytes": 12},
+            {"fingerprint": "changed"},
+        ):
+            with self.assertRaises(ValueError):
+                summarize(
+                    rows[:-1] + [dict(rows[-1], **change)], 2, 1, ["portable", "native"]
+                )
+
+    def test_fft_requires_matching_plane_controls(self):
+        dense = [
+            dict(r, case="fft_z_dense_inverse", relative_l2=1e-7) for r in self.rows
+        ]
+        planes = [dict(r, case="fft_z_planes_inverse") for r in dense]
+        profiles = ["portable", "native"]
+        self.assertEqual(len(summarize(dense + planes, 2, 1, profiles)), 2)
+        for bad in ([], [dict(r, fingerprint="wrong") for r in planes]):
+            with self.assertRaises(ValueError):
+                summarize(dense + bad, 2, 1, profiles)
+
     def test_paired_medians(self):
         row = summarize(self.rows, 2, 1, ["portable", "native"])[0]
         self.assertEqual(row["portable_ns"], 20)
         self.assertEqual(row["portable_mpix_s"], 500)
         self.assertEqual(row["native_ns"], 7.5)
         self.assertEqual(row["speedup"], 2.5)
-        self.assertNotIn("speedup", summarize(trial("portable", 1), 1, 1, ["portable"])[0])
+        self.assertNotIn(
+            "speedup", summarize(trial("portable", 1), 1, 1, ["portable"])[0]
+        )
 
     def test_reject_incomplete_or_unverified_data(self):
         for changed in [

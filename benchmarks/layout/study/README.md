@@ -6,6 +6,28 @@ results carry their own revision and source fingerprint.
 
     sh benchmarks/layout/study/m1.sh --tool rust
 
+To refresh only the two FFT comparisons after an engine change run
+
+    sh benchmarks/layout/study/m1.sh --fft-only
+
+This supplement measures the Python resident transform at 256³ and
+512³ and the two .NET spectral storage layouts at 512³. Use three
+fresh processes per setting and four pairs per process as in the
+original studies. Preserve the checks, peak RSS and native image checks.
+By default only ChunkProcessing is timed. For matched ITK FFT rows add
+
+    sh benchmarks/layout/study/m1.sh --fft-only --tool itk
+
+This also builds the [ITK real FFT control](external.md#resident-itk-fft)
+with CMake and an ITK build with ITKFFT and single-precision FFTW.
+Set ITK_DIR if ITKConfig.cmake is outside the default Homebrew path.
+The tables in `results/` retain existing
+SciPy, MATLAB and morphology rows from the captured paper, so describe
+comparisons as cross-campaign. The ZIP is a supplement to the main
+campaign, with its own `analysis/summary/` and raw data. Regenerate it
+with `python3 -B source/benchmarks/layout/study/fft_update.py` from
+the extracted directory. Use `--smoke` for a reduced correctness check.
+
 For the [matched SciPy and MATLAB comparisons](external.md), including
 forward and inverse resident real FFTs at 256³ and 512³, use a matching
 Rust campaign from the paper or refresh all three tools together.
@@ -61,7 +83,7 @@ separate so it cannot silently combine builds or power sessions.
 | `--tool python` | Python and the paired small NumPy/SciPy calls |
 | `--tool dotnet` | Public volume and plane calls, private labelling diagnostic and FFT |
 | `--tool scipy` or `--tool numpy` | Both array libraries, including Python in the paired trials and resident FFT |
-| `--tool itk` | ITK at one work unit. Requires CMake and ITK, set `ITK_DIR` to the directory containing ITKConfig.cmake |
+| `--tool itk` | ITK at one work unit, including resident FFT. Requires CMake, ITKFFT and FFTW float, set `ITK_DIR` to the directory containing ITKConfig.cmake |
 | `--tool matlab` | MATLAB including resident FFT with Image Processing Toolbox. Set `MATLAB` to the executable if needed |
 | `--tool all` | All primary and repeat records, including independent external runs |
 

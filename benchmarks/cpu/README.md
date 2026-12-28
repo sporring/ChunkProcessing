@@ -13,7 +13,7 @@ power, disable energy saving if practical and close competing jobs.
 | Windows PowerShell | `./benchmarks/cpu/windows.ps1` |
 
 The default measures three independent release builds of the numerical
-core without FFT or I/O.
+core including FFTs. Storage and interop are outside the probe.
 
 | Profile | Configuration | Question |
 |---|---|---|
@@ -25,6 +25,7 @@ Shipping refers to the current source configuration. These timings do
 not include interop. Keep the executables on their build machine. Run
 natively, especially on Apple Silicon.
 
+- `--fft-only` selects the [FFT cases](#fft-protocol) on all three platforms.
 - `--quick` checks the setup with one launch per build.
 - `--portable-only` runs only the baseline with dispatch disabled.
 - `--fma-control` adds two local builds holding AVX2 enabled, with FMA
@@ -37,7 +38,8 @@ natively, especially on Apple Silicon.
   1024, with UInt16 copy and threshold controls. Input plus output for
   the Float32 pass occupies `8 * height * width` bytes. Each batch reuses
   the same buffers. Width changes both stride and tail. The quick sweep
-  adds just one shape.
+  adds one X pass and the 65-point FFT control. The full sweep also
+  tests FFT lengths, tails and the change in batch width.
 
 For the Ryzen 7 4800HS run `./benchmarks/cpu/windows.ps1 --sweep --fma-control`.
 For the EPYC 7643 run `bash benchmarks/cpu/linux.sh --sweep --fma-control`.
@@ -58,6 +60,7 @@ the three result files under `benchmarks/results/cpu/`.
 | Host | Command from the repository root |
 |---|---|
 | Apple M1 | `bash benchmarks/cpu/macos.sh --sweep --store m1` |
+| Intel Mac Core i5-5287U | `bash benchmarks/cpu/macos.sh --sweep --fma-control --store i5-5287u` |
 | Linux EPYC 7643 | `bash benchmarks/cpu/linux.sh --sweep --fma-control --store epyc7643` |
 | Windows Ryzen 7 4800HS | `./benchmarks/cpu/windows.ps1 --sweep --fma-control --store 4800hs` |
 
@@ -94,7 +97,9 @@ heap allocations inside the measured Rust calls. Record one first visit
 (including first writes), one warm-up and seven measured batches per case.
 Repeat in four fresh processes per build, reversing the order in each
 pair and rotating between pairs. The quick check uses three measured batches.
-Reject differing case sets or result fingerprints before summarizing.
+Reject differing case sets before summarizing. Require identical fingerprints
+across builds for the image kernels. FFT results follow the numerical and
+within-build checks below.
 Report the median of process medians, their range, millions of output
 samples per second and the median of per-launch time ratios.
 `speedup` keeps the original portable/native comparison.
@@ -111,7 +116,8 @@ plane, a 2048 × 4096 plane for the bandwidth cases, five 256 × 512
 planes for maximum, three- and five-tap X passes and a 128² median plane.
 The original `axis_fma_f32` still means five taps. `axis3_fma_f32` uses
 the middle three coefficients. Both use a scalar fused oracle including
-clipped edges. There are 38 default cases and 102 with the full sweep.
+clipped edges. There are 38 image cases and 20 FFT cases by default. The full sweep
+includes 102 image cases and 48 FFT cases.
 The output shape in the CSV counts samples processed per call. Both 5³
 medians read five independent planes and produce one. The inputs use
 the same random integer intensities, exactly representable in Float32.
@@ -186,3 +192,62 @@ earlier 96-case sweep.
   width in a follow-up build. Generic wheels must remain runnable on older
   CPUs. For any discrepancy save the raw results and run the locked
   workspace tests before optimizing.
+
+## FFT protocol
+
+| Host | Dedicated FFT comparison and controls |
+|---|---|
+| macOS | `bash benchmarks/cpu/macos.sh --fft-only --sweep --store m1` |
+| Linux | `bash benchmarks/cpu/linux.sh --fft-only --sweep --store epyc7643` |
+| Windows PowerShell | `./benchmarks/cpu/windows.ps1 --fft-only --sweep --store 4800hs` |
+
+Replace the label with the processor being measured. On macOS arm64
+`shipping_speedup` compares the grouped RustFFT baseline with the
+[NEON implementation](../../docs/CPU.md#fft-plans) at strided lengths
+256 and 512. The X control retains RealFFT. On other platforms both
+profiles use RustFFT for strided passes. RustFFT can select SIMD itself
+in every build. The native profile measures compiler targeting with
+ChunkProcessing dispatch off. A difference between profiles alone
+does not identify the instructions used.
+
+The shared driver enables the existing `fft` Cargo feature in every
+profile. The normal probe includes FFTs. Use `--fft-only` for a dedicated
+run. Combine it with `--quick`, `--sweep`, `--portable-only`, `--store`
+or, on suitable x86-64 machines, `--fma-control` as usual.
+
+Time forward and normalized inverse separately for lengths 256 and 512.
+For each length N use the following workloads.
+
+| Case prefix | Logical shape in the CSV | Operation |
+|---|---|---|
+| `fft_x` | 1 × 64 × N | 64 independent contiguous real rows with one reusable plan |
+| `fft_y` | 1 × N × (N/2+1) | One complex strided pass with a short tail |
+| `fft_z_dense`, `fft_z_planes` | N × 1 × 4099 | Identical complex signals stored together or in N independent allocations |
+| `fft_xyz` | N × N × 16 | Full real 3D transform with two long strided axes |
+
+The quick check uses N = 256. The full sweep adds paired Z layouts at
+lengths 64, 128 and 1024 with 4,099 signals, length 65 with 257 signals,
+and length 512 with 1,023–1,025 and 2,047–2,049 signals. These cases
+exercise strides around 8 and 16 KiB, where the [M1 transfer group
+experiment](../fft/m1/groups.md) found large layout effects. Compare the
+same width across builds since small stride changes also affect cache
+behaviour. These are bounded CPU controls. For the manuscript's full
+256³ and 512³ measurements use the [M1 runner](../layout/study/README.md).
+
+Real input is Float32 with packed Complex64 output. The real inverse
+consumes the spectrum. Complex passes work in place on interleaved
+Float32 pairs. Each visit times one batch per direction after planning
+and preallocation. Resetting complex inputs and checking the entire
+forward and inverse outputs happen outside timing. The reference uses
+the separate pair-based `FftPlan` with Float64 arithmetic, and inverse
+results are compared to the original samples. Require finite relative
+L2 error below 2e-5, zero timed allocations and repeatable output bits
+within a build. The dense and independent Z outputs must agree exactly
+in that build. Different builds can use different decompositions.
+Record output fingerprints, scratch and maximum errors per profile.
+The common scratch and fingerprint columns are blank where they differ.
+Scratch reports the plan query per direction plus the real forward row
+where applicable. The two directions reuse a buffer sized for the larger
+query. Check `raw.csv` for per-visit errors and `summary.csv` for
+`<profile>_max_relative_l2`, `<profile>_scratch_bytes` and timings.
+Throughput counts logical samples in the table for either direction.

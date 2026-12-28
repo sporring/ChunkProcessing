@@ -1099,3 +1099,35 @@ fn borrowed_factors_and_reconfigured_gaussian_use_caller_storage() {
         .unwrap();
     assert_eq!(count(), before);
 }
+
+#[test]
+#[cfg(feature = "fft")]
+fn batched_fft_plan_reuses_all_storage() {
+    use fft::{Complex32 as C, Plan};
+    for [d, h] in [[64, 32], [512, 4], [256, 121]] {
+        let p = Plan::real([d, h, 33]).unwrap();
+        let mut work = vec![C::default(); p.work_len(false).max(p.work_len(true))];
+        let mut f = vec![C::default(); d * h * 17];
+        let mut tmp = f.clone();
+        let x = vec![1.; d * h * 33];
+        let mut out = vec![0.; x.len()];
+        let before = count();
+        p.forward_real_into(&x, &mut [0.; 33], &mut work, &mut f)
+            .unwrap();
+        p.inverse_real_into(&f, &mut tmp, &mut work, &mut out)
+            .unwrap();
+        assert_eq!(count(), before);
+        assert!(out.iter().all(|v| (v - 1.).abs() < 1e-5));
+    }
+
+    let p = Plan::complex_1d(512).unwrap();
+    let mut work = vec![C::default(); p.work_len(false).max(p.work_len(true))];
+    let mut planes = vec![vec![C::new(1., -1.); 2051]; 512];
+    let before = count();
+    for inverse in [false, true] {
+        p.complex_1d_in_place(&mut planes, 2051, inverse, &mut work)
+            .unwrap();
+    }
+    assert_eq!(count(), before);
+    assert!(planes.iter().flatten().all(|v| *v == C::new(1., -1.)));
+}

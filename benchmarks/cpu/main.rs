@@ -1,6 +1,7 @@
 //! Single-worker CPU probe. The host driver compares separate release builds.
 #[path = "../../tests/support/allocations.rs"]
 mod allocations;
+mod fft;
 use chunkprocessing::{
     intensity, maximum_windowed_into, reductions::Statistics, threshold_into, BinaryView,
     BinaryViewMut, Comparison::GreaterOrEqual, PlaneWindow, Shape, View, ViewMut, Window,
@@ -86,7 +87,7 @@ fn measure<T: Bits>(
             assert_eq!(value.bits(), reference.bits(), "{case} at {i}");
             fingerprint = fingerprint.rotate_left(9).wrapping_add(value.bits());
         }
-        println!("{case},{d},{h},{w},{scratch},{phase},{ns},{calls},{alloc},{fingerprint:016x}");
+        println!("{case},{d},{h},{w},{scratch},{phase},{ns},{calls},{alloc},{fingerprint:016x},");
         // Aim for 2 ms batches. Calibrate once after the warm-up.
         if visit == 1 {
             calls = (2_000_000 / ns).clamp(1, 10_000);
@@ -401,8 +402,13 @@ fn main() {
     let quick = std::env::args().any(|a| a == "--quick");
     let samples = if quick { 3 } else { 7 };
     println!(
-        "case,depth,height,width,scratch_bytes,phase,elapsed_ns,calls,allocations,fingerprint"
+        "case,depth,height,width,scratch_bytes,phase,elapsed_ns,calls,allocations,fingerprint,relative_l2"
     );
+    let sweep_fft = std::env::args().any(|a| a == "--sweep");
+    if std::env::args().any(|a| a == "--fft-only") {
+        fft::run(quick, sweep_fft, samples);
+        return;
+    }
     linear(32, 257, samples, false);
     spatial(32, 257, samples);
     medians(32, 257, samples);
@@ -412,11 +418,12 @@ fn main() {
         medians(128, 128, samples);
         linear(2048, 4096, samples, false);
     }
-    if std::env::args().any(|a| a == "--sweep") {
+    if sweep_fft {
         if quick {
             axis_passes(32, 1024, samples, &data(3 * 32 * 1024), true);
         } else {
             sweep(samples);
         }
     }
+    fft::run(quick, sweep_fft, samples);
 }

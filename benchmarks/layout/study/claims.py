@@ -40,6 +40,7 @@ def fresh_repeats(provenance):
 
 def summarize(dest, tools):
     mapping = MAP.copy()
+    mapping["resident-fft"] = "Not selected. Captured table in ../paper/results/fft-resident.tex"
     if tools & {"matlab", "scipy"}:
         mapping["external"] += " summary/external.csv summary/comparison-origins.csv"
         mapping["additional"] += (

@@ -1417,6 +1417,19 @@ packed copy, or `8 * D * H * (W / 2 + 1)` bytes. For complex data, call
 Set `inverse` to `false` for a forward transform. Use depth one for XY.
 On a reusable plan call `forward_real_into(src, row, work, dst)`,
 `inverse_real_consume(src, work, dst)` or `complex_into(src, inverse, work, dst)`.
+For a preserving real inverse call
+`plan.inverse_real_into(src, spectrum, work, dst)`. Supply a separate
+writable `spectrum` of at least `src.len()` complex values and
+`plan.work_len(true)` complex values in `work`. The two work buffers may be
+reused on subsequent calls. Query the active plan for workspace lengths
+because the number of signals processed together depends on the shape
+and can change between builds.
+
+The [internal FFT engine](CPU.md#fft-plans) selects the implementation
+when planning. On macOS arm64 it specializes 256- and 512-point strided
+passes by default. RustFFT handles other lengths and platforms.
+The same call supports either backend. Numerical comparisons across
+builds should use the [FFT tolerances](../spec/operations/fft-plans.md#layout-and-mathematics).
 
 **Memory layout.** Each complex sample occupies eight bytes, two native-endian
 Float32 values in the order `real, imaginary`. X varies fastest. The same

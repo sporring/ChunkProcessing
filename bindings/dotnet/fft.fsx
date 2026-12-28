@@ -130,4 +130,28 @@ let many () =
     try transform(); failwith "Closed plan"
     with :? ObjectDisposedException -> ()
 many()
+
+// Full groups and tails must produce identical results across plane owners.
+let batched (depth:int) (cols:int) =
+    use plan = FftPlan.ComplexZ(depth)
+    let w = Array.zeroCreate<single> (max plan.ForwardScratchLength plan.InverseScratchLength)
+    let src = Array.init (2*depth*cols) (fun i -> single (i%43-21)/43.f)
+    let dense = Array.copy src
+    let planes = Array.init depth (fun i ->
+        let p = Plane(uint64 i,Array.create (8*cols+1) 193uy,8*cols)
+        src.AsSpan(i*2*cols,2*cols).CopyTo(floats p)
+        p)
+    let table = Array.zeroCreate<byte> (Native.PlaneWorkspaceBytes(depth))
+    plan.ForwardZInPlace(dense,w)
+    plan.ForwardZInPlace(planes,cols,w,table)
+    let flat () = Array.collect (fun p -> (floats p).ToArray()) planes
+    check (dense = flat())
+    plan.InverseZInPlace(planes,cols,w,table)
+    close (flat()) src
+    check (planes |> Array.forall (fun p -> p.Storage[p.ByteLength]=193uy))
+batched 64 35
+batched 256 2051
+batched 512 35
+batched 512 1023
+batched 512 2047
 printfn "FFT XY, Z and XYZ checks passed"

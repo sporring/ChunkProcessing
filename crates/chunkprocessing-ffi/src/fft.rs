@@ -146,19 +146,17 @@ unsafe extern "C" fn cp_v1_fft_execute(
                     tmp,
                     slice::from_raw_parts_mut(dst.cast(), m / 2),
                 ),
-                (REAL, 1 | 2) => {
-                    let spectrum = if op == 1 {
-                        std::ptr::copy_nonoverlapping(src, tail, n);
-                        tail
-                    } else {
-                        src
-                    };
-                    p.plan.inverse_real_consume(
-                        slice::from_raw_parts_mut(spectrum.cast(), n / 2),
-                        tmp,
-                        slice::from_raw_parts_mut(dst, m),
-                    )
-                }
+                (REAL, 1) => p.plan.inverse_real_into(
+                    slice::from_raw_parts(src.cast(), n / 2),
+                    slice::from_raw_parts_mut(tail.cast(), n / 2),
+                    tmp,
+                    slice::from_raw_parts_mut(dst, m),
+                ),
+                (REAL, 2) => p.plan.inverse_real_consume(
+                    slice::from_raw_parts_mut(src.cast(), n / 2),
+                    tmp,
+                    slice::from_raw_parts_mut(dst, m),
+                ),
                 (COMPLEX, 0 | 1) => p.plan.complex_into(
                     slice::from_raw_parts(src.cast(), n / 2),
                     inverse,

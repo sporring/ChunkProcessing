@@ -34,6 +34,9 @@ class Packages(unittest.TestCase):
                     "spec/operations/qim3d-buffers.md",
                     "bindings/python/test_backend.py",
                     "crates/chunkprocessing-cpu/src/lib.rs",
+                    "crates/chunkprocessing-fft/Cargo.toml",
+                    "crates/chunkprocessing-fft/src/lib.rs",
+                    "crates/chunkprocessing-fft/src/radix4.rs",
                     "bindings/dotnet/ChunkProcessing.Memory.csv",
                 ):
                     self.assertIn(f"{stem}/{path}", archive.namelist())

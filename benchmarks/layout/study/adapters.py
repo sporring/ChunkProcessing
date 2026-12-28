@@ -291,6 +291,8 @@ def bindings(args, work, out, tools, run):
                 if sha(app / file) != sha(managed / file):
                     raise ValueError(f"FFT mismatch {file}")
                 print(sha(app / file), file, file=f)
+    if "fft" in tools:
+        return
     run(sys.executable, "-B", base / "ac-repeat/prepare.py")
     # Generate the same independent inputs even if Python isn't selected.
     if "python" not in tools:

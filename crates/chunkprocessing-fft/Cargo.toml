@@ -1,0 +1,12 @@
+[package]
+name = "chunkprocessing-fft"
+version = "0.2.0-dev.1"
+edition = "2021"
+license = "MPL-2.0"
+publish = false
+
+[features]
+apple-neon = []
+
+[dependencies]
+rustfft = "6.4.1"

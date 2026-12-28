@@ -614,9 +614,10 @@ end-to-end throughput on real host workloads, particularly singleton spans.
 
 ## FFT integration
 
-The StackProcessing trial at `2786511c` with local edits keeps FFTW as
-the default. It can select ChunkProcessing for Z alone or for both XY
-and Z. Match the plan to the **stored spectrum**.
+StackProcessing at `08fa6071` uses ChunkProcessing for both XY and Z.
+Its `ChunkFft.Workspace` already queries the active plan before renting
+scratch. Rebuild or update the native asset to pick up the specialization.
+Keep existing calls and match the plan to the **stored spectrum**.
 
 | StackProcessing route | XY plan | Complex samples per row | Z columns per plane |
 |---|---|---:|---:|
@@ -638,6 +639,22 @@ and Z. Match the plan to the **stored spectrum**.
    Reserve in-place and consuming calls for exclusive buffers. Keep
    the scratch, pooled planes and plan alive through each call. Dispose
    plans after the last worker finishes.
+
+Use the same managed calls and interleaved Float32 pairs. Re-query
+`ForwardScratchLength`, `InverseScratchLength` and `ConsumeScratchLength`
+from the matched native plan. At depth 512 the M1 Z plan needs 64 KiB
+of numerical scratch, plus the separate descriptor workspace for planes.
+At depth 256 it needs 32 KiB. Keep Z tiles and independent planes in their
+existing storage. The host still controls retention and parallelism.
+The [M1 batch tuning](../benchmarks/fft/m1/groups.md) reuses the Z
+scratch already requested. Keep the actual active column count, including
+odd sizes such as 2047. No padding or repacking is required.
+
+On macOS arm64 the default build uses the internal NEON implementation
+for 256- and 512-point Y and Z passes. Other lengths use RustFFT.
+Expect small floating-point differences between FFT implementations.
+See the [measured M1 results](../benchmarks/fft/m1/integrated.md) and
+[acceptance criteria](../spec/operations/fft-plans.md#layout-and-mathematics).
 
 See the [API examples](API.md#fourier-transforms), [workspace contract](../spec/operations/fft-plans.md),
 [NumPy exchange with pooled chunks](../reference/README.md#fft-layout-exchange)

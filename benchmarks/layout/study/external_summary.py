@@ -35,6 +35,10 @@ def fft_rows(path, tools, smoke=False):
             and len(check["output_digest"]) == 64
         ):
             raise ValueError(f"Bad FFT check or launch order {key}")
+        if backend == "itk":
+            log = (path.parent / "logs" / (key + ".log")).read_text()
+            if "FFTW_ESTIMATE work_units 1" not in log or "ITK " not in log:
+                raise ValueError(f"Missing ITK FFT configuration {key}")
         errors = json.loads(check["notes"])
         digest = errors["input_sha256"]
         if (

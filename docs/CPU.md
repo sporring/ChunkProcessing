@@ -167,11 +167,41 @@ Use the [benchmark commands](../benchmarks/README.md) with both revisions on the
 ## FFT plans
 
 The optional [FFT implementation](../crates/chunkprocessing/src/fft/transforms.rs)
-uses the RustFFT and RealFFT planners with their default CPU selection.
-The baseline gathers up to eight adjacent columns per batch and normalizes
-during inverse scatter. Eight is an initial tuning choice. Before changing
-it, measure full-depth tiles and independently allocated planes as well as
-dense volumes, including irregular final groups. Compare line workspace
-and peak memory alongside both directions. The [first measurements](../benchmarks/fft/README.md)
+uses RealFFT or RustFFT on contiguous X. The internal
+[chunkprocessing-fft crate](../crates/chunkprocessing-fft/src/lib.rs)
+plans Y, Z and standalone batches. The same plan covers dense storage,
+independent planes and uneven slabs. The logical signal length and batch
+width determine the arithmetic. Physical splits can change how many
+signals travel together during gather and scatter.
+
+With the default CPU dispatch, macOS arm64 builds with NEON use
+[radix-4 butterflies](../crates/chunkprocessing-fft/src/radix4.rs)
+for strided lengths 256 and 512. The 512-point case ends with a radix-2
+stage. Four neighbouring signals occupy SIMD lanes. Fixed-volume
+plans stage 16 signals at widths of at least 2048 and four below that.
+A standalone axis already reserves 16 lines. It uses them from 1024
+signals, or 256 when each block contains one sample position. The
+[M1 staging experiment](../benchmarks/fft/m1/groups.md) checks bitwise
+agreement between the two transfer sizes. Inactive tail lanes are zero in scratch.
+Inverse scaling and bit reversal happen on scatter. The public complex
+layout retains four-byte alignment. The helper uses intrinsics and a
+checked scratch reinterpretation. The image crate remains safe Rust.
+
+For other lengths, targets and builds without CPU dispatch, RustFFT
+processes groups of up to 16 signals at lengths 16–512 and up to eight
+otherwise, with smaller groups at the tail. RustFFT retains its own
+CPU selection. To exercise this route locally run
+`cargo test --locked -p chunkprocessing --no-default-features --features fft --test fft --test window_allocations`.
+Use the plan's workspace query on each build. At 512 points the largest
+specialized line buffer uses 64 KiB with no extra butterfly scratch.
+Equal Y and Z lengths share the immutable coefficient table.
+
+The preserving inverse can gather directly from its read-only source
+on a first pass of 512–1024 rows with a stride of at most 8 KiB.
+Other cases use a linear copy followed by in-place passes. On M1 the extra sequential
+copy was cheaper than writing separate widely strided output at 512³.
+See the [M1 measurements](../benchmarks/fft/m1/integrated.md) for the
+length decisions and [earlier controls](../benchmarks/fft/m1/phases.md).
+The [first measurements](../benchmarks/fft/README.md)
 cover macOS arm64 only. Require the direct DFT and relative L2 checks on
 every target. Different FFT decompositions can change the last bits.

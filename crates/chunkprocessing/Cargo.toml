@@ -13,9 +13,10 @@ chunkprocessing-cpu = { path = "../chunkprocessing-cpu", optional = true }
 
 [features]
 default = ["cpu-dispatch"]
-cpu-dispatch = ["dep:chunkprocessing-cpu"]
-fft = ["dep:rustfft", "dep:realfft"]
+cpu-dispatch = ["dep:chunkprocessing-cpu", "chunkprocessing-fft?/apple-neon"]
+fft = ["dep:rustfft", "dep:realfft", "dep:chunkprocessing-fft"]
 
 [dependencies]
+chunkprocessing-fft = { path = "../chunkprocessing-fft", optional = true }
 rustfft = { version = "6.4.1", optional = true }
 realfft = { version = "3.5.1", optional = true }
