@@ -4,6 +4,20 @@ from evidence import join, power_ok, required, select
 
 
 class Study(unittest.TestCase):
+    def test_matlab_log_and_output_count_once(self):
+        from claims import fresh_repeats
+
+        provenance = [
+            {"series": series, "key": key, "origin": origin}
+            for series, key, origin in [
+                ("repeat", "arrays-1", "new"),
+                ("repeat", "matlab-1-log", "new"),
+                ("repeat", "planes-1", "rust-reference.zip"),
+                ("primary", "other", "new"),
+            ]
+        ]
+        self.assertEqual(fresh_repeats(provenance), {"arrays-1", "matlab-1"})
+
     def test_managed_measurement_settings(self):
         from run import FILES, managed_settings
 
@@ -32,6 +46,7 @@ class Study(unittest.TestCase):
 
     def test_erosion_requires_matching_support(self):
         from evidence import excluded_erosions
+
         self.assertFalse(excluded_erosions(select(["all"])))
         self.assertFalse(excluded_erosions(set()))
         excluded = excluded_erosions(select(["rust"]))

@@ -6,6 +6,8 @@ import json
 import shutil
 import subprocess
 import sys
+import tempfile
+import zipfile
 from collections import Counter
 from pathlib import Path
 
@@ -167,8 +169,11 @@ def index_claims(tex, out):
         if m:
             label = m[1]
             rows.append({"line": i, "claim": label, "evidence": tables.pop(label)})
-        if (i == 51 or 520 <= i <= 918) and line[:1].isalpha() and "&" not in line and not line.startswith(
-            ("packed mark", "volume mark", "list mark")
+        if (
+            (i == 51 or 520 <= i <= 918)
+            and line[:1].isalpha()
+            and "&" not in line
+            and not line.startswith(("packed mark", "volume mark", "list mark"))
         ):
             group = next(v for end, v in ranges if i <= end)
             rows.append({"line": i, "claim": line[:60], "evidence": group})
@@ -190,14 +195,16 @@ def excluded_erosions(tools):
     if not MATRIX & tools:
         return set()
     return {
-        r["run_id"] for r in read(AC / "runs.csv")
+        r["run_id"]
+        for r in read(AC / "runs.csv")
         if r["case"] == "erode" and primary(r) not in tools
     }
 
 
-def validate_primary(out, tools, dest):
+def validate_primary(out, tools, dest, reference=None):
     old_ids, _ = keys(tools)
-    excluded = excluded_erosions(tools)
+    reused = keys(select(["rust"]))[0] if reference else set()
+    excluded = excluded_erosions(tools | ({"rust"} if reference else set()))
     fresh = out / "raw"
     provenance = []
     for name, fields in [
@@ -222,6 +229,8 @@ def validate_primary(out, tools, dest):
     ]:
         file = name + ".csv"
         old = read(AC / file)
+        if reference:
+            old = join(old, read(reference / "raw" / file), reused, *fields)
         new = read(fresh / file) if old_ids else []
         rows = join(old, new, old_ids, *fields)
         if name == "runs":
@@ -244,13 +253,19 @@ def validate_primary(out, tools, dest):
                         "series": "primary",
                         "key": r["run_id"],
                         "tool": primary(r),
-                        "origin": "new" if r["run_id"] in old_ids else "AC v0.1.0",
+                        "origin": "new"
+                        if r["run_id"] in old_ids
+                        else "rust-reference.zip"
+                        if r["run_id"] in reused
+                        else "AC v0.1.0",
                     }
                 )
         write(dest / file, [r for r in rows if r["run_id"] not in excluded])
     for p in AC.glob("*.sha256"):
         path = p
         if p.name == "fft.sha256":
+            if reference:
+                path = reference / "raw" / p.name
             if "dotnet" in tools:
                 path = fresh / p.name
                 if len((fresh / "fft-images.txt").read_text().splitlines()) != 6:
@@ -260,11 +275,16 @@ def validate_primary(out, tools, dest):
             expected = p.read_bytes()
             if p.name in EROSION:
                 import re
-                expected = re.sub(rb"(?m)^[0-9a-f]{64}  erode$", EROSION[p.name].encode() + b"  erode", expected)
+
+                expected = re.sub(
+                    rb"(?m)^[0-9a-f]{64}  erode$",
+                    EROSION[p.name].encode() + b"  erode",
+                    expected,
+                )
             if path.read_bytes() != expected:
                 raise ValueError(f"Input reference differs {p.name}")
         shutil.copyfile(path, dest / p.name)
-    source = fresh if "rust" in tools else AC
+    source = fresh if "rust" in tools else reference / "raw" if reference else AC
     for name in ["lookup-counts", "traversal", "pivots", "acquisition"]:
         file = name + ".csv"
         actual = read(source / file)
@@ -296,31 +316,46 @@ def validate_primary(out, tools, dest):
                 "series": "primary",
                 "key": name,
                 "tool": "rust",
-                "origin": "new" if "rust" in tools else "AC v0.1.0",
+                "origin": "new"
+                if "rust" in tools
+                else "rust-reference.zip"
+                if reference
+                else "AC v0.1.0",
             }
         )
     return provenance
 
 
-def validate_repeat(out, tools, dest):
+def validate_repeat(out, tools, dest, reference=None):
     _, ids = keys(tools)
+    previous = reference / "repeat" if reference else REP
+    reused = keys(select(["rust"]))[1] - ids if reference else set()
     fresh = out / "repeat"
     new = read(fresh / "launches.csv") if ids else []
     old = read(REP / "launches.csv")
+    if reference:
+        old = join(
+            old,
+            [r for r in read(previous / "launches.csv") if r["run"] not in ids],
+            reused,
+            "run",
+        )
     logs = join(old, new, ids, "run")
     if len(logs) != 42 or [r["run"] for r in new] != [
         r["run"] for r in old if r["run"] in ids
     ]:
         raise ValueError("Repeat coverage or launch order")
     write(dest / "launches.csv", logs)
-    power = [r for r in read(REP / "power.csv") if r["run"] not in ids]
+    power = [r for r in read(REP / "power.csv") if r["run"] not in ids | reused]
+    if reference:
+        power += [r for r in read(previous / "power.csv") if r["run"] in reused]
     if ids:
         power += read(fresh / "power.csv")
     write(dest / "power.csv", power)
     provenance = []
     for r in logs:
         key = r["run"]
-        folder = fresh if key in ids else REP
+        folder = fresh if key in ids else previous if key in reused else REP
         for file in {key + ".csv", key.removesuffix("-log") + ".csv"}:
             shutil.copyfile(folder / file, dest / file)
         provenance.append(
@@ -328,21 +363,25 @@ def validate_repeat(out, tools, dest):
                 "series": "repeat",
                 "key": key,
                 "tool": repeat(key),
-                "origin": "new" if key in ids else "AC repeat v0.1.0",
+                "origin": "new"
+                if key in ids
+                else "rust-reference.zip"
+                if key in reused
+                else "AC repeat v0.1.0",
             }
         )
     for name, needed in [
         ("fixtures.sha256", bool(paired(tools) - {"rust"})),
         ("median-inputs.sha256", "rust" in tools),
     ]:
-        src = (fresh if needed else REP) / name
+        src = (fresh if needed else previous) / name
         if sha(src) != sha(REP / name):
             raise ValueError(f"Fixture mismatch {name}")
         shutil.copyfile(src, dest / name)
     images = []
     hashes = []
     for tool, root in [("python", "python/"), ("dotnet", "managed/")]:
-        folder = fresh if tool in paired(tools) else REP
+        folder = fresh if tool in paired(tools) else previous
         images.extend(
             s
             for s in (folder / "images.txt").read_text().splitlines()
@@ -382,6 +421,23 @@ def render(paper, dest):
     subprocess.run([sys.executable, "-B", script], check=True)
 
 
+def reference_data(out, folder):
+    ref = json.loads((out / "run.json").read_text()).get("reference")
+    if not ref:
+        return None
+    source = out / "rust-reference.zip"
+    if sha(source) != ref["sha256"]:
+        raise ValueError("Reference archive changed")
+    with zipfile.ZipFile(source) as z:
+        for name in z.namelist():
+            path = Path(name)
+            if len(path.parts) == 3 and path.parts[1] in ("raw", "repeat"):
+                dest = folder / path.parts[1] / path.name
+                dest.parent.mkdir(exist_ok=True)
+                dest.write_bytes(z.read(name))
+    return folder
+
+
 def assemble(out, tools, root=None):
     if not __debug__:
         raise RuntimeError("Enable assertions")
@@ -391,8 +447,10 @@ def assemble(out, tools, root=None):
     rep = dest / "repeat"
     raw.mkdir(parents=True)
     (rep / "raw").mkdir(parents=True)
-    provenance = validate_primary(out, tools, raw)
-    provenance += validate_repeat(out, tools, rep / "raw")
+    with tempfile.TemporaryDirectory() as work:
+        ref = reference_data(out, Path(work))
+        provenance = validate_primary(out, tools, raw, ref)
+        provenance += validate_repeat(out, tools, rep / "raw", ref)
     write(dest / "provenance.csv", provenance)
     subprocess.run(
         [sys.executable, "-B", L / "release/analyze.py", raw, dest / "summary"],
@@ -428,11 +486,13 @@ def assemble(out, tools, root=None):
     from claims import summarize
 
     summarize(dest, tools)
+    if tools & {"matlab", "scipy"}:
+        from external_summary import summarize_external
+
+        summarize_external(out, tools, dest)
 
 
 if __name__ == "__main__":
-    import tempfile
-
     out = HERE.parents[3]
     meta = json.loads((out / "run.json").read_text())
     if sys.argv[1:] == ["--assemble"]:

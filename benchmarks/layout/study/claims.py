@@ -29,8 +29,27 @@ MAP = {
 }
 
 
+def fresh_repeats(provenance):
+    # MATLAB records the process as matlab-N-log and verifies matlab-N.csv.
+    return {
+        r["key"].removesuffix("-log")
+        for r in provenance
+        if r["series"] == "repeat" and r["origin"] == "new"
+    }
+
+
 def summarize(dest, tools):
-    write(dest / "mapping.csv", [{"group": k, "files": v} for k, v in MAP.items()])
+    mapping = MAP.copy()
+    if tools & {"matlab", "scipy"}:
+        mapping["external"] += " summary/external.csv summary/comparison-origins.csv"
+        mapping["additional"] += (
+            " summary/external.csv summary/median-512-estimates.csv"
+        )
+        mapping["public"] += " summary/binding-peaks.csv (shared process peaks)"
+        mapping["resident-fft"] = (
+            "summary/fft-resident.csv summary/fft-processes.csv ../fft/"
+        )
+    write(dest / "mapping.csv", [{"group": k, "files": v} for k, v in mapping.items()])
     matrix = read(dest / "summary/matrix.csv")
     runs = read(dest / "raw/runs.csv")
     samples = read(dest / "raw/samples.csv")
@@ -38,6 +57,7 @@ def summarize(dest, tools):
     checked = read(repeat / "checks.csv")
     provenance = read(dest / "provenance.csv")
     current = {r["key"] for r in provenance if r["origin"] == "new"}
+    fresh = fresh_repeats(provenance)
     checks = {
         "primary": len(runs),
         "new_primary": sum(r["run_id"] in current for r in runs),
@@ -45,7 +65,7 @@ def summarize(dest, tools):
         "observations": len(samples),
         "warmups": sum(int(r["warmup"]) for r in samples),
         "repeat": len(checked),
-        "new_repeat": sum(r["run"] in current for r in checked),
+        "new_repeat": sum(r["run"] in fresh for r in checked),
         "repeat_power": len(read(dest / "repeat/raw/power.csv")),
         "traversal": len(read(dest / "raw/traversal.csv")),
         "instrumented": len(read(dest / "raw/lookup-counts.csv")),

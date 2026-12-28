@@ -75,6 +75,9 @@ def stage(work, out):
         )
     )
     if os.environ.get("CP_SMOKE"):
+        change(release / "external.py", "range(5 if n == 256 else 3)", "range(1)")
+        change(release / "extra.py", "for rep in range(3):", "for rep in range(1):")
+        change(rep / "binding_trials.py", "for run in (1, 2, 3):", "for run in (1,):")
         change(
             base / "layout.rs",
             "[(16, 64), (32, 128), (16, 256), (32, 512)]",
@@ -98,6 +101,23 @@ def stage(work, out):
         path.write_text(
             s[: s.index("    desc =")] + s[s.index("    desc =") :].replace("224", "16")
         )
+    # Keep one peak per binding process. Several timed calls can share it.
+    runner = rep / "run.py"
+    change(
+        runner,
+        "                status = child.wait(timeout=30)",
+        """                import time
+                deadline = time.monotonic() + 30
+                while True:
+                    pid, rc, usage = os.wait4(child.pid, os.WNOHANG)
+                    if pid:
+                        status = child.returncode = os.waitstatus_to_exitcode(rc)
+                        append("rss.csv", run=key, peak_rss_bytes=usage.ru_maxrss)
+                        break
+                    if time.monotonic() >= deadline:
+                        raise subprocess.TimeoutExpired(cmd, 30)
+                    time.sleep(0.05)""",
+    )
     driver = rep / "binding_trials.py"
     change(
         driver,

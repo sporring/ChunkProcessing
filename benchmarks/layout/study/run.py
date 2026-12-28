@@ -13,7 +13,7 @@ import sys
 import tempfile
 import traceback
 import zipfile
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 from evidence import AC, REP, L, paired, power_ok, read, required, select, sha
@@ -63,7 +63,7 @@ FILES = [
 
 
 def now():
-    return datetime.now(timezone.utc).isoformat(timespec="milliseconds")
+    return datetime.now(UTC).isoformat(timespec="milliseconds")
 
 
 def output(*args, cwd=ROOT):
@@ -208,6 +208,14 @@ def environment(args, out, tools):
         missing.append("12 GiB free disk space")
     if missing:
         raise RuntimeError("Missing prerequisites: " + ", ".join(missing))
+    if "matlab" in tools:
+        versions["matlab"] = output(
+            os.environ["MATLAB"],
+            "-singleCompThread",
+            "-batch",
+            "disp(version);disp(ver('images').Version);assert(maxNumCompThreads==1);"
+            "assert(license('test','image_toolbox'));assert(exist('medfilt3','file')~=0)",
+        )
     hardware = [
         x.strip()
         for x in output("system_profiler", "SPHardwareDataType").splitlines()
@@ -238,7 +246,7 @@ def environment(args, out, tools):
             + [
                 "-c",
                 "import numpy"
-                + (", scipy.ndimage" if "python" in paired(tools) else "")
+                + (", scipy.ndimage, scipy.fft" if "python" in paired(tools) else "")
                 + (", tifffile" if "rust" in tools else ""),
             ],
             check=True,
@@ -362,13 +370,6 @@ def collect(args, out, tools, work, meta):
                 itk,
             )
             run("cmake", "--build", target)
-    if "matlab" in tools:
-        run(
-            os.environ["MATLAB"],
-            "-singleCompThread",
-            "-batch",
-            "disp(version);disp(ver('images').Version);assert(maxNumCompThreads==1);assert(license('test','image_toolbox'))",
-        )
     if paired(tools) - {"rust"}:
         bindings(args, work, out, paired(tools), run)
 
@@ -386,6 +387,8 @@ def collect(args, out, tools, work, meta):
 
     before = binaries()
     (out / "binaries.json").write_text(json.dumps(before, indent=2))
+    if tools & {"matlab", "scipy"}:
+        driver(b / "study/external_fft.py")
     if "rust" in tools:
         driver(
             rel / "stream.py", *([16, 35] if args.smoke else [512, 512, 1024, 32, 35])
@@ -436,6 +439,52 @@ def archive(out):
     print(dest, sha(dest))
 
 
+def reuse_rust(path, out):
+    """Keep the original ZIP. Import only verified data, never execute a prior driver."""
+    target = out / "rust-reference.zip"
+    shutil.copyfile(path, target)
+    with zipfile.ZipFile(target) as z:
+        (header,) = [
+            p for p in z.namelist() if p.count("/") == 1 and p.endswith("/run.json")
+        ]
+        root = header.removesuffix("run.json")
+        previous = json.loads(z.read(header))
+        if (
+            previous["status"] != "complete"
+            or set(previous["tools"]) != select(["rust"])
+            or previous["bindings"] != "development from snapshot"
+        ):
+            raise ValueError("Expected a complete --tool rust development archive")
+        for line in z.read(root + "SHA256SUMS").decode().splitlines():
+            digest, name = line.split("  ", 1)
+            if hashlib.sha256(z.read(root + name)).hexdigest() != digest:
+                raise ValueError("Reference checksum mismatch " + name)
+
+        def numerical(manifest):
+            return {
+                k: v
+                for k, v in manifest.items()
+                if not k.startswith("benchmarks/layout/study/")
+            }
+
+        if numerical(json.loads(z.read(root + "source.json"))) != numerical(
+            json.loads((out / "source.json").read_text())
+        ):
+            raise ValueError(
+                "Rust reference code, bindings or benchmark inputs changed. Include rust in --tool instead."
+            )
+        host = json.loads(z.read(root + "host.json"))
+        current = json.loads((out / "host.json").read_text())
+        for k in ("hardware", "sw_vers", "rustc -Vv", "numpy", "scipy"):
+            if host[k] != current[k]:
+                raise ValueError(f"Different {k} in Rust reference")
+        return {
+            "build": previous["build"],
+            "start": previous["start"],
+            "sha256": sha(target),
+        }
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -445,15 +494,25 @@ def main():
     )
     parser.add_argument("--emd", type=Path, default=L / "build/release/emd_5880.map.gz")
     parser.add_argument(
+        "--reuse-rust",
+        type=Path,
+        metavar="ZIP",
+        help="include matching prior --tool rust development measurements with fresh external runs",
+    )
+    parser.add_argument(
         "--packages",
         type=Path,
         help="Directory containing published core wheel and/or nupkg",
     )
     parser.add_argument(
-        "--version", default="0.2.0", help="Expected package version with --packages (default: %(default)s)"
+        "--version",
+        default="0.2.0",
+        help="Expected package version with --packages (default: %(default)s)",
     )
     parser.add_argument(
-        "--tiered", action="store_true", help="enable tiered compilation for a separate .NET comparison"
+        "--tiered",
+        action="store_true",
+        help="enable tiered compilation for a separate .NET comparison",
     )
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--smoke", action="store_true")
@@ -461,6 +520,12 @@ def main():
     mode.add_argument("--preflight", action="store_true")
     args = parser.parse_args()
     tools = set() if args.replay else select(args.tool)
+    if args.reuse_rust and (
+        not tools or tools - {"scipy", "matlab", "itk"} or args.packages
+    ):
+        parser.error(
+            "--reuse-rust requires external tools only and development bindings"
+        )
     kind = (
         "replay"
         if args.replay
@@ -514,10 +579,18 @@ def main():
     out = (
         ROOT
         / "target/manuscript"
-        / (datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ") + "-" + kind)
+        / (datetime.now(UTC).strftime("%Y%m%dT%H%M%S%fZ") + "-" + kind)
     )
     out.mkdir(parents=True)
-    print(out, required(tools), flush=True)
+    from external_fft import schedule
+
+    print(
+        out,
+        required(tools),
+        "additional resident FFT launches:",
+        len(list(schedule(tools, args.smoke))),
+        flush=True,
+    )
     meta = {
         "mode": kind,
         "start": now(),
@@ -536,6 +609,9 @@ def main():
         )
         if not args.replay:
             environment(args, out, tools)
+        if args.reuse_rust:
+            meta["reference"] = reuse_rust(args.reuse_rust, out)
+            (out / "run.json").write_text(json.dumps(meta, indent=2))
         if kind in ("measurement", "smoke"):
             with tempfile.TemporaryDirectory(dir=out.parent) as tmp:
                 collect(args, out, tools, Path(tmp) / "work", meta)

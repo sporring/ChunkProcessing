@@ -6,6 +6,18 @@ results carry their own revision and source fingerprint.
 
     sh benchmarks/layout/study/m1.sh --tool rust
 
+For the [matched SciPy and MATLAB comparisons](external.md), including
+forward and inverse resident real FFTs at 256³ and 512³, use a matching
+Rust campaign from the paper or refresh all three tools together.
+
+    sh benchmarks/layout/study/m1.sh --tool scipy,matlab --reuse-rust ../ChunkProcessingReport/evidence/campaign.zip
+    sh benchmarks/layout/study/m1.sh --tool rust,scipy,matlab
+
+The first command requires an unchanged numerical and binding snapshot.
+The second also reruns the Rust, Python and .NET study. Both retain ITK.
+Results include the full matrix, memory, FFT and cost-estimate CSVs
+under `analysis/summary/`. These commands leave the report unchanged.
+
 New .NET measurements run with `DOTNET_TieredCompilation=0` for both
 F# Interactive and FFT. The selected setting is recorded in `host.json`.
 Keep cold visits separate from warm timings. Add `--tiered` for a separate
@@ -48,9 +60,9 @@ separate so it cannot silently combine builds or power sessions.
 | `--tool rust` (default) | 385 primary launches including .NET FFT, separate traversal experiments and 33 repeat records including Python and .NET |
 | `--tool python` | Python and the paired small NumPy/SciPy calls |
 | `--tool dotnet` | Public volume and plane calls, private labelling diagnostic and FFT |
-| `--tool scipy` or `--tool numpy` | Both array libraries, including Python in the paired trials |
+| `--tool scipy` or `--tool numpy` | Both array libraries, including Python in the paired trials and resident FFT |
 | `--tool itk` | ITK at one work unit. Requires CMake and ITK, set `ITK_DIR` to the directory containing ITKConfig.cmake |
-| `--tool matlab` | MATLAB with Image Processing Toolbox. Set `MATLAB` to the executable if needed |
+| `--tool matlab` | MATLAB including resident FFT with Image Processing Toolbox. Set `MATLAB` to the executable if needed |
 | `--tool all` | All primary and repeat records, including independent external runs |
 
 Repeat the flag or separate tools by commas. `--preflight` checks prerequisites
@@ -72,7 +84,7 @@ The AC [primary](../ac/README.md) and [repeat](../ac-repeat/README.md)
 raw keys, repetitions, warm-up flags, fixtures, rotation and independent
 oracles define coverage. Filter after scheduling. Never fill a selected
 slot with an old time. Carry unselected observations forward explicitly.
-Count the FFT under dotnet and both alternating Python and NumPy/SciPy
+Count the streaming FFT under dotnet and both alternating Python and NumPy/SciPy
 public trials under one paired driver. Timing a subset changes intervening
 work, cache and thermal history. Cross-campaign ratios are descriptive.
 
