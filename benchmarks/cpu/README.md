@@ -117,7 +117,7 @@ planes for maximum, three- and five-tap X passes and a 128² median plane.
 The original `axis_fma_f32` still means five taps. `axis3_fma_f32` uses
 the middle three coefficients. Both use a scalar fused oracle including
 clipped edges. There are 38 image cases and 20 FFT cases by default. The full sweep
-includes 102 image cases and 48 FFT cases.
+includes 102 image cases and 60 FFT cases.
 The output shape in the CSV counts samples processed per call. Both 5³
 medians read five independent planes and produce one. The inputs use
 the same random integer intensities, exactly representable in Float32.
@@ -139,6 +139,11 @@ execution. Scratch counts explicit caller buffers. Process RSS, verifier
 arrays, instruction counters and binding overhead are outside this probe.
 
 ## Evidence
+
+The [four-machine comparison](../results/cpu/fft-fbcd91e.md) covers
+the full image and FFT sweeps on EPYC, Ryzen, Intel Mac and Apple M1.
+The [Windows follow-up](WINDOWS_HANDOVER.md) isolates the effect of
+transfer group size at a fixed FFT length on Ryzen.
 
 See the paired M1 checks for [short X passes](../results/cpu/m1-axis-dispatch/README.md)
 and [stretch and byte reductions](../results/cpu/m1-byte-dispatch/README.md).
