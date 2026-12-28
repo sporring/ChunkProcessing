@@ -66,7 +66,7 @@ def link(artifacts, info):
                 features = set(record["features"])
                 expected = {"cpu-dispatch", "fft"}
                 if name != "shipping":
-                    expected.add(f"x86-{name}-trial")
+                    expected.add(probe.isolated_feature(name))
                 if features != expected or name in builds:
                     raise ValueError(f"Unexpected {name} features {features}")
                 builds[name] = {"features": sorted(features), "sha256": digest(path)}

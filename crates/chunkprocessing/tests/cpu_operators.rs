@@ -435,3 +435,22 @@ fn mixed_byte_statistics_preserve_outer_merge_order() {
     verify(data);
     verify(&signed);
 }
+
+#[test]
+fn packed_count_crosses_dispatch_boundary_with_padded_rows() {
+    for rows in [15, 16, 17, 33] {
+        for offset in 0..4 {
+            let mut words = vec![u64::MAX; rows + offset + 1];
+            let mut expected = 0;
+            for (i, word) in words[offset..offset + rows].iter_mut().enumerate() {
+                *word = (i as u64 + 13).wrapping_mul(0x9e3779b97f4a7c15) >> 3;
+                for bit in 0..61 {
+                    expected += (*word >> bit) & 1;
+                }
+            }
+            let mask =
+                chunkprocessing::BinaryView::packed(&words[offset..offset + rows], 61).unwrap();
+            assert_eq!(mask.count(), expected);
+        }
+    }
+}

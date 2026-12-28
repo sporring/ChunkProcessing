@@ -62,14 +62,21 @@ class IsolationTests(unittest.TestCase):
     def test_only_one_changed_feature(self):
         for name in isolate.CANDIDATES:
             self.assertEqual(
-                probe.cargo_flags(name),
+                probe.cargo_flags(name, isolated=True),
                 [
+                    "--no-default-features",
                     "--features",
-                    "fft",
+                    "cpu-dispatch,fft",
                     "--features",
-                    f"chunkprocessing/x86-{name}-trial",
+                    "chunkprocessing/x86-packed-count"
+                    if name == "count"
+                    else f"chunkprocessing/x86-{name}-trial",
                 ],
             )
+        self.assertEqual(
+            probe.cargo_flags("shipping", isolated=True),
+            ["--no-default-features", "--features", "cpu-dispatch,fft"],
+        )
         self.assertEqual(probe.cargo_flags("shipping"), ["--features", "fft"])
 
     def test_balanced_process_order(self):

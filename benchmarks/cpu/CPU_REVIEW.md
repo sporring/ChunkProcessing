@@ -4,11 +4,12 @@
 plan now stages at most eight signals for 512-point strided FFTs. Arm,
 256 and 1,024 keep their existing groups. The measurements below used
 forced groups before the change. The [native follow-up](../results/cpu/x86-afa8734.md)
-confirms gains on the public plan. The AVX2 kernels remain opt-in.
-The [grouped five-tap repeat](../results/cpu/x86-aea0c1d.md) recovered
-the Intel Mac loss. Small AMD convolution losses and a larger EPYC
-dense Z FFT slowdown warrant separate tests of the two AVX2 kernels.
-Use the [independent and shared-buffer protocol](ISOLATION.md) for this decision.
+confirms gains on the public plan. Packed count now uses AVX2 by default from 16 words.
+The [isolated trials](../results/cpu/x86-ae04e2a.md) confirm gains for
+packed count and UInt16 maximum. The earlier EPYC Z FFT loss did not
+recur at the same scale. In the maximum-only executable the Intel
+five-tap loop shrank again. The [native comparison](NATIVE.md) checks maximum and five-tap
+grouping in the consumer library. Both remain opt-in pending those results.
 
 ## Fixed-length evidence
 

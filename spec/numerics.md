@@ -135,7 +135,7 @@ their existing code, including AArch64 dot products.
 |---|---|---|
 | `intensity::stretch_into` | AVX2 and FMA for clamped integer pairs and eligible full-range integer stores with Float32 working precision | Exact rounded, saturated output. For [0,4000] → [255,7], the rounded Float32 scale gives 23 at 3750. Splitting the multiply and add incorrectly gives 22. Preserve endpoint checks, constant ranges and the Float64 paths. |
 | `Statistics::of` | AVX2 for UInt8 and Int8 | Identical records including the centered moment. Preserve 2¹⁵ integer partials, 2²⁰ outer blocks and ordered floating merges. |
-| `BinaryView::count` | AVX2 for byte truth and POPCNT for packed words with independent feature checks | Each nonzero byte counts once. Count all active bits of validated words, including short final rows. Accumulate in UInt64. |
+| `BinaryView::count` | AVX2 for byte truth and packed spans from 16 words, POPCNT for shorter or non-AVX2 packed spans when available | Each nonzero byte counts once. Count all active bits of validated words, including short final rows. Accumulate in UInt64. |
 
 Test misaligned starts, vector boundaries, zero-length typed spans, signed
 extremes, partial blocks, reversed ranges, scratch-free execution and guard
@@ -144,8 +144,8 @@ views from creating masks and validating padding in the CPU probe.
 
 ## x86-64 image kernel trials
 
-Compare packed word counts from the existing POPCNT path with an
-independently accumulated reduction and AVX2 compiler vectorization.
+Compare [default packed counting](operations/binary-images.md#packed-population-count-dispatch)
+with the POPCNT control and an independently accumulated reduction.
 Validate the borrowed words once. Include unaligned vector starts,
 word and row tails, invalid padding, zero and full masks, and the
 combined threshold and count. The sum is exact in UInt64.

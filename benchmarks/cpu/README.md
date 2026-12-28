@@ -12,6 +12,10 @@ power, disable energy saving if practical and close competing jobs.
 | Linux | `bash benchmarks/cpu/linux.sh` |
 | Windows PowerShell | `./benchmarks/cpu/windows.ps1` |
 
+For the targeted x86-64 follow-up use
+[`--native-bindings`](NATIVE.md#commands). It times the actual shared
+library exports, including argument validation and dispatch.
+
 The default measures three independent release builds of the numerical
 core including FFTs. Storage and interop are outside the probe.
 
@@ -21,8 +25,8 @@ core including FFTs. Storage and interop are outside the probe.
 | shipping | Same target, normal Cargo features | What does a locally built generic library deliver? |
 | native | Dispatch disabled, `-Ctarget-cpu=native` | How much does whole-machine tuning change? |
 
-Shipping refers to the current source configuration. These timings do
-not include interop. Keep the executables on their build machine. Run
+Outside the historical isolation control, shipping refers to the current
+source configuration. These three profiles time Rust calls directly. Keep the executables on their build machine. Run
 natively, especially on Apple Silicon.
 
 - `--fft-only` selects the [FFT cases](#fft-protocol) on all three platforms.
@@ -31,7 +35,7 @@ natively, especially on Apple Silicon.
 - `--isolate-images --sweep` runs the [independent x86-64 trials](ISOLATION.md)
   and repeats the key comparisons with shared buffers. This is the
   follow-up to the [combined trial results](../results/cpu/x86-aea0c1d.md).
-- `--image-trials` adds [three x86-64 image experiments](#x86-64-image-trials)
+- `--image-trials` adds [the combined x86-64 trial](#x86-64-image-trials)
   to the ordinary profiles and checks the public FFT plans in the same run.
 - `--fma-control` adds two local builds holding AVX2 enabled, with FMA
   explicitly disabled and enabled respectively. The portable executable
@@ -145,7 +149,8 @@ arrays, instruction counters and binding overhead are outside this probe.
 
 ## x86-64 image trials
 
-For the next native measurements use [the isolated commands](ISOLATION.md#commands).
+See [the isolated commands](ISOLATION.md#commands) and the
+[three-host results at ae04e2a](../results/cpu/x86-ae04e2a.md).
 The following protocol retains the combined comparison.
 
 The [native results at afa8734](../results/cpu/x86-afa8734.md) include
@@ -167,9 +172,10 @@ M1 sweep without the trial flag. These runs include all 60 FFT cases.
 The driver checks CPU features in the baseline build and runs the release
 unit, axis, operator, binary, FFT and allocation tests before timing. The extra
 `image_trial` build adds only the `chunkprocessing/x86-image-trials`
-Cargo feature to shipping. It uses AVX2 for packed counts of 16 words
-or more and for full-width 3D UInt16 maximum. It also groups the five-tap
-Float32 X pass on FMA-capable targets. Check all 34 five-tap shapes,
+Cargo feature to shipping. Both builds now use AVX2 for packed counts of
+16 words or more. The trial adds AVX2 full-width 3D UInt16 maximum
+and groups the five-tap Float32 X pass on FMA-capable targets.
+Check all 34 five-tap shapes,
 both three-tap controls, both maximum layouts, standalone counts and
 threshold plus count. Compare the other rows for
 unintended changes. The trial must match every shipping fingerprint and

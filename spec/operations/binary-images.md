@@ -143,3 +143,13 @@ including a call that can immediately zero its output at an erosion
 boundary. Ignore any unneeded planes in a larger Rust window. No validation
 state survives a call. Poisoning the last input row between calls must
 cause rejection before any write, even at the same address.
+
+## Packed population count dispatch
+
+In default x86-64 builds, validated spans of at least 16 UInt64 words
+use the AVX2 reduction when AVX and AVX2 are available. Short spans
+and processors without AVX2 retain the POPCNT path where supported
+and the portable reduction otherwise. The cutoff counts active words
+across rows, including validated zero padding. No widening of the
+borrow, allocation, repacking or approximate counts. All paths return
+the same UInt64 sum. AArch64 and portable builds retain their loops.

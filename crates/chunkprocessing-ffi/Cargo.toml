@@ -8,5 +8,9 @@ publish = false
 [lib]
 crate-type = ["cdylib"]
 
+[features]
+# The native CPU probe disables this default to reproduce the POPCNT control.
+default = ["chunkprocessing/x86-packed-count"]
+
 [dependencies]
-chunkprocessing = { path = "../chunkprocessing", features = ["fft"] }
+chunkprocessing = { path = "../chunkprocessing", default-features = false, features = ["cpu-dispatch", "fft"] }

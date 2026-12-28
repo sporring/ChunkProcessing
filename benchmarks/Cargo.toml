@@ -30,7 +30,7 @@ name = "cp-keypoints"
 path = "keypoints/plan.rs"
 
 [features]
-default = ["cpu-dispatch"]
+default = ["cpu-dispatch", "chunkprocessing/x86-packed-count"]
 cpu-dispatch = ["chunkprocessing/cpu-dispatch"]
 fft = ["chunkprocessing/fft"]
 

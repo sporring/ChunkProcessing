@@ -1,15 +1,17 @@
 # Isolated x86-64 image trials
 
 Run `--isolate-images --sweep` on a clean revision with AC power and
-Rust 1.101.0. Keep the existing default, portable and combined builds.
-The new mode uses four release configurations with the ordinary target,
-FFT and CPU dispatch. Only the following feature differs from shipping.
+Rust 1.101.0. The four release configurations keep the ordinary target, FFT and CPU
+dispatch. In this mode only, `shipping` names the baseline from the
+[original isolation study](../results/cpu/x86-ae04e2a.md). The `count`
+profile now matches the default feature set. For the current shared
+library comparison use [the native probe](NATIVE.md).
 
 | Profile | Additional core feature | Numerical operation |
 |---|---|---|
-| shipping | none | Current defaults |
+| shipping | none | Pre-promotion baseline, POPCNT where available |
 | maximum | x86-maximum-trial | Full-width 3D UInt16 maximum under AVX2 |
-| count | x86-count-trial | AVX2 packed count from 16 words, POPCNT fallback |
+| count | x86-packed-count | AVX2 packed count from 16 words, POPCNT fallback |
 | axis | x86-axis-trial | Five-tap Float32 X grouping under AVX and FMA |
 
 Preserve the existing numerical contracts, including partial words,

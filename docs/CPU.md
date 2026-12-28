@@ -50,19 +50,26 @@ four more loops. The checks are independent of short X convolution.
 | Integer stretch | AVX, AVX2, FMA | Float32 arithmetic after endpoint validation for integer pairs or a full-range integer store, including Float32 sources |
 | UInt8 and Int8 statistics | AVX, AVX2 | Preserve partial sums, block boundaries and merge order |
 | Count nonzero bytes | AVX, AVX2 | Each nonzero sample contributes one |
-| Count packed bits | POPCNT | Operate on validated UInt64 words |
+| Count packed bits | AVX, AVX2 from 16 words | POPCNT on shorter spans or without AVX2, portable fallback |
 
-The [opt-in x86-64 image trials](../benchmarks/cpu/README.md#x86-64-image-trials)
-test AVX2 lowering of the same word count for at least 16 words and of
-radius-one UInt16 maximum for full-width 3D rows. The default build
-keeps POPCNT and the ordinary maximum loop. The trial falls back to those
-paths if AVX2 is unavailable. The trial also [groups 32 interior outputs](../spec/operations/axis-pass.md#experimental-five-tap-grouping)
-in the five-tap Float32 X pass under AVX and FMA. This leaves tap order
-and edge computations intact. It needs no caller scratch. Check generated
-code and paired timings on each x86 host before changing the defaults.
-Use the [isolated CPU probe](../benchmarks/cpu/ISOLATION.md) to compare
-`x86-maximum-trial`, `x86-count-trial` and `x86-axis-trial` separately.
-`x86-image-trials` enables all three together. None is enabled by default.
+[Packed counting](../spec/operations/binary-images.md#packed-population-count-dispatch)
+uses the same exact sum of UInt64 population counts on every path.
+In [three-host testing](../benchmarks/results/cpu/x86-ae04e2a.md)
+the AVX2 reduction won all 72 same-buffer pairs. This justifies enabling
+`x86-packed-count` by default. Combined threshold and count improved
+by about 1% on those workloads. The cutoff is in words across the
+validated mask, independent of the number of rows.
+
+Two [x86-64 image trials](../benchmarks/cpu/README.md#x86-64-image-trials)
+remain opt-in. The `x86-maximum-trial` feature uses AVX2 for radius-one
+UInt16 maximum on full-width 3D rows. The `x86-axis-trial` feature
+[groups 32 interior outputs](../spec/operations/axis-pass.md#experimental-five-tap-grouping)
+in the five-tap Float32 X pass with AVX and FMA. Both preserve order,
+edges and caller scratch. `x86-image-trials` enables both alongside
+packed counting. Use the [native library probe](../benchmarks/cpu/NATIVE.md)
+to measure the actual binding exports and the
+[isolated probe](../benchmarks/cpu/ISOLATION.md) for individual features
+against the earlier baseline.
 
 The [CPU helper](../crates/chunkprocessing-cpu/src/lib.rs) checks features
 once per span. Builds which already target the requested features use the

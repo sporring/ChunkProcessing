@@ -283,17 +283,22 @@ def supports_fma_control(features):
     )
 
 
-def cargo_flags(name):
-    flags = (
-        []
-        if name in ("shipping", "image_trial", *CANDIDATES)
-        else ["--no-default-features"]
-    )
+def isolated_feature(name):
+    return "x86-packed-count" if name == "count" else f"x86-{name}-trial"
+
+
+def cargo_flags(name, isolated=False):
+    if isolated:
+        # Keep the pre-promotion baseline for the one-feature experiments.
+        flags = ["--no-default-features", "--features", "cpu-dispatch,fft"]
+        if name in CANDIDATES:
+            flags.extend(["--features", f"chunkprocessing/{isolated_feature(name)}"])
+        return flags
+
+    flags = [] if name in ("shipping", "image_trial") else ["--no-default-features"]
     flags.extend(["--features", "fft"])
     if name == "image_trial":
         flags.extend(["--features", "chunkprocessing/x86-image-trials"])
-    elif name in CANDIDATES:
-        flags.extend(["--features", f"chunkprocessing/x86-{name}-trial"])
     return flags
 
 
@@ -307,7 +312,7 @@ def build(name, triple, artifacts=None):
         "avx2": ["-Ctarget-feature=+avx2,-fma"],
         "avx2_fma": ["-Ctarget-feature=+avx2,+fma"],
     }[name]
-    flags = cargo_flags(name)
+    flags = cargo_flags(name, isolated=artifacts is not None)
     env = dict(
         os.environ,
         CARGO_PROFILE_RELEASE_STRIP="none",
@@ -428,7 +433,7 @@ def main():
     parser.add_argument(
         "--image-trials",
         action="store_true",
-        help="compare x86-64 grouped five-tap FMA, AVX2 maximum and packed count",
+        help="compare x86-64 grouped five-tap FMA and AVX2 maximum",
     )
     parser.add_argument(
         "--isolate-images",
@@ -436,7 +441,12 @@ def main():
         help="compare individual x86 image features in separate processes and shared buffers",
     )
     parser.add_argument(
-        "--cpu", type=int, help="Linux CPU for timed --isolate-images children"
+        "--native-bindings",
+        action="store_true",
+        help="compare binding libraries with identical buffers",
+    )
+    parser.add_argument(
+        "--cpu", type=int, help="Linux CPU for timed isolated or native comparisons"
     )
     parser.add_argument("--quick", action="store_true", help="smoke test only")
     parser.add_argument(
@@ -453,8 +463,19 @@ def main():
         help="add FFT length and batch controls, plus image width and working set sweeps",
     )
     args = parser.parse_args()
-    if args.cpu is not None and (not args.isolate_images or sys.platform != "linux"):
-        parser.error("--cpu requires --isolate-images on Linux")
+    if args.cpu is not None and (
+        not (args.isolate_images or args.native_bindings) or sys.platform != "linux"
+    ):
+        parser.error("--cpu requires --isolate-images or --native-bindings on Linux")
+    if args.native_bindings and (
+        args.isolate_images
+        or args.image_trials
+        or args.fft_only
+        or args.portable_only
+        or args.fma_control
+        or args.sweep
+    ):
+        parser.error("--native-bindings is a standalone comparison")
     if args.isolate_images and (
         args.image_trials or args.fft_only or args.portable_only or args.fma_control
     ):
@@ -496,6 +517,7 @@ def main():
     if args.isolate_images:
         import isolate
 
+        info["isolation_baseline"] = "cpu-dispatch,fft without x86-packed-count"
         profiles = list(isolate.PROFILES)
         artifacts = {}
         try:
@@ -519,6 +541,16 @@ def main():
         profiles={},
         runs=[],
     )
+    if args.native_bindings:
+        import native
+
+        try:
+            native.run(info, out, args.quick, args.cpu)
+        except ValueError as error:
+            parser.error(str(error))
+        if args.store or (args.out is None and info["os"] == "Darwin"):
+            sharing_instructions(out, info)
+        return
     executables = {}
     for name in profiles:
         executable, profile = (
