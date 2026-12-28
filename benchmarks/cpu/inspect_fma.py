@@ -9,13 +9,38 @@ import sys
 from probe import ROOT, TARGET
 
 
+def axis_symbol(line):
+    return "with_fma" in line and "fused" in line and "axis" in line
+
+
+def disassemble(exe):
+    def run(*cmd):
+        print(f"Running {cmd[0]} on {exe}", file=sys.stderr, flush=True)
+        try:
+            return subprocess.check_output([*cmd, exe], text=True, timeout=30)
+        except subprocess.TimeoutExpired as error:
+            raise ValueError(
+                f"{cmd[0]} timed out after {error.timeout} seconds"
+            ) from error
+
+    if sys.platform == "darwin":
+        # Older otool-classic may spend minutes symbolizing the entire executable.
+        symbols = [
+            line.split()[-1] for line in run("nm").splitlines() if axis_symbol(line)
+        ]
+        if len(symbols) != 1:
+            raise ValueError(f"Expected one fused axis symbol, found {len(symbols)}")
+        return run("objdump", "-d", f"--disassemble-symbols={symbols[0]}")
+    return run("objdump", "-d")
+
+
 def vector_loops(lines):
     """Infer taps and pixels from straight-line AVX Float32 FMA/store blocks."""
     active = False
     fmas = stores = 0
     for line in lines:
         if line.rstrip().endswith(":"):
-            active = "with_fma" in line and "fused" in line and "axis" in line
+            active = axis_symbol(line)
             fmas = stores = 0
         elif active:
             if re.search(r"\bvfmadd\d+ps\s+.*%ymm", line):
@@ -36,8 +61,7 @@ def inspect_pair(directory, target=TARGET):
         digest = hashlib.sha256(exe.read_bytes()).hexdigest()
         if digest != host["profiles"][profile]["binary_sha256"]:
             raise ValueError(f"{exe} differs from the measured {profile} executable")
-        cmd = ["otool", "-tvV"] if sys.platform == "darwin" else ["objdump", "-d"]
-        assembly = subprocess.check_output([*cmd, exe], text=True)
+        assembly = disassemble(exe)
         loops = list(vector_loops(assembly.splitlines()))
         if sorted(taps for taps, _ in loops) != [3, 5]:
             raise ValueError(f"Unrecognized or ambiguous {profile} loops {loops}")
