@@ -1,5 +1,5 @@
 //! Compare the pre-window plane API, one checked window per call and reuse.
-//! Build against two libraries as described in PLANE_WINDOW.md.
+//! Build against two libraries as described in PLANE_WINDOW.md at 2bb1331.
 use chunkprocessing::{derivative, median, PlaneWindow, ViewMut};
 use std::{hint::black_box, time::Instant};
 

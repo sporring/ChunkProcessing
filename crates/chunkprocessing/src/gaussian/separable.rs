@@ -143,7 +143,7 @@ impl Gaussian {
         }
     }
 
-    // CPU tuning (docs/CPU.md): retain only references to complete XY owners
+    // CPU tuning (notes/CPU.md): retain only references to complete XY owners
     // for the first pass. Handle pitched rows without packing a plane.
     fn source_plane<T: Pixel>(
         &self,

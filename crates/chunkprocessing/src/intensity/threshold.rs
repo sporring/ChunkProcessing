@@ -64,7 +64,7 @@ pub(crate) fn run<T: Copy + PartialOrd>(
     if input.len() != output.len() {
         return Err(crate::ImageError::Buffer);
     }
-    // CPU tuning (docs/CPU.md): select once per slice. The M1 release build
+    // CPU tuning (notes/CPU.md): select once per slice. The M1 release build
     // computed both masks when the match was inside the sample loop.
     let pairs = input.iter().zip(output);
     match comparison {

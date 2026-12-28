@@ -317,9 +317,9 @@ The [collected texts](notices/licenses.txt) include C-Blosc and its
 Bitshuffle, FastLZ and zlib-ng attributions, the native compression
 libraries, Moka's NOTICE and Unicode data. The [inventory notes](notices/README.md)
 explain the missing standalone blosc-src license and record its declared
-terms. The [local packages](docs/PACKAGING.md) include these records. Public distribution is pending.
+terms. The [local packages](notes/PACKAGING.md) include these records. Public distribution is pending.
 
-The optional [pipeline benchmark](benchmarks/zarr/README.md) adapts
+The optional [pipeline benchmark](https://github.com/sporring/ChunkProcessing/blob/2bb133114d9ed87a2a5c09a572a4e0808030406b/benchmarks/zarr/README.md) adapts
 StackProcessing's MPL-2.0 ZarrPathBench in a temporary build. Host binaries,
 Zarr.NET, Python Zarr and NumPy are external validation tools. No sibling
 library is bundled in this repository.

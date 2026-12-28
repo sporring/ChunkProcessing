@@ -1,4 +1,4 @@
-// Run twice against matching managed/native builds. See PRODUCTION.md.
+// Run twice against matching managed/native builds. See PRODUCTION.md at 2bb1331.
 open System
 open System.Diagnostics
 open System.IO

@@ -195,7 +195,7 @@ impl<'a, T: Copy, const D: usize> Window<'a, T, D> {
     ) -> Result<()> {
         let region = dst.region();
         self.require(region, [0; D])?;
-        // CPU tuning (docs/CPU.md): traverse each owner once. A packed intersection is
+        // CPU tuning (notes/CPU.md): traverse each owner once. A packed intersection is
         // one run, even if it covers several planes.
         let mut visit = |v: &View<T, D>, part: Region<D>| {
             if let (Some(input), Some(out)) = (v.packed(part), dst.packed_mut(part)) {

@@ -280,13 +280,8 @@ def source_archive(dest, storage):
         "distribution/test/*.cs",
         "distribution/test/*.csproj",
         "spec/**/*.md",
-        "docs/API.md",
-        "docs/MIGRATION.md",
-        "docs/CONSUMER_PROMPTS.md",
-        "docs/STACKPROCESSING_HANDOVER.md",
-        "docs/TYPE_AUDIT.md",
+        "docs/*.md",
         "CHANGELOG.md",
-        "docs/PACKAGING.md",
     ]
     if storage:
         patterns.extend(
@@ -294,8 +289,6 @@ def source_archive(dest, storage):
                 "notices/**/*.txt",
                 "notices/*.tsv",
                 "notices/README.md",
-                "benchmarks/tiff/heap.rs",
-                "benchmarks/tiff/deflate.rs",
                 "tests/fixtures/*.txt",
             ]
         )

@@ -3,7 +3,7 @@
 **Recommendation for evaluation, 20 December 2026.** Benchmark RealFFT for real X transforms and RustFFT for complex Y and Z transforms. Keep streaming, scheduling and temporary storage in StackProcessing. The most promising memory improvement is to write XY spectra directly into independently owned output planes and reuse them for Z. This needs no new FFT-specific chunk type.
 
 **Implementation update.** See the [reusable plans](../spec/operations/fft-plans.md)
-and [M1 measurements](../benchmarks/fft/README.md) for the first integration.
+and [M1 measurements](https://github.com/sporring/ChunkProcessing/blob/2bb133114d9ed87a2a5c09a572a4e0808030406b/benchmarks/fft/README.md) for the first integration.
 The archive below describes the earlier experiment.
 
 ## What the archive measured
@@ -71,6 +71,6 @@ Keep the [spectral conventions](../spec/operations/spectra.md), including the ac
 
 ## Next experiment on Apple M1
 
-Compare the existing StackProcessing FFTW stages, the [current ChunkProcessing FFT](../crates/chunkprocessing/src/fft/spectra.rs), and RustFFT plus RealFFT with both contiguous and independently allocated planes. Keep the candidate dependencies isolated in a benchmark until the comparison justifies adoption. Retain FFTW as a reference and review [distribution terms](../docs/REVIEW.md#licensing-and-attribution) before any bundling.
+Compare the existing StackProcessing FFTW stages, the [current ChunkProcessing FFT](../crates/chunkprocessing/src/fft/spectra.rs), and RustFFT plus RealFFT with both contiguous and independently allocated planes. Keep the candidate dependencies isolated in a benchmark until the comparison justifies adoption. Retain FFTW as a reference and review [distribution terms](REVIEW.md#licensing-and-attribution) before any bundling.
 
 Use the same worker budget, batch partitions, input-preservation rules and output ownership. Test odd and even widths, prime sizes, non-cubic batches and short tails. Verify forward spectra, normalized inverses and round trips. Record planning, first call, warm execution, pinning, bytes copied, live and reserved memory, peak RSS and temporary I/O separately. The decision turns on whether independent planes remove the intermediate batch while sustaining throughput in the real pipeline.

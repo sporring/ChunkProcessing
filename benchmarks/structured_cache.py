@@ -1,4 +1,4 @@
-"""Paired release builds on the same buffers. See WIDE_MORPHOLOGY.md."""
+"""Paired release builds on the same buffers. See WIDE_MORPHOLOGY.md at 2bb1331."""
 
 import argparse
 import csv

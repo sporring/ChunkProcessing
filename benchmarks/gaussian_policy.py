@@ -1,4 +1,4 @@
-"""Compare Float64 Gaussian policies. See QIM_BUFFERS.md for reproduction."""
+"""Compare Float64 Gaussian policies. See QIM_BUFFERS.md at 2bb1331 for reproduction."""
 
 import argparse
 import csv

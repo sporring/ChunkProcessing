@@ -90,7 +90,7 @@ pub fn extrema_output_windowed_into<
         && region.end[x] == shape[x]
         && src.view_at(region.start).region().end[x] == shape[x];
     // CPU tuning: keep the original Windows build after the repeatable
-    // Ryzen three-tap loss. See benchmarks/results/cpu/x86-bf45051.md.
+    // Ryzen three-tap loss. See notes/CPU.md for the placement study.
     // Dispatch once for full-width 3D UInt16 maximum. Among
     // 16-bit samples only the unsigned type has zero as its least value.
     cpu_kernel!(
@@ -107,7 +107,7 @@ pub fn extrema_output_windowed_into<
             && size_of::<T>() == 2
             && size_of::<U>() == 2
             && !T::LEAST.nonzero(),
-        // CPU tuning (docs/CPU.md): a leading-axis slab owns every transverse row at a
+        // CPU tuning (notes/CPU.md): a leading-axis slab owns every transverse row at a
         // given coordinate. Resolve its radius-one support once per plane.
         match (src.leading_slabs(), src.dense_view()) {
             (Some(views), _) if D >= 3 && full_rows => {
@@ -192,7 +192,7 @@ fn extrema_rows<'a, const D: usize, const MIN: bool, T: OrderedSample + 'a, U: R
         let mut left = identity;
         let mut right = identity;
         if full_rows {
-            // CPU tuning (docs/CPU.md): grouping is independent of the X-last
+            // CPU tuning (notes/CPU.md): grouping is independent of the X-last
             // reduction. Compare with one row per iteration on each target.
             // Combine three neighbors per destination load/store. Repeating
             // the last available row in a short group preserves the maximum.
@@ -233,7 +233,7 @@ fn extrema_rows<'a, const D: usize, const MIN: bool, T: OrderedSample + 'a, U: R
             }
         }
         if axes[x] {
-            // CPU tuning (docs/CPU.md): this in-place loop vectorized on M1.
+            // CPU tuning (notes/CPU.md): this in-place loop vectorized on M1.
             // Carry the original left neighbor across vector tails and keep
             // the real halo on each side while overwriting the row.
             let last = out.len() - 1;

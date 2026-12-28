@@ -3,7 +3,7 @@
 Run `--isolate-images --sweep` on a clean revision with AC power and
 Rust 1.101.0. The four release configurations keep the ordinary target, FFT and CPU
 dispatch. In this mode, `shipping` names the baseline from the
-[original isolation study](../results/cpu/x86-ae04e2a.md). The `count`
+[original isolation study](https://github.com/sporring/ChunkProcessing/blob/2bb133114d9ed87a2a5c09a572a4e0808030406b/benchmarks/results/cpu/x86-ae04e2a.md). The `count`
 profile adds only packed counting. Use the [ordinary probe](README.md)
 to measure the current defaults and the [native probe](NATIVE.md)
 for the fixed binding configurations.

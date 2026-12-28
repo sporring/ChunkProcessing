@@ -6,7 +6,7 @@ C++ reference at `cfdd1b93` used `median_nth_slab`. The [qim3d median](filters.m
 has separate defaults and footprint options.
 
 See [dense scalar coverage](../scalar-types.md) for numeric types and
-Boolean majority. Rust, .NET and standalone Python default to zero exterior. Python accepts `mode="reflect"` and the .NET dense overload accepts an explicit reflect flag. The private qim3d adapter keeps reflection when its caller omits the mode. See the [boundary measurements](../../benchmarks/MEDIAN.md#boundary-default).
+Boolean majority. Rust, .NET and standalone Python default to zero exterior. Python accepts `mode="reflect"` and the .NET dense overload accepts an explicit reflect flag. The private qim3d adapter keeps reflection when its caller omits the mode. See the [boundary measurements](https://github.com/sporring/ChunkProcessing/blob/2bb133114d9ed87a2a5c09a572a4e0808030406b/benchmarks/MEDIAN.md#boundary-default).
 
 ## Numerical contract
 
@@ -173,5 +173,5 @@ Native.MedianPlaneInto(shape, z, planes, 2, dst, rental.AsSpan(0, count));
 Check complete results against full sorting and both border conventions.
 Include narrow domains, odd widths, extreme bins, strip seams, repeated
 maxima, dirty and short scratch, guards, no kernel allocations and arbitrary
-Z order. See [production measurements](../../benchmarks/median/PRODUCTION.md)
-and the [pre-change trials](../../benchmarks/median/README.md).
+Z order. See [production measurements](https://github.com/sporring/ChunkProcessing/blob/2bb133114d9ed87a2a5c09a572a4e0808030406b/benchmarks/median/PRODUCTION.md)
+and the [pre-change trials](https://github.com/sporring/ChunkProcessing/blob/2bb133114d9ed87a2a5c09a572a4e0808030406b/benchmarks/median/README.md).

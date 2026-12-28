@@ -1,3 +1,5 @@
 # Auto detect text files and perform LF normalization
 * text=auto
 /notices/** text eol=lf
+/notes export-ignore
+/benchmarks export-ignore

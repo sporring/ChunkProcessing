@@ -1,6 +1,6 @@
 # StackProcessing entry points
 
-This index accounts for 364 named, public, top-level `let` bindings in [StackProcessing.fs at 291d7e5](https://github.com/sporring/stackProcessing/blob/291d7e53f7540de3c8618dc178d4aeae9e080af4/src/StackProcessing/StackProcessing.fs). The list includes aliases, wrappers and 54 names classified here as host utilities. It counts names, not distinct kernels. Pipeline operators, types and private helpers are outside the count. The [inventory](../docs/INVENTORY.md) maps lower-level F#, C++ and qim3d sources and their existing tests.
+This index accounts for 364 named, public, top-level `let` bindings in [StackProcessing.fs at 291d7e5](https://github.com/sporring/stackProcessing/blob/291d7e53f7540de3c8618dc178d4aeae9e080af4/src/StackProcessing/StackProcessing.fs). The list includes aliases, wrappers and 54 names classified here as host utilities. It counts names, not distinct kernels. Pipeline operators, types and private helpers are outside the count. The [inventory](../notes/INVENTORY.md) maps lower-level F#, C++ and qim3d sources and their existing tests.
 
 **Host** means keep orchestration, callbacks, display, file management, diagnostics or serialization in StackProcessing. Linked specifications also identify client-owned parts of mixed operations, including manifests and object formats. See the [common rules and compatibility decisions](README.md#family-specifications) for how to read their status.
 

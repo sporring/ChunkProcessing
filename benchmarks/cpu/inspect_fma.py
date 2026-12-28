@@ -89,22 +89,28 @@ def inspect_pair(directory, target):
 
 
 if __name__ == "__main__":
-    from probe import ROOT, TARGET
+    import argparse
+    from pathlib import Path
 
-    os_name = {"darwin": "macos", "linux": "linux"}.get(sys.platform)
-    if not os_name:
+    from probe import TARGET
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "run", type=Path, help="Image trial directory containing host.json"
+    )
+    args = parser.parse_args()
+    if sys.platform not in ("darwin", "linux"):
         sys.exit("Use the Intel Mac or Linux EPYC host.")
-    runs = list(
-        (ROOT / "benchmarks/results/cpu").glob(f"{os_name}-*-afa8734/*/host.json")
-    )
-    if len(runs) != 1:
-        sys.exit("Expected one archived afa8734 run for this OS.")
     try:
-        results = inspect_pair(runs[0].parent, TARGET)
-    except (OSError, RuntimeError, ValueError, subprocess.CalledProcessError) as error:
-        sys.exit(f"Inspection inconclusive. {error}")
-    print(
-        f"Both binaries match {runs[0].parent.parent.name}. Inferred pixels per iteration"
-    )
+        results = inspect_pair(args.run, TARGET)
+    except (
+        OSError,
+        KeyError,
+        RuntimeError,
+        ValueError,
+        subprocess.CalledProcessError,
+    ) as error:
+        sys.exit(f"Inspection inconclusive. Use a matching --image-trials run. {error}")
+    print(f"Both binaries match {args.run}. Inferred pixels per iteration")
     for profile, loops in results.items():
         print(f"{profile:12}  three taps {loops[3]}  five taps {loops[5]}")

@@ -1,6 +1,6 @@
 # HDF5 dataset regions
 
-For the [optional binary packages](../docs/PACKAGING.md) use Python
+For the [optional binary packages](../docs/README.md#optional-storage-packages) use Python
 `chunkprocessing-hdf5` or NuGet `ChunkProcessing.Hdf5`. Installed modules
 resolve their native library automatically. Source build instructions follow.
 
@@ -114,4 +114,4 @@ No internal parallel codec feature is enabled. No process-wide RSS bound
 or hostile-file safety guarantee is implied.
 
 [Specification](../spec/operations/hdf5.md) · [Private ABI](include/hdf5.h) ·
-[Timings and memory](../benchmarks/hdf5/README.md) · [F# example](tests/interop.fsx)
+[Timings and memory](https://github.com/sporring/ChunkProcessing/blob/2bb133114d9ed87a2a5c09a572a4e0808030406b/benchmarks/hdf5/README.md) · [F# example](tests/interop.fsx)

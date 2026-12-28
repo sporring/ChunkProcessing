@@ -1,10 +1,8 @@
 # ChunkProcessing API guide
 
-This guide covers **v0.2.0 in development**. Read the
-[migration guide](MIGRATION.md) before updating an existing caller.
+This guide covers **v0.2.0 in development**.
 For packages installed from PyPI or NuGet at v0.1.0, use the
-[versioned API guide](https://github.com/sporring/ChunkProcessing/blob/v0.1.0/docs/API.md)
-and [v0.1.0 verification record](BASELINE.md).
+[versioned API guide](https://github.com/sporring/ChunkProcessing/blob/v0.1.0/docs/API.md).
 
 For [readers and writers](#readers-and-writers) see [TIFF and BigTIFF](#tiff-and-bigtiff), [local Zarr v3](#local-zarr-v3) and [HDF5](#hdf5-regions).
 
@@ -79,10 +77,8 @@ choose the one accepted by the operation when allocating a buffer.
 
 Use a current stable Rust toolchain from the repository root. The Rust
 core runs directly. Python and .NET need the shared library from the
-same checkout. You can also [install the candidate packages](PACKAGING.md)
-for computation and the optional readers and writers. Installed packages
-resolve their native libraries automatically. Source builds use the
-explicit setup below.
+same checkout. Installed packages resolve their native libraries automatically.
+For a source build, use the explicit setup below.
 The command below builds the numerical library. For file I/O, follow
 the [separate storage builds](#readers-and-writers).
 
@@ -485,9 +481,8 @@ assert int(out[0]) == 2**53 + 1
 For sampling use order 0 for identifiers or order 1 for intensities.
 Use constant zero or nearest exterior, zero fill and no prefilter.
 Linear interpolation rounds half ties away from zero. Sparse replay
-rounds to nearest even. See the [precision and workspace rules](../spec/operations/integer64.md)
-and [measurements](../benchmarks/INTEGER64.md). Other operations retain
-their documented type restrictions.
+rounds to nearest even. See the [precision and workspace rules](../spec/operations/integer64.md).
+Other operations retain their documented type restrictions.
 
 ### Streaming without a halo copy
 
@@ -539,7 +534,7 @@ See the [XY example](../spec/operations/binary-morphology.md#explicit-xy-project
 
 ## Whole volumes and Z windows
 
-These examples need the [development build](MIGRATION.md). One call
+These examples need the [development build](#build-from-source). One call
 writes the entire destination, which can span several planes. The caller
 chooses the output interval. Rust validates the required support.
 A singleton list follows the dense window path, including when its global
@@ -761,8 +756,6 @@ In Python, `cp.gaussian_into(src, 1.0, dst, mode="constant", cval=0)`
 changes only the exterior to zero. The .NET `Native.GaussianZyxInto`
 uses reflection. For StackProcessing's compact XYZ passes, use
 `Native.PlanGaussianAxis` and the [axis calls](../spec/operations/axis-pass.md).
-See the [qim3d proposal](QIM3D_GAUSSIAN.md) for how rounding affects
-integer images and how to compare with ITK.
 
 ### Median filter
 
@@ -866,9 +859,7 @@ Rust gives the minimum via `median::median_scratch_len_for`. In .NET
 `Native.MedianRequirementsFor(shape, z, radius)` returns the first Z,
 plane count and minimum elements. The preferred queries above also
 apply to plane calls. Histogram state ends with each output plane.
-See the [F# integration example](STACKPROCESSING_HANDOVER.md#integer-median-on-borrowed-planes),
-[full contract](../spec/operations/median.md) and
-[single-worker benchmarks](../benchmarks/median/PRODUCTION.md).
+See the [median contract](../spec/operations/median.md).
 
 #### Python footprints and even sizes
 
@@ -1010,7 +1001,7 @@ assert n == 1 and tuple(stops[0]) == (3, 3)
 Python derivatives include smoothing and return components in array order.
 The .NET plane stencils take already smoothed planes in Z order and
 write X, Y, Z or XX, XY, XZ, YY, YZ, ZZ. Keep the input planes alive
-across output groups. [Detector example](../benchmarks/keypoints/README.md).
+across output groups.
 
 ### Structure tensors in Rust
 
@@ -1079,7 +1070,7 @@ the same storage. A Rust caller migrating from the six-element array
 API can wrap an existing array with `SymmetricMatrix3::from_upper_triangle(array)`.
 The order is XX, XY, XZ, YY, YZ, ZZ. `into_upper_triangle()` reverses
 that conversion. Both move the components by value. For borrowed slices
-only the descriptors move. See the [performance comparison](../benchmarks/SYMMETRIC_TENSOR.md).
+only the descriptors move.
 
 ### Batched symmetric matrices
 
@@ -1288,8 +1279,7 @@ Keep the prefix immutable. Release counts after preparation and start each
 new enumeration with zeroed ranks. Each call checks only the visited bins
 and takes O(samples) time. For a full validation on every span, keep counts
 and use `EqualizeDenseInto`. After a replay error discard the output and
-ranks and restart from a valid model. See [prepared replay](../spec/operations/equalization-noise.md#prepared-dense-replay-issue-3)
-and [short-span timings](../benchmarks/batched/README.md).
+ranks and restart from a valid model. See [prepared replay](../spec/operations/equalization-noise.md#prepared-dense-replay-issue-3).
 
 ### Packed binary images
 
@@ -1365,11 +1355,10 @@ cp.packed_zonohedral_into(b, "close", 5, a, scratch=work)
 foreground = cp.packed_count(a)
 ```
 
-For streaming, [lend the clipped planes](STACKPROCESSING_HANDOVER.md#packed-morphology-trial)
+For streaming, lend the clipped planes
 required by each pass. No full work volume is needed. The caller retains
 each intermediate through its last use. Each streamed call validates
-the padding of its required inputs independently. See the [resident
-and streamed measurements](../benchmarks/packed/README.md#resident-padding-checks).
+the padding of its required inputs independently.
 
 ## Fourier transforms
 
@@ -1425,7 +1414,7 @@ reused on subsequent calls. Query the active plan for workspace lengths
 because the number of signals processed together depends on the shape
 and can change between builds.
 
-The [internal FFT engine](CPU.md#fft-plans) selects the implementation
+The internal FFT engine selects the implementation
 when planning. On macOS arm64 it specializes 256- and 512-point strided
 passes by default. RustFFT handles other lengths and platforms.
 The same call supports either backend. Numerical comparisons across
@@ -1539,25 +1528,7 @@ and `ForwardInPlace` or `InverseInPlace`. Size scratch for each plan
 or reuse the largest rental for sequential calls. A Z call requires the
 entire transformed depth. When memory is limited, supply fewer columns
 at a time using a full-depth dense tile. The host owns any temporary
-storage. See [measurements](../benchmarks/fft/README.md) and the
-[NumPy and F# layout check](../reference/README.md#fft-layout-exchange).
-
-## Maintaining the reference
-
-Use [rustdoc](https://doc.rust-lang.org/rustdoc/how-to-write-documentation.html)
-for Rust, [PEP 257](https://peps.python.org/pep-0257/) with
-[NumPy-style sections](https://numpydoc.readthedocs.io/en/latest/format.html)
-for Python and [XML documentation comments](https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/xmldoc/recommended-tags)
-for .NET. Keep mathematical conventions in the linked operation
-specifications. Update this guide and the relevant native help together.
-Edit `bindings/generate_scalar.py` for generated .NET overloads.
-
-Run `cargo test --workspace --locked`, `cargo doc --locked --no-deps -p chunkprocessing --features fft`,
-`python -m doctest bindings/python/chunkprocessing.py` with the Python
-environment above, and `dotnet build bindings/dotnet/ChunkProcessing.csproj -c Release`.
-For distribution verify help from an installed wheel and ship
-`ChunkProcessing.xml` next to `ChunkProcessing.dll` in the NuGet package.
-Keep both release checks separate from the local source build.
+storage.
 
 ## Readers and writers
 
@@ -1641,16 +1612,12 @@ or ZYX. Use explicit page calls for RGB8 or paired floats. The default publishes
 **Direct-exclusive TIFF output** creates the requested file immediately.
 Use it only in a private work directory. On any failure, including creation
 or abort, the host owns partial files. Finish every writer, join workers
-and verify the series before publishing the directory once. See the
-[F# host example](TIFF_STACKPROCESSING.md#publish-a-fresh-series-once)
-and [measurements](../benchmarks/tiff/SERIES.md). Python `write_tiff` and
+and verify the series before publishing the directory once. Python `write_tiff` and
 `write_stack` also forward `direct=True`. Neither publishes a directory.
 
 
 Use explicit supported layouts and native-endian, tightly packed samples.
-[Python examples](TIFF_QIM3D.md) and [F# examples](TIFF_STACKPROCESSING.md)
-cover memory ownership and compatibility decisions.
-[Specification](../spec/operations/tiff.md) · [Measured memory](../benchmarks/TIFF.md#memory)
+See the [TIFF specification](../spec/operations/tiff.md) for memory ownership and compatibility.
 
 Portable Deflate is the default. The optional [libdeflate
 build](../tiff/README.md#selecting-a-deflate-build) has the same
@@ -1677,7 +1644,7 @@ until finish. Existing files are read-only. Unwritten values are zero.
 | Discard unfinished file | Drop | `close()` | `Dispose()` |
 
 See [source build and examples](../hdf5/README.md), [supported types,
-filters and ownership](../spec/operations/hdf5.md) and [h5py benchmarks](../benchmarks/hdf5/README.md).
+filters and ownership](../spec/operations/hdf5.md).
 
 ## Local Zarr v3
 
@@ -1704,9 +1671,8 @@ can omit absent keys whose pixels match the fill bit for bit. Existing
 keys are replaced, including when writing fill over prior data.
 
 The default decoded chunk limit is 64 MiB. Keep the block interface for
-[host-scheduled parallelism](../benchmarks/zarr/VOLUME.md) and cancellation
+host-scheduled parallelism and cancellation
 between keys. Whole-array calls traverse keys serially.
 
-See [build and examples](../zarr/README.md), [layout and durability](../spec/operations/zarr.md)
-and [measurements](../benchmarks/zarr/README.md). The optional library is
-independent of the computational bindings.
+See [build and examples](../zarr/README.md) and [layout and durability](../spec/operations/zarr.md).
+The optional library is independent of the computational bindings.

@@ -12,15 +12,9 @@ power, disable energy saving if practical and close competing jobs.
 | Linux | `bash benchmarks/cpu/linux.sh` |
 | Windows PowerShell | `./benchmarks/cpu/windows.ps1` |
 
-For the focused Ryzen and Intel Mac convolution check, use
-[`--axis-placement`](NATIVE.md#axis-placement-experiment) with the
-previous native libraries still in the build cache. See the
-[placement results](../results/cpu/x86-bf45051.md).
-
-For the full x86-64 native comparison use
-[`--native-bindings`](NATIVE.md#commands). It times the actual shared
-library exports, including argument validation and dispatch. See the
-[three-host comparison](../results/cpu/x86-3fc118f.md).
+For shared library timings see [native comparisons](NATIVE.md#commands).
+For the Ryzen and Intel Mac convolution control see
+[axis placement](NATIVE.md#axis-placement-experiment).
 
 The default measures three independent release builds of the numerical
 core including FFTs. Storage and interop are outside the probe.
@@ -32,7 +26,7 @@ core including FFTs. Storage and interop are outside the probe.
 | native | Dispatch disabled, `-Ctarget-cpu=native` | How much does whole-machine tuning change? |
 
 These three profiles time Rust calls directly. In the ordinary probe,
-shipping uses the [current target defaults](../../docs/CPU.md#default-image-kernels-by-build-target).
+shipping uses the [current target defaults](../../notes/CPU.md#default-image-kernels-by-build-target).
 The isolation and native comparisons preserve their historical baselines.
 Keep the executables on their build machine. Run natively, especially
 on Apple Silicon.
@@ -41,8 +35,7 @@ on Apple Silicon.
 - `--quick` checks the setup with one launch per build.
 - `--portable-only` runs only the baseline with dispatch disabled.
 - `--isolate-images --sweep` runs the [independent x86-64 trials](ISOLATION.md)
-  and repeats the key comparisons with shared buffers. This is the
-  follow-up to the [combined trial results](../results/cpu/x86-aea0c1d.md).
+  and repeats the key comparisons with shared buffers.
 - `--image-trials` adds [the combined x86-64 trial](#x86-64-image-trials)
   to the ordinary profiles and checks the public FFT plans in the same run.
 - `--fma-control` adds two local builds holding AVX2 enabled, with FMA
@@ -105,6 +98,26 @@ before pushing. A detached HEAD has no current branch. In that case the
 probe still saves the data and omits the Git commands. The probe itself
 never stages, commits or pushes files.
 
+## Comparing Rust toolchains
+
+For a Rust or LLVM upgrade, run the [stored sweep](#saving-results-on-the-checked-out-branch)
+twice on the same machine and clean source revision. Select the previous
+toolchain for one run and the candidate for the other. Keep flags,
+power settings and scheduling the same. Check the Rust and LLVM versions
+in each `host.json` and preserve both timestamped directories.
+
+Compare `shipping_ns` for matching cases across runs. Check process
+ranges, the copy control and the portable and native profiles for drift.
+Verify fingerprints, FFT accuracy, allocations and scratch independently
+of timing. Repeat any apparent regression with alternating build order.
+Follow the [compiler tuning policy](../../notes/CPU.md#compiler-tuning-policy)
+before changing a kernel.
+
+On Intel macOS, compare `axis_fma_f32` below width 512 separately from
+widths 512 and above. Keep `axis3_fma_f32` as a control. The
+[v0.2.0 development measurements](../results/cpu/defaults-ad16c33.md#intel-mac)
+show why a single median across widths can hide a regression.
+
 ## Protocol
 
 Build all profiles before measurement, with separate target directories.
@@ -140,8 +153,7 @@ medians read five independent planes and produce one. The inputs use
 the same random integer intensities, exactly representable in Float32.
 The zero-padded full-sort reference checks both paths. Packed and byte
 threshold plus count include the reusable mask in scratch bytes.
-The six additional cases since the [EPYC study](../results/cpu/linux-epyc7643-20e3c88/summary.csv)
-measure `byte_count` and `packed_count` at three sizes on previously
+Six cases measure `byte_count` and `packed_count` at three sizes on previously
 validated views. They exclude thresholding, packing and padding checks.
 Compare them separately from the combined operations.
 The allocation counter covers allocation requests through Rust's global
@@ -157,16 +169,8 @@ arrays, instruction counters and binding overhead are outside this probe.
 
 ## x86-64 image trials
 
-See [the isolated commands](ISOLATION.md#commands) and the
-[three-host results at ae04e2a](../results/cpu/x86-ae04e2a.md).
-The following protocol retains the combined comparison.
-
-The [native results at afa8734](../results/cpu/x86-afa8734.md) include
-the public FFT comparison and a five-tap convolution regression in the trial.
-Both the EPYC and Intel Mac measurements used a smaller five-tap loop
-in the trial build. The new trial specifies groups of 32 interior outputs
-in safe Rust. See the [repeat protocol](../results/cpu/axis-173ddfb.md)
-and [native results at aea0c1d](../results/cpu/x86-aea0c1d.md).
+Use [isolated trials](ISOLATION.md#commands) to measure one change at a time.
+The following commands exercise the combined comparison.
 
 Run on the same clean revision with AVX, AVX2, FMA and POPCNT. Use the usual
 M1 sweep without the trial flag. These runs include all 60 FFT cases.
@@ -199,8 +203,11 @@ operations at backward branches. This diagnostic needs `objdump` with
 symbols and AT&T syntax, plus `nm` on macOS. Missing tools, stripped
 symbols (common on Windows), timeouts and ambiguous loops produce
 `axis_inspection_error` and allow timings to proceed. A binary digest
-change stops the run. The standalone `inspect_fma.py` command is only for
-the archived `afa8734` binaries.
+change stops the run. To repeat inspection on Linux or Intel macOS, supply the
+timestamped run directory containing `host.json` while the matching
+executables are still in the build cache.
+
+    python3 -B benchmarks/cpu/inspect_fma.py path/to/run
 
 The full trial sweep has 165 cases. The three extra `packed_count4` cases
 use four independent sums over the same validated words as `packed_count`.
@@ -214,12 +221,10 @@ one favours the candidate. Evaluate each kernel separately.
 
 ## Evidence
 
-The [four-machine comparison](../results/cpu/fft-fbcd91e.md) covers
-the full image and FFT sweeps on EPYC, Ryzen, Intel Mac and Apple M1.
-The [Intel Mac handover to M1](INTEL_MAC_HANDOVER.md) reports individual
-process timings and proposes follow-up experiments for the i5-5287U.
-The [Windows follow-up](WINDOWS_HANDOVER.md) isolates the effect of
-transfer group size at a fixed FFT length on Ryzen.
+See the [current platform baselines](../results/cpu/defaults-ad16c33.md)
+and [CPU decisions](CPU_REVIEW.md). Windows still needs a sweep with the
+current defaults. Keep the [Ryzen controls](WINDOWS_HANDOVER.md) available
+until it has been verified.
 
 ### Fixed-length portable FFT comparison
 
@@ -255,27 +260,6 @@ and inverse calls on dense and separate planes at fixed length. Use the
 transfer and pre-gathered controls to interpret those times. The composed
 XYZ case measures an XY plan plus a variable Z pass. Confirm any candidate
 in the public plan before adoption.
-
-See the paired M1 checks for [short X passes](../results/cpu/m1-axis-dispatch/README.md)
-and [stretch and byte reductions](../results/cpu/m1-byte-dispatch/README.md).
-Host metadata includes executable hashes, compiler
-flags and Cargo feature overrides.
-
-### Earlier two-profile runs
-
-On an Apple M1 with macOS arm64 and Rust 1.100.1, the full run verified
-30 cases across eight launches. All 2,160 timed batches including first
-and warm-up visits reported zero allocations. Both builds reported the
-same Rust target features. The median of the 30 paired speedups was
-1.00× (individual cases 0.93–1.04×). This run gives no reason to require
-a host-tuned M1 build.
-
-On [Windows 11 with a Ryzen 7 4800HS](../results/cpu/windows-4800hs-20aa80f/README.md),
-the native build ran the 256 × 512 Float32 X convolution 41.15× faster.
-The linked measurements include an FMA comparison with AVX2 held constant,
-a working-set sweep and a fixed-image strip test. The [Linux EPYC 7643
-results](../results/cpu/linux-epyc7643-20e3c88/summary.csv) cover the
-earlier 96-case sweep.
 
 ## How to read the first results
 
@@ -319,7 +303,7 @@ earlier 96-case sweep.
 
 Replace the label with the processor being measured. On macOS arm64
 `shipping_speedup` compares the grouped RustFFT baseline with the
-[NEON implementation](../../docs/CPU.md#fft-plans) at strided lengths
+[NEON implementation](../../notes/CPU.md#fft-plans) at strided lengths
 256 and 512. The X control retains RealFFT. On other platforms both
 profiles use RustFFT for strided passes. RustFFT can select SIMD itself
 in every build. The native profile measures compiler targeting with
@@ -345,7 +329,7 @@ The quick check uses N = 256. The full sweep adds paired Z layouts at
 lengths 64, 128 and 1024 with 4,099 signals, length 65 with 257 signals,
 and length 512 with 1,023–1,025 and 2,047–2,049 signals. These cases
 exercise strides around 8 and 16 KiB, where the [M1 transfer group
-experiment](../fft/m1/groups.md) found large layout effects. Compare the
+experiment](https://github.com/sporring/ChunkProcessing/blob/2bb133114d9ed87a2a5c09a572a4e0808030406b/benchmarks/fft/m1/groups.md) found large layout effects. Compare the
 same width across builds since small stride changes also affect cache
 behaviour. These are bounded CPU controls. For the manuscript's full
 256³ and 512³ measurements use the [M1 runner](../layout/study/README.md).

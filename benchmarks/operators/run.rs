@@ -1,4 +1,4 @@
-//! Build with the two crates specified in README.md.
+//! Build with the two crates specified in README.md at 2bb1331.
 use chunkprocessing as current;
 use std::{hint::black_box, time::Instant};
 

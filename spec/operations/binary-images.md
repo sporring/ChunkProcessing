@@ -72,8 +72,8 @@ Benchmark complete chains and report conversion overhead separately.
 
 ## Storage assessment
 
-Draft upstream requests cover [one-bit TIFF and BigTIFF strips](../../docs/GEOTIFF_RUST_PACKED_BITS.md)
-and [packed Zarr Boolean chunks](../../docs/ZARRS_PACKED_BITS.md).
+Draft upstream requests cover [one-bit TIFF and BigTIFF strips](../../notes/GEOTIFF_RUST_PACKED_BITS.md)
+and [packed Zarr Boolean chunks](../../notes/ZARRS_PACKED_BITS.md).
 
 The [TIFF](tiff.md) and [Zarr](zarr.md) adapters currently transport
 UInt64 arrays. Writing `PackedMask.words` preserves the words but exposes

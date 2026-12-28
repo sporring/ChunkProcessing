@@ -280,7 +280,7 @@ fn float_window(
 
 #[inline]
 fn accumulate_full_row(out: &mut [f32], row: &[f32], taps: &[f32]) {
-    // CPU tuning (docs/CPU.md): these X widths were measured on M1.
+    // CPU tuning (notes/CPU.md): these X widths were measured on M1.
     // Check register pressure and short rows before expanding the set.
     // Other widths use the general shifted-row loop below.
     if row.len() >= taps.len() {
@@ -309,7 +309,7 @@ fn accumulate_full_row(out: &mut [f32], row: &[f32], taps: &[f32]) {
 fn accumulate_fixed<const N: usize>(out: &mut [f32], row: &[f32], taps: &[f32]) {
     let taps: &[f32; N] = taps.try_into().unwrap();
     let r = N / 2;
-    // CPU numerics (docs/CPU.md): vectorize across independent outputs.
+    // CPU numerics (notes/CPU.md): vectorize across independent outputs.
     // Preserve ZYX order and one fused rounding per tap, including both edges.
     for (dst, w) in out[r..].iter_mut().zip(row.windows(N)) {
         let mut sum = *dst;
@@ -418,7 +418,7 @@ fn blocked_plane<T: ConvolutionSample>(
     let (first, planes) = validate_plane(src, z, kernel_shape, weights, dst)?;
     let [_, h, w] = src.dims();
     let [_, kh, kw] = kernel_shape;
-    // CPU tuning (docs/CPU.md): bound partial sums independently of row length.
+    // CPU tuning (notes/CPU.md): bound partial sums independently of row length.
     let block_size = T::Sum::LEN;
     for (y, row) in dst.chunks_exact_mut(w).enumerate() {
         for (block, out) in row.chunks_mut(block_size).enumerate() {

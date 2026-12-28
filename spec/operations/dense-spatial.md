@@ -148,7 +148,7 @@ Float64 absolute plus relative tolerance.
 
 Run [independent array tests](../../bindings/python/test_spatial.py)
 without SciPy and the [optional differential sweep](../../reference/qim3d/spatial.py)
-against SciPy 1.18.1. The [local timing report](../../benchmarks/SPATIAL.md)
+against SciPy 1.18.1. The [local timing report](https://github.com/sporring/ChunkProcessing/blob/2bb133114d9ed87a2a5c09a572a4e0808030406b/benchmarks/SPATIAL.md)
 covers the kernel calls and Python construction of slice lists. See the [whole-array extensions](qim3d-extensions.md) for
 nearest-exterior weights, shear, opt-in floating and integer splines, non-flat
 morphology and mixed derivatives. Keep unsupported layouts, rank-filter

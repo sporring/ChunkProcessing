@@ -5,7 +5,7 @@ with Python and .NET bindings. Use it when you need control over where
 pixels live, how much temporary memory an operation needs and when a
 buffer can be reused.
 
-[API guide](docs/API.md) · [Readers and writers](docs/API.md#readers-and-writers) · [Python](docs/API.md#python) · [.NET](docs/API.md#net) · [Rust](docs/API.md#rust) · [Benchmarks](benchmarks/README.md)
+[User guides](docs/README.md) · [API guide](docs/API.md) · [Readers and writers](docs/API.md#readers-and-writers) · [Python](docs/API.md#python) · [.NET](docs/API.md#net) · [Rust](docs/API.md#rust)
 
 > An algorithm operates on a logical image region independently of its physical partitioning. The caller determines storage, lifetime, scheduling and execution granularity. ChunkProcessing determines numerical computation and required input support.
 
@@ -13,7 +13,7 @@ buffer can be reused.
 [Installation](#installation) · [v0.1.0 API guide](https://github.com/sporring/ChunkProcessing/blob/v0.1.0/docs/API.md)
 
 **Next release v0.2.0 (in development)** · [Build from source](docs/API.md#build-from-source) ·
-[Migration from v0.1.0](docs/MIGRATION.md) · [What changed](CHANGELOG.md)
+[What changed](CHANGELOG.md)
 
 The examples below use v0.1.0 unless marked as development features.
 For v0.2.0 development, build the bindings and native library from the
@@ -96,7 +96,7 @@ Rust and C#](docs/API.md#maximum-in-three-languages) and [local setup](docs/API.
 
 The optional [storage libraries](docs/API.md#readers-and-writers) share
 Rust implementations with Python and .NET. Install only the formats you
-need using the [matching packages](docs/PACKAGING.md#candidate-packages).
+need using the [matching packages](docs/README.md#optional-storage-packages).
 The caller owns the buffers, scheduling and dataset interpretation.
 
 | Format and setup | Unit of work | Output |
@@ -104,10 +104,6 @@ The caller owns the buffers, scheduling and dataset interpretation.
 | [TIFF and BigTIFF](tiff/README.md) | One physical page, with Python helpers for scalar volumes and stacks | Append pages, then finish. [Direct creation](tiff/README.md#private-series-output) for private series |
 | [Local Zarr v3](zarr/README.md) | One padded storage chunk, or a resident logical array in Rust and Python | Replace individual keys in an existing array |
 | [HDF5](hdf5/README.md) | A packed region of a named dataset, including regions spanning storage chunks | Write regions of one dataset in a new file, then finish |
-
-See the [TIFF Deflate comparison](benchmarks/tiff/DEFLATE.md),
-[Zarr streaming](benchmarks/zarr/README.md) and [resident-array measurements](benchmarks/zarr/VOLUME.md),
-and [HDF5 comparison with h5py](benchmarks/hdf5/README.md) for speed and memory costs.
 
 ## Choosing an interface
 
@@ -169,8 +165,7 @@ storage contract and which entry points support streaming.
 The [Rust module map](docs/API.md#rust-modules) follows the source
 directories. For example, use `color` for RGB channels,
 `structure_tensor` for eigensystems and `intensity` for ordered
-histogram replay. The [migration guide](docs/MIGRATION.md#rust-source-changes)
-lists changed imports for v0.2.0. Python and .NET keep their own call names.
+histogram replay. Python and .NET keep their own call names.
 
 The [shared types](docs/API.md#vector-fields-and-complex-samples) describe
 the storage. For example, `Vector3<&[f32]>` borrows the X, Y and Z
@@ -178,18 +173,16 @@ components of a vector image from three independent buffers.
 
 - [Filters](docs/API.md#filters) include median, convolution, Gaussian smoothing and derivatives.
 - [Morphology](docs/API.md#morphology) includes extrema, [exact and zonohedral ball operations](docs/API.md#ball-morphology-in-rust), connected components, bounding boxes and distance transforms. Import them from `chunkprocessing::morphology` in the Rust development API.
-- [Fourier transforms](docs/API.md#fourier-transforms) include real and complex transforms. In the Rust development API, `fft::compose_into` combines two channels and `fft::complex_into` transforms a complex volume with the `fft` feature.
+- [Fourier transforms](docs/API.md#fourier-transforms) include real and complex transforms in all three languages. Rust and .NET also support separate XY and Z passes across independently allocated planes. In the Rust development API, `fft::compose_into` combines two channels and `fft::complex_into` transforms a complex volume with the `fft` feature.
 - [Resampling](docs/API.md#resampling) includes resizing, coordinate interpolation and affine transformations.
 - [Measurements and features](docs/API.md#measurements-and-features) include statistics, [histogram moments and thresholds](docs/API.md#histogram-queries), structure tensors and keypoint responses. Rust [borrows the six independent matrix entries](docs/API.md#named-symmetric-matrices-in-rust) separately. For [symmetric 3×3 matrices](docs/API.md#batched-symmetric-matrices), request eigenvalues, one direction or the full eigensystem.
 - [Packed binary images](docs/API.md#packed-binary-images) in the development sources support thresholding, comparisons, logic, morphology and foreground counts. Keep masks packed between operations or continue using byte masks.
 - [Intensity, masks and components](docs/API.md#intensity-masks-and-components) include thresholding, noise and vector operations. Rust and .NET can [prepare a dense histogram once](docs/API.md#prepared-histogram-equalization) and equalize successive spans in order.
-- [Fourier transforms](docs/API.md#fourier-transforms) support real and complex volumes in all three languages. Rust and .NET also support separate XY and Z passes, with in-place Z across independently allocated planes.
 
 ## Compatibility
 
-See [verified configurations](docs/PACKAGING.md#verification-record),
-[0.1 scope and precision limits](docs/RELEASE.md) and
-[building from source](docs/API.md#build-from-source).
+Use matching versions of the bindings and native libraries. For local builds,
+follow the [source instructions](docs/API.md#build-from-source).
 
 The [private C ABI](spec/bindings.md) connects both bindings to Rust.
 See the [change log](CHANGELOG.md), [contribution guide](CONTRIBUTING.md)
@@ -203,8 +196,8 @@ windowed entry points.
 
 Run `cargo test --workspace --locked` for Rust conformance tests.
 See [binding checks](bindings/README.md), [reference checks](reference/README.md)
-and [documentation checks](docs/API.md#maintaining-the-reference) for the other suites.
+and [documentation checks](CONTRIBUTING.md#maintaining-the-reference) for the other suites.
 
-[Design](DESIGN.md) · [Operation specifications](spec/README.md) · [Numerical policy](spec/numerics.md) · [CPU portability](docs/CPU.md) · [Roadmap](docs/ROADMAP.md)
+[Developer notes](notes/README.md) · [Benchmarks](benchmarks/README.md) · [Design](DESIGN.md) · [Operation specifications](spec/README.md) · [Numerical policy](spec/numerics.md) · [CPU portability](notes/CPU.md) · [Roadmap](notes/ROADMAP.md)
 
 [Mozilla Public License 2.0](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md)

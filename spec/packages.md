@@ -65,8 +65,11 @@ resolution. Missing or incompatible core must leave Native.IsAvailable false.
 Build wheels independently, verify their checksums and commit identity,
 assemble a complete feed and compare corresponding native bytes and notices.
 Include MPL-2.0, relevant license texts, a working source ZIP, revision and
-SHA-256 checksums. Bundle the API guide and operation specifications in the
-source ZIP. Exercise installed imports without a shim for the source tree.
+SHA-256 checksums. Bundle the user guides and operation specifications in
+the source ZIP. Keep developer notes, benchmark drivers and measurements
+in the repository, outside the release archives. Each included Cargo
+manifest must resolve its targets without the benchmark checkout.
+Exercise installed imports without a shim for the source tree.
 
 For both per-runner artifacts and the assembled feed, write `SHA256SUMS`
 in case-sensitive ASCII filename order, independent of host path rules.

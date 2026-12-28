@@ -148,7 +148,7 @@ pub(crate) fn normalized_into(sigma: f64, w: &mut [f64]) {
     }
 }
 
-// CPU numerics (docs/CPU.md): match NumPy's contiguous double reduction.
+// CPU numerics (notes/CPU.md): match NumPy's contiguous double reduction.
 // One ulp in the denominator can change the truncated integer result.
 fn pairwise_sum(values: &[f64]) -> f64 {
     if values.len() > 128 {
@@ -319,7 +319,7 @@ impl Gaussian {
     }
 }
 
-// CPU tuning (docs/CPU.md): portable stack block in samples. No measured
+// CPU tuning (notes/CPU.md): portable stack block in samples. No measured
 // optimum yet. Count the per-call accumulator when changing its size.
 const BLOCK: usize = 64;
 
@@ -387,7 +387,7 @@ fn zero_columns<'a, T: Pixel + 'a>(
     }
 }
 
-// CPU tuning (docs/CPU.md): most supports cross at most one edge.
+// CPU tuning (notes/CPU.md): most supports cross at most one edge.
 // Avoid division on that path, even at the ends of very long axes.
 #[inline]
 fn reflected_pair(center: u64, d: u64, len: u64) -> (u64, u64) {
@@ -444,7 +444,7 @@ fn reflect_columns<'a, T: Pixel + 'a>(
     );
 }
 
-// CPU tuning (docs/CPU.md): group independent samples along contiguous X.
+// CPU tuning (notes/CPU.md): group independent samples along contiguous X.
 // Slabs and regular grids share the same X cuts in every Y/Z row.
 // On the X interior both shifted rows cover the entire destination run.
 #[inline]
@@ -537,7 +537,7 @@ fn reflect_x<T: Pixel>(k: &[f64], src: &[T], out: &mut [T]) {
             (&src[center - d..], &src[center + d..])
         },
     );
-    // CPU tuning (docs/CPU.md): mirror the left indices for the right
+    // CPU tuning (notes/CPU.md): mirror the left indices for the right
     // edge. With disjoint borders x+d is always inside the row.
     let last = src.len() - 1;
     for x in 0..r {

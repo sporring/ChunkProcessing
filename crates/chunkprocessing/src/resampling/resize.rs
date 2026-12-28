@@ -46,7 +46,7 @@ pub fn resize_windowed_into<T: Scalar>(
         return Err(ImageError::Bounds);
     }
     let position = |axis: usize, i: u64| (i as f64 * spacing[axis]).min((input[axis] - 1) as f64);
-    // CPU tuning (docs/CPU.md): each mapped coordinate is monotone.
+    // CPU tuning (notes/CPU.md): each mapped coordinate is monotone.
     // Its two endpoints bound every source index used by this output.
     let region = dst.region();
     let coverage = src.region();

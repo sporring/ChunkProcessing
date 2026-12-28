@@ -1,4 +1,4 @@
-//! Compile against a916f28 and this checkout using GENERIC_CONVOLUTION.md.
+//! Compile against a916f28 and this checkout using GENERIC_CONVOLUTION.md at 2bb1331.
 use chunkprocessing::PlaneWindow;
 use chunkprocessing::{
     convolve_axis_plane_into, convolve_plane_into, convolve_windowed_into, Axis, Shape, View,

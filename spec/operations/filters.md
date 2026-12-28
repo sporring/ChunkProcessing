@@ -31,7 +31,7 @@ StackChunk 1682–1737 smooths f32 input using the supplied isotropic or XYZ par
 
 Directional stages in StackConvolve 935–954 use [−1,0,1] on the derivative axis and [¼,½,¼] on the others, with X → Y → Z typed passes. Magnitude follows the separate f32 helper K 3458–3524. It smooths Z then Y for X, Z then X for Y, and X then Y for Z, then takes the Euclidean norm. Preserve that order. Use fused Float32 accumulation for smoothing taps and squared components in X, Y, Z order before the square root. Borrow a three-plane window. Budget branch outputs plus smoothing temporaries or accumulate squares sequentially after parity tests.
 
-**Measured conflict.** At the center of a 5³ f32 X ramp the reference magnitude is 2 in StackProcessing and 32 in qim3d. SciPy's smoothing is unnormalized and the default boundary is reflected. The qim3d wrapper takes axes 0 and 1, adding axis 2 only for rank three, and can overflow in integer squares before sqrt. Preserve its rank, dtype and Dask behavior, including the failing conversion branch documented in the [review](../../docs/REVIEW.md). Do not apply a universal scale factor.
+**Measured conflict.** At the center of a 5³ f32 X ramp the reference magnitude is 2 in StackProcessing and 32 in qim3d. SciPy's smoothing is unnormalized and the default boundary is reflected. The qim3d wrapper takes axes 0 and 1, adding axis 2 only for rank three, and can overflow in integer squares before sqrt. Preserve its rank, dtype and Dask behavior, including the failing conversion branch documented in the [review](../../notes/REVIEW.md). Do not apply a universal scale factor.
 
 ## Structure tensor and eigenvectors
 

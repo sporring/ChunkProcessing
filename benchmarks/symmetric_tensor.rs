@@ -1,4 +1,4 @@
-//! Compile against a916f28 and this checkout using SYMMETRIC_TENSOR.md.
+//! Compile against a916f28 and this checkout using SYMMETRIC_TENSOR.md at 2bb1331.
 use chunkprocessing::{keypoints, linear_algebra, structure_tensor, SymmetricMatrix3};
 use std::{hint::black_box, time::Instant};
 

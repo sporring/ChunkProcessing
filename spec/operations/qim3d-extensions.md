@@ -179,7 +179,7 @@ recurrence, spline inversion and basis evaluation are independent Rust
 implementations. Use the [independent acceptance criteria](../numerics.md#acceptance-evidence)
 to resolve differences with SciPy.
 
-For [host dispatch](../../benchmarks/QIM3D_EXTENSIONS.md) without the
+For [host dispatch](https://github.com/sporring/ChunkProcessing/blob/2bb133114d9ed87a2a5c09a572a4e0808030406b/benchmarks/QIM3D_EXTENSIONS.md) without the
 [new propagation policy](qim3d-buffers.md#exceptional-floats), retain fallback
 for nonfinite inputs, particularly rank operations, negative zero in rank
 inputs or constant votes, and overflowing intermediates. For instance

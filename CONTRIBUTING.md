@@ -1,7 +1,7 @@
 # Contributing to ChunkProcessing
 
 Start with the [API guide](docs/API.md), [design](DESIGN.md) and
-[release scope](docs/RELEASE.md). The host owns storage, lifetime and
+[developer notes](notes/README.md). The host owns storage, lifetime and
 scheduling. Keep kernels synchronous and provide an explicit memory
 bound for each operation. Document any necessary allocation or copy.
 
@@ -83,6 +83,27 @@ decisions, such as which neighbors to visit, with the operation.
    Include [benchmarks](benchmarks/README.md) for performance-sensitive
    changes, reporting allocations and throughput on the measured CPU.
 
+## Maintaining the reference
+
+Keep user guides and migration instructions in `docs/`. Put implementation
+reviews, handovers and release procedures in `notes/` and link them from
+the [notes index](notes/README.md). Keep benchmark data and protocols
+in `benchmarks/`.
+
+Use [rustdoc](https://doc.rust-lang.org/rustdoc/how-to-write-documentation.html)
+for Rust, [PEP 257](https://peps.python.org/pep-0257/) with
+[NumPy-style sections](https://numpydoc.readthedocs.io/en/latest/format.html)
+for Python and [XML documentation comments](https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/xmldoc/recommended-tags)
+for .NET. Keep mathematical conventions in the linked operation
+specifications. Update the [API guide](docs/API.md) and the relevant native help together.
+Edit `bindings/generate_scalar.py` for generated .NET overloads.
+
+Run `cargo test --workspace --locked`, `cargo doc --locked --no-deps -p chunkprocessing --features fft`,
+`python -m doctest bindings/python/chunkprocessing.py` with the [Python source environment](docs/API.md#python), and `dotnet build bindings/dotnet/ChunkProcessing.csproj -c Release`.
+For distribution verify help from an installed wheel and ship
+`ChunkProcessing.xml` next to `ChunkProcessing.dll` in the NuGet package.
+Keep both release checks separate from the local source build.
+
 ## Local checks
 
 With Rust and Cargo installed, run the following from the repository root.
@@ -102,7 +123,7 @@ The [core workflow](.github/workflows/rust.yml) lists the commands.
 Use the separate [storage checks](.github/workflows/storage.yml) when
 changing a reader or writer.
 
-For changes to the numerical packages follow the [local package checks](docs/PACKAGING.md).
+For changes to the numerical packages follow the [local package checks](notes/PACKAGING.md).
 
 Explain new dependencies and update the [notices](notices/README.md)
 when their sources, features or licenses change. Keep core checks usable

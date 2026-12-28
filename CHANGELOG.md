@@ -2,24 +2,25 @@
 
 ## 0.2.0 (unreleased)
 
-* [CPU dispatch](docs/CPU.md#default-image-kernels-by-build-target) now
+* [CPU dispatch](notes/CPU.md#default-image-kernels-by-build-target) now
   enables AVX2 UInt16 maximum on x86-64 Linux and macOS. Intel Mac builds
   group wide five-tap Float32 X passes with AVX and FMA. Windows retains
   ordinary maximum and convolution. These choices preserve the binding
   interfaces, numerical contracts and workspace requirements.
+  On one Intel Mac, [five-tap Float32 X convolution below width 512](notes/CPU.md#deferred-intel-mac-optimization)
+  took 16.8% longer in the median across ten shapes than in earlier
+  development builds. We will recheck this at the next compiler upgrade.
 
 * Development packages now identify themselves as `0.2.0.dev1` in Python
   and `0.2.0-dev.1` in Cargo and NuGet. Python and .NET require numerical
   API revision 2 within ABI 1 and verify their required native exports
-  during initialization. See [migration guidance](docs/MIGRATION.md#binding-compatibility).
+  during initialization. See [binding compatibility](spec/bindings.md#numerical-compatibility).
 
 * Python and .NET now expose [all 64 stretch pairs and two-field XYZ
   cross products](spec/operations/typed-spans.md). Use matched native builds.
   A direct stretch avoids intermediate quantization and storage. Rust adds
   `linear_algebra::cross_fields_into` for independent component slices.
 
-* [Migration from 0.1.0](docs/MIGRATION.md) covers Rust source changes,
-  Python and .NET calls, workspace and numerical changes.
 * The [Rust modules](docs/API.md#rust-modules) follow the source tree.
   Use `linear_algebra`, `structure_tensor`, `intensity` and
   `fft`. Use `fft::compose_into` to combine two channels into complex samples
@@ -99,7 +100,7 @@
   In Rust replace the seed and offset arguments with `&mut rng`. In .NET
   the generator overloads supplement the indexed calls. No C ABI change.
 
-* [Typed API consolidation](docs/TYPE_AUDIT.md) removes type-suffixed Rust
+* [Typed API consolidation](notes/TYPE_AUDIT.md) removes type-suffixed Rust
   and Python convenience calls. Use the generic entry points. .NET callers
   keep the same public overloads. Deploy matching native and managed builds.
 * Rust dense equalization now accepts signed 8- and 16-bit spans with a
@@ -124,7 +125,7 @@ and .NET 10 packages on NuGet.
   the required input region.
 * TIFF and BigTIFF, local Zarr v3 and HDF5 use separate optional native
   libraries. Building the numerical library requires none of them.
-* The [candidate workflow](docs/PACKAGING.md) builds numerical and optional
+* The [candidate workflow](notes/PACKAGING.md) builds numerical and optional
   TIFF, Zarr and HDF5 packages for macOS arm64 and x64, Windows x64 and
   Linux x64. It checks installation before assembling the verified download. The Python wheel resolves the
   bundled library unless an explicit path override is given.
@@ -133,6 +134,6 @@ and .NET 10 packages on NuGet.
   StackProcessing references continue to resolve.
 
 Consult the [API guide](docs/API.md) for per-operation differences,
-the [release definition](docs/RELEASE.md) for limits on layouts and
-precision, and the [verification record](docs/BASELINE.md) for tested
+the [release definition](notes/RELEASE.md) for limits on layouts and
+precision, and the [verification record](notes/BASELINE.md) for tested
 configurations. PyPI and NuGet distribution are pending.

@@ -5,7 +5,7 @@ library on identical borrowed storage. Preserve the four profiles of the
 original study with explicit Cargo features and the ordinary compiler target.
 Here `control` uses POPCNT where available, `shipping` adds AVX2 packed count,
 `maximum` also enables AVX2 maximum and `grouped` additionally groups the
-five-tap X pass at every width. For the [current platform defaults](../../docs/CPU.md#default-image-kernels-by-build-target)
+five-tap X pass at every width. For the [current platform defaults](../../notes/CPU.md#default-image-kernels-by-build-target)
 use the regular CPU probe.
 Verify the actual Cargo features, binary hashes, ABI and API revision.
 Use full comparisons against independent scalar oracles after each
@@ -78,7 +78,7 @@ of seven elapsed times per call in each launch, then the median and
 range of four paired baseline/candidate ratios. Above one favours
 the candidate. Compare within each case since the two maximum routes
 write different numbers of planes. The driver checks all return codes
-and verifies the numerical result of each batch. The [isolated study](../results/cpu/x86-ae04e2a.md)
+and verifies the numerical result of each batch. The [isolated study](https://github.com/sporring/ChunkProcessing/blob/2bb133114d9ed87a2a5c09a572a4e0808030406b/benchmarks/results/cpu/x86-ae04e2a.md)
 covers core allocation counts. This native timing probe does not track
 allocations inside shared libraries or process RSS.
 
@@ -97,16 +97,16 @@ and sum instructions and POPCNT fallback. Across three axis symbols per
 library the five-tap loop processed 16 pixels per iteration in control,
 shipping and maximum, and 32 in grouped. The three-tap loop processed
 32 throughout. These checks establish code generation and fallback
-correctness. See the [native x86-64 results](../results/cpu/x86-3fc118f.md)
+correctness. See the [native x86-64 results](https://github.com/sporring/ChunkProcessing/blob/2bb133114d9ed87a2a5c09a572a4e0808030406b/benchmarks/results/cpu/x86-3fc118f.md)
 for measured times on all three hosts.
 
 ## Axis placement experiment
 
-The [completed Ryzen and Intel Mac comparison](../results/cpu/x86-bf45051.md)
+The [completed Ryzen and Intel Mac comparison](https://github.com/sporring/ChunkProcessing/blob/2bb133114d9ed87a2a5c09a572a4e0808030406b/benchmarks/results/cpu/x86-bf45051.md)
 records the timings, instruction comparisons and decisions for the
 general build. The following instructions reproduce that study.
 
-The [native results](../results/cpu/x86-3fc118f.md) showed small losses
+The [native results](https://github.com/sporring/ChunkProcessing/blob/2bb133114d9ed87a2a5c09a572a4e0808030406b/benchmarks/results/cpu/x86-3fc118f.md) showed small losses
 in three-tap Ryzen and five-tap Intel Mac controls when enabling maximum.
 Test the same four native libraries on the same hosts. Time only
 `cp_v1_convolve_axis_f32` with three and five taps on 256 × 512 and

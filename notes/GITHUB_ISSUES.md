@@ -32,9 +32,9 @@ See [original timings and method](https://github.com/sporring/ChunkProcessing/bl
 
 **Implemented locally.** [Prepared replay](../spec/operations/equalization-noise.md#prepared-dense-replay-issue-3)
 checks each accessed bin after one full preparation. [Regression tests](../crates/chunkprocessing/tests/prepared.rs)
-compare output and rank state across splits. The [same-run M1 comparison](../benchmarks/batched/README.md)
+compare output and rank state across splits. The [same-run M1 comparison](https://github.com/sporring/ChunkProcessing/blob/2bb133114d9ed87a2a5c09a572a4e0808030406b/benchmarks/batched/README.md)
 measured 0.42 µs prepared versus 29.60 µs fully checked per 257-sample
-UInt16 span. [Removing the F# shortcut](../docs/STACKPROCESSING_HANDOVER.md#replace-shortdense16-in-chunkreplayfs)
+UInt16 span. [Removing the F# shortcut](STACKPROCESSING_HANDOVER.md#replace-shortdense16-in-chunkreplayfs)
 is a separate host change. Original report follows.
 
 ```markdown
@@ -49,7 +49,7 @@ See [replay measurements](https://github.com/sporring/ChunkProcessing/blob/5ea1a
 
 ## [Support matching integer Gaussian derivative destinations with bounded scratch](https://github.com/sporring/ChunkProcessing/issues/4)
 
-**Closed.** [Contract](../spec/operations/qim3d-buffers.md) · [Measurements](../benchmarks/QIM_BUFFERS.md)
+**Closed.** [Contract](../spec/operations/qim3d-buffers.md) · [Measurements](https://github.com/sporring/ChunkProcessing/blob/2bb133114d9ed87a2a5c09a572a4e0808030406b/benchmarks/QIM_BUFFERS.md)
 
 Matching signed and unsigned 8-, 16- and 32-bit Gaussian derivative outputs now preserve signed Float64 intermediates and round once at the final store. The checked workspace query covers taps, line and tiled rolling cache. A 64 × 96 × 128 UInt16 case used 443,352 bytes of scratch. Independent numerical, overlap and short-buffer tests passed.
 
@@ -67,7 +67,7 @@ See [workspace proposal](https://github.com/sporring/ChunkProcessing/blob/5ea1ad
 
 ## [Specify exceptional floating-point behavior across equivalent filter paths](https://github.com/sporring/ChunkProcessing/issues/5)
 
-**Closed.** [Contract](../spec/operations/qim3d-buffers.md) · [Measurements](../benchmarks/QIM_BUFFERS.md)
+**Closed.** [Contract](../spec/operations/qim3d-buffers.md) · [Measurements](https://github.com/sporring/ChunkProcessing/blob/2bb133114d9ed87a2a5c09a572a4e0808030406b/benchmarks/QIM_BUFFERS.md)
 
 Added an opt-in propagation policy for Float32 and Float64 ranks, flat morphology and Gaussian smoothing. Existing defaults are unchanged. Tests cover active and excluded NaNs, signed zeros, infinities, zero-weight taps, finite overflow and equivalent filter paths. Derivative, Sobel and sampling restrictions are documented separately.
 
@@ -85,7 +85,7 @@ See [current eligibility rules](https://github.com/sporring/ChunkProcessing/blob
 
 ## [Borrow strided NumPy views without channel repacking](https://github.com/sporring/ChunkProcessing/issues/6)
 
-**Closed.** [Contract](../spec/operations/qim3d-buffers.md) · [Measurements](../benchmarks/QIM_BUFFERS.md)
+**Closed.** [Contract](../spec/operations/qim3d-buffers.md) · [Measurements](https://github.com/sporring/ChunkProcessing/blob/2bb133114d9ed87a2a5c09a572a4e0808030406b/benchmarks/QIM_BUFFERS.md)
 
 Implemented the sampling scope of #6. Point sampling and sampling plans borrow positive-stride NumPy channels, stepped crops, transposes and Fortran arrays directly. Tests verify the source address, output, guard values and overlap rejection. Dense performance was unchanged within measurement noise on M1. Strided filter inputs, writable views and reversed axes are tracked in [#9](https://github.com/sporring/ChunkProcessing/issues/9).
 
@@ -116,7 +116,7 @@ See [current derivative contract](https://github.com/sporring/ChunkProcessing/bl
 ## [Define exact Int64 and UInt64 pixel support operation by operation](https://github.com/sporring/ChunkProcessing/issues/8)
 
 **Implemented locally for steps 1–3.** See the [coverage by operation](../spec/operations/integer64.md)
-and [verification and timings](../benchmarks/INTEGER64.md). Broader
+and [verification and timings](https://github.com/sporring/ChunkProcessing/blob/2bb133114d9ed87a2a5c09a572a4e0808030406b/benchmarks/INTEGER64.md). Broader
 arithmetic and larger component counts remain separate decisions.
 Original report follows.
 
@@ -146,7 +146,7 @@ Follow-up to #6. Sampling already borrows positive-stride YX and ZYX source view
 
 ## Separate follow-ups
 
-- Before publishing, verify matching native assets in installed PyPI wheels and NuGet packages on clean Windows, Linux and macOS hosts. Repeat the [CPU-sensitive measurements](../docs/CPU.md) beyond Apple M1.
+- Before publishing, verify matching native assets in installed PyPI wheels and NuGet packages on clean Windows, Linux and macOS hosts. Repeat the [CPU-sensitive measurements](CPU.md) beyond Apple M1.
 - StackProcessing also mentions complex component bindings, local component labeling and face equivalences. Keep streaming state and scheduling in the host.
 - Consider batching 1, 2, 4 and 8 convolution outputs only if profiling shows call overhead matters. Account for extra retained planes and partial tails.
 - The [FFT plans](../docs/API.md#fourier-transforms) and [batched eigensystems](../docs/API.md#batched-symmetric-matrices) are separate features outside issues 1–8.

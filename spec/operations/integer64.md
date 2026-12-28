@@ -2,7 +2,7 @@
 
 **Implemented for [issue #8](https://github.com/sporring/ChunkProcessing/issues/8), steps 1–3.**
 See the [API guide](../../docs/API.md#64-bit-integer-images) and
-[measurements and host trial](../../benchmarks/INTEGER64.md). The
+[measurements and host trial](https://github.com/sporring/ChunkProcessing/blob/2bb133114d9ed87a2a5c09a572a4e0808030406b/benchmarks/INTEGER64.md). The
 [local issue record](../../notes/GITHUB_ISSUES.md) covers ordering, sparse
 keys and conversion precision. The consumer handovers add nonzero
 classification, point sampling and relabeling.

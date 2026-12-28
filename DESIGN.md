@@ -4,7 +4,7 @@
 
 **Design proposal · 19 December 2026 · StackProcessing and qim3d**
 
-See the [release definition](docs/RELEASE.md) for the subset targeted by 0.1.0 and the [API guide](docs/API.md) for implemented interfaces.
+See the [release definition](notes/RELEASE.md) for the subset targeted by 0.1.0 and the [API guide](docs/API.md) for implemented interfaces.
 
 > An algorithm operates on a logical image region independently of its physical partitioning. The caller determines storage, lifetime, scheduling and execution granularity. ChunkProcessing determines numerical computation and required input support.
 
@@ -142,7 +142,7 @@ When ChunkProcessing defines a default, choose the fastest option with the small
 
 Choose one stable mathematical default per operation. The result must be independent of processor, worker count, available RAM and partitioning. Optimize the traversal of adjacent samples and reuse borrowed rows. Apply a boundary rule only at a physical image edge. Never allocate a padded image just to implement a boundary condition.
 
-* For zero-exterior convolution, skip out-of-domain taps. For [median](spec/operations/median.md), zeros contribute to the rank and must be counted. The [measured median default](benchmarks/MEDIAN.md#boundary-default) is zero exterior.
+* For zero-exterior convolution, skip out-of-domain taps. For [median](spec/operations/median.md), zeros contribute to the rank and must be counted. The [measured median default](https://github.com/sporring/ChunkProcessing/blob/2bb133114d9ed87a2a5c09a572a4e0808030406b/benchmarks/MEDIAN.md#boundary-default) is zero exterior.
 * For radius-one extrema, clipping the neighborhood already gives the reflected result because repeating an edge value cannot change the extremum. Adding zeros could change the result.
 * Keep explicitly requested modes and named operations such as reflected Gaussian. Do not silently substitute a smaller kernel, drop in-domain halo samples or change precision to save time.
 
@@ -221,7 +221,7 @@ Check products, offsets, address ranges, alignment, overlap, lifetime and write 
 
 #### One operation on a chunk or a list
 
-The [implemented Rust interface](spec/windows.md) stores global extent in the input window and the requested output box in the destination view. A single kernel call covers all three storage arrangements below. Resolve ownership at the coarsest granularity permitted by the sampling rule. Borrow an intersected run for pointwise work, up to four input rows for trilinear resize and a bounded set of plane references for local stencils. Check cached references whenever a mapping can cross an owner boundary within a row. A reference never extends the lifetime of a host rental. See the [layout comparisons](benchmarks/layout/README.md#traversal-across-operations) and [shared convolution plane loop](benchmarks/WINDOWS.md).
+The [implemented Rust interface](spec/windows.md) stores global extent in the input window and the requested output box in the destination view. A single kernel call covers all three storage arrangements below. Resolve ownership at the coarsest granularity permitted by the sampling rule. Borrow an intersected run for pointwise work, up to four input rows for trilinear resize and a bounded set of plane references for local stencils. Check cached references whenever a mapping can cross an owner boundary within a row. A reference never extends the lifetime of a host rental. See the [layout comparisons](benchmarks/layout/README.md#traversal-across-operations) and [shared convolution plane loop](https://github.com/sporring/ChunkProcessing/blob/2bb133114d9ed87a2a5c09a572a4e0808030406b/benchmarks/WINDOWS.md).
 
 **Proposed core contract.** A neighborhood operation takes a borrowed input window, the global image extent, the requested output box and a disjoint destination. The host chooses which owners to retain. The image core resolves reads across entries. No caller needs to construct a larger image to use the operation.
 
@@ -380,7 +380,7 @@ Keep codecs behind a storage interface so existing StackProcessing and qim3d rea
 | `write_from(region, source)` | Encode the supplied valid region. Respect partial-block and overwrite semantics. |
 | `finish()` and `abort()` | Commit metadata and publish completed outputs, or clean up incomplete results according to the store's capabilities. |
 
-**StackProcessing streaming acceptance.** Preserve the host’s existing completion and failure semantics. Measure throughput and allocation from reader through writer at the same concurrency, chunk geometry and durability policy before enabling any replacement. Compare small compressed payloads as well as thick slabs. A per-file sync can stall the writer, while a large per-stream buffer can cause high cumulative allocation even at steady RSS. Keep each choice in the storage adapter. Never silently weaken durability or grow queues to conceal a slowdown. Keep the existing StackProcessing route if the candidate regresses. Evaluate qim3d separately. See the [local storage measurements](benchmarks/STORAGE.md).
+**StackProcessing streaming acceptance.** Preserve the host’s existing completion and failure semantics. Measure throughput and allocation from reader through writer at the same concurrency, chunk geometry and durability policy before enabling any replacement. Compare small compressed payloads as well as thick slabs. A per-file sync can stall the writer, while a large per-stream buffer can cause high cumulative allocation even at steady RSS. Keep each choice in the storage adapter. Never silently weaken durability or grow queues to conceal a slowdown. Keep the existing StackProcessing route if the candidate regresses. Evaluate qim3d separately. See the [local storage measurements](https://github.com/sporring/ChunkProcessing/blob/2bb133114d9ed87a2a5c09a572a4e0808030406b/benchmarks/STORAGE.md).
 
 **Implemented TIFF boundary.** The [opt-in one-file workspace](spec/operations/tiff.md)
 owns physical page inspection, decoding, encoding and exclusive finalization.
@@ -395,7 +395,7 @@ transfer complete padded blocks. Rust and Python can also traverse a
 resident array synchronously, borrowing packed blocks and reusing at most
 one decoded chunk for gathering or scattering. Each write replaces a key.
 The host owns array creation, dataset publication and scheduling. The
-[concurrency experiment](benchmarks/zarr/VOLUME.md) used host workers.
+[concurrency experiment](https://github.com/sporring/ChunkProcessing/blob/2bb133114d9ed87a2a5c09a572a4e0808030406b/benchmarks/zarr/VOLUME.md) used host workers.
 
 **Implemented HDF5 boundary.** The [dataset workspace](spec/operations/hdf5.md)
 uses rust-hdf5 for packed logical regions of a named dataset. Regions may
@@ -425,7 +425,7 @@ For each port, record the operation's supported ranks, axes, layouts, output typ
 
 ### Implementation policy
 
-The [CPU portability notes](docs/CPU.md) identify current tuning and rounding decisions. Keep any future processor selection private to Rust. Ship each adapter with a matching native build. Document supported operations and limits in the [binding contract](spec/bindings.md) and check them in integration tests. No runtime operation registry is planned.
+The [CPU portability notes](notes/CPU.md) identify current tuning and rounding decisions. Keep any future processor selection private to Rust. Ship each adapter with a matching native build. Document supported operations and limits in the [binding contract](spec/bindings.md) and check them in integration tests. No runtime operation registry is planned.
 
 **Rust first.** Maintain a portable CPU path on all supported platforms. Use explicit output and workspace contracts from the first operation. Preserve efficient managed stages when the call overhead outweighs the benefit of moving them. Use existing optimized C++ through a narrow C boundary where it wins on correctness, speed or memory. Catch C++ exceptions and Rust panics before they cross the ABI. Translate failures into stable status codes with diagnostic detail.
 

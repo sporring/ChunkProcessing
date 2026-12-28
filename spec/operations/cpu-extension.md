@@ -1,6 +1,6 @@
 # CPU operation interfaces
 
-These contracts narrow the [family drafts](../README.md#family-specifications) to testable Rust calls. The client entry points and pins are in the [index](../stackprocessing.md) and [inventory](../../docs/INVENTORY.md). Both clients keep their defaults. All inputs are read-only unless marked mutable. Use disjoint, caller-owned outputs, Rust slices with exact active lengths and native byte order. Flat inputs describe identical ordered regions including the last short block. The host checks matching origins. Length, shape, kernel, bounds, overflow and workspace errors use ImageError before output mutation. Floating kernels assume finite data and representable intermediate results unless specified. Compare f32 to 1e-5 absolute plus 1e-5 relative, f64 to 1e-10 each. Integer and mask values are exact. No internal scheduling.
+These contracts narrow the [family drafts](../README.md#family-specifications) to testable Rust calls. The client entry points and pins are in the [index](../stackprocessing.md) and [inventory](../../notes/INVENTORY.md). Both clients keep their defaults. All inputs are read-only unless marked mutable. Use disjoint, caller-owned outputs, Rust slices with exact active lengths and native byte order. Flat inputs describe identical ordered regions including the last short block. The host checks matching origins. Length, shape, kernel, bounds, overflow and workspace errors use ImageError before output mutation. Floating kernels assume finite data and representable intermediate results unless specified. Compare f32 to 1e-5 absolute plus 1e-5 relative, f64 to 1e-10 each. Integer and mask values are exact. No internal scheduling.
 
 ## Example calls
 
@@ -24,7 +24,7 @@ fn example() -> Result<(), ImageError> {
 }
 ```
 
-The [Rust driver](../../benchmarks/extensions.rs) has complete examples across families. The [managed measurements](../../benchmarks/EXTENSIONS.md) cover the C and .NET subset. Original implementations supplied behavioral references. The numerical routines use Rust and its standard library, including the FFT, assignment and eigenvalue solvers. See the [morphology attribution](../../THIRD_PARTY_NOTICES.md) for line parameters.
+The [Rust driver](../../benchmarks/extensions.rs) has complete examples across families. The [managed measurements](https://github.com/sporring/ChunkProcessing/blob/2bb133114d9ed87a2a5c09a572a4e0808030406b/benchmarks/EXTENSIONS.md) cover the C and .NET subset. Original implementations supplied behavioral references. The numerical routines use Rust and its standard library, including the FFT, assignment and eigenvalue solvers. See the [morphology attribution](../../THIRD_PARTY_NOTICES.md) for line parameters.
 
 ## Components and color
 

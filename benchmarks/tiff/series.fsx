@@ -1,4 +1,4 @@
-// Host benchmark. See SERIES.md for the matching temporary assembly set.
+// Host benchmark. See SERIES.md at 2bb1331 for the matching temporary assembly set.
 #r "Chunk.Core.dll"
 #r "ChunkProcessing.dll"
 #r "SlimPipeline.dll"

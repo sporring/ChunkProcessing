@@ -5,7 +5,7 @@ one computational worker, monitored AC power and Low Power Mode off.
 Working tree at 1177ceb2, source fingerprint `fe5b0485cd075d7e`.
 Locally built ChunkProcessing 0.2.0 development bindings with the same
 verified native library. Use this supplement in place of the earlier
-[FFT-only run](../README.md). Retain the earlier evidence for provenance.
+[FFT-only run](https://github.com/sporring/ChunkProcessing/blob/2bb133114d9ed87a2a5c09a572a4e0808030406b/benchmarks/fft/m1/report/README.md). Retain the earlier evidence for provenance.
 
 ## Resident FFT
 

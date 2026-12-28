@@ -1,4 +1,4 @@
-"""Check 30 native integer casts and time four of them. See README.md."""
+"""Check 30 native integer casts and time four of them. See README.md at 2bb1331."""
 import ctypes as c
 import sys
 import time

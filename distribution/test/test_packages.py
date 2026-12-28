@@ -29,6 +29,7 @@ class Packages(unittest.TestCase):
             stem = f"chunkprocessing-{VERSION}-source"
             with zipfile.ZipFile(root / (stem + ".zip")) as archive:
                 for path in (
+                    "docs/README.md",
                     "docs/API.md",
                     "spec/python.md",
                     "spec/operations/qim3d-buffers.md",
@@ -43,6 +44,34 @@ class Packages(unittest.TestCase):
                 self.assertFalse(
                     any("/test/qim3d/bindings/" in p for p in archive.namelist())
                 )
+                self.assertFalse(
+                    any(
+                        "/notes/" in p or "/benchmarks/" in p
+                        for p in archive.namelist()
+                    )
+                )
+
+    def test_storage_source_is_independent_of_developer_checkout(self):
+        import zipfile
+
+        from packages import VERSION
+
+        from build import source_archive
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source_archive(root, True)
+            stem = f"chunkprocessing-{VERSION}-source"
+            with zipfile.ZipFile(root / (stem + ".zip")) as archive:
+                self.assertFalse(
+                    any(
+                        "/notes/" in p or "/benchmarks/" in p
+                        for p in archive.namelist()
+                    )
+                )
+                for component in ("tiff", "zarr", "hdf5"):
+                    manifest = archive.read(f"{stem}/{component}/Cargo.toml")
+                    self.assertNotIn(b"../benchmarks", manifest)
 
     def test_platforms(self):
         for system, arch, rid, filename in [

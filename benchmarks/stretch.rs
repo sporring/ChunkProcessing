@@ -1,4 +1,4 @@
-//! Build against two Rust trees as described in TYPED.md.
+//! Build against two Rust trees as described in TYPED.md at 2bb1331.
 use baseline::intensity as old;
 use chunkprocessing::intensity::stretch_into;
 use std::{hint::black_box, time::Instant};

@@ -1,5 +1,5 @@
 //! Generate assembly at a Rust crate boundary without linking or executing.
-//! See README.md. Dynamic slices keep the compiler from folding the inputs.
+//! See README.md at 2bb1331. Dynamic slices keep the compiler from folding the inputs.
 use chunkprocessing::{intensity::saturating_cast_into, *};
 
 #[no_mangle]
