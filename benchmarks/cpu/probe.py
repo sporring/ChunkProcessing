@@ -406,6 +406,8 @@ def sharing_instructions(out, info):
             )
             out = stored_path(label, info, out.name)
             names = ["host.json", "raw.csv", "summary.csv"]
+            if "placement" in info and not info["quick"]:
+                names.append("by-order.csv")
             if "fixed" in info:
                 names.extend(["fixed-raw.csv", "fixed-summary.csv"])
             files = " ".join(f"{path}/{name}" for name in names)
@@ -440,7 +442,13 @@ def main():
         action="store_true",
         help="compare individual x86 image features in separate processes and shared buffers",
     )
-    parser.add_argument(
+    native_modes = parser.add_mutually_exclusive_group()
+    native_modes.add_argument(
+        "--axis-placement",
+        action="store_true",
+        help="repeat native convolution calls with balanced library load orders",
+    )
+    native_modes.add_argument(
         "--native-bindings",
         action="store_true",
         help="compare binding libraries with identical buffers",
@@ -463,11 +471,12 @@ def main():
         help="add FFT length and batch controls, plus image width and working set sweeps",
     )
     args = parser.parse_args()
+    native_run = args.native_bindings or args.axis_placement
     if args.cpu is not None and (
-        not (args.isolate_images or args.native_bindings) or sys.platform != "linux"
+        not (args.isolate_images or native_run) or sys.platform != "linux"
     ):
-        parser.error("--cpu requires --isolate-images or --native-bindings on Linux")
-    if args.native_bindings and (
+        parser.error("--cpu requires an isolated or native comparison on Linux")
+    if native_run and (
         args.isolate_images
         or args.image_trials
         or args.fft_only
@@ -475,7 +484,7 @@ def main():
         or args.fma_control
         or args.sweep
     ):
-        parser.error("--native-bindings is a standalone comparison")
+        parser.error("Native comparisons require a standalone run")
     if args.isolate_images and (
         args.image_trials or args.fft_only or args.portable_only or args.fma_control
     ):
@@ -541,11 +550,11 @@ def main():
         profiles={},
         runs=[],
     )
-    if args.native_bindings:
+    if native_run:
         import native
 
         try:
-            native.run(info, out, args.quick, args.cpu)
+            native.run(info, out, args.quick, args.cpu, args.axis_placement)
         except ValueError as error:
             parser.error(str(error))
         if args.store or (args.out is None and info["os"] == "Darwin"):

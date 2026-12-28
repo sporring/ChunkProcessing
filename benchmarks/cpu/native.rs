@@ -31,6 +31,8 @@ type Axis = unsafe extern "C" fn(
 ) -> i32;
 
 struct Library {
+    #[cfg(windows)]
+    image_base: usize,
     count: Count,
     dense: Dense,
     maximum: Maximum,
@@ -53,7 +55,7 @@ fn open(path: &Path) -> impl Fn(&std::ffi::CStr) -> *mut c_void {
 }
 
 #[cfg(windows)]
-fn open(path: &Path) -> impl Fn(&std::ffi::CStr) -> *mut c_void {
+fn open(path: &Path) -> (usize, impl Fn(&std::ffi::CStr) -> *mut c_void) {
     use std::os::windows::ffi::OsStrExt;
     #[link(name = "kernel32")]
     extern "system" {
@@ -69,11 +71,16 @@ fn open(path: &Path) -> impl Fn(&std::ffi::CStr) -> *mut c_void {
         path.display(),
         std::io::Error::last_os_error()
     );
-    move |symbol| unsafe { GetProcAddress(handle, symbol.as_ptr()) }
+    (handle as usize, move |symbol| unsafe {
+        GetProcAddress(handle, symbol.as_ptr())
+    })
 }
 
 fn load(path: &Path) -> Library {
     assert!(path.is_absolute());
+    #[cfg(windows)]
+    let (image_base, lookup) = open(path);
+    #[cfg(unix)]
     let lookup = open(path);
     macro_rules! export {
         ($name:expr, $ty:ty) => {{
@@ -91,6 +98,8 @@ fn load(path: &Path) -> Library {
         assert_eq!(revision(), 2);
     }
     Library {
+        #[cfg(windows)]
+        image_base,
         count: export!(c"cp_v1_packed_count", Count),
         dense: export!(c"cp_v1_maximum_volume_u16", Dense),
         maximum: export!(c"cp_v1_maximum_u16", Maximum),
@@ -180,7 +189,7 @@ impl Run {
         }
     }
 
-    fn spatial(&self, h: usize, w: usize) {
+    fn spatial(&self, h: usize, w: usize, axis_only: bool) {
         let area = h * w;
         let input = inputs::data(5 * area);
         let center = 2 * area..3 * area;
@@ -188,6 +197,12 @@ impl Run {
             .iter()
             .map(|&x| f32::from(x) / 71. - 300.)
             .collect();
+        if axis_only {
+            for offset in 0..2 {
+                self.axis([h, w, offset], &floats);
+            }
+            return;
+        }
         let maxima: Vec<_> = (0..input.len())
             .map(|i| {
                 let (z, y, x) = (i / area, i / w % h, i % w);
@@ -253,52 +268,59 @@ impl Run {
                     (lib.maximum)(5, height, width, 2, planes.as_ptr(), 3, dst, n)
                 },
             );
-            let mut a = vec![0.; offset];
-            a.extend_from_slice(&floats);
-            let plane = Plane {
-                data: a[offset..].as_ptr(),
-                len: n,
-                z: 2,
-            };
-            let taps = [0.1f32, -0.23, 0.07, 0.31, 0.43];
-            for (case, taps) in [("axis3_fma_f32", &taps[1..4]), ("axis_fma_f32", &taps[..])] {
-                let radius = taps.len() / 2;
-                let bits: Vec<u32> = (0..area)
-                    .map(|i| {
-                        let mut sum = 0f32;
-                        for (j, &k) in taps.iter().enumerate() {
-                            if (radius..w + radius).contains(&(i % w + j)) {
-                                sum = floats[i + j - radius].mul_add(k, sum);
-                            }
+            self.axis(dims, &floats);
+        }
+    }
+
+    fn axis(&self, dims: [usize; 3], floats: &[f32]) {
+        let [h, w, offset] = dims;
+        let area = h * w;
+        let (height, width, n) = (h as u64, w as u64, area as u64);
+        let mut a = vec![0.; offset];
+        a.extend_from_slice(floats);
+        let plane = Plane {
+            data: a[offset..].as_ptr(),
+            len: n,
+            z: 2,
+        };
+        let taps = [0.1f32, -0.23, 0.07, 0.31, 0.43];
+        for (case, taps) in [("axis3_fma_f32", &taps[1..4]), ("axis_fma_f32", &taps[..])] {
+            let radius = taps.len() / 2;
+            let bits: Vec<u32> = (0..area)
+                .map(|i| {
+                    let mut sum = 0f32;
+                    for (j, &k) in taps.iter().enumerate() {
+                        if (radius..w + radius).contains(&(i % w + j)) {
+                            sum = floats[i + j - radius].mul_add(k, sum);
                         }
-                        sum.to_bits()
-                    })
-                    .collect();
-                self.measure(
-                    case,
-                    dims,
-                    address(&a[offset..]).to_string(),
-                    &bits,
-                    u32::MAX,
-                    // SAFETY: live input and taps. The exclusive n-word output has
-                    // Float32 alignment and every Float32 bit pattern is a valid u32.
-                    |lib, dst| unsafe {
-                        (lib.axis)(
-                            5,
-                            height,
-                            width,
-                            2,
-                            &plane,
-                            1,
-                            0,
-                            taps.as_ptr(),
-                            taps.len() as u64,
-                            dst.cast(),
-                            n,
-                        )
-                    },
-                );
-            }
+                    }
+                    sum.to_bits()
+                })
+                .collect();
+            self.measure(
+                case,
+                dims,
+                address(&a[offset..]).to_string(),
+                &bits,
+                u32::MAX,
+                // SAFETY: live input and taps. The exclusive n-word output has
+                // Float32 alignment and every Float32 bit pattern is a valid u32.
+                |lib, dst| unsafe {
+                    (lib.axis)(
+                        5,
+                        height,
+                        width,
+                        2,
+                        &plane,
+                        1,
+                        0,
+                        taps.as_ptr(),
+                        taps.len() as u64,
+                        dst.cast(),
+                        n,
+                    )
+                },
+            );
         }
     }
 }
@@ -321,7 +343,28 @@ fn main() {
     }
     let launch = first.to_str().unwrap().parse().unwrap();
     let samples = args.next().unwrap().to_str().unwrap().parse().unwrap();
-    let libs = std::array::from_fn(|_| load(Path::new(&args.next().unwrap())));
+    let paths: [_; 4] = std::array::from_fn(|_| args.next().unwrap());
+    let mut args = args.peekable();
+    let placement = args.next_if(|a| a.to_str().unwrap().starts_with("--load="));
+    let order = placement
+        .as_ref()
+        .map_or("0123", |arg| &arg.to_str().unwrap()[7..]);
+    let mut slots: [Option<Library>; 4] = std::array::from_fn(|_| None);
+    for digit in order.bytes() {
+        let index = usize::from(digit - b'0');
+        assert!(slots[index].is_none());
+        let lib = load(Path::new(&paths[index]));
+        if placement.is_some() {
+            // Record placement without publishing process virtual addresses.
+            #[cfg(windows)]
+            let anchor = lib.image_base;
+            #[cfg(unix)]
+            let anchor = lib.axis as usize;
+            println!("loaded,{index},{}", anchor % (1 << 21));
+        }
+        slots[index] = Some(lib);
+    }
+    let libs = slots.map(Option::unwrap);
     for (i, lib) in libs.iter().enumerate() {
         assert!(
             libs[..i]
@@ -342,7 +385,7 @@ fn main() {
         let (h, w) = (parts[1].parse().unwrap(), parts[2].parse().unwrap());
         match parts[0] {
             "mask" => run.masks(h, w),
-            "image" => run.spatial(h, w),
+            "image" => run.spatial(h, w, placement.is_some()),
             _ => panic!("invalid shape {spec}"),
         }
     }

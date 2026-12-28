@@ -8,8 +8,11 @@ confirms gains on the public plan. Packed count now uses AVX2 by default from 16
 The [isolated trials](../results/cpu/x86-ae04e2a.md) confirm gains for
 packed count and UInt16 maximum. The earlier EPYC Z FFT loss did not
 recur at the same scale. In the maximum-only executable the Intel
-five-tap loop shrank again. The [native comparison](NATIVE.md) checks maximum and five-tap
-grouping in the consumer library. Both remain opt-in pending those results.
+five-tap loop shrank again. The [native comparison](../results/cpu/x86-3fc118f.md)
+showed 192 wins in 192 maximum pairs and much smaller convolution
+losses on Ryzen and Intel. Maximum remains opt-in pending a focused
+control. Five-tap grouping helped the Intel Mac and slowed both AMD
+hosts, so it remains optional.
 
 ## Fixed-length evidence
 

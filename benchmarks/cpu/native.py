@@ -194,11 +194,12 @@ def summarize(rows, launches, samples, required):
     return summary
 
 
-def run(info, out, quick, cpu):
+def run(info, out, quick, cpu, axis_placement=False):
     isolate.configure(info, cpu)
     target = probe.TARGET / "native-bindings"
     target.mkdir(exist_ok=True, parents=True)
-    exe = target / ("driver.exe" if os.name == "nt" else "driver")
+    driver = "placement-driver" if axis_placement else "driver"
+    exe = target / (driver + (".exe" if os.name == "nt" else ""))
     subprocess.run(
         [
             "rustc",
@@ -233,7 +234,15 @@ def run(info, out, quick, cpu):
                 "Native comparison requires x86-64 AVX2, FMA and POPCNT. Use --quick for protocol checks."
             )
         print("Control only. No x86 performance evidence.")
-    libraries = [build(name, info, target) for name in PROFILES]
+    if axis_placement:
+        import placement
+
+        info["launches"] = 4 if quick else 16
+        libraries = placement.libraries(info, target)
+        if not info["control_only"]:
+            placement.inspect_builds(libraries, info)
+    else:
+        libraries = [build(name, info, target) for name in PROFILES]
 
     def verify():
         if any(
@@ -248,19 +257,34 @@ def run(info, out, quick, cpu):
     sizes = [
         f"{kind}x{h}x{w}" for kind, group in shapes(quick).items() for h, w in group
     ]
+    required = cases(quick)
+    if axis_placement:
+        required = placement.cases(quick)
+        sizes = sorted({f"imagex{h}x{w}" for _, h, w, _ in required})
     info["shapes"] = sizes
     for launch in range(1, info["launches"] + 1):
         print(f"Native {launch}/{info['launches']}", flush=True)
         started = probe.now().isoformat()
+        options = []
+        if axis_placement:
+            order_code = "".join(
+                str(PROFILES.index(p)) for p in placement.load_order(launch)
+            )
+            options.append("--load=" + order_code)
         raw = subprocess.check_output(
-            [exe, str(launch), str(info["samples"]), *libraries, *sizes],
+            [exe, str(launch), str(info["samples"]), *libraries, *options, *sizes],
             cwd=probe.ROOT,
             text=True,
         )
         info["runs"].append(
             {"launch": launch, "started": started, "finished": probe.now().isoformat()}
         )
-        for row in csv.DictReader(io.StringIO(raw)):
+        stream = io.StringIO(raw)
+        if axis_placement:
+            info["runs"][-1].update(
+                placement.read_loads(stream, launch, info["placement"].get("loops", {}))
+            )
+        for row in csv.DictReader(stream):
             for field in (
                 "height",
                 "width",
@@ -275,8 +299,20 @@ def run(info, out, quick, cpu):
             rows.append(row)
         probe.write_rows(out / "raw.csv", rows)
     verify()
-    summary = summarize(rows, info["launches"], info["samples"], cases(quick))
+    summary = summarize(rows, info["launches"], info["samples"], required)
+    if axis_placement:
+        placement.check_reference(info, summary)
+        # One launch per order in a quick run. Keep its actual timing rotation.
+        if not quick:
+            probe.write_rows(
+                out / "by-order.csv",
+                list(
+                    placement.by_order(
+                        rows, info["launches"], info["samples"], required
+                    )
+                ),
+            )
     probe.write_rows(out / "summary.csv", summary)
-    info.update(end=probe.now().isoformat(), verified_cases=len(cases(quick)))
+    info.update(end=probe.now().isoformat(), verified_cases=len(required))
     (out / "host.json").write_text(json.dumps(info, indent=2) + "\n", encoding="utf-8")
-    print(f"Verified {len(rows)} visits in {len(cases(quick))} cases")
+    print(f"Verified {len(rows)} visits in {len(required)} cases")

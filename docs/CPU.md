@@ -66,7 +66,10 @@ UInt16 maximum on full-width 3D rows. The `x86-axis-trial` feature
 [groups 32 interior outputs](../spec/operations/axis-pass.md#experimental-five-tap-grouping)
 in the five-tap Float32 X pass with AVX and FMA. Both preserve order,
 edges and caller scratch. `x86-image-trials` enables both alongside
-packed counting. Use the [native library probe](../benchmarks/cpu/NATIVE.md)
+packed counting. In the [three-host native comparison](../benchmarks/results/cpu/x86-3fc118f.md)
+maximum won all 192 pairs. Some convolution controls slowed slightly
+in the same build. Five-tap grouping helped the Intel Mac and slowed
+both AMD hosts. Use the [native library probe](../benchmarks/cpu/NATIVE.md)
 to measure the actual binding exports and the
 [isolated probe](../benchmarks/cpu/ISOLATION.md) for individual features
 against the earlier baseline.

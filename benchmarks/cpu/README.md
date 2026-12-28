@@ -12,9 +12,14 @@ power, disable energy saving if practical and close competing jobs.
 | Linux | `bash benchmarks/cpu/linux.sh` |
 | Windows PowerShell | `./benchmarks/cpu/windows.ps1` |
 
-For the targeted x86-64 follow-up use
+For the focused Ryzen and Intel Mac convolution check, use
+[`--axis-placement`](NATIVE.md#axis-placement-experiment) with the
+previous native libraries still in the build cache.
+
+For the full x86-64 native comparison use
 [`--native-bindings`](NATIVE.md#commands). It times the actual shared
-library exports, including argument validation and dispatch.
+library exports, including argument validation and dispatch. See the
+[three-host comparison](../results/cpu/x86-3fc118f.md).
 
 The default measures three independent release builds of the numerical
 core including FFTs. Storage and interop are outside the probe.
