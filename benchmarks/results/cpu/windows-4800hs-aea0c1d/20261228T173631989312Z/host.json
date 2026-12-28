@@ -1,0 +1,481 @@
+{
+  "os": "Windows",
+  "release": "11",
+  "arch": "AMD64",
+  "logical_cpus": 16,
+  "rustc": "rustc 1.101.0 (4fe83d837 2026-12-22)\nbinary: rustc\ncommit-hash: 4fe83d837d4fb63f0c49e9bf5c74ea07cb8ced25\ncommit-date: 2026-12-22\nhost: x86_64-pc-windows-msvc\nrelease: 1.101.0\nLLVM version: 23.1.8",
+  "cargo": "cargo 1.101.0 (6b5fa4792 2026-12-16)",
+  "python": "3.12.10",
+  "revision": "aea0c1dab332da2111b07cef169e3e74bb5da360",
+  "branch": "version-0.1.1",
+  "dirty": false,
+  "model": "{\"Name\":\"AMD Ryzen 7 4800HS with Radeon Graphics         \",\"NumberOfCores\":8,\"NumberOfLogicalProcessors\":16}",
+  "memory_bytes": "16556564480",
+  "power": "Power Scheme GUID: 381b4222-f694-41f0-9685-ff5bb260df2e  (Balanced)",
+  "start": "2026-12-28T17:36:31.989312+00:00",
+  "triple": "x86_64-pc-windows-msvc",
+  "launches": 4,
+  "samples": 7,
+  "sweep": true,
+  "fft_only": false,
+  "image_trials": true,
+  "profiles": {
+    "portable": {
+      "flags": [],
+      "cargo_flags": [
+        "--no-default-features",
+        "--features",
+        "fft"
+      ],
+      "binary_sha256": "21eca19a7aa18059867c8154d8cfa1187d43bdfaebdff45be37545d72c9897f8",
+      "features": {
+        "sse2": {
+          "compiled": true,
+          "detected": true
+        },
+        "sse4.1": {
+          "compiled": false,
+          "detected": true
+        },
+        "popcnt": {
+          "compiled": false,
+          "detected": true
+        },
+        "avx": {
+          "compiled": false,
+          "detected": true
+        },
+        "avx2": {
+          "compiled": false,
+          "detected": true
+        },
+        "fma": {
+          "compiled": false,
+          "detected": true
+        },
+        "avx512f": {
+          "compiled": false,
+          "detected": false
+        },
+        "avx512bw": {
+          "compiled": false,
+          "detected": false
+        },
+        "avx512vpopcntdq": {
+          "compiled": false,
+          "detected": false
+        }
+      },
+      "cfg": [
+        "debug_assertions",
+        "panic=\"unwind\"",
+        "target_abi=\"\"",
+        "target_arch=\"x86_64\"",
+        "target_endian=\"little\"",
+        "target_env=\"msvc\"",
+        "target_family=\"windows\"",
+        "target_feature=\"cmpxchg16b\"",
+        "target_feature=\"fxsr\"",
+        "target_feature=\"sse\"",
+        "target_feature=\"sse2\"",
+        "target_feature=\"sse3\"",
+        "target_has_atomic=\"128\"",
+        "target_has_atomic=\"16\"",
+        "target_has_atomic=\"32\"",
+        "target_has_atomic=\"64\"",
+        "target_has_atomic=\"8\"",
+        "target_has_atomic=\"ptr\"",
+        "target_has_atomic_primitive_alignment=\"128\"",
+        "target_has_atomic_primitive_alignment=\"16\"",
+        "target_has_atomic_primitive_alignment=\"32\"",
+        "target_has_atomic_primitive_alignment=\"64\"",
+        "target_has_atomic_primitive_alignment=\"8\"",
+        "target_has_atomic_primitive_alignment=\"ptr\"",
+        "target_os=\"windows\"",
+        "target_pointer_width=\"64\"",
+        "target_vendor=\"pc\"",
+        "windows"
+      ]
+    },
+    "shipping": {
+      "flags": [],
+      "cargo_flags": [
+        "--features",
+        "fft"
+      ],
+      "binary_sha256": "a480a9100f1a873e8aa895ff0b62f030ff5898da83377a9813c56b323a335fe5",
+      "features": {
+        "sse2": {
+          "compiled": true,
+          "detected": true
+        },
+        "sse4.1": {
+          "compiled": false,
+          "detected": true
+        },
+        "popcnt": {
+          "compiled": false,
+          "detected": true
+        },
+        "avx": {
+          "compiled": false,
+          "detected": true
+        },
+        "avx2": {
+          "compiled": false,
+          "detected": true
+        },
+        "fma": {
+          "compiled": false,
+          "detected": true
+        },
+        "avx512f": {
+          "compiled": false,
+          "detected": false
+        },
+        "avx512bw": {
+          "compiled": false,
+          "detected": false
+        },
+        "avx512vpopcntdq": {
+          "compiled": false,
+          "detected": false
+        }
+      },
+      "cfg": [
+        "debug_assertions",
+        "panic=\"unwind\"",
+        "target_abi=\"\"",
+        "target_arch=\"x86_64\"",
+        "target_endian=\"little\"",
+        "target_env=\"msvc\"",
+        "target_family=\"windows\"",
+        "target_feature=\"cmpxchg16b\"",
+        "target_feature=\"fxsr\"",
+        "target_feature=\"sse\"",
+        "target_feature=\"sse2\"",
+        "target_feature=\"sse3\"",
+        "target_has_atomic=\"128\"",
+        "target_has_atomic=\"16\"",
+        "target_has_atomic=\"32\"",
+        "target_has_atomic=\"64\"",
+        "target_has_atomic=\"8\"",
+        "target_has_atomic=\"ptr\"",
+        "target_has_atomic_primitive_alignment=\"128\"",
+        "target_has_atomic_primitive_alignment=\"16\"",
+        "target_has_atomic_primitive_alignment=\"32\"",
+        "target_has_atomic_primitive_alignment=\"64\"",
+        "target_has_atomic_primitive_alignment=\"8\"",
+        "target_has_atomic_primitive_alignment=\"ptr\"",
+        "target_os=\"windows\"",
+        "target_pointer_width=\"64\"",
+        "target_vendor=\"pc\"",
+        "windows"
+      ],
+      "axis_inspection_error": "[WinError 2] The system cannot find the file specified"
+    },
+    "native": {
+      "flags": [
+        "-Ctarget-cpu=native"
+      ],
+      "cargo_flags": [
+        "--no-default-features",
+        "--features",
+        "fft"
+      ],
+      "binary_sha256": "bdf86671d4b7cba7852d9723fe6d54dcc0582076b0c9cf845cab13434df6f3c1",
+      "features": {
+        "sse2": {
+          "compiled": true,
+          "detected": true
+        },
+        "sse4.1": {
+          "compiled": true,
+          "detected": true
+        },
+        "popcnt": {
+          "compiled": true,
+          "detected": true
+        },
+        "avx": {
+          "compiled": true,
+          "detected": true
+        },
+        "avx2": {
+          "compiled": true,
+          "detected": true
+        },
+        "fma": {
+          "compiled": true,
+          "detected": true
+        },
+        "avx512f": {
+          "compiled": false,
+          "detected": false
+        },
+        "avx512bw": {
+          "compiled": false,
+          "detected": false
+        },
+        "avx512vpopcntdq": {
+          "compiled": false,
+          "detected": false
+        }
+      },
+      "cfg": [
+        "debug_assertions",
+        "panic=\"unwind\"",
+        "target_abi=\"\"",
+        "target_arch=\"x86_64\"",
+        "target_endian=\"little\"",
+        "target_env=\"msvc\"",
+        "target_family=\"windows\"",
+        "target_feature=\"adx\"",
+        "target_feature=\"aes\"",
+        "target_feature=\"avx\"",
+        "target_feature=\"avx2\"",
+        "target_feature=\"bmi1\"",
+        "target_feature=\"bmi2\"",
+        "target_feature=\"cmpxchg16b\"",
+        "target_feature=\"f16c\"",
+        "target_feature=\"fma\"",
+        "target_feature=\"fxsr\"",
+        "target_feature=\"lzcnt\"",
+        "target_feature=\"movbe\"",
+        "target_feature=\"pclmulqdq\"",
+        "target_feature=\"popcnt\"",
+        "target_feature=\"rdrand\"",
+        "target_feature=\"rdseed\"",
+        "target_feature=\"sha\"",
+        "target_feature=\"sse\"",
+        "target_feature=\"sse2\"",
+        "target_feature=\"sse3\"",
+        "target_feature=\"sse4.1\"",
+        "target_feature=\"sse4.2\"",
+        "target_feature=\"sse4a\"",
+        "target_feature=\"ssse3\"",
+        "target_feature=\"xsave\"",
+        "target_feature=\"xsavec\"",
+        "target_feature=\"xsaveopt\"",
+        "target_feature=\"xsaves\"",
+        "target_has_atomic=\"128\"",
+        "target_has_atomic=\"16\"",
+        "target_has_atomic=\"32\"",
+        "target_has_atomic=\"64\"",
+        "target_has_atomic=\"8\"",
+        "target_has_atomic=\"ptr\"",
+        "target_has_atomic_primitive_alignment=\"128\"",
+        "target_has_atomic_primitive_alignment=\"16\"",
+        "target_has_atomic_primitive_alignment=\"32\"",
+        "target_has_atomic_primitive_alignment=\"64\"",
+        "target_has_atomic_primitive_alignment=\"8\"",
+        "target_has_atomic_primitive_alignment=\"ptr\"",
+        "target_os=\"windows\"",
+        "target_pointer_width=\"64\"",
+        "target_vendor=\"pc\"",
+        "windows"
+      ]
+    },
+    "image_trial": {
+      "flags": [],
+      "cargo_flags": [
+        "--features",
+        "fft",
+        "--features",
+        "chunkprocessing/x86-image-trials"
+      ],
+      "binary_sha256": "e690f8ae977e8556a0aa4b89de43aa07b66a5db4e2b8901d4856f49538d49fdd",
+      "features": {
+        "sse2": {
+          "compiled": true,
+          "detected": true
+        },
+        "sse4.1": {
+          "compiled": false,
+          "detected": true
+        },
+        "popcnt": {
+          "compiled": false,
+          "detected": true
+        },
+        "avx": {
+          "compiled": false,
+          "detected": true
+        },
+        "avx2": {
+          "compiled": false,
+          "detected": true
+        },
+        "fma": {
+          "compiled": false,
+          "detected": true
+        },
+        "avx512f": {
+          "compiled": false,
+          "detected": false
+        },
+        "avx512bw": {
+          "compiled": false,
+          "detected": false
+        },
+        "avx512vpopcntdq": {
+          "compiled": false,
+          "detected": false
+        }
+      },
+      "cfg": [
+        "debug_assertions",
+        "panic=\"unwind\"",
+        "target_abi=\"\"",
+        "target_arch=\"x86_64\"",
+        "target_endian=\"little\"",
+        "target_env=\"msvc\"",
+        "target_family=\"windows\"",
+        "target_feature=\"cmpxchg16b\"",
+        "target_feature=\"fxsr\"",
+        "target_feature=\"sse\"",
+        "target_feature=\"sse2\"",
+        "target_feature=\"sse3\"",
+        "target_has_atomic=\"128\"",
+        "target_has_atomic=\"16\"",
+        "target_has_atomic=\"32\"",
+        "target_has_atomic=\"64\"",
+        "target_has_atomic=\"8\"",
+        "target_has_atomic=\"ptr\"",
+        "target_has_atomic_primitive_alignment=\"128\"",
+        "target_has_atomic_primitive_alignment=\"16\"",
+        "target_has_atomic_primitive_alignment=\"32\"",
+        "target_has_atomic_primitive_alignment=\"64\"",
+        "target_has_atomic_primitive_alignment=\"8\"",
+        "target_has_atomic_primitive_alignment=\"ptr\"",
+        "target_os=\"windows\"",
+        "target_pointer_width=\"64\"",
+        "target_vendor=\"pc\"",
+        "windows"
+      ],
+      "axis_inspection_error": "[WinError 2] The system cannot find the file specified"
+    }
+  },
+  "runs": [
+    {
+      "profile": "portable",
+      "launch": 1,
+      "start": "2026-12-28T17:37:09.640745+00:00",
+      "end": "2026-12-28T17:37:19.420453+00:00"
+    },
+    {
+      "profile": "shipping",
+      "launch": 1,
+      "start": "2026-12-28T17:37:19.432450+00:00",
+      "end": "2026-12-28T17:37:27.951148+00:00"
+    },
+    {
+      "profile": "native",
+      "launch": 1,
+      "start": "2026-12-28T17:37:27.953986+00:00",
+      "end": "2026-12-28T17:37:36.229494+00:00"
+    },
+    {
+      "profile": "image_trial",
+      "launch": 1,
+      "start": "2026-12-28T17:37:36.237772+00:00",
+      "end": "2026-12-28T17:37:44.697801+00:00"
+    },
+    {
+      "profile": "image_trial",
+      "launch": 2,
+      "start": "2026-12-28T17:37:44.707354+00:00",
+      "end": "2026-12-28T17:37:53.243781+00:00"
+    },
+    {
+      "profile": "native",
+      "launch": 2,
+      "start": "2026-12-28T17:37:53.254786+00:00",
+      "end": "2026-12-28T17:38:01.594759+00:00"
+    },
+    {
+      "profile": "shipping",
+      "launch": 2,
+      "start": "2026-12-28T17:38:01.606281+00:00",
+      "end": "2026-12-28T17:38:10.077938+00:00"
+    },
+    {
+      "profile": "portable",
+      "launch": 2,
+      "start": "2026-12-28T17:38:10.085811+00:00",
+      "end": "2026-12-28T17:38:19.951134+00:00"
+    },
+    {
+      "profile": "shipping",
+      "launch": 3,
+      "start": "2026-12-28T17:38:19.960903+00:00",
+      "end": "2026-12-28T17:38:28.481242+00:00"
+    },
+    {
+      "profile": "native",
+      "launch": 3,
+      "start": "2026-12-28T17:38:28.487318+00:00",
+      "end": "2026-12-28T17:38:36.853817+00:00"
+    },
+    {
+      "profile": "image_trial",
+      "launch": 3,
+      "start": "2026-12-28T17:38:36.863833+00:00",
+      "end": "2026-12-28T17:38:45.361774+00:00"
+    },
+    {
+      "profile": "portable",
+      "launch": 3,
+      "start": "2026-12-28T17:38:45.372775+00:00",
+      "end": "2026-12-28T17:38:55.222241+00:00"
+    },
+    {
+      "profile": "portable",
+      "launch": 4,
+      "start": "2026-12-28T17:38:55.232233+00:00",
+      "end": "2026-12-28T17:39:05.068425+00:00"
+    },
+    {
+      "profile": "image_trial",
+      "launch": 4,
+      "start": "2026-12-28T17:39:05.079024+00:00",
+      "end": "2026-12-28T17:39:13.559426+00:00"
+    },
+    {
+      "profile": "native",
+      "launch": 4,
+      "start": "2026-12-28T17:39:13.569417+00:00",
+      "end": "2026-12-28T17:39:21.860481+00:00"
+    },
+    {
+      "profile": "shipping",
+      "launch": 4,
+      "start": "2026-12-28T17:39:21.871025+00:00",
+      "end": "2026-12-28T17:39:30.356213+00:00"
+    }
+  ],
+  "trial_tests": [
+    "cargo",
+    "test",
+    "--release",
+    "--locked",
+    "-p",
+    "chunkprocessing",
+    "--features",
+    "fft,x86-image-trials",
+    "--target",
+    "x86_64-pc-windows-msvc",
+    "--lib",
+    "--test",
+    "axis",
+    "--test",
+    "cpu_operators",
+    "--test",
+    "binary_images",
+    "--test",
+    "fft",
+    "--test",
+    "window_allocations"
+  ],
+  "end": "2026-12-28T17:39:30.366138+00:00"
+}

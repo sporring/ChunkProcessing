@@ -32,6 +32,7 @@ class FmaTests(unittest.TestCase):
             disassemble("probe")
         run.assert_called_once()
 
+    @patch("inspect_fma.sys.platform", "darwin")
     @patch("inspect_fma.subprocess.check_output")
     def test_timeout_identifies_stalled_tool(self, run):
         run.side_effect = subprocess.TimeoutExpired(["nm", "probe"], 30)
