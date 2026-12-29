@@ -38,6 +38,11 @@ pub struct SymmetricMatrix3<C> {
 
 impl<C> SymmetricMatrix3<C> {
     /// Move components from an array ordered XX, XY, XZ, YY, YZ, ZZ.
+    ///
+    /// # Arguments
+    ///
+    /// * `[xx, xy, xz, yy, yz, zz]` — Unique upper triangle in row order. The lower triangle is
+    ///   implied.
     pub fn from_upper_triangle([xx, xy, xz, yy, yz, zz]: [C; 6]) -> Self {
         Self {
             xx,

@@ -32,6 +32,13 @@ pub enum Arithmetic {
 }
 
 /// Apply a binary operation without materializing broadcast operands.
+///
+/// # Arguments
+///
+/// * `a` — Left operand, either one scalar or an aligned slice.
+/// * `b` — Right operand, either one scalar or an aligned slice.
+/// * `op` — Operation to apply in operand order.
+/// * `out` — Writable result storage with one element per active input position.
 pub fn arithmetic_into(a: Operand, b: Operand, op: Arithmetic, out: &mut [f32]) -> Result<()> {
     use Operand::*;
     for input in [a, b] {

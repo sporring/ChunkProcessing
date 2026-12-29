@@ -7,6 +7,15 @@ use crate::{
 pub use crate::types::SymmetricMatrix3;
 
 /// Compute six tensor components with temporary coefficients and scratch.
+///
+/// # Arguments
+///
+/// * `src` — Complete input view in logical array order. The last axis is X.
+/// * `sigma` — Initial smoothing as (scale, radius) in samples. None or zero scale skips this
+///   stage.
+/// * `rho` — Product integration as (scale, radius) in samples. None or zero scale skips this
+///   stage.
+/// * `dst` — Six separate writable fields in XX, XY, XZ, YY, YZ, ZZ order.
 pub fn structure_tensor_into(
     src: View<f32, 3>,
     sigma: Option<(f64, usize)>,
@@ -21,6 +30,15 @@ pub fn structure_tensor_into(
 /// `sigma` smooths the image and `rho` smooths the gradient products.
 /// Each is an optional (standard deviation, radius) pair in samples.
 /// Use [StructureTensor] to reuse coefficients and supply scratch.
+///
+/// # Arguments
+///
+/// * `src` — Logical source with all interior neighbors required for the destination region.
+/// * `sigma` — Initial smoothing as (scale, radius) in samples. None or zero scale skips this
+///   stage.
+/// * `rho` — Product integration as (scale, radius) in samples. None or zero scale skips this
+///   stage.
+/// * `dst` — Six separate writable fields in XX, XY, XZ, YY, YZ, ZZ order.
 ///
 /// ```
 /// use chunkprocessing::{structure_tensor_windowed_into, SymmetricMatrix3, ViewMut, Window};
@@ -57,6 +75,13 @@ impl StructureTensor {
     /// Prepare optional smoothing of the input (`sigma`) and gradient products
     /// (`rho`). Each pair gives the standard deviation and radius in samples.
     /// Omit either stage with `None` or a zero standard deviation.
+    ///
+    /// # Arguments
+    ///
+    /// * `sigma` — Initial smoothing as (scale, radius) in samples. None or zero scale skips
+    ///   this stage.
+    /// * `rho` — Product integration as (scale, radius) in samples. None or zero scale skips
+    ///   this stage.
     pub fn new(sigma: Option<(f64, usize)>, rho: Option<(f64, usize)>) -> Result<Self> {
         let filter =
             |(s, r)| Gaussian::with_options([s; 3], Some([r; 3]), GaussianOptions::XYZ_ZERO);
@@ -81,6 +106,12 @@ impl StructureTensor {
         }
     }
     /// Return the number of Float32 scratch elements needed to emit a full-XY region.
+    ///
+    /// # Arguments
+    ///
+    /// * `domain` — Full physical image shape, including parts outside the borrowed region.
+    /// * `out` — Global full-XY output region whose depth and position determine required
+    ///   scratch.
     pub fn workspace_len(&self, domain: Shape<3>, out: Region<3>) -> Result<usize> {
         let (s, p) = self.regions(domain, out)?;
         self.scratch_len(domain, s, p)
@@ -101,6 +132,12 @@ impl StructureTensor {
     }
 
     /// Compute six tensor components with [Self::workspace_len] caller elements.
+    ///
+    /// # Arguments
+    ///
+    /// * `src` — Complete input view in logical array order. The last axis is X.
+    /// * `work` — Float32 elements from workspace_len for the domain and output region.
+    /// * `dst` — Six separate writable fields in XX, XY, XZ, YY, YZ, ZZ order.
     pub fn apply(
         &self,
         src: View<f32, 3>,
@@ -112,6 +149,13 @@ impl StructureTensor {
 
     /// Write six matrix entries to independently borrowed full-XY regions.
     /// All six views must have the same origin and shape.
+    ///
+    /// # Arguments
+    ///
+    /// * `src` — Logical source with all interior neighbors required for the destination
+    ///   region.
+    /// * `work` — Float32 elements from workspace_len for the domain and output region.
+    /// * `dst` — Six separate writable fields in XX, XY, XZ, YY, YZ, ZZ order.
     pub fn apply_windowed(
         &self,
         src: Window<f32, 3>,
@@ -206,6 +250,10 @@ pub struct Pca {
 }
 impl Pca {
     /// Allocate running covariance state for the requested channel count.
+    ///
+    /// # Arguments
+    ///
+    /// * `c` — Number of aligned component channels.
     pub fn new(c: usize) -> Result<Self> {
         if c < 2 {
             return Err(ImageError::Extent);
@@ -218,6 +266,11 @@ impl Pca {
         })
     }
     /// Accumulate the next aligned component slices.
+    ///
+    /// # Arguments
+    ///
+    /// * `components` — One equally long slice per channel, in the order used to build the
+    ///   model.
     pub fn update<T: Copy + Into<f64>>(&mut self, components: &[&[T]]) -> Result<()> {
         let c = self.sums.len();
         if components.len() != c || components.iter().any(|s| s.len() != components[0].len()) {
@@ -243,6 +296,10 @@ impl Pca {
         Ok(())
     }
     /// Write the covariance matrix in row-major order.
+    ///
+    /// # Arguments
+    ///
+    /// * `dst` — Square row-major matrix with one row per channel.
     pub fn covariance_into(&self, dst: &mut [f64]) -> Result<()> {
         if self.count == 0 {
             return Err(ImageError::Extent);
@@ -259,6 +316,12 @@ impl Pca {
     }
     /// Solve the accumulated covariance problem. Supply C² scratch elements,
     /// then the output pair of C eigenvalues and C² row-major vector entries.
+    ///
+    /// # Arguments
+    ///
+    /// * `scratch` — C squared Float64 elements for the covariance solver.
+    /// * `(values, rows)` — Space for C eigenvalues and C squared row-major eigenvector
+    ///   entries.
     pub fn solve_into(
         &self,
         scratch: &mut [f64],
@@ -274,6 +337,15 @@ impl Pca {
 }
 
 /// Compute eigenvalues and eigenvectors of a real symmetric three-by-three matrix.
+///
+/// Return eigenvalues in descending algebraic order and their corresponding
+/// unit eigenvectors as rows. The direction within a repeated eigenspace
+/// is not unique. Nonfinite entries return [ImageError::Kernel]. For many
+/// independent Float32 samples use [symmetric_eigensystem3_into].
+///
+/// # Arguments
+///
+/// * `matrix` — The six upper-triangular entries of one real symmetric matrix.
 pub fn eigen3(matrix: SymmetricMatrix3<f64>) -> Result<([f64; 3], [[f64; 3]; 3])> {
     solve3(matrix.into_upper_triangle(), |x| x.hypot(1.))
 }

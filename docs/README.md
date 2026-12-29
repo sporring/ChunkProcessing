@@ -8,6 +8,15 @@ include a [first Python example](../README.md#a-first-example).
 development. Start with [building from source](API.md#build-from-source). Use matching versions of the
 bindings and native libraries.
 
+## Language references
+
+- [Rust](reference/rust.md) groups operations and argument details by module, including optional FFTs.
+- [Python](reference/python.md) covers array operations, plan methods, windows and optional storage.
+- [.NET](reference/dotnet.md) groups C# declarations by type and explains the supported overloads.
+
+The language references describe the current development build. The operation
+specifications linked by the API guide give additional numerical contracts.
+
 ## Choosing a call
 
 | I want to… | Read |

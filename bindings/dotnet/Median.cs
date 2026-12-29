@@ -54,6 +54,9 @@ public static unsafe partial class Native
     }
 
     /// <summary>Get the first global plane, plane count and minimum scratch elements for a median, skipping singleton axes.</summary>
+    /// <param name="shape">Logical depth, height and width in pixels, including planes outside this call.</param>
+    /// <param name="z">Zero-based global Z of the first output plane.</param>
+    /// <param name="radius">Support in samples on either side of the center.</param>
     public static (ulong First, int Count, int ScratchLength) MedianRequirementsFor(Shape3 shape,
         ulong z, uint radius)
     {
@@ -65,6 +68,9 @@ public static unsafe partial class Native
 
     // Conservative cube size when the in-plane dimensions are unknown.
     /// <summary>Get a conservative median window and cube scratch count when XY dimensions are unknown.</summary>
+    /// <param name="depth">Number of XY planes in the complete stack.</param>
+    /// <param name="z">Zero-based global Z of the first output plane.</param>
+    /// <param name="radius">Support in samples on either side of the center.</param>
     public static (ulong First, int Count, int ScratchLength) MedianRequirements(ulong depth, ulong z, uint radius)
     {
         if (!IsAvailable) throw new PlatformNotSupportedException();
@@ -98,61 +104,139 @@ public static unsafe partial class Native
         PlaneDescriptor* src, ulong count, uint radius, ulong* dst, ulong len, ulong* scratch, ulong scratchLen);
 
     /// <summary>Write one zero-exterior median plane. Use MedianRequirementsFor for the minimum or MedianPreferredScratchLength for faster integer paths.</summary>
+    /// <param name="shape">Logical depth, height and width in pixels, including planes outside this call.</param>
+    /// <param name="z">Zero-based global Z of the first output plane.</param>
+    /// <param name="src">Ordered borrowed XY planes covering the clipped input range. Each Z is global.</param>
+    /// <param name="radius">Support in samples on either side of the center.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
+    /// <param name="scratch">Typed selection buffer. Use MedianRequirementsFor for the minimum or MedianPreferredScratchLength for the fast path.</param>
     public static void MedianPlaneInto(Shape3 shape, ulong z, ReadOnlySpan<Plane> src, uint radius,
         Span<byte> dst, Span<byte> scratch)
         => Median(shape, z, src, radius, dst, scratch, default);
 
     /// <summary>Write one zero-exterior median plane. Use MedianRequirementsFor for the minimum or MedianPreferredScratchLength for faster integer paths.</summary>
+    /// <param name="shape">Logical depth, height and width in pixels, including planes outside this call.</param>
+    /// <param name="z">Zero-based global Z of the first output plane.</param>
+    /// <param name="src">Ordered borrowed XY planes covering the clipped input range. Each Z is global.</param>
+    /// <param name="radius">Support in samples on either side of the center.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
+    /// <param name="scratch">Typed selection buffer. Use MedianRequirementsFor for the minimum or MedianPreferredScratchLength for the fast path.</param>
+    /// <param name="planeWorkspace">Aligned bytes from PlaneWorkspaceBytes for the descriptor count. Omit only when the query returns zero.</param>
     public static void MedianPlaneInto(Shape3 shape, ulong z, ReadOnlySpan<Plane> src, uint radius,
         Span<byte> dst, Span<byte> scratch, Span<byte> planeWorkspace)
         => Median(shape, z, src, radius, dst, scratch, planeWorkspace);
 
     /// <summary>Write one zero-exterior median plane. Use MedianRequirementsFor for the minimum or MedianPreferredScratchLength for faster integer paths.</summary>
+    /// <param name="shape">Logical depth, height and width in pixels, including planes outside this call.</param>
+    /// <param name="z">Zero-based global Z of the first output plane.</param>
+    /// <param name="src">Ordered borrowed XY planes covering the clipped input range. Each Z is global.</param>
+    /// <param name="radius">Support in samples on either side of the center.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
+    /// <param name="scratch">Typed selection buffer. Use MedianRequirementsFor for the minimum or MedianPreferredScratchLength for the fast path.</param>
     public static void MedianPlaneInto(Shape3 shape, ulong z, ReadOnlySpan<Plane> src, uint radius,
         Span<ushort> dst, Span<ushort> scratch)
         => Median(shape, z, src, radius, dst, scratch, default);
 
     /// <summary>Write one zero-exterior median plane. Use MedianRequirementsFor for the minimum or MedianPreferredScratchLength for faster integer paths.</summary>
+    /// <param name="shape">Logical depth, height and width in pixels, including planes outside this call.</param>
+    /// <param name="z">Zero-based global Z of the first output plane.</param>
+    /// <param name="src">Ordered borrowed XY planes covering the clipped input range. Each Z is global.</param>
+    /// <param name="radius">Support in samples on either side of the center.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
+    /// <param name="scratch">Typed selection buffer. Use MedianRequirementsFor for the minimum or MedianPreferredScratchLength for the fast path.</param>
+    /// <param name="planeWorkspace">Aligned bytes from PlaneWorkspaceBytes for the descriptor count. Omit only when the query returns zero.</param>
     public static void MedianPlaneInto(Shape3 shape, ulong z, ReadOnlySpan<Plane> src, uint radius,
         Span<ushort> dst, Span<ushort> scratch, Span<byte> planeWorkspace)
         => Median(shape, z, src, radius, dst, scratch, planeWorkspace);
 
     /// <summary>Write one zero-exterior median plane. Size inputs and typed scratch with MedianRequirementsFor.</summary>
+    /// <param name="shape">Logical depth, height and width in pixels, including planes outside this call.</param>
+    /// <param name="z">Zero-based global Z of the first output plane.</param>
+    /// <param name="src">Ordered borrowed XY planes covering the clipped input range. Each Z is global.</param>
+    /// <param name="radius">Support in samples on either side of the center.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
+    /// <param name="scratch">Typed selection buffer. Use MedianRequirementsFor for the minimum or MedianPreferredScratchLength for the fast path.</param>
     public static void MedianPlaneInto(Shape3 shape, ulong z, ReadOnlySpan<Plane> src, uint radius,
         Span<int> dst, Span<int> scratch)
         => Median(shape, z, src, radius, dst, scratch, default);
 
     /// <summary>Write one zero-exterior median plane. Size inputs and typed scratch with MedianRequirementsFor.</summary>
+    /// <param name="shape">Logical depth, height and width in pixels, including planes outside this call.</param>
+    /// <param name="z">Zero-based global Z of the first output plane.</param>
+    /// <param name="src">Ordered borrowed XY planes covering the clipped input range. Each Z is global.</param>
+    /// <param name="radius">Support in samples on either side of the center.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
+    /// <param name="scratch">Typed selection buffer. Use MedianRequirementsFor for the minimum or MedianPreferredScratchLength for the fast path.</param>
+    /// <param name="planeWorkspace">Aligned bytes from PlaneWorkspaceBytes for the descriptor count. Omit only when the query returns zero.</param>
     public static void MedianPlaneInto(Shape3 shape, ulong z, ReadOnlySpan<Plane> src, uint radius,
         Span<int> dst, Span<int> scratch, Span<byte> planeWorkspace)
         => Median(shape, z, src, radius, dst, scratch, planeWorkspace);
 
     /// <summary>Write one zero-exterior median plane. Size inputs and typed scratch with MedianRequirementsFor.</summary>
+    /// <param name="shape">Logical depth, height and width in pixels, including planes outside this call.</param>
+    /// <param name="z">Zero-based global Z of the first output plane.</param>
+    /// <param name="src">Ordered borrowed XY planes covering the clipped input range. Each Z is global.</param>
+    /// <param name="radius">Support in samples on either side of the center.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
+    /// <param name="scratch">Typed selection buffer. Use MedianRequirementsFor for the minimum or MedianPreferredScratchLength for the fast path.</param>
     public static void MedianPlaneInto(Shape3 shape, ulong z, ReadOnlySpan<Plane> src, uint radius,
         Span<float> dst, Span<float> scratch)
         => Median(shape, z, src, radius, dst, scratch, default);
 
     /// <summary>Write one zero-exterior median plane. Size inputs and typed scratch with MedianRequirementsFor.</summary>
+    /// <param name="shape">Logical depth, height and width in pixels, including planes outside this call.</param>
+    /// <param name="z">Zero-based global Z of the first output plane.</param>
+    /// <param name="src">Ordered borrowed XY planes covering the clipped input range. Each Z is global.</param>
+    /// <param name="radius">Support in samples on either side of the center.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
+    /// <param name="scratch">Typed selection buffer. Use MedianRequirementsFor for the minimum or MedianPreferredScratchLength for the fast path.</param>
+    /// <param name="planeWorkspace">Aligned bytes from PlaneWorkspaceBytes for the descriptor count. Omit only when the query returns zero.</param>
     public static void MedianPlaneInto(Shape3 shape, ulong z, ReadOnlySpan<Plane> src, uint radius,
         Span<float> dst, Span<float> scratch, Span<byte> planeWorkspace)
         => Median(shape, z, src, radius, dst, scratch, planeWorkspace);
 
     /// <summary>Write one zero-exterior median plane. Size inputs and typed scratch with MedianRequirementsFor.</summary>
+    /// <param name="shape">Logical depth, height and width in pixels, including planes outside this call.</param>
+    /// <param name="z">Zero-based global Z of the first output plane.</param>
+    /// <param name="src">Ordered borrowed XY planes covering the clipped input range. Each Z is global.</param>
+    /// <param name="radius">Support in samples on either side of the center.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
+    /// <param name="scratch">Typed selection buffer. Use MedianRequirementsFor for the minimum or MedianPreferredScratchLength for the fast path.</param>
     public static void MedianPlaneInto(Shape3 shape, ulong z, ReadOnlySpan<Plane> src, uint radius,
         Span<long> dst, Span<long> scratch)
         => Median(shape, z, src, radius, dst, scratch, default);
 
     /// <summary>Write one zero-exterior median plane. Size inputs and typed scratch with MedianRequirementsFor.</summary>
+    /// <param name="shape">Logical depth, height and width in pixels, including planes outside this call.</param>
+    /// <param name="z">Zero-based global Z of the first output plane.</param>
+    /// <param name="src">Ordered borrowed XY planes covering the clipped input range. Each Z is global.</param>
+    /// <param name="radius">Support in samples on either side of the center.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
+    /// <param name="scratch">Typed selection buffer. Use MedianRequirementsFor for the minimum or MedianPreferredScratchLength for the fast path.</param>
+    /// <param name="planeWorkspace">Aligned bytes from PlaneWorkspaceBytes for the descriptor count. Omit only when the query returns zero.</param>
     public static void MedianPlaneInto(Shape3 shape, ulong z, ReadOnlySpan<Plane> src, uint radius,
         Span<long> dst, Span<long> scratch, Span<byte> planeWorkspace)
         => Median(shape, z, src, radius, dst, scratch, planeWorkspace);
 
     /// <summary>Write one zero-exterior median plane. Size inputs and typed scratch with MedianRequirementsFor.</summary>
+    /// <param name="shape">Logical depth, height and width in pixels, including planes outside this call.</param>
+    /// <param name="z">Zero-based global Z of the first output plane.</param>
+    /// <param name="src">Ordered borrowed XY planes covering the clipped input range. Each Z is global.</param>
+    /// <param name="radius">Support in samples on either side of the center.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
+    /// <param name="scratch">Typed selection buffer. Use MedianRequirementsFor for the minimum or MedianPreferredScratchLength for the fast path.</param>
     public static void MedianPlaneInto(Shape3 shape, ulong z, ReadOnlySpan<Plane> src, uint radius,
         Span<ulong> dst, Span<ulong> scratch)
         => Median(shape, z, src, radius, dst, scratch, default);
 
     /// <summary>Write one zero-exterior median plane. Size inputs and typed scratch with MedianRequirementsFor.</summary>
+    /// <param name="shape">Logical depth, height and width in pixels, including planes outside this call.</param>
+    /// <param name="z">Zero-based global Z of the first output plane.</param>
+    /// <param name="src">Ordered borrowed XY planes covering the clipped input range. Each Z is global.</param>
+    /// <param name="radius">Support in samples on either side of the center.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
+    /// <param name="scratch">Typed selection buffer. Use MedianRequirementsFor for the minimum or MedianPreferredScratchLength for the fast path.</param>
+    /// <param name="planeWorkspace">Aligned bytes from PlaneWorkspaceBytes for the descriptor count. Omit only when the query returns zero.</param>
     public static void MedianPlaneInto(Shape3 shape, ulong z, ReadOnlySpan<Plane> src, uint radius,
         Span<ulong> dst, Span<ulong> scratch, Span<byte> planeWorkspace)
         => Median(shape, z, src, radius, dst, scratch, planeWorkspace);

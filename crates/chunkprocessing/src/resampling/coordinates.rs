@@ -211,6 +211,13 @@ mod kernel {
 }
 
 /// Evaluate the mapping directly into the destination without allocating a coordinate grid.
+///
+/// # Arguments
+///
+/// * `src` — Complete input view in logical array order. The last axis is X.
+/// * `mapping` — Output-to-input coordinate rule in array order.
+/// * `options` — Interpolation method, exterior rule and constant fill value.
+/// * `dst` — Writable view of the target shape, with one result per output position.
 pub fn resample_into<T: SamplingPixel>(
     src: View<T, 3>,
     mapping: Mapping<'_>,
@@ -233,6 +240,16 @@ pub fn resample_into<T: SamplingPixel>(
 }
 
 /// Sample borrowed positive-stride source storage. Strides count ZYX elements.
+///
+/// # Arguments
+///
+/// * `src` — Borrowed storage beginning at the first logical sample, including gaps between
+///   rows.
+/// * `shape` — Logical image dimensions in array order, fastest axis last.
+/// * `strides` — Distance in elements between adjacent samples along each logical axis.
+/// * `mapping` — Output-to-input coordinate rule in array order.
+/// * `options` — Interpolation method, exterior rule and constant fill value.
+/// * `dst` — Writable view of the target shape, with one result per output position.
 pub fn resample_strided_into<T: SamplingPixel>(
     src: &[T],
     shape: Shape<3>,
@@ -377,6 +394,10 @@ pub trait FloatSample: Scalar {
 
 /// Return finite minimum and maximum, nonfinite flag and negative-zero flag.
 /// Reject empty input. Both extrema are NaN if all samples are nonfinite.
+///
+/// # Arguments
+///
+/// * `values` — Nonempty slice of floating samples to scan.
 pub fn float_bounds<T: FloatSample>(values: &[T]) -> Result<(f64, f64, bool, bool)> {
     T::bounds(values)
 }

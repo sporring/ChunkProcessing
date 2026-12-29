@@ -15,6 +15,11 @@ impl<T: GreySample> Neighborhood<'_, T> {
     footprint_methods!([] median => Median);
 
     /// Return the number of typed scratch elements for this ZYX shape.
+    ///
+    /// # Arguments
+    ///
+    /// * `op` — Requested rank or morphology operation.
+    /// * `shape` — Logical image dimensions in array order, fastest axis last.
     pub fn workspace_len(&self, op: Operation, shape: Shape<3>) -> Result<usize> {
         let shape = shape.local_extents()?;
         if self.offsets.is_empty() || (!T::TOPHAT && matches!(op, WhiteTophat | BlackTophat)) {
@@ -48,6 +53,14 @@ impl<T: GreySample> Neighborhood<'_, T> {
     }
 
     /// Apply the prepared neighborhood into a separate dense destination with caller scratch.
+    ///
+    /// # Arguments
+    ///
+    /// * `src` — Complete input view in logical array order. The last axis is X.
+    /// * `op` — Requested rank or morphology operation.
+    /// * `work` — Exclusive element storage sized by workspace_len for this operation and
+    ///   shape. Reuse after the call returns.
+    /// * `dst` — Writable view of the target shape, with one result per output position.
     pub fn apply(
         &self,
         src: View<T, 3>,
@@ -154,6 +167,14 @@ impl<T: GreySample> Neighborhood<'_, T> {
     }
 
     /// One direct order statistic per output. Never round input votes.
+    ///
+    /// # Arguments
+    ///
+    /// * `src` — Complete input view in logical array order. The last axis is X.
+    /// * `op` — Requested rank or morphology operation.
+    /// * `work` — Exclusive element storage sized by workspace_len for this operation and
+    ///   shape. Reuse after the call returns.
+    /// * `dst` — Writable view of the target shape, with one result per output position.
     pub fn rank<U: RankStorage<T>>(
         &self,
         src: View<T, 3>,

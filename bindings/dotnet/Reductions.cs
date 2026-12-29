@@ -88,14 +88,21 @@ public readonly ref struct HistogramView
     }
 
     /// <summary>Consecutive integer coordinates in the exact Double range ±2⁵³.</summary>
+    /// <param name="first">Coordinate represented by the first count.</param>
+    /// <param name="counts">Population of each histogram bin in coordinate order.</param>
     public static HistogramView Integer(long first, ReadOnlySpan<ulong> counts)
         => new(0, first, 0, 0, default, counts);
 
     /// <summary>Increasing, finite representatives first + i * step.</summary>
+    /// <param name="first">Coordinate represented by the first count.</param>
+    /// <param name="step">Positive spacing between successive bin coordinates.</param>
+    /// <param name="counts">Population of each histogram bin in coordinate order.</param>
     public static HistogramView Uniform(double first, double step, ReadOnlySpan<ulong> counts)
         => new(1, 0, first, step, default, counts);
 
     /// <summary>One increasing, finite coordinate per count, including empty bins.</summary>
+    /// <param name="keys">Increasing sparse sample coordinates corresponding to counts.</param>
+    /// <param name="counts">Population of each histogram bin in coordinate order.</param>
     public static HistogramView Explicit(ReadOnlySpan<double> keys, ReadOnlySpan<ulong> counts)
         => new(2, 0, 0, 0, keys, counts);
 }
@@ -123,13 +130,28 @@ public static unsafe partial class Native
     }
 
     /// <summary>Midpoint at the first split maximizing between-class variance.</summary>
+    /// <param name="histogram">Bin coordinates and nonnegative populations. Include empty bins in coordinate order.</param>
+    /// <returns>Midpoint between adjacent occupied coordinates, or the only occupied coordinate.</returns>
+    /// <example>
+    /// <code>
+    /// ulong[] counts = { 3, 0, 3 };
+    /// var histogram = HistogramView.Integer(-1, counts);
+    /// double level = Native.OtsuThreshold(histogram); // 0
+    /// double median = Native.Quantile(histogram, 0.5); // -1
+    /// </code>
+    /// </example>
     public static double OtsuThreshold(HistogramView histogram) => Estimate(histogram, 0);
 
     /// <summary>Moment-preserving threshold using the first three raw moments.</summary>
+    /// <param name="histogram">Bin coordinates and nonnegative populations. Include empty bins in coordinate order.</param>
+    /// <returns>Threshold in bin coordinate units. A single occupied bin returns its coordinate.</returns>
     public static double MomentsThreshold(HistogramView histogram) => Estimate(histogram, 1);
 
     /// <summary>First occupied coordinate reaching rank max(1, ceil(q × total)).
     /// For q = 0.5 this selects the lower median.</summary>
+    /// <param name="histogram">Bin coordinates and nonnegative populations. Include empty bins in coordinate order.</param>
+    /// <param name="q">Fraction from zero to one. One half selects the lower median.</param>
+    /// <returns>An occupied coordinate. Zero and one select the lowest and highest occupied bins.</returns>
     public static double Quantile(HistogramView histogram, double q) => Estimate(histogram, 2, q);
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
@@ -146,6 +168,8 @@ public static unsafe partial class Native
     private static extern int cp_v1_covariance3(Moments3* state, double* rows, ulong len);
 
     /// <summary>Combine two partial statistics in logical order.</summary>
+    /// <param name="earlier">Statistics for the earlier region.</param>
+    /// <param name="later">Statistics for the following region.</param>
     public static Statistics Merge(Statistics earlier, Statistics later)
     {
         if (!IsAvailable) throw new PlatformNotSupportedException();
@@ -155,6 +179,8 @@ public static unsafe partial class Native
     }
 
     /// <summary>Add partial bin counts into counts. Discard the accumulator after overflow.</summary>
+    /// <param name="counts">Running histogram, updated in place. Discard after overflow.</param>
+    /// <param name="partial">Counts of the next region in matching bins.</param>
     public static void MergeCounts(Span<ulong> counts, ReadOnlySpan<ulong> partial)
     {
         if (!IsAvailable) throw new PlatformNotSupportedException();
@@ -163,6 +189,10 @@ public static unsafe partial class Native
     }
 
     /// <summary>Accumulate aligned XYZ samples into the running moment state.</summary>
+    /// <param name="state">XYZ moment accumulator. Start with a zero-initialized value.</param>
+    /// <param name="x">X components, one per vector.</param>
+    /// <param name="y">Y components, one per vector.</param>
+    /// <param name="z">Z components, one per vector.</param>
     public static void UpdateCovariance3(ref Moments3 state, ReadOnlySpan<float> x,
         ReadOnlySpan<float> y, ReadOnlySpan<float> z)
     {
@@ -172,7 +202,9 @@ public static unsafe partial class Native
             Check(cp_v1_moments3_update(s, a, (ulong)x.Length, b, (ulong)y.Length, c, (ulong)z.Length));
     }
 
-    /// <summary>Write the symmetric three-by-three covariance matrix in row-major order.</summary>
+    /// <summary>Write population covariances in row-major XYZ order. Supply at least one observation.</summary>
+    /// <param name="state">XYZ moment accumulator. Start with a zero-initialized value.</param>
+    /// <param name="rows">Writable nine-element covariance matrix in row-major order.</param>
     public static void Covariance3Into(in Moments3 state, Span<double> rows)
     {
         if (!IsAvailable) throw new PlatformNotSupportedException();

@@ -110,6 +110,12 @@ macro_rules! footprint_methods {
     )+};
     (@one [$($generic:tt)*] $name:ident => $op:ident) => {
         #[doc = concat!("Apply [Operation::", stringify!($op), "] to the complete dense image.")]
+        ///
+        /// # Arguments
+        ///
+        /// * `src` — Complete image in ZYX order.
+        /// * `work` — Scratch elements from `workspace_len` for this operation and shape.
+        /// * `dst` — Writable image with the same shape as `src`.
         #[inline]
         pub fn $name $($generic)* (&self, src: View<T,3>, work: &mut [T], dst: ViewMut<T,3>) -> crate::region::Result<()> {
             self.apply(src, Operation::$op, work, dst)

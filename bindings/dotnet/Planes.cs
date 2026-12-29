@@ -37,6 +37,9 @@ public static unsafe partial class Native
         : checked((int)count * (sizeof(PlaneDescriptor) + sizeof(GCHandle)));
 
     /// <summary>Get workspace requirements for a signed distance slab including plane descriptors where needed.</summary>
+    /// <param name="shape">Logical depth, height and width in pixels, including planes outside this call.</param>
+    /// <param name="maxOutputDepth">Largest number of consecutive result planes per call.</param>
+    /// <param name="radius">Positive band radius. Distances at or beyond this cutoff become NaN.</param>
     public static DistanceScratch DistanceScratchFor(Shape3 shape, uint maxOutputDepth, uint radius)
     {
         if (!IsAvailable) throw new PlatformNotSupportedException();
@@ -49,6 +52,12 @@ public static unsafe partial class Native
     }
 
     /// <summary>Write banded signed distances from mask planes into independent output planes. Use DistanceScratchFor to size storage.</summary>
+    /// <param name="shape">Logical depth, height and width in pixels, including planes outside this call.</param>
+    /// <param name="radius">Positive band radius. Distances at or beyond this cutoff become NaN.</param>
+    /// <param name="masks">Borrowed byte masks including the required clipped Z support.</param>
+    /// <param name="outputs">Independent writable Float32 planes in increasing global Z.</param>
+    /// <param name="field">Reusable Float64 field sized by DistanceScratchFor.</param>
+    /// <param name="lineScratch">Aligned byte workspace using LineBytes and LineAlignment from DistanceScratchFor.</param>
     public static void SignedDistanceSlabInto(Shape3 shape, uint radius, ReadOnlySpan<Plane> masks,
         ReadOnlySpan<Plane> outputs, Span<double> field, Span<byte> lineScratch)
     {
@@ -138,6 +147,10 @@ public static unsafe partial class Native
     }
 
     /// <summary>Write the normalized 3D Sobel magnitude on one XY plane using zero exterior.</summary>
+    /// <param name="shape">Logical depth, height and width in pixels, including planes outside this call.</param>
+    /// <param name="z">Zero-based global Z of the first output plane.</param>
+    /// <param name="src">Ordered borrowed XY planes covering the clipped input range. Each Z is global.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void SobelMagnitudePlaneInto(Shape3 shape, ulong z, ReadOnlySpan<Plane> src, Span<float> dst)
     {
         fixed (float* p = dst)
@@ -155,11 +168,24 @@ public static unsafe partial class Native
     };
 
     /// <summary>Differentiate previously smoothed planes into X, Y and Z components. The default XY exterior is zero.</summary>
+    /// <param name="shape">Logical depth, height and width in pixels, including planes outside this call.</param>
+    /// <param name="z">Zero-based global Z of the first output plane.</param>
+    /// <param name="smoothed">Ordered smoothed XY planes including the required neighbors.</param>
+    /// <param name="dx">Writable X derivative, one value per output sample.</param>
+    /// <param name="dy">Writable Y derivative, one value per output sample.</param>
+    /// <param name="dz">Writable Z derivative, one value per output sample.</param>
     public static void GradientPlaneInto(Shape3 shape, ulong z, ReadOnlySpan<Plane> smoothed,
         Span<float> dx, Span<float> dy, Span<float> dz)
         => GradientPlaneInto(shape, z, smoothed, PlaneBoundary.Zero, dx, dy, dz);
 
     /// <summary>Differentiate previously smoothed planes into X, Y and Z components. The default XY exterior is zero.</summary>
+    /// <param name="shape">Logical depth, height and width in pixels, including planes outside this call.</param>
+    /// <param name="z">Zero-based global Z of the first output plane.</param>
+    /// <param name="smoothed">Ordered smoothed XY planes including the required neighbors.</param>
+    /// <param name="boundary">How to extend the image at a physical XY edge.</param>
+    /// <param name="dx">Writable X derivative, one value per output sample.</param>
+    /// <param name="dy">Writable Y derivative, one value per output sample.</param>
+    /// <param name="dz">Writable Z derivative, one value per output sample.</param>
     public static void GradientPlaneInto(Shape3 shape, ulong z, ReadOnlySpan<Plane> smoothed,
         PlaneBoundary boundary, Span<float> dx, Span<float> dy, Span<float> dz)
     {
@@ -173,11 +199,30 @@ public static unsafe partial class Native
     }
 
     /// <summary>Write XX, XY, XZ, YY, YZ and ZZ differences of smoothed planes. The default XY exterior is zero.</summary>
+    /// <param name="shape">Logical depth, height and width in pixels, including planes outside this call.</param>
+    /// <param name="z">Zero-based global Z of the first output plane.</param>
+    /// <param name="smoothed">Ordered smoothed XY planes including the required neighbors.</param>
+    /// <param name="xx">Writable XX component, one entry per symmetric matrix.</param>
+    /// <param name="xy">Writable XY component, one entry per symmetric matrix.</param>
+    /// <param name="xz">Writable XZ component, one entry per symmetric matrix.</param>
+    /// <param name="yy">Writable YY component, one entry per symmetric matrix.</param>
+    /// <param name="yz">Writable YZ component, one entry per symmetric matrix.</param>
+    /// <param name="zz">Writable ZZ component, one entry per symmetric matrix.</param>
     public static void HessianPlaneInto(Shape3 shape, ulong z, ReadOnlySpan<Plane> smoothed,
         Span<float> xx, Span<float> xy, Span<float> xz, Span<float> yy, Span<float> yz, Span<float> zz)
         => HessianPlaneInto(shape, z, smoothed, PlaneBoundary.Zero, xx, xy, xz, yy, yz, zz);
 
     /// <summary>Write XX, XY, XZ, YY, YZ and ZZ differences of smoothed planes. The default XY exterior is zero.</summary>
+    /// <param name="shape">Logical depth, height and width in pixels, including planes outside this call.</param>
+    /// <param name="z">Zero-based global Z of the first output plane.</param>
+    /// <param name="smoothed">Ordered smoothed XY planes including the required neighbors.</param>
+    /// <param name="boundary">How to extend the image at a physical XY edge.</param>
+    /// <param name="xx">Writable XX component, one entry per symmetric matrix.</param>
+    /// <param name="xy">Writable XY component, one entry per symmetric matrix.</param>
+    /// <param name="xz">Writable XZ component, one entry per symmetric matrix.</param>
+    /// <param name="yy">Writable YY component, one entry per symmetric matrix.</param>
+    /// <param name="yz">Writable YZ component, one entry per symmetric matrix.</param>
+    /// <param name="zz">Writable ZZ component, one entry per symmetric matrix.</param>
     public static void HessianPlaneInto(Shape3 shape, ulong z, ReadOnlySpan<Plane> smoothed,
         PlaneBoundary boundary, Span<float> xx, Span<float> xy, Span<float> xz, Span<float> yy, Span<float> yz, Span<float> zz)
     {
@@ -192,10 +237,19 @@ public static unsafe partial class Native
     }
 
     /// <summary>Sum the three second differences on one plane. The default XY exterior is zero.</summary>
+    /// <param name="shape">Logical depth, height and width in pixels, including planes outside this call.</param>
+    /// <param name="z">Zero-based global Z of the first output plane.</param>
+    /// <param name="smoothed">Ordered smoothed XY planes including the required neighbors.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void LaplacianPlaneInto(Shape3 shape, ulong z, ReadOnlySpan<Plane> smoothed, Span<float> dst)
         => LaplacianPlaneInto(shape, z, smoothed, PlaneBoundary.Zero, dst);
 
     /// <summary>Sum the three second differences on one plane. The default XY exterior is zero.</summary>
+    /// <param name="shape">Logical depth, height and width in pixels, including planes outside this call.</param>
+    /// <param name="z">Zero-based global Z of the first output plane.</param>
+    /// <param name="smoothed">Ordered smoothed XY planes including the required neighbors.</param>
+    /// <param name="boundary">How to extend the image at a physical XY edge.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void LaplacianPlaneInto(Shape3 shape, ulong z, ReadOnlySpan<Plane> smoothed,
         PlaneBoundary boundary, Span<float> dst)
     {

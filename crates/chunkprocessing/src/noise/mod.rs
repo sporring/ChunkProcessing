@@ -34,11 +34,20 @@ impl RandomGenerator {
     }
 
     /// Reproduce the same draws for the same ordered calls on a given build.
+    ///
+    /// # Arguments
+    ///
+    /// * `seed` — Seed shared by all pieces of a reproducible sequence.
     pub fn seeded(seed: u64) -> Self {
         Self::seeded_at(seed, 0)
     }
 
     /// Start at a known position for explicitly indexed, out-of-order work.
+    ///
+    /// # Arguments
+    ///
+    /// * `seed` — Seed shared by all pieces of a reproducible sequence.
+    /// * `first_sample` — Global zero-based position of the next random sample.
     pub fn seeded_at(seed: u64, first_sample: u64) -> Self {
         Self {
             seed,
@@ -101,6 +110,14 @@ fn validate<T>(x: &[T], dst: &[T], params: &[f64]) -> Result<()> {
 }
 
 /// Add Gaussian noise and advance the generator by one draw per sample for positive deviation.
+///
+/// # Arguments
+///
+/// * `src` — Active input samples in logical order, excluding unused capacity.
+/// * `mean` — Mean of the added noise in intensity units.
+/// * `stddev` — Standard deviation. Nonpositive values copy the input, ignoring the mean.
+/// * `rng` — Mutable random stream. Reuse in sample order, including across chunk boundaries.
+/// * `dst` — Writable result storage with one element per active input position.
 pub fn add_normal_into<T: Scalar>(
     src: &[T],
     mean: f64,
@@ -124,6 +141,16 @@ pub fn add_normal_into<T: Scalar>(
 }
 
 /// Replace selected samples by salt or pepper. A positive probability consumes one position per sample.
+///
+/// # Arguments
+///
+/// * `src` — Active input samples in logical order, excluding unused capacity.
+/// * `probability` — Replacement probability. Nonpositive values preserve the input and values
+///   at least one replace every sample.
+/// * `pepper` — Dark replacement value, chosen with probability one half after selection.
+/// * `salt` — Light replacement value, chosen with probability one half after selection.
+/// * `rng` — Mutable random stream. Reuse in sample order, including across chunk boundaries.
+/// * `dst` — Writable result storage with one element per active input position.
 pub fn salt_and_pepper_into<T: Scalar>(
     src: &[T],
     probability: f64,
@@ -223,6 +250,14 @@ fn product_count(limit: f64, seed: u64, index: u64) -> Result<f64> {
 }
 
 /// Add Poisson noise and advance the generator for a positive rate.
+///
+/// # Arguments
+///
+/// * `src` — Active input samples in logical order, excluding unused capacity.
+/// * `lambda` — Finite mean count, at most 2^40. A nonpositive rate copies the input without
+///   consuming draws.
+/// * `rng` — Mutable random stream. Reuse in sample order, including across chunk boundaries.
+/// * `dst` — Writable result storage with one element per active input position.
 pub fn add_poisson_into<T: Scalar>(
     src: &[T],
     lambda: f64,

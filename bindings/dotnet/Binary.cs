@@ -36,6 +36,9 @@ public static unsafe partial class Native
 
     /// <summary>Pack whole rows of 0/1 bytes. Width counts pixels. Each row starts
     /// at bit zero and uses ceil(width/64) words. Reject other byte values.</summary>
+    /// <param name="mask">Active mask bytes, one per pixel.</param>
+    /// <param name="width">Logical pixels per row, excluding padding.</param>
+    /// <param name="words">Native UInt64 rows with X increasing from the least significant bit. Each row uses ceil(width/64) words.</param>
     public static void PackMaskInto(ReadOnlySpan<byte> mask, ulong width, Span<ulong> words)
     {
         if (!IsAvailable) throw new PlatformNotSupportedException();
@@ -45,6 +48,9 @@ public static unsafe partial class Native
     }
 
     /// <summary>Unpack whole rows of native words to canonical 0/1 bytes. Width counts pixels.</summary>
+    /// <param name="words">Native UInt64 rows with X increasing from the least significant bit. Each row uses ceil(width/64) words.</param>
+    /// <param name="width">Logical pixels per row, excluding padding.</param>
+    /// <param name="mask">One writable byte per pixel. Results are zero or one.</param>
     public static void UnpackMaskInto(ReadOnlySpan<ulong> words, ulong width, Span<byte> mask)
     {
         if (!IsAvailable) throw new PlatformNotSupportedException();
@@ -54,6 +60,10 @@ public static unsafe partial class Native
     }
 
     /// <summary>Pack src ≥ level with 1 KiB of local mask scratch. Width counts pixels.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="level">Inclusive lower bound for foreground in the input type.</param>
+    /// <param name="width">Logical pixels per row, excluding padding.</param>
+    /// <param name="words">Native UInt64 rows with X increasing from the least significant bit. Each row uses ceil(width/64) words.</param>
     public static void ThresholdPackedInto(ReadOnlySpan<ushort> src, ushort level, ulong width, Span<ulong> words)
     {
         if (!IsAvailable) throw new PlatformNotSupportedException();
@@ -63,6 +73,11 @@ public static unsafe partial class Native
     }
 
     /// <summary>Compare two UInt16 images into whole packed rows. Width counts pixels.</summary>
+    /// <param name="op">Comparison applied to each pair in operand order.</param>
+    /// <param name="a">Left operand.</param>
+    /// <param name="b">Right operand.</param>
+    /// <param name="width">Logical pixels per row, excluding padding.</param>
+    /// <param name="words">Native UInt64 rows with X increasing from the least significant bit. Each row uses ceil(width/64) words.</param>
     public static void ComparePackedInto(Relation op, ReadOnlySpan<ushort> a, ReadOnlySpan<ushort> b,
         ulong width, Span<ulong> words)
     {
@@ -73,6 +88,11 @@ public static unsafe partial class Native
     }
 
     /// <summary>Combine packed masks of equal size. Difference selects a AND NOT b. Width counts pixels.</summary>
+    /// <param name="op">Operation to apply in operand order.</param>
+    /// <param name="a">Left packed operand.</param>
+    /// <param name="b">Right packed operand.</param>
+    /// <param name="width">Logical pixels per row, excluding padding.</param>
+    /// <param name="words">Native UInt64 rows with X increasing from the least significant bit. Each row uses ceil(width/64) words.</param>
     public static void LogicPackedInto(Logic op, ReadOnlySpan<ulong> a, ReadOnlySpan<ulong> b,
         ulong width, Span<ulong> words)
     {
@@ -82,6 +102,9 @@ public static unsafe partial class Native
     }
 
     /// <summary>Complement each logical pixel, leaving high padding bits zero. Width counts pixels.</summary>
+    /// <param name="src">Packed rows of native UInt64 words with unused high bits cleared.</param>
+    /// <param name="width">Logical pixels per row, excluding padding.</param>
+    /// <param name="words">Native UInt64 rows with X increasing from the least significant bit. Each row uses ceil(width/64) words.</param>
     public static void NotPackedInto(ReadOnlySpan<ulong> src, ulong width, Span<ulong> words)
     {
         if (!IsAvailable) throw new PlatformNotSupportedException();
@@ -90,6 +113,8 @@ public static unsafe partial class Native
     }
 
     /// <summary>Count foreground pixels in complete packed rows with zero high padding. Width counts pixels.</summary>
+    /// <param name="src">Packed rows of native UInt64 words with unused high bits cleared.</param>
+    /// <param name="width">Logical pixels per row, excluding padding.</param>
     public static ulong CountPacked(ReadOnlySpan<ulong> src, ulong width)
     {
         if (!IsAvailable) throw new PlatformNotSupportedException();
@@ -106,6 +131,12 @@ public static unsafe partial class Native
     /// <summary>Apply a directional binary filter to a complete packed ZYX volume.
     /// Shape counts pixels. Pass one disjoint packed scratch volume for positive radii
     /// and empty scratch for radius zero. For streams use BinaryPass.ApplyPackedInto.</summary>
+    /// <param name="shape">Logical depth, height and width in pixels, including planes outside this call.</param>
+    /// <param name="filter">Binary operation to perform in the specified pass order.</param>
+    /// <param name="radius">Support in samples on either side of the center.</param>
+    /// <param name="src">Packed rows of native UInt64 words with unused high bits cleared.</param>
+    /// <param name="output">Writable result for the active samples.</param>
+    /// <param name="scratch">Reusable typed storage, disjoint from both image spans.</param>
     public static void PackedZonohedralInto(Shape3 shape, BinaryFilter filter, uint radius,
         ReadOnlySpan<ulong> src, Span<ulong> output, Span<ulong> scratch)
     {

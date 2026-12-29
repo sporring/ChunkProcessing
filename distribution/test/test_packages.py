@@ -31,6 +31,9 @@ class Packages(unittest.TestCase):
                 for path in (
                     "docs/README.md",
                     "docs/API.md",
+                    "docs/reference/python.md",
+                    "docs/reference/dotnet.md",
+                    "docs/reference/rust.md",
                     "spec/python.md",
                     "spec/operations/qim3d-buffers.md",
                     "bindings/python/test_backend.py",

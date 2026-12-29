@@ -113,6 +113,11 @@ impl StatisticsSample for f32 {
 
 impl Statistics {
     /// Summarize the supplied samples, excluding any padding or halos omitted by the caller.
+    ///
+    /// # Arguments
+    ///
+    /// * `samples` — Active samples in this region. Exclude overlapping halos to avoid double
+    ///   counting.
     pub fn of<T: StatisticsSample>(samples: &[T]) -> Self {
         T::summarize(samples)
     }
@@ -134,6 +139,10 @@ impl Statistics {
         s
     }
     /// Merge the next partial summary in logical order, checking count overflow.
+    ///
+    /// # Arguments
+    ///
+    /// * `other` — Partial statistics for the following logical region.
     pub fn merge(&mut self, other: Self) -> Result<()> {
         if other.count == 0 {
             return Ok(());
@@ -199,6 +208,12 @@ pub trait DenseSample: sealed::Sample + crate::Scalar {}
 impl<T: sealed::Sample + crate::Scalar> DenseSample for T {}
 
 /// Replace all dense histogram bins with counts from this slice.
+///
+/// # Arguments
+///
+/// * `samples` — Active samples in this region. Exclude overlapping halos to avoid double
+///   counting.
+/// * `bins` — One counter per bin in increasing sample order.
 pub fn histogram_into<T: DenseSample>(samples: &[T], bins: &mut [u64]) -> Result<()> {
     if bins.len() != T::BINS {
         return Err(ImageError::Buffer);
@@ -222,6 +237,13 @@ fn check(keys: &[f64], bins: &[u64]) -> Result<()> {
     Ok(())
 }
 /// Replace counts for a supplied sequence of bin edges.
+///
+/// # Arguments
+///
+/// * `samples` — Active samples in this region. Exclude overlapping halos to avoid double
+///   counting.
+/// * `edges` — Increasing left edges in input intensity units.
+/// * `bins` — One counter per bin in increasing sample order.
 pub fn binned_into<T: Copy + Into<f64>>(
     samples: &[T],
     edges: &[f64],
@@ -233,6 +255,13 @@ pub fn binned_into<T: Copy + Into<f64>>(
 }
 
 /// Increment seeded bins. Discard the partial if an increment overflows.
+///
+/// # Arguments
+///
+/// * `samples` — Active samples in this region. Exclude overlapping halos to avoid double
+///   counting.
+/// * `edges` — Increasing left edges in input intensity units.
+/// * `bins` — One counter per bin in increasing sample order.
 pub fn accumulate_binned_into<T: Copy + Into<f64>>(
     samples: &[T],
     edges: &[f64],
@@ -255,6 +284,11 @@ fn add_bins<T: Copy + Into<f64>>(samples: &[T], edges: &[f64], bins: &mut [u64])
     Ok(())
 }
 /// Add corresponding histogram counts into `dst`. Overflow leaves it unchanged.
+///
+/// # Arguments
+///
+/// * `counts` — Bin populations in increasing coordinate order, including empty bins.
+/// * `dst` — Running counts in the same bin order. All entries remain unchanged on overflow.
 pub fn merge_counts_into(counts: &[u64], dst: &mut [u64]) -> Result<()> {
     if dst.len() != counts.len() {
         return Err(ImageError::Buffer);
@@ -301,6 +335,12 @@ pub enum Projection {
     LogAbs,
 }
 /// Transform samples in Float64, then round each term to Float32 and add it to the Float32 sum.
+///
+/// # Arguments
+///
+/// * `plane` — Samples from the next plane along the projection axis.
+/// * `op` — Transformation to apply before adding each sample to its running sum.
+/// * `sum` — One running total per output pixel. Initialize to zero before the first plane.
 pub fn accumulate_projection<T: Copy + Into<f64>>(
     plane: &[T],
     op: Projection,
@@ -331,6 +371,11 @@ pub struct Equalizer<'a> {
 }
 impl<'a> Equalizer<'a> {
     /// Prepare ordered replay for a dense histogram with 256 or 65536 bins.
+    ///
+    /// # Arguments
+    ///
+    /// * `counts` — Bin populations in increasing coordinate order, including empty bins.
+    /// * `[low, high]` — Output endpoints for the smallest and largest mapped intensity.
     pub fn new(counts: &'a [u64], [low, high]: [f64; 2]) -> Result<Self> {
         if !matches!(counts.len(), 256 | 65536) {
             return Err(ImageError::Buffer);
@@ -354,6 +399,11 @@ impl<'a> Equalizer<'a> {
     }
     /// Replay one span without allocating. Bin zero is the minimum of T.
     /// Use the same sample type throughout each ordered sweep.
+    ///
+    /// # Arguments
+    ///
+    /// * `src` — Active input samples in logical order, excluding unused capacity.
+    /// * `dst` — Writable result storage with one element per active input position.
     pub fn apply<T: DenseSample>(&mut self, src: &[T], dst: &mut [T]) -> Result<()> {
         crate::intensity::apply_dense(
             src,
@@ -380,6 +430,10 @@ pub struct Moments3 {
 }
 impl Moments3 {
     /// Accumulate the next aligned component slices.
+    ///
+    /// # Arguments
+    ///
+    /// * `[x, y, z]` — Aligned X, Y and Z components in Cartesian order.
     pub fn update(&mut self, [x, y, z]: Vector3<&[f32]>) -> Result<()> {
         if x.len() != y.len() || x.len() != z.len() {
             return Err(ImageError::Buffer);
@@ -404,6 +458,10 @@ impl Moments3 {
         Ok(())
     }
     /// Write the covariance matrix in row-major order.
+    ///
+    /// # Arguments
+    ///
+    /// * `out` — Nine population covariances in row-major XYZ order. Empty input is an error.
     pub fn covariance_into(&self, out: &mut [f64]) -> Result<()> {
         if out.len() != 9 {
             return Err(ImageError::Buffer);
@@ -427,6 +485,12 @@ impl Moments3 {
 
 /// Add in sample order. On overflow the accumulator contains a partial
 /// update and must be discarded. Validation failures leave it untouched.
+///
+/// # Arguments
+///
+/// * `samples` — Active samples in this region. Exclude overlapping halos to avoid double
+///   counting.
+/// * `bins` — One counter per bin in increasing sample order.
 pub fn accumulate_histogram_into<T: DenseSample>(samples: &[T], bins: &mut [u64]) -> Result<()> {
     if bins.len() != T::BINS {
         return Err(ImageError::Buffer);

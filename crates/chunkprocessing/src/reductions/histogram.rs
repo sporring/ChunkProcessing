@@ -59,6 +59,11 @@ macro_rules! estimate {
 
 impl<'a> HistogramView<'a> {
     /// Check coordinates, lengths and total count once for this borrow.
+    ///
+    /// # Arguments
+    ///
+    /// * `bins` — Ordered coordinates or a rule that generates one representative per count.
+    /// * `counts` — Bin populations in increasing coordinate order, including empty bins.
     pub fn new(bins: Bins<'a>, counts: &'a [u64]) -> Result<Self> {
         match bins {
             Bins::Explicit(keys) => super::check(keys, counts)?,
@@ -93,16 +98,32 @@ impl<'a> HistogramView<'a> {
     }
 
     /// Borrow consecutive bins within the exact Float64 integer range ±2⁵³.
+    ///
+    /// # Arguments
+    ///
+    /// * `first` — Coordinate represented by the first count.
+    /// * `counts` — Bin populations in increasing coordinate order, including empty bins.
     pub fn integer(first: i64, counts: &'a [u64]) -> Result<Self> {
         Self::new(Bins::Integer { first }, counts)
     }
 
     /// Borrow bins with coordinates `first + i * step` in Float64.
+    ///
+    /// # Arguments
+    ///
+    /// * `first` — Coordinate represented by the first count.
+    /// * `step` — Finite positive spacing between representative coordinates.
+    /// * `counts` — Bin populations in increasing coordinate order, including empty bins.
     pub fn uniform(first: f64, step: f64, counts: &'a [u64]) -> Result<Self> {
         Self::new(Bins::Uniform { first, step }, counts)
     }
 
     /// Borrow ordered representatives and matching counts without sorting.
+    ///
+    /// # Arguments
+    ///
+    /// * `keys` — Strictly increasing coordinates, one per count.
+    /// * `counts` — Bin populations in increasing coordinate order, including empty bins.
     pub fn explicit(keys: &'a [f64], counts: &'a [u64]) -> Result<Self> {
         Self::new(Bins::Explicit(keys), counts)
     }
@@ -113,6 +134,10 @@ impl<'a> HistogramView<'a> {
     }
 
     /// First occupied coordinate reaching rank max(1, ceil(q × total)).
+    ///
+    /// # Arguments
+    ///
+    /// * `q` — Fraction from zero to one. One half selects the lower median.
     pub fn quantile(self, q: f64) -> Result<f64> {
         if !(0.0..=1.0).contains(&q) {
             return Err(ImageError::Kernel);
@@ -123,6 +148,12 @@ impl<'a> HistogramView<'a> {
     /// Count-weighted moment about a finite center. Use zero for raw
     /// moments and [Self::central_moment] to center at the histogram mean.
     /// No sample expansion or allocation.
+    ///
+    /// # Arguments
+    ///
+    /// * `order` — Nonnegative integer exponent of the centered sample.
+    /// * `center` — Finite reference value subtracted before exponentiation. Zero gives raw
+    ///   moments.
     ///
     /// ```
     /// use chunkprocessing::{mean, var, std, skew, kurt, reductions::HistogramView};
@@ -145,6 +176,10 @@ impl<'a> HistogramView<'a> {
     }
 
     /// Population moment about the mean, including the variance at order two.
+    ///
+    /// # Arguments
+    ///
+    /// * `order` — Nonnegative integer exponent of the centered sample.
     pub fn central_moment(self, order: u32) -> Result<f64> {
         match order {
             0 => Ok(1.),
@@ -155,21 +190,37 @@ impl<'a> HistogramView<'a> {
 
     /// Population moment of standardized coordinates. A point mass has
     /// no standardized moments and returns [ImageError::Kernel].
+    ///
+    /// # Arguments
+    ///
+    /// * `order` — Nonnegative integer exponent of the centered sample.
     pub fn standardized_moment(self, order: u32) -> Result<f64> {
         estimate!(self, centered, order, true)
     }
 
     /// Midpoint at the first split maximizing between-class variance.
+    ///
+    /// The midpoint uses the adjacent occupied coordinates on either side
+    /// of the split. Empty bins do not affect it. A single occupied bin
+    /// returns its coordinate. A nonfinite score returns [ImageError::Overflow].
     pub fn otsu_threshold(self) -> Result<f64> {
         estimate!(self, otsu_threshold)
     }
 
     /// Threshold preserving the first three raw moments of the distribution.
+    ///
+    /// A single occupied bin returns its coordinate. To compute a numerical
+    /// moment about an arbitrary center, use [Self::moment].
     pub fn moments_threshold(self) -> Result<f64> {
         estimate!(self, moments_threshold)
     }
 
     /// Fill a cumulative prefix and reset ranks without rechecking the total.
+    ///
+    /// # Arguments
+    ///
+    /// * `prefix` — Writable storage with one more entry than bins. The first is set to zero.
+    /// * `rank` — Mutable occurrence counter per bin, reset for a new sweep.
     pub fn prepare_equalization(self, prefix: &mut [u64], rank: &mut [u64]) -> Result<()> {
         crate::intensity::prepare_checked(self.counts, prefix, rank)
     }

@@ -12,6 +12,11 @@ enum Weights<'a, W> {
 
 impl<'a, W: Copy + Into<f64>> Convolution<'a, W> {
     /// Borrow an odd, finite ZYX kernel. Accumulate all taps before storing.
+    ///
+    /// # Arguments
+    ///
+    /// * `kernel` — Borrowed finite coefficients with positive odd ZYX extents. X varies
+    ///   fastest.
     pub fn new(kernel: View<'a, W, 3>) -> Result<Self> {
         super::validate_kernel(kernel)?;
         Ok(Self(Weights::Fixed(kernel)))
@@ -20,6 +25,11 @@ impl<'a, W: Copy + Into<f64>> Convolution<'a, W> {
     /// Borrow finite odd factors in execution order **X, Y, Z**.
     /// Each pass stores in the sample type with saturating nearest-even integer
     /// conversion. This can differ from applying the outer product in one pass.
+    ///
+    /// # Arguments
+    ///
+    /// * `factors` — Three odd kernels in X, Y, Z execution order. Each pass stores in the
+    ///   sample type.
     ///
     /// ```
     /// use chunkprocessing::{Convolution, View, ViewMut};
@@ -43,6 +53,10 @@ impl<'a, W: Copy + Into<f64>> Convolution<'a, W> {
 
     /// Required scratch elements of the sample type. Fixed kernels need none.
     /// Factors need one XY plane and min(depth, Z tap count) rolling planes.
+    ///
+    /// # Arguments
+    ///
+    /// * `shape` — Logical image dimensions in array order, fastest axis last.
     pub fn workspace_len(&self, shape: Shape<3>) -> Result<usize> {
         match self.0 {
             Weights::Fixed(_) => Ok(0),
@@ -54,6 +68,13 @@ impl<'a, W: Copy + Into<f64>> Convolution<'a, W> {
     }
 
     /// Apply to a complete view using caller-owned scratch and output.
+    ///
+    /// # Arguments
+    ///
+    /// * `src` — Complete input view in logical array order. The last axis is X.
+    /// * `work` — Exclusive element storage sized by workspace_len for this operation and
+    ///   shape. Reuse after the call returns.
+    /// * `dst` — Writable view of the target shape, with one result per output position.
     pub fn apply<T: ConvolutionSample<Weight = W>>(
         &self,
         src: View<T, 3>,
@@ -65,6 +86,14 @@ impl<'a, W: Copy + Into<f64>> Convolution<'a, W> {
 
     /// Apply to borrowed owners. Factors require full XY output slabs
     /// and the clipped Z halo. Fixed kernels accept arbitrary covered regions.
+    ///
+    /// # Arguments
+    ///
+    /// * `src` — Logical source with all interior neighbors required for the destination
+    ///   region.
+    /// * `work` — Exclusive element storage sized by workspace_len for this operation and
+    ///   shape. Reuse after the call returns.
+    /// * `dst` — Output view defining the requested global region.
     pub fn apply_windowed<T: ConvolutionSample<Weight = W>>(
         &self,
         src: Window<T, 3>,

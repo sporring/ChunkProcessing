@@ -4,6 +4,11 @@ use crate::{region::Result, ImageError, SymmetricMatrix3, Vector3};
 use std::ops::{Mul, Sub};
 
 /// Write the Euclidean length of each vector given separate XYZ components.
+///
+/// # Arguments
+///
+/// * `[x, y, z]` — Aligned X, Y and Z components in Cartesian order.
+/// * `out` — Writable result storage with one element per active input position.
 pub fn magnitude_into([x, y, z]: Vector3<&[f32]>, out: &mut [f32]) -> Result<()> {
     check_lengths(out.len(), [x.len(), y.len(), z.len()])?;
     for (i, d) in out.iter_mut().enumerate() {
@@ -35,6 +40,12 @@ fn vector_blocks(
 }
 
 /// Multiply each XYZ vector by a three-row basis into three output slices.
+///
+/// # Arguments
+///
+/// * `[x, y, z]` — Aligned X, Y and Z components in Cartesian order.
+/// * `basis` — Three XYZ basis rows. The result contains one dot product per row.
+/// * `dst` — Three independent result slices in XYZ order, each covering the requested samples.
 pub fn project_into(
     [x, y, z]: Vector3<&[f32]>,
     basis: [Vector3<f32>; 3],
@@ -60,6 +71,11 @@ fn validate(v: Vector3<&[f32]>, reference: Vector3<f32>, n: usize) -> Result<()>
     Ok(())
 }
 /// Sum the squares of corresponding XYZ components.
+///
+/// # Arguments
+///
+/// * `[x, y, z]` — Aligned X, Y and Z components in Cartesian order.
+/// * `out` — Writable result storage with one element per active input position.
 pub fn squared_magnitude_into([x, y, z]: Vector3<&[f32]>, out: &mut [f32]) -> Result<()> {
     check_lengths(out.len(), [x.len(), y.len(), z.len()])?;
     for (i, d) in out.iter_mut().enumerate() {
@@ -68,6 +84,12 @@ pub fn squared_magnitude_into([x, y, z]: Vector3<&[f32]>, out: &mut [f32]) -> Re
     Ok(())
 }
 /// Take the dot product of each vector with the same reference vector.
+///
+/// # Arguments
+///
+/// * `v` — Three aligned component slices in XYZ order.
+/// * `r` — One reference vector in XYZ order, shared by every position.
+/// * `out` — Writable result storage with one element per active input position.
 pub fn dot_into(v: Vector3<&[f32]>, r: Vector3<f32>, out: &mut [f32]) -> Result<()> {
     validate(v, r, out.len())?;
     for (i, d) in out.iter_mut().enumerate() {
@@ -88,6 +110,12 @@ fn minor<T: Mul<Output = T> + Sub<Output = T>>(a: T, b: T, c: T, d: T) -> T {
 /// Float32 and Float64 use two separately rounded products per difference.
 /// Other Rust element types follow their own multiplication and subtraction
 /// rules. Use [cross_into] for a constant Float32 reference vector.
+///
+/// # Arguments
+///
+/// * `a` — Left XYZ field with one equal-length slice per component.
+/// * `b` — Right XYZ field with one equal-length slice per component.
+/// * `dst` — Three independent result slices in XYZ order, each covering the requested samples.
 ///
 /// ```
 /// use chunkprocessing::linear_algebra::cross_fields_into;
@@ -117,6 +145,12 @@ pub fn cross_fields_into<T: Copy + Mul<Output = T> + Sub<Output = T>>(
 }
 
 /// Write each input vector crossed with the reference vector in XYZ order.
+///
+/// # Arguments
+///
+/// * `v` — Three aligned component slices in XYZ order.
+/// * `r` — One reference vector in XYZ order, shared by every position.
+/// * `out` — Three independent result slices in XYZ order, each covering the requested samples.
 pub fn cross_into(v: Vector3<&[f32]>, r: Vector3<f32>, out: Vector3<&mut [f32]>) -> Result<()> {
     validate(v, r, v[0].len())?;
     check_lengths(v[0].len(), out.each_ref().map(|d| d.len()))?;
@@ -131,6 +165,12 @@ pub fn cross_into(v: Vector3<&[f32]>, r: Vector3<f32>, out: Vector3<&mut [f32]>)
     Ok(())
 }
 /// Write angles to a nonzero reference in radians. A near-zero input vector gives NaN.
+///
+/// # Arguments
+///
+/// * `v` — Three aligned component slices in XYZ order.
+/// * `r` — One reference vector in XYZ order, shared by every position.
+/// * `out` — Writable result storage with one element per active input position.
 pub fn angle_into(v: Vector3<&[f32]>, r: Vector3<f32>, out: &mut [f32]) -> Result<()> {
     validate(v, r, out.len())?;
     let [a, b, c] = r.map(f64::from);
@@ -153,6 +193,11 @@ pub fn angle_into(v: Vector3<&[f32]>, r: Vector3<f32>, out: &mut [f32]) -> Resul
 }
 
 /// Pointwise symmetric outer product of three existing gradient components.
+///
+/// # Arguments
+///
+/// * `[gx, gy, gz]` — Gradient components in XYZ order, one sample per position.
+/// * `dst` — Six separate writable fields in XX, XY, XZ, YY, YZ, ZZ order.
 #[inline]
 pub fn outer_product3_into(
     [gx, gy, gz]: Vector3<&[f32]>,

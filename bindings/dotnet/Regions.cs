@@ -70,6 +70,7 @@ public static unsafe partial class Native
 
     /// <summary>Combined pin, descriptor and native view workspace in bytes for a window.
     /// Use an eight-byte aligned loan, separate from all samples and scratch.</summary>
+    /// <param name="count">Number of independent slab descriptors.</param>
     public static int WindowWorkspaceBytes(int count)
     {
         if (!IsAvailable) throw new PlatformNotSupportedException();
@@ -144,6 +145,13 @@ public static unsafe partial class Native
     }
 
     /// <summary>Resize a Z window. Output is the global shape and z is the first requested output plane.</summary>
+    /// <param name="shape">Logical depth, height and width in pixels, including planes outside this call.</param>
+    /// <param name="slabs">Consecutive full-XY slabs with global starting Z, including required neighbors.</param>
+    /// <param name="output">Global output dimensions. A window writes only its requested Z interval.</param>
+    /// <param name="z">Zero-based global Z of the first output plane.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
+    /// <param name="linear">True interpolates adjacent samples. False selects the nearest sample.</param>
+    /// <param name="workspace">Eight-byte-aligned bytes from WindowWorkspaceBytes(slabs.Length). Omit only if the result is zero.</param>
     public static void ResizeWindowInto<T>(Shape3 shape, ReadOnlySpan<Plane> slabs, Shape3 output,
         ulong z, Span<T> dst, bool linear = true, Span<byte> workspace = default) where T : unmanaged
     {
@@ -158,11 +166,21 @@ public static unsafe partial class Native
     }
 
     /// <summary>Reflected radius-one minimum over a borrowed Z interval.</summary>
+    /// <param name="shape">Logical depth, height and width in pixels, including planes outside this call.</param>
+    /// <param name="slabs">Consecutive full-XY slabs with global starting Z, including required neighbors.</param>
+    /// <param name="z">Zero-based global Z of the first output plane.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
+    /// <param name="workspace">Eight-byte-aligned bytes from WindowWorkspaceBytes(slabs.Length). Omit only if the result is zero.</param>
     public static void MinimumWindowInto<T>(Shape3 shape, ReadOnlySpan<Plane> slabs, ulong z,
         Span<T> dst, Span<byte> workspace = default) where T : unmanaged
         => ExtremaWindow(shape, slabs, z, dst, workspace, RegionOp.Minimum);
 
     /// <summary>Reflected radius-one maximum over a borrowed Z interval.</summary>
+    /// <param name="shape">Logical depth, height and width in pixels, including planes outside this call.</param>
+    /// <param name="slabs">Consecutive full-XY slabs with global starting Z, including required neighbors.</param>
+    /// <param name="z">Zero-based global Z of the first output plane.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
+    /// <param name="workspace">Eight-byte-aligned bytes from WindowWorkspaceBytes(slabs.Length). Omit only if the result is zero.</param>
     public static void MaximumWindowInto<T>(Shape3 shape, ReadOnlySpan<Plane> slabs, ulong z,
         Span<T> dst, Span<byte> workspace = default) where T : unmanaged
         => ExtremaWindow(shape, slabs, z, dst, workspace, RegionOp.Maximum);
@@ -179,6 +197,14 @@ public static unsafe partial class Native
     }
 
     /// <summary>Exact median using globally active axes. Supply typed scratch and optional descriptor bytes.</summary>
+    /// <param name="shape">Logical depth, height and width in pixels, including planes outside this call.</param>
+    /// <param name="slabs">Consecutive full-XY slabs with global starting Z, including required neighbors.</param>
+    /// <param name="z">Zero-based global Z of the first output plane.</param>
+    /// <param name="radius">Support in samples on either side of the center.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
+    /// <param name="scratch">Typed selection buffer. Use MedianRequirementsFor for the minimum or MedianPreferredScratchLength for the fast path.</param>
+    /// <param name="reflect">Repeat the edge sample when reflecting. False counts exterior zeros.</param>
+    /// <param name="workspace">Eight-byte-aligned bytes from WindowWorkspaceBytes(slabs.Length). Omit only if the result is zero.</param>
     public static void MedianWindowInto<T>(Shape3 shape, ReadOnlySpan<Plane> slabs, ulong z, uint radius,
         Span<T> dst, Span<T> scratch, bool reflect = false, Span<byte> workspace = default) where T : unmanaged
     {
@@ -194,6 +220,14 @@ public static unsafe partial class Native
     }
 
     /// <summary>Reflected ZYX smoothing. Supply the same triples and scratch as GaussianZyxInto.</summary>
+    /// <param name="shape">Logical depth, height and width in pixels, including planes outside this call.</param>
+    /// <param name="slabs">Consecutive full-XY slabs with global starting Z, including required neighbors.</param>
+    /// <param name="z">Zero-based global Z of the first output plane.</param>
+    /// <param name="sigma">Three nonnegative standard deviations in ZYX sample units. Zero skips an axis.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
+    /// <param name="scratch">One typed XY plane for each active axis after the first.</param>
+    /// <param name="radius">ZYX half widths or an empty span for automatic support.</param>
+    /// <param name="workspace">Eight-byte-aligned bytes from WindowWorkspaceBytes(slabs.Length). Omit only if the result is zero.</param>
     public static void GaussianZyxWindowInto<T>(Shape3 shape, ReadOnlySpan<Plane> slabs, ulong z,
         ReadOnlySpan<double> sigma, Span<T> dst, Span<T> scratch, ReadOnlySpan<ulong> radius = default,
         Span<byte> workspace = default) where T : unmanaged
@@ -212,6 +246,12 @@ public static unsafe partial class Native
     }
 
     /// <summary>Write byte 1 for samples greater than or equal to level and 0 otherwise.</summary>
+    /// <param name="shape">Logical depth, height and width in pixels, including planes outside this call.</param>
+    /// <param name="slabs">Consecutive full-XY slabs with global starting Z, including required neighbors.</param>
+    /// <param name="z">Zero-based global Z of the first output plane.</param>
+    /// <param name="level">Inclusive lower bound for foreground in the input type.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
+    /// <param name="workspace">Eight-byte-aligned bytes from WindowWorkspaceBytes(slabs.Length). Omit only if the result is zero.</param>
     public static void ThresholdWindowInto<T>(Shape3 shape, ReadOnlySpan<Plane> slabs, ulong z,
         T level, Span<byte> dst, Span<byte> workspace = default) where T : unmanaged
     {
@@ -226,6 +266,11 @@ public static unsafe partial class Native
     }
 
     /// <summary>Label six-connected nonzero voxels in a complete list of byte slabs. Return the component count.</summary>
+    /// <param name="shape">Logical depth, height and width in pixels, including planes outside this call.</param>
+    /// <param name="slabs">Consecutive full-XY slabs with global starting Z, including required neighbors.</param>
+    /// <param name="parents">Mutable union-find table, including entry zero for background.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
+    /// <param name="workspace">Eight-byte-aligned bytes from WindowWorkspaceBytes(slabs.Length). Omit only if the result is zero.</param>
     public static int ConnectedComponentsWindowInto(Shape3 shape, ReadOnlySpan<Plane> slabs,
         Span<uint> parents, Span<uint> dst, Span<byte> workspace = default)
     {
@@ -258,6 +303,13 @@ public static unsafe partial class Native
     }
 
     /// <summary>Number of caller Float32 elements for one tensor output interval at global Z.</summary>
+    /// <param name="shape">Logical depth, height and width in pixels, including planes outside this call.</param>
+    /// <param name="z">Zero-based global Z of the first output plane.</param>
+    /// <param name="depth">Number of requested output planes starting at z.</param>
+    /// <param name="sigma">Gaussian standard deviation in sample units.</param>
+    /// <param name="radius">Support in samples on either side of the center.</param>
+    /// <param name="rho">Gaussian integration scale for gradient products in sample units.</param>
+    /// <param name="integrationRadius">Half width of the integration kernel in samples.</param>
     public static int StructureTensorWorkspaceLength(Shape3 shape, ulong z, ulong depth,
         double sigma, uint radius, double rho, uint integrationRadius)
     {
@@ -268,6 +320,13 @@ public static unsafe partial class Native
     }
 
     /// <summary>Copy a box starting at the supplied ZYX offset.</summary>
+    /// <param name="shape">Logical depth, height and width in pixels, including planes outside this call.</param>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="output">Global output dimensions. A window writes only its requested Z interval.</param>
+    /// <param name="offsetZ">First input coordinate along Z for the full crop.</param>
+    /// <param name="offsetY">First input coordinate along Y for the full crop.</param>
+    /// <param name="offsetX">First input coordinate along X for the full crop.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void CropInto<T>(Shape3 shape, ReadOnlySpan<T> src, Shape3 output, ulong offsetZ, ulong offsetY,
         ulong offsetX, Span<T> dst)
         where T : unmanaged
@@ -285,6 +344,15 @@ public static unsafe partial class Native
     }
 
     /// <summary>Copy a box starting at the supplied ZYX offset. Supply full-XY slabs and descriptor workspace as needed.</summary>
+    /// <param name="shape">Logical depth, height and width in pixels, including planes outside this call.</param>
+    /// <param name="slabs">Consecutive full-XY slabs with global starting Z, including required neighbors.</param>
+    /// <param name="z">Zero-based global Z of the first output plane.</param>
+    /// <param name="output">Global output dimensions. A window writes only its requested Z interval.</param>
+    /// <param name="offsetZ">First input coordinate along Z for the full crop.</param>
+    /// <param name="offsetY">First input coordinate along Y for the full crop.</param>
+    /// <param name="offsetX">First input coordinate along X for the full crop.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
+    /// <param name="workspace">Eight-byte-aligned bytes from WindowWorkspaceBytes(slabs.Length). Omit only if the result is zero.</param>
     public static void CropWindowInto<T>(Shape3 shape, ReadOnlySpan<Plane> slabs, ulong z, Shape3 output,
         ulong offsetZ, ulong offsetY, ulong offsetX, Span<T> dst, Span<byte> workspace = default)
         where T : unmanaged
@@ -300,6 +368,12 @@ public static unsafe partial class Native
     }
 
     /// <summary>Apply three inverse XYZ rows with constant background.</summary>
+    /// <param name="shape">Logical depth, height and width in pixels, including planes outside this call.</param>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="output">Global output dimensions. A window writes only its requested Z interval.</param>
+    /// <param name="rows">Three inverse affine rows of four coefficients mapping output XYZ to input XYZ.</param>
+    /// <param name="background">Constant sample value outside the input domain.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void AffineInto(Shape3 shape, ReadOnlySpan<float> src, Shape3 output, ReadOnlySpan<double> rows,
         float background, Span<float> dst)
     {
@@ -318,6 +392,14 @@ public static unsafe partial class Native
     }
 
     /// <summary>Apply three inverse XYZ rows with constant background. Supply full-XY slabs and descriptor workspace as needed.</summary>
+    /// <param name="shape">Logical depth, height and width in pixels, including planes outside this call.</param>
+    /// <param name="slabs">Consecutive full-XY slabs with global starting Z, including required neighbors.</param>
+    /// <param name="z">Zero-based global Z of the first output plane.</param>
+    /// <param name="output">Global output dimensions. A window writes only its requested Z interval.</param>
+    /// <param name="rows">Three inverse affine rows of four coefficients mapping output XYZ to input XYZ.</param>
+    /// <param name="background">Constant sample value outside the input domain.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
+    /// <param name="workspace">Eight-byte-aligned bytes from WindowWorkspaceBytes(slabs.Length). Omit only if the result is zero.</param>
     public static void AffineWindowInto(Shape3 shape, ReadOnlySpan<Plane> slabs, ulong z, Shape3 output,
         ReadOnlySpan<double> rows, float background, Span<float> dst, Span<byte> workspace = default)
     {
@@ -334,6 +416,11 @@ public static unsafe partial class Native
     }
 
     /// <summary>Apply an odd ZYX kernel in sampling order with ConvolvePlaneInto precision.</summary>
+    /// <param name="shape">Logical depth, height and width in pixels, including planes outside this call.</param>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="kernel">Odd depth, height and width of the coefficient array.</param>
+    /// <param name="weights">Coefficients in ZYX sampling order, centered on the output sample.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void ConvolveInto<T, K>(Shape3 shape, ReadOnlySpan<T> src, Shape3 kernel, ReadOnlySpan<K> weights,
         Span<T> dst)
         where T : unmanaged where K : unmanaged
@@ -351,6 +438,13 @@ public static unsafe partial class Native
     }
 
     /// <summary>Apply an odd ZYX kernel in sampling order with ConvolvePlaneInto precision. Supply full-XY slabs and descriptor workspace as needed.</summary>
+    /// <param name="shape">Logical depth, height and width in pixels, including planes outside this call.</param>
+    /// <param name="slabs">Consecutive full-XY slabs with global starting Z, including required neighbors.</param>
+    /// <param name="z">Zero-based global Z of the first output plane.</param>
+    /// <param name="kernel">Odd depth, height and width of the coefficient array.</param>
+    /// <param name="weights">Coefficients in ZYX sampling order, centered on the output sample.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
+    /// <param name="workspace">Eight-byte-aligned bytes from WindowWorkspaceBytes(slabs.Length). Omit only if the result is zero.</param>
     public static void ConvolveWindowInto<T, K>(Shape3 shape, ReadOnlySpan<Plane> slabs, ulong z, Shape3 kernel,
         ReadOnlySpan<K> weights, Span<T> dst, Span<byte> workspace = default)
         where T : unmanaged where K : unmanaged
@@ -366,6 +460,11 @@ public static unsafe partial class Native
     }
 
     /// <summary>Apply one odd axis pass in sampling order with ConvolvePlaneInto precision.</summary>
+    /// <param name="shape">Logical depth, height and width in pixels, including planes outside this call.</param>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="axis">Spatial axis along which to sample.</param>
+    /// <param name="weights">Odd-length weights, in sampling order with the center at the middle tap.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void ConvolveAxisInto<T, K>(Shape3 shape, ReadOnlySpan<T> src, Axis axis, ReadOnlySpan<K> weights,
         Span<T> dst)
         where T : unmanaged where K : unmanaged
@@ -384,6 +483,13 @@ public static unsafe partial class Native
     }
 
     /// <summary>Apply one odd axis pass in sampling order with ConvolvePlaneInto precision. Supply full-XY slabs and descriptor workspace as needed.</summary>
+    /// <param name="shape">Logical depth, height and width in pixels, including planes outside this call.</param>
+    /// <param name="slabs">Consecutive full-XY slabs with global starting Z, including required neighbors.</param>
+    /// <param name="z">Zero-based global Z of the first output plane.</param>
+    /// <param name="axis">Spatial axis along which to sample.</param>
+    /// <param name="weights">Odd-length weights, in sampling order with the center at the middle tap.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
+    /// <param name="workspace">Eight-byte-aligned bytes from WindowWorkspaceBytes(slabs.Length). Omit only if the result is zero.</param>
     public static void ConvolveAxisWindowInto<T, K>(Shape3 shape, ReadOnlySpan<Plane> slabs, ulong z, Axis axis,
         ReadOnlySpan<K> weights, Span<T> dst, Span<byte> workspace = default)
         where T : unmanaged where K : unmanaged
@@ -400,6 +506,13 @@ public static unsafe partial class Native
     }
 
     /// <summary>Apply an odd ZYX kernel in sampling order with CorrelateInto precision. Supply full-XY slabs and descriptor workspace as needed.</summary>
+    /// <param name="shape">Logical depth, height and width in pixels, including planes outside this call.</param>
+    /// <param name="slabs">Consecutive full-XY slabs with global starting Z, including required neighbors.</param>
+    /// <param name="z">Zero-based global Z of the first output plane.</param>
+    /// <param name="kernel">Odd depth, height and width of the coefficient array.</param>
+    /// <param name="weights">Coefficients in ZYX sampling order, centered on the output sample.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
+    /// <param name="workspace">Eight-byte-aligned bytes from WindowWorkspaceBytes(slabs.Length). Omit only if the result is zero.</param>
     public static void CorrelateWindowInto<T, K>(Shape3 shape, ReadOnlySpan<Plane> slabs, ulong z, Shape3 kernel,
         ReadOnlySpan<K> weights, Span<T> dst, Span<byte> workspace = default)
         where T : unmanaged where K : unmanaged
@@ -415,6 +528,11 @@ public static unsafe partial class Native
     }
 
     /// <summary>Zero-exterior difference on the selected axis, order 1–6.</summary>
+    /// <param name="shape">Logical depth, height and width in pixels, including planes outside this call.</param>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="axis">Spatial axis along which to sample.</param>
+    /// <param name="order">Finite difference order from 1 through 6.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void DerivativeInto(Shape3 shape, ReadOnlySpan<float> src, Axis axis, uint order, Span<float> dst)
     {
         var call = RegionFor<float>(shape, RegionOp.Derivative);
@@ -430,6 +548,13 @@ public static unsafe partial class Native
     }
 
     /// <summary>Zero-exterior difference on the selected axis, order 1–6. Supply full-XY slabs and descriptor workspace as needed.</summary>
+    /// <param name="shape">Logical depth, height and width in pixels, including planes outside this call.</param>
+    /// <param name="slabs">Consecutive full-XY slabs with global starting Z, including required neighbors.</param>
+    /// <param name="z">Zero-based global Z of the first output plane.</param>
+    /// <param name="axis">Spatial axis along which to sample.</param>
+    /// <param name="order">Finite difference order from 1 through 6.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
+    /// <param name="workspace">Eight-byte-aligned bytes from WindowWorkspaceBytes(slabs.Length). Omit only if the result is zero.</param>
     public static void DerivativeWindowInto(Shape3 shape, ReadOnlySpan<Plane> slabs, ulong z, Axis axis, uint order,
         Span<float> dst, Span<byte> workspace = default)
     {
@@ -444,6 +569,9 @@ public static unsafe partial class Native
     }
 
     /// <summary>Compute the zero-exterior Float32 3D Sobel magnitude.</summary>
+    /// <param name="shape">Logical depth, height and width in pixels, including planes outside this call.</param>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void SobelMagnitudeInto(Shape3 shape, ReadOnlySpan<float> src, Span<float> dst)
     {
         var call = RegionFor<float>(shape, RegionOp.Sobel);
@@ -457,6 +585,11 @@ public static unsafe partial class Native
     }
 
     /// <summary>Compute the zero-exterior Float32 3D Sobel magnitude. Supply full-XY slabs and descriptor workspace as needed.</summary>
+    /// <param name="shape">Logical depth, height and width in pixels, including planes outside this call.</param>
+    /// <param name="slabs">Consecutive full-XY slabs with global starting Z, including required neighbors.</param>
+    /// <param name="z">Zero-based global Z of the first output plane.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
+    /// <param name="workspace">Eight-byte-aligned bytes from WindowWorkspaceBytes(slabs.Length). Omit only if the result is zero.</param>
     public static void SobelMagnitudeWindowInto(Shape3 shape, ReadOnlySpan<Plane> slabs, ulong z, Span<float> dst,
         Span<byte> workspace = default)
     {
@@ -469,6 +602,12 @@ public static unsafe partial class Native
     }
 
     /// <summary>Write the Gradient with explicit XY boundary and zero Z exterior.</summary>
+    /// <param name="shape">Logical depth, height and width in pixels, including planes outside this call.</param>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="dx">Writable X derivative, one value per output sample.</param>
+    /// <param name="dy">Writable Y derivative, one value per output sample.</param>
+    /// <param name="dz">Writable Z derivative, one value per output sample.</param>
+    /// <param name="boundary">How to extend the image at a physical XY edge.</param>
     public static void GradientInto(Shape3 shape, ReadOnlySpan<float> src, Span<float> dx, Span<float> dy,
         Span<float> dz, PlaneBoundary boundary = PlaneBoundary.Zero)
     {
@@ -486,6 +625,14 @@ public static unsafe partial class Native
     }
 
     /// <summary>Write the Gradient with explicit XY boundary and zero Z exterior. Supply full-XY slabs and descriptor workspace as needed.</summary>
+    /// <param name="shape">Logical depth, height and width in pixels, including planes outside this call.</param>
+    /// <param name="slabs">Consecutive full-XY slabs with global starting Z, including required neighbors.</param>
+    /// <param name="z">Zero-based global Z of the first output plane.</param>
+    /// <param name="dx">Writable X derivative, one value per output sample.</param>
+    /// <param name="dy">Writable Y derivative, one value per output sample.</param>
+    /// <param name="dz">Writable Z derivative, one value per output sample.</param>
+    /// <param name="boundary">How to extend the image at a physical XY edge.</param>
+    /// <param name="workspace">Eight-byte-aligned bytes from WindowWorkspaceBytes(slabs.Length). Omit only if the result is zero.</param>
     public static void GradientWindowInto(Shape3 shape, ReadOnlySpan<Plane> slabs, ulong z, Span<float> dx,
         Span<float> dy, Span<float> dz, PlaneBoundary boundary = PlaneBoundary.Zero, Span<byte> workspace = default)
     {
@@ -501,6 +648,15 @@ public static unsafe partial class Native
     }
 
     /// <summary>Write the Hessian with explicit XY boundary and zero Z exterior.</summary>
+    /// <param name="shape">Logical depth, height and width in pixels, including planes outside this call.</param>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="xx">Writable XX component, one entry per symmetric matrix.</param>
+    /// <param name="xy">Writable XY component, one entry per symmetric matrix.</param>
+    /// <param name="xz">Writable XZ component, one entry per symmetric matrix.</param>
+    /// <param name="yy">Writable YY component, one entry per symmetric matrix.</param>
+    /// <param name="yz">Writable YZ component, one entry per symmetric matrix.</param>
+    /// <param name="zz">Writable ZZ component, one entry per symmetric matrix.</param>
+    /// <param name="boundary">How to extend the image at a physical XY edge.</param>
     public static void HessianInto(Shape3 shape, ReadOnlySpan<float> src, Span<float> xx, Span<float> xy,
         Span<float> xz, Span<float> yy, Span<float> yz, Span<float> zz, PlaneBoundary boundary = PlaneBoundary.Zero)
     {
@@ -521,6 +677,17 @@ public static unsafe partial class Native
     }
 
     /// <summary>Write the Hessian with explicit XY boundary and zero Z exterior. Supply full-XY slabs and descriptor workspace as needed.</summary>
+    /// <param name="shape">Logical depth, height and width in pixels, including planes outside this call.</param>
+    /// <param name="slabs">Consecutive full-XY slabs with global starting Z, including required neighbors.</param>
+    /// <param name="z">Zero-based global Z of the first output plane.</param>
+    /// <param name="xx">Writable XX component, one entry per symmetric matrix.</param>
+    /// <param name="xy">Writable XY component, one entry per symmetric matrix.</param>
+    /// <param name="xz">Writable XZ component, one entry per symmetric matrix.</param>
+    /// <param name="yy">Writable YY component, one entry per symmetric matrix.</param>
+    /// <param name="yz">Writable YZ component, one entry per symmetric matrix.</param>
+    /// <param name="zz">Writable ZZ component, one entry per symmetric matrix.</param>
+    /// <param name="boundary">How to extend the image at a physical XY edge.</param>
+    /// <param name="workspace">Eight-byte-aligned bytes from WindowWorkspaceBytes(slabs.Length). Omit only if the result is zero.</param>
     public static void HessianWindowInto(Shape3 shape, ReadOnlySpan<Plane> slabs, ulong z, Span<float> xx,
         Span<float> xy, Span<float> xz, Span<float> yy, Span<float> yz, Span<float> zz,
         PlaneBoundary boundary = PlaneBoundary.Zero, Span<byte> workspace = default)
@@ -540,6 +707,10 @@ public static unsafe partial class Native
     }
 
     /// <summary>Write the Laplacian with explicit XY boundary and zero Z exterior.</summary>
+    /// <param name="shape">Logical depth, height and width in pixels, including planes outside this call.</param>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
+    /// <param name="boundary">How to extend the image at a physical XY edge.</param>
     public static void LaplacianInto(Shape3 shape, ReadOnlySpan<float> src, Span<float> dst,
         PlaneBoundary boundary = PlaneBoundary.Zero)
     {
@@ -555,6 +726,12 @@ public static unsafe partial class Native
     }
 
     /// <summary>Write the Laplacian with explicit XY boundary and zero Z exterior. Supply full-XY slabs and descriptor workspace as needed.</summary>
+    /// <param name="shape">Logical depth, height and width in pixels, including planes outside this call.</param>
+    /// <param name="slabs">Consecutive full-XY slabs with global starting Z, including required neighbors.</param>
+    /// <param name="z">Zero-based global Z of the first output plane.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
+    /// <param name="boundary">How to extend the image at a physical XY edge.</param>
+    /// <param name="workspace">Eight-byte-aligned bytes from WindowWorkspaceBytes(slabs.Length). Omit only if the result is zero.</param>
     public static void LaplacianWindowInto(Shape3 shape, ReadOnlySpan<Plane> slabs, ulong z, Span<float> dst,
         PlaneBoundary boundary = PlaneBoundary.Zero, Span<byte> workspace = default)
     {
@@ -568,6 +745,19 @@ public static unsafe partial class Native
     }
 
     /// <summary>Write six fields with scratch sized by StructureTensorWorkspaceLength.</summary>
+    /// <param name="shape">Logical depth, height and width in pixels, including planes outside this call.</param>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="sigma">Gaussian standard deviation in sample units.</param>
+    /// <param name="radius">Support in samples on either side of the center.</param>
+    /// <param name="rho">Gaussian integration scale for gradient products in sample units.</param>
+    /// <param name="integrationRadius">Half width of the integration kernel in samples.</param>
+    /// <param name="scratch">Disjoint Float32 workspace from StructureTensorWorkspaceLength for this interval.</param>
+    /// <param name="xx">Writable XX component, one entry per symmetric matrix.</param>
+    /// <param name="xy">Writable XY component, one entry per symmetric matrix.</param>
+    /// <param name="xz">Writable XZ component, one entry per symmetric matrix.</param>
+    /// <param name="yy">Writable YY component, one entry per symmetric matrix.</param>
+    /// <param name="yz">Writable YZ component, one entry per symmetric matrix.</param>
+    /// <param name="zz">Writable ZZ component, one entry per symmetric matrix.</param>
     public static void StructureTensorInto(Shape3 shape, ReadOnlySpan<float> src, double sigma, uint radius,
         double rho, uint integrationRadius, Span<float> scratch, Span<float> xx, Span<float> xy, Span<float> xz,
         Span<float> yy, Span<float> yz, Span<float> zz)
@@ -590,6 +780,21 @@ public static unsafe partial class Native
     }
 
     /// <summary>Write six fields with scratch sized by StructureTensorWorkspaceLength. Supply full-XY slabs and descriptor workspace as needed.</summary>
+    /// <param name="shape">Logical depth, height and width in pixels, including planes outside this call.</param>
+    /// <param name="slabs">Consecutive full-XY slabs with global starting Z, including required neighbors.</param>
+    /// <param name="z">Zero-based global Z of the first output plane.</param>
+    /// <param name="sigma">Gaussian standard deviation in sample units.</param>
+    /// <param name="radius">Support in samples on either side of the center.</param>
+    /// <param name="rho">Gaussian integration scale for gradient products in sample units.</param>
+    /// <param name="integrationRadius">Half width of the integration kernel in samples.</param>
+    /// <param name="scratch">Disjoint Float32 workspace from StructureTensorWorkspaceLength for this interval.</param>
+    /// <param name="xx">Writable XX component, one entry per symmetric matrix.</param>
+    /// <param name="xy">Writable XY component, one entry per symmetric matrix.</param>
+    /// <param name="xz">Writable XZ component, one entry per symmetric matrix.</param>
+    /// <param name="yy">Writable YY component, one entry per symmetric matrix.</param>
+    /// <param name="yz">Writable YZ component, one entry per symmetric matrix.</param>
+    /// <param name="zz">Writable ZZ component, one entry per symmetric matrix.</param>
+    /// <param name="workspace">Eight-byte-aligned bytes from WindowWorkspaceBytes(slabs.Length). Omit only if the result is zero.</param>
     public static void StructureTensorWindowInto(Shape3 shape, ReadOnlySpan<Plane> slabs, ulong z, double sigma,
         uint radius, double rho, uint integrationRadius, Span<float> scratch, Span<float> xx, Span<float> xy,
         Span<float> xz, Span<float> yy, Span<float> yz, Span<float> zz, Span<byte> workspace = default)
@@ -610,6 +815,12 @@ public static unsafe partial class Native
     }
 
     /// <summary>Compute banded distance. Use DistanceScratchFor and supply line storage in doubles.</summary>
+    /// <param name="shape">Logical depth, height and width in pixels, including planes outside this call.</param>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="radius">Positive band radius. Distances at or beyond this cutoff become NaN.</param>
+    /// <param name="field">Reusable Float64 field sized by DistanceScratchFor.</param>
+    /// <param name="line">Float64 envelope storage. Convert LineBytes from DistanceScratchFor to double elements.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void SignedDistanceInto(Shape3 shape, ReadOnlySpan<byte> src, uint radius, Span<double> field,
         Span<double> line, Span<float> dst)
     {
@@ -628,6 +839,14 @@ public static unsafe partial class Native
     }
 
     /// <summary>Compute banded distance. Use DistanceScratchFor and supply line storage in doubles. Supply full-XY slabs and descriptor workspace as needed.</summary>
+    /// <param name="shape">Logical depth, height and width in pixels, including planes outside this call.</param>
+    /// <param name="slabs">Consecutive full-XY slabs with global starting Z, including required neighbors.</param>
+    /// <param name="z">Zero-based global Z of the first output plane.</param>
+    /// <param name="radius">Positive band radius. Distances at or beyond this cutoff become NaN.</param>
+    /// <param name="field">Reusable Float64 field sized by DistanceScratchFor.</param>
+    /// <param name="line">Float64 envelope storage. Convert LineBytes from DistanceScratchFor to double elements.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
+    /// <param name="workspace">Eight-byte-aligned bytes from WindowWorkspaceBytes(slabs.Length). Omit only if the result is zero.</param>
     public static void SignedDistanceWindowInto(Shape3 shape, ReadOnlySpan<Plane> slabs, ulong z, uint radius,
         Span<double> field, Span<double> line, Span<float> dst, Span<byte> workspace = default)
     {
@@ -644,6 +863,14 @@ public static unsafe partial class Native
     }
 
     /// <summary>Remove small objects or fill enclosed holes with a nonzero fill byte. Requires full coverage.</summary>
+    /// <param name="shape">Logical depth, height and width in pixels, including planes outside this call.</param>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="limit">Component size cutoff in voxels.</param>
+    /// <param name="labels">Writable label workspace for the complete volume.</param>
+    /// <param name="parents">Mutable union-find table, including entry zero for background.</param>
+    /// <param name="sizes">Mutable component counts indexed by label.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
+    /// <param name="fill">Zero selects removal. A nonzero byte fills enclosed holes with that value.</param>
     public static void EditInto(Shape3 shape, ReadOnlySpan<byte> src, uint limit, Span<uint> labels,
         Span<uint> parents, Span<ulong> sizes, Span<byte> dst, byte fill = 0)
     {
@@ -665,6 +892,15 @@ public static unsafe partial class Native
     }
 
     /// <summary>Remove small objects or fill enclosed holes with a nonzero fill byte. Requires full coverage. Supply full-XY slabs and descriptor workspace as needed.</summary>
+    /// <param name="shape">Logical depth, height and width in pixels, including planes outside this call.</param>
+    /// <param name="slabs">Consecutive full-XY slabs with global starting Z, including required neighbors.</param>
+    /// <param name="limit">Component size cutoff in voxels.</param>
+    /// <param name="labels">Writable label workspace for the complete volume.</param>
+    /// <param name="parents">Mutable union-find table, including entry zero for background.</param>
+    /// <param name="sizes">Mutable component counts indexed by label.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
+    /// <param name="fill">Zero selects removal. A nonzero byte fills enclosed holes with that value.</param>
+    /// <param name="workspace">Eight-byte-aligned bytes from WindowWorkspaceBytes(slabs.Length). Omit only if the result is zero.</param>
     public static void EditWindowInto(Shape3 shape, ReadOnlySpan<Plane> slabs, uint limit, Span<uint> labels,
         Span<uint> parents, Span<ulong> sizes, Span<byte> dst, byte fill = 0, Span<byte> workspace = default)
     {

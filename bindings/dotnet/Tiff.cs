@@ -7,26 +7,68 @@ using Microsoft.Win32.SafeHandles;
 namespace ChunkProcessing;
 
 /// <summary>Native interleaved samples. Format 1 unsigned, 2 signed, 3 IEEE.</summary>
+/// <param name="Width">Number of pixel columns.</param>
+/// <param name="Height">Number of pixel rows.</param>
+/// <param name="Bits">Bits per channel sample.</param>
+/// <param name="Format">One for unsigned, two for signed, three for floating point.</param>
+/// <param name="Channels">Interleaved samples per pixel.</param>
 [StructLayout(LayoutKind.Sequential)]
 public readonly record struct TiffLayout(uint Width, uint Height, uint Bits, uint Format, uint Channels);
 
 /// <summary>Pixels per unit as X and Y rationals. A zero denominator means unavailable.</summary>
+/// <param name="Xn">X resolution numerator.</param>
+/// <param name="Xd">X resolution denominator. Zero means unavailable.</param>
+/// <param name="Yn">Y resolution numerator.</param>
+/// <param name="Yd">Y resolution denominator. Zero means unavailable.</param>
+/// <param name="Unit">TIFF resolution unit code.</param>
 [StructLayout(LayoutKind.Sequential)]
 public readonly record struct TiffResolution(uint Xn, uint Xd, uint Yn, uint Yd, uint Unit);
 
 /// <summary>Variant 0 auto, 1 Classic, 2 Big. Byte order 0 native, 1 little, 2 big.
 /// Compression 0 or 1 raw, 5 LZW, 8 Deflate. Rows 0 targets 256 KiB strips.
 /// DeflateLevel selects 1 through 9, or 0 for the codec default.</summary>
+/// <param name="Variant">Zero for automatic, one for Classic or two for BigTIFF.</param>
+/// <param name="ByteOrder">Zero for native, one for little endian or two for big endian.</param>
+/// <param name="Compression">Compression tag. Use one for raw, five for LZW or eight for Deflate.</param>
+/// <param name="Rows">Rows per strip. Zero selects automatic strip sizing on write.</param>
+/// <param name="Resolution">Pixels per physical unit on X and Y.</param>
+/// <param name="DeflateLevel">Deflate level from 1 to 9 or zero for the codec default.</param>
 [StructLayout(LayoutKind.Sequential)]
 public readonly record struct TiffOptions(uint Variant, uint ByteOrder, uint Compression, uint Rows,
     TiffResolution Resolution = default, uint DeflateLevel = 0)
 {
     /// <summary>File options without resolution tags.</summary>
+    /// <param name="variant">Zero selects automatically, one forces Classic TIFF and two forces BigTIFF.</param>
+    /// <param name="byteOrder">Zero uses native order, one little endian and two big endian.</param>
+    /// <param name="compression">Zero or one for raw, five for LZW or eight for Deflate.</param>
+    /// <param name="rows">Rows per strip. Zero targets 256 KiB strips.</param>
     public TiffOptions(uint variant, uint byteOrder, uint compression, uint rows)
         : this(variant, byteOrder, compression, rows, default) { }
 }
 
 /// <summary>Physical IFD, effective tag values and eligibility status. See tiff/include/tiff.h for flags.</summary>
+/// <param name="Layout">Decoded page dimensions and sample layout.</param>
+/// <param name="Resolution">Pixels per physical unit on X and Y.</param>
+/// <param name="Big">Nonzero for BigTIFF.</param>
+/// <param name="ByteOrder">Zero for native, one for little endian or two for big endian.</param>
+/// <param name="Compression">Compression tag. Use one for raw, five for LZW or eight for Deflate.</param>
+/// <param name="Photometric">TIFF photometric interpretation code.</param>
+/// <param name="Planar">TIFF planar configuration code.</param>
+/// <param name="Orientation">TIFF orientation tag for this physical page.</param>
+/// <param name="Predictor">TIFF predictor tag applied before compression.</param>
+/// <param name="Rows">Rows per strip. Zero selects automatic strip sizing on write.</param>
+/// <param name="TileWidth">Tile width in pixels.</param>
+/// <param name="TileHeight">Tile height in pixels.</param>
+/// <param name="Flags">Bit flags describing the storage layout.</param>
+/// <param name="Status">Eligibility code for decoding this page.</param>
+/// <param name="Bytes">Byte length of the result.</param>
+/// <param name="DescriptionBytes">Length of the image description in bytes.</param>
+/// <param name="EncodedMax">Largest encoded block in bytes.</param>
+/// <param name="DecodedMax">Largest decoded block in bytes.</param>
+/// <param name="Spacing">Reported spacing between planes.</param>
+/// <param name="ScaleX">Reported pixel scale along X.</param>
+/// <param name="ScaleY">Reported pixel scale along Y.</param>
+/// <param name="ScaleZ">Reported pixel scale along Z.</param>
 [StructLayout(LayoutKind.Sequential)]
 public readonly record struct TiffPageInfo(
     TiffLayout Layout, TiffResolution Resolution, uint Big, uint ByteOrder, uint Compression,
@@ -36,6 +78,9 @@ public readonly record struct TiffPageInfo(
     double ScaleX, double ScaleY, double ScaleZ);
 
 /// <summary>Physical pages, finalized byte count and BigTIFF flag.</summary>
+/// <param name="Pages">Number of physical pages written.</param>
+/// <param name="Bytes">Byte length of the result.</param>
+/// <param name="Big">Nonzero for BigTIFF.</param>
 [StructLayout(LayoutKind.Sequential)]
 public readonly record struct TiffFinished(ulong Pages, ulong Bytes, ulong Big);
 
@@ -107,6 +152,10 @@ public sealed unsafe class TiffReader : IDisposable
     private readonly TiffHandle handle = new(false);
 
     /// <summary>Open with independent page and per-block limits. Tiles need an extra page.</summary>
+    /// <param name="path">Local filesystem path.</param>
+    /// <param name="pageBytes">Maximum decoded page length in bytes.</param>
+    /// <param name="blockBytes">Maximum decoded strip or tile size in bytes.</param>
+    /// <param name="allowTiles">Permit supported tiled pages when true.</param>
     public TiffReader(string path, ulong pageBytes = 1UL << 30,
         ulong blockBytes = 64UL << 20, bool allowTiles = false)
     {
@@ -120,6 +169,7 @@ public sealed unsafe class TiffReader : IDisposable
     public ulong PageCount { get; }
 
     /// <summary>Inspect tags and read eligibility without decoding pixels.</summary>
+    /// <param name="index">Zero-based physical page index.</param>
     public TiffPageInfo PageInfo(ulong index)
     {
         lock (handle)
@@ -131,6 +181,7 @@ public sealed unsafe class TiffReader : IDisposable
     }
 
     /// <summary>Return the optional image description. Allocates only when requested.</summary>
+    /// <param name="index">Zero-based physical page index.</param>
     public string? Description(ulong index)
     {
         lock (handle)
@@ -145,6 +196,9 @@ public sealed unsafe class TiffReader : IDisposable
     }
 
     /// <summary>Fill exactly one active page. Discard its contents on error.</summary>
+    /// <param name="index">Zero-based physical page index.</param>
+    /// <param name="layout">Exact dimensions, channels and sample representation for this page.</param>
+    /// <param name="active">Exactly one page of packed, interleaved native-order samples.</param>
     public void ReadPageInto(ulong index, TiffLayout layout, Span<byte> active)
     {
         lock (handle)
@@ -165,11 +219,15 @@ public sealed unsafe class TiffWriter : IDisposable
     private readonly TiffHandle handle = new(true);
 
     /// <summary>Create a staged file in the destination directory.</summary>
+    /// <param name="path">Local filesystem path.</param>
+    /// <param name="options">Creation options applied to the entire file.</param>
     public TiffWriter(string path, TiffOptions options = default) : this(path, options, false) { }
 
     /// <summary>Create an immediately visible new file in a private directory.</summary>
     /// <remarks>The caller owns cleanup of partial files on any failure, including
     /// creation, abort and disposal. Existing files are never replaced.</remarks>
+    /// <param name="path">Local filesystem path.</param>
+    /// <param name="options">Creation options applied to the entire file.</param>
     public static TiffWriter CreateDirect(string path, TiffOptions options = default)
         => new(path, options, true);
 
@@ -184,6 +242,9 @@ public sealed unsafe class TiffWriter : IDisposable
     }
 
     /// <summary>Append a complete native-order page without retaining its span.</summary>
+    /// <param name="layout">Exact dimensions, channels and sample representation for this page.</param>
+    /// <param name="active">Exactly one page of packed, interleaved native-order samples.</param>
+    /// <param name="description">Optional image description stored with this page.</param>
     public void WritePage(TiffLayout layout, ReadOnlySpan<byte> active, string description = "")
     {
         lock (handle)

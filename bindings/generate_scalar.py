@@ -256,7 +256,8 @@ def replay_spans(header, managed):
             active = "probability" if op == "salt_and_pepper" else params[-1]
             managed.extend([
                 "",
-                "    /// <summary>Use a caller-owned generator. Successful active calls advance it by the span length.</summary>",
+                f"    /// <summary>{SUMMARIES[method].split('.')[0]} with a caller-owned generator. Active calls advance it by the span length.</summary>",
+                *parameter_docs(method, signature),
                 f"    public static void {method}(" + wrap(signature, 8) + ")",
                 "    {",
                 f"        using var draw = new RandomGenerator.Draw(rng, src.Length, {active} > 0);",
@@ -396,9 +397,89 @@ SUMMARIES = {
     "EqualizeKeysInto": "Equalize using sorted sparse keys with interpolation. Preserve rank across ordered spans.",
     "EqualizeBinsInto": "Replay a left-edge histogram with caller-owned prefix and running ranks.",
     "AddNormalInto": "Add Gaussian noise. Supply the global firstSample index to preserve the stream across partitions.",
-    "AddPoissonInto": "Add Poisson noise using the seed and global sample position.",
-    "SaltAndPepperInto": "Replace selected samples with pepper or salt using the seed and global sample position.",
+    "AddPoissonInto": "Add Poisson noise. The indexed overload uses the global sample position.",
+    "SaltAndPepperInto": "Replace selected samples with pepper or salt. The indexed overload uses the global sample position.",
 }
+
+
+# Keep argument help next to the overload definitions so that IntelliSense
+# and the reference guide describe the same public signatures.
+PARAMETERS = {
+    "src": "Active input samples in logical order, excluding pool capacity.",
+    "dst": "Writable result, disjoint from the inputs and workspace.",
+    "input": "Source plane dimensions in rows and columns.",
+    "output": "Destination dimensions. Supply exactly this many samples in dst.",
+    "shape": "Logical depth, height and width. X varies fastest.",
+    "level": "Inclusive lower bound for foreground in the input type.",
+    "kernel": "Odd depth, height and width of the coefficient array.",
+    "weights": "Coefficients in ZYX sampling order, centered on the output sample.",
+    "radius": "Nonnegative support on either side of the center on each active axis.",
+    "scratch": "Reusable typed storage, disjoint from both image spans.",
+    "reflect": "Repeat the edge sample when reflecting. False counts exterior zeros.",
+    "linear": "True interpolates adjacent samples. False selects the nearest sample.",
+    "sigma": "Three nonnegative standard deviations in ZYX sample units. Zero skips an axis.",
+    "mode": "Nearest sample or linear interpolation.",
+    "sx": "Horizontal sampling step in source pixels.",
+    "sy": "Vertical sampling step in source pixels.",
+    "lower": "First source plane, with the dimensions given by input.",
+    "upper": "Second source plane, with the same dimensions as lower.",
+    "zFraction": "Interpolation weight of the upper plane, from zero to one.",
+    "radians": "Rotation angle in radians.",
+    "dx": "Horizontal translation in pixels.",
+    "dy": "Vertical translation in pixels.",
+    "inverse": "Apply the inverse of the specified transform when true.",
+    "bins": "One counter per representable input value, in increasing order.",
+    "plane": "Active samples of one projection plane.",
+    "op": "Transformation applied to each sample before accumulation.",
+    "sum": "Running sum, one entry per pixel. Clear before the first plane.",
+    "leftEdges": "Increasing left edges in input intensity units, one per bin.",
+    "counts": "Population of each histogram bin in coordinate order.",
+    "prefix": "Cumulative counts starting at zero, with one more entry than bins.",
+    "rank": "Mutable occurrence index per bin. Reuse across consecutive spans in one sweep.",
+    "keys": "Increasing sparse sample coordinates corresponding to counts.",
+    "a": "First operand, one sample per comparison.",
+    "b": "Second operand with the same length as a.",
+    "inLo": "Lower clipping point of the input window.",
+    "inHi": "Upper clipping point, strictly greater than inLo.",
+    "outLo": "Value assigned at and below inLo before destination conversion.",
+    "outHi": "Value assigned at and above inHi. May be below outLo.",
+    "mean": "Mean of the added noise in intensity units.",
+    "stddev": "Standard deviation. Nonpositive values copy the input without adding the mean.",
+    "lambda": "Poisson rate, at most 2^40. A nonpositive rate copies the input.",
+    "probability": "Replacement probability. Nonpositive values copy the input and values at least one replace every sample.",
+    "pepper": "Replacement value for the dark half of the random choices.",
+    "salt": "Replacement value for the light half of the random choices.",
+    "rng": "Caller-owned sequence. Reuse in logical sample order for reproducible partitioning.",
+    "seed": "Seed shared by all pieces of the same indexed random sequence.",
+    "firstSample": "Zero-based global index of the first sample in this span.",
+    **{
+        field + axis: f"{axis.upper()} component of {what}, one value per vector."
+        for field, what in (("a", "the left field"), ("b", "the right field"), ("c", "the result"))
+        for axis in "xyz"
+    },
+}
+# cx and cy also name the rotation center in the Euler overloads.
+PARAMETER_OVERRIDES = {
+    "Euler2DInto": {"cx": "Horizontal rotation center in pixels.", "cy": "Vertical rotation center in pixels."},
+    "ThresholdInto": {"input": "Active input samples.", "output": "One byte per input sample, zero or one.", "dst": "One byte per input sample, zero or one."},
+    "CompareInto": {"op": "Comparison applied to each pair in operand order.", "dst": "One byte per pair, zero or one."},
+    "MedianInto": {"scratch": "At least (2 × radius + 1)^k elements, where k excludes singleton dimensions."},
+    "GaussianZyxInto": {
+        "radius": "Three ZYX half widths, or an empty span for automatic support.",
+        "scratch": "One XY plane per active axis after the first, in the sample type.",
+    },
+    "PrepareEqualization": {"prefix": "Output of length counts.Length + 1, starting at zero.", "rank": "One output per bin, reset to zero."},
+    "AccumulateBinnedInto": {"counts": "Running bin totals. Clear before the first span."},
+}
+
+
+def parameter_docs(method, arguments):
+    for declaration in arguments:
+        name = declaration.partition("=")[0].split()[-1]
+        detail = PARAMETER_OVERRIDES.get(method, {}).get(name) or PARAMETERS[name]
+        yield f'    /// <param name="{name}">{detail}</param>'
+    if method == "StatisticsOf":
+        yield "    /// <returns>Count, extrema, sum, mean and centered sum of squares for merging.</returns>"
 
 
 def declare(t, op, name, method, params, header, managed):
@@ -469,6 +550,7 @@ def declare(t, op, name, method, params, header, managed):
             "    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]",
             f"    private static extern int {name}(" + wrap(imports, 8) + ");",
             f"    /// <summary>{SUMMARIES[method]}</summary>",
+            *parameter_docs(method, public + optional),
             f"    public static {result} {method}(" + wrap(public + optional, 8) + ")",
             "    {",
             "        if (!IsAvailable) throw new PlatformNotSupportedException();",

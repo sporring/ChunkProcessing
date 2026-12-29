@@ -67,6 +67,11 @@ pub struct BinaryViewMut<'a> {
 
 impl<'a> BinaryView<'a> {
     /// Interpret any nonzero byte as true, including NumPy Boolean storage.
+    ///
+    /// # Arguments
+    ///
+    /// * `data` — One byte per pixel in complete rows. Any nonzero value is foreground.
+    /// * `width` — Number of logical pixels per row before padding.
     pub fn bytes(data: &'a [u8], width: usize) -> Result<Self> {
         Ok(Self {
             rows: Rows::new(width, data.len(), false)?,
@@ -74,6 +79,11 @@ impl<'a> BinaryView<'a> {
         })
     }
     /// Admit a byte mask only if every value is zero or one.
+    ///
+    /// # Arguments
+    ///
+    /// * `data` — One byte per pixel in complete rows, with values restricted to 0 and 1.
+    /// * `width` — Number of logical pixels per row before padding.
     pub fn canonical(data: &'a [u8], width: usize) -> Result<Self> {
         let view = Self::bytes(data, width)?;
         if data.iter().any(|&v| v > 1) {
@@ -82,6 +92,11 @@ impl<'a> BinaryView<'a> {
         Ok(view)
     }
     /// Borrow native words and check the unused high bits of each final word.
+    ///
+    /// # Arguments
+    ///
+    /// * `data` — Native words, ceil(width/64) per row. Low bits hold the first pixels.
+    /// * `width` — Number of logical pixels per row before padding.
     pub fn packed(data: &'a [u64], width: usize) -> Result<Self> {
         let rows = Rows::new(width, data.len(), true)?;
         let tail = width % 64;
@@ -121,6 +136,10 @@ impl<'a> BinaryView<'a> {
         }
     }
     /// Convert or copy to matching logical rows. Byte output is canonical.
+    ///
+    /// # Arguments
+    ///
+    /// * `dst` — Writable view of the target shape, with one result per output position.
     pub fn copy_into(self, dst: BinaryViewMut<'_>) -> Result<()> {
         self.rows.check(dst.rows)?;
         match (self.data, dst.data) {
@@ -138,6 +157,10 @@ impl<'a> BinaryView<'a> {
         Ok(())
     }
     /// Write the logical complement in the same representation.
+    ///
+    /// # Arguments
+    ///
+    /// * `dst` — Writable view of the target shape, with one result per output position.
     pub fn not_into(self, dst: BinaryViewMut<'_>) -> Result<()> {
         self.rows.check(dst.rows)?;
         match (self.data, dst.data) {
@@ -153,6 +176,12 @@ impl<'a> BinaryView<'a> {
         Ok(())
     }
     /// Apply Boolean logic. All three views must use the same representation.
+    ///
+    /// # Arguments
+    ///
+    /// * `op` — Operation to apply in operand order.
+    /// * `rhs` — Right operand with matching logical rows and representation.
+    /// * `dst` — Writable view of the target shape, with one result per output position.
     pub fn logic_into(self, op: Logic, rhs: Self, dst: BinaryViewMut<'_>) -> Result<()> {
         self.rows.check(rhs.rows)?;
         self.rows.check(dst.rows)?;
@@ -186,6 +215,11 @@ impl<'a> BinaryView<'a> {
 
 impl<'a> BinaryViewMut<'a> {
     /// Borrow an exact active span of writable bytes.
+    ///
+    /// # Arguments
+    ///
+    /// * `data` — One writable byte per pixel in complete rows. Outputs are always 0 or 1.
+    /// * `width` — Number of logical pixels per row before padding.
     pub fn bytes(data: &'a mut [u8], width: usize) -> Result<Self> {
         Ok(Self {
             rows: Rows::new(width, data.len(), false)?,
@@ -193,6 +227,11 @@ impl<'a> BinaryViewMut<'a> {
         })
     }
     /// Borrow an exact active span of writable words. Initial padding is ignored.
+    ///
+    /// # Arguments
+    ///
+    /// * `data` — Native words, ceil(width/64) per row. Low bits hold the first pixels.
+    /// * `width` — Number of logical pixels per row before padding.
     pub fn packed(data: &'a mut [u64], width: usize) -> Result<Self> {
         Ok(Self {
             rows: Rows::new(width, data.len(), true)?,
@@ -200,6 +239,12 @@ impl<'a> BinaryViewMut<'a> {
         })
     }
     /// Write threshold results directly into bytes or via a 1 KiB packed encoder.
+    ///
+    /// # Arguments
+    ///
+    /// * `src` — Active input samples in logical order, excluding unused capacity.
+    /// * `level` — Threshold in source units. The comparison determines the result at equality.
+    /// * `op` — Choose strict or inclusive comparison at the threshold.
     pub fn threshold_into<T: Copy + PartialOrd>(
         self,
         src: &[T],
@@ -211,6 +256,12 @@ impl<'a> BinaryViewMut<'a> {
         })
     }
     /// Compare equally sized arrays in source precision.
+    ///
+    /// # Arguments
+    ///
+    /// * `a` — First operand in sample order.
+    /// * `b` — Second operand in sample order.
+    /// * `op` — Operation to apply in operand order.
     pub fn compare_into<T: PartialOrd>(self, a: &[T], b: &[T], op: Relation) -> Result<()> {
         if a.len() != b.len() {
             return Err(ImageError::Buffer);

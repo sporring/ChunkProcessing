@@ -9,6 +9,12 @@ fn dimensions(counts: &[u64], prefix: &[u64], rank: &[u64]) -> Result<()> {
 }
 
 /// Fill a prefix of length counts.len() + 1 and reset one replay rank per bin.
+///
+/// # Arguments
+///
+/// * `counts` — Bin populations in increasing coordinate order, including empty bins.
+/// * `prefix` — Writable counts.len() + 1 entries. Entry zero is initialized to zero.
+/// * `rank` — One counter per bin, reset to zero.
 pub fn prepare_equalization(counts: &[u64], prefix: &mut [u64], rank: &mut [u64]) -> Result<()> {
     dimensions(counts, prefix, rank)?;
     crate::reductions::checked_mass(counts)?;
@@ -120,6 +126,15 @@ impl<'a> Mapping<'a> {
 }
 
 /// Replay samples against a dense histogram. Preserve ranks across spans in logical order.
+///
+/// # Arguments
+///
+/// * `src` — Active input samples in logical order, excluding unused capacity.
+/// * `counts` — Bin populations in increasing coordinate order, including empty bins.
+/// * `prefix` — Cumulative counts starting at zero, with one more entry than bins.
+/// * `rank` — One mutable occurrence counter per bin. Preserve across successive spans and
+///   restart for each new sweep.
+/// * `dst` — Writable result storage with one element per active input position.
 pub fn equalize_dense_into<T: DenseSample>(
     src: &[T],
     counts: &[u64],
@@ -141,6 +156,14 @@ pub fn equalize_dense_into<T: DenseSample>(
 /// Apply a dense prefix from [prepare_equalization] in O(samples).
 /// Keep the prefix immutable, preserving rank in stream order. Only visited
 /// bins are checked. On error discard the destination and advancing ranks.
+///
+/// # Arguments
+///
+/// * `src` — Active input samples in logical order, excluding unused capacity.
+/// * `prefix` — Cumulative counts starting at zero, with one more entry than bins.
+/// * `rank` — One mutable occurrence counter per bin. Preserve across successive spans and
+///   restart for each new sweep.
+/// * `dst` — Writable result storage with one element per active input position.
 pub fn equalize_prepared_dense_into<T: DenseSample>(
     src: &[T],
     prefix: &[u64],
@@ -249,6 +272,16 @@ impl<T: Scalar> SparseKey for T {
 /// Replay a sparse histogram, interpolating between sorted keys.
 /// For Int64 and UInt64 use exact integer keys and rational masses,
 /// with one nearest-even rounding at the final destination.
+///
+/// # Arguments
+///
+/// * `src` — Active input samples in logical order, excluding unused capacity.
+/// * `keys` — Strictly increasing coordinates, one per count.
+/// * `counts` — Bin populations in increasing coordinate order, including empty bins.
+/// * `prefix` — Cumulative counts starting at zero, with one more entry than bins.
+/// * `rank` — One mutable occurrence counter per bin. Preserve across successive spans and
+///   restart for each new sweep.
+/// * `dst` — Writable result storage with one element per active input position.
 pub fn equalize_keys_into<T: SparseKey>(
     src: &[T],
     keys: &[T],
@@ -261,6 +294,16 @@ pub fn equalize_keys_into<T: SparseKey>(
 }
 
 /// Replay a histogram defined by left bin edges using caller-owned ranks.
+///
+/// # Arguments
+///
+/// * `src` — Active input samples in logical order, excluding unused capacity.
+/// * `edges` — Increasing left edges in input intensity units.
+/// * `counts` — Bin populations in increasing coordinate order, including empty bins.
+/// * `prefix` — Cumulative counts starting at zero, with one more entry than bins.
+/// * `rank` — One mutable occurrence counter per bin. Preserve across successive spans and
+///   restart for each new sweep.
+/// * `dst` — Writable result storage with one element per active input position.
 pub fn equalize_bins_into<T: Scalar>(
     src: &[T],
     edges: &[f64],

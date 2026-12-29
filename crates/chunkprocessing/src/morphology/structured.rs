@@ -98,6 +98,11 @@ fn claim_row(tags: &mut [RowTag], start: usize, key: usize, output: usize) -> Op
 
 impl<T: GreySample> Neighborhood<'_, T> {
     /// Number of typed scratch elements for non-flat morphology.
+    ///
+    /// # Arguments
+    ///
+    /// * `op` — Requested rank or morphology operation.
+    /// * `shape` — Logical image dimensions in array order, fastest axis last.
     pub fn structured_workspace_len(&self, op: Operation, shape: Shape<3>) -> Result<usize> {
         let [d, h, w] = shape.local_extents()?;
         if self.offsets.is_empty() || !T::TOPHAT || matches!(op, Median | Maximum) {
@@ -111,6 +116,15 @@ impl<T: GreySample> Neighborhood<'_, T> {
     }
 
     /// Heights apply before the extrema and conversion occurs once per pass.
+    ///
+    /// # Arguments
+    ///
+    /// * `src` — Complete input view in logical array order. The last axis is X.
+    /// * `op` — Requested rank or morphology operation.
+    /// * `heights` — One structural height per active offset, subtracted for erosion and added
+    ///   for dilation.
+    /// * `work` — Elements from structured_workspace_len, using the declared intermediate type.
+    /// * `dst` — Writable view of the target shape, with one result per output position.
     pub fn structured(
         &self,
         src: View<T, 3>,
@@ -126,6 +140,15 @@ impl<T: GreySample> Neighborhood<'_, T> {
     }
 
     /// Keep exact signed votes through both passes and any top-hat difference.
+    ///
+    /// # Arguments
+    ///
+    /// * `src` — Complete input view in logical array order. The last axis is X.
+    /// * `op` — Requested rank or morphology operation.
+    /// * `heights` — One structural height per active offset, subtracted for erosion and added
+    ///   for dilation.
+    /// * `work` — Elements from structured_workspace_len, using the declared intermediate type.
+    /// * `dst` — Writable view of the target shape, with one result per output position.
     pub fn structured_wide(
         &self,
         src: View<T, 3>,

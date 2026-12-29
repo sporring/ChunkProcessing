@@ -5,6 +5,13 @@ use crate::{
 use std::array::from_fn;
 
 /// Reflected radius-one minimum on selected axes.
+///
+/// # Arguments
+///
+/// * `src` — Complete input view in logical array order. The last axis is X.
+/// * `axes` — Enable the radius-one neighborhood separately on each axis. False uses only the
+///   center coordinate.
+/// * `dst` — Writable view of the target shape, with one result per output position.
 #[inline]
 pub fn minimum_into<const D: usize, T: OrderedSample>(
     src: View<T, D>,
@@ -14,6 +21,13 @@ pub fn minimum_into<const D: usize, T: OrderedSample>(
     extrema_output_into::<D, true, _, _>(src, axes, dst)
 }
 /// Reflected radius-one maximum on selected axes.
+///
+/// # Arguments
+///
+/// * `src` — Complete input view in logical array order. The last axis is X.
+/// * `axes` — Enable the radius-one neighborhood separately on each axis. False uses only the
+///   center coordinate.
+/// * `dst` — Writable view of the target shape, with one result per output position.
 #[inline]
 pub fn maximum_into<const D: usize, T: OrderedSample>(
     src: View<T, D>,
@@ -23,6 +37,13 @@ pub fn maximum_into<const D: usize, T: OrderedSample>(
     extrema_output_into::<D, false, _, _>(src, axes, dst)
 }
 /// Radius-one extrema with explicit output storage. MIN selects the minimum.
+///
+/// # Arguments
+///
+/// * `src` — Complete input view in logical array order. The last axis is X.
+/// * `axes` — Enable the radius-one neighborhood separately on each axis. False uses only the
+///   center coordinate.
+/// * `dst` — Writable view of the target shape, with one result per output position.
 #[inline]
 pub fn extrema_output_into<const D: usize, const MIN: bool, T: OrderedSample, U: RankStorage<T>>(
     src: View<T, D>,
@@ -34,6 +55,13 @@ pub fn extrema_output_into<const D: usize, const MIN: bool, T: OrderedSample, U:
 
 /// Radius one on selected axes. At this radius the reflected sample is
 /// the edge itself, so ignoring its duplicate preserves the exact maximum.
+///
+/// # Arguments
+///
+/// * `src` — Logical source with all interior neighbors required for the destination region.
+/// * `axes` — Enable the radius-one neighborhood separately on each axis. False uses only the
+///   center coordinate.
+/// * `dst` — Output view defining the requested global region.
 ///
 /// # Errors
 ///
@@ -61,6 +89,13 @@ pub fn maximum_windowed_into<const D: usize, T: OrderedSample>(
 }
 
 /// Radius-one minimum on selected axes with reflected physical boundaries.
+///
+/// # Arguments
+///
+/// * `src` — Logical source with all interior neighbors required for the destination region.
+/// * `axes` — Enable the radius-one neighborhood separately on each axis. False uses only the
+///   center coordinate.
+/// * `dst` — Output view defining the requested global region.
 pub fn minimum_windowed_into<const D: usize, T: OrderedSample>(
     src: Window<T, D>,
     axes: [bool; D],
@@ -70,6 +105,13 @@ pub fn minimum_windowed_into<const D: usize, T: OrderedSample>(
 }
 
 /// Use lossless rank storage in the destination until the last reduction.
+///
+/// # Arguments
+///
+/// * `src` — Logical source with all interior neighbors required for the destination region.
+/// * `axes` — Enable the radius-one neighborhood separately on each axis. False uses only the
+///   center coordinate.
+/// * `dst` — Output view defining the requested global region.
 pub fn extrema_output_windowed_into<
     const D: usize,
     const MIN: bool,

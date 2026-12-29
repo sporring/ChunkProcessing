@@ -181,75 +181,362 @@ class _Operations:
     def window(self, shape, slabs, *, first_z=0):
         """Borrow consecutive ZYX arrays in a logical ZYX domain.
 
+        Parameters
+        ----------
+        shape : tuple of int
+            Complete logical dimensions in array order. Use ZYX for volumes.
+        slabs : sequence of ndarray
+            Consecutive full-XY ZYX arrays of one dtype, including required neighbors.
+        first_z : int
+            Global plane index at which the first slab begins. No exterior padding is
+            needed.
+
+        Returns
+        -------
+        Window
+            Borrowed slabs with local methods accepting global output coordinates.
+
+        Notes
+        -----
         Each slab covers the complete XY cross-section. The first begins at
         first_z. The returned object keeps owners alive, never raw pointers.
         Pass the global output Z to its local filter methods. Labeling and
         object edits require complete domain coverage.
+
+        Examples
+        --------
+        >>> import chunkprocessing as cp
+        >>> import numpy as np
+        >>> planes = [np.full((1, 1, 1), v, np.uint16) for v in (2, 1, 9)]
+        >>> window = cp.window((5, 1, 1), planes, first_z=1)
+        >>> out = np.empty((1, 1, 1), np.uint16)
+        >>> window.maximum_into(2, out).item()
+        9
         """
         return _native._Window(self._lib, shape, slabs, first_z)
 
     def structure_tensor_workspace_len(self, shape, z, depth, sigma, rho):
-        """Float32 elements for the requested interval and two (scale, radius) pairs."""
+        """Float32 elements for the requested interval and two (scale, radius) pairs.
+
+        Parameters
+        ----------
+        shape : tuple of int
+            Complete logical dimensions in array order. Use ZYX for volumes.
+        z : int
+            Zero-based global index of the first requested output plane.
+        depth : int
+            Number of consecutive output planes in this request.
+        sigma : tuple
+            Initial Gaussian (standard deviation in pixels, integer radius).
+        rho : tuple
+            Integration Gaussian (standard deviation in pixels, integer radius).
+
+        Returns
+        -------
+        int
+            Number of float32 elements in the scratch buffer.
+        """
         return _native.tensor_length(self._lib, shape, z, depth, sigma, rho)
 
     def signed_distance_workspace(self, shape, depth, radius):
-        """Return (field, line) lengths in Float64 elements for an output slab."""
+        """Return (field, line) lengths in Float64 elements for an output slab.
+
+        Parameters
+        ----------
+        shape : tuple of int
+            Complete logical dimensions in array order. Use ZYX for volumes.
+        depth : int
+            Number of consecutive output planes in this request.
+        radius : int
+            Positive distance band radius in samples.
+
+        Returns
+        -------
+        tuple of int
+            Field and line lengths in float64 elements, in that order.
+        """
         return _native.distance_lengths(self._lib, shape, depth, radius)
 
     def crop_into(self, src, offset, out):
-        """Copy a box from a ZYX offset into out."""
+        """Copy a box from a ZYX offset into out.
+
+        Parameters
+        ----------
+        src : ndarray
+            Aligned dense input in ZYX order. Keep it unchanged throughout the call.
+        offset : tuple of int
+            Nonnegative ZYX coordinates of the crop origin in the source.
+        out : ndarray
+            Writable ZYX result in the source dtype. Its shape selects the output
+            extent.
+
+        Returns
+        -------
+        ndarray
+            The supplied destination.
+        """
         return _native._region(self._lib, src, _native._Op.CROP, 0, out, arg=_native._offset(offset))
 
     def affine_into(self, src, rows, background, out):
-        """Sample Float32 with three inverse XYZ rows and constant background."""
+        """Sample Float32 with three inverse XYZ rows and constant background.
+
+        Parameters
+        ----------
+        src : ndarray
+            Dense float32 volume in ZYX order.
+        rows : array-like
+            Three rows of four coefficients mapping output XYZ to input XYZ, including
+            translation.
+        background : float
+            Constant intensity used for points outside the sampling domain.
+        out : ndarray
+            Writable float32 volume. Its shape defines the output extent.
+
+        Returns
+        -------
+        ndarray
+            The supplied destination.
+        """
         args, real = _native._affine_args(rows, background)
         return _native._region(self._lib, src, _native._Op.AFFINE, 0, out, arg=args, real=real)
 
     def convolve_axis_into(self, src, axis, taps, out):
-        """One odd zero-exterior pass on ZYX axis 0–2."""
+        """One odd zero-exterior pass on ZYX axis 0–2.
+
+        Parameters
+        ----------
+        src : ndarray
+            Aligned dense input in ZYX order. Keep it unchanged throughout the call.
+        axis : int
+            Spatial axis, 0 for Z, 1 for Y or 2 for X.
+        taps : ndarray
+            Odd one-dimensional coefficient array in sampling order. Use float64 for
+            float64 input and float32 otherwise.
+        out : ndarray
+            Writable output matching the source shape and dtype. Use disjoint storage.
+
+        Returns
+        -------
+        ndarray
+            The supplied destination.
+        """
         return _native._region(self._lib, src, _native._Op.CONVOLVE_AXIS, 0, out, arg=(axis,), weights=taps)
 
     def convolve_into(self, src, weights, out):
-        """Apply a fixed odd ZYX kernel in sampling order with zero exterior."""
+        """Apply a fixed odd ZYX kernel in sampling order with zero exterior.
+
+        Parameters
+        ----------
+        src : ndarray
+            Aligned dense input in ZYX order. Keep it unchanged throughout the call.
+        weights : ndarray
+            Odd ZYX coefficient array in sampling order. The middle entry multiplies the
+            center. Use float64 for float64 input and float32 otherwise.
+        out : ndarray
+            Writable output matching the source shape and dtype. Use disjoint storage.
+
+        Returns
+        -------
+        ndarray
+            The supplied destination.
+        """
         return _native._region(self._lib, src, _native._Op.CONVOLVE, 0, out, weights=weights)
 
     def derivative_into(self, src, axis, order, out):
-        """Zero-exterior Float32 difference on ZYX axis 0–2, order 1–6."""
+        """Zero-exterior Float32 difference on ZYX axis 0–2, order 1–6.
+
+        Parameters
+        ----------
+        src : ndarray
+            Dense float32 volume in ZYX order.
+        axis : int
+            Spatial axis, 0 for Z, 1 for Y or 2 for X.
+        order : int
+            Difference order, from 1 through 6.
+        out : ndarray
+            Writable output matching the source shape and dtype. Use disjoint storage.
+
+        Returns
+        -------
+        ndarray
+            The supplied destination.
+        """
         return _native._region(self._lib, src, _native._Op.DERIVATIVE, 0, out, arg=(axis, order))
 
     def sobel3_into(self, src, out):
-        """Zero-exterior Float32 3D Sobel magnitude."""
+        """Zero-exterior Float32 3D Sobel magnitude.
+
+        Parameters
+        ----------
+        src : ndarray
+            Dense float32 volume in ZYX order.
+        out : ndarray
+            Writable output matching the source shape and dtype. Use disjoint storage.
+
+        Returns
+        -------
+        ndarray
+            The supplied destination.
+        """
         return _native._region(self._lib, src, _native._Op.SOBEL, 0, out)
 
     def gradient3_into(self, src, out, *, mode="zero"):
-        """First differences into three Float32 XYZ arrays. Mode applies to XY."""
+        """First differences into three Float32 XYZ arrays. Mode applies to XY.
+
+        Parameters
+        ----------
+        src : ndarray
+            Dense float32 volume in ZYX order.
+        out : sequence of ndarray
+            Three writable float32 fields in XYZ order.
+        mode : str
+            Choose "zero" or "replicate" for XY. The Z exterior remains zero.
+
+        Returns
+        -------
+        array or sequence
+            The supplied component destinations.
+        """
         return _native._region(self._lib, src, _native._Op.GRADIENT, 0, out, arg=_native._replicate(mode), components=3)
 
     def hessian3_into(self, src, out, *, mode="zero"):
-        """Write Float32 XX, XY, XZ, YY, YZ, ZZ. Mode applies to XY."""
+        """Write Float32 XX, XY, XZ, YY, YZ, ZZ. Mode applies to XY.
+
+        Parameters
+        ----------
+        src : ndarray
+            Dense float32 volume in ZYX order.
+        out : sequence of ndarray
+            Six writable float32 fields in XX, XY, XZ, YY, YZ, ZZ order.
+        mode : str
+            Choose "zero" or "replicate" for XY. The Z exterior remains zero.
+
+        Returns
+        -------
+        array or sequence
+            The supplied component destinations.
+        """
         return _native._region(self._lib, src, _native._Op.HESSIAN, 0, out, arg=_native._replicate(mode), components=6)
 
     def laplacian_into(self, src, out, *, mode="zero"):
-        """Float32 trace of the Hessian. Mode applies to XY."""
+        """Float32 trace of the Hessian. Mode applies to XY.
+
+        Parameters
+        ----------
+        src : ndarray
+            Dense float32 volume in ZYX order.
+        out : ndarray
+            Writable output matching the source shape and dtype. Use disjoint storage.
+        mode : str
+            Choose "zero" or "replicate" for XY. The Z exterior remains zero.
+
+        Returns
+        -------
+        ndarray
+            The supplied destination.
+        """
         return _native._region(self._lib, src, _native._Op.LAPLACIAN, 0, out, arg=_native._replicate(mode))
 
     def structure_tensor_into(self, src, sigma, rho, scratch, out):
-        """Write six Float32 fields. Pass (scale, radius) twice and flat Float32 scratch."""
+        """Write six Float32 fields. Pass (scale, radius) twice and flat Float32 scratch.
+
+        Parameters
+        ----------
+        src : ndarray
+            Dense float32 volume in ZYX order.
+        sigma : tuple
+            Initial Gaussian (standard deviation in pixels, integer radius).
+        rho : tuple
+            Integration Gaussian (standard deviation in pixels, integer radius).
+        scratch : ndarray
+            Flat writable float32 storage sized by structure_tensor_workspace_len for
+            this interval.
+        out : sequence of ndarray
+            Six writable float32 fields in XX, XY, XZ, YY, YZ, ZZ order.
+
+        Returns
+        -------
+        array or sequence
+            The supplied component destinations.
+        """
         args, real = _native._tensor_args(sigma, rho)
         return _native._region(self._lib, src, _native._Op.TENSOR, 0, out, arg=args, real=real, work=(scratch,), components=6)
 
     def signed_distance_into(self, src, radius, field, line, out):
-        """Banded signed distance from a byte or bool mask into Float32."""
+        """Banded signed distance from a byte or bool mask into Float32.
+
+        Parameters
+        ----------
+        src : ndarray
+            Dense uint8 or bool mask. Nonzero means foreground.
+        radius : int
+            Positive distance band radius in samples.
+        field : ndarray
+            Flat float64 buffer of the first length from signed_distance_workspace.
+        line : ndarray
+            Separate flat float64 buffer of the second length from
+            signed_distance_workspace.
+        out : ndarray
+            Signed float32 distances in pixels. Foreground is negative and background
+            is positive. Distances at or beyond the band radius are NaN.
+
+        Returns
+        -------
+        ndarray
+            The supplied destination.
+
+        Notes
+        -----
+        Only the physical Z ends add implicit background. Internal slab boundaries
+        require real neighboring planes.
+        """
         return _native._region(self._lib, src, _native._Op.DISTANCE, 0, out, arg=(_native._uint(radius, 32),), work=(field, line))
 
     def edit_into(self, src, limit, labels, parents, sizes, out, *, fill=0):
-        """Clear small components or fill enclosed holes with a nonzero fill byte."""
+        """Clear small components or fill enclosed holes with a nonzero fill byte.
+
+        Parameters
+        ----------
+        src : ndarray
+            Complete uint8 mask. Nonzero means foreground.
+        limit : int
+            Inclusive maximum component size in voxels. Components use face
+            connectivity.
+        labels : ndarray
+            Flat uint32 scratch, one label per voxel of the full domain.
+        parents : ndarray
+            Flat uint32 parent table sized by label_workspace_len.
+        sizes : ndarray
+            Flat uint64 counts with space for each parent entry, including background.
+        out : ndarray
+            Writable output matching the source shape and dtype. Use disjoint storage.
+        fill : int
+            Zero removes foreground objects. Values 1 to 255 fill only holes disjoint
+            from all faces.
+
+        Returns
+        -------
+        ndarray
+            The supplied destination.
+        """
         return _native._region(self._lib, src, _native._Op.EDIT, 0, out, arg=(_native._uint(limit, 32), _native._uint(fill, 8)), work=(labels, parents, sizes))
 
     @staticmethod
     def validate_sampling_source(src):
         """Check storage before reading a YX or ZYX sampling source.
 
+        Parameters
+        ----------
+        src : ndarray
+            Borrowed YX or ZYX array, optionally a supported positive-stride NumPy view.
+
+        Returns
+        -------
+        ndarray
+            The validated input object.
+
+        Notes
+        -----
         Return src by identity or raise ValueError. Accept the dtypes and
         layouts of order-zero point sampling, including read-only sources.
         No pixels are read or copied. Sampling still checks order, mode,
@@ -320,11 +607,12 @@ class _Operations:
 
         Examples
         --------
+        >>> import chunkprocessing as cp
         >>> import numpy as np
         >>> src = np.arange(125, dtype=np.uint16).reshape(5, 5, 5)
-        >>> n = median_preferred_scratch_len(src.shape, src.dtype, 2)
+        >>> n = cp.median_preferred_scratch_len(src.shape, src.dtype, 2)
         >>> work = np.empty(n, dtype=src.dtype)
-        >>> dst = median_into(src, 2, np.empty_like(src), scratch=work)
+        >>> dst = cp.median_into(src, 2, np.empty_like(src), scratch=work)
         >>> int(dst[2, 2, 2]), int(dst[0, 0, 0])
         (62, 0)
         """
@@ -356,6 +644,31 @@ class _Operations:
     ):
         """Return scratch bytes for matching integer Gaussian derivatives.
 
+        Parameters
+        ----------
+        shape : tuple of int
+            Complete logical dimensions in array order. Use ZYX for volumes.
+        dtype : dtype-like
+            Source sample type.
+        sigma : float or tuple
+            Scales in sample units. Zero skips the corresponding pass.
+        order : int or tuple
+            Orders 0 to 6 in pass order, including at least one derivative.
+        axes : tuple of int
+            Distinct axes in pass order. By default use all axes.
+        radius : int or tuple
+            Half widths, defaulting to floor(4*sigma + 0.5).
+        mode : str or tuple
+            Boundary per selected axis, one of reflect, mirror, nearest, wrap or
+            constant.
+
+        Returns
+        -------
+        int
+            Number of bytes. Divide by eight to allocate float64 elements.
+
+        Notes
+        -----
         Use the shape and dtype of the source and the same filter parameters
         as gaussian_derivative_into. Allocate a flat native float64 workspace
         of this many bytes divided by eight. Includes taps and rolling storage.
@@ -520,32 +833,142 @@ class _Operations:
         )
 
     def pack_mask_into(self, src, out):
-        """Pack a dense NumPy bool array into out. Any nonzero byte means true."""
+        """Pack a dense NumPy bool array into out. Any nonzero byte means true.
+
+        Parameters
+        ----------
+        src : ndarray
+            Dense Boolean input, with X on the last axis.
+        out : PackedMask
+            Writable packed rows with the same logical shape.
+
+        Returns
+        -------
+        PackedMask
+            The supplied packed destination.
+        """
         return _native.pack_mask_into(self._lib, src, out)
 
     def unpack_mask_into(self, src, out):
-        """Write canonical 0/1 bytes to a matching NumPy bool array."""
+        """Write canonical 0/1 bytes to a matching NumPy bool array.
+
+        Parameters
+        ----------
+        src : PackedMask
+            Borrowed input with zero high padding.
+        out : ndarray
+            Writable bool pixels with the unpacked shape.
+
+        Returns
+        -------
+        ndarray
+            The supplied destination.
+        """
         return _native.unpack_mask_into(self._lib, src, out)
 
     def threshold_packed_into(self, src, level, out):
-        """Write the strict UInt16 comparison src > level into a PackedMask."""
+        """Write the strict UInt16 comparison src > level into a PackedMask.
+
+        Parameters
+        ----------
+        src : ndarray
+            Dense uint16 source.
+        level : int
+            Strict threshold in the source range. Equality produces false.
+        out : PackedMask
+            Writable packed rows with the same logical shape.
+
+        Returns
+        -------
+        PackedMask
+            The supplied packed destination.
+        """
         return _native.threshold_packed_into(self._lib, src, level, out)
 
     def compare_packed_into(self, a, b, op, out):
-        """Compare UInt16 arrays into a PackedMask using eq, ne, lt, le, gt or ge."""
+        """Compare UInt16 arrays into a PackedMask using eq, ne, lt, le, gt or ge.
+
+        Parameters
+        ----------
+        a : ndarray
+            Dense uint16 left operand.
+        b : ndarray
+            Dense uint16 right operand.
+        op : str
+            Pairwise relation, one of eq, ne, lt, le, gt or ge.
+        out : PackedMask
+            Writable packed rows with the same logical shape.
+
+        Returns
+        -------
+        PackedMask
+            The supplied packed destination.
+        """
         return _native.compare_packed_into(self._lib, a, b, op, out)
 
     def packed_logic_into(self, a, b, op, out):
-        """Combine PackedMask inputs using and, or, xor or difference (a AND NOT b)."""
+        """Combine PackedMask inputs using and, or, xor or difference (a AND NOT b).
+
+        Parameters
+        ----------
+        a : PackedMask
+            Borrowed left operand with zero high padding.
+        b : PackedMask
+            Borrowed right operand with zero high padding.
+        op : str
+            One of and, or, xor or difference. Difference keeps bits in a that are
+            absent from b.
+        out : PackedMask
+            Writable packed rows with the same logical shape.
+
+        Returns
+        -------
+        PackedMask
+            The supplied packed destination.
+        """
         return _native.packed_logic_into(self._lib, a, b, op, out)
 
     def packed_not_into(self, src, out):
-        """Complement a PackedMask and clear high padding in each output row."""
+        """Complement a PackedMask and clear high padding in each output row.
+
+        Parameters
+        ----------
+        src : PackedMask
+            Borrowed input with zero high padding.
+        out : PackedMask
+            Writable packed rows with the same logical shape.
+
+        Returns
+        -------
+        PackedMask
+            The supplied packed destination.
+        """
         return _native.packed_not_into(self._lib, src, out)
 
     def packed_zonohedral_into(self, src, op, radius, out, *, scratch=None):
         """Apply a directional approximation of a ball to a packed ZYX volume.
 
+        Parameters
+        ----------
+        src : PackedMask
+            Borrowed input with zero high padding.
+        op : str
+            One of dilate, erode, open or close. Each directional pass uses zero
+            exterior.
+        radius : int
+            Radius from 0 to 32. Zero copies the input.
+        out : PackedMask
+            Writable packed rows with the same logical shape.
+        scratch : PackedMask
+            Separate mask of matching shape. Required for positive radius.
+
+        Returns
+        -------
+        PackedMask
+            The supplied packed destination.
+
+        Notes
+        -----
         Select dilate, erode, open or close. Use zero exterior at each
         directional pass. Erosion reflects the dilation offsets and reverses
         the pass order. For radii 1–32 supply a separate PackedMask
@@ -555,24 +978,84 @@ class _Operations:
         return _native.packed_zonohedral_into(self._lib, src, op, radius, out, scratch)
 
     def packed_count(self, src):
-        """Return the exact number of foreground pixels in a PackedMask."""
+        """Return the exact number of foreground pixels in a PackedMask.
+
+        Parameters
+        ----------
+        src : PackedMask
+            Borrowed input with zero high padding.
+
+        Returns
+        -------
+        int
+            Number of set pixels, excluding padding.
+        """
         return _native.packed_count(self._lib, src)
 
     def stretch_into(self, src, in_lo, in_hi, out_lo, out_hi, out):
         """Stretch intensities directly into a possibly different numeric dtype.
 
+        Parameters
+        ----------
+        src : ndarray
+            Nonempty dense numeric input of rank 1 to 4.
+        in_lo : float
+            Finite lower input clipping point.
+        in_hi : float
+            Finite upper input clipping point, strictly greater than in_lo.
+        out_lo : float
+            Output endpoint at and below in_lo.
+        out_hi : float
+            Output endpoint at and above in_hi. Smaller values invert the contrast.
+        out : ndarray
+            Same shape in the chosen result dtype, disjoint from the source.
+
+        Returns
+        -------
+        ndarray
+            The supplied destination.
+
+        Notes
+        -----
         Supply matching nonempty dense arrays of rank 1–4. The finite input
         bounds must increase. Output bounds may coincide or decrease. Samples
         outside the window map to the corresponding endpoint. Use Float64
         arithmetic for Int32, UInt32 or Float64 on either side, Float32
         otherwise. Integer stores round to nearest even and saturate, with
-        NaN mapping to zero. Floating outputs preserve NaN. Return out.
+        NaN mapping to zero. Floating outputs preserve NaN. Rounding just once
+        can give a different result from stretching into an integer temporary
+        and converting that temporary to a second type.
+
+        Examples
+        --------
+        >>> import chunkprocessing as cp
+        >>> import numpy as np
+        >>> x = np.array([-1, 0, 0.5, 1, 2], dtype=np.float32)
+        >>> out = np.empty(x.shape, dtype=np.uint8)
+        >>> cp.stretch_into(x, 0, 1, 255, 0, out).tolist()
+        [255, 255, 128, 0, 0]
         """
         return _native.stretch_into(self._lib, src, in_lo, in_hi, out_lo, out_hi, out)
 
     def cross3_into(self, a, b, out):
         """Write A cross B using separate XYZ components. Return out.
 
+        Parameters
+        ----------
+        a : sequence or ndarray
+            Left XYZ field.
+        b : sequence or ndarray
+            Right XYZ field.
+        out : sequence or ndarray
+            Three exclusive result components in XYZ order.
+
+        Returns
+        -------
+        array or sequence
+            The supplied component destinations.
+
+        Notes
+        -----
         Each argument is a triple of dense arrays or a leading three-channel
         array. All nine components have matching rank 1–4 shapes and one
         Float32 or Float64 dtype. Products round before subtraction.
@@ -600,9 +1083,10 @@ class _Operations:
 
         Examples
         --------
+        >>> import chunkprocessing as cp
         >>> import numpy as np
         >>> x = np.array([4, 5, 6], dtype=np.uint16)
-        >>> threshold_into(x, 5, np.empty(x.shape, dtype=bool)).tolist()
+        >>> cp.threshold_into(x, 5, np.empty(x.shape, dtype=bool)).tolist()
         [False, False, True]
         """
         return _native.threshold_into(self._lib, src, level, out)
@@ -736,9 +1220,10 @@ class _Operations:
 
         Examples
         --------
+        >>> import chunkprocessing as cp
         >>> import numpy as np
         >>> a = np.arange(9, dtype=np.int16).reshape(3, 3)
-        >>> plan = median_plan(a.dtype, size=3)
+        >>> plan = cp.median_plan(a.dtype, size=3)
         >>> work = np.empty(plan.workspace(a.shape), plan.workspace_dtype)
         >>> int(plan.apply_into(a, np.empty_like(a), work)[1, 1])
         4
@@ -1351,10 +1836,11 @@ class _Operations:
 
         Examples
         --------
+        >>> import chunkprocessing as cp
         >>> import numpy as np
         >>> x = np.ones((2, 3, 5), np.float32)
         >>> f = np.empty((2, 3, 3), np.complex64)
-        >>> with fft_plan(x.shape) as plan:
+        >>> with cp.fft_plan(x.shape) as plan:
         ...     _ = plan.forward_into(x, f)
         ...     y = plan.inverse_consume(f, np.empty_like(x))
         >>> np.allclose(x, y)
@@ -1365,6 +1851,20 @@ class _Operations:
     def symmetric_eigenvalues3_into(self, a, out):
         """Write three descending algebraic eigenvalues for each symmetric matrix.
 
+        Parameters
+        ----------
+        a : sequence of ndarray
+            Six float32 fields in XX, XY, XZ, YY, YZ, ZZ order.
+        out : sequence of ndarray
+            Three disjoint float32 arrays for descending eigenvalues.
+
+        Returns
+        -------
+        array or sequence
+            The supplied component destinations.
+
+        Notes
+        -----
         Use the same input convention as symmetric_eigensystem3_into. Supply
         three exclusive Float32 ZYX outputs. Return out. Nonfinite inputs
         yield NaNs for the affected voxel.
@@ -1374,6 +1874,22 @@ class _Operations:
     def symmetric_eigenvector3_into(self, a, index, out):
         """Write the selected unit XYZ direction and return out.
 
+        Parameters
+        ----------
+        a : sequence of ndarray
+            Six float32 fields in XX, XY, XZ, YY, YZ, ZZ order.
+        index : int
+            Zero for the largest eigenvalue, one for the middle or two for the smallest.
+        out : sequence of ndarray
+            Three disjoint float32 arrays for the X, Y and Z components.
+
+        Returns
+        -------
+        array or sequence
+            The supplied component destinations.
+
+        Notes
+        -----
         Use the same inputs as symmetric_eigensystem3_into. Index 0 selects
         the largest eigenvalue, 1 the middle and 2 the smallest. Supply three
         exclusive Float32 ZYX outputs. Nonfinite matrices yield NaNs.

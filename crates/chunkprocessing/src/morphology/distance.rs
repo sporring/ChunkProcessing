@@ -3,6 +3,14 @@ use crate::{
 };
 
 /// Banded signed distance with caller buffers from [distance_scratch_for].
+///
+/// # Arguments
+///
+/// * `src` — Complete mask. Zero is background and nonzero is foreground.
+/// * `radius` — Positive band radius. Distances at or beyond this cutoff become NaN.
+/// * `field` — Float64 distance field sized by distance_scratch_for.
+/// * `line` — Float64 envelope scratch sized by distance_scratch_for.
+/// * `dst` — Signed distances in pixels. Foreground is negative and background is positive.
 pub fn signed_distance_into(
     src: View<u8, 3>,
     radius: usize,
@@ -49,6 +57,12 @@ fn transform(data: &mut [f64], step: usize, n: usize, line: &mut [[f64; 3]]) {
 }
 
 /// Maximum field and envelope lengths, both in f64 elements.
+///
+/// # Arguments
+///
+/// * `domain` — Full physical image shape, including parts outside the borrowed region.
+/// * `max_output_depth` — Largest number of consecutive output planes per call.
+/// * `radius` — Positive band radius. Distances at or beyond this cutoff become NaN.
 pub fn distance_scratch_for(
     domain: Shape<3>,
     max_output_depth: usize,
@@ -77,6 +91,13 @@ fn scratch(extent: [u64; 3]) -> Result<(usize, usize)> {
 }
 
 /// Clipped global support, shared by validation and both execution routes.
+///
+/// # Arguments
+///
+/// * `domain` — Full physical image shape, including parts outside the borrowed region.
+/// * `first` — Global index of the first output plane.
+/// * `count` — Number of consecutive output planes.
+/// * `radius` — Positive band radius. Distances at or beyond this cutoff become NaN.
 pub fn distance_input_range(
     domain: Shape<3>,
     first: u64,
@@ -102,6 +123,12 @@ pub struct DistanceWorkspace {
 }
 impl DistanceWorkspace {
     /// Reserve reusable banded-distance storage for the maximum output slab depth.
+    ///
+    /// # Arguments
+    ///
+    /// * `domain` — Full physical image shape, including parts outside the borrowed region.
+    /// * `max_output_depth` — Largest number of consecutive output planes per call.
+    /// * `radius` — Positive band radius. Distances at or beyond this cutoff become NaN.
     pub fn new(domain: Shape<3>, max_output_depth: usize, radius: usize) -> Result<Self> {
         let (n, l) = distance_scratch_for(domain, max_output_depth, radius)?;
         Ok(Self {
@@ -114,11 +141,22 @@ impl DistanceWorkspace {
     }
 
     /// Compute a whole signed distance field within the reserved output depth.
+    ///
+    /// # Arguments
+    ///
+    /// * `src` — Complete mask. Zero is background and nonzero is foreground.
+    /// * `dst` — Writable view of the target shape, with one result per output position.
     pub fn signed_into(&mut self, src: View<u8, 3>, dst: ViewMut<f32, 3>) -> Result<()> {
         self.signed_windowed_into(matching(src, &dst)?, dst)
     }
 
     /// Compute signed distances to the opposite class in a full-XY slab using the reserved scratch.
+    ///
+    /// # Arguments
+    ///
+    /// * `src` — Logical source with all interior neighbors required for the destination
+    ///   region.
+    /// * `dst` — Output view defining the requested global region.
     pub fn signed_windowed_into(&mut self, src: Window<u8, 3>, dst: ViewMut<f32, 3>) -> Result<()> {
         let output = dst.region();
         if src.shape() != self.domain || output.shape().extents()[0] > self.limit as u64 {
@@ -129,6 +167,14 @@ impl DistanceWorkspace {
 }
 
 /// Compute a signed distance slab with caller scratch from [distance_scratch_for].
+///
+/// # Arguments
+///
+/// * `src` — Logical source with all interior neighbors required for the destination region.
+/// * `radius` — Positive band radius. Distances at or beyond this cutoff become NaN.
+/// * `field` — Float64 distance field sized by distance_scratch_for.
+/// * `line` — Float64 envelope scratch sized by distance_scratch_for.
+/// * `dst` — Output view defining the requested global region.
 pub fn signed_distance_windowed_into(
     src: Window<u8, 3>,
     radius: usize,
@@ -175,6 +221,16 @@ impl DistancePlanes for (&[&[u8]], &mut [&mut [f32]]) {
 
 /// Input planes cover exactly distance_input_range. Independent outputs
 /// are consecutive in global Z, with no synthetic padding or scatter copy.
+///
+/// # Arguments
+///
+/// * `masks` — Byte planes covering the clipped range from distance_input_range.
+/// * `domain` — Full physical image shape, including parts outside the borrowed region.
+/// * `radius` — Positive band radius. Distances at or beyond this cutoff become NaN.
+/// * `first` — Global index of the first output plane.
+/// * `field` — Float64 distance field sized by distance_scratch_for.
+/// * `line` — Float64 envelope scratch sized by distance_scratch_for.
+/// * `outputs` — Independent full XY output planes in increasing Z order.
 pub fn signed_distance_slab_into(
     masks: &[&[u8]],
     domain: Shape<3>,
@@ -188,6 +244,16 @@ pub fn signed_distance_slab_into(
 }
 
 /// Compute on a borrowed plane table, including large windows.
+///
+/// # Arguments
+///
+/// * `planes` — Borrowed mask and output planes. The inputs cover the clipped
+///   distance_input_range.
+/// * `domain` — Full physical image shape, including parts outside the borrowed region.
+/// * `radius` — Positive band radius. Distances at or beyond this cutoff become NaN.
+/// * `first` — Global index of the first output plane.
+/// * `field` — Float64 distance field sized by distance_scratch_for.
+/// * `line` — Float64 envelope scratch sized by distance_scratch_for.
 pub fn signed_distance_planes_into(
     planes: &mut impl DistancePlanes,
     domain: Shape<3>,
@@ -326,6 +392,12 @@ fn distance<T>(
 /// extents. Supply one scratch triple per sample of the longest axis.
 /// The three passes reuse the destination. If every sample is foreground,
 /// distances are measured from a virtual site at `(-1, 0, 0)`.
+///
+/// # Arguments
+///
+/// * `src` — Complete mask. Zero is background and nonzero is foreground.
+/// * `line` — One writable Float64 triple per position along the longest axis.
+/// * `dst` — Distance to the nearest zero sample, in pixels, for each input position.
 ///
 /// ```
 /// use chunkprocessing::{morphology::edt_into, View, ViewMut};

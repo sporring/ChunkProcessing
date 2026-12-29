@@ -33,6 +33,11 @@ impl<T: GreySample> Rectangle<T> {
     flat_methods!();
 
     /// Return the number of typed scratch elements for this ZYX shape.
+    ///
+    /// # Arguments
+    ///
+    /// * `op` — Requested rank or morphology operation.
+    /// * `shape` — Logical image dimensions in array order, fastest axis last.
     pub fn workspace_len(&self, op: Operation, shape: Shape<3>) -> Result<usize> {
         let shape = shape.local_extents()?;
         if op == Median
@@ -50,6 +55,14 @@ impl<T: GreySample> Rectangle<T> {
     }
 
     /// Apply the prepared neighborhood into a separate dense destination with caller scratch.
+    ///
+    /// # Arguments
+    ///
+    /// * `src` — Complete input view in logical array order. The last axis is X.
+    /// * `op` — Requested rank or morphology operation.
+    /// * `work` — Exclusive element storage sized by workspace_len for this operation and
+    ///   shape. Reuse after the call returns.
+    /// * `dst` — Writable view of the target shape, with one result per output position.
     pub fn apply(
         &self,
         src: View<T, 3>,
@@ -74,6 +87,14 @@ impl<T: GreySample> Rectangle<T> {
     }
 
     /// Select rectangular extrema in the source type and convert at the final store.
+    ///
+    /// # Arguments
+    ///
+    /// * `src` — Complete input view in logical array order. The last axis is X.
+    /// * `op` — Requested rank or morphology operation.
+    /// * `work` — Exclusive element storage sized by workspace_len for this operation and
+    ///   shape. Reuse after the call returns.
+    /// * `dst` — Writable view of the target shape, with one result per output position.
     pub fn rank<U: RankStorage<T>>(
         &self,
         src: View<T, 3>,
@@ -85,6 +106,15 @@ impl<T: GreySample> Rectangle<T> {
     }
 
     /// Apply rectangular extrema in the given axis permutation, with an independent border rule per pass.
+    ///
+    /// # Arguments
+    ///
+    /// * `src` — Complete input view in logical array order. The last axis is X.
+    /// * `op` — Requested rank or morphology operation.
+    /// * `passes` — Axis and boundary pairs in execution order.
+    /// * `work` — Exclusive element storage sized by workspace_len for this operation and
+    ///   shape. Reuse after the call returns.
+    /// * `dst` — Writable view of the target shape, with one result per output position.
     pub fn apply_ordered<U: RankStorage<T>>(
         &self,
         src: View<T, 3>,

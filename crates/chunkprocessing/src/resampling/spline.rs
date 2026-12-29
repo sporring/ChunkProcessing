@@ -135,6 +135,10 @@ impl Spline {
     }
 
     /// Number of Float64 coefficients, including the border extension on real axes.
+    ///
+    /// # Arguments
+    ///
+    /// * `shape` — Logical image dimensions in array order, fastest axis last.
     pub fn workspace_len(&self, shape: Shape<3>) -> Result<usize> {
         if !(2..=3).contains(&self.rank) || (self.rank == 2 && shape.extents()[0] != 1) {
             return Err(ImageError::Rank);
@@ -160,6 +164,13 @@ impl Spline {
     }
 
     /// Populate the coefficient field from source samples and interpolate directly into the output.
+    ///
+    /// # Arguments
+    ///
+    /// * `src` — Complete input view in logical array order. The last axis is X.
+    /// * `mapping` — Output-to-input coordinate rule in array order.
+    /// * `work` — Float64 coefficient storage sized by workspace_len for the input shape.
+    /// * `dst` — Writable view of the target shape, with one result per output position.
     pub fn resample_into<T: Scalar>(
         &self,
         src: View<T, 3>,
@@ -180,6 +191,16 @@ impl Spline {
     }
 
     /// Sample borrowed positive-stride source storage. Strides count ZYX elements.
+    ///
+    /// # Arguments
+    ///
+    /// * `src` — Borrowed storage beginning at the first logical sample, including gaps between
+    ///   rows.
+    /// * `shape` — Logical image dimensions in array order, fastest axis last.
+    /// * `strides` — Distance in elements between adjacent samples along each logical axis.
+    /// * `mapping` — Output-to-input coordinate rule in array order.
+    /// * `work` — Float64 coefficient storage sized by workspace_len for the input shape.
+    /// * `dst` — Writable view of the target shape, with one result per output position.
     #[allow(clippy::too_many_arguments)]
     pub fn resample_strided_into<T: Scalar>(
         &self,

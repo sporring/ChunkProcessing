@@ -7,6 +7,9 @@ namespace ChunkProcessing;
 
 /// <summary>Deflate 0 disables compression, 1–9 select a level. Shuffle
 /// reorders bytes before compression. Sync requests a file barrier on finish.</summary>
+/// <param name="Deflate">Compression level from 1 to 9, or zero to disable.</param>
+/// <param name="Shuffle">Reorder sample bytes before compression.</param>
+/// <param name="Sync">Request a file synchronization barrier at finish.</param>
 public readonly record struct Hdf5Options(int Deflate = 0, bool Shuffle = false, bool Sync = false);
 
 internal sealed unsafe class Hdf5Handle : SafeHandleZeroOrMinusOneIsInvalid
@@ -89,6 +92,9 @@ public sealed unsafe class Hdf5Reader : IDisposable
     public Type DataType { get; }
 
     /// <summary>Open a local dataset such as /entry/data.</summary>
+    /// <param name="path">Local filesystem path.</param>
+    /// <param name="dataset">Dataset name within the HDF5 file, such as /entry/data.</param>
+    /// <param name="maxChunkBytes">Upper bound in bytes for a decoded storage chunk.</param>
     public Hdf5Reader(string path, string dataset, int maxChunkBytes = 64 << 20)
     {
         handle = Hdf5Handle.cp_hdf5_v1_open(path, dataset,
@@ -100,6 +106,9 @@ public sealed unsafe class Hdf5Reader : IDisposable
     }
 
     /// <summary>Read a packed logical region. Discard the destination after I/O errors.</summary>
+    /// <param name="origin">Zero-based start on each dataset axis, in storage order.</param>
+    /// <param name="count">Positive length along each dataset axis. The product gives the sample count.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public void ReadInto<T>(ReadOnlySpan<ulong> origin, ReadOnlySpan<ulong> count, Span<T> dst) where T : unmanaged
     {
         var dims = Hdf5Handle.Dims.Of<T>(origin, count);
@@ -118,6 +127,12 @@ public sealed unsafe class Hdf5Writer : IDisposable
     private Hdf5Writer(Hdf5Handle handle) => this.handle = handle;
 
     /// <summary>Create a typed dataset with optional chunks. The target must be new.</summary>
+    /// <param name="path">Local filesystem path.</param>
+    /// <param name="dataset">Dataset name within the HDF5 file, such as /entry/data.</param>
+    /// <param name="shape">Dataset lengths in storage order, fastest dimension last.</param>
+    /// <param name="chunks">Storage chunk extents in dataset order. Omit for contiguous storage.</param>
+    /// <param name="options">Creation options applied to the entire file.</param>
+    /// <param name="maxChunkBytes">Upper bound in bytes for a decoded storage chunk.</param>
     public static Hdf5Writer Create<T>(string path, string dataset, ReadOnlySpan<ulong> shape,
         ReadOnlySpan<ulong> chunks = default, Hdf5Options options = default, int maxChunkBytes = 64 << 20)
         where T : unmanaged
@@ -131,6 +146,9 @@ public sealed unsafe class Hdf5Writer : IDisposable
     }
 
     /// <summary>Write a packed region, preserving previously written neighbors.</summary>
+    /// <param name="origin">Zero-based start on each dataset axis, in storage order.</param>
+    /// <param name="count">Positive length along each dataset axis. The product gives the sample count.</param>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     public void Write<T>(ReadOnlySpan<ulong> origin, ReadOnlySpan<ulong> count, ReadOnlySpan<T> src) where T : unmanaged
     {
         var dims = Hdf5Handle.Dims.Of<T>(origin, count);

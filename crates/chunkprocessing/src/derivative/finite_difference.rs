@@ -5,6 +5,13 @@ use crate::{
 };
 
 /// Apply an order 1–6 finite difference on one ZYX axis.
+///
+/// # Arguments
+///
+/// * `src` — Complete input view in logical array order. The last axis is X.
+/// * `axis` — Spatial direction of the one-dimensional pass.
+/// * `order` — Finite difference order from 1 through 6.
+/// * `dst` — Writable view of the target shape, with one result per output position.
 pub fn derivative_into(
     src: View<f32, 3>,
     axis: usize,
@@ -15,6 +22,13 @@ pub fn derivative_into(
 }
 
 /// Apply a zero-exterior finite difference of order 1 through 6 on one ZYX axis.
+///
+/// # Arguments
+///
+/// * `src` — Logical source with all interior neighbors required for the destination region.
+/// * `axis` — Spatial direction of the one-dimensional pass.
+/// * `order` — Finite difference order from 1 through 6.
+/// * `dst` — Output view defining the requested global region.
 pub fn derivative_windowed_into(
     src: Window<f32, 3>,
     axis: usize,
@@ -36,6 +50,13 @@ pub fn derivative_windowed_into(
 }
 
 /// Write XYZ first differences with an explicit XY boundary and zero Z exterior.
+///
+/// # Arguments
+///
+/// * `src` — Complete input view in logical array order. The last axis is X.
+/// * `boundary` — Extension rule at a physical image edge. Interior chunk seams require real
+///   input samples.
+/// * `dst` — Three independent result slices in XYZ order, each covering the requested samples.
 pub fn gradient_into(
     src: View<f32, 3>,
     boundary: PlaneBoundary,
@@ -44,6 +65,13 @@ pub fn gradient_into(
     gradient_windowed_into(matching(src, &dst[0])?, boundary, dst)
 }
 /// Write the symmetric Hessian with an explicit XY boundary and zero Z exterior.
+///
+/// # Arguments
+///
+/// * `src` — Complete input view in logical array order. The last axis is X.
+/// * `boundary` — Extension rule at a physical image edge. Interior chunk seams require real
+///   input samples.
+/// * `dst` — Six separate writable fields in XX, XY, XZ, YY, YZ, ZZ order.
 pub fn hessian_into(
     src: View<f32, 3>,
     boundary: PlaneBoundary,
@@ -52,6 +80,13 @@ pub fn hessian_into(
     hessian_windowed_into(matching(src, &dst.xx)?, boundary, dst)
 }
 /// Write the trace of the Hessian with an explicit XY boundary and zero Z exterior.
+///
+/// # Arguments
+///
+/// * `src` — Complete input view in logical array order. The last axis is X.
+/// * `boundary` — Extension rule at a physical image edge. Interior chunk seams require real
+///   input samples.
+/// * `dst` — Writable view of the target shape, with one result per output position.
 pub fn laplacian_into(
     src: View<f32, 3>,
     boundary: PlaneBoundary,
@@ -63,6 +98,12 @@ pub fn laplacian_into(
 macro_rules! operation {
     ($name:ident,$output:ty,$help:literal) => {
         #[doc = $help]
+        ///
+        /// # Arguments
+        ///
+        /// * `src` — Center plane and its immediate Z neighbors, clipped to the volume.
+        /// * `z` — Global plane index, starting at zero.
+        /// * `dst` — One full XY plane per result component.
         pub fn $name(
             src: PlaneWindow<'_, f32, impl AsRef<[f32]>>,
             z: usize,
@@ -78,6 +119,12 @@ operation!(
     "Write X, Y and Z first differences on one plane with zero exterior."
 );
 /// Write the six Hessian components on one plane with zero exterior.
+///
+/// # Arguments
+///
+/// * `src` — Borrowed planes covering the clipped support at z.
+/// * `z` — Global zero-based index of the output plane.
+/// * `dst` — Six separate writable fields in XX, XY, XZ, YY, YZ, ZZ order.
 pub fn hessian_plane_into(
     src: PlaneWindow<'_, f32, impl AsRef<[f32]>>,
     z: usize,
@@ -138,6 +185,13 @@ fn pixel<const N: usize>(
 macro_rules! bounded {
     ($name:ident,$output:ty) => {
         /// XY replication leaves supplied Z neighbors unchanged.
+        ///
+        /// # Arguments
+        ///
+        /// * `src` — Center plane and its immediate Z neighbors, clipped to the volume.
+        /// * `z` — Global plane index, starting at zero.
+        /// * `boundary` — XY extension rule. The Z exterior remains zero.
+        /// * `dst` — One full XY plane per result component.
         pub fn $name(
             src: PlaneWindow<'_, f32, impl AsRef<[f32]>>,
             z: usize,
@@ -150,6 +204,13 @@ macro_rules! bounded {
 }
 bounded!(gradient_plane_with_boundary_into, Vector3<&mut [f32]>);
 /// Write the Hessian with an explicit XY boundary rule and zero Z exterior.
+///
+/// # Arguments
+///
+/// * `src` — Borrowed planes covering the clipped support at z.
+/// * `z` — Global zero-based index of the output plane.
+/// * `boundary` — Extension at the XY edges. Missing physical Z neighbors contribute zero.
+/// * `dst` — Six separate writable fields in XX, XY, XZ, YY, YZ, ZZ order.
 pub fn hessian_plane_with_boundary_into(
     src: PlaneWindow<'_, f32, impl AsRef<[f32]>>,
     z: usize,
@@ -182,6 +243,13 @@ fn compute<const N: usize>(
 }
 
 /// Write first differences in XYZ order for a full-XY interval.
+///
+/// # Arguments
+///
+/// * `src` — Logical source with all interior neighbors required for the destination region.
+/// * `boundary` — Extension rule at a physical image edge. Interior chunk seams require real
+///   input samples.
+/// * `dst` — Three independent result slices in XYZ order, each covering the requested samples.
 pub fn gradient_windowed_into(
     src: Window<f32, 3>,
     boundary: PlaneBoundary,
@@ -190,6 +258,13 @@ pub fn gradient_windowed_into(
     interval(src, boundary, dst)
 }
 /// Write six independent Hessian components for a full-XY interval.
+///
+/// # Arguments
+///
+/// * `src` — Logical source with all interior neighbors required for the destination region.
+/// * `boundary` — Extension rule at a physical image edge. Interior chunk seams require real
+///   input samples.
+/// * `dst` — Six separate writable fields in XX, XY, XZ, YY, YZ, ZZ order.
 pub fn hessian_windowed_into(
     src: Window<f32, 3>,
     boundary: PlaneBoundary,
@@ -198,6 +273,13 @@ pub fn hessian_windowed_into(
     interval(src, boundary, dst.into_upper_triangle())
 }
 /// Write the trace of the Hessian for a full-XY interval.
+///
+/// # Arguments
+///
+/// * `src` — Logical source with all interior neighbors required for the destination region.
+/// * `boundary` — Extension rule at a physical image edge. Interior chunk seams require real
+///   input samples.
+/// * `dst` — Output view defining the requested global region.
 pub fn laplacian_windowed_into(
     src: Window<f32, 3>,
     boundary: PlaneBoundary,

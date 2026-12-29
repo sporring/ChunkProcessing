@@ -1,20 +1,30 @@
 # ChunkProcessing API guide
 
-This guide covers **v0.2.0 in development**.
-For packages installed from PyPI or NuGet at v0.1.0, use the
-[versioned API guide](https://github.com/sporring/ChunkProcessing/blob/v0.1.0/docs/API.md).
+ChunkProcessing provides synchronous numerical kernels for scientific images.
+The caller owns image storage, output buffers, scheduling and lifetimes.
+Kernels operate on a logical region, so the same computation can work on a
+complete image or on borrowed chunks with the required neighborhood.
+The library reports workspace requirements where a kernel needs scratch.
 
-For [readers and writers](#readers-and-writers) see [TIFF and BigTIFF](#tiff-and-bigtiff), [local Zarr v3](#local-zarr-v3) and [HDF5](#hdf5-regions).
+This guide introduces those ideas through image-processing operations and
+compares their Rust, Python and .NET calls. Start with the
+[maximum filter in three languages](#maximum-in-three-languages), then read
+[memory and coordinate conventions](#memory-and-coordinate-conventions).
+For streamed input see [whole volumes and Z windows](#whole-volumes-and-z-windows).
 
-Start with the [same maximum filter in three languages](#maximum-in-three-languages)
-or jump to [volumes and Z windows](#whole-volumes-and-z-windows), [filters](#filters), [resampling](#resampling), [morphology](#morphology),
-[measurements](#measurements-and-features), [eigensystems](#batched-symmetric-matrices),
-[Fourier transforms](#fourier-transforms), [equalization](#prepared-histogram-equalization)
-or [pointwise operations](#intensity-masks-and-components).
-Each row describes a computation once. Names in the language columns are
-entry points. A dash means there is no corresponding public call in that
-binding. A shared row does not imply identical defaults or interchangeable
-scratch buffers.
+Choose a language for signatures, argument meanings, workspace sizes and
+special cases. Each reference follows the source documentation for that interface.
+
+- [Rust](reference/rust.md) groups functions, types, methods and examples by module.
+- [Python](reference/python.md) covers arrays, returned plans, windows and storage modules.
+- [.NET](reference/dotnet.md) lists C# declarations, overloads and storage types.
+- [TIFF, Zarr and HDF5](#readers-and-writers), with their separate interfaces.
+
+This guide describes **v0.2.0 in development**. For the released packages use
+the [v0.1.0 API guide](https://github.com/sporring/ChunkProcessing/blob/v0.1.0/docs/API.md).
+The tables group operations by purpose. A dash means that the binding has no
+corresponding public call. Names on the same row can have different defaults,
+precision or workspace requirements. Check the linked contract before use.
 
 ## Rust modules
 
@@ -190,9 +200,7 @@ lists the modules and re-exports.
 
 `View` borrows a single buffer for reading and `ViewMut` borrows one
 exclusively for writing. A [`Window`](../spec/windows.md) lets a kernel
-read across several views. When updating Rust code from v0.1.0, replace
-`ImageView` with `View` and `ImageViewMut` with `ViewMut`. Constructors,
-layout rules and lifetimes are unchanged.
+read across several views. Each view retains its own origin in the logical image.
 
 For paired operations the short Rust name takes a complete view. The
 windowed form lives alongside it. Insert `_windowed` before `_into`,

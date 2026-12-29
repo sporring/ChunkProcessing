@@ -235,6 +235,17 @@ def _validate(src, out, dtype, *, resize=False):
 class PackedMask:
     """Borrow dense native UInt64 words with a logical pixel width.
 
+    Parameters
+    ----------
+    words : ndarray
+        C-contiguous native uint64 words. X runs from low to high bits within each
+        word.
+    width : int
+        Unpadded number of pixels per row. The last storage dimension is
+        ceil(width/64).
+
+    Notes
+    -----
     The last axis has ceil(width / 64) words. Low X occupies the low bits.
     Inputs must have zero high padding. Writable destinations may be uninitialized.
     Use empty(shape) to allocate or pass a caller-owned ndarray and width.
@@ -251,7 +262,18 @@ class PackedMask:
 
     @classmethod
     def empty(cls, shape):
-        """Allocate uninitialized packed storage for a positive logical shape."""
+        """Allocate uninitialized packed storage for a positive logical shape.
+
+        Parameters
+        ----------
+        shape : tuple of int
+            Positive pixel extents of rank 1 to 4, including the unpadded width.
+
+        Returns
+        -------
+        PackedMask
+            Uninitialized words with the requested pixel shape.
+        """
         shape = _mask_shape(tuple(shape))
         return cls(np.empty(shape[:-1] + ((shape[-1] + 63) // 64,), np.uint64), shape[-1])
 
@@ -1076,12 +1098,37 @@ class _Neighborhood:
 
     @property
     def workspace_dtype(self):
+        """Element dtype of the flat scratch array, int64 for widened arithmetic."""
         return np.dtype(np.int64) if self._wide else self.dtype
 
     def workspace_bytes(self, shape):
+        """Return the size of one scratch buffer in bytes.
+
+        Parameters
+        ----------
+        shape : tuple of int
+            Complete logical dimensions in array order. Use ZYX for volumes.
+
+        Returns
+        -------
+        int
+            Byte count for one invocation.
+        """
         return self.workspace(shape) * self.workspace_dtype.itemsize
 
     def workspace(self, shape):
+        """Return the number of scratch elements needed for one execution.
+
+        Parameters
+        ----------
+        shape : tuple of int
+            Complete logical dimensions in array order. Use ZYX for volumes.
+
+        Returns
+        -------
+        int
+            Element count for one invocation.
+        """
         count = self._workspace_elements(shape)
         if count > np.iinfo(np.intp).max // self.workspace_dtype.itemsize:
             raise ValueError("Workspace exceeds addressable size")
@@ -1110,6 +1157,24 @@ class _Neighborhood:
         return planes * math.prod(shape[1:])
 
     def apply_into(self, src, out, work=None):
+        """Apply the reusable plan to one array. Keep all writable buffers disjoint.
+
+        Parameters
+        ----------
+        src : ndarray
+            Input with the planned dtype and the rank of the footprint.
+        out : ndarray
+            Writable array of the input shape and dtype. Flat integer minima, maxima
+            and medians also accept floating output.
+        work : ndarray
+            Flat writable workspace_dtype storage of workspace(shape) elements. Omit for
+            automatic allocation.
+
+        Returns
+        -------
+        ndarray
+            The supplied destination.
+        """
         result = _kind(out)
         mixed = out.dtype != self.dtype
         if mixed and not (
@@ -1299,6 +1364,18 @@ class _Analysis:
             raise ValueError("Sampled derivatives require positive sigma")
 
     def workspace(self, shape):
+        """Return the number of scratch elements needed for one execution.
+
+        Parameters
+        ----------
+        shape : tuple of int
+            Complete logical dimensions in array order. Use ZYX for volumes.
+
+        Returns
+        -------
+        int
+            Element count for one invocation.
+        """
         dims = _integers(shape)
         if len(dims) != 3 or min(dims) < 1:
             raise ValueError("Expected positive ZYX dimensions")
@@ -1339,6 +1416,26 @@ class _Analysis:
         )
 
     def apply_into(self, src, values, vectors, work=None):
+        """Apply the reusable plan to one array. Keep all writable buffers disjoint.
+
+        Parameters
+        ----------
+        src : ndarray
+            ZYX volume in the planned floating dtype.
+        values : ndarray or sequence
+            Three ascending eigenvalue fields, smallest first.
+        vectors : ndarray or sequence
+            XYZ components for the smallest direction, or three XYZ triples in
+            eigenvalue order for a full plan.
+        work : ndarray
+            Flat writable plan-dtype storage of workspace(shape) elements. Omit for
+            automatic allocation.
+
+        Returns
+        -------
+        tuple
+            The supplied values and vectors.
+        """
         self._apply(src, values, vectors, work)
         return values, vectors
 
@@ -1579,9 +1676,33 @@ class _Sampling:
         self._lib = lib
 
     def workspace(self):
+        """Return the required number of float64 spline coefficient elements, zero without prefiltering.
+
+        Returns
+        -------
+        int
+            Element count for one invocation.
+        """
         return self._length
 
     def apply_into(self, src, out, work=None):
+        """Apply the reusable plan to one array. Keep all writable buffers disjoint.
+
+        Parameters
+        ----------
+        src : ndarray
+            Input with the planned dtype and logical dimensions.
+        out : ndarray
+            Disjoint writable array with shape output_shape and the planned dtype.
+        work : ndarray
+            Flat writable float64 storage of workspace() elements. Omit for automatic
+            allocation.
+
+        Returns
+        -------
+        ndarray
+            The supplied destination.
+        """
         _destination(out, self.output_shape, self.dtype)
         return self._run(src, out, (self._transform, None, None), work)
 
@@ -1829,7 +1950,20 @@ class _FftPlan:
         self.close()
 
     def workspace_len(self, inverse=False, *, consume=False):
-        """Required flat float32 elements for the selected operation."""
+        """Required flat float32 elements for the selected operation.
+
+        Parameters
+        ----------
+        inverse : bool
+            True selects normalized inverse execution.
+        consume : bool
+            True allows the real inverse to overwrite its packed input.
+
+        Returns
+        -------
+        int
+            Number of float32 elements for one execution.
+        """
         if consume and not (inverse and self._real):
             raise ValueError("Only real inverse accepts consume")
         return self._active().counts[2 if consume else int(bool(inverse))]
@@ -1878,23 +2012,104 @@ class _FftPlan:
         return data
 
     def forward_in_place(self, data, work=None):
-        """Overwrite an exclusive complex volume with its full spectrum."""
+        """Overwrite an exclusive complex volume with its full spectrum.
+
+        Parameters
+        ----------
+        data : ndarray
+            Writable complex64 array of the planned shape. The transform replaces its
+            contents.
+        work : ndarray
+            Flat writable float32 storage of workspace_len(...) elements for this
+            direction. Omit for automatic allocation.
+
+        Returns
+        -------
+        ndarray
+            The transformed input array.
+        """
         return self._in_place(False, data, work)
 
     def inverse_in_place(self, data, work=None):
-        """Overwrite an exclusive full complex spectrum with its normalized inverse."""
+        """Overwrite an exclusive full complex spectrum with its normalized inverse.
+
+        Parameters
+        ----------
+        data : ndarray
+            Writable complex64 array of the planned shape. The transform replaces its
+            contents.
+        work : ndarray
+            Flat writable float32 storage of workspace_len(...) elements for this
+            direction. Omit for automatic allocation.
+
+        Returns
+        -------
+        ndarray
+            The transformed input array.
+        """
         return self._in_place(True, data, work)
 
     def forward_into(self, src, out, work=None):
-        """Write the unscaled spectrum and preserve src."""
+        """Write the unscaled spectrum and preserve src.
+
+        Parameters
+        ----------
+        src : ndarray
+            Input spatial array in float32 for real plans or complex64 for complex
+            plans.
+        out : ndarray
+            Writable unshifted complex64 spectrum, packed along X for real plans.
+        work : ndarray
+            Flat writable float32 storage of workspace_len(...) elements for this
+            direction. Omit for automatic allocation.
+
+        Returns
+        -------
+        ndarray
+            The supplied destination.
+        """
         return self._execute(0, src, out, work)
 
     def inverse_into(self, src, out, work=None):
-        """Write the normalized inverse and preserve the spectrum."""
+        """Write the normalized inverse and preserve the spectrum.
+
+        Parameters
+        ----------
+        src : ndarray
+            Input unshifted complex64 spectrum, packed along X for real plans.
+        out : ndarray
+            Writable spatial array in float32 for real plans or complex64 for complex
+            plans.
+        work : ndarray
+            Flat writable float32 storage of workspace_len(...) elements for this
+            direction. Omit for automatic allocation.
+
+        Returns
+        -------
+        ndarray
+            The supplied destination.
+        """
         return self._execute(1, src, out, work)
 
     def inverse_consume(self, src, out, work=None):
-        """Write the normalized real inverse using src as writable workspace."""
+        """Write the normalized real inverse using src as writable workspace.
+
+        Parameters
+        ----------
+        src : ndarray
+            Writable unshifted complex64 spectrum, packed along X for real plans.
+        out : ndarray
+            Writable spatial array in float32 for real plans or complex64 for complex
+            plans.
+        work : ndarray
+            Flat writable float32 storage of workspace_len(...) elements for this
+            direction. Omit for automatic allocation.
+
+        Returns
+        -------
+        ndarray
+            The supplied destination.
+        """
         return self._execute(2, src, out, work)
 
 
@@ -2149,21 +2364,88 @@ class _Window:
             raise ValueError("Expected NumPy owners")
 
     def resize_into(self, output_shape, z, out, *, mode="linear"):
-        """Resize using the logical output shape and first destination Z."""
+        """Resize using the logical output shape and first destination Z.
+
+        Parameters
+        ----------
+        output_shape : tuple of int
+            Full target ZYX shape, including planes outside this call.
+        z : int
+            First global output plane. The destination depth determines the interval.
+        out : ndarray
+            Writable ZYX result in the source dtype. Its shape selects the output
+            extent.
+        mode : str
+            Choose "linear" or "nearest". Boolean images require nearest.
+
+        Returns
+        -------
+        ndarray
+            The supplied destination.
+        """
         if mode not in ("nearest", "linear"):
             raise ValueError("Expected nearest or linear")
         return _region(self._lib, self, _Op.RESIZE, z, out, output=output_shape, arg=(int(mode == "linear"),))
 
     def minimum_into(self, z, out):
-        """Reflected radius-one minimum, with total floating order."""
+        """Reflected radius-one minimum, with total floating order.
+
+        Parameters
+        ----------
+        z : int
+            First global output plane. The destination depth determines the interval.
+        out : ndarray
+            Writable ZYX result in the source dtype. Its shape selects the output
+            extent.
+
+        Returns
+        -------
+        ndarray
+            The supplied destination.
+        """
         return _region(self._lib, self, _Op.MINIMUM, z, out)
 
     def maximum_into(self, z, out):
-        """Reflected radius-one maximum, with total floating order."""
+        """Reflected radius-one maximum, with total floating order.
+
+        Parameters
+        ----------
+        z : int
+            First global output plane. The destination depth determines the interval.
+        out : ndarray
+            Writable ZYX result in the source dtype. Its shape selects the output
+            extent.
+
+        Returns
+        -------
+        ndarray
+            The supplied destination.
+        """
         return _region(self._lib, self, _Op.MAXIMUM, z, out)
 
     def median_into(self, z, radius, out, *, mode="zero", scratch=None):
-        """Median on globally nonsingleton axes, with total floating order."""
+        """Median on globally nonsingleton axes, with total floating order.
+
+        Parameters
+        ----------
+        z : int
+            First global output plane. The destination depth determines the interval.
+        radius : int
+            Nonnegative half width. Singleton axes contribute a single vote.
+        out : ndarray
+            Writable ZYX result in the source dtype. Its shape selects the output
+            extent.
+        mode : str
+            Use "zero" for exterior zeros or "reflect" for edge repetition.
+        scratch : ndarray
+            Flat array in the source dtype with at least (2*radius + 1)**k elements.
+            Count k nonsingleton axes of the global shape. Omit to allocate.
+
+        Returns
+        -------
+        ndarray
+            The supplied destination.
+        """
         if mode not in ("zero", "reflect"):
             raise ValueError("Expected zero or reflect")
         r = _uint(radius, 32)
@@ -2172,7 +2454,28 @@ class _Window:
         return _region(self._lib, self, _Op.MEDIAN, z, out, arg=(r, int(mode == "reflect")), work=(scratch,))
 
     def gaussian_zyx_into(self, z, sigma, out, *, radius=None, scratch=None):
-        """Matching-type ZYX smoothing with reflected exterior."""
+        """Matching-type ZYX smoothing with reflected exterior.
+
+        Parameters
+        ----------
+        z : int
+            First global output plane. The destination depth determines the interval.
+        sigma : float or tuple
+            Scales in sample units. Zero skips the corresponding pass.
+        out : ndarray
+            Writable ZYX slab with the source dtype and full XY dimensions. Its depth
+            selects how many consecutive planes to write.
+        radius : int or tuple
+            Half widths, defaulting to floor(4*sigma + 0.5).
+        scratch : ndarray
+            Flat source-dtype workspace, one XY plane per active axis after the first.
+            Omit to allocate.
+
+        Returns
+        -------
+        ndarray
+            The supplied destination.
+        """
         _, values, _, radii, _ = _gaussian_parameters(3, sigma, None, radius, 0)
         arg = (2**64 - 1,) * 3 if radii is None else tuple(radii)
         planes = max(0, sum(s > 0 for s in values) - 1)
@@ -2180,64 +2483,331 @@ class _Window:
         return _region(self._lib, self, _Op.GAUSSIAN, z, out, arg=arg, real=values, work=(work,))
 
     def threshold_into(self, z, level, out):
-        """Strict comparison into a Boolean destination."""
+        """Strict comparison into a Boolean destination.
+
+        Parameters
+        ----------
+        z : int
+            First global output plane. The destination depth determines the interval.
+        level : scalar
+            Strict threshold in the source range. Use an integer for integer data.
+            Equality produces false.
+        out : ndarray
+            Writable bool array for the requested interval.
+
+        Returns
+        -------
+        ndarray
+            The supplied destination.
+        """
         return _region(self._lib, self, _Op.THRESHOLD, z, out, threshold=level)
 
     def label_into(self, connectivity, labels, parents):
-        """Label the complete domain and return the component count."""
+        """Label the complete domain and return the component count.
+
+        Parameters
+        ----------
+        connectivity : int
+            Use 1, 2 or 3 for 6, 18 or 26 neighbors respectively.
+        labels : ndarray
+            Complete int32 domain, or intp at 2**31 - 2 samples and above. Background is
+            zero.
+        parents : ndarray
+            Flat unsigned scratch matching the label width, sized with
+            label_workspace_len.
+
+        Returns
+        -------
+        int
+            Number of foreground components. Label zero is background.
+        """
         label_workspace_len(self.shape, connectivity)
         return _region(self._lib, self, _Op.LABEL, 0, labels, arg=(connectivity,), work=(parents,))
 
     def correlate_into(self, z, weights, out):
-        """Apply the same stored-order weights and arithmetic as correlate_into."""
+        """Apply the same stored-order weights and arithmetic as correlate_into.
+
+        Parameters
+        ----------
+        z : int
+            First global output plane. The destination depth determines the interval.
+        weights : ndarray
+            Odd ZYX coefficient array in sampling order. The middle entry multiplies the
+            center. Use float64 for float64 input and float32 otherwise.
+        out : ndarray
+            Writable ZYX result in the source dtype. Its shape selects the output
+            extent.
+
+        Returns
+        -------
+        ndarray
+            The supplied destination.
+        """
         return _region(self._lib, self, _Op.CORRELATE, z, out, weights=weights)
 
     def crop_into(self, z, offset, out):
-        """Copy a box from a ZYX offset into out."""
+        """Copy a box from a ZYX offset into out.
+
+        Parameters
+        ----------
+        z : int
+            First global output plane. The destination depth determines the interval.
+        offset : tuple of int
+            Nonnegative ZYX coordinates of the crop origin in the source.
+        out : ndarray
+            Writable ZYX result in the source dtype. Its shape selects the output
+            extent.
+
+        Returns
+        -------
+        ndarray
+            The supplied destination.
+        """
         return _region(self._lib, self, _Op.CROP, z, out, arg=_offset(offset))
 
     def affine_into(self, z, rows, background, out):
-        """Sample Float32 with three inverse XYZ rows and constant background."""
+        """Sample Float32 with three inverse XYZ rows and constant background.
+
+        Parameters
+        ----------
+        z : int
+            First global output plane. The destination depth determines the interval.
+        rows : array-like
+            Three rows of four coefficients mapping output XYZ to input XYZ, including
+            translation.
+        background : float
+            Constant intensity used for points outside the sampling domain.
+        out : ndarray
+            Writable float32 volume. Its shape defines the output extent.
+
+        Returns
+        -------
+        ndarray
+            The supplied destination.
+        """
         args, real = _affine_args(rows, background)
         return _region(self._lib, self, _Op.AFFINE, z, out, arg=args, real=real)
 
     def convolve_into(self, z, weights, out):
-        """Apply a fixed odd ZYX kernel in sampling order with zero exterior."""
+        """Apply a fixed odd ZYX kernel in sampling order with zero exterior.
+
+        Parameters
+        ----------
+        z : int
+            First global output plane. The destination depth determines the interval.
+        weights : ndarray
+            Odd ZYX coefficient array in sampling order. The middle entry multiplies the
+            center. Use float64 for float64 input and float32 otherwise.
+        out : ndarray
+            Writable ZYX result in the source dtype. Its shape selects the output
+            extent.
+
+        Returns
+        -------
+        ndarray
+            The supplied destination.
+        """
         return _region(self._lib, self, _Op.CONVOLVE, z, out, weights=weights)
 
     def derivative_into(self, z, axis, order, out):
-        """Zero-exterior Float32 difference on ZYX axis 0–2, order 1–6."""
+        """Zero-exterior Float32 difference on ZYX axis 0–2, order 1–6.
+
+        Parameters
+        ----------
+        z : int
+            First global output plane. The destination depth determines the interval.
+        axis : int
+            Spatial axis, 0 for Z, 1 for Y or 2 for X.
+        order : int
+            Difference order, from 1 through 6.
+        out : ndarray
+            Writable ZYX result in the source dtype. Its shape selects the output
+            extent.
+
+        Returns
+        -------
+        ndarray
+            The supplied destination.
+        """
         return _region(self._lib, self, _Op.DERIVATIVE, z, out, arg=(axis, order))
 
     def sobel3_into(self, z, out):
-        """Zero-exterior Float32 3D Sobel magnitude."""
+        """Zero-exterior Float32 3D Sobel magnitude.
+
+        Parameters
+        ----------
+        z : int
+            First global output plane. The destination depth determines the interval.
+        out : ndarray
+            Writable ZYX result in the source dtype. Its shape selects the output
+            extent.
+
+        Returns
+        -------
+        ndarray
+            The supplied destination.
+        """
         return _region(self._lib, self, _Op.SOBEL, z, out)
 
     def gradient3_into(self, z, out, *, mode="zero"):
-        """First differences into three Float32 XYZ arrays. Mode applies to XY."""
+        """First differences into three Float32 XYZ arrays. Mode applies to XY.
+
+        Parameters
+        ----------
+        z : int
+            First global output plane. The destination depth determines the interval.
+        out : sequence of ndarray
+            Three writable float32 fields in XYZ order.
+        mode : str
+            Choose "zero" or "replicate" for XY. The Z exterior remains zero.
+
+        Returns
+        -------
+        array or sequence
+            The supplied component destinations.
+        """
         return _region(self._lib, self, _Op.GRADIENT, z, out, arg=_replicate(mode), components=3)
 
     def hessian3_into(self, z, out, *, mode="zero"):
-        """Write Float32 XX, XY, XZ, YY, YZ, ZZ. Mode applies to XY."""
+        """Write Float32 XX, XY, XZ, YY, YZ, ZZ. Mode applies to XY.
+
+        Parameters
+        ----------
+        z : int
+            First global output plane. The destination depth determines the interval.
+        out : sequence of ndarray
+            Six writable float32 fields in XX, XY, XZ, YY, YZ, ZZ order.
+        mode : str
+            Choose "zero" or "replicate" for XY. The Z exterior remains zero.
+
+        Returns
+        -------
+        array or sequence
+            The supplied component destinations.
+        """
         return _region(self._lib, self, _Op.HESSIAN, z, out, arg=_replicate(mode), components=6)
 
     def laplacian_into(self, z, out, *, mode="zero"):
-        """Float32 trace of the Hessian. Mode applies to XY."""
+        """Float32 trace of the Hessian. Mode applies to XY.
+
+        Parameters
+        ----------
+        z : int
+            First global output plane. The destination depth determines the interval.
+        out : ndarray
+            Writable ZYX result in the source dtype. Its shape selects the output
+            extent.
+        mode : str
+            Choose "zero" or "replicate" for XY. The Z exterior remains zero.
+
+        Returns
+        -------
+        ndarray
+            The supplied destination.
+        """
         return _region(self._lib, self, _Op.LAPLACIAN, z, out, arg=_replicate(mode))
 
     def structure_tensor_into(self, z, sigma, rho, scratch, out):
-        """Write six Float32 fields. Pass (scale, radius) twice and flat Float32 scratch."""
+        """Write six Float32 fields. Pass (scale, radius) twice and flat Float32 scratch.
+
+        Parameters
+        ----------
+        z : int
+            First global output plane. The destination depth determines the interval.
+        sigma : tuple
+            Initial Gaussian (standard deviation in pixels, integer radius).
+        rho : tuple
+            Integration Gaussian (standard deviation in pixels, integer radius).
+        scratch : ndarray
+            Flat writable float32 storage sized by structure_tensor_workspace_len for
+            this interval.
+        out : sequence of ndarray
+            Six writable float32 fields in XX, XY, XZ, YY, YZ, ZZ order.
+
+        Returns
+        -------
+        array or sequence
+            The supplied component destinations.
+        """
         args, real = _tensor_args(sigma, rho)
         return _region(self._lib, self, _Op.TENSOR, z, out, arg=args, real=real, work=(scratch,), components=6)
 
     def signed_distance_into(self, z, radius, field, line, out):
-        """Banded signed distance from a byte or bool mask into Float32."""
+        """Banded signed distance from a byte or bool mask into Float32.
+
+        Parameters
+        ----------
+        z : int
+            First global output plane. The destination depth determines the interval.
+        radius : int
+            Positive distance band radius in samples.
+        field : ndarray
+            Flat float64 buffer of the first length from signed_distance_workspace.
+        line : ndarray
+            Separate flat float64 buffer of the second length from
+            signed_distance_workspace.
+        out : ndarray
+            Signed float32 distances in pixels. Foreground is negative and background
+            is positive. Distances at or beyond the band radius are NaN.
+
+        Returns
+        -------
+        ndarray
+            The supplied destination.
+
+        Notes
+        -----
+        Distances at or beyond the band radius are NaN. Only physical Z ends add implicit background.
+        """
         return _region(self._lib, self, _Op.DISTANCE, z, out, arg=(_uint(radius, 32),), work=(field, line))
 
     def edit_into(self, limit, labels, parents, sizes, out, *, fill=0):
-        """Clear small components or fill enclosed holes with a nonzero fill byte."""
+        """Clear small components or fill enclosed holes with a nonzero fill byte.
+
+        Parameters
+        ----------
+        limit : int
+            Inclusive maximum component size in voxels. Components use face
+            connectivity.
+        labels : ndarray
+            Flat uint32 scratch, one label per voxel of the full domain.
+        parents : ndarray
+            Flat uint32 parent table sized by label_workspace_len.
+        sizes : ndarray
+            Flat uint64 counts with space for each parent entry, including background.
+        out : ndarray
+            Writable ZYX result in the source dtype. Its shape selects the output
+            extent.
+        fill : int
+            Zero removes foreground objects. Values 1 to 255 fill only holes disjoint
+            from all faces.
+
+        Returns
+        -------
+        ndarray
+            The supplied destination.
+        """
         return _region(self._lib, self, _Op.EDIT, 0, out, arg=(_uint(limit, 32), _uint(fill, 8)), work=(labels, parents, sizes))
 
     def convolve_axis_into(self, z, axis, taps, out):
-        """One odd zero-exterior pass on ZYX axis 0–2."""
+        """One odd zero-exterior pass on ZYX axis 0–2.
+
+        Parameters
+        ----------
+        z : int
+            First global output plane. The destination depth determines the interval.
+        axis : int
+            Spatial axis, 0 for Z, 1 for Y or 2 for X.
+        taps : ndarray
+            Odd one-dimensional coefficient array in sampling order. Use float64 for
+            float64 input and float32 otherwise.
+        out : ndarray
+            Writable ZYX result in the source dtype. Its shape selects the output
+            extent.
+
+        Returns
+        -------
+        ndarray
+            The supplied destination.
+        """
         return _region(self._lib, self, _Op.CONVOLVE_AXIS, z, out, arg=(axis,), weights=taps)

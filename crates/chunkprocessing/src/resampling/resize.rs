@@ -7,6 +7,12 @@ use crate::{region::Result, view::whole, ImageError, Scalar, Shape, View, ViewMu
 /// Resize to the destination extents using endpoint-aligned coordinates.
 /// [Interpolation::Linear] is trilinear for a volume.
 ///
+/// # Arguments
+///
+/// * `src` — Complete input view in logical array order. The last axis is X.
+/// * `mode` — Nearest or linear interpolation between grid samples.
+/// * `dst` — Writable view of the target shape, with one result per output position.
+///
 /// ```
 /// use chunkprocessing::{resampling::{self, Interpolation}, View, ViewMut};
 /// let src = View::new(&[0u8, 10], [1,1,2])?;
@@ -25,6 +31,14 @@ pub fn resize_into<T: Scalar>(
 }
 
 /// Resize using global endpoint coordinates and the selected interpolation rule.
+///
+/// # Arguments
+///
+/// * `src` — Logical source with all interior neighbors required for the destination region.
+/// * `shape` — Global target dimensions used for endpoint alignment, including unrequested
+///   planes.
+/// * `mode` — Nearest or linear interpolation between grid samples.
+/// * `dst` — Output view defining the requested global region.
 pub fn resize_windowed_into<T: Scalar>(
     src: Window<T, 3>,
     shape: Shape<3>,
@@ -134,6 +148,14 @@ fn resize_rows<T: Scalar, R: FnMut(u64) -> T>(
 
 /// Resample a contiguous, zero-origin YX plane at the requested XY spacing.
 /// Use nearest or bilinear interpolation with zero exterior.
+///
+/// # Arguments
+///
+/// * `src` — Complete input view in logical array order. The last axis is X.
+/// * `spacing` — Positive horizontal and vertical sampling steps in input pixels, in that
+///   order.
+/// * `mode` — Nearest or linear interpolation between grid samples.
+/// * `dst` — Writable view of the target shape, with one result per output position.
 pub fn resample_2d_into<T: Scalar>(
     src: View<T, 2>,
     spacing: [f64; 2],
@@ -146,6 +168,15 @@ pub fn resample_2d_into<T: Scalar>(
 /// Resample two independent XY planes and interpolate between them at the requested Z fraction.
 /// Both inputs and the destination are contiguous, zero-origin YX planes.
 /// XY coordinates use explicit `[sx, sy]` spacing and zero exterior.
+///
+/// # Arguments
+///
+/// * `[lower, upper]` — Two source planes of identical shape, in increasing Z order.
+/// * `[sx, sy]` — Positive X and Y steps in source pixels.
+/// * `fraction` — Weight of the upper plane from zero to one. Nearest selects the upper plane
+///   at one half.
+/// * `mode` — Nearest or linear interpolation between grid samples.
+/// * `dst` — Writable view of the target shape, with one result per output position.
 pub fn resize_pair_into<T: Scalar>(
     [lower, upper]: [View<T, 2>; 2],
     [sx, sy]: [f64; 2],

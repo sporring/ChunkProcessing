@@ -23,6 +23,7 @@ public sealed class RandomGenerator
     }
 
     /// <summary>Start at the beginning of a reproducible stream.</summary>
+    /// <param name="seed">Seed for the ordered random sequence.</param>
     public RandomGenerator(ulong seed) => this.seed = seed;
 
     // Guard one synchronous native call. Never share a mutable pointer across

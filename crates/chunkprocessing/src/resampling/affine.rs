@@ -2,6 +2,13 @@ use super::{interpolation::sample, Interpolation};
 use crate::{region::Result, view::whole, ImageError, Scalar, View, ViewMut, Window};
 
 /// Apply an inverse XYZ affine map with a constant background.
+///
+/// # Arguments
+///
+/// * `src` — Complete input view in logical array order. The last axis is X.
+/// * `rows` — Three affine rows acting on XYZ, with a final translation column.
+/// * `background` — Intensity used when the interpolation support falls outside the source.
+/// * `dst` — Writable view of the target shape, with one result per output position.
 pub fn affine_into(
     src: View<f32, 3>,
     rows: [[f64; 4]; 3],
@@ -12,6 +19,13 @@ pub fn affine_into(
 }
 
 /// Resample an output region by mapping global coordinates into a borrowed input window.
+///
+/// # Arguments
+///
+/// * `src` — Logical source with all interior neighbors required for the destination region.
+/// * `rows` — Three affine rows acting on XYZ, with a final translation column.
+/// * `background` — Intensity used when the interpolation support falls outside the source.
+/// * `dst` — Output view defining the requested global region.
 pub fn affine_windowed_into(
     src: Window<f32, 3>,
     rows: [[f64; 4]; 3],
@@ -111,6 +125,13 @@ pub struct Euler2D {
 
 /// Apply a planar Euler transform about a specified center with zero exterior.
 /// Both planes are contiguous, zero-origin YX views.
+///
+/// # Arguments
+///
+/// * `src` — Complete input view in logical array order. The last axis is X.
+/// * `transform` — Rotation center, angle and translation in XY coordinates.
+/// * `mode` — Nearest or linear interpolation between grid samples.
+/// * `dst` — Writable view of the target shape, with one result per output position.
 pub fn euler_2d_into<T: Scalar>(
     src: View<T, 2>,
     transform: Euler2D,

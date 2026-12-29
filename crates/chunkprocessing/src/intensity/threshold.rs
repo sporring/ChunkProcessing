@@ -14,6 +14,13 @@ pub enum Comparison {
 /// A contiguous chunk of any positive length can use a one-dimensional view.
 /// For a subset or a list of owners use [crate::threshold_windowed_into].
 ///
+/// # Arguments
+///
+/// * `src` — Complete input view in logical array order. The last axis is X.
+/// * `level` — Threshold in source units. The comparison determines the result at equality.
+/// * `comparison` — Select `>` or `>=`. For floating inputs a NaN comparison is false.
+/// * `dst` — Matching byte view. A passing sample writes 1, any other sample writes 0.
+///
 /// ```
 /// use chunkprocessing::{threshold_into, Comparison, View, ViewMut};
 /// let shape = [2, 1, 2];
@@ -41,6 +48,13 @@ pub fn threshold_into<const D: usize, T: Copy + PartialOrd>(
 }
 
 /// Compare only the requested output region and write byte 0 or 1 for each sample.
+///
+/// # Arguments
+///
+/// * `src` — Logical source with all interior neighbors required for the destination region.
+/// * `level` — Threshold in source units. The comparison determines the result at equality.
+/// * `comparison` — Select `>` or `>=`. For floating inputs a NaN comparison is false.
+/// * `dst` — Output view defining the requested global region.
 pub fn threshold_windowed_into<const D: usize, T: Copy + PartialOrd>(
     src: Window<T, D>,
     level: T,
@@ -100,6 +114,13 @@ pub enum Relation {
 }
 
 /// Compare equal-length inputs and write byte 1 for true and 0 for false.
+///
+/// # Arguments
+///
+/// * `a` — First operand in sample order.
+/// * `b` — Second operand in sample order.
+/// * `op` — Operation to apply in operand order.
+/// * `out` — Writable result storage with one element per active input position.
 pub fn compare_into<T: PartialOrd>(a: &[T], b: &[T], op: Relation, out: &mut [u8]) -> Result<()> {
     check_lengths(out.len(), [a.len(), b.len()])?;
     for ((x, y), d) in a.iter().zip(b).zip(out) {
@@ -117,6 +138,12 @@ pub fn compare_into<T: PartialOrd>(a: &[T], b: &[T], op: Relation, out: &mut [u8
 }
 
 /// Write 1 for values in the closed interval and 0 otherwise.
+///
+/// # Arguments
+///
+/// * `a` — First operand in sample order.
+/// * `[lo, hi]` — Lower and upper input limits, in increasing order.
+/// * `out` — Writable result storage with one element per active input position.
 pub fn range_into(a: &[f32], [lo, hi]: [f32; 2], out: &mut [u8]) -> Result<()> {
     map_into(a, out, |x| u8::from(lo <= x && x <= hi))
 }

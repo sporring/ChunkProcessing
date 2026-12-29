@@ -9,6 +9,11 @@ type Row = [f64; 3];
 /// Write three descending algebraic eigenvalues per XX, XY, XZ, YY, YZ, ZZ sample.
 /// Nonfinite matrices yield NaNs locally. The six inputs and three outputs
 /// must have identical lengths. No workspace or heap allocation is needed.
+///
+/// # Arguments
+///
+/// * `a` — Equal-length Float32 slices in XX, XY, XZ, YY, YZ, ZZ order.
+/// * `out` — One writable slice per eigenvalue, largest first.
 pub fn symmetric_eigenvalues3_into(
     a: SymmetricMatrix3<&[f32]>,
     out: [&mut [f32]; 3],
@@ -18,6 +23,12 @@ pub fn symmetric_eigenvalues3_into(
 
 /// Write XYZ for the requested unit eigenvector (0 largest, 2 smallest).
 /// See [symmetric_eigensystem3_into] for ordering, signs and exceptional values.
+///
+/// # Arguments
+///
+/// * `a` — Equal-length Float32 slices in XX, XY, XZ, YY, YZ, ZZ order.
+/// * `index` — Direction index in descending eigenvalue order, 0 largest through 2 smallest.
+/// * `out` — Writable X, Y and Z components of the selected unit direction.
 pub fn symmetric_eigenvector3_into(
     a: SymmetricMatrix3<&[f32]>,
     index: usize,
@@ -34,6 +45,12 @@ pub fn symmetric_eigenvector3_into(
 /// Largest absolute component positive, XYZ tie order. Repeated roots use
 /// coordinate axes for diagonal matrices or a fixed-order Jacobi basis.
 /// Nonfinite matrices yield twelve NaNs. All spans have equal active length.
+///
+/// # Arguments
+///
+/// * `a` — Equal-length Float32 slices in XX, XY, XZ, YY, YZ, ZZ order.
+/// * `out` — Three descending eigenvalue slices followed by three XYZ direction triples, all of
+///   matching length.
 pub fn symmetric_eigensystem3_into(
     a: SymmetricMatrix3<&[f32]>,
     out: [&mut [f32]; 12],

@@ -22,6 +22,12 @@ pub enum Unary {
     ClampIeee(f32, f32),
 }
 /// Apply a single transform to each input sample.
+///
+/// # Arguments
+///
+/// * `a` — First operand in sample order.
+/// * `op` — Operation to apply in operand order.
+/// * `out` — Writable result storage with one element per active input position.
 pub fn unary_into(a: &[f32], op: Unary, out: &mut [f32]) -> Result<()> {
     use Unary::*;
     if matches!(op, Clamp(lo, hi) | ClampIeee(lo, hi) if lo>hi || !lo.is_finite() || !hi.is_finite())
@@ -59,6 +65,13 @@ fn clamp_ordered_into(src: &[f32], lo: f32, hi: f32, dst: &mut [f32]) -> Result<
 
 /// Apply the lower bound first and the upper bound last. A NaN in
 /// any operand propagates even when the bounds are reversed.
+///
+/// # Arguments
+///
+/// * `src` — Active input samples in logical order, excluding unused capacity.
+/// * `lo` — Lower intensity bound.
+/// * `hi` — Upper intensity bound.
+/// * `dst` — Writable result storage with one element per active input position.
 pub fn clamp_extended_into(src: &[f32], lo: f32, hi: f32, dst: &mut [f32]) -> Result<()> {
     if lo.is_nan() || hi.is_nan() {
         if src.len() != dst.len() {
@@ -79,6 +92,14 @@ pub fn clamp_extended_into(src: &[f32], lo: f32, hi: f32, dst: &mut [f32]) -> Re
 /// reversed. Use Float64 if either type is u32, i32 or f64, otherwise
 /// Float32. Round integer outputs to nearest even and saturate (NaN maps
 /// to zero). Invalid ranges and unequal lengths leave the output untouched.
+///
+/// # Arguments
+///
+/// * `src` — Active input samples in logical order, excluding unused capacity.
+/// * `[lo, hi]` — Input window in source units. Values outside the window clip to the
+///   corresponding endpoint.
+/// * `[start, end]` — Output endpoints. A decreasing pair reverses contrast.
+/// * `dst` — Writable result storage with one element per active input position.
 ///
 /// ```
 /// use chunkprocessing::intensity::stretch_into;

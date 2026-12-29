@@ -14,6 +14,12 @@ fn valid(points: &[Point]) -> bool {
 }
 
 /// Write the square matrix of pairwise distances with per-axis unit scales.
+///
+/// # Arguments
+///
+/// * `points` — XYZ positions in matrix row order.
+/// * `units` — Distance scale for each of X, Y and Z.
+/// * `dst` — Square row-major distance matrix, one row and column per point.
 pub fn distances_into(points: &[Point], units: Point, dst: &mut [f64]) -> Result<()> {
     let n = points.len();
     if n.checked_mul(n) != Some(dst.len()) {
@@ -154,6 +160,11 @@ fn hungarian(a: &[Point], b: &[Point], nodes: &mut [Vertex]) -> Result<f64> {
     Ok(-nodes[0].col_price / a.len() as f64)
 }
 /// Compute a matching score for two point sets, returning infinity if only one is empty.
+///
+/// # Arguments
+///
+/// * `a` — First XYZ point set.
+/// * `b` — Second XYZ point set.
 pub fn matching_distance(a: &[Point], b: &[Point]) -> Result<f64> {
     if !valid(a) || !valid(b) {
         return Err(ImageError::Kernel);
@@ -169,10 +180,19 @@ pub fn matching_distance(a: &[Point], b: &[Point]) -> Result<f64> {
 }
 
 /// Apply affine rows to one XYZ point.
+///
+/// # Arguments
+///
+/// * `rows` — Three affine rows acting on XYZ, with a final translation column.
+/// * `[x, y, z]` — Coordinates of one point, in XYZ order.
 pub fn transform(rows: Affine, [x, y, z]: Point) -> Point {
     rows.map(|[a, b, c, t]| a * x + b * y + c * z + t)
 }
 /// Invert the linear part and translation, rejecting singular maps.
+///
+/// # Arguments
+///
+/// * `rows` — Three affine rows acting on XYZ, with a final translation column.
 pub fn inverse(rows: Affine) -> Result<Affine> {
     let [[a, b, c, x], [d, e, f, y], [g, h, i, z]] = rows;
     let det = a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g);
@@ -232,6 +252,12 @@ pub struct Fit {
 }
 
 /// Fit an affine mapping between the supplied point sets.
+///
+/// # Arguments
+///
+/// * `fixed` — Reference point set in XYZ coordinates.
+/// * `moving` — Target point set in the corresponding coordinate system.
+/// * `options` — Search settings controlling the affine fit and stopping criteria.
 pub fn register(fixed: &[Point], moving: &[Point], options: Options) -> Result<Fit> {
     if fixed.is_empty() || moving.is_empty() {
         return Err(ImageError::Extent);
@@ -302,6 +328,14 @@ pub fn register(fixed: &[Point], moving: &[Point], options: Options) -> Result<F
 }
 
 /// Estimate an integer XY translation from a bounded search over two sections.
+///
+/// # Arguments
+///
+/// * `[h, w]` — Positive plane height and width. X varies fastest.
+/// * `fixed` — Reference plane in row-major order.
+/// * `moving` — Second plane with matching dimensions.
+/// * `radius` — Maximum absolute displacement in pixels on each axis.
+/// * `fraction` — Sampling fraction in (0, 1]. One tests every overlapping pixel.
 pub fn slice_shift(
     [h, w]: [usize; 2],
     fixed: &[f32],
@@ -394,6 +428,13 @@ fn fit2(points: impl Iterator<Item = Match2> + Clone) -> Option<[[f64; 3]; 2]> {
     }))
 }
 /// Fit a planar affine model using caller-selected triples. Return None if no model qualifies.
+///
+/// # Arguments
+///
+/// * `matches` — Source and target XY pairs in correspondence order.
+/// * `draws` — Triples of correspondence indices defining candidate affine fits.
+/// * `max_error` — Maximum fit error for an inlier in coordinate units.
+/// * `min_ratio` — Minimum fraction of inliers required to accept a fit.
 pub fn ransac_2d(
     matches: &[Match2],
     draws: &[[usize; 3]],

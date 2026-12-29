@@ -3,6 +3,15 @@ use crate::{region::Result, Gaussian, ImageError, Scalar, View, ViewMut};
 
 /// Override the boundary on a dense ZYX Float64 plan with truncating stores.
 /// Use [Gaussian::apply] for the plan's own boundary and any arithmetic settings.
+///
+/// # Arguments
+///
+/// * `src` — Complete input view in logical array order. The last axis is X.
+/// * `plan` — Gaussian coefficients and active axes for this shape.
+/// * `mode` — Boundary convention for samples outside the image.
+/// * `cval` — Exterior sample used by constant extension.
+/// * `work` — At least `plan.workspace_len(src.shape())?` elements of the sample type.
+/// * `dst` — Writable view of the target shape, with one result per output position.
 pub fn gaussian_with_boundary_into<T: Scalar>(
     src: View<T, 3>,
     plan: &Gaussian,
@@ -16,6 +25,16 @@ pub fn gaussian_with_boundary_into<T: Scalar>(
 
 /// One sampled first partial with smoothing on the other active axes.
 /// Consume the plan to reuse its tap storage for the odd weights.
+///
+/// # Arguments
+///
+/// * `src` — Complete input view in logical array order. The last axis is X.
+/// * `plan` — Gaussian coefficients and active axes for this shape.
+/// * `mode` — Use `Mode::Reflect` or `Mode::Nearest`.
+/// * `(axis, sigma)` — ZYX axis number and its original scale in samples. Zero is
+///   accepted only for an inactive axis and skips that pass.
+/// * `work` — At least `plan.workspace_len(src.shape())?` elements of the sample type.
+/// * `dst` — Writable view of the target shape, with one result per output position.
 pub fn gaussian_partial_into<T: AnalysisSample>(
     src: View<T, 3>,
     mut plan: Gaussian,
@@ -270,6 +289,15 @@ pub(crate) fn columns<T: Scalar, U: Scalar>(
 
 /// Arbitrary pass order and per-axis modes. Borrow the original input on the first
 /// pass. Preserve one input line before replacing it on later passes.
+///
+/// # Arguments
+///
+/// * `src` — Complete input view in logical array order. The last axis is X.
+/// * `plan` — Gaussian coefficients and active axes for this shape.
+/// * `passes` — Axis and boundary pairs in execution order.
+/// * `cval` — Exterior sample used by constant extension.
+/// * `work` — Reusable line storage. Reserve at least the longest input axis in elements.
+/// * `dst` — Writable view of the target shape, with one result per output position.
 pub fn gaussian_lines_into<T: Scalar, U: Scalar>(
     src: View<T, 3>,
     plan: &Gaussian,

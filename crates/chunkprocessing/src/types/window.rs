@@ -37,6 +37,11 @@ impl<'a, T: Copy, const D: usize> Window<'a, T, D> {
     }
 
     /// Borrow a dense slice covering the entire logical domain at origin zero.
+    ///
+    /// # Arguments
+    ///
+    /// * `data` — Backing storage in logical order.
+    /// * `extents` — Positive axis lengths in logical array order, last axis fastest.
     #[inline]
     pub fn whole(data: &'a [T], extents: [u64; D]) -> Result<Self> {
         let view = View::new(data, extents)?;
@@ -44,6 +49,11 @@ impl<'a, T: Copy, const D: usize> Window<'a, T, D> {
     }
 
     /// Borrow one view located inside a possibly larger logical domain.
+    ///
+    /// # Arguments
+    ///
+    /// * `domain` — Full physical image shape, including parts outside the borrowed region.
+    /// * `view` — One borrowed view whose global region lies inside the domain.
     #[inline]
     pub fn dense(domain: Shape<D>, view: View<'a, T, D>) -> Result<Self> {
         let coverage = view.region();
@@ -58,6 +68,12 @@ impl<'a, T: Copy, const D: usize> Window<'a, T, D> {
     }
 
     /// Borrow consecutive views along one axis. Their other extents and origins must agree.
+    ///
+    /// # Arguments
+    ///
+    /// * `domain` — Full physical image shape, including parts outside the borrowed region.
+    /// * `axis` — Zero-based partition axis in array order.
+    /// * `views` — Views in increasing coordinate order. Gaps and overlaps are rejected.
     pub fn slabs(domain: Shape<D>, axis: usize, views: &'a [View<'a, T, D>]) -> Result<Self> {
         if axis >= D {
             return Err(ImageError::Axis);
@@ -96,6 +112,12 @@ impl<'a, T: Copy, const D: usize> Window<'a, T, D> {
 
     /// Borrow a regular grid in row-major order with X cells varying fastest.
     /// The first and last cells determine the local table's bounding rectangle.
+    ///
+    /// # Arguments
+    ///
+    /// * `domain` — Full physical image shape, including parts outside the borrowed region.
+    /// * `cell` — Nominal grid cell dimensions. Edge cells may be clipped.
+    /// * `views` — One view per local cell, ordered with X varying fastest.
     pub fn grid(domain: Shape<D>, cell: [u64; D], views: &'a [View<'a, T, D>]) -> Result<Self> {
         Shape::new(cell)?;
         let start = views.first().ok_or(ImageError::Window)?.region().start;
@@ -140,6 +162,11 @@ impl<'a, T: Copy, const D: usize> Window<'a, T, D> {
     }
 
     /// A borrowed suffix of one owner's row. Never crosses an allocation.
+    ///
+    /// # Arguments
+    ///
+    /// * `p` — Global coordinates of the first sample. Outside local coverage the result is
+    ///   `None`. To cross a seam, advance by the returned length and call again.
     pub fn row(&self, p: [u64; D]) -> Option<&'a [T]> {
         (0..D)
             .all(|i| self.coverage.start[i] <= p[i] && p[i] < self.coverage.end[i])

@@ -162,6 +162,12 @@ pub struct FftPlan {
 }
 impl FftPlan {
     /// Prepare transform tables and storage for the given ZYX domain and batch depth.
+    ///
+    /// # Arguments
+    ///
+    /// * `[d, h, w]` — Spatial depth, height and width before any spectrum packing.
+    /// * `batch_depth` — Positive number of planes per independent transform. Use the full
+    ///   depth for one XYZ transform. The last batch can be shorter.
     pub fn new([d, h, w]: [usize; 3], batch_depth: usize) -> Result<Self> {
         let n = elements([d, h, w])?;
         if batch_depth == 0 {
@@ -216,6 +222,13 @@ impl FftPlan {
         }
     }
     /// Transform complex samples in place, optionally using the inverse transform.
+    ///
+    /// # Arguments
+    ///
+    /// * `data` — Exclusive complex samples in the planned layout. The result replaces the
+    ///   input.
+    /// * `inverse` — Select the normalized inverse when true. The forward transform is
+    ///   unscaled.
     pub fn transform_in_place(&mut self, data: &mut [Complex], inverse: bool) -> Result<()> {
         if data.len() != self.n {
             return Err(ImageError::Buffer);
@@ -232,10 +245,20 @@ impl FftPlan {
         Ok(())
     }
     /// Write the full complex spectrum of a real volume.
+    ///
+    /// # Arguments
+    ///
+    /// * `src` — Borrowed samples in contiguous row-major order.
+    /// * `dst` — Separate storage of the matching logical size.
     pub fn forward_into(&mut self, src: &[f32], dst: &mut [Complex]) -> Result<()> {
         self.forward(src, dst, self.x.n)
     }
     /// Write the Hermitian half spectrum with X length floor(width/2) + 1.
+    ///
+    /// # Arguments
+    ///
+    /// * `src` — Borrowed samples in contiguous row-major order.
+    /// * `dst` — Complex bins in ZYX order with X length floor(W/2) + 1.
     pub fn forward_real_into(&mut self, src: &[f32], dst: &mut [Complex]) -> Result<()> {
         self.forward(src, dst, self.x.n / 2 + 1)
     }
@@ -256,10 +279,20 @@ impl FftPlan {
         Ok(())
     }
     /// Invert a full spectrum into a real volume. The input spectrum is mutable workspace.
+    ///
+    /// # Arguments
+    ///
+    /// * `src` — Mutable spectrum in unshifted frequency order.
+    /// * `dst` — Spatial samples at the original width, including odd widths.
     pub fn inverse_into(&mut self, src: &mut [Complex], dst: &mut [f32]) -> Result<()> {
         self.inverse(src, dst, self.x.n)
     }
     /// Invert a Hermitian half spectrum into a real volume using mutable input storage.
+    ///
+    /// # Arguments
+    ///
+    /// * `src` — Mutable spectrum in unshifted frequency order.
+    /// * `dst` — Spatial samples at the original width, including odd widths.
     pub fn inverse_real_into(&mut self, src: &mut [Complex], dst: &mut [f32]) -> Result<()> {
         self.inverse(src, dst, self.x.n / 2 + 1)
     }
@@ -285,6 +318,11 @@ impl FftPlan {
 }
 /// Shift each frequency axis into a separate destination. Both views must
 /// be contiguous, start at the origin and have matching extents.
+///
+/// # Arguments
+///
+/// * `src` — Borrowed samples in contiguous row-major order.
+/// * `dst` — Separate storage of the matching logical size.
 pub fn shift_into(src: View<Complex, 3>, dst: ViewMut<Complex, 3>) -> Result<()> {
     let [d, h, w] = src.shape().extents().map(|n| n as usize);
     let dst = dst.packed_for(src.shape())?;
@@ -318,6 +356,14 @@ pub enum Component {
 /// or magnitudes and angles in radians (`polar = true`).
 /// Both input lengths must match the destination. No FFT is performed.
 ///
+/// # Arguments
+///
+/// * `a` — Magnitudes or real components.
+/// * `b` — Phases in radians or imaginary components.
+/// * `polar` — Interpret the inputs as magnitude and phase in radians when true, real and
+///   imaginary parts otherwise.
+/// * `dst` — Separate storage of the matching logical size.
+///
 /// ```
 /// use chunkprocessing::fft;
 /// let mut samples = [[0.; 2]; 2];
@@ -335,6 +381,12 @@ pub fn compose_into(a: &[f64], b: &[f64], polar: bool, dst: &mut [Complex]) -> R
     Ok(())
 }
 /// Extract the requested scalar component of each complex sample.
+///
+/// # Arguments
+///
+/// * `src` — Borrowed samples in contiguous row-major order.
+/// * `component` — Scalar quantity to extract from each complex sample.
+/// * `dst` — Separate storage of the matching logical size.
 pub fn component_into(src: &[Complex], component: Component, dst: &mut [f32]) -> Result<()> {
     if src.len() != dst.len() {
         return Err(ImageError::Buffer);
@@ -353,6 +405,11 @@ pub fn component_into(src: &[Complex], component: Component, dst: &mut [f32]) ->
     Ok(())
 }
 /// Negate each imaginary component and preserve the real part.
+///
+/// # Arguments
+///
+/// * `src` — Borrowed samples in contiguous row-major order.
+/// * `dst` — Separate storage of the matching logical size.
 pub fn conjugate_into(src: &[Complex], dst: &mut [Complex]) -> Result<()> {
     if src.len() != dst.len() {
         return Err(ImageError::Buffer);

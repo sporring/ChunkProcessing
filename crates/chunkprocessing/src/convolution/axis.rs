@@ -26,6 +26,13 @@ pub enum PlaneBoundary {
 }
 
 /// Half-open global Z interval, clipped only to physical bounds.
+///
+/// # Arguments
+///
+/// * `depth` — Total plane count in the logical volume.
+/// * `z` — Global zero-based index of the output plane.
+/// * `axis` — Spatial direction of the one-dimensional pass.
+/// * `tap_count` — Positive odd number of coefficients.
 pub fn axis_input_range(
     depth: usize,
     z: usize,
@@ -92,6 +99,14 @@ pub(super) fn blocks<'a, T: ConvolutionSample + 'a>(
 
 /// Write one full XY plane from a window covering [axis_input_range].
 /// Uses finite taps and assumes finite floating samples with representable partials.
+///
+/// # Arguments
+///
+/// * `src` — Borrowed planes covering the clipped support at z.
+/// * `z` — Global zero-based index of the output plane.
+/// * `axis` — Spatial direction of the one-dimensional pass.
+/// * `taps` — Odd-length coefficients in sampling order, centered at the middle entry.
+/// * `dst` — Exclusive output for one full XY plane.
 pub fn convolve_axis_plane_into<T: ConvolutionSample>(
     src: PlaneWindow<'_, T, impl AsRef<[T]>>,
     z: usize,
@@ -103,6 +118,16 @@ pub fn convolve_axis_plane_into<T: ConvolutionSample>(
 }
 
 /// Float32 in-plane pass. The source covers the complete physical XY plane.
+///
+/// # Arguments
+///
+/// * `src` — Active input samples in logical order, excluding unused capacity.
+/// * `[h, w]` — Positive plane height and width. X varies fastest.
+/// * `axis` — Spatial direction of the one-dimensional pass.
+/// * `taps` — Odd-length coefficients in sampling order, centered at the middle entry.
+/// * `boundary` — Extension rule at a physical image edge. Interior chunk seams require real
+///   input samples.
+/// * `dst` — Exclusive output for one full XY plane.
 pub fn convolve_xy_plane_into(
     src: &[f32],
     [h, w]: [usize; 2],

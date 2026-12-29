@@ -47,6 +47,11 @@ fn real_plan(spatial: Shape<3>, spectrum: Shape<3>) -> Result<Plan> {
 
 /// Transform real samples into a packed spectrum of shape `[D,H,W/2+1]`.
 /// Preserves the input using a temporary row of W floats.
+///
+/// # Arguments
+///
+/// * `src` — Borrowed samples in contiguous row-major order.
+/// * `dst` — Complex bins in ZYX order with X length floor(W/2) + 1.
 pub fn forward_real_into(src: View<f32, 3>, mut dst: ViewMut<Complex32, 3>) -> Result<()> {
     let shape = src.region().shape();
     let spectrum = dst.region().shape();
@@ -58,6 +63,12 @@ pub fn forward_real_into(src: View<f32, 3>, mut dst: ViewMut<Complex32, 3>) -> R
 
 /// Invert a packed spectrum, overwriting it to avoid a full spectrum copy.
 /// The destination supplies the original width, including odd widths.
+///
+/// # Arguments
+///
+/// * `src` — Packed spectrum overwritten during the transform. Preserve a copy only if it is
+///   needed again.
+/// * `dst` — Spatial samples at the original width, including odd widths.
 pub fn inverse_real_consume(
     mut src: ViewMut<Complex32, 3>,
     mut dst: ViewMut<f32, 3>,
@@ -71,6 +82,11 @@ pub fn inverse_real_consume(
 
 /// Invert a packed spectrum, preserving it with one writable packed spectrum.
 /// Use [inverse_real_consume] to avoid that allocation.
+///
+/// # Arguments
+///
+/// * `src` — Borrowed spectrum in unshifted frequency order.
+/// * `dst` — Spatial samples at the original width, including odd widths.
 pub fn inverse_real_into(src: View<Complex32, 3>, mut dst: ViewMut<f32, 3>) -> Result<()> {
     let shape = dst.region().shape();
     let spectrum = src.region().shape();
@@ -86,6 +102,12 @@ pub fn inverse_real_into(src: View<Complex32, 3>, mut dst: ViewMut<f32, 3>) -> R
 
 /// Transform a full complex volume into a separate destination of equal shape.
 /// Set `inverse` to true for the normalized inverse.
+///
+/// # Arguments
+///
+/// * `src` — Borrowed samples in contiguous row-major order.
+/// * `inverse` — Select the normalized inverse when true. The forward transform is unscaled.
+/// * `dst` — Separate storage of the matching logical size.
 pub fn complex_into(
     src: View<Complex32, 3>,
     inverse: bool,
@@ -102,6 +124,11 @@ pub fn complex_into(
 
 /// Transform a full complex volume in place. Set `inverse` to true for
 /// the normalized inverse.
+///
+/// # Arguments
+///
+/// * `data` — Exclusive complex samples in the planned layout. The result replaces the input.
+/// * `inverse` — Select the normalized inverse when true. The forward transform is unscaled.
 pub fn complex_in_place(mut data: ViewMut<Complex32, 3>, inverse: bool) -> Result<()> {
     let shape = data.region().shape();
     let data = dense_mut(&mut data)?;
@@ -187,6 +214,10 @@ impl Volume {
 
 impl Plan {
     /// Real to packed complex and back. Keep the original width for the inverse.
+    ///
+    /// # Arguments
+    ///
+    /// * `shape` — Logical image dimensions in array order, fastest axis last.
     pub fn real(shape: [usize; 3]) -> Result<Self> {
         validate(&shape)?;
         let mut r = RealFftPlanner::new();
@@ -198,6 +229,10 @@ impl Plan {
     }
 
     /// Full complex spectrum in both directions.
+    ///
+    /// # Arguments
+    ///
+    /// * `shape` — Logical image dimensions in array order, fastest axis last.
     pub fn complex(shape: [usize; 3]) -> Result<Self> {
         validate(&shape)?;
         let mut planner = FftPlanner::new();
@@ -213,6 +248,10 @@ impl Plan {
 
     /// Plan only the transformed axis. The number of signals can vary
     /// between calls to [Self::complex_1d_in_place].
+    ///
+    /// # Arguments
+    ///
+    /// * `length` — Positive number of samples along the transformed axis.
     pub fn complex_1d(length: usize) -> Result<Self> {
         validate(&[length])?;
         Ok(Self(Transform::Complex1d(Axis::new(
@@ -226,6 +265,11 @@ impl Plan {
     }
 
     /// Complex scratch count, excluding the additional real forward row.
+    ///
+    /// # Arguments
+    ///
+    /// * `inverse` — Select the normalized inverse when true. The forward transform is
+    ///   unscaled.
     pub fn work_len(&self, inverse: bool) -> usize {
         let i = inverse as usize;
         let (volume, x, k) = match &self.0 {
@@ -270,6 +314,14 @@ impl Plan {
     }
 
     /// Preserve real input with one reusable row of at least W floats.
+    ///
+    /// # Arguments
+    ///
+    /// * `src` — Borrowed samples in contiguous row-major order.
+    /// * `row` — Reusable real buffer for at least one row of width W.
+    /// * `work` — Complex scratch elements from work_len for the selected direction, separate
+    ///   from row or spectrum storage.
+    /// * `dst` — Complex bins in ZYX order with X length floor(W/2) + 1.
     pub fn forward_real_into(
         &self,
         src: &[f32],
@@ -294,6 +346,15 @@ impl Plan {
 
     /// Preserve the input using a separate writable packed spectrum.
     /// Supply at least src.len() complex values in spectrum in addition to work_len(true).
+    ///
+    /// # Arguments
+    ///
+    /// * `src` — Borrowed spectrum in unshifted frequency order.
+    /// * `spectrum` — Temporary packed spectrum with at least as many complex elements as the
+    ///   input.
+    /// * `work` — Complex scratch elements from work_len for the selected direction, separate
+    ///   from row or spectrum storage.
+    /// * `dst` — Spatial samples at the original width, including odd widths.
     pub fn inverse_real_into(
         &self,
         src: &[C],
@@ -305,6 +366,14 @@ impl Plan {
     }
 
     /// Consume the packed Hermitian spectrum, writing normalized real output.
+    ///
+    /// # Arguments
+    ///
+    /// * `src` — Packed spectrum overwritten during the transform. Preserve a copy only if it
+    ///   is needed again.
+    /// * `work` — Complex scratch elements from work_len for the selected direction, separate
+    ///   from row or spectrum storage.
+    /// * `dst` — Spatial samples at the original width, including odd widths.
     pub fn inverse_real_consume(
         &self,
         src: &mut [C],
@@ -356,6 +425,15 @@ impl Plan {
     }
 
     /// Preserve a complex volume, writing the full result into dst.
+    ///
+    /// # Arguments
+    ///
+    /// * `src` — Borrowed samples in contiguous row-major order.
+    /// * `inverse` — Select the normalized inverse when true. The forward transform is
+    ///   unscaled.
+    /// * `work` — Complex scratch elements from work_len for the selected direction, separate
+    ///   from row or spectrum storage.
+    /// * `dst` — Separate storage of the matching logical size.
     pub fn complex_into(
         &self,
         src: &[C],
@@ -381,6 +459,15 @@ impl Plan {
     }
 
     /// Transform a complex volume or a dense interleaved batch on a 1D plan.
+    ///
+    /// # Arguments
+    ///
+    /// * `data` — Exclusive complex samples in the planned layout. The result replaces the
+    ///   input.
+    /// * `inverse` — Select the normalized inverse when true. The forward transform is
+    ///   unscaled.
+    /// * `work` — Complex scratch elements from work_len for the selected direction, separate
+    ///   from row or spectrum storage.
     pub fn complex_in_place(
         &self,
         mut data: &mut [C],
@@ -421,6 +508,17 @@ impl Plan {
     /// concatenation of the blocks. Each block contains one or more complete
     /// sample positions. For a Z transform, pass one or more planes per
     /// block and the number of complex values per plane as `batch_size`.
+    ///
+    /// # Arguments
+    ///
+    /// * `blocks` — Exclusive consecutive blocks. Each contains whole sample positions across
+    ///   the batch.
+    /// * `batch_size` — Number of independent signals at each position along the transformed
+    ///   axis.
+    /// * `inverse` — Select the normalized inverse when true. The forward transform is
+    ///   unscaled.
+    /// * `work` — Complex scratch elements from work_len for the selected direction, separate
+    ///   from row or spectrum storage.
     pub fn complex_1d_in_place<T: AsMut<[C]>>(
         &self,
         blocks: &mut [T],

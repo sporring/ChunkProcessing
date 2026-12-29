@@ -76,6 +76,10 @@ const LENGTHS: [[u8; 3]; 33] = [
 
 impl Ball {
     /// Filled Euclidean ball with integer radius 0..=32.
+    ///
+    /// # Arguments
+    ///
+    /// * `radius` — Ball radius in pixels, from zero through 32.
     pub fn new(radius: u32) -> Result<Self, MorphologyError> {
         if radius as usize >= LENGTHS.len() {
             return Err(MorphologyError::Radius);
@@ -149,6 +153,10 @@ impl Ball {
     }
 
     /// Ordered passes with operation-specific support. Empty means identity.
+    ///
+    /// # Arguments
+    ///
+    /// * `filter` — Binary operation, including the order of its erosion and dilation passes.
     pub fn passes(self, filter: BinaryFilter) -> impl Iterator<Item = (BinaryOp, BallPass)> {
         use BinaryOp::*;
         let ops: &[BinaryOp] = match filter {
@@ -183,6 +191,12 @@ impl BallPass {
     }
 
     /// Required input planes in ascending Z order, clipped to physical bounds.
+    ///
+    /// # Arguments
+    ///
+    /// * `op` — Directional erosion or dilation. Query support for this same operation.
+    /// * `depth` — Total plane count in the logical volume.
+    /// * `z` — Global zero-based index of the output plane.
     pub fn input_range(
         &self,
         op: BinaryOp,
@@ -259,6 +273,12 @@ impl BallPass {
     }
 
     /// Erode one byte-mask plane with this element. See [Self::apply].
+    ///
+    /// # Arguments
+    ///
+    /// * `src` — Borrowed planes covering the clipped support at z.
+    /// * `z` — Global zero-based index of the output plane.
+    /// * `dst` — Exclusive output for one full XY plane.
     #[inline]
     pub fn erode(
         &self,
@@ -270,6 +290,12 @@ impl BallPass {
     }
 
     /// Dilate one byte-mask plane with this element. See [Self::apply].
+    ///
+    /// # Arguments
+    ///
+    /// * `src` — Borrowed planes covering the clipped support at z.
+    /// * `z` — Global zero-based index of the output plane.
+    /// * `dst` — Exclusive output for one full XY plane.
     #[inline]
     pub fn dilate(
         &self,
@@ -282,6 +308,13 @@ impl BallPass {
 
     /// Write one full XY plane. Cover the required input_range() with independent
     /// X-contiguous planes of 0/1 bytes. Outside the image each pass reads zero.
+    ///
+    /// # Arguments
+    ///
+    /// * `src` — Borrowed planes covering the clipped support at z.
+    /// * `op` — Directional erosion or dilation. Query support for this same operation.
+    /// * `z` — Global zero-based index of the output plane.
+    /// * `dst` — Exclusive output for one full XY plane.
     pub fn apply(
         &self,
         src: PlaneWindow<'_, u8, impl AsRef<[u8]>>,
@@ -448,6 +481,10 @@ pub enum BinaryContrast {
 impl Ball {
     /// Foreground difference branches and effective geometry. None forwards
     /// the input. Contour uses radius one of the selected family.
+    ///
+    /// # Arguments
+    ///
+    /// * `op` — Directional erosion or dilation. Query support for this same operation.
     pub fn branches(
         self,
         op: BinaryContrast,
@@ -465,6 +502,13 @@ impl Ball {
 
 impl BallPass {
     /// Erode one packed plane with this element. See [Self::apply_packed].
+    ///
+    /// # Arguments
+    ///
+    /// * `src` — Borrowed planes covering the clipped support at z.
+    /// * `width` — Number of logical pixels per row before padding.
+    /// * `z` — Global zero-based index of the output plane.
+    /// * `dst` — Packed output rows with unused high bits cleared.
     #[inline]
     pub fn erode_packed(
         &self,
@@ -477,6 +521,13 @@ impl BallPass {
     }
 
     /// Dilate one packed plane with this element. See [Self::apply_packed].
+    ///
+    /// # Arguments
+    ///
+    /// * `src` — Borrowed planes covering the clipped support at z.
+    /// * `width` — Number of logical pixels per row before padding.
+    /// * `z` — Global zero-based index of the output plane.
+    /// * `dst` — Packed output rows with unused high bits cleared.
     #[inline]
     pub fn dilate_packed(
         &self,
@@ -490,6 +541,14 @@ impl BallPass {
 
     /// Apply this pass to packed XY planes. The window width counts words.
     /// The separate logical width counts pixels. Require zero row padding.
+    ///
+    /// # Arguments
+    ///
+    /// * `src` — Borrowed planes covering the clipped support at z.
+    /// * `op` — Directional erosion or dilation. Query support for this same operation.
+    /// * `w` — Logical width in pixels before padding.
+    /// * `z` — Global zero-based index of the output plane.
+    /// * `dst` — Packed output rows with unused high bits cleared.
     pub fn apply_packed(
         &self,
         src: PlaneWindow<'_, u64, impl AsRef<[u64]>>,
@@ -660,6 +719,11 @@ fn merge_words<const FIRST: bool, const ERODE: bool>(
 
 impl Ball {
     /// Number of caller-owned UInt64 scratch words for [Self::apply_packed].
+    ///
+    /// # Arguments
+    ///
+    /// * `filter` — Binary operation, including the order of its erosion and dilation passes.
+    /// * `shape` — Logical image dimensions in array order, fastest axis last.
     pub fn packed_workspace_len(
         self,
         filter: BinaryFilter,
@@ -675,6 +739,15 @@ impl Ball {
 
     /// Apply to a resident packed ZYX volume with logical dimensions in pixels.
     /// For streaming use [Self::passes] and [BallPass::apply_packed].
+    ///
+    /// # Arguments
+    ///
+    /// * `src` — Packed UInt64 rows with low X in the low bits and zero high padding.
+    /// * `shape` — Logical image dimensions in array order, fastest axis last.
+    /// * `filter` — Binary operation, including the order of its erosion and dilation passes.
+    /// * `scratch` — Separate word storage from packed_workspace_len. Identity needs no
+    ///   scratch.
+    /// * `dst` — Packed volume with one word per 64 pixels of each row, rounded up.
     pub fn apply_packed(
         self,
         src: &[u64],
@@ -752,6 +825,11 @@ impl Ball {
 
     /// Typed scratch elements for a flat ball operation. Multiple passes
     /// alternate between the destination and one borrowed work volume.
+    ///
+    /// # Arguments
+    ///
+    /// * `op` — Requested rank or morphology operation.
+    /// * `shape` — Logical image dimensions in array order, fastest axis last.
     pub fn workspace_len(&self, op: Operation, shape: Shape<3>) -> crate::region::Result<usize> {
         let n = shape.elements()?;
         Ok(if self.passes(filter(op)?).nth(1).is_some() {
@@ -763,6 +841,14 @@ impl Ball {
 
     /// Filter a dense volume with zero exterior at every pass. Maximum
     /// uses the erosion offsets, dilation their reflection.
+    ///
+    /// # Arguments
+    ///
+    /// * `src` — Complete input view in logical array order. The last axis is X.
+    /// * `op` — Requested rank or morphology operation.
+    /// * `work` — Exclusive element storage sized by workspace_len for this operation and
+    ///   shape. Reuse after the call returns.
+    /// * `dst` — Writable view of the target shape, with one result per output position.
     pub fn apply<T: GreySample>(
         &self,
         src: View<T, 3>,

@@ -42,6 +42,11 @@ pub struct GaussianPass {
 
 impl GaussianPass {
     /// Plan a nonnegative scale and an optional odd width. Zero scale skips the pass.
+    ///
+    /// # Arguments
+    ///
+    /// * `sigma` — Smoothing standard deviation in samples. Zero skips smoothing.
+    /// * `window_size` — Optional odd support width including the center.
     pub fn new(sigma: f64, window_size: Option<u32>) -> Result<Self> {
         if !sigma.is_finite() || sigma < 0. {
             return Err(ImageError::Kernel);
@@ -70,6 +75,10 @@ impl GaussianPass {
     }
 
     /// Fill exactly the requested storage without allocating a temporary.
+    ///
+    /// # Arguments
+    ///
+    /// * `dst` — Exactly tap_count() float elements. An identity pass uses an empty slice.
     pub fn write_taps(self, dst: &mut [f32]) -> Result<()> {
         self.fill(dst)
     }
@@ -168,6 +177,14 @@ fn pairwise_sum(values: &[f64]) -> f64 {
 }
 
 /// Smooth once with temporary coefficients and scratch. See [Gaussian::apply] for reuse.
+///
+/// # Arguments
+///
+/// * `src` — Complete input view in logical array order. The last axis is X.
+/// * `sigma` — ZYX standard deviations in samples. Zero skips the corresponding pass.
+/// * `radius` — Optional ZYX half widths, overriding the automatic support rule.
+/// * `options` — Boundary rule, pass order, support and arithmetic settings.
+/// * `dst` — Writable view of the target shape, with one result per output position.
 pub fn gaussian_into<T: crate::Scalar>(
     src: View<T, 3>,
     sigma: [f64; 3],
@@ -181,6 +198,14 @@ pub fn gaussian_into<T: crate::Scalar>(
 /// Smooth a window into a full-XY region with temporary coefficients and scratch.
 /// For repeated calls use [Gaussian::new], [Gaussian::workspace_len] and
 /// [Gaussian::apply_windowed] to reuse both.
+///
+/// # Arguments
+///
+/// * `src` — Logical source with all interior neighbors required for the destination region.
+/// * `sigma` — ZYX standard deviations in samples. Zero skips the corresponding pass.
+/// * `radius` — Optional ZYX half widths, overriding the automatic support rule.
+/// * `options` — Boundary rule, pass order, support and arithmetic settings.
+/// * `dst` — Output view defining the requested global region.
 pub fn gaussian_windowed_into<T: Pixel>(
     src: Window<T, 3>,
     sigma: [f64; 3],
@@ -197,6 +222,10 @@ pub fn gaussian_windowed_into<T: Pixel>(
 impl Gaussian {
     /// Prepare separable ZYX smoothing with reflected edges, four-sigma
     /// support, Float64 accumulation and truncating integer stores.
+    ///
+    /// # Arguments
+    ///
+    /// * `sigma` — ZYX standard deviations in samples. Zero skips the corresponding pass.
     pub fn new(sigma: [f64; 3]) -> Result<Self> {
         Self::with_options(sigma, None, GaussianOptions::default())
     }
@@ -206,6 +235,12 @@ impl Gaussian {
     /// sigma skips that axis. Integer conversion occurs after each active pass.
     ///
     /// Change only the integer rounding rule for a reflected three-tap filter.
+    ///
+    /// # Arguments
+    ///
+    /// * `sigma` — ZYX standard deviations in samples. Zero skips the corresponding pass.
+    /// * `radius` — Optional ZYX half widths, overriding the automatic support rule.
+    /// * `options` — Boundary rule, pass order, support and arithmetic settings.
     ///
     /// ```
     /// use chunkprocessing::{Gaussian, GaussianOptions, Rounding, View, ViewMut};
@@ -230,6 +265,11 @@ impl Gaussian {
     }
 
     /// Change only the physical exterior. Reuses all coefficients and scratch sizing.
+    ///
+    /// # Arguments
+    ///
+    /// * `boundary` — Extension rule at a physical image edge. Interior chunk seams require
+    ///   real input samples.
     #[must_use]
     pub fn boundary(mut self, boundary: Boundary) -> Self {
         self.options.boundary = boundary;
@@ -251,6 +291,10 @@ impl Gaussian {
     /// Zero or one active axis requires no scratch. ZYX needs at most two
     /// XY planes. XYZ needs one if both X and Y are active, plus a ring
     /// of up to the Z tap count (capped by depth) when Z follows X or Y.
+    ///
+    /// # Arguments
+    ///
+    /// * `domain` — Full physical image shape, including parts outside the borrowed region.
     pub fn workspace_len(&self, domain: Shape<3>) -> Result<usize> {
         let depth = domain.extents()[0];
         let [z, y, x] = self.weights.each_ref().map(|k| !k.is_empty());
@@ -270,6 +314,13 @@ impl Gaussian {
 
     /// Smooth a complete view using [Self::workspace_len] caller elements.
     /// Use [Self::apply_windowed] for an output slab or independent owners.
+    ///
+    /// # Arguments
+    ///
+    /// * `src` — Complete input view in logical array order. The last axis is X.
+    /// * `work` — Exclusive element storage sized by workspace_len for this operation and
+    ///   shape. Reuse after the call returns.
+    /// * `dst` — Writable view of the target shape, with one result per output position.
     ///
     /// ```
     /// use chunkprocessing::{Gaussian, View, ViewMut};
@@ -294,6 +345,14 @@ impl Gaussian {
 
     /// Smooth a borrowed window into a full-XY region with caller scratch.
     /// Only physical image edges use the selected boundary rule.
+    ///
+    /// # Arguments
+    ///
+    /// * `src` — Logical source with all interior neighbors required for the destination
+    ///   region.
+    /// * `work` — Exclusive element storage sized by workspace_len for this operation and
+    ///   shape. Reuse after the call returns.
+    /// * `dst` — Output view defining the requested global region.
     pub fn apply_windowed<T: Pixel>(
         &self,
         src: Window<T, 3>,
@@ -556,6 +615,10 @@ fn reflect_x<T: Pixel>(k: &[f64], src: &[T], out: &mut [T]) {
 }
 
 /// Separable equal-weight plan with the same rolling storage as Gaussian.
+///
+/// # Arguments
+///
+/// * `radius` — Nonnegative half width in samples.
 pub fn box_filter(radius: [usize; 3]) -> Result<Gaussian> {
     let mut weights = [Vec::new(), Vec::new(), Vec::new()];
     for (v, r) in weights.iter_mut().zip(radius) {

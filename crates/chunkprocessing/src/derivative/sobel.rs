@@ -2,12 +2,22 @@
 use crate::{region::Result, view::matching, ImageError, Scalar, View, ViewMut, Window};
 
 /// Write the zero-exterior Sobel magnitude.
+///
+/// # Arguments
+///
+/// * `src` — Complete input view in logical array order. The last axis is X.
+/// * `dst` — Writable view of the target shape, with one result per output position.
 pub fn sobel_into(src: View<f32, 3>, dst: ViewMut<f32, 3>) -> Result<()> {
     sobel_windowed_into(matching(src, &dst)?, dst)
 }
 
 /// Smooth Z then Y/X for the first two differences, X then Y for the last.
 /// Reuse the same 3 by 3 neighborhood of row segments for all three.
+///
+/// # Arguments
+///
+/// * `src` — Logical source with all interior neighbors required for the destination region.
+/// * `dst` — Output view defining the requested global region.
 pub fn sobel_windowed_into(src: Window<f32, 3>, mut dst: ViewMut<f32, 3>) -> Result<()> {
     src.require(dst.region(), [1; 3])?;
     let [depth, height, width] = src.shape().extents();
@@ -206,6 +216,12 @@ integer_sobel!(u32, f64, f64::sqrt);
 integer_sobel!(i32, f64, f64::sqrt);
 
 /// Compute reflected Sobel magnitudes in two or three dimensions. Integer arithmetic wraps.
+///
+/// # Arguments
+///
+/// * `src` — Complete input view in logical array order. The last axis is X.
+/// * `rank` — Number of active spatial dimensions, two or three.
+/// * `dst` — Writable view of the target shape, with one result per output position.
 pub fn sobel_magnitude_into<T: SobelSample>(
     src: View<T, 3>,
     rank: usize,
@@ -216,6 +232,12 @@ pub fn sobel_magnitude_into<T: SobelSample>(
 
 /// Explicit alternate directional stores for consumers using saturation.
 /// Squaring and addition retain the input width and always wrap.
+///
+/// # Arguments
+///
+/// * `src` — Complete input view in logical array order. The last axis is X.
+/// * `rank` — Number of active spatial dimensions, two or three.
+/// * `dst` — Writable view of the target shape, with one result per output position.
 pub fn sobel_saturating_into<T: SobelSample<Output = f64>>(
     src: View<T, 3>,
     rank: usize,
@@ -265,6 +287,12 @@ wide!(u32, |v| v);
 wide!(i32, |v| v);
 
 /// Compute reflected Sobel magnitudes with signed 64-bit directions and exact 128-bit squared sums.
+///
+/// # Arguments
+///
+/// * `src` — Complete input view in logical array order. The last axis is X.
+/// * `rank` — Number of active spatial dimensions, two or three.
+/// * `dst` — Writable view of the target shape, with one result per output position.
 pub fn sobel_wide_into<T: WideSobel>(
     src: View<T, 3>,
     rank: usize,

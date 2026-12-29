@@ -270,6 +270,9 @@ def source_archive(dest, storage):
         "bindings/python/_native.py",
         "bindings/python/chunkprocessing.py",
         "bindings/python/test_*.py",
+        "tools/python_api_reference.py",
+        "tools/rust_api_reference.py",
+        "tools/dotnet_api_reference.py",
         "distribution/*.py",
         "distribution/*.toml",
         "distribution/*.targets",
@@ -281,6 +284,7 @@ def source_archive(dest, storage):
         "distribution/test/*.csproj",
         "spec/**/*.md",
         "docs/*.md",
+        "docs/reference/*.md",
         "CHANGELOG.md",
     ]
     if storage:

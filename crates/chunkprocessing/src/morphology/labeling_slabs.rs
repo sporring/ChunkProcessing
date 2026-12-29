@@ -4,6 +4,10 @@ use crate::{region::Result, ImageError, Shape};
 
 /// Worst-case parent entries including background for a six-connected piece.
 /// A checkerboard attains this bound because starts cannot share a face.
+///
+/// # Arguments
+///
+/// * `shape` — Logical image dimensions in array order, fastest axis last.
 pub fn slab_parent_len<L: Label>(shape: Shape<3>) -> Result<usize> {
     let max = shape.elements()?.div_ceil(2);
     L::checked(max).ok_or(ImageError::Overflow)?;
@@ -92,6 +96,16 @@ fn starts<L: Label>(width: usize, mask: &[u8], previous: &[L], used: usize) -> R
 /// On completion of the piece, call [compact_labels] then [remap_labels].
 /// Discard mutable state on malformed input. [LabelScan::Insufficient]
 /// leaves both buffers intact for retry.
+///
+/// # Arguments
+///
+/// * `mask` — One mask value per sample. Nonzero selects foreground.
+/// * `previous` — Provisional labels of the preceding plane. Pass an empty slice to start a
+///   piece.
+/// * `shape` — Logical image dimensions in array order, fastest axis last.
+/// * `used` — Highest provisional label already issued in this piece. Start at zero.
+/// * `parents` — Mutable union-find table with entry zero reserved for background.
+/// * `labels` — Writable label storage with one entry per pixel.
 pub fn label_plane_into<L: Label>(
     mask: &[u8],
     previous: &[L],
@@ -161,6 +175,14 @@ pub fn label_plane_into<L: Label>(
 /// Each offset counts all prior pieces' objects. Supply exactly the parent
 /// prefix through the right piece, including zero. Zero newly appended
 /// slots only. Keep earlier unions. Discard state on malformed contents.
+///
+/// # Arguments
+///
+/// * `left` — Compact labels on one boundary face.
+/// * `left_offset` — Base added to nonzero labels on the left.
+/// * `right` — Corresponding labels on the adjacent face.
+/// * `right_offset` — Base added to nonzero labels on the right.
+/// * `parents` — Mutable union-find table with entry zero reserved for background.
 pub fn merge_label_faces<L: Label>(
     left: &[L],
     left_offset: usize,
@@ -194,6 +216,10 @@ pub fn merge_label_faces<L: Label>(
 /// Consume the active parent prefix, including background, in place.
 /// Return the object count. The resulting map numbers roots by first
 /// occurrence. Never use a compacted table for further scans or joins.
+///
+/// # Arguments
+///
+/// * `parents` — Mutable union-find table with entry zero reserved for background.
 pub fn compact_labels<L: Label>(parents: &mut [L]) -> Result<usize> {
     if parents.is_empty()
         || parents[0].index() != 0
@@ -222,6 +248,12 @@ pub fn compact_labels<L: Label>(parents: &mut [L]) -> Result<usize> {
 
 /// In-place replay of one or more contiguous planes with the same offset.
 /// Background stays zero. Discard output on an invalid label index.
+///
+/// # Arguments
+///
+/// * `labels` — Labels to modify in place. Zero stays background.
+/// * `map` — Lookup table of final labels including background.
+/// * `offset` — Base added to each nonzero label before lookup.
 pub fn remap_labels<L: Label>(labels: &mut [L], map: &[L], offset: usize) -> Result<()> {
     if labels.is_empty() || offset >= map.len() || map[0].index() != 0 {
         return Err(ImageError::Bounds);

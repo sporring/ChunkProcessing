@@ -58,6 +58,14 @@ fn taps(s: f64) -> Result<Vec<f64>> {
 
 impl Analysis {
     /// Prepare a derivative or tensor plan. Scales are expressed in samples.
+    ///
+    /// # Arguments
+    ///
+    /// * `kind` — Selects the output components and their order.
+    /// * `method` — Use `Method::Centered` for the Hessian. `Method::Gaussian` requires
+    ///   a positive initial scale.
+    /// * `sigma` — Smoothing standard deviation in samples. Zero skips smoothing.
+    /// * `rho` — Integration scale for gradient products in samples.
     pub fn new(kind: Kind, method: Method, sigma: f64, rho: f64) -> Result<Self> {
         if (kind == Kind::Hessian && method != Method::Centered)
             || (method == Method::Gaussian && sigma == 0.)
@@ -95,6 +103,10 @@ impl Analysis {
     }
 
     /// Return the number of typed scratch elements for this ZYX shape.
+    ///
+    /// # Arguments
+    ///
+    /// * `shape` — Logical image dimensions in array order, fastest axis last.
     pub fn workspace_len(&self, shape: Shape<3>) -> Result<usize> {
         let shape = shape.local_extents()?;
         let [depth, h, w] = shape;
@@ -111,6 +123,14 @@ impl Analysis {
     }
 
     /// Write the planned derivative or tensor components to separate slices with typed scratch.
+    ///
+    /// # Arguments
+    ///
+    /// * `src` — Complete input view in logical array order. The last axis is X.
+    /// * `work` — Exclusive element storage sized by workspace_len for this operation and
+    ///   shape. Reuse after the call returns.
+    /// * `out` — One writable slice per component in the selected Kind order, one element per
+    ///   voxel.
     pub fn apply<T: AnalysisSample>(
         &self,
         src: View<T, 3>,

@@ -66,6 +66,10 @@ public static unsafe partial class Native
     private static extern int cp_v1_range_f32(float* src, ulong n, float lo, float hi, byte* dst, ulong len);
 
     /// <summary>Evaluate the chosen operation in operand order at every sample.</summary>
+    /// <param name="op">Operation to apply in operand order.</param>
+    /// <param name="a">Left operand.</param>
+    /// <param name="b">Right operand.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void ArithmeticInto(Arithmetic op, ReadOnlySpan<float> a, ReadOnlySpan<float> b, Span<float> dst)
     {
         if (!IsAvailable) throw new PlatformNotSupportedException();
@@ -74,10 +78,18 @@ public static unsafe partial class Native
     }
 
     /// <summary>Evaluate the chosen operation in operand order at every sample.</summary>
+    /// <param name="op">Operation to apply in operand order.</param>
+    /// <param name="a">Left operand.</param>
+    /// <param name="b">Right operand.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void ArithmeticInto(Arithmetic op, ReadOnlySpan<float> a, float b, Span<float> dst)
         => ScalarInto(op, 0, b, a, dst);
 
     /// <summary>Evaluate the chosen operation in operand order at every sample.</summary>
+    /// <param name="op">Operation to apply in operand order.</param>
+    /// <param name="a">Left operand.</param>
+    /// <param name="b">Right operand.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void ArithmeticInto(Arithmetic op, float a, ReadOnlySpan<float> b, Span<float> dst)
         => ScalarInto(op, 1, a, b, dst);
 
@@ -89,6 +101,9 @@ public static unsafe partial class Native
     }
 
     /// <summary>Transform each sample into an equal-length destination.</summary>
+    /// <param name="op">Operation to apply in operand order.</param>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void UnaryInto(Unary op, ReadOnlySpan<float> src, Span<float> dst)
     {
         if ((uint)op > (uint)Unary.Log) throw new ArgumentOutOfRangeException(nameof(op));
@@ -96,14 +111,26 @@ public static unsafe partial class Native
     }
 
     /// <summary>Add shift and multiply by scale at every sample.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="shift">Value added before scaling.</param>
+    /// <param name="scale">Multiplier applied to the shifted intensity.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void ShiftScaleInto(ReadOnlySpan<float> src, float shift, float scale, Span<float> dst)
         => TransformInto(4, src, shift, scale, dst);
 
     /// <summary>Limit values to the ordered interval from lo through hi.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="lo">Lower intensity bound.</param>
+    /// <param name="hi">Upper intensity bound.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void ClampInto(ReadOnlySpan<float> src, float lo, float hi, Span<float> dst)
         => TransformInto(5, src, lo, hi, dst);
 
     /// <summary>Apply lo first, then hi. Accept all bounds and propagate NaN in any operand.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="lo">Lower intensity bound.</param>
+    /// <param name="hi">Upper intensity bound.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void ClampExtendedInto(ReadOnlySpan<float> src, float lo, float hi, Span<float> dst)
     {
         if (!IsAvailable) throw new PlatformNotSupportedException();
@@ -119,6 +146,10 @@ public static unsafe partial class Native
     }
 
     /// <summary>Write a byte mask for the inclusive interval from lo to hi.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="lo">Lower intensity bound.</param>
+    /// <param name="hi">Upper intensity bound.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void RangeInto(ReadOnlySpan<float> src, float lo, float hi, Span<byte> dst)
     {
         if (!IsAvailable) throw new PlatformNotSupportedException();
@@ -131,6 +162,10 @@ public static unsafe partial class Native
     private static extern int cp_v1_compare_f32(int op, float* a, ulong na, float* b, ulong nb, byte* dst, ulong len);
 
     /// <summary>Compare corresponding samples and write byte 1 for true and 0 for false.</summary>
+    /// <param name="op">Comparison applied to each pair in operand order.</param>
+    /// <param name="a">Left operand.</param>
+    /// <param name="b">Right operand.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void CompareInto(Relation op, ReadOnlySpan<float> a, ReadOnlySpan<float> b, Span<byte> dst)
     {
         if (!IsAvailable) throw new PlatformNotSupportedException();
@@ -143,6 +178,10 @@ public static unsafe partial class Native
     private static extern int cp_v1_compare_u8(int op, byte* a, ulong na, byte* b, ulong nb, byte* dst, ulong len);
 
     /// <summary>Compare corresponding samples and write byte 1 for true and 0 for false.</summary>
+    /// <param name="op">Comparison applied to each pair in operand order.</param>
+    /// <param name="a">Left operand.</param>
+    /// <param name="b">Right operand.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void CompareInto(Relation op, ReadOnlySpan<byte> a, ReadOnlySpan<byte> b, Span<byte> dst)
     {
         if (!IsAvailable) throw new PlatformNotSupportedException();
@@ -155,6 +194,10 @@ public static unsafe partial class Native
     private static extern int cp_v1_compare_u16(int op, ushort* a, ulong na, ushort* b, ulong nb, byte* dst, ulong len);
 
     /// <summary>Compare corresponding samples and write byte 1 for true and 0 for false.</summary>
+    /// <param name="op">Comparison applied to each pair in operand order.</param>
+    /// <param name="a">Left operand.</param>
+    /// <param name="b">Right operand.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void CompareInto(Relation op, ReadOnlySpan<ushort> a, ReadOnlySpan<ushort> b, Span<byte> dst)
     {
         if (!IsAvailable) throw new PlatformNotSupportedException();

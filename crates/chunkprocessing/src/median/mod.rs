@@ -7,6 +7,14 @@ mod float;
 mod integer;
 
 /// Exact median using zero exterior on active axes.
+///
+/// # Arguments
+///
+/// * `src` — Complete input view in logical array order. The last axis is X.
+/// * `radius` — Half width in samples. A singleton axis always contributes only its center.
+/// * `work` — Selection buffer of at least `median_scratch_len_for(shape, radius)?` input
+///   elements. A larger preferred buffer may enable histogram selection.
+/// * `dst` — Writable view of the target shape, with one result per output position.
 #[inline]
 pub fn median_into<T: MedianSample>(
     src: View<T, 3>,
@@ -17,6 +25,16 @@ pub fn median_into<T: MedianSample>(
     median_with_boundary_into(src, radius, Boundary::Zero, work, dst)
 }
 /// Exact median with explicit exterior and caller scratch.
+///
+/// # Arguments
+///
+/// * `src` — Complete input view in logical array order. The last axis is X.
+/// * `radius` — Half width in samples. A singleton axis always contributes only its center.
+/// * `boundary` — Extension rule at a physical image edge. Interior chunk seams require real
+///   input samples.
+/// * `work` — Selection buffer of at least `median_scratch_len_for(shape, radius)?` input
+///   elements. A larger preferred buffer may enable histogram selection.
+/// * `dst` — Writable view of the target shape, with one result per output position.
 #[inline]
 pub fn median_with_boundary_into<T: MedianSample>(
     src: View<T, 3>,
@@ -28,6 +46,16 @@ pub fn median_with_boundary_into<T: MedianSample>(
     median_output_into(src, radius, boundary, work, dst)
 }
 /// Exact median with scratch in input units and explicit output storage.
+///
+/// # Arguments
+///
+/// * `src` — Complete input view in logical array order. The last axis is X.
+/// * `radius` — Half width in samples. A singleton axis always contributes only its center.
+/// * `boundary` — Extension rule at a physical image edge. Interior chunk seams require real
+///   input samples.
+/// * `work` — Selection buffer of at least `median_scratch_len_for(shape, radius)?` input
+///   elements. A larger preferred buffer may enable histogram selection.
+/// * `dst` — Writable view of the target shape, with one result per output position.
 #[inline]
 pub fn median_output_into<T: MedianSample, U: MedianOutput<T>>(
     src: View<T, 3>,
@@ -194,6 +222,11 @@ float_output!(f64, u8, i8, u16, i16, u32, i32);
 /// Pass only the [minimum](median_scratch_len_for) to keep memory low.
 /// The result is identical for either length. Reuse scratch without clearing.
 ///
+/// # Arguments
+///
+/// * `shape` — Logical image dimensions in array order, fastest axis last.
+/// * `radius` — Half width in samples. A singleton axis always contributes only its center.
+///
 /// # Errors
 ///
 /// Returns [ImageError::Overflow] if the support size overflows `usize`.
@@ -249,6 +282,10 @@ fn taps<'a, T>(
 }
 
 /// Conservative cube size when the logical domain is unknown.
+///
+/// # Arguments
+///
+/// * `radius` — Half width along each of three axes, assuming none are singleton.
 pub fn median_scratch_len(radius: usize) -> Result<usize> {
     radius
         .checked_mul(2)
@@ -260,6 +297,11 @@ pub fn median_scratch_len(radius: usize) -> Result<usize> {
 /// Minimum scratch in input elements, `(2 * radius + 1)^k`, where `k`
 /// counts logical axes longer than one. Use the full image shape even
 /// when writing a single plane. See [median_preferred_scratch_len].
+///
+/// # Arguments
+///
+/// * `shape` — Logical image dimensions in array order, fastest axis last.
+/// * `radius` — Half width in samples. A singleton axis always contributes only its center.
 pub fn median_scratch_len_for(shape: Shape<3>, radius: usize) -> Result<usize> {
     let side = radius
         .checked_mul(2)
@@ -280,6 +322,14 @@ const MAX_ROWS: usize = 11 * 11;
 /// use [median_with_boundary_windowed_into]. Supply the clipped halo and at least
 /// [median_scratch_len_for] elements.
 /// See [median_preferred_scratch_len] for optional histogram workspace.
+///
+/// # Arguments
+///
+/// * `src` — Logical source with all interior neighbors required for the destination region.
+/// * `radius` — Half width in samples. A singleton axis always contributes only its center.
+/// * `scratch` — Selection buffer of at least `median_scratch_len_for(shape, radius)?` input
+///   elements. A larger preferred buffer may enable histogram selection.
+/// * `dst` — Output view defining the requested global region.
 pub fn median_windowed_into<T: MedianSample>(
     src: Window<T, 3>,
     radius: usize,
@@ -290,6 +340,16 @@ pub fn median_windowed_into<T: MedianSample>(
 }
 
 /// Reflect or zero-extend only at the physical boundary.
+///
+/// # Arguments
+///
+/// * `src` — Logical source with all interior neighbors required for the destination region.
+/// * `radius` — Half width in samples. A singleton axis always contributes only its center.
+/// * `boundary` — Extension rule at a physical image edge. Interior chunk seams require real
+///   input samples.
+/// * `scratch` — Selection buffer of at least `median_scratch_len_for(shape, radius)?` input
+///   elements. A larger preferred buffer may enable histogram selection.
+/// * `dst` — Output view defining the requested global region.
 pub fn median_with_boundary_windowed_into<T: MedianSample>(
     src: Window<T, 3>,
     radius: usize,
@@ -302,6 +362,16 @@ pub fn median_with_boundary_windowed_into<T: MedianSample>(
 
 /// Select each median in the input type and convert once. Use
 /// [median_scratch_len_for] or [median_preferred_scratch_len].
+///
+/// # Arguments
+///
+/// * `src` — Logical source with all interior neighbors required for the destination region.
+/// * `radius` — Half width in samples. A singleton axis always contributes only its center.
+/// * `boundary` — Extension rule at a physical image edge. Interior chunk seams require real
+///   input samples.
+/// * `scratch` — Selection buffer of at least `median_scratch_len_for(shape, radius)?` input
+///   elements. A larger preferred buffer may enable histogram selection.
+/// * `dst` — Output view defining the requested global region.
 pub fn median_output_windowed_into<T: MedianSample, U: MedianOutput<T>>(
     src: Window<T, 3>,
     radius: usize,
@@ -367,6 +437,15 @@ fn radii(shape: Shape<3>, radius: usize) -> [u64; 3] {
 /// Pass only the active scratch prefix. A buffer at least as large as
 /// [median_preferred_scratch_len] permits using that entire prefix.
 /// Pass a complete, contiguous zero-origin YX destination for the chosen Z.
+///
+/// # Arguments
+///
+/// * `src` — Borrowed planes covering the clipped support at z.
+/// * `z` — Global zero-based index of the output plane.
+/// * `radius` — Half width in samples. A singleton axis always contributes only its center.
+/// * `scratch` — Selection buffer of at least `median_scratch_len_for(shape, radius)?` input
+///   elements. A larger preferred buffer may enable histogram selection.
+/// * `dst` — Writable view of the target shape, with one result per output position.
 pub fn median_plane_into<T: MedianSample>(
     src: PlaneWindow<'_, T, impl AsRef<[T]>>,
     z: usize,

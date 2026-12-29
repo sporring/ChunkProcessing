@@ -12,6 +12,9 @@ public static unsafe partial class Native
         ulong* counts, ulong countsLength, ulong* prefix, ulong prefixLength, ulong* rank,
         ulong rankLength);
     /// <summary>Build counts.Length + 1 cumulative entries and reset one replay rank per bin.</summary>
+    /// <param name="counts">Population of each histogram bin in coordinate order.</param>
+    /// <param name="prefix">Output of length counts.Length + 1, starting at zero.</param>
+    /// <param name="rank">One output per bin, reset to zero.</param>
     public static void PrepareEqualization(
         ReadOnlySpan<ulong> counts, Span<ulong> prefix, Span<ulong> rank)
     {
@@ -28,6 +31,10 @@ public static unsafe partial class Native
         byte* src, ulong srcLength, ulong* prefix, ulong prefixLength, ulong* rank, ulong rankLength,
         byte* dst, ulong dstLength);
     /// <summary>Replay a prefix from PrepareEqualization. Keep it immutable. Only visited bins are checked. Discard output and ranks after failure.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="prefix">Cumulative counts starting at zero, with one more entry than bins.</param>
+    /// <param name="rank">Mutable occurrence index per bin. Reuse across consecutive spans in one sweep.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void EqualizePreparedDenseInto(
         ReadOnlySpan<byte> src, ReadOnlySpan<ulong> prefix, Span<ulong> rank, Span<byte> dst)
     {
@@ -46,6 +53,11 @@ public static unsafe partial class Native
         byte* src, ulong srcLength, ulong* counts, ulong countsLength, ulong* prefix,
         ulong prefixLength, ulong* rank, ulong rankLength, byte* dst, ulong dstLength);
     /// <summary>Replay a dense histogram in sample order. Reuse prefix and advancing rank across spans.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="counts">Population of each histogram bin in coordinate order.</param>
+    /// <param name="prefix">Cumulative counts starting at zero, with one more entry than bins.</param>
+    /// <param name="rank">Mutable occurrence index per bin. Reuse across consecutive spans in one sweep.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void EqualizeDenseInto(
         ReadOnlySpan<byte> src, ReadOnlySpan<ulong> counts, ReadOnlySpan<ulong> prefix,
         Span<ulong> rank, Span<byte> dst)
@@ -66,6 +78,12 @@ public static unsafe partial class Native
         byte* src, ulong srcLength, byte* keys, ulong keysLength, ulong* counts, ulong countsLength,
         ulong* prefix, ulong prefixLength, ulong* rank, ulong rankLength, byte* dst, ulong dstLength);
     /// <summary>Equalize using sorted sparse keys with interpolation. Preserve rank across ordered spans.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="keys">Increasing sparse sample coordinates corresponding to counts.</param>
+    /// <param name="counts">Population of each histogram bin in coordinate order.</param>
+    /// <param name="prefix">Cumulative counts starting at zero, with one more entry than bins.</param>
+    /// <param name="rank">Mutable occurrence index per bin. Reuse across consecutive spans in one sweep.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void EqualizeKeysInto(
         ReadOnlySpan<byte> src, ReadOnlySpan<byte> keys, ReadOnlySpan<ulong> counts,
         ReadOnlySpan<ulong> prefix, Span<ulong> rank, Span<byte> dst)
@@ -88,6 +106,12 @@ public static unsafe partial class Native
         ulong countsLength, ulong* prefix, ulong prefixLength, ulong* rank, ulong rankLength,
         byte* dst, ulong dstLength);
     /// <summary>Replay a left-edge histogram with caller-owned prefix and running ranks.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="leftEdges">Increasing left edges in input intensity units, one per bin.</param>
+    /// <param name="counts">Population of each histogram bin in coordinate order.</param>
+    /// <param name="prefix">Cumulative counts starting at zero, with one more entry than bins.</param>
+    /// <param name="rank">Mutable occurrence index per bin. Reuse across consecutive spans in one sweep.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void EqualizeBinsInto(
         ReadOnlySpan<byte> src, ReadOnlySpan<double> leftEdges, ReadOnlySpan<ulong> counts,
         ReadOnlySpan<ulong> prefix, Span<ulong> rank, Span<byte> dst)
@@ -109,6 +133,12 @@ public static unsafe partial class Native
         byte* src, ulong srcLength, double mean, double stddev, ulong seed, ulong firstSample,
         byte* dst, ulong dstLength);
     /// <summary>Add Gaussian noise. Supply the global firstSample index to preserve the stream across partitions.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="mean">Mean of the added noise in intensity units.</param>
+    /// <param name="stddev">Standard deviation. Nonpositive values copy the input without adding the mean.</param>
+    /// <param name="seed">Seed shared by all pieces of the same indexed random sequence.</param>
+    /// <param name="firstSample">Zero-based global index of the first sample in this span.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void AddNormalInto(
         ReadOnlySpan<byte> src, double mean, double stddev, ulong seed, ulong firstSample,
         Span<byte> dst)
@@ -120,7 +150,12 @@ public static unsafe partial class Native
                 psrc, (ulong)src.Length, mean, stddev, seed, firstSample, pdst, (ulong)dst.Length));
     }
 
-    /// <summary>Use a caller-owned generator. Successful active calls advance it by the span length.</summary>
+    /// <summary>Add Gaussian noise with a caller-owned generator. Active calls advance it by the span length.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="mean">Mean of the added noise in intensity units.</param>
+    /// <param name="stddev">Standard deviation. Nonpositive values copy the input without adding the mean.</param>
+    /// <param name="rng">Caller-owned sequence. Reuse in logical sample order for reproducible partitioning.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void AddNormalInto(
         ReadOnlySpan<byte> src, double mean, double stddev, RandomGenerator rng, Span<byte> dst)
     {
@@ -133,7 +168,12 @@ public static unsafe partial class Native
     private static extern int cp_v1_add_poisson_u8(
         byte* src, ulong srcLength, double lambda, ulong seed, ulong firstSample, byte* dst,
         ulong dstLength);
-    /// <summary>Add Poisson noise using the seed and global sample position.</summary>
+    /// <summary>Add Poisson noise. The indexed overload uses the global sample position.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="lambda">Poisson rate, at most 2^40. A nonpositive rate copies the input.</param>
+    /// <param name="seed">Seed shared by all pieces of the same indexed random sequence.</param>
+    /// <param name="firstSample">Zero-based global index of the first sample in this span.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void AddPoissonInto(
         ReadOnlySpan<byte> src, double lambda, ulong seed, ulong firstSample, Span<byte> dst)
     {
@@ -144,7 +184,11 @@ public static unsafe partial class Native
                 psrc, (ulong)src.Length, lambda, seed, firstSample, pdst, (ulong)dst.Length));
     }
 
-    /// <summary>Use a caller-owned generator. Successful active calls advance it by the span length.</summary>
+    /// <summary>Add Poisson noise with a caller-owned generator. Active calls advance it by the span length.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="lambda">Poisson rate, at most 2^40. A nonpositive rate copies the input.</param>
+    /// <param name="rng">Caller-owned sequence. Reuse in logical sample order for reproducible partitioning.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void AddPoissonInto(
         ReadOnlySpan<byte> src, double lambda, RandomGenerator rng, Span<byte> dst)
     {
@@ -157,7 +201,14 @@ public static unsafe partial class Native
     private static extern int cp_v1_salt_and_pepper_u8(
         byte* src, ulong srcLength, double probability, double pepper, double salt, ulong seed,
         ulong firstSample, byte* dst, ulong dstLength);
-    /// <summary>Replace selected samples with pepper or salt using the seed and global sample position.</summary>
+    /// <summary>Replace selected samples with pepper or salt. The indexed overload uses the global sample position.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="probability">Replacement probability. Nonpositive values copy the input and values at least one replace every sample.</param>
+    /// <param name="pepper">Replacement value for the dark half of the random choices.</param>
+    /// <param name="salt">Replacement value for the light half of the random choices.</param>
+    /// <param name="seed">Seed shared by all pieces of the same indexed random sequence.</param>
+    /// <param name="firstSample">Zero-based global index of the first sample in this span.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void SaltAndPepperInto(
         ReadOnlySpan<byte> src, double probability, double pepper, double salt, ulong seed,
         ulong firstSample, Span<byte> dst)
@@ -170,7 +221,13 @@ public static unsafe partial class Native
                 (ulong)dst.Length));
     }
 
-    /// <summary>Use a caller-owned generator. Successful active calls advance it by the span length.</summary>
+    /// <summary>Replace selected samples with pepper or salt with a caller-owned generator. Active calls advance it by the span length.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="probability">Replacement probability. Nonpositive values copy the input and values at least one replace every sample.</param>
+    /// <param name="pepper">Replacement value for the dark half of the random choices.</param>
+    /// <param name="salt">Replacement value for the light half of the random choices.</param>
+    /// <param name="rng">Caller-owned sequence. Reuse in logical sample order for reproducible partitioning.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void SaltAndPepperInto(
         ReadOnlySpan<byte> src, double probability, double pepper, double salt, RandomGenerator rng,
         Span<byte> dst)
@@ -185,6 +242,10 @@ public static unsafe partial class Native
         sbyte* src, ulong srcLength, ulong* prefix, ulong prefixLength, ulong* rank,
         ulong rankLength, sbyte* dst, ulong dstLength);
     /// <summary>Replay a prefix from PrepareEqualization. Keep it immutable. Only visited bins are checked. Discard output and ranks after failure.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="prefix">Cumulative counts starting at zero, with one more entry than bins.</param>
+    /// <param name="rank">Mutable occurrence index per bin. Reuse across consecutive spans in one sweep.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void EqualizePreparedDenseInto(
         ReadOnlySpan<sbyte> src, ReadOnlySpan<ulong> prefix, Span<ulong> rank, Span<sbyte> dst)
     {
@@ -203,6 +264,11 @@ public static unsafe partial class Native
         sbyte* src, ulong srcLength, ulong* counts, ulong countsLength, ulong* prefix,
         ulong prefixLength, ulong* rank, ulong rankLength, sbyte* dst, ulong dstLength);
     /// <summary>Replay a dense histogram in sample order. Reuse prefix and advancing rank across spans.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="counts">Population of each histogram bin in coordinate order.</param>
+    /// <param name="prefix">Cumulative counts starting at zero, with one more entry than bins.</param>
+    /// <param name="rank">Mutable occurrence index per bin. Reuse across consecutive spans in one sweep.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void EqualizeDenseInto(
         ReadOnlySpan<sbyte> src, ReadOnlySpan<ulong> counts, ReadOnlySpan<ulong> prefix,
         Span<ulong> rank, Span<sbyte> dst)
@@ -224,6 +290,12 @@ public static unsafe partial class Native
         ulong countsLength, ulong* prefix, ulong prefixLength, ulong* rank, ulong rankLength,
         sbyte* dst, ulong dstLength);
     /// <summary>Equalize using sorted sparse keys with interpolation. Preserve rank across ordered spans.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="keys">Increasing sparse sample coordinates corresponding to counts.</param>
+    /// <param name="counts">Population of each histogram bin in coordinate order.</param>
+    /// <param name="prefix">Cumulative counts starting at zero, with one more entry than bins.</param>
+    /// <param name="rank">Mutable occurrence index per bin. Reuse across consecutive spans in one sweep.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void EqualizeKeysInto(
         ReadOnlySpan<sbyte> src, ReadOnlySpan<sbyte> keys, ReadOnlySpan<ulong> counts,
         ReadOnlySpan<ulong> prefix, Span<ulong> rank, Span<sbyte> dst)
@@ -246,6 +318,12 @@ public static unsafe partial class Native
         ulong countsLength, ulong* prefix, ulong prefixLength, ulong* rank, ulong rankLength,
         sbyte* dst, ulong dstLength);
     /// <summary>Replay a left-edge histogram with caller-owned prefix and running ranks.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="leftEdges">Increasing left edges in input intensity units, one per bin.</param>
+    /// <param name="counts">Population of each histogram bin in coordinate order.</param>
+    /// <param name="prefix">Cumulative counts starting at zero, with one more entry than bins.</param>
+    /// <param name="rank">Mutable occurrence index per bin. Reuse across consecutive spans in one sweep.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void EqualizeBinsInto(
         ReadOnlySpan<sbyte> src, ReadOnlySpan<double> leftEdges, ReadOnlySpan<ulong> counts,
         ReadOnlySpan<ulong> prefix, Span<ulong> rank, Span<sbyte> dst)
@@ -267,6 +345,12 @@ public static unsafe partial class Native
         sbyte* src, ulong srcLength, double mean, double stddev, ulong seed, ulong firstSample,
         sbyte* dst, ulong dstLength);
     /// <summary>Add Gaussian noise. Supply the global firstSample index to preserve the stream across partitions.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="mean">Mean of the added noise in intensity units.</param>
+    /// <param name="stddev">Standard deviation. Nonpositive values copy the input without adding the mean.</param>
+    /// <param name="seed">Seed shared by all pieces of the same indexed random sequence.</param>
+    /// <param name="firstSample">Zero-based global index of the first sample in this span.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void AddNormalInto(
         ReadOnlySpan<sbyte> src, double mean, double stddev, ulong seed, ulong firstSample,
         Span<sbyte> dst)
@@ -278,7 +362,12 @@ public static unsafe partial class Native
                 psrc, (ulong)src.Length, mean, stddev, seed, firstSample, pdst, (ulong)dst.Length));
     }
 
-    /// <summary>Use a caller-owned generator. Successful active calls advance it by the span length.</summary>
+    /// <summary>Add Gaussian noise with a caller-owned generator. Active calls advance it by the span length.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="mean">Mean of the added noise in intensity units.</param>
+    /// <param name="stddev">Standard deviation. Nonpositive values copy the input without adding the mean.</param>
+    /// <param name="rng">Caller-owned sequence. Reuse in logical sample order for reproducible partitioning.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void AddNormalInto(
         ReadOnlySpan<sbyte> src, double mean, double stddev, RandomGenerator rng, Span<sbyte> dst)
     {
@@ -291,7 +380,12 @@ public static unsafe partial class Native
     private static extern int cp_v1_add_poisson_i8(
         sbyte* src, ulong srcLength, double lambda, ulong seed, ulong firstSample, sbyte* dst,
         ulong dstLength);
-    /// <summary>Add Poisson noise using the seed and global sample position.</summary>
+    /// <summary>Add Poisson noise. The indexed overload uses the global sample position.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="lambda">Poisson rate, at most 2^40. A nonpositive rate copies the input.</param>
+    /// <param name="seed">Seed shared by all pieces of the same indexed random sequence.</param>
+    /// <param name="firstSample">Zero-based global index of the first sample in this span.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void AddPoissonInto(
         ReadOnlySpan<sbyte> src, double lambda, ulong seed, ulong firstSample, Span<sbyte> dst)
     {
@@ -302,7 +396,11 @@ public static unsafe partial class Native
                 psrc, (ulong)src.Length, lambda, seed, firstSample, pdst, (ulong)dst.Length));
     }
 
-    /// <summary>Use a caller-owned generator. Successful active calls advance it by the span length.</summary>
+    /// <summary>Add Poisson noise with a caller-owned generator. Active calls advance it by the span length.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="lambda">Poisson rate, at most 2^40. A nonpositive rate copies the input.</param>
+    /// <param name="rng">Caller-owned sequence. Reuse in logical sample order for reproducible partitioning.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void AddPoissonInto(
         ReadOnlySpan<sbyte> src, double lambda, RandomGenerator rng, Span<sbyte> dst)
     {
@@ -315,7 +413,14 @@ public static unsafe partial class Native
     private static extern int cp_v1_salt_and_pepper_i8(
         sbyte* src, ulong srcLength, double probability, double pepper, double salt, ulong seed,
         ulong firstSample, sbyte* dst, ulong dstLength);
-    /// <summary>Replace selected samples with pepper or salt using the seed and global sample position.</summary>
+    /// <summary>Replace selected samples with pepper or salt. The indexed overload uses the global sample position.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="probability">Replacement probability. Nonpositive values copy the input and values at least one replace every sample.</param>
+    /// <param name="pepper">Replacement value for the dark half of the random choices.</param>
+    /// <param name="salt">Replacement value for the light half of the random choices.</param>
+    /// <param name="seed">Seed shared by all pieces of the same indexed random sequence.</param>
+    /// <param name="firstSample">Zero-based global index of the first sample in this span.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void SaltAndPepperInto(
         ReadOnlySpan<sbyte> src, double probability, double pepper, double salt, ulong seed,
         ulong firstSample, Span<sbyte> dst)
@@ -328,7 +433,13 @@ public static unsafe partial class Native
                 (ulong)dst.Length));
     }
 
-    /// <summary>Use a caller-owned generator. Successful active calls advance it by the span length.</summary>
+    /// <summary>Replace selected samples with pepper or salt with a caller-owned generator. Active calls advance it by the span length.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="probability">Replacement probability. Nonpositive values copy the input and values at least one replace every sample.</param>
+    /// <param name="pepper">Replacement value for the dark half of the random choices.</param>
+    /// <param name="salt">Replacement value for the light half of the random choices.</param>
+    /// <param name="rng">Caller-owned sequence. Reuse in logical sample order for reproducible partitioning.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void SaltAndPepperInto(
         ReadOnlySpan<sbyte> src, double probability, double pepper, double salt, RandomGenerator rng,
         Span<sbyte> dst)
@@ -343,6 +454,10 @@ public static unsafe partial class Native
         ushort* src, ulong srcLength, ulong* prefix, ulong prefixLength, ulong* rank,
         ulong rankLength, ushort* dst, ulong dstLength);
     /// <summary>Replay a prefix from PrepareEqualization. Keep it immutable. Only visited bins are checked. Discard output and ranks after failure.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="prefix">Cumulative counts starting at zero, with one more entry than bins.</param>
+    /// <param name="rank">Mutable occurrence index per bin. Reuse across consecutive spans in one sweep.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void EqualizePreparedDenseInto(
         ReadOnlySpan<ushort> src, ReadOnlySpan<ulong> prefix, Span<ulong> rank, Span<ushort> dst)
     {
@@ -361,6 +476,11 @@ public static unsafe partial class Native
         ushort* src, ulong srcLength, ulong* counts, ulong countsLength, ulong* prefix,
         ulong prefixLength, ulong* rank, ulong rankLength, ushort* dst, ulong dstLength);
     /// <summary>Replay a dense histogram in sample order. Reuse prefix and advancing rank across spans.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="counts">Population of each histogram bin in coordinate order.</param>
+    /// <param name="prefix">Cumulative counts starting at zero, with one more entry than bins.</param>
+    /// <param name="rank">Mutable occurrence index per bin. Reuse across consecutive spans in one sweep.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void EqualizeDenseInto(
         ReadOnlySpan<ushort> src, ReadOnlySpan<ulong> counts, ReadOnlySpan<ulong> prefix,
         Span<ulong> rank, Span<ushort> dst)
@@ -382,6 +502,12 @@ public static unsafe partial class Native
         ulong countsLength, ulong* prefix, ulong prefixLength, ulong* rank, ulong rankLength,
         ushort* dst, ulong dstLength);
     /// <summary>Equalize using sorted sparse keys with interpolation. Preserve rank across ordered spans.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="keys">Increasing sparse sample coordinates corresponding to counts.</param>
+    /// <param name="counts">Population of each histogram bin in coordinate order.</param>
+    /// <param name="prefix">Cumulative counts starting at zero, with one more entry than bins.</param>
+    /// <param name="rank">Mutable occurrence index per bin. Reuse across consecutive spans in one sweep.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void EqualizeKeysInto(
         ReadOnlySpan<ushort> src, ReadOnlySpan<ushort> keys, ReadOnlySpan<ulong> counts,
         ReadOnlySpan<ulong> prefix, Span<ulong> rank, Span<ushort> dst)
@@ -404,6 +530,12 @@ public static unsafe partial class Native
         ulong countsLength, ulong* prefix, ulong prefixLength, ulong* rank, ulong rankLength,
         ushort* dst, ulong dstLength);
     /// <summary>Replay a left-edge histogram with caller-owned prefix and running ranks.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="leftEdges">Increasing left edges in input intensity units, one per bin.</param>
+    /// <param name="counts">Population of each histogram bin in coordinate order.</param>
+    /// <param name="prefix">Cumulative counts starting at zero, with one more entry than bins.</param>
+    /// <param name="rank">Mutable occurrence index per bin. Reuse across consecutive spans in one sweep.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void EqualizeBinsInto(
         ReadOnlySpan<ushort> src, ReadOnlySpan<double> leftEdges, ReadOnlySpan<ulong> counts,
         ReadOnlySpan<ulong> prefix, Span<ulong> rank, Span<ushort> dst)
@@ -425,6 +557,12 @@ public static unsafe partial class Native
         ushort* src, ulong srcLength, double mean, double stddev, ulong seed, ulong firstSample,
         ushort* dst, ulong dstLength);
     /// <summary>Add Gaussian noise. Supply the global firstSample index to preserve the stream across partitions.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="mean">Mean of the added noise in intensity units.</param>
+    /// <param name="stddev">Standard deviation. Nonpositive values copy the input without adding the mean.</param>
+    /// <param name="seed">Seed shared by all pieces of the same indexed random sequence.</param>
+    /// <param name="firstSample">Zero-based global index of the first sample in this span.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void AddNormalInto(
         ReadOnlySpan<ushort> src, double mean, double stddev, ulong seed, ulong firstSample,
         Span<ushort> dst)
@@ -436,7 +574,12 @@ public static unsafe partial class Native
                 psrc, (ulong)src.Length, mean, stddev, seed, firstSample, pdst, (ulong)dst.Length));
     }
 
-    /// <summary>Use a caller-owned generator. Successful active calls advance it by the span length.</summary>
+    /// <summary>Add Gaussian noise with a caller-owned generator. Active calls advance it by the span length.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="mean">Mean of the added noise in intensity units.</param>
+    /// <param name="stddev">Standard deviation. Nonpositive values copy the input without adding the mean.</param>
+    /// <param name="rng">Caller-owned sequence. Reuse in logical sample order for reproducible partitioning.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void AddNormalInto(
         ReadOnlySpan<ushort> src, double mean, double stddev, RandomGenerator rng, Span<ushort> dst)
     {
@@ -449,7 +592,12 @@ public static unsafe partial class Native
     private static extern int cp_v1_add_poisson_u16(
         ushort* src, ulong srcLength, double lambda, ulong seed, ulong firstSample, ushort* dst,
         ulong dstLength);
-    /// <summary>Add Poisson noise using the seed and global sample position.</summary>
+    /// <summary>Add Poisson noise. The indexed overload uses the global sample position.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="lambda">Poisson rate, at most 2^40. A nonpositive rate copies the input.</param>
+    /// <param name="seed">Seed shared by all pieces of the same indexed random sequence.</param>
+    /// <param name="firstSample">Zero-based global index of the first sample in this span.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void AddPoissonInto(
         ReadOnlySpan<ushort> src, double lambda, ulong seed, ulong firstSample, Span<ushort> dst)
     {
@@ -460,7 +608,11 @@ public static unsafe partial class Native
                 psrc, (ulong)src.Length, lambda, seed, firstSample, pdst, (ulong)dst.Length));
     }
 
-    /// <summary>Use a caller-owned generator. Successful active calls advance it by the span length.</summary>
+    /// <summary>Add Poisson noise with a caller-owned generator. Active calls advance it by the span length.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="lambda">Poisson rate, at most 2^40. A nonpositive rate copies the input.</param>
+    /// <param name="rng">Caller-owned sequence. Reuse in logical sample order for reproducible partitioning.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void AddPoissonInto(
         ReadOnlySpan<ushort> src, double lambda, RandomGenerator rng, Span<ushort> dst)
     {
@@ -473,7 +625,14 @@ public static unsafe partial class Native
     private static extern int cp_v1_salt_and_pepper_u16(
         ushort* src, ulong srcLength, double probability, double pepper, double salt, ulong seed,
         ulong firstSample, ushort* dst, ulong dstLength);
-    /// <summary>Replace selected samples with pepper or salt using the seed and global sample position.</summary>
+    /// <summary>Replace selected samples with pepper or salt. The indexed overload uses the global sample position.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="probability">Replacement probability. Nonpositive values copy the input and values at least one replace every sample.</param>
+    /// <param name="pepper">Replacement value for the dark half of the random choices.</param>
+    /// <param name="salt">Replacement value for the light half of the random choices.</param>
+    /// <param name="seed">Seed shared by all pieces of the same indexed random sequence.</param>
+    /// <param name="firstSample">Zero-based global index of the first sample in this span.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void SaltAndPepperInto(
         ReadOnlySpan<ushort> src, double probability, double pepper, double salt, ulong seed,
         ulong firstSample, Span<ushort> dst)
@@ -486,7 +645,13 @@ public static unsafe partial class Native
                 (ulong)dst.Length));
     }
 
-    /// <summary>Use a caller-owned generator. Successful active calls advance it by the span length.</summary>
+    /// <summary>Replace selected samples with pepper or salt with a caller-owned generator. Active calls advance it by the span length.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="probability">Replacement probability. Nonpositive values copy the input and values at least one replace every sample.</param>
+    /// <param name="pepper">Replacement value for the dark half of the random choices.</param>
+    /// <param name="salt">Replacement value for the light half of the random choices.</param>
+    /// <param name="rng">Caller-owned sequence. Reuse in logical sample order for reproducible partitioning.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void SaltAndPepperInto(
         ReadOnlySpan<ushort> src, double probability, double pepper, double salt,
         RandomGenerator rng, Span<ushort> dst)
@@ -501,6 +666,10 @@ public static unsafe partial class Native
         short* src, ulong srcLength, ulong* prefix, ulong prefixLength, ulong* rank,
         ulong rankLength, short* dst, ulong dstLength);
     /// <summary>Replay a prefix from PrepareEqualization. Keep it immutable. Only visited bins are checked. Discard output and ranks after failure.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="prefix">Cumulative counts starting at zero, with one more entry than bins.</param>
+    /// <param name="rank">Mutable occurrence index per bin. Reuse across consecutive spans in one sweep.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void EqualizePreparedDenseInto(
         ReadOnlySpan<short> src, ReadOnlySpan<ulong> prefix, Span<ulong> rank, Span<short> dst)
     {
@@ -519,6 +688,11 @@ public static unsafe partial class Native
         short* src, ulong srcLength, ulong* counts, ulong countsLength, ulong* prefix,
         ulong prefixLength, ulong* rank, ulong rankLength, short* dst, ulong dstLength);
     /// <summary>Replay a dense histogram in sample order. Reuse prefix and advancing rank across spans.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="counts">Population of each histogram bin in coordinate order.</param>
+    /// <param name="prefix">Cumulative counts starting at zero, with one more entry than bins.</param>
+    /// <param name="rank">Mutable occurrence index per bin. Reuse across consecutive spans in one sweep.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void EqualizeDenseInto(
         ReadOnlySpan<short> src, ReadOnlySpan<ulong> counts, ReadOnlySpan<ulong> prefix,
         Span<ulong> rank, Span<short> dst)
@@ -540,6 +714,12 @@ public static unsafe partial class Native
         ulong countsLength, ulong* prefix, ulong prefixLength, ulong* rank, ulong rankLength,
         short* dst, ulong dstLength);
     /// <summary>Equalize using sorted sparse keys with interpolation. Preserve rank across ordered spans.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="keys">Increasing sparse sample coordinates corresponding to counts.</param>
+    /// <param name="counts">Population of each histogram bin in coordinate order.</param>
+    /// <param name="prefix">Cumulative counts starting at zero, with one more entry than bins.</param>
+    /// <param name="rank">Mutable occurrence index per bin. Reuse across consecutive spans in one sweep.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void EqualizeKeysInto(
         ReadOnlySpan<short> src, ReadOnlySpan<short> keys, ReadOnlySpan<ulong> counts,
         ReadOnlySpan<ulong> prefix, Span<ulong> rank, Span<short> dst)
@@ -562,6 +742,12 @@ public static unsafe partial class Native
         ulong countsLength, ulong* prefix, ulong prefixLength, ulong* rank, ulong rankLength,
         short* dst, ulong dstLength);
     /// <summary>Replay a left-edge histogram with caller-owned prefix and running ranks.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="leftEdges">Increasing left edges in input intensity units, one per bin.</param>
+    /// <param name="counts">Population of each histogram bin in coordinate order.</param>
+    /// <param name="prefix">Cumulative counts starting at zero, with one more entry than bins.</param>
+    /// <param name="rank">Mutable occurrence index per bin. Reuse across consecutive spans in one sweep.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void EqualizeBinsInto(
         ReadOnlySpan<short> src, ReadOnlySpan<double> leftEdges, ReadOnlySpan<ulong> counts,
         ReadOnlySpan<ulong> prefix, Span<ulong> rank, Span<short> dst)
@@ -583,6 +769,12 @@ public static unsafe partial class Native
         short* src, ulong srcLength, double mean, double stddev, ulong seed, ulong firstSample,
         short* dst, ulong dstLength);
     /// <summary>Add Gaussian noise. Supply the global firstSample index to preserve the stream across partitions.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="mean">Mean of the added noise in intensity units.</param>
+    /// <param name="stddev">Standard deviation. Nonpositive values copy the input without adding the mean.</param>
+    /// <param name="seed">Seed shared by all pieces of the same indexed random sequence.</param>
+    /// <param name="firstSample">Zero-based global index of the first sample in this span.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void AddNormalInto(
         ReadOnlySpan<short> src, double mean, double stddev, ulong seed, ulong firstSample,
         Span<short> dst)
@@ -594,7 +786,12 @@ public static unsafe partial class Native
                 psrc, (ulong)src.Length, mean, stddev, seed, firstSample, pdst, (ulong)dst.Length));
     }
 
-    /// <summary>Use a caller-owned generator. Successful active calls advance it by the span length.</summary>
+    /// <summary>Add Gaussian noise with a caller-owned generator. Active calls advance it by the span length.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="mean">Mean of the added noise in intensity units.</param>
+    /// <param name="stddev">Standard deviation. Nonpositive values copy the input without adding the mean.</param>
+    /// <param name="rng">Caller-owned sequence. Reuse in logical sample order for reproducible partitioning.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void AddNormalInto(
         ReadOnlySpan<short> src, double mean, double stddev, RandomGenerator rng, Span<short> dst)
     {
@@ -607,7 +804,12 @@ public static unsafe partial class Native
     private static extern int cp_v1_add_poisson_i16(
         short* src, ulong srcLength, double lambda, ulong seed, ulong firstSample, short* dst,
         ulong dstLength);
-    /// <summary>Add Poisson noise using the seed and global sample position.</summary>
+    /// <summary>Add Poisson noise. The indexed overload uses the global sample position.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="lambda">Poisson rate, at most 2^40. A nonpositive rate copies the input.</param>
+    /// <param name="seed">Seed shared by all pieces of the same indexed random sequence.</param>
+    /// <param name="firstSample">Zero-based global index of the first sample in this span.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void AddPoissonInto(
         ReadOnlySpan<short> src, double lambda, ulong seed, ulong firstSample, Span<short> dst)
     {
@@ -618,7 +820,11 @@ public static unsafe partial class Native
                 psrc, (ulong)src.Length, lambda, seed, firstSample, pdst, (ulong)dst.Length));
     }
 
-    /// <summary>Use a caller-owned generator. Successful active calls advance it by the span length.</summary>
+    /// <summary>Add Poisson noise with a caller-owned generator. Active calls advance it by the span length.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="lambda">Poisson rate, at most 2^40. A nonpositive rate copies the input.</param>
+    /// <param name="rng">Caller-owned sequence. Reuse in logical sample order for reproducible partitioning.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void AddPoissonInto(
         ReadOnlySpan<short> src, double lambda, RandomGenerator rng, Span<short> dst)
     {
@@ -631,7 +837,14 @@ public static unsafe partial class Native
     private static extern int cp_v1_salt_and_pepper_i16(
         short* src, ulong srcLength, double probability, double pepper, double salt, ulong seed,
         ulong firstSample, short* dst, ulong dstLength);
-    /// <summary>Replace selected samples with pepper or salt using the seed and global sample position.</summary>
+    /// <summary>Replace selected samples with pepper or salt. The indexed overload uses the global sample position.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="probability">Replacement probability. Nonpositive values copy the input and values at least one replace every sample.</param>
+    /// <param name="pepper">Replacement value for the dark half of the random choices.</param>
+    /// <param name="salt">Replacement value for the light half of the random choices.</param>
+    /// <param name="seed">Seed shared by all pieces of the same indexed random sequence.</param>
+    /// <param name="firstSample">Zero-based global index of the first sample in this span.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void SaltAndPepperInto(
         ReadOnlySpan<short> src, double probability, double pepper, double salt, ulong seed,
         ulong firstSample, Span<short> dst)
@@ -644,7 +857,13 @@ public static unsafe partial class Native
                 (ulong)dst.Length));
     }
 
-    /// <summary>Use a caller-owned generator. Successful active calls advance it by the span length.</summary>
+    /// <summary>Replace selected samples with pepper or salt with a caller-owned generator. Active calls advance it by the span length.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="probability">Replacement probability. Nonpositive values copy the input and values at least one replace every sample.</param>
+    /// <param name="pepper">Replacement value for the dark half of the random choices.</param>
+    /// <param name="salt">Replacement value for the light half of the random choices.</param>
+    /// <param name="rng">Caller-owned sequence. Reuse in logical sample order for reproducible partitioning.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void SaltAndPepperInto(
         ReadOnlySpan<short> src, double probability, double pepper, double salt, RandomGenerator rng,
         Span<short> dst)
@@ -659,6 +878,12 @@ public static unsafe partial class Native
         uint* src, ulong srcLength, uint* keys, ulong keysLength, ulong* counts, ulong countsLength,
         ulong* prefix, ulong prefixLength, ulong* rank, ulong rankLength, uint* dst, ulong dstLength);
     /// <summary>Equalize using sorted sparse keys with interpolation. Preserve rank across ordered spans.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="keys">Increasing sparse sample coordinates corresponding to counts.</param>
+    /// <param name="counts">Population of each histogram bin in coordinate order.</param>
+    /// <param name="prefix">Cumulative counts starting at zero, with one more entry than bins.</param>
+    /// <param name="rank">Mutable occurrence index per bin. Reuse across consecutive spans in one sweep.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void EqualizeKeysInto(
         ReadOnlySpan<uint> src, ReadOnlySpan<uint> keys, ReadOnlySpan<ulong> counts,
         ReadOnlySpan<ulong> prefix, Span<ulong> rank, Span<uint> dst)
@@ -681,6 +906,12 @@ public static unsafe partial class Native
         ulong countsLength, ulong* prefix, ulong prefixLength, ulong* rank, ulong rankLength,
         uint* dst, ulong dstLength);
     /// <summary>Replay a left-edge histogram with caller-owned prefix and running ranks.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="leftEdges">Increasing left edges in input intensity units, one per bin.</param>
+    /// <param name="counts">Population of each histogram bin in coordinate order.</param>
+    /// <param name="prefix">Cumulative counts starting at zero, with one more entry than bins.</param>
+    /// <param name="rank">Mutable occurrence index per bin. Reuse across consecutive spans in one sweep.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void EqualizeBinsInto(
         ReadOnlySpan<uint> src, ReadOnlySpan<double> leftEdges, ReadOnlySpan<ulong> counts,
         ReadOnlySpan<ulong> prefix, Span<ulong> rank, Span<uint> dst)
@@ -702,6 +933,12 @@ public static unsafe partial class Native
         uint* src, ulong srcLength, double mean, double stddev, ulong seed, ulong firstSample,
         uint* dst, ulong dstLength);
     /// <summary>Add Gaussian noise. Supply the global firstSample index to preserve the stream across partitions.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="mean">Mean of the added noise in intensity units.</param>
+    /// <param name="stddev">Standard deviation. Nonpositive values copy the input without adding the mean.</param>
+    /// <param name="seed">Seed shared by all pieces of the same indexed random sequence.</param>
+    /// <param name="firstSample">Zero-based global index of the first sample in this span.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void AddNormalInto(
         ReadOnlySpan<uint> src, double mean, double stddev, ulong seed, ulong firstSample,
         Span<uint> dst)
@@ -713,7 +950,12 @@ public static unsafe partial class Native
                 psrc, (ulong)src.Length, mean, stddev, seed, firstSample, pdst, (ulong)dst.Length));
     }
 
-    /// <summary>Use a caller-owned generator. Successful active calls advance it by the span length.</summary>
+    /// <summary>Add Gaussian noise with a caller-owned generator. Active calls advance it by the span length.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="mean">Mean of the added noise in intensity units.</param>
+    /// <param name="stddev">Standard deviation. Nonpositive values copy the input without adding the mean.</param>
+    /// <param name="rng">Caller-owned sequence. Reuse in logical sample order for reproducible partitioning.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void AddNormalInto(
         ReadOnlySpan<uint> src, double mean, double stddev, RandomGenerator rng, Span<uint> dst)
     {
@@ -726,7 +968,12 @@ public static unsafe partial class Native
     private static extern int cp_v1_add_poisson_u32(
         uint* src, ulong srcLength, double lambda, ulong seed, ulong firstSample, uint* dst,
         ulong dstLength);
-    /// <summary>Add Poisson noise using the seed and global sample position.</summary>
+    /// <summary>Add Poisson noise. The indexed overload uses the global sample position.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="lambda">Poisson rate, at most 2^40. A nonpositive rate copies the input.</param>
+    /// <param name="seed">Seed shared by all pieces of the same indexed random sequence.</param>
+    /// <param name="firstSample">Zero-based global index of the first sample in this span.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void AddPoissonInto(
         ReadOnlySpan<uint> src, double lambda, ulong seed, ulong firstSample, Span<uint> dst)
     {
@@ -737,7 +984,11 @@ public static unsafe partial class Native
                 psrc, (ulong)src.Length, lambda, seed, firstSample, pdst, (ulong)dst.Length));
     }
 
-    /// <summary>Use a caller-owned generator. Successful active calls advance it by the span length.</summary>
+    /// <summary>Add Poisson noise with a caller-owned generator. Active calls advance it by the span length.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="lambda">Poisson rate, at most 2^40. A nonpositive rate copies the input.</param>
+    /// <param name="rng">Caller-owned sequence. Reuse in logical sample order for reproducible partitioning.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void AddPoissonInto(
         ReadOnlySpan<uint> src, double lambda, RandomGenerator rng, Span<uint> dst)
     {
@@ -750,7 +1001,14 @@ public static unsafe partial class Native
     private static extern int cp_v1_salt_and_pepper_u32(
         uint* src, ulong srcLength, double probability, double pepper, double salt, ulong seed,
         ulong firstSample, uint* dst, ulong dstLength);
-    /// <summary>Replace selected samples with pepper or salt using the seed and global sample position.</summary>
+    /// <summary>Replace selected samples with pepper or salt. The indexed overload uses the global sample position.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="probability">Replacement probability. Nonpositive values copy the input and values at least one replace every sample.</param>
+    /// <param name="pepper">Replacement value for the dark half of the random choices.</param>
+    /// <param name="salt">Replacement value for the light half of the random choices.</param>
+    /// <param name="seed">Seed shared by all pieces of the same indexed random sequence.</param>
+    /// <param name="firstSample">Zero-based global index of the first sample in this span.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void SaltAndPepperInto(
         ReadOnlySpan<uint> src, double probability, double pepper, double salt, ulong seed,
         ulong firstSample, Span<uint> dst)
@@ -763,7 +1021,13 @@ public static unsafe partial class Native
                 (ulong)dst.Length));
     }
 
-    /// <summary>Use a caller-owned generator. Successful active calls advance it by the span length.</summary>
+    /// <summary>Replace selected samples with pepper or salt with a caller-owned generator. Active calls advance it by the span length.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="probability">Replacement probability. Nonpositive values copy the input and values at least one replace every sample.</param>
+    /// <param name="pepper">Replacement value for the dark half of the random choices.</param>
+    /// <param name="salt">Replacement value for the light half of the random choices.</param>
+    /// <param name="rng">Caller-owned sequence. Reuse in logical sample order for reproducible partitioning.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void SaltAndPepperInto(
         ReadOnlySpan<uint> src, double probability, double pepper, double salt, RandomGenerator rng,
         Span<uint> dst)
@@ -778,6 +1042,12 @@ public static unsafe partial class Native
         int* src, ulong srcLength, int* keys, ulong keysLength, ulong* counts, ulong countsLength,
         ulong* prefix, ulong prefixLength, ulong* rank, ulong rankLength, int* dst, ulong dstLength);
     /// <summary>Equalize using sorted sparse keys with interpolation. Preserve rank across ordered spans.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="keys">Increasing sparse sample coordinates corresponding to counts.</param>
+    /// <param name="counts">Population of each histogram bin in coordinate order.</param>
+    /// <param name="prefix">Cumulative counts starting at zero, with one more entry than bins.</param>
+    /// <param name="rank">Mutable occurrence index per bin. Reuse across consecutive spans in one sweep.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void EqualizeKeysInto(
         ReadOnlySpan<int> src, ReadOnlySpan<int> keys, ReadOnlySpan<ulong> counts,
         ReadOnlySpan<ulong> prefix, Span<ulong> rank, Span<int> dst)
@@ -800,6 +1070,12 @@ public static unsafe partial class Native
         ulong countsLength, ulong* prefix, ulong prefixLength, ulong* rank, ulong rankLength,
         int* dst, ulong dstLength);
     /// <summary>Replay a left-edge histogram with caller-owned prefix and running ranks.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="leftEdges">Increasing left edges in input intensity units, one per bin.</param>
+    /// <param name="counts">Population of each histogram bin in coordinate order.</param>
+    /// <param name="prefix">Cumulative counts starting at zero, with one more entry than bins.</param>
+    /// <param name="rank">Mutable occurrence index per bin. Reuse across consecutive spans in one sweep.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void EqualizeBinsInto(
         ReadOnlySpan<int> src, ReadOnlySpan<double> leftEdges, ReadOnlySpan<ulong> counts,
         ReadOnlySpan<ulong> prefix, Span<ulong> rank, Span<int> dst)
@@ -821,6 +1097,12 @@ public static unsafe partial class Native
         int* src, ulong srcLength, double mean, double stddev, ulong seed, ulong firstSample,
         int* dst, ulong dstLength);
     /// <summary>Add Gaussian noise. Supply the global firstSample index to preserve the stream across partitions.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="mean">Mean of the added noise in intensity units.</param>
+    /// <param name="stddev">Standard deviation. Nonpositive values copy the input without adding the mean.</param>
+    /// <param name="seed">Seed shared by all pieces of the same indexed random sequence.</param>
+    /// <param name="firstSample">Zero-based global index of the first sample in this span.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void AddNormalInto(
         ReadOnlySpan<int> src, double mean, double stddev, ulong seed, ulong firstSample,
         Span<int> dst)
@@ -832,7 +1114,12 @@ public static unsafe partial class Native
                 psrc, (ulong)src.Length, mean, stddev, seed, firstSample, pdst, (ulong)dst.Length));
     }
 
-    /// <summary>Use a caller-owned generator. Successful active calls advance it by the span length.</summary>
+    /// <summary>Add Gaussian noise with a caller-owned generator. Active calls advance it by the span length.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="mean">Mean of the added noise in intensity units.</param>
+    /// <param name="stddev">Standard deviation. Nonpositive values copy the input without adding the mean.</param>
+    /// <param name="rng">Caller-owned sequence. Reuse in logical sample order for reproducible partitioning.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void AddNormalInto(
         ReadOnlySpan<int> src, double mean, double stddev, RandomGenerator rng, Span<int> dst)
     {
@@ -845,7 +1132,12 @@ public static unsafe partial class Native
     private static extern int cp_v1_add_poisson_i32(
         int* src, ulong srcLength, double lambda, ulong seed, ulong firstSample, int* dst,
         ulong dstLength);
-    /// <summary>Add Poisson noise using the seed and global sample position.</summary>
+    /// <summary>Add Poisson noise. The indexed overload uses the global sample position.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="lambda">Poisson rate, at most 2^40. A nonpositive rate copies the input.</param>
+    /// <param name="seed">Seed shared by all pieces of the same indexed random sequence.</param>
+    /// <param name="firstSample">Zero-based global index of the first sample in this span.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void AddPoissonInto(
         ReadOnlySpan<int> src, double lambda, ulong seed, ulong firstSample, Span<int> dst)
     {
@@ -856,7 +1148,11 @@ public static unsafe partial class Native
                 psrc, (ulong)src.Length, lambda, seed, firstSample, pdst, (ulong)dst.Length));
     }
 
-    /// <summary>Use a caller-owned generator. Successful active calls advance it by the span length.</summary>
+    /// <summary>Add Poisson noise with a caller-owned generator. Active calls advance it by the span length.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="lambda">Poisson rate, at most 2^40. A nonpositive rate copies the input.</param>
+    /// <param name="rng">Caller-owned sequence. Reuse in logical sample order for reproducible partitioning.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void AddPoissonInto(
         ReadOnlySpan<int> src, double lambda, RandomGenerator rng, Span<int> dst)
     {
@@ -869,7 +1165,14 @@ public static unsafe partial class Native
     private static extern int cp_v1_salt_and_pepper_i32(
         int* src, ulong srcLength, double probability, double pepper, double salt, ulong seed,
         ulong firstSample, int* dst, ulong dstLength);
-    /// <summary>Replace selected samples with pepper or salt using the seed and global sample position.</summary>
+    /// <summary>Replace selected samples with pepper or salt. The indexed overload uses the global sample position.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="probability">Replacement probability. Nonpositive values copy the input and values at least one replace every sample.</param>
+    /// <param name="pepper">Replacement value for the dark half of the random choices.</param>
+    /// <param name="salt">Replacement value for the light half of the random choices.</param>
+    /// <param name="seed">Seed shared by all pieces of the same indexed random sequence.</param>
+    /// <param name="firstSample">Zero-based global index of the first sample in this span.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void SaltAndPepperInto(
         ReadOnlySpan<int> src, double probability, double pepper, double salt, ulong seed,
         ulong firstSample, Span<int> dst)
@@ -882,7 +1185,13 @@ public static unsafe partial class Native
                 (ulong)dst.Length));
     }
 
-    /// <summary>Use a caller-owned generator. Successful active calls advance it by the span length.</summary>
+    /// <summary>Replace selected samples with pepper or salt with a caller-owned generator. Active calls advance it by the span length.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="probability">Replacement probability. Nonpositive values copy the input and values at least one replace every sample.</param>
+    /// <param name="pepper">Replacement value for the dark half of the random choices.</param>
+    /// <param name="salt">Replacement value for the light half of the random choices.</param>
+    /// <param name="rng">Caller-owned sequence. Reuse in logical sample order for reproducible partitioning.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void SaltAndPepperInto(
         ReadOnlySpan<int> src, double probability, double pepper, double salt, RandomGenerator rng,
         Span<int> dst)
@@ -898,6 +1207,12 @@ public static unsafe partial class Native
         ulong countsLength, ulong* prefix, ulong prefixLength, ulong* rank, ulong rankLength,
         float* dst, ulong dstLength);
     /// <summary>Equalize using sorted sparse keys with interpolation. Preserve rank across ordered spans.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="keys">Increasing sparse sample coordinates corresponding to counts.</param>
+    /// <param name="counts">Population of each histogram bin in coordinate order.</param>
+    /// <param name="prefix">Cumulative counts starting at zero, with one more entry than bins.</param>
+    /// <param name="rank">Mutable occurrence index per bin. Reuse across consecutive spans in one sweep.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void EqualizeKeysInto(
         ReadOnlySpan<float> src, ReadOnlySpan<float> keys, ReadOnlySpan<ulong> counts,
         ReadOnlySpan<ulong> prefix, Span<ulong> rank, Span<float> dst)
@@ -920,6 +1235,12 @@ public static unsafe partial class Native
         ulong countsLength, ulong* prefix, ulong prefixLength, ulong* rank, ulong rankLength,
         float* dst, ulong dstLength);
     /// <summary>Replay a left-edge histogram with caller-owned prefix and running ranks.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="leftEdges">Increasing left edges in input intensity units, one per bin.</param>
+    /// <param name="counts">Population of each histogram bin in coordinate order.</param>
+    /// <param name="prefix">Cumulative counts starting at zero, with one more entry than bins.</param>
+    /// <param name="rank">Mutable occurrence index per bin. Reuse across consecutive spans in one sweep.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void EqualizeBinsInto(
         ReadOnlySpan<float> src, ReadOnlySpan<double> leftEdges, ReadOnlySpan<ulong> counts,
         ReadOnlySpan<ulong> prefix, Span<ulong> rank, Span<float> dst)
@@ -941,6 +1262,12 @@ public static unsafe partial class Native
         float* src, ulong srcLength, double mean, double stddev, ulong seed, ulong firstSample,
         float* dst, ulong dstLength);
     /// <summary>Add Gaussian noise. Supply the global firstSample index to preserve the stream across partitions.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="mean">Mean of the added noise in intensity units.</param>
+    /// <param name="stddev">Standard deviation. Nonpositive values copy the input without adding the mean.</param>
+    /// <param name="seed">Seed shared by all pieces of the same indexed random sequence.</param>
+    /// <param name="firstSample">Zero-based global index of the first sample in this span.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void AddNormalInto(
         ReadOnlySpan<float> src, double mean, double stddev, ulong seed, ulong firstSample,
         Span<float> dst)
@@ -952,7 +1279,12 @@ public static unsafe partial class Native
                 psrc, (ulong)src.Length, mean, stddev, seed, firstSample, pdst, (ulong)dst.Length));
     }
 
-    /// <summary>Use a caller-owned generator. Successful active calls advance it by the span length.</summary>
+    /// <summary>Add Gaussian noise with a caller-owned generator. Active calls advance it by the span length.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="mean">Mean of the added noise in intensity units.</param>
+    /// <param name="stddev">Standard deviation. Nonpositive values copy the input without adding the mean.</param>
+    /// <param name="rng">Caller-owned sequence. Reuse in logical sample order for reproducible partitioning.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void AddNormalInto(
         ReadOnlySpan<float> src, double mean, double stddev, RandomGenerator rng, Span<float> dst)
     {
@@ -965,7 +1297,12 @@ public static unsafe partial class Native
     private static extern int cp_v1_add_poisson_f32(
         float* src, ulong srcLength, double lambda, ulong seed, ulong firstSample, float* dst,
         ulong dstLength);
-    /// <summary>Add Poisson noise using the seed and global sample position.</summary>
+    /// <summary>Add Poisson noise. The indexed overload uses the global sample position.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="lambda">Poisson rate, at most 2^40. A nonpositive rate copies the input.</param>
+    /// <param name="seed">Seed shared by all pieces of the same indexed random sequence.</param>
+    /// <param name="firstSample">Zero-based global index of the first sample in this span.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void AddPoissonInto(
         ReadOnlySpan<float> src, double lambda, ulong seed, ulong firstSample, Span<float> dst)
     {
@@ -976,7 +1313,11 @@ public static unsafe partial class Native
                 psrc, (ulong)src.Length, lambda, seed, firstSample, pdst, (ulong)dst.Length));
     }
 
-    /// <summary>Use a caller-owned generator. Successful active calls advance it by the span length.</summary>
+    /// <summary>Add Poisson noise with a caller-owned generator. Active calls advance it by the span length.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="lambda">Poisson rate, at most 2^40. A nonpositive rate copies the input.</param>
+    /// <param name="rng">Caller-owned sequence. Reuse in logical sample order for reproducible partitioning.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void AddPoissonInto(
         ReadOnlySpan<float> src, double lambda, RandomGenerator rng, Span<float> dst)
     {
@@ -989,7 +1330,14 @@ public static unsafe partial class Native
     private static extern int cp_v1_salt_and_pepper_f32(
         float* src, ulong srcLength, double probability, double pepper, double salt, ulong seed,
         ulong firstSample, float* dst, ulong dstLength);
-    /// <summary>Replace selected samples with pepper or salt using the seed and global sample position.</summary>
+    /// <summary>Replace selected samples with pepper or salt. The indexed overload uses the global sample position.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="probability">Replacement probability. Nonpositive values copy the input and values at least one replace every sample.</param>
+    /// <param name="pepper">Replacement value for the dark half of the random choices.</param>
+    /// <param name="salt">Replacement value for the light half of the random choices.</param>
+    /// <param name="seed">Seed shared by all pieces of the same indexed random sequence.</param>
+    /// <param name="firstSample">Zero-based global index of the first sample in this span.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void SaltAndPepperInto(
         ReadOnlySpan<float> src, double probability, double pepper, double salt, ulong seed,
         ulong firstSample, Span<float> dst)
@@ -1002,7 +1350,13 @@ public static unsafe partial class Native
                 (ulong)dst.Length));
     }
 
-    /// <summary>Use a caller-owned generator. Successful active calls advance it by the span length.</summary>
+    /// <summary>Replace selected samples with pepper or salt with a caller-owned generator. Active calls advance it by the span length.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="probability">Replacement probability. Nonpositive values copy the input and values at least one replace every sample.</param>
+    /// <param name="pepper">Replacement value for the dark half of the random choices.</param>
+    /// <param name="salt">Replacement value for the light half of the random choices.</param>
+    /// <param name="rng">Caller-owned sequence. Reuse in logical sample order for reproducible partitioning.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void SaltAndPepperInto(
         ReadOnlySpan<float> src, double probability, double pepper, double salt, RandomGenerator rng,
         Span<float> dst)
@@ -1018,6 +1372,12 @@ public static unsafe partial class Native
         ulong countsLength, ulong* prefix, ulong prefixLength, ulong* rank, ulong rankLength,
         double* dst, ulong dstLength);
     /// <summary>Equalize using sorted sparse keys with interpolation. Preserve rank across ordered spans.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="keys">Increasing sparse sample coordinates corresponding to counts.</param>
+    /// <param name="counts">Population of each histogram bin in coordinate order.</param>
+    /// <param name="prefix">Cumulative counts starting at zero, with one more entry than bins.</param>
+    /// <param name="rank">Mutable occurrence index per bin. Reuse across consecutive spans in one sweep.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void EqualizeKeysInto(
         ReadOnlySpan<double> src, ReadOnlySpan<double> keys, ReadOnlySpan<ulong> counts,
         ReadOnlySpan<ulong> prefix, Span<ulong> rank, Span<double> dst)
@@ -1040,6 +1400,12 @@ public static unsafe partial class Native
         ulong countsLength, ulong* prefix, ulong prefixLength, ulong* rank, ulong rankLength,
         double* dst, ulong dstLength);
     /// <summary>Replay a left-edge histogram with caller-owned prefix and running ranks.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="leftEdges">Increasing left edges in input intensity units, one per bin.</param>
+    /// <param name="counts">Population of each histogram bin in coordinate order.</param>
+    /// <param name="prefix">Cumulative counts starting at zero, with one more entry than bins.</param>
+    /// <param name="rank">Mutable occurrence index per bin. Reuse across consecutive spans in one sweep.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void EqualizeBinsInto(
         ReadOnlySpan<double> src, ReadOnlySpan<double> leftEdges, ReadOnlySpan<ulong> counts,
         ReadOnlySpan<ulong> prefix, Span<ulong> rank, Span<double> dst)
@@ -1061,6 +1427,12 @@ public static unsafe partial class Native
         double* src, ulong srcLength, double mean, double stddev, ulong seed, ulong firstSample,
         double* dst, ulong dstLength);
     /// <summary>Add Gaussian noise. Supply the global firstSample index to preserve the stream across partitions.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="mean">Mean of the added noise in intensity units.</param>
+    /// <param name="stddev">Standard deviation. Nonpositive values copy the input without adding the mean.</param>
+    /// <param name="seed">Seed shared by all pieces of the same indexed random sequence.</param>
+    /// <param name="firstSample">Zero-based global index of the first sample in this span.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void AddNormalInto(
         ReadOnlySpan<double> src, double mean, double stddev, ulong seed, ulong firstSample,
         Span<double> dst)
@@ -1072,7 +1444,12 @@ public static unsafe partial class Native
                 psrc, (ulong)src.Length, mean, stddev, seed, firstSample, pdst, (ulong)dst.Length));
     }
 
-    /// <summary>Use a caller-owned generator. Successful active calls advance it by the span length.</summary>
+    /// <summary>Add Gaussian noise with a caller-owned generator. Active calls advance it by the span length.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="mean">Mean of the added noise in intensity units.</param>
+    /// <param name="stddev">Standard deviation. Nonpositive values copy the input without adding the mean.</param>
+    /// <param name="rng">Caller-owned sequence. Reuse in logical sample order for reproducible partitioning.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void AddNormalInto(
         ReadOnlySpan<double> src, double mean, double stddev, RandomGenerator rng, Span<double> dst)
     {
@@ -1085,7 +1462,12 @@ public static unsafe partial class Native
     private static extern int cp_v1_add_poisson_f64(
         double* src, ulong srcLength, double lambda, ulong seed, ulong firstSample, double* dst,
         ulong dstLength);
-    /// <summary>Add Poisson noise using the seed and global sample position.</summary>
+    /// <summary>Add Poisson noise. The indexed overload uses the global sample position.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="lambda">Poisson rate, at most 2^40. A nonpositive rate copies the input.</param>
+    /// <param name="seed">Seed shared by all pieces of the same indexed random sequence.</param>
+    /// <param name="firstSample">Zero-based global index of the first sample in this span.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void AddPoissonInto(
         ReadOnlySpan<double> src, double lambda, ulong seed, ulong firstSample, Span<double> dst)
     {
@@ -1096,7 +1478,11 @@ public static unsafe partial class Native
                 psrc, (ulong)src.Length, lambda, seed, firstSample, pdst, (ulong)dst.Length));
     }
 
-    /// <summary>Use a caller-owned generator. Successful active calls advance it by the span length.</summary>
+    /// <summary>Add Poisson noise with a caller-owned generator. Active calls advance it by the span length.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="lambda">Poisson rate, at most 2^40. A nonpositive rate copies the input.</param>
+    /// <param name="rng">Caller-owned sequence. Reuse in logical sample order for reproducible partitioning.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void AddPoissonInto(
         ReadOnlySpan<double> src, double lambda, RandomGenerator rng, Span<double> dst)
     {
@@ -1109,7 +1495,14 @@ public static unsafe partial class Native
     private static extern int cp_v1_salt_and_pepper_f64(
         double* src, ulong srcLength, double probability, double pepper, double salt, ulong seed,
         ulong firstSample, double* dst, ulong dstLength);
-    /// <summary>Replace selected samples with pepper or salt using the seed and global sample position.</summary>
+    /// <summary>Replace selected samples with pepper or salt. The indexed overload uses the global sample position.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="probability">Replacement probability. Nonpositive values copy the input and values at least one replace every sample.</param>
+    /// <param name="pepper">Replacement value for the dark half of the random choices.</param>
+    /// <param name="salt">Replacement value for the light half of the random choices.</param>
+    /// <param name="seed">Seed shared by all pieces of the same indexed random sequence.</param>
+    /// <param name="firstSample">Zero-based global index of the first sample in this span.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void SaltAndPepperInto(
         ReadOnlySpan<double> src, double probability, double pepper, double salt, ulong seed,
         ulong firstSample, Span<double> dst)
@@ -1122,7 +1515,13 @@ public static unsafe partial class Native
                 (ulong)dst.Length));
     }
 
-    /// <summary>Use a caller-owned generator. Successful active calls advance it by the span length.</summary>
+    /// <summary>Replace selected samples with pepper or salt with a caller-owned generator. Active calls advance it by the span length.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="probability">Replacement probability. Nonpositive values copy the input and values at least one replace every sample.</param>
+    /// <param name="pepper">Replacement value for the dark half of the random choices.</param>
+    /// <param name="salt">Replacement value for the light half of the random choices.</param>
+    /// <param name="rng">Caller-owned sequence. Reuse in logical sample order for reproducible partitioning.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void SaltAndPepperInto(
         ReadOnlySpan<double> src, double probability, double pepper, double salt,
         RandomGenerator rng, Span<double> dst)
@@ -1138,6 +1537,12 @@ public static unsafe partial class Native
         ulong countsLength, ulong* prefix, ulong prefixLength, ulong* rank, ulong rankLength,
         ulong* dst, ulong dstLength);
     /// <summary>Equalize using sorted sparse keys with interpolation. Preserve rank across ordered spans.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="keys">Increasing sparse sample coordinates corresponding to counts.</param>
+    /// <param name="counts">Population of each histogram bin in coordinate order.</param>
+    /// <param name="prefix">Cumulative counts starting at zero, with one more entry than bins.</param>
+    /// <param name="rank">Mutable occurrence index per bin. Reuse across consecutive spans in one sweep.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void EqualizeKeysInto(
         ReadOnlySpan<ulong> src, ReadOnlySpan<ulong> keys, ReadOnlySpan<ulong> counts,
         ReadOnlySpan<ulong> prefix, Span<ulong> rank, Span<ulong> dst)
@@ -1159,6 +1564,12 @@ public static unsafe partial class Native
         long* src, ulong srcLength, long* keys, ulong keysLength, ulong* counts, ulong countsLength,
         ulong* prefix, ulong prefixLength, ulong* rank, ulong rankLength, long* dst, ulong dstLength);
     /// <summary>Equalize using sorted sparse keys with interpolation. Preserve rank across ordered spans.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="keys">Increasing sparse sample coordinates corresponding to counts.</param>
+    /// <param name="counts">Population of each histogram bin in coordinate order.</param>
+    /// <param name="prefix">Cumulative counts starting at zero, with one more entry than bins.</param>
+    /// <param name="rank">Mutable occurrence index per bin. Reuse across consecutive spans in one sweep.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void EqualizeKeysInto(
         ReadOnlySpan<long> src, ReadOnlySpan<long> keys, ReadOnlySpan<ulong> counts,
         ReadOnlySpan<ulong> prefix, Span<ulong> rank, Span<long> dst)

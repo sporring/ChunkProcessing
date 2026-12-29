@@ -11,6 +11,12 @@ pub enum TensorResponse {
 }
 
 /// Score xx, xy, xz, yy, yz, zz directly, without materializing invariants.
+///
+/// # Arguments
+///
+/// * `src` — Six aligned upper-triangular component slices in XX, XY, XZ, YY, YZ, ZZ order.
+/// * `kind` — Formula for reducing each symmetric matrix to a scalar response.
+/// * `dst` — One response per input matrix.
 pub fn tensor_response3_into(
     src: SymmetricMatrix3<&[f32]>,
     kind: TensorResponse,
@@ -53,6 +59,14 @@ pub fn tensor_response3_into(
 }
 
 /// Emit only interior XY offsets. Supplied Z neighbors are always real data.
+///
+/// # Arguments
+///
+/// * `planes` — Previous, center and next response planes in Z order. Supply real neighbors.
+/// * `[h, w]` — Positive plane height and width. X varies fastest.
+/// * `threshold` — Inclusive cutoff. NaN selects nothing. Ties with neighbors are rejected.
+/// * `indices` — Writable row-major XY offsets. Reserve one per interior pixel and read only
+///   the returned prefix.
 pub fn strict_maxima_plane_into(
     planes: [&[f32]; 3],
     [h, w]: [usize; 2],
@@ -181,6 +195,13 @@ fn jacobi_spectrum([a, b, c, d, e, f]: [f64; 6]) -> [f64; 3] {
 }
 
 /// Score six Hessian planes in xx, xy, xz, yy, yz, zz order.
+///
+/// # Arguments
+///
+/// * `src` — Six aligned upper-triangular component slices in XX, XY, XZ, YY, YZ, ZZ order.
+/// * `kind` — Formula for reducing each symmetric matrix to a scalar response.
+/// * `sigma` — Detector scale in samples used for sixth-power normalization.
+/// * `dst` — One response per input matrix.
 pub fn hessian_response3_into(
     src: SymmetricMatrix3<&[f32]>,
     kind: HessianResponse,
@@ -231,6 +252,16 @@ pub fn hessian_response3_into(
 }
 
 /// One already differenced scale neighborhood. None denotes a real endpoint.
+///
+/// # Arguments
+///
+/// * `lower` — Previous scale, or None at the first scale.
+/// * `current` — Three consecutive response planes centered on the plane being tested.
+/// * `upper` — Next scale, or None at the final scale.
+/// * `[h, w]` — Positive plane height and width. X varies fastest.
+/// * `contrast` — Finite nonnegative cutoff on absolute response. Supply at least one adjacent scale.
+/// * `indices` — Writable row-major XY offsets. Reserve one per interior pixel and read only
+///   the returned prefix.
 pub fn strict_scale_extrema_plane_into(
     lower: Option<[&[f32]; 3]>,
     current: [&[f32]; 3],

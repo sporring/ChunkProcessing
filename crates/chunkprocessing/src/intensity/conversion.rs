@@ -2,6 +2,11 @@ use super::map_into;
 use crate::region::Result;
 
 /// Convert each sample using the destination's From implementation.
+///
+/// # Arguments
+///
+/// * `a` — First operand in sample order.
+/// * `out` — Writable result storage with one element per active input position.
 pub fn cast_into<T: Copy, U: From<T>>(a: &[T], out: &mut [U]) -> Result<()> {
     map_into(a, out, U::from)
 }
@@ -69,6 +74,11 @@ impl SaturatingFrom<f64> for f64 {
 }
 
 /// Convert samples with saturation and nearest-even rounding for integer destinations.
+///
+/// # Arguments
+///
+/// * `src` — Active input samples in logical order, excluding unused capacity.
+/// * `dst` — Writable result storage with one element per active input position.
 pub fn saturating_cast_into<T: Copy, U: SaturatingFrom<T>>(src: &[T], dst: &mut [U]) -> Result<()> {
     map_into(src, dst, U::saturated)
 }

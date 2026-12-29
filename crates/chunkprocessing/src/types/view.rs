@@ -69,6 +69,12 @@ pub struct ViewMut<'a, T, const D: usize> {
 macro_rules! constructors {
     ($slice:ty) => {
         /// Borrow a dense array at the origin. Extra capacity beyond the logical extents is ignored.
+        ///
+        /// # Arguments
+        ///
+        /// * `data` — Contiguous samples in row-major order. Supply at least the product of the
+        ///   extents. Unused trailing capacity is allowed.
+        /// * `extents` — Positive axis lengths in logical array order, last axis fastest.
         pub fn new(data: $slice, extents: [u64; D]) -> Result<Self> {
             Ok(Self {
                 layout: Layout::new(extents, None, data.len())?,
@@ -76,6 +82,13 @@ macro_rules! constructors {
             })
         }
         /// Borrow padded rows with strides in elements. The last stride must be one and rows must be disjoint.
+        ///
+        /// # Arguments
+        ///
+        /// * `data` — Backing storage in logical order.
+        /// * `extents` — Positive axis lengths in logical array order, last axis fastest.
+        /// * `strides` — Element steps. X must have stride one and rows and higher axes
+        ///   must not overlap. Include the gaps in the backing slice.
         pub fn strided(data: $slice, extents: [u64; D], strides: [usize; D]) -> Result<Self> {
             Ok(Self {
                 layout: Layout::new(extents, Some(strides), data.len())?,
@@ -83,6 +96,10 @@ macro_rules! constructors {
             })
         }
         /// Relocate in the logical domain without moving the data pointer.
+        ///
+        /// # Arguments
+        ///
+        /// * `origin` — Inclusive lower coordinates in the global image.
         pub fn at(mut self, origin: [u64; D]) -> Result<Self> {
             self.layout.region = Region::new(origin, self.region().shape().extents())?;
             Ok(self)

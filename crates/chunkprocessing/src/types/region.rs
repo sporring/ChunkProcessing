@@ -36,6 +36,10 @@ pub struct Shape<const D: usize>([u64; D]);
 
 impl<const D: usize> Shape<D> {
     /// Validate one to four positive extents in logical axis order.
+    ///
+    /// # Arguments
+    ///
+    /// * `extents` — Positive axis lengths in logical array order, last axis fastest.
     pub fn new(extents: [u64; D]) -> Result<Self> {
         if !(1..=4).contains(&D) {
             return Err(ImageError::Rank);
@@ -73,6 +77,11 @@ pub struct Region<const D: usize> {
 }
 impl<const D: usize> Region<D> {
     /// Create a half-open region, rejecting zero extents and overflowing endpoints.
+    ///
+    /// # Arguments
+    ///
+    /// * `origin` — Inclusive lower coordinates in the global image.
+    /// * `extents` — Positive axis lengths in logical array order, last axis fastest.
     pub fn new(origin: [u64; D], extents: [u64; D]) -> Result<Self> {
         Shape::new(extents)?;
         let mut end = origin;
@@ -96,6 +105,10 @@ impl<const D: usize> Region<D> {
         Shape(from_fn(|i| self.end[i] - self.start[i]))
     }
     /// Return the common nonempty region, or None for disjoint or touching regions.
+    ///
+    /// # Arguments
+    ///
+    /// * `other` — Second region in the same global coordinate system.
     pub fn intersection(self, other: Self) -> Option<Self> {
         let start = from_fn(|i| self.start[i].max(other.start[i]));
         let end = from_fn(|i| self.end[i].min(other.end[i]));
@@ -104,6 +117,11 @@ impl<const D: usize> Region<D> {
             .then_some(Self { start, end })
     }
     /// Extend both sides by the requested halo and clip to the physical domain.
+    ///
+    /// # Arguments
+    ///
+    /// * `halo` — Required lower and upper support along each axis.
+    /// * `domain` — Full physical image shape, including parts outside the borrowed region.
     pub fn expand(self, halo: Halo<D>, domain: Shape<D>) -> Result<Self> {
         if (0..D).any(|i| self.end[i] > domain.0[i]) {
             return Err(ImageError::Bounds);
@@ -138,6 +156,11 @@ pub struct Halo<const D: usize> {
 }
 impl<const D: usize> Halo<D> {
     /// Specify lower and upper support independently for each axis.
+    ///
+    /// # Arguments
+    ///
+    /// * `before` — Number of preceding samples along each axis.
+    /// * `after` — Number of following samples along each axis.
     pub fn new(before: [u64; D], after: [u64; D]) -> Self {
         Self { before, after }
     }
@@ -153,6 +176,11 @@ pub enum Boundary {
 }
 impl Boundary {
     /// None denotes an exterior zero or a length-zero axis.
+    ///
+    /// # Arguments
+    ///
+    /// * `index` — Signed sample position before applying the exterior rule.
+    /// * `length` — Physical length of this axis. Zero has no valid sample.
     #[inline]
     pub fn map(self, index: i128, length: u64) -> Option<u64> {
         if length == 0 {

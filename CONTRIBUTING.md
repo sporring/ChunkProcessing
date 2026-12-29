@@ -97,6 +97,24 @@ for Python and [XML documentation comments](https://learn.microsoft.com/en-us/do
 for .NET. Keep mathematical conventions in the linked operation
 specifications. Update the [API guide](docs/API.md) and the relevant native help together.
 Edit `bindings/generate_scalar.py` for generated .NET overloads.
+Regenerate the language references from a full checkout with NumPy available.
+Use a fresh rustdoc output directory to avoid stale pages. The Rust generator
+reads public rustdoc pages, the Python generator compares signatures to
+docstrings, and the .NET generator matches the compiler XML to C# declarations.
+
+```sh
+cargo doc --locked --no-deps -p chunkprocessing --features fft
+python -B tools/rust_api_reference.py
+python -B tools/python_api_reference.py
+dotnet build bindings/dotnet/ChunkProcessing.csproj -c Release
+python -B tools/dotnet_api_reference.py bindings/dotnet/bin/Release/net10.0/ChunkProcessing.xml
+```
+
+Append `--check` to each generator command to compare without writing.
+If using a custom Cargo target directory, pass its `doc/chunkprocessing`
+directory to `tools/rust_api_reference.py`. If using a custom .NET artifacts
+directory, pass the matching assembly XML path.
+Review the generated output against the operation specifications.
 
 Run `cargo test --workspace --locked`, `cargo doc --locked --no-deps -p chunkprocessing --features fft`,
 `python -m doctest bindings/python/chunkprocessing.py` with the [Python source environment](docs/API.md#python), and `dotnet build bindings/dotnet/ChunkProcessing.csproj -c Release`.

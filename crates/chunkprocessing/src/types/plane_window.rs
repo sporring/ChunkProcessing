@@ -36,6 +36,12 @@ impl<T, P> Clone for PlaneWindow<'_, T, P> {
 
 impl<'a, T> PlaneWindow<'a, T> {
     /// Borrow consecutive slices starting at global `first_z`.
+    ///
+    /// # Arguments
+    ///
+    /// * `dims` — Logical depth, height and width in pixels.
+    /// * `first_z` — Global Z of the first borrowed plane.
+    /// * `planes` — Borrowed full XY planes in increasing global Z order.
     pub fn new(dims: [usize; 3], first_z: usize, planes: &'a [&'a [T]]) -> Result<Self> {
         Self::from_owners(dims, first_z, planes)
     }
@@ -45,6 +51,12 @@ impl<'a, T, P: AsRef<[T]>> PlaneWindow<'a, T, P> {
     /// Borrow an existing table of owners or descriptors without repacking.
     /// Each owner must expose the same immutable slice throughout the borrow.
     /// Validation reads the lengths once and never scans sample values.
+    ///
+    /// # Arguments
+    ///
+    /// * `dims` — Logical depth, height and width in pixels.
+    /// * `first_z` — Global Z of the first borrowed plane.
+    /// * `planes` — Borrowed full XY planes in increasing global Z order.
     pub fn from_owners(dims: [usize; 3], first_z: usize, planes: &'a [P]) -> Result<Self> {
         let [depth, h, w] = dims;
         if dims.contains(&0) {
@@ -83,6 +95,10 @@ impl<'a, T, P: AsRef<[T]>> PlaneWindow<'a, T, P> {
     }
 
     /// Borrow the original samples at global Z, if available.
+    ///
+    /// # Arguments
+    ///
+    /// * `z` — Global plane coordinate, relative to the full stack.
     pub fn plane(&self, z: usize) -> Option<&'a [T]> {
         self.planes
             .get(z.checked_sub(self.first_z)?)

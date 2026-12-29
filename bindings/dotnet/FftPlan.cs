@@ -47,14 +47,21 @@ public sealed class FftPlan : IDisposable
             : throw new ArgumentOutOfRangeException();
 
     /// <summary>Real plane to height × (width/2 + 1) complex bins and back.</summary>
+    /// <param name="height">Number of rows per plane.</param>
+    /// <param name="width">Logical pixels per row, excluding padding.</param>
     public static FftPlan RealXY(int height, int width) => new(0, XY(height,width));
     /// <summary>Complex plane, full spectrum.</summary>
+    /// <param name="height">Number of rows per plane.</param>
+    /// <param name="width">Logical pixels per row, excluding padding.</param>
     public static FftPlan ComplexXY(int height, int width) => new(1, XY(height,width));
     /// <summary>Real volume, packed along X. Supply original spatial dimensions.</summary>
+    /// <param name="shape">Logical depth, height and width in pixels, including planes outside this call.</param>
     public static FftPlan RealXYZ(Shape3 shape) => new(0, shape);
     /// <summary>Complex volume, full spectrum.</summary>
+    /// <param name="shape">Logical depth, height and width in pixels, including planes outside this call.</param>
     public static FftPlan ComplexXYZ(Shape3 shape) => new(1, shape);
     /// <summary>Complex Z only, over tiles spanning the entire specified depth.</summary>
+    /// <param name="depth">Number of XY planes in the complete stack.</param>
     public static FftPlan ComplexZ(int depth) => depth > 0 ? new(2, new Shape3((ulong)depth,1,1))
         : throw new ArgumentOutOfRangeException(nameof(depth));
 
@@ -68,32 +75,57 @@ public sealed class FftPlan : IDisposable
     }
 
     /// <summary>Transform XY or XYZ, preserving spatial input.</summary>
+    /// <param name="src">Spatial samples in the real or complex layout of this plan.</param>
+    /// <param name="dst">Unshifted complex pairs. For a real transform store width / 2 + 1 pairs per row.</param>
+    /// <param name="scratch">Disjoint float workspace of at least ForwardScratchLength elements.</param>
     public void ForwardInto(ReadOnlySpan<float> src, Span<float> dst, Span<float> scratch) =>
         Execute(0, src, dst, scratch);
     /// <summary>Invert XY or XYZ, preserving the spectrum. Packed spectra must be Hermitian-compatible.</summary>
+    /// <param name="src">Unshifted spectrum in real/imaginary pairs.</param>
+    /// <param name="dst">Normalized spatial samples, real or complex according to the plan.</param>
+    /// <param name="scratch">Disjoint float workspace of at least InverseScratchLength elements.</param>
     public void InverseInto(ReadOnlySpan<float> src, Span<float> dst, Span<float> scratch) =>
         Execute(1, src, dst, scratch);
     /// <summary>Invert a real XY or XYZ transform, overwriting the packed spectrum.</summary>
+    /// <param name="src">Packed spectrum overwritten during inversion.</param>
+    /// <param name="dst">Normalized spatial samples, real or complex according to the plan.</param>
+    /// <param name="scratch">Disjoint float workspace of at least ConsumeScratchLength elements.</param>
     public void InverseConsume(Span<float> src, Span<float> dst, Span<float> scratch) =>
         Execute(2, src, dst, scratch);
     /// <summary>Transform an exclusive complex XY or XYZ buffer in place.</summary>
+    /// <param name="data">Exclusive interleaved pairs of real and imaginary floats, overwritten in place.</param>
+    /// <param name="scratch">Disjoint float workspace of at least ForwardScratchLength elements.</param>
     public void ForwardInPlace(Span<float> data, Span<float> scratch) =>
         Execute(5, default, data, scratch);
     /// <summary>Invert an exclusive complex XY or XYZ spectrum in place.</summary>
+    /// <param name="data">Exclusive interleaved pairs of real and imaginary floats, overwritten in place.</param>
+    /// <param name="scratch">Disjoint float workspace of at least InverseScratchLength elements.</param>
     public void InverseInPlace(Span<float> data, Span<float> scratch) =>
         Execute(6, default, data, scratch);
     /// <summary>Transform a dense depth × columns complex tile in place.</summary>
+    /// <param name="data">Exclusive interleaved pairs of real and imaginary floats, overwritten in place.</param>
+    /// <param name="scratch">Disjoint float workspace of at least ForwardScratchLength elements.</param>
     public void ForwardZInPlace(Span<float> data, Span<float> scratch) =>
         Execute(3, default, data, scratch);
     /// <summary>Invert a dense depth × columns complex tile in place.</summary>
+    /// <param name="data">Exclusive interleaved pairs of real and imaginary floats, overwritten in place.</param>
+    /// <param name="scratch">Disjoint float workspace of at least InverseScratchLength elements.</param>
     public void InverseZInPlace(Span<float> data, Span<float> scratch) =>
         Execute(4, default, data, scratch);
     /// <summary>Transform complete columns across consecutive exclusive slabs. Z starts at zero.
     /// ByteLength must be a positive multiple of 8 × columns. Use Native.PlaneWorkspaceBytes for table size.</summary>
+    /// <param name="slabs">Exclusive consecutive complex slabs spanning all planned Z positions. The first Z is zero.</param>
+    /// <param name="columns">Complex samples per plane. Each column spans the complete Z axis.</param>
+    /// <param name="scratch">Disjoint float workspace of at least ForwardScratchLength elements.</param>
+    /// <param name="planeWorkspace">Aligned bytes from PlaneWorkspaceBytes for the descriptor count. Omit only when the query returns zero.</param>
     public void ForwardZInPlace(ReadOnlySpan<Plane> slabs, int columns, Span<float> scratch,
         Span<byte> planeWorkspace = default) =>
         Native.FftSlabs(owner, 0, slabs, columns, scratch, planeWorkspace);
     /// <summary>Invert complete columns across exclusive slabs, dividing by the planned depth.</summary>
+    /// <param name="slabs">Exclusive consecutive complex slabs spanning all planned Z positions. The first Z is zero.</param>
+    /// <param name="columns">Complex samples per plane. Each column spans the complete Z axis.</param>
+    /// <param name="scratch">Disjoint float workspace of at least InverseScratchLength elements.</param>
+    /// <param name="planeWorkspace">Aligned bytes from PlaneWorkspaceBytes for the descriptor count. Omit only when the query returns zero.</param>
     public void InverseZInPlace(ReadOnlySpan<Plane> slabs, int columns, Span<float> scratch,
         Span<byte> planeWorkspace = default) =>
         Native.FftSlabs(owner, 1, slabs, columns, scratch, planeWorkspace);

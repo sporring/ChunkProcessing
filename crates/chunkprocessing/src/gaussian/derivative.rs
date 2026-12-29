@@ -60,6 +60,13 @@ pub(super) fn differentiate(k: &mut [f64], order: u8, sigma: f64) -> Result<()> 
 }
 
 /// Reuse the destination between axes and preserve a single line before overwriting.
+///
+/// # Arguments
+///
+/// * `src` — Complete input view in logical array order. The last axis is X.
+/// * `params` — Gaussian scales, orders, support radii, pass order and boundary choices.
+/// * `work` — Reusable line storage. Reserve at least the longest input axis in elements.
+/// * `dst` — Writable view of the target shape, with one result per output position.
 pub fn gaussian_derivative_into<T: Scalar, U: AnalysisSample>(
     src: View<T, 3>,
     params: &Derivative,

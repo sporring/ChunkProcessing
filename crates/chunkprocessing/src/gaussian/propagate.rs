@@ -124,6 +124,14 @@ fn row<T: AnalysisSample>(k: &[f64], mode: super::Mode, fill: f64, line: &[T], o
 /// Supply one typed line long enough for every pass after the first.
 /// For active axes in ZYX order, one YX plane per intermediate pass
 /// enables block processing with the same numerical rules.
+///
+/// # Arguments
+///
+/// * `src` — Complete input view in logical array order. The last axis is X.
+/// * `p` — Gaussian scales, orders, support radii, pass order and boundary choices.
+/// * `work` — One typed line long enough for every pass after the first. Extra plane storage
+///   may enable blocking.
+/// * `dst` — Writable view of the target shape, with one result per output position.
 pub fn gaussian_propagate_into<T: AnalysisSample>(
     src: View<T, 3>,
     p: &Derivative,

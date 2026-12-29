@@ -11,6 +11,8 @@ public static unsafe partial class Native
     private static extern int cp_v1_histogram_u8(
         byte* src, ulong srcLength, ulong* bins, ulong binsLength);
     /// <summary>Replace all dense bins with sample counts. Bin zero represents the minimum of the input type.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="bins">One counter per representable input value, in increasing order.</param>
     public static void HistogramInto(
         ReadOnlySpan<byte> src, Span<ulong> bins)
     {
@@ -25,6 +27,8 @@ public static unsafe partial class Native
     private static extern int cp_v1_accumulate_histogram_u8(
         byte* src, ulong srcLength, ulong* bins, ulong binsLength);
     /// <summary>Add sample counts to existing dense bins. Discard partial counts on overflow.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="bins">One counter per representable input value, in increasing order.</param>
     public static void AccumulateHistogramInto(
         ReadOnlySpan<byte> src, Span<ulong> bins)
     {
@@ -39,6 +43,8 @@ public static unsafe partial class Native
     private static extern int cp_v1_stats_u8(
         byte* src, ulong srcLength, Statistics* dst);
     /// <summary>Compute double-precision summary statistics for one span. Merge partial results in logical order.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <returns>Count, extrema, sum, mean and centered sum of squares for merging.</returns>
     public static Statistics StatisticsOf(
         ReadOnlySpan<byte> src)
     {
@@ -54,6 +60,9 @@ public static unsafe partial class Native
     private static extern int cp_v1_projection_u8(
         byte* plane, ulong planeLength, int op, float* sum, ulong sumLength);
     /// <summary>Transform samples in Float64, then round each term to Float32 and add it to the Float32 sum.</summary>
+    /// <param name="plane">Active samples of one projection plane.</param>
+    /// <param name="op">Transformation applied to each sample before accumulation.</param>
+    /// <param name="sum">Running sum, one entry per pixel. Clear before the first plane.</param>
     public static void AccumulateProjection(
         ReadOnlySpan<byte> plane, Projection op, Span<float> sum)
     {
@@ -69,6 +78,9 @@ public static unsafe partial class Native
         byte* src, ulong srcLength, double* leftEdges, ulong leftEdgesLength, ulong* counts,
         ulong countsLength);
     /// <summary>Add samples to caller counts using sorted left bin edges. Initialize counts before the first call.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="leftEdges">Increasing left edges in input intensity units, one per bin.</param>
+    /// <param name="counts">Running bin totals. Clear before the first span.</param>
     public static void AccumulateBinnedInto(
         ReadOnlySpan<byte> src, ReadOnlySpan<double> leftEdges, Span<ulong> counts)
     {
@@ -85,6 +97,12 @@ public static unsafe partial class Native
         byte* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi, byte* dst,
         ulong dstLength);
     /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="inLo">Lower clipping point of the input window.</param>
+    /// <param name="inHi">Upper clipping point, strictly greater than inLo.</param>
+    /// <param name="outLo">Value assigned at and below inLo before destination conversion.</param>
+    /// <param name="outHi">Value assigned at and above inHi. May be below outLo.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void StretchInto(
         ReadOnlySpan<byte> src, double inLo, double inHi, double outLo, double outHi, Span<byte> dst)
     {
@@ -100,6 +118,12 @@ public static unsafe partial class Native
         byte* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi, sbyte* dst,
         ulong dstLength);
     /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="inLo">Lower clipping point of the input window.</param>
+    /// <param name="inHi">Upper clipping point, strictly greater than inLo.</param>
+    /// <param name="outLo">Value assigned at and below inLo before destination conversion.</param>
+    /// <param name="outHi">Value assigned at and above inHi. May be below outLo.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void StretchInto(
         ReadOnlySpan<byte> src, double inLo, double inHi, double outLo, double outHi,
         Span<sbyte> dst)
@@ -115,6 +139,8 @@ public static unsafe partial class Native
     private static extern int cp_v1_cast_u8_i8(
         byte* src, ulong srcLength, sbyte* dst, ulong dstLength);
     /// <summary>Convert a span with saturated integer destinations and nearest-even rounding of fractional samples.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void CastInto(
         ReadOnlySpan<byte> src, Span<sbyte> dst)
     {
@@ -130,6 +156,12 @@ public static unsafe partial class Native
         byte* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi,
         ushort* dst, ulong dstLength);
     /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="inLo">Lower clipping point of the input window.</param>
+    /// <param name="inHi">Upper clipping point, strictly greater than inLo.</param>
+    /// <param name="outLo">Value assigned at and below inLo before destination conversion.</param>
+    /// <param name="outHi">Value assigned at and above inHi. May be below outLo.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void StretchInto(
         ReadOnlySpan<byte> src, double inLo, double inHi, double outLo, double outHi,
         Span<ushort> dst)
@@ -145,6 +177,8 @@ public static unsafe partial class Native
     private static extern int cp_v1_cast_u8_u16(
         byte* src, ulong srcLength, ushort* dst, ulong dstLength);
     /// <summary>Convert a span with saturated integer destinations and nearest-even rounding of fractional samples.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void CastInto(
         ReadOnlySpan<byte> src, Span<ushort> dst)
     {
@@ -160,6 +194,12 @@ public static unsafe partial class Native
         byte* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi, short* dst,
         ulong dstLength);
     /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="inLo">Lower clipping point of the input window.</param>
+    /// <param name="inHi">Upper clipping point, strictly greater than inLo.</param>
+    /// <param name="outLo">Value assigned at and below inLo before destination conversion.</param>
+    /// <param name="outHi">Value assigned at and above inHi. May be below outLo.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void StretchInto(
         ReadOnlySpan<byte> src, double inLo, double inHi, double outLo, double outHi,
         Span<short> dst)
@@ -175,6 +215,8 @@ public static unsafe partial class Native
     private static extern int cp_v1_cast_u8_i16(
         byte* src, ulong srcLength, short* dst, ulong dstLength);
     /// <summary>Convert a span with saturated integer destinations and nearest-even rounding of fractional samples.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void CastInto(
         ReadOnlySpan<byte> src, Span<short> dst)
     {
@@ -190,6 +232,12 @@ public static unsafe partial class Native
         byte* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi, uint* dst,
         ulong dstLength);
     /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="inLo">Lower clipping point of the input window.</param>
+    /// <param name="inHi">Upper clipping point, strictly greater than inLo.</param>
+    /// <param name="outLo">Value assigned at and below inLo before destination conversion.</param>
+    /// <param name="outHi">Value assigned at and above inHi. May be below outLo.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void StretchInto(
         ReadOnlySpan<byte> src, double inLo, double inHi, double outLo, double outHi, Span<uint> dst)
     {
@@ -204,6 +252,8 @@ public static unsafe partial class Native
     private static extern int cp_v1_cast_u8_u32(
         byte* src, ulong srcLength, uint* dst, ulong dstLength);
     /// <summary>Convert a span with saturated integer destinations and nearest-even rounding of fractional samples.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void CastInto(
         ReadOnlySpan<byte> src, Span<uint> dst)
     {
@@ -219,6 +269,12 @@ public static unsafe partial class Native
         byte* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi, int* dst,
         ulong dstLength);
     /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="inLo">Lower clipping point of the input window.</param>
+    /// <param name="inHi">Upper clipping point, strictly greater than inLo.</param>
+    /// <param name="outLo">Value assigned at and below inLo before destination conversion.</param>
+    /// <param name="outHi">Value assigned at and above inHi. May be below outLo.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void StretchInto(
         ReadOnlySpan<byte> src, double inLo, double inHi, double outLo, double outHi, Span<int> dst)
     {
@@ -233,6 +289,8 @@ public static unsafe partial class Native
     private static extern int cp_v1_cast_u8_i32(
         byte* src, ulong srcLength, int* dst, ulong dstLength);
     /// <summary>Convert a span with saturated integer destinations and nearest-even rounding of fractional samples.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void CastInto(
         ReadOnlySpan<byte> src, Span<int> dst)
     {
@@ -248,6 +306,12 @@ public static unsafe partial class Native
         byte* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi, float* dst,
         ulong dstLength);
     /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="inLo">Lower clipping point of the input window.</param>
+    /// <param name="inHi">Upper clipping point, strictly greater than inLo.</param>
+    /// <param name="outLo">Value assigned at and below inLo before destination conversion.</param>
+    /// <param name="outHi">Value assigned at and above inHi. May be below outLo.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void StretchInto(
         ReadOnlySpan<byte> src, double inLo, double inHi, double outLo, double outHi,
         Span<float> dst)
@@ -263,6 +327,8 @@ public static unsafe partial class Native
     private static extern int cp_v1_cast_u8_f32(
         byte* src, ulong srcLength, float* dst, ulong dstLength);
     /// <summary>Convert a span with saturated integer destinations and nearest-even rounding of fractional samples.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void CastInto(
         ReadOnlySpan<byte> src, Span<float> dst)
     {
@@ -278,6 +344,12 @@ public static unsafe partial class Native
         byte* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi,
         double* dst, ulong dstLength);
     /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="inLo">Lower clipping point of the input window.</param>
+    /// <param name="inHi">Upper clipping point, strictly greater than inLo.</param>
+    /// <param name="outLo">Value assigned at and below inLo before destination conversion.</param>
+    /// <param name="outHi">Value assigned at and above inHi. May be below outLo.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void StretchInto(
         ReadOnlySpan<byte> src, double inLo, double inHi, double outLo, double outHi,
         Span<double> dst)
@@ -293,6 +365,8 @@ public static unsafe partial class Native
     private static extern int cp_v1_cast_u8_f64(
         byte* src, ulong srcLength, double* dst, ulong dstLength);
     /// <summary>Convert a span with saturated integer destinations and nearest-even rounding of fractional samples.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void CastInto(
         ReadOnlySpan<byte> src, Span<double> dst)
     {
@@ -307,6 +381,8 @@ public static unsafe partial class Native
     private static extern int cp_v1_histogram_i8(
         sbyte* src, ulong srcLength, ulong* bins, ulong binsLength);
     /// <summary>Replace all dense bins with sample counts. Bin zero represents the minimum of the input type.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="bins">One counter per representable input value, in increasing order.</param>
     public static void HistogramInto(
         ReadOnlySpan<sbyte> src, Span<ulong> bins)
     {
@@ -321,6 +397,8 @@ public static unsafe partial class Native
     private static extern int cp_v1_accumulate_histogram_i8(
         sbyte* src, ulong srcLength, ulong* bins, ulong binsLength);
     /// <summary>Add sample counts to existing dense bins. Discard partial counts on overflow.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="bins">One counter per representable input value, in increasing order.</param>
     public static void AccumulateHistogramInto(
         ReadOnlySpan<sbyte> src, Span<ulong> bins)
     {
@@ -335,6 +413,8 @@ public static unsafe partial class Native
     private static extern int cp_v1_stats_i8(
         sbyte* src, ulong srcLength, Statistics* dst);
     /// <summary>Compute double-precision summary statistics for one span. Merge partial results in logical order.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <returns>Count, extrema, sum, mean and centered sum of squares for merging.</returns>
     public static Statistics StatisticsOf(
         ReadOnlySpan<sbyte> src)
     {
@@ -350,6 +430,9 @@ public static unsafe partial class Native
     private static extern int cp_v1_projection_i8(
         sbyte* plane, ulong planeLength, int op, float* sum, ulong sumLength);
     /// <summary>Transform samples in Float64, then round each term to Float32 and add it to the Float32 sum.</summary>
+    /// <param name="plane">Active samples of one projection plane.</param>
+    /// <param name="op">Transformation applied to each sample before accumulation.</param>
+    /// <param name="sum">Running sum, one entry per pixel. Clear before the first plane.</param>
     public static void AccumulateProjection(
         ReadOnlySpan<sbyte> plane, Projection op, Span<float> sum)
     {
@@ -365,6 +448,9 @@ public static unsafe partial class Native
         sbyte* src, ulong srcLength, double* leftEdges, ulong leftEdgesLength, ulong* counts,
         ulong countsLength);
     /// <summary>Add samples to caller counts using sorted left bin edges. Initialize counts before the first call.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="leftEdges">Increasing left edges in input intensity units, one per bin.</param>
+    /// <param name="counts">Running bin totals. Clear before the first span.</param>
     public static void AccumulateBinnedInto(
         ReadOnlySpan<sbyte> src, ReadOnlySpan<double> leftEdges, Span<ulong> counts)
     {
@@ -381,6 +467,12 @@ public static unsafe partial class Native
         sbyte* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi, byte* dst,
         ulong dstLength);
     /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="inLo">Lower clipping point of the input window.</param>
+    /// <param name="inHi">Upper clipping point, strictly greater than inLo.</param>
+    /// <param name="outLo">Value assigned at and below inLo before destination conversion.</param>
+    /// <param name="outHi">Value assigned at and above inHi. May be below outLo.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void StretchInto(
         ReadOnlySpan<sbyte> src, double inLo, double inHi, double outLo, double outHi,
         Span<byte> dst)
@@ -396,6 +488,8 @@ public static unsafe partial class Native
     private static extern int cp_v1_cast_i8_u8(
         sbyte* src, ulong srcLength, byte* dst, ulong dstLength);
     /// <summary>Convert a span with saturated integer destinations and nearest-even rounding of fractional samples.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void CastInto(
         ReadOnlySpan<sbyte> src, Span<byte> dst)
     {
@@ -411,6 +505,12 @@ public static unsafe partial class Native
         sbyte* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi,
         sbyte* dst, ulong dstLength);
     /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="inLo">Lower clipping point of the input window.</param>
+    /// <param name="inHi">Upper clipping point, strictly greater than inLo.</param>
+    /// <param name="outLo">Value assigned at and below inLo before destination conversion.</param>
+    /// <param name="outHi">Value assigned at and above inHi. May be below outLo.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void StretchInto(
         ReadOnlySpan<sbyte> src, double inLo, double inHi, double outLo, double outHi,
         Span<sbyte> dst)
@@ -427,6 +527,12 @@ public static unsafe partial class Native
         sbyte* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi,
         ushort* dst, ulong dstLength);
     /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="inLo">Lower clipping point of the input window.</param>
+    /// <param name="inHi">Upper clipping point, strictly greater than inLo.</param>
+    /// <param name="outLo">Value assigned at and below inLo before destination conversion.</param>
+    /// <param name="outHi">Value assigned at and above inHi. May be below outLo.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void StretchInto(
         ReadOnlySpan<sbyte> src, double inLo, double inHi, double outLo, double outHi,
         Span<ushort> dst)
@@ -442,6 +548,8 @@ public static unsafe partial class Native
     private static extern int cp_v1_cast_i8_u16(
         sbyte* src, ulong srcLength, ushort* dst, ulong dstLength);
     /// <summary>Convert a span with saturated integer destinations and nearest-even rounding of fractional samples.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void CastInto(
         ReadOnlySpan<sbyte> src, Span<ushort> dst)
     {
@@ -457,6 +565,12 @@ public static unsafe partial class Native
         sbyte* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi,
         short* dst, ulong dstLength);
     /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="inLo">Lower clipping point of the input window.</param>
+    /// <param name="inHi">Upper clipping point, strictly greater than inLo.</param>
+    /// <param name="outLo">Value assigned at and below inLo before destination conversion.</param>
+    /// <param name="outHi">Value assigned at and above inHi. May be below outLo.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void StretchInto(
         ReadOnlySpan<sbyte> src, double inLo, double inHi, double outLo, double outHi,
         Span<short> dst)
@@ -472,6 +586,8 @@ public static unsafe partial class Native
     private static extern int cp_v1_cast_i8_i16(
         sbyte* src, ulong srcLength, short* dst, ulong dstLength);
     /// <summary>Convert a span with saturated integer destinations and nearest-even rounding of fractional samples.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void CastInto(
         ReadOnlySpan<sbyte> src, Span<short> dst)
     {
@@ -487,6 +603,12 @@ public static unsafe partial class Native
         sbyte* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi, uint* dst,
         ulong dstLength);
     /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="inLo">Lower clipping point of the input window.</param>
+    /// <param name="inHi">Upper clipping point, strictly greater than inLo.</param>
+    /// <param name="outLo">Value assigned at and below inLo before destination conversion.</param>
+    /// <param name="outHi">Value assigned at and above inHi. May be below outLo.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void StretchInto(
         ReadOnlySpan<sbyte> src, double inLo, double inHi, double outLo, double outHi,
         Span<uint> dst)
@@ -502,6 +624,8 @@ public static unsafe partial class Native
     private static extern int cp_v1_cast_i8_u32(
         sbyte* src, ulong srcLength, uint* dst, ulong dstLength);
     /// <summary>Convert a span with saturated integer destinations and nearest-even rounding of fractional samples.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void CastInto(
         ReadOnlySpan<sbyte> src, Span<uint> dst)
     {
@@ -517,6 +641,12 @@ public static unsafe partial class Native
         sbyte* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi, int* dst,
         ulong dstLength);
     /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="inLo">Lower clipping point of the input window.</param>
+    /// <param name="inHi">Upper clipping point, strictly greater than inLo.</param>
+    /// <param name="outLo">Value assigned at and below inLo before destination conversion.</param>
+    /// <param name="outHi">Value assigned at and above inHi. May be below outLo.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void StretchInto(
         ReadOnlySpan<sbyte> src, double inLo, double inHi, double outLo, double outHi, Span<int> dst)
     {
@@ -531,6 +661,8 @@ public static unsafe partial class Native
     private static extern int cp_v1_cast_i8_i32(
         sbyte* src, ulong srcLength, int* dst, ulong dstLength);
     /// <summary>Convert a span with saturated integer destinations and nearest-even rounding of fractional samples.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void CastInto(
         ReadOnlySpan<sbyte> src, Span<int> dst)
     {
@@ -546,6 +678,12 @@ public static unsafe partial class Native
         sbyte* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi,
         float* dst, ulong dstLength);
     /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="inLo">Lower clipping point of the input window.</param>
+    /// <param name="inHi">Upper clipping point, strictly greater than inLo.</param>
+    /// <param name="outLo">Value assigned at and below inLo before destination conversion.</param>
+    /// <param name="outHi">Value assigned at and above inHi. May be below outLo.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void StretchInto(
         ReadOnlySpan<sbyte> src, double inLo, double inHi, double outLo, double outHi,
         Span<float> dst)
@@ -561,6 +699,8 @@ public static unsafe partial class Native
     private static extern int cp_v1_cast_i8_f32(
         sbyte* src, ulong srcLength, float* dst, ulong dstLength);
     /// <summary>Convert a span with saturated integer destinations and nearest-even rounding of fractional samples.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void CastInto(
         ReadOnlySpan<sbyte> src, Span<float> dst)
     {
@@ -576,6 +716,12 @@ public static unsafe partial class Native
         sbyte* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi,
         double* dst, ulong dstLength);
     /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="inLo">Lower clipping point of the input window.</param>
+    /// <param name="inHi">Upper clipping point, strictly greater than inLo.</param>
+    /// <param name="outLo">Value assigned at and below inLo before destination conversion.</param>
+    /// <param name="outHi">Value assigned at and above inHi. May be below outLo.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void StretchInto(
         ReadOnlySpan<sbyte> src, double inLo, double inHi, double outLo, double outHi,
         Span<double> dst)
@@ -591,6 +737,8 @@ public static unsafe partial class Native
     private static extern int cp_v1_cast_i8_f64(
         sbyte* src, ulong srcLength, double* dst, ulong dstLength);
     /// <summary>Convert a span with saturated integer destinations and nearest-even rounding of fractional samples.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void CastInto(
         ReadOnlySpan<sbyte> src, Span<double> dst)
     {
@@ -605,6 +753,8 @@ public static unsafe partial class Native
     private static extern int cp_v1_histogram_u16(
         ushort* src, ulong srcLength, ulong* bins, ulong binsLength);
     /// <summary>Replace all dense bins with sample counts. Bin zero represents the minimum of the input type.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="bins">One counter per representable input value, in increasing order.</param>
     public static void HistogramInto(
         ReadOnlySpan<ushort> src, Span<ulong> bins)
     {
@@ -619,6 +769,8 @@ public static unsafe partial class Native
     private static extern int cp_v1_accumulate_histogram_u16(
         ushort* src, ulong srcLength, ulong* bins, ulong binsLength);
     /// <summary>Add sample counts to existing dense bins. Discard partial counts on overflow.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="bins">One counter per representable input value, in increasing order.</param>
     public static void AccumulateHistogramInto(
         ReadOnlySpan<ushort> src, Span<ulong> bins)
     {
@@ -633,6 +785,8 @@ public static unsafe partial class Native
     private static extern int cp_v1_stats_u16(
         ushort* src, ulong srcLength, Statistics* dst);
     /// <summary>Compute double-precision summary statistics for one span. Merge partial results in logical order.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <returns>Count, extrema, sum, mean and centered sum of squares for merging.</returns>
     public static Statistics StatisticsOf(
         ReadOnlySpan<ushort> src)
     {
@@ -648,6 +802,9 @@ public static unsafe partial class Native
     private static extern int cp_v1_projection_u16(
         ushort* plane, ulong planeLength, int op, float* sum, ulong sumLength);
     /// <summary>Transform samples in Float64, then round each term to Float32 and add it to the Float32 sum.</summary>
+    /// <param name="plane">Active samples of one projection plane.</param>
+    /// <param name="op">Transformation applied to each sample before accumulation.</param>
+    /// <param name="sum">Running sum, one entry per pixel. Clear before the first plane.</param>
     public static void AccumulateProjection(
         ReadOnlySpan<ushort> plane, Projection op, Span<float> sum)
     {
@@ -663,6 +820,9 @@ public static unsafe partial class Native
         ushort* src, ulong srcLength, double* leftEdges, ulong leftEdgesLength, ulong* counts,
         ulong countsLength);
     /// <summary>Add samples to caller counts using sorted left bin edges. Initialize counts before the first call.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="leftEdges">Increasing left edges in input intensity units, one per bin.</param>
+    /// <param name="counts">Running bin totals. Clear before the first span.</param>
     public static void AccumulateBinnedInto(
         ReadOnlySpan<ushort> src, ReadOnlySpan<double> leftEdges, Span<ulong> counts)
     {
@@ -679,6 +839,12 @@ public static unsafe partial class Native
         ushort* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi,
         byte* dst, ulong dstLength);
     /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="inLo">Lower clipping point of the input window.</param>
+    /// <param name="inHi">Upper clipping point, strictly greater than inLo.</param>
+    /// <param name="outLo">Value assigned at and below inLo before destination conversion.</param>
+    /// <param name="outHi">Value assigned at and above inHi. May be below outLo.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void StretchInto(
         ReadOnlySpan<ushort> src, double inLo, double inHi, double outLo, double outHi,
         Span<byte> dst)
@@ -694,6 +860,8 @@ public static unsafe partial class Native
     private static extern int cp_v1_cast_u16_u8(
         ushort* src, ulong srcLength, byte* dst, ulong dstLength);
     /// <summary>Convert a span with saturated integer destinations and nearest-even rounding of fractional samples.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void CastInto(
         ReadOnlySpan<ushort> src, Span<byte> dst)
     {
@@ -709,6 +877,12 @@ public static unsafe partial class Native
         ushort* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi,
         sbyte* dst, ulong dstLength);
     /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="inLo">Lower clipping point of the input window.</param>
+    /// <param name="inHi">Upper clipping point, strictly greater than inLo.</param>
+    /// <param name="outLo">Value assigned at and below inLo before destination conversion.</param>
+    /// <param name="outHi">Value assigned at and above inHi. May be below outLo.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void StretchInto(
         ReadOnlySpan<ushort> src, double inLo, double inHi, double outLo, double outHi,
         Span<sbyte> dst)
@@ -724,6 +898,8 @@ public static unsafe partial class Native
     private static extern int cp_v1_cast_u16_i8(
         ushort* src, ulong srcLength, sbyte* dst, ulong dstLength);
     /// <summary>Convert a span with saturated integer destinations and nearest-even rounding of fractional samples.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void CastInto(
         ReadOnlySpan<ushort> src, Span<sbyte> dst)
     {
@@ -739,6 +915,12 @@ public static unsafe partial class Native
         ushort* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi,
         ushort* dst, ulong dstLength);
     /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="inLo">Lower clipping point of the input window.</param>
+    /// <param name="inHi">Upper clipping point, strictly greater than inLo.</param>
+    /// <param name="outLo">Value assigned at and below inLo before destination conversion.</param>
+    /// <param name="outHi">Value assigned at and above inHi. May be below outLo.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void StretchInto(
         ReadOnlySpan<ushort> src, double inLo, double inHi, double outLo, double outHi,
         Span<ushort> dst)
@@ -755,6 +937,12 @@ public static unsafe partial class Native
         ushort* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi,
         short* dst, ulong dstLength);
     /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="inLo">Lower clipping point of the input window.</param>
+    /// <param name="inHi">Upper clipping point, strictly greater than inLo.</param>
+    /// <param name="outLo">Value assigned at and below inLo before destination conversion.</param>
+    /// <param name="outHi">Value assigned at and above inHi. May be below outLo.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void StretchInto(
         ReadOnlySpan<ushort> src, double inLo, double inHi, double outLo, double outHi,
         Span<short> dst)
@@ -770,6 +958,8 @@ public static unsafe partial class Native
     private static extern int cp_v1_cast_u16_i16(
         ushort* src, ulong srcLength, short* dst, ulong dstLength);
     /// <summary>Convert a span with saturated integer destinations and nearest-even rounding of fractional samples.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void CastInto(
         ReadOnlySpan<ushort> src, Span<short> dst)
     {
@@ -785,6 +975,12 @@ public static unsafe partial class Native
         ushort* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi,
         uint* dst, ulong dstLength);
     /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="inLo">Lower clipping point of the input window.</param>
+    /// <param name="inHi">Upper clipping point, strictly greater than inLo.</param>
+    /// <param name="outLo">Value assigned at and below inLo before destination conversion.</param>
+    /// <param name="outHi">Value assigned at and above inHi. May be below outLo.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void StretchInto(
         ReadOnlySpan<ushort> src, double inLo, double inHi, double outLo, double outHi,
         Span<uint> dst)
@@ -800,6 +996,8 @@ public static unsafe partial class Native
     private static extern int cp_v1_cast_u16_u32(
         ushort* src, ulong srcLength, uint* dst, ulong dstLength);
     /// <summary>Convert a span with saturated integer destinations and nearest-even rounding of fractional samples.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void CastInto(
         ReadOnlySpan<ushort> src, Span<uint> dst)
     {
@@ -815,6 +1013,12 @@ public static unsafe partial class Native
         ushort* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi, int* dst,
         ulong dstLength);
     /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="inLo">Lower clipping point of the input window.</param>
+    /// <param name="inHi">Upper clipping point, strictly greater than inLo.</param>
+    /// <param name="outLo">Value assigned at and below inLo before destination conversion.</param>
+    /// <param name="outHi">Value assigned at and above inHi. May be below outLo.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void StretchInto(
         ReadOnlySpan<ushort> src, double inLo, double inHi, double outLo, double outHi,
         Span<int> dst)
@@ -830,6 +1034,8 @@ public static unsafe partial class Native
     private static extern int cp_v1_cast_u16_i32(
         ushort* src, ulong srcLength, int* dst, ulong dstLength);
     /// <summary>Convert a span with saturated integer destinations and nearest-even rounding of fractional samples.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void CastInto(
         ReadOnlySpan<ushort> src, Span<int> dst)
     {
@@ -845,6 +1051,12 @@ public static unsafe partial class Native
         ushort* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi,
         float* dst, ulong dstLength);
     /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="inLo">Lower clipping point of the input window.</param>
+    /// <param name="inHi">Upper clipping point, strictly greater than inLo.</param>
+    /// <param name="outLo">Value assigned at and below inLo before destination conversion.</param>
+    /// <param name="outHi">Value assigned at and above inHi. May be below outLo.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void StretchInto(
         ReadOnlySpan<ushort> src, double inLo, double inHi, double outLo, double outHi,
         Span<float> dst)
@@ -860,6 +1072,8 @@ public static unsafe partial class Native
     private static extern int cp_v1_cast_u16_f32(
         ushort* src, ulong srcLength, float* dst, ulong dstLength);
     /// <summary>Convert a span with saturated integer destinations and nearest-even rounding of fractional samples.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void CastInto(
         ReadOnlySpan<ushort> src, Span<float> dst)
     {
@@ -875,6 +1089,12 @@ public static unsafe partial class Native
         ushort* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi,
         double* dst, ulong dstLength);
     /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="inLo">Lower clipping point of the input window.</param>
+    /// <param name="inHi">Upper clipping point, strictly greater than inLo.</param>
+    /// <param name="outLo">Value assigned at and below inLo before destination conversion.</param>
+    /// <param name="outHi">Value assigned at and above inHi. May be below outLo.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void StretchInto(
         ReadOnlySpan<ushort> src, double inLo, double inHi, double outLo, double outHi,
         Span<double> dst)
@@ -890,6 +1110,8 @@ public static unsafe partial class Native
     private static extern int cp_v1_cast_u16_f64(
         ushort* src, ulong srcLength, double* dst, ulong dstLength);
     /// <summary>Convert a span with saturated integer destinations and nearest-even rounding of fractional samples.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void CastInto(
         ReadOnlySpan<ushort> src, Span<double> dst)
     {
@@ -904,6 +1126,8 @@ public static unsafe partial class Native
     private static extern int cp_v1_histogram_i16(
         short* src, ulong srcLength, ulong* bins, ulong binsLength);
     /// <summary>Replace all dense bins with sample counts. Bin zero represents the minimum of the input type.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="bins">One counter per representable input value, in increasing order.</param>
     public static void HistogramInto(
         ReadOnlySpan<short> src, Span<ulong> bins)
     {
@@ -918,6 +1142,8 @@ public static unsafe partial class Native
     private static extern int cp_v1_accumulate_histogram_i16(
         short* src, ulong srcLength, ulong* bins, ulong binsLength);
     /// <summary>Add sample counts to existing dense bins. Discard partial counts on overflow.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="bins">One counter per representable input value, in increasing order.</param>
     public static void AccumulateHistogramInto(
         ReadOnlySpan<short> src, Span<ulong> bins)
     {
@@ -932,6 +1158,8 @@ public static unsafe partial class Native
     private static extern int cp_v1_stats_i16(
         short* src, ulong srcLength, Statistics* dst);
     /// <summary>Compute double-precision summary statistics for one span. Merge partial results in logical order.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <returns>Count, extrema, sum, mean and centered sum of squares for merging.</returns>
     public static Statistics StatisticsOf(
         ReadOnlySpan<short> src)
     {
@@ -947,6 +1175,9 @@ public static unsafe partial class Native
     private static extern int cp_v1_projection_i16(
         short* plane, ulong planeLength, int op, float* sum, ulong sumLength);
     /// <summary>Transform samples in Float64, then round each term to Float32 and add it to the Float32 sum.</summary>
+    /// <param name="plane">Active samples of one projection plane.</param>
+    /// <param name="op">Transformation applied to each sample before accumulation.</param>
+    /// <param name="sum">Running sum, one entry per pixel. Clear before the first plane.</param>
     public static void AccumulateProjection(
         ReadOnlySpan<short> plane, Projection op, Span<float> sum)
     {
@@ -962,6 +1193,9 @@ public static unsafe partial class Native
         short* src, ulong srcLength, double* leftEdges, ulong leftEdgesLength, ulong* counts,
         ulong countsLength);
     /// <summary>Add samples to caller counts using sorted left bin edges. Initialize counts before the first call.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="leftEdges">Increasing left edges in input intensity units, one per bin.</param>
+    /// <param name="counts">Running bin totals. Clear before the first span.</param>
     public static void AccumulateBinnedInto(
         ReadOnlySpan<short> src, ReadOnlySpan<double> leftEdges, Span<ulong> counts)
     {
@@ -978,6 +1212,12 @@ public static unsafe partial class Native
         short* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi, byte* dst,
         ulong dstLength);
     /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="inLo">Lower clipping point of the input window.</param>
+    /// <param name="inHi">Upper clipping point, strictly greater than inLo.</param>
+    /// <param name="outLo">Value assigned at and below inLo before destination conversion.</param>
+    /// <param name="outHi">Value assigned at and above inHi. May be below outLo.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void StretchInto(
         ReadOnlySpan<short> src, double inLo, double inHi, double outLo, double outHi,
         Span<byte> dst)
@@ -993,6 +1233,8 @@ public static unsafe partial class Native
     private static extern int cp_v1_cast_i16_u8(
         short* src, ulong srcLength, byte* dst, ulong dstLength);
     /// <summary>Convert a span with saturated integer destinations and nearest-even rounding of fractional samples.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void CastInto(
         ReadOnlySpan<short> src, Span<byte> dst)
     {
@@ -1008,6 +1250,12 @@ public static unsafe partial class Native
         short* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi,
         sbyte* dst, ulong dstLength);
     /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="inLo">Lower clipping point of the input window.</param>
+    /// <param name="inHi">Upper clipping point, strictly greater than inLo.</param>
+    /// <param name="outLo">Value assigned at and below inLo before destination conversion.</param>
+    /// <param name="outHi">Value assigned at and above inHi. May be below outLo.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void StretchInto(
         ReadOnlySpan<short> src, double inLo, double inHi, double outLo, double outHi,
         Span<sbyte> dst)
@@ -1023,6 +1271,8 @@ public static unsafe partial class Native
     private static extern int cp_v1_cast_i16_i8(
         short* src, ulong srcLength, sbyte* dst, ulong dstLength);
     /// <summary>Convert a span with saturated integer destinations and nearest-even rounding of fractional samples.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void CastInto(
         ReadOnlySpan<short> src, Span<sbyte> dst)
     {
@@ -1038,6 +1288,12 @@ public static unsafe partial class Native
         short* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi,
         ushort* dst, ulong dstLength);
     /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="inLo">Lower clipping point of the input window.</param>
+    /// <param name="inHi">Upper clipping point, strictly greater than inLo.</param>
+    /// <param name="outLo">Value assigned at and below inLo before destination conversion.</param>
+    /// <param name="outHi">Value assigned at and above inHi. May be below outLo.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void StretchInto(
         ReadOnlySpan<short> src, double inLo, double inHi, double outLo, double outHi,
         Span<ushort> dst)
@@ -1053,6 +1309,8 @@ public static unsafe partial class Native
     private static extern int cp_v1_cast_i16_u16(
         short* src, ulong srcLength, ushort* dst, ulong dstLength);
     /// <summary>Convert a span with saturated integer destinations and nearest-even rounding of fractional samples.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void CastInto(
         ReadOnlySpan<short> src, Span<ushort> dst)
     {
@@ -1068,6 +1326,12 @@ public static unsafe partial class Native
         short* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi,
         short* dst, ulong dstLength);
     /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="inLo">Lower clipping point of the input window.</param>
+    /// <param name="inHi">Upper clipping point, strictly greater than inLo.</param>
+    /// <param name="outLo">Value assigned at and below inLo before destination conversion.</param>
+    /// <param name="outHi">Value assigned at and above inHi. May be below outLo.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void StretchInto(
         ReadOnlySpan<short> src, double inLo, double inHi, double outLo, double outHi,
         Span<short> dst)
@@ -1084,6 +1348,12 @@ public static unsafe partial class Native
         short* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi, uint* dst,
         ulong dstLength);
     /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="inLo">Lower clipping point of the input window.</param>
+    /// <param name="inHi">Upper clipping point, strictly greater than inLo.</param>
+    /// <param name="outLo">Value assigned at and below inLo before destination conversion.</param>
+    /// <param name="outHi">Value assigned at and above inHi. May be below outLo.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void StretchInto(
         ReadOnlySpan<short> src, double inLo, double inHi, double outLo, double outHi,
         Span<uint> dst)
@@ -1099,6 +1369,8 @@ public static unsafe partial class Native
     private static extern int cp_v1_cast_i16_u32(
         short* src, ulong srcLength, uint* dst, ulong dstLength);
     /// <summary>Convert a span with saturated integer destinations and nearest-even rounding of fractional samples.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void CastInto(
         ReadOnlySpan<short> src, Span<uint> dst)
     {
@@ -1114,6 +1386,12 @@ public static unsafe partial class Native
         short* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi, int* dst,
         ulong dstLength);
     /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="inLo">Lower clipping point of the input window.</param>
+    /// <param name="inHi">Upper clipping point, strictly greater than inLo.</param>
+    /// <param name="outLo">Value assigned at and below inLo before destination conversion.</param>
+    /// <param name="outHi">Value assigned at and above inHi. May be below outLo.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void StretchInto(
         ReadOnlySpan<short> src, double inLo, double inHi, double outLo, double outHi, Span<int> dst)
     {
@@ -1128,6 +1406,8 @@ public static unsafe partial class Native
     private static extern int cp_v1_cast_i16_i32(
         short* src, ulong srcLength, int* dst, ulong dstLength);
     /// <summary>Convert a span with saturated integer destinations and nearest-even rounding of fractional samples.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void CastInto(
         ReadOnlySpan<short> src, Span<int> dst)
     {
@@ -1143,6 +1423,12 @@ public static unsafe partial class Native
         short* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi,
         float* dst, ulong dstLength);
     /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="inLo">Lower clipping point of the input window.</param>
+    /// <param name="inHi">Upper clipping point, strictly greater than inLo.</param>
+    /// <param name="outLo">Value assigned at and below inLo before destination conversion.</param>
+    /// <param name="outHi">Value assigned at and above inHi. May be below outLo.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void StretchInto(
         ReadOnlySpan<short> src, double inLo, double inHi, double outLo, double outHi,
         Span<float> dst)
@@ -1158,6 +1444,8 @@ public static unsafe partial class Native
     private static extern int cp_v1_cast_i16_f32(
         short* src, ulong srcLength, float* dst, ulong dstLength);
     /// <summary>Convert a span with saturated integer destinations and nearest-even rounding of fractional samples.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void CastInto(
         ReadOnlySpan<short> src, Span<float> dst)
     {
@@ -1173,6 +1461,12 @@ public static unsafe partial class Native
         short* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi,
         double* dst, ulong dstLength);
     /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="inLo">Lower clipping point of the input window.</param>
+    /// <param name="inHi">Upper clipping point, strictly greater than inLo.</param>
+    /// <param name="outLo">Value assigned at and below inLo before destination conversion.</param>
+    /// <param name="outHi">Value assigned at and above inHi. May be below outLo.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void StretchInto(
         ReadOnlySpan<short> src, double inLo, double inHi, double outLo, double outHi,
         Span<double> dst)
@@ -1188,6 +1482,8 @@ public static unsafe partial class Native
     private static extern int cp_v1_cast_i16_f64(
         short* src, ulong srcLength, double* dst, ulong dstLength);
     /// <summary>Convert a span with saturated integer destinations and nearest-even rounding of fractional samples.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void CastInto(
         ReadOnlySpan<short> src, Span<double> dst)
     {
@@ -1202,6 +1498,8 @@ public static unsafe partial class Native
     private static extern int cp_v1_stats_u32(
         uint* src, ulong srcLength, Statistics* dst);
     /// <summary>Compute double-precision summary statistics for one span. Merge partial results in logical order.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <returns>Count, extrema, sum, mean and centered sum of squares for merging.</returns>
     public static Statistics StatisticsOf(
         ReadOnlySpan<uint> src)
     {
@@ -1217,6 +1515,9 @@ public static unsafe partial class Native
     private static extern int cp_v1_projection_u32(
         uint* plane, ulong planeLength, int op, float* sum, ulong sumLength);
     /// <summary>Transform samples in Float64, then round each term to Float32 and add it to the Float32 sum.</summary>
+    /// <param name="plane">Active samples of one projection plane.</param>
+    /// <param name="op">Transformation applied to each sample before accumulation.</param>
+    /// <param name="sum">Running sum, one entry per pixel. Clear before the first plane.</param>
     public static void AccumulateProjection(
         ReadOnlySpan<uint> plane, Projection op, Span<float> sum)
     {
@@ -1232,6 +1533,9 @@ public static unsafe partial class Native
         uint* src, ulong srcLength, double* leftEdges, ulong leftEdgesLength, ulong* counts,
         ulong countsLength);
     /// <summary>Add samples to caller counts using sorted left bin edges. Initialize counts before the first call.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="leftEdges">Increasing left edges in input intensity units, one per bin.</param>
+    /// <param name="counts">Running bin totals. Clear before the first span.</param>
     public static void AccumulateBinnedInto(
         ReadOnlySpan<uint> src, ReadOnlySpan<double> leftEdges, Span<ulong> counts)
     {
@@ -1248,6 +1552,12 @@ public static unsafe partial class Native
         uint* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi, byte* dst,
         ulong dstLength);
     /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="inLo">Lower clipping point of the input window.</param>
+    /// <param name="inHi">Upper clipping point, strictly greater than inLo.</param>
+    /// <param name="outLo">Value assigned at and below inLo before destination conversion.</param>
+    /// <param name="outHi">Value assigned at and above inHi. May be below outLo.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void StretchInto(
         ReadOnlySpan<uint> src, double inLo, double inHi, double outLo, double outHi, Span<byte> dst)
     {
@@ -1262,6 +1572,8 @@ public static unsafe partial class Native
     private static extern int cp_v1_cast_u32_u8(
         uint* src, ulong srcLength, byte* dst, ulong dstLength);
     /// <summary>Convert a span with saturated integer destinations and nearest-even rounding of fractional samples.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void CastInto(
         ReadOnlySpan<uint> src, Span<byte> dst)
     {
@@ -1277,6 +1589,12 @@ public static unsafe partial class Native
         uint* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi, sbyte* dst,
         ulong dstLength);
     /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="inLo">Lower clipping point of the input window.</param>
+    /// <param name="inHi">Upper clipping point, strictly greater than inLo.</param>
+    /// <param name="outLo">Value assigned at and below inLo before destination conversion.</param>
+    /// <param name="outHi">Value assigned at and above inHi. May be below outLo.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void StretchInto(
         ReadOnlySpan<uint> src, double inLo, double inHi, double outLo, double outHi,
         Span<sbyte> dst)
@@ -1292,6 +1610,8 @@ public static unsafe partial class Native
     private static extern int cp_v1_cast_u32_i8(
         uint* src, ulong srcLength, sbyte* dst, ulong dstLength);
     /// <summary>Convert a span with saturated integer destinations and nearest-even rounding of fractional samples.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void CastInto(
         ReadOnlySpan<uint> src, Span<sbyte> dst)
     {
@@ -1307,6 +1627,12 @@ public static unsafe partial class Native
         uint* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi,
         ushort* dst, ulong dstLength);
     /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="inLo">Lower clipping point of the input window.</param>
+    /// <param name="inHi">Upper clipping point, strictly greater than inLo.</param>
+    /// <param name="outLo">Value assigned at and below inLo before destination conversion.</param>
+    /// <param name="outHi">Value assigned at and above inHi. May be below outLo.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void StretchInto(
         ReadOnlySpan<uint> src, double inLo, double inHi, double outLo, double outHi,
         Span<ushort> dst)
@@ -1322,6 +1648,8 @@ public static unsafe partial class Native
     private static extern int cp_v1_cast_u32_u16(
         uint* src, ulong srcLength, ushort* dst, ulong dstLength);
     /// <summary>Convert a span with saturated integer destinations and nearest-even rounding of fractional samples.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void CastInto(
         ReadOnlySpan<uint> src, Span<ushort> dst)
     {
@@ -1337,6 +1665,12 @@ public static unsafe partial class Native
         uint* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi, short* dst,
         ulong dstLength);
     /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="inLo">Lower clipping point of the input window.</param>
+    /// <param name="inHi">Upper clipping point, strictly greater than inLo.</param>
+    /// <param name="outLo">Value assigned at and below inLo before destination conversion.</param>
+    /// <param name="outHi">Value assigned at and above inHi. May be below outLo.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void StretchInto(
         ReadOnlySpan<uint> src, double inLo, double inHi, double outLo, double outHi,
         Span<short> dst)
@@ -1352,6 +1686,8 @@ public static unsafe partial class Native
     private static extern int cp_v1_cast_u32_i16(
         uint* src, ulong srcLength, short* dst, ulong dstLength);
     /// <summary>Convert a span with saturated integer destinations and nearest-even rounding of fractional samples.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void CastInto(
         ReadOnlySpan<uint> src, Span<short> dst)
     {
@@ -1367,6 +1703,12 @@ public static unsafe partial class Native
         uint* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi, uint* dst,
         ulong dstLength);
     /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="inLo">Lower clipping point of the input window.</param>
+    /// <param name="inHi">Upper clipping point, strictly greater than inLo.</param>
+    /// <param name="outLo">Value assigned at and below inLo before destination conversion.</param>
+    /// <param name="outHi">Value assigned at and above inHi. May be below outLo.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void StretchInto(
         ReadOnlySpan<uint> src, double inLo, double inHi, double outLo, double outHi, Span<uint> dst)
     {
@@ -1382,6 +1724,12 @@ public static unsafe partial class Native
         uint* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi, int* dst,
         ulong dstLength);
     /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="inLo">Lower clipping point of the input window.</param>
+    /// <param name="inHi">Upper clipping point, strictly greater than inLo.</param>
+    /// <param name="outLo">Value assigned at and below inLo before destination conversion.</param>
+    /// <param name="outHi">Value assigned at and above inHi. May be below outLo.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void StretchInto(
         ReadOnlySpan<uint> src, double inLo, double inHi, double outLo, double outHi, Span<int> dst)
     {
@@ -1396,6 +1744,8 @@ public static unsafe partial class Native
     private static extern int cp_v1_cast_u32_i32(
         uint* src, ulong srcLength, int* dst, ulong dstLength);
     /// <summary>Convert a span with saturated integer destinations and nearest-even rounding of fractional samples.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void CastInto(
         ReadOnlySpan<uint> src, Span<int> dst)
     {
@@ -1411,6 +1761,12 @@ public static unsafe partial class Native
         uint* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi, float* dst,
         ulong dstLength);
     /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="inLo">Lower clipping point of the input window.</param>
+    /// <param name="inHi">Upper clipping point, strictly greater than inLo.</param>
+    /// <param name="outLo">Value assigned at and below inLo before destination conversion.</param>
+    /// <param name="outHi">Value assigned at and above inHi. May be below outLo.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void StretchInto(
         ReadOnlySpan<uint> src, double inLo, double inHi, double outLo, double outHi,
         Span<float> dst)
@@ -1426,6 +1782,8 @@ public static unsafe partial class Native
     private static extern int cp_v1_cast_u32_f32(
         uint* src, ulong srcLength, float* dst, ulong dstLength);
     /// <summary>Convert a span with saturated integer destinations and nearest-even rounding of fractional samples.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void CastInto(
         ReadOnlySpan<uint> src, Span<float> dst)
     {
@@ -1441,6 +1799,12 @@ public static unsafe partial class Native
         uint* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi,
         double* dst, ulong dstLength);
     /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="inLo">Lower clipping point of the input window.</param>
+    /// <param name="inHi">Upper clipping point, strictly greater than inLo.</param>
+    /// <param name="outLo">Value assigned at and below inLo before destination conversion.</param>
+    /// <param name="outHi">Value assigned at and above inHi. May be below outLo.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void StretchInto(
         ReadOnlySpan<uint> src, double inLo, double inHi, double outLo, double outHi,
         Span<double> dst)
@@ -1456,6 +1820,8 @@ public static unsafe partial class Native
     private static extern int cp_v1_cast_u32_f64(
         uint* src, ulong srcLength, double* dst, ulong dstLength);
     /// <summary>Convert a span with saturated integer destinations and nearest-even rounding of fractional samples.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void CastInto(
         ReadOnlySpan<uint> src, Span<double> dst)
     {
@@ -1470,6 +1836,8 @@ public static unsafe partial class Native
     private static extern int cp_v1_stats_i32(
         int* src, ulong srcLength, Statistics* dst);
     /// <summary>Compute double-precision summary statistics for one span. Merge partial results in logical order.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <returns>Count, extrema, sum, mean and centered sum of squares for merging.</returns>
     public static Statistics StatisticsOf(
         ReadOnlySpan<int> src)
     {
@@ -1485,6 +1853,9 @@ public static unsafe partial class Native
     private static extern int cp_v1_projection_i32(
         int* plane, ulong planeLength, int op, float* sum, ulong sumLength);
     /// <summary>Transform samples in Float64, then round each term to Float32 and add it to the Float32 sum.</summary>
+    /// <param name="plane">Active samples of one projection plane.</param>
+    /// <param name="op">Transformation applied to each sample before accumulation.</param>
+    /// <param name="sum">Running sum, one entry per pixel. Clear before the first plane.</param>
     public static void AccumulateProjection(
         ReadOnlySpan<int> plane, Projection op, Span<float> sum)
     {
@@ -1500,6 +1871,9 @@ public static unsafe partial class Native
         int* src, ulong srcLength, double* leftEdges, ulong leftEdgesLength, ulong* counts,
         ulong countsLength);
     /// <summary>Add samples to caller counts using sorted left bin edges. Initialize counts before the first call.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="leftEdges">Increasing left edges in input intensity units, one per bin.</param>
+    /// <param name="counts">Running bin totals. Clear before the first span.</param>
     public static void AccumulateBinnedInto(
         ReadOnlySpan<int> src, ReadOnlySpan<double> leftEdges, Span<ulong> counts)
     {
@@ -1516,6 +1890,12 @@ public static unsafe partial class Native
         int* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi, byte* dst,
         ulong dstLength);
     /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="inLo">Lower clipping point of the input window.</param>
+    /// <param name="inHi">Upper clipping point, strictly greater than inLo.</param>
+    /// <param name="outLo">Value assigned at and below inLo before destination conversion.</param>
+    /// <param name="outHi">Value assigned at and above inHi. May be below outLo.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void StretchInto(
         ReadOnlySpan<int> src, double inLo, double inHi, double outLo, double outHi, Span<byte> dst)
     {
@@ -1530,6 +1910,8 @@ public static unsafe partial class Native
     private static extern int cp_v1_cast_i32_u8(
         int* src, ulong srcLength, byte* dst, ulong dstLength);
     /// <summary>Convert a span with saturated integer destinations and nearest-even rounding of fractional samples.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void CastInto(
         ReadOnlySpan<int> src, Span<byte> dst)
     {
@@ -1545,6 +1927,12 @@ public static unsafe partial class Native
         int* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi, sbyte* dst,
         ulong dstLength);
     /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="inLo">Lower clipping point of the input window.</param>
+    /// <param name="inHi">Upper clipping point, strictly greater than inLo.</param>
+    /// <param name="outLo">Value assigned at and below inLo before destination conversion.</param>
+    /// <param name="outHi">Value assigned at and above inHi. May be below outLo.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void StretchInto(
         ReadOnlySpan<int> src, double inLo, double inHi, double outLo, double outHi, Span<sbyte> dst)
     {
@@ -1559,6 +1947,8 @@ public static unsafe partial class Native
     private static extern int cp_v1_cast_i32_i8(
         int* src, ulong srcLength, sbyte* dst, ulong dstLength);
     /// <summary>Convert a span with saturated integer destinations and nearest-even rounding of fractional samples.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void CastInto(
         ReadOnlySpan<int> src, Span<sbyte> dst)
     {
@@ -1574,6 +1964,12 @@ public static unsafe partial class Native
         int* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi, ushort* dst,
         ulong dstLength);
     /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="inLo">Lower clipping point of the input window.</param>
+    /// <param name="inHi">Upper clipping point, strictly greater than inLo.</param>
+    /// <param name="outLo">Value assigned at and below inLo before destination conversion.</param>
+    /// <param name="outHi">Value assigned at and above inHi. May be below outLo.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void StretchInto(
         ReadOnlySpan<int> src, double inLo, double inHi, double outLo, double outHi,
         Span<ushort> dst)
@@ -1589,6 +1985,8 @@ public static unsafe partial class Native
     private static extern int cp_v1_cast_i32_u16(
         int* src, ulong srcLength, ushort* dst, ulong dstLength);
     /// <summary>Convert a span with saturated integer destinations and nearest-even rounding of fractional samples.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void CastInto(
         ReadOnlySpan<int> src, Span<ushort> dst)
     {
@@ -1604,6 +2002,12 @@ public static unsafe partial class Native
         int* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi, short* dst,
         ulong dstLength);
     /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="inLo">Lower clipping point of the input window.</param>
+    /// <param name="inHi">Upper clipping point, strictly greater than inLo.</param>
+    /// <param name="outLo">Value assigned at and below inLo before destination conversion.</param>
+    /// <param name="outHi">Value assigned at and above inHi. May be below outLo.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void StretchInto(
         ReadOnlySpan<int> src, double inLo, double inHi, double outLo, double outHi, Span<short> dst)
     {
@@ -1618,6 +2022,8 @@ public static unsafe partial class Native
     private static extern int cp_v1_cast_i32_i16(
         int* src, ulong srcLength, short* dst, ulong dstLength);
     /// <summary>Convert a span with saturated integer destinations and nearest-even rounding of fractional samples.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void CastInto(
         ReadOnlySpan<int> src, Span<short> dst)
     {
@@ -1633,6 +2039,12 @@ public static unsafe partial class Native
         int* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi, uint* dst,
         ulong dstLength);
     /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="inLo">Lower clipping point of the input window.</param>
+    /// <param name="inHi">Upper clipping point, strictly greater than inLo.</param>
+    /// <param name="outLo">Value assigned at and below inLo before destination conversion.</param>
+    /// <param name="outHi">Value assigned at and above inHi. May be below outLo.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void StretchInto(
         ReadOnlySpan<int> src, double inLo, double inHi, double outLo, double outHi, Span<uint> dst)
     {
@@ -1647,6 +2059,8 @@ public static unsafe partial class Native
     private static extern int cp_v1_cast_i32_u32(
         int* src, ulong srcLength, uint* dst, ulong dstLength);
     /// <summary>Convert a span with saturated integer destinations and nearest-even rounding of fractional samples.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void CastInto(
         ReadOnlySpan<int> src, Span<uint> dst)
     {
@@ -1662,6 +2076,12 @@ public static unsafe partial class Native
         int* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi, int* dst,
         ulong dstLength);
     /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="inLo">Lower clipping point of the input window.</param>
+    /// <param name="inHi">Upper clipping point, strictly greater than inLo.</param>
+    /// <param name="outLo">Value assigned at and below inLo before destination conversion.</param>
+    /// <param name="outHi">Value assigned at and above inHi. May be below outLo.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void StretchInto(
         ReadOnlySpan<int> src, double inLo, double inHi, double outLo, double outHi, Span<int> dst)
     {
@@ -1677,6 +2097,12 @@ public static unsafe partial class Native
         int* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi, float* dst,
         ulong dstLength);
     /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="inLo">Lower clipping point of the input window.</param>
+    /// <param name="inHi">Upper clipping point, strictly greater than inLo.</param>
+    /// <param name="outLo">Value assigned at and below inLo before destination conversion.</param>
+    /// <param name="outHi">Value assigned at and above inHi. May be below outLo.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void StretchInto(
         ReadOnlySpan<int> src, double inLo, double inHi, double outLo, double outHi, Span<float> dst)
     {
@@ -1691,6 +2117,8 @@ public static unsafe partial class Native
     private static extern int cp_v1_cast_i32_f32(
         int* src, ulong srcLength, float* dst, ulong dstLength);
     /// <summary>Convert a span with saturated integer destinations and nearest-even rounding of fractional samples.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void CastInto(
         ReadOnlySpan<int> src, Span<float> dst)
     {
@@ -1706,6 +2134,12 @@ public static unsafe partial class Native
         int* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi, double* dst,
         ulong dstLength);
     /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="inLo">Lower clipping point of the input window.</param>
+    /// <param name="inHi">Upper clipping point, strictly greater than inLo.</param>
+    /// <param name="outLo">Value assigned at and below inLo before destination conversion.</param>
+    /// <param name="outHi">Value assigned at and above inHi. May be below outLo.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void StretchInto(
         ReadOnlySpan<int> src, double inLo, double inHi, double outLo, double outHi,
         Span<double> dst)
@@ -1721,6 +2155,8 @@ public static unsafe partial class Native
     private static extern int cp_v1_cast_i32_f64(
         int* src, ulong srcLength, double* dst, ulong dstLength);
     /// <summary>Convert a span with saturated integer destinations and nearest-even rounding of fractional samples.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void CastInto(
         ReadOnlySpan<int> src, Span<double> dst)
     {
@@ -1735,6 +2171,8 @@ public static unsafe partial class Native
     private static extern int cp_v1_stats_f32(
         float* src, ulong srcLength, Statistics* dst);
     /// <summary>Compute double-precision summary statistics for one span. Merge partial results in logical order.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <returns>Count, extrema, sum, mean and centered sum of squares for merging.</returns>
     public static Statistics StatisticsOf(
         ReadOnlySpan<float> src)
     {
@@ -1750,6 +2188,9 @@ public static unsafe partial class Native
     private static extern int cp_v1_projection_f32(
         float* plane, ulong planeLength, int op, float* sum, ulong sumLength);
     /// <summary>Transform samples in Float64, then round each term to Float32 and add it to the Float32 sum.</summary>
+    /// <param name="plane">Active samples of one projection plane.</param>
+    /// <param name="op">Transformation applied to each sample before accumulation.</param>
+    /// <param name="sum">Running sum, one entry per pixel. Clear before the first plane.</param>
     public static void AccumulateProjection(
         ReadOnlySpan<float> plane, Projection op, Span<float> sum)
     {
@@ -1765,6 +2206,9 @@ public static unsafe partial class Native
         float* src, ulong srcLength, double* leftEdges, ulong leftEdgesLength, ulong* counts,
         ulong countsLength);
     /// <summary>Add samples to caller counts using sorted left bin edges. Initialize counts before the first call.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="leftEdges">Increasing left edges in input intensity units, one per bin.</param>
+    /// <param name="counts">Running bin totals. Clear before the first span.</param>
     public static void AccumulateBinnedInto(
         ReadOnlySpan<float> src, ReadOnlySpan<double> leftEdges, Span<ulong> counts)
     {
@@ -1782,6 +2226,15 @@ public static unsafe partial class Native
         ulong bxLength, float* by, ulong byLength, float* bz, ulong bzLength, float* cx,
         ulong cxLength, float* cy, ulong cyLength, float* cz, ulong czLength);
     /// <summary>Write A cross B for equal-length XYZ spans. Round both products before subtraction. Destinations must be disjoint from all other spans. Empty fields are valid.</summary>
+    /// <param name="ax">X component of the left field, one value per vector.</param>
+    /// <param name="ay">Y component of the left field, one value per vector.</param>
+    /// <param name="az">Z component of the left field, one value per vector.</param>
+    /// <param name="bx">X component of the right field, one value per vector.</param>
+    /// <param name="by">Y component of the right field, one value per vector.</param>
+    /// <param name="bz">Z component of the right field, one value per vector.</param>
+    /// <param name="cx">X component of the result, one value per vector.</param>
+    /// <param name="cy">Y component of the result, one value per vector.</param>
+    /// <param name="cz">Z component of the result, one value per vector.</param>
     public static void Cross3Into(
         ReadOnlySpan<float> ax, ReadOnlySpan<float> ay, ReadOnlySpan<float> az,
         ReadOnlySpan<float> bx, ReadOnlySpan<float> by, ReadOnlySpan<float> bz, Span<float> cx,
@@ -1808,6 +2261,12 @@ public static unsafe partial class Native
         float* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi, byte* dst,
         ulong dstLength);
     /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="inLo">Lower clipping point of the input window.</param>
+    /// <param name="inHi">Upper clipping point, strictly greater than inLo.</param>
+    /// <param name="outLo">Value assigned at and below inLo before destination conversion.</param>
+    /// <param name="outHi">Value assigned at and above inHi. May be below outLo.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void StretchInto(
         ReadOnlySpan<float> src, double inLo, double inHi, double outLo, double outHi,
         Span<byte> dst)
@@ -1823,6 +2282,8 @@ public static unsafe partial class Native
     private static extern int cp_v1_cast_f32_u8(
         float* src, ulong srcLength, byte* dst, ulong dstLength);
     /// <summary>Convert a span with saturated integer destinations and nearest-even rounding of fractional samples.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void CastInto(
         ReadOnlySpan<float> src, Span<byte> dst)
     {
@@ -1838,6 +2299,12 @@ public static unsafe partial class Native
         float* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi,
         sbyte* dst, ulong dstLength);
     /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="inLo">Lower clipping point of the input window.</param>
+    /// <param name="inHi">Upper clipping point, strictly greater than inLo.</param>
+    /// <param name="outLo">Value assigned at and below inLo before destination conversion.</param>
+    /// <param name="outHi">Value assigned at and above inHi. May be below outLo.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void StretchInto(
         ReadOnlySpan<float> src, double inLo, double inHi, double outLo, double outHi,
         Span<sbyte> dst)
@@ -1853,6 +2320,8 @@ public static unsafe partial class Native
     private static extern int cp_v1_cast_f32_i8(
         float* src, ulong srcLength, sbyte* dst, ulong dstLength);
     /// <summary>Convert a span with saturated integer destinations and nearest-even rounding of fractional samples.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void CastInto(
         ReadOnlySpan<float> src, Span<sbyte> dst)
     {
@@ -1868,6 +2337,12 @@ public static unsafe partial class Native
         float* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi,
         ushort* dst, ulong dstLength);
     /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="inLo">Lower clipping point of the input window.</param>
+    /// <param name="inHi">Upper clipping point, strictly greater than inLo.</param>
+    /// <param name="outLo">Value assigned at and below inLo before destination conversion.</param>
+    /// <param name="outHi">Value assigned at and above inHi. May be below outLo.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void StretchInto(
         ReadOnlySpan<float> src, double inLo, double inHi, double outLo, double outHi,
         Span<ushort> dst)
@@ -1883,6 +2358,8 @@ public static unsafe partial class Native
     private static extern int cp_v1_cast_f32_u16(
         float* src, ulong srcLength, ushort* dst, ulong dstLength);
     /// <summary>Convert a span with saturated integer destinations and nearest-even rounding of fractional samples.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void CastInto(
         ReadOnlySpan<float> src, Span<ushort> dst)
     {
@@ -1898,6 +2375,12 @@ public static unsafe partial class Native
         float* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi,
         short* dst, ulong dstLength);
     /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="inLo">Lower clipping point of the input window.</param>
+    /// <param name="inHi">Upper clipping point, strictly greater than inLo.</param>
+    /// <param name="outLo">Value assigned at and below inLo before destination conversion.</param>
+    /// <param name="outHi">Value assigned at and above inHi. May be below outLo.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void StretchInto(
         ReadOnlySpan<float> src, double inLo, double inHi, double outLo, double outHi,
         Span<short> dst)
@@ -1913,6 +2396,8 @@ public static unsafe partial class Native
     private static extern int cp_v1_cast_f32_i16(
         float* src, ulong srcLength, short* dst, ulong dstLength);
     /// <summary>Convert a span with saturated integer destinations and nearest-even rounding of fractional samples.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void CastInto(
         ReadOnlySpan<float> src, Span<short> dst)
     {
@@ -1928,6 +2413,12 @@ public static unsafe partial class Native
         float* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi, uint* dst,
         ulong dstLength);
     /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="inLo">Lower clipping point of the input window.</param>
+    /// <param name="inHi">Upper clipping point, strictly greater than inLo.</param>
+    /// <param name="outLo">Value assigned at and below inLo before destination conversion.</param>
+    /// <param name="outHi">Value assigned at and above inHi. May be below outLo.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void StretchInto(
         ReadOnlySpan<float> src, double inLo, double inHi, double outLo, double outHi,
         Span<uint> dst)
@@ -1943,6 +2434,8 @@ public static unsafe partial class Native
     private static extern int cp_v1_cast_f32_u32(
         float* src, ulong srcLength, uint* dst, ulong dstLength);
     /// <summary>Convert a span with saturated integer destinations and nearest-even rounding of fractional samples.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void CastInto(
         ReadOnlySpan<float> src, Span<uint> dst)
     {
@@ -1958,6 +2451,12 @@ public static unsafe partial class Native
         float* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi, int* dst,
         ulong dstLength);
     /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="inLo">Lower clipping point of the input window.</param>
+    /// <param name="inHi">Upper clipping point, strictly greater than inLo.</param>
+    /// <param name="outLo">Value assigned at and below inLo before destination conversion.</param>
+    /// <param name="outHi">Value assigned at and above inHi. May be below outLo.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void StretchInto(
         ReadOnlySpan<float> src, double inLo, double inHi, double outLo, double outHi, Span<int> dst)
     {
@@ -1972,6 +2471,8 @@ public static unsafe partial class Native
     private static extern int cp_v1_cast_f32_i32(
         float* src, ulong srcLength, int* dst, ulong dstLength);
     /// <summary>Convert a span with saturated integer destinations and nearest-even rounding of fractional samples.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void CastInto(
         ReadOnlySpan<float> src, Span<int> dst)
     {
@@ -1987,6 +2488,12 @@ public static unsafe partial class Native
         float* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi,
         float* dst, ulong dstLength);
     /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="inLo">Lower clipping point of the input window.</param>
+    /// <param name="inHi">Upper clipping point, strictly greater than inLo.</param>
+    /// <param name="outLo">Value assigned at and below inLo before destination conversion.</param>
+    /// <param name="outHi">Value assigned at and above inHi. May be below outLo.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void StretchInto(
         ReadOnlySpan<float> src, double inLo, double inHi, double outLo, double outHi,
         Span<float> dst)
@@ -2003,6 +2510,12 @@ public static unsafe partial class Native
         float* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi,
         double* dst, ulong dstLength);
     /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="inLo">Lower clipping point of the input window.</param>
+    /// <param name="inHi">Upper clipping point, strictly greater than inLo.</param>
+    /// <param name="outLo">Value assigned at and below inLo before destination conversion.</param>
+    /// <param name="outHi">Value assigned at and above inHi. May be below outLo.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void StretchInto(
         ReadOnlySpan<float> src, double inLo, double inHi, double outLo, double outHi,
         Span<double> dst)
@@ -2018,6 +2531,8 @@ public static unsafe partial class Native
     private static extern int cp_v1_cast_f32_f64(
         float* src, ulong srcLength, double* dst, ulong dstLength);
     /// <summary>Convert a span with saturated integer destinations and nearest-even rounding of fractional samples.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void CastInto(
         ReadOnlySpan<float> src, Span<double> dst)
     {
@@ -2032,6 +2547,8 @@ public static unsafe partial class Native
     private static extern int cp_v1_stats_f64(
         double* src, ulong srcLength, Statistics* dst);
     /// <summary>Compute double-precision summary statistics for one span. Merge partial results in logical order.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <returns>Count, extrema, sum, mean and centered sum of squares for merging.</returns>
     public static Statistics StatisticsOf(
         ReadOnlySpan<double> src)
     {
@@ -2047,6 +2564,9 @@ public static unsafe partial class Native
     private static extern int cp_v1_projection_f64(
         double* plane, ulong planeLength, int op, float* sum, ulong sumLength);
     /// <summary>Transform samples in Float64, then round each term to Float32 and add it to the Float32 sum.</summary>
+    /// <param name="plane">Active samples of one projection plane.</param>
+    /// <param name="op">Transformation applied to each sample before accumulation.</param>
+    /// <param name="sum">Running sum, one entry per pixel. Clear before the first plane.</param>
     public static void AccumulateProjection(
         ReadOnlySpan<double> plane, Projection op, Span<float> sum)
     {
@@ -2062,6 +2582,9 @@ public static unsafe partial class Native
         double* src, ulong srcLength, double* leftEdges, ulong leftEdgesLength, ulong* counts,
         ulong countsLength);
     /// <summary>Add samples to caller counts using sorted left bin edges. Initialize counts before the first call.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="leftEdges">Increasing left edges in input intensity units, one per bin.</param>
+    /// <param name="counts">Running bin totals. Clear before the first span.</param>
     public static void AccumulateBinnedInto(
         ReadOnlySpan<double> src, ReadOnlySpan<double> leftEdges, Span<ulong> counts)
     {
@@ -2079,6 +2602,15 @@ public static unsafe partial class Native
         double* bx, ulong bxLength, double* by, ulong byLength, double* bz, ulong bzLength,
         double* cx, ulong cxLength, double* cy, ulong cyLength, double* cz, ulong czLength);
     /// <summary>Write A cross B for equal-length XYZ spans. Round both products before subtraction. Destinations must be disjoint from all other spans. Empty fields are valid.</summary>
+    /// <param name="ax">X component of the left field, one value per vector.</param>
+    /// <param name="ay">Y component of the left field, one value per vector.</param>
+    /// <param name="az">Z component of the left field, one value per vector.</param>
+    /// <param name="bx">X component of the right field, one value per vector.</param>
+    /// <param name="by">Y component of the right field, one value per vector.</param>
+    /// <param name="bz">Z component of the right field, one value per vector.</param>
+    /// <param name="cx">X component of the result, one value per vector.</param>
+    /// <param name="cy">Y component of the result, one value per vector.</param>
+    /// <param name="cz">Z component of the result, one value per vector.</param>
     public static void Cross3Into(
         ReadOnlySpan<double> ax, ReadOnlySpan<double> ay, ReadOnlySpan<double> az,
         ReadOnlySpan<double> bx, ReadOnlySpan<double> by, ReadOnlySpan<double> bz, Span<double> cx,
@@ -2105,6 +2637,12 @@ public static unsafe partial class Native
         double* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi,
         byte* dst, ulong dstLength);
     /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="inLo">Lower clipping point of the input window.</param>
+    /// <param name="inHi">Upper clipping point, strictly greater than inLo.</param>
+    /// <param name="outLo">Value assigned at and below inLo before destination conversion.</param>
+    /// <param name="outHi">Value assigned at and above inHi. May be below outLo.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void StretchInto(
         ReadOnlySpan<double> src, double inLo, double inHi, double outLo, double outHi,
         Span<byte> dst)
@@ -2120,6 +2658,8 @@ public static unsafe partial class Native
     private static extern int cp_v1_cast_f64_u8(
         double* src, ulong srcLength, byte* dst, ulong dstLength);
     /// <summary>Convert a span with saturated integer destinations and nearest-even rounding of fractional samples.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void CastInto(
         ReadOnlySpan<double> src, Span<byte> dst)
     {
@@ -2135,6 +2675,12 @@ public static unsafe partial class Native
         double* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi,
         sbyte* dst, ulong dstLength);
     /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="inLo">Lower clipping point of the input window.</param>
+    /// <param name="inHi">Upper clipping point, strictly greater than inLo.</param>
+    /// <param name="outLo">Value assigned at and below inLo before destination conversion.</param>
+    /// <param name="outHi">Value assigned at and above inHi. May be below outLo.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void StretchInto(
         ReadOnlySpan<double> src, double inLo, double inHi, double outLo, double outHi,
         Span<sbyte> dst)
@@ -2150,6 +2696,8 @@ public static unsafe partial class Native
     private static extern int cp_v1_cast_f64_i8(
         double* src, ulong srcLength, sbyte* dst, ulong dstLength);
     /// <summary>Convert a span with saturated integer destinations and nearest-even rounding of fractional samples.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void CastInto(
         ReadOnlySpan<double> src, Span<sbyte> dst)
     {
@@ -2165,6 +2713,12 @@ public static unsafe partial class Native
         double* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi,
         ushort* dst, ulong dstLength);
     /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="inLo">Lower clipping point of the input window.</param>
+    /// <param name="inHi">Upper clipping point, strictly greater than inLo.</param>
+    /// <param name="outLo">Value assigned at and below inLo before destination conversion.</param>
+    /// <param name="outHi">Value assigned at and above inHi. May be below outLo.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void StretchInto(
         ReadOnlySpan<double> src, double inLo, double inHi, double outLo, double outHi,
         Span<ushort> dst)
@@ -2180,6 +2734,8 @@ public static unsafe partial class Native
     private static extern int cp_v1_cast_f64_u16(
         double* src, ulong srcLength, ushort* dst, ulong dstLength);
     /// <summary>Convert a span with saturated integer destinations and nearest-even rounding of fractional samples.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void CastInto(
         ReadOnlySpan<double> src, Span<ushort> dst)
     {
@@ -2195,6 +2751,12 @@ public static unsafe partial class Native
         double* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi,
         short* dst, ulong dstLength);
     /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="inLo">Lower clipping point of the input window.</param>
+    /// <param name="inHi">Upper clipping point, strictly greater than inLo.</param>
+    /// <param name="outLo">Value assigned at and below inLo before destination conversion.</param>
+    /// <param name="outHi">Value assigned at and above inHi. May be below outLo.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void StretchInto(
         ReadOnlySpan<double> src, double inLo, double inHi, double outLo, double outHi,
         Span<short> dst)
@@ -2210,6 +2772,8 @@ public static unsafe partial class Native
     private static extern int cp_v1_cast_f64_i16(
         double* src, ulong srcLength, short* dst, ulong dstLength);
     /// <summary>Convert a span with saturated integer destinations and nearest-even rounding of fractional samples.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void CastInto(
         ReadOnlySpan<double> src, Span<short> dst)
     {
@@ -2225,6 +2789,12 @@ public static unsafe partial class Native
         double* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi,
         uint* dst, ulong dstLength);
     /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="inLo">Lower clipping point of the input window.</param>
+    /// <param name="inHi">Upper clipping point, strictly greater than inLo.</param>
+    /// <param name="outLo">Value assigned at and below inLo before destination conversion.</param>
+    /// <param name="outHi">Value assigned at and above inHi. May be below outLo.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void StretchInto(
         ReadOnlySpan<double> src, double inLo, double inHi, double outLo, double outHi,
         Span<uint> dst)
@@ -2240,6 +2810,8 @@ public static unsafe partial class Native
     private static extern int cp_v1_cast_f64_u32(
         double* src, ulong srcLength, uint* dst, ulong dstLength);
     /// <summary>Convert a span with saturated integer destinations and nearest-even rounding of fractional samples.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void CastInto(
         ReadOnlySpan<double> src, Span<uint> dst)
     {
@@ -2255,6 +2827,12 @@ public static unsafe partial class Native
         double* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi, int* dst,
         ulong dstLength);
     /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="inLo">Lower clipping point of the input window.</param>
+    /// <param name="inHi">Upper clipping point, strictly greater than inLo.</param>
+    /// <param name="outLo">Value assigned at and below inLo before destination conversion.</param>
+    /// <param name="outHi">Value assigned at and above inHi. May be below outLo.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void StretchInto(
         ReadOnlySpan<double> src, double inLo, double inHi, double outLo, double outHi,
         Span<int> dst)
@@ -2270,6 +2848,8 @@ public static unsafe partial class Native
     private static extern int cp_v1_cast_f64_i32(
         double* src, ulong srcLength, int* dst, ulong dstLength);
     /// <summary>Convert a span with saturated integer destinations and nearest-even rounding of fractional samples.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void CastInto(
         ReadOnlySpan<double> src, Span<int> dst)
     {
@@ -2285,6 +2865,12 @@ public static unsafe partial class Native
         double* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi,
         float* dst, ulong dstLength);
     /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="inLo">Lower clipping point of the input window.</param>
+    /// <param name="inHi">Upper clipping point, strictly greater than inLo.</param>
+    /// <param name="outLo">Value assigned at and below inLo before destination conversion.</param>
+    /// <param name="outHi">Value assigned at and above inHi. May be below outLo.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void StretchInto(
         ReadOnlySpan<double> src, double inLo, double inHi, double outLo, double outHi,
         Span<float> dst)
@@ -2300,6 +2886,8 @@ public static unsafe partial class Native
     private static extern int cp_v1_cast_f64_f32(
         double* src, ulong srcLength, float* dst, ulong dstLength);
     /// <summary>Convert a span with saturated integer destinations and nearest-even rounding of fractional samples.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void CastInto(
         ReadOnlySpan<double> src, Span<float> dst)
     {
@@ -2315,6 +2903,12 @@ public static unsafe partial class Native
         double* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi,
         double* dst, ulong dstLength);
     /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="inLo">Lower clipping point of the input window.</param>
+    /// <param name="inHi">Upper clipping point, strictly greater than inLo.</param>
+    /// <param name="outLo">Value assigned at and below inLo before destination conversion.</param>
+    /// <param name="outHi">Value assigned at and above inHi. May be below outLo.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void StretchInto(
         ReadOnlySpan<double> src, double inLo, double inHi, double outLo, double outHi,
         Span<double> dst)

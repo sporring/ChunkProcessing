@@ -12,6 +12,13 @@ pub(super) mod rolling;
 pub use prepared::Convolution;
 
 /// Apply a fixed 3D kernel with the accumulation precision of [ConvolutionSample].
+///
+/// # Arguments
+///
+/// * `src` — Complete input view in logical array order. The last axis is X.
+/// * `kernel` — Odd ZYX coefficient view. The center aligns with the output voxel, without
+///   reversing taps.
+/// * `dst` — Writable view of the target shape, with one result per output position.
 #[inline]
 pub fn convolve_into<T: ConvolutionSample>(
     src: View<T, 3>,
@@ -21,6 +28,13 @@ pub fn convolve_into<T: ConvolutionSample>(
     convolve_windowed_into(matching(src, &dst)?, kernel, dst)
 }
 /// Apply one odd-length kernel in sampling order with zero exterior.
+///
+/// # Arguments
+///
+/// * `src` — Complete input view in logical array order. The last axis is X.
+/// * `axis` — Spatial direction of the one-dimensional pass.
+/// * `taps` — Odd-length coefficients in sampling order, centered at the middle entry.
+/// * `dst` — Writable view of the target shape, with one result per output position.
 pub fn convolve_axis_into<T: ConvolutionSample>(
     src: View<T, 3>,
     axis: Axis,
@@ -30,6 +44,13 @@ pub fn convolve_axis_into<T: ConvolutionSample>(
     convolve_axis_windowed_into(matching(src, &dst)?, axis, taps, dst)
 }
 /// Apply a 3D kernel with Float64 accumulation for all scalar types.
+///
+/// # Arguments
+///
+/// * `src` — Complete input view in logical array order. The last axis is X.
+/// * `kernel` — Odd ZYX coefficient view. The center aligns with the output voxel, without
+///   reversing taps.
+/// * `dst` — Writable view of the target shape, with one result per output position.
 #[inline]
 pub fn correlate_wide_into<T: Scalar, K: Copy + Into<f64>>(
     src: View<T, 3>,
@@ -154,6 +175,13 @@ sample!(f64, f64, f64, typed_window, blocked_plane);
 /// explicit Float64 accumulation. Supply finite samples and weights with
 /// representable floating results.
 ///
+/// # Arguments
+///
+/// * `src` — Logical source with all interior neighbors required for the destination region.
+/// * `kernel` — Odd ZYX coefficient view. The center aligns with the output voxel, without
+///   reversing taps.
+/// * `dst` — Output view defining the requested global region.
+///
 /// ```
 /// use chunkprocessing::{convolve_windowed_into, View, ViewMut, Window};
 /// let src = Window::whole(&[10u16,20,30], [1,1,3]).unwrap();
@@ -172,6 +200,13 @@ pub fn convolve_windowed_into<T: ConvolutionSample>(
 }
 
 /// Apply one odd-length kernel in sampling order with zero exterior.
+///
+/// # Arguments
+///
+/// * `src` — Logical source with all interior neighbors required for the destination region.
+/// * `axis` — Spatial direction of the one-dimensional pass.
+/// * `taps` — Odd-length coefficients in sampling order, centered at the middle entry.
+/// * `dst` — Output view defining the requested global region.
 pub fn convolve_axis_windowed_into<T: ConvolutionSample>(
     src: Window<T, 3>,
     axis: Axis,
@@ -356,6 +391,14 @@ pub enum ConvolutionError {
 /// planes in ascending Z, covering at least z ± half the kernel depth clipped
 /// to the volume. The caller supplies finite input and non-overflowing sums.
 /// Validation precedes all writes. No allocation or halo assembly is needed.
+///
+/// # Arguments
+///
+/// * `src` — Borrowed planes covering the clipped support at z.
+/// * `z` — Global zero-based index of the output plane.
+/// * `kernel_shape` — Positive odd ZYX extents whose product equals the number of weights.
+/// * `weights` — Coefficients in ZYX sampling order with X varying fastest.
+/// * `dst` — Exclusive output for one full XY plane.
 pub fn convolve_plane_into<T: ConvolutionSample>(
     src: PlaneWindow<'_, T, impl AsRef<[T]>>,
     z: usize,
@@ -549,6 +592,13 @@ fn typed_window<T: ConvolutionSample>(
 
 /// ZYX correlation with fused binary64 accumulation and a single rounded store.
 /// A fixed row block keeps partial sums independent of image and kernel size.
+///
+/// # Arguments
+///
+/// * `src` — Logical source with all interior neighbors required for the destination region.
+/// * `kernel` — Odd ZYX coefficient view. The center aligns with the output voxel, without
+///   reversing taps.
+/// * `dst` — Output view defining the requested global region.
 pub fn correlate_wide_windowed_into<T: crate::Scalar, K: Copy + Into<f64>>(
     src: Window<T, 3>,
     kernel: View<K, 3>,

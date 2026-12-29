@@ -84,6 +84,11 @@ fn layout(shape: [usize; 3], p: &Derivative) -> Result<Layout> {
 }
 
 /// Required bytes of aligned Float64 scratch, including taps, line and rolling cache.
+///
+/// # Arguments
+///
+/// * `shape` — Logical image dimensions in array order, fastest axis last.
+/// * `params` — Gaussian scales, orders, support radii, pass order and boundary choices.
 pub fn gaussian_derivative_workspace_bytes(
     shape: [usize; 3],
     params: &Derivative,
@@ -120,6 +125,14 @@ impl Pass<'_> {
 
 /// Apply sampled derivatives to matching integer storage. Supply the byte
 /// query divided by eight in Float64 elements. Round only on the final store.
+///
+/// # Arguments
+///
+/// * `src` — Complete input view in logical array order. The last axis is X.
+/// * `p` — Gaussian scales, orders, support radii, pass order and boundary choices.
+/// * `work` — Float64 elements, using gaussian_derivative_workspace_bytes divided by eight.
+///   Quantization occurs only on final output.
+/// * `dst` — Writable view of the target shape, with one result per output position.
 pub fn gaussian_integer_derivative_into<T: Scalar>(
     src: View<T, 3>,
     p: &Derivative,

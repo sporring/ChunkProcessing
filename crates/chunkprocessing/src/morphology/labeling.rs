@@ -7,6 +7,12 @@ use crate::{
 
 /// Label six-connected nonzero voxels and return the number of components.
 ///
+/// # Arguments
+///
+/// * `src` — Complete mask. Zero is background and nonzero is foreground.
+/// * `parents` — Mutable table with `label_workspace_len(shape)?` entries including background.
+/// * `dst` — Writable view of the target shape, with one result per output position.
+///
 /// ```
 /// use chunkprocessing::{morphology, View, ViewMut};
 /// let src = View::new(&[1, 0, 0, 1], [1,2,2])?;
@@ -24,6 +30,13 @@ pub fn connected_components_into(
     connected_components_windowed_into(whole(src, &dst)?, parents, dst)
 }
 /// Label nonzero voxels with connectivity 1, 2 or 3. Reserve ceil(N/2)+1 parents.
+///
+/// # Arguments
+///
+/// * `src` — Complete mask. Zero is background and nonzero is foreground.
+/// * `connectivity` — 1 includes faces, 2 adds edges and 3 includes all 26 neighbors.
+/// * `parents` — Mutable table with `label_workspace_len(shape)?` entries including background.
+/// * `dst` — Writable view of the target shape, with one result per output position.
 pub fn label_into<T: OrderedSample, L: Label>(
     src: View<T, 3>,
     connectivity: u8,
@@ -33,6 +46,15 @@ pub fn label_into<T: OrderedSample, L: Label>(
     label_windowed_into(whole(src, &dst)?, connectivity, parents, dst)
 }
 /// Edit small objects using caller labels, parents and sizes.
+///
+/// # Arguments
+///
+/// * `src` — Complete input view in logical array order. The last axis is X.
+/// * `edit` — Remove small components or fill enclosed holes up to the inclusive size cutoff.
+/// * `labels` — Writable label storage with one entry per pixel.
+/// * `parents` — Mutable table with `label_workspace_len(shape)?` entries including background.
+/// * `sizes` — Count scratch with at least `label_workspace_len(shape)?` entries.
+/// * `dst` — Writable view of the target shape, with one result per output position.
 pub fn edit_into(
     src: View<u8, 3>,
     edit: Edit,
@@ -52,6 +74,10 @@ pub fn edit_into(
 }
 
 /// Return the parent entry count for a whole volume, including background.
+///
+/// # Arguments
+///
+/// * `shape` — Logical image dimensions in array order, fastest axis last.
 pub fn label_workspace_len(shape: Shape<3>) -> Result<usize> {
     slab_parent_len::<u32>(shape)
 }
@@ -99,6 +125,12 @@ impl Label for usize {
 }
 
 /// Label nonzero components in a fully covered domain using caller-provided parent storage.
+///
+/// # Arguments
+///
+/// * `src` — Complete logical domain. All owners must be present.
+/// * `parents` — Mutable table with `label_workspace_len(shape)?` entries including background.
+/// * `dst` — Contiguous, zero-origin labels covering the complete domain. Zero is background.
 pub fn connected_components_windowed_into(
     src: Window<u8, 3>,
     parents: &mut [u32],
@@ -110,6 +142,13 @@ pub fn connected_components_windowed_into(
 /// Faces (1), faces and edges (2), or all neighbors (3).
 /// Supply the entire domain, a parent table and a contiguous, zero-origin
 /// output view. The window may span multiple independent owners.
+///
+/// # Arguments
+///
+/// * `src` — Complete logical domain. All owners must be present.
+/// * `connectivity` — 1 includes faces, 2 adds edges and 3 includes all 26 neighbors.
+/// * `parents` — Mutable table with `label_workspace_len(shape)?` entries including background.
+/// * `dst` — Contiguous, zero-origin labels covering the complete domain. Zero is background.
 pub fn label_windowed_into<T: crate::OrderedSample, L: Label>(
     src: Window<T, 3>,
     connectivity: u8,
@@ -223,6 +262,13 @@ fn label<T: crate::OrderedSample, L: Label, const K: u8>(
 
 /// Half-open ZYX bounds for positive IDs in a contiguous, zero-origin label view.
 /// One row per ID, with zeroed gaps.
+///
+/// # Arguments
+///
+/// * `labels` — Label image. Zero is background. Missing positive IDs leave zeroed rows.
+/// * `starts` — Inclusive lower coordinates for label i + 1 in row i.
+/// * `stops` — Exclusive upper coordinates for label i + 1 in row i.
+/// * `present` — One byte per requested label, zero for an absent object.
 pub fn boxes_into<L: Copy + TryInto<usize>>(
     labels: View<L, 3>,
     starts: &mut [[usize; 3]],
@@ -234,6 +280,13 @@ pub fn boxes_into<L: Copy + TryInto<usize>>(
 
 /// Like [boxes_into] with either YX or ZYX output coordinates.
 /// For YX, supply a label view of shape `[height, width, 1]`.
+///
+/// # Arguments
+///
+/// * `labels` — Label image. Zero is background. Missing positive IDs leave zeroed rows.
+/// * `starts` — Inclusive lower coordinates for label i + 1 in row i.
+/// * `stops` — Exclusive upper coordinates for label i + 1 in row i.
+/// * `present` — One byte per requested label, zero for an absent object.
 pub fn boxes_rank_into<L: Copy + TryInto<usize>, const D: usize>(
     labels: View<L, 3>,
     starts: &mut [[usize; D]],
@@ -284,6 +337,15 @@ pub enum Edit {
     FillHoles(u32, u8),
 }
 /// Edit a full mask by component size using caller-owned labels, parents and counts.
+///
+/// # Arguments
+///
+/// * `src` — Complete logical domain. All owners must be present.
+/// * `edit` — Remove small components or fill enclosed holes up to the inclusive size cutoff.
+/// * `labels` — Writable label storage with one entry per pixel.
+/// * `parents` — Mutable table with `label_workspace_len(shape)?` entries including background.
+/// * `sizes` — Count scratch with at least `label_workspace_len(shape)?` entries.
+/// * `dst` — Writable result storage with one element per active input position.
 pub fn edit_windowed_into(
     src: Window<u8, 3>,
     edit: Edit,
