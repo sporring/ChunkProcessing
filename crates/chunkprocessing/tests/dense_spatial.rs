@@ -137,7 +137,7 @@ fn half_ties_and_point_validation() {
 
 #[test]
 fn reordered_smoothing_preserves_intermediate_precision() {
-    use chunkprocessing::{gaussian::gaussian_lines_into, Boundary, Gaussian, GaussianOptions};
+    use chunkprocessing::{convolution::gaussian_lines_into, Boundary, Gaussian, GaussianOptions};
     let plan = Gaussian::with_options([1., 0., 1.], Some([1, 0, 1]), GaussianOptions::ZYX_REFLECT)
         .unwrap();
     let mut work = [-1f32; 4];
@@ -182,7 +182,9 @@ fn reordered_smoothing_preserves_intermediate_precision() {
 
 #[test]
 fn single_partial_repeats_boundary_taps_and_respects_output_guards() {
-    use chunkprocessing::{gaussian::gaussian_partial_into, Boundary, Gaussian, GaussianOptions};
+    use chunkprocessing::{
+        derivatives::gaussian_partial_into, Boundary, Gaussian, GaussianOptions,
+    };
     let plan = Gaussian::with_options([0., 0., 1.], Some([0, 0, 2]), GaussianOptions::ZYX_REFLECT)
         .unwrap();
     let mut dst = [7_f64; 4];
@@ -246,7 +248,7 @@ fn spline_reconstructs_centers_and_midpoint() {
             exterior: Exterior::Constant,
             fill: 0.,
         };
-        assert_eq!(spline.workspace_len(shape), Ok(2));
+        assert_eq!(spline.required_workspace(shape), Ok(2));
         let mut dst = [-7.; 3];
         let mut work = [-1.; 3];
         let mut run = |dst: &mut [f64], n| {
@@ -271,10 +273,10 @@ fn spline_reconstructs_centers_and_midpoint() {
 fn derivative_and_structured_votes() {
     use chunkprocessing::morphology::{Neighborhood, Operation};
     use chunkprocessing::{
-        gaussian::{gaussian_derivative_into, Derivative},
+        derivatives::{gaussian_derivative_into, GaussianDerivative},
         Boundary,
     };
-    let params = Derivative {
+    let params = GaussianDerivative {
         sigma: [0., 0., 1.],
         radius: Some([0, 0, 1]),
         orders: [0, 0, 2],
@@ -497,7 +499,7 @@ fn boxes_borrow_the_active_label_view_only() {
 #[test]
 fn dense_layout_checks_precede_scratch_and_destination_writes() {
     use chunkprocessing::{
-        derivative::sobel_magnitude_into, morphology::connected_components_windowed_into,
+        derivatives::sobel_magnitude_into, morphology::connected_components_windowed_into,
     };
     let dims = Shape::new([1, 2, 3]).unwrap();
     let wrong = [1, 3, 2];

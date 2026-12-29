@@ -2,7 +2,7 @@ using System;
 using ChunkProcessing;
 
 bool missing = args.Length >= 1 && args[0] == "--missing";
-if (Native.ApiRevision != 3 || Native.IsAvailable == missing ||
+if (Native.ApiRevision != 4 || Native.IsAvailable == missing ||
     (Native.UnavailableReason != null) != missing)
     throw new Exception(Native.UnavailableReason ?? "Unexpected numerical contract");
 if (missing && args.Length == 2 && !Native.UnavailableReason!.Contains(args[1]))

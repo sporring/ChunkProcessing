@@ -1,4 +1,6 @@
-use chunkprocessing::{derivative, gaussian, morphology};
+use chunkprocessing::{convolution, derivatives, morphology};
+use convolution::gaussian_propagate_into;
+use derivatives::{gaussian_derivative_into, gaussian_integer_derivative_into};
 
 pub(super) fn array_mode(value: u8) -> Result<Boundary, i32> {
     use Boundary::*;
@@ -183,7 +185,7 @@ macro_rules! gaussian_mode {
                                 radius,
                                 GaussianOptions::ZYX_REFLECT,
                             )?;
-                            gaussian::gaussian_with_boundary_into(
+                            convolution::gaussian_with_boundary_into(
                                 View::new(a, shape)?,
                                 &plan,
                                 mode,
@@ -225,7 +227,7 @@ macro_rules! sobel {
                         (std::ptr::null_mut::<$t>(), 0),
                         |a, b, _| {
                             let shape = Shape::new([d,h,w])?;
-                            derivative::$func(
+                            derivatives::$func(
                                 View::new(a, shape)?,
                                 rank as usize,
                                 ViewMut::new(b, shape)?,
@@ -261,11 +263,17 @@ macro_rules! analysis {
             s: u64,
         ) -> i32 {
             status(|| {
-                use derivative::{Kind::*, Method::*};
-                let (kind, expected) = [(Gradient, 3), (Hessian, 6), (Smallest, 6), (Full, 12)]
-                    .get(kind as usize)
-                    .copied()
-                    .ok_or(INVALID)?;
+                use derivatives::{Kind::*, Method::*};
+                // Reject 2 and 3 so mismatched builds cannot silently reverse eigenpairs.
+                let (kind, expected) = match kind {
+                    0 => (Gradient, 3),
+                    1 => (Hessian, 6),
+                    4 => (Largest, 6),
+                    5 => (Middle, 6),
+                    6 => (Smallest, 6),
+                    7 => (Full, 12),
+                    _ => return Err(INVALID),
+                };
                 let method = [Centered, Gaussian, Centered4]
                     .get(method as usize)
                     .copied()
@@ -291,7 +299,7 @@ macro_rules! analysis {
                         separate(&dest, &range(q, len)?)?;
                     }
                 }
-                let plan = derivative::Analysis::new(kind, method, sigma, rho).map_err(|_| INVALID)?;
+                let plan = derivatives::Operator::new(kind, method, sigma, rho).map_err(|_| INVALID)?;
                 // SAFETY: disjoint live spans checked above. Only the leading
                 // expected entries are passed to the kernel.
                 let mut out: [&mut [$t]; 12] = std::array::from_fn(|_| &mut [][..]);
@@ -370,7 +378,7 @@ macro_rules! ordered_gaussian {
                 let shape = Shape::new([d,h,w]).map_err(|_|INVALID)?;
                 // SAFETY: spans are live by contract and disjoint by the checks above.
                 unsafe {
-                    gaussian::gaussian_lines_into(
+                    convolution::gaussian_lines_into(
                         View::new(slice::from_raw_parts(src, size(n)?), shape)
                             .map_err(|_| INVALID)?,
                         &plan,
@@ -448,7 +456,7 @@ macro_rules! partial_gaussian {
                                 radii,
                                 GaussianOptions::ZYX_REFLECT,
                             )?;
-                            gaussian::gaussian_partial_into(
+                            derivatives::gaussian_partial_into(
                                 View::new(a, shape)?,
                                 plan,
                                 mode,
@@ -475,7 +483,7 @@ unsafe fn derivative_params<U, W>(
     cval: f64,
     (dst, m): Span<U>,
     (work, s): Span<W>,
-) -> Result<gaussian::Derivative, i32> {
+) -> Result<derivatives::GaussianDerivative, i32> {
     unsafe {
         let sigma = triple(sigma, (dst, m), (work, s))?;
         let radius = if radius.is_null() {
@@ -491,7 +499,7 @@ unsafe fn derivative_params<U, W>(
         for i in 0..3 {
             passes[i] = (axes[i] as usize, array_mode(modes[i])?);
         }
-        Ok(gaussian::Derivative {
+        Ok(derivatives::GaussianDerivative {
             sigma,
             radius,
             orders,
@@ -526,7 +534,7 @@ pub unsafe extern "C" fn cp_v1_derivative_workspace_bytes(
             (std::ptr::null_mut::<u64>(), 0),
         )?;
         let n =
-            gaussian::gaussian_derivative_workspace_bytes(Shape::new([d,h,w]).map_err(|_|INVALID)?, &params)
+            derivatives::gaussian_derivative_workspace_bytes(Shape::new([d,h,w]).map_err(|_|INVALID)?, &params)
                 .map_err(|_| INVALID)?;
         bytes.write(n as u64);
         Ok(())
@@ -581,7 +589,7 @@ macro_rules! derivative {
                         (work, s),
                         |a, b, tmp| {
                             let shape = Shape::new([d,h,w])?;
-                            gaussian::$apply(
+                            $apply(
                                 View::new(a, shape)?,
                                 &params,
                                 tmp,

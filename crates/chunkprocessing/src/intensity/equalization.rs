@@ -8,7 +8,8 @@ fn dimensions(counts: &[u64], prefix: &[u64], rank: &[u64]) -> Result<()> {
     Ok(())
 }
 
-/// Fill a prefix of length counts.len() + 1 and reset one replay rank per bin.
+/// Prepare a histogram for repeated equalization by writing `counts.len() + 1` cumulative counts
+/// and resetting one occurrence rank per bin.
 ///
 /// # Arguments
 ///
@@ -125,7 +126,8 @@ impl<'a> Mapping<'a> {
     }
 }
 
-/// Replay samples against a dense histogram. Preserve ranks across spans in logical order.
+/// Equalize image intensities using a histogram with one bin per possible input value. Preserve
+/// ranks across spans in logical order.
 ///
 /// # Arguments
 ///
@@ -153,7 +155,8 @@ pub fn equalize_dense_into<T: DenseSample>(
     )
 }
 
-/// Apply a dense prefix from [prepare_equalization] in O(samples).
+/// Equalize the next input slice in O(samples) using the cumulative counts from
+/// [prepare_equalization].
 /// Keep the prefix immutable, preserving rank in stream order. Only visited
 /// bins are checked. On error discard the destination and advancing ranks.
 ///
@@ -269,7 +272,7 @@ impl<T: Scalar> SparseKey for T {
         Ok(())
     }
 }
-/// Replay a sparse histogram, interpolating between sorted keys.
+/// Equalize image intensities using a sparse histogram, interpolating between sorted keys.
 /// For Int64 and UInt64 use exact integer keys and rational masses,
 /// with one nearest-even rounding at the final destination.
 ///
@@ -293,7 +296,8 @@ pub fn equalize_keys_into<T: SparseKey>(
     T::replay(src, keys, counts, prefix, rank, dst)
 }
 
-/// Replay a histogram defined by left bin edges using caller-owned ranks.
+/// Equalize image intensities using bins defined by their left edges and caller-owned occurrence
+/// ranks.
 ///
 /// # Arguments
 ///

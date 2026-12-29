@@ -87,10 +87,10 @@ fn logical_pixels_and_conversion() {
 fn scalar_and_view_operands_work_in_generic_code() -> Result<(), chunkprocessing::ImageError> {
     use chunkprocessing::types::ComparisonOperand;
 
-    fn select<T: PartialOrd>(
+    fn select<T: PartialOrd, Dest>(
         src: View<T, 1>,
-        rhs: impl ComparisonOperand<T, 1>,
-        dst: M<1>,
+        rhs: impl ComparisonOperand<T, 1, Dest>,
+        dst: Dest,
     ) -> Result<(), chunkprocessing::ImageError> {
         src.compare_into(rhs, Comparison::Less, dst)
     }
@@ -98,6 +98,13 @@ fn scalar_and_view_operands_work_in_generic_code() -> Result<(), chunkprocessing
     let shape = Shape::new([3])?;
     let src = View::new(&[2u16, 5, 9], shape)?;
     let mut dst = [77; 5];
+    select(
+        src,
+        5,
+        chunkprocessing::ViewMut::new(&mut dst[1..4], shape)?,
+    )?;
+    assert_eq!(dst, [77, 1, 0, 0, 77]);
+    dst.fill(77);
     select(src, 5, M::bytes(&mut dst[1..4], shape)?)?;
     assert_eq!(dst, [77, 1, 0, 0, 77]);
 
@@ -287,16 +294,15 @@ fn resident_plan_checks_scratch_and_final_destination() {
     src[4] = 2;
     let shape = Shape::new([3; 3]).unwrap();
     let src = B::packed(&src, shape).unwrap();
-    assert!(Ball::new(1)
-        .unwrap()
-        .approximate()
-        .apply_packed(
+    assert_eq!(
+        Ball::new(1).unwrap().approximate().apply_packed(
             src,
             Dilate,
             &mut work[..8],
             M::packed(&mut dst, shape).unwrap()
-        )
-        .is_err());
+        ),
+        Err(chunkprocessing::ImageError::Workspace)
+    );
     assert_eq!(dst, [77; 9]);
     assert_eq!(work, [99; 9]);
     let before = allocations::count();

@@ -309,8 +309,11 @@ pub unsafe extern "C" fn cp_v1_rgb_map(
         // SAFETY: immutable ranges checked first, foreign storage stays live.
         let a = unsafe { read(src, n, &output)? };
         let lut = unsafe { read(table, 768, &output)? };
+        let ([red, green, blue], []) = lut.as_chunks::<256>() else {
+            return Err(INVALID);
+        };
         let b = unsafe { slice::from_raw_parts_mut(dst, n) };
-        color::map_rgb_into(a, lut, b).map_err(|_| INVALID)
+        color::map_rgb_into(a, [red, green, blue], b).map_err(|_| INVALID)
     })
 }
 

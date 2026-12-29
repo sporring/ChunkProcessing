@@ -4,7 +4,8 @@ use crate::{
 };
 use std::array::from_fn;
 
-/// Reflected radius-one minimum on selected axes.
+/// Replace each sample with the lowest value within one step along the selected axes, reflecting
+/// at the edges.
 ///
 /// # Arguments
 ///
@@ -20,7 +21,8 @@ pub fn minimum_into<const D: usize, T: OrderedSample>(
 ) -> Result<()> {
     extrema_output_into::<D, true, _, _>(src, axes, dst)
 }
-/// Reflected radius-one maximum on selected axes.
+/// Replace each sample with the highest value within one step along the selected axes, reflecting
+/// at the edges.
 ///
 /// # Arguments
 ///
@@ -36,7 +38,8 @@ pub fn maximum_into<const D: usize, T: OrderedSample>(
 ) -> Result<()> {
     extrema_output_into::<D, false, _, _>(src, axes, dst)
 }
-/// Radius-one extrema with explicit output storage. MIN selects the minimum.
+/// Find the local minimum or maximum within one sample along each selected axis. Set `MIN` to
+/// select the minimum.
 ///
 /// # Arguments
 ///
@@ -53,7 +56,8 @@ pub fn extrema_output_into<const D: usize, const MIN: bool, T: OrderedSample, U:
     extrema_output_windowed_into::<D, MIN, _, _>(matching(src, &dst)?, axes, dst)
 }
 
-/// Radius one on selected axes. At this radius the reflected sample is
+/// Find the local maximum within one sample along the selected axes in the requested region. At
+/// this radius the reflected sample is
 /// the edge itself, so ignoring its duplicate preserves the exact maximum.
 ///
 /// # Arguments
@@ -89,7 +93,8 @@ pub fn maximum_windowed_into<const D: usize, T: OrderedSample>(
     extrema_output_windowed_into::<D, false, T, T>(src, axes, dst)
 }
 
-/// Radius-one minimum on selected axes with reflected physical boundaries.
+/// Find the local minimum within one sample along the selected axes, reflecting only at physical
+/// image boundaries.
 ///
 /// # Arguments
 ///
@@ -105,7 +110,8 @@ pub fn minimum_windowed_into<const D: usize, T: OrderedSample>(
     extrema_output_windowed_into::<D, true, T, T>(src, axes, dst)
 }
 
-/// Use lossless rank storage in the destination until the last reduction.
+/// Find local extrema in the requested region, using lossless storage in the destination until
+/// the last reduction.
 ///
 /// # Arguments
 ///

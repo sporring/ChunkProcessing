@@ -1,35 +1,56 @@
 //! Finite differences on a ZYX volume, window or plane.
 use crate::{
-    convolve_windowed_into, region::Result, view::matching, ImageError, PlaneBoundary, PlaneWindow,
+    correlate_windowed_into, region::Result, view::matching, Boundary, ImageError, PlaneWindow,
     SymmetricMatrix3, Vector3, View, ViewMut, Window,
 };
 
-/// Apply an order 1–6 finite difference on one ZYX axis.
+/// Compute a partial derivative along one axis of a complete image.
+///
+/// Samples outside the image count as zero. The first-order stencil
+/// computes `(previous - next) / 2`, so a rising ramp gives a negative
+/// interior result. Use [`partial_windowed_into`] for a subregion.
 ///
 /// # Arguments
 ///
 /// * `src` — Complete input view in logical array order. The last axis is X.
-/// * `axis` — Spatial direction of the one-dimensional pass.
+/// * `axis` — Index in array order, 0 for Z, 1 for Y or 2 for X.
 /// * `order` — Finite difference order from 1 through 6.
 /// * `dst` — Writable view of the target shape, with one result per output position.
-pub fn derivative_into(
+///
+/// # Example
+///
+/// ```
+/// # fn main() -> Result<(), chunkprocessing::ImageError> {
+/// use chunkprocessing::{derivatives::partial_into, Shape, View, ViewMut};
+///
+/// let shape = Shape::new([1, 1, 3])?;
+/// let src = View::new(&[1.0, 2.0, 3.0], shape)?;
+/// let mut dst = [0.0; 3];
+/// partial_into(src, 2, 1, ViewMut::new(&mut dst, shape)?)?;
+/// assert_eq!(dst, [-1.0, -1.0, 1.0]);
+/// # Ok(())
+/// # }
+/// ```
+pub fn partial_into(
     src: View<f32, 3>,
     axis: usize,
     order: usize,
     dst: ViewMut<f32, 3>,
 ) -> Result<()> {
-    derivative_windowed_into(matching(src, &dst)?, axis, order, dst)
+    partial_windowed_into(matching(src, &dst)?, axis, order, dst)
 }
 
-/// Apply a zero-exterior finite difference of order 1 through 6 on one ZYX axis.
+/// Compute the same partial derivative as [`partial_into`] over the destination region.
+/// Supply neighboring samples across chunk boundaries. Only samples outside
+/// the logical image count as zero.
 ///
 /// # Arguments
 ///
 /// * `src` — Logical source with all interior neighbors required for the destination region.
-/// * `axis` — Spatial direction of the one-dimensional pass.
+/// * `axis` — Index in array order, 0 for Z, 1 for Y or 2 for X.
 /// * `order` — Finite difference order from 1 through 6.
 /// * `dst` — Output view defining the requested global region.
-pub fn derivative_windowed_into(
+pub fn partial_windowed_into(
     src: Window<f32, 3>,
     axis: usize,
     order: usize,
@@ -46,52 +67,58 @@ pub fn derivative_windowed_into(
     };
     let mut shape = [1; 3];
     *shape.get_mut(axis).ok_or(ImageError::Axis)? = taps.len() as u64;
-    convolve_windowed_into(src, View::new(taps, crate::Shape::new(shape)?)?, dst)
+    correlate_windowed_into(src, View::new(taps, crate::Shape::new(shape)?)?, dst)
 }
 
-/// Write XYZ first differences with an explicit XY boundary and zero Z exterior.
+/// Estimate how quickly image intensity changes along X, Y and Z at each voxel.
+///
+/// Each component uses the centered difference `(previous - next) / 2`
+/// with unit voxel spacing. For example, if intensity increases by one
+/// per step along X, the interior X component is `-1`.
 ///
 /// # Arguments
 ///
 /// * `src` — Complete input view in logical array order. The last axis is X.
-/// * `boundary` — Extension rule at a physical image edge. Interior chunk seams require real
-///   input samples.
-/// * `dst` — Three independent result slices in XYZ order, each covering the requested samples.
+/// * `boundary` — Use `Boundary::Zero` or `Boundary::Nearest` in XY. The Z exterior is zero.
+///   Other modes return `ImageError::Kernel` before writing.
+/// * `dst` — Three output views in X, Y, Z order, all covering the same region.
 pub fn gradient_into(
     src: View<f32, 3>,
-    boundary: PlaneBoundary,
+    boundary: Boundary,
     dst: Vector3<ViewMut<f32, 3>>,
 ) -> Result<()> {
     gradient_windowed_into(matching(src, &dst[0])?, boundary, dst)
 }
-/// Write the symmetric Hessian with an explicit XY boundary and zero Z exterior.
+/// Compute the Hessian, the symmetric matrix of second derivatives of image intensity at each voxel.
+///
+/// The diagonal entries XX, YY and ZZ measure curvature along each axis.
+/// The mixed entries XY, XZ and YZ measure how the slope along one axis
+/// changes along another. For example, at an interior voxel the intensity
+/// function `x² + 3xy` gives XX = 2 and XY = 3.
 ///
 /// # Arguments
 ///
 /// * `src` — Complete input view in logical array order. The last axis is X.
-/// * `boundary` — Extension rule at a physical image edge. Interior chunk seams require real
-///   input samples.
+/// * `boundary` — Use `Boundary::Zero` or `Boundary::Nearest` in XY. The Z exterior is zero.
+///   Other modes return `ImageError::Kernel` before writing.
 /// * `dst` — Six separate writable fields in XX, XY, XZ, YY, YZ, ZZ order.
 pub fn hessian_into(
     src: View<f32, 3>,
-    boundary: PlaneBoundary,
+    boundary: Boundary,
     dst: SymmetricMatrix3<ViewMut<f32, 3>>,
 ) -> Result<()> {
     hessian_windowed_into(matching(src, &dst.xx)?, boundary, dst)
 }
-/// Write the trace of the Hessian with an explicit XY boundary and zero Z exterior.
+/// Compute the Laplacian by summing the X, Y and Z second derivatives at each voxel.
+/// A bright peak on a darker background gives a negative response at its center.
 ///
 /// # Arguments
 ///
 /// * `src` — Complete input view in logical array order. The last axis is X.
-/// * `boundary` — Extension rule at a physical image edge. Interior chunk seams require real
-///   input samples.
+/// * `boundary` — Use `Boundary::Zero` or `Boundary::Nearest` in XY. The Z exterior is zero.
+///   Other modes return `ImageError::Kernel` before writing.
 /// * `dst` — Writable view of the target shape, with one result per output position.
-pub fn laplacian_into(
-    src: View<f32, 3>,
-    boundary: PlaneBoundary,
-    dst: ViewMut<f32, 3>,
-) -> Result<()> {
+pub fn laplacian_into(src: View<f32, 3>, boundary: Boundary, dst: ViewMut<f32, 3>) -> Result<()> {
     laplacian_windowed_into(matching(src, &dst)?, boundary, dst)
 }
 
@@ -109,16 +136,20 @@ macro_rules! operation {
             z: usize,
             dst: $output,
         ) -> Result<()> {
-            compute(src, z, PlaneBoundary::Zero, dst)
+            compute(src, z, Boundary::Zero, dst)
         }
     };
 }
 operation!(
     gradient_plane_into,
     Vector3<&mut [f32]>,
-    "Write X, Y and Z first differences on one plane with zero exterior."
+    "Estimate the X, Y and Z components of the intensity gradient on one XY plane.
+
+Use the adjacent planes for the Z derivative and zero outside the volume.
+As in [`gradient_into`], a unit rise along X gives an interior X component of −1."
 );
-/// Write the six Hessian components on one plane with zero exterior.
+/// Compute the six second derivatives that describe local curvature on one XY plane.
+/// Use zero outside the volume and the same component order as [`hessian_into`].
 ///
 /// # Arguments
 ///
@@ -130,12 +161,14 @@ pub fn hessian_plane_into(
     z: usize,
     dst: SymmetricMatrix3<&mut [f32]>,
 ) -> Result<()> {
-    hessian_plane_with_boundary_into(src, z, PlaneBoundary::Zero, dst)
+    hessian_plane_with_boundary_into(src, z, Boundary::Zero, dst)
 }
 operation!(
     laplacian_plane_into,
     [&mut [f32]; 1],
-    "Write the sum of axial second differences on one plane with zero exterior."
+    "Compute the Laplacian on one XY plane by summing the three axial second differences.
+
+Use the adjacent planes for the Z term and zero outside the volume."
 );
 
 #[inline]
@@ -183,50 +216,67 @@ fn pixel<const N: usize>(
 }
 
 macro_rules! bounded {
-    ($name:ident,$output:ty) => {
-        /// XY replication leaves supplied Z neighbors unchanged.
+    ($name:ident,$output:ty,$help:literal) => {
+        #[doc = $help]
+        ///
+        /// The boundary rule applies only at the physical X and Y edges.
+        /// The Z derivative uses the adjacent planes and zero beyond the volume.
         ///
         /// # Arguments
         ///
         /// * `src` — Center plane and its immediate Z neighbors, clipped to the volume.
         /// * `z` — Global plane index, starting at zero.
-        /// * `boundary` — XY extension rule. The Z exterior remains zero.
+        /// * `boundary` — Use `Boundary::Zero` or `Boundary::Nearest` in XY. The Z exterior is zero.
+        ///   Other modes return `ImageError::Kernel` before writing.
         /// * `dst` — One full XY plane per result component.
         pub fn $name(
             src: PlaneWindow<'_, f32, impl AsRef<[f32]>>,
             z: usize,
-            boundary: PlaneBoundary,
+            boundary: Boundary,
             dst: $output,
         ) -> Result<()> {
             compute(src, z, boundary, dst)
         }
     };
 }
-bounded!(gradient_plane_with_boundary_into, Vector3<&mut [f32]>);
-/// Write the Hessian with an explicit XY boundary rule and zero Z exterior.
+bounded!(
+    gradient_plane_with_boundary_into,
+    Vector3<&mut [f32]>,
+    "Estimate the intensity gradient on one XY plane using zero or repeated edge values.
+
+The X, Y and Z components follow the sign convention of [`gradient_plane_into`]."
+);
+/// Compute the six Hessian components on one XY plane using zero or repeated edge values.
+/// The rule applies only in X and Y. Samples beyond the volume in Z count as zero.
 ///
 /// # Arguments
 ///
 /// * `src` — Borrowed planes covering the clipped support at z.
 /// * `z` — Global zero-based index of the output plane.
-/// * `boundary` — Extension at the XY edges. Missing physical Z neighbors contribute zero.
+/// * `boundary` — Use `Boundary::Zero` or `Boundary::Nearest` in XY. The Z exterior is zero.
+///   Other modes return `ImageError::Kernel` before writing.
 /// * `dst` — Six separate writable fields in XX, XY, XZ, YY, YZ, ZZ order.
 pub fn hessian_plane_with_boundary_into(
     src: PlaneWindow<'_, f32, impl AsRef<[f32]>>,
     z: usize,
-    boundary: PlaneBoundary,
+    boundary: Boundary,
     dst: SymmetricMatrix3<&mut [f32]>,
 ) -> Result<()> {
     compute(src, z, boundary, dst.into_array())
 }
-bounded!(laplacian_plane_with_boundary_into, [&mut [f32]; 1]);
+bounded!(
+    laplacian_plane_with_boundary_into,
+    [&mut [f32]; 1],
+    "Compute the Laplacian on one XY plane using zero or repeated edge values."
+);
 
 fn compute<const N: usize>(
     src: PlaneWindow<'_, f32, impl AsRef<[f32]>>,
     z: usize,
-    boundary: PlaneBoundary,
+    boundary: Boundary,
     dst: [&mut [f32]; N],
 ) -> Result<()> {
+    let replicate = boundary.replicate_xy()?;
     let [d, h, w] = src.plane_extents();
     if z >= d || dst.iter().any(|a| a.len() != h * w) {
         return Err(ImageError::Coverage);
@@ -238,51 +288,53 @@ fn compute<const N: usize>(
     for (slot, input) in planes[usize::from(z == 0)..].iter_mut().zip(inputs) {
         *slot = input.as_ref();
     }
-    stencil(planes, h, w, boundary, dst);
+    stencil(planes, h, w, replicate, dst);
     Ok(())
 }
 
-/// Write first differences in XYZ order for a full-XY interval.
+/// Compute the same intensity gradient as [gradient_into] for a range of complete XY planes.
+/// Supply one neighboring plane on either side wherever it exists in the image.
 ///
 /// # Arguments
 ///
 /// * `src` — Logical source with all interior neighbors required for the destination region.
-/// * `boundary` — Extension rule at a physical image edge. Interior chunk seams require real
-///   input samples.
-/// * `dst` — Three independent result slices in XYZ order, each covering the requested samples.
+/// * `boundary` — Use `Boundary::Zero` or `Boundary::Nearest` in XY. The Z exterior is zero.
+///   Other modes return `ImageError::Kernel` before writing.
+/// * `dst` — Three output views in X, Y, Z order, all covering the same region.
 pub fn gradient_windowed_into(
     src: Window<f32, 3>,
-    boundary: PlaneBoundary,
+    boundary: Boundary,
     dst: Vector3<ViewMut<f32, 3>>,
 ) -> Result<()> {
     interval(src, boundary, dst)
 }
-/// Write six independent Hessian components for a full-XY interval.
+/// Compute the same six second derivatives as [hessian_into] for a range of complete XY planes.
+/// Supply one neighboring plane on either side wherever it exists in the image.
 ///
 /// # Arguments
 ///
 /// * `src` — Logical source with all interior neighbors required for the destination region.
-/// * `boundary` — Extension rule at a physical image edge. Interior chunk seams require real
-///   input samples.
+/// * `boundary` — Use `Boundary::Zero` or `Boundary::Nearest` in XY. The Z exterior is zero.
+///   Other modes return `ImageError::Kernel` before writing.
 /// * `dst` — Six separate writable fields in XX, XY, XZ, YY, YZ, ZZ order.
 pub fn hessian_windowed_into(
     src: Window<f32, 3>,
-    boundary: PlaneBoundary,
+    boundary: Boundary,
     dst: SymmetricMatrix3<ViewMut<f32, 3>>,
 ) -> Result<()> {
     interval(src, boundary, dst.into_array())
 }
-/// Write the trace of the Hessian for a full-XY interval.
+/// Compute the Laplacian for consecutive XY planes using the same stencil as [`laplacian_into`].
 ///
 /// # Arguments
 ///
 /// * `src` — Logical source with all interior neighbors required for the destination region.
-/// * `boundary` — Extension rule at a physical image edge. Interior chunk seams require real
-///   input samples.
+/// * `boundary` — Use `Boundary::Zero` or `Boundary::Nearest` in XY. The Z exterior is zero.
+///   Other modes return `ImageError::Kernel` before writing.
 /// * `dst` — Output view defining the requested global region.
 pub fn laplacian_windowed_into(
     src: Window<f32, 3>,
-    boundary: PlaneBoundary,
+    boundary: Boundary,
     dst: ViewMut<f32, 3>,
 ) -> Result<()> {
     interval(src, boundary, [dst])
@@ -290,9 +342,10 @@ pub fn laplacian_windowed_into(
 
 fn interval<const N: usize>(
     src: Window<f32, 3>,
-    boundary: PlaneBoundary,
+    boundary: Boundary,
     mut dst: [ViewMut<f32, 3>; N],
 ) -> Result<()> {
+    let replicate = boundary.replicate_xy()?;
     let out = dst[0].region();
     let [depth, h, w] = src.shape().extents();
     if out.shape().extents()[1..] != [h, w] || dst.iter().any(|v| v.region() != out) {
@@ -310,7 +363,7 @@ fn interval<const N: usize>(
         let targets = fields
             .each_mut()
             .map(|v| &mut v.as_deref_mut().unwrap()[i * area..(i + 1) * area]);
-        stencil(planes, h as usize, w as usize, boundary, targets);
+        stencil(planes, h as usize, w as usize, replicate, targets);
     }
     Ok(())
 }
@@ -319,7 +372,7 @@ fn stencil<const N: usize>(
     planes: [&[f32]; 3],
     h: usize,
     w: usize,
-    boundary: PlaneBoundary,
+    replicate: bool,
     mut dst: [&mut [f32]; N],
 ) {
     for y in 0..h {
@@ -328,18 +381,17 @@ fn stencil<const N: usize>(
             pixel(
                 |dz, dy, dx| {
                     // Resolve each coordinate independently for mixed XY/XZ/YZ.
-                    let (i, j) = match boundary {
-                        PlaneBoundary::Replicate => (
+                    let (i, j) = if replicate {
+                        (
                             x.saturating_add_signed(dx).min(w - 1),
                             y.saturating_add_signed(dy).min(h - 1),
-                        ),
-                        PlaneBoundary::Zero => {
-                            let (i, j) = (x.wrapping_add_signed(dx), y.wrapping_add_signed(dy));
-                            if i >= w || j >= h {
-                                return 0.;
-                            }
-                            (i, j)
+                        )
+                    } else {
+                        let (i, j) = (x.wrapping_add_signed(dx), y.wrapping_add_signed(dy));
+                        if i >= w || j >= h {
+                            return 0.;
                         }
+                        (i, j)
                     };
                     planes[(dz + 1) as usize]
                         .get(j * w + i)

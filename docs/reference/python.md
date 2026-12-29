@@ -51,7 +51,7 @@ open_backend() selects a library explicitly. Missing or incompatible builds rais
 BackendUnavailableError. Invalid parameters, incompatible buffers and
 insufficient scratch generally raise ValueError. Discard output if execution fails.
 
-`cp.API_REVISION` is `3` for this interface.
+`cp.API_REVISION` is `4` for this interface.
 
 ## Backend selection
 
@@ -189,11 +189,11 @@ Allocate uninitialized packed storage for a positive logical shape.
 
 ### `cp.PackedMask.shape`
 
-Logical pixel shape, including the unpadded X extent.
+Return the mask shape in pixels, excluding padding at the end of each row.
 
 ### `cp.PackedMask.words`
 
-The original native-endian UInt64 ndarray, borrowed without copying.
+Return the original UInt64 array containing the packed mask without copying its data.
 
 ### `cp.pack_mask_into`
 
@@ -354,7 +354,7 @@ Return out. For arbitrary footprints use grey_plan on dense arrays.
 cp.minimum_into(src, out, *, policy='total')
 ```
 
-Centered 3×3×3 reflected minimum, with total order by default.
+Replace each voxel with the smallest value in its centered 3×3×3 neighborhood, reflecting the image at its edges.
 
 **Parameters**
 
@@ -376,7 +376,7 @@ Each result uses radius one on all three axes. No image scratch is needed.
 cp.maximum_into(src, out, *, policy='total')
 ```
 
-Centered 3×3×3 reflected maximum, with total order by default.
+Replace each voxel with the largest value in its centered 3×3×3 neighborhood, reflecting the image at its edges.
 
 **Parameters**
 
@@ -398,7 +398,7 @@ Each result uses radius one on all three axes. No image scratch is needed.
 cp.median_into(src, radius, out, *, boundary='zero', scratch=None, policy='total')
 ```
 
-Odd median on nonsingleton axes.
+Replace each voxel with the median of an odd neighborhood that skips singleton axes.
 
 **Parameters**
 
@@ -460,7 +460,7 @@ applies to median_into. For median_plan use plan.workspace(shape).
 cp.median_plan(dtype, size=None, footprint=None, origin=0, boundary='reflect', cval=0, *, axes=None, policy='total')
 ```
 
-Reusable upper-median plan for a box or a Boolean footprint.
+Prepare a median filter for a box or Boolean footprint, selecting the upper middle sample for even counts.
 
 **Parameters**
 
@@ -501,7 +501,7 @@ only the selected value.
 cp.grey_plan(kind, dtype, footprint=None, origin=0, boundary='reflect', cval=0, *, size=None, axes=None, structure=None, arithmetic='typed', policy='total')
 ```
 
-Plan grayscale filtering.
+Prepare a reusable neighborhood filter for local extrema or grayscale morphology.
 
 **Parameters**
 
@@ -534,12 +534,12 @@ float32 or float64. Dilation reverses the footprint offsets.
 cp.convolve_into(src, weights, out)
 ```
 
-Apply a fixed odd ZYX kernel in sampling order with zero exterior.
+Convolve with a centered 3D kernel and zero exterior.
 
 **Parameters**
 
 - `src` (`ndarray`) — Aligned dense input in ZYX order. Keep it unchanged throughout the call.
-- `weights` (`ndarray`) — Odd ZYX coefficient array in sampling order. The middle entry multiplies the center. Use float64 for float64 input and float32 otherwise.
+- `weights` (`ndarray`) — Odd ZYX kernel. A weight at offset d multiplies the sample at p − d. Use float64 for float64 input and float32 otherwise.
 - `out` (`ndarray`) — Writable output matching the source shape and dtype. Use disjoint storage.
 
 **Returns**
@@ -552,13 +552,13 @@ Apply a fixed odd ZYX kernel in sampling order with zero exterior.
 cp.convolve_axis_into(src, axis, taps, out)
 ```
 
-One odd zero-exterior pass on ZYX axis 0–2.
+Convolve along ZYX axis 0–2 with zero exterior.
 
 **Parameters**
 
 - `src` (`ndarray`) — Aligned dense input in ZYX order. Keep it unchanged throughout the call.
 - `axis` (`int`) — Spatial axis, 0 for Z, 1 for Y or 2 for X.
-- `taps` (`ndarray`) — Odd one-dimensional coefficient array in sampling order. Use float64 for float64 input and float32 otherwise.
+- `taps` (`ndarray`) — Odd kernel reversed about its center for convolution. Use float64 for float64 input and float32 otherwise.
 - `out` (`ndarray`) — Writable output matching the source shape and dtype. Use disjoint storage.
 
 **Returns**
@@ -571,7 +571,7 @@ One odd zero-exterior pass on ZYX axis 0–2.
 cp.correlate_into(src, weights, out)
 ```
 
-Apply ZYX weights with zero exterior.
+Cross-correlate using samples at p + d for weights at offset d.
 
 **Parameters**
 
@@ -586,7 +586,7 @@ Apply ZYX weights with zero exterior.
 **Notes**
 
 Use an asymmetric kernel to distinguish this operation from flipped convolution.
-Outside samples are zero.
+Outside samples are zero. The accumulator precision matches convolve_into.
 
 ### `cp.gaussian_into`
 
@@ -662,6 +662,8 @@ a finite constant by a few last bits. Auto decides once for the whole
 array with at most one bounds scan. Use an explicit policy if processing
 independent regions must give the same rounding throughout.
 
+## Derivatives and tensors
+
 ### `cp.gaussian_derivative_into`
 
 ```python
@@ -721,15 +723,13 @@ Use the shape and dtype of the source and the same filter parameters
 as gaussian_derivative_into. Allocate a flat native float64 workspace
 of this many bytes divided by eight. Includes taps and rolling storage.
 
-## Derivatives and tensors
-
 ### `cp.derivative_into`
 
 ```python
 cp.derivative_into(src, axis, order, out)
 ```
 
-Zero-exterior Float32 difference on ZYX axis 0–2, order 1–6.
+Estimate a first through sixth partial derivative along Z, Y or X, using zero outside the volume.
 
 **Parameters**
 
@@ -748,7 +748,10 @@ Zero-exterior Float32 difference on ZYX axis 0–2, order 1–6.
 cp.gradient3_into(src, out, *, boundary='zero')
 ```
 
-First differences into three Float32 XYZ arrays. The boundary rule applies to XY.
+Estimate how quickly intensity changes along X, Y and Z at each voxel.
+
+Each component uses (previous - next) / 2. A unit ramp along X
+gives an interior X component of -1.
 
 **Parameters**
 
@@ -766,7 +769,10 @@ First differences into three Float32 XYZ arrays. The boundary rule applies to XY
 cp.hessian3_into(src, out, *, boundary='zero')
 ```
 
-Write Float32 XX, XY, XZ, YY, YZ, ZZ. The boundary rule applies to XY.
+Compute the symmetric matrix of second intensity derivatives at each voxel.
+
+XX, YY and ZZ measure curvature along each axis. XY, XZ and YZ
+measure how the slope along one axis changes along another.
 
 **Parameters**
 
@@ -784,7 +790,7 @@ Write Float32 XX, XY, XZ, YY, YZ, ZZ. The boundary rule applies to XY.
 cp.laplacian_into(src, out, *, boundary='zero')
 ```
 
-Float32 trace of the Hessian. The boundary rule applies to XY.
+Compute the Laplacian by summing the three axial second derivatives. The boundary rule applies to XY.
 
 **Parameters**
 
@@ -802,7 +808,7 @@ Float32 trace of the Hessian. The boundary rule applies to XY.
 cp.sobel3_into(src, out)
 ```
 
-Zero-exterior Float32 3D Sobel magnitude.
+Measure edge strength with the 3D Sobel gradient using normalized smoothing weights and zero outside the volume.
 
 **Parameters**
 
@@ -819,14 +825,14 @@ Zero-exterior Float32 3D Sobel magnitude.
 cp.sobel_magnitude_into(src, out, work=None, *, directional='wrap')
 ```
 
-Reflected Sobel magnitude.
+Measure edge strength in an image or volume using unnormalized Sobel weights and reflected boundaries.
 
 **Parameters**
 
 - `src` (`ndarray`) — Nonempty numeric YX or ZYX array.
 - `out` (`ndarray`) — Same shape. Preserve floating dtype. For 8-, 16- or 32-bit integers use float16, float32 or float64 respectively.
 - `work` (`ndarray, optional`) — No scratch required. Leave unset.
-- `directional` (`{"wrap", "wide", "saturate"}, optional`) — Integer arithmetic wraps by default. Wide keeps signed directions and exact squared sums. Saturate is available for 32-bit integers only.
+- `directional` (`{"wrap", "wide"}, optional`) — Integer arithmetic wraps at the input width by default. Use "wide" for integer images to preserve signed differences and sum squares exactly before taking the square root. Floating inputs use "wrap" with ordinary floating-point arithmetic.
 
 **Returns**
 
@@ -842,7 +848,10 @@ No normalization. An interior unit ramp gives magnitude 8 in YX or 32 in ZYX.
 cp.gradient_into(src, sigma, out, *, method, boundary='nearest', work=None)
 ```
 
-Write Z,Y,X gradients using centered4, centered (three-point) or gaussian.
+Estimate the rate of change of image intensity along Z, Y and X at each voxel.
+
+The centered methods smooth first and then take finite differences.
+The gaussian method uses derivatives of the Gaussian kernel.
 
 **Parameters**
 
@@ -863,7 +872,11 @@ Write Z,Y,X gradients using centered4, centered (three-point) or gaussian.
 cp.hessian_into(src, sigma, out, *, boundary='nearest', work=None)
 ```
 
-Write ZZ, ZY, ZX, YY, YX, XX centered differences after a single smoothing.
+Compute the Hessian of the smoothed image at each voxel.
+
+The six independent second derivatives describe curvature along
+each axis and how the slope along one axis changes along another.
+All six use the same smoothed image.
 
 **Parameters**
 
@@ -883,7 +896,7 @@ Write ZZ, ZY, ZX, YY, YX, XX centered differences after a single smoothing.
 cp.structure_tensor_workspace_len(shape, z, depth, sigma, rho)
 ```
 
-Float32 elements for the requested interval and two (scale, radius) pairs.
+Return the number of float32 scratch elements needed to compute the structure tensor for the requested planes.
 
 **Parameters**
 
@@ -903,7 +916,7 @@ Float32 elements for the requested interval and two (scale, radius) pairs.
 cp.structure_tensor_into(src, sigma, rho, scratch, out)
 ```
 
-Write six Float32 fields. Pass (scale, radius) twice and flat Float32 scratch.
+Describe local image orientation using the six independent components of the structure tensor.
 
 **Parameters**
 
@@ -920,22 +933,22 @@ Write six Float32 fields. Pass (scale, radius) twice and flat Float32 scratch.
 ### `cp.tensor_plan`
 
 ```python
-cp.tensor_plan(dtype, sigma, rho, full=False, *, method='centered4')
+cp.tensor_plan(dtype, sigma, rho, *, vectors='largest', method='centered4')
 ```
 
-Plan ascending eigenvalues and the smallest or all XYZ eigenvectors.
+Estimate local orientation from the eigenvectors of a 3D structure tensor.
 
 **Parameters**
 
 - `dtype` (`dtype-like`) — float32 or float64.
 - `sigma` (`float`) — Nonnegative smoothing scale in voxels.
 - `rho` (`float`) — Nonnegative integration scale in voxels.
-- `full` (`bool, optional`) — Return all three eigenvectors instead of only the smallest eigenvector.
+- `vectors` (`{"largest", "middle", "smallest", "full"}, optional`) — Select the direction of greatest variation (default), intermediate variation, least variation or all three. The largest often gives a surface normal and the smallest can follow a fiber. A repeated eigenvalue has no unique direction.
 - `method` (`str, optional`) — Use centered for three-point differences, centered4 for five points or gaussian for sampled derivatives with positive sigma.
 
 **Returns**
 
-- `tensor plan` — Call apply_into(src, values, vectors, work=None) on ZYX volumes. workspace(shape) counts source-typed elements. Ascending values have shape (3, Z, Y, X). XYZ vectors have the same shape or (3, 3, Z, Y, X) with full=True.
+- `tensor plan` — Call apply_into(src, values, vectors, work=None) on ZYX volumes. workspace(shape) counts source-typed elements. Descending eigenvalues have shape (3, Z, Y, X). One XYZ direction has the same shape. With vectors="full", supply (3, 3, Z, Y, X) in eigenvalue then XYZ order.
 
 ## Vector and matrix operations
 
@@ -945,7 +958,7 @@ Plan ascending eigenvalues and the smallest or all XYZ eigenvectors.
 cp.cross3_into(a, b, out)
 ```
 
-Write A cross B using separate XYZ components. Return out.
+Compute the right-handed cross product of two vector fields at each position and return out.
 
 **Parameters**
 
@@ -993,7 +1006,7 @@ yield NaNs for the affected voxel.
 cp.symmetric_eigenvector3_into(a, index, out)
 ```
 
-Write the selected unit XYZ direction and return out.
+Find the unit eigenvector for the selected eigenvalue of each symmetric matrix and return its XYZ components in out.
 
 **Parameters**
 
@@ -1036,7 +1049,7 @@ Solve independent real symmetric matrices using Float64 arithmetic.
 cp.label_workspace_len(shape_zyx, connectivity)
 ```
 
-Parent entries required for full-volume component labeling.
+Return the number of parent entries needed to label connected components in the complete image.
 
 **Parameters**
 
@@ -1114,7 +1127,7 @@ Clear small components or fill enclosed holes with a nonzero fill byte.
 cp.edt_into(mask, distances, work=None)
 ```
 
-Exact unsigned unit-grid Float64 distance to zero in YX or ZYX.
+Compute the exact Euclidean distance from each pixel or voxel to the nearest zero on a unit grid.
 
 **Parameters**
 
@@ -1150,7 +1163,7 @@ Return (field, line) lengths in Float64 elements for an output slab.
 cp.signed_distance_into(src, radius, field, line, out)
 ```
 
-Banded signed distance from a byte or bool mask into Float32.
+Measure distance to the opposite mask class within a band around the boundary, with negative values inside the foreground.
 
 **Parameters**
 
@@ -1443,7 +1456,7 @@ True
 cp.window(shape, slabs, *, first_z=0)
 ```
 
-Borrow consecutive ZYX arrays in a logical ZYX domain.
+Borrow consecutive slabs as a single image window for operations that cross slab boundaries.
 
 **Parameters**
 
@@ -1501,13 +1514,13 @@ Sample Float32 with three inverse XYZ rows and constant background.
 window.convolve_axis_into(z, axis, taps, out)
 ```
 
-One odd zero-exterior pass on ZYX axis 0–2.
+Convolve along ZYX axis 0–2 with zero exterior.
 
 **Parameters**
 
 - `z` (`int`) — First global output plane. The destination depth determines the interval.
 - `axis` (`int`) — Spatial axis, 0 for Z, 1 for Y or 2 for X.
-- `taps` (`ndarray`) — Odd one-dimensional coefficient array in sampling order. Use float64 for float64 input and float32 otherwise.
+- `taps` (`ndarray`) — Odd kernel reversed about its center for convolution. Use float64 for float64 input and float32 otherwise.
 - `out` (`ndarray`) — Writable ZYX result in the source dtype. Its shape selects the output extent.
 
 **Returns**
@@ -1520,12 +1533,12 @@ One odd zero-exterior pass on ZYX axis 0–2.
 window.convolve_into(z, weights, out)
 ```
 
-Apply a fixed odd ZYX kernel in sampling order with zero exterior.
+Convolve with a centered 3D kernel and zero exterior.
 
 **Parameters**
 
 - `z` (`int`) — First global output plane. The destination depth determines the interval.
-- `weights` (`ndarray`) — Odd ZYX coefficient array in sampling order. The middle entry multiplies the center. Use float64 for float64 input and float32 otherwise.
+- `weights` (`ndarray`) — Odd ZYX kernel. A weight at offset d multiplies the sample at p − d. Use float64 for float64 input and float32 otherwise.
 - `out` (`ndarray`) — Writable ZYX result in the source dtype. Its shape selects the output extent.
 
 **Returns**
@@ -1574,7 +1587,7 @@ Copy a box from a ZYX offset into out.
 window.derivative_into(z, axis, order, out)
 ```
 
-Zero-exterior Float32 difference on ZYX axis 0–2, order 1–6.
+Estimate a first through sixth partial derivative along Z, Y or X, using zero outside the volume.
 
 **Parameters**
 
@@ -1614,7 +1627,7 @@ Clear small components or fill enclosed holes with a nonzero fill byte.
 window.gaussian_zyx_into(z, sigma, out, *, radius=None, scratch=None, boundary='reflect')
 ```
 
-Matching-type ZYX smoothing with reflection by default.
+Smooth the requested planes along Z, Y and X, preserving the input dtype and reflecting at image edges by default.
 
 **Parameters**
 
@@ -1635,7 +1648,10 @@ Matching-type ZYX smoothing with reflection by default.
 window.gradient3_into(z, out, *, boundary='zero')
 ```
 
-First differences into three Float32 XYZ arrays. The boundary rule applies to XY.
+Estimate how quickly intensity changes along X, Y and Z at each voxel.
+
+Each component uses (previous - next) / 2. A unit ramp along X
+gives an interior X component of -1.
 
 **Parameters**
 
@@ -1653,7 +1669,10 @@ First differences into three Float32 XYZ arrays. The boundary rule applies to XY
 window.hessian3_into(z, out, *, boundary='zero')
 ```
 
-Write Float32 XX, XY, XZ, YY, YZ, ZZ. The boundary rule applies to XY.
+Compute the symmetric matrix of second intensity derivatives at each voxel.
+
+XX, YY and ZZ measure curvature along each axis. XY, XZ and YZ
+measure how the slope along one axis changes along another.
 
 **Parameters**
 
@@ -1689,7 +1708,7 @@ Label the complete domain and return the component count.
 window.laplacian_into(z, out, *, boundary='zero')
 ```
 
-Float32 trace of the Hessian. The boundary rule applies to XY.
+Compute the Laplacian by summing the three axial second derivatives. The boundary rule applies to XY.
 
 **Parameters**
 
@@ -1707,7 +1726,7 @@ Float32 trace of the Hessian. The boundary rule applies to XY.
 window.maximum_into(z, out)
 ```
 
-Reflected radius-one maximum, with total floating order.
+Find each local maximum in the requested planes using a radius of one, reflected image edges and total floating-point order.
 
 **Parameters**
 
@@ -1724,7 +1743,7 @@ Reflected radius-one maximum, with total floating order.
 window.median_into(z, radius, out, *, boundary='zero', scratch=None)
 ```
 
-Median on globally nonsingleton axes, with total floating order.
+Filter the requested planes by the neighborhood median, skipping axes of length one in the full volume and using total floating-point order.
 
 **Parameters**
 
@@ -1744,7 +1763,7 @@ Median on globally nonsingleton axes, with total floating order.
 window.minimum_into(z, out)
 ```
 
-Reflected radius-one minimum, with total floating order.
+Find each local minimum in the requested planes using a radius of one, reflected image edges and total floating-point order.
 
 **Parameters**
 
@@ -1780,7 +1799,7 @@ Resize using the logical output shape and first destination Z.
 window.signed_distance_into(z, radius, field, line, out)
 ```
 
-Banded signed distance from a byte or bool mask into Float32.
+Measure distance to the opposite mask class within a band around the boundary, with negative values inside the foreground.
 
 **Parameters**
 
@@ -1804,7 +1823,7 @@ Distances at or beyond the band radius are NaN. Only physical Z ends add implici
 window.sobel3_into(z, out)
 ```
 
-Zero-exterior Float32 3D Sobel magnitude.
+Measure edge strength with the 3D Sobel gradient using normalized smoothing weights and zero outside the volume.
 
 **Parameters**
 
@@ -1821,7 +1840,7 @@ Zero-exterior Float32 3D Sobel magnitude.
 window.structure_tensor_into(z, sigma, rho, scratch, out)
 ```
 
-Write six Float32 fields. Pass (scale, radius) twice and flat Float32 scratch.
+Describe local image orientation using the six independent components of the structure tensor.
 
 **Parameters**
 
@@ -1841,7 +1860,7 @@ Write six Float32 fields. Pass (scale, radius) twice and flat Float32 scratch.
 window.threshold_into(z, level, out)
 ```
 
-Strict comparison into a Boolean destination.
+Mark each sample in the requested planes as true when it exceeds the threshold.
 
 **Parameters**
 
@@ -1863,7 +1882,7 @@ The following methods are available on `plan`, an object returned by `cp.grey_pl
 plan.apply_into(src, out, work=None)
 ```
 
-Apply the reusable plan to one array. Keep all writable buffers disjoint.
+Filter one image with the prepared neighborhood and boundary rule. Keep all writable buffers disjoint.
 
 **Parameters**
 
@@ -1881,7 +1900,7 @@ Apply the reusable plan to one array. Keep all writable buffers disjoint.
 plan.workspace(shape)
 ```
 
-Return the number of scratch elements needed for one execution.
+Return the number of scratch elements needed to filter an image of this shape.
 
 **Parameters**
 
@@ -1909,7 +1928,7 @@ Return the size of one scratch buffer in bytes.
 
 ### `plan.workspace_dtype`
 
-Element dtype of the flat scratch array, int64 for widened arithmetic.
+Return the dtype required for the flat scratch array, using int64 for widened arithmetic.
 
 ## Tensor plans
 
@@ -1921,13 +1940,13 @@ The following methods are available on `tensor`, an object returned by `cp.tenso
 tensor.apply_into(src, values, vectors, work=None)
 ```
 
-Apply the reusable plan to one array. Keep all writable buffers disjoint.
+Compute the structure tensor eigenvalues and selected eigenvectors for a volume. Keep all writable buffers disjoint.
 
 **Parameters**
 
 - `src` (`ndarray`) — ZYX volume in the planned floating dtype.
-- `values` (`ndarray or sequence`) — Three ascending eigenvalue fields, smallest first.
-- `vectors` (`ndarray or sequence`) — XYZ components for the smallest direction, or three XYZ triples in eigenvalue order for a full plan.
+- `values` (`ndarray or sequence`) — Three eigenvalue fields in descending order, largest first.
+- `vectors` (`ndarray or sequence`) — XYZ components for the selected direction, or three XYZ triples in descending eigenvalue order for a full plan. Each ZYX component must be contiguous. The leading field axis may be reversed.
 - `work` (`ndarray`) — Flat writable plan-dtype storage of workspace(shape) elements. Omit for automatic allocation.
 
 **Returns**
@@ -1940,7 +1959,7 @@ Apply the reusable plan to one array. Keep all writable buffers disjoint.
 tensor.workspace(shape)
 ```
 
-Return the number of scratch elements needed for one execution.
+Return the number of scratch elements needed for the structure tensor eigensystem.
 
 **Parameters**
 
@@ -1960,7 +1979,7 @@ The following methods are available on `sampler`, an object returned by `cp.zoom
 sampler.apply_into(src, out, work=None)
 ```
 
-Apply the reusable plan to one array. Keep all writable buffers disjoint.
+Resample an image at the coordinates defined by the prepared transform. Keep all writable buffers disjoint.
 
 **Parameters**
 
@@ -2090,7 +2109,7 @@ Write the normalized inverse and preserve the spectrum.
 fft.workspace_len(inverse=False, *, consume=False)
 ```
 
-Required flat float32 elements for the selected operation.
+Return the number of float32 scratch elements required for the selected Fourier transform.
 
 **Parameters**
 
@@ -2111,39 +2130,39 @@ import chunkprocessing_tiff as tiff
 
 ### `tiff.Finished`
 
-Final physical page count, file length and BigTIFF flag.
+Report the page count, file length and BigTIFF flag of a completed TIFF file.
 
 ### `tiff.Layout`
 
-X,Y dimensions and interleaved TIFF sample representation.
+Describe the dimensions and interleaved sample format of a TIFF page.
 
 ### `Layout.dtype`
 
-Decoded NumPy sample type, or None for an unsupported layout.
+Return the decoded NumPy sample type, or None for an unsupported layout.
 
 ### `Layout.shape`
 
-Decoded page dimensions, YX for scalar pages or YXC for multiple channels.
+Return the decoded shape in YX order for scalar pages or YXC order for multiple channels.
 
 ### `tiff.PageInfo`
 
-Physical IFD. TIFF codes, effective layout and explicit tag flags per tiff.h.
+Describe one physical TIFF page, its effective layout and the tags present in its image file directory.
 
 ### `PageInfo.direct_candidate`
 
-Whether the page layout may allow a direct read.
+Indicate whether the page layout permits a direct read when the destination also meets the requirements.
 
 ### `PageInfo.dtype`
 
-Decoded NumPy sample type, or None for an unsupported layout.
+Return the decoded NumPy sample type, or None for an unsupported layout.
 
 ### `PageInfo.resolution`
 
-X and Y pixels per unit and TIFF unit code. Missing values are None.
+Return the horizontal and vertical pixel densities and the TIFF unit code. Missing values are None.
 
 ### `PageInfo.shape`
 
-Decoded page dimensions, YX for scalar pages or YXC for multiple channels.
+Return the decoded shape in YX order for scalar pages or YXC order for multiple channels.
 
 ### `tiff.TiffReader`
 
@@ -2166,7 +2185,7 @@ Open one file without decoding. Indices address physical top-level IFDs.
 TiffReader.close()
 ```
 
-Close once. Remove unfinished staging files. Direct files remain.
+Release the TIFF handle. Closing an unfinished writer removes its staging file and leaves any direct file in place.
 
 ### `TiffReader.page_info`
 
@@ -2207,7 +2226,7 @@ Fill exactly one writable caller-owned YX or YXC page.
 tiff.TiffWriter(path, *, variant='auto', byteorder='native', compression=False, rows_per_strip=0, resolution=None, deflate_level=0, direct=False)
 ```
 
-Exclusive file creation. A successful context exit calls finish.
+Create a new TIFF or BigTIFF file without replacing an existing file. A successful context exit calls finish.
 
 **Parameters**
 
@@ -2236,7 +2255,7 @@ or leave zero for the codec default. Resolution is (x, y, TIFF unit).
 TiffWriter.abort()
 ```
 
-Close once. Remove unfinished staging files. Direct files remain.
+Release the TIFF handle. Closing an unfinished writer removes its staging file and leaves any direct file in place.
 
 ### `TiffWriter.close`
 
@@ -2244,7 +2263,7 @@ Close once. Remove unfinished staging files. Direct files remain.
 TiffWriter.close()
 ```
 
-Close once. Remove unfinished staging files. Direct files remain.
+Release the TIFF handle. Closing an unfinished writer removes its staging file and leaves any direct file in place.
 
 ### `TiffWriter.finish`
 
@@ -2385,7 +2404,7 @@ Release native resources once any active call returns.
 ZarrArray.read_chunk_into(indices, dst)
 ```
 
-Fill and return dst, including padding. Discard dst after I/O errors.
+Read one complete Zarr chunk into dst, including edge padding, and return dst. Discard dst after I/O errors.
 
 **Parameters**
 
@@ -2402,7 +2421,7 @@ Fill and return dst, including padding. Discard dst after I/O errors.
 ZarrArray.read_into(dst)
 ```
 
-Fill and return the entire logical C-order array. Discard on failure.
+Read the full Zarr array into the supplied C-order destination and return it. Discard the destination on failure.
 
 **Parameters**
 
@@ -2435,7 +2454,7 @@ Complete keys already replaced remain visible if a later key fails.
 ZarrArray.write_chunk(indices, src)
 ```
 
-Replace an entire storage key with the borrowed padded source.
+Write one complete Zarr chunk from the supplied padded array, replacing any previous chunk at that position.
 
 **Parameters**
 
@@ -2478,7 +2497,7 @@ Close a reader or abort an unfinished writer.
 Hdf5Reader.read_into(origin, dst)
 ```
 
-Fill and return dst. Its shape defines the selected extent.
+Read the selected HDF5 region into dst and return it. Its shape defines the selected extent.
 
 **Parameters**
 

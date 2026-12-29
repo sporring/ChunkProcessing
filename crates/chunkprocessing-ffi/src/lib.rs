@@ -33,13 +33,13 @@ pub struct Plane<T = f32> {
 /// ABI generation for the paired native and managed or Python bindings.
 #[no_mangle]
 pub extern "C" fn cp_v1_abi() -> u32 {
-    1
+    2
 }
 
-/// Highest cumulative numerical contract supported within ABI generation 1.
+/// Highest cumulative numerical contract supported within ABI generation 2.
 #[no_mangle]
 pub extern "C" fn cp_v1_api_revision() -> u32 {
-    3
+    4
 }
 
 mod extrema;
@@ -175,8 +175,7 @@ macro_rules! fixed_export {
                     (weights, weight_count),
                     (dst, dst_len),
                     |src, z, shape, weights, dst| {
-                        let kernel = View::new(weights, shape)
-                            .map_err(|_| chunkprocessing::ConvolutionError::Kernel)?;
+                        let kernel = View::new(weights, shape)?;
                         convolve_plane_into(src, z, kernel, dst)
                     },
                 )
@@ -205,7 +204,7 @@ unsafe fn convolve<T>(
         Shape<3>,
         &[f32],
         &mut [T],
-    ) -> Result<(), chunkprocessing::ConvolutionError>,
+    ) -> Result<(), chunkprocessing::ImageError>,
 ) -> Result<(), i32> {
     let shape = Shape::new([depth, height, width]).map_err(|_| INVALID)?;
     let kernel = Shape::new([kz, ky, kx]).map_err(|_| INVALID)?;

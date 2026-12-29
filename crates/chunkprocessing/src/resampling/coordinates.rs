@@ -210,7 +210,8 @@ mod kernel {
     wide!(u64);
 }
 
-/// Evaluate the mapping directly into the destination without allocating a coordinate grid.
+/// Interpolate the source image at the positions specified by the mapping.
+/// Write directly to the destination without allocating a coordinate grid.
 ///
 /// # Arguments
 ///

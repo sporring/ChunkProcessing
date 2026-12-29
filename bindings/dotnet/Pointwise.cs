@@ -126,7 +126,7 @@ public static unsafe partial class Native
     public static void ClampInto(ReadOnlySpan<float> src, float lo, float hi, Span<float> dst)
         => TransformInto(5, src, lo, hi, dst);
 
-    /// <summary>Apply lo first, then hi. Accept all bounds and propagate NaN in any operand.</summary>
+    /// <summary>Clamp intensities by applying lo first and hi last. Accept all bounds and propagate NaN in any operand.</summary>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="lo">Lower intensity bound.</param>
     /// <param name="hi">Upper intensity bound.</param>

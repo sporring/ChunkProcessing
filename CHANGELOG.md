@@ -2,6 +2,42 @@
 
 ## 0.2.0 (unreleased)
 
+* [Convolution](spec/operations/convolution-3d.md#orientation) now samples
+  at `p − d` for a weight at offset `d`. Use `correlate_into` for `p + d`.
+  Both use the same accumulator for a given pixel type. This changes standard
+  Python and .NET correlation sums for 8- and 16-bit integers to Float32.
+  Rust retains `correlate_wide_into` for explicit Float64 accumulation.
+  Finite differences keep their documented signs. Rebuild the bindings and
+  native library together for numerical API revision 4 and ABI 2.
+* Integer Sobel supports wrapping and widened arithmetic. Use Rust
+  `derivatives::sobel_wide_into` or Python `directional="wide"` to preserve
+  falling edges on unsigned images. The saturating variant has been removed.
+* Rust XY convolution and derivative calls now take `types::Boundary`.
+  Choose `Boundary::Zero` or `Boundary::Nearest` for zero or replicated edges.
+
+* Import Rust derivative operations from `derivatives`. The prepared type
+  is `derivatives::Operator` and its sample trait is `derivatives::OperatorSample`.
+  Use `partial_into` and `partial_windowed_into` for one-axis differences.
+  Their arguments, numerical behavior and binding names are unchanged.
+
+* Rust's `Convolution` is now `Kernel`. For complete images,
+  `kernel.convolve(src, dst)` and `filter.apply(src, dst)` on Gaussian, box
+  and structure tensor filters manage scratch automatically. Reuse storage
+  with `convolve_with_workspace` or `apply_with_workspace`. Prepared windowed
+  calls still take scratch. Rust methods named `workspace_len` are now
+  `required_workspace`. The free functions and bindings are unchanged.
+
+* Rust's `axis_input_range` is now `convolution::required_z_planes`.
+  Import it from `convolution`. The .NET name remains `Native.AxisInputRange`.
+
+* Rust's `color::map_rgb_into` now borrows three 256-entry tables. Pass
+  `[&red, &green, &blue]` for independent curves or `[&curve; 3]` to share
+  one curve. The .NET interface is unchanged.
+
+* Rust numerical operations now return `ImageError`, including ball morphology
+  and plane convolution. Use `?` across these calls without boxing. Match
+  `Radius` for unsupported ball radii and `Coverage` for missing input planes.
+
 * Rust's `Window::singleton(domain, view)` replaces `Window::dense`.
   It borrows one contiguous or strided view, which may cover a subregion.
   `Window::row` is now `Window::row_from` to make the starting coordinate explicit.
@@ -18,14 +54,16 @@
 
 * Use `Boundary::Periodic` in Rust, `boundary="periodic"` in Python and
   `Boundary.Periodic` in .NET. Gaussian and median share physical boundary
-  rules across volumes and windows. Rebuild both bindings with API revision 3.
+  rules across volumes and windows. Rebuild both bindings with API revision 4.
 * Rust spectral helpers and FFT plans share `Complex32`. Use `Complex<T>`
   for generic storage. The independent FFT implementation now lives in
   the test suite.
 
 * `View::compare_into(rhs, comparison, dst)` accepts either a scalar threshold
   or a second image. Use `mask.logic_into(rhs, op, dst)` for binary inputs.
-  The free `threshold_into` function still supports strided byte destinations.
+  For scalar thresholds use `compare_into` on a `View` or `Window` with a
+  `ViewMut<u8, D>` destination. This replaces the two root threshold functions.
+  Generic wrappers use `types::ComparisonOperand<T, D, Dest>`.
 
 * Rust now uses [`Shape<D>`](docs/API.md#rust-modules) for image dimensions
   across views, regions, windows, FFT planning and workspace queries.
@@ -44,7 +82,7 @@
 
 * Development packages now identify themselves as `0.2.0.dev1` in Python
   and `0.2.0-dev.1` in Cargo and NuGet. Python and .NET require numerical
-  API revision 3 within ABI 1 and verify their required native exports
+  API revision 4 within ABI 2 and verify their required native exports
   during initialization. See [binding compatibility](spec/bindings.md#numerical-compatibility).
 
 * Python and .NET now expose [all 64 stretch pairs and two-field XYZ
@@ -53,16 +91,24 @@
   `linear_algebra::cross_fields_into` for independent component slices.
 
 * The [Rust modules](docs/API.md#rust-modules) follow the source tree.
-  Use `linear_algebra`, `structure_tensor`, `intensity` and
-  `fft`. Use `fft::compose_into` to combine two channels into complex samples
-  in every build. The `fft` feature adds `fft::complex_into` for a complex
-  Fourier transform.
-  Use `color` for RGB operations. Shared views, `Vector3` and
+  Structure tensor filters live in `derivatives`. Import PCA and symmetric
+  eigensolvers from `linear_algebra`.
+* Dense structure tensor plans return descending eigenvalues. In Python,
+  replace `full=` with `vectors="largest"` (default), `"middle"`, `"smallest"`
+  or `"full"`. See [choosing a direction](docs/API.md#choosing-a-structure-tensor-direction)
+  for output shapes and ordering.
+* Use `types::complex_from_cartesian_into` or `types::complex_from_polar_into`
+  to combine two channels into complex samples. With the `fft` feature,
+  use `forward_into` and `inverse_into` for complex Fourier transforms,
+  or `forward_in_place` and `inverse_in_place` to replace the input.
+  These names apply to free functions in `fft` and methods on `fft::Plan`.
+* Use `color` for RGB operations. Shared views, `Vector3` and
   `SymmetricMatrix3` are available under `types` and at the crate root.
   [Complex samples](docs/API.md#vector-fields-and-complex-samples) are
-  available under `types` as `Complex` and, with the FFT feature, `Complex32`.
-* Import `convolution`, `derivative`, `gaussian` and `median` directly from
-  `chunkprocessing`. Gaussian filtering and morphology share `types::Mode`.
+  available under `types` and `fft` as `Complex`, `Complex32` and `Complex64` in every build.
+* Use `convolution` for Gaussian smoothing and box filters, and `derivatives`
+  for Gaussian derivatives and `GaussianDerivative` settings. The standalone
+  `gaussian` module is retired. Filtering and morphology share `types::Boundary`.
 * Rust [morphology](docs/API.md#morphology) groups structuring elements,
   extrema, connected components, object edits and distance transforms in
   `chunkprocessing::morphology`. The separate `objects` module is removed.
@@ -94,7 +140,7 @@
 
 * Rust [histogram queries](docs/API.md#histogram-queries) now distinguish
   `otsu_threshold()` and `moments_threshold()` from `moment(order, center)`.
-  Use `mean!`, `var!`, `std!`, `skew!` and `kurt!` for population statistics.
+  Import `mean!`, `var!`, `std!`, `skew!` and `kurt!` from `reductions` alongside `HistogramView`.
   The .NET threshold methods are `Native.OtsuThreshold` and
   `Native.MomentsThreshold`.
 * Rust [Ball](docs/API.md#ball-morphology-in-rust) uses `Ball::new(radius)?`
@@ -121,14 +167,17 @@
   The new `gaussian_into` prepares temporary coefficients and scratch.
   Binary lines have named byte and packed erosion and dilation methods.
   `Rectangle` and `Neighborhood` now borrow dense views at execution and
-  take the operation per call. Use `workspace_len` for scratch sizing,
-  including on `Analysis` and `Spline`. Python, .NET and C signatures are unchanged.
+  take the operation per call. Use `required_workspace` for scratch sizing,
+  including on `Operator` and `Spline`. Python, .NET and C signatures are unchanged.
 
 * Rust [Fourier transforms](docs/API.md#fourier-transforms) now accept dense
-  views directly. Reusable plans still support caller-owned workspace.
-  Replace `Plan::columns(depth)` with `Plan::complex_1d(length)` and
-  `z_slabs_in_place` with `complex_1d_in_place`. For Z, the batch size
-  is the number of complex values per plane. Python and .NET are unchanged.
+  views directly. `forward_real_destructive_into` eliminates the real row
+  copy. `inverse_real_destructive_into` reuses the spectrum as workspace.
+  Both write a separate result. Use `forward_work_len()` and `inverse_work_len()`
+  to size the plan's complex scratch. For independent slabs, call
+  `forward_1d_in_place` or `inverse_1d_in_place` on a `Plan::complex_1d(length)`.
+  For Z, the batch size is the number of complex values per plane.
+  Python and .NET are unchanged.
 
 * Noise operations take a caller-owned [RandomGenerator](docs/API.md#noise-generation).
   In Rust replace the seed and offset arguments with `&mut rng`. In .NET

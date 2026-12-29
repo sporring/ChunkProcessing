@@ -7,15 +7,14 @@ These contracts narrow the [family drafts](../README.md#family-specifications) t
 The [portable crate](../../crates/chunkprocessing/src/lib.rs) exposes the following calls. Keep the plan and work buffer across repeated blocks of the same shape. A real streaming caller uses global coordinates in a [window](../windows.md) and supplies the clipped input support for the requested output.
 
 ```rust
-use chunkprocessing::{Shape, linear_algebra, gaussian, ImageError, View, ViewMut};
+use chunkprocessing::{Shape, linear_algebra, convolution, ImageError, View, ViewMut};
 
 fn example() -> Result<(), ImageError> {
     let shape = Shape::new([1, 1, 3])?;
     let source = View::new(&[3.0, 6.0, 9.0], shape)?;
-    let plan = gaussian::box_filter([0, 0, 1])?;
-    let mut work = vec![0.0; plan.workspace_len(source.shape())?];
+    let plan = convolution::box_filter([0, 0, 1])?;
     let mut out = [0.0; 3];
-    plan.apply(source, &mut work, ViewMut::new(&mut out, shape)?)?;
+    plan.apply(source, ViewMut::new(&mut out, shape)?)?;
     assert_eq!(out, [3.0, 6.0, 5.0]);
 
     let mut magnitude = [0.0];
@@ -62,7 +61,7 @@ Private C entry points cp_v1_rgb_split, cp_v1_rgb_join and cp_v1_magnitude_f32 t
 
 Use [filters](filters.md) and [intensity](intensity.md) for formulas. `minimum_into(src,axes,dst)` matches maximum_into with min, including selected axes, ranks 1–4, reflected radius one and caller region. For example [1,4,2,9,3] becomes [1,1,2,2,3]. For spatial filters use `View<T,3>` and `ViewMut<T,3>` in ZYX order. For partial output add `_windowed` before `_into` and pass a `Window<T,3>`.
 
-* `box_filter([rz,ry,rx])` returns a reusable separable plan with the Gaussian workspace_len, apply interfaces. Equal f32 weights, XYZ typed passes, zero exterior, full XY output with clipped Z support. Allocate only the three coefficient lists on construction. `derivative_into(src,axis,order,dst)` uses the listed order 1–6 stencil via f32 convolution on a single axis (Z=0,Y=1,X=2).
+* `box_filter([rz,ry,rx])` returns a reusable separable plan with the Gaussian `required_workspace`, `apply` and `apply_with_workspace` interfaces. Equal f32 weights, XYZ typed passes, zero exterior, full XY output with clipped Z support. Allocate only the three coefficient lists on construction. `partial_into(src,axis,order,dst)` uses the listed order 1–6 stencil via f32 convolution on a single axis (Z=0,Y=1,X=2).
 * `sobel_into(src,dst)` returns StackProcessing f32 magnitude, using the specified three smoothing orders, zero exterior and one neighbor per axis. No working image. [median_into(src,radius,scratch,dst)](median.md) takes MedianSample values (integer or total-ordered floating point) with zero exterior and a caller selection buffer of at least (2r+1)^k samples for k nonsingleton domain axes. Their windowed counterparts support partial output regions and reject missing internal halo before writing.
 * `intensity::arithmetic_into(a,b,op,out)` uses f32 slices and Operand::Samples(slice) or Scalar(value) on either side. Arithmetic is Add, Subtract, Multiply, Divide, Minimum or Maximum. Reject zero divisors before writing. `compare_into(a,b,comparison,out)` accepts matching typed slices and emits byte masks for the six [Comparison operators](threshold.md#rust-comparisons). `range_into(a,[lo,hi],out)` accepts f32 and includes both bounds.
 * `mask_into(a,mask,outside,out)` selects typed samples on nonzero bytes. `logic_into(a,b,op,out)` applies byte And, Or, Xor or Difference (nonzero a and zero b), and `not_into(a,out)` tests zero. `cast_into(a,out)` accepts lossless conversions implementing From, including u8/u16 to f32. No narrowing policy is implied. All are single-pass constant scratch except division validation.
@@ -79,7 +78,7 @@ In `reductions` follow the [reduction rules](reductions.md). `Statistics::of(&[f
 
 ## Named symmetric matrices
 
-Rust exports `SymmetricMatrix3<C>` from `types`, the crate root and `structure_tensor`. The
+Rust exports `SymmetricMatrix3<C>` from `types` and the crate root. The
 six public fields `xx`, `xy`, `xz`, `yy`, `yz`, `zz` all have type C.
 They describe the symmetric matrix with rows (xx,xy,xz), (xy,yy,yz),
 (xz,yz,zz). A field can hold a scalar, an entire component slice or a
@@ -137,8 +136,10 @@ components. The matrix type also accepts Hessians and general real
 symmetric matrices, including indefinite ones.
 
 Use `structure_tensor_into(src, sigma, rho, dst)` for one call or
-`StructureTensor::new(sigma, rho)?.apply(src, work, dst)` for caller-owned
-scratch. Both names are exported at the crate root and in `structure_tensor`.
+`StructureTensor::new(sigma, rho)?.apply(src, dst)` to reuse coefficients.
+Use `apply_with_workspace(src, work, dst)` for caller-owned
+scratch. The crate root re-exports `derivatives::StructureTensor`,
+`derivatives::structure_tensor_into` and `derivatives::structure_tensor_windowed_into`.
 The source is a `View<f32, 3>`. With a `Window<f32, 3>`, use
 `structure_tensor_windowed_into` or `apply_windowed`. The destination is a
 `SymmetricMatrix3<ViewMut<f32, 3>>` of six independently borrowed,
@@ -153,16 +154,17 @@ each stage. Require the requested output expanded along Z by the integration
 radius, one derivative neighbor and the initial radius, clipping at each step.
 
 Validate all six regions and source support before allocating pixel
-scratch or writing. `workspace_len(domain, output_region)` counts f32
-elements. The one-call function allocates this amount temporarily. Prepared
-execution requires at least that many elements and allocates nothing.
+scratch or writing. `required_workspace(domain, output_region)` counts f32
+elements. The one-call function and prepared `apply` allocate this amount
+temporarily. Prepared `apply_with_workspace` and `apply_windowed` require
+at least that many elements and allocate nothing.
 Use a smoothed slab expanded by integration and derivative support only
 when initial smoothing is active. Keep three gradient slabs expanded by
 integration support. Reuse one product slab when integrating, otherwise
 write directly to output. Share Gaussian scratch. Fixed-size output slabs
 bound memory as depth grows.
 
-`structure_tensor::eigen3(matrix: SymmetricMatrix3<f64>)` takes finite f64 values. Return descending eigenvalues and corresponding orthonormal rows. Compare signs up to ± and repeated eigenspaces via projectors. `Pca::new(components)` requires at least two channels. Call `update(&[&[T]])` with equal-length active component slices (f32 or f64), accumulating sums and products in f64. `covariance_into(&mut [f64])` gives the population matrix in row-major order. `solve_into(scratch,(values,rows))` takes at least C² f64 scratch elements followed by C values and C² row entries. Reject empty population, invalid geometry and count overflow. State holds C+C² doubles. On eigensolver nonconvergence discard the result. Example two samples (0,0,0), (2,0,0) produce eigenvalues [1,0,0]. See [reductions](reductions.md#covariance-and-pca). Python tensor noise and ascending order remain adapter responsibilities.
+`linear_algebra::eigen3(matrix: SymmetricMatrix3<f64>)` takes finite f64 values. Return descending eigenvalues and corresponding orthonormal rows. Compare signs up to ± and repeated eigenspaces via projectors. `linear_algebra::Pca::new(components)` requires at least two channels. Call `update(&[&[T]])` with equal-length active component slices (f32 or f64), accumulating sums and products in f64. `covariance_into(&mut [f64])` gives the population matrix in row-major order. `solve_into(scratch,(values,rows))` takes at least C² f64 scratch elements followed by C values and C² row entries. Reject empty population, invalid geometry and count overflow. State holds C+C² doubles. On eigensolver nonconvergence discard the result. Example two samples (0,0,0), (2,0,0) produce eigenvalues [1,0,0]. See [reductions](reductions.md#covariance-and-pca). Python tensor noise and ascending order remain adapter responsibilities.
 
 ## Components, distance and object edits
 
@@ -188,7 +190,16 @@ See [registration](registration.md). In `registration`, Point is finite f64 XYZ.
 
 ## Additional pointwise calls and composition
 
-* `color::map_rgb_into(packed, table, output)` maps each packed RGB8 triple in storage order to a disjoint packed output using three 256-byte lookup tables in RGB order. The .NET call `Native.MapRgbInto(packed,table,output)` uses a contiguous 768-byte table and the same span and alias rules as the other component calls. Use the same scalar lookup per component on separate buffers without assembling a packed temporary.
+* `color::map_rgb_into(src: &[u8], [red, green, blue]: [&[u8; 256]; 3], dst: &mut [u8]) -> Result<(), ImageError>`
+  maps each packed RGB8 pixel `[r, g, b]` to `[red[r], green[g], blue[b]]`.
+  The tables may be independent or shared. For one curve use
+  `map_rgb_into(src, [&curve; 3], dst)?`. The two disjoint pixel buffers
+  must have equal lengths divisible by three. Empty slices are valid in Rust.
+  Return `ImageError::Buffer` before writing on a length error. One pass
+  needs no scratch, allocation or table copies.
+  The .NET call `Native.MapRgbInto(packed, table, output)` retains its
+  contiguous 768-byte table and nonempty span rules. The native adapter
+  checks the length and borrows the three consecutive tables in RGB order.
 * `dot_into(components,reference,out)`, `cross_into(components,reference,[dx,dy,dz])`, `angle_into(components,reference,out)` and `squared_magnitude_into(components,out)` operate on three f32 slices and a fixed XYZ f32 vector where applicable. Cross is sample × reference. Angle uses f64 intermediates with the 1e-18 norm rule in geometry.md, output f32 radians. Require finite reference coordinates. All use constant scratch.
 * `intensity::saturating_cast_into` narrows f32 spans to u8 or u16 with ties to even, saturating to the destination range, NaN to zero. This explicit policy matches ChunkFunctions clampRoundToByte and clampRoundToUInt16. `unary_into(a,op,out)` applies Abs, Log, Sqrt, Square, ShiftScale(shift,scale), Invert(max) or Clamp(low,high) on f32 slices. Log and sqrt use IEEE results for nonpositive values. Check bound ordering before writing.
 * `ball.branches(contrast)` returns the ordered pair of optional BinaryFilter values for WhiteTopHat, BlackTopHat, Gradient or Contour plus the effective ball. None forwards the original mask. Use `ball.passes(filter)` per branch and combine equal active spans with `Logic::Difference`. Contour always uses radius one. The host retains both branches only until aligned and emits the result immediately. See [composition](filters.md#compound-morphology).
@@ -197,4 +208,4 @@ See [registration](registration.md). In `registration`, Point is finite f64 XYZ.
 
 * `reductions::accumulate_projection(plane,transform,sum)` reads each numeric sample as f64, applies Identity, Abs, Square, SqrtAbs or LogAbs (log of one plus absolute value), casts to f32 and adds to the corresponding f32 accumulator. The caller zeroes the active plane and visits input in Z order. No hidden storage.
 * `Equalizer::new(counts,[low,high])` borrows 256 or 65536 dense u64 counts and checks total mass and finite increasing bounds. Allocate two u64 arrays for prefixes and occurrence counters. Use `apply(&[T], &mut [T])` for u8/i8 or u16/i16 respectively. Bin zero represents the minimum of T. Use a single sample type for each ordered sweep. Width or length mismatch leaves output and ranks untouched. Apply the [ordered occurrence rule](reductions.md#sampling-quantiles-and-equalization) and [nearest-even storage directly from f64](equalization-noise.md) with no per-call allocation or full histogram scan. The host replays disjoint samples in order. Identity of a job is the lifetime of the mutable state. `reset()` clears only the counters. Empty bins map to the preceding CDF endpoint. After the expected count of a bin, its occurrence counter wraps to zero.
-* `fft::compose_into(a,b,polar,dst)` converts two equal f64 component slices to interleaved pairs. Select rectangular coordinates with false or radius/angle in radians with true. `component_into(src,component,dst)` yields f32 Real, Imaginary, Magnitude or Phase. `conjugate_into(src,dst)` negates the imaginary channel. Constant scratch, strict active lengths. Preserve signed zero on the phase branch cut.
+* `types::complex_from_cartesian_into(real,imaginary,dst)` and `types::complex_from_polar_into(magnitude,phase,dst)` combine two equal f64 channels into complex pairs. Give phase in radians. See the [complex storage contract](fft-plans.md#rust-source-organization). `component_into(src,component,dst)` yields f32 Real, Imaginary, Magnitude or Phase. `conjugate_into(src,dst)` negates the imaginary channel. Constant scratch, strict active lengths. Preserve signed zero on the phase branch cut.

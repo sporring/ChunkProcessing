@@ -1,22 +1,51 @@
-use super::{smoothing, AnalysisSample, Boundary};
+use super::{GaussianDerivative, OperatorSample};
+use crate::{convolution::smoothing, Boundary};
 use crate::{region::Result, Gaussian, GaussianOptions, ImageError, Scalar, View, ViewMut};
 
-/// Parameters of a separable sampled Gaussian derivative.
-pub struct Derivative {
-    /// Standard deviations in ZYX order. Zero skips the pass.
-    pub sigma: [f64; 3],
-    /// Optional support radii along Z, Y and X.
-    pub radius: Option<[usize; 3]>,
-    /// Derivative order 0 through 6 per axis. At least one must be nonzero for derivatives. Use all zeros for propagation-only smoothing.
-    pub orders: [u8; 3],
-    /// Axis and boundary pairs in execution order, including skipped axes.
-    pub passes: [(usize, Boundary); 3],
-    /// Exterior sample used by constant extension.
-    pub cval: f64,
+/// Estimate the first derivative along one axis using a sampled Gaussian derivative and smooth
+/// the other active axes.
+/// Consume the plan to reuse its tap storage for the odd weights.
+///
+/// # Arguments
+///
+/// * `src` — Complete input view in logical array order. The last axis is X.
+/// * `plan` — Gaussian coefficients and active axes for this shape.
+/// * `boundary` — Use `Boundary::Reflect` or `Boundary::Nearest`.
+/// * `(axis, sigma)` — ZYX axis number and its original scale in samples. Zero is
+///   accepted only for an inactive axis and skips that pass.
+/// * `work` — At least `plan.required_workspace(src.shape())?` elements of the sample type.
+/// * `dst` — Writable view of the target shape, with one result per output position.
+pub fn gaussian_partial_into<T: OperatorSample>(
+    src: View<T, 3>,
+    mut plan: Gaussian,
+    boundary: Boundary,
+    (axis, sigma): (usize, f64),
+    work: &mut [T],
+    dst: ViewMut<T, 3>,
+) -> Result<()> {
+    if !matches!(boundary, Boundary::Reflect | Boundary::Nearest)
+        || axis >= 3
+        || !sigma.is_finite()
+        || sigma < 0.
+    {
+        return Err(ImageError::Kernel);
+    }
+    let k = &mut plan.weights[axis];
+    if k.is_empty() != (sigma == 0.) {
+        return Err(ImageError::Kernel);
+    }
+    let r = k.len() / 2;
+    for (i, v) in k[..r].iter_mut().enumerate() {
+        *v = *v * (r - i) as f64 / (sigma * sigma);
+        if !v.is_finite() {
+            return Err(ImageError::Kernel);
+        }
+    }
+    smoothing::gaussian_passes(src, &plan, boundary, (0., Some(axis)), work, dst)
 }
 
 /// Evaluate the sampled derivative polynomial on one half of each kernel.
-fn derivative_taps(params: &Derivative) -> Result<[Vec<f64>; 3]> {
+fn derivative_taps(params: &GaussianDerivative) -> Result<[Vec<f64>; 3]> {
     validate(params)?;
     let mut taps =
         Gaussian::with_options(params.sigma, params.radius, GaussianOptions::ZYX_REFLECT)?.weights;
@@ -26,7 +55,7 @@ fn derivative_taps(params: &Derivative) -> Result<[Vec<f64>; 3]> {
     Ok(taps)
 }
 
-pub(super) fn validate(params: &Derivative) -> Result<()> {
+pub(super) fn validate(params: &GaussianDerivative) -> Result<()> {
     let mut axes = params.passes.map(|(axis, _)| axis);
     axes.sort_unstable();
     if axes != [0, 1, 2]
@@ -59,7 +88,8 @@ pub(super) fn differentiate(k: &mut [f64], order: u8, sigma: f64) -> Result<()> 
     Ok(())
 }
 
-/// Reuse the destination between axes and preserve a single line before overwriting.
+/// Compute a Gaussian derivative by filtering along each selected axis in sequence. Reuse the
+/// destination between axes and preserve a single line before overwriting.
 ///
 /// # Arguments
 ///
@@ -67,9 +97,9 @@ pub(super) fn differentiate(k: &mut [f64], order: u8, sigma: f64) -> Result<()> 
 /// * `params` — Gaussian scales, orders, support radii, pass order and boundary choices.
 /// * `work` — Reusable line storage. Reserve at least the longest input axis in elements.
 /// * `dst` — Writable view of the target shape, with one result per output position.
-pub fn gaussian_derivative_into<T: Scalar, U: AnalysisSample>(
+pub fn gaussian_derivative_into<T: Scalar, U: OperatorSample>(
     src: View<T, 3>,
-    params: &Derivative,
+    params: &GaussianDerivative,
     work: &mut [U],
     dst: ViewMut<U, 3>,
 ) -> Result<()> {

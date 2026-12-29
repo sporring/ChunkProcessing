@@ -12,7 +12,7 @@ public static unsafe partial class Native
         ulong shapeDepth, ulong shapeHeight, ulong shapeWidth, byte* src, ulong srcLength,
         double* sigma, ulong* radius, byte boundary, double cval, byte* dst, ulong dstLength,
         byte* scratch, ulong scratchLength);
-    /// <summary>Smooth in ZYX order with Float64 sums and reflection by default. Supply three scales in samples. Zero skips an axis. Radius defaults to floor(4*sigma + 0.5). Integer results truncate toward zero after each pass. Provide one XY scratch plane per active axis after the first.</summary>
+    /// <summary>Smooth the volume with a Gaussian filter in ZYX order using Float64 sums and reflection by default. Supply three scales in samples. Zero skips an axis. Radius defaults to floor(4*sigma + 0.5). Integer results truncate toward zero after each pass. Provide one XY scratch plane per active axis after the first.</summary>
     /// <param name="shape">Logical depth, height and width. X varies fastest.</param>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="sigma">Three nonnegative standard deviations in ZYX sample units. Zero skips an axis.</param>
@@ -94,7 +94,7 @@ public static unsafe partial class Native
     private static extern int cp_v1_median_volume_u8(
         ulong shapeDepth, ulong shapeHeight, ulong shapeWidth, byte* src, ulong srcLength,
         uint radius, byte boundary, byte* dst, ulong dstLength, byte* scratch, ulong scratchLength);
-    /// <summary>Select the median using the chosen boundary rule. Supply at least (2r+1)^k scratch elements for k nonsingleton axes. See MedianPreferredScratchLength for optional integer workspace.</summary>
+    /// <summary>Replace each voxel with its neighborhood median using the selected boundary rule. Supply at least (2r+1)^k scratch elements for k nonsingleton axes. See MedianPreferredScratchLength for optional integer workspace.</summary>
     /// <param name="shape">Logical depth, height and width. X varies fastest.</param>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="radius">Nonnegative support on either side of the center on each active axis.</param>
@@ -141,7 +141,7 @@ public static unsafe partial class Native
         ulong shapeDepth, ulong shapeHeight, ulong shapeWidth, byte* src, ulong srcLength,
         ulong kernelDepth, ulong kernelHeight, ulong kernelWidth, float* weights,
         ulong weightsLength, byte* dst, ulong dstLength);
-    /// <summary>Apply an odd ZYX kernel in stored order with zero exterior. Use disjoint source and destination spans.</summary>
+    /// <summary>Cross-correlate a volume with an odd ZYX kernel in stored order using zero outside the image. Use disjoint source and destination spans.</summary>
     /// <param name="shape">Logical depth, height and width. X varies fastest.</param>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="kernel">Odd depth, height and width of the coefficient array.</param>
@@ -244,7 +244,7 @@ public static unsafe partial class Native
         ulong shapeDepth, ulong shapeHeight, ulong shapeWidth, sbyte* src, ulong srcLength,
         double* sigma, ulong* radius, byte boundary, double cval, sbyte* dst, ulong dstLength,
         sbyte* scratch, ulong scratchLength);
-    /// <summary>Smooth in ZYX order with Float64 sums and reflection by default. Supply three scales in samples. Zero skips an axis. Radius defaults to floor(4*sigma + 0.5). Integer results truncate toward zero after each pass. Provide one XY scratch plane per active axis after the first.</summary>
+    /// <summary>Smooth the volume with a Gaussian filter in ZYX order using Float64 sums and reflection by default. Supply three scales in samples. Zero skips an axis. Radius defaults to floor(4*sigma + 0.5). Integer results truncate toward zero after each pass. Provide one XY scratch plane per active axis after the first.</summary>
     /// <param name="shape">Logical depth, height and width. X varies fastest.</param>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="sigma">Three nonnegative standard deviations in ZYX sample units. Zero skips an axis.</param>
@@ -326,7 +326,7 @@ public static unsafe partial class Native
     private static extern int cp_v1_median_volume_i8(
         ulong shapeDepth, ulong shapeHeight, ulong shapeWidth, sbyte* src, ulong srcLength,
         uint radius, byte boundary, sbyte* dst, ulong dstLength, sbyte* scratch, ulong scratchLength);
-    /// <summary>Select the median using the chosen boundary rule. Supply at least (2r+1)^k scratch elements for k nonsingleton axes. See MedianPreferredScratchLength for optional integer workspace.</summary>
+    /// <summary>Replace each voxel with its neighborhood median using the selected boundary rule. Supply at least (2r+1)^k scratch elements for k nonsingleton axes. See MedianPreferredScratchLength for optional integer workspace.</summary>
     /// <param name="shape">Logical depth, height and width. X varies fastest.</param>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="radius">Nonnegative support on either side of the center on each active axis.</param>
@@ -373,7 +373,7 @@ public static unsafe partial class Native
         ulong shapeDepth, ulong shapeHeight, ulong shapeWidth, sbyte* src, ulong srcLength,
         ulong kernelDepth, ulong kernelHeight, ulong kernelWidth, float* weights,
         ulong weightsLength, sbyte* dst, ulong dstLength);
-    /// <summary>Apply an odd ZYX kernel in stored order with zero exterior. Use disjoint source and destination spans.</summary>
+    /// <summary>Cross-correlate a volume with an odd ZYX kernel in stored order using zero outside the image. Use disjoint source and destination spans.</summary>
     /// <param name="shape">Logical depth, height and width. X varies fastest.</param>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="kernel">Odd depth, height and width of the coefficient array.</param>
@@ -476,7 +476,7 @@ public static unsafe partial class Native
         ulong shapeDepth, ulong shapeHeight, ulong shapeWidth, ushort* src, ulong srcLength,
         double* sigma, ulong* radius, byte boundary, double cval, ushort* dst, ulong dstLength,
         ushort* scratch, ulong scratchLength);
-    /// <summary>Smooth in ZYX order with Float64 sums and reflection by default. Supply three scales in samples. Zero skips an axis. Radius defaults to floor(4*sigma + 0.5). Integer results truncate toward zero after each pass. Provide one XY scratch plane per active axis after the first.</summary>
+    /// <summary>Smooth the volume with a Gaussian filter in ZYX order using Float64 sums and reflection by default. Supply three scales in samples. Zero skips an axis. Radius defaults to floor(4*sigma + 0.5). Integer results truncate toward zero after each pass. Provide one XY scratch plane per active axis after the first.</summary>
     /// <param name="shape">Logical depth, height and width. X varies fastest.</param>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="sigma">Three nonnegative standard deviations in ZYX sample units. Zero skips an axis.</param>
@@ -560,7 +560,7 @@ public static unsafe partial class Native
         ulong shapeDepth, ulong shapeHeight, ulong shapeWidth, ushort* src, ulong srcLength,
         uint radius, byte boundary, ushort* dst, ulong dstLength, ushort* scratch,
         ulong scratchLength);
-    /// <summary>Select the median using the chosen boundary rule. Supply at least (2r+1)^k scratch elements for k nonsingleton axes. See MedianPreferredScratchLength for optional integer workspace.</summary>
+    /// <summary>Replace each voxel with its neighborhood median using the selected boundary rule. Supply at least (2r+1)^k scratch elements for k nonsingleton axes. See MedianPreferredScratchLength for optional integer workspace.</summary>
     /// <param name="shape">Logical depth, height and width. X varies fastest.</param>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="radius">Nonnegative support on either side of the center on each active axis.</param>
@@ -607,7 +607,7 @@ public static unsafe partial class Native
         ulong shapeDepth, ulong shapeHeight, ulong shapeWidth, ushort* src, ulong srcLength,
         ulong kernelDepth, ulong kernelHeight, ulong kernelWidth, float* weights,
         ulong weightsLength, ushort* dst, ulong dstLength);
-    /// <summary>Apply an odd ZYX kernel in stored order with zero exterior. Use disjoint source and destination spans.</summary>
+    /// <summary>Cross-correlate a volume with an odd ZYX kernel in stored order using zero outside the image. Use disjoint source and destination spans.</summary>
     /// <param name="shape">Logical depth, height and width. X varies fastest.</param>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="kernel">Odd depth, height and width of the coefficient array.</param>
@@ -711,7 +711,7 @@ public static unsafe partial class Native
         ulong shapeDepth, ulong shapeHeight, ulong shapeWidth, short* src, ulong srcLength,
         double* sigma, ulong* radius, byte boundary, double cval, short* dst, ulong dstLength,
         short* scratch, ulong scratchLength);
-    /// <summary>Smooth in ZYX order with Float64 sums and reflection by default. Supply three scales in samples. Zero skips an axis. Radius defaults to floor(4*sigma + 0.5). Integer results truncate toward zero after each pass. Provide one XY scratch plane per active axis after the first.</summary>
+    /// <summary>Smooth the volume with a Gaussian filter in ZYX order using Float64 sums and reflection by default. Supply three scales in samples. Zero skips an axis. Radius defaults to floor(4*sigma + 0.5). Integer results truncate toward zero after each pass. Provide one XY scratch plane per active axis after the first.</summary>
     /// <param name="shape">Logical depth, height and width. X varies fastest.</param>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="sigma">Three nonnegative standard deviations in ZYX sample units. Zero skips an axis.</param>
@@ -793,7 +793,7 @@ public static unsafe partial class Native
     private static extern int cp_v1_median_volume_i16(
         ulong shapeDepth, ulong shapeHeight, ulong shapeWidth, short* src, ulong srcLength,
         uint radius, byte boundary, short* dst, ulong dstLength, short* scratch, ulong scratchLength);
-    /// <summary>Select the median using the chosen boundary rule. Supply at least (2r+1)^k scratch elements for k nonsingleton axes. See MedianPreferredScratchLength for optional integer workspace.</summary>
+    /// <summary>Replace each voxel with its neighborhood median using the selected boundary rule. Supply at least (2r+1)^k scratch elements for k nonsingleton axes. See MedianPreferredScratchLength for optional integer workspace.</summary>
     /// <param name="shape">Logical depth, height and width. X varies fastest.</param>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="radius">Nonnegative support on either side of the center on each active axis.</param>
@@ -840,7 +840,7 @@ public static unsafe partial class Native
         ulong shapeDepth, ulong shapeHeight, ulong shapeWidth, short* src, ulong srcLength,
         ulong kernelDepth, ulong kernelHeight, ulong kernelWidth, float* weights,
         ulong weightsLength, short* dst, ulong dstLength);
-    /// <summary>Apply an odd ZYX kernel in stored order with zero exterior. Use disjoint source and destination spans.</summary>
+    /// <summary>Cross-correlate a volume with an odd ZYX kernel in stored order using zero outside the image. Use disjoint source and destination spans.</summary>
     /// <param name="shape">Logical depth, height and width. X varies fastest.</param>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="kernel">Odd depth, height and width of the coefficient array.</param>
@@ -943,7 +943,7 @@ public static unsafe partial class Native
         ulong shapeDepth, ulong shapeHeight, ulong shapeWidth, uint* src, ulong srcLength,
         double* sigma, ulong* radius, byte boundary, double cval, uint* dst, ulong dstLength,
         uint* scratch, ulong scratchLength);
-    /// <summary>Smooth in ZYX order with Float64 sums and reflection by default. Supply three scales in samples. Zero skips an axis. Radius defaults to floor(4*sigma + 0.5). Integer results truncate toward zero after each pass. Provide one XY scratch plane per active axis after the first.</summary>
+    /// <summary>Smooth the volume with a Gaussian filter in ZYX order using Float64 sums and reflection by default. Supply three scales in samples. Zero skips an axis. Radius defaults to floor(4*sigma + 0.5). Integer results truncate toward zero after each pass. Provide one XY scratch plane per active axis after the first.</summary>
     /// <param name="shape">Logical depth, height and width. X varies fastest.</param>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="sigma">Three nonnegative standard deviations in ZYX sample units. Zero skips an axis.</param>
@@ -1025,7 +1025,7 @@ public static unsafe partial class Native
     private static extern int cp_v1_median_volume_u32(
         ulong shapeDepth, ulong shapeHeight, ulong shapeWidth, uint* src, ulong srcLength,
         uint radius, byte boundary, uint* dst, ulong dstLength, uint* scratch, ulong scratchLength);
-    /// <summary>Select the median using the chosen boundary rule. Supply at least (2r+1)^k scratch elements for k nonsingleton axes. See MedianPreferredScratchLength for optional integer workspace.</summary>
+    /// <summary>Replace each voxel with its neighborhood median using the selected boundary rule. Supply at least (2r+1)^k scratch elements for k nonsingleton axes. See MedianPreferredScratchLength for optional integer workspace.</summary>
     /// <param name="shape">Logical depth, height and width. X varies fastest.</param>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="radius">Nonnegative support on either side of the center on each active axis.</param>
@@ -1072,7 +1072,7 @@ public static unsafe partial class Native
         ulong shapeDepth, ulong shapeHeight, ulong shapeWidth, uint* src, ulong srcLength,
         ulong kernelDepth, ulong kernelHeight, ulong kernelWidth, float* weights,
         ulong weightsLength, uint* dst, ulong dstLength);
-    /// <summary>Apply an odd ZYX kernel in stored order with zero exterior. Use disjoint source and destination spans.</summary>
+    /// <summary>Cross-correlate a volume with an odd ZYX kernel in stored order using zero outside the image. Use disjoint source and destination spans.</summary>
     /// <param name="shape">Logical depth, height and width. X varies fastest.</param>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="kernel">Odd depth, height and width of the coefficient array.</param>
@@ -1175,7 +1175,7 @@ public static unsafe partial class Native
         ulong shapeDepth, ulong shapeHeight, ulong shapeWidth, int* src, ulong srcLength,
         double* sigma, ulong* radius, byte boundary, double cval, int* dst, ulong dstLength,
         int* scratch, ulong scratchLength);
-    /// <summary>Smooth in ZYX order with Float64 sums and reflection by default. Supply three scales in samples. Zero skips an axis. Radius defaults to floor(4*sigma + 0.5). Integer results truncate toward zero after each pass. Provide one XY scratch plane per active axis after the first.</summary>
+    /// <summary>Smooth the volume with a Gaussian filter in ZYX order using Float64 sums and reflection by default. Supply three scales in samples. Zero skips an axis. Radius defaults to floor(4*sigma + 0.5). Integer results truncate toward zero after each pass. Provide one XY scratch plane per active axis after the first.</summary>
     /// <param name="shape">Logical depth, height and width. X varies fastest.</param>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="sigma">Three nonnegative standard deviations in ZYX sample units. Zero skips an axis.</param>
@@ -1257,7 +1257,7 @@ public static unsafe partial class Native
     private static extern int cp_v1_median_volume_i32(
         ulong shapeDepth, ulong shapeHeight, ulong shapeWidth, int* src, ulong srcLength,
         uint radius, byte boundary, int* dst, ulong dstLength, int* scratch, ulong scratchLength);
-    /// <summary>Select the median using the chosen boundary rule. Supply at least (2r+1)^k scratch elements for k nonsingleton axes. See MedianPreferredScratchLength for optional integer workspace.</summary>
+    /// <summary>Replace each voxel with its neighborhood median using the selected boundary rule. Supply at least (2r+1)^k scratch elements for k nonsingleton axes. See MedianPreferredScratchLength for optional integer workspace.</summary>
     /// <param name="shape">Logical depth, height and width. X varies fastest.</param>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="radius">Nonnegative support on either side of the center on each active axis.</param>
@@ -1304,7 +1304,7 @@ public static unsafe partial class Native
         ulong shapeDepth, ulong shapeHeight, ulong shapeWidth, int* src, ulong srcLength,
         ulong kernelDepth, ulong kernelHeight, ulong kernelWidth, float* weights,
         ulong weightsLength, int* dst, ulong dstLength);
-    /// <summary>Apply an odd ZYX kernel in stored order with zero exterior. Use disjoint source and destination spans.</summary>
+    /// <summary>Cross-correlate a volume with an odd ZYX kernel in stored order using zero outside the image. Use disjoint source and destination spans.</summary>
     /// <param name="shape">Logical depth, height and width. X varies fastest.</param>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="kernel">Odd depth, height and width of the coefficient array.</param>
@@ -1407,7 +1407,7 @@ public static unsafe partial class Native
         ulong shapeDepth, ulong shapeHeight, ulong shapeWidth, float* src, ulong srcLength,
         double* sigma, ulong* radius, byte boundary, double cval, float* dst, ulong dstLength,
         float* scratch, ulong scratchLength);
-    /// <summary>Smooth in ZYX order with Float64 sums and reflection by default. Supply three scales in samples. Zero skips an axis. Radius defaults to floor(4*sigma + 0.5). Integer results truncate toward zero after each pass. Provide one XY scratch plane per active axis after the first.</summary>
+    /// <summary>Smooth the volume with a Gaussian filter in ZYX order using Float64 sums and reflection by default. Supply three scales in samples. Zero skips an axis. Radius defaults to floor(4*sigma + 0.5). Integer results truncate toward zero after each pass. Provide one XY scratch plane per active axis after the first.</summary>
     /// <param name="shape">Logical depth, height and width. X varies fastest.</param>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="sigma">Three nonnegative standard deviations in ZYX sample units. Zero skips an axis.</param>
@@ -1489,7 +1489,7 @@ public static unsafe partial class Native
     private static extern int cp_v1_median_volume_f32(
         ulong shapeDepth, ulong shapeHeight, ulong shapeWidth, float* src, ulong srcLength,
         uint radius, byte boundary, float* dst, ulong dstLength, float* scratch, ulong scratchLength);
-    /// <summary>Select the median using the chosen boundary rule. Supply at least (2r+1)^k scratch elements for k nonsingleton axes. See MedianPreferredScratchLength for optional integer workspace.</summary>
+    /// <summary>Replace each voxel with its neighborhood median using the selected boundary rule. Supply at least (2r+1)^k scratch elements for k nonsingleton axes. See MedianPreferredScratchLength for optional integer workspace.</summary>
     /// <param name="shape">Logical depth, height and width. X varies fastest.</param>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="radius">Nonnegative support on either side of the center on each active axis.</param>
@@ -1536,7 +1536,7 @@ public static unsafe partial class Native
         ulong shapeDepth, ulong shapeHeight, ulong shapeWidth, float* src, ulong srcLength,
         ulong kernelDepth, ulong kernelHeight, ulong kernelWidth, float* weights,
         ulong weightsLength, float* dst, ulong dstLength);
-    /// <summary>Apply an odd ZYX kernel in stored order with zero exterior. Use disjoint source and destination spans.</summary>
+    /// <summary>Cross-correlate a volume with an odd ZYX kernel in stored order using zero outside the image. Use disjoint source and destination spans.</summary>
     /// <param name="shape">Logical depth, height and width. X varies fastest.</param>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="kernel">Odd depth, height and width of the coefficient array.</param>
@@ -1639,7 +1639,7 @@ public static unsafe partial class Native
         ulong shapeDepth, ulong shapeHeight, ulong shapeWidth, double* src, ulong srcLength,
         double* sigma, ulong* radius, byte boundary, double cval, double* dst, ulong dstLength,
         double* scratch, ulong scratchLength);
-    /// <summary>Smooth in ZYX order with Float64 sums and reflection by default. Supply three scales in samples. Zero skips an axis. Radius defaults to floor(4*sigma + 0.5). Integer results truncate toward zero after each pass. Provide one XY scratch plane per active axis after the first.</summary>
+    /// <summary>Smooth the volume with a Gaussian filter in ZYX order using Float64 sums and reflection by default. Supply three scales in samples. Zero skips an axis. Radius defaults to floor(4*sigma + 0.5). Integer results truncate toward zero after each pass. Provide one XY scratch plane per active axis after the first.</summary>
     /// <param name="shape">Logical depth, height and width. X varies fastest.</param>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="sigma">Three nonnegative standard deviations in ZYX sample units. Zero skips an axis.</param>
@@ -1722,7 +1722,7 @@ public static unsafe partial class Native
         ulong shapeDepth, ulong shapeHeight, ulong shapeWidth, double* src, ulong srcLength,
         uint radius, byte boundary, double* dst, ulong dstLength, double* scratch,
         ulong scratchLength);
-    /// <summary>Select the median using the chosen boundary rule. Supply at least (2r+1)^k scratch elements for k nonsingleton axes. See MedianPreferredScratchLength for optional integer workspace.</summary>
+    /// <summary>Replace each voxel with its neighborhood median using the selected boundary rule. Supply at least (2r+1)^k scratch elements for k nonsingleton axes. See MedianPreferredScratchLength for optional integer workspace.</summary>
     /// <param name="shape">Logical depth, height and width. X varies fastest.</param>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="radius">Nonnegative support on either side of the center on each active axis.</param>
@@ -1769,7 +1769,7 @@ public static unsafe partial class Native
         ulong shapeDepth, ulong shapeHeight, ulong shapeWidth, double* src, ulong srcLength,
         ulong kernelDepth, ulong kernelHeight, ulong kernelWidth, double* weights,
         ulong weightsLength, double* dst, ulong dstLength);
-    /// <summary>Apply an odd ZYX kernel in stored order with zero exterior. Use disjoint source and destination spans.</summary>
+    /// <summary>Cross-correlate a volume with an odd ZYX kernel in stored order using zero outside the image. Use disjoint source and destination spans.</summary>
     /// <param name="shape">Logical depth, height and width. X varies fastest.</param>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="kernel">Odd depth, height and width of the coefficient array.</param>
@@ -1925,7 +1925,7 @@ public static unsafe partial class Native
     private static extern int cp_v1_median_volume_u64(
         ulong shapeDepth, ulong shapeHeight, ulong shapeWidth, ulong* src, ulong srcLength,
         uint radius, byte boundary, ulong* dst, ulong dstLength, ulong* scratch, ulong scratchLength);
-    /// <summary>Select the median using the chosen boundary rule. Supply at least (2r+1)^k scratch elements for k nonsingleton axes. See MedianPreferredScratchLength for optional integer workspace.</summary>
+    /// <summary>Replace each voxel with its neighborhood median using the selected boundary rule. Supply at least (2r+1)^k scratch elements for k nonsingleton axes. See MedianPreferredScratchLength for optional integer workspace.</summary>
     /// <param name="shape">Logical depth, height and width. X varies fastest.</param>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="radius">Nonnegative support on either side of the center on each active axis.</param>
@@ -2021,7 +2021,7 @@ public static unsafe partial class Native
     private static extern int cp_v1_median_volume_i64(
         ulong shapeDepth, ulong shapeHeight, ulong shapeWidth, long* src, ulong srcLength,
         uint radius, byte boundary, long* dst, ulong dstLength, long* scratch, ulong scratchLength);
-    /// <summary>Select the median using the chosen boundary rule. Supply at least (2r+1)^k scratch elements for k nonsingleton axes. See MedianPreferredScratchLength for optional integer workspace.</summary>
+    /// <summary>Replace each voxel with its neighborhood median using the selected boundary rule. Supply at least (2r+1)^k scratch elements for k nonsingleton axes. See MedianPreferredScratchLength for optional integer workspace.</summary>
     /// <param name="shape">Logical depth, height and width. X varies fastest.</param>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="radius">Nonnegative support on either side of the center on each active axis.</param>

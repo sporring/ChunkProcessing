@@ -65,13 +65,13 @@ fn no_heap_in_constructor_or_kernel_loops() {
         ViewMut::new(&mut dst, Shape::new(s).unwrap()).unwrap(),
     )
     .unwrap();
-    threshold_windowed_into(
-        slabs,
-        2,
-        Comparison::GreaterOrEqual,
-        ViewMut::new(&mut mask, Shape::new(s).unwrap()).unwrap(),
-    )
-    .unwrap();
+    slabs
+        .compare_into(
+            2,
+            Comparison::GreaterOrEqual,
+            ViewMut::new(&mut mask, Shape::new(s).unwrap()).unwrap(),
+        )
+        .unwrap();
     resampling::crop_windowed_into(
         slabs,
         [0; 3],
@@ -115,8 +115,7 @@ fn no_heap_in_constructor_or_kernel_loops() {
         ViewMut::new(&mut dst, Shape::new(s).unwrap()).unwrap(),
     )
     .unwrap();
-    threshold_windowed_into(
-        grid,
+    grid.compare_into(
         2,
         Comparison::Greater,
         ViewMut::new(&mut mask, Shape::new(s).unwrap()).unwrap(),
@@ -193,8 +192,8 @@ fn axis_and_reduction_passes_use_caller_storage() {
 #[test]
 fn planned_operations_do_not_allocate_in_the_kernel() {
     use chunkprocessing::{
-        color::map_rgb_into, derivative::sobel_windowed_into, gaussian::box_filter,
-        linear_algebra::*, morphology::*, structure_tensor::*,
+        color::map_rgb_into, convolution::box_filter, derivatives::sobel_windowed_into,
+        linear_algebra::*, morphology::*,
     };
     let shape = Shape::new([3, 2, 4]).unwrap();
     let a = std::hint::black_box([1f32; 24]);
@@ -209,14 +208,15 @@ fn planned_operations_do_not_allocate_in_the_kernel() {
     let mut distance = DistanceWorkspace::new(shape, 3, 2).unwrap();
     let tensor = StructureTensor::new(Some((1., 1)), Some((1., 1))).unwrap();
     let src = Window::whole(&a, shape).unwrap();
-    let mut work = vec![0.; tensor.workspace_len(shape, src.region()).unwrap()];
+    let mut work = vec![0.; tensor.required_workspace(shape, src.region()).unwrap()];
     let mut pca = Pca::new(3).unwrap();
     let mut values = [0.; 3];
     let mut rows = [0.; 9];
     let plan = box_filter([1; 3]).unwrap();
     let before = count();
     for _ in 0..3 {
-        fft::compose_into(&[1.; 24], &[0.; 24], false, &mut samples).unwrap();
+        types::complex_from_cartesian_into(&[1.; 24], &[0.; 24], &mut samples).unwrap();
+        types::complex_from_polar_into(&[1.; 24], &[0.; 24], &mut samples).unwrap();
         fft::component_into(&samples, fft::Component::Magnitude, &mut dst).unwrap();
         for (op, line) in Ball::new(5)
             .unwrap()
@@ -234,7 +234,8 @@ fn planned_operations_do_not_allocate_in_the_kernel() {
             .unwrap();
         }
         let u = Window::whole(&mask, shape).unwrap();
-        map_rgb_into(&mask, &[0; 768], &mut image).unwrap();
+        map_rgb_into(&mask, [&[0; 256]; 3], &mut image).unwrap();
+        map_rgb_into(&mask, [&[0; 256], &[1; 256], &[2; 256]], &mut image).unwrap();
         magnitude_into([&a; 3], &mut dst).unwrap();
         squared_magnitude_into([&a; 3], &mut dst).unwrap();
         outer_product3_into(
@@ -338,7 +339,7 @@ fn reflected_passes_cross_uneven_x_seams_without_allocating() {
     let mut out = vec![0; data.len()];
     for sigma in [[0., 0., 2.5], [0., 1., 1.], [1., 1., 1.]] {
         let plan = Gaussian::with_options(sigma, None, GaussianOptions::ZYX_REFLECT).unwrap();
-        let mut work = vec![0; plan.workspace_len(shape).unwrap()];
+        let mut work = vec![0; plan.required_workspace(shape).unwrap()];
         let before = count();
         for (src, dst) in [(dense, &mut expected), (split, &mut out)] {
             plan.apply_windowed::<u16>(src, &mut work, ViewMut::new(dst, shape).unwrap())
@@ -398,7 +399,7 @@ fn plane_primitives_reuse_all_pixel_storage() {
         ViewMut::new(&mut dst[0], s).unwrap(),
     )
     .unwrap();
-    derivative::hessian_plane_into(
+    derivatives::hessian_plane_into(
         PlaneWindow::new(Shape::new([3, 2, 4]).unwrap(), 0, &planes).unwrap(),
         1,
         SymmetricMatrix3::from_array(dst.each_mut().map(|d| &mut d[..])),
@@ -450,7 +451,7 @@ fn large_plane_windows_use_only_caller_storage() {
     assert_eq!(out, [0; 6]);
     assert_eq!(scratch[274625], 99);
     for z in [0, 32, 64] {
-        let needed = axis_input_range(65, z, Axis::Z, 65).unwrap();
+        let needed = convolution::required_z_planes(65, z, Axis::Z, 65).unwrap();
         let sum = needed.clone().map(|k| k as i32 + 1).sum::<i32>();
         convolve_axis_plane_into(
             PlaneWindow::from_owners(
@@ -511,7 +512,7 @@ fn fft_execution_uses_only_caller_storage() {
     let c = Plan::complex(Shape::new([3, 5, 49]).unwrap()).unwrap();
     let n = [&real, &z, &c]
         .into_iter()
-        .map(|p| p.work_len(false).max(p.work_len(true)))
+        .map(|p| p.forward_work_len().max(p.inverse_work_len()))
         .max()
         .unwrap();
     let mut work = vec![Complex32::default(); n];
@@ -521,15 +522,18 @@ fn fft_execution_uses_only_caller_storage() {
     let before = count();
     real.forward_real_into(&[1.; 3 * 5 * 97], &mut row, &mut work, &mut f)
         .unwrap();
+    let mut disposable = [1.; 3 * 5 * 97];
+    real.forward_real_destructive_into(&mut disposable, &mut work, &mut f)
+        .unwrap();
     let (a, b) = f.split_at_mut(5 * 49);
     let mut planes = [a, b];
-    z.complex_1d_in_place(&mut planes, 5 * 49, false, &mut work)
+    z.forward_1d_in_place(&mut planes, 5 * 49, &mut work)
         .unwrap();
-    z.complex_1d_in_place(&mut planes, 5 * 49, true, &mut work)
+    z.inverse_1d_in_place(&mut planes, 5 * 49, &mut work)
         .unwrap();
-    c.complex_in_place(&mut f, false, &mut work).unwrap();
-    c.complex_in_place(&mut f, true, &mut work).unwrap();
-    real.inverse_real_consume(&mut f, &mut work, &mut output)
+    c.forward_in_place(&mut f, &mut work).unwrap();
+    c.inverse_in_place(&mut f, &mut work).unwrap();
+    real.inverse_real_destructive_into(&mut f, &mut work, &mut output)
         .unwrap();
     assert_eq!(count(), before);
     assert!(output.iter().all(|v| (v - 1.).abs() < 1e-5));
@@ -538,7 +542,7 @@ fn fft_execution_uses_only_caller_storage() {
 #[test]
 fn batched_matrix_and_prepared_replay_allocations() {
     use intensity::*;
-    use structure_tensor::*;
+    use linear_algebra::*;
     let src = [
         [2., 1., 0.],
         [1., 1., 0.],
@@ -642,11 +646,11 @@ fn integer64_uses_only_borrowed_storage() {
 
 #[test]
 fn integer_derivative_and_channel_sampling_need_no_heap() {
-    use gaussian::{
-        gaussian_derivative_workspace_bytes, gaussian_integer_derivative_into, Derivative,
+    use derivatives::{
+        gaussian_derivative_workspace_bytes, gaussian_integer_derivative_into, GaussianDerivative,
     };
     use resampling::{resample_strided_into, Exterior, Mapping, Options};
-    let params = Derivative {
+    let params = GaussianDerivative {
         sigma: [1.; 3],
         radius: Some([1, 1, 1]),
         orders: [1, 0, 0],
@@ -820,7 +824,7 @@ fn sparse_working_storage() {
     assert_eq!(count(), before);
     assert_eq!(floats, [42.; 21 * 129]);
     for (op, words) in [(Operation::Opening, 1), (Operation::Median, 2)] {
-        let mut work = vec![0; plan.workspace_len(op, input.shape()).unwrap()];
+        let mut work = vec![0; plan.required_workspace(op, input.shape()).unwrap()];
         let before = allocations::bytes();
         plan.apply(
             input,
@@ -1049,7 +1053,7 @@ fn named_footprint_calls_borrow_storage() {
     let mut work = [0; 42];
     let before = count();
     assert_eq!(
-        rect.workspace_len(Operation::Dilation, input.shape()),
+        rect.required_workspace(Operation::Dilation, input.shape()),
         Ok(work.len())
     );
     rect.dilate(input, &mut work, ViewMut::new(&mut output, dims).unwrap())
@@ -1135,7 +1139,7 @@ fn reusable_windows_cover_pitched_planes_and_mixed_owners() {
                         votes.sort_unstable_by(f32::total_cmp);
                         assert_eq!(v, votes[13]);
                     } else {
-                        assert_eq!(v, data[k] + 2. * data[k + 20] + 3. * data[k + 40]);
+                        assert_eq!(v, 3. * data[k] + 2. * data[k + 20] + data[k + 40]);
                     }
                 }
                 assert_eq!(out[45], 99.);
@@ -1165,16 +1169,15 @@ fn borrowed_factors_and_reconfigured_gaussian_use_caller_storage() {
     let src = View::new(&input, shape).unwrap();
     let taps = [0.25f32, 0.5, 0.25];
     let before = count();
-    let c = Convolution::separable([&taps; 3]).unwrap();
-    c.apply(src, &mut work, ViewMut::new(&mut dst, shape).unwrap())
+    let c = Kernel::separable([&taps; 3]).unwrap();
+    c.convolve_with_workspace(src, &mut work, ViewMut::new(&mut dst, shape).unwrap())
         .unwrap();
-    let fixed =
-        Convolution::new(View::new(&taps, Shape::new([1, 1, 3]).unwrap()).unwrap()).unwrap();
+    let fixed = Kernel::new(View::new(&taps, Shape::new([1, 1, 3]).unwrap()).unwrap()).unwrap();
     fixed
-        .apply(src, &mut [], ViewMut::new(&mut dst, shape).unwrap())
+        .convolve_with_workspace(src, &mut [], ViewMut::new(&mut dst, shape).unwrap())
         .unwrap();
     let g = g.boundary(Boundary::Zero);
-    g.apply(src, &mut work, ViewMut::new(&mut dst, shape).unwrap())
+    g.apply_with_workspace(src, &mut work, ViewMut::new(&mut dst, shape).unwrap())
         .unwrap();
     assert_eq!(count(), before);
 }
@@ -1185,7 +1188,7 @@ fn batched_fft_plan_reuses_all_storage() {
     use fft::{Complex32 as C, Plan};
     for [d, h] in [[64, 32], [512, 4], [256, 121]] {
         let p = Plan::real(Shape::new([d as u64, h as u64, 33]).unwrap()).unwrap();
-        let mut work = vec![C::default(); p.work_len(false).max(p.work_len(true))];
+        let mut work = vec![C::default(); p.forward_work_len().max(p.inverse_work_len())];
         let mut f = vec![C::default(); d * h * 17];
         let mut tmp = f.clone();
         let x = vec![1.; d * h * 33];
@@ -1200,12 +1203,16 @@ fn batched_fft_plan_reuses_all_storage() {
     }
 
     let p = Plan::complex_1d(512).unwrap();
-    let mut work = vec![C::default(); p.work_len(false).max(p.work_len(true))];
+    let mut work = vec![C::default(); p.forward_work_len().max(p.inverse_work_len())];
     let mut planes = vec![vec![C::new(1., -1.); 2051]; 512];
     let before = count();
     for inverse in [false, true] {
-        p.complex_1d_in_place(&mut planes, 2051, inverse, &mut work)
-            .unwrap();
+        if inverse {
+            p.inverse_1d_in_place(&mut planes, 2051, &mut work)
+        } else {
+            p.forward_1d_in_place(&mut planes, 2051, &mut work)
+        }
+        .unwrap();
     }
     assert_eq!(count(), before);
     assert!(planes.iter().flatten().all(|v| *v == C::new(1., -1.)));
@@ -1244,5 +1251,47 @@ fn wide_image_dispatch_uses_only_borrowed_storage() {
         assert_eq!(count(), before);
         assert!(maximum.iter().all(|&x| x == 7));
         assert_eq!((axis[0], axis[2], axis[w - 1]), (3., 5., 3.));
+    }
+}
+
+#[test]
+fn tensor_directions_share_workspace_and_match_the_diagonal_solution() {
+    use derivatives::{Kind, Method, Operator};
+    let shape = Shape::new([7; 3]).unwrap();
+    let data: [f64; 343] = std::array::from_fn(|i| {
+        let [x, y, z] = [i % 7, i / 7 % 7, i / 49].map(|v| v as f64 - 3.);
+        x * x + 2. * y * y + 3. * z * z
+    });
+    let src = View::new(&data, shape).unwrap();
+    let plan = |kind| Operator::new(kind, Method::Centered, 0., 0.5).unwrap();
+    let full = plan(Kind::Full);
+    let mut work = vec![0.; full.required_workspace(shape).unwrap()];
+    let mut all = [[0.; 343]; 12];
+    let before = count();
+    full.apply(src, &mut work, &mut all.each_mut().map(|a| &mut a[..]))
+        .unwrap();
+    assert_eq!(count(), before);
+
+    // At the center the gradients are (2x, 4y, 6z) throughout the radius-two
+    // support. Symmetry cancels mixed products in the Gaussian average.
+    let [a, b] = [-2.0_f64, -8.].map(f64::exp);
+    let moment = 2. * (a + 4. * b) / (1. + 2. * (a + b));
+    for (j, kind) in [Kind::Largest, Kind::Middle, Kind::Smallest]
+        .into_iter()
+        .enumerate()
+    {
+        let op = plan(kind);
+        assert_eq!(op.required_workspace(shape).unwrap(), work.len());
+        let mut single = [[17.; 343]; 6];
+        let mut outputs = single.each_mut().map(|a| &mut a[..]);
+        assert!(op.apply(src, &mut work, &mut outputs[..5]).is_err());
+        assert!(outputs.iter().all(|o| o.iter().all(|&x| x == 17.)));
+        let before = count();
+        op.apply(src, &mut work, &mut outputs).unwrap();
+        assert_eq!(count(), before);
+        assert_eq!(single[..3], all[..3]);
+        assert_eq!(single[3..], all[3 + 3 * j..6 + 3 * j]);
+        assert!((single[j][171] - [36., 16., 4.][j] * moment).abs() < 1e-12);
+        assert!((single[5 - j][171].abs() - 1.).abs() < 1e-12);
     }
 }

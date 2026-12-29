@@ -22,7 +22,7 @@ public sealed class RandomGenerator
         seed = BitConverter.ToUInt64(bytes);
     }
 
-    /// <summary>Start at the beginning of a reproducible stream.</summary>
+    /// <summary>Create a seeded random generator for a reproducible sequence of noise samples.</summary>
     /// <param name="seed">Seed for the ordered random sequence.</param>
     public RandomGenerator(ulong seed) => this.seed = seed;
 

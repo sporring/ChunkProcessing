@@ -82,3 +82,17 @@ impl Default for GaussianOptions {
         Self::ZYX_REFLECT
     }
 }
+
+/// Parameters of a separable sampled Gaussian derivative.
+pub struct GaussianDerivative {
+    /// Standard deviations in ZYX order. Zero skips the pass.
+    pub sigma: [f64; 3],
+    /// Optional support radii along Z, Y and X.
+    pub radius: Option<[usize; 3]>,
+    /// Derivative order 0 through 6 per axis. At least one must be nonzero for derivatives. Use all zeros for propagation-only smoothing.
+    pub orders: [u8; 3],
+    /// Axis and boundary pairs in execution order, including skipped axes.
+    pub passes: [(usize, Boundary); 3],
+    /// Exterior sample used by constant extension.
+    pub cval: f64,
+}

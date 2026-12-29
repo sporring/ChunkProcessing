@@ -46,7 +46,8 @@ pub fn label_into<T: OrderedSample, L: Label>(
 ) -> Result<usize> {
     label_windowed_into(whole(src, &dst)?, connectivity, parents, dst)
 }
-/// Edit small objects using caller labels, parents and sizes.
+/// Remove small foreground objects or fill small enclosed holes using caller-provided label,
+/// parent and size buffers.
 ///
 /// # Arguments
 ///
@@ -140,7 +141,8 @@ pub fn connected_components_windowed_into(
     Ok(label_windowed_into(src, 1, parents, dst)? as u32)
 }
 
-/// Faces (1), faces and edges (2), or all neighbors (3).
+/// Label connected foreground in a borrowed image using faces (1), faces and edges (2), or all
+/// neighbors (3).
 /// Supply the entire domain, a parent table and a contiguous, zero-origin
 /// output view. The window may span multiple independent owners.
 ///
@@ -261,7 +263,8 @@ fn label<T: crate::OrderedSample, L: Label, const K: u8>(
     Ok(count)
 }
 
-/// Half-open ZYX bounds for positive IDs in a contiguous, zero-origin label view.
+/// Find the half-open ZYX bounding box of each positive label in a contiguous, zero-origin label
+/// view.
 /// One row per ID, with zeroed gaps.
 ///
 /// # Arguments
@@ -279,7 +282,7 @@ pub fn boxes_into<L: Copy + TryInto<usize>>(
     boxes_rank_into(labels, starts, stops, present)
 }
 
-/// Like [boxes_into] with either YX or ZYX output coordinates.
+/// Find the bounding box of each positive label in YX or ZYX coordinates.
 /// For YX, supply a label view of shape `[height, width, 1]`.
 ///
 /// # Arguments
@@ -337,7 +340,8 @@ pub enum Edit {
     /// Fill enclosed background components up to the size limit with the supplied nonzero byte.
     FillHoles(u32, u8),
 }
-/// Edit a full mask by component size using caller-owned labels, parents and counts.
+/// Remove small objects or fill small enclosed holes across the complete mask using caller-owned
+/// labels, parents and counts.
 ///
 /// # Arguments
 ///

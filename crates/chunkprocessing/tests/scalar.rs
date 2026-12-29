@@ -36,8 +36,7 @@ fn signed_windows_across_owner_boundaries() {
     .unwrap();
     assert_eq!(dst.as_slice(), row("correlation"));
     let mut mask = [0; 5];
-    threshold_windowed_into(
-        win,
+    win.compare_into(
         6,
         Comparison::GreaterOrEqual,
         ViewMut::new(&mut mask, shape).unwrap(),

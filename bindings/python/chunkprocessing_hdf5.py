@@ -165,7 +165,7 @@ class Hdf5Reader(_Handle):
         )
 
     def read_into(self, origin, dst):
-        """Fill and return dst. Its shape defines the selected extent.
+        """Read the selected HDF5 region into dst and return it. Its shape defines the selected extent.
 
         Parameters
         ----------

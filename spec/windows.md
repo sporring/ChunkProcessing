@@ -149,28 +149,31 @@ retain their existing contracts.
 ## Operation signatures
 
 ```text
-threshold_windowed_into<const D, T: Copy + PartialOrd>(src: Window<T,D>, level: T, comparison: Comparison, dst: ViewMut<u8,D>) -> Result<()>
+Window<T,D>::compare_into(self, level: T, comparison: Comparison, dst: ViewMut<u8,D>) -> Result<()>
 maximum_windowed_into<const D, T: OrderedSample>(src: Window<T,D>, axes: [bool; D], dst: ViewMut<T,D>) -> Result<()>
 minimum_windowed_into<const D, T: OrderedSample>(src: Window<T,D>, axes: [bool; D], dst: ViewMut<T,D>) -> Result<()>
+correlate_windowed_into<T: ConvolutionSample>(src: Window<T,3>, kernel: View<T::Weight,3>, dst: ViewMut<T,3>) -> Result<()>
 correlate_wide_windowed_into<T: Scalar, K: Copy + Into<f64>>(src: Window<T,3>, kernel: View<K,3>, dst: ViewMut<T,3>) -> Result<()>
 resampling::resize_windowed_into<T: Scalar>(src: Window<T,3>, shape: Shape<3>, mode: Interpolation, dst: ViewMut<T,3>) -> Result<()>
 resampling::resize_into<T: Scalar>(src: View<T,3>, mode: Interpolation, dst: ViewMut<T,3>) -> Result<()>
 morphology::connected_components_into(src: View<u8,3>, parents: &mut [u32], dst: ViewMut<u32,3>) -> Result<u32>
 convolve_windowed_into<T: ConvolutionSample>(src: Window<T,3>, kernel: View<T::Weight,3>, dst: ViewMut<T,3>) -> Result<()>
 convolve_axis_windowed_into<T: ConvolutionSample>(src: Window<T,3>, axis: Axis, taps: &[T::Weight], dst: ViewMut<T,3>) -> Result<()>
-Convolution::new(kernel: View<W,3>) -> Result<Self>
-Convolution::separable([kx, ky, kz]: [&[W];3]) -> Result<Self>
-    .workspace_len(domain: Shape<3>) -> Result<usize>
-    .apply(src: View<T,3>, workspace: &mut [T], dst: ViewMut<T,3>) -> Result<()>
-    .apply_windowed(src: Window<T,3>, workspace: &mut [T], dst: ViewMut<T,3>) -> Result<()>
+Kernel::new(kernel: View<W,3>) -> Result<Self>
+Kernel::separable(kernels: [&[W];3]) -> Result<Self>
+    .required_workspace(domain: Shape<3>) -> Result<usize>
+    .convolve(src: View<T,3>, dst: ViewMut<T,3>) -> Result<()>
+    .convolve_with_workspace(src: View<T,3>, workspace: &mut [T], dst: ViewMut<T,3>) -> Result<()>
+    .convolve_windowed(src: Window<T,3>, workspace: &mut [T], dst: ViewMut<T,3>) -> Result<()>
 Gaussian::new(sigma: [f64;3]) -> Result<Self>
 Gaussian::with_options(sigma: [f64;3], radius: Option<[usize;3]>, options: GaussianOptions) -> Result<Self>
     .boundary(boundary: Boundary) -> Self
     .is_identity() -> bool
     .radii() -> [usize;3]
-    .workspace_len(domain: Shape<3>) -> Result<usize>
+    .required_workspace(domain: Shape<3>) -> Result<usize>
     .apply_windowed<T: Scalar>(src: Window<T,3>, workspace: &mut [T], dst: ViewMut<T,3>) -> Result<()>
-    .apply<T: Scalar>(src: View<T,3>, workspace: &mut [T], dst: ViewMut<T,3>) -> Result<()>
+    .apply<T: Scalar>(src: View<T,3>, dst: ViewMut<T,3>) -> Result<()>
+    .apply_with_workspace<T: Scalar>(src: View<T,3>, workspace: &mut [T], dst: ViewMut<T,3>) -> Result<()>
 ```
 
 The [volume functions](operations/volume.md) infer the complete domain
@@ -182,11 +185,11 @@ Layout. Preserve all inactive storage and return before touching either
 mutable buffer on validation errors. The window calls remain available
 for multiple owners or explicit global coordinates.
 
-See [scalar storage and rounding](scalar-types.md) for the eight numeric types. The destination's region alone selects the output. Validate domain and complete clipped support before the first write. Reject invalid requests with ImageError variants Rank, Extent, Overflow, Bounds, Layout, Buffer, Axis, Window, Coverage, Kernel or Workspace. Never pad at a seam. No heap allocation during window construction or application. The first three operations use one pass with only rank-bounded index state. No threads, pool management or callbacks. See the [plane interface](#full-xy-plane-windows) for single-plane outputs.
+See [scalar storage and rounding](scalar-types.md) for the eight numeric types. The destination's region alone selects the output. Validate domain and complete clipped support before the first write. Reject invalid requests with ImageError variants Rank, Extent, Overflow, Bounds, Layout, Buffer, Axis, Window, Coverage, Kernel, Radius or Workspace. Never pad at a seam. Window construction and prepared windowed calls with caller scratch allocate nothing. The [full-volume convenience methods](operations/volume.md) may reserve the documented workspace. The first three operations use one pass with only rank-bounded index state. No threads, pool management or callbacks. See the [plane interface](#full-xy-plane-windows) for single-plane outputs.
 
 - [Threshold](operations/threshold.md) needs only matching samples. Preserve all six comparisons and canonical bytes.
 - [Maximum](operations/maximum.md) uses radius one and half-sample reflection on true axes, zero radius on others. All false gives identity. Use [false,true,true,true] for spatial TZYX and all true for scalar size three. The typed axis mask excludes duplicate and out-of-rank selectors.
-- [Convolution](operations/convolution-3d.md) uses the supplied kernel's local ZYX order, independent of its view origin. Require positive odd sizes and finite weights, zero exterior, [type-dependent fused accumulation](operations/convolution-3d.md#rust-calls) for convolve_into and fused f64 for correlate_wide_into. Input samples and sums must be finite. Support partial destinations, kernels wider than a cell and all three window layouts. The [prepared separable form](operations/convolution-3d.md#prepared-fixed-and-separable-kernels) accepts full XY output slabs and retains a bounded ring of intermediate planes.
+- [Convolution](operations/convolution-3d.md) reverses all kernel axes relative to the local center, independent of the view origin. Correlation keeps the stored order. Require positive odd sizes and finite weights, zero exterior, [type-dependent fused accumulation](operations/convolution-3d.md#rust-calls) for convolution and correlation, and fused f64 for `correlate_wide_windowed_into`. Input samples and sums must be finite. Support partial destinations, kernels wider than a cell and all three window layouts. The [prepared separable form](operations/convolution-3d.md#prepared-fixed-and-separable-kernels) accepts full XY output slabs and retains a bounded ring of intermediate planes.
 - [Gaussian](operations/gaussian-3d.md) accepts nonnegative finite sigmas with representable coefficients, explicit radii or client defaults. GaussianOptions::XYZ_ZERO selects the StackProcessing convention. GaussianOptions::ZYX_REFLECT selects half-sample reflection with fused accumulation at every radius. Adapters resolve unsupported options, including SciPy-specific tiny positive sigma handling, before calling. The reusable plan allocates checked weight vectors once, outside execution. This first subset emits full XY planes or consecutive groups of them. Reject partial XY output. Accept any validated input layout covering the necessary planes. Omit zero-sigma axes. For XY area A, depth d and Z radius r, X-first needs A elements when both X and Y are active plus A × min(d,2r+1) if Z follows any active XY pass. Z-first uses A × max(0, active axis count − 1). Zero or one active axis always takes empty scratch. Compute each required XY intermediate once per X-first call and retain a rolling ring. Preserve per-pass dtype and boundary behavior. Reject short workspace before mutation, including workspace mutation. Each preset specifies support, order, boundary, precision and integer conversion independently. Changing only the boundary preserves all other settings. Compare using the existing shared fixtures.
 
 ## Maximum binding subset
@@ -296,10 +299,26 @@ dimensions, active lengths and alias checks.
 
 ## Propagating Rust validation errors
 
-Keep the concrete error type on each operation. `ImageError`,
-`MorphologyError` and `ConvolutionError` implement `std::fmt::Display`
-and `std::error::Error`. A caller may use `?` with the concrete type or
-combine operations in a function returning `Result<_, Box<dyn std::error::Error>>`.
-Conversion preserves the original error for downcasting. Boxing is a
-caller choice on error. Kernels keep their allocation and validation
-contracts. Use variants for program logic, as display wording may change.
+The numerical crate uses one validation error type, `ImageError`. A Rust
+function returning `Result<T, ImageError>` can use `?` across view
+construction, morphology and convolution. Propagating these errors requires
+no boxing, downcasting or heap allocation. Match on variants for recovery.
+The error implements `Display` and `std::error::Error` for reporting.
+
+For plane convolution and ball morphology, use the following variants.
+
+| Invalid request | `ImageError` variant |
+|---|---|
+| Ball radius above 32 pixels | `Radius` |
+| Invalid tap count, kernel extents or coefficients | `Kernel` |
+| Z pass on an XY-only operation | `Axis` |
+| Output plane outside the domain or shifted view where the origin must be zero | `Bounds` |
+| Wrong length of a plane buffer | `Buffer` |
+| Incompatible shapes, strides, mask encodings or nonzero padding bits | `Layout` |
+| Empty plane list | `Window` |
+| Valid window missing required input planes | `Coverage` |
+| Insufficient scratch | `Workspace` |
+| Unrepresentable size or offset | `Overflow` |
+
+Propagate the original validation failure before writing outputs. Keep the
+native status codes and Python and .NET exception conventions unchanged.

@@ -74,6 +74,10 @@ check (a[1]=99uy)
 let table = Array.init 768 (fun i -> if i<256 then 255uy-byte i else byte i)
 Native.MapRgbInto(ReadOnlySpan(packed,0,6),ReadOnlySpan table,joined.AsSpan(0,6))
 check (joined=[|254uy;2uy;3uy;251uy;5uy;6uy;77uy|])
+for n in [767;769] do
+    let invalid = Array.zeroCreate<byte> n
+    rejects (fun () -> Native.MapRgbInto(ReadOnlySpan(packed,0,6),ReadOnlySpan invalid,joined.AsSpan(0,6)))
+    check (joined=[|254uy;2uy;3uy;251uy;5uy;6uy;77uy|])
 rejects (fun () -> Native.MapRgbInto(ReadOnlySpan(packed,0,6),ReadOnlySpan table,packed.AsSpan(0,6)))
 printfn "Binary line and component checks passed"
 

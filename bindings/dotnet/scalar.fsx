@@ -29,6 +29,10 @@ compareWith "median"
 check (scratch[3] = 99s)
 Native.CorrelateInto(shape,ReadOnlySpan<int16>(src),Shape3(1UL,1UL,3UL),ReadOnlySpan<float32>(samples "weights" |> Array.map float32),target())
 compareWith "correlation"
+let singleVoxel = Shape3(1UL,1UL,1UL)
+let tie = [|99uy|]
+Native.CorrelateInto(singleVoxel,ReadOnlySpan<byte>([|5uy|]),singleVoxel,ReadOnlySpan<float32>([|0.1f|]),tie.AsSpan())
+if tie[0] <> 0uy then failwith "Expected Float32 accumulation before nearest-even conversion"
 let e = Math.ScaleB(1.,-27)
 let fused = Array.zeroCreate<double> 3
 let line = Shape3(1UL,1UL,3UL)

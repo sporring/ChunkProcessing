@@ -2,7 +2,8 @@ use crate::{
     region::Result, types::filled, view::matching, ImageError, Region, Shape, View, ViewMut, Window,
 };
 
-/// Banded signed distance with caller buffers from [distance_scratch_for].
+/// Measure the distance to the opposite mask class within a band around the boundary. Size the
+/// two buffers with [distance_scratch_for].
 ///
 /// # Arguments
 ///
@@ -56,7 +57,8 @@ fn transform(data: &mut [f64], step: usize, n: usize, line: &mut [[f64; 3]]) {
     }
 }
 
-/// Maximum field and envelope lengths, both in f64 elements.
+/// Return the maximum lengths of the field and envelope buffers needed for signed distance
+/// calculations, both in f64 elements.
 ///
 /// # Arguments
 ///
@@ -90,7 +92,7 @@ fn scratch(extent: [u64; 3]) -> Result<(usize, usize)> {
     Ok((n, 3 * longest))
 }
 
-/// Clipped global support, shared by validation and both execution routes.
+/// Return the range of mask planes needed to compute banded signed distances for an output slab.
 ///
 /// # Arguments
 ///
@@ -199,7 +201,7 @@ pub fn signed_distance_windowed_into(
 /// first building a second array of Rust slice references. Plane lengths
 /// and counts must remain stable for the duration of a call.
 pub trait DistancePlanes {
-    /// Number of available input masks and output planes.
+    /// Return the number of available mask planes and the number of distance planes to write.
     fn counts(&self) -> (usize, usize);
     /// Borrow the indicated contiguous input mask.
     fn mask(&self, index: usize) -> &[u8];
@@ -219,7 +221,8 @@ impl DistancePlanes for (&[&[u8]], &mut [&mut [f32]]) {
     }
 }
 
-/// Input planes cover exactly distance_input_range. Independent outputs
+/// Compute signed distances for an output slab using independently allocated planes. Input planes
+/// cover exactly `distance_input_range`. Independent outputs
 /// are consecutive in global Z, with no synthetic padding or scatter copy.
 ///
 /// # Arguments
@@ -243,7 +246,8 @@ pub fn signed_distance_slab_into(
     signed_distance_planes_into(&mut (masks, outputs), domain, radius, first, field, line)
 }
 
-/// Compute on a borrowed plane table, including large windows.
+/// Compute banded signed distances from a borrowed table of mask planes, including windows
+/// spanning many planes.
 ///
 /// # Arguments
 ///

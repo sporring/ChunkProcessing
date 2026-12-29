@@ -1,4 +1,4 @@
-use chunkprocessing::{resampling::*, structure_tensor::*, *};
+use chunkprocessing::{linear_algebra::*, resampling::*, *};
 #[test]
 fn crop_resize_affine() {
     let a: Vec<_> = (0..27)
@@ -108,10 +108,10 @@ fn tensor_uses_global_halo() {
     let s = Shape::new([9; 3]).unwrap();
     let out = Region::new([4, 0, 0], Shape::new([1, 9, 9]).unwrap()).unwrap();
     let plan = StructureTensor::new(Some((1., 1)), Some((1., 1))).unwrap();
-    let n = plan.workspace_len(s, out).unwrap();
+    let n = plan.required_workspace(s, out).unwrap();
     assert_eq!(
         n,
-        plan.workspace_len(Shape::new([900, 9, 9]).unwrap(), out)
+        plan.required_workspace(Shape::new([900, 9, 9]).unwrap(), out)
             .unwrap()
     );
     let mut work = vec![0.; n];
@@ -156,7 +156,7 @@ fn tensor_uneven_output_matches_whole() {
     let plan = StructureTensor::new(Some((1., 2)), Some((1., 1))).unwrap();
     let src = Window::whole(&input, shape).unwrap();
     let mut whole = [[0.; 140]; 6];
-    let mut scratch = vec![0.; plan.workspace_len(shape, src.region()).unwrap()];
+    let mut scratch = vec![0.; plan.required_workspace(shape, src.region()).unwrap()];
     plan.apply_windowed(
         src,
         &mut scratch,

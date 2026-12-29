@@ -45,19 +45,22 @@ class Analysis(unittest.TestCase):
             cp.sobel_magnitude_into(a, np.empty(a.shape, "f2")), [DATA["sobel_u8_magnitude"]]
         )
 
-    def test_directional_saturation(self):
-        for t, line, expected in [
-            ("u4", [865305067, 404488629], 0),
-            ("i4", [113726348, 2042782445], 1),
+    def test_integer_sobel_directional_policies(self):
+        for t, line in [
+            ("u4", [865305067, 404488629]),
+            ("i4", [113726348, 2042782445]),
+            ("u4", [10, 0]),
+            ("i2", [10, 0]),
         ]:
             src = np.array(line, t).reshape(2, 1)
-            out = np.empty((2, 1), "f8")
-            cp.sobel_magnitude_into(src, out, directional="saturate")
-            np.testing.assert_array_equal(out, np.full_like(out, expected))
+            out = np.full(src.shape, -1, dtype=f"f{2 * src.itemsize}")
+            with self.assertRaisesRegex(ValueError, "directional"):
+                cp.sobel_magnitude_into(src, out, directional="saturate")
+            np.testing.assert_array_equal(out, -1)
+            cp.sobel_magnitude_into(src, out, directional="wide")
+            np.testing.assert_array_equal(out, 4 * abs(line[1] - line[0]))
             cp.sobel_magnitude_into(src, out)
             np.testing.assert_array_equal(out, integer_sobel(src))
-        with self.assertRaises(ValueError):
-            cp.sobel_magnitude_into(src.astype("i2"), out.astype("f4"), directional="saturate")
 
     def test_rectangles(self):
         src = np.arange(60, dtype="i2").reshape(3, 4, 5)
@@ -178,7 +181,7 @@ class Analysis(unittest.TestCase):
         a = np.random.default_rng(9).normal(size=(9, 4, 5))
         plan = cp.tensor_plan(a.dtype, 1, 2)
         self.assertEqual(plan.workspace(a.shape), 10 * 4 * 5 + 12 * (4 + 5))
-        ref = cp.tensor_plan(a.dtype, 1, 2, method="centered4")
+        ref = cp.tensor_plan(a.dtype, 1, 2, vectors="largest", method="centered4")
         outputs = lambda: tuple(np.empty_like(a) for _ in range(3))
         v, b = plan.apply_into(a, outputs(), outputs())
         ev, eb = ref.apply_into(a, outputs(), outputs())
@@ -198,8 +201,11 @@ class Analysis(unittest.TestCase):
                             grad[2 - i] * grad[2 - j], 0.7, np.empty_like(a), boundary="nearest"
                         )
                 expected, basis = np.linalg.eigh(matrix)
-                for full in (False, True):
-                    plan = cp.tensor_plan(dtype, 0.9, 0.7, full, method=method)
+                for mode, indices in (
+                    ("largest", [2]), ("middle", [1]), ("smallest", [0]), ("full", [2, 1, 0])
+                ):
+                    full = mode == "full"
+                    plan = cp.tensor_plan(dtype, 0.9, 0.7, vectors=mode, method=method)
                     n = plan.workspace(a.shape)
                     self.assertEqual(n, plan.workspace((500, 4, 7)))
                     vals = np.full((3, *a.shape), 17, dtype)
@@ -214,13 +220,40 @@ class Analysis(unittest.TestCase):
                     self.assertEqual(work[-1], 19)
                     tol = 2e-5 if dtype == "f4" else 1e-10
                     np.testing.assert_allclose(
-                        vals, expected.transpose(3, 0, 1, 2), atol=tol, rtol=tol
+                        vals, expected[..., ::-1].transpose(3, 0, 1, 2), atol=tol, rtol=tol
                     )
-                    for i, v in enumerate(vec if full else [vec]):
+                    for i, v in zip(indices, vec if full else [vec]):
                         dot = np.sum(np.moveaxis(v, 0, -1) * basis[..., i], axis=-1)
                         np.testing.assert_allclose(abs(dot), 1, atol=tol, rtol=tol)
 
+    def test_tensor_selection_and_ascending_destinations(self):
+        shape = (5, 4, 7)
+        for a in (np.ones(shape), np.indices(shape)[2].astype(float),
+                  np.random.default_rng(42).normal(size=shape)):
+            values = np.empty((3, *shape))
+            basis = np.empty((3, *values.shape))
+            plan = cp.tensor_plan(a.dtype, 1, 2, vectors="full")
+            plan.apply_into(a, values, basis)
+            ascending = np.empty_like(values)
+            directions = np.empty_like(basis)
+            for i, mode in enumerate(("largest", "middle", "smallest", "full")):
+                p = cp.tensor_plan(a.dtype, 1, 2, vectors=mode)
+                self.assertEqual(p.workspace(shape), plan.workspace(shape))
+                v = ascending[::-1]
+                b = directions[::-1] if mode == "full" else directions[i]
+                got = p.apply_into(a, v, b)
+                self.assertIs(got[0], v)
+                self.assertIs(got[1], b)
+                np.testing.assert_array_equal(ascending, values[::-1])
+                if mode == "full":
+                    np.testing.assert_array_equal(directions, basis[::-1])
+                else:
+                    np.testing.assert_array_equal(b, basis[i])
+
     def test_invalid(self):
+        for mode in (False, "unknown", [], None):
+            with self.assertRaises(ValueError):
+                cp.tensor_plan("f4", 1, 1, vectors=mode)
         a = np.ones((5, 6, 7), "f4")
         b = np.full((3, *a.shape), 77, "f4")
         for out in ([a, b[1], b[2]], [b[0], b[0], b[2]], b[:2], b.astype("f8")):
@@ -231,7 +264,7 @@ class Analysis(unittest.TestCase):
         with self.assertRaises(ValueError):
             cp.gradient_into(a, 1, b, method="centered", work=b.ravel())
         with self.assertRaises(ValueError):
-            cp.tensor_plan("f4", 1, 1, False).apply_into(a, b, b)
+            cp.tensor_plan("f4", 1, 1).apply_into(a, b, b)
         self.assertTrue((b == 77).all() and (a == 1).all())
 
 

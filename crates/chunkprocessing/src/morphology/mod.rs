@@ -2,7 +2,7 @@
 //!
 //! Use [Ball] for radial neighborhoods, [Rectangle] for axis-aligned boxes
 //! and [Neighborhood] for explicit offsets. [Boundary] shares the boundary rules
-//! of [crate::gaussian]. For radius-one extrema use [minimum_into] and [maximum_into].
+//! of [crate::convolution::Gaussian]. For radius-one extrema use [minimum_into] and [maximum_into].
 //!
 //! [label_into] and [edit_into] take a complete image. For a streamed scan,
 //! start with [label_plane_into] and [merge_label_faces]. [edt_into] computes
@@ -10,7 +10,7 @@
 use crate::median::MedianSample;
 use crate::{region::Result, Boundary, ImageError, RankOutput, Scalar, Shape, View, ViewMut};
 
-pub use ball::{Ball, BallPass, BinaryContrast, BinaryFilter, BinaryOp, MorphologyError};
+pub use ball::{Ball, BallPass, BinaryContrast, BinaryFilter, BinaryOp};
 pub use distance::{
     distance_input_range, distance_scratch_for, edt_into, signed_distance_into,
     signed_distance_planes_into, signed_distance_slab_into, signed_distance_windowed_into,
@@ -68,7 +68,8 @@ pub trait GreySample: Scalar + MedianSample {
         Self::truncate(value)
     }
 
-    /// Checked border conversion. Integer and mask constants must be exact.
+    /// Convert a constant boundary value to the sample type. Integer and mask constants must be
+    /// exact.
     fn constant(value: f64) -> Option<Self> {
         let v = Self::truncate(value);
         (value.is_finite() && v.into() == value).then_some(v)
@@ -105,16 +106,18 @@ use Operation::*;
 // A footprint is independent of the operation. Both representations
 // expose the same shortcuts and route through their own numerical kernel.
 macro_rules! footprint_methods {
-    ($generic:tt $($name:ident => $op:ident),+ $(,)?) => {$(
-    footprint_methods!(@one $generic $name => $op);
+    ($generic:tt $($name:ident => $op:ident, $description:literal),+ $(,)?) => {$(
+    footprint_methods!(@one $generic $name => $op, $description);
     )+};
-    (@one [$($generic:tt)*] $name:ident => $op:ident) => {
-        #[doc = concat!("Apply [Operation::", stringify!($op), "] to the complete dense image.")]
+    (@one [$($generic:tt)*] $name:ident => $op:ident, $description:literal) => {
+        #[doc = $description]
+        ///
+        #[doc = concat!("Use [Operation::", stringify!($op), "] when calculating workspace for the complete image.")]
         ///
         /// # Arguments
         ///
         /// * `src` — Complete image in ZYX order.
-        /// * `work` — Scratch elements from `workspace_len` for this operation and shape.
+        /// * `work` — Scratch elements from `required_workspace` for this operation and shape.
         /// * `dst` — Writable image with the same shape as `src`.
         #[inline]
         pub fn $name $($generic)* (&self, src: View<T,3>, work: &mut [T], dst: ViewMut<T,3>) -> crate::region::Result<()> {
@@ -126,8 +129,14 @@ macro_rules! footprint_methods {
 macro_rules! flat_methods {
     ($($generic:tt)*) => {
         footprint_methods! { [$($generic)*]
-            minimum => Minimum, maximum => Maximum, erode => Minimum, dilate => Dilation,
-            open => Opening, close => Closing, white_tophat => WhiteTophat, black_tophat => BlackTophat,
+            minimum => Minimum, "Replace each sample with the lowest value in its neighborhood.",
+            maximum => Maximum, "Replace each sample with the highest value in its neighborhood.",
+            erode => Minimum, "Shrink bright regions by taking the minimum over the structuring element.",
+            dilate => Dilation, "Expand bright regions by taking the maximum over the reflected structuring element.",
+            open => Opening, "Remove small bright features by eroding the image and then dilating it.",
+            close => Closing, "Fill small dark gaps by dilating the image and then eroding it.",
+            white_tophat => WhiteTophat, "Isolate small bright features by subtracting the opening from the input.",
+            black_tophat => BlackTophat, "Isolate small dark features by subtracting the input from the closing.",
         }
     };
 }

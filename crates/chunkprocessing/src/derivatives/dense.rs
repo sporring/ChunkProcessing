@@ -1,7 +1,7 @@
-//! Dense gradient, Hessian and structure tensor plans.
-use super::centered4;
+//! Dense gradient, Hessian and structure tensor operators.
+use super::{centered4, OperatorSample};
 use crate::{
-    gaussian::{
+    convolution::{
         reflect_forward,
         smoothing::{columns, odd_columns, odd_x, smooth_x},
     },
@@ -10,36 +10,94 @@ use crate::{
 use crate::{region::Result, ImageError, Scalar, Shape, View};
 use crate::{Gaussian, GaussianOptions};
 
-/// Floating component storage for derivatives and eigenpairs.
-pub trait AnalysisSample: Scalar {}
-impl AnalysisSample for f32 {}
-impl AnalysisSample for f64 {}
-
-/// Derivative components or structure tensor information to write.
+/// Choose the quantity that [`Operator::apply`] computes at each voxel.
+///
+/// Each component occupies one output slice in the order given below.
+/// Derivatives follow array order (ZYX). Eigenvectors use Cartesian order (XYZ).
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
-    /// Write components in Z, Y, X order.
+    /// Three first derivatives in Z, Y, X order.
     Gradient,
-    /// Write ZZ, ZY, ZX, YY, YX and XX components.
+    /// Six second derivatives in ZZ, ZY, ZX, YY, YX, XX order.
+    /// Requires [`Method::Centered`].
     Hessian,
-    /// Write ascending eigenvalues and the eigenvector for the smallest one.
+    /// Three descending tensor eigenvalues and the XYZ direction of greatest variation.
+    Largest,
+    /// Three descending tensor eigenvalues and the XYZ direction of intermediate variation.
+    Middle,
+    /// Three descending tensor eigenvalues and the XYZ direction of least variation.
     Smallest,
-    /// Write ascending eigenvalues and all three eigenvectors.
+    /// Three descending tensor eigenvalues, then three XYZ triples in the same order.
     Full,
 }
-/// Differentiation rule used by a dense analysis plan.
+/// Choose how [`Operator`] differentiates the image at scale `sigma`.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Method {
-    /// Three-point centered differences.
+    /// Smooth once, then take centered differences. At an edge, repeat the
+    /// nearest **smoothed** sample. The first derivative is half the difference
+    /// between the next and previous samples. For a Hessian, use three-point
+    /// second differences on the diagonal and successive first differences
+    /// for the mixed terms.
     Centered,
-    /// Sampled Gaussian derivative at positive scale.
+    /// Differentiate with a sampled first derivative of the Gaussian along
+    /// one axis and smooth along the other two. Requires positive `sigma`.
+    /// If the sampled radius rounds to zero, the derivative is zero.
     Gaussian,
-    /// Fourth-order centered first differences.
+    /// Use a fourth-order centered first difference over five positions.
+    /// Extend the **input** by repeating its nearest edge samples before
+    /// smoothing, so the stencil can use smoothed values beyond the image.
     Centered4,
 }
 
-/// Nearest-edge floating derivative analysis of a dense ZYX volume.
-pub struct Analysis {
+/// Compute the gradient, Hessian or structure tensor eigenpairs of a dense 3D image.
+///
+/// Use [`Kind::Gradient`] to measure how fast intensity changes along each
+/// axis or [`Kind::Hessian`] to measure local curvature. Derivatives are in
+/// voxel units, with one sample step along each axis. The image edges use
+/// nearest-neighbor extension as described by [`Method`].
+///
+/// For local orientation, the operator averages gradient outer products
+/// at scale `rho` and diagonalizes the resulting structure tensor.
+/// [`Kind::Largest`] gives the direction of greatest variation, often the
+/// normal to a surface. [`Kind::Smallest`] can trace a fiber along which
+/// intensity varies little. Choose [`Kind::Middle`] for the intermediate
+/// direction or [`Kind::Full`] for all three. A direction is unique up to
+/// sign only when its eigenvalue is distinct. In a constant region no
+/// direction is preferred.
+/// For the six matrix entries themselves, see [`StructureTensor`](crate::StructureTensor),
+/// which has its own derivative and boundary rules.
+///
+/// Prepare coefficients once with [`Operator::new`]. For each image shape,
+/// size the scratch buffer with [`Operator::required_workspace`]. Reuse the
+/// operator and buffer across calls to [`Operator::apply`]. For a given operator,
+/// scratch size depends only on the height and width of an XY plane.
+///
+/// # Example
+///
+/// A ramp rises by 100 per Z step, 10 per Y step and 1 per X step.
+/// At the first X column the centered difference repeats the edge value,
+/// halving the X derivative.
+///
+/// ```
+/// # fn main() -> Result<(), chunkprocessing::ImageError> {
+/// use chunkprocessing::{derivatives::{Kind, Method, Operator}, Shape, View};
+///
+/// let shape = Shape::new([3, 3, 3])?;
+/// let ramp: [f32; 27] = std::array::from_fn(|i| {
+///     let (z, y, x) = (i / 9, i / 3 % 3, i % 3);
+///     (100 * z + 10 * y + x) as f32
+/// });
+/// let src = View::new(&ramp, shape)?;
+/// let operator = Operator::new(Kind::Gradient, Method::Centered, 0.0, 0.0)?;
+/// let mut work = vec![0.0; operator.required_workspace(shape)?];
+/// let [mut dz, mut dy, mut dx] = [[0.0; 27]; 3];
+/// operator.apply(src, &mut work, &mut [&mut dz, &mut dy, &mut dx])?;
+/// assert_eq!([dz[13], dy[13], dx[13]], [100.0, 10.0, 1.0]);
+/// assert_eq!(dx[12], 0.5);
+/// # Ok(())
+/// # }
+/// ```
+pub struct Operator {
     kind: Kind,
     method: Method,
     kernel: Vec<f64>,
@@ -56,16 +114,25 @@ fn taps(s: f64) -> Result<Vec<f64>> {
     Ok(k)
 }
 
-impl Analysis {
-    /// Prepare a derivative or tensor plan. Scales are expressed in samples.
+impl Operator {
+    /// Prepare the coefficients for a reusable differential operator.
+    ///
+    /// Both scales are isotropic standard deviations in samples. Each Gaussian
+    /// has radius `floor(4 * scale + 0.5)`. The operator borrows no image data.
     ///
     /// # Arguments
     ///
-    /// * `kind` — Selects the output components and their order.
-    /// * `method` — Use `Method::Centered` for the Hessian. `Method::Gaussian` requires
-    ///   a positive initial scale.
-    /// * `sigma` — Smoothing standard deviation in samples. Zero skips smoothing.
-    /// * `rho` — Integration scale for gradient products in samples.
+    /// * `kind` — Selects the result and the output slice order listed in [`Kind`].
+    /// * `method` — Differentiation rule. Only [`Method::Centered`] supports a Hessian.
+    /// * `sigma` — Scale for smoothing the image before differentiation or for
+    ///   the sampled Gaussian derivative. Zero skips smoothing for centered methods.
+    /// * `rho` — Scale for averaging gradient products. Zero keeps each voxel's own
+    ///   product. Pass zero for gradients and Hessians, which do not use this scale.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ImageError::Kernel`] for negative or nonfinite scales, a Hessian
+    /// with an unsupported method, or [`Method::Gaussian`] with zero `sigma`.
     pub fn new(kind: Kind, method: Method, sigma: f64, rho: f64) -> Result<Self> {
         if (kind == Kind::Hessian && method != Method::Centered)
             || (method == Method::Gaussian && sigma == 0.)
@@ -91,7 +158,10 @@ impl Analysis {
     }
 
     fn tensor(&self) -> bool {
-        matches!(self.kind, Kind::Smallest | Kind::Full)
+        matches!(
+            self.kind,
+            Kind::Largest | Kind::Middle | Kind::Smallest | Kind::Full
+        )
     }
 
     fn slots(&self) -> usize {
@@ -102,12 +172,19 @@ impl Analysis {
         }
     }
 
-    /// Return the number of typed scratch elements for this ZYX shape.
+    /// Return the scratch length for this differential operator in elements of the input type.
+    /// The count excludes the input, outputs and the operator's coefficients.
+    ///
+    /// For an XY plane of height `H` and width `W`, a gradient needs
+    /// `2 * H * W` elements for Gaussian derivatives, `5 * H * W` for centered
+    /// differences or `7 * H * W + 12 * (H + W)` for fourth-order differences.
+    /// A Hessian uses the centered count. Each tensor mode adds `3 * H * W`
+    /// elements to the corresponding gradient count.
     ///
     /// # Arguments
     ///
     /// * `shape` — Logical image dimensions in array order, fastest axis last.
-    pub fn workspace_len(&self, shape: Shape<3>) -> Result<usize> {
+    pub fn required_workspace(&self, shape: Shape<3>) -> Result<usize> {
         let shape = shape.local_extents()?;
         let [depth, h, w] = shape;
         let planes = 2 + self.slots() + 3 * usize::from(self.tensor());
@@ -122,16 +199,30 @@ impl Analysis {
             .ok_or(ImageError::Overflow)
     }
 
-    /// Write the planned derivative or tensor components to separate slices with typed scratch.
+    /// Compute the selected gradient, Hessian or structure tensor eigensystem at every voxel
+    /// using the supplied workspace.
+    ///
+    /// Each output slice follows the input's flattened ZYX order, with X
+    /// varying fastest. For tensor modes the first three slices hold descending
+    /// eigenvalues. Slices 3–5 hold the selected XYZ direction. In [`Kind::Full`],
+    /// slices 3–5, 6–8 and 9–11 hold the largest, middle and smallest directions.
+    /// The solver flips a vector if its component product is negative.
     ///
     /// # Arguments
     ///
-    /// * `src` — Complete input view in logical array order. The last axis is X.
-    /// * `work` — Exclusive element storage sized by workspace_len for this operation and
-    ///   shape. Reuse after the call returns.
-    /// * `out` — One writable slice per component in the selected Kind order, one element per
-    ///   voxel.
-    pub fn apply<T: AnalysisSample>(
+    /// * `src` — A contiguous Float32 or Float64 volume. Supply finite samples
+    ///   with representable intermediate results.
+    /// * `work` — At least `self.required_workspace(src.shape())?` elements.
+    ///   The unused tail is left untouched.
+    /// * `out` — One independent writable slice per component in [`Kind`] order,
+    ///   each with exactly `src.shape().elements()?` entries of the input type.
+    ///
+    /// # Errors
+    ///
+    /// Before writing, returns [`ImageError::Layout`] for noncontiguous input,
+    /// [`ImageError::Buffer`] for the wrong number or length of output slices,
+    /// or [`ImageError::Workspace`] for insufficient scratch.
+    pub fn apply<T: OperatorSample>(
         &self,
         src: View<T, 3>,
         work: &mut [T],
@@ -150,7 +241,7 @@ impl Analysis {
             return Err(ImageError::Buffer);
         }
         let work = work
-            .get_mut(..self.workspace_len(domain)?)
+            .get_mut(..self.required_workspace(domain)?)
             .ok_or(ImageError::Workspace)?;
         let [depth, h, w] = shape;
         let area = h * w;
@@ -198,7 +289,7 @@ impl Analysis {
                 match self.method {
                     Method::Centered => centered(shape, z, axis, ring, dst),
                     Method::Gaussian => self.plane(src, z, w, Some(axis), tmp, dst),
-                    Method::Centered4 => centered4::derivative(
+                    Method::Centered4 => centered4::partial(
                         shape,
                         z,
                         axis,
@@ -337,17 +428,24 @@ impl Analysis {
                 }
             }
         }
+        let selected: &[usize] = match self.kind {
+            Kind::Largest => &[0],
+            Kind::Middle => &[1],
+            Kind::Smallest => &[2],
+            Kind::Full => &[0, 1, 2],
+            Kind::Gradient | Kind::Hessian => unreachable!(),
+        };
         for i in base..base + area {
             let (values, basis) =
-                crate::structure_tensor::dense_eigen3(std::array::from_fn(|j| out[j][i].into()))?;
+                crate::linear_algebra::dense_eigen3(std::array::from_fn(|j| out[j][i].into()))?;
             for j in 0..3 {
-                out[j][i] = T::truncate(values[2 - j]);
-                if j == 0 || self.kind == Kind::Full {
-                    let v = basis[2 - j];
-                    let sign = if v[0] * v[1] * v[2] < 0. { -1. } else { 1. };
-                    for a in 0..3 {
-                        out[3 + 3 * j + a][i] = T::truncate(sign * v[a]);
-                    }
+                out[j][i] = T::truncate(values[j]);
+            }
+            for (slot, &j) in selected.iter().enumerate() {
+                let v = basis[j];
+                let sign = if v[0] * v[1] * v[2] < 0. { -1. } else { 1. };
+                for a in 0..3 {
+                    out[3 + 3 * slot + a][i] = T::truncate(sign * v[a]);
                 }
             }
         }

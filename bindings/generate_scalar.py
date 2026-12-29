@@ -79,8 +79,6 @@ def array_filters(t):
             "i32": "f64",
         }
         yield "sobel", image + [("value", "u8", "rank"), ("write", promoted.get(t, t), "dst")]
-        if t in ("i32", "u32"):
-            yield "sobel_saturate", image + [("value", "u8", "rank"), ("write", "f64", "dst")]
         taps = [("triple", "f64", "sigma"), ("optional", "u64", "radius")]
         yield "gaussian_mode", image + taps + border + output + work
     if t in ("f32", "f64"):
@@ -300,9 +298,8 @@ public static unsafe partial class Native
             name = f"cp_v1_{op}_volume_{t}"
             if op in ("rectangle", "neighborhood"):
                 rust.append(f"neighborhood!({name}, {ty}, {str(op == 'rectangle').lower()});")
-            elif op in ("sobel", "sobel_saturate"):
-                func = "sobel_magnitude_into" if op == "sobel" else "sobel_saturating_into"
-                rust.append(f"sobel!({name}, {ty}, {params[-1][1]}, {func});")
+            elif op == "sobel":
+                rust.append(f"sobel!({name}, {ty}, {params[-1][1]}, sobel_magnitude_into);")
             else:
                 rust.append(f"{op}!({name}, {ty});")
             method = "GaussianZyxInto" if op == "gaussian_mode" else None
@@ -320,8 +317,7 @@ public static unsafe partial class Native
             elif op == "resize":
                 rust.append(f"resize!({name}, {ty}, {'false' if t == 'mask' else 'true'});")
             elif op == "correlate":
-                apply = "convolve_into" if t == "f32" else "correlate_wide_into"
-                rust.append(f"correlate!({name}, {ty}, {params[3][1]}, {apply});")
+                rust.append(f"correlate!({name}, {ty}, {params[3][1]});")
             else:
                 rust.append(f"{op}!({name}, {ty});")
             declare(t, op, name, None if op == "gaussian" else method, params, header, managed)
@@ -375,30 +371,30 @@ public static unsafe partial class Native
 
 # XML summaries are emitted once for each typed overload.
 SUMMARIES = {
-    "HistogramInto": "Replace all dense bins with sample counts. Bin zero represents the minimum of the input type.",
+    "HistogramInto": "Count the samples at each integer intensity, replacing all previous bin counts. Bin zero represents the minimum of the input type.",
     "AccumulateHistogramInto": "Add sample counts to existing dense bins. Discard partial counts on overflow.",
     "CompareInto": "Compare corresponding integer samples and write canonical 0/1 bytes.",
     "ThresholdInto": "Write byte 1 for samples greater than or equal to level and 0 otherwise.",
     "MaximumInto": "Write the reflected 3×3×3 maximum of a dense ZYX volume.",
     "MinimumInto": "Write the reflected 3×3×3 minimum of a dense ZYX volume.",
-    "MedianInto": "Select the median using the chosen boundary rule. Supply at least (2r+1)^k scratch elements for k nonsingleton axes. See MedianPreferredScratchLength for optional integer workspace.",
-    "CorrelateInto": "Apply an odd ZYX kernel in stored order with zero exterior. Use disjoint source and destination spans.",
-    "GaussianZyxInto": "Smooth in ZYX order with Float64 sums and reflection by default. Supply three scales in samples. Zero skips an axis. Radius defaults to floor(4*sigma + 0.5). Integer results truncate toward zero after each pass. Provide one XY scratch plane per active axis after the first.",
+    "MedianInto": "Replace each voxel with its neighborhood median using the selected boundary rule. Supply at least (2r+1)^k scratch elements for k nonsingleton axes. See MedianPreferredScratchLength for optional integer workspace.",
+    "CorrelateInto": "Cross-correlate a volume with an odd ZYX kernel in stored order using zero outside the image. Use disjoint source and destination spans.",
+    "GaussianZyxInto": "Smooth the volume with a Gaussian filter in ZYX order using Float64 sums and reflection by default. Supply three scales in samples. Zero skips an axis. Radius defaults to floor(4*sigma + 0.5). Integer results truncate toward zero after each pass. Provide one XY scratch plane per active axis after the first.",
     "ResizeInto": "Resize a dense ZYX volume with aligned endpoints, using linear or nearest interpolation.",
     "Resample2DInto": "Resample one XY plane at the requested spacing with nearest or linear interpolation.",
     "ResizePairInto": "Resample two XY planes and interpolate at zFraction between them.",
     "Euler2DInto": "Rotate about (cx, cy) in radians and translate by (dx, dy), optionally inverting the transform.",
     "StatisticsOf": "Compute double-precision summary statistics for one span. Merge partial results in logical order.",
-    "AccumulateProjection": "Transform samples in Float64, then round each term to Float32 and add it to the Float32 sum.",
+    "AccumulateProjection": "Add one plane to a running sum projection. Transform samples in Float64, then round each term to Float32 and add it to the Float32 sum.",
     "AccumulateBinnedInto": "Add samples to caller counts using sorted left bin edges. Initialize counts before the first call.",
-    "StretchInto": "Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.",
-    "Cross3Into": "Write A cross B for equal-length XYZ spans. Round both products before subtraction. Destinations must be disjoint from all other spans. Empty fields are valid.",
+    "StretchInto": "Stretch intensities between two finite intervals and convert directly to the destination type. Supply a nonempty span. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.",
+    "Cross3Into": "Compute the right-handed cross product of two vector fields from equal-length XYZ spans. Round both products before subtraction. Destinations must be disjoint from all other spans. Empty fields are valid.",
     "CastInto": "Convert a span with saturated integer destinations and nearest-even rounding of fractional samples.",
-    "PrepareEqualization": "Build counts.Length + 1 cumulative entries and reset one replay rank per bin.",
-    "EqualizeDenseInto": "Replay a dense histogram in sample order. Reuse prefix and advancing rank across spans.",
-    "EqualizePreparedDenseInto": "Replay a prefix from PrepareEqualization. Keep it immutable. Only visited bins are checked. Discard output and ranks after failure.",
+    "PrepareEqualization": "Prepare a histogram for repeated equalization by writing counts.Length + 1 cumulative counts and resetting one occurrence rank per bin.",
+    "EqualizeDenseInto": "Equalize intensities in sample order using one histogram bin per possible input value. Reuse prefix and advancing rank across spans.",
+    "EqualizePreparedDenseInto": "Equalize the next span using the cumulative counts from PrepareEqualization. Keep it immutable. Only visited bins are checked. Discard output and ranks after failure.",
     "EqualizeKeysInto": "Equalize using sorted sparse keys with interpolation. Preserve rank across ordered spans.",
-    "EqualizeBinsInto": "Replay a left-edge histogram with caller-owned prefix and running ranks.",
+    "EqualizeBinsInto": "Equalize intensities using histogram bins defined by their left edges, with caller-owned cumulative counts and running ranks.",
     "AddNormalInto": "Add Gaussian noise. Supply the global firstSample index to preserve the stream across partitions.",
     "AddPoissonInto": "Add Poisson noise. The indexed overload uses the global sample position.",
     "SaltAndPepperInto": "Replace selected samples with pepper or salt. The indexed overload uses the global sample position.",

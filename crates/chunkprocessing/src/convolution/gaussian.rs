@@ -4,22 +4,7 @@ use crate::{
     ViewMut, Window,
 };
 
-mod configured;
-mod derivative;
-mod integer_derivative;
-mod options;
-mod propagate;
-mod separable;
-pub(crate) mod smoothing;
-use crate::{convolution::rolling, derivative::AnalysisSample};
-pub use derivative::{gaussian_derivative_into, Derivative};
-pub use integer_derivative::{
-    gaussian_derivative_workspace_bytes, gaussian_integer_derivative_into,
-};
-pub use propagate::gaussian_propagate_into;
-pub use smoothing::{gaussian_lines_into, gaussian_partial_into, gaussian_with_boundary_into};
-
-pub use options::{GaussianOptions, GaussianSupport, PassOrder, Precision, Rounding};
+use super::{rolling, GaussianOptions, GaussianSupport, PassOrder, Precision};
 
 /// Separable smoothing with reusable normalized taps, indexed in ZYX order.
 ///
@@ -28,7 +13,7 @@ pub use options::{GaussianOptions, GaussianSupport, PassOrder, Precision, Roundi
 /// Use [Self::boundary] to change only the exterior, or [Self::with_options]
 /// to select support, pass order, precision and integer conversion separately.
 pub struct Gaussian {
-    options: GaussianOptions,
+    pub(super) options: GaussianOptions,
     pub(crate) weights: [Vec<f64>; 3],
 }
 
@@ -61,20 +46,21 @@ impl GaussianPass {
         })
     }
 
-    /// Whether every requested smoothing pass can be skipped.
+    /// Return whether this axis needs no smoothing pass.
     pub fn is_identity(self) -> bool {
         self.count == 0
     }
-    /// Required samples on each side of the output.
+    /// Return the number of input samples needed on either side of each output sample.
     pub fn radius(self) -> usize {
         self.count / 2
     }
-    /// Number of coefficients required by [Self::write_taps].
+    /// Return the length of the coefficient buffer for [Self::write_taps].
     pub fn tap_count(self) -> usize {
         self.count
     }
 
-    /// Fill exactly the requested storage without allocating a temporary.
+    /// Write the Gaussian coefficients for this axis into an exactly sized buffer without
+    /// allocating a temporary.
     ///
     /// # Arguments
     ///
@@ -176,7 +162,8 @@ fn pairwise_sum(values: &[f64]) -> f64 {
     tail.iter().fold(partial, |sum, &v| sum + v)
 }
 
-/// Smooth once with temporary coefficients and scratch. See [Gaussian::apply] for reuse.
+/// Smooth a complete image with a Gaussian filter, allocating coefficients and scratch for this
+/// call. See [Gaussian::apply] for reuse.
 ///
 /// # Arguments
 ///
@@ -195,8 +182,9 @@ pub fn gaussian_into<T: crate::Scalar>(
     gaussian_windowed_into(matching(src, &dst)?, sigma, radius, options, dst)
 }
 
-/// Smooth a window into a full-XY region with temporary coefficients and scratch.
-/// For repeated calls use [Gaussian::new], [Gaussian::workspace_len] and
+/// Apply Gaussian smoothing to the requested XY planes, allocating coefficients and scratch for
+/// this call.
+/// For repeated calls use [Gaussian::new], [Gaussian::required_workspace] and
 /// [Gaussian::apply_windowed] to reuse both.
 ///
 /// # Arguments
@@ -213,10 +201,7 @@ pub fn gaussian_windowed_into<T: Pixel>(
     options: GaussianOptions,
     dst: ViewMut<T, 3>,
 ) -> Result<()> {
-    let plan = Gaussian::with_options(sigma, radius, options)?;
-    let required = plan.required(&src, dst.region())?;
-    let mut work = crate::types::filled(plan.workspace_len(src.shape())?, T::default())?;
-    plan.run(src, required, &mut work, dst)
+    Gaussian::with_options(sigma, radius, options)?.apply_automatic(src, dst)
 }
 
 impl Gaussian {
@@ -230,7 +215,8 @@ impl Gaussian {
         Self::with_options(sigma, None, GaussianOptions::default())
     }
 
-    /// Sigma (in samples) and optional radii are in ZYX order, independent of
+    /// Prepare Gaussian smoothing with explicit kernel, boundary and arithmetic settings. Sigma
+    /// (in samples) and optional radii are in ZYX order, independent of
     /// pass order. An explicit radius overrides the support formula. Zero
     /// sigma skips that axis. Integer conversion occurs after each active pass.
     ///
@@ -249,7 +235,7 @@ impl Gaussian {
     /// let options = GaussianOptions { rounding: Rounding::NearestEven, ..Default::default() };
     /// let g = Gaussian::with_options([0., 0., 1.], Some([0, 0, 1]), options)?;
     /// let mut out = [0; 3];
-    /// g.apply(src, &mut [], ViewMut::new(&mut out, shape)?)?;
+    /// g.apply(src, ViewMut::new(&mut out, shape)?)?;
     /// assert_eq!(out, [1, 1, 1]);
     /// # Ok::<(), chunkprocessing::ImageError>(())
     /// ```
@@ -265,7 +251,8 @@ impl Gaussian {
         })
     }
 
-    /// Change only the physical exterior. Reuses all coefficients and scratch sizing.
+    /// Choose how the Gaussian filter samples beyond the physical image boundary.
+    /// The coefficients and workspace requirements stay the same.
     ///
     /// # Arguments
     ///
@@ -277,17 +264,18 @@ impl Gaussian {
         self
     }
 
-    /// The caller can forward the existing owner without invoking apply.
+    /// Return whether the filter skips all three axes. If so, the caller can reuse the input directly.
     pub fn is_identity(&self) -> bool {
         self.weights.iter().all(Vec::is_empty)
     }
 
-    /// Effective input support in ZYX order. Active one-tap axes also have radius zero.
+    /// Return the number of neighboring samples needed on each side along Z, Y and X. Active
+    /// one-tap axes also have radius zero.
     pub fn radii(&self) -> [usize; 3] {
         self.weights.each_ref().map(|k| k.len() / 2)
     }
 
-    /// Number of scratch elements of the same type as the input.
+    /// Return the number of input-typed scratch elements needed to smooth the image.
     /// Pass the full logical shape, including for windowed output.
     /// Zero or one active axis requires no scratch. ZYX needs at most two
     /// XY planes. XYZ needs one if both X and Y are active, plus a ring
@@ -296,7 +284,7 @@ impl Gaussian {
     /// # Arguments
     ///
     /// * `domain` — Full physical image shape, including parts outside the borrowed region.
-    pub fn workspace_len(&self, domain: Shape<3>) -> Result<usize> {
+    pub fn required_workspace(&self, domain: Shape<3>) -> Result<usize> {
         let depth = domain.extents()[0];
         let [z, y, x] = self.weights.each_ref().map(|k| !k.is_empty());
         let planes = match self.options.order {
@@ -313,14 +301,15 @@ impl Gaussian {
         rolling::workspace(domain, planes)
     }
 
-    /// Smooth a complete view using [Self::workspace_len] caller elements.
-    /// Use [Self::apply_windowed] for an output slab or independent owners.
+    /// Smooth a complete image, reusing the prepared coefficients.
+    ///
+    /// This temporarily allocates [`Self::required_workspace`] sample elements.
+    /// Identity and single-axis passes allocate nothing. Use
+    /// [`Self::apply_with_workspace`] to provide reusable storage.
     ///
     /// # Arguments
     ///
     /// * `src` — Complete input view in logical array order. The last axis is X.
-    /// * `work` — Exclusive element storage sized by workspace_len for this operation and
-    ///   shape. Reuse after the call returns.
     /// * `dst` — Writable view of the target shape, with one result per output position.
     ///
     /// ```
@@ -328,14 +317,30 @@ impl Gaussian {
     /// let shape = Shape::new([2, 2, 2])?;
     /// let src = View::new(&[1f32; 8], shape)?;
     /// let g = Gaussian::new([1.; 3])?;
-    /// let mut work = vec![0.; g.workspace_len(src.shape())?];
     /// let mut out = [0.; 8];
-    /// g.apply(src, &mut work, ViewMut::new(&mut out, shape)?)?;
+    /// g.apply(src, ViewMut::new(&mut out, shape)?)?;
     /// assert_eq!(out, [1.; 8]);
     /// # Ok::<(),chunkprocessing::ImageError>(())
     /// ```
+    pub fn apply<T: crate::Scalar>(&self, src: View<T, 3>, dst: ViewMut<T, 3>) -> Result<()> {
+        self.apply_automatic(matching(src, &dst)?, dst)
+    }
+
+    fn apply_automatic<T: Pixel>(&self, src: Window<T, 3>, dst: ViewMut<T, 3>) -> Result<()> {
+        let required = self.required(&src, dst.region())?;
+        let mut work = crate::types::filled(self.required_workspace(src.shape())?, T::default())?;
+        self.run(src, required, &mut work, dst)
+    }
+
+    /// Smooth a complete image without allocating temporary storage.
+    ///
+    /// # Arguments
+    ///
+    /// * `src` — Complete input image in ZYX order.
+    /// * `work` — At least [`Self::required_workspace`] elements of the sample type.
+    /// * `dst` — Writable image with the same shape as `src`.
     #[inline]
-    pub fn apply<T: crate::Scalar>(
+    pub fn apply_with_workspace<T: crate::Scalar>(
         &self,
         src: View<T, 3>,
         work: &mut [T],
@@ -353,7 +358,7 @@ impl Gaussian {
     ///
     /// * `src` — Logical source with all interior neighbors required for the destination
     ///   region.
-    /// * `work` — Exclusive element storage sized by workspace_len for this operation and
+    /// * `work` — Exclusive element storage sized by required_workspace for this operation and
     ///   shape. Reuse after the call returns.
     /// * `dst` — Output view defining the requested global region.
     pub fn apply_windowed<T: Pixel>(
@@ -363,7 +368,7 @@ impl Gaussian {
         dst: ViewMut<T, 3>,
     ) -> Result<()> {
         let required = self.required(&src, dst.region())?;
-        let n = self.workspace_len(src.shape())?;
+        let n = self.required_workspace(src.shape())?;
         self.run(
             src,
             required,
@@ -383,9 +388,9 @@ impl Gaussian {
 
 // CPU tuning (notes/CPU.md): portable stack block in samples. No measured
 // optimum yet. Count the per-call accumulator when changing its size.
-const BLOCK: usize = 64;
+pub(super) const BLOCK: usize = 64;
 
-fn add_scaled<T: Pixel>(weight: f32) -> impl Fn(&[T], &mut [f32]) {
+pub(super) fn add_scaled<T: Pixel>(weight: f32) -> impl Fn(&[T], &mut [f32]) {
     move |src, acc| {
         for (a, &v) in acc.iter_mut().zip(src) {
             // CPU numerics: match the dedicated XYZ axis passes.
@@ -394,7 +399,11 @@ fn add_scaled<T: Pixel>(weight: f32) -> impl Fn(&[T], &mut [f32]) {
     }
 }
 
-fn zero_row<T: Pixel>(k: &[f64], out: &mut [T], mut add: impl FnMut(i128, f32, usize, &mut [f32])) {
+pub(super) fn zero_row<T: Pixel>(
+    k: &[f64],
+    out: &mut [T],
+    mut add: impl FnMut(i128, f32, usize, &mut [f32]),
+) {
     for (block, chunk) in out.chunks_mut(BLOCK).enumerate() {
         let mut acc = [0f32; BLOCK];
         for (i, &weight) in k.iter().enumerate() {
@@ -411,7 +420,7 @@ fn zero_row<T: Pixel>(k: &[f64], out: &mut [T], mut add: impl FnMut(i128, f32, u
     }
 }
 
-fn zero_x<T: Pixel>(k: &[f64], input: &[T], out: &mut [T]) {
+pub(super) fn zero_x<T: Pixel>(k: &[f64], input: &[T], out: &mut [T]) {
     zero_row(k, out, |delta, w, x, acc| {
         let first = x as i128 + delta;
         let skip = (-first).max(0) as usize;
@@ -422,7 +431,7 @@ fn zero_x<T: Pixel>(k: &[f64], input: &[T], out: &mut [T]) {
     });
 }
 
-fn zero_columns<'a, T: Pixel + 'a>(
+pub(super) fn zero_columns<'a, T: Pixel + 'a>(
     k: &[f64],
     center: u64,
     len: u64,
@@ -478,7 +487,7 @@ fn reflected_pair(center: u64, d: u64, len: u64) -> (u64, u64) {
 
 // CPU numerics: fuse the center into +0, then apply one FMA per pair,
 // outermost first. Preserve this order across row splits and all radii.
-fn reflect_columns<'a, T: Pixel + 'a>(
+pub(super) fn reflect_columns<'a, T: Pixel + 'a>(
     k: &[f64],
     center: u64,
     len: u64,
@@ -540,7 +549,7 @@ pub(crate) fn reflect_forward<'a, T: Pixel + 'a, U: Pixel>(
 }
 
 // X-only pass across independently owned pieces, including backward spans.
-fn reflect_blocks<'a, T: Pixel + 'a>(
+pub(super) fn reflect_blocks<'a, T: Pixel + 'a>(
     k: &[f64],
     out: &mut [T],
     span: impl Fn(i128, usize) -> (&'a [T], bool),
@@ -576,7 +585,7 @@ fn reflect_blocks<'a, T: Pixel + 'a>(
     }
 }
 
-fn reflect_x<T: Pixel>(k: &[f64], src: &[T], out: &mut [T]) {
+pub(super) fn reflect_x<T: Pixel>(k: &[f64], src: &[T], out: &mut [T]) {
     let r = k.len() / 2;
     if r > src.len() / 2 {
         // Overlapping borders can reflect more than once.
@@ -617,7 +626,8 @@ fn reflect_x<T: Pixel>(k: &[f64], src: &[T], out: &mut [T]) {
     }
 }
 
-/// Separable equal-weight plan with the same rolling storage as Gaussian.
+/// Prepare a box filter that averages nearby samples with equal weights using the same rolling
+/// storage as Gaussian smoothing.
 ///
 /// # Arguments
 ///

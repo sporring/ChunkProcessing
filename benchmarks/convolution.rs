@@ -44,6 +44,8 @@ pub fn run(case: &str, n: usize, input: &str, output: &str, extra: &[String]) {
             assert!(k % 2 == 1 && k <= 11);
             let mut weights = vec![0.; k.checked_pow(3).unwrap()];
             read_plane(&mut open(path, weights.len()), &mut weights);
+            // The sweep supplies sampling-order weights for all tools.
+            weights.reverse();
             (h.parse().unwrap(), w.parse().unwrap(), [k; 3], weights)
         }
         _ => panic!("Expected height, width, kernel side and weights"),

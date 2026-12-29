@@ -43,12 +43,12 @@ pub fn threshold_blocked_into(src: &[u16], level: u16, w: usize, dst: &mut [u64]
     {
         for (samples, out) in row.chunks(BLOCK).zip(words.chunks_mut(BLOCK / 64)) {
             let mask = &mut buffer[..samples.len()];
-            chunkprocessing::threshold_into(
-                chunkprocessing::View::new(
-                    samples,
-                    chunkprocessing::Shape::new([samples.len() as u64]).unwrap(),
-                )
-                .unwrap(),
+            chunkprocessing::View::new(
+                samples,
+                chunkprocessing::Shape::new([samples.len() as u64]).unwrap(),
+            )
+            .unwrap()
+            .compare_into(
                 level,
                 chunkprocessing::Comparison::GreaterOrEqual,
                 chunkprocessing::ViewMut::new(

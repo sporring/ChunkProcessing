@@ -1,7 +1,8 @@
-use super::{AnalysisSample, Boundary};
+use crate::Boundary;
 use crate::{region::Result, Gaussian, ImageError, Scalar, View, ViewMut};
 
-/// Override the boundary on a dense ZYX Float64 plan with truncating stores.
+/// Smooth a dense image with a Gaussian filter and an explicit boundary rule. This call uses ZYX
+/// passes, Float64 accumulation and truncating stores.
 /// Use [Gaussian::apply] for the plan's own boundary and any arithmetic settings.
 ///
 /// # Arguments
@@ -10,7 +11,7 @@ use crate::{region::Result, Gaussian, ImageError, Scalar, View, ViewMut};
 /// * `plan` — Gaussian coefficients and active axes for this shape.
 /// * `boundary` — Boundary convention for samples outside the image.
 /// * `cval` — Exterior sample used by constant extension.
-/// * `work` — At least `plan.workspace_len(src.shape())?` elements of the sample type.
+/// * `work` — At least `plan.required_workspace(src.shape())?` elements of the sample type.
 /// * `dst` — Writable view of the target shape, with one result per output position.
 pub fn gaussian_with_boundary_into<T: Scalar>(
     src: View<T, 3>,
@@ -21,47 +22,6 @@ pub fn gaussian_with_boundary_into<T: Scalar>(
     dst: ViewMut<T, 3>,
 ) -> Result<()> {
     gaussian_passes(src, plan, boundary, (boundary.fill(cval), None), work, dst)
-}
-
-/// One sampled first partial with smoothing on the other active axes.
-/// Consume the plan to reuse its tap storage for the odd weights.
-///
-/// # Arguments
-///
-/// * `src` — Complete input view in logical array order. The last axis is X.
-/// * `plan` — Gaussian coefficients and active axes for this shape.
-/// * `boundary` — Use `Boundary::Reflect` or `Boundary::Nearest`.
-/// * `(axis, sigma)` — ZYX axis number and its original scale in samples. Zero is
-///   accepted only for an inactive axis and skips that pass.
-/// * `work` — At least `plan.workspace_len(src.shape())?` elements of the sample type.
-/// * `dst` — Writable view of the target shape, with one result per output position.
-pub fn gaussian_partial_into<T: AnalysisSample>(
-    src: View<T, 3>,
-    mut plan: Gaussian,
-    boundary: Boundary,
-    (axis, sigma): (usize, f64),
-    work: &mut [T],
-    dst: ViewMut<T, 3>,
-) -> Result<()> {
-    if !matches!(boundary, Boundary::Reflect | Boundary::Nearest)
-        || axis >= 3
-        || !sigma.is_finite()
-        || sigma < 0.
-    {
-        return Err(ImageError::Kernel);
-    }
-    let k = &mut plan.weights[axis];
-    if k.is_empty() != (sigma == 0.) {
-        return Err(ImageError::Kernel);
-    }
-    let r = k.len() / 2;
-    for (i, v) in k[..r].iter_mut().enumerate() {
-        *v = *v * (r - i) as f64 / (sigma * sigma);
-        if !v.is_finite() {
-            return Err(ImageError::Kernel);
-        }
-    }
-    gaussian_passes(src, &plan, boundary, (0., Some(axis)), work, dst)
 }
 
 // CPU numerics: positive slope gives a positive result, farthest pair first.
@@ -132,7 +92,7 @@ pub(crate) fn odd_columns<T: Scalar>(
     }
 }
 
-fn gaussian_passes<T: Scalar>(
+pub(crate) fn gaussian_passes<T: Scalar>(
     src: View<T, 3>,
     plan: &Gaussian,
     boundary: Boundary,
@@ -152,13 +112,13 @@ fn gaussian_passes<T: Scalar>(
         if src.packed(src.region()).is_none() || dst.packed_mut(dst.region()).is_none() {
             return Err(ImageError::Layout);
         }
-        return plan.apply(src, work, dst);
+        return plan.apply_with_workspace(src, work, dst);
     }
     let shape = domain.extents().map(|v| v as usize);
     let dst = dst.packed_for(domain)?;
     let src = src.into_packed()?;
     let work = work
-        .get_mut(..plan.workspace_len(domain)?)
+        .get_mut(..plan.required_workspace(domain)?)
         .ok_or(ImageError::Workspace)?;
     let column = |axis: usize, src: &[T], pos: usize, out: &mut [T]| {
         let k = &plan.weights[axis];
@@ -363,7 +323,8 @@ pub(crate) fn columns<T: Scalar, U: Scalar>(
     }
 }
 
-/// Arbitrary pass order and per-axis modes. Borrow the original input on the first
+/// Smooth an image with a Gaussian filter, choosing the pass order and boundary rule for each
+/// axis. Borrow the original input on the first
 /// pass. Preserve one input line before replacing it on later passes.
 ///
 /// # Arguments

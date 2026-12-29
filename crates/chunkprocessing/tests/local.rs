@@ -1,6 +1,6 @@
 use chunkprocessing::{
-    derivative::*, gaussian::box_filter, intensity::*, median::median_windowed_into, reductions::*,
-    *,
+    convolution::box_filter, derivatives::*, intensity::*, median::median_windowed_into,
+    reductions::*, *,
 };
 #[test]
 fn minimum_seams() {
@@ -38,7 +38,7 @@ fn box_and_differences() {
     for order in 1..=6 {
         let signal: Vec<f32> = (-3..=3).map(|x| (x as f32).powi(order as i32)).collect();
         let mut out = [0.];
-        derivative_windowed_into(
+        partial_windowed_into(
             Window::whole(&signal, Shape::new([1, 1, 7]).unwrap()).unwrap(),
             2,
             order,
@@ -297,13 +297,14 @@ fn pointwise_binding_arithmetic() {
     assert!(out[2].is_nan());
     assert_eq!(out[3], 0.5);
     let mut mask = [9; 4];
-    threshold_into(
-        View::new(&[0u8, 1, 2, 255], Shape::new([4]).unwrap()).unwrap(),
-        2,
-        Comparison::GreaterOrEqual,
-        ViewMut::new(&mut mask, Shape::new([4]).unwrap()).unwrap(),
-    )
-    .unwrap();
+    View::new(&[0u8, 1, 2, 255], Shape::new([4]).unwrap())
+        .unwrap()
+        .compare_into(
+            2,
+            Comparison::GreaterOrEqual,
+            ViewMut::new(&mut mask, Shape::new([4]).unwrap()).unwrap(),
+        )
+        .unwrap();
     assert_eq!(mask, [0, 0, 1, 1]);
 }
 

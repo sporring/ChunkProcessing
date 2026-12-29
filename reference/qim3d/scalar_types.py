@@ -31,7 +31,7 @@ def check():
             )
             size = tuple(1 if n == 1 else 3 for n in shape)
             np.testing.assert_array_equal(
-                cp.median_into(x, 1, out, mode="reflect"),
+                cp.median_into(x, 1, out, boundary="reflect"),
                 ndimage.median_filter(x, size),
                 strict=True,
             )
@@ -53,17 +53,21 @@ def check():
             else:
                 np.testing.assert_array_equal(out, expected, strict=True)
             weights = rng.integers(-4, 5, (3, 3, 3)).astype("f8" if dtype == "f8" else "f4") / 8
-            cp.correlate_into(x, weights, out)
-            expected = ndimage.correlate(x, weights, output=np.float64, mode="constant")
-            if dtype.startswith("f"):
-                tol = 3e-6 if dtype == "f4" else 1e-14
-                np.testing.assert_allclose(out, expected, rtol=tol, atol=tol)
-            else:
-                info = np.iinfo(dtype)
-                np.testing.assert_array_equal(
-                    out, np.clip(np.rint(expected), info.min, info.max).astype(dtype), strict=True
-                )
-            checked += 8
+            for operation, oracle in (
+                (cp.correlate_into, ndimage.correlate),
+                (cp.convolve_into, ndimage.convolve),
+            ):
+                operation(x, weights, out)
+                expected = oracle(x, weights, output=np.float64, mode="constant")
+                if dtype.startswith("f"):
+                    tol = 3e-6 if dtype == "f4" else 1e-14
+                    np.testing.assert_allclose(out, expected, rtol=tol, atol=tol)
+                else:
+                    info = np.iinfo(dtype)
+                    np.testing.assert_array_equal(
+                        out, np.clip(np.rint(expected), info.min, info.max).astype(dtype), strict=True
+                    )
+            checked += 9
     print(f"{checked} scalar comparisons passed across eight numeric types")
 
 

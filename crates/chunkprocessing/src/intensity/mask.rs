@@ -29,7 +29,8 @@ pub fn mask_into<T: Copy>(a: &[T], mask: &[u8], outside: T, out: &mut [T]) -> Re
     }
     Ok(())
 }
-/// Combine corresponding bytes into a separate output slice.
+/// Apply the selected bitwise operation to each pair of input bytes and write a separate output
+/// slice.
 ///
 /// # Arguments
 ///

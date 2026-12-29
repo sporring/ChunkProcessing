@@ -11,7 +11,6 @@ mod stream;
 mod tests;
 
 use chunkprocessing::{
-    threshold_into,
     BinaryFilter::{self, *},
     Comparison,
 };
@@ -111,13 +110,12 @@ fn trial(shape: [usize; 3], filter: BinaryFilter, r: u32, rounds: usize) {
                     "threshold_bytes" => thresh.run(
                         &[],
                         |z, b| {
-                            threshold_into(
-                                chunkprocessing::View::new(
-                                    &intensities[z],
-                                    chunkprocessing::Shape::new([intensities[z].len() as u64])
-                                        .unwrap(),
-                                )
-                                .unwrap(),
+                            chunkprocessing::View::new(
+                                &intensities[z],
+                                chunkprocessing::Shape::new([intensities[z].len() as u64]).unwrap(),
+                            )
+                            .unwrap()
+                            .compare_into(
                                 black_box(LEVEL),
                                 Comparison::GreaterOrEqual,
                                 chunkprocessing::ViewMut::new(

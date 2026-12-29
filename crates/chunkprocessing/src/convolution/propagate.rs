@@ -1,4 +1,5 @@
-use super::{AnalysisSample, Derivative};
+use super::gaussian_options::GaussianDerivative;
+use crate::types::scalar::OperatorSample;
 use crate::{region::Result, Gaussian, GaussianOptions, ImageError, View, ViewMut};
 
 // Positive normalized taps only. Skip underflowed tails before reading
@@ -49,7 +50,7 @@ fn smooth(k: &[f64], get: impl Fn(i64) -> f64) -> f64 {
 // X positions. Keep the same FMA sequence, extrema and zero signs as smooth.
 // Only a nonfinite sum requires the scalar overflow recovery.
 #[inline]
-fn spans<'a, T: AnalysisSample + 'a>(
+fn spans<'a, T: OperatorSample + 'a>(
     k: &[f64],
     out: &mut [T],
     fill: f64,
@@ -103,7 +104,7 @@ fn spans<'a, T: AnalysisSample + 'a>(
     }
 }
 
-fn row<T: AnalysisSample>(
+fn row<T: OperatorSample>(
     k: &[f64],
     boundary: super::Boundary,
     fill: f64,
@@ -126,7 +127,8 @@ fn row<T: AnalysisSample>(
     }
 }
 
-/// Positive-weight smoothing with NaN propagation and no whole-image scan.
+/// Smooth with Gaussian weights and propagate NaNs only from samples with positive weight,
+/// without scanning the entire input first.
 /// Supply one typed line long enough for every pass after the first.
 /// For active axes in ZYX order, one YX plane per intermediate pass
 /// enables block processing with the same numerical rules.
@@ -134,13 +136,14 @@ fn row<T: AnalysisSample>(
 /// # Arguments
 ///
 /// * `src` — Complete input view in logical array order. The last axis is X.
-/// * `p` — Gaussian scales, orders, support radii, pass order and boundary choices.
+/// * `p` — Use `derivatives::GaussianDerivative` to specify scales, radii, pass order and boundaries.
+///   Set all derivative orders to zero for smoothing.
 /// * `work` — One typed line long enough for every pass after the first. Extra plane storage
 ///   may enable blocking.
 /// * `dst` — Writable view of the target shape, with one result per output position.
-pub fn gaussian_propagate_into<T: AnalysisSample>(
+pub fn gaussian_propagate_into<T: OperatorSample>(
     src: View<T, 3>,
-    p: &Derivative,
+    p: &GaussianDerivative,
     work: &mut [T],
     dst: ViewMut<T, 3>,
 ) -> Result<()> {
@@ -174,7 +177,7 @@ pub fn gaussian_propagate_into<T: AnalysisSample>(
         return Ok(());
     }
     if active.clone().map(|(axis, _)| axis).is_sorted() {
-        let needed = plan.workspace_len(crate::Shape::new(shape.map(|n| n as u64))?)?;
+        let needed = plan.required_workspace(crate::Shape::new(shape.map(|n| n as u64))?)?;
         if let Some(planes) = work.get_mut(..needed) {
             // Omitted axes may appear last, e.g. YX on a 2D array.
             let mut modes = [super::Boundary::Reflect; 3];

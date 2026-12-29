@@ -27,11 +27,11 @@ pub struct Window<'a, T, const D: usize> {
 }
 
 impl<'a, T: Copy, const D: usize> Window<'a, T, D> {
-    /// Shape of the entire logical domain, including locations outside local coverage.
+    /// Return the shape of the full image, including locations outside this window.
     pub fn shape(&self) -> Shape<D> {
         self.domain
     }
-    /// Global region actually available through these borrows.
+    /// Return the global region covered by the borrowed input buffers.
     pub fn region(&self) -> Region<D> {
         self.coverage
     }
@@ -259,6 +259,43 @@ impl<'a, T: Copy, const D: usize> Window<'a, T, D> {
                 &views[slot]
             }
         }
+    }
+
+    /// Compare samples in the destination region with a scalar threshold.
+    ///
+    /// Read directly from the borrowed views. The destination may be strided
+    /// and may span several input views. Missing coverage fails before writing.
+    ///
+    /// # Arguments
+    ///
+    /// * `level` — Threshold in the source sample type.
+    /// * `comparison` — Compare each source sample with `level`.
+    /// * `dst` — Byte view whose global region selects the output. Passing
+    ///   samples write 1 and all others write 0.
+    ///
+    /// ```
+    /// # fn main() -> Result<(), chunkprocessing::ImageError> {
+    /// use chunkprocessing::{Comparison, Shape, ViewMut, Window};
+    /// let input = Window::whole(&[4u16, 5, 6, 7], Shape::new([4])?)?;
+    /// let mut mask = [0; 2];
+    /// let dst = ViewMut::new(&mut mask, Shape::new([2])?)?.at([1])?;
+    /// input.compare_into(5, Comparison::Greater, dst)?;
+    /// assert_eq!(mask, [0, 1]);
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn compare_into(
+        self,
+        level: T,
+        comparison: crate::Comparison,
+        dst: crate::ViewMut<u8, D>,
+    ) -> Result<()>
+    where
+        T: PartialOrd,
+    {
+        self.map_runs(dst, |s, d| {
+            crate::intensity::threshold::run(s, level, comparison, d).expect("equal run lengths");
+        })
     }
 
     /// Map equal-length runs at matching global coordinates. Validate

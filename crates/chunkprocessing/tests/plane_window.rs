@@ -1,4 +1,4 @@
-use chunkprocessing::{derivative::*, median::median_plane_into, *};
+use chunkprocessing::{derivatives::*, median::median_plane_into, *};
 
 #[test]
 fn validate_without_multiplying_the_volume_or_copying_pixels() {
@@ -20,7 +20,7 @@ fn validate_without_multiplying_the_volume_or_copying_pixels() {
     assert!(src.plane(depth).is_none());
     let mut dst = [99; 2];
     convolve_axis_plane_into(src, depth - 1, Axis::Z, &[1., 2., 3.], &mut dst).unwrap();
-    assert_eq!(dst, [7, 10]);
+    assert_eq!(dst, [9, 14]);
     for (dims, first, table, err) in [
         ([0, 1, 2], 0, &planes[..], ImageError::Extent),
         ([2, 0, 2], 0, &planes[..], ImageError::Extent),
@@ -47,7 +47,7 @@ fn reuse_a_nonzero_origin_across_kernels_and_output_planes() {
     let owners = [90., 1., 7., 3., 5., 80.].map(|x| vec![x as f32]);
     let src = PlaneWindow::from_owners(Shape::new([10, 1, 1]).unwrap(), 2, &owners).unwrap();
     assert_eq!(src.plane(4).unwrap().as_ptr(), owners[2].as_ptr());
-    for (z, sum, median, gradient, second) in [(4, 24., 3., -1., -10.), (5, 28., 5., 1., 6.)] {
+    for (z, sum, median, gradient, second) in [(4, 20., 3., -1., -10.), (5, 32., 5., 1., 6.)] {
         let mut out = [99.];
         convolve_plane_into(
             src,
@@ -81,7 +81,7 @@ fn reuse_a_nonzero_origin_across_kernels_and_output_planes() {
         )
         .unwrap();
         assert_eq!(h[5], [second]);
-        laplacian_plane_with_boundary_into(src, z, PlaneBoundary::Replicate, [&mut out]).unwrap();
+        laplacian_plane_with_boundary_into(src, z, Boundary::Nearest, [&mut out]).unwrap();
         assert_eq!(out, [second]);
     }
 }
@@ -118,7 +118,7 @@ fn asymmetric_line_reuses_extra_planes_and_clips_at_the_physical_end() {
             5,
             BinaryViewMut::bytes(&mut dst, Shape::new([1, 1]).unwrap()).unwrap()
         ),
-        Err(MorphologyError::Window)
+        Err(ImageError::Coverage)
     );
     assert_eq!(dst, [99]);
 }
@@ -141,11 +141,11 @@ fn shifted_input_with_the_right_count_is_rejected_before_writes() {
                 View::new(&[1.; 3], Shape::new([3, 1, 1]).unwrap()).unwrap(),
                 &mut dst
             ),
-            Err(ConvolutionError::Window)
+            Err(ImageError::Coverage)
         );
         assert_eq!(
             convolve_axis_plane_into(src, 3, Axis::Z, &[1.; 3], &mut dst),
-            Err(ConvolutionError::Window)
+            Err(ImageError::Coverage)
         );
         assert_eq!(
             median_plane_into(

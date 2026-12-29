@@ -94,8 +94,8 @@ fn load(path: &Path) -> Library {
     let revision = export!(c"cp_v1_api_revision", Version);
     // SAFETY: the two version exports take no arguments.
     unsafe {
-        assert_eq!(abi(), 1);
-        assert_eq!(revision(), 2);
+        assert_eq!(abi(), 2);
+        assert_eq!(revision(), 4);
     }
     Library {
         #[cfg(windows)]
@@ -289,7 +289,7 @@ impl Run {
             let bits: Vec<u32> = (0..area)
                 .map(|i| {
                     let mut sum = 0f32;
-                    for (j, &k) in taps.iter().enumerate() {
+                    for (j, &k) in taps.iter().rev().enumerate() {
                         if (radius..w + radius).contains(&(i % w + j)) {
                             sum = floats[i + j - radius].mul_add(k, sum);
                         }

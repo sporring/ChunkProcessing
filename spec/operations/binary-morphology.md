@@ -13,7 +13,7 @@ including when depth is one.
 
 ```rust
 let ball = Ball::new(3)?.approximate();
-let mut work = vec![0u8; ball.workspace_len(Operation::Opening, src.shape())?];
+let mut work = vec![0u8; ball.required_workspace(Operation::Opening, src.shape())?];
 ball.open(src, &mut work, dst)?;
 ```
 
@@ -74,7 +74,7 @@ zero high padding. No buffer is retained after return.
 
 Use `line.dilate(src, z, dst)` or `line.erode(src, z, dst)` for a known
 binary operation. A dynamic pass uses the same kernel and storage.
-Rust `BallPass::apply(&self, src: BinaryPlaneWindow, op: BinaryOp, z: usize, dst: BinaryViewMut<2>) -> Result<(), MorphologyError>` accepts a [retained interval](../windows.md#full-xy-plane-windows). Query `line.input_range(op, depth, z)` for the minimum required input.
+Rust `BallPass::apply(&self, src: BinaryPlaneWindow, op: BinaryOp, z: usize, dst: BinaryViewMut<2>) -> Result<(), ImageError>` accepts a [retained interval](../windows.md#full-xy-plane-windows). Query `line.input_range(op, depth, z)` for the minimum required input.
 
 Given an output plane z, take the minimum and maximum of the two endpoint offsets along Z. Add them to z, clip to the image and select that ordered range of full XY planes. A radius-one Z dilation needs z and z+1. Its erosion needs z−1 and z. A negative Z direction can need a preceding plane instead. Never substitute zero at a chunk seam. Reject zero extents, overflow, invalid z, missing planes or wrong lengths before writing. The caller supplies canonical mask bytes and disjoint output. Validate structure without rescanning mask values on every pass.
 

@@ -87,20 +87,20 @@ public readonly ref struct HistogramView
         Counts = counts;
     }
 
-    /// <summary>Consecutive integer coordinates in the exact Double range ±2⁵³.</summary>
+    /// <summary>Describe a histogram with consecutive integer bin coordinates in the exact Double range ±2⁵³.</summary>
     /// <param name="first">Coordinate represented by the first count.</param>
     /// <param name="counts">Population of each histogram bin in coordinate order.</param>
     public static HistogramView Integer(long first, ReadOnlySpan<ulong> counts)
         => new(0, first, 0, 0, default, counts);
 
-    /// <summary>Increasing, finite representatives first + i * step.</summary>
+    /// <summary>Describe equally spaced histogram bins with finite, increasing coordinates first + i * step.</summary>
     /// <param name="first">Coordinate represented by the first count.</param>
     /// <param name="step">Positive spacing between successive bin coordinates.</param>
     /// <param name="counts">Population of each histogram bin in coordinate order.</param>
     public static HistogramView Uniform(double first, double step, ReadOnlySpan<ulong> counts)
         => new(1, 0, first, step, default, counts);
 
-    /// <summary>One increasing, finite coordinate per count, including empty bins.</summary>
+    /// <summary>Describe a histogram with one increasing, finite coordinate per count, including empty bins.</summary>
     /// <param name="keys">Increasing sparse sample coordinates corresponding to counts.</param>
     /// <param name="counts">Population of each histogram bin in coordinate order.</param>
     public static HistogramView Explicit(ReadOnlySpan<double> keys, ReadOnlySpan<ulong> counts)
@@ -129,7 +129,7 @@ public static unsafe partial class Native
         return result;
     }
 
-    /// <summary>Midpoint at the first split maximizing between-class variance.</summary>
+    /// <summary>Find Otsu’s intensity threshold at the midpoint of the first split that maximizes between-class variance.</summary>
     /// <param name="histogram">Bin coordinates and nonnegative populations. Include empty bins in coordinate order.</param>
     /// <returns>Midpoint between adjacent occupied coordinates, or the only occupied coordinate.</returns>
     /// <example>
@@ -142,12 +142,12 @@ public static unsafe partial class Native
     /// </example>
     public static double OtsuThreshold(HistogramView histogram) => Estimate(histogram, 0);
 
-    /// <summary>Moment-preserving threshold using the first three raw moments.</summary>
+    /// <summary>Find an intensity threshold that preserves the first three raw moments of the histogram.</summary>
     /// <param name="histogram">Bin coordinates and nonnegative populations. Include empty bins in coordinate order.</param>
     /// <returns>Threshold in bin coordinate units. A single occupied bin returns its coordinate.</returns>
     public static double MomentsThreshold(HistogramView histogram) => Estimate(histogram, 1);
 
-    /// <summary>First occupied coordinate reaching rank max(1, ceil(q × total)).
+    /// <summary>Find the histogram quantile by returning the first occupied coordinate whose cumulative count reaches max(1, ceil(q × total)).
     /// For q = 0.5 this selects the lower median.</summary>
     /// <param name="histogram">Bin coordinates and nonnegative populations. Include empty bins in coordinate order.</param>
     /// <param name="q">Fraction from zero to one. One half selects the lower median.</param>

@@ -1,10 +1,11 @@
-//! Single-axis cross-correlation with the fused arithmetic in spec/numerics.md.
-use super::{Accumulator, ConvolutionError, ConvolutionSample};
-use crate::{PlaneWindow, Shape, View, ViewMut};
+//! Single-axis convolution with the fused arithmetic in spec/numerics.md.
+use super::{Accumulator, ConvolutionSample};
+use crate::{Boundary, ImageError, PlaneWindow, Shape, View, ViewMut};
 use std::ops::Range;
 
-/// Largest addressable odd Float32 slice on this target.
-pub const MAX_AXIS_TAPS: usize = isize::MAX as usize / size_of::<f32>();
+// Largest addressable Float32 slice on this target.
+const MAX_AXIS_TAPS: usize = isize::MAX as usize / size_of::<f32>();
+
 /// Spatial coordinate for a one-dimensional pass.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Axis {
@@ -16,16 +17,12 @@ pub enum Axis {
     Z,
 }
 
-/// Applies only at the two physical ends of each in-plane axis.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PlaneBoundary {
-    /// Treat exterior samples as zero.
-    Zero,
-    /// Clamp each in-plane coordinate to the closest edge.
-    Replicate,
-}
-
-/// Half-open global Z interval, clipped only to physical bounds.
+/// Return the input planes needed to compute one output plane with
+/// [`convolve_axis_plane_into`].
+///
+/// The range uses global Z indices and excludes its upper endpoint. X and Y
+/// passes need only plane `z`. A Z pass also needs up to `tap_count / 2`
+/// planes on either side, clipped at the ends of the volume.
 ///
 /// # Arguments
 ///
@@ -33,31 +30,53 @@ pub enum PlaneBoundary {
 /// * `z` — Global zero-based index of the output plane.
 /// * `axis` — Spatial direction of the one-dimensional pass.
 /// * `tap_count` — Positive odd number of coefficients.
-pub fn axis_input_range(
+///
+/// # Errors
+///
+/// Returns [`ImageError::Bounds`] if `z >= depth` and [`ImageError::Kernel`]
+/// if the tap count is even or too large for a Float32 slice on this target.
+///
+/// # Examples
+///
+/// ```
+/// # fn main() -> Result<(), chunkprocessing::ImageError> {
+/// use chunkprocessing::convolution::{required_z_planes, Axis};
+///
+/// assert_eq!(required_z_planes(20, 10, Axis::X, 5)?, 10..11);
+/// assert_eq!(required_z_planes(20, 10, Axis::Z, 5)?, 8..13);
+/// assert_eq!(required_z_planes(20, 0, Axis::Z, 5)?, 0..3);
+/// # Ok(())
+/// # }
+/// ```
+pub fn required_z_planes(
     depth: usize,
     z: usize,
     axis: Axis,
     tap_count: usize,
-) -> Result<Range<usize>, ConvolutionError> {
+) -> Result<Range<usize>, ImageError> {
     if z >= depth {
-        return Err(ConvolutionError::Shape);
+        return Err(ImageError::Bounds);
     }
     if tap_count.is_multiple_of(2) || tap_count > MAX_AXIS_TAPS {
-        return Err(ConvolutionError::Kernel);
+        return Err(ImageError::Kernel);
     }
     let r = if axis == Axis::Z { tap_count / 2 } else { 0 };
     Ok(z.saturating_sub(r)..(z + 1).saturating_add(r).min(depth))
 }
 
 fn support(i: usize, size: usize, r: usize) -> Range<usize> {
-    r.saturating_sub(i)..(2 * r + 1).min((size - i).saturating_add(r))
+    // Pair increasing source indices with decreasing kernel indices.
+    let n = 2 * r + 1;
+    let first = r.saturating_sub(i);
+    let end = n.min((size - i).saturating_add(r));
+    n - end..n - first
 }
 
 // CPU numerics: use the same fused tap order at physical edges and in full blocks.
 #[inline]
 fn clipped_sum<T: ConvolutionSample>(input: &[T], taps: &[T::Weight]) -> T {
     let mut acc = T::Sum::default();
-    for (&x, &t) in input.iter().zip(taps) {
+    for (&x, &t) in input.iter().zip(taps.iter().rev()) {
         acc = acc.add(x, t);
     }
     acc.store()
@@ -87,7 +106,7 @@ pub(super) fn blocks<'a, T: ConvolutionSample + 'a>(
         let mut storage = T::Sum::zeros();
         let sums = storage.as_mut();
         let start = i * block_size;
-        for (k, &t) in taps.iter().enumerate() {
+        for (k, &t) in taps.iter().rev().enumerate() {
             let row = &source(k)[start..start + dst.len()];
             add_fused(&mut sums[..dst.len()], row, t);
         }
@@ -97,7 +116,8 @@ pub(super) fn blocks<'a, T: ConvolutionSample + 'a>(
     }
 }
 
-/// Write one full XY plane from a window covering [axis_input_range].
+/// Convolve along the selected axis to produce one full XY plane from a window covering the range
+/// returned by [`required_z_planes`].
 /// Uses finite taps and assumes finite floating samples with representable partials.
 ///
 /// # Arguments
@@ -105,7 +125,7 @@ pub(super) fn blocks<'a, T: ConvolutionSample + 'a>(
 /// * `src` — Borrowed planes covering the clipped support at z.
 /// * `z` — Global zero-based index of the output plane.
 /// * `axis` — Spatial direction of the one-dimensional pass.
-/// * `taps` — Odd-length coefficients in sampling order, centered at the middle entry.
+/// * `taps` — Odd-length kernel reversed about its middle entry for convolution.
 /// * `dst` — Exclusive output for one full XY plane.
 pub fn convolve_axis_plane_into<T: ConvolutionSample>(
     src: PlaneWindow<'_, T, impl AsRef<[T]>>,
@@ -113,19 +133,20 @@ pub fn convolve_axis_plane_into<T: ConvolutionSample>(
     axis: Axis,
     taps: &[T::Weight],
     dst: &mut [T],
-) -> Result<(), ConvolutionError> {
+) -> Result<(), ImageError> {
     convolve::<T, false>(src, z, axis, taps, dst)
 }
 
-/// Float32 in-plane pass. The source covers the complete physical XY plane.
+/// Convolve a single Float32 plane along X or Y without reading adjacent Z planes. The source
+/// covers the complete physical XY plane.
 ///
 /// # Arguments
 ///
 /// * `src` — Contiguous YX input plane at the origin.
 /// * `axis` — Spatial direction of the one-dimensional pass.
-/// * `taps` — Odd-length coefficients in sampling order, centered at the middle entry.
-/// * `boundary` — Extension rule at a physical image edge. Interior chunk seams require real
-///   input samples.
+/// * `taps` — Odd-length kernel reversed about its middle entry for convolution.
+/// * `boundary` — `Boundary::Zero` or `Boundary::Nearest` (repeat the edge sample).
+///   Other modes return `ImageError::Kernel` before writing.
 /// * `dst` — Contiguous output at the origin with the same shape as `src`.
 // CPU tuning: let callers reuse the checks from constructing both views.
 #[inline]
@@ -133,24 +154,22 @@ pub fn convolve_xy_plane_into(
     src: View<f32, 2>,
     axis: Axis,
     taps: &[f32],
-    boundary: PlaneBoundary,
+    boundary: Boundary,
     dst: ViewMut<f32, 2>,
-) -> Result<(), ConvolutionError> {
+) -> Result<(), ImageError> {
     if axis == Axis::Z {
-        return Err(ConvolutionError::Shape);
+        return Err(ImageError::Axis);
     }
     let shape = src.shape();
     let [h, w] = shape.extents();
-    let table = [src.into_packed().map_err(|_| ConvolutionError::Window)?];
-    let dst = dst.packed_for(shape).map_err(|_| ConvolutionError::Shape)?;
-    let domain = Shape::new([1, h, w]).map_err(|_| ConvolutionError::Shape)?;
-    let input = PlaneWindow::new(domain, 0, &table).map_err(|err| match err {
-        crate::ImageError::Buffer => ConvolutionError::Window,
-        _ => ConvolutionError::Shape,
-    })?;
-    match boundary {
-        PlaneBoundary::Zero => convolve::<_, false>(input, 0, axis, taps, dst),
-        PlaneBoundary::Replicate => convolve::<_, true>(input, 0, axis, taps, dst),
+    let table = [src.into_packed()?];
+    let dst = dst.packed_for(shape)?;
+    let domain = Shape::new([1, h, w])?;
+    let input = PlaneWindow::new(domain, 0, &table)?;
+    if boundary.replicate_xy()? {
+        convolve::<_, true>(input, 0, axis, taps, dst)
+    } else {
+        convolve::<_, false>(input, 0, axis, taps, dst)
     }
 }
 
@@ -161,7 +180,7 @@ fn interior<T: ConvolutionSample, const N: usize>(src: &[T], taps: &[T::Weight],
     for (d, w) in dst.iter_mut().zip(src.windows(N)) {
         let mut sum = T::Sum::default();
         for i in 0..N {
-            sum = sum.add(w[i], taps[i]);
+            sum = sum.add(w[i], taps[N - 1 - i]);
         }
         *d = sum.store();
     }
@@ -198,7 +217,7 @@ fn five_tap_groups<T: ConvolutionSample>(src: &[T], taps: &[T::Weight], dst: &mu
         let window = &src[i * 32..i * 32 + 36];
         let mut sums = [T::Sum::default(); 32];
         // CPU numerics: only interleave pixels, never reassociate a sum.
-        for (k, &tap) in weights.iter().enumerate() {
+        for (k, &tap) in weights.iter().rev().enumerate() {
             add_fused(&mut sums, &window[k..], tap);
         }
         for (d, sum) in out.iter_mut().zip(sums) {
@@ -214,15 +233,15 @@ fn convolve<T: ConvolutionSample, const REPLICATE: bool>(
     axis: Axis,
     taps: &[T::Weight],
     dst: &mut [T],
-) -> Result<(), ConvolutionError> {
+) -> Result<(), ImageError> {
     let [d, h, w] = src.plane_extents();
-    let need = axis_input_range(d, z, axis, taps.len())?;
+    let need = required_z_planes(d, z, axis, taps.len())?;
     if dst.len() != h * w {
-        return Err(ConvolutionError::Shape);
+        return Err(ImageError::Buffer);
     }
-    let planes = src.require(need).map_err(|_| ConvolutionError::Window)?;
+    let planes = src.require(need)?;
     if taps.iter().any(|&v| !v.into().is_finite()) {
-        return Err(ConvolutionError::Kernel);
+        return Err(ImageError::Kernel);
     }
     let r = taps.len() / 2;
     match axis {
@@ -291,7 +310,7 @@ fn rows<T: ConvolutionSample, const REPLICATE: bool>(
         let edge = |i: usize| {
             if REPLICATE {
                 let mut sum = T::Sum::default();
-                for (k, &t) in taps.iter().enumerate() {
+                for (k, &t) in taps.iter().rev().enumerate() {
                     let j = (i + k).saturating_sub(r).min(len - 1);
                     sum = sum.add(src[j], t);
                 }

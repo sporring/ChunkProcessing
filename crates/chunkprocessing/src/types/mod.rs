@@ -4,7 +4,7 @@ mod boundary;
 mod complex;
 mod plane_window;
 pub(crate) mod region;
-mod scalar;
+pub(crate) mod scalar;
 mod symmetric_matrix;
 mod vector;
 pub(crate) mod view;
@@ -15,7 +15,9 @@ mod window;
 pub use binary::Mask;
 pub use binary::{BinaryView, BinaryViewMut, ComparisonOperand};
 pub use boundary::Boundary;
-pub use complex::{Complex, Complex32, Complex64};
+pub use complex::{
+    complex_from_cartesian_into, complex_from_polar_into, Complex, Complex32, Complex64,
+};
 pub(crate) use plane_window::BinaryPlanes;
 pub use plane_window::{BinaryPlaneWindow, PlaneWindow};
 pub use region::{Halo, ImageError, Region, Shape};

@@ -16,7 +16,7 @@ class BackendTests(unittest.TestCase):
         self.backend = cp.open_backend()
 
     def test_public_signatures(self):
-        self.assertEqual(cp.API_REVISION, 3)
+        self.assertEqual(cp.API_REVISION, 4)
         self.assertIs(cp.open_backend(self.path), self.backend)
         for name in cp.__all__:
             if name in {"API_REVISION", "BackendUnavailableError", "open_backend"}:
@@ -76,13 +76,14 @@ class BackendTests(unittest.TestCase):
 
     def test_revision_and_exports(self):
         for revision, cause in [(None, "cp_v1_api_revision"), (1, "revision 1"),
-                                (2, "revision 2"), (3, "cp_v1_cross3_f64"), (4, None)]:
+                                (2, "revision 2"), (3, "revision 3"),
+                                (4, "cp_v1_cross3_f64"), (5, None)]:
             lib = Mock(wraps=cp._library())
             if revision is None:
                 del lib.cp_v1_api_revision
             else:
                 lib.cp_v1_api_revision.return_value = revision
-            if revision == 3:
+            if revision == 4:
                 lib.cp_v1_cross3_f64 = None
             with self.subTest(revision=revision), patch.object(cp._native.c, "CDLL", return_value=lib):
                 path = f"revision-{revision}"
@@ -93,7 +94,7 @@ class BackendTests(unittest.TestCase):
                     backend = cp.open_backend(path)
                     self.assertIs(cp.open_backend(path), backend)
                     lib.cp_v1_api_revision.assert_called_once()
-                    self.assertEqual(cp.API_REVISION, 3)
+                    self.assertEqual(cp.API_REVISION, 4)
 
 
     def test_sampling_views_and_identity(self):

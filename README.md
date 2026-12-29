@@ -18,7 +18,7 @@ buffer can be reused.
 The examples below use v0.1.0 unless marked as development features.
 For v0.2.0 development, build the bindings and native library from the
 same checkout. Local Python builds use `0.2.0.dev1`. Cargo and NuGet use
-`0.2.0-dev.1`. Both bindings require [numerical API revision 3 and ABI 1](spec/bindings.md#numerical-compatibility).
+`0.2.0-dev.1`. Both bindings require [numerical API revision 4 and ABI 2](spec/bindings.md#numerical-compatibility).
 
 ## Installation
 
@@ -131,14 +131,19 @@ or `median::median_windowed_into(window, radius, work, dst)`. See the
 [v0.2.0 signatures](spec/operations/argument-order.md) for multi-output calls.
 
 For [Gaussian smoothing](docs/API.md#gaussian-smoothing), prepare `let g = Gaussian::new([sz, sy, sx])?;`
-and call `g.apply(view, work, dst)` or `g.apply_windowed(window, work, dst)`.
+and call `g.apply(view, dst)` or `g.apply_windowed(window, work, dst)`.
 The default reflects at the physical image edges and runs one pass per
 active axis, using at most two scratch planes. To change only the exterior,
 use `let g = g.boundary(Boundary::Zero);`.
-For other kernels use `Convolution::new(kernel)?` or provide
-factors in XYZ execution order with `Convolution::separable([kx, ky, kz])?`.
-Query `workspace_len(shape)` for the caller-owned scratch length. See [working examples and paired
-operations](docs/API.md#whole-volumes-and-z-windows).
+
+For your own weights, use `Kernel::new(weights)?` or supply three 1D kernels
+in XYZ execution order with `Kernel::separable([kx, ky, kz])?`.
+Call `kernel.convolve(view, dst)` or `kernel.convolve_windowed(window, work, dst)`.
+
+These full-volume calls manage temporary storage automatically. Fixed kernels
+need none. To reuse storage, query `kernel.required_workspace(shape)?` in
+sample elements and call `kernel.convolve_with_workspace(view, work, dst)`.
+See [reusing Rust filters](docs/API.md#reuse-rust-filters).
 
 For a radius-one maximum in a deep stack, the interior output plane needs
 only three input planes. The host can keep those planes alive, lend them
@@ -164,9 +169,10 @@ storage contract and which entry points support streaming.
 ## What you can compute
 
 The [Rust module map](docs/API.md#rust-modules) follows the source
-directories. For example, use `color` for RGB channels,
-`structure_tensor` for eigensystems and `intensity` for ordered
-histogram replay. Python and .NET keep their own call names.
+directories. Use `convolution` for Gaussian smoothing and `derivatives` for
+Gaussian derivatives and structure tensors. Use `color` for RGB channels,
+`linear_algebra` for PCA and symmetric eigensystems, and `intensity` for
+ordered histogram replay. Python and .NET keep their own call names.
 
 The [shared types](docs/API.md#vector-fields-and-complex-samples) describe
 the storage. For example, `Vector3<&[f32]>` borrows the X, Y and Z
@@ -174,7 +180,7 @@ components of a vector image from three independent buffers.
 
 - [Filters](docs/API.md#filters) include median, convolution, Gaussian smoothing and derivatives.
 - [Morphology](docs/API.md#morphology) includes extrema, [exact and zonohedral ball operations](docs/API.md#ball-morphology-in-rust), connected components, bounding boxes and distance transforms. Import them from `chunkprocessing::morphology` in the Rust development API.
-- [Fourier transforms](docs/API.md#fourier-transforms) include real and complex transforms in all three languages. Rust and .NET also support separate XY and Z passes across independently allocated planes. In the Rust development API, `fft::compose_into` combines two channels and `fft::complex_into` transforms a complex volume with the `fft` feature.
+- [Fourier transforms](docs/API.md#fourier-transforms) include real and complex transforms in all three languages. Rust and .NET also support separate XY and Z passes across independently allocated planes. In Rust, use `types::complex_from_cartesian_into` or `types::complex_from_polar_into` to build complex samples. Enable the `fft` feature for `fft::forward_into` and `fft::inverse_into`.
 - [Resampling](docs/API.md#resampling) includes resizing, coordinate interpolation and affine transformations.
 - [Measurements and features](docs/API.md#measurements-and-features) include statistics, [histogram moments and thresholds](docs/API.md#histogram-queries), structure tensors and keypoint responses. Rust [borrows the six independent matrix entries](docs/API.md#named-symmetric-matrices-in-rust) separately. For [symmetric 3×3 matrices](docs/API.md#batched-symmetric-matrices), request eigenvalues, one direction or the full eigensystem.
 - [Packed binary images](docs/API.md#packed-binary-images) in the development sources support thresholding, comparisons, logic, morphology and foreground counts. Keep masks packed between operations or continue using byte masks.

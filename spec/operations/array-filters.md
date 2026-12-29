@@ -117,7 +117,7 @@ unsupported layouts with qim3d.
 
 In `chunkprocessing::morphology`, reuse `Neighborhood { offsets, boundary, cval }` with
 signed ZYX triples or `Rectangle { size, anchor, boundary, cval }` across
-operations. Query `workspace_len(op, src.shape())` in source elements
+operations. Query `required_workspace(op, src.shape())` in source elements
 or supply a `Shape<3>` before borrowing an image. Apply with
 `apply(src, op, work, dst)` or a named method such as
 `minimum(src, work, dst)`. A `View<T,3>` and `ViewMut<U,3>` carry the
@@ -130,11 +130,17 @@ Maximum, `dilate` for Dilation, `open` for Opening, `close` for Closing,
 offers `median`. Dilation reverses offsets even for an asymmetric anchor.
 Use `rank(src, op, work, dst)` for a separate result type. Preserve
 each kernel's existing scratch, validation and arithmetic. Use
-`gaussian::gaussian_with_boundary_into(src, &plan, boundary, cval, work, dst)` with a
+`convolution::gaussian_with_boundary_into(src, &plan, boundary, cval, work, dst)` with a
 `Gaussian::new(sigma)?` coefficient plan and
-`derivative::sobel_magnitude_into(src, rank, dst)`. Matching contiguous views supply
+`derivatives::sobel_magnitude_into(src, rank, dst)`. Matching contiguous views supply
 three ZYX extents. Rank two uses a leading one, or a middle one for rolling
 rows in compound morphology. Validate lengths and checked products.
+
+For generic Rust callers, `T: derivatives::SobelSample` accepts the reflected
+operator and `T: derivatives::WideSobel` accepts its widened integer variant.
+Both write `ViewMut<T::Output, 3>`. The output type is part of the public
+contract. Directional arithmetic and magnitude conversion are private and
+selected at compile time. See [integer promotion](array-analysis.md#integer-sobel).
 
 Private typed cp_v1_{neighborhood,gaussian_mode,sobel}_volume_SUFFIX
 symbols take the standard dense dimensions and source span. Neighborhood
@@ -147,9 +153,16 @@ for Sobel, scratch span. Null plus zero denotes no scratch.
 
 ## Rust modules and physical boundaries
 
-Import `convolution`, `derivative`, `gaussian` and `median` directly from
-`chunkprocessing`. Gaussian derivatives use `gaussian`. Finite differences
-and Sobel use `derivative`. Existing crate-root calls retain their signatures.
+Import `convolution`, `derivatives` and `median` directly from `chunkprocessing`.
+Gaussian and box smoothing use `convolution`, including `Gaussian`, its options,
+`GaussianPass`, `gaussian_into`, `gaussian_windowed_into` and `box_filter`.
+Sampled Gaussian derivatives use `derivatives::GaussianDerivative` with
+`derivatives::gaussian_derivative_into` or `derivatives::gaussian_integer_derivative_into`.
+The first-order helper and integer workspace query also live in `derivatives`.
+Use the same parameter record with zero orders for
+`convolution::gaussian_propagate_into`. Preserve the existing crate-root
+shortcuts, accumulation order, boundary and workspace rules across the move.
+The Python, .NET and private C entry points keep their names and signatures.
 
 Dense Gaussian and morphology operations share `types::Boundary`, also exported
 at the crate root. For a nonempty axis the public `Boundary::map` maps

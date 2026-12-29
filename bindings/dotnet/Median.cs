@@ -3,7 +3,7 @@ using System.Runtime.InteropServices;
 
 namespace ChunkProcessing;
 
-/// <summary>Positive volume dimensions ordered depth, height, width. X is contiguous.</summary>
+/// <summary>Specify the positive dimensions of a volume in depth, height, width order. X is contiguous.</summary>
 /// <param name="Depth">Number of planes along Z.</param>
 /// <param name="Height">Rows per plane along Y.</param>
 /// <param name="Width">Contiguous samples per row along X.</param>
@@ -103,7 +103,7 @@ public static unsafe partial class Native
     private static extern int cp_v1_median_u64(ulong depth, ulong height, ulong width, ulong z,
         PlaneDescriptor* src, ulong count, uint radius, ulong* dst, ulong len, ulong* scratch, ulong scratchLen);
 
-    /// <summary>Write one zero-exterior median plane. Use MedianRequirementsFor for the minimum or MedianPreferredScratchLength for faster integer paths.</summary>
+    /// <summary>Compute the neighborhood median for one XY plane using zero beyond the volume. Use MedianRequirementsFor for the minimum or MedianPreferredScratchLength for faster integer paths.</summary>
     /// <param name="shape">Logical depth, height and width in pixels, including planes outside this call.</param>
     /// <param name="z">Zero-based global Z of the first output plane.</param>
     /// <param name="src">Ordered borrowed XY planes covering the clipped input range. Each Z is global.</param>
@@ -114,7 +114,7 @@ public static unsafe partial class Native
         Span<byte> dst, Span<byte> scratch)
         => Median(shape, z, src, radius, dst, scratch, default);
 
-    /// <summary>Write one zero-exterior median plane. Use MedianRequirementsFor for the minimum or MedianPreferredScratchLength for faster integer paths.</summary>
+    /// <summary>Compute the neighborhood median for one XY plane using zero beyond the volume. Use MedianRequirementsFor for the minimum or MedianPreferredScratchLength for faster integer paths.</summary>
     /// <param name="shape">Logical depth, height and width in pixels, including planes outside this call.</param>
     /// <param name="z">Zero-based global Z of the first output plane.</param>
     /// <param name="src">Ordered borrowed XY planes covering the clipped input range. Each Z is global.</param>
@@ -126,7 +126,7 @@ public static unsafe partial class Native
         Span<byte> dst, Span<byte> scratch, Span<byte> planeWorkspace)
         => Median(shape, z, src, radius, dst, scratch, planeWorkspace);
 
-    /// <summary>Write one zero-exterior median plane. Use MedianRequirementsFor for the minimum or MedianPreferredScratchLength for faster integer paths.</summary>
+    /// <summary>Compute the neighborhood median for one XY plane using zero beyond the volume. Use MedianRequirementsFor for the minimum or MedianPreferredScratchLength for faster integer paths.</summary>
     /// <param name="shape">Logical depth, height and width in pixels, including planes outside this call.</param>
     /// <param name="z">Zero-based global Z of the first output plane.</param>
     /// <param name="src">Ordered borrowed XY planes covering the clipped input range. Each Z is global.</param>
@@ -137,7 +137,7 @@ public static unsafe partial class Native
         Span<ushort> dst, Span<ushort> scratch)
         => Median(shape, z, src, radius, dst, scratch, default);
 
-    /// <summary>Write one zero-exterior median plane. Use MedianRequirementsFor for the minimum or MedianPreferredScratchLength for faster integer paths.</summary>
+    /// <summary>Compute the neighborhood median for one XY plane using zero beyond the volume. Use MedianRequirementsFor for the minimum or MedianPreferredScratchLength for faster integer paths.</summary>
     /// <param name="shape">Logical depth, height and width in pixels, including planes outside this call.</param>
     /// <param name="z">Zero-based global Z of the first output plane.</param>
     /// <param name="src">Ordered borrowed XY planes covering the clipped input range. Each Z is global.</param>
@@ -149,7 +149,7 @@ public static unsafe partial class Native
         Span<ushort> dst, Span<ushort> scratch, Span<byte> planeWorkspace)
         => Median(shape, z, src, radius, dst, scratch, planeWorkspace);
 
-    /// <summary>Write one zero-exterior median plane. Size inputs and typed scratch with MedianRequirementsFor.</summary>
+    /// <summary>Compute the neighborhood median for one XY plane using zero beyond the volume. Size inputs and typed scratch with MedianRequirementsFor.</summary>
     /// <param name="shape">Logical depth, height and width in pixels, including planes outside this call.</param>
     /// <param name="z">Zero-based global Z of the first output plane.</param>
     /// <param name="src">Ordered borrowed XY planes covering the clipped input range. Each Z is global.</param>
@@ -160,7 +160,7 @@ public static unsafe partial class Native
         Span<int> dst, Span<int> scratch)
         => Median(shape, z, src, radius, dst, scratch, default);
 
-    /// <summary>Write one zero-exterior median plane. Size inputs and typed scratch with MedianRequirementsFor.</summary>
+    /// <summary>Compute the neighborhood median for one XY plane using zero beyond the volume. Size inputs and typed scratch with MedianRequirementsFor.</summary>
     /// <param name="shape">Logical depth, height and width in pixels, including planes outside this call.</param>
     /// <param name="z">Zero-based global Z of the first output plane.</param>
     /// <param name="src">Ordered borrowed XY planes covering the clipped input range. Each Z is global.</param>
@@ -172,7 +172,7 @@ public static unsafe partial class Native
         Span<int> dst, Span<int> scratch, Span<byte> planeWorkspace)
         => Median(shape, z, src, radius, dst, scratch, planeWorkspace);
 
-    /// <summary>Write one zero-exterior median plane. Size inputs and typed scratch with MedianRequirementsFor.</summary>
+    /// <summary>Compute the neighborhood median for one XY plane using zero beyond the volume. Size inputs and typed scratch with MedianRequirementsFor.</summary>
     /// <param name="shape">Logical depth, height and width in pixels, including planes outside this call.</param>
     /// <param name="z">Zero-based global Z of the first output plane.</param>
     /// <param name="src">Ordered borrowed XY planes covering the clipped input range. Each Z is global.</param>
@@ -183,7 +183,7 @@ public static unsafe partial class Native
         Span<float> dst, Span<float> scratch)
         => Median(shape, z, src, radius, dst, scratch, default);
 
-    /// <summary>Write one zero-exterior median plane. Size inputs and typed scratch with MedianRequirementsFor.</summary>
+    /// <summary>Compute the neighborhood median for one XY plane using zero beyond the volume. Size inputs and typed scratch with MedianRequirementsFor.</summary>
     /// <param name="shape">Logical depth, height and width in pixels, including planes outside this call.</param>
     /// <param name="z">Zero-based global Z of the first output plane.</param>
     /// <param name="src">Ordered borrowed XY planes covering the clipped input range. Each Z is global.</param>
@@ -195,7 +195,7 @@ public static unsafe partial class Native
         Span<float> dst, Span<float> scratch, Span<byte> planeWorkspace)
         => Median(shape, z, src, radius, dst, scratch, planeWorkspace);
 
-    /// <summary>Write one zero-exterior median plane. Size inputs and typed scratch with MedianRequirementsFor.</summary>
+    /// <summary>Compute the neighborhood median for one XY plane using zero beyond the volume. Size inputs and typed scratch with MedianRequirementsFor.</summary>
     /// <param name="shape">Logical depth, height and width in pixels, including planes outside this call.</param>
     /// <param name="z">Zero-based global Z of the first output plane.</param>
     /// <param name="src">Ordered borrowed XY planes covering the clipped input range. Each Z is global.</param>
@@ -206,7 +206,7 @@ public static unsafe partial class Native
         Span<long> dst, Span<long> scratch)
         => Median(shape, z, src, radius, dst, scratch, default);
 
-    /// <summary>Write one zero-exterior median plane. Size inputs and typed scratch with MedianRequirementsFor.</summary>
+    /// <summary>Compute the neighborhood median for one XY plane using zero beyond the volume. Size inputs and typed scratch with MedianRequirementsFor.</summary>
     /// <param name="shape">Logical depth, height and width in pixels, including planes outside this call.</param>
     /// <param name="z">Zero-based global Z of the first output plane.</param>
     /// <param name="src">Ordered borrowed XY planes covering the clipped input range. Each Z is global.</param>
@@ -218,7 +218,7 @@ public static unsafe partial class Native
         Span<long> dst, Span<long> scratch, Span<byte> planeWorkspace)
         => Median(shape, z, src, radius, dst, scratch, planeWorkspace);
 
-    /// <summary>Write one zero-exterior median plane. Size inputs and typed scratch with MedianRequirementsFor.</summary>
+    /// <summary>Compute the neighborhood median for one XY plane using zero beyond the volume. Size inputs and typed scratch with MedianRequirementsFor.</summary>
     /// <param name="shape">Logical depth, height and width in pixels, including planes outside this call.</param>
     /// <param name="z">Zero-based global Z of the first output plane.</param>
     /// <param name="src">Ordered borrowed XY planes covering the clipped input range. Each Z is global.</param>
@@ -229,7 +229,7 @@ public static unsafe partial class Native
         Span<ulong> dst, Span<ulong> scratch)
         => Median(shape, z, src, radius, dst, scratch, default);
 
-    /// <summary>Write one zero-exterior median plane. Size inputs and typed scratch with MedianRequirementsFor.</summary>
+    /// <summary>Compute the neighborhood median for one XY plane using zero beyond the volume. Size inputs and typed scratch with MedianRequirementsFor.</summary>
     /// <param name="shape">Logical depth, height and width in pixels, including planes outside this call.</param>
     /// <param name="z">Zero-based global Z of the first output plane.</param>
     /// <param name="src">Ordered borrowed XY planes covering the clipped input range. Each Z is global.</param>

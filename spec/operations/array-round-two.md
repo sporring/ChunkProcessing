@@ -14,8 +14,8 @@ overflow and writable separation before mutation. No image staging.
 ## Filters
 
 * `sobel_magnitude_into(src, out, work=None, *, directional="wide")`
-  is opt-in. Keep wrap as default and existing saturate unchanged.
-  Rust `derivative::sobel_wide_into(src, rank, dst)` uses
+  is opt-in. The default is `directional="wrap"`.
+  Rust `derivatives::sobel_wide_into(src, rank, dst)` uses
   reflected [-1,0,1] and [1,2,1] along other axes without normalization.
   Signed or unsigned 8/16/32-bit inputs give Float16/32/64 outputs respectively.
   Each signed Int64 direction is bounded by 16 times the input range.

@@ -203,7 +203,7 @@ fn apply<const N: usize>(
             // eigenbasis rotations even on the Jacobi fallback.
             let [a, b, c, d, e, f] = m;
             let mut values = [0.; 3];
-            super::jacobi::<false>(
+            super::eigen::jacobi::<false>(
                 &mut [a, b, c, b, d, e, c, e, f],
                 &mut values,
                 &mut [],

@@ -10,7 +10,7 @@
 //! let spatial = Shape::new([2, 3, 5])?;
 //! let spectrum = Shape::new([2, 3, 3])?;
 //! fft::forward_real_into(View::new(&x, spatial)?, ViewMut::new(&mut f, spectrum)?)?;
-//! fft::inverse_real_consume(ViewMut::new(&mut f, spectrum)?, ViewMut::new(&mut y, spatial)?)?;
+//! fft::inverse_real_destructive_into(ViewMut::new(&mut f, spectrum)?, ViewMut::new(&mut y, spatial)?)?;
 //! assert!(y.iter().all(|v| (v - 1.).abs() < 1e-5));
 //! # Ok(())
 //! # }
@@ -48,7 +48,8 @@ fn real_plan(spatial: Shape<3>, spectrum: Shape<3>) -> Result<Plan> {
 }
 
 /// Transform real samples into a packed spectrum of shape `[D,H,W/2+1]`.
-/// Preserves the input using a temporary row of W floats.
+/// Preserves the input using a temporary row of W floats. If the input can
+/// be overwritten, [`forward_real_destructive_into`] avoids copying each row.
 ///
 /// # Arguments
 ///
@@ -63,15 +64,38 @@ pub fn forward_real_into(src: View<f32, 3>, mut dst: ViewMut<Complex32, 3>) -> R
     plan.forward_real_into(src, &mut row, &mut plan.scratch(false)?, dst)
 }
 
-/// Invert a packed spectrum, overwriting it to avoid a full spectrum copy.
-/// The destination supplies the original width, including odd widths.
+/// Transform a disposable real image into a separate packed complex spectrum.
+///
+/// This lends each X row directly to the FFT, avoiding a temporary row and
+/// a copy of every input sample. The caller retains both buffers. To keep
+/// the image intact, use [`forward_real_into`].
 ///
 /// # Arguments
 ///
-/// * `src` — Packed spectrum overwritten during the transform. Preserve a copy only if it is
-///   needed again.
+/// * `src` — Writable contiguous image. Its contents are unspecified after execution.
+/// * `dst` — Complex spectrum of shape `[D, H, W / 2 + 1]`, with integer division.
+pub fn forward_real_destructive_into(
+    mut src: ViewMut<f32, 3>,
+    mut dst: ViewMut<Complex32, 3>,
+) -> Result<()> {
+    let shape = src.region().shape();
+    let spectrum = dst.region().shape();
+    let (src, dst) = (dense_mut(&mut src)?, dense_mut(&mut dst)?);
+    let plan = real_plan(shape, spectrum)?;
+    plan.forward_real_destructive_into(src, &mut plan.scratch(false)?, dst)
+}
+
+/// Reconstruct a real image in `dst` using the packed spectrum in `src` as workspace.
+///
+/// The inverse Z and Y passes reuse `src` for intermediate values. The final
+/// X pass writes normalized real samples to `dst`. This saves a full spectrum
+/// copy. Use [`inverse_real_into`] if you need the original spectrum again.
+///
+/// # Arguments
+///
+/// * `src` — Writable packed spectrum. Its contents are unspecified after execution.
 /// * `dst` — Spatial samples at the original width, including odd widths.
-pub fn inverse_real_consume(
+pub fn inverse_real_destructive_into(
     mut src: ViewMut<Complex32, 3>,
     mut dst: ViewMut<f32, 3>,
 ) -> Result<()> {
@@ -79,11 +103,12 @@ pub fn inverse_real_consume(
     let spectrum = src.region().shape();
     let (src, dst) = (dense_mut(&mut src)?, dense_mut(&mut dst)?);
     let plan = real_plan(shape, spectrum)?;
-    plan.inverse_real_consume(src, &mut plan.scratch(true)?, dst)
+    plan.inverse_real_destructive_into(src, &mut plan.scratch(true)?, dst)
 }
 
-/// Invert a packed spectrum, preserving it with one writable packed spectrum.
-/// Use [inverse_real_consume] to avoid that allocation.
+/// Reconstruct a real image in `dst` while preserving the original spectrum in `src`.
+/// This allocates one writable copy of the spectrum. Use
+/// [`inverse_real_destructive_into`] to avoid that allocation.
 ///
 /// # Arguments
 ///
@@ -99,18 +124,30 @@ pub fn inverse_real_into(src: View<Complex32, 3>, mut dst: ViewMut<f32, 3>) -> R
     let mut copy = Vec::new();
     copy.try_reserve_exact(src.len()).map_err(|_| Workspace)?;
     copy.extend_from_slice(src);
-    plan.inverse_real_consume(&mut copy, &mut plan.scratch(true)?, dst)
+    plan.inverse_real_destructive_into(&mut copy, &mut plan.scratch(true)?, dst)
 }
 
-/// Transform a full complex volume into a separate destination of equal shape.
-/// Set `inverse` to true for the normalized inverse.
+/// Compute the unscaled Fourier transform of a complex volume, preserving the input.
 ///
 /// # Arguments
 ///
-/// * `src` — Borrowed samples in contiguous row-major order.
-/// * `inverse` — Select the normalized inverse when true. The forward transform is unscaled.
-/// * `dst` — Separate storage of the matching logical size.
-pub fn complex_into(
+/// * `src` — Contiguous complex samples in ZYX order.
+/// * `dst` — Separate full spectrum of the same shape.
+pub fn forward_into(src: View<Complex32, 3>, dst: ViewMut<Complex32, 3>) -> Result<()> {
+    transform_into(src, false, dst)
+}
+
+/// Reconstruct a complex volume from a full spectrum, dividing by the sample count.
+///
+/// # Arguments
+///
+/// * `src` — Contiguous unshifted complex spectrum, preserved on return.
+/// * `dst` — Separate complex image of the same shape.
+pub fn inverse_into(src: View<Complex32, 3>, dst: ViewMut<Complex32, 3>) -> Result<()> {
+    transform_into(src, true, dst)
+}
+
+fn transform_into(
     src: View<Complex32, 3>,
     inverse: bool,
     mut dst: ViewMut<Complex32, 3>,
@@ -121,21 +158,32 @@ pub fn complex_into(
     }
     let (src, dst) = (dense(src)?, dense_mut(&mut dst)?);
     let plan = Plan::complex(shape)?;
-    plan.complex_into(src, inverse, &mut plan.scratch(inverse)?, dst)
+    plan.transform_into(src, inverse, &mut plan.scratch(inverse)?, dst)
 }
 
-/// Transform a full complex volume in place. Set `inverse` to true for
-/// the normalized inverse.
+/// Replace a complex image with its unscaled Fourier spectrum.
 ///
 /// # Arguments
 ///
-/// * `data` — Exclusive complex samples in the planned layout. The result replaces the input.
-/// * `inverse` — Select the normalized inverse when true. The forward transform is unscaled.
-pub fn complex_in_place(mut data: ViewMut<Complex32, 3>, inverse: bool) -> Result<()> {
+/// * `data` — Contiguous complex volume in ZYX order.
+pub fn forward_in_place(data: ViewMut<Complex32, 3>) -> Result<()> {
+    transform_in_place(data, false)
+}
+
+/// Replace a full complex spectrum with its normalized inverse transform.
+///
+/// # Arguments
+///
+/// * `data` — Contiguous unshifted spectrum in ZYX order.
+pub fn inverse_in_place(data: ViewMut<Complex32, 3>) -> Result<()> {
+    transform_in_place(data, true)
+}
+
+fn transform_in_place(mut data: ViewMut<Complex32, 3>, inverse: bool) -> Result<()> {
     let shape = data.region().shape();
     let data = dense_mut(&mut data)?;
     let plan = Plan::complex(shape)?;
-    plan.complex_in_place(data, inverse, &mut plan.scratch(inverse)?)
+    plan.transform_in_place(data, inverse, &mut plan.scratch(inverse)?)
 }
 
 /// Immutable, shareable transform. Planning allocates tables. Execution
@@ -215,7 +263,8 @@ impl Volume {
 }
 
 impl Plan {
-    /// Real to packed complex and back. Keep the original width for the inverse.
+    /// Prepare a reusable Fourier transform between real images and packed complex spectra. Keep
+    /// the original width for the inverse.
     ///
     /// # Arguments
     ///
@@ -231,7 +280,7 @@ impl Plan {
         )))
     }
 
-    /// Full complex spectrum in both directions.
+    /// Prepare forward and inverse Fourier transforms for complex data with a full spectrum.
     ///
     /// # Arguments
     ///
@@ -250,8 +299,9 @@ impl Plan {
         )))
     }
 
-    /// Plan only the transformed axis. The number of signals can vary
-    /// between calls to [Self::complex_1d_in_place].
+    /// Prepare a one-dimensional Fourier transform for batches of equal-length signals. The
+    /// number of signals can vary between calls to [`Self::forward_1d_in_place`]
+    /// and [`Self::inverse_1d_in_place`].
     ///
     /// # Arguments
     ///
@@ -268,13 +318,19 @@ impl Plan {
         crate::types::filled(self.work_len(inverse), C::default())
     }
 
-    /// Complex scratch count, excluding the additional real forward row.
-    ///
-    /// # Arguments
-    ///
-    /// * `inverse` — Select the normalized inverse when true. The forward transform is
-    ///   unscaled.
-    pub fn work_len(&self, inverse: bool) -> usize {
+    /// Return the forward scratch length in [`Complex32`] elements.
+    /// The preserving real forward also requires a separate row of W Float32 samples.
+    pub fn forward_work_len(&self) -> usize {
+        self.work_len(false)
+    }
+
+    /// Return the inverse scratch length in [`Complex32`] elements.
+    /// The preserving real inverse also requires a writable packed spectrum.
+    pub fn inverse_work_len(&self) -> usize {
+        self.work_len(true)
+    }
+
+    fn work_len(&self, inverse: bool) -> usize {
         let i = inverse as usize;
         let (volume, x, k) = match &self.0 {
             Transform::Real(v, f, b) => {
@@ -317,14 +373,14 @@ impl Plan {
         Ok(())
     }
 
-    /// Preserve real input with one reusable row of at least W floats.
+    /// Compute the packed Fourier spectrum of a real image while preserving the input. Supply a
+    /// reusable row of at least W floats.
     ///
     /// # Arguments
     ///
     /// * `src` — Borrowed samples in contiguous row-major order.
     /// * `row` — Reusable real buffer for at least one row of width W.
-    /// * `work` — Complex scratch elements from work_len for the selected direction, separate
-    ///   from row or spectrum storage.
+    /// * `work` — At least [`Self::forward_work_len`] complex scratch elements.
     /// * `dst` — Complex bins in ZYX order with X length floor(W/2) + 1.
     pub fn forward_real_into(
         &self,
@@ -333,31 +389,66 @@ impl Plan {
         work: &mut [C],
         dst: &mut [C],
     ) -> Result<()> {
+        self.forward_real(Some(src), row, work, dst)
+    }
+
+    /// Transform a disposable real image into a separate packed spectrum without a row copy.
+    ///
+    /// # Arguments
+    ///
+    /// * `src` — Exclusive real image of the planned shape. Its contents are unspecified
+    ///   after execution. Use [`Self::forward_real_into`] to preserve them.
+    /// * `work` — At least [`Self::forward_work_len`] complex scratch elements.
+    /// * `dst` — Packed complex spectrum with X length floor(W/2) + 1.
+    pub fn forward_real_destructive_into(
+        &self,
+        src: &mut [f32],
+        work: &mut [C],
+        dst: &mut [C],
+    ) -> Result<()> {
+        self.forward_real(None, src, work, dst)
+    }
+
+    fn forward_real(
+        &self,
+        input: Option<&[f32]>,
+        buffer: &mut [f32],
+        work: &mut [C],
+        dst: &mut [C],
+    ) -> Result<()> {
         let Transform::Real(volume, f, _) = &self.0 else {
             return Err(Kernel);
         };
-        self.check_real(volume, src.len(), dst.len(), work.len(), false)?;
+        let n = input.map_or(buffer.len(), <[f32]>::len);
+        self.check_real(volume, n, dst.len(), work.len(), false)?;
         let w = volume.shape[2];
         let k = w / 2 + 1;
-        let row = row.get_mut(..w).ok_or(Workspace)?;
-        for (s, d) in src.chunks_exact(w).zip(dst.chunks_exact_mut(k)) {
-            row.copy_from_slice(s);
-            f.process_with_scratch(row, d, work).map_err(|_| Kernel)?;
+        let bins = dst.chunks_exact_mut(k);
+        if let Some(src) = input {
+            let row = buffer.get_mut(..w).ok_or(Workspace)?;
+            for (s, d) in src.chunks_exact(w).zip(bins) {
+                row.copy_from_slice(s);
+                f.process_with_scratch(row, d, work).map_err(|_| Kernel)?;
+            }
+        } else {
+            for (s, d) in buffer.chunks_exact_mut(w).zip(bins) {
+                f.process_with_scratch(s, d, work).map_err(|_| Kernel)?;
+            }
         }
         volume.yz(None, dst, k, false, work);
         Ok(())
     }
 
-    /// Preserve the input using a separate writable packed spectrum.
-    /// Supply at least src.len() complex values in spectrum in addition to work_len(true).
+    /// Reconstruct a real image from its packed spectrum. Preserve the input using a separate
+    /// writable packed spectrum.
+    /// Supply at least src.len() complex values in spectrum in addition to [`Self::inverse_work_len`].
     ///
     /// # Arguments
     ///
     /// * `src` — Borrowed spectrum in unshifted frequency order.
     /// * `spectrum` — Temporary packed spectrum with at least as many complex elements as the
     ///   input.
-    /// * `work` — Complex scratch elements from work_len for the selected direction, separate
-    ///   from row or spectrum storage.
+    /// * `work` — At least [`Self::inverse_work_len`] complex scratch elements.
     /// * `dst` — Spatial samples at the original width, including odd widths.
     pub fn inverse_real_into(
         &self,
@@ -369,16 +460,18 @@ impl Plan {
         self.inverse_real(Some(src), spectrum, work, dst)
     }
 
-    /// Consume the packed Hermitian spectrum, writing normalized real output.
+    /// Reconstruct a real image in `dst` using the packed spectrum in `src` as workspace.
+    ///
+    /// The intermediate results overwrite the spectrum. The normalized real
+    /// output goes into a separate buffer. Use [`Self::inverse_real_into`]
+    /// to preserve the spectrum with an additional caller-owned buffer.
     ///
     /// # Arguments
     ///
-    /// * `src` — Packed spectrum overwritten during the transform. Preserve a copy only if it
-    ///   is needed again.
-    /// * `work` — Complex scratch elements from work_len for the selected direction, separate
-    ///   from row or spectrum storage.
+    /// * `src` — Writable packed spectrum. Its contents are unspecified after execution.
+    /// * `work` — At least [`Self::inverse_work_len`] complex scratch elements.
     /// * `dst` — Spatial samples at the original width, including odd widths.
-    pub fn inverse_real_consume(
+    pub fn inverse_real_destructive_into(
         &self,
         src: &mut [C],
         work: &mut [C],
@@ -428,17 +521,29 @@ impl Plan {
         Ok(())
     }
 
-    /// Preserve a complex volume, writing the full result into dst.
+    /// Compute the unscaled Fourier transform of a complex volume, preserving the input.
     ///
     /// # Arguments
     ///
-    /// * `src` — Borrowed samples in contiguous row-major order.
-    /// * `inverse` — Select the normalized inverse when true. The forward transform is
-    ///   unscaled.
-    /// * `work` — Complex scratch elements from work_len for the selected direction, separate
-    ///   from row or spectrum storage.
-    /// * `dst` — Separate storage of the matching logical size.
-    pub fn complex_into(
+    /// * `src` — Complex samples of the planned shape.
+    /// * `work` — At least [`Self::forward_work_len`] complex scratch elements.
+    /// * `dst` — Separate full spectrum of the same shape.
+    pub fn forward_into(&self, src: &[C], work: &mut [C], dst: &mut [C]) -> Result<()> {
+        self.transform_into(src, false, work, dst)
+    }
+
+    /// Reconstruct a complex volume from a full spectrum, dividing by the sample count.
+    ///
+    /// # Arguments
+    ///
+    /// * `src` — Unshifted spectrum of the planned shape, preserved on return.
+    /// * `work` — At least [`Self::inverse_work_len`] complex scratch elements.
+    /// * `dst` — Separate complex image of the same shape.
+    pub fn inverse_into(&self, src: &[C], work: &mut [C], dst: &mut [C]) -> Result<()> {
+        self.transform_into(src, true, work, dst)
+    }
+
+    fn transform_into(
         &self,
         src: &[C],
         inverse: bool,
@@ -462,29 +567,34 @@ impl Plan {
         Ok(())
     }
 
-    /// Transform a complex volume or a dense interleaved batch on a 1D plan.
+    /// Replace a complex volume or interleaved 1D batch with its unscaled Fourier transform.
     ///
     /// # Arguments
     ///
-    /// * `data` — Exclusive complex samples in the planned layout. The result replaces the
-    ///   input.
-    /// * `inverse` — Select the normalized inverse when true. The forward transform is
-    ///   unscaled.
-    /// * `work` — Complex scratch elements from work_len for the selected direction, separate
-    ///   from row or spectrum storage.
-    pub fn complex_in_place(
-        &self,
-        mut data: &mut [C],
-        inverse: bool,
-        work: &mut [C],
-    ) -> Result<()> {
+    /// * `data` — All complex samples in the planned layout.
+    /// * `work` — At least [`Self::forward_work_len`] complex scratch elements.
+    pub fn forward_in_place(&self, data: &mut [C], work: &mut [C]) -> Result<()> {
+        self.transform_in_place(data, false, work)
+    }
+
+    /// Replace a full complex spectrum or interleaved 1D batch with its normalized inverse.
+    ///
+    /// # Arguments
+    ///
+    /// * `data` — All complex bins in the planned layout.
+    /// * `work` — At least [`Self::inverse_work_len`] complex scratch elements.
+    pub fn inverse_in_place(&self, data: &mut [C], work: &mut [C]) -> Result<()> {
+        self.transform_in_place(data, true, work)
+    }
+
+    fn transform_in_place(&self, mut data: &mut [C], inverse: bool, work: &mut [C]) -> Result<()> {
         if let Transform::Complex1d(axis) = &self.0 {
             let length = axis.length();
             if !data.len().is_multiple_of(length) {
                 return Err(Buffer);
             }
             let batch_size = data.len() / length;
-            return self.complex_1d_in_place(
+            return self.transform_1d_in_place(
                 std::slice::from_mut(&mut data),
                 batch_size,
                 inverse,
@@ -519,11 +629,33 @@ impl Plan {
     ///   the batch.
     /// * `batch_size` — Number of independent signals at each position along the transformed
     ///   axis.
-    /// * `inverse` — Select the normalized inverse when true. The forward transform is
-    ///   unscaled.
-    /// * `work` — Complex scratch elements from work_len for the selected direction, separate
-    ///   from row or spectrum storage.
-    pub fn complex_1d_in_place<T: AsMut<[C]>>(
+    /// * `work` — At least [`Self::forward_work_len`] complex scratch elements.
+    pub fn forward_1d_in_place<T: AsMut<[C]>>(
+        &self,
+        blocks: &mut [T],
+        batch_size: usize,
+        work: &mut [C],
+    ) -> Result<()> {
+        self.transform_1d_in_place(blocks, batch_size, false, work)
+    }
+
+    /// Invert a batch of complex spectra, dividing each signal by its length.
+    ///
+    /// # Arguments
+    ///
+    /// * `blocks` — Consecutive blocks in the layout of [`Self::forward_1d_in_place`].
+    /// * `batch_size` — Number of independent signals at each position along the axis.
+    /// * `work` — At least [`Self::inverse_work_len`] complex scratch elements.
+    pub fn inverse_1d_in_place<T: AsMut<[C]>>(
+        &self,
+        blocks: &mut [T],
+        batch_size: usize,
+        work: &mut [C],
+    ) -> Result<()> {
+        self.transform_1d_in_place(blocks, batch_size, true, work)
+    }
+
+    fn transform_1d_in_place<T: AsMut<[C]>>(
         &self,
         blocks: &mut [T],
         batch_size: usize,

@@ -211,6 +211,23 @@ Start with these responsibilities as modules where practical. Split crates when 
 
 ## Memory
 
+### Automatic and caller-managed workspace
+
+> Memory management should be explicit when requested and automatic otherwise, with predictable bounds in both cases.
+
+For prepared filters, make the ordinary full-volume call manage temporary
+storage. The caller still lends the input and supplies the destination.
+Offer a `required_workspace` query in documented element units and a
+`_with_workspace` method for callers that pool storage or repeat a computation.
+Prepared windowed methods take caller workspace directly so a streaming
+host can budget one buffer per worker and reuse it across slabs.
+
+Both routes share the numerical implementation. Validate layouts and sizes
+before allocating, skip allocation when no scratch is needed and return a
+workspace error before writing if storage is unavailable or too small.
+Document when scratch grows with the volume. For operations with multiple
+typed buffers or a choice of algorithms, keep those costs explicit.
+
 ### One buffer contract
 
 | Object | Purpose |

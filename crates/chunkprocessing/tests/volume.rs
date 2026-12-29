@@ -1,5 +1,5 @@
 use chunkprocessing::{
-    derivative, median, morphology,
+    derivatives, median, morphology,
     resampling::{self, Interpolation::*},
     *,
 };
@@ -171,8 +171,7 @@ fn ranks_convolution_and_transforms() {
     let mut bits = [77; 45];
     let mut work = [0.; 27];
     let before = allocations::count();
-    threshold_into(
-        src,
+    src.compare_into(
         112.,
         Comparison::Greater,
         ViewMut::new(&mut bits, dims).unwrap(),
@@ -195,17 +194,20 @@ fn ranks_convolution_and_transforms() {
     assert_eq!(out[22], 112.);
     let k = View::new(&[1., 2., 3.], Shape::new([3, 1, 1]).unwrap()).unwrap();
     convolve_into(src, k, dest(&mut out)).unwrap();
-    assert_eq!(out[22], 872.);
+    assert_eq!(out[22], 472.);
     let expected = out;
+    correlate_into(src, k, dest(&mut out)).unwrap();
+    assert_eq!(out[22], 872.);
+    let correlation = out;
     correlate_wide_into(src, k, dest(&mut out)).unwrap();
-    assert_eq!(out, expected);
+    assert_eq!(out, correlation);
     convolve_axis_into(src, Axis::Z, &[1., 2., 3.], dest(&mut out)).unwrap();
     assert_eq!(out, expected);
-    derivative::derivative_into(src, 0, 1, dest(&mut out)).unwrap();
+    derivatives::partial_into(src, 0, 1, dest(&mut out)).unwrap();
     assert_eq!(out[22], -100.);
-    derivative::sobel_into(src, dest(&mut out)).unwrap();
+    derivatives::sobel_into(src, dest(&mut out)).unwrap();
     let mut sobel = [0.; 45];
-    derivative::sobel_windowed_into(Window::whole(&a, dims).unwrap(), dest(&mut sobel)).unwrap();
+    derivatives::sobel_windowed_into(Window::whole(&a, dims).unwrap(), dest(&mut sobel)).unwrap();
     assert_eq!(out[..45], sobel);
     resampling::crop_into(
         src,
@@ -229,6 +231,47 @@ fn fields<const N: usize>(a: &mut [[f32; 28]; N]) -> [ViewMut<'_, f32, 3>; N] {
     a.each_mut()
         .map(|x| ViewMut::new(x, Shape::new([3; 3]).unwrap()).unwrap())
 }
+
+#[test]
+fn convolution_automatic_workspace_is_bounded_and_matches_borrowed_storage() {
+    let shape = Shape::new([8, 2, 3]).unwrap();
+    let data: [u16; 48] = std::array::from_fn(|i| (3 * i + 1) as u16);
+    let src = View::new(&data, shape).unwrap();
+    let taps = [0.25f32, 0.5, 0.25];
+    let fixed = Kernel::new(View::new(&taps, Shape::new([1, 1, 3]).unwrap()).unwrap()).unwrap();
+    let separable = Kernel::separable([&[0.5], &[2.], &taps]).unwrap();
+    for (kernel, n) in [(fixed, 0), (separable, 24)] {
+        assert_eq!(kernel.required_workspace(shape), Ok(n));
+        let mut work = [0; 24];
+        let mut expected = [99; 49];
+        let mut actual = [99; 49];
+        let before = allocations::count();
+        kernel
+            .convolve_with_workspace(
+                src,
+                &mut work[..n],
+                ViewMut::new(&mut expected, shape).unwrap(),
+            )
+            .unwrap();
+        assert_eq!(allocations::count(), before);
+        let bytes = allocations::bytes();
+        kernel
+            .convolve(src, ViewMut::new(&mut actual, shape).unwrap())
+            .unwrap();
+        assert_eq!(allocations::count() - before, usize::from(n != 0));
+        assert_eq!(allocations::bytes() - bytes, n * size_of::<u16>());
+        assert_eq!(actual, expected);
+        assert_eq!(actual[48], 99);
+
+        let mut wrong = [77; 6];
+        let dst = ViewMut::new(&mut wrong, Shape::new([1, 2, 3]).unwrap()).unwrap();
+        let before = allocations::count();
+        assert_eq!(kernel.convolve(src, dst), Err(ImageError::Layout));
+        assert_eq!(allocations::count(), before);
+        assert_eq!(wrong, [77; 6]);
+    }
+}
+
 #[test]
 fn stencils_and_prepared_plans() {
     let a: [f32; 27] = std::array::from_fn(|i| {
@@ -241,23 +284,28 @@ fn stencils_and_prepared_plans() {
     let mut lap = [99.; 28];
     let mode = GaussianOptions::XYZ_ZERO;
     let gaussian = Gaussian::with_options([1.; 3], Some([1; 3]), mode).unwrap();
-    let mut work = vec![0.; gaussian.workspace_len(src.shape()).unwrap()];
+    let mut work = vec![0.; gaussian.required_workspace(src.shape()).unwrap()];
     let tensor = StructureTensor::new(None, None).unwrap();
-    let mut tmp = vec![0.; tensor.workspace_len(src.shape(), src.region()).unwrap()];
+    let mut tmp = vec![
+        0.;
+        tensor
+            .required_workspace(src.shape(), src.region())
+            .unwrap()
+    ];
     let before = allocations::count();
     let mut bad = fields(&mut g);
     bad[2] = ViewMut::new(&mut lap, Shape::new([1, 3, 3]).unwrap()).unwrap();
     assert_eq!(
-        derivative::gradient_into(src, PlaneBoundary::Zero, bad),
+        derivatives::gradient_into(src, Boundary::Zero, bad),
         Err(ImageError::Layout)
     );
     assert_eq!(g, [[99.; 28]; 3]);
     let planes = [&a[..9], &a[9..18], &a[18..]];
     let win = PlaneWindow::new(Shape::new([3; 3]).unwrap(), 0, &planes).unwrap();
-    for b in [PlaneBoundary::Zero, PlaneBoundary::Replicate] {
-        derivative::gradient_into(src, b, fields(&mut g)).unwrap();
-        derivative::hessian_into(src, b, SymmetricMatrix3::from_array(fields(&mut h))).unwrap();
-        derivative::laplacian_into(
+    for b in [Boundary::Zero, Boundary::Nearest] {
+        derivatives::gradient_into(src, b, fields(&mut g)).unwrap();
+        derivatives::hessian_into(src, b, SymmetricMatrix3::from_array(fields(&mut h))).unwrap();
+        derivatives::laplacian_into(
             src,
             b,
             ViewMut::new(&mut lap, Shape::new([3; 3]).unwrap()).unwrap(),
@@ -268,7 +316,7 @@ fn stencils_and_prepared_plans() {
         assert_eq!(lap[13], 12.);
         for z in 0..3 {
             let mut reference = [[0.; 9]; 3];
-            derivative::gradient_plane_with_boundary_into(
+            derivatives::gradient_plane_with_boundary_into(
                 win,
                 z,
                 b,
@@ -282,15 +330,15 @@ fn stencils_and_prepared_plans() {
     }
     assert_eq!(lap[27], 99.);
     assert_eq!(
-        tensor.apply(src, &mut [], SymmetricMatrix3::from_array(fields(&mut h))),
+        tensor.apply_with_workspace(src, &mut [], SymmetricMatrix3::from_array(fields(&mut h))),
         Err(ImageError::Workspace)
     );
     tensor
-        .apply(src, &mut tmp, SymmetricMatrix3::from_array(fields(&mut h)))
+        .apply_with_workspace(src, &mut tmp, SymmetricMatrix3::from_array(fields(&mut h)))
         .unwrap();
     assert_eq!(h.map(|x| x[13]), [25., 40., 55., 64., 88., 121.]);
     gaussian
-        .apply(
+        .apply_with_workspace(
             src,
             &mut work,
             ViewMut::new(&mut lap, Shape::new([3; 3]).unwrap()).unwrap(),
@@ -298,6 +346,23 @@ fn stencils_and_prepared_plans() {
         .unwrap();
     assert_eq!(allocations::count(), before);
     let mut other = [[99.; 28]; 6];
+    let mut automatic = [99.; 28];
+    let bytes = allocations::bytes();
+    gaussian
+        .apply(src, ViewMut::new(&mut automatic, src.shape()).unwrap())
+        .unwrap();
+    assert_eq!(allocations::bytes() - bytes, work.len() * size_of::<f32>());
+    assert_eq!(automatic.map(f32::to_bits), lap.map(f32::to_bits));
+    let bytes = allocations::bytes();
+    tensor
+        .apply(src, SymmetricMatrix3::from_array(fields(&mut other)))
+        .unwrap();
+    assert_eq!(allocations::bytes() - bytes, tmp.len() * size_of::<f32>());
+    assert_eq!(
+        other.map(|a| a.map(f32::to_bits)),
+        h.map(|a| a.map(f32::to_bits))
+    );
+    other.fill([99.; 28]);
     structure_tensor_into(
         src,
         None,
@@ -373,11 +438,11 @@ fn gaussian_default_view_and_windowed_seam() {
     let window = Window::slabs(src.shape(), 0, &parts).unwrap();
     let g = Gaussian::with_options([1., 0., 0.], Some([1, 0, 0]), GaussianOptions::ZYX_REFLECT)
         .unwrap();
-    let mut work = vec![0.; g.workspace_len(src.shape()).unwrap()];
+    let mut work = vec![0.; g.required_workspace(src.shape()).unwrap()];
     let mut all = [0.; 3];
     let mut seam = [0.; 1];
     let before = allocations::count();
-    g.apply(
+    g.apply_with_workspace(
         src,
         &mut work,
         ViewMut::new(&mut all, Shape::new(shape).unwrap()).unwrap(),

@@ -11,10 +11,14 @@ No dependency on SciPy in the binding.
 
 ## Derivatives in voxel units
 
+Rust groups `Operator`, `Kind`, `Method` and the matrix filter
+`StructureTensor` in `derivatives`. Use `linear_algebra` for `Pca`,
+`eigen3` and [batched symmetric eigensystems](batched-eigen.md).
+
 ```python
 cp.gradient_into(src, sigma, out, method="centered4", boundary="nearest", work=None)
 cp.hessian_into(src, sigma, out, boundary="nearest", work=None)
-plan = cp.tensor_plan(src.dtype, sigma, rho, full=False, method="centered4")
+plan = cp.tensor_plan(src.dtype, sigma, rho, vectors="largest", method="centered4")
 plan.apply_into(src, values, vectors, np.empty(plan.workspace(src.shape), src.dtype))
 ```
 
@@ -56,13 +60,35 @@ arithmetic and typed stores per pass. Keep each method explicit and preserve pub
   smooth Y,X. Retire a plane as soon as its last contributing gradient
   arrives. Only a band of at most 2Rρ+1 pending planes is live in output.
   Support grows by Rρ. No extra six-volume allocation. Diagonalize with
-  the existing Float64 symmetric Jacobi solver. Write ascending values
-  (3,Z,Y,X), and XYZ components of the smallest vector (3,Z,Y,X)
-  or eigenvector then XYZ component (3,3,Z,Y,X). Orient nonzero-component
+  the existing Float64 symmetric Jacobi solver. Write three eigenvalues
+  in descending algebraic order (3,Z,Y,X). In Rust the first three output
+  slices always contain these values. The remaining outputs depend on the
+  requested direction. Orient nonzero-component
   vectors to positive component product. Degenerate eigenspaces and zero
   components use the solver's basis. The reference can produce NaNs for
   these. Compare projectors only for separated eigenvalues. Keep this
   experimental, with noise, fallback and dispatch decisions in qim3d.
+
+| Rust result | Python keyword `vectors` | Vector outputs in order |
+|---|---|---|
+| `Kind::Largest` | `"largest"` (default) | XYZ for index 0, greatest variation |
+| `Kind::Middle` | `"middle"` | XYZ for index 1 |
+| `Kind::Smallest` | `"smallest"` | XYZ for index 2, least variation |
+| `Kind::Full` | `"full"` | Three XYZ triples for indices 0, 1, 2 |
+
+Use six component buffers for one direction and twelve for all directions.
+Python vector arrays have shape (3,Z,Y,X) or (3,3,Z,Y,X) respectively.
+Each selected triple must equal the corresponding full triple for identical
+inputs. All four modes use the same scratch. Reject an unknown selector,
+incorrect component count, overlap or short scratch before mutation.
+Test a diagonal tensor with three separated eigenvalues, flat and rank-one
+images, and both precisions against an independent symmetric solver.
+For repeated roots check the eigenspace or residual, not an individual axis.
+
+To match qim3d's ascending contract, pass `values[::-1]` and, for full output
+only, `vectors[::-1]` as destinations. Reverse the field references only.
+Each individual ZYX field must still be contiguous. Return the original
+arrays. For a single fiber direction choose `vectors="smallest"`.
 
 For `centered4` use `7*H*W + 12*(H+W)` typed elements for gradients,
 `10*H*W + 12*(H+W)` for tensors. Five smoothed planes include the Z
@@ -76,12 +102,14 @@ smoothed planes and two pass buffers), two for sampled gradient, three
 additional planes for tensor gradients. Reuse the pass buffers during
 integration. Coefficient storage is O(Rσ + Rρ). Omit work to allocate it.
 Rust uses a dense `View<T,3>` source and its `Shape<3>` for planning.
-Use `Analysis::new(kind, method, sigma, rho)`, `workspace_len(shape)`,
+Use `Operator::new(kind, method, sigma, rho)`, `required_workspace(shape)`,
 `apply(src, work, components)`. Private
 `cp_v1_analysis_volume_{f32,f64}` takes the standard shape and source,
-kind byte (gradient, Hessian, smallest, full), method byte (centered,
-gaussian, centered4), double sigma and rho, pointer table, count, elements per
-component and scratch span. Codes start at zero. Compare ordinary finite
+kind byte (0 gradient, 1 Hessian, 4 largest, 5 middle, 6 smallest, 7 full),
+method byte (centered, gaussian, centered4), double sigma and rho, pointer table, count, elements per
+component and scratch span. Method codes start at zero. Reject the old
+ascending tensor codes 2 and 3 to prevent a silent change of order in
+mixed development builds. Compare ordinary finite
 derivatives and tensor eigenvalues to independent calculations at 2e-5
 absolute plus relative for Float32 and 1e-10 for Float64. Test method
 differences separately from rounding.
@@ -105,34 +133,25 @@ replaced by six Int32 values (three sizes, three anchors in ZYX).
 
 ## Integer Sobel
 
-Extend sobel_magnitude_into without changing the stencil, call count,
-or scratch. Wrap each directional pass, square and addition to the signed
-or unsigned input width. Apply sqrt to this final value, writing NaN for
-negative sums. Both signs of 8, 16, 32 bits promote to Float16, Float32,
-Float64 respectively. Store binary16 bits directly. Require exact results
-and NaN positions. Existing typed private symbols gain integer input
-variants with corresponding promoted output pointer. No conversion image.
+Use `sobel_magnitude_into(src, out, directional="wide")` for integer edge
+strength. Preserve the sign of each directional response and sum its squares
+exactly before taking the square root. Follow the [widened arithmetic
+rules](array-round-two.md#filters). A single UInt32 row `[10, 0]` in a 2D
+image gives `[40, 40]` with the same magnitudes for the reversed row.
 
-### Explicit 32-bit directional saturation
-
-Observed with SciPy 1.18.1 on macOS arm64. For UInt32 descending values
-[865305067,404488629] in a 2×1 image, the directional difference
-is stored as zero. For Int32 [113726348,2042782445] the subsequent
-smoothing stores INT_MAX. The resulting magnitudes are 0 and 1.
-The same SciPy build wraps 8- and 16-bit directional stores.
-Keep the requested `directional="wrap"` as default. Permit explicit
-`directional="saturate"` only on UInt32 and Int32 for these cases.
-Clamp after each directional pass only. Squares and sums always wrap.
-The separate typed `cp_v1_sobel_saturate_volume_{u32,i32}` exports take
-the same arguments. No CPU selection or implicit change in semantics.
-Require the wrap oracle on every host and compare both variants to local
-SciPy before enabling 32-bit adapter dispatch.
+The default `directional="wrap"` wraps each directional pass, square and
+addition to the signed or unsigned input width. Apply sqrt to this final
+value, writing NaN for negative sums. Require exact results and NaN positions.
+Both modes promote signed and unsigned 8-, 16- and 32-bit samples to Float16,
+Float32 and Float64 respectively. Store binary16 bits directly. Neither mode
+allocates a conversion image or scratch. Reject any other policy with
+`ValueError` before writing the destination.
 
 ## Rust source organization
 
-Group the dense gradient and structure tensor plan, its five-point
-`Centered4` stencil, Sobel and the volume, window and plane finite differences
-under [derivative](../../crates/chunkprocessing/src/derivative).
-Import `Analysis`, `AnalysisSample`, `Kind`, `Method` and the stencil functions directly from `derivative`. Each family retains its component
+Group the structure tensor field filters, the dense differential operator,
+its five-point `Centered4` stencil, Sobel and the volume, window and plane finite differences
+under [derivatives](../../crates/chunkprocessing/src/derivatives).
+Import `Operator`, `OperatorSample`, `Kind`, `Method` and the stencil functions directly from `derivatives`. Each family retains its component
 ordering, physical boundaries and scratch requirements. The Gaussian
 coefficient and smoothing kernels remain shared with the Gaussian filters.

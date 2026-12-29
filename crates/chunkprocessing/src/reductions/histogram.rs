@@ -61,7 +61,8 @@ macro_rules! estimate {
 }
 
 impl<'a> HistogramView<'a> {
-    /// Check coordinates, lengths and total count once for this borrow.
+    /// Borrow a histogram and validate its bin coordinates, lengths and total count once for
+    /// subsequent queries.
     ///
     /// # Arguments
     ///
@@ -131,12 +132,13 @@ impl<'a> HistogramView<'a> {
         Self::new(Bins::Explicit(keys), counts)
     }
 
-    /// Total number of observations including repetitions.
+    /// Return the total number of observations, counting repeated values separately.
     pub fn total(self) -> u64 {
         self.total
     }
 
-    /// First occupied coordinate reaching rank max(1, ceil(q × total)).
+    /// Find the histogram quantile by returning the first occupied coordinate whose cumulative
+    /// count reaches `max(1, ceil(q × total))`.
     ///
     /// # Arguments
     ///
@@ -148,7 +150,8 @@ impl<'a> HistogramView<'a> {
         estimate!(self, quantile, q)
     }
 
-    /// Count-weighted moment about a finite center. Use zero for raw
+    /// Compute the count-weighted moment of the histogram about a chosen finite center. Use zero
+    /// for raw
     /// moments and [Self::central_moment] to center at the histogram mean.
     /// No sample expansion or allocation.
     ///
@@ -160,7 +163,7 @@ impl<'a> HistogramView<'a> {
     ///
     /// ```
     /// # fn main() -> Result<(), chunkprocessing::ImageError> {
-    /// use chunkprocessing::{mean, var, std, skew, kurt, reductions::HistogramView};
+    /// use chunkprocessing::reductions::{HistogramView, mean, var, std, skew, kurt};
     /// let h = HistogramView::integer(0, &[1, 0, 1])?;
     /// assert_eq!(h.moment(2, 0.)?, 2.);
     /// assert_eq!(mean!(h)?, 1.);
@@ -181,7 +184,8 @@ impl<'a> HistogramView<'a> {
         estimate!(self, moment, order, center)
     }
 
-    /// Population moment about the mean, including the variance at order two.
+    /// Compute the population moment about the histogram mean. Order two gives the population
+    /// variance.
     ///
     /// # Arguments
     ///
@@ -194,7 +198,8 @@ impl<'a> HistogramView<'a> {
         }
     }
 
-    /// Population moment of standardized coordinates. A point mass has
+    /// Compute a moment after centering the bin coordinates and dividing by the population
+    /// standard deviation. A point mass has
     /// no standardized moments and returns [ImageError::Kernel].
     ///
     /// # Arguments
@@ -204,7 +209,8 @@ impl<'a> HistogramView<'a> {
         estimate!(self, centered, order, true)
     }
 
-    /// Midpoint at the first split maximizing between-class variance.
+    /// Find Otsu’s intensity threshold by taking the midpoint at the first split that maximizes
+    /// between-class variance.
     ///
     /// The midpoint uses the adjacent occupied coordinates on either side
     /// of the split. Empty bins do not affect it. A single occupied bin
@@ -213,7 +219,8 @@ impl<'a> HistogramView<'a> {
         estimate!(self, otsu_threshold)
     }
 
-    /// Threshold preserving the first three raw moments of the distribution.
+    /// Find an intensity threshold that preserves the first three raw moments of the
+    /// distribution.
     ///
     /// A single occupied bin returns its coordinate. To compute a numerical
     /// moment about an arbitrary center, use [Self::moment].
@@ -221,7 +228,8 @@ impl<'a> HistogramView<'a> {
         estimate!(self, moments_threshold)
     }
 
-    /// Fill a cumulative prefix and reset ranks without rechecking the total.
+    /// Prepare the histogram for equalization by writing cumulative counts and resetting
+    /// occurrence ranks without rechecking the total.
     ///
     /// # Arguments
     ///
@@ -232,41 +240,47 @@ impl<'a> HistogramView<'a> {
     }
 }
 
-/// Count-weighted mean of a histogram. Returns a Float64 result.
+/// Return the count-weighted mean of the histogram as a Float64 value.
+#[doc(hidden)]
 #[macro_export]
-macro_rules! mean {
+macro_rules! __cp_histogram_mean {
     ($hist:expr $(,)?) => {
         ($hist).moment(1, 0.0)
     };
 }
 
-/// Population variance of a histogram (denominator N).
+/// Compute the population variance of the histogram using the total count as the denominator.
+#[doc(hidden)]
 #[macro_export]
-macro_rules! var {
+macro_rules! __cp_histogram_var {
     ($hist:expr $(,)?) => {
         ($hist).central_moment(2)
     };
 }
 
-/// Population standard deviation of a histogram.
+/// Compute the population standard deviation of the histogram.
+#[doc(hidden)]
 #[macro_export]
-macro_rules! std {
+macro_rules! __cp_histogram_std {
     ($hist:expr $(,)?) => {
-        $crate::var!($hist).map(f64::sqrt)
+        $crate::reductions::var!($hist).map(f64::sqrt)
     };
 }
 
-/// Standardized third moment of a histogram.
+/// Measure the asymmetry of the histogram using its standardized third moment.
+#[doc(hidden)]
 #[macro_export]
-macro_rules! skew {
+macro_rules! __cp_histogram_skew {
     ($hist:expr $(,)?) => {
         ($hist).standardized_moment(3)
     };
 }
 
-/// Pearson kurtosis of a histogram (Gaussian value 3).
+/// Compute Pearson kurtosis from the fourth standardized moment. A Gaussian distribution has
+/// kurtosis 3.
+#[doc(hidden)]
 #[macro_export]
-macro_rules! kurt {
+macro_rules! __cp_histogram_kurt {
     ($hist:expr $(,)?) => {
         ($hist).standardized_moment(4)
     };

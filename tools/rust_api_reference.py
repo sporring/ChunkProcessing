@@ -16,18 +16,24 @@ the region to write.
 The caller controls buffer lifetimes and schedules each synchronous call.
 
 This reference describes the v0.2.0 development crate with the `fft` feature
-enabled. Entries are grouped by module, with methods listed under their types.
+enabled. Each module starts with whole-image operations and shared types.
+Follow **Streaming** for windows, planes, slabs and incremental operations.
+Each type links to its streaming methods in the same module.
+
+Check how much input each operation needs. For example,
+`connected_components_windowed_into` requires the entire image, even when
+its planes are stored separately. Use `label_plane_into` to scan one
+plane at a time with six-connectivity.
+
 Paths start at `chunkprocessing::`, and common operations also have shorter
 crate-root imports. The [API guide](../API.md) introduces the design with
 worked examples. The [operation specifications](../../spec/README.md) give
 further numerical details.
 
-Rust examples use `?` to propagate errors to the enclosing function.
-For operations returning `ImageError`, that function can return
-`Result<(), chunkprocessing::ImageError>`. To combine image, morphology
-and convolution errors, use `Result<(), Box<dyn std::error::Error>>` or
-your own error type. The [API guide](../API.md#rust-modules) explains
-how to use these examples.
+Numerical operations share `ImageError`. In a function returning
+`Result<(), chunkprocessing::ImageError>`, use `?` to propagate failures
+from views, morphology, convolution and other numerical calls. The
+[API guide](../API.md#rust-modules) shows how to combine them.
 
 To browse searchable rustdoc, including trait implementations and source links,
 run `cargo doc --locked --no-deps -p chunkprocessing --features fft` and open
@@ -74,7 +80,32 @@ def content(fragment):
     return lines
 
 
-def item(path, prefix):
+def check_intro(name, docs):
+    if not docs or docs[0].startswith(("**", "- ", "```")):
+        raise ValueError(f"Missing introductory paragraph for {name}")
+
+
+def for_streaming(module, name):
+    # Most entries follow the Rust layout suffixes. Include the supporting
+    # types and incremental operations whose names describe their purpose.
+    if module == "derivatives" and name in {
+        "Kind", "Method", "Operator", "OperatorSample", "StructureTensor",
+    }:
+        return True
+    operation = name.split("::")[-1]
+    if {"windowed", "plane", "planes", "slab", "slabs"}.intersection(operation.split("_")):
+        return True
+    return operation.startswith("accumulate_") or name in {
+        "Window", "PlaneWindow", "BinaryPlaneWindow", "Halo", "GaussianPass",
+        "BallPass", "DistancePlanes", "LabelScan", "distance_input_range",
+        "compact_labels", "merge_label_faces", "remap_labels", "resize_pair_into",
+        "merge_counts_into", "Projection", "Moments3",
+        "Ball::decompose", "Ball::passes", "Ball::branches", "Statistics::merge",
+        "Plan::complex_1d", "Plan::forward_1d_in_place", "Plan::inverse_1d_in_place",
+    }
+
+
+def item(path, module, streaming_items):
     kind, name, _ = path.name.split(".")
     page = path.read_text(encoding="utf-8")
     match = re.search(
@@ -83,8 +114,10 @@ def item(path, prefix):
     if not match:
         raise ValueError(f"Cannot read rustdoc declaration in {path}")
     decl = plain(match[1]).replace("]pub ", "]\npub ")
-    title = prefix + name + ("!" if kind == "macro" else "")
-    lines = [f"### `{title}`", "", "```rust", decl, "```", ""]
+    title = (module + "::" if module else "") + name + ("!" if kind == "macro" else "")
+    streaming = for_streaming(module, name)
+    heading = "####" if streaming else "###"
+    lines = [f"{heading} `{title}`", "", "```rust", decl, "```", ""]
     if kind == "struct" and name == "Complex":
         # Link to the shared external type's methods instead of duplicating them.
         return lines + [
@@ -103,7 +136,12 @@ def item(path, prefix):
         r'<(?:span|section) id="(method|tymethod|structfield|variant|associatedconstant|associatedtype)\.([^"]+)"',
         body,
     )
-    lines += content(parts[0])
+    introduction = content(parts[0])
+    if kind in ("fn", "macro"):
+        check_intro(title, introduction)
+    lines += introduction
+    methods = []
+    related = []
     for tag, field, fragment in zip(parts[1::3], parts[2::3], parts[3::3]):
         docs = content(fragment)
         if tag in ("structfield", "variant"):
@@ -115,10 +153,11 @@ def item(path, prefix):
         )
         if not signature:
             raise ValueError(f"Cannot read {title}::{field}")
-        if lines[-1]:
-            lines.append("")
-        lines += [
-            f"#### `{name}::{field}`",
+        method = f"{name}::{field}"
+        if tag in ("method", "tymethod"):
+            check_intro(method, docs)
+        block = [
+            f"{heading}# `{method}`",
             "",
             "```rust",
             plain(signature[1]),
@@ -126,9 +165,30 @@ def item(path, prefix):
             "",
             *docs,
         ]
+        if block[-1]:
+            block.append("")
+        if not streaming and for_streaming(module, method):
+            streaming_items[method] = block
+            related.append(f"[`{method}`](#{anchor(method)})")
+        else:
+            methods += block
     if lines[-1]:
         lines.append("")
-    return lines
+    if related:
+        lines += ["**Streaming methods** · " + " · ".join(related), ""]
+    return lines + methods
+
+
+def anchor(name):
+    return name.lower().replace("::", "")
+
+
+def index(names):
+    lines = []
+    for i in range(0, len(names), 4):
+        links = (f"[{label}](#{target})" for label, target in names[i : i + 4])
+        lines.append("- " + " · ".join(links))
+    return lines + [""]
 
 
 def generate(folder):
@@ -136,34 +196,63 @@ def generate(folder):
     modules = sorted(set(re.findall(r'href="(\w+)/index\.html"', root)))
     if "types" not in modules or not (folder / "fft/struct.Plan.html").exists():
         raise ValueError("Build rustdoc with the fft feature first")
-    lines = [INTRO, "## Contents", "", "- [Crate root](#crate-root)"]
-    for module in modules:
-        lines.append(f"- [{module}](#{module})")
-    lines += [""]
+    contents = [INTRO, "## Contents", ""]
+    lines = []
     for module in ["", *modules]:
         directory = folder / module
-        page = (directory / "index.html").read_text(encoding="utf-8")
-        lines += ["## " + (module or "Crate root"), ""]
+        page = (directory / "index.html").read_text(encoding="utf-8") if module else root
         links = set(
             re.findall(
                 r'href="((?:fn|enum|type|trait|struct|constant|macro)\.\w+\.html)"',
                 page,
             )
         )
+        # A root containing only modules and re-exports has no declarations
+        # of its own. Each re-export is documented in its defining module.
+        if not links and not module and 'id="reexports"' in page:
+            continue
         if not links:
             raise ValueError(f"No public items in {directory}")
-        names = sorted(links, key=lambda s: s.split(".")[1].lower())
-        if module:
-            for i in range(0, len(names), 4):
-                group = [n.split(".")[1] for n in names[i : i + 4]]
+        title = module or "Crate root"
+        entry = f"- [{title}](#{module or 'crate-root'})"
+        lines += ["## " + title, ""]
+        regular, streaming = {}, {}
+        prefix = module + "::" if module else ""
+        for filename in sorted(links, key=lambda s: s.split(".")[1].lower()):
+            name = filename.split(".")[1]
+            group = streaming if for_streaming(module, name) else regular
+            group[name] = item(directory / filename, module, streaming)
+        if streaming:
+            label = "FFT" if module == "fft" else title.replace("_", " ").capitalize()
+            heading = label + " for streaming"
+            jump = f"[Streaming](#{heading.lower().replace(' ', '-')})"
+            entry += " · " + jump
+            lines += [f"**Whole images and shared types** · {jump}", ""]
+        if module and regular:
+            lines += index([(n, module + n.lower()) for n in regular])
+        for block in regular.values():
+            lines += block
+        if streaming:
+            lines += ["### " + heading, ""]
+            if module == "derivatives":
                 lines += [
-                    "- "
-                    + " · ".join(f"[{name}](#{module}{name.lower()})" for name in group)
+                    "Use the plane or windowed functions when you supply the neighboring "
+                    "planes. For repeated structure tensor calculations, prepare "
+                    "[`StructureTensor`](#derivativesstructuretensor) once. Use "
+                    "[`apply_windowed`](#structuretensorapply_windowed) to write a slab "
+                    "or [`apply`](#structuretensorapply) for a whole volume.",
+                    "",
+                    "[`Operator::apply`](#operatorapply) streams through a contiguous "
+                    "volume internally. Its workspace depends on the XY plane size, while "
+                    "the input and each output component must cover the whole volume.",
+                    "",
                 ]
-            lines += [""]
-        for filename in names:
-            lines += item(directory / filename, module + "::" if module else "")
-    result = "\n".join(lines).rstrip() + "\n"
+            names = sorted(streaming, key=str.lower)
+            lines += index([(n, anchor(n if "::" in n else prefix + n)) for n in names])
+            for name in names:
+                lines += streaming[name]
+        contents.append(entry)
+    result = "\n".join([*contents, "", *lines]).rstrip() + "\n"
     if "#### `Plan::forward_real_into`" not in result or "**Arguments**" not in result:
         raise ValueError("Check the rustdoc HTML format and enabled features")
     return result

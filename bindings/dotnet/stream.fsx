@@ -47,7 +47,7 @@ let run depth cancel =
                     stop.Token.ThrowIfCancellationRequested()
                     let z = written
                     check (p.Index = Some (0,0,z) && p.SourceDepth = Some (uint depth)) "Order or metadata"
-                    let expected = uint16 (value (z-1) + 2 * value z + 3 * value (z+1))
+                    let expected = uint16 (3 * value (z-1) + 2 * value z + value (z+1))
                     check ((Chunk.span p).IndexOfAnyExcept(expected) = -1) "Corrupt or reused output"
                     written <- written + 1
                 finally

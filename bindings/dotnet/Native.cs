@@ -3,7 +3,7 @@ using System.Runtime.InteropServices;
 
 namespace ChunkProcessing;
 
-/// <summary>A borrowed XY plane at global index Z. The three-argument constructor starts at byte zero.</summary>
+/// <summary>Describe a borrowed XY plane at global index Z. The three-argument constructor starts at byte zero.</summary>
 /// <param name="Z">Zero-based global plane coordinate.</param>
 /// <param name="Storage">Caller-owned storage, retained until the last consumer finishes.</param>
 /// <param name="ByteLength">Active length in bytes, excluding unused pool capacity.</param>
@@ -12,7 +12,7 @@ public readonly record struct Plane(ulong Z, byte[] Storage, int ByteLength)
     /// <summary>First active byte in the owner, independent of global Z.</summary>
     public int ByteOffset { get; init; }
 
-    /// <summary>Borrow ByteLength bytes starting at ByteOffset within a retained owner.</summary>
+    /// <summary>Borrow a plane within a larger buffer using ByteOffset and ByteLength to identify its active bytes.</summary>
     /// <param name="Z">Global index of the first plane.</param>
     /// <param name="Storage">Caller-owned array retained until the operation completes.</param>
     /// <param name="ByteOffset">First byte of this plane in Storage.</param>
@@ -94,12 +94,12 @@ public static unsafe partial class Native
         float* weights, ulong weightCount, int* output, ulong outputLength);
 
     /// <summary>Numerical contract implemented by this managed binding.</summary>
-    public static uint ApiRevision => 3;
+    public static uint ApiRevision => 4;
 
     /// <summary>Cached initialization failure, or null for a compatible numerical library.</summary>
     public static string? UnavailableReason { get; } = Probe();
 
-    /// <summary>True for ABI 1, a sufficient API revision and all required numerical exports.</summary>
+    /// <summary>True for ABI 2, a sufficient API revision and all required numerical exports.</summary>
     public static bool IsAvailable => UnavailableReason is null;
 
     private static string? Probe()
@@ -109,7 +109,7 @@ public static unsafe partial class Native
         try
         {
             uint abi = cp_v1_abi();
-            if (abi != 1) return $"Native ABI {abi}, expected 1.";
+            if (abi != 2) return $"Native ABI {abi}, expected 2.";
             uint revision = cp_v1_api_revision();
             if (revision < ApiRevision)
                 return $"Native API revision {revision}, need at least {ApiRevision}.";
@@ -287,7 +287,7 @@ public static unsafe partial class Native
         return table;
     }
 
-    /// <summary>Correlate one XY plane with an odd ZYX kernel, zero exterior and Float32 fused accumulation.</summary>
+    /// <summary>Convolve one XY plane with an odd ZYX kernel, zero exterior and Float32 fused accumulation.</summary>
     /// <param name="depth">Number of XY planes in the complete stack.</param>
     /// <param name="height">Number of rows per plane.</param>
     /// <param name="width">Logical pixels per row, excluding padding.</param>
@@ -296,14 +296,14 @@ public static unsafe partial class Native
     /// <param name="kz">Positive odd kernel depth.</param>
     /// <param name="ky">Positive odd kernel height.</param>
     /// <param name="kx">Positive odd kernel width.</param>
-    /// <param name="weights">Coefficients in ZYX sampling order, centered on the output sample.</param>
+    /// <param name="weights">ZYX kernel coefficients. A tap at offset d multiplies the sample at p − d.</param>
     /// <param name="output">Writable result for the active samples.</param>
     public static void ConvolvePlaneInto(ulong depth, ulong height, ulong width, ulong z,
         ReadOnlySpan<Plane> planes, ulong kz, ulong ky, ulong kx,
         ReadOnlySpan<float> weights, Span<byte> output)
         => Convolve(depth, height, width, z, planes, kz, ky, kx, weights, output, default);
 
-    /// <summary>Correlate one XY plane with an odd ZYX kernel, zero exterior and Float32 fused accumulation.</summary>
+    /// <summary>Convolve one XY plane with an odd ZYX kernel, zero exterior and Float32 fused accumulation.</summary>
     /// <param name="depth">Number of XY planes in the complete stack.</param>
     /// <param name="height">Number of rows per plane.</param>
     /// <param name="width">Logical pixels per row, excluding padding.</param>
@@ -312,7 +312,7 @@ public static unsafe partial class Native
     /// <param name="kz">Positive odd kernel depth.</param>
     /// <param name="ky">Positive odd kernel height.</param>
     /// <param name="kx">Positive odd kernel width.</param>
-    /// <param name="weights">Coefficients in ZYX sampling order, centered on the output sample.</param>
+    /// <param name="weights">ZYX kernel coefficients. A tap at offset d multiplies the sample at p − d.</param>
     /// <param name="output">Writable result for the active samples.</param>
     /// <param name="planeWorkspace">Aligned bytes from PlaneWorkspaceBytes for the descriptor count. Omit only when the query returns zero.</param>
     public static void ConvolvePlaneInto(ulong depth, ulong height, ulong width, ulong z,
@@ -320,7 +320,7 @@ public static unsafe partial class Native
         ReadOnlySpan<float> weights, Span<byte> output, Span<byte> planeWorkspace)
         => Convolve(depth, height, width, z, planes, kz, ky, kx, weights, output, planeWorkspace);
 
-    /// <summary>Correlate one XY plane with an odd ZYX kernel, zero exterior and Float32 fused accumulation.</summary>
+    /// <summary>Convolve one XY plane with an odd ZYX kernel, zero exterior and Float32 fused accumulation.</summary>
     /// <param name="depth">Number of XY planes in the complete stack.</param>
     /// <param name="height">Number of rows per plane.</param>
     /// <param name="width">Logical pixels per row, excluding padding.</param>
@@ -329,14 +329,14 @@ public static unsafe partial class Native
     /// <param name="kz">Positive odd kernel depth.</param>
     /// <param name="ky">Positive odd kernel height.</param>
     /// <param name="kx">Positive odd kernel width.</param>
-    /// <param name="weights">Coefficients in ZYX sampling order, centered on the output sample.</param>
+    /// <param name="weights">ZYX kernel coefficients. A tap at offset d multiplies the sample at p − d.</param>
     /// <param name="output">Writable result for the active samples.</param>
     public static void ConvolvePlaneInto(ulong depth, ulong height, ulong width, ulong z,
         ReadOnlySpan<Plane> planes, ulong kz, ulong ky, ulong kx,
         ReadOnlySpan<float> weights, Span<sbyte> output)
         => Convolve(depth, height, width, z, planes, kz, ky, kx, weights, output, default);
 
-    /// <summary>Correlate one XY plane with an odd ZYX kernel, zero exterior and Float32 fused accumulation.</summary>
+    /// <summary>Convolve one XY plane with an odd ZYX kernel, zero exterior and Float32 fused accumulation.</summary>
     /// <param name="depth">Number of XY planes in the complete stack.</param>
     /// <param name="height">Number of rows per plane.</param>
     /// <param name="width">Logical pixels per row, excluding padding.</param>
@@ -345,7 +345,7 @@ public static unsafe partial class Native
     /// <param name="kz">Positive odd kernel depth.</param>
     /// <param name="ky">Positive odd kernel height.</param>
     /// <param name="kx">Positive odd kernel width.</param>
-    /// <param name="weights">Coefficients in ZYX sampling order, centered on the output sample.</param>
+    /// <param name="weights">ZYX kernel coefficients. A tap at offset d multiplies the sample at p − d.</param>
     /// <param name="output">Writable result for the active samples.</param>
     /// <param name="planeWorkspace">Aligned bytes from PlaneWorkspaceBytes for the descriptor count. Omit only when the query returns zero.</param>
     public static void ConvolvePlaneInto(ulong depth, ulong height, ulong width, ulong z,
@@ -353,7 +353,7 @@ public static unsafe partial class Native
         ReadOnlySpan<float> weights, Span<sbyte> output, Span<byte> planeWorkspace)
         => Convolve(depth, height, width, z, planes, kz, ky, kx, weights, output, planeWorkspace);
 
-    /// <summary>Correlate one XY plane with an odd ZYX kernel, zero exterior and Float32 fused accumulation.</summary>
+    /// <summary>Convolve one XY plane with an odd ZYX kernel, zero exterior and Float32 fused accumulation.</summary>
     /// <param name="depth">Number of XY planes in the complete stack.</param>
     /// <param name="height">Number of rows per plane.</param>
     /// <param name="width">Logical pixels per row, excluding padding.</param>
@@ -362,14 +362,14 @@ public static unsafe partial class Native
     /// <param name="kz">Positive odd kernel depth.</param>
     /// <param name="ky">Positive odd kernel height.</param>
     /// <param name="kx">Positive odd kernel width.</param>
-    /// <param name="weights">Coefficients in ZYX sampling order, centered on the output sample.</param>
+    /// <param name="weights">ZYX kernel coefficients. A tap at offset d multiplies the sample at p − d.</param>
     /// <param name="output">Writable result for the active samples.</param>
     public static void ConvolvePlaneInto(ulong depth, ulong height, ulong width, ulong z,
         ReadOnlySpan<Plane> planes, ulong kz, ulong ky, ulong kx,
         ReadOnlySpan<float> weights, Span<ushort> output)
         => Convolve(depth, height, width, z, planes, kz, ky, kx, weights, output, default);
 
-    /// <summary>Correlate one XY plane with an odd ZYX kernel, zero exterior and Float32 fused accumulation.</summary>
+    /// <summary>Convolve one XY plane with an odd ZYX kernel, zero exterior and Float32 fused accumulation.</summary>
     /// <param name="depth">Number of XY planes in the complete stack.</param>
     /// <param name="height">Number of rows per plane.</param>
     /// <param name="width">Logical pixels per row, excluding padding.</param>
@@ -378,7 +378,7 @@ public static unsafe partial class Native
     /// <param name="kz">Positive odd kernel depth.</param>
     /// <param name="ky">Positive odd kernel height.</param>
     /// <param name="kx">Positive odd kernel width.</param>
-    /// <param name="weights">Coefficients in ZYX sampling order, centered on the output sample.</param>
+    /// <param name="weights">ZYX kernel coefficients. A tap at offset d multiplies the sample at p − d.</param>
     /// <param name="output">Writable result for the active samples.</param>
     /// <param name="planeWorkspace">Aligned bytes from PlaneWorkspaceBytes for the descriptor count. Omit only when the query returns zero.</param>
     public static void ConvolvePlaneInto(ulong depth, ulong height, ulong width, ulong z,
@@ -386,7 +386,7 @@ public static unsafe partial class Native
         ReadOnlySpan<float> weights, Span<ushort> output, Span<byte> planeWorkspace)
         => Convolve(depth, height, width, z, planes, kz, ky, kx, weights, output, planeWorkspace);
 
-    /// <summary>Correlate one XY plane with an odd ZYX kernel, zero exterior and Float32 fused accumulation.</summary>
+    /// <summary>Convolve one XY plane with an odd ZYX kernel, zero exterior and Float32 fused accumulation.</summary>
     /// <param name="depth">Number of XY planes in the complete stack.</param>
     /// <param name="height">Number of rows per plane.</param>
     /// <param name="width">Logical pixels per row, excluding padding.</param>
@@ -395,14 +395,14 @@ public static unsafe partial class Native
     /// <param name="kz">Positive odd kernel depth.</param>
     /// <param name="ky">Positive odd kernel height.</param>
     /// <param name="kx">Positive odd kernel width.</param>
-    /// <param name="weights">Coefficients in ZYX sampling order, centered on the output sample.</param>
+    /// <param name="weights">ZYX kernel coefficients. A tap at offset d multiplies the sample at p − d.</param>
     /// <param name="output">Writable result for the active samples.</param>
     public static void ConvolvePlaneInto(ulong depth, ulong height, ulong width, ulong z,
         ReadOnlySpan<Plane> planes, ulong kz, ulong ky, ulong kx,
         ReadOnlySpan<float> weights, Span<short> output)
         => Convolve(depth, height, width, z, planes, kz, ky, kx, weights, output, default);
 
-    /// <summary>Correlate one XY plane with an odd ZYX kernel, zero exterior and Float32 fused accumulation.</summary>
+    /// <summary>Convolve one XY plane with an odd ZYX kernel, zero exterior and Float32 fused accumulation.</summary>
     /// <param name="depth">Number of XY planes in the complete stack.</param>
     /// <param name="height">Number of rows per plane.</param>
     /// <param name="width">Logical pixels per row, excluding padding.</param>
@@ -411,7 +411,7 @@ public static unsafe partial class Native
     /// <param name="kz">Positive odd kernel depth.</param>
     /// <param name="ky">Positive odd kernel height.</param>
     /// <param name="kx">Positive odd kernel width.</param>
-    /// <param name="weights">Coefficients in ZYX sampling order, centered on the output sample.</param>
+    /// <param name="weights">ZYX kernel coefficients. A tap at offset d multiplies the sample at p − d.</param>
     /// <param name="output">Writable result for the active samples.</param>
     /// <param name="planeWorkspace">Aligned bytes from PlaneWorkspaceBytes for the descriptor count. Omit only when the query returns zero.</param>
     public static void ConvolvePlaneInto(ulong depth, ulong height, ulong width, ulong z,
@@ -419,7 +419,7 @@ public static unsafe partial class Native
         ReadOnlySpan<float> weights, Span<short> output, Span<byte> planeWorkspace)
         => Convolve(depth, height, width, z, planes, kz, ky, kx, weights, output, planeWorkspace);
 
-    /// <summary>Correlate one XY plane with an odd ZYX kernel, zero exterior and Float32 weights with Float64 fused accumulation.</summary>
+    /// <summary>Convolve one XY plane with an odd ZYX kernel, zero exterior and Float32 weights with Float64 fused accumulation.</summary>
     /// <param name="depth">Number of XY planes in the complete stack.</param>
     /// <param name="height">Number of rows per plane.</param>
     /// <param name="width">Logical pixels per row, excluding padding.</param>
@@ -428,14 +428,14 @@ public static unsafe partial class Native
     /// <param name="kz">Positive odd kernel depth.</param>
     /// <param name="ky">Positive odd kernel height.</param>
     /// <param name="kx">Positive odd kernel width.</param>
-    /// <param name="weights">Coefficients in ZYX sampling order, centered on the output sample.</param>
+    /// <param name="weights">ZYX kernel coefficients. A tap at offset d multiplies the sample at p − d.</param>
     /// <param name="output">Writable result for the active samples.</param>
     public static void ConvolvePlaneInto(ulong depth, ulong height, ulong width, ulong z,
         ReadOnlySpan<Plane> planes, ulong kz, ulong ky, ulong kx,
         ReadOnlySpan<float> weights, Span<int> output)
         => Convolve(depth, height, width, z, planes, kz, ky, kx, weights, output, default);
 
-    /// <summary>Correlate one XY plane with an odd ZYX kernel, zero exterior and Float32 weights with Float64 fused accumulation.</summary>
+    /// <summary>Convolve one XY plane with an odd ZYX kernel, zero exterior and Float32 weights with Float64 fused accumulation.</summary>
     /// <param name="depth">Number of XY planes in the complete stack.</param>
     /// <param name="height">Number of rows per plane.</param>
     /// <param name="width">Logical pixels per row, excluding padding.</param>
@@ -444,7 +444,7 @@ public static unsafe partial class Native
     /// <param name="kz">Positive odd kernel depth.</param>
     /// <param name="ky">Positive odd kernel height.</param>
     /// <param name="kx">Positive odd kernel width.</param>
-    /// <param name="weights">Coefficients in ZYX sampling order, centered on the output sample.</param>
+    /// <param name="weights">ZYX kernel coefficients. A tap at offset d multiplies the sample at p − d.</param>
     /// <param name="output">Writable result for the active samples.</param>
     /// <param name="planeWorkspace">Aligned bytes from PlaneWorkspaceBytes for the descriptor count. Omit only when the query returns zero.</param>
     public static void ConvolvePlaneInto(ulong depth, ulong height, ulong width, ulong z,
@@ -452,7 +452,7 @@ public static unsafe partial class Native
         ReadOnlySpan<float> weights, Span<int> output, Span<byte> planeWorkspace)
         => Convolve(depth, height, width, z, planes, kz, ky, kx, weights, output, planeWorkspace);
 
-    /// <summary>Correlate one XY plane with an odd ZYX kernel, zero exterior and Float32 fused accumulation.</summary>
+    /// <summary>Convolve one XY plane with an odd ZYX kernel, zero exterior and Float32 fused accumulation.</summary>
     /// <param name="depth">Number of XY planes in the complete stack.</param>
     /// <param name="height">Number of rows per plane.</param>
     /// <param name="width">Logical pixels per row, excluding padding.</param>
@@ -461,14 +461,14 @@ public static unsafe partial class Native
     /// <param name="kz">Positive odd kernel depth.</param>
     /// <param name="ky">Positive odd kernel height.</param>
     /// <param name="kx">Positive odd kernel width.</param>
-    /// <param name="weights">Coefficients in ZYX sampling order, centered on the output sample.</param>
+    /// <param name="weights">ZYX kernel coefficients. A tap at offset d multiplies the sample at p − d.</param>
     /// <param name="output">Writable result for the active samples.</param>
     public static void ConvolvePlaneInto(ulong depth, ulong height, ulong width, ulong z,
         ReadOnlySpan<Plane> planes, ulong kz, ulong ky, ulong kx,
         ReadOnlySpan<float> weights, Span<float> output)
         => Convolve(depth, height, width, z, planes, kz, ky, kx, weights, output, default);
 
-    /// <summary>Correlate one XY plane with an odd ZYX kernel, zero exterior and Float32 fused accumulation.</summary>
+    /// <summary>Convolve one XY plane with an odd ZYX kernel, zero exterior and Float32 fused accumulation.</summary>
     /// <param name="depth">Number of XY planes in the complete stack.</param>
     /// <param name="height">Number of rows per plane.</param>
     /// <param name="width">Logical pixels per row, excluding padding.</param>
@@ -477,7 +477,7 @@ public static unsafe partial class Native
     /// <param name="kz">Positive odd kernel depth.</param>
     /// <param name="ky">Positive odd kernel height.</param>
     /// <param name="kx">Positive odd kernel width.</param>
-    /// <param name="weights">Coefficients in ZYX sampling order, centered on the output sample.</param>
+    /// <param name="weights">ZYX kernel coefficients. A tap at offset d multiplies the sample at p − d.</param>
     /// <param name="output">Writable result for the active samples.</param>
     /// <param name="planeWorkspace">Aligned bytes from PlaneWorkspaceBytes for the descriptor count. Omit only when the query returns zero.</param>
     public static void ConvolvePlaneInto(ulong depth, ulong height, ulong width, ulong z,

@@ -31,7 +31,7 @@ class Extensions(unittest.TestCase):
         with patch.object(_native.c, "CDLL", return_value=Incomplete()):
             self.assertIsNone(_native.load_matched("missing-spline"))
         with patch.object(_native.c, "CDLL") as dll:
-            dll.return_value.cp_v1_abi.return_value = 2
+            dll.return_value.cp_v1_abi.return_value = 1
             self.assertIsNone(_native.load_matched("wrong-abi"))
         a = np.arange(12, dtype="f4").reshape((3, 4))
         out = np.zeros_like(a)

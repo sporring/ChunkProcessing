@@ -6,15 +6,15 @@ These changes apply to development sources after `ffe7c84`. The published
 0.1.0 artifacts are unchanged. Rebuild the managed wrapper and native
 library together. For the median and Gaussian signatures see [boundary rules](../spec/operations/boundary.md).
 The Python module and explicit backend share one set of operation names.
-The current [backend selection contract](../spec/bindings.md#numerical-compatibility) requires revision 3. Code using
+The current [backend selection contract](../spec/bindings.md#numerical-compatibility) requires revision 4. Code using
 removed convenience names must migrate before upgrading.
 
 | Former call | Current call | What selects the operation |
 |---|---|---|
-| Rust `Gaussian::apply_f32`, `apply_u16` | `plan.apply(view, work, dst)` or `plan.apply_windowed(window, work, dst)` | The input determines the pixel and scratch type |
+| Rust `Gaussian::apply_f32`, `apply_u16` | `plan.apply_with_workspace(view, work, dst)` or `plan.apply_windowed(window, work, dst)` | The input determines the pixel and scratch type |
 | Rust `convolve_f32_plane_into`, `convolve_u16_plane_into`, `convolve_integer_plane_into` | `convolve_plane_into(src, z, shape, weights, dst)` | Pixel type selects weights and accumulator at compile time |
 | Rust `intensity::cast_u8_into`, `cast_u16_into` | `intensity::saturating_cast_into(src, dst)` | Destination type selects the range |
-| Rust `intensity::threshold_u8_into` | `threshold_into(src, level, Comparison::GreaterOrEqual, dst)` | Explicit comparison on matching views. Use `threshold_windowed_into` for several owners |
+| Rust `intensity::threshold_u8_into` | `src.compare_into(level, Comparison::GreaterOrEqual, dst)` | Explicit comparison on matching views. Use `Window::compare_into` for several owners |
 | Rust `Statistics::from_samples` | `Statistics::of(src)` | Use `f32` literals to retain Float32 input |
 | Rust `Equalizer::apply_u8`, `apply_u16` | `plan.apply(src, dst)` | [Dense replay](../docs/API.md#prepared-histogram-equalization) also accepts i8 and i16 |
 | Rust `sampling::float_bounds_f32`, `float_bounds_f64` | `resampling::float_bounds(src)` | Native lane width, finite extrema and two flags |
@@ -51,7 +51,7 @@ See [Rust modules](../docs/API.md#rust-modules) for examples.
 * A type parameter cannot express a choice between different numerical
   contracts. Keep Float64 correlation distinct from typed fused convolution,
   cast-by-From distinct from saturating conversion, and the wide and
-  saturating Sobel operations distinct. See [scalar rules](../spec/scalar-types.md).
+  wrapping Sobel operations distinct. See [scalar rules](../spec/scalar-types.md).
 * Exact integer sampling selects an entire traversal at compile time.
   Converting values to Float64 would lose low bits. The [Gaussian
   derivative](../spec/operations/qim3d-extensions.md#gaussian-derivatives)

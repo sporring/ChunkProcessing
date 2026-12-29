@@ -2,7 +2,7 @@
 //! Plane index 0 denotes physical Z = -2. Interior planes start at 2.
 use crate::Scalar;
 use crate::{
-    gaussian::smoothing::{columns, smooth_x},
+    convolution::smoothing::{columns, smooth_x},
     Boundary,
 };
 
@@ -97,7 +97,7 @@ fn spans<T: Scalar>([a, b, c, d]: [&[T]; 4], dst: &mut [T]) {
     }
 }
 
-pub(super) fn derivative<T: Scalar>(
+pub(super) fn partial<T: Scalar>(
     [_, h, w]: [usize; 3],
     z: usize,
     axis: usize,

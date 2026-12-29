@@ -70,7 +70,7 @@ Synchronous numerical kernels. Keep active inputs alive and writable spans disjo
 - `MaxMedianRadius` — Largest representable radius. Validate the required scratch before allocation.
 - `ApiRevision` — Numerical contract implemented by this managed binding.
 - `UnavailableReason` — Cached initialization failure, or null for a compatible numerical library.
-- `IsAvailable` — True for ABI 1, a sufficient API revision and all required numerical exports.
+- `IsAvailable` — True for ABI 2, a sufficient API revision and all required numerical exports.
 
 - [AccumulateBinnedInto](#nativeaccumulatebinnedinto) · [AccumulateHistogramInto](#nativeaccumulatehistograminto) · [AccumulateProjection](#nativeaccumulateprojection) · [AddNormalInto](#nativeaddnormalinto) · [AddPoissonInto](#nativeaddpoissoninto)
 - [AffineInto](#nativeaffineinto) · [AffineWindowInto](#nativeaffinewindowinto) · [ArithmeticInto](#nativearithmeticinto) · [AxisInputRange](#nativeaxisinputrange) · [BinaryPlan](#nativebinaryplan)
@@ -171,7 +171,7 @@ public static void AccumulateHistogramInto(ReadOnlySpan<short> src, Span<ulong> 
 
 ### `Native.AccumulateProjection`
 
-Transform samples in Float64, then round each term to Float32 and add it to the Float32 sum.
+Add one plane to a running sum projection. Transform samples in Float64, then round each term to Float32 and add it to the Float32 sum.
 
 ```csharp
 public static void AccumulateProjection(ReadOnlySpan<byte> plane, Projection op, Span<float> sum)
@@ -465,7 +465,7 @@ public static void AddPoissonInto(
 
 ### `Native.AffineInto`
 
-Apply three inverse XYZ rows with constant background.
+Resample the volume using an inverse affine transform in XYZ coordinates and a constant background.
 
 ```csharp
 public static void AffineInto(
@@ -486,7 +486,7 @@ public static void AffineInto(
 
 ### `Native.AffineWindowInto`
 
-Apply three inverse XYZ rows with constant background. Supply full-XY slabs and descriptor workspace as needed.
+Resample the volume using an inverse affine transform in XYZ coordinates and a constant background. Supply full-XY slabs and descriptor workspace as needed.
 
 ```csharp
 public static void AffineWindowInto(
@@ -554,7 +554,7 @@ public static BinaryPass[] BinaryPlan(BinaryFilter filter, uint radius)
 
 ### `Native.BinaryPlanXY`
 
-Project the signed 3D plan into XY. Each byte or packed pass reads only the selected plane and uses zero exterior in X and Y.
+Prepare binary morphology passes that act independently on each XY plane. Each byte or packed pass reads only the selected plane and uses zero exterior in X and Y.
 
 ```csharp
 public static BinaryPass[] BinaryPlanXY(BinaryFilter filter, uint radius)
@@ -587,7 +587,7 @@ public static void CastInto(ReadOnlySpan<byte> src, Span<sbyte> dst)
 
 ### `Native.ClampExtendedInto`
 
-Apply lo first, then hi. Accept all bounds and propagate NaN in any operand.
+Clamp intensities by applying lo first and hi last. Accept all bounds and propagate NaN in any operand.
 
 ```csharp
 public static void ClampExtendedInto(ReadOnlySpan<float> src, float lo, float hi, Span<float> dst)
@@ -613,7 +613,7 @@ public static void ClampInto(ReadOnlySpan<float> src, float lo, float hi, Span<f
 
 ### `Native.CompactLabels`
 
-Consume the exact active parent prefix (including zero) in place. Return the object count and leave a compact first-occurrence lookup table.
+Assign consecutive identifiers to connected components by compacting the active parent table in place, including zero. Return the object count and leave a compact first-occurrence lookup table.
 
 ```csharp
 public static int CompactLabels(Span<uint> parents)
@@ -720,7 +720,7 @@ public static int ConnectedComponentsWindowInto(
 
 ### `Native.ConvolveAxisInto`
 
-Apply one odd axis pass in sampling order with ConvolvePlaneInto precision.
+Filter the image by convolving along one axis using the same precision as ConvolvePlaneInto.
 
 ```csharp
 public static void ConvolveAxisInto<T, K>(
@@ -734,12 +734,12 @@ public static void ConvolveAxisInto<T, K>(
 - `shape` — Logical depth, height and width in pixels, including planes outside this call.
 - `src` — Active input samples in logical order, excluding pool capacity.
 - `axis` — Spatial axis along which to sample.
-- `weights` — Odd-length weights, in sampling order with the center at the middle tap.
+- `weights` — Odd-length kernel reversed about its middle tap for convolution.
 - `dst` — Writable result, disjoint from the inputs and workspace.
 
 ### `Native.ConvolveAxisPlaneInto`
 
-Correlate along one axis using odd Float32 taps in stored order. Integer stores round to nearest even and saturate.
+Convolve along one axis with an odd number of Float32 taps. Integer stores round to nearest even and saturate.
 
 ```csharp
 public static void ConvolveAxisPlaneInto(
@@ -802,10 +802,10 @@ public static void ConvolveAxisPlaneInto(
 - `z` — Zero-based global Z of the first output plane.
 - `planes` — Ordered borrowed XY planes covering the clipped input range. Each Z is global.
 - `axis` — Spatial axis along which to sample.
-- `taps` — Odd-length weights, in sampling order with the center at the middle tap.
+- `taps` — Odd-length kernel reversed about its middle tap for convolution.
 - `output` — Writable result for the active samples.
 
-Correlate along one axis using odd Float32 taps in stored order. Integer stores round to nearest even and saturate.
+Convolve along one axis with an odd number of Float32 taps. Integer stores round to nearest even and saturate.
 
 ```csharp
 public static void ConvolveAxisPlaneInto(
@@ -873,11 +873,11 @@ public static void ConvolveAxisPlaneInto(
 - `z` — Zero-based global Z of the first output plane.
 - `planes` — Ordered borrowed XY planes covering the clipped input range. Each Z is global.
 - `axis` — Spatial axis along which to sample.
-- `taps` — Odd-length weights, in sampling order with the center at the middle tap.
+- `taps` — Odd-length kernel reversed about its middle tap for convolution.
 - `output` — Writable result for the active samples.
 - `planeWorkspace` — Aligned bytes from PlaneWorkspaceBytes for the descriptor count. Omit only when the query returns zero.
 
-Correlate along one axis using odd Float32 taps in stored order. Accumulate in Float64. Integer stores round to nearest even and saturate.
+Convolve along one axis with an odd number of Float32 taps. Accumulate in Float64. Integer stores round to nearest even and saturate.
 
 ```csharp
 public static void ConvolveAxisPlaneInto(
@@ -897,10 +897,10 @@ public static void ConvolveAxisPlaneInto(
 - `z` — Zero-based global Z of the first output plane.
 - `planes` — Ordered borrowed XY planes covering the clipped input range. Each Z is global.
 - `axis` — Spatial axis along which to sample.
-- `taps` — Odd-length weights, in sampling order with the center at the middle tap.
+- `taps` — Odd-length kernel reversed about its middle tap for convolution.
 - `output` — Writable result for the active samples.
 
-Correlate along one axis using odd Float32 taps in stored order. Accumulate in Float64. Integer stores round to nearest even and saturate.
+Convolve along one axis with an odd number of Float32 taps. Accumulate in Float64. Integer stores round to nearest even and saturate.
 
 ```csharp
 public static void ConvolveAxisPlaneInto(
@@ -921,11 +921,11 @@ public static void ConvolveAxisPlaneInto(
 - `z` — Zero-based global Z of the first output plane.
 - `planes` — Ordered borrowed XY planes covering the clipped input range. Each Z is global.
 - `axis` — Spatial axis along which to sample.
-- `taps` — Odd-length weights, in sampling order with the center at the middle tap.
+- `taps` — Odd-length kernel reversed about its middle tap for convolution.
 - `output` — Writable result for the active samples.
 - `planeWorkspace` — Aligned bytes from PlaneWorkspaceBytes for the descriptor count. Omit only when the query returns zero.
 
-Correlate along one axis using odd Float32 taps in stored order. Integer stores round to nearest even and saturate.
+Convolve along one axis with an odd number of Float32 taps. Integer stores round to nearest even and saturate.
 
 ```csharp
 public static void ConvolveAxisPlaneInto(
@@ -942,13 +942,13 @@ Full XY plane only. For Z use the independent plane table overload.
 - `shape` — Plane height and width in pixels.
 - `src` — Active input samples in logical order, excluding pool capacity.
 - `axis` — Spatial axis along which to sample.
-- `taps` — Odd-length weights, in sampling order with the center at the middle tap.
+- `taps` — Odd-length kernel reversed about its middle tap for convolution.
 - `boundary` — How to extend the image at a physical XY edge.
 - `dst` — Writable result, disjoint from the inputs and workspace.
 
 ### `Native.ConvolveAxisWindowInto`
 
-Apply one odd axis pass in sampling order with ConvolvePlaneInto precision. Supply full-XY slabs and descriptor workspace as needed.
+Filter the image by convolving along one axis using the same precision as ConvolvePlaneInto. Supply full-XY slabs and descriptor workspace as needed.
 
 ```csharp
 public static void ConvolveAxisWindowInto<T, K>(
@@ -965,13 +965,13 @@ public static void ConvolveAxisWindowInto<T, K>(
 - `slabs` — Consecutive full-XY slabs with global starting Z, including required neighbors.
 - `z` — Zero-based global Z of the first output plane.
 - `axis` — Spatial axis along which to sample.
-- `weights` — Odd-length weights, in sampling order with the center at the middle tap.
+- `weights` — Odd-length kernel reversed about its middle tap for convolution.
 - `dst` — Writable result, disjoint from the inputs and workspace.
 - `workspace` — Eight-byte-aligned bytes from WindowWorkspaceBytes(slabs.Length). Omit only if the result is zero.
 
 ### `Native.ConvolveInto`
 
-Apply an odd ZYX kernel in sampling order with ConvolvePlaneInto precision.
+Convolve a volume with a centered 3D kernel using the same precision as ConvolvePlaneInto.
 
 ```csharp
 public static void ConvolveInto<T, K>(
@@ -985,12 +985,12 @@ public static void ConvolveInto<T, K>(
 - `shape` — Logical depth, height and width in pixels, including planes outside this call.
 - `src` — Active input samples in logical order, excluding pool capacity.
 - `kernel` — Odd depth, height and width of the coefficient array.
-- `weights` — Coefficients in ZYX sampling order, centered on the output sample.
+- `weights` — ZYX kernel coefficients. A tap at offset d multiplies the sample at p − d.
 - `dst` — Writable result, disjoint from the inputs and workspace.
 
 ### `Native.ConvolvePlaneInto`
 
-Correlate one XY plane with an odd ZYX kernel, zero exterior and Float32 fused accumulation.
+Convolve one XY plane with an odd ZYX kernel, zero exterior and Float32 fused accumulation.
 
 ```csharp
 public static void ConvolvePlaneInto(
@@ -1065,10 +1065,10 @@ public static void ConvolvePlaneInto(
 - `kz` — Positive odd kernel depth.
 - `ky` — Positive odd kernel height.
 - `kx` — Positive odd kernel width.
-- `weights` — Coefficients in ZYX sampling order, centered on the output sample.
+- `weights` — ZYX kernel coefficients. A tap at offset d multiplies the sample at p − d.
 - `output` — Writable result for the active samples.
 
-Correlate one XY plane with an odd ZYX kernel, zero exterior and Float32 fused accumulation.
+Convolve one XY plane with an odd ZYX kernel, zero exterior and Float32 fused accumulation.
 
 ```csharp
 public static void ConvolvePlaneInto(
@@ -1148,11 +1148,11 @@ public static void ConvolvePlaneInto(
 - `kz` — Positive odd kernel depth.
 - `ky` — Positive odd kernel height.
 - `kx` — Positive odd kernel width.
-- `weights` — Coefficients in ZYX sampling order, centered on the output sample.
+- `weights` — ZYX kernel coefficients. A tap at offset d multiplies the sample at p − d.
 - `output` — Writable result for the active samples.
 - `planeWorkspace` — Aligned bytes from PlaneWorkspaceBytes for the descriptor count. Omit only when the query returns zero.
 
-Correlate one XY plane with an odd ZYX kernel, zero exterior and Float32 weights with Float64 fused accumulation.
+Convolve one XY plane with an odd ZYX kernel, zero exterior and Float32 weights with Float64 fused accumulation.
 
 ```csharp
 public static void ConvolvePlaneInto(
@@ -1176,10 +1176,10 @@ public static void ConvolvePlaneInto(
 - `kz` — Positive odd kernel depth.
 - `ky` — Positive odd kernel height.
 - `kx` — Positive odd kernel width.
-- `weights` — Coefficients in ZYX sampling order, centered on the output sample.
+- `weights` — ZYX kernel coefficients. A tap at offset d multiplies the sample at p − d.
 - `output` — Writable result for the active samples.
 
-Correlate one XY plane with an odd ZYX kernel, zero exterior and Float32 weights with Float64 fused accumulation.
+Convolve one XY plane with an odd ZYX kernel, zero exterior and Float32 weights with Float64 fused accumulation.
 
 ```csharp
 public static void ConvolvePlaneInto(
@@ -1204,13 +1204,13 @@ public static void ConvolvePlaneInto(
 - `kz` — Positive odd kernel depth.
 - `ky` — Positive odd kernel height.
 - `kx` — Positive odd kernel width.
-- `weights` — Coefficients in ZYX sampling order, centered on the output sample.
+- `weights` — ZYX kernel coefficients. A tap at offset d multiplies the sample at p − d.
 - `output` — Writable result for the active samples.
 - `planeWorkspace` — Aligned bytes from PlaneWorkspaceBytes for the descriptor count. Omit only when the query returns zero.
 
 ### `Native.ConvolveWindowInto`
 
-Apply an odd ZYX kernel in sampling order with ConvolvePlaneInto precision. Supply full-XY slabs and descriptor workspace as needed.
+Convolve a volume with a centered 3D kernel using the same precision as ConvolvePlaneInto. Supply full-XY slabs and descriptor workspace as needed.
 
 ```csharp
 public static void ConvolveWindowInto<T, K>(
@@ -1227,13 +1227,13 @@ public static void ConvolveWindowInto<T, K>(
 - `slabs` — Consecutive full-XY slabs with global starting Z, including required neighbors.
 - `z` — Zero-based global Z of the first output plane.
 - `kernel` — Odd depth, height and width of the coefficient array.
-- `weights` — Coefficients in ZYX sampling order, centered on the output sample.
+- `weights` — ZYX kernel coefficients. A tap at offset d multiplies the sample at p − d.
 - `dst` — Writable result, disjoint from the inputs and workspace.
 - `workspace` — Eight-byte-aligned bytes from WindowWorkspaceBytes(slabs.Length). Omit only if the result is zero.
 
 ### `Native.CorrelateInto`
 
-Apply an odd ZYX kernel in stored order with zero exterior. Use disjoint source and destination spans.
+Cross-correlate a volume with an odd ZYX kernel in stored order using zero outside the image. Use disjoint source and destination spans.
 
 ```csharp
 public static void CorrelateInto(
@@ -1301,7 +1301,7 @@ public static void CorrelateInto(
 
 ### `Native.CorrelateWindowInto`
 
-Apply an odd ZYX kernel in sampling order with CorrelateInto precision. Supply full-XY slabs and descriptor workspace as needed.
+Cross-correlate the requested planes with an odd ZYX kernel in sampling order using the same precision as CorrelateInto. Supply full-XY slabs and descriptor workspace as needed.
 
 ```csharp
 public static void CorrelateWindowInto<T, K>(
@@ -1396,7 +1396,7 @@ public static void CropWindowInto<T>(
 
 ### `Native.Cross3Into`
 
-Write A cross B for equal-length XYZ spans. Round both products before subtraction. Destinations must be disjoint from all other spans. Empty fields are valid.
+Compute the right-handed cross product of two vector fields from equal-length XYZ spans. Round both products before subtraction. Destinations must be disjoint from all other spans. Empty fields are valid.
 
 ```csharp
 public static void Cross3Into(
@@ -1433,7 +1433,7 @@ public static void Cross3Into(
 
 ### `Native.DerivativeInto`
 
-Zero-exterior difference on the selected axis, order 1–6.
+Estimate a first through sixth partial derivative along the selected axis, treating samples outside the volume as zero.
 
 ```csharp
 public static void DerivativeInto(
@@ -1452,7 +1452,7 @@ public static void DerivativeInto(
 
 ### `Native.DerivativeWindowInto`
 
-Zero-exterior difference on the selected axis, order 1–6. Supply full-XY slabs and descriptor workspace as needed.
+Estimate a first through sixth partial derivative along the selected axis, treating samples outside the volume as zero. Supply full-XY slabs and descriptor workspace as needed.
 
 ```csharp
 public static void DerivativeWindowInto(
@@ -1539,7 +1539,7 @@ public static void EditWindowInto(
 
 ### `Native.EqualizeBinsInto`
 
-Replay a left-edge histogram with caller-owned prefix and running ranks.
+Equalize intensities using histogram bins defined by their left edges, with caller-owned cumulative counts and running ranks.
 
 ```csharp
 public static void EqualizeBinsInto(
@@ -1616,7 +1616,7 @@ public static void EqualizeBinsInto(
 
 ### `Native.EqualizeDenseInto`
 
-Replay a dense histogram in sample order. Reuse prefix and advancing rank across spans.
+Equalize intensities in sample order using one histogram bin per possible input value. Reuse prefix and advancing rank across spans.
 
 ```csharp
 public static void EqualizeDenseInto(
@@ -1751,7 +1751,7 @@ public static void EqualizeKeysInto(
 
 ### `Native.EqualizePreparedDenseInto`
 
-Replay a prefix from PrepareEqualization. Keep it immutable. Only visited bins are checked. Discard output and ranks after failure.
+Equalize the next span using the cumulative counts from PrepareEqualization. Keep it immutable. Only visited bins are checked. Discard output and ranks after failure.
 
 ```csharp
 public static void EqualizePreparedDenseInto(
@@ -1903,7 +1903,7 @@ public static void Euler2DInto(
 
 ### `Native.GaussianZyxInto`
 
-Smooth in ZYX order with Float64 sums and reflection by default. Supply three scales in samples. Zero skips an axis. Radius defaults to floor(4*sigma + 0.5). Integer results truncate toward zero after each pass. Provide one XY scratch plane per active axis after the first.
+Smooth the volume with a Gaussian filter in ZYX order using Float64 sums and reflection by default. Supply three scales in samples. Zero skips an axis. Radius defaults to floor(4*sigma + 0.5). Integer results truncate toward zero after each pass. Provide one XY scratch plane per active axis after the first.
 
 ```csharp
 public static void GaussianZyxInto(
@@ -1989,7 +1989,7 @@ public static void GaussianZyxInto(
 
 ### `Native.GaussianZyxWindowInto`
 
-ZYX smoothing with reflection by default. Supply the same triples and scratch as GaussianZyxInto.
+Smooth the requested planes with a Gaussian filter along Z, Y and X, reflecting at the image edges by default. Supply the same triples and scratch as GaussianZyxInto.
 
 ```csharp
 public static void GaussianZyxWindowInto<T>(
@@ -2016,7 +2016,7 @@ public static void GaussianZyxWindowInto<T>(
 
 ### `Native.GradientInto`
 
-Write the Gradient with explicit XY boundary and zero Z exterior.
+Estimate how quickly intensity changes along X, Y and Z at each voxel. Each component uses (previous − next) / 2. The Z exterior is zero.
 
 ```csharp
 public static void GradientInto(
@@ -2037,7 +2037,7 @@ public static void GradientInto(
 
 ### `Native.GradientPlaneInto`
 
-Differentiate previously smoothed planes into X, Y and Z components. The default XY exterior is zero.
+Estimate the X, Y and Z components of the intensity gradient on one plane of a smoothed volume. A unit rise along X gives an interior X component of −1. The default XY exterior is zero.
 
 ```csharp
 public static void GradientPlaneInto(
@@ -2056,7 +2056,7 @@ public static void GradientPlaneInto(
 - `dy` — Writable Y derivative, one value per output sample.
 - `dz` — Writable Z derivative, one value per output sample.
 
-Differentiate previously smoothed planes into X, Y and Z components. The default XY exterior is zero.
+Estimate the X, Y and Z components of the intensity gradient on one plane of a smoothed volume. A unit rise along X gives an interior X component of −1. The default XY exterior is zero.
 
 ```csharp
 public static void GradientPlaneInto(
@@ -2079,7 +2079,7 @@ public static void GradientPlaneInto(
 
 ### `Native.GradientWindowInto`
 
-Write the Gradient with explicit XY boundary and zero Z exterior. Supply full-XY slabs and descriptor workspace as needed.
+Estimate how quickly intensity changes along X, Y and Z at each voxel. Each component uses (previous − next) / 2. The Z exterior is zero. Supply full-XY slabs and descriptor workspace as needed.
 
 ```csharp
 public static void GradientWindowInto(
@@ -2104,7 +2104,7 @@ public static void GradientWindowInto(
 
 ### `Native.HessianInto`
 
-Write the Hessian with explicit XY boundary and zero Z exterior.
+Compute the Hessian at each voxel. Its six independent second derivatives describe axial curvature and changes in slope across axes. The Z exterior is zero.
 
 ```csharp
 public static void HessianInto(
@@ -2131,7 +2131,7 @@ public static void HessianInto(
 
 ### `Native.HessianPlaneInto`
 
-Write XX, XY, XZ, YY, YZ and ZZ differences of smoothed planes. The default XY exterior is zero.
+Compute the Hessian on one plane of a smoothed volume to measure local curvature. Write its components in XX, XY, XZ, YY, YZ and ZZ order. The default XY exterior is zero.
 
 ```csharp
 public static void HessianPlaneInto(
@@ -2156,7 +2156,7 @@ public static void HessianPlaneInto(
 - `yz` — Writable YZ component, one entry per symmetric matrix.
 - `zz` — Writable ZZ component, one entry per symmetric matrix.
 
-Write XX, XY, XZ, YY, YZ and ZZ differences of smoothed planes. The default XY exterior is zero.
+Compute the Hessian on one plane of a smoothed volume to measure local curvature. Write its components in XX, XY, XZ, YY, YZ and ZZ order. The default XY exterior is zero.
 
 ```csharp
 public static void HessianPlaneInto(
@@ -2212,7 +2212,7 @@ public static void HessianResponse3Into(
 
 ### `Native.HessianWindowInto`
 
-Write the Hessian with explicit XY boundary and zero Z exterior. Supply full-XY slabs and descriptor workspace as needed.
+Compute the Hessian at each voxel. Its six independent second derivatives describe axial curvature and changes in slope across axes. The Z exterior is zero. Supply full-XY slabs and descriptor workspace as needed.
 
 ```csharp
 public static void HessianWindowInto(
@@ -2243,7 +2243,7 @@ public static void HessianWindowInto(
 
 ### `Native.HistogramInto`
 
-Replace all dense bins with sample counts. Bin zero represents the minimum of the input type.
+Count the samples at each integer intensity, replacing all previous bin counts. Bin zero represents the minimum of the input type.
 
 ```csharp
 public static void HistogramInto(ReadOnlySpan<byte> src, Span<ulong> bins)
@@ -2281,7 +2281,7 @@ public static void JoinRgbInto(
 
 ### `Native.LabelParentLength`
 
-Worst-case number of parent elements for one six-connected worker piece, including zero.
+Return the maximum number of parent entries needed to label a six-connected slab, including background.
 
 ```csharp
 public static int LabelParentLength(Shape3 shape)
@@ -2293,7 +2293,7 @@ public static int LabelParentLength(Shape3 shape)
 
 ### `Native.LaplacianInto`
 
-Write the Laplacian with explicit XY boundary and zero Z exterior.
+Compute the Laplacian by summing the three axial second derivatives. Apply the chosen boundary rule in XY and zero outside Z.
 
 ```csharp
 public static void LaplacianInto(
@@ -2310,7 +2310,7 @@ public static void LaplacianInto(
 
 ### `Native.LaplacianPlaneInto`
 
-Sum the three second differences on one plane. The default XY exterior is zero.
+Compute the Laplacian on one XY plane by summing the three axial second differences. The default XY exterior is zero.
 
 ```csharp
 public static void LaplacianPlaneInto(
@@ -2325,7 +2325,7 @@ public static void LaplacianPlaneInto(
 - `smoothed` — Ordered smoothed XY planes including the required neighbors.
 - `dst` — Writable result, disjoint from the inputs and workspace.
 
-Sum the three second differences on one plane. The default XY exterior is zero.
+Compute the Laplacian on one XY plane by summing the three axial second differences. The default XY exterior is zero.
 
 ```csharp
 public static void LaplacianPlaneInto(
@@ -2344,7 +2344,7 @@ public static void LaplacianPlaneInto(
 
 ### `Native.LaplacianWindowInto`
 
-Write the Laplacian with explicit XY boundary and zero Z exterior. Supply full-XY slabs and descriptor workspace as needed.
+Compute the Laplacian by summing the three axial second derivatives. Apply the chosen boundary rule in XY and zero outside Z. Supply full-XY slabs and descriptor workspace as needed.
 
 ```csharp
 public static void LaplacianWindowInto(
@@ -2503,7 +2503,7 @@ public static void MaximumPlaneInto(
 
 ### `Native.MaximumWindowInto`
 
-Reflected radius-one maximum over a borrowed Z interval.
+Find the largest value in each 3×3×3 neighborhood of the requested planes, reflecting at the physical image edges.
 
 ```csharp
 public static void MaximumWindowInto<T>(
@@ -2522,7 +2522,7 @@ public static void MaximumWindowInto<T>(
 
 ### `Native.MedianInto`
 
-Select the median using the chosen boundary rule. Supply at least (2r+1)^k scratch elements for k nonsingleton axes. See MedianPreferredScratchLength for optional integer workspace.
+Replace each voxel with its neighborhood median using the selected boundary rule. Supply at least (2r+1)^k scratch elements for k nonsingleton axes. See MedianPreferredScratchLength for optional integer workspace.
 
 ```csharp
 public static void MedianInto(
@@ -2613,7 +2613,7 @@ public static void MedianInto(
 
 ### `Native.MedianPlaneInto`
 
-Write one zero-exterior median plane. Use MedianRequirementsFor for the minimum or MedianPreferredScratchLength for faster integer paths.
+Compute the neighborhood median for one XY plane using zero beyond the volume. Use MedianRequirementsFor for the minimum or MedianPreferredScratchLength for faster integer paths.
 
 ```csharp
 public static void MedianPlaneInto(
@@ -2639,7 +2639,7 @@ public static void MedianPlaneInto(
 - `dst` — Writable result, disjoint from the inputs and workspace.
 - `scratch` — Typed selection buffer. Use MedianRequirementsFor for the minimum or MedianPreferredScratchLength for the fast path.
 
-Write one zero-exterior median plane. Use MedianRequirementsFor for the minimum or MedianPreferredScratchLength for faster integer paths.
+Compute the neighborhood median for one XY plane using zero beyond the volume. Use MedianRequirementsFor for the minimum or MedianPreferredScratchLength for faster integer paths.
 
 ```csharp
 public static void MedianPlaneInto(
@@ -2668,7 +2668,7 @@ public static void MedianPlaneInto(
 - `scratch` — Typed selection buffer. Use MedianRequirementsFor for the minimum or MedianPreferredScratchLength for the fast path.
 - `planeWorkspace` — Aligned bytes from PlaneWorkspaceBytes for the descriptor count. Omit only when the query returns zero.
 
-Write one zero-exterior median plane. Size inputs and typed scratch with MedianRequirementsFor.
+Compute the neighborhood median for one XY plane using zero beyond the volume. Size inputs and typed scratch with MedianRequirementsFor.
 
 ```csharp
 public static void MedianPlaneInto(
@@ -2715,7 +2715,7 @@ public static void MedianPlaneInto(
 - `dst` — Writable result, disjoint from the inputs and workspace.
 - `scratch` — Typed selection buffer. Use MedianRequirementsFor for the minimum or MedianPreferredScratchLength for the fast path.
 
-Write one zero-exterior median plane. Size inputs and typed scratch with MedianRequirementsFor.
+Compute the neighborhood median for one XY plane using zero beyond the volume. Size inputs and typed scratch with MedianRequirementsFor.
 
 ```csharp
 public static void MedianPlaneInto(
@@ -2816,7 +2816,7 @@ public static (ulong First, int Count, int ScratchLength) MedianRequirementsFor(
 
 ### `Native.MedianWindowInto`
 
-Exact median using globally active axes. Supply typed scratch and optional descriptor bytes.
+Filter the requested planes by the neighborhood median, skipping axes of length one in the full volume. Supply typed scratch and optional descriptor bytes.
 
 ```csharp
 public static void MedianWindowInto<T>(
@@ -2944,7 +2944,7 @@ public static void MinimumPlaneInto(
 
 ### `Native.MinimumWindowInto`
 
-Reflected radius-one minimum over a borrowed Z interval.
+Find the smallest value in each 3×3×3 neighborhood of the requested planes, reflecting at the physical image edges.
 
 ```csharp
 public static void MinimumWindowInto<T>(
@@ -2963,7 +2963,7 @@ public static void MinimumWindowInto<T>(
 
 ### `Native.MomentsThreshold`
 
-Moment-preserving threshold using the first three raw moments.
+Find an intensity threshold that preserves the first three raw moments of the histogram.
 
 ```csharp
 public static double MomentsThreshold(HistogramView histogram)
@@ -2998,7 +2998,7 @@ public static void NotPackedInto(ReadOnlySpan<ulong> src, ulong width, Span<ulon
 
 ### `Native.OtsuThreshold`
 
-Midpoint at the first split maximizing between-class variance.
+Find Otsu’s intensity threshold at the midpoint of the first split that maximizes between-class variance.
 
 ```csharp
 public static double OtsuThreshold(HistogramView histogram)
@@ -3088,7 +3088,7 @@ public static GaussianPass PlanGaussianAxis(double sigma, uint? windowSize = nul
 
 ### `Native.PlanKeypointGaussian`
 
-Plan a positive detector scale with radius ceil(3 sigma). Include additional support for selection.
+Prepare the Gaussian smoothing pass for keypoint detection at a positive scale with radius ceil(3 sigma). Include additional support for selection.
 
 ```csharp
 public static GaussianPass PlanKeypointGaussian(double sigma)
@@ -3098,7 +3098,7 @@ public static GaussianPass PlanKeypointGaussian(double sigma)
 
 ### `Native.PlanTensorKeypoints`
 
-Plan both positive tensor scales before retaining source planes.
+Prepare the initial and integration smoothing passes for structure tensor keypoints before retaining source planes.
 
 ```csharp
 public static TensorKeypointPlan PlanTensorKeypoints(double sigma, double rho)
@@ -3119,7 +3119,7 @@ public static int PlaneWorkspaceBytes(int planeCount)
 
 ### `Native.PrepareEqualization`
 
-Build counts.Length + 1 cumulative entries and reset one replay rank per bin.
+Prepare a histogram for repeated equalization by writing counts.Length + 1 cumulative counts and resetting one occurrence rank per bin.
 
 ```csharp
 public static void PrepareEqualization(ReadOnlySpan<ulong> counts, Span<ulong> prefix, Span<ulong> rank)
@@ -3154,7 +3154,7 @@ public static void Project3Into(
 
 ### `Native.Quantile`
 
-First occupied coordinate reaching rank max(1, ceil(q × total)). For q = 0.5 this selects the lower median.
+Find the histogram quantile by returning the first occupied coordinate whose cumulative count reaches max(1, ceil(q × total)). For q = 0.5 this selects the lower median.
 
 ```csharp
 public static double Quantile(HistogramView histogram, double q)
@@ -3648,7 +3648,7 @@ public static void ShiftScaleInto(ReadOnlySpan<float> src, float shift, float sc
 
 ### `Native.SignedDistanceInto`
 
-Compute banded distance. Use DistanceScratchFor and supply line storage in doubles.
+Measure the distance to the opposite mask class within a band around the boundary. Foreground distances are negative. Use DistanceScratchFor and supply line storage in doubles.
 
 ```csharp
 public static void SignedDistanceInto(
@@ -3690,7 +3690,7 @@ public static void SignedDistanceSlabInto(
 
 ### `Native.SignedDistanceWindowInto`
 
-Compute banded distance. Use DistanceScratchFor and supply line storage in doubles. Supply full-XY slabs and descriptor workspace as needed.
+Measure the distance to the opposite mask class within a band around the boundary. Foreground distances are negative. Use DistanceScratchFor and supply line storage in doubles. Supply full-XY slabs and descriptor workspace as needed.
 
 ```csharp
 public static void SignedDistanceWindowInto(
@@ -3715,7 +3715,7 @@ public static void SignedDistanceWindowInto(
 
 ### `Native.SobelMagnitudeInto`
 
-Compute the zero-exterior Float32 3D Sobel magnitude.
+Measure edge strength with the 3D Sobel gradient using normalized smoothing weights and zero outside the volume.
 
 ```csharp
 public static void SobelMagnitudeInto(Shape3 shape, ReadOnlySpan<float> src, Span<float> dst)
@@ -3727,7 +3727,7 @@ public static void SobelMagnitudeInto(Shape3 shape, ReadOnlySpan<float> src, Spa
 
 ### `Native.SobelMagnitudePlaneInto`
 
-Write the normalized 3D Sobel magnitude on one XY plane using zero exterior.
+Measure edge strength on one XY plane using the normalized 3D Sobel gradient and zero outside the volume.
 
 ```csharp
 public static void SobelMagnitudePlaneInto(
@@ -3744,7 +3744,7 @@ public static void SobelMagnitudePlaneInto(
 
 ### `Native.SobelMagnitudeWindowInto`
 
-Compute the zero-exterior Float32 3D Sobel magnitude. Supply full-XY slabs and descriptor workspace as needed.
+Measure edge strength with the 3D Sobel gradient using normalized smoothing weights and zero outside the volume. Supply full-XY slabs and descriptor workspace as needed.
 
 ```csharp
 public static void SobelMagnitudeWindowInto(
@@ -3819,7 +3819,7 @@ public static Statistics StatisticsOf(ReadOnlySpan<double> src)
 
 ### `Native.StretchInto`
 
-Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.
+Stretch intensities between two finite intervals and convert directly to the destination type. Supply a nonempty span. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.
 
 ```csharp
 public static void StretchInto(
@@ -3899,7 +3899,7 @@ Each scale supplies three matching Z planes. Omit lower only at the first scale 
 
 ### `Native.StructureTensorInto`
 
-Write six fields with scratch sized by StructureTensorWorkspaceLength.
+Describe local image orientation using the six independent components of the structure tensor. Size scratch with StructureTensorWorkspaceLength.
 
 ```csharp
 public static void StructureTensorInto(
@@ -3934,7 +3934,7 @@ public static void StructureTensorInto(
 
 ### `Native.StructureTensorWindowInto`
 
-Write six fields with scratch sized by StructureTensorWorkspaceLength. Supply full-XY slabs and descriptor workspace as needed.
+Describe local image orientation using the six independent components of the structure tensor. Size scratch with StructureTensorWorkspaceLength. Supply full-XY slabs and descriptor workspace as needed.
 
 ```csharp
 public static void StructureTensorWindowInto(
@@ -3973,7 +3973,7 @@ public static void StructureTensorWindowInto(
 
 ### `Native.StructureTensorWorkspaceLength`
 
-Number of caller Float32 elements for one tensor output interval at global Z.
+Return the number of Float32 scratch elements needed to compute the structure tensor over the requested Z interval.
 
 ```csharp
 public static int StructureTensorWorkspaceLength(
@@ -4199,7 +4199,7 @@ public static void ThresholdWindowInto<T>(
 
 ### `Native.TryLabelPlaneInto`
 
-Scan a nonzero mask in Z order. Start with empty previous labels and used = 0. On success pass the provisional labels and count to the next scan. On false, grow parents to count + 1 preserving the prefix, then retry with the original used value. Both spans remain unchanged on false. Discard mutable state after an exception.
+Label one mask plane in a six-connected slab and link it to the preceding plane in Z order. Start with empty previous labels and used = 0. On success pass the provisional labels and count to the next scan. On false, grow parents to count + 1 preserving the prefix, then retry with the original used value. Both spans remain unchanged on false. Discard mutable state after an exception.
 
 ```csharp
 public static bool TryLabelPlaneInto(
@@ -4273,7 +4273,7 @@ public static void UpdateCovariance3(
 
 ### `Native.WindowWorkspaceBytes`
 
-Combined pin, descriptor and native view workspace in bytes for a window. Use an eight-byte aligned loan, separate from all samples and scratch.
+Return the total workspace in bytes needed to pin a window and describe its slabs to the native library. Use an eight-byte aligned loan, separate from all samples and scratch.
 
 ```csharp
 public static int WindowWorkspaceBytes(int count)
@@ -4382,7 +4382,7 @@ Sampling rule at physical image edges. Interior seams always use real neighbors.
 
 ## DistanceScratch
 
-Required field length in elements, line storage in bytes and its alignment.
+Describe the workspace for signed distances using the field length in elements, line storage in bytes and its alignment.
 
 - `FieldLength` — Number of double elements required in the distance field.
 - `LineBytes` — Total line workspace in bytes, including any external plane table.
@@ -4390,7 +4390,7 @@ Required field length in elements, line storage in bytes and its alignment.
 
 ### `DistanceScratch constructor`
 
-Required field length in elements, line storage in bytes and its alignment.
+Describe the workspace for signed distances using the field length in elements, line storage in bytes and its alignment.
 
 ```csharp
 public readonly record struct DistanceScratch(int FieldLength, int LineBytes, int LineAlignment)
@@ -4414,7 +4414,7 @@ Reusable single-precision FFT. Shapes are ZYX, spectra are unshifted real/imagin
 
 ### `FftPlan.ComplexXY`
 
-Complex plane, full spectrum.
+Prepare forward and inverse Fourier transforms of a complex XY plane with a full spectrum.
 
 ```csharp
 public static FftPlan ComplexXY(int height, int width)
@@ -4425,7 +4425,7 @@ public static FftPlan ComplexXY(int height, int width)
 
 ### `FftPlan.ComplexXYZ`
 
-Complex volume, full spectrum.
+Prepare forward and inverse Fourier transforms of a complex volume with a full spectrum.
 
 ```csharp
 public static FftPlan ComplexXYZ(Shape3 shape)
@@ -4435,7 +4435,7 @@ public static FftPlan ComplexXYZ(Shape3 shape)
 
 ### `FftPlan.ComplexZ`
 
-Complex Z only, over tiles spanning the entire specified depth.
+Prepare a complex Fourier transform along Z for tiles spanning the full depth.
 
 ```csharp
 public static FftPlan ComplexZ(int depth)
@@ -4464,7 +4464,7 @@ public void ForwardInPlace(Span<float> data, Span<float> scratch)
 
 ### `FftPlan.ForwardInto`
 
-Transform XY or XYZ, preserving spatial input.
+Compute the Fourier spectrum of a plane or volume while preserving the spatial input.
 
 ```csharp
 public void ForwardInto(ReadOnlySpan<float> src, Span<float> dst, Span<float> scratch)
@@ -4485,7 +4485,7 @@ public void ForwardZInPlace(Span<float> data, Span<float> scratch)
 - `data` — Exclusive interleaved pairs of real and imaginary floats, overwritten in place.
 - `scratch` — Disjoint float workspace of at least ForwardScratchLength elements.
 
-Transform complete columns across consecutive exclusive slabs. Z starts at zero. ByteLength must be a positive multiple of 8 × columns. Use Native.PlaneWorkspaceBytes for table size.
+Compute a forward Fourier transform along Z in place across consecutive slabs. Z starts at zero. ByteLength must be a positive multiple of 8 × columns. Use Native.PlaneWorkspaceBytes for table size.
 
 ```csharp
 public void ForwardZInPlace(
@@ -4525,7 +4525,7 @@ public void InverseInPlace(Span<float> data, Span<float> scratch)
 
 ### `FftPlan.InverseInto`
 
-Invert XY or XYZ, preserving the spectrum. Packed spectra must be Hermitian-compatible.
+Reconstruct the spatial image or volume while preserving the input spectrum. Packed spectra must be Hermitian-compatible.
 
 ```csharp
 public void InverseInto(ReadOnlySpan<float> src, Span<float> dst, Span<float> scratch)
@@ -4546,7 +4546,7 @@ public void InverseZInPlace(Span<float> data, Span<float> scratch)
 - `data` — Exclusive interleaved pairs of real and imaginary floats, overwritten in place.
 - `scratch` — Disjoint float workspace of at least InverseScratchLength elements.
 
-Invert complete columns across exclusive slabs, dividing by the planned depth.
+Compute the inverse Fourier transform along Z in place across consecutive slabs, dividing by the planned depth.
 
 ```csharp
 public void InverseZInPlace(
@@ -4563,7 +4563,7 @@ public void InverseZInPlace(
 
 ### `FftPlan.RealXY`
 
-Real plane to height × (width/2 + 1) complex bins and back.
+Prepare a Fourier transform between a real XY plane and its packed spectrum of height × (width/2 + 1) complex bins.
 
 ```csharp
 public static FftPlan RealXY(int height, int width)
@@ -4574,7 +4574,7 @@ public static FftPlan RealXY(int height, int width)
 
 ### `FftPlan.RealXYZ`
 
-Real volume, packed along X. Supply original spatial dimensions.
+Prepare a Fourier transform between a real volume and its complex spectrum packed along X. Supply original spatial dimensions.
 
 ```csharp
 public static FftPlan RealXYZ(Shape3 shape)
@@ -4592,7 +4592,7 @@ Reusable one-dimensional Float32 weights. Plan once before renting image buffers
 
 ## Hdf5Options
 
-Deflate 0 disables compression, 1–9 select a level. Shuffle reorders bytes before compression. Sync requests a file barrier on finish.
+Choose compression, byte shuffling and synchronization for a new HDF5 dataset. Deflate 0 disables compression, 1–9 select a level. Shuffle reorders bytes before compression. Sync requests a file barrier on finish.
 
 - `Deflate` — Compression level from 1 to 9, or zero to disable.
 - `Shuffle` — Reorder sample bytes before compression.
@@ -4600,7 +4600,7 @@ Deflate 0 disables compression, 1–9 select a level. Shuffle reorders bytes bef
 
 ### `Hdf5Options constructor`
 
-Deflate 0 disables compression, 1–9 select a level. Shuffle reorders bytes before compression. Sync requests a file barrier on finish.
+Choose compression, byte shuffling and synchronization for a new HDF5 dataset. Deflate 0 disables compression, 1–9 select a level. Shuffle reorders bytes before compression. Sync requests a file barrier on finish.
 
 ```csharp
 public readonly record struct Hdf5Options(int Deflate = 0, bool Shuffle = false, bool Sync = false)
@@ -4723,7 +4723,7 @@ Borrowed histogram coordinates and counts. Keep both spans unchanged during each
 
 ### `HistogramView.Explicit`
 
-One increasing, finite coordinate per count, including empty bins.
+Describe a histogram with one increasing, finite coordinate per count, including empty bins.
 
 ```csharp
 public static HistogramView Explicit(ReadOnlySpan<double> keys, ReadOnlySpan<ulong> counts)
@@ -4734,7 +4734,7 @@ public static HistogramView Explicit(ReadOnlySpan<double> keys, ReadOnlySpan<ulo
 
 ### `HistogramView.Integer`
 
-Consecutive integer coordinates in the exact Double range ±2⁵³.
+Describe a histogram with consecutive integer bin coordinates in the exact Double range ±2⁵³.
 
 ```csharp
 public static HistogramView Integer(long first, ReadOnlySpan<ulong> counts)
@@ -4745,7 +4745,7 @@ public static HistogramView Integer(long first, ReadOnlySpan<ulong> counts)
 
 ### `HistogramView.Uniform`
 
-Increasing, finite representatives first + i * step.
+Describe equally spaced histogram bins with finite, increasing coordinates first + i * step.
 
 ```csharp
 public static HistogramView Uniform(double first, double step, ReadOnlySpan<ulong> counts)
@@ -4788,7 +4788,7 @@ Running XYZ sums and symmetric products for covariance.
 
 ## Plane
 
-A borrowed XY plane at global index Z. The three-argument constructor starts at byte zero.
+Describe a borrowed XY plane at global index Z. The three-argument constructor starts at byte zero.
 
 - `Z` — Zero-based global plane coordinate.
 - `Storage` — Caller-owned storage, retained until the last consumer finishes.
@@ -4797,7 +4797,7 @@ A borrowed XY plane at global index Z. The three-argument constructor starts at 
 
 ### `Plane constructor`
 
-A borrowed XY plane at global index Z. The three-argument constructor starts at byte zero.
+Describe a borrowed XY plane at global index Z. The three-argument constructor starts at byte zero.
 
 ```csharp
 public readonly record struct Plane(ulong Z, byte[] Storage, int ByteLength)
@@ -4807,7 +4807,7 @@ public readonly record struct Plane(ulong Z, byte[] Storage, int ByteLength)
 - `Storage` — Caller-owned storage, retained until the last consumer finishes.
 - `ByteLength` — Active length in bytes, excluding unused pool capacity.
 
-Borrow ByteLength bytes starting at ByteOffset within a retained owner.
+Borrow a plane within a larger buffer using ByteOffset and ByteLength to identify its active bytes.
 
 ```csharp
 public Plane(ulong Z, byte[] Storage, int ByteOffset, int ByteLength)
@@ -4847,7 +4847,7 @@ Start a new simulation with an automatically chosen seed.
 public RandomGenerator()
 ```
 
-Start at the beginning of a reproducible stream.
+Create a seeded random generator for a reproducible sequence of noise samples.
 
 ```csharp
 public RandomGenerator(ulong seed)
@@ -4868,14 +4868,14 @@ Pairwise comparison for a byte mask.
 
 ## Shape2
 
-Positive plane dimensions ordered height, width. X is contiguous.
+Specify the positive dimensions of a plane in height, width order. X is contiguous.
 
 - `Height` — Rows along Y.
 - `Width` — Contiguous samples per row along X.
 
 ### `Shape2 constructor`
 
-Positive plane dimensions ordered height, width. X is contiguous.
+Specify the positive dimensions of a plane in height, width order. X is contiguous.
 
 ```csharp
 public readonly record struct Shape2(ulong Height, ulong Width)
@@ -4886,7 +4886,7 @@ public readonly record struct Shape2(ulong Height, ulong Width)
 
 ## Shape3
 
-Positive volume dimensions ordered depth, height, width. X is contiguous.
+Specify the positive dimensions of a volume in depth, height, width order. X is contiguous.
 
 - `Depth` — Number of planes along Z.
 - `Height` — Rows per plane along Y.
@@ -4894,7 +4894,7 @@ Positive volume dimensions ordered depth, height, width. X is contiguous.
 
 ### `Shape3 constructor`
 
-Positive volume dimensions ordered depth, height, width. X is contiguous.
+Specify the positive dimensions of a volume in depth, height, width order. X is contiguous.
 
 ```csharp
 public readonly record struct Shape3(ulong Depth, ulong Height, ulong Width)
@@ -4919,7 +4919,7 @@ Mergeable scalar summary using a centered sum of squares.
 
 ## TensorKeypointPlan
 
-Initial and integration Gaussian passes shared across tensor components.
+Group the Gaussian passes for initial smoothing and integration shared by the tensor components.
 
 - `Initial` — Smoothing pass applied before differentiation.
 - `Integration` — Smoothing pass applied to each gradient product.
@@ -4927,7 +4927,7 @@ Initial and integration Gaussian passes shared across tensor components.
 
 ### `TensorKeypointPlan constructor`
 
-Initial and integration Gaussian passes shared across tensor components.
+Group the Gaussian passes for initial smoothing and integration shared by the tensor components.
 
 ```csharp
 public readonly record struct TensorKeypointPlan(GaussianPass Initial, GaussianPass Integration)
@@ -4945,7 +4945,7 @@ Corner score from a symmetric structure tensor.
 
 ## TiffFinished
 
-Physical pages, finalized byte count and BigTIFF flag.
+Report the page count, file length and BigTIFF flag of a completed TIFF file.
 
 - `Pages` — Number of physical pages written.
 - `Bytes` — Byte length of the result.
@@ -4953,7 +4953,7 @@ Physical pages, finalized byte count and BigTIFF flag.
 
 ### `TiffFinished constructor`
 
-Physical pages, finalized byte count and BigTIFF flag.
+Report the page count, file length and BigTIFF flag of a completed TIFF file.
 
 ```csharp
 public readonly record struct TiffFinished(ulong Pages, ulong Bytes, ulong Big)
@@ -4965,7 +4965,7 @@ public readonly record struct TiffFinished(ulong Pages, ulong Bytes, ulong Big)
 
 ## TiffLayout
 
-Native interleaved samples. Format 1 unsigned, 2 signed, 3 IEEE.
+Describe the dimensions and native interleaved sample layout of a TIFF page. Format 1 unsigned, 2 signed, 3 IEEE.
 
 - `Width` — Number of pixel columns.
 - `Height` — Number of pixel rows.
@@ -4975,7 +4975,7 @@ Native interleaved samples. Format 1 unsigned, 2 signed, 3 IEEE.
 
 ### `TiffLayout constructor`
 
-Native interleaved samples. Format 1 unsigned, 2 signed, 3 IEEE.
+Describe the dimensions and native interleaved sample layout of a TIFF page. Format 1 unsigned, 2 signed, 3 IEEE.
 
 ```csharp
 public readonly record struct TiffLayout(uint Width, uint Height, uint Bits, uint Format, uint Channels)
@@ -4989,7 +4989,7 @@ public readonly record struct TiffLayout(uint Width, uint Height, uint Bits, uin
 
 ## TiffOptions
 
-Variant 0 auto, 1 Classic, 2 Big. Byte order 0 native, 1 little, 2 big. Compression 0 or 1 raw, 5 LZW, 8 Deflate. Rows 0 targets 256 KiB strips. DeflateLevel selects 1 through 9, or 0 for the codec default.
+Choose the file format, byte order and compression for a new TIFF file. Variant 0 auto, 1 Classic, 2 Big. Byte order 0 native, 1 little, 2 big. Compression 0 or 1 raw, 5 LZW, 8 Deflate. Rows 0 targets 256 KiB strips. DeflateLevel selects 1 through 9, or 0 for the codec default.
 
 - `Variant` — Zero for automatic, one for Classic or two for BigTIFF.
 - `ByteOrder` — Zero for native, one for little endian or two for big endian.
@@ -5000,7 +5000,7 @@ Variant 0 auto, 1 Classic, 2 Big. Byte order 0 native, 1 little, 2 big. Compress
 
 ### `TiffOptions constructor`
 
-Variant 0 auto, 1 Classic, 2 Big. Byte order 0 native, 1 little, 2 big. Compression 0 or 1 raw, 5 LZW, 8 Deflate. Rows 0 targets 256 KiB strips. DeflateLevel selects 1 through 9, or 0 for the codec default.
+Choose the file format, byte order and compression for a new TIFF file. Variant 0 auto, 1 Classic, 2 Big. Byte order 0 native, 1 little, 2 big. Compression 0 or 1 raw, 5 LZW, 8 Deflate. Rows 0 targets 256 KiB strips. DeflateLevel selects 1 through 9, or 0 for the codec default.
 
 ```csharp
 public readonly record struct TiffOptions(
@@ -5019,7 +5019,7 @@ public readonly record struct TiffOptions(
 - `Resolution` — Pixels per physical unit on X and Y.
 - `DeflateLevel` — Deflate level from 1 to 9 or zero for the codec default.
 
-File options without resolution tags.
+Choose TIFF output settings for a file without resolution tags.
 
 ```csharp
 public TiffOptions(uint variant, uint byteOrder, uint compression, uint rows)
@@ -5032,7 +5032,7 @@ public TiffOptions(uint variant, uint byteOrder, uint compression, uint rows)
 
 ## TiffPageInfo
 
-Physical IFD, effective tag values and eligibility status. See tiff/include/tiff.h for flags.
+Describe one physical TIFF page, its effective tag values and its eligibility for decoding. See tiff/include/tiff.h for flags.
 
 - `Layout` — Decoded page dimensions and sample layout.
 - `Resolution` — Pixels per physical unit on X and Y.
@@ -5059,7 +5059,7 @@ Physical IFD, effective tag values and eligibility status. See tiff/include/tiff
 
 ### `TiffPageInfo constructor`
 
-Physical IFD, effective tag values and eligibility status. See tiff/include/tiff.h for flags.
+Describe one physical TIFF page, its effective tag values and its eligibility for decoding. See tiff/include/tiff.h for flags.
 
 ```csharp
 public readonly record struct TiffPageInfo(
@@ -5118,7 +5118,7 @@ One open file. Reads are synchronous and address physical pages.
 
 ### `TiffReader constructor`
 
-Open with independent page and per-block limits. Tiles need an extra page.
+Open a TIFF file for reading with independent limits on page and block sizes. Tiles need an extra page.
 
 ```csharp
 public TiffReader(
@@ -5175,7 +5175,7 @@ public void ReadPageInto(ulong index, TiffLayout layout, Span<byte> active)
 
 ## TiffResolution
 
-Pixels per unit as X and Y rationals. A zero denominator means unavailable.
+Specify the horizontal and vertical pixel densities as rational numbers of pixels per unit. A zero denominator means unavailable.
 
 - `Xn` — X resolution numerator.
 - `Xd` — X resolution denominator. Zero means unavailable.
@@ -5185,7 +5185,7 @@ Pixels per unit as X and Y rationals. A zero denominator means unavailable.
 
 ### `TiffResolution constructor`
 
-Pixels per unit as X and Y rationals. A zero denominator means unavailable.
+Specify the horizontal and vertical pixel densities as rational numbers of pixels per unit. A zero denominator means unavailable.
 
 ```csharp
 public readonly record struct TiffResolution(uint Xn, uint Xd, uint Yn, uint Yd, uint Unit)

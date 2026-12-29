@@ -15,34 +15,11 @@ pub enum BinaryOp {
     Erode,
 }
 
-/// Invalid binary filter parameters or storage.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum MorphologyError {
-    /// The radius is outside the supported plan range.
-    Radius,
-    /// Image dimensions, sample counts or output coordinates are invalid.
-    Shape,
-    /// The supplied planes do not form the required neighborhood.
-    Window,
-}
-
-impl std::fmt::Display for MorphologyError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(match self {
-            Self::Radius => "ball radius exceeds 32 pixels",
-            Self::Shape => "invalid morphology dimensions, buffer length or output position",
-            Self::Window => "invalid morphology input window",
-        })
-    }
-}
-
-impl std::error::Error for MorphologyError {}
-
 /// A filled 3D structuring element with zero exterior. Use [Self::xy]
 /// to process each XY slice independently. Reuse across pixel types.
 ///
 /// ```
-/// # fn main() -> Result<(), Box<dyn std::error::Error>> {
+/// # fn main() -> Result<(), chunkprocessing::ImageError> {
 /// use chunkprocessing::{Shape, Ball, View, ViewMut};
 /// let ball = Ball::new(1)?.xy();
 /// let shape = Shape::new([1, 2, 3])?;
@@ -94,14 +71,15 @@ const LENGTHS: [[u8; 3]; 33] = [
 ];
 
 impl Ball {
-    /// Filled Euclidean ball with integer radius 0..=32.
+    /// Create a filled Euclidean ball for morphological filtering with an integer radius from 0
+    /// through 32.
     ///
     /// # Arguments
     ///
     /// * `radius` — Ball radius in pixels, from zero through 32.
-    pub fn new(radius: u32) -> Result<Self, MorphologyError> {
+    pub fn new(radius: u32) -> Result<Self, ImageError> {
         if radius as usize >= LENGTHS.len() {
-            return Err(MorphologyError::Radius);
+            return Err(ImageError::Radius);
         }
         Ok(Self {
             radius: radius as u8,
@@ -126,7 +104,8 @@ impl Ball {
         Self { xy: true, ..self }
     }
 
-    /// Forward elements in dilation order. Use [Self::passes] for a filter.
+    /// Iterate over the elements that compose this ball in dilation order. Use [Self::passes] for
+    /// a filter.
     pub fn decompose(self) -> impl DoubleEndedIterator<Item = BallPass> {
         let (exact, [axis, face, body]) = if self.approximate {
             (None, LENGTHS[self.radius as usize])
@@ -171,7 +150,8 @@ impl Ball {
         )
     }
 
-    /// Ordered passes with operation-specific support. Empty means identity.
+    /// Return the passes needed to apply this binary filter in execution order. An empty sequence
+    /// leaves the mask unchanged.
     ///
     /// # Arguments
     ///
@@ -210,7 +190,7 @@ impl BallPass {
         }
     }
 
-    /// Required input planes in ascending Z order, clipped to physical bounds.
+    /// Return the range of input planes needed to filter one output plane, clipped to the volume.
     ///
     /// # Arguments
     ///
@@ -223,9 +203,9 @@ impl BallPass {
         op: BinaryOp,
         depth: usize,
         z: usize,
-    ) -> Result<Range<usize>, MorphologyError> {
+    ) -> Result<Range<usize>, ImageError> {
         if z >= depth {
-            return Err(MorphologyError::Shape);
+            return Err(ImageError::Bounds);
         }
         Ok(self.support(op, depth, z))
     }
@@ -307,7 +287,7 @@ impl BallPass {
         src: BinaryPlaneWindow<'_, impl AsRef<[u8]>, impl AsRef<[u64]>>,
         z: usize,
         dst: BinaryViewMut<'_, 2>,
-    ) -> Result<(), MorphologyError> {
+    ) -> Result<(), ImageError> {
         self.apply(src, BinaryOp::Erode, z, dst)
     }
 
@@ -324,11 +304,12 @@ impl BallPass {
         src: BinaryPlaneWindow<'_, impl AsRef<[u8]>, impl AsRef<[u64]>>,
         z: usize,
         dst: BinaryViewMut<'_, 2>,
-    ) -> Result<(), MorphologyError> {
+    ) -> Result<(), ImageError> {
         self.apply(src, BinaryOp::Dilate, z, dst)
     }
 
-    /// Write one full XY plane. Cover the required input_range() with independent
+    /// Apply one binary morphology pass to an XY plane. Cover the required input_range() with
+    /// independent
     /// canonical 0/1 byte masks or packed masks. Exterior samples are zero.
     /// Packed padding is checked only in the required planes.
     ///
@@ -345,26 +326,25 @@ impl BallPass {
         op: BinaryOp,
         z: usize,
         dst: BinaryViewMut<'_, 2>,
-    ) -> Result<(), MorphologyError> {
+    ) -> Result<(), ImageError> {
         let [d, h, w] = src.shape().extents();
         if dst.shape().extents() != [h, w] {
-            return Err(MorphologyError::Shape);
+            return Err(ImageError::Layout);
         }
         let dims = [d as usize, h as usize, w as usize];
         let range = self.input_range(op, dims[0], z)?;
         let first = range.start;
         // CPU tuning: select the representation once, before the specialized loops.
-        match src.require(range).map_err(|_| MorphologyError::Window)? {
+        match src.require(range)? {
             BinaryPlanes::Bytes(planes) => {
-                let dst = dst.into_bytes().ok_or(MorphologyError::Shape)?;
+                let dst = dst.into_bytes().ok_or(ImageError::Layout)?;
                 self.byte_plane(op, dims, z, first, planes, dst);
             }
             BinaryPlanes::Packed(planes) => {
-                let dst = dst.into_packed().ok_or(MorphologyError::Shape)?;
+                let dst = dst.into_packed().ok_or(ImageError::Layout)?;
                 if !w.is_multiple_of(64) {
                     for plane in planes {
-                        crate::binary::check_padding(plane.as_ref(), dims[2])
-                            .map_err(|_| MorphologyError::Window)?;
+                        crate::binary::check_padding(plane.as_ref(), dims[2])?;
                     }
                 }
                 self.packed_plane(op, dims, z, |q| planes[q - first].as_ref(), dst);
@@ -548,12 +528,13 @@ pub enum BinaryContrast {
     Contour,
 }
 impl Ball {
-    /// Foreground difference branches and effective geometry. None forwards
-    /// the input. Contour uses radius one of the selected family.
+    /// Return the two mask filters and the ball needed for a binary contrast operation.
+    /// Subtract the second result from the first. A branch of `None` uses the original
+    /// mask. Contour uses radius one of the selected family.
     ///
     /// # Arguments
     ///
-    /// * `op` — Directional erosion or dilation. Query support for this same operation.
+    /// * `op` — Choose a white or black top hat, a morphological gradient or a contour.
     pub fn branches(
         self,
         op: BinaryContrast,
@@ -714,7 +695,8 @@ fn merge_words<const FIRST: bool, const ERODE: bool>(
 }
 
 impl Ball {
-    /// Number of caller-owned `u64` scratch elements for [Self::apply_packed].
+    /// Return the number of `u64` scratch elements needed to filter a packed mask with
+    /// [Self::apply_packed].
     ///
     /// # Arguments
     ///
@@ -724,8 +706,8 @@ impl Ball {
         self,
         filter: BinaryFilter,
         shape: Shape<3>,
-    ) -> Result<usize, MorphologyError> {
-        let words = crate::binary::packed_len(shape).map_err(|_| MorphologyError::Shape)?;
+    ) -> Result<usize, ImageError> {
+        let words = crate::binary::packed_len(shape)?;
         Ok(if self.passes(filter).nth(1).is_some() {
             words
         } else {
@@ -733,9 +715,11 @@ impl Ball {
         })
     }
 
-    /// Apply the ball to a packed ZYX volume. Both views must use packed
-    /// `u64` storage and agree on every pixel extent. Invalid views or insufficient
-    /// scratch return `MorphologyError::Shape` before any writes.
+    /// Filter a packed binary volume with this ball without expanding it to a byte mask. Both
+    /// views must use packed
+    /// `u64` storage and agree on every pixel extent. Mismatched layouts return
+    /// [ImageError::Layout] and insufficient scratch returns [ImageError::Workspace]
+    /// before any writes.
     /// For streaming use [Self::passes] and [BallPass::apply].
     ///
     /// # Arguments
@@ -751,16 +735,16 @@ impl Ball {
         filter: BinaryFilter,
         scratch: &mut [u64],
         dst: BinaryViewMut<'_, 3>,
-    ) -> Result<(), MorphologyError> {
+    ) -> Result<(), ImageError> {
         let shape = src.shape();
         if shape != dst.shape() {
-            return Err(MorphologyError::Shape);
+            return Err(ImageError::Layout);
         }
-        let src = src.into_packed().ok_or(MorphologyError::Shape)?;
-        let dst = dst.into_packed().ok_or(MorphologyError::Shape)?;
+        let src = src.into_packed().ok_or(ImageError::Layout)?;
+        let dst = dst.into_packed().ok_or(ImageError::Layout)?;
         let scratch = scratch
             .get_mut(..self.packed_workspace_len(filter, shape)?)
-            .ok_or(MorphologyError::Shape)?;
+            .ok_or(ImageError::Workspace)?;
         let shape = shape.extents().map(|n| n as usize);
         let [_, h, w] = shape;
         let area = h * w.div_ceil(64);
@@ -814,14 +798,18 @@ fn filter(op: Operation) -> crate::region::Result<BinaryFilter> {
 impl Ball {
     flat_methods!(<T:GreySample>);
 
-    /// Typed scratch elements for a flat ball operation. Multiple passes
-    /// alternate between the destination and one borrowed work volume.
+    /// Return the number of scratch elements needed to filter an image with this ball.
+    /// Multiple passes alternate between the destination and one borrowed work volume.
     ///
     /// # Arguments
     ///
     /// * `op` — Requested rank or morphology operation.
     /// * `shape` — Logical image dimensions in array order, fastest axis last.
-    pub fn workspace_len(&self, op: Operation, shape: Shape<3>) -> crate::region::Result<usize> {
+    pub fn required_workspace(
+        &self,
+        op: Operation,
+        shape: Shape<3>,
+    ) -> crate::region::Result<usize> {
         let n = shape.elements()?;
         Ok(if self.passes(filter(op)?).nth(1).is_some() {
             n
@@ -830,14 +818,14 @@ impl Ball {
         })
     }
 
-    /// Filter a dense volume with zero exterior at every pass. Maximum
-    /// uses the erosion offsets, dilation their reflection.
+    /// Apply the selected morphological filter to a dense volume using this ball and zero
+    /// exterior at every pass. Maximum uses the erosion offsets. Dilation reflects them.
     ///
     /// # Arguments
     ///
     /// * `src` — Complete input view in logical array order. The last axis is X.
     /// * `op` — Requested rank or morphology operation.
-    /// * `work` — Exclusive element storage sized by workspace_len for this operation and
+    /// * `work` — Exclusive element storage sized by required_workspace for this operation and
     ///   shape. Reuse after the call returns.
     /// * `dst` — Writable view of the target shape, with one result per output position.
     pub fn apply<T: GreySample>(
@@ -853,7 +841,7 @@ impl Ball {
             return Err(ImageError::Kernel);
         }
         let work = work
-            .get_mut(..self.workspace_len(op, shape)?)
+            .get_mut(..self.required_workspace(op, shape)?)
             .ok_or(ImageError::Workspace)?;
         let [_, h, w] = shape.local_extents()?;
         let area = h * w;

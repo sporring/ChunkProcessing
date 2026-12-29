@@ -227,3 +227,34 @@ fn sampling_checks_the_reachable_span_and_parameter_table() {
     assert_eq!(run(7, steps.as_ptr()), OK);
     assert_eq!(out, [1, 2, 3, 4]);
 }
+
+#[test]
+fn reject_obsolete_ascending_tensor_codes_before_writes() {
+    let src = [1f32; 4];
+    let mut dst = [[77f32; 4]; 12];
+    let mut work = [19f32; 32];
+    let table = dst.each_mut().map(|line| line.as_mut_ptr());
+    for (code, count) in [(2, 6), (3, 12)] {
+        let status = unsafe {
+            cp_v1_analysis_volume_f32(
+                1,
+                2,
+                2,
+                src.as_ptr(),
+                4,
+                code,
+                0,
+                1.,
+                1.,
+                table.as_ptr(),
+                count,
+                4,
+                work.as_mut_ptr(),
+                32,
+            )
+        };
+        assert_eq!(status, INVALID);
+        assert_eq!(dst, [[77.; 4]; 12]);
+        assert_eq!(work, [19.; 32]);
+    }
+}

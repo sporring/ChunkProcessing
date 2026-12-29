@@ -1,4 +1,19 @@
-//! Vector operations on independently stored XYZ components.
+//! Vector operations, symmetric eigensystems and principal component analysis.
+//!
+//! Use [`eigen3`] to diagonalize one matrix or [`symmetric_eigensystem3_into`]
+//! to process independent component fields. [`Pca`] accumulates statistics
+//! across batches before solving a single covariance problem.
+mod batched;
+mod eigen;
+mod pca;
+
+pub use batched::{
+    symmetric_eigensystem3_into, symmetric_eigenvalues3_into, symmetric_eigenvector3_into,
+};
+pub(crate) use eigen::dense_eigen3;
+pub use eigen::eigen3;
+pub use pca::Pca;
+
 use crate::types::check_lengths;
 use crate::{region::Result, ImageError, SymmetricMatrix3, Vector3};
 use std::ops::{Mul, Sub};
@@ -195,7 +210,7 @@ pub fn angle_into(v: Vector3<&[f32]>, r: Vector3<f32>, out: &mut [f32]) -> Resul
     Ok(())
 }
 
-/// Pointwise symmetric outer product of three existing gradient components.
+/// Form the six independent entries of the outer product of each XYZ gradient with itself.
 ///
 /// # Arguments
 ///

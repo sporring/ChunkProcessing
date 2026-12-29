@@ -27,10 +27,10 @@ fn layouts<T: ConvolutionSample + PartialEq + Debug + TryFrom<u8>>(weights: [T::
                         0
                     }
                 };
-                let n = read(z - 1, y - 1, x - 1)
+                let n = read(z + 1, y + 1, x + 1)
                     + 2 * read(z, y, x)
-                    + 3 * read(z, y + 1, x - 1)
-                    + 4 * read(z + 1, y + 1, x + 1);
+                    + 3 * read(z, y - 1, x + 1)
+                    + 4 * read(z - 1, y - 1, x - 1);
                 expected.push(sample(u8::try_from(n).unwrap()));
             }
         }
@@ -119,6 +119,23 @@ fn layouts<T: ConvolutionSample + PartialEq + Debug + TryFrom<u8>>(weights: [T::
 }
 
 #[test]
+fn convolution_and_correlation_have_opposite_offsets() -> Result<(), ImageError> {
+    for dims in [[1, 1, 3], [1, 3, 1], [3, 1, 1]] {
+        let shape = Shape::new(dims)?;
+        let src = View::new(&[10f32, 20., 30.], shape)?;
+        let weights = [1., 2., 3.];
+        let k = View::new(&weights, shape)?;
+        let mut out = [0.; 3];
+        convolve_into(src, k, ViewMut::new(&mut out, shape)?)?;
+        assert_eq!(out, [40., 100., 120.]);
+        correlate_into(src, k, ViewMut::new(&mut out, shape)?)?;
+        assert_eq!(out, [80., 140., 80.]);
+        assert_eq!(weights, [1., 2., 3.]);
+    }
+    Ok(())
+}
+
+#[test]
 fn asymmetric_volume_all_types_and_partitions() {
     let mut w = [0f32; 27];
     w[0] = 1.;
@@ -187,7 +204,7 @@ fn wide_precision_across_axis_plane_and_window() {
         }};
     }
     difference!([16_777_217i32, 1, -16_777_216], [1f32; 3], 2);
-    difference!([u32::MAX, 1, u32::MAX - 1], [1f32, 1., -1.], 2);
+    difference!([u32::MAX, 1, u32::MAX - 1], [-1f32, 1., 1.], 2);
     difference!([1f64, 1., 1.], [1f64, f64::EPSILON, -1.], f64::EPSILON);
     difference!([1u32, 3, 5], [0f32, 0.5, 0.], 2);
 }
@@ -198,6 +215,13 @@ fn explicit_wide_profile_and_errors() {
     let k = View::new(&[0.1f32], Shape::new([1; 3]).unwrap()).unwrap();
     let mut dst = [77u8];
     convolve_windowed_into(
+        src,
+        k,
+        ViewMut::new(&mut dst, Shape::new([1; 3]).unwrap()).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(dst, [0]);
+    correlate_windowed_into(
         src,
         k,
         ViewMut::new(&mut dst, Shape::new([1; 3]).unwrap()).unwrap(),
@@ -233,7 +257,7 @@ fn explicit_wide_profile_and_errors() {
             View::new(&[f64::NAN], Shape::new([1; 3]).unwrap()).unwrap(),
             &mut d
         ),
-        Err(ConvolutionError::Kernel)
+        Err(ImageError::Kernel)
     );
     assert_eq!(
         convolve_axis_plane_into(
@@ -243,7 +267,7 @@ fn explicit_wide_profile_and_errors() {
             &[f64::INFINITY],
             &mut d
         ),
-        Err(ConvolutionError::Kernel)
+        Err(ImageError::Kernel)
     );
     assert_eq!(d, [42.]);
 }
@@ -264,7 +288,7 @@ fn short_taps_and_fallback_preserve_high_bits_across_block_edges() {
             let expected: Vec<_> = (0..width)
                 .map(|x| {
                     let mut sum = 0i64;
-                    for (i, &k) in w.iter().enumerate() {
+                    for (i, &k) in w.iter().rev().enumerate() {
                         if let Some(&v) = line.get((x + i).wrapping_sub(n / 2)) {
                             sum += i64::from(v) * k as i64;
                         }

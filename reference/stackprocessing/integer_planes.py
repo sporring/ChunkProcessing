@@ -72,6 +72,7 @@ def compare(lowlevel, cp, src, taps, axis=None):
     expected, actual = np.empty_like(src), np.empty_like(src)
     outputs = (p * depth)(*(a.ctypes.data for a in expected))
     native(pointers, outputs, taps.ctypes.data, width, height, depth, *extra, 0, depth)
+    kernel = np.flip(taps).copy()  # C++ takes sampling-order coefficients.
     for z, dst in enumerate(actual):
         indices = range(max(0, z - kz // 2), min(depth, z + kz // 2 + 1))
         table = (Plane * len(indices))(*(Plane(pointers[i], dst.size, i) for i in indices))
@@ -83,7 +84,7 @@ def compare(lowlevel, cp, src, taps, axis=None):
             table,
             len(table),
             *args,
-            taps.ctypes.data,
+            kernel.ctypes.data,
             taps.size,
             dst.ctypes.data,
             dst.size,

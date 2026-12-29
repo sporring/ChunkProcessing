@@ -3,8 +3,8 @@
 mod fft_reference;
 use chunkprocessing::{
     color::map_rgb_into,
-    derivative::{derivative_windowed_into, sobel_windowed_into},
-    gaussian::box_filter,
+    derivatives::{partial_windowed_into, sobel_windowed_into},
+    convolution::box_filter,
     intensity::*,
     linear_algebra::magnitude_into,
     median::median_windowed_into,
@@ -12,7 +12,6 @@ use chunkprocessing::{
     reductions::*,
     registration,
     resampling::*,
-    structure_tensor::*,
     *,
 };
 use fft_reference::FftPlan;
@@ -44,12 +43,13 @@ fn main() {
     let z = vec![0f32; n];
     let mut dst = vec![0f32; n];
     let packed: Vec<_> = (0..3 * n).map(|i| i as u8).collect();
-    let lut: [u8; 768] = std::array::from_fn(|i| if i < 256 { 255 - i as u8 } else { i as u8 });
+    let invert = std::array::from_fn(|i| 255 - i as u8);
+    let keep = std::array::from_fn(|i| i as u8);
     measure(
         "rgb_map",
         n,
         &mut vec![0; 3 * n],
-        |out| map_rgb_into(&packed, &lut, out).unwrap(),
+        |out| map_rgb_into(&packed, [&invert, &keep, &keep], out).unwrap(),
         |out| {
             for (i, &v) in out.iter().enumerate() {
                 assert_eq!(
@@ -107,7 +107,7 @@ fn main() {
         },
     );
     let plan = box_filter([1; 3]).unwrap();
-    let mut work = vec![0.; plan.workspace_len(shape).unwrap()];
+    let mut work = vec![0.; plan.required_workspace(shape).unwrap()];
     let available = |i: usize, len: usize| if i == 0 || i + 1 == len { 2. } else { 3. };
     measure(
         "box",
@@ -136,7 +136,7 @@ fn main() {
         "derivative_x",
         n,
         &mut dst,
-        |out| derivative_windowed_into(src, 2, 1, ViewMut::new(out, shape).unwrap()).unwrap(),
+        |out| partial_windowed_into(src, 2, 1, ViewMut::new(out, shape).unwrap()).unwrap(),
         |out| {
             for (i, &v) in out.iter().enumerate() {
                 let col = i % w;
@@ -234,7 +234,7 @@ fn main() {
         |out| assert_eq!(*out, x),
     );
     let tensor = StructureTensor::new(None, None).unwrap();
-    let mut scratch = vec![0.; tensor.workspace_len(shape, src.region()).unwrap()];
+    let mut scratch = vec![0.; tensor.required_workspace(shape, src.region()).unwrap()];
     let mut components: [Vec<f32>; 6] = std::array::from_fn(|_| vec![0.; n]);
     measure(
         "tensor_no_smoothing",

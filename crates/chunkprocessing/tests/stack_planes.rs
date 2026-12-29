@@ -1,4 +1,4 @@
-use chunkprocessing::{derivative::*, morphology::*, reductions::*, resampling::*, *};
+use chunkprocessing::{derivatives::*, morphology::*, reductions::*, resampling::*, *};
 use Interpolation::*;
 
 #[test]
@@ -220,7 +220,7 @@ fn stencil_composition() {
                         if second {
                             &[1., -2., 1.]
                         } else {
-                            &[0.5, 0., -0.5]
+                            &[-0.5, 0., 0.5]
                         },
                         &mut r,
                     )

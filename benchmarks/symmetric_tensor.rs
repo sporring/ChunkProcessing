@@ -1,5 +1,5 @@
 //! Compile against a916f28 and this checkout using SYMMETRIC_TENSOR.md at 2bb1331.
-use chunkprocessing::{keypoints, linear_algebra, structure_tensor, SymmetricMatrix3};
+use chunkprocessing::{keypoints, linear_algebra, SymmetricMatrix3};
 use std::{hint::black_box, time::Instant};
 
 fn measure<const N: usize>(
@@ -120,7 +120,7 @@ fn main() {
             (32768 / n).max(1),
             |out| baseline::tensor::symmetric_eigenvalues3_into(a, out).unwrap(),
             |out| {
-                structure_tensor::symmetric_eigenvalues3_into(SymmetricMatrix3::from_array(a), out)
+                linear_algebra::symmetric_eigenvalues3_into(SymmetricMatrix3::from_array(a), out)
                     .unwrap()
             },
         );
@@ -130,7 +130,7 @@ fn main() {
             (32768 / n).max(1),
             |out| baseline::tensor::symmetric_eigenvector3_into(a, 1, out).unwrap(),
             |out| {
-                structure_tensor::symmetric_eigenvector3_into(
+                linear_algebra::symmetric_eigenvector3_into(
                     SymmetricMatrix3::from_array(a),
                     1,
                     out,
@@ -144,7 +144,7 @@ fn main() {
             (32768 / n).max(1),
             |out| baseline::tensor::symmetric_eigensystem3_into(a, out).unwrap(),
             |out| {
-                structure_tensor::symmetric_eigensystem3_into(SymmetricMatrix3::from_array(a), out)
+                linear_algebra::symmetric_eigensystem3_into(SymmetricMatrix3::from_array(a), out)
                     .unwrap()
             },
         );

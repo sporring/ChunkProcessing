@@ -6,6 +6,10 @@ See the [portable arithmetic and complete overloads](../numerics.md). The origin
 
 For Float32 X and Y, the [single-plane overload](keypoints.md) adds
 explicit edge replication without changing the table-based zero default.
+Rust `convolve_xy_plane_into` and the explicit XY derivative calls use
+`types::Boundary`. Accept `Zero` and `Nearest` (edge replication).
+Reject other modes with `ImageError::Kernel` before writing. The binding
+codes remain 0 and 1 for the two choices.
 
 ## Calls
 
@@ -18,13 +22,18 @@ void Native.ConvolveAxisPlaneInto(ulong depth, ulong height, ulong width, ulong 
     ReadOnlySpan<Plane> planes, Axis axis, ReadOnlySpan<float> taps, Span<ushort> output)
 ```
 
-Rust exposes `axis_input_range(depth, z, axis, tap_count) -> Result<Range<usize>, ConvolutionError>` and `convolve_axis_plane_into(src, z, axis, taps, output)` for the eight Rust [plane types](../numerics.md). Rust accepts a [plane window](../windows.md#full-xy-plane-windows) covering at least the required interval. C and .NET require the exact interval. The [C header](../../crates/chunkprocessing-ffi/include/chunkprocessing.h) maps Axis to signed 32-bit codes, global coordinates and element counts to u64, and the range to first and count. The v1 names are cp_v1_axis_range and cp_v1_convolve_axis_{u8,i8,u16,i16,i32,f32}. Use the existing [status, pinning and alias rules](../bindings.md).
+Rust exposes `convolution::required_z_planes(depth, z, axis, tap_count) -> Result<Range<usize>, ImageError>` and `convolve_axis_plane_into(src, z, axis, taps, output)` for the eight Rust [plane types](../numerics.md). Rust accepts a [plane window](../windows.md#full-xy-plane-windows) covering at least the required interval. C and .NET require the exact interval. The [C header](../../crates/chunkprocessing-ffi/include/chunkprocessing.h) maps Axis to signed 32-bit codes, global coordinates and element counts to u64, and the range to first and count. The v1 names are cp_v1_axis_range and cp_v1_convolve_axis_{u8,i8,u16,i16,i32,f32}. Use the existing [status, pinning and alias rules](../bindings.md).
 
 Use positive extents, valid output z, finite taps of positive odd length and finite floating samples with representable partials. X and Y require only plane z. Z needs exactly [max(0,z−r), min(depth,z+r+1)) with r=floor(tapCount/2). Use ascending global Z without gaps, X contiguous, exactly height × width active samples per plane. The caller supplies one disjoint output of the same type and size. Validate lengths, alignment, coverage, aliases and kernel before writing. Each call uses one descriptor per active input and up to 128 Float32 or 64 Float64 partial sums. No conversion image, heap scratch or retained pointers. No input scan for Float32 eligibility.
 
+For a valid output plane, `required_z_planes` returns `ImageError::Kernel`
+if the tap count is even or a Float32 slice of that length would exceed
+the target's addressable range. The Rust limit is private. Callers can
+validate a count without allocating coefficients.
+
 ## Arithmetic
 
-Apply taps in supplied order as cross-correlation centered at the current sample. Clip the support at the physical boundaries only. Discard out-of-domain taps without renormalizing. For example X taps [1,2,3] on [10,20,30] yield [80,140,80].
+Apply [convolution](convolution-3d.md#orientation) along the selected axis. Visit samples in ascending order and pair them with taps in descending order. Clip the support at the physical boundaries only. Discard out-of-domain taps without renormalizing. For example X taps [1,2,3] on [10,20,30] yield [40,100,120].
 
 Use [fused multiply-add](../numerics.md) in the precision selected by the sample type. Write floating results directly. For integer destinations round to nearest even with saturation at the end of the pass and map NaN to zero. A chain reads the previously rounded typed result. Width, clipping and vector length never select a different arithmetic rule. Never select arithmetic by scanning pixels or retry after a failed native call.
 

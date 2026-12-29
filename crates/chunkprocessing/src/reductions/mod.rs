@@ -165,7 +165,8 @@ impl Statistics {
         self.max = self.max.max(other.max);
         Ok(())
     }
-    /// Sample variance with denominator count minus one, or zero below two samples.
+    /// Return the sample variance using the count minus one as the denominator, or zero for fewer
+    /// than two samples.
     pub fn variance(&self) -> f64 {
         if self.count < 2 {
             0.
@@ -173,7 +174,7 @@ impl Statistics {
             self.centered / (self.count - 1) as f64
         }
     }
-    /// Square root of the sample variance.
+    /// Return the sample standard deviation, the square root of the sample variance.
     pub fn std_dev(&self) -> f64 {
         self.variance().sqrt()
     }
@@ -236,7 +237,7 @@ fn check(keys: &[f64], bins: &[u64]) -> Result<()> {
     }
     Ok(())
 }
-/// Replace counts for a supplied sequence of bin edges.
+/// Count the samples falling into each histogram bin, replacing any previous counts.
 ///
 /// # Arguments
 ///
@@ -254,7 +255,8 @@ pub fn binned_into<T: Copy + Into<f64>>(
     add_bins(samples, edges, bins)
 }
 
-/// Increment seeded bins. Discard the partial if an increment overflows.
+/// Add the current samples to the existing counts of a binned histogram. Discard the partial if
+/// an increment overflows.
 ///
 /// # Arguments
 ///
@@ -308,6 +310,14 @@ pub fn merge_counts_into(counts: &[u64], dst: &mut [u64]) -> Result<()> {
 mod histogram;
 pub use histogram::{Bins, HistogramView};
 
+// macro_export always defines a crate-root name. Keep the public spellings
+// next to HistogramView and hide the implementation names from rustdoc.
+#[doc(inline)]
+pub use crate::{
+    __cp_histogram_kurt as kurt, __cp_histogram_mean as mean, __cp_histogram_skew as skew,
+    __cp_histogram_std as std, __cp_histogram_var as var,
+};
+
 pub(crate) fn checked_mass(counts: &[u64]) -> Result<u64> {
     let n = counts
         .iter()
@@ -334,7 +344,8 @@ pub enum Projection {
     /// Natural logarithm of one plus the absolute value.
     LogAbs,
 }
-/// Transform samples in Float64, then round each term to Float32 and add it to the Float32 sum.
+/// Add one plane to a running sum projection. Transform samples in Float64, then round each term
+/// to Float32 and add it to the Float32 sum.
 ///
 /// # Arguments
 ///
@@ -370,7 +381,8 @@ pub struct Equalizer<'a> {
     domain: [f64; 2],
 }
 impl<'a> Equalizer<'a> {
-    /// Prepare ordered replay for a dense histogram with 256 or 65536 bins.
+    /// Prepare to equalize a sequence of image slices using a dense histogram of 256 or 65,536
+    /// bins.
     ///
     /// # Arguments
     ///
@@ -393,11 +405,12 @@ impl<'a> Equalizer<'a> {
             domain: [low, high],
         })
     }
-    /// Reset the replay ranks before starting another ordered sweep.
+    /// Restart equalization with the same histogram by clearing each bin’s occurrence rank.
     pub fn reset(&mut self) {
         self.rank.fill(0)
     }
-    /// Replay one span without allocating. Bin zero is the minimum of T.
+    /// Equalize the next span of samples without allocating, continuing from the previous
+    /// occurrence ranks. Bin zero is the minimum of T.
     /// Use the same sample type throughout each ordered sweep.
     ///
     /// # Arguments
@@ -429,7 +442,7 @@ pub struct Moments3 {
     pub products: [f64; 6],
 }
 impl Moments3 {
-    /// Accumulate the next aligned component slices.
+    /// Update the running covariance statistics with the next set of aligned component slices.
     ///
     /// # Arguments
     ///
@@ -457,7 +470,8 @@ impl Moments3 {
         }
         Ok(())
     }
-    /// Write the covariance matrix in row-major order.
+    /// Compute the covariance matrix from the accumulated samples and write it in row-major
+    /// order.
     ///
     /// # Arguments
     ///
@@ -483,7 +497,8 @@ impl Moments3 {
     }
 }
 
-/// Add in sample order. On overflow the accumulator contains a partial
+/// Update the dense histogram with each sample in input order. On overflow the accumulator
+/// contains a partial
 /// update and must be discarded. Validation failures leave it untouched.
 ///
 /// # Arguments

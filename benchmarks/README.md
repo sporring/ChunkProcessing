@@ -10,6 +10,7 @@ the complete output before comparing timings.
 | Which CPU paths work best on this host? | [Cross-platform probe](cpu/README.md) and [current baselines](results/cpu/defaults-ad16c33.md) |
 | What still needs Windows verification? | [Platform decisions](cpu/CPU_REVIEW.md) and [Ryzen measurements](results/cpu/) |
 | How do volumes, planes and windows compare? | [Manuscript protocol and runner](layout/README.md) |
+| What does reusing the real input save on a forward FFT? | [Preserving and destructive calls on M1](fft/m1/forward/README.md) |
 | How much memory does a real FFT need? | [Matched FFT controls](layout/study/external.md#resident-itk-fft) and [latest ITK comparison](fft/m1/report/itk/README.md) |
 | How do the median algorithms compare? | [Integer trials](median/TRIAL.md), [Float32 controls](median/FLOAT.md) and [boundary and wide-integer trials](median/BOUNDARIES.md) |
 | What does packed morphology cost? | [Packed mask protocol](packed/protocol.md) |

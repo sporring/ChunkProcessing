@@ -2,7 +2,7 @@
 use crate::{
     intensity::{self, Logic},
     region::Result,
-    Comparison, ImageError, Shape, View,
+    Comparison, ImageError, Shape, View, ViewMut,
 };
 
 // A partial final word belongs to one row only. Checking the logical
@@ -72,7 +72,7 @@ pub struct BinaryViewMut<'a, const D: usize> {
 }
 
 impl<'a, const D: usize> BinaryView<'a, D> {
-    /// Logical pixel dimensions, excluding packed row padding.
+    /// Return the mask dimensions in pixels, excluding packed row padding.
     pub fn shape(&self) -> Shape<D> {
         self.shape
     }
@@ -97,7 +97,7 @@ impl<'a, const D: usize> BinaryView<'a, D> {
             data: Input::Bytes(data),
         })
     }
-    /// Admit a byte mask only if every value is zero or one.
+    /// Borrow a byte mask after verifying that every pixel is zero or one.
     ///
     /// # Arguments
     ///
@@ -126,7 +126,7 @@ impl<'a, const D: usize> BinaryView<'a, D> {
             data: Input::Words(data),
         })
     }
-    /// Number of true pixels. No physical voxel scaling.
+    /// Count the foreground pixels in the mask without applying physical voxel scaling.
     pub fn count(self) -> u64 {
         match self.data {
             Input::Bytes(v) => {
@@ -195,7 +195,8 @@ impl<'a, const D: usize> BinaryView<'a, D> {
         }
         Ok(())
     }
-    /// Apply Boolean logic. All three views must use the same representation.
+    /// Combine the two masks pixel by pixel using the chosen Boolean operation. All three views
+    /// must use the same representation.
     ///
     /// # Arguments
     ///
@@ -235,7 +236,7 @@ impl<'a, const D: usize> BinaryView<'a, D> {
 }
 
 impl<'a, const D: usize> BinaryViewMut<'a, D> {
-    /// Logical pixel dimensions, excluding packed row padding.
+    /// Return the mask dimensions in pixels, excluding packed row padding.
     pub fn shape(&self) -> Shape<D> {
         self.shape
     }
@@ -327,25 +328,44 @@ impl<'a, const D: usize> BinaryViewMut<'a, D> {
 /// A scalar threshold or a second image for [View::compare_into].
 ///
 /// Pass either operand directly. This sealed trait is only needed as a
-/// bound when writing a generic function that accepts both forms.
+/// bound when writing a generic function. `Dest` is the output view type.
 #[expect(
     private_bounds,
-    reason = "only the two built-in operands can produce masks"
+    reason = "only supported operand and destination pairs can produce masks"
 )]
-pub trait ComparisonOperand<T, const D: usize>: Compare<T, D> {}
-impl<T, const D: usize, R: Compare<T, D>> ComparisonOperand<T, D> for R {}
+pub trait ComparisonOperand<T, const D: usize, Dest>: Compare<T, D, Dest> {}
+impl<T, const D: usize, Dest, R: Compare<T, D, Dest>> ComparisonOperand<T, D, Dest> for R {}
 
 // CPU tuning: specialize once for the operand type, outside the block loop.
-trait Compare<T, const D: usize> {
+trait Compare<T, const D: usize, Dest> {
+    fn write_mask(self, src: View<T, D>, comparison: Comparison, dst: Dest) -> Result<()>;
+}
+
+impl<T: Copy + PartialOrd, const D: usize> Compare<T, D, ViewMut<'_, u8, D>> for T {
+    #[inline]
     fn write_mask(
         self,
         src: View<T, D>,
         comparison: Comparison,
-        dst: BinaryViewMut<D>,
-    ) -> Result<()>;
+        dst: ViewMut<u8, D>,
+    ) -> Result<()> {
+        let window = crate::view::matching(src, &dst)?;
+        // CPU tuning: a rank-one view is one contiguous run. Skip general
+        // traversal for short spans from the bindings.
+        if D == 1 {
+            let mut dst = dst;
+            return intensity::threshold::run(
+                src.row([0; D]),
+                self,
+                comparison,
+                dst.row_mut([0; D]),
+            );
+        }
+        window.compare_into(self, comparison, dst)
+    }
 }
 
-impl<T: Copy + PartialOrd, const D: usize> Compare<T, D> for T {
+impl<T: Copy + PartialOrd, const D: usize> Compare<T, D, BinaryViewMut<'_, D>> for T {
     #[inline]
     fn write_mask(
         self,
@@ -362,7 +382,7 @@ impl<T: Copy + PartialOrd, const D: usize> Compare<T, D> for T {
     }
 }
 
-impl<T: PartialOrd, const D: usize> Compare<T, D> for View<'_, T, D> {
+impl<T: PartialOrd, const D: usize> Compare<T, D, BinaryViewMut<'_, D>> for View<'_, T, D> {
     #[inline]
     fn write_mask(
         self,
@@ -386,8 +406,14 @@ impl<T: PartialOrd, const D: usize> Compare<T, D> for View<'_, T, D> {
 impl<T: PartialOrd, const D: usize> View<'_, T, D> {
     /// Compare each sample with a scalar threshold or the corresponding sample of another image.
     ///
-    /// All input views must be contiguous at the origin. Unused trailing samples
-    /// are ignored. Packed output uses at most 1 KiB of local mask storage.
+    /// For a scalar threshold, a [crate::ViewMut] of bytes allows strided input
+    /// and output. A [BinaryViewMut] supports scalar or image comparisons
+    /// with contiguous inputs and byte or packed output. Packed output uses
+    /// at most 1 KiB of local mask storage.
+    ///
+    /// All views must start at the origin and have the same shape. Unused
+    /// trailing samples are ignored. Use [crate::Window::compare_into] to
+    /// write part of an image or read across independently allocated views.
     ///
     /// # Arguments
     ///
@@ -395,7 +421,8 @@ impl<T: PartialOrd, const D: usize> View<'_, T, D> {
     ///   the same sample type and shape. A scalar is reused without allocating an image.
     /// * `comparison` — Test the source sample against the right operand.
     ///   With a NaN on either side only `NotEqual` passes.
-    /// * `dst` — Writable byte or packed mask with the same shape as the source.
+    /// * `dst` — A `ViewMut<u8, D>` for scalar thresholding, or a `BinaryViewMut<D>`
+    ///   for either form. Each passing sample writes 1 and every other sample writes 0.
     ///
     /// ```
     /// # fn main() -> Result<(), chunkprocessing::ImageError> {
@@ -412,11 +439,11 @@ impl<T: PartialOrd, const D: usize> View<'_, T, D> {
     /// # }
     /// ```
     #[inline]
-    pub fn compare_into(
+    pub fn compare_into<Dest>(
         self,
-        rhs: impl ComparisonOperand<T, D>,
+        rhs: impl ComparisonOperand<T, D, Dest>,
         comparison: Comparison,
-        dst: BinaryViewMut<'_, D>,
+        dst: Dest,
     ) -> Result<()> {
         rhs.write_mask(self, comparison, dst)
     }

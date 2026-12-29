@@ -1,21 +1,47 @@
 # 3D convolution
 
+## Orientation
+
+For kernel index k, let d = k − floor(kernel shape / 2) in ZYX coordinates.
+For each output position p, sum the following products over the kernel.
+
+| Operation | Product |
+|---|---|
+| Convolution | weight[k] × sample[p − d] |
+| Cross-correlation | weight[k] × sample[p + d] |
+
+Both visit input neighbors in ascending ZYX order with X fastest. Convolution
+therefore reads coefficients in reverse along every axis. Reverse indices
+only, without copying coefficients or changing the order of the input planes.
+This applies to fixed, axis, XY, separable, prepared and windowed calls in
+all three interfaces. Reversing the supplied coefficients on every axis
+turns one operation into the other, including the floating-point summation order.
+
+The original StackProcessing convention was correlation. To preserve a
+sampling-order stencil, use correlation or reverse the kernel once when
+preparing it for convolution. Existing finite-difference stencils use
+correlation to preserve their published signs. Symmetric smoothers are unchanged.
+
 ## Prepared fixed and separable kernels
 
-`Convolution::new(kernel)?` borrows a finite odd ZYX kernel view.
-`Convolution::separable([kx, ky, kz])?` borrows three nonempty finite odd
-slices in **execution order X, Y, Z**. The caller supplies the factors.
-Both offer `workspace_len(shape)`, `apply(src, work, dst)` and
-`apply_windowed(src, work, dst)`. Typed scratch and destinations belong to
-the caller. Preparation and application do not allocate. The fixed form
+`Kernel::new(kernel)?` borrows a finite odd ZYX kernel view.
+`Kernel::separable(kernels)` borrows three one-dimensional kernels in
+**execution order X, Y, Z**. Pass `[kx, ky, kz]`, where each slice has an
+odd number of finite coefficients. The lengths may differ.
+Both offer `convolve(src, dst)` for a complete image. After validating the
+views, allocate exactly `required_workspace(src.shape())?` sample elements
+when nonzero, releasing them on return. For caller storage use
+`convolve_with_workspace(src, work, dst)` or `convolve_windowed(src, work, dst)`.
+Preparation and both explicit forms allocate nothing. All three forms
+borrow the destination and produce identical samples. The fixed form
 uses zero scratch and the existing full-kernel operation. The separable
 form takes full XY output slabs and needs the clipped Z radius on each
 side. It uses one XY temporary and min(depth, kz.len()) rolling XY planes.
 Use checked size arithmetic and reject insufficient coverage or scratch
 before mutation. Passes follow the single-axis zero-exterior fused ordering
-and store in the image type after **each** pass, even for one-tap factors.
+and store in the image type after **each** pass, even for one-tap kernels.
 This can differ from one outer-product convolution with a single store.
-Test asymmetric factors, wide supports, seams, integer ties, invalid kernels
+Test asymmetric kernels, wide supports, seams, integer ties, invalid kernels
 and guard storage against independent sums and sequential axis calls.
 
 ## Rust calls
@@ -31,10 +57,10 @@ convolve_into<T: ConvolutionSample>(src: View<T, 3>, kernel: View<T::Weight, 3>,
 convolve_windowed_into<T: ConvolutionSample>(src: Window<T, 3>, kernel: View<T::Weight, 3>,
     dst: ViewMut<T, 3>) -> Result<(), ImageError>
 convolve_plane_into<T: ConvolutionSample>(src: PlaneWindow<T>, z: usize,
-    kernel: View<T::Weight, 3>, dst: &mut [T]) -> Result<(), ConvolutionError>
+    kernel: View<T::Weight, 3>, dst: &mut [T]) -> Result<(), ImageError>
 convolve_axis_plane_into<T: ConvolutionSample>(src: PlaneWindow<T>, z: usize,
     axis: Axis,
-    taps: &[T::Weight], dst: &mut [T]) -> Result<(), ConvolutionError>
+    taps: &[T::Weight], dst: &mut [T]) -> Result<(), ImageError>
 ```
 
 | T | Weight | Fused accumulator |
@@ -43,10 +69,15 @@ convolve_axis_plane_into<T: ConvolutionSample>(src: PlaneWindow<T>, z: usize,
 | u32, i32 | f32 | f64 |
 | f64 | f64 | f64 |
 
+Rust `correlate_into` and `correlate_windowed_into` have the corresponding
+convolution signatures and use the same type table. Python and .NET
+correlation also use this table. At 5 × 0.1f32 a UInt8 result now rounds to
+0 in both operations. The older binding correlation profile produced 1.
+
 Use `correlate_wide_into` for explicitly requested Float64 arithmetic
 regardless of sample type. For example, 5u8 multiplied by 0.1f32
 rounds to 0 with Float32 accumulation and 1 with Float64 accumulation.
-Keep the dense Python and .NET correlation profiles in [scalar types](../scalar-types.md).
+See [scalar types](../scalar-types.md) for the binding contract.
 The existing Rust plane names forward to the generic plane implementation.
 The existing C and .NET Int32 fixed and axis calls adopt widened accumulation.
 The additional UInt32 and Float64 plane types are Rust-only.
@@ -58,7 +89,7 @@ let src = View::new(&[10u16, 20, 30], shape).unwrap();
 let kernel = View::new(&[1f32, 2., 3.], shape).unwrap();
 let mut dst = [0u16; 3];
 convolve_into(src, kernel, ViewMut::new(&mut dst, shape).unwrap()).unwrap();
-assert_eq!(dst, [80, 140, 80]);
+assert_eq!(dst, [40, 100, 120]);
 ```
 
 ## Client behavior
@@ -67,21 +98,17 @@ assert_eq!(dst, [80, 140, 80]);
 
 ## Numerical contract
 
-Preserve the StackProcessing name and orientation. The [native loop](https://github.com/sporring/stackProcessing/blob/291d7e53f7540de3c8618dc178d4aeae9e080af4/lowlevel/lowlevel.cpp#L806) computes **cross-correlation**. For an output coordinate p and radius vector r = floor(kernel shape / 2), compute
-
-```text
-out[p] = convert(sum over k of weight[k] × sample[p + k − r])
-```
-
-Outside the physical volume the sample is zero. Keep the weights in their supplied order, with no border renormalization. Traverse Z outermost, then Y, then X. Fixtures store both image and kernel in ZYX order with X fastest. The F# checker maps these indices to kernel[x,y,z] explicitly.
+Outside the physical volume the sample is zero. Omit exterior taps without
+renormalizing. The historical [StackProcessing loop](https://github.com/sporring/stackProcessing/blob/291d7e53f7540de3c8618dc178d4aeae9e080af4/lowlevel/lowlevel.cpp#L806)
+is a comparison for correlation.
 
 Use fused multiply-add in the precision above. Convert samples and weights directly to the accumulator type. Keep floating results in their original precision. For integer results, round once per output to nearest with ties to even and saturate to the sample range. See the [complete contraction and conversion rules](../numerics.md). Require exact integer results. Require exact agreement with a scalar fused reference, including cancellation cases. For floating outputs, nonfinite data and overflow of the floating accumulator remain outside the subset.
 
-**Axis check.** Two singleton kernel dimensions define a one-dimensional fixed pass. The dedicated [axis pass](axis-pass.md) shares the same arithmetic for every type. For [10,20,30] and weights [1,2,3], the first sum is 0 + 20 + 60 = 80 and the last is 20 + 60 + 0 = 80. Check X, Y and Z individually before using these passes in Gaussian smoothing.
+**Axis check.** Two singleton kernel dimensions define a one-dimensional fixed pass. The dedicated [axis pass](axis-pass.md) shares the same arithmetic for every type. For [10,20,30] and weights [1,2,3], convolution gives [40,100,120] and correlation gives [80,140,80]. Check X, Y and Z individually before using these passes in Gaussian smoothing.
 
 ## Region and memory contract
 
-For both `convolve_plane_into` and `convolve_into`, vectorization may group adjacent output pixels and reuse partial sums across X taps. Keep the per-pixel ZYX tap order with a single rounding per multiply-add. Require byte-identical results across dense planes, partitions and clipped row spans. Cover asymmetric weights, odd widths, short tails, kernels wider than the row and non-cubic kernels.
+For both `convolve_plane_into` and `convolve_into`, vectorization may group adjacent output pixels and reuse partial sums across X taps. Keep the per-pixel ZYX sample order with a single rounding per multiply-add. Require byte-identical results across dense planes, partitions and clipped row spans. Cover asymmetric weights, odd widths, short tails, kernels wider than the row and non-cubic kernels.
 
 For one output box, expand each side by r and clip to the global domain. Read actual neighbors across every internal seam. Use dense native-endian X-contiguous input or an ordered window of individually borrowed XY planes. Write only the valid box, directly into disjoint caller storage. Reject bad dimensions, overflow, overlap, inconsistent planes and missing interior coverage before mutation.
 
@@ -105,7 +132,7 @@ dense, slab, grid and corresponding plane calls.
 
 ## Evidence
 
-The [cases](../../tests/fixtures/convolution-3d.json) cover direction, halfway rounding, both saturation limits and an asymmetric 3 × 3 × 3 kernel on a 3 × 2 × 4 volume. The [F# checker](../../reference/stackprocessing/filters.fsx) runs with one and two workers, including the final single-plane tail. The [Python checker](../../reference/qim3d/filters.py) independently evaluates these small cases with SciPy correlation and explicit conversion. The [binding checks](../../bindings/README.md) cover ownership. The [allocation test](../../crates/chunkprocessing/tests/window_allocations.rs) counts heap allocations during application.
+The [cases](../../tests/fixtures/convolution-3d.json) store the original correlation under `expected` and the corrected convolution under `convolution`. They cover direction, halfway rounding, both saturation limits and an asymmetric 3 × 3 × 3 kernel on a 3 × 2 × 4 volume. The [F# checker](../../reference/stackprocessing/filters.fsx) runs with one and two workers, including the final single-plane tail. The [Python checker](../../reference/qim3d/filters.py) independently evaluates these small cases with SciPy correlation and explicit conversion. The [binding checks](../../bindings/README.md) cover ownership. The [allocation test](../../crates/chunkprocessing/tests/window_allocations.rs) counts heap allocations during application.
 
 ## UInt16 fixed plane
 
@@ -113,7 +140,7 @@ Target the [StackProcessing integration request](https://github.com/sporring/sta
 
 Use the same zero exterior, ZYX order, exact active lengths and required support as the Float32 plane call. Require positive odd kernel extents and finite weights. Validate shape, products, kernel and window before writing. In .NET use caller descriptor workspace for more than 64 borrowed planes. Each 1D pass uses two singleton extents and produces typed samples before the next pass.
 
-The observed Apple arm64 release of `sp_convolve_uint16_slices` contracts each multiply-add. For samples [1,7,10] and weights [−0.5, Float32(1/7), 0] the middle output is 1. Rounding the product first would give 0. Use Float32 fused multiply-add in tap order, then round ties to even once and saturate to UInt16. Map nonpositive and NaN sums to zero and positive overflow to 65535. Nonfinite weights are rejected even though the low-level reference accepts them. Verify the contraction case on each target before enabling client dispatch. Record differences against other C++ builds without changing integer arithmetic by platform.
+The observed Apple arm64 release of `sp_convolve_uint16_slices` contracts each multiply-add. For samples [1,7,10] and weights [−0.5, Float32(1/7), 0] the middle output is 1 in the historical correlation. Supply [0, Float32(1/7), −0.5] to obtain the same result with convolution. Rounding the product first would give 0. Use Float32 fused multiply-add in tap order, then round ties to even once and saturate to UInt16. Map nonpositive and NaN sums to zero and positive overflow to 65535. Nonfinite weights are rejected even though the low-level reference accepts them. Verify the contraction case on each target before enabling client dispatch. Record differences against other C++ builds without changing integer arithmetic by platform.
 
 One synchronous call borrows independent immutable XY inputs and fills one disjoint XY destination. At most 128 Float32 partial sums on the stack per worker. No heap, converted plane, halo assembly or destination copy. Require exact fixtures and comparison against native C++ for signed fractional, singleton-axis, non-cubic and 3³ through 11³ kernels.
 

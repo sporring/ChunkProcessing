@@ -154,7 +154,7 @@ fn run(input: [u64; 3]) {
             GaussianOptions::XYZ_ZERO
         };
         let plan = Gaussian::with_options(axes, Some([1; 3]), mode).unwrap();
-        let mut work = vec![0.; plan.workspace_len(Shape::new(input).unwrap()).unwrap()];
+        let mut work = vec![0.; plan.required_workspace(Shape::new(input).unwrap()).unwrap()];
         let mut expected = src.clone();
         for axis in (0..3).rev().filter(|&i| axes[i] != 0.) {
             expected = reference(input, |mut p| {

@@ -1,7 +1,7 @@
 use chunkprocessing::{
-    convolve_windowed_into,
+    convolve_windowed_into, maximum_windowed_into,
     median::{median_preferred_scratch_len, median_windowed_into},
-    maximum_windowed_into, threshold_windowed_into, Comparison, Shape, View, ViewMut, Window,
+    Comparison, Shape, View, ViewMut, Window,
 };
 use std::{
     alloc::{GlobalAlloc, Layout, System},
@@ -195,12 +195,16 @@ fn run(d: usize, w: usize) {
         &src,
         &masks,
         0,
-        |s, o| threshold_windowed_into(s, 32768, Comparison::GreaterOrEqual, o).unwrap(),
+        |s, o| {
+            s.compare_into(32768, Comparison::GreaterOrEqual, o)
+                .unwrap()
+        },
         u32::from,
     );
     let mut maxima = vec![0u16; n];
     let mut convolution = vec![0f32; n];
-    let kernel: [f32; 27] = std::array::from_fn(|i| (i as f32 - 13.) / 512.);
+    // Preserve the study’s ascending sample weights under mathematical convolution.
+    let kernel: [f32; 27] = std::array::from_fn(|i| (13. - i as f32) / 512.);
     let view = View::new(&kernel, Shape::new([3; 3]).unwrap()).unwrap();
     let mut med16 = vec![0u16; n];
     let mut med32 = vec![0f32; n];

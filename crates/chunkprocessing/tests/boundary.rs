@@ -1,5 +1,5 @@
 use chunkprocessing::{
-    gaussian::gaussian_with_boundary_into,
+    convolution::gaussian_with_boundary_into,
     median::{median_with_boundary_into, median_with_boundary_windowed_into},
     Boundary, Gaussian, GaussianOptions, ImageError, Shape, View, ViewMut, Window,
 };
@@ -43,12 +43,12 @@ fn periodic_gaussian_preserves_plane_order_and_coverage() {
         let window = Window::slabs(shape, 0, &views).unwrap();
         for options in [GaussianOptions::XYZ_ZERO, GaussianOptions::ZYX_REFLECT] {
             let g = Gaussian::with_options([1.; 3], Some([r, 1, 1]), options).unwrap();
-            let n = g.workspace_len(shape).unwrap();
+            let n = g.required_workspace(shape).unwrap();
             let g = g.boundary(Boundary::Periodic);
-            assert_eq!(g.workspace_len(shape).unwrap(), n);
+            assert_eq!(g.required_workspace(shape).unwrap(), n);
             let mut work = vec![0.; n];
             let mut out = vec![-1.; data.len()];
-            g.apply(
+            g.apply_with_workspace(
                 View::new(&data, shape).unwrap(),
                 &mut work,
                 ViewMut::new(&mut out, shape).unwrap(),
@@ -92,7 +92,7 @@ fn periodic_gaussian_preserves_plane_order_and_coverage() {
             let batch = depth.min(2);
             let local = Shape::new([(batch + 2 * radius) as u64, 2, 3]).unwrap();
             let target = Shape::new([batch as u64, 2, 3]).unwrap();
-            let mut local_work = vec![0.; g.workspace_len(local).unwrap()];
+            let mut local_work = vec![0.; g.required_workspace(local).unwrap()];
             for start in [0, depth - batch] {
                 let borrowed: Vec<_> = (0..batch + 2 * radius)
                     .map(|j| {
@@ -183,7 +183,7 @@ fn zero_and_explicit_fill_remain_distinct() {
     let shape = Shape::new([1, 1, 3]).unwrap();
     let src = View::new(&[0f32; 3], shape).unwrap();
     let g = Gaussian::new([0., 0., 1.]).unwrap();
-    let mut work = vec![0.; g.workspace_len(shape).unwrap()];
+    let mut work = vec![0.; g.required_workspace(shape).unwrap()];
     for mode in [Boundary::Zero, Boundary::Constant] {
         let mut dst = [-1.; 3];
         gaussian_with_boundary_into(
@@ -266,10 +266,10 @@ fn periodic_passes_match_across_split_rows_and_block_tails() {
             let g = Gaussian::with_options(sigma, Some([3, 5, 4]), options)
                 .unwrap()
                 .boundary(Boundary::Periodic);
-            let mut work = vec![0.; g.workspace_len(shape).unwrap()];
+            let mut work = vec![0.; g.required_workspace(shape).unwrap()];
             let mut dense = vec![0.; data.len()];
             let mut split = vec![0.; data.len()];
-            g.apply(src, &mut work, ViewMut::new(&mut dense, shape).unwrap())
+            g.apply_with_workspace(src, &mut work, ViewMut::new(&mut dense, shape).unwrap())
                 .unwrap();
             g.apply_windowed(window, &mut work, ViewMut::new(&mut split, shape).unwrap())
                 .unwrap();
@@ -301,7 +301,7 @@ fn periodic_split_preserves_negative_zero_after_underflow() {
         .boundary(Boundary::Periodic);
     let mut dense = [0.; 3];
     let mut split = [0.; 3];
-    g.apply(
+    g.apply_with_workspace(
         View::new(&data, shape).unwrap(),
         &mut [],
         ViewMut::new(&mut dense, shape).unwrap(),
@@ -316,9 +316,9 @@ fn periodic_split_preserves_negative_zero_after_underflow() {
 
 #[test]
 fn first_partials_match_direct_pair_sums_across_edges_and_block_tails() {
-    use chunkprocessing::gaussian::{
+    use chunkprocessing::derivatives::{
         gaussian_derivative_workspace_bytes, gaussian_integer_derivative_into,
-        gaussian_partial_into, Derivative,
+        gaussian_partial_into, GaussianDerivative,
     };
     let tap = |d: i32| (-0.5 * (d * d) as f64).exp();
     let norm = (-4..=4).map(tap).sum::<f64>();
@@ -345,7 +345,7 @@ fn first_partials_match_direct_pair_sums_across_edges_and_block_tails() {
                     ViewMut::new(&mut out, shape).unwrap(),
                 )
                 .unwrap();
-                let p = Derivative {
+                let p = GaussianDerivative {
                     sigma,
                     radius: None,
                     orders,
@@ -387,7 +387,7 @@ fn first_partials_match_direct_pair_sums_across_edges_and_block_tails() {
 
 #[test]
 fn reflected_sobel_matches_tensor_product_at_every_face() {
-    use chunkprocessing::derivative::{sobel_magnitude_into, sobel_wide_into};
+    use chunkprocessing::derivatives::{sobel_magnitude_into, sobel_wide_into};
     for (rank, d) in [(2, 1), (3, 3)] {
         for w in [1, 2, 3, 69] {
             let h = 4;
@@ -443,7 +443,7 @@ fn reflected_sobel_matches_tensor_product_at_every_face() {
 
 #[test]
 fn normalized_sobel_matches_three_predefined_kernels_on_exact_samples() {
-    use chunkprocessing::{convolve_into, derivative::sobel_into};
+    use chunkprocessing::{convolve_into, derivatives::sobel_into};
 
     // Small integers and dyadic weights make the directional sums exact
     // under both flattened and separable evaluation.

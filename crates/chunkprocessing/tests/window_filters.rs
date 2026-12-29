@@ -26,7 +26,7 @@ fn wide_rows_cross_grid_boundaries_without_touching_padding() {
     let dense = Window::whole(&input, s).unwrap();
     for mode in [GaussianOptions::XYZ_ZERO, GaussianOptions::ZYX_REFLECT] {
         let plan = Gaussian::with_options([1.2, 0.6, 1.5], Some([2, 3, 4]), mode).unwrap();
-        let mut work = vec![0; plan.workspace_len(domain).unwrap()];
+        let mut work = vec![0; plan.required_workspace(domain).unwrap()];
         let mut expected = vec![0; input.len()];
         plan.apply_windowed::<u16>(dense, &mut work, ViewMut::new(&mut expected, s).unwrap())
             .unwrap();
@@ -79,7 +79,7 @@ fn convolution_respects_mixed_pitches_and_kernel_origin() {
             ViewMut::new(&mut out, Shape::new([2, 2, 2]).unwrap()).unwrap(),
         )
         .unwrap();
-        assert_eq!(out, [17., 22., 27., 32., 11., 14., 17., 20., -1.]);
+        assert_eq!(out, [7., 10., 13., 16., 13., 18., 23., 28., -1.]);
     }
 }
 
@@ -89,7 +89,7 @@ fn asymmetric_kernel_reads_across_faces_edges_and_corners() {
         from_str(include_str!("../../../tests/fixtures/convolution-3d.json")).unwrap();
     let c = cases.iter().find(|c| c["id"] == "asymmetric").unwrap();
     let data: Vec<f32> = from_value(c["input"].clone()).unwrap();
-    let expected: Vec<f32> = from_value(c["expected"].clone()).unwrap();
+    let expected: Vec<f32> = from_value(c["convolution"].clone()).unwrap();
     let taps: Vec<f32> = from_value(c["weights"].clone()).unwrap();
     let shape = Shape::new([3, 2, 4]).unwrap();
     let kernel = View::new(&taps, Shape::new([3; 3]).unwrap()).unwrap();
@@ -126,6 +126,11 @@ fn asymmetric_kernel_reads_across_faces_edges_and_corners() {
         .unwrap();
         assert_eq!(&out[1..25], expected);
         assert_eq!([out[0], out[25]], [-77.; 2]);
+        correlate_windowed_into(win, kernel, ViewMut::new(&mut out[1..], shape).unwrap()).unwrap();
+        assert_eq!(
+            &out[1..25],
+            from_value::<Vec<f32>>(c["expected"].clone()).unwrap()
+        );
         let mut tile = [-77.; 8];
         convolve_windowed_into(
             win,
@@ -194,7 +199,7 @@ fn wide_kernel_requires_real_neighbors_and_checked_weights() {
     .is_err());
     assert_eq!(dst, [77.]);
     call(input, k, &mut dst).unwrap();
-    assert_eq!(dst, [55.]);
+    assert_eq!(dst, [35.]);
     let mut out = [0.; 5];
     convolve_windowed_into(
         input,
@@ -202,7 +207,7 @@ fn wide_kernel_requires_real_neighbors_and_checked_weights() {
         ViewMut::new(&mut out, Shape::new([5, 1, 1]).unwrap()).unwrap(),
     )
     .unwrap();
-    assert_eq!(out, [26., 40., 55., 40., 26.]);
+    assert_eq!(out, [10., 20., 35., 44., 46.]);
     let mut single = [0.];
     convolve_windowed_into(
         Window::whole(&[4f32], Shape::new([1; 3]).unwrap()).unwrap(),
@@ -253,7 +258,7 @@ fn gaussian_profiles_match_fixtures_and_partitioned_outputs() {
         ] {
             let plan = Gaussian::with_options(sigma, radius, mode).unwrap();
             let shape = Shape::new([3, 2, 4]).unwrap();
-            let len = plan.workspace_len(shape).unwrap();
+            let len = plan.required_workspace(shape).unwrap();
             assert_eq!(len, if key == "qim3d" { 16 } else { 32 });
             if c["dtype"] == "uint16" {
                 let input: Vec<u16> = from_value(c["input"].clone()).unwrap();
@@ -313,8 +318,8 @@ fn gaussian_workspace_is_bounded_and_reused_over_long_streams() {
     let k = [0.27406862f32, 0.45186275, 0.27406862];
     for mode in [GaussianOptions::XYZ_ZERO, GaussianOptions::ZYX_REFLECT] {
         let plan = Gaussian::with_options([1.; 3], Some([1, 0, 0]), mode).unwrap();
-        let n = plan.workspace_len(shape).unwrap();
-        assert_eq!(n, plan.workspace_len(large).unwrap());
+        let n = plan.required_workspace(shape).unwrap();
+        assert_eq!(n, plan.required_workspace(large).unwrap());
         assert_eq!(
             n,
             if mode == GaussianOptions::XYZ_ZERO {

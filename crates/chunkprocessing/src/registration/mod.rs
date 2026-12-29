@@ -179,7 +179,7 @@ pub fn matching_distance(a: &[Point], b: &[Point]) -> Result<f64> {
     Matcher::new(a.len(), b.len())?.score(a, b)
 }
 
-/// Apply affine rows to one XYZ point.
+/// Transform an XYZ point using the supplied affine mapping.
 ///
 /// # Arguments
 ///

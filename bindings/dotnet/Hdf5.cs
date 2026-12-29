@@ -5,7 +5,7 @@ using Microsoft.Win32.SafeHandles;
 
 namespace ChunkProcessing;
 
-/// <summary>Deflate 0 disables compression, 1–9 select a level. Shuffle
+/// <summary>Choose compression, byte shuffling and synchronization for a new HDF5 dataset. Deflate 0 disables compression, 1–9 select a level. Shuffle
 /// reorders bytes before compression. Sync requests a file barrier on finish.</summary>
 /// <param name="Deflate">Compression level from 1 to 9, or zero to disable.</param>
 /// <param name="Shuffle">Reorder sample bytes before compression.</param>

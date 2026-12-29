@@ -1,7 +1,7 @@
 //! Pointwise operations on active, equally located spans.
 //! For histogram replay see [prepare_equalization]. For a scalar threshold
-//! on a complete view or window see [crate::threshold_into] and
-//! [crate::threshold_windowed_into].
+//! on a complete view or window see [crate::View::compare_into] and
+//! [crate::Window::compare_into].
 use crate::{region::Result, ImageError};
 
 mod arithmetic;

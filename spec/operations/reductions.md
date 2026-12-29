@@ -117,6 +117,7 @@ differences when even the mean itself rounds to a bin coordinate.
 `hist.standardized_moment(order)` divides deviations by the population
 standard deviation before raising them to the requested power.
 
+Import the macros from `chunkprocessing::reductions` alongside `HistogramView`.
 The Rust macros `mean!(hist)`, `var!(hist)`, `std!(hist)`, `skew!(hist)`
 and `kurt!(hist)` return the first raw moment, population variance μ₂,
 its square root, μ₃/μ₂^(3/2) and Pearson kurtosis μ₄/μ₂² respectively.

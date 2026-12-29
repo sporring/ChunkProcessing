@@ -27,19 +27,19 @@ def _fields(names, typ=_U):
 
 
 class Layout(c.Structure):
-    """X,Y dimensions and interleaved TIFF sample representation."""
+    """Describe the dimensions and interleaved sample format of a TIFF page."""
 
     _fields_ = _fields("width height bits format channels")
 
     @property
     def shape(self):
-        """Decoded page dimensions, YX for scalar pages or YXC for multiple channels.
+        """Return the decoded shape in YX order for scalar pages or YXC order for multiple channels.
         """
         return (self.height, self.width) + ((self.channels,) if self.channels > 1 else ())
 
     @property
     def dtype(self):
-        """Decoded NumPy sample type, or None for an unsupported layout.
+        """Return the decoded NumPy sample type, or None for an unsupported layout.
         """
         return _TYPES.get((self.format, self.bits))
 
@@ -56,13 +56,13 @@ class _Options(c.Structure):
 
 
 class Finished(c.Structure):
-    """Final physical page count, file length and BigTIFF flag."""
+    """Report the page count, file length and BigTIFF flag of a completed TIFF file."""
 
     _fields_ = _fields("pages bytes big", _Q)
 
 
 class PageInfo(c.Structure):
-    """Physical IFD. TIFF codes, effective layout and explicit tag flags per tiff.h."""
+    """Describe one physical TIFF page, its effective layout and the tags present in its image file directory."""
 
     _fields_ = (
         [("layout", Layout), ("_resolution", _Resolution)]
@@ -76,26 +76,26 @@ class PageInfo(c.Structure):
 
     @property
     def direct_candidate(self):
-        """Whether the page layout may allow a direct read.
+        """Indicate whether the page layout permits a direct read when the destination also meets the requirements.
         """
         return bool(self.flags & 64)
 
     @property
     def resolution(self):
-        """X and Y pixels per unit and TIFF unit code. Missing values are None.
+        """Return the horizontal and vertical pixel densities and the TIFF unit code. Missing values are None.
         """
         r = self._resolution
         return (r.xn / r.xd if r.xd else None, r.yn / r.yd if r.yd else None, r.unit or None)
 
     @property
     def dtype(self):
-        """Decoded NumPy sample type, or None for an unsupported layout.
+        """Return the decoded NumPy sample type, or None for an unsupported layout.
         """
         return self.layout.dtype
 
     @property
     def shape(self):
-        """Decoded page dimensions, YX for scalar pages or YXC for multiple channels.
+        """Return the decoded shape in YX order for scalar pages or YXC order for multiple channels.
         """
         return self.layout.shape
 
@@ -218,7 +218,7 @@ class _Handle:
             self.close()
 
     def close(self):
-        """Close once. Remove unfinished staging files. Direct files remain."""
+        """Release the TIFF handle. Closing an unfinished writer removes its staging file and leaves any direct file in place."""
         with self._lock:
             if self._handle:
                 handle, self._handle = self._handle, None
@@ -309,7 +309,7 @@ class TiffReader(_Handle):
 
 
 class TiffWriter(_Handle):
-    """Exclusive file creation. A successful context exit calls finish.
+    """Create a new TIFF or BigTIFF file without replacing an existing file. A successful context exit calls finish.
 
     Parameters
     ----------

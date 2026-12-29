@@ -17,14 +17,16 @@ allocation is introduced. Use rank three unless specified.
 
 | Module | Signatures and shape rules |
 |---|---|
-| `View` and `BinaryView` | `src.compare_into(rhs, comparison, dst)` accepts a scalar or another view. Use `mask.logic_into(rhs, op, dst)` for binary logic. Matching shapes of rank 1–4. The destination is a [binary view](binary-images.md). |
-| `gaussian` | `gaussian_with_boundary_into(src, plan, boundary, cval, work, dst)`, `gaussian_partial_into(src, plan, boundary, (axis, sigma), work, dst)`, `gaussian_lines_into(src, plan, passes, cval, work, dst)`. Matching shapes. |
-| `gaussian` | `gaussian_derivative_into(src, params, work, dst)`, `gaussian_integer_derivative_into(src, params, work, dst)`, `gaussian_propagate_into(src, params, work, dst)`. Matching shapes. |
-| `derivative` | `sobel_magnitude_into(src, rank, dst)`, `sobel_saturating_into(src, rank, dst)`, `sobel_wide_into(src, rank, dst)`. Matching shapes. Keep spatial rank explicit for singleton axes. |
+| `View` and `BinaryView` | `src.compare_into(rhs, comparison, dst)` accepts a scalar or another view. Use `mask.logic_into(rhs, op, dst)` for binary logic. Matching shapes of rank 1–4. Use a [binary view](binary-images.md) destination or, for a scalar threshold, a byte `ViewMut`. |
+| `Window` | `window.compare_into(level, comparison, dst)` writes a byte `ViewMut` at global coordinates. |
+| `convolution` | `gaussian_with_boundary_into(src, plan, boundary, cval, work, dst)`, `gaussian_lines_into(src, plan, passes, cval, work, dst)`, `gaussian_propagate_into(src, params, work, dst)`. Matching shapes. |
+| `derivatives` | `gaussian_partial_into(src, plan, boundary, (axis, sigma), work, dst)`, `gaussian_derivative_into(src, params, work, dst)`, `gaussian_integer_derivative_into(src, params, work, dst)`. Matching shapes. |
+| `derivatives` | `sobel_magnitude_into(src, rank, dst)`, `sobel_wide_into(src, rank, dst)`. Matching shapes. Keep spatial rank explicit for singleton axes. |
 | `resampling` | `resample_2d_into(src, spacing, mode, dst)`, `resize_pair_into([lower, upper], spacing, fraction, mode, dst)`, `euler_2d_into(src, transform, mode, dst)`. YX views. Both source planes must match. Euler preserves shape. |
 | `resampling` | `resample_into(src, mapping, options, dst)` and `Spline::resample_into(&self, src, mapping, work, dst)`. Destination determines output shape. |
 | `resampling` | `resample_strided_into(src, shape, strides, mapping, options, dst)` and `Spline::resample_strided_into(&self, src, shape, strides, mapping, work, dst)`. Source remains a flat borrow with explicit ZYX element strides, including non-unit X. Destination is a view. |
-| `fft` | `compose_into(a, b, polar, dst)` with equal lengths and `shift_into(src, dst)` with matching extents. |
+| `types` | `complex_from_cartesian_into(real, imaginary, dst)` and `complex_from_polar_into(magnitude, phase, dst)` with equal lengths. |
+| `fft` | `shift_into(src, dst)` with matching extents. |
 
 ## Windows and planes
 
@@ -42,9 +44,9 @@ allocation is introduced. Use rank three unless specified.
 
 | Module | Signatures |
 |---|---|
-| `fft` | `complex_into(src, inverse, dst)` for whole volumes. |
-| `fft::Plan` | `forward_real_into(&self, src, row, work, dst)`, `inverse_real_consume(&self, src, work, dst)`, `complex_into(&self, src, inverse, work, dst)`. Retain flat buffers and plan dimensions. |
-| `structure_tensor::Pca` | `solve_into(&self, scratch, (values, rows))` groups the two outputs to prevent a silent swap of same-typed slices. |
+| `fft` | `forward_into(src, dst)` and `inverse_into(src, dst)` for complex volumes. Real transforms add `_real` or `_real_destructive` before `_into`. |
+| `fft::Plan` | `forward_real_into(&self, src, row, work, dst)`, `inverse_real_destructive_into(&self, src, work, dst)`, `forward_real_destructive_into(&self, src, work, dst)`, `forward_into(&self, src, work, dst)`, `inverse_into(&self, src, work, dst)`. Retain flat buffers and plan dimensions. |
+| `linear_algebra::Pca` | `solve_into(&self, scratch, (values, rows))` groups the two outputs to prevent a silent swap of same-typed slices. |
 | `reductions` | `merge_counts_into(counts, dst)` gives the reordered accumulator a distinct name so old calls with two mutable borrows cannot silently modify the source. |
 
 Run the existing numerical, scratch, allocation, guard and binding tests

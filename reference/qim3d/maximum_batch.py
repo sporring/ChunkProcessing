@@ -33,7 +33,7 @@ def check():
         for radius in (1, 2, 4):
             support = tuple(1 if n == 1 else 2 * radius + 1 for n in shape)
             for mode, scipy_mode in [("reflect", "reflect"), ("zero", "constant")]:
-                cp.median_into(src, radius, out, mode=mode)
+                cp.median_into(src, radius, out, boundary=mode)
                 expected = ndimage.median_filter(src, size=support, mode=scipy_mode)
                 np.testing.assert_array_equal(out, expected, strict=True)
         a = src.astype("f4")

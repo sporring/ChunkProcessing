@@ -1,4 +1,4 @@
-use chunkprocessing::{Ball, BinaryOp, BinaryPlaneWindow, BinaryViewMut, MorphologyError, Shape};
+use chunkprocessing::{Ball, BinaryOp, BinaryPlaneWindow, BinaryViewMut, ImageError, Shape};
 use serde_json::{from_str, from_value, Value};
 
 #[test]
@@ -95,7 +95,7 @@ fn asymmetric_halos_clip_only_at_physical_edges() {
     assert_eq!(backwards.input_range(BinaryOp::Dilate, 5, 3).unwrap(), 2..4);
     assert_eq!(backwards.input_range(BinaryOp::Dilate, 5, 0).unwrap(), 0..1);
     assert_eq!(Ball::new(32).unwrap().approximate().decompose().count(), 13);
-    assert!(matches!(Ball::new(33), Err(MorphologyError::Radius)));
+    assert!(matches!(Ball::new(33), Err(ImageError::Radius)));
 }
 
 #[test]
@@ -161,7 +161,7 @@ fn z_pass_borrows_planes_from_dense_and_split_chunks() {
         2,
         BinaryViewMut::bytes(&mut dst, Shape::new([1, 1]).unwrap()).unwrap(),
     );
-    assert_eq!(status, Err(MorphologyError::Window));
+    assert_eq!(status, Err(ImageError::Coverage));
     assert_eq!(dst, [99]);
     forward
         .apply(

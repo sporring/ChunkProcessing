@@ -3,7 +3,7 @@ using System.Runtime.InteropServices;
 
 namespace ChunkProcessing;
 
-/// <summary>Positive plane dimensions ordered height, width. X is contiguous.</summary>
+/// <summary>Specify the positive dimensions of a plane in height, width order. X is contiguous.</summary>
 /// <param name="Height">Rows along Y.</param>
 /// <param name="Width">Contiguous samples per row along X.</param>
 public readonly record struct Shape2(ulong Height, ulong Width);
@@ -15,7 +15,7 @@ public enum Interpolation
     /// <summary>Interpolate between adjacent grid points.</summary>
     Linear = 1,
 }
-/// <summary>Required field length in elements, line storage in bytes and its alignment.</summary>
+/// <summary>Describe the workspace for signed distances using the field length in elements, line storage in bytes and its alignment.</summary>
 /// <param name="FieldLength">Number of double elements required in the distance field.</param>
 /// <param name="LineBytes">Total line workspace in bytes, including any external plane table.</param>
 /// <param name="LineAlignment">Required alignment of the line buffer in bytes.</param>
@@ -146,7 +146,7 @@ public static unsafe partial class Native
         }
     }
 
-    /// <summary>Write the normalized 3D Sobel magnitude on one XY plane using zero exterior.</summary>
+    /// <summary>Measure edge strength on one XY plane using the normalized 3D Sobel gradient and zero outside the volume.</summary>
     /// <param name="shape">Logical depth, height and width in pixels, including planes outside this call.</param>
     /// <param name="z">Zero-based global Z of the first output plane.</param>
     /// <param name="src">Ordered borrowed XY planes covering the clipped input range. Each Z is global.</param>
@@ -167,7 +167,7 @@ public static unsafe partial class Native
         _ => throw new ArgumentOutOfRangeException(nameof(boundary))
     };
 
-    /// <summary>Differentiate previously smoothed planes into X, Y and Z components. The default XY exterior is zero.</summary>
+    /// <summary>Estimate the X, Y and Z components of the intensity gradient on one plane of a smoothed volume. A unit rise along X gives an interior X component of −1. The default XY exterior is zero.</summary>
     /// <param name="shape">Logical depth, height and width in pixels, including planes outside this call.</param>
     /// <param name="z">Zero-based global Z of the first output plane.</param>
     /// <param name="smoothed">Ordered smoothed XY planes including the required neighbors.</param>
@@ -178,7 +178,7 @@ public static unsafe partial class Native
         Span<float> dx, Span<float> dy, Span<float> dz)
         => GradientPlaneInto(shape, z, smoothed, PlaneBoundary.Zero, dx, dy, dz);
 
-    /// <summary>Differentiate previously smoothed planes into X, Y and Z components. The default XY exterior is zero.</summary>
+    /// <summary>Estimate the X, Y and Z components of the intensity gradient on one plane of a smoothed volume. A unit rise along X gives an interior X component of −1. The default XY exterior is zero.</summary>
     /// <param name="shape">Logical depth, height and width in pixels, including planes outside this call.</param>
     /// <param name="z">Zero-based global Z of the first output plane.</param>
     /// <param name="smoothed">Ordered smoothed XY planes including the required neighbors.</param>
@@ -198,7 +198,7 @@ public static unsafe partial class Native
         }
     }
 
-    /// <summary>Write XX, XY, XZ, YY, YZ and ZZ differences of smoothed planes. The default XY exterior is zero.</summary>
+    /// <summary>Compute the Hessian on one plane of a smoothed volume to measure local curvature. Write its components in XX, XY, XZ, YY, YZ and ZZ order. The default XY exterior is zero.</summary>
     /// <param name="shape">Logical depth, height and width in pixels, including planes outside this call.</param>
     /// <param name="z">Zero-based global Z of the first output plane.</param>
     /// <param name="smoothed">Ordered smoothed XY planes including the required neighbors.</param>
@@ -212,7 +212,7 @@ public static unsafe partial class Native
         Span<float> xx, Span<float> xy, Span<float> xz, Span<float> yy, Span<float> yz, Span<float> zz)
         => HessianPlaneInto(shape, z, smoothed, PlaneBoundary.Zero, xx, xy, xz, yy, yz, zz);
 
-    /// <summary>Write XX, XY, XZ, YY, YZ and ZZ differences of smoothed planes. The default XY exterior is zero.</summary>
+    /// <summary>Compute the Hessian on one plane of a smoothed volume to measure local curvature. Write its components in XX, XY, XZ, YY, YZ and ZZ order. The default XY exterior is zero.</summary>
     /// <param name="shape">Logical depth, height and width in pixels, including planes outside this call.</param>
     /// <param name="z">Zero-based global Z of the first output plane.</param>
     /// <param name="smoothed">Ordered smoothed XY planes including the required neighbors.</param>
@@ -236,7 +236,7 @@ public static unsafe partial class Native
         }
     }
 
-    /// <summary>Sum the three second differences on one plane. The default XY exterior is zero.</summary>
+    /// <summary>Compute the Laplacian on one XY plane by summing the three axial second differences. The default XY exterior is zero.</summary>
     /// <param name="shape">Logical depth, height and width in pixels, including planes outside this call.</param>
     /// <param name="z">Zero-based global Z of the first output plane.</param>
     /// <param name="smoothed">Ordered smoothed XY planes including the required neighbors.</param>
@@ -244,7 +244,7 @@ public static unsafe partial class Native
     public static void LaplacianPlaneInto(Shape3 shape, ulong z, ReadOnlySpan<Plane> smoothed, Span<float> dst)
         => LaplacianPlaneInto(shape, z, smoothed, PlaneBoundary.Zero, dst);
 
-    /// <summary>Sum the three second differences on one plane. The default XY exterior is zero.</summary>
+    /// <summary>Compute the Laplacian on one XY plane by summing the three axial second differences. The default XY exterior is zero.</summary>
     /// <param name="shape">Logical depth, height and width in pixels, including planes outside this call.</param>
     /// <param name="z">Zero-based global Z of the first output plane.</param>
     /// <param name="smoothed">Ordered smoothed XY planes including the required neighbors.</param>

@@ -1,6 +1,6 @@
 //! Pointer tables for fixed numbers of separate, equal-length components.
 use super::{disjoint, range, separate, size, status, INVALID};
-use chunkprocessing::{structure_tensor, ImageError, SymmetricMatrix3};
+use chunkprocessing::{linear_algebra, ImageError, SymmetricMatrix3};
 use std::slice;
 
 // SAFETY: caller supplies readable pointer tables, six initialized inputs
@@ -50,7 +50,7 @@ unsafe extern "C" fn cp_v1_symmetric_eigenvalues3_f32(
     b: *const *mut f32,
     n: u64,
 ) -> i32 {
-    status(|| unsafe { batch(a, b, n, structure_tensor::symmetric_eigenvalues3_into) })
+    status(|| unsafe { batch(a, b, n, linear_algebra::symmetric_eigenvalues3_into) })
 }
 
 #[no_mangle]
@@ -62,7 +62,7 @@ unsafe extern "C" fn cp_v1_symmetric_eigenvector3_f32(
 ) -> i32 {
     status(|| unsafe {
         batch(a, b, n, |x, y| {
-            structure_tensor::symmetric_eigenvector3_into(x, index as usize, y)
+            linear_algebra::symmetric_eigenvector3_into(x, index as usize, y)
         })
     })
 }
@@ -73,7 +73,7 @@ unsafe extern "C" fn cp_v1_symmetric_eigensystem3_f32(
     b: *const *mut f32,
     n: u64,
 ) -> i32 {
-    status(|| unsafe { batch(a, b, n, structure_tensor::symmetric_eigensystem3_into) })
+    status(|| unsafe { batch(a, b, n, linear_algebra::symmetric_eigensystem3_into) })
 }
 
 #[cfg(test)]

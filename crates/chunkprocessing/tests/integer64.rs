@@ -165,13 +165,14 @@ fn keep_direct_float32_rounding_witnesses_distinct() {
     assert_eq!((u as f32) as u64, (1u64 << 63) + (1u64 << 40));
     assert_ne!(u as f32, u as f64 as f32);
     let mut dst = [0; 2];
-    threshold_into(
-        View::new(&[u - 1, u], Shape::new([2]).unwrap()).unwrap(),
-        u,
-        Comparison::GreaterOrEqual,
-        ViewMut::new(&mut dst, Shape::new([2]).unwrap()).unwrap(),
-    )
-    .unwrap();
+    View::new(&[u - 1, u], Shape::new([2]).unwrap())
+        .unwrap()
+        .compare_into(
+            u,
+            Comparison::GreaterOrEqual,
+            ViewMut::new(&mut dst, Shape::new([2]).unwrap()).unwrap(),
+        )
+        .unwrap();
     assert_eq!(dst, [0, 1]);
 }
 

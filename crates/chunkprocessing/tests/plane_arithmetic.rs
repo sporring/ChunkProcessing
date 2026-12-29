@@ -46,7 +46,8 @@ fn integer_stores_and_input_precision() {
 fn fused_integer_terms_at_centers_and_clipped_edges() {
     let cases: Value = from_str(CASES).unwrap();
     let a: [u8; 5] = from_value(cases["pair_input"].clone()).unwrap();
-    let w: [f32; 5] = from_value(cases["pair_weights"].clone()).unwrap();
+    let mut w: [f32; 5] = from_value(cases["pair_weights"].clone()).unwrap();
+    w.reverse();
     let mut dst = [99; 5];
     let table = [&a[..]];
     let src = PlaneWindow::new(Shape::new([1, 1, 5]).unwrap(), 0, &table).unwrap();
@@ -85,7 +86,7 @@ fn fused_integer_terms_at_centers_and_clipped_edges() {
     convolve_axis_plane_into(src, 0, Axis::X, &clipped, &mut dst).unwrap();
     assert_eq!(dst[2], 1);
     let mut wide = [0.; 9];
-    wide[..5].copy_from_slice(&w);
+    wide[4..].copy_from_slice(&w);
     let mut nine = [1u8; 9];
     nine[1] = 7;
     let mut out = [99; 9];
@@ -115,6 +116,7 @@ fn integer_fusion_is_independent_of_type_axis_and_support() {
                 if i == 0 {
                     k.rotate_right(4);
                 }
+                k.reverse();
                 let mut input = line;
                 if i == 8 {
                     input.rotate_right(4);
@@ -172,8 +174,8 @@ fn integer_fusion_is_independent_of_type_axis_and_support() {
 fn long_seams_and_typed_intermediates() {
     let owners: Vec<_> = (0..129).map(|i| vec![i as i16 - 64, 7]).collect();
     let mut k = [0.; 129];
-    k[0] = -1.;
-    k[128] = 2.;
+    k[0] = 2.;
+    k[128] = -1.;
     let mut out = [42i16; 2];
     let src = PlaneWindow::from_owners(Shape::new([129, 1, 2]).unwrap(), 0, &owners).unwrap();
     convolve_plane_into(
@@ -253,7 +255,7 @@ fn wide_fixed_integer_rows_match_exact_quarter_sums() {
             assert_eq!(out, independent);
             for (p, &sample) in out.iter().enumerate() {
                 let mut sum = 0;
-                for (i, &w) in weights.iter().enumerate() {
+                for (i, &w) in weights.iter().rev().enumerate() {
                     let sz = (z + i / 27).wrapping_sub(6);
                     let sy = (p / width + i / 9 % 3).wrapping_sub(1);
                     let sx = (p % width + i % 9).wrapping_sub(4);
@@ -290,7 +292,7 @@ fn signed_cancellation_and_fused_overflow() {
         PlaneWindow::from_owners(Shape::new([1, 1, 5]).unwrap(), 0, &[[2i32; 5]]).unwrap(),
         0,
         Axis::X,
-        &[f32::MAX, -f32::MAX, 0., 0., 0.],
+        &[0., 0., 0., -f32::MAX, f32::MAX],
         &mut result,
     )
     .unwrap();
@@ -300,7 +302,7 @@ fn signed_cancellation_and_fused_overflow() {
         PlaneWindow::from_owners(Shape::new([1, 1, 5]).unwrap(), 0, &[[2i16; 5]]).unwrap(),
         0,
         Axis::X,
-        &[f32::MAX, -f32::MAX, 0., 0., 0.],
+        &[0., 0., 0., -f32::MAX, f32::MAX],
         &mut narrow,
     )
     .unwrap();
@@ -310,7 +312,7 @@ fn signed_cancellation_and_fused_overflow() {
         PlaneWindow::from_owners(Shape::new([1, 1, 5]).unwrap(), 0, &[[1i32, 2, 1, 0, 0]]).unwrap(),
         0,
         Axis::X,
-        &[-f32::MAX, f32::MAX, -f32::MAX, 0., 0.],
+        &[0., 0., -f32::MAX, f32::MAX, -f32::MAX],
         &mut result,
     )
     .unwrap();
@@ -319,7 +321,7 @@ fn signed_cancellation_and_fused_overflow() {
         PlaneWindow::from_owners(Shape::new([1, 1, 5]).unwrap(), 0, &[[1i16, 2, 1, 0, 0]]).unwrap(),
         0,
         Axis::X,
-        &[-f32::MAX, f32::MAX, -f32::MAX, 0., 0.],
+        &[0., 0., -f32::MAX, f32::MAX, -f32::MAX],
         &mut narrow,
     )
     .unwrap();
@@ -337,6 +339,7 @@ fn float_pair_fuses_at_the_center_and_both_physical_edges() {
         let mut taps = w;
         line.rotate_right(i.saturating_sub(2));
         taps.rotate_right(2usize.saturating_sub(i));
+        taps.reverse();
         let mut fixed = [0.; 5];
         let mut axis = [0.; 5];
         let table = [&line[..]];

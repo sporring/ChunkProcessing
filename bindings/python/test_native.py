@@ -356,7 +356,29 @@ class TestNative(unittest.TestCase):
             call.assert_called_once()
         np.testing.assert_array_equal(out, expected, strict=True)
         self.assertEqual(raw[[0, -1]].tolist(), [-77, -77])
+        self.assertIs(volume.convolve_into(x, k, out), out)
+        np.testing.assert_array_equal(out.ravel(), case["convolution"])
+        self.assertEqual(raw[[0, -1]].tolist(), [-77, -77])
         np.testing.assert_array_equal(x.ravel(), case["input"])
+
+    def test_orientation_and_typed_accumulation(self):
+        for axis in range(3):
+            shape = [1, 1, 1]
+            shape[axis] = 3
+            x = np.array([10, 20, 30], dtype="u2").reshape(shape)
+            k = np.array([1, 2, 3], dtype="f4")
+            out = np.empty_like(x)
+            volume.convolve_into(x, k.reshape(shape), out)
+            np.testing.assert_array_equal(out.ravel(), [40, 100, 120])
+            volume.convolve_axis_into(x, axis, k, out)
+            np.testing.assert_array_equal(out.ravel(), [40, 100, 120])
+            volume.correlate_into(x, k.reshape(shape), out)
+            np.testing.assert_array_equal(out.ravel(), [80, 140, 80])
+        x = np.full((1, 1, 1), 5, dtype="u1")
+        for call in (volume.convolve_into, volume.correlate_into):
+            out = np.empty_like(x)
+            call(x, np.full(x.shape, 0.1, dtype="f4"), out)
+            self.assertEqual(out.item(), 0)
 
     def test_disjoint_parallel_calls_do_not_retain_arrays(self):
         def run(seed):

@@ -1,6 +1,6 @@
 //! Serial benchmark host. All scheduling and workspace stay outside the crate.
 mod convolution;
-use chunkprocessing::{threshold_into, Ball, BallPass, BinaryOp, Comparison};
+use chunkprocessing::{Ball, BallPass, BinaryOp, Comparison};
 use std::hint::black_box;
 use std::time::Instant;
 
@@ -113,12 +113,12 @@ fn main() {
         measure(
             |out| {
                 for (input, output) in src.chunks(block).zip(out.chunks_mut(block)) {
-                    threshold_into(
-                        chunkprocessing::View::new(
-                            input,
-                            chunkprocessing::Shape::new([block as u64]).unwrap(),
-                        )
-                        .unwrap(),
+                    chunkprocessing::View::new(
+                        input,
+                        chunkprocessing::Shape::new([block as u64]).unwrap(),
+                    )
+                    .unwrap()
+                    .compare_into(
                         128,
                         Comparison::GreaterOrEqual,
                         chunkprocessing::ViewMut::new(

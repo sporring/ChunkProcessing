@@ -3,47 +3,53 @@ use chunkprocessing::Shape;
 use chunkprocessing::View;
 use chunkprocessing::ViewMut;
 use chunkprocessing::{
-    axis_input_range, convolve_axis_plane_into,
+    convolution::required_z_planes,
+    convolve_axis_plane_into,
     Axis::{self, *},
-    ConvolutionError,
+    ImageError,
 };
 
 #[test]
 fn clipped_windows_and_rejections() {
-    assert_eq!(axis_input_range(3, 1, X, 63).unwrap(), 1..2);
-    assert_eq!(axis_input_range(3, 0, Y, 7).unwrap(), 0..1);
-    assert_eq!(axis_input_range(17, 2, Z, 13).unwrap(), 0..9);
+    assert_eq!(required_z_planes(3, 1, X, 63).unwrap(), 1..2);
+    assert_eq!(required_z_planes(3, 0, Y, 7).unwrap(), 0..1);
+    assert_eq!(required_z_planes(17, 2, Z, 13).unwrap(), 0..9);
     assert_eq!(
-        axis_input_range(usize::MAX, usize::MAX - 1, Z, 63).unwrap(),
+        required_z_planes(usize::MAX, usize::MAX - 1, Z, 63).unwrap(),
         usize::MAX - 32..usize::MAX
     );
-    assert_eq!(axis_input_range(3, 1, X, 65).unwrap(), 1..2);
+    assert_eq!(required_z_planes(3, 1, X, 65).unwrap(), 1..2);
     for n in [0, 2, 64, usize::MAX] {
-        assert!(axis_input_range(3, 1, X, n).is_err());
+        assert_eq!(required_z_planes(3, 1, X, n), Err(ImageError::Kernel));
     }
     let row = [10f32, 20., 30.];
     let mut dst = [77.; 3];
     let table = [&row[..]];
     let src = PlaneWindow::new(Shape::new([3, 1, 3]).unwrap(), 1, &table).unwrap();
+    assert_eq!(required_z_planes(3, 3, Z, 3), Err(ImageError::Bounds));
+    assert_eq!(
+        convolve_axis_plane_into(src, 1, X, &[1.], &mut dst[..2]),
+        Err(ImageError::Buffer)
+    );
     for taps in [&[][..], &[1.; 2], &[f32::NAN], &[1.; 66]] {
         assert!(convolve_axis_plane_into(src, 1, X, taps, &mut dst).is_err());
     }
     assert_eq!(
         convolve_axis_plane_into(src, 1, Z, &[1.; 3], &mut dst),
-        Err(ConvolutionError::Window)
+        Err(ImageError::Coverage)
     );
     assert_eq!(dst, [77.; 3]);
     convolve_axis_plane_into(src, 1, X, &[1.; 65], &mut dst).unwrap();
     assert_eq!(dst, [60.; 3]);
     convolve_axis_plane_into(src, 1, X, &[1., 2., 3.], &mut dst).unwrap();
-    assert_eq!(dst, [80., 140., 80.]);
+    assert_eq!(dst, [40., 100., 120.]);
 }
 #[test]
 fn z_support_crosses_independent_input_and_output_partitions() {
     let data: Vec<u16> = (1..=42).collect();
     let taps = [1., 2., 3., 4., 5.];
     let apply = |planes: &[&[u16]], z, dst: &mut [u16]| {
-        let support = axis_input_range(7, z, Z, taps.len()).unwrap();
+        let support = required_z_planes(7, z, Z, taps.len()).unwrap();
         convolve_axis_plane_into(
             PlaneWindow::new(
                 Shape::new([7, 2, 3]).unwrap(),
@@ -65,7 +71,7 @@ fn z_support_crosses_independent_input_and_output_partitions() {
     }
     // At the first pixel of Z=2 all five planes contribute, including
     // neighbors on both sides of the two-plane slab boundary.
-    assert_eq!(expected[12], 1 + 2 * 7 + 3 * 13 + 4 * 19 + 5 * 25);
+    assert_eq!(expected[12], 5 + 4 * 7 + 3 * 13 + 2 * 19 + 25);
     for input_depth in [1, 2, 4, 7] {
         let owners: Vec<_> = data.chunks(input_depth * 6).map(<[_]>::to_vec).collect();
         let planes: Vec<_> = owners.iter().flat_map(|v| v.chunks(6)).collect();
@@ -156,7 +162,7 @@ fn clipped_axis_profile_and_block_tails() {
                 let taps: Vec<_> = (0..n).map(|i| (i as f32 - 2.) / 11.).collect();
                 for z in [0, 3, 7, 14] {
                     let mut out = vec![77.; h * w + 2];
-                    let range = axis_input_range(d, z, axis, n).unwrap();
+                    let range = required_z_planes(d, z, axis, n).unwrap();
                     convolve_axis_plane_into(
                         PlaneWindow::new(
                             Shape::new([d as u64, h as u64, w as u64]).unwrap(),
@@ -179,7 +185,7 @@ fn clipped_axis_profile_and_block_tails() {
                         let first = (n / 2).saturating_sub(coord);
                         let last = n.min(len - coord + n / 2);
                         let mut expected = 0.;
-                        for (j, &tap) in taps[first..last].iter().enumerate() {
+                        for (j, &tap) in taps[n - last..n - first].iter().rev().enumerate() {
                             let x = data[z * h * w + i + (j + first) * step - n / 2 * step];
                             expected = x.mul_add(tap, expected);
                         }
@@ -198,7 +204,7 @@ fn clipped_axis_profile_and_block_tails() {
 
 #[test]
 fn short_x_fused_edges_lanes_and_tails() {
-    use chunkprocessing::{convolve_xy_plane_into, PlaneBoundary::*};
+    use chunkprocessing::{convolve_xy_plane_into, Boundary::*};
     for w in [
         1, 2, 3, 4, 5, 8, 15, 16, 17, 33, 35, 36, 37, 67, 68, 69, 127, 128, 257, 511, 512, 513,
         515, 516, 517, 1023, 1024, 1025,
@@ -210,9 +216,9 @@ fn short_x_fused_edges_lanes_and_tails() {
         }
         let src = &input[1..];
         let mut dst = vec![123f32; n + 2];
-        for taps in [&[1f32, 4097., 0.][..], &[1., 4097., 0., -0.5, 0.17]] {
+        for taps in [&[0f32, 4097., 1.][..], &[1., 4097., 0., -0.5, 0.17]] {
             let r = taps.len() / 2;
-            for boundary in [Zero, Replicate] {
+            for boundary in [Zero, Nearest] {
                 convolve_xy_plane_into(
                     View::new(src, Shape::new([3, w as u64]).unwrap()).unwrap(),
                     X,
@@ -223,7 +229,7 @@ fn short_x_fused_edges_lanes_and_tails() {
                 .unwrap();
                 for i in 0..n {
                     let mut sum = 0f32;
-                    for (k, &t) in taps.iter().enumerate() {
+                    for (k, &t) in taps.iter().rev().enumerate() {
                         let j = (i % w + k) as isize - r as isize;
                         if boundary == Zero && !(0..w as isize).contains(&j) {
                             continue;
@@ -249,7 +255,7 @@ fn short_x_signed_zero_at_the_final_tap() {
     let mut dst = [1f32; 131];
     let table = [values.as_slice()];
     let src = PlaneWindow::new(Shape::new([1, 1, 131]).unwrap(), 0, &table).unwrap();
-    for taps in [&[0., 0., 0.5][..], &[0., 0., 0., 0., 0.5]] {
+    for taps in [&[0.5, 0., 0.][..], &[0.5, 0., 0., 0., 0.]] {
         convolve_axis_plane_into(src, 0, X, taps, &mut dst).unwrap();
         for (i, v) in dst.iter().enumerate() {
             let expected = if i + taps.len() / 2 < 131 {

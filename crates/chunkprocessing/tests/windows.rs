@@ -99,11 +99,11 @@ fn checked_storage_and_regions() {
         .at([5, 1])
         .unwrap();
     assert_eq!(out.region(), view.region());
-    threshold_windowed_into(win, 16, Comparison::GreaterOrEqual, out).unwrap();
+    win.compare_into(16, Comparison::GreaterOrEqual, out)
+        .unwrap();
     assert_eq!(dst, [99, 0, 0, 1, 99, 99, 1, 1, 1, 99]);
     let mut strict = [7; 6];
-    threshold_windowed_into(
-        win,
+    win.compare_into(
         16,
         Comparison::Greater,
         ViewMut::new(&mut strict, Shape::new([2, 3]).unwrap())
@@ -422,7 +422,7 @@ fn partition_invariance_on_each_axis() {
                 .unwrap()
                 .at([1; 3])
                 .unwrap();
-            threshold_windowed_into(win, 129, Comparison::Greater, dst).unwrap();
+            win.compare_into(129, Comparison::Greater, dst).unwrap();
             for p in points([2, 3, 6]) {
                 let v = if p[2] == 5 {
                     9
@@ -569,7 +569,8 @@ fn uneven_z_owners_with_clipped_output_and_pitched_rows() {
                 .unwrap()
                 .at(origin)
                 .unwrap();
-            threshold_windowed_into(src, 103, Comparison::GreaterOrEqual, dst).unwrap();
+            src.compare_into(103, Comparison::GreaterOrEqual, dst)
+                .unwrap();
             for minimum in [false, true] {
                 let mut out = vec![999; depth * 4 * pitch + 3];
                 let dst = ViewMut::strided(&mut out, dims, [4 * pitch, pitch, 1])

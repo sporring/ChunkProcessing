@@ -2,7 +2,8 @@
 use super::labeling::Label;
 use crate::{region::Result, ImageError, Shape};
 
-/// Worst-case parent entries including background for a six-connected piece.
+/// Return the maximum number of parent entries needed to label a six-connected slab, including
+/// background.
 /// A checkerboard attains this bound because starts cannot share a face.
 ///
 /// # Arguments
@@ -89,7 +90,7 @@ fn starts<L: Label>(width: usize, mask: &[u8], previous: &[L], used: usize) -> R
     Ok(count)
 }
 
-/// Append one X-fastest byte mask plane to a six-connected piece.
+/// Label one XY mask plane and link its foreground to the previous plane using six-connectivity.
 ///
 /// Start with empty previous labels and used = 0. Keep the unmodified
 /// preceding output, returned count and parent prefix for each next plane.
@@ -170,7 +171,7 @@ pub fn label_plane_into<L: Label>(
     Ok(LabelScan::Complete(next))
 }
 
-/// Join equal XY positions of two adjacent compact label faces.
+/// Merge components that meet at the same XY position on adjacent slab faces.
 ///
 /// Each offset counts all prior pieces' objects. Supply exactly the parent
 /// prefix through the right piece, including zero. Zero newly appended
@@ -213,7 +214,8 @@ pub fn merge_label_faces<L: Label>(
     Ok(())
 }
 
-/// Consume the active parent prefix, including background, in place.
+/// Assign consecutive identifiers to connected components by compacting the active parent table
+/// in place, including the background entry.
 /// Return the object count. The resulting map numbers roots by first
 /// occurrence. Never use a compacted table for further scans or joins.
 ///
@@ -246,7 +248,8 @@ pub fn compact_labels<L: Label>(parents: &mut [L]) -> Result<usize> {
     Ok(count)
 }
 
-/// In-place replay of one or more contiguous planes with the same offset.
+/// Replace each foreground label with its mapped identifier in place, using the same offset for
+/// all supplied planes.
 /// Background stays zero. Discard output on an invalid label index.
 ///
 /// # Arguments

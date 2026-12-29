@@ -1,4 +1,4 @@
-use chunkprocessing::structure_tensor::*;
+use chunkprocessing::{linear_algebra::*, SymmetricMatrix3};
 
 #[test]
 fn signed_diagonal_rank_one_and_tiny_rotated_matrix() {

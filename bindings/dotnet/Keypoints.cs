@@ -30,7 +30,7 @@ public enum TensorResponse
     Forstner = 1,
 }
 
-/// <summary>Initial and integration Gaussian passes shared across tensor components.</summary>
+/// <summary>Group the Gaussian passes for initial smoothing and integration shared by the tensor components.</summary>
 /// <param name="Initial">Smoothing pass applied before differentiation.</param>
 /// <param name="Integration">Smoothing pass applied to each gradient product.</param>
 public readonly record struct TensorKeypointPlan(GaussianPass Initial, GaussianPass Integration)
@@ -49,12 +49,12 @@ public static unsafe partial class Native
         return 2 * (uint)radius + 1;
     }
 
-    /// <summary>Plan a positive detector scale with radius ceil(3 sigma). Include additional support for selection.</summary>
+    /// <summary>Prepare the Gaussian smoothing pass for keypoint detection at a positive scale with radius ceil(3 sigma). Include additional support for selection.</summary>
     /// <param name="sigma">Gaussian standard deviation in sample units.</param>
     public static GaussianPass PlanKeypointGaussian(double sigma)
         => PlanGaussianAxis(sigma, TensorWidth(sigma));
 
-    /// <summary>Plan both positive tensor scales before retaining source planes.</summary>
+    /// <summary>Prepare the initial and integration smoothing passes for structure tensor keypoints before retaining source planes.</summary>
     /// <param name="sigma">Gaussian standard deviation in sample units.</param>
     /// <param name="rho">Gaussian integration scale for gradient products in sample units.</param>
     public static TensorKeypointPlan PlanTensorKeypoints(double sigma, double rho)
@@ -67,12 +67,12 @@ public static unsafe partial class Native
     private static extern int cp_v1_convolve_xy_f32(ulong height, ulong width, float* src, ulong n,
         int axis, float* taps, ulong nt, int boundary, float* dst, ulong len);
 
-    /// <summary>Correlate along one axis using odd Float32 taps in stored order. Integer stores round to nearest even and saturate.</summary>
+    /// <summary>Convolve along one axis with an odd number of Float32 taps. Integer stores round to nearest even and saturate.</summary>
     /// <remarks>Full XY plane only. For Z use the independent plane table overload.</remarks>
     /// <param name="shape">Plane height and width in pixels.</param>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="axis">Spatial axis along which to sample.</param>
-    /// <param name="taps">Odd-length weights, in sampling order with the center at the middle tap.</param>
+    /// <param name="taps">Odd-length kernel reversed about its middle tap for convolution.</param>
     /// <param name="boundary">How to extend the image at a physical XY edge.</param>
     /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void ConvolveAxisPlaneInto(Shape2 shape, ReadOnlySpan<float> src, Axis axis,

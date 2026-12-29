@@ -134,12 +134,13 @@ impl Spline {
         })
     }
 
-    /// Number of Float64 coefficients, including the border extension on real axes.
+    /// Return the scratch length in Float64 coefficients needed for spline interpolation,
+    /// including the border extension on real axes.
     ///
     /// # Arguments
     ///
     /// * `shape` — Logical image dimensions in array order, fastest axis last.
-    pub fn workspace_len(&self, shape: Shape<3>) -> Result<usize> {
+    pub fn required_workspace(&self, shape: Shape<3>) -> Result<usize> {
         if !(2..=3).contains(&self.rank) || (self.rank == 2 && shape.extents()[0] != 1) {
             return Err(ImageError::Rank);
         }
@@ -169,7 +170,7 @@ impl Spline {
     ///
     /// * `src` — Complete input view in logical array order. The last axis is X.
     /// * `mapping` — Output-to-input coordinate rule in array order.
-    /// * `work` — Float64 coefficient storage sized by workspace_len for the input shape.
+    /// * `work` — Float64 coefficient storage sized by required_workspace for the input shape.
     /// * `dst` — Writable view of the target shape, with one result per output position.
     pub fn resample_into<T: Scalar>(
         &self,
@@ -199,7 +200,7 @@ impl Spline {
     /// * `shape` — Logical image dimensions in array order, fastest axis last.
     /// * `strides` — Distance in elements between adjacent samples along each logical axis.
     /// * `mapping` — Output-to-input coordinate rule in array order.
-    /// * `work` — Float64 coefficient storage sized by workspace_len for the input shape.
+    /// * `work` — Float64 coefficient storage sized by required_workspace for the input shape.
     /// * `dst` — Writable view of the target shape, with one result per output position.
     #[allow(clippy::too_many_arguments)]
     pub fn resample_strided_into<T: Scalar>(
@@ -215,7 +216,7 @@ impl Spline {
         let output = dst.shape();
         let dst = dst.into_packed()?;
         let coeff = work
-            .get_mut(..self.workspace_len(shape)?)
+            .get_mut(..self.required_workspace(shape)?)
             .ok_or(ImageError::Workspace)?;
         let dims = shape.extents().map(|n| n as usize);
         let target = output.extents().map(|n| n as usize);

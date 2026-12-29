@@ -9,7 +9,7 @@ from sys import float_info
 
 import numpy as np
 
-API_REVISION = 3
+API_REVISION = 4
 ARRAY_FILTER_REVISION = 2
 
 _TYPES = {
@@ -62,9 +62,9 @@ def _load(path, *, minimum_revision=0):
     lib.cp_v1_abi.argtypes = []
     lib.cp_v1_abi.restype = c.c_uint32
     abi = lib.cp_v1_abi()
-    if abi != 1:
+    if abi != 2 and (minimum_revision or abi != 1):
         if minimum_revision:
-            raise OSError(f"Native ABI {abi}, expected 1")
+            raise OSError(f"Native ABI {abi}, expected 2")
         return None, False
     if minimum_revision:
         query = getattr(lib, "cp_v1_api_revision", None)
@@ -118,8 +118,6 @@ def _load(path, *, minimum_revision=0):
                 signatures[f"median_volume_{kind}_{result}"] = signatures["median_volume_" + kind]
                 for op in ("rectangle", "neighborhood"):
                     signatures[f"{op}_volume_{kind}_{result}"] = signatures[f"{op}_volume_{kind}"]
-        if kind in ("u32", "i32"):
-            signatures["sobel_saturate_volume_" + kind] = image + [flag] + dst
         if kind in ("f32", "f64"):
             signatures["float_bounds_" + kind] = [p, u, p]
             signatures["gaussian_partial_" + kind] = image + [p, p, flag, flag] + dst + dst
@@ -279,12 +277,12 @@ class PackedMask:
 
     @property
     def shape(self):
-        """Logical pixel shape, including the unpadded X extent."""
+        """Return the mask shape in pixels, excluding padding at the end of each row."""
         return self._shape
 
     @property
     def words(self):
-        """The original native-endian UInt64 ndarray, borrowed without copying."""
+        """Return the original UInt64 array containing the packed mask without copying its data."""
         return self._words
 
     def _storage(self, write):
@@ -871,10 +869,8 @@ def sobel_magnitude_into(lib, src, out, work=None, *, directional="wrap"):
         fn = getattr(lib, "cp_v1_sobel_volume_" + kind)
     elif directional == "wide" and src.dtype.kind in "iu":
         fn = getattr(lib, "cp_v1_sobel_wide_volume_" + kind)
-    elif directional == "saturate" and kind in ("i32", "u32"):
-        fn = getattr(lib, "cp_v1_sobel_saturate_volume_" + kind)
     else:
-        raise ValueError("Invalid Sobel directional storage policy")
+        raise ValueError("Sobel directional must be 'wrap' or, for integer inputs, 'wide'")
     _check(fn(*shape, src.ctypes.data, src.size, src.ndim, out.ctypes.data, out.size))
     return out
 
@@ -1099,7 +1095,7 @@ class _Neighborhood:
 
     @property
     def workspace_dtype(self):
-        """Element dtype of the flat scratch array, int64 for widened arithmetic."""
+        """Return the dtype required for the flat scratch array, using int64 for widened arithmetic."""
         return np.dtype(np.int64) if self._wide else self.dtype
 
     def workspace_bytes(self, shape):
@@ -1118,7 +1114,7 @@ class _Neighborhood:
         return self.workspace(shape) * self.workspace_dtype.itemsize
 
     def workspace(self, shape):
-        """Return the number of scratch elements needed for one execution.
+        """Return the number of scratch elements needed to filter an image of this shape.
 
         Parameters
         ----------
@@ -1158,7 +1154,7 @@ class _Neighborhood:
         return planes * math.prod(shape[1:])
 
     def apply_into(self, src, out, work=None):
-        """Apply the reusable plan to one array. Keep all writable buffers disjoint.
+        """Filter one image with the prepared neighborhood and boundary rule. Keep all writable buffers disjoint.
 
         Parameters
         ----------
@@ -1341,6 +1337,10 @@ def _scale(value):
     return float(value)
 
 
+# Codes 2 and 3 were reserved for ascending order. Mixed builds must fail.
+_TENSOR_KINDS = {"largest": 4, "middle": 5, "smallest": 6, "full": 7}
+
+
 class _Analysis:
     def __init__(self, lib, dtype, kind, method, sigma, rho=0):
         self._lib = lib
@@ -1365,7 +1365,7 @@ class _Analysis:
             raise ValueError("Sampled derivatives require positive sigma")
 
     def workspace(self, shape):
-        """Return the number of scratch elements needed for one execution.
+        """Return the number of scratch elements needed for the structure tensor eigensystem.
 
         Parameters
         ----------
@@ -1381,7 +1381,7 @@ class _Analysis:
         if len(dims) != 3 or min(dims) < 1:
             raise ValueError("Expected positive ZYX dimensions")
         d, h, w = dims
-        planes = (5, 2, 7)[self._method] + (3 if self._kind >= 2 else 0)
+        planes = (5, 2, 7)[self._method] + (3 if self._kind >= _TENSOR_KINDS["largest"] else 0)
         count = planes * h * w
         if self._method == 2:
             count += 12 * (h + w)
@@ -1393,10 +1393,9 @@ class _Analysis:
         if not _volume(src, self.dtype):
             raise ValueError("Expected a matching dense ZYX source")
         parts = _components(out, (6 if self._kind == 1 else 3,), src.shape, self.dtype)
-        if self._kind >= 2:
-            parts.extend(
-                _components(vectors, (3, 3) if self._kind == 3 else (3,), src.shape, self.dtype)
-            )
+        if self._kind >= _TENSOR_KINDS["largest"]:
+            leading = (3, 3) if self._kind == _TENSOR_KINDS["full"] else (3,)
+            parts.extend(_components(vectors, leading, src.shape, self.dtype))
         scratch = _workspace(src, work, self.workspace(src.shape))
         table = (c.c_void_p * len(parts))(*(v.ctypes.data for v in parts))
         fn = getattr(self._lib, "cp_v1_analysis_volume_" + _TYPES[self.dtype])
@@ -1417,17 +1416,18 @@ class _Analysis:
         )
 
     def apply_into(self, src, values, vectors, work=None):
-        """Apply the reusable plan to one array. Keep all writable buffers disjoint.
+        """Compute the structure tensor eigenvalues and selected eigenvectors for a volume. Keep all writable buffers disjoint.
 
         Parameters
         ----------
         src : ndarray
             ZYX volume in the planned floating dtype.
         values : ndarray or sequence
-            Three ascending eigenvalue fields, smallest first.
+            Three eigenvalue fields in descending order, largest first.
         vectors : ndarray or sequence
-            XYZ components for the smallest direction, or three XYZ triples in
-            eigenvalue order for a full plan.
+            XYZ components for the selected direction, or three XYZ triples in
+            descending eigenvalue order for a full plan. Each ZYX component
+            must be contiguous. The leading field axis may be reversed.
         work : ndarray
             Flat writable plan-dtype storage of workspace(shape) elements. Omit for
             automatic allocation.
@@ -1455,10 +1455,10 @@ def hessian_into(lib, src, sigma, out, *, boundary="nearest", work=None):
     return out
 
 
-def tensor_plan(lib, dtype, sigma, rho, full=False, *, method="centered4"):
-    if type(full) is not bool:
-        raise ValueError("Expected a Boolean full flag")
-    return _Analysis(lib, dtype, 3 if full else 2, method, sigma, rho)
+def tensor_plan(lib, dtype, sigma, rho, *, vectors="largest", method="centered4"):
+    if type(vectors) is not str or vectors not in _TENSOR_KINDS:
+        raise ValueError("Expected vectors='largest', 'middle', 'smallest' or 'full'")
+    return _Analysis(lib, dtype, _TENSOR_KINDS[vectors], method, sigma, rho)
 
 
 def _shape(value, ranks=(2, 3)):
@@ -1687,7 +1687,7 @@ class _Sampling:
         return self._length
 
     def apply_into(self, src, out, work=None):
-        """Apply the reusable plan to one array. Keep all writable buffers disjoint.
+        """Resample an image at the coordinates defined by the prepared transform. Keep all writable buffers disjoint.
 
         Parameters
         ----------
@@ -1951,7 +1951,7 @@ class _FftPlan:
         self.close()
 
     def workspace_len(self, inverse=False, *, consume=False):
-        """Required flat float32 elements for the selected operation.
+        """Return the number of float32 scratch elements required for the selected Fourier transform.
 
         Parameters
         ----------
@@ -2389,7 +2389,7 @@ class _Window:
         return _region(self._lib, self, _Op.RESIZE, z, out, output=output_shape, arg=(int(mode == "linear"),))
 
     def minimum_into(self, z, out):
-        """Reflected radius-one minimum, with total floating order.
+        """Find each local minimum in the requested planes using a radius of one, reflected image edges and total floating-point order.
 
         Parameters
         ----------
@@ -2407,7 +2407,7 @@ class _Window:
         return _region(self._lib, self, _Op.MINIMUM, z, out)
 
     def maximum_into(self, z, out):
-        """Reflected radius-one maximum, with total floating order.
+        """Find each local maximum in the requested planes using a radius of one, reflected image edges and total floating-point order.
 
         Parameters
         ----------
@@ -2425,7 +2425,7 @@ class _Window:
         return _region(self._lib, self, _Op.MAXIMUM, z, out)
 
     def median_into(self, z, radius, out, *, boundary="zero", scratch=None):
-        """Median on globally nonsingleton axes, with total floating order.
+        """Filter the requested planes by the neighborhood median, skipping axes of length one in the full volume and using total floating-point order.
 
         Parameters
         ----------
@@ -2455,7 +2455,7 @@ class _Window:
         return _region(self._lib, self, _Op.MEDIAN, z, out, arg=(r, _MEDIAN_BOUNDARIES.index(boundary)), work=(scratch,))
 
     def gaussian_zyx_into(self, z, sigma, out, *, radius=None, scratch=None, boundary="reflect"):
-        """Matching-type ZYX smoothing with reflection by default.
+        """Smooth the requested planes along Z, Y and X, preserving the input dtype and reflecting at image edges by default.
 
         Parameters
         ----------
@@ -2486,7 +2486,7 @@ class _Window:
         return _region(self._lib, self, _Op.GAUSSIAN, z, out, arg=arg, real=(*values, _boundary(boundary, 0)[0]), work=(work,))
 
     def threshold_into(self, z, level, out):
-        """Strict comparison into a Boolean destination.
+        """Mark each sample in the requested planes as true when it exceeds the threshold.
 
         Parameters
         ----------
@@ -2592,15 +2592,15 @@ class _Window:
         return _region(self._lib, self, _Op.AFFINE, z, out, arg=args, real=real)
 
     def convolve_into(self, z, weights, out):
-        """Apply a fixed odd ZYX kernel in sampling order with zero exterior.
+        """Convolve with a centered 3D kernel and zero exterior.
 
         Parameters
         ----------
         z : int
             First global output plane. The destination depth determines the interval.
         weights : ndarray
-            Odd ZYX coefficient array in sampling order. The middle entry multiplies the
-            center. Use float64 for float64 input and float32 otherwise.
+            Odd ZYX kernel. A weight at offset d multiplies the sample at p − d.
+            Use float64 for float64 input and float32 otherwise.
         out : ndarray
             Writable ZYX result in the source dtype. Its shape selects the output
             extent.
@@ -2613,7 +2613,7 @@ class _Window:
         return _region(self._lib, self, _Op.CONVOLVE, z, out, weights=weights)
 
     def derivative_into(self, z, axis, order, out):
-        """Zero-exterior Float32 difference on ZYX axis 0–2, order 1–6.
+        """Estimate a first through sixth partial derivative along Z, Y or X, using zero outside the volume.
 
         Parameters
         ----------
@@ -2635,7 +2635,7 @@ class _Window:
         return _region(self._lib, self, _Op.DERIVATIVE, z, out, arg=(axis, order))
 
     def sobel3_into(self, z, out):
-        """Zero-exterior Float32 3D Sobel magnitude.
+        """Measure edge strength with the 3D Sobel gradient using normalized smoothing weights and zero outside the volume.
 
         Parameters
         ----------
@@ -2653,7 +2653,10 @@ class _Window:
         return _region(self._lib, self, _Op.SOBEL, z, out)
 
     def gradient3_into(self, z, out, *, boundary="zero"):
-        """First differences into three Float32 XYZ arrays. The boundary rule applies to XY.
+        """Estimate how quickly intensity changes along X, Y and Z at each voxel.
+
+        Each component uses (previous - next) / 2. A unit ramp along X
+        gives an interior X component of -1.
 
         Parameters
         ----------
@@ -2672,7 +2675,10 @@ class _Window:
         return _region(self._lib, self, _Op.GRADIENT, z, out, arg=_replicate(boundary), components=3)
 
     def hessian3_into(self, z, out, *, boundary="zero"):
-        """Write Float32 XX, XY, XZ, YY, YZ, ZZ. The boundary rule applies to XY.
+        """Compute the symmetric matrix of second intensity derivatives at each voxel.
+
+        XX, YY and ZZ measure curvature along each axis. XY, XZ and YZ
+        measure how the slope along one axis changes along another.
 
         Parameters
         ----------
@@ -2691,7 +2697,7 @@ class _Window:
         return _region(self._lib, self, _Op.HESSIAN, z, out, arg=_replicate(boundary), components=6)
 
     def laplacian_into(self, z, out, *, boundary="zero"):
-        """Float32 trace of the Hessian. The boundary rule applies to XY.
+        """Compute the Laplacian by summing the three axial second derivatives. The boundary rule applies to XY.
 
         Parameters
         ----------
@@ -2711,7 +2717,7 @@ class _Window:
         return _region(self._lib, self, _Op.LAPLACIAN, z, out, arg=_replicate(boundary))
 
     def structure_tensor_into(self, z, sigma, rho, scratch, out):
-        """Write six Float32 fields. Pass (scale, radius) twice and flat Float32 scratch.
+        """Describe local image orientation using the six independent components of the structure tensor.
 
         Parameters
         ----------
@@ -2736,7 +2742,7 @@ class _Window:
         return _region(self._lib, self, _Op.TENSOR, z, out, arg=args, real=real, work=(scratch,), components=6)
 
     def signed_distance_into(self, z, radius, field, line, out):
-        """Banded signed distance from a byte or bool mask into Float32.
+        """Measure distance to the opposite mask class within a band around the boundary, with negative values inside the foreground.
 
         Parameters
         ----------
@@ -2793,7 +2799,7 @@ class _Window:
         return _region(self._lib, self, _Op.EDIT, 0, out, arg=(_uint(limit, 32), _uint(fill, 8)), work=(labels, parents, sizes))
 
     def convolve_axis_into(self, z, axis, taps, out):
-        """One odd zero-exterior pass on ZYX axis 0–2.
+        """Convolve along ZYX axis 0–2 with zero exterior.
 
         Parameters
         ----------
@@ -2802,7 +2808,7 @@ class _Window:
         axis : int
             Spatial axis, 0 for Z, 1 for Y or 2 for X.
         taps : ndarray
-            Odd one-dimensional coefficient array in sampling order. Use float64 for
+            Odd kernel reversed about its center for convolution. Use float64 for
             float64 input and float32 otherwise.
         out : ndarray
             Writable ZYX result in the source dtype. Its shape selects the output

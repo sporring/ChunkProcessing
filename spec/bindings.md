@@ -29,7 +29,7 @@ input count covers the reachable storage span, including initialized gaps.
 The caller holds the entire span immutable until return.
 
 [64-bit image samples](operations/integer64.md) add typed entry points to
-the same v1 ABI. Use matching managed and native builds. Source pixels,
+the same private C signatures. Use matching managed and native builds. Source pixels,
 levels and sparse keys are fixed-width integers. Label capacity and
 descriptor layout are unchanged.
 
@@ -59,7 +59,15 @@ The wrapper, [C header](../crates/chunkprocessing-ffi/include/chunkprocessing.h)
 Keep distribution identity, ABI generation and cumulative numerical API
 revision independent. The private C queries are `uint32_t cp_v1_abi(void)`
 and `uint32_t cp_v1_api_revision(void)`. Both are constant, synchronous
-and allocation-free. The current native build reports 1 and 3 respectively.
+and allocation-free. The current native build reports 2 and 4 respectively.
+Revision 4 corrects [convolution orientation](operations/convolution-3d.md#orientation)
+and aligns standard correlation precision. The changed numerical meaning
+requires a new compatibility boundary so older wrappers also reject the
+new binary. ABI 2 also removes the two 32-bit saturating Sobel exports.
+The remaining private `cp_v1_` symbols keep their names and C signatures.
+Revision 4 also specifies [descending structure tensor eigenvalues](operations/array-analysis.md).
+The dense analysis entry points reject the former ascending selectors 2 and 3.
+Rebuild the library together with its Python wrapper.
 Revision 3 adds [shared physical boundary rules](operations/boundary.md)
 for Gaussian and median volumes and windows. It includes revision 2.
 Revision 2 includes packed masks, mixed stretch and two-field cross products.
@@ -70,7 +78,7 @@ Require **equal ABI**, **native revision ≥ binding revision**, a supported
 pointer layout and **all** statically required exports for that binding.
 A future revision on the same ABI must preserve earlier contracts. A
 breaking change needs a separate compatibility boundary. Do not select
-operations dynamically. Pre-query libraries cannot establish revision 3
+operations dynamically. Pre-query libraries cannot establish revision 4
 and must fail. An installed historical wrapper retains its own checks.
 
 Validate once per selected Python backend or managed type initialization.
@@ -151,7 +159,7 @@ void OuterProduct3Into(ReadOnlySpan<float> gx, ReadOnlySpan<float> gy, ReadOnlyS
 
 For each [binary pass](operations/binary-morphology.md#composition-and-net-contract) use `(ulong First, int Count) InputRange(ulong depth, ulong z)` to select the previous pass's planes. Call `void ApplyInto(ulong depth, ulong height, ulong width, ulong z, ReadOnlySpan<Plane> planes, Span<byte> output)` on that pass. Keep each owner alive through its final synchronous use. Radius zero returns an empty plan. The host forwards the input.
 
-The [component contract](operations/cpu-extension.md#components-and-color) requires three packed bytes per RGB pixel and three separate 256-byte tables concatenated in RGB order for lookup. Each vector component and scalar output has the same sample count. Disallow empty spans and writable overlap. Read-only components may share a buffer. No automatic split, join or normalization occurs.
+The [component contract](operations/cpu-extension.md#components-and-color) requires three packed bytes per RGB pixel. For .NET lookup, pass one 768-byte span containing the red, green and blue tables in that order. The adapter borrows each 256-byte table directly. Each vector component and scalar output has the same sample count. Disallow empty spans and writable overlap. Read-only components may share a buffer. No automatic split, join or normalization occurs.
 
 Use the [Python module](python.md) or an explicit backend returned by `open_backend()`. The caller provides the output and receives the same array by identity. The host resolves defaults and fallback before dispatch.
 

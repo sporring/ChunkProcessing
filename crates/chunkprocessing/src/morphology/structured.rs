@@ -97,7 +97,8 @@ fn claim_row(tags: &mut [RowTag], start: usize, key: usize, output: usize) -> Op
 }
 
 impl<T: GreySample> Neighborhood<'_, T> {
-    /// Number of typed scratch elements for non-flat morphology.
+    /// Return the number of scratch elements needed for a structuring element with a height at
+    /// each offset.
     ///
     /// # Arguments
     ///
@@ -115,7 +116,8 @@ impl<T: GreySample> Neighborhood<'_, T> {
         })
     }
 
-    /// Heights apply before the extrema and conversion occurs once per pass.
+    /// Apply a non-flat morphological filter by adjusting each neighboring value by its
+    /// structural height before selecting the extremum. Convert once per pass.
     ///
     /// # Arguments
     ///
@@ -139,7 +141,8 @@ impl<T: GreySample> Neighborhood<'_, T> {
         self.structured_passes(src, op, heights, work, dst)
     }
 
-    /// Keep exact signed votes through both passes and any top-hat difference.
+    /// Apply non-flat morphology to integer images with exact signed intermediates through both
+    /// passes and any top-hat difference.
     ///
     /// # Arguments
     ///

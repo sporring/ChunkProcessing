@@ -60,28 +60,28 @@ public static unsafe partial class Native
         return (pair[0], checked((int)pair[1]));
     }
 
-    /// <summary>Correlate along one axis using odd Float32 taps in stored order. Integer stores round to nearest even and saturate.</summary>
+    /// <summary>Convolve along one axis with an odd number of Float32 taps. Integer stores round to nearest even and saturate.</summary>
     /// <param name="depth">Number of XY planes in the complete stack.</param>
     /// <param name="height">Number of rows per plane.</param>
     /// <param name="width">Logical pixels per row, excluding padding.</param>
     /// <param name="z">Zero-based global Z of the first output plane.</param>
     /// <param name="planes">Ordered borrowed XY planes covering the clipped input range. Each Z is global.</param>
     /// <param name="axis">Spatial axis along which to sample.</param>
-    /// <param name="taps">Odd-length weights, in sampling order with the center at the middle tap.</param>
+    /// <param name="taps">Odd-length kernel reversed about its middle tap for convolution.</param>
     /// <param name="output">Writable result for the active samples.</param>
     public static void ConvolveAxisPlaneInto(ulong depth, ulong height, ulong width, ulong z,
         ReadOnlySpan<Plane> planes, Axis axis, ReadOnlySpan<float> taps,
         Span<byte> output)
         => Convolve(depth, height, width, z, planes, 1, 1, 1, taps, output, default, axis);
 
-    /// <summary>Correlate along one axis using odd Float32 taps in stored order. Integer stores round to nearest even and saturate.</summary>
+    /// <summary>Convolve along one axis with an odd number of Float32 taps. Integer stores round to nearest even and saturate.</summary>
     /// <param name="depth">Number of XY planes in the complete stack.</param>
     /// <param name="height">Number of rows per plane.</param>
     /// <param name="width">Logical pixels per row, excluding padding.</param>
     /// <param name="z">Zero-based global Z of the first output plane.</param>
     /// <param name="planes">Ordered borrowed XY planes covering the clipped input range. Each Z is global.</param>
     /// <param name="axis">Spatial axis along which to sample.</param>
-    /// <param name="taps">Odd-length weights, in sampling order with the center at the middle tap.</param>
+    /// <param name="taps">Odd-length kernel reversed about its middle tap for convolution.</param>
     /// <param name="output">Writable result for the active samples.</param>
     /// <param name="planeWorkspace">Aligned bytes from PlaneWorkspaceBytes for the descriptor count. Omit only when the query returns zero.</param>
     public static void ConvolveAxisPlaneInto(ulong depth, ulong height, ulong width, ulong z,
@@ -89,28 +89,28 @@ public static unsafe partial class Native
         Span<byte> output, Span<byte> planeWorkspace)
         => Convolve(depth, height, width, z, planes, 1, 1, 1, taps, output, planeWorkspace, axis);
 
-    /// <summary>Correlate along one axis using odd Float32 taps in stored order. Integer stores round to nearest even and saturate.</summary>
+    /// <summary>Convolve along one axis with an odd number of Float32 taps. Integer stores round to nearest even and saturate.</summary>
     /// <param name="depth">Number of XY planes in the complete stack.</param>
     /// <param name="height">Number of rows per plane.</param>
     /// <param name="width">Logical pixels per row, excluding padding.</param>
     /// <param name="z">Zero-based global Z of the first output plane.</param>
     /// <param name="planes">Ordered borrowed XY planes covering the clipped input range. Each Z is global.</param>
     /// <param name="axis">Spatial axis along which to sample.</param>
-    /// <param name="taps">Odd-length weights, in sampling order with the center at the middle tap.</param>
+    /// <param name="taps">Odd-length kernel reversed about its middle tap for convolution.</param>
     /// <param name="output">Writable result for the active samples.</param>
     public static void ConvolveAxisPlaneInto(ulong depth, ulong height, ulong width, ulong z,
         ReadOnlySpan<Plane> planes, Axis axis, ReadOnlySpan<float> taps,
         Span<sbyte> output)
         => Convolve(depth, height, width, z, planes, 1, 1, 1, taps, output, default, axis);
 
-    /// <summary>Correlate along one axis using odd Float32 taps in stored order. Integer stores round to nearest even and saturate.</summary>
+    /// <summary>Convolve along one axis with an odd number of Float32 taps. Integer stores round to nearest even and saturate.</summary>
     /// <param name="depth">Number of XY planes in the complete stack.</param>
     /// <param name="height">Number of rows per plane.</param>
     /// <param name="width">Logical pixels per row, excluding padding.</param>
     /// <param name="z">Zero-based global Z of the first output plane.</param>
     /// <param name="planes">Ordered borrowed XY planes covering the clipped input range. Each Z is global.</param>
     /// <param name="axis">Spatial axis along which to sample.</param>
-    /// <param name="taps">Odd-length weights, in sampling order with the center at the middle tap.</param>
+    /// <param name="taps">Odd-length kernel reversed about its middle tap for convolution.</param>
     /// <param name="output">Writable result for the active samples.</param>
     /// <param name="planeWorkspace">Aligned bytes from PlaneWorkspaceBytes for the descriptor count. Omit only when the query returns zero.</param>
     public static void ConvolveAxisPlaneInto(ulong depth, ulong height, ulong width, ulong z,
@@ -118,28 +118,28 @@ public static unsafe partial class Native
         Span<sbyte> output, Span<byte> planeWorkspace)
         => Convolve(depth, height, width, z, planes, 1, 1, 1, taps, output, planeWorkspace, axis);
 
-    /// <summary>Correlate along one axis using odd Float32 taps in stored order. Integer stores round to nearest even and saturate.</summary>
+    /// <summary>Convolve along one axis with an odd number of Float32 taps. Integer stores round to nearest even and saturate.</summary>
     /// <param name="depth">Number of XY planes in the complete stack.</param>
     /// <param name="height">Number of rows per plane.</param>
     /// <param name="width">Logical pixels per row, excluding padding.</param>
     /// <param name="z">Zero-based global Z of the first output plane.</param>
     /// <param name="planes">Ordered borrowed XY planes covering the clipped input range. Each Z is global.</param>
     /// <param name="axis">Spatial axis along which to sample.</param>
-    /// <param name="taps">Odd-length weights, in sampling order with the center at the middle tap.</param>
+    /// <param name="taps">Odd-length kernel reversed about its middle tap for convolution.</param>
     /// <param name="output">Writable result for the active samples.</param>
     public static void ConvolveAxisPlaneInto(ulong depth, ulong height, ulong width, ulong z,
         ReadOnlySpan<Plane> planes, Axis axis, ReadOnlySpan<float> taps,
         Span<ushort> output)
         => Convolve(depth, height, width, z, planes, 1, 1, 1, taps, output, default, axis);
 
-    /// <summary>Correlate along one axis using odd Float32 taps in stored order. Integer stores round to nearest even and saturate.</summary>
+    /// <summary>Convolve along one axis with an odd number of Float32 taps. Integer stores round to nearest even and saturate.</summary>
     /// <param name="depth">Number of XY planes in the complete stack.</param>
     /// <param name="height">Number of rows per plane.</param>
     /// <param name="width">Logical pixels per row, excluding padding.</param>
     /// <param name="z">Zero-based global Z of the first output plane.</param>
     /// <param name="planes">Ordered borrowed XY planes covering the clipped input range. Each Z is global.</param>
     /// <param name="axis">Spatial axis along which to sample.</param>
-    /// <param name="taps">Odd-length weights, in sampling order with the center at the middle tap.</param>
+    /// <param name="taps">Odd-length kernel reversed about its middle tap for convolution.</param>
     /// <param name="output">Writable result for the active samples.</param>
     /// <param name="planeWorkspace">Aligned bytes from PlaneWorkspaceBytes for the descriptor count. Omit only when the query returns zero.</param>
     public static void ConvolveAxisPlaneInto(ulong depth, ulong height, ulong width, ulong z,
@@ -147,28 +147,28 @@ public static unsafe partial class Native
         Span<ushort> output, Span<byte> planeWorkspace)
         => Convolve(depth, height, width, z, planes, 1, 1, 1, taps, output, planeWorkspace, axis);
 
-    /// <summary>Correlate along one axis using odd Float32 taps in stored order. Integer stores round to nearest even and saturate.</summary>
+    /// <summary>Convolve along one axis with an odd number of Float32 taps. Integer stores round to nearest even and saturate.</summary>
     /// <param name="depth">Number of XY planes in the complete stack.</param>
     /// <param name="height">Number of rows per plane.</param>
     /// <param name="width">Logical pixels per row, excluding padding.</param>
     /// <param name="z">Zero-based global Z of the first output plane.</param>
     /// <param name="planes">Ordered borrowed XY planes covering the clipped input range. Each Z is global.</param>
     /// <param name="axis">Spatial axis along which to sample.</param>
-    /// <param name="taps">Odd-length weights, in sampling order with the center at the middle tap.</param>
+    /// <param name="taps">Odd-length kernel reversed about its middle tap for convolution.</param>
     /// <param name="output">Writable result for the active samples.</param>
     public static void ConvolveAxisPlaneInto(ulong depth, ulong height, ulong width, ulong z,
         ReadOnlySpan<Plane> planes, Axis axis, ReadOnlySpan<float> taps,
         Span<short> output)
         => Convolve(depth, height, width, z, planes, 1, 1, 1, taps, output, default, axis);
 
-    /// <summary>Correlate along one axis using odd Float32 taps in stored order. Integer stores round to nearest even and saturate.</summary>
+    /// <summary>Convolve along one axis with an odd number of Float32 taps. Integer stores round to nearest even and saturate.</summary>
     /// <param name="depth">Number of XY planes in the complete stack.</param>
     /// <param name="height">Number of rows per plane.</param>
     /// <param name="width">Logical pixels per row, excluding padding.</param>
     /// <param name="z">Zero-based global Z of the first output plane.</param>
     /// <param name="planes">Ordered borrowed XY planes covering the clipped input range. Each Z is global.</param>
     /// <param name="axis">Spatial axis along which to sample.</param>
-    /// <param name="taps">Odd-length weights, in sampling order with the center at the middle tap.</param>
+    /// <param name="taps">Odd-length kernel reversed about its middle tap for convolution.</param>
     /// <param name="output">Writable result for the active samples.</param>
     /// <param name="planeWorkspace">Aligned bytes from PlaneWorkspaceBytes for the descriptor count. Omit only when the query returns zero.</param>
     public static void ConvolveAxisPlaneInto(ulong depth, ulong height, ulong width, ulong z,
@@ -176,28 +176,28 @@ public static unsafe partial class Native
         Span<short> output, Span<byte> planeWorkspace)
         => Convolve(depth, height, width, z, planes, 1, 1, 1, taps, output, planeWorkspace, axis);
 
-    /// <summary>Correlate along one axis using odd Float32 taps in stored order. Accumulate in Float64. Integer stores round to nearest even and saturate.</summary>
+    /// <summary>Convolve along one axis with an odd number of Float32 taps. Accumulate in Float64. Integer stores round to nearest even and saturate.</summary>
     /// <param name="depth">Number of XY planes in the complete stack.</param>
     /// <param name="height">Number of rows per plane.</param>
     /// <param name="width">Logical pixels per row, excluding padding.</param>
     /// <param name="z">Zero-based global Z of the first output plane.</param>
     /// <param name="planes">Ordered borrowed XY planes covering the clipped input range. Each Z is global.</param>
     /// <param name="axis">Spatial axis along which to sample.</param>
-    /// <param name="taps">Odd-length weights, in sampling order with the center at the middle tap.</param>
+    /// <param name="taps">Odd-length kernel reversed about its middle tap for convolution.</param>
     /// <param name="output">Writable result for the active samples.</param>
     public static void ConvolveAxisPlaneInto(ulong depth, ulong height, ulong width, ulong z,
         ReadOnlySpan<Plane> planes, Axis axis, ReadOnlySpan<float> taps,
         Span<int> output)
         => Convolve(depth, height, width, z, planes, 1, 1, 1, taps, output, default, axis);
 
-    /// <summary>Correlate along one axis using odd Float32 taps in stored order. Accumulate in Float64. Integer stores round to nearest even and saturate.</summary>
+    /// <summary>Convolve along one axis with an odd number of Float32 taps. Accumulate in Float64. Integer stores round to nearest even and saturate.</summary>
     /// <param name="depth">Number of XY planes in the complete stack.</param>
     /// <param name="height">Number of rows per plane.</param>
     /// <param name="width">Logical pixels per row, excluding padding.</param>
     /// <param name="z">Zero-based global Z of the first output plane.</param>
     /// <param name="planes">Ordered borrowed XY planes covering the clipped input range. Each Z is global.</param>
     /// <param name="axis">Spatial axis along which to sample.</param>
-    /// <param name="taps">Odd-length weights, in sampling order with the center at the middle tap.</param>
+    /// <param name="taps">Odd-length kernel reversed about its middle tap for convolution.</param>
     /// <param name="output">Writable result for the active samples.</param>
     /// <param name="planeWorkspace">Aligned bytes from PlaneWorkspaceBytes for the descriptor count. Omit only when the query returns zero.</param>
     public static void ConvolveAxisPlaneInto(ulong depth, ulong height, ulong width, ulong z,
@@ -205,28 +205,28 @@ public static unsafe partial class Native
         Span<int> output, Span<byte> planeWorkspace)
         => Convolve(depth, height, width, z, planes, 1, 1, 1, taps, output, planeWorkspace, axis);
 
-    /// <summary>Correlate along one axis using odd Float32 taps in stored order. Integer stores round to nearest even and saturate.</summary>
+    /// <summary>Convolve along one axis with an odd number of Float32 taps. Integer stores round to nearest even and saturate.</summary>
     /// <param name="depth">Number of XY planes in the complete stack.</param>
     /// <param name="height">Number of rows per plane.</param>
     /// <param name="width">Logical pixels per row, excluding padding.</param>
     /// <param name="z">Zero-based global Z of the first output plane.</param>
     /// <param name="planes">Ordered borrowed XY planes covering the clipped input range. Each Z is global.</param>
     /// <param name="axis">Spatial axis along which to sample.</param>
-    /// <param name="taps">Odd-length weights, in sampling order with the center at the middle tap.</param>
+    /// <param name="taps">Odd-length kernel reversed about its middle tap for convolution.</param>
     /// <param name="output">Writable result for the active samples.</param>
     public static void ConvolveAxisPlaneInto(ulong depth, ulong height, ulong width, ulong z,
         ReadOnlySpan<Plane> planes, Axis axis, ReadOnlySpan<float> taps,
         Span<float> output)
         => Convolve(depth, height, width, z, planes, 1, 1, 1, taps, output, default, axis);
 
-    /// <summary>Correlate along one axis using odd Float32 taps in stored order. Integer stores round to nearest even and saturate.</summary>
+    /// <summary>Convolve along one axis with an odd number of Float32 taps. Integer stores round to nearest even and saturate.</summary>
     /// <param name="depth">Number of XY planes in the complete stack.</param>
     /// <param name="height">Number of rows per plane.</param>
     /// <param name="width">Logical pixels per row, excluding padding.</param>
     /// <param name="z">Zero-based global Z of the first output plane.</param>
     /// <param name="planes">Ordered borrowed XY planes covering the clipped input range. Each Z is global.</param>
     /// <param name="axis">Spatial axis along which to sample.</param>
-    /// <param name="taps">Odd-length weights, in sampling order with the center at the middle tap.</param>
+    /// <param name="taps">Odd-length kernel reversed about its middle tap for convolution.</param>
     /// <param name="output">Writable result for the active samples.</param>
     /// <param name="planeWorkspace">Aligned bytes from PlaneWorkspaceBytes for the descriptor count. Omit only when the query returns zero.</param>
     public static void ConvolveAxisPlaneInto(ulong depth, ulong height, ulong width, ulong z,

@@ -13,12 +13,15 @@ imported module and actual native library path. The development wheel is
 `0.2.0.dev1`. Record a digest of the loaded binary.
 
 Replace the exact revision-1 and `PackedMask` checks with
-`getattr(package, "API_REVISION", 0) >= 3`. Call `package.open_backend()`
+`getattr(package, "API_REVISION", 0) >= 4`. Call `package.open_backend()`
 once to validate the native library. Keep original mode independent,
 let auto fall back on unavailable or incompatible builds and surface the
 cause in require mode. Exercise a revision-1 package, a stale override,
 a missing required export and a compatible backend. Do not retry failed
 computations. No private ABI checks or symbol discovery belong in qim3d.
+For asymmetric kernels use `convolve_into` for p − d and `correlate_into`
+for p + d. Both accumulate in Float32 on 8- and 16-bit integer images.
+Check the tie case 5 × 0.1f32, which now gives zero for both.
 
 From the qim3d root, start with the numerical suites below and repeat
 with `QIM3D_BACKEND=auto`. The runner builds into qim3d's own target directory.
@@ -34,13 +37,33 @@ interpolation and `directional="wrap"` for Sobel arithmetic.
 Check that matching integer smoothing still truncates after each pass and
 that changing the boundary mode preserves support and pass order.
 Run the FFT-backed translation checks on odd and even shapes. The Rust
-helper `fft::compose_into` combines channels. `fft::complex_into` performs
-a transform. Neither changes Python's complex64 layout or normalization.
+transform renaming leaves Python's complex64 layout and normalization unchanged.
 Compare against the previous test selections in `docs/CHUNKPROCESSING_WHEEL.md`
 and explain changes in coverage. Do not update pins to an uncommitted tree.
 
 Complete images use the short names and explicit windows use `apply_windowed` or `*_windowed_into`.
 Python still uses module functions or the same calls on an open backend.
+In `qim3d/filters/_chunkprocessing.py`, keep the public `full` argument
+and ascending eigenpairs. ChunkProcessing returns descending eigenvalues
+and defaults to the largest direction. Preserve the existing allocations
+and pass reversed views of the leading eigenpair axis to the plan.
+
+```python
+plan = binding.tensor_plan(a.dtype, sigma, rho,
+                           vectors="full" if full else "smallest", method=method)
+values = np.empty((3, *a.shape), dtype=a.dtype)
+vectors = np.empty((3, *values.shape) if full else values.shape, dtype=a.dtype)
+value_dst = values[::-1]
+vector_dst = vectors[::-1] if full else vectors
+val, vec = plan.apply_into(a, value_dst, vector_dst)
+if val is not value_dst or vec is not vector_dst:
+    raise RuntimeError("ChunkProcessing returned unexpected tensor destinations")
+return values, vectors
+```
+
+Check both output shapes and verify the direction for a fiber. Do not
+reverse XYZ or any spatial axis. Update test doubles to accept `vectors=`.
+
 Keep qim3d on the whole-array path. Preserve public signatures, default
 backend, eligibility and fallback rules. No streaming feature is needed.
 
@@ -78,7 +101,7 @@ operations in `docs/API.md`. Use source mode with a matching Release
 assembly and native library. Record the source revision, dirty state
 and actual loaded paths. The public 0.1.0 NuGet package lacks the
 development additions. Record a digest of the native binary. Rebuild both
-halves at `0.2.0-dev.1`. Check `Native.ApiRevision >= 3u` and
+halves at `0.2.0-dev.1`. Check `Native.ApiRevision >= 4u` and
 `Native.IsAvailable`. Verify that a stale native library fails selection
 with an informative `Native.UnavailableReason`. Use StackProcessing's source preparation procedure
 in `docs/CHUNKPROCESSING_NUGET.md` and keep all outputs in StackProcessing.
@@ -94,8 +117,7 @@ The Rust module reorganization leaves the .NET entry points unchanged.
 Verify the rebuilt pair through the existing calls for RGB split and join,
 XYZ projection and magnitude, prepared histogram replay, and XY plus Z FFT
 round trips on independent planes. Check real-imaginary order and inverse
-normalization. The new Rust name `fft::compose_into` applies only to
-combining channels. Keep the existing .NET `FftPlan` calls.
+normalization. Keep the existing .NET `FftPlan` calls.
 
 Rust uses short names for complete views and `apply_windowed` or
 `*_windowed_into` for explicit windows. The .NET methods retain

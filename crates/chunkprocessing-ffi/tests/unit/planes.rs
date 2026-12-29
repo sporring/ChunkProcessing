@@ -80,7 +80,7 @@ fn typed_planes_reject_overlap_and_short_buffers() {
         len: 3,
         z: 0,
     };
-    let taps = [-0.5, 1. / 7., 0.];
+    let taps = [0., 1. / 7., -0.5];
     let mut out = [77; 3];
     let call = |table, dst| unsafe {
         cp_v1_convolve_u16(1, 1, 3, 0, table, 1, 1, 1, 3, taps.as_ptr(), 3, dst, 3)
@@ -347,7 +347,7 @@ fn clipped_stencils_and_guards() {
         );
         let mut expected = [0.; 4];
         let shape = Shape::new([2, 1, 2]).unwrap();
-        chunkprocessing::derivative::sobel_windowed_into(
+        chunkprocessing::derivatives::sobel_windowed_into(
             Window::whole(&input, shape).unwrap(),
             ViewMut::new(&mut expected, shape).unwrap(),
         )

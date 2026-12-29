@@ -1,9 +1,14 @@
 //! Schedule the active Gaussian axes on borrowed rows and full XY planes.
 use super::{
-    add_scaled, configured::Kernel, reflect_blocks, reflect_columns, reflect_x, zero_columns,
-    zero_row, zero_x, Gaussian, PassOrder, Pixel,
+    configured::Kernel,
+    gaussian::{
+        add_scaled, reflect_blocks, reflect_columns, reflect_x, zero_columns, zero_row, zero_x,
+    },
+    Gaussian, PassOrder,
 };
-use crate::{convolution::rolling, region::Result, Boundary, Region, ViewMut, Window};
+use crate::{
+    convolution::rolling, region::Result, Boundary, Region, Scalar as Pixel, ViewMut, Window,
+};
 
 impl Gaussian {
     pub(super) fn run<T: Pixel>(

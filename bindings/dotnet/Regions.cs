@@ -92,7 +92,7 @@ public static unsafe partial class Native
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     private static extern ulong cp_v1_region_bytes(ulong count);
 
-    /// <summary>Combined pin, descriptor and native view workspace in bytes for a window.
+    /// <summary>Return the total workspace in bytes needed to pin a window and describe its slabs to the native library.
     /// Use an eight-byte aligned loan, separate from all samples and scratch.</summary>
     /// <param name="count">Number of independent slab descriptors.</param>
     public static int WindowWorkspaceBytes(int count)
@@ -189,7 +189,7 @@ public static unsafe partial class Native
         }
     }
 
-    /// <summary>Reflected radius-one minimum over a borrowed Z interval.</summary>
+    /// <summary>Find the smallest value in each 3×3×3 neighborhood of the requested planes, reflecting at the physical image edges.</summary>
     /// <param name="shape">Logical depth, height and width in pixels, including planes outside this call.</param>
     /// <param name="slabs">Consecutive full-XY slabs with global starting Z, including required neighbors.</param>
     /// <param name="z">Zero-based global Z of the first output plane.</param>
@@ -199,7 +199,7 @@ public static unsafe partial class Native
         Span<T> dst, Span<byte> workspace = default) where T : unmanaged
         => ExtremaWindow(shape, slabs, z, dst, workspace, RegionOp.Minimum);
 
-    /// <summary>Reflected radius-one maximum over a borrowed Z interval.</summary>
+    /// <summary>Find the largest value in each 3×3×3 neighborhood of the requested planes, reflecting at the physical image edges.</summary>
     /// <param name="shape">Logical depth, height and width in pixels, including planes outside this call.</param>
     /// <param name="slabs">Consecutive full-XY slabs with global starting Z, including required neighbors.</param>
     /// <param name="z">Zero-based global Z of the first output plane.</param>
@@ -220,7 +220,7 @@ public static unsafe partial class Native
         }
     }
 
-    /// <summary>Exact median using globally active axes. Supply typed scratch and optional descriptor bytes.</summary>
+    /// <summary>Filter the requested planes by the neighborhood median, skipping axes of length one in the full volume. Supply typed scratch and optional descriptor bytes.</summary>
     /// <param name="shape">Logical depth, height and width in pixels, including planes outside this call.</param>
     /// <param name="slabs">Consecutive full-XY slabs with global starting Z, including required neighbors.</param>
     /// <param name="z">Zero-based global Z of the first output plane.</param>
@@ -243,7 +243,7 @@ public static unsafe partial class Native
         }
     }
 
-    /// <summary>ZYX smoothing with reflection by default. Supply the same triples and scratch as GaussianZyxInto.</summary>
+    /// <summary>Smooth the requested planes with a Gaussian filter along Z, Y and X, reflecting at the image edges by default. Supply the same triples and scratch as GaussianZyxInto.</summary>
     /// <param name="shape">Logical depth, height and width in pixels, including planes outside this call.</param>
     /// <param name="slabs">Consecutive full-XY slabs with global starting Z, including required neighbors.</param>
     /// <param name="z">Zero-based global Z of the first output plane.</param>
@@ -328,7 +328,7 @@ public static unsafe partial class Native
         call->Real[1] = rho;
     }
 
-    /// <summary>Number of caller Float32 elements for one tensor output interval at global Z.</summary>
+    /// <summary>Return the number of Float32 scratch elements needed to compute the structure tensor over the requested Z interval.</summary>
     /// <param name="shape">Logical depth, height and width in pixels, including planes outside this call.</param>
     /// <param name="z">Zero-based global Z of the first output plane.</param>
     /// <param name="depth">Number of requested output planes starting at z.</param>
@@ -393,7 +393,7 @@ public static unsafe partial class Native
         }
     }
 
-    /// <summary>Apply three inverse XYZ rows with constant background.</summary>
+    /// <summary>Resample the volume using an inverse affine transform in XYZ coordinates and a constant background.</summary>
     /// <param name="shape">Logical depth, height and width in pixels, including planes outside this call.</param>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="output">Global output dimensions. A window writes only its requested Z interval.</param>
@@ -417,7 +417,7 @@ public static unsafe partial class Native
         }
     }
 
-    /// <summary>Apply three inverse XYZ rows with constant background. Supply full-XY slabs and descriptor workspace as needed.</summary>
+    /// <summary>Resample the volume using an inverse affine transform in XYZ coordinates and a constant background. Supply full-XY slabs and descriptor workspace as needed.</summary>
     /// <param name="shape">Logical depth, height and width in pixels, including planes outside this call.</param>
     /// <param name="slabs">Consecutive full-XY slabs with global starting Z, including required neighbors.</param>
     /// <param name="z">Zero-based global Z of the first output plane.</param>
@@ -441,11 +441,11 @@ public static unsafe partial class Native
         }
     }
 
-    /// <summary>Apply an odd ZYX kernel in sampling order with ConvolvePlaneInto precision.</summary>
+    /// <summary>Convolve a volume with a centered 3D kernel using the same precision as ConvolvePlaneInto.</summary>
     /// <param name="shape">Logical depth, height and width in pixels, including planes outside this call.</param>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="kernel">Odd depth, height and width of the coefficient array.</param>
-    /// <param name="weights">Coefficients in ZYX sampling order, centered on the output sample.</param>
+    /// <param name="weights">ZYX kernel coefficients. A tap at offset d multiplies the sample at p − d.</param>
     /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void ConvolveInto<T, K>(Shape3 shape, ReadOnlySpan<T> src, Shape3 kernel, ReadOnlySpan<K> weights,
         Span<T> dst)
@@ -463,12 +463,12 @@ public static unsafe partial class Native
         }
     }
 
-    /// <summary>Apply an odd ZYX kernel in sampling order with ConvolvePlaneInto precision. Supply full-XY slabs and descriptor workspace as needed.</summary>
+    /// <summary>Convolve a volume with a centered 3D kernel using the same precision as ConvolvePlaneInto. Supply full-XY slabs and descriptor workspace as needed.</summary>
     /// <param name="shape">Logical depth, height and width in pixels, including planes outside this call.</param>
     /// <param name="slabs">Consecutive full-XY slabs with global starting Z, including required neighbors.</param>
     /// <param name="z">Zero-based global Z of the first output plane.</param>
     /// <param name="kernel">Odd depth, height and width of the coefficient array.</param>
-    /// <param name="weights">Coefficients in ZYX sampling order, centered on the output sample.</param>
+    /// <param name="weights">ZYX kernel coefficients. A tap at offset d multiplies the sample at p − d.</param>
     /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     /// <param name="workspace">Eight-byte-aligned bytes from WindowWorkspaceBytes(slabs.Length). Omit only if the result is zero.</param>
     public static void ConvolveWindowInto<T, K>(Shape3 shape, ReadOnlySpan<Plane> slabs, ulong z, Shape3 kernel,
@@ -485,11 +485,11 @@ public static unsafe partial class Native
         }
     }
 
-    /// <summary>Apply one odd axis pass in sampling order with ConvolvePlaneInto precision.</summary>
+    /// <summary>Filter the image by convolving along one axis using the same precision as ConvolvePlaneInto.</summary>
     /// <param name="shape">Logical depth, height and width in pixels, including planes outside this call.</param>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="axis">Spatial axis along which to sample.</param>
-    /// <param name="weights">Odd-length weights, in sampling order with the center at the middle tap.</param>
+    /// <param name="weights">Odd-length kernel reversed about its middle tap for convolution.</param>
     /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void ConvolveAxisInto<T, K>(Shape3 shape, ReadOnlySpan<T> src, Axis axis, ReadOnlySpan<K> weights,
         Span<T> dst)
@@ -508,12 +508,12 @@ public static unsafe partial class Native
         }
     }
 
-    /// <summary>Apply one odd axis pass in sampling order with ConvolvePlaneInto precision. Supply full-XY slabs and descriptor workspace as needed.</summary>
+    /// <summary>Filter the image by convolving along one axis using the same precision as ConvolvePlaneInto. Supply full-XY slabs and descriptor workspace as needed.</summary>
     /// <param name="shape">Logical depth, height and width in pixels, including planes outside this call.</param>
     /// <param name="slabs">Consecutive full-XY slabs with global starting Z, including required neighbors.</param>
     /// <param name="z">Zero-based global Z of the first output plane.</param>
     /// <param name="axis">Spatial axis along which to sample.</param>
-    /// <param name="weights">Odd-length weights, in sampling order with the center at the middle tap.</param>
+    /// <param name="weights">Odd-length kernel reversed about its middle tap for convolution.</param>
     /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     /// <param name="workspace">Eight-byte-aligned bytes from WindowWorkspaceBytes(slabs.Length). Omit only if the result is zero.</param>
     public static void ConvolveAxisWindowInto<T, K>(Shape3 shape, ReadOnlySpan<Plane> slabs, ulong z, Axis axis,
@@ -531,7 +531,7 @@ public static unsafe partial class Native
         }
     }
 
-    /// <summary>Apply an odd ZYX kernel in sampling order with CorrelateInto precision. Supply full-XY slabs and descriptor workspace as needed.</summary>
+    /// <summary>Cross-correlate the requested planes with an odd ZYX kernel in sampling order using the same precision as CorrelateInto. Supply full-XY slabs and descriptor workspace as needed.</summary>
     /// <param name="shape">Logical depth, height and width in pixels, including planes outside this call.</param>
     /// <param name="slabs">Consecutive full-XY slabs with global starting Z, including required neighbors.</param>
     /// <param name="z">Zero-based global Z of the first output plane.</param>
@@ -553,7 +553,7 @@ public static unsafe partial class Native
         }
     }
 
-    /// <summary>Zero-exterior difference on the selected axis, order 1–6.</summary>
+    /// <summary>Estimate a first through sixth partial derivative along the selected axis, treating samples outside the volume as zero.</summary>
     /// <param name="shape">Logical depth, height and width in pixels, including planes outside this call.</param>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="axis">Spatial axis along which to sample.</param>
@@ -573,7 +573,7 @@ public static unsafe partial class Native
         }
     }
 
-    /// <summary>Zero-exterior difference on the selected axis, order 1–6. Supply full-XY slabs and descriptor workspace as needed.</summary>
+    /// <summary>Estimate a first through sixth partial derivative along the selected axis, treating samples outside the volume as zero. Supply full-XY slabs and descriptor workspace as needed.</summary>
     /// <param name="shape">Logical depth, height and width in pixels, including planes outside this call.</param>
     /// <param name="slabs">Consecutive full-XY slabs with global starting Z, including required neighbors.</param>
     /// <param name="z">Zero-based global Z of the first output plane.</param>
@@ -594,7 +594,7 @@ public static unsafe partial class Native
         }
     }
 
-    /// <summary>Compute the zero-exterior Float32 3D Sobel magnitude.</summary>
+    /// <summary>Measure edge strength with the 3D Sobel gradient using normalized smoothing weights and zero outside the volume.</summary>
     /// <param name="shape">Logical depth, height and width in pixels, including planes outside this call.</param>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
@@ -610,7 +610,7 @@ public static unsafe partial class Native
         }
     }
 
-    /// <summary>Compute the zero-exterior Float32 3D Sobel magnitude. Supply full-XY slabs and descriptor workspace as needed.</summary>
+    /// <summary>Measure edge strength with the 3D Sobel gradient using normalized smoothing weights and zero outside the volume. Supply full-XY slabs and descriptor workspace as needed.</summary>
     /// <param name="shape">Logical depth, height and width in pixels, including planes outside this call.</param>
     /// <param name="slabs">Consecutive full-XY slabs with global starting Z, including required neighbors.</param>
     /// <param name="z">Zero-based global Z of the first output plane.</param>
@@ -627,7 +627,7 @@ public static unsafe partial class Native
         }
     }
 
-    /// <summary>Write the Gradient with explicit XY boundary and zero Z exterior.</summary>
+    /// <summary>Estimate how quickly intensity changes along X, Y and Z at each voxel. Each component uses (previous − next) / 2. The Z exterior is zero.</summary>
     /// <param name="shape">Logical depth, height and width in pixels, including planes outside this call.</param>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="dx">Writable X derivative, one value per output sample.</param>
@@ -650,7 +650,7 @@ public static unsafe partial class Native
         }
     }
 
-    /// <summary>Write the Gradient with explicit XY boundary and zero Z exterior. Supply full-XY slabs and descriptor workspace as needed.</summary>
+    /// <summary>Estimate how quickly intensity changes along X, Y and Z at each voxel. Each component uses (previous − next) / 2. The Z exterior is zero. Supply full-XY slabs and descriptor workspace as needed.</summary>
     /// <param name="shape">Logical depth, height and width in pixels, including planes outside this call.</param>
     /// <param name="slabs">Consecutive full-XY slabs with global starting Z, including required neighbors.</param>
     /// <param name="z">Zero-based global Z of the first output plane.</param>
@@ -673,7 +673,7 @@ public static unsafe partial class Native
         }
     }
 
-    /// <summary>Write the Hessian with explicit XY boundary and zero Z exterior.</summary>
+    /// <summary>Compute the Hessian at each voxel. Its six independent second derivatives describe axial curvature and changes in slope across axes. The Z exterior is zero.</summary>
     /// <param name="shape">Logical depth, height and width in pixels, including planes outside this call.</param>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="xx">Writable XX component, one entry per symmetric matrix.</param>
@@ -702,7 +702,7 @@ public static unsafe partial class Native
         }
     }
 
-    /// <summary>Write the Hessian with explicit XY boundary and zero Z exterior. Supply full-XY slabs and descriptor workspace as needed.</summary>
+    /// <summary>Compute the Hessian at each voxel. Its six independent second derivatives describe axial curvature and changes in slope across axes. The Z exterior is zero. Supply full-XY slabs and descriptor workspace as needed.</summary>
     /// <param name="shape">Logical depth, height and width in pixels, including planes outside this call.</param>
     /// <param name="slabs">Consecutive full-XY slabs with global starting Z, including required neighbors.</param>
     /// <param name="z">Zero-based global Z of the first output plane.</param>
@@ -732,7 +732,7 @@ public static unsafe partial class Native
         }
     }
 
-    /// <summary>Write the Laplacian with explicit XY boundary and zero Z exterior.</summary>
+    /// <summary>Compute the Laplacian by summing the three axial second derivatives. Apply the chosen boundary rule in XY and zero outside Z.</summary>
     /// <param name="shape">Logical depth, height and width in pixels, including planes outside this call.</param>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
@@ -751,7 +751,7 @@ public static unsafe partial class Native
         }
     }
 
-    /// <summary>Write the Laplacian with explicit XY boundary and zero Z exterior. Supply full-XY slabs and descriptor workspace as needed.</summary>
+    /// <summary>Compute the Laplacian by summing the three axial second derivatives. Apply the chosen boundary rule in XY and zero outside Z. Supply full-XY slabs and descriptor workspace as needed.</summary>
     /// <param name="shape">Logical depth, height and width in pixels, including planes outside this call.</param>
     /// <param name="slabs">Consecutive full-XY slabs with global starting Z, including required neighbors.</param>
     /// <param name="z">Zero-based global Z of the first output plane.</param>
@@ -770,7 +770,7 @@ public static unsafe partial class Native
         }
     }
 
-    /// <summary>Write six fields with scratch sized by StructureTensorWorkspaceLength.</summary>
+    /// <summary>Describe local image orientation using the six independent components of the structure tensor. Size scratch with StructureTensorWorkspaceLength.</summary>
     /// <param name="shape">Logical depth, height and width in pixels, including planes outside this call.</param>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="sigma">Gaussian standard deviation in sample units.</param>
@@ -805,7 +805,7 @@ public static unsafe partial class Native
         }
     }
 
-    /// <summary>Write six fields with scratch sized by StructureTensorWorkspaceLength. Supply full-XY slabs and descriptor workspace as needed.</summary>
+    /// <summary>Describe local image orientation using the six independent components of the structure tensor. Size scratch with StructureTensorWorkspaceLength. Supply full-XY slabs and descriptor workspace as needed.</summary>
     /// <param name="shape">Logical depth, height and width in pixels, including planes outside this call.</param>
     /// <param name="slabs">Consecutive full-XY slabs with global starting Z, including required neighbors.</param>
     /// <param name="z">Zero-based global Z of the first output plane.</param>
@@ -840,7 +840,7 @@ public static unsafe partial class Native
         }
     }
 
-    /// <summary>Compute banded distance. Use DistanceScratchFor and supply line storage in doubles.</summary>
+    /// <summary>Measure the distance to the opposite mask class within a band around the boundary. Foreground distances are negative. Use DistanceScratchFor and supply line storage in doubles.</summary>
     /// <param name="shape">Logical depth, height and width in pixels, including planes outside this call.</param>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="radius">Positive band radius. Distances at or beyond this cutoff become NaN.</param>
@@ -864,7 +864,7 @@ public static unsafe partial class Native
         }
     }
 
-    /// <summary>Compute banded distance. Use DistanceScratchFor and supply line storage in doubles. Supply full-XY slabs and descriptor workspace as needed.</summary>
+    /// <summary>Measure the distance to the opposite mask class within a band around the boundary. Foreground distances are negative. Use DistanceScratchFor and supply line storage in doubles. Supply full-XY slabs and descriptor workspace as needed.</summary>
     /// <param name="shape">Logical depth, height and width in pixels, including planes outside this call.</param>
     /// <param name="slabs">Consecutive full-XY slabs with global starting Z, including required neighbors.</param>
     /// <param name="z">Zero-based global Z of the first output plane.</param>

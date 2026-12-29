@@ -12,15 +12,16 @@ pub struct Neighborhood<'a, T> {
 
 impl<T: GreySample> Neighborhood<'_, T> {
     flat_methods!();
-    footprint_methods!([] median => Median);
+    footprint_methods!([] median => Median, "Select the median within the footprint, using the upper middle value for an even sample count.");
 
-    /// Return the number of typed scratch elements for this ZYX shape.
+    /// Return the number of scratch elements needed to filter an image of this shape with the
+    /// selected operation.
     ///
     /// # Arguments
     ///
     /// * `op` — Requested rank or morphology operation.
     /// * `shape` — Logical image dimensions in array order, fastest axis last.
-    pub fn workspace_len(&self, op: Operation, shape: Shape<3>) -> Result<usize> {
+    pub fn required_workspace(&self, op: Operation, shape: Shape<3>) -> Result<usize> {
         let shape = shape.local_extents()?;
         if self.offsets.is_empty() || (!T::TOPHAT && matches!(op, WhiteTophat | BlackTophat)) {
             return Err(ImageError::Kernel);
@@ -52,13 +53,14 @@ impl<T: GreySample> Neighborhood<'_, T> {
         }
     }
 
-    /// Apply the prepared neighborhood into a separate dense destination with caller scratch.
+    /// Filter the complete image with the selected neighborhood operation, writing to a separate
+    /// destination and reusing caller scratch.
     ///
     /// # Arguments
     ///
     /// * `src` — Complete input view in logical array order. The last axis is X.
     /// * `op` — Requested rank or morphology operation.
-    /// * `work` — Exclusive element storage sized by workspace_len for this operation and
+    /// * `work` — Exclusive element storage sized by required_workspace for this operation and
     ///   shape. Reuse after the call returns.
     /// * `dst` — Writable view of the target shape, with one result per output position.
     pub fn apply(
@@ -71,7 +73,7 @@ impl<T: GreySample> Neighborhood<'_, T> {
         let domain = src.shape();
         let (src, dst) = dense_pair(src, &mut dst)?;
         let work = work
-            .get_mut(..self.workspace_len(op, domain)?)
+            .get_mut(..self.required_workspace(op, domain)?)
             .ok_or(ImageError::Workspace)?;
         let shape = domain.local_extents()?;
         let [depth, h, w] = shape;
@@ -166,13 +168,14 @@ impl<T: GreySample> Neighborhood<'_, T> {
         }
     }
 
-    /// One direct order statistic per output. Never round input votes.
+    /// Select a minimum, maximum or median within each footprint before converting the result to
+    /// the output type.
     ///
     /// # Arguments
     ///
     /// * `src` — Complete input view in logical array order. The last axis is X.
     /// * `op` — Requested rank or morphology operation.
-    /// * `work` — Exclusive element storage sized by workspace_len for this operation and
+    /// * `work` — Exclusive element storage sized by required_workspace for this operation and
     ///   shape. Reuse after the call returns.
     /// * `dst` — Writable view of the target shape, with one result per output position.
     pub fn rank<U: RankOutput<T>>(
@@ -188,7 +191,7 @@ impl<T: GreySample> Neighborhood<'_, T> {
         let domain = src.shape();
         let (src, dst) = dense_pair(src, &mut dst)?;
         let work = work
-            .get_mut(..self.workspace_len(op, domain)?)
+            .get_mut(..self.required_workspace(op, domain)?)
             .ok_or(ImageError::Workspace)?;
         let shape = domain.local_extents()?;
         if op == Median {

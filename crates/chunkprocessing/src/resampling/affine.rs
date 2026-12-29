@@ -1,7 +1,8 @@
 use super::{interpolation::sample, Interpolation};
 use crate::{region::Result, view::whole, ImageError, Scalar, View, ViewMut, Window};
 
-/// Apply an inverse XYZ affine map with a constant background.
+/// Resample a volume by mapping output coordinates back to the source with an affine transform.
+/// Use a constant value outside the image.
 ///
 /// # Arguments
 ///

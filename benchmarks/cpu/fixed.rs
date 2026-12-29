@@ -304,10 +304,9 @@ impl Run {
             .map(|v| C::new(sample(v[0]), sample(v[1])))
             .collect();
         let a = shipping::fft::Plan::complex_1d(n).unwrap();
-        let mut scratch = vec![C::default(); a.work_len(false).max(a.work_len(true))];
+        let mut scratch = vec![C::default(); a.forward_work_len().max(a.inverse_work_len())];
         let mut spectrum = signal.clone();
-        a.complex_in_place(&mut spectrum, false, &mut scratch)
-            .unwrap();
+        a.forward_in_place(&mut spectrum, &mut scratch).unwrap();
         let mut dst = signal.clone();
         macro_rules! control {
             ($lib:ident) => {{
@@ -316,7 +315,12 @@ impl Run {
                     (false, "fft_z_dense_forward", &signal),
                     (true, "fft_z_dense_inverse", &spectrum),
                 ] {
-                    assert_eq!(a.work_len(inverse), b.work_len(inverse));
+                    let (len, other) = if inverse {
+                        (a.inverse_work_len(), b.inverse_work_len())
+                    } else {
+                        (a.forward_work_len(), b.forward_work_len())
+                    };
+                    assert_eq!(len, other);
                     self.pair(
                         stringify!($lib),
                         case,
@@ -324,15 +328,29 @@ impl Run {
                         0,
                         &residue(src).to_string(),
                         &mut dst,
-                        &mut scratch[..a.work_len(inverse)],
+                        &mut scratch[..len],
                         |v, _| v.copy_from_slice(src),
                         |v, _| {
                             hash(v.iter().flat_map(|x| {
                                 [u64::from(x.re.to_bits()), u64::from(x.im.to_bits())]
                             }))
                         },
-                        |v, work| a.complex_in_place(v, inverse, work).unwrap(),
-                        |v, work| b.complex_in_place(v, inverse, work).unwrap(),
+                        |v, work| {
+                            if inverse {
+                                a.inverse_in_place(v, work)
+                            } else {
+                                a.forward_in_place(v, work)
+                            }
+                            .unwrap()
+                        },
+                        |v, work| {
+                            if inverse {
+                                b.inverse_in_place(v, work)
+                            } else {
+                                b.forward_in_place(v, work)
+                            }
+                            .unwrap()
+                        },
                     );
                 }
             }};

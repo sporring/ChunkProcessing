@@ -14,27 +14,28 @@
 //!
 //! # Choosing a kernel
 //!
-//! - Use [threshold_into] for a complete view or [threshold_windowed_into] for a region.
+//! - Use [View::compare_into] for a complete image or [Window::compare_into] for a region.
 //! - Use [morphology] for balls, rectangles, sparse footprints and extrema.
 //!   For a radius of one, see [maximum_into] and [minimum_into].
 //! - Use [convolve_into] for a volume, [convolve_windowed_into] for a window, [convolve_plane_into] for a
 //!   borrowed [PlaneWindow] or [convolve_axis_plane_into] for one axis.
+//!   For sampling-order coefficients use [correlate_into] or [correlate_windowed_into].
 //!   See [ConvolutionSample] for weights and accumulator precision.
 //! - Use [Gaussian::new] for separable smoothing. Query
-//!   [Gaussian::workspace_len] or [median::median_scratch_len_for] before
+//!   [Gaussian::required_workspace] or [median::median_scratch_len_for] before
 //!   renting scratch. Both return element counts.
-//! - Use [derivative] for gradients, Hessians and Sobel. Use [resampling] for resizing,
+//! - Use [derivatives] for gradients, Hessians and Sobel. Use [resampling] for resizing,
 //!   coordinate maps, affine transforms and splines.
 //! - Use [structure_tensor_into] for one structure tensor field or reuse
 //!   [StructureTensor] and its scratch across calls.
-//! - For a [SymmetricMatrix3], choose [structure_tensor::symmetric_eigenvalues3_into],
-//!   [structure_tensor::symmetric_eigenvector3_into] or [structure_tensor::symmetric_eigensystem3_into]
+//! - For a [SymmetricMatrix3], choose [linear_algebra::symmetric_eigenvalues3_into],
+//!   [linear_algebra::symmetric_eigenvector3_into] or [linear_algebra::symmetric_eigensystem3_into]
 //!   according to the outputs you need.
 //! - For ordered replay, call [intensity::prepare_equalization] once and
 //!   reuse the prefix with [intensity::equalize_prepared_dense_into].
 //! - Enable the `fft` feature for `fft::forward_real_into` and other dense
 //!   transforms. Use `fft::Plan` for repeated calls or separate axis passes.
-//! - [morphology::label_into], [fft] and [structure_tensor] include algorithms with larger working
+//! - [morphology::label_into], [fft] and [StructureTensor] include algorithms with larger working
 //!   sets. Review the individual operation before splitting the input.
 //!
 //! # A neighborhood across a seam
@@ -82,9 +83,8 @@ macro_rules! cpu_kernel {
 
 pub mod color;
 pub mod convolution;
-pub mod derivative;
+pub mod derivatives;
 pub mod fft;
-pub mod gaussian;
 pub mod intensity;
 pub mod keypoints;
 pub mod linear_algebra;
@@ -94,7 +94,6 @@ pub mod noise;
 pub mod reductions;
 pub mod registration;
 pub mod resampling;
-pub mod structure_tensor;
 pub mod types;
 
 use types::{binary, region, view, wide};
@@ -105,21 +104,14 @@ pub use types::{
 };
 
 pub use convolution::{
-    axis_input_range, convolve_axis_into, convolve_axis_plane_into, convolve_axis_windowed_into,
-    convolve_into, convolve_plane_into, convolve_windowed_into, convolve_xy_plane_into,
-    correlate_wide_into, correlate_wide_windowed_into, Axis, Convolution, ConvolutionError,
-    ConvolutionSample, PlaneBoundary, MAX_AXIS_TAPS,
+    convolve_axis_into, convolve_axis_plane_into, convolve_axis_windowed_into, convolve_into,
+    convolve_plane_into, convolve_windowed_into, convolve_xy_plane_into, correlate_into,
+    correlate_wide_into, correlate_wide_windowed_into, correlate_windowed_into, gaussian_into,
+    gaussian_windowed_into, Axis, ConvolutionSample, Gaussian, GaussianOptions, GaussianPass,
+    GaussianSupport, Kernel, PassOrder, Precision, Rounding,
 };
-pub use gaussian::{
-    gaussian_into, gaussian_windowed_into, Gaussian, GaussianOptions, GaussianPass,
-    GaussianSupport, PassOrder, Precision, Rounding,
-};
-pub use intensity::threshold::{threshold_into, threshold_windowed_into};
+pub use derivatives::{structure_tensor_into, structure_tensor_windowed_into, StructureTensor};
 pub use morphology::{
     extrema_output_into, extrema_output_windowed_into, maximum_into, maximum_windowed_into,
     minimum_into, minimum_windowed_into, Ball, BallPass, BinaryContrast, BinaryFilter, BinaryOp,
-    MorphologyError,
-};
-pub use structure_tensor::{
-    structure_tensor_into, structure_tensor_windowed_into, StructureTensor,
 };

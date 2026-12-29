@@ -132,7 +132,7 @@ fn dense_streaming_and_packed_agree() {
                     }
                     let mut out = vec![99; a.len()];
                     let volume = Shape::new(shape).unwrap();
-                    let mut work = vec![0; ball.workspace_len(op, volume).unwrap()];
+                    let mut work = vec![0; ball.required_workspace(op, volume).unwrap()];
                     let bits = pack(&a);
                     let mut words = vec![!0; bits.len()];
                     let mut temp = vec![0; ball.packed_workspace_len(filter, volume).unwrap()];

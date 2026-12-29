@@ -69,7 +69,7 @@ for c in cases.RootElement.GetProperty("single").EnumerateArray() do
 // Shared witness for the single-rounding rule across signed and unsigned planes.
 let pair = cases.RootElement
 let input = JsonSerializer.Deserialize<int[]>(pair.GetProperty("pair_input")) |> Array.map byte
-let weights = JsonSerializer.Deserialize<float32[]>(pair.GetProperty("pair_weights"))
+let weights = JsonSerializer.Deserialize<float32[]>(pair.GetProperty("pair_weights")) |> Array.rev
 let unsigned = Array.create 5 99uy
 let signed = Array.create 5 99y
 let pairPlanes = [|plane 0 input|]
@@ -130,13 +130,13 @@ let exercise () =
     // A disjoint active range in the same backing array is legal.
     bad[64] <- Plane(64UL,ws,count,1)
     run bad ws
-    check (dst[1]=88uy && ws[count]=44uy)
+    check (dst[1]=44uy && ws[count]=44uy)
     let all () =
         run planes ws
-        check (dst[1]=128uy)
+        check (dst[1]=64uy)
         dst[1] <- 0uy
         axis()
-        check (dst[1]=128uy)
+        check (dst[1]=64uy)
         med()
         check (dst[1]=32uy)
     all()

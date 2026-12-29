@@ -178,7 +178,7 @@ class _Operations:
     PackedMask = PackedMask
 
     def window(self, shape, slabs, *, first_z=0):
-        """Borrow consecutive ZYX arrays in a logical ZYX domain.
+        """Borrow consecutive slabs as a single image window for operations that cross slab boundaries.
 
         Parameters
         ----------
@@ -215,7 +215,7 @@ class _Operations:
         return _native._Window(self._lib, shape, slabs, first_z)
 
     def structure_tensor_workspace_len(self, shape, z, depth, sigma, rho):
-        """Float32 elements for the requested interval and two (scale, radius) pairs.
+        """Return the number of float32 scratch elements needed to compute the structure tensor for the requested planes.
 
         Parameters
         ----------
@@ -300,7 +300,7 @@ class _Operations:
         return _native._region(self._lib, src, _native._Op.AFFINE, 0, out, arg=args, real=real)
 
     def convolve_axis_into(self, src, axis, taps, out):
-        """One odd zero-exterior pass on ZYX axis 0–2.
+        """Convolve along ZYX axis 0–2 with zero exterior.
 
         Parameters
         ----------
@@ -309,7 +309,7 @@ class _Operations:
         axis : int
             Spatial axis, 0 for Z, 1 for Y or 2 for X.
         taps : ndarray
-            Odd one-dimensional coefficient array in sampling order. Use float64 for
+            Odd kernel reversed about its center for convolution. Use float64 for
             float64 input and float32 otherwise.
         out : ndarray
             Writable output matching the source shape and dtype. Use disjoint storage.
@@ -322,15 +322,15 @@ class _Operations:
         return _native._region(self._lib, src, _native._Op.CONVOLVE_AXIS, 0, out, arg=(axis,), weights=taps)
 
     def convolve_into(self, src, weights, out):
-        """Apply a fixed odd ZYX kernel in sampling order with zero exterior.
+        """Convolve with a centered 3D kernel and zero exterior.
 
         Parameters
         ----------
         src : ndarray
             Aligned dense input in ZYX order. Keep it unchanged throughout the call.
         weights : ndarray
-            Odd ZYX coefficient array in sampling order. The middle entry multiplies the
-            center. Use float64 for float64 input and float32 otherwise.
+            Odd ZYX kernel. A weight at offset d multiplies the sample at p − d.
+            Use float64 for float64 input and float32 otherwise.
         out : ndarray
             Writable output matching the source shape and dtype. Use disjoint storage.
 
@@ -342,7 +342,7 @@ class _Operations:
         return _native._region(self._lib, src, _native._Op.CONVOLVE, 0, out, weights=weights)
 
     def derivative_into(self, src, axis, order, out):
-        """Zero-exterior Float32 difference on ZYX axis 0–2, order 1–6.
+        """Estimate a first through sixth partial derivative along Z, Y or X, using zero outside the volume.
 
         Parameters
         ----------
@@ -363,7 +363,7 @@ class _Operations:
         return _native._region(self._lib, src, _native._Op.DERIVATIVE, 0, out, arg=(axis, order))
 
     def sobel3_into(self, src, out):
-        """Zero-exterior Float32 3D Sobel magnitude.
+        """Measure edge strength with the 3D Sobel gradient using normalized smoothing weights and zero outside the volume.
 
         Parameters
         ----------
@@ -380,7 +380,10 @@ class _Operations:
         return _native._region(self._lib, src, _native._Op.SOBEL, 0, out)
 
     def gradient3_into(self, src, out, *, boundary="zero"):
-        """First differences into three Float32 XYZ arrays. The boundary rule applies to XY.
+        """Estimate how quickly intensity changes along X, Y and Z at each voxel.
+
+        Each component uses (previous - next) / 2. A unit ramp along X
+        gives an interior X component of -1.
 
         Parameters
         ----------
@@ -399,7 +402,10 @@ class _Operations:
         return _native._region(self._lib, src, _native._Op.GRADIENT, 0, out, arg=_native._replicate(boundary), components=3)
 
     def hessian3_into(self, src, out, *, boundary="zero"):
-        """Write Float32 XX, XY, XZ, YY, YZ, ZZ. The boundary rule applies to XY.
+        """Compute the symmetric matrix of second intensity derivatives at each voxel.
+
+        XX, YY and ZZ measure curvature along each axis. XY, XZ and YZ
+        measure how the slope along one axis changes along another.
 
         Parameters
         ----------
@@ -418,7 +424,7 @@ class _Operations:
         return _native._region(self._lib, src, _native._Op.HESSIAN, 0, out, arg=_native._replicate(boundary), components=6)
 
     def laplacian_into(self, src, out, *, boundary="zero"):
-        """Float32 trace of the Hessian. The boundary rule applies to XY.
+        """Compute the Laplacian by summing the three axial second derivatives. The boundary rule applies to XY.
 
         Parameters
         ----------
@@ -437,7 +443,7 @@ class _Operations:
         return _native._region(self._lib, src, _native._Op.LAPLACIAN, 0, out, arg=_native._replicate(boundary))
 
     def structure_tensor_into(self, src, sigma, rho, scratch, out):
-        """Write six Float32 fields. Pass (scale, radius) twice and flat Float32 scratch.
+        """Describe local image orientation using the six independent components of the structure tensor.
 
         Parameters
         ----------
@@ -462,7 +468,7 @@ class _Operations:
         return _native._region(self._lib, src, _native._Op.TENSOR, 0, out, arg=args, real=real, work=(scratch,), components=6)
 
     def signed_distance_into(self, src, radius, field, line, out):
-        """Banded signed distance from a byte or bool mask into Float32.
+        """Measure distance to the opposite mask class within a band around the boundary, with negative values inside the foreground.
 
         Parameters
         ----------
@@ -572,7 +578,7 @@ class _Operations:
     def median_into(
         self, src, radius, out, *, boundary="zero", scratch=None, policy="total"
     ):
-        """Odd median on nonsingleton axes.
+        """Replace each voxel with the median of an odd neighborhood that skips singleton axes.
 
         Parameters
         ----------
@@ -1039,7 +1045,7 @@ class _Operations:
         return _native.stretch_into(self._lib, src, in_lo, in_hi, out_lo, out_hi, out)
 
     def cross3_into(self, a, b, out):
-        """Write A cross B using separate XYZ components. Return out.
+        """Compute the right-handed cross product of two vector fields at each position and return out.
 
         Parameters
         ----------
@@ -1093,7 +1099,7 @@ class _Operations:
         return _native.threshold_into(self._lib, src, level, out)
 
     def maximum_into(self, src, out, *, policy="total"):
-        """Centered 3×3×3 reflected maximum, with total order by default.
+        """Replace each voxel with the largest value in its centered 3×3×3 neighborhood, reflecting the image at its edges.
 
         Parameters
         ----------
@@ -1118,7 +1124,7 @@ class _Operations:
         return _native.maximum_into(self._lib, src, out, policy=policy)
 
     def minimum_into(self, src, out, *, policy="total"):
-        """Centered 3×3×3 reflected minimum, with total order by default.
+        """Replace each voxel with the smallest value in its centered 3×3×3 neighborhood, reflecting the image at its edges.
 
         Parameters
         ----------
@@ -1143,7 +1149,7 @@ class _Operations:
         return _native.minimum_into(self._lib, src, out, policy=policy)
 
     def correlate_into(self, src, weights, out):
-        """Apply ZYX weights with zero exterior.
+        """Cross-correlate using samples at p + d for weights at offset d.
 
         Parameters
         ----------
@@ -1163,7 +1169,7 @@ class _Operations:
         Notes
         -----
         Use an asymmetric kernel to distinguish this operation from flipped convolution.
-        Outside samples are zero.
+        Outside samples are zero. The accumulator precision matches convolve_into.
         """
         return _native.correlate_into(self._lib, src, weights, out)
 
@@ -1181,7 +1187,7 @@ class _Operations:
         axes=None,
         policy="total",
     ):
-        """Reusable upper-median plan for a box or a Boolean footprint.
+        """Prepare a median filter for a box or Boolean footprint, selecting the upper middle sample for even counts.
 
         Parameters
         ----------
@@ -1256,7 +1262,7 @@ class _Operations:
         arithmetic="typed",
         policy="total",
     ):
-        """Plan grayscale filtering.
+        """Prepare a reusable neighborhood filter for local extrema or grayscale morphology.
 
         Parameters
         ----------
@@ -1318,7 +1324,7 @@ class _Operations:
         )
 
     def sobel_magnitude_into(self, src, out, work=None, *, directional="wrap"):
-        """Reflected Sobel magnitude.
+        """Measure edge strength in an image or volume using unnormalized Sobel weights and reflected boundaries.
 
         Parameters
         ----------
@@ -1329,9 +1335,11 @@ class _Operations:
             float16, float32 or float64 respectively.
         work : ndarray, optional
             No scratch required. Leave unset.
-        directional : {"wrap", "wide", "saturate"}, optional
-            Integer arithmetic wraps by default. Wide keeps signed directions and exact
-            squared sums. Saturate is available for 32-bit integers only.
+        directional : {"wrap", "wide"}, optional
+            Integer arithmetic wraps at the input width by default. Use "wide"
+            for integer images to preserve signed differences and sum squares
+            exactly before taking the square root. Floating inputs use "wrap"
+            with ordinary floating-point arithmetic.
 
         Returns
         -------
@@ -1347,7 +1355,10 @@ class _Operations:
         )
 
     def gradient_into(self, src, sigma, out, *, method, boundary="nearest", work=None):
-        """Write Z,Y,X gradients using centered4, centered (three-point) or gaussian.
+        """Estimate the rate of change of image intensity along Z, Y and X at each voxel.
+
+        The centered methods smooth first and then take finite differences.
+        The gaussian method uses derivatives of the Gaussian kernel.
 
         Parameters
         ----------
@@ -1378,7 +1389,11 @@ class _Operations:
         )
 
     def hessian_into(self, src, sigma, out, *, boundary="nearest", work=None):
-        """Write ZZ, ZY, ZX, YY, YX, XX centered differences after a single smoothing.
+        """Compute the Hessian of the smoothed image at each voxel.
+
+        The six independent second derivatives describe curvature along
+        each axis and how the slope along one axis changes along another.
+        All six use the same smoothed image.
 
         Parameters
         ----------
@@ -1401,8 +1416,8 @@ class _Operations:
         """
         return _native.hessian_into(self._lib, src, sigma, out, boundary=boundary, work=work)
 
-    def tensor_plan(self, dtype, sigma, rho, full=False, *, method="centered4"):
-        """Plan ascending eigenvalues and the smallest or all XYZ eigenvectors.
+    def tensor_plan(self, dtype, sigma, rho, *, vectors="largest", method="centered4"):
+        """Estimate local orientation from the eigenvectors of a 3D structure tensor.
 
         Parameters
         ----------
@@ -1412,8 +1427,11 @@ class _Operations:
             Nonnegative smoothing scale in voxels.
         rho : float
             Nonnegative integration scale in voxels.
-        full : bool, optional
-            Return all three eigenvectors instead of only the smallest eigenvector.
+        vectors : {"largest", "middle", "smallest", "full"}, optional
+            Select the direction of greatest variation (default), intermediate
+            variation, least variation or all three. The largest often gives a
+            surface normal and the smallest can follow a fiber. A repeated
+            eigenvalue has no unique direction.
         method : str, optional
             Use centered for three-point differences, centered4 for five points or
             gaussian for sampled derivatives with positive sigma.
@@ -1422,14 +1440,14 @@ class _Operations:
         -------
         tensor plan
             Call apply_into(src, values, vectors, work=None) on ZYX volumes.
-            workspace(shape) counts source-typed elements. Ascending values have shape
-            (3, Z, Y, X). XYZ vectors have the same shape or (3, 3, Z, Y, X) with
-            full=True.
+            workspace(shape) counts source-typed elements. Descending eigenvalues
+            have shape (3, Z, Y, X). One XYZ direction has the same shape.
+            With vectors="full", supply (3, 3, Z, Y, X) in eigenvalue then XYZ order.
         """
-        return _native.tensor_plan(self._lib, dtype, sigma, rho, full, method=method)
+        return _native.tensor_plan(self._lib, dtype, sigma, rho, vectors=vectors, method=method)
 
     def label_workspace_len(self, shape_zyx, connectivity):
-        """Parent entries required for full-volume component labeling.
+        """Return the number of parent entries needed to label connected components in the complete image.
 
         Parameters
         ----------
@@ -1494,7 +1512,7 @@ class _Operations:
         return _native.boxes_into(self._lib, labels, max_label, starts, stops, present)
 
     def edt_into(self, mask, distances, work=None):
-        """Exact unsigned unit-grid Float64 distance to zero in YX or ZYX.
+        """Compute the exact Euclidean distance from each pixel or voxel to the nearest zero on a unit grid.
 
         Parameters
         ----------
@@ -1873,7 +1891,7 @@ class _Operations:
         return _native.symmetric_eigenvalues3_into(self._lib, a, out)
 
     def symmetric_eigenvector3_into(self, a, index, out):
-        """Write the selected unit XYZ direction and return out.
+        """Find the unit eigenvector for the selected eigenvalue of each symmetric matrix and return its XYZ components in out.
 
         Parameters
         ----------

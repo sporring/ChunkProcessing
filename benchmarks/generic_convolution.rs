@@ -79,7 +79,10 @@ fn main() {
                 let one = [1, W as u64, W as u64];
                 let plane_shape = Shape::new(one).unwrap();
                 let domain = Shape::new(dims).unwrap();
-                let kernel = View::new(&taps, Shape::new([k as u64; 3]).unwrap()).unwrap();
+                // Match the historical control's sampling order outside the timed calls.
+                let reversed: Vec<_> = taps.iter().copied().rev().collect();
+                let axis_taps: Vec<_> = taps[..k].iter().copied().rev().collect();
+                let kernel = View::new(&reversed, Shape::new([k as u64; 3]).unwrap()).unwrap();
                 let planes: Vec<_> = owners
                     .iter()
                     .enumerate()
@@ -166,7 +169,7 @@ fn main() {
                                 PlaneWindow::from_owners(domain, 0, &owners[..1]).unwrap(),
                                 0,
                                 Axis::X,
-                                &taps[..k],
+                                &axis_taps,
                                 dst,
                             )
                             .unwrap()

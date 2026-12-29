@@ -6,7 +6,8 @@ use crate::{
 mod float;
 mod integer;
 
-/// Exact median using zero exterior on active axes.
+/// Replace each sample with the median of its neighborhood, using zero outside the image and
+/// skipping singleton axes.
 ///
 /// # Arguments
 ///
@@ -24,7 +25,8 @@ pub fn median_into<T: MedianSample>(
 ) -> Result<()> {
     median_with_boundary_into(src, radius, Boundary::Zero, work, dst)
 }
-/// Exact median with explicit exterior and caller scratch.
+/// Filter the image by the exact neighborhood median using the chosen boundary rule and
+/// caller-provided scratch.
 ///
 /// # Arguments
 ///
@@ -45,7 +47,8 @@ pub fn median_with_boundary_into<T: MedianSample>(
 ) -> Result<()> {
     median_output_into(src, radius, boundary, work, dst)
 }
-/// Exact median with scratch in input units and explicit output storage.
+/// Select each median in the input type and convert it once to the output type. Size scratch in
+/// input elements.
 ///
 /// # Arguments
 ///
@@ -291,7 +294,7 @@ fn taps<'a, T>(
     table
 }
 
-/// Conservative cube size when the logical domain is unknown.
+/// Return a conservative median scratch length for a full cube when the image shape is unknown.
 ///
 /// # Arguments
 ///
@@ -304,7 +307,7 @@ pub fn median_scratch_len(radius: usize) -> Result<usize> {
         .ok_or(ImageError::Overflow)
 }
 
-/// Minimum scratch in input elements, `(2 * radius + 1)^k`, where `k`
+/// Return the minimum median scratch length in input elements, `(2 * radius + 1)^k`, where `k`
 /// counts logical axes longer than one. Use the full image shape even
 /// when writing a single plane. See [median_preferred_scratch_len].
 ///
@@ -349,7 +352,8 @@ pub fn median_windowed_into<T: MedianSample>(
     median_with_boundary_windowed_into(src, radius, Boundary::Zero, scratch, dst)
 }
 
-/// Apply the selected rule at physical edges. A global window must span any
+/// Compute neighborhood medians in the requested region, applying the selected boundary rule only
+/// at physical edges. A global window must span any
 /// axis that wraps. For streaming, the caller can supply wrapped neighbors in
 /// local order and request only the center. Preserve singleton axes.
 ///
@@ -441,7 +445,8 @@ fn radii(shape: Shape<3>, radius: usize) -> [u64; 3] {
         .map(|n| if n == 1 { 0 } else { radius as u64 })
 }
 
-/// Write one full XY plane with zero exterior. Cover at least the clipped
+/// Filter one XY plane by the median of its spatial neighborhoods, using zero beyond the volume.
+/// Cover at least the clipped
 /// Z interval in ascending order, with `height * width` samples per plane.
 /// Use the global shape and Z coordinate even with independently allocated
 /// inputs. No state persists across output planes.

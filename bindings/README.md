@@ -14,9 +14,9 @@ and Python and .NET interoperability tests.
 
 ## Numerical bindings
 
-The development bindings implement [numerical API revision 3](../spec/bindings.md#numerical-compatibility).
+The development bindings implement [numerical API revision 4](../spec/bindings.md#numerical-compatibility).
 Use `chunkprocessing.open_backend()` in Python or `Native.IsAvailable` in
-.NET. Both verify ABI 1, the minimum revision and their required exports
+.NET. Both verify ABI 2, the minimum revision and their required exports
 once during selection. Keep the generated managed import list current
 with `python -B bindings/generate_scalar.py` after changing P/Invokes.
 
@@ -86,7 +86,7 @@ The [axis methods](dotnet/Axis.cs) report the required input planes and compute 
 
 ## StackProcessing plane operations
 
-Use the concrete ConvolvePlaneInto and ConvolveAxisPlaneInto overloads with byte, sbyte, ushort, short, int or float. Keep the separately rounded typed result between axis calls. Both fixed and axis calls take Float32 weights. Int32 now accumulates in Float64. The five other managed plane types accumulate in Float32. The [arithmetic table](../spec/numerics.md) describes the UInt8 and Int8 rounding cases. Deploy matching native and managed builds together.
+Use the concrete ConvolvePlaneInto and ConvolveAxisPlaneInto overloads with byte, sbyte, ushort, short, int or float. Keep the separately rounded typed result between axis calls. Both fixed and axis calls take Float32 weights and reverse coefficient indices during convolution. Int32 now accumulates in Float64. The five other managed plane types accumulate in Float32. The [arithmetic table](../spec/numerics.md) describes the UInt8 and Int8 rounding cases. Deploy matching native and managed builds together.
 
 The existing call forms handle up to 64 **active planes**, regardless of kernel length or radius. For larger windows use the overload with a final Span<byte> argument. Query Native.PlaneWorkspaceBytes(count) once at maximum live depth and supply a disjoint 8-byte-aligned rental per worker. Reuse it for clipped calls. For median pass the typed scratch first, then the descriptor workspace. For example, the following F# call uses preallocated buffers. The [standalone test](dotnet/kernels.fsx) includes a 65-plane example.
 
@@ -128,7 +128,7 @@ and [noise measurements](https://github.com/sporring/ChunkProcessing/blob/2bb133
 
 ## Typed dense arrays
 
-Use the [seven dense operations](../spec/scalar-types.md) with any of the eight numeric image types. The [.NET overloads](dotnet/Volumes.g.cs) pin only the supplied spans during each synchronous call. The [F# probe](dotnet/scalar.fsx) shows how to pass typed arrays and pooled storage. Use the existing plane calls for separately owned inputs. The dense correlation on UInt16 has a different accumulator from the StackProcessing plane profile.
+Use the [seven dense operations](../spec/scalar-types.md) with any of the eight numeric image types. The [.NET overloads](dotnet/Volumes.g.cs) pin only the supplied spans during each synchronous call. The [F# probe](dotnet/scalar.fsx) shows how to pass typed arrays and pooled storage. Use the existing plane calls for separately owned inputs. Correlation reads samples at `p + d` and convolution at `p − d` for centered kernel offset `d`. Both follow the same [precision rules](../spec/operations/convolution-3d.md#rust-calls).
 
 ThresholdInto covers all ten numeric types. Use the same public name for byte, UInt16 and other types. The [generator](generate_scalar.py) writes the Rust macro invocations, private header declarations and managed overloads. Run `python -B bindings/generate_scalar.py` after editing its operation table. CI runs the same command with `--check`. The generated files are checked in so Rust and .NET builds have no Python dependency.
 
@@ -163,10 +163,13 @@ directional policy, component order and caller workspace. Full rectangles
 with sides over three automatically use a compact separable plan. Always
 query the selected plan's workspace before reusing a pool buffer.
 
-The experimental Python `tensor_plan` now defaults to `method="centered4"`.
-Use this method explicitly on `gradient_into` for the same extended smoothing
-and five-point differences. For the previous tensor result select
-`method="gaussian"`. The three-point method remains `method="centered"`.
+Python `tensor_plan` defaults to `method="centered4"` and `vectors="largest"`.
+It returns eigenvalues in descending order. Choose `vectors="smallest"` for
+a fiber direction, `"middle"` for the intermediate direction or `"full"` for
+all three. See [output order and shapes](../docs/API.md#choosing-a-structure-tensor-direction).
+Use `method="centered4"` explicitly on `gradient_into` for the same extended
+smoothing and five-point differences. Choose `"gaussian"` for sampled
+derivatives or `"centered"` for three-point differences.
 Recheck `plan.workspace(shape)` when changing methods. The Hessian keeps its
 existing stencil. See the [boundary study](https://github.com/sporring/ChunkProcessing/blob/2bb133114d9ed87a2a5c09a572a4e0808030406b/benchmarks/ANALYSIS.md#where-the-orientation-errors-occur).
 

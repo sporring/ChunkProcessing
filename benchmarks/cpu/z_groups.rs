@@ -99,7 +99,7 @@ fn trial(n: usize, w: usize, launch: usize, volume: bool) {
         let full = Plan::real(Shape::new([n as u64,n as u64,16]).unwrap()).unwrap();
         full.forward_real_into(&src,&mut row,&mut work,&mut spectrum).unwrap();
         let mut copy = spectrum.clone();
-        full.inverse_real_consume(&mut copy,&mut work,&mut dst).unwrap();
+        full.inverse_real_destructive_into(&mut copy,&mut work,&mut dst).unwrap();
     } else {
         let mut reference = FftPlan::new(Shape::new([1,1,n as u64]).unwrap(),1).unwrap();
         let mut line = vec![[0.;2];n];
@@ -144,7 +144,7 @@ fn trial(n: usize, w: usize, launch: usize, volume: bool) {
                         let method = [0,4,8,16][(launch+visit+order)%4];
                         let g = if method == 0 { default } else { method };
                         let extra = plan.get_inplace_scratch_len();
-                        let len = if volume { xy.work_len(inv).max(g*n+extra) } else { g*n+extra };
+                        let len = if volume { (if inv { xy.inverse_work_len() } else { xy.forward_work_len() }).max(g*n+extra) } else { g*n+extra };
                         let scratch = &mut work[..len];
                         if !volume || inv {
                             for (a,x) in data.iter_mut().zip(reset.chunks_exact(n*w/b)) {
@@ -175,7 +175,7 @@ fn trial(n: usize, w: usize, launch: usize, volume: bool) {
                                 pass(method,&mut data,w,&**plan,inv,scratch);
                                 if volume && inv {
                                     for (a,x) in data[0].chunks_exact_mut(w).zip(output.chunks_exact_mut(n*16)) {
-                                        xy.inverse_real_consume(a,scratch,x).unwrap();
+                                        xy.inverse_real_destructive_into(a,scratch,x).unwrap();
                                     }
                                 }
                             }

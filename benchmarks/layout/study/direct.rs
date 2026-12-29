@@ -1,7 +1,7 @@
 //! Single-worker resident comparisons. All fixture I/O and checks are untimed.
 use chunkprocessing::{
     fft::{self, Complex32, Plan},
-    median, morphology, threshold_into, Comparison, Shape, View, ViewMut,
+    median, morphology, Comparison, Shape, View, ViewMut,
 };
 use std::{
     fs::File,
@@ -37,7 +37,7 @@ fn resident(folder: &Path, n: usize, prepared: bool) -> Result<()> {
     let mut spectrum = vec![Complex32::default(); packed.elements()?];
     let mut control = if prepared {
         let p = Plan::real(spatial)?;
-        let scratch = vec![Complex32::default(); p.work_len(false).max(p.work_len(true))];
+        let scratch = vec![Complex32::default(); p.forward_work_len().max(p.inverse_work_len())];
         Some((
             p,
             vec![0f32; n],
@@ -127,8 +127,7 @@ fn calls(folder: &Path, case: &str) -> Result<()> {
                 *p = 1 - x;
             }
             let start = Instant::now();
-            threshold_into(
-                View::new(&src, shape)?,
+            View::new(&src, shape)?.compare_into(
                 level,
                 Comparison::Greater,
                 ViewMut::new(&mut dst, shape)?,

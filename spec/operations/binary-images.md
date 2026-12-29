@@ -34,8 +34,10 @@ may contain poison on entry. Exact active spans exclude pool slack.
   `src.logic_into(rhs, op, dst)` applies intensity::Logic (AND, OR, XOR,
   difference A AND NOT B). `src.not_into(dst)` complements logical values.
   Logic requires a common layout. All require matching logical extents.
-* `View::compare_into(self, rhs: impl ComparisonOperand<T, D>, comparison: Comparison, dst: BinaryViewMut<D>)`
-  writes a byte or packed mask. Supply a scalar of type `T` to compare
+* `View::compare_into<Dest>(self, rhs: impl ComparisonOperand<T, D, Dest>, comparison: Comparison, dst: Dest)`
+  with a `BinaryViewMut<D>` destination writes a byte or packed mask.
+  For [scalar comparisons](threshold.md) a `ViewMut<u8, D>` also permits
+  strided source and destination images. Supply a scalar of type `T` to compare
   every sample with one threshold, or a `View<T, D>` to compare matching
   pixels. For example, `src.compare_into(5, Comparison::Greater, dst)?`
   selects samples above 5. Rust chooses the implementation at compile time.
@@ -43,7 +45,7 @@ may contain poison on entry. Exact active spans exclude pool slack.
   (`T: PartialOrd`, also `Copy` for a scalar). Both forms
   accept the same [six comparisons](threshold.md#rust-comparisons).
   IEEE NaNs satisfy only `Comparison::NotEqual`.
-  Require contiguous sources at the origin and matching extents on every
+  For `BinaryViewMut`, require contiguous sources at the origin and matching extents on every
   axis. Reject shifted origins (`Bounds`), gaps or shape mismatches (`Layout`)
   before writing. Ignore unused trailing capacity in numerical Rust views.
   The flat native ABI continues to require exact active sample counts.

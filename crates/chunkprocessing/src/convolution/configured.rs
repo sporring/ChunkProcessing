@@ -1,5 +1,6 @@
 //! Independent exterior, precision and integer conversion choices.
-use super::{Boundary, Gaussian, GaussianOptions, Pixel, Precision, Rounding, BLOCK};
+use super::{gaussian::BLOCK, Gaussian, GaussianOptions, Precision, Rounding};
+use crate::{Boundary, Scalar as Pixel};
 
 pub(super) enum Kernel {
     Direct,

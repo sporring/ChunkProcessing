@@ -55,7 +55,8 @@ fn main() {
         [planner.plan_fft_forward(n), planner.plan_fft_inverse(n)]
     });
     let count = |inv: bool| match &plan {
-        Some(plan) => plan.work_len(inv),
+        Some(plan) if inv => plan.inverse_work_len(),
+        Some(plan) => plan.forward_work_len(),
         None => {
             let g = if method == "original" {
                 8
@@ -82,8 +83,12 @@ fn main() {
         }
         let mut pass = |inv: bool| {
             if let Some(plan) = &plan {
-                plan.complex_1d_in_place(&mut input, width, inv, &mut work)
-                    .unwrap();
+                if inv {
+                    plan.inverse_1d_in_place(&mut input, width, &mut work)
+                } else {
+                    plan.forward_1d_in_place(&mut input, width, &mut work)
+                }
+                .unwrap();
             } else {
                 control_pass(
                     method,

@@ -175,7 +175,7 @@ let thickOwners () =
     let a,b = Array.zeroCreate<byte> 9,Array.zeroCreate<byte> 9
     convolve planes a 0
     convolve separate b 0
-    check (a=b && a=Array.create 9 17uy)
+    check (a=b && a=Array.create 9 11uy)
     median planes a
     median separate b
     check (a=b && a[4]=2uy)
@@ -186,7 +186,7 @@ let thickOwners () =
         rejects(fun () -> convolve bad slab 48)
     check (before=(slab,tail))
     convolve planes slab 48
-    check (slab[48..56]=Array.create 9 17uy && slab[47]=231uy && slab[57]=231uy)
+    check (slab[48..56]=Array.create 9 11uy && slab[47]=231uy && slab[57]=231uy)
     // Nonzero aligned offsets for packed Z pass. Misalignment must fail.
     let pass = Native.BinaryPlan(BinaryFilter.Dilate,1u)[2]
     let packed = Array.create 48 231uy

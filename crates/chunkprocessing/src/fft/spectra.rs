@@ -38,42 +38,6 @@ pub enum Component {
     Phase,
 }
 
-/// Write complex samples from real and imaginary channels (`polar = false`)
-/// or magnitudes and angles in radians (`polar = true`).
-/// Both input lengths must match the destination. No FFT is performed.
-///
-/// # Arguments
-///
-/// * `a` — Magnitudes or real components.
-/// * `b` — Phases in radians or imaginary components.
-/// * `polar` — Interpret the inputs as magnitude and phase in radians when true, real and
-///   imaginary parts otherwise.
-/// * `dst` — Separate storage of the matching logical size.
-///
-/// ```
-/// # fn main() -> Result<(), chunkprocessing::ImageError> {
-/// use chunkprocessing::fft;
-/// let mut samples = [fft::Complex32::default(); 2];
-/// fft::compose_into(&[3., 1.], &[4., -2.], false, &mut samples)?;
-/// assert_eq!(samples[0], fft::Complex32::new(3., 4.));
-/// # Ok(())
-/// # }
-/// ```
-pub fn compose_into(a: &[f64], b: &[f64], polar: bool, dst: &mut [Complex32]) -> Result<()> {
-    if a.len() != dst.len() || b.len() != dst.len() {
-        return Err(ImageError::Buffer);
-    }
-    for ((&x, &y), d) in a.iter().zip(b).zip(dst) {
-        let (re, im) = if polar {
-            let (sin, cos) = y.sin_cos();
-            (cos * x, sin * x)
-        } else {
-            (x, y)
-        };
-        *d = Complex32::new(re as f32, im as f32);
-    }
-    Ok(())
-}
 /// Extract the requested scalar component of each complex sample.
 ///
 /// # Arguments

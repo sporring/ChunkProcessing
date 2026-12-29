@@ -1,4 +1,4 @@
-use chunkprocessing::{convolve_plane_into, ConvolutionError};
+use chunkprocessing::{convolve_plane_into, ImageError};
 use chunkprocessing::{PlaneWindow, Shape, View};
 use serde_json::{from_str, from_value, Value};
 
@@ -38,7 +38,7 @@ fn fractional_rows_preserve_each_rounding_and_clipped_tap() {
             for y in 0..3 {
                 for x in 0..w {
                     let mut sum = 0.0f32;
-                    for (i, &tap) in taps.iter().enumerate() {
+                    for (i, &tap) in taps.iter().rev().enumerate() {
                         let yy = y + (i / k) % 3;
                         let xx = x + i % k;
                         if (1..=3).contains(&yy) && (k / 2..w + k / 2).contains(&xx) {
@@ -68,7 +68,7 @@ fn float_windows_match_the_reference() {
         let shape: [usize; 3] = from_value(case["shape_zyx"].clone()).unwrap();
         let k: [usize; 3] = from_value(case["kernel_shape_zyx"].clone()).unwrap();
         let src: Vec<f32> = from_value(case["input"].clone()).unwrap();
-        let expected: Vec<f32> = from_value(case["expected"].clone()).unwrap();
+        let expected: Vec<f32> = from_value(case["convolution"].clone()).unwrap();
         let weights: Vec<f32> = from_value(case["weights"].clone()).unwrap();
         let size = shape[1] * shape[2];
         let planes: Vec<_> = src.chunks_exact(size).map(<[f32]>::to_vec).collect();
@@ -137,13 +137,13 @@ fn invalid_requests_leave_destination_untouched() {
             );
             assert_eq!(dst, [99.; 2]);
         };
-    use ConvolutionError::{Kernel, Window};
+    use ImageError::{Coverage, Kernel};
     let shape = [3, 1, 2];
-    check(shape, 1, &[p, p], [3, 1, 1], &[1.; 3], Window);
+    check(shape, 1, &[p, p], [3, 1, 1], &[1.; 3], Coverage);
     check(shape, 0, &[p], [2, 1, 1], &[1.; 2], Kernel);
 
     check(shape, 0, &[p], [1; 3], &[f32::NAN], Kernel);
-    check(shape, 3, &[p], [1; 3], &[1.], ConvolutionError::Shape);
+    check(shape, 3, &[p], [1; 3], &[1.], ImageError::Bounds);
     // A short buffer or an overflowing extent is rejected when borrowing the kernel.
     assert!(View::new(&[1f32], Shape::new([3; 3]).unwrap()).is_err());
     assert!(View::<f32, 3>::new(&[], Shape::new([usize::MAX as u64, 3, 1]).unwrap()).is_err());
@@ -158,7 +158,7 @@ fn u16_fixtures_use_independent_clipped_planes() {
         let shape: [usize; 3] = from_value(case["shape_zyx"].clone()).unwrap();
         let k: [usize; 3] = from_value(case["kernel_shape_zyx"].clone()).unwrap();
         let src: Vec<u16> = from_value(case["input"].clone()).unwrap();
-        let expected: Vec<f32> = from_value(case["expected"].clone()).unwrap();
+        let expected: Vec<f32> = from_value(case["convolution"].clone()).unwrap();
         let weights: Vec<f32> = from_value(case["weights"].clone()).unwrap();
         let area = shape[1] * shape[2];
         let planes: Vec<_> = src.chunks_exact(area).map(<[u16]>::to_vec).collect();
@@ -196,7 +196,7 @@ fn u16_contracts_before_rounding_and_saturates_once() {
         convolve_plane_into::<u16>(
             PlaneWindow::new(Shape::new([1, 1, w as u64]).unwrap(), 0, &[&src]).unwrap(),
             0,
-            View::new(&[-0.5, 1. / 7., 0.], Shape::new([1, 1, 3]).unwrap()).unwrap(),
+            View::new(&[0., 1. / 7., -0.5], Shape::new([1, 1, 3]).unwrap()).unwrap(),
             &mut dst,
         )
         .unwrap();
@@ -206,7 +206,7 @@ fn u16_contracts_before_rounding_and_saturates_once() {
     }
     let mut dst = [99; 3];
     for (taps, expected) in [
-        ([-0.5, 1., 0.], [1, 65534, 0]),
+        ([0., 1., -0.5], [1, 65534, 0]),
         ([0., f32::MAX, 0.], [65535; 3]),
         ([0., -f32::MAX, 0.], [0; 3]),
     ] {
@@ -227,7 +227,7 @@ fn u16_contracts_before_rounding_and_saturates_once() {
                 View::new(taps, Shape::new([1, 1, taps.len() as u64]).unwrap()).unwrap(),
                 &mut dst
             ),
-            Err(ConvolutionError::Kernel)
+            Err(ImageError::Kernel)
         );
     }
     assert_eq!(
@@ -237,7 +237,7 @@ fn u16_contracts_before_rounding_and_saturates_once() {
             View::new(&[1.; 3], Shape::new([3, 1, 1]).unwrap()).unwrap(),
             &mut dst
         ),
-        Err(ConvolutionError::Window)
+        Err(ImageError::Coverage)
     );
     assert_eq!(dst, [0; 3]);
 }
@@ -287,7 +287,7 @@ fn sixth_difference_axis_rounding_witnesses() {
         assert_eq!(center.to_bits(), fused);
 
         // Repeat on X, width-one Y and Z, including a seam through the support.
-        use chunkprocessing::{derivative::derivative_windowed_into, Shape, View, ViewMut, Window};
+        use chunkprocessing::{derivatives::partial_windowed_into, Shape, View, ViewMut, Window};
         for direction in 0..3 {
             let mut extent = [1; 3];
             extent[direction] = 7;
@@ -306,7 +306,7 @@ fn sixth_difference_axis_rounding_witnesses() {
             ];
             let src = Window::slabs(Shape::new(extent).unwrap(), direction, &parts).unwrap();
             let mut result = [0.; 7];
-            derivative_windowed_into(
+            partial_windowed_into(
                 src,
                 direction,
                 6,

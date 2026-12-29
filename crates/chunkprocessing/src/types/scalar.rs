@@ -1,5 +1,11 @@
 //! Storage policies selected at compile time. No dynamic dtype in a pixel loop.
 
+/// Sample type shared by the input, workspace and output of [`Operator`](crate::derivatives::Operator).
+/// The supported types are `f32` and `f64`.
+pub trait OperatorSample: Scalar {}
+impl OperatorSample for f32 {}
+impl OperatorSample for f64 {}
+
 /// Compare each source sample with a threshold or the corresponding sample of another image.
 ///
 /// The source is always the left operand. Comparisons use the source type's

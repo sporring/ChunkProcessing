@@ -4,8 +4,8 @@ mod allocations;
 mod fft;
 mod inputs;
 use chunkprocessing::{
-    intensity, maximum_windowed_into, reductions::Statistics, threshold_into, BinaryView,
-    BinaryViewMut, Comparison::GreaterOrEqual, PlaneWindow, Shape, View, ViewMut, Window,
+    intensity, maximum_windowed_into, reductions::Statistics, BinaryView, BinaryViewMut,
+    Comparison::GreaterOrEqual, PlaneWindow, Shape, View, ViewMut, Window,
 };
 use inputs::data;
 use std::{hint::black_box, time::Instant};
@@ -120,13 +120,14 @@ fn linear(h: usize, w: usize, samples: usize, bandwidth_only: bool) {
     });
     let expected: Vec<_> = x.iter().map(|&v| u8::from(v >= 32768)).collect();
     measure("threshold_u16", shape, 0, samples, &expected, |d| {
-        threshold_into(
-            View::new(black_box(&x), Shape::new([x.len() as u64]).unwrap()).unwrap(),
-            32768,
-            GreaterOrEqual,
-            ViewMut::new(d, Shape::new([x.len() as u64]).unwrap()).unwrap(),
-        )
-        .unwrap()
+        View::new(black_box(&x), Shape::new([x.len() as u64]).unwrap())
+            .unwrap()
+            .compare_into(
+                32768,
+                GreaterOrEqual,
+                ViewMut::new(d, Shape::new([x.len() as u64]).unwrap()).unwrap(),
+            )
+            .unwrap()
     });
     if bandwidth_only {
         return;
@@ -141,13 +142,14 @@ fn linear(h: usize, w: usize, samples: usize, bandwidth_only: bool) {
         samples,
         &[count],
         |d| {
-            threshold_into(
-                View::new(black_box(&x), Shape::new([x.len() as u64]).unwrap()).unwrap(),
-                32768,
-                GreaterOrEqual,
-                ViewMut::new(&mut bytes, Shape::new([x.len() as u64]).unwrap()).unwrap(),
-            )
-            .unwrap();
+            View::new(black_box(&x), Shape::new([x.len() as u64]).unwrap())
+                .unwrap()
+                .compare_into(
+                    32768,
+                    GreaterOrEqual,
+                    ViewMut::new(&mut bytes, Shape::new([x.len() as u64]).unwrap()).unwrap(),
+                )
+                .unwrap();
             d[0] = BinaryView::bytes(&bytes, mask_shape).unwrap().count();
         },
     );
@@ -306,7 +308,7 @@ fn axis_passes(h: usize, w: usize, samples: usize, x: &[u16], sweep: bool) {
         let oracle: Vec<_> = (0..h * w)
             .map(|i| {
                 let mut sum = 0f32;
-                for (j, &k) in taps.iter().enumerate() {
+                for (j, &k) in taps.iter().rev().enumerate() {
                     let col = i % w + j;
                     if (r..w + r).contains(&col) {
                         sum = a[i + j - r].mul_add(k, sum);

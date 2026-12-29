@@ -11,7 +11,7 @@ public static unsafe partial class Native
     private static extern int cp_v1_prepare_equalization(
         ulong* counts, ulong countsLength, ulong* prefix, ulong prefixLength, ulong* rank,
         ulong rankLength);
-    /// <summary>Build counts.Length + 1 cumulative entries and reset one replay rank per bin.</summary>
+    /// <summary>Prepare a histogram for repeated equalization by writing counts.Length + 1 cumulative counts and resetting one occurrence rank per bin.</summary>
     /// <param name="counts">Population of each histogram bin in coordinate order.</param>
     /// <param name="prefix">Output of length counts.Length + 1, starting at zero.</param>
     /// <param name="rank">One output per bin, reset to zero.</param>
@@ -30,7 +30,7 @@ public static unsafe partial class Native
     private static extern int cp_v1_equalize_prepared_dense_u8(
         byte* src, ulong srcLength, ulong* prefix, ulong prefixLength, ulong* rank, ulong rankLength,
         byte* dst, ulong dstLength);
-    /// <summary>Replay a prefix from PrepareEqualization. Keep it immutable. Only visited bins are checked. Discard output and ranks after failure.</summary>
+    /// <summary>Equalize the next span using the cumulative counts from PrepareEqualization. Keep it immutable. Only visited bins are checked. Discard output and ranks after failure.</summary>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="prefix">Cumulative counts starting at zero, with one more entry than bins.</param>
     /// <param name="rank">Mutable occurrence index per bin. Reuse across consecutive spans in one sweep.</param>
@@ -52,7 +52,7 @@ public static unsafe partial class Native
     private static extern int cp_v1_equalize_dense_u8(
         byte* src, ulong srcLength, ulong* counts, ulong countsLength, ulong* prefix,
         ulong prefixLength, ulong* rank, ulong rankLength, byte* dst, ulong dstLength);
-    /// <summary>Replay a dense histogram in sample order. Reuse prefix and advancing rank across spans.</summary>
+    /// <summary>Equalize intensities in sample order using one histogram bin per possible input value. Reuse prefix and advancing rank across spans.</summary>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="counts">Population of each histogram bin in coordinate order.</param>
     /// <param name="prefix">Cumulative counts starting at zero, with one more entry than bins.</param>
@@ -105,7 +105,7 @@ public static unsafe partial class Native
         byte* src, ulong srcLength, double* leftEdges, ulong leftEdgesLength, ulong* counts,
         ulong countsLength, ulong* prefix, ulong prefixLength, ulong* rank, ulong rankLength,
         byte* dst, ulong dstLength);
-    /// <summary>Replay a left-edge histogram with caller-owned prefix and running ranks.</summary>
+    /// <summary>Equalize intensities using histogram bins defined by their left edges, with caller-owned cumulative counts and running ranks.</summary>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="leftEdges">Increasing left edges in input intensity units, one per bin.</param>
     /// <param name="counts">Population of each histogram bin in coordinate order.</param>
@@ -241,7 +241,7 @@ public static unsafe partial class Native
     private static extern int cp_v1_equalize_prepared_dense_i8(
         sbyte* src, ulong srcLength, ulong* prefix, ulong prefixLength, ulong* rank,
         ulong rankLength, sbyte* dst, ulong dstLength);
-    /// <summary>Replay a prefix from PrepareEqualization. Keep it immutable. Only visited bins are checked. Discard output and ranks after failure.</summary>
+    /// <summary>Equalize the next span using the cumulative counts from PrepareEqualization. Keep it immutable. Only visited bins are checked. Discard output and ranks after failure.</summary>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="prefix">Cumulative counts starting at zero, with one more entry than bins.</param>
     /// <param name="rank">Mutable occurrence index per bin. Reuse across consecutive spans in one sweep.</param>
@@ -263,7 +263,7 @@ public static unsafe partial class Native
     private static extern int cp_v1_equalize_dense_i8(
         sbyte* src, ulong srcLength, ulong* counts, ulong countsLength, ulong* prefix,
         ulong prefixLength, ulong* rank, ulong rankLength, sbyte* dst, ulong dstLength);
-    /// <summary>Replay a dense histogram in sample order. Reuse prefix and advancing rank across spans.</summary>
+    /// <summary>Equalize intensities in sample order using one histogram bin per possible input value. Reuse prefix and advancing rank across spans.</summary>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="counts">Population of each histogram bin in coordinate order.</param>
     /// <param name="prefix">Cumulative counts starting at zero, with one more entry than bins.</param>
@@ -317,7 +317,7 @@ public static unsafe partial class Native
         sbyte* src, ulong srcLength, double* leftEdges, ulong leftEdgesLength, ulong* counts,
         ulong countsLength, ulong* prefix, ulong prefixLength, ulong* rank, ulong rankLength,
         sbyte* dst, ulong dstLength);
-    /// <summary>Replay a left-edge histogram with caller-owned prefix and running ranks.</summary>
+    /// <summary>Equalize intensities using histogram bins defined by their left edges, with caller-owned cumulative counts and running ranks.</summary>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="leftEdges">Increasing left edges in input intensity units, one per bin.</param>
     /// <param name="counts">Population of each histogram bin in coordinate order.</param>
@@ -453,7 +453,7 @@ public static unsafe partial class Native
     private static extern int cp_v1_equalize_prepared_dense_u16(
         ushort* src, ulong srcLength, ulong* prefix, ulong prefixLength, ulong* rank,
         ulong rankLength, ushort* dst, ulong dstLength);
-    /// <summary>Replay a prefix from PrepareEqualization. Keep it immutable. Only visited bins are checked. Discard output and ranks after failure.</summary>
+    /// <summary>Equalize the next span using the cumulative counts from PrepareEqualization. Keep it immutable. Only visited bins are checked. Discard output and ranks after failure.</summary>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="prefix">Cumulative counts starting at zero, with one more entry than bins.</param>
     /// <param name="rank">Mutable occurrence index per bin. Reuse across consecutive spans in one sweep.</param>
@@ -475,7 +475,7 @@ public static unsafe partial class Native
     private static extern int cp_v1_equalize_dense_u16(
         ushort* src, ulong srcLength, ulong* counts, ulong countsLength, ulong* prefix,
         ulong prefixLength, ulong* rank, ulong rankLength, ushort* dst, ulong dstLength);
-    /// <summary>Replay a dense histogram in sample order. Reuse prefix and advancing rank across spans.</summary>
+    /// <summary>Equalize intensities in sample order using one histogram bin per possible input value. Reuse prefix and advancing rank across spans.</summary>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="counts">Population of each histogram bin in coordinate order.</param>
     /// <param name="prefix">Cumulative counts starting at zero, with one more entry than bins.</param>
@@ -529,7 +529,7 @@ public static unsafe partial class Native
         ushort* src, ulong srcLength, double* leftEdges, ulong leftEdgesLength, ulong* counts,
         ulong countsLength, ulong* prefix, ulong prefixLength, ulong* rank, ulong rankLength,
         ushort* dst, ulong dstLength);
-    /// <summary>Replay a left-edge histogram with caller-owned prefix and running ranks.</summary>
+    /// <summary>Equalize intensities using histogram bins defined by their left edges, with caller-owned cumulative counts and running ranks.</summary>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="leftEdges">Increasing left edges in input intensity units, one per bin.</param>
     /// <param name="counts">Population of each histogram bin in coordinate order.</param>
@@ -665,7 +665,7 @@ public static unsafe partial class Native
     private static extern int cp_v1_equalize_prepared_dense_i16(
         short* src, ulong srcLength, ulong* prefix, ulong prefixLength, ulong* rank,
         ulong rankLength, short* dst, ulong dstLength);
-    /// <summary>Replay a prefix from PrepareEqualization. Keep it immutable. Only visited bins are checked. Discard output and ranks after failure.</summary>
+    /// <summary>Equalize the next span using the cumulative counts from PrepareEqualization. Keep it immutable. Only visited bins are checked. Discard output and ranks after failure.</summary>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="prefix">Cumulative counts starting at zero, with one more entry than bins.</param>
     /// <param name="rank">Mutable occurrence index per bin. Reuse across consecutive spans in one sweep.</param>
@@ -687,7 +687,7 @@ public static unsafe partial class Native
     private static extern int cp_v1_equalize_dense_i16(
         short* src, ulong srcLength, ulong* counts, ulong countsLength, ulong* prefix,
         ulong prefixLength, ulong* rank, ulong rankLength, short* dst, ulong dstLength);
-    /// <summary>Replay a dense histogram in sample order. Reuse prefix and advancing rank across spans.</summary>
+    /// <summary>Equalize intensities in sample order using one histogram bin per possible input value. Reuse prefix and advancing rank across spans.</summary>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="counts">Population of each histogram bin in coordinate order.</param>
     /// <param name="prefix">Cumulative counts starting at zero, with one more entry than bins.</param>
@@ -741,7 +741,7 @@ public static unsafe partial class Native
         short* src, ulong srcLength, double* leftEdges, ulong leftEdgesLength, ulong* counts,
         ulong countsLength, ulong* prefix, ulong prefixLength, ulong* rank, ulong rankLength,
         short* dst, ulong dstLength);
-    /// <summary>Replay a left-edge histogram with caller-owned prefix and running ranks.</summary>
+    /// <summary>Equalize intensities using histogram bins defined by their left edges, with caller-owned cumulative counts and running ranks.</summary>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="leftEdges">Increasing left edges in input intensity units, one per bin.</param>
     /// <param name="counts">Population of each histogram bin in coordinate order.</param>
@@ -905,7 +905,7 @@ public static unsafe partial class Native
         uint* src, ulong srcLength, double* leftEdges, ulong leftEdgesLength, ulong* counts,
         ulong countsLength, ulong* prefix, ulong prefixLength, ulong* rank, ulong rankLength,
         uint* dst, ulong dstLength);
-    /// <summary>Replay a left-edge histogram with caller-owned prefix and running ranks.</summary>
+    /// <summary>Equalize intensities using histogram bins defined by their left edges, with caller-owned cumulative counts and running ranks.</summary>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="leftEdges">Increasing left edges in input intensity units, one per bin.</param>
     /// <param name="counts">Population of each histogram bin in coordinate order.</param>
@@ -1069,7 +1069,7 @@ public static unsafe partial class Native
         int* src, ulong srcLength, double* leftEdges, ulong leftEdgesLength, ulong* counts,
         ulong countsLength, ulong* prefix, ulong prefixLength, ulong* rank, ulong rankLength,
         int* dst, ulong dstLength);
-    /// <summary>Replay a left-edge histogram with caller-owned prefix and running ranks.</summary>
+    /// <summary>Equalize intensities using histogram bins defined by their left edges, with caller-owned cumulative counts and running ranks.</summary>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="leftEdges">Increasing left edges in input intensity units, one per bin.</param>
     /// <param name="counts">Population of each histogram bin in coordinate order.</param>
@@ -1234,7 +1234,7 @@ public static unsafe partial class Native
         float* src, ulong srcLength, double* leftEdges, ulong leftEdgesLength, ulong* counts,
         ulong countsLength, ulong* prefix, ulong prefixLength, ulong* rank, ulong rankLength,
         float* dst, ulong dstLength);
-    /// <summary>Replay a left-edge histogram with caller-owned prefix and running ranks.</summary>
+    /// <summary>Equalize intensities using histogram bins defined by their left edges, with caller-owned cumulative counts and running ranks.</summary>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="leftEdges">Increasing left edges in input intensity units, one per bin.</param>
     /// <param name="counts">Population of each histogram bin in coordinate order.</param>
@@ -1399,7 +1399,7 @@ public static unsafe partial class Native
         double* src, ulong srcLength, double* leftEdges, ulong leftEdgesLength, ulong* counts,
         ulong countsLength, ulong* prefix, ulong prefixLength, ulong* rank, ulong rankLength,
         double* dst, ulong dstLength);
-    /// <summary>Replay a left-edge histogram with caller-owned prefix and running ranks.</summary>
+    /// <summary>Equalize intensities using histogram bins defined by their left edges, with caller-owned cumulative counts and running ranks.</summary>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="leftEdges">Increasing left edges in input intensity units, one per bin.</param>
     /// <param name="counts">Population of each histogram bin in coordinate order.</param>

@@ -41,7 +41,7 @@ fn select<P>(planes: &[P], first_z: usize, range: Range<usize>) -> Result<&[P]> 
 /// global output Z. Reuse this window while all its inputs remain live.
 ///
 /// ```
-/// # fn main() -> Result<(), Box<dyn std::error::Error>> {
+/// # fn main() -> Result<(), chunkprocessing::ImageError> {
 /// use chunkprocessing::{PlaneWindow, Shape};
 /// let planes: [&[u16]; 2] = [&[7, 9], &[3, 5]];
 /// let src = PlaneWindow::new(Shape::new([100, 1, 2])?, 40, &planes)?;
@@ -104,7 +104,8 @@ impl<'a, T, P: AsRef<[T]>> PlaneWindow<'a, T, P> {
         })
     }
 
-    /// Logical depth, height and width, including any unavailable planes.
+    /// Return the depth, height and width of the full volume, including planes outside this
+    /// window.
     pub fn shape(&self) -> Shape<3> {
         self.shape
     }
@@ -114,7 +115,7 @@ impl<'a, T, P: AsRef<[T]>> PlaneWindow<'a, T, P> {
         self.shape.extents().map(|n| n as usize)
     }
 
-    /// Global Z coordinates of the available planes.
+    /// Return the half-open range of global Z indices covered by the borrowed planes.
     pub fn range(&self) -> Range<usize> {
         self.first_z..self.first_z + self.planes.len()
     }
@@ -144,14 +145,14 @@ impl<'a, T, P: AsRef<[T]>> PlaneWindow<'a, T, P> {
 /// Reuse the window for every output whose required planes are available.
 ///
 /// ```
-/// # fn main() -> Result<(), Box<dyn std::error::Error>> {
+/// # fn main() -> Result<(), chunkprocessing::ImageError> {
 /// use chunkprocessing::{Ball, BinaryPlaneWindow, BinaryViewMut, Shape};
 /// let shape = Shape::new([100, 1, 65])?;
 /// let planes: [&[u64]; 2] = [&[1, 0], &[0, 1]];
 /// let src = BinaryPlaneWindow::packed(shape, 40, &planes)?;
 /// let mut mask = [0u64; 2];
 /// let dst = BinaryViewMut::packed(&mut mask, Shape::new([1, 65])?)?;
-/// let z_pass = Ball::new(1)?.approximate().decompose().nth(2).ok_or("missing Z pass")?;
+/// let z_pass = Ball::new(1)?.approximate().decompose().nth(2).ok_or(chunkprocessing::ImageError::Kernel)?;
 /// z_pass.dilate(src, 40, dst)?;
 /// assert_eq!(mask, [1, 1]);
 /// # Ok(())
@@ -257,12 +258,12 @@ impl<'a> BinaryPlaneWindow<'a> {
 }
 
 impl<'a, B, P> BinaryPlaneWindow<'a, B, P> {
-    /// Logical volume dimensions in pixels, including unavailable planes.
+    /// Return the full mask dimensions in pixels, including planes outside this window.
     pub fn shape(&self) -> Shape<3> {
         self.shape
     }
 
-    /// Global Z coordinates of the available planes.
+    /// Return the half-open range of global Z indices covered by the borrowed planes.
     pub fn range(&self) -> Range<usize> {
         let n = match self.planes {
             BinaryPlanes::Bytes(p) => p.len(),

@@ -1,5 +1,5 @@
 //! Time the public scalar Jacobi solver without a per-voxel ABI transition.
-use chunkprocessing::{structure_tensor::eigen3, SymmetricMatrix3};
+use chunkprocessing::{linear_algebra::eigen3, SymmetricMatrix3};
 use std::{fs, io::Write, time::Instant};
 
 fn main() {

@@ -3,10 +3,10 @@ use chunkprocessing::View;
 use chunkprocessing::ViewMut;
 use chunkprocessing::{
     convolve_xy_plane_into,
-    derivative::gradient_plane_with_boundary_into,
+    derivatives::gradient_plane_with_boundary_into,
     keypoints::{strict_maxima_plane_into, tensor_response3_into, TensorResponse::*},
     Axis,
-    PlaneBoundary::*,
+    Boundary::*,
 };
 use chunkprocessing::{PlaneWindow, SymmetricMatrix3};
 
@@ -183,7 +183,7 @@ fn physical_xy_edges_do_not_replace_z_neighbors() {
         let n = h * w;
         let src: Vec<_> = (0..n).map(|i| i as f32 + 1.).collect();
         let taps = [1., 2., 3., 5., 8., 13., 21.];
-        for boundary in [Replicate, Zero] {
+        for boundary in [Nearest, Zero] {
             for axis in [Axis::X, Axis::Y] {
                 let mut out = vec![0.; n];
                 convolve_xy_plane_into(
@@ -201,9 +201,9 @@ fn physical_xy_edges_do_not_replace_z_neighbors() {
                         (w, h, i / w)
                     };
                     let mut expected = 0.;
-                    for (k, tap) in taps.iter().enumerate() {
+                    for (k, tap) in taps.iter().rev().enumerate() {
                         let j = (pos + k) as isize - 3;
-                        if boundary == Replicate || (0..len as isize).contains(&j) {
+                        if boundary == Nearest || (0..len as isize).contains(&j) {
                             expected += tap
                                 * src
                                     [i - pos * step + j.clamp(0, len as isize - 1) as usize * step];
@@ -222,7 +222,7 @@ fn physical_xy_edges_do_not_replace_z_neighbors() {
             )
             .unwrap(),
             1,
-            Replicate,
+            Nearest,
             g.each_mut().map(Vec::as_mut_slice),
         )
         .unwrap();
@@ -242,7 +242,7 @@ fn physical_xy_edges_do_not_replace_z_neighbors() {
 
 #[test]
 fn hessian_scores_and_replicated_diagonals() {
-    use chunkprocessing::derivative::{
+    use chunkprocessing::derivatives::{
         hessian_plane_with_boundary_into, laplacian_plane_with_boundary_into,
     };
     use chunkprocessing::keypoints::{hessian_response3_into, HessianResponse::*};
@@ -281,14 +281,14 @@ fn hessian_scores_and_replicated_diagonals() {
         hessian_plane_with_boundary_into(
             PlaneWindow::new(Shape::new([3, h as u64, w as u64]).unwrap(), 0, &refs).unwrap(),
             1,
-            Replicate,
+            Nearest,
             SymmetricMatrix3::from_array(f.each_mut().map(Vec::as_mut_slice)),
         )
         .unwrap();
         laplacian_plane_with_boundary_into(
             PlaneWindow::new(Shape::new([3, h as u64, w as u64]).unwrap(), 0, &refs).unwrap(),
             1,
-            Replicate,
+            Nearest,
             [&mut lap],
         )
         .unwrap();
@@ -460,4 +460,54 @@ fn dog_is_independent_of_z_groups_and_workers() {
             .collect::<Vec<_>>()
     });
     assert_eq!(resident, split);
+}
+
+#[test]
+fn xy_stencils_validate_shared_boundary_before_writing() -> Result<(), chunkprocessing::ImageError>
+{
+    use chunkprocessing::{derivatives::laplacian_into, types::Boundary, ImageError};
+    let line = [1., 3., 6.];
+    let shape = Shape::new([1, 3])?;
+    let domain = Shape::new([1, 1, 3])?;
+    let table = [line.as_slice()];
+    let planes = PlaneWindow::new(domain, 0, &table)?;
+    for edge in [
+        Boundary::Periodic,
+        Boundary::Mirror,
+        Boundary::Reflect,
+        Boundary::Constant,
+    ] {
+        let mut out = [77.; 3];
+        assert_eq!(
+            convolve_xy_plane_into(
+                View::new(&line, shape)?,
+                Axis::X,
+                &[1., 2., 3.],
+                edge,
+                ViewMut::new(&mut out, shape)?
+            ),
+            Err(ImageError::Kernel)
+        );
+        assert_eq!(
+            laplacian_into(
+                View::new(&line, domain)?,
+                edge,
+                ViewMut::new(&mut out, domain)?
+            ),
+            Err(ImageError::Kernel)
+        );
+        let mut fields = [[77.; 3]; 3];
+        assert_eq!(
+            gradient_plane_with_boundary_into(
+                planes,
+                0,
+                edge,
+                fields.each_mut().map(|p| &mut p[..])
+            ),
+            Err(ImageError::Kernel)
+        );
+        assert_eq!(fields, [[77.; 3]; 3]);
+        assert_eq!(out, [77.; 3]);
+    }
+    Ok(())
 }

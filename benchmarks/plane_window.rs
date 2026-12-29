@@ -1,7 +1,7 @@
 //! Compare the pre-window plane API, one checked window per call and reuse.
 //! Build against two libraries as described in PLANE_WINDOW.md at 2bb1331.
 use chunkprocessing::Shape;
-use chunkprocessing::{derivative, median, PlaneWindow, ViewMut};
+use chunkprocessing::{derivatives, median, PlaneWindow, ViewMut};
 use std::{hint::black_box, time::Instant};
 
 const FIRST: usize = 40;
@@ -64,6 +64,9 @@ fn main() {
         let retained = PlaneWindow::new(domain, FIRST, &table).unwrap();
         let taps: [f32; 27] = std::array::from_fn(|i| (1 + i % 3) as f32 / 32.);
         let mut scratch = [0.; 27];
+        // Match the sampling order of the pre-0.2 control.
+        let mut kernel = taps;
+        kernel.reverse();
         for op in ["fixed", "axis_z", "laplacian", "median"] {
             measure(op, w, f32::NAN, |mode, z, dst| {
                 let first = z - 1;
@@ -109,7 +112,7 @@ fn main() {
                             src,
                             z,
                             chunkprocessing::View::new(
-                                &taps,
+                                &kernel,
                                 chunkprocessing::Shape::new([3; 3]).unwrap(),
                             )
                             .unwrap(),
@@ -120,11 +123,11 @@ fn main() {
                             src,
                             z,
                             chunkprocessing::Axis::Z,
-                            &taps[..3],
+                            &kernel[24..],
                             dst,
                         )
                         .unwrap(),
-                        "laplacian" => derivative::laplacian_plane_into(src, z, [dst]).unwrap(),
+                        "laplacian" => derivatives::laplacian_plane_into(src, z, [dst]).unwrap(),
                         _ => median::median_plane_into(
                             src,
                             z,

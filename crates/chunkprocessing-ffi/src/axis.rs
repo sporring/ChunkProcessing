@@ -1,6 +1,6 @@
 //! Axis passes share the fixed-plane arithmetic and validate axis-specific support.
 use super::*;
-use chunkprocessing::{axis_input_range, convolve_axis_plane_into, Axis};
+use chunkprocessing::{convolution::required_z_planes, convolve_axis_plane_into, Axis};
 
 fn axis(code: i32) -> Result<Axis, i32> {
     match code {
@@ -23,7 +23,7 @@ pub unsafe extern "C" fn cp_v1_axis_range(
 ) -> i32 {
     status(|| {
         range(pair, 2)?;
-        let r = axis_input_range(size(depth)?, size(z)?, axis(code)?, size(count)?)
+        let r = required_z_planes(size(depth)?, size(z)?, axis(code)?, size(count)?)
             .map_err(|_| INVALID)?;
         // SAFETY: active output length is fixed and checked.
         unsafe {
@@ -55,7 +55,7 @@ macro_rules! axis_export {
         ) -> i32 {
             status(|| {
                 let axis = axis(code)?;
-                axis_input_range(size(depth)?, size(z)?, axis, size(n)?).map_err(|_| INVALID)?;
+                required_z_planes(size(depth)?, size(z)?, axis, size(n)?).map_err(|_| INVALID)?;
                 let kernel = match axis {
                     Axis::X => [1, 1, n],
                     Axis::Y => [1, n, 1],
@@ -144,11 +144,11 @@ pub unsafe extern "C" fn cp_v1_convolve_xy_f32(
     dst: *mut f32,
     len: u64,
 ) -> i32 {
-    use chunkprocessing::{convolve_xy_plane_into, PlaneBoundary};
+    use chunkprocessing::{convolve_xy_plane_into, Boundary};
     status(|| {
         let edge = match boundary {
-            0 => PlaneBoundary::Zero,
-            1 => PlaneBoundary::Replicate,
+            0 => Boundary::Zero,
+            1 => Boundary::Nearest,
             _ => return Err(INVALID),
         };
         if n != len || h.checked_mul(w) != Some(len) {

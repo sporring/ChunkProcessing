@@ -1,6 +1,8 @@
 use chunkprocessing::{
-    gaussian, Boundary, Convolution, Gaussian, GaussianOptions, GaussianSupport, ImageError,
-    PassOrder, Precision, Rounding, Shape, View, ViewMut, Window,
+    convolution::{
+        self, Gaussian, GaussianOptions, GaussianSupport, PassOrder, Precision, Rounding,
+    },
+    Boundary, ImageError, Kernel, Shape, View, ViewMut, Window,
 };
 
 #[test]
@@ -10,11 +12,11 @@ fn default_and_independent_boundary() {
     let g = Gaussian::new([0., 0., 1.]).unwrap();
     assert_eq!(g.radii(), [0, 0, 4]);
     let mut dst = [99.; 3];
-    g.apply(input, &mut [], ViewMut::new(&mut dst, dims).unwrap())
+    g.apply_with_workspace(input, &mut [], ViewMut::new(&mut dst, dims).unwrap())
         .unwrap();
     assert!(dst.iter().all(|v| (*v - 1.).abs() < 1e-14));
     let g = g.boundary(Boundary::Zero);
-    g.apply(input, &mut [], ViewMut::new(&mut dst, dims).unwrap())
+    g.apply_with_workspace(input, &mut [], ViewMut::new(&mut dst, dims).unwrap())
         .unwrap();
     let t = |x: i32| (-0.5 * (x * x) as f64).exp();
     let total: f64 = (-4..=4).map(t).sum();
@@ -23,7 +25,7 @@ fn default_and_independent_boundary() {
         assert!((v - expected).abs() < 1e-14);
     }
     let g = Gaussian::new([0., 0., 1.]).unwrap();
-    gaussian::gaussian_with_boundary_into(
+    convolution::gaussian_with_boundary_into(
         input,
         &g,
         Boundary::Periodic,
@@ -108,7 +110,7 @@ fn gaussian_controls_are_independent_across_seams() {
                             };
                         }
                     }
-                    let n = g.workspace_len(shape).unwrap();
+                    let n = g.required_workspace(shape).unwrap();
                     assert_eq!(n, if order == PassOrder::Xyz { 32 } else { 16 });
                     let mut dst = [99; 24];
                     let mut work = vec![0; n];
@@ -132,30 +134,30 @@ fn fixed_and_separable_borrow_coefficients_and_check_before_mutation() {
     let src = View::new(&[1u16, 3, 5], Shape::new(shape).unwrap()).unwrap();
     let mut out = [99; 3];
     let fixed =
-        Convolution::new(View::new(&[1f32, 2., 3.], Shape::new(shape).unwrap()).unwrap()).unwrap();
-    assert_eq!(fixed.workspace_len(src.shape()).unwrap(), 0);
+        Kernel::new(View::new(&[1f32, 2., 3.], Shape::new(shape).unwrap()).unwrap()).unwrap();
+    assert_eq!(fixed.required_workspace(src.shape()).unwrap(), 0);
     fixed
-        .apply(
+        .convolve_with_workspace(
             src,
             &mut [],
             ViewMut::new(&mut out, Shape::new(shape).unwrap()).unwrap(),
         )
         .unwrap();
-    assert_eq!(out, [11, 22, 13]);
-    let sep = Convolution::separable([&[0.5f32][..], &[2.], &[1.]]).unwrap();
-    let n = sep.workspace_len(src.shape()).unwrap();
+    assert_eq!(out, [5, 14, 19]);
+    let sep = Kernel::separable([&[0.5f32][..], &[2.], &[1.]]).unwrap();
+    let n = sep.required_workspace(src.shape()).unwrap();
     assert_eq!(n, 6);
     let mut work = [77; 7];
     assert_eq!(
-        sep.apply(
+        sep.convolve_with_workspace(
             src,
             &mut work[..n - 1],
             ViewMut::new(&mut out, Shape::new(shape).unwrap()).unwrap()
         ),
         Err(ImageError::Workspace)
     );
-    assert_eq!(out, [11, 22, 13]);
-    sep.apply(
+    assert_eq!(out, [5, 14, 19]);
+    sep.convolve_with_workspace(
         src,
         &mut work,
         ViewMut::new(&mut out, Shape::new(shape).unwrap()).unwrap(),
@@ -164,17 +166,14 @@ fn fixed_and_separable_borrow_coefficients_and_check_before_mutation() {
     assert_eq!(out, [0, 4, 4]);
     assert_eq!(work[n], 77);
     for taps in [&[][..], &[1., 2.], &[f32::NAN]] {
-        assert!(Convolution::separable([taps, &[1.], &[1.]]).is_err());
+        assert!(Kernel::separable([taps, &[1.], &[1.]]).is_err());
     }
     assert!(
-        Convolution::new(View::new(&[f32::INFINITY], Shape::new([1; 3]).unwrap()).unwrap())
-            .is_err()
+        Kernel::new(View::new(&[f32::INFINITY], Shape::new([1; 3]).unwrap()).unwrap()).is_err()
     );
-    assert!(
-        Convolution::new(View::new(&[1f32; 2], Shape::new([1, 1, 2]).unwrap()).unwrap()).is_err()
-    );
+    assert!(Kernel::new(View::new(&[1f32; 2], Shape::new([1, 1, 2]).unwrap()).unwrap()).is_err());
     assert_eq!(
-        sep.workspace_len(Shape::new([1, u64::MAX, 2]).unwrap()),
+        sep.required_workspace(Shape::new([1, u64::MAX, 2]).unwrap()),
         Err(ImageError::Overflow)
     );
 }
@@ -196,13 +195,13 @@ fn asymmetric_factors_follow_xyz_on_independent_planes() {
         })
         .collect();
     let taps = [&[1f64, 2., -3.][..], &[-1., 2., 3.], &[2., 1., -1.]];
-    let c = Convolution::separable(taps).unwrap();
-    let mut work = vec![0.; c.workspace_len(shape).unwrap()];
+    let c = Kernel::separable(taps).unwrap();
+    let mut work = vec![0.; c.required_workspace(shape).unwrap()];
     assert_eq!(work.len(), 24);
     let mut dst = [-99.; 36];
     let input = Window::slabs(shape, 0, &views[1..4]).unwrap();
     assert_eq!(
-        c.apply_windowed(
+        c.convolve_windowed(
             input,
             &mut work,
             ViewMut::new(&mut dst, Shape::new([1, 2, 3]).unwrap())
@@ -216,7 +215,7 @@ fn asymmetric_factors_follow_xyz_on_independent_planes() {
     for (start, end) in [(0usize, 2usize), (2, 3), (3, 6)] {
         let input =
             Window::slabs(shape, 0, &views[start.saturating_sub(1)..(end + 1).min(6)]).unwrap();
-        c.apply_windowed(
+        c.convolve_windowed(
             input,
             &mut work,
             ViewMut::new(
@@ -231,9 +230,9 @@ fn asymmetric_factors_follow_xyz_on_independent_planes() {
     }
     for (i, v) in dst.into_iter().enumerate() {
         let mut sum = 0.;
-        for (dz, &a) in taps[2].iter().enumerate() {
-            for (dy, &b) in taps[1].iter().enumerate() {
-                for (dx, &w) in taps[0].iter().enumerate() {
+        for (dz, &a) in taps[2].iter().rev().enumerate() {
+            for (dy, &b) in taps[1].iter().rev().enumerate() {
+                for (dx, &w) in taps[0].iter().rev().enumerate() {
                     let (z, y, x) = (i / 6 + dz, i / 3 % 2 + dy, i % 3 + dx);
                     if (1..=6).contains(&z) && (1..=2).contains(&y) && (1..=3).contains(&x) {
                         sum += data[z - 1][(y - 1) * 3 + x - 1] * a * b * w;
@@ -271,8 +270,8 @@ fn wide_asymmetric_factors_match_axis_calls_for_every_type() {
             }
             let mut out = [0 as $t; 268];
             let mut work = [0 as $t; 402];
-            let c = Convolution::separable(taps).unwrap();
-            c.apply(
+            let c = Kernel::separable(taps).unwrap();
+            c.convolve_with_workspace(
                 View::new(&data, shape).unwrap(),
                 &mut work,
                 ViewMut::new(&mut out, shape).unwrap(),
@@ -319,9 +318,9 @@ fn configured_gaussian_wide_reflections_and_partial_rows() {
             };
             for sigma in [[0., 0., 1.], [1., 0., 1.], [1., 1., 0.], [1.; 3]] {
                 let plan = Gaussian::with_options(sigma, Some([6, 3, 4]), opts).unwrap();
-                let mut work = vec![0.; plan.workspace_len(shape).unwrap()];
+                let mut work = vec![0.; plan.required_workspace(shape).unwrap()];
                 let mut want = [0.; 142];
-                plan.apply(
+                plan.apply_with_workspace(
                     View::new(&data, shape).unwrap(),
                     &mut work,
                     ViewMut::new(&mut want, shape).unwrap(),

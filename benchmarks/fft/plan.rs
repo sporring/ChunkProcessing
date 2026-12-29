@@ -37,7 +37,7 @@ fn run([d, h, w]: [usize; 3]) {
     let xy = Plan::real(Shape::new([1, h as u64, w as u64]).unwrap()).unwrap();
     let z = Plan::complex_1d(d).unwrap();
     let plans = [old_ms, xyz_ms, ms(t)];
-    let count = |p: &Plan| p.work_len(false).max(p.work_len(true));
+    let count = |p: &Plan| p.forward_work_len().max(p.inverse_work_len());
     let mut work = vec![C::default(); count(&xyz).max(count(&xy)).max(count(&z))];
     let mut expected = vec![[0.; 2]; d * cols];
     FftPlan::new(Shape::new([d as u64, h as u64, w as u64]).unwrap(), d)
@@ -58,8 +58,7 @@ fn run([d, h, w]: [usize; 3]) {
                     for (s, f) in src.chunks_exact(w * h).zip(&mut slabs) {
                         xy.forward_real_into(s, &mut row, &mut work, f).unwrap();
                     }
-                    z.complex_1d_in_place(&mut slabs, cols, false, &mut work)
-                        .unwrap();
+                    z.forward_1d_in_place(&mut slabs, cols, &mut work).unwrap();
                 }
             }
             let fwd = ms(t);
@@ -72,13 +71,12 @@ fn run([d, h, w]: [usize; 3]) {
             match id {
                 0 => old.inverse_real_into(&mut reference, &mut dst).unwrap(),
                 1 => xyz
-                    .inverse_real_consume(&mut dense, &mut work, &mut dst)
+                    .inverse_real_destructive_into(&mut dense, &mut work, &mut dst)
                     .unwrap(),
                 _ => {
-                    z.complex_1d_in_place(&mut slabs, cols, true, &mut work)
-                        .unwrap();
+                    z.inverse_1d_in_place(&mut slabs, cols, &mut work).unwrap();
                     for (f, s) in slabs.iter_mut().zip(dst.chunks_exact_mut(w * h)) {
-                        xy.inverse_real_consume(f, &mut work, s).unwrap();
+                        xy.inverse_real_destructive_into(f, &mut work, s).unwrap();
                     }
                 }
             }

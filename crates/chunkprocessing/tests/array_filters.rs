@@ -1,6 +1,6 @@
 use chunkprocessing::{
-    derivative::*,
-    gaussian::*,
+    convolution::{gaussian_propagate_into, gaussian_with_boundary_into},
+    derivatives::*,
     morphology::{Neighborhood, Operation, Propagate},
     types::Boundary,
     Gaussian, GaussianOptions, Shape, View, ViewMut,
@@ -28,7 +28,7 @@ fn upper_median_and_reflected_ramp() {
     };
     let mut dst = [99; 8];
     assert_eq!(
-        plan.workspace_len(Operation::Median, Shape::new([2; 3]).unwrap())
+        plan.required_workspace(Operation::Median, Shape::new([2; 3]).unwrap())
             .unwrap(),
         8
     );
@@ -91,7 +91,7 @@ fn boundaries_and_invalid_layouts() {
         .unwrap();
         assert_eq!(out, [expected, 2, 7]);
         assert!(plan
-            .workspace_len(
+            .required_workspace(
                 Operation::Maximum,
                 Shape::new([usize::MAX, 2, 1].map(|n| n as u64)).unwrap()
             )
@@ -126,8 +126,12 @@ fn shared_centered_ramp_and_promoted_sobel() {
     let fixture: serde_json::Value =
         serde_json::from_str(include_str!("../../../tests/fixtures/array-analysis.json")).unwrap();
     let mut x = [0f64; 5];
-    let plan = Analysis::new(Kind::Gradient, Method::Centered, 0., 0.).unwrap();
-    let mut work = vec![0.; plan.workspace_len(Shape::new([1, 1, 5]).unwrap()).unwrap()];
+    let plan = Operator::new(Kind::Gradient, Method::Centered, 0., 0.).unwrap();
+    let mut work = vec![
+        0.;
+        plan.required_workspace(Shape::new([1, 1, 5]).unwrap())
+            .unwrap()
+    ];
     plan.apply(
         View::new(&[0., 1., 2., 3., 4.], Shape::new([1, 1, 5]).unwrap()).unwrap(),
         &mut work,
@@ -151,16 +155,16 @@ fn shared_centered_ramp_and_promoted_sobel() {
 fn fourth_order_extends_before_smoothing() {
     let fixture: serde_json::Value =
         serde_json::from_str(include_str!("../../../tests/fixtures/array-analysis.json")).unwrap();
-    let plan = Analysis::new(Kind::Gradient, Method::Centered4, 1., 0.).unwrap();
-    assert!(Analysis::new(Kind::Hessian, Method::Centered4, 1., 0.).is_err());
+    let plan = Operator::new(Kind::Gradient, Method::Centered4, 1., 0.).unwrap();
+    assert!(Operator::new(Kind::Hessian, Method::Centered4, 1., 0.).is_err());
     assert!(plan
-        .workspace_len(Shape::new([1, 1, usize::MAX].map(|n| n as u64)).unwrap())
+        .required_workspace(Shape::new([1, 1, usize::MAX].map(|n| n as u64)).unwrap())
         .is_err());
     for shape in [[5, 1, 1], [1, 5, 1], [1, 1, 5]] {
         let [_, h, w] = shape;
         let n = 7 * h * w + 12 * (h + w);
         assert_eq!(
-            plan.workspace_len(Shape::new(shape.map(|n| n as u64)).unwrap())
+            plan.required_workspace(Shape::new(shape.map(|n| n as u64)).unwrap())
                 .unwrap(),
             n
         );
@@ -224,7 +228,7 @@ fn float64_propagation_is_independent_of_plane_scratch() {
             }
             for mode in [Reflect, Nearest, Mirror, Periodic, Constant] {
                 for sigma in [[0.8; 3], [0.001, 0.8, 0.001], [0., 0.8, 1.], [0.8, 0., 0.8]] {
-                    let p = Derivative {
+                    let p = GaussianDerivative {
                         sigma,
                         radius: Some([3, 4, 3]),
                         orders: [0; 3],
@@ -258,7 +262,7 @@ fn float64_propagation_is_independent_of_plane_scratch() {
             }
         }
         assert_eq!(*scratch.last().unwrap(), 456.);
-        let p = Derivative {
+        let p = GaussianDerivative {
             sigma: [0.8; 3],
             radius: None,
             orders: [0; 3],

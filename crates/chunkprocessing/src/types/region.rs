@@ -1,7 +1,11 @@
 //! Global sample coordinates are independent of addressable local storage.
 use std::array::from_fn;
 
-/// Validation or storage failure in a checked image operation.
+/// A validation or storage failure in a numerical operation.
+///
+/// Use `Result<T, ImageError>` to propagate failures with `?` across
+/// image views, morphology, convolution and other numerical operations.
+/// Match on the variant to decide how to recover.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ImageError {
     /// Unsupported number of dimensions.
@@ -24,6 +28,8 @@ pub enum ImageError {
     Coverage,
     /// The kernel or numerical parameters are invalid.
     Kernel,
+    /// The structuring element does not support the requested radius.
+    Radius,
     /// Temporary storage is insufficient or could not be reserved.
     Workspace,
 }
@@ -43,6 +49,7 @@ impl std::fmt::Display for ImageError {
             Self::Window => "invalid input window",
             Self::Coverage => "input window does not cover the required region",
             Self::Kernel => "invalid kernel or numerical parameter",
+            Self::Radius => "ball radius exceeds 32 pixels",
             Self::Workspace => "insufficient workspace",
         })
     }
@@ -76,7 +83,7 @@ impl<const D: usize> Shape<D> {
         }
         Ok(Self(extents))
     }
-    /// Positive axis lengths in logical order.
+    /// Return the length of each image axis in logical order.
     pub fn extents(self) -> [u64; D] {
         self.0
     }
@@ -127,15 +134,15 @@ impl<const D: usize> Region<D> {
         }
         Ok(Self { start: origin, end })
     }
-    /// Inclusive lower coordinates of the region.
+    /// Return the inclusive lower coordinate of the region on each axis.
     pub fn origin(self) -> [u64; D] {
         self.start
     }
-    /// Exclusive upper coordinates of the region.
+    /// Return the exclusive upper coordinate of the region on each axis.
     pub fn end(self) -> [u64; D] {
         self.end
     }
-    /// Length of the region on each axis.
+    /// Return the shape of the region, measured in samples along each axis.
     pub fn shape(self) -> Shape<D> {
         Shape(from_fn(|i| self.end[i] - self.start[i]))
     }

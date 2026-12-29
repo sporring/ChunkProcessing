@@ -1,5 +1,6 @@
 //! Float64 intermediates for integer destinations. The caller owns all variable storage.
-use super::{derivative, Boundary, Derivative};
+use super::{gaussian_derivative, GaussianDerivative};
+use crate::{convolution::normalized_into, Boundary};
 use crate::{region::Result, ImageError, Scalar, Shape, View, ViewMut};
 
 struct Layout {
@@ -12,8 +13,8 @@ struct Layout {
     len: usize,
 }
 
-fn layout(shape: [usize; 3], p: &Derivative) -> Result<Layout> {
-    derivative::validate(p)?;
+fn layout(shape: [usize; 3], p: &GaussianDerivative) -> Result<Layout> {
+    gaussian_derivative::validate(p)?;
     let mut axes = p.passes;
     let mut active = 0;
     let mut taps = [0; 3];
@@ -73,13 +74,17 @@ fn layout(shape: [usize; 3], p: &Derivative) -> Result<Layout> {
     })
 }
 
-/// Required bytes of aligned Float64 scratch, including taps, line and rolling cache.
+/// Return the scratch size in bytes for an integer Gaussian derivative, including aligned Float64
+/// storage for taps, a line and the rolling cache.
 ///
 /// # Arguments
 ///
 /// * `shape` — Logical image dimensions in array order, fastest axis last.
 /// * `params` — Gaussian scales, orders, support radii, pass order and boundary choices.
-pub fn gaussian_derivative_workspace_bytes(shape: Shape<3>, params: &Derivative) -> Result<usize> {
+pub fn gaussian_derivative_workspace_bytes(
+    shape: Shape<3>,
+    params: &GaussianDerivative,
+) -> Result<usize> {
     Ok(layout(shape.local_extents()?, params)?.len * 8)
 }
 
@@ -119,7 +124,8 @@ impl Pass<'_> {
     }
 }
 
-/// Apply sampled derivatives to matching integer storage. Supply the byte
+/// Compute Gaussian derivatives of an integer image and round to the input type only at the final
+/// write. Supply the byte
 /// query divided by eight in Float64 elements. Round only on the final store.
 ///
 /// # Arguments
@@ -131,7 +137,7 @@ impl Pass<'_> {
 /// * `dst` — Writable view of the target shape, with one result per output position.
 pub fn gaussian_integer_derivative_into<T: Scalar>(
     src: View<T, 3>,
-    p: &Derivative,
+    p: &GaussianDerivative,
     work: &mut [f64],
     dst: ViewMut<T, 3>,
 ) -> Result<()> {
@@ -150,8 +156,8 @@ pub fn gaussian_integer_derivative_into<T: Scalar>(
         let (buf, rest) = remaining.split_at_mut(l.taps[axis]);
         remaining = rest;
         if !buf.is_empty() {
-            super::normalized_into(p.sigma[axis], buf);
-            derivative::differentiate(buf, p.orders[axis], p.sigma[axis])?;
+            normalized_into(p.sigma[axis], buf);
+            gaussian_derivative::differentiate(buf, p.orders[axis], p.sigma[axis])?;
         }
         *k = buf;
     }

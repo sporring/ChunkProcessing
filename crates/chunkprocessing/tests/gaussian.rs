@@ -18,7 +18,7 @@ fn explicit_identity_copies_only_the_requested_slab_bit_for_bit() {
             let plan = Gaussian::with_options([-0., 0., -0.], radius, mode).unwrap();
             assert!(plan.is_identity());
             assert_eq!(plan.radii(), [0; 3]);
-            assert_eq!(plan.workspace_len(shape).unwrap(), 0);
+            assert_eq!(plan.required_workspace(shape).unwrap(), 0);
             let mut out = [9.; 6];
             plan.apply_windowed::<f32>(
                 src,
@@ -128,7 +128,7 @@ fn all_axis_subsets_across_grid_seams_match_typed_one_tap_controls() {
             control
                 .apply_windowed::<u16>(dense, &mut [0; 84], ViewMut::new(&mut expected, s).unwrap())
                 .unwrap();
-            let count = plan.workspace_len(shape).unwrap();
+            let count = plan.required_workspace(shape).unwrap();
             let planes = match mode.order {
                 PassOrder::Xyz => [0, 0, 0, 1, 0, 3, 3, 4],
                 PassOrder::Zyx => [0, 0, 0, 1, 0, 1, 1, 2],
@@ -206,10 +206,10 @@ fn planning_checks_width_even_for_identity_and_preserves_positive_rounding() {
 
 #[test]
 fn disabled_tensor_smoothing_keeps_derivatives_and_only_their_halo() {
-    let plan = structure_tensor::StructureTensor::new(Some((0., 4)), Some((-0., 2))).unwrap();
+    let plan = derivatives::StructureTensor::new(Some((0., 4)), Some((-0., 2))).unwrap();
     let domain = Shape::new([9, 3, 3]).unwrap();
     let output = Region::new([4, 0, 0], Shape::new([1, 3, 3]).unwrap()).unwrap();
-    assert_eq!(plan.workspace_len(domain, output).unwrap(), 27);
+    assert_eq!(plan.required_workspace(domain, output).unwrap(), 27);
     let input = [0., 1., 2.].repeat(9);
     let src = Window::singleton(
         domain,
@@ -386,7 +386,7 @@ fn pitched_z_owners_and_split_rows_agree_on_all_first_passes() {
                     .unwrap()
                     .at([1, 0, 0])
                     .unwrap();
-                let mut work = vec![0.; plan.workspace_len(dense.shape()).unwrap()];
+                let mut work = vec![0.; plan.required_workspace(dense.shape()).unwrap()];
                 plan.apply_windowed(s, &mut work, dst).unwrap();
                 assert!(out
                     .as_chunks::<70>()

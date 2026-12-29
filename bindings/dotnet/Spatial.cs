@@ -102,7 +102,7 @@ public static unsafe partial class Native
     public static BinaryPass[] BinaryPlan(BinaryFilter filter, uint radius)
         => MakeBinaryPlan(filter, radius, false);
 
-    /// <summary>Project the signed 3D plan into XY. Each byte or packed pass
+    /// <summary>Prepare binary morphology passes that act independently on each XY plane. Each byte or packed pass
     /// reads only the selected plane and uses zero exterior in X and Y.</summary>
     /// <param name="filter">Binary operation to perform in the specified pass order.</param>
     /// <param name="radius">Support in samples on either side of the center.</param>

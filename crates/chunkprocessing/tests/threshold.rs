@@ -1,5 +1,5 @@
 use chunkprocessing::Shape;
-use chunkprocessing::{threshold_into, Comparison, ImageError, View, ViewMut};
+use chunkprocessing::{Comparison, ImageError, View, ViewMut};
 use serde_json::{from_str, from_value, Value};
 
 #[test]
@@ -19,13 +19,14 @@ fn matches_each_client_for_whole_and_partitioned_input() {
             let mut dest = vec![99; samples.len() + 2];
             let out = &mut dest[1..=samples.len()];
             for (src, dst) in samples.chunks(size).zip(out.chunks_mut(size)) {
-                threshold_into(
-                    View::new(src, Shape::new([src.len() as u64]).unwrap()).unwrap(),
-                    level,
-                    mode,
-                    ViewMut::new(dst, Shape::new([src.len() as u64]).unwrap()).unwrap(),
-                )
-                .unwrap();
+                View::new(src, Shape::new([src.len() as u64]).unwrap())
+                    .unwrap()
+                    .compare_into(
+                        level,
+                        mode,
+                        ViewMut::new(dst, Shape::new([src.len() as u64]).unwrap()).unwrap(),
+                    )
+                    .unwrap();
             }
             assert_eq!(out, expected.as_slice(), "mode={mode:?}, chunk size={size}");
             assert_eq!((dest[0], dest[samples.len() + 1]), (99, 99));
@@ -41,13 +42,14 @@ fn all_samples_match_all_comparisons_at_boundaries() {
         use Comparison::*;
         for mode in [Equal, NotEqual, Less, LessOrEqual, Greater, GreaterOrEqual] {
             mask.fill(99);
-            threshold_into(
-                View::new(&input, Shape::new([16, 64, 64]).unwrap()).unwrap(),
-                level,
-                mode,
-                ViewMut::new(&mut mask, Shape::new([16, 64, 64]).unwrap()).unwrap(),
-            )
-            .unwrap();
+            View::new(&input, Shape::new([16, 64, 64]).unwrap())
+                .unwrap()
+                .compare_into(
+                    level,
+                    mode,
+                    ViewMut::new(&mut mask, Shape::new([16, 64, 64]).unwrap()).unwrap(),
+                )
+                .unwrap();
             for (&sample, &value) in input.iter().zip(&mask) {
                 let order = sample.cmp(&level);
                 let expected = match mode {
@@ -67,12 +69,13 @@ fn all_samples_match_all_comparisons_at_boundaries() {
 #[test]
 fn same_length_different_shape_fails_before_writes() {
     let mut dst = [99; 6];
-    let status = threshold_into(
-        View::new(&[1u16; 6], Shape::new([2, 1, 3]).unwrap()).unwrap(),
-        1,
-        Comparison::GreaterOrEqual,
-        ViewMut::new(&mut dst, Shape::new([1, 2, 3]).unwrap()).unwrap(),
-    );
+    let status = View::new(&[1u16; 6], Shape::new([2, 1, 3]).unwrap())
+        .unwrap()
+        .compare_into(
+            1,
+            Comparison::GreaterOrEqual,
+            ViewMut::new(&mut dst, Shape::new([1, 2, 3]).unwrap()).unwrap(),
+        );
     assert_eq!(status, Err(ImageError::Layout));
     assert_eq!(dst, [99; 6]);
 }
@@ -82,8 +85,7 @@ fn flat_views_exclude_pool_tails_and_reject_global_offsets() {
     let src = View::new(&[4u16, 5, 6, 99], Shape::new([3]).unwrap()).unwrap();
     let mut mask = [9; 5];
     for (input, output) in [(1, 0), (0, 1)] {
-        let result = threshold_into(
-            src.at([input]).unwrap(),
+        let result = src.at([input]).unwrap().compare_into(
             5,
             Comparison::Greater,
             ViewMut::new(&mut mask, Shape::new([3]).unwrap())
@@ -94,8 +96,7 @@ fn flat_views_exclude_pool_tails_and_reject_global_offsets() {
         assert_eq!(result, Err(ImageError::Bounds));
         assert_eq!(mask, [9; 5]);
     }
-    threshold_into(
-        src,
+    src.compare_into(
         5,
         Comparison::Greater,
         ViewMut::new(&mut mask, Shape::new([3]).unwrap()).unwrap(),
@@ -106,10 +107,7 @@ fn flat_views_exclude_pool_tails_and_reject_global_offsets() {
 
 #[test]
 fn scalar_and_pair_comparisons_share_partial_order_across_layouts() -> Result<(), ImageError> {
-    use chunkprocessing::{
-        intensity::compare_into, threshold_windowed_into, types::Comparison::*, BinaryViewMut,
-        Window,
-    };
+    use chunkprocessing::{intensity::compare_into, types::Comparison::*, BinaryViewMut, Window};
     let samples = [f32::NEG_INFINITY, -0.0, 0.0, f32::INFINITY, f32::NAN];
     let shape = Shape::new([5])?;
     let src = View::new(&samples, shape)?;
@@ -134,10 +132,10 @@ fn scalar_and_pair_comparisons_share_partial_order_across_layouts() -> Result<()
             let rhs = [level; 5];
             let mask: [u8; 5] = std::array::from_fn(|i| ((expected >> i) & 1) as u8);
             let mut out = [9; 5];
-            threshold_into(src, level, op, ViewMut::new(&mut out, shape)?)?;
+            src.compare_into(level, op, ViewMut::new(&mut out, shape)?)?;
             assert_eq!(out, mask);
             out.fill(9);
-            threshold_windowed_into(window, level, op, ViewMut::new(&mut out, shape)?)?;
+            window.compare_into(level, op, ViewMut::new(&mut out, shape)?)?;
             assert_eq!(out, mask);
             out.fill(9);
             compare_into(&samples, &rhs, op, &mut out)?;

@@ -27,13 +27,15 @@ callers import them.
 | Resize, including explicit plane pairs | [resampling/resize.rs](crates/chunkprocessing/src/resampling/resize.rs) |
 | Crop, affine and Euler transforms | [resampling/crop.rs](crates/chunkprocessing/src/resampling/crop.rs) and [resampling/affine.rs](crates/chunkprocessing/src/resampling/affine.rs) |
 | Coordinate sampling and splines | [resampling/coordinates.rs](crates/chunkprocessing/src/resampling/coordinates.rs), [resampling/integer64.rs](crates/chunkprocessing/src/resampling/integer64.rs) and [resampling/spline.rs](crates/chunkprocessing/src/resampling/spline.rs) |
-| Convolution and Gaussian filtering | [convolution/mod.rs](crates/chunkprocessing/src/convolution/mod.rs) and [gaussian/mod.rs](crates/chunkprocessing/src/gaussian/mod.rs) |
+| Convolution and Gaussian filtering | [convolution/mod.rs](crates/chunkprocessing/src/convolution/mod.rs) and [convolution/gaussian.rs](crates/chunkprocessing/src/convolution/gaussian.rs) |
+| Gaussian derivatives | [derivatives/gaussian_derivative.rs](crates/chunkprocessing/src/derivatives/gaussian_derivative.rs) and [derivatives/gaussian_integer_derivative.rs](crates/chunkprocessing/src/derivatives/gaussian_integer_derivative.rs) |
 | Extrema and median | [morphology/extrema.rs](crates/chunkprocessing/src/morphology/extrema.rs) and [median/mod.rs](crates/chunkprocessing/src/median/mod.rs) |
-| Sobel magnitude | [derivative/sobel.rs](crates/chunkprocessing/src/derivative/sobel.rs) |
-| Gradients, Hessians and Laplacians | [derivative/finite_difference.rs](crates/chunkprocessing/src/derivative/finite_difference.rs) for views, windows and planes |
-| Dense derivative and structure tensor plans | [derivative/dense.rs](crates/chunkprocessing/src/derivative/dense.rs) and the [five-point centered stencil](crates/chunkprocessing/src/derivative/centered4.rs) |
+| Sobel magnitude | [derivatives/sobel.rs](crates/chunkprocessing/src/derivatives/sobel.rs) |
+| Gradients, Hessians and Laplacians | [derivatives/finite_difference.rs](crates/chunkprocessing/src/derivatives/finite_difference.rs) for views, windows and planes |
+| Dense derivative and structure tensor plans | [derivatives/dense.rs](crates/chunkprocessing/src/derivatives/dense.rs) and the [five-point centered stencil](crates/chunkprocessing/src/derivatives/centered4.rs) |
 | Morphology and footprint ranks | [morphology/mod.rs](crates/chunkprocessing/src/morphology/mod.rs), including [sparse footprints](crates/chunkprocessing/src/morphology/neighborhood.rs), [balls](crates/chunkprocessing/src/morphology/ball.rs) and [rectangles](crates/chunkprocessing/src/morphology/rectangle.rs) |
-| Structure tensors, PCA and eigensystems | [structure_tensor/mod.rs](crates/chunkprocessing/src/structure_tensor/mod.rs) and [structure_tensor/batched.rs](crates/chunkprocessing/src/structure_tensor/batched.rs) |
+| Structure tensor fields | [derivatives/structure_tensor.rs](crates/chunkprocessing/src/derivatives/structure_tensor.rs) |
+| PCA and symmetric eigensystems | [linear_algebra/pca.rs](crates/chunkprocessing/src/linear_algebra/pca.rs), [linear_algebra/eigen.rs](crates/chunkprocessing/src/linear_algebra/eigen.rs) and [linear_algebra/batched.rs](crates/chunkprocessing/src/linear_algebra/batched.rs) |
 | Keypoint responses and spatial selection | [keypoints/mod.rs](crates/chunkprocessing/src/keypoints/mod.rs) |
 | Point-set registration and section alignment | [registration/mod.rs](crates/chunkprocessing/src/registration/mod.rs) |
 | Connected components | [morphology/labeling.rs](crates/chunkprocessing/src/morphology/labeling.rs) and [morphology/labeling_slabs.rs](crates/chunkprocessing/src/morphology/labeling_slabs.rs) |
@@ -54,12 +56,12 @@ plan for repeated image operations.
 Keep operation-specific types such as `Ball` and `Gaussian` with their
 algorithms. For connected components, start with `morphology/labeling.rs`.
 
-Import `convolution`, `derivative`, `gaussian` and `median` directly from
+Import `convolution`, `derivatives` and `median` directly from
 the crate root. Each directory's `mod.rs` lists its public operations.
-The shared `Mode` and its internal `boundary` index calculation live in
+The shared `Boundary` and its internal `boundary` index calculation live in
 [types/boundary.rs](crates/chunkprocessing/src/types/boundary.rs).
 Gaussian passes
-live in [gaussian/separable.rs](crates/chunkprocessing/src/gaussian/separable.rs).
+live in [convolution/separable.rs](crates/chunkprocessing/src/convolution/separable.rs).
 They share [rolling XY storage](crates/chunkprocessing/src/convolution/rolling.rs)
 with [factored convolution](crates/chunkprocessing/src/convolution/prepared.rs).
 Keep layout checks and traversal

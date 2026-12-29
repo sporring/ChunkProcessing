@@ -10,7 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "bindings/python"))
 import chunkprocessing as cp
 
 
-def spatial(*, saturate32):
+def spatial():
     rng = np.random.default_rng(42)
     checks = 0
     for shape in [(2, 1), (4, 7), (3, 1, 7), (4, 7, 9), (9, 8, 7)]:
@@ -22,12 +22,17 @@ def spatial(*, saturate32):
             else:
                 lim = np.iinfo(t)
                 a = rng.integers(lim.min, lim.max, shape, dtype=t, endpoint=True)
+                # SciPy's 32-bit stores can clip directional responses. Use
+                # exact signed directions, then apply each arithmetic rule.
+                directions = [ndi.sobel(a, i, output=np.int64) for i in range(a.ndim)]
                 with np.errstate(invalid="ignore"):
-                    expected = np.sqrt(sum(ndi.sobel(a, i) ** 2 for i in range(a.ndim)))
-                policy = "saturate" if saturate32 and t in ("i4", "u4") else "wrap"
-                result = cp.sobel_magnitude_into(a, np.empty_like(expected), directional=policy)
-                np.testing.assert_array_equal(result, expected)
-                checks += 1
+                    wrapped = np.sqrt(sum(d.astype(t) ** 2 for d in directions))
+                squares = sum(d.astype(object) ** 2 for d in directions)
+                wide = np.sqrt(squares.astype(np.float64)).astype(wrapped.dtype)
+                for policy, expected in (("wrap", wrapped), ("wide", wide)):
+                    result = cp.sobel_magnitude_into(a, np.empty_like(expected), directional=policy)
+                    np.testing.assert_array_equal(result, expected)
+                    checks += 1
             original = a.copy()
             a.flags.writeable = False
             for mode in ("constant", "nearest", "wrap", "reflect", "mirror"):
@@ -36,7 +41,8 @@ def spatial(*, saturate32):
                     origin = tuple(
                         -(v // 2) if i == 0 else (v - 1) // 2 for i, v in enumerate(size)
                     )
-                    kw = {"size": size, "origin": origin, "mode": mode, "cval": 1}
+                    kw = {"size": size, "origin": origin, "cval": 1}
+                    boundary = "periodic" if mode == "wrap" else mode
                     for op, ref in (
                         ("minimum", ndi.minimum_filter),
                         ("maximum", ndi.maximum_filter),
@@ -49,8 +55,9 @@ def spatial(*, saturate32):
                     ):
                         if t == "?" and "tophat" in op:
                             continue
-                        expected = ref(a, **kw)
-                        result = cp.grey_plan(op, a.dtype, **kw).apply_into(a, np.empty_like(a))
+                        expected = ref(a, mode=mode, **kw)
+                        plan = cp.grey_plan(op, a.dtype, boundary=boundary, **kw)
+                        result = plan.apply_into(a, np.empty_like(a))
                         np.testing.assert_array_equal(
                             result, expected, err_msg=str((shape, t, op, kw))
                         )
@@ -166,8 +173,8 @@ def accuracy():
         for method in ("gaussian", "centered", "centered4"):
             vals = np.empty_like(ev)
             basis = np.empty_like(vec)
-            cp.tensor_plan(fiber.dtype, sigma, 3, True, method=method).apply_into(
-                fiber, vals, basis
+            cp.tensor_plan(fiber.dtype, sigma, 3, vectors="full", method=method).apply_into(
+                fiber, vals[::-1], basis[::-1]
             )
             if method == "gaussian":
                 np.testing.assert_allclose(vals, ev, atol=1e-10, rtol=1e-10)
@@ -200,7 +207,7 @@ def accuracy():
     with np.errstate(invalid="ignore", divide="ignore"):
         ev, vec = st.eig_special_3d(fields, eigenvalue_order="asc")
     vals, basis = np.empty((2, 3, *a.shape))
-    cp.tensor_plan(a.dtype, 1, 3, method="gaussian").apply_into(a, vals, basis)
+    cp.tensor_plan(a.dtype, 1, 3, vectors="smallest", method="gaussian").apply_into(a, vals[::-1], basis)
     xx, yy, zz, xy, xz, yz = fields
     vx, vy, vz = basis
     residual = (
@@ -227,7 +234,7 @@ def accuracy():
     with np.errstate(invalid="ignore", divide="ignore"):
         _, vec = st.eig_special_3d(st.structure_tensor_3d(a, 1, 3), eigenvalue_order="asc")
     v, b = np.empty((2, 3, *a.shape))
-    cp.tensor_plan(a.dtype, 1, 3).apply_into(a, v, b)
+    cp.tensor_plan(a.dtype, 1, 3, vectors="smallest").apply_into(a, v[::-1], b)
     assert not v.any() and np.isfinite(b).all()
     print(
         "constant vector components, reference nonfinite",
@@ -238,5 +245,5 @@ def accuracy():
 
 
 if __name__ == "__main__":
-    spatial(saturate32="--saturate32" in sys.argv)
+    spatial()
     accuracy()

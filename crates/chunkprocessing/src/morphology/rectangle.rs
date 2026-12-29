@@ -13,7 +13,7 @@ use super::*;
 /// let shape = Shape::new([1, 1, 4])?;
 /// let src = View::new(&[2, 7, 1, 5], shape)?;
 /// let mut out = [0; 4];
-/// let mut work = vec![0; rect.workspace_len(Operation::Dilation, src.shape())?];
+/// let mut work = vec![0; rect.required_workspace(Operation::Dilation, src.shape())?];
 /// rect.dilate(src, &mut work, ViewMut::new(&mut out, shape)?)?;
 /// assert_eq!(out, [2, 7, 7, 5]);
 /// # Ok(())
@@ -33,13 +33,14 @@ pub struct Rectangle<T> {
 impl<T: GreySample> Rectangle<T> {
     flat_methods!();
 
-    /// Return the number of typed scratch elements for this ZYX shape.
+    /// Return the number of scratch elements needed to filter an image of this shape with the
+    /// selected operation.
     ///
     /// # Arguments
     ///
     /// * `op` — Requested rank or morphology operation.
     /// * `shape` — Logical image dimensions in array order, fastest axis last.
-    pub fn workspace_len(&self, op: Operation, shape: Shape<3>) -> Result<usize> {
+    pub fn required_workspace(&self, op: Operation, shape: Shape<3>) -> Result<usize> {
         let shape = shape.local_extents()?;
         if op == Median
             || (!T::TOPHAT && matches!(op, WhiteTophat | BlackTophat))
@@ -55,13 +56,14 @@ impl<T: GreySample> Rectangle<T> {
             .ok_or(ImageError::Overflow)
     }
 
-    /// Apply the prepared neighborhood into a separate dense destination with caller scratch.
+    /// Filter the complete image with the selected neighborhood operation, writing to a separate
+    /// destination and reusing caller scratch.
     ///
     /// # Arguments
     ///
     /// * `src` — Complete input view in logical array order. The last axis is X.
     /// * `op` — Requested rank or morphology operation.
-    /// * `work` — Exclusive element storage sized by workspace_len for this operation and
+    /// * `work` — Exclusive element storage sized by required_workspace for this operation and
     ///   shape. Reuse after the call returns.
     /// * `dst` — Writable view of the target shape, with one result per output position.
     pub fn apply(
@@ -93,7 +95,7 @@ impl<T: GreySample> Rectangle<T> {
     ///
     /// * `src` — Complete input view in logical array order. The last axis is X.
     /// * `op` — Requested rank or morphology operation.
-    /// * `work` — Exclusive element storage sized by workspace_len for this operation and
+    /// * `work` — Exclusive element storage sized by required_workspace for this operation and
     ///   shape. Reuse after the call returns.
     /// * `dst` — Writable view of the target shape, with one result per output position.
     pub fn rank<U: RankOutput<T>>(
@@ -113,7 +115,7 @@ impl<T: GreySample> Rectangle<T> {
     /// * `src` — Complete input view in logical array order. The last axis is X.
     /// * `op` — Requested rank or morphology operation.
     /// * `passes` — Axis and boundary pairs in execution order.
-    /// * `work` — Exclusive element storage sized by workspace_len for this operation and
+    /// * `work` — Exclusive element storage sized by required_workspace for this operation and
     ///   shape. Reuse after the call returns.
     /// * `dst` — Writable view of the target shape, with one result per output position.
     pub fn apply_ordered<U: RankOutput<T>>(
@@ -144,7 +146,7 @@ impl<T: GreySample> Rectangle<T> {
         passes: [(usize, Boundary); 3],
     ) -> Result<()> {
         let work = work
-            .get_mut(..self.workspace_len(op, shape)?)
+            .get_mut(..self.required_workspace(op, shape)?)
             .ok_or(ImageError::Workspace)?;
         let shape = shape.local_extents()?;
         let stages: &[Operation] = match op {

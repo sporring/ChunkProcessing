@@ -142,6 +142,9 @@ def generate(xml):
         if kind == "T":
             types[owner] = member
         elif kind == "M":
+            summary = member.find("summary")
+            if summary is None or not prose(summary):
+                raise ValueError(f"Missing introductory summary for {identifier}")
             name = re.sub(r"``\d+(?=\()", "", name.replace("#ctor", owner))
             sig = display_signature(owner, name, member, source)
             methods[owner][name.split("(")[0]][describe(member)].append(sig)

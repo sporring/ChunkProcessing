@@ -1,9 +1,8 @@
 use chunkprocessing::Shape;
 use chunkprocessing::{
-    derivative::hessian_plane_into,
+    derivatives::{hessian_plane_into, StructureTensor},
     keypoints::{hessian_response3_into, tensor_response3_into, HessianResponse, TensorResponse},
-    linear_algebra::outer_product3_into,
-    structure_tensor::{eigen3, symmetric_eigenvalues3_into, StructureTensor},
+    linear_algebra::{eigen3, outer_product3_into, symmetric_eigenvalues3_into},
     ImageError, PlaneWindow, SymmetricMatrix3, ViewMut, Window,
 };
 
@@ -172,7 +171,7 @@ fn one_call_structure_tensor_matches_prepared_independent_planes() {
     ] {
         let filter = chunkprocessing::StructureTensor::new(sigma, rho).unwrap();
         let n = filter
-            .workspace_len(src.shape(), outputs(&mut field).xx.region())
+            .required_workspace(src.shape(), outputs(&mut field).xx.region())
             .unwrap();
         let mut work = vec![0.; n];
         structure_tensor_windowed_into(src, sigma, rho, outputs(&mut field)).unwrap();

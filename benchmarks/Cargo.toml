@@ -79,3 +79,8 @@ required-features = ["fft"]
 [[bin]]
 name = "cp-median-boundaries"
 path = "median/boundaries.rs"
+
+[[bin]]
+name = "cp-fft-forward"
+path = "fft/forward.rs"
+required-features = ["fft"]

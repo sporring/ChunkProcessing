@@ -10,7 +10,8 @@ pub enum TensorResponse {
     Forstner,
 }
 
-/// Score xx, xy, xz, yy, yz, zz directly, without materializing invariants.
+/// Compute a Harris or Förstner corner score at each voxel from the six components of its
+/// structure tensor.
 ///
 /// # Arguments
 ///
@@ -58,7 +59,8 @@ pub fn tensor_response3_into(
     Ok(())
 }
 
-/// Emit only interior XY offsets. Supplied Z neighbors are always real data.
+/// Find peaks in the center response plane that meet the threshold and exceed all 26 neighbors.
+/// Return the number of interior XY offsets written.
 ///
 /// # Arguments
 ///
@@ -195,7 +197,7 @@ fn jacobi_spectrum([a, b, c, d, e, f]: [f64; 6]) -> [f64; 3] {
     values
 }
 
-/// Score six Hessian planes in xx, xy, xz, yy, yz, zz order.
+/// Score each voxel for a blob, tube or sheet using the six independent entries of its Hessian.
 ///
 /// # Arguments
 ///
@@ -248,7 +250,8 @@ pub fn hessian_response3_into(
     Ok(())
 }
 
-/// One already differenced scale neighborhood. None denotes a real endpoint.
+/// Find strict peaks and troughs across space and scale in precomputed difference images. Return
+/// the number of offsets written. Use `None` only at a scale endpoint.
 ///
 /// # Arguments
 ///

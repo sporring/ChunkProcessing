@@ -79,7 +79,7 @@ return the supplied output except for the label count.
 
 | Rust | Python | .NET |
 |---|---|---|
-| `threshold_into(src, level, comparison, dst)` or `threshold_windowed_into(window, level, comparison, dst)` | `threshold_into(src, level, out)` | `ThresholdInto(R src, T level, Span<byte> dst)` |
+| `src.compare_into(level, comparison, dst)` or `window.compare_into(level, comparison, dst)` | `threshold_into(src, level, out)` | `ThresholdInto(R src, T level, Span<byte> dst)` |
 | `intensity::compare_into(a, b, op, dst)` | Existing NumPy comparisons | `CompareInto(Relation op, R a, R b, Span<byte> dst)` |
 
 Use `cp_v1_threshold_array_T` and `cp_v1_compare_T`. One pass, no halo or
@@ -111,7 +111,7 @@ cp.threshold_into(src, level, out)
 assert out.tolist() == [False, True]
 ```
 
-In Rust set `let shape = Shape::new([2])?;` and use `threshold_into(View::new(&src, shape)?, level, Comparison::Greater, ViewMut::new(&mut out, shape)?)`
+In Rust set `let shape = Shape::new([2])?;` and use `View::new(&src, shape)?.compare_into(level, Comparison::Greater, ViewMut::new(&mut out, shape)?)`
 with UInt64 samples and a UInt8 output. On the same data the inclusive
 .NET call `Native.ThresholdInto(src, level, dst)` writes [1,1].
 

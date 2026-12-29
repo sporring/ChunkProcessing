@@ -26,8 +26,8 @@ fn reusable_footprints_preserve_orientation() {
         ($name:ident, $op:ident, $expected:expr) => {{
             let op = Operation::$op;
             for n in [
-                rect.workspace_len(op, src.shape()).unwrap(),
-                sparse.workspace_len(op, src.shape()).unwrap(),
+                rect.required_workspace(op, src.shape()).unwrap(),
+                sparse.required_workspace(op, src.shape()).unwrap(),
             ] {
                 assert!(n <= 24);
             }
@@ -180,7 +180,7 @@ fn one_call_and_reusable_gaussian() {
         )
         .unwrap();
         let g = Gaussian::with_options(sigma, radius, mode).unwrap();
-        let mut work = vec![0.; g.workspace_len(src.shape()).unwrap()];
+        let mut work = vec![0.; g.required_workspace(src.shape()).unwrap()];
         g.apply_windowed(src, &mut work, ViewMut::new(&mut b, dims).unwrap())
             .unwrap();
         assert_eq!(a, b);

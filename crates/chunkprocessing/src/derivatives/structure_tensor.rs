@@ -1,12 +1,12 @@
-//! Slab structure tensors and global population PCA.
+//! Structure tensor fields for whole volumes and borrowed windows.
+use super::partial_windowed_into;
 use crate::{
-    derivative::derivative_windowed_into, region::Result, types::filled, view::matching, Gaussian,
-    GaussianOptions, Halo, ImageError, Region, Shape, View, ViewMut, Window,
+    region::Result, types::filled, view::matching, Gaussian, GaussianOptions, Halo, ImageError,
+    Region, Shape, SymmetricMatrix3, View, ViewMut, Window,
 };
 
-pub use crate::types::SymmetricMatrix3;
-
-/// Compute six tensor components with temporary coefficients and scratch.
+/// Compute the structure tensor at each voxel to describe how intensity varies in different
+/// directions. This call allocates temporary coefficients and scratch.
 ///
 /// # Arguments
 ///
@@ -25,7 +25,8 @@ pub fn structure_tensor_into(
     structure_tensor_windowed_into(matching(src, &dst.xx)?, sigma, rho, dst)
 }
 
-/// Compute a structure tensor field with temporary coefficients and scratch.
+/// Compute the structure tensor in the requested region using neighboring samples from the
+/// window. This call allocates temporary coefficients and scratch.
 ///
 /// `sigma` smooths the image and `rho` smooths the gradient products.
 /// Each is an optional (standard deviation, radius) pair in samples.
@@ -65,7 +66,7 @@ pub fn structure_tensor_windowed_into(
 
 /// Reusable structure tensor filter. Each output matrix is the outer product
 /// of the image gradient, optionally smoothed over a neighborhood.
-/// Use [Self::workspace_len] and [Self::apply] for allocation-free execution.
+/// Use [Self::required_workspace] and [Self::apply_with_workspace] for allocation-free execution.
 pub struct StructureTensor {
     initial: Gaussian,
     integration: Gaussian,
@@ -112,7 +113,7 @@ impl StructureTensor {
     /// * `domain` — Full physical image shape, including parts outside the borrowed region.
     /// * `out` — Global full-XY output region whose depth and position determine required
     ///   scratch.
-    pub fn workspace_len(&self, domain: Shape<3>, out: Region<3>) -> Result<usize> {
+    pub fn required_workspace(&self, domain: Shape<3>, out: Region<3>) -> Result<usize> {
         let (s, p) = self.regions(domain, out)?;
         self.scratch_len(domain, s, p)
     }
@@ -120,8 +121,8 @@ impl StructureTensor {
     fn scratch_len(&self, domain: Shape<3>, s: Region<3>, p: Region<3>) -> Result<usize> {
         let tmp = self
             .initial
-            .workspace_len(domain)?
-            .max(self.integration.workspace_len(domain)?);
+            .required_workspace(domain)?
+            .max(self.integration.required_workspace(domain)?);
         let n = self.smoothed_len(s)?;
         p.shape()
             .elements()?
@@ -131,14 +132,28 @@ impl StructureTensor {
             .ok_or(ImageError::Overflow)
     }
 
-    /// Compute six tensor components with [Self::workspace_len] caller elements.
+    /// Compute the six structure tensor components for a complete image.
+    ///
+    /// This temporarily allocates [`Self::required_workspace`] Float32 elements.
+    /// The gradient fields alone occupy three full volumes. For bounded slabs
+    /// use [`Self::apply_windowed`] with caller storage.
+    ///
+    /// # Arguments
+    ///
+    /// * `src` — Complete input image in ZYX order.
+    /// * `dst` — Six writable images with the same shape in XX, XY, XZ, YY, YZ, ZZ order.
+    pub fn apply(&self, src: View<f32, 3>, dst: SymmetricMatrix3<ViewMut<f32, 3>>) -> Result<()> {
+        self.execute(matching(src, &dst.xx)?, None, dst)
+    }
+
+    /// Compute the six components of the structure tensor using caller-provided scratch.
     ///
     /// # Arguments
     ///
     /// * `src` — Complete input view in logical array order. The last axis is X.
-    /// * `work` — Float32 elements from workspace_len for the domain and output region.
+    /// * `work` — Float32 elements from required_workspace for the domain and output region.
     /// * `dst` — Six separate writable fields in XX, XY, XZ, YY, YZ, ZZ order.
-    pub fn apply(
+    pub fn apply_with_workspace(
         &self,
         src: View<f32, 3>,
         work: &mut [f32],
@@ -147,14 +162,15 @@ impl StructureTensor {
         self.apply_windowed(matching(src, &dst.xx)?, work, dst)
     }
 
-    /// Write six matrix entries to independently borrowed full-XY regions.
+    /// Compute the structure tensor for a slab, writing its six components to independent buffers
+    /// covering the same XY planes.
     /// All six views must have the same origin and shape.
     ///
     /// # Arguments
     ///
     /// * `src` — Logical source with all interior neighbors required for the destination
     ///   region.
-    /// * `work` — Float32 elements from workspace_len for the domain and output region.
+    /// * `work` — Float32 elements from required_workspace for the domain and output region.
     /// * `dst` — Six separate writable fields in XX, XY, XZ, YY, YZ, ZZ order.
     pub fn apply_windowed(
         &self,
@@ -204,7 +220,7 @@ impl StructureTensor {
             Window::singleton(domain, View::new(smoothed, s.shape())?.at(s.origin())?)?
         };
         for (axis, g) in gradients.chunks_exact_mut(n).enumerate() {
-            derivative_windowed_into(
+            partial_windowed_into(
                 window,
                 2 - axis,
                 1,
@@ -236,217 +252,3 @@ impl StructureTensor {
         Ok(())
     }
 }
-
-/// Running multichannel statistics for principal component analysis.
-pub struct Pca {
-    sums: Vec<f64>,
-    products: Vec<f64>,
-    count: u64,
-}
-impl Pca {
-    /// Allocate running covariance state for the requested channel count.
-    ///
-    /// # Arguments
-    ///
-    /// * `c` — Number of aligned component channels.
-    pub fn new(c: usize) -> Result<Self> {
-        if c < 2 {
-            return Err(ImageError::Extent);
-        }
-        let n = c.checked_mul(c).ok_or(ImageError::Overflow)?;
-        Ok(Self {
-            sums: filled(c, 0.)?,
-            products: filled(n, 0.)?,
-            count: 0,
-        })
-    }
-    /// Accumulate the next aligned component slices.
-    ///
-    /// # Arguments
-    ///
-    /// * `components` — One equally long slice per channel, in the order used to build the
-    ///   model.
-    pub fn update<T: Copy + Into<f64>>(&mut self, components: &[&[T]]) -> Result<()> {
-        let c = self.sums.len();
-        if components.len() != c || components.iter().any(|s| s.len() != components[0].len()) {
-            return Err(ImageError::Buffer);
-        }
-        self.count = self
-            .count
-            .checked_add(components[0].len() as u64)
-            .ok_or(ImageError::Overflow)?;
-        for (i, &x) in components.iter().enumerate() {
-            for &v in x {
-                self.sums[i] += v.into()
-            }
-            for (j, &y) in components.iter().enumerate().skip(i) {
-                let mut sum = self.products[i * c + j];
-                for (&a, &b) in x.iter().zip(y) {
-                    sum += a.into() * b.into();
-                }
-                self.products[i * c + j] = sum;
-                self.products[j * c + i] = sum;
-            }
-        }
-        Ok(())
-    }
-    /// Write the covariance matrix in row-major order.
-    ///
-    /// # Arguments
-    ///
-    /// * `dst` — Square row-major matrix with one row per channel.
-    pub fn covariance_into(&self, dst: &mut [f64]) -> Result<()> {
-        if self.count == 0 {
-            return Err(ImageError::Extent);
-        }
-        if dst.len() != self.products.len() {
-            return Err(ImageError::Buffer);
-        }
-        let c = self.sums.len();
-        let n = self.count as f64;
-        for (k, v) in dst.iter_mut().enumerate() {
-            *v = self.products[k] / n - (self.sums[k / c] / n) * (self.sums[k % c] / n);
-        }
-        Ok(())
-    }
-    /// Solve the accumulated covariance problem. Supply C² scratch elements,
-    /// then the output pair of C eigenvalues and C² row-major vector entries.
-    ///
-    /// # Arguments
-    ///
-    /// * `scratch` — C squared Float64 elements for the covariance solver.
-    /// * `(values, rows)` — Space for C eigenvalues and C squared row-major eigenvector
-    ///   entries.
-    pub fn solve_into(
-        &self,
-        scratch: &mut [f64],
-        (values, rows): (&mut [f64], &mut [f64]),
-    ) -> Result<()> {
-        if values.len() != self.sums.len() || rows.len() != self.products.len() {
-            return Err(ImageError::Buffer);
-        }
-        let matrix = scratch.get_mut(..rows.len()).ok_or(ImageError::Workspace)?;
-        self.covariance_into(matrix)?;
-        jacobi::<true>(matrix, values, rows, |x| x.hypot(1.))
-    }
-}
-
-/// Compute eigenvalues and eigenvectors of a real symmetric three-by-three matrix.
-///
-/// Return eigenvalues in descending algebraic order and their corresponding
-/// unit eigenvectors as rows. The direction within a repeated eigenspace
-/// is not unique. Nonfinite entries return [ImageError::Kernel]. For many
-/// independent Float32 samples use [symmetric_eigensystem3_into].
-///
-/// # Arguments
-///
-/// * `matrix` — The six upper-triangular entries of one real symmetric matrix.
-pub fn eigen3(matrix: SymmetricMatrix3<f64>) -> Result<([f64; 3], [[f64; 3]; 3])> {
-    solve3(matrix.into_array(), |x| x.hypot(1.))
-}
-
-// CPU numerics: the dense tensor and batched 3x3 paths use this specialization.
-// After scaling a 3x3 matrix, |a_ii| <= 3 under orthogonal rotations.
-// The off-diagonal cutoff bounds |tau| below 4e15, and |t| <= 1.
-// Thus neither norm needs the overflow handling of a general hypot.
-pub(crate) fn dense_eigen3(matrix: [f64; 6]) -> Result<([f64; 3], [[f64; 3]; 3])> {
-    solve3(matrix, |x| x.mul_add(x, 1.).sqrt())
-}
-
-fn solve3(
-    [a, b, c, d, e, f]: [f64; 6],
-    norm: impl Fn(f64) -> f64,
-) -> Result<([f64; 3], [[f64; 3]; 3])> {
-    let mut values = [0.; 3];
-    let mut vectors = [[0.; 3]; 3];
-    jacobi::<true>(
-        &mut [a, b, c, b, d, e, c, e, f],
-        &mut values,
-        vectors.as_flattened_mut(),
-        norm,
-    )?;
-    Ok((values, vectors))
-}
-
-// Cyclic symmetric Jacobi rotations. Rotate eigenvector rows in place.
-#[inline]
-fn jacobi<const VECTORS: bool>(
-    a: &mut [f64],
-    values: &mut [f64],
-    rows: &mut [f64],
-    norm: impl Fn(f64) -> f64,
-) -> Result<()> {
-    let n = values.len();
-    if a.iter().any(|x| !x.is_finite()) {
-        return Err(ImageError::Kernel);
-    }
-    let scale = a.iter().fold(0f64, |m, v| m.max(v.abs()));
-    if scale > 0. {
-        for x in &mut *a {
-            *x /= scale;
-        }
-    }
-    if VECTORS {
-        rows.fill(0.);
-        for i in 0..n {
-            rows[i * n + i] = 1.;
-        }
-    }
-    for _ in 0..64 {
-        let mut done = true;
-        for i in 0..n {
-            for j in i + 1..n {
-                let b = a[i * n + j];
-                if b.abs() <= 4. * f64::EPSILON {
-                    continue;
-                }
-                done = false;
-                let tau = (a[j * n + j] - a[i * n + i]) / (2. * b);
-                let t = tau.signum() / (tau.abs() + norm(tau));
-                let c = 1. / norm(t);
-                let s = t * c;
-                let rotate = |x, y| (c * x - s * y, s * x + c * y);
-                for k in 0..n {
-                    let (p, q) = (i * n + k, j * n + k);
-                    if VECTORS {
-                        (rows[p], rows[q]) = rotate(rows[p], rows[q]);
-                    }
-                    if k == i || k == j {
-                        continue;
-                    }
-                    (a[p], a[q]) = rotate(a[p], a[q]);
-                    a[k * n + i] = a[p];
-                    a[k * n + j] = a[q];
-                }
-                a[i * n + i] -= t * b;
-                a[j * n + j] += t * b;
-                a[i * n + j] = 0.;
-                a[j * n + i] = 0.;
-            }
-        }
-        if done {
-            for i in 0..n {
-                values[i] = a[i * n + i] * scale;
-            }
-            for i in 0..n {
-                for j in i + 1..n {
-                    if values[j] > values[i] {
-                        values.swap(i, j);
-                        if VECTORS {
-                            for k in 0..n {
-                                rows.swap(i * n + k, j * n + k);
-                            }
-                        }
-                    }
-                }
-            }
-            return Ok(());
-        }
-    }
-    Err(ImageError::Kernel)
-}
-
-mod batched;
-pub use batched::{
-    symmetric_eigensystem3_into, symmetric_eigenvalues3_into, symmetric_eigenvector3_into,
-};

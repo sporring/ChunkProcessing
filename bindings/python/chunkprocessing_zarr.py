@@ -173,7 +173,7 @@ class ZarrArray:
         self._call(func, key, len(keys), block.ctypes.data, block.nbytes)
 
     def read_chunk_into(self, indices, dst):
-        """Fill and return dst, including padding. Discard dst after I/O errors.
+        """Read one complete Zarr chunk into dst, including edge padding, and return dst. Discard dst after I/O errors.
 
         Parameters
         ----------
@@ -191,7 +191,7 @@ class ZarrArray:
         return dst
 
     def write_chunk(self, indices, src):
-        """Replace an entire storage key with the borrowed padded source.
+        """Write one complete Zarr chunk from the supplied padded array, replacing any previous chunk at that position.
 
         Parameters
         ----------
@@ -203,7 +203,7 @@ class ZarrArray:
         self._transfer(indices, src, False)
 
     def read_into(self, dst):
-        """Fill and return the entire logical C-order array. Discard on failure.
+        """Read the full Zarr array into the supplied C-order destination and return it. Discard the destination on failure.
 
         Parameters
         ----------

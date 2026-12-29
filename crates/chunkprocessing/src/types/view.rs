@@ -102,14 +102,14 @@ macro_rules! constructors {
         ///
         /// ```
         /// # fn main() -> Result<(), chunkprocessing::ImageError> {
-        /// use chunkprocessing::{threshold_into, Comparison, Shape, View, ViewMut};
+        /// use chunkprocessing::{Comparison, Shape, View, ViewMut};
         /// let shape = Shape::new([2, 2, 3])?;
         /// let mut data = [0u16; 20];
         /// data[12] = 7; // First sample of the second plane.
         /// let src = View::strided(&data, shape, [12, 5, 1])?;
         /// let mut mask = [99; 20];
         /// let dst = ViewMut::strided(&mut mask, shape, [12, 5, 1])?;
-        /// threshold_into(src, 5, Comparison::Greater, dst)?;
+        /// src.compare_into(5, Comparison::Greater, dst)?;
         /// assert_eq!(&mask[12..17], &[1, 0, 0, 99, 99]); // Row and its padding.
         /// assert_eq!(&mask[8..12], &[99; 4]); // Gap between planes.
         /// # Ok(())
@@ -130,7 +130,8 @@ macro_rules! constructors {
             self.layout.region = Region::new(origin, self.shape())?;
             Ok(self)
         }
-        /// Logical image dimensions, excluding padding and unused capacity.
+        /// Return the image dimensions covered by this view, excluding padding and unused
+        /// capacity.
         pub fn shape(&self) -> crate::Shape<D> {
             self.region().shape()
         }

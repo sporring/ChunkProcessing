@@ -2,7 +2,7 @@
 //! .NET stream. Every real input plane is a separate allocation.
 use chunkprocessing::{
     keypoints::{strict_maxima_plane_into, tensor_response3_into, TensorResponse},
-    structure_tensor::StructureTensor,
+    derivatives::StructureTensor,
     Region, Shape, SymmetricMatrix3, View, ViewMut, Window,
 };
 use std::time::Instant;
@@ -40,7 +40,7 @@ fn main() {
     let shape = Shape::new([OUTPUT as u64, 64, 64]).unwrap();
     let plan = StructureTensor::new(Some((3., 9)), Some((1.5, 5))).unwrap();
     let len = plan
-        .workspace_len(domain, Region::new(origin, shape).unwrap())
+        .required_workspace(domain, Region::new(origin, shape).unwrap())
         .unwrap();
     let mut work = vec![0.; len];
     let mut fields: [Vec<f32>; 6] = std::array::from_fn(|_| vec![0.; N * OUTPUT]);

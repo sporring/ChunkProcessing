@@ -54,8 +54,8 @@ unsafe extern "C" fn cp_v1_fft_plan(
         // The plan checked the complex volume byte count and individual axes.
         let spatial = d * h * w * if kind == REAL { 1 } else { 2 };
         let spectral = 2 * d * h * if kind == REAL { w / 2 + 1 } else { w };
-        let f = 2 * plan.work_len(false);
-        let b = 2 * plan.work_len(true);
+        let f = 2 * plan.forward_work_len();
+        let b = 2 * plan.inverse_work_len();
         let scratch = if kind == REAL {
             [f + w, b + spectral, b]
         } else {
@@ -133,7 +133,11 @@ unsafe extern "C" fn cp_v1_fft_execute(
         if !valid || len < p.scratch[idx] {
             return Err(INVALID);
         }
-        let count = p.plan.work_len(inverse);
+        let count = if inverse {
+            p.plan.inverse_work_len()
+        } else {
+            p.plan.forward_work_len()
+        };
         // SAFETY: lengths in floats were checked before forming references.
         // Complex32 is a C-layout pair of floats with float alignment. The
         // scratch prefix is exclusive and all tail uses start after it.
@@ -153,22 +157,28 @@ unsafe extern "C" fn cp_v1_fft_execute(
                     tmp,
                     slice::from_raw_parts_mut(dst, m),
                 ),
-                (REAL, 2) => p.plan.inverse_real_consume(
+                (REAL, 2) => p.plan.inverse_real_destructive_into(
                     slice::from_raw_parts_mut(src.cast(), n / 2),
                     tmp,
                     slice::from_raw_parts_mut(dst, m),
                 ),
-                (COMPLEX, 0 | 1) => p.plan.complex_into(
-                    slice::from_raw_parts(src.cast(), n / 2),
-                    inverse,
-                    tmp,
-                    slice::from_raw_parts_mut(dst.cast(), m / 2),
-                ),
-                _ => p.plan.complex_in_place(
-                    slice::from_raw_parts_mut(dst.cast(), m / 2),
-                    inverse,
-                    tmp,
-                ),
+                (COMPLEX, 0 | 1) => {
+                    let input = slice::from_raw_parts(src.cast(), n / 2);
+                    let output = slice::from_raw_parts_mut(dst.cast(), m / 2);
+                    if inverse {
+                        p.plan.inverse_into(input, tmp, output)
+                    } else {
+                        p.plan.forward_into(input, tmp, output)
+                    }
+                }
+                _ => {
+                    let data = slice::from_raw_parts_mut(dst.cast(), m / 2);
+                    if inverse {
+                        p.plan.inverse_in_place(data, tmp)
+                    } else {
+                        p.plan.forward_in_place(data, tmp)
+                    }
+                }
             }
             .map_err(|_| INVALID)
         }
@@ -243,14 +253,14 @@ unsafe extern "C" fn cp_v1_fft_z_slabs(
         // SAFETY: descriptors, active samples and scratch are disjoint, aligned
         // and live. The table is exclusively borrowed for this call.
         unsafe {
-            p.plan
-                .complex_1d_in_place(
-                    slice::from_raw_parts_mut(table.cast::<Checked>(), count),
-                    columns,
-                    inverse != 0,
-                    slice::from_raw_parts_mut(work.cast(), len / 2),
-                )
-                .map_err(|_| INVALID)
+            let blocks = slice::from_raw_parts_mut(table.cast::<Checked>(), count);
+            let tmp = slice::from_raw_parts_mut(work.cast(), len / 2);
+            if inverse != 0 {
+                p.plan.inverse_1d_in_place(blocks, columns, tmp)
+            } else {
+                p.plan.forward_1d_in_place(blocks, columns, tmp)
+            }
+            .map_err(|_| INVALID)
         }
     })
 }

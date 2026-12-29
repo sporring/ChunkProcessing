@@ -63,7 +63,7 @@ fn clamp_ordered_into(src: &[f32], lo: f32, hi: f32, dst: &mut [f32]) -> Result<
     })
 }
 
-/// Apply the lower bound first and the upper bound last. A NaN in
+/// Limit each intensity by applying the lower bound first and the upper bound last. A NaN in
 /// any operand propagates even when the bounds are reversed.
 ///
 /// # Arguments
@@ -86,7 +86,8 @@ pub fn clamp_extended_into(src: &[f32], lo: f32, hi: f32, dst: &mut [f32]) -> Re
     }
 }
 
-/// Stretch and convert in one pass, with no scratch storage.
+/// Map intensities from an input window to an output range and convert to the destination type in
+/// one pass without scratch storage.
 ///
 /// Clamp outside the increasing input interval. Output endpoints may be
 /// reversed. Use Float64 if either type is u32, i32 or f64, otherwise

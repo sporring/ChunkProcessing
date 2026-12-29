@@ -39,7 +39,7 @@ public static unsafe partial class Native
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     private static extern int cp_v1_slab_parent_len(ulong depth, ulong height, ulong width, ulong* count);
 
-    /// <summary>Worst-case number of parent elements for one six-connected worker piece, including zero.</summary>
+    /// <summary>Return the maximum number of parent entries needed to label a six-connected slab, including background.</summary>
     /// <param name="shape">Dimensions of the piece being labeled, excluding neighboring pieces.</param>
     /// <returns>Parent entries including background. Multiply by the label size for bytes.</returns>
     public static int LabelParentLength(Shape3 shape)
@@ -64,7 +64,7 @@ public static unsafe partial class Native
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     private static extern int cp_v1_remap_labels_u32(uint* labels, ulong n, uint* map, ulong len, ulong offset);
 
-    /// <summary>Scan a nonzero mask in Z order. Start with empty previous labels and used = 0.
+    /// <summary>Label one mask plane in a six-connected slab and link it to the preceding plane in Z order. Start with empty previous labels and used = 0.
     /// On success pass the provisional labels and count to the next scan. On false, grow
     /// parents to count + 1 preserving the prefix, then retry with the original used value.
     /// Both spans remain unchanged on false. Discard mutable state after an exception.</summary>
@@ -111,7 +111,7 @@ public static unsafe partial class Native
                 b, (ulong)right.Length, (ulong)rightOffset, p, (ulong)parents.Length));
     }
 
-    /// <summary>Consume the exact active parent prefix (including zero) in place.
+    /// <summary>Assign consecutive identifiers to connected components by compacting the active parent table in place, including zero.
     /// Return the object count and leave a compact first-occurrence lookup table.</summary>
     /// <param name="parents">Mutable union-find table, including entry zero for background.</param>
     public static int CompactLabels(Span<uint> parents)
@@ -150,7 +150,7 @@ public static unsafe partial class Native
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     private static extern int cp_v1_remap_labels_u64(ulong* labels, ulong n, ulong* map, ulong len, ulong offset);
 
-    /// <summary>Scan a nonzero mask in Z order. Start with empty previous labels and used = 0.
+    /// <summary>Label one mask plane in a six-connected slab and link it to the preceding plane in Z order. Start with empty previous labels and used = 0.
     /// On success pass the provisional labels and count to the next scan. On false, grow
     /// parents to count + 1 preserving the prefix, then retry with the original used value.
     /// Both spans remain unchanged on false. Discard mutable state after an exception.</summary>
@@ -197,7 +197,7 @@ public static unsafe partial class Native
                 b, (ulong)right.Length, (ulong)rightOffset, p, (ulong)parents.Length));
     }
 
-    /// <summary>Consume the exact active parent prefix (including zero) in place.
+    /// <summary>Assign consecutive identifiers to connected components by compacting the active parent table in place, including zero.
     /// Return the object count and leave a compact first-occurrence lookup table.</summary>
     /// <param name="parents">Mutable union-find table, including entry zero for background.</param>
     public static int CompactLabels(Span<ulong> parents)

@@ -1,7 +1,8 @@
 //! Zero-exterior and reflected Sobel magnitude.
 use crate::{region::Result, view::matching, ImageError, Scalar, View, ViewMut, Window};
 
-/// Write the zero-exterior Sobel magnitude.
+/// Measure edge strength at each voxel using the magnitude of the 3D Sobel gradient. Smooth each
+/// transverse axis with normalized weights and treat samples outside the volume as zero.
 ///
 /// # Arguments
 ///
@@ -11,7 +12,8 @@ pub fn sobel_into(src: View<f32, 3>, dst: ViewMut<f32, 3>) -> Result<()> {
     sobel_windowed_into(matching(src, &dst)?, dst)
 }
 
-/// Smooth Z then Y/X for the first two differences, X then Y for the last.
+/// Measure Sobel edge strength in the destination region using neighboring samples from the
+/// borrowed window. Smooth Z then Y/X for the first two differences, X then Y for the last.
 /// Reuse the same 3 by 3 neighborhood of row segments for all three.
 ///
 /// # Arguments
@@ -144,10 +146,20 @@ fn sobel_samples([[a, b, c], [d, e, f], [g, h, i]]: [[[f32; 3]; 3]; 3]) -> f32 {
     dz.mul_add(dz, dy.mul_add(dy, dx * dx)).sqrt()
 }
 
-/// Arithmetic for the reflected unnormalized Sobel operator.
-pub trait SobelSample: Scalar {
-    /// Storage type for the final magnitude.
+/// A sample type accepted by [`sobel_magnitude_into`].
+///
+/// Floating-point images keep their precision. For integer images, use
+/// [`WideSobel`] when the calculation must preserve signed differences.
+/// In generic code, `T: SobelSample` is sufficient. The kernel selects
+/// the arithmetic for `T` internally.
+#[expect(private_bounds, reason = "Sobel arithmetic is internal to the kernel")]
+pub trait SobelSample: Scalar + Arithmetic<Self::Output> {
+    /// Storage type for each magnitude. For 8-bit integers, `u16` holds
+    /// binary16 bits. For 16- and 32-bit integers, use `f32` and `f64` respectively.
     type Output;
+}
+
+trait Arithmetic<O>: Scalar {
     /// Take the directional difference in this arithmetic.
     fn diff(hi: Self, lo: Self) -> Self {
         Self::truncate(hi.into() - lo.into())
@@ -157,13 +169,15 @@ pub trait SobelSample: Scalar {
         Self::truncate(2. * b.into() + (a.into() + c.into()))
     }
     /// Combine directional responses into a magnitude.
-    fn magnitude(a: Self, b: Self, c: Self) -> Self::Output;
+    fn magnitude(a: Self, b: Self, c: Self) -> O;
 }
 
 macro_rules! float_sobel {
     ($t:ty) => {
         impl SobelSample for $t {
             type Output = Self;
+        }
+        impl Arithmetic<Self> for $t {
             fn magnitude(a: Self, b: Self, c: Self) -> Self {
                 (a * a + b * b + c * c).sqrt()
             }
@@ -190,6 +204,8 @@ macro_rules! integer_sobel {
     ($t:ty,$out:ty,$root:expr) => {
         impl SobelSample for $t {
             type Output = $out;
+        }
+        impl Arithmetic<$out> for $t {
             // CPU tuning: rectangular Sobel sums can stay in the
             // original ring of integers modulo 2^bits throughout.
             fn diff(hi: Self, lo: Self) -> Self {
@@ -198,7 +214,7 @@ macro_rules! integer_sobel {
             fn smooth(a: Self, b: Self, c: Self) -> Self {
                 a.wrapping_add(c).wrapping_add(b.wrapping_add(b))
             }
-            fn magnitude(a: Self, b: Self, c: Self) -> Self::Output {
+            fn magnitude(a: Self, b: Self, c: Self) -> $out {
                 let v = a
                     .wrapping_mul(a)
                     .wrapping_add(b.wrapping_mul(b))
@@ -215,7 +231,8 @@ integer_sobel!(i16, f32, f32::sqrt);
 integer_sobel!(u32, f64, f64::sqrt);
 integer_sobel!(i32, f64, f64::sqrt);
 
-/// Compute reflected Sobel magnitudes in two or three dimensions. Integer arithmetic wraps.
+/// Measure edge strength in a plane or volume using unnormalized Sobel weights and reflected
+/// boundaries. Integer arithmetic wraps.
 ///
 /// # Arguments
 ///
@@ -230,42 +247,27 @@ pub fn sobel_magnitude_into<T: SobelSample>(
     sobel(src, rank, |v| v, (T::diff, T::smooth, T::magnitude), dst)
 }
 
-/// Explicit alternate directional stores for consumers using saturation.
-/// Squaring and addition retain the input width and always wrap.
+/// An integer sample type accepted by [`sobel_wide_into`].
 ///
-/// # Arguments
-///
-/// * `src` — Complete input view in logical array order. The last axis is X.
-/// * `rank` — Number of active spatial dimensions, two or three.
-/// * `dst` — Writable view of the target shape, with one result per output position.
-pub fn sobel_saturating_into<T: SobelSample<Output = f64>>(
-    src: View<T, 3>,
-    rank: usize,
-    dst: ViewMut<f64, 3>,
-) -> Result<()> {
-    sobel(
-        src,
-        rank,
-        |v| v,
-        (
-            |hi: T, lo: T| T::truncate(hi.into() - lo.into()),
-            |a: T, b: T, c: T| T::truncate(2. * b.into() + (a.into() + c.into())),
-            T::magnitude,
-        ),
-        dst,
-    )
+/// Use `T: WideSobel` for signed or unsigned 8-, 16- and 32-bit inputs.
+/// The kernel converts the magnitude to [`SobelSample::Output`], the same
+/// destination type used by [`sobel_magnitude_into`].
+#[expect(
+    private_bounds,
+    reason = "magnitude conversion is internal to the kernel"
+)]
+pub trait WideSobel: SobelSample + Into<i64> + MagnitudeConversion {}
+
+trait MagnitudeConversion: SobelSample {
+    fn convert_magnitude(value: f64) -> Self::Output;
 }
 
-/// Only 8, 16 and 32 bit integer input types implement this profile.
-pub trait WideSobel: SobelSample + Into<i64> {
-    /// Convert a nonnegative square root to the promoted output precision.
-    fn store_root(root: f64) -> Self::Output;
-}
 macro_rules! wide {
     ($t:ty,$convert:expr) => {
-        impl WideSobel for $t {
-            fn store_root(root: f64) -> Self::Output {
-                ($convert)(root)
+        impl WideSobel for $t {}
+        impl MagnitudeConversion for $t {
+            fn convert_magnitude(value: f64) -> Self::Output {
+                ($convert)(value)
             }
         }
     };
@@ -286,13 +288,21 @@ wide!(i16, |v| v as f32);
 wide!(u32, |v| v);
 wide!(i32, |v| v);
 
-/// Compute reflected Sobel magnitudes with signed 64-bit directions and exact 128-bit squared sums.
+/// Measure edge strength in an integer image while preserving both rising
+/// and falling edges, even for unsigned samples.
+///
+/// The unnormalized Sobel filter reflects the image at its edges. It computes
+/// signed 64-bit directional responses, sums their squares exactly in `u128`
+/// and takes the square root in `f64`. For example, a 2D `u32` image with
+/// one row `[10, 0]` gives `[40.0, 40.0]`, as does the reversed row.
 ///
 /// # Arguments
 ///
-/// * `src` — Complete input view in logical array order. The last axis is X.
-/// * `rank` — Number of active spatial dimensions, two or three.
-/// * `dst` — Writable view of the target shape, with one result per output position.
+/// * `src` — Contiguous ZYX image of signed or unsigned 8-, 16- or 32-bit integers.
+/// * `rank` — Use 2 for a single XY plane of shape `[1, height, width]` or 3 for a volume.
+/// * `dst` — Contiguous image with the same shape as `src`. For 8-bit input,
+///   each `u16` stores the bits of a binary16 magnitude. For 16- and 32-bit
+///   input, the output types are `f32` and `f64`, respectively.
 pub fn sobel_wide_into<T: WideSobel>(
     src: View<T, 3>,
     rank: usize,
@@ -307,7 +317,7 @@ pub fn sobel_wide_into<T: WideSobel>(
             |a, b, c| a + 2 * b + c,
             |a, b, c| {
                 let sq = |v: i64| i128::from(v).unsigned_abs().pow(2);
-                T::store_root(((sq(a) + sq(b) + sq(c)) as f64).sqrt())
+                T::convert_magnitude(((sq(a) + sq(b) + sq(c)) as f64).sqrt())
             },
         ),
         dst,

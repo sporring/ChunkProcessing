@@ -69,16 +69,32 @@ fn mismatched_lengths_leave_destinations_untouched() {
     }
 }
 #[test]
-fn vectors_and_lookup() {
-    let lut: [u8; 768] = std::array::from_fn(|i| match i / 256 {
-        0 => 255 - i as u8,
-        1 => 0,
-        _ => i as u8,
-    });
+fn rgb_lookup_borrows_independent_or_shared_tables() {
+    let red = std::array::from_fn(|i| 255 - i as u8);
+    let green = [0; 256];
+    let blue = std::array::from_fn(|i| i as u8);
     let mut dst = [77; 6];
-    map_rgb_into(&[1, 2, 3, 4, 5, 6], &lut, &mut dst).unwrap();
+    map_rgb_into(&[1, 2, 3, 4, 5, 6], [&red, &green, &blue], &mut dst).unwrap();
     assert_eq!(dst, [254, 0, 3, 251, 0, 6]);
-    assert!(map_rgb_into(&[1; 6], &lut[..767], &mut dst).is_err());
+    map_rgb_into(&[0, 255, 1, 127, 128, 254], [&red; 3], &mut dst).unwrap();
+    assert_eq!(dst, [255, 0, 254, 128, 127, 1]);
+    map_rgb_into(&[], [&red; 3], &mut []).unwrap();
+}
+
+#[test]
+fn rgb_lookup_rejects_partial_pixels_and_mismatched_buffers_before_writing() {
+    let mut dst = [77; 6];
+    for (n, m) in [(5, 5), (3, 6), (6, 3)] {
+        assert_eq!(
+            map_rgb_into(&[1; 6][..n], [&[0; 256]; 3], &mut dst[..m]),
+            Err(chunkprocessing::ImageError::Buffer)
+        );
+        assert_eq!(dst, [77; 6]);
+    }
+}
+
+#[test]
+fn vectors() {
     let v: [&[f32]; 3] = [&[3., 0.], &[4., 0.], &[0., 0.]];
     let mut a = [0.; 2];
     let mut b = [0.; 2];

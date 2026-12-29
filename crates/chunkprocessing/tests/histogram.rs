@@ -113,7 +113,7 @@ fn median_rank_preserves_the_deciding_count_above_float_precision() {
 
 #[test]
 fn raw_central_and_standardized_histogram_moments() {
-    use chunkprocessing::{kurt, mean, skew, std, var};
+    use chunkprocessing::reductions::{kurt, mean, skew, std, var};
     for h in [
         HistogramView::integer(0, &[3, 0, 1]).unwrap(),
         HistogramView::uniform(0., 0.5, &[3, 0, 0, 0, 1]).unwrap(),
@@ -145,21 +145,21 @@ fn raw_central_and_standardized_histogram_moments() {
 #[test]
 fn histogram_moment_bounds_and_precision() {
     let h = HistogramView::integer(7, &[u64::MAX]).unwrap();
-    assert_eq!(chunkprocessing::mean!(h), Ok(7.));
-    assert_eq!(chunkprocessing::var!(h), Ok(0.));
-    assert_eq!(chunkprocessing::std!(h), Ok(0.));
-    assert_eq!(chunkprocessing::skew!(h), Err(Kernel));
-    assert_eq!(chunkprocessing::kurt!(h), Err(Kernel));
+    assert_eq!(chunkprocessing::reductions::mean!(h), Ok(7.));
+    assert_eq!(chunkprocessing::reductions::var!(h), Ok(0.));
+    assert_eq!(chunkprocessing::reductions::std!(h), Ok(0.));
+    assert_eq!(chunkprocessing::reductions::skew!(h), Err(Kernel));
+    assert_eq!(chunkprocessing::reductions::kurt!(h), Err(Kernel));
     assert_eq!(h.moment(0, f64::NAN), Err(Kernel));
     assert_eq!(h.moment(2, f64::INFINITY), Err(Kernel));
     assert_eq!(h.moment(1024, 0.), Err(Overflow));
     let offset = HistogramView::integer((1 << 53) - 1, &[1, 1]).unwrap();
-    assert_eq!(chunkprocessing::var!(offset), Ok(0.25));
-    assert_eq!(chunkprocessing::skew!(offset), Ok(0.));
-    assert_eq!(chunkprocessing::kurt!(offset), Ok(1.));
+    assert_eq!(chunkprocessing::reductions::var!(offset), Ok(0.25));
+    assert_eq!(chunkprocessing::reductions::skew!(offset), Ok(0.));
+    assert_eq!(chunkprocessing::reductions::kurt!(offset), Ok(1.));
     for scale in [1e-140, 1e140] {
         let h = HistogramView::uniform(-scale, 2. * scale, &[1, 1]).unwrap();
-        assert_eq!(chunkprocessing::skew!(h), Ok(0.));
-        assert!((chunkprocessing::kurt!(h).unwrap() - 1.).abs() < 1e-12);
+        assert_eq!(chunkprocessing::reductions::skew!(h), Ok(0.));
+        assert!((chunkprocessing::reductions::kurt!(h).unwrap() - 1.).abs() < 1e-12);
     }
 }

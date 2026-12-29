@@ -20,6 +20,15 @@ pub enum Boundary {
 }
 
 impl Boundary {
+    // The full-XY kernels currently specialize only zero and nearest edges.
+    pub(crate) fn replicate_xy(self) -> Result<bool, crate::ImageError> {
+        match self {
+            Self::Zero => Ok(false),
+            Self::Nearest => Ok(true),
+            _ => Err(crate::ImageError::Kernel),
+        }
+    }
+
     /// Map a signed sample position to an index on the physical image axis.
     ///
     /// Positions inside the axis keep their index. Outside it, `Zero` and `Constant` return

@@ -1,6 +1,6 @@
 //! Checked scatter destinations for a clipped Z interval.
 use super::*;
-use chunkprocessing::{derivative, morphology};
+use chunkprocessing::{derivatives, morphology};
 
 /// Caller-owned packed Float32 output plane with active element count and global Z.
 #[repr(C)]
@@ -123,9 +123,9 @@ pub unsafe extern "C" fn cp_v1_stencil_f32(
             *s = unsafe { slice::from_raw_parts_mut(p.data, area) };
         }
         let boundary = if op >= 4 {
-            chunkprocessing::PlaneBoundary::Replicate
+            chunkprocessing::Boundary::Nearest
         } else {
-            chunkprocessing::PlaneBoundary::Zero
+            chunkprocessing::Boundary::Zero
         };
         let window =
             || PlaneWindow::from_owners(domain, first as usize, planes).map_err(|_| INVALID);
@@ -145,12 +145,15 @@ pub unsafe extern "C" fn cp_v1_stencil_f32(
                 let target = ViewMut::new(dst, plane)
                     .and_then(|v| v.at([z, 0, 0]))
                     .map_err(|_| INVALID)?;
-                derivative::sobel_windowed_into(win, target)
+                derivatives::sobel_windowed_into(win, target)
             }
-            (1 | 4, [x, y, z]) => {
-                derivative::gradient_plane_with_boundary_into(window()?, index, boundary, [x, y, z])
-            }
-            (2 | 5, [xx, xy, xz, yy, yz, zz]) => derivative::hessian_plane_with_boundary_into(
+            (1 | 4, [x, y, z]) => derivatives::gradient_plane_with_boundary_into(
+                window()?,
+                index,
+                boundary,
+                [x, y, z],
+            ),
+            (2 | 5, [xx, xy, xz, yy, yz, zz]) => derivatives::hessian_plane_with_boundary_into(
                 window()?,
                 index,
                 boundary,
@@ -164,7 +167,7 @@ pub unsafe extern "C" fn cp_v1_stencil_f32(
                 },
             ),
             (3 | 6, [dst]) => {
-                derivative::laplacian_plane_with_boundary_into(window()?, index, boundary, [dst])
+                derivatives::laplacian_plane_with_boundary_into(window()?, index, boundary, [dst])
             }
             _ => return Err(INVALID),
         };

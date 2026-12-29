@@ -1,7 +1,7 @@
 //! Dense volumes use the same validated views as the plane and slab calls.
 use super::*;
 use chunkprocessing::{
-    convolve_into, correlate_wide_into, maximum_into,
+    correlate_into, maximum_into,
     median::median_output_into,
     minimum_into,
     resampling::{resize_into, Interpolation},
@@ -112,13 +112,14 @@ macro_rules! threshold {
                 let input = unsafe { read(src, n, &output)? };
                 let mask = unsafe { slice::from_raw_parts_mut(dst, n) };
                 let shape = Shape::new([len]).map_err(|_| INVALID)?;
-                chunkprocessing::threshold_into(
-                    View::new(input, shape).map_err(|_| INVALID)?,
-                    level,
-                    comparison,
-                    ViewMut::new(mask, shape).map_err(|_| INVALID)?,
-                )
-                .map_err(|_| INVALID)
+                View::new(input, shape)
+                    .map_err(|_| INVALID)?
+                    .compare_into(
+                        level,
+                        comparison,
+                        ViewMut::new(mask, shape).map_err(|_| INVALID)?,
+                    )
+                    .map_err(|_| INVALID)
             })
         }
     };
@@ -191,7 +192,7 @@ macro_rules! mixed_extrema {
 }
 
 macro_rules! correlate {
-    ($name:ident,$t:ty,$k:ty,$apply:ident) => {
+    ($name:ident,$t:ty,$k:ty) => {
         /// # Safety
         /// Provide live immutable source and weights, with exclusive output.
         #[no_mangle]
@@ -226,7 +227,7 @@ macro_rules! correlate {
                         [d, h, w],
                         (dst, m),
                         (std::ptr::null_mut(), 0),
-                        |input, out, _| $apply(input, kernel, out),
+                        |input, out, _| correlate_into(input, kernel, out),
                     )
                 }
             })
@@ -369,7 +370,7 @@ macro_rules! gaussian {
                         (work, s),
                         |input, out, scratch| {
                             Gaussian::with_options(sigma, radius, GaussianOptions::ZYX_REFLECT)?
-                                .apply(input, scratch, out)
+                                .apply_with_workspace(input, scratch, out)
                         },
                     )
                 }

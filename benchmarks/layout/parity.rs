@@ -68,7 +68,7 @@ fn main() {
                         std::array::from_fn(|j| if mask & (1 << j) == 0 { 0. } else { 1.175 });
                     let plan = Gaussian::with_options(sig, Some([t as usize % 8, 2, t as usize % 6]), mode)
                         .unwrap();
-                    let mut work = vec![0.; plan.workspace_len(src.shape()).unwrap()];
+                    let mut work = vec![0.; plan.required_workspace(src.shape()).unwrap()];
                     let mut dst = vec![0.; n];
                     plan.apply_windowed(src, &mut work, ViewMut::new(&mut dst, Shape::new(dims).unwrap()).unwrap())
                         .unwrap();

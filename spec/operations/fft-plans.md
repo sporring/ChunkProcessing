@@ -12,7 +12,7 @@ Use `num_complex::Complex<T>` throughout the public Rust API. Both `types`
 and `fft` export `Complex`, `Complex32` (`Complex<f32>`) and `Complex64`
 (`Complex<f64>`) in every build. The last type names a storage format.
 All current production transforms and spectral helpers take `Complex32`,
-including `compose_into`, `component_into`, `shift_into` and `conjugate_into`.
+including `component_into`, `shift_into` and `conjugate_into`.
 Use the same buffers directly between these calls. Verify size 8, alignment
 4 and real/imaginary offsets 0/4, no extra allocations and identical
 component bits. Python `complex64` and .NET interleaved Float32 remain
@@ -74,29 +74,44 @@ row and plane transitions. Verify caller addresses and guards.
 ## APIs
 
 - Rust feature `fft`. For one complete dense volume use
-  `fft::forward_real_into(src,dst)`, `fft::inverse_real_consume(src,dst)`,
-  `fft::inverse_real_into(src,dst)`, `fft::complex_into(src,inverse,dst)`
-  or `fft::complex_in_place(data,inverse)`. Inputs are `View<T,3>`, outputs
+  `fft::forward_real_into(src,dst)`, `fft::forward_real_destructive_into(src,dst)`,
+  `fft::inverse_real_into(src,dst)` or `fft::inverse_real_destructive_into(src,dst)`
+  for real data. Complex volumes use `fft::forward_into(src,dst)`,
+  `fft::inverse_into(src,dst)`, `fft::forward_in_place(data)` or
+  `fft::inverse_in_place(data)`. Inputs are `View<T,3>`, outputs
   and destructive inputs are `ViewMut<T,3>`, with T = f32 or Complex32.
   Use the real view to determine W in either direction. A transform starts
   at the view's first sample regardless of global origin. Ignore unused
   capacity. Reject gaps and mismatched shapes with Layout before mutation.
   Each call builds a temporary plan and allocates its direction-specific
-  work plus one W-float row for real forward. The preserving real inverse
+  work. Only the preserving real forward adds a W-float row. The preserving real inverse
   reserves a complete writable packed spectrum. Prefer
-  `inverse_real_consume` after the last use of the spectrum.
+  `inverse_real_destructive_into` after the last use of the spectrum.
 - For repeated transforms or caller-controlled workspace, use
   `fft::Plan::real(shape)` or `fft::Plan::complex(shape)` for a ZYX `Shape<3>`, or
   `complex_1d(length)`. XY uses d=1. `forward_real_into(src,row,work,dst)`
-  preserves the input, using a row of W floats. `inverse_real_consume(src,work,dst)`
-  consumes exclusive packed input. `inverse_real_into(src,spectrum,work,dst)`
+  preserves the input, using a row of W floats.
+  `forward_real_destructive_into(src,work,dst)` lends each mutable X row
+  directly to the real FFT. It needs no separate row or input copy. Write
+  the same packed spectrum as the preserving path to a separate destination.
+  The caller retains the storage but cannot rely on its contents after execution.
+  Reject a non-real plan, incorrect lengths or short work before any writes.
+  Verify bitwise agreement on finite inputs at singleton, odd and even widths,
+  guards on all buffers and zero allocations during plan execution.
+  `inverse_real_destructive_into(src,work,dst)`
+  uses the packed spectrum in `src` for intermediate values and writes the
+  normalized real image to the separate `dst` buffer. The caller retains
+  both buffers. Treat the spectrum as invalid after execution.
+  `inverse_real_into(src,spectrum,work,dst)`
   borrows a read-only packed input and a caller-owned writable spectrum
-  of at least DHK complex values. Check the same lengths as the consuming
+  of at least DHK complex values. Check the same lengths as the destructive
   path and reject short writable storage with Workspace before mutation.
-  Use only the requested prefix. `complex_into(src,inverse,work,dst)`
-  preserves input. `complex_in_place(data,inverse,work)` transforms a full
-  complex volume or a dense batch on a one-dimensional plan.
-  `complex_1d_in_place(blocks,batch_size,inverse,work)` transforms
+  Use only the requested prefix. `forward_into(src,work,dst)` and
+  `inverse_into(src,work,dst)` preserve complex inputs.
+  `forward_in_place(data,work)` and `inverse_in_place(data,work)` transform
+  a full complex volume or a dense batch on a one-dimensional plan.
+  `forward_1d_in_place(blocks,batch_size,work)` and
+  `inverse_1d_in_place(blocks,batch_size,work)` transform
   `batch_size` independent signals. Sample t of signal b is at
   `t * batch_size + b` in the logical concatenation. Blocks are consecutive,
   exclusive and independently allocated. Each holds a positive multiple of
@@ -105,8 +120,9 @@ row and plane transitions. Verify caller addresses and guards.
   plan (Kernel) or short scratch (Workspace). Length one is identity.
   The batch size may change on reuse. For Z, length = D and batch_size =
   H×C. No axis metadata, transpose or additional plans for singleton axes
-  are needed for this operation. `work_len(inverse)` counts
-  Complex32 scratch elements beyond the real forward row.
+  are needed for this operation. `forward_work_len()` and `inverse_work_len()` count
+  Complex32 scratch elements for the corresponding direction. These exclude
+  the row and packed copy used by the preserving real transforms.
 - Python `fft_plan(shape, *, real=True)` returns a reusable plan with
   `forward_into(src,out,work=None)`, `inverse_into(src,out,work=None)`
   and explicit `inverse_consume(src,out,work=None)` for exclusive packed
@@ -134,9 +150,10 @@ row and plane transitions. Verify caller addresses and guards.
 
 Plans own immutable transform data independent of caller addresses.
 Supply separate scratch per concurrent call. The private ABI takes
-Float32 counts, 4-byte alignment. Forward scratch includes W real samples
-for real X, plus twice work_len. Consuming inverse and complex calls need
-twice work_len. Preserving real inverse additionally needs 2DHK floats
+Float32 counts, 4-byte alignment. Convert the result of `forward_work_len()`
+or `inverse_work_len()` to floats by doubling it. The bindings preserve
+real input on forward execution and include W additional real samples.
+The destructive forward path is Rust-only. Preserving real inverse additionally needs 2DHK floats
 for an explicit writable spectrum, paid only when requested. .NET
 ForwardScratchLength, InverseScratchLength and ConsumeScratchLength
 report these counts. Check lengths, overlap, alignment, coverage and
@@ -144,7 +161,7 @@ ordering before mutation. Reject gaps, overlapping slabs, unsupported
 layouts, partial columns and short scratch. Never retry failed execution.
 Execution with a reusable plan and supplied workspace uses bounded line
 groups and library scratch with no native per-call heap allocation.
-Copy no full image for forward or consuming
+Copy no full image for forward or destructive
 inverse. Pin active buffers synchronously and release on all paths.
 
 ```python
@@ -183,12 +200,20 @@ with cp.fft_plan(x.shape) as plan:
 ## Rust source organization
 
 Keep the public Fourier entry points together under `src/fft/`.
-Export `Complex`, `Complex32`, `Complex64`, `Component`, `compose_into`, `component_into`,
+Export `Complex`, `Complex32`, `Complex64`, `Component`, `component_into`,
 `conjugate_into` and `shift_into` directly from `fft` in every build.
-Use `fft::compose_into(a, b, polar, dst)` to form complex samples from
-two Float64 channels. Check both lengths against the destination before
-writing. This per-sample operation requires no transform or allocation.
-Reserve `fft::complex_into` for the complex Fourier transform. The `fft` feature
+
+Build complex samples in `types` independently of the FFT feature.
+`complex_from_cartesian_into(real, imaginary, dst)` pairs the input channels.
+`complex_from_polar_into(magnitude, phase, dst)` evaluates
+`(cos(phase) * magnitude, sin(phase) * magnitude)` in Float64 with radians.
+Both take two Float64 slices and one caller-owned `&mut [Complex32]`.
+Round each field to Float32 at the store. Preserve signed zeros on direct
+conversion. All three lengths must match, including zero. Return
+`ImageError::Buffer` before writing on mismatch. Use a single traversal,
+constant scratch and no heap allocation.
+
+The `fft` feature
 adds `fft::Plan` and the real and complex transform
 functions from [transforms.rs](../../crates/chunkprocessing/src/fft/transforms.rs).
 The feature leaves the spectral pair operations available. Keep each
@@ -221,7 +246,7 @@ is at most 1024. For other passes copy first and work in place. The one-call Rus
 real inverse initializes its private spectrum directly from the input
 to avoid zero-filling it before writing.
 For X alone the real backend needs a mutable input. A preserving complex
-inverse can use the destination for intermediate work. Keep consuming and
+inverse can use the destination for intermediate work. Keep destructive and
 preserving results equal for a given arithmetic path.
 
 ## Internal strided FFT engine
@@ -254,7 +279,7 @@ the native ABI and Python and .NET signatures stay unchanged.
   and worker-local workspace. The same signal must give the same result
   across dense, fragmented, tail and full SIMD groups. Match the direct
   DFT and relative L2 bounds above. Recheck all bins against Float64,
-  arbitrary complex inputs, the consuming and preserving inverses, and
+  arbitrary complex inputs, the destructive and preserving inverses, and
   the portable build. Keep the 1024-point diagnostic on RustFFT.
 
 ### Apple Silicon batch staging

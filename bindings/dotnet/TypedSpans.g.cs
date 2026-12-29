@@ -10,7 +10,7 @@ public static unsafe partial class Native
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     private static extern int cp_v1_histogram_u8(
         byte* src, ulong srcLength, ulong* bins, ulong binsLength);
-    /// <summary>Replace all dense bins with sample counts. Bin zero represents the minimum of the input type.</summary>
+    /// <summary>Count the samples at each integer intensity, replacing all previous bin counts. Bin zero represents the minimum of the input type.</summary>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="bins">One counter per representable input value, in increasing order.</param>
     public static void HistogramInto(
@@ -59,7 +59,7 @@ public static unsafe partial class Native
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     private static extern int cp_v1_projection_u8(
         byte* plane, ulong planeLength, int op, float* sum, ulong sumLength);
-    /// <summary>Transform samples in Float64, then round each term to Float32 and add it to the Float32 sum.</summary>
+    /// <summary>Add one plane to a running sum projection. Transform samples in Float64, then round each term to Float32 and add it to the Float32 sum.</summary>
     /// <param name="plane">Active samples of one projection plane.</param>
     /// <param name="op">Transformation applied to each sample before accumulation.</param>
     /// <param name="sum">Running sum, one entry per pixel. Clear before the first plane.</param>
@@ -96,7 +96,7 @@ public static unsafe partial class Native
     private static extern int cp_v1_stretch_u8(
         byte* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi, byte* dst,
         ulong dstLength);
-    /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    /// <summary>Stretch intensities between two finite intervals and convert directly to the destination type. Supply a nonempty span. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="inLo">Lower clipping point of the input window.</param>
     /// <param name="inHi">Upper clipping point, strictly greater than inLo.</param>
@@ -117,7 +117,7 @@ public static unsafe partial class Native
     private static extern int cp_v1_stretch_u8_i8(
         byte* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi, sbyte* dst,
         ulong dstLength);
-    /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    /// <summary>Stretch intensities between two finite intervals and convert directly to the destination type. Supply a nonempty span. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="inLo">Lower clipping point of the input window.</param>
     /// <param name="inHi">Upper clipping point, strictly greater than inLo.</param>
@@ -155,7 +155,7 @@ public static unsafe partial class Native
     private static extern int cp_v1_stretch_u8_u16(
         byte* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi,
         ushort* dst, ulong dstLength);
-    /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    /// <summary>Stretch intensities between two finite intervals and convert directly to the destination type. Supply a nonempty span. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="inLo">Lower clipping point of the input window.</param>
     /// <param name="inHi">Upper clipping point, strictly greater than inLo.</param>
@@ -193,7 +193,7 @@ public static unsafe partial class Native
     private static extern int cp_v1_stretch_u8_i16(
         byte* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi, short* dst,
         ulong dstLength);
-    /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    /// <summary>Stretch intensities between two finite intervals and convert directly to the destination type. Supply a nonempty span. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="inLo">Lower clipping point of the input window.</param>
     /// <param name="inHi">Upper clipping point, strictly greater than inLo.</param>
@@ -231,7 +231,7 @@ public static unsafe partial class Native
     private static extern int cp_v1_stretch_u8_u32(
         byte* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi, uint* dst,
         ulong dstLength);
-    /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    /// <summary>Stretch intensities between two finite intervals and convert directly to the destination type. Supply a nonempty span. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="inLo">Lower clipping point of the input window.</param>
     /// <param name="inHi">Upper clipping point, strictly greater than inLo.</param>
@@ -268,7 +268,7 @@ public static unsafe partial class Native
     private static extern int cp_v1_stretch_u8_i32(
         byte* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi, int* dst,
         ulong dstLength);
-    /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    /// <summary>Stretch intensities between two finite intervals and convert directly to the destination type. Supply a nonempty span. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="inLo">Lower clipping point of the input window.</param>
     /// <param name="inHi">Upper clipping point, strictly greater than inLo.</param>
@@ -305,7 +305,7 @@ public static unsafe partial class Native
     private static extern int cp_v1_stretch_u8_f32(
         byte* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi, float* dst,
         ulong dstLength);
-    /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    /// <summary>Stretch intensities between two finite intervals and convert directly to the destination type. Supply a nonempty span. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="inLo">Lower clipping point of the input window.</param>
     /// <param name="inHi">Upper clipping point, strictly greater than inLo.</param>
@@ -343,7 +343,7 @@ public static unsafe partial class Native
     private static extern int cp_v1_stretch_u8_f64(
         byte* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi,
         double* dst, ulong dstLength);
-    /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    /// <summary>Stretch intensities between two finite intervals and convert directly to the destination type. Supply a nonempty span. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="inLo">Lower clipping point of the input window.</param>
     /// <param name="inHi">Upper clipping point, strictly greater than inLo.</param>
@@ -380,7 +380,7 @@ public static unsafe partial class Native
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     private static extern int cp_v1_histogram_i8(
         sbyte* src, ulong srcLength, ulong* bins, ulong binsLength);
-    /// <summary>Replace all dense bins with sample counts. Bin zero represents the minimum of the input type.</summary>
+    /// <summary>Count the samples at each integer intensity, replacing all previous bin counts. Bin zero represents the minimum of the input type.</summary>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="bins">One counter per representable input value, in increasing order.</param>
     public static void HistogramInto(
@@ -429,7 +429,7 @@ public static unsafe partial class Native
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     private static extern int cp_v1_projection_i8(
         sbyte* plane, ulong planeLength, int op, float* sum, ulong sumLength);
-    /// <summary>Transform samples in Float64, then round each term to Float32 and add it to the Float32 sum.</summary>
+    /// <summary>Add one plane to a running sum projection. Transform samples in Float64, then round each term to Float32 and add it to the Float32 sum.</summary>
     /// <param name="plane">Active samples of one projection plane.</param>
     /// <param name="op">Transformation applied to each sample before accumulation.</param>
     /// <param name="sum">Running sum, one entry per pixel. Clear before the first plane.</param>
@@ -466,7 +466,7 @@ public static unsafe partial class Native
     private static extern int cp_v1_stretch_i8_u8(
         sbyte* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi, byte* dst,
         ulong dstLength);
-    /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    /// <summary>Stretch intensities between two finite intervals and convert directly to the destination type. Supply a nonempty span. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="inLo">Lower clipping point of the input window.</param>
     /// <param name="inHi">Upper clipping point, strictly greater than inLo.</param>
@@ -504,7 +504,7 @@ public static unsafe partial class Native
     private static extern int cp_v1_stretch_i8(
         sbyte* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi,
         sbyte* dst, ulong dstLength);
-    /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    /// <summary>Stretch intensities between two finite intervals and convert directly to the destination type. Supply a nonempty span. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="inLo">Lower clipping point of the input window.</param>
     /// <param name="inHi">Upper clipping point, strictly greater than inLo.</param>
@@ -526,7 +526,7 @@ public static unsafe partial class Native
     private static extern int cp_v1_stretch_i8_u16(
         sbyte* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi,
         ushort* dst, ulong dstLength);
-    /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    /// <summary>Stretch intensities between two finite intervals and convert directly to the destination type. Supply a nonempty span. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="inLo">Lower clipping point of the input window.</param>
     /// <param name="inHi">Upper clipping point, strictly greater than inLo.</param>
@@ -564,7 +564,7 @@ public static unsafe partial class Native
     private static extern int cp_v1_stretch_i8_i16(
         sbyte* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi,
         short* dst, ulong dstLength);
-    /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    /// <summary>Stretch intensities between two finite intervals and convert directly to the destination type. Supply a nonempty span. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="inLo">Lower clipping point of the input window.</param>
     /// <param name="inHi">Upper clipping point, strictly greater than inLo.</param>
@@ -602,7 +602,7 @@ public static unsafe partial class Native
     private static extern int cp_v1_stretch_i8_u32(
         sbyte* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi, uint* dst,
         ulong dstLength);
-    /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    /// <summary>Stretch intensities between two finite intervals and convert directly to the destination type. Supply a nonempty span. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="inLo">Lower clipping point of the input window.</param>
     /// <param name="inHi">Upper clipping point, strictly greater than inLo.</param>
@@ -640,7 +640,7 @@ public static unsafe partial class Native
     private static extern int cp_v1_stretch_i8_i32(
         sbyte* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi, int* dst,
         ulong dstLength);
-    /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    /// <summary>Stretch intensities between two finite intervals and convert directly to the destination type. Supply a nonempty span. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="inLo">Lower clipping point of the input window.</param>
     /// <param name="inHi">Upper clipping point, strictly greater than inLo.</param>
@@ -677,7 +677,7 @@ public static unsafe partial class Native
     private static extern int cp_v1_stretch_i8_f32(
         sbyte* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi,
         float* dst, ulong dstLength);
-    /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    /// <summary>Stretch intensities between two finite intervals and convert directly to the destination type. Supply a nonempty span. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="inLo">Lower clipping point of the input window.</param>
     /// <param name="inHi">Upper clipping point, strictly greater than inLo.</param>
@@ -715,7 +715,7 @@ public static unsafe partial class Native
     private static extern int cp_v1_stretch_i8_f64(
         sbyte* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi,
         double* dst, ulong dstLength);
-    /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    /// <summary>Stretch intensities between two finite intervals and convert directly to the destination type. Supply a nonempty span. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="inLo">Lower clipping point of the input window.</param>
     /// <param name="inHi">Upper clipping point, strictly greater than inLo.</param>
@@ -752,7 +752,7 @@ public static unsafe partial class Native
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     private static extern int cp_v1_histogram_u16(
         ushort* src, ulong srcLength, ulong* bins, ulong binsLength);
-    /// <summary>Replace all dense bins with sample counts. Bin zero represents the minimum of the input type.</summary>
+    /// <summary>Count the samples at each integer intensity, replacing all previous bin counts. Bin zero represents the minimum of the input type.</summary>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="bins">One counter per representable input value, in increasing order.</param>
     public static void HistogramInto(
@@ -801,7 +801,7 @@ public static unsafe partial class Native
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     private static extern int cp_v1_projection_u16(
         ushort* plane, ulong planeLength, int op, float* sum, ulong sumLength);
-    /// <summary>Transform samples in Float64, then round each term to Float32 and add it to the Float32 sum.</summary>
+    /// <summary>Add one plane to a running sum projection. Transform samples in Float64, then round each term to Float32 and add it to the Float32 sum.</summary>
     /// <param name="plane">Active samples of one projection plane.</param>
     /// <param name="op">Transformation applied to each sample before accumulation.</param>
     /// <param name="sum">Running sum, one entry per pixel. Clear before the first plane.</param>
@@ -838,7 +838,7 @@ public static unsafe partial class Native
     private static extern int cp_v1_stretch_u16_u8(
         ushort* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi,
         byte* dst, ulong dstLength);
-    /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    /// <summary>Stretch intensities between two finite intervals and convert directly to the destination type. Supply a nonempty span. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="inLo">Lower clipping point of the input window.</param>
     /// <param name="inHi">Upper clipping point, strictly greater than inLo.</param>
@@ -876,7 +876,7 @@ public static unsafe partial class Native
     private static extern int cp_v1_stretch_u16_i8(
         ushort* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi,
         sbyte* dst, ulong dstLength);
-    /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    /// <summary>Stretch intensities between two finite intervals and convert directly to the destination type. Supply a nonempty span. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="inLo">Lower clipping point of the input window.</param>
     /// <param name="inHi">Upper clipping point, strictly greater than inLo.</param>
@@ -914,7 +914,7 @@ public static unsafe partial class Native
     private static extern int cp_v1_stretch_u16(
         ushort* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi,
         ushort* dst, ulong dstLength);
-    /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    /// <summary>Stretch intensities between two finite intervals and convert directly to the destination type. Supply a nonempty span. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="inLo">Lower clipping point of the input window.</param>
     /// <param name="inHi">Upper clipping point, strictly greater than inLo.</param>
@@ -936,7 +936,7 @@ public static unsafe partial class Native
     private static extern int cp_v1_stretch_u16_i16(
         ushort* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi,
         short* dst, ulong dstLength);
-    /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    /// <summary>Stretch intensities between two finite intervals and convert directly to the destination type. Supply a nonempty span. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="inLo">Lower clipping point of the input window.</param>
     /// <param name="inHi">Upper clipping point, strictly greater than inLo.</param>
@@ -974,7 +974,7 @@ public static unsafe partial class Native
     private static extern int cp_v1_stretch_u16_u32(
         ushort* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi,
         uint* dst, ulong dstLength);
-    /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    /// <summary>Stretch intensities between two finite intervals and convert directly to the destination type. Supply a nonempty span. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="inLo">Lower clipping point of the input window.</param>
     /// <param name="inHi">Upper clipping point, strictly greater than inLo.</param>
@@ -1012,7 +1012,7 @@ public static unsafe partial class Native
     private static extern int cp_v1_stretch_u16_i32(
         ushort* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi, int* dst,
         ulong dstLength);
-    /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    /// <summary>Stretch intensities between two finite intervals and convert directly to the destination type. Supply a nonempty span. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="inLo">Lower clipping point of the input window.</param>
     /// <param name="inHi">Upper clipping point, strictly greater than inLo.</param>
@@ -1050,7 +1050,7 @@ public static unsafe partial class Native
     private static extern int cp_v1_stretch_u16_f32(
         ushort* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi,
         float* dst, ulong dstLength);
-    /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    /// <summary>Stretch intensities between two finite intervals and convert directly to the destination type. Supply a nonempty span. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="inLo">Lower clipping point of the input window.</param>
     /// <param name="inHi">Upper clipping point, strictly greater than inLo.</param>
@@ -1088,7 +1088,7 @@ public static unsafe partial class Native
     private static extern int cp_v1_stretch_u16_f64(
         ushort* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi,
         double* dst, ulong dstLength);
-    /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    /// <summary>Stretch intensities between two finite intervals and convert directly to the destination type. Supply a nonempty span. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="inLo">Lower clipping point of the input window.</param>
     /// <param name="inHi">Upper clipping point, strictly greater than inLo.</param>
@@ -1125,7 +1125,7 @@ public static unsafe partial class Native
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     private static extern int cp_v1_histogram_i16(
         short* src, ulong srcLength, ulong* bins, ulong binsLength);
-    /// <summary>Replace all dense bins with sample counts. Bin zero represents the minimum of the input type.</summary>
+    /// <summary>Count the samples at each integer intensity, replacing all previous bin counts. Bin zero represents the minimum of the input type.</summary>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="bins">One counter per representable input value, in increasing order.</param>
     public static void HistogramInto(
@@ -1174,7 +1174,7 @@ public static unsafe partial class Native
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     private static extern int cp_v1_projection_i16(
         short* plane, ulong planeLength, int op, float* sum, ulong sumLength);
-    /// <summary>Transform samples in Float64, then round each term to Float32 and add it to the Float32 sum.</summary>
+    /// <summary>Add one plane to a running sum projection. Transform samples in Float64, then round each term to Float32 and add it to the Float32 sum.</summary>
     /// <param name="plane">Active samples of one projection plane.</param>
     /// <param name="op">Transformation applied to each sample before accumulation.</param>
     /// <param name="sum">Running sum, one entry per pixel. Clear before the first plane.</param>
@@ -1211,7 +1211,7 @@ public static unsafe partial class Native
     private static extern int cp_v1_stretch_i16_u8(
         short* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi, byte* dst,
         ulong dstLength);
-    /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    /// <summary>Stretch intensities between two finite intervals and convert directly to the destination type. Supply a nonempty span. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="inLo">Lower clipping point of the input window.</param>
     /// <param name="inHi">Upper clipping point, strictly greater than inLo.</param>
@@ -1249,7 +1249,7 @@ public static unsafe partial class Native
     private static extern int cp_v1_stretch_i16_i8(
         short* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi,
         sbyte* dst, ulong dstLength);
-    /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    /// <summary>Stretch intensities between two finite intervals and convert directly to the destination type. Supply a nonempty span. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="inLo">Lower clipping point of the input window.</param>
     /// <param name="inHi">Upper clipping point, strictly greater than inLo.</param>
@@ -1287,7 +1287,7 @@ public static unsafe partial class Native
     private static extern int cp_v1_stretch_i16_u16(
         short* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi,
         ushort* dst, ulong dstLength);
-    /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    /// <summary>Stretch intensities between two finite intervals and convert directly to the destination type. Supply a nonempty span. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="inLo">Lower clipping point of the input window.</param>
     /// <param name="inHi">Upper clipping point, strictly greater than inLo.</param>
@@ -1325,7 +1325,7 @@ public static unsafe partial class Native
     private static extern int cp_v1_stretch_i16(
         short* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi,
         short* dst, ulong dstLength);
-    /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    /// <summary>Stretch intensities between two finite intervals and convert directly to the destination type. Supply a nonempty span. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="inLo">Lower clipping point of the input window.</param>
     /// <param name="inHi">Upper clipping point, strictly greater than inLo.</param>
@@ -1347,7 +1347,7 @@ public static unsafe partial class Native
     private static extern int cp_v1_stretch_i16_u32(
         short* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi, uint* dst,
         ulong dstLength);
-    /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    /// <summary>Stretch intensities between two finite intervals and convert directly to the destination type. Supply a nonempty span. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="inLo">Lower clipping point of the input window.</param>
     /// <param name="inHi">Upper clipping point, strictly greater than inLo.</param>
@@ -1385,7 +1385,7 @@ public static unsafe partial class Native
     private static extern int cp_v1_stretch_i16_i32(
         short* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi, int* dst,
         ulong dstLength);
-    /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    /// <summary>Stretch intensities between two finite intervals and convert directly to the destination type. Supply a nonempty span. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="inLo">Lower clipping point of the input window.</param>
     /// <param name="inHi">Upper clipping point, strictly greater than inLo.</param>
@@ -1422,7 +1422,7 @@ public static unsafe partial class Native
     private static extern int cp_v1_stretch_i16_f32(
         short* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi,
         float* dst, ulong dstLength);
-    /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    /// <summary>Stretch intensities between two finite intervals and convert directly to the destination type. Supply a nonempty span. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="inLo">Lower clipping point of the input window.</param>
     /// <param name="inHi">Upper clipping point, strictly greater than inLo.</param>
@@ -1460,7 +1460,7 @@ public static unsafe partial class Native
     private static extern int cp_v1_stretch_i16_f64(
         short* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi,
         double* dst, ulong dstLength);
-    /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    /// <summary>Stretch intensities between two finite intervals and convert directly to the destination type. Supply a nonempty span. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="inLo">Lower clipping point of the input window.</param>
     /// <param name="inHi">Upper clipping point, strictly greater than inLo.</param>
@@ -1514,7 +1514,7 @@ public static unsafe partial class Native
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     private static extern int cp_v1_projection_u32(
         uint* plane, ulong planeLength, int op, float* sum, ulong sumLength);
-    /// <summary>Transform samples in Float64, then round each term to Float32 and add it to the Float32 sum.</summary>
+    /// <summary>Add one plane to a running sum projection. Transform samples in Float64, then round each term to Float32 and add it to the Float32 sum.</summary>
     /// <param name="plane">Active samples of one projection plane.</param>
     /// <param name="op">Transformation applied to each sample before accumulation.</param>
     /// <param name="sum">Running sum, one entry per pixel. Clear before the first plane.</param>
@@ -1551,7 +1551,7 @@ public static unsafe partial class Native
     private static extern int cp_v1_stretch_u32_u8(
         uint* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi, byte* dst,
         ulong dstLength);
-    /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    /// <summary>Stretch intensities between two finite intervals and convert directly to the destination type. Supply a nonempty span. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="inLo">Lower clipping point of the input window.</param>
     /// <param name="inHi">Upper clipping point, strictly greater than inLo.</param>
@@ -1588,7 +1588,7 @@ public static unsafe partial class Native
     private static extern int cp_v1_stretch_u32_i8(
         uint* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi, sbyte* dst,
         ulong dstLength);
-    /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    /// <summary>Stretch intensities between two finite intervals and convert directly to the destination type. Supply a nonempty span. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="inLo">Lower clipping point of the input window.</param>
     /// <param name="inHi">Upper clipping point, strictly greater than inLo.</param>
@@ -1626,7 +1626,7 @@ public static unsafe partial class Native
     private static extern int cp_v1_stretch_u32_u16(
         uint* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi,
         ushort* dst, ulong dstLength);
-    /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    /// <summary>Stretch intensities between two finite intervals and convert directly to the destination type. Supply a nonempty span. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="inLo">Lower clipping point of the input window.</param>
     /// <param name="inHi">Upper clipping point, strictly greater than inLo.</param>
@@ -1664,7 +1664,7 @@ public static unsafe partial class Native
     private static extern int cp_v1_stretch_u32_i16(
         uint* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi, short* dst,
         ulong dstLength);
-    /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    /// <summary>Stretch intensities between two finite intervals and convert directly to the destination type. Supply a nonempty span. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="inLo">Lower clipping point of the input window.</param>
     /// <param name="inHi">Upper clipping point, strictly greater than inLo.</param>
@@ -1702,7 +1702,7 @@ public static unsafe partial class Native
     private static extern int cp_v1_stretch_u32(
         uint* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi, uint* dst,
         ulong dstLength);
-    /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    /// <summary>Stretch intensities between two finite intervals and convert directly to the destination type. Supply a nonempty span. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="inLo">Lower clipping point of the input window.</param>
     /// <param name="inHi">Upper clipping point, strictly greater than inLo.</param>
@@ -1723,7 +1723,7 @@ public static unsafe partial class Native
     private static extern int cp_v1_stretch_u32_i32(
         uint* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi, int* dst,
         ulong dstLength);
-    /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    /// <summary>Stretch intensities between two finite intervals and convert directly to the destination type. Supply a nonempty span. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="inLo">Lower clipping point of the input window.</param>
     /// <param name="inHi">Upper clipping point, strictly greater than inLo.</param>
@@ -1760,7 +1760,7 @@ public static unsafe partial class Native
     private static extern int cp_v1_stretch_u32_f32(
         uint* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi, float* dst,
         ulong dstLength);
-    /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    /// <summary>Stretch intensities between two finite intervals and convert directly to the destination type. Supply a nonempty span. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="inLo">Lower clipping point of the input window.</param>
     /// <param name="inHi">Upper clipping point, strictly greater than inLo.</param>
@@ -1798,7 +1798,7 @@ public static unsafe partial class Native
     private static extern int cp_v1_stretch_u32_f64(
         uint* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi,
         double* dst, ulong dstLength);
-    /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    /// <summary>Stretch intensities between two finite intervals and convert directly to the destination type. Supply a nonempty span. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="inLo">Lower clipping point of the input window.</param>
     /// <param name="inHi">Upper clipping point, strictly greater than inLo.</param>
@@ -1852,7 +1852,7 @@ public static unsafe partial class Native
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     private static extern int cp_v1_projection_i32(
         int* plane, ulong planeLength, int op, float* sum, ulong sumLength);
-    /// <summary>Transform samples in Float64, then round each term to Float32 and add it to the Float32 sum.</summary>
+    /// <summary>Add one plane to a running sum projection. Transform samples in Float64, then round each term to Float32 and add it to the Float32 sum.</summary>
     /// <param name="plane">Active samples of one projection plane.</param>
     /// <param name="op">Transformation applied to each sample before accumulation.</param>
     /// <param name="sum">Running sum, one entry per pixel. Clear before the first plane.</param>
@@ -1889,7 +1889,7 @@ public static unsafe partial class Native
     private static extern int cp_v1_stretch_i32_u8(
         int* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi, byte* dst,
         ulong dstLength);
-    /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    /// <summary>Stretch intensities between two finite intervals and convert directly to the destination type. Supply a nonempty span. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="inLo">Lower clipping point of the input window.</param>
     /// <param name="inHi">Upper clipping point, strictly greater than inLo.</param>
@@ -1926,7 +1926,7 @@ public static unsafe partial class Native
     private static extern int cp_v1_stretch_i32_i8(
         int* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi, sbyte* dst,
         ulong dstLength);
-    /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    /// <summary>Stretch intensities between two finite intervals and convert directly to the destination type. Supply a nonempty span. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="inLo">Lower clipping point of the input window.</param>
     /// <param name="inHi">Upper clipping point, strictly greater than inLo.</param>
@@ -1963,7 +1963,7 @@ public static unsafe partial class Native
     private static extern int cp_v1_stretch_i32_u16(
         int* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi, ushort* dst,
         ulong dstLength);
-    /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    /// <summary>Stretch intensities between two finite intervals and convert directly to the destination type. Supply a nonempty span. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="inLo">Lower clipping point of the input window.</param>
     /// <param name="inHi">Upper clipping point, strictly greater than inLo.</param>
@@ -2001,7 +2001,7 @@ public static unsafe partial class Native
     private static extern int cp_v1_stretch_i32_i16(
         int* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi, short* dst,
         ulong dstLength);
-    /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    /// <summary>Stretch intensities between two finite intervals and convert directly to the destination type. Supply a nonempty span. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="inLo">Lower clipping point of the input window.</param>
     /// <param name="inHi">Upper clipping point, strictly greater than inLo.</param>
@@ -2038,7 +2038,7 @@ public static unsafe partial class Native
     private static extern int cp_v1_stretch_i32_u32(
         int* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi, uint* dst,
         ulong dstLength);
-    /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    /// <summary>Stretch intensities between two finite intervals and convert directly to the destination type. Supply a nonempty span. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="inLo">Lower clipping point of the input window.</param>
     /// <param name="inHi">Upper clipping point, strictly greater than inLo.</param>
@@ -2075,7 +2075,7 @@ public static unsafe partial class Native
     private static extern int cp_v1_stretch_i32(
         int* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi, int* dst,
         ulong dstLength);
-    /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    /// <summary>Stretch intensities between two finite intervals and convert directly to the destination type. Supply a nonempty span. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="inLo">Lower clipping point of the input window.</param>
     /// <param name="inHi">Upper clipping point, strictly greater than inLo.</param>
@@ -2096,7 +2096,7 @@ public static unsafe partial class Native
     private static extern int cp_v1_stretch_i32_f32(
         int* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi, float* dst,
         ulong dstLength);
-    /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    /// <summary>Stretch intensities between two finite intervals and convert directly to the destination type. Supply a nonempty span. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="inLo">Lower clipping point of the input window.</param>
     /// <param name="inHi">Upper clipping point, strictly greater than inLo.</param>
@@ -2133,7 +2133,7 @@ public static unsafe partial class Native
     private static extern int cp_v1_stretch_i32_f64(
         int* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi, double* dst,
         ulong dstLength);
-    /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    /// <summary>Stretch intensities between two finite intervals and convert directly to the destination type. Supply a nonempty span. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="inLo">Lower clipping point of the input window.</param>
     /// <param name="inHi">Upper clipping point, strictly greater than inLo.</param>
@@ -2187,7 +2187,7 @@ public static unsafe partial class Native
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     private static extern int cp_v1_projection_f32(
         float* plane, ulong planeLength, int op, float* sum, ulong sumLength);
-    /// <summary>Transform samples in Float64, then round each term to Float32 and add it to the Float32 sum.</summary>
+    /// <summary>Add one plane to a running sum projection. Transform samples in Float64, then round each term to Float32 and add it to the Float32 sum.</summary>
     /// <param name="plane">Active samples of one projection plane.</param>
     /// <param name="op">Transformation applied to each sample before accumulation.</param>
     /// <param name="sum">Running sum, one entry per pixel. Clear before the first plane.</param>
@@ -2225,7 +2225,7 @@ public static unsafe partial class Native
         float* ax, ulong axLength, float* ay, ulong ayLength, float* az, ulong azLength, float* bx,
         ulong bxLength, float* by, ulong byLength, float* bz, ulong bzLength, float* cx,
         ulong cxLength, float* cy, ulong cyLength, float* cz, ulong czLength);
-    /// <summary>Write A cross B for equal-length XYZ spans. Round both products before subtraction. Destinations must be disjoint from all other spans. Empty fields are valid.</summary>
+    /// <summary>Compute the right-handed cross product of two vector fields from equal-length XYZ spans. Round both products before subtraction. Destinations must be disjoint from all other spans. Empty fields are valid.</summary>
     /// <param name="ax">X component of the left field, one value per vector.</param>
     /// <param name="ay">Y component of the left field, one value per vector.</param>
     /// <param name="az">Z component of the left field, one value per vector.</param>
@@ -2260,7 +2260,7 @@ public static unsafe partial class Native
     private static extern int cp_v1_stretch_f32_u8(
         float* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi, byte* dst,
         ulong dstLength);
-    /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    /// <summary>Stretch intensities between two finite intervals and convert directly to the destination type. Supply a nonempty span. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="inLo">Lower clipping point of the input window.</param>
     /// <param name="inHi">Upper clipping point, strictly greater than inLo.</param>
@@ -2298,7 +2298,7 @@ public static unsafe partial class Native
     private static extern int cp_v1_stretch_f32_i8(
         float* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi,
         sbyte* dst, ulong dstLength);
-    /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    /// <summary>Stretch intensities between two finite intervals and convert directly to the destination type. Supply a nonempty span. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="inLo">Lower clipping point of the input window.</param>
     /// <param name="inHi">Upper clipping point, strictly greater than inLo.</param>
@@ -2336,7 +2336,7 @@ public static unsafe partial class Native
     private static extern int cp_v1_stretch_f32_u16(
         float* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi,
         ushort* dst, ulong dstLength);
-    /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    /// <summary>Stretch intensities between two finite intervals and convert directly to the destination type. Supply a nonempty span. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="inLo">Lower clipping point of the input window.</param>
     /// <param name="inHi">Upper clipping point, strictly greater than inLo.</param>
@@ -2374,7 +2374,7 @@ public static unsafe partial class Native
     private static extern int cp_v1_stretch_f32_i16(
         float* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi,
         short* dst, ulong dstLength);
-    /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    /// <summary>Stretch intensities between two finite intervals and convert directly to the destination type. Supply a nonempty span. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="inLo">Lower clipping point of the input window.</param>
     /// <param name="inHi">Upper clipping point, strictly greater than inLo.</param>
@@ -2412,7 +2412,7 @@ public static unsafe partial class Native
     private static extern int cp_v1_stretch_f32_u32(
         float* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi, uint* dst,
         ulong dstLength);
-    /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    /// <summary>Stretch intensities between two finite intervals and convert directly to the destination type. Supply a nonempty span. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="inLo">Lower clipping point of the input window.</param>
     /// <param name="inHi">Upper clipping point, strictly greater than inLo.</param>
@@ -2450,7 +2450,7 @@ public static unsafe partial class Native
     private static extern int cp_v1_stretch_f32_i32(
         float* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi, int* dst,
         ulong dstLength);
-    /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    /// <summary>Stretch intensities between two finite intervals and convert directly to the destination type. Supply a nonempty span. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="inLo">Lower clipping point of the input window.</param>
     /// <param name="inHi">Upper clipping point, strictly greater than inLo.</param>
@@ -2487,7 +2487,7 @@ public static unsafe partial class Native
     private static extern int cp_v1_stretch_f32(
         float* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi,
         float* dst, ulong dstLength);
-    /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    /// <summary>Stretch intensities between two finite intervals and convert directly to the destination type. Supply a nonempty span. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="inLo">Lower clipping point of the input window.</param>
     /// <param name="inHi">Upper clipping point, strictly greater than inLo.</param>
@@ -2509,7 +2509,7 @@ public static unsafe partial class Native
     private static extern int cp_v1_stretch_f32_f64(
         float* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi,
         double* dst, ulong dstLength);
-    /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    /// <summary>Stretch intensities between two finite intervals and convert directly to the destination type. Supply a nonempty span. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="inLo">Lower clipping point of the input window.</param>
     /// <param name="inHi">Upper clipping point, strictly greater than inLo.</param>
@@ -2563,7 +2563,7 @@ public static unsafe partial class Native
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     private static extern int cp_v1_projection_f64(
         double* plane, ulong planeLength, int op, float* sum, ulong sumLength);
-    /// <summary>Transform samples in Float64, then round each term to Float32 and add it to the Float32 sum.</summary>
+    /// <summary>Add one plane to a running sum projection. Transform samples in Float64, then round each term to Float32 and add it to the Float32 sum.</summary>
     /// <param name="plane">Active samples of one projection plane.</param>
     /// <param name="op">Transformation applied to each sample before accumulation.</param>
     /// <param name="sum">Running sum, one entry per pixel. Clear before the first plane.</param>
@@ -2601,7 +2601,7 @@ public static unsafe partial class Native
         double* ax, ulong axLength, double* ay, ulong ayLength, double* az, ulong azLength,
         double* bx, ulong bxLength, double* by, ulong byLength, double* bz, ulong bzLength,
         double* cx, ulong cxLength, double* cy, ulong cyLength, double* cz, ulong czLength);
-    /// <summary>Write A cross B for equal-length XYZ spans. Round both products before subtraction. Destinations must be disjoint from all other spans. Empty fields are valid.</summary>
+    /// <summary>Compute the right-handed cross product of two vector fields from equal-length XYZ spans. Round both products before subtraction. Destinations must be disjoint from all other spans. Empty fields are valid.</summary>
     /// <param name="ax">X component of the left field, one value per vector.</param>
     /// <param name="ay">Y component of the left field, one value per vector.</param>
     /// <param name="az">Z component of the left field, one value per vector.</param>
@@ -2636,7 +2636,7 @@ public static unsafe partial class Native
     private static extern int cp_v1_stretch_f64_u8(
         double* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi,
         byte* dst, ulong dstLength);
-    /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    /// <summary>Stretch intensities between two finite intervals and convert directly to the destination type. Supply a nonempty span. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="inLo">Lower clipping point of the input window.</param>
     /// <param name="inHi">Upper clipping point, strictly greater than inLo.</param>
@@ -2674,7 +2674,7 @@ public static unsafe partial class Native
     private static extern int cp_v1_stretch_f64_i8(
         double* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi,
         sbyte* dst, ulong dstLength);
-    /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    /// <summary>Stretch intensities between two finite intervals and convert directly to the destination type. Supply a nonempty span. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="inLo">Lower clipping point of the input window.</param>
     /// <param name="inHi">Upper clipping point, strictly greater than inLo.</param>
@@ -2712,7 +2712,7 @@ public static unsafe partial class Native
     private static extern int cp_v1_stretch_f64_u16(
         double* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi,
         ushort* dst, ulong dstLength);
-    /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    /// <summary>Stretch intensities between two finite intervals and convert directly to the destination type. Supply a nonempty span. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="inLo">Lower clipping point of the input window.</param>
     /// <param name="inHi">Upper clipping point, strictly greater than inLo.</param>
@@ -2750,7 +2750,7 @@ public static unsafe partial class Native
     private static extern int cp_v1_stretch_f64_i16(
         double* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi,
         short* dst, ulong dstLength);
-    /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    /// <summary>Stretch intensities between two finite intervals and convert directly to the destination type. Supply a nonempty span. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="inLo">Lower clipping point of the input window.</param>
     /// <param name="inHi">Upper clipping point, strictly greater than inLo.</param>
@@ -2788,7 +2788,7 @@ public static unsafe partial class Native
     private static extern int cp_v1_stretch_f64_u32(
         double* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi,
         uint* dst, ulong dstLength);
-    /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    /// <summary>Stretch intensities between two finite intervals and convert directly to the destination type. Supply a nonempty span. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="inLo">Lower clipping point of the input window.</param>
     /// <param name="inHi">Upper clipping point, strictly greater than inLo.</param>
@@ -2826,7 +2826,7 @@ public static unsafe partial class Native
     private static extern int cp_v1_stretch_f64_i32(
         double* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi, int* dst,
         ulong dstLength);
-    /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    /// <summary>Stretch intensities between two finite intervals and convert directly to the destination type. Supply a nonempty span. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="inLo">Lower clipping point of the input window.</param>
     /// <param name="inHi">Upper clipping point, strictly greater than inLo.</param>
@@ -2864,7 +2864,7 @@ public static unsafe partial class Native
     private static extern int cp_v1_stretch_f64_f32(
         double* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi,
         float* dst, ulong dstLength);
-    /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    /// <summary>Stretch intensities between two finite intervals and convert directly to the destination type. Supply a nonempty span. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="inLo">Lower clipping point of the input window.</param>
     /// <param name="inHi">Upper clipping point, strictly greater than inLo.</param>
@@ -2902,7 +2902,7 @@ public static unsafe partial class Native
     private static extern int cp_v1_stretch_f64(
         double* src, ulong srcLength, double inLo, double inHi, double outLo, double outHi,
         double* dst, ulong dstLength);
-    /// <summary>Map a nonempty span between finite intervals. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
+    /// <summary>Stretch intensities between two finite intervals and convert directly to the destination type. Supply a nonempty span. Require inLo less than inHi. Reversed output is valid. Use Float64 for Int32, UInt32 or Float64 on either side, otherwise Float32. Clip and convert once, rounding integers to nearest even with saturation. Source and destination must be disjoint.</summary>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="inLo">Lower clipping point of the input window.</param>
     /// <param name="inHi">Upper clipping point, strictly greater than inLo.</param>

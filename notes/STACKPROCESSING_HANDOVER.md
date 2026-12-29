@@ -3,12 +3,30 @@
 ## Numerical compatibility for 0.2.0-dev.1
 
 Rebuild the managed assembly and native library together. Select the new
-contract with `Native.ApiRevision >= 3u` in F#. Test `Native.IsAvailable`
+contract with `Native.ApiRevision >= 4u` in F#. Test `Native.IsAvailable`
 once before dispatch and include `Native.UnavailableReason` in strict-mode
-diagnostics. The binding verifies ABI 1, native revision ≥ 3 and every
+diagnostics. The binding verifies ABI 2, native revision ≥ 4 and every
 required numerical symbol at initialization. Rebuild stale source assets
 and clear old deployment paths before testing. Keep optional storage
 selection separate. No per-kernel version checks are needed in the host.
+
+## Convolution and correlation
+
+Revision 4 uses mathematical convolution for all `Convolve*` calls. At a
+centered offset d a tap reads p − d. `CorrelateInto` and `CorrelateWindowInto`
+read p + d. Both use the same precision. Check [10,20,30] with [1,2,3]
+along each axis. Expect [40,100,120] for convolution and [80,140,80] for
+correlation.
+
+Audit the fixed and axis calls in `Chunk/NativeKernels.fs` and the stages
+that prepare their coefficients. For a sampling-order stencil, call
+correlation or reverse each axis of the kernel **once at preparation**
+before passing it to a convolution call. Keep plane descriptors in ascending
+Z. For example, to retain (previous − next)/2, pass [−0.5,0,0.5] to
+`ConvolveAxisPlaneInto`. Dedicated derivative calls keep their existing signs.
+Symmetric Gaussian kernels require no change. Verify asymmetric kernels and
+clipped faces before switching the consumer. Replace Boolean `false` on
+`MedianWindowInto` with `Boundary.Zero` when rebuilding the consumer.
 
 ## Physical boundaries
 
@@ -64,7 +82,7 @@ assert (dst = [|10uy; 15uy; 20uy|])
   each owner through its last consumer, including error paths.
 - `Native.ConvolveInto<T,K>` and `ConvolveWindowInto<T,K>` use the
   fixed-plane arithmetic. Choose `K = float32` except for Float64 source.
-  `CorrelateInto` and `CorrelateWindowInto` retain wider integer sums.
+  `CorrelateInto` and `CorrelateWindowInto` use the same sums with the opposite offset sign.
 - `Native.ConnectedComponentsInto` and `ConnectedComponentsWindowInto`
   require **complete coverage**, N UInt32 output entries and
   `Native.LabelParentLength(shape)` UInt32 parents. The returned count
@@ -795,9 +813,9 @@ Read both repositories' project instructions. Review the host's `docs/CHUNKPROCE
 
 ## Numerical standard
 
-1. Use `Native.ConvolvePlaneInto` and `Native.ConvolveAxisPlaneInto` for UInt8, Int8, UInt16, Int16, Int32 and Float32. Keep supplied, unflipped Float32 taps in ZYX order with X fastest. Start at +0 and perform one fused multiply-add per contributing tap in order. For Int32 use Float64 accumulation with exactly widened Float32 weights. Use Float32 accumulation for the other five types. Clip at physical edges with zero exterior and no renormalization. Fixed and axis calls with equivalent kernels must agree bit for bit. Preserve the distinction between full 3D kernels and separable passes.
+1. Use `Native.ConvolvePlaneInto` and `Native.ConvolveAxisPlaneInto` for UInt8, Int8, UInt16, Int16, Int32 and Float32. Store mathematical kernels in ZYX order with X fastest. The library indexes taps in reverse order. Start at +0 and perform one fused multiply-add per contributing tap in order. For Int32 use Float64 accumulation with exactly widened Float32 weights. Use Float32 accumulation for the other five types. Clip at physical edges with zero exterior and no renormalization. Fixed and axis calls with equivalent kernels must agree bit for bit. Preserve the distinction between full 3D kernels and separable passes.
 2. Round ties to even and saturate once per output **after each pass**. Preserve typed intermediates. Update Int32 expectations when upgrading from 0.1.0. A unit tap now preserves 16,777,217. Three unit taps on [16,777,217, 1, −16,777,216] give 2 at the center. Check both fixed and axis calls with `bindings/dotnet/kernels.fsx`. Keep the existing overloads, clipped planes and workspace query. The [M1 measurements](https://github.com/sporring/ChunkProcessing/blob/2bb133114d9ed87a2a5c09a572a4e0808030406b/benchmarks/GENERIC_CONVOLUTION.md) quantify the Int32 precision cost. In the [full-range comparison](../reference/README.md#integer-plane-profiles), 40,224 of 43,896 fixed and 184,364 of 218,436 axis results differed from the local C++ build. Every differing Int32 result matched the scalar Float64 FMA check. Test downstream thresholds against the new standard before adoption.
-3. Replace the exact-XY eligibility workaround using `CorrelateInto` with typed plane calls. Dense wide correlation uses Float64 FMA for integer and Float64 images, so it differs from plane calls on 8- and 16-bit integers. Retain it only for operations explicitly defined that way.
+3. Choose correlation for sampling-order stencils. For one-plane convolution, reverse those coefficients when preparing the kernel. Precision is independent of orientation.
 4. Keep StackProcessing Gaussian zero-exterior, separable X → Y → Z with `Native.PlanGaussianAxis`. Validate every argument. Skip only identity axes, including ±0 sigma. Forward the original owner when all axes are disabled. Keep subsequent derivatives active. The reflected Z → Y → X Gaussian uses Float64 FMA and truncating integer stores for other consumers. Keep it separate.
 5. Apply fused arithmetic to finite differences and Sobel according to the stencil specification. Preserve derivative signs, component order, Float32 intermediate stores for mixed derivatives and trace order. Do not change unrelated vector, geometry or reduction arithmetic.
 

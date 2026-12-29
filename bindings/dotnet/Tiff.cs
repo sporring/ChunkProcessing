@@ -6,7 +6,7 @@ using Microsoft.Win32.SafeHandles;
 
 namespace ChunkProcessing;
 
-/// <summary>Native interleaved samples. Format 1 unsigned, 2 signed, 3 IEEE.</summary>
+/// <summary>Describe the dimensions and native interleaved sample layout of a TIFF page. Format 1 unsigned, 2 signed, 3 IEEE.</summary>
 /// <param name="Width">Number of pixel columns.</param>
 /// <param name="Height">Number of pixel rows.</param>
 /// <param name="Bits">Bits per channel sample.</param>
@@ -15,7 +15,7 @@ namespace ChunkProcessing;
 [StructLayout(LayoutKind.Sequential)]
 public readonly record struct TiffLayout(uint Width, uint Height, uint Bits, uint Format, uint Channels);
 
-/// <summary>Pixels per unit as X and Y rationals. A zero denominator means unavailable.</summary>
+/// <summary>Specify the horizontal and vertical pixel densities as rational numbers of pixels per unit. A zero denominator means unavailable.</summary>
 /// <param name="Xn">X resolution numerator.</param>
 /// <param name="Xd">X resolution denominator. Zero means unavailable.</param>
 /// <param name="Yn">Y resolution numerator.</param>
@@ -24,7 +24,7 @@ public readonly record struct TiffLayout(uint Width, uint Height, uint Bits, uin
 [StructLayout(LayoutKind.Sequential)]
 public readonly record struct TiffResolution(uint Xn, uint Xd, uint Yn, uint Yd, uint Unit);
 
-/// <summary>Variant 0 auto, 1 Classic, 2 Big. Byte order 0 native, 1 little, 2 big.
+/// <summary>Choose the file format, byte order and compression for a new TIFF file. Variant 0 auto, 1 Classic, 2 Big. Byte order 0 native, 1 little, 2 big.
 /// Compression 0 or 1 raw, 5 LZW, 8 Deflate. Rows 0 targets 256 KiB strips.
 /// DeflateLevel selects 1 through 9, or 0 for the codec default.</summary>
 /// <param name="Variant">Zero for automatic, one for Classic or two for BigTIFF.</param>
@@ -37,7 +37,7 @@ public readonly record struct TiffResolution(uint Xn, uint Xd, uint Yn, uint Yd,
 public readonly record struct TiffOptions(uint Variant, uint ByteOrder, uint Compression, uint Rows,
     TiffResolution Resolution = default, uint DeflateLevel = 0)
 {
-    /// <summary>File options without resolution tags.</summary>
+    /// <summary>Choose TIFF output settings for a file without resolution tags.</summary>
     /// <param name="variant">Zero selects automatically, one forces Classic TIFF and two forces BigTIFF.</param>
     /// <param name="byteOrder">Zero uses native order, one little endian and two big endian.</param>
     /// <param name="compression">Zero or one for raw, five for LZW or eight for Deflate.</param>
@@ -46,7 +46,7 @@ public readonly record struct TiffOptions(uint Variant, uint ByteOrder, uint Com
         : this(variant, byteOrder, compression, rows, default) { }
 }
 
-/// <summary>Physical IFD, effective tag values and eligibility status. See tiff/include/tiff.h for flags.</summary>
+/// <summary>Describe one physical TIFF page, its effective tag values and its eligibility for decoding. See tiff/include/tiff.h for flags.</summary>
 /// <param name="Layout">Decoded page dimensions and sample layout.</param>
 /// <param name="Resolution">Pixels per physical unit on X and Y.</param>
 /// <param name="Big">Nonzero for BigTIFF.</param>
@@ -77,7 +77,7 @@ public readonly record struct TiffPageInfo(
     ulong DescriptionBytes, ulong EncodedMax, ulong DecodedMax, double Spacing,
     double ScaleX, double ScaleY, double ScaleZ);
 
-/// <summary>Physical pages, finalized byte count and BigTIFF flag.</summary>
+/// <summary>Report the page count, file length and BigTIFF flag of a completed TIFF file.</summary>
 /// <param name="Pages">Number of physical pages written.</param>
 /// <param name="Bytes">Byte length of the result.</param>
 /// <param name="Big">Nonzero for BigTIFF.</param>
@@ -151,7 +151,7 @@ public sealed unsafe class TiffReader : IDisposable
 {
     private readonly TiffHandle handle = new(false);
 
-    /// <summary>Open with independent page and per-block limits. Tiles need an extra page.</summary>
+    /// <summary>Open a TIFF file for reading with independent limits on page and block sizes. Tiles need an extra page.</summary>
     /// <param name="path">Local filesystem path.</param>
     /// <param name="pageBytes">Maximum decoded page length in bytes.</param>
     /// <param name="blockBytes">Maximum decoded strip or tile size in bytes.</param>

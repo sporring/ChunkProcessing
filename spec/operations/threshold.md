@@ -21,10 +21,10 @@ using Rust's partial ordering. Signed zeros compare equal. With a NaN on
 either side only `NotEqual` passes. These rules apply to whole views,
 windowed thresholds, spans and byte or packed mask destinations.
 
-For a contiguous source and a byte or packed binary destination, use
-[`src.compare_into(level, comparison, dst)`](binary-images.md). This uses
-the same threshold loop as the free function without expanding the level
-into an image. Passing a second view instead selects pairwise comparison.
+Use `View::compare_into` for a complete image and `Window::compare_into` for
+a region. Both use the same scalar comparison loop. Select the input and
+destination types at compile time. No threshold image or per-sample dispatch
+is needed.
 
 Dispatch once per contiguous run or packed block outside the pixel loop.
 The native ABI still distinguishes the 0/1 threshold flag from the six
@@ -33,11 +33,13 @@ writing. Python and .NET keep their existing threshold defaults.
 
 ## Region and memory contract
 
-Use `threshold_into(src, level, comparison, dst)` for a complete
-`View<T, D>` and matching `ViewMut<u8, D>`. Use
-`threshold_windowed_into(window, level, comparison, dst)` for a
-`Window<T, D>` and a destination at global coordinates. Both return
-`Result<(), ImageError>`. Require the coverage and positive extents
+Call `src.compare_into(level, comparison, dst)` with a `View<T, D>` and
+a matching `ViewMut<u8, D>` at the origin. Both may be strided. For a
+`Window<T, D>` receiver, the destination's global coordinates select the
+output region. The window may span multiple allocations. For a complete
+contiguous source, [binary mask destinations](binary-images.md) also
+support packed output or a second image as the right operand. All calls
+return `Result<(), ImageError>`. Require the coverage and positive extents
 in the [window contract](../windows.md). Reject mismatched shapes on
 complete views before writing. A flat chunk of N samples can use extent
 `[N]`. Each contiguous intersection is one run even across plane boundaries.
@@ -45,7 +47,7 @@ The slice loop is internal and has no spatial assumptions. After origin
 and shape checks, one-dimensional views can use this loop directly.
 Ignore unused capacity and reject nonzero origins even on this path.
 
-With `let shape = Shape::new([3])?;`, `threshold_into(View::new(&[255, 256, 257], shape)?, 256, Comparison::Greater, ViewMut::new(&mut mask, shape)?)?` writes `[0, 0, 1]` into a three-byte mask. Select the comparison once per slice. All six operators must work at every UInt16 level, including strict comparison at 65535 and inclusive comparison at zero. Require only natural element alignment. Process partial final vectors without reading or writing beyond the slices. Check optimized code generation separately from the portable correctness tests.
+With `let shape = Shape::new([3])?;`, `View::new(&[255, 256, 257], shape)?.compare_into(256, Comparison::Greater, ViewMut::new(&mut mask, shape)?)?` writes `[0, 0, 1]` into a three-byte mask. Select the comparison once per slice. All six operators must work at every UInt16 level, including strict comparison at 65535 and inclusive comparison at zero. Require only natural element alignment. Process partial final vectors without reading or writing beyond the slices. Check optimized code generation separately from the portable correctness tests.
 
 For each output interval read only the matching input interval. No halo, reduction or shared mutable state is needed. The caller lends the input and byte mask and specifies the comparison. It writes one 0 or 1 per sample, performs no allocation and requires no scratch buffer. The [private Python adapter](../../bindings/README.md) validates and lends the Boolean destination directly.
 

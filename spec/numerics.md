@@ -74,7 +74,8 @@ code generation and execution results separately.
 
 Follow the [convolution type table](operations/convolution-3d.md#rust-calls)
 for windows, fixed planes and axis passes. Start at +0, use finite coefficients
-in ZYX order with X fastest, and omit exterior taps without renormalization.
+and visit samples in ZYX order with X fastest. Reverse kernel indexing for
+convolution and use stored order for correlation. Omit exterior taps without renormalization.
 Use one correctly rounded fused multiply-add per term. Keep the assigned
 precision across all terms, edges and partitions. Each single-axis fixed kernel
 must match its axis call bit for bit. Agreement across different types requires
@@ -90,9 +91,9 @@ Reflected Gaussian and wide correlation use the binary64 rule below.
 
 **Intentional change from StackProcessing on M1.** Some C++ Float32 paths rounded products separately, including fixed kernels and groups of four taps in X or width-one Y. The original sixth-order [axis witnesses](operations/convolution-3d.md#stackprocessing-axis-compatibility-limit) distinguish the results. Always use fused arithmetic, even on targets without hardware acceleration.
 
-Some C++ integer paths rounded products separately for groups of four or eight taps depending on type and clipping. For samples [1,7,0,0,0] and taps [−0.5, float32(1/7),0,0,0], the split second product yields exactly 0.5 after addition and stores 0. Fusing yields 0.5000000596046448 and stores 1. Both UInt8 and Int8 now store 1 at the X center. With extreme coefficients, fusion can also avoid intermediate product overflow. Do not assume differences are bounded by one intensity level.
+Some C++ integer paths rounded products separately for groups of four or eight taps depending on type and clipping. For samples [1,7,0,0,0] and convolution taps [0,0,0,float32(1/7),−0.5], the split second product yields exactly 0.5 after addition and stores 0. Fusing yields 0.5000000596046448 and stores 1. Both UInt8 and Int8 now store 1 at the X center. With extreme coefficients, fusion can also avoid intermediate product overflow. Do not assume differences are bounded by one intensity level.
 
-Integer stores round once to nearest even and saturate to the destination range. NaN maps to zero, infinities to the corresponding endpoint. Store after **each** separable pass. For Float32 require finite inputs and representable partials. Do not scan images for eligibility. Require exact integer results and exact bit patterns for specified Float32 rounding witnesses. Report external Float32 differences exceeding 1e−6 + 1e−6 × |reference|. Validate changed results against a correctly rounded FMA calculation in tap order. Keep the legacy tolerance as a compatibility diagnostic. Consumer rollout remains a separate decision. [Dense correlation](scalar-types.md) retains its own precision. No FFT, Gaussian planning or consumer dispatch changes follow from this specification.
+Integer stores round once to nearest even and saturate to the destination range. NaN maps to zero, infinities to the corresponding endpoint. Store after **each** separable pass. For Float32 require finite inputs and representable partials. Do not scan images for eligibility. Require exact integer results and exact bit patterns for specified Float32 rounding witnesses. Report external Float32 differences exceeding 1e−6 + 1e−6 × |reference|. Validate changed results against a correctly rounded FMA calculation in tap order. Keep the legacy tolerance as a compatibility diagnostic. Consumer rollout remains a separate decision. [Dense correlation](scalar-types.md) shares the convolution precision table. No FFT, Gaussian planning or consumer dispatch changes follow from this specification.
 
 ## Wide correlation and reflected Gaussian
 
@@ -107,7 +108,7 @@ Use `convolve_plane_into(src, z, kernel, dst)` with a contiguous origin-zero
 ZYX kernel view or `convolve_axis_plane_into(src, z, axis, taps, dst)`.
 The volume and kernel have independent `Shape<3>` values. The global plane
 index uses `usize`. Both operations support all eight Rust types and return
-`Result<(), ConvolutionError>`. A single UInt8 value of 5 with a one-tap
+`Result<(), ImageError>`. A single UInt8 value of 5 with a one-tap
 Float32 weight of 0.1 produces 0.
 
 The [private C header](../crates/chunkprocessing-ffi/include/chunkprocessing.h) uses cp_v1_convolve_{u8,i8,u16,i16,i32} and cp_v1_convolve for fixed Float32, and cp_v1_convolve_axis_{u8,i8,u16,i16,i32,f32}. Same typed input and output. The .NET methods have concrete overloads for byte, sbyte, ushort, short, int and float. Median planes support byte, ushort, int, float, long and ulong.

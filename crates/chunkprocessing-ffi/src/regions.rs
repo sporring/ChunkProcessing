@@ -2,9 +2,9 @@
 //! once per call. Coverage and all numerical choices belong to the kernels.
 use super::*;
 use chunkprocessing::{
-    derivative, median, morphology,
+    derivatives, median, morphology,
     resampling::{self, Interpolation},
-    ConvolutionSample, Gaussian, GaussianOptions, ImageError, OrderedSample, PlaneBoundary, Region,
+    Boundary, ConvolutionSample, Gaussian, GaussianOptions, ImageError, OrderedSample, Region,
     StructureTensor,
 };
 use std::mem::{align_of, MaybeUninit};
@@ -327,10 +327,8 @@ impl RegionCall {
                 let level = self.arg.as_ptr().cast::<T>().read_unaligned();
                 let [dst] = self.outputs::<u8, 1>()?;
                 checked(match src {
-                    Source::Dense(v) => chunkprocessing::threshold_into(v, level, comparison, dst),
-                    Source::Slabs(w) => {
-                        chunkprocessing::threshold_windowed_into(w, level, comparison, dst)
-                    }
+                    Source::Dense(v) => v.compare_into(level, comparison, dst),
+                    Source::Slabs(w) => w.compare_into(level, comparison, dst),
                 })?;
                 Ok(0)
             })
@@ -398,7 +396,7 @@ impl RegionCall {
                             },
                         ))?;
                         match src {
-                            Source::Dense(v) => g.apply(v, work, dst),
+                            Source::Dense(v) => g.apply_with_workspace(v, work, dst),
                             Source::Slabs(w) => g.apply_windowed(w, work, dst),
                         }
                     }
@@ -437,8 +435,7 @@ impl RegionCall {
                             slice::from_raw_parts(self.weights.data.cast::<T::Weight>(), n),
                             kernel_shape,
                         ))?;
-                        // CorrelateInto has always used the fixed Float32 path for Float32.
-                        match (src, op == op::CORRELATE && self.kind != 7) {
+                        match (src, op == op::CORRELATE) {
                             (Source::Dense(v), false) => {
                                 chunkprocessing::convolve_into(v, kernel, dst)
                             }
@@ -446,10 +443,10 @@ impl RegionCall {
                                 chunkprocessing::convolve_windowed_into(w, kernel, dst)
                             }
                             (Source::Dense(v), true) => {
-                                chunkprocessing::correlate_wide_into(v, kernel, dst)
+                                chunkprocessing::correlate_into(v, kernel, dst)
                             }
                             (Source::Slabs(w), true) => {
-                                chunkprocessing::correlate_wide_windowed_into(w, kernel, dst)
+                                chunkprocessing::correlate_windowed_into(w, kernel, dst)
                             }
                         }
                     }
@@ -466,9 +463,9 @@ impl RegionCall {
             return Err(INVALID);
         }
         let boundary = if a == 0 {
-            PlaneBoundary::Zero
+            Boundary::Zero
         } else {
-            PlaneBoundary::Replicate
+            Boundary::Nearest
         };
         // SAFETY: Float32 sources. Outputs and scratch use distinct validated slots.
         unsafe {
@@ -488,42 +485,44 @@ impl RegionCall {
                         let [dst] = self.outputs::<f32, 1>()?;
                         match src {
                             Source::Dense(v) => {
-                                derivative::derivative_into(v, size(a)?, size(b)?, dst)
+                                derivatives::partial_into(v, size(a)?, size(b)?, dst)
                             }
                             Source::Slabs(w) => {
-                                derivative::derivative_windowed_into(w, size(a)?, size(b)?, dst)
+                                derivatives::partial_windowed_into(w, size(a)?, size(b)?, dst)
                             }
                         }
                     }
                     op::SOBEL => {
                         let [dst] = self.outputs::<f32, 1>()?;
                         match src {
-                            Source::Dense(v) => derivative::sobel_into(v, dst),
-                            Source::Slabs(w) => derivative::sobel_windowed_into(w, dst),
+                            Source::Dense(v) => derivatives::sobel_into(v, dst),
+                            Source::Slabs(w) => derivatives::sobel_windowed_into(w, dst),
                         }
                     }
                     op::GRADIENT if a <= 1 => {
                         let dst = self.outputs::<f32, 3>()?;
                         match src {
-                            Source::Dense(v) => derivative::gradient_into(v, boundary, dst),
+                            Source::Dense(v) => derivatives::gradient_into(v, boundary, dst),
                             Source::Slabs(w) => {
-                                derivative::gradient_windowed_into(w, boundary, dst)
+                                derivatives::gradient_windowed_into(w, boundary, dst)
                             }
                         }
                     }
                     op::HESSIAN if a <= 1 => {
                         let dst = SymmetricMatrix3::from_array(self.outputs::<f32, 6>()?);
                         match src {
-                            Source::Dense(v) => derivative::hessian_into(v, boundary, dst),
-                            Source::Slabs(w) => derivative::hessian_windowed_into(w, boundary, dst),
+                            Source::Dense(v) => derivatives::hessian_into(v, boundary, dst),
+                            Source::Slabs(w) => {
+                                derivatives::hessian_windowed_into(w, boundary, dst)
+                            }
                         }
                     }
                     op::LAPLACIAN if a <= 1 => {
                         let [dst] = self.outputs::<f32, 1>()?;
                         match src {
-                            Source::Dense(v) => derivative::laplacian_into(v, boundary, dst),
+                            Source::Dense(v) => derivatives::laplacian_into(v, boundary, dst),
                             Source::Slabs(w) => {
-                                derivative::laplacian_windowed_into(w, boundary, dst)
+                                derivatives::laplacian_windowed_into(w, boundary, dst)
                             }
                         }
                     }
@@ -532,7 +531,7 @@ impl RegionCall {
                         let dst = SymmetricMatrix3::from_array(self.outputs::<f32, 6>()?);
                         let work = self.work[0].write::<f32>()?;
                         match src {
-                            Source::Dense(v) => plan.apply(v, work, dst),
+                            Source::Dense(v) => plan.apply_with_workspace(v, work, dst),
                             Source::Slabs(w) => plan.apply_windowed(w, work, dst),
                         }
                     }
@@ -634,7 +633,7 @@ impl RegionCall {
                     if self.output[1..] != self.shape[1..] || out.end()[0] > self.shape[0] {
                         return Err(INVALID);
                     }
-                    Ok(checked(self.tensor()?.workspace_len(domain, out))? as u64)
+                    Ok(checked(self.tensor()?.required_workspace(domain, out))? as u64)
                 }
                 (1, _) => scalar!(u8),
                 (2, _) => scalar!(i8),

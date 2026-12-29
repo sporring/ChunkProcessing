@@ -101,7 +101,7 @@ fn real(n: usize, rows_only: bool, samples: usize) {
     }
     let plan = Plan::real(Shape::new(shape.map(|n| n as u64)).unwrap()).unwrap();
     let mut row = vec![0.; w];
-    let mut work = vec![C::default(); plan.work_len(false).max(plan.work_len(true))];
+    let mut work = vec![C::default(); plan.forward_work_len().max(plan.inverse_work_len())];
     for visit in 0..samples + 2 {
         let ns = timed(|| {
             for (a, b) in src
@@ -114,7 +114,7 @@ fn real(n: usize, rows_only: bool, samples: usize) {
         case.record(
             visit,
             "forward",
-            8 * plan.work_len(false) + 4 * w,
+            8 * plan.forward_work_len() + 4 * w,
             ns,
             spectrum.iter().flat_map(|v| [v.re, v.im]),
             oracle.as_flattened(),
@@ -124,13 +124,13 @@ fn real(n: usize, rows_only: bool, samples: usize) {
                 .chunks_exact_mut(packed)
                 .zip(dst.chunks_exact_mut(spatial))
             {
-                plan.inverse_real_consume(a, &mut work, b).unwrap();
+                plan.inverse_real_destructive_into(a, &mut work, b).unwrap();
             }
         });
         case.record(
             visit,
             "inverse",
-            8 * plan.work_len(true),
+            8 * plan.inverse_work_len(),
             ns,
             dst.iter().copied(),
             &src,
@@ -154,7 +154,7 @@ fn strided(n: usize, width: usize, y: bool, samples: usize) {
         }
     }
     let plan = Plan::complex_1d(n).unwrap();
-    let mut work = vec![C::default(); plan.work_len(false).max(plan.work_len(true))];
+    let mut work = vec![C::default(); plan.forward_work_len().max(plan.inverse_work_len())];
     for planes in [false, true] {
         let case = match (y, planes) {
             (true, true) => break,
@@ -183,11 +183,19 @@ fn strided(n: usize, width: usize, y: bool, samples: usize) {
             for inverse in [false, true] {
                 let ns = timed(|| {
                     if planes {
-                        plan.complex_1d_in_place(&mut data, width, inverse, &mut work)
-                            .unwrap();
+                        if inverse {
+                            plan.inverse_1d_in_place(&mut data, width, &mut work)
+                        } else {
+                            plan.forward_1d_in_place(&mut data, width, &mut work)
+                        }
+                        .unwrap();
                     } else {
-                        plan.complex_in_place(&mut data[0], inverse, &mut work)
-                            .unwrap();
+                        if inverse {
+                            plan.inverse_in_place(&mut data[0], &mut work)
+                        } else {
+                            plan.forward_in_place(&mut data[0], &mut work)
+                        }
+                        .unwrap();
                     }
                 });
                 let (direction, expected) = if inverse {
@@ -198,7 +206,11 @@ fn strided(n: usize, width: usize, y: bool, samples: usize) {
                 case.record(
                     visit,
                     direction,
-                    8 * plan.work_len(inverse),
+                    8 * (if inverse {
+                        plan.inverse_work_len()
+                    } else {
+                        plan.forward_work_len()
+                    }),
                     ns,
                     data.iter().flatten().flat_map(|v| [v.re, v.im]),
                     expected,

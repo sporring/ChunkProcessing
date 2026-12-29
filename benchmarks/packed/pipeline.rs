@@ -3,9 +3,7 @@ use super::{
     allocations, bits,
     stream::{Storage, Stream},
 };
-use chunkprocessing::{
-    threshold_into, BinaryFilter::*, BinaryView, BinaryViewMut, Comparison, View,
-};
+use chunkprocessing::{BinaryFilter::*, BinaryView, BinaryViewMut, Comparison, View};
 use std::{hint::black_box, time::Instant};
 
 struct Chain<T> {
@@ -41,12 +39,12 @@ fn count(mask: &[u8]) -> u64 {
 }
 
 fn threshold(src: &[u16], dst: &mut [u8]) {
-    threshold_into(
-        chunkprocessing::View::new(
-            src,
-            chunkprocessing::Shape::new([src.len() as u64]).unwrap(),
-        )
-        .unwrap(),
+    chunkprocessing::View::new(
+        src,
+        chunkprocessing::Shape::new([src.len() as u64]).unwrap(),
+    )
+    .unwrap()
+    .compare_into(
         black_box(128),
         Comparison::GreaterOrEqual,
         chunkprocessing::ViewMut::new(

@@ -63,7 +63,7 @@ let edges () =
     rejects (fun () -> call Axis.X PlaneBoundary.Zero src 0)
     check (Array.forall ((=) 77.f) dst)
     call Axis.X PlaneBoundary.Replicate dst 1
-    check (dst = [|77.f;12.f;16.f;45.f;51.f;77.f|])
+    check (dst = [|77.f;8.f;12.f;39.f;45.f;77.f|])
     let bytes = Array.zeroCreate<byte> 20
     Buffer.BlockCopy(src,0,bytes,0,16)
     let planes = [|Plane(0UL,bytes,16)|]

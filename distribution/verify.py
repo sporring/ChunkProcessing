@@ -201,10 +201,12 @@ def managed(feed, work, formats):
         # from hiding an incompatible replacement at the same path.
         for abi, revision, reason in (
             (99, None, "ABI 99"),
-            (1, None, "cp_v1_api_revision"),
-            (1, 1, "revision 1"),
-            (1, 2, "Missing required native export"),
-            (1, 3, "Missing required native export"),
+            (1, 3, "ABI 1"),
+            (2, None, "cp_v1_api_revision"),
+            (2, 1, "revision 1"),
+            (2, 2, "revision 2"),
+            (2, 3, "revision 3"),
+            (2, 4, "Missing required native export"),
         ):
             code = (
                 "#ifdef _WIN32\n#define API __declspec(dllexport)\n"

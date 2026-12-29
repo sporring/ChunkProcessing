@@ -56,8 +56,8 @@ typedef struct {
 } cp_plane_i16;
 
 enum { CP_OK = 0, CP_INVALID = 1, CP_OVERLAP = 2, CP_PANIC = 3, CP_OVERFLOW = 4 };
-uint32_t cp_v1_abi(void); /* require exact generation 1 */
-uint32_t cp_v1_api_revision(void); /* cumulative numerical contract, currently 3 */
+uint32_t cp_v1_abi(void); /* require exact generation 2 */
+uint32_t cp_v1_api_revision(void); /* cumulative numerical contract, currently 4 */
 
 /* Region calls use byte counts in cp_loan and element counts in the owner
    table. For a volume set count=0 and supply src. Otherwise leave src empty
@@ -717,9 +717,6 @@ int32_t cp_v1_rectangle_volume_u32(
 int32_t cp_v1_sobel_volume_u32(
     uint64_t shapeDepth, uint64_t shapeHeight, uint64_t shapeWidth, const uint32_t *src,
     uint64_t srcLength, uint8_t rank, double *dst, uint64_t dstLength);
-int32_t cp_v1_sobel_saturate_volume_u32(
-    uint64_t shapeDepth, uint64_t shapeHeight, uint64_t shapeWidth, const uint32_t *src,
-    uint64_t srcLength, uint8_t rank, double *dst, uint64_t dstLength);
 int32_t cp_v1_gaussian_mode_volume_u32(
     uint64_t shapeDepth, uint64_t shapeHeight, uint64_t shapeWidth, const uint32_t *src,
     uint64_t srcLength, const double *sigma, const uint64_t *radius, uint8_t boundary,
@@ -830,9 +827,6 @@ int32_t cp_v1_rectangle_volume_i32(
     uint8_t boundary, double cval, int32_t *dst, uint64_t dstLength, int32_t *scratch,
     uint64_t scratchLength);
 int32_t cp_v1_sobel_volume_i32(
-    uint64_t shapeDepth, uint64_t shapeHeight, uint64_t shapeWidth, const int32_t *src,
-    uint64_t srcLength, uint8_t rank, double *dst, uint64_t dstLength);
-int32_t cp_v1_sobel_saturate_volume_i32(
     uint64_t shapeDepth, uint64_t shapeHeight, uint64_t shapeWidth, const int32_t *src,
     uint64_t srcLength, uint8_t rank, double *dst, uint64_t dstLength);
 int32_t cp_v1_gaussian_mode_volume_i32(

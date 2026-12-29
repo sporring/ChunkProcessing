@@ -51,9 +51,10 @@ are flat, writable, disjoint loans. No window writes past the active destination
 |---|---|
 | `crop_into(src, offset, out)` | Nonnegative ZYX offset from the global output origin |
 | `affine_into(src, rows, background, out)` | Float32 inverse XYZ 3×4 map, [strict interpolation bounds](operations/geometry.md#affine-resampling) |
-| `convolve_into(src, weights, out)`, `convolve_axis_into(src, axis, taps, out)` | Zero exterior, [typed accumulation](operations/convolution-3d.md), ZYX index for one axis |
+| `convolve_into(src, weights, out)`, `convolve_axis_into(src, axis, taps, out)` | Reverse all kernel axes, zero exterior, [typed accumulation](operations/convolution-3d.md), ZYX index for one axis |
 | `derivative_into(src, axis, order, out)`, `sobel3_into(src, out)` | Zero-exterior Float32 differences of order 1–6, or 3D Sobel magnitude |
 | `gradient3_into(src, out, boundary="zero")`, `hessian3_into`, `laplacian_into` | Three, six or one Float32 destinations. Optional keyword `boundary="replicate"` extends XY. Z stays zero. |
+| [`tensor_plan(dtype, sigma, rho, *, vectors="largest", method="centered4")`](operations/array-analysis.md) | Float32 or Float64 ZYX input. `apply_into(src, values, vectors, work=None)` returns three descending eigenvalue fields and the selected XYZ direction or full basis. |
 | `structure_tensor_into(src, sigma, rho, scratch, out)` | Six Float32 outputs. Each scale is (sigma, radius). Size Float32 storage by `structure_tensor_workspace_len(shape, z, depth, sigma, rho)`. |
 | `signed_distance_into(src, radius, field, line, out)` | Byte or Boolean to Float32. Query two Float64 counts with `signed_distance_workspace(shape, depth, radius)`. |
 | `edit_into(src, limit, labels, parents, sizes, out, fill=0)` | UInt8, complete domain, UInt32 label and parent scratch, UInt64 sizes. Keyword `fill` selects removal (0) or hole filling (1–255). |
@@ -63,10 +64,10 @@ The [wheel](packages.md) loads the matching adjacent Rust shared library once. S
 
 ## Selecting a numerical backend
 
-The public numerical interface is `chunkprocessing.API_REVISION = 3`,
+The public numerical interface is `chunkprocessing.API_REVISION = 4`,
 independent of package version, private C ABI and array filter revision.
 Consumers requiring this contract check
-`getattr(package, "API_REVISION", 0) >= 3` and then call `open_backend()`.
+`getattr(package, "API_REVISION", 0) >= 4` and then call `open_backend()`.
 ChunkProcessing owns [native compatibility](bindings.md#numerical-compatibility).
 Use the [scalar type table](scalar-types.md) and operation contracts for
 eligibility. There is no runtime operation discovery.

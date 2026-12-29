@@ -17,9 +17,12 @@ The pinned historical StackProcessing API rejects nonpositive sigma and invalid 
 
 ## Rust calls
 
+Import `Gaussian` from `chunkprocessing::convolution` or the crate root.
+For sampled derivatives see `chunkprocessing::derivatives::GaussianDerivative`.
+
 An axis-aligned Gaussian is separable. Always use one pass per active axis.
 There is no approximation switch. For a complete image use
-`Gaussian::new(sigma)?.apply(src, work, dst)?`. For independent owners use
+`Gaussian::new(sigma)?.apply(src, dst)?`. For independent owners use
 `apply_windowed` with a `Window<T, 3>` and a full-XY output region.
 `Gaussian::new` takes three standard deviations in ZYX order. It defaults to
 `GaussianOptions::ZYX_REFLECT` for wide accumulation and at most two scratch
@@ -50,13 +53,15 @@ rounding, never the coefficients or boundary rule.
 
 `gaussian_into(src, sigma, radius, options, dst)` and
 `gaussian_windowed_into` prepare temporary taps, validate coverage, then
-allocate typed scratch. Reuse prepared coefficients and `workspace_len(shape)`
-caller elements for repeated calls. Identity and single passes need zero.
+allocate typed scratch. A prepared filter reuses its coefficients. Use
+`apply(src, dst)` for automatic scratch or lend `required_workspace(shape)`
+sample elements to `apply_with_workspace(src, work, dst)` or
+`apply_windowed(window, work, dst)`. Identity and single passes need zero.
 ZYX needs one plane per intermediate pass. XYZ needs one plane when X and Y
 are both active, plus a ring of min(depth, Z tap count) planes when Z follows
 an active X or Y. Check all sizes before writing.
 
-For dense matching ZYX views, `gaussian::gaussian_with_boundary_into(src,
+For dense matching ZYX views, `convolution::gaussian_with_boundary_into(src,
 plan, boundary, cval, work, dst)` takes the ZYX Float64 truncating plan and an
 explicit `types::Boundary` override. The Python and .NET adapters
 retain their explicit numerical settings. See the [qim3d discussion](../../notes/QIM3D_GAUSSIAN.md)

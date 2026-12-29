@@ -36,7 +36,7 @@ let execute () =
     run planes 31UL Axis.Z taps
     check (output=[|77.f;1953.f;126.f;77.f|])
     run planes 1UL Axis.X [|1.f;2.f;3.f|]
-    check (output=[|77.f;8.f;5.f;77.f|])
+    check (output=[|77.f;4.f;7.f;77.f|])
     run planes 0UL Axis.Y [|1.f;2.f;3.f|]
     check (output=[|77.f;0.f;4.f;77.f|])
     let data = [|1uy;0uy;3uy;0uy;9uy|]

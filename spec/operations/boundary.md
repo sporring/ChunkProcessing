@@ -75,7 +75,7 @@ Zero for median and Reflect for Gaussian. All four median and Gaussian
 volume/window calls support Periodic. Operations without a configurable
 fill value use zero for Constant.
 
-ABI 1 keeps the existing argument sizes and order. The median byte and region
+The boundary codes keep the existing argument sizes and order. The median byte and region
 argument B encode zero, reflect, mirror, nearest, periodic and constant
 as 0–5. The dense filter byte and Gaussian region real[3] encode reflect,
 mirror, nearest, periodic, constant and zero as 0–5. A zero-initialized

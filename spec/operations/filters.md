@@ -6,13 +6,13 @@ The [Float32 plane calls](stack-planes.md#float32-stencils) expose Sobel magnitu
 
 ## Axis and box filters
 
-Use [fused Float32 convolution](convolution-3d.md) for box filters and finite differences of orders 1–6 on one axis, keeping the other coordinates fixed. The native axis subset is u8, i8, u16, i32 and f32. Require nonempty odd weights. Separable convolution runs X → Y → Z with typed results after each stage. A box radius r ≥ 0 gives 2r + 1 equal f32 weights of 1/(2r + 1). Zero radius is identity on that axis for exactly representable inputs. At radius one the f32 line [3,6,9] gives [3,6,5] with zero exterior. Reject invalid radii, even lengths and overflow.
+Use [fused Float32 arithmetic](convolution-3d.md) for symmetric box convolution and sampling-order finite differences of orders 1–6 on one axis, keeping the other coordinates fixed. The native axis subset is u8, i8, u16, i32 and f32. Require nonempty odd weights. Separable convolution runs X → Y → Z with typed results after each stage. A box radius r ≥ 0 gives 2r + 1 equal f32 weights of 1/(2r + 1). Zero radius is identity on that axis for exactly representable inputs. At radius one the f32 line [3,6,9] gives [3,6,5] with zero exterior. Reject invalid radii, even lengths and overflow.
 
 For full XY planes use one X temporary and a rolling set of up to 2rZ + 1 XY results. Only the active axis needs neighbors in a given pass. For grids expand backwards as in [Gaussian](gaussian-3d.md). Preserve explicit per-axis widths, even on singleton axes. A normalized box differs from a Gaussian with the same support.
 
 ## Derivatives
 
-K 40 supplies these one-dimensional coefficients in **sampling order**. The first derivative has the opposite sign from the common forward-positive convention. Reject orders outside 1–6. On a centered unit ramp, the [F# checker](../../reference/stackprocessing/filters.fsx) obtains −1 for first order.
+K 40 supplies these one-dimensional coefficients in **sampling order**. Apply them with correlation or reverse them once before convolution. The first derivative has the opposite sign from the common forward-positive convention. Reject orders outside 1–6. On a centered unit ramp, the [F# checker](../../reference/stackprocessing/filters.fsx) obtains −1 for first order.
 
 | Order | Taps |
 |---|---|
@@ -34,7 +34,7 @@ Directional stages in StackConvolve 935–954 use [−1,0,1] on the derivative a
 The fused Rust magnitude reuses the same nine input rows for all three
 components and writes one result with no image scratch. A useful independent
 check builds one 3×3×3 kernel per axis as the outer product of the difference
-and two smoothing vectors in stored sampling order. Apply `convolve_into`
+and two smoothing vectors in stored sampling order. Apply `correlate_into`
 three times with zero exterior and combine the components. Use exactly
 representable inputs for bitwise checks. For arbitrary floats the flattened
 tap sum changes the rounding order. See [reflected Sobel](array-filters.md#gaussian-and-sobel)
@@ -48,7 +48,7 @@ StackChunk 1082, 1270–1600 and 1702 form the gradient outer product in XX, XY,
 
 The voxelwise solver orders eigenvalues **descending**. Indices 0–2 are valid. Check diag(1,3,2) → [3,2,1], principal direction Y. Require orthonormality and A v ≈ λ v. Compare simple eigenvectors up to sign and repeated eigenspaces via projectors for mathematical checks. Freeze the client's observable signs, tie order and packed result order before dispatch. A per-voxel solver needs constant scratch.
 
-qim3d processing.structure_tensor defaults to sigma 1, rho 6, seeded positive noise (seed 0, upper bound 10⁻¹⁰) and the smallest eigenvector. It sorts **ascending**, uses component-first arrays and optionally returns a full basis. Preserve input conversion, noise promotion, visualization and shape. Compare noise on/off, constant volumes and an oriented ramp. Reversing eigenvalues alone cannot reconcile these routes.
+qim3d processing.structure_tensor defaults to sigma 1, rho 6, seeded positive noise (seed 0, upper bound 10⁻¹⁰) and the smallest eigenvector. It sorts **ascending**, uses component-first arrays and optionally returns a full basis. Preserve input conversion, noise promotion, visualization and shape. Compare noise on/off, constant volumes and an oriented ramp. Select `vectors="smallest"` for a fiber or `"full"` for a basis. For ascending outputs reverse the leading eigenvalue axis and, for the full basis, the eigenvector axis as described in the [array contract](array-analysis.md). Keep XYZ in order.
 
 ## Median and extrema
 
