@@ -1,4 +1,4 @@
-use super::{AnalysisSample, Mode};
+use super::{AnalysisSample, Boundary};
 use crate::{region::Result, Gaussian, ImageError, Scalar, View, ViewMut};
 
 /// Override the boundary on a dense ZYX Float64 plan with truncating stores.
@@ -8,19 +8,19 @@ use crate::{region::Result, Gaussian, ImageError, Scalar, View, ViewMut};
 ///
 /// * `src` — Complete input view in logical array order. The last axis is X.
 /// * `plan` — Gaussian coefficients and active axes for this shape.
-/// * `mode` — Boundary convention for samples outside the image.
+/// * `boundary` — Boundary convention for samples outside the image.
 /// * `cval` — Exterior sample used by constant extension.
 /// * `work` — At least `plan.workspace_len(src.shape())?` elements of the sample type.
 /// * `dst` — Writable view of the target shape, with one result per output position.
 pub fn gaussian_with_boundary_into<T: Scalar>(
     src: View<T, 3>,
     plan: &Gaussian,
-    mode: Mode,
+    boundary: Boundary,
     cval: f64,
     work: &mut [T],
     dst: ViewMut<T, 3>,
 ) -> Result<()> {
-    gaussian_passes(src, plan, mode, (cval, None), work, dst)
+    gaussian_passes(src, plan, boundary, (boundary.fill(cval), None), work, dst)
 }
 
 /// One sampled first partial with smoothing on the other active axes.
@@ -30,7 +30,7 @@ pub fn gaussian_with_boundary_into<T: Scalar>(
 ///
 /// * `src` — Complete input view in logical array order. The last axis is X.
 /// * `plan` — Gaussian coefficients and active axes for this shape.
-/// * `mode` — Use `Mode::Reflect` or `Mode::Nearest`.
+/// * `boundary` — Use `Boundary::Reflect` or `Boundary::Nearest`.
 /// * `(axis, sigma)` — ZYX axis number and its original scale in samples. Zero is
 ///   accepted only for an inactive axis and skips that pass.
 /// * `work` — At least `plan.workspace_len(src.shape())?` elements of the sample type.
@@ -38,12 +38,12 @@ pub fn gaussian_with_boundary_into<T: Scalar>(
 pub fn gaussian_partial_into<T: AnalysisSample>(
     src: View<T, 3>,
     mut plan: Gaussian,
-    mode: Mode,
+    boundary: Boundary,
     (axis, sigma): (usize, f64),
     work: &mut [T],
     dst: ViewMut<T, 3>,
 ) -> Result<()> {
-    if !matches!(mode, Mode::Reflect | Mode::Nearest)
+    if !matches!(boundary, Boundary::Reflect | Boundary::Nearest)
         || axis >= 3
         || !sigma.is_finite()
         || sigma < 0.
@@ -61,40 +61,48 @@ pub fn gaussian_partial_into<T: AnalysisSample>(
             return Err(ImageError::Kernel);
         }
     }
-    gaussian_passes(src, &plan, mode, (0., Some(axis)), work, dst)
+    gaussian_passes(src, &plan, boundary, (0., Some(axis)), work, dst)
 }
 
 // CPU numerics: positive slope gives a positive result, farthest pair first.
 // Both modes supplied here always resolve a physical index.
-pub(crate) fn odd_x<T: Scalar>(weights: &[f64], mode: Mode, line: &[T], out: &mut [T]) {
-    for (x, v) in out.iter_mut().enumerate() {
+pub(crate) fn odd_x<T: Scalar>(weights: &[f64], boundary: Boundary, line: &[T], out: &mut [T]) {
+    let n = line.len();
+    let r = weights.len();
+    let left = r.min(n);
+    let right = n.saturating_sub(r).max(left);
+    for x in (0..left).chain(right..n) {
         let mut sum = 0.;
-        let get = |d| line[mode.boundary(x, d, line.len()).unwrap()].into();
+        let get = |d| line[boundary.offset(x, d, n).unwrap()].into();
         for (i, &wt) in weights.iter().enumerate() {
-            let d = (weights.len() - i) as i64;
+            let d = (r - i) as i64;
             sum = wt.mul_add(get(d) - get(-d), sum);
         }
-        *v = T::truncate(sum);
+        out[x] = T::truncate(sum);
     }
+    odd_runs(weights, &mut out[left..right], |d, x| {
+        (&line[r + x - d..], &line[r + x + d..])
+    });
 }
 
-pub(crate) fn odd_columns<T: Scalar>(
+// CPU tuning: share the contiguous pair differences between X, Y and Z.
+// The first and last X samples use the selected boundary independently.
+#[inline]
+fn odd_runs<'a, T: Scalar + 'a>(
     weights: &[f64],
-    mode: Mode,
-    src: &[T],
-    pos: usize,
     out: &mut [T],
+    spans: impl Fn(usize, usize) -> (&'a [T], &'a [T]),
 ) {
-    let stride = out.len();
-    let len = src.len() / stride;
     for (block, chunk) in out.chunks_mut(64).enumerate() {
         let mut sums = [0.; 64];
-        let offset = |d| mode.boundary(pos, d, len).unwrap() * stride + 64 * block;
         for (i, &wt) in weights.iter().enumerate() {
-            let d = (weights.len() - i) as i64;
-            let (lo, hi) = (offset(-d), offset(d));
-            for (j, sum) in sums[..chunk.len()].iter_mut().enumerate() {
-                *sum = wt.mul_add(src[hi + j].into() - src[lo + j].into(), *sum);
+            let (lo, hi) = spans(weights.len() - i, 64 * block);
+            for ((sum, &a), &b) in sums[..chunk.len()]
+                .iter_mut()
+                .zip(&lo[..chunk.len()])
+                .zip(&hi[..chunk.len()])
+            {
+                *sum = wt.mul_add(b.into() - a.into(), *sum);
             }
         }
         for (v, sum) in chunk.iter_mut().zip(sums) {
@@ -103,10 +111,31 @@ pub(crate) fn odd_columns<T: Scalar>(
     }
 }
 
+pub(crate) fn odd_columns<T: Scalar>(
+    weights: &[f64],
+    boundary: Boundary,
+    src: &[T],
+    pos: usize,
+    out: &mut [T],
+) {
+    let stride = out.len();
+    let len = src.len() / stride;
+    let r = weights.len();
+    let span = |q: usize, x| &src[q * stride + x..];
+    if pos >= r && r < len - pos {
+        odd_runs(weights, out, |d, x| (span(pos - d, x), span(pos + d, x)));
+    } else {
+        odd_runs(weights, out, |d, x| {
+            let at = |delta| span(boundary.offset(pos, delta, len).unwrap(), x);
+            (at(-(d as i64)), at(d as i64))
+        });
+    }
+}
+
 fn gaussian_passes<T: Scalar>(
     src: View<T, 3>,
     plan: &Gaussian,
-    mode: Mode,
+    boundary: Boundary,
     (cval, derivative): (f64, Option<usize>),
     work: &mut [T],
     mut dst: ViewMut<T, 3>,
@@ -115,7 +144,7 @@ fn gaussian_passes<T: Scalar>(
         return Err(ImageError::Kernel);
     }
     let domain = src.shape();
-    if mode == Mode::Reflect
+    if boundary == Boundary::Reflect
         && plan.options.boundary == crate::Boundary::Reflect
         && derivative.is_none()
     {
@@ -134,16 +163,16 @@ fn gaussian_passes<T: Scalar>(
     let column = |axis: usize, src: &[T], pos: usize, out: &mut [T]| {
         let k = &plan.weights[axis];
         if derivative == Some(axis) {
-            odd_columns(&k[..k.len() / 2], mode, src, pos, out);
+            odd_columns(&k[..k.len() / 2], boundary, src, pos, out);
         } else {
-            columns(k, mode, cval, src, pos, out);
+            columns(k, boundary, cval, src, pos, out);
         }
     };
     let row = |x: &[f64], line: &[T], out: &mut [T]| {
         if derivative == Some(2) {
-            odd_x(&x[..x.len() / 2], mode, line, out);
+            odd_x(&x[..x.len() / 2], boundary, line, out);
         } else {
-            smooth_x(x, mode, cval, line, out);
+            smooth_x(x, boundary, cval, line, out);
         }
     };
     plane_passes(shape, src, dst, work, plan, column, row);
@@ -203,7 +232,7 @@ pub(super) fn plane_passes<T: Scalar>(
 // CPU tuning: share the contiguous interior loop with the reflected path.
 pub(crate) fn smooth_x<T: Scalar, U: Scalar>(
     k: &[f64],
-    mode: Mode,
+    boundary: Boundary,
     cval: f64,
     src: &[T],
     out: &mut [U],
@@ -222,15 +251,22 @@ pub(crate) fn smooth_x<T: Scalar, U: Scalar>(
         },
     );
     for x in (0..left).chain(right..n) {
-        out[x] = smooth_edge(k, mode, cval, src, x);
+        out[x] = smooth_edge(k, boundary, cval, src, x);
     }
 }
 
-fn smooth_edge<T: Scalar, U: Scalar>(k: &[f64], mode: Mode, cval: f64, src: &[T], x: usize) -> U {
+fn smooth_edge<T: Scalar, U: Scalar>(
+    k: &[f64],
+    boundary: Boundary,
+    cval: f64,
+    src: &[T],
+    x: usize,
+) -> U {
     let r = k.len() / 2;
     let mut sum = k[r].mul_add(src[x].into(), 0.);
     let get = |shift| {
-        mode.boundary(x, shift, src.len())
+        boundary
+            .offset(x, shift, src.len())
             .map_or(cval, |q| src[q].into())
     };
     for (i, &wt) in k[..r].iter().enumerate() {
@@ -240,10 +276,36 @@ fn smooth_edge<T: Scalar, U: Scalar>(k: &[f64], mode: Mode, cval: f64, src: &[T]
     U::truncate(sum)
 }
 
+// Caller has checked that the radius is at most the axis length.
+#[inline]
+pub(super) fn periodic_columns<'a, T: Scalar + 'a, U: Scalar>(
+    k: &[f64],
+    pos: usize,
+    len: usize,
+    out: &mut [U],
+    span: impl Fn(usize, usize) -> &'a [T],
+) {
+    // At most one crossing. Avoid division in the two edge bands.
+    super::reflect_forward(
+        k,
+        out,
+        |x| span(pos, x),
+        |d, x| {
+            let a = if d <= pos { pos - d } else { len - (d - pos) };
+            let b = if d < len - pos {
+                pos + d
+            } else {
+                d - (len - pos)
+            };
+            (span(a, x), span(b, x))
+        },
+    );
+}
+
 // One Z plane or Y row. Resolve missing constant spans outside the interior loop.
 pub(crate) fn columns<T: Scalar, U: Scalar>(
     k: &[f64],
-    mode: Mode,
+    boundary: Boundary,
     cval: f64,
     src: &[T],
     pos: usize,
@@ -253,6 +315,20 @@ pub(crate) fn columns<T: Scalar, U: Scalar>(
     let r = k.len() / 2;
     let stride = out.len();
     let len = src.len() / stride;
+    // CPU tuning: classify the entire Y row or Z plane once. Interior
+    // taps are direct spans, independent of the exterior rule.
+    let span = |q: usize, x: usize| &src[q * stride + x..];
+    if pos >= r && r < len - pos {
+        return super::reflect_forward(
+            k,
+            out,
+            |x| span(pos, x),
+            |d, x| (span(pos - d, x), span(pos + d, x)),
+        );
+    }
+    if boundary == Boundary::Periodic && r <= len {
+        return periodic_columns(k, pos, len, out, span);
+    }
     for (block, chunk) in out.chunks_mut(BLOCK).enumerate() {
         let span = |q: usize| &src[q * stride + block * BLOCK..][..chunk.len()];
         let mut acc = [0.; BLOCK];
@@ -262,7 +338,7 @@ pub(crate) fn columns<T: Scalar, U: Scalar>(
         }
         for (i, &wt) in k[..r].iter().enumerate() {
             let d = (r - i) as i64;
-            let get = |shift| mode.boundary(pos, shift, len).map(span);
+            let get = |shift| boundary.offset(pos, shift, len).map(span);
             match (get(-d), get(d)) {
                 (Some(a), Some(b)) => {
                     for ((sum, &u), &v) in sums.iter_mut().zip(a).zip(b) {
@@ -301,7 +377,7 @@ pub(crate) fn columns<T: Scalar, U: Scalar>(
 pub fn gaussian_lines_into<T: Scalar, U: Scalar>(
     src: View<T, 3>,
     plan: &Gaussian,
-    passes: [(usize, Mode); 3],
+    passes: [(usize, Boundary); 3],
     cval: f64,
     work: &mut [U],
     dst: ViewMut<U, 3>,
@@ -322,7 +398,8 @@ pub fn gaussian_lines_into<T: Scalar, U: Scalar>(
         return Err(ImageError::Workspace);
     }
     let mut first = true;
-    for (axis, mode) in passes {
+    for (axis, boundary) in passes {
+        let cval = boundary.fill(cval);
         let k = &plan.weights[axis];
         if k.is_empty() {
             continue;
@@ -337,28 +414,34 @@ pub fn gaussian_lines_into<T: Scalar, U: Scalar>(
             let group = length * stride;
             for (input, output) in src.chunks_exact(group).zip(dst.chunks_exact_mut(group)) {
                 for (pos, row) in output.chunks_exact_mut(stride).enumerate() {
-                    columns(k, mode, cval, input, pos, row);
+                    columns(k, boundary, cval, input, pos, row);
                 }
             }
         } else {
             for base in (0..n).step_by(length * stride) {
                 for j in base..base + stride {
                     if first {
-                        smooth_x(k, mode, cval, &src[j..j + length], &mut dst[j..j + length]);
+                        smooth_x(
+                            k,
+                            boundary,
+                            cval,
+                            &src[j..j + length],
+                            &mut dst[j..j + length],
+                        );
                         continue;
                     }
                     for (i, v) in line.iter_mut().enumerate() {
                         *v = dst[j + i * stride];
                     }
                     if stride == 1 {
-                        smooth_x(k, mode, cval, line, &mut dst[j..j + length]);
+                        smooth_x(k, boundary, cval, line, &mut dst[j..j + length]);
                         continue;
                     }
                     // CPU numerics: match smooth_x, including farthest pair first.
                     let left = r.min(length);
                     let right = length.saturating_sub(r).max(left);
                     for i in (0..left).chain(right..length) {
-                        dst[j + i * stride] = smooth_edge(k, mode, cval, line, i);
+                        dst[j + i * stride] = smooth_edge(k, boundary, cval, line, i);
                     }
                     let mut block = [U::default(); 64];
                     for i in (left..right).step_by(block.len()) {

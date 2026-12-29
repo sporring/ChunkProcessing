@@ -2,7 +2,7 @@ use chunkprocessing::{
     derivative::*,
     gaussian::*,
     morphology::{Neighborhood, Operation, Propagate},
-    types::Mode,
+    types::Boundary,
     Gaussian, GaussianOptions, Shape, View, ViewMut,
 };
 
@@ -23,7 +23,7 @@ fn upper_median_and_reflected_ramp() {
         .collect();
     let plan = Neighborhood {
         offsets: &offsets,
-        mode: Mode::Reflect,
+        boundary: Boundary::Reflect,
         cval: 0,
     };
     let mut dst = [99; 8];
@@ -34,27 +34,27 @@ fn upper_median_and_reflected_ramp() {
     );
     assert!(plan
         .apply(
-            View::new(&data("cube"), [2; 3]).unwrap(),
+            View::new(&data("cube"), Shape::new([2; 3]).unwrap()).unwrap(),
             Operation::Median,
             &mut [0; 7],
-            ViewMut::new(&mut dst, [2; 3]).unwrap()
+            ViewMut::new(&mut dst, Shape::new([2; 3]).unwrap()).unwrap()
         )
         .is_err());
     assert_eq!(dst, [99; 8]);
     plan.apply(
-        View::new(&data("cube"), [2; 3]).unwrap(),
+        View::new(&data("cube"), Shape::new([2; 3]).unwrap()).unwrap(),
         Operation::Median,
         &mut [0; 8],
-        ViewMut::new(&mut dst, [2; 3]).unwrap(),
+        ViewMut::new(&mut dst, Shape::new([2; 3]).unwrap()).unwrap(),
     )
     .unwrap();
     assert_eq!(dst.as_slice(), data("median2"));
     for rank in [2, 3] {
         let mut out = [0f32; 3];
         sobel_magnitude_into(
-            View::new(&[0f32, 1., 2.], [1, 1, 3]).unwrap(),
+            View::new(&[0f32, 1., 2.], Shape::new([1, 1, 3]).unwrap()).unwrap(),
             rank,
-            ViewMut::new(&mut out, [1, 1, 3]).unwrap(),
+            ViewMut::new(&mut out, Shape::new([1, 1, 3]).unwrap()).unwrap(),
         )
         .unwrap();
         assert_eq!(
@@ -71,22 +71,22 @@ fn upper_median_and_reflected_ramp() {
 fn boundaries_and_invalid_layouts() {
     let mut out = [99; 3];
     for (mode, expected) in [
-        (Mode::Reflect, 2),
-        (Mode::Mirror, 7),
-        (Mode::Wrap, 9),
-        (Mode::Constant, 5),
-        (Mode::Nearest, 2),
+        (Boundary::Reflect, 2),
+        (Boundary::Mirror, 7),
+        (Boundary::Periodic, 9),
+        (Boundary::Constant, 5),
+        (Boundary::Nearest, 2),
     ] {
         let plan = Neighborhood {
             offsets: &[[0, 0, -1]],
-            mode,
+            boundary: mode,
             cval: 5,
         };
         plan.apply(
-            View::new(&[2, 7, 9], [1, 1, 3]).unwrap(),
+            View::new(&[2, 7, 9], Shape::new([1, 1, 3]).unwrap()).unwrap(),
             Operation::Maximum,
             &mut [],
-            ViewMut::new(&mut out, [1, 1, 3]).unwrap(),
+            ViewMut::new(&mut out, Shape::new([1, 1, 3]).unwrap()).unwrap(),
         )
         .unwrap();
         assert_eq!(out, [expected, 2, 7]);
@@ -100,22 +100,22 @@ fn boundaries_and_invalid_layouts() {
     let g = Gaussian::with_options([1.; 3], Some([1; 3]), GaussianOptions::ZYX_REFLECT).unwrap();
     let mut dst = [77.; 3];
     assert!(gaussian_with_boundary_into(
-        View::new(&[1.; 3], [1, 1, 3]).unwrap(),
+        View::new(&[1.; 3], Shape::new([1, 1, 3]).unwrap()).unwrap(),
         &g,
-        Mode::Wrap,
+        Boundary::Periodic,
         0.,
         &mut [0.; 5],
-        ViewMut::new(&mut dst, [1, 1, 3]).unwrap()
+        ViewMut::new(&mut dst, Shape::new([1, 1, 3]).unwrap()).unwrap()
     )
     .is_err());
     assert_eq!(dst, [77.; 3]);
     gaussian_with_boundary_into(
-        View::new(&[1.; 3], [1, 1, 3]).unwrap(),
+        View::new(&[1.; 3], Shape::new([1, 1, 3]).unwrap()).unwrap(),
         &g,
-        Mode::Constant,
+        Boundary::Constant,
         1.,
         &mut [0.; 6],
-        ViewMut::new(&mut dst, [1, 1, 3]).unwrap(),
+        ViewMut::new(&mut dst, Shape::new([1, 1, 3]).unwrap()).unwrap(),
     )
     .unwrap();
     assert_eq!(dst, [1.; 3]);
@@ -129,7 +129,7 @@ fn shared_centered_ramp_and_promoted_sobel() {
     let plan = Analysis::new(Kind::Gradient, Method::Centered, 0., 0.).unwrap();
     let mut work = vec![0.; plan.workspace_len(Shape::new([1, 1, 5]).unwrap()).unwrap()];
     plan.apply(
-        View::new(&[0., 1., 2., 3., 4.], [1, 1, 5]).unwrap(),
+        View::new(&[0., 1., 2., 3., 4.], Shape::new([1, 1, 5]).unwrap()).unwrap(),
         &mut work,
         &mut [&mut [0.; 5], &mut [0.; 5], &mut x],
     )
@@ -139,9 +139,9 @@ fn shared_centered_ramp_and_promoted_sobel() {
     }
     let mut bits = [0u16; 3];
     sobel_magnitude_into(
-        View::new(&[0u8, 3, 6], [1, 1, 3]).unwrap(),
+        View::new(&[0u8, 3, 6], Shape::new([1, 1, 3]).unwrap()).unwrap(),
         2,
-        ViewMut::new(&mut bits, [1, 1, 3]).unwrap(),
+        ViewMut::new(&mut bits, Shape::new([1, 1, 3]).unwrap()).unwrap(),
     )
     .unwrap();
     assert_eq!(bits, [0x4a00, 0x4800, 0x4a00]);
@@ -169,14 +169,14 @@ fn fourth_order_extends_before_smoothing() {
         let a = [0., 1., 2., 3., 4.];
         assert!(plan
             .apply(
-                View::new(&a, shape.map(|n| n as u64)).unwrap(),
+                View::new(&a, Shape::new(shape.map(|n| n as u64)).unwrap()).unwrap(),
                 &mut work[..n - 1],
                 &mut out.each_mut().map(|x| x.as_mut_slice())
             )
             .is_err());
         assert_eq!(out, [[99.; 5]; 3]);
         plan.apply(
-            View::new(&a, shape.map(|n| n as u64)).unwrap(),
+            View::new(&a, Shape::new(shape.map(|n| n as u64)).unwrap()).unwrap(),
             &mut work,
             &mut out.each_mut().map(|x| x.as_mut_slice()),
         )
@@ -197,7 +197,7 @@ fn fourth_order_extends_before_smoothing() {
 
 #[test]
 fn float64_propagation_is_independent_of_plane_scratch() {
-    use Mode::*;
+    use Boundary::*;
     for width in [1, 7, 64, 65, 73, 128, 137] {
         let shape = [5, 6, width];
         let n = shape.iter().product();
@@ -222,7 +222,7 @@ fn float64_propagation_is_independent_of_plane_scratch() {
                     *v = ((i * 197 % 103) as f64 - 51.) / 7.;
                 }
             }
-            for mode in [Reflect, Nearest, Mirror, Wrap, Constant] {
+            for mode in [Reflect, Nearest, Mirror, Periodic, Constant] {
                 for sigma in [[0.8; 3], [0.001, 0.8, 0.001], [0., 0.8, 1.], [0.8, 0., 0.8]] {
                     let p = Derivative {
                         sigma,
@@ -236,17 +236,19 @@ fn float64_propagation_is_independent_of_plane_scratch() {
                         cval: if ordinary { 7.25 } else { -0. },
                     };
                     gaussian_propagate_into(
-                        View::new(&src, shape.map(|v| v as u64)).unwrap(),
+                        View::new(&src, Shape::new(shape.map(|v| v as u64)).unwrap()).unwrap(),
                         &p,
                         &mut scratch[..width.max(6)],
-                        ViewMut::new(&mut line, shape.map(|v| v as u64)).unwrap(),
+                        ViewMut::new(&mut line, Shape::new(shape.map(|v| v as u64)).unwrap())
+                            .unwrap(),
                     )
                     .unwrap();
                     gaussian_propagate_into(
-                        View::new(&src, shape.map(|v| v as u64)).unwrap(),
+                        View::new(&src, Shape::new(shape.map(|v| v as u64)).unwrap()).unwrap(),
                         &p,
                         &mut scratch,
-                        ViewMut::new(&mut out, shape.map(|v| v as u64)).unwrap(),
+                        ViewMut::new(&mut out, Shape::new(shape.map(|v| v as u64)).unwrap())
+                            .unwrap(),
                     )
                     .unwrap();
                     for (&a, &b) in line.iter().zip(&out) {
@@ -266,10 +268,10 @@ fn float64_propagation_is_independent_of_plane_scratch() {
         for constant in [0.1, -0., f64::MAX] {
             src.fill(constant);
             gaussian_propagate_into(
-                View::new(&src, shape.map(|v| v as u64)).unwrap(),
+                View::new(&src, Shape::new(shape.map(|v| v as u64)).unwrap()).unwrap(),
                 &p,
                 &mut scratch,
-                ViewMut::new(&mut out, shape.map(|v| v as u64)).unwrap(),
+                ViewMut::new(&mut out, Shape::new(shape.map(|v| v as u64)).unwrap()).unwrap(),
             )
             .unwrap();
             assert!(out.iter().all(|v| v.to_bits() == constant.to_bits()));
@@ -280,16 +282,16 @@ fn float64_propagation_is_independent_of_plane_scratch() {
 #[test]
 fn sparse_ranks_against_sorted_votes() {
     // Fold each axis independently, including offsets spanning many periods.
-    fn index(p: usize, delta: i32, len: usize, mode: Mode) -> Option<usize> {
+    fn index(p: usize, delta: i32, len: usize, mode: Boundary) -> Option<usize> {
         let q = p as i64 + i64::from(delta);
         let n = len as i64;
         Some(match mode {
-            Mode::Constant if !(0..n).contains(&q) => return None,
-            Mode::Constant | Mode::Nearest => q.clamp(0, n - 1),
-            Mode::Wrap => q.rem_euclid(n),
-            Mode::Mirror if n == 1 => 0,
-            Mode::Mirror => (q + n - 1).rem_euclid(2 * (n - 1)).abs_diff(n - 1) as i64,
-            Mode::Reflect => {
+            Boundary::Zero | Boundary::Constant if !(0..n).contains(&q) => return None,
+            Boundary::Zero | Boundary::Constant | Boundary::Nearest => q.clamp(0, n - 1),
+            Boundary::Periodic => q.rem_euclid(n),
+            Boundary::Mirror if n == 1 => 0,
+            Boundary::Mirror => (q + n - 1).rem_euclid(2 * (n - 1)).abs_diff(n - 1) as i64,
+            Boundary::Reflect => {
                 let t = q.rem_euclid(2 * n);
                 if t < n {
                     t
@@ -327,17 +329,17 @@ fn sparse_ranks_against_sorted_votes() {
         let floats: Vec<_> = special.into_iter().cycle().take(n).collect();
         let prop: Vec<_> = floats.iter().copied().map(Propagate).collect();
         for mode in [
-            Mode::Nearest,
-            Mode::Constant,
-            Mode::Reflect,
-            Mode::Mirror,
-            Mode::Wrap,
+            Boundary::Nearest,
+            Boundary::Constant,
+            Boundary::Reflect,
+            Boundary::Mirror,
+            Boundary::Periodic,
         ] {
             for votes in [&offsets[..7], &offsets[..8], &offsets[..]] {
                 for operation in [Operation::Minimum, Operation::Maximum, Operation::Median] {
                     let plan = Neighborhood {
                         offsets: votes,
-                        mode,
+                        boundary: mode,
                         cval: 13u32,
                     };
                     let mut out = vec![0f64; n];
@@ -345,41 +347,48 @@ fn sparse_ranks_against_sorted_votes() {
                     let mut total = vec![0f32; n];
                     let mut propagated = vec![Propagate(0f32); n];
                     plan.rank(
-                        View::new(&src, shape.map(|n| n as u64)).unwrap(),
+                        View::new(&src, Shape::new(shape.map(|n| n as u64)).unwrap()).unwrap(),
                         operation,
                         &mut [0; 10],
-                        ViewMut::new(&mut out, shape.map(|n| n as u64)).unwrap(),
+                        ViewMut::new(&mut out, Shape::new(shape.map(|n| n as u64)).unwrap())
+                            .unwrap(),
                     )
                     .unwrap();
                     plan.rank(
-                        View::new(&src, shape.map(|n| n as u64)).unwrap(),
+                        View::new(&src, Shape::new(shape.map(|n| n as u64)).unwrap()).unwrap(),
                         operation,
                         &mut [0; 10],
-                        ViewMut::new(&mut rounded, shape.map(|n| n as u64)).unwrap(),
+                        ViewMut::new(&mut rounded, Shape::new(shape.map(|n| n as u64)).unwrap())
+                            .unwrap(),
                     )
                     .unwrap();
                     Neighborhood {
                         offsets: votes,
-                        mode,
+                        boundary: mode,
                         cval: -0f32,
                     }
                     .rank(
-                        View::new(&floats, shape.map(|n| n as u64)).unwrap(),
+                        View::new(&floats, Shape::new(shape.map(|n| n as u64)).unwrap()).unwrap(),
                         operation,
                         &mut [0.; 10],
-                        ViewMut::new(&mut total, shape.map(|n| n as u64)).unwrap(),
+                        ViewMut::new(&mut total, Shape::new(shape.map(|n| n as u64)).unwrap())
+                            .unwrap(),
                     )
                     .unwrap();
                     Neighborhood {
                         offsets: votes,
-                        mode,
+                        boundary: mode,
                         cval: Propagate(-0f32),
                     }
                     .rank(
-                        View::new(&prop, shape.map(|n| n as u64)).unwrap(),
+                        View::new(&prop, Shape::new(shape.map(|n| n as u64)).unwrap()).unwrap(),
                         operation,
                         &mut [Propagate(0.); 10],
-                        ViewMut::new(&mut propagated, shape.map(|n| n as u64)).unwrap(),
+                        ViewMut::new(
+                            &mut propagated,
+                            Shape::new(shape.map(|n| n as u64)).unwrap(),
+                        )
+                        .unwrap(),
                     )
                     .unwrap();
                     let rank = match operation {

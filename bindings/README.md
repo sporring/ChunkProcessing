@@ -14,7 +14,7 @@ and Python and .NET interoperability tests.
 
 ## Numerical bindings
 
-The development bindings implement [numerical API revision 2](../spec/bindings.md#numerical-compatibility).
+The development bindings implement [numerical API revision 3](../spec/bindings.md#numerical-compatibility).
 Use `chunkprocessing.open_backend()` in Python or `Native.IsAvailable` in
 .NET. Both verify ABI 1, the minimum revision and their required exports
 once during selection. Keep the generated managed import list current
@@ -149,7 +149,7 @@ cp.threshold_into(source, 7, np.empty(source.shape, dtype=bool))
 ```
 
 The [whole-array filter contract](../spec/operations/array-filters.md) covers
-2D and 3D median and grayscale plans, five boundary modes for Gaussian
+2D and 3D median and grayscale plans, six boundary rules for Gaussian
 smoothing, and reflected floating Sobel magnitude. For example, use
 `plan = cp.median_plan(source.dtype, size=2)` and
 `plan.apply_into(source, result)` for the upper median. Pass a reusable
@@ -170,7 +170,7 @@ and five-point differences. For the previous tensor result select
 Recheck `plan.workspace(shape)` when changing methods. The Hessian keeps its
 existing stencil. See the [boundary study](https://github.com/sporring/ChunkProcessing/blob/2bb133114d9ed87a2a5c09a572a4e0808030406b/benchmarks/ANALYSIS.md#where-the-orientation-errors-occur).
 
-The standalone median now defaults to zero exterior, matching Rust and .NET. To keep the earlier reflected result, use `cp.median_into(source, 1, result, mode="reflect")`. The private qim3d adapter still defaults to reflection.
+The standalone median now defaults to zero exterior, matching Rust and .NET. To keep the earlier reflected result, use `cp.median_into(source, 1, result, boundary="reflect")`. The private qim3d adapter still defaults to reflection.
 
 Each call borrows aligned C-order arrays, releases the GIL during native execution and returns the supplied output. Keep inputs immutable and outputs and scratch exclusive. Do not resize arrays until return. No per-plane Python loops, halo packing, coercions or staging images. Scratch, when needed, is flat and reusable. Use `threshold_into`, `maximum_into`, `minimum_into` and `correlate_into` for every supported dtype. Backend selection requires all numerical symbols. The consumer controls fallback before execution. See the [type migration guide](../notes/TYPE_AUDIT.md).
 

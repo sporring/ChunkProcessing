@@ -1,6 +1,8 @@
 //! Single-worker pull driver. Each stage owns only its input window.
 use crate::bits;
-use chunkprocessing::{Ball, BallPass, BinaryFilter, BinaryOp, PlaneWindow};
+use chunkprocessing::{
+    Ball, BallPass, BinaryFilter, BinaryOp, BinaryViewMut, PackedPlaneWindow, PlaneWindow, Shape,
+};
 
 pub trait Storage: Copy + Default {
     fn area(h: usize, w: usize) -> usize;
@@ -11,7 +13,12 @@ impl Storage for u8 {
         h * w
     }
     fn apply(stage: &Stage<Self>, src: &[&[Self]], z: usize, start: usize, dst: &mut [Self]) {
-        let win = PlaneWindow::new(stage.shape, start, src).unwrap();
+        let win = PlaneWindow::new(
+            Shape::new(stage.shape.map(|n| n as u64)).unwrap(),
+            start,
+            src,
+        )
+        .unwrap();
         stage.byte.apply(win, stage.op, z, dst).unwrap();
     }
 }
@@ -23,9 +30,13 @@ impl Storage for u64 {
         if let Some(line) = stage.line {
             line.apply(stage.op, stage.shape, z, start, src, dst);
         } else {
-            let [depth, h, w] = stage.shape;
-            let win = PlaneWindow::new([depth, h, w.div_ceil(64)], start, src).unwrap();
-            stage.byte.apply_packed(win, stage.op, w, z, dst).unwrap();
+            let dims = stage.shape.map(|n| n as u64);
+            let win = PackedPlaneWindow::new(Shape::new(dims).unwrap(), start, src).unwrap();
+            let plane = Shape::new([dims[1], dims[2]]).unwrap();
+            stage
+                .byte
+                .apply_packed(win, stage.op, z, BinaryViewMut::packed(dst, plane).unwrap())
+                .unwrap();
         }
     }
 }

@@ -1,6 +1,6 @@
 //! A typed slice is the entire borrow. Layout bounds the reachable samples.
 use crate::region::Result;
-use crate::{ImageError, Region, Window};
+use crate::{ImageError, Region, Shape, Window};
 
 #[derive(Clone, Copy, Debug)]
 struct Layout<const D: usize> {
@@ -9,8 +9,10 @@ struct Layout<const D: usize> {
 }
 
 impl<const D: usize> Layout<D> {
-    fn new(extents: [u64; D], strides: Option<[usize; D]>, len: usize) -> Result<Self> {
-        let region = Region::new([0; D], extents)?;
+    #[inline]
+    fn new(shape: Shape<D>, strides: Option<[usize; D]>, len: usize) -> Result<Self> {
+        let region = Region::new([0; D], shape)?;
+        let extents = shape.extents();
         let mut pitch = [0; D];
         let mut span = 1usize;
         for i in (0..D).rev() {
@@ -74,10 +76,11 @@ macro_rules! constructors {
         ///
         /// * `data` — Contiguous samples in row-major order. Supply at least the product of the
         ///   extents. Unused trailing capacity is allowed.
-        /// * `extents` — Positive axis lengths in logical array order, last axis fastest.
-        pub fn new(data: $slice, extents: [u64; D]) -> Result<Self> {
+        /// * `shape` — Logical dimensions in pixels, X last. Exclude padding and unused capacity.
+        #[inline]
+        pub fn new(data: $slice, shape: Shape<D>) -> Result<Self> {
             Ok(Self {
-                layout: Layout::new(extents, None, data.len())?,
+                layout: Layout::new(shape, None, data.len())?,
                 data,
             })
         }
@@ -86,12 +89,12 @@ macro_rules! constructors {
         /// # Arguments
         ///
         /// * `data` — Backing storage in logical order.
-        /// * `extents` — Positive axis lengths in logical array order, last axis fastest.
+        /// * `shape` — Logical dimensions in pixels, X last. Exclude padding and unused capacity.
         /// * `strides` — Element steps. X must have stride one and rows and higher axes
         ///   must not overlap. Include the gaps in the backing slice.
-        pub fn strided(data: $slice, extents: [u64; D], strides: [usize; D]) -> Result<Self> {
+        pub fn strided(data: $slice, shape: Shape<D>, strides: [usize; D]) -> Result<Self> {
             Ok(Self {
-                layout: Layout::new(extents, Some(strides), data.len())?,
+                layout: Layout::new(shape, Some(strides), data.len())?,
                 data,
             })
         }
@@ -101,7 +104,7 @@ macro_rules! constructors {
         ///
         /// * `origin` — Inclusive lower coordinates in the global image.
         pub fn at(mut self, origin: [u64; D]) -> Result<Self> {
-            self.layout.region = Region::new(origin, self.region().shape().extents())?;
+            self.layout.region = Region::new(origin, self.shape())?;
             Ok(self)
         }
         /// Logical image dimensions, excluding padding and unused capacity.

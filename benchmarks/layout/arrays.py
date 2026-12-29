@@ -32,7 +32,7 @@ for name, values in [
             dst.fill(np.nan)
             start = perf_counter_ns()
             if method == "Python":
-                cp.median_into(a, 2, dst, mode="zero", scratch=scratch)
+                cp.median_into(a, 2, dst, scratch=scratch)
             else:
                 ndimage.median_filter(a, size=5, mode="constant", cval=0, output=dst)
             ns = perf_counter_ns() - start

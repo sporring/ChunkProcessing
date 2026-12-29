@@ -14,6 +14,10 @@ without timing new workloads. The Rust campaign measures the current core,
 Python and .NET bindings and the FFT. Run [external comparisons](study/external.md)
 explicitly and label results reused from another campaign.
 
+For the [direct Rust comparisons in Tables 12 and 13](direct-m1/README.md)
+run `sh benchmarks/layout/study/m1.sh --direct-only`. The primary resident
+FFT row includes fresh planning on every call.
+
 ## Evidence and controls
 
 - [AC primary study](ac/README.md) covers the large sweeps, external matrix,

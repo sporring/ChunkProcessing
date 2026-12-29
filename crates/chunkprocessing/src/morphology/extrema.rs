@@ -71,11 +71,12 @@ pub fn extrema_output_into<const D: usize, const MIN: bool, T: OrderedSample, U:
 /// # Examples
 ///
 /// ```
-/// use chunkprocessing::{maximum_windowed_into, ImageError, ViewMut, Window};
+/// use chunkprocessing::{Shape, maximum_windowed_into, ImageError, ViewMut, Window};
 /// # fn main() -> Result<(), ImageError> {
-/// let input = Window::whole(&[1u16, 2, 8, 3, 5, 1], [2, 3])?;
+/// let shape = Shape::new([2, 3])?;
+/// let input = Window::whole(&[1u16, 2, 8, 3, 5, 1], shape)?;
 /// let mut dst = [0; 6];
-/// maximum_windowed_into(input, [false, true], ViewMut::new(&mut dst, [2, 3])?)?;
+/// maximum_windowed_into(input, [false, true], ViewMut::new(&mut dst, shape)?)?;
 /// assert_eq!(dst, [2, 8, 8, 5, 5, 5]);
 /// # Ok(())
 /// # }

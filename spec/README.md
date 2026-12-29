@@ -1,5 +1,8 @@
 # Operation specifications
 
+[Physical boundary rules](operations/boundary.md) cover index mapping, periodic support and fill values.
+
+
 See the [v0.2.0 Rust argument order](operations/argument-order.md) for updated numerical signatures.
 
 [Whole volumes](operations/volume.md) and [paired binding calls](bindings.md#whole-volumes-and-z-windows) cover the direct and windowed forms.

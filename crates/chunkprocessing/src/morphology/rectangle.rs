@@ -5,15 +5,16 @@ use super::*;
 /// Dilation reverses the offsets, while maximum uses them directly.
 ///
 /// ```
-/// use chunkprocessing::{morphology::{Operation, Rectangle}, Mode, View, ViewMut};
+/// use chunkprocessing::{Shape, morphology::{Operation, Rectangle}, Boundary, View, ViewMut};
 /// # fn main() -> Result<(), chunkprocessing::ImageError> {
 /// let rect = Rectangle {
-///     size: [1, 1, 2], anchor: [0; 3], mode: Mode::Nearest, cval: 0u16,
+///     size: [1, 1, 2], anchor: [0; 3], boundary: Boundary::Nearest, cval: 0u16,
 /// };
-/// let src = View::new(&[2, 7, 1, 5], [1, 1, 4])?;
+/// let shape = Shape::new([1, 1, 4])?;
+/// let src = View::new(&[2, 7, 1, 5], shape)?;
 /// let mut out = [0; 4];
 /// let mut work = vec![0; rect.workspace_len(Operation::Dilation, src.shape())?];
-/// rect.dilate(src, &mut work, ViewMut::new(&mut out, [1, 1, 4])?)?;
+/// rect.dilate(src, &mut work, ViewMut::new(&mut out, shape)?)?;
 /// assert_eq!(out, [2, 7, 7, 5]);
 /// # Ok(())
 /// # }
@@ -24,8 +25,8 @@ pub struct Rectangle<T> {
     /// Zero-based position of the center vote along each axis.
     pub anchor: [usize; 3],
     /// Border rule at the physical domain.
-    pub mode: Mode,
-    /// Exterior sample used by constant mode.
+    pub boundary: Boundary,
+    /// Exterior sample used by constant extension.
     pub cval: T,
 }
 
@@ -70,7 +71,7 @@ impl<T: GreySample> Rectangle<T> {
         work: &mut [T],
         mut dst: ViewMut<T, 3>,
     ) -> Result<()> {
-        let passes = [2, 1, 0].map(|a| (a, self.mode));
+        let passes = [2, 1, 0].map(|a| (a, self.boundary));
         let shape = src.shape();
         let (src, dst) = dense_pair(src, &mut dst)?;
         self.run(op, shape, src, dst, work, passes)?;
@@ -102,7 +103,7 @@ impl<T: GreySample> Rectangle<T> {
         work: &mut [T],
         dst: ViewMut<U, 3>,
     ) -> Result<()> {
-        self.apply_ordered(src, op, [2, 1, 0].map(|a| (a, self.mode)), work, dst)
+        self.apply_ordered(src, op, [2, 1, 0].map(|a| (a, self.boundary)), work, dst)
     }
 
     /// Apply rectangular extrema in the given axis permutation, with an independent border rule per pass.
@@ -119,7 +120,7 @@ impl<T: GreySample> Rectangle<T> {
         &self,
         src: View<T, 3>,
         op: Operation,
-        passes: [(usize, Mode); 3],
+        passes: [(usize, Boundary); 3],
         work: &mut [T],
         mut dst: ViewMut<U, 3>,
     ) -> Result<()> {
@@ -140,7 +141,7 @@ impl<T: GreySample> Rectangle<T> {
         src: &[T],
         dst: &mut [U],
         work: &mut [T],
-        passes: [(usize, Mode); 3],
+        passes: [(usize, Boundary); 3],
     ) -> Result<()> {
         let work = work
             .get_mut(..self.workspace_len(op, shape)?)
@@ -154,7 +155,7 @@ impl<T: GreySample> Rectangle<T> {
         let mut first = true;
         for &op in stages {
             let last = passes.iter().rposition(|&(a, _)| self.size[a] > 1);
-            for (pass, (axis, mode)) in passes.into_iter().enumerate() {
+            for (pass, (axis, boundary)) in passes.into_iter().enumerate() {
                 let k = self.size[axis];
                 if k == 1 {
                     continue;
@@ -167,16 +168,19 @@ impl<T: GreySample> Rectangle<T> {
                 let len = shape[axis];
                 // At least one whole period contains every sample. Repeats
                 // have no effect on extrema. Bound even billion-tap requests.
-                let period = match mode {
-                    Mode::Wrap => len,
-                    Mode::Reflect => 2 * len,
-                    Mode::Mirror => 2 * (len - 1).max(1),
+                let period = match boundary {
+                    Boundary::Periodic => len,
+                    Boundary::Reflect => 2 * len,
+                    Boundary::Mirror => 2 * (len - 1).max(1),
                     _ => usize::MAX,
                 };
                 if k >= period {
                     left = 0;
                     right = period - 1;
-                } else if matches!(mode, Mode::Nearest | Mode::Constant) {
+                } else if matches!(
+                    boundary,
+                    Boundary::Nearest | Boundary::Constant | Boundary::Zero
+                ) {
                     left = left.min(len);
                     right = right.min(len);
                 }
@@ -196,7 +200,11 @@ impl<T: GreySample> Rectangle<T> {
                         for (j, v) in line[left..left + len].iter_mut().enumerate() {
                             *v = read(j);
                         }
-                        let border = |offset| mode.boundary(0, offset, len).map_or(self.cval, read);
+                        let border = |offset| {
+                            boundary
+                                .offset(0, offset, len)
+                                .map_or(boundary.fill(self.cval), read)
+                        };
                         for (j, v) in line[..left].iter_mut().enumerate() {
                             *v = border(j as i64 - left as i64);
                         }

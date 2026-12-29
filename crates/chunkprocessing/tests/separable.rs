@@ -1,11 +1,11 @@
 use chunkprocessing::{
-    gaussian, types::Mode, Boundary, Convolution, Gaussian, GaussianOptions, GaussianSupport,
-    ImageError, PassOrder, Precision, Rounding, Shape, View, ViewMut, Window,
+    gaussian, Boundary, Convolution, Gaussian, GaussianOptions, GaussianSupport, ImageError,
+    PassOrder, Precision, Rounding, Shape, View, ViewMut, Window,
 };
 
 #[test]
 fn default_and_independent_boundary() {
-    let dims = [1, 1, 3];
+    let dims = Shape::new([1, 1, 3]).unwrap();
     let input = View::new(&[1f64; 3], dims).unwrap();
     let g = Gaussian::new([0., 0., 1.]).unwrap();
     assert_eq!(g.radii(), [0, 0, 4]);
@@ -26,7 +26,7 @@ fn default_and_independent_boundary() {
     gaussian::gaussian_with_boundary_into(
         input,
         &g,
-        Mode::Wrap,
+        Boundary::Periodic,
         0.,
         &mut [],
         ViewMut::new(&mut dst, dims).unwrap(),
@@ -44,13 +44,13 @@ fn gaussian_controls_are_independent_across_seams() {
         .chunks(4)
         .enumerate()
         .map(|(i, a)| {
-            View::new(a, [1, 1, 4])
+            View::new(a, Shape::new([1, 1, 4]).unwrap())
                 .unwrap()
                 .at([(i / 2) as u64, (i % 2) as u64, 0])
                 .unwrap()
         })
         .collect();
-    let src = Window::grid(shape, [1, 1, 4], &slices).unwrap();
+    let src = Window::grid(shape, Shape::new([1, 1, 4]).unwrap(), &slices).unwrap();
     for order in [PassOrder::Xyz, PassOrder::Zyx] {
         for precision in [Precision::F32, Precision::F64] {
             for rounding in [Rounding::NearestEven, Rounding::Truncate] {
@@ -113,7 +113,7 @@ fn gaussian_controls_are_independent_across_seams() {
                     let mut dst = [99; 24];
                     let mut work = vec![0; n];
                     for z in 0..3 {
-                        let out = ViewMut::new(&mut dst[z * 8..], [1, 2, 4])
+                        let out = ViewMut::new(&mut dst[z * 8..], Shape::new([1, 2, 4]).unwrap())
                             .unwrap()
                             .at([z as u64, 0, 0])
                             .unwrap();
@@ -129,12 +129,17 @@ fn gaussian_controls_are_independent_across_seams() {
 #[test]
 fn fixed_and_separable_borrow_coefficients_and_check_before_mutation() {
     let shape = [1, 1, 3];
-    let src = View::new(&[1u16, 3, 5], shape).unwrap();
+    let src = View::new(&[1u16, 3, 5], Shape::new(shape).unwrap()).unwrap();
     let mut out = [99; 3];
-    let fixed = Convolution::new(View::new(&[1f32, 2., 3.], shape).unwrap()).unwrap();
+    let fixed =
+        Convolution::new(View::new(&[1f32, 2., 3.], Shape::new(shape).unwrap()).unwrap()).unwrap();
     assert_eq!(fixed.workspace_len(src.shape()).unwrap(), 0);
     fixed
-        .apply(src, &mut [], ViewMut::new(&mut out, shape).unwrap())
+        .apply(
+            src,
+            &mut [],
+            ViewMut::new(&mut out, Shape::new(shape).unwrap()).unwrap(),
+        )
         .unwrap();
     assert_eq!(out, [11, 22, 13]);
     let sep = Convolution::separable([&[0.5f32][..], &[2.], &[1.]]).unwrap();
@@ -145,20 +150,29 @@ fn fixed_and_separable_borrow_coefficients_and_check_before_mutation() {
         sep.apply(
             src,
             &mut work[..n - 1],
-            ViewMut::new(&mut out, shape).unwrap()
+            ViewMut::new(&mut out, Shape::new(shape).unwrap()).unwrap()
         ),
         Err(ImageError::Workspace)
     );
     assert_eq!(out, [11, 22, 13]);
-    sep.apply(src, &mut work, ViewMut::new(&mut out, shape).unwrap())
-        .unwrap();
+    sep.apply(
+        src,
+        &mut work,
+        ViewMut::new(&mut out, Shape::new(shape).unwrap()).unwrap(),
+    )
+    .unwrap();
     assert_eq!(out, [0, 4, 4]);
     assert_eq!(work[n], 77);
     for taps in [&[][..], &[1., 2.], &[f32::NAN]] {
         assert!(Convolution::separable([taps, &[1.], &[1.]]).is_err());
     }
-    assert!(Convolution::new(View::new(&[f32::INFINITY], [1; 3]).unwrap()).is_err());
-    assert!(Convolution::new(View::new(&[1f32; 2], [1, 1, 2]).unwrap()).is_err());
+    assert!(
+        Convolution::new(View::new(&[f32::INFINITY], Shape::new([1; 3]).unwrap()).unwrap())
+            .is_err()
+    );
+    assert!(
+        Convolution::new(View::new(&[1f32; 2], Shape::new([1, 1, 2]).unwrap()).unwrap()).is_err()
+    );
     assert_eq!(
         sep.workspace_len(Shape::new([1, u64::MAX, 2]).unwrap()),
         Err(ImageError::Overflow)
@@ -175,7 +189,7 @@ fn asymmetric_factors_follow_xyz_on_independent_planes() {
         .iter()
         .enumerate()
         .map(|(z, p)| {
-            View::new(p, [1, 2, 3])
+            View::new(p, Shape::new([1, 2, 3]).unwrap())
                 .unwrap()
                 .at([z as u64, 0, 0])
                 .unwrap()
@@ -191,7 +205,7 @@ fn asymmetric_factors_follow_xyz_on_independent_planes() {
         c.apply_windowed(
             input,
             &mut work,
-            ViewMut::new(&mut dst, [1, 2, 3])
+            ViewMut::new(&mut dst, Shape::new([1, 2, 3]).unwrap())
                 .unwrap()
                 .at([1, 0, 0])
                 .unwrap()
@@ -205,10 +219,13 @@ fn asymmetric_factors_follow_xyz_on_independent_planes() {
         c.apply_windowed(
             input,
             &mut work,
-            ViewMut::new(&mut dst[start * 6..], [(end - start) as u64, 2, 3])
-                .unwrap()
-                .at([start as u64, 0, 0])
-                .unwrap(),
+            ViewMut::new(
+                &mut dst[start * 6..],
+                Shape::new([(end - start) as u64, 2, 3]).unwrap(),
+            )
+            .unwrap()
+            .at([start as u64, 0, 0])
+            .unwrap(),
         )
         .unwrap();
     }
@@ -231,7 +248,7 @@ fn asymmetric_factors_follow_xyz_on_independent_planes() {
 #[test]
 fn wide_asymmetric_factors_match_axis_calls_for_every_type() {
     use chunkprocessing::{convolve_axis_into, Axis};
-    let shape = [2, 2, 67];
+    let shape = Shape::new([2, 2, 67]).unwrap();
     macro_rules! compare {
         ($t:ty,$w:ty) => {{
             let data: [$t; 268] = std::array::from_fn(|i| (i * 101 % 127) as $t);
@@ -276,16 +293,19 @@ fn wide_asymmetric_factors_match_axis_calls_for_every_type() {
 
 #[test]
 fn configured_gaussian_wide_reflections_and_partial_rows() {
-    let dims = [2, 1, 71];
+    let shape = Shape::new([2, 1, 71]).unwrap();
     let data: [f64; 142] = std::array::from_fn(|i| (i % 37) as f64);
-    let shape = Shape::new(dims).unwrap();
     let tiles: Vec<_> = (0..71)
         .step_by(9)
         .map(|x| {
-            View::strided(&data[x..], [2, 1, (71 - x).min(9) as u64], [71, 9, 1])
-                .unwrap()
-                .at([0, 0, x as u64])
-                .unwrap()
+            View::strided(
+                &data[x..],
+                Shape::new([2, 1, (71 - x).min(9) as u64]).unwrap(),
+                [71, 9, 1],
+            )
+            .unwrap()
+            .at([0, 0, x as u64])
+            .unwrap()
         })
         .collect();
     let slab = Window::slabs(shape, 2, &tiles).unwrap();
@@ -302,13 +322,13 @@ fn configured_gaussian_wide_reflections_and_partial_rows() {
                 let mut work = vec![0.; plan.workspace_len(shape).unwrap()];
                 let mut want = [0.; 142];
                 plan.apply(
-                    View::new(&data, dims).unwrap(),
+                    View::new(&data, shape).unwrap(),
                     &mut work,
-                    ViewMut::new(&mut want, dims).unwrap(),
+                    ViewMut::new(&mut want, shape).unwrap(),
                 )
                 .unwrap();
                 let mut actual = [99.; 142];
-                plan.apply_windowed(slab, &mut work, ViewMut::new(&mut actual, dims).unwrap())
+                plan.apply_windowed(slab, &mut work, ViewMut::new(&mut actual, shape).unwrap())
                     .unwrap();
                 assert_eq!(actual.map(f64::to_bits), want.map(f64::to_bits));
             }

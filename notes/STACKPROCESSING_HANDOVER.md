@@ -3,12 +3,22 @@
 ## Numerical compatibility for 0.2.0-dev.1
 
 Rebuild the managed assembly and native library together. Select the new
-contract with `Native.ApiRevision >= 2u` in F#. Test `Native.IsAvailable`
+contract with `Native.ApiRevision >= 3u` in F#. Test `Native.IsAvailable`
 once before dispatch and include `Native.UnavailableReason` in strict-mode
-diagnostics. The binding verifies ABI 1, native revision ≥ 2 and every
+diagnostics. The binding verifies ABI 1, native revision ≥ 3 and every
 required numerical symbol at initialization. Rebuild stale source assets
 and clear old deployment paths before testing. Keep optional storage
 selection separate. No per-kernel version checks are needed in the host.
+
+## Physical boundaries
+
+`MedianInto` and `MedianWindowInto` now accept `Boundary.Zero` (default)
+or `Boundary.Reflect` in place of a Boolean. `GaussianZyxInto` and
+`GaussianZyxWindowInto` default to `Boundary.Reflect`. Both filters accept
+`Boundary.Periodic`. A wrapped halo needs the opposite edge. Supply the
+complete logical axis in the borrowed window when crossing a physical
+edge. Keep ordinary clipped halos in the interior. See the [rules and
+examples](../spec/operations/boundary.md). FFT storage is unchanged.
 
 ## Resident and independently owned Z inputs
 

@@ -4,8 +4,8 @@ use super::*;
 use chunkprocessing::{
     derivative, median, morphology,
     resampling::{self, Interpolation},
-    Boundary, ConvolutionSample, Gaussian, GaussianOptions, ImageError, OrderedSample,
-    PlaneBoundary, Region, StructureTensor,
+    ConvolutionSample, Gaussian, GaussianOptions, ImageError, OrderedSample, PlaneBoundary, Region,
+    StructureTensor,
 };
 use std::mem::{align_of, MaybeUninit};
 
@@ -152,7 +152,7 @@ impl RegionCall {
             }
             // SAFETY: live, immutable and disjoint, aligned and nonempty.
             let data = unsafe { slice::from_raw_parts(self.src.data.cast::<T>(), len) };
-            return apply(Source::Dense(checked(View::new(data, self.shape))?));
+            return apply(Source::Dense(checked(View::new(data, shape))?));
         }
         let [depth, h, w] = self.shape;
         if self.count > depth || self.src.bytes != 0 {
@@ -188,7 +188,8 @@ impl RegionCall {
             // SAFETY: all sample ranges checked in the preflight above.
             let data = unsafe { slice::from_raw_parts(p.data.cast::<T>(), size(p.len)?) };
             slot.write(checked(
-                View::new(data, [p.len / area, h, w]).and_then(|v| v.at([p.z, 0, 0])),
+                View::new(data, checked(Shape::new([p.len / area, h, w]))?)
+                    .and_then(|v| v.at([p.z, 0, 0])),
             )?);
         }
         // SAFETY: every entry was initialized above, and none escapes apply.
@@ -223,7 +224,8 @@ impl RegionCall {
                 return Err(INVALID);
             }
             slot.write(checked(
-                ViewMut::new(unsafe { b.write()? }, dims).and_then(|v| v.at([self.z, 0, 0])),
+                ViewMut::new(unsafe { b.write()? }, checked(Shape::new(dims))?)
+                    .and_then(|v| v.at([self.z, 0, 0])),
             )?);
         }
         // SAFETY: N is always 1, 3 or 6. All slots are initialized.
@@ -251,7 +253,8 @@ impl RegionCall {
                 if op == op::LABEL {
                     self.global()?;
                     let k = u8::try_from(a).map_err(|_| INVALID)?;
-                    let n = checked(Shape::new(self.shape).and_then(|s| s.elements()))?;
+                    let shape = checked(Shape::new(self.shape))?;
+                    let n = checked(shape.elements())?;
                     macro_rules! label {
                         ($l:ty) => {{
                             let parents = self.work[0].write::<$l>()?;
@@ -259,7 +262,7 @@ impl RegionCall {
                             if labels.len() != n {
                                 return Err(INVALID);
                             }
-                            let dst = checked(ViewMut::new(labels, self.shape))?;
+                            let dst = checked(ViewMut::new(labels, shape))?;
                             Ok(checked(match src {
                                 Source::Dense(v) => morphology::label_into(v, k, parents, dst),
                                 Source::Slabs(w) => {
@@ -290,11 +293,7 @@ impl RegionCall {
                         }
                     },
                     op::MEDIAN => {
-                        let boundary = match b {
-                            0 => Boundary::Zero,
-                            1 => Boundary::Reflect,
-                            _ => return Err(INVALID),
-                        };
+                        let boundary = crate::volume::median_boundary(b)?;
                         match src {
                             Source::Dense(v) => {
                                 median::median_with_boundary_into(v, size(a)?, boundary, work, dst)
@@ -389,10 +388,19 @@ impl RegionCall {
                         } else {
                             Some([size(a)?, size(b)?, size(c)?])
                         };
+                        // Zero in the reserved slot retains reflection for existing callers.
+                        let code = self.real[3];
+                        if code != f64::from(code as u8) {
+                            return Err(INVALID);
+                        }
+                        let boundary = crate::volume::array_mode(code as u8)?;
                         let g = checked(Gaussian::with_options(
                             [self.real[0], self.real[1], self.real[2]],
                             radii,
-                            GaussianOptions::ZYX_REFLECT,
+                            GaussianOptions {
+                                boundary,
+                                ..GaussianOptions::ZYX_REFLECT
+                            },
                         ))?;
                         match src {
                             Source::Dense(v) => g.apply(v, work, dst),
@@ -426,12 +434,13 @@ impl RegionCall {
                     }
                     op::CONVOLVE | op::CORRELATE => {
                         let n = self.weights.len::<T::Weight>()?;
-                        if n != checked(Shape::new(self.arg).and_then(|s| s.elements()))? {
+                        let kernel_shape = checked(Shape::new(self.arg))?;
+                        if n != checked(kernel_shape.elements())? {
                             return Err(INVALID);
                         }
                         let kernel = checked(View::new(
                             slice::from_raw_parts(self.weights.data.cast::<T::Weight>(), n),
-                            self.arg,
+                            kernel_shape,
                         ))?;
                         // CorrelateInto has always used the fixed Float32 path for Float32.
                         match (src, op == op::CORRELATE && self.kind != 7) {
@@ -576,7 +585,8 @@ impl RegionCall {
                     let parents = self.work[1].write::<u32>()?;
                     let sizes = self.work[2].write::<u64>()?;
                     let dst = self.dst[0].write::<u8>()?;
-                    if dst.len() != checked(Shape::new(self.shape).and_then(|s| s.elements()))? {
+                    let shape = checked(Shape::new(self.shape))?;
+                    if dst.len() != checked(shape.elements())? {
                         return Err(INVALID);
                     }
                     match src {
@@ -586,7 +596,7 @@ impl RegionCall {
                             labels,
                             parents,
                             sizes,
-                            checked(ViewMut::new(dst, self.shape))?,
+                            checked(ViewMut::new(dst, shape))?,
                         ),
                         Source::Slabs(w) => {
                             morphology::edit_windowed_into(w, edit, labels, parents, sizes, dst)
@@ -622,7 +632,10 @@ impl RegionCall {
                 (1, op::DISTANCE | op::EDIT) => self.objects(),
                 (7, op::TENSOR_LENGTH) => {
                     let domain = checked(Shape::new(self.shape))?;
-                    let out = checked(Region::new([self.z, 0, 0], self.output))?;
+                    let out = checked(Region::new(
+                        [self.z, 0, 0],
+                        checked(Shape::new(self.output))?,
+                    ))?;
                     if self.output[1..] != self.shape[1..] || out.end()[0] > self.shape[0] {
                         return Err(INVALID);
                     }

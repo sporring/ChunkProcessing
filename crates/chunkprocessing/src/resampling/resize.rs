@@ -14,10 +14,10 @@ use crate::{region::Result, view::whole, ImageError, Scalar, Shape, View, ViewMu
 /// * `dst` — Writable view of the target shape, with one result per output position.
 ///
 /// ```
-/// use chunkprocessing::{resampling::{self, Interpolation}, View, ViewMut};
-/// let src = View::new(&[0u8, 10], [1,1,2])?;
+/// use chunkprocessing::{Shape, resampling::{self, Interpolation}, View, ViewMut};
+/// let src = View::new(&[0u8, 10], Shape::new([1,1,2])?)?;
 /// let mut out = [99; 3];
-/// resampling::resize_into(src, Interpolation::Linear, ViewMut::new(&mut out, [1,1,3])?)?;
+/// resampling::resize_into(src, Interpolation::Linear, ViewMut::new(&mut out, Shape::new([1,1,3])?)?)?;
 /// assert_eq!(out, [0,5,10]);
 /// # Ok::<(),chunkprocessing::ImageError>(())
 /// ```

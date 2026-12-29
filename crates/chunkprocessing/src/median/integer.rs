@@ -108,11 +108,26 @@ fn faces<U: MedianOutput<u16>, const PACKED: bool>(
     let mut hi = [0u16; 256];
     let lo = bins;
     for (y, dst) in out.chunks_exact_mut(p.w).enumerate() {
+        // A missing YZ row contributes K zeros throughout the sweep.
+        // Leave those votes in the histogram and slide only real rows.
         let mut rows = [&[][..]; 49];
-        for (i, row) in rows[..k * k].iter_mut().enumerate() {
-            *row = p.row(i / k, y as isize + (i % k) as isize - r)
+        let mut used = 0;
+        for i in 0..k * k {
+            let row = p.row(i / k, y as isize + (i % k) as isize - r);
+            if !row.is_empty() {
+                rows[used] = row;
+                used += 1;
+            }
         }
-        let rows = &rows[..k * k];
+        let rows = &rows[..used];
+        let zeros = ((k * k - used) * k) as u16;
+        if used * 2 < k * k {
+            // Missing YZ rows alone provide a strict majority of zero votes.
+            dst.fill_with(|| U::store(0));
+            continue;
+        }
+        hi[0] += zeros;
+        lo[0] += zeros;
         for row in rows {
             for x in -r..=r {
                 let v = usize::from(p.sample(row, x));
@@ -122,19 +137,32 @@ fn faces<U: MedianOutput<u16>, const PACKED: bool>(
         }
         for (x, d) in dst.iter_mut().enumerate() {
             if x > 0 {
-                let left = p.coord(x as isize - r - 1, p.w);
-                let right = p.coord(x as isize + r, p.w);
-                for row in rows {
-                    if row.is_empty() {
-                        continue;
-                    }
-                    let a = left.map_or(0, |i| usize::from(row[i]));
-                    let b = right.map_or(0, |i| usize::from(row[i]));
+                let mut slide = |a: usize, b: usize| {
                     update::<PACKED>(lo, a, false);
                     update::<PACKED>(lo, b, true);
                     if a / 256 != b / 256 {
                         hi[a / 256] -= 1;
                         hi[b / 256] += 1;
+                    }
+                };
+                // CPU tuning: decide once per face, outside the row loop.
+                let left = p.coord(x as isize - r - 1, p.w);
+                let right = p.coord(x as isize + r, p.w);
+                if let (Some(a), Some(b)) = (left, right) {
+                    let (pairs, rest) = rows.as_chunks::<2>();
+                    for &[i, j] in pairs {
+                        slide(i[a] as usize, i[b] as usize);
+                        slide(j[a] as usize, j[b] as usize);
+                    }
+                    for row in rest {
+                        slide(row[a] as usize, row[b] as usize);
+                    }
+                } else {
+                    for row in rows {
+                        slide(
+                            left.map_or(0, |i| usize::from(row[i])),
+                            right.map_or(0, |i| usize::from(row[i])),
+                        );
                     }
                 }
             }
@@ -144,6 +172,8 @@ fn faces<U: MedianOutput<u16>, const PACKED: bool>(
             let low = locate::<PACKED>(&lo[start..start + group_words], &mut rank);
             *d = U::store((high * 256 + low) as u16);
         }
+        hi[0] -= zeros;
+        lo[0] -= zeros;
         let end = p.w as isize - 1;
         for row in rows {
             for x in end - r..=end + r {

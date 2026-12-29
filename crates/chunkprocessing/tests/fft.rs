@@ -1,5 +1,6 @@
 #![cfg(feature = "fft")]
 
+use chunkprocessing::Shape;
 use chunkprocessing::{
     fft::{self, Complex32 as C, Plan},
     ImageError::{Buffer, Extent, Kernel, Layout, Overflow, Workspace},
@@ -16,7 +17,7 @@ fn near(got: C, expected: C) {
 #[test]
 fn one_call_real_uses_the_spatial_width_and_respects_capacity() {
     for w in [1, 4, 5] {
-        let shape = [2, 3, w];
+        let shape = Shape::new([2, 3, w]).unwrap();
         let packed = [2, 3, w / 2 + 1];
         let mut x = [0.; 30];
         x[4 * w as usize + (w - 1) as usize] = 2.;
@@ -24,7 +25,7 @@ fn one_call_real_uses_the_spatial_width_and_respects_capacity() {
         let mut f = [guard; 19];
         fft::forward_real_into(
             View::new(&x, shape).unwrap(),
-            ViewMut::new(&mut f, packed).unwrap(),
+            ViewMut::new(&mut f, Shape::new(packed).unwrap()).unwrap(),
         )
         .unwrap();
         for l in 0..2 {
@@ -42,14 +43,14 @@ fn one_call_real_uses_the_spatial_width_and_respects_capacity() {
         let saved = f;
         let mut y = [81.; 31];
         fft::inverse_real_into(
-            View::new(&f, packed).unwrap(),
+            View::new(&f, Shape::new(packed).unwrap()).unwrap(),
             ViewMut::new(&mut y, shape).unwrap(),
         )
         .unwrap();
         assert_eq!(f, saved);
         let mut z = [81.; 31];
         fft::inverse_real_consume(
-            ViewMut::new(&mut f, packed).unwrap(),
+            ViewMut::new(&mut f, Shape::new(packed).unwrap()).unwrap(),
             ViewMut::new(&mut z, shape).unwrap(),
         )
         .unwrap();
@@ -63,13 +64,17 @@ fn one_call_real_uses_the_spatial_width_and_respects_capacity() {
 
 #[test]
 fn one_call_complex_and_layout_validation() {
-    let shape = [1, 2, 2];
+    let shape = Shape::new([1, 2, 2]).unwrap();
     let a = C::new(2., -3.);
     let x = [C::default(), a, C::default(), C::default()];
     let src = View::new(&x, shape).unwrap();
     let mut y = [a; 5];
     assert_eq!(
-        fft::complex_into(src, false, ViewMut::new(&mut y, [1, 1, 4]).unwrap()),
+        fft::complex_into(
+            src,
+            false,
+            ViewMut::new(&mut y, Shape::new([1, 1, 4]).unwrap()).unwrap()
+        ),
         Err(Layout)
     );
     assert_eq!(
@@ -79,7 +84,7 @@ fn one_call_complex_and_layout_validation() {
     assert_eq!(
         fft::forward_real_into(
             View::new(&[1.; 4], shape).unwrap(),
-            ViewMut::new(&mut y, [1, 1, 4]).unwrap()
+            ViewMut::new(&mut y, Shape::new([1, 1, 4]).unwrap()).unwrap()
         ),
         Err(Layout)
     );
@@ -160,7 +165,7 @@ fn invalid_batches_fail_before_writing() {
         plan.complex_in_place(&mut data[0][..5], false, &mut work),
         Err(Buffer)
     );
-    let volume = Plan::complex([3, 1, 2]).unwrap();
+    let volume = Plan::complex(Shape::new([3, 1, 2]).unwrap()).unwrap();
     assert_eq!(
         volume.complex_1d_in_place(&mut data, 2, false, &mut work),
         Err(Kernel)
@@ -191,7 +196,7 @@ fn preserving_inverse_uses_only_the_supplied_prefix() {
         let x: Vec<_> = (0..d * h * w)
             .map(|i| ((i * 11 % 53) as f32 - 26.) / 31.)
             .collect();
-        let p = Plan::real(shape).unwrap();
+        let p = Plan::real(Shape::new(shape.map(|n| n as u64)).unwrap()).unwrap();
         let mut f = vec![C::default(); d * h * (w / 2 + 1)];
         p.forward_real_into(
             &x,
@@ -315,7 +320,7 @@ fn complex_preserving_and_in_place_inverse_agree() {
         [512, 1, 19],
         [1, 513, 31],
     ] {
-        let p = Plan::complex(shape).unwrap();
+        let p = Plan::complex(Shape::new(shape.map(|n| n as u64)).unwrap()).unwrap();
         let x: Vec<_> = (0..shape.iter().product())
             .map(|i: usize| C::new((i % 13) as f32 * 0.2, (i % 31) as f32 * 0.05))
             .collect();
@@ -408,7 +413,7 @@ fn apple_batch_reuses_reserved_lines_without_growing_volume_scratch() {
             assert!(input.iter().all(|&x| x == C::new(1., -2.)));
             assert_ne!(work[used - 1], guard, "{n} × {width}");
             assert!(work[used..].iter().all(|&x| x == guard));
-            let volume = Plan::complex([1, n, width]).unwrap();
+            let volume = Plan::complex(Shape::new([1, n as u64, width as u64]).unwrap()).unwrap();
             let x = rustfft::FftPlanner::<f32>::new().plan_fft_forward(width);
             let xy = if width >= 2048 { 16 * n } else { 4 * n };
             assert_eq!(

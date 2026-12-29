@@ -183,12 +183,16 @@ sample!(f64, f64, f64, typed_window, blocked_plane);
 /// * `dst` — Output view defining the requested global region.
 ///
 /// ```
-/// use chunkprocessing::{convolve_windowed_into, View, ViewMut, Window};
-/// let src = Window::whole(&[10u16,20,30], [1,1,3]).unwrap();
-/// let kernel = View::new(&[1f32,2.,3.], [1,1,3]).unwrap();
+/// # fn main() -> Result<(), chunkprocessing::ImageError> {
+/// use chunkprocessing::{Shape, convolve_windowed_into, View, ViewMut, Window};
+/// let shape = Shape::new([1, 1, 3])?;
+/// let src = Window::whole(&[10u16,20,30], shape)?;
+/// let kernel = View::new(&[1f32,2.,3.], shape)?;
 /// let mut dst = [0u16;3];
-/// convolve_windowed_into(src, kernel, ViewMut::new(&mut dst, [1,1,3]).unwrap()).unwrap();
+/// convolve_windowed_into(src, kernel, ViewMut::new(&mut dst, shape)?)?;
 /// assert_eq!(dst, [80,140,80]);
+/// # Ok(())
+/// # }
 /// ```
 pub fn convolve_windowed_into<T: ConvolutionSample>(
     src: Window<T, 3>,
@@ -222,7 +226,7 @@ pub fn convolve_axis_windowed_into<T: ConvolutionSample>(
         Axis::Y => 1,
         Axis::Z => 0,
     }] = taps.len() as u64;
-    convolve_windowed_into(src, View::new(taps, dims)?, dst)
+    convolve_windowed_into(src, View::new(taps, crate::Shape::new(dims)?)?, dst)
 }
 
 fn validate_kernel<W: Copy + Into<f64>>(kernel: View<W, 3>) -> Result<(), ImageError> {
@@ -385,6 +389,18 @@ pub enum ConvolutionError {
     Window,
 }
 
+impl std::fmt::Display for ConvolutionError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Shape => "invalid convolution dimensions, buffer length or output position",
+            Self::Kernel => "invalid convolution kernel or parameter",
+            Self::Window => "invalid convolution input window",
+        })
+    }
+}
+
+impl std::error::Error for ConvolutionError {}
+
 /// Compute one XY plane by cross-correlation with the supplied weights.
 ///
 /// Shapes and flattened weights use ZYX order. Supply full, X-contiguous
@@ -396,17 +412,19 @@ pub enum ConvolutionError {
 ///
 /// * `src` — Borrowed planes covering the clipped support at z.
 /// * `z` — Global zero-based index of the output plane.
-/// * `kernel_shape` — Positive odd ZYX extents whose product equals the number of weights.
-/// * `weights` — Coefficients in ZYX sampling order with X varying fastest.
+/// * `kernel` — Contiguous coefficients at the origin with odd ZYX extents.
+///   X varies fastest. Only the active view contributes weights.
 /// * `dst` — Exclusive output for one full XY plane.
+#[inline]
 pub fn convolve_plane_into<T: ConvolutionSample>(
     src: PlaneWindow<'_, T, impl AsRef<[T]>>,
     z: usize,
-    kernel_shape: [usize; 3],
-    weights: &[T::Weight],
+    kernel: View<T::Weight, 3>,
     dst: &mut [T],
 ) -> Result<(), ConvolutionError> {
-    T::plane(src, z, kernel_shape, weights, dst)
+    let shape = kernel.shape().extents().map(|n| n as usize);
+    let weights = kernel.into_packed().map_err(|_| ConvolutionError::Kernel)?;
+    T::plane(src, z, shape, weights, dst)
 }
 
 fn float_plane(
@@ -416,7 +434,7 @@ fn float_plane(
     weights: &[f32],
     dst: &mut [f32],
 ) -> Result<(), ConvolutionError> {
-    let [_, height, width] = src.dims();
+    let [_, height, width] = src.plane_extents();
     let (first_tap, planes) = validate_plane(src, z, kernel_shape, weights, dst)?;
     accumulate_plane(height, width, first_tap, planes, kernel_shape, weights, dst);
     Ok(())
@@ -429,7 +447,7 @@ fn validate_plane<'a, T, W: Copy + Into<f64>, P: AsRef<[T]>>(
     weights: &[W],
     dst: &[T],
 ) -> Result<(usize, &'a [P]), ConvolutionError> {
-    let [depth, height, width] = src.dims();
+    let [depth, height, width] = src.plane_extents();
     if z >= depth || dst.len() != height * width {
         return Err(ConvolutionError::Shape);
     }
@@ -459,7 +477,7 @@ fn blocked_plane<T: ConvolutionSample>(
     dst: &mut [T],
 ) -> Result<(), ConvolutionError> {
     let (first, planes) = validate_plane(src, z, kernel_shape, weights, dst)?;
-    let [_, h, w] = src.dims();
+    let [_, h, w] = src.plane_extents();
     let [_, kh, kw] = kernel_shape;
     // CPU tuning (notes/CPU.md): bound partial sums independently of row length.
     let block_size = T::Sum::LEN;

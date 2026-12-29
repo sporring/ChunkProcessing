@@ -219,6 +219,7 @@ def host():
         "Cargo.toml",
         "Cargo.lock",
         "benchmarks",
+        "tests/support/fft_reference.rs",
         ":(exclude)benchmarks/results",
     )
     info = {

@@ -94,7 +94,7 @@ def main():
             src,
             1.0,
             reference,
-            mode=("reflect",) * 3,
+            boundary=("reflect",) * 3,
             scratch=line,
             policy="propagate",
         )

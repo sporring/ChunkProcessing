@@ -9,12 +9,21 @@ No storage ownership, graph rewriting, scheduling or format selection.
 
 ## Representation and operations
 
-Rust `BinaryView` and `BinaryViewMut` borrow dense whole active rows,
-constructed by `bytes(slice, width)` or `packed(slice, width)`. The logical
-width in pixels is positive. All leading axes flatten into a positive row
-count. The caller preserves their shape. Byte inputs interpret nonzero as
-true. `BinaryView::canonical` additionally checks every byte is 0 or 1
-for explicit admission of StackProcessing masks. Byte outputs are 0 or 1.
+### Logical shape and storage
+
+`BinaryView<'a, D>` and `BinaryViewMut<'a, D>` take `Shape<D>` in
+`bytes(data, shape)` and `packed(data, shape)`. The shape specifies 1–4
+positive extents in pixels, X last. Byte storage contains exactly
+`shape.elements()?` bytes. Packed storage contains exactly
+`product(leading extents) × ceil(width / 64)` words. Reject local pixel
+count overflow before accessing storage. Both views expose `shape()`.
+All binary operands must agree on every axis, even if the same number
+of rows and pixels could be reshaped to fit. No allocation or repacking
+is needed to borrow either representation.
+
+Byte inputs interpret nonzero as true. For StackProcessing masks,
+`BinaryView::canonical(data, shape)` checks that every byte is 0 or 1.
+Byte outputs are always 0 or 1.
 Packed rows have ceil(width/64) native-endian UInt64 words. X maps to bit
 x % 64 in word x / 64. No carry between rows. Reject nonzero high padding
 on input. Overwrite padding with zero even for NOT. A packed destination
@@ -22,25 +31,44 @@ may contain poison on entry. Exact active spans exclude pool slack.
 
 * `src.copy_into(dst)` converts between representations or copies equal
   layouts. `src.count()` returns the exact UInt64 foreground count.
-  `src.logic_into(op, rhs, dst)` applies intensity::Logic (AND, OR, XOR,
+  `src.logic_into(rhs, op, dst)` applies intensity::Logic (AND, OR, XOR,
   difference A AND NOT B). `src.not_into(dst)` complements logical values.
   Logic requires a common layout. All require matching logical extents.
-* `dst.threshold_into(src, level, comparison)` and
-  `dst.compare_into(a, b, relation)` use existing exact scalar comparisons.
+* `src.threshold_into(level, comparison, dst)` and
+  `src.compare_into(rhs, relation, dst)` take numerical `View<T, D>` sources
+  and a byte or packed `BinaryViewMut<D>` destination. Compare samples in
+  source precision (`T: PartialOrd`, also `Copy` for thresholding). Threshold
+  selects `>` or `>=`. IEEE NaNs satisfy only `Relation::NotEqual`.
+  Require contiguous sources at the origin and matching extents on every
+  axis. Reject shifted origins (`Bounds`), gaps or shape mismatches (`Layout`)
+  before writing. Ignore unused trailing capacity in numerical Rust views.
+  The flat native ABI continues to require exact active sample counts.
   For packed output use ≤1024 bytes of local mask scratch and no conversion
   image. Expose UInt16 producers in the first bindings. Other pointwise
   operations use constant scalar scratch. No heap allocations in kernels.
-* `line.dilate_packed(planes, width, z, dst)` and
-  `line.erode_packed(planes, width, z, dst)` select the corresponding operation.
-  `line.apply_packed(planes, op, width, z, dst)` takes a
-  `PlaneWindow<u64>` with physical dimensions [depth,height,words per row].
-  Logical width is independent. Same global Z, signed taps, clipped
-  support, per-pass zero exterior, ordered plans and radii 0–32 as bytes.
-  Radius 0 has no passes. Check padding on required planes only.
+* `line.dilate_packed(src, z, dst)` and `line.erode_packed(src, z, dst)`
+  choose the operation directly. Use `line.apply_packed(src, op, z, dst)`
+  for a dynamic operation. Construct `src` with
+  `PackedPlaneWindow::new(shape, first_z, planes)` or `from_owners`.
+  The shape describes the global ZYX volume in pixels. Only the borrowed
+  planes need local storage. The packed `BinaryViewMut<2>` destination
+  must match the YX extents. The pass uses the same global Z, signed taps,
+  clipped support, zero exterior, pass order and radii 0–32 as the byte
+  implementation. Radius 0 has no passes. Check padding on required planes only.
 * Check dimensions, lengths, arithmetic, input padding, operation codes,
   descriptor order, alignment and writable separation before mutation.
   Invalid calls leave output unchanged. Read-only inputs may alias.
   Use checked active lengths. A row [1,0,1] packs to 5, NOT yields 2.
+
+## Shape validation tests
+
+Exercise ranks 1–4, singleton axes, uneven streamed support and widths
+on either side of word boundaries. Reject mismatched axes with identical
+storage sizes, invalid lengths, nonzero padding and overflowing local
+shapes before any write. Allow a global depth whose volume exceeds the
+local address space when each borrowed plane fits. Check exact agreement
+with byte morphology, zero allocations and unchanged scratch requirements
+for both streamed and resident processing.
 
 ## Bindings
 
@@ -114,8 +142,13 @@ chunk origins, missing chunks and codec failures.
 
 ## Resident directional morphology
 
-`Ball::new(radius)?.approximate().apply_packed(src,[depth,height,width],filter,scratch,dst)`
-runs a complete directional plan on a dense packed ZYX array. Python
+`Ball::new(radius)?.approximate().apply_packed(src,filter,scratch,dst)`
+runs a complete directional plan on a dense packed ZYX array. Rust takes
+`BinaryView<3>` and `BinaryViewMut<3>` with matching pixel shapes. Byte
+views are rejected by this packed operation. Use `ball.packed_workspace_len(filter, src.shape())`
+to size scratch in words. The exact ball uses the same interface.
+
+Python
 `packed_zonohedral_into(src, op, radius, out, *, scratch=None)` accepts
 dilate, erode, open or close. .NET
 `Native.PackedZonohedralInto(shape,filter,radius,src,output,scratch)`
@@ -130,7 +163,9 @@ streamed alternative remains the individual .NET or Rust line interface.
 
 ### Padding validation lifetime
 
-Validate every partial source row exactly once per resident call before
+A Rust packed input view validates every partial source row exactly once
+at construction. Reusing the immutable borrow needs no further scan.
+Each native binding call constructs a fresh view and checks padding before
 writing either output or scratch, including for radius zero. Full words
 need no padding inspection. Within that call, every completed pass writes
 zero to the unused high bits. A later pass may rely on that invariant

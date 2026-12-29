@@ -118,7 +118,7 @@ def build_variant(build, name, count):
         )
     window.write_text(w)
     (build / "control.rs").write_text(driver)
-    flags = ["rustc", "--edition=2021", "-C", "opt-level=3", "-A", "unused"]
+    flags = ["rustc", f"@{OUT.resolve()}/deps.args", "--edition=2021", "-C", "opt-level=3", "-A", "unused"]
     subprocess.run(
         flags
         + [

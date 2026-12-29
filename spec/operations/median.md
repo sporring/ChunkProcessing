@@ -6,13 +6,13 @@ C++ reference at `cfdd1b93` used `median_nth_slab`. The [qim3d median](filters.m
 has separate defaults and footprint options.
 
 See [dense scalar coverage](../scalar-types.md) for numeric types and
-Boolean majority. Rust, .NET and standalone Python default to zero exterior. Python accepts `mode="reflect"` and the .NET dense overload accepts an explicit reflect flag. The private qim3d adapter keeps reflection when its caller omits the mode. See the [boundary measurements](https://github.com/sporring/ChunkProcessing/blob/2bb133114d9ed87a2a5c09a572a4e0808030406b/benchmarks/MEDIAN.md#boundary-default).
+Boolean majority. Rust, .NET and standalone Python default to zero exterior. Python accepts `boundary="reflect"` and the .NET dense overload accepts `Boundary.Reflect`. The private qim3d adapter keeps reflection when its caller omits the mode. See the [boundary measurements](https://github.com/sporring/ChunkProcessing/blob/2bb133114d9ed87a2a5c09a572a4e0808030406b/benchmarks/MEDIAN.md#boundary-default).
 
 ## Numerical contract
 
 ChunkProcessing collapses singleton spatial axes. For radius r ≥ 0 take radius zero on each **logical domain** axis of length one and r elsewhere. A singleton list, one-plane owner, or one-plane output region has no effect on the radius. For k axes of length greater than one the neighborhood contains N = (2r+1)^k samples. Return sample N/2 (integer division, zero based) in sorted order. The result on a single voxel preserves its bits. A 1×H×W image gets a 2D filter. Radius zero is identity.
 
-The standalone defaults use numeric zero (+0 for floats) outside active axes. The center of 1…27 in a 3³ image is 14 and corners are zero. `median_with_boundary_into` also supports half-sample reflection on active axes. Preserve repeated votes. Neither policy invents NaNs or omits genuine samples. Missing neighbors inside the image are coverage errors. This intentionally changes the experimental v1 plane result for singleton dimensions. The historical StackProcessing C++ reference used the whole zero-extended cube.
+The standalone defaults use numeric zero (+0 for floats) outside active axes. The center of 1…27 in a 3³ image is 14 and corners are zero. `median_with_boundary_into` accepts all six [physical boundary rules](boundary.md) on active axes. Preserve repeated votes. Neither policy invents NaNs or omits genuine samples. Missing neighbors inside the image are coverage errors. This intentionally changes the experimental v1 plane result for singleton dimensions. The historical StackProcessing C++ reference used the whole zero-extended cube.
 
 Integers use their ordinary order. Floats use Rust total_cmp. In increasing order, negative NaNs precede −∞, negative numbers, −0, +0, positive numbers, +∞ and positive NaNs. Retain the selected sample's bits, including the total order of NaN encodings. For thirteen ones, thirteen twos and one positive quiet NaN, expect 2 in every permutation. With a negative quiet NaN expect 1. This default ranks NaNs as samples. Python callers can explicitly request
 [NaN propagation](qim3d-buffers.md#exceptional-floats) for floating inputs.
@@ -63,12 +63,12 @@ int Native.MedianPreferredScratchLength<T>(Shape3 shape, uint radius) where T : 
 void Native.MedianPlaneInto(Shape3 shape, ulong z, ReadOnlySpan<Plane> src, uint radius,
     Span<T> dst, Span<T> scratch)
 void Native.MedianInto(Shape3 shape, ReadOnlySpan<T> src, uint radius, Span<T> dst,
-    Span<T> scratch, bool reflect = false)
+    Span<T> scratch, Boundary boundary = Boundary.Zero)
 ```
 
 ```python
 median_preferred_scratch_len(shape, dtype, radius)
-median_into(src, radius, out, *, mode="zero", scratch=None, policy="total")
+median_into(src, radius, out, *, boundary="zero", scratch=None, policy="total")
 ```
 
 The managed plane overloads accept byte, ushort, int, float, long and ulong.
@@ -87,6 +87,25 @@ Use `median_scratch_len_for` and `MedianRequirementsFor` (C `cp_v1_median_requir
 One reusable scratch span of at least N elements per worker. With minimum storage only the first N may change. The optional workspace contract below governs larger active spans. Leave output padding, scratch tails and unused rental capacity intact. No heap allocation in the kernel, halo image, full-volume conversion, retained pointers or internal parallelism. Resolve neighboring row spans once per output row when contiguous and within a fixed stack table. Preserve a bounded general path for wider supports and fragmented rows.
 
 Check against a full-sort oracle on asymmetric volumes, repeated and extreme values, signed zero, infinities, distinct NaNs, physical borders, oversized support and faces, edges and corners across partitions. Vary output groups independently. Check invalid calls, pin cleanup, disjoint concurrent workers and allocations. Independently compare the four historical types to the original C++ exports on finite samples. Time one worker with identical clipped input windows, one output per call, pinning and rotation of the live planes. Report first call, warm medians, scratch and retained capacity separately from correctness tests.
+
+## Boundary and interior checks
+
+A run may use direct X indexing only when every required sample is
+available from the borrowed rows. At physical Y or Z edges, map each
+offset according to the selected rule. Repeated mappings still contribute
+separate votes. Zero and Constant supply positive zero. A missing row
+contributes a whole row of zeros even when the rolling histogram skips
+updates for that row. A singleton physical axis contributes only its
+center. Neither a partial destination nor a slab seam is a physical edge.
+
+Check the transition from mapped to direct access in both directions,
+including a support wider than a row, discontinuous X storage and a partial
+output starting inside the volume. Compare against full sorting for each
+rule, including Float32 NaN payloads, signed zero, repeated values and
+integer extrema. Require identical output bits with minimum and preferred
+scratch, no new scratch or heap allocations and unchanged input and guards.
+Measure positions near a physical face separately from central output
+planes. Keep only changes that improve representative timings.
 
 ## Float32 sliding selection
 

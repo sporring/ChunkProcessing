@@ -1,0 +1,7 @@
+operation,input,launches,ns,ns_lo,ns_hi
+median,ramp,3,51206354.0,51197791.5,51365104.0
+median,uniform,3,86693458.5,86555333.0,86705437.5
+threshold,ramp,3,36562.5,36000.0,39916.5
+threshold,uniform,3,33167.0,31875.5,33312.5
+labels,ramp,3,1605542.0,1504667.0,1628312.5
+labels,uniform,3,3862625.0,3807396.5,3864854.5

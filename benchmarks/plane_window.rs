@@ -1,5 +1,6 @@
 //! Compare the pre-window plane API, one checked window per call and reuse.
 //! Build against two libraries as described in PLANE_WINDOW.md at 2bb1331.
+use chunkprocessing::Shape;
 use chunkprocessing::{derivative, median, PlaneWindow, ViewMut};
 use std::{hint::black_box, time::Instant};
 
@@ -59,7 +60,8 @@ fn main() {
             })
             .collect();
         let table: Vec<_> = data.iter().map(Vec::as_slice).collect();
-        let retained = PlaneWindow::new(dims, FIRST, &table).unwrap();
+        let domain = Shape::new(dims.map(|n| n as u64)).unwrap();
+        let retained = PlaneWindow::new(domain, FIRST, &table).unwrap();
         let taps: [f32; 27] = std::array::from_fn(|i| (1 + i % 3) as f32 / 32.);
         let mut scratch = [0.; 27];
         for op in ["fixed", "axis_z", "laplacian", "median"] {
@@ -98,13 +100,22 @@ fn main() {
                     }
                 } else {
                     let src = if mode == 1 {
-                        PlaneWindow::new(dims, first, exact()).unwrap()
+                        PlaneWindow::new(domain, first, exact()).unwrap()
                     } else {
                         retained
                     };
                     match op {
-                        "fixed" => chunkprocessing::convolve_plane_into(src, z, [3; 3], &taps, dst)
+                        "fixed" => chunkprocessing::convolve_plane_into(
+                            src,
+                            z,
+                            chunkprocessing::View::new(
+                                &taps,
+                                chunkprocessing::Shape::new([3; 3]).unwrap(),
+                            )
                             .unwrap(),
+                            dst,
+                        )
+                        .unwrap(),
                         "axis_z" => chunkprocessing::convolve_axis_plane_into(
                             src,
                             z,
@@ -119,7 +130,7 @@ fn main() {
                             z,
                             1,
                             &mut scratch,
-                            ViewMut::new(dst, [w as u64; 2]).unwrap(),
+                            ViewMut::new(dst, Shape::new([w as u64; 2]).unwrap()).unwrap(),
                         )
                         .unwrap(),
                     }
@@ -131,7 +142,7 @@ fn main() {
             .map(|p| p.iter().map(|&x| u8::from(x > 50.)).collect())
             .collect();
         let table: Vec<_> = masks.iter().map(Vec::as_slice).collect();
-        let retained = PlaneWindow::new(dims, FIRST, &table).unwrap();
+        let retained = PlaneWindow::new(domain, FIRST, &table).unwrap();
         let old = baseline::binary_lines(2).unwrap().nth(2).unwrap();
         let line = chunkprocessing::Ball::new(2)
             .unwrap()
@@ -146,7 +157,7 @@ fn main() {
                     .unwrap();
             } else {
                 let src = if mode == 1 {
-                    PlaneWindow::new(dims, z - 1, &table[i..i + 4]).unwrap()
+                    PlaneWindow::new(domain, z - 1, &table[i..i + 4]).unwrap()
                 } else {
                     retained
                 };

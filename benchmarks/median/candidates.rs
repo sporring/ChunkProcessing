@@ -61,7 +61,7 @@ impl<'a, T: Trial> Plane<'a, T> {
         let z = self.z as u64;
         if self.b == Boundary::Zero {
             let src = chunkprocessing::PlaneWindow::from_owners(
-                [self.d, self.h, self.w],
+                chunkprocessing::Shape::new([self.d, self.h, self.w].map(|n| n as u64)).unwrap(),
                 self.z.saturating_sub(self.r),
                 self.src,
             )
@@ -71,7 +71,7 @@ impl<'a, T: Trial> Plane<'a, T> {
                 self.z,
                 self.r,
                 scratch,
-                ViewMut::new(dst, [dims[1], dims[2]]).unwrap(),
+                ViewMut::new(dst, Shape::new([dims[1], dims[2]]).unwrap()).unwrap(),
             )
             .unwrap();
         } else {
@@ -79,13 +79,16 @@ impl<'a, T: Trial> Plane<'a, T> {
             let first = self.z.saturating_sub(self.r);
             let views: [_; 7] = std::array::from_fn(|i| {
                 let j = i.min(self.src.len() - 1);
-                View::new(&self.src[j], plane)
+                View::new(&self.src[j], Shape::new(plane).unwrap())
                     .unwrap()
                     .at([(first + j) as u64, 0, 0])
                     .unwrap()
             });
             let window = Window::slabs(shape, 0, &views[..self.src.len()]).unwrap();
-            let out = ViewMut::new(dst, plane).unwrap().at([z, 0, 0]).unwrap();
+            let out = ViewMut::new(dst, Shape::new(plane).unwrap())
+                .unwrap()
+                .at([z, 0, 0])
+                .unwrap();
             median_with_boundary_windowed_into(window, self.r, self.b, scratch, out).unwrap();
         }
     }

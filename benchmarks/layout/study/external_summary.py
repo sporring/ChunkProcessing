@@ -21,6 +21,7 @@ def fft_rows(path, tools, smoke=False):
     ):
         raise ValueError(f"Incomplete FFT coverage, expected {len(expected)} launches")
     inputs = {}
+    spectra = {}
     processes = []
     for i, (n, backend, rep, position) in enumerate(expected):
         r, check = runs[i], checks[i]
@@ -35,6 +36,11 @@ def fft_rows(path, tools, smoke=False):
             and len(check["output_digest"]) == 64
         ):
             raise ValueError(f"Bad FFT check or launch order {key}")
+        if (
+            backend in ("rust", "prepared")
+            and spectra.setdefault(n, check["output_digest"]) != check["output_digest"]
+        ):
+            raise ValueError(f"Different Rust output spectra {key}")
         if backend == "itk":
             log = (path.parent / "logs" / (key + ".log")).read_text()
             if "FFTW_ESTIMATE work_units 1" not in log or "ITK " not in log:

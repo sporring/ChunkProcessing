@@ -1,4 +1,7 @@
 use chunkprocessing::PlaneWindow;
+use chunkprocessing::Shape;
+use chunkprocessing::View;
+use chunkprocessing::ViewMut;
 use chunkprocessing::{
     axis_input_range, convolve_axis_plane_into,
     Axis::{self, *},
@@ -21,7 +24,7 @@ fn clipped_windows_and_rejections() {
     let row = [10f32, 20., 30.];
     let mut dst = [77.; 3];
     let table = [&row[..]];
-    let src = PlaneWindow::new([3, 1, 3], 1, &table).unwrap();
+    let src = PlaneWindow::new(Shape::new([3, 1, 3]).unwrap(), 1, &table).unwrap();
     for taps in [&[][..], &[1.; 2], &[f32::NAN], &[1.; 66]] {
         assert!(convolve_axis_plane_into(src, 1, X, taps, &mut dst).is_err());
     }
@@ -42,7 +45,12 @@ fn z_support_crosses_independent_input_and_output_partitions() {
     let apply = |planes: &[&[u16]], z, dst: &mut [u16]| {
         let support = axis_input_range(7, z, Z, taps.len()).unwrap();
         convolve_axis_plane_into(
-            PlaneWindow::new([7, 2, 3], support.start, &planes[support]).unwrap(),
+            PlaneWindow::new(
+                Shape::new([7, 2, 3]).unwrap(),
+                support.start,
+                &planes[support],
+            )
+            .unwrap(),
             z,
             Z,
             &taps,
@@ -98,7 +106,12 @@ fn fused_integer_axis_rounding() {
     ] {
         let mut out = [0; 7];
         convolve_axis_plane_into(
-            PlaneWindow::new([1, 7 / w, w], 0, &[&row]).unwrap(),
+            PlaneWindow::new(
+                Shape::new([1, 7 / w, w].map(|n| n as u64)).unwrap(),
+                0,
+                &[&row],
+            )
+            .unwrap(),
             0,
             axis,
             &taps,
@@ -110,7 +123,7 @@ fn fused_integer_axis_rounding() {
     let a = [0u16, 1, 3, 5, 65535];
     let mut out = [0; 5];
     convolve_axis_plane_into(
-        PlaneWindow::new([1, 1, 5], 0, &[&a]).unwrap(),
+        PlaneWindow::new(Shape::new([1, 1, 5]).unwrap(), 0, &[&a]).unwrap(),
         0,
         X,
         &[0.5],
@@ -120,7 +133,7 @@ fn fused_integer_axis_rounding() {
     assert_eq!(out, [0, 0, 2, 2, 32768]);
     for (tap, expected) in [(-1., 0), (2., 65535)] {
         convolve_axis_plane_into(
-            PlaneWindow::new([1, 1, 5], 0, &[&a]).unwrap(),
+            PlaneWindow::new(Shape::new([1, 1, 5]).unwrap(), 0, &[&a]).unwrap(),
             0,
             Z,
             &[tap],
@@ -145,7 +158,12 @@ fn clipped_axis_profile_and_block_tails() {
                     let mut out = vec![77.; h * w + 2];
                     let range = axis_input_range(d, z, axis, n).unwrap();
                     convolve_axis_plane_into(
-                        PlaneWindow::new([d, h, w], range.start, &all[range]).unwrap(),
+                        PlaneWindow::new(
+                            Shape::new([d as u64, h as u64, w as u64]).unwrap(),
+                            range.start,
+                            &all[range],
+                        )
+                        .unwrap(),
                         z,
                         axis,
                         &taps,
@@ -195,7 +213,14 @@ fn short_x_fused_edges_lanes_and_tails() {
         for taps in [&[1f32, 4097., 0.][..], &[1., 4097., 0., -0.5, 0.17]] {
             let r = taps.len() / 2;
             for boundary in [Zero, Replicate] {
-                convolve_xy_plane_into(src, [3, w], X, taps, boundary, &mut dst[1..=n]).unwrap();
+                convolve_xy_plane_into(
+                    View::new(src, Shape::new([3, w as u64]).unwrap()).unwrap(),
+                    X,
+                    taps,
+                    boundary,
+                    ViewMut::new(&mut dst[1..=n], Shape::new([3, w as u64]).unwrap()).unwrap(),
+                )
+                .unwrap();
                 for i in 0..n {
                     let mut sum = 0f32;
                     for (k, &t) in taps.iter().enumerate() {
@@ -223,7 +248,7 @@ fn short_x_signed_zero_at_the_final_tap() {
     let values = [f32::from_bits(0x8000_0001); 131];
     let mut dst = [1f32; 131];
     let table = [values.as_slice()];
-    let src = PlaneWindow::new([1, 1, 131], 0, &table).unwrap();
+    let src = PlaneWindow::new(Shape::new([1, 1, 131]).unwrap(), 0, &table).unwrap();
     for taps in [&[0., 0., 0.5][..], &[0., 0., 0., 0., 0.5]] {
         convolve_axis_plane_into(src, 0, X, taps, &mut dst).unwrap();
         for (i, v) in dst.iter().enumerate() {

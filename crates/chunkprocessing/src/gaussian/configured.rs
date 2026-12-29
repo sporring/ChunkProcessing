@@ -8,6 +8,16 @@ pub(super) enum Kernel {
 }
 
 impl GaussianOptions {
+    pub(super) fn paired_arithmetic(self) -> bool {
+        self.precision == Precision::F64 && self.rounding == Rounding::Truncate
+    }
+
+    pub(super) fn periodic_direct(self) -> bool {
+        self.boundary == Boundary::Periodic
+            && self.precision == Precision::F32
+            && self.rounding == Rounding::NearestEven
+    }
+
     // Keep the two common row implementations independent of pass order.
     pub(super) fn kernel(self) -> Kernel {
         match (self.precision, self.boundary, self.rounding) {
@@ -21,7 +31,7 @@ impl GaussianOptions {
 impl Gaussian {
     // CPU numerics: match the tap order of the chosen precision. A column
     // maps one coordinate per tap. For X consume consecutive owner spans
-    // and only resolve individual samples on a reflected exterior.
+    // and only resolve individual samples on the exterior.
     pub(super) fn configured<'a, T: Pixel + 'a>(
         &self,
         taps: &[f64],
@@ -34,7 +44,7 @@ impl Gaussian {
         let r = taps.len() / 2;
         for (block, dst) in out.chunks_mut(BLOCK).enumerate() {
             let start = block * BLOCK;
-            let add = |delta: i128, values: &mut [f64]| {
+            let gather = |delta: i128, values: &mut [f64], second: bool| {
                 let mut x = 0;
                 let axis = if let Some((pos, len)) = column {
                     let Some(i) = boundary.map(pos as i128 + delta, len) else {
@@ -64,7 +74,9 @@ impl Gaussian {
                         row.len().min(values.len() - x)
                     };
                     for (a, &v) in values[x..x + n].iter_mut().zip(row) {
-                        *a += v.into();
+                        // CPU numerics: copying the first sample preserves -0.
+                        // Only the second half of a symmetric pair is added.
+                        *a = if second { *a + v.into() } else { v.into() };
                     }
                     x += n;
                 }
@@ -77,22 +89,22 @@ impl Gaussian {
                 Precision::F32 => {
                     for (j, &w) in taps.iter().enumerate() {
                         samples.fill(0.);
-                        add(j as i128 - r as i128, samples);
+                        gather(j as i128 - r as i128, samples, false);
                         for (sum, &v) in sums.iter_mut().zip(samples.iter()) {
                             *sum = (v as f32).mul_add(w as f32, *sum as f32) as f64;
                         }
                     }
                 }
                 Precision::F64 => {
-                    add(0, samples);
+                    gather(0, samples, false);
                     for (sum, &v) in sums.iter_mut().zip(samples.iter()) {
                         *sum = taps[r].mul_add(v, 0.);
                     }
                     for (j, &w) in taps[..r].iter().enumerate() {
                         let d = (r - j) as i128;
                         samples.fill(0.);
-                        add(-d, samples);
-                        add(d, samples);
+                        gather(-d, samples, false);
+                        gather(d, samples, true);
                         for (sum, &v) in sums.iter_mut().zip(samples.iter()) {
                             *sum = w.mul_add(v, *sum);
                         }

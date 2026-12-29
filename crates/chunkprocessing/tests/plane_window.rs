@@ -6,8 +6,13 @@ fn validate_without_multiplying_the_volume_or_copying_pixels() {
     let b = [3u8, 4];
     let planes: [&[u8]; 2] = [&a, &b];
     let depth = usize::MAX;
-    let src = PlaneWindow::new([depth, 1, 2], depth - 2, &planes).unwrap();
-    assert_eq!(src.dims(), [depth, 1, 2]);
+    let src = PlaneWindow::new(
+        Shape::new([depth as u64, 1, 2]).unwrap(),
+        depth - 2,
+        &planes,
+    )
+    .unwrap();
+    assert_eq!(src.shape().extents(), [depth as u64, 1, 2]);
     assert_eq!(src.range(), depth - 2..depth);
     assert_eq!(src.plane(depth - 2).unwrap().as_ptr(), a.as_ptr());
     assert_eq!(src.plane(depth - 1).unwrap().as_ptr(), b.as_ptr());
@@ -27,7 +32,12 @@ fn validate_without_multiplying_the_volume_or_copying_pixels() {
         ([2, 1, 1], 0, &planes[..], ImageError::Buffer),
         ([2, 1, 2], 0, &[&a[..], &b[..1]][..], ImageError::Buffer),
     ] {
-        assert_eq!(PlaneWindow::new(dims, first, table).unwrap_err(), err);
+        assert_eq!(
+            Shape::new(dims.map(|n| n as u64))
+                .and_then(|shape| PlaneWindow::new(shape, first, table))
+                .unwrap_err(),
+            err
+        );
     }
 }
 
@@ -35,11 +45,17 @@ fn validate_without_multiplying_the_volume_or_copying_pixels() {
 fn reuse_a_nonzero_origin_across_kernels_and_output_planes() {
     // At global z=4 the clipped support is 3..6, at z=5 it is 4..7.
     let owners = [90., 1., 7., 3., 5., 80.].map(|x| vec![x as f32]);
-    let src = PlaneWindow::from_owners([10, 1, 1], 2, &owners).unwrap();
+    let src = PlaneWindow::from_owners(Shape::new([10, 1, 1]).unwrap(), 2, &owners).unwrap();
     assert_eq!(src.plane(4).unwrap().as_ptr(), owners[2].as_ptr());
     for (z, sum, median, gradient, second) in [(4, 24., 3., -1., -10.), (5, 28., 5., 1., 6.)] {
         let mut out = [99.];
-        convolve_plane_into(src, z, [3, 1, 1], &[1., 2., 3.], &mut out).unwrap();
+        convolve_plane_into(
+            src,
+            z,
+            View::new(&[1., 2., 3.], Shape::new([3, 1, 1]).unwrap()).unwrap(),
+            &mut out,
+        )
+        .unwrap();
         assert_eq!(out, [sum]);
         convolve_axis_plane_into(src, z, Axis::Z, &[1., 2., 3.], &mut out).unwrap();
         assert_eq!(out, [sum]);
@@ -50,7 +66,7 @@ fn reuse_a_nonzero_origin_across_kernels_and_output_planes() {
             z,
             1,
             &mut [0.; 3],
-            ViewMut::new(&mut out, [1, 1]).unwrap(),
+            ViewMut::new(&mut out, Shape::new([1, 1]).unwrap()).unwrap(),
         )
         .unwrap();
         assert_eq!(out, [median]);
@@ -78,13 +94,14 @@ fn asymmetric_line_reuses_extra_planes_and_clips_at_the_physical_end() {
         .decompose()
         .nth(2)
         .unwrap();
-    let src = PlaneWindow::new([8, 1, 1], 4, &[&[1], &[0], &[0], &[1]]).unwrap();
+    let src =
+        PlaneWindow::new(Shape::new([8, 1, 1]).unwrap(), 4, &[&[1], &[0], &[0], &[1]]).unwrap();
     for (z, expected) in [(5, 0), (6, 1), (7, 1)] {
         let mut dst = [99];
         line.apply(src, BinaryOp::Dilate, z, &mut dst).unwrap();
         assert_eq!(dst, [expected]);
     }
-    let shifted = PlaneWindow::new([8, 1, 1], 5, &[&[1], &[0]]).unwrap();
+    let shifted = PlaneWindow::new(Shape::new([8, 1, 1]).unwrap(), 5, &[&[1], &[0]]).unwrap();
     let mut dst = [99];
     assert_eq!(
         line.apply(shifted, BinaryOp::Erode, 5, &mut dst),
@@ -96,11 +113,21 @@ fn asymmetric_line_reuses_extra_planes_and_clips_at_the_physical_end() {
 #[test]
 fn shifted_input_with_the_right_count_is_rejected_before_writes() {
     for first in [1, 3] {
-        let src = PlaneWindow::new([7, 1, 1], first, &[&[3f32], &[2.], &[1.]]).unwrap();
+        let src = PlaneWindow::new(
+            Shape::new([7, 1, 1]).unwrap(),
+            first,
+            &[&[3f32], &[2.], &[1.]],
+        )
+        .unwrap();
         let mut dst = [99.];
         let mut work = [98.; 3];
         assert_eq!(
-            convolve_plane_into(src, 3, [3, 1, 1], &[1.; 3], &mut dst),
+            convolve_plane_into(
+                src,
+                3,
+                View::new(&[1.; 3], Shape::new([3, 1, 1]).unwrap()).unwrap(),
+                &mut dst
+            ),
             Err(ConvolutionError::Window)
         );
         assert_eq!(
@@ -113,7 +140,7 @@ fn shifted_input_with_the_right_count_is_rejected_before_writes() {
                 3,
                 1,
                 &mut work,
-                ViewMut::new(&mut dst, [1, 1]).unwrap()
+                ViewMut::new(&mut dst, Shape::new([1, 1]).unwrap()).unwrap()
             ),
             Err(ImageError::Coverage)
         );
@@ -143,7 +170,7 @@ fn repeated_calls_only_visit_the_requested_support() {
         pixel: [v],
         visits: Cell::new(0),
     });
-    let src = PlaneWindow::from_owners([100, 1, 1], 40, &owners).unwrap();
+    let src = PlaneWindow::from_owners(Shape::new([100, 1, 1]).unwrap(), 40, &owners).unwrap();
     let visits = || owners.each_ref().map(|p| p.visits.get());
     assert_eq!(visits(), [1; 7]);
     let line = Ball::new(1)
@@ -170,7 +197,7 @@ fn derivative_edges_resolve_each_owner_once_per_call() {
         }
     }
     let owners = [0; 5].map(|n| Owner(n.into()));
-    let src = PlaneWindow::from_owners([9, 3, 5], 3, &owners).unwrap();
+    let src = PlaneWindow::from_owners(Shape::new([9, 3, 5]).unwrap(), 3, &owners).unwrap();
     let mut dst = [99.; 15];
     laplacian_plane_into(src, 5, [&mut dst]).unwrap();
     assert_eq!(dst[0], -2.);
@@ -180,7 +207,7 @@ fn derivative_edges_resolve_each_owner_once_per_call() {
 
 #[test]
 fn median_plane_validates_yx_before_using_scratch() {
-    let src = PlaneWindow::new([1, 2, 3], 0, &[&[7u8; 6]]).unwrap();
+    let src = PlaneWindow::new(Shape::new([1, 2, 3]).unwrap(), 0, &[&[7u8; 6]]).unwrap();
     let mut out = [99; 7];
     let mut scratch = [99; 10];
     assert_eq!(
@@ -189,7 +216,7 @@ fn median_plane_validates_yx_before_using_scratch() {
             0,
             1,
             &mut scratch,
-            ViewMut::new(&mut out, [3, 2]).unwrap()
+            ViewMut::new(&mut out, Shape::new([3, 2]).unwrap()).unwrap()
         ),
         Err(ImageError::Layout)
     );
@@ -199,7 +226,7 @@ fn median_plane_validates_yx_before_using_scratch() {
             0,
             1,
             &mut scratch,
-            ViewMut::strided(&mut out, [2, 3], [4, 1]).unwrap()
+            ViewMut::strided(&mut out, Shape::new([2, 3]).unwrap(), [4, 1]).unwrap()
         ),
         Err(ImageError::Layout)
     );
@@ -210,7 +237,7 @@ fn median_plane_validates_yx_before_using_scratch() {
         0,
         1,
         &mut scratch,
-        ViewMut::new(&mut out, [2, 3]).unwrap(),
+        ViewMut::new(&mut out, Shape::new([2, 3]).unwrap()).unwrap(),
     )
     .unwrap();
     assert_eq!(out, [0, 7, 0, 0, 7, 0, 99]);

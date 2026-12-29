@@ -1,4 +1,6 @@
 use chunkprocessing::registration::*;
+use chunkprocessing::Shape;
+use chunkprocessing::View;
 #[test]
 fn matching() {
     let a = [[0., 0., 0.], [3., 2., 0.]];
@@ -39,14 +41,32 @@ fn directions_and_search() {
 #[test]
 fn sections_and_outlier() {
     assert_eq!(
-        slice_shift([2, 3], &[0.; 6], &[0.; 6], 1, 1.).unwrap(),
+        slice_shift(
+            View::new(&[0.; 6], Shape::new([2, 3]).unwrap()).unwrap(),
+            View::new(&[0.; 6], Shape::new([2, 3]).unwrap()).unwrap(),
+            1,
+            1.
+        )
+        .unwrap(),
         [-1, -1]
     );
     assert_eq!(
-        slice_shift([1, 4], &[0., 1., 2., 3.], &[1., 2., 3., 5.], 1, 1.).unwrap(),
+        slice_shift(
+            View::new(&[0., 1., 2., 3.], Shape::new([1, 4]).unwrap()).unwrap(),
+            View::new(&[1., 2., 3., 5.], Shape::new([1, 4]).unwrap()).unwrap(),
+            1,
+            1.
+        )
+        .unwrap(),
         [1, 0]
     );
-    assert!(slice_shift([1, 4], &[0.; 4], &[0.; 4], 1, 0.).is_err());
+    assert!(slice_shift(
+        View::new(&[0.; 4], Shape::new([1, 4]).unwrap()).unwrap(),
+        View::new(&[0.; 4], Shape::new([1, 4]).unwrap()).unwrap(),
+        1,
+        0.
+    )
+    .is_err());
     let pairs = [
         ([0., 0.], [1., 2.]),
         ([1., 0.], [2., 2.]),

@@ -26,13 +26,14 @@ All passes have constant zero exterior. A single pass needs no scratch.
 Multiple resident passes alternate the destination with one caller-provided
 volume of T. Radius zero copies (top hats subtract the identity).
 
-For masks, `ball.apply_packed(src, [depth,height,width], filter, work, dst)`
-takes packed words and logical dimensions. `packed_workspace_len(filter, shape)`
-counts words. The same zero or one volume rule applies. For bounded streaming
+For masks, `ball.apply_packed(src, filter, work, dst)`
+takes packed `BinaryView<3>` and `BinaryViewMut<3>` with matching pixel shapes.
+The ball describes the footprint independently of the volume. `packed_workspace_len(filter, shape)`
+counts words for a logical `Shape<3>`. The same zero or one volume rule applies. For bounded streaming
 iterate `ball.passes(filter)` in order. Each pair gives a BinaryOp and a
 BallPass. Use `pass.input_range(op, depth, z)` to borrow consecutive planes,
 then `pass.apply(src, op, z, dst)` for canonical 0/1 bytes or
-`pass.apply_packed(src, op, width, z, dst)` for packed words. The low-level
+`pass.apply_packed(src, op, z, dst)` for packed words. The low-level
 `ball.decompose()` gives the forward sequence of elements. Reverse the sequence
 for erosion. Radius zero gives an empty sequence. No pass allocates.
 
@@ -130,4 +131,4 @@ a filter. Keep these structuring elements and their numerical passes in
 `src/morphology`, including byte and packed ball operations. The
 storage views in `types/binary.rs` are shared with other binary operations.
 Import `Ball` and `Rectangle` from `chunkprocessing::morphology`. The module also exposes
-`Mode` for the same boundary rules used by Gaussian and Sobel filters.
+`Boundary` for the same boundary rules used by Gaussian and Sobel filters.

@@ -12,7 +12,9 @@ LIMIT = 2e-5
 
 def schedule(tools, smoke=False):
     names = sorted(tools & {"scipy", "matlab", "itk"})
-    if not names and "fft" not in tools:
+    if tools & {"rust", "direct", "fft"}:
+        names = ["rust", "prepared"] + names
+    if not names:
         return
     if "scipy" in tools or "python" in tools:
         names.insert(0, "python")
@@ -164,7 +166,7 @@ def collect():
     record.RAW = record.RAW.parent / "fft"
     record.verify_source()
     record.ENV["PYTHONPATH"] = str(HERE.parent / "build/ac-repeat/bindings/python")
-    os.environ["CP_SELECTED"] = "python scipy matlab itk"
+    os.environ["CP_SELECTED"] = "rust prepared python scipy matlab itk"
     record.ENV.update(ITK_FFTW_READ_WISDOM_CACHE="0", ITK_FFTW_WRITE_WISDOM_CACHE="0")
 
     # Use the same wait4 ledger as the primary study, in a distinct directory.
@@ -199,7 +201,9 @@ def collect():
                 digest = record.sha(folder / "input")
                 last = n
             (folder / "output").unlink(missing_ok=True)
-            if backend == "itk":
+            if backend in ("rust", "prepared"):
+                cmd = [record.OUT / "cp-direct", backend, str(n), folder]
+            elif backend == "itk":
                 cmd = [record.OUT / "itk-fft/resident-itk", str(n), folder]
             elif backend == "matlab":
                 expr = f"addpath('{HERE}');resident_fft({n},'{folder}')"

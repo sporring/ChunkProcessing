@@ -1,6 +1,6 @@
 //! Matched packed input and output. Only morphology runs under the timer.
 use super::{allocations, bits, stream::Stream};
-use chunkprocessing::{Ball, BinaryFilter::*};
+use chunkprocessing::{Ball, BinaryFilter::*, BinaryView, BinaryViewMut, Shape};
 use std::time::Instant;
 
 fn trial(shape: [usize; 3]) {
@@ -50,6 +50,7 @@ fn trial(shape: [usize; 3]) {
     close.use_library();
     let mut c = vec![vec![!0; area]; depth];
     let mut d = c.clone();
+    let volume = Shape::new(shape.map(|n| n as u64)).unwrap();
     for round in 0..=8 {
         for pos in 0..2 {
             let resident = (round + pos) % 2 == 0;
@@ -70,12 +71,22 @@ fn trial(shape: [usize; 3]) {
                 Ball::new(3)
                     .unwrap()
                     .approximate()
-                    .apply_packed(&dense, shape, Open, &mut scratch, &mut a)
+                    .apply_packed(
+                        BinaryView::packed(&dense, volume).unwrap(),
+                        Open,
+                        &mut scratch,
+                        BinaryViewMut::packed(&mut a, volume).unwrap(),
+                    )
                     .unwrap();
                 Ball::new(5)
                     .unwrap()
                     .approximate()
-                    .apply_packed(&a, shape, Close, &mut scratch, &mut b)
+                    .apply_packed(
+                        BinaryView::packed(&a, volume).unwrap(),
+                        Close,
+                        &mut scratch,
+                        BinaryViewMut::packed(&mut b, volume).unwrap(),
+                    )
                     .unwrap();
             } else {
                 open.run(&src, |_, _| unreachable!(), &mut c, |_, _| {});

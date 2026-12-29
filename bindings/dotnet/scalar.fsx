@@ -24,7 +24,7 @@ Native.MinimumInto(shape,ReadOnlySpan<int16>(src),target())
 compareWith "minimum"
 Native.MedianInto(shape,ReadOnlySpan<int16>(src),1u,target(),scratch.AsSpan())
 compareWith "median_zero"
-Native.MedianInto(shape,ReadOnlySpan<int16>(src),1u,target(),scratch.AsSpan(),true)
+Native.MedianInto(shape,ReadOnlySpan<int16>(src),1u,target(),scratch.AsSpan(),Boundary.Reflect)
 compareWith "median"
 check (scratch[3] = 99s)
 Native.CorrelateInto(shape,ReadOnlySpan<int16>(src),Shape3(1UL,1UL,3UL),ReadOnlySpan<float32>(samples "weights" |> Array.map float32),target())
@@ -42,7 +42,7 @@ Native.GaussianZyxInto(shape,ReadOnlySpan<int16>(src),ReadOnlySpan<double>(sigma
 compareWith "input"
 rejects(fun () -> Native.GaussianZyxInto(shape,ReadOnlySpan<int16>(src),ReadOnlySpan<double>(sigma,0,2),target(),scratch.AsSpan(),ReadOnlySpan<uint64>.Empty))
 rejects(fun () -> Native.GaussianZyxInto(shape,ReadOnlySpan<int16>(src),ReadOnlySpan<double>(sigma),target(),scratch.AsSpan(),ReadOnlySpan<uint64>([|1UL|])))
-rejects(fun () -> Native.MedianInto(shape,ReadOnlySpan<int16>(src),1u,target(),scratch.AsSpan(0,2),true))
+rejects(fun () -> Native.MedianInto(shape,ReadOnlySpan<int16>(src),1u,target(),scratch.AsSpan(0,2),Boundary.Reflect))
 rejects(fun () -> Native.MaximumInto(shape,ReadOnlySpan<int16>(src),src.AsSpan()))
 compareWith "input"
 check (src = samples "input")
@@ -68,7 +68,7 @@ Native.CorrelateInto(shape,ReadOnlySpan<float32>(singles),Shape3(1UL,1UL,1UL),Re
 check (singleResult = singles)
 let ids = [|Int32.MinValue;1;2;3;Int32.MaxValue|]
 let med = Array.zeroCreate<int> 5
-Native.MedianInto(shape,ReadOnlySpan<int>(ids),1u,med.AsSpan(),(Array.zeroCreate<int> 3).AsSpan(),true)
+Native.MedianInto(shape,ReadOnlySpan<int>(ids),1u,med.AsSpan(),(Array.zeroCreate<int> 3).AsSpan(),Boundary.Reflect)
 check (med = ids)
 let positive = Array.map uint16 src
 let output = Array.zeroCreate<uint16> 5
@@ -80,7 +80,7 @@ let repeat () =
         Native.ThresholdInto(ReadOnlySpan<int16>(src),6s,mask.AsSpan())
         Native.MaximumInto(shape,ReadOnlySpan<uint16>(positive),output.AsSpan())
         Native.MedianInto(shape,ReadOnlySpan<int16>(src),1u,target(),scratch.AsSpan())
-        Native.MedianInto(shape,ReadOnlySpan<int16>(src),1u,target(),scratch.AsSpan(),true)
+        Native.MedianInto(shape,ReadOnlySpan<int16>(src),1u,target(),scratch.AsSpan(),Boundary.Reflect)
         Native.GaussianZyxInto(shape,ReadOnlySpan<uint16>(positive),ReadOnlySpan<double>(smoothing),output.AsSpan(),pool.AsSpan(),ReadOnlySpan<uint64>(radii))
 repeat()
 let measure () =
@@ -89,3 +89,24 @@ let measure () =
     GC.GetAllocatedBytesForCurrentThread() - before
 check (measure() = 0L)
 printfn "Scalar volume and managed allocation checks passed"
+
+let edge = [|9.f; 2.f; 7.f; 5.f; 4.f|]
+let filtered = Array.zeroCreate<float32> 5
+let votes = Array.zeroCreate<float32> 3
+Native.MedianInto(shape,ReadOnlySpan edge,1u,filtered.AsSpan(),votes.AsSpan(),Boundary.Periodic)
+check (filtered = [|4.f;7.f;5.f;5.f;5.f|])
+let scales = [|0.;0.;1. / sqrt(2. * log 2.)|]
+let support = [|0UL;0UL;1UL|]
+Native.GaussianZyxInto(shape,ReadOnlySpan edge,ReadOnlySpan scales,filtered.AsSpan(),Span<float32>.Empty,ReadOnlySpan support,Boundary.Periodic)
+check (filtered.[0] = 6.f && filtered.[4] = 5.5f)
+
+let edgeVolume = Shape3(5UL,1UL,1UL)
+let edgePlanes = edge |> Array.mapi (fun z v -> Plane(uint64 z,BitConverter.GetBytes v,4))
+let descriptorWork = Array.zeroCreate<byte> (Native.WindowWorkspaceBytes edgePlanes.Length)
+Native.MedianWindowInto<float32>(edgeVolume, ReadOnlySpan edgePlanes, 0UL, 1u,
+    filtered.AsSpan(0,1), votes.AsSpan(), Boundary.Periodic, descriptorWork.AsSpan())
+check (filtered.[0] = 4.f)
+Native.GaussianZyxWindowInto<float32>(edgeVolume, ReadOnlySpan edgePlanes, 0UL,
+    ReadOnlySpan(Array.rev scales), filtered.AsSpan(0,1), Span<float32>.Empty,
+    ReadOnlySpan(Array.rev support), descriptorWork.AsSpan(), Boundary.Periodic)
+check (filtered.[0] = 6.f)

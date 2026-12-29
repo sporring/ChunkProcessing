@@ -91,7 +91,7 @@ def filters(a):
                 size=(4, 3),
                 axes=(2, 0),
                 origin=(1, -1),
-                mode=("wrap", "constant"),
+                boundary=("periodic", "constant"),
                 cval=7,
             ),
         ),

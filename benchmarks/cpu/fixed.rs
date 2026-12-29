@@ -105,7 +105,7 @@ impl Run {
         macro_rules! windows {
             ($lib:ident, $views:ident) => {
                 [
-                    $lib::Window::whole(x, shape).unwrap(),
+                    $lib::Window::whole(x, $lib::Shape::new(shape).unwrap()).unwrap(),
                     $lib::Window::slabs($lib::Shape::new(shape).unwrap(), 0, &$views).unwrap(),
                 ]
             };
@@ -116,10 +116,13 @@ impl Run {
                     .iter()
                     .enumerate()
                     .map(|(z, p)| {
-                        $lib::View::new(&p[offset..], [1, h as u64, w as u64])
-                            .unwrap()
-                            .at([z as u64, 0, 0])
-                            .unwrap()
+                        $lib::View::new(
+                            &p[offset..],
+                            $lib::Shape::new([1, h as u64, w as u64]).unwrap(),
+                        )
+                        .unwrap()
+                        .at([z as u64, 0, 0])
+                        .unwrap()
                     })
                     .collect::<Vec<_>>()
             };
@@ -154,7 +157,7 @@ impl Run {
                     shipping::maximum_windowed_into(
                         black_box(baseline),
                         [true; 3],
-                        shipping::ViewMut::new(dst, shape).unwrap(),
+                        shipping::ViewMut::new(dst, shipping::Shape::new(shape).unwrap()).unwrap(),
                     )
                     .unwrap()
                 },
@@ -162,7 +165,7 @@ impl Run {
                     maximum::maximum_windowed_into(
                         black_box(trial),
                         [true; 3],
-                        maximum::ViewMut::new(dst, shape).unwrap(),
+                        maximum::ViewMut::new(dst, maximum::Shape::new(shape).unwrap()).unwrap(),
                     )
                     .unwrap()
                 },
@@ -176,8 +179,15 @@ impl Run {
         );
         let src = &input[offset..];
         let table = [src];
-        let a = shipping::PlaneWindow::new(dims, 2, &table).unwrap();
-        let b = axis::PlaneWindow::new(dims, 2, &table).unwrap();
+        let a = shipping::PlaneWindow::new(
+            shipping::Shape::new(dims.map(|n| n as u64)).unwrap(),
+            2,
+            &table,
+        )
+        .unwrap();
+        let b =
+            axis::PlaneWindow::new(axis::Shape::new(dims.map(|n| n as u64)).unwrap(), 2, &table)
+                .unwrap();
         let taps = [0.1f32, -0.23, 0.07, 0.31, 0.43];
         let mut dst = vec![0f32; h * w + offset];
         self.pair(
@@ -233,11 +243,16 @@ impl Run {
         macro_rules! pipeline {
             ($lib:ident) => {
                 |out, buf| {
-                    $lib::BinaryViewMut::packed(buf, w)
+                    let shape = $lib::Shape::new([h as u64, w as u64]).unwrap();
+                    $lib::View::new(black_box(src), shape)
                         .unwrap()
-                        .threshold_into(black_box(src), 32768, $lib::Comparison::GreaterOrEqual)
+                        .threshold_into(
+                            32768,
+                            $lib::Comparison::GreaterOrEqual,
+                            $lib::BinaryViewMut::packed(buf, shape).unwrap(),
+                        )
                         .unwrap();
-                    out[0] = $lib::BinaryView::packed(buf, w).unwrap().count();
+                    out[0] = $lib::BinaryView::packed(buf, shape).unwrap().count();
                 }
             };
         }
@@ -260,8 +275,13 @@ impl Run {
             pipeline!(shipping),
             pipeline!(count),
         );
-        let a = shipping::BinaryView::packed(words, w).unwrap();
-        let b = count::BinaryView::packed(words, w).unwrap();
+        let a = shipping::BinaryView::packed(
+            words,
+            shipping::Shape::new([h as u64, w as u64]).unwrap(),
+        )
+        .unwrap();
+        let b = count::BinaryView::packed(words, count::Shape::new([h as u64, w as u64]).unwrap())
+            .unwrap();
         self.pair(
             "count",
             "packed_count",

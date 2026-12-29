@@ -11,15 +11,23 @@ class External(unittest.TestCase):
         cases = list(schedule({"scipy", "matlab"}))
         self.assertEqual(len(cases), 18)
         self.assertEqual(len({(n, b, rep) for n, b, rep, _ in cases}), 18)
-        self.assertEqual(list(schedule({"rust", "dotnet", "python"})), [])
+        self.assertEqual(len(list(schedule({"rust", "dotnet", "python"}))), 18)
 
     def test_fft_supplement(self):
         self.assertEqual(
             list(schedule({"fft", "python", "dotnet"})),
-            [(n, "python", rep, 0) for n in (256, 512) for rep in range(3)],
+            [
+                (n, backend, rep, order)
+                for n in (256, 512)
+                for rep in range(3)
+                for order, backend in enumerate(
+                    (["python", "rust", "prepared"] * 2)[rep : rep + 3]
+                )
+            ],
         )
         self.assertEqual(
-            list(schedule({"fft", "python", "dotnet"}, True)), [(16, "python", 0, 0)]
+            list(schedule({"fft", "python", "dotnet"}, True)),
+            [(16, "python", 0, 0), (16, "rust", 0, 1), (16, "prepared", 0, 2)],
         )
 
     def test_itk_supplement(self):
@@ -31,7 +39,9 @@ class External(unittest.TestCase):
                 (n, b, rep, order)
                 for n in (256, 512)
                 for rep in range(3)
-                for order, b in enumerate(("python", "itk")[:: (-1) ** rep])
+                for order, b in enumerate(
+                    (["python", "rust", "prepared", "itk"] * 2)[rep : rep + 4]
+                )
             ],
         )
         self.assertEqual(len(list(schedule({"itk"}))), 6)
@@ -39,14 +49,14 @@ class External(unittest.TestCase):
         for _ in range(2):
             resident_line(
                 lines,
-                dict(
-                    side=256,
-                    backend="itk",
-                    forward_ms=1,
-                    inverse_ms=2,
-                    spectrum_mib=64.5,
-                    peak_mib=220,
-                ),
+                {
+                    "side": 256,
+                    "backend": "itk",
+                    "forward_ms": 1,
+                    "inverse_ms": 2,
+                    "spectrum_mib": 64.5,
+                    "peak_mib": 220,
+                },
             )
         self.assertEqual(len(lines), 3)
         self.assertTrue(lines[1].startswith("256 & ITK & 1.0 & 2.0 & 64.5 & 220.0"))
@@ -93,3 +103,53 @@ class External(unittest.TestCase):
         ):
             with self.assertRaises(ValueError):
                 parse(t)
+
+
+class Direct(unittest.TestCase):
+    def test_planning_and_prepared_control(self):
+        cases = list(schedule({"direct"}))
+        self.assertEqual(len(cases), 12)
+        for side in (256, 512):
+            self.assertEqual(
+                [b for n, b, _, i in cases if n == side and i == 0],
+                ["rust", "prepared", "rust"],
+            )
+
+    def test_primary_row_keeps_python(self):
+        from fft_update import resident_line
+
+        lines = [r"512 & \cp{} (Python) & old", "512 & ITK & prior"]
+        for _ in range(2):
+            resident_line(
+                lines,
+                {
+                    "side": 512,
+                    "backend": "rust",
+                    "forward_ms": 1,
+                    "inverse_ms": 2,
+                    "spectrum_mib": 514,
+                    "peak_mib": 2054,
+                },
+            )
+        self.assertEqual(len(lines), 3)
+        self.assertTrue(lines[0].startswith(r"512 & \cp{} (Rust) & 1.0"))
+        self.assertEqual(lines[1], r"512 & \cp{} (Python) & old")
+
+    def test_small_calls(self):
+        from direct import parse_calls
+
+        lines = [
+            f"{op} {name} {i} {i + 1}"
+            for name in ("ramp", "uniform")
+            for op in ("threshold", "labels")
+            for i in range(7)
+        ]
+        self.assertEqual(len(parse_calls(lines, "masks")), 28)
+        for bad in [
+            lines[:-1],
+            lines[::-1],
+            lines + lines,
+            ["threshold ramp 0 0"] + lines[1:],
+        ]:
+            with self.assertRaises(ValueError):
+                parse_calls(bad, "masks")

@@ -24,6 +24,7 @@ x86-image-trials = ["x86-maximum-trial", "x86-packed-count", "x86-axis-trial"]
 fft = ["dep:rustfft", "dep:realfft", "dep:chunkprocessing-fft"]
 
 [dependencies]
+num-complex = "0.4.6"
 chunkprocessing-fft = { path = "../chunkprocessing-fft", optional = true }
 rustfft = { version = "6.4.1", optional = true }
 realfft = { version = "3.5.1", optional = true }

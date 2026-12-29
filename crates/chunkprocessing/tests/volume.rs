@@ -9,9 +9,9 @@ mod allocations;
 #[test]
 fn resize_endpoints_and_pitched_storage() {
     let a = [0u16, 10, 99, 20, 30, 99];
-    let src = View::strided(&a, [1, 2, 2], [6, 3, 1]).unwrap();
+    let src = View::strided(&a, Shape::new([1, 2, 2]).unwrap(), [6, 3, 1]).unwrap();
     let mut b = [66; 24];
-    let dims = [2, 3, 3];
+    let dims = Shape::new([2, 3, 3]).unwrap();
     for (mode, expected) in [
         (Linear, [0, 5, 10, 66, 10, 15, 20, 66, 20, 25, 30, 66]),
         (Nearest, [0, 10, 10, 66, 20, 30, 30, 66, 20, 30, 30, 66]),
@@ -30,7 +30,7 @@ fn resize_endpoints_and_pitched_storage() {
         let parts = [src];
         resampling::resize_windowed_into(
             Window::slabs(src.shape(), 0, &parts).unwrap(),
-            Shape::new(dims).unwrap(),
+            dims,
             mode,
             ViewMut::strided(&mut full, dims, [12, 4, 1]).unwrap(),
         )
@@ -56,7 +56,7 @@ fn resize_endpoints_and_pitched_storage() {
 
 #[test]
 fn late_bridge_scratch_and_guards() {
-    let dims = [2, 1, 5];
+    let dims = Shape::new([2, 1, 5]).unwrap();
     let src = View::strided(&[255u8, 0, 1, 0, 0, 77, 1, 1, 1, 0, 7], dims, [6, 5, 1]).unwrap();
     let mut parents = [91; 7];
     let mut labels = [82; 12];
@@ -64,7 +64,7 @@ fn late_bridge_scratch_and_guards() {
     let before = allocations::count();
     for (bad, expected) in [
         (
-            ViewMut::new(&mut [0u32; 10], [1, 2, 5]).unwrap(),
+            ViewMut::new(&mut [0u32; 10], Shape::new([1, 2, 5]).unwrap()).unwrap(),
             ImageError::Layout,
         ),
         (
@@ -120,7 +120,7 @@ fn late_bridge_scratch_and_guards() {
         data[5] = 1;
         data[22] = 1;
         let mut wide = [0u64; 24];
-        let dims = [2, 3, 4];
+        let dims = Shape::new([2, 3, 4]).unwrap();
         assert_eq!(
             morphology::label_into(
                 View::new(&data, dims).unwrap(),
@@ -140,12 +140,12 @@ fn late_bridge_scratch_and_guards() {
 
 #[test]
 fn ranks_convolution_and_transforms() {
-    let dims = [3, 3, 5];
+    let dims = Shape::new([3, 3, 5]).unwrap();
     let a: [f32; 45] = std::array::from_fn(|i| (i % 5 + 10 * (i / 5 % 3) + 100 * (i / 15)) as f32);
     let src = View::new(&a, dims).unwrap();
     let mut out = [99.; 46];
     fn dest(a: &mut [f32]) -> ViewMut<'_, f32, 3> {
-        ViewMut::new(a, [3, 3, 5]).unwrap()
+        ViewMut::new(a, Shape::new([3, 3, 5]).unwrap()).unwrap()
     }
     let mut bits = [77; 45];
     let mut work = [0.; 27];
@@ -172,7 +172,7 @@ fn ranks_convolution_and_transforms() {
     assert_eq!(out[0], 10.);
     median::median_output_into(src, 1, Boundary::Zero, &mut work, dest(&mut out)).unwrap();
     assert_eq!(out[22], 112.);
-    let k = View::new(&[1., 2., 3.], [3, 1, 1]).unwrap();
+    let k = View::new(&[1., 2., 3.], Shape::new([3, 1, 1]).unwrap()).unwrap();
     convolve_into(src, k, dest(&mut out)).unwrap();
     assert_eq!(out[22], 872.);
     let expected = out;
@@ -186,7 +186,12 @@ fn ranks_convolution_and_transforms() {
     let mut sobel = [0.; 45];
     derivative::sobel_windowed_into(Window::whole(&a, dims).unwrap(), dest(&mut sobel)).unwrap();
     assert_eq!(out[..45], sobel);
-    resampling::crop_into(src, [1, 1, 2], ViewMut::new(&mut out, [1, 1, 2]).unwrap()).unwrap();
+    resampling::crop_into(
+        src,
+        [1, 1, 2],
+        ViewMut::new(&mut out, Shape::new([1, 1, 2]).unwrap()).unwrap(),
+    )
+    .unwrap();
     assert_eq!(out[..2], [112., 113.]);
     resampling::affine_into(
         src,
@@ -200,7 +205,8 @@ fn ranks_convolution_and_transforms() {
 }
 
 fn fields<const N: usize>(a: &mut [[f32; 28]; N]) -> [ViewMut<'_, f32, 3>; N] {
-    a.each_mut().map(|x| ViewMut::new(x, [3; 3]).unwrap())
+    a.each_mut()
+        .map(|x| ViewMut::new(x, Shape::new([3; 3]).unwrap()).unwrap())
 }
 #[test]
 fn stencils_and_prepared_plans() {
@@ -208,7 +214,7 @@ fn stencils_and_prepared_plans() {
         let (x, y, z) = (i % 3, i / 3 % 3, i / 9);
         (x * x + 2 * y * y + 3 * z * z + x * y + 2 * x * z + 3 * y * z) as f32
     });
-    let src = View::new(&a, [3; 3]).unwrap();
+    let src = View::new(&a, Shape::new([3; 3]).unwrap()).unwrap();
     let mut g = [[99.; 28]; 3];
     let mut h = [[99.; 28]; 6];
     let mut lap = [99.; 28];
@@ -219,14 +225,14 @@ fn stencils_and_prepared_plans() {
     let mut tmp = vec![0.; tensor.workspace_len(src.shape(), src.region()).unwrap()];
     let before = allocations::count();
     let mut bad = fields(&mut g);
-    bad[2] = ViewMut::new(&mut lap, [1, 3, 3]).unwrap();
+    bad[2] = ViewMut::new(&mut lap, Shape::new([1, 3, 3]).unwrap()).unwrap();
     assert_eq!(
         derivative::gradient_into(src, PlaneBoundary::Zero, bad),
         Err(ImageError::Layout)
     );
     assert_eq!(g, [[99.; 28]; 3]);
     let planes = [&a[..9], &a[9..18], &a[18..]];
-    let win = PlaneWindow::new([3; 3], 0, &planes).unwrap();
+    let win = PlaneWindow::new(Shape::new([3; 3]).unwrap(), 0, &planes).unwrap();
     for b in [PlaneBoundary::Zero, PlaneBoundary::Replicate] {
         derivative::gradient_into(src, b, fields(&mut g)).unwrap();
         derivative::hessian_into(
@@ -235,7 +241,12 @@ fn stencils_and_prepared_plans() {
             SymmetricMatrix3::from_upper_triangle(fields(&mut h)),
         )
         .unwrap();
-        derivative::laplacian_into(src, b, ViewMut::new(&mut lap, [3; 3]).unwrap()).unwrap();
+        derivative::laplacian_into(
+            src,
+            b,
+            ViewMut::new(&mut lap, Shape::new([3; 3]).unwrap()).unwrap(),
+        )
+        .unwrap();
         assert_eq!(g.map(|x| x[13]), [-5., -8., -11.]);
         assert_eq!(h.map(|x| x[13]), [2., 1., 2., 4., 3., 6.]);
         assert_eq!(lap[13], 12.);
@@ -271,7 +282,11 @@ fn stencils_and_prepared_plans() {
         .unwrap();
     assert_eq!(h.map(|x| x[13]), [25., 40., 55., 64., 88., 121.]);
     gaussian
-        .apply(src, &mut work, ViewMut::new(&mut lap, [3; 3]).unwrap())
+        .apply(
+            src,
+            &mut work,
+            ViewMut::new(&mut lap, Shape::new([3; 3]).unwrap()).unwrap(),
+        )
         .unwrap();
     assert_eq!(allocations::count(), before);
     let mut other = [[99.; 28]; 6];
@@ -288,7 +303,7 @@ fn stencils_and_prepared_plans() {
         [1.; 3],
         Some([1; 3]),
         mode,
-        ViewMut::new(&mut other[0], [3; 3]).unwrap(),
+        ViewMut::new(&mut other[0], Shape::new([3; 3]).unwrap()).unwrap(),
     )
     .unwrap();
     assert_eq!(other[0], lap);
@@ -298,7 +313,7 @@ fn stencils_and_prepared_plans() {
 fn signed_distance_uses_loaned_storage() {
     let mut mask = [0; 27];
     mask[13] = 1;
-    let src = View::new(&mask, [3; 3]).unwrap();
+    let src = View::new(&mask, Shape::new([3; 3]).unwrap()).unwrap();
     let (n, l) = morphology::distance_scratch_for(src.shape(), 3, 2).unwrap();
     let mut field = vec![0.; n];
     let mut line = vec![0.; l];
@@ -312,7 +327,7 @@ fn signed_distance_uses_loaned_storage() {
             2,
             &mut field[..n - 1],
             &mut line,
-            ViewMut::new(&mut a, [3; 3]).unwrap()
+            ViewMut::new(&mut a, Shape::new([3; 3]).unwrap()).unwrap()
         ),
         Err(ImageError::Workspace)
     );
@@ -322,11 +337,14 @@ fn signed_distance_uses_loaned_storage() {
         2,
         &mut field,
         &mut line,
-        ViewMut::new(&mut a, [3; 3]).unwrap(),
+        ViewMut::new(&mut a, Shape::new([3; 3]).unwrap()).unwrap(),
     )
     .unwrap();
-    plan.signed_into(src, ViewMut::new(&mut b, [3; 3]).unwrap())
-        .unwrap();
+    plan.signed_into(
+        src,
+        ViewMut::new(&mut b, Shape::new([3; 3]).unwrap()).unwrap(),
+    )
+    .unwrap();
     assert_eq!(allocations::count(), before);
     assert_eq!(a, b);
     assert_eq!([a[0], a[12], a[13], a[27]], [3f32.sqrt(), 1., -1., 99.]);
@@ -336,10 +354,10 @@ fn signed_distance_uses_loaned_storage() {
 fn gaussian_default_view_and_windowed_seam() {
     let shape = [3, 1, 1];
     let input = [0.0f32, 1.0, 0.0];
-    let src = View::new(&input, shape).unwrap();
+    let src = View::new(&input, Shape::new(shape).unwrap()).unwrap();
     let parts = [
-        View::new(&input[..1], [1; 3]).unwrap(),
-        View::new(&input[1..], [2, 1, 1])
+        View::new(&input[..1], Shape::new([1; 3]).unwrap()).unwrap(),
+        View::new(&input[1..], Shape::new([2, 1, 1]).unwrap())
             .unwrap()
             .at([1, 0, 0])
             .unwrap(),
@@ -351,12 +369,16 @@ fn gaussian_default_view_and_windowed_seam() {
     let mut all = [0.; 3];
     let mut seam = [0.; 1];
     let before = allocations::count();
-    g.apply(src, &mut work, ViewMut::new(&mut all, shape).unwrap())
-        .unwrap();
+    g.apply(
+        src,
+        &mut work,
+        ViewMut::new(&mut all, Shape::new(shape).unwrap()).unwrap(),
+    )
+    .unwrap();
     g.apply_windowed(
         window,
         &mut work,
-        ViewMut::new(&mut seam, [1; 3])
+        ViewMut::new(&mut seam, Shape::new([1; 3]).unwrap())
             .unwrap()
             .at([1, 0, 0])
             .unwrap(),

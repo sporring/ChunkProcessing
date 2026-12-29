@@ -1,5 +1,6 @@
 //! Experimental radius-one +X dilation on complete groups of 64 mask bytes.
 //! This is an isolated layout control. The production API retains byte masks.
+use chunkprocessing::Shape;
 use chunkprocessing::{Ball, BinaryOp, PlaneWindow};
 use std::{hint::black_box, time::Instant};
 
@@ -61,7 +62,8 @@ fn main() {
         let words: Vec<_> = src.chunks_exact(64).map(pack).collect();
         let mut bits = vec![0u64; words.len()];
         let planes = [src.as_slice()];
-        let window = PlaneWindow::new([1, w, w], 0, &planes).unwrap();
+        let window =
+            PlaneWindow::new(Shape::new([1, w as u64, w as u64]).unwrap(), 0, &planes).unwrap();
         let expected: Vec<_> = (0..n)
             .map(|i| {
                 if i % w == w - 1 {

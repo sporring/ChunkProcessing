@@ -70,3 +70,12 @@ path = "matching.rs"
 name = "cp-cpu"
 path = "cpu/main.rs"
 required-features = ["fft"]
+
+[[bin]]
+name = "cp-direct"
+path = "layout/study/direct.rs"
+required-features = ["fft"]
+
+[[bin]]
+name = "cp-median-boundaries"
+path = "median/boundaries.rs"

@@ -7,8 +7,7 @@ fn layouts<T: ConvolutionSample + PartialEq + Debug>(weights: [T::Weight; 27]) {
     const W: usize = 131;
     const H: usize = 3;
     const A: usize = H * W;
-    let dims = [3, H as u64, W as u64];
-    let shape = Shape::new(dims).unwrap();
+    let shape = Shape::new([3, H as u64, W as u64]).unwrap();
     let src: Vec<_> = (0..3 * A)
         .map(|i| T::nearest(((i * 19 + 3) % 11) as f64))
         .collect();
@@ -39,7 +38,7 @@ fn layouts<T: ConvolutionSample + PartialEq + Debug>(weights: [T::Weight; 27]) {
         .iter()
         .enumerate()
         .map(|(z, p)| {
-            View::new(p, [1, H as u64, W as u64])
+            View::new(p, Shape::new([1, H as u64, W as u64]).unwrap())
                 .unwrap()
                 .at([z as u64, 0, 0])
                 .unwrap()
@@ -50,7 +49,7 @@ fn layouts<T: ConvolutionSample + PartialEq + Debug>(weights: [T::Weight; 27]) {
         for (y, r) in p.chunks(W).enumerate() {
             for (i, c) in r.chunks(13).enumerate() {
                 cells.push(
-                    View::new(c, [1, 1, c.len() as u64])
+                    View::new(c, Shape::new([1, 1, c.len() as u64]).unwrap())
                         .unwrap()
                         .at([z as u64, y as u64, (13 * i) as u64])
                         .unwrap(),
@@ -58,20 +57,20 @@ fn layouts<T: ConvolutionSample + PartialEq + Debug>(weights: [T::Weight; 27]) {
             }
         }
     }
-    let dense = Window::whole(&src, dims).unwrap();
-    let singleton = [View::new(&src, dims).unwrap()];
+    let dense = Window::whole(&src, shape).unwrap();
+    let singleton = [View::new(&src, shape).unwrap()];
     for window in [
         dense,
         Window::slabs(shape, 0, &singleton).unwrap(),
         Window::slabs(shape, 0, &planes).unwrap(),
-        Window::grid(shape, [1, 1, 13], &cells).unwrap(),
+        Window::grid(shape, Shape::new([1, 1, 13]).unwrap(), &cells).unwrap(),
     ] {
         let guard = T::nearest(111.);
         let mut dst = vec![guard; src.len() + 1];
         convolve_windowed_into(
             window,
-            View::new(&weights, [3; 3]).unwrap(),
-            ViewMut::new(&mut dst, dims).unwrap(),
+            View::new(&weights, Shape::new([3; 3]).unwrap()).unwrap(),
+            ViewMut::new(&mut dst, shape).unwrap(),
         )
         .unwrap();
         assert_eq!(&dst[..src.len()], expected);
@@ -79,7 +78,7 @@ fn layouts<T: ConvolutionSample + PartialEq + Debug>(weights: [T::Weight; 27]) {
         let mut part = vec![guard; H * (W + 2)];
         let view = ViewMut::strided(
             &mut part,
-            [1, H as u64, (W - 2) as u64],
+            Shape::new([1, H as u64, (W - 2) as u64]).unwrap(),
             [H * (W + 2), W + 2, 1],
         )
         .unwrap()
@@ -87,7 +86,10 @@ fn layouts<T: ConvolutionSample + PartialEq + Debug>(weights: [T::Weight; 27]) {
         .unwrap();
         convolve_windowed_into(
             window,
-            View::new(&weights, [3; 3]).unwrap().at([7; 3]).unwrap(),
+            View::new(&weights, Shape::new([3; 3]).unwrap())
+                .unwrap()
+                .at([7; 3])
+                .unwrap(),
             view,
         )
         .unwrap();
@@ -100,14 +102,13 @@ fn layouts<T: ConvolutionSample + PartialEq + Debug>(weights: [T::Weight; 27]) {
         let mut dst = vec![T::default(); A];
         convolve_plane_into(
             PlaneWindow::from_owners(
-                [3, H, W],
+                Shape::new([3, H as u64, W as u64]).unwrap(),
                 z.saturating_sub(1),
                 &owners[z.saturating_sub(1)..(z + 2).min(3)],
             )
             .unwrap(),
             z,
-            [3; 3],
-            &weights,
+            View::new(&weights, Shape::new([3; 3]).unwrap()).unwrap(),
             &mut dst,
         )
         .unwrap();
@@ -146,9 +147,9 @@ fn wide_precision_across_axis_plane_and_window() {
                 let shape = dims.map(|n| n as u64);
                 let mut out = src;
                 convolve_windowed_into(
-                    Window::whole(&src, shape).unwrap(),
-                    View::new(&weights, shape).unwrap(),
-                    ViewMut::new(&mut out, shape).unwrap(),
+                    Window::whole(&src, Shape::new(shape).unwrap()).unwrap(),
+                    View::new(&weights, Shape::new(shape).unwrap()).unwrap(),
+                    ViewMut::new(&mut out, Shape::new(shape).unwrap()).unwrap(),
                 )
                 .unwrap();
                 assert_eq!(out[1], $expected);
@@ -159,16 +160,18 @@ fn wide_precision_across_axis_plane_and_window() {
                     let mut dst = src;
                     if fixed {
                         convolve_plane_into(
-                            PlaneWindow::new(dims, 0, &p).unwrap(),
+                            PlaneWindow::new(Shape::new(dims.map(|n| n as u64)).unwrap(), 0, &p)
+                                .unwrap(),
                             z,
-                            dims,
-                            &weights,
+                            View::new(&weights, Shape::new(dims.map(|n| n as u64)).unwrap())
+                                .unwrap(),
                             &mut dst[..n],
                         )
                         .unwrap();
                     } else {
                         convolve_axis_plane_into(
-                            PlaneWindow::new(dims, 0, &p).unwrap(),
+                            PlaneWindow::new(Shape::new(dims.map(|n| n as u64)).unwrap(), 0, &p)
+                                .unwrap(),
                             z,
                             axis,
                             &weights,
@@ -189,23 +192,33 @@ fn wide_precision_across_axis_plane_and_window() {
 
 #[test]
 fn explicit_wide_profile_and_errors() {
-    let src = Window::whole(&[5u8], [1; 3]).unwrap();
-    let k = View::new(&[0.1f32], [1; 3]).unwrap();
+    let src = Window::whole(&[5u8], Shape::new([1; 3]).unwrap()).unwrap();
+    let k = View::new(&[0.1f32], Shape::new([1; 3]).unwrap()).unwrap();
     let mut dst = [77u8];
-    convolve_windowed_into(src, k, ViewMut::new(&mut dst, [1; 3]).unwrap()).unwrap();
+    convolve_windowed_into(
+        src,
+        k,
+        ViewMut::new(&mut dst, Shape::new([1; 3]).unwrap()).unwrap(),
+    )
+    .unwrap();
     assert_eq!(dst, [0]);
-    correlate_wide_windowed_into(src, k, ViewMut::new(&mut dst, [1; 3]).unwrap()).unwrap();
+    correlate_wide_windowed_into(
+        src,
+        k,
+        ViewMut::new(&mut dst, Shape::new([1; 3]).unwrap()).unwrap(),
+    )
+    .unwrap();
     assert_eq!(dst, [1]);
     let incomplete = Window::dense(
         Shape::new([2, 1, 1]).unwrap(),
-        View::new(&[5u8], [1; 3]).unwrap(),
+        View::new(&[5u8], Shape::new([1; 3]).unwrap()).unwrap(),
     )
     .unwrap();
     assert_eq!(
         convolve_windowed_into(
             incomplete,
-            View::new(&[1.; 3], [3, 1, 1]).unwrap(),
-            ViewMut::new(&mut dst, [1; 3]).unwrap()
+            View::new(&[1.; 3], Shape::new([3, 1, 1]).unwrap()).unwrap(),
+            ViewMut::new(&mut dst, Shape::new([1; 3]).unwrap()).unwrap()
         ),
         Err(ImageError::Coverage)
     );
@@ -213,17 +226,16 @@ fn explicit_wide_profile_and_errors() {
     let mut d = [42f64];
     assert_eq!(
         convolve_plane_into(
-            PlaneWindow::from_owners([1; 3], 0, &[[0.]]).unwrap(),
+            PlaneWindow::from_owners(Shape::new([1; 3]).unwrap(), 0, &[[0.]]).unwrap(),
             0,
-            [1; 3],
-            &[f64::NAN],
+            View::new(&[f64::NAN], Shape::new([1; 3]).unwrap()).unwrap(),
             &mut d
         ),
         Err(ConvolutionError::Kernel)
     );
     assert_eq!(
         convolve_axis_plane_into(
-            PlaneWindow::from_owners([1; 3], 0, &[[0.]]).unwrap(),
+            PlaneWindow::from_owners(Shape::new([1; 3]).unwrap(), 0, &[[0.]]).unwrap(),
             0,
             Axis::X,
             &[f64::INFINITY],
@@ -260,17 +272,18 @@ fn short_taps_and_fallback_preserve_high_bits_across_block_edges() {
                 .collect();
             let mut out = vec![42u32; width];
             convolve_plane_into(
-                PlaneWindow::new(shape, 0, &[&line]).unwrap(),
+                PlaneWindow::new(Shape::new(shape.map(|n| n as u64)).unwrap(), 0, &[&line])
+                    .unwrap(),
                 0,
-                [1, 1, n],
-                w,
+                View::new(w, Shape::new([1, 1, n as u64]).unwrap()).unwrap(),
                 &mut out,
             )
             .unwrap();
             assert_eq!(out, expected);
             out.fill(42);
             convolve_axis_plane_into(
-                PlaneWindow::new(shape, 0, &[&line]).unwrap(),
+                PlaneWindow::new(Shape::new(shape.map(|n| n as u64)).unwrap(), 0, &[&line])
+                    .unwrap(),
                 0,
                 Axis::X,
                 w,
@@ -278,11 +291,11 @@ fn short_taps_and_fallback_preserve_high_bits_across_block_edges() {
             )
             .unwrap();
             assert_eq!(out, expected);
-            let kernel = View::new(w, [1, 1, n as u64]).unwrap();
-            let src = Window::whole(&line, dims).unwrap();
+            let kernel = View::new(w, Shape::new([1, 1, n as u64]).unwrap()).unwrap();
+            let src = Window::whole(&line, Shape::new(dims).unwrap()).unwrap();
             for (x, &want) in expected.iter().enumerate() {
                 let mut one = [42u32];
-                let dst = ViewMut::new(&mut one, [1; 3])
+                let dst = ViewMut::new(&mut one, Shape::new([1; 3]).unwrap())
                     .unwrap()
                     .at([0, 0, x as u64])
                     .unwrap();

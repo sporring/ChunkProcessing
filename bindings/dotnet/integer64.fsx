@@ -35,7 +35,7 @@ reject (fun () -> Native.MedianPlaneInto(shape,1UL,ReadOnlySpan planes,1u,dst.As
 reject (fun () -> Native.MaximumInto(shape,ReadOnlySpan a,a.AsSpan()))
 let signed = [|Int64.MinValue;-1L;Int64.MaxValue|]
 let result = Array.zeroCreate<int64> 3
-Native.MedianInto(shape,ReadOnlySpan signed,1u,result.AsSpan(),(Array.zeroCreate<int64> 3).AsSpan(),true)
+Native.MedianInto(shape,ReadOnlySpan signed,1u,result.AsSpan(),(Array.zeroCreate<int64> 3).AsSpan(),Boundary.Reflect)
 check (result=signed)
 let counts = [|2UL;2UL|]
 let prefix = [|0UL;2UL;4UL|]

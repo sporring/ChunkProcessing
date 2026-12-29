@@ -1,8 +1,8 @@
 # Optional manuscript comparisons
 
 Selecting ITK, SciPy or MATLAB adds resident-volume FFT trials to the existing
-external image and small binding trials. The default Rust campaign retains
-its original schedule. Do not mix the resident XYZ comparison with the
+external image and small binding trials. The default Rust campaign includes
+the direct Rust supplement and the prepared Python FFT comparison. Do not mix the resident XYZ comparison with the
 streaming XY plus Z storage experiment.
 
 ## Acceptance protocol
@@ -37,7 +37,7 @@ finite and strictly below 2e-5. Include every stored frequency, including
 the negative X half returned by MATLAB. A round trip alone cannot catch
 a consistent permutation or a forward/inverse scaling error.
 
-ChunkProcessing uses its public Python real XYZ plan with caller-allocated
+The Python row uses the public ChunkProcessing real XYZ plan with caller-allocated
 destinations and scratch. It preserves the spectrum. SciPy uses rfftn and
 irfftn with workers=1. Both store n × n × (n/2+1) complex64 in ZYX order.
 MATLAB uses single input, fftn and ifftn with symmetric output, full
@@ -129,3 +129,31 @@ the campaign. For offline verification use the README.md instructions.
   verification and potential cache or memory pressure. At 512³ each
   Float32 input and output alone occupies 512 MiB. No larger median
   observation is inserted into the measured tables.
+
+## Direct Rust supplement
+
+The primary resident Rust FFT row times the public one-call
+`fft::forward_real_into` and preserving `fft::inverse_real_into`, one worker.
+Each direction builds and drops a fresh plan **inside every timed call**,
+including warm-up. Include temporary allocation, inverse spectrum copy and
+normalization. Exclude fixture I/O and caller-owned output allocation.
+Also run a separate control with `fft::Plan::real` and reusable scratch
+prepared before timing. Require identical packed spectra across both Rust
+paths and launches, in addition to the Float64 and reconstruction checks.
+Keep the prepared control out of the primary row. Python also reuses a
+plan. SciPy and MATLAB are timed through their public calls and may cache
+internal state. The difference between the two Rust timings includes
+buffer management and inverse implementation differences.
+
+For the direct Rust row alongside the binding calls use the two original
+32 × 128 × 128 Float32 inputs. Verify all eight input and oracle file
+hashes against ac-repeat. Run three fresh processes each for median and
+for the two mask operations. Retain six visits after one warm-up per case.
+Fill the output with a sentinel outside timing. Time one dense call with
+caller-owned storage, including view construction. Use a zero-exterior
+5³ median with 125 Float32 scratch entries, strict > 127 or > 0.125
+threshold to bytes, and six-connected UInt32 labelling on precomputed masks.
+Check every output after every call against sorted votes, the mask or
+the independent raster-order flood fill including component count.
+Use process medians, then their median and range, with separate process
+RSS for each launch. Multiple cases in one process share its peak.

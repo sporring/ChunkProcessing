@@ -31,8 +31,7 @@ convolve_into<T: ConvolutionSample>(src: View<T, 3>, kernel: View<T::Weight, 3>,
 convolve_windowed_into<T: ConvolutionSample>(src: Window<T, 3>, kernel: View<T::Weight, 3>,
     dst: ViewMut<T, 3>) -> Result<(), ImageError>
 convolve_plane_into<T: ConvolutionSample>(src: PlaneWindow<T>, z: usize,
-    kernel_shape: [usize; 3],
-    weights: &[T::Weight], dst: &mut [T]) -> Result<(), ConvolutionError>
+    kernel: View<T::Weight, 3>, dst: &mut [T]) -> Result<(), ConvolutionError>
 convolve_axis_plane_into<T: ConvolutionSample>(src: PlaneWindow<T>, z: usize,
     axis: Axis,
     taps: &[T::Weight], dst: &mut [T]) -> Result<(), ConvolutionError>
@@ -53,11 +52,12 @@ The existing C and .NET Int32 fixed and axis calls adopt widened accumulation.
 The additional UInt32 and Float64 plane types are Rust-only.
 
 ```rust
-use chunkprocessing::{convolve_into, View, ViewMut};
-let src = View::new(&[10u16, 20, 30], [1, 1, 3]).unwrap();
-let kernel = View::new(&[1f32, 2., 3.], [1, 1, 3]).unwrap();
+use chunkprocessing::{Shape, convolve_into, View, ViewMut};
+let shape = Shape::new([1, 1, 3]).unwrap();
+let src = View::new(&[10u16, 20, 30], shape).unwrap();
+let kernel = View::new(&[1f32, 2., 3.], shape).unwrap();
 let mut dst = [0u16; 3];
-convolve_into(src, kernel, ViewMut::new(&mut dst, [1, 1, 3]).unwrap()).unwrap();
+convolve_into(src, kernel, ViewMut::new(&mut dst, shape).unwrap()).unwrap();
 assert_eq!(dst, [80, 140, 80]);
 ```
 
@@ -91,7 +91,7 @@ For [grid execution](../../DESIGN.md#multidimensional-chunk-neighborhoods), cove
 
 ## Plane validation
 
-`convolve_plane_into` takes a [plane window](../windows.md#full-xy-plane-windows), global output Z, kernel shape, flat weights and a caller destination. The window must cover the clipped Z range for this plane. A full dense slab can lend plane slices. Reject incorrect sizes, missing planes, invalid kernel dimensions and nonfinite weights before touching the destination. The caller supplies finite input and non-overflowing sums. The kernel neither allocates nor performs I/O.
+`convolve_plane_into` takes a [plane window](../windows.md#full-xy-plane-windows), global output Z, a contiguous origin-zero kernel view and a caller destination. The kernel view specifies the active weights and excludes any trailing buffer capacity. The window must cover the clipped Z range for this plane. A full dense slab can lend plane slices. Reject incorrect sizes, missing planes, invalid kernel dimensions and nonfinite weights before touching the destination. The caller supplies finite input and non-overflowing sums. The kernel neither allocates nor performs I/O.
 
 The [Rust tests](../../crates/chunkprocessing/tests/convolution.rs) exercise ordering, guards, singleton and invalid windows. The [benchmark](https://github.com/sporring/ChunkProcessing/blob/2bb133114d9ed87a2a5c09a572a4e0808030406b/benchmarks/CONVOLUTION.md) measures borrowed and staged windows in memory and through a [sequential reader and writer](raw-stream.md). The [asymmetric kernel sweep](https://github.com/sporring/ChunkProcessing/blob/2bb133114d9ed87a2a5c09a572a4e0808030406b/benchmarks/SWEEP.md) checks the general Float32 tolerance with signed fractional inputs, non-cubic volumes and kernels up to 11³.
 

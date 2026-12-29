@@ -9,22 +9,22 @@ image writes. Reuse disjoint caller destinations and return them by identity.
 ## Matching integer derivatives
 
 `gaussian_derivative_into(src, sigma, out, *, order, axes=None, radius=None,
-mode="reflect", cval=0, scratch=None)` additionally accepts matching signed
+boundary="reflect", cval=0, scratch=None)` additionally accepts matching signed
 or unsigned 8, 16 or 32-bit YX and ZYX images. Use
 `gaussian_derivative_workspace_bytes(shape, dtype, sigma, *, order,
-axes=None, radius=None, mode="reflect")` before allocation. Divide by eight
+axes=None, radius=None, boundary="reflect")` before allocation. Divide by eight
 for the length of a flat aligned writable native Float64 scratch array.
 Omission allocates that scratch. Reject unsupported dtypes, undersized
 buffers and size overflow. Preserve the existing floating path.
 
 Rust `gaussian::gaussian_derivative_workspace_bytes(shape, &params)`
 and `gaussian_integer_derivative_into(src, &params, work, dst)`
-share the same `Derivative` parameters. The query takes ZYX dimensions.
+share the same `Derivative` parameters. The query takes a ZYX `Shape<3>`.
 The operation gets its dimensions from matching contiguous ZYX views. Apply
 the selected axes in order. Skip zero scales, even on a derivative axis.
 Require at least one requested derivative and orders 0–6. Use the same
 normalized sampled Gaussian and Hermite factors as the floating operation.
-Reflect, mirror, nearest, wrap and finite constant apply independently to
+Reflect, mirror, nearest, periodic, zero and finite constant apply independently to
 each pass. Signed Float64 partials survive every pass. Only the final
 store rounds to nearest even and saturates. Require finite representable
 coefficients and intermediate arithmetic. With no active axes copy exactly.

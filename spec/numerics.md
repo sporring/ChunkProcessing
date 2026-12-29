@@ -102,7 +102,13 @@ For locality, accumulate adjacent X outputs together even when the kernel runs a
 
 ## Interfaces and resource bounds
 
-Rust accepts full borrowed XY planes in a [PlaneWindow](windows.md#full-xy-plane-windows). The functions take the window, global output z, then kernel shape [kz,ky,kx] and weights for fixed calls or Axis and taps for axis calls, then a disjoint mutable typed destination slice. All dimensions use usize. All return Result<(), ConvolutionError>. Use `convolve_plane_into` or `convolve_axis_plane_into` for all eight Rust types. The existing typed Rust wrappers delegate to the same kernels. For example, `convolve_plane_into(PlaneWindow::new([1; 3], 0, &[&[5u8]])?, 0, [1; 3], &[0.1], &mut out)` writes 0.
+Rust accepts full borrowed XY planes in a [PlaneWindow](windows.md#full-xy-plane-windows).
+Use `convolve_plane_into(src, z, kernel, dst)` with a contiguous origin-zero
+ZYX kernel view or `convolve_axis_plane_into(src, z, axis, taps, dst)`.
+The volume and kernel have independent `Shape<3>` values. The global plane
+index uses `usize`. Both operations support all eight Rust types and return
+`Result<(), ConvolutionError>`. A single UInt8 value of 5 with a one-tap
+Float32 weight of 0.1 produces 0.
 
 The [private C header](../crates/chunkprocessing-ffi/include/chunkprocessing.h) uses cp_v1_convolve_{u8,i8,u16,i16,i32} and cp_v1_convolve for fixed Float32, and cp_v1_convolve_axis_{u8,i8,u16,i16,i32,f32}. Same typed input and output. The .NET methods have concrete overloads for byte, sbyte, ushort, short, int and float. Median planes support byte, ushort, int, float, long and ulong.
 

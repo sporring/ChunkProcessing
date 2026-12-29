@@ -7,14 +7,15 @@ These contracts narrow the [family drafts](../README.md#family-specifications) t
 The [portable crate](../../crates/chunkprocessing/src/lib.rs) exposes the following calls. Keep the plan and work buffer across repeated blocks of the same shape. A real streaming caller uses global coordinates in a [window](../windows.md) and supplies the clipped input support for the requested output.
 
 ```rust
-use chunkprocessing::{linear_algebra, gaussian, ImageError, View, ViewMut};
+use chunkprocessing::{Shape, linear_algebra, gaussian, ImageError, View, ViewMut};
 
 fn example() -> Result<(), ImageError> {
-    let source = View::new(&[3.0, 6.0, 9.0], [1, 1, 3])?;
+    let shape = Shape::new([1, 1, 3])?;
+    let source = View::new(&[3.0, 6.0, 9.0], shape)?;
     let plan = gaussian::box_filter([0, 0, 1])?;
     let mut work = vec![0.0; plan.workspace_len(source.shape())?];
     let mut out = [0.0; 3];
-    plan.apply(source, &mut work, ViewMut::new(&mut out, [1, 1, 3])?)?;
+    plan.apply(source, &mut work, ViewMut::new(&mut out, shape)?)?;
     assert_eq!(out, [3.0, 6.0, 5.0]);
 
     let mut magnitude = [0.0];
@@ -173,9 +174,9 @@ Follow [objects](objects.md). In `morphology`, `connected_components_windowed_in
 
 ## Spectra
 
-In `fft`, `Complex` is a `[f32; 2]` sample, real then imaginary. `FftPlan::new([depth,height,width],batch_depth)` plans positive local dimensions with checked products. Use depth and batch depth one for XY. Longer inputs transform disjoint Z batches, including a separate short tail. Call `transform_in_place(&mut [Complex], inverse)` on full complex data. `forward_into(&[f32], &mut [Complex])` and `inverse_into(&mut [Complex], &mut [f32])` use a full spectrum. `forward_real_into` and `inverse_real_into` have the same signatures with packed X width floor(W/2)+1. Keep the original plan for the inverse. Both inverses consume the spectrum and emit its real inverse. Packed inverse assumes Hermitian input. Use the [spectral conventions](spectra.md) including normalized inverse and tolerance. `shift_into(src,dst)` shifts full pairs by floor(n/2) along each axis using the full shape.
-
-Separate reusable one-dimensional plans for X,Y,Z and an optional final depth. Power-of-two lengths use radix 2. Other lengths use Bluestein convolution padded to the next power of two ≥ 2n−1. Store f64 complex roots, chirps and transformed convolution kernels, plus one reusable f64 complex line of the maximum padded length. No volume scratch, no per-transform allocation. Plan one batch at a time for bounded streaming. Compare rectangular odd and even shapes to direct DFT, with off-center phases, DC, identities, batch tails and packed round trips. No FFTW dependency.
+Use `fft::Complex32` for all single-precision spectral operations.
+[FFT plans](fft-plans.md) describe transforms, storage and normalization.
+The independent radix-2 and Bluestein implementation is a test control.
 
 ## Registration
 
@@ -183,7 +184,7 @@ See [registration](registration.md). In `registration`, Point is finite f64 XYZ.
 
 `register(fixed,moving,Options::default())` implements the twelve-parameter search and defaults in the draft. Require both populations nonempty. Return forward and inverse affine XYZ rows, distance, iteration count and convergence flag. The objective compares moving to transformed fixed. Reuse matching storage and one transformed point list. `transform(rows,p)` applies one matrix. `inverse(rows)` rejects singular or nonfinite transforms. Preserve mathematical direction in adapters. Finite coordinates and representable distances are required throughout.
 
-`slice_shift([h,w],fixed,moving,radius,fraction)` takes two equal f32 planes and returns [dx,dy] in pixels with constant scratch. `ransac_2d(matches,draws,max_error,min_ratio)` takes pairs of moving and fixed XY points, and the host's ordered list of distinct index triples. Return optional moving-to-fixed 2×3 rows with inlier count and original mean Euclidean error. Refit on the best inliers if possible. No random generator or model-specific storage is retained. Preserve inclusive threshold and first tie. Check invalid parameters before fitting. Only these numerical operations belong here. File formats, random sampling and persistence stay with StackProcessing.
+`slice_shift(fixed, moving, radius, fraction)` takes two matching contiguous origin-zero `View<f32, 2>` planes and returns [dx,dy] in pixels with constant scratch. `ransac_2d(matches,draws,max_error,min_ratio)` takes pairs of moving and fixed XY points, and the host's ordered list of distinct index triples. Return optional moving-to-fixed 2×3 rows with inlier count and original mean Euclidean error. Refit on the best inliers if possible. No random generator or model-specific storage is retained. Preserve inclusive threshold and first tie. Check invalid parameters before fitting. Only these numerical operations belong here. File formats, random sampling and persistence stay with StackProcessing.
 
 ## Additional pointwise calls and composition
 

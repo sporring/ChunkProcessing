@@ -11,5 +11,5 @@ mod volume;
 #[test]
 fn numerical_contract() {
     assert_eq!(crate::cp_v1_abi(), 1);
-    assert_eq!(crate::cp_v1_api_revision(), 2);
+    assert_eq!(crate::cp_v1_api_revision(), 3);
 }

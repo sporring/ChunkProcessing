@@ -102,10 +102,13 @@ pub fn clamp_extended_into(src: &[f32], lo: f32, hi: f32, dst: &mut [f32]) -> Re
 /// * `dst` — Writable result storage with one element per active input position.
 ///
 /// ```
+/// # fn main() -> Result<(), chunkprocessing::ImageError> {
 /// use chunkprocessing::intensity::stretch_into;
 /// let mut pixels = [0u8; 3];
-/// stretch_into(&[0u16, 2048, 4096], [0., 4096.], [0., 255.], &mut pixels).unwrap();
+/// stretch_into(&[0u16, 2048, 4096], [0., 4096.], [0., 255.], &mut pixels)?;
 /// assert_eq!(pixels, [0, 128, 255]);
+/// # Ok(())
+/// # }
 /// ```
 pub fn stretch_into<S, D>(
     src: &[S],

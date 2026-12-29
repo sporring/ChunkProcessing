@@ -133,7 +133,7 @@ fn run(w: usize, cut: usize, input: Vec<Vec<u8>>, pair: usize, check_only: bool)
             part.iter()
                 .enumerate()
                 .map(|(z, p)| {
-                    View::new(p, [1, w as u64, w as u64])
+                    View::new(p, Shape::new([1, w as u64, w as u64]).unwrap())
                         .unwrap()
                         .at([z as u64, 0, 0])
                         .unwrap()
@@ -175,14 +175,14 @@ fn run(w: usize, cut: usize, input: Vec<Vec<u8>>, pair: usize, check_only: bool)
                                 windows[0],
                                 1,
                                 &mut wide_parents,
-                                ViewMut::new(a, windows[0].shape().extents()).unwrap(),
+                                ViewMut::new(a, windows[0].shape()).unwrap(),
                             )
                             .unwrap(),
                             morphology::label_windowed_into(
                                 windows[1],
                                 1,
                                 &mut wide_parents,
-                                ViewMut::new(b, windows[1].shape().extents()).unwrap(),
+                                ViewMut::new(b, windows[1].shape()).unwrap(),
                             )
                             .unwrap(),
                         ]
@@ -192,13 +192,13 @@ fn run(w: usize, cut: usize, input: Vec<Vec<u8>>, pair: usize, check_only: bool)
                             morphology::connected_components_windowed_into(
                                 windows[0],
                                 &mut parents,
-                                ViewMut::new(a, windows[0].shape().extents()).unwrap(),
+                                ViewMut::new(a, windows[0].shape()).unwrap(),
                             )
                             .unwrap() as usize,
                             morphology::connected_components_windowed_into(
                                 windows[1],
                                 &mut parents,
-                                ViewMut::new(b, windows[1].shape().extents()).unwrap(),
+                                ViewMut::new(b, windows[1].shape()).unwrap(),
                             )
                             .unwrap() as usize,
                         ]

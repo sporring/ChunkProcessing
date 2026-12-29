@@ -3,7 +3,9 @@ use super::{
     allocations, bits,
     stream::{Storage, Stream},
 };
-use chunkprocessing::{threshold_into, BinaryFilter::*, BinaryView, BinaryViewMut, Comparison};
+use chunkprocessing::{
+    threshold_into, BinaryFilter::*, BinaryView, BinaryViewMut, Comparison, View,
+};
 use std::{hint::black_box, time::Instant};
 
 struct Chain<T> {
@@ -40,16 +42,25 @@ fn count(mask: &[u8]) -> u64 {
 
 fn threshold(src: &[u16], dst: &mut [u8]) {
     threshold_into(
-        chunkprocessing::View::new(src, [src.len() as u64]).unwrap(),
+        chunkprocessing::View::new(
+            src,
+            chunkprocessing::Shape::new([src.len() as u64]).unwrap(),
+        )
+        .unwrap(),
         black_box(128),
         Comparison::GreaterOrEqual,
-        chunkprocessing::ViewMut::new(dst, [src.len() as u64]).unwrap(),
+        chunkprocessing::ViewMut::new(
+            dst,
+            chunkprocessing::Shape::new([src.len() as u64]).unwrap(),
+        )
+        .unwrap(),
     )
     .unwrap();
 }
 
 pub fn trial(shape: [usize; 3], rounds: usize) {
     let [depth, h, w] = shape;
+    let plane = chunkprocessing::Shape::new([h as u64, w as u64]).unwrap();
     let n = h * w;
     let source: Vec<Vec<u16>> = (0..depth)
         .map(|z| {
@@ -157,21 +168,21 @@ pub fn trial(shape: [usize; 3], rounds: usize) {
                 "library" => library.run(
                     |s, z, d| {
                         s.pull(z, d, |i, a| {
-                            BinaryViewMut::packed(a, w)
+                            View::new(&source[i], plane)
                                 .unwrap()
                                 .threshold_into(
-                                    &source[i],
                                     black_box(128),
                                     Comparison::GreaterOrEqual,
+                                    BinaryViewMut::packed(a, plane).unwrap(),
                                 )
                                 .unwrap();
                         })
                     },
                     |z, a| {
-                        let mask = BinaryView::packed(a, w).unwrap();
+                        let mask = BinaryView::packed(a, plane).unwrap();
                         observed += mask.count();
                         if verify {
-                            mask.copy_into(BinaryViewMut::bytes(&mut decoded, w).unwrap())
+                            mask.copy_into(BinaryViewMut::bytes(&mut decoded, plane).unwrap())
                                 .unwrap();
                             assert!(expected[z] == decoded);
                         }

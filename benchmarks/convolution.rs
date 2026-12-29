@@ -120,7 +120,7 @@ pub fn run(case: &str, n: usize, input: &str, output: &str, extra: &[String]) {
                 let domain = Shape::new([n as u64, height as u64, width as u64]).unwrap();
                 let first = z.saturating_sub(radius);
                 let view = |i: usize| {
-                    View::new(window[i], plane)
+                    View::new(window[i], Shape::new(plane).unwrap())
                         .unwrap()
                         .at([(first + i) as u64, 0, 0])
                         .unwrap()
@@ -130,18 +130,23 @@ pub fn run(case: &str, n: usize, input: &str, output: &str, extra: &[String]) {
                     *p = view(i);
                 }
                 let src = Window::slabs(domain, 0, &table[..window.len()]).unwrap();
-                let weights = View::new(&taps, shape.map(|s| s as u64)).unwrap();
-                let dst = ViewMut::new(out, plane)
+                let weights =
+                    View::new(&taps, Shape::new(shape.map(|s| s as u64)).unwrap()).unwrap();
+                let dst = ViewMut::new(out, Shape::new(plane).unwrap())
                     .unwrap()
                     .at([z as u64, 0, 0])
                     .unwrap();
                 convolve_windowed_into(src, weights, dst).unwrap();
             } else {
                 convolve_plane_into(
-                    PlaneWindow::new([n, height, width], z.saturating_sub(radius), window).unwrap(),
+                    PlaneWindow::new(
+                        Shape::new([n as u64, height as u64, width as u64]).unwrap(),
+                        z.saturating_sub(radius),
+                        window,
+                    )
+                    .unwrap(),
                     z,
-                    shape,
-                    &taps,
+                    View::new(&taps, Shape::new(shape.map(|n| n as u64)).unwrap()).unwrap(),
                     out,
                 )
                 .unwrap();

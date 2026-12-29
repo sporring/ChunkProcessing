@@ -11,7 +11,7 @@ mod options;
 mod propagate;
 mod separable;
 pub(crate) mod smoothing;
-use crate::{convolution::rolling, derivative::AnalysisSample, Mode};
+use crate::{convolution::rolling, derivative::AnalysisSample};
 pub use derivative::{gaussian_derivative_into, Derivative};
 pub use integer_derivative::{
     gaussian_derivative_workspace_bytes, gaussian_integer_derivative_into,
@@ -243,12 +243,13 @@ impl Gaussian {
     /// * `options` — Boundary rule, pass order, support and arithmetic settings.
     ///
     /// ```
-    /// use chunkprocessing::{Gaussian, GaussianOptions, Rounding, View, ViewMut};
-    /// let src = View::new(&[0u16, 2, 0], [1, 1, 3])?;
+    /// use chunkprocessing::{Shape, Gaussian, GaussianOptions, Rounding, View, ViewMut};
+    /// let shape = Shape::new([1, 1, 3])?;
+    /// let src = View::new(&[0u16, 2, 0], shape)?;
     /// let options = GaussianOptions { rounding: Rounding::NearestEven, ..Default::default() };
     /// let g = Gaussian::with_options([0., 0., 1.], Some([0, 0, 1]), options)?;
     /// let mut out = [0; 3];
-    /// g.apply(src, &mut [], ViewMut::new(&mut out, [1, 1, 3])?)?;
+    /// g.apply(src, &mut [], ViewMut::new(&mut out, shape)?)?;
     /// assert_eq!(out, [1, 1, 1]);
     /// # Ok::<(), chunkprocessing::ImageError>(())
     /// ```
@@ -323,8 +324,8 @@ impl Gaussian {
     /// * `dst` — Writable view of the target shape, with one result per output position.
     ///
     /// ```
-    /// use chunkprocessing::{Gaussian, View, ViewMut};
-    /// let shape = [2, 2, 2];
+    /// use chunkprocessing::{Shape, Gaussian, View, ViewMut};
+    /// let shape = Shape::new([2, 2, 2])?;
     /// let src = View::new(&[1f32; 8], shape)?;
     /// let g = Gaussian::new([1.; 3])?;
     /// let mut work = vec![0.; g.workspace_len(src.shape())?];
@@ -374,7 +375,7 @@ impl Gaussian {
             return Err(ImageError::Layout);
         }
         let rz = (self.weights[0].len() / 2) as u64;
-        src.require(output, [rz, 0, 0])
+        src.require_boundary(output, [rz, 0, 0], self.options.boundary)
     }
 }
 

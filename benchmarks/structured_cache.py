@@ -82,7 +82,7 @@ def measure(case, libraries, launch, writer):
     expected = reference(src, h, mask, mode, op)
     plans = [
         lib.grey_plan(
-            op, dtype, structure=h, footprint=mask, mode=mode, arithmetic=arithmetic
+            op, dtype, structure=h, footprint=mask, boundary="periodic" if mode == "wrap" else mode, arithmetic=arithmetic
         )
         for lib in libraries
     ]

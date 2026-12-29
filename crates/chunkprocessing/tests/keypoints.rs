@@ -1,3 +1,6 @@
+use chunkprocessing::Shape;
+use chunkprocessing::View;
+use chunkprocessing::ViewMut;
 use chunkprocessing::{
     convolve_xy_plane_into,
     derivative::gradient_plane_with_boundary_into,
@@ -123,7 +126,13 @@ fn strict_threshold_ties_nonfinite_and_capacity() {
     let mut indices = [-1; 3];
     p[1][4] = 1.;
     let peaks = |p: &[[f32; 9]; 3], t, dst: &mut [i32]| {
-        strict_maxima_plane_into(p.each_ref().map(|v| v.as_slice()), [3, 3], t, dst).unwrap()
+        strict_maxima_plane_into(
+            p.each_ref().map(|v| v.as_slice()),
+            Shape::new([3, 3]).unwrap(),
+            t,
+            dst,
+        )
+        .unwrap()
     };
     assert_eq!(peaks(&p, 1., &mut indices[1..]), 1);
     assert_eq!(indices, [-1, 4, -1]);
@@ -151,18 +160,26 @@ fn strict_threshold_ties_nonfinite_and_capacity() {
         center[i] = 4.;
     }
     let planes = [&[0.; 35][..], &center, &[0.; 35]];
-    assert!(strict_maxima_plane_into(planes, [5, 7], 2., &mut out[..14]).is_err());
-    assert!(strict_maxima_plane_into(planes, [5, 6], 2., &mut out).is_err());
-    assert!(strict_maxima_plane_into(planes, [usize::MAX, 7], 2., &mut out).is_err());
+    assert!(
+        strict_maxima_plane_into(planes, Shape::new([5, 7]).unwrap(), 2., &mut out[..14]).is_err()
+    );
+    assert!(strict_maxima_plane_into(planes, Shape::new([5, 6]).unwrap(), 2., &mut out).is_err());
+    assert!(strict_maxima_plane_into(
+        planes,
+        Shape::new([usize::MAX, 7].map(|n| n as u64)).unwrap(),
+        2.,
+        &mut out
+    )
+    .is_err());
     assert_eq!(out, [-1; 17]);
     assert_eq!(
-        strict_maxima_plane_into(planes, [5, 7], 2., &mut out).unwrap(),
+        strict_maxima_plane_into(planes, Shape::new([5, 7]).unwrap(), 2., &mut out).unwrap(),
         3
     );
     assert_eq!(&out[..3], &[8, 12, 24]);
     assert_eq!(out[3..], [-1; 14]);
     assert_eq!(
-        strict_maxima_plane_into([&[0.; 2]; 3], [1, 2], 0., &mut []).unwrap(),
+        strict_maxima_plane_into([&[0.; 2]; 3], Shape::new([1, 2]).unwrap(), 0., &mut []).unwrap(),
         0
     );
 }
@@ -176,7 +193,14 @@ fn physical_xy_edges_do_not_replace_z_neighbors() {
         for boundary in [Replicate, Zero] {
             for axis in [Axis::X, Axis::Y] {
                 let mut out = vec![0.; n];
-                convolve_xy_plane_into(&src, [h, w], axis, &taps, boundary, &mut out).unwrap();
+                convolve_xy_plane_into(
+                    View::new(&src, Shape::new([h as u64, w as u64]).unwrap()).unwrap(),
+                    axis,
+                    &taps,
+                    boundary,
+                    ViewMut::new(&mut out, Shape::new([h as u64, w as u64]).unwrap()).unwrap(),
+                )
+                .unwrap();
                 for (i, &actual) in out.iter().enumerate() {
                     let (step, len, pos) = if axis == Axis::X {
                         (1, w, i % w)
@@ -198,7 +222,12 @@ fn physical_xy_edges_do_not_replace_z_neighbors() {
         }
         let mut g: [Vec<f32>; 3] = std::array::from_fn(|_| vec![77.; n]);
         gradient_plane_with_boundary_into(
-            PlaneWindow::new([3, h, w], 0, &[&vec![7.; n], &src, &vec![1.; n]]).unwrap(),
+            PlaneWindow::new(
+                Shape::new([3, h as u64, w as u64]).unwrap(),
+                0,
+                &[&vec![7.; n], &src, &vec![1.; n]],
+            )
+            .unwrap(),
             1,
             Replicate,
             g.each_mut().map(Vec::as_mut_slice),
@@ -257,14 +286,14 @@ fn hessian_scores_and_replicated_diagonals() {
         let mut f: [Vec<f32>; 6] = std::array::from_fn(|_| vec![0.; h * w]);
         let mut lap = vec![0.; w * h];
         hessian_plane_with_boundary_into(
-            PlaneWindow::new([3, h, w], 0, &refs).unwrap(),
+            PlaneWindow::new(Shape::new([3, h as u64, w as u64]).unwrap(), 0, &refs).unwrap(),
             1,
             Replicate,
             SymmetricMatrix3::from_upper_triangle(f.each_mut().map(Vec::as_mut_slice)),
         )
         .unwrap();
         laplacian_plane_with_boundary_into(
-            PlaneWindow::new([3, h, w], 0, &refs).unwrap(),
+            PlaneWindow::new(Shape::new([3, h as u64, w as u64]).unwrap(), 0, &refs).unwrap(),
             1,
             Replicate,
             [&mut lap],
@@ -296,7 +325,7 @@ fn dog_checks_every_neighbor_and_both_signs() {
             lo.then(|| plane(0)),
             plane(3),
             hi.then(|| plane(6)),
-            [3, 3],
+            Shape::new([3, 3]).unwrap(),
             t,
             &mut dst[1..],
         )?;
@@ -418,7 +447,7 @@ fn dog_is_independent_of_z_groups_and_workers() {
             Some(triple(0)),
             triple(1),
             Some(triple(2)),
-            [7, 13],
+            Shape::new([7, 13]).unwrap(),
             10.,
             &mut dst,
         )

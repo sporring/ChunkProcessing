@@ -2,6 +2,23 @@
 
 ## 0.2.0 (unreleased)
 
+* Use `Boundary::Periodic` in Rust, `boundary="periodic"` in Python and
+  `Boundary.Periodic` in .NET. Gaussian and median share physical boundary
+  rules across volumes and windows. Rebuild both bindings with API revision 3.
+* Rust spectral helpers and FFT plans share `Complex32`. Use `Complex<T>`
+  for generic storage. The independent FFT implementation now lives in
+  the test suite.
+
+* Rust mask operations take the left input as their receiver and write to
+  the last argument. Use `View::threshold_into` and `View::compare_into`
+  for numerical inputs and `mask.logic_into(rhs, op, dst)` for binary inputs.
+
+* Rust now uses [`Shape<D>`](docs/API.md#rust-modules) for image dimensions
+  across views, regions, windows, FFT planning and workspace queries.
+  Plane windows expose `shape()`. Fixed plane convolution accepts a kernel
+  view. XY convolution and slice registration infer dimensions from matching
+  plane views. Python and .NET signatures are unchanged.
+
 * [CPU dispatch](notes/CPU.md#default-image-kernels-by-build-target) now
   enables AVX2 UInt16 maximum on x86-64 Linux and macOS. Intel Mac builds
   group wide five-tap Float32 X passes with AVX and FMA. Windows retains
@@ -13,7 +30,7 @@
 
 * Development packages now identify themselves as `0.2.0.dev1` in Python
   and `0.2.0-dev.1` in Cargo and NuGet. Python and .NET require numerical
-  API revision 2 within ABI 1 and verify their required native exports
+  API revision 3 within ABI 1 and verify their required native exports
   during initialization. See [binding compatibility](spec/bindings.md#numerical-compatibility).
 
 * Python and .NET now expose [all 64 stretch pairs and two-field XYZ

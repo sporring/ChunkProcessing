@@ -1,18 +1,9 @@
 //! Float64 intermediates for integer destinations. The caller owns all variable storage.
-use super::{derivative, Derivative, Mode};
-use crate::{region::Result, ImageError, Scalar, View, ViewMut};
-
-fn elements(shape: [usize; 3]) -> Result<usize> {
-    if shape.contains(&0) {
-        return Err(ImageError::Extent);
-    }
-    shape
-        .into_iter()
-        .try_fold(1usize, |n, v| n.checked_mul(v).ok_or(ImageError::Overflow))
-}
+use super::{derivative, Boundary, Derivative};
+use crate::{region::Result, ImageError, Scalar, Shape, View, ViewMut};
 
 struct Layout {
-    axes: [(usize, Mode); 3],
+    axes: [(usize, Boundary); 3],
     active: usize,
     taps: [usize; 3],
     tile: [usize; 2],
@@ -22,13 +13,12 @@ struct Layout {
 }
 
 fn layout(shape: [usize; 3], p: &Derivative) -> Result<Layout> {
-    elements(shape)?;
     derivative::validate(p)?;
     let mut axes = p.passes;
     let mut active = 0;
     let mut taps = [0; 3];
     let mut len = 0usize;
-    for (axis, mode) in p.passes {
+    for (axis, boundary) in p.passes {
         let s = p.sigma[axis];
         if !s.is_finite() || s < 0. {
             return Err(ImageError::Kernel);
@@ -43,7 +33,7 @@ fn layout(shape: [usize; 3], p: &Derivative) -> Result<Layout> {
             .ok_or(ImageError::Overflow)?;
         taps[axis] = n;
         len = len.checked_add(n).ok_or(ImageError::Overflow)?;
-        axes[active] = (axis, mode);
+        axes[active] = (axis, boundary);
         active += 1;
     }
     for (pass, slot) in p
@@ -89,18 +79,15 @@ fn layout(shape: [usize; 3], p: &Derivative) -> Result<Layout> {
 ///
 /// * `shape` — Logical image dimensions in array order, fastest axis last.
 /// * `params` — Gaussian scales, orders, support radii, pass order and boundary choices.
-pub fn gaussian_derivative_workspace_bytes(
-    shape: [usize; 3],
-    params: &Derivative,
-) -> Result<usize> {
-    Ok(layout(shape, params)?.len * 8)
+pub fn gaussian_derivative_workspace_bytes(shape: Shape<3>, params: &Derivative) -> Result<usize> {
+    Ok(layout(shape.local_extents()?, params)?.len * 8)
 }
 
 #[derive(Clone, Copy)]
 struct Pass<'a> {
     n: usize,
     stride: usize,
-    mode: Mode,
+    boundary: Boundary,
     k: &'a [f64],
     odd: bool,
     fill: f64,
@@ -109,7 +96,16 @@ struct Pass<'a> {
 impl Pass<'_> {
     // CPU numerics: match the sampled floating kernel's farthest-first pairs.
     fn apply(self, i: usize, get: impl Fn(usize) -> f64) -> f64 {
-        let at = |delta| self.mode.boundary(i, delta, self.n).map_or(self.fill, &get);
+        // CPU tuning: resolve the physical edge once for the whole support.
+        let r = self.k.len() / 2;
+        if i >= r && r < self.n - i {
+            return self.sum(get(i), |d| (get(i - d as usize), get(i + d as usize)));
+        }
+        let at = |delta| {
+            self.boundary
+                .offset(i, delta, self.n)
+                .map_or(self.fill, &get)
+        };
         self.sum(get(i), |d| (at(-d), at(d)))
     }
     fn sum(self, center: f64, pair: impl Fn(i64) -> (f64, f64)) -> f64 {
@@ -139,7 +135,7 @@ pub fn gaussian_integer_derivative_into<T: Scalar>(
     work: &mut [f64],
     dst: ViewMut<T, 3>,
 ) -> Result<()> {
-    let shape = src.shape().extents().map(|v| v as usize);
+    let shape = src.shape().local_extents()?;
     let dst = dst.packed_for(src.shape())?;
     let src = src.into_packed()?;
 
@@ -159,13 +155,13 @@ pub fn gaussian_integer_derivative_into<T: Scalar>(
         }
         *k = buf;
     }
-    let [a, b, c] = l.axes.map(|(axis, mode)| Pass {
+    let [a, b, c] = l.axes.map(|(axis, boundary)| Pass {
         n: shape[axis],
         stride: shape[axis + 1..].iter().product(),
-        mode,
+        boundary,
         k: weights[axis],
         odd: !p.orders[axis].is_multiple_of(2),
-        fill: p.cval,
+        fill: boundary.fill(p.cval),
     });
     let (line, cache) = remaining.split_at_mut(l.line);
     let first = |i: usize, j: usize, z: usize| {
@@ -222,14 +218,18 @@ pub fn gaussian_integer_derivative_into<T: Scalar>(
                     if wide {
                         Some(slot)
                     } else {
-                        c.mode.boundary(0, slot as i64 - r as i64, c.n)
+                        c.boundary.offset(0, slot as i64 - r as i64, c.n)
                     },
                     cache,
                 );
             }
             for z in 0..c.n {
                 if !wide && z > 0 {
-                    populate((z - 1) % l.slots, c.mode.boundary(z, r as i64, c.n), cache);
+                    populate(
+                        (z - 1) % l.slots,
+                        c.boundary.offset(z, r as i64, c.n),
+                        cache,
+                    );
                 }
                 for i in 0..rows {
                     for j in 0..cols {

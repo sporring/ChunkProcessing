@@ -42,6 +42,7 @@ FILES = [
     "bindings/dotnet/*.csproj",
     "bindings/dotnet/ChunkProcessing.Memory.csv",
     "benchmarks/Cargo.*",
+    "benchmarks/rustc_deps.py",
     "benchmarks/main.rs",
     "benchmarks/convolution.rs",
     "benchmarks/run.py",
@@ -312,6 +313,7 @@ def collect(args, out, tools, work, meta):
     matrix = not args.fft_only and tools & {"rust", "scipy", "itk", "matlab"}
     if matrix:
         run("sh", rel / "compile.sh")
+        flags.append(f"@{release}/deps.args")
         (lib,) = (release / "rust/release").rglob("libchunkprocessing-*.rlib")
         for name in ("extra", "real"):
             run(
@@ -364,7 +366,9 @@ def collect(args, out, tools, work, meta):
     if "itk" in tools:
         itk = "-DITK_DIR=" + os.environ["ITK_DIR"]
         fft_dir = release / "itk-fft"
-        run("cmake", "-S", b / "study", "-B", fft_dir, "-DCMAKE_BUILD_TYPE=Release", itk)
+        run(
+            "cmake", "-S", b / "study", "-B", fft_dir, "-DCMAKE_BUILD_TYPE=Release", itk
+        )
         run("cmake", "--build", fft_dir)
         run("otool", "-L", fft_dir / "resident-itk")
     if "itk" in tools and matrix:
@@ -380,7 +384,23 @@ def collect(args, out, tools, work, meta):
                 itk,
             )
             run("cmake", "--build", target)
-    if paired(tools) - {"rust"}:
+    if tools & {"direct", "rust", "fft"}:
+        run(
+            "cargo",
+            "build",
+            "--release",
+            "--locked",
+            "--manifest-path",
+            "benchmarks/Cargo.toml",
+            "--bin",
+            "cp-direct",
+            "--features",
+            "fft",
+            "--target-dir",
+            work / "direct-build",
+        )
+        shutil.copy2(work / "direct-build/release/cp-direct", release / "cp-direct")
+    if paired(tools) - {"rust", "direct"}:
         bindings(args, work, out, paired(tools), run)
 
     def binaries():
@@ -397,7 +417,7 @@ def collect(args, out, tools, work, meta):
 
     before = binaries()
     (out / "binaries.json").write_text(json.dumps(before, indent=2))
-    if tools & {"matlab", "scipy", "itk", "fft"}:
+    if tools & {"matlab", "scipy", "itk", "fft", "direct", "rust"}:
         driver(b / "study/external_fft.py")
     if "rust" in tools:
         driver(
@@ -421,7 +441,9 @@ def collect(args, out, tools, work, meta):
         driver(rel / "acquired.py")
         driver(rep / "run.py", "layout")
         driver(rep / "plane.py", "run")
-    if not args.fft_only and paired(tools) - {"rust"}:
+    if tools & {"direct", "rust"}:
+        driver(b / "study/direct.py", "--collect")
+    if not args.fft_only and paired(tools) - {"rust", "direct"}:
         driver(rep / "binding_trials.py", "all")
         if "matlab" in tools:
             driver(rep / "binding_trials.py", "matlab")
@@ -505,7 +527,12 @@ def main():
     parser.add_argument(
         "--fft-only",
         action="store_true",
-        help="refresh Python and .NET FFT measurements, optionally adding --tool itk",
+        help="refresh Rust, Python and .NET FFT measurements, optionally adding --tool itk",
+    )
+    parser.add_argument(
+        "--direct-only",
+        action="store_true",
+        help="direct Rust supplement for the resident FFT and binding tables",
     )
     parser.add_argument("--emd", type=Path, default=L / "build/release/emd_5880.map.gz")
     parser.add_argument(
@@ -535,6 +562,16 @@ def main():
     mode.add_argument("--preflight", action="store_true")
     args = parser.parse_args()
     tools = set() if args.replay else select(args.tool)
+    if args.direct_only:
+        if (
+            args.tool
+            or args.fft_only
+            or args.packages
+            or args.reuse_rust
+            or args.replay
+        ):
+            parser.error("--direct-only measures the current Rust source in isolation")
+        tools = {"direct"}
     if args.fft_only:
         if (args.tool and tools != {"itk"}) or args.replay or args.reuse_rust:
             parser.error("--fft-only supports Python and .NET plus optional --tool itk")
@@ -606,6 +643,8 @@ def main():
     print(
         out,
         (6, 0) if args.fft_only else required(tools),
+        "direct comparison processes:",
+        (2 if args.smoke else 6) if tools & {"direct", "rust"} else 0,
         "additional resident FFT launches:",
         len(list(schedule(tools, args.smoke))),
         flush=True,
@@ -615,7 +654,9 @@ def main():
         "start": now(),
         "tools": sorted(tools),
         "argv": sys.argv,
-        "bindings": "supplied " + args.version
+        "bindings": "direct Rust only"
+        if args.direct_only
+        else "supplied " + args.version
         if args.packages
         else "development from snapshot",
         "status": "incomplete",
@@ -641,6 +682,11 @@ def main():
         elif kind in ("measurement", "replay"):
             script = out / "source/benchmarks/layout/study/evidence.py"
             subprocess.run([*PY, script, "--assemble"], check=True)
+        if tools & {"direct", "rust"} and kind == "smoke":
+            subprocess.run(
+                [*PY, out / "source/benchmarks/layout/study/direct.py", "--assemble"],
+                check=True,
+            )
         meta["status"] = "complete" if kind == "measurement" else kind + " passed"
     except BaseException:  # noqa: BLE001 - preserve partial data and return failure
         meta["error"] = traceback.format_exc()

@@ -5,8 +5,8 @@ pub struct Neighborhood<'a, T> {
     /// Active displacements from the anchor in ZYX order.
     pub offsets: &'a [[i32; 3]],
     /// Border rule at the physical domain.
-    pub mode: Mode,
-    /// Exterior sample used by constant mode.
+    pub boundary: Boundary,
+    /// Exterior sample used by constant extension.
     pub cval: T,
 }
 
@@ -101,9 +101,9 @@ impl<T: GreySample> Neighborhood<'_, T> {
                     let (sy, shift) = if rows == h {
                         (Some(0), sign * dy as i64)
                     } else {
-                        (self.mode.boundary(y, sign * dy as i64, h), 0)
+                        (self.boundary.offset(y, sign * dy as i64, h), 0)
                     };
-                    let sz = self.mode.boundary(z, sign * dz as i64, depth);
+                    let sz = self.boundary.offset(z, sign * dz as i64, depth);
                     let plane = sz.zip(sy).map(|(pz, py)| {
                         let key = py * depth + pz;
                         let slot = key % slots;
@@ -115,7 +115,7 @@ impl<T: GreySample> Neighborhood<'_, T> {
                         &*buf
                     });
                     combine(
-                        (self.mode, self.cval),
+                        (self.boundary, self.boundary.fill(self.cval)),
                         plane,
                         out,
                         w,
@@ -151,11 +151,11 @@ impl<T: GreySample> Neighborhood<'_, T> {
         out.fill(if max { T::LOW } else { T::HIGH });
         for &[dz, dy, dx] in self.offsets {
             let plane = self
-                .mode
-                .boundary(z, sign * dz as i64, d)
+                .boundary
+                .offset(z, sign * dz as i64, d)
                 .map(|p| &src[p * h * w..(p + 1) * h * w]);
             combine(
-                (self.mode, self.cval),
+                (self.boundary, self.boundary.fill(self.cval)),
                 plane,
                 out,
                 w,
@@ -206,8 +206,8 @@ impl<T: GreySample> Neighborhood<'_, T> {
                 let best = &mut block[..out.len()];
                 best.fill(initial);
                 for &[dz, dy, dx] in self.offsets {
-                    let z = self.mode.boundary(i / h, dz.into(), d);
-                    let y = self.mode.boundary(i % h, dy.into(), h);
+                    let z = self.boundary.offset(i / h, dz.into(), d);
+                    let y = self.boundary.offset(i % h, dy.into(), h);
                     let source = z.zip(y).map(|(z, y)| &src[(z * h + y) * w..][..w]);
                     let merge = |a: T, b: T| {
                         if max {
@@ -218,7 +218,7 @@ impl<T: GreySample> Neighborhood<'_, T> {
                     };
                     let Some(source) = source else {
                         for v in &mut *best {
-                            *v = merge(*v, self.cval);
+                            *v = merge(*v, self.boundary.fill(self.cval));
                         }
                         continue;
                     };
@@ -231,9 +231,9 @@ impl<T: GreySample> Neighborhood<'_, T> {
                         .min(best.len());
                     let border = |j: usize, v: &mut T| {
                         let value = self
-                            .mode
-                            .boundary(x + j, dx, w)
-                            .map_or(self.cval, |q| source[q]);
+                            .boundary
+                            .offset(x + j, dx, w)
+                            .map_or(self.boundary.fill(self.cval), |q| source[q]);
                         *v = merge(*v, value);
                     };
                     for (j, v) in best[..lo].iter_mut().enumerate() {
@@ -286,8 +286,8 @@ impl<T: GreySample> Neighborhood<'_, T> {
                 let mut remaining = &mut rows[..];
                 for group in self.offsets.chunk_by(|a, b| a[..2] == b[..2]) {
                     let [dz, dy, _] = group[0];
-                    let z = self.mode.boundary(i / h, dz.into(), d);
-                    let y = self.mode.boundary(i % h, dy.into(), h);
+                    let z = self.boundary.offset(i / h, dz.into(), d);
+                    let y = self.boundary.offset(i % h, dy.into(), h);
                     let source = z.zip(y).map_or(src.len(), |(z, y)| (z * h + y) * w);
                     let (votes, rest) = remaining.split_at_mut(group.len());
                     votes.fill(source);
@@ -298,11 +298,11 @@ impl<T: GreySample> Neighborhood<'_, T> {
                         work.iter_mut().zip(rows.iter()).zip(self.offsets)
                     {
                         *sample = self
-                            .mode
-                            .boundary(x, dx.into(), w)
+                            .boundary
+                            .offset(x, dx.into(), w)
                             .and_then(|q| src.get(*row + q))
                             .copied()
-                            .unwrap_or(self.cval);
+                            .unwrap_or(self.boundary.fill(self.cval));
                     }
                     out[x] = U::finish(T::select_middle(work));
                 }
@@ -318,7 +318,10 @@ impl<T: GreySample> Neighborhood<'_, T> {
                 let interior = |rows: &[usize], work: &mut [T], out: &mut [U]| {
                     for (x, v) in out.iter_mut().enumerate() {
                         for (sample, row) in work.iter_mut().zip(rows.iter()) {
-                            *sample = src.get(*row + x).copied().unwrap_or(self.cval);
+                            *sample = src
+                                .get(*row + x)
+                                .copied()
+                                .unwrap_or(self.boundary.fill(self.cval));
                         }
                         *v = U::finish(T::select_middle(work));
                     }

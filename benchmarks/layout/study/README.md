@@ -6,11 +6,30 @@ results carry their own revision and source fingerprint.
 
     sh benchmarks/layout/study/m1.sh --tool rust
 
+For the direct Rust rows in the resident FFT and binding tables alone run
+
+    sh benchmarks/layout/study/m1.sh --direct-only
+
+This standalone supplement requires native arm64 Python with NumPy, Rust
+with Cargo and the development checkout beside ChunkProcessingReport.
+It needs no installed ChunkProcessing bindings or other benchmark tools.
+Allow a few minutes on AC with Low Power Mode disabled and 12 GiB free disk.
+The [protocol](external.md#direct-rust-supplement) includes fresh planning
+and temporary storage for each FFT direction, with a separate prepared
+control. The six binding-table cases use the archived fixture hashes.
+
+Use `results/fft-resident.tex` and `results/public.tex` from the timestamped
+`target/manuscript/` output. These are replacement fragments. The other
+rows retain their original campaigns. See `results/DIRECT.md` and
+`analysis/summary/direct-checks.csv`. Raw data live in `fft/` and `direct/`.
+Run `python3 -B source/benchmarks/layout/study/evidence.py` from the
+extracted archive to verify its checksums and reconstruct the summaries.
+
 To refresh only the two FFT comparisons after an engine change run
 
     sh benchmarks/layout/study/m1.sh --fft-only
 
-This supplement measures the Python resident transform at 256³ and
+This supplement measures the direct Rust, prepared Rust and Python resident transforms at 256³ and
 512³ and the two .NET spectral storage layouts at 512³. Use three
 fresh processes per setting and four pairs per process as in the
 original studies. Preserve the checks, peak RSS and native image checks.
@@ -79,7 +98,7 @@ separate so it cannot silently combine builds or power sessions.
 
 | Selection | Fresh measurements |
 |---|---|
-| `--tool rust` (default) | 385 primary launches including .NET FFT, separate traversal experiments and 33 repeat records including Python and .NET |
+| `--tool rust` (default) | 385 primary launches including .NET FFT, separate traversal experiments and 33 repeat records including Python and .NET, plus six direct Rust processes and 18 resident FFT launches |
 | `--tool python` | Python and the paired small NumPy/SciPy calls |
 | `--tool dotnet` | Public volume and plane calls, private labelling diagnostic and FFT |
 | `--tool scipy` or `--tool numpy` | Both array libraries, including Python in the paired trials and resident FFT |

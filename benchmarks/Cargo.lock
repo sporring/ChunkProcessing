@@ -14,6 +14,7 @@ version = "0.2.0-dev.1"
 dependencies = [
  "chunkprocessing-cpu",
  "chunkprocessing-fft",
+ "num-complex",
  "realfft",
  "rustfft",
 ]

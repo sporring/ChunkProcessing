@@ -44,7 +44,7 @@ def operations(t):
     yield (
         "median",
         "MedianInto",
-        image + [("value", "u32", "radius"), ("flag", "reflect", "false")] + output + work,
+        image + [("value", "u32", "radius"), ("median_boundary",)] + output + work,
     )
     yield "resize", "ResizeInto", image + [("shape", "output"), ("flag", "linear", "true")] + output
     if t != "mask":
@@ -118,7 +118,7 @@ def integer_extensions(t, rust, header, managed):
         name = f"cp_v1_median_volume_{t}_{u}"
         rust.append(f"median!({name}, {t}, {u});")
         args = [("shape", "shape"), ("read", t, "src"), ("value", "u32", "radius"),
-                ("value", "u8", "reflect"), ("write", u, "dst"), ("write", t, "scratch")]
+                ("value", "u8", "boundary"), ("write", u, "dst"), ("write", t, "scratch")]
         declare(t, "median", name, None, args, header, managed)
         for op in ("rectangle", "neighborhood"):
             name = f"cp_v1_{op}_volume_{t}_{u}"
@@ -274,7 +274,9 @@ def generate():
     header = [
         BEGIN,
         """/* All lengths in elements. Threshold inclusive flag 0 for > or 1 for >=.
-   Median reflect flag 0 for zero or 1 for reflect. Resize linear flag 0 for nearest
+   Median boundary 0..5 = zero, reflect, mirror, nearest, periodic, constant.
+   Array boundary 0..5 = reflect, mirror, nearest, periodic, constant, zero.
+   Resize linear flag 0 for nearest
    or 1 for linear. Mask reads nonzero as true and permits nearest only.
    Gaussian takes three sigmas and either NULL or three radii.
    Analysis method 0 = centered, 1 = sampled Gaussian, 2 = centered4.
@@ -303,7 +305,8 @@ public static unsafe partial class Native
                 rust.append(f"sobel!({name}, {ty}, {params[-1][1]}, {func});")
             else:
                 rust.append(f"{op}!({name}, {ty});")
-            declare(t, op, name, None, params, header, managed)
+            method = "GaussianZyxInto" if op == "gaussian_mode" else None
+            declare(t, op, name, method, params, header, managed)
         if t not in WIDE:
             integer_extensions(t, rust, header, managed)
         for op, method, params in operations(t):
@@ -321,7 +324,7 @@ public static unsafe partial class Native
                 rust.append(f"correlate!({name}, {ty}, {params[3][1]}, {apply});")
             else:
                 rust.append(f"{op}!({name}, {ty});")
-            declare(t, op, name, method, params, header, managed)
+            declare(t, op, name, None if op == "gaussian" else method, params, header, managed)
         if t in WIDE:
             declare(t, "compare", f"cp_v1_compare_{t}", "CompareInto", [
                 ("relation",), ("read", t, "a"), ("read", t, "b"), ("write", "u8", "dst")
@@ -378,9 +381,9 @@ SUMMARIES = {
     "ThresholdInto": "Write byte 1 for samples greater than or equal to level and 0 otherwise.",
     "MaximumInto": "Write the reflected 3×3×3 maximum of a dense ZYX volume.",
     "MinimumInto": "Write the reflected 3×3×3 minimum of a dense ZYX volume.",
-    "MedianInto": "Select the median with zero or reflected exterior. Supply at least (2r+1)^k scratch elements for k nonsingleton axes. See MedianPreferredScratchLength for optional integer workspace.",
+    "MedianInto": "Select the median using the chosen boundary rule. Supply at least (2r+1)^k scratch elements for k nonsingleton axes. See MedianPreferredScratchLength for optional integer workspace.",
     "CorrelateInto": "Apply an odd ZYX kernel in stored order with zero exterior. Use disjoint source and destination spans.",
-    "GaussianZyxInto": "Smooth in ZYX order with reflected edges and Float64 sums. Supply three scales in samples. Zero skips an axis. Radius defaults to floor(4*sigma + 0.5). Integer results truncate toward zero after each pass. Provide one XY scratch plane per active axis after the first.",
+    "GaussianZyxInto": "Smooth in ZYX order with Float64 sums and reflection by default. Supply three scales in samples. Zero skips an axis. Radius defaults to floor(4*sigma + 0.5). Integer results truncate toward zero after each pass. Provide one XY scratch plane per active axis after the first.",
     "ResizeInto": "Resize a dense ZYX volume with aligned endpoints, using linear or nearest interpolation.",
     "Resample2DInto": "Resample one XY plane at the requested spacing with nearest or linear interpolation.",
     "ResizePairInto": "Resample two XY planes and interpolate at zFraction between them.",
@@ -415,7 +418,7 @@ PARAMETERS = {
     "weights": "Coefficients in ZYX sampling order, centered on the output sample.",
     "radius": "Nonnegative support on either side of the center on each active axis.",
     "scratch": "Reusable typed storage, disjoint from both image spans.",
-    "reflect": "Repeat the edge sample when reflecting. False counts exterior zeros.",
+    "boundary": "Physical edge rule. Periodic wraps to the opposite edge. Constant supplies zero.",
     "linear": "True interpolates adjacent samples. False selects the nearest sample.",
     "sigma": "Three nonnegative standard deviations in ZYX sample units. Zero skips an axis.",
     "mode": "Nearest sample or linear interpolation.",
@@ -510,6 +513,14 @@ def declare(t, op, name, method, params, header, managed):
             public.append(("Shape3 " if kind == "shape" else "Shape2 ") + p[0])
             for axis in ("Depth", "Height", "Width") if kind == "shape" else ("Height", "Width"):
                 arg("u64", p[0] + axis, p[0] + "." + axis)
+        elif kind == "median_boundary":
+            optional.append("Boundary boundary = Boundary.Zero")
+            arg("u8", "boundary", "(byte)boundary")
+        elif op == "gaussian_mode" and method and p[-1] == "boundary":
+            optional.append("Boundary boundary = Boundary.Reflect")
+            arg("u8", "boundary", "ArrayBoundary(boundary)")
+        elif op == "gaussian_mode" and method and p[-1] == "cval":
+            arg("f64", "cval", "0.0")
         elif kind == "flag":
             optional.append(f"bool {p[0]} = {p[1]}")
             arg("u8", p[0], f"(byte)({p[0]} ? 1 : 0)")

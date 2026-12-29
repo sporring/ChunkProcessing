@@ -35,7 +35,7 @@ fn oracle(input: &[u16], r: usize) -> Vec<u16> {
 }
 
 fn run(levels: &str, shift: u32) {
-    let dims = [D as u64, H as u64, W as u64];
+    let dims = Shape::new([D as u64, H as u64, W as u64]).unwrap();
     let mut seed = 179u32;
     let input: Vec<_> = (0..D * H * W)
         .map(|_| {
@@ -48,7 +48,7 @@ fn run(levels: &str, shift: u32) {
         .iter()
         .enumerate()
         .map(|(z, p)| {
-            View::new(p, [1, H as u64, W as u64])
+            View::new(p, Shape::new([1, H as u64, W as u64]).unwrap())
                 .unwrap()
                 .at([z as u64, 0, 0])
                 .unwrap()
@@ -56,10 +56,7 @@ fn run(levels: &str, shift: u32) {
         .collect();
     let layouts = [
         ("dense", Window::whole(&input, dims).unwrap()),
-        (
-            "slabs",
-            Window::slabs(Shape::new(dims).unwrap(), 0, &views).unwrap(),
-        ),
+        ("slabs", Window::slabs(dims, 0, &views).unwrap()),
     ];
     let mut output = vec![0; input.len()];
     for r in 1..=3 {

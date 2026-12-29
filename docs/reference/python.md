@@ -1,9 +1,9 @@
 # Python API reference
 
-Use `import chunkprocessing as cp` for numerical operations. The examples in the
-[API guide](../API.md) show how to allocate outputs and reuse scratch.
-This reference covers v0.2.0 in development. See the [Python contract](../../spec/python.md)
-for supported layouts and numerical conventions.
+Import `chunkprocessing` as `cp` to use the numerical operations described here.
+The [API guide](../API.md) introduces the design and shows how to allocate outputs
+and reuse scratch. This reference covers v0.2.0 in development. For supported
+layouts and numerical conventions, see the [Python contract](../../spec/python.md).
 
 ## Contents
 
@@ -28,31 +28,30 @@ for supported layouts and numerical conventions.
 
 ## Working with arrays
 
-Synchronous whole-array and borrowed-window operations using the matching Rust shared library.
+Process NumPy arrays synchronously with the matching Rust library.
 
-Use disjoint writable destinations. Keep inputs immutable and do not resize
-or concurrently access writable storage during a call. No pixel data is copied
-across the binding. Labeling returns a count and float_bounds returns scalars.
-Image kernels return their destinations.
+Most image operations write into a destination supplied by the caller and
+return that same array. Labeling returns a component count, and float_bounds
+returns scalar values. The binding borrows pixel data without copying it.
+Keep inputs unchanged and writable arrays disjoint for the duration of a call.
+Do not resize or access writable storage concurrently while a call is running.
 
-Use native-endian, aligned, C-contiguous NumPy arrays. Sampling also
-borrows positive-stride source channels, crops and transposes. Spatial shapes
-are (height, width) or (depth, height, width). The common real dtypes are
-uint8, int8, uint16, int16, uint32, int32, float32 and float64. Masks
-use bool by default. PackedMask explicitly borrows native UInt64 words.
-Threshold, minimum, maximum, median, labeling, EDT and point
-sampling also accept int64 and uint64. FFT plans use complex64 for spectra
-and complex input.
-Plan scratch sizes count elements unless marked as bytes.
+Arrays must normally be native-endian, aligned and C-contiguous. Sampling also
+accepts supported positive-stride source channels, crops and transposes.
+Spatial shapes are (height, width) or (depth, height, width). Common real
+dtypes are uint8, int8, uint16, int16, uint32, int32, float32 and float64.
+Masks use bool by default, while PackedMask borrows native UInt64 words.
+Threshold, minimum, maximum, median, labeling, EDT and point sampling also
+accept int64 and uint64. FFT plans use complex64 for complex input and spectra.
+Plan scratch sizes count elements unless the documentation specifies bytes.
 
-The wheel loads its adjacent numerical library. For a source build or an
-explicit override, set CHUNKPROCESSING_LIB before the first call.
-For explicit selection, use open_backend(). Missing or incompatible builds
-raise BackendUnavailableError. Invalid parameters, incompatible
-buffers or insufficient scratch generally raise ValueError. Discard
-output if execution fails.
+The wheel loads its accompanying numerical library. For a source build or an
+explicit override, set CHUNKPROCESSING_LIB before the first call. Alternatively,
+open_backend() selects a library explicitly. Missing or incompatible builds raise
+BackendUnavailableError. Invalid parameters, incompatible buffers and
+insufficient scratch generally raise ValueError. Discard output if execution fails.
 
-`cp.API_REVISION` is `2` for this interface.
+`cp.API_REVISION` is `3` for this interface.
 
 ## Backend selection
 
@@ -396,7 +395,7 @@ Each result uses radius one on all three axes. No image scratch is needed.
 ### `cp.median_into`
 
 ```python
-cp.median_into(src, radius, out, *, mode='zero', scratch=None, policy='total')
+cp.median_into(src, radius, out, *, boundary='zero', scratch=None, policy='total')
 ```
 
 Odd median on nonsingleton axes.
@@ -406,7 +405,7 @@ Odd median on nonsingleton axes.
 - `src` (`ndarray`) — Nonempty ZYX volume. Numeric and Boolean samples are supported.
 - `radius` (`int`) — Nonnegative radius. Width is 2*radius + 1.
 - `out` (`ndarray`) — Writable destination with the input shape and dtype.
-- `mode` (`{"zero", "reflect"}, optional`) — Count exterior zeros by default. Reflection repeats the edge sample.
+- `boundary` (`str, optional`) — Choose zero (default), reflect, mirror, nearest, periodic or constant. Constant uses zero.
 - `scratch` (`ndarray, optional`) — Flat writable workspace in the source dtype, disjoint from src and out. The minimum is width**k elements, where k counts axes longer than one. Omit for minimum allocation. If the preferred length is available, the kernel may overwrite that entire prefix. Pass only the minimum slice to preserve the rest of a larger array.
 - `policy` (`{"total", "propagate"}, optional`) — Floats use total order by default. Only floating inputs accept "propagate", which returns NaN for any NaN in the neighborhood.
 
@@ -458,7 +457,7 @@ applies to median_into. For median_plan use plan.workspace(shape).
 ### `cp.median_plan`
 
 ```python
-cp.median_plan(dtype, size=None, footprint=None, origin=0, mode='reflect', cval=0, *, axes=None, policy='total')
+cp.median_plan(dtype, size=None, footprint=None, origin=0, boundary='reflect', cval=0, *, axes=None, policy='total')
 ```
 
 Reusable upper-median plan for a box or a Boolean footprint.
@@ -469,7 +468,7 @@ Reusable upper-median plan for a box or a Boolean footprint.
 - `size` (`int or tuple of int, optional`) — Positive widths on the selected axes.
 - `footprint` (`ndarray of bool, optional`) — Active votes on the selected axes. At least one entry must be true.
 - `origin` (`int or tuple of int, optional`) — Anchor offset from floor(size/2) on each selected axis.
-- `mode` (`str, optional`) — Physical border rule. Choose reflect (repeat endpoints), mirror, nearest, wrap or constant.
+- `boundary` (`str, optional`) — Physical border rule. Choose reflect (repeat endpoints), mirror, nearest, periodic, zero or constant.
 - `cval` (`scalar, optional`) — Exterior value for constant boundaries.
 - `axes` (`tuple of int, optional`) — Distinct axes in pass order. Negative indices count from the end. Default is all axes.
 - `policy` (`{"total", "propagate"}, optional`) — For floats select total ordering or propagate any active NaN. Propagation requires a flat footprint.
@@ -499,7 +498,7 @@ only the selected value.
 ### `cp.grey_plan`
 
 ```python
-cp.grey_plan(kind, dtype, footprint=None, origin=0, mode='reflect', cval=0, *, size=None, axes=None, structure=None, arithmetic='typed', policy='total')
+cp.grey_plan(kind, dtype, footprint=None, origin=0, boundary='reflect', cval=0, *, size=None, axes=None, structure=None, arithmetic='typed', policy='total')
 ```
 
 Plan grayscale filtering.
@@ -510,7 +509,7 @@ Plan grayscale filtering.
 - `dtype` (`dtype-like`) — Source sample type.
 - `footprint` (`ndarray of bool, optional`) — Active votes on the selected axes. At least one entry must be true.
 - `origin` (`int or tuple of int, optional`) — Anchor offset from floor(size/2) on each selected axis.
-- `mode` (`str or tuple of str, optional`) — Reflect, mirror, nearest, wrap or constant in lowercase. Rectangular extrema also accept one mode per selected axis.
+- `boundary` (`str or tuple of str, optional`) — Reflect, mirror, nearest, periodic, zero or constant in lowercase. Rectangular extrema also accept one boundary per selected axis.
 - `cval` (`scalar, optional`) — Exterior value for constant boundaries.
 - `size` (`int or tuple of int, optional`) — Positive widths on the selected axes.
 - `axes` (`tuple of int, optional`) — Distinct axes in pass order. Negative indices count from the end. Default is all axes.
@@ -592,7 +591,7 @@ Outside samples are zero.
 ### `cp.gaussian_into`
 
 ```python
-cp.gaussian_into(src, sigma, out, *, order=0, radius=None, scratch=None, mode='reflect', cval=0, axes=None, policy='standard')
+cp.gaussian_into(src, sigma, out, *, order=0, radius=None, scratch=None, boundary='reflect', cval=0, axes=None, policy='standard')
 ```
 
 Smooth selected axes or compute one floating first partial with order.
@@ -604,8 +603,8 @@ Smooth selected axes or compute one floating first partial with order.
 - `out` (`ndarray`) — Same shape and dtype, or float32 or float64 for integer input with at least one positive smoothing scale.
 - `order` (`int or tuple of int, optional`) — Zero smooths. For one first partial specify a single 1 and otherwise zeros. Partials require matching floats, increasing axes and reflect or nearest.
 - `radius` (`int or tuple of int, optional`) — Nonnegative support radius per selected axis. Default is floor(4*sigma + 0.5).
-- `scratch` (`ndarray, optional`) — Flat output-typed scratch. For mixed types, reordered axes or per-axis modes use max(src.shape) elements. Otherwise use H*W*max(0, number of positive scales - 1). Allocated if omitted.
-- `mode` (`str or tuple of str, optional`) — Reflect, mirror, nearest, wrap or constant in lowercase, once or per selected axis. Default is reflect, which repeats the edge sample. Use nearest to replicate the edge or constant with cval=0 for zeros.
+- `scratch` (`ndarray, optional`) — Flat output-typed scratch. For mixed types, reordered axes or per-axis rules use max(src.shape) elements. Otherwise use H*W*max(0, number of positive scales - 1). Allocated if omitted.
+- `boundary` (`str or tuple of str, optional`) — Reflect, mirror, nearest, periodic, zero or constant in lowercase, once or per selected axis. Default is reflect, which repeats the edge sample. Use nearest to replicate the edge or constant with cval=0 for zeros.
 - `cval` (`scalar, optional`) — Exterior value for constant boundaries.
 - `axes` (`tuple of int, optional`) — Distinct axes in pass order. Negative indices count from the end. Default is all axes.
 - `policy` (`{"standard", "propagate", "auto"}, optional`) — For matching floats select propagate to omit zero taps and propagate active NaNs and infinity signs. Auto uses standard smoothing unless samples or constant padding contain negative zero, nonfinite samples or magnitudes above one quarter of the Float64 maximum. Padding must be finite. Auto and propagate require order zero.
@@ -619,7 +618,7 @@ Smooth selected axes or compute one floating first partial with order.
 Also exported as gaussian_into. Values are stored in the destination dtype
 between separable passes. Matching integer smoothing uses Float64
 sums and truncates toward zero after each pass. Choose a floating
-output to retain fractional values. Changing mode leaves the support
+output to retain fractional values. Changing boundary leaves the support
 and axis order unchanged. Float64 propagation preserves finite constants
 and local bounds without a preliminary scan. Standard smoothing can round
 a finite constant by a few last bits. Auto decides once for the whole
@@ -629,7 +628,7 @@ independent regions must give the same rounding throughout.
 ### `cp.gaussian_zyx_into`
 
 ```python
-cp.gaussian_zyx_into(src, sigma, out, *, order=0, radius=None, scratch=None, mode='reflect', cval=0, axes=None, policy='standard')
+cp.gaussian_zyx_into(src, sigma, out, *, order=0, radius=None, scratch=None, boundary='reflect', cval=0, axes=None, policy='standard')
 ```
 
 Smooth selected axes or compute one floating first partial with order.
@@ -641,8 +640,8 @@ Smooth selected axes or compute one floating first partial with order.
 - `out` (`ndarray`) — Same shape and dtype, or float32 or float64 for integer input with at least one positive smoothing scale.
 - `order` (`int or tuple of int, optional`) — Zero smooths. For one first partial specify a single 1 and otherwise zeros. Partials require matching floats, increasing axes and reflect or nearest.
 - `radius` (`int or tuple of int, optional`) — Nonnegative support radius per selected axis. Default is floor(4*sigma + 0.5).
-- `scratch` (`ndarray, optional`) — Flat output-typed scratch. For mixed types, reordered axes or per-axis modes use max(src.shape) elements. Otherwise use H*W*max(0, number of positive scales - 1). Allocated if omitted.
-- `mode` (`str or tuple of str, optional`) — Reflect, mirror, nearest, wrap or constant in lowercase, once or per selected axis. Default is reflect, which repeats the edge sample. Use nearest to replicate the edge or constant with cval=0 for zeros.
+- `scratch` (`ndarray, optional`) — Flat output-typed scratch. For mixed types, reordered axes or per-axis rules use max(src.shape) elements. Otherwise use H*W*max(0, number of positive scales - 1). Allocated if omitted.
+- `boundary` (`str or tuple of str, optional`) — Reflect, mirror, nearest, periodic, zero or constant in lowercase, once or per selected axis. Default is reflect, which repeats the edge sample. Use nearest to replicate the edge or constant with cval=0 for zeros.
 - `cval` (`scalar, optional`) — Exterior value for constant boundaries.
 - `axes` (`tuple of int, optional`) — Distinct axes in pass order. Negative indices count from the end. Default is all axes.
 - `policy` (`{"standard", "propagate", "auto"}, optional`) — For matching floats select propagate to omit zero taps and propagate active NaNs and infinity signs. Auto uses standard smoothing unless samples or constant padding contain negative zero, nonfinite samples or magnitudes above one quarter of the Float64 maximum. Padding must be finite. Auto and propagate require order zero.
@@ -656,7 +655,7 @@ Smooth selected axes or compute one floating first partial with order.
 Also exported as gaussian_into. Values are stored in the destination dtype
 between separable passes. Matching integer smoothing uses Float64
 sums and truncates toward zero after each pass. Choose a floating
-output to retain fractional values. Changing mode leaves the support
+output to retain fractional values. Changing boundary leaves the support
 and axis order unchanged. Float64 propagation preserves finite constants
 and local bounds without a preliminary scan. Standard smoothing can round
 a finite constant by a few last bits. Auto decides once for the whole
@@ -666,7 +665,7 @@ independent regions must give the same rounding throughout.
 ### `cp.gaussian_derivative_into`
 
 ```python
-cp.gaussian_derivative_into(src, sigma, out, *, order, axes=None, radius=None, mode='reflect', cval=0, scratch=None)
+cp.gaussian_derivative_into(src, sigma, out, *, order, axes=None, radius=None, boundary='reflect', cval=0, scratch=None)
 ```
 
 Write Gaussian derivatives of orders 0–6 in selected axis order.
@@ -679,7 +678,7 @@ Write Gaussian derivatives of orders 0–6 in selected axis order.
 - `order` (`int or tuple of int`) — Orders 0 to 6 in axes order, including at least one derivative.
 - `axes` (`tuple of int, optional`) — Distinct axes in pass order. Negative indices count from the end. Default is all axes.
 - `radius` (`int or tuple of int, optional`) — Nonnegative support radius per selected axis. Default is floor(4*sigma + 0.5).
-- `mode` (`str or tuple of str, optional`) — Reflect, mirror, nearest, wrap or constant in lowercase, once or per selected axis.
+- `boundary` (`str or tuple of str, optional`) — Reflect, mirror, nearest, periodic, zero or constant in lowercase, once or per selected axis.
 - `cval` (`scalar, optional`) — Exterior value for constant boundaries.
 - `scratch` (`ndarray, optional`) — For floating output, max(src.shape) output elements. For matching integers, supply gaussian_derivative_workspace_bytes(...) // 8 float64 elements. Allocate automatically if omitted.
 
@@ -696,7 +695,7 @@ scale skips even a requested derivative.
 ### `cp.gaussian_derivative_workspace_bytes`
 
 ```python
-cp.gaussian_derivative_workspace_bytes(shape, dtype, sigma, *, order, axes=None, radius=None, mode='reflect')
+cp.gaussian_derivative_workspace_bytes(shape, dtype, sigma, *, order, axes=None, radius=None, boundary='reflect')
 ```
 
 Return scratch bytes for matching integer Gaussian derivatives.
@@ -709,7 +708,8 @@ Return scratch bytes for matching integer Gaussian derivatives.
 - `order` (`int or tuple`) — Orders 0 to 6 in pass order, including at least one derivative.
 - `axes` (`tuple of int`) — Distinct axes in pass order. By default use all axes.
 - `radius` (`int or tuple`) — Half widths, defaulting to floor(4*sigma + 0.5).
-- `mode` (`str or tuple`) — Boundary per selected axis, one of reflect, mirror, nearest, wrap or constant.
+- `boundary` (`str`) — Physical edge rule. Periodic support across Z requires full depth.
+- `boundary` (`str or tuple`) — Boundary per selected axis, one of reflect, mirror, nearest, periodic, zero or constant.
 
 **Returns**
 
@@ -745,16 +745,16 @@ Zero-exterior Float32 difference on ZYX axis 0–2, order 1–6.
 ### `cp.gradient3_into`
 
 ```python
-cp.gradient3_into(src, out, *, mode='zero')
+cp.gradient3_into(src, out, *, boundary='zero')
 ```
 
-First differences into three Float32 XYZ arrays. Mode applies to XY.
+First differences into three Float32 XYZ arrays. The boundary rule applies to XY.
 
 **Parameters**
 
 - `src` (`ndarray`) — Dense float32 volume in ZYX order.
 - `out` (`sequence of ndarray`) — Three writable float32 fields in XYZ order.
-- `mode` (`str`) — Choose "zero" or "replicate" for XY. The Z exterior remains zero.
+- `boundary` (`str`) — Choose "zero" or "replicate" for XY. The Z exterior remains zero.
 
 **Returns**
 
@@ -763,16 +763,16 @@ First differences into three Float32 XYZ arrays. Mode applies to XY.
 ### `cp.hessian3_into`
 
 ```python
-cp.hessian3_into(src, out, *, mode='zero')
+cp.hessian3_into(src, out, *, boundary='zero')
 ```
 
-Write Float32 XX, XY, XZ, YY, YZ, ZZ. Mode applies to XY.
+Write Float32 XX, XY, XZ, YY, YZ, ZZ. The boundary rule applies to XY.
 
 **Parameters**
 
 - `src` (`ndarray`) — Dense float32 volume in ZYX order.
 - `out` (`sequence of ndarray`) — Six writable float32 fields in XX, XY, XZ, YY, YZ, ZZ order.
-- `mode` (`str`) — Choose "zero" or "replicate" for XY. The Z exterior remains zero.
+- `boundary` (`str`) — Choose "zero" or "replicate" for XY. The Z exterior remains zero.
 
 **Returns**
 
@@ -781,16 +781,16 @@ Write Float32 XX, XY, XZ, YY, YZ, ZZ. Mode applies to XY.
 ### `cp.laplacian_into`
 
 ```python
-cp.laplacian_into(src, out, *, mode='zero')
+cp.laplacian_into(src, out, *, boundary='zero')
 ```
 
-Float32 trace of the Hessian. Mode applies to XY.
+Float32 trace of the Hessian. The boundary rule applies to XY.
 
 **Parameters**
 
 - `src` (`ndarray`) — Dense float32 volume in ZYX order.
 - `out` (`ndarray`) — Writable output matching the source shape and dtype. Use disjoint storage.
-- `mode` (`str`) — Choose "zero" or "replicate" for XY. The Z exterior remains zero.
+- `boundary` (`str`) — Choose "zero" or "replicate" for XY. The Z exterior remains zero.
 
 **Returns**
 
@@ -839,7 +839,7 @@ No normalization. An interior unit ramp gives magnitude 8 in YX or 32 in ZYX.
 ### `cp.gradient_into`
 
 ```python
-cp.gradient_into(src, sigma, out, *, method, mode='nearest', work=None)
+cp.gradient_into(src, sigma, out, *, method, boundary='nearest', work=None)
 ```
 
 Write Z,Y,X gradients using centered4, centered (three-point) or gaussian.
@@ -850,7 +850,7 @@ Write Z,Y,X gradients using centered4, centered (three-point) or gaussian.
 - `sigma` (`float`) — Nonnegative smoothing scale in voxels.
 - `out` (`ndarray or sequence`) — Source-typed volumes in Z, Y, X order, separate or stacked on a leading axis.
 - `method` (`str`) — Use centered for three-point differences, centered4 for five points or gaussian for sampled derivatives with positive sigma.
-- `mode` (`{"nearest"}, optional`) — Clamp reads at the physical boundaries.
+- `boundary` (`{"nearest"}, optional`) — Clamp reads at the physical boundaries.
 - `work` (`ndarray, optional`) — Flat source-typed scratch, allocated if omitted. Use five XY planes for centered differences, two for gaussian or 7*H*W + 12*(H+W) samples for centered4.
 
 **Returns**
@@ -860,7 +860,7 @@ Write Z,Y,X gradients using centered4, centered (three-point) or gaussian.
 ### `cp.hessian_into`
 
 ```python
-cp.hessian_into(src, sigma, out, *, mode='nearest', work=None)
+cp.hessian_into(src, sigma, out, *, boundary='nearest', work=None)
 ```
 
 Write ZZ, ZY, ZX, YY, YX, XX centered differences after a single smoothing.
@@ -870,7 +870,7 @@ Write ZZ, ZY, ZX, YY, YX, XX centered differences after a single smoothing.
 - `src` (`ndarray`) — ZYX float32 or float64 volume.
 - `sigma` (`float`) — Nonnegative smoothing scale in voxels.
 - `out` (`ndarray or sequence`) — Source-typed volumes in ZZ, ZY, ZX, YY, YX, XX order, separate or stacked on a leading axis.
-- `mode` (`{"nearest"}, optional`) — Clamp reads at the physical boundaries.
+- `boundary` (`{"nearest"}, optional`) — Clamp reads at the physical boundaries.
 - `work` (`ndarray, optional`) — Five flat XY planes in the input dtype. Allocated if omitted.
 
 **Returns**
@@ -1246,7 +1246,7 @@ Check storage before reading a YX or ZYX sampling source.
 
 Return src by identity or raise ValueError. Accept the dtypes and
 layouts of order-zero point sampling, including read-only sources.
-No pixels are read or copied. Sampling still checks order, mode,
+No pixels are read or copied. Sampling still checks order, boundary,
 output, workspace and aliasing at execution.
 
 ### `cp.float_bounds`
@@ -1268,7 +1268,7 @@ Return finite minimum, maximum, nonfinite and negative-zero flags.
 ### `cp.sample_into`
 
 ```python
-cp.sample_into(src, coords, order, mode, cval, out, *, prefilter=False, work=None)
+cp.sample_into(src, coords, order, boundary, cval, out, *, prefilter=False, work=None)
 ```
 
 Interpolate at borrowed Float64 array coordinates.
@@ -1278,10 +1278,10 @@ Interpolate at borrowed Float64 array coordinates.
 - `src` (`ndarray`) — YX or ZYX samples. Positive strides into same-type contiguous NumPy owners are supported, including individual channels and transposes. The reachable span including gaps must be disjoint from writable arrays.
 - `coords` (`sequence of ndarrays or ndarray`) — One finite float64 field per source axis in array order. Each field has the output shape. A leading axis can stack the fields.
 - `order` (`int`) — 0 for nearest, 1 for linear, or 2 to 5 with prefilter enabled. Masks require 0.
-- `mode` (`str`) — Choose constant outside the center domain, grid-constant for individual exterior taps, or nearest to clamp taps.
+- `boundary` (`str`) — Choose constant outside the center domain, grid-constant for individual exterior taps, or nearest to clamp taps.
 - `cval` (`scalar, optional`) — Exterior value for constant boundaries.
 - `out` (`ndarray`) — Rank 1 to 3 destination of the source dtype.
-- `prefilter` (`bool, optional`) — Enable spline coefficient generation for orders 2 to 5. Requires one float64 field, padded by 12 per side except in constant mode.
+- `prefilter` (`bool, optional`) — Enable spline coefficient generation for orders 2 to 5. Requires one float64 field, padded by 12 per side except in constant boundary.
 - `work` (`ndarray, optional`) — Flat float64 coefficient workspace for prefiltering. Allocate product(n + 2*p) elements with p=0 for constant and 12 otherwise. Omission allocates it internally.
 
 **Returns**
@@ -1291,14 +1291,14 @@ Interpolate at borrowed Float64 array coordinates.
 **Notes**
 
 Integer samples are rounded once, with half ties away from zero, then saturated.
-For int64 and uint64, use order 0 or 1, constant or nearest mode, cval=0
+For int64 and uint64, use order 0 or 1, constant or nearest boundary, cval=0
 and prefilter=False. Selected values and knots retain all 64 bits.
 Linear interpolation rounds the exact result for the given coordinates.
 
 ### `cp.zoom_plan`
 
 ```python
-cp.zoom_plan(input_shape, output_shape, dtype, order=1, mode='constant', cval=0, grid_mode=False, *, prefilter=False)
+cp.zoom_plan(input_shape, output_shape, dtype, order=1, boundary='constant', cval=0, grid_mode=False, *, prefilter=False)
 ```
 
 Plan endpoint or pixel-center resampling.
@@ -1309,10 +1309,10 @@ Plan endpoint or pixel-center resampling.
 - `output_shape` (`tuple of int`) — Positive destination dimensions in the same axis order.
 - `dtype` (`dtype-like`) — Source sample type.
 - `order` (`int, optional`) — 0 for nearest, 1 for linear, or 2 to 5 with prefilter enabled. Masks require 0.
-- `mode` (`str, optional`) — Choose constant outside the center domain, grid-constant for individual exterior taps, or nearest to clamp taps.
+- `boundary` (`str, optional`) — Choose constant outside the center domain, grid-constant for individual exterior taps, or nearest to clamp taps.
 - `cval` (`scalar, optional`) — Exterior value for constant boundaries.
 - `grid_mode` (`bool, optional`) — Map pixel centers across the full extent. False aligns endpoints.
-- `prefilter` (`bool, optional`) — Enable spline coefficient generation for orders 2 to 5. Requires one float64 field, padded by 12 per side except in constant mode.
+- `prefilter` (`bool, optional`) — Enable spline coefficient generation for orders 2 to 5. Requires one float64 field, padded by 12 per side except in constant boundary.
 
 **Returns**
 
@@ -1325,7 +1325,7 @@ Integer samples are rounded once, with half ties away from zero, then saturated.
 ### `cp.rotate_plan`
 
 ```python
-cp.rotate_plan(input_shape, dtype, angle, axes=(1, 0), reshape=True, order=1, mode='constant', cval=0, *, prefilter=False)
+cp.rotate_plan(input_shape, dtype, angle, axes=(1, 0), reshape=True, order=1, boundary='constant', cval=0, *, prefilter=False)
 ```
 
 Plan a centered rotation in degrees with optional expansion.
@@ -1338,9 +1338,9 @@ Plan a centered rotation in degrees with optional expansion.
 - `axes` (`pair of int, optional`) — Rotation plane. Defaults to axes 1 and 0.
 - `reshape` (`bool, optional`) — Expand to contain the rotated image.
 - `order` (`int, optional`) — 0 for nearest, 1 for linear, or 2 to 5 with prefilter enabled. Masks require 0.
-- `mode` (`str, optional`) — Choose constant outside the center domain, grid-constant for individual exterior taps, or nearest to clamp taps.
+- `boundary` (`str, optional`) — Choose constant outside the center domain, grid-constant for individual exterior taps, or nearest to clamp taps.
 - `cval` (`scalar, optional`) — Exterior value for constant boundaries.
-- `prefilter` (`bool, optional`) — Enable spline coefficient generation for orders 2 to 5. Requires one float64 field, padded by 12 per side except in constant mode.
+- `prefilter` (`bool, optional`) — Enable spline coefficient generation for orders 2 to 5. Requires one float64 field, padded by 12 per side except in constant boundary.
 
 **Returns**
 
@@ -1353,7 +1353,7 @@ Integer samples are rounded once, with half ties away from zero, then saturated.
 ### `cp.affine_plan`
 
 ```python
-cp.affine_plan(input_shape, output_shape, dtype, matrix, offset, order=1, mode='constant', cval=0, *, prefilter=False)
+cp.affine_plan(input_shape, output_shape, dtype, matrix, offset, order=1, boundary='constant', cval=0, *, prefilter=False)
 ```
 
 Plan inverse affine mapping in array-axis order.
@@ -1366,9 +1366,9 @@ Plan inverse affine mapping in array-axis order.
 - `matrix` (`array_like`) — Square inverse coordinate matrix in array order.
 - `offset` (`array_like`) — One additive input-coordinate offset per axis.
 - `order` (`int, optional`) — 0 for nearest, 1 for linear, or 2 to 5 with prefilter enabled. Masks require 0.
-- `mode` (`str, optional`) — Choose constant outside the center domain, grid-constant for individual exterior taps, or nearest to clamp taps.
+- `boundary` (`str, optional`) — Choose constant outside the center domain, grid-constant for individual exterior taps, or nearest to clamp taps.
 - `cval` (`scalar, optional`) — Exterior value for constant boundaries.
-- `prefilter` (`bool, optional`) — Enable spline coefficient generation for orders 2 to 5. Requires one float64 field, padded by 12 per side except in constant mode.
+- `prefilter` (`bool, optional`) — Enable spline coefficient generation for orders 2 to 5. Requires one float64 field, padded by 12 per side except in constant boundary.
 
 **Returns**
 
@@ -1381,7 +1381,7 @@ Integer samples are rounded once, with half ties away from zero, then saturated.
 ### `cp.shear_plan`
 
 ```python
-cp.shear_plan(shape, dtype, shifts_zyx, order=1, mode='nearest')
+cp.shear_plan(shape, dtype, shifts_zyx, order=1, boundary='nearest')
 ```
 
 Generate linspace shear coordinates directly during sampling.
@@ -1392,7 +1392,7 @@ Generate linspace shear coordinates directly during sampling.
 - `dtype` (`dtype-like`) — Source sample type.
 - `shifts_zyx` (`array_like`) — Integer 3 by 3 shifts with zero diagonal. Row is displaced axis and column is driving axis.
 - `order` (`int, optional`) — 0 for nearest or 1 for linear. Boolean requires 0.
-- `mode` (`{"nearest"}, optional`) — Clamp exterior taps.
+- `boundary` (`{"nearest"}, optional`) — Clamp exterior taps.
 
 **Returns**
 
@@ -1474,7 +1474,7 @@ object edits require complete domain coverage.
 9
 ```
 
-Use `window` for the object returned by `cp.window`.
+The following methods are available on `window`, an object returned by `cp.window`.
 
 ### `window.affine_into`
 
@@ -1611,10 +1611,10 @@ Clear small components or fill enclosed holes with a nonzero fill byte.
 ### `window.gaussian_zyx_into`
 
 ```python
-window.gaussian_zyx_into(z, sigma, out, *, radius=None, scratch=None)
+window.gaussian_zyx_into(z, sigma, out, *, radius=None, scratch=None, boundary='reflect')
 ```
 
-Matching-type ZYX smoothing with reflected exterior.
+Matching-type ZYX smoothing with reflection by default.
 
 **Parameters**
 
@@ -1622,6 +1622,7 @@ Matching-type ZYX smoothing with reflected exterior.
 - `sigma` (`float or tuple`) — Scales in sample units. Zero skips the corresponding pass.
 - `out` (`ndarray`) — Writable ZYX slab with the source dtype and full XY dimensions. Its depth selects how many consecutive planes to write.
 - `radius` (`int or tuple`) — Half widths, defaulting to floor(4*sigma + 0.5).
+- `boundary` (`str`) — Physical edge rule. Periodic support across Z requires full depth.
 - `scratch` (`ndarray`) — Flat source-dtype workspace, one XY plane per active axis after the first. Omit to allocate.
 
 **Returns**
@@ -1631,16 +1632,16 @@ Matching-type ZYX smoothing with reflected exterior.
 ### `window.gradient3_into`
 
 ```python
-window.gradient3_into(z, out, *, mode='zero')
+window.gradient3_into(z, out, *, boundary='zero')
 ```
 
-First differences into three Float32 XYZ arrays. Mode applies to XY.
+First differences into three Float32 XYZ arrays. The boundary rule applies to XY.
 
 **Parameters**
 
 - `z` (`int`) — First global output plane. The destination depth determines the interval.
 - `out` (`sequence of ndarray`) — Three writable float32 fields in XYZ order.
-- `mode` (`str`) — Choose "zero" or "replicate" for XY. The Z exterior remains zero.
+- `boundary` (`str`) — Choose "zero" or "replicate" for XY. The Z exterior remains zero.
 
 **Returns**
 
@@ -1649,16 +1650,16 @@ First differences into three Float32 XYZ arrays. Mode applies to XY.
 ### `window.hessian3_into`
 
 ```python
-window.hessian3_into(z, out, *, mode='zero')
+window.hessian3_into(z, out, *, boundary='zero')
 ```
 
-Write Float32 XX, XY, XZ, YY, YZ, ZZ. Mode applies to XY.
+Write Float32 XX, XY, XZ, YY, YZ, ZZ. The boundary rule applies to XY.
 
 **Parameters**
 
 - `z` (`int`) — First global output plane. The destination depth determines the interval.
 - `out` (`sequence of ndarray`) — Six writable float32 fields in XX, XY, XZ, YY, YZ, ZZ order.
-- `mode` (`str`) — Choose "zero" or "replicate" for XY. The Z exterior remains zero.
+- `boundary` (`str`) — Choose "zero" or "replicate" for XY. The Z exterior remains zero.
 
 **Returns**
 
@@ -1685,16 +1686,16 @@ Label the complete domain and return the component count.
 ### `window.laplacian_into`
 
 ```python
-window.laplacian_into(z, out, *, mode='zero')
+window.laplacian_into(z, out, *, boundary='zero')
 ```
 
-Float32 trace of the Hessian. Mode applies to XY.
+Float32 trace of the Hessian. The boundary rule applies to XY.
 
 **Parameters**
 
 - `z` (`int`) — First global output plane. The destination depth determines the interval.
 - `out` (`ndarray`) — Writable ZYX result in the source dtype. Its shape selects the output extent.
-- `mode` (`str`) — Choose "zero" or "replicate" for XY. The Z exterior remains zero.
+- `boundary` (`str`) — Choose "zero" or "replicate" for XY. The Z exterior remains zero.
 
 **Returns**
 
@@ -1720,7 +1721,7 @@ Reflected radius-one maximum, with total floating order.
 ### `window.median_into`
 
 ```python
-window.median_into(z, radius, out, *, mode='zero', scratch=None)
+window.median_into(z, radius, out, *, boundary='zero', scratch=None)
 ```
 
 Median on globally nonsingleton axes, with total floating order.
@@ -1730,7 +1731,7 @@ Median on globally nonsingleton axes, with total floating order.
 - `z` (`int`) — First global output plane. The destination depth determines the interval.
 - `radius` (`int`) — Nonnegative half width. Singleton axes contribute a single vote.
 - `out` (`ndarray`) — Writable ZYX result in the source dtype. Its shape selects the output extent.
-- `mode` (`str`) — Use "zero" for exterior zeros or "reflect" for edge repetition.
+- `boundary` (`str`) — Use zero, reflect, mirror, nearest, periodic or constant. Periodic support across Z requires full depth.
 - `scratch` (`ndarray`) — Flat array in the source dtype with at least (2*radius + 1)**k elements. Count k nonsingleton axes of the global shape. Omit to allocate.
 
 **Returns**
@@ -1854,7 +1855,7 @@ Strict comparison into a Boolean destination.
 
 ## Neighborhood plans
 
-Use `plan` for the object returned by `cp.grey_plan` or `cp.median_plan`.
+The following methods are available on `plan`, an object returned by `cp.grey_plan`, `cp.median_plan`.
 
 ### `plan.apply_into`
 
@@ -1912,7 +1913,7 @@ Element dtype of the flat scratch array, int64 for widened arithmetic.
 
 ## Tensor plans
 
-Use `tensor` for the object returned by `cp.tensor_plan`.
+The following methods are available on `tensor`, an object returned by `cp.tensor_plan`.
 
 ### `tensor.apply_into`
 
@@ -1951,7 +1952,7 @@ Return the number of scratch elements needed for one execution.
 
 ## Sampling plans
 
-Use `sampler` for the object returned by `cp.zoom_plan` or `cp.affine_plan` or `cp.rotate_plan` or `cp.shear_plan`.
+The following methods are available on `sampler`, an object returned by `cp.zoom_plan`, `cp.affine_plan`, `cp.rotate_plan`, `cp.shear_plan`.
 
 ### `sampler.apply_into`
 
@@ -1985,7 +1986,7 @@ Return the required number of float64 spline coefficient elements, zero without 
 
 ## FFT plans
 
-Use `fft` for the object returned by `cp.fft_plan`.
+The following methods are available on `fft`, an object returned by `cp.fft_plan`.
 
 ### `fft.close`
 

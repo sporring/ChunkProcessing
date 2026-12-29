@@ -81,7 +81,7 @@ fn main() {
     let width = w as u64;
     let dims = |n: usize| [n as u64, width, width];
     let shape = Shape::new(dims(d)).unwrap();
-    let kernel = View::new(&[1.; 27], [3; 3]).unwrap();
+    let kernel = View::new(&[1.; 27], Shape::new([3; 3]).unwrap()).unwrap();
     let mut ring: Vec<_> = (0..if route == "volume" { 0 } else { planes })
         .map(|_| vec![0f32; area])
         .collect();
@@ -122,7 +122,7 @@ fn main() {
             let mut list;
             let mut window;
             let input = if route == "volume" {
-                Window::whole(&dense, dims(d)).unwrap()
+                Window::whole(&dense, Shape::new(dims(d)).unwrap()).unwrap()
             } else if packed {
                 let timer = Instant::now();
                 for (k, z) in (lo..hi).enumerate() {
@@ -130,14 +130,14 @@ fn main() {
                 }
                 stats.pack += timer.elapsed();
                 stats.copied += 4 * area * count;
-                let view = View::new(&stage[..area * count], dims(count))
+                let view = View::new(&stage[..area * count], Shape::new(dims(count)).unwrap())
                     .unwrap()
                     .at([lo as u64, 0, 0])
                     .unwrap();
                 Window::dense(shape, view).unwrap()
             } else {
                 let view = |z: usize| {
-                    View::new(&ring[z % planes], dims(1))
+                    View::new(&ring[z % planes], Shape::new(dims(1)).unwrap())
                         .unwrap()
                         .at([z as u64, 0, 0])
                         .unwrap()
@@ -155,7 +155,7 @@ fn main() {
                 Window::slabs(shape, 0, table).unwrap()
             };
             let output = &mut dst[..(end - first) * area];
-            let dest = ViewMut::new(output, dims(end - first))
+            let dest = ViewMut::new(output, Shape::new(dims(end - first)).unwrap())
                 .unwrap()
                 .at([first as u64, 0, 0])
                 .unwrap();

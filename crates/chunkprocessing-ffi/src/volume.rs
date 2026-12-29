@@ -8,6 +8,16 @@ use chunkprocessing::{
     Boundary, Gaussian, GaussianOptions, View,
 };
 
+// The median ABI reserves 0 for zero and 1 for reflection. Array
+// filter descriptors instead start with reflection.
+pub(super) fn median_boundary(value: u64) -> Result<Boundary, i32> {
+    match value {
+        0 => Ok(Boundary::Zero),
+        1..=5 => array_mode((value - 1) as u8),
+        _ => Err(INVALID),
+    }
+}
+
 type Span<T> = (*mut T, u64);
 type Source<T> = (*const T, u64);
 
@@ -36,7 +46,11 @@ unsafe fn volumes<T: Copy, U>(
             (dst, dst_len),
             (work, work_len),
             |input, out, scratch| {
-                apply(View::new(input, dims)?, ViewMut::new(out, output)?, scratch)
+                apply(
+                    View::new(input, Shape::new(dims)?)?,
+                    ViewMut::new(out, Shape::new(output)?)?,
+                    scratch,
+                )
             },
         )
     }
@@ -101,11 +115,12 @@ macro_rules! threshold {
                 // SAFETY: caller keeps storage alive. read checks disjointness first.
                 let input = unsafe { read(src, n, &output)? };
                 let mask = unsafe { slice::from_raw_parts_mut(dst, n) };
+                let shape = Shape::new([len]).map_err(|_| INVALID)?;
                 chunkprocessing::threshold_into(
-                    View::new(input, [len]).map_err(|_| INVALID)?,
+                    View::new(input, shape).map_err(|_| INVALID)?,
                     level,
                     comparison,
-                    ViewMut::new(mask, [len]).map_err(|_| INVALID)?,
+                    ViewMut::new(mask, shape).map_err(|_| INVALID)?,
                 )
                 .map_err(|_| INVALID)
             })
@@ -205,7 +220,8 @@ macro_rules! correlate {
                 }
                 // SAFETY: read checks weights against the entire writable range.
                 let taps = unsafe { read(weights, size(count)?, &range(dst, size(m)?)?)? };
-                let kernel = View::new(taps, k).map_err(|_| INVALID)?;
+                let kernel =
+                    View::new(taps, Shape::new(k).map_err(|_| INVALID)?).map_err(|_| INVALID)?;
                 // SAFETY: remaining ranges validated in volumes.
                 unsafe {
                     volumes(
@@ -278,18 +294,14 @@ macro_rules! median {
             src: *const $t,
             n: u64,
             radius: u32,
-            reflect: u8,
+            boundary: u8,
             dst: *mut $u,
             m: u64,
             work: *mut $t,
             s: u64,
         ) -> i32 {
             status(|| {
-                let boundary = match reflect {
-                    0 => Boundary::Zero,
-                    1 => Boundary::Reflect,
-                    _ => return Err(INVALID),
-                };
+                let boundary = median_boundary(boundary.into())?;
                 // SAFETY: volumes checks alignment, disjointness and lengths.
                 unsafe {
                     volumes(

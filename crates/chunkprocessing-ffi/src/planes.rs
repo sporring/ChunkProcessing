@@ -111,7 +111,6 @@ pub unsafe extern "C" fn cp_v1_stencil_f32(
         if output.iter().any(|p| p.z != z) {
             return Err(INVALID);
         }
-        let shape = [size(d)?, size(h)?, size(w)?];
         let index = size(z)?;
         validate(input, output, area, first, &[])?;
         // SAFETY: validate checked all immutable sample ranges, lengths,
@@ -129,11 +128,12 @@ pub unsafe extern "C" fn cp_v1_stencil_f32(
             chunkprocessing::PlaneBoundary::Zero
         };
         let window =
-            || PlaneWindow::from_owners(shape, first as usize, planes).map_err(|_| INVALID);
+            || PlaneWindow::from_owners(domain, first as usize, planes).map_err(|_| INVALID);
         let result = match (op, out) {
             (0, [dst]) => {
+                let plane = Shape::new([1, h, w]).map_err(|_| INVALID)?;
                 let view = |i: usize| {
-                    View::new(planes[i].as_ref(), [1, h, w])
+                    View::new(planes[i].as_ref(), plane)
                         .and_then(|v| v.at([first + i as u64, 0, 0]))
                         .map_err(|_| INVALID)
                 };
@@ -142,7 +142,7 @@ pub unsafe extern "C" fn cp_v1_stencil_f32(
                     *v = view(i)?;
                 }
                 let win = Window::slabs(domain, 0, &views[..planes.len()]).map_err(|_| INVALID)?;
-                let target = ViewMut::new(dst, [1, h, w])
+                let target = ViewMut::new(dst, plane)
                     .and_then(|v| v.at([z, 0, 0]))
                     .map_err(|_| INVALID)?;
                 derivative::sobel_windowed_into(win, target)

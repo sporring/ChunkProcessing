@@ -79,7 +79,7 @@ class Extensions(unittest.TestCase):
         np.testing.assert_array_equal(out, CASE["expected"])
         np.testing.assert_array_equal(c.T, CASE["coordinates"])
         plan = cp.affine_plan(
-            a.shape, (1, 1, 1), a.dtype, np.zeros((3, 3)), c[:, 0], mode="nearest"
+            a.shape, (1, 1, 1), a.dtype, np.zeros((3, 3)), c[:, 0], boundary="nearest"
         )
         self.assertEqual(plan.apply_into(a, out[:1].reshape(1, 1, 1)).item(), CASE["expected"])
         extreme = np.full((3, 2), np.finfo(float).max)
@@ -140,7 +140,7 @@ class Extensions(unittest.TestCase):
         a.flags.writeable = False
         f = np.array([[False, True, False], [True, False, True]])
         h = np.array([[0.0, 2.0, 0.0], [1.0, 0.0, -3.0]])
-        plan = cp.grey_plan("opening", a.dtype, structure=h, footprint=f, axes=(0, 2), mode="wrap")
+        plan = cp.grey_plan("opening", a.dtype, structure=h, footprint=f, axes=(0, 2), boundary="periodic")
         h.fill(0)
         f.fill(False)
 

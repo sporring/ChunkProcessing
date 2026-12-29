@@ -1,24 +1,25 @@
 use chunkprocessing::{
     gaussian_windowed_into,
     morphology::{Neighborhood, Operation, Rectangle},
-    types::Mode,
-    Ball, BinaryOp, Gaussian, GaussianOptions, ImageError, PlaneWindow, View, ViewMut, Window,
+    types::Boundary,
+    Ball, BinaryOp, BinaryViewMut, Gaussian, GaussianOptions, ImageError, PackedPlaneWindow,
+    PlaneWindow, Shape, View, ViewMut, Window,
 };
 
 #[test]
 fn reusable_footprints_preserve_orientation() {
     // At x use {x,x+1} for ranks and {x,x-1} for dilation.
-    let dims = [1, 1, 4];
+    let dims = Shape::new([1, 1, 4]).unwrap();
     let src = View::new(&[2u16, 7, 1, 5], dims).unwrap();
     let rect = Rectangle {
         size: [1, 1, 2],
         anchor: [0; 3],
-        mode: Mode::Nearest,
+        boundary: Boundary::Nearest,
         cval: 0,
     };
     let sparse = Neighborhood {
         offsets: &[[0; 3], [0, 0, 1]],
-        mode: Mode::Nearest,
+        boundary: Boundary::Nearest,
         cval: 0,
     };
     macro_rules! check {
@@ -76,16 +77,16 @@ fn image_layout_is_validated_before_writes() {
     let rect = Rectangle {
         size: [1, 1, 2],
         anchor: [0; 3],
-        mode: Mode::Nearest,
+        boundary: Boundary::Nearest,
         cval: 0,
     };
-    let src = View::new(&[1u16; 4], [1, 2, 2]).unwrap();
+    let src = View::new(&[1u16; 4], Shape::new([1, 2, 2]).unwrap()).unwrap();
     let mut out = [9; 5];
     assert_eq!(
         rect.minimum(
             src,
             &mut [0; 12],
-            ViewMut::new(&mut out, [1, 1, 4]).unwrap()
+            ViewMut::new(&mut out, Shape::new([1, 1, 4]).unwrap()).unwrap()
         ),
         Err(ImageError::Layout)
     );
@@ -93,7 +94,7 @@ fn image_layout_is_validated_before_writes() {
         rect.minimum(
             src,
             &mut [0; 12],
-            ViewMut::strided(&mut out, [1, 2, 2], [6, 3, 1]).unwrap()
+            ViewMut::strided(&mut out, Shape::new([1, 2, 2]).unwrap(), [6, 3, 1]).unwrap()
         ),
         Err(ImageError::Layout)
     );
@@ -101,7 +102,7 @@ fn image_layout_is_validated_before_writes() {
         rect.minimum(
             src,
             &mut [0; 11],
-            ViewMut::new(&mut out, [1, 2, 2]).unwrap()
+            ViewMut::new(&mut out, Shape::new([1, 2, 2]).unwrap()).unwrap()
         ),
         Err(ImageError::Workspace)
     );
@@ -110,7 +111,7 @@ fn image_layout_is_validated_before_writes() {
             src,
             Operation::Median,
             &mut [0; 12],
-            ViewMut::new(&mut out, [1, 2, 2]).unwrap()
+            ViewMut::new(&mut out, Shape::new([1, 2, 2]).unwrap()).unwrap()
         ),
         Err(ImageError::Kernel)
     );
@@ -125,28 +126,36 @@ fn binary_line_named_and_dynamic_calls() {
         .decompose()
         .next()
         .unwrap();
-    let bytes = PlaneWindow::new([1, 1, 4], 0, &[&[0u8, 1, 1, 0]]).unwrap();
-    let words = PlaneWindow::new([1, 1, 1], 0, &[&[6u64]]).unwrap();
+    let bytes = PlaneWindow::new(Shape::new([1, 1, 4]).unwrap(), 0, &[&[0u8, 1, 1, 0]]).unwrap();
+    let plane = Shape::new([1, 4]).unwrap();
+    let words = PackedPlaneWindow::new(Shape::new([1, 1, 4]).unwrap(), 0, &[&[6u64]]).unwrap();
     let mut a = [9; 4];
     let mut b = [9; 1];
     line.dilate(bytes, 0, &mut a).unwrap();
-    line.dilate_packed(words, 4, 0, &mut b).unwrap();
+    line.dilate_packed(words, 0, BinaryViewMut::packed(&mut b, plane).unwrap())
+        .unwrap();
     assert_eq!(a, [1, 1, 1, 0]);
     assert_eq!(b, [7]);
     line.erode(bytes, 0, &mut a).unwrap();
-    line.erode_packed(words, 4, 0, &mut b).unwrap();
+    line.erode_packed(words, 0, BinaryViewMut::packed(&mut b, plane).unwrap())
+        .unwrap();
     assert_eq!(a, [0, 0, 1, 0]);
     assert_eq!(b, [4]);
     line.apply(bytes, BinaryOp::Dilate, 0, &mut a).unwrap();
-    line.apply_packed(words, BinaryOp::Dilate, 4, 0, &mut b)
-        .unwrap();
+    line.apply_packed(
+        words,
+        BinaryOp::Dilate,
+        0,
+        BinaryViewMut::packed(&mut b, plane).unwrap(),
+    )
+    .unwrap();
     assert_eq!(a, [1, 1, 1, 0]);
     assert_eq!(b, [7]);
 }
 
 #[test]
 fn one_call_and_reusable_gaussian() {
-    let dims = [2, 2, 3];
+    let dims = Shape::new([2, 2, 3]).unwrap();
     let src = Window::whole(&[4f32; 12], dims).unwrap();
     for mode in [GaussianOptions::XYZ_ZERO, GaussianOptions::ZYX_REFLECT] {
         let mut a = [0.; 12];
@@ -180,7 +189,11 @@ fn one_call_and_reusable_gaussian() {
 fn one_call_rejects_partial_xy_before_sizing_scratch() {
     // The logical plane cannot fit locally. Only a single voxel is borrowed.
     let domain = chunkprocessing::Shape::new([1, u64::MAX, 2]).unwrap();
-    let src = Window::dense(domain, View::new(&[1u16], [1; 3]).unwrap()).unwrap();
+    let src = Window::dense(
+        domain,
+        View::new(&[1u16], Shape::new([1; 3]).unwrap()).unwrap(),
+    )
+    .unwrap();
     let mut out = [77];
     assert_eq!(
         gaussian_windowed_into(
@@ -188,7 +201,7 @@ fn one_call_rejects_partial_xy_before_sizing_scratch() {
             [1.; 3],
             Some([1; 3]),
             GaussianOptions::XYZ_ZERO,
-            ViewMut::new(&mut out, [1; 3]).unwrap()
+            ViewMut::new(&mut out, Shape::new([1; 3]).unwrap()).unwrap()
         ),
         Err(ImageError::Layout)
     );

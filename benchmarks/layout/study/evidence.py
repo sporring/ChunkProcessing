@@ -446,6 +446,9 @@ def assemble(out, tools, root=None):
     if not __debug__:
         raise RuntimeError("Enable assertions")
     root = root or out
+    if tools == {"direct"}:
+        from direct import assemble as supplemental
+        return supplemental(out, root)
     dest = root / "analysis"
     raw = dest / "raw"
     rep = dest / "repeat"
@@ -495,6 +498,9 @@ def assemble(out, tools, root=None):
         from external_summary import summarize_external
 
         summarize_external(out, tools, dest)
+    if "rust" in tools:
+        from direct import assemble as supplemental
+        supplemental(out, root)
 
 
 if __name__ == "__main__":

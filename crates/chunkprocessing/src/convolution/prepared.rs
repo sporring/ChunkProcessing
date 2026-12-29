@@ -32,12 +32,13 @@ impl<'a, W: Copy + Into<f64>> Convolution<'a, W> {
     ///   sample type.
     ///
     /// ```
-    /// use chunkprocessing::{Convolution, View, ViewMut};
-    /// let src = View::new(&[1u16, 3, 5], [1, 1, 3])?;
+    /// use chunkprocessing::{Shape, Convolution, View, ViewMut};
+    /// let shape = Shape::new([1, 1, 3])?;
+    /// let src = View::new(&[1u16, 3, 5], shape)?;
     /// let c = Convolution::separable([&[0.5f32], &[2.], &[1.]])?;
     /// let mut scratch = vec![0; c.workspace_len(src.shape())?];
     /// let mut dst = [0; 3];
-    /// c.apply(src, &mut scratch, ViewMut::new(&mut dst, [1, 1, 3])?)?;
+    /// c.apply(src, &mut scratch, ViewMut::new(&mut dst, shape)?)?;
     /// assert_eq!(dst, [0, 4, 4]);
     /// # Ok::<(), chunkprocessing::ImageError>(())
     /// ```
@@ -117,11 +118,11 @@ impl<'a, W: Copy + Into<f64>> Convolution<'a, W> {
             .get_mut(..n)
             .ok_or(ImageError::Workspace)?
             .split_at_mut(area);
-        let dims = [1, h, w];
+        let dims = Shape::new([1, h, w])?;
         // Preparation already checked every tap. Borrow the axis kernels once
         // and avoid rescanning them for each output plane.
-        let x = View::new(kx, [1, 1, kx.len() as u64])?;
-        let y = View::new(ky, [1, ky.len() as u64, 1])?;
+        let x = View::new(kx, Shape::new([1, 1, kx.len() as u64])?)?;
+        let y = View::new(ky, Shape::new([1, ky.len() as u64, 1])?)?;
         rolling::rolling_z(
             output,
             required,

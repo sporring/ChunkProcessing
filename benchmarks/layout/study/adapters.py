@@ -69,7 +69,7 @@ def stage(work, out):
     file = rep / "build-layout.sh"
     file.write_text(
         "".join(
-            line
+            line.replace("rustc --edition", 'rustc "@$l/build/release/deps.args" --edition')
             for line in file.read_text().splitlines(True)
             if not line.startswith(("test ", "git "))
         )

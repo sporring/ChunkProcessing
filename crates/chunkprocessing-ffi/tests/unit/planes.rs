@@ -24,8 +24,31 @@ fn validates_plane_table_and_aliases() {
     assert_eq!(call(&plane, out.as_mut_ptr()), INVALID);
     assert_eq!(out, [77.0]);
     assert_eq!(pixel, [3.0]);
-    weights[0] = 2.;
     plane.len = 1;
+    // The ABI count is the active kernel length, even for an oversized pool.
+    let pooled = [1.0, 2.0];
+    assert_eq!(
+        unsafe {
+            cp_v1_convolve(
+                1,
+                1,
+                1,
+                0,
+                &plane,
+                1,
+                1,
+                1,
+                1,
+                pooled.as_ptr(),
+                2,
+                out.as_mut_ptr(),
+                1,
+            )
+        },
+        INVALID
+    );
+    assert_eq!(out, [77.0]);
+    weights[0] = 2.;
     assert_eq!(
         unsafe {
             cp_v1_convolve(
@@ -323,9 +346,10 @@ fn clipped_stencils_and_guards() {
             OK
         );
         let mut expected = [0.; 4];
+        let shape = Shape::new([2, 1, 2]).unwrap();
         chunkprocessing::derivative::sobel_windowed_into(
-            Window::whole(&input, [2, 1, 2]).unwrap(),
-            ViewMut::new(&mut expected, [2, 1, 2]).unwrap(),
+            Window::whole(&input, shape).unwrap(),
+            ViewMut::new(&mut expected, shape).unwrap(),
         )
         .unwrap();
         assert_eq!(out, [99., expected[0], expected[1], 99.]);

@@ -22,8 +22,8 @@ pub enum Comparison {
 /// * `dst` — Matching byte view. A passing sample writes 1, any other sample writes 0.
 ///
 /// ```
-/// use chunkprocessing::{threshold_into, Comparison, View, ViewMut};
-/// let shape = [2, 1, 2];
+/// use chunkprocessing::{Shape, threshold_into, Comparison, View, ViewMut};
+/// let shape = Shape::new([2, 1, 2])?;
 /// let input = View::new(&[4u16, 5, 6, 7], shape)?;
 /// let mut mask = [0; 4];
 /// threshold_into(input, 5, Comparison::Greater, ViewMut::new(&mut mask, shape)?)?;

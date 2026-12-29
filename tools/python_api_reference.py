@@ -105,10 +105,10 @@ def generate():
     lines = [
         "# Python API reference",
         "",
-        "Use `import chunkprocessing as cp` for numerical operations. The examples in the",
-        "[API guide](../API.md) show how to allocate outputs and reuse scratch.",
-        "This reference covers v0.2.0 in development. See the [Python contract](../../spec/python.md)",
-        "for supported layouts and numerical conventions.",
+        "Import `chunkprocessing` as `cp` to use the numerical operations described here.",
+        "The [API guide](../API.md) introduces the design and shows how to allocate outputs",
+        "and reuse scratch. This reference covers v0.2.0 in development. For supported",
+        "layouts and numerical conventions, see the [Python contract](../../spec/python.md).",
         "",
         "## Contents",
         "",
@@ -138,8 +138,8 @@ def generate():
             prefix, cls, *factories = OBJECTS[title]
             if any(not hasattr(cp, name.split(".")[1]) for name in factories):
                 raise ValueError(f"Unknown factory in {factories}")
-            factory = "` or `".join(factories)
-            lines += [f"Use `{prefix}` for the object returned by `{factory}`.", ""]
+            factory = ", ".join(f"`{name}`" for name in factories)
+            lines += [f"The following methods are available on `{prefix}`, an object returned by {factory}.", ""]
             lines += methods(prefix, cls)
     if covered != set(cp.__all__):
         raise ValueError(f"Update public groups for {covered ^ set(cp.__all__)}")

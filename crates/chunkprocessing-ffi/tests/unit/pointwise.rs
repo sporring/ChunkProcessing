@@ -427,3 +427,37 @@ fn mixed_stretch_and_cross_check_all_ranges_before_borrowing() {
         assert_eq!(a, [1.; 10]);
     }
 }
+
+#[test]
+fn packed_producers_require_exact_active_sample_counts() {
+    let a = [1u16, 2, 3, 4];
+    let b = [0u16, 2, 4, 4];
+    let mut out = [77u64];
+    // SAFETY: all declared spans fit their buffers and the destination is exclusive.
+    unsafe {
+        let dst = out.as_mut_ptr();
+        for n in [2, 4] {
+            assert_eq!(
+                cp_v1_threshold_packed_u16(a.as_ptr(), n, 2, 1, 3, dst, 1),
+                INVALID
+            );
+            for (m, k) in [(3, n), (n, 3), (n, n)] {
+                assert_eq!(
+                    cp_v1_compare_packed_u16(4, a.as_ptr(), m, b.as_ptr(), k, 3, dst, 1),
+                    INVALID
+                );
+            }
+        }
+        assert_eq!(out, [77]);
+        assert_eq!(
+            cp_v1_threshold_packed_u16(a.as_ptr(), 3, 2, 1, 3, dst, 1),
+            0
+        );
+        assert_eq!(out, [6]);
+        assert_eq!(
+            cp_v1_compare_packed_u16(4, a.as_ptr(), 3, b.as_ptr(), 3, 3, dst, 1),
+            0
+        );
+        assert_eq!(out, [1]);
+    }
+}

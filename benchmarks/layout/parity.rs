@@ -18,7 +18,7 @@ fn main() {
                 stream.write_all(&e.to_bits().to_le_bytes()).unwrap();
             }
         };
-        let dense = Window::whole(&data, dims).unwrap();
+        let dense = Window::whole(&data, Shape::new(dims).unwrap()).unwrap();
         let axis = t as usize % 3;
         let step = [dims[1] * dims[2], dims[2], 1];
         let mut i = 0;
@@ -31,7 +31,7 @@ fn main() {
             views.push(
                 View::strided(
                     &data[(i * step[axis]) as usize..],
-                    ext,
+                    Shape::new(ext).unwrap(),
                     step.map(|k| k as usize),
                 )
                 .unwrap()
@@ -46,7 +46,7 @@ fn main() {
             let domain = Shape::new(out).unwrap();
             let mut dst = vec![0.; domain.elements().unwrap()];
             for mode in [Interpolation::Nearest, Interpolation::Linear] {
-                resize_windowed_into(src, domain, mode, ViewMut::new(&mut dst, out).unwrap())
+                resize_windowed_into(src, domain, mode, ViewMut::new(&mut dst, domain).unwrap())
                     .unwrap();
                 report(&dst);
             }
@@ -58,7 +58,7 @@ fn main() {
                     [-0.012, 0.1, 0.2, 1.],
                 ],
                 -1.,
-                ViewMut::new(&mut dst, out).unwrap(),
+                ViewMut::new(&mut dst, Shape::new(out).unwrap()).unwrap(),
             )
             .unwrap();
             report(&dst);
@@ -70,7 +70,7 @@ fn main() {
                         .unwrap();
                     let mut work = vec![0.; plan.workspace_len(src.shape()).unwrap()];
                     let mut dst = vec![0.; n];
-                    plan.apply_windowed(src, &mut work, ViewMut::new(&mut dst, dims).unwrap())
+                    plan.apply_windowed(src, &mut work, ViewMut::new(&mut dst, Shape::new(dims).unwrap()).unwrap())
                         .unwrap();
                     report(&dst);
                 }

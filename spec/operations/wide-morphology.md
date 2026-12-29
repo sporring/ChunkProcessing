@@ -7,7 +7,7 @@ stay unchanged. StackProcessing binary morphology is separate.
 
 ## Interface
 
-`grey_plan(kind, dtype, footprint=None, origin=0, mode="reflect", cval=0,
+`grey_plan(kind, dtype, footprint=None, origin=0, boundary="reflect", cval=0,
 *, size=None, axes=None, structure=None, arithmetic="typed")` accepts
 `arithmetic="wide"` for non-flat erosion, dilation, opening, closing,
 white_tophat and black_tophat. For example,
@@ -40,7 +40,7 @@ For active offset u relative to the anchor and corresponding height h(u),
 erosion E at p is min over u of a(p+u) − h(u). Dilation D at p is max
 over u of a(p−u) + h(u). Opening is D(E(a)), closing is E(D(a)).
 White top-hat is a − D(E(a)), black top-hat is E(D(a)) − a. Apply
-reflect, mirror, nearest, wrap or constant at each pass's physical border.
+reflect, mirror, nearest, periodic, zero or constant at each pass's physical border.
 A constant exterior supplies cval before the active height adjustment.
 Excluded axes have offset zero. Each pass requires its signed support,
 reflected for dilation. A composition resolves second-pass locations

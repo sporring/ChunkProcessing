@@ -7,8 +7,8 @@ fn minimum_seams() {
     let a = [1, 4, 2, 9, 3];
     for cut in 1..5 {
         let v = [
-            View::new(&a, [cut]).unwrap(),
-            View::new(&a[cut as usize..], [5 - cut])
+            View::new(&a, Shape::new([cut]).unwrap()).unwrap(),
+            View::new(&a[cut as usize..], Shape::new([5 - cut]).unwrap())
                 .unwrap()
                 .at([cut])
                 .unwrap(),
@@ -17,7 +17,7 @@ fn minimum_seams() {
         minimum_windowed_into(
             Window::slabs(Shape::new([5]).unwrap(), 0, &v).unwrap(),
             [true],
-            ViewMut::new(&mut b, [5]).unwrap(),
+            ViewMut::new(&mut b, Shape::new([5]).unwrap()).unwrap(),
         )
         .unwrap();
         assert_eq!(b, [1, 1, 2, 2, 3, 77]);
@@ -25,13 +25,13 @@ fn minimum_seams() {
 }
 #[test]
 fn box_and_differences() {
-    let src = Window::whole(&[3., 6., 9.], [1, 1, 3]).unwrap();
+    let src = Window::whole(&[3., 6., 9.], Shape::new([1, 1, 3]).unwrap()).unwrap();
     let mut dst = [0.; 3];
     let plan = box_filter([0, 0, 1]).unwrap();
     plan.apply_windowed::<f32>(
         src,
         &mut [0.; 6],
-        ViewMut::new(&mut dst, [1, 1, 3]).unwrap(),
+        ViewMut::new(&mut dst, Shape::new([1, 1, 3]).unwrap()).unwrap(),
     )
     .unwrap();
     assert_eq!(dst, [3., 6., 5.]);
@@ -39,10 +39,10 @@ fn box_and_differences() {
         let signal: Vec<f32> = (-3..=3).map(|x| (x as f32).powi(order as i32)).collect();
         let mut out = [0.];
         derivative_windowed_into(
-            Window::whole(&signal, [1, 1, 7]).unwrap(),
+            Window::whole(&signal, Shape::new([1, 1, 7]).unwrap()).unwrap(),
             2,
             order,
-            ViewMut::new(&mut out, [1; 3])
+            ViewMut::new(&mut out, Shape::new([1; 3]).unwrap())
                 .unwrap()
                 .at([0, 0, 3])
                 .unwrap(),
@@ -61,17 +61,20 @@ fn sobel_grid_median_and_missing_coverage() {
         .iter()
         .enumerate()
         .map(|(i, p)| {
-            View::new(p, [1, 5, 5])
+            View::new(p, Shape::new([1, 5, 5]).unwrap())
                 .unwrap()
                 .at([i as u64, 0, 0])
                 .unwrap()
         })
         .collect();
     let shape = Shape::new([5; 3]).unwrap();
-    let grid = Window::grid(shape, [1, 5, 5], &parts).unwrap();
+    let grid = Window::grid(shape, Shape::new([1, 5, 5]).unwrap(), &parts).unwrap();
     let mut out = [99.; 2];
     fn point(s: &mut [f32]) -> ViewMut<'_, f32, 3> {
-        ViewMut::new(s, [1; 3]).unwrap().at([2; 3]).unwrap()
+        ViewMut::new(s, Shape::new([1; 3]).unwrap())
+            .unwrap()
+            .at([2; 3])
+            .unwrap()
     }
     sobel_windowed_into(grid, point(&mut out)).unwrap();
     assert_eq!(out, [2., 99.]);
@@ -89,10 +92,10 @@ fn sobel_grid_median_and_missing_coverage() {
     assert_eq!(out, [2., 99.]);
     let mut b = [99u8];
     median_windowed_into(
-        Window::whole(&[7], [1; 3]).unwrap(),
+        Window::whole(&[7], Shape::new([1; 3]).unwrap()).unwrap(),
         1,
         &mut [0; 27],
-        ViewMut::new(&mut b, [1; 3]).unwrap(),
+        ViewMut::new(&mut b, Shape::new([1; 3]).unwrap()).unwrap(),
     )
     .unwrap();
     assert_eq!(b, [7]);
@@ -212,15 +215,23 @@ fn sobel_borrowed_x_seams() {
     let dims = [d, h, w];
     for split in [1, 64, 130] {
         let parts = [
-            View::strided(&data, [d, h, split], [524, 131, 1]).unwrap(),
-            View::strided(&data[split as usize..], [d, h, w - split], [524, 131, 1])
-                .unwrap()
-                .at([0, 0, split])
-                .unwrap(),
+            View::strided(&data, Shape::new([d, h, split]).unwrap(), [524, 131, 1]).unwrap(),
+            View::strided(
+                &data[split as usize..],
+                Shape::new([d, h, w - split]).unwrap(),
+                [524, 131, 1],
+            )
+            .unwrap()
+            .at([0, 0, split])
+            .unwrap(),
         ];
         let src = Window::slabs(Shape::new(dims).unwrap(), 2, &parts).unwrap();
         let mut out = vec![0.; data.len()];
-        sobel_windowed_into(src, ViewMut::new(&mut out, dims).unwrap()).unwrap();
+        sobel_windowed_into(
+            src,
+            ViewMut::new(&mut out, Shape::new(dims).unwrap()).unwrap(),
+        )
+        .unwrap();
         for (i, &v) in out.iter().enumerate() {
             let p = [i / 524, i / 131 % 4, i % 131];
             let mut grad = [0f32; 3];
@@ -287,10 +298,10 @@ fn pointwise_binding_arithmetic() {
     assert_eq!(out[3], 0.5);
     let mut mask = [9; 4];
     threshold_into(
-        View::new(&[0u8, 1, 2, 255], [4]).unwrap(),
+        View::new(&[0u8, 1, 2, 255], Shape::new([4]).unwrap()).unwrap(),
         2,
         Comparison::GreaterOrEqual,
-        ViewMut::new(&mut mask, [4]).unwrap(),
+        ViewMut::new(&mut mask, Shape::new([4]).unwrap()).unwrap(),
     )
     .unwrap();
     assert_eq!(mask, [0, 0, 1, 1]);
@@ -306,8 +317,8 @@ fn sobel_fuses_squared_components_in_xyz_order() {
     }
     let mut dst = [0.; 27];
     sobel_windowed_into(
-        Window::whole(&input, [3; 3]).unwrap(),
-        ViewMut::new(&mut dst, [3; 3]).unwrap(),
+        Window::whole(&input, Shape::new([3; 3]).unwrap()).unwrap(),
+        ViewMut::new(&mut dst, Shape::new([3; 3]).unwrap()).unwrap(),
     )
     .unwrap();
     assert_eq!(dst[13].to_bits(), 1105327220);

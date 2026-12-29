@@ -8,19 +8,28 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 INTRO = """# Rust API reference
 
-ChunkProcessing operates on borrowed samples. Use `View` and `ViewMut`
-for a whole image. When adjacent samples live in other allocations, use
-`Window` or `PlaneWindow` and supply the required neighbors. The destination
-selects the result region. The caller controls scheduling and buffer lifetime.
+ChunkProcessing operates on borrowed image data. Use `View` for a complete
+input image and `ViewMut` for its destination. When a neighborhood spans
+independent allocations, use `Window` or `PlaneWindow` and provide the
+required neighboring samples. The destination identifies the region to write.
+The caller controls buffer lifetimes and schedules each synchronous call.
 
-This reference covers the v0.2.0 development crate with `fft` enabled.
-See the [API guide](../API.md) for worked examples and the
-[operation specifications](../../spec/README.md) for detailed numerical rules.
-Paths below start at `chunkprocessing::`. Common operations also have shorter
-crate-root imports. Methods are listed under their types.
+This reference describes the v0.2.0 development crate with the `fft` feature
+enabled. Entries are grouped by module, with methods listed under their types.
+Paths start at `chunkprocessing::`, and common operations also have shorter
+crate-root imports. The [API guide](../API.md) introduces the design with
+worked examples. The [operation specifications](../../spec/README.md) give
+further numerical details.
 
-For searchable rustdoc with trait implementations and source links, run
-`cargo doc --locked --no-deps -p chunkprocessing --features fft` and open
+Rust examples use `?` to propagate errors to the enclosing function.
+For operations returning `ImageError`, that function can return
+`Result<(), chunkprocessing::ImageError>`. To combine image, morphology
+and convolution errors, use `Result<(), Box<dyn std::error::Error>>` or
+your own error type. The [API guide](../API.md#rust-modules) explains
+how to use these examples.
+
+To browse searchable rustdoc, including trait implementations and source links,
+run `cargo doc --locked --no-deps -p chunkprocessing --features fft` and open
 `target/doc/chunkprocessing/index.html`.
 """
 
@@ -28,6 +37,7 @@ For searchable rustdoc with trait implementations and source links, run
 def plain(fragment):
     # The notable-traits tooltip and section anchors are UI, not part of the signature.
     fragment = re.sub(r'<a class="doc-anchor".*?</a>', "", fragment)
+    fragment = fragment.replace('<div class="where">', "\n")
     return html.unescape(re.sub(r"<[^>]+>", "", fragment)).replace(" ⓘ", "").strip()
 
 
@@ -74,6 +84,14 @@ def item(path, prefix):
     decl = plain(match[1]).replace("]pub ", "]\npub ")
     title = prefix + name + ("!" if kind == "macro" else "")
     lines = [f"### `{title}`", "", "```rust", decl, "```", ""]
+    if kind == "struct" and name == "Complex":
+        # Link to the shared external type's methods instead of duplicating them.
+        return lines + [
+            "The real and imaginary components are `re` and `im`. "
+            "Use `Complex::new(re, im)` or the precision aliases `Complex32` and `Complex64`. "
+            "See [num-complex](https://docs.rs/num-complex/0.4.6/num_complex/struct.Complex.html) for methods.",
+            "",
+        ]
     # Stop before blanket, auto and trait implementations. Their methods are
     # documented in rustdoc and would repeat for nearly every public type.
     body = re.split(

@@ -1,19 +1,23 @@
 # Fourier transforms and reusable plans
 
 Experimental, single worker. Follow [spectral conventions](spectra.md) and
-the [memory analysis](../../notes/fft-comparison.md). Keep the existing
-dense FftPlan as a reference. Scope is resident Python XYZ and independently
+the [memory analysis](../../notes/fft-comparison.md). The test suite retains an
+independent transform. Scope is resident Python XYZ and independently
 callable .NET XY and Z. No I/O, host scheduling, implicit independent
 batches, grids or spatial halos. Use a separate plan for a short transform.
 
 ## Layout and mathematics
 
-`types::Complex` is the dependency-free `[f32; 2]` sample used by
-`fft::FftPlan` and `fft::compose_into`. With feature `fft`, `types::Complex32` is RustFFT's
-native complex type, also available as `fft::Complex32`. Both store
-real then imaginary Float32 components, with size 8 and alignment 4
-on supported targets. They remain distinct Rust types. Borrow the
-representation expected by the selected kernel directly.
+Use `num_complex::Complex<T>` throughout the public Rust API. Both `types`
+and `fft` export `Complex`, `Complex32` (`Complex<f32>`) and `Complex64`
+(`Complex<f64>`) in every build. The last type names a storage format.
+All current production transforms and spectral helpers take `Complex32`,
+including `compose_into`, `component_into`, `shift_into` and `conjugate_into`.
+Use the same buffers directly between these calls. Verify size 8, alignment
+4 and real/imaginary offsets 0/4, no extra allocations and identical
+component bits. Python `complex64` and .NET interleaved Float32 remain
+unchanged. Retain the independent radix-2/Bluestein transform with Float64
+working precision in `tests/support` for benchmarks and tests only.
 
 Logical ZYX shape (D,H,W), positive, X contiguous. Each axis is at most 2³¹−1. Planning needs
 memory for transform tables, so check the intended sizes against the
@@ -82,7 +86,7 @@ row and plane transitions. Verify caller addresses and guards.
   reserves a complete writable packed spectrum. Prefer
   `inverse_real_consume` after the last use of the spectrum.
 - For repeated transforms or caller-controlled workspace, use
-  `fft::Plan::real([d,h,w])`, `complex([d,h,w])` or
+  `fft::Plan::real(shape)` or `fft::Plan::complex(shape)` for a ZYX `Shape<3>`, or
   `complex_1d(length)`. XY uses d=1. `forward_real_into(src,row,work,dst)`
   preserves the input, using a row of W floats. `inverse_real_consume(src,work,dst)`
   consumes exclusive packed input. `inverse_real_into(src,spectrum,work,dst)`
@@ -179,13 +183,13 @@ with cp.fft_plan(x.shape) as plan:
 ## Rust source organization
 
 Keep the public Fourier entry points together under `src/fft/`.
-Export `FftPlan`, `Complex`, `Component`, `compose_into`, `component_into`,
+Export `Complex`, `Complex32`, `Complex64`, `Component`, `compose_into`, `component_into`,
 `conjugate_into` and `shift_into` directly from `fft` in every build.
 Use `fft::compose_into(a, b, polar, dst)` to form complex samples from
 two Float64 channels. Check both lengths against the destination before
 writing. This per-sample operation requires no transform or allocation.
 Reserve `fft::complex_into` for the complex Fourier transform. The `fft` feature
-adds `fft::Plan`, `fft::Complex32` and the real and complex transform
+adds `fft::Plan` and the real and complex transform
 functions from [transforms.rs](../../crates/chunkprocessing/src/fft/transforms.rs).
 The feature leaves the spectral pair operations available. Keep each
 implementation's normalization, complex layout and workspace contract.

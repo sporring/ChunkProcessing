@@ -13,7 +13,7 @@ imported module and actual native library path. The development wheel is
 `0.2.0.dev1`. Record a digest of the loaded binary.
 
 Replace the exact revision-1 and `PackedMask` checks with
-`getattr(package, "API_REVISION", 0) >= 2`. Call `package.open_backend()`
+`getattr(package, "API_REVISION", 0) >= 3`. Call `package.open_backend()`
 once to validate the native library. Keep original mode independent,
 let auto fall back on unavailable or incompatible builds and surface the
 cause in require mode. Exercise a revision-1 package, a stale override,
@@ -27,8 +27,10 @@ with `QIM3D_BACKEND=auto`. The runner builds into qim3d's own target directory.
 QIM3D_BACKEND=require uv run --locked --no-default-groups --group test python -m scripts.run_chunkprocessing -- -m pytest tests/filters tests/morphology tests/operations tests/processing/test_translation.py tests/processing/test_chunkprocessing_analysis.py tests/processing/test_structure_tensor.py tests/processing/test_local_thickness.py tests/segmentation/test_segmentation.py
 ```
 
-The Rust module reorganization requires no Python renames. Since qim3d's
-`01a8ad7` check, the Python binding diff documents Gaussian behavior.
+Keep qim3d's public `mode` parameter. Pass `boundary=` on ChunkProcessing
+filter and sampling calls. Translate SciPy's `wrap` filter rule to
+`periodic`, including per-axis sequences. Keep `mode=` for resize
+interpolation and `directional="wrap"` for Sobel arithmetic.
 Check that matching integer smoothing still truncates after each pass and
 that changing the boundary mode preserves support and pass order.
 Run the FFT-backed translation checks on odd and even shapes. The Rust
@@ -76,7 +78,7 @@ operations in `docs/API.md`. Use source mode with a matching Release
 assembly and native library. Record the source revision, dirty state
 and actual loaded paths. The public 0.1.0 NuGet package lacks the
 development additions. Record a digest of the native binary. Rebuild both
-halves at `0.2.0-dev.1`. Check `Native.ApiRevision >= 2u` and
+halves at `0.2.0-dev.1`. Check `Native.ApiRevision >= 3u` and
 `Native.IsAvailable`. Verify that a stale native library fails selection
 with an informative `Native.UnavailableReason`. Use StackProcessing's source preparation procedure
 in `docs/CHUNKPROCESSING_NUGET.md` and keep all outputs in StackProcessing.

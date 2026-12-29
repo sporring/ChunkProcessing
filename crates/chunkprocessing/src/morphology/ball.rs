@@ -1,6 +1,9 @@
 //! Exact and directional ball morphology on borrowed storage.
 use super::{dense_pair, GreySample, Operation, Operation::*};
-use crate::{ImageError, PlaneWindow, Scalar, Shape, View, ViewMut};
+use crate::{
+    BinaryView, BinaryViewMut, ImageError, PackedPlaneWindow, PlaneWindow, Scalar, Shape, View,
+    ViewMut,
+};
 use std::ops::Range;
 
 /// Operation performed by each directional line.
@@ -23,16 +26,32 @@ pub enum MorphologyError {
     Window,
 }
 
+impl std::fmt::Display for MorphologyError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Radius => "ball radius exceeds 32 pixels",
+            Self::Shape => "invalid morphology dimensions, buffer length or output position",
+            Self::Window => "invalid morphology input window",
+        })
+    }
+}
+
+impl std::error::Error for MorphologyError {}
+
 /// A filled 3D structuring element with zero exterior. Use [Self::xy]
 /// to process each XY slice independently. Reuse across pixel types.
 ///
 /// ```
-/// use chunkprocessing::{Ball, View, ViewMut};
-/// let ball = Ball::new(1).unwrap().xy();
-/// let src = View::new(&[0u8, 1, 0, 0, 0, 0], [1, 2, 3]).unwrap();
+/// # fn main() -> Result<(), Box<dyn std::error::Error>> {
+/// use chunkprocessing::{Shape, Ball, View, ViewMut};
+/// let ball = Ball::new(1)?.xy();
+/// let shape = Shape::new([1, 2, 3])?;
+/// let src = View::new(&[0u8, 1, 0, 0, 0, 0], shape)?;
 /// let mut out = [0; 6];
-/// ball.dilate(src, &mut [], ViewMut::new(&mut out, [1, 2, 3]).unwrap()).unwrap();
+/// ball.dilate(src, &mut [], ViewMut::new(&mut out, shape)?)?;
 /// assert_eq!(out, [1, 1, 1, 0, 1, 0]);
+/// # Ok(())
+/// # }
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Ball {
@@ -261,7 +280,7 @@ impl BallPass {
         dst.fill(if max { T::LOW } else { T::HIGH });
         self.offsets(op, |[dx, dy, dz]| {
             super::combine(
-                (super::Mode::Constant, T::default()),
+                (super::Boundary::Constant, T::default()),
                 z.checked_add_signed(dz).and_then(&plane),
                 dst,
                 w,
@@ -322,7 +341,7 @@ impl BallPass {
         z: usize,
         dst: &mut [u8],
     ) -> Result<(), MorphologyError> {
-        let [depth, height, width] = src.dims();
+        let [depth, height, width] = src.plane_extents();
         if height * width != dst.len() {
             return Err(MorphologyError::Shape);
         }
@@ -506,18 +525,16 @@ impl BallPass {
     /// # Arguments
     ///
     /// * `src` — Borrowed planes covering the clipped support at z.
-    /// * `width` — Number of logical pixels per row before padding.
     /// * `z` — Global zero-based index of the output plane.
-    /// * `dst` — Packed output rows with unused high bits cleared.
+    /// * `dst` — Packed YX plane matching the input height and pixel width.
     #[inline]
     pub fn erode_packed(
         &self,
-        src: PlaneWindow<'_, u64, impl AsRef<[u64]>>,
-        width: usize,
+        src: PackedPlaneWindow<'_, impl AsRef<[u64]>>,
         z: usize,
-        dst: &mut [u64],
+        dst: BinaryViewMut<'_, 2>,
     ) -> Result<(), MorphologyError> {
-        self.apply_packed(src, BinaryOp::Erode, width, z, dst)
+        self.apply_packed(src, BinaryOp::Erode, z, dst)
     }
 
     /// Dilate one packed plane with this element. See [Self::apply_packed].
@@ -525,48 +542,46 @@ impl BallPass {
     /// # Arguments
     ///
     /// * `src` — Borrowed planes covering the clipped support at z.
-    /// * `width` — Number of logical pixels per row before padding.
     /// * `z` — Global zero-based index of the output plane.
-    /// * `dst` — Packed output rows with unused high bits cleared.
+    /// * `dst` — Packed YX plane matching the input height and pixel width.
     #[inline]
     pub fn dilate_packed(
         &self,
-        src: PlaneWindow<'_, u64, impl AsRef<[u64]>>,
-        width: usize,
+        src: PackedPlaneWindow<'_, impl AsRef<[u64]>>,
         z: usize,
-        dst: &mut [u64],
+        dst: BinaryViewMut<'_, 2>,
     ) -> Result<(), MorphologyError> {
-        self.apply_packed(src, BinaryOp::Dilate, width, z, dst)
+        self.apply_packed(src, BinaryOp::Dilate, z, dst)
     }
 
-    /// Apply this pass to packed XY planes. The window width counts words.
-    /// The separate logical width counts pixels. Require zero row padding.
+    /// Apply this pass to packed XY planes. Check zero row padding only
+    /// on the planes needed for this output.
     ///
     /// # Arguments
     ///
     /// * `src` — Borrowed planes covering the clipped support at z.
     /// * `op` — Directional erosion or dilation. Query support for this same operation.
-    /// * `w` — Logical width in pixels before padding.
     /// * `z` — Global zero-based index of the output plane.
-    /// * `dst` — Packed output rows with unused high bits cleared.
+    /// * `dst` — Packed YX plane matching the input height and pixel width.
     pub fn apply_packed(
         &self,
-        src: PlaneWindow<'_, u64, impl AsRef<[u64]>>,
+        src: PackedPlaneWindow<'_, impl AsRef<[u64]>>,
         op: BinaryOp,
-        w: usize,
         z: usize,
-        dst: &mut [u64],
+        dst: BinaryViewMut<'_, 2>,
     ) -> Result<(), MorphologyError> {
-        let [depth, h, pitch] = src.dims();
-        if pitch != w.div_ceil(64) || dst.len() != pitch * h || h.checked_mul(w).is_none() {
+        let [depth, h, w] = src.shape().extents();
+        if dst.shape().extents() != [h, w] {
             return Err(MorphologyError::Shape);
         }
+        let dst = dst.into_packed().ok_or(MorphologyError::Shape)?;
+        let [depth, h, w] = [depth, h, w].map(|n| n as usize);
         let range = self.input_range(op, depth, z)?;
         let first = range.start;
         let planes = src.require(range).map_err(|_| MorphologyError::Window)?;
         if !w.is_multiple_of(64) {
             for plane in planes {
-                crate::BinaryView::packed(plane.as_ref(), w)
+                crate::binary::check_padding(plane.as_ref(), w)
                     .map_err(|_| MorphologyError::Window)?;
             }
         }
@@ -718,7 +733,7 @@ fn merge_words<const FIRST: bool, const ERODE: bool>(
 }
 
 impl Ball {
-    /// Number of caller-owned UInt64 scratch words for [Self::apply_packed].
+    /// Number of caller-owned `u64` scratch elements for [Self::apply_packed].
     ///
     /// # Arguments
     ///
@@ -727,9 +742,9 @@ impl Ball {
     pub fn packed_workspace_len(
         self,
         filter: BinaryFilter,
-        shape: [usize; 3],
+        shape: Shape<3>,
     ) -> Result<usize, MorphologyError> {
-        let words = packed_len(shape)?;
+        let words = crate::binary::packed_len(shape).map_err(|_| MorphologyError::Shape)?;
         Ok(if self.passes(filter).nth(1).is_some() {
             words
         } else {
@@ -737,35 +752,37 @@ impl Ball {
         })
     }
 
-    /// Apply to a resident packed ZYX volume with logical dimensions in pixels.
+    /// Apply the ball to a packed ZYX volume. Both views must use packed
+    /// `u64` storage and agree on every pixel extent. Invalid views or insufficient
+    /// scratch return `MorphologyError::Shape` before any writes.
     /// For streaming use [Self::passes] and [BallPass::apply_packed].
     ///
     /// # Arguments
     ///
     /// * `src` — Packed UInt64 rows with low X in the low bits and zero high padding.
-    /// * `shape` — Logical image dimensions in array order, fastest axis last.
     /// * `filter` — Binary operation, including the order of its erosion and dilation passes.
-    /// * `scratch` — Separate word storage from packed_workspace_len. Identity needs no
+    /// * `scratch` — Separate `u64` buffer sized by [Self::packed_workspace_len]. Identity needs no
     ///   scratch.
-    /// * `dst` — Packed volume with one word per 64 pixels of each row, rounded up.
+    /// * `dst` — Packed volume with the same logical shape as `src`.
     pub fn apply_packed(
         self,
-        src: &[u64],
-        shape: [usize; 3],
+        src: BinaryView<'_, 3>,
         filter: BinaryFilter,
         scratch: &mut [u64],
-        dst: &mut [u64],
+        dst: BinaryViewMut<'_, 3>,
     ) -> Result<(), MorphologyError> {
-        let [_, h, w] = shape;
-        let pitch = w.div_ceil(64);
-        if packed_len(shape)? != src.len() || dst.len() != src.len() {
+        let shape = src.shape();
+        if shape != dst.shape() {
             return Err(MorphologyError::Shape);
         }
+        let src = src.into_packed().ok_or(MorphologyError::Shape)?;
+        let dst = dst.into_packed().ok_or(MorphologyError::Shape)?;
         let scratch = scratch
             .get_mut(..self.packed_workspace_len(filter, shape)?)
             .ok_or(MorphologyError::Shape)?;
-        crate::BinaryView::packed(src, w).map_err(|_| MorphologyError::Shape)?;
-        let area = h * pitch;
+        let shape = shape.extents().map(|n| n as usize);
+        let [_, h, w] = shape;
+        let area = h * w.div_ceil(64);
         // A whole pass borrows one contiguous volume. Subsequent inputs
         // were written by this plan, which clears all row padding.
         self.run(filter, src, scratch, dst, |(op, pass), a, b| {
@@ -801,13 +818,6 @@ impl Ball {
             std::mem::swap(&mut current, &mut next);
         }
     }
-}
-
-fn packed_len([d, h, w]: [usize; 3]) -> Result<usize, MorphologyError> {
-    if d == 0 || h == 0 || w == 0 || d.checked_mul(h).and_then(|n| n.checked_mul(w)).is_none() {
-        return Err(MorphologyError::Shape);
-    }
-    Ok(d * h * w.div_ceil(64))
 }
 
 fn filter(op: Operation) -> crate::region::Result<BinaryFilter> {

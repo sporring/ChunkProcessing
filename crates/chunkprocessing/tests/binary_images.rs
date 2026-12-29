@@ -2,7 +2,8 @@
 mod allocations;
 use chunkprocessing::{
     intensity::{Logic, Relation},
-    Ball, BinaryOp, BinaryView as B, BinaryViewMut as M, Comparison, PlaneWindow,
+    Ball, BinaryOp, BinaryView as B, BinaryViewMut as M, Comparison, PackedPlaneWindow,
+    PlaneWindow, Shape, View,
 };
 
 #[test]
@@ -11,6 +12,7 @@ fn logical_pixels_and_conversion() {
         1usize, 2, 7, 63, 64, 65, 127, 128, 129, 1023, 1024, 1025, 2049,
     ] {
         let n = 3 * w;
+        let shape = Shape::new([3, w as u64]).unwrap();
         let pitch = w.div_ceil(64);
         let x: Vec<_> = (0..n).map(|i| [0, 2, 255, 1, 0][i % 5]).collect();
         let levels: Vec<_> = (0..n).map(|i| (i % 5) as u16).collect();
@@ -20,9 +22,9 @@ fn logical_pixels_and_conversion() {
         let mut scratch = vec![!0; 3 * pitch];
         let mut out = vec![77; n + 2];
         let before = allocations::count();
-        let src = B::bytes(&x, w).unwrap();
-        assert!(B::canonical(&x, w).is_err());
-        src.copy_into(M::packed(&mut a[1..=3 * pitch], w).unwrap())
+        let src = B::bytes(&x, shape).unwrap();
+        assert!(B::canonical(&x, shape).is_err());
+        src.copy_into(M::packed(&mut a[1..=3 * pitch], shape).unwrap())
             .unwrap();
         assert_eq!((a[0], a[3 * pitch + 1]), (!0, !0));
         for i in 0..n {
@@ -31,20 +33,24 @@ fn logical_pixels_and_conversion() {
                 u64::from(x[i] != 0)
             );
         }
-        let left = B::packed(&a[1..=3 * pitch], w).unwrap();
+        let left = B::packed(&a[1..=3 * pitch], shape).unwrap();
         assert_eq!(left.count(), x.iter().filter(|&&b| b != 0).count() as u64);
         assert_eq!(left.count(), src.count());
-        M::packed(&mut b, w)
-            .unwrap()
-            .threshold_into(&levels, 2, Comparison::GreaterOrEqual)
+        let values = View::new(&levels, shape).unwrap();
+        values
+            .threshold_into(
+                2,
+                Comparison::GreaterOrEqual,
+                M::packed(&mut b, shape).unwrap(),
+            )
             .unwrap();
-        let right = B::packed(&b, w).unwrap();
+        let right = B::packed(&b, shape).unwrap();
         for op in [Logic::And, Logic::Or, Logic::Xor, Logic::Difference] {
-            left.logic_into(op, right, M::packed(&mut scratch, w).unwrap())
+            left.logic_into(right, op, M::packed(&mut scratch, shape).unwrap())
                 .unwrap();
-            B::packed(&scratch, w)
+            B::packed(&scratch, shape)
                 .unwrap()
-                .copy_into(M::bytes(&mut out[1..=n], w).unwrap())
+                .copy_into(M::bytes(&mut out[1..=n], shape).unwrap())
                 .unwrap();
             for i in 0..n {
                 let (l, r) = (x[i] != 0, levels[i] >= 2);
@@ -59,34 +65,100 @@ fn logical_pixels_and_conversion() {
                 );
             }
         }
-        left.not_into(M::packed(&mut scratch, w).unwrap()).unwrap();
+        left.not_into(M::packed(&mut scratch, shape).unwrap())
+            .unwrap();
         assert_eq!(
-            B::packed(&scratch, w).unwrap().count() + left.count(),
+            B::packed(&scratch, shape).unwrap().count() + left.count(),
             n as u64
         );
-        M::packed(&mut scratch, w)
-            .unwrap()
-            .compare_into(&levels, &y, Relation::GreaterEqual)
+        values
+            .compare_into(
+                View::new(&y, shape).unwrap(),
+                Relation::GreaterEqual,
+                M::packed(&mut scratch, shape).unwrap(),
+            )
             .unwrap();
         assert_eq!(scratch, b);
         assert_eq!((out[0], out[n + 1]), (77, 77));
         assert_eq!(allocations::count(), before);
     }
 }
+
+#[test]
+fn numerical_masks_use_source_values_and_ignore_unused_capacity() {
+    let shape = Shape::new([3]).unwrap();
+    let a = View::new(&[2u8, 0, 255, 7], shape).unwrap();
+    let b = View::new(&[255u8, 0, 255, 8, 9], shape).unwrap();
+    let mut dst = [77; 5];
+    a.compare_into(b, Relation::Equal, M::bytes(&mut dst[1..4], shape).unwrap())
+        .unwrap();
+    assert_eq!(dst, [77, 0, 1, 1, 77]);
+    let x = View::new(&[f32::NAN, -0.0, 1.0, 42.0], shape).unwrap();
+    for (op, expected) in [(Comparison::Greater, 4), (Comparison::GreaterOrEqual, 6)] {
+        let mut packed = [!0];
+        x.threshold_into(0.0, op, M::packed(&mut packed, shape).unwrap())
+            .unwrap();
+        assert_eq!(packed, [expected]);
+    }
+    x.compare_into(
+        x,
+        Relation::NotEqual,
+        M::bytes(&mut dst[1..4], shape).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(dst, [77, 1, 0, 0, 77]);
+}
+
+#[test]
+fn numerical_masks_check_both_layouts_before_writing() {
+    use chunkprocessing::ImageError::{Bounds, Layout};
+    let shape = Shape::new([2, 3]).unwrap();
+    let other = Shape::new([3, 2]).unwrap();
+    let a = View::new(&[2; 6], shape).unwrap();
+    let mut dst = [77; 6];
+    for (bad, err) in [
+        (View::new(&[2; 6], other).unwrap(), Layout),
+        (View::strided(&[2; 7], shape, [4, 1]).unwrap(), Layout),
+        (a.at([1, 0]).unwrap(), Bounds),
+    ] {
+        assert_eq!(
+            bad.threshold_into(2, Comparison::Greater, M::bytes(&mut dst, shape).unwrap()),
+            Err(err)
+        );
+        assert_eq!(
+            a.compare_into(bad, Relation::Greater, M::bytes(&mut dst, shape).unwrap()),
+            Err(err)
+        );
+        assert_eq!(
+            bad.compare_into(a, Relation::Less, M::bytes(&mut dst, shape).unwrap()),
+            Err(err)
+        );
+    }
+    assert_eq!(
+        a.compare_into(a, Relation::Equal, M::bytes(&mut dst, other).unwrap()),
+        Err(Layout)
+    );
+    assert_eq!(dst, [77; 6]);
+}
+
 #[test]
 fn invalid_masks_are_atomic() {
-    assert!(B::packed(&[2], 1).is_err());
-    assert!(B::bytes(&[0], 0).is_err());
-    assert!(B::packed(&[], 64).is_err());
-    assert!(B::packed(&[1], 65).is_err());
+    assert!(B::packed(&[2], Shape::new([1]).unwrap()).is_err());
+    assert!(Shape::new([0]).is_err());
+    assert!(B::packed(&[], Shape::new([64]).unwrap()).is_err());
+    assert!(B::packed(&[1], Shape::new([65]).unwrap()).is_err());
     let mut dst = [77];
-    assert!(B::packed(&[1], 3)
+    assert!(B::packed(&[1], Shape::new([3]).unwrap())
         .unwrap()
-        .not_into(M::packed(&mut dst, 4).unwrap())
+        .not_into(M::packed(&mut dst, Shape::new([4]).unwrap()).unwrap())
         .is_err());
-    assert!(M::packed(&mut dst, 3)
+    assert!(View::new(&[1], Shape::new([1]).unwrap())
         .unwrap()
-        .threshold_into(&[1], 0, Comparison::Greater)
+        .threshold_into(
+            0,
+            Comparison::Greater,
+            M::packed(&mut dst, Shape::new([3]).unwrap()).unwrap()
+        )
         .is_err());
     let line = Ball::new(1)
         .unwrap()
@@ -95,9 +167,14 @@ fn invalid_masks_are_atomic() {
         .nth(2)
         .unwrap();
     let planes = [&[1u64][..]];
-    let win = PlaneWindow::new([2, 1, 1], 0, &planes).unwrap();
+    let win = PackedPlaneWindow::new(Shape::new([2, 1, 1]).unwrap(), 0, &planes).unwrap();
     assert!(line
-        .apply_packed(win, BinaryOp::Dilate, 1, 0, &mut dst)
+        .apply_packed(
+            win,
+            BinaryOp::Dilate,
+            0,
+            M::packed(&mut dst, Shape::new([1, 1]).unwrap()).unwrap()
+        )
         .is_err());
     assert_eq!(dst, [77]);
 }
@@ -107,6 +184,7 @@ fn all_packed_passes_match_bytes() {
     for w in [1usize, 2, 63, 64, 65, 1023, 1024, 1025] {
         let (d, h) = (17, if w == 1 { 1 } else { 5 });
         let p = w.div_ceil(64);
+        let shape = Shape::new([h as u64, w as u64]).unwrap();
         for op in [BinaryOp::Dilate, BinaryOp::Erode] {
             let masks: Vec<Vec<u8>> = (0..d)
                 .map(|z| {
@@ -119,9 +197,9 @@ fn all_packed_passes_match_bytes() {
                 .iter()
                 .map(|a| {
                     let mut v = vec![!0; h * p];
-                    B::canonical(a, w)
+                    B::canonical(a, shape)
                         .unwrap()
-                        .copy_into(M::packed(&mut v, w).unwrap())
+                        .copy_into(M::packed(&mut v, shape).unwrap())
                         .unwrap();
                     v
                 })
@@ -133,20 +211,33 @@ fn all_packed_passes_match_bytes() {
                 for line in Ball::new(radius).unwrap().approximate().decompose() {
                     for z in [0, 8, d - 1] {
                         let range = line.input_range(op, d, z).unwrap();
-                        let src =
-                            PlaneWindow::from_owners([d, h, p], range.start, &words[range.clone()])
-                                .unwrap();
-                        let raw = PlaneWindow::from_owners([d, h, w], 0, &masks).unwrap();
+                        let src = PackedPlaneWindow::from_owners(
+                            Shape::new([d as u64, h as u64, w as u64]).unwrap(),
+                            range.start,
+                            &words[range.clone()],
+                        )
+                        .unwrap();
+                        let raw = PlaneWindow::from_owners(
+                            Shape::new([d as u64, h as u64, w as u64]).unwrap(),
+                            0,
+                            &masks,
+                        )
+                        .unwrap();
                         line.apply(raw, op, z, &mut expected).unwrap();
                         out.fill(77);
                         let before = allocations::count();
-                        line.apply_packed(src, op, w, z, &mut out[1..=h * p])
-                            .unwrap();
+                        line.apply_packed(
+                            src,
+                            op,
+                            z,
+                            M::packed(&mut out[1..=h * p], shape).unwrap(),
+                        )
+                        .unwrap();
                         assert_eq!(before, allocations::count());
                         assert_eq!((out[0], out[h * p + 1]), (77, 77));
-                        B::packed(&out[1..=h * p], w)
+                        B::packed(&out[1..=h * p], shape)
                             .unwrap()
-                            .copy_into(M::bytes(&mut actual, w).unwrap())
+                            .copy_into(M::bytes(&mut actual, shape).unwrap())
                             .unwrap();
                         assert!(actual == expected, "{radius} {line:?} {w} {z} {op:?}");
                     }
@@ -163,10 +254,17 @@ fn resident_plan_checks_scratch_and_final_destination() {
     let mut work = [99u64; 9];
     let mut src = [0; 9];
     src[4] = 2;
+    let shape = Shape::new([3; 3]).unwrap();
+    let src = B::packed(&src, shape).unwrap();
     assert!(Ball::new(1)
         .unwrap()
         .approximate()
-        .apply_packed(&src, [3; 3], Dilate, &mut work[..8], &mut dst)
+        .apply_packed(
+            src,
+            Dilate,
+            &mut work[..8],
+            M::packed(&mut dst, shape).unwrap()
+        )
         .is_err());
     assert_eq!(dst, [77; 9]);
     assert_eq!(work, [99; 9]);
@@ -174,21 +272,21 @@ fn resident_plan_checks_scratch_and_final_destination() {
     Ball::new(1)
         .unwrap()
         .approximate()
-        .apply_packed(&src, [3; 3], Dilate, &mut work, &mut dst)
+        .apply_packed(src, Dilate, &mut work, M::packed(&mut dst, shape).unwrap())
         .unwrap();
     assert_eq!(dst, [0, 3, 3, 0, 3, 3, 0, 0, 0]);
     Ball::new(1)
         .unwrap()
         .approximate()
-        .apply_packed(&src, [3; 3], Open, &mut work, &mut dst)
+        .apply_packed(src, Open, &mut work, M::packed(&mut dst, shape).unwrap())
         .unwrap();
     assert_eq!(dst, [0; 9]);
     Ball::new(0)
         .unwrap()
         .approximate()
-        .apply_packed(&src, [3; 3], Close, &mut [], &mut dst)
+        .apply_packed(src, Close, &mut [], M::packed(&mut dst, shape).unwrap())
         .unwrap();
-    assert_eq!(dst, src);
+    assert_eq!(dst, [0, 0, 0, 0, 2, 0, 0, 0, 0]);
     assert_eq!(allocations::count(), before);
 }
 
@@ -203,28 +301,164 @@ fn packed_window_near_coordinate_limit() {
         .unwrap();
     let need = line.input_range(BinaryOp::Dilate, usize::MAX, z).unwrap();
     let planes = [&[1u64][..]; 7];
-    let win = PlaneWindow::new([usize::MAX, 1, 1], need.start, &planes).unwrap();
+    let win = PackedPlaneWindow::new(
+        Shape::new([usize::MAX as u64, 1, 1]).unwrap(),
+        need.start,
+        &planes,
+    )
+    .unwrap();
     let mut dst = [77];
-    line.apply_packed(win, BinaryOp::Dilate, 1, z, &mut dst)
-        .unwrap();
+    line.apply_packed(
+        win,
+        BinaryOp::Dilate,
+        z,
+        M::packed(&mut dst, Shape::new([1, 1]).unwrap()).unwrap(),
+    )
+    .unwrap();
     assert_eq!(dst, [1]);
 }
 
 #[test]
 fn byte_masks_use_truth_instead_of_grayscale_arithmetic() {
-    let a = B::bytes(&[2, 0, 255, 1], 2).unwrap();
-    let b = B::bytes(&[4, 255, 0, 1], 2).unwrap();
+    let shape = Shape::new([2, 2]).unwrap();
+    let a = B::bytes(&[2, 0, 255, 1], shape).unwrap();
+    let b = B::bytes(&[4, 255, 0, 1], shape).unwrap();
     let mut dst = [77; 4];
-    a.logic_into(Logic::And, b, M::bytes(&mut dst, 2).unwrap())
+    a.logic_into(b, Logic::And, M::bytes(&mut dst, shape).unwrap())
         .unwrap();
     assert_eq!(dst, [1, 0, 0, 1]);
-    a.not_into(M::bytes(&mut dst, 2).unwrap()).unwrap();
+    a.not_into(M::bytes(&mut dst, shape).unwrap()).unwrap();
     assert_eq!(dst, [0, 1, 0, 0]);
-    a.copy_into(M::bytes(&mut dst, 2).unwrap()).unwrap();
+    a.copy_into(M::bytes(&mut dst, shape).unwrap()).unwrap();
     assert_eq!(dst, [1, 0, 1, 1]);
-    let packed = B::packed(&[1, 2], 2).unwrap();
+    let packed = B::packed(&[1, 2], shape).unwrap();
     assert!(a
-        .logic_into(Logic::Or, packed, M::bytes(&mut dst, 2).unwrap())
+        .logic_into(packed, Logic::Or, M::bytes(&mut dst, shape).unwrap())
         .is_err());
     assert_eq!(dst, [1, 0, 1, 1]);
+}
+
+#[test]
+fn binary_views_preserve_all_axes() {
+    use chunkprocessing::ImageError;
+    fn roundtrip<const D: usize>(dims: [u64; D]) {
+        let shape = Shape::new(dims).unwrap();
+        let data = [1u8; 130];
+        let src = B::canonical(&data, shape).unwrap();
+        let mut words = [!0; 4];
+        let dst = M::packed(&mut words, shape).unwrap();
+        assert_eq!(src.shape(), shape);
+        assert_eq!(dst.shape(), shape);
+        src.copy_into(dst).unwrap();
+        assert_eq!(words, [!0, 1, !0, 1]);
+        let mut bytes = [0; 130];
+        B::packed(&words, shape)
+            .unwrap()
+            .copy_into(M::bytes(&mut bytes, shape).unwrap())
+            .unwrap();
+        assert_eq!(data, bytes);
+    }
+    let one = Shape::new([65]).unwrap();
+    let mut row = [0; 2];
+    B::bytes(&[2; 65], one)
+        .unwrap()
+        .copy_into(M::packed(&mut row, one).unwrap())
+        .unwrap();
+    assert_eq!(row, [!0, 1]);
+    roundtrip([2, 65]);
+    roundtrip([1, 2, 65]);
+    roundtrip([1, 2, 1, 65]);
+    let huge = Shape::new([u64::MAX, 2]).unwrap();
+    assert!(matches!(B::packed(&[], huge), Err(ImageError::Overflow)));
+    assert!(matches!(M::bytes(&mut [], huge), Err(ImageError::Overflow)));
+    assert!(B::bytes(&[0; 130], one).is_err());
+    assert!(M::packed(&mut [0; 4], one).is_err());
+}
+
+#[test]
+fn equal_storage_lengths_do_not_imply_equal_shapes() {
+    use chunkprocessing::BinaryFilter;
+    let a = Shape::new([1, 2, 65]).unwrap();
+    let b = Shape::new([2, 1, 65]).unwrap();
+    let mut out = [77; 4];
+    let mut work = [99; 4];
+    let src = B::packed(&[1; 4], a).unwrap();
+    assert!(B::bytes(&[1; 130], a)
+        .unwrap()
+        .copy_into(M::packed(&mut out, b).unwrap())
+        .is_err());
+    assert!(src
+        .logic_into(
+            B::packed(&[0; 4], b).unwrap(),
+            Logic::Or,
+            M::packed(&mut out, a).unwrap()
+        )
+        .is_err());
+    let ball = Ball::new(1).unwrap().approximate();
+    assert!(ball
+        .apply_packed(
+            src,
+            BinaryFilter::Open,
+            &mut work,
+            M::packed(&mut out, b).unwrap()
+        )
+        .is_err());
+    assert!(ball
+        .apply_packed(
+            B::bytes(&[1; 130], a).unwrap(),
+            BinaryFilter::Open,
+            &mut work,
+            M::packed(&mut out, a).unwrap()
+        )
+        .is_err());
+    let mut bytes = [23; 130];
+    assert!(ball
+        .apply_packed(
+            src,
+            BinaryFilter::Open,
+            &mut work,
+            M::bytes(&mut bytes, a).unwrap()
+        )
+        .is_err());
+    assert_eq!(bytes, [23; 130]);
+    let window = PackedPlaneWindow::new(a, 0, &[&[1; 4]]).unwrap();
+    assert_eq!(window.shape(), a);
+    assert_eq!(window.range(), 0..1);
+    let pass = ball.decompose().next().unwrap();
+    assert!(pass
+        .dilate_packed(
+            window,
+            0,
+            M::packed(&mut out, Shape::new([2, 66]).unwrap()).unwrap()
+        )
+        .is_err());
+    assert!(PackedPlaneWindow::new(a, 0, &[&[0; 2]]).is_err());
+    assert!(PackedPlaneWindow::new(a, 1, &[&[0; 4]]).is_err());
+    assert_eq!(out, [77; 4]);
+    assert_eq!(work, [99; 4]);
+}
+
+#[test]
+fn streamed_shape_only_requires_one_addressable_plane() {
+    let shape = Shape::new([usize::MAX as u64, 2, 65]).unwrap();
+    assert!(shape.elements().is_err());
+    let planes = [vec![1, 0, 2, 0], vec![2, 1, 1, 1]];
+    let z = usize::MAX - 2;
+    let input = PackedPlaneWindow::from_owners(shape, z, &planes).unwrap();
+    let pass = Ball::new(1)
+        .unwrap()
+        .approximate()
+        .decompose()
+        .nth(2)
+        .unwrap();
+    let mut words = [!0; 4];
+    let plane = Shape::new([2, 65]).unwrap();
+    pass.dilate_packed(input, z, M::packed(&mut words, plane).unwrap())
+        .unwrap();
+    assert_eq!(words, [3, 1, 3, 1]);
+    let too_large = Shape::new([1, u64::MAX, 65]).unwrap();
+    assert!(matches!(
+        PackedPlaneWindow::new(too_large, 0, &[&[0]]),
+        Err(chunkprocessing::ImageError::Overflow)
+    ));
 }

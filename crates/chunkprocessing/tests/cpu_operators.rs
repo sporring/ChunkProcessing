@@ -1,6 +1,6 @@
 use chunkprocessing::{
     intensity::saturating_cast_into, linear_algebra, maximum_windowed_into, minimum_windowed_into,
-    reductions::Statistics, Ball, BinaryOp, PlaneWindow, ViewMut, Window,
+    reductions::Statistics, Ball, BinaryOp, PlaneWindow, Shape, ViewMut, Window,
 };
 
 #[test]
@@ -139,7 +139,12 @@ fn two_tap_binary_lines_respect_signed_offsets_and_zero_faces() {
                     .collect()
             })
             .collect();
-        let window = PlaneWindow::from_owners([depth, h, w], 0, &planes).unwrap();
+        let window = PlaneWindow::from_owners(
+            Shape::new([depth as u64, h as u64, w as u64]).unwrap(),
+            0,
+            &planes,
+        )
+        .unwrap();
         let mut out = vec![77; h * w + 2];
         let lines = Ball::new(1)
             .unwrap()
@@ -182,7 +187,7 @@ fn total_order_survives_short_groups_and_vector_tails() {
     ];
     for h in 1..=4 {
         let src: Vec<_> = (0..h * 67).map(|i| f32::from_bits(values[i % 6])).collect();
-        let shape = [h as u64, 67];
+        let shape = Shape::new([h as u64, 67]).unwrap();
         let mut out = vec![0.; src.len()];
         for min in [false, true] {
             let op = if min {
@@ -229,7 +234,12 @@ fn signed_line_offsets_preserve_each_longer_pass_at_physical_edges() {
         .collect();
     for op in [BinaryOp::Dilate, BinaryOp::Erode] {
         for (r, len) in [(2, 4), (3, 3), (32, 14)] {
-            let src = PlaneWindow::from_owners([depth, h, w], 0, &planes).unwrap();
+            let src = PlaneWindow::from_owners(
+                Shape::new([depth as u64, h as u64, w as u64]).unwrap(),
+                0,
+                &planes,
+            )
+            .unwrap();
             let directions = [[1, 0, 0], [0, -1, 0], [0, 0, 1]];
             for (line, [dx, dy, dz]) in Ball::new(r)
                 .unwrap()
@@ -304,6 +314,7 @@ fn count_noncanonical_bytes_and_partial_words_without_padding_votes() {
         1usize, 7, 8, 15, 16, 31, 32, 33, 63, 64, 65, 127, 128, 129, 257, 4097,
     ] {
         let n = 5 * w;
+        let shape = chunkprocessing::Shape::new([5, w as u64]).unwrap();
         let mut bytes = vec![255u8; n + 2];
         let pitch = w.div_ceil(64);
         let mut packed = vec![0u64; 5 * pitch + 2];
@@ -317,12 +328,12 @@ fn count_noncanonical_bytes_and_partial_words_without_padding_votes() {
                 expected += 1;
             }
         }
-        let a = BinaryView::bytes(&bytes[1..=n], w).unwrap();
-        let b = BinaryView::packed(&packed[1..=5 * pitch], w).unwrap();
+        let a = BinaryView::bytes(&bytes[1..=n], shape).unwrap();
+        let b = BinaryView::packed(&packed[1..=5 * pitch], shape).unwrap();
         assert_eq!((a.count(), b.count()), (expected, expected));
         if w % 64 != 0 {
             packed[pitch] |= 1 << (w % 64);
-            assert!(BinaryView::packed(&packed[1..=5 * pitch], w).is_err());
+            assert!(BinaryView::packed(&packed[1..=5 * pitch], shape).is_err());
         }
     }
 }
@@ -335,7 +346,11 @@ fn packed_count_handles_offset_words_and_vector_remainders() {
             let mut input = vec![value; words + 2];
             input[0] = !value;
             input[words + 1] = !value;
-            let mask = BinaryView::packed(&input[1..=words], words * 64).unwrap();
+            let mask = BinaryView::packed(
+                &input[1..=words],
+                chunkprocessing::Shape::new([(words * 64) as u64]).unwrap(),
+            )
+            .unwrap();
             let per_word = if value == 0 {
                 0
             } else if value == u64::MAX {
@@ -352,7 +367,7 @@ fn packed_count_handles_offset_words_and_vector_remainders() {
 fn u16_maximum_matches_direct_votes_at_faces_and_across_planes() {
     use chunkprocessing::{Shape, View};
     for width in [1usize, 15, 16, 17, 31, 32, 33, 257, 511, 512, 513, 1024] {
-        let shape = [5, 4, width as u64];
+        let shape = Shape::new([5, 4, width as u64]).unwrap();
         let plane = 4 * width;
         let input: Vec<_> = (0..5 * plane).map(|i| (i * 40499 + 333) as u16).collect();
         let owners: Vec<_> = input.chunks(plane).map(<[_]>::to_vec).collect();
@@ -360,7 +375,7 @@ fn u16_maximum_matches_direct_votes_at_faces_and_across_planes() {
             .iter()
             .enumerate()
             .map(|(z, p)| {
-                View::new(p, [1, 4, width as u64])
+                View::new(p, Shape::new([1, 4, width as u64]).unwrap())
                     .unwrap()
                     .at([z as u64, 0, 0])
                     .unwrap()
@@ -368,16 +383,17 @@ fn u16_maximum_matches_direct_votes_at_faces_and_across_planes() {
             .collect();
         for src in [
             Window::whole(&input, shape).unwrap(),
-            Window::slabs(Shape::new(shape).unwrap(), 0, &views).unwrap(),
+            Window::slabs(shape, 0, &views).unwrap(),
         ] {
             for axes in [[true; 3], [true, false, true], [false, true, false]] {
                 for trim in 0..=usize::from(width > 2) {
                     let w = width - 2 * trim;
                     let mut buf = vec![0x6789; 20 * w + 2];
-                    let dst = ViewMut::new(&mut buf[1..=20 * w], [5, 4, w as u64])
-                        .unwrap()
-                        .at([0, 0, trim as u64])
-                        .unwrap();
+                    let dst =
+                        ViewMut::new(&mut buf[1..=20 * w], Shape::new([5, 4, w as u64]).unwrap())
+                            .unwrap()
+                            .at([0, 0, trim as u64])
+                            .unwrap();
                     maximum_windowed_into(src, axes, dst).unwrap();
                     let [rz, ry, rx] = axes.map(usize::from);
                     for (i, &v) in buf[1..=20 * w].iter().enumerate() {
@@ -448,8 +464,11 @@ fn packed_count_crosses_dispatch_boundary_with_padded_rows() {
                     expected += (*word >> bit) & 1;
                 }
             }
-            let mask =
-                chunkprocessing::BinaryView::packed(&words[offset..offset + rows], 61).unwrap();
+            let mask = chunkprocessing::BinaryView::packed(
+                &words[offset..offset + rows],
+                chunkprocessing::Shape::new([rows as u64, 61]).unwrap(),
+            )
+            .unwrap();
             assert_eq!(mask.count(), expected);
         }
     }

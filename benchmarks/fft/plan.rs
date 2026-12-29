@@ -1,5 +1,9 @@
 //! Resident Float32 real FFT, one worker. Validation is outside timed sections.
-use chunkprocessing::fft::{Complex32 as C, FftPlan, Plan};
+#[path = "../../tests/support/fft_reference.rs"]
+mod fft_reference;
+use chunkprocessing::fft::{Complex32 as C, Plan};
+use chunkprocessing::Shape;
+use fft_reference::FftPlan;
 use std::time::Instant;
 
 fn ms(t: Instant) -> f64 {
@@ -24,19 +28,19 @@ fn run([d, h, w]: [usize; 3]) {
     let mut slabs = vec![vec![C::default(); cols]; d];
     let mut row = vec![0.; w];
     let t = Instant::now();
-    let mut old = FftPlan::new([d, h, w], d).unwrap();
+    let mut old = FftPlan::new(Shape::new([d as u64, h as u64, w as u64]).unwrap(), d).unwrap();
     let old_ms = ms(t);
     let t = Instant::now();
-    let xyz = Plan::real([d, h, w]).unwrap();
+    let xyz = Plan::real(Shape::new([d as u64, h as u64, w as u64]).unwrap()).unwrap();
     let xyz_ms = ms(t);
     let t = Instant::now();
-    let xy = Plan::real([1, h, w]).unwrap();
+    let xy = Plan::real(Shape::new([1, h as u64, w as u64]).unwrap()).unwrap();
     let z = Plan::complex_1d(d).unwrap();
     let plans = [old_ms, xyz_ms, ms(t)];
     let count = |p: &Plan| p.work_len(false).max(p.work_len(true));
     let mut work = vec![C::default(); count(&xyz).max(count(&xy)).max(count(&z))];
     let mut expected = vec![[0.; 2]; d * cols];
-    FftPlan::new([d, h, w], d)
+    FftPlan::new(Shape::new([d as u64, h as u64, w as u64]).unwrap(), d)
         .unwrap()
         .forward_real_into(&src, &mut expected)
         .unwrap();

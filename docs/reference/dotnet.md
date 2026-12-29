@@ -1,26 +1,26 @@
 # .NET API reference
 
-Import `ChunkProcessing`. Start with `Native` for synchronous numerical calls.
-The [API guide](../API.md) shows examples in context. This reference describes
-v0.2.0 in development and includes the separate TIFF, Zarr and HDF5 packages.
+Import the `ChunkProcessing` namespace and use `Native` for synchronous
+numerical operations. The [API guide](../API.md) introduces the design and
+provides examples. This reference describes v0.2.0 in development, including
+the separate TIFF, Zarr and HDF5 packages.
 
-Pass only the active part of a pooled buffer. Keep borrowed inputs unchanged
-and output and scratch spans disjoint until the call returns. Use `Shape3`
-in depth, height, width order with X contiguous. A plane descriptor points
-into a managed byte array. Its offset and length count bytes. Typed spans
-count elements. See the [binding contract](../../spec/bindings.md) for type,
-coverage and error rules.
+For pooled buffers, pass a span over the active elements. Keep inputs unchanged
+and keep output and scratch spans disjoint until the call returns. `Shape3`
+uses depth, height, width order, with X contiguous. Plane descriptors refer to
+managed byte arrays, so their offsets and lengths are measured in bytes. Typed
+span lengths are measured in elements. The [binding contract](../../spec/bindings.md)
+describes supported types, required coverage and error handling.
 
-Overloads with identical parameter descriptions share one explanation.
-Use the declaration to check the return type and any optional arguments.
-Generic constraints describe the managed representation. The operation
-determines which numeric types the native build accepts.
+Overloads that share a contract are documented together. Check each declaration
+for its return type and optional arguments. Generic constraints describe the
+managed representation, and each operation specifies its supported numeric types.
 
 If `Native.IsAvailable` is false, inspect `Native.UnavailableReason` before
-calling a numerical method. Invalid spans, kernels or overlapping buffers
-can raise `ArgumentException`. Discard partial results after an execution
-failure, including accumulators after overflow. Dispose readers, writers
-and FFT plans when finished.
+calling a numerical method. Invalid spans, kernels and overlapping buffers can
+raise `ArgumentException`. Discard partial results after an execution failure,
+including accumulators after overflow. Dispose readers, writers and FFT plans
+when they are no longer needed.
 
 ## Contents
 
@@ -29,6 +29,7 @@ and FFT plans when finished.
 - [Axis](#axis)
 - [BinaryFilter](#binaryfilter)
 - [BinaryPass](#binarypass)
+- [Boundary](#boundary)
 - [DistanceScratch](#distancescratch)
 - [FftPlan](#fftplan)
 - [GaussianPass](#gaussianpass)
@@ -1902,7 +1903,7 @@ public static void Euler2DInto(
 
 ### `Native.GaussianZyxInto`
 
-Smooth in ZYX order with reflected edges and Float64 sums. Supply three scales in samples. Zero skips an axis. Radius defaults to floor(4*sigma + 0.5). Integer results truncate toward zero after each pass. Provide one XY scratch plane per active axis after the first.
+Smooth in ZYX order with Float64 sums and reflection by default. Supply three scales in samples. Zero skips an axis. Radius defaults to floor(4*sigma + 0.5). Integer results truncate toward zero after each pass. Provide one XY scratch plane per active axis after the first.
 
 ```csharp
 public static void GaussianZyxInto(
@@ -1911,7 +1912,8 @@ public static void GaussianZyxInto(
     ReadOnlySpan<double> sigma,
     Span<byte> dst,
     Span<byte> scratch,
-    ReadOnlySpan<ulong> radius = default)
+    ReadOnlySpan<ulong> radius = default,
+    Boundary boundary = Boundary.Reflect)
 ```
 
 <details><summary>Show 7 other overloads</summary>
@@ -1923,49 +1925,56 @@ public static void GaussianZyxInto(
     ReadOnlySpan<double> sigma,
     Span<sbyte> dst,
     Span<sbyte> scratch,
-    ReadOnlySpan<ulong> radius = default)
+    ReadOnlySpan<ulong> radius = default,
+    Boundary boundary = Boundary.Reflect)
 public static void GaussianZyxInto(
     Shape3 shape,
     ReadOnlySpan<ushort> src,
     ReadOnlySpan<double> sigma,
     Span<ushort> dst,
     Span<ushort> scratch,
-    ReadOnlySpan<ulong> radius = default)
+    ReadOnlySpan<ulong> radius = default,
+    Boundary boundary = Boundary.Reflect)
 public static void GaussianZyxInto(
     Shape3 shape,
     ReadOnlySpan<short> src,
     ReadOnlySpan<double> sigma,
     Span<short> dst,
     Span<short> scratch,
-    ReadOnlySpan<ulong> radius = default)
+    ReadOnlySpan<ulong> radius = default,
+    Boundary boundary = Boundary.Reflect)
 public static void GaussianZyxInto(
     Shape3 shape,
     ReadOnlySpan<uint> src,
     ReadOnlySpan<double> sigma,
     Span<uint> dst,
     Span<uint> scratch,
-    ReadOnlySpan<ulong> radius = default)
+    ReadOnlySpan<ulong> radius = default,
+    Boundary boundary = Boundary.Reflect)
 public static void GaussianZyxInto(
     Shape3 shape,
     ReadOnlySpan<int> src,
     ReadOnlySpan<double> sigma,
     Span<int> dst,
     Span<int> scratch,
-    ReadOnlySpan<ulong> radius = default)
+    ReadOnlySpan<ulong> radius = default,
+    Boundary boundary = Boundary.Reflect)
 public static void GaussianZyxInto(
     Shape3 shape,
     ReadOnlySpan<float> src,
     ReadOnlySpan<double> sigma,
     Span<float> dst,
     Span<float> scratch,
-    ReadOnlySpan<ulong> radius = default)
+    ReadOnlySpan<ulong> radius = default,
+    Boundary boundary = Boundary.Reflect)
 public static void GaussianZyxInto(
     Shape3 shape,
     ReadOnlySpan<double> src,
     ReadOnlySpan<double> sigma,
     Span<double> dst,
     Span<double> scratch,
-    ReadOnlySpan<ulong> radius = default)
+    ReadOnlySpan<ulong> radius = default,
+    Boundary boundary = Boundary.Reflect)
 ```
 
 </details>
@@ -1976,10 +1985,11 @@ public static void GaussianZyxInto(
 - `dst` — Writable result, disjoint from the inputs and workspace.
 - `scratch` — One XY plane per active axis after the first, in the sample type.
 - `radius` — Three ZYX half widths, or an empty span for automatic support.
+- `boundary` — Physical edge rule. Periodic wraps to the opposite edge. Constant supplies zero.
 
 ### `Native.GaussianZyxWindowInto`
 
-Reflected ZYX smoothing. Supply the same triples and scratch as GaussianZyxInto.
+ZYX smoothing with reflection by default. Supply the same triples and scratch as GaussianZyxInto.
 
 ```csharp
 public static void GaussianZyxWindowInto<T>(
@@ -1990,7 +2000,8 @@ public static void GaussianZyxWindowInto<T>(
     Span<T> dst,
     Span<T> scratch,
     ReadOnlySpan<ulong> radius = default,
-    Span<byte> workspace = default) where T : unmanaged
+    Span<byte> workspace = default,
+    Boundary boundary = Boundary.Reflect) where T : unmanaged
 ```
 
 - `shape` — Logical depth, height and width in pixels, including planes outside this call.
@@ -2001,6 +2012,7 @@ public static void GaussianZyxWindowInto<T>(
 - `scratch` — One typed XY plane for each active axis after the first.
 - `radius` — ZYX half widths or an empty span for automatic support.
 - `workspace` — Eight-byte-aligned bytes from WindowWorkspaceBytes(slabs.Length). Omit only if the result is zero.
+- `boundary` — Physical edge rule. Supply all Z planes when periodic support crosses an end.
 
 ### `Native.GradientInto`
 
@@ -2510,7 +2522,7 @@ public static void MaximumWindowInto<T>(
 
 ### `Native.MedianInto`
 
-Select the median with zero or reflected exterior. Supply at least (2r+1)^k scratch elements for k nonsingleton axes. See MedianPreferredScratchLength for optional integer workspace.
+Select the median using the chosen boundary rule. Supply at least (2r+1)^k scratch elements for k nonsingleton axes. See MedianPreferredScratchLength for optional integer workspace.
 
 ```csharp
 public static void MedianInto(
@@ -2519,7 +2531,7 @@ public static void MedianInto(
     uint radius,
     Span<byte> dst,
     Span<byte> scratch,
-    bool reflect = false)
+    Boundary boundary = Boundary.Zero)
 ```
 
 <details><summary>Show 9 other overloads</summary>
@@ -2531,63 +2543,63 @@ public static void MedianInto(
     uint radius,
     Span<sbyte> dst,
     Span<sbyte> scratch,
-    bool reflect = false)
+    Boundary boundary = Boundary.Zero)
 public static void MedianInto(
     Shape3 shape,
     ReadOnlySpan<ushort> src,
     uint radius,
     Span<ushort> dst,
     Span<ushort> scratch,
-    bool reflect = false)
+    Boundary boundary = Boundary.Zero)
 public static void MedianInto(
     Shape3 shape,
     ReadOnlySpan<short> src,
     uint radius,
     Span<short> dst,
     Span<short> scratch,
-    bool reflect = false)
+    Boundary boundary = Boundary.Zero)
 public static void MedianInto(
     Shape3 shape,
     ReadOnlySpan<uint> src,
     uint radius,
     Span<uint> dst,
     Span<uint> scratch,
-    bool reflect = false)
+    Boundary boundary = Boundary.Zero)
 public static void MedianInto(
     Shape3 shape,
     ReadOnlySpan<int> src,
     uint radius,
     Span<int> dst,
     Span<int> scratch,
-    bool reflect = false)
+    Boundary boundary = Boundary.Zero)
 public static void MedianInto(
     Shape3 shape,
     ReadOnlySpan<float> src,
     uint radius,
     Span<float> dst,
     Span<float> scratch,
-    bool reflect = false)
+    Boundary boundary = Boundary.Zero)
 public static void MedianInto(
     Shape3 shape,
     ReadOnlySpan<double> src,
     uint radius,
     Span<double> dst,
     Span<double> scratch,
-    bool reflect = false)
+    Boundary boundary = Boundary.Zero)
 public static void MedianInto(
     Shape3 shape,
     ReadOnlySpan<ulong> src,
     uint radius,
     Span<ulong> dst,
     Span<ulong> scratch,
-    bool reflect = false)
+    Boundary boundary = Boundary.Zero)
 public static void MedianInto(
     Shape3 shape,
     ReadOnlySpan<long> src,
     uint radius,
     Span<long> dst,
     Span<long> scratch,
-    bool reflect = false)
+    Boundary boundary = Boundary.Zero)
 ```
 
 </details>
@@ -2597,7 +2609,7 @@ public static void MedianInto(
 - `radius` — Nonnegative support on either side of the center on each active axis.
 - `dst` — Writable result, disjoint from the inputs and workspace.
 - `scratch` — At least (2 × radius + 1)^k elements, where k excludes singleton dimensions.
-- `reflect` — Repeat the edge sample when reflecting. False counts exterior zeros.
+- `boundary` — Physical edge rule. Periodic wraps to the opposite edge. Constant supplies zero.
 
 ### `Native.MedianPlaneInto`
 
@@ -2814,7 +2826,7 @@ public static void MedianWindowInto<T>(
     uint radius,
     Span<T> dst,
     Span<T> scratch,
-    bool reflect = false,
+    Boundary boundary = Boundary.Zero,
     Span<byte> workspace = default) where T : unmanaged
 ```
 
@@ -2824,7 +2836,7 @@ public static void MedianWindowInto<T>(
 - `radius` — Support in samples on either side of the center.
 - `dst` — Writable result, disjoint from the inputs and workspace.
 - `scratch` — Typed selection buffer. Use MedianRequirementsFor for the minimum or MedianPreferredScratchLength for the fast path.
-- `reflect` — Repeat the edge sample when reflecting. False counts exterior zeros.
+- `boundary` — Physical edge rule. Supply all Z planes when periodic support crosses an end.
 - `workspace` — Eight-byte-aligned bytes from WindowWorkspaceBytes(slabs.Length). Omit only if the result is zero.
 
 ### `Native.Merge`
@@ -4356,6 +4368,17 @@ public (ulong First, int Count) InputRange(ulong depth, ulong z)
 
 - `depth` — Number of XY planes in the complete stack.
 - `z` — Zero-based global Z of the first output plane.
+
+## Boundary
+
+Sampling rule at physical image edges. Interior seams always use real neighbors.
+
+- `Zero` — Use exterior zeros.
+- `Reflect` — Reflect with the edge repeated.
+- `Mirror` — Reflect without repeating the edge.
+- `Nearest` — Extend the nearest edge sample.
+- `Periodic` — Repeat the image periodically. A wrapped Z halo requires full depth.
+- `Constant` — Use the supplied constant, or zero when no fill value is specified.
 
 ## DistanceScratch
 

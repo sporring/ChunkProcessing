@@ -69,14 +69,14 @@ turn = cp.rotate_plan(src.shape, src.dtype, 30, axes=(1, 2))
 turn.apply_into(src, np.empty(turn.output_shape, src.dtype))
 ```
 
-* `zoom_plan(input_shape, output_shape, dtype, order=1, mode="constant", cval=0, grid_mode=False)`.
+* `zoom_plan(input_shape, output_shape, dtype, order=1, boundary="constant", cval=0, grid_mode=False)`.
   The caller rounds each input length times its factor to nearest even.
   For output index i, lengths n to m, use i × ((n−1)/(m−1)) or zero
   for m=1. Grid mode uses (i+0.5) × (n/m) − 0.5. Do not clamp endpoint
   roundoff before the exterior test.
-* `affine_plan(input_shape, output_shape, dtype, matrix, offset, order=1, mode="constant", cval=0)`
+* `affine_plan(input_shape, output_shape, dtype, matrix, offset, order=1, boundary="constant", cval=0)`
   uses inverse array-order coordinates, matrix times output index plus offset.
-  `rotate_plan(input_shape, dtype, angle, axes=(1,0), reshape=True, order=1, mode="constant", cval=0)`
+  `rotate_plan(input_shape, dtype, angle, axes=(1,0), reshape=True, order=1, boundary="constant", cval=0)`
   sorts two distinct normalized axes, uses degrees and the inverse plane
   matrix [[cos,sin],[−sin,cos]]. Expanded lengths round the projected
   full extents half up. Align (length−1)/2 centers. Exact quarter turns.
@@ -132,14 +132,14 @@ mixed all-zero calls because these only request a cast.
 
 The keyword `order=0` preserves smoothing. For one first partial specify
 one 1 and otherwise zeros in selected-axis order, e.g.
-`cp.gaussian_into(src, 1, out, order=(0, 0, 1), mode="nearest")`.
+`cp.gaussian_into(src, 1, out, order=(0, 0, 1), boundary="nearest")`.
 Require matching Float32 or Float64, YX or ZYX, increasing axes, and one
 reflect or nearest mode. Use the same typed XY plane bound as smoothing.
 Skip exact zero sigma, including a zero scale on the requested axis.
 On an active derivative axis use the normalized smoothing weights G at
 the chosen radius. Sum d G(d) / σ² times (sample(+d) − sample(−d))
 by Float64 FMA with d decreasing to 1. Radius zero gives zero.
-Rust `gaussian::gaussian_partial_into(src, plan, mode, partial, work, dst)`
+Rust `gaussian::gaussian_partial_into(src, plan, boundary, partial, work, dst)`
 takes (axis, sigma) for the selected pass. Produce just one component.
 For normalized images compare to SciPy within 2e−5 Float32 or 1e−10
 Float64 absolute plus relative tolerance.

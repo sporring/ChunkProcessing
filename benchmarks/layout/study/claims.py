@@ -50,6 +50,9 @@ def summarize(dest, tools):
         mapping["resident-fft"] = (
             "summary/fft-resident.csv summary/fft-processes.csv ../fft/"
         )
+    if "rust" in tools:
+        mapping["public"] += " summary/direct-volume.csv summary/direct-processes.csv ../direct/"
+        mapping["resident-fft"] = "summary/fft-resident.csv summary/fft-processes.csv ../fft/"
     write(dest / "mapping.csv", [{"group": k, "files": v} for k, v in mapping.items()])
     matrix = read(dest / "summary/matrix.csv")
     runs = read(dest / "raw/runs.csv")

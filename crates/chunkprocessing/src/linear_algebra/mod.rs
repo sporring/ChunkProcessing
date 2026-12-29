@@ -118,11 +118,14 @@ fn minor<T: Mul<Output = T> + Sub<Output = T>>(a: T, b: T, c: T, d: T) -> T {
 /// * `dst` — Three independent result slices in XYZ order, each covering the requested samples.
 ///
 /// ```
+/// # fn main() -> Result<(), chunkprocessing::ImageError> {
 /// use chunkprocessing::linear_algebra::cross_fields_into;
 /// let mut dst = [[0f64; 1]; 3];
 /// cross_fields_into([&[1.], &[0.], &[0.]], [&[0.], &[1.], &[0.]],
-///                   dst.each_mut().map(|d| &mut d[..])).unwrap();
+///                   dst.each_mut().map(|d| &mut d[..]))?;
 /// assert_eq!(dst, [[0.], [0.], [1.]]);
+/// # Ok(())
+/// # }
 /// ```
 pub fn cross_fields_into<T: Copy + Mul<Output = T> + Sub<Output = T>>(
     a: Vector3<&[T]>,

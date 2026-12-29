@@ -1,4 +1,8 @@
 //! Matched-address control for the M1 strided FFT CPU sweep.
+#[path = "../../tests/support/fft_reference.rs"]
+mod fft_reference;
+use chunkprocessing::Shape;
+use fft_reference::FftPlan;
 #[path = "../../tests/support/allocations.rs"]
 mod allocations;
 #[allow(dead_code)]
@@ -6,7 +10,6 @@ mod allocations;
 mod neon;
 #[path = "../../crates/chunkprocessing-fft/src/portable.rs"]
 mod portable;
-use chunkprocessing::fft::FftPlan;
 use rustfft::{num_complex::Complex32 as C, Fft, FftPlanner};
 use std::time::Instant;
 
@@ -17,7 +20,7 @@ fn fixture(n: usize, width: usize) -> (Vec<C>, Vec<C>) {
         (state >> 16) as f32 / 65536. - 0.5
     };
     let src: Vec<_> = (0..n * width).map(|_| C::new(sample(), sample())).collect();
-    let mut reference = FftPlan::new([1, 1, n], 1).unwrap();
+    let mut reference = FftPlan::new(Shape::new([1, 1, n as u64]).unwrap(), 1).unwrap();
     let mut line = vec![[0.; 2]; n];
     let mut oracle = vec![C::default(); src.len()];
     for j in 0..width {

@@ -186,7 +186,7 @@ impl<T: GreySample> Neighborhood<'_, T> {
         };
         let Some(row) = input else {
             for v in best {
-                *v = A::combine(*v, self.cval.into(), height, dilate);
+                *v = A::combine(*v, self.boundary.fill(self.cval).into(), height, dilate);
             }
             return;
         };
@@ -202,9 +202,9 @@ impl<T: GreySample> Neighborhood<'_, T> {
         }
         for i in (0..left).chain(right..best.len()) {
             let value = self
-                .mode
-                .boundary(x + i, dx, w)
-                .map_or_else(|| self.cval.into(), |q| row[q].into());
+                .boundary
+                .offset(x + i, dx, w)
+                .map_or_else(|| self.boundary.fill(self.cval).into(), |q| row[q].into());
             best[i] = A::combine(best[i], value, height, dilate);
         }
     }
@@ -232,8 +232,8 @@ impl<T: GreySample> Neighborhood<'_, T> {
         let opening = matches!(op, Minimum | Opening | WhiteTophat);
         let location = |row: usize, [dz, dy, dx]: [i32; 3], dilate: bool| {
             let sign = if dilate { -1i64 } else { 1 };
-            let z = self.mode.boundary(row / h, sign * i64::from(dz), d);
-            let y = self.mode.boundary(row % h, sign * i64::from(dy), h);
+            let z = self.boundary.offset(row / h, sign * i64::from(dz), d);
+            let y = self.boundary.offset(row % h, sign * i64::from(dy), h);
             (z.zip(y), sign * i64::from(dx))
         };
         const BLOCK: usize = 64;
@@ -253,7 +253,7 @@ impl<T: GreySample> Neighborhood<'_, T> {
                 for (b, chunk) in row.chunks_mut(BLOCK).enumerate() {
                     let best = first(i, b, chunk.len());
                     for (v, value) in chunk.iter_mut().zip(best) {
-                        *v = value.finish(self.cval, op);
+                        *v = value.finish(self.boundary.fill(self.cval), op);
                     }
                 }
             }
@@ -315,10 +315,11 @@ impl<T: GreySample> Neighborhood<'_, T> {
                             let Some(slot) = slot else {
                                 overflow = Some(key);
                                 for (j, v) in sums.iter_mut().enumerate() {
-                                    let sample = self
-                                        .mode
-                                        .boundary(b * BLOCK + j, dx, w)
-                                        .map_or_else(|| self.cval.into(), |x| extra_sample(key, x));
+                                    let sample =
+                                        self.boundary.offset(b * BLOCK + j, dx, w).map_or_else(
+                                            || self.boundary.fill(self.cval).into(),
+                                            |x| extra_sample(key, x),
+                                        );
                                     *v = A::combine(*v, sample, height, opening);
                                 }
                                 continue;

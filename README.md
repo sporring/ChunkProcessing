@@ -18,7 +18,7 @@ buffer can be reused.
 The examples below use v0.1.0 unless marked as development features.
 For v0.2.0 development, build the bindings and native library from the
 same checkout. Local Python builds use `0.2.0.dev1`. Cargo and NuGet use
-`0.2.0-dev.1`. Both bindings require [numerical API revision 2 and ABI 1](spec/bindings.md#numerical-compatibility).
+`0.2.0-dev.1`. Both bindings require [numerical API revision 3 and ABI 1](spec/bindings.md#numerical-compatibility).
 
 ## Installation
 

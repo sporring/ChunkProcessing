@@ -2,34 +2,22 @@
 use crate::{
     intensity::{self, Logic, Relation},
     region::Result,
-    Comparison, ImageError,
+    Comparison, ImageError, Shape, View,
 };
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Rows {
-    width: usize,
-    count: usize,
+// A partial final word belongs to one row only. Checking the logical
+// product also bounds the (never larger) physical word count.
+#[inline]
+pub(crate) fn packed_len<const D: usize>(shape: Shape<D>) -> Result<usize> {
+    let dims = shape.local_extents()?;
+    Ok(dims[..D - 1].iter().product::<usize>() * dims[D - 1].div_ceil(64))
 }
-impl Rows {
-    fn new(width: usize, len: usize, packed: bool) -> Result<Self> {
-        if width == 0 || len == 0 {
-            return Err(ImageError::Extent);
-        }
-        let pitch = if packed { width.div_ceil(64) } else { width };
-        let count = len / pitch;
-        if count * pitch != len {
-            return Err(ImageError::Buffer);
-        }
-        count.checked_mul(width).ok_or(ImageError::Overflow)?;
-        Ok(Self { width, count })
+
+fn check_len(expected: usize, actual: usize) -> Result<()> {
+    if actual != expected {
+        return Err(ImageError::Buffer);
     }
-    fn check(self, other: Self) -> Result<()> {
-        if self == other {
-            Ok(())
-        } else {
-            Err(ImageError::Layout)
-        }
-    }
+    Ok(())
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -43,38 +31,69 @@ enum Output<'a> {
     Words(&'a mut [u64]),
 }
 
-/// Borrow a binary image as whole rows. Byte truth means nonzero.
-/// Packed rows start each group of 64 pixels at the least significant bit.
+/// Borrow a byte or packed mask for the lifetime `'a`.
+///
+/// Rust infers the number of axes `D` from the [Shape] passed to
+/// [Self::bytes] or [Self::packed]. For example, `[depth, height, width]`
+/// gives a three-dimensional mask even when depth is one. The last axis
+/// counts pixels in each row for both representations.
+///
+/// Any nonzero byte is foreground. Use [Self::canonical] to require only
+/// zero and one. Each `u64` holds up to 64 pixels, low bit first.
+/// Here the first and third pixels are foreground, so bits 0 and 2 are set.
 ///
 /// ```
-/// use chunkprocessing::{BinaryView, BinaryViewMut};
-/// let mut words = [0];
-/// let mask = BinaryView::bytes(&[2,0,255], 3).unwrap();
-/// mask.copy_into(BinaryViewMut::packed(&mut words, 3).unwrap()).unwrap();
-/// assert_eq!(words, [5]);
+/// # fn main() -> Result<(), chunkprocessing::ImageError> {
+/// use chunkprocessing::{BinaryView, BinaryViewMut, Shape};
+/// let shape = Shape::new([1, 1, 3])?;
+/// let mask = BinaryView::bytes(&[2, 0, 255], shape)?;
+/// let mut packed_mask = [0u64];
+/// let dst = BinaryViewMut::packed(&mut packed_mask, shape)?;
+/// mask.copy_into(dst)?;
+/// assert_eq!(packed_mask, [0b101]);
+/// # assert_eq!(mask.shape().extents(), [1, 1, 3]);
+/// # Ok(())
+/// # }
 /// ```
 #[derive(Clone, Copy, Debug)]
-pub struct BinaryView<'a> {
-    rows: Rows,
+pub struct BinaryView<'a, const D: usize> {
+    shape: Shape<D>,
     data: Input<'a>,
 }
-/// Exclusive whole rows. Operations overwrite all active bits and clear padding.
+/// Borrow a writable byte or packed mask for the lifetime `'a`.
+///
+/// Rust infers `D` from the destination [Shape]. Use the same logical
+/// pixel dimensions as the input, including singleton axes. Operations
+/// overwrite all active bits and clear packed row padding.
 #[derive(Debug)]
-pub struct BinaryViewMut<'a> {
-    rows: Rows,
+pub struct BinaryViewMut<'a, const D: usize> {
+    shape: Shape<D>,
     data: Output<'a>,
 }
 
-impl<'a> BinaryView<'a> {
+impl<'a, const D: usize> BinaryView<'a, D> {
+    /// Logical pixel dimensions, excluding packed row padding.
+    pub fn shape(&self) -> Shape<D> {
+        self.shape
+    }
+
+    pub(crate) fn into_packed(self) -> Option<&'a [u64]> {
+        match self.data {
+            Input::Words(data) => Some(data),
+            Input::Bytes(_) => None,
+        }
+    }
+
     /// Interpret any nonzero byte as true, including NumPy Boolean storage.
     ///
     /// # Arguments
     ///
     /// * `data` — One byte per pixel in complete rows. Any nonzero value is foreground.
-    /// * `width` — Number of logical pixels per row before padding.
-    pub fn bytes(data: &'a [u8], width: usize) -> Result<Self> {
+    /// * `shape` — Logical pixel dimensions, with X last. The buffer must match exactly.
+    pub fn bytes(data: &'a [u8], shape: Shape<D>) -> Result<Self> {
+        check_len(shape.elements()?, data.len())?;
         Ok(Self {
-            rows: Rows::new(width, data.len(), false)?,
+            shape,
             data: Input::Bytes(data),
         })
     }
@@ -83,34 +102,27 @@ impl<'a> BinaryView<'a> {
     /// # Arguments
     ///
     /// * `data` — One byte per pixel in complete rows, with values restricted to 0 and 1.
-    /// * `width` — Number of logical pixels per row before padding.
-    pub fn canonical(data: &'a [u8], width: usize) -> Result<Self> {
-        let view = Self::bytes(data, width)?;
+    /// * `shape` — Logical pixel dimensions, with X last. The buffer must match exactly.
+    pub fn canonical(data: &'a [u8], shape: Shape<D>) -> Result<Self> {
+        let view = Self::bytes(data, shape)?;
         if data.iter().any(|&v| v > 1) {
             return Err(ImageError::Layout);
         }
         Ok(view)
     }
-    /// Borrow native words and check the unused high bits of each final word.
+    /// Borrow packed pixels and check that each row ends with zero padding.
     ///
     /// # Arguments
     ///
-    /// * `data` — Native words, ceil(width/64) per row. Low bits hold the first pixels.
-    /// * `width` — Number of logical pixels per row before padding.
-    pub fn packed(data: &'a [u64], width: usize) -> Result<Self> {
-        let rows = Rows::new(width, data.len(), true)?;
-        let tail = width % 64;
-        if tail != 0
-            && data.chunks_exact(width.div_ceil(64)).any(|r| {
-                #[cfg(test)]
-                padding_tests::INSPECTIONS.update(|n| n + 1);
-                r[r.len() - 1] >> tail != 0
-            })
-        {
-            return Err(ImageError::Layout);
-        }
+    /// * `data` — Each row contains `ceil(width / 64)` values of type `u64`, low bit first.
+    /// * `shape` — Logical pixel dimensions, with X last. The buffer must match exactly.
+    #[inline]
+    pub fn packed(data: &'a [u64], shape: Shape<D>) -> Result<Self> {
+        check_len(packed_len(shape)?, data.len())?;
+        let width = shape.extents()[D - 1] as usize;
+        check_padding(data, width)?;
         Ok(Self {
-            rows,
+            shape,
             data: Input::Words(data),
         })
     }
@@ -135,13 +147,15 @@ impl<'a> BinaryView<'a> {
             }
         }
     }
-    /// Convert or copy to matching logical rows. Byte output is canonical.
+    /// Convert or copy a mask into a destination of the same shape. Byte output is canonical.
     ///
     /// # Arguments
     ///
     /// * `dst` — Writable view of the target shape, with one result per output position.
-    pub fn copy_into(self, dst: BinaryViewMut<'_>) -> Result<()> {
-        self.rows.check(dst.rows)?;
+    pub fn copy_into(self, dst: BinaryViewMut<'_, D>) -> Result<()> {
+        if self.shape != dst.shape {
+            return Err(ImageError::Layout);
+        }
         match (self.data, dst.data) {
             (Input::Bytes(a), Output::Bytes(d)) => {
                 for (x, y) in a.iter().zip(d) {
@@ -150,9 +164,13 @@ impl<'a> BinaryView<'a> {
             }
             (Input::Words(a), Output::Words(d)) => d.copy_from_slice(a),
             (Input::Bytes(a), Output::Words(d)) => {
-                encode(a, self.rows.width, d, |x| u8::from(x != 0))
+                encode(a, self.shape.extents()[D - 1] as usize, d, |x| {
+                    u8::from(x != 0)
+                })
             }
-            (Input::Words(a), Output::Bytes(d)) => unpack_into(a, self.rows.width, d),
+            (Input::Words(a), Output::Bytes(d)) => {
+                unpack_into(a, self.shape.extents()[D - 1] as usize, d)
+            }
         }
         Ok(())
     }
@@ -161,15 +179,17 @@ impl<'a> BinaryView<'a> {
     /// # Arguments
     ///
     /// * `dst` — Writable view of the target shape, with one result per output position.
-    pub fn not_into(self, dst: BinaryViewMut<'_>) -> Result<()> {
-        self.rows.check(dst.rows)?;
+    pub fn not_into(self, dst: BinaryViewMut<'_, D>) -> Result<()> {
+        if self.shape != dst.shape {
+            return Err(ImageError::Layout);
+        }
         match (self.data, dst.data) {
             (Input::Bytes(a), Output::Bytes(d)) => intensity::not_into(a, d)?,
             (Input::Words(a), Output::Words(d)) => {
                 for (x, y) in a.iter().zip(d.iter_mut()) {
                     *y = !*x;
                 }
-                clear_tail(d, self.rows.width);
+                clear_tail(d, self.shape.extents()[D - 1] as usize);
             }
             _ => return Err(ImageError::Layout),
         }
@@ -179,12 +199,13 @@ impl<'a> BinaryView<'a> {
     ///
     /// # Arguments
     ///
-    /// * `op` — Operation to apply in operand order.
-    /// * `rhs` — Right operand with matching logical rows and representation.
+    /// * `rhs` — Right operand with matching logical shape and representation.
+    /// * `op` — Boolean operation. Difference selects foreground in `self` only where `rhs` is false.
     /// * `dst` — Writable view of the target shape, with one result per output position.
-    pub fn logic_into(self, op: Logic, rhs: Self, dst: BinaryViewMut<'_>) -> Result<()> {
-        self.rows.check(rhs.rows)?;
-        self.rows.check(dst.rows)?;
+    pub fn logic_into(self, rhs: Self, op: Logic, dst: BinaryViewMut<'_, D>) -> Result<()> {
+        if self.shape != rhs.shape || self.shape != dst.shape {
+            return Err(ImageError::Layout);
+        }
         match (self.data, rhs.data, dst.data) {
             (Input::Bytes(a), Input::Bytes(b), Output::Bytes(d)) => {
                 for ((&x, &y), out) in a.iter().zip(b).zip(d) {
@@ -213,67 +234,51 @@ impl<'a> BinaryView<'a> {
     }
 }
 
-impl<'a> BinaryViewMut<'a> {
+impl<'a, const D: usize> BinaryViewMut<'a, D> {
+    /// Logical pixel dimensions, excluding packed row padding.
+    pub fn shape(&self) -> Shape<D> {
+        self.shape
+    }
+
+    pub(crate) fn into_packed(self) -> Option<&'a mut [u64]> {
+        match self.data {
+            Output::Words(data) => Some(data),
+            Output::Bytes(_) => None,
+        }
+    }
+
     /// Borrow an exact active span of writable bytes.
     ///
     /// # Arguments
     ///
     /// * `data` — One writable byte per pixel in complete rows. Outputs are always 0 or 1.
-    /// * `width` — Number of logical pixels per row before padding.
-    pub fn bytes(data: &'a mut [u8], width: usize) -> Result<Self> {
+    /// * `shape` — Logical pixel dimensions, with X last. The buffer must match exactly.
+    pub fn bytes(data: &'a mut [u8], shape: Shape<D>) -> Result<Self> {
+        check_len(shape.elements()?, data.len())?;
         Ok(Self {
-            rows: Rows::new(width, data.len(), false)?,
+            shape,
             data: Output::Bytes(data),
         })
     }
-    /// Borrow an exact active span of writable words. Initial padding is ignored.
+    /// Borrow writable `u64` storage for packed pixels. Initial padding is ignored.
     ///
     /// # Arguments
     ///
-    /// * `data` — Native words, ceil(width/64) per row. Low bits hold the first pixels.
-    /// * `width` — Number of logical pixels per row before padding.
-    pub fn packed(data: &'a mut [u64], width: usize) -> Result<Self> {
+    /// * `data` — Each row contains `ceil(width / 64)` values of type `u64`, low bit first.
+    /// * `shape` — Logical pixel dimensions, with X last. The buffer must match exactly.
+    #[inline]
+    pub fn packed(data: &'a mut [u64], shape: Shape<D>) -> Result<Self> {
+        check_len(packed_len(shape)?, data.len())?;
         Ok(Self {
-            rows: Rows::new(width, data.len(), true)?,
+            shape,
             data: Output::Words(data),
         })
     }
-    /// Write threshold results directly into bytes or via a 1 KiB packed encoder.
-    ///
-    /// # Arguments
-    ///
-    /// * `src` — Active input samples in logical order, excluding unused capacity.
-    /// * `level` — Threshold in source units. The comparison determines the result at equality.
-    /// * `op` — Choose strict or inclusive comparison at the threshold.
-    pub fn threshold_into<T: Copy + PartialOrd>(
-        self,
-        src: &[T],
-        level: T,
-        op: Comparison,
-    ) -> Result<()> {
-        self.produce(src.len(), |i, d| {
-            intensity::threshold::run(&src[i..i + d.len()], level, op, d).expect("matched block")
-        })
-    }
-    /// Compare equally sized arrays in source precision.
-    ///
-    /// # Arguments
-    ///
-    /// * `a` — First operand in sample order.
-    /// * `b` — Second operand in sample order.
-    /// * `op` — Operation to apply in operand order.
-    pub fn compare_into<T: PartialOrd>(self, a: &[T], b: &[T], op: Relation) -> Result<()> {
-        if a.len() != b.len() {
-            return Err(ImageError::Buffer);
-        }
-        self.produce(a.len(), |i, d| {
-            intensity::compare_into(&a[i..i + d.len()], &b[i..i + d.len()], op, d)
-                .expect("matched block")
-        })
-    }
-    fn produce(self, n: usize, mut fill: impl FnMut(usize, &mut [u8])) -> Result<()> {
-        if n != self.rows.count * self.rows.width {
-            return Err(ImageError::Buffer);
+
+    #[inline]
+    fn produce(self, shape: Shape<D>, mut fill: impl FnMut(usize, &mut [u8])) -> Result<()> {
+        if shape != self.shape {
+            return Err(ImageError::Layout);
         }
         match self.data {
             Output::Bytes(d) => fill(0, d),
@@ -282,7 +287,7 @@ impl<'a> BinaryViewMut<'a> {
                 // A fixed block bounds scratch regardless of row length.
                 const BLOCK: usize = 1024;
                 let mut buffer = [0; BLOCK];
-                let w = self.rows.width;
+                let w = self.shape.extents()[D - 1] as usize;
                 let mut offset = 0;
                 for row in d.chunks_exact_mut(w.div_ceil(64)) {
                     for (i, out) in row.chunks_mut(BLOCK / 64).enumerate() {
@@ -296,6 +301,96 @@ impl<'a> BinaryViewMut<'a> {
         }
         Ok(())
     }
+}
+
+impl<T, const D: usize> View<'_, T, D> {
+    /// Select pixels above a threshold and write a byte or packed mask.
+    ///
+    /// The source must be contiguous at the origin. Unused trailing samples
+    /// are ignored. Packed output uses at most 1 KiB of local mask storage.
+    ///
+    /// # Arguments
+    ///
+    /// * `level` — Threshold in the source pixel type.
+    /// * `comparison` — Select `Greater` (>) or `GreaterOrEqual` (≥). A NaN on either side is false.
+    /// * `dst` — Writable mask with the same logical shape as the source.
+    #[inline]
+    pub fn threshold_into(
+        self,
+        level: T,
+        comparison: Comparison,
+        dst: BinaryViewMut<'_, D>,
+    ) -> Result<()>
+    where
+        T: Copy + PartialOrd,
+    {
+        let shape = self.shape();
+        let src = self.into_packed()?;
+        dst.produce(shape, |i, d| {
+            intensity::threshold::run(&src[i..i + d.len()], level, comparison, d)
+                .expect("matched block")
+        })
+    }
+
+    /// Compare corresponding numerical samples and write a byte or packed mask.
+    ///
+    /// Both sources must be contiguous at the origin. Unused trailing samples
+    /// are ignored. Packed output uses at most 1 KiB of local mask storage.
+    ///
+    /// # Arguments
+    ///
+    /// * `rhs` — Right operand with the same pixel type and shape as the source.
+    /// * `relation` — Test the left sample against the right. Only `NotEqual` is true for NaNs.
+    /// * `dst` — Writable mask with the same logical shape as both sources.
+    ///
+    /// ```
+    /// # fn main() -> Result<(), chunkprocessing::ImageError> {
+    /// use chunkprocessing::{intensity::Relation, BinaryViewMut, Shape, View};
+    /// let shape = Shape::new([3])?;
+    /// let a = View::new(&[2u8, 0, 255], shape)?;
+    /// let b = View::new(&[255u8, 0, 255], shape)?;
+    /// let mut mask = [0; 3];
+    /// a.compare_into(b, Relation::Equal, BinaryViewMut::bytes(&mut mask, shape)?)?;
+    /// assert_eq!(mask, [0, 1, 1]);
+    /// # Ok(())
+    /// # }
+    /// ```
+    #[inline]
+    pub fn compare_into(
+        self,
+        rhs: Self,
+        relation: Relation,
+        dst: BinaryViewMut<'_, D>,
+    ) -> Result<()>
+    where
+        T: PartialOrd,
+    {
+        let shape = self.shape();
+        if shape != rhs.shape() {
+            return Err(ImageError::Layout);
+        }
+        let a = self.into_packed()?;
+        let b = rhs.into_packed()?;
+        dst.produce(shape, |i, d| {
+            intensity::compare_into(&a[i..i + d.len()], &b[i..i + d.len()], relation, d)
+                .expect("matched block")
+        })
+    }
+}
+
+// The view or plane table has already checked the row lengths.
+pub(crate) fn check_padding(data: &[u64], width: usize) -> Result<()> {
+    let tail = width % 64;
+    if tail != 0
+        && data.chunks_exact(width.div_ceil(64)).any(|r| {
+            #[cfg(test)]
+            padding_tests::INSPECTIONS.update(|n| n + 1);
+            r[r.len() - 1] >> tail != 0
+        })
+    {
+        return Err(ImageError::Layout);
+    }
+    Ok(())
 }
 
 pub(crate) fn clear_tail(d: &mut [u64], width: usize) {

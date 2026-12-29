@@ -17,7 +17,8 @@ allocation is introduced. Use rank three unless specified.
 
 | Module | Signatures and shape rules |
 |---|---|
-| `gaussian` | `gaussian_with_boundary_into(src, plan, mode, cval, work, dst)`, `gaussian_partial_into(src, plan, mode, (axis, sigma), work, dst)`, `gaussian_lines_into(src, plan, passes, cval, work, dst)`. Matching shapes. |
+| `View` and `BinaryView` | `src.threshold_into(level, comparison, dst)`, `src.compare_into(rhs, relation, dst)` and `mask.logic_into(rhs, op, dst)`. Matching shapes of rank 1–4. The destination is a [binary view](binary-images.md). |
+| `gaussian` | `gaussian_with_boundary_into(src, plan, boundary, cval, work, dst)`, `gaussian_partial_into(src, plan, boundary, (axis, sigma), work, dst)`, `gaussian_lines_into(src, plan, passes, cval, work, dst)`. Matching shapes. |
 | `gaussian` | `gaussian_derivative_into(src, params, work, dst)`, `gaussian_integer_derivative_into(src, params, work, dst)`, `gaussian_propagate_into(src, params, work, dst)`. Matching shapes. |
 | `derivative` | `sobel_magnitude_into(src, rank, dst)`, `sobel_saturating_into(src, rank, dst)`, `sobel_wide_into(src, rank, dst)`. Matching shapes. Keep spatial rank explicit for singleton axes. |
 | `resampling` | `resample_2d_into(src, spacing, mode, dst)`, `resize_pair_into([lower, upper], spacing, fraction, mode, dst)`, `euler_2d_into(src, transform, mode, dst)`. YX views. Both source planes must match. Euler preserves shape. |
@@ -34,8 +35,8 @@ allocation is introduced. Use rank three unless specified.
 | `morphology` | `connected_components_windowed_into(src, parents, dst)`, `label_windowed_into(src, connectivity, parents, dst)` take contiguous zero-origin `ViewMut` covering the entire domain. |
 | `morphology` | `label_plane_into(mask, previous, shape, used, parents, labels)`. Flat planes share one YX shape. |
 | `morphology` | `signed_distance_slab_into(masks, domain, radius, first, field, line, outputs)`. For a combined read/write provider use `signed_distance_planes_into(planes, domain, radius, first, field, line)`. The provider is the in-place argument. |
-| Crate root | `convolve_xy_plane_into(src, [h, w], axis, taps, boundary, dst)`. Flat plane buffers. |
-| `keypoints` | `strict_maxima_plane_into(planes, [h, w], threshold, indices)`, `strict_scale_extrema_plane_into(lower, current, upper, [h, w], contrast, indices)`. The shape describes each source plane. |
+| Crate root | `convolve_xy_plane_into(src, axis, taps, boundary, dst)`. Matching contiguous YX views at the origin. |
+| `keypoints` | `strict_maxima_plane_into(planes, shape, threshold, indices)`, `strict_scale_extrema_plane_into(lower, current, upper, shape, contrast, indices)`. The shape describes each source plane. |
 
 ## Transforms and reductions
 

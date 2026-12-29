@@ -34,7 +34,7 @@ fn run(w: usize) {
         .iter()
         .enumerate()
         .map(|(z, p)| {
-            View::new(p, [1, dims[1], dims[2]])
+            View::new(p, Shape::new([1, dims[1], dims[2]]).unwrap())
                 .unwrap()
                 .at([z as u64, 0, 0])
                 .unwrap()
@@ -47,7 +47,7 @@ fn run(w: usize) {
             src.chunks_exact(area * depth)
                 .enumerate()
                 .map(|(i, part)| {
-                    View::new(part, [depth as u64, dims[1], dims[2]])
+                    View::new(part, Shape::new([depth as u64, dims[1], dims[2]]).unwrap())
                         .unwrap()
                         .at([(i * depth) as u64, 0, 0])
                         .unwrap()
@@ -58,10 +58,14 @@ fn run(w: usize) {
     let halves: Vec<_> = [0, w / 2]
         .into_iter()
         .map(|x| {
-            View::strided(&src[x..], [32, dims[1], dims[2] / 2], [area, w, 1])
-                .unwrap()
-                .at([0, 0, x as u64])
-                .unwrap()
+            View::strided(
+                &src[x..],
+                Shape::new([32, dims[1], dims[2] / 2]).unwrap(),
+                [area, w, 1],
+            )
+            .unwrap()
+            .at([0, 0, x as u64])
+            .unwrap()
         })
         .collect();
     let names = [
@@ -83,7 +87,7 @@ fn run(w: usize) {
                 let start = Instant::now();
                 let mut apply = |s: Window<'_, u16, 3>, z: usize, len: usize| {
                     let origin = [z as u64, 0, 0];
-                    let size = [len as u64, dims[1], dims[2]];
+                    let size = Shape::new([len as u64, dims[1], dims[2]]).unwrap();
                     if threshold {
                         let dst = ViewMut::new(&mut mask[z * area..], size)
                             .unwrap()
@@ -99,7 +103,7 @@ fn run(w: usize) {
                     }
                 };
                 match layout {
-                    "dense" => apply(Window::whole(&src, dims).unwrap(), 0, 32),
+                    "dense" => apply(Window::whole(&src, shape).unwrap(), 0, 32),
                     "separate" => apply(Window::slabs(shape, 0, &plane_views).unwrap(), 0, 32),
                     "splitX" => apply(Window::slabs(shape, 2, &halves).unwrap(), 0, 32),
                     "clipped" | "packed" => {
@@ -111,10 +115,13 @@ fn run(w: usize) {
                                 for (dst, p) in packed.chunks_exact_mut(area).zip(&pages[lo..hi]) {
                                     dst.copy_from_slice(p);
                                 }
-                                let v = View::new(&packed, [(hi - lo) as u64, dims[1], dims[2]])
-                                    .unwrap()
-                                    .at([lo as u64, 0, 0])
-                                    .unwrap();
+                                let v = View::new(
+                                    &packed,
+                                    Shape::new([(hi - lo) as u64, dims[1], dims[2]]).unwrap(),
+                                )
+                                .unwrap()
+                                .at([lo as u64, 0, 0])
+                                .unwrap();
                                 apply(Window::dense(shape, v).unwrap(), z, 1);
                             } else {
                                 apply(Window::slabs(shape, 0, &plane_views[lo..hi]).unwrap(), z, 1);

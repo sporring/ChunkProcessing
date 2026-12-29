@@ -1,3 +1,4 @@
+use chunkprocessing::Shape;
 use chunkprocessing::{threshold_into, Comparison, ImageError, View, ViewMut};
 use serde_json::{from_str, from_value, Value};
 
@@ -19,10 +20,10 @@ fn matches_each_client_for_whole_and_partitioned_input() {
             let out = &mut dest[1..=samples.len()];
             for (src, dst) in samples.chunks(size).zip(out.chunks_mut(size)) {
                 threshold_into(
-                    View::new(src, [src.len() as u64]).unwrap(),
+                    View::new(src, Shape::new([src.len() as u64]).unwrap()).unwrap(),
                     level,
                     mode,
-                    ViewMut::new(dst, [src.len() as u64]).unwrap(),
+                    ViewMut::new(dst, Shape::new([src.len() as u64]).unwrap()).unwrap(),
                 )
                 .unwrap();
             }
@@ -40,10 +41,10 @@ fn all_samples_match_both_comparisons_at_boundaries() {
         for mode in [Comparison::Greater, Comparison::GreaterOrEqual] {
             mask.fill(99);
             threshold_into(
-                View::new(&input, [16, 64, 64]).unwrap(),
+                View::new(&input, Shape::new([16, 64, 64]).unwrap()).unwrap(),
                 level,
                 mode,
-                ViewMut::new(&mut mask, [16, 64, 64]).unwrap(),
+                ViewMut::new(&mut mask, Shape::new([16, 64, 64]).unwrap()).unwrap(),
             )
             .unwrap();
             for (&sample, &value) in input.iter().zip(&mask) {
@@ -59,10 +60,10 @@ fn all_samples_match_both_comparisons_at_boundaries() {
 fn same_length_different_shape_fails_before_writes() {
     let mut dst = [99; 6];
     let status = threshold_into(
-        View::new(&[1u16; 6], [2, 1, 3]).unwrap(),
+        View::new(&[1u16; 6], Shape::new([2, 1, 3]).unwrap()).unwrap(),
         1,
         Comparison::GreaterOrEqual,
-        ViewMut::new(&mut dst, [1, 2, 3]).unwrap(),
+        ViewMut::new(&mut dst, Shape::new([1, 2, 3]).unwrap()).unwrap(),
     );
     assert_eq!(status, Err(ImageError::Layout));
     assert_eq!(dst, [99; 6]);
@@ -70,14 +71,17 @@ fn same_length_different_shape_fails_before_writes() {
 
 #[test]
 fn flat_views_exclude_pool_tails_and_reject_global_offsets() {
-    let src = View::new(&[4u16, 5, 6, 99], [3]).unwrap();
+    let src = View::new(&[4u16, 5, 6, 99], Shape::new([3]).unwrap()).unwrap();
     let mut mask = [9; 5];
     for (input, output) in [(1, 0), (0, 1)] {
         let result = threshold_into(
             src.at([input]).unwrap(),
             5,
             Comparison::Greater,
-            ViewMut::new(&mut mask, [3]).unwrap().at([output]).unwrap(),
+            ViewMut::new(&mut mask, Shape::new([3]).unwrap())
+                .unwrap()
+                .at([output])
+                .unwrap(),
         );
         assert_eq!(result, Err(ImageError::Bounds));
         assert_eq!(mask, [9; 5]);
@@ -86,7 +90,7 @@ fn flat_views_exclude_pool_tails_and_reject_global_offsets() {
         src,
         5,
         Comparison::Greater,
-        ViewMut::new(&mut mask, [3]).unwrap(),
+        ViewMut::new(&mut mask, Shape::new([3]).unwrap()).unwrap(),
     )
     .unwrap();
     assert_eq!(mask, [0, 0, 1, 9, 9]);

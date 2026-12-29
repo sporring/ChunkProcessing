@@ -1,23 +1,97 @@
-/// How to read samples outside the physical array.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum Mode {
+/// Map samples outside the physical image. Interior chunk seams use real neighbors.
+/// A wrapped halo that crosses a physical edge needs coverage of that whole
+/// axis in a rectangular input window. Other axes retain their clipped halos.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Boundary {
+    /// Treat exterior samples as zero, regardless of the configured fill value.
+    Zero,
     /// Reflect and repeat the edge sample.
     Reflect,
     /// Reflect about the edge sample without repeating it.
     Mirror,
     /// Clamp each coordinate to the nearest valid index.
     Nearest,
-    /// Repeat periodically along this axis.
-    Wrap,
-    /// Supply the configured constant for exterior samples.
+    /// Repeat the axis periodically. On an axis of length four,
+    /// position −1 reads index 3 and position 4 reads index 0.
+    Periodic,
+    /// Supply the configured exterior value, or zero when no value is specified.
     Constant,
 }
 
-impl Mode {
+impl Boundary {
+    /// Map a signed sample position to an index on the physical image axis.
+    ///
+    /// Positions inside the axis keep their index. Outside it, `Zero` and `Constant` return
+    /// `None` so the caller can supply the fill value, and `Reflect` folds the position
+    /// back into the image, repeating each edge sample. An empty axis always
+    /// returns `None`.
+    ///
+    /// # Arguments
+    ///
+    /// * `index` — Signed sample position before applying the exterior rule.
+    /// * `length` — Physical length of this axis. Zero has no valid sample.
+    ///
+    /// ```
+    /// use chunkprocessing::Boundary;
+    /// assert_eq!(Boundary::Periodic.map(-1, 4), Some(3));
+    /// assert_eq!(Boundary::Zero.map(-1, 4), None);
+    /// assert_eq!(Boundary::Reflect.map(-1, 4), Some(0));
+    /// assert_eq!(Boundary::Reflect.map(4, 4), Some(3));
+    /// assert_eq!(Boundary::Reflect.map(5, 4), Some(2));
+    /// ```
+    #[inline]
+    pub fn map(self, index: i128, length: u64) -> Option<u64> {
+        let n = i128::from(length);
+        if (0..n).contains(&index) {
+            return Some(index as u64);
+        }
+        if n == 0 {
+            return None;
+        }
+        self.exterior(index, length)
+    }
+
+    // CPU tuning: both callers have already checked the interior. Keep
+    // the fast usize offset path free of duplicate wide range checks.
+    #[inline]
+    fn exterior(self, index: i128, length: u64) -> Option<u64> {
+        let n = i128::from(length);
+        Some(match self {
+            Self::Zero | Self::Constant => return None,
+            Self::Nearest => index.clamp(0, n - 1),
+            Self::Periodic => index.rem_euclid(n),
+            Self::Mirror if length == 1 => 0,
+            Self::Reflect | Self::Mirror => {
+                let period = 2 * (n - i128::from(self == Self::Mirror));
+                let i = index.rem_euclid(period);
+                i.min(period - i - i128::from(self == Self::Reflect))
+            }
+        } as u64)
+    }
+
+    #[inline]
+    pub(crate) fn fill<T: Default>(self, constant: T) -> T {
+        if self == Self::Zero {
+            T::default()
+        } else {
+            constant
+        }
+    }
+
+    #[inline]
+    pub(crate) fn uses_fill(self) -> bool {
+        matches!(self, Self::Zero | Self::Constant)
+    }
+
+    #[inline]
+    pub(crate) fn wraps(self, start: u64, end: u64, radius: u64, length: u64) -> bool {
+        self == Self::Periodic && (start < radius || length - end < radius)
+    }
+
     /// Map a position plus a signed offset on a nonempty axis to a source index.
     /// Return None for a constant exterior so the caller can supply the fill value.
     #[inline]
-    pub(crate) fn boundary(self, p: usize, delta: i64, len: usize) -> Option<usize> {
+    pub(crate) fn offset(self, p: usize, delta: i64, len: usize) -> Option<usize> {
         if let Some(q) = isize::try_from(delta)
             .ok()
             .and_then(|d| p.checked_add_signed(d))
@@ -25,18 +99,7 @@ impl Mode {
         {
             return Some(q);
         }
-        let q = p as i128 + delta as i128;
-        let n = len as i128;
-        Some(match self {
-            Self::Constant => return None,
-            Self::Nearest => q.clamp(0, n - 1),
-            Self::Wrap => q.rem_euclid(n),
-            Self::Mirror if len == 1 => 0,
-            Self::Reflect | Self::Mirror => {
-                let period = 2 * (n - i128::from(self == Self::Mirror));
-                let i = q.rem_euclid(period);
-                i.min(period - i - i128::from(self == Self::Reflect))
-            }
-        } as usize)
+        self.exterior(p as i128 + delta as i128, len as u64)
+            .map(|i| i as usize)
     }
 }

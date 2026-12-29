@@ -69,7 +69,12 @@ fn emit(
         }
     }
     line.apply(
-        chunkprocessing::PlaneWindow::new([n; 3], first, &views[..len]).unwrap(),
+        chunkprocessing::PlaneWindow::new(
+            chunkprocessing::Shape::new([n as u64; 3]).unwrap(),
+            first,
+            &views[..len],
+        )
+        .unwrap(),
         op,
         z,
         dst,
@@ -105,10 +110,18 @@ fn main() {
             |out| {
                 for (input, output) in src.chunks(block).zip(out.chunks_mut(block)) {
                     threshold_into(
-                        chunkprocessing::View::new(input, [block as u64]).unwrap(),
+                        chunkprocessing::View::new(
+                            input,
+                            chunkprocessing::Shape::new([block as u64]).unwrap(),
+                        )
+                        .unwrap(),
                         128,
                         Comparison::GreaterOrEqual,
-                        chunkprocessing::ViewMut::new(output, [block as u64]).unwrap(),
+                        chunkprocessing::ViewMut::new(
+                            output,
+                            chunkprocessing::Shape::new([block as u64]).unwrap(),
+                        )
+                        .unwrap(),
                     )
                     .unwrap();
                 }
@@ -162,8 +175,12 @@ fn main() {
                                 *v = &input[j * n * n..(j + 1) * n * n];
                             }
                             line.apply(
-                                chunkprocessing::PlaneWindow::new([n; 3], first, &views[..len])
-                                    .unwrap(),
+                                chunkprocessing::PlaneWindow::new(
+                                    chunkprocessing::Shape::new([n as u64; 3]).unwrap(),
+                                    first,
+                                    &views[..len],
+                                )
+                                .unwrap(),
                                 op,
                                 z,
                                 dest,

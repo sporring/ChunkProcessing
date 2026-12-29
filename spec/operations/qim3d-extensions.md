@@ -16,7 +16,7 @@ order and integer half-away stores. Never modify borrowed coordinates.
 At [5.1,4.5,−0.6] on the UInt16 handover volume the repeated edge samples
 18419 and 37052 give 27735 after rounding. Collapsing weights gives 27736.
 
-`shear_plan(shape, dtype, shifts_zyx, order=1, mode="nearest")` accepts
+`shear_plan(shape, dtype, shifts_zyx, order=1, boundary="nearest")` accepts
 nonempty ZYX, the same sample types and orders 0 and 1 as zoom, and
 a signed integer 3×3 matrix of shifts with zero diagonal and magnitudes
 at most 2⁵². Row = displaced axis, column = driving axis. Use
@@ -43,7 +43,7 @@ scan is optional and its cost must be measured before automatic selection.
 ## Gaussian derivatives
 
 `gaussian_derivative_into(src, sigma, out, *, order, axes=None, radius=None,
-mode="reflect", cval=0, scratch=None)` extends the existing one-partial
+boundary="reflect", cval=0, scratch=None)` extends the existing one-partial
 subset. Same-type Float32/64 or [integer to floating](array-round-two.md) YX or ZYX. Accept any nonempty distinct axes
 in specified order, scalar or per-selected-axis orders 0–6, modes, sigmas
 and radii. Use the existing five Gaussian modes. Require at least one

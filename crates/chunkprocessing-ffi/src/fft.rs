@@ -1,6 +1,6 @@
 //! Opaque FFT handles. The binding keeps the handle alive for each call.
 //! No input, output or workspace address is retained by a plan.
-use super::{disjoint, range, separate, size, status, INVALID};
+use super::{disjoint, range, separate, size, status, Shape, INVALID};
 use chunkprocessing::fft::{Complex32 as C, Plan};
 use std::{
     ffi::c_void,
@@ -42,10 +42,11 @@ unsafe extern "C" fn cp_v1_fft_plan(
 ) -> i32 {
     status(|| {
         disjoint(&[range(out, 1)?, range(info, 3)?])?;
+        let shape = Shape::new([d, h, w]).map_err(|_| INVALID)?;
         let [d, h, w] = [size(d)?, size(h)?, size(w)?];
         let plan = match kind {
-            REAL => Plan::real([d, h, w]),
-            COMPLEX => Plan::complex([d, h, w]),
+            REAL => Plan::real(shape),
+            COMPLEX => Plan::complex(shape),
             Z if h == 1 && w == 1 => Plan::complex_1d(d),
             _ => return Err(INVALID),
         }

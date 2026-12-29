@@ -1,9 +1,11 @@
-/// Complex sample for [spectral operations](crate::fft), ordered
-/// `[real, imaginary]`. Both components are native-endian Float32 values.
-pub type Complex = [f32; 2];
+//! Shared real-first complex storage for spectra and transforms.
+pub use num_complex::Complex;
 
-/// Native RustFFT sample with Float32 fields `re` and `im` in that order.
-/// Available with the `fft` feature. Use this type directly for transform
-/// inputs, outputs and complex scratch.
-#[cfg(feature = "fft")]
-pub use rustfft::num_complex::Complex32;
+/// One single-precision complex sample. All spectral helpers and FFT plans
+/// borrow this type directly. Its two Float32 fields `re` and `im` occupy
+/// eight consecutive bytes, matching NumPy `complex64`.
+pub type Complex32 = Complex<f32>;
+
+/// A double-precision complex sample with Float64 fields `re` and `im`.
+/// Use for storage and arithmetic. Current FFT kernels accept [Complex32].
+pub type Complex64 = Complex<f64>;

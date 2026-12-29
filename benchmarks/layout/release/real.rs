@@ -123,9 +123,8 @@ fn main() {
             planes.push(p);
         }
     }
-    let dims = [N as u64; 3];
-    let shape = Shape::new(dims).unwrap();
-    let one = [1, N as u64, N as u64];
+    let shape = Shape::new([N as u64; 3]).unwrap();
+    let one = Shape::new([1, N as u64, N as u64]).unwrap();
     let views: Vec<_> = planes
         .iter()
         .enumerate()
@@ -149,12 +148,12 @@ fn main() {
             }
         } else {
             let src = if route == "volume" {
-                Window::whole(&dense, dims)
+                Window::whole(&dense, shape)
             } else {
                 Window::slabs(shape, 0, &views)
             }
             .unwrap();
-            median_windowed_into(src, 2, &mut scratch, ViewMut::new(&mut dst, dims).unwrap())
+            median_windowed_into(src, 2, &mut scratch, ViewMut::new(&mut dst, shape).unwrap())
                 .unwrap();
         }
         let ns = start.elapsed().as_nanos();

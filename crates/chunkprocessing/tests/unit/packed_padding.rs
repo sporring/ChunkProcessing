@@ -1,4 +1,4 @@
-use crate::{Ball, BinaryFilter, BinaryOp, PlaneWindow};
+use crate::{Ball, BinaryFilter, BinaryOp, BinaryView, BinaryViewMut, PackedPlaneWindow, Shape};
 
 thread_local! {
     pub(super) static INSPECTIONS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
@@ -8,6 +8,7 @@ thread_local! {
 fn resident_checks_only_external_padding() {
     for w in [1usize, 63, 64, 65, 1023, 1024, 1025] {
         let pitch = w.div_ceil(64);
+        let shape = Shape::new([5, 3, w as u64]).unwrap();
         let mut src = vec![0; 15 * pitch];
         for row in src.chunks_mut(pitch) {
             row[0] = 1;
@@ -23,7 +24,12 @@ fn resident_checks_only_external_padding() {
             Ball::new(radius)
                 .unwrap()
                 .approximate()
-                .apply_packed(&src, [5, 3, w], filter, &mut scratch, &mut out)
+                .apply_packed(
+                    BinaryView::packed(&src, shape).unwrap(),
+                    filter,
+                    &mut scratch,
+                    BinaryViewMut::packed(&mut out, shape).unwrap(),
+                )
                 .unwrap();
             assert_eq!(
                 INSPECTIONS.get(),
@@ -37,11 +43,7 @@ fn resident_checks_only_external_padding() {
                 *src.last_mut().unwrap() |= 1 << 63;
                 out.fill(77);
                 scratch.fill(99);
-                assert!(Ball::new(radius)
-                    .unwrap()
-                    .approximate()
-                    .apply_packed(&src, [5, 3, w], filter, &mut scratch, &mut out)
-                    .is_err());
+                assert!(BinaryView::packed(&src, shape).is_err());
                 assert!(out.iter().all(|&x| x == 77));
                 assert!(scratch.iter().all(|&x| x == 99));
                 *src.last_mut().unwrap() &= !(1 << 63);
@@ -62,8 +64,14 @@ fn streamed_pass_rechecks_only_its_support_even_when_clipped() {
     inputs[2][3] = 2; // excluded from both windows
     let mut out = [77; 4];
     let run = |planes: &[[u64; 4]], z, dst: &mut [u64]| {
-        let win = PlaneWindow::from_owners([3, 2, 2], 0, planes).unwrap();
-        line.apply_packed(win, BinaryOp::Erode, 65, z, dst)
+        let win =
+            PackedPlaneWindow::from_owners(Shape::new([3, 2, 65]).unwrap(), 0, planes).unwrap();
+        line.apply_packed(
+            win,
+            BinaryOp::Erode,
+            z,
+            BinaryViewMut::packed(dst, Shape::new([2, 65]).unwrap()).unwrap(),
+        )
     };
     INSPECTIONS.set(0);
     run(&inputs, 1, &mut out).unwrap();

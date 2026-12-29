@@ -272,7 +272,7 @@ pub fn signed_distance_planes_into(
     {
         return Err(ImageError::Coverage);
     }
-    let output = Region::new([first, 0, 0], [m as u64, h, w])?;
+    let output = Region::new([first, 0, 0], Shape::new([m as u64, h, w])?)?;
     let width = w as usize;
     let row = |y: u64| y as usize * width..(y as usize + 1) * width;
     distance(
@@ -400,8 +400,8 @@ fn distance<T>(
 /// * `dst` — Distance to the nearest zero sample, in pixels, for each input position.
 ///
 /// ```
-/// use chunkprocessing::{morphology::edt_into, View, ViewMut};
-/// let dims = [1, 2, 3];
+/// use chunkprocessing::{Shape, morphology::edt_into, View, ViewMut};
+/// let dims = Shape::new([1, 2, 3])?;
 /// let mask = View::new(&[0u8, 1, 1, 1, 1, 1], dims)?;
 /// let mut distances = [0.; 6];
 /// edt_into(mask, &mut [[0.; 3]; 3], ViewMut::new(&mut distances, dims)?)?;

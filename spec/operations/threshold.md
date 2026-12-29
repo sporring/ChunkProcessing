@@ -25,7 +25,7 @@ The slice loop is internal and has no spatial assumptions. After origin
 and shape checks, one-dimensional views can use this loop directly.
 Ignore unused capacity and reject nonzero origins even on this path.
 
-For example, `threshold_into(View::new(&[255, 256, 257], [3])?, 256, Comparison::Greater, ViewMut::new(&mut mask, [3])?)?` writes `[0, 0, 1]` into a three-byte mask. Select the comparison once per slice. Both modes must work at every UInt16 level, including strict comparison at 65535 and inclusive comparison at zero. Require only natural element alignment. Process partial final vectors without reading or writing beyond the slices. Check optimized code generation separately from the portable correctness tests.
+With `let shape = Shape::new([3])?;`, `threshold_into(View::new(&[255, 256, 257], shape)?, 256, Comparison::Greater, ViewMut::new(&mut mask, shape)?)?` writes `[0, 0, 1]` into a three-byte mask. Select the comparison once per slice. Both modes must work at every UInt16 level, including strict comparison at 65535 and inclusive comparison at zero. Require only natural element alignment. Process partial final vectors without reading or writing beyond the slices. Check optimized code generation separately from the portable correctness tests.
 
 For each output interval read only the matching input interval. No halo, reduction or shared mutable state is needed. The caller lends the input and byte mask and specifies the comparison. It writes one 0 or 1 per sample, performs no allocation and requires no scratch buffer. The [private Python adapter](../../bindings/README.md) validates and lends the Boolean destination directly.
 

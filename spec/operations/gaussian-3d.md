@@ -23,7 +23,7 @@ There is no approximation switch. For a complete image use
 `apply_windowed` with a `Window<T, 3>` and a full-XY output region.
 `Gaussian::new` takes three standard deviations in ZYX order. It defaults to
 `GaussianOptions::ZYX_REFLECT` for wide accumulation and at most two scratch
-planes. Call `.boundary(Boundary::Zero)` or `.boundary(Boundary::Reflect)`
+planes. Call `.boundary(rule)` with a [physical boundary](boundary.md)
 on the prepared value to change only the exterior without reallocating taps.
 
 Use `Gaussian::with_options(sigma, radius, options)` to specify optional ZYX
@@ -57,8 +57,8 @@ are both active, plus a ring of min(depth, Z tap count) planes when Z follows
 an active X or Y. Check all sizes before writing.
 
 For dense matching ZYX views, `gaussian::gaussian_with_boundary_into(src,
-plan, mode, cval, work, dst)` takes the ZYX Float64 truncating plan and an
-explicit five-way `types::Mode` override. The Python and .NET adapters
+plan, boundary, cval, work, dst)` takes the ZYX Float64 truncating plan and an
+explicit `types::Boundary` override. The Python and .NET adapters
 retain their explicit numerical settings. See the [qim3d discussion](../../notes/QIM3D_GAUSSIAN.md)
 for a proposed evaluation of integer rounding.
 

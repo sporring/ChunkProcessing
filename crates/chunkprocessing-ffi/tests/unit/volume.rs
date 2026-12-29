@@ -88,10 +88,13 @@ fn array_filters_validate_descriptors_before_writing() {
     assert_eq!(call(0, tmp, 3, 0), OVERLAP);
     assert_eq!(call(0, offsets.as_ptr(), 2, 0), INVALID);
     assert_eq!(call(0, offsets.as_ptr(), 0, 0), INVALID);
-    assert_eq!(call(0, offsets.as_ptr(), 3, 5), INVALID);
+    assert_eq!(call(0, offsets.as_ptr(), 3, 6), INVALID);
     assert_eq!(call(8, offsets.as_ptr(), 3, 0), INVALID);
     assert_eq!(dst, [77; 6]);
     assert_eq!(work, [42; 6]);
+    // Dense boundary code 5 is Zero as of revision 3.
+    assert_eq!(call(0, offsets.as_ptr(), 3, 5), 0);
+    assert_eq!(dst, source);
     let mut output = [0f64; 6];
     let p = output.as_mut_ptr();
     unsafe {

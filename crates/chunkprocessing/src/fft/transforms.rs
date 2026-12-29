@@ -2,13 +2,15 @@
 //! Forward transforms are unscaled. Inverses include normalization.
 //!
 //! ```
-//! use chunkprocessing::{fft, View, ViewMut};
+//! use chunkprocessing::{Shape, fft, View, ViewMut};
 //! # fn main() -> Result<(), chunkprocessing::ImageError> {
 //! let x = [1.0; 30];
 //! let mut f = [fft::Complex32::default(); 18];
 //! let mut y = [0.0; 30];
-//! fft::forward_real_into(View::new(&x, [2,3,5])?, ViewMut::new(&mut f, [2,3,3])?)?;
-//! fft::inverse_real_consume(ViewMut::new(&mut f, [2,3,3])?, ViewMut::new(&mut y, [2,3,5])?)?;
+//! let spatial = Shape::new([2, 3, 5])?;
+//! let spectrum = Shape::new([2, 3, 3])?;
+//! fft::forward_real_into(View::new(&x, spatial)?, ViewMut::new(&mut f, spectrum)?)?;
+//! fft::inverse_real_consume(ViewMut::new(&mut f, spectrum)?, ViewMut::new(&mut y, spatial)?)?;
 //! assert!(y.iter().all(|v| (v - 1.).abs() < 1e-5));
 //! # Ok(())
 //! # }
@@ -42,7 +44,7 @@ fn real_plan(spatial: Shape<3>, spectrum: Shape<3>) -> Result<Plan> {
     if spectrum.extents() != [d, h, w / 2 + 1] {
         return Err(Layout);
     }
-    Plan::real([d, h, w].map(|n| n as usize))
+    Plan::real(spatial)
 }
 
 /// Transform real samples into a packed spectrum of shape `[D,H,W/2+1]`.
@@ -118,7 +120,7 @@ pub fn complex_into(
         return Err(Layout);
     }
     let (src, dst) = (dense(src)?, dense_mut(&mut dst)?);
-    let plan = Plan::complex(shape.extents().map(|n| n as usize))?;
+    let plan = Plan::complex(shape)?;
     plan.complex_into(src, inverse, &mut plan.scratch(inverse)?, dst)
 }
 
@@ -132,7 +134,7 @@ pub fn complex_into(
 pub fn complex_in_place(mut data: ViewMut<Complex32, 3>, inverse: bool) -> Result<()> {
     let shape = data.region().shape();
     let data = dense_mut(&mut data)?;
-    let plan = Plan::complex(shape.extents().map(|n| n as usize))?;
+    let plan = Plan::complex(shape)?;
     plan.complex_in_place(data, inverse, &mut plan.scratch(inverse)?)
 }
 
@@ -218,7 +220,8 @@ impl Plan {
     /// # Arguments
     ///
     /// * `shape` — Logical image dimensions in array order, fastest axis last.
-    pub fn real(shape: [usize; 3]) -> Result<Self> {
+    pub fn real(shape: Shape<3>) -> Result<Self> {
+        let shape = shape.local_extents()?;
         validate(&shape)?;
         let mut r = RealFftPlanner::new();
         Ok(Self(Transform::Real(
@@ -233,7 +236,8 @@ impl Plan {
     /// # Arguments
     ///
     /// * `shape` — Logical image dimensions in array order, fastest axis last.
-    pub fn complex(shape: [usize; 3]) -> Result<Self> {
+    pub fn complex(shape: Shape<3>) -> Result<Self> {
+        let shape = shape.local_extents()?;
         validate(&shape)?;
         let mut planner = FftPlanner::new();
         let x = [

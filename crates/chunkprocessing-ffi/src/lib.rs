@@ -39,7 +39,7 @@ pub extern "C" fn cp_v1_abi() -> u32 {
 /// Highest cumulative numerical contract supported within ABI generation 1.
 #[no_mangle]
 pub extern "C" fn cp_v1_api_revision() -> u32 {
-    2
+    3
 }
 
 mod extrema;
@@ -174,7 +174,11 @@ macro_rules! fixed_export {
                     [kz, ky, kx],
                     (weights, weight_count),
                     (dst, dst_len),
-                    convolve_plane_into,
+                    |src, z, shape, weights, dst| {
+                        let kernel = View::new(weights, shape)
+                            .map_err(|_| chunkprocessing::ConvolutionError::Kernel)?;
+                        convolve_plane_into(src, z, kernel, dst)
+                    },
                 )
             })
         }
@@ -198,16 +202,16 @@ unsafe fn convolve<T>(
     apply: impl FnOnce(
         PlaneWindow<'_, T, CheckedPlane<T>>,
         usize,
-        [usize; 3],
+        Shape<3>,
         &[f32],
         &mut [T],
     ) -> Result<(), chunkprocessing::ConvolutionError>,
 ) -> Result<(), i32> {
-    let shape = [size(depth)?, size(height)?, size(width)?];
-    let kernel = [size(kz)?, size(ky)?, size(kx)?];
+    let shape = Shape::new([depth, height, width]).map_err(|_| INVALID)?;
+    let kernel = Shape::new([kz, ky, kx]).map_err(|_| INVALID)?;
     let count = size(count)?;
     if z >= depth
-        || kernel.iter().any(|d| d % 2 == 0)
+        || kernel.extents().iter().any(|d| d % 2 == 0)
         || height.checked_mul(width) != Some(dst_len)
         || kz.checked_mul(ky).and_then(|n| n.checked_mul(kx)) != Some(weight_count)
     {

@@ -1,5 +1,5 @@
-use chunkprocessing::PlaneWindow;
 use chunkprocessing::{convolve_plane_into, ConvolutionError};
+use chunkprocessing::{PlaneWindow, Shape, View};
 use serde_json::{from_str, from_value, Value};
 
 #[test]
@@ -19,16 +19,15 @@ fn fractional_rows_preserve_each_rounding_and_clipped_tap() {
             let mut out = vec![-99.; 3 * w + 2];
             let mut other = out.clone();
             convolve_plane_into::<f32>(
-                PlaneWindow::new([3, 3, w], 0, &planes).unwrap(),
+                PlaneWindow::new(Shape::new([3, 3, w as u64]).unwrap(), 0, &planes).unwrap(),
                 1,
-                [3, 3, k],
-                &taps,
+                View::new(&taps, Shape::new([3, 3, k as u64]).unwrap()).unwrap(),
                 &mut out[1..=3 * w],
             )
             .unwrap();
-            let src = Window::whole(&data, [3, 3, w as u64]).unwrap();
-            let kernel = View::new(&taps, [3, 3, k as u64]).unwrap();
-            let dst = ViewMut::new(&mut other[1..], [1, 3, w as u64])
+            let src = Window::whole(&data, Shape::new([3, 3, w as u64]).unwrap()).unwrap();
+            let kernel = View::new(&taps, Shape::new([3, 3, k as u64]).unwrap()).unwrap();
+            let dst = ViewMut::new(&mut other[1..], Shape::new([1, 3, w as u64]).unwrap())
                 .unwrap()
                 .at([1, 0, 0])
                 .unwrap();
@@ -79,10 +78,10 @@ fn float_windows_match_the_reference() {
             let window: Vec<_> = planes[start..stop].iter().map(Vec::as_slice).collect();
             let mut out = vec![-99.; size + 2];
             convolve_plane_into::<f32>(
-                PlaneWindow::new(shape, start, &window).unwrap(),
+                PlaneWindow::new(Shape::new(shape.map(|n| n as u64)).unwrap(), start, &window)
+                    .unwrap(),
                 z,
-                k,
-                &weights,
+                View::new(&weights, Shape::new(k.map(|n| n as u64)).unwrap()).unwrap(),
                 &mut out[1..=size],
             )
             .unwrap();
@@ -98,10 +97,9 @@ fn singleton_clips_a_kernel_wider_than_the_image() {
     let mut taps = [1.; 125];
     taps[62] = 3.;
     convolve_plane_into::<f32>(
-        PlaneWindow::new([1; 3], 0, &[&[4.]]).unwrap(),
+        PlaneWindow::new(Shape::new([1; 3]).unwrap(), 0, &[&[4.]]).unwrap(),
         0,
-        [5; 3],
-        &taps,
+        View::new(&taps, Shape::new([5; 3]).unwrap()).unwrap(),
         &mut dst,
     )
     .unwrap();
@@ -113,34 +111,43 @@ fn invalid_requests_leave_destination_untouched() {
     let p: &[f32] = &[1., 2.];
     let mut dst = [99.; 2];
     assert_eq!(
-        PlaneWindow::new([3, 1, 2], 0, &[&p[..1]]).unwrap_err(),
+        PlaneWindow::new(Shape::new([3, 1, 2]).unwrap(), 0, &[&p[..1]]).unwrap_err(),
         chunkprocessing::ImageError::Buffer
     );
     assert_eq!(
-        PlaneWindow::new([1, usize::MAX, 2], 0, &[p]).unwrap_err(),
+        PlaneWindow::new(
+            Shape::new([1, usize::MAX, 2].map(|n| n as u64)).unwrap(),
+            0,
+            &[p]
+        )
+        .unwrap_err(),
         chunkprocessing::ImageError::Overflow
     );
-    let mut check = |shape, z, views: &[&[f32]], k, weights: &[f32], error| {
-        assert_eq!(
-            convolve_plane_into::<f32>(
-                PlaneWindow::new(shape, 0, views).unwrap(),
-                z,
-                k,
-                weights,
-                &mut dst
-            ),
-            Err(error)
-        );
-        assert_eq!(dst, [99.; 2]);
-    };
-    use ConvolutionError::*;
+    let mut check =
+        |shape: [usize; 3], z, views: &[&[f32]], k: [usize; 3], weights: &[f32], error| {
+            assert_eq!(
+                convolve_plane_into::<f32>(
+                    PlaneWindow::new(Shape::new(shape.map(|n| n as u64)).unwrap(), 0, views)
+                        .unwrap(),
+                    z,
+                    View::new(weights, Shape::new(k.map(|n| n as u64)).unwrap()).unwrap(),
+                    &mut dst
+                ),
+                Err(error)
+            );
+            assert_eq!(dst, [99.; 2]);
+        };
+    use ConvolutionError::{Kernel, Window};
     let shape = [3, 1, 2];
     check(shape, 1, &[p, p], [3, 1, 1], &[1.; 3], Window);
     check(shape, 0, &[p], [2, 1, 1], &[1.; 2], Kernel);
-    check(shape, 0, &[p], [3; 3], &[1.], Kernel);
+
     check(shape, 0, &[p], [1; 3], &[f32::NAN], Kernel);
-    check(shape, 3, &[p], [1; 3], &[1.], Shape);
-    check(shape, 0, &[p], [usize::MAX, 3, 1], &[], Kernel);
+    check(shape, 3, &[p], [1; 3], &[1.], ConvolutionError::Shape);
+    // A short buffer or an overflowing extent is rejected when borrowing the kernel.
+    assert!(View::new(&[1f32], Shape::new([3; 3]).unwrap()).is_err());
+    assert!(View::<f32, 3>::new(&[], Shape::new([usize::MAX as u64, 3, 1]).unwrap()).is_err());
+    assert_eq!(dst, [99.; 2]);
 }
 
 #[test]
@@ -161,10 +168,9 @@ fn u16_fixtures_use_independent_clipped_planes() {
             let rows: Vec<_> = planes[lo..hi].iter().map(Vec::as_slice).collect();
             let mut output = vec![47; area + 2];
             convolve_plane_into::<u16>(
-                PlaneWindow::new(shape, lo, &rows).unwrap(),
+                PlaneWindow::new(Shape::new(shape.map(|n| n as u64)).unwrap(), lo, &rows).unwrap(),
                 z,
-                k,
-                &weights,
+                View::new(&weights, Shape::new(k.map(|n| n as u64)).unwrap()).unwrap(),
                 &mut output[1..=area],
             )
             .unwrap();
@@ -188,10 +194,9 @@ fn u16_contracts_before_rounding_and_saturates_once() {
             src[i] = 1;
         }
         convolve_plane_into::<u16>(
-            PlaneWindow::new([1, 1, w], 0, &[&src]).unwrap(),
+            PlaneWindow::new(Shape::new([1, 1, w as u64]).unwrap(), 0, &[&src]).unwrap(),
             0,
-            [1, 1, 3],
-            &[-0.5, 1. / 7., 0.],
+            View::new(&[-0.5, 1. / 7., 0.], Shape::new([1, 1, 3]).unwrap()).unwrap(),
             &mut dst,
         )
         .unwrap();
@@ -206,10 +211,9 @@ fn u16_contracts_before_rounding_and_saturates_once() {
         ([0., -f32::MAX, 0.], [0; 3]),
     ] {
         convolve_plane_into::<u16>(
-            PlaneWindow::new([1, 1, 3], 0, &[&[1, 65535, 1]]).unwrap(),
+            PlaneWindow::new(Shape::new([1, 1, 3]).unwrap(), 0, &[&[1, 65535, 1]]).unwrap(),
             0,
-            [1, 1, 3],
-            &taps,
+            View::new(&taps, Shape::new([1, 1, 3]).unwrap()).unwrap(),
             &mut dst,
         )
         .unwrap();
@@ -218,10 +222,9 @@ fn u16_contracts_before_rounding_and_saturates_once() {
     for taps in [&[f32::NAN][..], &[f32::INFINITY], &[1., 2.]] {
         assert_eq!(
             convolve_plane_into::<u16>(
-                PlaneWindow::new([1, 1, 3], 0, &[&[1, 2, 3]]).unwrap(),
+                PlaneWindow::new(Shape::new([1, 1, 3]).unwrap(), 0, &[&[1, 2, 3]]).unwrap(),
                 0,
-                [1, 1, 1],
-                taps,
+                View::new(taps, Shape::new([1, 1, taps.len() as u64]).unwrap()).unwrap(),
                 &mut dst
             ),
             Err(ConvolutionError::Kernel)
@@ -229,10 +232,9 @@ fn u16_contracts_before_rounding_and_saturates_once() {
     }
     assert_eq!(
         convolve_plane_into::<u16>(
-            PlaneWindow::new([3, 1, 3], 0, &[&[1, 2, 3]]).unwrap(),
+            PlaneWindow::new(Shape::new([3, 1, 3]).unwrap(), 0, &[&[1, 2, 3]]).unwrap(),
             1,
-            [3, 1, 1],
-            &[1.; 3],
+            View::new(&[1.; 3], Shape::new([3, 1, 1]).unwrap()).unwrap(),
             &mut dst
         ),
         Err(ConvolutionError::Window)
@@ -272,10 +274,9 @@ fn sixth_difference_axis_rounding_witnesses() {
         let planes: Vec<_> = line.chunks(shape[1]).collect();
         let mut dst = [0.; 7];
         convolve_plane_into::<f32>(
-            PlaneWindow::new(shape, 0, &planes).unwrap(),
+            PlaneWindow::new(Shape::new(shape.map(|n| n as u64)).unwrap(), 0, &planes).unwrap(),
             shape[0] / 2,
-            shape,
-            &taps,
+            View::new(&taps, Shape::new(shape.map(|n| n as u64)).unwrap()).unwrap(),
             &mut dst[..shape[1]],
         )
         .unwrap();
@@ -297,8 +298,11 @@ fn sixth_difference_axis_rounding_witnesses() {
             let mut origin = [0; 3];
             origin[direction] = 2;
             let parts = [
-                View::new(&line[..2], a).unwrap(),
-                View::new(&line[2..], b).unwrap().at(origin).unwrap(),
+                View::new(&line[..2], Shape::new(a).unwrap()).unwrap(),
+                View::new(&line[2..], Shape::new(b).unwrap())
+                    .unwrap()
+                    .at(origin)
+                    .unwrap(),
             ];
             let src = Window::slabs(Shape::new(extent).unwrap(), direction, &parts).unwrap();
             let mut result = [0.; 7];
@@ -306,7 +310,7 @@ fn sixth_difference_axis_rounding_witnesses() {
                 src,
                 direction,
                 6,
-                ViewMut::new(&mut result, extent).unwrap(),
+                ViewMut::new(&mut result, Shape::new(extent).unwrap()).unwrap(),
             )
             .unwrap();
             assert_eq!(result[3].to_bits(), fused);
@@ -319,7 +323,12 @@ fn sixth_difference_axis_rounding_witnesses() {
         let inputs: Vec<_> = rows.chunks(2 * height).collect();
         let mut output = [0.; 14];
         convolve_axis_plane_into(
-            PlaneWindow::new([shape[0], height, 2], 0, &inputs).unwrap(),
+            PlaneWindow::new(
+                Shape::new([shape[0], height, 2].map(|n| n as u64)).unwrap(),
+                0,
+                &inputs,
+            )
+            .unwrap(),
             shape[0] / 2,
             if axis == 1 { Axis::Y } else { Axis::Z },
             &taps,

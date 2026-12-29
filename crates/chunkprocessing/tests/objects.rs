@@ -6,7 +6,7 @@ fn late_bridge_and_corner() {
     let b = [1, 0, 1, 0, 0, 0, 0, 0, 0];
     let c = [1, 1, 1, 0, 0, 0, 0, 0, 1];
     let parts: [_; 3] = std::array::from_fn(|i| {
-        View::new([&a, &b, &c][i], [1, 3, 3])
+        View::new([&a, &b, &c][i], Shape::new([1, 3, 3]).unwrap())
             .unwrap()
             .at([i as u64, 0, 0])
             .unwrap()
@@ -19,7 +19,7 @@ fn late_bridge_and_corner() {
         connected_components_windowed_into(
             src,
             &mut work[..14],
-            ViewMut::new(&mut dst, src.shape().extents()).unwrap()
+            ViewMut::new(&mut dst, src.shape()).unwrap()
         ),
         Err(ImageError::Workspace)
     );
@@ -28,7 +28,7 @@ fn late_bridge_and_corner() {
         connected_components_windowed_into(
             src,
             &mut work,
-            ViewMut::new(&mut dst, src.shape().extents()).unwrap()
+            ViewMut::new(&mut dst, src.shape()).unwrap()
         )
         .unwrap(),
         3
@@ -55,7 +55,7 @@ fn late_bridge_and_corner() {
             solid[22] = 0;
         }
         edit_windowed_into(
-            Window::whole(&solid, [3; 3]).unwrap(),
+            Window::whole(&solid, Shape::new([3; 3]).unwrap()).unwrap(),
             Edit::FillHoles(2, 7),
             &mut dst,
             &mut work,
@@ -68,8 +68,7 @@ fn late_bridge_and_corner() {
 }
 #[test]
 fn distance_brute_force_and_slab_seams() {
-    let dims = [5, 3, 7];
-    let shape = Shape::new(dims).unwrap();
+    let shape = Shape::new([5, 3, 7]).unwrap();
     for kind in 0..4 {
         let a: Vec<u8> = (0..105)
             .map(|i| match kind {
@@ -86,7 +85,7 @@ fn distance_brute_force_and_slab_seams() {
             .iter()
             .enumerate()
             .map(|(i, p)| {
-                View::new(p, [1, 3, 7])
+                View::new(p, Shape::new([1, 3, 7]).unwrap())
                     .unwrap()
                     .at([i as u64, 0, 0])
                     .unwrap()
@@ -101,10 +100,13 @@ fn distance_brute_force_and_slab_seams() {
                     Window::slabs(shape, 0, &parts[z.saturating_sub(r)..(end + r).min(5)]).unwrap();
                 work.signed_windowed_into(
                     src,
-                    ViewMut::new(&mut dst[21 * z..], [(end - z) as u64, 3, 7])
-                        .unwrap()
-                        .at([z as u64, 0, 0])
-                        .unwrap(),
+                    ViewMut::new(
+                        &mut dst[21 * z..],
+                        Shape::new([(end - z) as u64, 3, 7]).unwrap(),
+                    )
+                    .unwrap()
+                    .at([z as u64, 0, 0])
+                    .unwrap(),
                 )
                 .unwrap();
             }
@@ -147,7 +149,7 @@ fn shared_reference_labels() {
             .chunks(depth * 9)
             .enumerate()
             .map(|(i, s)| {
-                View::new(s, [(s.len() / 9) as u64, 3, 3])
+                View::new(s, Shape::new([(s.len() / 9) as u64, 3, 3]).unwrap())
                     .unwrap()
                     .at([(i * depth) as u64, 0, 0])
                     .unwrap()
@@ -158,7 +160,7 @@ fn shared_reference_labels() {
         connected_components_windowed_into(
             data,
             &mut [0; 15],
-            ViewMut::new(&mut labels, data.shape().extents()).unwrap(),
+            ViewMut::new(&mut labels, data.shape()).unwrap(),
         )
         .unwrap();
         assert_eq!(labels.as_slice(), expected);

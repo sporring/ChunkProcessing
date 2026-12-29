@@ -46,7 +46,7 @@ pub fn derivative_windowed_into(
     };
     let mut shape = [1; 3];
     *shape.get_mut(axis).ok_or(ImageError::Axis)? = taps.len() as u64;
-    convolve_windowed_into(src, View::new(taps, shape)?, dst)
+    convolve_windowed_into(src, View::new(taps, crate::Shape::new(shape)?)?, dst)
 }
 
 /// Write XYZ first differences with an explicit XY boundary and zero Z exterior.
@@ -227,7 +227,7 @@ fn compute<const N: usize>(
     boundary: PlaneBoundary,
     dst: [&mut [f32]; N],
 ) -> Result<()> {
-    let [d, h, w] = src.dims();
+    let [d, h, w] = src.plane_extents();
     if z >= d || dst.iter().any(|a| a.len() != h * w) {
         return Err(ImageError::Coverage);
     }

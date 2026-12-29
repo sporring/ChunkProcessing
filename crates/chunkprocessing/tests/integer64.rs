@@ -6,11 +6,14 @@ fn exact_windows_and_classification() {
     let a = [b + 1, b];
     let last = [u64::MAX];
     let parts = [
-        View::new(&a, [1, 1, 2]).unwrap(),
-        View::new(&last, [1, 1, 1]).unwrap().at([0, 0, 2]).unwrap(),
+        View::new(&a, Shape::new([1, 1, 2]).unwrap()).unwrap(),
+        View::new(&last, Shape::new([1, 1, 1]).unwrap())
+            .unwrap()
+            .at([0, 0, 2])
+            .unwrap(),
     ];
-    let dims = [1, 1, 3];
-    let src = Window::slabs(Shape::new(dims).unwrap(), 2, &parts).unwrap();
+    let dims = Shape::new([1, 1, 3]).unwrap();
+    let src = Window::slabs(dims, 2, &parts).unwrap();
     let mut dst = [0; 3];
     maximum_windowed_into(src, [true; 3], ViewMut::new(&mut dst, dims).unwrap()).unwrap();
     assert_eq!(dst, [b + 1, u64::MAX, u64::MAX]);
@@ -31,7 +34,7 @@ fn exact_windows_and_classification() {
             src,
             1,
             &mut [0; 3],
-            ViewMut::new(&mut labels, src.shape().extents()).unwrap()
+            ViewMut::new(&mut labels, src.shape()).unwrap()
         ),
         Ok(1)
     );
@@ -54,14 +57,14 @@ fn exact_points() {
     let mut dst = [77; 5];
     let run = |op, points, dst: &mut [i64]| {
         resample_into(
-            View::new(&src, Shape::new([1, 1, 2]).unwrap().extents()).unwrap(),
+            View::new(&src, Shape::new([1, 1, 2]).unwrap()).unwrap(),
             points,
             Options {
                 interpolation: op,
                 exterior: Exterior::Constant,
                 fill: 0.,
             },
-            ViewMut::new(dst, Shape::new([1, 1, 5]).unwrap().extents()).unwrap(),
+            ViewMut::new(dst, Shape::new([1, 1, 5]).unwrap()).unwrap(),
         )
     };
     let points = Mapping::Points(None, &y, &x);
@@ -163,10 +166,10 @@ fn keep_direct_float32_rounding_witnesses_distinct() {
     assert_ne!(u as f32, u as f64 as f32);
     let mut dst = [0; 2];
     threshold_into(
-        View::new(&[u - 1, u], [2]).unwrap(),
+        View::new(&[u - 1, u], Shape::new([2]).unwrap()).unwrap(),
         u,
         Comparison::GreaterOrEqual,
-        ViewMut::new(&mut dst, [2]).unwrap(),
+        ViewMut::new(&mut dst, Shape::new([2]).unwrap()).unwrap(),
     )
     .unwrap();
     assert_eq!(dst, [0, 1]);

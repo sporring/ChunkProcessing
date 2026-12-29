@@ -248,6 +248,33 @@ For a nonempty output, validate the entire required footprint before writing. Re
 
 Implement `Dense` and `Slabs` first, starting with Z streaming. Add `Grid` as a separate execution path under the same numerical contract. Dispatch once at the call boundary. Dense and slab callers need no grid index, auxiliary allocations or per-sample layout checks. Advertise supported layouts per operation. Reject an unsupported layout before writing or let the adapter select the original client path.
 
+#### Physical boundaries in a stream
+
+For full XY planes the caller can supply a complete Z neighborhood for
+each output batch and request only the valid center. StackProcessing's
+keypoint stages already use this arrangement. They set the XY rule on the
+plane kernel, order the borrowed Z planes and rebase the local Z indices.
+This works for local stencils when every consumed tap has its actual value.
+A local batch edge must never stand in for a physical image edge. Keep
+the physical shape for rules such as dropping singleton median axes.
+
+The current [window contract](spec/operations/boundary.md) requires a
+rectangular region. A periodic halo crossing an end therefore requires the
+whole axis. For general streaming, a possible extension is to describe
+the required physical intervals per axis. For example, the first two
+outputs on a length-100 axis with radius one need `[99,100)` and `[0,3)`.
+The Cartesian product of these intervals includes edges and corners
+when several axes cross at once. For a support at least as wide as the
+axis, request the whole axis once and preserve repeated votes in the
+kernel. Distinct logical intervals may borrow a common read-only owner.
+
+This extension would let ChunkProcessing specify the coordinates and
+StackProcessing choose retention, rereading or deferred edge outputs.
+An ordered, single-pass source cannot emit a periodic first plane before
+its last neighbor is available. If neither rereading nor deferred output
+is possible, the host must budget for staging or decline that schedule.
+Keep the ordinary contiguous interior path independent of this decision.
+
 #### Destinations and callable passes
 
 Extend the existing `Window` and `ViewMut` conventions where a client needs multiple writable owners. The current general Rust output is one destination view. A proposed writable window would accept one view, a singleton list with the same direct path, or independently allocated slabs and eventually grid cells. Input and output partitions may differ. Require complete, disjoint coverage of the requested output, write every active element once and leave padding and pool tails untouched. Validate the entire input support, output table and scratch before the first write. Keep shared inputs read-only. Check output/output and input/output overlap, including across descriptors. Resolve contiguous row runs outside the pixel loop.

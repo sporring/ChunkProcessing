@@ -129,7 +129,7 @@ fn main() {
                     f32::NAN,
                     f32::to_bits,
                     call!(baseline, components),
-                    call!(current, vector),
+                    call!(current, linear_algebra),
                 );
             }};
         }
@@ -148,7 +148,12 @@ fn main() {
                     .nth($i)
                     .unwrap();
                 let input = baseline::PlaneWindow::new([3, w, w], 0, &planes).unwrap();
-                let src = current::PlaneWindow::new([3, w, w], 0, &planes).unwrap();
+                let src = current::PlaneWindow::new(
+                    current::Shape::new([3, w as u64, w as u64]).unwrap(),
+                    0,
+                    &planes,
+                )
+                .unwrap();
                 measure(
                     $name,
                     n,
@@ -182,7 +187,12 @@ fn main() {
                 .decompose()
                 .nth(index)
                 .unwrap();
-            let src = current::PlaneWindow::new([3, w, w], 0, &planes).unwrap();
+            let src = current::PlaneWindow::new(
+                current::Shape::new([3, w as u64, w as u64]).unwrap(),
+                0,
+                &planes,
+            )
+            .unwrap();
             measure(
                 name,
                 n,
@@ -206,13 +216,15 @@ fn main() {
         macro_rules! extrema {
             ($name:literal,$old:ident,$new:ident,$src:expr,$dst:expr,$sentinel:expr,$bits:expr) => {{
                 macro_rules! call {
-                    ($lib:ident,$op:ident) => {{
-                        let src = $lib::Window::whole($src, [3, w as u64, w as u64]).unwrap();
+                    ($lib:ident,$op:ident,$shape:expr) => {{
+                        let to_shape = $shape;
+                        let src =
+                            $lib::Window::whole($src, to_shape([3, w as u64, w as u64])).unwrap();
                         move |d| {
                             $lib::$op(
                                 src,
                                 [true; 3],
-                                $lib::ViewMut::new(d, [1, w as u64, w as u64])
+                                $lib::ViewMut::new(d, to_shape([1, w as u64, w as u64]))
                                     .unwrap()
                                     .at([1, 0, 0])
                                     .unwrap(),
@@ -227,8 +239,8 @@ fn main() {
                     $dst,
                     $sentinel,
                     $bits,
-                    call!(baseline, $old),
-                    call!(current, $new),
+                    call!(baseline, $old, std::convert::identity),
+                    call!(current, $new, |dims| current::Shape::new(dims).unwrap()),
                 );
             }};
         }

@@ -10,10 +10,10 @@ is needed for resize. Use the windowed functions for partial
 output, nonzero origins and independently allocated chunks.
 
 ```rust
-use chunkprocessing::{resampling::{self, Interpolation}, View, ViewMut};
-let src = View::new(&[0u8, 10], [1,1,2])?;
+use chunkprocessing::{Shape, resampling::{self, Interpolation}, View, ViewMut};
+let src = View::new(&[0u8, 10], Shape::new([1,1,2])?)?;
 let mut dst = [99; 3];
-resampling::resize_into(src, Interpolation::Linear, ViewMut::new(&mut dst, [1,1,3])?)?;
+resampling::resize_into(src, Interpolation::Linear, ViewMut::new(&mut dst, Shape::new([1,1,3])?)?)?;
 assert_eq!(dst, [0,5,10]);
 ```
 

@@ -1,3 +1,4 @@
+use chunkprocessing::Shape;
 use chunkprocessing::{
     derivative::hessian_plane_into,
     keypoints::{hessian_response3_into, tensor_response3_into, HessianResponse, TensorResponse},
@@ -71,7 +72,7 @@ fn hessian_and_both_scores_use_the_same_named_components() {
             2. * x * x + x * y + 2. * x * z + 2.5 * y * y + 3. * y * z + 3. * z * z
         })
     });
-    let src = PlaneWindow::from_owners([3; 3], 0, &input).unwrap();
+    let src = PlaneWindow::from_owners(Shape::new([3; 3]).unwrap(), 0, &input).unwrap();
     let mut fields = SymmetricMatrix3::from_upper_triangle([[99.; 9]; 6]);
     hessian_plane_into(src, 1, fields.as_mut_slices()).unwrap();
     let t = fields.as_slices();
@@ -108,7 +109,7 @@ fn structure_tensor_validates_every_origin_before_writes() {
     let input: [f32; 27] = std::array::from_fn(|i| {
         2. * (i % 3) as f32 - 3. * (i / 3 % 3) as f32 + 5. * (i / 9) as f32
     });
-    let src = Window::whole(&input, [3; 3]).unwrap();
+    let src = Window::whole(&input, Shape::new([3; 3]).unwrap()).unwrap();
     let mut work = [99.; 27];
     let mut planes = [[77.; 9]; 6];
     for mismatch in 0..=6 {
@@ -116,7 +117,10 @@ fn structure_tensor_validates_every_origin_before_writes() {
         let dst = planes.each_mut().map(|p| {
             let z = if i == mismatch { 0 } else { 1 };
             i += 1;
-            ViewMut::new(p, [1, 3, 3]).unwrap().at([z, 0, 0]).unwrap()
+            ViewMut::new(p, Shape::new([1, 3, 3]).unwrap())
+                .unwrap()
+                .at([z, 0, 0])
+                .unwrap()
         });
         let result =
             plan.apply_windowed(src, &mut work, SymmetricMatrix3::from_upper_triangle(dst));
@@ -139,7 +143,7 @@ fn one_call_structure_tensor_matches_prepared_independent_planes() {
         std::array::from_fn(|i| 2. * (i % 3) as f32 - 3. * (i / 3) as f32 + 5. * z as f32)
     });
     let views = std::array::from_fn::<_, 3, _>(|z| {
-        View::new(&input[z], [1, 3, 3])
+        View::new(&input[z], Shape::new([1, 3, 3]).unwrap())
             .unwrap()
             .at([z as u64, 0, 0])
             .unwrap()
@@ -148,11 +152,12 @@ fn one_call_structure_tensor_matches_prepared_independent_planes() {
     let mut field = [[77.; 10]; 6];
     let mut other = [[77.; 10]; 6];
     fn outputs(field: &mut [[f32; 10]; 6]) -> SymmetricMatrix3<ViewMut<'_, f32, 3>> {
-        SymmetricMatrix3::from_upper_triangle(
-            field
-                .each_mut()
-                .map(|p| ViewMut::new(p, [1, 3, 3]).unwrap().at([1, 0, 0]).unwrap()),
-        )
+        SymmetricMatrix3::from_upper_triangle(field.each_mut().map(|p| {
+            ViewMut::new(p, Shape::new([1, 3, 3]).unwrap())
+                .unwrap()
+                .at([1, 0, 0])
+                .unwrap()
+        }))
     }
     let missing = Window::slabs(src.shape(), 0, &views[1..]).unwrap();
     assert_eq!(

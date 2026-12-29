@@ -41,11 +41,10 @@ impl<'a, T: Copy, const D: usize> Window<'a, T, D> {
     /// # Arguments
     ///
     /// * `data` — Backing storage in logical order.
-    /// * `extents` — Positive axis lengths in logical array order, last axis fastest.
+    /// * `shape` — Full image dimensions in pixels, X last.
     #[inline]
-    pub fn whole(data: &'a [T], extents: [u64; D]) -> Result<Self> {
-        let view = View::new(data, extents)?;
-        Self::dense(view.shape(), view)
+    pub fn whole(data: &'a [T], shape: Shape<D>) -> Result<Self> {
+        Self::dense(shape, View::new(data, shape)?)
     }
 
     /// Borrow one view located inside a possibly larger logical domain.
@@ -118,8 +117,8 @@ impl<'a, T: Copy, const D: usize> Window<'a, T, D> {
     /// * `domain` — Full physical image shape, including parts outside the borrowed region.
     /// * `cell` — Nominal grid cell dimensions. Edge cells may be clipped.
     /// * `views` — One view per local cell, ordered with X varying fastest.
-    pub fn grid(domain: Shape<D>, cell: [u64; D], views: &'a [View<'a, T, D>]) -> Result<Self> {
-        Shape::new(cell)?;
+    pub fn grid(domain: Shape<D>, cell: Shape<D>, views: &'a [View<'a, T, D>]) -> Result<Self> {
+        let cell = cell.extents();
         let start = views.first().ok_or(ImageError::Window)?.region().start;
         let end = views.last().unwrap().region().end;
         let mut counts = [0; D];
@@ -179,6 +178,28 @@ impl<'a, T: Copy, const D: usize> Window<'a, T, D> {
             return Err(ImageError::Coverage);
         }
         Ok(need)
+    }
+
+    // Rectangular coverage can reach both physical ends only by spanning
+    // the whole wrapped axis. Check it before any owner lookup or write.
+    pub(crate) fn require_boundary(
+        &self,
+        output: Region<D>,
+        mut radius: [u64; D],
+        boundary: crate::Boundary,
+    ) -> Result<Region<D>> {
+        if boundary == crate::Boundary::Periodic {
+            for (axis, r) in radius.iter_mut().enumerate() {
+                let n = self.domain.extents()[axis];
+                if output.end[axis] > n {
+                    return Err(ImageError::Bounds);
+                }
+                if boundary.wraps(output.start[axis], output.end[axis], *r, n) {
+                    *r = n;
+                }
+            }
+        }
+        self.require(output, radius)
     }
 
     // Operations call require once before entering their row loops.

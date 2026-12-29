@@ -1,4 +1,4 @@
-use super::{smoothing, AnalysisSample, Mode};
+use super::{smoothing, AnalysisSample, Boundary};
 use crate::{region::Result, Gaussian, GaussianOptions, ImageError, Scalar, View, ViewMut};
 
 /// Parameters of a separable sampled Gaussian derivative.
@@ -10,8 +10,8 @@ pub struct Derivative {
     /// Derivative order 0 through 6 per axis. At least one must be nonzero for derivatives. Use all zeros for propagation-only smoothing.
     pub orders: [u8; 3],
     /// Axis and boundary pairs in execution order, including skipped axes.
-    pub passes: [(usize, Mode); 3],
-    /// Exterior sample used by constant mode.
+    pub passes: [(usize, Boundary); 3],
+    /// Exterior sample used by constant extension.
     pub cval: f64,
 }
 
@@ -82,7 +82,7 @@ pub fn gaussian_derivative_into<T: Scalar, U: AnalysisSample>(
     }
     let taps = derivative_taps(params)?;
     let mut first = true;
-    for (axis, mode) in params.passes {
+    for (axis, boundary) in params.passes {
         let k = &taps[axis];
         if k.is_empty() {
             continue;
@@ -97,7 +97,7 @@ pub fn gaussian_derivative_into<T: Scalar, U: AnalysisSample>(
             let group = stride * len;
             for (input, output) in src.chunks_exact(group).zip(dst.chunks_exact_mut(group)) {
                 for (i, row) in output.chunks_exact_mut(stride).enumerate() {
-                    smoothing::columns(k, mode, params.cval, input, i, row);
+                    smoothing::columns(k, boundary, boundary.fill(params.cval), input, i, row);
                 }
             }
             first = false;
@@ -105,7 +105,7 @@ pub fn gaussian_derivative_into<T: Scalar, U: AnalysisSample>(
         }
         for base in (0..n).step_by(len * stride) {
             for j in base..base + stride {
-                let opts = (k.as_slice(), mode, params.cval, odd);
+                let opts = (k.as_slice(), boundary, boundary.fill(params.cval), odd);
                 if first {
                     // Keep the original integers through the first sum. In
                     // particular, adjacent UInt32 values may coincide in f32.
@@ -129,7 +129,7 @@ pub fn gaussian_derivative_into<T: Scalar, U: AnalysisSample>(
 }
 
 fn derivative_line<T: Scalar, U: Scalar>(
-    (k, mode, cval, odd): (&[f64], Mode, f64, bool),
+    (k, boundary, cval, odd): (&[f64], Boundary, f64, bool),
     line: &[T],
     step: usize,
     dst: &mut [U],
@@ -149,7 +149,8 @@ fn derivative_line<T: Scalar, U: Scalar>(
     };
     for i in (0..left).chain(right..len) {
         let get = |d| {
-            mode.boundary(i, d, len)
+            boundary
+                .offset(i, d, len)
                 .map_or(cval, |q| line[q * step].into())
         };
         let mut sum = k[r] * line[i * step].into();

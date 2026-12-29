@@ -38,7 +38,7 @@ def filters(libs, case, launch):
     else:
         src = src.astype(src_type)
     src.flags.writeable = False
-    args = dict(dtype=src.dtype, footprint=mask, mode=mode)
+    args = dict(dtype=src.dtype, footprint=mask, boundary="periodic" if mode == "wrap" else mode)
     plans = [
         lib.median_plan(**args) if op == "median" else lib.grey_plan(op, **args)
         for lib in libs

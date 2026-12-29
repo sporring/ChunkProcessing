@@ -1,5 +1,5 @@
 //! Point-set registration and pairwise section alignment.
-use crate::{region::Result, types::filled, ImageError};
+use crate::{region::Result, types::filled, ImageError, View};
 
 /// Cartesian point ordered X, Y, Z.
 pub type Point = [f64; 3];
@@ -331,21 +331,22 @@ pub fn register(fixed: &[Point], moving: &[Point], options: Options) -> Result<F
 ///
 /// # Arguments
 ///
-/// * `[h, w]` — Positive plane height and width. X varies fastest.
-/// * `fixed` — Reference plane in row-major order.
-/// * `moving` — Second plane with matching dimensions.
+/// * `fixed` — Contiguous reference plane at the origin, in YX order.
+/// * `moving` — Contiguous plane at the origin with the same shape as `fixed`.
 /// * `radius` — Maximum absolute displacement in pixels on each axis.
 /// * `fraction` — Sampling fraction in (0, 1]. One tests every overlapping pixel.
 pub fn slice_shift(
-    [h, w]: [usize; 2],
-    fixed: &[f32],
-    moving: &[f32],
+    fixed: View<f32, 2>,
+    moving: View<f32, 2>,
     radius: i32,
     fraction: f64,
 ) -> Result<[i32; 2]> {
-    if h == 0 || w == 0 || h.checked_mul(w) != Some(fixed.len()) || fixed.len() != moving.len() {
-        return Err(ImageError::Buffer);
+    if fixed.shape() != moving.shape() {
+        return Err(ImageError::Layout);
     }
+    let [h, w] = fixed.shape().local_extents()?;
+    let fixed = fixed.into_packed()?;
+    let moving = moving.into_packed()?;
     if radius < 0 || !(fraction > 0. && fraction <= 1.) {
         return Err(ImageError::Kernel);
     }

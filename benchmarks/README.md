@@ -11,7 +11,7 @@ the complete output before comparing timings.
 | What still needs Windows verification? | [Platform decisions](cpu/CPU_REVIEW.md) and [Ryzen measurements](results/cpu/) |
 | How do volumes, planes and windows compare? | [Manuscript protocol and runner](layout/README.md) |
 | How much memory does a real FFT need? | [Matched FFT controls](layout/study/external.md#resident-itk-fft) and [latest ITK comparison](fft/m1/report/itk/README.md) |
-| How do the median algorithms compare? | [Integer trials](median/TRIAL.md) and [Float32 controls](median/FLOAT.md) |
+| How do the median algorithms compare? | [Integer trials](median/TRIAL.md), [Float32 controls](median/FLOAT.md) and [boundary and wide-integer trials](median/BOUNDARIES.md) |
 | What does packed morphology cost? | [Packed mask protocol](packed/protocol.md) |
 | How do I measure storage? | [TIFF and Zarr harness](storage/README.md), [TIFF codec and heap probes](tiff/README.md), [Zarr](zarr/) and [HDF5](hdf5/) |
 

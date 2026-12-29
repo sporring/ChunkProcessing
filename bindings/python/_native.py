@@ -9,7 +9,7 @@ from sys import float_info
 
 import numpy as np
 
-API_REVISION = 2
+API_REVISION = 3
 ARRAY_FILTER_REVISION = 2
 
 _TYPES = {
@@ -548,15 +548,15 @@ def median_preferred_scratch_len(lib, shape, dtype, radius):
     return count.value
 
 
-def median_into(lib, src, radius, out, *, mode="reflect", scratch=None, policy="total"):
-    """qim3d omits mode for reflection. The standalone wrapper passes its own default."""
+def median_into(lib, src, radius, out, *, boundary="reflect", scratch=None, policy="total"):
+    """The private adapter defaults to reflection. The public wrapper supplies its own rule."""
     if (
         type(src) is not np.ndarray
         or src.dtype not in _SELECT_TYPES
         or type(radius) is not int
         or not 0 <= radius < 2**32
-        or type(mode) is not str
-        or mode not in ("reflect", "zero")
+        or type(boundary) is not str
+        or boundary not in _MEDIAN_BOUNDARIES
     ):
         raise ValueError("Invalid median dtype, radius or boundary")
     _validate(src, out, src.dtype)
@@ -574,7 +574,7 @@ def median_into(lib, src, radius, out, *, mode="reflect", scratch=None, policy="
             src.ctypes.data,
             src.size,
             radius,
-            mode == "reflect",
+            _MEDIAN_BOUNDARIES.index(boundary),
             out.ctypes.data,
             out.size,
             work.ctypes.data,
@@ -584,7 +584,8 @@ def median_into(lib, src, radius, out, *, mode="reflect", scratch=None, policy="
     return out
 
 
-_MODES = ("reflect", "mirror", "nearest", "wrap", "constant")
+_BOUNDARIES = ("reflect", "mirror", "nearest", "periodic", "constant", "zero")
+_MEDIAN_BOUNDARIES = ("zero", *_BOUNDARIES[:-1])
 _OPERATIONS = (
     "median",
     "minimum",
@@ -597,9 +598,9 @@ _OPERATIONS = (
 )
 
 
-def _boundary(mode, cval, dtype=None):
-    if type(mode) is not str or mode not in _MODES:
-        raise ValueError("Invalid boundary mode")
+def _boundary(boundary, cval, dtype=None):
+    if type(boundary) is not str or boundary not in _BOUNDARIES:
+        raise ValueError("Invalid boundary")
     if not isinstance(cval, (int, float, np.integer, np.floating, np.bool_)):
         raise ValueError("Expected a finite constant")  # noqa: TRY004 - adapter contract
     try:
@@ -616,7 +617,7 @@ def _boundary(mode, cval, dtype=None):
             lo, hi = _LIMITS.get(dtype, (0, 1))
             if not value.is_integer() or not lo <= value <= hi:
                 raise ValueError("Expected a constant in the source type")
-    return _MODES.index(mode), value
+    return _BOUNDARIES.index(boundary), value
 
 
 def _spatial(src, out, dtype, output_dtype=None):
@@ -656,10 +657,10 @@ def _gaussian_parameters(ndim, sigma, axes, radius, order):
     return selected, values, sigmas, radii, orders
 
 
-def _pass_order(ndim, selected, mode, cval):
+def _pass_order(ndim, selected, boundary, cval):
     active = tuple(a + 3 - ndim for a in selected)
     passes = active + tuple(a for a in range(3) if a not in active)
-    per_axis = _expand(mode, active, 3, "reflect")
+    per_axis = _expand(boundary, active, 3, "reflect")
     codes = [_boundary(per_axis[a], cval)[0] for a in passes]
     border = ((c.c_uint8 * 3)(*passes), (c.c_uint8 * 3)(*codes), float(cval))
     return border
@@ -680,7 +681,7 @@ def _derivative_bytes(lib, shape, sigmas, radii, border):
 
 
 def gaussian_derivative_workspace_bytes(
-    lib, shape, dtype, sigma, *, order, axes=None, radius=None, mode="reflect"
+    lib, shape, dtype, sigma, *, order, axes=None, radius=None, boundary="reflect"
 ):
     dims = _shape(shape)
     dtype = np.dtype(dtype)
@@ -692,7 +693,7 @@ def gaussian_derivative_workspace_bytes(
     ):
         raise ValueError("Expected an addressable 8/16/32-bit integer image")
     selected, _, sigmas, radii, orders = _gaussian_parameters(len(dims), sigma, axes, radius, order)
-    border = (_orders(orders), *_pass_order(len(dims), selected, mode, 0))
+    border = (_orders(orders), *_pass_order(len(dims), selected, boundary, 0))
     return _derivative_bytes(lib, _trailing_shape(dims), sigmas, radii, border)
 
 
@@ -714,7 +715,7 @@ def gaussian_zyx_into(
     order=0,
     radius=None,
     scratch=None,
-    mode="reflect",
+    boundary="reflect",
     cval=0,
     axes=None,
     extended=False,
@@ -735,9 +736,9 @@ def gaussian_zyx_into(
     if policy != "standard" and (mixed or src.dtype.kind != "f" or any(orders)):
         raise ValueError("Automatic selection and propagation require matching floating smoothing")
     if policy == "auto":
-        modes = _expand(mode, selected, src.ndim, "reflect")
-        for boundary in modes:
-            _boundary(boundary, cval)
+        modes = _expand(boundary, selected, src.ndim, "reflect")
+        for rule in modes:
+            _boundary(rule, cval)
         if "constant" in modes:
             _, cval = _boundary("constant", cval, src.dtype)
         else:
@@ -765,27 +766,27 @@ def gaussian_zyx_into(
         if (
             mixed
             or src.dtype.kind != "f"
-            or type(mode) is not str
-            or mode not in ("nearest", "reflect")
+            or type(boundary) is not str
+            or boundary not in ("nearest", "reflect")
             or selected != tuple(sorted(selected))
         ):
             raise ValueError(
                 "Expected same-type floating partial with nearest or reflect in array order"
             )
         fn = getattr(lib, "cp_v1_gaussian_partial_" + kind)
-        border = (orders.index(1), _boundary(mode, cval)[0])
+        border = (orders.index(1), _boundary(boundary, cval)[0])
         planes = max(0, sum(s > 0 for s in values) - 1)
         work = _workspace(src, scratch, planes * shape[1] * shape[2])
     elif (
         propagate
         or extended
         or mixed
-        or isinstance(mode, (tuple, list))
+        or isinstance(boundary, (tuple, list))
         or selected != tuple(sorted(selected))
     ):
         if mixed and not extended and not any(values):
             raise ValueError("Mixed output requires smoothing")
-        border = _pass_order(src.ndim, selected, mode, cval)
+        border = _pass_order(src.ndim, selected, boundary, cval)
         if extended or propagate:
             border = ((c.c_uint8 * 3)(*orders), *border)
             suffix = f"{kind}_{result}" if mixed else kind
@@ -796,14 +797,14 @@ def gaussian_zyx_into(
         if extended and out.dtype.kind in "iu":
             n = _derivative_bytes(lib, shape, sigmas, radii, border)
             work = _workspace(out, scratch, n // 8, dtype=np.float64)
-        elif propagate and type(mode) is str and selected == tuple(sorted(selected)):
+        elif propagate and type(boundary) is str and selected == tuple(sorted(selected)):
             planes = max(0, sum(s > 0 for s in values) - 1)
             work = _workspace(out, scratch, planes * shape[1] * shape[2])
         else:
             work = _workspace(out, scratch, max(shape))
     else:
-        border = _boundary(mode, cval)
-        if mode == "reflect":
+        border = _boundary(boundary, cval)
+        if boundary == "reflect":
             fn = getattr(lib, "cp_v1_gaussian_volume_" + kind)
             border = ()
         else:
@@ -839,7 +840,7 @@ def gaussian_derivative_into(
     order,
     axes=None,
     radius=None,
-    mode="reflect",
+    boundary="reflect",
     cval=0,
     scratch=None,
 ):
@@ -851,7 +852,7 @@ def gaussian_derivative_into(
         order=order,
         axes=axes,
         radius=radius,
-        mode=mode,
+        boundary=boundary,
         cval=cval,
         scratch=scratch,
         extended=True,
@@ -911,7 +912,7 @@ class _Neighborhood:
         size,
         footprint,
         origin,
-        mode,
+        boundary,
         cval,
         axes,
         structure=None,
@@ -931,12 +932,12 @@ class _Neighborhood:
         if self.dtype.kind == "b" and op in (6, 7):
             raise ValueError("Boolean subtraction is not supported")
         self._modes = None
-        if isinstance(mode, (tuple, list)):
-            if op not in (1, 2) or structure is not None or not mode:
-                raise ValueError("Mode sequences require rectangular extrema")
-            self._modes = tuple(_boundary(v, cval, self.dtype)[0] for v in mode)
-            mode = mode[0]
-        self._border = _boundary(mode, cval, self.dtype)
+        if isinstance(boundary, (tuple, list)):
+            if op not in (1, 2) or structure is not None or not boundary:
+                raise ValueError("Boundary sequences require rectangular extrema")
+            self._modes = tuple(_boundary(v, cval, self.dtype)[0] for v in boundary)
+            boundary = boundary[0]
+        self._border = _boundary(boundary, cval, self.dtype)
         if type(arithmetic) is not str or arithmetic not in ("typed", "wide"):
             raise ValueError("Invalid morphology arithmetic")
         self._policy = policy
@@ -1052,7 +1053,7 @@ class _Neighborhood:
             self._cache[rank] = info
             return info
         if self._modes is not None:
-            raise ValueError("Mode sequences require a full rectangle")
+            raise ValueError("Boundary sequences require a full rectangle")
         count = math.prod(sizes)
         if count > np.iinfo(np.intp).max // 12:
             raise ValueError("Neighborhood size overflow")
@@ -1209,7 +1210,7 @@ class _Neighborhood:
                     a,
                     self._size[0] // 2,
                     b,
-                    mode="reflect",
+                    boundary="reflect",
                     scratch=scratch,
                     policy=self._policy,
                 )
@@ -1255,13 +1256,13 @@ def median_plan(
     size=None,
     footprint=None,
     origin=0,
-    mode="reflect",
+    boundary="reflect",
     cval=0,
     *,
     axes=None,
     policy="total",
 ):
-    return _Neighborhood(lib, 0, dtype, size, footprint, origin, mode, cval, axes, policy=policy)
+    return _Neighborhood(lib, 0, dtype, size, footprint, origin, boundary, cval, axes, policy=policy)
 
 
 def grey_plan(
@@ -1270,7 +1271,7 @@ def grey_plan(
     dtype,
     footprint=None,
     origin=0,
-    mode="reflect",
+    boundary="reflect",
     cval=0,
     *,
     size=None,
@@ -1292,7 +1293,7 @@ def grey_plan(
         size,
         footprint,
         origin,
-        mode,
+        boundary,
         cval,
         axes,
         structure,
@@ -1440,15 +1441,15 @@ class _Analysis:
         return values, vectors
 
 
-def gradient_into(lib, src, sigma, out, *, method, mode="nearest", work=None):
-    if mode != "nearest" or type(src) is not np.ndarray:
+def gradient_into(lib, src, sigma, out, *, method, boundary="nearest", work=None):
+    if boundary != "nearest" or type(src) is not np.ndarray:
         raise ValueError("Expected nearest boundaries and a ZYX array")
     _Analysis(lib, src.dtype, 0, method, sigma)._apply(src, out, None, work)
     return out
 
 
-def hessian_into(lib, src, sigma, out, *, mode="nearest", work=None):
-    if mode != "nearest" or type(src) is not np.ndarray:
+def hessian_into(lib, src, sigma, out, *, boundary="nearest", work=None):
+    if boundary != "nearest" or type(src) is not np.ndarray:
         raise ValueError("Expected nearest boundaries and a ZYX array")
     _Analysis(lib, src.dtype, 1, "centered", sigma)._apply(src, out, None, work)
     return out
@@ -1635,7 +1636,7 @@ class _Sampling:
         output_shape,
         dtype,
         order,
-        mode,
+        boundary,
         cval,
         operation,
         transform=None,
@@ -1660,15 +1661,15 @@ class _Sampling:
         elif order not in (0, 1) or (order and self.dtype.kind == "b"):
             raise ValueError("Expected nearest or linear interpolation, nearest only for masks")
         modes = ("constant", "nearest", "grid-constant")
-        if type(mode) is not str or mode not in modes:
-            raise ValueError("Unsupported sampling mode")
+        if type(boundary) is not str or boundary not in modes:
+            raise ValueError("Unsupported sampling boundary")
         _, fill = _boundary("constant", cval, self.dtype if self.dtype.kind == "b" else None)
         if self.dtype in _WIDE and (
-            operation != 3 or prefilter or mode == "grid-constant" or fill != 0
+            operation != 3 or prefilter or boundary == "grid-constant" or fill != 0
         ):
             raise ValueError("64-bit pixels require point sampling, order 0 or 1 and zero fill")
-        self._options = (operation, order, modes.index(mode), fill)
-        pad = 0 if mode == "constant" else 24
+        self._options = (operation, order, modes.index(boundary), fill)
+        pad = 0 if boundary == "constant" else 24
         self._length = math.prod(n + pad for n in self.input_shape) if prefilter else 0
         if self._length > np.iinfo(np.intp).max // 8:
             raise ValueError("Coefficient field too large")
@@ -1748,7 +1749,7 @@ def zoom_plan(
     output_shape,
     dtype,
     order=1,
-    mode="constant",
+    boundary="constant",
     cval=0,
     grid_mode=False,
     *,
@@ -1762,7 +1763,7 @@ def zoom_plan(
         output_shape,
         dtype,
         order,
-        mode,
+        boundary,
         cval,
         int(grid_mode),
         prefilter=prefilter,
@@ -1777,7 +1778,7 @@ def affine_plan(
     matrix,
     offset,
     order=1,
-    mode="constant",
+    boundary="constant",
     cval=0,
     *,
     prefilter=False,
@@ -1798,7 +1799,7 @@ def affine_plan(
         output_shape,
         dtype,
         order,
-        mode,
+        boundary,
         cval,
         2,
         transform,
@@ -1814,7 +1815,7 @@ def rotate_plan(
     axes=(1, 0),
     reshape=True,
     order=1,
-    mode="constant",
+    boundary="constant",
     cval=0,
     *,
     prefilter=False,
@@ -1855,13 +1856,13 @@ def rotate_plan(
         matrix,
         shift,
         order,
-        mode,
+        boundary,
         cval,
         prefilter=prefilter,
     )
 
 
-def sample_into(lib, src, coords, order, mode, cval, out, *, prefilter=False, work=None):
+def sample_into(lib, src, coords, order, boundary, cval, out, *, prefilter=False, work=None):
     _kind(src, types=_SELECT_TYPES)
     if type(out) is not np.ndarray or not 1 <= out.ndim <= 3 or not out.size:
         raise ValueError("Invalid sample output")
@@ -1876,7 +1877,7 @@ def sample_into(lib, src, coords, order, mode, cval, out, *, prefilter=False, wo
     if any(not _dense(a, np.float64) or a.shape != out.shape for a in arrays):
         raise ValueError("Expected matching Float64 coordinate arrays")
     plan = _Sampling(
-        lib, src.shape, src.shape, src.dtype, order, mode, cval, 3, prefilter=prefilter
+        lib, src.shape, src.shape, src.dtype, order, boundary, cval, 3, prefilter=prefilter
     )
     return plan._run(src, out, (None,) * (3 - src.ndim) + arrays, work)
 
@@ -1895,7 +1896,7 @@ def float_bounds(lib, src):
     return result[0], result[1], bool(result[2]), bool(result[3])
 
 
-def shear_plan(lib, shape, dtype, shifts_zyx, order=1, mode="nearest"):
+def shear_plan(lib, shape, dtype, shifts_zyx, order=1, boundary="nearest"):
     shape = _shape(shape, (3,))
     shifts = np.asarray(shifts_zyx)
     if (
@@ -1903,11 +1904,11 @@ def shear_plan(lib, shape, dtype, shifts_zyx, order=1, mode="nearest"):
         or shifts.dtype.kind not in "iu"
         or np.any(shifts.diagonal())
         or any(abs(int(s)) > 2**52 for s in shifts.flat)
-        or mode != "nearest"
+        or boundary != "nearest"
     ):
         raise ValueError("Expected a zero-diagonal integer shift matrix and nearest exterior")
     matrix = np.array(shifts, dtype=np.float64, order="C", copy=True)
-    return _Sampling(lib, shape, shape, dtype, order, mode, 0, 4, matrix)
+    return _Sampling(lib, shape, shape, dtype, order, boundary, 0, 4, matrix)
 
 
 class _FftOwner:
@@ -2343,10 +2344,10 @@ def _offset(offset):
     return values
 
 
-def _replicate(mode):
-    if mode not in ("zero", "replicate"):
+def _replicate(boundary):
+    if boundary not in ("zero", "replicate"):
         raise ValueError("Expected zero or replicate for XY")
-    return (int(mode == "replicate"),)
+    return (int(boundary == "replicate"),)
 
 
 class _Window:
@@ -2423,7 +2424,7 @@ class _Window:
         """
         return _region(self._lib, self, _Op.MAXIMUM, z, out)
 
-    def median_into(self, z, radius, out, *, mode="zero", scratch=None):
+    def median_into(self, z, radius, out, *, boundary="zero", scratch=None):
         """Median on globally nonsingleton axes, with total floating order.
 
         Parameters
@@ -2435,8 +2436,8 @@ class _Window:
         out : ndarray
             Writable ZYX result in the source dtype. Its shape selects the output
             extent.
-        mode : str
-            Use "zero" for exterior zeros or "reflect" for edge repetition.
+        boundary : str
+            Use zero, reflect, mirror, nearest, periodic or constant. Periodic support across Z requires full depth.
         scratch : ndarray
             Flat array in the source dtype with at least (2*radius + 1)**k elements.
             Count k nonsingleton axes of the global shape. Omit to allocate.
@@ -2446,15 +2447,15 @@ class _Window:
         ndarray
             The supplied destination.
         """
-        if mode not in ("zero", "reflect"):
-            raise ValueError("Expected zero or reflect")
+        if type(boundary) is not str or boundary not in _MEDIAN_BOUNDARIES:
+            raise ValueError("Invalid median boundary")
         r = _uint(radius, 32)
         src = self._owners[0]
         scratch = _workspace(src, scratch, (2*r + 1)**sum(n > 1 for n in self.shape))
-        return _region(self._lib, self, _Op.MEDIAN, z, out, arg=(r, int(mode == "reflect")), work=(scratch,))
+        return _region(self._lib, self, _Op.MEDIAN, z, out, arg=(r, _MEDIAN_BOUNDARIES.index(boundary)), work=(scratch,))
 
-    def gaussian_zyx_into(self, z, sigma, out, *, radius=None, scratch=None):
-        """Matching-type ZYX smoothing with reflected exterior.
+    def gaussian_zyx_into(self, z, sigma, out, *, radius=None, scratch=None, boundary="reflect"):
+        """Matching-type ZYX smoothing with reflection by default.
 
         Parameters
         ----------
@@ -2467,6 +2468,8 @@ class _Window:
             selects how many consecutive planes to write.
         radius : int or tuple
             Half widths, defaulting to floor(4*sigma + 0.5).
+        boundary : str
+            Physical edge rule. Periodic support across Z requires full depth.
         scratch : ndarray
             Flat source-dtype workspace, one XY plane per active axis after the first.
             Omit to allocate.
@@ -2480,7 +2483,7 @@ class _Window:
         arg = (2**64 - 1,) * 3 if radii is None else tuple(radii)
         planes = max(0, sum(s > 0 for s in values) - 1)
         work = _workspace(self._owners[0], scratch, planes * math.prod(self.shape[1:]))
-        return _region(self._lib, self, _Op.GAUSSIAN, z, out, arg=arg, real=values, work=(work,))
+        return _region(self._lib, self, _Op.GAUSSIAN, z, out, arg=arg, real=(*values, _boundary(boundary, 0)[0]), work=(work,))
 
     def threshold_into(self, z, level, out):
         """Strict comparison into a Boolean destination.
@@ -2649,8 +2652,8 @@ class _Window:
         """
         return _region(self._lib, self, _Op.SOBEL, z, out)
 
-    def gradient3_into(self, z, out, *, mode="zero"):
-        """First differences into three Float32 XYZ arrays. Mode applies to XY.
+    def gradient3_into(self, z, out, *, boundary="zero"):
+        """First differences into three Float32 XYZ arrays. The boundary rule applies to XY.
 
         Parameters
         ----------
@@ -2658,7 +2661,7 @@ class _Window:
             First global output plane. The destination depth determines the interval.
         out : sequence of ndarray
             Three writable float32 fields in XYZ order.
-        mode : str
+        boundary : str
             Choose "zero" or "replicate" for XY. The Z exterior remains zero.
 
         Returns
@@ -2666,10 +2669,10 @@ class _Window:
         array or sequence
             The supplied component destinations.
         """
-        return _region(self._lib, self, _Op.GRADIENT, z, out, arg=_replicate(mode), components=3)
+        return _region(self._lib, self, _Op.GRADIENT, z, out, arg=_replicate(boundary), components=3)
 
-    def hessian3_into(self, z, out, *, mode="zero"):
-        """Write Float32 XX, XY, XZ, YY, YZ, ZZ. Mode applies to XY.
+    def hessian3_into(self, z, out, *, boundary="zero"):
+        """Write Float32 XX, XY, XZ, YY, YZ, ZZ. The boundary rule applies to XY.
 
         Parameters
         ----------
@@ -2677,7 +2680,7 @@ class _Window:
             First global output plane. The destination depth determines the interval.
         out : sequence of ndarray
             Six writable float32 fields in XX, XY, XZ, YY, YZ, ZZ order.
-        mode : str
+        boundary : str
             Choose "zero" or "replicate" for XY. The Z exterior remains zero.
 
         Returns
@@ -2685,10 +2688,10 @@ class _Window:
         array or sequence
             The supplied component destinations.
         """
-        return _region(self._lib, self, _Op.HESSIAN, z, out, arg=_replicate(mode), components=6)
+        return _region(self._lib, self, _Op.HESSIAN, z, out, arg=_replicate(boundary), components=6)
 
-    def laplacian_into(self, z, out, *, mode="zero"):
-        """Float32 trace of the Hessian. Mode applies to XY.
+    def laplacian_into(self, z, out, *, boundary="zero"):
+        """Float32 trace of the Hessian. The boundary rule applies to XY.
 
         Parameters
         ----------
@@ -2697,7 +2700,7 @@ class _Window:
         out : ndarray
             Writable ZYX result in the source dtype. Its shape selects the output
             extent.
-        mode : str
+        boundary : str
             Choose "zero" or "replicate" for XY. The Z exterior remains zero.
 
         Returns
@@ -2705,7 +2708,7 @@ class _Window:
         ndarray
             The supplied destination.
         """
-        return _region(self._lib, self, _Op.LAPLACIAN, z, out, arg=_replicate(mode))
+        return _region(self._lib, self, _Op.LAPLACIAN, z, out, arg=_replicate(boundary))
 
     def structure_tensor_into(self, z, sigma, rho, scratch, out):
         """Write six Float32 fields. Pass (scale, radius) twice and flat Float32 scratch.

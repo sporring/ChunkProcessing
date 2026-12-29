@@ -4,9 +4,9 @@ For all three interfaces see [the API guide](../docs/API.md).
 
 These changes apply to development sources after `ffe7c84`. The published
 0.1.0 artifacts are unchanged. Rebuild the managed wrapper and native
-library together. The public .NET overloads and named parameters are unchanged.
+library together. For the median and Gaussian signatures see [boundary rules](../spec/operations/boundary.md).
 The Python module and explicit backend share one set of operation names.
-The current [backend selection contract](../spec/bindings.md#numerical-compatibility) requires revision 2. Code using
+The current [backend selection contract](../spec/bindings.md#numerical-compatibility) requires revision 3. Code using
 removed convenience names must migrate before upgrading.
 
 | Former call | Current call | What selects the operation |

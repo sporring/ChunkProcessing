@@ -309,7 +309,7 @@ pub fn apply(
         let dz = if src.len() == 1 { 0 } else { r };
         let start = z.saturating_sub(dz);
         let window = chunkprocessing::PlaneWindow::from_owners(
-            [src.len(), h, w],
+            chunkprocessing::Shape::new([src.len(), h, w].map(|n| n as u64)).unwrap(),
             start,
             &src[start..(z + 1 + dz).min(src.len())],
         )
@@ -319,7 +319,11 @@ pub fn apply(
             z,
             r,
             cube,
-            chunkprocessing::ViewMut::new(out, [h as u64, w as u64]).unwrap(),
+            chunkprocessing::ViewMut::new(
+                out,
+                chunkprocessing::Shape::new([h as u64, w as u64]).unwrap(),
+            )
+            .unwrap(),
         )
         .unwrap();
     }

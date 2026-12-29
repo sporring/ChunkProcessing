@@ -41,14 +41,14 @@ pub fn structure_tensor_into(
 /// * `dst` — Six separate writable fields in XX, XY, XZ, YY, YZ, ZZ order.
 ///
 /// ```
-/// use chunkprocessing::{structure_tensor_windowed_into, SymmetricMatrix3, ViewMut, Window};
+/// use chunkprocessing::{Shape, structure_tensor_windowed_into, SymmetricMatrix3, ViewMut, Window};
 /// # fn main() -> Result<(), chunkprocessing::ImageError> {
 /// let ramp: [f32; 27] = std::array::from_fn(|i| (i % 3) as f32);
-/// let src = Window::whole(&ramp, [3; 3])?;
+/// let shape = Shape::new([3; 3])?;
+/// let src = Window::whole(&ramp, shape)?;
 /// let mut fields = [[0.; 27]; 6];
-/// let dst = SymmetricMatrix3::from_upper_triangle(
-///     fields.each_mut().map(|p| ViewMut::new(p, [3; 3]).unwrap())
-/// );
+/// let [xx, xy, xz, yy, yz, zz] = fields.each_mut().map(|p| ViewMut::new(p, shape));
+/// let dst = SymmetricMatrix3::from_upper_triangle([xx?, xy?, xz?, yy?, yz?, zz?]);
 /// structure_tensor_windowed_into(src, None, None, dst)?;
 /// assert_eq!(fields.map(|p| p[13]), [1., 0., 0., 0., 0., 0.]);
 /// # Ok(())
@@ -199,19 +199,16 @@ impl StructureTensor {
             self.initial.apply_windowed::<f32>(
                 src,
                 scratch,
-                ViewMut::new(smoothed, s.shape().extents())?.at(s.origin())?,
+                ViewMut::new(smoothed, s.shape())?.at(s.origin())?,
             )?;
-            Window::dense(
-                domain,
-                View::new(smoothed, s.shape().extents())?.at(s.origin())?,
-            )?
+            Window::dense(domain, View::new(smoothed, s.shape())?.at(s.origin())?)?
         };
         for (axis, g) in gradients.chunks_exact_mut(n).enumerate() {
             derivative_windowed_into(
                 window,
                 2 - axis,
                 1,
-                ViewMut::new(g, p.shape().extents())?.at(p.origin())?,
+                ViewMut::new(g, p.shape())?.at(p.origin())?,
             )?;
         }
         for ((i, j), mut d) in [(0, 0), (0, 1), (0, 2), (1, 1), (1, 2), (2, 2)]
@@ -231,10 +228,7 @@ impl StructureTensor {
             for (k, v) in product.iter_mut().enumerate() {
                 *v = multiply(k);
             }
-            let products = Window::dense(
-                domain,
-                View::new(product, p.shape().extents())?.at(p.origin())?,
-            )?;
+            let products = Window::dense(domain, View::new(product, p.shape())?.at(p.origin())?)?;
             self.integration
                 .apply_windowed::<f32>(products, scratch, d)?;
         }

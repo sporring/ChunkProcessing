@@ -100,7 +100,7 @@ pub unsafe extern "C" fn cp_v1_binary_line(
         let output = range(dst, n)?;
         // SAFETY: validate ordering and disjointness before borrowing the table in place.
         let table = unsafe { checked_planes(planes, need.len(), need.start as u64, n, &[output])? };
-        let dims = [size(depth)?, size(height)?, size(width)?];
+        let dims = Shape::new([depth, height, width]).map_err(|_| INVALID)?;
         let src = PlaneWindow::from_owners(dims, need.start, table).map_err(|_| INVALID)?;
         // SAFETY: no active input overlaps this range.
         let out = unsafe { slice::from_raw_parts_mut(dst, n) };

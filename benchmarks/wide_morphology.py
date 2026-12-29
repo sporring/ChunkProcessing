@@ -28,7 +28,7 @@ def transform(src, heights, sign):
 
 def measure(a, kind, h, expected):
     plans = [
-        cp.grey_plan(kind, a.dtype, structure=h, mode="wrap", arithmetic=m)
+        cp.grey_plan(kind, a.dtype, structure=h, boundary="periodic", arithmetic=m)
         for m in ("typed", "wide")
     ]
     work = [np.empty(p.workspace(a.shape), p.workspace_dtype) for p in plans]

@@ -48,7 +48,7 @@ class TestNative(unittest.TestCase):
                 dst = np.empty_like(src)
                 work = np.full(k**3 + 2, 177, dtype=np.float32)
                 self.assertIs(
-                    volume.median_into(src, r, dst, mode=mode, scratch=work[1:]), dst
+                    volume.median_into(src, r, dst, boundary=mode, scratch=work[1:]), dst
                 )
                 np.testing.assert_array_equal(dst.view(np.int32), expected)
                 self.assertEqual((work[0], work[-1]), (177, 177))
@@ -79,7 +79,7 @@ class TestNative(unittest.TestCase):
                     pool = np.full(n + 2, 177, dtype=dtype)
                     dst = np.empty_like(src)
                     self.assertIs(
-                        volume.median_into(src, r, dst, mode=mode, scratch=pool[1:]),
+                        volume.median_into(src, r, dst, boundary=mode, scratch=pool[1:]),
                         dst,
                     )
                     np.testing.assert_array_equal(dst, expected)
@@ -88,7 +88,7 @@ class TestNative(unittest.TestCase):
                         self.assertTrue(np.any(pool[1 + k**3 : -1] != 177))
                         middle = pool[: src.size].reshape(shape)
                         with self.assertRaises(ValueError):
-                            volume.median_into(src, r, middle, mode=mode, scratch=pool)
+                            volume.median_into(src, r, middle, boundary=mode, scratch=pool)
             np.testing.assert_array_equal(src, saved)
         self.assertEqual(query((1, 9, 7), "u2", 3), 49)
         self.assertEqual(query(shape, "f4", 3), 343)
@@ -111,7 +111,7 @@ class TestNative(unittest.TestCase):
         for mode, padding in (("zero", "constant"), ("reflect", "symmetric")):
             padded = np.pad(src.ravel(), 32, mode=padding)
             expected = [sorted(padded[i : i + 65])[32] for i in range(65)]
-            self.assertIs(volume.median_into(src, 32, dst, mode=mode, scratch=scratch), dst)
+            self.assertIs(volume.median_into(src, 32, dst, boundary=mode, scratch=scratch), dst)
             np.testing.assert_array_equal(dst.ravel(), expected)
             self.assertEqual(scratch[-1], -1)
         for radius in (2**32, 2**32 - 1):
@@ -256,7 +256,7 @@ class TestNative(unittest.TestCase):
                 out = storage[1:-1].reshape(dims)
                 scratch = np.full(4, 99, dtype=dtype)
                 for mode, first in [("reflect", 7), ("zero", 1)]:
-                    self.assertIs(volume.median_into(src, 1, out, mode=mode, scratch=scratch), out)
+                    self.assertIs(volume.median_into(src, 1, out, boundary=mode, scratch=scratch), out)
                     np.testing.assert_array_equal(storage, [77, first, 6, 6, 6, 2, 77])
                     self.assertEqual(scratch[-1], 99)
                 before = storage.copy()
@@ -270,7 +270,7 @@ class TestNative(unittest.TestCase):
             self.assertEqual(b.item(), 7)
         a = np.arange(27, dtype="u2").reshape(3, 3, 3)
         out = np.empty_like(a)
-        for kwargs, padding in [({}, "constant"), ({"mode": "reflect"}, "symmetric")]:
+        for kwargs, padding in [({}, "constant"), ({"boundary": "reflect"}, "symmetric")]:
             volume.median_into(a, 2, out, **kwargs)
             padded = np.pad(a, 2, mode=padding)
             for z, y, x in np.ndindex(a.shape):
@@ -363,7 +363,7 @@ class TestNative(unittest.TestCase):
             a = np.full((7, 13, 19), seed, dtype="u2")
             dst = np.empty_like(a)
             scratch = np.empty(27, dtype=a.dtype)
-            volume.median_into(a, 1, dst, mode="reflect", scratch=scratch)
+            volume.median_into(a, 1, dst, boundary="reflect", scratch=scratch)
             self.assertTrue((dst == seed).all())
             self.assertTrue((a == seed).all())
             return weakref.ref(a), weakref.ref(dst), weakref.ref(scratch)
@@ -418,7 +418,7 @@ class TestNative(unittest.TestCase):
                     (volume.minimum_into, (), "minimum", {}),
                     (volume.maximum_into, (), "maximum", {}),
                     (volume.median_into, (1,), "median_zero", {"scratch": work}),
-                    (volume.median_into, (1,), "median", {"mode": "reflect", "scratch": work}),
+                    (volume.median_into, (1,), "median", {"boundary": "reflect", "scratch": work}),
                     (volume.resize_into, (), "input", {}),
                     (volume.correlate_into, (k,), "correlation", {}),
                     (volume.gaussian_into, (0,), "input", {}),

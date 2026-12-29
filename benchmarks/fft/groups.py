@@ -21,6 +21,7 @@ def compile_control(build, out):
     # Call the same private kernels with exact four- or sixteen-line scratch.
     sources = (
         HERE / "groups.rs",
+        HERE.parents[1] / "tests/support/fft_reference.rs",
         ENGINE / "neon.rs",
         ENGINE / "portable.rs",
         ENGINE / "radix4.rs",

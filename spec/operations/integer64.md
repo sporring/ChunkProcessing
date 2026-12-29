@@ -111,7 +111,7 @@ cp.threshold_into(src, level, out)
 assert out.tolist() == [False, True]
 ```
 
-In Rust use `threshold_into(View::new(&src, [2])?, level, Comparison::Greater, ViewMut::new(&mut out, [2])?)`
+In Rust set `let shape = Shape::new([2])?;` and use `threshold_into(View::new(&src, shape)?, level, Comparison::Greater, ViewMut::new(&mut out, shape)?)`
 with UInt64 samples and a UInt8 output. On the same data the inclusive
 .NET call `Native.ThresholdInto(src, level, dst)` writes [1,1].
 
@@ -120,7 +120,7 @@ with UInt64 samples and a UInt8 output. On the same data the inclusive
 | Rust | Python | .NET |
 |---|---|---|
 | `minimum_windowed_into(window, axes, dst)`, `maximum_windowed_into(window, axes, dst)` | `minimum_into(src, out)`, `maximum_into(src, out)` | `MinimumInto(Shape3 shape, R src, W dst)`, `MaximumInto(Shape3 shape, R src, W dst)` |
-| `median::median_with_boundary_windowed_into(window, radius, boundary, scratch, dst)` | `median_into(src, radius, out, *, mode="zero", scratch=None)` | `MedianInto(Shape3 shape, R src, uint radius, W dst, W scratch, bool reflect = false)` |
+| `median::median_with_boundary_windowed_into(window, radius, boundary, scratch, dst)` | `median_into(src, radius, out, *, boundary="zero", scratch=None)` | `MedianInto(Shape3 shape, R src, uint radius, W dst, W scratch, Boundary boundary = Boundary.Zero)` |
 | `median::median_plane_into(src, z, radius, scratch, dst)` | Whole arrays only | `MedianPlaneInto(Shape3 shape, ulong z, ReadOnlySpan<Plane> src, uint radius, W dst, W scratch[, Span<byte> planeWorkspace])` |
 
 Use `cp_v1_{minimum,maximum,median}_volume_T` and `cp_v1_median_T` for
@@ -206,9 +206,9 @@ Reject every other mapping up front. Keep the existing general
   Allow splitting the coordinate arrays and output together. Each call
   sees the same complete source. No padded volume, prefilter, generated
   coordinates or caller scratch. Validate coordinates before writing.
-* Begin with `mode="constant"` and `cval=0`. If **any** coordinate is
+* Begin with `boundary="constant"` and `cval=0`. If **any** coordinate is
   outside [0,n−1], return zero for the point, even at −0.01. Then add
-  `mode="nearest"` with `cval=0` by clamping each coordinate to that
+  `boundary="nearest"` with `cval=0` by clamping each coordinate to that
   interval before integer indexing. Return the edge sample at −0.01.
   Reject grid-constant, other fills, splines and prefiltering for T.
 * Order 0 selects the nearer center, taking the larger index on an exact

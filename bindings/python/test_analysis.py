@@ -62,7 +62,7 @@ class Analysis(unittest.TestCase):
     def test_rectangles(self):
         src = np.arange(60, dtype="i2").reshape(3, 4, 5)
         for mode, pad in zip(
-            ("reflect", "mirror", "nearest", "constant", "wrap"),
+            ("reflect", "mirror", "nearest", "constant", "periodic"),
             ("symmetric", "reflect", "edge", "constant", "wrap"),
         ):
             for size, origin in [((5, 4, 6), (1, -1, 0)), ((2, 7, 9), (-1, 0, 2))]:
@@ -94,7 +94,7 @@ class Analysis(unittest.TestCase):
                     if kind == "black_tophat":
                         expected = expected - src
                     for kw in [{"size": size}, {"footprint": np.ones(size, bool)}]:
-                        p = cp.grey_plan(kind, src.dtype, origin=origin, mode=mode, **kw)
+                        p = cp.grey_plan(kind, src.dtype, origin=origin, boundary=mode, **kw)
                         n = p.workspace(src.shape)
                         self.assertLessEqual(n, 6 * max(src.shape))
                         out = np.full_like(src, 77)
@@ -195,7 +195,7 @@ class Analysis(unittest.TestCase):
                 for i in range(3):
                     for j in range(3):
                         matrix[..., i, j] = cp.gaussian_into(
-                            grad[2 - i] * grad[2 - j], 0.7, np.empty_like(a), mode="nearest"
+                            grad[2 - i] * grad[2 - j], 0.7, np.empty_like(a), boundary="nearest"
                         )
                 expected, basis = np.linalg.eigh(matrix)
                 for full in (False, True):

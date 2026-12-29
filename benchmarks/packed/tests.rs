@@ -1,4 +1,5 @@
 use super::bits::*;
+use chunkprocessing::Shape;
 use chunkprocessing::{Ball, BinaryOp, PlaneWindow};
 
 #[test]
@@ -80,7 +81,7 @@ fn every_line_matches_original() {
                         for z in 0..d {
                             let range = reference.input_range(op, d, z).unwrap();
                             let bytes = PlaneWindow::from_owners(
-                                shape,
+                                Shape::new(shape.map(|n| n as u64)).unwrap(),
                                 range.start,
                                 &planes[range.clone()],
                             )
@@ -126,7 +127,12 @@ fn ring_outputs_match_full_volume_passes() {
                 let mut expected = input.clone();
                 let mut tmp = vec![vec![0; h * w]; depth];
                 for (kind, line) in Ball::new(r).unwrap().approximate().passes(op) {
-                    let src = PlaneWindow::from_owners(shape, 0, &expected).unwrap();
+                    let src = PlaneWindow::from_owners(
+                        Shape::new(shape.map(|n| n as u64)).unwrap(),
+                        0,
+                        &expected,
+                    )
+                    .unwrap();
                     for (z, dst) in tmp.iter_mut().enumerate() {
                         line.apply(src, kind, z, dst).unwrap();
                     }

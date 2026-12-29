@@ -1,26 +1,25 @@
-"""Synchronous whole-array and borrowed-window operations using the matching Rust shared library.
+"""Process NumPy arrays synchronously with the matching Rust library.
 
-Use disjoint writable destinations. Keep inputs immutable and do not resize
-or concurrently access writable storage during a call. No pixel data is copied
-across the binding. Labeling returns a count and float_bounds returns scalars.
-Image kernels return their destinations.
+Most image operations write into a destination supplied by the caller and
+return that same array. Labeling returns a component count, and float_bounds
+returns scalar values. The binding borrows pixel data without copying it.
+Keep inputs unchanged and writable arrays disjoint for the duration of a call.
+Do not resize or access writable storage concurrently while a call is running.
 
-Use native-endian, aligned, C-contiguous NumPy arrays. Sampling also
-borrows positive-stride source channels, crops and transposes. Spatial shapes
-are (height, width) or (depth, height, width). The common real dtypes are
-uint8, int8, uint16, int16, uint32, int32, float32 and float64. Masks
-use bool by default. PackedMask explicitly borrows native UInt64 words.
-Threshold, minimum, maximum, median, labeling, EDT and point
-sampling also accept int64 and uint64. FFT plans use complex64 for spectra
-and complex input.
-Plan scratch sizes count elements unless marked as bytes.
+Arrays must normally be native-endian, aligned and C-contiguous. Sampling also
+accepts supported positive-stride source channels, crops and transposes.
+Spatial shapes are (height, width) or (depth, height, width). Common real
+dtypes are uint8, int8, uint16, int16, uint32, int32, float32 and float64.
+Masks use bool by default, while PackedMask borrows native UInt64 words.
+Threshold, minimum, maximum, median, labeling, EDT and point sampling also
+accept int64 and uint64. FFT plans use complex64 for complex input and spectra.
+Plan scratch sizes count elements unless the documentation specifies bytes.
 
-The wheel loads its adjacent numerical library. For a source build or an
-explicit override, set CHUNKPROCESSING_LIB before the first call.
-For explicit selection, use open_backend(). Missing or incompatible builds
-raise BackendUnavailableError. Invalid parameters, incompatible
-buffers or insufficient scratch generally raise ValueError. Discard
-output if execution fails.
+The wheel loads its accompanying numerical library. For a source build or an
+explicit override, set CHUNKPROCESSING_LIB before the first call. Alternatively,
+open_backend() selects a library explicitly. Missing or incompatible builds raise
+BackendUnavailableError. Invalid parameters, incompatible buffers and
+insufficient scratch generally raise ValueError. Discard output if execution fails.
 """
 
 import os
@@ -380,8 +379,8 @@ class _Operations:
         """
         return _native._region(self._lib, src, _native._Op.SOBEL, 0, out)
 
-    def gradient3_into(self, src, out, *, mode="zero"):
-        """First differences into three Float32 XYZ arrays. Mode applies to XY.
+    def gradient3_into(self, src, out, *, boundary="zero"):
+        """First differences into three Float32 XYZ arrays. The boundary rule applies to XY.
 
         Parameters
         ----------
@@ -389,7 +388,7 @@ class _Operations:
             Dense float32 volume in ZYX order.
         out : sequence of ndarray
             Three writable float32 fields in XYZ order.
-        mode : str
+        boundary : str
             Choose "zero" or "replicate" for XY. The Z exterior remains zero.
 
         Returns
@@ -397,10 +396,10 @@ class _Operations:
         array or sequence
             The supplied component destinations.
         """
-        return _native._region(self._lib, src, _native._Op.GRADIENT, 0, out, arg=_native._replicate(mode), components=3)
+        return _native._region(self._lib, src, _native._Op.GRADIENT, 0, out, arg=_native._replicate(boundary), components=3)
 
-    def hessian3_into(self, src, out, *, mode="zero"):
-        """Write Float32 XX, XY, XZ, YY, YZ, ZZ. Mode applies to XY.
+    def hessian3_into(self, src, out, *, boundary="zero"):
+        """Write Float32 XX, XY, XZ, YY, YZ, ZZ. The boundary rule applies to XY.
 
         Parameters
         ----------
@@ -408,7 +407,7 @@ class _Operations:
             Dense float32 volume in ZYX order.
         out : sequence of ndarray
             Six writable float32 fields in XX, XY, XZ, YY, YZ, ZZ order.
-        mode : str
+        boundary : str
             Choose "zero" or "replicate" for XY. The Z exterior remains zero.
 
         Returns
@@ -416,10 +415,10 @@ class _Operations:
         array or sequence
             The supplied component destinations.
         """
-        return _native._region(self._lib, src, _native._Op.HESSIAN, 0, out, arg=_native._replicate(mode), components=6)
+        return _native._region(self._lib, src, _native._Op.HESSIAN, 0, out, arg=_native._replicate(boundary), components=6)
 
-    def laplacian_into(self, src, out, *, mode="zero"):
-        """Float32 trace of the Hessian. Mode applies to XY.
+    def laplacian_into(self, src, out, *, boundary="zero"):
+        """Float32 trace of the Hessian. The boundary rule applies to XY.
 
         Parameters
         ----------
@@ -427,7 +426,7 @@ class _Operations:
             Dense float32 volume in ZYX order.
         out : ndarray
             Writable output matching the source shape and dtype. Use disjoint storage.
-        mode : str
+        boundary : str
             Choose "zero" or "replicate" for XY. The Z exterior remains zero.
 
         Returns
@@ -435,7 +434,7 @@ class _Operations:
         ndarray
             The supplied destination.
         """
-        return _native._region(self._lib, src, _native._Op.LAPLACIAN, 0, out, arg=_native._replicate(mode))
+        return _native._region(self._lib, src, _native._Op.LAPLACIAN, 0, out, arg=_native._replicate(boundary))
 
     def structure_tensor_into(self, src, sigma, rho, scratch, out):
         """Write six Float32 fields. Pass (scale, radius) twice and flat Float32 scratch.
@@ -539,7 +538,7 @@ class _Operations:
         -----
         Return src by identity or raise ValueError. Accept the dtypes and
         layouts of order-zero point sampling, including read-only sources.
-        No pixels are read or copied. Sampling still checks order, mode,
+        No pixels are read or copied. Sampling still checks order, boundary,
         output, workspace and aliasing at execution.
         """
         return _native.validate_sampling_source(src)
@@ -571,7 +570,7 @@ class _Operations:
         return _native.median_preferred_scratch_len(self._lib, shape, dtype, radius)
 
     def median_into(
-        self, src, radius, out, *, mode="zero", scratch=None, policy="total"
+        self, src, radius, out, *, boundary="zero", scratch=None, policy="total"
     ):
         """Odd median on nonsingleton axes.
 
@@ -583,8 +582,8 @@ class _Operations:
             Nonnegative radius. Width is 2*radius + 1.
         out : ndarray
             Writable destination with the input shape and dtype.
-        mode : {"zero", "reflect"}, optional
-            Count exterior zeros by default. Reflection repeats the edge sample.
+        boundary : str, optional
+            Choose zero (default), reflect, mirror, nearest, periodic or constant. Constant uses zero.
         scratch : ndarray, optional
             Flat writable workspace in the source dtype, disjoint from src
             and out. The minimum is width**k elements, where k counts axes
@@ -617,7 +616,7 @@ class _Operations:
         (62, 0)
         """
         return _native.median_into(
-            self._lib, src, radius, out, mode=mode, scratch=scratch, policy=policy
+            self._lib, src, radius, out, boundary=boundary, scratch=scratch, policy=policy
         )
 
     def resize_into(self, src, out, *, mode="linear"):
@@ -640,7 +639,7 @@ class _Operations:
         return _native.resize_into(self._lib, src, out, mode=mode)
 
     def gaussian_derivative_workspace_bytes(
-        self, shape, dtype, sigma, *, order, axes=None, radius=None, mode="reflect"
+        self, shape, dtype, sigma, *, order, axes=None, radius=None, boundary="reflect"
     ):
         """Return scratch bytes for matching integer Gaussian derivatives.
 
@@ -658,8 +657,10 @@ class _Operations:
             Distinct axes in pass order. By default use all axes.
         radius : int or tuple
             Half widths, defaulting to floor(4*sigma + 0.5).
-        mode : str or tuple
-            Boundary per selected axis, one of reflect, mirror, nearest, wrap or
+        boundary : str
+            Physical edge rule. Periodic support across Z requires full depth.
+        boundary : str or tuple
+            Boundary per selected axis, one of reflect, mirror, nearest, periodic, zero or
             constant.
 
         Returns
@@ -681,7 +682,7 @@ class _Operations:
             order=order,
             axes=axes,
             radius=radius,
-            mode=mode,
+            boundary=boundary,
         )
 
     def gaussian_derivative_into(
@@ -693,7 +694,7 @@ class _Operations:
         order,
         axes=None,
         radius=None,
-        mode="reflect",
+        boundary="reflect",
         cval=0,
         scratch=None,
     ):
@@ -715,8 +716,8 @@ class _Operations:
         radius : int or tuple of int, optional
             Nonnegative support radius per selected axis. Default is floor(4*sigma +
             0.5).
-        mode : str or tuple of str, optional
-            Reflect, mirror, nearest, wrap or constant in lowercase, once or per
+        boundary : str or tuple of str, optional
+            Reflect, mirror, nearest, periodic, zero or constant in lowercase, once or per
             selected axis.
         cval : scalar, optional
             Exterior value for constant boundaries.
@@ -744,7 +745,7 @@ class _Operations:
             order=order,
             axes=axes,
             radius=radius,
-            mode=mode,
+            boundary=boundary,
             cval=cval,
             scratch=scratch,
         )
@@ -758,7 +759,7 @@ class _Operations:
         order=0,
         radius=None,
         scratch=None,
-        mode="reflect",
+        boundary="reflect",
         cval=0,
         axes=None,
         policy="standard",
@@ -781,11 +782,11 @@ class _Operations:
             Nonnegative support radius per selected axis. Default is floor(4*sigma +
             0.5).
         scratch : ndarray, optional
-            Flat output-typed scratch. For mixed types, reordered axes or per-axis modes
+            Flat output-typed scratch. For mixed types, reordered axes or per-axis rules
             use max(src.shape) elements. Otherwise use H*W*max(0, number of positive
             scales - 1). Allocated if omitted.
-        mode : str or tuple of str, optional
-            Reflect, mirror, nearest, wrap or constant in lowercase, once or per
+        boundary : str or tuple of str, optional
+            Reflect, mirror, nearest, periodic, zero or constant in lowercase, once or per
             selected axis. Default is reflect, which repeats the edge sample.
             Use nearest to replicate the edge or constant with cval=0 for zeros.
         cval : scalar, optional
@@ -811,7 +812,7 @@ class _Operations:
         Also exported as gaussian_into. Values are stored in the destination dtype
         between separable passes. Matching integer smoothing uses Float64
         sums and truncates toward zero after each pass. Choose a floating
-        output to retain fractional values. Changing mode leaves the support
+        output to retain fractional values. Changing boundary leaves the support
         and axis order unchanged. Float64 propagation preserves finite constants
         and local bounds without a preliminary scan. Standard smoothing can round
         a finite constant by a few last bits. Auto decides once for the whole
@@ -826,7 +827,7 @@ class _Operations:
             order=order,
             radius=radius,
             scratch=scratch,
-            mode=mode,
+            boundary=boundary,
             cval=cval,
             axes=axes,
             policy=policy,
@@ -1174,7 +1175,7 @@ class _Operations:
         size=None,
         footprint=None,
         origin=0,
-        mode="reflect",
+        boundary="reflect",
         cval=0,
         *,
         axes=None,
@@ -1192,9 +1193,9 @@ class _Operations:
             Active votes on the selected axes. At least one entry must be true.
         origin : int or tuple of int, optional
             Anchor offset from floor(size/2) on each selected axis.
-        mode : str, optional
+        boundary : str, optional
             Physical border rule. Choose reflect (repeat endpoints), mirror, nearest,
-            wrap or constant.
+            periodic, zero or constant.
         cval : scalar, optional
             Exterior value for constant boundaries.
         axes : tuple of int, optional
@@ -1234,7 +1235,7 @@ class _Operations:
             size,
             footprint,
             origin,
-            mode,
+            boundary,
             cval,
             axes=axes,
             policy=policy,
@@ -1246,7 +1247,7 @@ class _Operations:
         dtype,
         footprint=None,
         origin=0,
-        mode="reflect",
+        boundary="reflect",
         cval=0,
         *,
         size=None,
@@ -1268,9 +1269,9 @@ class _Operations:
             Active votes on the selected axes. At least one entry must be true.
         origin : int or tuple of int, optional
             Anchor offset from floor(size/2) on each selected axis.
-        mode : str or tuple of str, optional
-            Reflect, mirror, nearest, wrap or constant in lowercase. Rectangular extrema
-            also accept one mode per selected axis.
+        boundary : str or tuple of str, optional
+            Reflect, mirror, nearest, periodic, zero or constant in lowercase. Rectangular extrema
+            also accept one boundary per selected axis.
         cval : scalar, optional
             Exterior value for constant boundaries.
         size : int or tuple of int, optional
@@ -1307,7 +1308,7 @@ class _Operations:
             dtype,
             footprint,
             origin,
-            mode,
+            boundary,
             cval,
             size=size,
             axes=axes,
@@ -1345,7 +1346,7 @@ class _Operations:
             self._lib, src, out, work, directional=directional
         )
 
-    def gradient_into(self, src, sigma, out, *, method, mode="nearest", work=None):
+    def gradient_into(self, src, sigma, out, *, method, boundary="nearest", work=None):
         """Write Z,Y,X gradients using centered4, centered (three-point) or gaussian.
 
         Parameters
@@ -1360,7 +1361,7 @@ class _Operations:
         method : str
             Use centered for three-point differences, centered4 for five points or
             gaussian for sampled derivatives with positive sigma.
-        mode : {"nearest"}, optional
+        boundary : {"nearest"}, optional
             Clamp reads at the physical boundaries.
         work : ndarray, optional
             Flat source-typed scratch, allocated if omitted. Use five XY planes for
@@ -1373,10 +1374,10 @@ class _Operations:
             The supplied component storage.
         """
         return _native.gradient_into(
-            self._lib, src, sigma, out, method=method, mode=mode, work=work
+            self._lib, src, sigma, out, method=method, boundary=boundary, work=work
         )
 
-    def hessian_into(self, src, sigma, out, *, mode="nearest", work=None):
+    def hessian_into(self, src, sigma, out, *, boundary="nearest", work=None):
         """Write ZZ, ZY, ZX, YY, YX, XX centered differences after a single smoothing.
 
         Parameters
@@ -1388,7 +1389,7 @@ class _Operations:
         out : ndarray or sequence
             Source-typed volumes in ZZ, ZY, ZX, YY, YX, XX order, separate or stacked on
             a leading axis.
-        mode : {"nearest"}, optional
+        boundary : {"nearest"}, optional
             Clamp reads at the physical boundaries.
         work : ndarray, optional
             Five flat XY planes in the input dtype. Allocated if omitted.
@@ -1398,7 +1399,7 @@ class _Operations:
         ndarray or sequence
             The supplied component storage.
         """
-        return _native.hessian_into(self._lib, src, sigma, out, mode=mode, work=work)
+        return _native.hessian_into(self._lib, src, sigma, out, boundary=boundary, work=work)
 
     def tensor_plan(self, dtype, sigma, rho, full=False, *, method="centered4"):
         """Plan ascending eigenvalues and the smallest or all XYZ eigenvectors.
@@ -1518,7 +1519,7 @@ class _Operations:
         output_shape,
         dtype,
         order=1,
-        mode="constant",
+        boundary="constant",
         cval=0,
         grid_mode=False,
         *,
@@ -1537,7 +1538,7 @@ class _Operations:
         order : int, optional
             0 for nearest, 1 for linear, or 2 to 5 with prefilter enabled. Masks require
             0.
-        mode : str, optional
+        boundary : str, optional
             Choose constant outside the center domain, grid-constant for individual
             exterior taps, or nearest to clamp taps.
         cval : scalar, optional
@@ -1546,7 +1547,7 @@ class _Operations:
             Map pixel centers across the full extent. False aligns endpoints.
         prefilter : bool, optional
             Enable spline coefficient generation for orders 2 to 5. Requires one float64
-            field, padded by 12 per side except in constant mode.
+            field, padded by 12 per side except in constant boundary.
 
         Returns
         -------
@@ -1567,7 +1568,7 @@ class _Operations:
             output_shape,
             dtype,
             order,
-            mode,
+            boundary,
             cval,
             grid_mode,
             prefilter=prefilter,
@@ -1581,7 +1582,7 @@ class _Operations:
         matrix,
         offset,
         order=1,
-        mode="constant",
+        boundary="constant",
         cval=0,
         *,
         prefilter=False,
@@ -1603,14 +1604,14 @@ class _Operations:
         order : int, optional
             0 for nearest, 1 for linear, or 2 to 5 with prefilter enabled. Masks require
             0.
-        mode : str, optional
+        boundary : str, optional
             Choose constant outside the center domain, grid-constant for individual
             exterior taps, or nearest to clamp taps.
         cval : scalar, optional
             Exterior value for constant boundaries.
         prefilter : bool, optional
             Enable spline coefficient generation for orders 2 to 5. Requires one float64
-            field, padded by 12 per side except in constant mode.
+            field, padded by 12 per side except in constant boundary.
 
         Returns
         -------
@@ -1633,7 +1634,7 @@ class _Operations:
             matrix,
             offset,
             order,
-            mode,
+            boundary,
             cval,
             prefilter=prefilter,
         )
@@ -1646,7 +1647,7 @@ class _Operations:
         axes=(1, 0),
         reshape=True,
         order=1,
-        mode="constant",
+        boundary="constant",
         cval=0,
         *,
         prefilter=False,
@@ -1668,14 +1669,14 @@ class _Operations:
         order : int, optional
             0 for nearest, 1 for linear, or 2 to 5 with prefilter enabled. Masks require
             0.
-        mode : str, optional
+        boundary : str, optional
             Choose constant outside the center domain, grid-constant for individual
             exterior taps, or nearest to clamp taps.
         cval : scalar, optional
             Exterior value for constant boundaries.
         prefilter : bool, optional
             Enable spline coefficient generation for orders 2 to 5. Requires one float64
-            field, padded by 12 per side except in constant mode.
+            field, padded by 12 per side except in constant boundary.
 
         Returns
         -------
@@ -1698,13 +1699,13 @@ class _Operations:
             axes,
             reshape,
             order,
-            mode,
+            boundary,
             cval,
             prefilter=prefilter,
         )
 
     def sample_into(
-        self, src, coords, order, mode, cval, out, *, prefilter=False, work=None
+        self, src, coords, order, boundary, cval, out, *, prefilter=False, work=None
     ):
         """Interpolate at borrowed Float64 array coordinates.
 
@@ -1720,7 +1721,7 @@ class _Operations:
         order : int
             0 for nearest, 1 for linear, or 2 to 5 with prefilter enabled. Masks require
             0.
-        mode : str
+        boundary : str
             Choose constant outside the center domain, grid-constant for individual
             exterior taps, or nearest to clamp taps.
         cval : scalar, optional
@@ -1729,7 +1730,7 @@ class _Operations:
             Rank 1 to 3 destination of the source dtype.
         prefilter : bool, optional
             Enable spline coefficient generation for orders 2 to 5. Requires one float64
-            field, padded by 12 per side except in constant mode.
+            field, padded by 12 per side except in constant boundary.
         work : ndarray, optional
             Flat float64 coefficient workspace for prefiltering. Allocate product(n +
             2*p) elements with p=0 for constant and 12 otherwise. Omission allocates it
@@ -1743,7 +1744,7 @@ class _Operations:
         Notes
         -----
         Integer samples are rounded once, with half ties away from zero, then saturated.
-        For int64 and uint64, use order 0 or 1, constant or nearest mode, cval=0
+        For int64 and uint64, use order 0 or 1, constant or nearest boundary, cval=0
         and prefilter=False. Selected values and knots retain all 64 bits.
         Linear interpolation rounds the exact result for the given coordinates.
         """
@@ -1752,14 +1753,14 @@ class _Operations:
             src,
             coords,
             order,
-            mode,
+            boundary,
             cval,
             out,
             prefilter=prefilter,
             work=work,
         )
 
-    def shear_plan(self, shape, dtype, shifts_zyx, order=1, mode="nearest"):
+    def shear_plan(self, shape, dtype, shifts_zyx, order=1, boundary="nearest"):
         """Generate linspace shear coordinates directly during sampling.
 
         Parameters
@@ -1773,7 +1774,7 @@ class _Operations:
             is driving axis.
         order : int, optional
             0 for nearest or 1 for linear. Boolean requires 0.
-        mode : {"nearest"}, optional
+        boundary : {"nearest"}, optional
             Clamp exterior taps.
 
         Returns
@@ -1789,7 +1790,7 @@ class _Operations:
         -----
         Integer samples are rounded once, with half ties away from zero, then saturated.
         """
-        return _native.shear_plan(self._lib, shape, dtype, shifts_zyx, order, mode)
+        return _native.shear_plan(self._lib, shape, dtype, shifts_zyx, order, boundary)
 
     def float_bounds(self, src):
         """Return finite minimum, maximum, nonfinite and negative-zero flags.

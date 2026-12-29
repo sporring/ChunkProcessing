@@ -5,6 +5,28 @@ import chunkprocessing as cp
 
 
 class Windows(unittest.TestCase):
+    def test_periodic_filters(self):
+        a = np.array([9, 2, 7, 5, 4], np.float32).reshape(5, 1, 1)
+        owners = [p.copy() for p in np.split(a, 5)]
+        w = cp.window(a.shape, owners)
+        expected = np.array([4, 7, 5, 5, 5], a.dtype)
+        out = np.empty_like(a)
+        cp.median_into(a, 1, out, boundary="periodic")
+        np.testing.assert_array_equal(out.ravel(), expected)
+        w.median_into(0, 1, out[:1], boundary="periodic")
+        self.assertEqual(out.item(0), 4)
+        sigmas = (float(1 / np.sqrt(2 * np.log(2))), 0, 0)
+        cp.gaussian_into(a, sigmas, out, radius=1, boundary="periodic")
+        expected = (np.roll(a, 1) + 2 * a + np.roll(a, -1)) / 4
+        np.testing.assert_allclose(out, expected)
+        out.fill(77)
+        w.gaussian_zyx_into(0, sigmas, out[:1], radius=1, boundary="periodic")
+        self.assertEqual(out.item(0), expected.item(0))
+        out.fill(77)
+        with self.assertRaises(ValueError):
+            cp.window(a.shape, owners[:2]).median_into(0, 1, out[:1], boundary="periodic")
+        self.assertTrue(np.all(out == 77))
+
     def test_resize_labels_and_lifetime(self):
         src = np.array([0, 10, 20, 30], np.uint16).reshape(4, 1, 1)
         owners = [src[:1].copy(), src[1:3].copy(), src[3:].copy()]

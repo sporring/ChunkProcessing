@@ -5,7 +5,7 @@ use crate::{
         reflect_forward,
         smoothing::{columns, odd_columns, odd_x, smooth_x},
     },
-    Mode,
+    Boundary,
 };
 use crate::{region::Result, ImageError, Scalar, Shape, View};
 use crate::{Gaussian, GaussianOptions};
@@ -232,22 +232,22 @@ impl Analysis {
         let (a, b) = tmp.split_at_mut(dst.len());
         let k = &self.kernel;
         if axis == Some(0) {
-            odd_columns(&self.derivative, Mode::Nearest, src, z, a);
+            odd_columns(&self.derivative, Boundary::Nearest, src, z, a);
         } else {
-            columns(k, Mode::Nearest, 0., src, z, a);
+            columns(k, Boundary::Nearest, 0., src, z, a);
         }
         for (y, row) in b.chunks_exact_mut(w).enumerate() {
             if axis == Some(1) {
-                odd_columns(&self.derivative, Mode::Nearest, a, y, row);
+                odd_columns(&self.derivative, Boundary::Nearest, a, y, row);
             } else {
-                columns(k, Mode::Nearest, 0., a, y, row);
+                columns(k, Boundary::Nearest, 0., a, y, row);
             }
         }
         for (line, row) in b.chunks_exact(w).zip(dst.chunks_exact_mut(w)) {
             if axis == Some(2) {
-                odd_x(&self.derivative, Mode::Nearest, line, row);
+                odd_x(&self.derivative, Boundary::Nearest, line, row);
             } else {
-                smooth_x(k, Mode::Nearest, 0., line, row);
+                smooth_x(k, Boundary::Nearest, 0., line, row);
             }
         }
     }
@@ -314,7 +314,7 @@ impl Analysis {
             for component in &mut out[..6] {
                 let plane = &mut component[base..base + area];
                 for (y, row) in tmp[..area].chunks_exact_mut(w).enumerate() {
-                    columns(k, Mode::Nearest, 0., plane, y, row);
+                    columns(k, Boundary::Nearest, 0., plane, y, row);
                 }
                 let (smoothed, scratch) = tmp.split_at_mut(area);
                 let r = k.len() / 2;
@@ -332,7 +332,7 @@ impl Analysis {
                             |d, x| (&scratch[r + x - d..], &scratch[r + x + d..]),
                         );
                     } else {
-                        smooth_x(k, Mode::Nearest, 0., line, row);
+                        smooth_x(k, Boundary::Nearest, 0., line, row);
                     }
                 }
             }

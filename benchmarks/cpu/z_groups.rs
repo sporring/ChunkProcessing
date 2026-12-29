@@ -1,9 +1,13 @@
 //! Fixed-length portable Z experiment. See WINDOWS_HANDOVER.md.
+#[path = "../../tests/support/fft_reference.rs"]
+mod fft_reference;
+use fft_reference::FftPlan;
+use chunkprocessing::Shape;
 #[path = "../../tests/support/allocations.rs"]
 mod allocations;
 #[path = "../../crates/chunkprocessing-fft/src/portable.rs"]
 mod portable;
-use chunkprocessing::fft::{FftPlan, Plan};
+use chunkprocessing::fft::Plan;
 use rustfft::{num_complex::Complex32 as C, Fft, FftPlanner, Length, Direction, FftDirection};
 use std::{hint::black_box, time::Instant};
 
@@ -89,15 +93,15 @@ fn trial(n: usize, w: usize, launch: usize, volume: bool) {
     let mut spectrum = vec![C::default(); n*w];
     let mut dst = vec![0.; src.len()];
     let mut row = [0.;16];
-    let xy = Plan::real([1,n,16]).unwrap();
+    let xy = Plan::real(Shape::new([1,n as u64,16]).unwrap()).unwrap();
     if volume {
-        FftPlan::new([n,n,16],n).unwrap().forward_real_into(&src,&mut oracle).unwrap();
-        let full = Plan::real([n,n,16]).unwrap();
+        FftPlan::new(Shape::new([n as u64,n as u64,16]).unwrap(),n).unwrap().forward_real_into(&src,&mut oracle).unwrap();
+        let full = Plan::real(Shape::new([n as u64,n as u64,16]).unwrap()).unwrap();
         full.forward_real_into(&src,&mut row,&mut work,&mut spectrum).unwrap();
         let mut copy = spectrum.clone();
         full.inverse_real_consume(&mut copy,&mut work,&mut dst).unwrap();
     } else {
-        let mut reference = FftPlan::new([1,1,n],1).unwrap();
+        let mut reference = FftPlan::new(Shape::new([1,1,n as u64]).unwrap(),1).unwrap();
         let mut line = vec![[0.;2];n];
         for j in 0..w {
             for (i,v) in line.iter_mut().enumerate() {

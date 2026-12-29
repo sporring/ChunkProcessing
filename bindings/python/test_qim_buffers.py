@@ -14,7 +14,7 @@ def reference(src, axes, orders, radii, modes, fill=0):
     for axis, order, radius, mode in zip(axes, orders, radii, modes):
         pad = [(0, 0)] * a.ndim
         pad[axis] = (radius, radius)
-        names = {"reflect": "symmetric", "mirror": "reflect", "nearest": "edge"}
+        names = {"periodic": "wrap", "reflect": "symmetric", "mirror": "reflect", "nearest": "edge"}
         kwargs = {"constant_values": D(fill)} if mode == "constant" else {}
         b = np.pad(a, pad, names.get(mode, mode), **kwargs)
         x = [D(i) for i in range(-radius, radius + 1)]
@@ -40,7 +40,7 @@ class IntegerDerivative(unittest.TestCase):
                     (0, 1, 2),
                     (1, 0, 2),
                     (1, 2, 1),
-                    ("mirror", "constant", "wrap"),
+                    ("mirror", "constant", "periodic"),
                 ),
                 (
                     (2, 1, 5),
@@ -54,13 +54,13 @@ class IntegerDerivative(unittest.TestCase):
                     (0, 2, 1),
                     (0, 1, 0),
                     (2, 2, 5),
-                    ("reflect", "wrap", "mirror"),
+                    ("reflect", "periodic", "mirror"),
                 ),
                 ((1, 9), (1,), (3,), (2,), ("mirror",)),
             ]:
                 a = ((np.arange(np.prod(shape)) * 23) % 127).reshape(shape).astype(dtype)
                 a[-1] = a[-1, ..., ::-1].copy()
-                opts = {"axes": axes, "order": orders, "radius": radii, "mode": modes}
+                opts = {"axes": axes, "order": orders, "radius": radii, "boundary": modes}
                 n = cp.gaussian_derivative_workspace_bytes(shape, dtype, 1, **opts)
                 self.assertEqual(n % 8, 0)
                 work = np.full(n // 8 + 1, 123.0)
@@ -100,7 +100,7 @@ class IntegerDerivative(unittest.TestCase):
         # The lower row has a negative X derivative. Clamping before the
         # vertical pass would change even the positive upper row.
         a = np.array([[0, 40, 80, 120], [120, 80, 40, 0]], np.uint16)
-        opts = {"axes": (1, 0), "order": (1, 0), "mode": "nearest", "radius": 1}
+        opts = {"axes": (1, 0), "order": (1, 0), "boundary": "nearest", "radius": 1}
         expected = reference(a, (1, 0), (1, 0), (1, 1), ("nearest", "nearest"))
         data = np.full(32, 9.0, np.float64)
         out = data.view(np.uint16)[:8].reshape(a.shape)
@@ -154,7 +154,7 @@ class Exceptional(unittest.TestCase):
                 x = np.full((2, width), np.finfo(dtype).max, dtype)
                 y = np.empty_like(x)
                 for mode in ("reflect", ("nearest", "mirror")):
-                    cp.gaussian_into(x, 1, y, radius=1, mode=mode, policy="propagate")
+                    cp.gaussian_into(x, 1, y, radius=1, boundary=mode, policy="propagate")
                     np.testing.assert_array_equal(y, x)
                 x.fill(-0.0)
                 cp.gaussian_into(x, 1, y, radius=1, policy="propagate")
@@ -193,7 +193,7 @@ class Exceptional(unittest.TestCase):
                 zeros = expected == 0
                 np.testing.assert_array_equal(np.signbit(out[zeros]), np.signbit(expected[zeros]))
             src.fill(-0.0)
-            cp.gaussian_into(src, 1, out, mode="constant", cval=-0.0, policy="auto")
+            cp.gaussian_into(src, 1, out, boundary="constant", cval=-0.0, policy="auto")
             self.assertTrue(np.signbit(out).all())
             src[0, 0, 0] = np.nan
             cp.gaussian_into(src, 0.001, out, axes=(2, 0), radius=3, policy="auto")
@@ -210,9 +210,9 @@ class Exceptional(unittest.TestCase):
         name = "cp_v1_gaussian_propagate_f64"
         for fill in (-0.0, np.finfo(float).max):
             with patch.object(lib, name, wraps=getattr(lib, name)) as propagate:
-                cp.gaussian_into(src, 1, out, mode="reflect", cval=fill, policy="auto")
+                cp.gaussian_into(src, 1, out, boundary="reflect", cval=fill, policy="auto")
                 propagate.assert_not_called()
-                cp.gaussian_into(src, 1, out, mode=("constant", "mirror"), cval=fill, policy="auto")
+                cp.gaussian_into(src, 1, out, boundary=("constant", "mirror"), cval=fill, policy="auto")
                 propagate.assert_called_once()
                 self.assertTrue(np.isfinite(out).all())
         out.fill(42)
@@ -237,7 +237,7 @@ class Exceptional(unittest.TestCase):
                     if op != "median":
                         plans.append(
                             cp.grey_plan(
-                                op, dtype, size=(1, 1, 3), mode=("reflect",) * 3, policy="propagate"
+                                op, dtype, size=(1, 1, 3), boundary=("reflect",) * 3, policy="propagate"
                             )
                         )
                         plans.append(cp.grey_plan(op, dtype, size=3, policy="propagate"))
@@ -273,7 +273,7 @@ class Exceptional(unittest.TestCase):
                     a,
                     1,
                     np.empty_like(a),
-                    mode="constant",
+                    boundary="constant",
                     cval=3,
                     axes=(-1,),
                     radius=1,

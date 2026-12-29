@@ -12,12 +12,10 @@ pub(crate) mod wide;
 mod window;
 
 pub use binary::{BinaryView, BinaryViewMut};
-pub use boundary::Mode;
-pub use complex::Complex;
-#[cfg(feature = "fft")]
-pub use complex::Complex32;
-pub use plane_window::PlaneWindow;
-pub use region::{Boundary, Halo, ImageError, Region, Shape};
+pub use boundary::Boundary;
+pub use complex::{Complex, Complex32, Complex64};
+pub use plane_window::{PackedPlaneWindow, PlaneWindow};
+pub use region::{Halo, ImageError, Region, Shape};
 pub use scalar::{OrderedSample, RankStorage, Scalar};
 pub use symmetric_matrix::SymmetricMatrix3;
 pub(crate) use vector::check_lengths;

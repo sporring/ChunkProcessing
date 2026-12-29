@@ -8,11 +8,14 @@ use super::{region::Result, ImageError};
 /// components, which can come from independent allocations.
 ///
 /// ```
+/// # fn main() -> Result<(), chunkprocessing::ImageError> {
 /// use chunkprocessing::{linear_algebra::magnitude_into, Vector3};
 /// let field: Vector3<&[f32]> = [&[3., 0.], &[4., 0.], &[0., 2.]];
 /// let mut lengths = [0.; 2];
-/// magnitude_into(field, &mut lengths).unwrap();
+/// magnitude_into(field, &mut lengths)?;
 /// assert_eq!(lengths, [5., 2.]);
+/// # Ok(())
+/// # }
 /// ```
 pub type Vector3<C> = [C; 3];
 

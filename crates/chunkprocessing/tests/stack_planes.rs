@@ -13,29 +13,26 @@ fn explicit_spacing_pair_and_euler() {
     let mut out = [99; 6];
     for (mode, key) in [(Nearest, "nearest_xy_z"), (Linear, "half_xy_z")] {
         resize_pair_into(
-            [
-                View::new(&a, s.extents()).unwrap(),
-                View::new(&b, s.extents()).unwrap(),
-            ],
+            [View::new(&a, s).unwrap(), View::new(&b, s).unwrap()],
             [0.5, 1.],
             0.5,
             mode,
-            ViewMut::new(&mut out, t.extents()).unwrap(),
+            ViewMut::new(&mut out, t).unwrap(),
         )
         .unwrap();
         assert_eq!(out.as_slice(), row(key));
     }
     resample_2d_into(
-        View::new(&a, s.extents()).unwrap(),
+        View::new(&a, s).unwrap(),
         [0.5, 1.],
         Linear,
-        ViewMut::new(&mut out, t.extents()).unwrap(),
+        ViewMut::new(&mut out, t).unwrap(),
     )
     .unwrap();
     assert_eq!(out, [0, 0, 1, 2, 2, 0]);
     for (inverse, key) in [(true, "inverse_shift"), (false, "shift")] {
         euler_2d_into(
-            View::new(&a, s.extents()).unwrap(),
+            View::new(&a, s).unwrap(),
             Euler2D {
                 center: [1.5, 0.],
                 radians: 0.,
@@ -43,58 +40,52 @@ fn explicit_spacing_pair_and_euler() {
                 inverse,
             },
             Linear,
-            ViewMut::new(&mut out[..3], s.extents()).unwrap(),
+            ViewMut::new(&mut out[..3], s).unwrap(),
         )
         .unwrap();
         assert_eq!(&out[..3], row(key));
     }
     let one = Shape::new([1, 1]).unwrap();
     resample_2d_into(
-        View::new(&[7i16], one.extents()).unwrap(),
+        View::new(&[7i16], one).unwrap(),
         [0.5, 1.],
         Linear,
-        ViewMut::new(&mut out, t.extents()).unwrap(),
+        ViewMut::new(&mut out, t).unwrap(),
     )
     .unwrap();
     assert_eq!(out, [7, 0, 0, 0, 0, 0]);
     for invalid in [0., -1., f64::INFINITY, f64::NAN, f64::MAX] {
         assert!(resample_2d_into(
-            View::new(&a, s.extents()).unwrap(),
+            View::new(&a, s).unwrap(),
             [invalid, 1.],
             Linear,
-            ViewMut::new(&mut out, t.extents()).unwrap()
+            ViewMut::new(&mut out, t).unwrap()
         )
         .is_err());
     }
     assert!(resize_pair_into(
-        [
-            View::new(&a, s.extents()).unwrap(),
-            View::new(&a, s.extents()).unwrap()
-        ],
+        [View::new(&a, s).unwrap(), View::new(&a, s).unwrap()],
         [1., 1.],
         1.1,
         Nearest,
-        ViewMut::new(&mut out, t.extents()).unwrap()
+        ViewMut::new(&mut out, t).unwrap()
     )
     .is_err());
     assert_eq!(out, [7, 0, 0, 0, 0, 0]);
     let mut q = [0u32; 3];
     let u = [u32::MAX, 0, 3];
     resize_pair_into(
-        [
-            View::new(&u, s.extents()).unwrap(),
-            View::new(&u, s.extents()).unwrap(),
-        ],
+        [View::new(&u, s).unwrap(), View::new(&u, s).unwrap()],
         [1., 1.],
         0.75,
         Linear,
-        ViewMut::new(&mut q, s.extents()).unwrap(),
+        ViewMut::new(&mut q, s).unwrap(),
     )
     .unwrap();
     assert_eq!(q, u);
     let mut f = [0.; 3];
     euler_2d_into(
-        View::new(&[1.1f64, 2., 3.], s.extents()).unwrap(),
+        View::new(&[1.1f64, 2., 3.], s).unwrap(),
         Euler2D {
             center: [0.; 2],
             radians: 0.,
@@ -102,7 +93,7 @@ fn explicit_spacing_pair_and_euler() {
             inverse: false,
         },
         Nearest,
-        ViewMut::new(&mut f, s.extents()).unwrap(),
+        ViewMut::new(&mut f, s).unwrap(),
     )
     .unwrap();
     assert_eq!(f, [1.1, 2., 3.]);
@@ -201,7 +192,12 @@ fn stencil_composition() {
             let planes = pixels.chunks_exact(w * h).collect::<Vec<_>>();
             for z in 0..d {
                 let slab = &planes[z.saturating_sub(1)..(z + 2).min(d)];
-                let src = chunkprocessing::PlaneWindow::new(s, z.saturating_sub(1), slab).unwrap();
+                let src = chunkprocessing::PlaneWindow::new(
+                    chunkprocessing::Shape::new(s.map(|n| n as u64)).unwrap(),
+                    z.saturating_sub(1),
+                    slab,
+                )
+                .unwrap();
                 let mut g: [Vec<f32>; 3] = std::array::from_fn(|_| vec![0.; h * w]);
                 let mut hessian =
                     SymmetricMatrix3::from_upper_triangle(std::array::from_fn(|_| vec![0.; h * w]));
@@ -214,7 +210,7 @@ fn stencil_composition() {
                     let mut r = vec![0.; h * w];
                     convolve_axis_plane_into(
                         chunkprocessing::PlaneWindow::new(
-                            s,
+                            chunkprocessing::Shape::new(s.map(|n| n as u64)).unwrap(),
                             if a == Axis::Z { z.saturating_sub(1) } else { z },
                             p,
                         )

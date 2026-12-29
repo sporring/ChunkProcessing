@@ -12,8 +12,8 @@ No dependency on SciPy in the binding.
 ## Derivatives in voxel units
 
 ```python
-cp.gradient_into(src, sigma, out, method="centered4", mode="nearest", work=None)
-cp.hessian_into(src, sigma, out, mode="nearest", work=None)
+cp.gradient_into(src, sigma, out, method="centered4", boundary="nearest", work=None)
+cp.hessian_into(src, sigma, out, boundary="nearest", work=None)
 plan = cp.tensor_plan(src.dtype, sigma, rho, full=False, method="centered4")
 plan.apply_into(src, values, vectors, np.empty(plan.workspace(src.shape), src.dtype))
 ```

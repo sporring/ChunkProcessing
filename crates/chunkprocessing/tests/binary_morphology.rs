@@ -1,4 +1,6 @@
-use chunkprocessing::{Ball, BinaryOp, MorphologyError, PlaneWindow};
+use chunkprocessing::{
+    Ball, BinaryOp, BinaryViewMut, MorphologyError, PackedPlaneWindow, PlaneWindow, Shape,
+};
 use serde_json::{from_str, from_value, Value};
 
 #[test]
@@ -38,7 +40,12 @@ fn composed_lines_match_directional_fixtures() {
                     let mut out = vec![99; width * height + 2];
                     let end = out.len() - 1;
                     line.apply(
-                        PlaneWindow::new(shape, range.start, &window).unwrap(),
+                        PlaneWindow::new(
+                            Shape::new(shape.map(|n| n as u64)).unwrap(),
+                            range.start,
+                            &window,
+                        )
+                        .unwrap(),
                         op,
                         z,
                         &mut out[1..end],
@@ -117,7 +124,8 @@ fn z_pass_borrows_planes_from_dense_and_split_chunks() {
         for z in 0..out.len() {
             let range = line.input_range(BinaryOp::Dilate, 7, z).unwrap();
             line.apply(
-                PlaneWindow::new([7, 1, 1], range.start, &planes[range]).unwrap(),
+                PlaneWindow::new(Shape::new([7, 1, 1]).unwrap(), range.start, &planes[range])
+                    .unwrap(),
                 BinaryOp::Dilate,
                 z,
                 &mut out[z..=z],
@@ -142,7 +150,7 @@ fn z_pass_borrows_planes_from_dense_and_split_chunks() {
     let mut dst = [99];
     let window = [&center[..]];
     let status = forward.apply(
-        PlaneWindow::new([7, 1, 1], 2, &window).unwrap(),
+        PlaneWindow::new(Shape::new([7, 1, 1]).unwrap(), 2, &window).unwrap(),
         BinaryOp::Dilate,
         2,
         &mut dst,
@@ -151,7 +159,7 @@ fn z_pass_borrows_planes_from_dense_and_split_chunks() {
     assert_eq!(dst, [99]);
     forward
         .apply(
-            PlaneWindow::new([7, 1, 1], 6, &window).unwrap(),
+            PlaneWindow::new(Shape::new([7, 1, 1]).unwrap(), 6, &window).unwrap(),
             BinaryOp::Dilate,
             6,
             &mut dst,
@@ -178,7 +186,9 @@ fn invalid_windows_leave_output_untouched() {
         ([2, usize::MAX, 2], 0, vec![row, row]),
         ([1, 1, 1], 0, vec![&row[..1]]),
     ] {
-        if let Ok(src) = PlaneWindow::new(shape, 0, &input) {
+        let window = Shape::new(shape.map(|n| n as u64))
+            .and_then(|shape| PlaneWindow::new(shape, 0, &input));
+        if let Ok(src) = window {
             assert!(z.apply(src, BinaryOp::Dilate, index, &mut out).is_err());
         }
         assert_eq!(out, [99; 2]);
@@ -208,7 +218,12 @@ fn xy_is_the_per_pass_projection_of_an_infinite_stack() {
                 let mut expected = vec![0; h * w];
                 let repeated = vec![src.as_slice(); range.len()];
                 line.apply(
-                    PlaneWindow::new([33, h, w], range.start, &repeated).unwrap(),
+                    PlaneWindow::new(
+                        Shape::new([33, h as u64, w as u64]).unwrap(),
+                        range.start,
+                        &repeated,
+                    )
+                    .unwrap(),
                     op,
                     16,
                     &mut expected,
@@ -228,7 +243,12 @@ fn xy_is_the_per_pass_projection_of_an_infinite_stack() {
                     assert_eq!(xy.input_range(op, depth, z).unwrap(), z..z + 1);
                     let mut out = vec![9; h * w];
                     xy.apply(
-                        PlaneWindow::new([depth, h, w], z, &[&src]).unwrap(),
+                        PlaneWindow::new(
+                            Shape::new([depth as u64, h as u64, w as u64]).unwrap(),
+                            z,
+                            &[&src],
+                        )
+                        .unwrap(),
                         op,
                         z,
                         &mut out,
@@ -237,11 +257,16 @@ fn xy_is_the_per_pass_projection_of_an_infinite_stack() {
                     assert_eq!(out, expected);
                     let mut bits = vec![u64::MAX; h * 2];
                     xy.apply_packed(
-                        PlaneWindow::new([depth, h, 2], z, &[&words]).unwrap(),
+                        PackedPlaneWindow::new(
+                            Shape::new([depth as u64, h as u64, w as u64]).unwrap(),
+                            z,
+                            &[&words],
+                        )
+                        .unwrap(),
                         op,
-                        w,
                         z,
-                        &mut bits,
+                        BinaryViewMut::packed(&mut bits, Shape::new([h as u64, w as u64]).unwrap())
+                            .unwrap(),
                     )
                     .unwrap();
                     for (p, &x) in expected.iter().enumerate() {

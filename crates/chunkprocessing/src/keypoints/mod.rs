@@ -1,5 +1,5 @@
 //! Pointwise structure-tensor responses and three-plane spatial selection.
-use crate::{region::Result, ImageError, SymmetricMatrix3};
+use crate::{region::Result, ImageError, Shape, SymmetricMatrix3};
 
 /// Corner response from a symmetric structure tensor.
 #[derive(Clone, Copy, Debug)]
@@ -63,18 +63,19 @@ pub fn tensor_response3_into(
 /// # Arguments
 ///
 /// * `planes` — Previous, center and next response planes in Z order. Supply real neighbors.
-/// * `[h, w]` — Positive plane height and width. X varies fastest.
+/// * `shape` — Common YX dimensions of every response plane.
 /// * `threshold` — Inclusive cutoff. NaN selects nothing. Ties with neighbors are rejected.
 /// * `indices` — Writable row-major XY offsets. Reserve one per interior pixel and read only
 ///   the returned prefix.
 pub fn strict_maxima_plane_into(
     planes: [&[f32]; 3],
-    [h, w]: [usize; 2],
+    shape: Shape<2>,
     threshold: f64,
     indices: &mut [i32],
 ) -> Result<usize> {
-    let area = h.checked_mul(w).ok_or(ImageError::Overflow)?;
-    if area == 0 || area - 1 > i32::MAX as usize {
+    let [h, w] = shape.local_extents()?;
+    let area = h * w;
+    if area - 1 > i32::MAX as usize {
         return Err(ImageError::Extent);
     }
     if planes.iter().any(|p| p.len() != area)
@@ -258,7 +259,7 @@ pub fn hessian_response3_into(
 /// * `lower` — Previous scale, or None at the first scale.
 /// * `current` — Three consecutive response planes centered on the plane being tested.
 /// * `upper` — Next scale, or None at the final scale.
-/// * `[h, w]` — Positive plane height and width. X varies fastest.
+/// * `shape` — Common YX dimensions of every response plane.
 /// * `contrast` — Finite nonnegative cutoff on absolute response. Supply at least one adjacent scale.
 /// * `indices` — Writable row-major XY offsets. Reserve one per interior pixel and read only
 ///   the returned prefix.
@@ -266,15 +267,16 @@ pub fn strict_scale_extrema_plane_into(
     lower: Option<[&[f32]; 3]>,
     current: [&[f32]; 3],
     upper: Option<[&[f32]; 3]>,
-    [h, w]: [usize; 2],
+    shape: Shape<2>,
     contrast: f64,
     indices: &mut [i32],
 ) -> Result<usize> {
     if (lower.is_none() && upper.is_none()) || !contrast.is_finite() || contrast < 0. {
         return Err(ImageError::Kernel);
     }
-    let area = h.checked_mul(w).ok_or(ImageError::Overflow)?;
-    if area == 0 || area - 1 > i32::MAX as usize {
+    let [h, w] = shape.local_extents()?;
+    let area = h * w;
+    if area - 1 > i32::MAX as usize {
         return Err(ImageError::Extent);
     }
     let scales = [lower, Some(current), upper];

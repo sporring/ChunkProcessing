@@ -66,7 +66,7 @@ macro_rules! resample2d {
             status(|| unsafe {
                 let mode = interpolation(mode)?;
                 sample_planes([h, w], [oh, ow], [(src, n)], (dst, m), |s, t, [a], out| {
-                    resample_2d_into(View::new(a, s.extents())?, [sx, sy], mode, ViewMut::new(out, t.extents())?)
+                    resample_2d_into(View::new(a, s)?, [sx, sy], mode, ViewMut::new(out, t)?)
                 })
             })
         }
@@ -101,7 +101,7 @@ macro_rules! resize_pair {
                     [oh, ow],
                     [(a, n), (b, k)],
                     (dst, m),
-                    |s, t, p, out| resize_pair_into([View::new(p[0],s.extents())?,View::new(p[1],s.extents())?], [sx, sy], z, mode, ViewMut::new(out, t.extents())?),
+                    |s, t, p, out| resize_pair_into([View::new(p[0],s)?,View::new(p[1],s)?], [sx, sy], z, mode, ViewMut::new(out, t)?),
                 )
             })
         }
@@ -140,7 +140,7 @@ macro_rules! euler2d {
                 };
                 let mode = interpolation(mode)?;
                 sample_planes([h, w], [h, w], [(src, n)], (dst, m), |s, _, [a], out| {
-                    euler_2d_into(View::new(a, s.extents())?, transform, mode, ViewMut::new(out, s.extents())?)
+                    euler_2d_into(View::new(a, s)?, transform, mode, ViewMut::new(out, s)?)
                 })
             })
         }

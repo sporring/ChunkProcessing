@@ -17,7 +17,18 @@ def replace(lines, prefix, values, places):
 def resident_line(lines, row):
     side = str(row["side"])
     python = side + r" & \cp{} (Python)"
-    label = {"python": python, "itk": side + " & ITK"}[row["backend"]]
+    if row["backend"] == "prepared":
+        return  # Diagnostic only. The table charges planning to both directions.
+    label = {
+        "python": python,
+        "itk": side + " & ITK",
+        "rust": side + r" & \cp{} (Rust)",
+        "scipy": side + " & SciPy",
+        "matlab": side + " & MATLAB",
+    }[row["backend"]]
+    if row["backend"] == "rust" and not any(s.startswith(label + " & ") for s in lines):
+        (i,) = [i for i, s in enumerate(lines) if s.startswith(python + " & ")]
+        lines.insert(i, label + " & ")
     if row["backend"] == "itk" and not any(s.startswith(label + " & ") for s in lines):
         (i,) = [i for i, s in enumerate(lines) if s.startswith(python + " & ")]
         lines.insert(i + 1, label + " & ")
@@ -90,10 +101,11 @@ def assemble(out):
         (results / name).write_text("\n".join(lines) + "\n")
     (results / "README.md").write_text(
         (
-            "Python, .NET and ITK FFT rows were measured. "
+            "Direct Rust, Python, .NET and ITK FFT rows were measured. "
             if "itk" in meta["tools"]
-            else "Python and .NET FFT rows were measured. "
+            else "Direct Rust, Python and .NET FFT rows were measured. "
         )
+        + "Rust includes new planning and temporary storage per direction. Python reuses a plan. "
         + "All SciPy, MATLAB and morphology rows retain the earlier manuscript measurements. "
         "Use run.json for the new development snapshot and paper/results for the preceding tables.\n"
     )

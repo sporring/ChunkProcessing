@@ -62,7 +62,7 @@ def main():
         measure(
             "Gaussian-" + mode,
             work.nbytes,
-            partial(cp.gaussian_into, a, 1, out, mode=mode, scratch=work),
+            partial(cp.gaussian_into, a, 1, out, boundary=mode, scratch=work),
             partial(ndi.gaussian_filter, a, 1, output=ref, mode=mode),
         )
     f = rng.standard_normal(a.shape, dtype="f4")

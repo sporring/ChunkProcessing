@@ -22,10 +22,13 @@ pub enum Bins<'a> {
 /// Immutable histogram with a checked positive total. Queries allocate no storage.
 ///
 /// ```
+/// # fn main() -> Result<(), chunkprocessing::ImageError> {
 /// use chunkprocessing::reductions::HistogramView;
-/// let h = HistogramView::integer(-1, &[3, 0, 3]).unwrap();
-/// assert_eq!(h.otsu_threshold().unwrap(), 0.);
-/// assert_eq!(h.quantile(0.5).unwrap(), -1.);
+/// let h = HistogramView::integer(-1, &[3, 0, 3])?;
+/// assert_eq!(h.otsu_threshold()?, 0.);
+/// assert_eq!(h.quantile(0.5)?, -1.);
+/// # Ok(())
+/// # }
 /// ```
 #[derive(Clone, Copy, Debug)]
 pub struct HistogramView<'a> {
@@ -156,14 +159,17 @@ impl<'a> HistogramView<'a> {
     ///   moments.
     ///
     /// ```
+    /// # fn main() -> Result<(), chunkprocessing::ImageError> {
     /// use chunkprocessing::{mean, var, std, skew, kurt, reductions::HistogramView};
-    /// let h = HistogramView::integer(0, &[1, 0, 1]).unwrap();
-    /// assert_eq!(h.moment(2, 0.).unwrap(), 2.);
-    /// assert_eq!(mean!(h).unwrap(), 1.);
-    /// assert_eq!(var!(h).unwrap(), 1.);
-    /// assert_eq!(std!(h).unwrap(), 1.);
-    /// assert_eq!(skew!(h).unwrap(), 0.);
-    /// assert_eq!(kurt!(h).unwrap(), 1.);
+    /// let h = HistogramView::integer(0, &[1, 0, 1])?;
+    /// assert_eq!(h.moment(2, 0.)?, 2.);
+    /// assert_eq!(mean!(h)?, 1.);
+    /// assert_eq!(var!(h)?, 1.);
+    /// assert_eq!(std!(h)?, 1.);
+    /// assert_eq!(skew!(h)?, 0.);
+    /// assert_eq!(kurt!(h)?, 1.);
+    /// # Ok(())
+    /// # }
     /// ```
     pub fn moment(self, order: u32, center: f64) -> Result<f64> {
         if !center.is_finite() {
@@ -226,7 +232,7 @@ impl<'a> HistogramView<'a> {
     }
 }
 
-/// Count-weighted mean of a borrowed histogram. Returns a Float64 result.
+/// Count-weighted mean of a histogram. Returns a Float64 result.
 #[macro_export]
 macro_rules! mean {
     ($hist:expr $(,)?) => {

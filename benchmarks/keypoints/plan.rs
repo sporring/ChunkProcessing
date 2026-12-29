@@ -30,14 +30,14 @@ fn main() {
     let views: Vec<_> = (0..depth)
         .map(|z| {
             let p = source.get(z.wrapping_sub(PAD)).unwrap_or(&zero);
-            View::new(p, [1, 64, 64])
+            View::new(p, Shape::new([1, 64, 64]).unwrap())
                 .unwrap()
                 .at([z as u64, 0, 0])
                 .unwrap()
         })
         .collect();
     let origin = [(PAD - 1) as u64, 0, 0];
-    let shape = [OUTPUT as u64, 64, 64];
+    let shape = Shape::new([OUTPUT as u64, 64, 64]).unwrap();
     let plan = StructureTensor::new(Some((3., 9)), Some((1.5, 5))).unwrap();
     let len = plan
         .workspace_len(domain, Region::new(origin, shape).unwrap())
@@ -82,7 +82,7 @@ fn main() {
         for z in 0..DEPTH {
             let n = strict_maxima_plane_into(
                 [plane(z), plane(z + 1), plane(z + 2)],
-                [64, 64],
+                Shape::new([64, 64]).unwrap(),
                 0.1,
                 &mut indices,
             )

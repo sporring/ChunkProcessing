@@ -22,10 +22,10 @@ overflow and writable separation before mutation. No image staging.
   Sum squares exactly in UInt128, take the Float64 root and round once
   to output precision (nearest even). No direction buffers or scratch.
 * `grey_plan("minimum"|"maximum", dtype, size=..., axes=..., origin=...,
-  mode=..., cval=...)` accepts one boundary per selected axis in sequence.
-  Same five modes as scalar, including constant in source units. Require
+  boundary=..., cval=...)` accepts one boundary per selected axis in sequence.
+  Same six boundary rules as scalar, including constant in source units. Require
   a full rectangle, reject sparse tuples. Missing axes have width one.
-  `Rectangle::apply_ordered(src, op, passes, work, dst)` takes three (axis,Mode) pairs, full
+  `Rectangle::apply_ordered(src, op, passes, work, dst)` takes three (axis,Boundary) pairs, full
   permutation with unselected axes last. Preserve typed scalar defaults.
 * The same extrema and `median_plan` accept integer sources and Float32
   or Float64 destinations via `plan.apply_into(src, out, work=None)`.
@@ -34,7 +34,7 @@ overflow and writable separation before mutation. No image staging.
   query, six longest lines for sliding rectangles, one vote list for
   medians, zero for direct extrema. No mixed compound morphology.
 * `gaussian_into` and `gaussian_derivative_into(src, sigma, out, *,
-  order, axes=None, radius=None, mode="reflect", cval=0, scratch=None)`
+  order, axes=None, radius=None, boundary="reflect", cval=0, scratch=None)`
   accept all six integer sources to Float32/64. Derivatives also retain
   equal floating types. Rust `gaussian_lines_into` and
   `gaussian_derivative_into(src, params, work, dst)` borrow source
@@ -68,5 +68,5 @@ virtual site (−1,0) for all foreground. Verify by direct enumeration.
 cp.sobel_magnitude_into(u16, f32, directional="wide")
 cp.gaussian_derivative_into(u16, 1., f32, axes=(-1,), order=1)
 cp.grey_plan("maximum", u16.dtype, size=(4,3), axes=(2,0),
-             mode=("wrap","constant"), cval=7).apply_into(u16, f32)
+             boundary=("periodic","constant"), cval=7).apply_into(u16, f32)
 ```

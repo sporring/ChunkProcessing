@@ -3,7 +3,7 @@
 use crate::Scalar;
 use crate::{
     gaussian::smoothing::{columns, smooth_x},
-    Mode,
+    Boundary,
 };
 
 /// Smooth an exterior row or plane. The center and outward tap always
@@ -57,15 +57,15 @@ pub(super) fn plane<T: Scalar>(
     let dst = &mut ring[p % 5 * area..][..area];
     let physical = (2..d + 2).contains(&p);
     if physical {
-        columns(k, Mode::Nearest, 0., src, p - 2, a);
+        columns(k, Boundary::Nearest, 0., src, p - 2, a);
     } else {
         outside(k, src, if p < 2 { p } else { p - d }, a);
     }
     for (y, row) in b.chunks_exact_mut(w).enumerate() {
-        columns(k, Mode::Nearest, 0., a, y, row);
+        columns(k, Boundary::Nearest, 0., a, y, row);
     }
     for (line, row) in b.chunks_exact(w).zip(dst.chunks_exact_mut(w)) {
-        smooth_x(k, Mode::Nearest, 0., line, row);
+        smooth_x(k, Boundary::Nearest, 0., line, row);
     }
     if !physical {
         return;
@@ -80,7 +80,7 @@ pub(super) fn plane<T: Scalar>(
     }
     for (face, row) in ys.chunks_exact_mut(w).enumerate() {
         outside(k, a, face, &mut b[..w]);
-        smooth_x(k, Mode::Nearest, 0., &b[..w], row);
+        smooth_x(k, Boundary::Nearest, 0., &b[..w], row);
     }
 }
 

@@ -121,10 +121,10 @@ fn linear(h: usize, w: usize, samples: usize, bandwidth_only: bool) {
     let expected: Vec<_> = x.iter().map(|&v| u8::from(v >= 32768)).collect();
     measure("threshold_u16", shape, 0, samples, &expected, |d| {
         threshold_into(
-            View::new(black_box(&x), [x.len() as u64]).unwrap(),
+            View::new(black_box(&x), Shape::new([x.len() as u64]).unwrap()).unwrap(),
             32768,
             GreaterOrEqual,
-            ViewMut::new(d, [x.len() as u64]).unwrap(),
+            ViewMut::new(d, Shape::new([x.len() as u64]).unwrap()).unwrap(),
         )
         .unwrap()
     });
@@ -132,6 +132,7 @@ fn linear(h: usize, w: usize, samples: usize, bandwidth_only: bool) {
         return;
     }
     let count = expected.iter().map(|&v| u64::from(v)).sum::<u64>();
+    let mask_shape = Shape::new(shape.map(|n| n as u64)).unwrap();
     let mut bytes = vec![0u8; x.len()];
     measure(
         "byte_threshold_count",
@@ -141,18 +142,18 @@ fn linear(h: usize, w: usize, samples: usize, bandwidth_only: bool) {
         &[count],
         |d| {
             threshold_into(
-                View::new(black_box(&x), [x.len() as u64]).unwrap(),
+                View::new(black_box(&x), Shape::new([x.len() as u64]).unwrap()).unwrap(),
                 32768,
                 GreaterOrEqual,
-                ViewMut::new(&mut bytes, [x.len() as u64]).unwrap(),
+                ViewMut::new(&mut bytes, Shape::new([x.len() as u64]).unwrap()).unwrap(),
             )
             .unwrap();
-            d[0] = BinaryView::bytes(&bytes, w).unwrap().count();
+            d[0] = BinaryView::bytes(&bytes, mask_shape).unwrap().count();
         },
     );
     assert_eq!(bytes, expected);
     // Isolate reductions on already validated masks from creation and padding checks.
-    let mask = BinaryView::bytes(&bytes, w).unwrap();
+    let mask = BinaryView::bytes(&bytes, mask_shape).unwrap();
     measure("byte_count", shape, 0, samples, &[count], |d| {
         d[0] = black_box(mask).count()
     });
@@ -165,11 +166,15 @@ fn linear(h: usize, w: usize, samples: usize, bandwidth_only: bool) {
         samples,
         &[count],
         |d| {
-            BinaryViewMut::packed(&mut words, w)
+            View::new(black_box(&x), mask_shape)
                 .unwrap()
-                .threshold_into(black_box(&x), 32768, GreaterOrEqual)
+                .threshold_into(
+                    32768,
+                    GreaterOrEqual,
+                    BinaryViewMut::packed(&mut words, mask_shape).unwrap(),
+                )
                 .unwrap();
-            d[0] = BinaryView::packed(&words, w).unwrap().count();
+            d[0] = BinaryView::packed(&words, mask_shape).unwrap().count();
         },
     );
     for (&word, chunk) in words
@@ -184,7 +189,7 @@ fn linear(h: usize, w: usize, samples: usize, bandwidth_only: bool) {
                 .fold(0u64, |b, (i, &v)| b | (u64::from(v) << i))
         );
     }
-    let mask = BinaryView::packed(&words, w).unwrap();
+    let mask = BinaryView::packed(&words, mask_shape).unwrap();
     measure("packed_count", shape, 0, samples, &[count], |d| {
         d[0] = black_box(mask).count()
     });
@@ -244,7 +249,7 @@ fn spatial(h: usize, w: usize, samples: usize) {
         .iter()
         .enumerate()
         .map(|(z, p)| {
-            View::new(p, [1, h as u64, w as u64])
+            View::new(p, Shape::new([1, h as u64, w as u64]).unwrap())
                 .unwrap()
                 .at([z as u64, 0, 0])
                 .unwrap()
@@ -263,15 +268,22 @@ fn spatial(h: usize, w: usize, samples: usize) {
         }
     }
     for (name, src) in [
-        ("maximum_dense", Window::whole(&x, shape).unwrap()),
+        (
+            "maximum_dense",
+            Window::whole(&x, Shape::new(shape).unwrap()).unwrap(),
+        ),
         (
             "maximum_planes",
             Window::slabs(Shape::new(shape).unwrap(), 0, &planes).unwrap(),
         ),
     ] {
         measure(name, dims, 0, samples, &expected, |d| {
-            maximum_windowed_into(black_box(src), [true; 3], ViewMut::new(d, shape).unwrap())
-                .unwrap()
+            maximum_windowed_into(
+                black_box(src),
+                [true; 3],
+                ViewMut::new(d, Shape::new(shape).unwrap()).unwrap(),
+            )
+            .unwrap()
         });
     }
     axis_passes(h, w, samples, &x, false);
@@ -284,7 +296,7 @@ fn axis_passes(h: usize, w: usize, samples: usize, x: &[u16], sweep: bool) {
         .map(|&v| f32::from(v) / 71. - 300.)
         .collect();
     let center = [a.as_slice()];
-    let src = PlaneWindow::new([5, h, w], 2, &center).unwrap();
+    let src = PlaneWindow::new(Shape::new([5, h as u64, w as u64]).unwrap(), 2, &center).unwrap();
     let taps = [0.1f32, -0.23, 0.07, 0.31, 0.43];
     for (name, taps) in [
         ("axis_fma_f32", taps.as_slice()),
@@ -367,7 +379,8 @@ fn medians(h: usize, w: usize, samples: usize) {
         votes.sort_unstable();
         *d = votes[62];
     }
-    let src = PlaneWindow::from_owners(dims, 0, &owners).unwrap();
+    let src =
+        PlaneWindow::from_owners(Shape::new(dims.map(|n| n as u64)).unwrap(), 0, &owners).unwrap();
     let mut scratch = vec![0u16; median_preferred_scratch_len::<u16>(shape, 2).unwrap()];
     measure(
         "median5_u16",
@@ -381,12 +394,13 @@ fn medians(h: usize, w: usize, samples: usize) {
                 2,
                 2,
                 &mut scratch,
-                ViewMut::new(d, [h as u64, w as u64]).unwrap(),
+                ViewMut::new(d, Shape::new([h as u64, w as u64]).unwrap()).unwrap(),
             )
             .unwrap()
         },
     );
-    let src = PlaneWindow::from_owners(dims, 0, &floats).unwrap();
+    let src =
+        PlaneWindow::from_owners(Shape::new(dims.map(|n| n as u64)).unwrap(), 0, &floats).unwrap();
     let expected: Vec<_> = expected.into_iter().map(f32::from).collect();
     let mut scratch = vec![0f32; median_preferred_scratch_len::<f32>(shape, 2).unwrap()];
     measure(
@@ -401,7 +415,7 @@ fn medians(h: usize, w: usize, samples: usize) {
                 2,
                 2,
                 &mut scratch,
-                ViewMut::new(d, [h as u64, w as u64]).unwrap(),
+                ViewMut::new(d, Shape::new([h as u64, w as u64]).unwrap()).unwrap(),
             )
             .unwrap()
         },

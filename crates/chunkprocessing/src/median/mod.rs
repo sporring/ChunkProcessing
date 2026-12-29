@@ -167,6 +167,12 @@ fn sliding_float<U: MedianOutput<f32>, const K: usize, const F: usize, const N: 
     let mut ring = [0u32; N];
     for (y, row) in out.chunks_exact_mut(w).enumerate() {
         let rows: [_; F] = std::array::from_fn(|i| plane.row(i / K, (y + i % K) as isize - r));
+        // The entire output row is +0 if more than half the YZ rows
+        // supply only exterior zeros, regardless of the total-order keys.
+        if rows.iter().filter(|r| !r.is_empty()).count() * 2 < F {
+            row.fill_with(|| U::store(0.));
+            continue;
+        }
         let mut previous = float::key(0.);
         for (x, dst) in row.iter_mut().enumerate() {
             float::advance::<K, F, N>(&mut ring, &rows, x, |i| plane.coord(i, w));
@@ -234,16 +240,20 @@ float_output!(f64, u8, i8, u16, i16, u32, i32);
 /// # Examples
 ///
 /// ```
-/// use chunkprocessing::{median, View, ViewMut};
+/// # fn main() -> Result<(), chunkprocessing::ImageError> {
+/// use chunkprocessing::{Shape, median, View, ViewMut};
 ///
 /// let src: Vec<u16> = (0..125).collect();
-/// let input = View::new(&src, [5, 5, 5]).unwrap();
+/// let shape = Shape::new([5, 5, 5])?;
+/// let input = View::new(&src, shape)?;
 /// let mut dst = [0u16; 125];
-/// let n = median::median_preferred_scratch_len::<u16>(input.shape(), 2).unwrap();
+/// let n = median::median_preferred_scratch_len::<u16>(input.shape(), 2)?;
 /// let mut work = vec![0u16; n];
-/// let output = ViewMut::new(&mut dst, [5, 5, 5]).unwrap();
-/// median::median_into(input, 2, &mut work, output).unwrap();
+/// let output = ViewMut::new(&mut dst, shape)?;
+/// median::median_into(input, 2, &mut work, output)?;
 /// assert_eq!((dst[62], dst[0]), (62, 0));
+/// # Ok(())
+/// # }
 /// ```
 pub fn median_preferred_scratch_len<T: MedianSample>(
     shape: Shape<3>,
@@ -339,7 +349,7 @@ pub fn median_windowed_into<T: MedianSample>(
     median_with_boundary_windowed_into(src, radius, Boundary::Zero, scratch, dst)
 }
 
-/// Reflect or zero-extend only at the physical boundary.
+/// Apply the selected rule only at physical edges. Wrapped halos crossing an edge require the full extent of that axis.
 ///
 /// # Arguments
 ///
@@ -385,7 +395,7 @@ pub fn median_output_windowed_into<T: MedianSample, U: MedianOutput<T>>(
     }
     let radii = radii(src.shape(), radius);
     let output = dst.region();
-    let support = src.require(output, radii)?;
+    let support = src.require_boundary(output, radii, boundary)?;
     let shape = src.shape().extents();
     if let Some((len, apply)) = plan::<T, U>(src.shape(), radius)
         .filter(|(len, _)| *len <= scratch.len() && output.shape().extents()[1..] == shape[1..])
@@ -453,7 +463,7 @@ pub fn median_plane_into<T: MedianSample>(
     scratch: &mut [T],
     dst: ViewMut<T, 2>,
 ) -> Result<()> {
-    let shape = Shape::new(src.dims().map(|n| n as u64))?;
+    let shape = src.shape();
     let z = z as u64;
     let [_, h, w] = shape.extents();
     let n = median_scratch_len_for(shape, radius)?;
@@ -462,7 +472,7 @@ pub fn median_plane_into<T: MedianSample>(
     }
     let radii = radii(shape, radius);
     let dst = dst.packed_for(Shape::new([h, w])?)?;
-    let mut out = ViewMut::new(dst, [1, h, w])?.at([z, 0, 0])?;
+    let mut out = ViewMut::new(dst, Shape::new([1, h, w])?)?.at([z, 0, 0])?;
     let support = out.region().expand(crate::Halo::new(radii, radii), shape)?;
     let first = support.origin()[0];
     let planes = src.require(first as usize..support.end()[0] as usize)?;
@@ -510,48 +520,87 @@ fn median_rows<'a, T: MedianSample + 'a, U: MedianOutput<T>>(
     let [depth, height, width] = shape.extents();
     let left = support.origin()[2];
     let span = support.end()[2] - left;
+    let side = 2 * rx as usize + 1;
+    let full_count = n / side;
     let mut rows = [&[][..]; MAX_ROWS];
     for [z, y, x] in dst.region().rows() {
         let out = dst.row_mut([z, y, x]);
         let zs = z.saturating_sub(rz)..(z + 1).saturating_add(rz).min(depth);
         let ys = y.saturating_sub(ry)..(y + 1).saturating_add(ry).min(height);
         let count = ((zs.end - zs.start) * (ys.end - ys.start)) as usize;
-        if count <= MAX_ROWS {
+        // CPU tuning: map Y/Z only once per output row. Retain repeated
+        // owners for reflected or periodic votes. Zero fill needs only the
+        // real rows, since copy_rows appends the remaining zero votes.
+        if boundary.uses_fill() && count <= full_count / 2 {
+            out.fill_with(|| U::store(T::default()));
+            continue;
+        }
+        let mapped = !boundary.uses_fill() && count != full_count;
+        let needed = if mapped { full_count } else { count };
+        if needed <= MAX_ROWS {
             let mut used = 0;
-            'gather: for k in zs.clone() {
-                for i in ys.clone() {
-                    let row = row_at([k, i, left]);
-                    if (row.len() as u64) < span {
-                        break 'gather;
-                    }
-                    rows[used] = row;
-                    used += 1;
+            let mut push = |k, i| {
+                let row = row_at([k, i, left]);
+                if (row.len() as u64) < span {
+                    return false;
                 }
-            }
-            if used == count {
-                let rows = &rows[..count];
+                rows[used] = row;
+                used += 1;
+                true
+            };
+            let complete = if mapped {
+                let positions = |c: u64, r: u64, len| {
+                    (c as i128 - r as i128..=c as i128 + r as i128)
+                        .map(move |v| boundary.map(v, len).unwrap())
+                };
+                positions(z, rz, depth).all(|k| positions(y, ry, height).all(|i| push(k, i)))
+            } else {
+                zs.clone().all(|k| ys.clone().all(|i| push(k, i)))
+            };
+            if complete {
+                let rows = &rows[..used];
                 if n == 1 {
                     U::identity(&rows[0][..out.len()], out);
                     continue;
                 }
-                for (j, pixel) in out.iter_mut().enumerate() {
+                // Clip the two physical edge bands to this output interval.
+                // A short row may have no interior at all.
+                let lo = rx.saturating_sub(x).min(out.len() as u64) as usize;
+                let hi = width
+                    .saturating_sub(rx)
+                    .saturating_sub(x)
+                    .min(out.len() as u64) as usize;
+                let hi = hi.max(lo);
+                for j in (0..lo).chain(hi..out.len()) {
                     let center = x + j as u64;
-                    let first = center.saturating_sub(rx);
-                    let end = (center + 1).saturating_add(rx).min(width);
-                    let start = (first - left) as usize;
-                    let len = (end - first) as usize;
-                    if boundary == Boundary::Reflect && len * count != n {
-                        *pixel = U::store(reflected(shape, &row_at, [z, y, center], radii, buf));
-                        continue;
+                    if boundary.uses_fill() {
+                        let first = center.saturating_sub(rx);
+                        let end = (center + 1).saturating_add(rx).min(width);
+                        copy_rows(rows, (first - left) as usize, (end - first) as usize, buf);
+                        out[j] = U::store(T::select_middle(buf));
+                    } else {
+                        out[j] = U::store(mapped_votes(
+                            boundary,
+                            shape,
+                            &row_at,
+                            [z, y, center],
+                            radii,
+                            buf,
+                        ));
                     }
-                    // Keep the small common row copies visible to the compiler.
-                    match len {
-                        3 => copy_rows(rows, start, 3, buf),
-                        5 => copy_rows(rows, start, 5, buf),
-                        7 => copy_rows(rows, start, 7, buf),
-                        _ => copy_rows(rows, start, len, buf),
+                }
+                if lo < hi {
+                    let start = (x + lo as u64 - rx - left) as usize;
+                    // Keep the fixed copy widths visible to the compiler.
+                    for (j, pixel) in out[lo..hi].iter_mut().enumerate() {
+                        match side {
+                            3 => copy_rows(rows, start + j, 3, buf),
+                            5 => copy_rows(rows, start + j, 5, buf),
+                            7 => copy_rows(rows, start + j, 7, buf),
+                            _ => copy_rows(rows, start + j, side, buf),
+                        }
+                        *pixel = U::store(T::select_middle(buf));
                     }
-                    *pixel = U::store(T::select_middle(buf));
                 }
                 continue;
             }
@@ -562,8 +611,15 @@ fn median_rows<'a, T: MedianSample + 'a, U: MedianOutput<T>>(
             let center = x + j as u64;
             let first = center.saturating_sub(rx);
             let end = (center + 1).saturating_add(rx).min(width);
-            if boundary == Boundary::Reflect && (end - first) as usize * count != n {
-                *pixel = U::store(reflected(shape, &row_at, [z, y, center], radii, buf));
+            if !boundary.uses_fill() && (end - first) as usize * count != n {
+                *pixel = U::store(mapped_votes(
+                    boundary,
+                    shape,
+                    &row_at,
+                    [z, y, center],
+                    radii,
+                    buf,
+                ));
                 continue;
             }
             let mut used = 0;
@@ -596,7 +652,8 @@ fn copy_rows<T: MedianSample>(rows: &[&[T]], start: usize, len: usize, buf: &mut
 
 // Only the boundary fringe takes this path. Resolve contiguous X runs
 // once per owner, retaining reflected duplicates as separate votes.
-fn reflected<'a, T: MedianSample + 'a>(
+fn mapped_votes<'a, T: MedianSample + 'a>(
+    boundary: Boundary,
     shape: Shape<3>,
     row_at: &impl Fn([u64; 3]) -> &'a [T],
     [z, y, x]: [u64; 3],
@@ -604,17 +661,17 @@ fn reflected<'a, T: MedianSample + 'a>(
     buf: &mut [T],
 ) -> T {
     let [d, h, w] = shape.extents();
-    let reflect = |i, len| Boundary::Reflect.map(i, len).unwrap();
+    let mapped = |i, len| boundary.map(i, len).unwrap();
     let offsets = |p: u64, r: u64| i128::from(p) - i128::from(r)..=i128::from(p) + i128::from(r);
     let mut used = 0;
     for k in offsets(z, rz) {
-        let sz = reflect(k, d);
+        let sz = mapped(k, d);
         for j in offsets(y, ry) {
-            let sy = reflect(j, h);
+            let sy = mapped(j, h);
             let mut i = i128::from(x) - i128::from(rx);
             let end = i128::from(x) + i128::from(rx) + 1;
             while i < end {
-                let row = row_at([sz, sy, reflect(i, w)]);
+                let row = row_at([sz, sy, mapped(i, w)]);
                 let len = if (0..i128::from(w)).contains(&i) {
                     row.len().min((end - i) as usize)
                 } else {

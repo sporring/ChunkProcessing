@@ -28,6 +28,21 @@ precision or workspace requirements. Check the linked contract before use.
 
 ## Rust modules
 
+Use `Shape::new([depth, height, width])?` to validate the logical dimensions
+of a volume once. Reuse the resulting `Shape<3>` for views, windows, FFT
+plans and scratch queries. For a plane use `Shape::new([height, width])?`.
+A shape describes the pixels. A region adds a global origin, and a view
+borrows the storage. Strides, offsets and radii remain arrays. Pass a
+view's `shape()` directly when another operation needs those dimensions.
+
+The Rust snippets use `?` to return a validation error to the caller.
+For example, `BinaryView::bytes` checks that the buffer contains one byte
+per pixel. A function working with views alone can return
+`Result<(), chunkprocessing::ImageError>`. When combining different error
+types, such as a view and a ball, use `Result<(), Box<dyn std::error::Error>>`
+or your application's own error type. Handle the error where you can
+decide how to recover.
+
 Start with `chunkprocessing::` and follow the [source tree](../crates/chunkprocessing/src).
 For example, `convolution::convolve_into` and `convolve_into`
 refer to the same function. The shorter imports are Rust re-exports and
@@ -35,7 +50,7 @@ add no dispatch, copies or allocations.
 
 | Module | Operations |
 |---|---|
-| `types` | Borrowed views, windows, shapes, boundary rules (`Mode`), scalar policies, binary rows, `Vector3`, `SymmetricMatrix3` and complex samples. Common types such as `View` also live at the crate root. |
+| `types` | Borrowed views, windows, shapes, boundary rules (`Boundary`), scalar policies, binary images, `Vector3`, `SymmetricMatrix3` and complex samples. Common types such as `View` also live at the crate root. |
 | `convolution` | Fixed kernels, axis passes and correlation |
 | `derivative` | Finite differences, gradients, Hessians, Laplacians, Sobel and dense analysis |
 | `gaussian` | Smoothing, Gaussian derivatives and box filters |
@@ -49,7 +64,7 @@ add no dispatch, copies or allocations.
 | `structure_tensor` | Structure tensor fields, PCA and symmetric eigensystems |
 | `reductions` | Histograms, scalar statistics and projections |
 | `keypoints`, `registration` | Detector response fields, spatial and scale extrema, point matching and alignment |
-| `fft` | Complex pair operations and the dependency-free `FftPlan`. Enable the `fft` feature for `fft::Plan` and dense transform functions. |
+| `fft` | Complex sample operations. Enable the `fft` feature for `fft::Plan` and dense transform functions. |
 
 A detector response combines the components at each pixel. Selecting
 strict maxima then needs neighbors in space or scale. These calls stay in
@@ -68,7 +83,7 @@ use chunkprocessing::{linear_algebra::magnitude_into, Vector3};
 
 let field: Vector3<&[f32]> = [&[3., 0.], &[4., 0.], &[0., 2.]];
 let mut lengths = [0.; 2];
-magnitude_into(field, &mut lengths).unwrap();
+magnitude_into(field, &mut lengths)?;
 assert_eq!(lengths, [5., 2.]);
 ```
 
@@ -76,12 +91,10 @@ Passing `[x, y, z]` directly works too. Each kernel validates the component
 lengths or view positions. No interleaving or allocation is required.
 Color operations take RGB channels in red, green, blue order.
 
-For `fft::FftPlan` and `fft::compose_into`, use `types::Complex`, a plain
-`[f32; 2]` pair.
-With the `fft` feature, transforms take `types::Complex32` (also exported
-as `fft::Complex32`), RustFFT's native sample with fields `re` and `im`.
-Both store the real component first. They are distinct Rust types, so
-choose the one accepted by the operation when allocating a buffer.
+Use `types::Complex<T>` to store real and imaginary components together.
+`Complex32` uses two Float32 fields, `re` and `im`, and `Complex64` uses
+two Float64 fields. The `fft` module exports the same types. Use `Complex32`
+for both spectral helpers and transforms so they can share one buffer.
 
 ## Build from source
 
@@ -158,10 +171,10 @@ write. `validate_sampling_source` checks the source metadata for point
 sampling and returns the same array. It neither reads pixels nor certifies
 the input for other filters.
 
-Python `API_REVISION` describes the wrapper. For revision 2 features,
-first require `getattr(cp, "API_REVISION", 0) >= 2`. Opening the backend
+Python `API_REVISION` describes the wrapper. For revision 3 features,
+first require `getattr(cp, "API_REVISION", 0) >= 3`. Opening the backend
 checks native ABI 1, a sufficient native revision and the full set of
-required symbols once per cached selection. See the [revision 2 contract](../spec/python.md#selecting-a-numerical-backend)
+required symbols once per cached selection. See the [revision 3 contract](../spec/python.md#selecting-a-numerical-backend)
 and [dtype tables](../spec/scalar-types.md) for supported combinations.
 
 ### .NET
@@ -182,7 +195,7 @@ The assembly's XML documentation supplies member help to C# and F#
 editors. The [F# tests](../bindings/dotnet/scalar.fsx) show additional span calls.
 `Native.ApiRevision` identifies the managed numerical contract.
 `Native.IsAvailable` caches the checks for loading, ABI 1, minimum
-native API revision 2 and all managed numerical imports. Read
+native API revision 3 and all managed numerical imports. Read
 `Native.UnavailableReason` on failure. Always pair
 the wrapper with its native build. Check the [binding contract](../spec/bindings.md)
 before integrating a new build.
@@ -191,7 +204,7 @@ before integrating a new build.
 
 Add `chunkprocessing = { path = "/path/to/ChunkProcessing/crates/chunkprocessing" }`
 under `[dependencies]` in your application's Cargo.toml. The safe Rust
-crate has no default runtime dependencies. Enable `features = ["fft"]`
+crate uses `num-complex` for shared complex storage. Enable `features = ["fft"]`
 for Fourier transforms. The shared library enables these automatically.
 From this checkout run
 `cargo doc --locked --no-deps -p chunkprocessing --features fft --open` for the full
@@ -221,7 +234,7 @@ when the operation comes from a pipeline or the plan already specifies it.
 |---|---|---|
 | Gaussian or box | | `plan.apply(src, work, dst)` |
 | Binary line | `line.erode(src, z, dst)` | `line.apply(src, op, z, dst)` |
-| Packed binary line | `line.dilate_packed(src, width, z, dst)` | `line.apply_packed(src, op, width, z, dst)` |
+| Packed binary line | `line.dilate_packed(src, z, dst)` | `line.apply_packed(src, op, z, dst)` |
 | Rectangle, ball or sparse footprint | `filter.minimum(src, work, dst)` | `filter.apply(src, op, work, dst)` |
 | Tensor or dense derivative analysis | | `plan.apply(src, work, components)` |
 | Dense equalizer | | `plan.apply(src, dst)` |
@@ -232,12 +245,12 @@ samples along X on a four-sample image. At each position, maximum looks
 right and dilation looks left.
 
 ```rust
-use chunkprocessing::{morphology::{Operation, Rectangle}, Mode, View, ViewMut};
+use chunkprocessing::{Shape, morphology::{Operation, Rectangle}, Boundary, View, ViewMut};
 
 let rect = Rectangle {
-    size: [1, 1, 2], anchor: [0; 3], mode: Mode::Nearest, cval: 0u16,
+    size: [1, 1, 2], anchor: [0; 3], boundary: Boundary::Nearest, cval: 0u16,
 };
-let dims = [1, 1, 4];
+let dims = Shape::new([1, 1, 4])?;
 let src = View::new(&[2, 7, 1, 5], dims)?;
 let mut dst = [0; 4];
 let mut work = vec![0; rect.workspace_len(Operation::Maximum, src.shape())?];
@@ -266,15 +279,16 @@ Choose the geometry once. A ball is independent of the sample type.
 The dense methods share the rectangle calling convention.
 
 ```rust
-use chunkprocessing::{morphology::{Ball, Operation}, View, ViewMut};
+use chunkprocessing::{Shape, morphology::{Ball, Operation}, View, ViewMut};
 
-let ball = Ball::new(1).unwrap();
+let ball = Ball::new(1)?;
 let mut pixels = [0u16; 27];
 pixels[13] = 1;
-let src = View::new(&pixels, [3; 3])?;
+let shape = Shape::new([3; 3])?;
+let src = View::new(&pixels, shape)?;
 let mut out = [0; 27];
 let mut work = vec![0; ball.workspace_len(Operation::Dilation, src.shape())?];
-ball.dilate(src, &mut work, ViewMut::new(&mut out, [3; 3])?)?;
+ball.dilate(src, &mut work, ViewMut::new(&mut out, shape)?)?;
 assert_eq!(out.iter().sum::<u16>(), 7);
 ```
 
@@ -284,13 +298,33 @@ zonohedral approximation covers eight with a half-grid anchor. Use
 `approx.workspace_len(...)` and `approx.passes(...)` for that algorithm.
 Both support radii 0–32 and zero exterior. Use `ball.xy()` for independent slices.
 A single exact dilation or erosion uses no scratch. A resident multi-pass
-operation needs one caller-owned work volume. For packed storage use
-`ball.packed_workspace_len(filter, dims)` and
-`ball.apply_packed(src, dims, filter, work, dst)` with logical pixel dimensions.
+operation needs one caller-owned work volume.
+
+For packed masks, give the views the full ZYX shape in pixels. The ball
+defines the neighborhood and can be reused across image sizes. This example
+dilates pixel 63 into pixels 62 and 64. Pixel 64 occupies the low bit of
+the second `u64`.
+
+```rust
+use chunkprocessing::{Ball, BinaryFilter, BinaryView, BinaryViewMut, Shape};
+let shape = Shape::new([1, 1, 65])?;
+let packed_mask = [1u64 << 63, 0];
+let src = BinaryView::packed(&packed_mask, shape)?;
+let mut result = [0; 2];
+let dst = BinaryViewMut::packed(&mut result, shape)?;
+let ball = Ball::new(1)?;
+let filter = BinaryFilter::Dilate;
+let mut work = vec![0; ball.packed_workspace_len(filter, shape)?];
+ball.apply_packed(src, filter, &mut work, dst)?;
+assert_eq!(result, [3 << 62, 1]);
+```
 
 To stream masks, iterate `for (op, pass) in ball.passes(filter)`.
-Borrow the planes in `pass.input_range(op, depth, z)?` and use
-`pass.apply(src, op, z, dst)` or `pass.apply_packed(src, op, width, z, dst)`.
+Borrow the planes in `pass.input_range(op, depth, z)?`. For byte masks use
+`PlaneWindow` and `pass.apply(src, op, z, dst)`. For packed masks use
+`PackedPlaneWindow::new(shape, first_z, planes)?` with the global ZYX shape,
+then `pass.apply_packed(src, op, z, dst)` with a packed YX destination.
+The window derives the number of `u64` elements per row from the pixel width.
 Forward the input when there are no passes. The host can reuse planes as
 soon as their last consumer finishes. See the [ball contract](../spec/operations/binary-morphology.md)
 for support and pass order. The dedicated .NET and Python ball calls
@@ -298,22 +332,23 @@ select the approximation.
 
 ### Borrow full XY planes in Rust
 
-For binary morphology, fixed and axis convolution, median, gradient,
-Hessian and Laplacian plane calls, replace the former `dims, z, planes`
-arguments with `src, z`. The [plane window](../spec/windows.md#full-xy-plane-windows)
-records the full volume dimensions and the global Z of its first slice.
-The separate `z` selects the output. Both use `usize`, including for median.
-The general `Window` and `Shape` APIs continue to use `u64` coordinates.
+Use a [plane window](../spec/windows.md#full-xy-plane-windows) to borrow
+consecutive slices for binary morphology, fixed or axis convolution, median,
+gradient, Hessian and Laplacian. Pass the global `Shape<3>` in ZYX order,
+the global index of the first slice and the slice table. The first index and
+the requested output `z` use `usize`. Extents use `u64`. Only the borrowed
+planes need to fit in memory. Both packed and ordinary plane windows expose
+the full volume dimensions through `shape()`.
 
 ```rust
-use chunkprocessing::{Ball, PlaneWindow};
+use chunkprocessing::{Shape, Ball, PlaneWindow};
 
 let planes: [&[u8]; 3] = [&[0, 0], &[1, 0], &[0, 1]];
-let src = PlaneWindow::new([100, 1, 2], 40, &planes).unwrap();
-let line = Ball::new(1).unwrap().approximate().decompose().nth(2).unwrap(); // +Z
+let src = PlaneWindow::new(Shape::new([100, 1, 2])?, 40, &planes)?;
+let line = Ball::new(1)?.approximate().decompose().nth(2).ok_or("missing Z pass")?; // +Z
 let mut dst = [0; 2];
 for z in [40, 41] {
-    line.dilate(src, z, &mut dst).unwrap();
+    line.dilate(src, z, &mut dst)?;
     // Consume this output before reusing dst.
 }
 assert_eq!(dst, [1, 1]);
@@ -323,11 +358,35 @@ This pass reads Z and Z + 1. The input covers `40..43`, so a request for
 output 42 would fail before writing. Query `line.input_range(BinaryOp::Dilate, depth, z)`
 for the minimum planes to retain. Reuse an existing wider window when
 those buffers are already live. For a table such as `Vec<Vec<f32>>`,
-use `PlaneWindow::from_owners(dims, first_z, &owners)` to borrow it
+use `PlaneWindow::from_owners(shape, first_z, &owners)` to borrow it
 directly. Both constructors check each plane length once. The caller
 supplies consecutive planes in ascending order. Slice addresses alone
 cannot identify a reordered table. The .NET and private C calls still
 take the exact clipped interval with global indices on each plane.
+
+For fixed convolution, lend the kernel as a contiguous `View` with its own
+odd ZYX dimensions. For example, three Z taps can be shared across calls.
+
+```rust
+use chunkprocessing::{convolve_plane_into, PlaneWindow, Shape, View};
+
+let shape = Shape::new([100, 1, 2])?;
+let planes: [&[f32]; 3] = [&[1., 2.], &[3., 4.], &[5., 6.]];
+let src = PlaneWindow::new(shape, 40, &planes)?;
+let taps = [0.25, 0.5, 0.25];
+let kernel = View::new(&taps, Shape::new([3, 1, 1])?)?;
+let mut dst = [0.; 2];
+convolve_plane_into(src, 41, kernel, &mut dst)?;
+assert_eq!(dst, [3., 4.]);
+```
+
+For an axis pass confined to one XY plane, use
+`convolve_xy_plane_into(src, axis, taps, boundary, dst)` with matching
+`View<f32, 2>` and `ViewMut<f32, 2>`. Registration's
+`slice_shift(fixed, moving, radius, fraction)` similarly infers the common
+shape from two input views. These calls require contiguous planes at the
+origin and ignore unused capacity. Strict keypoint selectors take the
+common `Shape<2>` once for all the response planes.
 
 ## Maximum in three languages
 
@@ -358,10 +417,10 @@ dense path. When streaming, rebuild the window as its owners change and
 release buffers at last use. Each output must have its required halo.
 
 ```rust
-use chunkprocessing::{maximum_into, ImageError, View, ViewMut};
+use chunkprocessing::{Shape, maximum_into, ImageError, View, ViewMut};
 
 fn main() -> Result<(), ImageError> {
-    let shape = [3, 5, 7];
+    let shape = Shape::new([3, 5, 7])?;
     let mut src = [0u16; 105];
     src[(5 + 2) * 7 + 3] = 100;
     let mut dst = [0u16; 105];
@@ -508,14 +567,15 @@ use chunkprocessing::{maximum_windowed_into, ImageError, Shape, View, ViewMut, W
 
 fn main() -> Result<(), ImageError> {
     let (a, b, c) = ([2u16], [3u16], [9u16]);
+    let plane = Shape::new([1; 3])?;
     let planes = [
-        View::new(&a, [1; 3])?.at([16, 0, 0])?,
-        View::new(&b, [1; 3])?.at([17, 0, 0])?,
-        View::new(&c, [1; 3])?.at([18, 0, 0])?,
+        View::new(&a, plane)?.at([16, 0, 0])?,
+        View::new(&b, plane)?.at([17, 0, 0])?,
+        View::new(&c, plane)?.at([18, 0, 0])?,
     ];
     let src = Window::slabs(Shape::new([40, 1, 1])?, 0, &planes)?;
     let mut dst = [0u16];
-    maximum_windowed_into(src, [true; 3], ViewMut::new(&mut dst, [1; 3])?.at([17, 0, 0])?)?;
+    maximum_windowed_into(src, [true; 3], ViewMut::new(&mut dst, plane)?.at([17, 0, 0])?)?;
     assert_eq!(dst, [9]);
     Ok(())
 }
@@ -587,16 +647,16 @@ if (!part.AsSpan().SequenceEqual(dst.AsSpan(2, 3))) throw new Exception();
 use chunkprocessing::{resampling::{self, Interpolation}, ImageError, Shape, View, ViewMut, Window};
 
 fn main() -> Result<(), ImageError> {
-    let src = View::new(&[0u16, 10, 20, 30], [4, 1, 1])?;
+    let src = View::new(&[0u16, 10, 20, 30], Shape::new([4, 1, 1])?)?;
     let mut dst = [0; 7];
-    let target = [7, 1, 1];
+    let target = Shape::new([7, 1, 1])?;
     resampling::resize_into(src, Interpolation::Linear, ViewMut::new(&mut dst, target)?)?;
 
-    let middle = [View::new(&[10u16, 20], [2, 1, 1])?.at([1, 0, 0])?];
+    let middle = [View::new(&[10u16, 20], Shape::new([2, 1, 1])?)?.at([1, 0, 0])?];
     let w = Window::slabs(src.shape(), 0, &middle)?;
     let mut part = [0; 3];
-    resampling::resize_windowed_into(w, Shape::new(target)?, Interpolation::Linear,
-                          ViewMut::new(&mut part, [3, 1, 1])?.at([2, 0, 0])?)?;
+    resampling::resize_windowed_into(w, target, Interpolation::Linear,
+                          ViewMut::new(&mut part, Shape::new([3, 1, 1])?)?.at([2, 0, 0])?)?;
     assert_eq!(part, dst[2..5]);
     Ok(())
 }
@@ -737,12 +797,13 @@ Sigma is in samples. Zero skips the corresponding axis. Set a physical
 boundary without changing support, order, precision, rounding or scratch.
 
 ```rust
-use chunkprocessing::{Boundary, Gaussian, View, ViewMut};
-let src = View::new(&[1f32, 2., 3.], [1, 1, 3])?;
+use chunkprocessing::{Shape, Boundary, Gaussian, View, ViewMut};
+let shape = Shape::new([1, 1, 3])?;
+let src = View::new(&[1f32, 2., 3.], shape)?;
 let g = Gaussian::new([0., 0., 1.])?.boundary(Boundary::Zero);
 let mut work = vec![0.; g.workspace_len(src.shape())?];
 let mut dst = [0.; 3];
-g.apply(src, &mut work, ViewMut::new(&mut dst, [1, 1, 3])?)?;
+g.apply(src, &mut work, ViewMut::new(&mut dst, shape)?)?;
 ```
 
 For independently owned inputs, use `g.apply_windowed(window, &mut work, dst)?`.
@@ -756,13 +817,31 @@ For explicit radii or other numerical settings use
 changes only integer conversion. `GaussianOptions::XYZ_ZERO` selects compact
 support, XYZ passes, Float32 arithmetic, nearest-even stores and zero
 exterior. See the [independent settings and workspace formulas](../spec/operations/gaussian-3d.md#rust-calls).
-For five dense boundary modes use `gaussian::gaussian_with_boundary_into`
-with the default plan. Python supports [per-axis controls and floating
+
+**Physical boundaries.** Use the same rule for a volume and its windows.
+For example, `plan.boundary(Boundary::Periodic)` reads the last slice before
+the first. A window that crosses a periodic edge must cover that whole
+axis. The kernel borrows the opposite samples directly. Internal seams
+always use real neighbors.
+
+| Rust | Python | .NET | Outside the image |
+|---|---|---|---|
+| `Boundary::Zero` | `boundary="zero"` | `Boundary.Zero` | Supply zero. |
+| `Boundary::Reflect` | `boundary="reflect"` | `Boundary.Reflect` | Reflect and repeat the edge sample. |
+| `Boundary::Mirror` | `boundary="mirror"` | `Boundary.Mirror` | Reflect without repeating the edge sample. |
+| `Boundary::Nearest` | `boundary="nearest"` | `Boundary.Nearest` | Extend the closest edge sample. |
+| `Boundary::Periodic` | `boundary="periodic"` | `Boundary.Periodic` | Continue from the other end. |
+| `Boundary::Constant` | `boundary="constant"` | `Boundary.Constant` | Supply `cval`, or zero when no fill parameter exists. |
+
+The [boundary rules](../spec/operations/boundary.md) apply to Gaussian smoothing
+and cubic median filtering. Other operations can restrict the choice. For a
+nonzero Gaussian fill in Rust, use `gaussian::gaussian_with_boundary_into`.
+Python supports [per-axis controls and floating
 destinations](../spec/operations/dense-spatial.md#filter-axes) for integer sources.
 
-In Python, `cp.gaussian_into(src, 1.0, dst, mode="constant", cval=0)`
+In Python, `cp.gaussian_into(src, 1.0, dst, boundary="constant", cval=0)`
 changes only the exterior to zero. The .NET `Native.GaussianZyxInto`
-uses reflection. For StackProcessing's compact XYZ passes, use
+defaults to reflection. For StackProcessing's compact XYZ passes, use
 `Native.PlanGaussianAxis` and the [axis calls](../spec/operations/axis-pass.md).
 
 ### Median filter
@@ -775,8 +854,8 @@ zero is identity.
 
 The default exterior is zero, and each exterior zero counts as a vote.
 For half-sample reflection (repeat the edge), choose `Boundary::Reflect`
-with `median_with_boundary_into`, `mode="reflect"` in Python or
-`reflect: true` with .NET `MedianInto`. With radius one on the line
+with `median_with_boundary_into`, `boundary="reflect"` in Python or
+`boundary: Boundary.Reflect` with .NET `MedianInto`. With radius one on the line
 `[9, 2, 5]` the first median is 2 with zeros and 9 with reflection.
 Floating samples use total order by default. Python's `policy="propagate"`
 returns a NaN if any vote is NaN.
@@ -824,15 +903,16 @@ assert dst[2, 2, 2] == 62 and dst[0, 0, 0] == 0
 **Rust**
 
 ```rust
-use chunkprocessing::{median, View, ViewMut};
+use chunkprocessing::{Shape, median, View, ViewMut};
 
 let src: Vec<u16> = (0..125).collect();
-let input = View::new(&src, [5, 5, 5]).unwrap();
+let shape = Shape::new([5, 5, 5])?;
+let input = View::new(&src, shape)?;
 let mut dst = [0u16; 125];
-let n = median::median_preferred_scratch_len::<u16>(input.shape(), 2).unwrap();
+let n = median::median_preferred_scratch_len::<u16>(input.shape(), 2)?;
 let mut work = vec![0u16; n];
-let output = ViewMut::new(&mut dst, [5, 5, 5]).unwrap();
-median::median_into(input, 2, &mut work, output).unwrap();
+let output = ViewMut::new(&mut dst, shape)?;
+median::median_into(input, 2, &mut work, output)?;
 assert_eq!((dst[62], dst[0]), (62, 0));
 ```
 
@@ -881,7 +961,7 @@ import numpy as np
 import chunkprocessing as cp
 
 src = np.arange(35, dtype=np.uint16).reshape(5, 7)
-plan = cp.median_plan(src.dtype, size=3, mode="reflect")
+plan = cp.median_plan(src.dtype, size=3, boundary="reflect")
 work = np.empty(plan.workspace(src.shape), dtype=plan.workspace_dtype)
 dst = np.empty_like(src)
 plan.apply_into(src, dst, work)
@@ -949,8 +1029,8 @@ the three passes. Supply one `[f64; 3]` per position on the longest axis.
 Extra buffer capacity is ignored.
 
 ```rust
-use chunkprocessing::{morphology, View, ViewMut};
-let dims = [1, 2, 3];
+use chunkprocessing::{Shape, morphology, View, ViewMut};
+let dims = Shape::new([1, 2, 3])?;
 let mask = View::new(&[0u8, 1, 1, 1, 1, 1], dims)?;
 let mut line = [[0.; 3]; 3];
 let mut distances = [0.; 6];
@@ -1062,7 +1142,7 @@ let t = SymmetricMatrix3 {
     xy: [1., 0.], xz: [2., 0.], yz: [3., 0.],
 };
 let mut scores = [0.; 2];
-tensor_response3_into(t.as_slices(), TensorResponse::Forstner, &mut scores).unwrap();
+tensor_response3_into(t.as_slices(), TensorResponse::Forstner, &mut scores)?;
 assert_eq!(scores, [70. / 15., 1. / 3.]);
 ```
 
@@ -1152,7 +1232,7 @@ In Rust choose `Comparison::Greater` for the Python result or
 
 Rust also exposes [registration](../spec/operations/registration.md),
 PCA through `structure_tensor::Pca` and contiguous transforms through
-`fft::FftPlan`. See the [complete operation index](../spec/README.md)
+`fft::Plan` with the `fft` feature. See the [complete operation index](../spec/README.md)
 for additional Rust-only computations and experimental limits.
 
 ### Noise generation
@@ -1296,16 +1376,35 @@ Python builds. The published 0.1.0 packages predate these calls. Ordinary
 NumPy bool and UInt8 APIs are unchanged. Keep a chain packed to save
 conversions. A single short filter can be faster on bytes.
 
-Each row starts at bit zero of a native UInt64 word. A logical width of
-65 needs two words, including 63 unused high bits that must be zero on
-input. Slice active buffers exactly. Keep all destinations disjoint from
+In Rust, pass the same `Shape<D>` to `BinaryView::bytes(data, shape)`
+and `BinaryViewMut::packed(&mut packed_mask, shape)` to pack a mask with `copy_into`.
+Rust infers `D` from the shape. A shape of `[1, 64, 128]` gives a 3D mask
+with one plane, while `[64, 128]` gives a 2D mask.
+Use `BinaryView::canonical` to require 0 or 1. Otherwise any nonzero byte
+is foreground. Both views keep all 1–4 axes, and `shape()` returns the
+logical dimensions. Equal buffer lengths alone cannot establish that two
+masks align.
+
+Start with the left input and put the destination last. For numerical
+images, `a.compare_into(b, Relation::Equal, dst)` compares pixel values.
+For masks, `a.logic_into(b, Logic::And, dst)` combines foreground values.
+For example, the bytes 2 and 255 compare unequal, yet both count as
+foreground. Import `Relation` and `Logic` from `chunkprocessing::intensity`.
+
+Numerical inputs to these mask methods must be contiguous views at the
+origin. They may have unused trailing capacity. For padded input rows
+and a byte output, use the free `threshold_into` function with `ViewMut`.
+
+Each packed row starts at bit zero of a fresh `u64`. A row of 65 pixels
+needs two `u64` elements. The 63 unused high bits of the second element
+must be zero on input. Slice binary buffers to their exact active lengths. Keep all destinations disjoint from
 inputs and each other. [Binary image contract](../spec/operations/binary-images.md)
 
 | Operation | Rust | Python | .NET Native |
 |---|---|---|---|
 | Encode or decode | `BinaryView::copy_into` | `pack_mask_into`, `unpack_mask_into` | `PackMaskInto`, `UnpackMaskInto` |
-| UInt16 threshold | `BinaryViewMut::threshold_into` | `threshold_packed_into` (>) | `ThresholdPackedInto` (≥) |
-| UInt16 comparisons | `BinaryViewMut::compare_into` | `compare_packed_into` | `ComparePackedInto` |
+| UInt16 threshold | `View::threshold_into` | `threshold_packed_into` (>) | `ThresholdPackedInto` (≥) |
+| UInt16 comparisons | `View::compare_into` | `compare_packed_into` | `ComparePackedInto` |
 | AND, OR, XOR, difference | `BinaryView::logic_into` | `packed_logic_into` | `LogicPackedInto` |
 | Complement | `BinaryView::not_into` | `packed_not_into` | `NotPackedInto` |
 | Foreground count | `BinaryView::count` | `packed_count` | `CountPacked` |
@@ -1316,12 +1415,13 @@ For example, count pixels with value at least 128. Python uses a strict
 threshold, so the equivalent UInt16 level is 127.
 
 ```rust
-use chunkprocessing::{BinaryView, BinaryViewMut, Comparison};
-let src = [127u16, 128, 255];
-let mut words = [0u64];
-BinaryViewMut::packed(&mut words, 3).unwrap()
-    .threshold_into(&src, 128, Comparison::GreaterOrEqual).unwrap();
-assert_eq!(BinaryView::packed(&words, 3).unwrap().count(), 2);
+use chunkprocessing::{BinaryView, BinaryViewMut, Comparison, Shape, View};
+let shape = Shape::new([3])?;
+let src = View::new(&[127u16, 128, 255], shape)?;
+let mut packed_mask = [0u64];
+let dst = BinaryViewMut::packed(&mut packed_mask, shape)?;
+src.threshold_into(128, Comparison::GreaterOrEqual, dst)?;
+assert_eq!(BinaryView::packed(&packed_mask, shape)?.count(), 2);
 ```
 
 ```python
@@ -1337,12 +1437,12 @@ assert cp.packed_count(mask) == 2
 ```csharp
 using ChunkProcessing;
 ushort[] src = [127, 128, 255];
-Span<ulong> words = stackalloc ulong[1];
-Native.ThresholdPackedInto(src, 128, 3, words);
-Console.WriteLine(Native.CountPacked(words, 3)); // 2
+Span<ulong> packedMask = stackalloc ulong[1];
+Native.ThresholdPackedInto(src, 128, 3, packedMask);
+Console.WriteLine(Native.CountPacked(packedMask, 3)); // 2
 ```
 
-Python can also borrow caller storage with `cp.PackedMask(words, width)`.
+Python can also borrow caller storage with `cp.PackedMask(packed_mask, width)`.
 The shape property counts pixels and `mask.words` returns the original
 array. Packing accepts Boolean arrays, including noncanonical true bytes.
 .NET rejects mask bytes outside 0 and 1. Both unpack to 0/1.
@@ -1373,7 +1473,7 @@ the padding of its required inputs independently.
 The [Fourier transforms](../spec/operations/fft-plans.md) use unshifted
 frequencies and ZYX shapes. Forward is unscaled,
 inverse divides by the transformed sample count. Use Float32 for real data
-and Complex64 for spectra. A real plan stores only W/2 + 1 bins along X
+and Rust `Complex32` (NumPy `complex64`) for spectra. A real plan stores only W/2 + 1 bins along X
 (integer division). Keep the original spatial width for the inverse.
 
 **Composing complex samples in Rust.** Use `fft::compose_into` to combine
@@ -1384,27 +1484,28 @@ These operations work in every build.
 ```rust
 use chunkprocessing::fft;
 
-let mut samples = [[0.; 2]; 2];
-fft::compose_into(&[3., 1.], &[4., -2.], false, &mut samples).unwrap();
-assert_eq!(samples, [[3., 4.], [1., -2.]]);
+let mut samples = [fft::Complex32::default(); 2];
+fft::compose_into(&[3., 1.], &[4., -2.], false, &mut samples)?;
+assert_eq!(samples, [fft::Complex32::new(3., 4.), fft::Complex32::new(1., -2.)]);
 ```
 
 Use `fft::component_into` to extract one component, `fft::conjugate_into`
 to conjugate pairs and `fft::shift_into` to center frequencies.
-The dependency-free `fft::FftPlan` also works on these pairs.
 
 **Rust transforms with the `fft` feature.** For one transform, pass dense views. The functions prepare the
 transform, allocate temporary workspace and release both on return.
 The output always belongs to the caller.
 
 ```rust
-use chunkprocessing::{fft, View, ViewMut};
+use chunkprocessing::{Shape, fft, View, ViewMut};
 
 let x = [1.0; 30];
 let mut f = [fft::Complex32::default(); 18];
 let mut y = [0.0; 30];
-fft::forward_real_into(View::new(&x, [2,3,5])?, ViewMut::new(&mut f, [2,3,3])?)?;
-fft::inverse_real_consume(ViewMut::new(&mut f, [2,3,3])?, ViewMut::new(&mut y, [2,3,5])?)?;
+let spatial = Shape::new([2, 3, 5])?;
+let spectrum = Shape::new([2, 3, 3])?;
+fft::forward_real_into(View::new(&x, spatial)?, ViewMut::new(&mut f, spectrum)?)?;
+fft::inverse_real_consume(ViewMut::new(&mut f, spectrum)?, ViewMut::new(&mut y, spatial)?)?;
 ```
 
 The inverse above overwrites the spectrum. To keep it, use
@@ -1459,8 +1560,8 @@ For repeated transforms, prepare a plan once and reuse it.
 
 | Computation | Rust with `fft` | Python | .NET |
 |---|---|---|---|
-| Real XYZ | `fft::Plan::real([d,h,w])` | `cp.fft_plan((d,h,w))` | `FftPlan.RealXYZ(shape)` |
-| Complex XYZ | `fft::Plan::complex([d,h,w])` | `cp.fft_plan((d,h,w), real=False)` | `FftPlan.ComplexXYZ(shape)` |
+| Real XYZ | `fft::Plan::real(shape)` | `cp.fft_plan((d,h,w))` | `FftPlan.RealXYZ(shape)` |
+| Complex XYZ | `fft::Plan::complex(shape)` | `cp.fft_plan((d,h,w), real=False)` | `FftPlan.ComplexXYZ(shape)` |
 | One XY plane | Use depth one | Use depth one | `FftPlan.RealXY(h,w)` or `ComplexXY(h,w)` |
 | Complex Z in place | `fft::Plan::complex_1d(d)` | — | `FftPlan.ComplexZ(d)` |
 

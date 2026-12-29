@@ -1,6 +1,6 @@
 //! Single-axis cross-correlation with the fused arithmetic in spec/numerics.md.
 use super::{Accumulator, ConvolutionError, ConvolutionSample};
-use crate::PlaneWindow;
+use crate::{PlaneWindow, Shape, View, ViewMut};
 use std::ops::Range;
 
 /// Largest addressable odd Float32 slice on this target.
@@ -121,26 +121,30 @@ pub fn convolve_axis_plane_into<T: ConvolutionSample>(
 ///
 /// # Arguments
 ///
-/// * `src` — Active input samples in logical order, excluding unused capacity.
-/// * `[h, w]` — Positive plane height and width. X varies fastest.
+/// * `src` — Contiguous YX input plane at the origin.
 /// * `axis` — Spatial direction of the one-dimensional pass.
 /// * `taps` — Odd-length coefficients in sampling order, centered at the middle entry.
 /// * `boundary` — Extension rule at a physical image edge. Interior chunk seams require real
 ///   input samples.
-/// * `dst` — Exclusive output for one full XY plane.
+/// * `dst` — Contiguous output at the origin with the same shape as `src`.
+// CPU tuning: let callers reuse the checks from constructing both views.
+#[inline]
 pub fn convolve_xy_plane_into(
-    src: &[f32],
-    [h, w]: [usize; 2],
+    src: View<f32, 2>,
     axis: Axis,
     taps: &[f32],
     boundary: PlaneBoundary,
-    dst: &mut [f32],
+    dst: ViewMut<f32, 2>,
 ) -> Result<(), ConvolutionError> {
     if axis == Axis::Z {
         return Err(ConvolutionError::Shape);
     }
-    let table = [src];
-    let input = PlaneWindow::new([1, h, w], 0, &table).map_err(|err| match err {
+    let shape = src.shape();
+    let [h, w] = shape.extents();
+    let table = [src.into_packed().map_err(|_| ConvolutionError::Window)?];
+    let dst = dst.packed_for(shape).map_err(|_| ConvolutionError::Shape)?;
+    let domain = Shape::new([1, h, w]).map_err(|_| ConvolutionError::Shape)?;
+    let input = PlaneWindow::new(domain, 0, &table).map_err(|err| match err {
         crate::ImageError::Buffer => ConvolutionError::Window,
         _ => ConvolutionError::Shape,
     })?;
@@ -211,7 +215,7 @@ fn convolve<T: ConvolutionSample, const REPLICATE: bool>(
     taps: &[T::Weight],
     dst: &mut [T],
 ) -> Result<(), ConvolutionError> {
-    let [d, h, w] = src.dims();
+    let [d, h, w] = src.plane_extents();
     let need = axis_input_range(d, z, axis, taps.len())?;
     if dst.len() != h * w {
         return Err(ConvolutionError::Shape);

@@ -1,14 +1,14 @@
 //! Morphology, connected components, object edits and distance transforms.
 //!
 //! Use [Ball] for radial neighborhoods, [Rectangle] for axis-aligned boxes
-//! and [Neighborhood] for explicit offsets. [Mode] shares the boundary rules
+//! and [Neighborhood] for explicit offsets. [Boundary] shares the boundary rules
 //! of [crate::gaussian]. For radius-one extrema use [minimum_into] and [maximum_into].
 //!
 //! [label_into] and [edit_into] take a complete image. For a streamed scan,
 //! start with [label_plane_into] and [merge_label_faces]. [edt_into] computes
 //! distance to background. [signed_distance_slab_into] needs only a bounded halo.
 use crate::median::MedianSample;
-use crate::{region::Result, ImageError, Mode, RankStorage, Scalar, Shape, View, ViewMut};
+use crate::{region::Result, Boundary, ImageError, RankStorage, Scalar, Shape, View, ViewMut};
 
 pub use ball::{Ball, BallPass, BinaryContrast, BinaryFilter, BinaryOp, MorphologyError};
 pub use distance::{
@@ -176,7 +176,7 @@ fn dense_pair<'a, 'b, T, U>(
 }
 
 fn combine<T: Scalar>(
-    (mode, cval): (Mode, T),
+    (boundary, cval): (Boundary, T),
     plane: Option<&[T]>,
     out: &mut [T],
     w: usize,
@@ -195,7 +195,8 @@ fn combine<T: Scalar>(
     let end = w.saturating_sub(dx.max(0) as usize);
     for (y, row) in out.chunks_exact_mut(w).enumerate() {
         let Some(source) = plane.and_then(|p| {
-            mode.boundary(y, dy, p.len() / w)
+            boundary
+                .offset(y, dy, p.len() / w)
                 .map(|q| &p[q * w..(q + 1) * w])
         }) else {
             for v in row {
@@ -205,7 +206,7 @@ fn combine<T: Scalar>(
         };
         // CPU tuning: contiguous X spans keep the boundary rule outside the interior loop.
         let border = |x: usize, v: &mut T| {
-            *v = merge(*v, mode.boundary(x, dx, w).map_or(cval, |q| source[q]));
+            *v = merge(*v, boundary.offset(x, dx, w).map_or(cval, |q| source[q]));
         };
         for (x, v) in row[..start.min(w)].iter_mut().enumerate() {
             border(x, v);

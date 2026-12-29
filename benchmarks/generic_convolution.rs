@@ -77,13 +77,20 @@ fn main() {
                 let z = k / 2;
                 let origin = [z as u64, 0, 0];
                 let one = [1, W as u64, W as u64];
-                let kernel = View::new(&taps, [k as u64; 3]).unwrap();
+                let plane_shape = Shape::new(one).unwrap();
+                let domain = Shape::new(dims).unwrap();
+                let kernel = View::new(&taps, Shape::new([k as u64; 3]).unwrap()).unwrap();
                 let planes: Vec<_> = owners
                     .iter()
                     .enumerate()
-                    .map(|(i, p)| View::new(p, one).unwrap().at([i as u64, 0, 0]).unwrap())
+                    .map(|(i, p)| {
+                        View::new(p, plane_shape)
+                            .unwrap()
+                            .at([i as u64, 0, 0])
+                            .unwrap()
+                    })
                     .collect();
-                let window = Window::slabs(Shape::new(dims).unwrap(), 0, &planes).unwrap();
+                let window = Window::slabs(domain, 0, &planes).unwrap();
                 let old_planes: Vec<_> = owners
                     .iter()
                     .enumerate()
@@ -109,10 +116,9 @@ fn main() {
                         }),
                         ("plane", &|dst| {
                             convolve_plane_into(
-                                PlaneWindow::from_owners(shape, 0, &owners).unwrap(),
+                                PlaneWindow::from_owners(domain, 0, &owners).unwrap(),
                                 z,
-                                [k; 3],
-                                &taps,
+                                kernel,
                                 dst,
                             )
                             .unwrap()
@@ -132,7 +138,7 @@ fn main() {
                             convolve_windowed_into(
                                 window,
                                 kernel,
-                                ViewMut::new(dst, one).unwrap().at(origin).unwrap(),
+                                ViewMut::new(dst, plane_shape).unwrap().at(origin).unwrap(),
                             )
                             .unwrap()
                         }),
@@ -157,7 +163,7 @@ fn main() {
                         }),
                         ("axis", &|dst| {
                             convolve_axis_plane_into(
-                                PlaneWindow::from_owners(shape, 0, &owners[..1]).unwrap(),
+                                PlaneWindow::from_owners(domain, 0, &owners[..1]).unwrap(),
                                 0,
                                 Axis::X,
                                 &taps[..k],

@@ -103,14 +103,20 @@ fn spans<'a, T: AnalysisSample + 'a>(
     }
 }
 
-fn row<T: AnalysisSample>(k: &[f64], mode: super::Mode, fill: f64, line: &[T], out: &mut [T]) {
+fn row<T: AnalysisSample>(
+    k: &[f64],
+    boundary: super::Boundary,
+    fill: f64,
+    line: &[T],
+    out: &mut [T],
+) {
     let n = out.len();
     let r = k.len() / 2;
     let left = r.min(n);
     let right = n.saturating_sub(r).max(left);
     for x in (0..left).chain(right..n) {
         out[x] = T::truncate(smooth(k, |d| {
-            mode.boundary(x, d, n).map_or(fill, |q| line[q].into())
+            boundary.offset(x, d, n).map_or(fill, |q| line[q].into())
         }));
     }
     if left < right {
@@ -171,15 +177,16 @@ pub fn gaussian_propagate_into<T: AnalysisSample>(
         let needed = plan.workspace_len(crate::Shape::new(shape.map(|n| n as u64))?)?;
         if let Some(planes) = work.get_mut(..needed) {
             // Omitted axes may appear last, e.g. YX on a 2D array.
-            let mut modes = [super::Mode::Reflect; 3];
-            for (axis, mode) in p.passes {
-                modes[axis] = mode;
+            let mut modes = [super::Boundary::Reflect; 3];
+            for (axis, boundary) in p.passes {
+                modes[axis] = boundary;
             }
             let columns = |axis: usize, src: &[T], pos: usize, out: &mut [T]| {
                 let stride = out.len();
-                let mode = modes[axis];
-                spans(&plan.weights[axis], out, p.cval, |d| {
-                    mode.boundary(pos, d, shape[axis])
+                let boundary = modes[axis];
+                spans(&plan.weights[axis], out, boundary.fill(p.cval), |d| {
+                    boundary
+                        .offset(pos, d, shape[axis])
                         .map(|q| &src[q * stride..])
                 });
             };
@@ -190,12 +197,12 @@ pub fn gaussian_propagate_into<T: AnalysisSample>(
                 planes,
                 &plan,
                 columns,
-                |k, line, out| row(k, modes[2], p.cval, line, out),
+                |k, line, out| row(k, modes[2], modes[2].fill(p.cval), line, out),
             );
             return Ok(());
         }
     }
-    for (pass, (axis, mode)) in active.enumerate() {
+    for (pass, (axis, boundary)) in active.enumerate() {
         let len = shape[axis];
         let stride = shape[axis + 1..].iter().product::<usize>();
         let k = &plan.weights[axis];
@@ -208,14 +215,16 @@ pub fn gaussian_propagate_into<T: AnalysisSample>(
                 }
                 for i in 0..len {
                     dst[j + i * stride] = T::truncate(smooth(k, |d| {
-                        mode.boundary(i, d, len).map_or(p.cval, |q| {
-                            (if pass == 0 {
-                                src[j + q * stride]
-                            } else {
-                                work[q]
+                        boundary
+                            .offset(i, d, len)
+                            .map_or(boundary.fill(p.cval), |q| {
+                                (if pass == 0 {
+                                    src[j + q * stride]
+                                } else {
+                                    work[q]
+                                })
+                                .into()
                             })
-                            .into()
-                        })
                     }));
                 }
             }

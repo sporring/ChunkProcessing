@@ -1,8 +1,9 @@
 //! Single-threaded resident CPU measurements. Verify all samples outside timing.
+#[path = "../tests/support/fft_reference.rs"]
+mod fft_reference;
 use chunkprocessing::{
     color::map_rgb_into,
     derivative::{derivative_windowed_into, sobel_windowed_into},
-    fft::FftPlan,
     gaussian::box_filter,
     intensity::*,
     linear_algebra::magnitude_into,
@@ -14,6 +15,7 @@ use chunkprocessing::{
     structure_tensor::*,
     *,
 };
+use fft_reference::FftPlan;
 use std::{hint::black_box, time::Instant};
 
 fn measure<T>(
@@ -34,11 +36,10 @@ fn measure<T>(
 fn main() {
     println!("operation,samples,trial,ns");
     let [d, h, w] = [32usize, 64, 128];
-    let dims = [d as u64, h as u64, w as u64];
-    let shape = Shape::new(dims).unwrap();
+    let shape = Shape::new([d as u64, h as u64, w as u64]).unwrap();
     let n = shape.elements().unwrap();
     let x: Vec<f32> = (0..n).map(|i| (i % w) as f32).collect();
-    let src = Window::whole(&x, dims).unwrap();
+    let src = Window::whole(&x, shape).unwrap();
     let y = vec![4f32; n];
     let z = vec![0f32; n];
     let mut dst = vec![0f32; n];
@@ -93,12 +94,12 @@ fn main() {
         },
     );
     let input: Vec<u16> = x.iter().map(|&v| v as u16).collect();
-    let grid = Window::whole(&input, dims).unwrap();
+    let grid = Window::whole(&input, shape).unwrap();
     measure(
         "minimum",
         n,
         &mut vec![0; n],
-        |out| minimum_windowed_into(grid, [true; 3], ViewMut::new(out, dims).unwrap()).unwrap(),
+        |out| minimum_windowed_into(grid, [true; 3], ViewMut::new(out, shape).unwrap()).unwrap(),
         |out| {
             for (&v, &a) in out.iter().zip(&input) {
                 assert_eq!(v, a.saturating_sub(1))
@@ -113,7 +114,7 @@ fn main() {
         n,
         &mut dst,
         |out| {
-            plan.apply_windowed::<f32>(src, &mut work, ViewMut::new(out, dims).unwrap())
+            plan.apply_windowed::<f32>(src, &mut work, ViewMut::new(out, shape).unwrap())
                 .unwrap()
         },
         |out| {
@@ -135,7 +136,7 @@ fn main() {
         "derivative_x",
         n,
         &mut dst,
-        |out| derivative_windowed_into(src, 2, 1, ViewMut::new(out, dims).unwrap()).unwrap(),
+        |out| derivative_windowed_into(src, 2, 1, ViewMut::new(out, shape).unwrap()).unwrap(),
         |out| {
             for (i, &v) in out.iter().enumerate() {
                 let col = i % w;
@@ -165,7 +166,7 @@ fn main() {
         "sobel",
         n,
         &mut dst,
-        |out| sobel_windowed_into(src, ViewMut::new(out, dims).unwrap()).unwrap(),
+        |out| sobel_windowed_into(src, ViewMut::new(out, shape).unwrap()).unwrap(),
         |out| {
             for (i, &v) in out.iter().enumerate() {
                 let (a, b, c) = (i % w, i / w % h, i / w / h);
@@ -189,7 +190,7 @@ fn main() {
         n,
         &mut dst,
         |out| {
-            median_windowed_into(src, 1, &mut [0.; 27], ViewMut::new(out, dims).unwrap()).unwrap()
+            median_windowed_into(src, 1, &mut [0.; 27], ViewMut::new(out, shape).unwrap()).unwrap()
         },
         |out| {
             for (i, &v) in out.iter().enumerate() {
@@ -226,7 +227,7 @@ fn main() {
                 src,
                 shape,
                 Interpolation::Linear,
-                ViewMut::new(out, dims).unwrap(),
+                ViewMut::new(out, shape).unwrap(),
             )
             .unwrap()
         },
@@ -245,7 +246,7 @@ fn main() {
                     src,
                     &mut scratch,
                     SymmetricMatrix3::from_upper_triangle(
-                        out.each_mut().map(|s| ViewMut::new(s, dims).unwrap()),
+                        out.each_mut().map(|s| ViewMut::new(s, shape).unwrap()),
                     ),
                 )
                 .unwrap()
@@ -266,7 +267,7 @@ fn main() {
         },
     );
     let mask: Vec<_> = (0..n).map(|i| (i % 2) as u8).collect();
-    let masks = Window::whole(&mask, dims).unwrap();
+    let masks = Window::whole(&mask, shape).unwrap();
     let mut parents = vec![0; label_workspace_len(shape).unwrap()];
     measure(
         "labels",
@@ -276,7 +277,7 @@ fn main() {
             connected_components_windowed_into(
                 masks,
                 &mut parents,
-                ViewMut::new(out, masks.shape().extents()).unwrap(),
+                ViewMut::new(out, masks.shape()).unwrap(),
             )
             .unwrap();
         },
@@ -300,7 +301,7 @@ fn main() {
         &mut dst,
         |out| {
             for (i, slab) in out.chunks_mut(4 * h * w).enumerate() {
-                let view = ViewMut::new(slab, [4, h as u64, w as u64])
+                let view = ViewMut::new(slab, Shape::new([4, h as u64, w as u64]).unwrap())
                     .unwrap()
                     .at([4 * i as u64, 0, 0])
                     .unwrap();
@@ -313,7 +314,7 @@ fn main() {
             }
         },
     );
-    let mut fft = FftPlan::new([d, h, w], d).unwrap();
+    let mut fft = FftPlan::new(Shape::new([d as u64, h as u64, w as u64]).unwrap(), d).unwrap();
     let mut spectrum = vec![[0.; 2]; d * h * (w / 2 + 1)];
     measure(
         "packed_fft_roundtrip",

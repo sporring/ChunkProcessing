@@ -175,11 +175,11 @@ class Spatial(unittest.TestCase):
                 out = np.empty(a.shape, dtype)
                 work = np.full(6, -1, dtype)
                 expected = cp.gaussian_into(
-                    a.astype(dtype), (0, 0, 1), np.empty_like(out), mode="mirror"
+                    a.astype(dtype), (0, 0, 1), np.empty_like(out), boundary="mirror"
                 )
-                expected = cp.gaussian_into(expected, (0.6, 0, 0), np.empty_like(out), mode="wrap")
+                expected = cp.gaussian_into(expected, (0.6, 0, 0), np.empty_like(out), boundary="periodic")
                 cp.gaussian_into(
-                    a, (1, 0.6), out, axes=(-1, 0), mode=("mirror", "wrap"), scratch=work
+                    a, (1, 0.6), out, axes=(-1, 0), boundary=("mirror", "periodic"), scratch=work
                 )
                 self.assertEqual(work[-1], -1)
                 self.assertTrue(0 < out.max() < 1)

@@ -65,7 +65,7 @@ class Arrays(unittest.TestCase):
                 np.eye(2),
                 (0, -1),
                 order=4,
-                mode=mode,
+                boundary=mode,
                 cval=-3.5 if mode == "constant" else -4,
                 prefilter=True,
             )
@@ -204,7 +204,7 @@ class Arrays(unittest.TestCase):
                     size=(4, 3),
                     axes=(-1, 0),
                     origin=(1, -1),
-                    mode=("wrap", "constant"),
+                    boundary=("periodic", "constant"),
                     cval=v,
                 )
                 for u in (t, np.float32, np.float64) if t in INTS else (t,):
@@ -221,8 +221,8 @@ class Arrays(unittest.TestCase):
                         )
                         self.assertEqual(out[z, y, x], expect)
         for opts in [
-            {"size": (3, 3), "mode": ("wrap",)},
-            {"footprint": np.eye(3, dtype=bool), "mode": ("wrap", "reflect")},
+            {"size": (3, 3), "boundary": ("periodic",)},
+            {"footprint": np.eye(3, dtype=bool), "boundary": ("periodic", "reflect")},
         ]:
             with self.assertRaises(ValueError):
                 cp.grey_plan("minimum", np.uint8, **opts).workspace((3, 4))
@@ -264,7 +264,7 @@ class Arrays(unittest.TestCase):
                     "axes": (1, 0),
                     "order": (1, 0),
                     "radius": 1,
-                    "mode": ("nearest", "mirror"),
+                    "boundary": ("nearest", "mirror"),
                 }
                 with self.assertRaises(ValueError):
                     cp.gaussian_derivative_into(a, 1, dst, **opts, scratch=np.empty(8, u))
@@ -285,7 +285,7 @@ class Arrays(unittest.TestCase):
             dst = np.empty_like(a)
             for sigma in [0.5, 1.0, 2.0]:
                 cp.gaussian_derivative_into(
-                    a, sigma, dst, axes=(1,), order=6, radius=6, mode="constant"
+                    a, sigma, dst, axes=(1,), order=6, radius=6, boundary="constant"
                 )
                 x = np.arange(-6, 7) / sigma
                 g = np.exp(-x * x / 2)
@@ -298,7 +298,7 @@ class Arrays(unittest.TestCase):
     def test_strict_storage_and_replay(self):
         src = np.array([[0, 2**32 - 1, 2**24 + 1, 2**24 + 2], [3, 4, 5, 6]], np.uint32)
         original = src.copy()
-        p = cp.grey_plan("maximum", src.dtype, size=(4, 4), mode=("mirror", "nearest"))
+        p = cp.grey_plan("maximum", src.dtype, size=(4, 4), boundary=("mirror", "nearest"))
         work = np.zeros(p.workspace(src.shape), src.dtype)
         for out in (
             src.view(np.float32),
@@ -339,7 +339,7 @@ class Arrays(unittest.TestCase):
             axes=(-1, 0),
             radius=(6, 3),
             order=(6, 1),
-            mode="constant",
+            boundary="constant",
         )
         x = np.arange(-6, 7, dtype=float)
         y = np.arange(-3, 4, dtype=float)

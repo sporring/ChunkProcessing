@@ -1,4 +1,5 @@
 //! Additional pilot and independent six-face flood-fill oracle.
+use chunkprocessing::Shape;
 use chunkprocessing::{
     median::median_windowed_into,
     morphology::{connected_components_windowed_into, label_workspace_len},
@@ -35,7 +36,7 @@ fn flood(mask: &[u8], n: usize, out: &mut [u32]) {
 fn main() {
     let args: Vec<_> = std::env::args().collect();
     let n: usize = args[2].parse().unwrap();
-    let dims = [n as u64; 3];
+    let dims = Shape::new([n as u64; 3]).unwrap();
     let rounds: usize = args[5].parse().unwrap();
     let mut output = BufWriter::new(File::create(&args[4]).unwrap());
     if args[1] == "median" {
@@ -76,7 +77,7 @@ fn main() {
                 connected_components_windowed_into(
                     mask,
                     &mut scratch,
-                    ViewMut::new(&mut dst, mask.shape().extents()).unwrap(),
+                    ViewMut::new(&mut dst, mask.shape()).unwrap(),
                 )
                 .unwrap();
                 println!("ms {}", t.elapsed().as_secs_f64() * 1000.);

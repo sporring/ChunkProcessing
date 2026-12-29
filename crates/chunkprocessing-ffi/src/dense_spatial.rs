@@ -29,15 +29,14 @@ unsafe fn labels<T: OrderedSample, L: morphology::Label>(
         range(work, len)?,
         range(count, 1)?,
     ])?;
-    let view = View::new(src, shape.extents()).map_err(|_| INVALID)?;
+    let view = View::new(src, shape).map_err(|_| INVALID)?;
     // SAFETY: exclusive spans checked above, including the scalar result.
     unsafe {
         let n = chunkprocessing::morphology::label_into(
             view,
             k,
             slice::from_raw_parts_mut(work, len),
-            ViewMut::new(slice::from_raw_parts_mut(dst, src.len()), shape.extents())
-                .map_err(|_| INVALID)?,
+            ViewMut::new(slice::from_raw_parts_mut(dst, src.len()), shape).map_err(|_| INVALID)?,
         )
         .map_err(|_| INVALID)?;
         count.write(n as u64);
@@ -125,10 +124,10 @@ macro_rules! segmentation {
                 // SAFETY: ranges checked above. A trailing incomplete triple is unused.
                 unsafe {
                     morphology::edt_into(
-                        View::new(slice::from_raw_parts(src, size(n)?), shape.extents())
+                        View::new(slice::from_raw_parts(src, size(n)?), shape)
                             .map_err(|_| INVALID)?,
                         slice::from_raw_parts_mut(work.cast(), size(len)? / 3),
-                        ViewMut::new(slice::from_raw_parts_mut(dst, size(m)?), shape.extents())
+                        ViewMut::new(slice::from_raw_parts_mut(dst, size(m)?), shape)
                             .map_err(|_| INVALID)?,
                     )
                     .map_err(|_| INVALID)
@@ -170,7 +169,7 @@ macro_rules! boxes {
                 // SAFETY: checked count, alignment and pairwise disjointness.
                 unsafe {
                     morphology::boxes_rank_into(
-                        View::new(slice::from_raw_parts(src, size(n)?), shape.extents())
+                        View::new(slice::from_raw_parts(src, size(n)?), shape)
                             .map_err(|_| INVALID)?,
                         slice::from_raw_parts_mut(lo, rows),
                         slice::from_raw_parts_mut(hi, rows),
@@ -227,7 +226,7 @@ unsafe fn sample_mapping<'a>(
 // strides and shape because the innermost step may exceed one element.
 macro_rules! sample_source {
     ($input:expr, $shape:expr) => {
-        View::new($input, $shape.extents()).map_err(|_| INVALID)?
+        View::new($input, $shape).map_err(|_| INVALID)?
     };
     ($input:expr, $shape:expr, $steps:ident) => {
         $input
@@ -306,7 +305,7 @@ macro_rules! sample {
                             exterior,
                             fill,
                         },
-                        ViewMut::new(slice::from_raw_parts_mut(dst, size(m)?), output.extents())
+                        ViewMut::new(slice::from_raw_parts_mut(dst, size(m)?), output)
                             .map_err(|_| INVALID)?,
                     )
                     .map_err(|_| INVALID)
@@ -399,7 +398,7 @@ macro_rules! spline {
                         )?)?,)?
                         map,
                         slice::from_raw_parts_mut(work, len),
-                        ViewMut::new(slice::from_raw_parts_mut(dst, m), output.extents())
+                        ViewMut::new(slice::from_raw_parts_mut(dst, m), output)
                             .map_err(|_| INVALID)?,
                     )
                     .map_err(|_| INVALID)

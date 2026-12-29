@@ -50,9 +50,9 @@ int count = Native.StrictMaximaPlaneInto(shape2, previous, score, next, 0.1, off
 The XY overload takes Shape2, ReadOnlySpan<float>, Axis (X or Y),
 ReadOnlySpan<float> (finite odd taps), PlaneBoundary, Span<float>.
 The gradient overload adds PlaneBoundary before the three destinations.
-Rust `convolve_xy_plane_into(src, [h,w], axis, taps, boundary, dst)`
+Rust `convolve_xy_plane_into(src, axis, taps, boundary, dst)`
 and `derivative::gradient_plane_with_boundary_into(src, z, boundary, dst)`
-use usize coordinates. The XY call borrows one f32 slice and the gradient borrows a [plane window](../windows.md#full-xy-plane-windows). Apply [axis](axis-pass.md)
+use the same boundary choices. The XY call takes matching contiguous origin-zero `View<f32,2>` and `ViewMut<f32,2>`. The gradient borrows a [plane window](../windows.md#full-xy-plane-windows). Apply [axis](axis-pass.md)
 tap order with Float32 FMA. No padded image.
 
 ## Response
@@ -98,7 +98,7 @@ identical finite components and scores across partitions on the same build.
 
 `Native.StrictMaximaPlaneInto(Shape2, previous, center, next, double threshold,
 Span<int> indices)` takes three ReadOnlySpan<float> and returns int count.
-Rust `keypoints::strict_maxima_plane_into([&[f32];3], [h,w], f64, &mut [i32])`
+Rust `keypoints::strict_maxima_plane_into([&[f32];3], Shape<2>, f64, &mut [i32])`
 returns a checked usize count. Positive extents, exact area per plane,
 largest flat offset ≤ Int32.MaxValue and capacity ≥ max(h−2,0)·max(w−2,0).
 An extent below three gives zero points. Require double(center) ≥ threshold
@@ -151,7 +151,7 @@ Use existing stencil order and six-component layout.
   Empty lower means first scale, empty upper means last, never both.
   Only the caller knows which endpoints are real. Reject partial triples.
   Rust `keypoints::strict_scale_extrema_plane_into(lower, current,
-  upper, [h,w], contrast, indices)` uses optional outer triples of borrowed slices.
+  upper, shape, contrast, indices)` uses a shared YX `Shape<2>` and optional outer triples of borrowed slices.
   Require finite nonnegative contrast. Use |double(center)| ≥ contrast,
   strict maximum OR strict minimum against all 80 neighbors (53 at ends),
   independently of sign. A NaN cannot qualify or veto. Reject ties, skip

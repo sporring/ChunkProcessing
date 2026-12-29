@@ -14,7 +14,7 @@ DATA = json.loads(
     ).read_text()
 )
 TYPES = ("u1", "i1", "u2", "i2", "u4", "i4", "f4", "f8")
-MODES = ("reflect", "nearest", "constant", "mirror", "wrap")
+MODES = ("reflect", "nearest", "constant", "mirror", "periodic")
 
 
 class TestFilters(unittest.TestCase):
@@ -36,7 +36,7 @@ class TestFilters(unittest.TestCase):
             self.assertTrue((work[8:] == 42).all() and (storage[[0, -1]] == 42).all())
             a = np.array([4, 7, 9], dtype).reshape(1, 1, 3)
             out = np.empty_like(a)
-            cp.median_plan(dtype, 3, mode="constant").apply_into(a, out)
+            cp.median_plan(dtype, 3, boundary="constant").apply_into(a, out)
             np.testing.assert_array_equal(
                 out.ravel(), DATA["constant_singleton_median"]
             )
@@ -87,7 +87,7 @@ class TestFilters(unittest.TestCase):
             )
             self.assertTrue(np.signbit(out[0, :2]).all())
             np.testing.assert_array_equal(out, [[-0.0, -0.0, np.inf, -np.inf, -np.inf]])
-            cp.grey_plan("maximum", dtype, size=(1, 2), mode="wrap").apply_into(
+            cp.grey_plan("maximum", dtype, size=(1, 2), boundary="periodic").apply_into(
                 src, out
             )
             np.testing.assert_array_equal(out, [[0.0, 0.0, np.inf, np.nan, np.nan]])
@@ -118,26 +118,26 @@ class TestFilters(unittest.TestCase):
             "reflect": [1.0, 5.0, 10.0],
             "nearest": [1.0, 5.0, 10.0],
             "mirror": [2.0, 5.0, 8.0],
-            "wrap": [4.0, 5.0, 7.0],
+            "periodic": [4.0, 5.0, 7.0],
             "constant": [3.0, 5.0, 9.0],
         }.items():
             result = cp.gaussian_into(
-                line, (0, sigma), np.empty_like(line), mode=mode, radius=1, cval=8
+                line, (0, sigma), np.empty_like(line), boundary=mode, radius=1, cval=8
             )
             np.testing.assert_allclose(result, [expected], rtol=0, atol=1e-14)
 
         for dtype in TYPES:
             src = np.arange(30, dtype=dtype).reshape(2, 3, 5)
             for mode in MODES:
-                kw = {"mode": mode, "cval": 17, "radius": (3, 5, 2)}
+                kw = {"boundary": mode, "cval": 17, "radius": (3, 5, 2)}
                 out = np.empty_like(src)
                 old = src
                 for sigma in ((1, 0, 0), (0, 1.1, 0), (0, 0, 1.2)):
                     old = cp.gaussian_into(old, sigma, np.empty_like(src), **kw)
                 self.assertIs(cp.gaussian_into(src, (1, 1.1, 1.2), out, **kw), out)
                 np.testing.assert_array_equal(old, out)
-                two = cp.gaussian_into(src[0], 1, np.empty_like(src[0]), mode=mode)
-                three = cp.gaussian_into(src[:1], (0, 1, 1), out[:1], mode=mode)
+                two = cp.gaussian_into(src[0], 1, np.empty_like(src[0]), boundary=mode)
+                three = cp.gaussian_into(src[:1], (0, 1, 1), out[:1], boundary=mode)
                 np.testing.assert_array_equal(two, three[0])
 
     def test_invalid_before_write(self):
@@ -146,7 +146,7 @@ class TestFilters(unittest.TestCase):
         for kw in (
             {"size": 0},
             {"size": 2, "origin": 1},
-            {"size": 2, "mode": "bad"},
+            {"size": 2, "boundary": "bad"},
             {"footprint": np.zeros((2, 2), bool)},
             {"size": 1, "footprint": a},
             {"size": 2, "cval": -1},
@@ -160,8 +160,8 @@ class TestFilters(unittest.TestCase):
             lambda: p.apply_into(a, b, a.ravel()),
             lambda: p.apply_into(a, b, b.ravel()),
             lambda: p.apply_into(a[:, :, ::-1], b),
-            lambda: cp.gaussian_into(a, 1, b, mode="wrap", scratch=b.ravel()[:23]),
-            lambda: cp.gaussian_into(a, 1, b, mode="constant", scratch=b.ravel()),
+            lambda: cp.gaussian_into(a, 1, b, boundary="periodic", scratch=b.ravel()[:23]),
+            lambda: cp.gaussian_into(a, 1, b, boundary="constant", scratch=b.ravel()),
             lambda: cp.sobel_magnitude_into(a, a),
             lambda: cp.sobel_magnitude_into(a, b, a.ravel()),
             lambda: cp.sobel_magnitude_into(a.astype("i4"), b),

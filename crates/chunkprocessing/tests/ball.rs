@@ -1,10 +1,11 @@
 use chunkprocessing::{
     morphology::{Ball, BinaryFilter, BinaryFilter::*, BinaryOp, Operation},
-    PlaneWindow, Shape, View, ViewMut,
+    BinaryView, BinaryViewMut, PlaneWindow, Shape, View, ViewMut,
 };
 
 #[test]
 fn opening_and_closing_do_not_walk() {
+    let shape = Shape::new([17; 3]).unwrap();
     let mut cube = [0u64; 17 * 17];
     for z in 6..=10 {
         for y in 6..=10 {
@@ -19,7 +20,12 @@ fn opening_and_closing_do_not_walk() {
             Ball::new(1)
                 .unwrap()
                 .approximate()
-                .apply_packed(&a, [17; 3], op, &mut work, &mut b)
+                .apply_packed(
+                    BinaryView::packed(&a, shape).unwrap(),
+                    op,
+                    &mut work,
+                    BinaryViewMut::packed(&mut b, shape).unwrap(),
+                )
                 .unwrap();
             assert!(b == cube, "{op:?} translated the block");
             std::mem::swap(&mut a, &mut b);
@@ -96,8 +102,12 @@ fn dense_streaming_and_packed_agree() {
                         let mut next = vec![vec![99; h * w]; d];
                         for (z, out) in next.iter_mut().enumerate() {
                             let range = pass.input_range(kind, d, z).unwrap();
-                            let win = PlaneWindow::from_owners(dims, range.start, &planes[range])
-                                .unwrap();
+                            let win = PlaneWindow::from_owners(
+                                Shape::new(dims.map(|n| n as u64)).unwrap(),
+                                range.start,
+                                &planes[range],
+                            )
+                            .unwrap();
                             pass.apply(win, kind, z, out).unwrap();
                         }
                         planes = next;
@@ -111,21 +121,26 @@ fn dense_streaming_and_packed_agree() {
                         assert!(expected == oracle_out);
                     }
                     let mut out = vec![99; a.len()];
-                    let mut work =
-                        vec![0; ball.workspace_len(op, Shape::new(shape).unwrap()).unwrap()];
+                    let volume = Shape::new(shape).unwrap();
+                    let mut work = vec![0; ball.workspace_len(op, volume).unwrap()];
                     let bits = pack(&a);
                     let mut words = vec![!0; bits.len()];
-                    let mut temp = vec![0; ball.packed_workspace_len(filter, dims).unwrap()];
+                    let mut temp = vec![0; ball.packed_workspace_len(filter, volume).unwrap()];
                     let before = allocations::count();
                     ball.apply(
-                        View::new(&a, shape).unwrap(),
+                        View::new(&a, volume).unwrap(),
                         op,
                         &mut work,
-                        ViewMut::new(&mut out, shape).unwrap(),
+                        ViewMut::new(&mut out, volume).unwrap(),
                     )
                     .unwrap();
-                    ball.apply_packed(&bits, dims, filter, &mut temp, &mut words)
-                        .unwrap();
+                    ball.apply_packed(
+                        BinaryView::packed(&bits, volume).unwrap(),
+                        filter,
+                        &mut temp,
+                        BinaryViewMut::packed(&mut words, volume).unwrap(),
+                    )
+                    .unwrap();
                     assert_eq!(before, allocations::count());
                     assert!(out == expected, "{filter:?} {ball:?}");
                     assert_eq!(words, pack(&expected), "{filter:?} {ball:?}");
@@ -140,19 +155,31 @@ fn typed_shortcuts_and_errors() {
     let exact = Ball::new(1).unwrap();
     let mut a = [0i16; 27];
     a[13] = 100;
-    let src = View::new(&a, [3; 3]).unwrap();
+    let src = View::new(&a, Shape::new([3; 3]).unwrap()).unwrap();
     let mut out = [99; 27];
     assert!(exact
-        .open(src, &mut [0; 26], ViewMut::new(&mut out, [3; 3]).unwrap())
+        .open(
+            src,
+            &mut [0; 26],
+            ViewMut::new(&mut out, Shape::new([3; 3]).unwrap()).unwrap()
+        )
         .is_err());
     assert_eq!(out, [99; 27]);
     exact
-        .dilate(src, &mut [], ViewMut::new(&mut out, [3; 3]).unwrap())
+        .dilate(
+            src,
+            &mut [],
+            ViewMut::new(&mut out, Shape::new([3; 3]).unwrap()).unwrap(),
+        )
         .unwrap();
     assert_eq!(out.iter().filter(|&&v| v == 100).count(), 7);
     exact
         .xy()
-        .maximum(src, &mut [], ViewMut::new(&mut out, [3; 3]).unwrap())
+        .maximum(
+            src,
+            &mut [],
+            ViewMut::new(&mut out, Shape::new([3; 3]).unwrap()).unwrap(),
+        )
         .unwrap();
     assert_eq!(out.iter().filter(|&&v| v == 100).count(), 5);
     assert!(Ball::new(33).is_err());
@@ -161,7 +188,7 @@ fn typed_shortcuts_and_errors() {
     let pass = exact.decompose().next().unwrap();
     assert!(pass
         .dilate(
-            PlaneWindow::new([3, 1, 1], 1, &[&[0]]).unwrap(),
+            PlaneWindow::new(Shape::new([3, 1, 1]).unwrap(), 1, &[&[0]]).unwrap(),
             1,
             &mut mask
         )
@@ -189,14 +216,19 @@ fn approximation_is_an_explicit_per_sweep_choice() {
     assert_eq!(approx.xy().passes(Dilate).count(), 2);
 
     // Check an exact 65-plane diameter at both Z boundaries and a word seam.
-    let shape = [65, 1, 65];
+    let shape = Shape::new([65, 1, 65]).unwrap();
     let mut src = [0u64; 130];
     src[2 * 32 + 1] = 1;
     let mut out = [u64::MAX; 131];
     let before = allocations::count();
     Ball::new(32)
         .unwrap()
-        .apply_packed(&src, shape, Dilate, &mut [], &mut out[..130])
+        .apply_packed(
+            BinaryView::packed(&src, shape).unwrap(),
+            Dilate,
+            &mut [],
+            BinaryViewMut::packed(&mut out[..130], shape).unwrap(),
+        )
         .unwrap();
     assert_eq!(before, allocations::count());
     for z in 0..65i32 {

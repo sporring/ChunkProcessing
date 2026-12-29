@@ -1,7 +1,11 @@
 //! Exercise the public reusable plans with one worker. The untimed reference
 //! uses the independent Float64 radix-2/Bluestein implementation.
+#[path = "../../tests/support/fft_reference.rs"]
+mod fft_reference;
 use super::allocations;
-use chunkprocessing::fft::{Complex32 as C, FftPlan, Plan};
+use chunkprocessing::fft::{Complex32 as C, Plan};
+use chunkprocessing::Shape;
+use fft_reference::FftPlan;
 use std::time::Instant;
 
 fn timed(f: impl FnOnce()) -> u128 {
@@ -88,14 +92,14 @@ fn real(n: usize, rows_only: bool, samples: usize) {
     let mut dst = vec![0.; src.len()];
     let mut spectrum = vec![C::default(); src.len() / spatial * packed];
     let mut oracle = vec![[0.; 2]; spectrum.len()];
-    let mut reference = FftPlan::new(shape, d).unwrap();
+    let mut reference = FftPlan::new(Shape::new(shape.map(|n| n as u64)).unwrap(), d).unwrap();
     for (a, b) in src
         .chunks_exact(spatial)
         .zip(oracle.chunks_exact_mut(packed))
     {
         reference.forward_real_into(a, b).unwrap();
     }
-    let plan = Plan::real(shape).unwrap();
+    let plan = Plan::real(Shape::new(shape.map(|n| n as u64)).unwrap()).unwrap();
     let mut row = vec![0.; w];
     let mut work = vec![C::default(); plan.work_len(false).max(plan.work_len(true))];
     for visit in 0..samples + 2 {
@@ -137,7 +141,7 @@ fn real(n: usize, rows_only: bool, samples: usize) {
 fn strided(n: usize, width: usize, y: bool, samples: usize) {
     let src = signal(2 * n * width);
     let mut oracle = vec![[0.; 2]; n * width];
-    let mut reference = FftPlan::new([1, 1, n], 1).unwrap();
+    let mut reference = FftPlan::new(Shape::new([1, 1, n as u64]).unwrap(), 1).unwrap();
     let mut line = vec![[0.; 2]; n];
     for j in 0..width {
         for (i, v) in line.iter_mut().enumerate() {

@@ -4,8 +4,32 @@ using System.Runtime.InteropServices;
 
 namespace ChunkProcessing;
 
+/// <summary>Sampling rule at physical image edges. Interior seams always use real neighbors.</summary>
+public enum Boundary : byte
+{
+    /// <summary>Use exterior zeros.</summary>
+    Zero,
+    /// <summary>Reflect with the edge repeated.</summary>
+    Reflect,
+    /// <summary>Reflect without repeating the edge.</summary>
+    Mirror,
+    /// <summary>Extend the nearest edge sample.</summary>
+    Nearest,
+    /// <summary>Repeat the image periodically. A wrapped Z halo requires full depth.</summary>
+    Periodic,
+    /// <summary>Use the supplied constant, or zero when no fill value is specified.</summary>
+    Constant,
+}
+
 public static unsafe partial class Native
 {
+    private static byte ArrayBoundary(Boundary boundary) => boundary switch
+    {
+        Boundary.Zero => 5,
+        >= Boundary.Reflect and <= Boundary.Constant => (byte)(boundary - 1),
+        _ => throw new ArgumentOutOfRangeException(nameof(boundary)),
+    };
+
     private enum RegionOp : ulong
     {
         Resize = 1,
@@ -203,14 +227,14 @@ public static unsafe partial class Native
     /// <param name="radius">Support in samples on either side of the center.</param>
     /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     /// <param name="scratch">Typed selection buffer. Use MedianRequirementsFor for the minimum or MedianPreferredScratchLength for the fast path.</param>
-    /// <param name="reflect">Repeat the edge sample when reflecting. False counts exterior zeros.</param>
+    /// <param name="boundary">Physical edge rule. Supply all Z planes when periodic support crosses an end.</param>
     /// <param name="workspace">Eight-byte-aligned bytes from WindowWorkspaceBytes(slabs.Length). Omit only if the result is zero.</param>
     public static void MedianWindowInto<T>(Shape3 shape, ReadOnlySpan<Plane> slabs, ulong z, uint radius,
-        Span<T> dst, Span<T> scratch, bool reflect = false, Span<byte> workspace = default) where T : unmanaged
+        Span<T> dst, Span<T> scratch, Boundary boundary = Boundary.Zero, Span<byte> workspace = default) where T : unmanaged
     {
         var call = RegionFor<T>(shape, RegionOp.Median, z);
         call.A = radius;
-        call.B = reflect ? 1UL : 0;
+        call.B = (byte)boundary;
         fixed (T* p = dst, w = scratch)
         {
             call.Dst[0] = Loan.Of(p, dst.Length);
@@ -219,7 +243,7 @@ public static unsafe partial class Native
         }
     }
 
-    /// <summary>Reflected ZYX smoothing. Supply the same triples and scratch as GaussianZyxInto.</summary>
+    /// <summary>ZYX smoothing with reflection by default. Supply the same triples and scratch as GaussianZyxInto.</summary>
     /// <param name="shape">Logical depth, height and width in pixels, including planes outside this call.</param>
     /// <param name="slabs">Consecutive full-XY slabs with global starting Z, including required neighbors.</param>
     /// <param name="z">Zero-based global Z of the first output plane.</param>
@@ -228,12 +252,14 @@ public static unsafe partial class Native
     /// <param name="scratch">One typed XY plane for each active axis after the first.</param>
     /// <param name="radius">ZYX half widths or an empty span for automatic support.</param>
     /// <param name="workspace">Eight-byte-aligned bytes from WindowWorkspaceBytes(slabs.Length). Omit only if the result is zero.</param>
+    /// <param name="boundary">Physical edge rule. Supply all Z planes when periodic support crosses an end.</param>
     public static void GaussianZyxWindowInto<T>(Shape3 shape, ReadOnlySpan<Plane> slabs, ulong z,
         ReadOnlySpan<double> sigma, Span<T> dst, Span<T> scratch, ReadOnlySpan<ulong> radius = default,
-        Span<byte> workspace = default) where T : unmanaged
+        Span<byte> workspace = default, Boundary boundary = Boundary.Reflect) where T : unmanaged
     {
         if (sigma.Length != 3 || radius.Length is not (0 or 3)) throw new ArgumentException("Expected ZYX triples.");
         var call = RegionFor<T>(shape, RegionOp.Gaussian, z);
+        call.Real[3] = ArrayBoundary(boundary);
         for (int i = 0; i < 3; ++i) call.Real[i] = sigma[i];
         call.A = call.B = call.C = ulong.MaxValue;
         if (!radius.IsEmpty) (call.A, call.B, call.C) = (radius[0], radius[1], radius[2]);

@@ -17,10 +17,11 @@ git archive "$base" crates/chunkprocessing/src benchmarks/packed tests/support |
     rustc -Vv
     uname -msr
 } > "$out/host.txt"
+python3 -B benchmarks/rustc_deps.py "$out/deps.args"
 build() {
-    rustc -O --edition 2021 --crate-name chunkprocessing --crate-type rlib \
+    rustc "@$out/deps.args" -O --edition 2021 --crate-name chunkprocessing --crate-type rlib \
         crates/chunkprocessing/src/lib.rs --out-dir "$out"
-    rustc -O --edition 2021 --extern chunkprocessing="$out/libchunkprocessing.rlib" \
+    rustc "@$out/deps.args" -O --edition 2021 --extern chunkprocessing="$out/libchunkprocessing.rlib" \
         benchmarks/packed/main.rs -o "$out/$1"
 }
 (cd "$root" && build old)

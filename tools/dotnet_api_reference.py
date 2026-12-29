@@ -24,27 +24,27 @@ ALIASES = {
 }
 INTRO = """# .NET API reference
 
-Import `ChunkProcessing`. Start with `Native` for synchronous numerical calls.
-The [API guide](../API.md) shows examples in context. This reference describes
-v0.2.0 in development and includes the separate TIFF, Zarr and HDF5 packages.
+Import the `ChunkProcessing` namespace and use `Native` for synchronous
+numerical operations. The [API guide](../API.md) introduces the design and
+provides examples. This reference describes v0.2.0 in development, including
+the separate TIFF, Zarr and HDF5 packages.
 
-Pass only the active part of a pooled buffer. Keep borrowed inputs unchanged
-and output and scratch spans disjoint until the call returns. Use `Shape3`
-in depth, height, width order with X contiguous. A plane descriptor points
-into a managed byte array. Its offset and length count bytes. Typed spans
-count elements. See the [binding contract](../../spec/bindings.md) for type,
-coverage and error rules.
+For pooled buffers, pass a span over the active elements. Keep inputs unchanged
+and keep output and scratch spans disjoint until the call returns. `Shape3`
+uses depth, height, width order, with X contiguous. Plane descriptors refer to
+managed byte arrays, so their offsets and lengths are measured in bytes. Typed
+span lengths are measured in elements. The [binding contract](../../spec/bindings.md)
+describes supported types, required coverage and error handling.
 
-Overloads with identical parameter descriptions share one explanation.
-Use the declaration to check the return type and any optional arguments.
-Generic constraints describe the managed representation. The operation
-determines which numeric types the native build accepts.
+Overloads that share a contract are documented together. Check each declaration
+for its return type and optional arguments. Generic constraints describe the
+managed representation, and each operation specifies its supported numeric types.
 
 If `Native.IsAvailable` is false, inspect `Native.UnavailableReason` before
-calling a numerical method. Invalid spans, kernels or overlapping buffers
-can raise `ArgumentException`. Discard partial results after an execution
-failure, including accumulators after overflow. Dispose readers, writers
-and FFT plans when finished.
+calling a numerical method. Invalid spans, kernels and overlapping buffers can
+raise `ArgumentException`. Discard partial results after an execution failure,
+including accumulators after overflow. Dispose readers, writers and FFT plans
+when they are no longer needed.
 """
 
 

@@ -7,11 +7,14 @@ use std::{collections::hash_map::RandomState, hash::BuildHasher};
 /// Use one generator per worker. No synchronization or heap storage is needed.
 ///
 /// ```
+/// # fn main() -> Result<(), chunkprocessing::ImageError> {
 /// use chunkprocessing::noise::{add_poisson_into, RandomGenerator};
 /// let mut rng = RandomGenerator::seeded(42);
 /// let mut dst = [0u16; 4];
-/// add_poisson_into(&[1, 2], 3., &mut rng, &mut dst[..2]).unwrap();
-/// add_poisson_into(&[3, 4], 3., &mut rng, &mut dst[2..]).unwrap();
+/// add_poisson_into(&[1, 2], 3., &mut rng, &mut dst[..2])?;
+/// add_poisson_into(&[3, 4], 3., &mut rng, &mut dst[2..])?;
+/// # Ok(())
+/// # }
 /// ```
 pub struct RandomGenerator {
     seed: u64,

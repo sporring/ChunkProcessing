@@ -2,8 +2,23 @@
 use super::*;
 use chunkprocessing::{
     intensity::{Logic, Relation},
-    BinaryOp, BinaryView as Mask, BinaryViewMut as Out,
+    BinaryOp, BinaryView as Mask, BinaryViewMut as Out, PackedPlaneWindow,
 };
+
+// The flat mask ABI carries only row width and active span lengths.
+// Preserve all rows and let the view constructors verify the exact lengths.
+fn row_shape(words: u64, width: u64) -> Result<Shape<2>, i32> {
+    let rows = words.checked_div(width.div_ceil(64)).ok_or(INVALID)?;
+    Shape::new([rows, width]).map_err(|_| INVALID)
+}
+
+// A native span describes active samples only. View::new also accepts pool slack.
+fn samples(data: &[u16], shape: Shape<2>) -> Result<View<'_, u16, 2>, i32> {
+    if data.len() != shape.elements().map_err(|_| INVALID)? {
+        return Err(INVALID);
+    }
+    View::new(data, shape).map_err(|_| INVALID)
+}
 
 // SAFETY: the caller keeps active spans live, sources immutable and output
 // exclusive until the returned borrows end. No writes before all checks.
@@ -31,16 +46,16 @@ pub unsafe extern "C" fn cp_v1_pack_mask(
     m: u64,
 ) -> i32 {
     status(|| {
-        let w = size(width)?;
+        let shape = row_shape(m, width)?;
         // SAFETY: caller provides the active spans.
         let (a, d) = unsafe { spans(src, n, dst, m)? };
         let mask = match strict {
-            0 => Mask::bytes(a, w),
-            1 => Mask::canonical(a, w),
+            0 => Mask::bytes(a, shape),
+            1 => Mask::canonical(a, shape),
             _ => return Err(INVALID),
         }
         .map_err(|_| INVALID)?;
-        mask.copy_into(Out::packed(d, w).map_err(|_| INVALID)?)
+        mask.copy_into(Out::packed(d, shape).map_err(|_| INVALID)?)
             .map_err(|_| INVALID)
     })
 }
@@ -56,12 +71,12 @@ pub unsafe extern "C" fn cp_v1_unpack_mask(
     m: u64,
 ) -> i32 {
     status(|| {
-        let w = size(width)?;
+        let shape = row_shape(n, width)?;
         // SAFETY: caller provides the active spans.
         let (a, d) = unsafe { spans(src, n, dst, m)? };
-        Mask::packed(a, w)
+        Mask::packed(a, shape)
             .map_err(|_| INVALID)?
-            .copy_into(Out::bytes(d, w).map_err(|_| INVALID)?)
+            .copy_into(Out::bytes(d, shape).map_err(|_| INVALID)?)
             .map_err(|_| INVALID)
     })
 }
@@ -86,9 +101,10 @@ pub unsafe extern "C" fn cp_v1_threshold_packed_u16(
         };
         // SAFETY: caller provides the active spans.
         let (a, d) = unsafe { spans(src, n, dst, m)? };
-        Out::packed(d, size(width)?)
-            .map_err(|_| INVALID)?
-            .threshold_into(a, level, op)
+        let shape = row_shape(m, width)?;
+        let dst = Out::packed(d, shape).map_err(|_| INVALID)?;
+        samples(a, shape)?
+            .threshold_into(level, op, dst)
             .map_err(|_| INVALID)
     })
 }
@@ -120,9 +136,10 @@ pub unsafe extern "C" fn cp_v1_compare_packed_u16(
         // SAFETY: validate both sources against the destination before borrowing it.
         let b = unsafe { read(b, size(k)?, &range(dst, size(m)?)?)? };
         let (a, d) = unsafe { spans(a, n, dst, m)? };
-        Out::packed(d, size(width)?)
-            .map_err(|_| INVALID)?
-            .compare_into(a, b, op)
+        let shape = row_shape(m, width)?;
+        let dst = Out::packed(d, shape).map_err(|_| INVALID)?;
+        samples(a, shape)?
+            .compare_into(samples(b, shape)?, op, dst)
             .map_err(|_| INVALID)
     })
 }
@@ -148,16 +165,16 @@ pub unsafe extern "C" fn cp_v1_packed_logic(
             3 => Logic::Difference,
             _ => return Err(INVALID),
         };
-        let w = size(width)?;
+        let shape = row_shape(n, width)?;
         // SAFETY: validate both sources against the destination before borrowing it.
         let b = unsafe { read(b, size(k)?, &range(dst, size(m)?)?)? };
         let (a, d) = unsafe { spans(a, n, dst, m)? };
-        Mask::packed(a, w)
+        Mask::packed(a, shape)
             .map_err(|_| INVALID)?
             .logic_into(
+                Mask::packed(b, shape).map_err(|_| INVALID)?,
                 op,
-                Mask::packed(b, w).map_err(|_| INVALID)?,
-                Out::packed(d, w).map_err(|_| INVALID)?,
+                Out::packed(d, shape).map_err(|_| INVALID)?,
             )
             .map_err(|_| INVALID)
     })
@@ -174,12 +191,12 @@ pub unsafe extern "C" fn cp_v1_packed_not(
     m: u64,
 ) -> i32 {
     status(|| {
-        let w = size(width)?;
+        let shape = row_shape(n, width)?;
         // SAFETY: caller provides the active spans.
         let (a, d) = unsafe { spans(src, n, dst, m)? };
-        Mask::packed(a, w)
+        Mask::packed(a, shape)
             .map_err(|_| INVALID)?
-            .not_into(Out::packed(d, w).map_err(|_| INVALID)?)
+            .not_into(Out::packed(d, shape).map_err(|_| INVALID)?)
             .map_err(|_| INVALID)
     })
 }
@@ -196,7 +213,9 @@ pub unsafe extern "C" fn cp_v1_packed_count(
     status(|| {
         // SAFETY: caller supplies one exclusive result word.
         let (a, d) = unsafe { spans(src, n, dst, 1)? };
-        d[0] = Mask::packed(a, size(width)?).map_err(|_| INVALID)?.count();
+        d[0] = Mask::packed(a, row_shape(n, width)?)
+            .map_err(|_| INVALID)?
+            .count();
         Ok(())
     })
 }
@@ -225,6 +244,7 @@ pub unsafe extern "C" fn cp_v1_binary_line_packed(
             _ => return Err(INVALID),
         };
         let line = crate::spatial::binary_line(radius, index)?;
+        let shape = Shape::new([depth, height, width]).map_err(|_| INVALID)?;
         let (depth, h, w, z) = (size(depth)?, size(height)?, size(width)?, size(z)?);
         let need = line.input_range(op, depth, z).map_err(|_| INVALID)?;
         let n = size(len)?;
@@ -238,11 +258,12 @@ pub unsafe extern "C" fn cp_v1_binary_line_packed(
         let output = range(dst, n)?;
         // SAFETY: validate all descriptors, including disjointness with the output.
         let table = unsafe { checked_planes(planes, need.len(), need.start as u64, n, &[output])? };
-        let src =
-            PlaneWindow::from_owners([depth, h, pitch], need.start, table).map_err(|_| INVALID)?;
+        let src = PackedPlaneWindow::from_owners(shape, need.start, table).map_err(|_| INVALID)?;
         // SAFETY: output range is valid and disjoint from all inputs.
         let out = unsafe { slice::from_raw_parts_mut(dst, n) };
-        line.apply_packed(src, op, w, z, out).map_err(|_| INVALID)
+        let plane = Shape::new([height, width]).map_err(|_| INVALID)?;
+        let dst = Out::packed(out, plane).map_err(|_| INVALID)?;
+        line.apply_packed(src, op, z, dst).map_err(|_| INVALID)
     })
 }
 
@@ -275,7 +296,7 @@ pub unsafe extern "C" fn cp_v1_packed_zonohedral(
         if m != n || k != if radius == 0 { 0 } else { n } {
             return Err(INVALID);
         }
-        let shape = [size(depth)?, size(height)?, size(width)?];
+        let shape = Shape::new([depth, height, width]).map_err(|_| INVALID)?;
         let temp = if k == 0 {
             &mut [][..]
         } else {
@@ -288,7 +309,12 @@ pub unsafe extern "C" fn cp_v1_packed_zonohedral(
         // SAFETY: validate both remaining ranges before creating the borrows.
         let (a, d) = unsafe { spans(src, n, dst, m)? };
         crate::spatial::approximate_ball(radius)?
-            .apply_packed(a, shape, filter, temp, d)
+            .apply_packed(
+                Mask::packed(a, shape).map_err(|_| INVALID)?,
+                filter,
+                temp,
+                Out::packed(d, shape).map_err(|_| INVALID)?,
+            )
             .map_err(|_| INVALID)
     })
 }

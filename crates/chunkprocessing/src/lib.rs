@@ -45,12 +45,12 @@
 //! use chunkprocessing::{maximum_windowed_into, ImageError, Shape, View, ViewMut, Window};
 //! # fn main() -> Result<(), ImageError> {
 //! let parts = [
-//!     View::new(&[1, 4, 2], [3])?,
-//!     View::new(&[9, 3], [2])?.at([3])?,
+//!     View::new(&[1, 4, 2], Shape::new([3])?)?,
+//!     View::new(&[9, 3], Shape::new([2])?)?.at([3])?,
 //! ];
 //! let src = Window::slabs(Shape::new([5])?, 0, &parts)?;
 //! let mut result = [0; 2];
-//! maximum_windowed_into(src, [true], ViewMut::new(&mut result, [2])?.at([2])?)?;
+//! maximum_windowed_into(src, [true], ViewMut::new(&mut result, Shape::new([2])?)?.at([2])?)?;
 //! assert_eq!(result, [9, 9]);
 //! # Ok(())
 //! # }
@@ -99,9 +99,9 @@ pub mod types;
 
 use types::{binary, region, view, wide};
 pub use types::{
-    BinaryView, BinaryViewMut, Boundary, Halo, ImageError, Integer64, Mode, OrderedSample,
-    PlaneWindow, RankStorage, Region, Scalar, Shape, SymmetricMatrix3, Vector3, View, ViewMut,
-    Window,
+    BinaryView, BinaryViewMut, Boundary, Halo, ImageError, Integer64, OrderedSample,
+    PackedPlaneWindow, PlaneWindow, RankStorage, Region, Scalar, Shape, SymmetricMatrix3, Vector3,
+    View, ViewMut, Window,
 };
 
 pub use convolution::{

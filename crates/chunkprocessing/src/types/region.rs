@@ -28,9 +28,36 @@ pub enum ImageError {
     Workspace,
 }
 
+impl std::fmt::Display for ImageError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Rank => "unsupported number of image axes",
+            Self::Extent => "image extent or count outside the allowed range",
+            Self::Overflow => {
+                "coordinate, element count or storage size exceeds the supported range"
+            }
+            Self::Bounds => "position or region outside the image",
+            Self::Layout => "incompatible image layout or shape",
+            Self::Buffer => "invalid buffer length",
+            Self::Axis => "axis outside the supported range",
+            Self::Window => "invalid input window",
+            Self::Coverage => "input window does not cover the required region",
+            Self::Kernel => "invalid kernel or numerical parameter",
+            Self::Workspace => "insufficient workspace",
+        })
+    }
+}
+
+impl std::error::Error for ImageError {}
+
 pub(crate) type Result<T> = std::result::Result<T, ImageError>;
 
-/// Positive extents in logical axis order (X last).
+/// The lengths of one to four logical axes, X last.
+///
+/// Rust infers `D` from the length of the array passed to [Self::new].
+/// A plane of shape `[height, width]` has type `Shape<2>`. A volume
+/// of shape `[1, height, width]` has type `Shape<3>` and retains its Z axis.
+/// The full pixel count only needs to fit in `usize` for resident storage.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Shape<const D: usize>([u64; D]);
 
@@ -81,9 +108,9 @@ impl<const D: usize> Region<D> {
     /// # Arguments
     ///
     /// * `origin` — Inclusive lower coordinates in the global image.
-    /// * `extents` — Positive axis lengths in logical array order, last axis fastest.
-    pub fn new(origin: [u64; D], extents: [u64; D]) -> Result<Self> {
-        Shape::new(extents)?;
+    /// * `shape` — Logical dimensions of this region, X last.
+    pub fn new(origin: [u64; D], shape: Shape<D>) -> Result<Self> {
+        let extents = shape.extents();
         let mut end = origin;
         for i in 0..D {
             end[i] = origin[i]
@@ -163,36 +190,5 @@ impl<const D: usize> Halo<D> {
     /// * `after` — Number of following samples along each axis.
     pub fn new(before: [u64; D], after: [u64; D]) -> Self {
         Self { before, after }
-    }
-}
-
-/// Exterior rule for a logical axis.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Boundary {
-    /// Treat exterior samples as zero.
-    Zero,
-    /// Reflect and repeat the edge sample.
-    Reflect,
-}
-impl Boundary {
-    /// None denotes an exterior zero or a length-zero axis.
-    ///
-    /// # Arguments
-    ///
-    /// * `index` — Signed sample position before applying the exterior rule.
-    /// * `length` — Physical length of this axis. Zero has no valid sample.
-    #[inline]
-    pub fn map(self, index: i128, length: u64) -> Option<u64> {
-        if length == 0 {
-            return None;
-        }
-        let n = i128::from(length);
-        match self {
-            Self::Zero => (0..n).contains(&index).then_some(index as u64),
-            Self::Reflect => {
-                let p = index.rem_euclid(2 * n);
-                Some(p.min(2 * n - 1 - p) as u64)
-            }
-        }
     }
 }

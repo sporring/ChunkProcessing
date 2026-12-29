@@ -14,11 +14,12 @@ use crate::{
 /// * `dst` — Writable view of the target shape, with one result per output position.
 ///
 /// ```
-/// use chunkprocessing::{morphology, View, ViewMut};
-/// let src = View::new(&[1, 0, 0, 1], [1,2,2])?;
+/// use chunkprocessing::{Shape, morphology, View, ViewMut};
+/// let shape = Shape::new([1, 2, 2])?;
+/// let src = View::new(&[1, 0, 0, 1], shape)?;
 /// let mut labels = [0; 4];
 /// let mut parents = [0; 3];
-/// let n = morphology::connected_components_into(src, &mut parents, ViewMut::new(&mut labels,[1,2,2])?)?;
+/// let n = morphology::connected_components_into(src, &mut parents, ViewMut::new(&mut labels,shape)?)?;
 /// assert_eq!((n,labels),(2,[1,0,0,2]));
 /// # Ok::<(),chunkprocessing::ImageError>(())
 /// ```
@@ -180,7 +181,7 @@ fn label<T: crate::OrderedSample, L: Label, const K: u8>(
     if parents.len() <= limit {
         return Err(ImageError::Workspace);
     }
-    let domain = Region::new([0; 3], shape.extents())?;
+    let domain = Region::new([0; 3], shape)?;
     src.require(domain, [0; 3])?;
     let [_, h, w] = shape.extents().map(|v| v as usize);
     let mut next = 0;

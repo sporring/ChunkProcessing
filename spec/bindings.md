@@ -59,7 +59,9 @@ The wrapper, [C header](../crates/chunkprocessing-ffi/include/chunkprocessing.h)
 Keep distribution identity, ABI generation and cumulative numerical API
 revision independent. The private C queries are `uint32_t cp_v1_abi(void)`
 and `uint32_t cp_v1_api_revision(void)`. Both are constant, synchronous
-and allocation-free. The current native build reports 1 and 2 respectively.
+and allocation-free. The current native build reports 1 and 3 respectively.
+Revision 3 adds [shared physical boundary rules](operations/boundary.md)
+for Gaussian and median volumes and windows. It includes revision 2.
 Revision 2 includes packed masks, mixed stretch and two-field cross products.
 Publish the binding's contract via Python `API_REVISION` and .NET
 `Native.ApiRevision`, independent of the selected binary.
@@ -68,7 +70,7 @@ Require **equal ABI**, **native revision ≥ binding revision**, a supported
 pointer layout and **all** statically required exports for that binding.
 A future revision on the same ABI must preserve earlier contracts. A
 breaking change needs a separate compatibility boundary. Do not select
-operations dynamically. Pre-query libraries cannot establish revision 2
+operations dynamically. Pre-query libraries cannot establish revision 3
 and must fail. An installed historical wrapper retains its own checks.
 
 Validate once per selected Python backend or managed type initialization.
@@ -79,7 +81,7 @@ Only benchmark drivers may use partially matched historical libraries.
 Keep per-call buffer checks. After a kernel starts, propagate errors and
 discard any partial result. Optional storage libraries remain independent.
 
-Test same and later revisions, revision 1, missing query, wrong ABI,
+Test same and later revisions, older revisions, missing query, wrong ABI,
 missing operation even at a valid revision, cache reuse and untouched
 destinations. An older wrapper that requires revision 1 and checks the
 minimum may accept either 1 or 2 if its exports are present.

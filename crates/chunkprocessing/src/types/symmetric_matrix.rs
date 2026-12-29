@@ -7,6 +7,7 @@
 /// Kernels validate component lengths or regions before writing.
 ///
 /// ```
+/// # fn main() -> Result<(), chunkprocessing::ImageError> {
 /// use chunkprocessing::{linear_algebra::outer_product3_into, SymmetricMatrix3};
 /// use chunkprocessing::keypoints::{tensor_response3_into, TensorResponse};
 ///
@@ -14,11 +15,13 @@
 ///     xx: [0.; 2], xy: [0.; 2], xz: [0.; 2],
 ///     yy: [0.; 2], yz: [0.; 2], zz: [0.; 2],
 /// };
-/// outer_product3_into([&[2., 1.], &[-3., 0.], &[5., 1.]], t.as_mut_slices()).unwrap();
+/// outer_product3_into([&[2., 1.], &[-3., 0.], &[5., 1.]], t.as_mut_slices())?;
 /// assert_eq!(t.yz, [-15., 0.]);
 /// let mut score = [0.; 2];
-/// tensor_response3_into(t.as_slices(), TensorResponse::Forstner, &mut score).unwrap();
+/// tensor_response3_into(t.as_slices(), TensorResponse::Forstner, &mut score)?;
 /// assert_eq!(score, [0., 0.]); // Rank-one matrices have zero determinant.
+/// # Ok(())
+/// # }
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SymmetricMatrix3<C> {

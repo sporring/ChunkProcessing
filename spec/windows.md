@@ -3,8 +3,9 @@
 **Contract for the first CPU implementation.** This fixes the function-level subset of the [design](../DESIGN.md#one-operation-on-a-chunk-or-a-list). The Rust crate stays independent of both clients. [StackProcessing 27da9d6](https://github.com/sporring/stackProcessing/tree/27da9d61b87eb19ef5c9a8c1eab36496ef986897) and [qim3d 1.7.0](https://github.com/qim-center/qim3d/tree/6bebbc454d45f562ebd219231e6bccadf95a6c1c) own their public APIs.
 
 ```rust
-let src = View::new(&pixels, [3, 5, 7])?;
-let dst = ViewMut::new(&mut result, [3, 5, 7])?;
+let shape = Shape::new([3, 5, 7])?;
+let src = View::new(&pixels, shape)?;
+let dst = ViewMut::new(&mut result, shape)?;
 maximum_into(src, [true; 3], dst)?;
 ```
 
@@ -13,7 +14,7 @@ See [complete views and paired names](operations/volume.md).
 
 ```rust
 let src = Window::slabs(shape, 0, &planes)?;
-let dst = ViewMut::new(&mut result, [1, height, width])?.at([z, 0, 0])?;
+let dst = ViewMut::new(&mut result, Shape::new([1, height, width])?)?.at([z, 0, 0])?;
 maximum_windowed_into(src, [true; 3], dst)?;
 ```
 
@@ -30,7 +31,7 @@ Names are exported at the crate root. Window samples require `T: Copy`. Signatur
 Shape<D>::new(extents: [u64; D]) -> Result<Self>
     .extents() -> [u64; D]
     .elements() -> Result<usize>
-Region<D>::new(origin: [u64; D], extents: [u64; D]) -> Result<Self>
+Region<D>::new(origin: [u64; D], shape: Shape<D>) -> Result<Self>
     .origin() -> [u64; D]
     .end() -> [u64; D]
     .shape() -> Shape<D>
@@ -43,9 +44,10 @@ Boundary::{Zero, Reflect}.map(index: i128, length: u64) -> Option<u64>
 A shape need not fit memory. Only local dense allocations and element counts require an addressable product. Region creation checks end overflow. Touching regions have no intersection. Expand requires an in-domain region, saturates outward and clips to the physical domain, including near u64::MAX. Zero maps outside to None. Reflect repeats edge samples with period 2n including negative indices. Both return None for length zero. Distinguish the modes even where maxima happen to agree.
 
 ```text
-View<'a,T,D>::new(data: &'a [T], extents: [u64; D]) -> Result<Self>
-View<'a,T,D>::strided(data: &'a [T], extents: [u64; D], strides: [usize; D]) -> Result<Self>
+View<'a,T,D>::new(data: &'a [T], shape: Shape<D>) -> Result<Self>
+View<'a,T,D>::strided(data: &'a [T], shape: Shape<D>, strides: [usize; D]) -> Result<Self>
     .at(origin: [u64; D]) -> Result<Self>
+    .shape() -> Shape<D>
     .region() -> Region<D>
 ViewMut<'a,T,D> has the same constructors with &'a mut [T] and the same methods.
 ```
@@ -55,10 +57,10 @@ A view starts at the slice's first sample. Use subslices for an offset. Only the
 ## Windows
 
 ```text
-Window<'a,T,D>::whole(data: &'a [T], extents: [u64; D]) -> Result<Self>
+Window<'a,T,D>::whole(data: &'a [T], shape: Shape<D>) -> Result<Self>
 Window<'a,T,D>::dense(domain: Shape<D>, view: View<'a,T,D>) -> Result<Self>
 Window<'a,T,D>::slabs(domain: Shape<D>, axis: usize, views: &'a [View<'a,T,D>]) -> Result<Self>
-Window<'a,T,D>::grid(domain: Shape<D>, cell: [u64; D], views: &'a [View<'a,T,D>]) -> Result<Self>
+Window<'a,T,D>::grid(domain: Shape<D>, cell: Shape<D>, views: &'a [View<'a,T,D>]) -> Result<Self>
     .shape() -> Shape<D>
     .region() -> Region<D>
     .row(point: [u64; D]) -> Option<&'a [T]>
@@ -86,13 +88,13 @@ one whole output, including clipped halos, word seams and physical borders.
 
 Use `PlaneWindow` for kernels that emit one XY plane at a global Z coordinate.
 The window describes available input independently of the output request.
-All plane coordinates are zero-based `usize` in the Rust plane API.
+Plane indices are zero-based `usize`. Shape extents use `u64`.
 
 ```text
 PlaneWindow<'a,T,P = &'a [T]>
-    ::new(dims: [usize; 3], first_z: usize, planes: &'a [&'a [T]]) -> Result<Self>
-    ::from_owners(dims: [usize; 3], first_z: usize, planes: &'a [P]) -> Result<Self>
-    .dims() -> [usize; 3]
+    ::new(shape: Shape<3>, first_z: usize, planes: &'a [&'a [T]]) -> Result<Self>
+    ::from_owners(shape: Shape<3>, first_z: usize, planes: &'a [P]) -> Result<Self>
+    .shape() -> Shape<3>
     .range() -> Range<usize>
     .plane(z: usize) -> Option<&'a [T]>
 ```
@@ -110,7 +112,7 @@ The window borrows both table and pixels. Construction checks each entry
 once without scanning pixels. Copying the window copies only metadata.
 
 ```rust
-let src = PlaneWindow::new([100, 512, 512], 40, &planes)?;
+let src = PlaneWindow::new(Shape::new([100, 512, 512])?, 40, &planes)?;
 line.apply(src, op, 42, &mut dst)?;
 ```
 
@@ -246,7 +248,42 @@ Z coordinate across uneven slabs, X seams, and incomplete coverage.
 Shared sample policies, ranges, shapes, regions, halos, boundary rules,
 views and windows live under [src/types](../crates/chunkprocessing/src/types).
 These types remain available at the crate root, including `View`,
-`ViewMut`, `Window`, `PlaneWindow`, `BinaryView` and `BinaryViewMut`.
+`ViewMut`, `Window`, `PlaneWindow`, `PackedPlaneWindow`, `BinaryView` and `BinaryViewMut`.
 Grouping the definitions must preserve borrowing, layout, validation
 and scratch requirements. Plans and parameters specific to an algorithm
 stay with that algorithm.
+
+## Shared logical shapes in the Rust API
+
+Validate positive extents once with `Shape::new([d, h, w])?`. Pass that value
+to dense and strided view constructors, regions, whole windows, and both
+plane-window constructors. A grid takes two shapes, the domain and nominal
+cell. Origins, strides, offsets and halo sizes remain arrays in their own
+units. The last axis varies fastest. Reuse `shape()` from any input view or
+plane window when allocating or validating related storage.
+
+Plane windows accept global depth up to the addressable Z index limit.
+Validate each XY area and the borrowed Z interval independently of total
+volume size. Only operations requiring local storage for the full volume
+may require the full product to fit. FFT volume constructors and the Gaussian
+integer derivative scratch query take `Shape<3>`. FFT batch depth and 1D
+signal length remain scalar. Both strict keypoint selectors take `Shape<2>`
+for the common YX plane.
+
+The fixed plane convolution takes a contiguous origin-zero ZYX kernel view.
+The in-plane axis convolution and registration slice shift take matching
+contiguous origin-zero YX views. Ignore trailing pool capacity. Reject
+incompatible shapes, noncontiguous storage and shifted origins before
+writes. Keep all existing arithmetic, thresholds, tie rules, physical
+boundaries and scratch limits. The private ABI retains its explicit
+dimensions, active lengths and alias checks.
+
+## Propagating Rust validation errors
+
+Keep the concrete error type on each operation. `ImageError`,
+`MorphologyError` and `ConvolutionError` implement `std::fmt::Display`
+and `std::error::Error`. A caller may use `?` with the concrete type or
+combine operations in a function returning `Result<_, Box<dyn std::error::Error>>`.
+Conversion preserves the original error for downcasting. Boxing is a
+caller choice on error. Kernels keep their allocation and validation
+contracts. Use variants for program logic, as display wording may change.
