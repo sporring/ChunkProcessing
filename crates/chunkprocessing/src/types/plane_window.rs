@@ -42,15 +42,11 @@ fn select<P>(planes: &[P], first_z: usize, range: Range<usize>) -> Result<&[P]> 
 ///
 /// ```
 /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
-/// use chunkprocessing::{Shape, Ball, PlaneWindow};
-/// let planes: [&[u8]; 3] = [&[0, 0], &[1, 0], &[0, 1]];
+/// use chunkprocessing::{PlaneWindow, Shape};
+/// let planes: [&[u16]; 2] = [&[7, 9], &[3, 5]];
 /// let src = PlaneWindow::new(Shape::new([100, 1, 2])?, 40, &planes)?;
-/// let line = Ball::new(1)?.approximate().decompose().nth(2).ok_or("missing Z pass")?; // +Z
-/// let mut dst = [0; 2];
-/// line.dilate(src, 40, &mut dst)?;
-/// assert_eq!(dst, [1, 0]);
-/// line.dilate(src, 41, &mut dst)?;
-/// assert_eq!(dst, [1, 1]);
+/// assert_eq!(src.range(), 40..42);
+/// assert_eq!(src.plane(41), Some(planes[1]));
 /// # Ok(())
 /// # }
 /// ```
@@ -140,79 +136,127 @@ impl<'a, T, P: AsRef<[T]>> PlaneWindow<'a, T, P> {
     }
 }
 
-/// Independently borrowed packed XY planes in a logical ZYX volume.
+/// Borrow consecutive binary XY planes without copying or changing their storage.
 ///
-/// Each row uses `ceil(width / 64)` values of type `u64`, where width counts
-/// pixels. Construction checks plane sizes and global coordinates without
-/// reading the pixels. A morphology pass checks padding only in its support.
+/// Use [Self::bytes] for canonical 0/1 bytes or [Self::packed] for one bit per
+/// pixel. The logical shape is always in pixels. Both support the same
+/// [ball passes](crate::BallPass) with a matching [destination](crate::BinaryViewMut).
+/// Reuse the window for every output whose required planes are available.
 ///
 /// ```
 /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
-/// use chunkprocessing::{Ball, BinaryViewMut, PackedPlaneWindow, Shape};
+/// use chunkprocessing::{Ball, BinaryPlaneWindow, BinaryViewMut, Shape};
 /// let shape = Shape::new([100, 1, 65])?;
 /// let planes: [&[u64]; 2] = [&[1, 0], &[0, 1]];
-/// let src = PackedPlaneWindow::new(shape, 40, &planes)?;
-/// let mut packed_mask = [0u64; 2];
-/// let dst = BinaryViewMut::packed(&mut packed_mask, Shape::new([1, 65])?)?;
-/// let ball = Ball::new(1)?.approximate();
-/// let z_pass = ball.decompose().nth(2).ok_or("missing Z pass")?;
-/// z_pass.dilate_packed(src, 40, dst)?;
-/// assert_eq!(packed_mask, [1, 1]);
+/// let src = BinaryPlaneWindow::packed(shape, 40, &planes)?;
+/// let mut mask = [0u64; 2];
+/// let dst = BinaryViewMut::packed(&mut mask, Shape::new([1, 65])?)?;
+/// let z_pass = Ball::new(1)?.approximate().decompose().nth(2).ok_or("missing Z pass")?;
+/// z_pass.dilate(src, 40, dst)?;
+/// assert_eq!(mask, [1, 1]);
 /// # Ok(())
 /// # }
 /// ```
 #[derive(Debug)]
-pub struct PackedPlaneWindow<'a, P = &'a [u64]> {
+pub struct BinaryPlaneWindow<'a, B = &'a [u8], P = &'a [u64]> {
     shape: Shape<3>,
     first_z: usize,
-    planes: &'a [P],
+    planes: BinaryPlanes<'a, B, P>,
 }
 
-impl<P> Copy for PackedPlaneWindow<'_, P> {}
-impl<P> Clone for PackedPlaneWindow<'_, P> {
+#[derive(Debug)]
+pub(crate) enum BinaryPlanes<'a, B, P> {
+    Bytes(&'a [B]),
+    Packed(&'a [P]),
+}
+
+// Copy only the borrowed table, including for non-Copy owners.
+impl<B, P> Copy for BinaryPlanes<'_, B, P> {}
+impl<B, P> Clone for BinaryPlanes<'_, B, P> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<B, P> Copy for BinaryPlaneWindow<'_, B, P> {}
+impl<B, P> Clone for BinaryPlaneWindow<'_, B, P> {
     fn clone(&self) -> Self {
         *self
     }
 }
 
-// CPU tuning: inline the two construction paths so callers can share
-// shape checks with the destination, especially for single-word rows.
-impl<'a> PackedPlaneWindow<'a> {
-    /// Borrow consecutive packed planes without copying their data.
+impl<'a> BinaryPlaneWindow<'a> {
+    /// Borrow full XY planes of canonical 0/1 bytes. Values are not rescanned.
     ///
     /// # Arguments
     ///
     /// * `shape` — Full ZYX volume dimensions in pixels.
     /// * `first_z` — Global Z of the first borrowed plane.
-    /// * `planes` — Complete packed XY slices in increasing Z order.
+    /// * `planes` — One byte per pixel in increasing plane order.
     #[inline]
-    pub fn new(shape: Shape<3>, first_z: usize, planes: &'a [&'a [u64]]) -> Result<Self> {
-        Self::from_owners(shape, first_z, planes)
+    pub fn bytes(shape: Shape<3>, first_z: usize, planes: &'a [&'a [u8]]) -> Result<Self> {
+        Self::from_byte_owners(shape, first_z, planes)
     }
-}
 
-impl<'a, P: AsRef<[u64]>> PackedPlaneWindow<'a, P> {
-    /// Borrow a table of owners whose slices remain stable throughout the call.
+    /// Borrow packed XY planes. A pass checks unused high bits only in its support.
     ///
     /// # Arguments
     ///
     /// * `shape` — Full ZYX volume dimensions in pixels.
     /// * `first_z` — Global Z of the first borrowed plane.
-    /// * `planes` — Complete packed XY planes in increasing Z order.
+    /// * `planes` — Complete planes in increasing Z order. Each row uses
+    ///   `ceil(width / 64)` values of type `u64`, low bit first.
     #[inline]
-    pub fn from_owners(shape: Shape<3>, first_z: usize, planes: &'a [P]) -> Result<Self> {
-        let [depth, h, w] = shape.extents();
-        let depth = usize::try_from(depth).map_err(|_| ImageError::Overflow)?;
-        // Only a single plane needs to be locally addressable.
-        let area = super::binary::packed_len(Shape::new([h, w])?)?;
-        validate_planes(depth, area, first_z, planes)?;
-        Ok(Self {
+    pub fn packed(shape: Shape<3>, first_z: usize, planes: &'a [&'a [u64]]) -> Result<Self> {
+        Self::from_packed_owners(shape, first_z, planes)
+    }
+
+    /// Borrow canonical byte masks directly from an existing owner table.
+    ///
+    /// # Arguments
+    ///
+    /// * `shape` — Full ZYX volume dimensions in pixels.
+    /// * `first_z` — Global Z of the first borrowed plane.
+    /// * `planes` — Ordered owners exposing stable slices of 0/1 bytes.
+    #[inline]
+    pub fn from_byte_owners<B: AsRef<[u8]>>(
+        shape: Shape<3>,
+        first_z: usize,
+        planes: &'a [B],
+    ) -> Result<BinaryPlaneWindow<'a, B>> {
+        PlaneWindow::<u8, B>::from_owners(shape, first_z, planes)?;
+        Ok(BinaryPlaneWindow {
             shape,
             first_z,
-            planes,
+            planes: BinaryPlanes::Bytes(planes),
         })
     }
 
+    /// Borrow packed masks directly from an existing owner table.
+    ///
+    /// # Arguments
+    ///
+    /// * `shape` — Full ZYX volume dimensions in pixels.
+    /// * `first_z` — Global Z of the first borrowed plane.
+    /// * `planes` — Ordered owners exposing stable packed slices as in [Self::packed].
+    #[inline]
+    pub fn from_packed_owners<P: AsRef<[u64]>>(
+        shape: Shape<3>,
+        first_z: usize,
+        planes: &'a [P],
+    ) -> Result<BinaryPlaneWindow<'a, &'a [u8], P>> {
+        let [depth, h, w] = shape.extents();
+        let depth = usize::try_from(depth).map_err(|_| ImageError::Overflow)?;
+        let area = super::binary::packed_len(Shape::new([h, w])?)?;
+        validate_planes(depth, area, first_z, planes)?;
+        Ok(BinaryPlaneWindow {
+            shape,
+            first_z,
+            planes: BinaryPlanes::Packed(planes),
+        })
+    }
+}
+
+impl<'a, B, P> BinaryPlaneWindow<'a, B, P> {
     /// Logical volume dimensions in pixels, including unavailable planes.
     pub fn shape(&self) -> Shape<3> {
         self.shape
@@ -220,10 +264,18 @@ impl<'a, P: AsRef<[u64]>> PackedPlaneWindow<'a, P> {
 
     /// Global Z coordinates of the available planes.
     pub fn range(&self) -> Range<usize> {
-        self.first_z..self.first_z + self.planes.len()
+        let n = match self.planes {
+            BinaryPlanes::Bytes(p) => p.len(),
+            BinaryPlanes::Packed(p) => p.len(),
+        };
+        self.first_z..self.first_z + n
     }
 
-    pub(crate) fn require(&self, range: Range<usize>) -> Result<&'a [P]> {
-        select(self.planes, self.first_z, range)
+    #[inline]
+    pub(crate) fn require(&self, range: Range<usize>) -> Result<BinaryPlanes<'a, B, P>> {
+        match self.planes {
+            BinaryPlanes::Bytes(p) => select(p, self.first_z, range).map(BinaryPlanes::Bytes),
+            BinaryPlanes::Packed(p) => select(p, self.first_z, range).map(BinaryPlanes::Packed),
+        }
     }
 }

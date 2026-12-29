@@ -10,8 +10,9 @@ INTRO = """# Rust API reference
 
 ChunkProcessing operates on borrowed image data. Use `View` for a complete
 input image and `ViewMut` for its destination. When a neighborhood spans
-independent allocations, use `Window` or `PlaneWindow` and provide the
-required neighboring samples. The destination identifies the region to write.
+independent allocations, use `Window`, `PlaneWindow` or `BinaryPlaneWindow`
+and provide the required neighboring samples. The destination identifies
+the region to write.
 The caller controls buffer lifetimes and schedules each synchronous call.
 
 This reference describes the v0.2.0 development crate with the `fft` feature

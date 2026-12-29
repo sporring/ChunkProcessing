@@ -2,8 +2,8 @@ use chunkprocessing::{
     gaussian_windowed_into,
     morphology::{Neighborhood, Operation, Rectangle},
     types::Boundary,
-    Ball, BinaryOp, BinaryViewMut, Gaussian, GaussianOptions, ImageError, PackedPlaneWindow,
-    PlaneWindow, Shape, View, ViewMut, Window,
+    Ball, BinaryOp, BinaryPlaneWindow, BinaryViewMut, Gaussian, GaussianOptions, ImageError, Shape,
+    View, ViewMut, Window,
 };
 
 #[test]
@@ -126,23 +126,32 @@ fn binary_line_named_and_dynamic_calls() {
         .decompose()
         .next()
         .unwrap();
-    let bytes = PlaneWindow::new(Shape::new([1, 1, 4]).unwrap(), 0, &[&[0u8, 1, 1, 0]]).unwrap();
+    let bytes =
+        BinaryPlaneWindow::bytes(Shape::new([1, 1, 4]).unwrap(), 0, &[&[0u8, 1, 1, 0]]).unwrap();
     let plane = Shape::new([1, 4]).unwrap();
-    let words = PackedPlaneWindow::new(Shape::new([1, 1, 4]).unwrap(), 0, &[&[6u64]]).unwrap();
+    let words = BinaryPlaneWindow::packed(Shape::new([1, 1, 4]).unwrap(), 0, &[&[6u64]]).unwrap();
     let mut a = [9; 4];
     let mut b = [9; 1];
-    line.dilate(bytes, 0, &mut a).unwrap();
-    line.dilate_packed(words, 0, BinaryViewMut::packed(&mut b, plane).unwrap())
+    line.dilate(bytes, 0, BinaryViewMut::bytes(&mut a, plane).unwrap())
+        .unwrap();
+    line.dilate(words, 0, BinaryViewMut::packed(&mut b, plane).unwrap())
         .unwrap();
     assert_eq!(a, [1, 1, 1, 0]);
     assert_eq!(b, [7]);
-    line.erode(bytes, 0, &mut a).unwrap();
-    line.erode_packed(words, 0, BinaryViewMut::packed(&mut b, plane).unwrap())
+    line.erode(bytes, 0, BinaryViewMut::bytes(&mut a, plane).unwrap())
+        .unwrap();
+    line.erode(words, 0, BinaryViewMut::packed(&mut b, plane).unwrap())
         .unwrap();
     assert_eq!(a, [0, 0, 1, 0]);
     assert_eq!(b, [4]);
-    line.apply(bytes, BinaryOp::Dilate, 0, &mut a).unwrap();
-    line.apply_packed(
+    line.apply(
+        bytes,
+        BinaryOp::Dilate,
+        0,
+        BinaryViewMut::bytes(&mut a, plane).unwrap(),
+    )
+    .unwrap();
+    line.apply(
         words,
         BinaryOp::Dilate,
         0,
@@ -189,7 +198,7 @@ fn one_call_and_reusable_gaussian() {
 fn one_call_rejects_partial_xy_before_sizing_scratch() {
     // The logical plane cannot fit locally. Only a single voxel is borrowed.
     let domain = chunkprocessing::Shape::new([1, u64::MAX, 2]).unwrap();
-    let src = Window::dense(
+    let src = Window::singleton(
         domain,
         View::new(&[1u16], Shape::new([1; 3]).unwrap()).unwrap(),
     )

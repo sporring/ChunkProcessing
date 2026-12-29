@@ -224,8 +224,14 @@ fn planned_operations_do_not_allocate_in_the_kernel() {
             .passes(BinaryFilter::Close)
         {
             let planes = [&mask[..8]; 3];
-            let src = PlaneWindow::new(Shape::new([3, 2, 4]).unwrap(), 0, &planes).unwrap();
-            line.apply(src, op, 1, &mut image[..8]).unwrap();
+            let src = BinaryPlaneWindow::bytes(Shape::new([3, 2, 4]).unwrap(), 0, &planes).unwrap();
+            line.apply(
+                src,
+                op,
+                1,
+                BinaryViewMut::bytes(&mut image[..8], Shape::new([2, 4]).unwrap()).unwrap(),
+            )
+            .unwrap();
         }
         let u = Window::whole(&mask, shape).unwrap();
         map_rgb_into(&mask, &[0; 768], &mut image).unwrap();
@@ -233,10 +239,10 @@ fn planned_operations_do_not_allocate_in_the_kernel() {
         squared_magnitude_into([&a; 3], &mut dst).unwrap();
         outer_product3_into(
             [&a; 3],
-            SymmetricMatrix3::from_upper_triangle(components.each_mut().map(|a| &mut a[..])),
+            SymmetricMatrix3::from_array(components.each_mut().map(|a| &mut a[..])),
         )
         .unwrap();
-        let t = SymmetricMatrix3::from_upper_triangle(components.each_ref().map(|p| &p[..]));
+        let t = SymmetricMatrix3::from_array(components.each_ref().map(|p| &p[..]));
         keypoints::tensor_response3_into(t, keypoints::TensorResponse::Forstner, &mut dst).unwrap();
         std::hint::black_box(&dst);
         keypoints::hessian_response3_into(t, keypoints::HessianResponse::Blob, 1., &mut dst)
@@ -262,7 +268,7 @@ fn planned_operations_do_not_allocate_in_the_kernel() {
             .apply_windowed(
                 src,
                 &mut work,
-                SymmetricMatrix3::from_upper_triangle(
+                SymmetricMatrix3::from_array(
                     components
                         .each_mut()
                         .map(|slice| ViewMut::new(slice, shape).unwrap()),
@@ -395,7 +401,7 @@ fn plane_primitives_reuse_all_pixel_storage() {
     derivative::hessian_plane_into(
         PlaneWindow::new(Shape::new([3, 2, 4]).unwrap(), 0, &planes).unwrap(),
         1,
-        SymmetricMatrix3::from_upper_triangle(dst.each_mut().map(|d| &mut d[..])),
+        SymmetricMatrix3::from_array(dst.each_mut().map(|d| &mut d[..])),
     )
     .unwrap();
     morphology::signed_distance_slab_into(
@@ -541,7 +547,7 @@ fn batched_matrix_and_prepared_replay_allocations() {
         [1., 1., 0.],
         [-1., 1., 0.],
     ];
-    let a = SymmetricMatrix3::from_upper_triangle(src.each_ref().map(|x| &x[..]));
+    let a = SymmetricMatrix3::from_array(src.each_ref().map(|x| &x[..]));
     let mut out = [[0f32; 3]; 12];
     let mut part = [[0f32; 3]; 3];
     let mut prefix = [0; 257];
@@ -561,7 +567,7 @@ fn batched_matrix_and_prepared_replay_allocations() {
     assert!(symmetric_eigenvector3_into(a, 3, part.each_mut().map(|x| &mut x[..])).is_err());
     assert!(symmetric_eigenvalues3_into(a, part.each_mut().map(|x| &mut x[..2])).is_err());
     assert!(symmetric_eigensystem3_into(
-        SymmetricMatrix3::from_upper_triangle([&[]; 6]),
+        SymmetricMatrix3::from_array([&[]; 6]),
         std::array::from_fn(|_| &mut [][..])
     )
     .is_ok());
@@ -1094,7 +1100,7 @@ fn reusable_windows_cover_pitched_planes_and_mixed_owners() {
     let mut out = [99.; 46];
     let before = count();
     for window in [
-        Window::dense(shape, whole).unwrap(),
+        Window::singleton(shape, whole).unwrap(),
         Window::slabs(shape, 0, &one).unwrap(),
         Window::slabs(shape, 0, &split).unwrap(),
     ] {

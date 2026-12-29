@@ -120,7 +120,7 @@ fn measure<T: Copy, U: Copy + Default + std::fmt::Debug>(
             if route < 3 {
                 let whole = [View::new(src, Shape::new(dims).unwrap()).unwrap()];
                 let input = match route {
-                    0 => Window::dense(domain, whole[0]),
+                    0 => Window::singleton(domain, whole[0]),
                     1 => Window::slabs(domain, 0, &whole),
                     _ => Window::slabs(domain, 0, &views),
                 }
@@ -140,7 +140,7 @@ fn measure<T: Copy, U: Copy + Default + std::fmt::Debug>(
                             .unwrap()
                             .at([first as u64, 0, 0])
                             .unwrap();
-                        Window::dense(domain, view).unwrap()
+                        Window::singleton(domain, view).unwrap()
                     };
                     op(
                         input,

@@ -139,6 +139,27 @@ fn late_bridge_scratch_and_guards() {
 }
 
 #[test]
+fn generic_rank_destination_selects_output_type() -> Result<(), ImageError> {
+    fn maximum<U: RankOutput<u32>>(dst: &mut [U]) -> Result<(), ImageError> {
+        let shape = Shape::new([2, 2])?;
+        let src = View::new(&[1, 16_777_217, 16_777_216, 0], shape)?;
+        extrema_output_into::<2, false, _, _>(src, [true; 2], ViewMut::new(dst, shape)?)
+    }
+    let mut exact = [0u32; 4];
+    let mut rounded = [0f32; 4];
+    let mut widened = [0f64; 4];
+    let before = allocations::count();
+    maximum(&mut exact)?;
+    maximum(&mut rounded)?;
+    maximum(&mut widened)?;
+    assert_eq!(allocations::count(), before);
+    assert_eq!(exact, [16_777_217; 4]);
+    assert_eq!(rounded, [16_777_216.; 4]);
+    assert_eq!(widened, [16_777_217.; 4]);
+    Ok(())
+}
+
+#[test]
 fn ranks_convolution_and_transforms() {
     let dims = Shape::new([3, 3, 5]).unwrap();
     let a: [f32; 45] = std::array::from_fn(|i| (i % 5 + 10 * (i / 5 % 3) + 100 * (i / 15)) as f32);
@@ -235,12 +256,7 @@ fn stencils_and_prepared_plans() {
     let win = PlaneWindow::new(Shape::new([3; 3]).unwrap(), 0, &planes).unwrap();
     for b in [PlaneBoundary::Zero, PlaneBoundary::Replicate] {
         derivative::gradient_into(src, b, fields(&mut g)).unwrap();
-        derivative::hessian_into(
-            src,
-            b,
-            SymmetricMatrix3::from_upper_triangle(fields(&mut h)),
-        )
-        .unwrap();
+        derivative::hessian_into(src, b, SymmetricMatrix3::from_array(fields(&mut h))).unwrap();
         derivative::laplacian_into(
             src,
             b,
@@ -266,19 +282,11 @@ fn stencils_and_prepared_plans() {
     }
     assert_eq!(lap[27], 99.);
     assert_eq!(
-        tensor.apply(
-            src,
-            &mut [],
-            SymmetricMatrix3::from_upper_triangle(fields(&mut h))
-        ),
+        tensor.apply(src, &mut [], SymmetricMatrix3::from_array(fields(&mut h))),
         Err(ImageError::Workspace)
     );
     tensor
-        .apply(
-            src,
-            &mut tmp,
-            SymmetricMatrix3::from_upper_triangle(fields(&mut h)),
-        )
+        .apply(src, &mut tmp, SymmetricMatrix3::from_array(fields(&mut h)))
         .unwrap();
     assert_eq!(h.map(|x| x[13]), [25., 40., 55., 64., 88., 121.]);
     gaussian
@@ -294,7 +302,7 @@ fn stencils_and_prepared_plans() {
         src,
         None,
         None,
-        SymmetricMatrix3::from_upper_triangle(fields(&mut other)),
+        SymmetricMatrix3::from_array(fields(&mut other)),
     )
     .unwrap();
     assert_eq!(other, h);

@@ -148,7 +148,7 @@ fn main() {
                     .nth($i)
                     .unwrap();
                 let input = baseline::PlaneWindow::new([3, w, w], 0, &planes).unwrap();
-                let src = current::PlaneWindow::new(
+                let src = current::BinaryPlaneWindow::bytes(
                     current::Shape::new([3, w as u64, w as u64]).unwrap(),
                     0,
                     &planes,
@@ -165,8 +165,17 @@ fn main() {
                             .unwrap()
                     },
                     |d| {
-                        new.apply(src, black_box(current::BinaryOp::$op), 1, d)
-                            .unwrap()
+                        new.apply(
+                            src,
+                            black_box(current::BinaryOp::$op),
+                            1,
+                            current::BinaryViewMut::bytes(
+                                d,
+                                current::Shape::new([w as u64; 2]).unwrap(),
+                            )
+                            .unwrap(),
+                        )
+                        .unwrap()
                     },
                 );
             }};
@@ -187,7 +196,7 @@ fn main() {
                 .decompose()
                 .nth(index)
                 .unwrap();
-            let src = current::PlaneWindow::new(
+            let src = current::BinaryPlaneWindow::bytes(
                 current::Shape::new([3, w as u64, w as u64]).unwrap(),
                 0,
                 &planes,
@@ -209,7 +218,18 @@ fn main() {
                         *p = planes[1][i] & other;
                     }
                 },
-                |d| pass.erode(src, 1, d).unwrap(),
+                |d| {
+                    pass.erode(
+                        src,
+                        1,
+                        current::BinaryViewMut::bytes(
+                            d,
+                            current::Shape::new([w as u64; 2]).unwrap(),
+                        )
+                        .unwrap(),
+                    )
+                    .unwrap()
+                },
             );
         }
 

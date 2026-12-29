@@ -1,6 +1,6 @@
 //! Active pointwise spans. Only immutable ranges may overlap.
 use super::*;
-use chunkprocessing::intensity::{self as ops, Arithmetic, Operand, Relation, Unary};
+use chunkprocessing::intensity::{self as ops, Arithmetic, Operand, Unary};
 
 // SAFETY: caller provides valid, live storage for the active span lengths
 // and keeps each input immutable and the destination exclusive during f.
@@ -37,6 +37,29 @@ unsafe fn pair<T, U>(
     let x = unsafe { read(a, n, &output)? };
     let y = unsafe { read(b, n, &output)? };
     f(x, y, unsafe { slice::from_raw_parts_mut(dst, n) }).map_err(|_| INVALID)
+}
+
+// The v1 threshold flag and the six .NET Relation codes are independent
+// wire formats. Never interpret either as a Rust enum discriminant.
+pub(super) fn threshold_comparison(inclusive: u64) -> Result<Comparison, i32> {
+    match inclusive {
+        0 => Ok(Comparison::Greater),
+        1 => Ok(Comparison::GreaterOrEqual),
+        _ => Err(INVALID),
+    }
+}
+
+pub(super) fn pair_comparison(code: i32) -> Result<Comparison, i32> {
+    use Comparison::*;
+    Ok(match code {
+        0 => Equal,
+        1 => NotEqual,
+        2 => Less,
+        3 => LessOrEqual,
+        4 => Greater,
+        5 => GreaterOrEqual,
+        _ => return Err(INVALID),
+    })
 }
 
 fn arithmetic(op: i32) -> Result<Arithmetic, i32> {
@@ -170,16 +193,7 @@ macro_rules! compare {
             len: u64,
         ) -> i32 {
             status(|| {
-                use Relation::*;
-                let rel = match op {
-                    0 => Equal,
-                    1 => NotEqual,
-                    2 => Less,
-                    3 => LessEqual,
-                    4 => Greater,
-                    5 => GreaterEqual,
-                    _ => return Err(INVALID),
-                };
+                let rel = pair_comparison(op)?;
                 if na == 0 && nb == 0 && len == 0 {
                     return Ok(());
                 }

@@ -2,6 +2,20 @@
 
 ## 0.2.0 (unreleased)
 
+* Rust's `Window::singleton(domain, view)` replaces `Window::dense`.
+  It borrows one contiguous or strided view, which may cover a subregion.
+  `Window::row` is now `Window::row_from` to make the starting coordinate explicit.
+
+* Rust thresholding and pairwise comparisons share `types::Comparison`,
+  also exported at the crate root. All six operators work with scalar
+  thresholds. Use `LessOrEqual` and `GreaterOrEqual` for inclusive tests.
+  Python and .NET retain their existing interfaces and threshold rules.
+
+* Rust's `Scalar` trait is sealed. Rounding and conversion within kernels are
+  private. Use `intensity::saturating_cast_into` for explicit conversions.
+  Generic stretch calls need only `S: Scalar` and `D: Scalar`. Generic rank
+  filters use `RankOutput<T>` for their destination type.
+
 * Use `Boundary::Periodic` in Rust, `boundary="periodic"` in Python and
   `Boundary.Periodic` in .NET. Gaussian and median share physical boundary
   rules across volumes and windows. Rebuild both bindings with API revision 3.
@@ -9,9 +23,9 @@
   for generic storage. The independent FFT implementation now lives in
   the test suite.
 
-* Rust mask operations take the left input as their receiver and write to
-  the last argument. Use `View::threshold_into` and `View::compare_into`
-  for numerical inputs and `mask.logic_into(rhs, op, dst)` for binary inputs.
+* `View::compare_into(rhs, comparison, dst)` accepts either a scalar threshold
+  or a second image. Use `mask.logic_into(rhs, op, dst)` for binary inputs.
+  The free `threshold_into` function still supports strided byte destinations.
 
 * Rust now uses [`Shape<D>`](docs/API.md#rust-modules) for image dimensions
   across views, regions, windows, FFT planning and workspace queries.
@@ -65,6 +79,9 @@
   including resize, labeling, signed distance and structure tensors.
   Use `Native.WindowWorkspaceBytes` for large owner lists. Deploy the
   matching native binary with each adapter.
+* Rust `BinaryPlaneWindow::bytes` and `BinaryPlaneWindow::packed` share
+  `BallPass::dilate`, `erode` and `apply` with a matching `BinaryViewMut<2>`.
+  The .NET and Python interfaces are unchanged.
 * Rust `View`, `ViewMut` and `PlaneWindow` make storage and global Z
   explicit. .NET `Plane` accepts a byte offset. Packed binary operations
   and six-connected replay are available in the development sources.

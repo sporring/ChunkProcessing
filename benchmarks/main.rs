@@ -69,7 +69,7 @@ fn emit(
         }
     }
     line.apply(
-        chunkprocessing::PlaneWindow::new(
+        chunkprocessing::BinaryPlaneWindow::bytes(
             chunkprocessing::Shape::new([n as u64; 3]).unwrap(),
             first,
             &views[..len],
@@ -77,7 +77,11 @@ fn emit(
         .unwrap(),
         op,
         z,
-        dst,
+        chunkprocessing::BinaryViewMut::bytes(
+            dst,
+            chunkprocessing::Shape::new([n as u64; 2]).unwrap(),
+        )
+        .unwrap(),
     )
     .unwrap();
 }
@@ -175,7 +179,7 @@ fn main() {
                                 *v = &input[j * n * n..(j + 1) * n * n];
                             }
                             line.apply(
-                                chunkprocessing::PlaneWindow::new(
+                                chunkprocessing::BinaryPlaneWindow::bytes(
                                     chunkprocessing::Shape::new([n as u64; 3]).unwrap(),
                                     first,
                                     &views[..len],
@@ -183,7 +187,11 @@ fn main() {
                                 .unwrap(),
                                 op,
                                 z,
-                                dest,
+                                chunkprocessing::BinaryViewMut::bytes(
+                                    dest,
+                                    chunkprocessing::Shape::new([n as u64; 2]).unwrap(),
+                                )
+                                .unwrap(),
                             )
                             .unwrap();
                         }

@@ -26,13 +26,32 @@ The tables group operations by purpose. A dash means that the binding has no
 corresponding public call. Names on the same row can have different defaults,
 precision or workspace requirements. Check the linked contract before use.
 
+## Spatial indices and Cartesian components
+
+**Use ZYX to locate a voxel and XYZ to describe a vector at that voxel.**
+In a dense volume, X varies fastest. Each component of a gradient can
+occupy its own volume with the same shape and indexing.
+
+| What you need | Order |
+|---|---|
+| Volume shape | `[depth, height, width]` |
+| Voxel index | `[z, y, x]` |
+| Gradient at that voxel | `[dx[z, y, x], dy[z, y, x], dz[z, y, x]]` |
+| Independent entries of a [symmetric matrix](#named-symmetric-matrices-in-rust) | `[xx, xy, xz, yy, yz, zz]` |
+
+Some [derivative calls](#derivative-component-order) return one result
+per array axis. To use these results in Cartesian operations, reorder the
+component references. The pixels stay in place.
+
 ## Rust modules
 
 Use `Shape::new([depth, height, width])?` to validate the logical dimensions
 of a volume once. Reuse the resulting `Shape<3>` for views, windows, FFT
 plans and scratch queries. For a plane use `Shape::new([height, width])?`.
-A shape describes the pixels. A region adds a global origin, and a view
-borrows the storage. Strides, offsets and radii remain arrays. Pass a
+A `Region` adds a global origin to a shape. Each axis includes the origin
+and excludes the end, just like a Rust range `origin..end`. Adjacent regions
+such as `0..8` and `8..16` share no samples. A view borrows the storage.
+Strides, offsets and radii remain arrays. Pass a
 view's `shape()` directly when another operation needs those dimensions.
 
 The Rust snippets use `?` to return a validation error to the caller.
@@ -75,8 +94,8 @@ histogram or sum can instead combine partial results across disjoint regions.
 
 `types::Vector3<C>` names the array `[C; 3]` in XYZ order. The crate
 root also exports `Vector3`. A single vector can use `Vector3<f32>`.
-A field can borrow one slice per component, even when the spatial
-dimensions of each component are indexed in ZYX order.
+A field can borrow one slice per component. The same index in all
+three slices identifies one voxel.
 
 ```rust
 use chunkprocessing::{linear_algebra::magnitude_into, Vector3};
@@ -215,6 +234,19 @@ lists the modules and re-exports.
 exclusively for writing. A [`Window`](../spec/windows.md) lets a kernel
 read across several views. Each view retains its own origin in the logical image.
 
+Use `View::new` or `ViewMut::new` for dense storage. If one buffer has
+gaps between rows, planes or volumes, use `strided` with a step in
+elements for each axis. For example, a ZYX shape of `[2, 2, 3]` with
+strides `[12, 5, 1]` has rows starting at offsets 0 and 5 in the first
+plane and 12 and 17 in the second. X must be contiguous. Each outer step
+must cover the inner axes including their gaps. For independently
+allocated planes, use `Window::slabs`.
+
+`window.row_from([z, y, x])` borrows consecutive samples starting at
+that coordinate and ending at the current view's right edge. If the row
+continues in another view, advance X by the returned length and call
+again. A coordinate outside the window's coverage returns `None`.
+
 For paired operations the short Rust name takes a complete view. The
 windowed form lives alongside it. Insert `_windowed` before `_into`,
 as in `convolve_windowed_into`. For Gaussian, box and structure tensor
@@ -233,8 +265,7 @@ when the operation comes from a pipeline or the plan already specifies it.
 | Prepared filter | Named call | Dynamic or planned call |
 |---|---|---|
 | Gaussian or box | | `plan.apply(src, work, dst)` |
-| Binary line | `line.erode(src, z, dst)` | `line.apply(src, op, z, dst)` |
-| Packed binary line | `line.dilate_packed(src, z, dst)` | `line.apply_packed(src, op, z, dst)` |
+| Byte or packed binary plane | `line.erode(src, z, dst)`, `line.dilate(src, z, dst)` | `line.apply(src, op, z, dst)` |
 | Rectangle, ball or sparse footprint | `filter.minimum(src, work, dst)` | `filter.apply(src, op, work, dst)` |
 | Tensor or dense derivative analysis | | `plan.apply(src, work, components)` |
 | Dense equalizer | | `plan.apply(src, dst)` |
@@ -320,11 +351,20 @@ assert_eq!(result, [3 << 62, 1]);
 ```
 
 To stream masks, iterate `for (op, pass) in ball.passes(filter)`.
-Borrow the planes in `pass.input_range(op, depth, z)?`. For byte masks use
-`PlaneWindow` and `pass.apply(src, op, z, dst)`. For packed masks use
-`PackedPlaneWindow::new(shape, first_z, planes)?` with the global ZYX shape,
-then `pass.apply_packed(src, op, z, dst)` with a packed YX destination.
-The window derives the number of `u64` elements per row from the pixel width.
+Borrow the planes in `pass.input_range(op, depth, z)?` and call
+`pass.apply(src, op, z, dst)` for either storage format. Use the same
+representation for input and output. A pass never converts the mask.
+
+| Storage | Borrowed input planes | Writable YX plane |
+|---|---|---|
+| One byte per pixel, values 0 or 1 | `BinaryPlaneWindow::bytes(shape, first_z, planes)?` | `BinaryViewMut::bytes(out, plane)?` |
+| One bit per pixel, low bit first | `BinaryPlaneWindow::packed(shape, first_z, planes)?` | `BinaryViewMut::packed(out, plane)?` |
+
+Both shapes count pixels. Each packed row occupies `ceil(width / 64)`
+values of type `u64`. Keep unused high bits zero. For an existing table
+of owners such as `Vec<Vec<u8>>`, use `BinaryPlaneWindow::from_byte_owners`
+or its packed counterpart `from_packed_owners` to borrow it directly.
+
 Forward the input when there are no passes. The host can reuse planes as
 soon as their last consumer finishes. See the [ball contract](../spec/operations/binary-morphology.md)
 for support and pass order. The dedicated .NET and Python ball calls
@@ -337,18 +377,19 @@ consecutive slices for binary morphology, fixed or axis convolution, median,
 gradient, Hessian and Laplacian. Pass the global `Shape<3>` in ZYX order,
 the global index of the first slice and the slice table. The first index and
 the requested output `z` use `usize`. Extents use `u64`. Only the borrowed
-planes need to fit in memory. Both packed and ordinary plane windows expose
+planes need to fit in memory. Both `BinaryPlaneWindow` and `PlaneWindow` expose
 the full volume dimensions through `shape()`.
 
 ```rust
-use chunkprocessing::{Shape, Ball, PlaneWindow};
+use chunkprocessing::{Ball, BinaryPlaneWindow, BinaryViewMut, Shape};
 
 let planes: [&[u8]; 3] = [&[0, 0], &[1, 0], &[0, 1]];
-let src = PlaneWindow::new(Shape::new([100, 1, 2])?, 40, &planes)?;
+let src = BinaryPlaneWindow::bytes(Shape::new([100, 1, 2])?, 40, &planes)?;
+let plane = Shape::new([1, 2])?;
 let line = Ball::new(1)?.approximate().decompose().nth(2).ok_or("missing Z pass")?; // +Z
 let mut dst = [0; 2];
 for z in [40, 41] {
-    line.dilate(src, z, &mut dst)?;
+    line.dilate(src, z, BinaryViewMut::bytes(&mut dst, plane)?)?;
     // Consume this output before reusing dst.
 }
 assert_eq!(dst, [1, 1]);
@@ -357,9 +398,9 @@ assert_eq!(dst, [1, 1]);
 This pass reads Z and Z + 1. The input covers `40..43`, so a request for
 output 42 would fail before writing. Query `line.input_range(BinaryOp::Dilate, depth, z)`
 for the minimum planes to retain. Reuse an existing wider window when
-those buffers are already live. For a table such as `Vec<Vec<f32>>`,
+those buffers are already live. For a numerical table such as `Vec<Vec<f32>>`,
 use `PlaneWindow::from_owners(shape, first_z, &owners)` to borrow it
-directly. Both constructors check each plane length once. The caller
+directly. Each constructor checks plane lengths once. The caller
 supplies consecutive planes in ascending order. Slice addresses alone
 cannot identify a reordered table. The .NET and private C calls still
 take the exact clipped interval with global indices on each plane.
@@ -411,9 +452,11 @@ assert np.count_nonzero(dst) == 27
 ### Rust with borrowed views
 
 For a complete image, pass a `View` directly to `maximum_into`. For partial
-outputs, reuse a `Window::whole` with `maximum_windowed_into`. Use `Window::dense` for one view
-at a global offset. A singleton passed to `Window::slabs` also selects the
-dense path. When streaming, rebuild the window as its owners change and
+outputs from a complete contiguous buffer, reuse `Window::whole` with
+`maximum_windowed_into`. Use `Window::singleton(domain, view)` to borrow
+one view, including a strided view or a subregion at a global offset.
+A one-view slab list or a valid one-cell grid uses the same representation.
+When streaming, rebuild the window as its owners change and
 release buffers at last use. Each output must have its required halo.
 
 ```rust
@@ -490,7 +533,7 @@ NumPy kernel or the flat .NET span with shape `kernelShape`.
 ## Memory and coordinate conventions
 
 - Shapes follow array order, usually `[z, y, x]` or `[y, x]` with X contiguous.
-  XYZ component order describes vectors, not storage dimensions.
+  See [spatial indices and Cartesian components](#spatial-indices-and-cartesian-components).
 - An `_into` or `Into` call writes the supplied destination synchronously.
   Keep inputs immutable and destinations and scratch exclusive and disjoint
   for the entire call. Use only active spans from larger rentals. Reuse
@@ -605,7 +648,7 @@ See the [XY example](../spec/operations/binary-morphology.md#explicit-xy-project
 These examples need the [development build](#build-from-source). One call
 writes the entire destination, which can span several planes. The caller
 chooses the output interval. Rust validates the required support.
-A singleton list follows the dense window path, including when its global
+A one-view list uses `Window::singleton`, including when its global
 origin is nonzero. No path concatenates input pixels.
 
 Resizing four to seven planes gives 0, 5, 10, 15, 20, 25, 30. To write
@@ -818,11 +861,18 @@ changes only integer conversion. `GaussianOptions::XYZ_ZERO` selects compact
 support, XYZ passes, Float32 arithmetic, nearest-even stores and zero
 exterior. See the [independent settings and workspace formulas](../spec/operations/gaussian-3d.md#rust-calls).
 
-**Physical boundaries.** Use the same rule for a volume and its windows.
-For example, `plan.boundary(Boundary::Periodic)` reads the last slice before
-the first. A window that crosses a periodic edge must cover that whole
-axis. The kernel borrows the opposite samples directly. Internal seams
-always use real neighbors.
+**Physical boundaries.** On a resident volume,
+`plan.boundary(Boundary::Periodic)` reads the last slice before the first.
+A window using global coordinates must cover the whole axis if it wraps.
+Internal seams always use real neighbors.
+
+**Streaming.** The caller supplies the wrapped neighbors along the streaming
+axis. For example, to filter the first two planes of a 100-plane volume
+with Z radius one, borrow planes `[99, 0, 1, 2]` in that order. Give them
+local Z coordinates 0 through 3 in a four-plane window and request two
+outputs starting at local Z 1. This changes only the descriptors. The
+kernel still handles the physical XY edges. See the [streaming rules](../spec/operations/boundary.md#periodic-boundaries-in-a-stream)
+for repeated planes and singleton axes.
 
 | Rust | Python | .NET | Outside the image |
 |---|---|---|---|
@@ -1086,10 +1136,17 @@ assert n == 1 and tuple(stops[0]) == (3, 3)
 | [Structure tensor](../spec/operations/keypoints.md) | `structure_tensor_into`, `StructureTensor`, `derivative::Analysis` | `structure_tensor_into`, `tensor_plan` | `StructureTensorInto`, `PlanTensorKeypoints`, `OuterProduct3Into` and axis passes |
 | [Interest points](../spec/operations/keypoints.md#hessian-log-and-dog) | `keypoints` | — | `PlanKeypointGaussian`, `TensorResponse3Into`, `HessianResponse3Into`, `StrictMaximaPlaneInto`, `StrictScaleExtremaPlaneInto` |
 
-Python derivatives include smoothing and return components in array order.
-The .NET plane stencils take already smoothed planes in Z order and
-write X, Y, Z or XX, XY, XZ, YY, YZ, ZZ. Keep the input planes alive
-across output groups.
+### Derivative component order
+
+| Calls | Gradient | Hessian |
+|---|---|---|
+| Rust `derivative::Analysis`, Python `gradient_into` and `hessian_into` | Z, Y, X | ZZ, ZY, ZX, YY, YX, XX |
+| Rust direct gradient and Hessian stencils, Python `gradient3_into` and `hessian3_into` | X, Y, Z | XX, XY, XZ, YY, YZ, ZZ |
+| .NET `GradientInto`, `HessianInto` and their plane variants | X, Y, Z | XX, XY, XZ, YY, YZ, ZZ |
+
+The analysis calls include a smoothing step when requested. Direct stencils
+operate on the supplied samples. For .NET plane calls, supply planes in Z
+order and keep them alive across output groups.
 
 ### Structure tensors in Rust
 
@@ -1129,22 +1186,46 @@ how to bound storage by emitting a few planes at a time.
 ### Named symmetric matrices in Rust
 
 Use [`SymmetricMatrix3<C>`](../spec/operations/cpu-extension.md#named-symmetric-matrices)
-to name the six independent entries of a symmetric 3 × 3 matrix. For
-a field of matrices each component can be an independently allocated
-array. Construct it with named fields in any order. If the caller
-already has six slices, the struct stores only the borrows.
+to store the six independent entries of a symmetric 3 × 3 matrix.
+`C` is the type of each component. For one real matrix, each component
+is a single number, here an `f64`.
+
+```rust
+use chunkprocessing::SymmetricMatrix3;
+
+let matrix = SymmetricMatrix3::<f64> {
+    xx: 4., xy: 1., xz: 2.,
+            yy: 5., yz: 3.,
+                    zz: 6.,
+};
+assert_eq!(matrix.into_array(), [4., 1., 2., 5., 3., 6.]);
+```
+
+For a field of matrices, each component holds one value per voxel.
+Here `C` is an array of two samples, `[f32; 2]`.
+In this two-voxel example, index 0 holds the matrix above and index 1
+holds the identity matrix. The kernel borrows all six buffers directly
+and writes one score per voxel.
 
 ```rust
 use chunkprocessing::{keypoints::{tensor_response3_into, TensorResponse}, SymmetricMatrix3};
 
-let t = SymmetricMatrix3 {
+let t: SymmetricMatrix3<[f32; 2]> = SymmetricMatrix3 {
     xx: [4., 1.], yy: [5., 1.], zz: [6., 1.],
     xy: [1., 0.], xz: [2., 0.], yz: [3., 0.],
 };
+let input: SymmetricMatrix3<&[f32]> = t.as_slices();
 let mut scores = [0.; 2];
-tensor_response3_into(t.as_slices(), TensorResponse::Forstner, &mut scores)?;
+tensor_response3_into(input, TensorResponse::Forstner, &mut scores)?;
 assert_eq!(scores, [70. / 15., 1. / 3.]);
 ```
+
+A Rust slice `&[T]` borrows a contiguous sequence of samples of type `T`
+and carries its length. Here `T` is `f32`. The call to `t.as_slices()`
+borrows each array separately, so `input.xy` refers to the same samples
+as `t.xy`. The kernel can also accept six independently allocated
+`Vec<f32>` buffers through the same call. For output, `t.as_mut_slices()`
+lets a kernel write directly into the six buffers of a mutable field.
 
 | Rust component storage | Used by |
 |---|---|
@@ -1153,19 +1234,25 @@ assert_eq!(scores, [70. / 15., 1. / 3.]);
 | `SymmetricMatrix3<ViewMut<f32, 3>>` | `structure_tensor_into` and `StructureTensor::apply` with six matching output regions |
 | `SymmetricMatrix3<f64>` | `structure_tensor::eigen3` for one matrix |
 
-Use `t.as_mut_slices()` for an output and then `t.as_slices()` to read
-the same storage. A Rust caller migrating from the six-element array
-API can wrap an existing array with `SymmetricMatrix3::from_upper_triangle(array)`.
-The order is XX, XY, XZ, YY, YZ, ZZ. `into_upper_triangle()` reverses
-that conversion. Both move the components by value. For borrowed slices
-only the descriptors move.
+If you already have an array of six components, use
+`SymmetricMatrix3::from_array(entries)`. Both `from_array` and `into_array`
+use the upper triangle in row order, `[xx, xy, xz, yy, yz, zz]`.
+For borrowed components, only the slice descriptors move.
 
 ### Batched symmetric matrices
 
 Rust takes a [named matrix](#named-symmetric-matrices-in-rust). Python and
 .NET take six Float32 arrays or spans in XX, XY, XZ, YY, YZ, ZZ order.
-Eigenvalues descend algebraically. For Python Hessian outputs in the reverse
-order, pass `tuple(reversed(hessian))` as the input. This reorders references.
+Python's `hessian3_into` already uses this order. For Float32 output from
+`hessian_into`, unpack the six arrays and pass them in Cartesian order.
+
+```python
+zz, zy, zx, yy, yx, xx = hessian
+cp.symmetric_eigenvalues3_into((xx, yx, zx, yy, zy, zz), values)
+```
+
+By symmetry, ZX supplies XZ, YX supplies XY and ZY supplies YZ.
+Only the references change order. Eigenvalues descend algebraically.
 Use three disjoint outputs for values or one direction. The full call
 writes twelve components in order, three values followed by three XYZ
 vectors. No scratch or interleaving is required.
@@ -1205,7 +1292,8 @@ corresponding vectors. See the [numerical policy](../spec/operations/batched-eig
 
 **Intensity stretch.** In Rust, `intensity::stretch_into(&src, [0., 4096.], [0., 255.], &mut dst)`
 can read UInt16 and write UInt8 directly. The destination determines the
-output type. Explicit Rust type arguments now take two types, for example
+output type. In generic Rust code, `S: Scalar` and `D: Scalar` suffice for
+the source and destination. To specify both types explicitly, write
 `stretch_into::<u16, u8>`. In Python use
 `cp.stretch_into(src, 0, 4096, 0, 255, out)`. In .NET call
 `Native.StretchInto(src, 0, 4096, 0, 255, dst)`. Both bindings accept all
@@ -1229,6 +1317,14 @@ outputs. Neither kernel needs scratch.
 `Native.ThresholdInto(src, 5, dst)` produces `[0, 1, 1]`.
 In Rust choose `Comparison::Greater` for the Python result or
 `Comparison::GreaterOrEqual` for .NET.
+
+Rust uses the same `Comparison` for scalar thresholds and pairwise
+comparisons. Import it from `chunkprocessing` or `chunkprocessing::types`.
+The six choices are `Equal`, `NotEqual`, `Less`, `LessOrEqual`, `Greater`
+and `GreaterOrEqual`. With a NaN on either side only `NotEqual` is true.
+For example, `src.compare_into(5, Comparison::Less, dst)` selects samples
+below 5. Use `src.compare_into(other, Comparison::Less, dst)` to compare
+each sample with the corresponding value in another image.
 
 Rust also exposes [registration](../spec/operations/registration.md),
 PCA through `structure_tensor::Pca` and contiguous transforms through
@@ -1385,15 +1481,17 @@ is foreground. Both views keep all 1–4 axes, and `shape()` returns the
 logical dimensions. Equal buffer lengths alone cannot establish that two
 masks align.
 
-Start with the left input and put the destination last. For numerical
-images, `a.compare_into(b, Relation::Equal, dst)` compares pixel values.
+Start with the left input and put the destination last.
+`a.compare_into(5, Comparison::Equal, dst)` tests every pixel against 5.
+`a.compare_into(b, Comparison::Equal, dst)` tests corresponding pixels in two images.
 For masks, `a.logic_into(b, Logic::And, dst)` combines foreground values.
 For example, the bytes 2 and 255 compare unequal, yet both count as
-foreground. Import `Relation` and `Logic` from `chunkprocessing::intensity`.
+foreground. Import `Comparison` from `chunkprocessing` and `Logic` from
+`chunkprocessing::intensity`.
 
-Numerical inputs to these mask methods must be contiguous views at the
-origin. They may have unused trailing capacity. For padded input rows
-and a byte output, use the free `threshold_into` function with `ViewMut`.
+Numerical image inputs to `View::compare_into` must be contiguous views at
+the origin. They may have unused trailing capacity. To threshold a strided
+image into a byte mask, use the free `threshold_into` function with `ViewMut`.
 
 Each packed row starts at bit zero of a fresh `u64`. A row of 65 pixels
 needs two `u64` elements. The 63 unused high bits of the second element
@@ -1403,13 +1501,13 @@ inputs and each other. [Binary image contract](../spec/operations/binary-images.
 | Operation | Rust | Python | .NET Native |
 |---|---|---|---|
 | Encode or decode | `BinaryView::copy_into` | `pack_mask_into`, `unpack_mask_into` | `PackMaskInto`, `UnpackMaskInto` |
-| UInt16 threshold | `View::threshold_into` | `threshold_packed_into` (>) | `ThresholdPackedInto` (≥) |
-| UInt16 comparisons | `View::compare_into` | `compare_packed_into` | `ComparePackedInto` |
+| UInt16 threshold | `src.compare_into(level, op, dst)` | `threshold_packed_into` (>) | `ThresholdPackedInto` (≥) |
+| UInt16 comparisons | `src.compare_into(other, op, dst)` | `compare_packed_into` | `ComparePackedInto` |
 | AND, OR, XOR, difference | `BinaryView::logic_into` | `packed_logic_into` | `LogicPackedInto` |
 | Complement | `BinaryView::not_into` | `packed_not_into` | `NotPackedInto` |
 | Foreground count | `BinaryView::count` | `packed_count` | `CountPacked` |
 | ZYX directional morphology | `Ball::apply_packed` | `packed_zonohedral_into` | `PackedZonohedralInto` |
-| One streamed plane | `BallPass::apply_packed` | — | `BinaryPass.ApplyPackedInto` |
+| One streamed plane | `BallPass::apply` | — | `BinaryPass.ApplyInto`, `BinaryPass.ApplyPackedInto` |
 
 For example, count pixels with value at least 128. Python uses a strict
 threshold, so the equivalent UInt16 level is 127.
@@ -1420,7 +1518,7 @@ let shape = Shape::new([3])?;
 let src = View::new(&[127u16, 128, 255], shape)?;
 let mut packed_mask = [0u64];
 let dst = BinaryViewMut::packed(&mut packed_mask, shape)?;
-src.threshold_into(128, Comparison::GreaterOrEqual, dst)?;
+src.compare_into(128, Comparison::GreaterOrEqual, dst)?;
 assert_eq!(BinaryView::packed(&packed_mask, shape)?.count(), 2);
 ```
 

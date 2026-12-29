@@ -41,8 +41,8 @@ fn components() {
 #[test]
 fn mismatched_lengths_leave_destinations_untouched() {
     use chunkprocessing::{
-        intensity::{compare_into, logic_into, mask_into, Logic, Relation},
-        ImageError,
+        intensity::{compare_into, logic_into, mask_into, Logic},
+        Comparison, ImageError,
     };
 
     let mut dst = [99; 2];
@@ -50,7 +50,7 @@ fn mismatched_lengths_leave_destinations_untouched() {
     for (a, b) in [(&[1][..], &[2, 3][..]), (&[1, 2][..], &[3, 4, 5][..])] {
         assert_eq!(mask_into(a, b, 0, &mut dst), wrong);
         assert_eq!(logic_into(a, b, Logic::And, &mut dst), wrong);
-        assert_eq!(compare_into(a, b, Relation::Equal, &mut dst), wrong);
+        assert_eq!(compare_into(a, b, Comparison::Equal, &mut dst), wrong);
         assert_eq!(dst, [99; 2]);
     }
 
@@ -129,7 +129,7 @@ fn outer_product3_order_special_values_and_partitions() {
     let mut single = [[0.; 1]; 6];
     outer_product3_into(
         [&[x], &[y], &[z]],
-        SymmetricMatrix3::from_upper_triangle(single.each_mut().map(|a| &mut a[..])),
+        SymmetricMatrix3::from_array(single.each_mut().map(|a| &mut a[..])),
     )
     .unwrap();
     assert_eq!(single.map(|a| a[0]), expected);
@@ -159,13 +159,13 @@ fn outer_product3_order_special_values_and_partitions() {
     let mut split = [[0.; N]; 6];
     outer_product3_into(
         input.each_ref().map(|a| &a[..]),
-        SymmetricMatrix3::from_upper_triangle(whole.each_mut().map(|a| &mut a[..])),
+        SymmetricMatrix3::from_array(whole.each_mut().map(|a| &mut a[..])),
     )
     .unwrap();
     for (lo, hi) in [(0, 1), (1, 64), (64, 129), (129, N)] {
         outer_product3_into(
             input.each_ref().map(|a| &a[lo..hi]),
-            SymmetricMatrix3::from_upper_triangle(split.each_mut().map(|a| &mut a[lo..hi])),
+            SymmetricMatrix3::from_array(split.each_mut().map(|a| &mut a[lo..hi])),
         )
         .unwrap();
     }
@@ -199,14 +199,14 @@ fn outer_product3_invalid_lengths_are_atomic() {
             &mut d[..len]
         });
         assert_eq!(
-            outer_product3_into(inputs, SymmetricMatrix3::from_upper_triangle(outputs)),
+            outer_product3_into(inputs, SymmetricMatrix3::from_array(outputs)),
             Err(chunkprocessing::ImageError::Buffer)
         );
         assert_eq!(out, [[17.; 2]; 6]);
     }
     assert!(outer_product3_into(
         [&[]; 3],
-        SymmetricMatrix3::from_upper_triangle(out.each_mut().map(|a| &mut a[..0]))
+        SymmetricMatrix3::from_array(out.each_mut().map(|a| &mut a[..0]))
     )
     .is_err());
 }

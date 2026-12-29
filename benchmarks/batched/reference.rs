@@ -18,9 +18,9 @@ fn main() {
         for t in &mut times {
             let start = Instant::now();
             for i in 0..n {
-                let (v, q) = eigen3(SymmetricMatrix3::from_upper_triangle(std::array::from_fn(
-                    |k| a[k][i] as f64,
-                )))
+                let (v, q) = eigen3(SymmetricMatrix3::from_array(std::array::from_fn(|k| {
+                    a[k][i] as f64
+                })))
                 .unwrap();
                 for j in 0..3 {
                     out[j][i] = v[j] as f32;

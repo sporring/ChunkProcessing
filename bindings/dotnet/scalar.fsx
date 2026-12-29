@@ -110,3 +110,22 @@ Native.GaussianZyxWindowInto<float32>(edgeVolume, ReadOnlySpan edgePlanes, 0UL,
     ReadOnlySpan(Array.rev scales), filtered.AsSpan(0,1), Span<float32>.Empty,
     ReadOnlySpan(Array.rev support), descriptorWork.AsSpan(), Boundary.Periodic)
 check (filtered.[0] = 6.f)
+
+// Two outputs with both Z halos supplied by the caller. Only the descriptor
+// coordinates change. Keep storage, byte offsets and active lengths intact.
+let localShape = Shape3(4UL,1UL,1UL)
+let wrapped = Array.zeroCreate<Plane> 4
+let wrappedWork = Array.zeroCreate<byte> (Native.WindowWorkspaceBytes wrapped.Length)
+for start, expectedMedian, expectedGaussian in
+    [ 0, [|4.f;7.f|], [|6.f;5.f|]
+      3, [|5.f;5.f|], [|5.25f;5.5f|] ] do
+    for j in 0..3 do
+        let p = edgePlanes.[(start+j+edgePlanes.Length-1) % edgePlanes.Length]
+        wrapped.[j] <- Plane(uint64 j,p.Storage,p.ByteOffset,p.ByteLength)
+    Native.MedianWindowInto<float32>(localShape, ReadOnlySpan wrapped, 1UL, 1u,
+        filtered.AsSpan(0,2), votes.AsSpan(), Boundary.Periodic, wrappedWork.AsSpan())
+    check (filtered.[0..1] = expectedMedian)
+    Native.GaussianZyxWindowInto<float32>(localShape, ReadOnlySpan wrapped, 1UL,
+        ReadOnlySpan(Array.rev scales), filtered.AsSpan(0,2), Span<float32>.Empty,
+        ReadOnlySpan(Array.rev support), wrappedWork.AsSpan(), Boundary.Periodic)
+    check (filtered.[0..1] = expectedGaussian)

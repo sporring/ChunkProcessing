@@ -1,6 +1,8 @@
 //! Borrowed line windows and color/component spans.
 use super::*;
-use chunkprocessing::{color, intensity, linear_algebra, Ball, BallPass, BinaryOp};
+use chunkprocessing::{
+    color, intensity, linear_algebra, Ball, BallPass, BinaryOp, BinaryPlaneWindow, BinaryViewMut,
+};
 
 const XY_BASE: u8 = 128;
 
@@ -101,9 +103,12 @@ pub unsafe extern "C" fn cp_v1_binary_line(
         // SAFETY: validate ordering and disjointness before borrowing the table in place.
         let table = unsafe { checked_planes(planes, need.len(), need.start as u64, n, &[output])? };
         let dims = Shape::new([depth, height, width]).map_err(|_| INVALID)?;
-        let src = PlaneWindow::from_owners(dims, need.start, table).map_err(|_| INVALID)?;
+        let src =
+            BinaryPlaneWindow::from_byte_owners(dims, need.start, table).map_err(|_| INVALID)?;
         // SAFETY: no active input overlaps this range.
         let out = unsafe { slice::from_raw_parts_mut(dst, n) };
+        let plane = Shape::new([height, width]).map_err(|_| INVALID)?;
+        let out = BinaryViewMut::bytes(out, plane).map_err(|_| INVALID)?;
         line.apply(src, op, size(z)?, out).map_err(|_| INVALID)
     })
 }
@@ -358,7 +363,7 @@ pub unsafe extern "C" fn cp_v1_outer_product3_f32(
         unsafe {
             linear_algebra::outer_product3_into(
                 [gx, gy, gz].map(|p| slice::from_raw_parts(p, n)),
-                SymmetricMatrix3::from_upper_triangle(
+                SymmetricMatrix3::from_array(
                     [xx, xy, xz, yy, yz, zz].map(|p| slice::from_raw_parts_mut(p, n)),
                 ),
             )

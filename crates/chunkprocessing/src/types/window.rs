@@ -4,7 +4,7 @@ use crate::{Halo, ImageError, Region, Shape, View};
 
 #[derive(Clone, Copy, Debug)]
 enum Storage<'a, T, const D: usize> {
-    Dense(View<'a, T, D>),
+    Singleton(View<'a, T, D>),
     Slabs {
         axis: usize,
         // Zero marks unequal slab lengths. Valid slabs are nonempty.
@@ -36,7 +36,9 @@ impl<'a, T: Copy, const D: usize> Window<'a, T, D> {
         self.coverage
     }
 
-    /// Borrow a dense slice covering the entire logical domain at origin zero.
+    /// Borrow an entire contiguous image or volume as a single window,
+    /// without copying its samples. The window covers the full logical
+    /// domain and starts at the origin.
     ///
     /// # Arguments
     ///
@@ -44,17 +46,21 @@ impl<'a, T: Copy, const D: usize> Window<'a, T, D> {
     /// * `shape` — Full image dimensions in pixels, X last.
     #[inline]
     pub fn whole(data: &'a [T], shape: Shape<D>) -> Result<Self> {
-        Self::dense(shape, View::new(data, shape)?)
+        Self::singleton(shape, View::new(data, shape)?)
     }
 
-    /// Borrow one view located inside a possibly larger logical domain.
+    /// Borrow exactly one view as a window, without copying its samples.
+    ///
+    /// The view can be contiguous or strided. It may cover the entire image
+    /// or a subregion at a global offset. Use [Self::whole] when a contiguous
+    /// buffer covers the full domain at the origin.
     ///
     /// # Arguments
     ///
     /// * `domain` — Full physical image shape, including parts outside the borrowed region.
     /// * `view` — One borrowed view whose global region lies inside the domain.
     #[inline]
-    pub fn dense(domain: Shape<D>, view: View<'a, T, D>) -> Result<Self> {
+    pub fn singleton(domain: Shape<D>, view: View<'a, T, D>) -> Result<Self> {
         let coverage = view.region();
         if (0..D).any(|i| coverage.end[i] > domain.extents()[i]) {
             return Err(ImageError::Bounds);
@@ -62,11 +68,12 @@ impl<'a, T: Copy, const D: usize> Window<'a, T, D> {
         Ok(Self {
             domain,
             coverage,
-            storage: Storage::Dense(view),
+            storage: Storage::Singleton(view),
         })
     }
 
     /// Borrow consecutive views along one axis. Their other extents and origins must agree.
+    /// A one-view list uses the same representation as [Self::singleton].
     ///
     /// # Arguments
     ///
@@ -79,7 +86,7 @@ impl<'a, T: Copy, const D: usize> Window<'a, T, D> {
         }
         let first = *views.first().ok_or(ImageError::Window)?;
         if views.len() == 1 {
-            return Self::dense(domain, first);
+            return Self::singleton(domain, first);
         }
         let mut coverage = first.region();
         let mut step = coverage.end[axis] - coverage.start[axis];
@@ -111,6 +118,7 @@ impl<'a, T: Copy, const D: usize> Window<'a, T, D> {
 
     /// Borrow a regular grid in row-major order with X cells varying fastest.
     /// The first and last cells determine the local table's bounding rectangle.
+    /// A valid one-cell grid uses the same representation as [Self::singleton].
     ///
     /// # Arguments
     ///
@@ -147,7 +155,7 @@ impl<'a, T: Copy, const D: usize> Window<'a, T, D> {
             }
         }
         if total == 1 {
-            return Self::dense(domain, views[0]);
+            return Self::singleton(domain, views[0]);
         }
         Ok(Self {
             domain,
@@ -160,13 +168,32 @@ impl<'a, T: Copy, const D: usize> Window<'a, T, D> {
         })
     }
 
-    /// A borrowed suffix of one owner's row. Never crosses an allocation.
+    /// Borrow consecutive samples along X, starting at the given global coordinate.
+    ///
+    /// The first sample is the value at `p`. The slice ends at the right edge
+    /// of the view containing `p`, even when the logical row continues in
+    /// another view. To continue, advance X by the returned length and call
+    /// again. Returns `None` outside the window's [coverage](Self::region).
     ///
     /// # Arguments
     ///
-    /// * `p` — Global coordinates of the first sample. Outside local coverage the result is
-    ///   `None`. To cross a seam, advance by the returned length and call again.
-    pub fn row(&self, p: [u64; D]) -> Option<&'a [T]> {
+    /// * `p` — Global coordinates in array order, such as `[z, y, x]` for a volume.
+    ///
+    /// ```
+    /// # fn main() -> Result<(), chunkprocessing::ImageError> {
+    /// use chunkprocessing::{Shape, View, Window};
+    /// let parts = [
+    ///     View::new(&[10, 20, 30], Shape::new([1, 3])?)?,
+    ///     View::new(&[40, 50], Shape::new([1, 2])?)?.at([0, 3])?,
+    /// ];
+    /// let window = Window::slabs(Shape::new([1, 5])?, 1, &parts)?;
+    /// assert_eq!(window.row_from([0, 1]), Some(&[20, 30][..]));
+    /// assert_eq!(window.row_from([0, 3]), Some(&[40, 50][..]));
+    /// assert_eq!(window.row_from([0, 5]), None);
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn row_from(&self, p: [u64; D]) -> Option<&'a [T]> {
         (0..D)
             .all(|i| self.coverage.start[i] <= p[i] && p[i] < self.coverage.end[i])
             .then(|| self.span(p))
@@ -209,7 +236,7 @@ impl<'a, T: Copy, const D: usize> Window<'a, T, D> {
 
     pub(crate) fn view_at(&self, p: [u64; D]) -> &View<'a, T, D> {
         match &self.storage {
-            Storage::Dense(view) => view,
+            Storage::Singleton(view) => view,
             Storage::Slabs { axis, step, views } => {
                 // CPU tuning: equal slabs permit direct indexing, including
                 // for a local list whose first coordinate is nonzero.
@@ -256,7 +283,7 @@ impl<'a, T: Copy, const D: usize> Window<'a, T, D> {
             }
         };
         match &self.storage {
-            Storage::Dense(view) => visit(view, region),
+            Storage::Singleton(view) => visit(view, region),
             Storage::Slabs { axis, views, .. } => {
                 let first = views.partition_point(|v| v.region().end[*axis] <= region.start[*axis]);
                 for v in &views[first..] {
@@ -278,7 +305,7 @@ impl<'a, T: Copy, const D: usize> Window<'a, T, D> {
     /// Every reachable X row lies in one owner, possibly at a nonzero origin.
     pub(crate) fn whole_rows(&self) -> bool {
         match &self.storage {
-            Storage::Dense(_) => true,
+            Storage::Singleton(_) => true,
             Storage::Slabs { axis, .. } => *axis != D - 1,
             Storage::Grid { counts, .. } => counts[D - 1] == 1,
         }
@@ -317,9 +344,9 @@ impl<'a, T: Copy, const D: usize> Window<'a, T, D> {
     }
 
     #[inline]
-    pub(crate) fn dense_view(&self) -> Option<&View<'a, T, D>> {
+    pub(crate) fn singleton_view(&self) -> Option<&View<'a, T, D>> {
         match &self.storage {
-            Storage::Dense(view) => Some(view),
+            Storage::Singleton(view) => Some(view),
             _ => None,
         }
     }
@@ -327,7 +354,7 @@ impl<'a, T: Copy, const D: usize> Window<'a, T, D> {
 
 impl<'a, T: Copy> Window<'a, T, 3> {
     // CPU tuning: after require(), check each owner of full XY planes once.
-    // A dense or singleton window needs just one check, regardless of depth.
+    // A singleton window needs just one check, regardless of depth.
     // Pitched Z is fine. Split or padded rows need the general row kernel.
     pub(crate) fn full_planes(&self, support: Region<3>) -> Option<impl Fn(u64) -> &'a [T] + '_> {
         let shape = self.domain.extents();

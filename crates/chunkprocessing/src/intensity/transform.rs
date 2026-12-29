@@ -1,4 +1,4 @@
-use super::{map_into, SaturatingFrom};
+use super::map_into;
 use crate::{region::Result, ImageError};
 
 /// Single-input pointwise Float32 transform.
@@ -118,12 +118,12 @@ pub fn stretch_into<S, D>(
 ) -> Result<()>
 where
     S: crate::Scalar,
-    D: crate::Scalar + SaturatingFrom<f64>,
+    D: crate::Scalar,
 {
     // CPU numerics: compute the scale before narrowing any endpoints.
     let scale = (end - start) / (hi - lo);
     macro_rules! stretch {
-        ($real:ty, $store:ident) => {{
+        ($real:ty) => {{
             let [lo, hi, start, end, scale] = [lo, hi, start, end, scale].map(|v| v as $real);
             if lo >= hi
                 || ![lo, hi, hi - lo, start, end, scale]
@@ -143,8 +143,8 @@ where
                 && (lower as f64) <= D::LOW.into()
                 && (upper as f64) >= D::HIGH.into()
             {
-                let store = |x: $real| D::$store((x - lo).mul_add(scale, start));
-                if store(hi).into() == D::$store(end).into() {
+                let store = |x: $real| D::nearest((x - lo).mul_add(scale, start));
+                if store(hi).into() == D::nearest(end).into() {
                     return cpu_kernel!(
                         with_avx2_fma,
                         S::EXACT_IN_F32 && D::EXACT_IN_F32,
@@ -157,8 +157,8 @@ where
             // are correct without per-sample endpoint comparisons.
             if S::IS_INTEGER && D::IS_INTEGER && scale != 0. {
                 let store =
-                    |x: $real| D::$store((x - lo).mul_add(scale, start).max(lower).min(upper));
-                if store(hi).into() == D::$store(end).into() {
+                    |x: $real| D::nearest((x - lo).mul_add(scale, start).max(lower).min(upper));
+                if store(hi).into() == D::nearest(end).into() {
                     return cpu_kernel!(
                         with_avx2_fma,
                         S::EXACT_IN_F32 && D::EXACT_IN_F32,
@@ -175,14 +175,14 @@ where
                 } else {
                     (x - lo).mul_add(scale, start).clamp(lower, upper)
                 };
-                D::$store(y)
+                D::nearest(y)
             })
         }};
     }
     if S::EXACT_IN_F32 && D::EXACT_IN_F32 {
         // CPU tuning: widening the final value scalarizes M1 integer stores.
-        stretch!(f32, nearest_f32)
+        stretch!(f32)
     } else {
-        stretch!(f64, saturated)
+        stretch!(f64)
     }
 }

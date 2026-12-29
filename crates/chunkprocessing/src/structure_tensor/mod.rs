@@ -48,7 +48,7 @@ pub fn structure_tensor_into(
 /// let src = Window::whole(&ramp, shape)?;
 /// let mut fields = [[0.; 27]; 6];
 /// let [xx, xy, xz, yy, yz, zz] = fields.each_mut().map(|p| ViewMut::new(p, shape));
-/// let dst = SymmetricMatrix3::from_upper_triangle([xx?, xy?, xz?, yy?, yz?, zz?]);
+/// let dst = SymmetricMatrix3::from_array([xx?, xy?, xz?, yy?, yz?, zz?]);
 /// structure_tensor_windowed_into(src, None, None, dst)?;
 /// assert_eq!(fields.map(|p| p[13]), [1., 0., 0., 0., 0., 0.]);
 /// # Ok(())
@@ -173,7 +173,7 @@ impl StructureTensor {
     ) -> Result<()> {
         let domain = src.shape();
         let out = dst.xx.region();
-        let dst = dst.into_upper_triangle();
+        let dst = dst.into_array();
         if dst.iter().any(|d| d.region() != out) {
             return Err(ImageError::Layout);
         }
@@ -201,7 +201,7 @@ impl StructureTensor {
                 scratch,
                 ViewMut::new(smoothed, s.shape())?.at(s.origin())?,
             )?;
-            Window::dense(domain, View::new(smoothed, s.shape())?.at(s.origin())?)?
+            Window::singleton(domain, View::new(smoothed, s.shape())?.at(s.origin())?)?
         };
         for (axis, g) in gradients.chunks_exact_mut(n).enumerate() {
             derivative_windowed_into(
@@ -228,7 +228,8 @@ impl StructureTensor {
             for (k, v) in product.iter_mut().enumerate() {
                 *v = multiply(k);
             }
-            let products = Window::dense(domain, View::new(product, p.shape())?.at(p.origin())?)?;
+            let products =
+                Window::singleton(domain, View::new(product, p.shape())?.at(p.origin())?)?;
             self.integration
                 .apply_windowed::<f32>(products, scratch, d)?;
         }
@@ -341,7 +342,7 @@ impl Pca {
 ///
 /// * `matrix` — The six upper-triangular entries of one real symmetric matrix.
 pub fn eigen3(matrix: SymmetricMatrix3<f64>) -> Result<([f64; 3], [[f64; 3]; 3])> {
-    solve3(matrix.into_upper_triangle(), |x| x.hypot(1.))
+    solve3(matrix.into_array(), |x| x.hypot(1.))
 }
 
 // CPU numerics: the dense tensor and batched 3x3 paths use this specialization.

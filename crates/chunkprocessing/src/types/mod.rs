@@ -11,17 +11,20 @@ pub(crate) mod view;
 pub(crate) mod wide;
 mod window;
 
-pub use binary::{BinaryView, BinaryViewMut};
+#[doc(hidden)]
+pub use binary::Mask;
+pub use binary::{BinaryView, BinaryViewMut, ComparisonOperand};
 pub use boundary::Boundary;
 pub use complex::{Complex, Complex32, Complex64};
-pub use plane_window::{PackedPlaneWindow, PlaneWindow};
+pub(crate) use plane_window::BinaryPlanes;
+pub use plane_window::{BinaryPlaneWindow, PlaneWindow};
 pub use region::{Halo, ImageError, Region, Shape};
-pub use scalar::{OrderedSample, RankStorage, Scalar};
+pub use scalar::{Comparison, OrderedSample, RankOutput, Scalar};
+pub(crate) use scalar::{Round, Store};
 pub use symmetric_matrix::SymmetricMatrix3;
 pub(crate) use vector::check_lengths;
 pub use vector::Vector3;
 pub use view::{View, ViewMut};
-pub use wide::Integer64;
 pub use window::Window;
 
 // Reserve before initializing so an unrepresentable or unavailable workspace

@@ -168,7 +168,7 @@ fn linear(h: usize, w: usize, samples: usize, bandwidth_only: bool) {
         |d| {
             View::new(black_box(&x), mask_shape)
                 .unwrap()
-                .threshold_into(
+                .compare_into(
                     32768,
                     GreaterOrEqual,
                     BinaryViewMut::packed(&mut words, mask_shape).unwrap(),

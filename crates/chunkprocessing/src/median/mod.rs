@@ -349,7 +349,9 @@ pub fn median_windowed_into<T: MedianSample>(
     median_with_boundary_windowed_into(src, radius, Boundary::Zero, scratch, dst)
 }
 
-/// Apply the selected rule only at physical edges. Wrapped halos crossing an edge require the full extent of that axis.
+/// Apply the selected rule at physical edges. A global window must span any
+/// axis that wraps. For streaming, the caller can supply wrapped neighbors in
+/// local order and request only the center. Preserve singleton axes.
 ///
 /// # Arguments
 ///

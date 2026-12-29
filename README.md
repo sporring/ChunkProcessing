@@ -144,7 +144,8 @@ For a radius-one maximum in a deep stack, the interior output plane needs
 only three input planes. The host can keep those planes alive, lend them
 to the kernel and retire the oldest when no longer needed. No combined
 halo image is required. Rust [plane calls](docs/API.md#borrow-full-xy-planes-in-rust)
-can reuse a checked `PlaneWindow` for successive output coordinates.
+can reuse a checked `PlaneWindow` for numerical images or a
+`BinaryPlaneWindow` for byte and packed masks across successive outputs.
 Filtering each piece as a separate image creates artificial boundaries.
 
 Memory requirements vary by operation. Thresholding a contiguous chunk

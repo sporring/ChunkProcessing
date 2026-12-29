@@ -214,11 +214,7 @@ pub fn hessian_response3_into(
     if sigma <= 0. || !scale.is_finite() || scale == 0. {
         return Err(ImageError::Kernel);
     }
-    if src
-        .into_upper_triangle()
-        .iter()
-        .any(|a| a.len() != dst.len())
-    {
+    if src.into_array().iter().any(|a| a.len() != dst.len()) {
         return Err(ImageError::Buffer);
     }
     let SymmetricMatrix3 {

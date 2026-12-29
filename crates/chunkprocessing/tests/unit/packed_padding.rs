@@ -1,4 +1,4 @@
-use crate::{Ball, BinaryFilter, BinaryOp, BinaryView, BinaryViewMut, PackedPlaneWindow, Shape};
+use crate::{Ball, BinaryFilter, BinaryOp, BinaryPlaneWindow, BinaryView, BinaryViewMut, Shape};
 
 thread_local! {
     pub(super) static INSPECTIONS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
@@ -64,9 +64,9 @@ fn streamed_pass_rechecks_only_its_support_even_when_clipped() {
     inputs[2][3] = 2; // excluded from both windows
     let mut out = [77; 4];
     let run = |planes: &[[u64; 4]], z, dst: &mut [u64]| {
-        let win =
-            PackedPlaneWindow::from_owners(Shape::new([3, 2, 65]).unwrap(), 0, planes).unwrap();
-        line.apply_packed(
+        let win = BinaryPlaneWindow::from_packed_owners(Shape::new([3, 2, 65]).unwrap(), 0, planes)
+            .unwrap();
+        line.apply(
             win,
             BinaryOp::Erode,
             z,

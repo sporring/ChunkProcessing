@@ -54,14 +54,14 @@ impl<const D: usize> Layout<D> {
     }
 }
 
-/// Immutable pitched or contiguous samples. Strides are measured in elements.
+/// Borrow a 1D–4D image for reading, with optional gaps between rows, planes or volumes.
 #[derive(Clone, Copy, Debug)]
 pub struct View<'a, T, const D: usize> {
     data: &'a [T],
     layout: Layout<D>,
 }
 
-/// Exclusive output with padding and unused capacity excluded from writes.
+/// Borrow a 1D–4D image for writing. Writes skip padding and unused capacity.
 #[derive(Debug)]
 pub struct ViewMut<'a, T, const D: usize> {
     data: &'a mut [T],
@@ -84,14 +84,37 @@ macro_rules! constructors {
                 data,
             })
         }
-        /// Borrow padded rows with strides in elements. The last stride must be one and rows must be disjoint.
+        /// Borrow an image with an explicit stride for each axis.
+        ///
+        /// A stride counts how many elements to advance in the buffer when
+        /// one coordinate increases by one. For a ZYX volume with strides
+        /// `[12, 5, 1]`, the sample at `[z, y, x]` is at `12*z + 5*y + x`.
+        /// The same rule applies in 1D–4D. Use [Self::new] for dense storage.
         ///
         /// # Arguments
         ///
-        /// * `data` — Backing storage in logical order.
+        /// * `data` — One slice from the first sample through at least the last
+        ///   sample, including any gaps. Use a subslice to change the starting offset.
         /// * `shape` — Logical dimensions in pixels, X last. Exclude padding and unused capacity.
-        /// * `strides` — Element steps. X must have stride one and rows and higher axes
-        ///   must not overlap. Include the gaps in the backing slice.
+        /// * `strides` — Steps in elements, in the same axis order as `shape`.
+        ///   X must have stride 1. Each outer stride must span all the inner
+        ///   axes, including gaps between their samples.
+        ///
+        /// ```
+        /// # fn main() -> Result<(), chunkprocessing::ImageError> {
+        /// use chunkprocessing::{threshold_into, Comparison, Shape, View, ViewMut};
+        /// let shape = Shape::new([2, 2, 3])?;
+        /// let mut data = [0u16; 20];
+        /// data[12] = 7; // First sample of the second plane.
+        /// let src = View::strided(&data, shape, [12, 5, 1])?;
+        /// let mut mask = [99; 20];
+        /// let dst = ViewMut::strided(&mut mask, shape, [12, 5, 1])?;
+        /// threshold_into(src, 5, Comparison::Greater, dst)?;
+        /// assert_eq!(&mask[12..17], &[1, 0, 0, 99, 99]); // Row and its padding.
+        /// assert_eq!(&mask[8..12], &[99; 4]); // Gap between planes.
+        /// # Ok(())
+        /// # }
+        /// ```
         pub fn strided(data: $slice, shape: Shape<D>, strides: [usize; D]) -> Result<Self> {
             Ok(Self {
                 layout: Layout::new(shape, Some(strides), data.len())?,
@@ -200,7 +223,7 @@ pub(crate) fn whole<'a, T: Copy, U, const D: usize>(
     if dst.region().origin() != [0; D] {
         return Err(ImageError::Bounds);
     }
-    Window::dense(src.shape(), src)
+    Window::singleton(src.shape(), src)
 }
 
 #[inline]

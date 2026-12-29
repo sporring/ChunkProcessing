@@ -8,7 +8,7 @@
 //! start with [label_plane_into] and [merge_label_faces]. [edt_into] computes
 //! distance to background. [signed_distance_slab_into] needs only a bounded halo.
 use crate::median::MedianSample;
-use crate::{region::Result, Boundary, ImageError, RankStorage, Scalar, Shape, View, ViewMut};
+use crate::{region::Result, Boundary, ImageError, RankOutput, Scalar, Shape, View, ViewMut};
 
 pub use ball::{Ball, BallPass, BinaryContrast, BinaryFilter, BinaryOp, MorphologyError};
 pub use distance::{

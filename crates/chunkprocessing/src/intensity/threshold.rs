@@ -1,16 +1,9 @@
 use super::map_into;
-use crate::{region::Result, types::check_lengths, view::matching, View, ViewMut, Window};
+use crate::{
+    region::Result, types::check_lengths, view::matching, Comparison, View, ViewMut, Window,
+};
 
-/// Choice of strict or inclusive threshold at equality.
-#[derive(Clone, Copy, Debug)]
-pub enum Comparison {
-    /// Test strict greater-than.
-    Greater,
-    /// Include samples equal to the threshold.
-    GreaterOrEqual,
-}
-
-/// Write a byte mask using the selected strict or inclusive comparison.
+/// Compare samples with one threshold and write a byte mask.
 /// A contiguous chunk of any positive length can use a one-dimensional view.
 /// For a subset or a list of owners use [crate::threshold_windowed_into].
 ///
@@ -18,7 +11,7 @@ pub enum Comparison {
 ///
 /// * `src` — Complete input view in logical array order. The last axis is X.
 /// * `level` — Threshold in source units. The comparison determines the result at equality.
-/// * `comparison` — Select `>` or `>=`. For floating inputs a NaN comparison is false.
+/// * `comparison` — Compare each sample with `level` using [Comparison].
 /// * `dst` — Matching byte view. A passing sample writes 1, any other sample writes 0.
 ///
 /// ```
@@ -53,7 +46,7 @@ pub fn threshold_into<const D: usize, T: Copy + PartialOrd>(
 ///
 /// * `src` — Logical source with all interior neighbors required for the destination region.
 /// * `level` — Threshold in source units. The comparison determines the result at equality.
-/// * `comparison` — Select `>` or `>=`. For floating inputs a NaN comparison is false.
+/// * `comparison` — Compare each sample with `level` using [Comparison].
 /// * `dst` — Output view defining the requested global region.
 pub fn threshold_windowed_into<const D: usize, T: Copy + PartialOrd>(
     src: Window<T, D>,
@@ -78,39 +71,29 @@ pub(crate) fn run<T: Copy + PartialOrd>(
     if input.len() != output.len() {
         return Err(crate::ImageError::Buffer);
     }
-    // CPU tuning (notes/CPU.md): select once per slice. The M1 release build
-    // computed both masks when the match was inside the sample loop.
-    let pairs = input.iter().zip(output);
-    match comparison {
-        Comparison::Greater => {
-            for (&sample, dst) in pairs {
-                *dst = u8::from(sample > level);
-            }
-        }
-        Comparison::GreaterOrEqual => {
-            for (&sample, dst) in pairs {
-                *dst = u8::from(sample >= level);
-            }
-        }
-    }
+    compare_run(
+        input.iter().zip(output).map(|(x, d)| ((x, &level), d)),
+        comparison,
+    );
     Ok(())
 }
 
-/// Pairwise comparison for a byte mask.
-#[derive(Clone, Copy)]
-pub enum Relation {
-    /// Test equality.
-    Equal,
-    /// Test inequality.
-    NotEqual,
-    /// Test strict less-than.
-    Less,
-    /// Test less-than or equality.
-    LessEqual,
-    /// Test strict greater-than.
-    Greater,
-    /// Test greater-than or equality.
-    GreaterEqual,
+// CPU tuning: select the operator once per run. A per-sample match made
+// the M1 compute multiple masks. The right operand specializes to either
+// a scalar or a corresponding sample, without a broadcast buffer.
+#[inline]
+fn compare_run<'a, T: PartialOrd + 'a>(
+    pairs: impl Iterator<Item = ((&'a T, &'a T), &'a mut u8)>,
+    comparison: Comparison,
+) {
+    match comparison {
+        Comparison::Equal => pairs.for_each(|((x, y), d)| *d = u8::from(x == y)),
+        Comparison::NotEqual => pairs.for_each(|((x, y), d)| *d = u8::from(x != y)),
+        Comparison::Less => pairs.for_each(|((x, y), d)| *d = u8::from(x < y)),
+        Comparison::LessOrEqual => pairs.for_each(|((x, y), d)| *d = u8::from(x <= y)),
+        Comparison::Greater => pairs.for_each(|((x, y), d)| *d = u8::from(x > y)),
+        Comparison::GreaterOrEqual => pairs.for_each(|((x, y), d)| *d = u8::from(x >= y)),
+    }
 }
 
 /// Compare equal-length inputs and write byte 1 for true and 0 for false.
@@ -119,21 +102,16 @@ pub enum Relation {
 ///
 /// * `a` — First operand in sample order.
 /// * `b` — Second operand in sample order.
-/// * `op` — Operation to apply in operand order.
+/// * `comparison` — Compare each sample of `a` with its counterpart in `b` using [Comparison].
 /// * `out` — Writable result storage with one element per active input position.
-pub fn compare_into<T: PartialOrd>(a: &[T], b: &[T], op: Relation, out: &mut [u8]) -> Result<()> {
+pub fn compare_into<T: PartialOrd>(
+    a: &[T],
+    b: &[T],
+    comparison: Comparison,
+    out: &mut [u8],
+) -> Result<()> {
     check_lengths(out.len(), [a.len(), b.len()])?;
-    for ((x, y), d) in a.iter().zip(b).zip(out) {
-        use Relation::*;
-        *d = u8::from(match op {
-            Equal => x == y,
-            NotEqual => x != y,
-            Less => x < y,
-            LessEqual => x <= y,
-            Greater => x > y,
-            GreaterEqual => x >= y,
-        });
-    }
+    compare_run(a.iter().zip(b).zip(out), comparison);
     Ok(())
 }
 

@@ -1,6 +1,6 @@
 //! Reflected radius-one minimum and maximum on selected axes.
 use crate::{
-    region::Result, view::matching, OrderedSample, RankStorage, Region, View, ViewMut, Window,
+    region::Result, view::matching, OrderedSample, RankOutput, Region, View, ViewMut, Window,
 };
 use std::array::from_fn;
 
@@ -45,7 +45,7 @@ pub fn maximum_into<const D: usize, T: OrderedSample>(
 ///   center coordinate.
 /// * `dst` — Writable view of the target shape, with one result per output position.
 #[inline]
-pub fn extrema_output_into<const D: usize, const MIN: bool, T: OrderedSample, U: RankStorage<T>>(
+pub fn extrema_output_into<const D: usize, const MIN: bool, T: OrderedSample, U: RankOutput<T>>(
     src: View<T, D>,
     axes: [bool; D],
     dst: ViewMut<U, D>,
@@ -117,7 +117,7 @@ pub fn extrema_output_windowed_into<
     const D: usize,
     const MIN: bool,
     T: OrderedSample,
-    U: RankStorage<T>,
+    U: RankOutput<T>,
 >(
     src: Window<T, D>,
     axes: [bool; D],
@@ -152,7 +152,7 @@ pub fn extrema_output_windowed_into<
             && !T::LEAST.nonzero(),
         // CPU tuning (notes/CPU.md): a leading-axis slab owns every transverse row at a
         // given coordinate. Resolve its radius-one support once per plane.
-        match (src.leading_slabs(), src.dense_view()) {
+        match (src.leading_slabs(), src.singleton_view()) {
             (Some(views), _) if D >= 3 && full_rows => {
                 let mut index = views.partition_point(|v| v.region().end[0] <= region.start[0]);
                 for z in region.start[0]..region.end[0] {
@@ -201,7 +201,7 @@ pub fn extrema_output_windowed_into<
     ),
     inline(always)
 )]
-fn extrema_rows<'a, const D: usize, const MIN: bool, T: OrderedSample + 'a, U: RankStorage<T>>(
+fn extrema_rows<'a, const D: usize, const MIN: bool, T: OrderedSample + 'a, U: RankOutput<T>>(
     src: &Window<'a, T, D>,
     region: Region<D>,
     axes: [bool; D],

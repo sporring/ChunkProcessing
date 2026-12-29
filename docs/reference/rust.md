@@ -2,8 +2,9 @@
 
 ChunkProcessing operates on borrowed image data. Use `View` for a complete
 input image and `ViewMut` for its destination. When a neighborhood spans
-independent allocations, use `Window` or `PlaneWindow` and provide the
-required neighboring samples. The destination identifies the region to write.
+independent allocations, use `Window`, `PlaneWindow` or `BinaryPlaneWindow`
+and provide the required neighboring samples. The destination identifies
+the region to write.
 The caller controls buffer lifetimes and schedules each synchronous call.
 
 This reference describes the v0.2.0 development crate with the `fft` feature
@@ -45,20 +46,6 @@ run `cargo doc --locked --no-deps -p chunkprocessing --features fft` and open
 - [types](#types)
 
 ## Crate root
-
-### `Comparison`
-
-```rust
-pub enum Comparison {
-    Greater,
-    GreaterOrEqual,
-}
-```
-
-Choice of strict or inclusive threshold at equality.
-
-- `Greater` — Test strict greater-than.
-- `GreaterOrEqual` — Include samples equal to the threshold.
 
 ### `kurt!`
 
@@ -111,13 +98,13 @@ pub fn threshold_into<const D: usize, T: Copy + PartialOrd>(
 ) -> Result<(), ImageError>
 ```
 
-Write a byte mask using the selected strict or inclusive comparison. A contiguous chunk of any positive length can use a one-dimensional view. For a subset or a list of owners use `crate::threshold_windowed_into`.
+Compare samples with one threshold and write a byte mask. A contiguous chunk of any positive length can use a one-dimensional view. For a subset or a list of owners use `crate::threshold_windowed_into`.
 
 **Arguments**
 
 - `src` — Complete input view in logical array order. The last axis is X.
 - `level` — Threshold in source units. The comparison determines the result at equality.
-- `comparison` — Select `>` or `>=`. For floating inputs a NaN comparison is false.
+- `comparison` — Compare each sample with `level` using `Comparison`.
 - `dst` — Matching byte view. A passing sample writes 1, any other sample writes 0.
 
 ```rust
@@ -146,7 +133,7 @@ Compare only the requested output region and write byte 0 or 1 for each sample.
 
 - `src` — Logical source with all interior neighbors required for the destination region.
 - `level` — Threshold in source units. The comparison determines the result at equality.
-- `comparison` — Select `>` or `>=`. For floating inputs a NaN comparison is false.
+- `comparison` — Compare each sample with `level` using `Comparison`.
 - `dst` — Output view defining the requested global region.
 
 ### `var!`
@@ -1689,7 +1676,7 @@ pub fn apply_windowed<T: Pixel>(
 ) -> Result<(), ImageError>
 ```
 
-Smooth a borrowed window into a full-XY region with caller scratch. Only physical image edges use the selected boundary rule.
+Smooth a borrowed window into a full-XY region with caller scratch. Only physical image edges use the selected boundary rule. To stream periodic Z, supply both halos in local order and request only the center. The caller retains or retrieves opposite-end planes.
 
 **Arguments**
 
@@ -2044,8 +2031,8 @@ Conversion to the integer image type after each pass.
 - [compare_into](#intensitycompare_into) · [equalize_bins_into](#intensityequalize_bins_into) · [equalize_dense_into](#intensityequalize_dense_into) · [equalize_keys_into](#intensityequalize_keys_into)
 - [equalize_prepared_dense_into](#intensityequalize_prepared_dense_into) · [Logic](#intensitylogic) · [logic_into](#intensitylogic_into) · [mask_into](#intensitymask_into)
 - [not_into](#intensitynot_into) · [Operand](#intensityoperand) · [prepare_equalization](#intensityprepare_equalization) · [range_into](#intensityrange_into)
-- [Relation](#intensityrelation) · [saturating_cast_into](#intensitysaturating_cast_into) · [SaturatingFrom](#intensitysaturatingfrom) · [SparseKey](#intensitysparsekey)
-- [stretch_into](#intensitystretch_into) · [Unary](#intensityunary) · [unary_into](#intensityunary_into)
+- [saturating_cast_into](#intensitysaturating_cast_into) · [SaturatingFrom](#intensitysaturatingfrom) · [SparseKey](#intensitysparsekey) · [stretch_into](#intensitystretch_into)
+- [Unary](#intensityunary) · [unary_into](#intensityunary_into)
 
 ### `intensity::Arithmetic`
 
@@ -2137,7 +2124,7 @@ Apply the lower bound first and the upper bound last. A NaN in any operand propa
 pub fn compare_into<T: PartialOrd>(
     a: &[T],
     b: &[T],
-    op: Relation,
+    comparison: Comparison,
     out: &mut [u8],
 ) -> Result<(), ImageError>
 ```
@@ -2148,7 +2135,7 @@ Compare equal-length inputs and write byte 1 for true and 0 for false.
 
 - `a` — First operand in sample order.
 - `b` — Second operand in sample order.
-- `op` — Operation to apply in operand order.
+- `comparison` — Compare each sample of `a` with its counterpart in `b` using `Comparison`.
 - `out` — Writable result storage with one element per active input position.
 
 ### `intensity::equalize_bins_into`
@@ -2362,28 +2349,6 @@ Write 1 for values in the closed interval and 0 otherwise.
 - `[lo, hi]` — Lower and upper input limits, in increasing order.
 - `out` — Writable result storage with one element per active input position.
 
-### `intensity::Relation`
-
-```rust
-pub enum Relation {
-    Equal,
-    NotEqual,
-    Less,
-    LessEqual,
-    Greater,
-    GreaterEqual,
-}
-```
-
-Pairwise comparison for a byte mask.
-
-- `Equal` — Test equality.
-- `NotEqual` — Test inequality.
-- `Less` — Test strict less-than.
-- `LessEqual` — Test less-than or equality.
-- `Greater` — Test strict greater-than.
-- `GreaterEqual` — Test greater-than or equality.
-
 ### `intensity::saturating_cast_into`
 
 ```rust
@@ -2438,7 +2403,7 @@ pub fn stretch_into<S, D>(
 ) -> Result<(), ImageError>
 where
     S: Scalar,
-    D: Scalar + SaturatingFrom<f64>,
+    D: Scalar,
 ```
 
 Stretch and convert in one pass, with no scratch storage.
@@ -2987,7 +2952,7 @@ pub fn median_with_boundary_windowed_into<T: MedianSample>(
 ) -> Result<(), ImageError>
 ```
 
-Apply the selected rule only at physical edges. Wrapped halos crossing an edge require the full extent of that axis.
+Apply the selected rule at physical edges. A global window must span any axis that wraps. For streaming, the caller can supply wrapped neighbors in local order and request only the center. Preserve singleton axes.
 
 **Arguments**
 
@@ -3182,7 +3147,7 @@ pub fn apply_packed(
 ) -> Result<(), MorphologyError>
 ```
 
-Apply the ball to a packed ZYX volume. Both views must use packed `u64` storage and agree on every pixel extent. Invalid views or insufficient scratch return `MorphologyError::Shape` before any writes. For streaming use `Self::passes` and `BallPass::apply_packed`.
+Apply the ball to a packed ZYX volume. Both views must use packed `u64` storage and agree on every pixel extent. Invalid views or insufficient scratch return `MorphologyError::Shape` before any writes. For streaming use `Self::passes` and `BallPass::apply`.
 
 **Arguments**
 
@@ -3413,118 +3378,59 @@ Required input planes in ascending Z order, clipped to physical bounds.
 ```rust
 pub fn erode(
     &self,
-    src: PlaneWindow<'_, u8, impl AsRef<[u8]>>,
+    src: BinaryPlaneWindow<'_, impl AsRef<[u8]>, impl AsRef<[u64]>>,
     z: usize,
-    dst: &mut [u8],
+    dst: BinaryViewMut<'_, 2>,
 ) -> Result<(), MorphologyError>
 ```
 
-Erode one byte-mask plane with this element. See `Self::apply`.
+Erode one binary plane with this element. See `Self::apply`.
 
 **Arguments**
 
 - `src` — Borrowed planes covering the clipped support at z.
 - `z` — Global zero-based index of the output plane.
-- `dst` — Exclusive output for one full XY plane.
+- `dst` — One YX plane matching the input shape and storage format.
 
 #### `BallPass::dilate`
 
 ```rust
 pub fn dilate(
     &self,
-    src: PlaneWindow<'_, u8, impl AsRef<[u8]>>,
+    src: BinaryPlaneWindow<'_, impl AsRef<[u8]>, impl AsRef<[u64]>>,
     z: usize,
-    dst: &mut [u8],
+    dst: BinaryViewMut<'_, 2>,
 ) -> Result<(), MorphologyError>
 ```
 
-Dilate one byte-mask plane with this element. See `Self::apply`.
+Dilate one binary plane with this element. See `Self::apply`.
 
 **Arguments**
 
 - `src` — Borrowed planes covering the clipped support at z.
 - `z` — Global zero-based index of the output plane.
-- `dst` — Exclusive output for one full XY plane.
+- `dst` — One YX plane matching the input shape and storage format.
 
 #### `BallPass::apply`
 
 ```rust
 pub fn apply(
     &self,
-    src: PlaneWindow<'_, u8, impl AsRef<[u8]>>,
-    op: BinaryOp,
-    z: usize,
-    dst: &mut [u8],
-) -> Result<(), MorphologyError>
-```
-
-Write one full XY plane. Cover the required input_range() with independent X-contiguous planes of 0/1 bytes. Outside the image each pass reads zero.
-
-**Arguments**
-
-- `src` — Borrowed planes covering the clipped support at z.
-- `op` — Directional erosion or dilation. Query support for this same operation.
-- `z` — Global zero-based index of the output plane.
-- `dst` — Exclusive output for one full XY plane.
-
-#### `BallPass::erode_packed`
-
-```rust
-pub fn erode_packed(
-    &self,
-    src: PackedPlaneWindow<'_, impl AsRef<[u64]>>,
-    z: usize,
-    dst: BinaryViewMut<'_, 2>,
-) -> Result<(), MorphologyError>
-```
-
-Erode one packed plane with this element. See `Self::apply_packed`.
-
-**Arguments**
-
-- `src` — Borrowed planes covering the clipped support at z.
-- `z` — Global zero-based index of the output plane.
-- `dst` — Packed YX plane matching the input height and pixel width.
-
-#### `BallPass::dilate_packed`
-
-```rust
-pub fn dilate_packed(
-    &self,
-    src: PackedPlaneWindow<'_, impl AsRef<[u64]>>,
-    z: usize,
-    dst: BinaryViewMut<'_, 2>,
-) -> Result<(), MorphologyError>
-```
-
-Dilate one packed plane with this element. See `Self::apply_packed`.
-
-**Arguments**
-
-- `src` — Borrowed planes covering the clipped support at z.
-- `z` — Global zero-based index of the output plane.
-- `dst` — Packed YX plane matching the input height and pixel width.
-
-#### `BallPass::apply_packed`
-
-```rust
-pub fn apply_packed(
-    &self,
-    src: PackedPlaneWindow<'_, impl AsRef<[u64]>>,
+    src: BinaryPlaneWindow<'_, impl AsRef<[u8]>, impl AsRef<[u64]>>,
     op: BinaryOp,
     z: usize,
     dst: BinaryViewMut<'_, 2>,
 ) -> Result<(), MorphologyError>
 ```
 
-Apply this pass to packed XY planes. Check zero row padding only on the planes needed for this output.
+Write one full XY plane. Cover the required input_range() with independent canonical 0/1 byte masks or packed masks. Exterior samples are zero. Packed padding is checked only in the required planes.
 
 **Arguments**
 
 - `src` — Borrowed planes covering the clipped support at z.
 - `op` — Directional erosion or dilation. Query support for this same operation.
 - `z` — Global zero-based index of the output plane.
-- `dst` — Packed YX plane matching the input height and pixel width.
+- `dst` — One YX plane matching the input shape and storage format.
 
 ### `morphology::BinaryContrast`
 
@@ -3903,7 +3809,7 @@ assert_eq!(distances, [0., 1., 2., 1., 2f64.sqrt(), 5f64.sqrt()]);
 ### `morphology::extrema_output_into`
 
 ```rust
-pub fn extrema_output_into<const D: usize, const MIN: bool, T: OrderedSample, U: RankStorage<T>>(
+pub fn extrema_output_into<const D: usize, const MIN: bool, T: OrderedSample, U: RankOutput<T>>(
     src: View<'_, T, D>,
     axes: [bool; D],
     dst: ViewMut<'_, U, D>,
@@ -3921,7 +3827,7 @@ Radius-one extrema with explicit output storage. MIN selects the minimum.
 ### `morphology::extrema_output_windowed_into`
 
 ```rust
-pub fn extrema_output_windowed_into<const D: usize, const MIN: bool, T: OrderedSample, U: RankStorage<T>>(
+pub fn extrema_output_windowed_into<const D: usize, const MIN: bool, T: OrderedSample, U: RankOutput<T>>(
     src: Window<'_, T, D>,
     axes: [bool; D],
     dst: ViewMut<'_, U, D>,
@@ -4469,7 +4375,7 @@ Apply the prepared neighborhood into a separate dense destination with caller sc
 #### `Neighborhood::rank`
 
 ```rust
-pub fn rank<U: RankStorage<T>>(
+pub fn rank<U: RankOutput<T>>(
     &self,
     src: View<'_, T, 3>,
     op: Operation,
@@ -4811,7 +4717,7 @@ Apply the prepared neighborhood into a separate dense destination with caller sc
 #### `Rectangle::rank`
 
 ```rust
-pub fn rank<U: RankStorage<T>>(
+pub fn rank<U: RankOutput<T>>(
     &self,
     src: View<'_, T, 3>,
     op: Operation,
@@ -4832,7 +4738,7 @@ Select rectangular extrema in the source type and convert at the final store.
 #### `Rectangle::apply_ordered`
 
 ```rust
-pub fn apply_ordered<U: RankStorage<T>>(
+pub fn apply_ordered<U: RankOutput<T>>(
     &self,
     src: View<'_, T, 3>,
     op: Operation,
@@ -6368,7 +6274,7 @@ let shape = Shape::new([3; 3])?;
 let src = Window::whole(&ramp, shape)?;
 let mut fields = [[0.; 27]; 6];
 let [xx, xy, xz, yy, yz, zz] = fields.each_mut().map(|p| ViewMut::new(p, shape));
-let dst = SymmetricMatrix3::from_upper_triangle([xx?, xy?, xz?, yy?, yz?, zz?]);
+let dst = SymmetricMatrix3::from_array([xx?, xy?, xz?, yy?, yz?, zz?]);
 structure_tensor_windowed_into(src, None, None, dst)?;
 assert_eq!(fields.map(|p| p[13]), [1., 0., 0., 0., 0., 0.]);
 ```
@@ -6504,12 +6410,122 @@ Write XYZ for the requested unit eigenvector (0 largest, 2 smallest). See `symme
 
 ## types
 
-- [BinaryView](#typesbinaryview) · [BinaryViewMut](#typesbinaryviewmut) · [Boundary](#typesboundary) · [Complex](#typescomplex)
-- [Complex32](#typescomplex32) · [Complex64](#typescomplex64) · [Halo](#typeshalo) · [ImageError](#typesimageerror)
-- [Integer64](#typesinteger64) · [OrderedSample](#typesorderedsample) · [PackedPlaneWindow](#typespackedplanewindow) · [PlaneWindow](#typesplanewindow)
-- [RankStorage](#typesrankstorage) · [Region](#typesregion) · [Scalar](#typesscalar) · [Shape](#typesshape)
-- [SymmetricMatrix3](#typessymmetricmatrix3) · [Vector3](#typesvector3) · [View](#typesview) · [ViewMut](#typesviewmut)
-- [Window](#typeswindow)
+- [BinaryPlaneWindow](#typesbinaryplanewindow) · [BinaryView](#typesbinaryview) · [BinaryViewMut](#typesbinaryviewmut) · [Boundary](#typesboundary)
+- [Comparison](#typescomparison) · [ComparisonOperand](#typescomparisonoperand) · [Complex](#typescomplex) · [Complex32](#typescomplex32)
+- [Complex64](#typescomplex64) · [Halo](#typeshalo) · [ImageError](#typesimageerror) · [OrderedSample](#typesorderedsample)
+- [PlaneWindow](#typesplanewindow) · [RankOutput](#typesrankoutput) · [Region](#typesregion) · [Scalar](#typesscalar)
+- [Shape](#typesshape) · [SymmetricMatrix3](#typessymmetricmatrix3) · [Vector3](#typesvector3) · [View](#typesview)
+- [ViewMut](#typesviewmut) · [Window](#typeswindow)
+
+### `types::BinaryPlaneWindow`
+
+```rust
+pub struct BinaryPlaneWindow<'a, B = &'a [u8], P = &'a [u64]> { /* private fields */ }
+```
+
+Borrow consecutive binary XY planes without copying or changing their storage.
+
+Use `Self::bytes` for canonical 0/1 bytes or `Self::packed` for one bit per pixel. The logical shape is always in pixels. Both support the same `ball passes` with a matching `destination`. Reuse the window for every output whose required planes are available.
+
+```rust
+use chunkprocessing::{Ball, BinaryPlaneWindow, BinaryViewMut, Shape};
+let shape = Shape::new([100, 1, 65])?;
+let planes: [&[u64]; 2] = [&[1, 0], &[0, 1]];
+let src = BinaryPlaneWindow::packed(shape, 40, &planes)?;
+let mut mask = [0u64; 2];
+let dst = BinaryViewMut::packed(&mut mask, Shape::new([1, 65])?)?;
+let z_pass = Ball::new(1)?.approximate().decompose().nth(2).ok_or("missing Z pass")?;
+z_pass.dilate(src, 40, dst)?;
+assert_eq!(mask, [1, 1]);
+```
+
+#### `BinaryPlaneWindow::bytes`
+
+```rust
+pub fn bytes(
+    shape: Shape<3>,
+    first_z: usize,
+    planes: &'a [&'a [u8]],
+) -> Result<Self, ImageError>
+```
+
+Borrow full XY planes of canonical 0/1 bytes. Values are not rescanned.
+
+**Arguments**
+
+- `shape` — Full ZYX volume dimensions in pixels.
+- `first_z` — Global Z of the first borrowed plane.
+- `planes` — One byte per pixel in increasing plane order.
+
+#### `BinaryPlaneWindow::packed`
+
+```rust
+pub fn packed(
+    shape: Shape<3>,
+    first_z: usize,
+    planes: &'a [&'a [u64]],
+) -> Result<Self, ImageError>
+```
+
+Borrow packed XY planes. A pass checks unused high bits only in its support.
+
+**Arguments**
+
+- `shape` — Full ZYX volume dimensions in pixels.
+- `first_z` — Global Z of the first borrowed plane.
+- `planes` — Complete planes in increasing Z order. Each row uses `ceil(width / 64)` values of type `u64`, low bit first.
+
+#### `BinaryPlaneWindow::from_byte_owners`
+
+```rust
+pub fn from_byte_owners<B: AsRef<[u8]>>(
+    shape: Shape<3>,
+    first_z: usize,
+    planes: &'a [B],
+) -> Result<BinaryPlaneWindow<'a, B>, ImageError>
+```
+
+Borrow canonical byte masks directly from an existing owner table.
+
+**Arguments**
+
+- `shape` — Full ZYX volume dimensions in pixels.
+- `first_z` — Global Z of the first borrowed plane.
+- `planes` — Ordered owners exposing stable slices of 0/1 bytes.
+
+#### `BinaryPlaneWindow::from_packed_owners`
+
+```rust
+pub fn from_packed_owners<P: AsRef<[u64]>>(
+    shape: Shape<3>,
+    first_z: usize,
+    planes: &'a [P],
+) -> Result<BinaryPlaneWindow<'a, &'a [u8], P>, ImageError>
+```
+
+Borrow packed masks directly from an existing owner table.
+
+**Arguments**
+
+- `shape` — Full ZYX volume dimensions in pixels.
+- `first_z` — Global Z of the first borrowed plane.
+- `planes` — Ordered owners exposing stable packed slices as in `Self::packed`.
+
+#### `BinaryPlaneWindow::shape`
+
+```rust
+pub fn shape(&self) -> Shape<3>
+```
+
+Logical volume dimensions in pixels, including unavailable planes.
+
+#### `BinaryPlaneWindow::range`
+
+```rust
+pub fn range(&self) -> Range<usize>
+```
+
+Global Z coordinates of the available planes.
 
 ### `types::BinaryView`
 
@@ -6688,7 +6704,7 @@ pub enum Boundary {
 }
 ```
 
-Map samples outside the physical image. Interior chunk seams use real neighbors. A wrapped halo that crosses a physical edge needs coverage of that whole axis in a rectangular input window. Other axes retain their clipped halos.
+Map samples outside the physical image. Interior chunk seams use real neighbors. A rectangular window in global coordinates must span any axis that wraps. For streamed local filters, the caller can instead supply wrapped neighbors in order, number the borrowed views locally and request only the center.
 
 - `Zero` — Treat exterior samples as zero, regardless of the configured fill value.
 - `Reflect` — Reflect and repeat the edge sample.
@@ -6720,6 +6736,40 @@ assert_eq!(Boundary::Reflect.map(-1, 4), Some(0));
 assert_eq!(Boundary::Reflect.map(4, 4), Some(3));
 assert_eq!(Boundary::Reflect.map(5, 4), Some(2));
 ```
+
+### `types::Comparison`
+
+```rust
+pub enum Comparison {
+    Equal,
+    NotEqual,
+    Less,
+    LessOrEqual,
+    Greater,
+    GreaterOrEqual,
+}
+```
+
+Compare each source sample with a threshold or the corresponding sample of another image.
+
+The source is always the left operand. Comparisons use the source type’s partial ordering. Signed zeros compare equal. With a NaN on either side, only `Self::NotEqual` is true.
+
+- `Equal` — Equal to the right operand (`==`).
+- `NotEqual` — Unequal to the right operand (`!=`).
+- `Less` — Strictly less than the right operand (`<`).
+- `LessOrEqual` — Less than or equal to the right operand (`<=`).
+- `Greater` — Strictly greater than the right operand (`>`).
+- `GreaterOrEqual` — Greater than or equal to the right operand (`>=`).
+
+### `types::ComparisonOperand`
+
+```rust
+pub trait ComparisonOperand<T, const D: usize>: Compare<T, D> { }
+```
+
+A scalar threshold or a second image for `View::compare_into`.
+
+Pass either operand directly. This sealed trait is only needed as a bound when writing a generic function that accepts both forms.
 
 ### `types::Complex`
 
@@ -6808,23 +6858,10 @@ Validation or storage failure in a checked image operation.
 - `Kernel` — The kernel or numerical parameters are invalid.
 - `Workspace` — Temporary storage is insufficient or could not be reserved.
 
-### `types::Integer64`
-
-```rust
-pub trait Integer64:
-    Integer
-    + OrderedSample
-    + Ord
-    + Into<i128>
-    + TryFrom<i128> { }
-```
-
-A signed or unsigned 64-bit pixel. The signed difference of two fits in i128.
-
 ### `types::OrderedSample`
 
 ```rust
-pub trait OrderedSample: Copy + RankStorage<Self> {
+pub trait OrderedSample: RankOutput<Self> {
     const LEAST: Self;
     const GREATEST: Self;
 
@@ -6877,81 +6914,6 @@ fn nonzero(self) -> bool
 
 Classify foreground directly in storage precision.
 
-### `types::PackedPlaneWindow`
-
-```rust
-pub struct PackedPlaneWindow<'a, P = &'a [u64]> { /* private fields */ }
-```
-
-Independently borrowed packed XY planes in a logical ZYX volume.
-
-Each row uses `ceil(width / 64)` values of type `u64`, where width counts pixels. Construction checks plane sizes and global coordinates without reading the pixels. A morphology pass checks padding only in its support.
-
-```rust
-use chunkprocessing::{Ball, BinaryViewMut, PackedPlaneWindow, Shape};
-let shape = Shape::new([100, 1, 65])?;
-let planes: [&[u64]; 2] = [&[1, 0], &[0, 1]];
-let src = PackedPlaneWindow::new(shape, 40, &planes)?;
-let mut packed_mask = [0u64; 2];
-let dst = BinaryViewMut::packed(&mut packed_mask, Shape::new([1, 65])?)?;
-let ball = Ball::new(1)?.approximate();
-let z_pass = ball.decompose().nth(2).ok_or("missing Z pass")?;
-z_pass.dilate_packed(src, 40, dst)?;
-assert_eq!(packed_mask, [1, 1]);
-```
-
-#### `PackedPlaneWindow::new`
-
-```rust
-pub fn new(
-    shape: Shape<3>,
-    first_z: usize,
-    planes: &'a [&'a [u64]],
-) -> Result<Self, ImageError>
-```
-
-Borrow consecutive packed planes without copying their data.
-
-**Arguments**
-
-- `shape` — Full ZYX volume dimensions in pixels.
-- `first_z` — Global Z of the first borrowed plane.
-- `planes` — Complete packed XY slices in increasing Z order.
-
-#### `PackedPlaneWindow::from_owners`
-
-```rust
-pub fn from_owners(
-    shape: Shape<3>,
-    first_z: usize,
-    planes: &'a [P],
-) -> Result<Self, ImageError>
-```
-
-Borrow a table of owners whose slices remain stable throughout the call.
-
-**Arguments**
-
-- `shape` — Full ZYX volume dimensions in pixels.
-- `first_z` — Global Z of the first borrowed plane.
-- `planes` — Complete packed XY planes in increasing Z order.
-
-#### `PackedPlaneWindow::shape`
-
-```rust
-pub fn shape(&self) -> Shape<3>
-```
-
-Logical volume dimensions in pixels, including unavailable planes.
-
-#### `PackedPlaneWindow::range`
-
-```rust
-pub fn range(&self) -> Range<usize>
-```
-
-Global Z coordinates of the available planes.
-
 ### `types::PlaneWindow`
 
 ```rust
@@ -6963,15 +6925,11 @@ A borrowed interval of full XY planes in a logical ZYX volume.
 Entry zero is at `first_z`. A kernel selects its own support for each global output Z. Reuse this window while all its inputs remain live.
 
 ```rust
-use chunkprocessing::{Shape, Ball, PlaneWindow};
-let planes: [&[u8]; 3] = [&[0, 0], &[1, 0], &[0, 1]];
+use chunkprocessing::{PlaneWindow, Shape};
+let planes: [&[u16]; 2] = [&[7, 9], &[3, 5]];
 let src = PlaneWindow::new(Shape::new([100, 1, 2])?, 40, &planes)?;
-let line = Ball::new(1)?.approximate().decompose().nth(2).ok_or("missing Z pass")?; // +Z
-let mut dst = [0; 2];
-line.dilate(src, 40, &mut dst)?;
-assert_eq!(dst, [1, 0]);
-line.dilate(src, 41, &mut dst)?;
-assert_eq!(dst, [1, 1]);
+assert_eq!(src.range(), 40..42);
+assert_eq!(src.plane(41), Some(planes[1]));
 ```
 
 #### `PlaneWindow::new`
@@ -7038,42 +6996,17 @@ Borrow the original samples at global Z, if available.
 
 - `z` — Global plane coordinate, relative to the full stack.
 
-### `types::RankStorage`
+### `types::RankOutput`
 
 ```rust
-pub trait RankStorage<T>: Copy {
-    // Required methods
-    fn save(v: T) -> Self;
-    fn load(self) -> T;
-    fn finish(v: T) -> Self;
-}
+pub trait RankOutput<T>: Copy + Sealed<T> { }
 ```
 
-Reuse the exclusive output as inter-pass storage. For integer ranks preserve the exact bits until the final axis, including UInt32 to f32.
+A supported destination type for rank filters on samples of type `T`.
 
-#### `RankStorage::save`
+The destination view determines the output type. You only need this bound when writing a generic filter. All `OrderedSample` types support same-type output. Signed and unsigned 8-, 16- and 32-bit integers also support `f32` and `f64` output. Selection uses source precision throughout and converts the winning sample once at the end.
 
-```rust
-fn save(v: T) -> Self
-```
-
-Preserve a source value in intermediate storage without changing its rank.
-
-#### `RankStorage::load`
-
-```rust
-fn load(self) -> T
-```
-
-Recover the exact source value stored by a preceding pass.
-
-#### `RankStorage::finish`
-
-```rust
-fn finish(v: T) -> Self
-```
-
-Convert a final selected value to the output type.
+This trait is sealed. ChunkProcessing supplies the supported combinations.
 
 ### `types::Region`
 
@@ -7081,7 +7014,9 @@ Convert a final selected value to the output type.
 pub struct Region<const D: usize> { /* private fields */ }
 ```
 
-Half-open box in the global sample grid.
+A box in the global sample grid, closed at the origin and open at the end.
+
+On every axis, a sample belongs to the region when `origin[i] <= coordinate[i] < end[i]`. For example, a region starting at X = 5 with width 3 contains X = 5, 6 and 7. A region starting at X = 8 can touch it without sharing a sample.
 
 #### `Region::new`
 
@@ -7089,7 +7024,7 @@ Half-open box in the global sample grid.
 pub fn new(origin: [u64; D], shape: Shape<D>) -> Result<Self, ImageError>
 ```
 
-Create a half-open region, rejecting zero extents and overflowing endpoints.
+Create a region from its inclusive origin and shape. The exclusive end is the origin plus the shape’s extents. Return an error on overflow.
 
 **Arguments**
 
@@ -7126,7 +7061,7 @@ Length of the region on each axis.
 pub fn intersection(self, other: Self) -> Option<Self>
 ```
 
-Return the common nonempty region, or None for disjoint or touching regions.
+Return the region of shared samples, or `None` if there are none. If one region ends where the other begins on any axis, they share no samples, even if they overlap on every other axis.
 
 **Arguments**
 
@@ -7151,7 +7086,8 @@ Extend both sides by the requested halo and clip to the physical domain.
 pub trait Scalar:
     Copy
     + Default
-    + Into<f64> {
+    + Into<f64>
+    + Store {
     const LOW: Self;
     const HIGH: Self;
     const EXACT_IN_F32: bool = false;
@@ -7160,17 +7096,14 @@ pub trait Scalar:
     // Required methods
     fn min_sample(self, other: Self) -> Self;
     fn max_sample(self, other: Self) -> Self;
-    fn nearest(value: f64) -> Self;
-    fn truncate(value: f64) -> Self;
-
-    // Provided methods
-    fn nearest_f32(value: f32) -> Self { ... }
-    fn interpolated(value: f64) -> Self { ... }
-    fn selected(self) -> Self { ... }
 }
 ```
 
-Exact extrema in total order, plus the storage rules for real results.
+A scalar image sample with a defined ordering and a lossless conversion to Float64.
+
+Use this bound for generic arithmetic on 8-, 16- or 32-bit integers and on `f32` or `f64`. For ordering and foreground tests alone, `OrderedSample` also supports 64-bit integers. Each operation defines its working precision and rounding. To convert an image explicitly, use `crate::intensity::saturating_cast_into`.
+
+The private `Store` bound seals this trait. Generic callers need only `T: Scalar` to use the supported sample types.
 
 #### `Scalar::LOW`
 
@@ -7220,46 +7153,6 @@ fn max_sample(self, other: Self) -> Self
 
 Select the higher sample under the storage ordering.
 
-#### `Scalar::nearest`
-
-```rust
-fn nearest(value: f64) -> Self
-```
-
-Store a real value, rounding integer destinations to nearest even.
-
-#### `Scalar::truncate`
-
-```rust
-fn truncate(value: f64) -> Self
-```
-
-Store a real value, truncating fractional parts for integer destinations.
-
-#### `Scalar::nearest_f32`
-
-```rust
-fn nearest_f32(value: f32) -> Self
-```
-
-Same storage policy as `Self::nearest`, directly from a Float32 result.
-
-#### `Scalar::interpolated`
-
-```rust
-fn interpolated(value: f64) -> Self
-```
-
-ndimage interpolation rounds integer half ties away from zero.
-
-#### `Scalar::selected`
-
-```rust
-fn selected(self) -> Self
-```
-
-Direct sample selection, including nearest resize.
-
 ### `types::Shape`
 
 ```rust
@@ -7296,7 +7189,7 @@ Positive axis lengths in logical order.
 pub fn elements(self) -> Result<usize, ImageError>
 ```
 
-Only call this when the complete shape must be locally addressable.
+Return the total number of elements in the shape by multiplying all axis lengths. For example, a volume of shape `[2, 3, 4]` contains 24 voxels. Return `ImageError::Overflow` if the count exceeds `usize::MAX`.
 
 ### `types::SymmetricMatrix3`
 
@@ -7311,26 +7204,23 @@ pub struct SymmetricMatrix3<C> {
 }
 ```
 
-Six independent entries of a symmetric 3 × 3 matrix or field of matrices.
+A symmetric 3 × 3 matrix uses Cartesian XYZ order for rows and columns. It stores just the upper triangle, so `xy` also gives the value at `yx`.
 
-Used for structure tensors, Hessians and general symmetric eigensystems.
-
-The matrix rows are `[xx, xy, xz]`, `[xy, yy, yz]` and `[xz, yz, zz]`. Each field can hold a scalar, a slice or a positioned `view`. Kernels validate component lengths or regions before writing.
+`C` is the type of each component, such as `xx` or `xy`. For one matrix, `C` can be a single number such as `f64`.
 
 ```rust
-use chunkprocessing::{linear_algebra::outer_product3_into, SymmetricMatrix3};
-use chunkprocessing::keypoints::{tensor_response3_into, TensorResponse};
+use chunkprocessing::SymmetricMatrix3;
 
-let mut t = SymmetricMatrix3 {
-    xx: [0.; 2], xy: [0.; 2], xz: [0.; 2],
-    yy: [0.; 2], yz: [0.; 2], zz: [0.; 2],
+// One real matrix with rows [4, 1, 2], [1, 5, 3] and [2, 3, 6].
+let matrix = SymmetricMatrix3::<f64> {
+    xx: 4., xy: 1., xz: 2.,
+            yy: 5., yz: 3.,
+                    zz: 6.,
 };
-outer_product3_into([&[2., 1.], &[-3., 0.], &[5., 1.]], t.as_mut_slices())?;
-assert_eq!(t.yz, [-15., 0.]);
-let mut score = [0.; 2];
-tensor_response3_into(t.as_slices(), TensorResponse::Forstner, &mut score)?;
-assert_eq!(score, [0., 0.]); // Rank-one matrices have zero determinant.
+assert_eq!(matrix.into_array(), [4., 1., 2., 5., 3., 6.]);
 ```
+
+For a field of matrices, `C` can be a buffer such as `Vec<f32>`. Each buffer holds one component across all voxels. For example, `xy[i]` is the XY entry of the matrix at voxel `i`. Component volumes share the same `[z, y, x]` spatial indexing. Use `Self::as_slices` or `Self::as_mut_slices` to lend the six buffers to a kernel without copying them.
 
 - `xx` — X diagonal.
 - `xy` — XY and YX.
@@ -7339,25 +7229,32 @@ assert_eq!(score, [0., 0.]); // Rank-one matrices have zero determinant.
 - `yz` — YZ and ZY.
 - `zz` — Z diagonal.
 
-#### `SymmetricMatrix3::from_upper_triangle`
+#### `SymmetricMatrix3::from_array`
 
 ```rust
-pub fn from_upper_triangle([xx, xy, xz, yy, yz, zz]: [C; 6]) -> Self
+pub fn from_array(entries: [C; 6]) -> Self
 ```
 
-Move components from an array ordered XX, XY, XZ, YY, YZ, ZZ.
+Build a symmetric matrix from its upper triangle, read row by row.
 
 **Arguments**
 
-- `[xx, xy, xz, yy, yz, zz]` — Unique upper triangle in row order. The lower triangle is implied.
-
-#### `SymmetricMatrix3::into_upper_triangle`
+- `entries` — Six components in the order `[xx, xy, xz, yy, yz, zz]`. Symmetry supplies the remaining three entries.
 
 ```rust
-pub fn into_upper_triangle(self) -> [C; 6]
+use chunkprocessing::SymmetricMatrix3;
+
+let matrix = SymmetricMatrix3::from_array([4., 1., 2., 5., 3., 6.]);
+assert_eq!(matrix.yz, 3.);
 ```
 
-Move components into an array ordered XX, XY, XZ, YY, YZ, ZZ.
+#### `SymmetricMatrix3::into_array`
+
+```rust
+pub fn into_array(self) -> [C; 6]
+```
+
+Return the upper triangle in the order `[xx, xy, xz, yy, yz, zz]`. This reverses `Self::from_array` without copying borrowed samples.
 
 #### `SymmetricMatrix3::as_slices`
 
@@ -7367,7 +7264,21 @@ where
     C: AsRef<[T]>,
 ```
 
-Borrow each component as a read-only slice without copying samples.
+Return a matrix field that borrows all six component buffers for reading.
+
+A Rust slice `&[T]` gives access to a contiguous sequence of samples and its length. Here `C` is the buffer type and `T` is the type of one sample. The bound `C: AsRef<[T]>` means the buffer can provide such a slice. This lets one kernel read arrays, vectors and existing slices without allocating or copying samples.
+
+```rust
+use chunkprocessing::SymmetricMatrix3;
+
+const VOXELS: usize = 2;
+let mut field = SymmetricMatrix3::from_array([[0.0f32; VOXELS]; 6]);
+field.xy = [1., 3.];
+let input = field.as_slices(); // C is [f32; VOXELS], T is f32.
+let xy: &[f32] = input.xy;
+assert_eq!(xy, &[1., 3.]);
+assert_eq!(xy.as_ptr(), field.xy.as_ptr());
+```
 
 #### `SymmetricMatrix3::as_mut_slices`
 
@@ -7377,7 +7288,27 @@ where
     C: AsMut<[T]>,
 ```
 
-Reborrow all six components for writing without copying samples.
+Return a matrix field that borrows all six component buffers for writing.
+
+`C: AsMut<[T]>` means each buffer of type `C` can provide an exclusive slice `&mut [T]` of samples of type `T`. A kernel writes directly into the original buffers. Once the writable borrow ends, you can read the results through `Self::as_slices` without allocating or copying samples.
+
+```rust
+use chunkprocessing::{linear_algebra::outer_product3_into, SymmetricMatrix3};
+use chunkprocessing::keypoints::{tensor_response3_into, TensorResponse};
+
+// Two voxels, each with its own XYZ vector and resulting matrix.
+const VOXELS: usize = 2;
+let mut t = SymmetricMatrix3 {
+    xx: [0.; VOXELS], xy: [0.; VOXELS], xz: [0.; VOXELS],
+    yy: [0.; VOXELS], yz: [0.; VOXELS], zz: [0.; VOXELS],
+};
+let output: SymmetricMatrix3<&mut [f32]> = t.as_mut_slices();
+outer_product3_into([&[2., 1.], &[-3., 0.], &[5., 1.]], output)?;
+assert_eq!(t.yz, [-15., 0.]);
+let mut score = [0.; VOXELS];
+tensor_response3_into(t.as_slices(), TensorResponse::Forstner, &mut score)?;
+assert_eq!(score, [0., 0.]); // Rank-one matrices have zero determinant.
+```
 
 ### `types::Vector3`
 
@@ -7386,6 +7317,8 @@ pub type Vector3<C> = [C; 3];
 ```
 
 Components in Cartesian order `[x, y, z]`, independent of spatial indexing.
+
+For a gradient field, pass `[dx, dy, dz]`. Use the same `[z, y, x]` index in each component volume to read the vector at one voxel.
 
 Use `Vector3<f32>` for one vector, `Vector3<&[f32]>` for three borrowed component buffers or `Vector3<ViewMut<f32, 3>>` for a gradient destination. This is an array. The kernel checks the lengths or positions of the components, which can come from independent allocations.
 
@@ -7403,61 +7336,38 @@ assert_eq!(lengths, [5., 2.]);
 pub struct View<'a, T, const D: usize> { /* private fields */ }
 ```
 
-Immutable pitched or contiguous samples. Strides are measured in elements.
-
-#### `View::threshold_into`
-
-```rust
-pub fn threshold_into(
-    self,
-    level: T,
-    comparison: Comparison,
-    dst: BinaryViewMut<'_, D>,
-) -> Result<(), ImageError>
-where
-    T: Copy + PartialOrd,
-```
-
-Select pixels above a threshold and write a byte or packed mask.
-
-The source must be contiguous at the origin. Unused trailing samples are ignored. Packed output uses at most 1 KiB of local mask storage.
-
-**Arguments**
-
-- `level` — Threshold in the source pixel type.
-- `comparison` — Select `Greater` (>) or `GreaterOrEqual` (≥). A NaN on either side is false.
-- `dst` — Writable mask with the same logical shape as the source.
+Borrow a 1D–4D image for reading, with optional gaps between rows, planes or volumes.
 
 #### `View::compare_into`
 
 ```rust
 pub fn compare_into(
     self,
-    rhs: Self,
-    relation: Relation,
+    rhs: impl ComparisonOperand<T, D>,
+    comparison: Comparison,
     dst: BinaryViewMut<'_, D>,
 ) -> Result<(), ImageError>
-where
-    T: PartialOrd,
 ```
 
-Compare corresponding numerical samples and write a byte or packed mask.
+Compare each sample with a scalar threshold or the corresponding sample of another image.
 
-Both sources must be contiguous at the origin. Unused trailing samples are ignored. Packed output uses at most 1 KiB of local mask storage.
+All input views must be contiguous at the origin. Unused trailing samples are ignored. Packed output uses at most 1 KiB of local mask storage.
 
 **Arguments**
 
-- `rhs` — Right operand with the same pixel type and shape as the source.
-- `relation` — Test the left sample against the right. Only `NotEqual` is true for NaNs.
-- `dst` — Writable mask with the same logical shape as both sources.
+- `rhs` — One value of type `T` (requires `Copy`) or another view with the same sample type and shape. A scalar is reused without allocating an image.
+- `comparison` — Test the source sample against the right operand. With a NaN on either side only `NotEqual` passes.
+- `dst` — Writable byte or packed mask with the same shape as the source.
 
 ```rust
-use chunkprocessing::{intensity::Relation, BinaryViewMut, Shape, View};
+use chunkprocessing::{Comparison, BinaryViewMut, Shape, View};
 let shape = Shape::new([3])?;
 let a = View::new(&[2u8, 0, 255], shape)?;
 let b = View::new(&[255u8, 0, 255], shape)?;
 let mut mask = [0; 3];
-a.compare_into(b, Relation::Equal, BinaryViewMut::bytes(&mut mask, shape)?)?;
+a.compare_into(2, Comparison::Greater, BinaryViewMut::bytes(&mut mask, shape)?)?;
+assert_eq!(mask, [0, 0, 1]);
+a.compare_into(b, Comparison::Equal, BinaryViewMut::bytes(&mut mask, shape)?)?;
 assert_eq!(mask, [0, 1, 1]);
 ```
 
@@ -7484,13 +7394,28 @@ pub fn strided(
 ) -> Result<Self, ImageError>
 ```
 
-Borrow padded rows with strides in elements. The last stride must be one and rows must be disjoint.
+Borrow an image with an explicit stride for each axis.
+
+A stride counts how many elements to advance in the buffer when one coordinate increases by one. For a ZYX volume with strides `[12, 5, 1]`, the sample at `[z, y, x]` is at `12*z + 5*y + x`. The same rule applies in 1D–4D. Use `Self::new` for dense storage.
 
 **Arguments**
 
-- `data` — Backing storage in logical order.
+- `data` — One slice from the first sample through at least the last sample, including any gaps. Use a subslice to change the starting offset.
 - `shape` — Logical dimensions in pixels, X last. Exclude padding and unused capacity.
-- `strides` — Element steps. X must have stride one and rows and higher axes must not overlap. Include the gaps in the backing slice.
+- `strides` — Steps in elements, in the same axis order as `shape`. X must have stride 1. Each outer stride must span all the inner axes, including gaps between their samples.
+
+```rust
+use chunkprocessing::{threshold_into, Comparison, Shape, View, ViewMut};
+let shape = Shape::new([2, 2, 3])?;
+let mut data = [0u16; 20];
+data[12] = 7; // First sample of the second plane.
+let src = View::strided(&data, shape, [12, 5, 1])?;
+let mut mask = [99; 20];
+let dst = ViewMut::strided(&mut mask, shape, [12, 5, 1])?;
+threshold_into(src, 5, Comparison::Greater, dst)?;
+assert_eq!(&mask[12..17], &[1, 0, 0, 99, 99]); // Row and its padding.
+assert_eq!(&mask[8..12], &[99; 4]); // Gap between planes.
+```
 
 #### `View::at`
 
@@ -7526,7 +7451,7 @@ Return the global region covered by this view.
 pub struct ViewMut<'a, T, const D: usize> { /* private fields */ }
 ```
 
-Exclusive output with padding and unused capacity excluded from writes.
+Borrow a 1D–4D image for writing. Writes skip padding and unused capacity.
 
 #### `ViewMut::new`
 
@@ -7551,13 +7476,28 @@ pub fn strided(
 ) -> Result<Self, ImageError>
 ```
 
-Borrow padded rows with strides in elements. The last stride must be one and rows must be disjoint.
+Borrow an image with an explicit stride for each axis.
+
+A stride counts how many elements to advance in the buffer when one coordinate increases by one. For a ZYX volume with strides `[12, 5, 1]`, the sample at `[z, y, x]` is at `12*z + 5*y + x`. The same rule applies in 1D–4D. Use `Self::new` for dense storage.
 
 **Arguments**
 
-- `data` — Backing storage in logical order.
+- `data` — One slice from the first sample through at least the last sample, including any gaps. Use a subslice to change the starting offset.
 - `shape` — Logical dimensions in pixels, X last. Exclude padding and unused capacity.
-- `strides` — Element steps. X must have stride one and rows and higher axes must not overlap. Include the gaps in the backing slice.
+- `strides` — Steps in elements, in the same axis order as `shape`. X must have stride 1. Each outer stride must span all the inner axes, including gaps between their samples.
+
+```rust
+use chunkprocessing::{threshold_into, Comparison, Shape, View, ViewMut};
+let shape = Shape::new([2, 2, 3])?;
+let mut data = [0u16; 20];
+data[12] = 7; // First sample of the second plane.
+let src = View::strided(&data, shape, [12, 5, 1])?;
+let mut mask = [99; 20];
+let dst = ViewMut::strided(&mut mask, shape, [12, 5, 1])?;
+threshold_into(src, 5, Comparison::Greater, dst)?;
+assert_eq!(&mask[12..17], &[1, 0, 0, 99, 99]); // Row and its padding.
+assert_eq!(&mask[8..12], &[99; 4]); // Gap between planes.
+```
 
 #### `ViewMut::at`
 
@@ -7617,20 +7557,25 @@ Global region actually available through these borrows.
 pub fn whole(data: &'a [T], shape: Shape<D>) -> Result<Self, ImageError>
 ```
 
-Borrow a dense slice covering the entire logical domain at origin zero.
+Borrow an entire contiguous image or volume as a single window, without copying its samples. The window covers the full logical domain and starts at the origin.
 
 **Arguments**
 
 - `data` — Backing storage in logical order.
 - `shape` — Full image dimensions in pixels, X last.
 
-#### `Window::dense`
+#### `Window::singleton`
 
 ```rust
-pub fn dense(domain: Shape<D>, view: View<'a, T, D>) -> Result<Self, ImageError>
+pub fn singleton(
+    domain: Shape<D>,
+    view: View<'a, T, D>,
+) -> Result<Self, ImageError>
 ```
 
-Borrow one view located inside a possibly larger logical domain.
+Borrow exactly one view as a window, without copying its samples.
+
+The view can be contiguous or strided. It may cover the entire image or a subregion at a global offset. Use `Self::whole` when a contiguous buffer covers the full domain at the origin.
 
 **Arguments**
 
@@ -7647,7 +7592,7 @@ pub fn slabs(
 ) -> Result<Self, ImageError>
 ```
 
-Borrow consecutive views along one axis. Their other extents and origins must agree.
+Borrow consecutive views along one axis. Their other extents and origins must agree. A one-view list uses the same representation as `Self::singleton`.
 
 **Arguments**
 
@@ -7665,7 +7610,7 @@ pub fn grid(
 ) -> Result<Self, ImageError>
 ```
 
-Borrow a regular grid in row-major order with X cells varying fastest. The first and last cells determine the local table’s bounding rectangle.
+Borrow a regular grid in row-major order with X cells varying fastest. The first and last cells determine the local table’s bounding rectangle. A valid one-cell grid uses the same representation as `Self::singleton`.
 
 **Arguments**
 
@@ -7673,14 +7618,28 @@ Borrow a regular grid in row-major order with X cells varying fastest. The first
 - `cell` — Nominal grid cell dimensions. Edge cells may be clipped.
 - `views` — One view per local cell, ordered with X varying fastest.
 
-#### `Window::row`
+#### `Window::row_from`
 
 ```rust
-pub fn row(&self, p: [u64; D]) -> Option<&'a [T]>
+pub fn row_from(&self, p: [u64; D]) -> Option<&'a [T]>
 ```
 
-A borrowed suffix of one owner’s row. Never crosses an allocation.
+Borrow consecutive samples along X, starting at the given global coordinate.
+
+The first sample is the value at `p`. The slice ends at the right edge of the view containing `p`, even when the logical row continues in another view. To continue, advance X by the returned length and call again. Returns `None` outside the window’s `coverage`.
 
 **Arguments**
 
-- `p` — Global coordinates of the first sample. Outside local coverage the result is `None`. To cross a seam, advance by the returned length and call again.
+- `p` — Global coordinates in array order, such as `[z, y, x]` for a volume.
+
+```rust
+use chunkprocessing::{Shape, View, Window};
+let parts = [
+    View::new(&[10, 20, 30], Shape::new([1, 3])?)?,
+    View::new(&[40, 50], Shape::new([1, 2])?)?.at([0, 3])?,
+];
+let window = Window::slabs(Shape::new([1, 5])?, 1, &parts)?;
+assert_eq!(window.row_from([0, 1]), Some(&[20, 30][..]));
+assert_eq!(window.row_from([0, 3]), Some(&[40, 50][..]));
+assert_eq!(window.row_from([0, 5]), None);
+```

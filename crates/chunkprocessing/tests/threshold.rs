@@ -34,11 +34,12 @@ fn matches_each_client_for_whole_and_partitioned_input() {
 }
 
 #[test]
-fn all_samples_match_both_comparisons_at_boundaries() {
+fn all_samples_match_all_comparisons_at_boundaries() {
     let input: Vec<_> = (0..=u16::MAX).map(|i| i.wrapping_mul(40503)).collect();
     let mut mask = vec![99; input.len()];
     for level in [0, 1, 255, 256, 32767, 32768, 65534, 65535] {
-        for mode in [Comparison::Greater, Comparison::GreaterOrEqual] {
+        use Comparison::*;
+        for mode in [Equal, NotEqual, Less, LessOrEqual, Greater, GreaterOrEqual] {
             mask.fill(99);
             threshold_into(
                 View::new(&input, Shape::new([16, 64, 64]).unwrap()).unwrap(),
@@ -48,8 +49,15 @@ fn all_samples_match_both_comparisons_at_boundaries() {
             )
             .unwrap();
             for (&sample, &value) in input.iter().zip(&mask) {
-                let expected = sample > level
-                    || (sample == level && matches!(mode, Comparison::GreaterOrEqual));
+                let order = sample.cmp(&level);
+                let expected = match mode {
+                    Equal => order.is_eq(),
+                    NotEqual => order.is_ne(),
+                    Less => order.is_lt(),
+                    LessOrEqual => order.is_le(),
+                    Greater => order.is_gt(),
+                    GreaterOrEqual => order.is_ge(),
+                };
                 assert_eq!(value, u8::from(expected), "{mode:?} {sample} vs {level}");
             }
         }
@@ -94,4 +102,57 @@ fn flat_views_exclude_pool_tails_and_reject_global_offsets() {
     )
     .unwrap();
     assert_eq!(mask, [0, 0, 1, 9, 9]);
+}
+
+#[test]
+fn scalar_and_pair_comparisons_share_partial_order_across_layouts() -> Result<(), ImageError> {
+    use chunkprocessing::{
+        intensity::compare_into, threshold_windowed_into, types::Comparison::*, BinaryViewMut,
+        Window,
+    };
+    let samples = [f32::NEG_INFINITY, -0.0, 0.0, f32::INFINITY, f32::NAN];
+    let shape = Shape::new([5])?;
+    let src = View::new(&samples, shape)?;
+    let pieces = [
+        View::new(&samples[..2], Shape::new([2])?)?,
+        View::new(&samples[2..], Shape::new([3])?)?.at([2])?,
+    ];
+    let window = Window::slabs(shape, 0, &pieces)?;
+    // Low bit first. The two signed zeros compare equal to the threshold.
+    for (op, bits) in [
+        (Equal, 0b00110u64),
+        (NotEqual, 0b11001),
+        (Less, 0b00001),
+        (LessOrEqual, 0b00111),
+        (Greater, 0b01000),
+        (GreaterOrEqual, 0b01110),
+    ] {
+        for (level, expected) in [
+            (0., bits),
+            (f32::NAN, if matches!(op, NotEqual) { 31 } else { 0 }),
+        ] {
+            let rhs = [level; 5];
+            let mask: [u8; 5] = std::array::from_fn(|i| ((expected >> i) & 1) as u8);
+            let mut out = [9; 5];
+            threshold_into(src, level, op, ViewMut::new(&mut out, shape)?)?;
+            assert_eq!(out, mask);
+            out.fill(9);
+            threshold_windowed_into(window, level, op, ViewMut::new(&mut out, shape)?)?;
+            assert_eq!(out, mask);
+            out.fill(9);
+            compare_into(&samples, &rhs, op, &mut out)?;
+            assert_eq!(out, mask);
+            let mut packed = [u64::MAX];
+            src.compare_into(level, op, BinaryViewMut::packed(&mut packed, shape)?)?;
+            assert_eq!(packed, [expected]);
+            packed.fill(u64::MAX);
+            src.compare_into(
+                View::new(&rhs, shape)?,
+                op,
+                BinaryViewMut::packed(&mut packed, shape)?,
+            )?;
+            assert_eq!(packed, [expected]);
+        }
+    }
+    Ok(())
 }

@@ -3,13 +3,15 @@ use std::fmt::Debug;
 
 // Tiny integer products make every partial sum exact in both precisions.
 // The nonzero taps include opposing corners and a diagonal across XY seams.
-fn layouts<T: ConvolutionSample + PartialEq + Debug>(weights: [T::Weight; 27]) {
+fn layouts<T: ConvolutionSample + PartialEq + Debug + TryFrom<u8>>(weights: [T::Weight; 27]) {
+    // All fixtures and exact sums fit in 0..=111, independently of kernel rounding.
+    let sample = |n: u8| T::try_from(n).ok().unwrap();
     const W: usize = 131;
     const H: usize = 3;
     const A: usize = H * W;
     let shape = Shape::new([3, H as u64, W as u64]).unwrap();
     let src: Vec<_> = (0..3 * A)
-        .map(|i| T::nearest(((i * 19 + 3) % 11) as f64))
+        .map(|i| sample(((i * 19 + 3) % 11) as u8))
         .collect();
     let mut expected = Vec::new();
     for z in 0..3i32 {
@@ -29,7 +31,7 @@ fn layouts<T: ConvolutionSample + PartialEq + Debug>(weights: [T::Weight; 27]) {
                     + 2 * read(z, y, x)
                     + 3 * read(z, y + 1, x - 1)
                     + 4 * read(z + 1, y + 1, x + 1);
-                expected.push(T::nearest(n.into()));
+                expected.push(sample(u8::try_from(n).unwrap()));
             }
         }
     }
@@ -65,7 +67,7 @@ fn layouts<T: ConvolutionSample + PartialEq + Debug>(weights: [T::Weight; 27]) {
         Window::slabs(shape, 0, &planes).unwrap(),
         Window::grid(shape, Shape::new([1, 1, 13]).unwrap(), &cells).unwrap(),
     ] {
-        let guard = T::nearest(111.);
+        let guard = sample(111);
         let mut dst = vec![guard; src.len() + 1];
         convolve_windowed_into(
             window,
@@ -209,7 +211,7 @@ fn explicit_wide_profile_and_errors() {
     )
     .unwrap();
     assert_eq!(dst, [1]);
-    let incomplete = Window::dense(
+    let incomplete = Window::singleton(
         Shape::new([2, 1, 1]).unwrap(),
         View::new(&[5u8], Shape::new([1; 3]).unwrap()).unwrap(),
     )

@@ -1,7 +1,7 @@
 //! Experimental radius-one +X dilation on complete groups of 64 mask bytes.
 //! This is an isolated layout control. The production API retains byte masks.
 use chunkprocessing::Shape;
-use chunkprocessing::{Ball, BinaryOp, PlaneWindow};
+use chunkprocessing::{Ball, BinaryOp, BinaryPlaneWindow, BinaryViewMut};
 use std::{hint::black_box, time::Instant};
 
 fn pack(src: &[u8]) -> u64 {
@@ -63,7 +63,8 @@ fn main() {
         let mut bits = vec![0u64; words.len()];
         let planes = [src.as_slice()];
         let window =
-            PlaneWindow::new(Shape::new([1, w as u64, w as u64]).unwrap(), 0, &planes).unwrap();
+            BinaryPlaneWindow::bytes(Shape::new([1, w as u64, w as u64]).unwrap(), 0, &planes)
+                .unwrap();
         let expected: Vec<_> = (0..n)
             .map(|i| {
                 if i % w == w - 1 {
@@ -84,8 +85,17 @@ fn main() {
                 match route {
                     "bytes" => {
                         for _ in 0..calls {
-                            line.apply(window, black_box(BinaryOp::Dilate), 0, black_box(&mut out))
-                                .unwrap();
+                            line.apply(
+                                window,
+                                black_box(BinaryOp::Dilate),
+                                0,
+                                BinaryViewMut::bytes(
+                                    black_box(&mut out),
+                                    Shape::new([w as u64; 2]).unwrap(),
+                                )
+                                .unwrap(),
+                            )
+                            .unwrap();
                         }
                     }
                     "packed" => {

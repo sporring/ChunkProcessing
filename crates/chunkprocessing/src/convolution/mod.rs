@@ -113,7 +113,7 @@ impl Accumulator for f32 {
     }
     #[inline]
     fn store<T: Scalar>(self) -> T {
-        T::nearest_f32(self)
+        T::nearest(self)
     }
 }
 impl Accumulator for f64 {

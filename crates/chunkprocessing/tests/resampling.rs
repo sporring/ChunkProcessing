@@ -29,7 +29,7 @@ fn crop_resize_affine() {
         ViewMut::new(&mut b, Shape::new([1, 1, 3]).unwrap()).unwrap()
     )
     .is_err());
-    let partial = Window::dense(
+    let partial = Window::singleton(
         src.shape(),
         View::new(&a, Shape::new([1, 3, 3]).unwrap()).unwrap(),
     )
@@ -136,7 +136,7 @@ fn tensor_uses_global_halo() {
                 .at([4, 0, 0])
                 .unwrap()
         });
-        let res = plan.apply_windowed(src, &mut work, SymmetricMatrix3::from_upper_triangle(dst));
+        let res = plan.apply_windowed(src, &mut work, SymmetricMatrix3::from_array(dst));
         if first == 2 {
             assert_eq!(res, Err(ImageError::Coverage));
             assert_eq!(data, [[77.; 81]; 6]);
@@ -160,9 +160,7 @@ fn tensor_uneven_output_matches_whole() {
     plan.apply_windowed(
         src,
         &mut scratch,
-        SymmetricMatrix3::from_upper_triangle(
-            whole.each_mut().map(|p| ViewMut::new(p, shape).unwrap()),
-        ),
+        SymmetricMatrix3::from_array(whole.each_mut().map(|p| ViewMut::new(p, shape).unwrap())),
     )
     .unwrap();
     let mut result = [[0.; 140]; 6];
@@ -177,12 +175,8 @@ fn tensor_uneven_output_matches_whole() {
             .at([start as u64, 0, 0])
             .unwrap()
         });
-        plan.apply_windowed(
-            src,
-            &mut scratch,
-            SymmetricMatrix3::from_upper_triangle(dst),
-        )
-        .unwrap();
+        plan.apply_windowed(src, &mut scratch, SymmetricMatrix3::from_array(dst))
+            .unwrap();
     }
     assert_eq!(whole, result);
 }

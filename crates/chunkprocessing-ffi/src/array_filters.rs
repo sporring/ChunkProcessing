@@ -1,12 +1,5 @@
 use chunkprocessing::{derivative, gaussian, morphology};
 
-impl morphology::GreySample for Mask {
-    const TOPHAT: bool = false;
-    fn difference(self, _: Self) -> Self {
-        unreachable!("Boolean top hats are rejected during planning")
-    }
-}
-
 pub(super) fn array_mode(value: u8) -> Result<Boundary, i32> {
     use Boundary::*;
     [Reflect, Mirror, Nearest, Periodic, Constant, Zero]

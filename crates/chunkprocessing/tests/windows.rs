@@ -2,6 +2,30 @@ use chunkprocessing::*;
 use serde_json::{from_str, from_value, Value};
 
 #[test]
+fn touching_regions_share_no_samples() -> Result<(), ImageError> {
+    let shape = Shape::new([2; 3])?;
+    let center = Region::new([2; 3], shape)?;
+    assert_eq!(center.end(), [4; 3]);
+    // All six faces, twelve edges and eight corners of the central box.
+    for z in [0, 2, 4] {
+        for y in [0, 2, 4] {
+            for x in [0, 2, 4] {
+                let neighbor = Region::new([z, y, x], shape)?;
+                if neighbor != center {
+                    assert_eq!(center.intersection(neighbor), None);
+                    assert_eq!(neighbor.intersection(center), None);
+                }
+            }
+        }
+    }
+    let overlapping = Region::new([3; 3], shape)?;
+    let voxel = Region::new([3; 3], Shape::new([1; 3])?)?;
+    assert_eq!(center.intersection(overlapping), Some(voxel));
+    assert_eq!(overlapping.intersection(center), Some(voxel));
+    Ok(())
+}
+
+#[test]
 fn geometry_and_borders_do_not_require_the_domain_to_fit_in_memory() {
     assert!(Shape::new([]).is_err());
     assert!(Shape::new([1; 5]).is_err());
@@ -60,14 +84,14 @@ fn checked_storage_and_regions() {
         .at([5, 1])
         .unwrap();
     assert_eq!(view.region().end(), [7, 4]);
-    assert!(Window::dense(Shape::new([6, 4]).unwrap(), view).is_err());
-    let win = Window::dense(Shape::new([8, 5]).unwrap(), view).unwrap();
+    assert!(Window::singleton(Shape::new([6, 4]).unwrap(), view).is_err());
+    let win = Window::singleton(Shape::new([8, 5]).unwrap(), view).unwrap();
     assert_eq!(win.region(), view.region());
     assert_eq!(win.shape().extents(), [8, 5]);
-    assert_eq!(win.row([6, 2]).unwrap(), &[22, 24]);
-    assert_eq!(win.row([6, 2]).unwrap().as_ptr(), pixels[6..].as_ptr());
+    assert_eq!(win.row_from([6, 2]).unwrap(), &[22, 24]);
+    assert_eq!(win.row_from([6, 2]).unwrap().as_ptr(), pixels[6..].as_ptr());
     for point in [[5, 0], [4, 1], [6, 4], [7, 1]] {
-        assert!(win.row(point).is_none());
+        assert!(win.row_from(point).is_none());
     }
     let mut dst = [99; 10];
     let out = ViewMut::strided(&mut dst[1..], Shape::new([2, 3]).unwrap(), [5, 1])
@@ -113,7 +137,7 @@ fn malformed_tables_and_incomplete_halos_leave_output_untouched() {
     let mut out = [77; 2];
     let one = [b];
     for win in [
-        Window::dense(shape, b).unwrap(),
+        Window::singleton(shape, b).unwrap(),
         Window::slabs(shape, 0, &one).unwrap(),
     ] {
         for origin in [0, 2, 4] {
@@ -125,6 +149,48 @@ fn malformed_tables_and_incomplete_halos_leave_output_untouched() {
             assert_eq!(out, [77; 2]);
         }
     }
+}
+
+#[test]
+fn row_from_stops_at_the_current_view_even_in_shared_storage() -> Result<(), ImageError> {
+    let data = [1u8, 2, 3, 4, 5];
+    let parts = [
+        View::new(&data[..3], Shape::new([1, 3])?)?,
+        View::new(&data[3..], Shape::new([1, 2])?)?.at([0, 3])?,
+    ];
+    let window = Window::slabs(Shape::new([1, 5])?, 1, &parts)?;
+    let first = window.row_from([0, 1]).unwrap();
+    assert_eq!(first, &data[1..3]);
+    assert_eq!(first.as_ptr(), data[1..].as_ptr());
+    let next = window.row_from([0, 1 + first.len() as u64]).unwrap();
+    assert_eq!(next, &data[3..]);
+    assert_eq!(next.as_ptr(), data[3..].as_ptr());
+    assert!(window.row_from([0, 5]).is_none());
+    Ok(())
+}
+
+#[test]
+fn singleton_borrows_a_strided_subvolume_like_one_slab_or_grid_cell() -> Result<(), ImageError> {
+    let domain = Shape::new([4, 4, 6])?;
+    let cell = Shape::new([2, 2, 3])?;
+    let pixels = std::array::from_fn::<_, 20, _>(|i| i as u16);
+    let view = View::strided(&pixels, cell, [12, 5, 1])?.at([2, 2, 3])?;
+    let views = [view];
+    for win in [
+        Window::singleton(domain, view)?,
+        Window::slabs(domain, 0, &views)?,
+        Window::grid(domain, cell, &views)?,
+    ] {
+        assert_eq!(win.shape(), domain);
+        assert_eq!(win.region(), view.region());
+        assert_eq!(win.row_from([3, 3, 3]), Some(&pixels[17..20]));
+        assert_eq!(
+            win.row_from([3, 3, 3]).unwrap().as_ptr(),
+            pixels[17..].as_ptr()
+        );
+        assert!(win.row_from([1, 3, 3]).is_none());
+    }
+    Ok(())
 }
 
 #[test]
@@ -148,11 +214,14 @@ fn high_origin_and_singleton_window() {
             .unwrap(),
     ];
     for win in [
-        Window::dense(shape, v).unwrap(),
+        Window::singleton(shape, v).unwrap(),
         Window::slabs(shape, 0, &list).unwrap(),
         Window::slabs(shape, 0, &splits).unwrap(),
     ] {
-        assert_eq!(win.row([base + 3]).unwrap().as_ptr(), data[3..].as_ptr());
+        assert_eq!(
+            win.row_from([base + 3]).unwrap().as_ptr(),
+            data[3..].as_ptr()
+        );
         let mut out = [0; 4];
         maximum_windowed_into(
             win,
@@ -276,7 +345,7 @@ fn grid_check(src: &[u16], s: [u64; 3], cell: [u64; 3], expected: &[u16]) {
     maximum_windowed_into(grid, [true; 3], ViewMut::new(&mut full, shape).unwrap()).unwrap();
     assert_eq!(full, expected);
     for (o, e, b) in &parts {
-        assert_eq!(grid.row(*o).unwrap().as_ptr(), b.as_ptr());
+        assert_eq!(grid.row_from(*o).unwrap().as_ptr(), b.as_ptr());
         let output = Region::new(*o, Shape::new(*e).unwrap()).unwrap();
         let need = output.expand(Halo::new([1; 3], [1; 3]), shape).unwrap();
         let local: Vec<_> = views
@@ -570,10 +639,10 @@ fn equal_and_short_final_slabs_index_relative_to_coverage() {
         let src = Window::slabs(Shape::new([u64::MAX, 1, 2]).unwrap(), 0, &views).unwrap();
         for (i, p) in [&a, &b, &c].iter().enumerate() {
             for z in 0..if i == 2 { tail } else { 2 } {
-                let row = src.row([start + 2 * i as u64 + z, 0, 0]).unwrap();
+                let row = src.row_from([start + 2 * i as u64 + z, 0, 0]).unwrap();
                 assert_eq!(row.as_ptr(), p[2 * z as usize..].as_ptr());
             }
         }
-        assert!(src.row([start - 1, 0, 0]).is_none());
+        assert!(src.row_from([start - 1, 0, 0]).is_none());
     }
 }

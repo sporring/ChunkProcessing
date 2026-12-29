@@ -34,27 +34,40 @@ may contain poison on entry. Exact active spans exclude pool slack.
   `src.logic_into(rhs, op, dst)` applies intensity::Logic (AND, OR, XOR,
   difference A AND NOT B). `src.not_into(dst)` complements logical values.
   Logic requires a common layout. All require matching logical extents.
-* `src.threshold_into(level, comparison, dst)` and
-  `src.compare_into(rhs, relation, dst)` take numerical `View<T, D>` sources
-  and a byte or packed `BinaryViewMut<D>` destination. Compare samples in
-  source precision (`T: PartialOrd`, also `Copy` for thresholding). Threshold
-  selects `>` or `>=`. IEEE NaNs satisfy only `Relation::NotEqual`.
+* `View::compare_into(self, rhs: impl ComparisonOperand<T, D>, comparison: Comparison, dst: BinaryViewMut<D>)`
+  writes a byte or packed mask. Supply a scalar of type `T` to compare
+  every sample with one threshold, or a `View<T, D>` to compare matching
+  pixels. For example, `src.compare_into(5, Comparison::Greater, dst)?`
+  selects samples above 5. Rust chooses the implementation at compile time.
+  The sealed bound lives in `types`. Compare in source precision
+  (`T: PartialOrd`, also `Copy` for a scalar). Both forms
+  accept the same [six comparisons](threshold.md#rust-comparisons).
+  IEEE NaNs satisfy only `Comparison::NotEqual`.
   Require contiguous sources at the origin and matching extents on every
   axis. Reject shifted origins (`Bounds`), gaps or shape mismatches (`Layout`)
   before writing. Ignore unused trailing capacity in numerical Rust views.
   The flat native ABI continues to require exact active sample counts.
   For packed output use ≤1024 bytes of local mask scratch and no conversion
-  image. Expose UInt16 producers in the first bindings. Other pointwise
+  image. A block can span rows when the width is a multiple of 64.
+  Otherwise finish each row separately and clear its padding bits.
+  Expose UInt16 producers in the first bindings. Other pointwise
   operations use constant scalar scratch. No heap allocations in kernels.
-* `line.dilate_packed(src, z, dst)` and `line.erode_packed(src, z, dst)`
-  choose the operation directly. Use `line.apply_packed(src, op, z, dst)`
-  for a dynamic operation. Construct `src` with
-  `PackedPlaneWindow::new(shape, first_z, planes)` or `from_owners`.
-  The shape describes the global ZYX volume in pixels. Only the borrowed
-  planes need local storage. The packed `BinaryViewMut<2>` destination
-  must match the YX extents. The pass uses the same global Z, signed taps,
-  clipped support, zero exterior, pass order and radii 0–32 as the byte
-  implementation. Radius 0 has no passes. Check padding on required planes only.
+* `BinaryPlaneWindow::bytes(shape, first_z, planes)` borrows independent
+  full XY slices of canonical 0/1 bytes. This is a caller precondition, so
+  construction checks lengths without scanning the mask. Use
+  `BinaryPlaneWindow::packed(shape, first_z, planes)` for low-bit-first
+  UInt64 rows. For existing owner tables use `from_byte_owners` or
+  `from_packed_owners`. Keep those immutable slices stable during the call.
+  Both representations report the global pixel shape and available Z range.
+  Only the borrowed planes need local storage.
+* `pass.dilate(src, z, dst)`, `pass.erode(src, z, dst)` and
+  `pass.apply(src, op, z, dst)` accept either representation. Supply a
+  `BinaryViewMut<2>` of the same layout and exact YX shape. Reject mixed
+  layouts and mismatched shapes before writes even when lengths agree.
+  Dispatch once per call without conversion, repacking, or new scratch.
+  Both paths use the same global Z, signed taps, clipped support, zero
+  exterior, pass order and radii 0–32. Radius 0 has no passes. Check
+  packed padding on required planes only.
 * Check dimensions, lengths, arithmetic, input padding, operation codes,
   descriptor order, alignment and writable separation before mutation.
   Invalid calls leave output unchanged. Read-only inputs may alias.

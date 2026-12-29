@@ -86,6 +86,33 @@ fn periodic_gaussian_preserves_plane_order_and_coverage() {
                 g.apply_windowed(window, &mut work, dst).unwrap();
                 assert_eq!(partial, out[z * 6..z * 6 + 6]);
             }
+            // The caller supplies both Z halos by rebasing only the borrows.
+            // This also exercises repeated owners when the radius exceeds depth.
+            let radius = r as usize;
+            let batch = depth.min(2);
+            let local = Shape::new([(batch + 2 * radius) as u64, 2, 3]).unwrap();
+            let target = Shape::new([batch as u64, 2, 3]).unwrap();
+            let mut local_work = vec![0.; g.workspace_len(local).unwrap()];
+            for start in [0, depth - batch] {
+                let borrowed: Vec<_> = (0..batch + 2 * radius)
+                    .map(|j| {
+                        let physical =
+                            (start as isize + j as isize - r).rem_euclid(depth as isize) as usize;
+                        View::new(&owners[physical], plane)
+                            .unwrap()
+                            .at([j as u64, 0, 0])
+                            .unwrap()
+                    })
+                    .collect();
+                let stream = Window::slabs(local, 0, &borrowed).unwrap();
+                let mut result = vec![f32::NAN; batch * 6];
+                let dst = ViewMut::new(&mut result, target)
+                    .unwrap()
+                    .at([radius as u64, 0, 0])
+                    .unwrap();
+                g.apply_windowed(stream, &mut local_work, dst).unwrap();
+                assert_eq!(result, out[start * 6..(start + batch) * 6]);
+            }
             // An interior destination needs just the usual halos.
             let center = depth / 2;
             if center > r as usize {

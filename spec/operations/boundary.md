@@ -25,8 +25,8 @@ the specified exterior value or zero for operations without a fill
 parameter. Keep the existing singleton median rule.
 
 An interior seam always reads actual neighbors. Reject insufficient
-coverage before writing. If a halo crosses a physical edge under Periodic,
-the rectangular input window must span that physical axis. Other axes
+coverage before writing. When using global coordinates, a rectangular
+window crossing a periodic edge must span that physical axis. Other axes
 retain their clipped support. Borrow opposite planes directly. Reuse
 the existing bounded XYZ Gaussian ring even across periodic seams. No
 extra allocations, padded image, or changes in arithmetic, pass order
@@ -36,6 +36,29 @@ Use direct interior runs and resolve the boundary only where a tap can
 cross an edge. Preserve tap order and signed zeros when loading a sample
 from a different owner. In particular, a negative subnormal can round to
 negative zero before the final tap of a Float32 pass.
+
+## Periodic boundaries in a stream
+
+The caller supplies periodic halos along streamed axes. ChunkProcessing
+defines the support and index mapping. It never schedules a read, retains
+an earlier batch or stages a period. Resident volume calls keep the same
+periodic rule.
+
+For a local Gaussian or median stencil on full XY planes, let the first
+requested Z be `s`, the output count `B`, the physical depth `D` and the
+active Z radius `r`. To avoid spanning the gap between opposite ends,
+the caller may present a local domain of depth `B + 2r`. Local plane `j`
+borrows physical plane `(s + j − r) mod D` using Euclidean modulo. Write
+only local Z in `[r, r+B)` and return that output at global Z `s`. Preserve
+the physical XY shape and its boundary rule. Size workspace for the
+submitted shape. Repeated positions may refer to the same read-only
+storage. Keep a singleton median axis singleton with effective radius zero.
+
+This construction requires complete support for every requested output.
+For multiple streamed axes that includes edges and corners. A caller
+using global coordinates still gets a coverage error for a missing
+opposite edge. Check the first and last batches against resident results,
+including repeated planes for a radius larger than the depth.
 
 ## Bindings and numerical API revision 3
 

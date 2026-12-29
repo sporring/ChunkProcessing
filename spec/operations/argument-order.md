@@ -17,7 +17,7 @@ allocation is introduced. Use rank three unless specified.
 
 | Module | Signatures and shape rules |
 |---|---|
-| `View` and `BinaryView` | `src.threshold_into(level, comparison, dst)`, `src.compare_into(rhs, relation, dst)` and `mask.logic_into(rhs, op, dst)`. Matching shapes of rank 1–4. The destination is a [binary view](binary-images.md). |
+| `View` and `BinaryView` | `src.compare_into(rhs, comparison, dst)` accepts a scalar or another view. Use `mask.logic_into(rhs, op, dst)` for binary logic. Matching shapes of rank 1–4. The destination is a [binary view](binary-images.md). |
 | `gaussian` | `gaussian_with_boundary_into(src, plan, boundary, cval, work, dst)`, `gaussian_partial_into(src, plan, boundary, (axis, sigma), work, dst)`, `gaussian_lines_into(src, plan, passes, cval, work, dst)`. Matching shapes. |
 | `gaussian` | `gaussian_derivative_into(src, params, work, dst)`, `gaussian_integer_derivative_into(src, params, work, dst)`, `gaussian_propagate_into(src, params, work, dst)`. Matching shapes. |
 | `derivative` | `sobel_magnitude_into(src, rank, dst)`, `sobel_saturating_into(src, rank, dst)`, `sobel_wide_into(src, rank, dst)`. Matching shapes. Keep spatial rank explicit for singleton axes. |

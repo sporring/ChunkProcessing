@@ -1,4 +1,5 @@
 use super::{GreySample, MedianSample, Scalar};
+use crate::types::{Round, Store};
 
 /// Float storage with NaN-propagating rank operations and signed-zero order.
 #[repr(transparent)]
@@ -30,9 +31,13 @@ macro_rules! policy {
                     b
                 }
             }
-            fn nearest(x: f64) -> Self {
-                Self(x as $t)
+        }
+        impl<R: Into<f64>> Round<R> for Propagate<$t> {
+            fn nearest(x: R) -> Self {
+                Self(x.into() as $t)
             }
+        }
+        impl Store for Propagate<$t> {
             fn truncate(x: f64) -> Self {
                 Self(x as $t)
             }

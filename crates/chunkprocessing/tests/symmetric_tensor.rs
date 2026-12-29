@@ -17,8 +17,8 @@ fn upper_triangle_moves_fields_in_canonical_order() {
         xx: 4.,
         yz: 3.,
     };
-    assert_eq!(a.into_upper_triangle(), [4., 1., 2., 5., 3., 6.]);
-    let b = SymmetricMatrix3::from_upper_triangle([10, 11, 12, 13, 14, 15]);
+    assert_eq!(a.into_array(), [4., 1., 2., 5., 3., 6.]);
+    let b = SymmetricMatrix3::from_array([10, 11, 12, 13, 14, 15]);
     assert_eq!(
         [b.xx, b.xy, b.xz, b.yy, b.yz, b.zz],
         [10, 11, 12, 13, 14, 15]
@@ -47,12 +47,12 @@ fn named_destinations_reborrow_independent_storage() {
         yz: vec![99.; 3],
         xz: vec![99.; 3],
     };
-    let addresses = t.as_slices().into_upper_triangle().map(<[f32]>::as_ptr);
+    let addresses = t.as_slices().into_array().map(<[f32]>::as_ptr);
     let dst = t.as_mut_slices();
     assert_eq!(dst.xx.as_ptr(), addresses[0]);
     outer_product3_into([&[2.; 3], &[-3.; 3], &[5.; 3]], dst).unwrap();
     let src = t.as_slices();
-    assert_eq!(src.into_upper_triangle().map(<[f32]>::as_ptr), addresses);
+    assert_eq!(src.into_array().map(<[f32]>::as_ptr), addresses);
     assert_eq!(
         [src.xx[1], src.xy[1], src.xz[1], src.yy[1], src.yz[1], src.zz[1]],
         [4., -6., 10., 9., -15., 25.]
@@ -73,7 +73,7 @@ fn hessian_and_both_scores_use_the_same_named_components() {
         })
     });
     let src = PlaneWindow::from_owners(Shape::new([3; 3]).unwrap(), 0, &input).unwrap();
-    let mut fields = SymmetricMatrix3::from_upper_triangle([[99.; 9]; 6]);
+    let mut fields = SymmetricMatrix3::from_array([[99.; 9]; 6]);
     hessian_plane_into(src, 1, fields.as_mut_slices()).unwrap();
     let t = fields.as_slices();
     assert_eq!(
@@ -122,8 +122,7 @@ fn structure_tensor_validates_every_origin_before_writes() {
                 .at([z, 0, 0])
                 .unwrap()
         });
-        let result =
-            plan.apply_windowed(src, &mut work, SymmetricMatrix3::from_upper_triangle(dst));
+        let result = plan.apply_windowed(src, &mut work, SymmetricMatrix3::from_array(dst));
         if mismatch < 6 {
             assert_eq!(result, Err(ImageError::Layout));
             assert_eq!(planes, [[77.; 9]; 6]);
@@ -152,7 +151,7 @@ fn one_call_structure_tensor_matches_prepared_independent_planes() {
     let mut field = [[77.; 10]; 6];
     let mut other = [[77.; 10]; 6];
     fn outputs(field: &mut [[f32; 10]; 6]) -> SymmetricMatrix3<ViewMut<'_, f32, 3>> {
-        SymmetricMatrix3::from_upper_triangle(field.each_mut().map(|p| {
+        SymmetricMatrix3::from_array(field.each_mut().map(|p| {
             ViewMut::new(p, Shape::new([1, 3, 3]).unwrap())
                 .unwrap()
                 .at([1, 0, 0])

@@ -246,7 +246,7 @@ impl Run {
                     let shape = $lib::Shape::new([h as u64, w as u64]).unwrap();
                     $lib::View::new(black_box(src), shape)
                         .unwrap()
-                        .threshold_into(
+                        .compare_into(
                             32768,
                             $lib::Comparison::GreaterOrEqual,
                             $lib::BinaryViewMut::packed(buf, shape).unwrap(),

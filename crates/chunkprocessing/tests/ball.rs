@@ -1,6 +1,6 @@
 use chunkprocessing::{
     morphology::{Ball, BinaryFilter, BinaryFilter::*, BinaryOp, Operation},
-    BinaryView, BinaryViewMut, PlaneWindow, Shape, View, ViewMut,
+    BinaryPlaneWindow, BinaryView, BinaryViewMut, Shape, View, ViewMut,
 };
 
 #[test]
@@ -102,13 +102,23 @@ fn dense_streaming_and_packed_agree() {
                         let mut next = vec![vec![99; h * w]; d];
                         for (z, out) in next.iter_mut().enumerate() {
                             let range = pass.input_range(kind, d, z).unwrap();
-                            let win = PlaneWindow::from_owners(
+                            let win = BinaryPlaneWindow::from_byte_owners(
                                 Shape::new(dims.map(|n| n as u64)).unwrap(),
                                 range.start,
                                 &planes[range],
                             )
                             .unwrap();
-                            pass.apply(win, kind, z, out).unwrap();
+                            pass.apply(
+                                win,
+                                kind,
+                                z,
+                                BinaryViewMut::bytes(
+                                    out,
+                                    Shape::new([h as u64, w as u64]).unwrap(),
+                                )
+                                .unwrap(),
+                            )
+                            .unwrap();
                         }
                         planes = next;
                     }
@@ -188,9 +198,9 @@ fn typed_shortcuts_and_errors() {
     let pass = exact.decompose().next().unwrap();
     assert!(pass
         .dilate(
-            PlaneWindow::new(Shape::new([3, 1, 1]).unwrap(), 1, &[&[0]]).unwrap(),
+            BinaryPlaneWindow::bytes(Shape::new([3, 1, 1]).unwrap(), 1, &[&[0]]).unwrap(),
             1,
-            &mut mask
+            BinaryViewMut::bytes(&mut mask, Shape::new([1, 1]).unwrap()).unwrap()
         )
         .is_err());
     assert_eq!(mask, [99]);

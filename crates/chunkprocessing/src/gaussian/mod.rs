@@ -346,6 +346,8 @@ impl Gaussian {
 
     /// Smooth a borrowed window into a full-XY region with caller scratch.
     /// Only physical image edges use the selected boundary rule.
+    /// To stream periodic Z, supply both halos in local order and request
+    /// only the center. The caller retains or retrieves opposite-end planes.
     ///
     /// # Arguments
     ///

@@ -21,7 +21,7 @@ All calls return `Result<()>` unless a count is indicated. Require equal
 input and output shapes except for crop, affine and resize. Reject shifted
 views with Bounds and incompatible shapes or layouts with Layout before
 mutation. Ignore pool tails. Pitched rows are valid unless specified.
-Reuse the existing kernel with one dense window or direct plane slices.
+Reuse the existing kernel with a singleton window or direct plane slices.
 No internal scheduling, repacking, volume-sized index, or extra allocation.
 
 Each pair lives in the same module. For a `Window`, insert `_windowed`
@@ -36,7 +36,7 @@ These are static entry points with no runtime layout dispatch added.
 | Whole-image operation relative to `chunkprocessing` | Rules |
 |---|---|
 | `threshold_into(src, level, comparison, dst)` | [Threshold](threshold.md), ranks 1–4, same input and level type, byte output |
-| `minimum_into(src, axes, dst)`, `maximum_into(src, axes, dst)`, `extrema_output_into::<D, MIN, T, U>(src, axes, dst)` | [Radius-one extrema](maximum.md), ranks 1–4 and the existing RankStorage combinations |
+| `minimum_into(src, axes, dst)`, `maximum_into(src, axes, dst)`, `extrema_output_into::<D, MIN, T, U>(src, axes, dst)` | [Radius-one extrema](maximum.md), ranks 1–4. The destination selects `U: RankOutput<T>`. Preserve the source type or convert 8-, 16- or 32-bit integers to Float32 or Float64 after selection. |
 | `convolve_into(src, kernel, dst)`, `correlate_wide_into(src, kernel, dst)` | [3D convolution](convolution-3d.md), ZYX, preserve respective accumulators |
 | `convolve_axis_into(src, axis, taps, dst)` | [One-axis pass](axis-pass.md), zero exterior, odd finite taps in sampling order |
 | `median::median_into(src, radius, work, dst)`, `median::median_with_boundary_into(src, radius, boundary, work, dst)`, `median::median_output_into(src, radius, boundary, work, dst)` | [Median](median.md), zero default, typed scratch from median::median_scratch_len_for or median_preferred_scratch_len |

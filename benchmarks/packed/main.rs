@@ -4,6 +4,7 @@ mod allocations;
 mod bits;
 mod memory;
 mod padding;
+mod passes;
 mod pipeline;
 mod stream;
 #[cfg(test)]
@@ -173,6 +174,9 @@ fn trial(shape: [usize; 3], filter: BinaryFilter, r: u32, rounds: usize) {
 fn main() {
     let mut args = std::env::args().skip(1);
     let mode = args.next();
+    if mode.as_deref() == Some("--passes") {
+        return passes::run();
+    }
     if mode.as_deref() == Some("--padding") {
         return padding::run();
     }

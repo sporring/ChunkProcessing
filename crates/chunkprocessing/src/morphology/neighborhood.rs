@@ -175,7 +175,7 @@ impl<T: GreySample> Neighborhood<'_, T> {
     /// * `work` — Exclusive element storage sized by workspace_len for this operation and
     ///   shape. Reuse after the call returns.
     /// * `dst` — Writable view of the target shape, with one result per output position.
-    pub fn rank<U: RankStorage<T>>(
+    pub fn rank<U: RankOutput<T>>(
         &self,
         src: View<T, 3>,
         op: Operation,
@@ -260,7 +260,7 @@ impl<T: GreySample> Neighborhood<'_, T> {
     // CPU tuning: isolate the median row table from extrema and compound
     // passes. Inlining it into apply also slowed a 33-vote median on arm64.
     #[inline(never)]
-    fn select_median<U: RankStorage<T>>(
+    fn select_median<U: RankOutput<T>>(
         &self,
         shape: [usize; 3],
         src: &[T],

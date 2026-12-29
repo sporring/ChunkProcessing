@@ -1,6 +1,7 @@
 use chunkprocessing::{
     intensity::saturating_cast_into, linear_algebra, maximum_windowed_into, minimum_windowed_into,
-    reductions::Statistics, Ball, BinaryOp, PlaneWindow, Shape, ViewMut, Window,
+    reductions::Statistics, Ball, BinaryOp, BinaryPlaneWindow, BinaryViewMut, Shape, ViewMut,
+    Window,
 };
 
 #[test]
@@ -131,7 +132,16 @@ fn two_tap_binary_lines_respect_signed_offsets_and_zero_faces() {
         [1, -1, 1],
         [-1, 1, 1],
     ];
-    for [depth, h, w] in [[1, 1, 1], [3, 1, 67], [2, 5, 1], [3, 7, 17], [3, 5, 259]] {
+    for [depth, h, w] in [
+        [1, 1, 1],
+        [3, 1, 67],
+        [2, 5, 1],
+        [3, 7, 17],
+        [3, 5, 259],
+        [3, 5, 511],
+        [3, 5, 512],
+        [3, 5, 513],
+    ] {
         let planes: Vec<Vec<u8>> = (0..depth)
             .map(|z| {
                 (0..h * w)
@@ -139,7 +149,7 @@ fn two_tap_binary_lines_respect_signed_offsets_and_zero_faces() {
                     .collect()
             })
             .collect();
-        let window = PlaneWindow::from_owners(
+        let window = BinaryPlaneWindow::from_byte_owners(
             Shape::new([depth as u64, h as u64, w as u64]).unwrap(),
             0,
             &planes,
@@ -154,7 +164,17 @@ fn two_tap_binary_lines_respect_signed_offsets_and_zero_faces() {
         for (line, [dx, dy, dz]) in lines.zip(directions) {
             for z in 0..depth {
                 for op in [BinaryOp::Erode, BinaryOp::Dilate] {
-                    line.apply(window, op, z, &mut out[1..=h * w]).unwrap();
+                    line.apply(
+                        window,
+                        op,
+                        z,
+                        BinaryViewMut::bytes(
+                            &mut out[1..=h * w],
+                            Shape::new([h as u64, w as u64]).unwrap(),
+                        )
+                        .unwrap(),
+                    )
+                    .unwrap();
                     for i in 0..h * w {
                         let s = if op == BinaryOp::Erode { -1 } else { 1 };
                         let x = (i % w).wrapping_add_signed(s * dx);
@@ -234,7 +254,7 @@ fn signed_line_offsets_preserve_each_longer_pass_at_physical_edges() {
         .collect();
     for op in [BinaryOp::Dilate, BinaryOp::Erode] {
         for (r, len) in [(2, 4), (3, 3), (32, 14)] {
-            let src = PlaneWindow::from_owners(
+            let src = BinaryPlaneWindow::from_byte_owners(
                 Shape::new([depth as u64, h as u64, w as u64]).unwrap(),
                 0,
                 &planes,
@@ -249,7 +269,14 @@ fn signed_line_offsets_preserve_each_longer_pass_at_physical_edges() {
             {
                 for z in [0, 1, 8, 15, 16] {
                     let mut out = vec![99; h * w];
-                    line.apply(src, op, z, &mut out).unwrap();
+                    line.apply(
+                        src,
+                        op,
+                        z,
+                        BinaryViewMut::bytes(&mut out, Shape::new([h as u64, w as u64]).unwrap())
+                            .unwrap(),
+                    )
+                    .unwrap();
                     for (i, &v) in out.iter().enumerate() {
                         let votes = (0..len).map(|offset| {
                             let t = (offset - (len - 1) / 2)

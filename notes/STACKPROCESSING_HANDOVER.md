@@ -15,10 +15,20 @@ selection separate. No per-kernel version checks are needed in the host.
 `MedianInto` and `MedianWindowInto` now accept `Boundary.Zero` (default)
 or `Boundary.Reflect` in place of a Boolean. `GaussianZyxInto` and
 `GaussianZyxWindowInto` default to `Boundary.Reflect`. Both filters accept
-`Boundary.Periodic`. A wrapped halo needs the opposite edge. Supply the
-complete logical axis in the borrowed window when crossing a physical
-edge. Keep ordinary clipped halos in the interior. See the [rules and
-examples](../spec/operations/boundary.md). FFT storage is unchanged.
+`Boundary.Periodic`. Resident volumes can use it directly. Global windows
+must span the axis when a periodic halo crosses an end.
+
+StackProcessing owns periodic Z delivery in streams. For example, for
+the first two outputs at depth 100 and Z radius one, retain planes
+`[99, 0, 1, 2]`. Give the existing `Plane` descriptors local Z indices
+0 through 3, keeping each storage reference, byte offset and active length.
+Pass depth 4, output Z 1 and a two-plane destination to `MedianWindowInto`
+or `GaussianZyxWindowInto`. Choose the filter boundary for XY. Neither
+output needs to wrap in local Z. Restore global indices on output and
+release owners after their last use. For a one-way source, defer the
+first batch or arrange a separate read of the far edge. See the
+[streaming contract](../spec/operations/boundary.md#periodic-boundaries-in-a-stream)
+and [F# checks](../bindings/dotnet/scalar.fsx).
 
 ## Resident and independently owned Z inputs
 

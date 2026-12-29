@@ -9,7 +9,10 @@ mod sealed {
 }
 
 /// A signed or unsigned 64-bit pixel. The signed difference of two fits in i128.
-pub trait Integer64: sealed::Integer + OrderedSample + Ord + Into<i128> + TryFrom<i128> {}
+pub(crate) trait Integer64:
+    sealed::Integer + OrderedSample + Ord + Into<i128> + TryFrom<i128>
+{
+}
 impl Integer64 for i64 {}
 impl Integer64 for u64 {}
 

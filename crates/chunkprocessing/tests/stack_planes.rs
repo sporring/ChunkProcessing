@@ -200,11 +200,11 @@ fn stencil_composition() {
                 .unwrap();
                 let mut g: [Vec<f32>; 3] = std::array::from_fn(|_| vec![0.; h * w]);
                 let mut hessian =
-                    SymmetricMatrix3::from_upper_triangle(std::array::from_fn(|_| vec![0.; h * w]));
+                    SymmetricMatrix3::from_array(std::array::from_fn(|_| vec![0.; h * w]));
                 let mut l = vec![0.; h * w];
                 gradient_plane_into(src, z, g.each_mut().map(Vec::as_mut_slice)).unwrap();
                 hessian_plane_into(src, z, hessian.as_mut_slices()).unwrap();
-                let m = hessian.into_upper_triangle();
+                let m = hessian.into_array();
                 laplacian_plane_into(src, z, [&mut l]).unwrap();
                 let axis = |p: &[&[f32]], a: Axis, second: bool| {
                     let mut r = vec![0.; h * w];

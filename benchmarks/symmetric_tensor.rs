@@ -66,11 +66,8 @@ fn main() {
             batch,
             |out| baseline::components::outer_product3_into(gradients, out).unwrap(),
             |out| {
-                linear_algebra::outer_product3_into(
-                    gradients,
-                    SymmetricMatrix3::from_upper_triangle(out),
-                )
-                .unwrap()
+                linear_algebra::outer_product3_into(gradients, SymmetricMatrix3::from_array(out))
+                    .unwrap()
             },
         );
         measure(
@@ -87,7 +84,7 @@ fn main() {
             },
             |[dst]| {
                 keypoints::tensor_response3_into(
-                    SymmetricMatrix3::from_upper_triangle(a),
+                    SymmetricMatrix3::from_array(a),
                     keypoints::TensorResponse::Harris(0.005),
                     dst,
                 )
@@ -109,7 +106,7 @@ fn main() {
             },
             |[dst]| {
                 keypoints::hessian_response3_into(
-                    SymmetricMatrix3::from_upper_triangle(a),
+                    SymmetricMatrix3::from_array(a),
                     keypoints::HessianResponse::Blob,
                     1.5,
                     dst,
@@ -123,11 +120,8 @@ fn main() {
             (32768 / n).max(1),
             |out| baseline::tensor::symmetric_eigenvalues3_into(a, out).unwrap(),
             |out| {
-                structure_tensor::symmetric_eigenvalues3_into(
-                    SymmetricMatrix3::from_upper_triangle(a),
-                    out,
-                )
-                .unwrap()
+                structure_tensor::symmetric_eigenvalues3_into(SymmetricMatrix3::from_array(a), out)
+                    .unwrap()
             },
         );
         measure(
@@ -137,7 +131,7 @@ fn main() {
             |out| baseline::tensor::symmetric_eigenvector3_into(a, 1, out).unwrap(),
             |out| {
                 structure_tensor::symmetric_eigenvector3_into(
-                    SymmetricMatrix3::from_upper_triangle(a),
+                    SymmetricMatrix3::from_array(a),
                     1,
                     out,
                 )
@@ -150,11 +144,8 @@ fn main() {
             (32768 / n).max(1),
             |out| baseline::tensor::symmetric_eigensystem3_into(a, out).unwrap(),
             |out| {
-                structure_tensor::symmetric_eigensystem3_into(
-                    SymmetricMatrix3::from_upper_triangle(a),
-                    out,
-                )
-                .unwrap()
+                structure_tensor::symmetric_eigensystem3_into(SymmetricMatrix3::from_array(a), out)
+                    .unwrap()
             },
         );
     }

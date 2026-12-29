@@ -40,7 +40,9 @@ Normal noise adds a draw parameterized by mean and standard deviation. Salt and 
 
 Group pointwise arithmetic, conversion, transforms, thresholding, mask
 logic and histogram replay under `src/intensity/`. The Rust entry points
-are `intensity::*` plus the crate-level threshold functions and `Comparison`.
+are `intensity::*` plus the crate-level threshold functions. Both scalar
+thresholds and pairwise comparisons use `types::Comparison`, which is
+also exported at the crate root.
 The private files `equalization.rs` and `integer64.rs` share validation and
 rank advancement. Import `SparseKey` and the replay calls directly from
 `intensity`. Histogram construction and threshold estimation

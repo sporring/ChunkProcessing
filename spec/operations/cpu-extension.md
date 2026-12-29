@@ -64,7 +64,7 @@ Use [filters](filters.md) and [intensity](intensity.md) for formulas. `minimum_i
 
 * `box_filter([rz,ry,rx])` returns a reusable separable plan with the Gaussian workspace_len, apply interfaces. Equal f32 weights, XYZ typed passes, zero exterior, full XY output with clipped Z support. Allocate only the three coefficient lists on construction. `derivative_into(src,axis,order,dst)` uses the listed order 1–6 stencil via f32 convolution on a single axis (Z=0,Y=1,X=2).
 * `sobel_into(src,dst)` returns StackProcessing f32 magnitude, using the specified three smoothing orders, zero exterior and one neighbor per axis. No working image. [median_into(src,radius,scratch,dst)](median.md) takes MedianSample values (integer or total-ordered floating point) with zero exterior and a caller selection buffer of at least (2r+1)^k samples for k nonsingleton domain axes. Their windowed counterparts support partial output regions and reject missing internal halo before writing.
-* `intensity::arithmetic_into(a,b,op,out)` uses f32 slices and Operand::Samples(slice) or Scalar(value) on either side. Arithmetic is Add, Subtract, Multiply, Divide, Minimum or Maximum. Reject zero divisors before writing. `compare_into(a,b,relation,out)` accepts matching typed slices and emits byte masks for Equal, NotEqual, Less, LessEqual, Greater and GreaterEqual. `range_into(a,[lo,hi],out)` accepts f32 and includes both bounds.
+* `intensity::arithmetic_into(a,b,op,out)` uses f32 slices and Operand::Samples(slice) or Scalar(value) on either side. Arithmetic is Add, Subtract, Multiply, Divide, Minimum or Maximum. Reject zero divisors before writing. `compare_into(a,b,comparison,out)` accepts matching typed slices and emits byte masks for the six [Comparison operators](threshold.md#rust-comparisons). `range_into(a,[lo,hi],out)` accepts f32 and includes both bounds.
 * `mask_into(a,mask,outside,out)` selects typed samples on nonzero bytes. `logic_into(a,b,op,out)` applies byte And, Or, Xor or Difference (nonzero a and zero b), and `not_into(a,out)` tests zero. `cast_into(a,out)` accepts lossless conversions implementing From, including u8/u16 to f32. No narrowing policy is implied. All are single-pass constant scratch except division validation.
 
 ## Reductions
@@ -91,8 +91,8 @@ let matrix = SymmetricMatrix3 { xx, xy, xz, yy, yz, zz };
 tensor_response3_into(matrix, TensorResponse::Forstner, dst)?;
 ```
 
-- `SymmetricMatrix3::from_upper_triangle([C; 6]) -> Self` and
-  `into_upper_triangle(self) -> [C; 6]` move components in XX, XY, XZ,
+- `SymmetricMatrix3::from_array([C; 6]) -> Self` and
+  `into_array(self) -> [C; 6]` move components in XX, XY, XZ,
   YY, YZ, ZZ order. Use this mapping explicitly at array boundaries.
 - `as_slices<T>(&self) -> SymmetricMatrix3<&[T]>` for `C: AsRef<[T]>`
   and `as_mut_slices<T>(&mut self) -> SymmetricMatrix3<&mut [T]>`

@@ -87,7 +87,9 @@ impl<const D: usize> Shape<D> {
         Ok(self.0.map(|n| n as usize))
     }
 
-    /// Only call this when the complete shape must be locally addressable.
+    /// Return the total number of elements in the shape by multiplying all axis lengths.
+    /// For example, a volume of shape `[2, 3, 4]` contains 24 voxels.
+    /// Return [ImageError::Overflow] if the count exceeds `usize::MAX`.
     pub fn elements(self) -> Result<usize> {
         self.0
             .into_iter()
@@ -96,14 +98,20 @@ impl<const D: usize> Shape<D> {
     }
 }
 
-/// Half-open box in the global sample grid.
+/// A box in the global sample grid, closed at the origin and open at the end.
+///
+/// On every axis, a sample belongs to the region when
+/// `origin[i] <= coordinate[i] < end[i]`. For example, a region starting at
+/// X = 5 with width 3 contains X = 5, 6 and 7. A region starting at X = 8
+/// can touch it without sharing a sample.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Region<const D: usize> {
     pub(crate) start: [u64; D],
     pub(crate) end: [u64; D],
 }
 impl<const D: usize> Region<D> {
-    /// Create a half-open region, rejecting zero extents and overflowing endpoints.
+    /// Create a region from its inclusive origin and shape. The exclusive end
+    /// is the origin plus the shape's extents. Return an error on overflow.
     ///
     /// # Arguments
     ///
@@ -131,7 +139,9 @@ impl<const D: usize> Region<D> {
     pub fn shape(self) -> Shape<D> {
         Shape(from_fn(|i| self.end[i] - self.start[i]))
     }
-    /// Return the common nonempty region, or None for disjoint or touching regions.
+    /// Return the region of shared samples, or `None` if there are none.
+    /// If one region ends where the other begins on any axis, they share
+    /// no samples, even if they overlap on every other axis.
     ///
     /// # Arguments
     ///

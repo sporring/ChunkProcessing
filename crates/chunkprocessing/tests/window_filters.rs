@@ -335,7 +335,7 @@ fn gaussian_workspace_is_bounded_and_reused_over_long_streams() {
             .is_err());
         assert!(plan
             .apply_windowed::<f32>(
-                Window::dense(
+                Window::singleton(
                     shape,
                     View::new(&values, Shape::new([16, 1, 1]).unwrap()).unwrap()
                 )

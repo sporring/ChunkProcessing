@@ -2,6 +2,9 @@ use super::{region::Result, ImageError};
 
 /// Components in Cartesian order `[x, y, z]`, independent of spatial indexing.
 ///
+/// For a gradient field, pass `[dx, dy, dz]`. Use the same `[z, y, x]`
+/// index in each component volume to read the vector at one voxel.
+///
 /// Use `Vector3<f32>` for one vector, `Vector3<&[f32]>` for three borrowed
 /// component buffers or `Vector3<ViewMut<f32, 3>>` for a gradient destination.
 /// This is an array. The kernel checks the lengths or positions of the

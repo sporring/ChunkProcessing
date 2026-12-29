@@ -99,11 +99,7 @@ macro_rules! threshold {
             dst_len: u64,
         ) -> i32 {
             status(|| {
-                let comparison = match inclusive {
-                    0 => Comparison::Greater,
-                    1 => Comparison::GreaterOrEqual,
-                    _ => return Err(INVALID),
-                };
+                let comparison = pointwise::threshold_comparison(inclusive.into())?;
                 if len != dst_len {
                     return Err(INVALID);
                 }
@@ -382,51 +378,7 @@ macro_rules! gaussian {
     };
 }
 
-/// A NumPy bool view may contain arbitrary nonzero bytes. Never borrow those
-/// bytes as Rust bool. Canonicalize on the existing output store.
-#[derive(Clone, Copy, Default)]
-#[repr(transparent)]
-pub struct Mask(pub u8);
-
-impl From<Mask> for f64 {
-    fn from(m: Mask) -> Self {
-        f64::from(m.0 != 0)
-    }
-}
-
-impl chunkprocessing::Scalar for Mask {
-    const LOW: Self = Self(0);
-    const HIGH: Self = Self(1);
-    fn min_sample(self, b: Self) -> Self {
-        Self(u8::from(self.0 != 0 && b.0 != 0))
-    }
-    fn max_sample(self, b: Self) -> Self {
-        Self(u8::from(self.0 != 0 || b.0 != 0))
-    }
-    fn selected(self) -> Self {
-        Self(u8::from(self.0 != 0))
-    }
-    // Linear interpolation is rejected before entering resize_into.
-    fn nearest(v: f64) -> Self {
-        Self(u8::from(v != 0.))
-    }
-    fn truncate(v: f64) -> Self {
-        Self::nearest(v)
-    }
-}
-
-impl chunkprocessing::median::MedianSample for Mask {
-    fn select_middle(buf: &mut [Self]) -> Self {
-        Self(u8::from(
-            buf.iter().filter(|v| v.0 != 0).count() >= buf.len().div_ceil(2),
-        ))
-    }
-    fn copy_identity(src: &[Self], dst: &mut [Self]) {
-        for (s, d) in src.iter().zip(dst) {
-            *d = Self(u8::from(s.0 != 0));
-        }
-    }
-}
+pub(crate) use chunkprocessing::types::Mask;
 
 include!("array_filters.rs");
 include!("resampling.rs");

@@ -23,7 +23,7 @@ Private v1 C symbols use cp_v1_ followed by stats_T, projection_T, accumulate_bi
 
 ## Fused intensity stretch
 
-Rust `intensity::stretch_into<S: Scalar, D: Scalar + SaturatingFrom<f64>>(src: &[S], input: [f64; 2], output: [f64; 2], dst: &mut [D]) -> Result<()>` supports every pairing of the eight scalar types. Read and transform each sample once and store directly into the caller's destination. Require equal lengths (both may be empty in Rust). Reject invalid ranges or lengths before any store. The private C, .NET and Python interfaces expose the entire matrix. Stretch calls through these interfaces require nonempty spans.
+Rust `intensity::stretch_into<S: Scalar, D: Scalar>(src: &[S], input: [f64; 2], output: [f64; 2], dst: &mut [D]) -> Result<()>` supports every pairing of the eight scalar types. Read and transform each sample once and store directly into the caller's destination. Require equal lengths (both may be empty in Rust). Reject invalid ranges or lengths before any store. The private C, .NET and Python interfaces expose the entire matrix. Stretch calls through these interfaces require nonempty spans.
 
 * Use Float64 throughout when **either** type is UInt32, Int32 or Float64. Version 0.1.0 narrowed these samples and bounds to Float32, losing adjacent levels above 2²⁴ and rejecting some distinct input bounds. This correction intentionally changes those results.
 * For pairs drawn from UInt8, Int8, UInt16, Int16 and Float32, keep the Float32 path. All samples of these types fit exactly in Float32. Compute the scale (end−start)/(hi−lo) from the supplied Float64 endpoints, then round the endpoints and scale once to Float32. Closely spaced bounds may coincide after rounding.

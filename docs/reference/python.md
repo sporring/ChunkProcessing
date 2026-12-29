@@ -1021,7 +1021,7 @@ Solve independent real symmetric matrices using Float64 arithmetic.
 
 **Parameters**
 
-- `a` (`sequence of arrays or ndarray`) — Six dense Float32 ZYX arrays in XX, XY, XZ, YY, YZ, ZZ order, or one (6, D, H, W) array. The Hessian binding uses reversed order.
+- `a` (`sequence of arrays or ndarray`) — Six dense Float32 ZYX arrays in XX, XY, XZ, YY, YZ, ZZ order, or one (6, D, H, W) array. Pass hessian3_into output directly. For hessian_into output, unpack zz, zy, zx, yy, yx, xx and pass (xx, yx, zx, yy, zy, zz).
 - `out` (`sequence of arrays or ndarray`) — Twelve disjoint writable Float32 components. Three descending algebraic eigenvalues followed by their three unit XYZ vectors. The largest absolute vector component is positive, with XYZ ties.
 
 **Returns**

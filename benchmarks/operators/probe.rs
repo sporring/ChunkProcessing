@@ -18,7 +18,7 @@ pub fn maximum(src: Window<u16, 3>, dst: ViewMut<u16, 3>) {
 }
 
 #[no_mangle]
-pub fn dilate(line: BallPass, src: PlaneWindow<u8>, z: usize, dst: &mut [u8]) {
+pub fn dilate(line: BallPass, src: BinaryPlaneWindow, z: usize, dst: BinaryViewMut<2>) {
     line.apply(src, BinaryOp::Dilate, z, dst).unwrap();
 }
 

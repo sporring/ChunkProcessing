@@ -3,7 +3,7 @@ use super::{
     equalization::{advance, validate},
     ImageError, Result, SparseKey,
 };
-use crate::{wide::Words, Integer64};
+use crate::wide::{Integer64, Words};
 
 macro_rules! sparse {
     ($t:ty) => {

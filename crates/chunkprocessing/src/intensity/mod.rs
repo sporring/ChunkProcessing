@@ -20,7 +20,7 @@ pub use equalization::{
     prepare_equalization, SparseKey,
 };
 pub use mask::{logic_into, mask_into, not_into, Logic};
-pub use threshold::{compare_into, range_into, Relation};
+pub use threshold::{compare_into, range_into};
 pub use transform::{clamp_extended_into, stretch_into, unary_into, Unary};
 
 fn map_into<T: Copy, U>(a: &[T], out: &mut [U], f: impl Fn(T) -> U) -> Result<()> {

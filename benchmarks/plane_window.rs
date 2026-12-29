@@ -142,7 +142,7 @@ fn main() {
             .map(|p| p.iter().map(|&x| u8::from(x > 50.)).collect())
             .collect();
         let table: Vec<_> = masks.iter().map(Vec::as_slice).collect();
-        let retained = PlaneWindow::new(domain, FIRST, &table).unwrap();
+        let retained = chunkprocessing::BinaryPlaneWindow::bytes(domain, FIRST, &table).unwrap();
         let old = baseline::binary_lines(2).unwrap().nth(2).unwrap();
         let line = chunkprocessing::Ball::new(2)
             .unwrap()
@@ -157,12 +157,19 @@ fn main() {
                     .unwrap();
             } else {
                 let src = if mode == 1 {
-                    PlaneWindow::new(domain, z - 1, &table[i..i + 4]).unwrap()
+                    chunkprocessing::BinaryPlaneWindow::bytes(domain, z - 1, &table[i..i + 4])
+                        .unwrap()
                 } else {
                     retained
                 };
-                line.apply(src, chunkprocessing::BinaryOp::Dilate, z, dst)
-                    .unwrap();
+                line.apply(
+                    src,
+                    chunkprocessing::BinaryOp::Dilate,
+                    z,
+                    chunkprocessing::BinaryViewMut::bytes(dst, Shape::new([w as u64; 2]).unwrap())
+                        .unwrap(),
+                )
+                .unwrap();
             }
         });
     }

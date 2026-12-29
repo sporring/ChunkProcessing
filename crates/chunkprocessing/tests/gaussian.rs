@@ -12,7 +12,7 @@ fn explicit_identity_copies_only_the_requested_slab_bit_for_bit() {
     let views = [View::new(&input, dims).unwrap().at(at).unwrap()];
     let src = Window::slabs(shape, 0, &views).unwrap();
     let values = [0u16, u16::MAX, 1, 237];
-    let ints = Window::dense(shape, View::new(&values, dims).unwrap().at(at).unwrap()).unwrap();
+    let ints = Window::singleton(shape, View::new(&values, dims).unwrap().at(at).unwrap()).unwrap();
     for mode in [XYZ_ZERO, ZYX_REFLECT] {
         for radius in [None, Some([4, 3, 2])] {
             let plan = Gaussian::with_options([-0., 0., -0.], radius, mode).unwrap();
@@ -211,7 +211,7 @@ fn disabled_tensor_smoothing_keeps_derivatives_and_only_their_halo() {
     let output = Region::new([4, 0, 0], Shape::new([1, 3, 3]).unwrap()).unwrap();
     assert_eq!(plan.workspace_len(domain, output).unwrap(), 27);
     let input = [0., 1., 2.].repeat(9);
-    let src = Window::dense(
+    let src = Window::singleton(
         domain,
         View::new(&input, Shape::new([3, 3, 3]).unwrap())
             .unwrap()
@@ -226,12 +226,8 @@ fn disabled_tensor_smoothing_keeps_derivatives_and_only_their_halo() {
             .at([4, 0, 0])
             .unwrap()
     });
-    plan.apply_windowed(
-        src,
-        &mut [0.; 27],
-        SymmetricMatrix3::from_upper_triangle(dst),
-    )
-    .unwrap();
+    plan.apply_windowed(src, &mut [0.; 27], SymmetricMatrix3::from_array(dst))
+        .unwrap();
     assert_eq!(data.map(|d| d[4]), [1., 0., 0., 0., 0., 0.]);
 }
 

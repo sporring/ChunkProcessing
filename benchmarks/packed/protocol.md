@@ -64,10 +64,31 @@ Exclude file I/O and physical spacing conversion. Use 32 planes at 256²,
 ## Production comparison
 
 Repeat the whole pipeline with a fourth route using BinaryViewMut
-thresholding, BallPass::apply_packed and BinaryView::count.
+thresholding, BallPass::apply and BinaryView::count.
 Keep the prototype route as the performance reference. Use the same
 input and output checks and eight rotated measured rounds after verification
 and warm-up. Check the packed budget against the prototype.
+
+## Streamed pass overhead
+
+Run from the root with a release build on one worker.
+
+```sh
+cargo build --manifest-path benchmarks/Cargo.toml --release --locked --bin cp-packed
+benchmarks/target/release/cp-packed --passes > passes.csv
+benchmarks/target/release/cp-packed --pipeline > pipeline.csv
+```
+
+The pass driver measures each directional radius-one dilation separately,
+including construction of the borrowed input window and output view.
+Axes 0, 1 and 2 correspond to +X, −Y and +Z in decomposition order.
+Alternate byte and packed execution. Decode and compare every pixel
+outside timing. Reject any timed allocation. Discard round zero, divide
+batch nanoseconds by call count and take the median over the remaining
+seven visits. Include partial packed rows and widths on either side of
+the short-row byte optimization. For cross-build comparisons alternate
+launch order and summarize paired ratios separately for each representation.
+In the pipeline use the `bytes` and `library` rows for production paths.
 
 ## Resident padding checks
 

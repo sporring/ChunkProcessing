@@ -96,7 +96,7 @@ impl<T: GreySample> Rectangle<T> {
     /// * `work` — Exclusive element storage sized by workspace_len for this operation and
     ///   shape. Reuse after the call returns.
     /// * `dst` — Writable view of the target shape, with one result per output position.
-    pub fn rank<U: RankStorage<T>>(
+    pub fn rank<U: RankOutput<T>>(
         &self,
         src: View<T, 3>,
         op: Operation,
@@ -116,7 +116,7 @@ impl<T: GreySample> Rectangle<T> {
     /// * `work` — Exclusive element storage sized by workspace_len for this operation and
     ///   shape. Reuse after the call returns.
     /// * `dst` — Writable view of the target shape, with one result per output position.
-    pub fn apply_ordered<U: RankStorage<T>>(
+    pub fn apply_ordered<U: RankOutput<T>>(
         &self,
         src: View<T, 3>,
         op: Operation,
@@ -134,7 +134,7 @@ impl<T: GreySample> Rectangle<T> {
         self.run(op, shape, src, dst, work, passes)
     }
 
-    fn run<U: RankStorage<T>>(
+    fn run<U: RankOutput<T>>(
         &self,
         op: Operation,
         shape: Shape<3>,

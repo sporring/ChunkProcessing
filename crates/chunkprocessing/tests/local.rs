@@ -80,7 +80,7 @@ fn sobel_grid_median_and_missing_coverage() {
     assert_eq!(out, [2., 99.]);
     median_windowed_into(grid, 1, &mut [0.; 27], point(&mut out)).unwrap();
     assert_eq!(out[0], 2.);
-    let only = Window::dense(shape, parts[2]).unwrap();
+    let only = Window::singleton(shape, parts[2]).unwrap();
     assert_eq!(
         sobel_windowed_into(only, point(&mut out)),
         Err(ImageError::Coverage)
@@ -113,12 +113,12 @@ fn intensity_contract() {
     assert_eq!(b, [-6., -4.]);
     let mut m = [0; 2];
     for (op, expected) in [
-        (Relation::Less, [1, 0]),
-        (Relation::Equal, [0, 1]),
-        (Relation::LessEqual, [1, 1]),
-        (Relation::NotEqual, [1, 0]),
-        (Relation::Greater, [0, 0]),
-        (Relation::GreaterEqual, [0, 1]),
+        (Comparison::Less, [1, 0]),
+        (Comparison::Equal, [0, 1]),
+        (Comparison::LessOrEqual, [1, 1]),
+        (Comparison::NotEqual, [1, 0]),
+        (Comparison::Greater, [0, 0]),
+        (Comparison::GreaterOrEqual, [0, 1]),
     ] {
         compare_into(&a, &[3., 4.], op, &mut m).unwrap();
         assert_eq!(m, expected);

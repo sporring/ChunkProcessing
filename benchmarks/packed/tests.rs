@@ -1,6 +1,6 @@
 use super::bits::*;
 use chunkprocessing::Shape;
-use chunkprocessing::{Ball, BinaryOp, PlaneWindow};
+use chunkprocessing::{Ball, BinaryOp, BinaryPlaneWindow, BinaryViewMut};
 
 #[test]
 fn bit_order_and_half_words() {
@@ -80,14 +80,25 @@ fn every_line_matches_original() {
                     {
                         for z in 0..d {
                             let range = reference.input_range(op, d, z).unwrap();
-                            let bytes = PlaneWindow::from_owners(
+                            let bytes = BinaryPlaneWindow::from_byte_owners(
                                 Shape::new(shape.map(|n| n as u64)).unwrap(),
                                 range.start,
                                 &planes[range.clone()],
                             )
                             .unwrap();
                             let mut a = vec![42; w * h];
-                            reference.apply(bytes, op, z, &mut a).unwrap();
+                            reference
+                                .apply(
+                                    bytes,
+                                    op,
+                                    z,
+                                    BinaryViewMut::bytes(
+                                        &mut a,
+                                        Shape::new([h as u64, w as u64]).unwrap(),
+                                    )
+                                    .unwrap(),
+                                )
+                                .unwrap();
                             let mut b = vec![!0; words + 2];
                             let src: Vec<_> =
                                 packed[range.clone()].iter().map(Vec::as_slice).collect();
@@ -127,14 +138,21 @@ fn ring_outputs_match_full_volume_passes() {
                 let mut expected = input.clone();
                 let mut tmp = vec![vec![0; h * w]; depth];
                 for (kind, line) in Ball::new(r).unwrap().approximate().passes(op) {
-                    let src = PlaneWindow::from_owners(
+                    let src = BinaryPlaneWindow::from_byte_owners(
                         Shape::new(shape.map(|n| n as u64)).unwrap(),
                         0,
                         &expected,
                     )
                     .unwrap();
                     for (z, dst) in tmp.iter_mut().enumerate() {
-                        line.apply(src, kind, z, dst).unwrap();
+                        line.apply(
+                            src,
+                            kind,
+                            z,
+                            BinaryViewMut::bytes(dst, Shape::new([h as u64, w as u64]).unwrap())
+                                .unwrap(),
+                        )
+                        .unwrap();
                     }
                     std::mem::swap(&mut tmp, &mut expected);
                 }

@@ -11,6 +11,26 @@
 
 At level 256, the samples 255, 256 and 257 produce respectively 0, 1, 1 in StackProcessing and false, false, true in qim3d. Preserve the client shape. The fixture uses dense Z, Y, X order with X contiguous. The F# driver passes dimensions as width, height, depth without reordering samples.
 
+## Rust comparisons
+
+Use `types::Comparison`, also exported at the crate root, for a scalar
+threshold or a comparison between corresponding samples. The valid choices
+are `Equal`, `NotEqual`, `Less`, `LessOrEqual`, `Greater` and `GreaterOrEqual`.
+The source sample is always the left operand. Compare in the source type
+using Rust's partial ordering. Signed zeros compare equal. With a NaN on
+either side only `NotEqual` passes. These rules apply to whole views,
+windowed thresholds, spans and byte or packed mask destinations.
+
+For a contiguous source and a byte or packed binary destination, use
+[`src.compare_into(level, comparison, dst)`](binary-images.md). This uses
+the same threshold loop as the free function without expanding the level
+into an image. Passing a second view instead selects pairwise comparison.
+
+Dispatch once per contiguous run or packed block outside the pixel loop.
+The native ABI still distinguishes the 0/1 threshold flag from the six
+[.NET relation codes](pointwise-bindings.md). Reject invalid codes before
+writing. Python and .NET keep their existing threshold defaults.
+
 ## Region and memory contract
 
 Use `threshold_into(src, level, comparison, dst)` for a complete
@@ -25,7 +45,7 @@ The slice loop is internal and has no spatial assumptions. After origin
 and shape checks, one-dimensional views can use this loop directly.
 Ignore unused capacity and reject nonzero origins even on this path.
 
-With `let shape = Shape::new([3])?;`, `threshold_into(View::new(&[255, 256, 257], shape)?, 256, Comparison::Greater, ViewMut::new(&mut mask, shape)?)?` writes `[0, 0, 1]` into a three-byte mask. Select the comparison once per slice. Both modes must work at every UInt16 level, including strict comparison at 65535 and inclusive comparison at zero. Require only natural element alignment. Process partial final vectors without reading or writing beyond the slices. Check optimized code generation separately from the portable correctness tests.
+With `let shape = Shape::new([3])?;`, `threshold_into(View::new(&[255, 256, 257], shape)?, 256, Comparison::Greater, ViewMut::new(&mut mask, shape)?)?` writes `[0, 0, 1]` into a three-byte mask. Select the comparison once per slice. All six operators must work at every UInt16 level, including strict comparison at 65535 and inclusive comparison at zero. Require only natural element alignment. Process partial final vectors without reading or writing beyond the slices. Check optimized code generation separately from the portable correctness tests.
 
 For each output interval read only the matching input interval. No halo, reduction or shared mutable state is needed. The caller lends the input and byte mask and specifies the comparison. It writes one 0 or 1 per sample, performs no allocation and requires no scratch buffer. The [private Python adapter](../../bindings/README.md) validates and lends the Boolean destination directly.
 
@@ -33,4 +53,4 @@ The flat binding accepts two empty spans and rejects unequal lengths before any 
 
 ## Evidence
 
-The [fixture](../../tests/fixtures/threshold-u16.json) includes the UInt16 extremes, repeated equality and two planes. The [reference checks](../../reference/README.md) verify each client's own expected result. The [Rust tests](../../crates/chunkprocessing/tests/threshold.rs) check both masks across all flat chunk lengths and verify sentinel bytes around the destination. These tests do not establish end-to-end binding or image I/O behavior.
+The [fixture](../../tests/fixtures/threshold-u16.json) includes the UInt16 extremes, repeated equality and two planes. The [reference checks](../../reference/README.md) verify each client's own expected result. The [Rust tests](../../crates/chunkprocessing/tests/threshold.rs) check both client masks across all flat chunk lengths and verify sentinel bytes around the destination. They also exercise all six comparisons over the full UInt16 domain at selected levels and check floating-point special values across layouts.

@@ -77,7 +77,9 @@ pixel storage or changes to the workspace query.
 Test both sides of the limit and repeated calls with reused scratch.
 Mixed-output sparse extrema
 require no heap or caller scratch. Reduce at most 128 pixels at a time
-in source precision and call `RankStorage::finish` only on the winner.
+in source precision and convert only the winner to the destination type.
+Rust callers can use `U: RankOutput<T>` for generic rank destinations.
+The inter-pass encoding is private and requires no extra pixel buffer.
 Test full and partial blocks, no interior, singleton axes, Int32 offset
 extremes and all six boundary rules. Integer results and selected float bits
 must agree exactly with direct coordinate-wise evaluation.

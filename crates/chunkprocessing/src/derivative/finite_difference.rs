@@ -217,7 +217,7 @@ pub fn hessian_plane_with_boundary_into(
     boundary: PlaneBoundary,
     dst: SymmetricMatrix3<&mut [f32]>,
 ) -> Result<()> {
-    compute(src, z, boundary, dst.into_upper_triangle())
+    compute(src, z, boundary, dst.into_array())
 }
 bounded!(laplacian_plane_with_boundary_into, [&mut [f32]; 1]);
 
@@ -270,7 +270,7 @@ pub fn hessian_windowed_into(
     boundary: PlaneBoundary,
     dst: SymmetricMatrix3<ViewMut<f32, 3>>,
 ) -> Result<()> {
-    interval(src, boundary, dst.into_upper_triangle())
+    interval(src, boundary, dst.into_array())
 }
 /// Write the trace of the Hessian for a full-XY interval.
 ///

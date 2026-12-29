@@ -51,10 +51,10 @@ fn main() {
         let dst = fields
             .each_mut()
             .map(|p| ViewMut::new(p, shape).unwrap().at(origin).unwrap());
-        plan.apply_windowed(input, &mut work, SymmetricMatrix3::from_upper_triangle(dst))
+        plan.apply_windowed(input, &mut work, SymmetricMatrix3::from_array(dst))
             .unwrap();
         tensor_response3_into(
-            SymmetricMatrix3::from_upper_triangle(fields.each_ref().map(Vec::as_slice)),
+            SymmetricMatrix3::from_array(fields.each_ref().map(Vec::as_slice)),
             TensorResponse::Harris(0.005),
             &mut scores,
         )

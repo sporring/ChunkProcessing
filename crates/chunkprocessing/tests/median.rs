@@ -138,7 +138,7 @@ fn borrowed_rows_and_fragmented_grid_match_sorted_cube() {
 
 #[test]
 fn missing_halo_and_overflow_leave_storage_untouched() {
-    let src = Window::dense(
+    let src = Window::singleton(
         Shape::new([3; 3]).unwrap(),
         View::new(&[1u16; 9], Shape::new([1, 3, 3]).unwrap())
             .unwrap()
@@ -190,7 +190,7 @@ fn cube_size_and_high_coordinates() {
     );
     let origin = [u64::MAX - 3; 3];
     let a: Vec<_> = (1u8..=27).collect();
-    let src = Window::dense(
+    let src = Window::singleton(
         Shape::new([u64::MAX; 3]).unwrap(),
         View::new(&a, Shape::new([3; 3]).unwrap())
             .unwrap()

@@ -77,7 +77,7 @@ fn reuse_a_nonzero_origin_across_kernels_and_output_planes() {
         hessian_plane_into(
             src,
             z,
-            SymmetricMatrix3::from_upper_triangle(h.each_mut().map(|p| &mut p[..])),
+            SymmetricMatrix3::from_array(h.each_mut().map(|p| &mut p[..])),
         )
         .unwrap();
         assert_eq!(h[5], [second]);
@@ -95,16 +95,29 @@ fn asymmetric_line_reuses_extra_planes_and_clips_at_the_physical_end() {
         .nth(2)
         .unwrap();
     let src =
-        PlaneWindow::new(Shape::new([8, 1, 1]).unwrap(), 4, &[&[1], &[0], &[0], &[1]]).unwrap();
+        BinaryPlaneWindow::bytes(Shape::new([8, 1, 1]).unwrap(), 4, &[&[1], &[0], &[0], &[1]])
+            .unwrap();
     for (z, expected) in [(5, 0), (6, 1), (7, 1)] {
         let mut dst = [99];
-        line.apply(src, BinaryOp::Dilate, z, &mut dst).unwrap();
+        line.apply(
+            src,
+            BinaryOp::Dilate,
+            z,
+            BinaryViewMut::bytes(&mut dst, Shape::new([1, 1]).unwrap()).unwrap(),
+        )
+        .unwrap();
         assert_eq!(dst, [expected]);
     }
-    let shifted = PlaneWindow::new(Shape::new([8, 1, 1]).unwrap(), 5, &[&[1], &[0]]).unwrap();
+    let shifted =
+        BinaryPlaneWindow::bytes(Shape::new([8, 1, 1]).unwrap(), 5, &[&[1], &[0]]).unwrap();
     let mut dst = [99];
     assert_eq!(
-        line.apply(shifted, BinaryOp::Erode, 5, &mut dst),
+        line.apply(
+            shifted,
+            BinaryOp::Erode,
+            5,
+            BinaryViewMut::bytes(&mut dst, Shape::new([1, 1]).unwrap()).unwrap()
+        ),
         Err(MorphologyError::Window)
     );
     assert_eq!(dst, [99]);
@@ -170,7 +183,8 @@ fn repeated_calls_only_visit_the_requested_support() {
         pixel: [v],
         visits: Cell::new(0),
     });
-    let src = PlaneWindow::from_owners(Shape::new([100, 1, 1]).unwrap(), 40, &owners).unwrap();
+    let src =
+        BinaryPlaneWindow::from_byte_owners(Shape::new([100, 1, 1]).unwrap(), 40, &owners).unwrap();
     let visits = || owners.each_ref().map(|p| p.visits.get());
     assert_eq!(visits(), [1; 7]);
     let line = Ball::new(1)
@@ -180,9 +194,21 @@ fn repeated_calls_only_visit_the_requested_support() {
         .nth(2)
         .unwrap();
     let mut dst = [99];
-    line.apply(src, BinaryOp::Dilate, 42, &mut dst).unwrap();
+    line.apply(
+        src,
+        BinaryOp::Dilate,
+        42,
+        BinaryViewMut::bytes(&mut dst, Shape::new([1, 1]).unwrap()).unwrap(),
+    )
+    .unwrap();
     assert_eq!(dst, [1]);
-    line.apply(src, BinaryOp::Dilate, 43, &mut dst).unwrap();
+    line.apply(
+        src,
+        BinaryOp::Dilate,
+        43,
+        BinaryViewMut::bytes(&mut dst, Shape::new([1, 1]).unwrap()).unwrap(),
+    )
+    .unwrap();
     assert_eq!(dst, [0]);
     assert_eq!(visits(), [1, 1, 2, 3, 2, 1, 1]);
 }

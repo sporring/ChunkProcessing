@@ -26,6 +26,16 @@ Use this checklist for each scalar operation. State which combinations of source
 | u32 / i32 | uint32 / int32 | uint / int |
 | f32 / f64 | float32 / float64 | float / double |
 
+In Rust, `Scalar` describes the supported arithmetic samples, their ordering
+and representable precision. It is sealed. A generic operation such as
+`intensity::stretch_into` needs only `S: Scalar, D: Scalar`. Conversion at
+a kernel's output is private and selected at compile time. Nearest-even
+stores consume Float32 or Float64 directly at the operation's working
+precision. Keep truncation, interpolation ties away from zero and direct
+sample selection distinct. Preserve canonical byte output for Boolean
+selection, even when a borrowed source uses other nonzero bytes.
+Use `intensity::saturating_cast_into` for an explicit saturating conversion.
+
 For the seven dense operations below, source, destination and scratch use the same numeric type T except for threshold output. No array conversion, staging volume, implicit casting or per-pixel type dispatch. The set covers integers represented exactly in binary64 and native single and double precision. Wider integers require separate precision rules. Half-precision arithmetic requires a separate CPU and rounding assessment.
 
 NumPy bool supports threshold, min, max, median (majority for odd counts, true on an even tie) and nearest resize. Read nonzero as true and write canonical bytes. The .NET equivalent uses canonical byte masks 0/1 directly. Linear interpolation and weighted filters have no agreed conversion of fractional values to truth. Reject Boolean inputs for these calls in Python. Use explicit numeric images for weighted operations.
@@ -69,7 +79,7 @@ The [private C declarations](../crates/chunkprocessing-ffi/include/chunkprocessi
 
 ## Numerical rules
 
-* Threshold compares in T, strictly greater in Python and inclusive in .NET. NaN samples compare false. Rust and .NET accept a typed NaN level and both ordered comparisons then yield false. Python integer levels are in-range integers, Boolean levels are bool or 0/1 and floating levels are finite real scalars rounded to T. Reject unrepresentable levels before dispatch.
+* Threshold compares in T, strictly greater in Python and inclusive in .NET. Both comparisons yield false for a NaN sample or level. Rust accepts a typed NaN level and supports [all six comparisons](operations/threshold.md#rust-comparisons), of which only `NotEqual` is true for NaNs. .NET also accepts a typed NaN level. Python integer levels are in-range integers, Boolean levels are bool or 0/1 and floating levels are finite real scalars rounded to T. Reject unrepresentable levels before dispatch.
 * Reflected radius-one extrema and odd median use exact integer order or Rust total_cmp, including negative zero before positive zero and NaNs ordered by sign and payload. Standalone median defaults to zero exterior across all three languages. The private qim3d adapter defaults to reflection. Ignore singleton axes in both modes.
 * Endpoint resize selects the nearest sample at half ties toward the higher index. Linear resize interpolates X, Y, Z in binary64. Integer results round to nearest, ties to even, then saturate.
 * Correlation takes odd finite ZYX weights in sampling order with zero exterior. K is Float32 except for Float64 images, where K is Float64. Use [fused Float32 accumulation](numerics.md) for Float32. All other types use binary64 fused multiply-add in ZYX order with X fastest, then store once with the linear resize rounding rule. At most 64 binary64 partial sums per block. The StackProcessing UInt16 plane convolution uses fused Float32 and remains a separate profile.

@@ -170,7 +170,7 @@ pub fn trial(shape: [usize; 3], rounds: usize) {
                         s.pull(z, d, |i, a| {
                             View::new(&source[i], plane)
                                 .unwrap()
-                                .threshold_into(
+                                .compare_into(
                                     black_box(128),
                                     Comparison::GreaterOrEqual,
                                     BinaryViewMut::packed(a, plane).unwrap(),

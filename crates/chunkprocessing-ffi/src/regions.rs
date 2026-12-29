@@ -319,17 +319,12 @@ impl RegionCall {
         if self.output != self.shape {
             return Err(INVALID);
         }
-        let b = self.arg[1];
+        let comparison = pointwise::threshold_comparison(self.arg[1])?;
         // SAFETY: this operation only borrows a byte destination.
         unsafe {
             self.borrow::<T>(|src| {
                 // Raw threshold bytes preserve the precision of integer levels.
                 let level = self.arg.as_ptr().cast::<T>().read_unaligned();
-                let comparison = match b {
-                    0 => Comparison::Greater,
-                    1 => Comparison::GreaterOrEqual,
-                    _ => return Err(INVALID),
-                };
                 let [dst] = self.outputs::<u8, 1>()?;
                 checked(match src {
                     Source::Dense(v) => chunkprocessing::threshold_into(v, level, comparison, dst),
@@ -517,7 +512,7 @@ impl RegionCall {
                         }
                     }
                     op::HESSIAN if a <= 1 => {
-                        let dst = SymmetricMatrix3::from_upper_triangle(self.outputs::<f32, 6>()?);
+                        let dst = SymmetricMatrix3::from_array(self.outputs::<f32, 6>()?);
                         match src {
                             Source::Dense(v) => derivative::hessian_into(v, boundary, dst),
                             Source::Slabs(w) => derivative::hessian_windowed_into(w, boundary, dst),
@@ -534,7 +529,7 @@ impl RegionCall {
                     }
                     op::TENSOR => {
                         let plan = self.tensor()?;
-                        let dst = SymmetricMatrix3::from_upper_triangle(self.outputs::<f32, 6>()?);
+                        let dst = SymmetricMatrix3::from_array(self.outputs::<f32, 6>()?);
                         let work = self.work[0].write::<f32>()?;
                         match src {
                             Source::Dense(v) => plan.apply(v, work, dst),

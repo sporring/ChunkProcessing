@@ -1,8 +1,8 @@
 //! Exact and directional ball morphology on borrowed storage.
 use super::{dense_pair, GreySample, Operation, Operation::*};
 use crate::{
-    BinaryView, BinaryViewMut, ImageError, PackedPlaneWindow, PlaneWindow, Scalar, Shape, View,
-    ViewMut,
+    types::BinaryPlanes, BinaryPlaneWindow, BinaryView, BinaryViewMut, ImageError, Scalar, Shape,
+    View, ViewMut,
 };
 use std::ops::Range;
 
@@ -199,6 +199,7 @@ impl Ball {
 }
 
 impl BallPass {
+    #[inline]
     fn oriented(self, op: BinaryOp) -> Element {
         match (self.0, op) {
             (Element::Line { direction, length }, BinaryOp::Erode) => Element::Line {
@@ -216,6 +217,7 @@ impl BallPass {
     /// * `op` — Directional erosion or dilation. Query support for this same operation.
     /// * `depth` — Total plane count in the logical volume.
     /// * `z` — Global zero-based index of the output plane.
+    #[inline]
     pub fn input_range(
         &self,
         op: BinaryOp,
@@ -228,6 +230,7 @@ impl BallPass {
         Ok(self.support(op, depth, z))
     }
 
+    #[inline]
     fn support(self, op: BinaryOp, depth: usize, z: usize) -> Range<usize> {
         let (a, b) = match self.oriented(op) {
             Element::Line {
@@ -291,90 +294,120 @@ impl BallPass {
         });
     }
 
-    /// Erode one byte-mask plane with this element. See [Self::apply].
+    /// Erode one binary plane with this element. See [Self::apply].
     ///
     /// # Arguments
     ///
     /// * `src` — Borrowed planes covering the clipped support at z.
     /// * `z` — Global zero-based index of the output plane.
-    /// * `dst` — Exclusive output for one full XY plane.
+    /// * `dst` — One YX plane matching the input shape and storage format.
     #[inline]
     pub fn erode(
         &self,
-        src: PlaneWindow<'_, u8, impl AsRef<[u8]>>,
+        src: BinaryPlaneWindow<'_, impl AsRef<[u8]>, impl AsRef<[u64]>>,
         z: usize,
-        dst: &mut [u8],
+        dst: BinaryViewMut<'_, 2>,
     ) -> Result<(), MorphologyError> {
         self.apply(src, BinaryOp::Erode, z, dst)
     }
 
-    /// Dilate one byte-mask plane with this element. See [Self::apply].
+    /// Dilate one binary plane with this element. See [Self::apply].
     ///
     /// # Arguments
     ///
     /// * `src` — Borrowed planes covering the clipped support at z.
     /// * `z` — Global zero-based index of the output plane.
-    /// * `dst` — Exclusive output for one full XY plane.
+    /// * `dst` — One YX plane matching the input shape and storage format.
     #[inline]
     pub fn dilate(
         &self,
-        src: PlaneWindow<'_, u8, impl AsRef<[u8]>>,
+        src: BinaryPlaneWindow<'_, impl AsRef<[u8]>, impl AsRef<[u64]>>,
         z: usize,
-        dst: &mut [u8],
+        dst: BinaryViewMut<'_, 2>,
     ) -> Result<(), MorphologyError> {
         self.apply(src, BinaryOp::Dilate, z, dst)
     }
 
     /// Write one full XY plane. Cover the required input_range() with independent
-    /// X-contiguous planes of 0/1 bytes. Outside the image each pass reads zero.
+    /// canonical 0/1 byte masks or packed masks. Exterior samples are zero.
+    /// Packed padding is checked only in the required planes.
     ///
     /// # Arguments
     ///
     /// * `src` — Borrowed planes covering the clipped support at z.
     /// * `op` — Directional erosion or dilation. Query support for this same operation.
     /// * `z` — Global zero-based index of the output plane.
-    /// * `dst` — Exclusive output for one full XY plane.
+    /// * `dst` — One YX plane matching the input shape and storage format.
+    #[inline]
     pub fn apply(
         &self,
-        src: PlaneWindow<'_, u8, impl AsRef<[u8]>>,
+        src: BinaryPlaneWindow<'_, impl AsRef<[u8]>, impl AsRef<[u64]>>,
         op: BinaryOp,
         z: usize,
-        dst: &mut [u8],
+        dst: BinaryViewMut<'_, 2>,
     ) -> Result<(), MorphologyError> {
-        let [depth, height, width] = src.plane_extents();
-        if height * width != dst.len() {
+        let [d, h, w] = src.shape().extents();
+        if dst.shape().extents() != [h, w] {
             return Err(MorphologyError::Shape);
         }
-        let range = self.input_range(op, depth, z)?;
-        let planes = src
-            .require(range.clone())
-            .map_err(|_| MorphologyError::Window)?;
+        let dims = [d as usize, h as usize, w as usize];
+        let range = self.input_range(op, dims[0], z)?;
+        let first = range.start;
+        // CPU tuning: select the representation once, before the specialized loops.
+        match src.require(range).map_err(|_| MorphologyError::Window)? {
+            BinaryPlanes::Bytes(planes) => {
+                let dst = dst.into_bytes().ok_or(MorphologyError::Shape)?;
+                self.byte_plane(op, dims, z, first, planes, dst);
+            }
+            BinaryPlanes::Packed(planes) => {
+                let dst = dst.into_packed().ok_or(MorphologyError::Shape)?;
+                if !w.is_multiple_of(64) {
+                    for plane in planes {
+                        crate::binary::check_padding(plane.as_ref(), dims[2])
+                            .map_err(|_| MorphologyError::Window)?;
+                    }
+                }
+                self.packed_plane(op, dims, z, |q| planes[q - first].as_ref(), dst);
+            }
+        }
+        Ok(())
+    }
 
+    fn byte_plane(
+        &self,
+        op: BinaryOp,
+        [depth, height, width]: [usize; 3],
+        z: usize,
+        first: usize,
+        planes: &[impl AsRef<[u8]>],
+        dst: &mut [u8],
+    ) {
+        let plane = |q: usize| planes.get(q.checked_sub(first)?).map(AsRef::as_ref);
         let Element::Line {
             direction: [dx, dy, dz],
             length,
         } = self.oriented(op)
         else {
-            self.extrema(op, op == BinaryOp::Dilate, z, width, |q| src.plane(q), dst);
-            return Ok(());
+            self.extrema(op, op == BinaryOp::Dilate, z, width, plane, dst);
+            return;
         };
         // Every directional line includes t=0 and t=1. AND and OR are exact
         // in any order within a pass. Never reorder the passes themselves.
         if op == BinaryOp::Erode && dz != 0 && planes.len() < length as usize {
             dst.fill(0);
-            return Ok(());
+            return;
         }
-        let center = planes[z - range.start].as_ref();
-        let neighbor = z.checked_add_signed(dz).and_then(|q| src.plane(q));
+        let center = planes[z - first].as_ref();
+        let neighbor = z.checked_add_signed(dz).and_then(plane);
         pair_into(op, center, neighbor, [dx, dy], width, dst);
         if length == 2 {
-            return Ok(());
+            return;
         }
         for t in (-((length - 1) / 2)..0).chain(2..=length / 2) {
             let Some(source_z) = z.checked_add_signed(t * dz).filter(|&i| i < depth) else {
                 continue;
             };
-            let plane = planes[source_z - range.start].as_ref();
+            let plane = planes[source_z - first].as_ref();
             let shift = t * dx;
             let x = (-shift).max(0) as usize;
             let source_x = shift.max(0) as usize;
@@ -411,7 +444,6 @@ impl BallPass {
                 }
             }
         }
-        Ok(())
     }
 }
 
@@ -461,6 +493,24 @@ fn pair_into(
     let x = usize::from(dx < 0);
     let from = 1 - x;
     let border = if dx < 0 { 0 } else { width - 1 };
+    // CPU tuning: on short rows one contiguous combine amortizes the
+    // vector tails. Correct each cross-row vote before returning. Longer
+    // rows benefit from finishing each border while the row is hot.
+    if width == 1 || dst.is_empty() {
+        return edge(center, dst);
+    }
+    if width <= 512 {
+        let n = dst.len() - 1;
+        combine(
+            &center[x..x + n],
+            &other[from..from + n],
+            &mut dst[x..x + n],
+        );
+        for i in (border..dst.len()).step_by(width) {
+            dst[i] = if op == BinaryOp::Dilate { center[i] } else { 0 };
+        }
+        return;
+    }
     for ((d, a), b) in dst
         .chunks_exact_mut(width)
         .zip(center.chunks_exact(width))
@@ -520,75 +570,6 @@ impl Ball {
 }
 
 impl BallPass {
-    /// Erode one packed plane with this element. See [Self::apply_packed].
-    ///
-    /// # Arguments
-    ///
-    /// * `src` — Borrowed planes covering the clipped support at z.
-    /// * `z` — Global zero-based index of the output plane.
-    /// * `dst` — Packed YX plane matching the input height and pixel width.
-    #[inline]
-    pub fn erode_packed(
-        &self,
-        src: PackedPlaneWindow<'_, impl AsRef<[u64]>>,
-        z: usize,
-        dst: BinaryViewMut<'_, 2>,
-    ) -> Result<(), MorphologyError> {
-        self.apply_packed(src, BinaryOp::Erode, z, dst)
-    }
-
-    /// Dilate one packed plane with this element. See [Self::apply_packed].
-    ///
-    /// # Arguments
-    ///
-    /// * `src` — Borrowed planes covering the clipped support at z.
-    /// * `z` — Global zero-based index of the output plane.
-    /// * `dst` — Packed YX plane matching the input height and pixel width.
-    #[inline]
-    pub fn dilate_packed(
-        &self,
-        src: PackedPlaneWindow<'_, impl AsRef<[u64]>>,
-        z: usize,
-        dst: BinaryViewMut<'_, 2>,
-    ) -> Result<(), MorphologyError> {
-        self.apply_packed(src, BinaryOp::Dilate, z, dst)
-    }
-
-    /// Apply this pass to packed XY planes. Check zero row padding only
-    /// on the planes needed for this output.
-    ///
-    /// # Arguments
-    ///
-    /// * `src` — Borrowed planes covering the clipped support at z.
-    /// * `op` — Directional erosion or dilation. Query support for this same operation.
-    /// * `z` — Global zero-based index of the output plane.
-    /// * `dst` — Packed YX plane matching the input height and pixel width.
-    pub fn apply_packed(
-        &self,
-        src: PackedPlaneWindow<'_, impl AsRef<[u64]>>,
-        op: BinaryOp,
-        z: usize,
-        dst: BinaryViewMut<'_, 2>,
-    ) -> Result<(), MorphologyError> {
-        let [depth, h, w] = src.shape().extents();
-        if dst.shape().extents() != [h, w] {
-            return Err(MorphologyError::Shape);
-        }
-        let dst = dst.into_packed().ok_or(MorphologyError::Shape)?;
-        let [depth, h, w] = [depth, h, w].map(|n| n as usize);
-        let range = self.input_range(op, depth, z)?;
-        let first = range.start;
-        let planes = src.require(range).map_err(|_| MorphologyError::Window)?;
-        if !w.is_multiple_of(64) {
-            for plane in planes {
-                crate::binary::check_padding(plane.as_ref(), w)
-                    .map_err(|_| MorphologyError::Window)?;
-            }
-        }
-        self.packed_plane(op, [depth, h, w], z, |q| planes[q - first].as_ref(), dst);
-        Ok(())
-    }
-
     // CPU tuning: specialize the plane accessor for a dense slice or an
     // independently borrowed table. Both callers have checked the support.
     fn packed_plane<'a>(
@@ -755,7 +736,7 @@ impl Ball {
     /// Apply the ball to a packed ZYX volume. Both views must use packed
     /// `u64` storage and agree on every pixel extent. Invalid views or insufficient
     /// scratch return `MorphologyError::Shape` before any writes.
-    /// For streaming use [Self::passes] and [BallPass::apply_packed].
+    /// For streaming use [Self::passes] and [BallPass::apply].
     ///
     /// # Arguments
     ///

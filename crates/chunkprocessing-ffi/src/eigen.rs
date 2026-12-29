@@ -14,7 +14,7 @@ unsafe fn batch<const N: usize>(
     let n = size(n)?;
     if n == 0 {
         return run(
-            SymmetricMatrix3::from_upper_triangle([&[]; 6]),
+            SymmetricMatrix3::from_array([&[]; 6]),
             std::array::from_fn(|_| &mut [][..]),
         )
         .map_err(|_| INVALID);
@@ -41,7 +41,7 @@ unsafe fn batch<const N: usize>(
     // other. The binding holds storage alive until this call returns.
     let a = src.map(|p| unsafe { slice::from_raw_parts(p, n) });
     let b = dst.map(|p| unsafe { slice::from_raw_parts_mut(p, n) });
-    run(SymmetricMatrix3::from_upper_triangle(a), b).map_err(|_| INVALID)
+    run(SymmetricMatrix3::from_array(a), b).map_err(|_| INVALID)
 }
 
 #[no_mangle]

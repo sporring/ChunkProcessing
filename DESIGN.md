@@ -53,6 +53,24 @@ The model is N-dimensional. The initial implementation targets ranks 1 through 4
 | 3D | Tomographic volume | `[z, y, x]` | A block or stack of planes |
 | 4D | Time series of volumes | `[t, z, y, x]` | A spatial block over one or more time points |
 
+### Spatial indices and Cartesian components
+
+> Spatial indices follow array order, ZYX. Mathematical components follow Cartesian order, XYZ. Neither convention determines the other.
+
+Use `[z, y, x]` to locate a voxel in a volume. In dense storage, adjacent
+X samples are contiguous. At that voxel a gradient has components
+`[dx, dy, dz]` in a right-handed Cartesian basis. A symmetric matrix uses
+the same basis for both rows and columns. Its six independent entries
+follow the upper triangle row by row, `[xx, xy, xz, yy, yz, zz]`.
+Each component can occupy its own ZYX volume.
+
+When an operation returns derivatives in array-axis order, document that
+order explicitly. Map component references to Cartesian order at the
+interface to linear algebra. This preserves the spatial layout and avoids
+copying or transposing pixel data. See the [API conventions](docs/API.md#spatial-indices-and-cartesian-components).
+
+### Regions and chunks
+
 A **region** is a rectangular selection specified by a start and extent on every axis. Use half-open index intervals `[start, start + extent)`. A **chunk** is a bounded portion of an image that can be accessed or processed as a unit. Three boundaries can differ in one job.
 
 - A **storage chunk** is the unit a reader or writer retrieves, decompresses or updates.
@@ -227,12 +245,15 @@ The [implemented Rust interface](spec/windows.md) stores global extent in the in
 
 | Input | Meaning | Execution |
 |---|---|---|
-| `Dense` | A single view `a` or singleton list `[a]` | Use identical validation and the same direct loop |
+| `Singleton` | A single view `a` or a one-view list `[a]` | Access the view directly, including when it has strides or a global offset |
 | `Slabs` | An ordered list along one declared axis, with matching extents and origins on every other axis | Walk consecutive intervals, allowing uneven thickness |
 | `Grid` | A local rectangular array of views indexed along several axes | Resolve neighboring tiles or subvolumes by their grid coordinates |
 
 For one full XY output at global Z, [PlaneWindow](spec/windows.md#full-xy-plane-windows)
 records the logical volume dimensions and first Z of a borrowed table.
+For binary morphology, `BinaryPlaneWindow` carries the same coordinates
+and identifies canonical byte or packed storage. One pass takes a matching
+`BinaryViewMut<2>` and selects the kernel before entering the pixel loops.
 The same input can serve several output coordinates. Each call checks
 the required interval and selects only those entries. Keep the table
 small when extra coverage would extend the lifetime of pooled buffers.
@@ -246,7 +267,7 @@ Each descriptor carries global origin, extent, strides and active byte range. Th
 
 For a nonempty output, validate the entire required footprint before writing. Reject empty, unsorted, gapped or overlapping logical ranges, mismatched grids or types, invalid spans and any writable overlap. A single chunk at an internal seam is insufficient if a required neighbor is absent, even when passed as `[a]`. Only the **global** boundary invokes the operation's exterior rule. A reflected coordinate can read the same physical sample repeatedly. Never use pointer arithmetic to cross allocations.
 
-Implement `Dense` and `Slabs` first, starting with Z streaming. Add `Grid` as a separate execution path under the same numerical contract. Dispatch once at the call boundary. Dense and slab callers need no grid index, auxiliary allocations or per-sample layout checks. Advertise supported layouts per operation. Reject an unsupported layout before writing or let the adapter select the original client path.
+Use `Window::singleton(domain, view)` for one view and `Window::whole(data, shape)` for a complete contiguous buffer. Singleton, slab and grid windows share the same numerical contract. Dispatch once at the call boundary. Singleton and slab callers need no grid index, auxiliary allocations or per-sample layout checks. Advertise supported layouts per operation. Reject an unsupported layout before writing or let the adapter select the original client path.
 
 #### Physical boundaries in a stream
 
@@ -258,18 +279,16 @@ This works for local stencils when every consumed tap has its actual value.
 A local batch edge must never stand in for a physical image edge. Keep
 the physical shape for rules such as dropping singleton median axes.
 
-The current [window contract](spec/operations/boundary.md) requires a
-rectangular region. A periodic halo crossing an end therefore requires the
-whole axis. For general streaming, a possible extension is to describe
-the required physical intervals per axis. For example, the first two
-outputs on a length-100 axis with radius one need `[99,100)` and `[0,3)`.
-The Cartesian product of these intervals includes edges and corners
-when several axes cross at once. For a support at least as wide as the
-axis, request the whole axis once and preserve repeated votes in the
-kernel. Distinct logical intervals may borrow a common read-only owner.
+The caller provides [periodic halos in a stream](spec/operations/boundary.md#periodic-boundaries-in-a-stream).
+ChunkProcessing defines the support and periodic mapping. Resident
+volumes use that mapping directly. A rectangular window in global
+coordinates must cover the whole axis when it wraps. For local stencils
+the caller can instead rebase borrowed descriptors. For example, the
+first two outputs at depth 100 and radius one use planes `[99, 0, 1, 2]`
+in local slots `[0, 1, 2, 3]`. Write only local slots 1 and 2. Multiple
+streamed axes require the corresponding edge and corner neighbors.
 
-This extension would let ChunkProcessing specify the coordinates and
-StackProcessing choose retention, rereading or deferred edge outputs.
+StackProcessing chooses retention, rereading or deferred edge outputs.
 An ordered, single-pass source cannot emit a periodic first plane before
 its last neighbor is available. If neither rereading nor deferred output
 is possible, the host must budget for staging or decline that schedule.

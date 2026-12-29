@@ -122,7 +122,7 @@ fn run(w: usize) {
                                 .unwrap()
                                 .at([lo as u64, 0, 0])
                                 .unwrap();
-                                apply(Window::dense(shape, v).unwrap(), z, 1);
+                                apply(Window::singleton(shape, v).unwrap(), z, 1);
                             } else {
                                 apply(Window::slabs(shape, 0, &plane_views[lo..hi]).unwrap(), z, 1);
                             }

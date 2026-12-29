@@ -245,7 +245,7 @@ fn main() {
                 .apply_windowed(
                     src,
                     &mut scratch,
-                    SymmetricMatrix3::from_upper_triangle(
+                    SymmetricMatrix3::from_array(
                         out.each_mut().map(|s| ViewMut::new(s, shape).unwrap()),
                     ),
                 )

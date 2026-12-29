@@ -41,7 +41,11 @@ Halo<D>::new(before: [u64; D], after: [u64; D]) -> Self
 Boundary::{Zero, Reflect}.map(index: i128, length: u64) -> Option<u64>
 ```
 
-A shape need not fit memory. Only local dense allocations and element counts require an addressable product. Region creation checks end overflow. Touching regions have no intersection. Expand requires an in-domain region, saturates outward and clips to the physical domain, including near u64::MAX. Zero maps outside to None. Reflect repeats edge samples with period 2n including negative indices. Both return None for length zero. Distinguish the modes even where maxima happen to agree.
+A region includes its origin and excludes its end on every axis, so each
+coordinate satisfies `origin[i] <= p[i] < end[i]`. If two regions touch
+only at a face, edge or corner, `intersection` returns `None` in either order.
+
+A shape need not fit memory. Only local dense allocations and element counts require an addressable product. Region creation checks end overflow. Expand requires an in-domain region, saturates outward and clips to the physical domain, including near u64::MAX. Zero maps outside to None. Reflect repeats edge samples with period 2n including negative indices. Both return None for length zero. Distinguish the modes even where maxima happen to agree.
 
 ```text
 View<'a,T,D>::new(data: &'a [T], shape: Shape<D>) -> Result<Self>
@@ -58,23 +62,31 @@ A view starts at the slice's first sample. Use subslices for an offset. Only the
 
 ```text
 Window<'a,T,D>::whole(data: &'a [T], shape: Shape<D>) -> Result<Self>
-Window<'a,T,D>::dense(domain: Shape<D>, view: View<'a,T,D>) -> Result<Self>
+Window<'a,T,D>::singleton(domain: Shape<D>, view: View<'a,T,D>) -> Result<Self>
 Window<'a,T,D>::slabs(domain: Shape<D>, axis: usize, views: &'a [View<'a,T,D>]) -> Result<Self>
 Window<'a,T,D>::grid(domain: Shape<D>, cell: Shape<D>, views: &'a [View<'a,T,D>]) -> Result<Self>
     .shape() -> Shape<D>
     .region() -> Region<D>
-    .row(point: [u64; D]) -> Option<&'a [T]>
+    .row_from(point: [u64; D]) -> Option<&'a [T]>
 ```
 
-Shape is the logical domain, region is available coverage. All views must lie within the domain. Dense permits a subregion. Whole is its zero-origin full-image shorthand. Ordered slabs must exactly abut, with identical intervals on every other axis. Axis must be below D. A singleton slab list takes the dense route. A grid uses regular cells anchored at zero and clipped only at physical edges. Infer the local rectangular table from the first and last cells. Verify count, origins and sizes in X-fastest order. A smaller valid rectangle is allowed if it covers the operation. Empty lists, overlaps, gaps, duplicated cells, invalid cell shapes and reordered slots fail. No global adjacency table.
+Shape is the logical domain, region is available coverage. All views must lie within the domain. `Window::singleton(domain, view)` borrows exactly one view. It may be
+strided, cover a subregion and start at a nonzero global coordinate.
+`Window::whole(data, shape)` is shorthand for a singleton covering the
+full domain with contiguous samples at the origin.
 
-Row returns the original contiguous samples starting at point through the current view's X end, or None outside coverage. Walk row spans across allocations. Resolve slabs and grid cells outside the inner pixel loop. Owners and the small descriptor table are borrowed synchronously, with safe Rust enforcing destination exclusivity. No global index cache or assembly of a new center-plus-halo image.
+Ordered slabs must exactly abut, with identical intervals on every other axis. Axis must be below D. A one-view slab list or valid one-cell grid uses singleton storage. A grid uses regular cells anchored at zero and clipped only at physical edges. Infer the local rectangular table from the first and last cells. Verify count, origins and sizes in X-fastest order. A smaller valid rectangle is allowed if it covers the operation. Empty lists, overlaps, gaps, duplicated cells, invalid cell shapes and reordered slots fail. No global adjacency table.
+
+`window.row_from(point)` borrows the contiguous samples from the global
+coordinate `point` up to the current view's exclusive X end. It returns
+`None` outside local coverage. To continue across a view boundary, advance
+X by the returned length and call again. Resolve slabs and grid cells outside the inner pixel loop. Owners and the small descriptor table are borrowed synchronously, with safe Rust enforcing destination exclusivity. No global index cache or assembly of a new center-plus-halo image.
 
 ### Reusing a window in a sweep
 
 For a whole result use a `View`. To emit partial results from a resident
 volume, construct `Window::whole` once. A list with one
-owner selects dense storage during construction. Reuse the window for
+owner selects singleton storage during construction. Reuse the window for
 successive output regions while its coverage and owners remain valid.
 Validate each output's full support before writing. A single view may
 begin at a nonzero global coordinate and may have padding between planes.
@@ -111,9 +123,13 @@ The caller guarantees their order and the same immutable slice on each lookup.
 The window borrows both table and pixels. Construction checks each entry
 once without scanning pixels. Copying the window copies only metadata.
 
+For [binary morphology](operations/binary-images.md), `BinaryPlaneWindow`
+uses the same Z convention and borrows canonical byte or packed planes.
+Its `shape()` always counts pixels. Use matching storage for the output.
+
 ```rust
-let src = PlaneWindow::new(Shape::new([100, 512, 512])?, 40, &planes)?;
-line.apply(src, op, 42, &mut dst)?;
+let src = BinaryPlaneWindow::bytes(Shape::new([100, 512, 512])?, 40, &planes)?;
+line.apply(src, op, 42, BinaryViewMut::bytes(&mut dst, Shape::new([512, 512])?)?)?;
 ```
 
 Each operation computes support for the requested global output Z, clips
@@ -158,7 +174,7 @@ Gaussian::with_options(sigma: [f64;3], radius: Option<[usize;3]>, options: Gauss
 ```
 
 The [volume functions](operations/volume.md) infer the complete domain
-from zero-origin views and borrow the source as one dense window.
+from zero-origin views and borrow the source as a singleton window.
 Resize and connected components both allow pitched input. Resize accepts pitched output and takes no
 scratch. Component labels must be contiguous and match the input shape.
 Reject shifted origins with Bounds and incompatible label storage with
@@ -168,7 +184,7 @@ for multiple owners or explicit global coordinates.
 
 See [scalar storage and rounding](scalar-types.md) for the eight numeric types. The destination's region alone selects the output. Validate domain and complete clipped support before the first write. Reject invalid requests with ImageError variants Rank, Extent, Overflow, Bounds, Layout, Buffer, Axis, Window, Coverage, Kernel or Workspace. Never pad at a seam. No heap allocation during window construction or application. The first three operations use one pass with only rank-bounded index state. No threads, pool management or callbacks. See the [plane interface](#full-xy-plane-windows) for single-plane outputs.
 
-- [Threshold](operations/threshold.md) needs only matching samples. Preserve both explicit comparisons and canonical bytes.
+- [Threshold](operations/threshold.md) needs only matching samples. Preserve all six comparisons and canonical bytes.
 - [Maximum](operations/maximum.md) uses radius one and half-sample reflection on true axes, zero radius on others. All false gives identity. Use [false,true,true,true] for spatial TZYX and all true for scalar size three. The typed axis mask excludes duplicate and out-of-rank selectors.
 - [Convolution](operations/convolution-3d.md) uses the supplied kernel's local ZYX order, independent of its view origin. Require positive odd sizes and finite weights, zero exterior, [type-dependent fused accumulation](operations/convolution-3d.md#rust-calls) for convolve_into and fused f64 for correlate_wide_into. Input samples and sums must be finite. Support partial destinations, kernels wider than a cell and all three window layouts. The [prepared separable form](operations/convolution-3d.md#prepared-fixed-and-separable-kernels) accepts full XY output slabs and retains a bounded ring of intermediate planes.
 - [Gaussian](operations/gaussian-3d.md) accepts nonnegative finite sigmas with representable coefficients, explicit radii or client defaults. GaussianOptions::XYZ_ZERO selects the StackProcessing convention. GaussianOptions::ZYX_REFLECT selects half-sample reflection with fused accumulation at every radius. Adapters resolve unsupported options, including SciPy-specific tiny positive sigma handling, before calling. The reusable plan allocates checked weight vectors once, outside execution. This first subset emits full XY planes or consecutive groups of them. Reject partial XY output. Accept any validated input layout covering the necessary planes. Omit zero-sigma axes. For XY area A, depth d and Z radius r, X-first needs A elements when both X and Y are active plus A × min(d,2r+1) if Z follows any active XY pass. Z-first uses A × max(0, active axis count − 1). Zero or one active axis always takes empty scratch. Compute each required XY intermediate once per X-first call and retain a rolling ring. Preserve per-pass dtype and boundary behavior. Reject short workspace before mutation, including workspace mutation. Each preset specifies support, order, boundary, precision and integer conversion independently. Changing only the boundary preserves all other settings. Compare using the existing shared fixtures.
@@ -248,7 +264,7 @@ Z coordinate across uneven slabs, X seams, and incomplete coverage.
 Shared sample policies, ranges, shapes, regions, halos, boundary rules,
 views and windows live under [src/types](../crates/chunkprocessing/src/types).
 These types remain available at the crate root, including `View`,
-`ViewMut`, `Window`, `PlaneWindow`, `PackedPlaneWindow`, `BinaryView` and `BinaryViewMut`.
+`ViewMut`, `Window`, `PlaneWindow`, `BinaryPlaneWindow`, `BinaryView` and `BinaryViewMut`.
 Grouping the definitions must preserve borrowing, layout, validation
 and scratch requirements. Plans and parameters specific to an algorithm
 stay with that algorithm.

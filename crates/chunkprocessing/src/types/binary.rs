@@ -1,6 +1,6 @@
 //! Dense binary rows. Width is always in pixels, including packed storage.
 use crate::{
-    intensity::{self, Logic, Relation},
+    intensity::{self, Logic},
     region::Result,
     Comparison, ImageError, Shape, View,
 };
@@ -240,6 +240,13 @@ impl<'a, const D: usize> BinaryViewMut<'a, D> {
         self.shape
     }
 
+    pub(crate) fn into_bytes(self) -> Option<&'a mut [u8]> {
+        match self.data {
+            Output::Bytes(data) => Some(data),
+            Output::Words(_) => None,
+        }
+    }
+
     pub(crate) fn into_packed(self) -> Option<&'a mut [u64]> {
         match self.data {
             Output::Words(data) => Some(data),
@@ -253,6 +260,7 @@ impl<'a, const D: usize> BinaryViewMut<'a, D> {
     ///
     /// * `data` — One writable byte per pixel in complete rows. Outputs are always 0 or 1.
     /// * `shape` — Logical pixel dimensions, with X last. The buffer must match exactly.
+    #[inline]
     pub fn bytes(data: &'a mut [u8], shape: Shape<D>) -> Result<Self> {
         check_len(shape.elements()?, data.len())?;
         Ok(Self {
@@ -287,13 +295,26 @@ impl<'a, const D: usize> BinaryViewMut<'a, D> {
                 // A fixed block bounds scratch regardless of row length.
                 const BLOCK: usize = 1024;
                 let mut buffer = [0; BLOCK];
-                let w = self.shape.extents()[D - 1] as usize;
+                // Whole-word rows have no padding. Process them as one
+                // contiguous run to share the comparison dispatch across rows.
+                let width = self.shape.extents()[D - 1] as usize;
+                let w = if width.is_multiple_of(64) {
+                    shape.elements()?
+                } else {
+                    width
+                };
                 let mut offset = 0;
                 for row in d.chunks_exact_mut(w.div_ceil(64)) {
-                    for (i, out) in row.chunks_mut(BLOCK / 64).enumerate() {
-                        let len = (w - i * BLOCK).min(BLOCK);
+                    let (whole, tail) = row.split_at_mut((w / BLOCK) * (BLOCK / 64));
+                    for out in whole.as_chunks_mut::<{ BLOCK / 64 }>().0 {
+                        fill(offset, &mut buffer);
+                        encode(&buffer, BLOCK, out, |x| x);
+                        offset += BLOCK;
+                    }
+                    let len = w % BLOCK;
+                    if len != 0 {
                         fill(offset, &mut buffer[..len]);
-                        encode(&buffer[..len], len, out, |x| x);
+                        encode(&buffer[..len], len, tail, |x| x);
                         offset += len;
                     }
                 }
@@ -303,54 +324,89 @@ impl<'a, const D: usize> BinaryViewMut<'a, D> {
     }
 }
 
-impl<T, const D: usize> View<'_, T, D> {
-    /// Select pixels above a threshold and write a byte or packed mask.
-    ///
-    /// The source must be contiguous at the origin. Unused trailing samples
-    /// are ignored. Packed output uses at most 1 KiB of local mask storage.
-    ///
-    /// # Arguments
-    ///
-    /// * `level` — Threshold in the source pixel type.
-    /// * `comparison` — Select `Greater` (>) or `GreaterOrEqual` (≥). A NaN on either side is false.
-    /// * `dst` — Writable mask with the same logical shape as the source.
-    #[inline]
-    pub fn threshold_into(
+/// A scalar threshold or a second image for [View::compare_into].
+///
+/// Pass either operand directly. This sealed trait is only needed as a
+/// bound when writing a generic function that accepts both forms.
+#[expect(
+    private_bounds,
+    reason = "only the two built-in operands can produce masks"
+)]
+pub trait ComparisonOperand<T, const D: usize>: Compare<T, D> {}
+impl<T, const D: usize, R: Compare<T, D>> ComparisonOperand<T, D> for R {}
+
+// CPU tuning: specialize once for the operand type, outside the block loop.
+trait Compare<T, const D: usize> {
+    fn write_mask(
         self,
-        level: T,
+        src: View<T, D>,
         comparison: Comparison,
-        dst: BinaryViewMut<'_, D>,
-    ) -> Result<()>
-    where
-        T: Copy + PartialOrd,
-    {
-        let shape = self.shape();
-        let src = self.into_packed()?;
+        dst: BinaryViewMut<D>,
+    ) -> Result<()>;
+}
+
+impl<T: Copy + PartialOrd, const D: usize> Compare<T, D> for T {
+    #[inline]
+    fn write_mask(
+        self,
+        src: View<T, D>,
+        comparison: Comparison,
+        dst: BinaryViewMut<D>,
+    ) -> Result<()> {
+        let shape = src.shape();
+        let data = src.into_packed()?;
         dst.produce(shape, |i, d| {
-            intensity::threshold::run(&src[i..i + d.len()], level, comparison, d)
+            intensity::threshold::run(&data[i..i + d.len()], self, comparison, d)
                 .expect("matched block")
         })
     }
+}
 
-    /// Compare corresponding numerical samples and write a byte or packed mask.
+impl<T: PartialOrd, const D: usize> Compare<T, D> for View<'_, T, D> {
+    #[inline]
+    fn write_mask(
+        self,
+        src: View<T, D>,
+        comparison: Comparison,
+        dst: BinaryViewMut<D>,
+    ) -> Result<()> {
+        let shape = src.shape();
+        if shape != self.shape() {
+            return Err(ImageError::Layout);
+        }
+        let a = src.into_packed()?;
+        let b = self.into_packed()?;
+        dst.produce(shape, |i, d| {
+            intensity::compare_into(&a[i..i + d.len()], &b[i..i + d.len()], comparison, d)
+                .expect("matched block")
+        })
+    }
+}
+
+impl<T: PartialOrd, const D: usize> View<'_, T, D> {
+    /// Compare each sample with a scalar threshold or the corresponding sample of another image.
     ///
-    /// Both sources must be contiguous at the origin. Unused trailing samples
+    /// All input views must be contiguous at the origin. Unused trailing samples
     /// are ignored. Packed output uses at most 1 KiB of local mask storage.
     ///
     /// # Arguments
     ///
-    /// * `rhs` — Right operand with the same pixel type and shape as the source.
-    /// * `relation` — Test the left sample against the right. Only `NotEqual` is true for NaNs.
-    /// * `dst` — Writable mask with the same logical shape as both sources.
+    /// * `rhs` — One value of type `T` (requires `Copy`) or another view with
+    ///   the same sample type and shape. A scalar is reused without allocating an image.
+    /// * `comparison` — Test the source sample against the right operand.
+    ///   With a NaN on either side only `NotEqual` passes.
+    /// * `dst` — Writable byte or packed mask with the same shape as the source.
     ///
     /// ```
     /// # fn main() -> Result<(), chunkprocessing::ImageError> {
-    /// use chunkprocessing::{intensity::Relation, BinaryViewMut, Shape, View};
+    /// use chunkprocessing::{Comparison, BinaryViewMut, Shape, View};
     /// let shape = Shape::new([3])?;
     /// let a = View::new(&[2u8, 0, 255], shape)?;
     /// let b = View::new(&[255u8, 0, 255], shape)?;
     /// let mut mask = [0; 3];
-    /// a.compare_into(b, Relation::Equal, BinaryViewMut::bytes(&mut mask, shape)?)?;
+    /// a.compare_into(2, Comparison::Greater, BinaryViewMut::bytes(&mut mask, shape)?)?;
+    /// assert_eq!(mask, [0, 0, 1]);
+    /// a.compare_into(b, Comparison::Equal, BinaryViewMut::bytes(&mut mask, shape)?)?;
     /// assert_eq!(mask, [0, 1, 1]);
     /// # Ok(())
     /// # }
@@ -358,23 +414,11 @@ impl<T, const D: usize> View<'_, T, D> {
     #[inline]
     pub fn compare_into(
         self,
-        rhs: Self,
-        relation: Relation,
+        rhs: impl ComparisonOperand<T, D>,
+        comparison: Comparison,
         dst: BinaryViewMut<'_, D>,
-    ) -> Result<()>
-    where
-        T: PartialOrd,
-    {
-        let shape = self.shape();
-        if shape != rhs.shape() {
-            return Err(ImageError::Layout);
-        }
-        let a = self.into_packed()?;
-        let b = rhs.into_packed()?;
-        dst.produce(shape, |i, d| {
-            intensity::compare_into(&a[i..i + d.len()], &b[i..i + d.len()], relation, d)
-                .expect("matched block")
-        })
+    ) -> Result<()> {
+        rhs.write_mask(self, comparison, dst)
     }
 }
 
@@ -443,6 +487,64 @@ fn unpack_into(src: &[u64], w: usize, dst: &mut [u8]) {
                 *d = ((word >> i) & 1) as u8;
             }
         }
+    }
+}
+
+/// A NumPy bool view may contain arbitrary nonzero bytes. Never borrow those
+/// bytes as Rust bool. Canonicalize on the existing output store.
+#[derive(Clone, Copy, Default)]
+#[repr(transparent)]
+pub struct Mask(u8);
+
+impl From<Mask> for f64 {
+    fn from(m: Mask) -> Self {
+        f64::from(m.0 != 0)
+    }
+}
+
+impl crate::Scalar for Mask {
+    const LOW: Self = Self(0);
+    const HIGH: Self = Self(1);
+    fn min_sample(self, b: Self) -> Self {
+        Self(u8::from(self.0 != 0 && b.0 != 0))
+    }
+    fn max_sample(self, b: Self) -> Self {
+        Self(u8::from(self.0 != 0 || b.0 != 0))
+    }
+}
+
+impl<R: Into<f64>> super::Round<R> for Mask {
+    fn nearest(v: R) -> Self {
+        Self(u8::from(v.into() != 0.))
+    }
+}
+
+impl super::Store for Mask {
+    fn selected(self) -> Self {
+        Self(u8::from(self.0 != 0))
+    }
+    fn truncate(v: f64) -> Self {
+        Self(u8::from(v != 0.))
+    }
+}
+
+impl crate::median::MedianSample for Mask {
+    fn select_middle(buf: &mut [Self]) -> Self {
+        Self(u8::from(
+            buf.iter().filter(|v| v.0 != 0).count() >= buf.len().div_ceil(2),
+        ))
+    }
+    fn copy_identity(src: &[Self], dst: &mut [Self]) {
+        for (s, d) in src.iter().zip(dst) {
+            *d = Self(u8::from(s.0 != 0));
+        }
+    }
+}
+
+impl crate::morphology::GreySample for Mask {
+    const TOPHAT: bool = false;
+    fn difference(self, _: Self) -> Self {
+        unreachable!("Boolean top hats are rejected during planning")
     }
 }
 

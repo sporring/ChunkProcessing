@@ -1,6 +1,7 @@
 /// Map samples outside the physical image. Interior chunk seams use real neighbors.
-/// A wrapped halo that crosses a physical edge needs coverage of that whole
-/// axis in a rectangular input window. Other axes retain their clipped halos.
+/// A rectangular window in global coordinates must span any axis that wraps.
+/// For streamed local filters, the caller can instead supply wrapped neighbors
+/// in order, number the borrowed views locally and request only the center.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Boundary {
     /// Treat exterior samples as zero, regardless of the configured fill value.

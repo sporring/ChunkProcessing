@@ -124,8 +124,8 @@ Opt in to orders 2–5 with keyword `prefilter=True` on `zoom_plan`,
 `affine_plan`, `rotate_plan` or `sample_into`. Matching Float32/64 or
 signed or unsigned 8/16/32-bit source and output, finite samples with
 representable intermediates. Exclude masks. For integer sources form the
-same coefficient field directly from exact input values. Use the existing
-Scalar::interpolated rule once on the final Float64 value including cval.
+same coefficient field directly from exact input values. Convert the final
+Float64 value once, including any contribution from `cval`.
 Round ties away from zero and saturate to the destination range. At the
 midpoint of a two-knot mirror line with other coordinates at knots, use
 the exact mean by reflection symmetry. Elsewhere round the computed

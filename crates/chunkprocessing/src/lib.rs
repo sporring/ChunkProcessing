@@ -99,9 +99,9 @@ pub mod types;
 
 use types::{binary, region, view, wide};
 pub use types::{
-    BinaryView, BinaryViewMut, Boundary, Halo, ImageError, Integer64, OrderedSample,
-    PackedPlaneWindow, PlaneWindow, RankStorage, Region, Scalar, Shape, SymmetricMatrix3, Vector3,
-    View, ViewMut, Window,
+    BinaryPlaneWindow, BinaryView, BinaryViewMut, Boundary, Comparison, Halo, ImageError,
+    OrderedSample, PlaneWindow, RankOutput, Region, Scalar, Shape, SymmetricMatrix3, Vector3, View,
+    ViewMut, Window,
 };
 
 pub use convolution::{
@@ -114,7 +114,7 @@ pub use gaussian::{
     gaussian_into, gaussian_windowed_into, Gaussian, GaussianOptions, GaussianPass,
     GaussianSupport, PassOrder, Precision, Rounding,
 };
-pub use intensity::threshold::{threshold_into, threshold_windowed_into, Comparison};
+pub use intensity::threshold::{threshold_into, threshold_windowed_into};
 pub use morphology::{
     extrema_output_into, extrema_output_windowed_into, maximum_into, maximum_windowed_into,
     minimum_into, minimum_windowed_into, Ball, BallPass, BinaryContrast, BinaryFilter, BinaryOp,

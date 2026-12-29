@@ -1,8 +1,7 @@
 //! Binary rows, with all word lengths measured in native UInt64 elements.
 use super::*;
 use chunkprocessing::{
-    intensity::{Logic, Relation},
-    BinaryOp, BinaryView as Mask, BinaryViewMut as Out, PackedPlaneWindow,
+    intensity::Logic, BinaryOp, BinaryPlaneWindow, BinaryView as Mask, BinaryViewMut as Out,
 };
 
 // The flat mask ABI carries only row width and active span lengths.
@@ -94,17 +93,13 @@ pub unsafe extern "C" fn cp_v1_threshold_packed_u16(
     m: u64,
 ) -> i32 {
     status(|| {
-        let op = match inclusive {
-            0 => Comparison::Greater,
-            1 => Comparison::GreaterOrEqual,
-            _ => return Err(INVALID),
-        };
+        let op = pointwise::threshold_comparison(inclusive.into())?;
         // SAFETY: caller provides the active spans.
         let (a, d) = unsafe { spans(src, n, dst, m)? };
         let shape = row_shape(m, width)?;
         let dst = Out::packed(d, shape).map_err(|_| INVALID)?;
         samples(a, shape)?
-            .threshold_into(level, op, dst)
+            .compare_into(level, op, dst)
             .map_err(|_| INVALID)
     })
 }
@@ -123,16 +118,7 @@ pub unsafe extern "C" fn cp_v1_compare_packed_u16(
     m: u64,
 ) -> i32 {
     status(|| {
-        use Relation::*;
-        let op = match op {
-            0 => Equal,
-            1 => NotEqual,
-            2 => Less,
-            3 => LessEqual,
-            4 => Greater,
-            5 => GreaterEqual,
-            _ => return Err(INVALID),
-        };
+        let op = pointwise::pair_comparison(op)?;
         // SAFETY: validate both sources against the destination before borrowing it.
         let b = unsafe { read(b, size(k)?, &range(dst, size(m)?)?)? };
         let (a, d) = unsafe { spans(a, n, dst, m)? };
@@ -258,12 +244,13 @@ pub unsafe extern "C" fn cp_v1_binary_line_packed(
         let output = range(dst, n)?;
         // SAFETY: validate all descriptors, including disjointness with the output.
         let table = unsafe { checked_planes(planes, need.len(), need.start as u64, n, &[output])? };
-        let src = PackedPlaneWindow::from_owners(shape, need.start, table).map_err(|_| INVALID)?;
+        let src =
+            BinaryPlaneWindow::from_packed_owners(shape, need.start, table).map_err(|_| INVALID)?;
         // SAFETY: output range is valid and disjoint from all inputs.
         let out = unsafe { slice::from_raw_parts_mut(dst, n) };
         let plane = Shape::new([height, width]).map_err(|_| INVALID)?;
         let dst = Out::packed(out, plane).map_err(|_| INVALID)?;
-        line.apply_packed(src, op, z, dst).map_err(|_| INVALID)
+        line.apply(src, op, z, dst).map_err(|_| INVALID)
     })
 }
 

@@ -9,6 +9,10 @@ fn offset_slices_and_short_tails_preserve_guard_bytes() {
         .take(144)
         .collect();
     for (mode, pattern) in [
+        (Comparison::Equal, [0, 1, 0, 0, 1]),
+        (Comparison::NotEqual, [1, 0, 1, 1, 0]),
+        (Comparison::Less, [1, 0, 0, 0, 0]),
+        (Comparison::LessOrEqual, [1, 1, 0, 0, 1]),
         (Comparison::Greater, [0, 0, 1, 1, 0]),
         (Comparison::GreaterOrEqual, [0, 1, 1, 1, 1]),
     ] {

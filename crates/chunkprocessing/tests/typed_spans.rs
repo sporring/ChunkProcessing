@@ -307,8 +307,8 @@ fn stretch_wide_stores_saturate_without_wrapping() {
 
 #[test]
 fn stretch_scalar_matrix() {
-    fn check<S: chunkprocessing::Scalar, D: chunkprocessing::Scalar + SaturatingFrom<f64>>() {
-        let src = [0., 1., 2., 3.].map(S::nearest);
+    fn check<S: chunkprocessing::Scalar + TryFrom<u8>, D: chunkprocessing::Scalar>() {
+        let src = [0, 1, 2, 3].map(|n| S::try_from(n).ok().unwrap());
         let mut dst = [D::default(); 4];
         stretch_into(&src, [0., 2.], [9., 3.], &mut dst).unwrap();
         assert_eq!(dst.map(Into::<f64>::into), [9., 6., 3., 3.]);

@@ -134,7 +134,7 @@ fn main() {
                     .unwrap()
                     .at([lo as u64, 0, 0])
                     .unwrap();
-                Window::dense(shape, view).unwrap()
+                Window::singleton(shape, view).unwrap()
             } else {
                 let view = |z: usize| {
                     View::new(&ring[z % planes], Shape::new(dims(1)).unwrap())

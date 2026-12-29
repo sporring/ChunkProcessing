@@ -2,7 +2,11 @@ use super::{
     coordinates::{check_strides, validate, Exterior, Mapping, Options},
     Interpolation,
 };
-use crate::{region::Result, wide::Words, ImageError, Integer64, Shape};
+use crate::{
+    region::Result,
+    wide::{Integer64, Words},
+    ImageError, Shape,
+};
 
 pub(super) fn points<T: Integer64>(
     shape: Shape<3>,

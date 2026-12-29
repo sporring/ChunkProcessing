@@ -461,3 +461,70 @@ fn packed_producers_require_exact_active_sample_counts() {
         assert_eq!(out, [1]);
     }
 }
+
+#[test]
+fn comparison_codes_and_inclusive_flags_are_independent() {
+    let a = [1u16, 2, 3];
+    let b = [2u16; 3];
+    let mut bytes = [0; 3];
+    let mut packed = [0u64; 1];
+    // SAFETY: the inputs and both outputs are live, disjoint and correctly sized.
+    unsafe {
+        for (code, bits) in [2u64, 5, 1, 3, 4, 6].into_iter().enumerate() {
+            assert_eq!(
+                cp_v1_compare_u16(
+                    code as i32,
+                    a.as_ptr(),
+                    3,
+                    b.as_ptr(),
+                    3,
+                    bytes.as_mut_ptr(),
+                    3
+                ),
+                OK
+            );
+            assert_eq!(bytes, std::array::from_fn(|i| ((bits >> i) & 1) as u8));
+            assert_eq!(
+                cp_v1_compare_packed_u16(
+                    code as i32,
+                    a.as_ptr(),
+                    3,
+                    b.as_ptr(),
+                    3,
+                    3,
+                    packed.as_mut_ptr(),
+                    1
+                ),
+                OK
+            );
+            assert_eq!(packed, [bits]);
+        }
+        for (flag, bits) in [(0, 4), (1, 6)] {
+            assert_eq!(
+                cp_v1_threshold_packed_u16(a.as_ptr(), 3, 2, flag, 3, packed.as_mut_ptr(), 1),
+                OK
+            );
+            assert_eq!(packed, [bits]);
+        }
+        for code in [-1, 6] {
+            assert_eq!(
+                cp_v1_compare_packed_u16(
+                    code,
+                    a.as_ptr(),
+                    3,
+                    b.as_ptr(),
+                    3,
+                    3,
+                    packed.as_mut_ptr(),
+                    1
+                ),
+                INVALID
+            );
+        }
+        assert_eq!(
+            cp_v1_threshold_packed_u16(a.as_ptr(), 3, 2, 2, 3, packed.as_mut_ptr(), 1),
+            INVALID
+        );
+        assert_eq!(packed, [6]);
+    }
+}

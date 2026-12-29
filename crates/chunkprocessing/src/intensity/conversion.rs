@@ -1,5 +1,5 @@
 use super::map_into;
-use crate::region::Result;
+use crate::{region::Result, types::Round};
 
 /// Convert each sample using the destination's From implementation.
 ///
@@ -30,12 +30,12 @@ macro_rules! integer_target {
             }
         )*
         impl SaturatingFrom<f32> for $dst {
-            fn saturated(x: f32) -> Self { <Self as crate::Scalar>::nearest_f32(x) }
+            fn saturated(x: f32) -> Self { Self::nearest(x) }
         }
         impl SaturatingFrom<f64> for $dst {
             #[inline]
             fn saturated(x: f64) -> Self {
-                <Self as crate::Scalar>::nearest(x)
+                Self::nearest(x)
             }
         }
     };

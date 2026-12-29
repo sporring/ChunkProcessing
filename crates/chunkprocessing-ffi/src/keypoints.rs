@@ -16,8 +16,7 @@ unsafe fn response(
     }
     let n = size(len)?;
     if n == 0 {
-        return apply(SymmetricMatrix3::from_upper_triangle([&[]; 6]), &mut [])
-            .map_err(|_| INVALID);
+        return apply(SymmetricMatrix3::from_array([&[]; 6]), &mut []).map_err(|_| INVALID);
     }
     let target = range(dst, n)?;
     let mut components = [&[][..]; 6];
@@ -25,7 +24,7 @@ unsafe fn response(
         *v = unsafe { read(p, n, &target)? };
     }
     // SAFETY: all input ranges have been validated against the output.
-    apply(SymmetricMatrix3::from_upper_triangle(components), unsafe {
+    apply(SymmetricMatrix3::from_array(components), unsafe {
         slice::from_raw_parts_mut(dst, n)
     })
     .map_err(|_| INVALID)
