@@ -9,7 +9,11 @@ use crate::{region::Result, ImageError, View, ViewMut};
 ///
 /// * `src` — Borrowed samples in contiguous row-major order.
 /// * `dst` — Separate storage of the matching logical size.
-pub fn shift_into(src: View<Complex32, 3>, dst: ViewMut<Complex32, 3>) -> Result<()> {
+pub fn shift_into<const D: usize>(
+    src: View<Complex32, D>,
+    dst: ViewMut<Complex32, D>,
+) -> Result<()> {
+    let (src, dst) = (src.spatial()?, dst.spatial()?);
     let [d, h, w] = src.shape().extents().map(|n| n as usize);
     let dst = dst.packed_for(src.shape())?;
     let src = src.into_packed()?;

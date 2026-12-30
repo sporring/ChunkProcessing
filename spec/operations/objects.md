@@ -1,5 +1,7 @@
 # Distance, labels, objects and surfaces
 
+See [planar images in Rust](planar.md) for YX labeling, hole filling and distance transforms.
+
 The [borrowed workspace and slab interface](stack-planes.md#banded-signed-distance) supports direct writes to independently owned planes.
 
 **Status** — Draft from the [public API](../stackprocessing.md), StackChunk, StackConnectedComponents, StackObjects, StackMesh and lowlevel.cpp. Follow the [common rules](../README.md#family-specifications). Examples are acceptance cases to verify against the pinned clients.
@@ -16,14 +18,14 @@ Check a single foreground voxel in a large zero field with r = 2. Expect −1 at
 
 ## Labels
 
-### Whole-volume six-connectivity
+### Complete images with face connectivity
 
 `morphology::connected_components_into(src, dst)?` returns the
 UInt32 count, excluding background. Use the [volume views](../windows.md#operation-signatures)
 with `morphology::label_workspace_len(src.shape())?` temporary UInt32 parents
 (ceil(N/2) + 1). The source is UInt8. Any nonzero value is foreground.
-Label face-connected samples in first ZYX occurrence order, starting at
-one, with zero background. Resolve late bridges before returning. Reuse
+Use four neighbors on YX images and six on ZYX volumes. Label in first
+occurrence order along the array, starting at one, with zero background. Resolve late bridges before returning. Reuse
 the global window algorithm. The short call reserves the parents internally.
 Use `connected_components_with_workspace_into(src, parents, dst)` for a
 caller-owned table and no heap allocation.
@@ -35,22 +37,25 @@ Test a late bridge, diagonal contacts, a singleton and insufficient scratch.
 ### Removing small objects and filling holes
 
 The Rust functions operate on a complete UInt8 mask with a matching,
-contiguous, zero-origin UInt8 destination. Both use face connectivity in
-XYZ and preserve every unselected byte. The inclusive voxel limit is a
+contiguous, zero-origin UInt8 destination. Both use four neighbors in YX or six in
+ZYX and preserve every unselected byte. The inclusive size limit is a
 UInt32 from 0 through i32::MAX. Zero leaves the image unchanged.
 
 * `morphology::remove_small_objects(src, limit, dst)` clears nonzero
-  components of at most `limit` voxels, including those touching a face.
+  components of at most `limit` samples, including those touching a boundary.
 * `morphology::fill_holes(src, limit, value, dst)` replaces zero components
-  of at most `limit` voxels only if they touch no volume face. The fill
-  byte must be nonzero. A singleton axis puts every voxel on a face.
+  of at most `limit` samples with the supplied nonzero byte. In 2D the
+  XY border closes each region, including those at edges and corners.
+  Only pixels in the region count toward the limit. In 3D exclude any
+  region touching a physical face. A singleton axis in 3D puts every
+  voxel on a face.
 
 For example, removing objects with limit 1 maps [7, 0, 3, 5] to [0, 0, 3, 5].
 Filling a lone zero at the center of a solid 3×3×3 cube with limit 1
 changes just the center. A face-connected opening to the outside keeps it zero.
 
 Append `_with_workspace_into` to either name to pass `labels, parents, sizes`
-before `dst` instead of allocating them internally. For N voxels use exactly
+before `dst` instead of allocating them internally. For N samples use exactly
 N UInt32 labels, at least `label_workspace_len(shape)?` UInt32 parents and
 as many UInt64 sizes. Append `_windowed_into` for a complete borrowed
 window, the same work arrays and an exact-length contiguous output slice.

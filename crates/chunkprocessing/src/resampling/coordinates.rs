@@ -4,6 +4,9 @@ use crate::{region::Result, ImageError, Scalar, Shape, View, ViewMut};
 /// Output-to-input coordinate rule in array order.
 /// Convert a Cartesian [crate::Affine2] or [crate::Affine3] with `Mapping::from(map)`.
 /// This reverses the coordinate order and preserves Z for a planar map.
+/// For YX images, choose zoom, a map from [crate::Affine2] or
+/// `Mapping::Points(None, y, x)`. Explicit Z coordinates, Z translation
+/// and mixing Z with XY are invalid for these images.
 /// Invert a forward object transform first to sample its image.
 #[derive(Clone, Copy)]
 pub enum Mapping<'a> {
@@ -16,6 +19,23 @@ pub enum Mapping<'a> {
     Affine([[f64; 4]; 3]),
     /// An absent leading axis denotes a YX image.
     Points(Option<&'a [f64]>, &'a [f64], &'a [f64]),
+}
+
+impl Mapping<'_> {
+    pub(super) fn check_axes<const D: usize>(self) -> Result<()> {
+        if D == 2 {
+            match self {
+                Self::Points(Some(_), ..) => return Err(ImageError::Axis),
+                Self::Affine([[_, zy, zx, t], [yz, ..], [xz, ..]])
+                    if [zy, zx, t, yz, xz].iter().any(|&v| v != 0.) =>
+                {
+                    return Err(ImageError::Axis)
+                }
+                _ => {}
+            }
+        }
+        Ok(())
+    }
 }
 
 impl From<crate::Affine3> for Mapping<'_> {
@@ -54,15 +74,22 @@ pub struct Options {
     pub fill: f64,
 }
 
-pub(super) fn dense_strides(shape: Shape<3>, len: usize) -> Result<[usize; 3]> {
+pub(super) fn dense_strides<const D: usize>(shape: Shape<D>, len: usize) -> Result<[usize; D]> {
     if shape.elements()? != len {
         return Err(ImageError::Buffer);
     }
-    let [_, h, w] = shape.extents().map(|n| n as usize);
-    Ok([h * w, w, 1])
+    let mut strides = [1; D];
+    for i in (1..D).rev() {
+        strides[i - 1] = strides[i] * shape.extents()[i] as usize;
+    }
+    Ok(strides)
 }
 
-pub(super) fn check_strides(shape: Shape<3>, len: usize, strides: [usize; 3]) -> Result<()> {
+pub(super) fn check_strides<const D: usize>(
+    shape: Shape<D>,
+    len: usize,
+    strides: [usize; D],
+) -> Result<()> {
     shape.elements()?;
     let mut span = 1usize;
     for (n, stride) in shape.extents().into_iter().zip(strides) {
@@ -234,12 +261,14 @@ mod kernel {
 /// * `mapping` — Output-to-input coordinate rule in array order.
 /// * `options` — Interpolation method, exterior rule and constant fill value.
 /// * `dst` — Writable view of the target shape, with one result per output position.
-pub fn resample_into<T: SamplingPixel>(
-    src: View<T, 3>,
+pub fn resample_into<T: SamplingPixel, const D: usize>(
+    src: View<T, D>,
     mapping: Mapping<'_>,
     options: Options,
-    dst: ViewMut<T, 3>,
+    dst: ViewMut<T, D>,
 ) -> Result<()> {
+    mapping.check_axes::<D>()?;
+    let (src, dst) = (src.spatial()?, dst.spatial()?);
     let shape = src.shape();
     let src = src.into_packed()?;
     let output = dst.shape();
@@ -255,7 +284,7 @@ pub fn resample_into<T: SamplingPixel>(
     )
 }
 
-/// Sample borrowed positive-stride source storage. Strides count ZYX elements.
+/// Sample borrowed positive-stride source storage. Supply element strides in YX or ZYX order.
 ///
 /// # Arguments
 ///
@@ -266,14 +295,18 @@ pub fn resample_into<T: SamplingPixel>(
 /// * `mapping` — Output-to-input coordinate rule in array order.
 /// * `options` — Interpolation method, exterior rule and constant fill value.
 /// * `dst` — Writable view of the target shape, with one result per output position.
-pub fn resample_strided_into<T: SamplingPixel>(
+pub fn resample_strided_into<T: SamplingPixel, const D: usize>(
     src: &[T],
-    shape: Shape<3>,
-    strides: [usize; 3],
+    shape: Shape<D>,
+    strides: [usize; D],
     mapping: Mapping<'_>,
     options: Options,
-    dst: ViewMut<T, 3>,
+    dst: ViewMut<T, D>,
 ) -> Result<()> {
+    mapping.check_axes::<D>()?;
+    let shape = shape.spatial()?;
+    let strides = crate::region::spatial(strides, 1)?;
+    let dst = dst.spatial()?;
     let output = dst.shape();
     let dst = dst.into_packed()?;
     T::resample::<false>(shape, src, strides, output, mapping, options, dst)

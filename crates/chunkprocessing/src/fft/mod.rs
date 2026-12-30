@@ -10,6 +10,8 @@
 //! For real images, use `forward_real_into` and `inverse_real_into`.
 //! The corresponding `_destructive_into` calls reuse the input as workspace.
 //! Reuse a `Plan` and caller scratch for repeated transforms.
+//! Use YX for planes and ZYX for volumes. Only the X extent changes
+//! in a real forward transform, from W to floor(W/2) + 1.
 mod spectra;
 #[cfg(feature = "fft")]
 mod transforms;

@@ -93,6 +93,11 @@ fn example() -> Result<(), ImageError> {
 | Derivatives | `partial_into` numbers Y as 0 and X as 1. Use `Axis::X` or `Axis::Y` with `Partial`. `GaussianPartial` takes YX scales and orders. |
 | Curvature and local orientation | Pass `SymmetricMatrix2` destinations to `hessian_into` or `structure_tensor_into`. Components are XX, XY, YY. The planar Laplacian is XX + YY. |
 | Corners and stationary points | Use `harris_response2_into` or `forstner_response2_into` on the tensor. For scores, `view.fast_extrema` compares eight neighbors and `view.scale_extrema` includes adjacent scales. `view.extrema()` solves for subpixel XY stationary points and also finds saddles. |
+| Connected components | `connected_components_into` uses four neighbors. Choose four or eight with connectivity 1 or 2 in `label_into`. |
+| Object editing | `remove_small_objects` and `fill_holes` count pixels using four neighbors. The image border closes background regions. |
+| Distance | Use `edt_into` for distances to zero or `signed_distance_into` for distances to the opposite class within a band. |
+| Resampling | Pass YX offsets to `crop_into`. Use `resize_into` for endpoint alignment, or `resample_into` with an `Affine2` map or YX coordinates. Set `Spline.rank` to 2. |
+| Fourier transforms | With the `fft` feature, use YX views and `Plan::real` or `Plan::complex`. A real forward transform maps [H,W] to [H,W/2+1]. |
 
 For a planar tile, pass `Window<_, 2>` to the windowed gradient, Hessian,
 Laplacian, normalized Sobel or structure tensor. Include one sample around the
@@ -1409,7 +1414,13 @@ slices, broadcast strides and strided destinations are unsupported.
 | [Spacing and Euler transforms](../spec/operations/stack-planes.md) | `resampling::resample_plane_into`, `resize_pair_into`, `euler_plane_into` | — | `Resample2DInto`, `ResizePairInto`, `Euler2DInto` |
 | [Coordinate interpolation](../spec/operations/dense-spatial.md) and [prefiltered splines](../spec/operations/qim3d-extensions.md#prefiltered-splines) | `resampling::resample_into`, `resampling::Spline` | `zoom_plan`, `affine_plan`, `rotate_plan`, `sample_into`, `shear_plan` | — |
 
-For interpolation plans, allocate `plan.output_shape` and pass
+For Rust planes, `resize_windowed_into` can interpolate directly across
+borrowed tiles. Supply the global target shape and position the destination
+at its global origin. Use `Mapping::from(Affine2::translate([dx, dy]))`
+for XY offsets in source coordinates or `Mapping::Points(None, y, x)`
+for independent coordinate arrays.
+
+For Python interpolation plans, allocate `plan.output_shape` and pass
 `plan.workspace()` Float64 entries to `plan.apply_into(src, dst, work)`
 when prefiltering. Orders 2–5 need one coefficient field. Use the
 [coordinate and rounding rules](../spec/operations/qim3d-extensions.md)
@@ -1435,22 +1446,36 @@ use the plane scan and equivalence calls below.
 | [Unsigned distance to zero](../spec/operations/dense-spatial.md) | `morphology::edt_into` | `edt_into` | — |
 | [Banded signed distance](../spec/operations/stack-planes.md) | `morphology::signed_distance_into`, `morphology::signed_distance_windowed_into`, `morphology::signed_distance_planes_into` | `signed_distance_into` | `SignedDistanceInto`, `SignedDistanceSlabInto` |
 
-**Small objects and holes.** Both operations use face connectivity and count
-voxels. For example, `remove_small_objects(src, 10, dst)` clears foreground
-components of up to ten voxels. `fill_holes(src, 10, 255, dst)` writes 255
-into enclosed background components of up to ten voxels. Any connection to
-an outer face keeps a background component open. All other bytes are preserved.
+**Small objects and holes.** The size limit is inclusive. For example,
+`remove_small_objects(src, 10, dst)` clears foreground components of up
+to ten samples. `fill_holes(src, 10, 255, dst)` writes 255 into qualifying
+background regions. Both preserve all other bytes.
+
+On a Rust YX image the border acts as a closing line. Four-connected
+regions of zeros can touch any edge or corner. Only the pixels in the
+region count toward the limit. In a ZYX volume any six-connected path
+to an outer face keeps a region open, even at depth one.
+
+```rust
+use chunkprocessing::{Shape, View, ViewMut, morphology::fill_holes};
+
+let shape = Shape::new([2, 4])?;
+let src = View::new(&[0, 7, 0, 0, 7, 7, 7, 7], shape)?;
+let mut dst = [0; 8];
+fill_holes(src, 1, 255, ViewMut::new(&mut dst, shape)?)?;
+assert_eq!(dst, [255, 7, 0, 0, 7, 7, 7, 7]); // true
+```
 
 Rust provides `_with_workspace_into` variants for reusable label, parent and
 size buffers. Use `remove_small_objects_windowed_into` or
-`fill_holes_windowed_into` when the complete volume spans multiple borrowed
+`fill_holes_windowed_into` when the complete image spans multiple borrowed
 chunks. Python and .NET select removal with a zero fill byte and filling
 with a nonzero byte.
 
 **Unsigned Euclidean distance in Rust** uses `morphology::edt_into(src, dst)`.
-Use contiguous zero-origin views of equal ZYX shape. The source defines
-the axes. The destination doubles as the squared-distance field during
-the three passes. The temporary line holds one `[f64; 3]` per position on
+Use contiguous zero-origin views of equal YX or ZYX shape. If all samples
+are foreground, the virtual zero lies at YX (−1,0) or ZYX (−1,0,0).
+Each axis pass reuses the destination as the squared-distance field. The temporary line holds one `[f64; 3]` per position on
 the longest axis. To reuse it, call `edt_with_workspace_into(src, line, dst)`.
 
 ```rust
@@ -1461,6 +1486,13 @@ let mut distances = [0.; 6];
 morphology::edt_into(mask, ViewMut::new(&mut distances, dims)?)?;
 assert_eq!(distances[5], 5f64.sqrt()); // true
 ```
+
+**Banded signed distance in Rust.** A plane uses only real samples. A
+volume counts two virtual background planes beyond the Z faces. Foreground
+distances are negative. A missing opposite class within the radius gives NaN.
+To process a plane in strips, give `distance_input_range` the first output
+row, row count and radius. Borrow those full-width rows and use
+`signed_distance_windowed_into` with scratch from `distance_scratch_for`.
 
 For bounding boxes use `morphology::bounding_boxes_into(labels, starts, stops, present)`
 with a contiguous, zero-origin label view. The three output tables have
@@ -2716,7 +2748,7 @@ the padding of its required inputs independently.
 ## Fourier transforms
 
 The [Fourier transforms](../spec/operations/fft-plans.md) use unshifted
-frequencies and ZYX shapes. Forward is unscaled,
+frequencies. Rust views and plans accept YX or ZYX shapes. Forward is unscaled,
 inverse divides by the transformed sample count. Use Float32 for real data
 and Rust `Complex32` (NumPy `complex64`) for spectra. A real plan stores only W/2 + 1 bins along X
 (integer division). Keep the original spatial width for the inverse.

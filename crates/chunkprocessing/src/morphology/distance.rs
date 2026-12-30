@@ -4,8 +4,9 @@ use crate::{
 
 /// Compute signed distances within the specified band.
 /// Reserve one Float64 field and a line for the complete image.
-/// The two planes immediately outside the physical Z faces count as background.
-/// X and Y have no virtual frame.
+/// A YX image uses only samples inside the image. A ZYX volume also counts
+/// both planes immediately beyond the physical Z faces as background.
+/// A missing opposite class within the band gives NaN.
 ///
 /// # Arguments
 ///
@@ -13,7 +14,11 @@ use crate::{
 /// * `radius` — Positive band radius. Distances at or beyond this cutoff become NaN.
 /// * `dst` — Signed distances in pixels. Foreground is negative and background is positive.
 #[inline]
-pub fn signed_distance_into(src: View<u8, 3>, radius: usize, dst: ViewMut<f32, 3>) -> Result<()> {
+pub fn signed_distance_into<const D: usize>(
+    src: View<u8, D>,
+    radius: usize,
+    dst: ViewMut<f32, D>,
+) -> Result<()> {
     matching(src, &dst)?;
     DistanceWorkspace::new(src.shape(), src.shape().local_extents()?[0], radius)?
         .signed_into(src, dst)
@@ -29,12 +34,12 @@ pub fn signed_distance_into(src: View<u8, 3>, radius: usize, dst: ViewMut<f32, 3
 /// * `field` — Float64 distance field sized by distance_scratch_for.
 /// * `line` — Float64 envelope scratch sized by distance_scratch_for.
 /// * `dst` — Signed distances in pixels. Foreground is negative and background is positive.
-pub fn signed_distance_with_workspace_into(
-    src: View<u8, 3>,
+pub fn signed_distance_with_workspace_into<const D: usize>(
+    src: View<u8, D>,
     radius: usize,
     field: &mut [f64],
     line: &mut [f64],
-    dst: ViewMut<f32, 3>,
+    dst: ViewMut<f32, D>,
 ) -> Result<()> {
     signed_distance_windowed_into(matching(src, &dst)?, radius, field, line, dst)
 }
@@ -80,10 +85,10 @@ fn transform(data: &mut [f64], step: usize, n: usize, line: &mut [[f64; 3]]) {
 /// # Arguments
 ///
 /// * `domain` — Full physical image shape, including parts outside the borrowed region.
-/// * `max_output_depth` — Largest number of consecutive output planes per call.
+/// * `max_output_depth` — Maximum rows per call for YX or planes per call for ZYX.
 /// * `radius` — Positive band radius. Distances at or beyond this cutoff become NaN.
-pub fn distance_scratch_for(
-    domain: Shape<3>,
+pub fn distance_scratch_for<const D: usize>(
+    domain: Shape<D>,
     max_output_depth: usize,
     radius: usize,
 ) -> Result<(usize, usize)> {
@@ -95,8 +100,9 @@ pub fn distance_scratch_for(
         .and_then(|v| v.checked_add(max_output_depth))
         .filter(|&v| v <= i32::MAX as usize)
         .ok_or(ImageError::Overflow)?;
-    let [global, h, w] = domain.extents();
-    scratch([global.min(depth as u64), h, w])
+    let mut extent = domain.extents();
+    extent[0] = extent[0].min(depth as u64);
+    scratch(crate::region::spatial(extent, 1)?)
 }
 
 fn scratch(extent: [u64; 3]) -> Result<(usize, usize)> {
@@ -109,16 +115,17 @@ fn scratch(extent: [u64; 3]) -> Result<(usize, usize)> {
     Ok((n, 3 * longest))
 }
 
-/// Return the range of mask planes needed to compute banded signed distances for an output slab.
+/// Return the half-open input range for signed distances along the first array axis.
+/// The range covers full rows in 2D or full XY planes in 3D, clipped at both ends.
 ///
 /// # Arguments
 ///
 /// * `domain` — Full physical image shape, including parts outside the borrowed region.
-/// * `first` — Global index of the first output plane.
-/// * `count` — Number of consecutive output planes.
+/// * `first` — Global index of the first output row or plane.
+/// * `count` — Number of consecutive output rows or planes.
 /// * `radius` — Positive band radius. Distances at or beyond this cutoff become NaN.
-pub fn distance_input_range(
-    domain: Shape<3>,
+pub fn distance_input_range<const D: usize>(
+    domain: Shape<D>,
     first: u64,
     count: usize,
     radius: usize,
@@ -132,23 +139,23 @@ pub fn distance_input_range(
     Ok(first.saturating_sub(radius as u64)..end.saturating_add(radius as u64).min(depth))
 }
 
-/// Owned, reusable scratch for banded signed distances on output slabs.
-pub struct DistanceWorkspace {
-    domain: Shape<3>,
+/// Reusable storage for banded signed distances on row strips or XY slabs.
+pub struct DistanceWorkspace<const D: usize = 3> {
+    domain: Shape<D>,
     limit: usize,
     radius: usize,
     field: Vec<f64>,
     line: Vec<f64>,
 }
-impl DistanceWorkspace {
-    /// Reserve reusable banded-distance storage for the maximum output slab depth.
+impl<const D: usize> DistanceWorkspace<D> {
+    /// Reserve banded-distance storage for the largest output strip or slab.
     ///
     /// # Arguments
     ///
     /// * `domain` — Full physical image shape, including parts outside the borrowed region.
-    /// * `max_output_depth` — Largest number of consecutive output planes per call.
+    /// * `max_output_depth` — Maximum rows per call for YX or planes per call for ZYX.
     /// * `radius` — Positive band radius. Distances at or beyond this cutoff become NaN.
-    pub fn new(domain: Shape<3>, max_output_depth: usize, radius: usize) -> Result<Self> {
+    pub fn new(domain: Shape<D>, max_output_depth: usize, radius: usize) -> Result<Self> {
         let (n, l) = distance_scratch_for(domain, max_output_depth, radius)?;
         Ok(Self {
             domain,
@@ -165,18 +172,18 @@ impl DistanceWorkspace {
     ///
     /// * `src` — Complete mask. Zero is background and nonzero is foreground.
     /// * `dst` — Writable view of the target shape, with one result per output position.
-    pub fn signed_into(&mut self, src: View<u8, 3>, dst: ViewMut<f32, 3>) -> Result<()> {
+    pub fn signed_into(&mut self, src: View<u8, D>, dst: ViewMut<f32, D>) -> Result<()> {
         self.signed_windowed_into(matching(src, &dst)?, dst)
     }
 
-    /// Compute signed distances to the opposite class in a full-XY slab using the reserved scratch.
+    /// Compute signed distances in full-width rows or full XY planes with the reserved scratch.
     ///
     /// # Arguments
     ///
     /// * `src` — Logical source with all interior neighbors required for the destination
     ///   region.
     /// * `dst` — Output view defining the requested global region.
-    pub fn signed_windowed_into(&mut self, src: Window<u8, 3>, dst: ViewMut<f32, 3>) -> Result<()> {
+    pub fn signed_windowed_into(&mut self, src: Window<u8, D>, dst: ViewMut<f32, D>) -> Result<()> {
         let output = dst.region();
         if src.shape() != self.domain || output.shape().extents()[0] > self.limit as u64 {
             return Err(ImageError::Layout);
@@ -185,7 +192,8 @@ impl DistanceWorkspace {
     }
 }
 
-/// Compute a signed distance slab with caller scratch from [distance_scratch_for].
+/// Compute signed distances for full-width rows or full XY planes.
+/// Borrow the range from [distance_input_range] and size scratch with [distance_scratch_for].
 ///
 /// # Arguments
 ///
@@ -194,15 +202,17 @@ impl DistanceWorkspace {
 /// * `field` — Float64 distance field sized by distance_scratch_for.
 /// * `line` — Float64 envelope scratch sized by distance_scratch_for.
 /// * `dst` — Output view defining the requested global region.
-pub fn signed_distance_windowed_into(
-    src: Window<u8, 3>,
+pub fn signed_distance_windowed_into<const D: usize>(
+    src: Window<u8, D>,
     radius: usize,
     field: &mut [f64],
     line: &mut [f64],
-    dst: ViewMut<f32, 3>,
+    dst: ViewMut<f32, D>,
 ) -> Result<()> {
     let output = dst.region();
-    src.require(output, [radius as u64, 0, 0])?;
+    let mut halo = [0; D];
+    halo[0] = radius as u64;
+    src.require(output, halo)?;
     distance(
         src.shape(),
         output,
@@ -330,17 +340,17 @@ fn emit(out: &mut [f32], squared: &[f64], foreground: bool, border: f64, radius:
     }
 }
 
-fn distance<T>(
-    domain: Shape<3>,
-    output: Region<3>,
+fn distance<T, const D: usize>(
+    domain: Shape<D>,
+    output: Region<D>,
     radius: usize,
     storage: &mut T,
-    span: impl Fn(&T, [u64; 3]) -> &[u8],
-    target: impl Fn(&mut T, [u64; 3]) -> &mut [f32],
+    span: impl Fn(&T, [u64; D]) -> &[u8],
+    target: impl Fn(&mut T, [u64; D]) -> &mut [f32],
     (field, line): (&mut [f64], &mut [f64]),
 ) -> Result<()> {
-    let [global, h, w] = domain.extents();
-    if output.shape().extents()[1..] != [h, w] {
+    let dims = domain.extents();
+    if output.shape().extents()[1..] != dims[1..] {
         return Err(ImageError::Layout);
     }
     let support = distance_input_range(
@@ -350,7 +360,12 @@ fn distance<T>(
         radius,
     )?;
     let start = support.start;
-    let extent = [support.end - start, h, w];
+    let mut local = dims;
+    local[0] = support.end - start;
+    let extent = crate::region::spatial(local, 1)?;
+    let mut origin = [0; D];
+    origin[0] = start;
+    let needed = Region::new(origin, Shape::new(local)?)?;
     let (n, l) = scratch(extent)?;
     let field = field.get_mut(..n).ok_or(ImageError::Workspace)?;
     let (line, _) = line
@@ -361,24 +376,23 @@ fn distance<T>(
     let area = h * w;
     for foreground in [true, false] {
         let mut cursor = 0;
-        for z in support.clone() {
-            for y in 0..h {
-                let mut x = 0;
-                while x < w {
-                    let samples = span(storage, [z, y as u64, x as u64]);
-                    for (dst, &v) in field[cursor..cursor + samples.len()]
-                        .iter_mut()
-                        .zip(samples)
-                    {
-                        *dst = if (v != 0) == foreground {
-                            0.
-                        } else {
-                            f64::INFINITY
-                        };
-                    }
-                    x += samples.len();
-                    cursor += samples.len();
+        for mut p in needed.rows() {
+            let mut x = 0;
+            while x < w {
+                p[D - 1] = x as u64;
+                let samples = span(storage, p);
+                for (dst, &v) in field[cursor..cursor + samples.len()]
+                    .iter_mut()
+                    .zip(samples)
+                {
+                    *dst = if (v != 0) == foreground {
+                        0.
+                    } else {
+                        f64::INFINITY
+                    };
                 }
+                x += samples.len();
+                cursor += samples.len();
             }
         }
         for plane in field.chunks_exact_mut(area) {
@@ -389,19 +403,19 @@ fn distance<T>(
                 transform(&mut plane[x..], w, h, line)
             }
         }
-        for i in 0..area {
-            transform(&mut field[i..], area, d, line)
+        if d > 1 {
+            for i in 0..area {
+                transform(&mut field[i..], area, d, line)
+            }
         }
-        for p in output.rows() {
-            let [z, y, _] = p;
-            let offset = (z - start) as usize * area + y as usize * w;
-            emit(
-                target(storage, p),
-                &field[offset..offset + w],
-                foreground,
-                (z + 1).min(global - z) as f64,
-                radius,
-            );
+        let offset = (output.origin()[0] - start) as usize * if D == 2 { w } else { area };
+        for (p, row) in output.rows().zip(field[offset..].chunks_exact(w)) {
+            let border = if D == 3 {
+                (p[0] + 1).min(dims[0] - p[0]) as f64
+            } else {
+                f64::INFINITY
+            };
+            emit(target(storage, p), row, foreground, border, radius);
         }
     }
     Ok(())
@@ -409,7 +423,7 @@ fn distance<T>(
 
 /// Compute the Euclidean distance to the nearest zero sample on a unit grid.
 /// Use contiguous, zero-origin views. If every sample is foreground, distances
-/// are measured from a virtual site at `(-1, 0, 0)`.
+/// are measured from YX `(-1, 0)` or ZYX `(-1, 0, 0)`.
 /// One temporary line holds three Float64 values per position along the longest axis.
 ///
 /// # Arguments
@@ -427,31 +441,42 @@ fn distance<T>(
 /// # Ok::<(), chunkprocessing::ImageError>(())
 /// ```
 #[inline]
-pub fn edt_into<T: crate::OrderedSample>(src: View<T, 3>, dst: ViewMut<f64, 3>) -> Result<()> {
+pub fn edt_into<T: crate::OrderedSample, const D: usize>(
+    src: View<T, D>,
+    dst: ViewMut<f64, D>,
+) -> Result<()> {
     dst.check_packed(src.shape())?;
     src.into_packed()?;
-    let mut line = filled(*src.shape().local_extents()?.iter().max().unwrap(), [0.; 3])?;
+    let mut line = filled(
+        *src.shape()
+            .spatial()?
+            .local_extents()?
+            .iter()
+            .max()
+            .unwrap(),
+        [0.; 3],
+    )?;
     edt_with_workspace_into(src, &mut line, dst)
 }
 
 /// Write the Euclidean distance to the nearest zero on a unit grid.
 ///
-/// Both views must be contiguous, start at the origin and have equal ZYX
+/// Both views must be contiguous, start at the origin and have equal YX or ZYX
 /// extents. Supply one scratch triple per sample of the longest axis.
-/// The three passes reuse the destination. If every sample is foreground,
-/// distances are measured from a virtual site at `(-1, 0, 0)`.
+/// All axis passes reuse the destination. If every sample is foreground,
+/// distances are measured from YX `(-1, 0)` or ZYX `(-1, 0, 0)`.
 ///
 /// # Arguments
 ///
 /// * `src` — Complete mask. Zero is background and nonzero is foreground.
 /// * `line` — One writable Float64 triple per position along the longest axis.
 /// * `dst` — Distance to the nearest zero sample, in pixels, for each input position.
-pub fn edt_with_workspace_into<T: crate::OrderedSample>(
-    src: View<T, 3>,
+pub fn edt_with_workspace_into<T: crate::OrderedSample, const D: usize>(
+    src: View<T, D>,
     line: &mut [[f64; 3]],
-    dst: ViewMut<f64, 3>,
+    dst: ViewMut<f64, D>,
 ) -> Result<()> {
-    let [d, h, w] = src.shape().extents().map(|v| v as usize);
+    let [d, h, w] = src.shape().spatial()?.local_extents()?;
     let dst = dst.packed_for(src.shape())?;
     let src = src.into_packed()?;
     if line.len() < d.max(h).max(w) {
@@ -467,9 +492,11 @@ pub fn edt_with_workspace_into<T: crate::OrderedSample>(
         };
     }
     if !any {
-        // ndimage's no-site convention, equivalent to a site at (-1,0,0).
+        // The virtual site lies one step before the origin on the first axis.
         for (i, v) in dst.iter_mut().enumerate() {
-            let (z, y, x) = ((i / (h * w) + 1) as f64, (i / w % h) as f64, (i % w) as f64);
+            let x = (i % w) as f64;
+            let y = (i / w % h + usize::from(D == 2)) as f64;
+            let z = if D == 3 { (i / (h * w) + 1) as f64 } else { 0. };
             *v = (z * z + y * y + x * x).sqrt();
         }
         return Ok(());

@@ -5,7 +5,7 @@ use crate::{
     ImageError, OrderedSample, Region, Shape, View, ViewMut, Window,
 };
 
-/// Label six-connected foreground components and return their count.
+/// Count and label foreground components with four neighbors in 2D and six in 3D.
 /// The temporary parent table holds ceil(N/2) + 1 UInt32 entries for N pixels.
 ///
 /// # Arguments
@@ -23,21 +23,24 @@ use crate::{
 /// # Ok::<(),chunkprocessing::ImageError>(())
 /// ```
 #[inline]
-pub fn connected_components_into(src: View<u8, 3>, dst: ViewMut<u32, 3>) -> Result<u32> {
+pub fn connected_components_into<const D: usize>(
+    src: View<u8, D>,
+    dst: ViewMut<u32, D>,
+) -> Result<u32> {
     Ok(label_into(src, 1, dst)? as u32)
 }
 
-/// Label six-connected nonzero voxels and return the number of components.
+/// Label four-connected pixels or six-connected voxels with a reusable parent table.
 ///
 /// # Arguments
 ///
 /// * `src` — Complete mask. Zero is background and nonzero is foreground.
 /// * `parents` — Mutable table with `label_workspace_len(shape)?` entries including background.
 /// * `dst` — Writable view of the target shape, with one result per output position.
-pub fn connected_components_with_workspace_into(
-    src: View<u8, 3>,
+pub fn connected_components_with_workspace_into<const D: usize>(
+    src: View<u8, D>,
     parents: &mut [u32],
-    dst: ViewMut<u32, 3>,
+    dst: ViewMut<u32, D>,
 ) -> Result<u32> {
     connected_components_windowed_into(whole(src, &dst)?, parents, dst)
 }
@@ -47,49 +50,49 @@ pub fn connected_components_with_workspace_into(
 /// # Arguments
 ///
 /// * `src` — Complete mask. Zero is background and nonzero is foreground.
-/// * `connectivity` — 1 includes faces, 2 adds edges and 3 includes all 26 neighbors.
+/// * `connectivity` — In 2D, 1 or 2 selects four or eight neighbors. In 3D, 1, 2 or 3 selects 6, 18 or 26 neighbors.
 /// * `dst` — Writable view of the target shape, with one result per output position.
 #[inline]
-pub fn label_into<T: OrderedSample, L: Label>(
-    src: View<T, 3>,
+pub fn label_into<T: OrderedSample, L: Label, const D: usize>(
+    src: View<T, D>,
     connectivity: u8,
-    dst: ViewMut<L, 3>,
+    dst: ViewMut<L, D>,
 ) -> Result<usize> {
     whole(src, &dst)?;
     dst.check_packed(src.shape())?;
-    if !(1..=3).contains(&connectivity) {
+    if !(1..=D).contains(&usize::from(connectivity)) {
         return Err(ImageError::Kernel);
     }
     let mut parents = crate::types::filled(
-        slab_parent_len::<L>(src.shape())?,
+        slab_parent_len::<L>(src.shape().spatial()?)?,
         L::checked(0).ok_or(ImageError::Overflow)?,
     )?;
     label_with_workspace_into(src, connectivity, &mut parents, dst)
 }
 
-/// Label nonzero voxels with connectivity 1, 2 or 3. Reserve ceil(N/2)+1 parents.
+/// Label nonzero samples using the chosen connectivity. Reserve ceil(N/2)+1 parents.
 ///
 /// # Arguments
 ///
 /// * `src` — Complete mask. Zero is background and nonzero is foreground.
-/// * `connectivity` — 1 includes faces, 2 adds edges and 3 includes all 26 neighbors.
+/// * `connectivity` — In 2D, 1 or 2 selects four or eight neighbors. In 3D, 1, 2 or 3 selects 6, 18 or 26 neighbors.
 /// * `parents` — Mutable table with `label_workspace_len(shape)?` entries including background.
 /// * `dst` — Writable view of the target shape, with one result per output position.
-pub fn label_with_workspace_into<T: OrderedSample, L: Label>(
-    src: View<T, 3>,
+pub fn label_with_workspace_into<T: OrderedSample, L: Label, const D: usize>(
+    src: View<T, D>,
     connectivity: u8,
     parents: &mut [L],
-    dst: ViewMut<L, 3>,
+    dst: ViewMut<L, D>,
 ) -> Result<usize> {
     label_windowed_into(whole(src, &dst)?, connectivity, parents, dst)
 }
-/// Return the parent entry count for a whole volume, including background.
+/// Return the parent entry count for a complete plane or volume, including background.
 ///
 /// # Arguments
 ///
 /// * `shape` — Logical image dimensions in array order, fastest axis last.
-pub fn label_workspace_len(shape: Shape<3>) -> Result<usize> {
-    slab_parent_len::<u32>(shape)
+pub fn label_workspace_len<const D: usize>(shape: Shape<D>) -> Result<usize> {
+    slab_parent_len::<u32>(shape.spatial()?)
 }
 
 fn root<L: Label>(parents: &mut [L], mut x: usize) -> usize {
@@ -134,49 +137,48 @@ impl Label for usize {
     }
 }
 
-/// Label nonzero components in a fully covered domain using caller-provided parent storage.
+/// Label four-connected pixels or six-connected voxels across a complete borrowed domain.
 ///
 /// # Arguments
 ///
 /// * `src` — Complete logical domain. All owners must be present.
 /// * `parents` — Mutable table with `label_workspace_len(shape)?` entries including background.
 /// * `dst` — Contiguous, zero-origin labels covering the complete domain. Zero is background.
-pub fn connected_components_windowed_into(
-    src: Window<u8, 3>,
+pub fn connected_components_windowed_into<const D: usize>(
+    src: Window<u8, D>,
     parents: &mut [u32],
-    dst: ViewMut<u32, 3>,
+    dst: ViewMut<u32, D>,
 ) -> Result<u32> {
     Ok(label_windowed_into(src, 1, parents, dst)? as u32)
 }
 
-/// Label connected foreground in a borrowed image using faces (1), faces and edges (2), or all
-/// neighbors (3).
+/// Label foreground components across chunk boundaries with the chosen connectivity.
 /// Supply the entire domain, a parent table and a contiguous, zero-origin
 /// output view. The window may span multiple independent owners.
 ///
 /// # Arguments
 ///
 /// * `src` — Complete logical domain. All owners must be present.
-/// * `connectivity` — 1 includes faces, 2 adds edges and 3 includes all 26 neighbors.
+/// * `connectivity` — In 2D, 1 or 2 selects four or eight neighbors. In 3D, 1, 2 or 3 selects 6, 18 or 26 neighbors.
 /// * `parents` — Mutable table with `label_workspace_len(shape)?` entries including background.
 /// * `dst` — Contiguous, zero-origin labels covering the complete domain. Zero is background.
-pub fn label_windowed_into<T: crate::OrderedSample, L: Label>(
-    src: Window<T, 3>,
+pub fn label_windowed_into<T: crate::OrderedSample, L: Label, const D: usize>(
+    src: Window<T, D>,
     connectivity: u8,
     parents: &mut [L],
-    dst: ViewMut<L, 3>,
+    dst: ViewMut<L, D>,
 ) -> Result<usize> {
     let labels = dst.packed_for(src.shape())?;
     match connectivity {
-        1 => label::<_, _, 1>(src, false, labels, parents),
-        2 => label::<_, _, 2>(src, false, labels, parents),
-        3 => label::<_, _, 3>(src, false, labels, parents),
+        1 => label::<_, _, D, 1>(src, false, labels, parents),
+        2 => label::<_, _, D, 2>(src, false, labels, parents),
+        3 if D == 3 => label::<_, _, D, 3>(src, false, labels, parents),
         _ => Err(ImageError::Kernel),
     }
 }
 
-fn label<T: crate::OrderedSample, L: Label, const K: u8>(
-    src: Window<T, 3>,
+fn label<T: crate::OrderedSample, L: Label, const D: usize, const K: u8>(
+    src: Window<T, D>,
     invert: bool,
     labels: &mut [L],
     parents: &mut [L],
@@ -191,14 +193,16 @@ fn label<T: crate::OrderedSample, L: Label, const K: u8>(
     if parents.len() <= limit {
         return Err(ImageError::Workspace);
     }
-    let domain = Region::new([0; 3], shape)?;
-    src.require(domain, [0; 3])?;
-    let [_, h, w] = shape.extents().map(|v| v as usize);
+    let domain = Region::new([0; D], shape)?;
+    src.require(domain, [0; D])?;
+    let [_, h, w] = shape.spatial()?.extents().map(|v| v as usize);
     let mut next = 0;
-    for [z, y, _] in domain.rows() {
+    for mut pos in domain.rows() {
+        let [z, y, _] = crate::region::spatial(pos, 0)?;
         let mut x = 0;
         while x < w {
-            for &value in src.span([z, y, x as u64]) {
+            pos[D - 1] = x as u64;
+            for &value in src.span(pos) {
                 let i = (z as usize * h + y as usize) * w + x;
                 let mut id = 0;
                 if value.nonzero() != invert {
@@ -366,7 +370,11 @@ impl ObjectFilter {
 }
 
 #[inline]
-fn filter_volume(src: View<u8, 3>, edit: ObjectFilter, dst: ViewMut<u8, 3>) -> Result<()> {
+fn filter_volume<const D: usize>(
+    src: View<u8, D>,
+    edit: ObjectFilter,
+    dst: ViewMut<u8, D>,
+) -> Result<()> {
     let window = matching(src, &dst)?;
     let dst = dst.into_packed()?;
     edit.parameters()?;
@@ -377,8 +385,8 @@ fn filter_volume(src: View<u8, 3>, edit: ObjectFilter, dst: ViewMut<u8, 3>) -> R
     filter_objects(window, edit, &mut labels, &mut parents, &mut sizes, dst)
 }
 
-fn filter_objects(
-    src: Window<u8, 3>,
+fn filter_objects<const D: usize>(
+    src: Window<u8, D>,
     edit: ObjectFilter,
     labels: &mut [u32],
     parents: &mut [u32],
@@ -392,26 +400,29 @@ fn filter_objects(
     if sizes.len() < label_workspace_len(src.shape())? {
         return Err(ImageError::Workspace);
     }
-    let count = label::<_, _, 1>(src, holes, labels, parents)?;
+    let count = label::<_, _, D, 1>(src, holes, labels, parents)?;
     sizes[..=count].fill(0);
-    let [d, h, w] = src.shape().extents().map(|v| v as usize);
+    let [d, h, w] = src.shape().spatial()?.extents().map(|v| v as usize);
     for (i, &id) in labels.iter().enumerate() {
         if id == 0 {
             continue;
         }
         let (x, y, z) = (i % w, i / w % h, i / (w * h));
         let size = &mut sizes[id as usize];
-        if holes && (x == 0 || x + 1 == w || y == 0 || y + 1 == h || z == 0 || z + 1 == d) {
+        // In XY the physical image border closes background regions.
+        if D == 3 && holes && (x == 0 || x + 1 == w || y == 0 || y + 1 == h || z == 0 || z + 1 == d)
+        {
             *size = u64::MAX;
         } else {
             *size = size.saturating_add(1)
         }
     }
     let mut i = 0;
-    for [z, y, _] in src.region().rows() {
+    for mut pos in src.region().rows() {
         let mut x = 0;
         while x < w {
-            let row = src.span([z, y, x as u64]);
+            pos[D - 1] = x as u64;
+            let row = src.span(pos);
             for &original in row {
                 let id = labels[i] as usize;
                 dst[i] = if id != 0 && sizes[id] <= u64::from(limit) {
@@ -427,46 +438,61 @@ fn filter_objects(
     Ok(())
 }
 
-/// Remove face-connected foreground objects containing at most `limit` voxels.
+/// Remove foreground objects containing at most `limit` samples.
+/// Use four neighbors on a plane and six in a volume.
 /// All nonzero bytes count as foreground. Larger objects keep their original values.
-/// The call reserves one UInt32 label per voxel plus parent and size tables.
+/// The call reserves one UInt32 label per sample plus parent and size tables.
 /// Use [remove_small_objects_with_workspace_into] to reuse these buffers.
 ///
-/// * `src` — Complete 3D mask.
+/// * `src` — Complete YX or ZYX mask.
 /// * `limit` — Inclusive size cutoff from zero through `i32::MAX`.
 /// * `dst` — Matching contiguous output mask.
-pub fn remove_small_objects(src: View<u8, 3>, limit: u32, dst: ViewMut<u8, 3>) -> Result<()> {
+pub fn remove_small_objects<const D: usize>(
+    src: View<u8, D>,
+    limit: u32,
+    dst: ViewMut<u8, D>,
+) -> Result<()> {
     filter_volume(src, ObjectFilter::RemoveSmall(limit), dst)
 }
 
-/// Fill enclosed, face-connected regions of zeros containing at most `limit` voxels.
-/// Regions touching any outer face stay zero. On a volume with a singleton
-/// axis every voxel touches a face.
-/// The call reserves one UInt32 label per voxel plus parent and size tables.
+/// Fill connected regions of zeros containing at most `limit` samples.
+/// On a YX image the border closes each four-connected region. A region
+/// touching an edge or corner qualifies, even if it covers the entire image.
+/// Only pixels inside the image count toward the limit.
+///
+/// In a ZYX volume a six-connected region touching any outer face stays
+/// zero. This includes every voxel when the volume has a singleton axis.
+///
+/// The call reserves one UInt32 label per sample plus parent and size tables.
 /// Use [fill_holes_with_workspace_into] to reuse these buffers.
 ///
-/// * `src` — Complete 3D mask.
+/// * `src` — Complete YX or ZYX mask.
 /// * `limit` — Inclusive size cutoff from zero through `i32::MAX`.
 /// * `value` — Nonzero byte written into each selected hole.
 /// * `dst` — Matching contiguous output mask.
-pub fn fill_holes(src: View<u8, 3>, limit: u32, value: u8, dst: ViewMut<u8, 3>) -> Result<()> {
+pub fn fill_holes<const D: usize>(
+    src: View<u8, D>,
+    limit: u32,
+    value: u8,
+    dst: ViewMut<u8, D>,
+) -> Result<()> {
     filter_volume(src, ObjectFilter::FillHoles(limit, value), dst)
 }
 
 /// Perform [remove_small_objects] with caller-owned workspace.
 ///
-/// * `src` — Complete 3D mask.
+/// * `src` — Complete YX or ZYX mask.
 /// * `limit` — Inclusive size cutoff from zero through `i32::MAX`.
-/// * `labels` — One label per voxel.
+/// * `labels` — One label per sample.
 /// * `parents`, `sizes` — At least [label_workspace_len] entries each.
 /// * `dst` — Matching contiguous output mask.
-pub fn remove_small_objects_with_workspace_into(
-    src: View<u8, 3>,
+pub fn remove_small_objects_with_workspace_into<const D: usize>(
+    src: View<u8, D>,
     limit: u32,
     labels: &mut [u32],
     parents: &mut [u32],
     sizes: &mut [u64],
-    dst: ViewMut<u8, 3>,
+    dst: ViewMut<u8, D>,
 ) -> Result<()> {
     filter_objects(
         matching(src, &dst)?,
@@ -480,20 +506,20 @@ pub fn remove_small_objects_with_workspace_into(
 
 /// Perform [fill_holes] with caller-owned workspace.
 ///
-/// * `src` — Complete 3D mask.
+/// * `src` — Complete YX or ZYX mask.
 /// * `limit` — Inclusive size cutoff from zero through `i32::MAX`.
 /// * `value` — Nonzero byte written into each selected hole.
-/// * `labels` — One label per voxel.
+/// * `labels` — One label per sample.
 /// * `parents`, `sizes` — At least [label_workspace_len] entries each.
 /// * `dst` — Matching contiguous output mask.
-pub fn fill_holes_with_workspace_into(
-    src: View<u8, 3>,
+pub fn fill_holes_with_workspace_into<const D: usize>(
+    src: View<u8, D>,
     limit: u32,
     value: u8,
     labels: &mut [u32],
     parents: &mut [u32],
     sizes: &mut [u64],
-    dst: ViewMut<u8, 3>,
+    dst: ViewMut<u8, D>,
 ) -> Result<()> {
     filter_objects(
         matching(src, &dst)?,
@@ -505,15 +531,15 @@ pub fn fill_holes_with_workspace_into(
     )
 }
 
-/// Perform [remove_small_objects] across borrowed chunks of the same volume.
+/// Perform [remove_small_objects] across borrowed chunks of one image.
 ///
-/// * `src` — Window covering the complete 3D mask. Only physical faces are exterior.
+/// * `src` — Window covering the complete YX or ZYX mask. Chunk seams do not close regions.
 /// * `limit` — Inclusive size cutoff from zero through `i32::MAX`.
-/// * `labels` — One label per voxel.
+/// * `labels` — One label per sample.
 /// * `parents`, `sizes` — At least [label_workspace_len] entries each.
-/// * `dst` — One byte per voxel in contiguous ZYX order.
-pub fn remove_small_objects_windowed_into(
-    src: Window<u8, 3>,
+/// * `dst` — One byte per sample in contiguous YX or ZYX order.
+pub fn remove_small_objects_windowed_into<const D: usize>(
+    src: Window<u8, D>,
     limit: u32,
     labels: &mut [u32],
     parents: &mut [u32],
@@ -530,16 +556,16 @@ pub fn remove_small_objects_windowed_into(
     )
 }
 
-/// Perform [fill_holes] across borrowed chunks of the same volume.
+/// Perform [fill_holes] across borrowed chunks of one image.
 ///
-/// * `src` — Window covering the complete 3D mask. Only physical faces are exterior.
+/// * `src` — Window covering the complete YX or ZYX mask. Chunk seams do not close regions.
 /// * `limit` — Inclusive size cutoff from zero through `i32::MAX`.
 /// * `value` — Nonzero byte written into each selected hole.
-/// * `labels` — One label per voxel.
+/// * `labels` — One label per sample.
 /// * `parents`, `sizes` — At least [label_workspace_len] entries each.
-/// * `dst` — One byte per voxel in contiguous ZYX order.
-pub fn fill_holes_windowed_into(
-    src: Window<u8, 3>,
+/// * `dst` — One byte per sample in contiguous YX or ZYX order.
+pub fn fill_holes_windowed_into<const D: usize>(
+    src: Window<u8, D>,
     limit: u32,
     value: u8,
     labels: &mut [u32],

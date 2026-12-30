@@ -1,5 +1,7 @@
 # Fourier transforms and reusable plans
 
+See [planar images in Rust](planar.md) for YX real and complex Fourier transforms.
+
 Experimental, single worker. Follow [spectral conventions](spectra.md) and
 the [memory analysis](../../notes/fft-comparison.md). The test suite retains an
 independent transform. Scope is resident Python XYZ and independently

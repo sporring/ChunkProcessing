@@ -31,17 +31,17 @@ type Result<T> = std::result::Result<T, ImageError>;
 type C = Complex32;
 type Contiguous = [Arc<dyn Fft<f32>>; 2];
 
-fn dense<T>(src: View<'_, T, 3>) -> Result<&[T]> {
+fn dense<T, const D: usize>(src: View<'_, T, D>) -> Result<&[T]> {
     src.packed(src.region()).ok_or(Layout)
 }
 
-fn dense_mut<'a, T>(dst: &'a mut ViewMut<T, 3>) -> Result<&'a mut [T]> {
+fn dense_mut<'a, T, const D: usize>(dst: &'a mut ViewMut<T, D>) -> Result<&'a mut [T]> {
     dst.packed_mut(dst.region()).ok_or(Layout)
 }
 
-fn real_plan(spatial: Shape<3>, spectrum: Shape<3>) -> Result<Plan> {
-    let [d, h, w] = spatial.extents();
-    if spectrum.extents() != [d, h, w / 2 + 1] {
+fn real_plan<const D: usize>(spatial: Shape<D>, spectrum: Shape<D>) -> Result<Plan> {
+    let [d, h, w] = spatial.spatial()?.extents();
+    if spectrum.spatial()?.extents() != [d, h, w / 2 + 1] {
         return Err(Layout);
     }
     Plan::real(spatial)
@@ -54,13 +54,16 @@ fn real_plan(spatial: Shape<3>, spectrum: Shape<3>) -> Result<Plan> {
 /// # Arguments
 ///
 /// * `src` — Borrowed samples in contiguous row-major order.
-/// * `dst` — Complex bins in ZYX order with X length floor(W/2) + 1.
-pub fn forward_real_into(src: View<f32, 3>, mut dst: ViewMut<Complex32, 3>) -> Result<()> {
+/// * `dst` — Complex bins in YX or ZYX order with X length floor(W/2) + 1.
+pub fn forward_real_into<const D: usize>(
+    src: View<f32, D>,
+    mut dst: ViewMut<Complex32, D>,
+) -> Result<()> {
     let shape = src.region().shape();
     let spectrum = dst.region().shape();
     let (src, dst) = (dense(src)?, dense_mut(&mut dst)?);
     let plan = real_plan(shape, spectrum)?;
-    let mut row = crate::types::filled(shape.extents()[2] as usize, 0.)?;
+    let mut row = crate::types::filled(shape.extents()[D - 1] as usize, 0.)?;
     plan.forward_real_into(src, &mut row, &mut plan.scratch(false)?, dst)
 }
 
@@ -74,9 +77,9 @@ pub fn forward_real_into(src: View<f32, 3>, mut dst: ViewMut<Complex32, 3>) -> R
 ///
 /// * `src` — Writable contiguous image. Its contents are unspecified after execution.
 /// * `dst` — Complex spectrum of shape `[D, H, W / 2 + 1]`, with integer division.
-pub fn forward_real_destructive_into(
-    mut src: ViewMut<f32, 3>,
-    mut dst: ViewMut<Complex32, 3>,
+pub fn forward_real_destructive_into<const D: usize>(
+    mut src: ViewMut<f32, D>,
+    mut dst: ViewMut<Complex32, D>,
 ) -> Result<()> {
     let shape = src.region().shape();
     let spectrum = dst.region().shape();
@@ -87,7 +90,7 @@ pub fn forward_real_destructive_into(
 
 /// Reconstruct a real image in `dst` using the packed spectrum in `src` as workspace.
 ///
-/// The inverse Z and Y passes reuse `src` for intermediate values. The final
+/// The inverse Y pass and any preceding inverse Z pass reuse `src` for intermediate values. The final
 /// X pass writes normalized real samples to `dst`. This saves a full spectrum
 /// copy. Use [`inverse_real_into`] if you need the original spectrum again.
 ///
@@ -95,9 +98,9 @@ pub fn forward_real_destructive_into(
 ///
 /// * `src` — Writable packed spectrum. Its contents are unspecified after execution.
 /// * `dst` — Spatial samples at the original width, including odd widths.
-pub fn inverse_real_destructive_into(
-    mut src: ViewMut<Complex32, 3>,
-    mut dst: ViewMut<f32, 3>,
+pub fn inverse_real_destructive_into<const D: usize>(
+    mut src: ViewMut<Complex32, D>,
+    mut dst: ViewMut<f32, D>,
 ) -> Result<()> {
     let shape = dst.region().shape();
     let spectrum = src.region().shape();
@@ -114,7 +117,10 @@ pub fn inverse_real_destructive_into(
 ///
 /// * `src` — Borrowed spectrum in unshifted frequency order.
 /// * `dst` — Spatial samples at the original width, including odd widths.
-pub fn inverse_real_into(src: View<Complex32, 3>, mut dst: ViewMut<f32, 3>) -> Result<()> {
+pub fn inverse_real_into<const D: usize>(
+    src: View<Complex32, D>,
+    mut dst: ViewMut<f32, D>,
+) -> Result<()> {
     let shape = dst.region().shape();
     let spectrum = src.region().shape();
     let (src, dst) = (dense(src)?, dense_mut(&mut dst)?);
@@ -127,30 +133,36 @@ pub fn inverse_real_into(src: View<Complex32, 3>, mut dst: ViewMut<f32, 3>) -> R
     plan.inverse_real_destructive_into(&mut copy, &mut plan.scratch(true)?, dst)
 }
 
-/// Compute the unscaled Fourier transform of a complex volume, preserving the input.
+/// Compute the unscaled Fourier transform of a complex image, preserving the input.
 ///
 /// # Arguments
 ///
-/// * `src` — Contiguous complex samples in ZYX order.
+/// * `src` — Contiguous complex samples in YX or ZYX order.
 /// * `dst` — Separate full spectrum of the same shape.
-pub fn forward_into(src: View<Complex32, 3>, dst: ViewMut<Complex32, 3>) -> Result<()> {
+pub fn forward_into<const D: usize>(
+    src: View<Complex32, D>,
+    dst: ViewMut<Complex32, D>,
+) -> Result<()> {
     transform_into(src, false, dst)
 }
 
-/// Reconstruct a complex volume from a full spectrum, dividing by the sample count.
+/// Reconstruct a complex image from a full spectrum, dividing by the sample count.
 ///
 /// # Arguments
 ///
 /// * `src` — Contiguous unshifted complex spectrum, preserved on return.
 /// * `dst` — Separate complex image of the same shape.
-pub fn inverse_into(src: View<Complex32, 3>, dst: ViewMut<Complex32, 3>) -> Result<()> {
+pub fn inverse_into<const D: usize>(
+    src: View<Complex32, D>,
+    dst: ViewMut<Complex32, D>,
+) -> Result<()> {
     transform_into(src, true, dst)
 }
 
-fn transform_into(
-    src: View<Complex32, 3>,
+fn transform_into<const D: usize>(
+    src: View<Complex32, D>,
     inverse: bool,
-    mut dst: ViewMut<Complex32, 3>,
+    mut dst: ViewMut<Complex32, D>,
 ) -> Result<()> {
     let shape = src.region().shape();
     if shape != dst.region().shape() {
@@ -165,8 +177,8 @@ fn transform_into(
 ///
 /// # Arguments
 ///
-/// * `data` — Contiguous complex volume in ZYX order.
-pub fn forward_in_place(data: ViewMut<Complex32, 3>) -> Result<()> {
+/// * `data` — Contiguous complex image in YX or ZYX order.
+pub fn forward_in_place<const D: usize>(data: ViewMut<Complex32, D>) -> Result<()> {
     transform_in_place(data, false)
 }
 
@@ -174,12 +186,15 @@ pub fn forward_in_place(data: ViewMut<Complex32, 3>) -> Result<()> {
 ///
 /// # Arguments
 ///
-/// * `data` — Contiguous unshifted spectrum in ZYX order.
-pub fn inverse_in_place(data: ViewMut<Complex32, 3>) -> Result<()> {
+/// * `data` — Contiguous unshifted spectrum in YX or ZYX order.
+pub fn inverse_in_place<const D: usize>(data: ViewMut<Complex32, D>) -> Result<()> {
     transform_in_place(data, true)
 }
 
-fn transform_in_place(mut data: ViewMut<Complex32, 3>, inverse: bool) -> Result<()> {
+fn transform_in_place<const D: usize>(
+    mut data: ViewMut<Complex32, D>,
+    inverse: bool,
+) -> Result<()> {
     let shape = data.region().shape();
     let data = dense_mut(&mut data)?;
     let plan = Plan::complex(shape)?;
@@ -269,8 +284,8 @@ impl Plan {
     /// # Arguments
     ///
     /// * `shape` — Logical image dimensions in array order, fastest axis last.
-    pub fn real(shape: Shape<3>) -> Result<Self> {
-        let shape = shape.local_extents()?;
+    pub fn real<const D: usize>(shape: Shape<D>) -> Result<Self> {
+        let shape = shape.spatial()?.local_extents()?;
         validate(&shape)?;
         let mut r = RealFftPlanner::new();
         Ok(Self(Transform::Real(
@@ -285,8 +300,8 @@ impl Plan {
     /// # Arguments
     ///
     /// * `shape` — Logical image dimensions in array order, fastest axis last.
-    pub fn complex(shape: Shape<3>) -> Result<Self> {
-        let shape = shape.local_extents()?;
+    pub fn complex<const D: usize>(shape: Shape<D>) -> Result<Self> {
+        let shape = shape.spatial()?.local_extents()?;
         validate(&shape)?;
         let mut planner = FftPlanner::new();
         let x = [
@@ -381,7 +396,7 @@ impl Plan {
     /// * `src` — Borrowed samples in contiguous row-major order.
     /// * `row` — Reusable real buffer for at least one row of width W.
     /// * `work` — At least [`Self::forward_work_len`] complex scratch elements.
-    /// * `dst` — Complex bins in ZYX order with X length floor(W/2) + 1.
+    /// * `dst` — Complex bins in YX or ZYX order with X length floor(W/2) + 1.
     pub fn forward_real_into(
         &self,
         src: &[f32],
@@ -521,7 +536,7 @@ impl Plan {
         Ok(())
     }
 
-    /// Compute the unscaled Fourier transform of a complex volume, preserving the input.
+    /// Compute the unscaled Fourier transform of a complex image, preserving the input.
     ///
     /// # Arguments
     ///
@@ -532,7 +547,7 @@ impl Plan {
         self.transform_into(src, false, work, dst)
     }
 
-    /// Reconstruct a complex volume from a full spectrum, dividing by the sample count.
+    /// Reconstruct a complex image from a full spectrum, dividing by the sample count.
     ///
     /// # Arguments
     ///
@@ -567,7 +582,7 @@ impl Plan {
         Ok(())
     }
 
-    /// Replace a complex volume or interleaved 1D batch with its unscaled Fourier transform.
+    /// Replace a complex image or interleaved 1D batch with its unscaled Fourier transform.
     ///
     /// # Arguments
     ///

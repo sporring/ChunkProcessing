@@ -67,6 +67,9 @@ Streaming one output plane from a volume preserves its 3D support. Use a
 descriptor-only adaptation to share a kernel where omitting Z is exact.
 Where rank changes the mathematics, such as a Hessian or corner response,
 compute the corresponding [planar operation](spec/operations/planar.md).
+For planar hole filling the XY border closes background regions. This rule
+belongs to that operation alone. It adds no exterior samples to distances
+or filters and never applies at an internal storage seam.
 
 > **Expose mathematical coordinates in XYZ order throughout the public interface, retain ZYX for image storage and indexing, and use named components wherever ambiguity arises.**
 

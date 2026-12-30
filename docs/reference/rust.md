@@ -2490,8 +2490,8 @@ Negate each imaginary component and preserve the real part.
 ### `fft::forward_in_place`
 
 ```rust
-pub fn forward_in_place(
-    data: ViewMut<'_, Complex32, 3>,
+pub fn forward_in_place<const D: usize>(
+    data: ViewMut<'_, Complex32, D>,
 ) -> Result<(), ImageError>
 ```
 
@@ -2499,30 +2499,30 @@ Replace a complex image with its unscaled Fourier spectrum.
 
 **Arguments**
 
-- `data` — Contiguous complex volume in ZYX order.
+- `data` — Contiguous complex image in YX or ZYX order.
 
 ### `fft::forward_into`
 
 ```rust
-pub fn forward_into(
-    src: View<'_, Complex32, 3>,
-    dst: ViewMut<'_, Complex32, 3>,
+pub fn forward_into<const D: usize>(
+    src: View<'_, Complex32, D>,
+    dst: ViewMut<'_, Complex32, D>,
 ) -> Result<(), ImageError>
 ```
 
-Compute the unscaled Fourier transform of a complex volume, preserving the input.
+Compute the unscaled Fourier transform of a complex image, preserving the input.
 
 **Arguments**
 
-- `src` — Contiguous complex samples in ZYX order.
+- `src` — Contiguous complex samples in YX or ZYX order.
 - `dst` — Separate full spectrum of the same shape.
 
 ### `fft::forward_real_into`
 
 ```rust
-pub fn forward_real_into(
-    src: View<'_, f32, 3>,
-    dst: ViewMut<'_, Complex32, 3>,
+pub fn forward_real_into<const D: usize>(
+    src: View<'_, f32, D>,
+    dst: ViewMut<'_, Complex32, D>,
 ) -> Result<(), ImageError>
 ```
 
@@ -2531,13 +2531,13 @@ Transform real samples into a packed spectrum of shape `[D,H,W/2+1]`. Preserves 
 **Arguments**
 
 - `src` — Borrowed samples in contiguous row-major order.
-- `dst` — Complex bins in ZYX order with X length floor(W/2) + 1.
+- `dst` — Complex bins in YX or ZYX order with X length floor(W/2) + 1.
 
 ### `fft::inverse_in_place`
 
 ```rust
-pub fn inverse_in_place(
-    data: ViewMut<'_, Complex32, 3>,
+pub fn inverse_in_place<const D: usize>(
+    data: ViewMut<'_, Complex32, D>,
 ) -> Result<(), ImageError>
 ```
 
@@ -2545,18 +2545,18 @@ Replace a full complex spectrum with its normalized inverse transform.
 
 **Arguments**
 
-- `data` — Contiguous unshifted spectrum in ZYX order.
+- `data` — Contiguous unshifted spectrum in YX or ZYX order.
 
 ### `fft::inverse_into`
 
 ```rust
-pub fn inverse_into(
-    src: View<'_, Complex32, 3>,
-    dst: ViewMut<'_, Complex32, 3>,
+pub fn inverse_into<const D: usize>(
+    src: View<'_, Complex32, D>,
+    dst: ViewMut<'_, Complex32, D>,
 ) -> Result<(), ImageError>
 ```
 
-Reconstruct a complex volume from a full spectrum, dividing by the sample count.
+Reconstruct a complex image from a full spectrum, dividing by the sample count.
 
 **Arguments**
 
@@ -2566,9 +2566,9 @@ Reconstruct a complex volume from a full spectrum, dividing by the sample count.
 ### `fft::inverse_real_into`
 
 ```rust
-pub fn inverse_real_into(
-    src: View<'_, Complex32, 3>,
-    dst: ViewMut<'_, f32, 3>,
+pub fn inverse_real_into<const D: usize>(
+    src: View<'_, Complex32, D>,
+    dst: ViewMut<'_, f32, D>,
 ) -> Result<(), ImageError>
 ```
 
@@ -2582,9 +2582,9 @@ Reconstruct a real image in `dst` while preserving the original spectrum in `src
 ### `fft::shift_into`
 
 ```rust
-pub fn shift_into(
-    src: View<'_, Complex32, 3>,
-    dst: ViewMut<'_, Complex32, 3>,
+pub fn shift_into<const D: usize>(
+    src: View<'_, Complex32, D>,
+    dst: ViewMut<'_, Complex32, D>,
 ) -> Result<(), ImageError>
 ```
 
@@ -2602,9 +2602,9 @@ Shift each frequency axis into a separate destination. Both views must be contig
 #### `fft::forward_real_destructive_into`
 
 ```rust
-pub fn forward_real_destructive_into(
-    src: ViewMut<'_, f32, 3>,
-    dst: ViewMut<'_, Complex32, 3>,
+pub fn forward_real_destructive_into<const D: usize>(
+    src: ViewMut<'_, f32, D>,
+    dst: ViewMut<'_, Complex32, D>,
 ) -> Result<(), ImageError>
 ```
 
@@ -2620,15 +2620,15 @@ This lends each X row directly to the FFT, avoiding a temporary row and a copy o
 #### `fft::inverse_real_destructive_into`
 
 ```rust
-pub fn inverse_real_destructive_into(
-    src: ViewMut<'_, Complex32, 3>,
-    dst: ViewMut<'_, f32, 3>,
+pub fn inverse_real_destructive_into<const D: usize>(
+    src: ViewMut<'_, Complex32, D>,
+    dst: ViewMut<'_, f32, D>,
 ) -> Result<(), ImageError>
 ```
 
 Reconstruct a real image in `dst` using the packed spectrum in `src` as workspace.
 
-The inverse Z and Y passes reuse `src` for intermediate values. The final X pass writes normalized real samples to `dst`. This saves a full spectrum copy. Use `inverse_real_into` if you need the original spectrum again.
+The inverse Y pass and any preceding inverse Z pass reuse `src` for intermediate values. The final X pass writes normalized real samples to `dst`. This saves a full spectrum copy. Use `inverse_real_into` if you need the original spectrum again.
 
 **Arguments**
 
@@ -2648,7 +2648,7 @@ Immutable, shareable transform. Planning allocates tables. Execution borrows onl
 ##### `Plan::real`
 
 ```rust
-pub fn real(shape: Shape<3>) -> Result<Self, ImageError>
+pub fn real<const D: usize>(shape: Shape<D>) -> Result<Self, ImageError>
 ```
 
 Prepare a reusable Fourier transform between real images and packed complex spectra. Keep the original width for the inverse.
@@ -2660,7 +2660,7 @@ Prepare a reusable Fourier transform between real images and packed complex spec
 ##### `Plan::complex`
 
 ```rust
-pub fn complex(shape: Shape<3>) -> Result<Self, ImageError>
+pub fn complex<const D: usize>(shape: Shape<D>) -> Result<Self, ImageError>
 ```
 
 Prepare forward and inverse Fourier transforms for complex data with a full spectrum.
@@ -2716,7 +2716,7 @@ Compute the packed Fourier spectrum of a real image while preserving the input. 
 - `src` — Borrowed samples in contiguous row-major order.
 - `row` — Reusable real buffer for at least one row of width W.
 - `work` — At least `Self::forward_work_len` complex scratch elements.
-- `dst` — Complex bins in ZYX order with X length floor(W/2) + 1.
+- `dst` — Complex bins in YX or ZYX order with X length floor(W/2) + 1.
 
 ##### `Plan::forward_real_destructive_into`
 
@@ -2790,7 +2790,7 @@ pub fn forward_into(
 ) -> Result<(), ImageError>
 ```
 
-Compute the unscaled Fourier transform of a complex volume, preserving the input.
+Compute the unscaled Fourier transform of a complex image, preserving the input.
 
 **Arguments**
 
@@ -2809,7 +2809,7 @@ pub fn inverse_into(
 ) -> Result<(), ImageError>
 ```
 
-Reconstruct a complex volume from a full spectrum, dividing by the sample count.
+Reconstruct a complex image from a full spectrum, dividing by the sample count.
 
 **Arguments**
 
@@ -2827,7 +2827,7 @@ pub fn forward_in_place(
 ) -> Result<(), ImageError>
 ```
 
-Replace a complex volume or interleaved 1D batch with its unscaled Fourier transform.
+Replace a complex image or interleaved 1D batch with its unscaled Fourier transform.
 
 **Arguments**
 
@@ -4186,13 +4186,13 @@ assert_eq!(present, [1]); // true
 ### `morphology::connected_components_into`
 
 ```rust
-pub fn connected_components_into(
-    src: View<'_, u8, 3>,
-    dst: ViewMut<'_, u32, 3>,
+pub fn connected_components_into<const D: usize>(
+    src: View<'_, u8, D>,
+    dst: ViewMut<'_, u32, D>,
 ) -> Result<u32, ImageError>
 ```
 
-Label six-connected foreground components and return their count. The temporary parent table holds ceil(N/2) + 1 UInt32 entries for N pixels.
+Count and label foreground components with four neighbors in 2D and six in 3D. The temporary parent table holds ceil(N/2) + 1 UInt32 entries for N pixels.
 
 **Arguments**
 
@@ -4211,13 +4211,13 @@ assert_eq!((n,labels),(2,[1,0,0,2])); // true
 ### `morphology::edt_into`
 
 ```rust
-pub fn edt_into<T: OrderedSample>(
-    src: View<'_, T, 3>,
-    dst: ViewMut<'_, f64, 3>,
+pub fn edt_into<T: OrderedSample, const D: usize>(
+    src: View<'_, T, D>,
+    dst: ViewMut<'_, f64, D>,
 ) -> Result<(), ImageError>
 ```
 
-Compute the Euclidean distance to the nearest zero sample on a unit grid. Use contiguous, zero-origin views. If every sample is foreground, distances are measured from a virtual site at `(-1, 0, 0)`. One temporary line holds three Float64 values per position along the longest axis.
+Compute the Euclidean distance to the nearest zero sample on a unit grid. Use contiguous, zero-origin views. If every sample is foreground, distances are measured from YX `(-1, 0)` or ZYX `(-1, 0, 0)`. One temporary line holds three Float64 values per position along the longest axis.
 
 **Arguments**
 
@@ -4236,17 +4236,21 @@ assert_eq!(distances, [0., 1., 2., 1., 2f64.sqrt(), 5f64.sqrt()]); // true
 ### `morphology::fill_holes`
 
 ```rust
-pub fn fill_holes(
-    src: View<'_, u8, 3>,
+pub fn fill_holes<const D: usize>(
+    src: View<'_, u8, D>,
     limit: u32,
     value: u8,
-    dst: ViewMut<'_, u8, 3>,
+    dst: ViewMut<'_, u8, D>,
 ) -> Result<(), ImageError>
 ```
 
-Fill enclosed, face-connected regions of zeros containing at most `limit` voxels. Regions touching any outer face stay zero. On a volume with a singleton axis every voxel touches a face. The call reserves one UInt32 label per voxel plus parent and size tables. Use `fill_holes_with_workspace_into` to reuse these buffers.
+Fill connected regions of zeros containing at most `limit` samples. On a YX image the border closes each four-connected region. A region touching an edge or corner qualifies, even if it covers the entire image. Only pixels inside the image count toward the limit.
 
-- `src` — Complete 3D mask.
+In a ZYX volume a six-connected region touching any outer face stays zero. This includes every voxel when the volume has a singleton axis.
+
+The call reserves one UInt32 label per sample plus parent and size tables. Use `fill_holes_with_workspace_into` to reuse these buffers.
+
+- `src` — Complete YX or ZYX mask.
 - `limit` — Inclusive size cutoff from zero through `i32::MAX`.
 - `value` — Nonzero byte written into each selected hole.
 - `dst` — Matching contiguous output mask.
@@ -4340,10 +4344,10 @@ Represent the given index if it fits in this label type.
 ### `morphology::label_into`
 
 ```rust
-pub fn label_into<T: OrderedSample, L: Label>(
-    src: View<'_, T, 3>,
+pub fn label_into<T: OrderedSample, L: Label, const D: usize>(
+    src: View<'_, T, D>,
     connectivity: u8,
-    dst: ViewMut<'_, L, 3>,
+    dst: ViewMut<'_, L, D>,
 ) -> Result<usize, ImageError>
 ```
 
@@ -4352,7 +4356,7 @@ Label nonzero samples with the requested connectivity and return the component c
 **Arguments**
 
 - `src` — Complete mask. Zero is background and nonzero is foreground.
-- `connectivity` — 1 includes faces, 2 adds edges and 3 includes all 26 neighbors.
+- `connectivity` — In 2D, 1 or 2 selects four or eight neighbors. In 3D, 1, 2 or 3 selects 6, 18 or 26 neighbors.
 - `dst` — Writable view of the target shape, with one result per output position.
 
 ### `morphology::maximum_into`
@@ -4576,30 +4580,30 @@ For pooled storage use `Self::apply_with_workspace` with `Operation::BlackTophat
 ### `morphology::remove_small_objects`
 
 ```rust
-pub fn remove_small_objects(
-    src: View<'_, u8, 3>,
+pub fn remove_small_objects<const D: usize>(
+    src: View<'_, u8, D>,
     limit: u32,
-    dst: ViewMut<'_, u8, 3>,
+    dst: ViewMut<'_, u8, D>,
 ) -> Result<(), ImageError>
 ```
 
-Remove face-connected foreground objects containing at most `limit` voxels. All nonzero bytes count as foreground. Larger objects keep their original values. The call reserves one UInt32 label per voxel plus parent and size tables. Use `remove_small_objects_with_workspace_into` to reuse these buffers.
+Remove foreground objects containing at most `limit` samples. Use four neighbors on a plane and six in a volume. All nonzero bytes count as foreground. Larger objects keep their original values. The call reserves one UInt32 label per sample plus parent and size tables. Use `remove_small_objects_with_workspace_into` to reuse these buffers.
 
-- `src` — Complete 3D mask.
+- `src` — Complete YX or ZYX mask.
 - `limit` — Inclusive size cutoff from zero through `i32::MAX`.
 - `dst` — Matching contiguous output mask.
 
 ### `morphology::signed_distance_into`
 
 ```rust
-pub fn signed_distance_into(
-    src: View<'_, u8, 3>,
+pub fn signed_distance_into<const D: usize>(
+    src: View<'_, u8, D>,
     radius: usize,
-    dst: ViewMut<'_, f32, 3>,
+    dst: ViewMut<'_, f32, D>,
 ) -> Result<(), ImageError>
 ```
 
-Compute signed distances within the specified band. Reserve one Float64 field and a line for the complete image. The two planes immediately outside the physical Z faces count as background. X and Y have no virtual frame.
+Compute signed distances within the specified band. Reserve one Float64 field and a line for the complete image. A YX image uses only samples inside the image. A ZYX volume also counts both planes immediately beyond the physical Z faces as background. A missing opposite class within the band gives NaN.
 
 **Arguments**
 
@@ -4937,14 +4941,14 @@ Assign consecutive identifiers to connected components by compacting the active 
 #### `morphology::connected_components_windowed_into`
 
 ```rust
-pub fn connected_components_windowed_into(
-    src: Window<'_, u8, 3>,
+pub fn connected_components_windowed_into<const D: usize>(
+    src: Window<'_, u8, D>,
     parents: &mut [u32],
-    dst: ViewMut<'_, u32, 3>,
+    dst: ViewMut<'_, u32, D>,
 ) -> Result<u32, ImageError>
 ```
 
-Label nonzero components in a fully covered domain using caller-provided parent storage.
+Label four-connected pixels or six-connected voxels across a complete borrowed domain.
 
 **Arguments**
 
@@ -4955,14 +4959,14 @@ Label nonzero components in a fully covered domain using caller-provided parent 
 #### `morphology::connected_components_with_workspace_into`
 
 ```rust
-pub fn connected_components_with_workspace_into(
-    src: View<'_, u8, 3>,
+pub fn connected_components_with_workspace_into<const D: usize>(
+    src: View<'_, u8, D>,
     parents: &mut [u32],
-    dst: ViewMut<'_, u32, 3>,
+    dst: ViewMut<'_, u32, D>,
 ) -> Result<u32, ImageError>
 ```
 
-Label six-connected nonzero voxels and return the number of components.
+Label four-connected pixels or six-connected voxels with a reusable parent table.
 
 **Arguments**
 
@@ -4973,28 +4977,28 @@ Label six-connected nonzero voxels and return the number of components.
 #### `morphology::distance_input_range`
 
 ```rust
-pub fn distance_input_range(
-    domain: Shape<3>,
+pub fn distance_input_range<const D: usize>(
+    domain: Shape<D>,
     first: u64,
     count: usize,
     radius: usize,
 ) -> Result<Range<u64>, ImageError>
 ```
 
-Return the range of mask planes needed to compute banded signed distances for an output slab.
+Return the half-open input range for signed distances along the first array axis. The range covers full rows in 2D or full XY planes in 3D, clipped at both ends.
 
 **Arguments**
 
 - `domain` — Full physical image shape, including parts outside the borrowed region.
-- `first` — Global index of the first output plane.
-- `count` — Number of consecutive output planes.
+- `first` — Global index of the first output row or plane.
+- `count` — Number of consecutive output rows or planes.
 - `radius` — Positive band radius. Distances at or beyond this cutoff become NaN.
 
 #### `morphology::distance_scratch_for`
 
 ```rust
-pub fn distance_scratch_for(
-    domain: Shape<3>,
+pub fn distance_scratch_for<const D: usize>(
+    domain: Shape<D>,
     max_output_depth: usize,
     radius: usize,
 ) -> Result<(usize, usize), ImageError>
@@ -5005,7 +5009,7 @@ Return the maximum lengths of the field and envelope buffers needed for signed d
 **Arguments**
 
 - `domain` — Full physical image shape, including parts outside the borrowed region.
-- `max_output_depth` — Largest number of consecutive output planes per call.
+- `max_output_depth` — Maximum rows per call for YX or planes per call for ZYX.
 - `radius` — Positive band radius. Distances at or beyond this cutoff become NaN.
 
 #### `morphology::DistancePlanes`
@@ -5048,10 +5052,10 @@ Borrow the indicated exclusive distance destination.
 #### `morphology::DistanceWorkspace`
 
 ```rust
-pub struct DistanceWorkspace { /* private fields */ }
+pub struct DistanceWorkspace<const D: usize = 3> { /* private fields */ }
 ```
 
-Owned, reusable scratch for banded signed distances on output slabs.
+Reusable storage for banded signed distances on row strips or XY slabs.
 
 **Streaming and advanced methods** · [`DistanceWorkspace::signed_windowed_into`](#distanceworkspacesigned_windowed_into)
 
@@ -5059,18 +5063,18 @@ Owned, reusable scratch for banded signed distances on output slabs.
 
 ```rust
 pub fn new(
-    domain: Shape<3>,
+    domain: Shape<D>,
     max_output_depth: usize,
     radius: usize,
 ) -> Result<Self, ImageError>
 ```
 
-Reserve reusable banded-distance storage for the maximum output slab depth.
+Reserve banded-distance storage for the largest output strip or slab.
 
 **Arguments**
 
 - `domain` — Full physical image shape, including parts outside the borrowed region.
-- `max_output_depth` — Largest number of consecutive output planes per call.
+- `max_output_depth` — Maximum rows per call for YX or planes per call for ZYX.
 - `radius` — Positive band radius. Distances at or beyond this cutoff become NaN.
 
 ##### `DistanceWorkspace::signed_into`
@@ -5078,8 +5082,8 @@ Reserve reusable banded-distance storage for the maximum output slab depth.
 ```rust
 pub fn signed_into(
     &mut self,
-    src: View<'_, u8, 3>,
-    dst: ViewMut<'_, f32, 3>,
+    src: View<'_, u8, D>,
+    dst: ViewMut<'_, f32, D>,
 ) -> Result<(), ImageError>
 ```
 
@@ -5095,12 +5099,12 @@ Compute a whole signed distance field within the reserved output depth.
 ```rust
 pub fn signed_windowed_into(
     &mut self,
-    src: Window<'_, u8, 3>,
-    dst: ViewMut<'_, f32, 3>,
+    src: Window<'_, u8, D>,
+    dst: ViewMut<'_, f32, D>,
 ) -> Result<(), ImageError>
 ```
 
-Compute signed distances to the opposite class in a full-XY slab using the reserved scratch.
+Compute signed distances in full-width rows or full XY planes with the reserved scratch.
 
 **Arguments**
 
@@ -5110,16 +5114,16 @@ Compute signed distances to the opposite class in a full-XY slab using the reser
 #### `morphology::edt_with_workspace_into`
 
 ```rust
-pub fn edt_with_workspace_into<T: OrderedSample>(
-    src: View<'_, T, 3>,
+pub fn edt_with_workspace_into<T: OrderedSample, const D: usize>(
+    src: View<'_, T, D>,
     line: &mut [[f64; 3]],
-    dst: ViewMut<'_, f64, 3>,
+    dst: ViewMut<'_, f64, D>,
 ) -> Result<(), ImageError>
 ```
 
 Write the Euclidean distance to the nearest zero on a unit grid.
 
-Both views must be contiguous, start at the origin and have equal ZYX extents. Supply one scratch triple per sample of the longest axis. The three passes reuse the destination. If every sample is foreground, distances are measured from a virtual site at `(-1, 0, 0)`.
+Both views must be contiguous, start at the origin and have equal YX or ZYX extents. Supply one scratch triple per sample of the longest axis. All axis passes reuse the destination. If every sample is foreground, distances are measured from YX `(-1, 0)` or ZYX `(-1, 0, 0)`.
 
 **Arguments**
 
@@ -5166,8 +5170,8 @@ Find local extrema in the requested region, using lossless storage in the destin
 #### `morphology::fill_holes_windowed_into`
 
 ```rust
-pub fn fill_holes_windowed_into(
-    src: Window<'_, u8, 3>,
+pub fn fill_holes_windowed_into<const D: usize>(
+    src: Window<'_, u8, D>,
     limit: u32,
     value: u8,
     labels: &mut [u32],
@@ -5177,35 +5181,35 @@ pub fn fill_holes_windowed_into(
 ) -> Result<(), ImageError>
 ```
 
-Perform `fill_holes` across borrowed chunks of the same volume.
+Perform `fill_holes` across borrowed chunks of one image.
 
-- `src` — Window covering the complete 3D mask. Only physical faces are exterior.
+- `src` — Window covering the complete YX or ZYX mask. Chunk seams do not close regions.
 - `limit` — Inclusive size cutoff from zero through `i32::MAX`.
 - `value` — Nonzero byte written into each selected hole.
-- `labels` — One label per voxel.
+- `labels` — One label per sample.
 - `parents`, `sizes` — At least `label_workspace_len` entries each.
-- `dst` — One byte per voxel in contiguous ZYX order.
+- `dst` — One byte per sample in contiguous YX or ZYX order.
 
 #### `morphology::fill_holes_with_workspace_into`
 
 ```rust
-pub fn fill_holes_with_workspace_into(
-    src: View<'_, u8, 3>,
+pub fn fill_holes_with_workspace_into<const D: usize>(
+    src: View<'_, u8, D>,
     limit: u32,
     value: u8,
     labels: &mut [u32],
     parents: &mut [u32],
     sizes: &mut [u64],
-    dst: ViewMut<'_, u8, 3>,
+    dst: ViewMut<'_, u8, D>,
 ) -> Result<(), ImageError>
 ```
 
 Perform `fill_holes` with caller-owned workspace.
 
-- `src` — Complete 3D mask.
+- `src` — Complete YX or ZYX mask.
 - `limit` — Inclusive size cutoff from zero through `i32::MAX`.
 - `value` — Nonzero byte written into each selected hole.
-- `labels` — One label per voxel.
+- `labels` — One label per sample.
 - `parents`, `sizes` — At least `label_workspace_len` entries each.
 - `dst` — Matching contiguous output mask.
 
@@ -5238,50 +5242,52 @@ Start with empty previous labels and used = 0. Keep the unmodified preceding out
 #### `morphology::label_windowed_into`
 
 ```rust
-pub fn label_windowed_into<T: OrderedSample, L: Label>(
-    src: Window<'_, T, 3>,
+pub fn label_windowed_into<T: OrderedSample, L: Label, const D: usize>(
+    src: Window<'_, T, D>,
     connectivity: u8,
     parents: &mut [L],
-    dst: ViewMut<'_, L, 3>,
+    dst: ViewMut<'_, L, D>,
 ) -> Result<usize, ImageError>
 ```
 
-Label connected foreground in a borrowed image using faces (1), faces and edges (2), or all neighbors (3). Supply the entire domain, a parent table and a contiguous, zero-origin output view. The window may span multiple independent owners.
+Label foreground components across chunk boundaries with the chosen connectivity. Supply the entire domain, a parent table and a contiguous, zero-origin output view. The window may span multiple independent owners.
 
 **Arguments**
 
 - `src` — Complete logical domain. All owners must be present.
-- `connectivity` — 1 includes faces, 2 adds edges and 3 includes all 26 neighbors.
+- `connectivity` — In 2D, 1 or 2 selects four or eight neighbors. In 3D, 1, 2 or 3 selects 6, 18 or 26 neighbors.
 - `parents` — Mutable table with `label_workspace_len(shape)?` entries including background.
 - `dst` — Contiguous, zero-origin labels covering the complete domain. Zero is background.
 
 #### `morphology::label_with_workspace_into`
 
 ```rust
-pub fn label_with_workspace_into<T: OrderedSample, L: Label>(
-    src: View<'_, T, 3>,
+pub fn label_with_workspace_into<T: OrderedSample, L: Label, const D: usize>(
+    src: View<'_, T, D>,
     connectivity: u8,
     parents: &mut [L],
-    dst: ViewMut<'_, L, 3>,
+    dst: ViewMut<'_, L, D>,
 ) -> Result<usize, ImageError>
 ```
 
-Label nonzero voxels with connectivity 1, 2 or 3. Reserve ceil(N/2)+1 parents.
+Label nonzero samples using the chosen connectivity. Reserve ceil(N/2)+1 parents.
 
 **Arguments**
 
 - `src` — Complete mask. Zero is background and nonzero is foreground.
-- `connectivity` — 1 includes faces, 2 adds edges and 3 includes all 26 neighbors.
+- `connectivity` — In 2D, 1 or 2 selects four or eight neighbors. In 3D, 1, 2 or 3 selects 6, 18 or 26 neighbors.
 - `parents` — Mutable table with `label_workspace_len(shape)?` entries including background.
 - `dst` — Writable view of the target shape, with one result per output position.
 
 #### `morphology::label_workspace_len`
 
 ```rust
-pub fn label_workspace_len(shape: Shape<3>) -> Result<usize, ImageError>
+pub fn label_workspace_len<const D: usize>(
+    shape: Shape<D>,
+) -> Result<usize, ImageError>
 ```
 
-Return the parent entry count for a whole volume, including background.
+Return the parent entry count for a complete plane or volume, including background.
 
 **Arguments**
 
@@ -5966,8 +5972,8 @@ Replace each foreground label with its mapped identifier in place, using the sam
 #### `morphology::remove_small_objects_windowed_into`
 
 ```rust
-pub fn remove_small_objects_windowed_into(
-    src: Window<'_, u8, 3>,
+pub fn remove_small_objects_windowed_into<const D: usize>(
+    src: Window<'_, u8, D>,
     limit: u32,
     labels: &mut [u32],
     parents: &mut [u32],
@@ -5976,32 +5982,32 @@ pub fn remove_small_objects_windowed_into(
 ) -> Result<(), ImageError>
 ```
 
-Perform `remove_small_objects` across borrowed chunks of the same volume.
+Perform `remove_small_objects` across borrowed chunks of one image.
 
-- `src` — Window covering the complete 3D mask. Only physical faces are exterior.
+- `src` — Window covering the complete YX or ZYX mask. Chunk seams do not close regions.
 - `limit` — Inclusive size cutoff from zero through `i32::MAX`.
-- `labels` — One label per voxel.
+- `labels` — One label per sample.
 - `parents`, `sizes` — At least `label_workspace_len` entries each.
-- `dst` — One byte per voxel in contiguous ZYX order.
+- `dst` — One byte per sample in contiguous YX or ZYX order.
 
 #### `morphology::remove_small_objects_with_workspace_into`
 
 ```rust
-pub fn remove_small_objects_with_workspace_into(
-    src: View<'_, u8, 3>,
+pub fn remove_small_objects_with_workspace_into<const D: usize>(
+    src: View<'_, u8, D>,
     limit: u32,
     labels: &mut [u32],
     parents: &mut [u32],
     sizes: &mut [u64],
-    dst: ViewMut<'_, u8, 3>,
+    dst: ViewMut<'_, u8, D>,
 ) -> Result<(), ImageError>
 ```
 
 Perform `remove_small_objects` with caller-owned workspace.
 
-- `src` — Complete 3D mask.
+- `src` — Complete YX or ZYX mask.
 - `limit` — Inclusive size cutoff from zero through `i32::MAX`.
-- `labels` — One label per voxel.
+- `labels` — One label per sample.
 - `parents`, `sizes` — At least `label_workspace_len` entries each.
 - `dst` — Matching contiguous output mask.
 
@@ -6058,16 +6064,16 @@ Compute signed distances for an output slab using independently allocated planes
 #### `morphology::signed_distance_windowed_into`
 
 ```rust
-pub fn signed_distance_windowed_into(
-    src: Window<'_, u8, 3>,
+pub fn signed_distance_windowed_into<const D: usize>(
+    src: Window<'_, u8, D>,
     radius: usize,
     field: &mut [f64],
     line: &mut [f64],
-    dst: ViewMut<'_, f32, 3>,
+    dst: ViewMut<'_, f32, D>,
 ) -> Result<(), ImageError>
 ```
 
-Compute a signed distance slab with caller scratch from `distance_scratch_for`.
+Compute signed distances for full-width rows or full XY planes. Borrow the range from `distance_input_range` and size scratch with `distance_scratch_for`.
 
 **Arguments**
 
@@ -6080,12 +6086,12 @@ Compute a signed distance slab with caller scratch from `distance_scratch_for`.
 #### `morphology::signed_distance_with_workspace_into`
 
 ```rust
-pub fn signed_distance_with_workspace_into(
-    src: View<'_, u8, 3>,
+pub fn signed_distance_with_workspace_into<const D: usize>(
+    src: View<'_, u8, D>,
     radius: usize,
     field: &mut [f64],
     line: &mut [f64],
-    dst: ViewMut<'_, f32, 3>,
+    dst: ViewMut<'_, f32, D>,
 ) -> Result<(), ImageError>
 ```
 
@@ -6102,10 +6108,12 @@ Measure the distance to the opposite mask class within a band around the boundar
 #### `morphology::slab_parent_len`
 
 ```rust
-pub fn slab_parent_len<L: Label>(shape: Shape<3>) -> Result<usize, ImageError>
+pub fn slab_parent_len<L: Label>(
+    shape: impl Into<Shape<3>>,
+) -> Result<usize, ImageError>
 ```
 
-Return the maximum number of parent entries needed to label a six-connected slab, including background. A checkerboard attains this bound because starts cannot share a face.
+Count parent entries for a four-connected plane or six-connected slab, including background. A checkerboard attains this bound because starts cannot share a face.
 
 **Arguments**
 
@@ -6492,19 +6500,19 @@ Align a moving plane to an output grid using an XY affine map. For a fit from `c
 ### `resampling::crop_into`
 
 ```rust
-pub fn crop_into<T: Copy>(
-    src: View<'_, T, 3>,
-    offset: [u64; 3],
-    dst: ViewMut<'_, T, 3>,
+pub fn crop_into<T: Copy, const D: usize>(
+    src: View<'_, T, D>,
+    offset: [u64; D],
+    dst: ViewMut<'_, T, D>,
 ) -> Result<(), ImageError>
 ```
 
-Copy the box starting at the ZYX offset into the entire destination.
+Copy the region starting at the YX or ZYX offset into the entire destination.
 
 **Arguments**
 
 - `src` — Complete input view in logical array order. The last axis is X.
-- `offset` — Nonnegative ZYX input coordinates corresponding to the global output origin.
+- `offset` — Nonnegative YX or ZYX input coordinates corresponding to the global output origin.
 - `dst` — Writable view of the target shape, with one result per output position.
 
 ### `resampling::euler_plane_into`
@@ -6609,7 +6617,7 @@ pub enum Mapping<'a> {
 }
 ```
 
-Output-to-input coordinate rule in array order. Convert a Cartesian `crate::Affine2` or `crate::Affine3` with `Mapping::from(map)`. This reverses the coordinate order and preserves Z for a planar map. Invert a forward object transform first to sample its image.
+Output-to-input coordinate rule in array order. Convert a Cartesian `crate::Affine2` or `crate::Affine3` with `Mapping::from(map)`. This reverses the coordinate order and preserves Z for a planar map. For YX images, choose zoom, a map from `crate::Affine2` or `Mapping::Points(None, y, x)`. Explicit Z coordinates, Z translation and mixing Z with XY are invalid for these images. Invert a forward object transform first to sample its image.
 
 - `Zoom` — Scale the axes independently between shapes.
 
@@ -6637,11 +6645,11 @@ Spatial interpolation and constant-fill settings.
 ### `resampling::resample_into`
 
 ```rust
-pub fn resample_into<T: SamplingPixel>(
-    src: View<'_, T, 3>,
+pub fn resample_into<T: SamplingPixel, const D: usize>(
+    src: View<'_, T, D>,
     mapping: Mapping<'_>,
     options: Options,
-    dst: ViewMut<'_, T, 3>,
+    dst: ViewMut<'_, T, D>,
 ) -> Result<(), ImageError>
 ```
 
@@ -6677,14 +6685,14 @@ Resample a contiguous, zero-origin YX plane at the requested XY spacing. Use nea
 ### `resampling::resize_into`
 
 ```rust
-pub fn resize_into<T: Scalar>(
-    src: View<'_, T, 3>,
+pub fn resize_into<T: Scalar, const D: usize>(
+    src: View<'_, T, D>,
     mode: Interpolation,
-    dst: ViewMut<'_, T, 3>,
+    dst: ViewMut<'_, T, D>,
 ) -> Result<(), ImageError>
 ```
 
-Resize to the destination extents using endpoint-aligned coordinates. `Interpolation::Linear` is trilinear for a volume.
+Resize to the destination extents using endpoint-aligned coordinates. `Interpolation::Linear` is bilinear on a plane and trilinear in a volume. A singleton axis on either side samples input coordinate zero.
 
 **Arguments**
 
@@ -6721,7 +6729,7 @@ pub struct Spline {
 
 Prefilter and evaluate a centered cardinal spline with a single coefficient field.
 
-- `rank` — Number of real spatial axes, two or three.
+- `rank` — Number of spatial axes. Use two for a YX view. A ZYX view also accepts two at depth one.
 - `order` — Polynomial degree from two through five.
 - `exterior` — Physical boundary rule.
 - `fill` — Finite exterior sample for constant modes.
@@ -6731,11 +6739,11 @@ Prefilter and evaluate a centered cardinal spline with a single coefficient fiel
 #### `Spline::resample_into`
 
 ```rust
-pub fn resample_into<T: Scalar>(
+pub fn resample_into<T: Scalar, const D: usize>(
     &self,
-    src: View<'_, T, 3>,
+    src: View<'_, T, D>,
     mapping: Mapping<'_>,
-    dst: ViewMut<'_, T, 3>,
+    dst: ViewMut<'_, T, D>,
 ) -> Result<(), ImageError>
 ```
 
@@ -6776,35 +6784,35 @@ Resample an output region by mapping global coordinates into a borrowed input wi
 #### `resampling::crop_windowed_into`
 
 ```rust
-pub fn crop_windowed_into<T: Copy>(
-    src: Window<'_, T, 3>,
-    offset: [u64; 3],
-    dst: ViewMut<'_, T, 3>,
+pub fn crop_windowed_into<T: Copy, const D: usize>(
+    src: Window<'_, T, D>,
+    offset: [u64; D],
+    dst: ViewMut<'_, T, D>,
 ) -> Result<(), ImageError>
 ```
 
-Copy the input region at the output origin plus a ZYX offset into the destination.
+Copy the input region at the output origin plus a YX or ZYX offset into the destination.
 
 **Arguments**
 
 - `src` — Logical source with all interior neighbors required for the destination region.
-- `offset` — Nonnegative ZYX input coordinates corresponding to the global output origin.
+- `offset` — Nonnegative YX or ZYX input coordinates corresponding to the global output origin.
 - `dst` — Output view defining the requested global region.
 
 #### `resampling::resample_strided_into`
 
 ```rust
-pub fn resample_strided_into<T: SamplingPixel>(
+pub fn resample_strided_into<T: SamplingPixel, const D: usize>(
     src: &[T],
-    shape: Shape<3>,
-    strides: [usize; 3],
+    shape: Shape<D>,
+    strides: [usize; D],
     mapping: Mapping<'_>,
     options: Options,
-    dst: ViewMut<'_, T, 3>,
+    dst: ViewMut<'_, T, D>,
 ) -> Result<(), ImageError>
 ```
 
-Sample borrowed positive-stride source storage. Strides count ZYX elements.
+Sample borrowed positive-stride source storage. Supply element strides in YX or ZYX order.
 
 **Arguments**
 
@@ -6840,11 +6848,11 @@ Resample two independent XY planes and interpolate between them at the requested
 #### `resampling::resize_windowed_into`
 
 ```rust
-pub fn resize_windowed_into<T: Scalar>(
-    src: Window<'_, T, 3>,
-    shape: Shape<3>,
+pub fn resize_windowed_into<T: Scalar, const D: usize>(
+    src: Window<'_, T, D>,
+    shape: Shape<D>,
     mode: Interpolation,
-    dst: ViewMut<'_, T, 3>,
+    dst: ViewMut<'_, T, D>,
 ) -> Result<(), ImageError>
 ```
 
@@ -6853,14 +6861,17 @@ Resize using global endpoint coordinates and the selected interpolation rule.
 **Arguments**
 
 - `src` — Logical source with all interior neighbors required for the destination region.
-- `shape` — Global target dimensions used for endpoint alignment, including unrequested planes.
+- `shape` — Global target dimensions used for endpoint alignment, including regions outside this tile.
 - `mode` — Nearest or linear interpolation between grid samples.
 - `dst` — Output view defining the requested global region.
 
 #### `Spline::required_workspace`
 
 ```rust
-pub fn required_workspace(&self, shape: Shape<3>) -> Result<usize, ImageError>
+pub fn required_workspace<const D: usize>(
+    &self,
+    shape: Shape<D>,
+) -> Result<usize, ImageError>
 ```
 
 Return the scratch length in Float64 coefficients needed for spline interpolation, including the border extension on real axes.
@@ -6872,13 +6883,13 @@ Return the scratch length in Float64 coefficients needed for spline interpolatio
 #### `Spline::resample_strided_into`
 
 ```rust
-pub fn resample_strided_into<T: Scalar>(
+pub fn resample_strided_into<T: Scalar, const D: usize>(
     &self,
     src: &[T],
-    shape: Shape<3>,
-    strides: [usize; 3],
+    shape: Shape<D>,
+    strides: [usize; D],
     mapping: Mapping<'_>,
-    dst: ViewMut<'_, T, 3>,
+    dst: ViewMut<'_, T, D>,
 ) -> Result<(), ImageError>
 ```
 
@@ -6895,18 +6906,18 @@ Interpolate a strided image using a temporary Float64 spline coefficient field.
 #### `Spline::resample_strided_with_workspace_into`
 
 ```rust
-pub fn resample_strided_with_workspace_into<T: Scalar>(
+pub fn resample_strided_with_workspace_into<T: Scalar, const D: usize>(
     &self,
     src: &[T],
-    shape: Shape<3>,
-    strides: [usize; 3],
+    shape: Shape<D>,
+    strides: [usize; D],
     mapping: Mapping<'_>,
     work: &mut [f64],
-    dst: ViewMut<'_, T, 3>,
+    dst: ViewMut<'_, T, D>,
 ) -> Result<(), ImageError>
 ```
 
-Sample borrowed positive-stride source storage. Strides count ZYX elements.
+Sample borrowed positive-stride source storage. Supply element strides in YX or ZYX order.
 
 **Arguments**
 
@@ -6920,12 +6931,12 @@ Sample borrowed positive-stride source storage. Strides count ZYX elements.
 #### `Spline::resample_with_workspace_into`
 
 ```rust
-pub fn resample_with_workspace_into<T: Scalar>(
+pub fn resample_with_workspace_into<T: Scalar, const D: usize>(
     &self,
-    src: View<'_, T, 3>,
+    src: View<'_, T, D>,
     mapping: Mapping<'_>,
     work: &mut [f64],
-    dst: ViewMut<'_, T, 3>,
+    dst: ViewMut<'_, T, D>,
 ) -> Result<(), ImageError>
 ```
 

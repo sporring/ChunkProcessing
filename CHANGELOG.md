@@ -10,6 +10,12 @@
   and Python and .NET signatures are unchanged. Where the compiler cannot
   infer array length, annotate parameters such as `sigma: [f64; 3]`.
 
+* Rust YX views now support component labeling, object editing, distance
+  transforms, crop, resize, coordinate sampling, splines and FFTs. For
+  `fill_holes` the XY border closes four-connected background regions.
+  The inclusive size limit still applies. In 3D a region touching an
+  outer face remains open, including at depth one.
+
 * Rust `Affine2` and `Affine3` now construct translations, scales,
   reflections, rotations and shears. Compose them in application order
   with `then`. Use `Mapping::from(map)` for Cartesian affine maps.

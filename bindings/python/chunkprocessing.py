@@ -60,6 +60,18 @@ __all__ = [
     "convolve_into",
     "convolve_axis_into",
     "derivative_into",
+    "sobel2_into",
+    "gradient2_into",
+    "hessian2_into",
+    "box_into",
+    "magnitude2_into",
+    "squared_magnitude2_into",
+    "dot2_into",
+    "project2_into",
+    "harris_response2_into",
+    "forstner_response2_into",
+    "fast_extrema_into",
+    "scale_extrema_into",
     "sobel3_into",
     "gradient3_into",
     "hessian3_into",
@@ -289,7 +301,7 @@ class _Operations:
         ndarray
             The supplied destination.
         """
-        return _native._region(self._lib, src, _native._Op.CROP, 0, out, arg=_native._offset(offset))
+        return _native._region(self._lib, src, _native._Op.CROP, 0, out, arg=_native._offset(offset, src.ndim))
 
     def affine_into(self, src, rows, background, out):
         """Sample Float32 with three inverse XYZ rows and constant background.
@@ -311,7 +323,7 @@ class _Operations:
         ndarray
             The supplied destination.
         """
-        args, real = _native._affine_args(rows, background)
+        args, real = _native._affine_args(rows, background, src.ndim)
         return _native._region(self._lib, src, _native._Op.AFFINE, 0, out, arg=args, real=real)
 
     def convolve_axis_into(self, src, axis, taps, out, *, boundary="zero", cval=0):
@@ -386,6 +398,246 @@ class _Operations:
             The supplied destination.
         """
         return _native._region(self._lib, src, _native._Op.DERIVATIVE, 0, out, arg=(axis, order))
+
+    def sobel2_into(self, src, out):
+        """Measure normalized Sobel magnitude on a plane with zero exterior.
+
+        Parameters
+        ----------
+        src : ndarray
+            Complete Float32 YX image.
+        out : ndarray
+            Writable Float32 YX image.
+
+        Returns
+        -------
+        ndarray
+            The supplied destination.
+        """
+        return _native._region(self._lib, src, _native._Op.SOBEL2, 0, out)
+
+    def gradient2_into(self, src, out, *, boundary="zero", cval=0):
+        """Compute centered first differences along X and Y.
+
+        Parameters
+        ----------
+        src : ndarray
+            Complete Float32 YX image.
+        out : tuple
+            Disjoint Float32 destinations in X, Y order.
+        boundary : str
+            Physical extension rule. The default uses zero.
+        cval : float
+            Exterior sample for constant extension.
+
+        Returns
+        -------
+        tuple
+            The supplied destination.
+        """
+        return _native._region(self._lib, src, _native._Op.GRADIENT2, 0, out, arg=_native._xy_rule(boundary), real=(cval,), components=2)
+
+    def hessian2_into(self, src, out, *, boundary="zero", cval=0):
+        """Compute centered second differences on an XY image.
+
+        Parameters
+        ----------
+        src : ndarray
+            Complete Float32 YX image.
+        out : tuple
+            Disjoint Float32 destinations in XX, XY, YY order.
+        boundary : str
+            Physical extension rule. The default uses zero.
+        cval : float
+            Exterior sample for constant extension.
+
+        Returns
+        -------
+        tuple
+            The supplied destination.
+        """
+        return _native._region(self._lib, src, _native._Op.HESSIAN2, 0, out, arg=_native._xy_rule(boundary), real=(cval,), components=3)
+
+    def box_into(self, src, radius, out, *, boundary="zero", cval=0, scratch=None):
+        """Average a rectangular neighborhood with separable uniform weights.
+
+        Parameters
+        ----------
+        src : ndarray
+            Contiguous YX or ZYX image of a supported real dtype.
+        radius : int or tuple
+            Half-width per axis in array order. A scalar applies to all axes.
+        out : ndarray
+            Matching writable image.
+        boundary : str
+            Physical extension rule. The default uses zero.
+        cval : float
+            Exterior sample for constant extension.
+        scratch : ndarray or None
+            Writable flat scratch in the source dtype. Reserve one plane for YX and two for ZYX.
+
+        Returns
+        -------
+        ndarray
+            The supplied destination.
+        """
+        return _native.box_into(self._lib, src, radius, out, scratch, boundary, cval)
+
+    def magnitude2_into(self, src, out):
+        """Measure Euclidean lengths of XY vectors.
+
+        Parameters
+        ----------
+        src : tuple
+            Matching Float32 arrays in X, Y order.
+        out : ndarray
+            Matching writable Float32 destination.
+
+        Returns
+        -------
+        ndarray
+            The supplied destination.
+        """
+        return _native.fields2(self._lib, _native._Op.MAGNITUDE2, src, out, ())
+
+    def squared_magnitude2_into(self, src, out):
+        """Compute squared XY lengths without a square root.
+
+        Parameters
+        ----------
+        src : tuple
+            Matching Float32 arrays in X, Y order.
+        out : ndarray
+            Matching writable Float32 destination.
+
+        Returns
+        -------
+        ndarray
+            The supplied destination.
+        """
+        return _native.fields2(self._lib, _native._Op.SQUARED2, src, out, ())
+
+    def dot2_into(self, src, reference, out):
+        """Take the dot product of each XY vector with a fixed vector.
+
+        Parameters
+        ----------
+        src : tuple
+            Matching Float32 arrays in X, Y order.
+        reference : pair
+            Constant X and Y components.
+        out : ndarray
+            Matching writable Float32 destination.
+
+        Returns
+        -------
+        ndarray
+            The supplied destination.
+        """
+        return _native.fields2(self._lib, _native._Op.DOT2, src, out, _native._coefficients(reference, 2))
+
+    def project2_into(self, src, basis, out):
+        """Project each XY vector onto two basis rows.
+
+        Parameters
+        ----------
+        src : tuple
+            Matching Float32 arrays in X, Y order.
+        basis : array-like
+            Two XY rows of two projection coefficients.
+        out : tuple
+            Two independent writable Float32 arrays in XY order.
+
+        Returns
+        -------
+        tuple
+            The supplied destination.
+        """
+        return _native.fields2(self._lib, _native._Op.PROJECT2, src, out, _native._basis2(basis))
+
+    def harris_response2_into(self, src, k, out):
+        """Compute determinant minus k times the squared trace.
+
+        Parameters
+        ----------
+        src : tuple
+            Matching Float32 arrays in XX, XY, YY order.
+        k : float
+            Finite Harris penalty coefficient.
+        out : ndarray
+            Matching writable Float32 destination.
+
+        Returns
+        -------
+        ndarray
+            The supplied destination.
+        """
+        return _native.fields2(self._lib, _native._Op.HARRIS2, src, out, (k,))
+
+    def forstner_response2_into(self, src, out):
+        """Compute determinant over trace, returning zero for trace at most 1e-12.
+
+        Parameters
+        ----------
+        src : tuple
+            Matching Float32 arrays in XX, XY, YY order.
+        out : ndarray
+            Matching writable Float32 destination.
+
+        Returns
+        -------
+        ndarray
+            The supplied destination.
+        """
+        return _native.fields2(self._lib, _native._Op.FORSTNER2, src, out, ())
+
+    def fast_extrema_into(self, src, kind, threshold, out, first_cell=0):
+        """Find strict grid extrema away from the outer border.
+
+        Parameters
+        ----------
+        src : ndarray
+            Complete Float32 YX or ZYX response image.
+        kind : str
+            Select maximum, minimum or both.
+        threshold : float
+            Contrast threshold for the selected extrema.
+        out : ndarray
+            Writable uintp array of shape (capacity, rank). Results are XY or XYZ.
+        first_cell : int
+            Resume at this scan index. Start with zero.
+
+        Returns
+        -------
+        tuple
+            Written count and next cell, or None for the next cell on completion.
+        """
+        return _native.peaks(self._lib, src, kind, threshold, first_cell, out)
+
+    def scale_extrema_into(self, src, lower, upper, threshold, out, first_cell=0):
+        """Find strict peaks and troughs across space and neighboring scales.
+
+        Parameters
+        ----------
+        src : ndarray
+            Complete Float32 YX or ZYX response image.
+        lower : ndarray or None
+            Matching Float32 response at the previous scale.
+        upper : ndarray or None
+            Matching Float32 response at the next scale.
+        threshold : float
+            Contrast threshold for the selected extrema.
+        out : ndarray
+            Writable uintp array of shape (capacity, rank). Results are XY or XYZ.
+        first_cell : int
+            Resume at this scan index. Start with zero.
+
+        Returns
+        -------
+        tuple
+            Written count and next cell, or None for the next cell on completion.
+        """
+        return _native.peaks(self._lib, src, "both", threshold, first_cell, out, (lower, upper))
 
     def sobel3_into(self, src, out):
         """Measure edge strength with the 3D Sobel gradient using normalized smoothing weights and zero outside the volume.
@@ -1078,16 +1330,22 @@ class _Operations:
         """
         return _native.stretch_into(self._lib, src, in_lo, in_hi, out_lo, out_hi, out)
 
-    def critical_point_dtype(self):
-        """Return the NumPy record dtype for subpixel stationary points.
+    def critical_point_dtype(self, rank=3):
+        """Describe a record containing position, descending eigenvalues and kind.
+
+        Parameters
+        ----------
+        rank : int
+            Use 2 for XY and 3 for XYZ.
 
         Returns
         -------
-        numpy.dtype
-            Float64 position (XYZ), descending Float64 eigenvalues and UInt64
-            kind (1 maximum, 2 minimum, 3 saddle, 4 degenerate with a numerically zero eigenvalue). Zero is reserved for unknown polarity.
+        dtype
+            Aligned NumPy record dtype for extrema_into.
         """
-        return _native._CRITICAL
+        if rank not in (2, 3):
+            raise ValueError("Expected rank 2 or 3")
+        return _native._CRITICAL2 if rank == 2 else _native._CRITICAL
 
     def extrema_into(self, src, out, first_cell=0):
         """Find simultaneous zeros of centered partials and classify their Hessians.
@@ -2346,3 +2604,16 @@ transform_in_place = _default.transform_in_place
 intersect_lines_into = _default.intersect_lines_into
 intersect_line_surface_into = _default.intersect_line_surface_into
 intersect_surfaces_into = _default.intersect_surfaces_into
+
+sobel2_into = _default.sobel2_into
+gradient2_into = _default.gradient2_into
+hessian2_into = _default.hessian2_into
+box_into = _default.box_into
+magnitude2_into = _default.magnitude2_into
+squared_magnitude2_into = _default.squared_magnitude2_into
+dot2_into = _default.dot2_into
+project2_into = _default.project2_into
+harris_response2_into = _default.harris_response2_into
+forstner_response2_into = _default.forstner_response2_into
+fast_extrema_into = _default.fast_extrema_into
+scale_extrema_into = _default.scale_extrema_into

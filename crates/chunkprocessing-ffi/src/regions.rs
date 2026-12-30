@@ -36,7 +36,35 @@ mod op {
     pub(super) const ANALYSIS: u64 = 22;
     pub(super) const GAUSSIAN_PARTIAL: u64 = 23;
     pub(super) const MEDIAN_PROPAGATE: u64 = 24;
+    pub(super) const SOBEL2: u64 = 25;
+    pub(super) const GRADIENT2: u64 = 26;
+    pub(super) const HESSIAN2: u64 = 27;
+    pub(super) const LAPLACIAN2: u64 = 28;
+    pub(super) const TENSOR2: u64 = 29;
+    pub(super) const TENSOR_LENGTH2: u64 = 30;
+    pub(super) const DISTANCE2: u64 = 31;
+    pub(super) const EDIT2: u64 = 32;
+    pub(super) const STATIONARY2: u64 = 33;
+    pub(super) const HESSIAN_AT2: u64 = 34;
+    pub(super) const FAST2: u64 = 35;
+    pub(super) const SCALE2: u64 = 36;
+    pub(super) const FAST3: u64 = 37;
+    pub(super) const SCALE3: u64 = 38;
+    pub(super) const MAGNITUDE2: u64 = 39;
+    pub(super) const SQUARED2: u64 = 40;
+    pub(super) const DOT2: u64 = 41;
+    pub(super) const PROJECT2: u64 = 42;
+    pub(super) const HARRIS2: u64 = 43;
+    pub(super) const FORSTNER2: u64 = 44;
+    pub(super) const BOX: u64 = 45;
+    pub(super) const EDT2: u64 = 46;
+    pub(super) const EDT3: u64 = 47;
+    pub(super) const BOX2:u64=48;
+    pub(super) const AFFINE2:u64=49;
 }
+
+#[path="planar.rs"]
+mod planar;
 
 const INLINE: usize = 16;
 
@@ -122,15 +150,31 @@ impl Drop for Clear {
 }
 
 #[derive(Clone, Copy)]
-enum Source<'a, T> {
-    Dense(View<'a, T, 3>),
-    Slabs(Window<'a, T, 3>),
+enum Source<'a, T, const D:usize=3> {
+    Dense(View<'a, T, D>),
+    Slabs(Window<'a, T, D>),
 }
 
 impl RegionCall {
     // All ranges are verified before constructing writable borrows.
     unsafe fn borrow<T: Copy>(&self, apply: impl FnOnce(Source<T>) -> R<u64>) -> R<u64> {
-        let shape = checked(Shape::new(self.shape))?;
+        unsafe {self.borrow_rank::<T,3>(apply)}
+    }
+
+    // A row strip uses the same descriptor as a Z slab, with one row per
+    // slice. Remove that middle slot before invoking any XY kernel.
+    fn dimensions<const D:usize>([a,b,c]:[u64;3])->R<Shape<D>>{
+        let mut dims=[0;D];
+        match dims.as_mut_slice(){
+         [y,x] if b==1=>{*y=a;*x=c;},
+         [z,y,x]=>{*z=a;*y=b;*x=c;},
+         _=>return Err(INVALID)
+        }
+        checked(Shape::new(dims))
+    }
+
+    unsafe fn borrow_rank<T:Copy,const D:usize>(&self,apply:impl FnOnce(Source<T,D>)->R<u64>)->R<u64>{
+        let shape=Self::dimensions::<D>(self.shape)?;
         let mut writes = [const { 0..0 }; 10];
         for (r, b) in writes
             .iter_mut()
@@ -177,9 +221,9 @@ impl RegionCall {
         let views = if n <= INLINE {
             &mut local[..n]
         } else {
-            let bytes = n.checked_mul(size_of::<View<T, 3>>()).ok_or(INVALID)?;
+            let bytes = n.checked_mul(size_of::<View<T, D>>()).ok_or(INVALID)?;
             if size(self.metadata.bytes)? < bytes
-                || !(self.metadata.data as usize).is_multiple_of(align_of::<View<T, 3>>())
+                || !(self.metadata.data as usize).is_multiple_of(align_of::<View<T, D>>())
             {
                 return Err(INVALID);
             }
@@ -192,8 +236,7 @@ impl RegionCall {
             // SAFETY: all sample ranges checked in the preflight above.
             let data = unsafe { slice::from_raw_parts(p.data.cast::<T>(), size(p.len)?) };
             slot.write(checked(
-                View::new(data, checked(Shape::new([p.len / area, h, w]))?)
-                    .and_then(|v| v.at([p.z, 0, 0])),
+                View::new(data, Self::dimensions([p.len/area,h,w])?).and_then(|v| {let mut start=[0;D];start[0]=p.z;v.at(start)}),
             )?);
         }
         // SAFETY: every entry was initialized above, and none escapes apply.
@@ -221,18 +264,21 @@ impl RegionCall {
     // SAFETY: called only within borrow. First N disjoint outputs are
     // borrowed once. Owner storage remains pinned until return.
     unsafe fn outputs<'a, T, const N: usize>(&self) -> R<[ViewMut<'a, T, 3>; N]> {
-        let dims = self.extent::<T>()?;
+        unsafe { self.targets::<T,N,3>() }
+    }
+    unsafe fn targets<'a,T,const N:usize,const D:usize>(&self)->R<[ViewMut<'a,T,D>;N]>{
+        let dims=Self::dimensions::<D>(self.extent::<T>()?)?;
+        let mut start=[0;D];start[0]=self.z;
         let mut targets = [const { MaybeUninit::uninit() }; N];
         for (slot, b) in targets.iter_mut().zip(self.dst) {
             if b.bytes != self.dst[0].bytes {
                 return Err(INVALID);
             }
             slot.write(checked(
-                ViewMut::new(unsafe { b.write()? }, checked(Shape::new(dims))?)
-                    .and_then(|v| v.at([self.z, 0, 0])),
+                ViewMut::new(unsafe { b.write()? },dims).and_then(|v| v.at(start)),
             )?);
         }
-        // SAFETY: N is always 1, 3 or 6. All slots are initialized.
+        // SAFETY: N is at most 6. All slots are initialized.
         Ok(targets.map(|v| unsafe { v.assume_init() }))
     }
 
@@ -537,13 +583,7 @@ impl RegionCall {
             })
         }
     }
-    unsafe fn spatial(&self) -> R<u64> {
-        let [a, b, _] = self.arg;
-        if self.op != op::AFFINE && self.output != self.shape {
-            return Err(INVALID);
-        }
-        let boundary = if matches!(self.op, op::GRADIENT | op::HESSIAN | op::LAPLACIAN) {
-            match a {
+    fn derivative_boundary(&self)->R<Boundary>{Ok(match self.arg[0] {
                 0 => Boundary::default(),
                 1 => Boundary::Nearest,
                 2 => Boundary::Reflect,
@@ -551,7 +591,14 @@ impl RegionCall {
                 4 => Boundary::Periodic,
                 5 => Boundary::Constant(self.real[0]),
                 _ => return Err(INVALID),
-            }
+            })}
+    unsafe fn spatial(&self) -> R<u64> {
+        let [a, b, _] = self.arg;
+        if self.op != op::AFFINE && self.output != self.shape {
+            return Err(INVALID);
+        }
+        let boundary = if matches!(self.op, op::GRADIENT | op::HESSIAN | op::LAPLACIAN) {
+            self.derivative_boundary()?
         } else {
             Boundary::default()
         };
@@ -637,16 +684,16 @@ impl RegionCall {
             Some((self.real[1], size(self.arg[1])?)),
         ))
     }
-    unsafe fn objects(&self) -> R<u64> {
+    unsafe fn objects<const D:usize>(&self) -> R<u64> {
         let [a, b, _] = self.arg;
         if self.output != self.shape {
             return Err(INVALID);
         }
         // SAFETY: Byte masks. Only the selected branch constructs mutable borrows.
         unsafe {
-            self.borrow::<u8>(|src| {
-                checked(if self.op == op::DISTANCE {
-                    let [dst] = self.outputs::<f32, 1>()?;
+            self.borrow_rank::<u8,D>(|src| {
+                checked(if matches!(self.op,op::DISTANCE|op::DISTANCE2) {
+                    let [dst] = self.targets::<f32,1,D>()?;
                     let field = self.work[0].write::<f64>()?;
                     let line = self.work[1].write::<f64>()?;
                     match src {
@@ -669,7 +716,7 @@ impl RegionCall {
                     let parents = self.work[1].write::<u32>()?;
                     let sizes = self.work[2].write::<u64>()?;
                     let dst = self.dst[0].write::<u8>()?;
-                    let shape = checked(Shape::new(self.shape))?;
+                    let shape = Self::dimensions::<D>(self.shape)?;
                     if dst.len() != checked(shape.elements())? {
                         return Err(INVALID);
                     }
@@ -712,6 +759,9 @@ impl RegionCall {
             ($t:ty) => {
                 match self.op {
                     op::RESIZE => self.resize::<$t>(),
+                    op::STATIONARY2|op::HESSIAN_AT2=>self.stationary2::<$t>(),
+                    op::BOX=>self.box_filter::<$t,3>(),
+                    op::BOX2=>self.box_filter::<$t,2>(),
                     op::MEDIAN => self.median::<$t>(),
                     op::MINIMUM..=op::MAXIMUM | op::LABEL => self.ranks::<$t>(),
                     op::THRESHOLD => self.threshold::<$t>(),
@@ -734,8 +784,14 @@ impl RegionCall {
                 (10, op::THRESHOLD) => self.threshold::<i64>(),
                 (11, op::MINIMUM..=op::MAXIMUM) => self.ranks::<Mask>(),
                 (11, op::RESIZE) if self.arg[0] == 0 => self.resize::<Mask>(),
+                (7,op::AFFINE2)=>self.affine2(),
+                (7,op::SOBEL2..=op::TENSOR_LENGTH2) => self.spatial2(),
+                (1,op::DISTANCE2|op::EDIT2)=>self.objects::<2>(),
+                (7,op::FAST2..=op::FORSTNER2)=>self.fields(),
+                (1,op::EDT2)=>self.edt::<2>(),
+                (1,op::EDT3)=>self.edt::<3>(),
                 (7, op::AFFINE | op::DERIVATIVE..=op::TENSOR) => self.spatial(),
-                (1, op::DISTANCE | op::EDIT) => self.objects(),
+                (1, op::DISTANCE | op::EDIT) => self.objects::<3>(),
                 (7, op::TENSOR_LENGTH) => {
                     let domain = checked(Shape::new(self.shape))?;
                     let out = checked(Region::new(

@@ -1,7 +1,8 @@
 # Operation specifications
 
 [Planar images in Rust](operations/planar.md) covers spatial rank, XY neighborhoods,
-derivatives, structure tensors and stationary point detection.
+derivatives, structure tensors, stationary points, object editing, distances,
+resampling and Fourier transforms.
 
 [Cartesian vectors, matrices and PCA](operations/linear-algebra.md) specify scalar results and batched destinations.
 

@@ -9,7 +9,7 @@ from sys import float_info
 
 import numpy as np
 
-API_REVISION = 10
+API_REVISION = 11
 ARRAY_FILTER_REVISION = 2
 
 _TYPES = {
@@ -231,12 +231,12 @@ def _volume(a, dtype):
 
 def _validate(src, out, dtype, *, resize=False):
     if (
-        not _volume(src, dtype)
-        or not _volume(out, dtype)
+        not _dense(src, dtype) or src.ndim not in (2,3) or not src.size
+        or not _dense(out, dtype) or src.ndim != out.ndim or not out.size
         or not out.flags.writeable
         or (not resize and src.shape != out.shape)
     ):
-        raise ValueError("Expected contiguous ZYX arrays and a writable destination")
+        raise ValueError("Expected contiguous YX or ZYX arrays and a writable destination")
 
 
 class PackedMask:
@@ -470,7 +470,7 @@ def _extrema(lib, op, src, out, *, policy="total"):
     kind = _kind(src, types=_SELECT_TYPES)
     _validate(src, out, src.dtype)
     fn = getattr(lib, "cp_v1_" + op + "_volume_" + kind + _rank_suffix(policy, src.dtype))
-    _check(fn(*src.shape, src.ctypes.data, src.size, out.ctypes.data, out.size))
+    _check(fn(*_trailing_shape(src.shape), src.ctypes.data, src.size, out.ctypes.data, out.size))
     return out
 
 
@@ -488,15 +488,15 @@ def correlate_into(lib, src, weights, out, *, boundary="zero", cval=0):
     edge = _kernel_edge(boundary, cval)
     if boundary != "zero":
         return _region(lib, src, _Op.CORRELATE, 0, out, weights=weights, real=edge)
-    if not _volume(weights, np.float64 if kind == "f64" else np.float32):
-        raise ValueError("Expected matching contiguous ZYX weights")
+    if type(weights) is not np.ndarray or not weights.size or weights.ndim != src.ndim or not _dense(weights, np.float64 if kind == "f64" else np.float32):
+        raise ValueError("Expected matching contiguous weights of matching rank")
     fn = getattr(lib, "cp_v1_correlate_volume_" + kind)
     _check(
         fn(
-            *src.shape,
+            *_trailing_shape(src.shape),
             src.ctypes.data,
             src.size,
-            *weights.shape,
+            *_trailing_shape(weights.shape),
             weights.ctypes.data,
             weights.size,
             out.ctypes.data,
@@ -516,10 +516,10 @@ def resize_into(lib, src, out, *, mode="linear"):
     fn = getattr(lib, "cp_v1_resize_volume_" + kind)
     _check(
         fn(
-            *src.shape,
+            *_trailing_shape(src.shape),
             src.ctypes.data,
             src.size,
-            *out.shape,
+            *_trailing_shape(out.shape),
             mode == "linear",
             out.ctypes.data,
             out.size,
@@ -546,7 +546,7 @@ def _workspace(src, scratch, length, *, dtype=None):
 
 
 def median_preferred_scratch_len(lib, shape, dtype, radius):
-    shape = _shape(shape, (3,))
+    shape = _trailing_shape(_shape(shape))
     dtype = np.dtype(dtype)
     if dtype not in _SELECT_TYPES or type(radius) is not int or not 0 <= radius < 2**32:
         raise ValueError("Invalid median dtype or radius")
@@ -583,7 +583,7 @@ def median_into(lib, src, radius, out, *, boundary="zero", cval=0, scratch=None,
         return _region(lib, src, op, 0, out, arg=(radius, 5, bits), work=(work,))
     _check(
         fn(
-            *src.shape,
+            *_trailing_shape(src.shape),
             src.ctypes.data,
             src.size,
             radius,
@@ -1972,11 +1972,12 @@ class _FftPlan:
     def __init__(self, lib, shape, real):
         if not isinstance(real, bool):
             raise TypeError("real must be a Boolean")
-        d, h, w = _shape(shape, (3,))
-        self._spatial = ((d, h, w), np.float32 if real else np.complex64)
-        self._spectral = ((d, h, w // 2 + 1 if real else w), np.complex64)
+        shape = _shape(shape)
+        w = shape[-1]
+        self._spatial = (shape, np.float32 if real else np.complex64)
+        self._spectral = ((*shape[:-1], w // 2 + 1 if real else w), np.complex64)
         self._real = real
-        self._owner = _FftOwner(lib, (d, h, w), real)
+        self._owner = _FftOwner(lib, _trailing_shape(shape), real)
 
     def close(self):
         """Release the plan after any already-started calls return."""
@@ -2220,6 +2221,31 @@ class _Op:
     ANALYSIS = 22
     GAUSSIAN_PARTIAL = 23
     MEDIAN_PROPAGATE = 24
+    SOBEL2 = 25
+    GRADIENT2 = 26
+    HESSIAN2 = 27
+    LAPLACIAN2 = 28
+    TENSOR2 = 29
+    TENSOR_LENGTH2 = 30
+    DISTANCE2 = 31
+    EDIT2 = 32
+    STATIONARY2 = 33
+    HESSIAN_AT2 = 34
+    FAST2 = 35
+    SCALE2 = 36
+    FAST3 = 37
+    SCALE3 = 38
+    MAGNITUDE2 = 39
+    SQUARED2 = 40
+    DOT2 = 41
+    PROJECT2 = 42
+    HARRIS2 = 43
+    FORSTNER2 = 44
+    BOX = 45
+    EDT2 = 46
+    EDT3 = 47
+    BOX2 = 48
+    AFFINE2 = 49
 
 
 # Private cp_region layout. Slab lengths count typed samples. All other
@@ -2272,17 +2298,23 @@ def _tensor_args(sigma, rho):
     return (_uint(sigma[1]), _uint(rho[1])), (float(sigma[0]), float(rho[0]))
 
 
+def _rows(shape):
+    return (shape[0], 1, shape[1]) if len(shape) == 2 else shape
+
+
 def tensor_length(lib, shape, z, depth, sigma, rho):
-    shape = _shape(shape, (3,))
+    shape = _shape(shape)
+    op = _Op.TENSOR_LENGTH2 if len(shape) == 2 else _Op.TENSOR_LENGTH
+    shape = _rows(shape)
     args, real = _tensor_args(sigma, rho)
-    call = _Region(shape=shape, kind=7, op=_Op.TENSOR_LENGTH, output=(_uint(depth), *shape[1:]), z=_uint(z))
+    call = _Region(shape=shape, kind=7, op=op, output=(_uint(depth), *shape[1:]), z=_uint(z))
     call.arg[:2], call.real[:2] = args, real
     return _region_result(lib, call)
 
 
 def distance_lengths(lib, shape, depth, radius):
     triple = (c.c_uint64 * 3)()
-    _check(lib.cp_v1_distance_scratch(*_shape(shape, (3,)), _uint(depth, 32),
+    _check(lib.cp_v1_distance_scratch(*_rows(_shape(shape)), _uint(depth, 32),
                                       _uint(radius, 32), triple))
     return triple[0], triple[1] // 8
 
@@ -2292,23 +2324,37 @@ def _region(lib, src, op, z, out, *, output=None, arg=(), real=(), weights=None,
     """Check all current array metadata, then lend addresses for one call."""
     window = isinstance(src, _Window)
     if window:
-        owners, first, shape = src._owners, src._first, _shape(src.shape, (3,))
+        owners, first, shape = src._owners, src._first, _shape(src.shape)
     else:
         if type(src) is not np.ndarray:
-            raise ValueError("Expected a ZYX array")
+            raise ValueError("Expected a YX or ZYX array")
         owners, first, shape = (src,), 0, src.shape
+    rank = len(shape)
+    if rank not in (2, 3):
+        raise ValueError("Expected YX or ZYX input")
+    if (op in (_Op.GRADIENT2, _Op.HESSIAN2, _Op.SOBEL2) and rank != 2
+            or op in (_Op.GRADIENT, _Op.HESSIAN, _Op.SOBEL) and rank != 3):
+        raise ValueError("Incorrect spatial rank")
+    planar = {_Op.AFFINE: _Op.AFFINE2, _Op.BOX: _Op.BOX2, _Op.LAPLACIAN: _Op.LAPLACIAN2, _Op.TENSOR: _Op.TENSOR2,
+              _Op.DISTANCE: _Op.DISTANCE2, _Op.EDIT: _Op.EDIT2}
+    rows = rank == 2 and (window or op in planar or op in (_Op.GRADIENT2, _Op.HESSIAN2, _Op.SOBEL2))
+    if rank == 2 and op in (_Op.TENSOR, _Op.HESSIAN2):
+        components = 3
+    if rank == 2 and window and op not in (*planar, _Op.GRADIENT2, _Op.HESSIAN2, _Op.SOBEL2,
+            _Op.LABEL, _Op.THRESHOLD, _Op.RESIZE, _Op.CROP):
+        raise ValueError("Operation requires a complete YX image")
+    layout = _rows if rows else _trailing_shape
     sample = owners[0]
     dtype = sample.dtype
     kind = _REGION_KIND.get(dtype)
     if dtype == np.bool_ and op in (_Op.THRESHOLD, _Op.LABEL, _Op.DISTANCE):
         kind = 1
-    if not kind or (op in (_Op.AFFINE, _Op.DERIVATIVE, _Op.SOBEL, _Op.GRADIENT, _Op.HESSIAN, _Op.LAPLACIAN, _Op.TENSOR) and kind != 7) or (
+    if not kind or (op in (_Op.AFFINE, _Op.DERIVATIVE, _Op.SOBEL, _Op.GRADIENT, _Op.HESSIAN, _Op.LAPLACIAN, _Op.TENSOR, _Op.GRADIENT2, _Op.HESSIAN2, _Op.SOBEL2) and kind != 7) or (
         op in (_Op.DISTANCE, _Op.EDIT) and kind != 1
     ):
         raise ValueError("Unsupported dtype for region operation")
-    if len(shape) != 3:
-        raise ValueError("Expected ZYX input")
-    call = _Region(shape=shape, kind=kind, op=op, z=_uint(z))
+    code = planar.get(op, op) if rank == 2 else op
+    call = _Region(shape=layout(shape), kind=kind, op=code, z=_uint(z))
     if window:
         table = (_Slab * len(owners))()
         call.owners, call.count = table, len(owners)
@@ -2317,7 +2363,7 @@ def _region(lib, src, op, z, out, *, output=None, arg=(), real=(), weights=None,
             metadata = (c.c_uint64 * ((length + 7) // 8))()
             call.metadata = _Buffer(c.addressof(metadata), length)
     for i, a in enumerate(owners):
-        if not _volume(a, dtype) or a.shape[1:] != shape[1:]:
+        if not _dense(a, dtype) or not a.size or a.shape[1:] != shape[1:]:
             raise ValueError("Expected contiguous slabs with matching XY and dtype")
         if window:
             table[i] = _Slab(a.ctypes.data, a.size, _uint(first))
@@ -2338,27 +2384,27 @@ def _region(lib, src, op, z, out, *, output=None, arg=(), real=(), weights=None,
         arg = (*arg, np.dtype(result).itemsize * 8)
     elif op == _Op.DISTANCE:
         result = np.float32
-    if type(outputs[0]) is not np.ndarray or outputs[0].ndim != 3:
-        raise ValueError("Expected a ZYX destination")
+    if type(outputs[0]) is not np.ndarray or outputs[0].ndim != rank:
+        raise ValueError("Expected a destination of matching rank")
     dims = outputs[0].shape
     if op in (_Op.CROP, _Op.AFFINE):
         output = (_uint(z + dims[0]), *dims[1:])
-    domain = shape if output is None else _shape(output, (3,))
-    call.output[:] = domain
+    domain = shape if output is None else _shape(output, (rank,))
+    call.output[:] = layout(domain)
     if (dims[1:] != domain[1:] or (not window and dims != domain)
             or (op in (_Op.LABEL, _Op.EDIT) and dims != shape)):
         raise ValueError("Invalid output extent")
     for i, a in enumerate(outputs):
         _destination(a, dims, result)
-        if a.ndim != 3 or not a.size:
-            raise ValueError("Expected nonempty ZYX destination")
+        if a.ndim != rank or not a.size:
+            raise ValueError("Expected nonempty destination of matching rank")
         call.dst[i] = _buffer(a)
     if weights is not None:
-        if not _dense(weights, np.float64 if kind == 8 else np.float32) or weights.ndim != (1 if op == _Op.CONVOLVE_AXIS else 3):
+        if not _dense(weights, np.float64 if kind == 8 else np.float32) or weights.ndim != (1 if op == _Op.CONVOLVE_AXIS else rank):
             raise ValueError("Expected contiguous weights of the matching rank and precision")
         call.weights = _buffer(weights)
         if op != _Op.CONVOLVE_AXIS:
-            arg = weights.shape
+            arg = _trailing_shape(weights.shape)
     for i, a in enumerate(work):
         if a is not None:
             required = {
@@ -2370,25 +2416,30 @@ def _region(lib, src, op, z, out, *, output=None, arg=(), real=(), weights=None,
                 raise ValueError("Expected writable flat scratch of the required dtype")
             call.work[i] = _buffer(a)
     if op in (_Op.DERIVATIVE, _Op.CONVOLVE_AXIS):
-        arg = (2 - _uint(arg[0]), *arg[1:])
+        arg = (rank - 1 - _uint(arg[0]), *arg[1:])
+    if rank == 2 and op == _Op.CROP:
+        arg = (arg[0], 0, arg[1]) if rows else (0, *arg)
     call.arg[:len(arg)] = tuple(_uint(a) for a in arg)
     call.real[:len(real)] = real
     count = _region_result(lib, call)
     return count if op == _Op.LABEL else out
 
 
-def _affine_args(rows, background):
+def _affine_args(rows, background, rank=3):
     rows = tuple(tuple(row) for row in rows)
-    if len(rows) != 3 or any(len(row) != 4 for row in rows):
+    if rank == 2:
+        if len(rows) != 2 or any(len(row) != 3 for row in rows):
+            raise ValueError("Expected two XY rows of three coefficients")
+    elif len(rows) != 3 or any(len(row) != 4 for row in rows):
         raise ValueError("Expected three XYZ rows of four coefficients")
     bits = int.from_bytes(np.float32(background).tobytes(), "little")
     return (bits,), tuple(float(x) for row in rows for x in row)
 
 
-def _offset(offset):
+def _offset(offset, rank=3):
     values = _integers(offset)
-    if len(values) != 3:
-        raise ValueError("Expected a ZYX offset")
+    if len(values) != rank:
+        raise ValueError("Expected one offset per axis")
     return values
 
 
@@ -2404,7 +2455,7 @@ class _Window:
 
     def __init__(self, lib, shape, slabs, first_z):
         self._lib = lib
-        self.shape = _shape(shape, (3,))
+        self.shape = _shape(shape)
         self._first = _uint(first_z)
         if not isinstance(slabs, (tuple, list)) or not slabs:
             raise ValueError("Expected a nonempty sequence of ZYX slabs")
@@ -2680,7 +2731,7 @@ class _Window:
         ndarray
             The supplied destination.
         """
-        return _region(self._lib, self, _Op.CROP, z, out, arg=_offset(offset))
+        return _region(self._lib, self, _Op.CROP, z, out, arg=_offset(offset, len(self.shape)))
 
     def affine_into(self, z, rows, background, out):
         """Sample Float32 with three inverse XYZ rows and constant background.
@@ -2753,6 +2804,65 @@ class _Window:
             The supplied destination.
         """
         return _region(self._lib, self, _Op.DERIVATIVE, z, out, arg=(axis, order))
+
+    def sobel2_into(self, y, out):
+        """Measure normalized Sobel magnitude on a plane with zero exterior.
+
+        Parameters
+        ----------
+        y : int
+            First output row in the complete image.
+        out : ndarray
+            Writable Float32 YX image.
+
+        Returns
+        -------
+        ndarray
+            The supplied destination.
+        """
+        return _region(self._lib, self, _Op.SOBEL2, y, out)
+
+    def gradient2_into(self, y, out, *, boundary="zero", cval=0):
+        """Compute centered first differences along X and Y.
+
+        Parameters
+        ----------
+        y : int
+            First output row in the complete image.
+        out : tuple
+            Disjoint Float32 destinations in X, Y order.
+        boundary : str
+            Physical extension rule. The default uses zero.
+        cval : float
+            Exterior sample for constant extension.
+
+        Returns
+        -------
+        tuple
+            The supplied destination.
+        """
+        return _region(self._lib, self, _Op.GRADIENT2, y, out, arg=_xy_rule(boundary), real=(cval,), components=2)
+
+    def hessian2_into(self, y, out, *, boundary="zero", cval=0):
+        """Compute centered second differences on an XY image.
+
+        Parameters
+        ----------
+        y : int
+            First output row in the complete image.
+        out : tuple
+            Disjoint Float32 destinations in XX, XY, YY order.
+        boundary : str
+            Physical extension rule. The default uses zero.
+        cval : float
+            Exterior sample for constant extension.
+
+        Returns
+        -------
+        tuple
+            The supplied destination.
+        """
+        return _region(self._lib, self, _Op.HESSIAN2, y, out, arg=_xy_rule(boundary), real=(cval,), components=3)
 
     def sobel3_into(self, z, out):
         """Measure edge strength with the 3D Sobel gradient using normalized smoothing weights and zero outside the volume.
@@ -2963,6 +3073,24 @@ def _progress(progress):
 def stationary(lib, src, out, first, *, layer=None, point=None):
     if layer is None:
         _kind(src, masks=False)
+        if src.ndim == 2:
+            if not _dense(src, src.dtype) or not src.size:
+                raise ValueError("Expected a contiguous plane")
+            shape = _rows(src.shape)
+            call = _Region(shape=shape, output=shape, kind=_REGION_KIND[src.dtype], src=_buffer(src))
+            if point is not None:
+                if len(point) != 2:
+                    raise ValueError("Expected XY coordinates")
+                result = np.empty(3, 'f8')
+                call.op = _Op.HESSIAN_AT2
+                call.real[:2] = point
+                call.dst[0] = _buffer(result)
+                _region_result(lib, call)
+                return result
+            if not _dense(out, _CRITICAL2) or out.ndim != 1 or not out.flags.writeable:
+                raise ValueError("Expected writable planar critical point records")
+            call.op = _Op.STATIONARY2
+            return _batch(lib, call, first, out)
         if not _volume(src, src.dtype):
             raise ValueError("Expected a dense ZYX volume")
         arrays = (src,)
@@ -3108,3 +3236,81 @@ def matrix3(lib, data, op):
     result = c.c_double()
     _check(lib.cp_v1_matrix3(data.ctypes.data, data.size, op, c.byref(result)))
     return result.value
+
+
+_CRITICAL2 = np.dtype([("position", "f8", 2), ("eigenvalues", "f8", 2),
+                       ("kind", "u8")], align=True)
+
+
+def _batch(lib, call, first, out):
+    next_cell = c.c_uint64()
+    call.arg[0] = _uint(first)
+    call.dst[0] = _buffer(out)
+    call.dst[1] = _Buffer(c.addressof(next_cell), 8)
+    return _progress((_region_result(lib, call), next_cell.value))
+
+
+def peaks(lib, src, kind, threshold, first, out, scales=None):
+    if not _dense(src, np.float32) or src.ndim not in (2, 3) or not src.size:
+        raise ValueError("Expected a complete Float32 plane or volume")
+    if not (_dense(out, np.uintp) and out.ndim == 2 and out.shape[1] == src.ndim
+            and out.flags.writeable):
+        raise ValueError("Expected writable (capacity, rank) uintp coordinates")
+    shape = _rows(src.shape)
+    call = _Region(shape=shape, output=shape, kind=7, src=_buffer(src))
+    call.op = _Op.FAST2 if src.ndim == 2 else _Op.FAST3
+    if scales is not None:
+        call.op = _Op.SCALE2 if src.ndim == 2 else _Op.SCALE3
+        for field, a in zip(("weights", "metadata"), scales):
+            if a is not None:
+                if not _dense(a, src.dtype) or a.shape != src.shape:
+                    raise ValueError("Adjacent scales must match the source")
+                setattr(call, field, _buffer(a))
+    call.arg[1] = ("both", "maximum", "minimum").index(kind)
+    call.real[0] = threshold
+    return _batch(lib, call, first, out)
+
+
+def _coefficients(values, n):
+    if len(values) != n:
+        raise ValueError("Invalid coefficient count")
+    return tuple(map(float, values))
+
+
+def _basis2(basis):
+    if len(basis) != 2:
+        raise ValueError("Expected two XY rows")
+    return _coefficients(basis[0], 2) + _coefficients(basis[1], 2)
+
+
+def fields2(lib, op, src, out, params=()):
+    inputs = 3 if op in (_Op.HARRIS2, _Op.FORSTNER2) else 2
+    if not isinstance(src, (tuple, list)) or len(src) != inputs:
+        raise ValueError("Expected separate Float32 component arrays")
+    if not _dense(src[0], np.float32) or not src[0].size:
+        raise ValueError("Expected a nonempty dense Float32 component")
+    shape = (1, 1, src[0].size)
+    call = _Region(shape=shape, output=shape, kind=7, op=op)
+    for name, a in zip(("src", "weights", "metadata"), src):
+        if not _dense(a, np.float32) or a.shape != src[0].shape:
+            raise ValueError("Incompatible components")
+        setattr(call, name, _buffer(a))
+    if op == _Op.PROJECT2 and (not isinstance(out, (tuple, list)) or len(out) != 2):
+        raise ValueError("Expected two destinations")
+    for i, a in enumerate(out if op == _Op.PROJECT2 else (out,)):
+        _destination(a, src[0].shape, np.float32)
+        call.dst[i] = _buffer(a)
+    call.real[:len(params)] = params
+    _region_result(lib, call)
+    return out
+
+
+def box_into(lib, src, radius, out, scratch, boundary, cval):
+    _kind(src, masks=False)
+    _validate(src, out, src.dtype)
+    radii = tuple(_uint(r, 32) for r in _expand(radius, range(src.ndim), src.ndim, 0))
+    radii = (0,) * (3 - src.ndim) + radii
+    planes = src.ndim - 1
+    work = _workspace(src, scratch, planes * math.prod(src.shape[-2:]))
+    return _region(lib, src, _Op.BOX, 0, out, arg=radii,
+                   real=_kernel_edge(boundary, cval), work=(work,))

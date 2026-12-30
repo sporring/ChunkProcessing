@@ -5,7 +5,7 @@ use crate::{region::Result, ImageError, Scalar, Shape, View, ViewMut};
 
 /// Prefilter and evaluate a centered cardinal spline with a single coefficient field.
 pub struct Spline {
-    /// Number of real spatial axes, two or three.
+    /// Number of spatial axes. Use two for a YX view. A ZYX view also accepts two at depth one.
     pub rank: usize,
     /// Polynomial degree from two through five.
     pub order: u8,
@@ -140,7 +140,11 @@ impl Spline {
     /// # Arguments
     ///
     /// * `shape` — Logical image dimensions in array order, fastest axis last.
-    pub fn required_workspace(&self, shape: Shape<3>) -> Result<usize> {
+    pub fn required_workspace<const D: usize>(&self, shape: Shape<D>) -> Result<usize> {
+        if D == 2 && self.rank != 2 {
+            return Err(ImageError::Rank);
+        }
+        let shape = shape.spatial()?;
         if !(2..=3).contains(&self.rank) || (self.rank == 2 && shape.extents()[0] != 1) {
             return Err(ImageError::Rank);
         }
@@ -173,11 +177,11 @@ impl Spline {
     /// * `mapping` — Output-to-input coordinate rule in array order.
     /// * `dst` — Writable view of the target shape, with one result per output position.
     #[inline]
-    pub fn resample_into<T: Scalar>(
+    pub fn resample_into<T: Scalar, const D: usize>(
         &self,
-        src: View<T, 3>,
+        src: View<T, D>,
         mapping: Mapping<'_>,
-        dst: ViewMut<T, 3>,
+        dst: ViewMut<T, D>,
     ) -> Result<()> {
         let shape = src.shape();
         let data = src.into_packed()?;
@@ -192,12 +196,12 @@ impl Spline {
     /// * `mapping` — Output-to-input coordinate rule in array order.
     /// * `work` — Float64 coefficient storage sized by required_workspace for the input shape.
     /// * `dst` — Writable view of the target shape, with one result per output position.
-    pub fn resample_with_workspace_into<T: Scalar>(
+    pub fn resample_with_workspace_into<T: Scalar, const D: usize>(
         &self,
-        src: View<T, 3>,
+        src: View<T, D>,
         mapping: Mapping<'_>,
         work: &mut [f64],
-        dst: ViewMut<T, 3>,
+        dst: ViewMut<T, D>,
     ) -> Result<()> {
         let shape = src.shape();
         let data = src.into_packed()?;
@@ -222,13 +226,13 @@ impl Spline {
     /// * `mapping` — Output-to-input coordinate rule in array order.
     /// * `dst` — Writable view of the target shape, with one result per output position.
     #[inline]
-    pub fn resample_strided_into<T: Scalar>(
+    pub fn resample_strided_into<T: Scalar, const D: usize>(
         &self,
         src: &[T],
-        shape: Shape<3>,
-        strides: [usize; 3],
+        shape: Shape<D>,
+        strides: [usize; D],
         mapping: Mapping<'_>,
-        dst: ViewMut<T, 3>,
+        dst: ViewMut<T, D>,
     ) -> Result<()> {
         check_strides(shape, src.len(), strides)?;
         dst.check_packed(dst.shape())?;
@@ -236,7 +240,7 @@ impl Spline {
         self.resample_strided_with_workspace_into(src, shape, strides, mapping, &mut work, dst)
     }
 
-    /// Sample borrowed positive-stride source storage. Strides count ZYX elements.
+    /// Sample borrowed positive-stride source storage. Supply element strides in YX or ZYX order.
     ///
     /// # Arguments
     ///
@@ -248,21 +252,24 @@ impl Spline {
     /// * `work` — Float64 coefficient storage sized by required_workspace for the input shape.
     /// * `dst` — Writable view of the target shape, with one result per output position.
     #[allow(clippy::too_many_arguments)]
-    pub fn resample_strided_with_workspace_into<T: Scalar>(
+    pub fn resample_strided_with_workspace_into<T: Scalar, const D: usize>(
         &self,
         src: &[T],
-        shape: Shape<3>,
-        strides: [usize; 3],
+        shape: Shape<D>,
+        strides: [usize; D],
         mapping: Mapping<'_>,
         work: &mut [f64],
-        dst: ViewMut<T, 3>,
+        dst: ViewMut<T, D>,
     ) -> Result<()> {
+        mapping.check_axes::<D>()?;
+        let len = self.required_workspace(shape)?;
+        let shape = shape.spatial()?;
+        let strides = crate::region::spatial(strides, 1)?;
+        let dst = dst.spatial()?;
         check_strides(shape, src.len(), strides)?;
         let output = dst.shape();
         let dst = dst.into_packed()?;
-        let coeff = work
-            .get_mut(..self.required_workspace(shape)?)
-            .ok_or(ImageError::Workspace)?;
+        let coeff = work.get_mut(..len).ok_or(ImageError::Workspace)?;
         let dims = shape.extents().map(|n| n as usize);
         let target = output.extents().map(|n| n as usize);
         if matches!(mapping,Mapping::Points(z,_,_) if z.is_some()!=(self.rank==3)) {

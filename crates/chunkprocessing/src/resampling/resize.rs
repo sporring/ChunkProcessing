@@ -5,7 +5,8 @@ use super::{
 use crate::{region::Result, view::whole, ImageError, Scalar, Shape, View, ViewMut, Window};
 
 /// Resize to the destination extents using endpoint-aligned coordinates.
-/// [Interpolation::Linear] is trilinear for a volume.
+/// [Interpolation::Linear] is bilinear on a plane and trilinear in a volume.
+/// A singleton axis on either side samples input coordinate zero.
 ///
 /// # Arguments
 ///
@@ -22,10 +23,10 @@ use crate::{region::Result, view::whole, ImageError, Scalar, Shape, View, ViewMu
 /// # Ok::<(),chunkprocessing::ImageError>(())
 /// ```
 #[inline]
-pub fn resize_into<T: Scalar>(
-    src: View<T, 3>,
+pub fn resize_into<T: Scalar, const D: usize>(
+    src: View<T, D>,
     mode: Interpolation,
-    dst: ViewMut<T, 3>,
+    dst: ViewMut<T, D>,
 ) -> Result<()> {
     resize_windowed_into(whole(src, &dst)?, dst.shape(), mode, dst)
 }
@@ -35,20 +36,20 @@ pub fn resize_into<T: Scalar>(
 /// # Arguments
 ///
 /// * `src` — Logical source with all interior neighbors required for the destination region.
-/// * `shape` — Global target dimensions used for endpoint alignment, including unrequested
-///   planes.
+/// * `shape` — Global target dimensions used for endpoint alignment, including regions outside this tile.
 /// * `mode` — Nearest or linear interpolation between grid samples.
 /// * `dst` — Output view defining the requested global region.
-pub fn resize_windowed_into<T: Scalar>(
-    src: Window<T, 3>,
-    shape: Shape<3>,
+pub fn resize_windowed_into<T: Scalar, const D: usize>(
+    src: Window<T, D>,
+    shape: Shape<D>,
     mode: Interpolation,
-    dst: ViewMut<T, 3>,
+    dst: ViewMut<T, D>,
 ) -> Result<()> {
+    src.shape().spatial()?;
     let input = src.shape().extents();
     let output = shape.extents();
-    let mut spacing = [0.; 3];
-    for i in 0..3 {
+    let mut spacing = [0.; D];
+    for i in 0..D {
         if dst.region().end()[i] > output[i] || output[i] > 1 << 53 {
             return Err(ImageError::Bounds);
         }
@@ -65,7 +66,7 @@ pub fn resize_windowed_into<T: Scalar>(
     let region = dst.region();
     let coverage = src.region();
     let nearest = mode == Interpolation::Nearest;
-    for i in 0..3 {
+    for i in 0..D {
         let start = position(i, region.start[i]);
         let last = position(i, region.end[i] - 1);
         let lo = if nearest {
@@ -79,10 +80,17 @@ pub fn resize_windowed_into<T: Scalar>(
         }
     }
 
+    let point = |z, y, x| {
+        let mut p = [0u64; D];
+        p[0] = z;
+        p[D - 2] = y;
+        p[D - 1] = x;
+        p
+    };
     if src.whole_rows() {
-        let x0 = coverage.start[2];
+        let x0 = coverage.start[D - 1];
         resize_rows(dst, nearest, position, |z, y| {
-            let input = src.span([z, y, x0]);
+            let input = src.span(point(z, y, x0));
             move |x| input[(x - x0) as usize]
         });
     } else {
@@ -94,9 +102,9 @@ pub fn resize_windowed_into<T: Scalar>(
             let mut input = &[][..];
             move |x| {
                 if x < start || x - start >= input.len() as u64 {
-                    let owner = src.view_at([z, y, x]);
-                    start = owner.region().start[2];
-                    input = owner.row([z, y, start]);
+                    let owner = src.view_at(point(z, y, x));
+                    start = owner.region().start[D - 1];
+                    input = owner.row(point(z, y, start));
                 }
                 input[(x - start) as usize]
             }
@@ -105,34 +113,35 @@ pub fn resize_windowed_into<T: Scalar>(
     Ok(())
 }
 
-fn resize_rows<T: Scalar, R: FnMut(u64) -> T>(
-    mut dst: ViewMut<T, 3>,
+fn resize_rows<T: Scalar, R: FnMut(u64) -> T, const D: usize>(
+    mut dst: ViewMut<T, D>,
     nearest: bool,
     position: impl Fn(usize, u64) -> f64,
     row: impl Fn(u64, u64) -> R,
 ) {
     let region = dst.region();
     for p in region.rows() {
-        let [z, y, x] = p;
-        let z = position(0, z);
-        let y = position(1, y);
+        let z = if D == 3 { position(0, p[0]) } else { 0. };
+        let y = position(D - 2, p[D - 2]);
+        let x = p[D - 1];
         let out = dst.row_mut(p);
         if nearest {
             let mut input = row(z.round() as u64, y.round() as u64);
             for (i, d) in out.iter_mut().enumerate() {
-                let j = position(2, x + i as u64).round() as u64;
+                let j = position(D - 1, x + i as u64).round() as u64;
                 *d = input(j).selected();
             }
             continue;
         }
         let (z0, z1) = (z as u64, z.ceil() as u64);
         let (y0, y1) = (y as u64, y.ceil() as u64);
-        let [mut a, mut b, mut c, mut d] = [row(z0, y0), row(z0, y1), row(z1, y0), row(z1, y1)];
+        let [mut a, mut b] = [row(z0, y0), row(z0, y1)];
+        let mut upper = (D == 3).then(|| [row(z1, y0), row(z1, y1)]);
         // CPU numerics: preserve exact selections and the original X,Y,Z
         // lerps, including zero fractions on partially integral coordinates.
         let lerp = |u: f64, v: f64, t: f64| u + (v - u) * t;
         for (i, dst) in out.iter_mut().enumerate() {
-            let px = position(2, x + i as u64);
+            let px = position(D - 1, x + i as u64);
             let lo = px as u64;
             let hi = px.ceil() as u64;
             if lo == hi && y0 == y1 && z0 == z1 {
@@ -141,7 +150,11 @@ fn resize_rows<T: Scalar, R: FnMut(u64) -> T>(
             }
             let along_x = |r: &mut R| lerp(r(lo).into(), r(hi).into(), px - px.floor());
             let xy = |u: &mut R, v: &mut R| lerp(along_x(u), along_x(v), y - y.floor());
-            *dst = T::nearest(lerp(xy(&mut a, &mut b), xy(&mut c, &mut d), z - z.floor()));
+            let lower = xy(&mut a, &mut b);
+            *dst = T::nearest(match &mut upper {
+                Some([c, d]) => lerp(lower, xy(c, d), z - z.floor()),
+                None => lower,
+            });
         }
     }
 }

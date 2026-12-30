@@ -2,15 +2,14 @@
 use super::labeling::Label;
 use crate::{region::Result, ImageError, Shape};
 
-/// Return the maximum number of parent entries needed to label a six-connected slab, including
-/// background.
+/// Count parent entries for a four-connected plane or six-connected slab, including background.
 /// A checkerboard attains this bound because starts cannot share a face.
 ///
 /// # Arguments
 ///
 /// * `shape` — Logical image dimensions in array order, fastest axis last.
-pub fn slab_parent_len<L: Label>(shape: Shape<3>) -> Result<usize> {
-    let max = shape.elements()?.div_ceil(2);
+pub fn slab_parent_len<L: Label>(shape: impl Into<Shape<3>>) -> Result<usize> {
+    let max = shape.into().elements()?.div_ceil(2);
     L::checked(max).ok_or(ImageError::Overflow)?;
     max.checked_add(1).ok_or(ImageError::Overflow)
 }

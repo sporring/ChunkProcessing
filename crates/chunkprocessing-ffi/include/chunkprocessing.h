@@ -57,7 +57,7 @@ typedef struct {
 
 enum { CP_OK = 0, CP_INVALID = 1, CP_OVERLAP = 2, CP_PANIC = 3, CP_OVERFLOW = 4 };
 uint32_t cp_v1_abi(void); /* require exact generation 3 */
-uint32_t cp_v1_api_revision(void); /* cumulative numerical contract, currently 10 */
+uint32_t cp_v1_api_revision(void); /* cumulative numerical contract, currently 11 */
 
 /* Region calls use byte counts in cp_loan and element counts in the owner
    table. For a volume set count=0 and supply src. Otherwise leave src empty
@@ -88,7 +88,32 @@ enum cp_region_op {
     CP_REGION_CONVOLVE_AXIS = 21,
     CP_REGION_ANALYSIS = 22,
     CP_REGION_GAUSSIAN_PARTIAL = 23,
-    CP_REGION_MEDIAN_PROPAGATE = 24
+    CP_REGION_MEDIAN_PROPAGATE = 24,
+    CP_REGION_SOBEL2 = 25,
+    CP_REGION_GRADIENT2 = 26,
+    CP_REGION_HESSIAN2 = 27,
+    CP_REGION_LAPLACIAN2 = 28,
+    CP_REGION_TENSOR2 = 29,
+    CP_REGION_TENSOR_LENGTH2 = 30,
+    CP_REGION_DISTANCE2 = 31,
+    CP_REGION_EDIT2 = 32,
+    CP_REGION_STATIONARY2 = 33,
+    CP_REGION_HESSIAN_AT2 = 34,
+    CP_REGION_FAST2 = 35,
+    CP_REGION_SCALE2 = 36,
+    CP_REGION_FAST3 = 37,
+    CP_REGION_SCALE3 = 38,
+    CP_REGION_MAGNITUDE2 = 39,
+    CP_REGION_SQUARED2 = 40,
+    CP_REGION_DOT2 = 41,
+    CP_REGION_PROJECT2 = 42,
+    CP_REGION_HARRIS2 = 43,
+    CP_REGION_FORSTNER2 = 44,
+    CP_REGION_BOX = 45,
+    CP_REGION_EDT2 = 46,
+    CP_REGION_EDT3 = 47,
+    CP_REGION_BOX2 = 48,
+    CP_REGION_AFFINE2 = 49
 };
 typedef struct {
     uint64_t shape[3], kind, op; /* u8,i8,u16,i16,u32,i32,f32,f64,u64,i64,mask = 1..11 */
