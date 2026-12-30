@@ -14,7 +14,7 @@ and Python and .NET interoperability tests.
 
 ## Numerical bindings
 
-The native build and .NET binding implement [numerical API revision 10](../spec/bindings.md#numerical-compatibility)
+The native build and .NET binding implement [numerical API revision 11](../spec/bindings.md#numerical-compatibility)
 with [streaming mesh extraction and area](../spec/operations/surface.md).
 Python and .NET also support [geometry drawing](../spec/operations/drawing.md) and
 [physical measures](../spec/operations/measures.md).
@@ -211,6 +211,7 @@ dotnet fsi --lib:"$out/missing" --exec bindings/dotnet/check.fsx --missing
 dotnet fsi --lib:"$host" --exec bindings/dotnet/check.fsx
 dotnet fsi --lib:"$host" --exec reference/stackprocessing/check.fsx
 cp "$CHUNKPROCESSING_LIB" "$managed/"
+dotnet fsi --reference:"$managed/ChunkProcessing.dll" --exec bindings/dotnet/planar.fsx
 dotnet fsi --reference:"$managed/ChunkProcessing.dll" --exec bindings/dotnet/spatial.fsx
 dotnet fsi --reference:"$managed/ChunkProcessing.dll" --exec bindings/dotnet/logic.fsx
 for script in memory integer64 labels batched fft outer_product keypoints axis pointwise reductions typed replay median gaussian scalar planes kernels; do
@@ -223,6 +224,7 @@ python -B bindings/python/test_integer64.py -v
 python -B bindings/python/test_fft.py -v
 python -B bindings/python/test_array_filters.py -v
 python -B bindings/python/test_analysis.py -v
+python -B bindings/python/test_planar.py -v
 python -B bindings/python/test_spatial.py -v
 python -B bindings/python/test_extensions.py -v
 python -B bindings/python/test_array_round_two.py -v

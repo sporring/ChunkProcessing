@@ -78,6 +78,13 @@ The [threshold comparison](threshold.py) measures two builds in the same process
 python -B benchmarks/threshold.py "$out/baseline.dylib" "$out/candidate.dylib" > "$out/threshold.csv"
 ```
 
+## Planar images
+
+The [planar check](PLANAR.md) measures Python and .NET Float32 gradients,
+verifies both XY fields and checks managed allocations after warm-up.
+It compares against an explicit singleton Z dimension. Use the
+[manuscript runner](layout/study/README.md) to check ordinary 3D workloads.
+
 ## Borrowed windows
 
 Use [maximum_batch.py](maximum_batch.py) for the Python volume check.

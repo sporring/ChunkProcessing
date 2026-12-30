@@ -52,7 +52,7 @@ open_backend() selects a library explicitly. Missing or incompatible builds rais
 BackendUnavailableError. Invalid parameters, incompatible buffers and
 insufficient scratch generally raise ValueError. Discard output if execution fails.
 
-`cp.API_REVISION` is `10` for this interface.
+`cp.API_REVISION` is `11` for this interface.
 
 ## Backend selection
 
@@ -325,7 +325,7 @@ Return the exact number of foreground pixels in a PackedMask.
 cp.packed_zonohedral_into(src, op, radius, out, *, scratch=None)
 ```
 
-Apply a directional approximation of a ball to a packed ZYX volume.
+Apply a directional approximation of a disk in YX or a ball in ZYX.
 
 **Parameters**
 
@@ -355,11 +355,11 @@ Return out. For arbitrary footprints use grey_plan on dense arrays.
 cp.minimum_into(src, out, *, policy='total')
 ```
 
-Replace each voxel with the smallest value in its centered 3×3×3 neighborhood, reflecting the image at its edges.
+Replace each voxel with the smallest value in a centered 3×3 or 3×3×3 neighborhood with reflected edges.
 
 **Parameters**
 
-- `src` (`ndarray`) — Nonempty ZYX volume. Numeric and Boolean samples are supported.
+- `src` (`ndarray`) — Nonempty YX image or ZYX volume. Numeric and Boolean samples are supported.
 - `out` (`ndarray`) — Writable destination with the input shape and dtype.
 - `policy` (`{"total", "propagate"}, optional`) — For floats select total ordering or propagate any active NaN. Propagation requires a flat footprint.
 
@@ -377,11 +377,11 @@ Each result uses radius one on all three axes. No image scratch is needed.
 cp.maximum_into(src, out, *, policy='total')
 ```
 
-Replace each voxel with the largest value in its centered 3×3×3 neighborhood, reflecting the image at its edges.
+Replace each voxel with the largest value in a centered 3×3 or 3×3×3 neighborhood with reflected edges.
 
 **Parameters**
 
-- `src` (`ndarray`) — Nonempty ZYX volume. Numeric and Boolean samples are supported.
+- `src` (`ndarray`) — Nonempty YX image or ZYX volume. Numeric and Boolean samples are supported.
 - `out` (`ndarray`) — Writable destination with the input shape and dtype.
 - `policy` (`{"total", "propagate"}, optional`) — For floats select total ordering or propagate any active NaN. Propagation requires a flat footprint.
 
@@ -403,7 +403,7 @@ Replace each voxel with the median of an odd neighborhood that skips singleton a
 
 **Parameters**
 
-- `src` (`ndarray`) — Nonempty ZYX volume. Numeric and Boolean samples are supported.
+- `src` (`ndarray`) — Nonempty YX image or ZYX volume. Numeric and Boolean samples are supported.
 - `radius` (`int`) — Nonnegative radius. Width is 2*radius + 1.
 - `out` (`ndarray`) — Writable destination with the input shape and dtype.
 - `boundary` (`str, optional`) — Choose zero (default), reflect, mirror, nearest, periodic or constant. Constant uses cval.
@@ -443,7 +443,7 @@ Return the preferred flat workspace length for median_into.
 
 **Parameters**
 
-- `shape` (`tuple of int`) — Positive ZYX dimensions.
+- `shape` (`tuple of int`) — Positive YX or ZYX dimensions.
 - `dtype` (`numpy.dtype`) — Native input dtype.
 - `radius` (`int`) — Nonnegative median radius.
 
@@ -497,6 +497,27 @@ only the selected value.
 4
 ```
 
+### `cp.disk_into`
+
+```python
+cp.disk_into(src, op, radius, out, *, approximate=False, scratch=None)
+```
+
+Filter a YX image with a disk centered at each pixel and zero exterior.
+
+**Parameters**
+
+- `src` (`ndarray`) — Dense scalar image in YX order.
+- `op` (`str`) — Select minimum, maximum, dilation, opening, closing, white_tophat or black_tophat.
+- `radius` (`int`) — Disk radius in pixels.
+- `out` (`ndarray`) — Disjoint writable image matching src.
+- `approximate` (`bool`) — Use the line-pass approximation instead of the Euclidean disk.
+- `scratch` (`ndarray, optional`) — Disjoint flat buffer of the same dtype. Omit to allocate the required storage for this call.
+
+**Returns**
+
+- `ndarray` — The supplied output array.
+
 ### `cp.grey_plan`
 
 ```python
@@ -536,12 +557,12 @@ float32 or float64. Dilation reverses the footprint offsets.
 cp.convolve_into(src, weights, out, *, boundary='zero', cval=0)
 ```
 
-Convolve with a centered 3D kernel and a selectable exterior.
+Convolve with a centered YX or ZYX kernel and a selectable exterior.
 
 **Parameters**
 
-- `src` (`ndarray`) — Aligned dense input in ZYX order. Keep it unchanged throughout the call.
-- `weights` (`ndarray`) — Odd ZYX kernel. A weight at offset d multiplies the sample at p − d. Use float64 for float64 input and float32 otherwise.
+- `src` (`ndarray`) — Aligned dense input in YX or ZYX order. Keep it unchanged throughout the call.
+- `weights` (`ndarray`) — Odd YX or ZYX kernel. A weight at offset d multiplies the sample at p − d. Use float64 for float64 input and float32 otherwise.
 - `out` (`ndarray`) — Writable output matching the source shape and dtype. Use disjoint storage.
 - `boundary` (`str, optional`) — Choose zero (default), constant, reflect, mirror, nearest or periodic.
 - `cval` (`scalar, optional`) — Exterior sample for constant extension. Defaults to zero.
@@ -556,12 +577,12 @@ Convolve with a centered 3D kernel and a selectable exterior.
 cp.convolve_axis_into(src, axis, taps, out, *, boundary='zero', cval=0)
 ```
 
-Convolve along ZYX axis 0–2 with a selectable exterior.
+Convolve along a YX or ZYX axis with a selectable exterior.
 
 **Parameters**
 
-- `src` (`ndarray`) — Aligned dense input in ZYX order. Keep it unchanged throughout the call.
-- `axis` (`int`) — Spatial axis, 0 for Z, 1 for Y or 2 for X.
+- `src` (`ndarray`) — Aligned dense input in YX or ZYX order. Keep it unchanged throughout the call.
+- `axis` (`int`) — Zero-based array axis in YX or ZYX order.
 - `taps` (`ndarray`) — Odd kernel reversed about its center for convolution. Use float64 for float64 input and float32 otherwise.
 - `out` (`ndarray`) — Writable output matching the source shape and dtype. Use disjoint storage.
 - `boundary` (`str, optional`) — Choose zero (default), constant, reflect, mirror, nearest or periodic.
@@ -581,8 +602,8 @@ Cross-correlate using samples at p + d for weights at offset d.
 
 **Parameters**
 
-- `src` (`ndarray`) — ZYX volume with 8-, 16- or 32-bit integers, float32 or float64.
-- `weights` (`ndarray`) — Finite odd-sized ZYX kernel in stored order, with no axis reversal. Use float64 for float64 input and float32 otherwise.
+- `src` (`ndarray`) — YX image or ZYX volume with 8-, 16- or 32-bit integers, float32 or float64.
+- `weights` (`ndarray`) — Finite odd-sized YX or ZYX kernel in stored order, with no axis reversal. Use float64 for float64 input and float32 otherwise.
 - `out` (`ndarray`) — Writable destination with the input shape and dtype.
 - `boundary` (`str, optional`) — Choose zero (default), constant, reflect, mirror, nearest or periodic.
 - `cval` (`scalar, optional`) — Exterior sample for constant extension. Defaults to zero.
@@ -595,6 +616,27 @@ Cross-correlate using samples at p + d for weights at offset d.
 
 Use an asymmetric kernel to distinguish this operation from flipped convolution.
 The accumulator precision matches convolve_into.
+
+### `cp.box_into`
+
+```python
+cp.box_into(src, radius, out, *, boundary='zero', cval=0, scratch=None)
+```
+
+Average a rectangular neighborhood with separable uniform weights.
+
+**Parameters**
+
+- `src` (`ndarray`) — Contiguous YX or ZYX image of a supported real dtype.
+- `radius` (`int or tuple`) — Half-width per axis in array order. A scalar applies to all axes.
+- `out` (`ndarray`) — Matching writable image.
+- `boundary` (`str`) — Physical extension rule. The default uses zero.
+- `cval` (`float`) — Exterior sample for constant extension.
+- `scratch` (`ndarray or None`) — Writable flat scratch in the source dtype. Reserve one plane for YX and 1 + min(depth, 2 * radius_z + 1) planes for ZYX.
+
+**Returns**
+
+- `ndarray` — The supplied destination.
 
 ### `cp.gaussian_into`
 
@@ -739,20 +781,39 @@ of this many bytes divided by eight. Includes taps and rolling storage.
 cp.derivative_into(src, axis, order, out)
 ```
 
-Estimate a first through sixth partial derivative along Z, Y or X, using zero outside the volume.
+Estimate a first through sixth partial derivative along one axis with zero exterior.
 
 A rising unit ramp has first derivative +1 in the interior.
 
 **Parameters**
 
-- `src` (`ndarray`) — Dense float32 volume in ZYX order.
-- `axis` (`int`) — Spatial axis, 0 for Z, 1 for Y or 2 for X.
+- `src` (`ndarray`) — Dense float32 image in YX or ZYX order.
+- `axis` (`int`) — Zero-based array axis in YX or ZYX order.
 - `order` (`int`) — Difference order, from 1 through 6.
 - `out` (`ndarray`) — Writable output matching the source shape and dtype. Use disjoint storage.
 
 **Returns**
 
 - `ndarray` — The supplied destination.
+
+### `cp.gradient2_into`
+
+```python
+cp.gradient2_into(src, out, *, boundary='zero', cval=0)
+```
+
+Compute centered first differences along X and Y.
+
+**Parameters**
+
+- `src` (`ndarray`) — Complete Float32 YX image.
+- `out` (`tuple`) — Disjoint Float32 destinations in X, Y order.
+- `boundary` (`str`) — Physical extension rule. The default uses zero.
+- `cval` (`float`) — Exterior sample for constant extension.
+
+**Returns**
+
+- `tuple` — The supplied destination.
 
 ### `cp.gradient3_into`
 
@@ -776,6 +837,25 @@ gives an interior X component of +1.
 
 - `array or sequence` — The supplied component destinations.
 
+### `cp.hessian2_into`
+
+```python
+cp.hessian2_into(src, out, *, boundary='zero', cval=0)
+```
+
+Compute centered second differences on an XY image.
+
+**Parameters**
+
+- `src` (`ndarray`) — Complete Float32 YX image.
+- `out` (`tuple`) — Disjoint Float32 destinations in XX, XY, YY order.
+- `boundary` (`str`) — Physical extension rule. The default uses zero.
+- `cval` (`float`) — Exterior sample for constant extension.
+
+**Returns**
+
+- `tuple` — The supplied destination.
+
 ### `cp.hessian3_into`
 
 ```python
@@ -798,6 +878,58 @@ measure how the slope along one axis changes along another.
 
 - `array or sequence` — The supplied component destinations.
 
+### `cp.sobel2_into`
+
+```python
+cp.sobel2_into(src, out)
+```
+
+Measure normalized Sobel magnitude on a plane with zero exterior.
+
+**Parameters**
+
+- `src` (`ndarray`) — Complete Float32 YX image.
+- `out` (`ndarray`) — Writable Float32 YX image.
+
+**Returns**
+
+- `ndarray` — The supplied destination.
+
+### `cp.harris_response2_into`
+
+```python
+cp.harris_response2_into(src, k, out)
+```
+
+Compute determinant minus k times the squared trace.
+
+**Parameters**
+
+- `src` (`tuple`) — Matching Float32 arrays in XX, XY, YY order.
+- `k` (`float`) — Finite Harris penalty coefficient.
+- `out` (`ndarray`) — Matching writable Float32 destination.
+
+**Returns**
+
+- `ndarray` — The supplied destination.
+
+### `cp.forstner_response2_into`
+
+```python
+cp.forstner_response2_into(src, out)
+```
+
+Compute determinant over trace, returning zero for trace at most 1e-12.
+
+**Parameters**
+
+- `src` (`tuple`) — Matching Float32 arrays in XX, XY, YY order.
+- `out` (`ndarray`) — Matching writable Float32 destination.
+
+**Returns**
+
+- `ndarray` — The supplied destination.
+
 ### `cp.laplacian_into`
 
 ```python
@@ -808,7 +940,7 @@ Compute the Laplacian by summing the three axial second derivatives. The boundar
 
 **Parameters**
 
-- `src` (`ndarray`) — Dense float32 volume in ZYX order.
+- `src` (`ndarray`) — Dense float32 image in YX or ZYX order.
 - `out` (`ndarray`) — Writable output matching the source shape and dtype. Use disjoint storage.
 - `boundary` (`str`) — Choose zero, constant, reflect, mirror, nearest or periodic for XY. The Z exterior remains zero.
 - `cval` (`scalar, optional`) — Exterior sample for constant extension. Defaults to zero.
@@ -913,13 +1045,13 @@ All six use the same smoothed image.
 cp.structure_tensor_workspace_len(shape, z, depth, sigma, rho)
 ```
 
-Return the number of float32 scratch elements needed to compute the structure tensor for the requested planes.
+Return the number of float32 scratch elements needed to compute the structure tensor for the requested rows or planes.
 
 **Parameters**
 
-- `shape` (`tuple of int`) — Complete logical dimensions in array order. Use ZYX for volumes.
-- `z` (`int`) — Zero-based global index of the first requested output plane.
-- `depth` (`int`) — Number of consecutive output planes in this request.
+- `shape` (`tuple of int`) — Complete logical dimensions in array order. Use YX for images and ZYX for volumes.
+- `z` (`int`) — Zero-based global index of the first requested row or plane.
+- `depth` (`int`) — Number of consecutive output rows or planes in this request.
 - `sigma` (`tuple`) — Initial Gaussian (standard deviation in pixels, integer radius).
 - `rho` (`tuple`) — Integration Gaussian (standard deviation in pixels, integer radius).
 
@@ -933,15 +1065,15 @@ Return the number of float32 scratch elements needed to compute the structure te
 cp.structure_tensor_into(src, sigma, rho, scratch, out)
 ```
 
-Describe local image orientation using the six independent components of the structure tensor.
+Describe local image orientation using the independent components of the structure tensor.
 
 **Parameters**
 
-- `src` (`ndarray`) — Dense float32 volume in ZYX order.
+- `src` (`ndarray`) — Dense float32 image in YX or ZYX order.
 - `sigma` (`tuple`) — Initial Gaussian (standard deviation in pixels, integer radius).
 - `rho` (`tuple`) — Integration Gaussian (standard deviation in pixels, integer radius).
 - `scratch` (`ndarray`) — Flat writable float32 storage sized by structure_tensor_workspace_len for this interval.
-- `out` (`sequence of ndarray`) — Six writable float32 fields in XX, XY, XZ, YY, YZ, ZZ order.
+- `out` (`sequence of ndarray`) — Writable float32 fields in XX, XY, YY order for YX images or XX, XY, XZ, YY, YZ, ZZ order for volumes.
 
 **Returns**
 
@@ -968,6 +1100,76 @@ Estimate local orientation from the eigenvectors of a 3D structure tensor.
 - `tensor plan` — Call apply_into(src, values, vectors, work=None) on ZYX volumes. workspace(shape) counts source-typed elements. Descending eigenvalues have shape (3, Z, Y, X). One XYZ direction has the same shape. With vectors="full", supply (3, 3, Z, Y, X) in eigenvalue then XYZ order.
 
 ## Vector and matrix operations
+
+### `cp.magnitude2_into`
+
+```python
+cp.magnitude2_into(src, out)
+```
+
+Measure Euclidean lengths of XY vectors.
+
+**Parameters**
+
+- `src` (`tuple`) — Matching Float32 arrays in X, Y order.
+- `out` (`ndarray`) — Matching writable Float32 destination.
+
+**Returns**
+
+- `ndarray` — The supplied destination.
+
+### `cp.squared_magnitude2_into`
+
+```python
+cp.squared_magnitude2_into(src, out)
+```
+
+Compute squared XY lengths without a square root.
+
+**Parameters**
+
+- `src` (`tuple`) — Matching Float32 arrays in X, Y order.
+- `out` (`ndarray`) — Matching writable Float32 destination.
+
+**Returns**
+
+- `ndarray` — The supplied destination.
+
+### `cp.dot2_into`
+
+```python
+cp.dot2_into(src, reference, out)
+```
+
+Take the dot product of each XY vector with a fixed vector.
+
+**Parameters**
+
+- `src` (`tuple`) — Matching Float32 arrays in X, Y order.
+- `reference` (`pair`) — Constant X and Y components.
+- `out` (`ndarray`) — Matching writable Float32 destination.
+
+**Returns**
+
+- `ndarray` — The supplied destination.
+
+### `cp.project2_into`
+
+```python
+cp.project2_into(src, basis, out)
+```
+
+Project each XY vector onto two basis rows.
+
+**Parameters**
+
+- `src` (`tuple`) — Matching Float32 arrays in X, Y order.
+- `basis` (`array-like`) — Two XY rows of two projection coefficients.
+- `out` (`tuple`) — Two independent writable Float32 arrays in XY order.
+
+**Returns**
+
+- `tuple` — The supplied destination.
 
 ### `cp.cross3_into`
 
@@ -1063,14 +1265,18 @@ Solve independent real symmetric matrices using Float64 arithmetic.
 ### `cp.critical_point_dtype`
 
 ```python
-cp.critical_point_dtype()
+cp.critical_point_dtype(rank=3)
 ```
 
-Return the NumPy record dtype for subpixel stationary points.
+Describe a record containing position, descending eigenvalues and kind.
+
+**Parameters**
+
+- `rank` (`int`) — Use 2 for XY and 3 for XYZ.
 
 **Returns**
 
-- `numpy.dtype` — Float64 position (XYZ), descending Float64 eigenvalues and UInt64 kind (1 maximum, 2 minimum, 3 saddle, 4 degenerate with a numerically zero eigenvalue). Zero is reserved for unknown polarity.
+- `dtype` — Aligned NumPy record dtype for extrema_into.
 
 ### `cp.extrema_into`
 
@@ -1082,13 +1288,54 @@ Find simultaneous zeros of centered partials and classify their Hessians.
 
 **Parameters**
 
-- `src` (`ndarray`) — Finite contiguous ZYX field, 8–32 bit integers or float32/64. Cells require a one-sample halo. Flat regions are skipped.
-- `out` (`ndarray`) — Writable vector of at least six critical_point_dtype() records. Use the written prefix. Discard failed batches.
+- `src` (`ndarray`) — Finite contiguous YX or ZYX field, 8–32 bit integers or float32/64. Cells require a one-sample halo. Flat regions are skipped.
+- `out` (`ndarray`) — Writable vector of critical_point_dtype(src.ndim) records, with room for at least two records in 2D and six in 3D. Use the written prefix. Discard failed batches.
 - `first_cell` (`int`) — Start at zero and pass the previous continuation to resume.
 
 **Returns**
 
 - `tuple` — Number written and next cell, or None in the second slot when done.
+
+### `cp.fast_extrema_into`
+
+```python
+cp.fast_extrema_into(src, kind, threshold, out, first_cell=0)
+```
+
+Find strict grid extrema away from the outer border.
+
+**Parameters**
+
+- `src` (`ndarray`) — Complete Float32 YX or ZYX response image.
+- `kind` (`str`) — Select maximum, minimum or both.
+- `threshold` (`float`) — Contrast threshold for the selected extrema.
+- `out` (`ndarray`) — Writable uintp array of shape (capacity, rank). Results are XY or XYZ.
+- `first_cell` (`int`) — Resume at this scan index. Start with zero.
+
+**Returns**
+
+- `tuple` — Written count and next cell, or None for the next cell on completion.
+
+### `cp.scale_extrema_into`
+
+```python
+cp.scale_extrema_into(src, lower, upper, threshold, out, first_cell=0)
+```
+
+Find strict peaks and troughs across space and neighboring scales.
+
+**Parameters**
+
+- `src` (`ndarray`) — Complete Float32 YX or ZYX response image.
+- `lower` (`ndarray or None`) — Matching Float32 response at the previous scale.
+- `upper` (`ndarray or None`) — Matching Float32 response at the next scale.
+- `threshold` (`float`) — Contrast threshold for the selected extrema.
+- `out` (`ndarray`) — Writable uintp array of shape (capacity, rank). Results are XY or XYZ.
+- `first_cell` (`int`) — Resume at this scan index. Start with zero.
+
+**Returns**
+
+- `tuple` — Written count and next cell, or None for the next cell on completion.
 
 ### `cp.length`
 
@@ -1198,16 +1445,16 @@ Order whole XYZ records by first touched plane without allocating a copy.
 cp.hessian_at(src, point)
 ```
 
-Interpolate the centered Hessian at a fractional XYZ position.
+Interpolate the centered Hessian at a fractional XY or XYZ position.
 
 **Parameters**
 
-- `src` (`ndarray`) — Dense scalar ZYX volume with at least four samples per axis.
-- `point` (`sequence`) — XYZ coordinates in the closed interval [1, length − 2] on each axis.
+- `src` (`ndarray`) — Dense scalar YX or ZYX image with at least four samples per axis.
+- `point` (`sequence`) — XY or XYZ coordinates in the closed interval [1, length − 2] on each axis.
 
 **Returns**
 
-- `ndarray` — Six float64 values in XX, XY, XZ, YY, YZ, ZZ order.
+- `ndarray` — Float64 entries in XX, XY, YY or XX, XY, XZ, YY, YZ, ZZ order.
 
 ### `cp.determinant`
 
@@ -1389,7 +1636,7 @@ Clear small components or fill enclosed holes with a nonzero fill byte.
 - `parents` (`ndarray`) — Flat uint32 parent table sized by label_workspace_len.
 - `sizes` (`ndarray`) — Flat uint64 counts with space for each parent entry, including background.
 - `out` (`ndarray`) — Writable output matching the source shape and dtype. Use disjoint storage.
-- `fill` (`int`) — Zero removes foreground objects. Values 1 to 255 fill only holes disjoint from all faces.
+- `fill` (`int`) — Zero removes foreground objects. Values 1 to 255 fill eligible background. The border closes YX holes. ZYX regions touching a face stay open.
 
 **Returns**
 
@@ -1423,8 +1670,8 @@ Return (field, line) lengths in Float64 elements for an output slab.
 
 **Parameters**
 
-- `shape` (`tuple of int`) — Complete logical dimensions in array order. Use ZYX for volumes.
-- `depth` (`int`) — Number of consecutive output planes in this request.
+- `shape` (`tuple of int`) — Complete logical dimensions in array order. Use YX for images and ZYX for volumes.
+- `depth` (`int`) — Number of consecutive output rows or planes in this request.
 - `radius` (`int`) — Positive distance band radius in samples.
 
 **Returns**
@@ -1453,8 +1700,8 @@ Measure distance to the opposite mask class within a band around the boundary, w
 
 **Notes**
 
-Only the physical Z ends add implicit background. Internal slab boundaries
-require real neighboring planes.
+A YX image has no implicit background. A volume has background at
+the physical Z ends. Supply real neighbors across internal seams.
 
 ## Resampling
 
@@ -1464,13 +1711,13 @@ require real neighboring planes.
 cp.crop_into(src, offset, out)
 ```
 
-Copy a box from a ZYX offset into out.
+Copy a box from a YX or ZYX offset into out.
 
 **Parameters**
 
-- `src` (`ndarray`) — Aligned dense input in ZYX order. Keep it unchanged throughout the call.
-- `offset` (`tuple of int`) — Nonnegative ZYX coordinates of the crop origin in the source.
-- `out` (`ndarray`) — Writable ZYX result in the source dtype. Its shape selects the output extent.
+- `src` (`ndarray`) — Aligned dense input in YX or ZYX order. Keep it unchanged throughout the call.
+- `offset` (`tuple of int`) — Nonnegative YX or ZYX coordinates of the crop origin in the source.
+- `out` (`ndarray`) — Writable YX or ZYX result in the source dtype. Its shape selects the output extent.
 
 **Returns**
 
@@ -1486,8 +1733,8 @@ Resize to out.shape using endpoint linear or nearest sampling.
 
 **Parameters**
 
-- `src` (`ndarray`) — Nonempty ZYX volume. Numeric and Boolean samples are supported.
-- `out` (`ndarray`) — ZYX destination of the same dtype. Its shape defines the resize.
+- `src` (`ndarray`) — Nonempty YX image or ZYX volume. Numeric and Boolean samples are supported.
+- `out` (`ndarray`) — YX or ZYX destination of the same dtype. Its shape defines the resize.
 - `mode` (`{"linear", "nearest"}, optional`) — Default is linear. Boolean data requires nearest.
 
 **Returns**
@@ -1500,14 +1747,14 @@ Resize to out.shape using endpoint linear or nearest sampling.
 cp.affine_into(src, rows, background, out)
 ```
 
-Sample Float32 with three inverse XYZ rows and constant background.
+Sample Float32 with an inverse XY or XYZ map and constant background.
 
 **Parameters**
 
-- `src` (`ndarray`) — Dense float32 volume in ZYX order.
-- `rows` (`array-like`) — Three rows of four coefficients mapping output XYZ to input XYZ, including translation.
+- `src` (`ndarray`) — Dense float32 image in YX or ZYX order.
+- `rows` (`array-like`) — Two XY rows of three coefficients or three XYZ rows of four. These map output positions to input positions, including translation.
 - `background` (`float`) — Constant intensity used for points outside the sampling domain.
-- `out` (`ndarray`) — Writable float32 volume. Its shape defines the output extent.
+- `out` (`ndarray`) — Writable float32 array. Its shape defines the output extent.
 
 **Returns**
 
@@ -1675,7 +1922,7 @@ Shear a volume using the same coordinate arithmetic as affine_plan.
 
 **Parameters**
 
-- `shape` (`tuple of int`) — Positive ZYX dimensions.
+- `shape` (`tuple of int`) — Positive YX or ZYX dimensions.
 - `dtype` (`dtype-like`) — Source sample type.
 - `shifts_zyx` (`array_like`) — Integer 3 by 3 shifts with zero diagonal. Entry (i, j) adds an offset to source coordinate i that varies from minus to plus the given shift along axis j. A singleton uses the minus value.
 - `order` (`int, optional`) — 0 for nearest or 1 for linear. Boolean requires 0.
@@ -1697,16 +1944,16 @@ Integer samples are rounded once, with half ties away from zero, then saturated.
 cp.fft_plan(shape, *, real=True)
 ```
 
-Plan an unshifted, single-precision XYZ FFT and its normalized inverse.
+Plan an unshifted, single-precision XY or XYZ FFT and its normalized inverse.
 
 **Parameters**
 
-- `shape` (`tuple of int`) — Original spatial (depth, height, width), including for inverse calls.
+- `shape` (`tuple of int`) — Original YX or ZYX shape, including for inverse calls.
 - `real` (`bool, default True`) — Transform float32 to complex64 with width // 2 + 1 bins along X. False uses complex64 with the full shape in both directions. Each native-endian complex64 sample stores real then imaginary float32. The C-contiguous X axis has one pair per frequency bin.
 
 **Returns**
 
-- `plan` — Context manager with forward_into(src, out, work=None) and inverse_into(src, out, work=None). Both preserve src and return out. For real plans, inverse_consume instead overwrites a writable packed spectrum, saving one spectrum of scratch. Supply a Hermitian-compatible spectrum to either real inverse. For complex plans, forward_in_place and inverse_in_place take one writable complex64 volume and optional work, returning the same array. The optional work array is flat float32 with at least workspace_len(inverse=False, consume=False) elements for the chosen direction. Use separate buffers per simultaneous call. Use a with block or close() to release native tables.
+- `plan` — Context manager with forward_into(src, out, work=None) and inverse_into(src, out, work=None). Both preserve src and return out. For real plans, inverse_consume instead overwrites a writable packed spectrum, saving one spectrum of scratch. Supply a Hermitian-compatible spectrum to either real inverse. For complex plans, forward_in_place and inverse_in_place take one writable complex64 array and optional work, returning the same array. The optional work array is flat float32 with at least workspace_len(inverse=False, consume=False) elements for the chosen direction. Use separate buffers per simultaneous call. Use a with block or close() to release native tables.
 
 **Examples**
 
@@ -1727,7 +1974,7 @@ True
 ### `cp.window`
 
 ```python
-cp.window(shape, slabs, *, first_z=0)
+cp.window(shape, slabs, *, first_z=0, first_y=None)
 ```
 
 Borrow consecutive slabs as a single image window for operations that cross slab boundaries.
@@ -1735,8 +1982,9 @@ Borrow consecutive slabs as a single image window for operations that cross slab
 **Parameters**
 
 - `shape` (`tuple of int`) — Complete logical dimensions in array order. Use ZYX for volumes.
-- `slabs` (`sequence of ndarray`) — Consecutive full-XY ZYX arrays of one dtype, including required neighbors.
-- `first_z` (`int`) — Global plane index at which the first slab begins. No exterior padding is needed.
+- `slabs` (`sequence of ndarray`) — Consecutive full-width YX strips or full-XY ZYX slabs, including neighbors.
+- `first_z` (`int`) — Global plane index at which the first ZYX slab begins.
+- `first_y` (`int, optional`) — Global row at which the first YX strip begins. Defaults to zero.
 
 **Returns**
 
@@ -1744,9 +1992,8 @@ Borrow consecutive slabs as a single image window for operations that cross slab
 
 **Notes**
 
-Each slab covers the complete XY cross-section. The first begins at
-first_z. The returned object keeps owners alive, never raw pointers.
-Pass the global output Z to its local filter methods. Labeling and
+The window keeps owners alive for synchronous calls. Pass the global
+output Y for strips or Z for slabs to its local filter methods. Labeling and
 object edits require complete domain coverage.
 
 **Examples**
@@ -1849,13 +2096,13 @@ Apply the same stored-order weights and arithmetic as correlate_into.
 window.crop_into(z, offset, out)
 ```
 
-Copy a box from a ZYX offset into out.
+Copy a box from a YX or ZYX offset into out.
 
 **Parameters**
 
-- `z` (`int`) — First global output plane. The destination depth determines the interval.
-- `offset` (`tuple of int`) — Nonnegative ZYX coordinates of the crop origin in the source.
-- `out` (`ndarray`) — Writable ZYX result in the source dtype. Its shape selects the output extent.
+- `z` (`int`) — First global row (YX) or plane (ZYX). The leading output extent sets the interval.
+- `offset` (`tuple of int`) — Nonnegative YX or ZYX coordinates of the crop origin in the source.
+- `out` (`ndarray`) — Writable YX or ZYX result in the source dtype. Its shape selects the output extent.
 
 **Returns**
 
@@ -1896,8 +2143,8 @@ Clear small components or fill enclosed holes with a nonzero fill byte.
 - `labels` (`ndarray`) — Flat uint32 scratch, one label per voxel of the full domain.
 - `parents` (`ndarray`) — Flat uint32 parent table sized by label_workspace_len.
 - `sizes` (`ndarray`) — Flat uint64 counts with space for each parent entry, including background.
-- `out` (`ndarray`) — Writable ZYX result in the source dtype. Its shape selects the output extent.
-- `fill` (`int`) — Zero removes foreground objects. Values 1 to 255 fill only holes disjoint from all faces.
+- `out` (`ndarray`) — Writable YX or ZYX result in the source dtype. Its shape selects the output extent.
+- `fill` (`int`) — Zero removes foreground objects. Values 1 to 255 fill eligible background. The border closes YX holes. ZYX regions touching a face stay open.
 
 **Returns**
 
@@ -1943,6 +2190,25 @@ Smooth the requested planes along Z, Y and X, preserving the input dtype and usi
 
 - `ndarray` — The supplied destination.
 
+### `window.gradient2_into`
+
+```python
+window.gradient2_into(y, out, *, boundary='zero', cval=0)
+```
+
+Compute centered first differences along X and Y.
+
+**Parameters**
+
+- `y` (`int`) — First output row in the complete image.
+- `out` (`tuple`) — Disjoint Float32 destinations in X, Y order.
+- `boundary` (`str`) — Physical extension rule. The default uses zero.
+- `cval` (`float`) — Exterior sample for constant extension.
+
+**Returns**
+
+- `tuple` — The supplied destination.
+
 ### `window.gradient3_into`
 
 ```python
@@ -1964,6 +2230,25 @@ gives an interior X component of +1.
 **Returns**
 
 - `array or sequence` — The supplied component destinations.
+
+### `window.hessian2_into`
+
+```python
+window.hessian2_into(y, out, *, boundary='zero', cval=0)
+```
+
+Compute centered second differences on an XY image.
+
+**Parameters**
+
+- `y` (`int`) — First output row in the complete image.
+- `out` (`tuple`) — Disjoint Float32 destinations in XX, XY, YY order.
+- `boundary` (`str`) — Physical extension rule. The default uses zero.
+- `cval` (`float`) — Exterior sample for constant extension.
+
+**Returns**
+
+- `tuple` — The supplied destination.
 
 ### `window.hessian3_into`
 
@@ -2013,7 +2298,7 @@ Label the complete domain and return the component count.
 
 **Parameters**
 
-- `connectivity` (`int`) — Use 1, 2 or 3 for 6, 18 or 26 neighbors respectively.
+- `connectivity` (`int`) — Use 1 or 2 for four or eight neighbors in YX. In ZYX use 1, 2 or 3 for 6, 18 or 26 neighbors.
 - `labels` (`ndarray`) — Complete int32 domain, or intp at 2**31 - 2 samples and above. Background is zero.
 - `parents` (`ndarray`) — Flat unsigned scratch matching the label width, sized with label_workspace_len.
 
@@ -2031,8 +2316,8 @@ Compute the Laplacian by summing the three axial second derivatives. The boundar
 
 **Parameters**
 
-- `z` (`int`) — First global output plane. The destination depth determines the interval.
-- `out` (`ndarray`) — Writable ZYX result in the source dtype. Its shape selects the output extent.
+- `z` (`int`) — First global row (YX) or plane (ZYX). The leading output extent sets the interval.
+- `out` (`ndarray`) — Writable YX or ZYX result in the source dtype. Its shape selects the output extent.
 - `boundary` (`str`) — Choose zero, constant, reflect, mirror, nearest or periodic for XY. The Z exterior remains zero.
 - `cval` (`scalar, optional`) — Exterior sample for constant extension. Defaults to zero.
 
@@ -2101,13 +2386,13 @@ Find each local minimum in the requested planes using a radius of one, reflected
 window.resize_into(output_shape, z, out, *, mode='linear')
 ```
 
-Resize using the logical output shape and first destination Z.
+Resize using the logical output shape and first destination row or plane.
 
 **Parameters**
 
-- `output_shape` (`tuple of int`) — Full target ZYX shape, including planes outside this call.
-- `z` (`int`) — First global output plane. The destination depth determines the interval.
-- `out` (`ndarray`) — Writable ZYX result in the source dtype. Its shape selects the output extent.
+- `output_shape` (`tuple of int`) — Full target YX or ZYX shape, including rows or planes outside this call.
+- `z` (`int`) — First global row (YX) or plane (ZYX). The leading output extent sets the interval.
+- `out` (`ndarray`) — Writable YX or ZYX result in the source dtype. Its shape selects the output extent.
 - `mode` (`str`) — Choose "linear" or "nearest". Boolean images require nearest.
 
 **Returns**
@@ -2124,7 +2409,7 @@ Measure distance to the opposite mask class within a band around the boundary, w
 
 **Parameters**
 
-- `z` (`int`) — First global output plane. The destination depth determines the interval.
+- `z` (`int`) — First global row (YX) or plane (ZYX). The leading output extent sets the interval.
 - `radius` (`int`) — Positive distance band radius in samples.
 - `field` (`ndarray`) — Flat float64 buffer of the first length from signed_distance_workspace.
 - `line` (`ndarray`) — Separate flat float64 buffer of the second length from signed_distance_workspace.
@@ -2137,6 +2422,23 @@ Measure distance to the opposite mask class within a band around the boundary, w
 **Notes**
 
 Distances at or beyond the band radius are NaN. Only physical Z ends add implicit background.
+
+### `window.sobel2_into`
+
+```python
+window.sobel2_into(y, out)
+```
+
+Measure normalized Sobel magnitude on a plane with zero exterior.
+
+**Parameters**
+
+- `y` (`int`) — First output row in the complete image.
+- `out` (`ndarray`) — Writable Float32 YX image.
+
+**Returns**
+
+- `ndarray` — The supplied destination.
 
 ### `window.sobel3_into`
 
@@ -2165,11 +2467,11 @@ Describe local image orientation using the six independent components of the str
 
 **Parameters**
 
-- `z` (`int`) — First global output plane. The destination depth determines the interval.
+- `z` (`int`) — First global row (YX) or plane (ZYX). The leading output extent sets the interval.
 - `sigma` (`tuple`) — Initial Gaussian (standard deviation in pixels, integer radius).
 - `rho` (`tuple`) — Integration Gaussian (standard deviation in pixels, integer radius).
 - `scratch` (`ndarray`) — Flat writable float32 storage sized by structure_tensor_workspace_len for this interval.
-- `out` (`sequence of ndarray`) — Six writable float32 fields in XX, XY, XZ, YY, YZ, ZZ order.
+- `out` (`sequence of ndarray`) — Writable float32 fields in XX, XY, YY order for YX or XX, XY, XZ, YY, YZ, ZZ order for volumes.
 
 **Returns**
 
@@ -2185,7 +2487,7 @@ Mark each sample in the requested planes as true when it exceeds the threshold.
 
 **Parameters**
 
-- `z` (`int`) — First global output plane. The destination depth determines the interval.
+- `z` (`int`) — First global row (YX) or plane (ZYX). The leading output extent sets the interval.
 - `level` (`scalar`) — Strict threshold in the source range. Use an integer for integer data. Equality produces false.
 - `out` (`ndarray`) — Writable bool array for the requested interval.
 

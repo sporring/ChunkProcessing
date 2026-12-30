@@ -56,10 +56,13 @@ def build_variant(build, name, count):
         '    if name=="nearest" {return;}\n    let shape = Shape::new(input).unwrap();',
     )
     if name == "per_tap":
+        # Reuse the production coordinate constructor on rank-generic builds.
+        # The manuscript control still instantiates only the 3D specialization.
+        point = "point(z,y,x)" if "let point = |z, y, x|" in g else "[z,y,x]"
         g = (
             g[: g.index("    if src.whole_rows()")]
-            + """
-    resize_rows(dst, nearest, position, |z,y| move |x| src.span([z,y,x])[0]);
+            + f"""
+    resize_rows(dst, nearest, position, |z,y| move |x| src.span({point})[0]);
 """
             + g[g.index("    Ok(())", g.index("    if src.whole_rows()")) :]
         )

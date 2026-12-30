@@ -171,9 +171,13 @@ class FFT(unittest.TestCase):
             p.forward_in_place(original)
 
     def test_invalid(self):
-        for shape in [(0, 2, 4), (2, 4), (2**62, 3, 7)]:
+        for shape in [(0, 2, 4), (2,), (1, 2, 3, 4), (2**62, 3, 7)]:
             with self.assertRaises(ValueError):
                 cp.fft_plan(shape)
+        # Rank two now has a public contract. A depth-one array is still a different rank.
+        with cp.fft_plan((2, 4)) as p:
+            with self.assertRaises(ValueError):
+                p.forward_into(np.zeros((1, 2, 4), 'f4'), np.empty((2, 3), 'c8'))
         with cp.fft_plan((3, 2, 5)) as p:
             x = np.zeros((3, 2, 5), np.float32)
             f = np.full((3, 2, 3), 9, np.complex64)

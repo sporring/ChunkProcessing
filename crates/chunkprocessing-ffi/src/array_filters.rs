@@ -10,7 +10,7 @@ pub(super) fn array_mode<T: Default + Copy>(value: u8, fill: T) -> Result<Bounda
         .ok_or(INVALID)
 }
 
-fn array_operation(op: u8) -> Result<morphology::Operation, i32> {
+pub(super) fn array_operation(op: u8) -> Result<morphology::Operation, i32> {
     use morphology::Operation::*;
     [
         Median,

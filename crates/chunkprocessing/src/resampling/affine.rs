@@ -63,9 +63,19 @@ pub fn affine_windowed_into(
     src: Window<f32, 3>,
     transform: impl Into<Affine3>,
     background: f32,
+    dst: ViewMut<f32, 3>,
+) -> Result<()> {
+    affine3(src, transform.into(), background, dst)
+}
+
+// CPU tuning: keep one compiled traversal for row arrays and typed maps.
+// Duplicating the loop at generic call sites slowed affine shear on M1.
+fn affine3(
+    src: Window<f32, 3>,
+    transform: Affine3,
+    background: f32,
     mut dst: ViewMut<f32, 3>,
 ) -> Result<()> {
-    let transform = transform.into();
     transform.checked_determinant()?;
     let map = |p: [u64; 3]| {
         let [z, y, x] = p.map(|v| v as f64);

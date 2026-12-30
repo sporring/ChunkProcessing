@@ -185,6 +185,17 @@ A 3D single-plane input keeps its Z axis. Never infer rank from depth.
   count rows for YX. Keep Plane descriptors for borrowed rows with the
   global first row in the index slot. Only the leading axis is split.
   The complete-image and windowed calls share boundary and scratch rules.
+* Use Python `disk_into` or .NET `DiskInto` for scalar YX disk morphology.
+  Both take a radius 0–32 and zero exterior. Approximation uses the XY
+  directional passes and their even-length anchors. PackedZonohedralInto
+  uses the same approximation on packed rows. RectangleInto needs six
+  times the longer side in scratch samples. For sparse YX offsets use
+  NeighborhoodWorkspaceLength. GaussianPartialInto accepts Float32 or
+  Float64 with YX scales and orders, at least one order positive.
+  SampleInto takes Float32 or Float64, paired Float64 row and column
+  positions, order 0 or 1 with empty scratch, or 2–5 with one image of
+  Float64 coefficients. Use constant exterior. BoundingBoxesInto returns
+  half-open YX bounds indexed by positive label minus one.
 * Use CriticalPoint2 / critical_point_dtype(2) for XY stationary points
   (two Float64 coordinates, two descending eigenvalues and UInt64 kind).
   ExtremaInto / extrema_into return written count and optional next cell,

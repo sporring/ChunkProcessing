@@ -380,20 +380,20 @@ def packed_zonohedral_into(lib, src, op, radius, out, scratch):
     a = _words(src)
     d = _words(out, True, src.shape)
     if (
-        len(src.shape) != 3
+        len(src.shape) not in (2,3)
         or not isinstance(radius, (int, np.integer))
         or isinstance(radius, (bool, np.bool_))
         or not 0 <= int(radius) <= 32
         or (radius == 0) != (scratch is None)
     ):
-        raise ValueError("Expected ZYX, radius 0–32 and scratch only for positive radii")
+        raise ValueError("Expected YX or ZYX, radius 0–32 and scratch only for positive radii")
     code = ("dilate", "erode", "open", "close").index(op)
     temp = (None, 0)
     if scratch is not None:
         t = _words(scratch, True, src.shape)
         temp = (t.ctypes.data, t.size)
     _check(lib.cp_v1_packed_zonohedral(
-        *src.shape, code, int(radius), a.ctypes.data, a.size, d.ctypes.data, d.size, *temp
+        *_trailing_shape(src.shape), code + (4 if len(src.shape) == 2 else 0), int(radius), a.ctypes.data, a.size, d.ctypes.data, d.size, *temp
     ))
     return out
 
@@ -2161,7 +2161,7 @@ class _FftPlan:
 
 
 def fft_plan(lib, shape, *, real=True):
-    """Plan a real or complex transform over a complete ZYX array."""
+    """Plan a real or complex transform over a complete YX or ZYX array."""
     return _FftPlan(lib, shape, real)
 
 
@@ -2246,6 +2246,7 @@ class _Op:
     EDT3 = 47
     BOX2 = 48
     AFFINE2 = 49
+    DISK = 50
 
 
 # Private cp_region layout. Slab lengths count typed samples. All other
@@ -2340,7 +2341,7 @@ def _region(lib, src, op, z, out, *, output=None, arg=(), real=(), weights=None,
     rows = rank == 2 and (window or op in planar or op in (_Op.GRADIENT2, _Op.HESSIAN2, _Op.SOBEL2))
     if rank == 2 and op in (_Op.TENSOR, _Op.HESSIAN2):
         components = 3
-    if rank == 2 and window and op not in (*planar, _Op.GRADIENT2, _Op.HESSIAN2, _Op.SOBEL2,
+    if rank == 2 and window and op not in (_Op.LAPLACIAN, _Op.TENSOR, _Op.DISTANCE, _Op.EDIT, _Op.GRADIENT2, _Op.HESSIAN2, _Op.SOBEL2,
             _Op.LABEL, _Op.THRESHOLD, _Op.RESIZE, _Op.CROP):
         raise ValueError("Operation requires a complete YX image")
     layout = _rows if rows else _trailing_shape
@@ -2364,7 +2365,7 @@ def _region(lib, src, op, z, out, *, output=None, arg=(), real=(), weights=None,
             call.metadata = _Buffer(c.addressof(metadata), length)
     for i, a in enumerate(owners):
         if not _dense(a, dtype) or not a.size or a.shape[1:] != shape[1:]:
-            raise ValueError("Expected contiguous slabs with matching XY and dtype")
+            raise ValueError("Expected contiguous owners with matching trailing dimensions and dtype")
         if window:
             table[i] = _Slab(a.ctypes.data, a.size, _uint(first))
             first += a.shape[0]
@@ -2450,7 +2451,7 @@ def _xy_rule(boundary):
 
 
 class _Window:
-    """Borrow consecutive, independent full-XY slabs. Z indices are global."""
+    """Borrow consecutive YX strips or ZYX slabs with global Y or Z indices."""
     __slots__ = ("_lib", "_owners", "_first", "shape")
 
     def __init__(self, lib, shape, slabs, first_z):
@@ -2458,7 +2459,7 @@ class _Window:
         self.shape = _shape(shape)
         self._first = _uint(first_z)
         if not isinstance(slabs, (tuple, list)) or not slabs:
-            raise ValueError("Expected a nonempty sequence of ZYX slabs")
+            raise ValueError("Expected a nonempty sequence of YX strips or ZYX slabs")
         self._owners = tuple(slabs)
         if any(type(a) is not np.ndarray for a in self._owners):
             raise ValueError("Expected NumPy owners")
@@ -2522,16 +2523,16 @@ class _Window:
         return stationary(self._lib, planes, None, 0, layer=layer, point=point)
 
     def resize_into(self, output_shape, z, out, *, mode="linear"):
-        """Resize using the logical output shape and first destination Z.
+        """Resize using the logical output shape and first destination row or plane.
 
         Parameters
         ----------
         output_shape : tuple of int
-            Full target ZYX shape, including planes outside this call.
+            Full target YX or ZYX shape, including rows or planes outside this call.
         z : int
-            First global output plane. The destination depth determines the interval.
+            First global row (YX) or plane (ZYX). The leading output extent sets the interval.
         out : ndarray
-            Writable ZYX result in the source dtype. Its shape selects the output
+            Writable YX or ZYX result in the source dtype. Its shape selects the output
             extent.
         mode : str
             Choose "linear" or "nearest". Boolean images require nearest.
@@ -2652,7 +2653,7 @@ class _Window:
         Parameters
         ----------
         z : int
-            First global output plane. The destination depth determines the interval.
+            First global row (YX) or plane (ZYX). The leading output extent sets the interval.
         level : scalar
             Strict threshold in the source range. Use an integer for integer data.
             Equality produces false.
@@ -2672,7 +2673,8 @@ class _Window:
         Parameters
         ----------
         connectivity : int
-            Use 1, 2 or 3 for 6, 18 or 26 neighbors respectively.
+            Use 1 or 2 for four or eight neighbors in YX. In ZYX use 1, 2 or 3
+            for 6, 18 or 26 neighbors.
         labels : ndarray
             Complete int32 domain, or intp at 2**31 - 2 samples and above. Background is
             zero.
@@ -2714,16 +2716,16 @@ class _Window:
         return _region(self._lib, self, _Op.CORRELATE, z, out, weights=weights, real=_kernel_edge(boundary, cval))
 
     def crop_into(self, z, offset, out):
-        """Copy a box from a ZYX offset into out.
+        """Copy a box from a YX or ZYX offset into out.
 
         Parameters
         ----------
         z : int
-            First global output plane. The destination depth determines the interval.
+            First global row (YX) or plane (ZYX). The leading output extent sets the interval.
         offset : tuple of int
-            Nonnegative ZYX coordinates of the crop origin in the source.
+            Nonnegative YX or ZYX coordinates of the crop origin in the source.
         out : ndarray
-            Writable ZYX result in the source dtype. Its shape selects the output
+            Writable YX or ZYX result in the source dtype. Its shape selects the output
             extent.
 
         Returns
@@ -2936,9 +2938,9 @@ class _Window:
         Parameters
         ----------
         z : int
-            First global output plane. The destination depth determines the interval.
+            First global row (YX) or plane (ZYX). The leading output extent sets the interval.
         out : ndarray
-            Writable ZYX result in the source dtype. Its shape selects the output
+            Writable YX or ZYX result in the source dtype. Its shape selects the output
             extent.
         boundary : str
             Choose zero, constant, reflect, mirror, nearest or periodic for XY. The Z exterior remains zero.
@@ -2958,7 +2960,7 @@ class _Window:
         Parameters
         ----------
         z : int
-            First global output plane. The destination depth determines the interval.
+            First global row (YX) or plane (ZYX). The leading output extent sets the interval.
         sigma : tuple
             Initial Gaussian (standard deviation in pixels, integer radius).
         rho : tuple
@@ -2967,7 +2969,8 @@ class _Window:
             Flat writable float32 storage sized by structure_tensor_workspace_len for
             this interval.
         out : sequence of ndarray
-            Six writable float32 fields in XX, XY, XZ, YY, YZ, ZZ order.
+            Writable float32 fields in XX, XY, YY order for YX or
+            XX, XY, XZ, YY, YZ, ZZ order for volumes.
 
         Returns
         -------
@@ -2983,7 +2986,7 @@ class _Window:
         Parameters
         ----------
         z : int
-            First global output plane. The destination depth determines the interval.
+            First global row (YX) or plane (ZYX). The leading output extent sets the interval.
         radius : int
             Positive distance band radius in samples.
         field : ndarray
@@ -3021,11 +3024,11 @@ class _Window:
         sizes : ndarray
             Flat uint64 counts with space for each parent entry, including background.
         out : ndarray
-            Writable ZYX result in the source dtype. Its shape selects the output
+            Writable YX or ZYX result in the source dtype. Its shape selects the output
             extent.
         fill : int
-            Zero removes foreground objects. Values 1 to 255 fill only holes disjoint
-            from all faces.
+            Zero removes foreground objects. Values 1 to 255 fill eligible background.
+            The border closes YX holes. ZYX regions touching a face stay open.
 
         Returns
         -------
@@ -3305,12 +3308,31 @@ def fields2(lib, op, src, out, params=()):
     return out
 
 
+def disk_into(lib, src, op, radius, out, approximate, scratch):
+    _kind(src, masks=False)
+    _validate(src, out, src.dtype)
+    if src.ndim != 2 or op not in _OPERATIONS[1:] or not isinstance(approximate, bool):
+        raise ValueError("Expected a YX disk operation")
+    shape = _rows(src.shape)
+    call = _Region(shape=shape, output=shape, kind=_REGION_KIND[src.dtype], op=_Op.DISK)
+    call.arg[:] = (_OPERATIONS.index(op), _uint(radius, 32), 1)
+    call.real[0] = int(approximate)
+    work = _workspace(src, scratch, _region_result(lib, call))
+    call.arg[2] = 0
+    call.src = _buffer(src)
+    call.dst[0] = _buffer(out)
+    if work is not None:
+        call.work[0] = _buffer(work)
+    _region_result(lib, call)
+    return out
+
+
 def box_into(lib, src, radius, out, scratch, boundary, cval):
     _kind(src, masks=False)
     _validate(src, out, src.dtype)
     radii = tuple(_uint(r, 32) for r in _expand(radius, range(src.ndim), src.ndim, 0))
     radii = (0,) * (3 - src.ndim) + radii
-    planes = src.ndim - 1
+    planes = 1 if src.ndim == 2 else 1 + min(src.shape[0], 2 * radii[0] + 1)
     work = _workspace(src, scratch, planes * math.prod(src.shape[-2:]))
     return _region(lib, src, _Op.BOX, 0, out, arg=radii,
                    real=_kernel_edge(boundary, cval), work=(work,))

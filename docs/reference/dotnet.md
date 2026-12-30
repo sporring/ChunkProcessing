@@ -32,6 +32,7 @@ when they are no longer needed.
 - [Boundary](#boundary)
 - [CriticalKind](#criticalkind)
 - [CriticalPoint](#criticalpoint)
+- [CriticalPoint2](#criticalpoint2)
 - [DistanceScratch](#distancescratch)
 - [ExtremaBatch](#extremabatch)
 - [FftPlan](#fftplan)
@@ -48,6 +49,7 @@ when they are no longer needed.
 - [Logic](#logic)
 - [MeshBatch](#meshbatch)
 - [Moments3](#moments3)
+- [NeighborhoodOp](#neighborhoodop)
 - [Plane](#plane)
 - [PlaneBoundary](#planeboundary)
 - [Point2](#point2)
@@ -86,33 +88,37 @@ Synchronous numerical kernels. Keep active inputs alive and writable spans disjo
 
 - [AccumulateBinnedInto](#nativeaccumulatebinnedinto) · [AccumulateHistogramInto](#nativeaccumulatehistograminto) · [AccumulateProjection](#nativeaccumulateprojection) · [AddNormalInto](#nativeaddnormalinto) · [AddPoissonInto](#nativeaddpoissoninto)
 - [AffineInto](#nativeaffineinto) · [AffineWindowInto](#nativeaffinewindowinto) · [ArithmeticInto](#nativearithmeticinto) · [AxisInputRange](#nativeaxisinputrange) · [BinaryPlan](#nativebinaryplan)
-- [BinaryPlanXY](#nativebinaryplanxy) · [CastInto](#nativecastinto) · [ClampExtendedInto](#nativeclampextendedinto) · [ClampInto](#nativeclampinto) · [CompactLabels](#nativecompactlabels)
-- [CompareInto](#nativecompareinto) · [ComparePackedInto](#nativecomparepackedinto) · [ConnectedComponentsInto](#nativeconnectedcomponentsinto) · [ConnectedComponentsWindowInto](#nativeconnectedcomponentswindowinto) · [ConvolveAxisInto](#nativeconvolveaxisinto)
-- [ConvolveAxisPlaneInto](#nativeconvolveaxisplaneinto) · [ConvolveAxisWindowInto](#nativeconvolveaxiswindowinto) · [ConvolveInto](#nativeconvolveinto) · [ConvolvePlaneInto](#nativeconvolveplaneinto) · [ConvolveWindowInto](#nativeconvolvewindowinto)
-- [CorrelateInto](#nativecorrelateinto) · [CorrelateWindowInto](#nativecorrelatewindowinto) · [CountPacked](#nativecountpacked) · [Covariance3Into](#nativecovariance3into) · [CropInto](#nativecropinto)
-- [CropWindowInto](#nativecropwindowinto) · [Cross3Into](#nativecross3into) · [DerivativeInto](#nativederivativeinto) · [DerivativeWindowInto](#nativederivativewindowinto) · [Determinant](#nativedeterminant)
-- [DistanceScratchFor](#nativedistancescratchfor) · [DrawInto](#nativedrawinto) · [EditInto](#nativeeditinto) · [EditWindowInto](#nativeeditwindowinto) · [EqualizeBinsInto](#nativeequalizebinsinto)
-- [EqualizeDenseInto](#nativeequalizedenseinto) · [EqualizeKeysInto](#nativeequalizekeysinto) · [EqualizePreparedDenseInto](#nativeequalizeprepareddenseinto) · [Euler2DInto](#nativeeuler2dinto) · [ExtremaInto](#nativeextremainto)
-- [ExtremaPlaneInto](#nativeextremaplaneinto) · [GaussianZyxInto](#nativegaussianzyxinto) · [GaussianZyxWindowInto](#nativegaussianzyxwindowinto) · [GradientInto](#nativegradientinto) · [GradientPlaneInto](#nativegradientplaneinto)
-- [GradientWindowInto](#nativegradientwindowinto) · [HessianAtInto](#nativehessianatinto) · [HessianInto](#nativehessianinto) · [HessianPlaneAtInto](#nativehessianplaneatinto) · [HessianPlaneInto](#nativehessianplaneinto)
-- [HessianResponse3Into](#nativehessianresponse3into) · [HessianWindowInto](#nativehessianwindowinto) · [HistogramInto](#nativehistograminto) · [IntersectLineSurfaceInto](#nativeintersectlinesurfaceinto) · [IntersectLinesInto](#nativeintersectlinesinto)
-- [IntersectSurfacesInto](#nativeintersectsurfacesinto) · [JoinRgbInto](#nativejoinrgbinto) · [LabelParentLength](#nativelabelparentlength) · [LaplacianInto](#nativelaplacianinto) · [LaplacianPlaneInto](#nativelaplacianplaneinto)
-- [LaplacianWindowInto](#nativelaplacianwindowinto) · [Length](#nativelength) · [LogicInto](#nativelogicinto) · [LogicPackedInto](#nativelogicpackedinto) · [MagnitudeInto](#nativemagnitudeinto)
-- [MapRgbInto](#nativemaprgbinto) · [MarchingTetrahedraPaddedPlaneInto](#nativemarchingtetrahedrapaddedplaneinto) · [MarchingTetrahedraPlaneInto](#nativemarchingtetrahedraplaneinto) · [MaximumInto](#nativemaximuminto) · [MaximumPlaneInto](#nativemaximumplaneinto)
-- [MaximumWindowInto](#nativemaximumwindowinto) · [MedianInto](#nativemedianinto) · [MedianPlaneInto](#nativemedianplaneinto) · [MedianPreferredScratchLength](#nativemedianpreferredscratchlength) · [MedianRequirements](#nativemedianrequirements)
-- [MedianRequirementsFor](#nativemedianrequirementsfor) · [MedianWindowInto](#nativemedianwindowinto) · [Merge](#nativemerge) · [MergeCounts](#nativemergecounts) · [MergeLabelFaces](#nativemergelabelfaces)
-- [MinimumInto](#nativeminimuminto) · [MinimumPlaneInto](#nativeminimumplaneinto) · [MinimumWindowInto](#nativeminimumwindowinto) · [MomentsThreshold](#nativemomentsthreshold) · [NotInto](#nativenotinto)
-- [NotPackedInto](#nativenotpackedinto) · [OtsuThreshold](#nativeotsuthreshold) · [OuterProduct3Into](#nativeouterproduct3into) · [PackMaskInto](#nativepackmaskinto) · [PackedZonohedralInto](#nativepackedzonohedralinto)
-- [PlanGaussianAxis](#nativeplangaussianaxis) · [PlanKeypointGaussian](#nativeplankeypointgaussian) · [PlanTensorKeypoints](#nativeplantensorkeypoints) · [PlaneWorkspaceBytes](#nativeplaneworkspacebytes) · [PrepareEqualization](#nativeprepareequalization)
-- [Project3Into](#nativeproject3into) · [Quantile](#nativequantile) · [RangeInto](#nativerangeinto) · [RemapLabels](#nativeremaplabels) · [Resample2DInto](#nativeresample2dinto)
-- [ResizeInto](#nativeresizeinto) · [ResizePairInto](#nativeresizepairinto) · [ResizeWindowInto](#nativeresizewindowinto) · [SaltAndPepperInto](#nativesaltandpepperinto) · [ShiftScaleInto](#nativeshiftscaleinto)
-- [SignedDistanceInto](#nativesigneddistanceinto) · [SignedDistanceSlabInto](#nativesigneddistanceslabinto) · [SignedDistanceWindowInto](#nativesigneddistancewindowinto) · [SobelMagnitudeInto](#nativesobelmagnitudeinto) · [SobelMagnitudePlaneInto](#nativesobelmagnitudeplaneinto)
-- [SobelMagnitudeWindowInto](#nativesobelmagnitudewindowinto) · [SortByZInPlace](#nativesortbyzinplace) · [SplitRgbInto](#nativesplitrgbinto) · [SquaredMagnitudeInto](#nativesquaredmagnitudeinto) · [StatisticsOf](#nativestatisticsof)
-- [StretchInto](#nativestretchinto) · [StrictMaximaPlaneInto](#nativestrictmaximaplaneinto) · [StrictScaleExtremaPlaneInto](#nativestrictscaleextremaplaneinto) · [StructureTensorInto](#nativestructuretensorinto) · [StructureTensorWindowInto](#nativestructuretensorwindowinto)
-- [StructureTensorWorkspaceLength](#nativestructuretensorworkspacelength) · [SurfaceArea](#nativesurfacearea) · [SurfaceCapsPlaneInto](#nativesurfacecapsplaneinto) · [SymmetricEigensystem3Into](#nativesymmetriceigensystem3into) · [SymmetricEigenvalues3Into](#nativesymmetriceigenvalues3into)
-- [SymmetricEigenvector3Into](#nativesymmetriceigenvector3into) · [TensorResponse3Into](#nativetensorresponse3into) · [ThresholdInto](#nativethresholdinto) · [ThresholdPackedInto](#nativethresholdpackedinto) · [ThresholdWindowInto](#nativethresholdwindowinto)
-- [Trace](#nativetrace) · [TransformInPlace](#nativetransforminplace) · [TryLabelPlaneInto](#nativetrylabelplaneinto) · [UnaryInto](#nativeunaryinto) · [UnpackMaskInto](#nativeunpackmaskinto)
-- [UpdateCovariance3](#nativeupdatecovariance3) · [Volume](#nativevolume) · [WindowWorkspaceBytes](#nativewindowworkspacebytes) · [ZOrder](#nativezorder)
+- [BinaryPlanXY](#nativebinaryplanxy) · [BoundingBoxesInto](#nativeboundingboxesinto) · [BoxInto](#nativeboxinto) · [CastInto](#nativecastinto) · [ClampExtendedInto](#nativeclampextendedinto)
+- [ClampInto](#nativeclampinto) · [CompactLabels](#nativecompactlabels) · [CompareInto](#nativecompareinto) · [ComparePackedInto](#nativecomparepackedinto) · [ConnectedComponentsInto](#nativeconnectedcomponentsinto)
+- [ConnectedComponentsWindowInto](#nativeconnectedcomponentswindowinto) · [ConvolveAxisInto](#nativeconvolveaxisinto) · [ConvolveAxisPlaneInto](#nativeconvolveaxisplaneinto) · [ConvolveAxisWindowInto](#nativeconvolveaxiswindowinto) · [ConvolveInto](#nativeconvolveinto)
+- [ConvolvePlaneInto](#nativeconvolveplaneinto) · [ConvolveWindowInto](#nativeconvolvewindowinto) · [CorrelateInto](#nativecorrelateinto) · [CorrelateWindowInto](#nativecorrelatewindowinto) · [CountPacked](#nativecountpacked)
+- [Covariance3Into](#nativecovariance3into) · [CropInto](#nativecropinto) · [CropWindowInto](#nativecropwindowinto) · [Cross3Into](#nativecross3into) · [DerivativeInto](#nativederivativeinto)
+- [DerivativeWindowInto](#nativederivativewindowinto) · [Determinant](#nativedeterminant) · [DiskInto](#nativediskinto) · [DiskWorkspaceLength](#nativediskworkspacelength) · [DistanceScratchFor](#nativedistancescratchfor)
+- [Dot2Into](#nativedot2into) · [DrawInto](#nativedrawinto) · [EditInto](#nativeeditinto) · [EditWindowInto](#nativeeditwindowinto) · [EdtInto](#nativeedtinto)
+- [EqualizeBinsInto](#nativeequalizebinsinto) · [EqualizeDenseInto](#nativeequalizedenseinto) · [EqualizeKeysInto](#nativeequalizekeysinto) · [EqualizePreparedDenseInto](#nativeequalizeprepareddenseinto) · [Euler2DInto](#nativeeuler2dinto)
+- [ExtremaInto](#nativeextremainto) · [ExtremaPlaneInto](#nativeextremaplaneinto) · [FastExtremaInto](#nativefastextremainto) · [ForstnerResponse2Into](#nativeforstnerresponse2into) · [GaussianPartialInto](#nativegaussianpartialinto)
+- [GaussianYxInto](#nativegaussianyxinto) · [GaussianZyxInto](#nativegaussianzyxinto) · [GaussianZyxWindowInto](#nativegaussianzyxwindowinto) · [GradientInto](#nativegradientinto) · [GradientPlaneInto](#nativegradientplaneinto)
+- [GradientWindowInto](#nativegradientwindowinto) · [HarrisResponse2Into](#nativeharrisresponse2into) · [HessianAtInto](#nativehessianatinto) · [HessianInto](#nativehessianinto) · [HessianPlaneAtInto](#nativehessianplaneatinto)
+- [HessianPlaneInto](#nativehessianplaneinto) · [HessianResponse3Into](#nativehessianresponse3into) · [HessianWindowInto](#nativehessianwindowinto) · [HistogramInto](#nativehistograminto) · [IntersectLineSurfaceInto](#nativeintersectlinesurfaceinto)
+- [IntersectLinesInto](#nativeintersectlinesinto) · [IntersectSurfacesInto](#nativeintersectsurfacesinto) · [JoinRgbInto](#nativejoinrgbinto) · [LabelInto](#nativelabelinto) · [LabelParentLength](#nativelabelparentlength)
+- [LaplacianInto](#nativelaplacianinto) · [LaplacianPlaneInto](#nativelaplacianplaneinto) · [LaplacianWindowInto](#nativelaplacianwindowinto) · [Length](#nativelength) · [LogicInto](#nativelogicinto)
+- [LogicPackedInto](#nativelogicpackedinto) · [MagnitudeInto](#nativemagnitudeinto) · [MapRgbInto](#nativemaprgbinto) · [MarchingTetrahedraPaddedPlaneInto](#nativemarchingtetrahedrapaddedplaneinto) · [MarchingTetrahedraPlaneInto](#nativemarchingtetrahedraplaneinto)
+- [MaximumInto](#nativemaximuminto) · [MaximumPlaneInto](#nativemaximumplaneinto) · [MaximumWindowInto](#nativemaximumwindowinto) · [MedianInto](#nativemedianinto) · [MedianPlaneInto](#nativemedianplaneinto)
+- [MedianPreferredScratchLength](#nativemedianpreferredscratchlength) · [MedianRequirements](#nativemedianrequirements) · [MedianRequirementsFor](#nativemedianrequirementsfor) · [MedianWindowInto](#nativemedianwindowinto) · [Merge](#nativemerge)
+- [MergeCounts](#nativemergecounts) · [MergeLabelFaces](#nativemergelabelfaces) · [MinimumInto](#nativeminimuminto) · [MinimumPlaneInto](#nativeminimumplaneinto) · [MinimumWindowInto](#nativeminimumwindowinto)
+- [MomentsThreshold](#nativemomentsthreshold) · [NeighborhoodInto](#nativeneighborhoodinto) · [NeighborhoodWorkspaceLength](#nativeneighborhoodworkspacelength) · [NotInto](#nativenotinto) · [NotPackedInto](#nativenotpackedinto)
+- [OtsuThreshold](#nativeotsuthreshold) · [OuterProduct3Into](#nativeouterproduct3into) · [PackMaskInto](#nativepackmaskinto) · [PackedZonohedralInto](#nativepackedzonohedralinto) · [PlanGaussianAxis](#nativeplangaussianaxis)
+- [PlanKeypointGaussian](#nativeplankeypointgaussian) · [PlanTensorKeypoints](#nativeplantensorkeypoints) · [PlaneWorkspaceBytes](#nativeplaneworkspacebytes) · [PrepareEqualization](#nativeprepareequalization) · [Project2Into](#nativeproject2into)
+- [Project3Into](#nativeproject3into) · [Quantile](#nativequantile) · [RangeInto](#nativerangeinto) · [RectangleInto](#nativerectangleinto) · [RemapLabels](#nativeremaplabels)
+- [Resample2DInto](#nativeresample2dinto) · [ResizeInto](#nativeresizeinto) · [ResizePairInto](#nativeresizepairinto) · [ResizeWindowInto](#nativeresizewindowinto) · [SaltAndPepperInto](#nativesaltandpepperinto)
+- [SampleInto](#nativesampleinto) · [ScaleExtremaInto](#nativescaleextremainto) · [ShiftScaleInto](#nativeshiftscaleinto) · [SignedDistanceInto](#nativesigneddistanceinto) · [SignedDistanceSlabInto](#nativesigneddistanceslabinto)
+- [SignedDistanceWindowInto](#nativesigneddistancewindowinto) · [SobelMagnitudeInto](#nativesobelmagnitudeinto) · [SobelMagnitudePlaneInto](#nativesobelmagnitudeplaneinto) · [SobelMagnitudeWindowInto](#nativesobelmagnitudewindowinto) · [SortByZInPlace](#nativesortbyzinplace)
+- [SplitRgbInto](#nativesplitrgbinto) · [SquaredMagnitudeInto](#nativesquaredmagnitudeinto) · [StatisticsOf](#nativestatisticsof) · [StretchInto](#nativestretchinto) · [StrictMaximaPlaneInto](#nativestrictmaximaplaneinto)
+- [StrictScaleExtremaPlaneInto](#nativestrictscaleextremaplaneinto) · [StructureTensorInto](#nativestructuretensorinto) · [StructureTensorWindowInto](#nativestructuretensorwindowinto) · [StructureTensorWorkspaceLength](#nativestructuretensorworkspacelength) · [SurfaceArea](#nativesurfacearea)
+- [SurfaceCapsPlaneInto](#nativesurfacecapsplaneinto) · [SymmetricEigensystem3Into](#nativesymmetriceigensystem3into) · [SymmetricEigenvalues3Into](#nativesymmetriceigenvalues3into) · [SymmetricEigenvector3Into](#nativesymmetriceigenvector3into) · [TensorResponse3Into](#nativetensorresponse3into)
+- [ThresholdInto](#nativethresholdinto) · [ThresholdPackedInto](#nativethresholdpackedinto) · [ThresholdWindowInto](#nativethresholdwindowinto) · [Trace](#nativetrace) · [TransformInPlace](#nativetransforminplace)
+- [TryLabelPlaneInto](#nativetrylabelplaneinto) · [UnaryInto](#nativeunaryinto) · [UnpackMaskInto](#nativeunpackmaskinto) · [UpdateCovariance3](#nativeupdatecovariance3) · [Volume](#nativevolume)
+- [WindowWorkspaceBytes](#nativewindowworkspacebytes) · [ZOrder](#nativezorder)
 
 ### `Native.AccumulateBinnedInto`
 
@@ -481,6 +487,25 @@ public static void AddPoissonInto(
 
 ### `Native.AffineInto`
 
+Sample a plane by bilinear interpolation under an inverse XY affine map.
+
+```csharp
+public static void AffineInto(
+    Shape2 shape,
+    ReadOnlySpan<float> src,
+    Shape2 output,
+    ReadOnlySpan<double> rows,
+    float background,
+    Span<float> dst)
+```
+
+- `shape` — Image dimensions in YX order.
+- `src` — Active input samples in row-major order, without pool padding.
+- `output` — Destination dimensions in YX order.
+- `rows` — Two rows of three coefficients mapping output XY to source XY, translation last.
+- `background` — Value returned outside the image.
+- `dst` — Disjoint writable result for the active samples.
+
 Resample the volume using an inverse affine transform in XYZ coordinates and a constant background.
 
 ```csharp
@@ -578,6 +603,75 @@ public static BinaryPass[] BinaryPlanXY(BinaryFilter filter, uint radius)
 
 - `filter` — Binary operation to perform in the specified pass order.
 - `radius` — Support in samples on either side of the center.
+
+### `Native.BoundingBoxesInto`
+
+Find a half-open YX bounding rectangle for each positive label, indexed by label minus one.
+
+```csharp
+public static void BoundingBoxesInto(
+    Shape2 shape,
+    ReadOnlySpan<uint> labels,
+    Span<nint> starts,
+    Span<nint> stops,
+    Span<byte> present)
+```
+
+- `shape` — Image dimensions in YX order.
+- `labels` — Input labels in row order, with zero for background.
+- `starts` — Inclusive YX pairs for present labels.
+- `stops` — Exclusive YX pairs for present labels.
+- `present` — One byte per label, one when present and zero otherwise.
+
+### `Native.BoxInto`
+
+Average a rectangular neighborhood using one uniform pass per axis.
+
+```csharp
+public static void BoxInto<T>(
+    Shape2 shape,
+    ReadOnlySpan<T> src,
+    uint radiusY,
+    uint radiusX,
+    Span<T> scratch,
+    Span<T> dst,
+    Boundary boundary = Boundary.Zero,
+    double cval = 0) where T : unmanaged
+```
+
+- `shape` — Image dimensions in YX order.
+- `src` — Active input samples in row-major order, without pool padding.
+- `radiusY` — Half-width along Y in pixels.
+- `radiusX` — Half-width along X in pixels.
+- `scratch` — One plane for YX. For ZYX use one plus min(depth, 2 × radiusZ + 1) planes.
+- `dst` — Disjoint writable result for the active samples.
+- `boundary` — Extension at physical image edges.
+- `cval` — Exterior value for constant extension.
+
+Average a cuboid neighborhood with three uniform passes.
+
+```csharp
+public static void BoxInto<T>(
+    Shape3 shape,
+    ReadOnlySpan<T> src,
+    uint radiusZ,
+    uint radiusY,
+    uint radiusX,
+    Span<T> scratch,
+    Span<T> dst,
+    Boundary boundary = Boundary.Zero,
+    double cval = 0) where T : unmanaged
+```
+
+- `shape` — Volume dimensions in ZYX order.
+- `src` — Active input samples in row-major order, without pool padding.
+- `radiusZ` — Half-width along Z in pixels.
+- `radiusY` — Half-width along Y in pixels.
+- `radiusX` — Half-width along X in pixels.
+- `scratch` — One plane for YX. For ZYX use one plus min(depth, 2 × radiusZ + 1) planes.
+- `dst` — Disjoint writable result for the active samples.
+- `boundary` — Extension at physical image edges.
+- `cval` — Exterior value for constant extension.
 
 ### `Native.CastInto`
 
@@ -715,7 +809,39 @@ var labels = new uint[mask.Length];
 int count = Native.ConnectedComponentsInto(shape, mask, parents, labels); // 2
 ```
 
+Label four-connected foreground components in row order.
+
+```csharp
+public static int ConnectedComponentsInto(
+    Shape2 shape,
+    ReadOnlySpan<byte> src,
+    Span<uint> parents,
+    Span<uint> dst)
+```
+
+- `shape` — Image dimensions in YX order.
+- `src` — Active input samples in row-major order, without pool padding.
+- `parents` — Disjoint union table sized by LabelParentLength.
+- `dst` — Disjoint writable result for the active samples.
+
 ### `Native.ConnectedComponentsWindowInto`
+
+Label a plane split into complete rows using four neighbors.
+
+```csharp
+public static int ConnectedComponentsWindowInto(
+    Shape2 shape,
+    ReadOnlySpan<Plane> slabs,
+    Span<uint> parents,
+    Span<uint> dst,
+    Span<byte> workspace = default)
+```
+
+- `shape` — Image dimensions in YX order.
+- `slabs` — Consecutive full-width strips including support rows. Each index is a global first row.
+- `parents` — Disjoint union table sized by LabelParentLength.
+- `dst` — Disjoint writable result for the active samples.
+- `workspace` — Descriptor storage sized by WindowWorkspaceBytes for the number of row strips.
 
 Label six-connected nonzero voxels in a complete list of byte slabs. Return the component count.
 
@@ -735,6 +861,27 @@ public static int ConnectedComponentsWindowInto(
 - `workspace` — Eight-byte-aligned bytes from WindowWorkspaceBytes(slabs.Length). Omit only if the result is zero.
 
 ### `Native.ConvolveAxisInto`
+
+Convolve along one axis of an XY image.
+
+```csharp
+public static void ConvolveAxisInto<T, K>(
+    Shape2 shape,
+    ReadOnlySpan<T> src,
+    Axis axis,
+    ReadOnlySpan<K> weights,
+    Span<T> dst,
+    Boundary boundary = Boundary.Zero,
+    double cval = 0) where T : unmanaged where K : unmanaged
+```
+
+- `shape` — Image dimensions in YX order.
+- `src` — Active input samples in row-major order, without pool padding.
+- `axis` — X or Y.
+- `weights` — Kernel coefficients in array order.
+- `dst` — Disjoint writable result for the active samples.
+- `boundary` — Extension at physical image edges.
+- `cval` — Exterior value for constant extension.
 
 Filter the image by convolving along one axis using the same precision as ConvolvePlaneInto.
 
@@ -996,6 +1143,27 @@ public static void ConvolveAxisWindowInto<T, K>(
 - `cval` — Finite sample for constant extension.
 
 ### `Native.ConvolveInto`
+
+Convolve a plane with a centered kernel, reversing both axes.
+
+```csharp
+public static void ConvolveInto<T, K>(
+    Shape2 shape,
+    ReadOnlySpan<T> src,
+    Shape2 kernel,
+    ReadOnlySpan<K> weights,
+    Span<T> dst,
+    Boundary boundary = Boundary.Zero,
+    double cval = 0) where T : unmanaged where K : unmanaged
+```
+
+- `shape` — Image dimensions in YX order.
+- `src` — Active input samples in row-major order, without pool padding.
+- `kernel` — Odd kernel height and width.
+- `weights` — Kernel coefficients in array order.
+- `dst` — Disjoint writable result for the active samples.
+- `boundary` — Extension at physical image edges.
+- `cval` — Exterior value for constant extension.
 
 Convolve a volume with a centered 3D kernel using the same precision as ConvolvePlaneInto.
 
@@ -1267,6 +1435,27 @@ public static void ConvolveWindowInto<T, K>(
 
 ### `Native.CorrelateInto`
 
+Correlate a plane with a centered kernel in sampling order.
+
+```csharp
+public static void CorrelateInto<T, K>(
+    Shape2 shape,
+    ReadOnlySpan<T> src,
+    Shape2 kernel,
+    ReadOnlySpan<K> weights,
+    Span<T> dst,
+    Boundary boundary = Boundary.Zero,
+    double cval = 0) where T : unmanaged where K : unmanaged
+```
+
+- `shape` — Image dimensions in YX order.
+- `src` — Active input samples in row-major order, without pool padding.
+- `kernel` — Odd kernel height and width.
+- `weights` — Kernel coefficients in array order.
+- `dst` — Disjoint writable result for the active samples.
+- `boundary` — Extension at physical image edges.
+- `cval` — Exterior value for constant extension.
+
 Cross-correlate a volume with an odd ZYX kernel in stored order with selectable exterior. Use disjoint source and destination spans.
 
 ```csharp
@@ -1402,6 +1591,25 @@ public static void Covariance3Into(in Moments3 state, Span<double> rows)
 
 ### `Native.CropInto`
 
+Copy a rectangular subimage into a contiguous destination.
+
+```csharp
+public static void CropInto<T>(
+    Shape2 shape,
+    ReadOnlySpan<T> src,
+    Shape2 output,
+    ulong offsetY,
+    ulong offsetX,
+    Span<T> dst) where T : unmanaged
+```
+
+- `shape` — Image dimensions in YX order.
+- `src` — Active input samples in row-major order, without pool padding.
+- `output` — Destination dimensions in YX order.
+- `offsetY` — First source row.
+- `offsetX` — First source column.
+- `dst` — Disjoint writable result for the active samples.
+
 Copy a box starting at the supplied ZYX offset.
 
 ```csharp
@@ -1489,6 +1697,23 @@ public static void Cross3Into(
 
 ### `Native.DerivativeInto`
 
+Compute a centered partial derivative along X or Y.
+
+```csharp
+public static void DerivativeInto(
+    Shape2 shape,
+    ReadOnlySpan<float> src,
+    Axis axis,
+    uint order,
+    Span<float> dst)
+```
+
+- `shape` — Image dimensions in YX order.
+- `src` — Active input samples in row-major order, without pool padding.
+- `axis` — X or Y.
+- `order` — Derivative order from one through six.
+- `dst` — Disjoint writable result for the active samples.
+
 Estimate a first through sixth partial derivative along the selected axis, treating samples outside the volume as zero. A unit ramp has first derivative +1 in the interior.
 
 ```csharp
@@ -1541,7 +1766,57 @@ public static double Determinant(ReadOnlySpan<double> matrix)
 
 **Returns** The signed volume scale.
 
+### `Native.DiskInto`
+
+Filter a scalar image with a Euclidean disk or a directional approximation and zero exterior.
+
+```csharp
+public static void DiskInto<T>(
+    Shape2 shape,
+    ReadOnlySpan<T> src,
+    NeighborhoodOp operation,
+    uint radius,
+    Span<T> scratch,
+    Span<T> dst,
+    bool approximate = false) where T : unmanaged
+```
+
+- `shape` — Image dimensions in YX order.
+- `src` — Active input samples in row-major order, without pool padding.
+- `operation` — Minimum, maximum, dilation, opening, closing or a top hat.
+- `radius` — Radius in pixels from zero through 32.
+- `scratch` — Disjoint samples counted by DiskWorkspaceLength.
+- `dst` — Disjoint writable result for the active samples.
+- `approximate` — Use directional passes with discrete anchors instead of the exact disk.
+
+### `Native.DiskWorkspaceLength`
+
+Count scratch samples needed to filter one image with a disk.
+
+```csharp
+public static int DiskWorkspaceLength<T>(
+    Shape2 shape,
+    NeighborhoodOp operation,
+    uint radius,
+    bool approximate = false) where T : unmanaged
+```
+
+- `shape` — Image dimensions in YX order.
+- `operation` — Minimum, maximum, dilation, opening, closing or a top hat.
+- `radius` — Radius in pixels from zero through 32.
+- `approximate` — Use directional passes with discrete anchors instead of the exact disk.
+
 ### `Native.DistanceScratchFor`
+
+Return the Float64 field length and line bytes required to compute a strip of rows.
+
+```csharp
+public static DistanceScratch DistanceScratchFor(Shape2 shape, uint maxOutputRows, uint radius)
+```
+
+- `shape` — Image dimensions in YX order.
+- `maxOutputRows` — Maximum rows emitted per call.
+- `radius` — Support radius in pixels.
 
 Get workspace requirements for a signed distance slab including plane descriptors where needed.
 
@@ -1552,6 +1827,25 @@ public static DistanceScratch DistanceScratchFor(Shape3 shape, uint maxOutputDep
 - `shape` — Logical depth, height and width in pixels, including planes outside this call.
 - `maxOutputDepth` — Largest number of consecutive result planes per call.
 - `radius` — Positive band radius. Distances at or beyond this cutoff become NaN.
+
+### `Native.Dot2Into`
+
+Take the dot product of each XY vector with a fixed reference.
+
+```csharp
+public static void Dot2Into(
+    ReadOnlySpan<float> x,
+    ReadOnlySpan<float> y,
+    float vx,
+    float vy,
+    Span<float> dst)
+```
+
+- `x` — X components in pixel order.
+- `y` — Y components in pixel order.
+- `vx` — X coefficient.
+- `vy` — Y coefficient.
+- `dst` — Disjoint writable result for the active samples.
 
 ### `Native.DrawInto`
 
@@ -1749,6 +2043,29 @@ public static void DrawInto<T>(
 
 ### `Native.EditInto`
 
+Clear small foreground objects or fill four-connected holes. The XY border closes each region.
+
+```csharp
+public static void EditInto(
+    Shape2 shape,
+    ReadOnlySpan<byte> src,
+    uint limit,
+    Span<uint> labels,
+    Span<uint> parents,
+    Span<ulong> sizes,
+    Span<byte> dst,
+    byte fill = 0)
+```
+
+- `shape` — Image dimensions in YX order.
+- `src` — Active input samples in row-major order, without pool padding.
+- `limit` — Inclusive upper bound on component size in pixels.
+- `labels` — Disjoint scratch labels, one per pixel.
+- `parents` — Disjoint union table sized by LabelParentLength.
+- `sizes` — One counter per parent entry including background.
+- `dst` — Disjoint writable result for the active samples.
+- `fill` — Zero removes foreground objects. A positive value fills eligible background, including along the border.
+
 Remove small objects or fill enclosed holes with a nonzero fill byte. Requires full coverage.
 
 ```csharp
@@ -1774,6 +2091,31 @@ public static void EditInto(
 
 ### `Native.EditWindowInto`
 
+Edit complete four-connected regions across row owners. Only the image border closes holes.
+
+```csharp
+public static void EditWindowInto(
+    Shape2 shape,
+    ReadOnlySpan<Plane> slabs,
+    uint limit,
+    Span<uint> labels,
+    Span<uint> parents,
+    Span<ulong> sizes,
+    Span<byte> dst,
+    byte fill = 0,
+    Span<byte> workspace = default)
+```
+
+- `shape` — Image dimensions in YX order.
+- `slabs` — Consecutive full-width strips including support rows. Each index is a global first row.
+- `limit` — Inclusive upper bound on component size in pixels.
+- `labels` — Disjoint scratch labels, one per pixel.
+- `parents` — Disjoint union table sized by LabelParentLength.
+- `sizes` — One counter per parent entry including background.
+- `dst` — Disjoint writable result for the active samples.
+- `fill` — Zero removes foreground objects. A positive value fills eligible background, including along the border.
+- `workspace` — Descriptor storage sized by WindowWorkspaceBytes for the number of row strips.
+
 Remove small objects or fill enclosed holes with a nonzero fill byte. Requires full coverage. Supply full-XY slabs and descriptor workspace as needed.
 
 ```csharp
@@ -1798,6 +2140,30 @@ public static void EditWindowInto(
 - `dst` — Writable result, disjoint from the inputs and workspace.
 - `fill` — Zero selects removal. A nonzero byte fills enclosed holes with that value.
 - `workspace` — Eight-byte-aligned bytes from WindowWorkspaceBytes(slabs.Length). Omit only if the result is zero.
+
+### `Native.EdtInto`
+
+Measure Euclidean distance to zero in a plane. All foreground uses the virtual YX site (-1,0).
+
+```csharp
+public static void EdtInto(Shape2 shape, ReadOnlySpan<byte> src, Span<double> line, Span<double> dst)
+```
+
+- `shape` — Image dimensions in YX order.
+- `src` — Active input samples in row-major order, without pool padding.
+- `line` — Disjoint triples of doubles, one triple per sample on the longest axis.
+- `dst` — Disjoint writable result for the active samples.
+
+Measure Euclidean distance to zero in a volume. All foreground uses the virtual ZYX site (-1,0,0).
+
+```csharp
+public static void EdtInto(Shape3 shape, ReadOnlySpan<byte> src, Span<double> line, Span<double> dst)
+```
+
+- `shape` — Volume dimensions in ZYX order.
+- `src` — Active input samples in row-major order, without pool padding.
+- `line` — Disjoint triples of doubles, one triple per sample on the longest axis.
+- `dst` — Disjoint writable result for the active samples.
 
 ### `Native.EqualizeBinsInto`
 
@@ -2165,6 +2531,21 @@ public static void Euler2DInto(
 
 ### `Native.ExtremaInto`
 
+Find subpixel stationary points in the complete plane.
+
+```csharp
+public static ExtremaBatch ExtremaInto<T>(
+    Shape2 shape,
+    ReadOnlySpan<T> src,
+    ulong firstCell,
+    Span<CriticalPoint2> dst) where T : unmanaged
+```
+
+- `shape` — Image dimensions in YX order.
+- `src` — Active input samples in row-major order, without pool padding.
+- `firstCell` — Zero to start, then the continuation index returned by the previous call.
+- `dst` — Space for complete XY or XYZ points. Only the returned prefix is initialized.
+
 Find simultaneous zeros of the three centered partials and classify their Hessians. Cells require one real neighboring sample on each side. Discard failed batches.
 
 ```csharp
@@ -2206,6 +2587,113 @@ public static ExtremaBatch ExtremaPlaneInto<T>(
 - `dst` — At least six records. Discard a failed batch.
 
 **Returns** Written prefix and next cell or null on completion.
+
+### `Native.FastExtremaInto`
+
+Find strict pixel extrema away from the border.
+
+```csharp
+public static ExtremaBatch FastExtremaInto(
+    Shape2 shape,
+    ReadOnlySpan<float> src,
+    CriticalKind kind,
+    double threshold,
+    ulong firstCell,
+    Span<nuint> dst)
+```
+
+- `shape` — Image dimensions in YX order.
+- `src` — Active input samples in row-major order, without pool padding.
+- `kind` — Maximum, minimum or unknown to accept either polarity.
+- `threshold` — Response cutoff.
+- `firstCell` — Zero to start, then the continuation index returned by the previous call.
+- `dst` — Space for complete XY or XYZ points. Only the returned prefix is initialized.
+
+Find strict voxel extrema away from the border.
+
+```csharp
+public static ExtremaBatch FastExtremaInto(
+    Shape3 shape,
+    ReadOnlySpan<float> src,
+    CriticalKind kind,
+    double threshold,
+    ulong firstCell,
+    Span<nuint> dst)
+```
+
+- `shape` — Volume dimensions in ZYX order.
+- `src` — Active input samples in row-major order, without pool padding.
+- `kind` — Maximum, minimum or unknown to accept either polarity.
+- `threshold` — Response cutoff.
+- `firstCell` — Zero to start, then the continuation index returned by the previous call.
+- `dst` — Space for complete XY or XYZ points. Only the returned prefix is initialized.
+
+### `Native.ForstnerResponse2Into`
+
+Compute determinant over trace, returning zero below the trace cutoff.
+
+```csharp
+public static void ForstnerResponse2Into(
+    ReadOnlySpan<float> xx,
+    ReadOnlySpan<float> xy,
+    ReadOnlySpan<float> yy,
+    Span<float> dst)
+```
+
+- `xx` — Input XX components.
+- `xy` — Input XY components.
+- `yy` — Input YY components.
+- `dst` — Disjoint writable result for the active samples.
+
+### `Native.GaussianPartialInto`
+
+Compute a separable Gaussian partial of a Float32 or Float64 image.
+
+```csharp
+public static void GaussianPartialInto<T>(
+    Shape2 shape,
+    ReadOnlySpan<T> src,
+    ReadOnlySpan<double> sigma,
+    ReadOnlySpan<byte> orders,
+    Span<T> scratch,
+    Span<T> dst,
+    Boundary boundary = Boundary.Zero,
+    double cval = 0) where T : unmanaged
+```
+
+- `shape` — Image dimensions in YX order.
+- `src` — Active input samples in row-major order, without pool padding.
+- `sigma` — Nonnegative scales in YX order. Zero skips the axis.
+- `orders` — Derivative orders in YX order, each from zero through six. At least one must be positive.
+- `scratch` — One image of sample storage suffices.
+- `dst` — Disjoint writable result for the active samples.
+- `boundary` — Extension at physical image edges.
+- `cval` — Exterior value for constant extension.
+
+### `Native.GaussianYxInto`
+
+Smooth along Y then X with the same per-pass conversion rules as GaussianZyxInto.
+
+```csharp
+public static void GaussianYxInto<T>(
+    Shape2 shape,
+    ReadOnlySpan<T> src,
+    ReadOnlySpan<double> sigma,
+    Span<T> dst,
+    Span<T> scratch,
+    ReadOnlySpan<ulong> radius = default,
+    Boundary boundary = Boundary.Zero,
+    double cval = 0) where T : unmanaged
+```
+
+- `shape` — Image dimensions in YX order.
+- `src` — Active input samples in row-major order, without pool padding.
+- `sigma` — Nonnegative scales in YX order. Zero skips the axis.
+- `dst` — Disjoint writable result for the active samples.
+- `scratch` — One image of sample storage suffices.
+- `radius` — Optional YX radii. Omit for four-sigma support.
+- `boundary` — Extension at physical image edges.
+- `cval` — Exterior value for constant extension.
 
 ### `Native.GaussianZyxInto`
 
@@ -2333,6 +2821,25 @@ public static void GaussianZyxWindowInto<T>(
 
 ### `Native.GradientInto`
 
+Compute centered X and Y derivatives.
+
+```csharp
+public static void GradientInto(
+    Shape2 shape,
+    ReadOnlySpan<float> src,
+    Span<float> dx,
+    Span<float> dy,
+    PlaneBoundary boundary = PlaneBoundary.Zero,
+    float cval = 0)
+```
+
+- `shape` — Image dimensions in YX order.
+- `src` — Active input samples in row-major order, without pool padding.
+- `dx` — Writable X component.
+- `dy` — Writable Y component.
+- `boundary` — Extension at physical image edges.
+- `cval` — Exterior value for constant extension.
+
 Estimate how quickly intensity changes along X, Y and Z at each voxel. Each component uses (next − previous) / 2. The Z exterior is zero.
 
 ```csharp
@@ -2400,6 +2907,29 @@ public static void GradientPlaneInto(
 
 ### `Native.GradientWindowInto`
 
+Compute centered X and Y derivatives. Read borrowed row strips.
+
+```csharp
+public static void GradientWindowInto(
+    Shape2 shape,
+    ReadOnlySpan<Plane> slabs,
+    ulong y,
+    Span<float> dx,
+    Span<float> dy,
+    PlaneBoundary boundary = PlaneBoundary.Zero,
+    float cval = 0,
+    Span<byte> workspace = default)
+```
+
+- `shape` — Image dimensions in YX order.
+- `slabs` — Consecutive full-width strips including support rows. Each index is a global first row.
+- `y` — Global first output row.
+- `dx` — Writable X component.
+- `dy` — Writable Y component.
+- `boundary` — Extension at physical image edges.
+- `cval` — Exterior value for constant extension.
+- `workspace` — Descriptor storage sized by WindowWorkspaceBytes for the number of row strips.
+
 Estimate how quickly intensity changes along X, Y and Z at each voxel. Each component uses (next − previous) / 2. The Z exterior is zero. Supply full-XY slabs and descriptor workspace as needed.
 
 ```csharp
@@ -2425,7 +2955,41 @@ public static void GradientWindowInto(
 - `workspace` — Eight-byte-aligned bytes from WindowWorkspaceBytes(slabs.Length). Omit only if the result is zero.
 - `cval` — Finite sample for constant XY extension.
 
+### `Native.HarrisResponse2Into`
+
+Compute determinant minus k times the squared trace at each point.
+
+```csharp
+public static void HarrisResponse2Into(
+    ReadOnlySpan<float> xx,
+    ReadOnlySpan<float> xy,
+    ReadOnlySpan<float> yy,
+    float k,
+    Span<float> dst)
+```
+
+- `xx` — Input XX components.
+- `xy` — Input XY components.
+- `yy` — Input YY components.
+- `k` — Harris trace penalty.
+- `dst` — Disjoint writable result for the active samples.
+
 ### `Native.HessianAtInto`
+
+Interpolate the Hessian at a subpixel point inside the derivative grid.
+
+```csharp
+public static void HessianAtInto<T>(
+    Shape2 shape,
+    ReadOnlySpan<T> src,
+    Point2 point,
+    Span<double> dst) where T : unmanaged
+```
+
+- `shape` — Image dimensions in YX order.
+- `src` — Active input samples in row-major order, without pool padding.
+- `point` — Subpixel XY position.
+- `dst` — Three entries in XX, XY, YY order.
 
 Interpolate the six centered Hessian entries at a fractional location.
 
@@ -2445,6 +3009,27 @@ public static void HessianAtInto<T>(
 - `dst` — Six doubles in XX, XY, XZ, YY, YZ, ZZ order.
 
 ### `Native.HessianInto`
+
+Compute the three independent entries of the planar Hessian.
+
+```csharp
+public static void HessianInto(
+    Shape2 shape,
+    ReadOnlySpan<float> src,
+    Span<float> xx,
+    Span<float> xy,
+    Span<float> yy,
+    PlaneBoundary boundary = PlaneBoundary.Zero,
+    float cval = 0)
+```
+
+- `shape` — Image dimensions in YX order.
+- `src` — Active input samples in row-major order, without pool padding.
+- `xx` — Writable XX component.
+- `xy` — Writable XY component.
+- `yy` — Writable YY component.
+- `boundary` — Extension at physical image edges.
+- `cval` — Exterior value for constant extension.
 
 Compute the Hessian at each voxel. Its six independent second derivatives describe axial curvature and changes in slope across axes. The Z exterior is zero.
 
@@ -2577,6 +3162,31 @@ public static void HessianResponse3Into(
 
 ### `Native.HessianWindowInto`
 
+Compute the three independent entries of the planar Hessian. Read borrowed row strips.
+
+```csharp
+public static void HessianWindowInto(
+    Shape2 shape,
+    ReadOnlySpan<Plane> slabs,
+    ulong y,
+    Span<float> xx,
+    Span<float> xy,
+    Span<float> yy,
+    PlaneBoundary boundary = PlaneBoundary.Zero,
+    float cval = 0,
+    Span<byte> workspace = default)
+```
+
+- `shape` — Image dimensions in YX order.
+- `slabs` — Consecutive full-width strips including support rows. Each index is a global first row.
+- `y` — Global first output row.
+- `xx` — Writable XX component.
+- `xy` — Writable XY component.
+- `yy` — Writable YY component.
+- `boundary` — Extension at physical image edges.
+- `cval` — Exterior value for constant extension.
+- `workspace` — Descriptor storage sized by WindowWorkspaceBytes for the number of row strips.
+
 Compute the Hessian at each voxel. Its six independent second derivatives describe axial curvature and changes in slope across axes. The Z exterior is zero. Supply full-XY slabs and descriptor workspace as needed.
 
 ```csharp
@@ -2703,6 +3313,25 @@ public static void JoinRgbInto(
 - `b` — Blue channel, one byte per pixel.
 - `packed` — Interleaved red, green and blue bytes, three per pixel.
 
+### `Native.LabelInto`
+
+Label foreground with four or eight neighbors and return the component count.
+
+```csharp
+public static int LabelInto(
+    Shape2 shape,
+    ReadOnlySpan<byte> src,
+    int connectivity,
+    Span<uint> parents,
+    Span<uint> dst)
+```
+
+- `shape` — Image dimensions in YX order.
+- `src` — Active input samples in row-major order, without pool padding.
+- `connectivity` — Use 1 for four neighbors or 2 for eight.
+- `parents` — Disjoint union table sized by LabelParentLength.
+- `dst` — Disjoint writable result for the active samples.
+
 ### `Native.LabelParentLength`
 
 Return the maximum number of parent entries needed to label a six-connected slab, including background.
@@ -2715,7 +3344,32 @@ public static int LabelParentLength(Shape3 shape)
 
 **Returns** Parent entries including background. Multiply by the label size for bytes.
 
+Count parent entries including the background slot.
+
+```csharp
+public static int LabelParentLength(Shape2 shape)
+```
+
+- `shape` — Image dimensions in YX order.
+
 ### `Native.LaplacianInto`
+
+Compute the sum of the two centered second derivatives.
+
+```csharp
+public static void LaplacianInto(
+    Shape2 shape,
+    ReadOnlySpan<float> src,
+    Span<float> dst,
+    PlaneBoundary boundary = PlaneBoundary.Zero,
+    float cval = 0)
+```
+
+- `shape` — Image dimensions in YX order.
+- `src` — Active input samples in row-major order, without pool padding.
+- `dst` — Disjoint writable result for the active samples.
+- `boundary` — Extension at physical image edges.
+- `cval` — Exterior value for constant extension.
 
 Compute the Laplacian by summing the three axial second derivatives. Apply the chosen boundary rule in XY and zero outside Z.
 
@@ -2771,6 +3425,27 @@ public static void LaplacianPlaneInto(
 - `cval` — Finite sample for constant XY extension.
 
 ### `Native.LaplacianWindowInto`
+
+Compute the sum of the two centered second derivatives. Read borrowed row strips.
+
+```csharp
+public static void LaplacianWindowInto(
+    Shape2 shape,
+    ReadOnlySpan<Plane> slabs,
+    ulong y,
+    Span<float> dst,
+    PlaneBoundary boundary = PlaneBoundary.Zero,
+    float cval = 0,
+    Span<byte> workspace = default)
+```
+
+- `shape` — Image dimensions in YX order.
+- `slabs` — Consecutive full-width strips including support rows. Each index is a global first row.
+- `y` — Global first output row.
+- `dst` — Disjoint writable result for the active samples.
+- `boundary` — Extension at physical image edges.
+- `cval` — Exterior value for constant extension.
+- `workspace` — Descriptor storage sized by WindowWorkspaceBytes for the number of row strips.
 
 Compute the Laplacian by summing the three axial second derivatives. Apply the chosen boundary rule in XY and zero outside Z. Supply full-XY slabs and descriptor workspace as needed.
 
@@ -2865,6 +3540,16 @@ public static void LogicPackedInto(
 
 ### `Native.MagnitudeInto`
 
+Compute Euclidean lengths of XY vectors.
+
+```csharp
+public static void MagnitudeInto(ReadOnlySpan<float> x, ReadOnlySpan<float> y, Span<float> dst)
+```
+
+- `x` — X components in pixel order.
+- `y` — Y components in pixel order.
+- `dst` — Disjoint writable result for the active samples.
+
 Compute Euclidean lengths of XYZ vectors from three independent spans.
 
 ```csharp
@@ -2949,6 +3634,16 @@ public static MeshBatch MarchingTetrahedraPlaneInto<T>(
 **Returns** Written prefix length and a continuation if any cells remain.
 
 ### `Native.MaximumInto`
+
+Compute the maximum over a reflected 3×3 neighborhood.
+
+```csharp
+public static void MaximumInto<T>(Shape2 shape, ReadOnlySpan<T> src, Span<T> dst) where T : unmanaged
+```
+
+- `shape` — Image dimensions in YX order.
+- `src` — Active input samples in row-major order, without pool padding.
+- `dst` — Disjoint writable result for the active samples.
 
 Write the reflected 3×3×3 maximum of a dense ZYX volume.
 
@@ -3045,6 +3740,27 @@ public static void MaximumWindowInto<T>(
 - `workspace` — Eight-byte-aligned bytes from WindowWorkspaceBytes(slabs.Length). Omit only if the result is zero.
 
 ### `Native.MedianInto`
+
+Select the exact neighborhood median, ignoring singleton axes.
+
+```csharp
+public static void MedianInto<T>(
+    Shape2 shape,
+    ReadOnlySpan<T> src,
+    uint radius,
+    Span<T> dst,
+    Span<T> scratch,
+    Boundary boundary = Boundary.Zero,
+    T cval = default) where T : unmanaged
+```
+
+- `shape` — Image dimensions in YX order.
+- `src` — Active input samples in row-major order, without pool padding.
+- `radius` — Support radius in pixels.
+- `dst` — Disjoint writable result for the active samples.
+- `scratch` — Use MedianPreferredScratchLength for this shape and radius.
+- `boundary` — Extension at physical image edges.
+- `cval` — Exterior value for constant extension.
 
 Replace each voxel with its neighborhood median using the selected boundary rule. Supply at least (2r+1)^k scratch elements for k nonsingleton axes. See MedianPreferredScratchLength for optional integer workspace.
 
@@ -3319,6 +4035,15 @@ For byte or ushort with three active axes, radius one uses the minimum 27 elemen
 
 **Returns** Elements of T per concurrent call.
 
+Count samples for the preferred planar median workspace.
+
+```csharp
+public static int MedianPreferredScratchLength<T>(Shape2 shape, uint radius) where T : unmanaged
+```
+
+- `shape` — Image dimensions in YX order.
+- `radius` — Support radius in pixels.
+
 ### `Native.MedianRequirements`
 
 Get a conservative median window and cube scratch count when XY dimensions are unknown.
@@ -3425,6 +4150,16 @@ public static void MergeLabelFaces(
 
 ### `Native.MinimumInto`
 
+Compute the minimum over a reflected 3×3 neighborhood.
+
+```csharp
+public static void MinimumInto<T>(Shape2 shape, ReadOnlySpan<T> src, Span<T> dst) where T : unmanaged
+```
+
+- `shape` — Image dimensions in YX order.
+- `src` — Active input samples in row-major order, without pool padding.
+- `dst` — Disjoint writable result for the active samples.
+
 Write the reflected 3×3×3 minimum of a dense ZYX volume.
 
 ```csharp
@@ -3509,6 +4244,50 @@ public static double MomentsThreshold(HistogramView histogram)
 - `histogram` — Bin coordinates and nonnegative populations. Include empty bins in coordinate order.
 
 **Returns** Threshold in bin coordinate units. A single occupied bin returns its coordinate.
+
+### `Native.NeighborhoodInto`
+
+Apply a rank or morphological filter using the listed offsets around each pixel.
+
+```csharp
+public static void NeighborhoodInto<T>(
+    Shape2 shape,
+    ReadOnlySpan<T> src,
+    NeighborhoodOp operation,
+    ReadOnlySpan<int> offsets,
+    Span<T> scratch,
+    Span<T> dst,
+    Boundary boundary = Boundary.Zero,
+    double cval = 0) where T : unmanaged
+```
+
+- `shape` — Image dimensions in YX order.
+- `src` — Active input samples in row-major order, without pool padding.
+- `operation` — Neighborhood statistic or morphological operation.
+- `offsets` — Flattened list of signed row and column offsets, one pair per sample.
+- `scratch` — Disjoint samples counted by NeighborhoodWorkspaceLength.
+- `dst` — Disjoint writable result for the active samples.
+- `boundary` — Extension at physical image edges.
+- `cval` — Exterior value for constant extension.
+
+### `Native.NeighborhoodWorkspaceLength`
+
+Count scratch samples for an explicit list of pixel offsets.
+
+```csharp
+public static int NeighborhoodWorkspaceLength<T>(
+    Shape2 shape,
+    NeighborhoodOp operation,
+    ReadOnlySpan<int> offsets,
+    Boundary boundary = Boundary.Zero,
+    double cval = 0) where T : unmanaged
+```
+
+- `shape` — Image dimensions in YX order.
+- `operation` — Neighborhood statistic or morphological operation.
+- `offsets` — Flattened list of signed row and column offsets, one pair per sample.
+- `boundary` — Extension at physical image edges.
+- `cval` — Exterior value for constant extension.
 
 ### `Native.NotInto`
 
@@ -3612,6 +4391,25 @@ public static void PackedZonohedralInto(
 - `output` — Writable result for the active samples.
 - `scratch` — Reusable typed storage, disjoint from both image spans.
 
+Apply the directional disk approximation directly to packed YX rows.
+
+```csharp
+public static void PackedZonohedralInto(
+    Shape2 shape,
+    BinaryFilter filter,
+    uint radius,
+    ReadOnlySpan<ulong> src,
+    Span<ulong> output,
+    Span<ulong> scratch)
+```
+
+- `shape` — Image dimensions in YX order.
+- `filter` — Dilation, erosion, opening or closing.
+- `radius` — Support radius in pixels.
+- `src` — UInt64 rows with low bits first and high padding cleared.
+- `output` — Packed result with the same layout.
+- `scratch` — Empty for radius zero. Otherwise the same length as the input.
+
 ### `Native.PlanGaussianAxis`
 
 Prepare an odd Gaussian kernel for one axis. Zero sigma gives an identity pass.
@@ -3666,6 +4464,25 @@ public static void PrepareEqualization(ReadOnlySpan<ulong> counts, Span<ulong> p
 - `prefix` — Output of length counts.Length + 1, starting at zero.
 - `rank` — One output per bin, reset to zero.
 
+### `Native.Project2Into`
+
+Project each XY vector onto two fixed rows.
+
+```csharp
+public static void Project2Into(
+    ReadOnlySpan<float> x,
+    ReadOnlySpan<float> y,
+    ReadOnlySpan<float> basis,
+    Span<float> dx,
+    Span<float> dy)
+```
+
+- `x` — X components in pixel order.
+- `y` — Y components in pixel order.
+- `basis` — Four row-major projection coefficients.
+- `dx` — Writable X component.
+- `dy` — Writable Y component.
+
 ### `Native.Project3Into`
 
 Multiply each XYZ vector by the supplied row-major basis into three component spans.
@@ -3714,6 +4531,35 @@ public static void RangeInto(ReadOnlySpan<float> src, float lo, float hi, Span<b
 - `lo` — Lower intensity bound.
 - `hi` — Upper intensity bound.
 - `dst` — Writable result, disjoint from the inputs and workspace.
+
+### `Native.RectangleInto`
+
+Apply an anchored rectangular minimum, maximum, dilation or compound morphological filter.
+
+```csharp
+public static void RectangleInto<T>(
+    Shape2 shape,
+    ReadOnlySpan<T> src,
+    NeighborhoodOp operation,
+    Shape2 size,
+    uint anchorY,
+    uint anchorX,
+    Span<T> scratch,
+    Span<T> dst,
+    Boundary boundary = Boundary.Zero,
+    double cval = 0) where T : unmanaged
+```
+
+- `shape` — Image dimensions in YX order.
+- `src` — Active input samples in row-major order, without pool padding.
+- `operation` — Neighborhood statistic or morphological operation.
+- `size` — Rectangle height and width.
+- `anchorY` — Zero-based row of the anchor inside the rectangle.
+- `anchorX` — Zero-based column of the anchor inside the rectangle.
+- `scratch` — Six times the longer side in samples.
+- `dst` — Disjoint writable result for the active samples.
+- `boundary` — Extension at physical image edges.
+- `cval` — Exterior value for constant extension.
 
 ### `Native.RemapLabels`
 
@@ -3815,6 +4661,23 @@ public static void Resample2DInto(
 - `dst` — Writable result, disjoint from the inputs and workspace.
 
 ### `Native.ResizeInto`
+
+Resize a plane using endpoint alignment.
+
+```csharp
+public static void ResizeInto<T>(
+    Shape2 shape,
+    ReadOnlySpan<T> src,
+    Shape2 output,
+    Span<T> dst,
+    bool linear = true) where T : unmanaged
+```
+
+- `shape` — Image dimensions in YX order.
+- `src` — Active input samples in row-major order, without pool padding.
+- `output` — Destination dimensions in YX order.
+- `dst` — Disjoint writable result for the active samples.
+- `linear` — Use linear interpolation when true and nearest neighbor otherwise.
 
 Resize a dense ZYX volume with aligned endpoints, using linear or nearest interpolation.
 
@@ -4170,6 +5033,75 @@ public static void SaltAndPepperInto(
 - `rng` — Caller-owned sequence. Reuse in logical sample order for reproducible partitioning.
 - `dst` — Writable result, disjoint from the inputs and workspace.
 
+### `Native.SampleInto`
+
+Sample a Float32 or Float64 image at fractional coordinates with constant exterior.
+
+```csharp
+public static void SampleInto<T>(
+    Shape2 shape,
+    ReadOnlySpan<T> src,
+    ReadOnlySpan<double> y,
+    ReadOnlySpan<double> x,
+    int order,
+    Span<double> scratch,
+    Span<T> dst,
+    double background = 0) where T : unmanaged
+```
+
+- `shape` — Image dimensions in YX order.
+- `src` — Active input samples in row-major order, without pool padding.
+- `y` — Row positions, one per output.
+- `x` — Column positions, one per output.
+- `order` — Zero for nearest, one for linear or two through five for spline interpolation.
+- `scratch` — Empty for orders zero and one. Otherwise provide one double per input pixel for spline coefficients.
+- `dst` — Disjoint writable result for the active samples.
+- `background` — Value returned outside the image.
+
+### `Native.ScaleExtremaInto`
+
+Compare a planar response against spatial neighbors and adjoining scales.
+
+```csharp
+public static ExtremaBatch ScaleExtremaInto(
+    Shape2 shape,
+    ReadOnlySpan<float> src,
+    ReadOnlySpan<float> lower,
+    ReadOnlySpan<float> upper,
+    double threshold,
+    ulong firstCell,
+    Span<nuint> dst)
+```
+
+- `shape` — Image dimensions in YX order.
+- `src` — Active input samples in row-major order, without pool padding.
+- `lower` — Response at the next smaller scale.
+- `upper` — Response at the next larger scale.
+- `threshold` — Response cutoff.
+- `firstCell` — Zero to start, then the continuation index returned by the previous call.
+- `dst` — Space for complete XY or XYZ points. Only the returned prefix is initialized.
+
+Compare a volume response against spatial neighbors and adjoining scales.
+
+```csharp
+public static ExtremaBatch ScaleExtremaInto(
+    Shape3 shape,
+    ReadOnlySpan<float> src,
+    ReadOnlySpan<float> lower,
+    ReadOnlySpan<float> upper,
+    double threshold,
+    ulong firstCell,
+    Span<nuint> dst)
+```
+
+- `shape` — Volume dimensions in ZYX order.
+- `src` — Active input samples in row-major order, without pool padding.
+- `lower` — Response at the next smaller scale.
+- `upper` — Response at the next larger scale.
+- `threshold` — Response cutoff.
+- `firstCell` — Zero to start, then the continuation index returned by the previous call.
+- `dst` — Space for complete XY or XYZ points. Only the returned prefix is initialized.
+
 ### `Native.ShiftScaleInto`
 
 Add shift and multiply by scale at every sample.
@@ -4184,6 +5116,25 @@ public static void ShiftScaleInto(ReadOnlySpan<float> src, float shift, float sc
 - `dst` — Writable result, disjoint from the inputs and workspace.
 
 ### `Native.SignedDistanceInto`
+
+Compute signed distances without a virtual background frame.
+
+```csharp
+public static void SignedDistanceInto(
+    Shape2 shape,
+    ReadOnlySpan<byte> src,
+    uint radius,
+    Span<double> field,
+    Span<double> line,
+    Span<float> dst)
+```
+
+- `shape` — Image dimensions in YX order.
+- `src` — Active input samples in row-major order, without pool padding.
+- `radius` — Support radius in pixels.
+- `field` — Reusable distance field from DistanceScratchFor.
+- `line` — Disjoint double storage for the line bytes reported by DistanceScratchFor.
+- `dst` — Disjoint writable result for the active samples.
 
 Measure the distance to the opposite mask class within a band around the boundary. Foreground distances are negative. Use DistanceScratchFor and supply line storage in doubles.
 
@@ -4227,6 +5178,29 @@ public static void SignedDistanceSlabInto(
 
 ### `Native.SignedDistanceWindowInto`
 
+Compute signed distances for a full-width strip with clipped row support.
+
+```csharp
+public static void SignedDistanceWindowInto(
+    Shape2 shape,
+    ReadOnlySpan<Plane> slabs,
+    ulong y,
+    uint radius,
+    Span<double> field,
+    Span<double> line,
+    Span<float> dst,
+    Span<byte> workspace = default)
+```
+
+- `shape` — Image dimensions in YX order.
+- `slabs` — Consecutive full-width strips including support rows. Each index is a global first row.
+- `y` — Global first output row.
+- `radius` — Support radius in pixels.
+- `field` — Reusable distance field from DistanceScratchFor.
+- `line` — Disjoint double storage for the line bytes reported by DistanceScratchFor.
+- `dst` — Disjoint writable result for the active samples.
+- `workspace` — Descriptor storage sized by WindowWorkspaceBytes for the number of row strips.
+
 Measure the distance to the opposite mask class within a band around the boundary. Foreground distances are negative. Use DistanceScratchFor and supply line storage in doubles. Supply full-XY slabs and descriptor workspace as needed.
 
 ```csharp
@@ -4251,6 +5225,16 @@ public static void SignedDistanceWindowInto(
 - `workspace` — Eight-byte-aligned bytes from WindowWorkspaceBytes(slabs.Length). Omit only if the result is zero.
 
 ### `Native.SobelMagnitudeInto`
+
+Measure normalized planar Sobel magnitude with zero exterior.
+
+```csharp
+public static void SobelMagnitudeInto(Shape2 shape, ReadOnlySpan<float> src, Span<float> dst)
+```
+
+- `shape` — Image dimensions in YX order.
+- `src` — Active input samples in row-major order, without pool padding.
+- `dst` — Disjoint writable result for the active samples.
 
 Measure edge strength with the 3D Sobel gradient using normalized smoothing weights and zero outside the volume.
 
@@ -4280,6 +5264,23 @@ public static void SobelMagnitudePlaneInto(
 - `dst` — Writable result, disjoint from the inputs and workspace.
 
 ### `Native.SobelMagnitudeWindowInto`
+
+Measure normalized planar Sobel magnitude with zero exterior. Read borrowed row strips.
+
+```csharp
+public static void SobelMagnitudeWindowInto(
+    Shape2 shape,
+    ReadOnlySpan<Plane> slabs,
+    ulong y,
+    Span<float> dst,
+    Span<byte> workspace = default)
+```
+
+- `shape` — Image dimensions in YX order.
+- `slabs` — Consecutive full-width strips including support rows. Each index is a global first row.
+- `y` — Global first output row.
+- `dst` — Disjoint writable result for the active samples.
+- `workspace` — Descriptor storage sized by WindowWorkspaceBytes for the number of row strips.
 
 Measure edge strength with the 3D Sobel gradient using normalized smoothing weights and zero outside the volume. Supply full-XY slabs and descriptor workspace as needed.
 
@@ -4369,6 +5370,16 @@ public static void SquaredMagnitudeInto(
 - `y` — Y components, one per vector.
 - `z` — Z components, one per vector.
 - `dst` — Writable result, disjoint from the inputs and workspace.
+
+Compute squared XY lengths without a square root.
+
+```csharp
+public static void SquaredMagnitudeInto(ReadOnlySpan<float> x, ReadOnlySpan<float> y, Span<float> dst)
+```
+
+- `x` — X components in pixel order.
+- `y` — Y components in pixel order.
+- `dst` — Disjoint writable result for the active samples.
 
 ### `Native.StatisticsOf`
 
@@ -4478,6 +5489,33 @@ Each scale supplies three matching Z planes. Omit lower only at the first scale 
 
 ### `Native.StructureTensorInto`
 
+Smooth, differentiate and integrate the XY gradient products.
+
+```csharp
+public static void StructureTensorInto(
+    Shape2 shape,
+    ReadOnlySpan<float> src,
+    double sigma,
+    uint radius,
+    double rho,
+    uint integrationRadius,
+    Span<float> scratch,
+    Span<float> xx,
+    Span<float> xy,
+    Span<float> yy)
+```
+
+- `shape` — Image dimensions in YX order.
+- `src` — Active input samples in row-major order, without pool padding.
+- `sigma` — Smoothing scale in pixels before differentiation.
+- `radius` — Support radius in pixels.
+- `rho` — Integration scale in pixels for gradient products.
+- `integrationRadius` — Integration support radius in pixels.
+- `scratch` — Float32 samples from StructureTensorWorkspaceLength for these output rows.
+- `xx` — Writable XX component.
+- `xy` — Writable XY component.
+- `yy` — Writable YY component.
+
 Describe local image orientation using the six independent components of the structure tensor. Size scratch with StructureTensorWorkspaceLength.
 
 ```csharp
@@ -4512,6 +5550,37 @@ public static void StructureTensorInto(
 - `zz` — Writable ZZ component, one entry per symmetric matrix.
 
 ### `Native.StructureTensorWindowInto`
+
+Smooth, differentiate and integrate the XY gradient products. Read borrowed row strips.
+
+```csharp
+public static void StructureTensorWindowInto(
+    Shape2 shape,
+    ReadOnlySpan<Plane> slabs,
+    ulong y,
+    double sigma,
+    uint radius,
+    double rho,
+    uint integrationRadius,
+    Span<float> scratch,
+    Span<float> xx,
+    Span<float> xy,
+    Span<float> yy,
+    Span<byte> workspace = default)
+```
+
+- `shape` — Image dimensions in YX order.
+- `slabs` — Consecutive full-width strips including support rows. Each index is a global first row.
+- `y` — Global first output row.
+- `sigma` — Smoothing scale in pixels before differentiation.
+- `radius` — Support radius in pixels.
+- `rho` — Integration scale in pixels for gradient products.
+- `integrationRadius` — Integration support radius in pixels.
+- `scratch` — Float32 samples from StructureTensorWorkspaceLength for these output rows.
+- `xx` — Writable XX component.
+- `xy` — Writable XY component.
+- `yy` — Writable YY component.
+- `workspace` — Descriptor storage sized by WindowWorkspaceBytes for the number of row strips.
 
 Describe local image orientation using the six independent components of the structure tensor. Size scratch with StructureTensorWorkspaceLength. Supply full-XY slabs and descriptor workspace as needed.
 
@@ -4551,6 +5620,27 @@ public static void StructureTensorWindowInto(
 - `workspace` — Eight-byte-aligned bytes from WindowWorkspaceBytes(slabs.Length). Omit only if the result is zero.
 
 ### `Native.StructureTensorWorkspaceLength`
+
+Count temporary Float32 samples for a planar structure tensor strip.
+
+```csharp
+public static int StructureTensorWorkspaceLength(
+    Shape2 shape,
+    ulong y,
+    ulong height,
+    double sigma,
+    uint radius,
+    double rho,
+    uint integrationRadius)
+```
+
+- `shape` — Image dimensions in YX order.
+- `y` — Global first output row.
+- `height` — Number of full output rows.
+- `sigma` — Smoothing scale in pixels before differentiation.
+- `radius` — Support radius in pixels.
+- `rho` — Integration scale in pixels for gradient products.
+- `integrationRadius` — Integration support radius in pixels.
 
 Return the number of Float32 scratch elements needed to compute the structure tensor over the requested Z interval.
 
@@ -5162,6 +6252,32 @@ public readonly record struct CriticalPoint(
 - `Smallest` — Smallest eigenvalue.
 - `Kind` — Local curvature classification.
 
+## CriticalPoint2
+
+A stationary point in a plane, with descending curvature eigenvalues.
+
+- `Position` — Subpixel XY coordinates.
+- `Largest` — Larger Hessian eigenvalue.
+- `Smallest` — Smaller Hessian eigenvalue.
+- `Kind` — Local curvature classification.
+
+### `CriticalPoint2 constructor`
+
+A stationary point in a plane, with descending curvature eigenvalues.
+
+```csharp
+public readonly record struct CriticalPoint2(
+    Point2 Position,
+    double Largest,
+    double Smallest,
+    CriticalKind Kind)
+```
+
+- `Position` — Subpixel XY coordinates.
+- `Largest` — Larger Hessian eigenvalue.
+- `Smallest` — Smaller Hessian eigenvalue.
+- `Kind` — Local curvature classification.
+
 ## DistanceScratch
 
 Describe the workspace for signed distances using the field length in elements, line storage in bytes and its alignment.
@@ -5657,6 +6773,19 @@ Running XYZ sums and symmetric products for covariance.
 - `YY` — Accumulated YY product.
 - `YZ` — Accumulated YZ product.
 - `ZZ` — Accumulated ZZ product.
+
+## NeighborhoodOp
+
+Choose a rank or morphological operation for a flat neighborhood.
+
+- `Median` — Middle sample of the ordered footprint.
+- `Minimum` — Smallest sampled value.
+- `Maximum` — Largest sampled value.
+- `Dilation` — Maximum over reflected offsets.
+- `Opening` — Erosion followed by dilation.
+- `Closing` — Dilation followed by erosion.
+- `WhiteTophat` — Subtract the opening from the input.
+- `BlackTophat` — Subtract the input from its closing.
 
 ## Plane
 

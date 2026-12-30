@@ -56,7 +56,7 @@ Some [derivative calls](#derivative-component-order) return one result
 per array axis. To use these results in Cartesian operations, reorder the
 component references. The pixels stay in place.
 
-## Two-dimensional images in Rust
+## Two-dimensional images
 
 For a standalone XY image, give the view a shape of `[height, width]`.
 The filter uses the two spatial axes even when the data came from a stack.
@@ -108,8 +108,58 @@ returns the number of Float32 elements needed for the requested region.
 An operation that takes a `PlaneWindow` can still be a 3D stencil that
 emits one XY plane. Use the full-image calls above for a standalone plane.
 The advanced 3D operator, volume-only windows and plane interfaces retain
-their existing contracts. This extension covers Rust. Check the separate
-Python and .NET references for the ranks each binding accepts.
+their existing contracts.
+
+### Using a plane in Python and .NET
+
+NumPy supplies the rank through the array shape. In .NET, pass
+`Shape2(height, width)` to select an image and `Shape3(depth, height, width)`
+to select a volume. Use the same rank for input and output. For example,
+the following calls compute the same two derivatives as the Rust example.
+
+```python
+import numpy as np
+import chunkprocessing as cp
+
+image = np.arange(15, dtype=np.float32).reshape(3, 5)
+dx, dy = np.empty_like(image), np.empty_like(image)
+cp.gradient2_into(image, (dx, dy), boundary="nearest")
+assert (dx[1, 2], dy[1, 2]) == (1, 5)  # true
+```
+
+```csharp
+using ChunkProcessing;
+
+float[] image = new float[15], dx = new float[15], dy = new float[15];
+for (int i = 0; i < image.Length; ++i) image[i] = i;
+Native.GradientInto(new Shape2(3, 5), image, dx, dy, PlaneBoundary.Replicate);
+// At index 7 the X derivative is 1 and the Y derivative is 5.
+```
+
+| Task | Python | .NET |
+|---|---|---|
+| Convolution and box mean | `convolve_into`, `box_into` | `ConvolveInto`, `BoxInto` |
+| Exact disk, directional packed disk | `disk_into`, `packed_zonohedral_into` | `DiskInto`, `PackedZonohedralInto` |
+| Arbitrary footprint | `grey_plan` | `NeighborhoodInto`, `RectangleInto` |
+| Local derivatives | `gradient2_into`, `hessian2_into`, `sobel2_into` | `GradientInto`, `HessianInto`, `SobelMagnitudeInto` |
+| Orientation | `structure_tensor_into` | `StructureTensorInto` |
+| Subpixel stationary points | `extrema_into` with `critical_point_dtype(2)` | `ExtremaInto` with `CriticalPoint2` |
+| Labels and bounding rectangles | `label_into`, `boxes_into` | `LabelInto`, `BoundingBoxesInto` |
+| Edit objects, distance to zero | `edit_into`, `edt_into` | `EditInto`, `EdtInto` |
+| Fractional sampling | `sample_into` | `SampleInto` |
+| Real Fourier transform | `fft_plan((h, w), real=True)` | `FftPlan.RealXY(h, w)` |
+
+For four-connected hole filling, the XY border closes the region. A
+background component touching the border is filled if its pixel count
+is at most the limit. In ZYX a component touching any face remains open.
+These rules differ even for a single plane in a volume.
+
+Use `cp.window((h, w), strips, first_y=y)` or pass `Plane` descriptors
+with global row indices to the .NET window overloads. Each strip covers
+the full width. Supply the actual neighboring rows needed for local
+derivatives. Labeling and editing need all rows together. See the
+[Python](reference/python.md) and [.NET](reference/dotnet.md) references
+for supported types, scratch and the rank of each operation.
 
 ## Rust modules
 
@@ -157,7 +207,7 @@ add no dispatch, copies or allocations.
 | `resampling` | Resize, interpolation, spline coefficients and spatial transforms |
 | `noise` | `RandomGenerator` for ordered draws |
 | `color` | Split, join, scale and map RGB channels |
-| `linear_algebra` | XYZ vector operations, outer products, PCA and symmetric eigensystems |
+| `linear_algebra` | XY and XYZ vector operations, outer products, PCA and symmetric eigensystems |
 | `statistics` | Histograms, ordered equalization, scalar statistics and projections |
 | `geometry` | Locate extrema, trace zero crossings, intersect curves and surfaces, measure area and [draw geometry](#drawing-geometry) |
 | `registration` | [Point matching and plane alignment](#registering-planes-and-volumes-in-rust) |
@@ -380,9 +430,9 @@ sampling and returns the same array. It neither reads pixels nor certifies
 the input for other filters.
 
 Python `API_REVISION` describes the wrapper. For physical measurements,
-first require `getattr(cp, "API_REVISION", 0) >= 10`. Opening the backend
+first require `getattr(cp, "API_REVISION", 0) >= 11`. Opening the backend
 checks native ABI 3, a sufficient native revision and the full set of
-required symbols once per cached selection. See the [revision 10 contract](../spec/python.md#selecting-a-numerical-backend)
+required symbols once per cached selection. See the [revision 11 contract](../spec/python.md#selecting-a-numerical-backend)
 and [dtype tables](../spec/scalar-types.md) for supported combinations.
 
 ### .NET
@@ -403,7 +453,7 @@ The assembly's XML documentation supplies member help to C# and F#
 editors. The [F# tests](../bindings/dotnet/scalar.fsx) show additional span calls.
 `Native.ApiRevision` identifies the managed numerical contract.
 `Native.IsAvailable` caches the checks for loading, ABI 3, minimum
-native API revision 10 and all managed numerical imports. Read
+native API revision 11 and all managed numerical imports. Read
 `Native.UnavailableReason` on failure. Always pair
 the wrapper with its native build. Check the [binding contract](../spec/bindings.md)
 before integrating a new build.
@@ -1016,9 +1066,10 @@ footprint ranks and binary operations.
 | [Odd median](#median-filter) on nonsingleton axes | `median::median_into`, `median_with_boundary_into`, `median_output_into`, `median_plane_into` | `median_into` | `MedianInto`, `MedianPlaneInto` |
 | [Convolution and correlation](../spec/operations/convolution-3d.md#orientation) with zero exterior by default | `convolve_into`, `correlate_into` | `convolve_into`, `correlate_into` | `ConvolveInto`, `CorrelateInto` |
 | [Fixed and axis plane calls](../spec/operations/axis-pass.md) | `convolve_plane_into`, `convolve_axis_plane_into`, `convolve_xy_plane_into` | — | `ConvolvePlaneInto`, `ConvolveAxisPlaneInto` |
-| [Separable Gaussian](../spec/operations/gaussian-3d.md) | `gaussian_into` or `Gaussian::new` then `convolve`, `GaussianPass` for one axis | `gaussian_into`, alias `gaussian_zyx_into` | `GaussianZyxInto` or `PlanGaussianAxis` and axis calls |
-| [Sampled Gaussian derivatives](../spec/operations/array-round-two.md) | `derivatives::GaussianPartial::convolve` | `gaussian_derivative_into` | — |
-| [Sobel magnitude](../spec/operations/array-analysis.md) | `derivatives::sobel_wide_into` or `sobel_magnitude_into`, `derivatives::sobel_into` for normalized response | `sobel_magnitude_into`, `sobel3_into` | `SobelMagnitudeInto`, `SobelMagnitudePlaneInto` |
+| [Separable Gaussian](../spec/operations/gaussian-3d.md) | `gaussian_into` or `Gaussian::new` then `convolve`, `GaussianPass` for one axis | `gaussian_into`, alias `gaussian_zyx_into` | `GaussianYxInto`, `GaussianZyxInto` or `PlanGaussianAxis` and axis calls |
+| Box mean | `convolution::Box::new` then `convolve` | `box_into` | `BoxInto` |
+| [Sampled Gaussian derivatives](../spec/operations/array-round-two.md) | `derivatives::GaussianPartial::convolve` | `gaussian_derivative_into` | `GaussianPartialInto` (YX, Float32 or Float64) |
+| [Sobel magnitude](../spec/operations/array-analysis.md) | `derivatives::sobel_wide_into` or `sobel_magnitude_into`, `derivatives::sobel_into` for normalized response | `sobel_magnitude_into`, `sobel2_into`, `sobel3_into` | `SobelMagnitudeInto`, `SobelMagnitudePlaneInto` |
 
 **Convolution or correlation?** For a weight at offset `d` from the kernel
 center, convolution reads the sample at `p − d` and correlation reads
@@ -1412,7 +1463,7 @@ slices, broadcast strides and strided destinations are unsupported.
 | [Planar affine registration](#registering-planes-and-volumes-in-rust) | `registration::register_plane`, `resampling::affine_plane_into` | — | — |
 | [Crop and inverse affine](../spec/operations/geometry.md) | `resampling::crop_into`, `resampling::affine_into` | `crop_into`, `affine_into` | `CropInto`, `AffineInto` |
 | [Spacing and Euler transforms](../spec/operations/stack-planes.md) | `resampling::resample_plane_into`, `resize_pair_into`, `euler_plane_into` | — | `Resample2DInto`, `ResizePairInto`, `Euler2DInto` |
-| [Coordinate interpolation](../spec/operations/dense-spatial.md) and [prefiltered splines](../spec/operations/qim3d-extensions.md#prefiltered-splines) | `resampling::resample_into`, `resampling::Spline` | `zoom_plan`, `affine_plan`, `rotate_plan`, `sample_into`, `shear_plan` | — |
+| [Coordinate interpolation](../spec/operations/dense-spatial.md) and [prefiltered splines](../spec/operations/qim3d-extensions.md#prefiltered-splines) | `resampling::resample_into`, `resampling::Spline` | `zoom_plan`, `affine_plan`, `rotate_plan`, `sample_into`, `shear_plan` | `SampleInto` (YX, Float32 or Float64) |
 
 For Rust planes, `resize_windowed_into` can interpolate directly across
 borrowed tiles. Supply the global target shape and position the destination
@@ -1438,12 +1489,12 @@ use the plane scan and equivalence calls below.
 | Computation | Rust | Python | .NET |
 |---|---|---|---|
 | [Radius-one extrema](../spec/windows.md) | `maximum_into`, `minimum_into` with axis flags | `maximum_into`, `minimum_into` on ZYX | `MaximumInto`, `MinimumInto`, UInt16 `MaximumPlaneInto` |
-| [Footprint ranks and grayscale morphology](../spec/operations/array-filters.md) | `morphology::Neighborhood`, `morphology::Rectangle` | `median_plan`, `grey_plan` | — |
+| [Footprint ranks and grayscale morphology](../spec/operations/array-filters.md) | `morphology::Neighborhood`, `morphology::Rectangle` | `median_plan`, `grey_plan`, `disk_into` | `NeighborhoodInto`, `RectangleInto`, `DiskInto` (YX) |
 | [Binary line passes](../spec/operations/binary-morphology.md) | `Ball::passes`, `Ball::xy`, `Ball::branches`, `BinaryDifference` | — | `BinaryPlan`, `BinaryPlanXY`, `BinaryPass.ApplyInto`, `BinaryPass.ApplyPackedInto` |
-| [Connected components](../spec/operations/array-round-two.md#objects) | `morphology::connected_components_into`, `morphology::label_workspace_len`, `morphology::label_into`, `morphology::bounding_boxes_into` | `label_workspace_len`, `label_into`, `boxes_into` | `ConnectedComponentsInto`, `ConnectedComponentsWindowInto` |
+| [Connected components](../spec/operations/array-round-two.md#objects) | `morphology::connected_components_into`, `morphology::label_workspace_len`, `morphology::label_into`, `morphology::bounding_boxes_into` | `label_workspace_len`, `label_into`, `boxes_into` | `ConnectedComponentsInto`, `ConnectedComponentsWindowInto`, plus `LabelInto` and `BoundingBoxesInto` for YX |
 | [Small objects and holes](../spec/operations/objects.md#removing-small-objects-and-filling-holes) | `morphology::remove_small_objects`, `morphology::fill_holes` | `edit_into` | `EditInto` |
 | [Six-connected plane scans](../spec/operations/slab-labels.md) | `morphology::slab_parent_len`, `label_plane_into`, `merge_label_faces`, `compact_labels`, `remap_labels` | — | `LabelParentLength`, `TryLabelPlaneInto`, `MergeLabelFaces`, `CompactLabels`, `RemapLabels` |
-| [Unsigned distance to zero](../spec/operations/dense-spatial.md) | `morphology::edt_into` | `edt_into` | — |
+| [Unsigned distance to zero](../spec/operations/dense-spatial.md) | `morphology::edt_into` | `edt_into` | `EdtInto` (YX) |
 | [Banded signed distance](../spec/operations/stack-planes.md) | `morphology::signed_distance_into`, `morphology::signed_distance_windowed_into`, `morphology::signed_distance_planes_into` | `signed_distance_into` | `SignedDistanceInto`, `SignedDistanceSlabInto` |
 
 **Small objects and holes.** The size limit is inclusive. For example,
@@ -1542,14 +1593,14 @@ assert n == 1 and tuple(stops[0]) == (3, 3)  # True
 | [Gradients and Hessians](../spec/operations/array-analysis.md) | `derivatives::Operator`, `derivatives` plane stencils | `gradient_into`, `hessian_into`, [direct stencils](#paired-operations) | `GradientInto`, `HessianInto`, `GradientPlaneInto`, `HessianPlaneInto`, `LaplacianPlaneInto` |
 | [Symmetric 3×3 matrices](../spec/operations/batched-eigen.md) | `s.eigenvalues_into`, `s.eigenvector_into`, `s.eigen_into` | `symmetric_eigenvalues3_into`, `symmetric_eigenvector3_into`, `symmetric_eigensystem3_into` | `SymmetricEigenvalues3Into`, `SymmetricEigenvector3Into`, `SymmetricEigensystem3Into` |
 | [Structure tensor](../spec/operations/keypoints.md) | `structure_tensor_into`, `StructureTensor`, `derivatives::Operator` | `structure_tensor_into`, `tensor_plan` | `StructureTensorInto`, `PlanTensorKeypoints`, `OuterProduct3Into` and axis passes |
-| [Detector responses](../spec/operations/keypoints.md#response) | `derivatives::harris_response3_into`, `forstner_response3_into`, `hessian_response3_into` | — | `PlanKeypointGaussian`, `TensorResponse3Into`, `HessianResponse3Into` |
+| [Detector responses](../spec/operations/keypoints.md#response) | `derivatives::harris_response2_into`, `forstner_response2_into`, `harris_response3_into`, `forstner_response3_into`, `hessian_response3_into` | `harris_response2_into`, `forstner_response2_into` | `HarrisResponse2Into`, `ForstnerResponse2Into`, `PlanKeypointGaussian`, `TensorResponse3Into`, `HessianResponse3Into` |
 | [Isosurfaces](../spec/operations/surface.md) | `View::marching_tetrahedra`, `marching_tetrahedra_plane_into`, `View::surface_caps` | — | `MarchingTetrahedraPlaneInto`, `SurfaceCapsPlaneInto` |
 | [Physical measures](#measuring-geometry-and-masks) | `line.length`, `curve.length`, `triangle.surface_area`, `mesh.surface_area`, `mask.volume` | `length`, `surface_area`, `volume` | `Length`, `SurfaceArea`, `Volume` |
 | [Drawing](../spec/operations/drawing.md) | `geometry::Draw`, `geometry::ZOrder` | `draw_into`, `z_order`, `sort_by_z_in_place` | `DrawInto`, `ZOrder`, `SortByZInPlace` |
 | [Subpixel geometry](../spec/operations/zero-geometry.md) | `View::zero_lines`, `View::zero_surface`, `intersect_lines_into`, `intersect_surfaces_into`, `intersect_line_surface_into`, `linear_algebra::Transform` | `intersect_lines_into`, `intersect_line_surface_into`, `intersect_surfaces_into`, `transform_in_place` | `IntersectLinesInto`, `IntersectLineSurfaceInto`, `IntersectSurfacesInto`, `TransformInPlace` |
 | [Subpixel stationary points](../spec/operations/stationary.md) | `View::extrema`, `View::extrema_into`, `PlaneWindow::extrema_plane_into`, `View::hessian_at` | `extrema_into`, `window.extrema_into`, `hessian_at`, `window.hessian_at` | `ExtremaInto`, `ExtremaPlaneInto`, `HessianAtInto`, `HessianPlaneAtInto` |
 | Matrix invariants | `m.determinant()`, `m.trace()` | `determinant`, `trace` | `Determinant`, `Trace` |
-| [Discrete interest points](../spec/operations/keypoints.md#spatial-selection) | `View::fast_extrema`, `View::scale_extrema`, their `_into` methods and plane variants | — | `StrictMaximaPlaneInto`, `StrictScaleExtremaPlaneInto` |
+| [Discrete interest points](../spec/operations/keypoints.md#spatial-selection) | `View::fast_extrema`, `View::scale_extrema`, their `_into` methods and plane variants | `fast_extrema_into`, `scale_extrema_into` | `FastExtremaInto`, `ScaleExtremaInto`, `StrictMaximaPlaneInto`, `StrictScaleExtremaPlaneInto` |
 
 ### Derivative component order
 

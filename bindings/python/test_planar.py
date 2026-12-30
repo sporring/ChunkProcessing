@@ -131,3 +131,84 @@ class Planar(unittest.TestCase):
                 np.testing.assert_allclose(out,(np.fft.rfft2 if real else np.fft.fft2)(src), atol=2e-5)
                 p.inverse_into(out,dst)
                 np.testing.assert_allclose(dst,src,atol=2e-5)
+
+    def test_strips_and_disks(self):
+        y, x = np.indices((7, 9), dtype=np.float32)
+        a = x + 2*y
+        w = cp.window(a.shape, [a[:3].copy(), a[3:].copy()])
+        dx, dy = np.empty_like(a[2:4]), np.empty_like(a[2:4])
+        w.gradient2_into(2, (dx, dy))
+        np.testing.assert_array_equal(dx[:,1:-1], 1)
+        np.testing.assert_array_equal(dy, 2)
+        mask = np.ones((7, 9), np.uint8)
+        out = np.empty_like(mask)
+        cp.disk_into(mask, "minimum", 1, out)
+        np.testing.assert_array_equal(out[1:-1,1:-1], 1)
+        self.assertEqual(out[0,4], 0)
+        packed, dest, scratch = [cp.PackedMask.empty(mask.shape) for _ in range(3)]
+        cp.pack_mask_into(mask.view(np.bool_), packed)
+        cp.packed_zonohedral_into(packed, "erode", 1, dest, scratch=scratch)
+        cp.unpack_mask_into(dest, out.view(np.bool_))
+        self.assertEqual(out[3,4], 1)
+        np.testing.assert_array_equal(out, (y < 6) & (x > 0))
+
+    def test_box_workspace_volume(self):
+        src = np.ones((5, 6, 7), np.float32)
+        dst = np.full_like(src, -1)
+        with self.assertRaises(ValueError):
+            cp.box_into(src, 2, dst, scratch=np.empty(6*6*7-1, np.float32))
+        self.assertTrue((dst == -1).all())
+        cp.box_into(src, 2, dst)
+        self.assertAlmostEqual(dst[2, 2, 2], 1)
+        self.assertAlmostEqual(dst[0, 0, 0], 27/125)
+
+    def test_strip_support_and_guards(self):
+        image = np.arange(11*9, dtype=np.float32).reshape(11, 9)
+        image[5, 5] += 30
+        strips = (image[1:4].copy(), image[4:6].copy(), image[6:10].copy())
+        for part in strips:
+            part.flags.writeable = False
+        window = cp.window(image.shape, strips, first_y=1)
+        guarded = np.full((3, 5, 9), -10, np.float32)
+        scale = (0.75, 1)
+        whole = tuple(np.empty_like(image) for _ in range(3))
+        rows = tuple(a[1:-1] for a in guarded)
+        size = cp.structure_tensor_workspace_len(image.shape, 4, 3, scale, scale)
+        work = np.empty(size, np.float32)
+        n = cp.structure_tensor_workspace_len(image.shape, 0, 11, scale, scale)
+        cp.structure_tensor_into(image, scale, scale, np.empty(n, np.float32), whole)
+        window.structure_tensor_into(4, scale, scale, work, rows)
+        for actual, expected in zip(rows, whole):
+            np.testing.assert_array_equal(actual, expected[4:7])
+        cp.hessian2_into(image, whole)
+        window.hessian2_into(4, rows)
+        for actual, expected in zip(rows, whole):
+            np.testing.assert_array_equal(actual, expected[4:7])
+        np.testing.assert_array_equal(guarded[:, (0, -1)], -10)
+        before = guarded.copy()
+        with self.assertRaises((ValueError, RuntimeError)):
+            window.gradient2_into(1, rows[:2])  # missing row zero
+        np.testing.assert_array_equal(before, guarded)
+        np.testing.assert_array_equal(np.concatenate(strips), image[1:10])
+        with self.assertRaises(ValueError):
+            cp.window(image.shape, strips, first_z=1)
+
+    def test_mask_seams(self):
+        mask = np.ones((8, 11), np.uint8)
+        mask[:3, 2] = 0
+        mask[3:7, 5] = 0
+        window = cp.window(mask.shape, (mask[:1].copy(), mask[1:5].copy(), mask[5:].copy()))
+        dst = np.empty_like(mask)
+        count = cp.label_workspace_len(mask.shape, 1)
+        window.edit_into(3, np.empty(mask.size, np.uint32), np.empty(count, np.uint32),
+                         np.empty(count, np.uint64), dst, fill=7)
+        expected = mask.copy()
+        expected[:3, 2] = 7
+        np.testing.assert_array_equal(dst, expected)
+        dist = np.empty(mask.shape, np.float32)
+        n, m = cp.signed_distance_workspace(mask.shape, 8, 2)
+        cp.signed_distance_into(mask, 2, np.empty(n), np.empty(m), dist)
+        rows = np.empty_like(dist[4:6])
+        n, m = cp.signed_distance_workspace(mask.shape, 2, 2)
+        window.signed_distance_into(4, 2, np.empty(n), np.empty(m), rows)
+        np.testing.assert_array_equal(rows, dist[4:6])

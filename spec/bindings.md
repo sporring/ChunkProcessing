@@ -59,7 +59,10 @@ The wrapper, [C header](../crates/chunkprocessing-ffi/include/chunkprocessing.h)
 Keep distribution identity, ABI generation and cumulative numerical API
 revision independent. The private C queries are `uint32_t cp_v1_abi(void)`
 and `uint32_t cp_v1_api_revision(void)`. Both are constant, synchronous
-and allocation-free. The current native build reports 3 and 10 respectively.
+and allocation-free. The current native build reports 3 and 11 respectively.
+Revision 11 adds [planar images](operations/planar.md), typed XY fields,
+row-strip calls, disk filters and rank-aware stationary points. Use a matching
+wrapper and native build. No existing ABI 3 descriptor changed size.
 Revision 10 adds [physical measures](operations/measures.md) through
 `cp_v1_length` and `cp_v1_binary_volume`. Python also binds `cp_v1_surface_area`.
 Revision 9 adds [drawing](operations/drawing.md) through `cp_v1_draw`.
@@ -411,6 +414,19 @@ output Z and contiguous destination. For resize pass the logical output
 shape too. For crop and affine the destination supplies XY and depth.
 The caller supplies halos. Rust checks coverage and physical boundaries.
 There is no concatenation, plane loop or numerical fallback in either host.
+
+For [planar images](operations/planar.md), use a separate YX descriptor
+in the public interface. The private region request encodes rows as
+[height,1,width] with the first output row in the Z slot. Dense rank-neutral
+calls that run the existing three-axis kernels instead use [1,height,width]
+with no active Z support. The opcode selects the interpretation. Packed
+directional filtering adds four to the volume operation code for a plane.
+Planar gradient and Hessian outputs are X,Y and XX,XY,YY respectively.
+For disk, rectangle and offset filters `arg[2]=1` queries scratch in
+sample elements. Rectangle metadata is height, width, row anchor and
+column anchor. Explicit neighborhoods borrow signed Int32 YX pairs.
+Field operations with no slab table use the weights and metadata slots
+as the second and third read-only fields. They need no descriptor scratch.
 
 Python uses `cp.window(shape, slabs, first_z=0)` with a sequence of ZYX
 ndarrays. Call e.g. `w.resize_into(output_shape, z, out, mode="linear")`,

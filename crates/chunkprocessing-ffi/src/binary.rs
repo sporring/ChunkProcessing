@@ -273,7 +273,11 @@ pub unsafe extern "C" fn cp_v1_packed_zonohedral(
 ) -> i32 {
     status(|| {
         use chunkprocessing::BinaryFilter::*;
-        let filter = match filter {
+        let planar = filter >= 4;
+        if planar && depth != 1 {
+            return Err(INVALID);
+        }
+        let filter = match if planar { filter - 4 } else { filter } {
             0 => Dilate,
             1 => Erode,
             2 => Open,
@@ -295,14 +299,25 @@ pub unsafe extern "C" fn cp_v1_packed_zonohedral(
         };
         // SAFETY: validate both remaining ranges before creating the borrows.
         let (a, d) = unsafe { spans(src, n, dst, m)? };
-        crate::spatial::approximate_ball(radius)?
-            .apply_packed_with_workspace(
-                Mask::packed(a, shape).map_err(|_| INVALID)?,
-                filter,
-                temp,
-                Out::packed(d, shape).map_err(|_| INVALID)?,
-            )
-            .map_err(|_| INVALID)
+        let ball = crate::spatial::approximate_ball(radius)?;
+        if planar {
+            let shape = Shape::new([height, width]).map_err(|_| INVALID)?;
+            return ball
+                .apply_packed_with_workspace(
+                    Mask::packed(a, shape).map_err(|_| INVALID)?,
+                    filter,
+                    temp,
+                    Out::packed(d, shape).map_err(|_| INVALID)?,
+                )
+                .map_err(|_| INVALID);
+        }
+        ball.apply_packed_with_workspace(
+            Mask::packed(a, shape).map_err(|_| INVALID)?,
+            filter,
+            temp,
+            Out::packed(d, shape).map_err(|_| INVALID)?,
+        )
+        .map_err(|_| INVALID)
     })
 }
 

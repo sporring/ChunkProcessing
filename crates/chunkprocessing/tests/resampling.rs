@@ -391,6 +391,15 @@ fn affine_shear_changes_planes_across_one_output_row() {
         )
         .unwrap();
         assert_eq!(out, [428., 379., 330., 281., 232., 183., 134., 85., -1.]);
+        let mut typed = [-9.; 9];
+        affine_windowed_into(
+            src,
+            chunkprocessing::Affine3::from_rows(map),
+            -1.,
+            ViewMut::new(&mut typed, Shape::new([1, 1, 9]).unwrap()).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(typed.map(f32::to_bits), out.map(f32::to_bits));
     }
     let missing = Window::slabs(dense.shape(), 0, &views[1..]).unwrap();
     let mut out = [-9.; 9];

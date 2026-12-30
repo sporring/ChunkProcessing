@@ -62,7 +62,10 @@ uint32_t cp_v1_api_revision(void); /* cumulative numerical contract, currently 1
 /* Region calls use byte counts in cp_loan and element counts in the owner
    table. For a volume set count=0 and supply src. Otherwise leave src empty
    and describe full-XY slabs with global Z coordinates, plus 8-byte aligned
-   metadata from cp_v1_region_bytes. Zero unused fields. See spec/bindings.md. */
+   metadata from cp_v1_region_bytes. Planar row operations encode [H,1,W]
+   with first Y in z. Ordinary dense single-plane promotion uses [1,H,W].
+   For field operations weights and metadata carry optional read-only fields.
+   Zero unused fields. See spec/bindings.md. */
 typedef struct { void *data; uint64_t bytes; } cp_loan;
 enum cp_region_op {
     CP_REGION_RESIZE = 1,
@@ -113,7 +116,12 @@ enum cp_region_op {
     CP_REGION_EDT2 = 46,
     CP_REGION_EDT3 = 47,
     CP_REGION_BOX2 = 48,
-    CP_REGION_AFFINE2 = 49
+    CP_REGION_AFFINE2 = 49,
+    CP_REGION_DISK = 50,
+    CP_REGION_RECTANGLE2 = 51,
+    CP_REGION_NEIGHBORHOOD2 = 52,
+    CP_REGION_PARTIAL2 = 53,
+    CP_REGION_BOXES2 = 54
 };
 typedef struct {
     uint64_t shape[3], kind, op; /* u8,i8,u16,i16,u32,i32,f32,f64,u64,i64,mask = 1..11 */
@@ -170,6 +178,7 @@ int32_t cp_v1_packed_not(const uint64_t *src, uint64_t n, uint64_t width, uint64
 int32_t cp_v1_packed_count(const uint64_t *src, uint64_t n, uint64_t width, uint64_t *result);
 /* Filter 0..3 = dilate, erode, open, close. Supply one packed volume
    as scratch for positive radii, zero words for radius zero. */
+/* Filters 0..3 select XYZ, 4..7 select XY with depth one. */
 int32_t cp_v1_packed_zonohedral(uint64_t depth, uint64_t height, uint64_t width,
     uint8_t filter, uint32_t radius, const uint64_t *src, uint64_t n,
     uint64_t *dst, uint64_t m, uint64_t *scratch, uint64_t k);

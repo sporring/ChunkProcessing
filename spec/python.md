@@ -1,5 +1,13 @@
 # Python array and window interface
 
+[Planar images](operations/planar.md) use two array axes, Y then X.
+Single-plane ZYX retains rank three. Separate fields follow XY or XYZ
+component order. `window(shape, slabs, first_y=y)` borrows contiguous YX
+strips. Y denotes the first global row and each strip spans the full width.
+For ZYX slabs use `first_z`. A YX disk uses zero exterior and a radius
+from 0 to 32. The packed approximation follows the discrete directional
+passes, including asymmetric anchors for even line lengths.
+
 [PackedMask](operations/binary-images.md) is an opt-in whole-array wrapper.
 The caller supplies UInt64 storage and a logical width or explicitly
 allocates it with PackedMask.empty. Default mask results remain NumPy bool.
@@ -49,13 +57,16 @@ are flat, writable, disjoint loans. No window writes past the active destination
 
 | Whole-volume operation | Arguments and semantics |
 |---|---|
-| `crop_into(src, offset, out)` | Nonnegative ZYX offset from the global output origin |
-| `affine_into(src, rows, background, out)` | Float32 inverse XYZ 3×4 map, [strict interpolation bounds](operations/geometry.md#affine-resampling) |
-| `convolve_into(src, weights, out, *, boundary="zero", cval=0)`, `convolve_axis_into(src, axis, taps, out, *, boundary="zero", cval=0)` | Reverse all kernel axes, zero exterior by default, [typed accumulation](operations/convolution-3d.md), ZYX index for one axis |
-| `derivative_into(src, axis, order, out)`, `sobel3_into(src, out)` | Zero-exterior Float32 differences of order 1–6, or 3D Sobel magnitude |
+| `crop_into(src, offset, out)` | Nonnegative YX or ZYX offset from the global output origin |
+| `affine_into(src, rows, background, out)` | Float32 inverse XY 2×3 or XYZ 3×4 map, [strict interpolation bounds](operations/geometry.md#affine-resampling) |
+| `convolve_into(src, weights, out, *, boundary="zero", cval=0)`, `convolve_axis_into(src, axis, taps, out, *, boundary="zero", cval=0)` | Reverse all kernel axes, zero exterior by default, [typed accumulation](operations/convolution-3d.md), zero-based YX or ZYX index for one axis |
+| `derivative_into(src, axis, order, out)`, `sobel2_into`, `sobel3_into` | Zero-exterior Float32 differences of order 1–6 or normalized Sobel magnitude |
+| `gradient2_into`, `hessian2_into` | Two (X,Y) or three (XX,XY,YY) Float32 destinations. The default is zero exterior. |
+| `disk_into(src, op, radius, out, *, approximate=False, scratch=None)` | Scalar YX only. Zero exterior. The optional work buffer holds one plane for multiple passes. |
+| `box_into(src, radius, out, *, boundary="zero", cval=0, scratch=None)` | Uniform taps in X, Y, then Z if present. One YX plane, plus min(depth, 2rZ+1) planes for ZYX. |
 | `gradient3_into(src, out, boundary="zero")`, `hessian3_into`, `laplacian_into` | Three, six or one Float32 destinations. Use any [boundary rule](operations/boundary.md) for XY. Z stays zero. |
 | [`tensor_plan(dtype, sigma, rho, *, vectors="largest", method="centered4")`](operations/array-analysis.md) | Float32 or Float64 ZYX input. `apply_into(src, values, vectors, work=None)` returns three descending eigenvalue fields and the selected XYZ direction or full basis. |
-| `structure_tensor_into(src, sigma, rho, scratch, out)` | Six Float32 outputs. Each scale is (sigma, radius). Size Float32 storage by `structure_tensor_workspace_len(shape, z, depth, sigma, rho)`. |
+| `structure_tensor_into(src, sigma, rho, scratch, out)` | Three (XX, XY, YY) or six Float32 outputs. Each scale is (sigma, radius). Size Float32 storage by `structure_tensor_workspace_len(shape, z, depth, sigma, rho)`. |
 | `signed_distance_into(src, radius, field, line, out)` | Byte or Boolean to Float32. Query two Float64 counts with `signed_distance_workspace(shape, depth, radius)`. |
 | `edit_into(src, limit, labels, parents, sizes, out, fill=0)` | UInt8, complete domain, UInt32 label and parent scratch, UInt64 sizes. Keyword `fill` selects removal (0) or hole filling (1–255). |
 
@@ -67,10 +78,10 @@ See [geometry drawing](operations/drawing.md) for the in-place overlay supported
 
 ## Selecting a numerical backend
 
-The public numerical interface is `chunkprocessing.API_REVISION = 10`,
+The public numerical interface is `chunkprocessing.API_REVISION = 11`,
 independent of package version, private C ABI and array filter revision.
 Consumers requiring this contract check
-`getattr(package, "API_REVISION", 0) >= 10` and then call `open_backend()`.
+`getattr(package, "API_REVISION", 0) >= 11` and then call `open_backend()`.
 ChunkProcessing owns [native compatibility](bindings.md#numerical-compatibility).
 Use the [scalar type table](scalar-types.md) and operation contracts for
 eligibility. There is no runtime operation discovery.
@@ -112,18 +123,18 @@ Follow the [qim3d dtype policy](scalar-types.md#qim3d-dtype-policy). For a valid
 
 | Python function | Contract |
 |---|---|
-| [`fft_plan(shape, *, real=True)`](operations/fft-plans.md) | Supply the original ZYX shape. Real transforms use Float32 and packed complex64 with X width W // 2 + 1. Complex transforms use full complex64 arrays. Use the plan as a context manager. |
+| [`fft_plan(shape, *, real=True)`](operations/fft-plans.md) | Supply the original YX or ZYX shape. Real transforms use Float32 and packed complex64 with X width W // 2 + 1. Complex transforms use full complex64 arrays. Use the plan as a context manager. |
 | [`symmetric_eigenvalues3_into(a, out)`, `symmetric_eigenvector3_into(a, index, out)`, `symmetric_eigensystem3_into(a, out)`](operations/batched-eigen.md) | Six Float32 ZYX arrays in XX, XY, XZ, YY, YZ, ZZ order. Pass separate arrays or a leading component axis. Supply 3, 3 or 12 output arrays respectively. Index 0 selects the largest algebraic eigenvalue. |
 | `threshold_into(src, level, out)` | Strict greater-than, ranks 1–4 including empty, level in the input type, direct canonical bytes into NumPy bool. |
-| `maximum_into(src, out)`, `minimum_into(src, out)` | 3D, centered side three, reflected edges, no scratch. |
-| `median_into(src, radius, out, *, boundary="zero", cval=0, scratch=None, policy="total")` | [Odd median](operations/median.md) on ZYX volumes. Zero exterior by default. `boundary="reflect"` repeats the edge and must be requested explicitly in the private adapter. The minimum flat workspace is `(2r+1)^k` source elements for `k` nonsingleton axes, allocated when omitted. Floats also allow `policy="propagate"` for active NaNs. |
+| `maximum_into(src, out)`, `minimum_into(src, out)` | YX or ZYX, centered side three, reflected edges, no scratch. |
+| `median_into(src, radius, out, *, boundary="zero", cval=0, scratch=None, policy="total")` | [Odd median](operations/median.md) on YX and ZYX. Zero exterior by default. `boundary="reflect"` repeats the edge and must be requested explicitly in the private adapter. The minimum flat workspace is `(2r+1)^k` source elements for `k` nonsingleton axes, allocated when omitted. Floats also allow `policy="propagate"` for active NaNs. |
 | `median_preferred_scratch_len(shape, dtype, radius)` | [Preferred source elements](operations/median.md#preferred-integer-workspace) per worker. Supplying this many allows UInt8 and UInt16 rolling histograms for 5³ and 7³ on three active axes. Slice a rental to the intended length. |
 | `median_plan(dtype, size=None, footprint=None, origin=0, boundary="zero", cval=0, *, axes=None, policy="total")` | [Footprint median](operations/array-filters.md) on YX or ZYX. Count every active entry, including repeats on singleton axes. For even counts select the upper middle vote. Use `plan.workspace(shape)` elements of `plan.workspace_dtype`. |
-| `resize_into(src, out, *, mode="linear")` | 3D, shape from destination. [Endpoint resize](operations/geometry.md), linear or nearest. |
-| `correlate_into(src, weights, out, *, boundary="zero", cval=0)` | 3D numeric, finite odd 3D kernel in supplied order, zero exterior by default, [fused accumulation](scalar-types.md), no image scratch. Caller guarantees finite image values and representable sums. |
-| `gaussian_into(src, sigma, out, *, order=0, radius=None, scratch=None, boundary="zero", cval=0, axes=None)` | 2D or 3D numeric, [ZYX smoothing](operations/gaussian-3d.md) with Float64 FMA at every radius. See [first partials](operations/dense-spatial.md#single-gaussian-partial) for order. Historical SciPy results can differ at integer truncation boundaries. Sigma and explicit radius are scalars, YX pairs or ZYX triples. Finite nonnegative sigma, default radius floor(4σ+0.5). Exact zero skips that axis. Use flat typed scratch of H×W×max(0,active axes−1) elements for the standard path. [Mixed precision and ordered axes](operations/dense-spatial.md#filter-axes) use one line. Allocate scratch if omitted. Coefficients are planned per call. |
+| `resize_into(src, out, *, mode="linear")` | YX or ZYX, shape from destination. [Endpoint resize](operations/geometry.md), linear or nearest. |
+| `correlate_into(src, weights, out, *, boundary="zero", cval=0)` | YX or ZYX numeric, finite odd matching-rank kernel in supplied order, zero exterior by default, [fused accumulation](scalar-types.md), no image scratch. Caller guarantees finite image values and representable sums. |
+| `gaussian_zyx_into(src, sigma, out, *, order=0, radius=None, scratch=None, boundary="zero", cval=0, axes=None)` | 2D or 3D numeric, [ZYX smoothing](operations/gaussian-3d.md) with Float64 FMA at every radius. See [first partials](operations/dense-spatial.md#single-gaussian-partial) for order. Historical SciPy results can differ at integer truncation boundaries. Sigma and explicit radius are scalars, YX pairs or ZYX triples. Finite nonnegative sigma, default radius floor(4σ+0.5). Exact zero skips that axis. Use flat typed scratch of H×W×max(0,active axes−1) elements for the standard path. [Mixed precision and ordered axes](operations/dense-spatial.md#filter-axes) use one line. Allocate scratch if omitted. Coefficients are planned per call. |
 
-Images are native-endian, aligned, C-order plain ndarrays without dtype metadata or negative strides. Nonempty ZYX unless stated otherwise. Allow read-only sources. Return the exact supplied writable disjoint output of the same shape and dtype unless stated otherwise. Check scratch including its unused tail for overlap. Reject unsupported arrays and arguments with ValueError before writes. Do not copy, coerce or assemble arrays. Failures after starting execution propagate and invalidate output. Host dispatch, warnings, tiny-sigma conventions, classes and fallback stay in qim3d.
+Images are native-endian, aligned, C-order plain ndarrays without dtype metadata or negative strides. Require nonempty arrays of a supported rank. Allow read-only sources. Return the exact supplied writable disjoint output of the same shape and dtype unless stated otherwise. Check scratch including its unused tail for overlap. Reject unsupported arrays and arguments with ValueError before writes. Do not copy, coerce or assemble arrays. Failures after starting execution propagate and invalidate output. Host dispatch, warnings, tiny-sigma conventions, classes and fallback stay in qim3d.
 
 FFT plans own native tables only. Use `forward_into` and `inverse_into` to
 preserve the input. Real `inverse_consume` overwrites the packed spectrum,

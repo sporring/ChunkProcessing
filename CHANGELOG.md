@@ -2,13 +2,20 @@
 
 ## 0.2.0 (unreleased)
 
-* Rust accepts [YX images](docs/API.md#two-dimensional-images-in-rust) directly
+* Rust accepts [YX images](docs/API.md#two-dimensional-images) directly
   for convolution, smoothing, median, morphology and differential filters.
   Use `Vector2` and `SymmetricMatrix2` for XY fields. Planar structure tensors
   use rolling rows. Corner responses, strict peaks, scale-space peaks and
   subpixel stationary points now have 2D forms. Existing 3D plane operations
-  and Python and .NET signatures are unchanged. Where the compiler cannot
+  retain their spatial conventions. Where the compiler cannot
   infer array length, annotate parameters such as `sigma: [f64; 3]`.
+
+* Python and .NET support [planar images](spec/operations/planar.md)
+  at numerical API revision 11. Python infers rank from the array. In
+  .NET pass a `Shape2` for a standalone image. Region operations support
+  independent full-width strips for local derivatives, structure tensors,
+  distance and complete-domain object edits. Packed disk passes operate
+  on UInt64 rows. A 3D image with depth one retains its Z boundaries.
 
 * Rust YX views now support component labeling, object editing, distance
   transforms, crop, resize, coordinate sampling, splines and FFTs. For
@@ -65,13 +72,13 @@
   existing image with Rust `geometry::Draw`, Python `draw_into` or .NET
   `Native.DrawInto`. Detector batches can go directly to two output
   planes. Optional Z bounds and in-place sorting support other sources.
-  Rebuild both wrappers with the revision 10 native library (ABI 3).
+  Rebuild both wrappers with the revision 11 native library (ABI 3).
 
 * Rust `View::extrema` finds subpixel stationary points from the
   three partials. It classifies them using interpolated Hessian eigenvalues.
   Python and .NET add volume and plane batches, Hessian sampling, trace,
   determinant, intersections and affine transforms. Require a matching
-  revision 10 native build. Image geometry methods on `View` pair allocating calls
+  revision 11 native build. Image geometry methods on `View` pair allocating calls
   with resumable `_into` methods for caller-owned output. Pairwise
   intersection batches use the same Rust scan in both bindings.
 
@@ -84,7 +91,7 @@
   and surface area. `types::Triangle<T>` holds three ordered `Point3<T>`
   vertices. The .NET binding adds `MarchingTetrahedraPlaneInto` and
   `SurfaceArea` for bounded streaming. Rebuild the managed assembly and
-  native library together at numerical revision 10. ABI 3 is unchanged.
+  native library together at numerical revision 11. ABI 3 is unchanged.
 
 * Rust `derivatives` provides `harris_response3_into`, `forstner_response3_into`
   and `hessian_response3_into` with `HessianResponse`. On Float32 volumes,
@@ -224,7 +231,7 @@
 
 * Development packages now identify themselves as `0.2.0.dev1` in Python
   and `0.2.0-dev.1` in Cargo and NuGet. Python and .NET require numerical
-  API revision 10 within ABI 3 and verify their required native exports
+  API revision 11 within ABI 3 and verify their required native exports
   during initialization. See [binding compatibility](spec/bindings.md#numerical-compatibility).
 
 * Python and .NET now expose [all 64 stretch pairs and two-field XYZ

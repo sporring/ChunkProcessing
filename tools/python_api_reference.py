@@ -17,7 +17,7 @@ import chunkprocessing_zarr as zarr
 GROUPS = {
     "Backend selection": "open_backend BackendUnavailableError",
     "Intensity and masks": "threshold_into stretch_into PackedMask pack_mask_into unpack_mask_into threshold_packed_into compare_packed_into packed_logic_into packed_not_into packed_count packed_zonohedral_into",
-    "Neighborhood filters": "minimum_into maximum_into median_into median_preferred_scratch_len median_plan grey_plan",
+    "Neighborhood filters": "minimum_into maximum_into median_into median_preferred_scratch_len median_plan disk_into grey_plan",
     "Convolution and smoothing": "convolve_into convolve_axis_into correlate_into box_into gaussian_into gaussian_zyx_into",
     "Derivatives and tensors": "gaussian_derivative_into gaussian_derivative_workspace_bytes derivative_into gradient2_into gradient3_into hessian2_into hessian3_into sobel2_into harris_response2_into forstner_response2_into laplacian_into sobel3_into sobel_magnitude_into gradient_into hessian_into structure_tensor_workspace_len structure_tensor_into tensor_plan",
     "Vector and matrix operations": "magnitude2_into squared_magnitude2_into dot2_into project2_into cross3_into symmetric_eigenvalues3_into symmetric_eigenvector3_into symmetric_eigensystem3_into",

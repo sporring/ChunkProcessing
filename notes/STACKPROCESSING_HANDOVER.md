@@ -3,12 +3,21 @@
 ## Numerical compatibility for 0.2.0-dev.1
 
 Rebuild the managed assembly and native library together. Select the new
-contract with `Native.ApiRevision >= 10u` in F#. Test `Native.IsAvailable`
+contract with `Native.ApiRevision >= 11u` in F#. Test `Native.IsAvailable`
 once before dispatch and include `Native.UnavailableReason` in strict-mode
-diagnostics. The binding verifies ABI 3, native revision ≥ 10 and every
+diagnostics. The binding verifies ABI 3, native revision ≥ 11 and every
 required numerical symbol at initialization. Rebuild stale source assets
 and clear old deployment paths before testing. Keep optional storage
 selection separate. No per-kernel version checks are needed in the host.
+
+## Standalone XY images
+
+Follow the [consumer prompts](PLANAR_HANDOVER.md) for the revision 11
+acceptance checks. Pass Shape2 only when both the logical image and the
+operation are planar. A streamed plane of a 3D stencil keeps Shape3 and
+its existing halo. A planar Plane descriptor holds a full-width strip
+with the first row in the index slot. The host retains, pins and budgets
+each owner. See [the rank contract](../spec/operations/planar.md).
 
 ## Physical measurements
 

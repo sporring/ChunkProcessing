@@ -47,6 +47,12 @@ qim3d stretch uses its own endpoint coordinates and interpolation orders 0–5. 
 
 ## Affine resampling
 
+For 3D affine sampling, convert the public transform to `Affine3` once
+before traversal. Matrix rows and the typed map must give bit-identical
+results across X cuts, uneven Z slabs and dense storage. Keep validation,
+the two cached owners and interpolation in a single non-generic kernel.
+This does not require scratch or change the support region.
+
 Map an XYZ index i to origin + direction × (spacing ⊙ i). Invert by subtracting origin, applying inverse direction and dividing by spacing. Supply the output-to-input transform explicitly. Preserve physical units and axis handedness. Reject invalid geometry before writing. StackAffineResampler 57–96 returns background whenever **any** input coordinate is below zero or ≥ size−1. Even the last exact integer index then gets background. This differs from clamped extension and also matters on singleton axes. Otherwise take floor and the next neighbor on each axis and interpolate X, Y, Z in that order with f32 fractions and the supplied typed interpolation rule.
 
 Map the four corners for a single output slice or the eight corners for an affine box. Include upper interpolation neighbors, clip in the source domain and enumerate required grid cells. Verify coverage before dispatch. The existing stage can collect entire input and output lists. A bounded implementation needs a seekable reader or a proven live-set bound. Check translated and rotated ramps, non-unit anisotropic spacing, a missing corner cell, singular directions and the last-index background rule. Python shear3d, curve_warp and center_twist use different maps and nearest extension. A corner bound alone is insufficient for nonlinear transforms.
