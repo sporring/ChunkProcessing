@@ -57,32 +57,34 @@ fn crop_resize_affine() {
 }
 #[test]
 fn matrix_and_pca() {
-    let (d, q) = eigen3(SymmetricMatrix3 {
+    let (d, q) = SymmetricMatrix3 {
         xx: 1.,
         xy: 0.,
         xz: 0.,
         yy: 3.,
         yz: 0.,
         zz: 2.,
-    })
+    }
+    .eigen()
     .unwrap();
     assert_eq!(d, [3., 2., 1.]);
     assert_eq!(q[0][1].abs(), 1.);
-    let (d, q) = eigen3(SymmetricMatrix3 {
+    let (d, q) = SymmetricMatrix3 {
         xx: 2.,
         xy: 1.,
         xz: 0.,
         yy: 2.,
         yz: 0.,
         zz: 1.,
-    })
+    }
+    .eigen()
     .unwrap();
-    for (i, v) in q.iter().enumerate() {
+    for (i, v) in q.0.iter().enumerate() {
         let [x, y, z] = *v;
         assert!((d[i] - [3., 1., 1.][i]).abs() < 1e-10);
         assert!((2. * x + y - d[i] * x).abs() < 1e-10 && (2. * y + x - d[i] * y).abs() < 1e-10);
         assert!((x * x + y * y + z * z - 1.).abs() < 1e-10);
-        for b in &q[..i] {
+        for b in &q.0[..i] {
             assert!((b[0] * x + b[1] * y + b[2] * z).abs() < 1e-10)
         }
     }

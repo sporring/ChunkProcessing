@@ -108,7 +108,7 @@ level = 2**53
 src = np.array([level, level + 1], dtype=np.uint64)
 out = np.empty(src.shape, dtype=np.bool_)
 cp.threshold_into(src, level, out)
-assert out.tolist() == [False, True]
+assert out.tolist() == [False, True]  # True
 ```
 
 In Rust set `let shape = Shape::new([2])?;` and use `View::new(&src, shape)?.compare_into(level, Comparison::Greater, ViewMut::new(&mut out, shape)?)`
@@ -251,7 +251,7 @@ or explicitly retained bin. Preserve zero-count entries. No table
 indexed by the full T domain. Continue to route binned models separately.
 
 Use `HistogramView::explicit(keys, counts)?.equalize_keys_into(src, prefix, rank, dst)`
-from `reductions`. The binding signatures remain `Native.EqualizeKeysInto(R src, R keys,
+from `statistics`. The binding signatures remain `Native.EqualizeKeysInto(R src, R keys,
 ReadOnlySpan<ulong> counts, ReadOnlySpan<ulong> prefix, Span<ulong> rank,
 W dst)` and `cp_v1_equalize_keys_T`. Use the same method for narrower types. Keep [ordered replay](equalization-noise.md#ordered-replay)
 validation and rank cycling. With B keys and N samples, one fully checked
@@ -275,7 +275,7 @@ For these two overloads only, specify exact integer output as follows.
    signed result to nearest even and clamp to [L,H]. A doubled mass needs
    up to 65 bits. The interpolated mass numerator can need 129 bits and
    multiplying by H−L can need 193. Use checked UInt128 arithmetic and fall back to
-   [four UInt64 words](../../crates/chunkprocessing/src/reductions/integer64.rs)
+   [four UInt64 words](../../crates/chunkprocessing/src/statistics/integer64.rs)
    if a product or sum overflows. Avoid
    rounding the offset before adding an odd L. This intentionally removes
    collisions and midpoint errors caused by Double coordinates and masses

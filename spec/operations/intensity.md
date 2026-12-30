@@ -43,8 +43,8 @@ Normal noise adds a draw parameterized by mean and standard deviation. Salt and 
 Group pointwise arithmetic, conversion, transforms, thresholding, mask
 logic under `src/types/`. Pointwise methods on views use operators
 from `types`. Histogram construction, threshold estimation and ordered
-equalization live in `reductions`. Its private files `equalization.rs`
+equalization live in `statistics`. Its private files `equalization.rs`
 and `integer64.rs` share validation and rank advancement. Import
-`HistogramView` and `SparseKey` from `reductions`. Shared sample ordering, rank storage and rounding
+`HistogramView` and `SparseKey` from `statistics`. Shared sample ordering, rank storage and rounding
 policies stay in `src/types/scalar.rs` for all algorithms. Keep scratch, alias
 checks and per-sample arithmetic unchanged.

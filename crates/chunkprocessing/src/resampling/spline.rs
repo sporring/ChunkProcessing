@@ -265,12 +265,10 @@ impl Spline {
             .ok_or(ImageError::Workspace)?;
         let dims = shape.extents().map(|n| n as usize);
         let target = output.extents().map(|n| n as usize);
-        if matches!(mapping, Mapping::Shear(_))
-            || matches!(mapping,Mapping::Points(z,_,_) if z.is_some()!=(self.rank==3))
-        {
+        if matches!(mapping,Mapping::Points(z,_,_) if z.is_some()!=(self.rank==3)) {
             return Err(ImageError::Kernel);
         }
-        validate(mapping, dims, target, dst.len(), self.exterior)?;
+        validate(mapping, dims, target, dst.len())?;
         let pad = self.padding();
         let size: [usize; 3] = std::array::from_fn(|i| dims[i] + 2 * pad[i]);
         let [_, h, w] = size;

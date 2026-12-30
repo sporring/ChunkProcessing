@@ -30,7 +30,10 @@ when they are no longer needed.
 - [BinaryFilter](#binaryfilter)
 - [BinaryPass](#binarypass)
 - [Boundary](#boundary)
+- [CriticalKind](#criticalkind)
+- [CriticalPoint](#criticalpoint)
 - [DistanceScratch](#distancescratch)
+- [ExtremaBatch](#extremabatch)
 - [FftPlan](#fftplan)
 - [GaussianPass](#gaussianpass)
 - [Hdf5Options](#hdf5options)
@@ -39,16 +42,23 @@ when they are no longer needed.
 - [HessianResponse](#hessianresponse)
 - [HistogramView](#histogramview)
 - [Interpolation](#interpolation)
+- [IntersectionBatch](#intersectionbatch)
+- [Line2](#line2)
+- [Line3](#line3)
 - [Logic](#logic)
+- [MeshBatch](#meshbatch)
 - [Moments3](#moments3)
 - [Plane](#plane)
 - [PlaneBoundary](#planeboundary)
+- [Point2](#point2)
+- [Point3](#point3)
 - [Projection](#projection)
 - [RandomGenerator](#randomgenerator)
 - [Relation](#relation)
 - [Shape2](#shape2)
 - [Shape3](#shape3)
 - [Statistics](#statistics)
+- [SurfaceFace](#surfaceface)
 - [TensorKeypointPlan](#tensorkeypointplan)
 - [TensorResponse](#tensorresponse)
 - [TiffFinished](#tifffinished)
@@ -58,7 +68,9 @@ when they are no longer needed.
 - [TiffReader](#tiffreader)
 - [TiffResolution](#tiffresolution)
 - [TiffWriter](#tiffwriter)
+- [Triangle](#triangle)
 - [Unary](#unary)
+- [ZSpan](#zspan)
 - [ZarrAccess](#zarraccess)
 - [ZarrArray](#zarrarray)
 
@@ -78,25 +90,29 @@ Synchronous numerical kernels. Keep active inputs alive and writable spans disjo
 - [CompareInto](#nativecompareinto) · [ComparePackedInto](#nativecomparepackedinto) · [ConnectedComponentsInto](#nativeconnectedcomponentsinto) · [ConnectedComponentsWindowInto](#nativeconnectedcomponentswindowinto) · [ConvolveAxisInto](#nativeconvolveaxisinto)
 - [ConvolveAxisPlaneInto](#nativeconvolveaxisplaneinto) · [ConvolveAxisWindowInto](#nativeconvolveaxiswindowinto) · [ConvolveInto](#nativeconvolveinto) · [ConvolvePlaneInto](#nativeconvolveplaneinto) · [ConvolveWindowInto](#nativeconvolvewindowinto)
 - [CorrelateInto](#nativecorrelateinto) · [CorrelateWindowInto](#nativecorrelatewindowinto) · [CountPacked](#nativecountpacked) · [Covariance3Into](#nativecovariance3into) · [CropInto](#nativecropinto)
-- [CropWindowInto](#nativecropwindowinto) · [Cross3Into](#nativecross3into) · [DerivativeInto](#nativederivativeinto) · [DerivativeWindowInto](#nativederivativewindowinto) · [DistanceScratchFor](#nativedistancescratchfor)
-- [EditInto](#nativeeditinto) · [EditWindowInto](#nativeeditwindowinto) · [EqualizeBinsInto](#nativeequalizebinsinto) · [EqualizeDenseInto](#nativeequalizedenseinto) · [EqualizeKeysInto](#nativeequalizekeysinto)
-- [EqualizePreparedDenseInto](#nativeequalizeprepareddenseinto) · [Euler2DInto](#nativeeuler2dinto) · [GaussianZyxInto](#nativegaussianzyxinto) · [GaussianZyxWindowInto](#nativegaussianzyxwindowinto) · [GradientInto](#nativegradientinto)
-- [GradientPlaneInto](#nativegradientplaneinto) · [GradientWindowInto](#nativegradientwindowinto) · [HessianInto](#nativehessianinto) · [HessianPlaneInto](#nativehessianplaneinto) · [HessianResponse3Into](#nativehessianresponse3into)
-- [HessianWindowInto](#nativehessianwindowinto) · [HistogramInto](#nativehistograminto) · [JoinRgbInto](#nativejoinrgbinto) · [LabelParentLength](#nativelabelparentlength) · [LaplacianInto](#nativelaplacianinto)
-- [LaplacianPlaneInto](#nativelaplacianplaneinto) · [LaplacianWindowInto](#nativelaplacianwindowinto) · [LogicInto](#nativelogicinto) · [LogicPackedInto](#nativelogicpackedinto) · [MagnitudeInto](#nativemagnitudeinto)
-- [MapRgbInto](#nativemaprgbinto) · [MaximumInto](#nativemaximuminto) · [MaximumPlaneInto](#nativemaximumplaneinto) · [MaximumWindowInto](#nativemaximumwindowinto) · [MedianInto](#nativemedianinto)
-- [MedianPlaneInto](#nativemedianplaneinto) · [MedianPreferredScratchLength](#nativemedianpreferredscratchlength) · [MedianRequirements](#nativemedianrequirements) · [MedianRequirementsFor](#nativemedianrequirementsfor) · [MedianWindowInto](#nativemedianwindowinto)
-- [Merge](#nativemerge) · [MergeCounts](#nativemergecounts) · [MergeLabelFaces](#nativemergelabelfaces) · [MinimumInto](#nativeminimuminto) · [MinimumPlaneInto](#nativeminimumplaneinto)
-- [MinimumWindowInto](#nativeminimumwindowinto) · [MomentsThreshold](#nativemomentsthreshold) · [NotInto](#nativenotinto) · [NotPackedInto](#nativenotpackedinto) · [OtsuThreshold](#nativeotsuthreshold)
-- [OuterProduct3Into](#nativeouterproduct3into) · [PackMaskInto](#nativepackmaskinto) · [PackedZonohedralInto](#nativepackedzonohedralinto) · [PlanGaussianAxis](#nativeplangaussianaxis) · [PlanKeypointGaussian](#nativeplankeypointgaussian)
-- [PlanTensorKeypoints](#nativeplantensorkeypoints) · [PlaneWorkspaceBytes](#nativeplaneworkspacebytes) · [PrepareEqualization](#nativeprepareequalization) · [Project3Into](#nativeproject3into) · [Quantile](#nativequantile)
-- [RangeInto](#nativerangeinto) · [RemapLabels](#nativeremaplabels) · [Resample2DInto](#nativeresample2dinto) · [ResizeInto](#nativeresizeinto) · [ResizePairInto](#nativeresizepairinto)
-- [ResizeWindowInto](#nativeresizewindowinto) · [SaltAndPepperInto](#nativesaltandpepperinto) · [ShiftScaleInto](#nativeshiftscaleinto) · [SignedDistanceInto](#nativesigneddistanceinto) · [SignedDistanceSlabInto](#nativesigneddistanceslabinto)
-- [SignedDistanceWindowInto](#nativesigneddistancewindowinto) · [SobelMagnitudeInto](#nativesobelmagnitudeinto) · [SobelMagnitudePlaneInto](#nativesobelmagnitudeplaneinto) · [SobelMagnitudeWindowInto](#nativesobelmagnitudewindowinto) · [SplitRgbInto](#nativesplitrgbinto)
-- [SquaredMagnitudeInto](#nativesquaredmagnitudeinto) · [StatisticsOf](#nativestatisticsof) · [StretchInto](#nativestretchinto) · [StrictMaximaPlaneInto](#nativestrictmaximaplaneinto) · [StrictScaleExtremaPlaneInto](#nativestrictscaleextremaplaneinto)
-- [StructureTensorInto](#nativestructuretensorinto) · [StructureTensorWindowInto](#nativestructuretensorwindowinto) · [StructureTensorWorkspaceLength](#nativestructuretensorworkspacelength) · [SymmetricEigensystem3Into](#nativesymmetriceigensystem3into) · [SymmetricEigenvalues3Into](#nativesymmetriceigenvalues3into)
+- [CropWindowInto](#nativecropwindowinto) · [Cross3Into](#nativecross3into) · [DerivativeInto](#nativederivativeinto) · [DerivativeWindowInto](#nativederivativewindowinto) · [Determinant](#nativedeterminant)
+- [DistanceScratchFor](#nativedistancescratchfor) · [DrawInto](#nativedrawinto) · [EditInto](#nativeeditinto) · [EditWindowInto](#nativeeditwindowinto) · [EqualizeBinsInto](#nativeequalizebinsinto)
+- [EqualizeDenseInto](#nativeequalizedenseinto) · [EqualizeKeysInto](#nativeequalizekeysinto) · [EqualizePreparedDenseInto](#nativeequalizeprepareddenseinto) · [Euler2DInto](#nativeeuler2dinto) · [ExtremaInto](#nativeextremainto)
+- [ExtremaPlaneInto](#nativeextremaplaneinto) · [GaussianZyxInto](#nativegaussianzyxinto) · [GaussianZyxWindowInto](#nativegaussianzyxwindowinto) · [GradientInto](#nativegradientinto) · [GradientPlaneInto](#nativegradientplaneinto)
+- [GradientWindowInto](#nativegradientwindowinto) · [HessianAtInto](#nativehessianatinto) · [HessianInto](#nativehessianinto) · [HessianPlaneAtInto](#nativehessianplaneatinto) · [HessianPlaneInto](#nativehessianplaneinto)
+- [HessianResponse3Into](#nativehessianresponse3into) · [HessianWindowInto](#nativehessianwindowinto) · [HistogramInto](#nativehistograminto) · [IntersectLineSurfaceInto](#nativeintersectlinesurfaceinto) · [IntersectLinesInto](#nativeintersectlinesinto)
+- [IntersectSurfacesInto](#nativeintersectsurfacesinto) · [JoinRgbInto](#nativejoinrgbinto) · [LabelParentLength](#nativelabelparentlength) · [LaplacianInto](#nativelaplacianinto) · [LaplacianPlaneInto](#nativelaplacianplaneinto)
+- [LaplacianWindowInto](#nativelaplacianwindowinto) · [Length](#nativelength) · [LogicInto](#nativelogicinto) · [LogicPackedInto](#nativelogicpackedinto) · [MagnitudeInto](#nativemagnitudeinto)
+- [MapRgbInto](#nativemaprgbinto) · [MarchingTetrahedraPaddedPlaneInto](#nativemarchingtetrahedrapaddedplaneinto) · [MarchingTetrahedraPlaneInto](#nativemarchingtetrahedraplaneinto) · [MaximumInto](#nativemaximuminto) · [MaximumPlaneInto](#nativemaximumplaneinto)
+- [MaximumWindowInto](#nativemaximumwindowinto) · [MedianInto](#nativemedianinto) · [MedianPlaneInto](#nativemedianplaneinto) · [MedianPreferredScratchLength](#nativemedianpreferredscratchlength) · [MedianRequirements](#nativemedianrequirements)
+- [MedianRequirementsFor](#nativemedianrequirementsfor) · [MedianWindowInto](#nativemedianwindowinto) · [Merge](#nativemerge) · [MergeCounts](#nativemergecounts) · [MergeLabelFaces](#nativemergelabelfaces)
+- [MinimumInto](#nativeminimuminto) · [MinimumPlaneInto](#nativeminimumplaneinto) · [MinimumWindowInto](#nativeminimumwindowinto) · [MomentsThreshold](#nativemomentsthreshold) · [NotInto](#nativenotinto)
+- [NotPackedInto](#nativenotpackedinto) · [OtsuThreshold](#nativeotsuthreshold) · [OuterProduct3Into](#nativeouterproduct3into) · [PackMaskInto](#nativepackmaskinto) · [PackedZonohedralInto](#nativepackedzonohedralinto)
+- [PlanGaussianAxis](#nativeplangaussianaxis) · [PlanKeypointGaussian](#nativeplankeypointgaussian) · [PlanTensorKeypoints](#nativeplantensorkeypoints) · [PlaneWorkspaceBytes](#nativeplaneworkspacebytes) · [PrepareEqualization](#nativeprepareequalization)
+- [Project3Into](#nativeproject3into) · [Quantile](#nativequantile) · [RangeInto](#nativerangeinto) · [RemapLabels](#nativeremaplabels) · [Resample2DInto](#nativeresample2dinto)
+- [ResizeInto](#nativeresizeinto) · [ResizePairInto](#nativeresizepairinto) · [ResizeWindowInto](#nativeresizewindowinto) · [SaltAndPepperInto](#nativesaltandpepperinto) · [ShiftScaleInto](#nativeshiftscaleinto)
+- [SignedDistanceInto](#nativesigneddistanceinto) · [SignedDistanceSlabInto](#nativesigneddistanceslabinto) · [SignedDistanceWindowInto](#nativesigneddistancewindowinto) · [SobelMagnitudeInto](#nativesobelmagnitudeinto) · [SobelMagnitudePlaneInto](#nativesobelmagnitudeplaneinto)
+- [SobelMagnitudeWindowInto](#nativesobelmagnitudewindowinto) · [SortByZInPlace](#nativesortbyzinplace) · [SplitRgbInto](#nativesplitrgbinto) · [SquaredMagnitudeInto](#nativesquaredmagnitudeinto) · [StatisticsOf](#nativestatisticsof)
+- [StretchInto](#nativestretchinto) · [StrictMaximaPlaneInto](#nativestrictmaximaplaneinto) · [StrictScaleExtremaPlaneInto](#nativestrictscaleextremaplaneinto) · [StructureTensorInto](#nativestructuretensorinto) · [StructureTensorWindowInto](#nativestructuretensorwindowinto)
+- [StructureTensorWorkspaceLength](#nativestructuretensorworkspacelength) · [SurfaceArea](#nativesurfacearea) · [SurfaceCapsPlaneInto](#nativesurfacecapsplaneinto) · [SymmetricEigensystem3Into](#nativesymmetriceigensystem3into) · [SymmetricEigenvalues3Into](#nativesymmetriceigenvalues3into)
 - [SymmetricEigenvector3Into](#nativesymmetriceigenvector3into) · [TensorResponse3Into](#nativetensorresponse3into) · [ThresholdInto](#nativethresholdinto) · [ThresholdPackedInto](#nativethresholdpackedinto) · [ThresholdWindowInto](#nativethresholdwindowinto)
-- [TryLabelPlaneInto](#nativetrylabelplaneinto) · [UnaryInto](#nativeunaryinto) · [UnpackMaskInto](#nativeunpackmaskinto) · [UpdateCovariance3](#nativeupdatecovariance3) · [WindowWorkspaceBytes](#nativewindowworkspacebytes)
+- [Trace](#nativetrace) · [TransformInPlace](#nativetransforminplace) · [TryLabelPlaneInto](#nativetrylabelplaneinto) · [UnaryInto](#nativeunaryinto) · [UnpackMaskInto](#nativeunpackmaskinto)
+- [UpdateCovariance3](#nativeupdatecovariance3) · [Volume](#nativevolume) · [WindowWorkspaceBytes](#nativewindowworkspacebytes) · [ZOrder](#nativezorder)
 
 ### `Native.AccumulateBinnedInto`
 
@@ -1513,6 +1529,18 @@ public static void DerivativeWindowInto(
 - `dst` — Writable result, disjoint from the inputs and workspace.
 - `workspace` — Eight-byte-aligned bytes from WindowWorkspaceBytes(slabs.Length). Omit only if the result is zero.
 
+### `Native.Determinant`
+
+Compute the determinant of one real 3×3 matrix.
+
+```csharp
+public static double Determinant(ReadOnlySpan<double> matrix)
+```
+
+- `matrix` — Nine row-major entries or six symmetric upper triangle entries.
+
+**Returns** The signed volume scale.
+
 ### `Native.DistanceScratchFor`
 
 Get workspace requirements for a signed distance slab including plane descriptors where needed.
@@ -1524,6 +1552,200 @@ public static DistanceScratch DistanceScratchFor(Shape3 shape, uint maxOutputDep
 - `shape` — Logical depth, height and width in pixels, including planes outside this call.
 - `maxOutputDepth` — Largest number of consecutive result planes per call.
 - `radius` — Positive band radius. Distances at or beyond this cutoff become NaN.
+
+### `Native.DrawInto`
+
+Paint all cells touched by points in an image at the origin. Include shared edges and corners.
+
+```csharp
+public static void DrawInto<T>(
+    ReadOnlySpan<Point2> items,
+    Shape2 shape,
+    T value,
+    Span<T> dst) where T : unmanaged
+```
+
+- `items` — Finite XY points in any order. No sorting or allocation.
+- `shape` — Destination dimensions in YX order.
+- `value` — Replacement sample of the destination type.
+- `dst` — Initialized, disjoint active pixels. Untouched samples retain their values.
+
+Paint all cells touched by points in a positioned tile. Include shared edges and corners.
+
+```csharp
+public static void DrawInto<T>(
+    ReadOnlySpan<Point2> items,
+    Shape2 shape,
+    Point2 origin,
+    T value,
+    Span<T> dst) where T : unmanaged
+```
+
+- `items` — Finite XY points in any order. No sorting or allocation.
+- `shape` — Destination dimensions in YX order.
+- `origin` — Global XY index of the first sample, integral and nonnegative.
+- `value` — Replacement sample of the destination type.
+- `dst` — Initialized, disjoint active pixels. Untouched samples retain their values.
+
+Paint all cells touched by segments in an image at the origin. Include shared edges and corners.
+
+```csharp
+public static void DrawInto<T>(
+    ReadOnlySpan<Line2> items,
+    Shape2 shape,
+    T value,
+    Span<T> dst) where T : unmanaged
+```
+
+- `items` — Finite XY segments in any order. No sorting or allocation.
+- `shape` — Destination dimensions in YX order.
+- `value` — Replacement sample of the destination type.
+- `dst` — Initialized, disjoint active pixels. Untouched samples retain their values.
+
+Paint all cells touched by segments in a positioned tile. Include shared edges and corners.
+
+```csharp
+public static void DrawInto<T>(
+    ReadOnlySpan<Line2> items,
+    Shape2 shape,
+    Point2 origin,
+    T value,
+    Span<T> dst) where T : unmanaged
+```
+
+- `items` — Finite XY segments in any order. No sorting or allocation.
+- `shape` — Destination dimensions in YX order.
+- `origin` — Global XY index of the first sample, integral and nonnegative.
+- `value` — Replacement sample of the destination type.
+- `dst` — Initialized, disjoint active pixels. Untouched samples retain their values.
+
+Paint all cells touched by points in an image at the origin. Include shared edges and corners.
+
+```csharp
+public static void DrawInto<T>(
+    ReadOnlySpan<Point3> items,
+    Shape3 shape,
+    T value,
+    Span<T> dst) where T : unmanaged
+```
+
+- `items` — Finite XYZ points in any order. No sorting or allocation.
+- `shape` — Destination dimensions in ZYX order.
+- `value` — Replacement sample of the destination type.
+- `dst` — Initialized, disjoint active pixels. Untouched samples retain their values.
+
+Paint all cells touched by points in a positioned tile. Include shared edges and corners.
+
+```csharp
+public static void DrawInto<T>(
+    ReadOnlySpan<Point3> items,
+    Shape3 shape,
+    Point3 origin,
+    T value,
+    Span<T> dst) where T : unmanaged
+```
+
+- `items` — Finite XYZ points in any order. No sorting or allocation.
+- `shape` — Destination dimensions in ZYX order.
+- `origin` — Global XYZ index of the first sample, integral and nonnegative.
+- `value` — Replacement sample of the destination type.
+- `dst` — Initialized, disjoint active pixels. Untouched samples retain their values.
+
+Paint all cells touched by segments in an image at the origin. Include shared edges and corners.
+
+```csharp
+public static void DrawInto<T>(
+    ReadOnlySpan<Line3> items,
+    Shape3 shape,
+    T value,
+    Span<T> dst) where T : unmanaged
+```
+
+- `items` — Finite XYZ segments in any order. No sorting or allocation.
+- `shape` — Destination dimensions in ZYX order.
+- `value` — Replacement sample of the destination type.
+- `dst` — Initialized, disjoint active pixels. Untouched samples retain their values.
+
+Paint all cells touched by segments in a positioned tile. Include shared edges and corners.
+
+```csharp
+public static void DrawInto<T>(
+    ReadOnlySpan<Line3> items,
+    Shape3 shape,
+    Point3 origin,
+    T value,
+    Span<T> dst) where T : unmanaged
+```
+
+- `items` — Finite XYZ segments in any order. No sorting or allocation.
+- `shape` — Destination dimensions in ZYX order.
+- `origin` — Global XYZ index of the first sample, integral and nonnegative.
+- `value` — Replacement sample of the destination type.
+- `dst` — Initialized, disjoint active pixels. Untouched samples retain their values.
+
+Paint all cells touched by triangles in an image at the origin. Include shared edges and corners.
+
+```csharp
+public static void DrawInto<T>(
+    ReadOnlySpan<Triangle> items,
+    Shape3 shape,
+    T value,
+    Span<T> dst) where T : unmanaged
+```
+
+- `items` — Finite XYZ triangles in any order. No sorting or allocation.
+- `shape` — Destination dimensions in ZYX order.
+- `value` — Replacement sample of the destination type.
+- `dst` — Initialized, disjoint active pixels. Untouched samples retain their values.
+
+Paint all cells touched by triangles in a positioned tile. Include shared edges and corners.
+
+```csharp
+public static void DrawInto<T>(
+    ReadOnlySpan<Triangle> items,
+    Shape3 shape,
+    Point3 origin,
+    T value,
+    Span<T> dst) where T : unmanaged
+```
+
+- `items` — Finite XYZ triangles in any order. No sorting or allocation.
+- `shape` — Destination dimensions in ZYX order.
+- `origin` — Global XYZ index of the first sample, integral and nonnegative.
+- `value` — Replacement sample of the destination type.
+- `dst` — Initialized, disjoint active pixels. Untouched samples retain their values.
+
+Paint all cells touched by stationary points in an image at the origin. Include shared edges and corners.
+
+```csharp
+public static void DrawInto<T>(
+    ReadOnlySpan<CriticalPoint> items,
+    Shape3 shape,
+    T value,
+    Span<T> dst) where T : unmanaged
+```
+
+- `items` — Finite XYZ stationary points in any order. No sorting or allocation.
+- `shape` — Destination dimensions in ZYX order.
+- `value` — Replacement sample of the destination type.
+- `dst` — Initialized, disjoint active pixels. Untouched samples retain their values.
+
+Paint all cells touched by stationary points in a positioned tile. Include shared edges and corners.
+
+```csharp
+public static void DrawInto<T>(
+    ReadOnlySpan<CriticalPoint> items,
+    Shape3 shape,
+    Point3 origin,
+    T value,
+    Span<T> dst) where T : unmanaged
+```
+
+- `items` — Finite XYZ stationary points in any order. No sorting or allocation.
+- `shape` — Destination dimensions in ZYX order.
+- `origin` — Global XYZ index of the first sample, integral and nonnegative.
+- `value` — Replacement sample of the destination type.
+- `dst` — Initialized, disjoint active pixels. Untouched samples retain their values.
 
 ### `Native.EditInto`
 
@@ -1941,6 +2163,50 @@ public static void Euler2DInto(
 - `src` — Active input samples in logical order, excluding pool capacity.
 - `dst` — Writable result, disjoint from the inputs and workspace.
 
+### `Native.ExtremaInto`
+
+Find simultaneous zeros of the three centered partials and classify their Hessians. Cells require one real neighboring sample on each side. Discard failed batches.
+
+```csharp
+public static ExtremaBatch ExtremaInto<T>(
+    Shape3 shape,
+    ReadOnlySpan<T> src,
+    ulong firstCell,
+    Span<CriticalPoint> dst) where T : unmanaged
+```
+
+- `T` — 8–32 bit integers, Single or Double.
+
+- `shape` — Global ZYX dimensions.
+- `src` — Contiguous finite samples.
+- `firstCell` — Zero initially, then NextCell for this volume.
+- `dst` — Caller-owned storage for at least six hits.
+
+**Returns** Written prefix and next cell or null on completion.
+
+### `Native.ExtremaPlaneInto`
+
+Find subpixel stationary points in the cells between planes z and z+1.
+
+```csharp
+public static ExtremaBatch ExtremaPlaneInto<T>(
+    Shape3 shape,
+    ReadOnlySpan<Plane> planes,
+    ulong z,
+    ulong firstCell,
+    Span<CriticalPoint> dst) where T : unmanaged
+```
+
+- `T` — 8–32 bit integers, Single or Double.
+
+- `shape` — Global ZYX dimensions.
+- `planes` — Four borrowed full XY planes from z−1 through z+2.
+- `z` — Lower cell plane from 1 through depth−3.
+- `firstCell` — Zero initially, then NextCell for this layer.
+- `dst` — At least six records. Discard a failed batch.
+
+**Returns** Written prefix and next cell or null on completion.
+
 ### `Native.GaussianZyxInto`
 
 Smooth the volume with a Gaussian filter in ZYX order using Float64 sums and zero exterior by default. Supply three scales in samples. Zero skips an axis. Radius defaults to floor(4*sigma + 0.5). Integer results truncate toward zero after each pass. Provide one XY scratch plane per active axis after the first.
@@ -2159,6 +2425,25 @@ public static void GradientWindowInto(
 - `workspace` — Eight-byte-aligned bytes from WindowWorkspaceBytes(slabs.Length). Omit only if the result is zero.
 - `cval` — Finite sample for constant XY extension.
 
+### `Native.HessianAtInto`
+
+Interpolate the six centered Hessian entries at a fractional location.
+
+```csharp
+public static void HessianAtInto<T>(
+    Shape3 shape,
+    ReadOnlySpan<T> src,
+    Point3 point,
+    Span<double> dst) where T : unmanaged
+```
+
+- `T` — 8–32 bit integers, Single or Double.
+
+- `shape` — Global ZYX dimensions with at least four samples per axis.
+- `src` — Contiguous finite scalar samples.
+- `point` — Global XYZ coordinates within the one-sample interior.
+- `dst` — Six doubles in XX, XY, XZ, YY, YZ, ZZ order.
+
 ### `Native.HessianInto`
 
 Compute the Hessian at each voxel. Its six independent second derivatives describe axial curvature and changes in slope across axes. The Z exterior is zero.
@@ -2187,6 +2472,25 @@ public static void HessianInto(
 - `zz` — Writable ZZ component, one entry per symmetric matrix.
 - `boundary` — How to extend the image at a physical XY edge.
 - `cval` — Finite sample for constant XY extension.
+
+### `Native.HessianPlaneAtInto`
+
+Interpolate the Hessian directly from four adjacent planes.
+
+```csharp
+public static void HessianPlaneAtInto<T>(
+    Shape3 shape,
+    ReadOnlySpan<Plane> planes,
+    Point3 point,
+    Span<double> dst) where T : unmanaged
+```
+
+- `T` — 8–32 bit integers, Single or Double.
+
+- `shape` — Global ZYX dimensions.
+- `planes` — Four full XY planes starting one below the owning cell layer.
+- `point` — Global XYZ position. The last interior sample belongs to the previous cell.
+- `dst` — Six doubles in XX, XY, XZ, YY, YZ, ZZ order.
 
 ### `Native.HessianPlaneInto`
 
@@ -2325,6 +2629,63 @@ public static void HistogramInto(ReadOnlySpan<short> src, Span<ulong> bins)
 - `src` — Active input samples in logical order, excluding pool capacity.
 - `bins` — One counter per representable input value, in increasing order.
 
+### `Native.IntersectLineSurfaceInto`
+
+Find transverse XYZ crossings of segments and triangular faces. Shared edges can yield repeated hits.
+
+```csharp
+public static IntersectionBatch IntersectLineSurfaceInto(
+    ReadOnlySpan<Line3> a,
+    ReadOnlySpan<Triangle> b,
+    ulong firstPair,
+    Span<Point3> dst)
+```
+
+- `a` — Left list of Line3 primitives.
+- `b` — Right list of Triangle primitives in the same coordinates.
+- `firstPair` — Zero initially, then NextPair for these inputs.
+- `dst` — Nonempty disjoint result storage.
+
+**Returns** Written prefix and next pair or null on completion.
+
+### `Native.IntersectLinesInto`
+
+Find XY crossings between two segment lists, skipping collinear pairs. Shared edges can yield repeated hits.
+
+```csharp
+public static IntersectionBatch IntersectLinesInto(
+    ReadOnlySpan<Line2> a,
+    ReadOnlySpan<Line2> b,
+    ulong firstPair,
+    Span<Point2> dst)
+```
+
+- `a` — Left list of Line2 primitives.
+- `b` — Right list of Line2 primitives in the same coordinates.
+- `firstPair` — Zero initially, then NextPair for these inputs.
+- `dst` — Nonempty disjoint result storage.
+
+**Returns** Written prefix and next pair or null on completion.
+
+### `Native.IntersectSurfacesInto`
+
+Find positive-length intersection segments of nonparallel triangular faces. Shared edges can yield repeated hits.
+
+```csharp
+public static IntersectionBatch IntersectSurfacesInto(
+    ReadOnlySpan<Triangle> a,
+    ReadOnlySpan<Triangle> b,
+    ulong firstPair,
+    Span<Line3> dst)
+```
+
+- `a` — Left list of Triangle primitives.
+- `b` — Right list of Triangle primitives in the same coordinates.
+- `firstPair` — Zero initially, then NextPair for these inputs.
+- `dst` — Nonempty disjoint result storage.
+
+**Returns** Written prefix and next pair or null on completion.
+
 ### `Native.JoinRgbInto`
 
 Interleave three equal-length channel spans in RGB order.
@@ -2432,6 +2793,44 @@ public static void LaplacianWindowInto(
 - `workspace` — Eight-byte-aligned bytes from WindowWorkspaceBytes(slabs.Length). Omit only if the result is zero.
 - `cval` — Finite sample for constant XY extension.
 
+### `Native.Length`
+
+Measure the physical distance between the endpoints of an XY segment.
+
+```csharp
+public static double Length(this Line2 line, Point2 spacing)
+```
+
+- `line` — Finite endpoints in pixel coordinates.
+- `spacing` — Positive finite sample sizes in XY order.
+
+Measure the physical distance between the endpoints of an XYZ segment.
+
+```csharp
+public static double Length(this Line3 line, Point3 spacing)
+```
+
+- `line` — Finite endpoints in voxel coordinates.
+- `spacing` — Positive finite sample sizes in XYZ order.
+
+Sum physical segment lengths without connecting separate parts of an XY curve.
+
+```csharp
+public static double Length(ReadOnlySpan<Line2> lines, Point2 spacing)
+```
+
+- `lines` — Active segment prefix. An empty span gives zero.
+- `spacing` — Positive finite sample sizes in XY order.
+
+Sum physical segment lengths without connecting separate parts of an XYZ curve.
+
+```csharp
+public static double Length(ReadOnlySpan<Line3> lines, Point3 spacing)
+```
+
+- `lines` — Active segment prefix. An empty span gives zero.
+- `spacing` — Positive finite sample sizes in XYZ order.
+
 ### `Native.LogicInto`
 
 Apply a bitwise operation or directional mask difference into a separate byte span.
@@ -2492,6 +2891,62 @@ public static void MapRgbInto(ReadOnlySpan<byte> packed, ReadOnlySpan<byte> tabl
 - `packed` — Interleaved red, green and blue bytes, three per pixel.
 - `table` — Three consecutive 256-entry lookup tables, red first.
 - `output` — Writable result for the active samples.
+
+### `Native.MarchingTetrahedraPaddedPlaneInto`
+
+Reproduce zero-padded extraction with the original winding and midpoint rule. Each cell is split into six tetrahedra. Supply at most one empty plane, at a physical Z face. Discard this batch if a nonfinite sample is encountered.
+
+```csharp
+public static MeshBatch MarchingTetrahedraPaddedPlaneInto<T>(
+    Shape2 shape,
+    ReadOnlySpan<T> lower,
+    ReadOnlySpan<T> upper,
+    Point3 lowerOrigin,
+    Point3 upperOrigin,
+    double iso,
+    ulong firstCell,
+    Span<Triangle> dst) where T : unmanaged
+```
+
+- `T` — Signed or unsigned 8, 16 or 32-bit integer, Single or Double.
+
+- `shape` — Height and width of each plane, with X contiguous.
+- `lower` — Lower plane, or empty for the exterior before the first plane.
+- `upper` — Upper plane, or empty for the exterior after the last plane.
+- `lowerOrigin` — Integral global XYZ coordinates of the lower plane's first sample, even for an exterior plane.
+- `upperOrigin` — Integral global XYZ coordinates of the upper plane's first sample, including exterior planes.
+- `iso` — Finite level. Samples at or above this value are inside.
+- `firstCell` — Zero initially. Supply the returned NextCell to resume on the same pair.
+- `dst` — Caller-owned buffer of at least 12 triangles. Keep it separate from both inputs.
+
+**Returns** Written prefix length and a continuation if any cells remain.
+
+### `Native.MarchingTetrahedraPlaneInto`
+
+Extract an open isosurface from two adjacent planes without exterior samples. Discard this batch if a nonfinite sample is encountered.
+
+```csharp
+public static MeshBatch MarchingTetrahedraPlaneInto<T>(
+    Shape2 shape,
+    ReadOnlySpan<T> lower,
+    ReadOnlySpan<T> upper,
+    Point3 origin,
+    double iso,
+    ulong firstCell,
+    Span<Triangle> dst) where T : unmanaged
+```
+
+- `T` — 8–32 bit integers, Single or Double.
+
+- `shape` — Height and width of each contiguous plane.
+- `lower` — Active samples of the lower plane.
+- `upper` — Active samples of the next plane at Z + 1.
+- `origin` — Global integral XYZ location of the first lower sample.
+- `iso` — Finite level. Values at or above it are inside.
+- `firstCell` — Zero initially, then NextCell for this pair.
+- `dst` — Caller-owned storage for at least 12 triangles, disjoint from both planes.
+
+**Returns** Written prefix length and a continuation if any cells remain.
 
 ### `Native.MaximumInto`
 
@@ -3843,6 +4298,48 @@ public static void SobelMagnitudeWindowInto(
 - `dst` — Writable result, disjoint from the inputs and workspace.
 - `workspace` — Eight-byte-aligned bytes from WindowWorkspaceBytes(slabs.Length). Omit only if the result is zero.
 
+### `Native.SortByZInPlace`
+
+Order complete records by first touched plane in place. Ties may change order.
+
+```csharp
+public static ZSpan SortByZInPlace(Span<Point3> items)
+```
+
+- `items` — Finite XYZ points.
+
+**Returns** Signed plane bounds and order after this call.
+
+Order complete records by first touched plane in place. Ties may change order.
+
+```csharp
+public static ZSpan SortByZInPlace(Span<Line3> items)
+```
+
+- `items` — Finite XYZ segments.
+
+**Returns** Signed plane bounds and order after this call.
+
+Order complete records by first touched plane in place. Ties may change order.
+
+```csharp
+public static ZSpan SortByZInPlace(Span<Triangle> items)
+```
+
+- `items` — Finite XYZ triangles.
+
+**Returns** Signed plane bounds and order after this call.
+
+Order complete records by first touched plane in place. Ties may change order.
+
+```csharp
+public static ZSpan SortByZInPlace(Span<CriticalPoint> items)
+```
+
+- `items` — Finite XYZ stationary points.
+
+**Returns** Signed plane bounds and order after this call.
+
 ### `Native.SplitRgbInto`
 
 Separate interleaved RGB bytes into three independent channel spans.
@@ -4076,6 +4573,72 @@ public static int StructureTensorWorkspaceLength(
 - `rho` — Gaussian integration scale for gradient products in sample units.
 - `integrationRadius` — Half width of the integration kernel in samples.
 
+### `Native.SurfaceArea`
+
+Measure the physical surface area of a batch of triangles in voxel coordinates.
+
+```csharp
+public static double SurfaceArea(
+    ReadOnlySpan<Triangle> triangles,
+    double xUnit,
+    double yUnit,
+    double zUnit)
+```
+
+- `triangles` — Active triangle prefix only.
+- `xUnit` — Positive finite width of a voxel.
+- `yUnit` — Positive finite height of a voxel.
+- `zUnit` — Positive finite distance between planes.
+
+**Returns** Sum of triangle areas in squared physical units. Empty input gives zero.
+
+Measure one triangle in squared physical units, independent of winding.
+
+```csharp
+public static double SurfaceArea(this Triangle triangle, Point3 spacing)
+```
+
+- `triangle` — Finite vertices in voxel coordinates.
+- `spacing` — Positive finite sample sizes in XYZ order.
+
+Sum the unsigned areas of all supplied triangles without adding boundary caps.
+
+```csharp
+public static double SurfaceArea(ReadOnlySpan<Triangle> triangles, Point3 spacing)
+```
+
+- `triangles` — Active face prefix. An empty span gives zero.
+- `spacing` — Positive finite sample sizes in XYZ order.
+
+### `Native.SurfaceCapsPlaneInto`
+
+Generate only the extra triangles that close one boundary strip for display. Keep these separate from measured surface area. Discard failed batches.
+
+```csharp
+public static MeshBatch SurfaceCapsPlaneInto<T>(
+    Shape2 shape,
+    ReadOnlySpan<T> lower,
+    ReadOnlySpan<T> upper,
+    Point3 origin,
+    double iso,
+    SurfaceFace face,
+    ulong firstCell,
+    Span<Triangle> dst) where T : unmanaged
+```
+
+- `T` — 8–32 bit integers, Single or Double.
+
+- `shape` — Height and width of each contiguous plane.
+- `lower` — Active samples of the lower plane.
+- `upper` — Active samples of the next plane at Z + 1.
+- `origin` — Global integral XYZ location of the first lower sample.
+- `iso` — Finite level. Values at or above it are inside.
+- `face` — Global boundary to clip. Use MinZ only on the first pair and MaxZ only on the last.
+- `firstCell` — Zero initially, then NextCell for this pair and face.
+- `dst` — Caller-owned storage for at least four triangles, disjoint from both planes.
+
+**Returns** Written prefix length and a continuation if any cells remain.
+
 ### `Native.SymmetricEigensystem3Into`
 
 Write descending eigenvalues followed by their three unit XYZ vectors. Supply XX, XY, XZ, YY, YZ, ZZ as separate equal-length spans. Nonfinite input yields NaN for that sample. Writable spans must be disjoint.
@@ -4279,6 +4842,40 @@ public static void ThresholdWindowInto<T>(
 - `dst` — Writable result, disjoint from the inputs and workspace.
 - `workspace` — Eight-byte-aligned bytes from WindowWorkspaceBytes(slabs.Length). Omit only if the result is zero.
 
+### `Native.Trace`
+
+Sum the diagonal of one real 3×3 matrix.
+
+```csharp
+public static double Trace(ReadOnlySpan<double> matrix)
+```
+
+- `matrix` — Nine row-major entries or six symmetric upper triangle entries.
+
+**Returns** The trace, equal to the Laplacian for a Hessian.
+
+### `Native.TransformInPlace`
+
+Apply a Cartesian affine map to every vertex in place without reordering.
+
+```csharp
+public static void TransformInPlace(Span<Point2> vertices, ReadOnlySpan<double> rows)
+```
+
+<details><summary>Show 4 other overloads</summary>
+
+```csharp
+public static void TransformInPlace(Span<Line2> vertices, ReadOnlySpan<double> rows)
+public static void TransformInPlace(Span<Point3> vertices, ReadOnlySpan<double> rows)
+public static void TransformInPlace(Span<Line3> vertices, ReadOnlySpan<double> rows)
+public static void TransformInPlace(Span<Triangle> vertices, ReadOnlySpan<double> rows)
+```
+
+</details>
+
+- `vertices` — Exclusive point, segment or triangle storage.
+- `rows` — Row-major 2×3 or 3×4 coefficients with translation last, disjoint from the vertices.
+
 ### `Native.TryLabelPlaneInto`
 
 Label one mask plane in a six-connected slab and link it to the preceding plane in Z order. Start with empty previous labels and used = 0. On success pass the provisional labels and count to the next scan. On false, grow parents to count + 1 preserving the prefix, then retry with the original used value. Both spans remain unchanged on false. Discard mutable state after an exception.
@@ -4353,6 +4950,28 @@ public static void UpdateCovariance3(
 - `y` — Y components, one per vector.
 - `z` — Z components, one per vector.
 
+### `Native.Volume`
+
+Measure foreground volume in cubic physical units. Each nonzero byte counts as one voxel.
+
+```csharp
+public static double Volume(ReadOnlySpan<byte> mask, Shape3 shape, Point3 spacing)
+```
+
+- `mask` — One byte per voxel, active span only.
+- `shape` — Depth, height and width in voxels.
+- `spacing` — Positive finite voxel sizes in XYZ order.
+
+Measure foreground volume in cubic physical units directly from a packed mask.
+
+```csharp
+public static double Volume(ReadOnlySpan<ulong> mask, Shape3 shape, Point3 spacing)
+```
+
+- `mask` — Packed rows, low bit first, with zero high padding.
+- `shape` — Logical depth, height and width in voxels.
+- `spacing` — Positive finite voxel sizes in XYZ order.
+
 ### `Native.WindowWorkspaceBytes`
 
 Return the total workspace in bytes needed to pin a window and describe its slabs to the native library. Use an eight-byte aligned loan, separate from all samples and scratch.
@@ -4362,6 +4981,48 @@ public static int WindowWorkspaceBytes(int count)
 ```
 
 - `count` — Number of independent slab descriptors.
+
+### `Native.ZOrder`
+
+Check plane coverage and order in one pass without modifying the input.
+
+```csharp
+public static ZSpan ZOrder(ReadOnlySpan<Point3> items)
+```
+
+- `items` — Finite XYZ points.
+
+**Returns** Signed plane bounds and order after this call.
+
+Check plane coverage and order in one pass without modifying the input.
+
+```csharp
+public static ZSpan ZOrder(ReadOnlySpan<Line3> items)
+```
+
+- `items` — Finite XYZ segments.
+
+**Returns** Signed plane bounds and order after this call.
+
+Check plane coverage and order in one pass without modifying the input.
+
+```csharp
+public static ZSpan ZOrder(ReadOnlySpan<Triangle> items)
+```
+
+- `items` — Finite XYZ triangles.
+
+**Returns** Signed plane bounds and order after this call.
+
+Check plane coverage and order in one pass without modifying the input.
+
+```csharp
+public static ZSpan ZOrder(ReadOnlySpan<CriticalPoint> items)
+```
+
+- `items` — Finite XYZ stationary points.
+
+**Returns** Signed plane bounds and order after this call.
 
 ## Arithmetic
 
@@ -4462,6 +5123,45 @@ Sampling rule at physical image edges. Interior seams always use real neighbors.
 - `Periodic` — Repeat the image periodically. A wrapped Z halo requires full depth.
 - `Constant` — Use the supplied constant, or zero when no fill value is specified.
 
+## CriticalKind
+
+Local curvature at a simultaneous zero of all three partials.
+
+- `Unknown` — Unspecified polarity. The Hessian classifier never emits this value.
+- `Maximum` — Negative definite Hessian.
+- `Minimum` — Positive definite Hessian.
+- `Saddle` — Mixed signs.
+- `Degenerate` — At least one numerically zero eigenvalue.
+
+## CriticalPoint
+
+A subpixel stationary point with descending Hessian eigenvalues.
+
+- `Position` — Global XYZ sample coordinates.
+- `Largest` — Largest eigenvalue.
+- `Middle` — Middle eigenvalue.
+- `Smallest` — Smallest eigenvalue.
+- `Kind` — Local curvature classification.
+
+### `CriticalPoint constructor`
+
+A subpixel stationary point with descending Hessian eigenvalues.
+
+```csharp
+public readonly record struct CriticalPoint(
+    Point3 Position,
+    double Largest,
+    double Middle,
+    double Smallest,
+    CriticalKind Kind)
+```
+
+- `Position` — Global XYZ sample coordinates.
+- `Largest` — Largest eigenvalue.
+- `Middle` — Middle eigenvalue.
+- `Smallest` — Smallest eigenvalue.
+- `Kind` — Local curvature classification.
+
 ## DistanceScratch
 
 Describe the workspace for signed distances using the field length in elements, line storage in bytes and its alignment.
@@ -4481,6 +5181,24 @@ public readonly record struct DistanceScratch(int FieldLength, int LineBytes, in
 - `FieldLength` — Number of double elements required in the distance field.
 - `LineBytes` — Total line workspace in bytes, including any external plane table.
 - `LineAlignment` — Required alignment of the line buffer in bytes.
+
+## ExtremaBatch
+
+Progress through a volume or cell layer.
+
+- `Written` — Number of initialized points.
+- `NextCell` — Continuation on the same input or null on completion.
+
+### `ExtremaBatch constructor`
+
+Progress through a volume or cell layer.
+
+```csharp
+public readonly record struct ExtremaBatch(int Written, ulong? NextCell)
+```
+
+- `Written` — Number of initialized points.
+- `NextCell` — Continuation on the same input or null on completion.
 
 ## FftPlan
 
@@ -4844,6 +5562,60 @@ Spatial sampling between grid locations.
 - `Nearest` — Select the closest grid point.
 - `Linear` — Interpolate between adjacent grid points.
 
+## IntersectionBatch
+
+Progress through two primitive lists in left-major order.
+
+- `Written` — Number of intersections in the output prefix.
+- `NextPair` — Continuation on the same inputs or null on completion.
+
+### `IntersectionBatch constructor`
+
+Progress through two primitive lists in left-major order.
+
+```csharp
+public readonly record struct IntersectionBatch(int Written, ulong? NextPair)
+```
+
+- `Written` — Number of intersections in the output prefix.
+- `NextPair` — Continuation on the same inputs or null on completion.
+
+## Line2
+
+A finite straight segment in the plane.
+
+- `A` — First endpoint.
+- `B` — Second endpoint.
+
+### `Line2 constructor`
+
+A finite straight segment in the plane.
+
+```csharp
+public readonly record struct Line2(Point2 A, Point2 B)
+```
+
+- `A` — First endpoint.
+- `B` — Second endpoint.
+
+## Line3
+
+A finite straight segment in space.
+
+- `A` — First endpoint.
+- `B` — Second endpoint.
+
+### `Line3 constructor`
+
+A finite straight segment in space.
+
+```csharp
+public readonly record struct Line3(Point3 A, Point3 B)
+```
+
+- `A` — First endpoint.
+- `B` — Second endpoint.
+
 ## Logic
 
 Byte operations on equal-length inputs.
@@ -4852,6 +5624,24 @@ Byte operations on equal-length inputs.
 - `Or` — Bitwise union.
 - `Xor` — Bitwise exclusive or.
 - `Difference` — One for a nonzero left sample and a zero right sample.
+
+## MeshBatch
+
+Progress through one pair of planes. Process the written prefix before resuming.
+
+- `Written` — Number of triangles written.
+- `NextCell` — First unprocessed cell on this pair, or null when complete.
+
+### `MeshBatch constructor`
+
+Progress through one pair of planes. Process the written prefix before resuming.
+
+```csharp
+public readonly record struct MeshBatch(int Written, ulong? NextCell)
+```
+
+- `Written` — Number of triangles written.
+- `NextCell` — First unprocessed cell on this pair, or null when complete.
 
 ## Moments3
 
@@ -4910,6 +5700,44 @@ Exterior used at physical X and Y edges. Supply real Z neighbors across partitio
 - `Mirror` — Reflect without repeating the edge.
 - `Periodic` — Repeat the image periodically.
 - `Constant` — Use the supplied constant.
+
+## Point2
+
+A Cartesian location in a plane.
+
+- `X` — Column coordinate.
+- `Y` — Row coordinate.
+
+### `Point2 constructor`
+
+A Cartesian location in a plane.
+
+```csharp
+public readonly record struct Point2(double X, double Y)
+```
+
+- `X` — Column coordinate.
+- `Y` — Row coordinate.
+
+## Point3
+
+A Cartesian location in voxel coordinates.
+
+- `X` — Column coordinate.
+- `Y` — Row coordinate.
+- `Z` — Plane coordinate.
+
+### `Point3 constructor`
+
+A Cartesian location in voxel coordinates.
+
+```csharp
+public readonly record struct Point3(double X, double Y, double Z)
+```
+
+- `X` — Column coordinate.
+- `Y` — Row coordinate.
+- `Z` — Plane coordinate.
 
 ## Projection
 
@@ -5002,6 +5830,17 @@ Mergeable scalar summary using a centered sum of squares.
 - `Centered` — Sum of squared deviations from the mean.
 - `Variance` — Sample variance with denominator Count minus one, or zero below two samples.
 - `StdDev` — Square root of the sample variance.
+
+## SurfaceFace
+
+One physical boundary of the measured image.
+
+- `MinX` — First column.
+- `MaxX` — Last column.
+- `MinY` — First row.
+- `MaxY` — Last row.
+- `MinZ` — First plane.
+- `MaxZ` — Last plane.
 
 ## TensorKeypointPlan
 
@@ -5347,6 +6186,26 @@ public void WritePage(TiffLayout layout, ReadOnlySpan<byte> active, string descr
 - `active` — Exactly one page of packed, interleaved native-order samples.
 - `description` — Optional image description stored with this page.
 
+## Triangle
+
+One ordered triangle in an isosurface, stored as nine consecutive doubles.
+
+- `A` — First vertex.
+- `B` — Second vertex in winding order.
+- `C` — Third vertex in winding order.
+
+### `Triangle constructor`
+
+One ordered triangle in an isosurface, stored as nine consecutive doubles.
+
+```csharp
+public readonly record struct Triangle(Point3 A, Point3 B, Point3 C)
+```
+
+- `A` — First vertex.
+- `B` — Second vertex in winding order.
+- `C` — Third vertex in winding order.
+
 ## Unary
 
 Pointwise Float32 transform.
@@ -5355,6 +6214,26 @@ Pointwise Float32 transform.
 - `Square` — Square of the sample.
 - `Sqrt` — Square root.
 - `Log` — Natural logarithm.
+
+## ZSpan
+
+Range of planes touched before clipping, with the order of the input batch.
+
+- `FirstPlane` — Lowest touched plane. Both bounds are zero for an empty batch.
+- `EndPlane` — One beyond the greatest touched plane, including long segments and faces.
+- `IsSorted` — True if the first touched planes are nondecreasing.
+
+### `ZSpan constructor`
+
+Range of planes touched before clipping, with the order of the input batch.
+
+```csharp
+public readonly record struct ZSpan(long FirstPlane, long EndPlane, bool IsSorted)
+```
+
+- `FirstPlane` — Lowest touched plane. Both bounds are zero for an empty batch.
+- `EndPlane` — One beyond the greatest touched plane, including long segments and faces.
+- `IsSorted` — True if the first touched planes are nondecreasing.
 
 ## ZarrAccess
 

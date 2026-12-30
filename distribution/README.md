@@ -20,7 +20,7 @@ volume = np.zeros((3, 5, 7), dtype=np.uint16)
 volume[1, 2, 3] = 100
 result = np.empty_like(volume)
 cp.maximum_into(volume, result)
-assert np.count_nonzero(result) == 27
+assert np.count_nonzero(result) == 27  # True
 ```
 
 The same operation in C# uses spans.

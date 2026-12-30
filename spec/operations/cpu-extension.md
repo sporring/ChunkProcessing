@@ -7,7 +7,7 @@ These contracts narrow the [family drafts](../README.md#family-specifications) t
 The [portable crate](../../crates/chunkprocessing/src/lib.rs) exposes the following calls. Keep the plan and work buffer across repeated blocks of the same shape. A real streaming caller uses global coordinates in a [window](../windows.md) and supplies the clipped input support for the requested output.
 
 ```rust
-use chunkprocessing::{Shape, linear_algebra, convolution, ImageError, View, ViewMut};
+use chunkprocessing::{Shape, Vector3, convolution, ImageError, View, ViewMut};
 
 fn example() -> Result<(), ImageError> {
     let shape = Shape::new([1, 1, 3])?;
@@ -15,11 +15,11 @@ fn example() -> Result<(), ImageError> {
     let plan = convolution::Box::new([0, 0, 1])?;
     let mut out = [0.0; 3];
     plan.convolve(source, ViewMut::new(&mut out, shape)?)?;
-    assert_eq!(out, [3.0, 6.0, 5.0]);
+    assert_eq!(out, [3.0, 6.0, 5.0]); // true
 
     let mut magnitude = [0.0];
-    linear_algebra::magnitude_into([&[3.0], &[4.0], &[0.0]], &mut magnitude)?;
-    assert_eq!(magnitude, [5.0]);
+    Vector3([[3.0], [4.0], [0.0]]).as_slices().magnitude_into(&mut magnitude)?;
+    assert_eq!(magnitude, [5.0]); // true
     Ok(())
 }
 ```
@@ -28,12 +28,12 @@ The [Rust driver](../../benchmarks/extensions.rs) has complete examples across f
 
 ## Components and color
 
-`types::Vector3<C>` is the Rust array `[C; 3]` in XYZ order. For a
+`types::Vector3<C>` transparently wraps the Rust array `[C; 3]` in XYZ order. For a
 single vector use `Vector3<f32>`. A planar field uses `Vector3<&[f32]>`
 or `Vector3<&mut [f32]>`. A gradient can write into three positioned
 views. Component order stays XYZ regardless of the ZYX sample indexing.
 The array has no metadata or owned pixel storage beyond its components.
-Array literals pass directly. Validate lengths and positions in the
+Construct it with `Vector3([x, y, z])`. Validate lengths and positions in the
 receiving kernel. Preserve independent allocations and mutable borrows.
 
 Use `linear_algebra` for operations on XYZ fields and
@@ -53,7 +53,7 @@ before any destination is written.
 
 See [geometry](geometry.md#vectors-and-color). In `color`, `split_rgb_into(&[u8], [&mut [u8];3])` and `join_rgb_into([&[u8];3], &mut [u8])` explicitly convert 3N packed bytes to/from N elements per R,G,B channel. `rgb_scale_into(&[u8], [f64;2], [&mut [f32];3])` scales with increasing, f32-representable finite bounds in f64 before writing.
 
-In `linear_algebra`, `magnitude_into(Vector3<&[f32]>, &mut [f32])` takes independent, possibly repeated components. `project_into(Vector3<&[f32]>, [Vector3<f32>;3], Vector3<&mut [f32]>)` multiplies by rows. For example [3,4,0] has magnitude 5. All use constant scratch. For component-wise operations call the scalar kernel on each original plane. Packed pointwise mappings that treat every channel identically can use the entire byte span.
+On `Vector3<&[f32]>`, `field.magnitude_into(dst)` takes independent, possibly repeated components. `field.project_into(basis, dst)` multiplies by the rows of a `Matrix3<f32>`. For example [3,4,0] has magnitude 5. All use constant scratch. For component-wise operations call the scalar kernel on each original plane. Packed pointwise mappings that treat every channel identically can use the entire byte span.
 
 Private C entry points cp_v1_rgb_split, cp_v1_rgb_join and cp_v1_magnitude_f32 take the packed or scalar span and three component spans as pointer/count pairs, as declared in the header. Check each range including output/output overlap. Managed Native.SplitRgbInto(packed,r,g,b), JoinRgbInto(r,g,b,packed), MagnitudeInto(x,y,z,output) use byte or float spans, no hidden packing or extra pixel buffers. Pin just for the call. RGB is always channel-last and vectors have independent planes. Reject empty FFI spans. Test guards, overlap, repeated inputs, component order and oversized rentals.
 
@@ -77,9 +77,9 @@ Use [filters](filters.md) and [intensity](intensity.md) for formulas. `minimum_i
 
 ## Reductions
 
-In `reductions` follow the [reduction rules](reductions.md). `Statistics::of(&[f32])` returns a mergeable state with count, min, max, sum, mean, variance() and std_dev(). Call merge(other) in source order. Empty partials are identities with infinite extrema and zero other fields. Use f64 centered sums, sample variance and checked u64 counts.
+In `statistics` follow the [reduction rules](statistics.md). `Statistics::of(&[f32])` returns a mergeable state with count, min, max, sum, mean, variance() and std_dev(). Call merge(other) in source order. Empty partials are identities with infinite extrema and zero other fields. Use f64 centered sums, sample variance and checked u64 counts.
 
-`histogram_into(samples,bins)` for u8/i8/u16/i16 overwrites 256 or 65536 u64 bins respectively. `binned_into(&[T],edges,bins)` replaces counts for the same eight types as `accumulate_binned_into`. It uses strictly increasing finite left edges and skips nonfinite samples. Clamp underflow and overflow into the first and last bins. `merge_counts_into(counts,dst)` assumes identical domains and checks for overflow before addition. [HistogramView](reductions.md#borrowed-histogram-estimators) accepts integer, uniform or explicit coordinates and u64 masses for `otsu_threshold()`, `moments_threshold()` and `quantile(q)`. Skip empty bins, reject zero total. For keys [0,10] with counts [3,3] the two thresholds are 5, median is 0. No heap storage. These are StackProcessing conventions. Keep Python threshold estimation separate.
+`view.histogram_into(bins)` for u8/i8/u16/i16 overwrites 256 or 65536 u64 bins respectively. `view.binned_into(edges,bins)` replaces counts for the same eight types as `accumulate_binned_into`. It uses strictly increasing finite left edges and skips nonfinite samples. Clamp underflow and overflow into the first and last bins. `merge_counts_into(counts,dst)` assumes identical domains and checks for overflow before addition. [HistogramView](statistics.md#borrowed-histogram-estimators) accepts integer, uniform or explicit coordinates and u64 masses for `otsu_threshold()`, `moments_threshold()` and `quantile(q)`. Skip empty bins, reject zero total. For keys [0,10] with counts [3,3] the two thresholds are 5, median is 0. No heap storage. These are StackProcessing conventions. Keep Python threshold estimation separate.
 
 ## Geometry
 
@@ -96,7 +96,7 @@ ZYX order used to locate pixels. Field order in a literal is immaterial.
 
 ```rust
 let matrix = SymmetricMatrix3 { xx, xy, xz, yy, yz, zz };
-tensor_response3_into(matrix, TensorResponse::Forstner, dst)?;
+derivatives::forstner_response3_into(matrix, dst)?;
 ```
 
 - `SymmetricMatrix3::from_array([C; 6]) -> Self` and
@@ -123,7 +123,7 @@ symmetric matrix with upper triangle (4, 1, 2, 5, 3, 6) has determinant
 
 ## Symmetric outer product
 
-`linear_algebra::outer_product3_into([gx, gy, gz]: Vector3<&[f32]>, dst: SymmetricMatrix3<&mut [f32]>) -> Result<(), ImageError>`
+`linear_algebra::outer_product3_into(gradient: Vector3<&[f32]>, dst: SymmetricMatrix3<&mut [f32]>) -> Result<(), ImageError>`
 takes nine equally long nonempty flat spans of corresponding samples.
 Return ImageError::Buffer before any write for unequal or zero lengths.
 Inputs may repeat. The [binding](../bindings.md#symmetric-outer-product-of-three-float32-components)
@@ -134,7 +134,7 @@ including signed zero, infinity and overflow. Compare NaNs by classification.
 This pointwise kernel consumes existing gradients in arbitrary partitions.
 It needs no coordinates, halo, packing, normalization, filtering, heap
 storage or workers. Use constant local storage. The six planes are the
-independent components of a symmetric matrix in the order used by eigen3.
+independent components of a symmetric matrix in the order used by `SymmetricMatrix3::eigen`.
 
 ## Tensors and PCA
 
@@ -173,13 +173,13 @@ integration support. Reuse one product slab when integrating, otherwise
 write directly to output. Share Gaussian scratch. Fixed-size output slabs
 bound memory as depth grows.
 
-`linear_algebra::eigen3(matrix: SymmetricMatrix3<f64>)` takes finite f64 values. Return descending eigenvalues and corresponding orthonormal rows. Compare signs up to ± and repeated eigenspaces via projectors. `linear_algebra::Pca::new(components)` requires at least two channels. Call `update(&[&[T]])` with equal-length active component slices (f32 or f64), accumulating sums and products in f64. `covariance_into(&mut [f64])` gives the population matrix in row-major order. `solve_with_workspace_into(scratch,(values,rows))` takes at least C² f64 scratch elements followed by C values and C² row entries. Reject empty population, invalid geometry and count overflow. State holds C+C² doubles. On eigensolver nonconvergence discard the result. Example two samples (0,0,0), (2,0,0) produce eigenvalues [1,0,0]. See [reductions](reductions.md#covariance-and-pca). Python tensor noise and ascending order remain adapter responsibilities.
+`SymmetricMatrix3::eigen(self)` takes finite f64 values. Return descending eigenvalues and corresponding orthonormal rows. Compare signs up to ± and repeated eigenspaces via projectors. For a resident dataset use [pca_into](linear-algebra.md). For streamed samples, `linear_algebra::Pca::new(components)` requires at least two channels. Call `update(&[&[T]])` with equal-length active component slices (f32 or f64), accumulating sums and products in f64. `covariance_into(&mut [f64])` gives the population matrix in row-major order. `solve_with_workspace_into(scratch,(values,rows))` takes at least C² f64 scratch elements followed by C values and C² row entries. Reject empty population, invalid geometry and count overflow. State holds C+C² doubles. On eigensolver nonconvergence discard the result. Example two samples (0,0,0), (2,0,0) produce eigenvalues [1,0,0]. See [covariance and PCA](statistics.md#covariance-and-pca). Python tensor noise and ascending order remain adapter responsibilities.
 
 ## Components, distance and object edits
 
 Follow [objects](objects.md). In `morphology`, `connected_components_windowed_into(src,parents,dst)` consumes a full Window<u8,3> from dense, slab or grid owners. Supply a matching contiguous zero-origin label view with N u32 samples and at least `label_workspace_len(shape)` u32 parents, ceil(N/2)+1 including background. Require the provisional count to fit u32. Use six neighbors, nonzero foreground and compact labels 1..count in order of first ZYX occurrence, returning count. Keep the global destination until equivalences are resolved. No per-slab finalization. Public numbering needs consumer verification before dispatch.
 
-`edit_windowed_into(src,edit,labels,parents,sizes,dst)` takes the same buffers plus one u64 per parent and N output bytes. RemoveSmall(limit) clears components of size ≤ limit. FillHoles(limit,value) selects zero components of size ≤ limit disconnected from every physical face, preserving other samples. Require a nonzero fill value and a size limit in 0..=i32::MAX. Use 6-connectivity. Both require complete-domain random access, with no automatic spill or whole-image temporary allocation.
+The [windowed object operations](objects.md#removing-small-objects-and-filling-holes) take the same buffers plus one u64 per parent and N output bytes. `remove_small_objects_windowed_into` clears components of size ≤ limit. `fill_holes_windowed_into` selects zero components of size ≤ limit disconnected from every physical face, preserving other samples. Require a nonzero fill value and a size limit in 0..=i32::MAX. Use 6-connectivity. Both require complete-domain random access, with no automatic spill or whole-image temporary allocation.
 
 `DistanceWorkspace::new(domain, max_output_depth, radius)` reserves one f64 squared-distance slab expanded by radius at each Z end (clipped to domain depth) and one line of parabola records for the longest dimension. `work.signed_windowed_into(src,dst)` emits a full XY f32 slab at a global Z origin from a u8 window. Use positive radius and depth satisfying the reference Int32 window bound. Use two separable Euclidean transforms, one per class, with virtual zero planes beyond physical Z only. Return NaN at distance ≥ radius or without an opposite sample. Foreground distances are negative. An isolated voxel with radius 2 has center −1 and face neighbor +1. Missing internal coverage fails before mutation. Workspace allocation occurs once per plan, with no per-call allocation.
 
@@ -191,11 +191,11 @@ The independent radix-2 and Bluestein implementation is a test control.
 
 ## Registration
 
-See [registration](registration.md). In `registration`, Point is finite f64 XYZ. The host retains point attributes and manifests. `distances_into(points,units,out)` fills n² row-major f64 values with positive XYZ units. `matching_distance(a,b)` uses Hungarian mean Euclidean cost at equal size and sorted greedy mass transfers at unequal size, tie-breaking by input indices. Empty/empty gives zero and one empty set gives infinity. Reserve O(n) assignment state with distances evaluated on demand, or O(nm) distance/index pairs and two mass vectors for unequal populations. Check capacity before fitting.
+See [registration](registration.md). Use `Point3<f64>` for XYZ and `Point2<f64>` for XY registration. The host retains point attributes and manifests. `distances_into(points,units,out)` fills n² row-major f64 values with positive XYZ units. `matching_distance(a,b)` uses Hungarian mean Euclidean cost at equal size and sorted greedy mass transfers at unequal size, tie-breaking by input indices. Empty/empty gives zero and one empty set gives infinity. Reserve O(n) assignment state with distances evaluated on demand, or O(nm) distance/index pairs and two mass vectors for unequal populations. Check capacity before fitting.
 
-`register(fixed,moving,Options::default())` implements the twelve-parameter search and defaults in the draft. Require both populations nonempty. Return forward and inverse affine XYZ rows, distance, iteration count and convergence flag. The objective compares moving to transformed fixed. Reuse matching storage and one transformed point list. `transform(rows,p)` applies one matrix. `inverse(rows)` rejects singular or nonfinite transforms. Preserve mathematical direction in adapters. Finite coordinates and representable distances are required throughout.
+`register(fixed,moving,Options::default())` implements the twelve-parameter search and defaults in the draft. Require both populations nonempty. Return forward and inverse `Affine3` maps, distance, iteration count and convergence flag. The objective compares moving to transformed fixed. Reuse matching storage and one transformed point list. `map.transform(p)` applies one affine map. `map.inverse()` rejects singular or nonfinite transforms. Preserve mathematical direction in adapters. Finite coordinates and representable distances are required throughout.
 
-`slice_shift(fixed, moving, radius, fraction)` takes two matching contiguous origin-zero `View<f32, 2>` planes and returns [dx,dy] in pixels with constant scratch. `ransac_2d(matches,draws,max_error,min_ratio)` takes pairs of moving and fixed XY points, and the host's ordered list of distinct index triples. Return optional moving-to-fixed 2×3 rows with inlier count and original mean Euclidean error. Refit on the best inliers if possible. No random generator or model-specific storage is retained. Preserve inclusive threshold and first tie. Check invalid parameters before fitting. Only these numerical operations belong here. File formats, random sampling and persistence stay with StackProcessing.
+`fit_plane_translation(fixed, moving, radius, fraction)` takes two matching contiguous origin-zero `View<f32, 2>` planes and returns [dx,dy] in pixels with constant scratch. `register_plane_ransac(matches,draws,max_error,min_ratio)` takes pairs of moving and fixed XY points, and the host's ordered list of distinct index triples. Return an optional moving-to-fixed `Affine2` map with inlier count and original mean Euclidean error. Refit on the best inliers if possible. No random generator or model-specific storage is retained. Preserve inclusive threshold and first tie. Check invalid parameters before fitting. Only these numerical operations belong here. File formats, random sampling and persistence stay with StackProcessing.
 
 ## Additional pointwise calls and composition
 
@@ -215,6 +215,6 @@ See [registration](registration.md). In `registration`, Point is finite f64 XYZ.
 
 ## Ordered global passes and complex components
 
-* `reductions::accumulate_projection(plane,transform,sum)` reads each numeric sample as f64, applies Identity, Abs, Square, SqrtAbs or LogAbs (log of one plus absolute value), casts to f32 and adds to the corresponding f32 accumulator. The caller zeroes the active plane and visits input in Z order. No hidden storage.
-* `HistogramView::dense::<T>(counts)?.equalizer([low, high])` borrows 256 or 65536 dense u64 counts and checks total mass and finite increasing bounds. Allocate two u64 arrays for prefixes and occurrence counters. Use `apply(&[T], &mut [T])` for u8/i8 or u16/i16 respectively. Bin zero represents the minimum of T. Use a single sample type for each ordered sweep. Width or length mismatch leaves output and ranks untouched. Apply the [ordered occurrence rule](reductions.md#sampling-quantiles-and-equalization) and [nearest-even storage directly from f64](equalization-noise.md) with no per-call allocation or full histogram scan. The host replays disjoint samples in order. Identity of a job is the lifetime of the mutable state. `reset()` clears only the counters. Empty bins map to the preceding CDF endpoint. After the expected count of a bin, its occurrence counter wraps to zero.
+* `statistics::accumulate_projection(plane,transform,sum)` reads each numeric sample as f64, applies Identity, Abs, Square, SqrtAbs or LogAbs (log of one plus absolute value), casts to f32 and adds to the corresponding f32 accumulator. The caller zeroes the active plane and visits input in Z order. No hidden storage.
+* `HistogramView::dense::<T>(counts)?.equalizer([low, high])` borrows 256 or 65536 dense u64 counts and checks total mass and finite increasing bounds. Allocate two u64 arrays for prefixes and occurrence counters. Use `apply(&[T], &mut [T])` for u8/i8 or u16/i16 respectively. Bin zero represents the minimum of T. Use a single sample type for each ordered sweep. Width or length mismatch leaves output and ranks untouched. Apply the [ordered occurrence rule](statistics.md#sampling-quantiles-and-equalization) and [nearest-even storage directly from f64](equalization-noise.md) with no per-call allocation or full histogram scan. The host replays disjoint samples in order. Identity of a job is the lifetime of the mutable state. `reset()` clears only the counters. Empty bins map to the preceding CDF endpoint. After the expected count of a bin, its occurrence counter wraps to zero.
 * `types::complex_from_cartesian_into(real,imaginary,dst)` and `types::complex_from_polar_into(magnitude,phase,dst)` combine two equal f64 channels into complex pairs. Give phase in radians. See the [complex storage contract](fft-plans.md#rust-source-organization). `component_into(src,component,dst)` yields f32 Real, Imaginary, Magnitude or Phase. `conjugate_into(src,dst)` negates the imaginary channel. Constant scratch, strict active lengths. Preserve signed zero on the phase branch cut.

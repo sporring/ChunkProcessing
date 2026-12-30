@@ -15,7 +15,7 @@ white_tophat and black_tophat. For example,
 ```python
 plan = cp.grey_plan("opening", a.dtype, structure=heights, arithmetic="wide")
 cache = np.empty(plan.workspace(a.shape), dtype=plan.workspace_dtype)
-assert cache.nbytes == plan.workspace_bytes(a.shape)
+assert cache.nbytes == plan.workspace_bytes(a.shape)  # True
 plan.apply_into(a, out, cache)
 ```
 

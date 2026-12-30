@@ -2,7 +2,7 @@
 #[path = "../../tests/support/allocations.rs"]
 mod allocations;
 use baseline::reductions as old;
-use chunkprocessing::reductions::{Bins, HistogramView};
+use chunkprocessing::statistics::{Bins, HistogramView};
 use std::{hint::black_box, time::Instant};
 
 fn measure(name: &str, bins: Bins<'_>, keys: &[f64], counts: &[u64], offset: usize) {

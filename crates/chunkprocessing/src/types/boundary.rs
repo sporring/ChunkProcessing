@@ -61,11 +61,11 @@ impl<T: Copy> Boundary<T> {
     ///
     /// ```
     /// use chunkprocessing::Boundary;
-    /// assert_eq!(Boundary::<f64>::Periodic.map(-1, 4), Some(3));
-    /// assert_eq!(Boundary::Constant(0.).map(-1, 4), None);
-    /// assert_eq!(Boundary::<f64>::Reflect.map(-1, 4), Some(0));
-    /// assert_eq!(Boundary::<f64>::Reflect.map(4, 4), Some(3));
-    /// assert_eq!(Boundary::<f64>::Reflect.map(5, 4), Some(2));
+    /// assert_eq!(Boundary::<f64>::Periodic.map(-1, 4), Some(3)); // true
+    /// assert_eq!(Boundary::Constant(0.).map(-1, 4), None); // true
+    /// assert_eq!(Boundary::<f64>::Reflect.map(-1, 4), Some(0)); // true
+    /// assert_eq!(Boundary::<f64>::Reflect.map(4, 4), Some(3)); // true
+    /// assert_eq!(Boundary::<f64>::Reflect.map(5, 4), Some(2)); // true
     /// ```
     #[inline]
     pub fn map(self, index: i128, length: u64) -> Option<u64> {

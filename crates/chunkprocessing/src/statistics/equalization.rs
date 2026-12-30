@@ -1,6 +1,25 @@
 //! Ordered second sweep over caller-owned histogram state.
 use super::{Bins, DenseSample, HistogramView, ImageError, Result};
-use crate::Scalar;
+use crate::{Scalar, View, ViewMut};
+
+// Match local indices, even if the caller places the output at a different origin.
+fn visit_pairs<T, const D: usize>(
+    src: View<T, D>,
+    mut dst: ViewMut<T, D>,
+    mut visit: impl FnMut(&[T], &mut [T]) -> Result<()>,
+) -> Result<()> {
+    if src.shape() != dst.shape() {
+        return Err(ImageError::Layout);
+    }
+    let (a, b) = (src.region(), dst.region());
+    if let (Some(x), Some(y)) = (src.packed(a), dst.packed_mut(b)) {
+        return visit(x, y);
+    }
+    for (p, q) in a.rows().zip(b.rows()) {
+        visit(src.row(p), dst.row_mut(q))?;
+    }
+    Ok(())
+}
 
 fn dimensions(counts: &[u64], prefix: &[u64], rank: &[u64]) -> Result<()> {
     if counts.is_empty() || prefix.len() != counts.len() + 1 || rank.len() != counts.len() {
@@ -26,7 +45,18 @@ impl<K: SparseKey> HistogramView<'_, K> {
     }
 }
 
-fn validate(counts: &[u64], prefix: &[u64], rank: &[u64]) -> Result<()> {
+pub fn prepared_total<T: DenseSample>(prefix: &[u64], rank: &[u64]) -> Result<u64> {
+    if prefix.len() != T::BINS + 1 || rank.len() != T::BINS {
+        return Err(ImageError::Buffer);
+    }
+    let total = prefix[T::BINS];
+    if prefix[0] != 0 || total == 0 {
+        return Err(ImageError::Kernel);
+    }
+    Ok(total)
+}
+
+pub fn validate(counts: &[u64], prefix: &[u64], rank: &[u64]) -> Result<()> {
     dimensions(counts, prefix, rank)?;
     if prefix[0] != 0 || prefix[counts.len()] == 0 {
         return Err(ImageError::Kernel);
@@ -130,14 +160,14 @@ impl<'a> HistogramView<'a> {
     ///
     /// * `src` — Samples in logical order. The histogram must span the full range of `T`.
     /// * `prefix` — Cumulative counts from [Self::prepare_equalization].
-    /// * `rank` — One mutable occurrence counter per bin. Carry across consecutive spans.
-    /// * `dst` — One output per input sample.
-    pub fn equalize_dense_into<T: DenseSample>(
+    /// * `rank` — One mutable occurrence counter per bin. Carry across consecutive views.
+    /// * `dst` — Same shape as `src`. Strides and origins may differ.
+    pub fn equalize_dense_into<T: DenseSample, const D: usize>(
         self,
-        src: &[T],
+        src: View<T, D>,
         prefix: &[u64],
         rank: &mut [u64],
-        dst: &mut [T],
+        dst: ViewMut<T, D>,
     ) -> Result<()> {
         self.check_dense::<T>()?;
         validate(self.counts, prefix, rank)?;
@@ -154,7 +184,7 @@ impl<'a> HistogramView<'a> {
         Ok(())
     }
 
-    /// Equalize the next input slice in O(samples) using the cumulative counts from
+    /// Equalize the next image in O(samples) using the cumulative counts from
     /// [Self::prepare_equalization]. This associated function needs only the
     /// prepared state, so the original histogram can be released.
     /// Keep the prefix immutable, preserving rank in stream order. Only visited
@@ -162,57 +192,52 @@ impl<'a> HistogramView<'a> {
     ///
     /// # Arguments
     ///
-    /// * `src` — Active input samples in logical order, excluding unused capacity.
+    /// * `src` — Input view in X-fastest order, skipping padding and unused capacity.
     /// * `prefix` — Cumulative counts starting at zero, with one more entry than bins.
-    /// * `rank` — One mutable occurrence counter per bin. Preserve across successive spans and
+    /// * `rank` — One mutable occurrence counter per bin. Preserve across successive views and
     ///   restart for each new sweep.
-    /// * `dst` — Writable result storage with one element per active input position.
-    pub fn equalize_prepared_dense_into<T: DenseSample>(
-        src: &[T],
+    /// * `dst` — Same shape as `src`. Strides and origins may differ.
+    pub fn equalize_prepared_dense_into<T: DenseSample, const D: usize>(
+        src: View<T, D>,
         prefix: &[u64],
         rank: &mut [u64],
-        dst: &mut [T],
+        dst: ViewMut<T, D>,
     ) -> Result<()> {
-        if prefix.len() != T::BINS + 1 || rank.len() != T::BINS || src.len() != dst.len() {
-            return Err(ImageError::Buffer);
-        }
-        let total = prefix[T::BINS];
-        if prefix[0] != 0 || total == 0 {
-            return Err(ImageError::Kernel);
-        }
+        let total = prepared_total::<T>(prefix, rank)?;
         let (low, high): (f64, f64) = (T::LOW.into(), T::HIGH.into());
         let scale = (high - low) / total as f64;
-        for (&x, d) in src.iter().zip(dst) {
-            let i = x.bin();
-            let (start, end, j) = (prefix[i], prefix[i + 1], rank[i]);
-            let count = end.checked_sub(start).ok_or(ImageError::Kernel)?;
-            if end > total || (j != 0 && j >= count) {
-                return Err(ImageError::Kernel);
+        visit_pairs(src, dst, |src, dst| {
+            for (&x, d) in src.iter().zip(dst) {
+                let i = x.bin();
+                let (start, end, j) = (prefix[i], prefix[i + 1], rank[i]);
+                let count = end.checked_sub(start).ok_or(ImageError::Kernel)?;
+                if end > total || (j != 0 && j >= count) {
+                    return Err(ImageError::Kernel);
+                }
+                let mass = next_mass(start, count, &mut rank[i]);
+                // CPU numerics: match Mapping::next including UInt64 rounding.
+                *d = T::nearest(mass.mul_add(scale, low).clamp(low, high));
             }
-            let mass = next_mass(start, count, &mut rank[i]);
-            // CPU numerics: match Mapping::next including UInt64 rounding.
-            *d = T::nearest(mass.mul_add(scale, low).clamp(low, high));
-        }
-        Ok(())
+            Ok(())
+        })
     }
 
     // The owned Equalizer validates once at creation and keeps its state private.
-    fn apply_dense<T: DenseSample>(
+    fn apply_dense<T: DenseSample, const D: usize>(
         self,
-        src: &[T],
+        src: View<T, D>,
         prefix: &[u64],
         rank: &mut [u64],
         domain: [f64; 2],
-        dst: &mut [T],
+        dst: ViewMut<T, D>,
     ) -> Result<()> {
-        if src.len() != dst.len() {
-            return Err(ImageError::Buffer);
-        }
         let mut m = Mapping::new(self.counts, prefix, rank, domain);
-        for (&x, d) in src.iter().zip(dst) {
-            *d = T::nearest(m.next(x.bin()));
-        }
-        Ok(())
+        visit_pairs(src, dst, |src, dst| {
+            for (&x, d) in src.iter().zip(dst) {
+                *d = T::nearest(m.next(x.bin()));
+            }
+            Ok(())
+        })
     }
 }
 
@@ -283,23 +308,22 @@ impl<K: SparseKey> HistogramView<'_, K> {
     ///
     /// * `src` — Samples of the same type as the keys supplied to [Self::explicit].
     /// * `prefix` — Cumulative counts from [Self::prepare_equalization].
-    /// * `rank` — One occurrence counter per key, carried across consecutive spans.
-    /// * `dst` — One output per sample. Nonfinite samples pass through unchanged.
-    pub fn equalize_keys_into(
+    /// * `rank` — One occurrence counter per key, carried across consecutive views.
+    /// * `dst` — Same shape as `src`. Nonfinite samples pass through unchanged.
+    pub fn equalize_keys_into<const D: usize>(
         self,
-        src: &[K],
+        src: View<K, D>,
         prefix: &[u64],
         rank: &mut [u64],
-        dst: &mut [K],
+        dst: ViewMut<K, D>,
     ) -> Result<()> {
         let Bins::Explicit(keys) = self.bins else {
             return Err(ImageError::Kernel);
         };
-        if src.len() != dst.len() {
-            return Err(ImageError::Buffer);
-        }
         validate(self.counts, prefix, rank)?;
-        K::replay(src, keys, self.counts, prefix, rank, dst)
+        visit_pairs(src, dst, |x, y| {
+            K::replay(x, keys, self.counts, prefix, rank, y)
+        })
     }
 }
 
@@ -310,50 +334,52 @@ impl HistogramView<'_> {
     ///
     /// * `src` — Active input samples in logical order.
     /// * `prefix` — Cumulative counts from [Self::prepare_equalization].
-    /// * `rank` — One occurrence counter per bin, carried across consecutive spans.
-    /// * `dst` — One output per sample. Nonfinite samples pass through unchanged.
+    /// * `rank` — One occurrence counter per bin, carried across consecutive views.
+    /// * `dst` — Same shape as `src`. Nonfinite samples pass through unchanged.
     ///
     /// ```
     /// # fn main() -> Result<(), chunkprocessing::ImageError> {
-    /// use chunkprocessing::reductions::HistogramView;
+    /// use chunkprocessing::{statistics::HistogramView, Shape, View, ViewMut};
     /// let h = HistogramView::explicit(&[0., 10.], &[2, 2])?;
     /// let (mut prefix, mut rank) = ([0; 3], [0; 2]);
     /// h.prepare_equalization(&mut prefix, &mut rank)?;
+    /// let shape = Shape::new([3])?;
+    /// let src = View::new(&[0., 5., 0.], shape)?;
     /// let mut dst = [0.; 3];
-    /// h.equalize_bins_into(&[0., 5., 0.], &prefix, &mut rank, &mut dst)?;
-    /// assert_eq!(dst, [1.25, 3.75, 1.25]);
+    /// h.equalize_bins_into(src, &prefix, &mut rank, ViewMut::new(&mut dst, shape)?)?;
+    /// assert_eq!(dst, [1.25, 3.75, 1.25]); // true
     /// rank.fill(0);
-    /// h.equalize_keys_into(&[0., 5., 0.], &prefix, &mut rank, &mut dst)?;
-    /// assert_eq!(dst, [1.25, 5., 3.75]);
+    /// h.equalize_keys_into(src, &prefix, &mut rank, ViewMut::new(&mut dst, shape)?)?;
+    /// assert_eq!(dst, [1.25, 5., 3.75]); // true
     /// # Ok(())
     /// # }
     /// ```
-    pub fn equalize_bins_into<T: Scalar>(
+    pub fn equalize_bins_into<T: Scalar, const D: usize>(
         self,
-        src: &[T],
+        src: View<T, D>,
         prefix: &[u64],
         rank: &mut [u64],
-        dst: &mut [T],
+        dst: ViewMut<T, D>,
     ) -> Result<()> {
-        if src.len() != dst.len() {
-            return Err(ImageError::Buffer);
-        }
         validate(self.counts, prefix, rank)?;
         let last = self.counts.len() - 1;
-        fn replay<T: Scalar>(
-            src: &[T],
+        fn replay<T: Scalar, const D: usize>(
+            src: View<T, D>,
             mut m: Mapping,
             index: impl Fn(f64) -> usize,
-            dst: &mut [T],
-        ) {
-            for (&sample, d) in src.iter().zip(dst) {
-                let x = sample.into();
-                *d = if x.is_finite() {
-                    T::nearest(m.next(index(x)))
-                } else {
-                    sample
-                };
-            }
+            dst: ViewMut<T, D>,
+        ) -> Result<()> {
+            visit_pairs(src, dst, |src, dst| {
+                for (&sample, d) in src.iter().zip(dst) {
+                    let x = sample.into();
+                    *d = if x.is_finite() {
+                        T::nearest(m.next(index(x)))
+                    } else {
+                        sample
+                    };
+                }
+                Ok(())
+            })
         }
         let mapping = |rank, ends| Mapping::new(self.counts, prefix, rank, ends);
         match self.bins {
@@ -395,7 +421,6 @@ impl HistogramView<'_> {
                 )
             }
         }
-        Ok(())
     }
 }
 /// A dense integer histogram with owned prefix and rank buffers for repeated equalization.
@@ -440,15 +465,19 @@ impl Equalizer<'_> {
     pub fn reset(&mut self) {
         self.rank.fill(0)
     }
-    /// Equalize the next span of samples without allocating, continuing from the previous
+    /// Equalize the next image without allocating, continuing from the previous
     /// occurrence ranks. Bin zero is the minimum of T.
     /// Use the same sample type throughout each ordered sweep.
     ///
     /// # Arguments
     ///
-    /// * `src` — Active input samples in logical order, excluding unused capacity.
-    /// * `dst` — Writable result storage with one element per active input position.
-    pub fn apply<T: DenseSample>(&mut self, src: &[T], dst: &mut [T]) -> Result<()> {
+    /// * `src` — Input view in X-fastest order, skipping padding and unused capacity.
+    /// * `dst` — Same shape as `src`. Strides and origins may differ.
+    pub fn apply<T: DenseSample, const D: usize>(
+        &mut self,
+        src: View<T, D>,
+        dst: ViewMut<T, D>,
+    ) -> Result<()> {
         self.histogram.check_dense::<T>()?;
         self.histogram
             .apply_dense(src, &self.prefix, &mut self.rank, self.domain, dst)

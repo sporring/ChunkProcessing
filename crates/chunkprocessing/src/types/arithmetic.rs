@@ -24,9 +24,9 @@ impl<'a, const D: usize> View<'a, f32, D> {
     /// let image = View::new(&[2., 4.], shape)?;
     /// let mut result = [0.; 2];
     /// image.arithmetic_into(8., Arithmetic::Divide, ViewMut::new(&mut result, shape)?)?;
-    /// assert_eq!(result, [0.25, 0.5]);
+    /// assert_eq!(result, [0.25, 0.5]); // true
     /// Operand::Scalar(8.).arithmetic_into(image, Arithmetic::Divide, ViewMut::new(&mut result, shape)?)?;
-    /// assert_eq!(result, [4., 2.]);
+    /// assert_eq!(result, [4., 2.]); // true
     /// # Ok(())
     /// # }
     /// ```

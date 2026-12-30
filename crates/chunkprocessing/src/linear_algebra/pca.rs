@@ -1,6 +1,42 @@
 use super::eigen::jacobi;
 use crate::{region::Result, types::filled, ImageError};
 
+/// Find the principal directions and variances of a complete set of aligned channels.
+///
+/// Use [Pca] instead when samples arrive in batches. This one-call version
+/// uses C+C² temporary Float64 elements regardless of the sample count.
+///
+/// * `components` — C ≥ 2 nonempty, equal-length channel slices.
+/// * `(values, rows)` — C descending population variances and C² entries
+///   of the corresponding unit directions, one direction per row.
+pub fn pca_into<T: Copy + Into<f64>>(
+    components: &[&[T]],
+    (values, rows): (&mut [f64], &mut [f64]),
+) -> Result<()> {
+    let c = components.len();
+    if c < 2 {
+        return Err(ImageError::Extent);
+    }
+    if values.len() != c || Some(rows.len()) != c.checked_mul(c) {
+        return Err(ImageError::Buffer);
+    }
+    let mut p = Pca::new(c)?;
+    p.update(components)?;
+    if p.count == 0 {
+        return Err(ImageError::Extent);
+    }
+    for (k, v) in p.products.iter_mut().enumerate() {
+        *v = covariance_entry(&p.sums, p.count as f64, k, *v);
+    }
+    jacobi::<true>(&mut p.products, values, rows, |x| x.hypot(1.))
+}
+
+#[inline]
+fn covariance_entry(sums: &[f64], n: f64, k: usize, product: f64) -> f64 {
+    let c = sums.len();
+    product / n - (sums[k / c] / n) * (sums[k % c] / n)
+}
+
 /// Running multichannel statistics for principal component analysis.
 pub struct Pca {
     sums: Vec<f64>,
@@ -67,10 +103,8 @@ impl Pca {
         if dst.len() != self.products.len() {
             return Err(ImageError::Buffer);
         }
-        let c = self.sums.len();
-        let n = self.count as f64;
         for (k, v) in dst.iter_mut().enumerate() {
-            *v = self.products[k] / n - (self.sums[k / c] / n) * (self.sums[k % c] / n);
+            *v = covariance_entry(&self.sums, self.count as f64, k, self.products[k]);
         }
         Ok(())
     }

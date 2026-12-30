@@ -27,9 +27,13 @@ The tables group operations by purpose. A dash means that the binding has no
 corresponding public call. Names on the same row can have different defaults,
 precision or workspace requirements. Check the linked contract before use.
 
+In the examples, `// true` in Rust and `# True` in Python mark the expected
+result of the comparison. A passing assertion prints nothing.
+
 ## Spatial indices and Cartesian components
 
-**Use ZYX to locate a voxel and XYZ to describe a vector at that voxel.**
+**Use XYZ for mathematical coordinates and ZYX for image storage and indexing.**
+Use named components wherever the order could be ambiguous.
 In a dense volume, X varies fastest. Each component of a gradient can
 occupy its own volume with the same shape and indexing.
 
@@ -37,8 +41,16 @@ occupy its own volume with the same shape and indexing.
 |---|---|
 | Volume shape | `[depth, height, width]` |
 | Voxel index | `[z, y, x]` |
+| Planar position | `Point2 { x, y }` for geometry, `point.yx()` for indexing |
+| Volume position | `Point3 { x, y, z }` for geometry, `point.zyx()` for indexing |
 | Gradient at that voxel | `[dx[z, y, x], dy[z, y, x], dz[z, y, x]]` |
 | Independent entries of a [symmetric matrix](#named-symmetric-matrices-in-rust) | `[xx, xy, xz, yy, yz, zz]` |
+
+A Rust [`Point3<T>`](reference/rust.md#typespoint3) names a location.
+Use `point.xyz()` for Cartesian calculations and `point.zyx()` to get
+the array coordinates. The two methods preserve the coordinate type,
+units and origin. For example, a peak at `Point3 { x: 3, y: 2, z: 1 }`
+occupies column 3 of row 2 in plane 1. Its array index is `[1, 2, 3]`.
 
 Some [derivative calls](#derivative-component-order) return one result
 per array axis. To use these results in Cartesian operations, reorder the
@@ -82,42 +94,116 @@ add no dispatch, copies or allocations.
 
 | Module | Operations |
 |---|---|
-| `types` | Borrowed views, windows, shapes, boundary rules (`Boundary`), pointwise operators, clamping, stretching, scalar conversions, binary images, `Vector3`, `SymmetricMatrix3` and complex samples. Common types such as `View` also live at the crate root. |
+| `types` | Borrowed views, windows, shapes, boundary rules (`Boundary`), pointwise operators, clamping, stretching, scalar conversions, binary images, Cartesian points, triangles, vectors, matrices, affine maps and complex samples. Common types such as `View` also live at the crate root. |
 | `convolution` | Fixed kernels, axis passes, correlation, Gaussian smoothing and box filters |
-| `derivatives` | Finite differences, Gaussian derivatives, gradients, Hessians, Laplacians, Sobel, structure tensor fields and their eigenpairs |
+| `derivatives` | Finite differences, Gaussian derivatives, gradients, Hessians, Laplacians, Sobel, structure tensor fields, eigenpairs and detector responses |
 | `median` | Exact cubic median on active axes and scratch sizing |
 | `morphology` | Extrema, structuring elements, footprint filters, connected components, bounding boxes and distance transforms |
 | `resampling` | Resize, interpolation, spline coefficients and spatial transforms |
 | `noise` | `RandomGenerator` for ordered draws |
 | `color` | Split, join, scale and map RGB channels |
 | `linear_algebra` | XYZ vector operations, outer products, PCA and symmetric eigensystems |
-| `reductions` | Histograms, ordered equalization, scalar statistics and projections |
-| `keypoints`, `registration` | Detector response fields, spatial and scale extrema, point matching and alignment |
+| `statistics` | Histograms, ordered equalization, scalar statistics and projections |
+| `geometry` | Locate extrema, trace zero crossings, intersect curves and surfaces, measure area and [draw geometry](#drawing-geometry) |
+| `registration` | [Point matching and plane alignment](#registering-planes-and-volumes-in-rust) |
 | `fft` | Complex sample operations. Enable the `fft` feature for `fft::Plan` and dense transform functions. |
 
-A detector response combines the components at each pixel. Selecting
-strict maxima then needs neighbors in space or scale. These calls stay in
-`keypoints` so their required planes and output indices are clear. A
+Compute a detector response with `derivatives`, then use `geometry` to
+[locate extrema](#locating-keypoints) in the resulting score field. A
 histogram or sum can instead combine partial results across disjoint regions.
 
 ### Vector fields and complex samples
 
-`types::Vector3<C>` names the array `[C; 3]` in XYZ order. The crate
-root also exports `Vector3`. A single vector can use `Vector3<f32>`.
-A field can borrow one slice per component. The same index in all
-three slices identifies one voxel.
+A Rust `Vector3` wraps an array in XYZ order. Use `Vector3([x, y, z])` for
+a single vector or group three component buffers to describe a field.
+The same index in the three buffers identifies one voxel.
 
 ```rust
-use chunkprocessing::{linear_algebra::magnitude_into, Vector3};
+use chunkprocessing::{Matrix3, Vector3};
 
-let field: Vector3<&[f32]> = [&[3., 0.], &[4., 0.], &[0., 2.]];
+let field = Vector3([[3., 0.], [4., 0.], [0., 2.]]);
+let v = field.as_slices();
 let mut lengths = [0.; 2];
-magnitude_into(field, &mut lengths)?;
-assert_eq!(lengths, [5., 2.]);
+v.magnitude_into(&mut lengths)?;
+assert_eq!(lengths, [5., 2.]); // true
+
+let rotation = Matrix3([[0., -1., 0.], [1., 0., 0.], [0., 0., 1.]]);
+let mut rotated = Vector3([[0.; 2]; 3]);
+v.project_into(rotation, rotated.as_mut_slices())?;
+assert_eq!(rotated.0[0], [-4., 0.]); // true
 ```
 
-Passing `[x, y, z]` directly works too. Each kernel validates the component
-lengths or view positions. No interleaving or allocation is required.
+For already borrowed slices use `let v: Vector3<&[f32]> = Vector3([x, y, z]);`.
+The kernels check lengths before writing. Components stay separate.
+Use `v.dot_into(reference, dst)`, `v.angle_into(reference, dst)` or
+`v.cross_into(reference, dst)` with a constant `Vector3<f32>`. To form a
+symmetric matrix at every position use `linear_algebra::outer_product3_into(v, dst)`.
+
+Use `Matrix2` for XY and `Matrix3` for XYZ. A matrix maps the origin to
+itself. Calling `matrix.with_translation([tx, ty])` or
+`matrix.with_translation([tx, ty, tz])` builds an `Affine2` or `Affine3`.
+The map stores its `linear` matrix and `translation` separately. Use
+`map.transform(point)` for a new point or import `linear_algebra::Transform`
+to call `points.transform_in_place(map)` on a whole slice.
+
+```rust
+use chunkprocessing::{Matrix2, Point2, SymmetricMatrix2};
+
+let rotation = Matrix2([[0., -1.], [1., 0.]]);
+let map = rotation.with_translation([3., 1.]);
+let p = Point2 { x: 2., y: 1. };
+let q = map.transform(p);
+assert_eq!(q.xy(), [2., 3.]); // true
+assert_eq!(map.inverse()?.transform(q), p); // true
+
+let h = SymmetricMatrix2::from_array([3., 1., 2.]); // xx, xy, yy
+assert_eq!(h.trace(), 5.); // true
+assert_eq!(h.determinant(), 5.); // true
+```
+
+### Combining affine transforms
+
+`Affine2` and `Affine3` use the coordinate origin. Apply maps in reading
+order with `a.then(b)`. This builds one map so a sequence of operations
+needs only one image interpolation. To rotate around a different point,
+translate it to the origin, rotate, then translate back.
+
+```rust
+use chunkprocessing::{Affine2, Affine3, Point2, Point3};
+use std::f64::consts::FRAC_PI_2;
+
+let turn = Affine2::translate([-3., -2.])
+    .then(Affine2::rotate(FRAC_PI_2)?)
+    .then(Affine2::translate([3., 2.]));
+assert_eq!(turn.transform(Point2::from([4., 2.])).xy(), [3., 3.]); // true
+
+let map = Affine3::scale([2., 1., 1.])
+    .then(Affine3::rotate([0., 0., 1.], FRAC_PI_2)?);
+assert_eq!(map.transform(Point3::from([1., 2., 3.])).xyz(), [-2., 2., 3.]); // true
+```
+
+Angles are radians. Positive rotation takes X toward Y in the plane and
+follows the right-hand rule about the supplied axis in space. A mirror
+takes a normal, so `Affine3::mirror([1., 0., 0.])?` reverses X across
+the YZ plane. For a shear, row i and column j specify how much of input
+coordinate j to add to coordinate i. For example,
+`Affine2::shear([[0., 0.5], [0., 0.]])?` adds half of Y to X.
+
+When `map` moves objects from source to destination, pass `map.inverse()?`
+to `affine_plane_into` or `affine_into` to look up each output sample.
+For `resample_into`, use `Mapping::from(map.inverse()?)` to convert the
+Cartesian map to array order. Registration already returns a sampling
+map in `fit.forward`.
+
+### Symmetric matrix fields
+
+For a symmetric planar field, borrow three components with `as_slices()`.
+Both matrix sizes support `trace_into` and `determinant_into` on fields.
+A symmetric matrix also provides `eigen()` for one Float64 matrix and
+`eigen_into`, `eigenvalues_into` and `eigenvector_into` for Float32 fields.
+Eigenvectors are rows in descending eigenvalue order.
+
+### RGB colors and complex samples
 
 To adjust RGB colors, pass one 256-entry byte lookup table per channel in
 red, green, blue order. The pixels stay interleaved. Rust borrows the tables
@@ -131,9 +217,9 @@ let keep = std::array::from_fn(|i| i as u8);
 let src = [10, 20, 30];
 let mut dst = [0; 3];
 map_rgb_into(&src, [&invert, &keep, &keep], &mut dst)?;
-assert_eq!(dst, [245, 20, 30]);
+assert_eq!(dst, [245, 20, 30]); // true
 map_rgb_into(&src, [&invert; 3], &mut dst)?;
-assert_eq!(dst, [245, 235, 225]);
+assert_eq!(dst, [245, 235, 225]); // true
 ```
 
 In .NET, `Native.MapRgbInto` takes the three tables consecutively in one
@@ -154,11 +240,11 @@ use chunkprocessing::types::{complex_from_cartesian_into, complex_from_polar_int
 
 let mut samples = [Complex32::default(); 2];
 complex_from_cartesian_into(&[3., 1.], &[4., -2.], &mut samples)?;
-assert_eq!(samples[0], Complex32::new(3., 4.));
+assert_eq!(samples[0], Complex32::new(3., 4.)); // true
 
 // Angles are in radians. Evaluate the polar conversion before rounding to Float32.
 complex_from_polar_into(&[2., 1.], &[0., std::f64::consts::PI], &mut samples)?;
-assert_eq!(samples[0], Complex32::new(2., 0.));
+assert_eq!(samples[0], Complex32::new(2., 0.)); // true
 ```
 
 Both helpers work without the `fft` feature and allocate no temporary storage.
@@ -238,10 +324,10 @@ write. `validate_sampling_source` checks the source metadata for point
 sampling and returns the same array. It neither reads pixels nor certifies
 the input for other filters.
 
-Python `API_REVISION` describes the wrapper. For revision 5 features,
-first require `getattr(cp, "API_REVISION", 0) >= 5`. Opening the backend
+Python `API_REVISION` describes the wrapper. For physical measurements,
+first require `getattr(cp, "API_REVISION", 0) >= 10`. Opening the backend
 checks native ABI 3, a sufficient native revision and the full set of
-required symbols once per cached selection. See the [revision 5 contract](../spec/python.md#selecting-a-numerical-backend)
+required symbols once per cached selection. See the [revision 10 contract](../spec/python.md#selecting-a-numerical-backend)
 and [dtype tables](../spec/scalar-types.md) for supported combinations.
 
 ### .NET
@@ -262,7 +348,7 @@ The assembly's XML documentation supplies member help to C# and F#
 editors. The [F# tests](../bindings/dotnet/scalar.fsx) show additional span calls.
 `Native.ApiRevision` identifies the managed numerical contract.
 `Native.IsAvailable` caches the checks for loading, ABI 3, minimum
-native API revision 5 and all managed numerical imports. Read
+native API revision 10 and all managed numerical imports. Read
 `Native.UnavailableReason` on failure. Always pair
 the wrapper with its native build. Check the [binding contract](../spec/bindings.md)
 before integrating a new build.
@@ -331,7 +417,8 @@ let src = View::new(&[1u16, 3, 5], shape)?;
 let kernel = Kernel::separable([&[0.5f32], &[2.], &[1.]])?;
 let mut out = [0; 3];
 kernel.convolve(src, ViewMut::new(&mut out, shape)?)?;
-assert_eq!(out, [0, 4, 4]); // Each pass rounds to the sample type.
+// Each pass rounds to the sample type.
+assert_eq!(out, [0, 4, 4]); // true
 
 let mut work = vec![0; kernel.required_workspace(shape)?];
 kernel.convolve_with_workspace(src, &mut work, ViewMut::new(&mut out, shape)?)?;
@@ -359,15 +446,15 @@ right and dilation looks left.
 use chunkprocessing::{Shape, morphology::Rectangle, Boundary, View, ViewMut};
 
 let rect = Rectangle {
-    size: [1, 1, 2], anchor: [0; 3], boundary: Boundary::Nearest, cval: 0u16,
+    size: [1, 1, 2], anchor: [0; 3], boundary: Boundary::Nearest,
 };
 let dims = Shape::new([1, 1, 4])?;
-let src = View::new(&[2, 7, 1, 5], dims)?;
+let src = View::new(&[2u16, 7, 1, 5], dims)?;
 let mut dst = [0; 4];
 rect.maximum(src, ViewMut::new(&mut dst, dims)?)?;
-assert_eq!(dst, [7, 7, 5, 5]);
+assert_eq!(dst, [7, 7, 5, 5]); // true
 rect.dilate(src, ViewMut::new(&mut dst, dims)?)?;
-assert_eq!(dst, [2, 7, 7, 5]);
+assert_eq!(dst, [2, 7, 7, 5]); // true
 ```
 
 All supported rectangle operations use the same scratch length. For a
@@ -398,14 +485,22 @@ let shape = Shape::new([3; 3])?;
 let src = View::new(&pixels, shape)?;
 let mut out = [0; 27];
 ball.dilate(src, ViewMut::new(&mut out, shape)?)?;
-assert_eq!(out.iter().sum::<u16>(), 7);
+assert_eq!(out.iter().sum::<u16>(), 7); // true
 ```
 
 At radius one the exact ball covers seven voxels. Select the faster
 directional algorithm with `let approx = ball.approximate();`. The
 zonohedral approximation covers eight with a half-grid anchor. Use
 `approx.required_workspace(...)` and `approx.passes(...)` for that algorithm.
-Both support radii 0–32 and zero exterior. Use `ball.xy()` for independent slices.
+Both support radii 0–32 and zero exterior.
+
+Use `ball.xy()` when each XY plane should be filtered as a separate 2D image.
+You still pass the entire volume. In the example above, replacing `ball.dilate`
+with `ball.xy().dilate` lights up five pixels in the middle plane and leaves
+both neighboring planes dark. This choice also matters for erosion of a
+single-plane mask. The 3D ball sees background above and below every pixel,
+while `ball.xy()` checks only neighbors in the image plane.
+
 A single exact dilation or erosion uses no scratch. A resident multi-pass
 operation needs one temporary volume. Supply it with `apply_with_workspace` to reuse storage.
 
@@ -424,7 +519,7 @@ let dst = BinaryViewMut::packed(&mut result, shape)?;
 let ball = Ball::new(1)?;
 let filter = BinaryFilter::Dilate;
 ball.apply_packed(src, filter, dst)?;
-assert_eq!(result, [3 << 62, 1]);
+assert_eq!(result, [3 << 62, 1]); // true
 ```
 
 To stream masks, iterate `for (op, pass) in ball.passes(filter)`.
@@ -450,26 +545,26 @@ select the approximation.
 ### Borrow full XY planes in Rust
 
 Use a [plane window](../spec/windows.md#full-xy-plane-windows) to borrow
-consecutive slices for binary morphology, fixed or axis convolution, median,
+consecutive planes for binary morphology, fixed or axis convolution, median,
 gradient, Hessian and Laplacian. Pass the global `Shape<3>` in ZYX order,
-the global index of the first slice and the slice table. The first index and
+the global index of the first plane and the plane table. The first index and
 the requested output `z` use `usize`. Extents use `u64`. Only the borrowed
 planes need to fit in memory. Both `BinaryPlaneWindow` and `PlaneWindow` expose
 the full volume dimensions through `shape()`.
 
 ```rust
-use chunkprocessing::{Ball, BinaryPlaneWindow, BinaryViewMut, Shape};
+use chunkprocessing::{Ball, BinaryPlaneWindow, BinaryViewMut, ImageError, Shape};
 
 let planes: [&[u8]; 3] = [&[0, 0], &[1, 0], &[0, 1]];
 let src = BinaryPlaneWindow::bytes(Shape::new([100, 1, 2])?, 40, &planes)?;
 let plane = Shape::new([1, 2])?;
-let line = Ball::new(1)?.approximate().decompose().nth(2).ok_or("missing Z pass")?; // +Z
+let line = Ball::new(1)?.approximate().decompose().nth(2).ok_or(ImageError::Kernel)?; // +Z
 let mut dst = [0; 2];
 for z in [40, 41] {
     line.dilate(src, z, BinaryViewMut::bytes(&mut dst, plane)?)?;
     // Consume this output before reusing dst.
 }
-assert_eq!(dst, [1, 1]);
+assert_eq!(dst, [1, 1]); // true
 ```
 
 This pass reads Z and Z + 1. The input covers `40..43`, so a request for
@@ -495,7 +590,7 @@ let taps = [0.25, 0.5, 0.25];
 let kernel = View::new(&taps, Shape::new([3, 1, 1])?)?;
 let mut dst = [0.; 2];
 convolve_plane_into(src, 41, kernel, &mut dst)?;
-assert_eq!(dst, [3., 4.]);
+assert_eq!(dst, [3., 4.]); // true
 ```
 
 For an axis pass confined to one XY plane, use
@@ -504,7 +599,7 @@ For an axis pass confined to one XY plane, use
 for this pass and the explicit XY derivative stencils. For example,
 `Boundary::Nearest` repeats the nearest edge sample. These derivative
 stencils use zero beyond the supplied Z domain. Registration's
-`slice_shift(fixed, moving, radius, fraction)` similarly infers the common
+`fit_plane_translation(fixed, moving, radius, fraction)` similarly infers the common
 shape from two input views. These calls require contiguous planes at the
 origin and ignore unused capacity. Strict keypoint selectors take the
 common `Shape<2>` once for all the response planes.
@@ -525,8 +620,8 @@ import chunkprocessing as cp
 src = np.zeros((3, 5, 7), dtype=np.uint16)
 src[1, 2, 3] = 100
 dst = np.empty_like(src)
-assert cp.maximum_into(src, dst) is dst
-assert np.count_nonzero(dst) == 27
+assert cp.maximum_into(src, dst) is dst  # True
+assert np.count_nonzero(dst) == 27  # True
 ```
 
 ### Rust with borrowed views
@@ -549,7 +644,7 @@ fn main() -> Result<(), ImageError> {
     let mut dst = [0u16; 105];
     maximum_into(View::new(&src, shape)?, [true; 3],
                  ViewMut::new(&mut dst, shape)?)?;
-    assert_eq!(dst.iter().filter(|&&v| v != 0).count(), 27);
+    assert_eq!(dst.iter().filter(|&&v| v != 0).count(), 27); // true
     Ok(())
 }
 ```
@@ -662,10 +757,10 @@ import chunkprocessing as cp
 
 src = np.array([[2**53, 2**53 + 1]], np.uint64)
 mask = cp.threshold_into(src, 2**53, np.empty(src.shape, bool))
-assert mask.tolist() == [[False, True]]
+assert mask.tolist() == [[False, True]]  # True
 coords = np.array([[0.0], [0.5]])
 out = cp.sample_into(src, coords, 1, "constant", 0, np.empty(1, np.uint64))
-assert int(out[0]) == 2**53 + 1
+assert int(out[0]) == 2**53 + 1  # True
 ```
 
 For sampling use order 0 for identifiers or order 1 for intensities.
@@ -699,7 +794,7 @@ fn main() -> Result<(), ImageError> {
     let src = Window::slabs(Shape::new([40, 1, 1])?, 0, &planes)?;
     let mut dst = [0u16];
     maximum_windowed_into(src, [true; 3], ViewMut::new(&mut dst, plane)?.at([17, 0, 0])?)?;
-    assert_eq!(dst, [9]);
+    assert_eq!(dst, [9]); // true
     Ok(())
 }
 ```
@@ -724,7 +819,7 @@ For workspace sizing in .NET, use `MedianRequirementsFor`,
 [Window contracts](../spec/windows.md) cover uneven slabs, multidimensional
 grids and missing coverage. Python accepts consecutive full-XY slabs with `cp.window`.
 
-For slice-wise binary morphology in development builds, choose
+For plane-wise binary morphology in development builds, choose
 `Native.BinaryPlanXY(BinaryFilter.Erode, 1u)` or Rust
 `Ball::new(1)?.approximate().xy().passes(BinaryFilter::Erode)`. The projected signed lines read
 only the selected plane and use zero exterior in X and Y. The existing
@@ -755,7 +850,7 @@ middle = np.array([10, 20], dtype=np.uint16).reshape(2, 1, 1)
 window = cp.window(src.shape, [middle], first_z=1)
 part = np.empty((3, 1, 1), dtype=src.dtype)
 window.resize_into(dst.shape, 2, part)
-np.testing.assert_array_equal(part, dst[2:5])
+np.testing.assert_array_equal(part, dst[2:5])  # True
 ```
 
 ```csharp
@@ -788,7 +883,7 @@ fn main() -> Result<(), ImageError> {
     let mut part = [0; 3];
     resampling::resize_windowed_into(w, target, Interpolation::Linear,
                           ViewMut::new(&mut part, Shape::new([3, 1, 1])?)?.at([2, 0, 0])?)?;
-    assert_eq!(part, dst[2..5]);
+    assert_eq!(part, dst[2..5]); // true
     Ok(())
 }
 ```
@@ -820,7 +915,7 @@ Labeling and edits take the whole domain and omit Z.
 | `structure_tensor_into` | `structure_tensor_into` | `StructureTensorInto` |
 | `resampling::crop_into`, `resampling::resize_into`, `resampling::affine_into` | `crop_into`, `resize_into`, `affine_into` | `CropInto<T>`, `ResizeInto`, `AffineInto` |
 | `morphology::connected_components_into`, `morphology::label_into` | `label_into` | `ConnectedComponentsInto` for six-connected bytes |
-| `morphology::edit_into`, `morphology::signed_distance_into` | `edit_into`, `signed_distance_into` | `EditInto`, `SignedDistanceInto` |
+| `morphology::remove_small_objects`, `morphology::fill_holes`, `morphology::signed_distance_into` | `edit_into`, `signed_distance_into` | `EditInto`, `SignedDistanceInto` |
 
 - Each slab is a contiguous, positive-depth ZYX block with the complete XY
   shape. Python accepts a list or tuple of arrays and retains references
@@ -1006,7 +1101,7 @@ To change only integer conversion, use
 `GaussianNumerics { rounding: Rounding::NearestEven, ..Default::default() }`. See the [independent settings and workspace formulas](../spec/operations/gaussian-3d.md#rust-calls).
 
 **Physical boundaries.** On a resident volume,
-`plan.boundary(Boundary::Periodic)` reads the last slice before the first.
+`plan.boundary(Boundary::Periodic)` reads the last plane before the first.
 A window using global coordinates must cover the whole axis if it wraps.
 Internal seams always use real neighbors.
 
@@ -1107,7 +1202,7 @@ dst = np.empty_like(src)
 n = cp.median_preferred_scratch_len(src.shape, src.dtype, 2)
 work = np.empty(n, dtype=src.dtype)
 cp.median_into(src, 2, dst, scratch=work)
-assert dst[2, 2, 2] == 62 and dst[0, 0, 0] == 0
+assert dst[2, 2, 2] == 62 and dst[0, 0, 0] == 0  # True
 ```
 
 **Rust**
@@ -1121,7 +1216,7 @@ let input = View::new(&src, shape)?;
 let mut dst = [0u16; 125];
 let output = ViewMut::new(&mut dst, shape)?;
 median::median_into(input, 2, output)?;
-assert_eq!((dst[62], dst[0]), (62, 0));
+assert_eq!((dst[62], dst[0]), (62, 0)); // true
 ```
 
 **C#**
@@ -1173,14 +1268,73 @@ plan = cp.median_plan(src.dtype, size=3, boundary="reflect")
 work = np.empty(plan.workspace(src.shape), dtype=plan.workspace_dtype)
 dst = np.empty_like(src)
 plan.apply_into(src, dst, work)
-assert dst[2, 3] == 17
+assert dst[2, 3] == 17  # True
 ```
+
+## Registering planes and volumes in Rust
+
+For a known linear map, `matrix.transform(point)` returns a new point.
+To translate it as well, use `let map = matrix.with_translation(offset);`
+and call `map.transform(point)`. The resulting `Affine2` or `Affine3`
+keeps the matrix in `map.linear` and the offset in `map.translation`.
+Both follow Cartesian XY or XYZ order, even when the image is indexed
+in YX or ZYX order. Use `map.inverse()?` to reverse the mapping.
+
+Use `registration::register_plane` for two sets of XY landmarks or
+`registration::register` for XYZ landmarks. The points can arrive in
+different orders. The search starts by aligning the two centroids and
+then adjusts the linear coefficients and translation. It finds a local
+fit, so check the final distance and convergence.
+
+The forward map takes a fixed position to the corresponding moving
+position. This is the direction needed to sample the moving image on the
+fixed grid. Here the moving landmarks lie one pixel farther right.
+
+```rust
+use chunkprocessing::{Point2, Shape, View, ViewMut};
+use chunkprocessing::registration::{register_plane, Options};
+use chunkprocessing::resampling::{affine_plane_into, Interpolation};
+
+let fixed = [[0., 0.], [2., 0.], [0., 1.]].map(Point2::from);
+let moving = [[1., 1.], [1., 0.], [3., 0.]].map(Point2::from);
+let fit = register_plane(&fixed, &moving, Options::default())?;
+assert_eq!(fit.forward.translation, [1., 0.]); // true
+
+let src = View::new(&[0u8, 1, 2, 3, 0, 4, 5, 6], Shape::new([2, 4])?)?;
+let mut aligned = [0; 6];
+let dst = ViewMut::new(&mut aligned, Shape::new([2, 3])?)?;
+affine_plane_into(src, fit.forward, Interpolation::Nearest, dst)?;
+assert_eq!(aligned, [1, 2, 3, 4, 5, 6]); // true
+```
+
+For a stack, repeat this call for each pair of planes. The caller chooses
+the reference plane and whether to accumulate transforms. The fit stores
+one transformed landmark list and reuses matching workspace across iterations.
+Equal set sizes require linear storage. Unequal sizes require one distance
+and index per pair plus two mass arrays. Applying the transform needs
+only the input and output planes. Use bilinear interpolation for fractional
+positions or nearest sampling for labels. Outside samples are zero.
+
+With known correspondences, `register_plane_ransac` fits the first point of each pair
+to the second using candidate triples you provide. For moving-to-fixed
+pairs, use `fit.transform.inverse()?` to sample the moving image.
+For two Float32 planes without landmarks, use
+`fit_plane_translation(fixed, moving, radius, fraction)`. It estimates the
+integer translation to apply to the moving plane and leaves both inputs untouched.
+For example, if the moving features lie one pixel farther right, the fitted
+shift is `[-1, 0]`. The corresponding sampling offset is `[1, 0]`.
+See [registration conventions](../spec/operations/registration.md).
 
 ## Resampling
 
 Import resize, crop, affine transforms, coordinate maps and splines from
 `chunkprocessing::resampling`. Use `resize_into` for endpoint alignment
 and `resample_into` for an explicit `Mapping`, boundary rule and fill value.
+
+Python's `shear_plan` accepts integer shifts in ZYX order. It converts
+these to an affine map and samples with `affine_plan` arithmetic. The
+[rounding example](../spec/operations/qim3d-extensions.md#exterior-weights-and-shear)
+shows why separate coordinate generation with NumPy can differ at a tie.
 
 **Resize a volume.** Use `resampling::resize_into(src, Interpolation::Linear, dst)`
 for endpoint-aligned trilinear interpolation. The same rule is bilinear
@@ -1200,8 +1354,9 @@ slices, broadcast strides and strided destinations are unsupported.
 | Computation | Rust | Python | .NET |
 |---|---|---|---|
 | [Endpoint resize](../spec/operations/geometry.md) | `resampling::resize_into`, `resampling::resize_windowed_into` | `resize_into` | `ResizeInto`, `ResizeWindowInto` |
+| [Planar affine registration](#registering-planes-and-volumes-in-rust) | `registration::register_plane`, `resampling::affine_plane_into` | — | — |
 | [Crop and inverse affine](../spec/operations/geometry.md) | `resampling::crop_into`, `resampling::affine_into` | `crop_into`, `affine_into` | `CropInto`, `AffineInto` |
-| [Spacing and Euler transforms](../spec/operations/stack-planes.md) | `resampling::resample_2d_into`, `resize_pair_into`, `euler_2d_into` | — | `Resample2DInto`, `ResizePairInto`, `Euler2DInto` |
+| [Spacing and Euler transforms](../spec/operations/stack-planes.md) | `resampling::resample_plane_into`, `resize_pair_into`, `euler_plane_into` | — | `Resample2DInto`, `ResizePairInto`, `Euler2DInto` |
 | [Coordinate interpolation](../spec/operations/dense-spatial.md) and [prefiltered splines](../spec/operations/qim3d-extensions.md#prefiltered-splines) | `resampling::resample_into`, `resampling::Spline` | `zoom_plan`, `affine_plan`, `rotate_plan`, `sample_into`, `shear_plan` | — |
 
 For interpolation plans, allocate `plan.output_shape` and pass
@@ -1223,12 +1378,24 @@ use the plane scan and equivalence calls below.
 |---|---|---|---|
 | [Radius-one extrema](../spec/windows.md) | `maximum_into`, `minimum_into` with axis flags | `maximum_into`, `minimum_into` on ZYX | `MaximumInto`, `MinimumInto`, UInt16 `MaximumPlaneInto` |
 | [Footprint ranks and grayscale morphology](../spec/operations/array-filters.md) | `morphology::Neighborhood`, `morphology::Rectangle` | `median_plan`, `grey_plan` | — |
-| [Binary line passes](../spec/operations/binary-morphology.md) | `Ball::passes`, `Ball::xy`, `Ball::branches` | — | `BinaryPlan`, `BinaryPlanXY`, `BinaryPass.ApplyInto`, `BinaryPass.ApplyPackedInto` |
-| [Connected components](../spec/operations/array-round-two.md#objects) | `morphology::connected_components_into`, `morphology::label_workspace_len`, `morphology::label_into`, `morphology::boxes_into`, `morphology::boxes_rank_into` | `label_workspace_len`, `label_into`, `boxes_into` | `ConnectedComponentsInto`, `ConnectedComponentsWindowInto` |
-| [Object edits](../spec/operations/objects.md) | `morphology::edit_into`, `morphology::edit_windowed_into` | `edit_into` | `EditInto` |
+| [Binary line passes](../spec/operations/binary-morphology.md) | `Ball::passes`, `Ball::xy`, `Ball::branches`, `BinaryDifference` | — | `BinaryPlan`, `BinaryPlanXY`, `BinaryPass.ApplyInto`, `BinaryPass.ApplyPackedInto` |
+| [Connected components](../spec/operations/array-round-two.md#objects) | `morphology::connected_components_into`, `morphology::label_workspace_len`, `morphology::label_into`, `morphology::bounding_boxes_into` | `label_workspace_len`, `label_into`, `boxes_into` | `ConnectedComponentsInto`, `ConnectedComponentsWindowInto` |
+| [Small objects and holes](../spec/operations/objects.md#removing-small-objects-and-filling-holes) | `morphology::remove_small_objects`, `morphology::fill_holes` | `edit_into` | `EditInto` |
 | [Six-connected plane scans](../spec/operations/slab-labels.md) | `morphology::slab_parent_len`, `label_plane_into`, `merge_label_faces`, `compact_labels`, `remap_labels` | — | `LabelParentLength`, `TryLabelPlaneInto`, `MergeLabelFaces`, `CompactLabels`, `RemapLabels` |
 | [Unsigned distance to zero](../spec/operations/dense-spatial.md) | `morphology::edt_into` | `edt_into` | — |
 | [Banded signed distance](../spec/operations/stack-planes.md) | `morphology::signed_distance_into`, `morphology::signed_distance_windowed_into`, `morphology::signed_distance_planes_into` | `signed_distance_into` | `SignedDistanceInto`, `SignedDistanceSlabInto` |
+
+**Small objects and holes.** Both operations use face connectivity and count
+voxels. For example, `remove_small_objects(src, 10, dst)` clears foreground
+components of up to ten voxels. `fill_holes(src, 10, 255, dst)` writes 255
+into enclosed background components of up to ten voxels. Any connection to
+an outer face keeps a background component open. All other bytes are preserved.
+
+Rust provides `_with_workspace_into` variants for reusable label, parent and
+size buffers. Use `remove_small_objects_windowed_into` or
+`fill_holes_windowed_into` when the complete volume spans multiple borrowed
+chunks. Python and .NET select removal with a zero fill byte and filling
+with a nonzero byte.
 
 **Unsigned Euclidean distance in Rust** uses `morphology::edt_into(src, dst)`.
 Use contiguous zero-origin views of equal ZYX shape. The source defines
@@ -1242,14 +1409,16 @@ let dims = Shape::new([1, 2, 3])?;
 let mask = View::new(&[0u8, 1, 1, 1, 1, 1], dims)?;
 let mut distances = [0.; 6];
 morphology::edt_into(mask, ViewMut::new(&mut distances, dims)?)?;
-assert_eq!(distances[5], 5f64.sqrt());
+assert_eq!(distances[5], 5f64.sqrt()); // true
 ```
 
-For bounding boxes use `morphology::boxes_into(labels, starts, stops, present)`
+For bounding boxes use `morphology::bounding_boxes_into(labels, starts, stops, present)`
 with a contiguous, zero-origin label view. The three output tables have
-one row per requested label. For YX tables use `boxes_rank_into` with
-label extents `[height, width, 1]`. Python callers keep
-`cp.edt_into(mask, distances, work=None)` and `cp.boxes_into`.
+one row per requested label. Rust infers the number of coordinates from
+the view and the output rows. A plane of shape `[height, width]` gives YX
+bounds. A volume of shape `[1, height, width]` retains all three ZYX
+coordinates. Starts are inclusive and stops are exclusive. Rust supports
+one through four axes. Python accepts YX and ZYX arrays in `cp.boxes_into`.
 
 **Six-connected plane scans (development build).** Borrow one nonzero
 byte mask and the previous provisional label plane. Use independently
@@ -1278,20 +1447,27 @@ starts = np.empty((n, 2), np.intp)
 stops = np.empty_like(starts)
 present = np.empty(n, bool)
 cp.boxes_into(labels, n, starts, stops, present)
-assert n == 1 and tuple(stops[0]) == (3, 3)
+assert n == 1 and tuple(stops[0]) == (3, 3)  # True
 ```
 
 ## Measurements and features
 
 | Computation | Rust | Python | .NET |
 |---|---|---|---|
-| [Statistics, projections and covariance](../spec/operations/typed-spans.md) | `reductions::Statistics::of`, `accumulate_projection`, `Moments3` | — | `StatisticsOf`, `Merge`, `AccumulateProjection`, `UpdateCovariance3`, `Covariance3Into` |
-| [Histogram counts](../spec/operations/typed-spans.md) | `reductions::histogram_into`, `accumulate_histogram_into`, `binned_into`, `accumulate_binned_into`, `merge_counts_into` | — | `HistogramInto`, `AccumulateHistogramInto`, `AccumulateBinnedInto`, `MergeCounts` |
-| [Histogram queries](#histogram-queries) | `reductions::HistogramView` methods `otsu_threshold`, `moments_threshold`, `quantile` | — | `HistogramView` with `Native.OtsuThreshold`, `Native.MomentsThreshold`, `Native.Quantile` |
+| [Statistics, projections and covariance](../spec/operations/typed-spans.md) | `statistics::Statistics::of`, `accumulate_projection`, `Moments3` | — | `StatisticsOf`, `Merge`, `AccumulateProjection`, `UpdateCovariance3`, `Covariance3Into` |
+| [Histogram counts](#counting-pixels-in-a-view) | `View` methods `histogram_into`, `accumulate_histogram_into`, `binned_into`, `accumulate_binned_into` and `statistics::merge_counts_into` | — | `HistogramInto`, `AccumulateHistogramInto`, `AccumulateBinnedInto`, `MergeCounts` |
+| [Histogram queries](#histogram-queries) | `statistics::HistogramView` methods `otsu_threshold`, `moments_threshold`, `quantile` | — | `HistogramView` with `Native.OtsuThreshold`, `Native.MomentsThreshold`, `Native.Quantile` |
 | [Gradients and Hessians](../spec/operations/array-analysis.md) | `derivatives::Operator`, `derivatives` plane stencils | `gradient_into`, `hessian_into`, [direct stencils](#paired-operations) | `GradientInto`, `HessianInto`, `GradientPlaneInto`, `HessianPlaneInto`, `LaplacianPlaneInto` |
-| [Symmetric 3×3 matrices](../spec/operations/batched-eigen.md) | `linear_algebra::symmetric_eigenvalues3_into`, `symmetric_eigenvector3_into`, `symmetric_eigensystem3_into` | Same three function names | `SymmetricEigenvalues3Into`, `SymmetricEigenvector3Into`, `SymmetricEigensystem3Into` |
+| [Symmetric 3×3 matrices](../spec/operations/batched-eigen.md) | `s.eigenvalues_into`, `s.eigenvector_into`, `s.eigen_into` | `symmetric_eigenvalues3_into`, `symmetric_eigenvector3_into`, `symmetric_eigensystem3_into` | `SymmetricEigenvalues3Into`, `SymmetricEigenvector3Into`, `SymmetricEigensystem3Into` |
 | [Structure tensor](../spec/operations/keypoints.md) | `structure_tensor_into`, `StructureTensor`, `derivatives::Operator` | `structure_tensor_into`, `tensor_plan` | `StructureTensorInto`, `PlanTensorKeypoints`, `OuterProduct3Into` and axis passes |
-| [Interest points](../spec/operations/keypoints.md#hessian-log-and-dog) | `keypoints` | — | `PlanKeypointGaussian`, `TensorResponse3Into`, `HessianResponse3Into`, `StrictMaximaPlaneInto`, `StrictScaleExtremaPlaneInto` |
+| [Detector responses](../spec/operations/keypoints.md#response) | `derivatives::harris_response3_into`, `forstner_response3_into`, `hessian_response3_into` | — | `PlanKeypointGaussian`, `TensorResponse3Into`, `HessianResponse3Into` |
+| [Isosurfaces](../spec/operations/surface.md) | `View::marching_tetrahedra`, `marching_tetrahedra_plane_into`, `View::surface_caps` | — | `MarchingTetrahedraPlaneInto`, `SurfaceCapsPlaneInto` |
+| [Physical measures](#measuring-geometry-and-masks) | `line.length`, `curve.length`, `triangle.surface_area`, `mesh.surface_area`, `mask.volume` | `length`, `surface_area`, `volume` | `Length`, `SurfaceArea`, `Volume` |
+| [Drawing](../spec/operations/drawing.md) | `geometry::Draw`, `geometry::ZOrder` | `draw_into`, `z_order`, `sort_by_z_in_place` | `DrawInto`, `ZOrder`, `SortByZInPlace` |
+| [Subpixel geometry](../spec/operations/zero-geometry.md) | `View::zero_lines`, `View::zero_surface`, `intersect_lines_into`, `intersect_surfaces_into`, `intersect_line_surface_into`, `linear_algebra::Transform` | `intersect_lines_into`, `intersect_line_surface_into`, `intersect_surfaces_into`, `transform_in_place` | `IntersectLinesInto`, `IntersectLineSurfaceInto`, `IntersectSurfacesInto`, `TransformInPlace` |
+| [Subpixel stationary points](../spec/operations/stationary.md) | `View::extrema`, `View::extrema_into`, `PlaneWindow::extrema_plane_into`, `View::hessian_at` | `extrema_into`, `window.extrema_into`, `hessian_at`, `window.hessian_at` | `ExtremaInto`, `ExtremaPlaneInto`, `HessianAtInto`, `HessianPlaneAtInto` |
+| Matrix invariants | `m.determinant()`, `m.trace()` | `determinant`, `trace` | `Determinant`, `Trace` |
+| [Discrete interest points](../spec/operations/keypoints.md#spatial-selection) | `View::fast_extrema`, `View::scale_extrema`, their `_into` methods and plane variants | — | `StrictMaximaPlaneInto`, `StrictScaleExtremaPlaneInto` |
 
 ### Derivative component order
 
@@ -1325,7 +1501,7 @@ let src = View::new(&[0_f32, 1., 2., 3., 4.], shape)?;
 let mut dst = [0_f32; 5];
 let dx = Partial::new(Axis::X, 1)?.boundary(Boundary::Nearest);
 dx.convolve(src, ViewMut::new(&mut dst, shape)?)?;
-assert_eq!(dst, [0.5, 1., 1., 1., 0.5]);
+assert_eq!(dst, [0.5, 1., 1., 1., 0.5]); // true
 
 let smooth_dx = GaussianPartial::new([1.; 3], [0, 0, 1])?.boundary(Boundary::Reflect);
 smooth_dx.convolve(src, ViewMut::new(&mut dst, shape)?)?;
@@ -1372,9 +1548,9 @@ let src = View::new(&[0.0f32, 1.0, 2.0, 3.0, 4.0], shape)?;
 let operator = Operator::new(Kind::Gradient, Method::Centered4, 1.0, 0.0)?;
 let [mut dz, mut dy, mut dx] = [[0.0; 5]; 3];
 operator.apply(src, &mut [&mut dz, &mut dy, &mut dx])?;
-assert_eq!(dz, [0.0; 5]);
-assert_eq!(dy, [0.0; 5]);
-assert!(dx[2] > 0.0);
+assert_eq!(dz, [0.0; 5]); // true
+assert_eq!(dy, [0.0; 5]); // true
+assert!(dx[2] > 0.0); // true
 ```
 
 The ramp varies only along X, so only the third output contains a nonzero
@@ -1477,7 +1653,7 @@ let matrix = SymmetricMatrix3::<f64> {
             yy: 5., yz: 3.,
                     zz: 6.,
 };
-assert_eq!(matrix.into_array(), [4., 1., 2., 5., 3., 6.]);
+assert_eq!(matrix.into_array(), [4., 1., 2., 5., 3., 6.]); // true
 ```
 
 For a field of matrices, each component holds one value per voxel.
@@ -1487,7 +1663,7 @@ holds the identity matrix. The kernel borrows all six buffers directly
 and writes one score per voxel.
 
 ```rust
-use chunkprocessing::{keypoints::{tensor_response3_into, TensorResponse}, SymmetricMatrix3};
+use chunkprocessing::{derivatives::forstner_response3_into, SymmetricMatrix3};
 
 let t: SymmetricMatrix3<[f32; 2]> = SymmetricMatrix3 {
     xx: [4., 1.], yy: [5., 1.], zz: [6., 1.],
@@ -1495,8 +1671,8 @@ let t: SymmetricMatrix3<[f32; 2]> = SymmetricMatrix3 {
 };
 let input: SymmetricMatrix3<&[f32]> = t.as_slices();
 let mut scores = [0.; 2];
-tensor_response3_into(input, TensorResponse::Forstner, &mut scores)?;
-assert_eq!(scores, [70. / 15., 1. / 3.]);
+forstner_response3_into(input, &mut scores)?;
+assert_eq!(scores, [70. / 15., 1. / 3.]); // true
 ```
 
 A Rust slice `&[T]` borrows a contiguous sequence of samples of type `T`
@@ -1508,15 +1684,457 @@ lets a kernel write directly into the six buffers of a mutable field.
 
 | Rust component storage | Used by |
 |---|---|
-| `SymmetricMatrix3<&[f32]>` | `tensor_response3_into`, `hessian_response3_into` and the three batched eigensolvers |
+| `SymmetricMatrix3<&[f32]>` | `harris_response3_into`, `forstner_response3_into`, `hessian_response3_into` and the three batched eigensolvers |
 | `SymmetricMatrix3<&mut [f32]>` | `linear_algebra::outer_product3_into`, `derivatives::hessian_plane_into` and its explicit boundary variant |
 | `SymmetricMatrix3<ViewMut<f32, 3>>` | `structure_tensor_into` and `StructureTensor::apply` with six matching output regions |
-| `SymmetricMatrix3<f64>` | `linear_algebra::eigen3` for one matrix |
+| `SymmetricMatrix3<f64>` | `matrix.eigen()` for one matrix |
 
 If you already have an array of six components, use
 `SymmetricMatrix3::from_array(entries)`. Both `from_array` and `into_array`
 use the upper triangle in row order, `[xx, xy, xz, yy, yz, zz]`.
 For borrowed components, only the slice descriptors move.
+
+For one matrix, `matrix.trace()` and `matrix.determinant()` return Float64
+numbers. For a field of matrices, use `field.trace_into(dst)` or
+`field.determinant_into(dst)` with one Float64 destination per sample.
+For one symmetric matrix, `let (values, rows) = matrix.eigen()?;` returns
+descending eigenvalues and a `Matrix3` with the matching unit directions
+as rows. These fixed-size results need no heap storage.
+
+### Principal component analysis in Rust
+
+For channels already in memory, call `pca_into` once. The sample at a
+given index in every channel forms one observation.
+
+```rust
+use chunkprocessing::linear_algebra::pca_into;
+
+let mut variance = [0.; 2];
+let mut directions = [0.; 4];
+pca_into(&[&[0., 2.], &[4., 4.]], (&mut variance, &mut directions))?;
+assert_eq!(variance, [1., 0.]); // true
+```
+
+For C channels, supply C variances and C² direction entries in row order.
+The largest population variance comes first. Temporary storage is C+C²
+Float64 values, independent of image size. For streamed observations use
+`linear_algebra::Pca::new(c)`, call `update` for each batch and finish
+with `solve_into` or `solve_with_workspace_into`.
+
+### Locating keypoints
+
+First compute a score per voxel. In `derivatives`, choose
+`harris_response3_into(tensor, k, dst)` to penalize the cubed trace or
+`forstner_response3_into(tensor, dst)` to divide the determinant by the
+trace. The latter returns zero for traces at or below 1e-12.
+For a Hessian, `hessian_response3_into(hessian, kind, sigma, dst)` scores
+blobs, tubes or sheets. All three read the six component slices directly.
+
+For subpixel locations, call `src.extrema()?` on a scalar volume.
+It computes three centered partials at the corners of each cell and
+solves for their simultaneous zero inside each of six tetrahedra.
+It samples the Hessian only at the hits. No gradient volume, contour
+or surface mesh is materialized. Each axis needs at least four samples.
+The detector searches the interior with a one-sample halo.
+
+```rust
+use chunkprocessing::{geometry::CriticalKind, Shape, View};
+
+let field: [f64; 64] = std::array::from_fn(|i| {
+    let [x, y, z] = [i % 4, i / 4 % 4, i / 16].map(|v| v as f64);
+    (x - 1.25).powi(2) + (y - 1.5).powi(2) + (z - 1.75).powi(2)
+});
+let src = View::new(&field, Shape::new([4; 3])?)?;
+let hits = src.extrema()?;
+assert_eq!(hits[0].position.xyz(), [1.25, 1.5, 1.75]); // true
+assert_eq!(hits[0].kind, CriticalKind::Minimum); // true
+let h = src.hessian_at(hits[0].position)?;
+assert_eq!((h.trace(), h.determinant()), (6., 8.)); // true
+```
+
+The result includes the three descending eigenvalues. All negative
+means a maximum, all positive a minimum, and mixed signs indicate a
+saddle. If any eigenvalue is numerically zero, `CriticalKind::Degenerate`
+takes precedence. The cutoff is 128 times Float64 epsilon times the
+largest absolute eigenvalue.
+Flat regions have no isolated zero. Classification describes the
+interpolated Hessian of the sampled image. For noisy fields, apply
+smoothing explicitly at the scale of interest before detection.
+
+For bounded Rust output, use `src.extrema_into(first_cell, &mut dst)?`
+with at least six records. Start at zero and read `dst[..batch.written]`
+after each call. Resume at `batch.next_cell` until it is `None`. For
+the Hessian alone, `src.hessian_at_into(point, &mut entries)?` writes
+six Float64 entries in XX, XY, XZ, YY, YZ, ZZ order.
+
+In Python, reuse a structured array to bound the number of records
+held at once. The result uses global XYZ coordinates.
+
+```python
+import chunkprocessing as cp
+import numpy as np
+
+z, y, x = np.indices((4, 4, 4))
+field = (x - 1.25)**2 + (y - 1.5)**2 + (z - 1.75)**2
+out = np.empty(256, dtype=cp.critical_point_dtype())
+first = 0
+while first is not None:
+    written, first = cp.extrema_into(field, out, first)
+    for hit in out[:written]:
+        print(hit["position"], hit["eigenvalues"], hit["kind"])
+```
+
+For streaming, borrow four consecutive full XY planes from z−1 through
+z+2. Use lower cell layers 1 through depth−3. Start each layer at cell
+zero, reserve at least six records and resume at the next cell until
+complete. In Rust, call `window.extrema_plane_into(z, first_cell, &mut dst)?` on a `PlaneWindow`.
+In Python, call `window.extrema_into(z, out, first_cell)` on a
+`cp.window` covering those planes. Thick slabs can span multiple layers.
+In .NET, `Native.ExtremaPlaneInto<T>` takes the global shape, four
+plane descriptors, z, cursor and destination. Each hit occupies 56 bytes
+in the bindings. For a full Hessian use the same planes with
+Rust `window.hessian_plane_at(point)`, Python `window.hessian_at` or `Native.HessianPlaneAtInto<T>`. See the
+[stationary point contract](../spec/operations/stationary.md) for
+face ownership, numerical tolerances and singular systems.
+
+#### Fast grid selection
+
+Use `src.fast_extrema(kind, threshold)` for integer sample coordinates with an
+explicit score cutoff. A strict peak must exceed all
+26 neighbors. A trough must be lower than all of them. The threshold
+includes equality, but a tie with a neighbor disqualifies the point.
+The detector skips the six image faces and returns a `Vec<Point3<usize>>`
+of zero-based voxel positions. The list follows scan order, with X
+varying fastest, then Y, then Z.
+
+```rust
+use chunkprocessing::{geometry::CriticalKind, Point3, Shape, View};
+
+let mut scores = [0_f32; 60];
+scores[33] = 5.;
+let src = View::new(&scores, Shape::new([3, 4, 5])?)?;
+let peaks = src.fast_extrema(CriticalKind::Maximum, 5.)?;
+assert_eq!(peaks, [Point3 { x: 3, y: 2, z: 1 }]); // true
+assert_eq!(peaks[0].xyz(), [3, 2, 1]); // true
+assert_eq!(peaks[0].zyx(), [1, 2, 3]); // true
+```
+
+Choose `CriticalKind::Minimum` for troughs at or below the threshold.
+`CriticalKind::Unknown` applies the threshold to the absolute score and tests
+both directions independently of sign. A NaN center never qualifies.
+NaN neighbors are ignored. `Unknown` leaves the search polarity open.
+The Hessian classifier never reports it. Fast selection rejects `Saddle`
+and `Degenerate` because those require curvature information.
+
+To select points in a difference-of-Gaussians pyramid, call
+`current.scale_extrema(Some(lower), Some(upper), contrast)` once
+per scale. Supply `None` on the missing side at either endpoint. At least
+one adjacent scale is required. The result contains coordinates in
+`current` only. Keep the scale index alongside the list.
+
+Both volume methods allocate only the coordinate list. To reuse storage
+for as few as one point, use `src.fast_extrema_into` or
+`current.scale_extrema_into`. Each cursor counts interior samples in
+scan order. A continuation can lead to an empty final batch.
+
+```rust
+use chunkprocessing::{geometry::CriticalKind, Point3, Shape, View};
+
+let mut scores = [0_f32; 60];
+scores[33] = -5.;
+let src = View::new(&scores, Shape::new([3, 4, 5])?)?;
+let mut dst = [Point3::default(); 32];
+let mut next = Some(0);
+while let Some(first) = next {
+    let batch = src.fast_extrema_into(CriticalKind::Unknown, 5., first, &mut dst)?;
+    for point in &dst[..batch.written] {
+        assert_eq!(point.xyz(), [3, 2, 1]); // true
+    }
+    next = batch.next_cell;
+}
+```
+
+For plane streaming, use `fast_extrema_plane_into` or `scale_extrema_plane_into`
+with three borrowed planes per scale and an index buffer. Read the
+returned prefix as offsets `y * width + x` in the center plane. The
+caller supplies the plane's global Z index.
+
+### Subpixel curves and intersections
+
+In Rust, `View::zero_lines` traces a signed image and
+`View::zero_surface` traces a signed volume. The piecewise linear
+field has the same diagonal on a square and on the corresponding face
+of a volume cell. Zero belongs to the nonnegative side. A constant
+field has no crossings.
+
+```rust
+use chunkprocessing::{geometry::intersect_lines, linear_algebra::Transform,
+                      Line, Point2, Shape, View};
+
+let image = View::new(&[-1., 3., -1., 3.], Shape::new([2, 2])?)?;
+let mut curve = image.zero_lines()?;
+let probe = Line { a: Point2 { x: 0., y: 0.5 }, b: Point2 { x: 1., y: 0.5 } };
+let hit = curve.segments.iter().find_map(|&s| intersect_lines(probe, s));
+assert_eq!(hit, Some(Point2 { x: 0.25, y: 0.5 })); // true
+curve.transform_in_place([[2., 0., 0.], [0., 3., 0.]]);
+```
+
+A `Line` includes both endpoints. A `Curve` stores segments in emission
+order and can contain disconnected pieces. A `SurfaceMesh` stores
+triangles with explicit vertices. The corresponding `View` methods
+`zero_lines_into` and `zero_surface_into` accept a cell cursor and space
+for at least two segments or twelve triangles respectively.
+Use `zero_lines_rows_into` on adjacent
+rows or `zero_surface_plane_into` on adjacent planes to reuse output
+storage. The same transformation trait works on individual primitives,
+borrowed slices and complete meshes. Supply an `Affine2` or `Affine3`, a
+linear matrix, or two XY or three XYZ rows with translation last. Use
+`from_rows` and `into_rows` to exchange augmented rows. The separate
+`resampling::Mapping::Affine` uses array coordinates in ZYX order.
+
+`intersect_curves` and `intersect_line_surface` yield points.
+`intersect_surfaces` yields line segments. These iterators borrow slices
+and compare pairs without welding shared vertices. Restrict large inputs
+to spatially overlapping batches. Hits on shared edges can repeat.
+Collinear or coplanar overlap has no unique transverse crossing.
+
+For caller-owned results, Rust, Python and .NET share the same pair
+order. Rust's `intersect_lines_into`, `intersect_line_surface_into`
+and `intersect_surfaces_into` accept two lists, a pair cursor and an
+output slice. Start at zero and resume at `batch.next_pair`. The right
+list varies fastest. See [geometry batches](../spec/operations/geometry-batches.md).
+See the [geometric predicates](../spec/operations/zero-geometry.md)
+for precision limits.
+
+Python uses contiguous Float64 arrays of shape (N,2,2) for XY lines,
+(N,2,3) for XYZ lines and (N,3,3) for faces. .NET uses spans of
+`Line2`, `Line3` and `Triangle`. Give the intersection calls a nonempty
+output buffer and resume with the returned pair cursor until complete.
+Use `transform_in_place` or `Native.TransformInPlace` for writable
+vertices with a separate affine matrix, in row-major order.
+
+### Extracting surfaces
+
+Call `View::marching_tetrahedra` to extract an isosurface in a scalar
+volume. Each cell splits into six tetrahedra. Edges crossing the level
+give interpolated XYZ positions. Values equal to the level count as
+inside. The surface ends at the measured boundary.
+
+For a closed visualization, generate `surface_caps` from the same
+field and level. The caps cover the selected side of each image face.
+Keep them separate when measuring area. In this example the measured
+surface is a unit square at X = 0.25. Adding the caps would raise its
+area from 1 to 5 square voxel units.
+
+```rust
+use chunkprocessing::{geometry::SurfaceArea, Shape, View};
+
+let src = View::new(&[-1, 3, -1, 3, -1, 3, -1, 3], Shape::new([2, 2, 2])?)?;
+let faces = src.marching_tetrahedra(0.)?;
+let caps = src.surface_caps(0.)?;
+assert_eq!(faces.surface_area([1.; 3])?, 1.); // true
+assert_eq!(caps.surface_area([1.; 3])?, 4.); // true
+```
+
+Each `types::Triangle<f64>` contains three `Point3<f64>` vertices named
+`a`, `b`, `c` in winding order. The result is a list of independent
+triangles. Equal positions can occur in multiple faces. The area call
+uses positive finite XYZ voxel sizes. Spacing in millimeters gives area
+in square millimeters.
+
+For bounded output from a resident volume, use `src.marching_tetrahedra_into`
+or `src.surface_caps_into`. Reserve at least twelve triangles for the
+surface or four for the caps. Each scan has its own cell cursor.
+
+**Streaming.** For large surfaces, use `marching_tetrahedra_plane_into`
+in Rust or `Native.MarchingTetrahedraPlaneInto<T>` in .NET. Supply each
+adjacent pair once with the XYZ origin of the lower plane. The two
+planes can be independent allocations. For optional caps use
+`surface_caps_plane_into` or `Native.SurfaceCapsPlaneInto<T>` on
+physical faces only. Include MinZ on the first pair and MaxZ on the last.
+Restart at cell zero for each face.
+
+Reuse a buffer of at least 12 triangles (864 bytes). The following Rust
+example processes the pair between Z planes 7 and 8. Start each pair at
+cell zero and keep it available until the cursor indicates completion.
+
+```rust
+use chunkprocessing::{geometry::{marching_tetrahedra_plane_into, SurfaceArea},
+                      Point3, Shape, Triangle, View};
+
+let shape = Shape::new([2, 2])?;
+let planes = [View::new(&[0_u8; 4], shape)?, View::new(&[1_u8; 4], shape)?];
+let origin = Point3 { x: 0., y: 0., z: 7. };
+let mut dst = [Triangle::default(); 12];
+let mut cursor = Some(0);
+let mut area = 0.;
+while let Some(first) = cursor {
+    let batch = marching_tetrahedra_plane_into(planes, origin, 0.5, first, &mut dst)?;
+    area += dst[..batch.written].surface_area([1., 1., 1.])?;
+    cursor = batch.next_cell;
+}
+assert!(area > 0.); // true
+```
+
+In .NET, read `dst[..batch.Written]` and resume at `batch.NextCell`
+until it is null. Use `Native.SurfaceArea` on each populated prefix.
+See the [surface specification](../spec/operations/surface.md) for
+interpolation, ties, winding, input validation and output bounds.
+
+### Measuring geometry and masks
+
+Supply the physical distance between adjacent sample centers in **XY
+or XYZ order**, even when the image is stored in ZYX order. Use positive
+finite values in one common unit. Spacing in millimeters gives lengths
+in millimeters, areas in mm² and volumes in mm³. Use ones for sample units.
+
+| Quantity | What is measured |
+| --- | --- |
+| Length | The distance between two endpoints or the sum over explicit curve segments. Disconnected pieces stay separate. |
+| Surface area | The unsigned area of the supplied triangle or mesh. Include display caps only if you intend to measure them. |
+| Binary volume | The number of foreground voxels times the volume of one voxel. Every nonzero byte or set bit counts once. |
+
+A rasterized surface marks a layer of voxels. Its mask volume measures
+that layer. To measure a solid, pass a mask of the filled object.
+
+```rust
+use chunkprocessing::{BinaryView, Line, Point2, Shape, View};
+
+let line = Line { a: Point2 { x: 0., y: 0. }, b: Point2 { x: 3., y: 2. } };
+assert_eq!(line.length([1., 2.])?, 5.); // true
+
+let shape = Shape::new([2, 2, 2])?;
+let field = View::new(&[-1, 1, -1, 1, -1, 1, -1, 1], shape)?;
+let mesh = field.zero_surface()?;
+let spacing = [2., 3., 5.];
+assert_eq!(mesh.surface_area(spacing)?, 15.); // true
+
+let mask = BinaryView::bytes(&[0, 1, 0, 1, 0, 1, 0, 1], shape)?;
+assert_eq!(mask.volume(spacing)?, 120.); // true
+```
+
+Individual objects have inherent Rust methods. For borrowed slices,
+import `geometry::Length` or `geometry::SurfaceArea` and measure just
+the written prefix. Empty batches return zero. The same kernels accept
+disjoint batches without collecting a curve or mesh.
+
+```python
+import chunkprocessing as cp
+import numpy as np
+
+spacing = (2., 3., 5.)
+line = np.array([[0., 0.], [3., 2.]])
+triangle = np.array([[0., 0., 0.], [1., 0., 0.], [0., 1., 0.]])
+mask = np.array([[[True, False, True, True]]])
+assert cp.length(line, (1., 2.)) == 5.  # True
+assert cp.surface_area(triangle, spacing) == 3.  # True
+assert cp.volume(mask, spacing) == 90.  # True
+```
+
+Python also accepts batches of Float64 segments or triangles with a
+leading record dimension. For a ZYX `PackedMask`, `cp.volume` reads
+the packed data directly.
+
+```csharp
+using ChunkProcessing;
+
+var spacing = new Point3(2, 3, 5);
+var line = new Line2(new Point2(0, 0), new Point2(3, 2));
+double length = line.Length(new Point2(1, 2));
+var triangle = new Triangle(new Point3(0, 0, 0), new Point3(1, 0, 0), new Point3(0, 1, 0));
+double area = triangle.SurfaceArea(spacing);
+byte[] mask = [1, 0, 2, 255];
+double volume = Native.Volume(mask, new Shape3(1, 1, 4), spacing);
+```
+
+For .NET batches, pass the active span and spacing to `Native.Length`
+or `Native.SurfaceArea`. Use a byte or packed UInt64 span for
+`Native.Volume` with the logical voxel shape. For streamed measurements,
+exclude overlapping input halos. If a single exact foreground count
+is needed, accumulate integer counts before applying spacing.
+See the [numerical contract](../spec/operations/measures.md).
+
+### Drawing geometry
+
+Draw a point, a curve or a mesh on an existing image. The coordinates
+refer to sample centers. Each pixel or voxel extends half a sample in
+each direction. If a segment runs along a face, it marks cells on both
+sides. A diagonal passing through a corner touches every incident cell.
+A surface mesh paints its triangular faces and leaves the enclosed
+volume alone. Choose the initial background and the replacement value.
+
+In Rust, import `geometry::Draw` and call `draw_into` on a point, line,
+curve, triangle, mesh or borrowed slice. You can draw stationary points
+directly, including the written prefix of a detector batch.
+
+```rust
+use chunkprocessing::{geometry::Draw, Line, Point2, Shape, ViewMut};
+
+let line = Line { a: Point2 { x: 0., y: 0. }, b: Point2 { x: 2., y: 2. } };
+let mut pixels = [0u8; 9];
+line.draw_into(5, ViewMut::new(&mut pixels, Shape::new([3, 3])?)?)?;
+assert_eq!(pixels, [5,5,0, 5,5,5, 0,5,5]); // true
+```
+
+Python borrows contiguous Float64 coordinates. Supply one point or a
+list of points, two endpoints per segment or three vertices per triangle.
+The last axis contains XY or XYZ. A writable NumPy Boolean image can
+serve as a mask.
+
+```python
+import chunkprocessing as cp
+import numpy as np
+
+lines = np.array([[[0., 0.], [2., 2.]]])
+pixels = np.zeros((3, 3), dtype=np.uint8)
+cp.draw_into(lines, 5, pixels)
+assert np.count_nonzero(pixels) == 7  # True
+```
+
+In .NET, supply the matching shape and exactly the active output span.
+
+```csharp
+using ChunkProcessing;
+
+Line2[] lines = [new(new Point2(0, 0), new Point2(2, 2))];
+byte[] pixels = new byte[9];
+Native.DrawInto<byte>(lines, new Shape2(3, 3), 5, pixels);
+```
+
+#### Streaming from detection to drawing
+
+An untransformed detector batch between planes Z and Z+1 can touch
+only those two planes. Draw its written prefix on each independently
+allocated output plane. Reuse the batch immediately. After all batches
+for this layer, release Z and keep Z+1 for the next layer. Flush the
+last retained plane at the end. This needs no sorting or full mesh.
+Keep output buffers separate from samples still needed by the detector.
+
+```rust
+use chunkprocessing::{geometry::Draw, Point3, Shape, ViewMut};
+
+let hits = [Point3 { x: 2., y: 1., z: 7.5 }];
+let shape = Shape::new([1, 3, 4])?;
+let mut lower = [0u8; 12];
+let mut upper = [0u8; 12];
+for (z, pixels) in [(7, &mut lower), (8, &mut upper)] {
+    hits.draw_into(1, ViewMut::new(pixels, shape)?.at([z, 0, 0])?)?;
+}
+assert_eq!((lower[6], upper[6]), (1, 1)); // true
+```
+
+Use a depth-one ZYX destination for a spatial plane. Rust positions a
+view by array index. Python accepts `origin=(0, 0, z)` and .NET accepts
+`new Point3(0, 0, z)` after the shape, both in Cartesian order.
+
+For transformed or externally supplied geometry, check each batch
+with Rust `geometry::ZOrder`, Python `z_order` or .NET `Native.ZOrder`.
+The result gives the first touched plane, the exclusive end plane and
+a flag indicating whether the first planes are nondecreasing. To order
+a writable batch, call `sort_by_z_in_place` or `Native.SortByZInPlace`.
+Tied records may change order. A long segment can end after a later
+one, so keep each batch until its greatest end plane. See the
+[drawing specification](../spec/operations/drawing.md) for limits.
 
 ### Batched symmetric matrices
 
@@ -1547,7 +2165,7 @@ a = np.zeros((6, 2, 3, 5), np.float32)
 a[0], a[3], a[5] = -4, 2, 1
 xyz = np.empty((3, 2, 3, 5), np.float32)
 cp.symmetric_eigenvector3_into(a, 2, xyz)
-assert np.all(xyz[0] == 1) and np.all(xyz[1:] == 0)
+assert np.all(xyz[0] == 1) and np.all(xyz[1:] == 0)  # True
 ```
 
 Arithmetic uses Float64 internally. Nonfinite input produces NaNs only at
@@ -1563,10 +2181,10 @@ corresponding vectors. See the [numerical policy](../spec/operations/batched-eig
 | [Numeric conversion](../spec/operations/typed-spans.md) | `View` or `BinaryView` methods `cast_into`, `saturating_cast_into` | NumPy | `CastInto` |
 | [Pointwise operations](../spec/operations/typed-spans.md) | `View::arithmetic_into`, `View::unary_into`, `View::clamp_into`, `View::range_into`, `View::mask_into` | — | `ArithmeticInto`, `CompareInto`, `UnaryInto`, `ShiftScaleInto`, `ClampInto`, `ClampExtendedInto`, `RangeInto` |
 | [Stretch and convert](../spec/operations/typed-spans.md#fused-intensity-stretch) | `View::stretch_into`, `BinaryView::stretch_into` | `stretch_into` | `StretchInto` |
-| [Cross two XYZ fields](../spec/operations/typed-spans.md#two-field-xyz-cross-product) | `linear_algebra::cross_fields_into` | `cross3_into` | `Cross3Into` |
+| [Cross two XYZ fields](../spec/operations/typed-spans.md#two-field-xyz-cross-product) | `Vector3::cross_fields_into` | `cross3_into` | `Cross3Into` |
 | [Mask logic](../spec/bindings.md) | `View::bitwise_into`, `BinaryView::logic_into`, `BinaryView::not_into` | — | `LogicInto`, `NotInto` |
-| [Histogram equalization](../spec/operations/equalization-noise.md) | `reductions::HistogramView` | — | `PrepareEqualization`, `EqualizeDenseInto`, `EqualizePreparedDenseInto`, `EqualizeKeysInto`, `EqualizeBinsInto` |
-| [Noise generation](#noise-generation) | `noise::RandomGenerator` and `noise` functions | — | `AddNormalInto`, `AddPoissonInto`, `SaltAndPepperInto` |
+| [Histogram equalization](../spec/operations/equalization-noise.md) | `statistics::HistogramView` | — | `PrepareEqualization`, `EqualizeDenseInto`, `EqualizePreparedDenseInto`, `EqualizeKeysInto`, `EqualizeBinsInto` |
+| [Noise generation](#noise-generation) | `noise::RandomGenerator` methods | — | `AddNormalInto`, `AddPoissonInto`, `SaltAndPepperInto` |
 | [RGB and XYZ components](../spec/operations/cpu-extension.md) | `color`, `linear_algebra` | — | `SplitRgbInto`, `JoinRgbInto`, `MapRgbInto`, `MagnitudeInto`, `SquaredMagnitudeInto`, `Project3Into` |
 | [Floating-point eligibility](../spec/operations/qim3d-extensions.md#floating-eligibility) | `resampling::float_bounds` | `float_bounds` | — |
 
@@ -1588,11 +2206,11 @@ let shape = Shape::new([3])?;
 let data = [2_u8, 0, 255];
 let mut dst = [0_f32; 3];
 View::new(&data, shape)?.cast_into(ViewMut::new(&mut dst, shape)?)?;
-assert_eq!(dst, [2., 0., 255.]);
+assert_eq!(dst, [2., 0., 255.]); // true
 
 let mask = BinaryView::bytes(&data, shape)?;
 mask.cast_into(ViewMut::new(&mut dst, shape)?)?;
-assert_eq!(dst, [1., 0., 1.]);
+assert_eq!(dst, [1., 0., 1.]); // true
 ```
 
 On a `BinaryView`, both casts write the same zeros and ones. Packed
@@ -1618,7 +2236,7 @@ let mut mask = [0; 4];
 quotients.range_into([2., 4.], BinaryViewMut::bytes(&mut mask, shape)?)?;
 let mut dst = [0.; 4];
 quotients.mask_into(BinaryView::bytes(&mask, shape)?, 0., ViewMut::new(&mut dst, shape)?)?;
-assert_eq!(dst, [0., 4., 3., 2.]);
+assert_eq!(dst, [0., 4., 3., 2.]); // true
 ```
 
 For the opposite operand order, write `src.arithmetic_into(12., Arithmetic::Divide, dst)`.
@@ -1649,11 +2267,11 @@ let shape = Shape::new([3])?;
 let src = View::new(&[0_u16, 2048, 4096], shape)?;
 let mut pixels = [0_u8; 3];
 src.stretch_into([0., 4096.], [0., 255.], ViewMut::new(&mut pixels, shape)?)?;
-assert_eq!(pixels, [0, 128, 255]);
+assert_eq!(pixels, [0, 128, 255]); // true
 
 let mask = BinaryView::bytes(&[0, 2, 255], shape)?;
 mask.stretch_into([0., 1.], [255., 0.], ViewMut::new(&mut pixels, shape)?)?;
-assert_eq!(pixels, [255, 0, 0]);
+assert_eq!(pixels, [255, 0, 0]); // true
 ```
 
 For the UInt16 example, use the Python call
@@ -1666,11 +2284,11 @@ Float32 otherwise. Quantize once at the final integer store. See the
 before replacing a stretch followed by a cast.
 
 **Two vector fields.** Pass XYZ triples to
-`linear_algebra::cross_fields_into(a, b, dst)` or `cp.cross3_into(a, b, out)`.
+`a.cross_fields_into(b, dst)` or `cp.cross3_into(a, b, out)`.
 Use `Native.Cross3Into(ax, ay, az, bx, by, bz, cx, cy, cz)` in .NET.
 Each component can be a separate buffer. Use matching Float32 or Float64
 components. A × B rounds both products before subtraction. Use the existing
-Rust `cross_into` for one field and a constant reference vector.
+Rust `a.cross_into(reference, dst)` for one field and a constant reference vector.
 Both new bindings borrow the inputs and require disjoint caller-owned
 outputs. Neither kernel needs scratch.
 
@@ -1689,7 +2307,7 @@ below 5. Use `src.compare_into(other, Comparison::Less, dst)` to compare
 each sample with the corresponding value in another image.
 
 Rust also exposes [registration](../spec/operations/registration.md),
-PCA through `linear_algebra::Pca` and contiguous transforms through
+PCA through `linear_algebra::pca_into` or `linear_algebra::Pca` and contiguous transforms through
 `fft::Plan` with the `fft` feature. See the [complete operation index](../spec/README.md)
 for additional Rust-only computations and experimental limits.
 
@@ -1699,12 +2317,17 @@ Create one generator outside the loop. Each successful active call consumes
 one draw per sample, including unchanged salt-and-pepper pixels. A generator
 requires no image-sized storage, scratch buffer or per-call allocation.
 
+In Rust, `rng.add_normal_into(src, mean, stddev, dst)` adds Gaussian noise,
+`rng.add_poisson_into(src, lambda, dst)` adds counts at a constant rate and
+`rng.salt_and_pepper_into(src, probability, pepper, salt, dst)` replaces
+selected samples. All three methods advance the same sequence.
+
 ```rust
-use chunkprocessing::noise::{add_poisson_into, RandomGenerator};
+use chunkprocessing::noise::RandomGenerator;
 
 let mut rng = RandomGenerator::new();
 for (src, dst) in pixels.chunks(1024).zip(output.chunks_mut(1024)) {
-    add_poisson_into(src, 3.0, &mut rng, dst)?;
+    rng.add_poisson_into(src, 3.0, dst)?;
 }
 ```
 
@@ -1728,6 +2351,31 @@ scheduling, use [indexed replay](../spec/operations/equalization-noise.md#caller
 When a halo reuses an earlier sample, retain the noisy sample if it must
 remain identical. Generating noise again consumes a fresh draw.
 
+### Counting pixels in a view
+
+Call `view.histogram_into(&mut bins)?` to replace the counts. The view
+already specifies which pixels to read, including any gaps between rows
+or planes. This 2 × 3 image contains one zero, three ones and two twos.
+
+```rust
+use chunkprocessing::{Shape, View};
+
+let view = View::new(&[0u8, 1, 1, 2, 1, 2], Shape::new([2, 3])?)?;
+let mut bins = [0u64; 256];
+view.histogram_into(&mut bins)?;
+assert_eq!(&bins[..3], &[1, 3, 2]); // true
+```
+
+Supply 256 bins for 8-bit integers or 65,536 for 16-bit integers. Bin zero
+represents the smallest value of the pixel type. To count disjoint chunks,
+start with zeroed bins and call `view.accumulate_histogram_into(&mut bins)?`
+on each chunk, excluding any shared halo.
+
+For custom intervals, use `view.binned_into(&edges, &mut bins)?` or
+`view.accumulate_binned_into(&edges, &mut bins)?`. Supply one increasing
+finite left edge per bin. The outer bins include both tails. Nonfinite
+samples are skipped.
+
 ### Dense equalization with a custom output range
 
 For a custom Rust output interval, build a dense histogram for the pixel
@@ -1735,19 +2383,24 @@ type, then ask it for an equalizer. This example maps unsigned bytes into
 the range 0–100.
 
 ```rust
-use chunkprocessing::reductions::HistogramView;
+use chunkprocessing::statistics::HistogramView;
+use chunkprocessing::{Shape, View, ViewMut};
 
+let shape = Shape::new([2])?;
+let src = View::new(&[7u8, 7], shape)?;
 let mut counts = [0; 256];
-counts[7] = 2;
+src.histogram_into(&mut counts)?;
 let h = HistogramView::dense::<u8>(&counts)?;
 let mut plan = h.equalizer([0., 100.])?;
 let mut dst = [0u8; 2];
-plan.apply(&[7], &mut dst[..1])?;
-plan.apply(&[7], &mut dst[1..])?;
-assert_eq!(dst, [25, 75]);
+plan.apply(src, ViewMut::new(&mut dst, shape)?)?;
+assert_eq!(dst, [25, 75]); // true
 ```
 
-The plan borrows the counts and owns its prefix and ranks. Call
+The two identical pixels map to different levels because each occurrence
+gets its own rank. The source and destination must have the same shape.
+Their origins and strides may differ. The plan borrows the counts and
+owns its prefix and ranks. Call
 `plan.reset()` before a new sweep. For caller-owned state see
 [prepared histogram equalization](#prepared-histogram-equalization).
 
@@ -1759,35 +2412,37 @@ coordinates during traversal. A 65,536-bin histogram saves 512 KiB if
 the caller would otherwise construct a Float64 key array.
 
 ```rust
-use chunkprocessing::reductions::HistogramView;
+use chunkprocessing::statistics::HistogramView;
 
 let h = HistogramView::integer(-1, &[3, 0, 3])?;
-assert_eq!(h.otsu_threshold()?, 0.0);
-assert_eq!(h.moments_threshold()?, 0.0);
-assert_eq!(h.quantile(0.5)?, -1.0);
+assert_eq!(h.otsu_threshold()?, 0.0); // true
+assert_eq!(h.moments_threshold()?, 0.0); // true
+assert_eq!(h.quantile(0.5)?, -1.0); // true
 ```
 
 Each threshold query returns a single level. Apply the level separately to
 as many chunks as needed. For the distribution itself, Rust offers
-[histogram moments](../spec/operations/reductions.md#histogram-moments-rust-development-api).
+[histogram moments](../spec/operations/statistics.md#histogram-moments-rust-development-api).
 
 ```rust
-use chunkprocessing::reductions::{HistogramView, mean, var, std, skew, kurt};
+use chunkprocessing::statistics::HistogramView;
 
 let h = HistogramView::integer(0, &[3, 0, 1])?;
-let mu = mean!(h)?;
-assert_eq!(mu, 0.5);
-assert_eq!(h.moment(2, 0.0)?, 1.0);  // raw second moment
-assert_eq!(h.moment(2, mu)?, 0.75);  // about the supplied center
-assert_eq!(var!(h)?, h.central_moment(2)?);
-assert_eq!(std!(h)?, 0.75_f64.sqrt());
-assert!((skew!(h)? - 2. / 3_f64.sqrt()).abs() < 1e-12);
-assert!((kurt!(h)? - 7. / 3.).abs() < 1e-12);
+let mu = h.mean()?;
+assert_eq!(mu, 0.5); // true
+// Use zero as the center for the raw second moment.
+assert_eq!(h.moment(2, 0.0)?, 1.0); // true
+// Center at the mean to obtain the population variance.
+assert_eq!(h.moment(2, mu)?, 0.75); // true
+assert_eq!(h.var()?, h.central_moment(2)?); // true
+assert_eq!(h.std()?, 0.75_f64.sqrt()); // true
+assert!((h.skew()? - 2. / 3_f64.sqrt()).abs() < 1e-12); // true
+assert!((h.kurt()? - 7. / 3.).abs() < 1e-12); // true
 ```
 
-Counts are population weights. `var!` divides by total count, whereas
+Counts are population weights. `h.var()` divides by total count, whereas
 the streaming `Statistics` estimator uses the sample denominator.
-`kurt!` is Pearson kurtosis (3 for a normal distribution). Skewness and
+`h.kurt()` is Pearson kurtosis (3 for a normal distribution). Skewness and
 kurtosis are undefined for a constant image and return `ImageError::Kernel`.
 Queries use constant space and never expand counts into samples.
 
@@ -1810,30 +2465,32 @@ bins, reject zero total mass and return the sole occupied coordinate for
 a constant image. Otsu returns the midpoint at the first optimal split.
 The histogram median is the lower middle observation. Direct selection
 and local median filtering require no histogram view. See the
-[numerical limits](../spec/operations/reductions.md#borrowed-histogram-estimators).
+[numerical limits](../spec/operations/statistics.md#borrowed-histogram-estimators).
 
 ### Equalizing with edges or sparse keys
 
-The [histogram view](reference/rust.md#reductionshistogramview) borrows both
+The [histogram view](reference/rust.md#statisticshistogramview) borrows both
 the coordinates and the counts. Choose the method according to what the
 coordinates mean. With left edges 0 and 10, the sample 5 belongs to the
 first bin. With sparse keys 0 and 10, the same sample interpolates between
 the two mapped midpoints without advancing either rank.
 
 ```rust
-use chunkprocessing::reductions::HistogramView;
+use chunkprocessing::statistics::HistogramView;
+use chunkprocessing::{Shape, View, ViewMut};
 
 let h = HistogramView::explicit(&[0., 10.], &[2, 2])?;
 let (mut prefix, mut rank) = ([0; 3], [0; 2]);
 h.prepare_equalization(&mut prefix, &mut rank)?;
-let src = [0., 5., 0.];
+let shape = Shape::new([3])?;
+let src = View::new(&[0., 5., 0.], shape)?;
 let mut dst = [0.; 3];
-h.equalize_bins_into(&src, &prefix, &mut rank, &mut dst)?;
-assert_eq!(dst, [1.25, 3.75, 1.25]);
+h.equalize_bins_into(src, &prefix, &mut rank, ViewMut::new(&mut dst, shape)?)?;
+assert_eq!(dst, [1.25, 3.75, 1.25]); // true
 
 rank.fill(0); // Start a separate sweep.
-h.equalize_keys_into(&src, &prefix, &mut rank, &mut dst)?;
-assert_eq!(dst, [1.25, 5., 3.75]);
+h.equalize_keys_into(src, &prefix, &mut rank, ViewMut::new(&mut dst, shape)?)?;
+assert_eq!(dst, [1.25, 5., 3.75]); // true
 ```
 
 For left edges, supply explicit Float64 coordinates or generate them with
@@ -1869,18 +2526,21 @@ In Rust, the prepared call takes the cumulative counts directly. It is an
 associated function so you can release the original counts before replay.
 
 ```rust
-use chunkprocessing::reductions::HistogramView;
+use chunkprocessing::statistics::HistogramView;
+use chunkprocessing::{Shape, View, ViewMut};
 
+let shape = Shape::new([2])?;
+let src = View::new(&[7u16, 7], shape)?;
 let mut prefix = vec![0; 65537];
 let mut rank = vec![0; 65536];
 {
     let mut counts = vec![0; 65536];
-    counts[7] = 2;
+    src.histogram_into(&mut counts)?;
     HistogramView::dense::<u16>(&counts)?.prepare_equalization(&mut prefix, &mut rank)?;
 }
 let mut dst = [0u16; 2];
-HistogramView::equalize_prepared_dense_into(&[7, 7], &prefix, &mut rank, &mut dst)?;
-assert_eq!(dst, [16384, 49151]);
+HistogramView::equalize_prepared_dense_into(src, &prefix, &mut rank, ViewMut::new(&mut dst, shape)?)?;
+assert_eq!(dst, [16384, 49151]); // true
 ```
 
 Keep the prefix immutable and start each new enumeration with zeroed ranks. Each call checks only the visited bins
@@ -1956,7 +2616,7 @@ let src = View::new(&[127u16, 128, 255], shape)?;
 let mut packed_mask = [0u64];
 let dst = BinaryViewMut::packed(&mut packed_mask, shape)?;
 src.compare_into(128, Comparison::GreaterOrEqual, dst)?;
-assert_eq!(BinaryView::packed(&packed_mask, shape)?.count(), 2);
+assert_eq!(BinaryView::packed(&packed_mask, shape)?.count(), 2); // true
 ```
 
 ```python
@@ -1966,7 +2626,7 @@ import chunkprocessing as cp
 src = np.array([127, 128, 255], dtype=np.uint16)
 mask = cp.PackedMask.empty(src.shape)
 cp.threshold_packed_into(src, 127, mask)
-assert cp.packed_count(mask) == 2
+assert cp.packed_count(mask) == 2  # True
 ```
 
 ```csharp
@@ -2012,7 +2672,7 @@ and Rust `Complex32` (NumPy `complex64`) for spectra. A real plan stores only W/
 (integer division). Keep the original spatial width for the inverse.
 
 To build a complex input from two channels, see
-[complex samples](#vector-fields-and-complex-samples).
+[complex samples](#rgb-colors-and-complex-samples).
 Use `fft::component_into` to extract one component, `fft::conjugate_into`
 to conjugate pairs and `fft::shift_into` to center frequencies.
 
@@ -2136,7 +2796,7 @@ with cp.fft_plan(x.shape) as plan:
                         plan.workspace_len(True, consume=True)), np.float32)
     plan.forward_into(x, f, work)
     restored = plan.inverse_consume(f, np.empty_like(x), work)
-np.testing.assert_allclose(restored, x, atol=1e-5)
+np.testing.assert_allclose(restored, x, atol=1e-5)  # True
 ```
 
 For a reusable spectrum, call `inverse_into` and size the inverse

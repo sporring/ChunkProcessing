@@ -2,10 +2,13 @@ use chunkprocessing::{
     convolution,
     derivatives::*,
     median::median_windowed_into,
-    reductions::*,
+    statistics::*,
     types::{Arithmetic, Logic, Operand, Unary},
     *,
 };
+#[path = "../../../tests/support/views.rs"]
+mod views;
+use views::{line, line_mut};
 #[test]
 fn minimum_seams() {
     let a = [1, 4, 2, 9, 3];
@@ -161,11 +164,15 @@ fn intensity_contract() -> Result<(), chunkprocessing::ImageError> {
 #[test]
 fn distributions() {
     let mut bins = [0; 256];
-    histogram_into(&[-128i8, 0, 127, -128], &mut bins).unwrap();
+    line(&[-128i8, 0, 127, -128])
+        .histogram_into(&mut bins)
+        .unwrap();
     assert_eq!([bins[0], bins[128], bins[255]], [2, 1, 1]);
     let mut counts = [0; 3];
     let keys = [0., 5., 10.];
-    binned_into(&[-1., 0., 4., 5., 10., 20., f64::NAN], &keys, &mut counts).unwrap();
+    line(&[-1., 0., 4., 5., 10., 20., f64::NAN])
+        .binned_into(&keys, &mut counts)
+        .unwrap();
     assert_eq!(counts, [3, 1, 2]);
     assert!(merge_counts_into(&[1, 1, u64::MAX], &mut counts).is_err());
     assert_eq!(counts, [3, 1, 2]);
@@ -294,13 +301,14 @@ fn ordered_reductions() {
         .equalizer([0., 8.])
         .unwrap();
     let mut dst = [99; 6];
-    eq.apply::<u8>(&[1], &mut dst[..1]).unwrap();
-    eq.apply::<u8>(&[1, 2, 3, 3, 1], &mut dst[1..]).unwrap();
+    eq.apply(line(&[1u8]), line_mut(&mut dst[..1])).unwrap();
+    eq.apply(line(&[1u8, 2, 3, 3, 1]), line_mut(&mut dst[1..]))
+        .unwrap();
     assert_eq!(dst, [1, 3, 4, 5, 7, 1]);
     eq.reset();
-    eq.apply::<u8>(&[1], &mut dst[..1]).unwrap();
+    eq.apply(line(&[1u8]), line_mut(&mut dst[..1])).unwrap();
     assert_eq!(dst[0], 1);
-    assert!(eq.apply::<u16>(&[1], &mut [0]).is_err());
+    assert!(eq.apply(line(&[1u16]), line_mut(&mut [0])).is_err());
     for (op, expected) in [
         (Projection::Identity, 1.),
         (Projection::Abs, 7.),

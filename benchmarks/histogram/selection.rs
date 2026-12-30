@@ -1,7 +1,10 @@
 //! One lower median from raw samples. Exclude input generation and allocation.
 #[path = "../../tests/support/allocations.rs"]
 mod allocations;
-use chunkprocessing::reductions::{histogram_into, DenseSample, HistogramView};
+use chunkprocessing::{
+    statistics::{DenseSample, HistogramView},
+    Shape, View,
+};
 use std::{hint::black_box, time::Instant};
 
 fn measure<T: DenseSample + Ord>(launch: usize, n: usize, make: impl Fn(u32) -> T) {
@@ -20,6 +23,7 @@ fn measure<T: DenseSample + Ord>(launch: usize, n: usize, make: impl Fn(u32) -> 
     let mut mutable = input.clone();
     let mut scratch = input[..n].to_vec();
     let mut values = vec![0.; calls];
+    let shape = Shape::new([n as u64]).unwrap();
     let mid = (n - 1) / 2;
     let expected: Vec<f64> = mutable
         .chunks_exact_mut(n)
@@ -47,7 +51,10 @@ fn measure<T: DenseSample + Ord>(launch: usize, n: usize, make: impl Fn(u32) -> 
                         (*scratch.select_nth_unstable(mid).1).into()
                     }
                     _ => {
-                        histogram_into(black_box(x), &mut counts).unwrap();
+                        View::new(black_box(x), shape)
+                            .unwrap()
+                            .histogram_into(&mut counts)
+                            .unwrap();
                         HistogramView::integer(0, &counts)
                             .unwrap()
                             .quantile(0.5)

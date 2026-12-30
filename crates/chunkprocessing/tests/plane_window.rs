@@ -1,3 +1,4 @@
+use chunkprocessing::Vector3;
 use chunkprocessing::{derivatives::*, median::median_plane_into, *};
 
 #[test]
@@ -71,7 +72,7 @@ fn reuse_a_nonzero_origin_across_kernels_and_output_planes() {
         .unwrap();
         assert_eq!(out, [median]);
         let mut g = [[99.]; 3];
-        gradient_plane_into(src, z, g.each_mut().map(|p| &mut p[..])).unwrap();
+        gradient_plane_into(src, z, Vector3(g.each_mut().map(|p| &mut p[..]))).unwrap();
         assert_eq!(g[2], [gradient]);
         let mut h = [[99.]; 6];
         hessian_plane_into(

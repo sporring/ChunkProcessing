@@ -1,6 +1,6 @@
 //! Numeric records only. No retained handles or workspace allocations.
 use super::*;
-use chunkprocessing::reductions::{self as ops, Moments3, Projection, Statistics};
+use chunkprocessing::statistics::{self as ops, Moments3, Projection, Statistics};
 
 // SAFETY: identical requirements to read for nonempty spans.
 unsafe fn samples<'a, T>(p: *const T, n: u64, out: &Range<usize>) -> Result<&'a [T], i32> {
@@ -39,13 +39,20 @@ macro_rules! histogram {
                 let output = range(bins, len)?;
                 // SAFETY: samples validates the input before borrowing bins.
                 let a = unsafe { samples(src, n, &output)? };
-                ops::$operation(a, unsafe { slice::from_raw_parts_mut(bins, len) }).map_err(|e| {
-                    if e == chunkprocessing::ImageError::Overflow {
-                        OVERFLOW
-                    } else {
-                        INVALID
-                    }
-                })
+                let bins = unsafe { slice::from_raw_parts_mut(bins, len) };
+                if a.is_empty() {
+                    return ops::empty_span::$operation::<$ty>(bins).map_err(|_| INVALID);
+                }
+                let shape = Shape::new([n]).map_err(|_| INVALID)?;
+                View::new(a, shape)
+                    .and_then(|v| v.$operation(bins))
+                    .map_err(|e| {
+                        if e == chunkprocessing::ImageError::Overflow {
+                            OVERFLOW
+                        } else {
+                            INVALID
+                        }
+                    })
             })
         }
     };
@@ -91,7 +98,9 @@ pub unsafe extern "C" fn cp_v1_moments3_update(
                 samples(y, ny, &output)?,
                 samples(z, nz, &output)?,
             ];
-            (*state).update(data).map_err(|_| INVALID)
+            (*state)
+                .update(chunkprocessing::Vector3(data))
+                .map_err(|_| INVALID)
         }
     })
 }
@@ -177,10 +186,16 @@ macro_rules! typed_reductions {
                 let x = unsafe { samples(src, n, &output)? };
                 let e = unsafe { read(edges, size(ne)?, &output)? };
                 let bins = unsafe { slice::from_raw_parts_mut(counts, len) };
-                ops::accumulate_binned_into(x, e, bins).map_err(|err| match err {
-                    chunkprocessing::ImageError::Overflow => OVERFLOW,
-                    _ => INVALID,
-                })
+                if x.is_empty() {
+                    return ops::empty_span::accumulate_binned_into(e, bins).map_err(|_| INVALID);
+                }
+                let shape = Shape::new([n]).map_err(|_| INVALID)?;
+                View::new(x, shape)
+                    .and_then(|v| v.accumulate_binned_into(e, bins))
+                    .map_err(|err| match err {
+                        chunkprocessing::ImageError::Overflow => OVERFLOW,
+                        _ => INVALID,
+                    })
             })
         }
     };

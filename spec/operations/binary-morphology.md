@@ -37,6 +37,15 @@ packed bits with [matching storage](binary-images.md). The low-level
 `ball.decompose()` gives the forward sequence of elements. Reverse the sequence
 for erosion. Radius zero gives an empty sequence. No pass allocates.
 
+For compound binary filters, `ball.branches(op: BinaryDifference)` returns
+`(left, right, ball)`. Apply each specified filter to the original mask
+using the returned ball. A missing filter means use the original mask.
+Combine the masks with `Logic::Difference` (left AND NOT right).
+White top hat subtracts the opening from the original, black top hat
+subtracts the original from the closing, and gradient subtracts the erosion
+from the dilation. Contour subtracts a radius-one erosion from the original,
+preserving the chosen axes and algorithm.
+
 For resident input, borrow the full volume once per pass and index planes
 directly without constructing a descriptor table per output. Share the
 packed plane computation with streamed calls. Each streamed call validates

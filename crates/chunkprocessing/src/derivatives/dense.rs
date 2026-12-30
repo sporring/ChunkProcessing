@@ -91,8 +91,8 @@ pub enum Method {
 /// let operator = Operator::new(Kind::Gradient, Method::Centered, 0.0, 0.0)?.boundary(chunkprocessing::Boundary::Nearest);
 /// let [mut dz, mut dy, mut dx] = [[0.0; 27]; 3];
 /// operator.apply(src, &mut [&mut dz, &mut dy, &mut dx])?;
-/// assert_eq!([dz[13], dy[13], dx[13]], [100.0, 10.0, 1.0]);
-/// assert_eq!(dx[12], 0.5);
+/// assert_eq!([dz[13], dy[13], dx[13]], [100.0, 10.0, 1.0]); // true
+/// assert_eq!(dx[12], 0.5); // true
 /// # Ok(())
 /// # }
 /// ```

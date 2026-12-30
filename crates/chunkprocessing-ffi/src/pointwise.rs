@@ -354,11 +354,15 @@ macro_rules! cross3 {
                 // SAFETY: all nine ranges checked before borrowing. Only
                 // read-only inputs may overlap, and nothing escapes the call.
                 unsafe {
-                    chunkprocessing::linear_algebra::cross_fields_into(
-                        [ax, ay, az].map(|p| slice::from_raw_parts(p, n)),
-                        [bx, by, bz].map(|p| slice::from_raw_parts(p, n)),
-                        [cx, cy, cz].map(|p| slice::from_raw_parts_mut(p, n)),
-                    )
+                    chunkprocessing::Vector3([ax, ay, az].map(|p| slice::from_raw_parts(p, n)))
+                        .cross_fields_into(
+                            chunkprocessing::Vector3(
+                                [bx, by, bz].map(|p| slice::from_raw_parts(p, n)),
+                            ),
+                            chunkprocessing::Vector3(
+                                [cx, cy, cz].map(|p| slice::from_raw_parts_mut(p, n)),
+                            ),
+                        )
                 }
                 .map_err(|_| INVALID)
             })

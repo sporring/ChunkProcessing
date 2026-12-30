@@ -15,16 +15,37 @@ void AddPoissonInto(ReadOnlySpan<T> src, double lambda, RandomGenerator rng, Spa
 void SaltAndPepperInto(ReadOnlySpan<T> src, double probability, double pepper, double salt, RandomGenerator rng, Span<T> dst)
 ```
 
-Static Native methods with the [eight numeric types](../scalar-types.md), except dense which takes signed or unsigned 8/16-bit pixels. Rust uses the borrowed `reductions::HistogramView` methods below. In `noise` use `add_normal_into`, `add_poisson_into` and `salt_and_pepper_into`. Same arguments in order, using slices, f64 parameters, an exclusive `&mut RandomGenerator` and a mutable destination slice. Return Result<(), ImageError>. The [v1 C ABI](../bindings.md) uses cp_v1_prepare_equalization and cp_v1_{equalize_dense,equalize_prepared_dense,equalize_keys,equalize_bins,add_normal,add_poisson,salt_and_pepper}_T with Rust suffixes. Each span becomes a pointer and a UInt64 element count.
+Static Native methods with the [eight numeric types](../scalar-types.md), except dense which takes signed or unsigned 8/16-bit pixels. Rust uses the borrowed `statistics::HistogramView` methods below.
+
+In Rust the three operations borrow `noise::RandomGenerator` through
+`&mut self`. Each takes an input slice, distribution parameters in Float64
+and an equally long mutable destination slice of the same scalar type.
+Each returns `Result<(), ImageError>`.
+
+```rust
+rng.add_normal_into(src, mean, stddev, dst)?;
+rng.add_poisson_into(src, lambda, dst)?;
+rng.salt_and_pepper_into(src, probability, pepper, salt, dst)?;
+```
+
+The [v1 C ABI](../bindings.md) uses cp_v1_prepare_equalization and cp_v1_{equalize_dense,equalize_prepared_dense,equalize_keys,equalize_bins,add_normal,add_poisson,salt_and_pepper}_T with Rust suffixes. Each span becomes a pointer and a UInt64 element count.
 
 Use active, aligned, contiguous native-endian regions of 1–4D images, excluding halos. Equal source and destination sizes. Both dense replay calls and all noise calls accept empty pixel spans. Pass nonempty pixels for the other operations. Writable spans must be disjoint from all other active spans. Borrow synchronously, with O(1) private state, no retained pointers, additional images, heap allocation or worker threads. Validate lengths, alignment, products, overlaps and parameters before writes. Validate the full model up front except in prepared dense replay, which checks each visited bin. Count and final sample index overflow report status 4. Discard mutable state and output after unexpected execution failure.
 
 ## Ordered replay
 
 Rust stores coordinates and counts together. Construct a borrowed
-`reductions::HistogramView`, then call `h.prepare_equalization(prefix, rank)?`.
+`statistics::HistogramView`, then call `h.prepare_equalization(prefix, rank)?`.
 Reuse the same view to choose the mapping explicitly. Each checked method
 takes `(src, prefix, rank, dst)` and validates all ranks before mutation.
+In Rust, `src` is a `View<T, D>` and `dst` is a `ViewMut<T, D>` of the same
+shape, including for prepared replay and `Equalizer::apply(src, dst)`.
+Pair pixels by local index in X-fastest order, independently of global
+origins and strides. Skip padding and excess capacity. Check the shape
+before any writes, returning `ImageError::Layout` on mismatch.
+Validate the model once per call, never per row. Carry ranks across rows
+without copying or allocating. Flat slices are internal to interop,
+which continues to accept empty dense spans.
 
 * `HistogramView::dense::<T>(counts)?` is the integer histogram starting
   at the minimum of T with exactly one bin per value. Use
@@ -40,7 +61,7 @@ takes `(src, prefix, rank, dst)` and validates all ranks before mutation.
 * The prepared dense path below accepts only the prefix and ranks as
   histogram state, so it remains callable after dropping counts.
 
-1. Compute or estimate the histogram with existing [reductions](reductions.md). The host supplies sorted map entries for sparse replay, or every original left edge and count for binned replay, including empty bins. Preserve binning metadata. Dense accumulation may return a sparse map.
+1. Compute or estimate the histogram with the [histogram functions](statistics.md#histograms). The host supplies sorted map entries for sparse replay, or every original left edge and count for binned replay, including empty bins. Preserve binning metadata. Dense accumulation may return a sparse map.
 2. Prepare once before the second sweep. For B > 0 UInt64 counts require B+1 prefix entries, prefix[0] = 0, prefix[i+1] = prefix[i]+counts[i], checked nonzero total. Zero B ranks. Counts and prefixes stay immutable, ranks are exclusive to one enumeration. Storage including counts is 24B+8 bytes plus keys or edges. Reuse the prefix and clear ranks on a fresh replay. Restart on cancellation. No image traversal during preparation.
 3. Apply spans sequentially in logical order. Tiling must preserve that order, including across X splits. Fully checked calls validate state and domain in O(B). Prepared dense replay checks only the visited bins after constant-time preflight. For count c>0 and prefix p use mass p+rank+½ and increment rank modulo c. For zero counts require rank zero and use mass p. Compute scale=(high−low)/total and use Float64 FMA mass × scale + low, clamped to the domain. Use nearest-even saturation only at integer storage. This intentionally removes the dense Float32 rounding step, including in the Rust convenience Equalizer with explicit bounds. Counts and ranks remain exact above 2^53, though adjacent masses can then coincide in Float64.
 4. Dense uses the full pixel domain, indexed from the type minimum. Keys and edges must be finite, strictly increasing with a finite extent. Map to the first and last coordinate. A singleton maps all finite samples to its coordinate. Preserve nonfinite source bits without advancing ranks. For bins, select the last left edge ≤ sample with clamped tails. For sparse keys, only exact matches consume ranks. Missing values interpolate linearly between the mapped masses p+c/2 of adjacent keys using Float64 FMA. Clamp outside samples to the nearest representative. Treat signed zeros as equal. Both searches are O(log B).
@@ -65,9 +86,9 @@ or uniqueness guarantee. Construction may initialize runtime randomness.
 Applications borrow the generator and perform no heap allocation.
 
 ```rust
-use chunkprocessing::noise::{add_poisson_into, RandomGenerator};
+use chunkprocessing::noise::RandomGenerator;
 let mut rng = RandomGenerator::new();
-add_poisson_into(&[1u16, 2], 3.0, &mut rng, &mut [0u16; 2])?;
+rng.add_poisson_into(&[1u16, 2], 3.0, &mut [0u16; 2])?;
 ```
 
 All three distributions advance the same sequence by one position per

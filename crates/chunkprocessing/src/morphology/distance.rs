@@ -423,7 +423,7 @@ fn distance<T>(
 /// let mask = View::new(&[0u8, 1, 1, 1, 1, 1], dims)?;
 /// let mut distances = [0.; 6];
 /// edt_into(mask, ViewMut::new(&mut distances, dims)?)?;
-/// assert_eq!(distances, [0., 1., 2., 1., 2f64.sqrt(), 5f64.sqrt()]);
+/// assert_eq!(distances, [0., 1., 2., 1., 2f64.sqrt(), 5f64.sqrt()]); // true
 /// # Ok::<(), chunkprocessing::ImageError>(())
 /// ```
 #[inline]

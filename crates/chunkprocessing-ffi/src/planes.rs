@@ -1,5 +1,6 @@
 //! Checked scatter destinations for a clipped Z interval.
 use super::*;
+use chunkprocessing::Vector3;
 use chunkprocessing::{derivatives, morphology};
 
 /// Caller-owned packed Float32 output plane with active element count and global Z.
@@ -151,7 +152,7 @@ pub unsafe extern "C" fn cp_v1_stencil_f32(
                 window()?,
                 index,
                 boundary,
-                [x, y, z],
+                Vector3([x, y, z]),
             ),
             (2 | 5, [xx, xy, xz, yy, yz, zz]) => derivatives::hessian_plane_with_boundary_into(
                 window()?,

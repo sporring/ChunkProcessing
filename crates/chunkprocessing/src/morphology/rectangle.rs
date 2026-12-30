@@ -14,7 +14,7 @@ use super::*;
 /// let src = View::new(&[2, 7, 1, 5], shape)?;
 /// let mut out = [0; 4];
 /// rect.dilate(src, ViewMut::new(&mut out, shape)?)?;
-/// assert_eq!(out, [2, 7, 7, 5]);
+/// assert_eq!(out, [2, 7, 7, 5]); // true
 /// # Ok(())
 /// # }
 /// ```

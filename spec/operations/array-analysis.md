@@ -14,7 +14,7 @@ No dependency on SciPy in the binding.
 
 Rust groups `Operator`, `Kind`, `Method` and the matrix filter
 `StructureTensor` in `derivatives`. Use `linear_algebra` for `Pca`,
-`eigen3` and [batched symmetric eigensystems](batched-eigen.md).
+`SymmetricMatrix3::eigen` and [batched symmetric eigensystems](batched-eigen.md).
 
 ```python
 cp.gradient_into(src, sigma, out, method="centered4", boundary="zero", cval=0, work=None)

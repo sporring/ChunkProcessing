@@ -110,8 +110,10 @@ macro_rules! constructors {
         /// let mut mask = [99; 20];
         /// let dst = ViewMut::strided(&mut mask, shape, [12, 5, 1])?;
         /// src.compare_into(5, Comparison::Greater, dst)?;
-        /// assert_eq!(&mask[12..17], &[1, 0, 0, 99, 99]); // Row and its padding.
-        /// assert_eq!(&mask[8..12], &[99; 4]); // Gap between planes.
+        /// // Row and its padding.
+        /// assert_eq!(&mask[12..17], &[1, 0, 0, 99, 99]); // true
+        /// // Gap between planes.
+        /// assert_eq!(&mask[8..12], &[99; 4]); // true
         /// # Ok(())
         /// # }
         /// ```

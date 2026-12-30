@@ -8,7 +8,13 @@ use std::{mem::size_of, ops::Range, panic::catch_unwind, slice};
 
 mod binary;
 pub use binary::*;
+mod drawing;
 mod eigen;
+pub use drawing::*;
+mod geometry;
+pub use geometry::*;
+mod surface;
+pub use surface::*;
 mod slab_labels;
 pub use slab_labels::*;
 mod fft;
@@ -39,7 +45,7 @@ pub extern "C" fn cp_v1_abi() -> u32 {
 /// Highest cumulative numerical contract supported within ABI generation 3.
 #[no_mangle]
 pub extern "C" fn cp_v1_api_revision() -> u32 {
-    5
+    10
 }
 
 mod extrema;
@@ -247,8 +253,8 @@ pub use axis::*;
 mod pointwise;
 pub use pointwise::*;
 
-mod reductions;
-pub use reductions::*;
+mod statistics;
+pub use statistics::*;
 
 mod replay;
 pub use replay::*;

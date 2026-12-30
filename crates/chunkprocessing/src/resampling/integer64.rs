@@ -33,7 +33,6 @@ pub(super) fn points<T: Integer64>(
         dims,
         output.extents().map(|n| n as usize),
         dst.len(),
-        options.exterior,
     )?;
     for (i, d) in dst.iter_mut().enumerate() {
         *d = point(

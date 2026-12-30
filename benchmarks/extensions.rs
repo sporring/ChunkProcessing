@@ -3,12 +3,10 @@
 mod fft_reference;
 use chunkprocessing::{
     color::map_rgb_into,
-    derivatives::{partial_windowed_into, sobel_windowed_into},
     convolution,
-    linear_algebra::magnitude_into,
+    derivatives::{partial_windowed_into, sobel_windowed_into},
     median::median_windowed_into,
     morphology::*,
-    reductions::*,
     registration,
     resampling::*,
     types::Arithmetic,
@@ -67,7 +65,7 @@ fn main() {
         "magnitude",
         n,
         &mut dst,
-        |out| magnitude_into([&x, &y, &z], out).unwrap(),
+        |out| Vector3::<&[f32]>([&x, &y, &z]).magnitude_into(out).unwrap(),
         |out| {
             for (&v, &a) in out.iter().zip(&x) {
                 assert_eq!(v, (a * a + 16.).sqrt())
@@ -204,11 +202,12 @@ fn main() {
             }
         },
     );
+    let image = View::new(&input, shape).unwrap();
     measure(
         "histogram",
         n,
         &mut vec![0; 65536],
-        |bins| histogram_into(&input, bins).unwrap(),
+        |bins| image.histogram_into(bins).unwrap(),
         |bins| {
             for (i, &v) in bins.iter().enumerate() {
                 assert_eq!(v, if i < w { (d * h) as u64 } else { 0 })
@@ -328,16 +327,16 @@ fn main() {
         },
     );
     let fixed: Vec<_> = (0..32)
-        .map(|i| [i as f64, (i % 7) as f64, (i % 5) as f64])
+        .map(|i| Point3::from([i as f64, (i % 7) as f64, (i % 5) as f64]))
         .collect();
     let moving: Vec<_> = fixed
         .iter()
-        .map(|[x, y, z]| [x + 3., y - 2., z + 1.])
+        .map(|p| Point3::from([p.x + 3., p.y - 2., p.z + 1.]))
         .collect();
     measure(
         "registration",
         fixed.len(),
-        &mut [[0.; 4]; 3],
+        &mut Affine3::from_rows([[0.; 4]; 3]),
         |out| {
             *out = registration::register(&fixed, &moving, registration::Options::default())
                 .unwrap()
@@ -345,7 +344,7 @@ fn main() {
         },
         |out| {
             for (&a, &b) in fixed.iter().zip(&moving) {
-                assert_eq!(registration::transform(*out, a), b)
+                assert_eq!(out.transform(a), b)
             }
         },
     );

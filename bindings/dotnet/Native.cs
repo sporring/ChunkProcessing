@@ -94,7 +94,7 @@ public static unsafe partial class Native
         float* weights, ulong weightCount, int* output, ulong outputLength);
 
     /// <summary>Numerical contract implemented by this managed binding.</summary>
-    public static uint ApiRevision => 5;
+    public static uint ApiRevision => 10;
 
     /// <summary>Cached initialization failure, or null for a compatible numerical library.</summary>
     public static string? UnavailableReason { get; } = Probe();

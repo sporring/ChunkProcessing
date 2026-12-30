@@ -13,4 +13,4 @@ crate-type = ["cdylib"]
 default = ["chunkprocessing/x86-image-defaults"]
 
 [dependencies]
-chunkprocessing = { path = "../chunkprocessing", default-features = false, features = ["cpu-dispatch", "fft"] }
+chunkprocessing = { path = "../chunkprocessing", default-features = false, features = ["cpu-dispatch", "fft", "ffi"] }

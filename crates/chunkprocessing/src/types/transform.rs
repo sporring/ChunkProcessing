@@ -77,7 +77,7 @@ impl<S: Scalar, const D: usize> View<'_, S, D> {
     /// let src = View::new(&[0_u16, 2048, 4096], shape)?;
     /// let mut pixels = [0_u8; 3];
     /// src.stretch_into([0., 4096.], [0., 255.], ViewMut::new(&mut pixels, shape)?)?;
-    /// assert_eq!(pixels, [0, 128, 255]);
+    /// assert_eq!(pixels, [0, 128, 255]); // true
     /// # Ok(())
     /// # }
     /// ```

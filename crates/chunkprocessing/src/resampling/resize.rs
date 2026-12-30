@@ -18,7 +18,7 @@ use crate::{region::Result, view::whole, ImageError, Scalar, Shape, View, ViewMu
 /// let src = View::new(&[0u8, 10], Shape::new([1,1,2])?)?;
 /// let mut out = [99; 3];
 /// resampling::resize_into(src, Interpolation::Linear, ViewMut::new(&mut out, Shape::new([1,1,3])?)?)?;
-/// assert_eq!(out, [0,5,10]);
+/// assert_eq!(out, [0,5,10]); // true
 /// # Ok::<(),chunkprocessing::ImageError>(())
 /// ```
 #[inline]
@@ -156,7 +156,7 @@ fn resize_rows<T: Scalar, R: FnMut(u64) -> T>(
 ///   order.
 /// * `mode` — Nearest or linear interpolation between grid samples.
 /// * `dst` — Writable view of the target shape, with one result per output position.
-pub fn resample_2d_into<T: Scalar>(
+pub fn resample_plane_into<T: Scalar>(
     src: View<T, 2>,
     spacing: [f64; 2],
     mode: Interpolation,

@@ -101,15 +101,18 @@ public static unsafe partial class Native
         return checked(PlaneWorkspaceBytes(count) + (int)cp_v1_region_bytes((ulong)count));
     }
 
-    private static RegionCall RegionFor<T>(Shape3 shape, RegionOp op, ulong z = 0) where T : unmanaged
-    {
-        if (!IsAvailable) throw new PlatformNotSupportedException();
-        ulong kind = typeof(T) == typeof(byte) ? 1UL : typeof(T) == typeof(sbyte) ? 2UL
+    private static ulong ScalarKind<T>() where T : unmanaged =>
+        typeof(T) == typeof(byte) ? 1UL : typeof(T) == typeof(sbyte) ? 2UL
             : typeof(T) == typeof(ushort) ? 3UL : typeof(T) == typeof(short) ? 4UL
             : typeof(T) == typeof(uint) ? 5UL : typeof(T) == typeof(int) ? 6UL
             : typeof(T) == typeof(float) ? 7UL : typeof(T) == typeof(double) ? 8UL
             : typeof(T) == typeof(ulong) ? 9UL : typeof(T) == typeof(long) ? 10UL
             : throw new NotSupportedException("Expected an integer or Float32/64.");
+
+    private static RegionCall RegionFor<T>(Shape3 shape, RegionOp op, ulong z = 0) where T : unmanaged
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        ulong kind = ScalarKind<T>();
         return new RegionCall { Shape = shape, Output = shape, Kind = kind, Op = op, Z = z };
     }
 

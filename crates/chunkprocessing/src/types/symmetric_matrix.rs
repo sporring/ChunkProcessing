@@ -2,7 +2,9 @@
 /// It stores just the upper triangle, so `xy` also gives the value at `yx`.
 ///
 /// `C` is the type of each component, such as `xx` or `xy`. For one
-/// matrix, `C` can be a single number such as `f64`.
+/// matrix, `C` can be a single number such as `f64`. Use [Self::eigen]
+/// for one Float64 matrix and [Self::eigen_into], [Self::eigenvalues_into]
+/// or [Self::eigenvector_into] for a field of borrowed Float32 slices.
 ///
 /// ```
 /// use chunkprocessing::SymmetricMatrix3;
@@ -13,7 +15,7 @@
 ///             yy: 5., yz: 3.,
 ///                     zz: 6.,
 /// };
-/// assert_eq!(matrix.into_array(), [4., 1., 2., 5., 3., 6.]);
+/// assert_eq!(matrix.into_array(), [4., 1., 2., 5., 3., 6.]); // true
 /// ```
 ///
 /// For a field of matrices, `C` can be a buffer such as `Vec<f32>`.
@@ -50,7 +52,7 @@ impl<C> SymmetricMatrix3<C> {
     /// use chunkprocessing::SymmetricMatrix3;
     ///
     /// let matrix = SymmetricMatrix3::from_array([4., 1., 2., 5., 3., 6.]);
-    /// assert_eq!(matrix.yz, 3.);
+    /// assert_eq!(matrix.yz, 3.); // true
     /// ```
     pub fn from_array(entries: [C; 6]) -> Self {
         let [xx, xy, xz, yy, yz, zz] = entries;
@@ -86,8 +88,8 @@ impl<C> SymmetricMatrix3<C> {
     /// field.xy = [1., 3.];
     /// let input = field.as_slices(); // C is [f32; VOXELS], T is f32.
     /// let xy: &[f32] = input.xy;
-    /// assert_eq!(xy, &[1., 3.]);
-    /// assert_eq!(xy.as_ptr(), field.xy.as_ptr());
+    /// assert_eq!(xy, &[1., 3.]); // true
+    /// assert_eq!(xy.as_ptr(), field.xy.as_ptr()); // true
     /// ```
     pub fn as_slices<T>(&self) -> SymmetricMatrix3<&[T]>
     where
@@ -113,7 +115,7 @@ impl<C> SymmetricMatrix3<C> {
     /// ```
     /// # fn main() -> Result<(), chunkprocessing::ImageError> {
     /// use chunkprocessing::{linear_algebra::outer_product3_into, SymmetricMatrix3};
-    /// use chunkprocessing::keypoints::{tensor_response3_into, TensorResponse};
+    /// use chunkprocessing::derivatives::forstner_response3_into;
     ///
     /// // Two voxels, each with its own XYZ vector and resulting matrix.
     /// const VOXELS: usize = 2;
@@ -122,11 +124,12 @@ impl<C> SymmetricMatrix3<C> {
     ///     yy: [0.; VOXELS], yz: [0.; VOXELS], zz: [0.; VOXELS],
     /// };
     /// let output: SymmetricMatrix3<&mut [f32]> = t.as_mut_slices();
-    /// outer_product3_into([&[2., 1.], &[-3., 0.], &[5., 1.]], output)?;
-    /// assert_eq!(t.yz, [-15., 0.]);
+    /// outer_product3_into(chunkprocessing::Vector3([&[2., 1.], &[-3., 0.], &[5., 1.]]), output)?;
+    /// assert_eq!(t.yz, [-15., 0.]); // true
     /// let mut score = [0.; VOXELS];
-    /// tensor_response3_into(t.as_slices(), TensorResponse::Forstner, &mut score)?;
-    /// assert_eq!(score, [0., 0.]); // Rank-one matrices have zero determinant.
+    /// forstner_response3_into(t.as_slices(), &mut score)?;
+    /// // Rank-one matrices have zero determinant.
+    /// assert_eq!(score, [0., 0.]); // true
     /// # Ok(())
     /// # }
     /// ```
@@ -141,6 +144,61 @@ impl<C> SymmetricMatrix3<C> {
             yy: self.yy.as_mut(),
             yz: self.yz.as_mut(),
             zz: self.zz.as_mut(),
+        }
+    }
+}
+
+/// A symmetric XY matrix or a field of such matrices. The two
+/// off-diagonal entries share the same component, `xy`.
+///
+/// ```
+/// use chunkprocessing::SymmetricMatrix2;
+/// let matrix = SymmetricMatrix2 { xx: 3., xy: 1., yy: 2. };
+/// assert_eq!(matrix.trace(), 5.); // true
+/// assert_eq!(matrix.determinant(), 5.); // true
+/// ```
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SymmetricMatrix2<C> {
+    /// X diagonal.
+    pub xx: C,
+    /// XY and YX.
+    pub xy: C,
+    /// Y diagonal.
+    pub yy: C,
+}
+
+impl<C> SymmetricMatrix2<C> {
+    /// Build a matrix from its upper triangle in `[xx, xy, yy]` order.
+    pub fn from_array([xx, xy, yy]: [C; 3]) -> Self {
+        Self { xx, xy, yy }
+    }
+
+    /// Return the three independent entries in `[xx, xy, yy]` order.
+    pub fn into_array(self) -> [C; 3] {
+        [self.xx, self.xy, self.yy]
+    }
+
+    /// Borrow the XX, XY and YY buffers as independent read-only sample slices.
+    pub fn as_slices<T>(&self) -> SymmetricMatrix2<&[T]>
+    where
+        C: AsRef<[T]>,
+    {
+        SymmetricMatrix2 {
+            xx: self.xx.as_ref(),
+            xy: self.xy.as_ref(),
+            yy: self.yy.as_ref(),
+        }
+    }
+
+    /// Borrow all three component buffers for writing without copying samples.
+    pub fn as_mut_slices<T>(&mut self) -> SymmetricMatrix2<&mut [T]>
+    where
+        C: AsMut<[T]>,
+    {
+        SymmetricMatrix2 {
+            xx: self.xx.as_mut(),
+            xy: self.xy.as_mut(),
+            yy: self.yy.as_mut(),
         }
     }
 }

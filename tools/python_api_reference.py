@@ -21,6 +21,7 @@ GROUPS = {
     "Convolution and smoothing": "convolve_into convolve_axis_into correlate_into gaussian_into gaussian_zyx_into",
     "Derivatives and tensors": "gaussian_derivative_into gaussian_derivative_workspace_bytes derivative_into gradient3_into hessian3_into laplacian_into sobel3_into sobel_magnitude_into gradient_into hessian_into structure_tensor_workspace_len structure_tensor_into tensor_plan",
     "Vector and matrix operations": "cross3_into symmetric_eigenvalues3_into symmetric_eigenvector3_into symmetric_eigensystem3_into",
+    "Subpixel geometry": "critical_point_dtype extrema_into length surface_area volume draw_into z_order sort_by_z_in_place hessian_at determinant trace transform_in_place intersect_lines_into intersect_line_surface_into intersect_surfaces_into",
     "Labels and distances": "label_workspace_len label_into boxes_into edit_into edt_into signed_distance_workspace signed_distance_into",
     "Resampling": "crop_into resize_into affine_into validate_sampling_source float_bounds sample_into zoom_plan rotate_plan affine_plan shear_plan",
     "Fourier transforms": "fft_plan",

@@ -90,9 +90,9 @@ pub fn rgb_scale_into(src: &[u8], [low, high]: [f64; 2], [r, g, b]: [&mut [f32];
 /// let src = [10, 20, 30];
 /// let mut dst = [0; 3];
 /// map_rgb_into(&src, [&invert, &keep, &keep], &mut dst)?;
-/// assert_eq!(dst, [245, 20, 30]);
+/// assert_eq!(dst, [245, 20, 30]); // true
 /// map_rgb_into(&src, [&invert; 3], &mut dst)?;
-/// assert_eq!(dst, [245, 235, 225]);
+/// assert_eq!(dst, [245, 235, 225]); // true
 /// # Ok(())
 /// # }
 /// ```

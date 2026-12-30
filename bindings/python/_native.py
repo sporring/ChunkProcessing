@@ -9,7 +9,7 @@ from sys import float_info
 
 import numpy as np
 
-API_REVISION = 5
+API_REVISION = 10
 ARRAY_FILTER_REVISION = 2
 
 _TYPES = {
@@ -163,6 +163,15 @@ def _load(path, *, minimum_revision=0):
     signatures["packed_zonohedral"] = [u, u, u, flag, c.c_uint32] + dst + dst + dst
     signatures["packed_count"] = dst + [u, p]
     signatures["fft_free"] = [p]
+    signatures["stationary"] = [u, u, u, u, p, u, u, p, p, u, p]
+    signatures["surface_area"] = [p, u, c.c_double, c.c_double, c.c_double, p]
+    signatures["length"] = [u] + signatures["surface_area"]
+    signatures["binary_volume"] = [u, p, u, u, u, u, c.c_double, c.c_double, c.c_double, p]
+    signatures["draw"] = [u, u, p, u, u, u, u, u, u, u, u, p, p, u]
+    signatures["z_order"] = [u, p, u, u, p]
+    signatures["intersections"] = [u, p, u, p, u, u, p, u, p]
+    signatures["transform_points"] = [u, p, u, p, u]
+    signatures["matrix3"] = [p, u, u, p]
     signatures["region"] = [p]
     signatures["region_bytes"] = [u]
     results = {"region": c.c_int64, "region_bytes": u}
@@ -2403,6 +2412,64 @@ class _Window:
         if any(type(a) is not np.ndarray for a in self._owners):
             raise ValueError("Expected NumPy owners")
 
+    def _stationary_support(self, z):
+        depth, h, w = _shape(self.shape, (3,))
+        z = _uint(z)
+        if not 1 <= z <= depth - 3:
+            raise ValueError("Expected a supported cell layer")
+        first = self._first
+        planes = []
+        dtype = self._owners[0].dtype
+        for slab in self._owners:
+            if (not _volume(slab, dtype) or slab.shape[1:] != (h, w)
+                    or first + slab.shape[0] > depth):
+                raise ValueError("Invalid slab in stationary point window")
+            lo = max(0, z - 1 - first)
+            hi = min(slab.shape[0], z + 3 - first)
+            planes.extend(slab[j] for j in range(lo, hi))
+            first += slab.shape[0]
+        if len(planes) != 4:
+            raise ValueError("Missing stationary point halo")
+        return planes, (depth, z)
+
+    def extrema_into(self, z, out, first_cell=0):
+        """Locate stationary points between planes z and z+1 using four borrowed planes.
+
+        Parameters
+        ----------
+        z : int
+            Global lower cell plane. The window must cover z−1 through z+2.
+        out : ndarray
+            Writable vector of at least six critical_point_dtype() records.
+        first_cell : int
+            Zero initially, then the continuation on this same layer.
+
+        Returns
+        -------
+        tuple
+            Number written and next cell, or None in the second slot when done.
+        """
+        planes, layer = self._stationary_support(z)
+        return stationary(self._lib, planes, out, first_cell, layer=layer)
+
+    def hessian_at(self, point):
+        """Interpolate a Hessian using the same four planes as window.extrema_into.
+
+        Parameters
+        ----------
+        point : sequence
+            Global XYZ position. The owning cell starts at floor(Z), capped at depth−3.
+
+        Returns
+        -------
+        ndarray
+            Six float64 values in XX, XY, XZ, YY, YZ, ZZ order.
+        """
+        if len(point) != 3 or not math.isfinite(point[2]):
+            raise ValueError("Expected finite XYZ coordinates")
+        planes, layer = self._stationary_support(min(math.floor(point[2]), self.shape[0] - 3))
+        return stationary(self._lib, planes, None, 0, layer=layer, point=point)
+
     def resize_into(self, output_shape, z, out, *, mode="linear"):
         """Resize using the logical output shape and first destination Z.
 
@@ -2883,3 +2950,161 @@ class _Window:
             The supplied destination.
         """
         return _region(self._lib, self, _Op.CONVOLVE_AXIS, z, out, arg=(axis,), weights=taps, real=_kernel_edge(boundary, cval))
+
+
+_CRITICAL = np.dtype([("position", "f8", 3), ("eigenvalues", "f8", 3),
+                      ("kind", "u8")], align=True)
+
+
+def _progress(progress):
+    return progress[0], None if progress[1] == (1 << 64) - 1 else progress[1]
+
+
+def stationary(lib, src, out, first, *, layer=None, point=None):
+    if layer is None:
+        _kind(src, masks=False)
+        if not _volume(src, src.dtype):
+            raise ValueError("Expected a dense ZYX volume")
+        arrays = (src,)
+        shape = src.shape
+        start = 0
+    else:
+        depth, z = layer
+        arrays = src
+        _kind(arrays[0], masks=False)
+        shape = (depth, *arrays[0].shape)
+        start = z - 1
+    table = (_Slab * len(arrays))(*(
+        _Slab(a.ctypes.data, a.size, start + i) for i, a in enumerate(arrays)
+    ))
+    progress = (c.c_uint64 * 2)()
+    xyz = None
+    if point is None:
+        if not _dense(out, _CRITICAL) or out.ndim != 1 or not out.flags.writeable:
+            raise ValueError("Expected a writable vector of critical point records")
+    else:
+        if len(point) != 3:
+            raise ValueError("Expected XYZ coordinates")
+        xyz = (c.c_double * 3)(*point)
+        out = np.empty(6, dtype=np.float64)
+    _check(lib.cp_v1_stationary(_REGION_KIND[arrays[0].dtype], *shape, table,
+                                len(arrays), _uint(first), xyz, out.ctypes.data,
+                                out.size, progress))
+    return _progress(progress) if point is None else out
+
+
+def _geometry_array(a, tail, *, write=False):
+    if (not _dense(a, np.float64) or a.ndim != len(tail) + 1
+            or a.shape[1:] != tail or (write and not a.flags.writeable)):
+        raise ValueError(f"Expected contiguous float64 (N, {tail}) geometry")
+
+
+def intersections(lib, mode, a, b, out, first):
+    left, right, result = (((2, 2), (2, 2), (2,)),
+                           ((2, 3), (3, 3), (3,)),
+                           ((3, 3), (3, 3), (2, 3)))[mode - 1]
+    _geometry_array(a, left)
+    _geometry_array(b, right)
+    _geometry_array(out, result, write=True)
+    progress = (c.c_uint64 * 2)()
+    _check(lib.cp_v1_intersections(mode, a.ctypes.data, len(a), b.ctypes.data,
+                                   len(b), _uint(first), out.ctypes.data, len(out), progress))
+    return _progress(progress)
+
+
+def _spacing(spacing, dim):
+    try:
+        values = tuple(float(v) for v in spacing)
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise ValueError("Expected finite positive sample spacing") from exc
+    if len(values) != dim:
+        raise ValueError(f"Expected {dim} Cartesian sample sizes")
+    return values if dim == 3 else (*values, 1.)
+
+
+def measure_geometry(lib, items, spacing, *, faces):
+    vertices = 3 if faces else 2
+    if (not _dense(items, np.float64) or items.ndim not in (2, 3)
+            or items.shape[-2] != vertices or not vertices <= items.shape[-1] <= 3):
+        raise ValueError("Expected contiguous Float64 segments or triangles")
+    dim = items.shape[-1]
+    count = 1 if items.ndim == 2 else len(items)
+    result = c.c_double()
+    args = (items.ctypes.data, count, *_spacing(spacing, dim), c.byref(result))
+    if faces:
+        _check(lib.cp_v1_surface_area(*args))
+    else:
+        _check(lib.cp_v1_length(dim, *args))
+    return result.value
+
+
+def volume(lib, mask, spacing):
+    packed = type(mask) is PackedMask
+    data = _words(mask) if packed else mask
+    if (not packed and not (_volume(data, np.uint8) or _volume(data, np.bool_))) or data.ndim != 3:
+        raise ValueError("Expected a ZYX Boolean, UInt8 or packed mask")
+    result = c.c_double()
+    _check(lib.cp_v1_binary_volume(packed, data.ctypes.data, data.size, *mask.shape,
+                                   *_spacing(spacing, 3), c.byref(result)))
+    return result.value
+
+
+def _drawing_items(a, dim, writable=False):
+    if type(a) is not np.ndarray or (writable and not a.flags.writeable):
+        raise ValueError("Expected a writable array for sorting or a readable array for drawing")
+    if dim == 3 and a.ndim == 1 and _dense(a, _CRITICAL):
+        return 0, len(a)
+    if _dense(a, np.float64):
+        if a.shape == (dim,):
+            return 1, 1
+        if a.ndim == 2 and a.shape[1] == dim:
+            return 1, len(a)
+        if a.ndim == 3 and a.shape[2] == dim and 2 <= a.shape[1] <= dim:
+            return a.shape[1], len(a)
+    raise ValueError("Expected matching contiguous Float64 points, segments or XYZ triangles")
+
+
+def draw_into(lib, primitives, value, out, origin):
+    _kind(out, types=_SELECT_TYPES)
+    if (out.ndim not in (2, 3) or not _dense(out, out.dtype)
+            or not out.flags.writeable or not np.isscalar(value)):
+        raise ValueError("Expected a scalar and a writable contiguous YX or ZYX image")
+    vertices, n = _drawing_items(primitives, out.ndim)
+    xyz = (0,) * out.ndim if origin is None else tuple(_uint(x) for x in origin)
+    if len(xyz) != out.ndim:
+        raise ValueError("Expected an XY or XYZ origin matching the image rank")
+    shape = out.shape
+    if out.ndim == 2:
+        shape = (1, *shape)
+        xyz = (*xyz, 0)
+    ink = np.asarray(value, dtype=out.dtype)
+    _check(lib.cp_v1_draw(out.ndim, vertices, primitives.ctypes.data, n, *shape,
+                          *xyz, out.itemsize, ink.ctypes.data, out.ctypes.data, out.size))
+    return out
+
+
+def z_order(lib, primitives, sort):
+    vertices, n = _drawing_items(primitives, 3, writable=sort)
+    span = (c.c_int64 * 3)()
+    _check(lib.cp_v1_z_order(vertices, primitives.ctypes.data, n, sort, span))
+    return span[0], span[1], bool(span[2])
+
+
+def transform_in_place(lib, vertices, rows):
+    if (not _dense(vertices, np.float64) or not vertices.flags.writeable
+            or vertices.ndim == 0 or vertices.shape[-1] not in (2, 3)):
+        raise ValueError("Expected writable dense float64 XY or XYZ vertices")
+    dim = vertices.shape[-1]
+    if not _dense(rows, np.float64) or rows.shape != (dim, dim + 1):
+        raise ValueError("Expected matching contiguous float64 affine rows")
+    _check(lib.cp_v1_transform_points(dim, vertices.ctypes.data,
+                                      vertices.size // dim, rows.ctypes.data, rows.size))
+    return vertices
+
+
+def matrix3(lib, data, op):
+    if not _dense(data, np.float64) or data.shape not in ((6,), (3, 3)):
+        raise ValueError("Expected a float64 upper triangle or 3 by 3 matrix")
+    result = c.c_double()
+    _check(lib.cp_v1_matrix3(data.ctypes.data, data.size, op, c.byref(result)))
+    return result.value

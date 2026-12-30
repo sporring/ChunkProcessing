@@ -174,7 +174,7 @@ with cp.fft_plan(x.shape) as plan:
     plan.forward_into(x, f)
     y = np.empty_like(x)
     plan.inverse_consume(f, y)
-    np.testing.assert_allclose(y, x, atol=1e-5)
+    np.testing.assert_allclose(y, x, atol=1e-5)  # True
 ```
 
 ## Limits of this implementation

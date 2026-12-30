@@ -1,8 +1,10 @@
 #[path = "../../../tests/support/stretch.rs"]
 mod stretching;
+use chunkprocessing::Matrix3;
+use chunkprocessing::Vector3;
 use chunkprocessing::{
-    linear_algebra, maximum_windowed_into, minimum_windowed_into, reductions::Statistics, Ball,
-    BinaryOp, BinaryPlaneWindow, BinaryViewMut, Shape, View, ViewMut, Window,
+    maximum_windowed_into, minimum_windowed_into, statistics::Statistics, Ball, BinaryOp,
+    BinaryPlaneWindow, BinaryViewMut, Shape, View, ViewMut, Window,
 };
 use stretching::stretch;
 
@@ -97,18 +99,28 @@ fn vector_products_keep_separate_rounding_and_operand_order() {
     let y = [4097f32; 259];
     let mut dst = [[99.; 259]; 3];
     let v = [&x[..], &y[..], &y[..]];
-    linear_algebra::project_into(
-        v,
-        [[-1., 4097., 0.], [0., 1., -1.], [1., 0., 0.]],
-        dst.each_mut().map(|d| &mut d[..]),
-    )
-    .unwrap();
+    Vector3(v)
+        .project_into(
+            Matrix3([[-1., 4097., 0.], [0., 1., -1.], [1., 0., 0.]]),
+            Vector3(dst.each_mut().map(|d| &mut d[..])),
+        )
+        .unwrap();
     assert_eq!(dst, [[0.; 259], [0.; 259], x]);
-    linear_algebra::cross_into(v, [4097., 1., -1.], dst.each_mut().map(|d| &mut d[..])).unwrap();
+    Vector3(v)
+        .cross_into(
+            Vector3([4097., 1., -1.]),
+            Vector3(dst.each_mut().map(|d| &mut d[..])),
+        )
+        .unwrap();
     assert_eq!(dst, [[-8194.; 259], [33570816.; 259], [0.; 259]]);
     let src = [&[1.0, -0.0, f32::INFINITY, f32::NAN][..]; 3];
     let mut out = [[99.; 4]; 3];
-    linear_algebra::project_into(src, [[1.; 3]; 3], out.each_mut().map(|d| &mut d[..])).unwrap();
+    Vector3(src)
+        .project_into(
+            Matrix3([[1.; 3]; 3]),
+            Vector3(out.each_mut().map(|d| &mut d[..])),
+        )
+        .unwrap();
     for [a, b, c, d] in out {
         assert_eq!(a, 3.);
         assert_eq!(b.to_bits(), (-0.0f32).to_bits());
@@ -452,7 +464,7 @@ fn mixed_byte_statistics_preserve_outer_merge_order() {
     let buf: Vec<_> = (0..=n).map(|i| ((i * 13 + i / 17) % 256) as u8).collect();
     let data = &buf[1..];
     let signed: Vec<i8> = data.iter().map(|&x| x as i8).collect();
-    fn verify<T: chunkprocessing::reductions::StatisticsSample + Into<i64>>(src: &[T]) {
+    fn verify<T: chunkprocessing::statistics::StatisticsSample + Into<i64>>(src: &[T]) {
         let mut expected = Statistics::default();
         for block in src.chunks(1 << 20) {
             let n = block.len() as i128;

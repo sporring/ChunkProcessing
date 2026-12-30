@@ -1,5 +1,37 @@
 use super::{interpolation::sample, Interpolation};
-use crate::{region::Result, view::whole, ImageError, Scalar, View, ViewMut, Window};
+use crate::{
+    region::Result, view::whole, Affine2, Affine3, ImageError, Point2, Point3, Scalar, View,
+    ViewMut, Window,
+};
+
+/// Align a moving plane to an output grid using an XY affine map.
+/// For a fit from [crate::registration::register_plane], use `fit.forward`.
+/// The two views must be contiguous at the origin and may differ in size.
+///
+/// * `src` — Moving plane in YX storage order.
+/// * `transform` — Output-to-input XY map, matrix or two rows with translation last.
+/// * `mode` — Nearest or bilinear sampling with zero exterior.
+/// * `dst` — Caller-owned plane on the fixed grid.
+pub fn affine_plane_into<T: Scalar>(
+    src: View<T, 2>,
+    transform: impl Into<Affine2>,
+    mode: Interpolation,
+    dst: ViewMut<T, 2>,
+) -> Result<()> {
+    let transform = transform.into();
+    transform.checked_linear()?;
+    let (input, output) = (src.shape(), dst.shape());
+    let src = src.into_packed()?;
+    sample(
+        input,
+        output,
+        mode,
+        |x, y| transform.transform(Point2 { x, y }).xy(),
+        |i| src[i],
+        |patch| patch.linear(src),
+        dst.into_packed()?,
+    )
+}
 
 /// Resample a volume by mapping output coordinates back to the source with an affine transform.
 /// Use a constant value outside the image.
@@ -7,16 +39,16 @@ use crate::{region::Result, view::whole, ImageError, Scalar, View, ViewMut, Wind
 /// # Arguments
 ///
 /// * `src` — Complete input view in logical array order. The last axis is X.
-/// * `rows` — Three affine rows acting on XYZ, with a final translation column.
+/// * `transform` — Output-to-input XYZ map, matrix or three rows with translation last.
 /// * `background` — Intensity used when the interpolation support falls outside the source.
 /// * `dst` — Writable view of the target shape, with one result per output position.
 pub fn affine_into(
     src: View<f32, 3>,
-    rows: [[f64; 4]; 3],
+    transform: impl Into<Affine3>,
     background: f32,
     dst: ViewMut<f32, 3>,
 ) -> Result<()> {
-    affine_windowed_into(whole(src, &dst)?, rows, background, dst)
+    affine_windowed_into(whole(src, &dst)?, transform, background, dst)
 }
 
 /// Resample an output region by mapping global coordinates into a borrowed input window.
@@ -24,24 +56,20 @@ pub fn affine_into(
 /// # Arguments
 ///
 /// * `src` — Logical source with all interior neighbors required for the destination region.
-/// * `rows` — Three affine rows acting on XYZ, with a final translation column.
+/// * `transform` — Output-to-input XYZ map, matrix or three rows with translation last.
 /// * `background` — Intensity used when the interpolation support falls outside the source.
 /// * `dst` — Output view defining the requested global region.
 pub fn affine_windowed_into(
     src: Window<f32, 3>,
-    rows: [[f64; 4]; 3],
+    transform: impl Into<Affine3>,
     background: f32,
     mut dst: ViewMut<f32, 3>,
 ) -> Result<()> {
-    let [[a, b, c, _], [d, e, f, _], [g, h, i, _]] = rows;
-    let det = a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g);
-    if !det.is_finite() || det == 0. || rows.iter().flatten().any(|v| !v.is_finite()) {
-        return Err(ImageError::Kernel);
-    }
+    let transform = transform.into();
+    transform.checked_determinant()?;
     let map = |p: [u64; 3]| {
         let [z, y, x] = p.map(|v| v as f64);
-        let [u, v, w] = rows.map(|[a, b, c, t]| a * x + b * y + c * z + t);
-        [w, v, u]
+        transform.transform(Point3 { x, y, z }).zyx()
     };
     let shape = src.shape().extents();
     let output = dst.region();
@@ -113,7 +141,7 @@ pub fn affine_windowed_into(
 
 /// Rotation and translation of a single XY plane.
 #[derive(Clone, Copy, Debug)]
-pub struct Euler2D {
+pub struct EulerPlane {
     /// Rotation center in X, Y coordinates.
     pub center: [f64; 2],
     /// Signed rotation angle in radians.
@@ -133,13 +161,13 @@ pub struct Euler2D {
 /// * `transform` — Rotation center, angle and translation in XY coordinates.
 /// * `mode` — Nearest or linear interpolation between grid samples.
 /// * `dst` — Writable view of the target shape, with one result per output position.
-pub fn euler_2d_into<T: Scalar>(
+pub fn euler_plane_into<T: Scalar>(
     src: View<T, 2>,
-    transform: Euler2D,
+    transform: EulerPlane,
     mode: Interpolation,
     dst: ViewMut<T, 2>,
 ) -> Result<()> {
-    let Euler2D {
+    let EulerPlane {
         center: [cx, cy],
         radians,
         translation: [dx, dy],

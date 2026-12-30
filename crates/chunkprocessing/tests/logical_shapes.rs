@@ -1,4 +1,4 @@
-use chunkprocessing::{registration::slice_shift, *};
+use chunkprocessing::{registration::fit_plane_translation, *};
 #[path = "../../../tests/support/allocations.rs"]
 mod allocations;
 
@@ -64,9 +64,9 @@ fn plane_views_check_shape_origin_and_layout_before_writes() {
     assert_eq!(out, [77.; 7]);
     apply(src, ViewMut::new(&mut out, shape).unwrap()).unwrap();
     assert_eq!(out, [1., 2., 3., 4., 5., 6., 77.]);
-    assert!(slice_shift(src, View::new(&out, other).unwrap(), 1, 1.).is_err());
+    assert!(fit_plane_translation(src, View::new(&out, other).unwrap(), 1, 1.).is_err());
     assert_eq!(
-        slice_shift(src, View::new(&out, shape).unwrap(), 0, 1.).unwrap(),
+        fit_plane_translation(src, View::new(&out, shape).unwrap(), 0, 1.).unwrap(),
         [0, 0]
     );
 }

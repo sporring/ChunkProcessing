@@ -1,5 +1,5 @@
 //! One unequal matching shape per fresh process for separate RSS measurements.
-use chunkprocessing::registration::{matching_distance, Point};
+use chunkprocessing::{registration::matching_distance, Point3};
 use std::{hint::black_box, time::Instant};
 #[path = "../tests/support/allocations.rs"]
 mod allocations;
@@ -9,7 +9,7 @@ fn main() {
     let mut next = || args.next().unwrap().parse::<usize>().unwrap();
     let (n, m, levels) = (next(), next(), next());
     let mut seed = 41_u64;
-    let mut points = |len| -> Vec<Point> {
+    let mut points = |len| -> Vec<Point3<f64>> {
         (0..len)
             .map(|_| {
                 std::array::from_fn(|_| {
@@ -17,6 +17,7 @@ fn main() {
                     ((seed >> 32) as usize % levels) as f64 / levels as f64
                 })
             })
+            .map(Point3::from)
             .collect()
     };
     let (a, b) = (points(n), points(m));

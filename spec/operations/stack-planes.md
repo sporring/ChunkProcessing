@@ -15,7 +15,7 @@ void Euler2DInto(Shape2 shape, double cx, double cy, double radians, double dx, 
     bool inverse, Interpolation mode, ReadOnlySpan<T> src, Span<T> dst);
 ```
 
-Generate concrete Native overloads for the [eight numeric types](../scalar-types.md). The six native reference types exclude UInt32 and Float64. Canonical mask bytes can use nearest. Rust `resampling::resample_2d_into(src, [sx,sy], mode, dst)`, `resize_pair_into([lower,upper], [sx,sy], z_fraction, mode, dst)` and `euler_2d_into(src, Euler2D { center, radians, translation, inverse }, mode, dst)` take contiguous zero-origin YX views.
+Generate concrete Native overloads for the [eight numeric types](../scalar-types.md). The six native reference types exclude UInt32 and Float64. Canonical mask bytes can use nearest. Rust `resampling::resample_plane_into(src, [sx,sy], mode, dst)`, `resize_pair_into([lower,upper], [sx,sy], z_fraction, mode, dst)` and `euler_plane_into(src, EulerPlane { center, radians, translation, inverse }, mode, dst)` take contiguous zero-origin YX views.
 
 * Positive finite spacing, finite parameters, fraction in [0,1], positive extents up to Int32.MaxValue and exact length H×W. Use a single borrowed XY plane or two, which may coincide. One disjoint output plane. No pixel allocation or scratch. The host chooses the pair including repeated end planes.
 * Sample (x sx, y sy) without endpoint adjustment, including singleton dimensions. For Euler map p to R(angle)(p−center)+center+translation, or R(−angle)(p−center−translation)+center for inverse. Use radians and ordinary XY rotation, mapping output to input. Compute sine and cosine once. Keep operations in native order. The M1 reference uses fused binary64 multiply-add for interpolation and the X term of both rotation coordinates. Reject nonfinite mappings before writes.
@@ -51,7 +51,7 @@ For C and .NET use exactly the clipped radius-one interval of global Z, full XY 
 
 ## Accumulating dense counts
 
-Native.AccumulateHistogramInto(ReadOnlySpan<T> src, Span<ulong> bins) and Rust reductions::accumulate_histogram_into(samples, bins) increment in sample order with checked addition. Use byte/sbyte (256 bins), ushort/short (65536 bins), index sample minus type minimum. Wider dense tables cost at least 32 GiB per 32-bit accumulator and floats need explicit binning. Empty sources preserve counters. No clearing, partial tables, allocation or parallelism. HistogramInto still overwrites. Overflow is an execution failure (status 4, OverflowException). Discard the partial accumulator. Check seeded counts, concatenation, signed limits, tails, invalid sizes and aliases.
+Native.AccumulateHistogramInto(ReadOnlySpan<T> src, Span<ulong> bins) and Rust view.accumulate_histogram_into(bins) increment in sample order with checked addition. Use byte/sbyte (256 bins), ushort/short (65536 bins), index sample minus type minimum. Wider dense tables cost at least 32 GiB per 32-bit accumulator and floats need explicit binning. Empty .NET spans preserve counters. No clearing, partial tables, allocation or parallelism. HistogramInto still overwrites. Overflow is an execution failure (status 4, OverflowException). Discard the partial accumulator. Check seeded counts, concatenation, signed limits, tails, invalid sizes and aliases.
 
 ## Validation and delivery
 

@@ -93,7 +93,7 @@ let src = View::new(&[10u16, 20, 30], shape).unwrap();
 let kernel = View::new(&[1f32, 2., 3.], shape).unwrap();
 let mut dst = [0u16; 3];
 convolve_into(src, kernel, ViewMut::new(&mut dst, shape).unwrap()).unwrap();
-assert_eq!(dst, [40, 100, 120]);
+assert_eq!(dst, [40, 100, 120]); // true
 ```
 
 ## Client behavior

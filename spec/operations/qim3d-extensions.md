@@ -20,14 +20,19 @@ At [5.1,4.5,−0.6] on the UInt16 handover volume the repeated edge samples
 nonempty ZYX, the same sample types and orders 0 and 1 as zoom, and
 a signed integer 3×3 matrix of shifts with zero diagonal and magnitudes
 at most 2⁵². Row = displaced axis, column = driving axis. Use
-`plan.apply_into(src, out)` with equal shapes and types. Rust
-`resampling::Mapping::Shear` uses the existing resampler with a fixed
-descriptor. For shift s and length n, use i × (2s/(n−1)) − s, with
-separate Float64 operations, exact final s, and −s for n=1.
-Add shifts to the original index in X,Y,Z order excluding the displaced
-axis. One traversal with constant scratch, no coordinate fields.
-The matched adapter exposes `shear_plan` from the exterior-weight fix
-onward. Compare integer geometry exactly, floats within the spatial budget.
+`plan.apply_into(src, out)` with equal shapes and types. Convert the
+amplitudes to one affine map before traversal. Each shift s on a driving
+axis of length n contributes slope 2s/(n−1) and offset −s. For n=1 the
+slope is zero and the offset remains −s. Add identity on the diagonal.
+Use the same Float64 fused coordinate calculation as `affine_plan`. No
+coordinate fields, endpoint overrides or extra passes. Require identical
+outputs to the equivalent affine plan, including for strided inputs.
+
+This replaces separate linspace rounding. At ZYX (0,3,3) on shape (3,6,9)
+with shifts [[0,3,2],[-3,0,1],[0,-2,0]], the exact coordinates are
+(0.1,5.75,2.6). With UInt16 values [[30799,21077],[42699,28422]] at
+`[:2,5,2:4]`, nearest exterior and linear interpolation give 25882.5.
+Round to 25883. The previous linspace path returned 25882.
 
 ## Floating eligibility
 

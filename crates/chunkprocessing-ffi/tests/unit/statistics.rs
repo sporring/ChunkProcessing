@@ -1,8 +1,8 @@
 use crate::*;
 
 #[test]
-fn reductions_validate_empty_and_shared_state() {
-    use chunkprocessing::reductions::{Moments3, Statistics};
+fn statistics_validate_empty_and_shared_state() {
+    use chunkprocessing::statistics::{Moments3, Statistics};
     let mut s = Statistics::default();
     let mut m = Moments3::default();
     let mut counts = [1u64; 256];
@@ -136,4 +136,90 @@ fn histogram_queries_validate_before_writing() {
         assert_eq!(call(kind, k, n, c, op, q, &mut dst), OK);
         assert_eq!(dst, want);
     }
+}
+
+#[test]
+fn empty_native_histograms_and_replay_still_validate_state() {
+    use std::ptr::{null, null_mut};
+    let mut bins = [4, 7];
+    let mut signed = vec![3; 65536];
+    // SAFETY: null pointers denote zero pixels. All state has the declared length.
+    unsafe {
+        assert_eq!(
+            cp_v1_accumulate_histogram_i16(null(), 0, signed.as_mut_ptr(), 65536),
+            OK
+        );
+        assert!(signed.iter().all(|&v| v == 3));
+        assert_eq!(
+            cp_v1_accumulate_binned_i16(null(), 0, [0.].as_ptr(), 1, bins.as_mut_ptr(), 2),
+            INVALID
+        );
+        assert_eq!(
+            cp_v1_accumulate_binned_i16(null(), 0, [0., 0.].as_ptr(), 2, bins.as_mut_ptr(), 2),
+            INVALID
+        );
+        assert_eq!(bins, [4, 7]);
+    }
+    macro_rules! check {
+        ($full:ident, $prepared:ident, $n:expr) => {{
+            let c = vec![2u64; $n];
+            let mut p: Vec<u64> = (0..=$n).map(|i| 2 * i as u64).collect();
+            let mut r = vec![1u64; $n];
+            // SAFETY: all input and output buffers are disjoint, empty images use null.
+            unsafe {
+                for status in [OK, INVALID] {
+                    assert_eq!(
+                        $full(
+                            null(),
+                            0,
+                            c.as_ptr(),
+                            $n as u64,
+                            p.as_ptr(),
+                            ($n + 1) as u64,
+                            r.as_mut_ptr(),
+                            $n as u64,
+                            null_mut(),
+                            0
+                        ),
+                        status
+                    );
+                    assert_eq!(
+                        crate::replay::$prepared(
+                            null(),
+                            0,
+                            p.as_ptr(),
+                            ($n + 1) as u64,
+                            r.as_mut_ptr(),
+                            $n as u64,
+                            null_mut(),
+                            0
+                        ),
+                        status
+                    );
+                    assert!(r.iter().all(|&v| v == 1));
+                    p[0] = 1;
+                }
+            }
+        }};
+    }
+    check!(
+        cp_v1_equalize_dense_u8,
+        cp_v1_equalize_prepared_dense_u8,
+        256
+    );
+    check!(
+        cp_v1_equalize_dense_i8,
+        cp_v1_equalize_prepared_dense_i8,
+        256
+    );
+    check!(
+        cp_v1_equalize_dense_u16,
+        cp_v1_equalize_prepared_dense_u16,
+        65536
+    );
+    check!(
+        cp_v1_equalize_dense_i16,
+        cp_v1_equalize_prepared_dense_i16,
+        65536
+    );
 }

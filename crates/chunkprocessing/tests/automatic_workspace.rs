@@ -71,7 +71,7 @@ fn morphology_and_objects() -> Result {
     let mut wide = [0u64; 5];
     assert_eq!(label_into(src, 1, ViewMut::new(&mut wide, shape)?)?, 2);
     assert_eq!(wide, ids.map(u64::from));
-    edit_into(src, Edit::RemoveSmall(1), ViewMut::new(&mut dst, shape)?)?;
+    remove_small_objects(src, 1, ViewMut::new(&mut dst, shape)?)?;
     assert_eq!(dst, [0, 0, 0, 1, 1]);
     let mut distance = [0.; 5];
     edt_into(src, ViewMut::new(&mut distance, shape)?)?;
@@ -250,7 +250,7 @@ fn trivial_and_invalid_calls_do_not_rent_scratch() -> Result {
     let mut dst = [99; 4];
     let before = allocations::count();
     assert_eq!(
-        edit_into(src, Edit::FillHoles(1, 0), ViewMut::new(&mut dst, shape)?),
+        fill_holes(src, 1, 0, ViewMut::new(&mut dst, shape)?),
         Err(ImageError::Kernel)
     );
     assert_eq!(dst, [99; 4]);

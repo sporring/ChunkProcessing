@@ -21,7 +21,7 @@ KEY = ("case", "height", "width", "offset")
 
 
 def expected(name):
-    return {"cpu-dispatch", "fft", *FEATURES[: PROFILES.index(name)]}
+    return {"cpu-dispatch", "fft", "ffi", *FEATURES[: PROFILES.index(name)]}
 
 
 def flags(name):

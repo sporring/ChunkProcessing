@@ -1,17 +1,31 @@
-use crate::{region::Result, ImageError, SymmetricMatrix3};
+use crate::{region::Result, ImageError, Matrix2, Matrix3, SymmetricMatrix2, SymmetricMatrix3};
 
-/// Compute eigenvalues and eigenvectors of a real symmetric three-by-three matrix.
-///
-/// Return eigenvalues in descending algebraic order and their corresponding
-/// unit eigenvectors as rows. The direction within a repeated eigenspace
-/// is not unique. Nonfinite entries return [ImageError::Kernel]. For many
-/// independent Float32 samples use [`symmetric_eigensystem3_into`](super::symmetric_eigensystem3_into).
-///
-/// # Arguments
-///
-/// * `matrix` — The six upper-triangular entries of one real symmetric matrix.
-pub fn eigen3(matrix: SymmetricMatrix3<f64>) -> Result<([f64; 3], [[f64; 3]; 3])> {
-    solve3(matrix.into_array(), |x| x.hypot(1.))
+impl SymmetricMatrix3<f64> {
+    /// Compute eigenvalues and eigenvectors of a real symmetric three-by-three matrix.
+    ///
+    /// Return eigenvalues in descending algebraic order and their corresponding
+    /// unit eigenvectors as rows. The direction within a repeated eigenspace
+    /// is not unique. Nonfinite entries return [ImageError::Kernel]. For many
+    /// independent Float32 samples use [SymmetricMatrix3::eigen_into].
+    pub fn eigen(self) -> Result<([f64; 3], Matrix3<f64>)> {
+        solve3(self.into_array(), |x| x.hypot(1.)).map(|(values, rows)| (values, Matrix3(rows)))
+    }
+}
+
+// The critical-point classifier needs only the eigenvalues.
+pub(crate) fn eigenvalues3(matrix: SymmetricMatrix3<f64>) -> Result<[f64; 3]> {
+    let [a, b, c, d, e, f] = matrix.into_array();
+    let mut values = [0.; 3];
+    jacobi::<false>(
+        &mut [a, b, c, b, d, e, c, e, f],
+        &mut values,
+        &mut [],
+        |x| x.hypot(1.),
+    )?;
+    if values.iter().any(|v| !v.is_finite()) {
+        return Err(ImageError::Kernel);
+    }
+    Ok(values)
 }
 
 // CPU numerics: the dense tensor and batched 3x3 paths use this specialization.
@@ -113,4 +127,24 @@ pub(super) fn jacobi<const VECTORS: bool>(
         }
     }
     Err(ImageError::Kernel)
+}
+
+impl SymmetricMatrix2<f64> {
+    /// Diagonalize one finite XY matrix. Return descending eigenvalues and
+    /// matching unit directions as rows. Equal roots use the X and Y axes.
+    pub fn eigen(self) -> Result<([f64; 2], Matrix2<f64>)> {
+        self.solve::<true>()
+    }
+
+    pub(super) fn solve<const VECTORS: bool>(self) -> Result<([f64; 2], Matrix2<f64>)> {
+        let mut values = [0.; 2];
+        let mut vectors = [[0.; 2]; 2];
+        jacobi::<VECTORS>(
+            &mut [self.xx, self.xy, self.xy, self.yy],
+            &mut values,
+            vectors.as_flattened_mut(),
+            |x| x.hypot(1.),
+        )?;
+        Ok((values, Matrix2(vectors)))
+    }
 }

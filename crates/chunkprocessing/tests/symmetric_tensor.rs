@@ -1,8 +1,11 @@
 use chunkprocessing::Shape;
+use chunkprocessing::Vector3;
 use chunkprocessing::{
+    derivatives::{
+        forstner_response3_into, harris_response3_into, hessian_response3_into, HessianResponse,
+    },
     derivatives::{hessian_plane_into, StructureTensor},
-    keypoints::{hessian_response3_into, tensor_response3_into, HessianResponse, TensorResponse},
-    linear_algebra::{eigen3, outer_product3_into, symmetric_eigenvalues3_into},
+    linear_algebra::outer_product3_into,
     ImageError, PlaneWindow, SymmetricMatrix3, ViewMut, Window,
 };
 
@@ -22,9 +25,9 @@ fn upper_triangle_moves_fields_in_canonical_order() {
         [b.xx, b.xy, b.xz, b.yy, b.yz, b.zz],
         [10, 11, 12, 13, 14, 15]
     );
-    let (values, rows) = eigen3(a).unwrap();
+    let (values, rows) = a.eigen().unwrap();
     // Check Av = lambda v with explicit rows independent of the adapter mapping.
-    for (lambda, [x, y, z]) in values.into_iter().zip(rows) {
+    for (lambda, [x, y, z]) in values.into_iter().zip(rows.0) {
         let v = [
             4. * x + y + 2. * z,
             x + 5. * y + 3. * z,
@@ -49,7 +52,7 @@ fn named_destinations_reborrow_independent_storage() {
     let addresses = t.as_slices().into_array().map(<[f32]>::as_ptr);
     let dst = t.as_mut_slices();
     assert_eq!(dst.xx.as_ptr(), addresses[0]);
-    outer_product3_into([&[2.; 3], &[-3.; 3], &[5.; 3]], dst).unwrap();
+    outer_product3_into(Vector3([&[2.; 3], &[-3.; 3], &[5.; 3]]), dst).unwrap();
     let src = t.as_slices();
     assert_eq!(src.into_array().map(<[f32]>::as_ptr), addresses);
     assert_eq!(
@@ -57,7 +60,8 @@ fn named_destinations_reborrow_independent_storage() {
         [4., -6., 10., 9., -15., 25.]
     );
     let mut values = [[99.; 3]; 3];
-    symmetric_eigenvalues3_into(src, values.each_mut().map(|v| &mut v[..])).unwrap();
+    src.eigenvalues_into(values.each_mut().map(|v| &mut v[..]))
+        .unwrap();
     assert_eq!(values[0], [38.; 3]);
     assert!(values[1..].iter().flatten().all(|v| v.abs() < 1e-5));
 }
@@ -80,9 +84,9 @@ fn hessian_and_both_scores_use_the_same_named_components() {
         [4., 1., 2., 5., 3., 6.]
     );
     let mut dst = [99.; 9];
-    tensor_response3_into(t, TensorResponse::Harris(1. / 32.), &mut dst).unwrap();
+    harris_response3_into(t, 1. / 32., &mut dst).unwrap();
     assert_eq!(dst[4], 70. - 3375. / 32.);
-    tensor_response3_into(t, TensorResponse::Forstner, &mut dst).unwrap();
+    forstner_response3_into(t, &mut dst).unwrap();
     assert_eq!(dst[4], 70. / 15.);
     hessian_response3_into(t, HessianResponse::Blob, 1., &mut dst).unwrap();
     assert_eq!(dst[4], 70.);
@@ -92,7 +96,11 @@ fn hessian_and_both_scores_use_the_same_named_components() {
         ..t
     };
     assert_eq!(
-        tensor_response3_into(short, TensorResponse::Forstner, &mut dst),
+        harris_response3_into(short, 0.005, &mut dst),
+        Err(ImageError::Buffer)
+    );
+    assert_eq!(
+        forstner_response3_into(short, &mut dst),
         Err(ImageError::Buffer)
     );
     assert_eq!(

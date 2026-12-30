@@ -7,6 +7,9 @@ use fft_reference::FftPlan;
 mod allocations;
 use allocations::count;
 
+#[path = "../../../tests/support/views.rs"]
+mod views;
+use views::{line, line_mut};
 #[test]
 fn no_heap_in_constructor_or_kernel_loops() {
     let plan = Gaussian::with_options([1.; 3], None, GaussianNumerics::COMPACT_F32)
@@ -153,7 +156,7 @@ fn no_heap_in_constructor_or_kernel_loops() {
 
 #[test]
 fn axis_and_reduction_passes_use_caller_storage() {
-    use chunkprocessing::reductions::*;
+    use chunkprocessing::statistics::*;
     let input = std::hint::black_box([3f32; 131]);
     let mut dst = [0.; 131];
     let mut counts = [0; 256];
@@ -169,7 +172,7 @@ fn axis_and_reduction_passes_use_caller_storage() {
             &mut dst,
         )
         .unwrap();
-        state.update([&input, &input, &dst]).unwrap();
+        state.update(Vector3([&input, &input, &dst])).unwrap();
         accumulate_projection(&input, Projection::Square, &mut dst).unwrap();
         let mut stats = Statistics::of(&input);
         let mut converted = [0u16; 131];
@@ -210,10 +213,12 @@ fn axis_and_reduction_passes_use_caller_storage() {
             )
             .unwrap();
         std::hint::black_box(&wide);
-        accumulate_binned_into(&converted, &[0., 2.], &mut counts[..2]).unwrap();
+        line(&converted)
+            .accumulate_binned_into(&[0., 2.], &mut counts[..2])
+            .unwrap();
         std::hint::black_box(Statistics::of(&converted));
         stats.merge(Statistics::of(&dst)).unwrap();
-        histogram_into(&[1u8, 2, 3], &mut counts).unwrap();
+        line(&[1u8, 2, 3]).histogram_into(&mut counts).unwrap();
         merge_counts_into(&[1; 256], &mut counts).unwrap();
         std::hint::black_box((stats, &counts, &dst));
     }
@@ -269,22 +274,28 @@ fn planned_operations_do_not_allocate_in_the_kernel() {
         let u = Window::whole(&mask, shape).unwrap();
         map_rgb_into(&mask, [&[0; 256]; 3], &mut image).unwrap();
         map_rgb_into(&mask, [&[0; 256], &[1; 256], &[2; 256]], &mut image).unwrap();
-        magnitude_into([&a; 3], &mut dst).unwrap();
-        squared_magnitude_into([&a; 3], &mut dst).unwrap();
+        Vector3::<&[f32]>([&a; 3]).magnitude_into(&mut dst).unwrap();
+        Vector3::<&[f32]>([&a; 3])
+            .squared_magnitude_into(&mut dst)
+            .unwrap();
         outer_product3_into(
-            [&a; 3],
+            Vector3([&a; 3]),
             SymmetricMatrix3::from_array(components.each_mut().map(|a| &mut a[..])),
         )
         .unwrap();
         let t = SymmetricMatrix3::from_array(components.each_ref().map(|p| &p[..]));
-        keypoints::tensor_response3_into(t, keypoints::TensorResponse::Forstner, &mut dst).unwrap();
+        derivatives::harris_response3_into(t, 0.005, &mut dst).unwrap();
         std::hint::black_box(&dst);
-        keypoints::hessian_response3_into(t, keypoints::HessianResponse::Blob, 1., &mut dst)
+        derivatives::forstner_response3_into(t, &mut dst).unwrap();
+        std::hint::black_box(&dst);
+        derivatives::hessian_response3_into(t, derivatives::HessianResponse::Blob, 1., &mut dst)
             .unwrap();
         std::hint::black_box(&dst);
         std::hint::black_box(&components);
         let [x, y, z, ..] = &mut components;
-        project_into([&a; 3], [[1., 2., 3.]; 3], [x, y, z]).unwrap();
+        Vector3::<&[f32]>([&a; 3])
+            .project_into(Matrix3([[1., 2., 3.]; 3]), Vector3([x, y, z]))
+            .unwrap();
         let bytes = View::new(&mask, shape).unwrap();
         bytes
             .bitwise_into(
@@ -485,7 +496,9 @@ fn plane_primitives_reuse_all_pixel_storage() {
         &mut [&mut dst[0]],
     )
     .unwrap();
-    reductions::accumulate_histogram_into(&[0u8, 255, 1], &mut bins).unwrap();
+    views::line(&[0u8, 255, 1])
+        .accumulate_histogram_into(&mut bins)
+        .unwrap();
     assert_eq!(count(), before);
 }
 
@@ -552,7 +565,7 @@ fn large_plane_windows_use_only_caller_storage() {
 
 #[test]
 fn replay_and_counter_noise_use_only_caller_storage() {
-    use chunkprocessing::{noise::*, reductions::HistogramView};
+    use chunkprocessing::{noise::RandomGenerator, statistics::HistogramView};
     let (mut p, mut r) = ([0; 257], [0; 256]);
     let counts = [1; 256];
     let x = std::hint::black_box([2u8; 123]);
@@ -562,18 +575,19 @@ fn replay_and_counter_noise_use_only_caller_storage() {
     let before = count();
     let h = HistogramView::dense::<u8>(&counts).unwrap();
     h.prepare_equalization(&mut p, &mut r).unwrap();
-    h.equalize_dense_into(&x, &p, &mut r, &mut y).unwrap();
-    reductions::HistogramView::explicit(&keys, &counts)
-        .and_then(|hist| hist.equalize_keys_into(&x, &p, &mut r, &mut y))
+    h.equalize_dense_into(line(&x), &p, &mut r, line_mut(&mut y))
         .unwrap();
-    reductions::HistogramView::explicit(&edges, &counts)
-        .and_then(|hist| hist.equalize_bins_into(&x, &p, &mut r, &mut y))
+    statistics::HistogramView::explicit(&keys, &counts)
+        .and_then(|hist| hist.equalize_keys_into(line(&x), &p, &mut r, line_mut(&mut y)))
+        .unwrap();
+    statistics::HistogramView::explicit(&edges, &counts)
+        .and_then(|hist| hist.equalize_bins_into(line(&x), &p, &mut r, line_mut(&mut y)))
         .unwrap();
     let mut rng = RandomGenerator::seeded(45);
-    add_normal_into(&x, 0., 1., &mut rng, &mut y).unwrap();
-    add_poisson_into(&x, 2., &mut rng, &mut y).unwrap();
-    add_poisson_into(&x, 500., &mut rng, &mut y).unwrap();
-    salt_and_pepper_into(&x, 0.5, 0., 10., &mut rng, &mut y).unwrap();
+    rng.add_normal_into(&x, 0., 1., &mut y).unwrap();
+    rng.add_poisson_into(&x, 2., &mut y).unwrap();
+    rng.add_poisson_into(&x, 500., &mut y).unwrap();
+    rng.salt_and_pepper_into(&x, 0.5, 0., 10., &mut y).unwrap();
     std::hint::black_box(&y);
     assert_eq!(count(), before);
 }
@@ -616,8 +630,7 @@ fn fft_execution_uses_only_caller_storage() {
 
 #[test]
 fn batched_matrix_and_prepared_replay_allocations() {
-    use linear_algebra::*;
-    use reductions::HistogramView;
+    use statistics::HistogramView;
     let src = [
         [2., 1., 0.],
         [1., 1., 0.],
@@ -637,23 +650,37 @@ fn batched_matrix_and_prepared_replay_allocations() {
         .unwrap()
         .prepare_equalization(&mut prefix, &mut rank)
         .unwrap();
-    HistogramView::equalize_prepared_dense_into(&[0u8, 1, 255], &prefix, &mut rank, &mut y)
+    HistogramView::equalize_prepared_dense_into(
+        line(&[0u8, 1, 255]),
+        &prefix,
+        &mut rank,
+        line_mut(&mut y),
+    )
+    .unwrap();
+    let mut measurements = [0.; 3];
+    a.trace_into(&mut measurements).unwrap();
+    Matrix3::from(a)
+        .determinant_into(&mut measurements)
         .unwrap();
-    symmetric_eigensystem3_into(a, out.each_mut().map(|x| &mut x[..])).unwrap();
-    symmetric_eigenvalues3_into(a, part.each_mut().map(|x| &mut x[..])).unwrap();
+    a.eigen_into(out.each_mut().map(|x| &mut x[..])).unwrap();
+    a.eigenvalues_into(part.each_mut().map(|x| &mut x[..]))
+        .unwrap();
     assert_eq!(part, out[..3]);
     for i in 0..3 {
-        symmetric_eigenvector3_into(a, i, part.each_mut().map(|x| &mut x[..])).unwrap();
+        a.eigenvector_into(i, Vector3(part.each_mut().map(|x| &mut x[..])))
+            .unwrap();
         assert_eq!(part, out[3 + i * 3..6 + i * 3]);
     }
     assert_eq!(count(), before);
-    assert!(symmetric_eigenvector3_into(a, 3, part.each_mut().map(|x| &mut x[..])).is_err());
-    assert!(symmetric_eigenvalues3_into(a, part.each_mut().map(|x| &mut x[..2])).is_err());
-    assert!(symmetric_eigensystem3_into(
-        SymmetricMatrix3::from_array([&[]; 6]),
-        std::array::from_fn(|_| &mut [][..])
-    )
-    .is_ok());
+    assert!(a
+        .eigenvector_into(3, Vector3(part.each_mut().map(|x| &mut x[..])))
+        .is_err());
+    assert!(a
+        .eigenvalues_into(part.each_mut().map(|x| &mut x[..2]))
+        .is_err());
+    assert!(SymmetricMatrix3::<&[f32]>::from_array([&[]; 6])
+        .eigen_into(std::array::from_fn(|_| &mut [][..]))
+        .is_ok());
 }
 
 #[test]
@@ -690,10 +717,17 @@ fn integer64_uses_only_borrowed_storage() {
         ViewMut::new(&mut distances, shape).unwrap(),
     )
     .unwrap();
-    morphology::boxes_into(
+    morphology::bounding_boxes_into(
         View::new(&labels, shape).unwrap(),
         &mut [[0; 3]; 8],
         &mut [[0; 3]; 8],
+        &mut [0; 8],
+    )
+    .unwrap();
+    morphology::bounding_boxes_into(
+        View::new(&labels, Shape::new([2, 4]).unwrap()).unwrap(),
+        &mut [[0; 2]; 8],
+        &mut [[0; 2]; 8],
         &mut [0; 8],
     )
     .unwrap();
@@ -710,9 +744,14 @@ fn integer64_uses_only_borrowed_storage() {
     )
     .unwrap();
     std::hint::black_box(&dst);
-    reductions::HistogramView::explicit(&[0, u64::MAX], &[u64::MAX - 1, 1])
+    statistics::HistogramView::explicit(&[0, u64::MAX], &[u64::MAX - 1, 1])
         .and_then(|hist| {
-            hist.equalize_keys_into(&src, &[0, u64::MAX - 1, u64::MAX], &mut rank, &mut dst)
+            hist.equalize_keys_into(
+                line(&src),
+                &[0, u64::MAX - 1, u64::MAX],
+                &mut rank,
+                line_mut(&mut dst),
+            )
         })
         .unwrap();
     std::hint::black_box((&dst, &labels, &distances, &rank));
@@ -834,20 +873,20 @@ fn integer_and_vector_blocks_use_no_heap() {
         .unwrap()
         .saturating_cast_into(ViewMut::new(&mut bytes, cast_shape).unwrap())
         .unwrap();
-    let s = reductions::Statistics::of(&bytes);
-    linear_algebra::project_into(
-        [&x; 3],
-        [[1., 2., 3.]; 3],
-        planes.each_mut().map(Vec::as_mut_slice),
-    )
-    .unwrap();
+    let s = statistics::Statistics::of(&bytes);
+    Vector3::<&[f32]>([&x; 3])
+        .project_into(
+            Matrix3([[1., 2., 3.]; 3]),
+            Vector3(planes.each_mut().map(Vec::as_mut_slice)),
+        )
+        .unwrap();
     black_box(&planes);
-    linear_algebra::cross_into(
-        [&x; 3],
-        [1., 2., 3.],
-        planes.each_mut().map(Vec::as_mut_slice),
-    )
-    .unwrap();
+    Vector3::<&[f32]>([&x; 3])
+        .cross_into(
+            Vector3([1., 2., 3.]),
+            Vector3(planes.each_mut().map(Vec::as_mut_slice)),
+        )
+        .unwrap();
     black_box((&planes, s));
     assert_eq!(count() - before, 0);
     assert_eq!(s.sum, 255. * input.len() as f64);
@@ -860,8 +899,8 @@ fn integer_and_vector_blocks_use_no_heap() {
 #[test]
 #[cfg(target_pointer_width = "64")]
 fn unequal_pair_table_and_masses() {
-    let a = std::hint::black_box([[1.; 3]; 17]);
-    let b = std::hint::black_box([[2.; 3]; 29]);
+    let a = std::hint::black_box([Point3::from([1.; 3]); 17]);
+    let b = std::hint::black_box([Point3::from([2.; 3]); 29]);
     let before = allocations::bytes();
     let score = registration::matching_distance(&a, &b).unwrap();
     let bytes = allocations::bytes() - before;
@@ -1012,7 +1051,7 @@ fn typed_dispatch_uses_no_heap_or_conversion_image() {
     };
     let mut counts = vec![0; 65536];
     counts[0] = 2;
-    let mut replay = reductions::HistogramView::dense::<i16>(&counts)
+    let mut replay = statistics::HistogramView::dense::<i16>(&counts)
         .unwrap()
         .equalizer([-10., 10.])
         .unwrap();
@@ -1031,12 +1070,20 @@ fn typed_dispatch_uses_no_heap_or_conversion_image() {
     bounds[16] = -0.;
     let before = count();
     let mut d = [77i16; 3];
-    replay.apply(&[i16::MIN], &mut d[..1]).unwrap();
-    assert!(replay.apply(&[i16::MIN], &mut d[1..]).is_err());
+    replay
+        .apply(line(&[i16::MIN]), line_mut(&mut d[..1]))
+        .unwrap();
+    assert!(replay
+        .apply(line(&[i16::MIN]), line_mut(&mut d[1..]))
+        .is_err());
     let mut wrong = [55i8];
-    assert!(replay.apply(&[i8::MIN], &mut wrong).is_err());
+    assert!(replay
+        .apply(line(&[i8::MIN]), line_mut(&mut wrong))
+        .is_err());
     assert_eq!((wrong, d), ([55], [-5, 77, 77]));
-    replay.apply(&[i16::MIN; 2], &mut d[1..]).unwrap();
+    replay
+        .apply(line(&[i16::MIN; 2]), line_mut(&mut d[1..]))
+        .unwrap();
     assert_eq!(d, [-5, 5, -5]);
     assert_eq!(float_bounds(&bounds).unwrap(), (0., 1., true, true));
     assert_eq!(
@@ -1377,5 +1424,209 @@ fn tensor_directions_share_workspace_and_match_the_diagonal_solution() {
         assert_eq!(single[3..], all[3 + 3 * j..6 + 3 * j]);
         assert!((single[j][171] - [36., 16., 4.][j] * moment).abs() < 1e-12);
         assert!((single[5 - j][171].abs() - 1.).abs() < 1e-12);
+    }
+}
+
+#[test]
+fn extrema_allocate_only_for_returned_coordinates() {
+    use geometry::*;
+    let src = View::new(&[0.; 60], Shape::new([3, 4, 5]).unwrap()).unwrap();
+    let mut out = [-1; 6];
+    let p = [&[0_f32; 20][..]; 3];
+    let shape = Shape::new([4, 5]).unwrap();
+    let before = count();
+    let mut dst = [Point3::default(); 1];
+    let mut faces = [Triangle::default(); 12];
+    let mut lines = [Line::default(); 2];
+    let mut points = [Point2::default(); 1];
+    src.fast_extrema_into(CriticalKind::Unknown, 0., 0, &mut dst)
+        .unwrap();
+    src.scale_extrema_into(None, Some(src), 0., 0, &mut dst)
+        .unwrap();
+    src.zero_surface_into(0, &mut faces).unwrap();
+    src.marching_tetrahedra_padded_into(0., 0, &mut faces)
+        .unwrap();
+    src.surface_caps_into(0., 0, &mut faces).unwrap();
+    View::new(p[0], shape)
+        .unwrap()
+        .zero_lines_into(0, &mut lines)
+        .unwrap();
+    intersect_lines_into(&lines, &lines, 0, &mut points).unwrap();
+    assert!(src
+        .fast_extrema(CriticalKind::Unknown, 0.)
+        .unwrap()
+        .is_empty());
+    assert!(src.scale_extrema(None, Some(src), 0.).unwrap().is_empty());
+    for kind in [
+        CriticalKind::Maximum,
+        CriticalKind::Minimum,
+        CriticalKind::Unknown,
+    ] {
+        assert_eq!(
+            fast_extrema_plane_into(p, shape, kind, 0., &mut out).unwrap(),
+            0
+        );
+    }
+    assert_eq!(
+        scale_extrema_plane_into(None, p, Some(p), shape, 0., &mut out).unwrap(),
+        0
+    );
+    assert_eq!(count(), before);
+}
+
+#[test]
+fn streamed_geometry_uses_only_the_supplied_triangle_batch() {
+    use geometry::*;
+    let src = View::new(&[1u16; 16], Shape::new([4, 4]).unwrap()).unwrap();
+    let origin = Point3 {
+        x: 0.,
+        y: 0.,
+        z: 0.,
+    };
+    let mut dst = [Triangle::default(); 12];
+    let mut cursor = 0;
+    let before = count();
+    let mut area = 0.;
+    loop {
+        let batch = marching_tetrahedra_padded_plane_into(
+            [Some(src), None],
+            [origin, Point3 { z: 1., ..origin }],
+            0.5,
+            cursor,
+            &mut dst,
+        )
+        .unwrap();
+        area += dst[..batch.written].surface_area([1.; 3]).unwrap();
+        let Some(next) = batch.next_cell else { break };
+        cursor = next;
+    }
+    assert!(area > 0.);
+    assert_eq!(before, count());
+}
+
+#[test]
+fn streamed_contours_caps_and_intersections_use_no_heap() {
+    use geometry::*;
+    use linear_algebra::Transform;
+    let a = [-1., 3., -1., 3.];
+    let plane = View::new(&a, Shape::new([2, 2]).unwrap()).unwrap();
+    let mut faces = [Triangle::default(); 12];
+    let mut caps = [Triangle::default(); 4];
+    let mut dst = [Line::default(); 2];
+    let before = count();
+    let n = zero_lines_rows_into([&a[..2], &a[2..]], Point2::default(), &mut dst).unwrap();
+    assert_eq!(intersect_curves(&dst[..n], &dst).count(), 0);
+    let b = zero_surface_plane_into([plane; 2], Point3::default(), 0, &mut faces).unwrap();
+    let c = surface_caps_plane_into(
+        [plane; 2],
+        Point3::default(),
+        0.,
+        SurfaceFace::MinZ,
+        0,
+        &mut caps,
+    )
+    .unwrap();
+    let mut lines = intersect_surfaces(&faces[..b.written], &caps[..c.written]);
+    let mut l = lines.next().unwrap();
+    l.transform_in_place([[1., 0., 0., 1.], [0., 1., 0., 0.], [0., 0., 1., 0.]]);
+    assert_eq!(l.a.x, 1.25);
+    assert_eq!(before, count());
+}
+
+#[test]
+fn stationary_stream_needs_no_heap() {
+    use geometry::*;
+    let data: [f32; 64] = std::array::from_fn(|i| {
+        [i % 4, i / 4 % 4, i / 16]
+            .map(|x| (x as f32 - 1.5).powi(2))
+            .iter()
+            .sum()
+    });
+    let planes: [&[f32]; 4] = std::array::from_fn(|z| &data[16 * z..16 * z + 16]);
+    let w = PlaneWindow::new(Shape::new([4; 3]).unwrap(), 0, &planes).unwrap();
+    let mut dst = [CriticalPoint::default(); 6];
+    let before = count();
+    assert_eq!(w.extrema_plane_into(1, 0, &mut dst).unwrap().written, 1);
+    assert_eq!(w.hessian_plane_at(dst[0].position).unwrap().xx, 2.);
+    assert_eq!(before, count());
+}
+
+#[test]
+fn drawing_uses_only_caller_storage() {
+    use geometry::Draw;
+    let mut dst = [0u32; 120];
+    let shape = Shape::new([4, 5, 6]).unwrap();
+    let a = Point3 {
+        x: 0.,
+        y: 0.,
+        z: 0.,
+    };
+    let b = Point3 {
+        x: 3.,
+        y: 4.,
+        z: 3.,
+    };
+    let c = Point3 {
+        x: 4.,
+        y: 0.,
+        z: 0.,
+    };
+    use geometry::ZOrder;
+    let mut triangles = [Triangle { a, b, c }; 2];
+    let mut points = [b, c, a];
+    let before = count();
+    points.sort_by_z_in_place().unwrap();
+    triangles.sort_by_z_in_place().unwrap();
+    triangles
+        .draw_into(1, ViewMut::new(&mut dst, shape).unwrap())
+        .unwrap();
+    Line { a, b }
+        .draw_into(2, ViewMut::new(&mut dst, shape).unwrap())
+        .unwrap();
+    a.draw_into(3, ViewMut::new(&mut dst, shape).unwrap())
+        .unwrap();
+    assert_eq!(dst[0], 3);
+    assert_eq!(count(), before);
+}
+
+#[test]
+fn physical_measures_borrow_geometry_and_packed_masks() {
+    use geometry::{Length, SurfaceArea};
+    let a = Point3 {
+        x: 0.,
+        y: 0.,
+        z: 0.,
+    };
+    let b = Point3 { x: 1., ..a };
+    let c = Point3 { y: 1., ..a };
+    let shape = Shape::new([1, 1, 3]).unwrap();
+    let lines = std::hint::black_box([Line { a, b }; 16]);
+    let faces = std::hint::black_box([Triangle { a, b, c }; 16]);
+    let before = count();
+    assert_eq!(lines.length([2., 3., 5.]).unwrap(), 32.);
+    assert_eq!(faces.surface_area([2., 3., 5.]).unwrap(), 48.);
+    assert_eq!(
+        BinaryView::packed(&[7], shape)
+            .unwrap()
+            .volume([2., 3., 5.])
+            .unwrap(),
+        90.
+    );
+    assert_eq!(count(), before);
+}
+
+#[test]
+fn resident_pca_reuses_the_square_product_buffer() {
+    let a = [1f32; 1024];
+    let b = [2f32; 1024];
+    let mut values = [0.; 2];
+    let mut rows = [0.; 4];
+    for n in [2, 1024] {
+        let before = allocations::bytes();
+        linear_algebra::pca_into(&[&a[..n], &b[..n]], (&mut values, &mut rows)).unwrap();
+        assert_eq!(
+            allocations::bytes() - before,
+            (2 + 4) * std::mem::size_of::<f64>()
+        );
     }
 }

@@ -60,8 +60,11 @@ tap order with Float32 FMA. No padded image.
 
 `Native.TensorResponse3Into` consumes six ReadOnlySpan<float> in the
 order above, TensorResponse (Harris=0 or Forstner=1), float k, Span<float>.
-Rust `keypoints::tensor_response3_into(SymmetricMatrix3<&[f32]>, TensorResponse, &mut [f32])`
-uses Harris(k) or Forstner. Any equal active lengths including zero.
+Rust exposes two functions in `derivatives`. Call
+`harris_response3_into(src, k, dst)` or `forstner_response3_into(src, dst)`
+with `src: SymmetricMatrix3<&[f32]>`, `k: f32` and `dst: &mut [f32]`.
+Both accept any equal active lengths including zero. The existing private
+ABI and .NET selector dispatch once to the corresponding Rust function.
 For components a,b,c,d,e,f compute in Float32
 
 ```
@@ -97,21 +100,64 @@ identical finite components and scores across partitions on the same build.
 
 ## Spatial selection
 
+For fractional XYZ positions use the [stationary-point detector](stationary.md).
+The discrete selectors below compare values on the original sample grid.
+
+
 `Native.StrictMaximaPlaneInto(Shape2, previous, center, next, double threshold,
 Span<int> indices)` takes three ReadOnlySpan<float> and returns int count.
-Rust `keypoints::strict_maxima_plane_into([&[f32];3], Shape<2>, f64, &mut [i32])`
-returns a checked usize count. Positive extents, exact area per plane,
-largest flat offset ≤ Int32.MaxValue and capacity ≥ max(h−2,0)·max(w−2,0).
-An extent below three gives zero points. Require double(center) ≥ threshold
-and reject any of the 26 neighbors ≥ center. Thus NaN center or threshold
-never qualifies, NaN neighbors do not veto and tied infinities fail.
-Emit increasing y*w+x, skipping the XY border. Only the returned prefix
-is written. This primitive does no scale selection.
+Rust `geometry::fast_extrema_plane_into(planes, shape, kind, threshold, indices)`
+takes three independent Float32 slices in ascending Z order, their shared
+YX `Shape<2>`, `CriticalKind`, an f64 threshold and a writable i32 slice.
+Return the checked count. Require exact area per plane, largest flat offset
+≤ Int32.MaxValue and capacity ≥ max(h−2,0)·max(w−2,0). Emit increasing
+y·w+x in the center plane, skipping XY borders. Write only the returned prefix.
+The .NET entry selects `CriticalKind::Maximum`.
+
+| Rust selector | Inclusive threshold | Strict comparison with the 26 neighbors |
+|---|---|---|
+| `CriticalKind::Maximum` | value ≥ threshold | greater than each neighbor |
+| `CriticalKind::Minimum` | value ≤ threshold | less than each neighbor |
+| `CriticalKind::Unknown` | absolute value ≥ threshold | either extreme, independent of sign |
+
+`CriticalKind::Unknown` (0) leaves the polarity unspecified. Reject
+`Saddle` and `Degenerate` before writing. Grid comparisons do not measure
+Hessian eigenvalues. The subpixel classifier never emits Unknown.
+
+Promote the stored center to Float64 for the threshold comparison. A NaN
+center or threshold never qualifies. Ignore NaN neighbors. Reject ties,
+including equal infinities. For Unknown, a negative threshold disables the
+magnitude cutoff. Scale selection requires a finite nonnegative contrast.
+
+### Whole-volume coordinates
+
+* `src.fast_extrema(kind, threshold)` tests a
+  `View<f32, 3>` with the same rules as the plane selector.
+* `current.scale_extrema(lower, upper, contrast)`
+  tests the current Float32 volume against one or both adjacent volumes.
+  Use `None` only at a scale endpoint. Follow the DoG rules below.
+  Return coordinates for the current scale only. The caller owns its scale index.
+
+Both return `Result<Vec<Point3<usize>>>` with zero-based voxel coordinates.
+`types::Point3<T>` has public fields `x`, `y`, `z`. Its methods `xyz(self)`
+and `zyx(self)` return `[T; 3]` in Cartesian and array order respectively.
+They require no allocation or numeric conversion. Each point occupies
+three coordinates. Construct it directly during the scan. Preserve
+increasing ZYX scan order with X fastest. Require matching contiguous origin-zero views. Ignore unused
+capacity. Exclude all six spatial faces. An extent below three gives an
+empty list after validation. A single value 5 at [1,2,3] in a zero
+3×4×5 volume qualifies as a maximum at threshold 5. An equal neighbor
+in another scale suppresses that scale extremum. The point has
+`x = 3`, `y = 2` and `z = 1`. Borrow three consecutive
+planes per scale, allocating only the growing result list, proportional
+to the number of matches. Report allocation failure as `ImageError::Workspace`.
+See [geometry batches](geometry-batches.md) for the corresponding bounded
+volume calls. Use the plane calls for fixed-capacity streaming.
 
 All kernels are synchronous, single worker. Repeated inputs are allowed.
 Validate shapes, enums, alignment, lengths and output separation from
-all other active ranges before writes. Use only caller storage and fixed
-local scratch. No per-call heap allocation. A rolling composition needs
+all other active ranges before writes. The response and plane kernels use caller storage and fixed
+local scratch with no per-call heap allocation. A rolling composition needs
 2s+1 XY-blurred planes, three smoothed planes, three gradients, six
 reusable products, 6(2r+1) XY-blurred products, three scores and one XY
 scratch plus indices, small Z descriptor tables and any large-axis
@@ -137,7 +183,7 @@ Use existing stencil order and six-component layout.
 * `Native.HessianResponse3Into(xx,xy,xz,yy,yz,zz,HessianResponse kind,
   double sigma, Span<float> dst)` uses equal active ReadOnlySpan<float>
   inputs including empty. Reject invalid scales, nonrepresentable σ⁶ and
-  overlap. Rust `keypoints::hessian_response3_into(src: SymmetricMatrix3<&[f32]>, kind, sigma, dst)`.
+  overlap. Rust `derivatives::hessian_response3_into(src: SymmetricMatrix3<&[f32]>, kind, sigma, dst)`.
   Compute invariants in Float64. Blob=|det| without eigenanalysis.
   For descending absolute eigenvalues a,b,c, Tube=b·c/(a+1e−12),
   Sheet=a·c/(b+1e−12). Use a symmetric solver without eigenvectors.
@@ -151,7 +197,7 @@ Use existing stencil order and six-component layout.
   triples, consecutive matching Z, active ByteLength exactly 4·H·W.
   Empty lower means first scale, empty upper means last, never both.
   Only the caller knows which endpoints are real. Reject partial triples.
-  Rust `keypoints::strict_scale_extrema_plane_into(lower, current,
+  Rust `geometry::scale_extrema_plane_into(lower, current,
   upper, shape, contrast, indices)` uses a shared YX `Shape<2>` and optional outer triples of borrowed slices.
   Require finite nonnegative contrast. Use |double(center)| ≥ contrast,
   strict maximum OR strict minimum against all 80 neighbors (53 at ends),

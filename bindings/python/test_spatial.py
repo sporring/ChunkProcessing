@@ -47,6 +47,19 @@ class Spatial(unittest.TestCase):
             self.assertFalse(hi.any() or p.any())
             cp.boxes_into(a, 0, lo[:0], hi[:0], p[:0])
 
+    def test_boxes_preserve_image_axes(self):
+        for dtype in (np.int32, np.intp):
+            labels = np.array([[0, -1, 3, 0], [0, 1, 0, 1]], dtype=dtype)
+            for image in (labels, labels[None, ...]):
+                lo = np.full((2, image.ndim), 99, dtype=np.intp)
+                hi = np.full_like(lo, 99)
+                present = np.ones(2, dtype=bool)
+                cp.boxes_into(image, 2, lo, hi, present)
+                np.testing.assert_array_equal(lo[0], [0, 1, 1][-image.ndim:])
+                np.testing.assert_array_equal(hi[0], [1, 2, 4][-image.ndim:])
+                np.testing.assert_array_equal(present, [True, False])
+                self.assertFalse(lo[1].any() or hi[1].any())
+
     def test_distance(self):
         a = np.ones((2, 3, 19), bool)
         z, y, x = np.indices(a.shape)

@@ -57,7 +57,7 @@ typedef struct {
 
 enum { CP_OK = 0, CP_INVALID = 1, CP_OVERLAP = 2, CP_PANIC = 3, CP_OVERFLOW = 4 };
 uint32_t cp_v1_abi(void); /* require exact generation 3 */
-uint32_t cp_v1_api_revision(void); /* cumulative numerical contract, currently 5 */
+uint32_t cp_v1_api_revision(void); /* cumulative numerical contract, currently 10 */
 
 /* Region calls use byte counts in cp_loan and element counts in the owner
    table. For a volume set count=0 and supply src. Otherwise leave src empty
@@ -201,6 +201,49 @@ int32_t cp_v1_strict_scale_extrema_plane_f32(uint64_t h, uint64_t w,
     const cp_plane_f32 *planes, uint64_t n, uint8_t mask, double contrast,
     int32_t *indices, uint64_t capacity, uint64_t *count);
 /* Exact area per input. Disjoint indices and count. Only the returned prefix changes. */
+/* XYZ doubles. The shape and lengths are in samples. One input may be
+   empty for a virtual exterior. progress = {written, next or UINT64_MAX}. */
+typedef struct { double x, y, z; } cp_point3;
+typedef struct { cp_point3 a, b, c; } cp_triangle;
+/* Stationary points. One whole volume descriptor at Z=0 or four consecutive
+   full XY descriptors. A non-null point requests six Hessian entries instead.
+   Cursor progress stores {written, next or UINT64_MAX}. */
+typedef struct { cp_point3 position; double eigenvalues[3]; uint64_t kind; } cp_critical;
+/* Float64 XY/XYZ points, segments or XYZ faces. vertices = 0 for critical records.
+   origin in XYZ, dimensions in ZYX. Sample width in bytes, length in samples. */
+int32_t cp_v1_draw(uint64_t dim, uint64_t vertices, const void *data, uint64_t count,
+    uint64_t d, uint64_t h, uint64_t w, uint64_t x, uint64_t y, uint64_t z,
+    uint64_t width, const void *value, void *dst, uint64_t length);
+/* XYZ input, writable only for sort=1. span = first, exclusive end, sorted flag. */
+int32_t cp_v1_z_order(uint64_t vertices, void *data, uint64_t count, uint64_t sort, int64_t *span);
+
+int32_t cp_v1_stationary(uint64_t kind, uint64_t d, uint64_t h, uint64_t w,
+    const void *table, uint64_t count, uint64_t first, const cp_point3 *point,
+    void *out, uint64_t capacity, uint64_t progress[2]);
+/* Consecutive double XY or XYZ coordinates. Modes 1 segment/segment in XY,
+   2 segment/triangle in XYZ, 3 triangle/triangle in XYZ. Counts are primitives. */
+int32_t cp_v1_intersections(uint64_t mode, const void *a, uint64_t na, const void *b,
+    uint64_t nb, uint64_t first, void *out, uint64_t capacity, uint64_t progress[2]);
+int32_t cp_v1_transform_points(uint64_t dim, double *points, uint64_t n, const double *rows, uint64_t len);
+/* Six upper or nine row-major doubles. Op 1 determinant, 2 trace. */
+int32_t cp_v1_matrix3(const double *data, uint64_t n, uint64_t op, double *out);
+int32_t cp_v1_marching_tetrahedra_plane(uint64_t kind, uint64_t height, uint64_t width,
+    const void *lower, uint64_t nl, const void *upper, uint64_t nu, const cp_point3 origins[2],
+    double iso, uint64_t first_cell, cp_triangle *dst, uint64_t capacity, uint64_t progress[2]);
+/* Two adjacent planes, one lower XYZ origin. Mode 0 extracts the open surface.
+   Modes 1..6 cap min X, max X, min Y, max Y, min Z, max Z respectively. */
+int32_t cp_v1_surface_plane(uint64_t kind, uint64_t height, uint64_t width,
+    const void *lower, uint64_t nl, const void *upper, uint64_t nu, const cp_point3 *origin,
+    double iso, uint64_t mode, uint64_t first_cell, cp_triangle *dst, uint64_t capacity, uint64_t progress[2]);
+/* Contiguous Float64 endpoint pairs. dim=2 uses XY, dim=3 uses XYZ. */
+int32_t cp_v1_length(uint64_t dim, const void *segments, uint64_t count,
+    double x, double y, double z, double *length);
+/* packed=0 for bytes, 1 for row-packed UInt64. n counts storage elements. */
+int32_t cp_v1_binary_volume(uint64_t packed, const void *data, uint64_t n,
+    uint64_t d, uint64_t h, uint64_t w, double x, double y, double z, double *volume);
+int32_t cp_v1_surface_area(const cp_triangle *faces, uint64_t count,
+    double x_unit, double y_unit, double z_unit, double *area);
+
 int32_t cp_v1_strict_maxima_plane_f32(uint64_t h, uint64_t w, const float *previous, uint64_t np,
     const float *center, uint64_t nc, const float *next, uint64_t nn, double threshold,
     int32_t *indices, uint64_t capacity, uint64_t *count);
@@ -1785,7 +1828,8 @@ int32_t cp_v1_equalize_keys_i64(
 /* Dense segmentation and resampling. See spec/operations/dense-spatial.md.
    Label bits select 32/64-bit IDs and parents. Box tables contain rows*3
    Intp entries. Sampling op 0/1 zoom, 2 affine (12 doubles), 3 points
-   (m doubles per axis, null Z for YX), 4 shear (9 doubles). Exterior 0 constant, 1 nearest,
+   (m doubles per axis, null Z for YX), 4 shear amplitudes converted to affine
+   (9 doubles, matching shapes, nearest exterior). Exterior 0 constant, 1 nearest,
    2 grid-constant. All counts in elements. */
 int32_t cp_v1_boxes_i32(uint64_t d, uint64_t h, uint64_t w, const int32_t *src, uint64_t n,
                          uint64_t rows, intptr_t *lo, intptr_t *hi, uint8_t *present);

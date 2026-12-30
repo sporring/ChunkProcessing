@@ -1,6 +1,7 @@
 //! Whole views and Z slab lists. This boundary translates memory descriptors
 //! once per call. Coverage and all numerical choices belong to the kernels.
 use super::*;
+use chunkprocessing::Vector3;
 use chunkprocessing::{
     derivatives, median, morphology,
     resampling::{self, Interpolation},
@@ -589,9 +590,11 @@ impl RegionCall {
                     op::GRADIENT => {
                         let dst = self.outputs::<f32, 3>()?;
                         match src {
-                            Source::Dense(v) => derivatives::gradient_into(v, boundary, dst),
+                            Source::Dense(v) => {
+                                derivatives::gradient_into(v, boundary, Vector3(dst))
+                            }
                             Source::Slabs(w) => {
-                                derivatives::gradient_windowed_into(w, boundary, dst)
+                                derivatives::gradient_windowed_into(w, boundary, Vector3(dst))
                             }
                         }
                     }
@@ -661,11 +664,7 @@ impl RegionCall {
                 } else {
                     self.global()?;
                     let limit = u32::try_from(a).map_err(|_| INVALID)?;
-                    let edit = match b {
-                        0 => morphology::Edit::RemoveSmall(limit),
-                        1..=255 => morphology::Edit::FillHoles(limit, b as u8),
-                        _ => return Err(INVALID),
-                    };
+                    let fill = u8::try_from(b).map_err(|_| INVALID)?;
                     let labels = self.work[0].write::<u32>()?;
                     let parents = self.work[1].write::<u32>()?;
                     let sizes = self.work[2].write::<u64>()?;
@@ -674,18 +673,32 @@ impl RegionCall {
                     if dst.len() != checked(shape.elements())? {
                         return Err(INVALID);
                     }
-                    match src {
-                        Source::Dense(v) => morphology::edit_with_workspace_into(
+                    match (src, fill) {
+                        (Source::Dense(v), 0) => {
+                            morphology::remove_small_objects_with_workspace_into(
+                                v,
+                                limit,
+                                labels,
+                                parents,
+                                sizes,
+                                checked(ViewMut::new(dst, shape))?,
+                            )
+                        }
+                        (Source::Dense(v), value) => morphology::fill_holes_with_workspace_into(
                             v,
-                            edit,
+                            limit,
+                            value,
                             labels,
                             parents,
                             sizes,
                             checked(ViewMut::new(dst, shape))?,
                         ),
-                        Source::Slabs(w) => {
-                            morphology::edit_windowed_into(w, edit, labels, parents, sizes, dst)
-                        }
+                        (Source::Slabs(w), 0) => morphology::remove_small_objects_windowed_into(
+                            w, limit, labels, parents, sizes, dst,
+                        ),
+                        (Source::Slabs(w), value) => morphology::fill_holes_windowed_into(
+                            w, limit, value, labels, parents, sizes, dst,
+                        ),
                     }
                 })?;
                 Ok(0)

@@ -235,7 +235,7 @@ sample!(f64, f64, f64, blocked_plane);
 /// let kernel = View::new(&[1f32,2.,3.], shape)?;
 /// let mut dst = [0u16;3];
 /// convolve_windowed_into(src, kernel, ViewMut::new(&mut dst, shape)?)?;
-/// assert_eq!(dst, [40,100,120]);
+/// assert_eq!(dst, [40,100,120]); // true
 /// # Ok(())
 /// # }
 /// ```

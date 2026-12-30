@@ -38,9 +38,16 @@ cp.edt_into(mask, distances, np.empty(3 * max(mask.shape), np.float64))
   (max_label, 3) in ZYX, lower inclusive and upper exclusive, and Boolean
   presence (max_label,). Row i describes ID i+1. Missing rows are zero,
   including all gaps after mutation. Return the three arrays. Zero rows
-  are valid. Rust `morphology::boxes_into(labels, starts, stops, present)`
-  borrows a `View<L, 3>`. Use `boxes_rank_into` with the same argument
-  order for YX tables and input extents `[height, width, 1]`.
+  are valid. Rust `morphology::bounding_boxes_into(labels, starts, stops, present)`
+  borrows a contiguous zero-origin `View<L, D>` and writes two tables of
+  `[usize; D]` rows and one presence byte per row. Rust infers D (1–4)
+  from the view and tables. Coordinates follow array indexing order, with
+  inclusive starts and exclusive stops. For example, a single label at
+  [1, 2] in a YX image has bounds [1, 2] to [2, 3]. A singleton Z axis in
+  a ZYX volume is retained. Reject unequal table lengths, nonzero origins
+  and noncontiguous storage before writing. Scan once using O(D) local
+  storage, with no heap allocation. Python retains YX and ZYX support.
+  Only the private YX ABI carries a trailing 1, removed by the adapter.
 * `edt_into(mask, distances, work=None)` uses the label input types and
   writes exact unsigned unit-grid Float64 Euclidean distances to the
   nearest zero. For all foreground use the SciPy convention of a single

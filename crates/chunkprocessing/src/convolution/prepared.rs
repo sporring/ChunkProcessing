@@ -90,7 +90,7 @@ impl<'a, W: Copy + Into<f64>> Kernel<'a, W> {
     /// let kernel = Kernel::separable([&kx, &ky, &kz])?;
     /// let mut dst = [0; 3];
     /// kernel.convolve(src, ViewMut::new(&mut dst, shape)?)?;
-    /// assert_eq!(dst, [0, 4, 4]);
+    /// assert_eq!(dst, [0, 4, 4]); // true
     /// # Ok::<(), chunkprocessing::ImageError>(())
     /// ```
     pub fn separable(kernels: [&'a [W]; 3]) -> Result<Self> {

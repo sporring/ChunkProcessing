@@ -17,7 +17,7 @@ The caller controls buffer lifetimes and schedules each synchronous call.
 
 This reference describes the v0.2.0 development crate with the `fft` feature
 enabled. Each module starts with whole-image operations and shared types.
-Follow **Streaming and advanced use** for windows, planes, slabs, incremental
+Follow **Streaming and advanced use** for windows, plane batches, slabs, incremental
 operations, reusable plans and workspace sizing. Whole-image calls manage scratch automatically.
 For example, [`median_into(src, radius, dst)`](#medianmedian_into) uses the
 preferred selection buffer. To reuse storage across calls, supply it to
@@ -93,15 +93,35 @@ def for_streaming(module, name):
     # Keep basic whole-image calls together even when scratch is mandatory.
     # Group workspace queries, explicit overrides and advanced controls below.
     operation = name.split("::")[-1]
+    # These use a complete XY image or landmark set, without a Z window.
+    if module in {"registration", "resampling"} and operation in {
+        "fit_plane_translation", "distance_plane_into", "matching_plane_distance",
+        "register_plane", "register_plane_ransac", "affine_plane_into",
+        "euler_plane_into", "resample_plane_into",
+    }:
+        return False
     if set(operation.split("_")) & {
         "windowed", "plane", "planes", "slab", "slabs", "workspace", "scratch",
         "work", "destructive", "strided", "wide",
+    }:
+        return True
+    if module == "geometry" and (
+        name in {"ExtremaBatch", "MeshBatch", "SurfaceFace", "IntersectionBatch"}
+        or (operation.endswith("_into") and name != "Draw::draw_into")
+    ):
+        return True
+    if name.startswith("View::") and operation in {
+        "extrema_into", "fast_extrema_into", "scale_extrema_into", "zero_lines_into",
+        "zero_surface_into", "marching_tetrahedra_into", "marching_tetrahedra_padded",
+        "marching_tetrahedra_padded_into", "surface_caps_into", "hessian_at_into",
     }:
         return True
     if module == "derivatives" and name in {
         "Kind", "Method", "Operator", "OperatorSample", "StructureTensor",
         "GaussianPartial::axis_order",
     }:
+        return True
+    if module == "morphology" and name in {"Neighborhood", "Operation", "Propagate"}:
         return True
     if module == "fft" and (name == "Plan" or operation.endswith(("_1d", "_1d_in_place"))):
         return True
@@ -111,13 +131,14 @@ def for_streaming(module, name):
         "WideSobel", "gaussian_into", "gaussian_lines_into", "gaussian_propagate_into",
         "HistogramView::equalize_prepared_dense_into", "HistogramView::equalizer", "Equalizer",
         "HistogramView::prepare_equalization", "Pca", "RandomGenerator::seeded_at",
-        "BallPass", "DistancePlanes", "DistanceWorkspace", "LabelScan", "distance_input_range",
+        "BallPass", "BinaryDifference", "BinaryFilter", "BinaryOp",
+        "DistancePlanes", "DistanceWorkspace", "LabelScan", "distance_input_range",
         "compact_labels", "merge_label_faces", "remap_labels", "resize_pair_into",
         "merge_counts_into", "Projection", "Moments3", "Statistics::merge",
         "Ball::decompose", "Ball::passes", "Ball::branches", "Ball::apply_packed",
         "Ball::apply", "Rectangle::apply", "Rectangle::apply_ordered", "Rectangle::rank",
         "Neighborhood::apply", "Neighborhood::rank", "Neighborhood::structured",
-        "extrema_output_into", "median_output_into",
+        "extrema_output_into", "median_output_into", "MedianSample", "MedianOutput",
     }
 
 
@@ -201,10 +222,17 @@ def anchor(name):
 
 
 def index(names):
+    # GitHub numbers repeated heading anchors after folding case (Extrema and extrema).
+    seen = {}
+    links = []
+    for label, target in names:
+        count = seen.get(target, 0)
+        seen[target] = count + 1
+        suffix = f"-{count}" if count else ""
+        links.append(f"[{label}](#{target}{suffix})")
     lines = []
-    for i in range(0, len(names), 4):
-        links = (f"[{label}](#{target})" for label, target in names[i : i + 4])
-        lines.append("- " + " · ".join(links))
+    for i in range(0, len(links), 4):
+        lines.append("- " + " · ".join(links[i : i + 4]))
     return lines + [""]
 
 
@@ -235,7 +263,7 @@ def generate(folder):
         lines += ["## " + title, ""]
         regular, streaming = {}, {}
         prefix = module + "::" if module else ""
-        for filename in sorted(links, key=lambda s: s.split(".")[1].lower()):
+        for filename in sorted(links, key=lambda s: (s.split(".")[1].lower(), s)):
             name = filename.split(".")[1]
             group = streaming if for_streaming(module, name) else regular
             group[name] = item(directory / filename, module, streaming)
@@ -259,6 +287,15 @@ def generate(folder):
             lines += block
         if streaming:
             lines += ["### " + heading, ""]
+            if module == "median":
+                lines += [
+                    "Rust infers the sample and output types from your views. "
+                    "When writing a generic filter, use "
+                    "[`T: MedianSample`](#medianmediansample) for the input. "
+                    "If the destination has a separate type parameter, also require "
+                    "[`U: MedianOutput<T>`](#medianmedianoutput).",
+                    "",
+                ]
             if module == "derivatives":
                 lines += [
                     "Use the plane or windowed functions when you supply the neighboring "

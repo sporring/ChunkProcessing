@@ -1,16 +1,28 @@
-//! Point-set registration and pairwise section alignment.
-use crate::{region::Result, types::filled, ImageError, View};
+//! Point-set registration and pairwise plane alignment.
+//!
+//! [register_plane] aligns two XY landmark sets, [register] two XYZ sets.
+//! Both return a fixed-to-moving map for sampling and its inverse.
+//! For pixel-based alignment without landmarks, [fit_plane_translation] estimates
+//! the translation to apply to the moving plane.
+//! The caller selects plane pairs and retains any transforms needed later.
+use crate::{
+    linear_algebra::Transform, region::Result, types::filled, Affine2, Affine3, ImageError, Point2,
+    Point3, View,
+};
 
-/// Cartesian point ordered X, Y, Z.
-pub type Point = [f64; 3];
-/// Three rows of linear coefficients followed by a translation column.
-pub type Affine = [[f64; 4]; 3];
-fn distance(a: Point, b: Point, units: Point) -> f64 {
-    let [x, y, z] = std::array::from_fn(|i| (a[i] - b[i]) * units[i]);
-    (x * x + y * y + z * z).sqrt()
+fn distance<P: Into<[f64; D]>, const D: usize>(a: P, b: P, units: [f64; D]) -> f64 {
+    let (a, b) = (a.into(), b.into());
+    let mut sum = 0.;
+    for i in 0..D {
+        let v = (a[i] - b[i]) * units[i];
+        sum += v * v;
+    }
+    sum.sqrt()
 }
-fn valid(points: &[Point]) -> bool {
-    points.iter().flatten().all(|v| v.is_finite())
+fn valid<P: Copy + Into<[f64; D]>, const D: usize>(points: &[P]) -> bool {
+    points
+        .iter()
+        .all(|&p| p.into().into_iter().all(f64::is_finite))
 }
 
 /// Write the square matrix of pairwise distances with per-axis unit scales.
@@ -20,7 +32,21 @@ fn valid(points: &[Point]) -> bool {
 /// * `points` — XYZ positions in matrix row order.
 /// * `units` — Distance scale for each of X, Y and Z.
 /// * `dst` — Square row-major distance matrix, one row and column per point.
-pub fn distances_into(points: &[Point], units: Point, dst: &mut [f64]) -> Result<()> {
+pub fn distances_into(points: &[Point3<f64>], units: [f64; 3], dst: &mut [f64]) -> Result<()> {
+    distances(points, units, dst)
+}
+
+/// Write all pairwise distances between XY positions in a single plane.
+/// Supply positive `units` in XY order and exactly n² row-major entries in `dst`.
+pub fn distance_plane_into(points: &[Point2<f64>], units: [f64; 2], dst: &mut [f64]) -> Result<()> {
+    distances(points, units, dst)
+}
+
+fn distances<P: Copy + Into<[f64; D]>, const D: usize>(
+    points: &[P],
+    units: [f64; D],
+    dst: &mut [f64],
+) -> Result<()> {
     let n = points.len();
     if n.checked_mul(n) != Some(dst.len()) {
         return Err(ImageError::Buffer);
@@ -71,7 +97,7 @@ impl Matcher {
             })
         }
     }
-    fn score(&mut self, a: &[Point], b: &[Point]) -> Result<f64> {
+    fn score<P: Copy + Into<[f64; D]>, const D: usize>(&mut self, a: &[P], b: &[P]) -> Result<f64> {
         match self {
             Self::Equal(nodes) => hungarian(a, b, nodes),
             Self::Unequal { pairs, left, right } => {
@@ -79,7 +105,7 @@ impl Matcher {
                 right.fill(1. / b.len() as f64);
                 for (i, &p) in a.iter().enumerate() {
                     for (j, &q) in b.iter().enumerate() {
-                        let d = distance(p, q, [1.; 3]);
+                        let d = distance(p, q, [1.; D]);
                         if !d.is_finite() {
                             return Err(ImageError::Overflow);
                         }
@@ -106,7 +132,11 @@ impl Matcher {
 
 // One-based primal/dual assignment with a dummy column at zero. Evaluate
 // Euclidean costs only when a row enters an augmenting path.
-fn hungarian(a: &[Point], b: &[Point], nodes: &mut [Vertex]) -> Result<f64> {
+fn hungarian<P: Copy + Into<[f64; D]>, const D: usize>(
+    a: &[P],
+    b: &[P],
+    nodes: &mut [Vertex],
+) -> Result<f64> {
     nodes.fill(Vertex::default());
     for row in 1..=a.len() {
         nodes[0].matched = row;
@@ -125,7 +155,7 @@ fn hungarian(a: &[Point], b: &[Point], nodes: &mut [Vertex]) -> Result<f64> {
                     continue;
                 }
                 let v =
-                    distance(a[i - 1], b[j - 1], [1.; 3]) - nodes[i].row_price - nodes[j].col_price;
+                    distance(a[i - 1], b[j - 1], [1.; D]) - nodes[i].row_price - nodes[j].col_price;
                 if v < nodes[j].min {
                     nodes[j].min = v;
                     nodes[j].prev = col;
@@ -165,7 +195,17 @@ fn hungarian(a: &[Point], b: &[Point], nodes: &mut [Vertex]) -> Result<f64> {
 ///
 /// * `a` — First XYZ point set.
 /// * `b` — Second XYZ point set.
-pub fn matching_distance(a: &[Point], b: &[Point]) -> Result<f64> {
+pub fn matching_distance(a: &[Point3<f64>], b: &[Point3<f64>]) -> Result<f64> {
+    matching(a, b)
+}
+
+/// Match two XY point sets by minimum mean assignment for equal sizes, or
+/// greedy mass transfer otherwise. Two empty sets score zero, one scores infinity.
+pub fn matching_plane_distance(a: &[Point2<f64>], b: &[Point2<f64>]) -> Result<f64> {
+    matching(a, b)
+}
+
+fn matching<P: Copy + Into<[f64; D]>, const D: usize>(a: &[P], b: &[P]) -> Result<f64> {
     if !valid(a) || !valid(b) {
         return Err(ImageError::Kernel);
     }
@@ -179,40 +219,6 @@ pub fn matching_distance(a: &[Point], b: &[Point]) -> Result<f64> {
     Matcher::new(a.len(), b.len())?.score(a, b)
 }
 
-/// Transform an XYZ point using the supplied affine mapping.
-///
-/// # Arguments
-///
-/// * `rows` — Three affine rows acting on XYZ, with a final translation column.
-/// * `[x, y, z]` — Coordinates of one point, in XYZ order.
-pub fn transform(rows: Affine, [x, y, z]: Point) -> Point {
-    rows.map(|[a, b, c, t]| a * x + b * y + c * z + t)
-}
-/// Invert the linear part and translation, rejecting singular maps.
-///
-/// # Arguments
-///
-/// * `rows` — Three affine rows acting on XYZ, with a final translation column.
-pub fn inverse(rows: Affine) -> Result<Affine> {
-    let [[a, b, c, x], [d, e, f, y], [g, h, i, z]] = rows;
-    let det = a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g);
-    if det == 0. || !det.is_finite() {
-        return Err(ImageError::Kernel);
-    }
-    let result = [
-        [e * i - f * h, c * h - b * i, b * f - c * e],
-        [f * g - d * i, a * i - c * g, c * d - a * f],
-        [d * h - e * g, b * g - a * h, a * e - b * d],
-    ]
-    .map(|r| {
-        let [u, v, w] = r.map(|t| t / det);
-        [u, v, w, -(u * x + v * y + w * z)]
-    });
-    if !result.iter().flatten().all(|v| v.is_finite()) {
-        return Err(ImageError::Kernel);
-    }
-    Ok(result)
-}
 /// Parameters of the affine registration search.
 pub struct Options {
     /// Iteration count for the search.
@@ -238,11 +244,11 @@ impl Default for Options {
     }
 }
 /// Result of fitting fixed points to moving points.
-pub struct Fit {
+pub struct Fit<A = Affine3> {
     /// Affine mapping from fixed to moving coordinates.
-    pub forward: Affine,
+    pub forward: A,
     /// Inverse affine map back to fixed coordinates.
-    pub inverse: Affine,
+    pub inverse: A,
     /// Final matching score.
     pub distance: f64,
     /// Iteration count for the search.
@@ -258,7 +264,46 @@ pub struct Fit {
 /// * `fixed` — Reference point set in XYZ coordinates.
 /// * `moving` — Target point set in the corresponding coordinate system.
 /// * `options` — Search settings controlling the affine fit and stopping criteria.
-pub fn register(fixed: &[Point], moving: &[Point], options: Options) -> Result<Fit> {
+pub fn register(fixed: &[Point3<f64>], moving: &[Point3<f64>], options: Options) -> Result<Fit> {
+    search::<_, _, 3, 4>(fixed, moving, options, Affine3::inverse)
+}
+
+/// Fit an XY affine map between two nonempty, unordered sets of plane landmarks.
+/// The initial translation aligns centroids. Each sweep tries four linear
+/// coefficients and two offsets using the step sizes in `options`. The best
+/// local fit maps `fixed` to `moving`. Pass its forward map to
+/// [crate::resampling::affine_plane_into] to sample the moving plane on the fixed grid.
+/// Each call is independent. For known pairs with outliers use [register_plane_ransac].
+///
+/// ```
+/// # fn main() -> Result<(), chunkprocessing::ImageError> {
+/// use chunkprocessing::{registration::{register_plane, Options}, Point2};
+/// let fixed = [[0.,0.], [3.,0.], [0.,2.]].map(Point2::from);
+/// let moving = [[1.,2.], [1.,4.], [4.,2.]].map(Point2::from);
+/// let fit = register_plane(&fixed, &moving, Options::default())?;
+/// assert_eq!(fit.forward.into_rows(), [[1.,0.,1.], [0.,1.,2.]]); // true
+/// # Ok(())
+/// # }
+/// ```
+pub fn register_plane(
+    fixed: &[Point2<f64>],
+    moving: &[Point2<f64>],
+    options: Options,
+) -> Result<Fit<Affine2>> {
+    search::<_, _, 2, 3>(fixed, moving, options, Affine2::inverse)
+}
+
+// Stable Rust needs the augmented row length C = D + 1 separately.
+fn search<P, A, const D: usize, const C: usize>(
+    fixed: &[P],
+    moving: &[P],
+    options: Options,
+    inverse: impl Fn(A) -> Result<A>,
+) -> Result<Fit<A>>
+where
+    P: Copy + Into<[f64; D]> + Transform<Map = A>,
+    A: Copy + From<[[f64; C]; D]>,
+{
     if fixed.is_empty() || moving.is_empty() {
         return Err(ImageError::Extent);
     }
@@ -277,16 +322,19 @@ pub fn register(fixed: &[Point], moving: &[Point], options: Options) -> Result<F
     {
         return Err(ImageError::Kernel);
     }
-    let mean = |p: &[Point], i: usize| p.iter().map(|v| v[i]).sum::<f64>() / p.len() as f64;
-    let mut forward = [[1., 0., 0., 0.], [0., 1., 0., 0.], [0., 0., 1., 0.]];
+    let mean = |p: &[P], i: usize| p.iter().map(|&v| v.into()[i]).sum::<f64>() / p.len() as f64;
+    let mut forward = [[0.; C]; D];
     for (i, r) in forward.iter_mut().enumerate() {
-        r[3] = mean(moving, i) - mean(fixed, i);
+        r[i] = 1.;
+        r[D] = mean(moving, i) - mean(fixed, i);
     }
-    let mut work = filled(fixed.len(), [0.; 3])?;
+    let mut work = filled(fixed.len(), fixed[0])?;
     let mut matcher = Matcher::new(moving.len(), fixed.len())?;
     let mut score = |rows| {
+        let map = A::from(rows);
         for (dst, &p) in work.iter_mut().zip(fixed) {
-            *dst = transform(rows, p);
+            *dst = p;
+            dst.transform_in_place(map);
         }
         matcher.score(moving, &work)
     };
@@ -295,11 +343,11 @@ pub fn register(fixed: &[Point], moving: &[Point], options: Options) -> Result<F
     let mut iterations = 0;
     while iterations < options.iterations && linear.max(shift) > options.minimum {
         let mut improved = false;
-        for k in 0..12 {
-            let (i, j, step) = if k < 9 {
-                (k / 3, k % 3, linear)
+        for k in 0..D * C {
+            let (i, j, step) = if k < D * D {
+                (k / D, k % D, linear)
             } else {
-                (k - 9, 3, shift)
+                (k - D * D, D, shift)
             };
             for delta in [step, -step] {
                 let mut candidate = forward;
@@ -318,6 +366,7 @@ pub fn register(fixed: &[Point], moving: &[Point], options: Options) -> Result<F
         }
         iterations += 1;
     }
+    let forward = A::from(forward);
     Ok(Fit {
         forward,
         inverse: inverse(forward)?,
@@ -327,15 +376,21 @@ pub fn register(fixed: &[Point], moving: &[Point], options: Options) -> Result<F
     })
 }
 
-/// Estimate an integer XY translation from a bounded search over two sections.
+/// Fit the integer XY translation that aligns a moving plane to a fixed plane.
+/// Return `[dx, dy]` without moving any pixels. A feature one pixel farther
+/// right in the moving plane needs a shift of `[-1, 0]`. To resample it
+/// on the fixed grid, read the moving plane at `(x - dx, y - dy)`.
+///
+/// The score is mean squared error over sampled pixels in the overlap.
+/// Ties prefer the smallest dy and then the smallest dx.
 ///
 /// # Arguments
 ///
 /// * `fixed` — Contiguous reference plane at the origin, in YX order.
 /// * `moving` — Contiguous plane at the origin with the same shape as `fixed`.
 /// * `radius` — Maximum absolute displacement in pixels on each axis.
-/// * `fraction` — Sampling fraction in (0, 1]. One tests every overlapping pixel.
-pub fn slice_shift(
+/// * `fraction` — Sampling fraction per axis in (0, 1]. Use 1 for every overlapping pixel.
+pub fn fit_plane_translation(
     fixed: View<f32, 2>,
     moving: View<f32, 2>,
     radius: i32,
@@ -381,11 +436,11 @@ pub fn slice_shift(
 }
 
 /// Input and target XY coordinates of one correspondence.
-pub type Match2 = ([f64; 2], [f64; 2]);
+pub type Match2 = (Point2<f64>, Point2<f64>);
 /// Affine fit to a set of planar correspondences.
 pub struct Fit2 {
-    /// Two affine rows with translation in the last column.
-    pub rows: [[f64; 3]; 2],
+    /// Map from the first point of each correspondence to the second.
+    pub transform: Affine2,
     /// Number of inlier correspondences.
     pub count: usize,
     /// Residual error for the accepted correspondences.
@@ -394,10 +449,10 @@ pub struct Fit2 {
 
 // Two passes avoid the sensitivity of the cross terms to incremental
 // mean rounding. No need to materialize the inlier set.
-fn fit2(points: impl Iterator<Item = Match2> + Clone) -> Option<[[f64; 3]; 2]> {
+fn fit2(points: impl Iterator<Item = Match2> + Clone) -> Option<Affine2> {
     let mut mean = [0.; 4];
     let mut n = 0.;
-    for ([x, y], [u, v]) in points.clone() {
+    for (Point2 { x, y }, Point2 { x: u, y: v }) in points.clone() {
         n += 1.;
         for (sum, value) in mean.iter_mut().zip([x, y, u, v]) {
             *sum += value;
@@ -408,7 +463,7 @@ fn fit2(points: impl Iterator<Item = Match2> + Clone) -> Option<[[f64; 3]; 2]> {
     }
     let mean = mean.map(|v| v / n);
     let mut cov = [[0.; 4]; 2];
-    for ([x, y], [u, v]) in points {
+    for (Point2 { x, y }, Point2 { x: u, y: v }) in points {
         let p = [x, y, u, v];
         let delta = std::array::from_fn::<_, 4, _>(|i| p[i] - mean[i]);
         for i in 0..2 {
@@ -422,11 +477,11 @@ fn fit2(points: impl Iterator<Item = Match2> + Clone) -> Option<[[f64; 3]; 2]> {
     if !det.is_finite() || det <= f64::EPSILON * a * c {
         return None;
     }
-    Some([2, 3].map(|i| {
+    Some(Affine2::from_rows([2, 3].map(|i| {
         let x = (c * cov[0][i] - b * cov[1][i]) / det;
         let y = (a * cov[1][i] - b * cov[0][i]) / det;
         [x, y, mean[i] - x * mean[0] - y * mean[1]]
-    }))
+    })))
 }
 /// Fit a planar affine model using caller-selected triples. Return None if no model qualifies.
 ///
@@ -436,7 +491,7 @@ fn fit2(points: impl Iterator<Item = Match2> + Clone) -> Option<[[f64; 3]; 2]> {
 /// * `draws` — Triples of correspondence indices defining candidate affine fits.
 /// * `max_error` — Maximum fit error for an inlier in coordinate units.
 /// * `min_ratio` — Minimum fraction of inliers required to accept a fit.
-pub fn ransac_2d(
+pub fn register_plane_ransac(
     matches: &[Match2],
     draws: &[[usize; 3]],
     max_error: f64,
@@ -459,9 +514,9 @@ pub fn ransac_2d(
         return Err(ImageError::Bounds);
     }
     let mut best: Option<Fit2> = None;
-    let error = |rows: [[f64; 3]; 2], ([x, y], [u, v]): Match2| {
-        let [a, b] = rows.map(|[a, b, c]| a * x + b * y + c);
-        (a - u).hypot(b - v)
+    let error = |rows: Affine2, (src, dst): Match2| {
+        let p = rows.transform(src);
+        (p.x - dst.x).hypot(p.y - dst.y)
     };
     for &draw in draws {
         let Some(rows) = fit2(draw.into_iter().map(|i| matches[i])) else {
@@ -484,7 +539,7 @@ pub fn ransac_2d(
             .is_none_or(|b| count > b.count || (count == b.count && score < b.error))
         {
             best = Some(Fit2 {
-                rows,
+                transform: rows,
                 count,
                 error: score,
             });
@@ -494,9 +549,9 @@ pub fn ransac_2d(
         let inliers = matches
             .iter()
             .copied()
-            .filter(|&p| error(b.rows, p) <= max_error);
+            .filter(|&p| error(b.transform, p) <= max_error);
         if let Some(rows) = fit2(inliers) {
-            b.rows = rows;
+            b.transform = rows;
         }
     }
     Ok(best)

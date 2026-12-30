@@ -249,7 +249,7 @@ impl Gaussian {
     /// let g = Gaussian::with_options([0., 0., 1.], Some([0, 0, 1]), numerics)?;
     /// let mut out = [0; 3];
     /// g.convolve(src, ViewMut::new(&mut out, shape)?)?;
-    /// assert_eq!(out, [1, 1, 1]);
+    /// assert_eq!(out, [1, 1, 1]); // true
     /// # Ok::<(), chunkprocessing::ImageError>(())
     /// ```
     pub fn with_options(
@@ -345,7 +345,7 @@ impl Gaussian {
     /// let g = Gaussian::new([1.; 3])?.boundary(chunkprocessing::Boundary::Reflect);
     /// let mut out = [0.; 8];
     /// g.convolve(src, ViewMut::new(&mut out, shape)?)?;
-    /// assert_eq!(out, [1.; 8]);
+    /// assert_eq!(out, [1.; 8]); // true
     /// # Ok::<(),chunkprocessing::ImageError>(())
     /// ```
     pub fn convolve<T: crate::Scalar>(&self, src: View<T, 3>, dst: ViewMut<T, 3>) -> Result<()> {

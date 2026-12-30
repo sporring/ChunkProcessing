@@ -26,10 +26,10 @@ pub enum Bins<'a, K = f64> {
 ///
 /// ```
 /// # fn main() -> Result<(), chunkprocessing::ImageError> {
-/// use chunkprocessing::reductions::HistogramView;
+/// use chunkprocessing::statistics::HistogramView;
 /// let h = HistogramView::integer(-1, &[3, 0, 3])?;
-/// assert_eq!(h.otsu_threshold()?, 0.);
-/// assert_eq!(h.quantile(0.5)?, -1.);
+/// assert_eq!(h.otsu_threshold()?, 0.); // true
+/// assert_eq!(h.quantile(0.5)?, -1.); // true
 /// # Ok(())
 /// # }
 /// ```
@@ -138,10 +138,37 @@ impl<'a> HistogramView<'a> {
         estimate!(self, quantile, q)
     }
 
-    /// Compute the count-weighted moment of the histogram about a chosen finite center. Use zero
-    /// for raw
-    /// moments and [Self::central_moment] to center at the histogram mean.
-    /// No sample expansion or allocation.
+    /// Return the mean intensity, weighting each bin coordinate by its count.
+    pub fn mean(self) -> Result<f64> {
+        self.moment(1, 0.)
+    }
+
+    /// Return the population variance, the mean squared deviation from the histogram mean.
+    /// The denominator is the total count, including repeated samples.
+    pub fn var(self) -> Result<f64> {
+        self.central_moment(2)
+    }
+
+    /// Return the population standard deviation in the same units as the bin coordinates.
+    pub fn std(self) -> Result<f64> {
+        self.var().map(f64::sqrt)
+    }
+
+    /// Measure asymmetry using the third standardized moment.
+    /// A single occupied bin has zero variance and returns [ImageError::Kernel].
+    pub fn skew(self) -> Result<f64> {
+        self.standardized_moment(3)
+    }
+
+    /// Return Pearson kurtosis, the fourth standardized moment. A normal distribution
+    /// has kurtosis 3. A single occupied bin returns [ImageError::Kernel].
+    pub fn kurt(self) -> Result<f64> {
+        self.standardized_moment(4)
+    }
+
+    /// Compute the count-weighted moment about a finite center. Use zero for
+    /// raw moments or [Self::central_moment] to center at the histogram mean.
+    /// All moment queries operate directly on the bins without allocating.
     ///
     /// # Arguments
     ///
@@ -151,14 +178,14 @@ impl<'a> HistogramView<'a> {
     ///
     /// ```
     /// # fn main() -> Result<(), chunkprocessing::ImageError> {
-    /// use chunkprocessing::reductions::{HistogramView, mean, var, std, skew, kurt};
+    /// use chunkprocessing::statistics::HistogramView;
     /// let h = HistogramView::integer(0, &[1, 0, 1])?;
-    /// assert_eq!(h.moment(2, 0.)?, 2.);
-    /// assert_eq!(mean!(h)?, 1.);
-    /// assert_eq!(var!(h)?, 1.);
-    /// assert_eq!(std!(h)?, 1.);
-    /// assert_eq!(skew!(h)?, 0.);
-    /// assert_eq!(kurt!(h)?, 1.);
+    /// assert_eq!(h.moment(2, 0.)?, 2.); // true
+    /// assert_eq!(h.mean()?, 1.); // true
+    /// assert_eq!(h.var()?, 1.); // true
+    /// assert_eq!(h.std()?, 1.); // true
+    /// assert_eq!(h.skew()?, 0.); // true
+    /// assert_eq!(h.kurt()?, 1.); // true
     /// # Ok(())
     /// # }
     /// ```
@@ -187,8 +214,8 @@ impl<'a> HistogramView<'a> {
     }
 
     /// Compute a moment after centering the bin coordinates and dividing by the population
-    /// standard deviation. A point mass has
-    /// no standardized moments and returns [ImageError::Kernel].
+    /// standard deviation. A single occupied bin has no standardized moments
+    /// and returns [ImageError::Kernel].
     ///
     /// # Arguments
     ///
@@ -235,52 +262,6 @@ impl<'a, K: SparseKey> HistogramView<'a, K> {
     pub fn total(self) -> u64 {
         self.total
     }
-}
-
-/// Return the count-weighted mean of the histogram as a Float64 value.
-#[doc(hidden)]
-#[macro_export]
-macro_rules! __cp_histogram_mean {
-    ($hist:expr $(,)?) => {
-        ($hist).moment(1, 0.0)
-    };
-}
-
-/// Compute the population variance of the histogram using the total count as the denominator.
-#[doc(hidden)]
-#[macro_export]
-macro_rules! __cp_histogram_var {
-    ($hist:expr $(,)?) => {
-        ($hist).central_moment(2)
-    };
-}
-
-/// Compute the population standard deviation of the histogram.
-#[doc(hidden)]
-#[macro_export]
-macro_rules! __cp_histogram_std {
-    ($hist:expr $(,)?) => {
-        $crate::reductions::var!($hist).map(f64::sqrt)
-    };
-}
-
-/// Measure the asymmetry of the histogram using its standardized third moment.
-#[doc(hidden)]
-#[macro_export]
-macro_rules! __cp_histogram_skew {
-    ($hist:expr $(,)?) => {
-        ($hist).standardized_moment(3)
-    };
-}
-
-/// Compute Pearson kurtosis from the fourth standardized moment. A Gaussian distribution has
-/// kurtosis 3.
-#[doc(hidden)]
-#[macro_export]
-macro_rules! __cp_histogram_kurt {
-    ($hist:expr $(,)?) => {
-        ($hist).standardized_moment(4)
-    };
 }
 
 fn power(x: f64, order: u32) -> f64 {

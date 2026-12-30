@@ -4,13 +4,13 @@
 //! and [Neighborhood] for explicit offsets. [Boundary] shares the boundary rules
 //! of [crate::convolution::Gaussian]. For radius-one extrema use [minimum_into] and [maximum_into].
 //!
-//! [label_into] and [edit_into] take a complete image. For a streamed scan,
+//! [label_into], [remove_small_objects] and [fill_holes] take a complete image. For a streamed scan,
 //! start with [label_plane_into] and [merge_label_faces]. [edt_into] computes
 //! distance to background. [signed_distance_slab_into] needs only a bounded halo.
 use crate::median::MedianSample;
 use crate::{region::Result, Boundary, ImageError, RankOutput, Scalar, Shape, View, ViewMut};
 
-pub use ball::{Ball, BallPass, BinaryContrast, BinaryFilter, BinaryOp};
+pub use ball::{Ball, BallPass, BinaryDifference, BinaryFilter, BinaryOp};
 pub use distance::{
     distance_input_range, distance_scratch_for, edt_into, edt_with_workspace_into,
     signed_distance_into, signed_distance_planes_into, signed_distance_slab_into,
@@ -22,10 +22,11 @@ pub use extrema::{
     minimum_into, minimum_windowed_into,
 };
 pub use labeling::{
-    boxes_into, boxes_rank_into, connected_components_into, connected_components_windowed_into,
-    connected_components_with_workspace_into, edit_into, edit_windowed_into,
-    edit_with_workspace_into, label_into, label_windowed_into, label_with_workspace_into,
-    label_workspace_len, Edit, Label,
+    bounding_boxes_into, connected_components_into, connected_components_windowed_into,
+    connected_components_with_workspace_into, fill_holes, fill_holes_windowed_into,
+    fill_holes_with_workspace_into, label_into, label_windowed_into, label_with_workspace_into,
+    label_workspace_len, remove_small_objects, remove_small_objects_windowed_into,
+    remove_small_objects_with_workspace_into, Label,
 };
 pub use labeling_slabs::{
     compact_labels, label_plane_into, merge_label_faces, remap_labels, slab_parent_len, LabelScan,

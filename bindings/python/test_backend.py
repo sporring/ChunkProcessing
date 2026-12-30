@@ -16,7 +16,7 @@ class BackendTests(unittest.TestCase):
         self.backend = cp.open_backend()
 
     def test_public_signatures(self):
-        self.assertEqual(cp.API_REVISION, 5)
+        self.assertEqual(cp.API_REVISION, 10)
         self.assertIs(cp.open_backend(self.path), self.backend)
         for name in cp.__all__:
             if name in {"API_REVISION", "BackendUnavailableError", "open_backend"}:
@@ -85,13 +85,20 @@ class BackendTests(unittest.TestCase):
     def test_revision_and_exports(self):
         for revision, cause in [(None, "cp_v1_api_revision"), (1, "revision 1"),
                                 (2, "revision 2"), (3, "revision 3"),
-                                (4, "revision 4"), (5, "cp_v1_cross3_f64"), (6, None)]:
+                                (4, "revision 4"), (5, "revision 5"), (6, "revision 6"), (7, "revision 7"),
+                                (8, "revision 8"), (9, "revision 9"),
+                                (10, "cp_v1_draw"), (11, "cp_v1_cross3_f64"),
+                                (12, "cp_v1_binary_volume"), (13, None)]:
             lib = Mock(wraps=cp._library())
             if revision is None:
                 del lib.cp_v1_api_revision
             else:
                 lib.cp_v1_api_revision.return_value = revision
-            if revision == 5:
+            if revision == 10:
+                lib.cp_v1_draw = None
+            if revision == 12:
+                lib.cp_v1_binary_volume = None
+            if revision == 11:
                 lib.cp_v1_cross3_f64 = None
             with self.subTest(revision=revision), patch.object(cp._native.c, "CDLL", return_value=lib):
                 path = f"revision-{revision}"
@@ -102,7 +109,7 @@ class BackendTests(unittest.TestCase):
                     backend = cp.open_backend(path)
                     self.assertIs(cp.open_backend(path), backend)
                     lib.cp_v1_api_revision.assert_called_once()
-                    self.assertEqual(cp.API_REVISION, 5)
+                    self.assertEqual(cp.API_REVISION, 10)
 
 
     def test_sampling_views_and_identity(self):

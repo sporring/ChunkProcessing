@@ -16,7 +16,7 @@ impl<T: Copy, const D: usize> View<'_, T, D> {
     /// let src = View::new(&[0_u16, 65535], shape)?;
     /// let mut dst = [0_f32; 2];
     /// src.cast_into(ViewMut::new(&mut dst, shape)?)?;
-    /// assert_eq!(dst, [0., 65535.]);
+    /// assert_eq!(dst, [0., 65535.]); // true
     /// # Ok(())
     /// # }
     /// ```

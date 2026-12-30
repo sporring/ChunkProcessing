@@ -4,15 +4,19 @@ use crate::{region::Result, ImageError, Scalar};
 use std::{collections::hash_map::RandomState, hash::BuildHasher};
 
 /// A simulation stream shared by successive noise calls.
-/// Use one generator per worker. No synchronization or heap storage is needed.
+/// Reuse the same generator across consecutive chunks. All three methods
+/// advance the same sequence by one position per active sample. Empty,
+/// identity and failed calls leave the position unchanged. Use [Self::seeded_at]
+/// for independently scheduled chunks with known sample offsets.
+/// Applying noise requires no synchronization, scratch buffer or heap allocation.
 ///
 /// ```
 /// # fn main() -> Result<(), chunkprocessing::ImageError> {
-/// use chunkprocessing::noise::{add_poisson_into, RandomGenerator};
+/// use chunkprocessing::noise::RandomGenerator;
 /// let mut rng = RandomGenerator::seeded(42);
 /// let mut dst = [0u16; 4];
-/// add_poisson_into(&[1, 2], 3., &mut rng, &mut dst[..2])?;
-/// add_poisson_into(&[3, 4], 3., &mut rng, &mut dst[2..])?;
+/// rng.add_poisson_into(&[1, 2], 3., &mut dst[..2])?;
+/// rng.add_poisson_into(&[3, 4], 3., &mut dst[2..])?;
 /// # Ok(())
 /// # }
 /// ```
@@ -56,6 +60,114 @@ impl RandomGenerator {
             seed,
             next: first_sample.into(),
         }
+    }
+
+    /// Add Gaussian noise and advance the generator by one draw per sample for positive deviation.
+    ///
+    /// # Arguments
+    ///
+    /// * `src` — Active input samples in logical order, excluding unused capacity.
+    /// * `mean` — Mean of the added noise in intensity units.
+    /// * `stddev` — Standard deviation. Nonpositive values copy the input, ignoring the mean.
+    /// * `dst` — Writable result storage with one element per active input position.
+    pub fn add_normal_into<T: Scalar>(
+        &mut self,
+        src: &[T],
+        mean: f64,
+        stddev: f64,
+        dst: &mut [T],
+    ) -> Result<()> {
+        validate(src, dst, &[mean, stddev])?;
+        if stddev <= 0. {
+            dst.copy_from_slice(src);
+            return Ok(());
+        }
+        self.draw(src.len(), |seed, first_sample| {
+            for (i, (&x, d)) in src.iter().zip(dst).enumerate() {
+                let [u, v] = pair(seed, first_sample + i as u64, 0, 1);
+                let z = (-2. * u.ln()).sqrt() * (std::f64::consts::TAU * v).cos();
+                *d = T::nearest(x.into() + stddev.mul_add(z, mean));
+            }
+            Ok(())
+        })
+    }
+
+    /// Replace selected samples by salt or pepper. A positive probability consumes one position per sample.
+    ///
+    /// # Arguments
+    ///
+    /// * `src` — Active input samples in logical order, excluding unused capacity.
+    /// * `probability` — Replacement probability. Nonpositive values preserve the input and values
+    ///   at least one replace every sample.
+    /// * `pepper` — Dark replacement value, chosen with probability one half after selection.
+    /// * `salt` — Light replacement value, chosen with probability one half after selection.
+    /// * `dst` — Writable result storage with one element per active input position.
+    pub fn salt_and_pepper_into<T: Scalar>(
+        &mut self,
+        src: &[T],
+        probability: f64,
+        pepper: f64,
+        salt: f64,
+        dst: &mut [T],
+    ) -> Result<()> {
+        validate(src, dst, &[probability, pepper, salt])?;
+        if probability <= 0. {
+            dst.copy_from_slice(src);
+            return Ok(());
+        }
+        self.draw(src.len(), |seed, first_sample| {
+            let (dark, light) = (T::nearest(pepper), T::nearest(salt));
+            for (i, (&x, d)) in src.iter().zip(dst).enumerate() {
+                let [u, v] = pair(seed, first_sample + i as u64, 0, 0);
+                *d = if u >= probability {
+                    x
+                } else if v < 0.5 {
+                    dark
+                } else {
+                    light
+                };
+            }
+            Ok(())
+        })
+    }
+
+    /// Add Poisson noise and advance the generator for a positive rate.
+    ///
+    /// # Arguments
+    ///
+    /// * `src` — Active input samples in logical order, excluding unused capacity.
+    /// * `lambda` — Finite mean count, at most 2^40. A nonpositive rate copies the input without
+    ///   consuming draws.
+    /// * `dst` — Writable result storage with one element per active input position.
+    pub fn add_poisson_into<T: Scalar>(
+        &mut self,
+        src: &[T],
+        lambda: f64,
+        dst: &mut [T],
+    ) -> Result<()> {
+        validate(src, dst, &[lambda])?;
+        if lambda > (1u64 << 40) as f64 {
+            return Err(ImageError::Kernel);
+        }
+        if lambda <= 0. {
+            dst.copy_from_slice(src);
+            return Ok(());
+        }
+        self.draw(src.len(), |seed, first_sample| {
+            if lambda < 10. {
+                let limit = (-lambda).exp();
+                for (i, (&x, d)) in src.iter().zip(dst).enumerate() {
+                    *d =
+                        T::nearest(x.into() + product_count(limit, seed, first_sample + i as u64)?);
+                }
+            } else {
+                let model = Rejection::new(lambda);
+                for (i, (&x, d)) in src.iter().zip(dst).enumerate() {
+                    *d = T::nearest(x.into() + model.draw(seed, first_sample + i as u64)?);
+                }
+            }
+            Ok(())
+        })
     }
 
     fn draw(&mut self, n: usize, apply: impl FnOnce(u64, u64) -> Result<()>) -> Result<()> {
@@ -110,77 +222,6 @@ fn validate<T>(x: &[T], dst: &[T], params: &[f64]) -> Result<()> {
         return Err(ImageError::Kernel);
     }
     Ok(())
-}
-
-/// Add Gaussian noise and advance the generator by one draw per sample for positive deviation.
-///
-/// # Arguments
-///
-/// * `src` — Active input samples in logical order, excluding unused capacity.
-/// * `mean` — Mean of the added noise in intensity units.
-/// * `stddev` — Standard deviation. Nonpositive values copy the input, ignoring the mean.
-/// * `rng` — Mutable random stream. Reuse in sample order, including across chunk boundaries.
-/// * `dst` — Writable result storage with one element per active input position.
-pub fn add_normal_into<T: Scalar>(
-    src: &[T],
-    mean: f64,
-    stddev: f64,
-    rng: &mut RandomGenerator,
-    dst: &mut [T],
-) -> Result<()> {
-    validate(src, dst, &[mean, stddev])?;
-    if stddev <= 0. {
-        dst.copy_from_slice(src);
-        return Ok(());
-    }
-    rng.draw(src.len(), |seed, first_sample| {
-        for (i, (&x, d)) in src.iter().zip(dst).enumerate() {
-            let [u, v] = pair(seed, first_sample + i as u64, 0, 1);
-            let z = (-2. * u.ln()).sqrt() * (std::f64::consts::TAU * v).cos();
-            *d = T::nearest(x.into() + stddev.mul_add(z, mean));
-        }
-        Ok(())
-    })
-}
-
-/// Replace selected samples by salt or pepper. A positive probability consumes one position per sample.
-///
-/// # Arguments
-///
-/// * `src` — Active input samples in logical order, excluding unused capacity.
-/// * `probability` — Replacement probability. Nonpositive values preserve the input and values
-///   at least one replace every sample.
-/// * `pepper` — Dark replacement value, chosen with probability one half after selection.
-/// * `salt` — Light replacement value, chosen with probability one half after selection.
-/// * `rng` — Mutable random stream. Reuse in sample order, including across chunk boundaries.
-/// * `dst` — Writable result storage with one element per active input position.
-pub fn salt_and_pepper_into<T: Scalar>(
-    src: &[T],
-    probability: f64,
-    pepper: f64,
-    salt: f64,
-    rng: &mut RandomGenerator,
-    dst: &mut [T],
-) -> Result<()> {
-    validate(src, dst, &[probability, pepper, salt])?;
-    if probability <= 0. {
-        dst.copy_from_slice(src);
-        return Ok(());
-    }
-    rng.draw(src.len(), |seed, first_sample| {
-        let (dark, light) = (T::nearest(pepper), T::nearest(salt));
-        for (i, (&x, d)) in src.iter().zip(dst).enumerate() {
-            let [u, v] = pair(seed, first_sample + i as u64, 0, 0);
-            *d = if u >= probability {
-                x
-            } else if v < 0.5 {
-                dark
-            } else {
-                light
-            };
-        }
-        Ok(())
-    })
 }
 
 // Hörmann (1992), transformed rejection with squeeze (PTRS).
@@ -252,44 +293,6 @@ fn product_count(limit: f64, seed: u64, index: u64) -> Result<f64> {
     Err(ImageError::Overflow)
 }
 
-/// Add Poisson noise and advance the generator for a positive rate.
-///
-/// # Arguments
-///
-/// * `src` — Active input samples in logical order, excluding unused capacity.
-/// * `lambda` — Finite mean count, at most 2^40. A nonpositive rate copies the input without
-///   consuming draws.
-/// * `rng` — Mutable random stream. Reuse in sample order, including across chunk boundaries.
-/// * `dst` — Writable result storage with one element per active input position.
-pub fn add_poisson_into<T: Scalar>(
-    src: &[T],
-    lambda: f64,
-    rng: &mut RandomGenerator,
-    dst: &mut [T],
-) -> Result<()> {
-    validate(src, dst, &[lambda])?;
-    if lambda > (1u64 << 40) as f64 {
-        return Err(ImageError::Kernel);
-    }
-    if lambda <= 0. {
-        dst.copy_from_slice(src);
-        return Ok(());
-    }
-    rng.draw(src.len(), |seed, first_sample| {
-        if lambda < 10. {
-            let limit = (-lambda).exp();
-            for (i, (&x, d)) in src.iter().zip(dst).enumerate() {
-                *d = T::nearest(x.into() + product_count(limit, seed, first_sample + i as u64)?);
-            }
-        } else {
-            let model = Rejection::new(lambda);
-            for (i, (&x, d)) in src.iter().zip(dst).enumerate() {
-                *d = T::nearest(x.into() + model.draw(seed, first_sample + i as u64)?);
-            }
-        }
-        Ok(())
-    })
-}
 #[cfg(test)]
 #[path = "../../tests/unit/noise.rs"]
 mod tests;

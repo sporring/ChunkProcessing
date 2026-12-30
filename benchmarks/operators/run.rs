@@ -84,9 +84,9 @@ fn main() {
         macro_rules! stats {
             ($name:literal,$src:expr) => {{
                 macro_rules! call {
-                    ($lib:ident) => {
+                    ($lib:ident, $module:ident) => {
                         |d: &mut [u64]| {
-                            let s = $lib::reductions::Statistics::of(black_box($src));
+                            let s = $lib::$module::Statistics::of(black_box($src));
                             d.copy_from_slice(&[
                                 s.count,
                                 s.min.to_bits(),
@@ -104,8 +104,8 @@ fn main() {
                     &mut [0; 6],
                     0,
                     std::convert::identity,
-                    call!(baseline),
-                    call!(current),
+                    call!(baseline, reductions),
+                    call!(current, statistics),
                 );
             }};
         }
@@ -118,8 +118,17 @@ fn main() {
         let rows = [[1.23, -0.667, 0.1], [0.2, 0.453, 0.33], [0.43, -0.5, -0.91]];
         let mut vectors = vec![0f32; n * 3];
         macro_rules! vector {
-            ($op:ident,$arg:expr) => {{
+            ($op:ident,$arg:expr,$ty:ident) => {{
                 macro_rules! call {
+                    (current, linear_algebra) => {
+                        |d: &mut [f32]| {
+                            let (x, d) = d.split_at_mut(n);
+                            let (y, z) = d.split_at_mut(n);
+                            current::Vector3(v)
+                                .$op(current::$ty(black_box($arg)), current::Vector3([x, y, z]))
+                                .unwrap()
+                        }
+                    };
                     ($lib:ident,$module:ident) => {
                         |d: &mut [f32]| {
                             let (x, d) = d.split_at_mut(n);
@@ -139,8 +148,8 @@ fn main() {
                 );
             }};
         }
-        vector!(project_into, rows);
-        vector!(cross_into, rows[1]);
+        vector!(project_into, rows, Matrix3);
+        vector!(cross_into, rows[1], Vector3);
         let masks: [Vec<u8>; 3] =
             std::array::from_fn(|_| (0..n).map(|_| (next() >> 31) as u8).collect());
         let planes = masks.each_ref().map(Vec::as_slice);

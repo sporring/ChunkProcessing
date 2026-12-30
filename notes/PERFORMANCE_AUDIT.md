@@ -193,7 +193,7 @@ for width in (64, 65, 257, 1024, 4096):
     plan.apply_into(x, out)
     a = x.astype(np.int64)
     e = np.minimum(a[:, prev] - 1, a[:, nxt] - 3)
-    np.testing.assert_array_equal(out, np.maximum(e[:, nxt] + 1, e[:, prev] + 3))
+    np.testing.assert_array_equal(out, np.maximum(e[:, nxt] + 1, e[:, prev] + 3))  # True
 ```
 
 **Implemented follow-up.** The [row cache](../crates/chunkprocessing/src/morphology/structured.rs)

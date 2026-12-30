@@ -305,3 +305,36 @@ pub unsafe extern "C" fn cp_v1_packed_zonohedral(
             .map_err(|_| INVALID)
     })
 }
+
+/// # Safety
+/// Supply live initialized bytes or packed rows and one exclusive output slot.
+#[no_mangle]
+pub unsafe extern "C" fn cp_v1_binary_volume(
+    packed: u64,
+    data: *const std::ffi::c_void,
+    n: u64,
+    d: u64,
+    h: u64,
+    w: u64,
+    x: f64,
+    y: f64,
+    z: f64,
+    volume: *mut f64,
+) -> i32 {
+    status(|| {
+        let shape = Shape::new([d, h, w]).map_err(|_| INVALID)?;
+        let output = range(volume, 1)?;
+        let n = size(n)?;
+        // SAFETY: read checks alignment, length and separation before borrowing.
+        let mask = match packed {
+            0 => Mask::bytes(unsafe { read(data.cast::<u8>(), n, &output)? }, shape),
+            1 => Mask::packed(unsafe { read(data.cast::<u64>(), n, &output)? }, shape),
+            _ => return Err(INVALID),
+        }
+        .map_err(|_| INVALID)?;
+        let result = mask.volume([x, y, z]).map_err(|_| INVALID)?;
+        // SAFETY: validated single exclusive output slot.
+        unsafe { volume.write(result) };
+        Ok(())
+    })
+}

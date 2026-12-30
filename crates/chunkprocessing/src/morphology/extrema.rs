@@ -81,7 +81,7 @@ pub fn extrema_output_into<const D: usize, const MIN: bool, T: OrderedSample, U:
 /// let input = Window::whole(&[1u16, 2, 8, 3, 5, 1], shape)?;
 /// let mut dst = [0; 6];
 /// maximum_windowed_into(input, [false, true], ViewMut::new(&mut dst, shape)?)?;
-/// assert_eq!(dst, [2, 8, 8, 5, 5, 5]);
+/// assert_eq!(dst, [2, 8, 8, 5, 5, 5]); // true
 /// # Ok(())
 /// # }
 /// ```

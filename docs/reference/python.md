@@ -14,6 +14,7 @@ layouts and numerical conventions, see the [Python contract](../../spec/python.m
 - [Convolution and smoothing](#convolution-and-smoothing)
 - [Derivatives and tensors](#derivatives-and-tensors)
 - [Vector and matrix operations](#vector-and-matrix-operations)
+- [Subpixel geometry](#subpixel-geometry)
 - [Labels and distances](#labels-and-distances)
 - [Resampling](#resampling)
 - [Fourier transforms](#fourier-transforms)
@@ -51,7 +52,7 @@ open_backend() selects a library explicitly. Missing or incompatible builds rais
 BackendUnavailableError. Invalid parameters, incompatible buffers and
 insufficient scratch generally raise ValueError. Discard output if execution fails.
 
-`cp.API_REVISION` is `5` for this interface.
+`cp.API_REVISION` is `10` for this interface.
 
 ## Backend selection
 
@@ -1057,6 +1058,263 @@ Solve independent real symmetric matrices using Float64 arithmetic.
 
 - `out` — Caller storage. Nonfinite inputs yield NaNs at that sample. Compare repeated eigenspaces by their projection matrices.
 
+## Subpixel geometry
+
+### `cp.critical_point_dtype`
+
+```python
+cp.critical_point_dtype()
+```
+
+Return the NumPy record dtype for subpixel stationary points.
+
+**Returns**
+
+- `numpy.dtype` — Float64 position (XYZ), descending Float64 eigenvalues and UInt64 kind (1 maximum, 2 minimum, 3 saddle, 4 degenerate with a numerically zero eigenvalue). Zero is reserved for unknown polarity.
+
+### `cp.extrema_into`
+
+```python
+cp.extrema_into(src, out, first_cell=0)
+```
+
+Find simultaneous zeros of centered partials and classify their Hessians.
+
+**Parameters**
+
+- `src` (`ndarray`) — Finite contiguous ZYX field, 8–32 bit integers or float32/64. Cells require a one-sample halo. Flat regions are skipped.
+- `out` (`ndarray`) — Writable vector of at least six critical_point_dtype() records. Use the written prefix. Discard failed batches.
+- `first_cell` (`int`) — Start at zero and pass the previous continuation to resume.
+
+**Returns**
+
+- `tuple` — Number written and next cell, or None in the second slot when done.
+
+### `cp.length`
+
+```python
+cp.length(lines, spacing)
+```
+
+Measure the physical length of a line or a batch of explicit segments.
+
+**Parameters**
+
+- `lines` (`ndarray`) — Contiguous float64 endpoints of shape (2,D) or (N,2,D), D = 2 or 3. Disconnected segments remain separate. No implicit closing edge.
+- `spacing` (`sequence of float`) — Positive finite sample sizes in XY or XYZ order.
+
+**Returns**
+
+- `float` — Sum of Euclidean lengths in the spacing unit. Empty batches give zero.
+
+### `cp.surface_area`
+
+```python
+cp.surface_area(triangles, spacing)
+```
+
+Measure the physical area of one triangle or a mesh without adding boundary caps.
+
+**Parameters**
+
+- `triangles` (`ndarray`) — Contiguous float64 XYZ vertices of shape (3,3) or (N,3,3).
+- `spacing` (`sequence of float`) — Positive finite voxel sizes in XYZ order.
+
+**Returns**
+
+- `float` — Sum of unsigned areas in squared spacing units. Collapsed faces contribute zero.
+
+### `cp.volume`
+
+```python
+cp.volume(mask, spacing)
+```
+
+Measure the foreground volume of a binary image without unpacking it.
+
+**Parameters**
+
+- `mask` (`ndarray or PackedMask`) — ZYX Boolean or uint8 C-contiguous array, or a three-dimensional packed mask. Every nonzero byte contributes one complete voxel.
+- `spacing` (`sequence of float`) — Positive finite voxel sizes in XYZ order.
+
+**Returns**
+
+- `float` — Foreground voxel count times voxel size in cubic spacing units.
+
+### `cp.draw_into`
+
+```python
+cp.draw_into(primitives, value, out, *, origin=None)
+```
+
+Set all pixels or voxels touched by points, segments or surface triangles.
+
+**Parameters**
+
+- `primitives` (`ndarray`) — Contiguous float64 XY or XYZ geometry in any order. For D coordinates use (D,) or (N,D) for points, (N,2,D) for segments and (N,3,3) for XYZ triangles. Also accepts the written prefix from extrema_into.
+- `value` (`scalar`) — Replacement value converted once to the destination dtype.
+- `out` (`ndarray`) — Initialized writable C-contiguous YX or ZYX array, disjoint from primitives. Supports bool, 8–64 bit integers and float32 or float64.
+- `origin` (`tuple of int, optional`) — Nonnegative global XY or XYZ index of the first sample. Defaults to zero. Use depth one and a Z origin for a plane from a volume.
+
+**Returns**
+
+- `ndarray` — The supplied image. Shared boundaries mark all incident cells. Uncovered samples and the interior of a closed mesh are preserved.
+
+### `cp.z_order`
+
+```python
+cp.z_order(primitives)
+```
+
+Check the plane range and order of a batch without sorting it.
+
+**Parameters**
+
+- `primitives` (`ndarray`) — XYZ points, segments, triangles or stationary records as in draw_into.
+
+**Returns**
+
+- `tuple` — First plane, exclusive end plane and whether first touched planes are nondecreasing. Bounds may be negative. Empty input gives (0, 0, True).
+
+### `cp.sort_by_z_in_place`
+
+```python
+cp.sort_by_z_in_place(primitives)
+```
+
+Order whole XYZ records by first touched plane without allocating a copy.
+
+**Parameters**
+
+- `primitives` (`ndarray`) — Writable geometry accepted by z_order. Already ordered batches remain unchanged. Otherwise tied records may change order.
+
+**Returns**
+
+- `tuple` — First plane, exclusive end plane and True. Drawing accepts unsorted batches directly, including those from individual detection layers.
+
+### `cp.hessian_at`
+
+```python
+cp.hessian_at(src, point)
+```
+
+Interpolate the centered Hessian at a fractional XYZ position.
+
+**Parameters**
+
+- `src` (`ndarray`) — Dense scalar ZYX volume with at least four samples per axis.
+- `point` (`sequence`) — XYZ coordinates in the closed interval [1, length − 2] on each axis.
+
+**Returns**
+
+- `ndarray` — Six float64 values in XX, XY, XZ, YY, YZ, ZZ order.
+
+### `cp.determinant`
+
+```python
+cp.determinant(matrix)
+```
+
+Compute the signed volume scale of a real 3×3 linear map.
+
+**Parameters**
+
+- `matrix` (`ndarray`) — Dense float64 (3,3) matrix or six symmetric upper triangle entries.
+
+**Returns**
+
+- `float` — Determinant computed by cofactor expansion.
+
+### `cp.trace`
+
+```python
+cp.trace(matrix)
+```
+
+Sum the diagonal of a matrix, giving the Laplacian for a Hessian.
+
+**Parameters**
+
+- `matrix` (`ndarray`) — Dense float64 (3,3) matrix or six symmetric upper triangle entries.
+
+**Returns**
+
+- `float` — Sum of the three diagonal entries.
+
+### `cp.transform_in_place`
+
+```python
+cp.transform_in_place(vertices, rows)
+```
+
+Apply a Cartesian affine map to points, segments or faces in place.
+
+**Parameters**
+
+- `vertices` (`ndarray`) — Exclusive contiguous float64 (...,2) XY or (...,3) XYZ vertices.
+- `rows` (`ndarray`) — Disjoint float64 affine rows of shape (2,3) or (3,4), translation last.
+
+**Returns**
+
+- `ndarray` — The supplied vertices with each position transformed once.
+
+### `cp.intersect_lines_into`
+
+```python
+cp.intersect_lines_into(a, b, out, first_pair=0)
+```
+
+Find transverse crossings of two XY segment lists.
+
+**Parameters**
+
+- `a` (`ndarray`) — Contiguous float64 (N,2,2) segments.
+- `b` (`ndarray`) — Contiguous float64 (M,2,2) segments.
+- `out` (`ndarray`) — Nonempty writable float64 (K,2) points, disjoint from both inputs. Shared endpoints or edges can produce repeated hits.
+- `first_pair` (`int`) — Zero or the previous continuation in left-major order.
+
+**Returns**
+
+- `tuple` — Written prefix length and next pair, or None in the second slot when done.
+
+### `cp.intersect_line_surface_into`
+
+```python
+cp.intersect_line_surface_into(a, b, out, first_pair=0)
+```
+
+Find transverse hits of XYZ segments on a triangular surface.
+
+**Parameters**
+
+- `a` (`ndarray`) — Contiguous float64 (N,2,3) segments.
+- `b` (`ndarray`) — Contiguous float64 (M,3,3) triangles.
+- `out` (`ndarray`) — Nonempty writable float64 (K,3) points, disjoint from both inputs. Shared endpoints or edges can produce repeated hits.
+- `first_pair` (`int`) — Zero or the previous continuation in left-major order.
+
+**Returns**
+
+- `tuple` — Written prefix length and next pair, or None in the second slot when done.
+
+### `cp.intersect_surfaces_into`
+
+```python
+cp.intersect_surfaces_into(a, b, out, first_pair=0)
+```
+
+Find positive-length intersections of nonparallel triangular faces.
+
+**Parameters**
+
+- `a` (`ndarray`) — Contiguous float64 (N,3,3) triangles.
+- `b` (`ndarray`) — Contiguous float64 (M,3,3) triangles.
+- `out` (`ndarray`) — Nonempty writable float64 (K,2,3) segments, disjoint from both inputs. Shared endpoints or edges can produce repeated hits.
+- `first_pair` (`int`) — Zero or the previous continuation in left-major order.
+
+**Returns**
+
+- `tuple` — Written prefix length and next pair, or None in the second slot when done.
+
 ## Labels and distances
 
 ### `cp.label_workspace_len`
@@ -1413,13 +1671,13 @@ Integer samples are rounded once, with half ties away from zero, then saturated.
 cp.shear_plan(shape, dtype, shifts_zyx, order=1, boundary='nearest')
 ```
 
-Generate linspace shear coordinates directly during sampling.
+Shear a volume using the same coordinate arithmetic as affine_plan.
 
 **Parameters**
 
 - `shape` (`tuple of int`) — Positive ZYX dimensions.
 - `dtype` (`dtype-like`) — Source sample type.
-- `shifts_zyx` (`array_like`) — Integer 3 by 3 shifts with zero diagonal. Row is displaced axis and column is driving axis.
+- `shifts_zyx` (`array_like`) — Integer 3 by 3 shifts with zero diagonal. Entry (i, j) adds an offset to source coordinate i that varies from minus to plus the given shift along axis j. A singleton uses the minus value.
 - `order` (`int, optional`) — 0 for nearest or 1 for linear. Boolean requires 0.
 - `boundary` (`str, optional`) — Clamp exterior taps.
 
@@ -1645,6 +1903,24 @@ Clear small components or fill enclosed holes with a nonzero fill byte.
 
 - `ndarray` — The supplied destination.
 
+### `window.extrema_into`
+
+```python
+window.extrema_into(z, out, first_cell=0)
+```
+
+Locate stationary points between planes z and z+1 using four borrowed planes.
+
+**Parameters**
+
+- `z` (`int`) — Global lower cell plane. The window must cover z−1 through z+2.
+- `out` (`ndarray`) — Writable vector of at least six critical_point_dtype() records.
+- `first_cell` (`int`) — Zero initially, then the continuation on this same layer.
+
+**Returns**
+
+- `tuple` — Number written and next cell, or None in the second slot when done.
+
 ### `window.gaussian_zyx_into`
 
 ```python
@@ -1710,6 +1986,22 @@ measure how the slope along one axis changes along another.
 **Returns**
 
 - `array or sequence` — The supplied component destinations.
+
+### `window.hessian_at`
+
+```python
+window.hessian_at(point)
+```
+
+Interpolate a Hessian using the same four planes as window.extrema_into.
+
+**Parameters**
+
+- `point` (`sequence`) — Global XYZ position. The owning cell starts at floor(Z), capped at depth−3.
+
+**Returns**
+
+- `ndarray` — Six float64 values in XX, XY, XZ, YY, YZ, ZZ order.
 
 ### `window.label_into`
 

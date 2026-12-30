@@ -2,7 +2,7 @@
 use super::*;
 use chunkprocessing::{
     color, linear_algebra, types::Logic, Ball, BallPass, BinaryOp, BinaryPlaneWindow, BinaryView,
-    BinaryViewMut,
+    BinaryViewMut, Matrix3, Vector3,
 };
 
 const XY_BASE: u8 = 128;
@@ -151,7 +151,7 @@ pub unsafe extern "C" fn cp_v1_rgb_split(
 }
 
 macro_rules! components_into {
-    ($name:ident,$ty:ty,$func:path) => {
+    ($name:ident,$ty:ty,$func:expr) => {
         /// # Safety
         /// Caller guarantees live immutable input spans and exclusive writable output.
         #[no_mangle]
@@ -177,18 +177,16 @@ macro_rules! components_into {
                     ]
                 };
                 let out = unsafe { slice::from_raw_parts_mut(dst, n) };
-                $func(inputs, out).map_err(|_| INVALID)
+                ($func)(inputs, out).map_err(|_| INVALID)
             })
         }
     };
 }
 components_into!(cp_v1_rgb_join, u8, color::join_rgb_into);
-components_into!(cp_v1_magnitude_f32, f32, linear_algebra::magnitude_into);
-components_into!(
-    cp_v1_squared_magnitude_f32,
-    f32,
-    linear_algebra::squared_magnitude_into
-);
+components_into!(cp_v1_magnitude_f32, f32, |v, d| Vector3(v)
+    .magnitude_into(d));
+components_into!(cp_v1_squared_magnitude_f32, f32, |v, d| Vector3(v)
+    .squared_magnitude_into(d));
 
 /// # Safety
 /// Caller provides live immutable input spans and three exclusive destinations.
@@ -230,7 +228,7 @@ pub unsafe extern "C" fn cp_v1_project3_f32(
             let inputs = [x, y, z].map(|p| slice::from_raw_parts(p, n));
             let basis = rows.cast::<[[f32; 3]; 3]>().read();
             let targets = [a, b, c].map(|p| slice::from_raw_parts_mut(p, n));
-            linear_algebra::project_into(inputs, basis, targets)
+            Vector3(inputs).project_into(Matrix3(basis), Vector3(targets))
         }
         .map_err(|_| INVALID)
     })
@@ -370,7 +368,7 @@ pub unsafe extern "C" fn cp_v1_outer_product3_f32(
         // inputs can overlap and the call does not retain any borrow.
         unsafe {
             linear_algebra::outer_product3_into(
-                [gx, gy, gz].map(|p| slice::from_raw_parts(p, n)),
+                Vector3([gx, gy, gz].map(|p| slice::from_raw_parts(p, n))),
                 SymmetricMatrix3::from_array(
                     [xx, xy, xz, yy, yz, zz].map(|p| slice::from_raw_parts_mut(p, n)),
                 ),

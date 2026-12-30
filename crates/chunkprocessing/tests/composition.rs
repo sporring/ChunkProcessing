@@ -1,3 +1,5 @@
+use chunkprocessing::Matrix3;
+use chunkprocessing::Vector3;
 use chunkprocessing::{
     color::*, linear_algebra::*, Ball, BinaryFilter::*, BinaryOp, SymmetricMatrix3,
 };
@@ -28,14 +30,16 @@ fn components() {
     let [mut u, mut v, mut w] = [[0.; 1]; 3];
     rgb_scale_into(&[0, 128, 255], [0., 1.], [&mut u, &mut v, &mut w]).unwrap();
     assert_eq!([u, v, w], [[0.], [128. / 255.], [1.]]);
-    magnitude_into([&[3.], &[4.], &[0.]], &mut u).unwrap();
+    Vector3::<&[f32]>([&[3.], &[4.], &[0.]])
+        .magnitude_into(&mut u)
+        .unwrap();
     assert_eq!(u, [5.]);
-    project_into(
-        [&[1.], &[2.], &[3.]],
-        [[0., 1., 0.], [0., 0., 1.], [1., 0., 0.]],
-        [&mut u, &mut v, &mut w],
-    )
-    .unwrap();
+    Vector3::<&[f32]>([&[1.], &[2.], &[3.]])
+        .project_into(
+            Matrix3([[0., 1., 0.], [0., 0., 1.], [1., 0., 0.]]),
+            Vector3([&mut u, &mut v, &mut w]),
+        )
+        .unwrap();
     assert_eq!([u, v, w], [[2.], [3.], [1.]]);
 }
 #[test]
@@ -79,7 +83,7 @@ fn mismatched_lengths_leave_destinations_untouched() -> Result<(), chunkprocessi
         let mut vectors = [&[1.0; 2][..]; 3];
         vectors[axis] = &[1.0; 3];
         let mut magnitude = [99.0; 2];
-        assert_eq!(magnitude_into(vectors, &mut magnitude), wrong);
+        assert_eq!(Vector3(vectors).magnitude_into(&mut magnitude), wrong);
         assert_eq!(magnitude, [99.0; 2]);
     }
     Ok(())
@@ -115,20 +119,24 @@ fn vectors() {
     let mut a = [0.; 2];
     let mut b = [0.; 2];
     let mut c = [0.; 2];
-    squared_magnitude_into(v, &mut a).unwrap();
+    Vector3(v).squared_magnitude_into(&mut a).unwrap();
     assert_eq!(a, [25., 0.]);
-    dot_into(v, [2., 1., 0.], &mut b).unwrap();
+    Vector3(v).dot_into(Vector3([2., 1., 0.]), &mut b).unwrap();
     assert_eq!(b, [10., 0.]);
-    cross_into(v, [0., 0., 1.], [&mut a, &mut b, &mut c]).unwrap();
+    Vector3(v)
+        .cross_into(Vector3([0., 0., 1.]), Vector3([&mut a, &mut b, &mut c]))
+        .unwrap();
     assert_eq!([a, b, c], [[4., 0.], [-3., 0.], [0., 0.]]);
-    assert!(angle_into(v, [0.; 3], &mut a).is_err());
-    angle_into(v, [0., 0., 1.], &mut a).unwrap();
+    assert!(Vector3(v).angle_into(Vector3([0.; 3]), &mut a).is_err());
+    Vector3(v)
+        .angle_into(Vector3([0., 0., 1.]), &mut a)
+        .unwrap();
     assert_eq!(a[0], std::f32::consts::FRAC_PI_2);
     assert!(a[1].is_nan());
 }
 #[test]
 fn compounds() -> Result<(), chunkprocessing::ImageError> {
-    use chunkprocessing::{types::Logic, BinaryContrast::*, BinaryView, BinaryViewMut, Shape};
+    use chunkprocessing::{types::Logic, BinaryDifference::*, BinaryView, BinaryViewMut, Shape};
     for (op, expected) in [
         (WhiteTopHat, (None, Some(Open), 3)),
         (BlackTopHat, (Some(Close), None, 3)),
@@ -159,7 +167,7 @@ fn outer_product3_order_special_values_and_partitions() {
     let expected: [f32; 6] = serde_json::from_value(fixture["symmetric"].clone()).unwrap();
     let mut single = [[0.; 1]; 6];
     outer_product3_into(
-        [&[x], &[y], &[z]],
+        Vector3([&[x], &[y], &[z]]),
         SymmetricMatrix3::from_array(single.each_mut().map(|a| &mut a[..])),
     )
     .unwrap();
@@ -189,13 +197,13 @@ fn outer_product3_order_special_values_and_partitions() {
     let mut whole = [[0.; N]; 6];
     let mut split = [[0.; N]; 6];
     outer_product3_into(
-        input.each_ref().map(|a| &a[..]),
+        Vector3(input.each_ref().map(|a| &a[..])),
         SymmetricMatrix3::from_array(whole.each_mut().map(|a| &mut a[..])),
     )
     .unwrap();
     for (lo, hi) in [(0, 1), (1, 64), (64, 129), (129, N)] {
         outer_product3_into(
-            input.each_ref().map(|a| &a[lo..hi]),
+            Vector3(input.each_ref().map(|a| &a[lo..hi])),
             SymmetricMatrix3::from_array(split.each_mut().map(|a| &mut a[lo..hi])),
         )
         .unwrap();
@@ -230,13 +238,13 @@ fn outer_product3_invalid_lengths_are_atomic() {
             &mut d[..len]
         });
         assert_eq!(
-            outer_product3_into(inputs, SymmetricMatrix3::from_array(outputs)),
+            outer_product3_into(Vector3(inputs), SymmetricMatrix3::from_array(outputs)),
             Err(chunkprocessing::ImageError::Buffer)
         );
         assert_eq!(out, [[17.; 2]; 6]);
     }
     assert!(outer_product3_into(
-        [&[]; 3],
+        Vector3([&[]; 3]),
         SymmetricMatrix3::from_array(out.each_mut().map(|a| &mut a[..0]))
     )
     .is_err());
@@ -244,17 +252,16 @@ fn outer_product3_invalid_lengths_are_atomic() {
 
 #[test]
 fn vector_field_borrows_independent_xyz_components() {
-    use chunkprocessing::types::Vector3;
     let x = [1., 2.];
     let y = [3., 4.];
     let z = [5., 6.];
-    let src: Vector3<&[f32]> = [&x, &y, &z];
-    let axis: Vector3<f32> = [0., 0., 1.];
+    let src: Vector3<&[f32]> = Vector3([&x, &y, &z]);
+    let axis: Vector3<f32> = Vector3([0., 0., 1.]);
     let mut a = [99.; 3];
     let mut b = [99.; 3];
     let mut c = [99.; 3];
-    let dst: Vector3<&mut [f32]> = [&mut a[..2], &mut b[..2], &mut c[..2]];
-    cross_into(src, axis, dst).unwrap();
+    let dst: Vector3<&mut [f32]> = Vector3([&mut a[..2], &mut b[..2], &mut c[..2]]);
+    src.cross_into(axis, dst).unwrap();
     assert_eq!(a, [3., 4., 99.]);
     assert_eq!(b, [-1., -2., 99.]);
     assert_eq!(c, [0., 0., 99.]);

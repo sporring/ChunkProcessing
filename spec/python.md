@@ -62,12 +62,15 @@ are flat, writable, disjoint loans. No window writes past the active destination
 
 The [wheel](packages.md) loads the matching adjacent Rust shared library once. Source builds require `CHUNKPROCESSING_LIB`. An explicit override takes precedence and an invalid path fails before execution. Use its private C calling convention directly via ctypes. One synchronous native computation per operation, with the GIL released and strong array references alive. The caller prevents resizing, concurrent mutation and aliasing during the call. Rust retains no pointers and starts no threads. No compiled Python or C shim is required.
 
+See [physical measures](operations/measures.md) for `length`, `surface_area` and `volume`.
+See [geometry drawing](operations/drawing.md) for the in-place overlay supported by `draw_into`.
+
 ## Selecting a numerical backend
 
-The public numerical interface is `chunkprocessing.API_REVISION = 5`,
+The public numerical interface is `chunkprocessing.API_REVISION = 10`,
 independent of package version, private C ABI and array filter revision.
 Consumers requiring this contract check
-`getattr(package, "API_REVISION", 0) >= 5` and then call `open_backend()`.
+`getattr(package, "API_REVISION", 0) >= 10` and then call `open_backend()`.
 ChunkProcessing owns [native compatibility](bindings.md#numerical-compatibility).
 Use the [scalar type table](scalar-types.md) and operation contracts for
 eligibility. There is no runtime operation discovery.

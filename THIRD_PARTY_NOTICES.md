@@ -66,6 +66,13 @@ The Rust simulation code implements the published [Philox4x32-10 algorithm of Sa
 
 The [replay fixture](tests/fixtures/replay.json) is hand-calculated from the occurrence-rank and interpolation definitions. The binned example was also checked through [StackProcessing's corrected dispatch](https://github.com/sporring/stackProcessing/blob/b9f7a42b/src/StackProcessing.Core/StackChunk.fs#L2645). The .NET noise examples use independent evaluations of the counter, transform and integer rounding rules in the [specification](spec/operations/equalization-noise.md).
 
+# StackProcessing isosurface reference
+
+The [marching tetrahedra implementation](crates/chunkprocessing/src/geometry/surface.rs)
+follows the decomposition and winding of [StackProcessing's StackMesh.fs](https://github.com/sporring/stackProcessing/blob/08fa6071/src/StackProcessing.Core/StackMesh.fs)
+under [MPL-2.0](LICENSE). The optional [comparison driver](benchmarks/geometry/compare.py)
+reads the reference routines from that checkout into a temporary local test script.
+
 # StackProcessing outer product baseline
 
 The [F# benchmark](benchmarks/outer-product/Program.fs) adapts the SIMD loop

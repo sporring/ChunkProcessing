@@ -53,9 +53,41 @@ The model is N-dimensional. The initial implementation targets ranks 1 through 4
 | 3D | Tomographic volume | `[z, y, x]` | A block or stack of planes |
 | 4D | Time series of volumes | `[t, z, y, x]` | A spatial block over one or more time points |
 
+A **plane** is an XY image, either standalone or at a fixed Z in a volume.
+Use `plane` in Rust operation names for that spatial meaning. A Rust
+**slice** such as `&[T]` describes contiguous storage and has no spatial
+shape by itself. A slice might hold part of a row or an entire volume.
+
 ### Spatial indices and Cartesian components
 
-> Spatial indices follow array order, ZYX. Mathematical components follow Cartesian order, XYZ. Neither convention determines the other.
+> **Expose mathematical coordinates in XYZ order throughout the public interface, retain ZYX for image storage and indexing, and use named components wherever ambiguity arises.**
+
+In Rust, `Vector3` groups XYZ components. `Matrix3` stores three Cartesian
+rows and acts on column vectors. `SymmetricMatrix3` stores six independent
+entries. A scalar or a fixed-size eigensystem can return by value. Reserve
+`_into` for operations that write caller-owned destinations. These rules
+also apply when every component is an independently borrowed field.
+
+A point describes a location. Use `Point3<T> { x, y, z }` when returning
+3D keypoints. Use `point.xyz()` for Cartesian coordinates and `point.zyx()`
+for array order. These operations only reorder three values. They preserve
+the coordinate type, units and origin. A list of points can follow image
+scan order (X fastest) regardless of how each point names its components.
+
+For subpixel geometry, `Point2<f64>` and `Point3<f64>` locate points
+relative to sample centers. A measured surface ends at the physical
+sample boundary. [Display caps](spec/operations/surface.md) form a
+separate output, clipped to those faces. This keeps synthetic triangles
+out of measurements and prevents closure at streaming seams. The host
+decides which tiles touch the global boundary and when to emit caps.
+
+[Drawing](spec/operations/drawing.md) tests contact with closed sample
+cells. Two adjacent cells can both touch a primitive even though their
+array indices belong to disjoint half-open regions. A detector can emit
+a batch from a single cell layer directly to its two neighboring output
+planes. The host retains those planes until their last contributing layer.
+This schedule needs no global Z sort. For geometry from other sources,
+plane bounds, an order check and in-place sorting are available separately.
 
 Use `[z, y, x]` to locate a voxel in a volume. In dense storage, adjacent
 X samples are contiguous. At that voxel a gradient has components
@@ -252,7 +284,7 @@ Check products, offsets, address ranges, alignment, overlap, lifetime and write 
 
 **A halo specifies which samples a kernel must be able to read.** Those samples can already be in the preceding, current and following chunks of a stream. For StackProcessing, borrow those samples in place and write only the requested output into a separate destination. Avoid both assembling a padded input and cropping an expanded result.
 
-**Existing precedent.** In StackProcessing, [Window](https://github.com/sporring/stackProcessing/blob/291d7e53f7540de3c8618dc178d4aeae9e080af4/src/SlimPipeline/SlimPipeline.fs#L13) separates the list of items, the range to emit and the count to release. [StackCore](https://github.com/sporring/stackProcessing/blob/291d7e53f7540de3c8618dc178d4aeae9e080af4/src/StackProcessing.Core/StackCore.fs#L414) retains overlapping items during parallel work. For [Z convolution](https://github.com/sporring/stackProcessing/blob/291d7e53f7540de3c8618dc178d4aeae9e080af4/src/StackProcessing.Core/StackConvolve.fs#L758), the [F# helper](https://github.com/sporring/stackProcessing/blob/291d7e53f7540de3c8618dc178d4aeae9e080af4/src/Chunk/ChunkFunctions.fs#L3046) pins the individual buffers and passes pointer tables. The [C++ loop](https://github.com/sporring/stackProcessing/blob/291d7e53f7540de3c8618dc178d4aeae9e080af4/lowlevel/lowlevel.cpp#L995) reads across slices at the same in-plane index. The tables copy addresses only. The existing stage can also supply allocated zero planes at physical boundaries.
+**Existing precedent.** In StackProcessing, [Window](https://github.com/sporring/stackProcessing/blob/291d7e53f7540de3c8618dc178d4aeae9e080af4/src/SlimPipeline/SlimPipeline.fs#L13) separates the list of items, the range to emit and the count to release. [StackCore](https://github.com/sporring/stackProcessing/blob/291d7e53f7540de3c8618dc178d4aeae9e080af4/src/StackProcessing.Core/StackCore.fs#L414) retains overlapping items during parallel work. For [Z convolution](https://github.com/sporring/stackProcessing/blob/291d7e53f7540de3c8618dc178d4aeae9e080af4/src/StackProcessing.Core/StackConvolve.fs#L758), the [F# helper](https://github.com/sporring/stackProcessing/blob/291d7e53f7540de3c8618dc178d4aeae9e080af4/src/Chunk/ChunkFunctions.fs#L3046) pins the individual buffers and passes pointer tables. The [C++ loop](https://github.com/sporring/stackProcessing/blob/291d7e53f7540de3c8618dc178d4aeae9e080af4/lowlevel/lowlevel.cpp#L995) reads across planes at the same XY index. The tables copy addresses only. The existing stage can also supply allocated zero planes at physical boundaries.
 
 **Proposed contract.** Give the kernel the full image extent, the valid output region and read-only access to the required input. For an output interval `[a,b)` with left and right halo widths `l,r`, the logical input interval is `[a−l,b+r)`. Compute this per active axis with checked arithmetic. Resolve out-of-image coordinates by the operation's border policy. Reflection can reuse the same plane, constant padding can supply a value, and wrapping may require a distant chunk. An internal seam always needs the real samples. Reject incomplete coverage before writing.
 
@@ -369,7 +401,7 @@ The [ball implementation](crates/chunkprocessing/src/morphology/ball.rs) exposes
 
 Before replacing the F# stages, benchmark the complete chain, including pins and intermediate rentals. Compare against the same StackProcessing approximation. Consider fusion only if it preserves per-pass border behavior and reduces measured cost. Keep the UInt16 neighborhood maximum as a separate grayscale integration case.
 
-The current prototype takes a slice of borrowed plane slices. A plane from a dense source and an independently rented plane have the same representation. General slab descriptors and the single-view convenience call above are proposals. For [separable Gaussian smoothing](spec/operations/gaussian-3d.md) use the same window contract on each axis. StackProcessing's Z pass reads the rolling list of XY results. A different pass order or rounding point can change integer results.
+The current prototype borrows a table of XY planes. A plane from a dense source and an independently rented plane have the same representation. General slab descriptors and the single-view convenience call above are proposals. For [separable Gaussian smoothing](spec/operations/gaussian-3d.md) use the same window contract on each axis. StackProcessing's Z pass reads the rolling list of XY results. A different pass order or rounding point can change integer results.
 
 ### Binding boundaries
 
@@ -518,7 +550,7 @@ Each step may ship while later work continues. Initially run comparisons in CI a
 
 Use the **3 × 3 × 3 UInt16 maximum filter** on a 3D volume to test a complete path with predictable arithmetic. On the F# side add a distinctly named neighborhood stage. The existing `maximum` in [StackChunk.fs](https://github.com/sporring/stackProcessing/blob/291d7e53f7540de3c8618dc178d4aeae9e080af4/src/StackProcessing.Core/StackChunk.fs#L1901) computes the pointwise maximum of two inputs and must keep that meaning.
 
-- [x] Capture [neighborhood maximum](spec/operations/maximum.md) on the reference release. Include odd dimensions, single-slice input, extreme intensities, a seam-crossing impulse and a final partial block.
+- [x] Capture [neighborhood maximum](spec/operations/maximum.md) on the reference release. Include odd dimensions, single-plane input, extreme intensities, a seam-crossing impulse and a final partial block.
 - [ ] Implement a Rust region kernel with caller-supplied output, a one-voxel halo, explicit border handling and zero heap scratch. Compare a dense view with independently allocated planes and uneven slabs. Verify that no center or halo pixels are copied into a staging image.
 - [ ] Slide the window across a seam and a partial tail. Check that shared planes keep their addresses, a missing interior neighbor fails before writing, and delayed readers prevent premature reuse. Measure peak live capacity and throughput with adjacent windows in flight.
 - [ ] Exercise the same kernel on a 1D profile, a 2D tile and a 4D time series in the Rust tests. Place an impulse in one frame and verify that spatial filtering cannot leak it into another frame. Compare different processing and storage chunk shapes.

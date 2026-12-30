@@ -45,8 +45,8 @@ fn select<P>(planes: &[P], first_z: usize, range: Range<usize>) -> Result<&[P]> 
 /// use chunkprocessing::{PlaneWindow, Shape};
 /// let planes: [&[u16]; 2] = [&[7, 9], &[3, 5]];
 /// let src = PlaneWindow::new(Shape::new([100, 1, 2])?, 40, &planes)?;
-/// assert_eq!(src.range(), 40..42);
-/// assert_eq!(src.plane(41), Some(planes[1]));
+/// assert_eq!(src.range(), 40..42); // true
+/// assert_eq!(src.plane(41), Some(planes[1])); // true
 /// # Ok(())
 /// # }
 /// ```
@@ -67,7 +67,7 @@ impl<T, P> Clone for PlaneWindow<'_, T, P> {
 }
 
 impl<'a, T> PlaneWindow<'a, T> {
-    /// Borrow consecutive slices starting at global `first_z`.
+    /// Borrow consecutive XY planes starting at global `first_z`.
     ///
     /// # Arguments
     ///
@@ -154,7 +154,7 @@ impl<'a, T, P: AsRef<[T]>> PlaneWindow<'a, T, P> {
 /// let dst = BinaryViewMut::packed(&mut mask, Shape::new([1, 65])?)?;
 /// let z_pass = Ball::new(1)?.approximate().decompose().nth(2).ok_or(chunkprocessing::ImageError::Kernel)?;
 /// z_pass.dilate(src, 40, dst)?;
-/// assert_eq!(mask, [1, 1]);
+/// assert_eq!(mask, [1, 1]); // true
 /// # Ok(())
 /// # }
 /// ```

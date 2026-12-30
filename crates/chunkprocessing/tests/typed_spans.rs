@@ -1,9 +1,13 @@
 #[path = "../../../tests/support/stretch.rs"]
 mod stretching;
-use chunkprocessing::{reductions::*, ImageError, Shape, View, ViewMut};
+use chunkprocessing::{statistics::*, ImageError, Shape, View, ViewMut};
 use serde_json::{from_value, Value};
 use stretching::stretch;
 
+#[path = "../../../tests/support/views.rs"]
+#[allow(dead_code)]
+mod views;
+use views::line;
 #[test]
 fn seeded_edges_are_split_invariant() {
     let v: Value =
@@ -13,33 +17,37 @@ fn seeded_edges_are_split_invariant() {
     for cut in 0..=x.len() {
         let mut b: Vec<u64> = from_value(v["seed"].clone()).unwrap();
         for part in [&x[..cut], &x[cut..]] {
-            accumulate_binned_into(part, &e, &mut b).unwrap();
+            if part.is_empty() {
+                continue;
+            }
+            line(part).accumulate_binned_into(&e, &mut b).unwrap();
         }
         assert_eq!(from_value::<Vec<u64>>(v["counts"].clone()).unwrap(), b);
     }
     let mut b = [4, 7];
     for bad in [[0., 0.], [1., 0.], [f64::NAN, 0.], [1., f64::INFINITY]] {
-        assert!(accumulate_binned_into(&[1u16], &bad, &mut b).is_err());
+        assert!(line(&[1u16]).accumulate_binned_into(&bad, &mut b).is_err());
     }
-    assert!(accumulate_binned_into(&[1u8], &[], &mut []).is_err());
-    assert!(accumulate_binned_into(&[] as &[i16], &[0.], &mut b).is_err());
+    assert!(line(&[1u8]).accumulate_binned_into(&[], &mut []).is_err());
+    assert_eq!(Shape::new([0]), Err(ImageError::Extent));
     assert_eq!(b, [4, 7]);
-    accumulate_binned_into(
-        &[f64::NAN, -f64::INFINITY, f64::INFINITY, 4.],
-        &[0.],
-        &mut b[..1],
-    )
-    .unwrap();
+    line(&[f64::NAN, -f64::INFINITY, f64::INFINITY, 4.])
+        .accumulate_binned_into(&[0.], &mut b[..1])
+        .unwrap();
     assert_eq!(b, [5, 7]);
-    binned_into(&[1.], &[0., 1.], &mut b).unwrap();
+    line(&[1.]).binned_into(&[0., 1.], &mut b).unwrap();
     assert_eq!(b, [0, 1]);
     assert_eq!(
-        accumulate_binned_into(&[0i8], &[1.], &mut [u64::MAX]),
+        line(&[0i8]).accumulate_binned_into(&[1.], &mut [u64::MAX]),
         Err(ImageError::Overflow)
     );
-    accumulate_binned_into(&[16777217u32], &[0., 16777217.], &mut b).unwrap();
+    line(&[16777217u32])
+        .accumulate_binned_into(&[0., 16777217.], &mut b)
+        .unwrap();
     assert_eq!(b, [0, 2]);
-    binned_into(&[16777216u32, 16777217, u32::MAX], &[0., 16777217.], &mut b).unwrap();
+    line(&[16777216u32, 16777217, u32::MAX])
+        .binned_into(&[0., 16777217.], &mut b)
+        .unwrap();
     assert_eq!(b, [1, 2]);
 }
 

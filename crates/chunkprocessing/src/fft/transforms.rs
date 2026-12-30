@@ -11,7 +11,7 @@
 //! let spectrum = Shape::new([2, 3, 3])?;
 //! fft::forward_real_into(View::new(&x, spatial)?, ViewMut::new(&mut f, spectrum)?)?;
 //! fft::inverse_real_destructive_into(ViewMut::new(&mut f, spectrum)?, ViewMut::new(&mut y, spatial)?)?;
-//! assert!(y.iter().all(|v| (v - 1.).abs() < 1e-5));
+//! assert!(y.iter().all(|v| (v - 1.).abs() < 1e-5)); // true
 //! # Ok(())
 //! # }
 //! ```

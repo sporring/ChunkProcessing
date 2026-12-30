@@ -1,5 +1,5 @@
 //! Time the public scalar Jacobi solver without a per-voxel ABI transition.
-use chunkprocessing::{linear_algebra::eigen3, SymmetricMatrix3};
+use chunkprocessing::SymmetricMatrix3;
 use std::{fs, io::Write, time::Instant};
 
 fn main() {
@@ -18,10 +18,9 @@ fn main() {
         for t in &mut times {
             let start = Instant::now();
             for i in 0..n {
-                let (v, q) = eigen3(SymmetricMatrix3::from_array(std::array::from_fn(|k| {
-                    a[k][i] as f64
-                })))
-                .unwrap();
+                let (v, q) = SymmetricMatrix3::from_array(std::array::from_fn(|k| a[k][i] as f64))
+                    .eigen()
+                    .unwrap();
                 for j in 0..3 {
                     out[j][i] = v[j] as f32;
                     for k in 0..3 {

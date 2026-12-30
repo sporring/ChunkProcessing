@@ -42,9 +42,9 @@ pub enum Axis {
 /// # fn main() -> Result<(), chunkprocessing::ImageError> {
 /// use chunkprocessing::convolution::{required_z_planes, Axis};
 ///
-/// assert_eq!(required_z_planes(20, 10, Axis::X, 5)?, 10..11);
-/// assert_eq!(required_z_planes(20, 10, Axis::Z, 5)?, 8..13);
-/// assert_eq!(required_z_planes(20, 0, Axis::Z, 5)?, 0..3);
+/// assert_eq!(required_z_planes(20, 10, Axis::X, 5)?, 10..11); // true
+/// assert_eq!(required_z_planes(20, 10, Axis::Z, 5)?, 8..13); // true
+/// assert_eq!(required_z_planes(20, 0, Axis::Z, 5)?, 0..3); // true
 /// # Ok(())
 /// # }
 /// ```

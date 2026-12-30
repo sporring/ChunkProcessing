@@ -170,5 +170,24 @@ class Windows(unittest.TestCase):
         np.testing.assert_array_equal(dst, mask)
 
 
+    def test_fill_holes_across_slab_boundary(self):
+        mask = np.full((4, 3, 5), 37, np.uint8)
+        mask[1:3, 1, 2] = 0
+        mask[0, 0, 0] = 0
+        expected = mask.copy()
+        expected[1:3, 1, 2] = 7
+        length = cp.label_workspace_len(mask.shape, 1)
+        loans = [np.empty(mask.size, np.uint32), np.empty(length, np.uint32), np.empty(length, np.uint64)]
+        dst = np.empty_like(mask)
+        cp.edit_into(mask, 2, *loans, dst, fill=7)
+        np.testing.assert_array_equal(dst, expected)
+        slabs = [mask[:2].copy(), mask[2:].copy()]
+        w = cp.window(mask.shape, slabs)
+        dst.fill(99)
+        w.edit_into(2, *loans, dst, fill=7)
+        np.testing.assert_array_equal(dst, expected)
+        np.testing.assert_array_equal(np.concatenate(slabs), mask)
+
+
 if __name__ == "__main__":
     unittest.main()

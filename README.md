@@ -18,7 +18,7 @@ buffer can be reused.
 The examples below use v0.1.0 unless marked as development features.
 For v0.2.0 development, build the bindings and native library from the
 same checkout. Local Python builds use `0.2.0.dev1`. Cargo and NuGet use
-`0.2.0-dev.1`. Both bindings require [numerical API revision 5 and ABI 3](spec/bindings.md#numerical-compatibility).
+`0.2.0-dev.1`. Python and .NET require numerical API revision 10. Both use [ABI 3](spec/bindings.md#numerical-compatibility).
 
 ## Installation
 
@@ -85,8 +85,8 @@ volume[1, 2, 3] = 100
 result = np.empty_like(volume)
 
 cp.maximum_into(volume, result)
-assert result[0, 2, 3] == 100
-assert np.count_nonzero(result) == 27
+assert result[0, 2, 3] == 100  # True
+assert np.count_nonzero(result) == 27  # True
 ```
 
 You can reuse `result` for the next volume. See [the same operation in
@@ -180,12 +180,18 @@ storage contract and which entry points support streaming.
 The [Rust module map](docs/API.md#rust-modules) follows the source
 directories. Use `convolution` for Gaussian smoothing and `derivatives` for
 Gaussian derivatives and structure tensors. Use `color` for RGB channels,
-`linear_algebra` for PCA and symmetric eigensystems, and `reductions` for
-ordered histogram replay. Clamp and stretch intensities directly on `View`. Python and .NET keep their own call names.
+`linear_algebra` for PCA and symmetric eigensystems, and `statistics` for
+histograms, threshold estimation and ordered histogram replay. Clamp and stretch intensities directly on `View`.
+Use `geometry` to locate keypoints, [extract surfaces](docs/API.md#extracting-surfaces),
+[draw geometry](docs/API.md#drawing-geometry) and
+[measure lengths, areas and volumes](docs/API.md#measuring-geometry-and-masks). Rust points and triangles use [named coordinates](docs/API.md#spatial-indices-and-cartesian-components).
+Use `point.xyz()` for calculations and `point.zyx()` for volume indexing. Python and .NET keep their own call names.
 
 The [shared types](docs/API.md#vector-fields-and-complex-samples) describe
 the storage. For example, `Vector3<&[f32]>` borrows the X, Y and Z
 components of a vector image from three independent buffers.
+Call `field.magnitude_into(dst)` to measure each vector or
+`field.project_into(basis, dst)` to multiply by the rows of a `Matrix3`.
 
 - [Filters](docs/API.md#filters) include median, convolution, Gaussian smoothing and derivatives.
 - [Morphology](docs/API.md#morphology) includes extrema, [exact and zonohedral ball operations](docs/API.md#ball-morphology-in-rust), connected components, bounding boxes and distance transforms. Import them from `chunkprocessing::morphology` in the Rust development API.

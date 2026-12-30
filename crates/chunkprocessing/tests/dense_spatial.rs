@@ -1,5 +1,5 @@
 use chunkprocessing::{
-    morphology::{boxes_into, edt_with_workspace_into, label_windowed_into},
+    morphology::{bounding_boxes_into, edt_with_workspace_into, label_windowed_into},
     resampling::{resample_into, Exterior, Interpolation, Mapping, Options},
     ImageError, Shape, View, ViewMut, Window,
 };
@@ -62,7 +62,7 @@ fn compact_labels_and_sparse_boxes() {
     assert_eq!(serde_json::json!(ids), f["labels"]);
     ids[7] = 0;
     let (mut lo, mut hi, mut present) = ([[9; 3]; 3], [[9; 3]; 3], [1; 3]);
-    boxes_into(
+    bounding_boxes_into(
         View::new(&ids, Shape::new([3, 3, 3]).unwrap()).unwrap(),
         &mut lo,
         &mut hi,
@@ -465,20 +465,14 @@ fn edt_checks_both_views_and_scratch_before_mutation() {
 
 #[test]
 fn boxes_borrow_the_active_label_view_only() {
-    use chunkprocessing::morphology::boxes_rank_into;
-    let labels = View::new(&[1, 0, 0, 0, 1, 0, 1], Shape::new([2, 3, 1]).unwrap()).unwrap();
+    let labels = View::new(&[1, 0, 0, 0, 1, 0, 1], Shape::new([2, 3]).unwrap()).unwrap();
     let (mut lo, mut hi, mut present) = ([[9; 2]], [[9; 2]], [9]);
     assert_eq!(
-        boxes_rank_into(
-            labels.at([0, 1, 0]).unwrap(),
-            &mut lo,
-            &mut hi,
-            &mut present
-        ),
+        bounding_boxes_into(labels.at([0, 1]).unwrap(), &mut lo, &mut hi, &mut present),
         Err(ImageError::Bounds)
     );
     assert_eq!((lo, hi, present), ([[9; 2]], [[9; 2]], [9]));
-    boxes_rank_into(labels, &mut lo, &mut hi, &mut present).unwrap();
+    bounding_boxes_into(labels, &mut lo, &mut hi, &mut present).unwrap();
     assert_eq!((lo, hi, present), ([[0, 0]], [[2, 2]], [1]));
 }
 
@@ -551,4 +545,29 @@ fn dense_layout_checks_precede_scratch_and_destination_writes() {
     assert_eq!(out, [-1.; 7]);
     sobel_magnitude_into(src, 2, ViewMut::new(&mut out, dims).unwrap()).unwrap();
     assert_eq!(out, [0., 0., 0., 0., 0., 0., -1.]);
+}
+
+#[test]
+fn bounding_boxes_follow_image_axes_including_singletons() {
+    fn check<const D: usize>(dims: [u64; D], expected_lo: [usize; D], expected_hi: [usize; D]) {
+        let data = [0i32, -1, 3, 0, 0, 1, 0, 1];
+        let labels = View::new(&data, Shape::new(dims).unwrap()).unwrap();
+        let mut lo = [[99; D]; 2];
+        let mut hi = [[99; D]; 2];
+        let mut present = [99; 2];
+        assert_eq!(
+            bounding_boxes_into(labels, &mut lo, &mut hi[..1], &mut present),
+            Err(ImageError::Buffer)
+        );
+        assert_eq!((lo, hi, present), ([[99; D]; 2], [[99; D]; 2], [99; 2]));
+        bounding_boxes_into(labels, &mut lo, &mut hi, &mut present).unwrap();
+        assert_eq!(lo, [expected_lo, [0; D]]);
+        assert_eq!(hi, [expected_hi, [0; D]]);
+        assert_eq!(present, [1, 0]);
+        bounding_boxes_into(labels, &mut [], &mut [], &mut []).unwrap();
+    }
+    check([8], [5], [8]);
+    check([2, 4], [1, 1], [2, 4]);
+    check([1, 2, 4], [0, 1, 1], [1, 2, 4]);
+    check([2, 2, 1, 2], [1, 0, 0, 1], [2, 2, 1, 2]);
 }

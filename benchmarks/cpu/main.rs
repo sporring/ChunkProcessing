@@ -4,7 +4,7 @@ mod allocations;
 mod fft;
 mod inputs;
 use chunkprocessing::{
-    maximum_windowed_into, reductions::Statistics, BinaryView, BinaryViewMut,
+    maximum_windowed_into, statistics::Statistics, BinaryView, BinaryViewMut,
     Comparison::GreaterOrEqual, PlaneWindow, Shape, View, ViewMut, Window,
 };
 use inputs::data;

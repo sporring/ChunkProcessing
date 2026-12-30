@@ -13,7 +13,7 @@ use crate::{region::Result, Boundary, ImageError, Scalar, Shape, View, ViewMut, 
 /// let src = View::new(&[3f32, 6., 9.], shape)?;
 /// let mut dst = [0.; 3];
 /// convolution::Box::new([0, 0, 1])?.convolve(src, ViewMut::new(&mut dst, shape)?)?;
-/// assert_eq!(dst, [3., 6., 5.]);
+/// assert_eq!(dst, [3., 6., 5.]); // true
 /// # Ok::<(), chunkprocessing::ImageError>(())
 /// ```
 pub struct Box(Gaussian);

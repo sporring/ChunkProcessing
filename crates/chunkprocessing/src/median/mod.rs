@@ -318,7 +318,7 @@ float_output!(f64, u8, i8, u16, i16, u32, i32);
 /// let mut work = vec![0u16; n];
 /// let output = ViewMut::new(&mut dst, shape)?;
 /// median::median_with_workspace_into(input, 2, &mut work, output)?;
-/// assert_eq!((dst[62], dst[0]), (62, 0));
+/// assert_eq!((dst[62], dst[0]), (62, 0)); // true
 /// # Ok(())
 /// # }
 /// ```

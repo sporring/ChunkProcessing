@@ -19,7 +19,7 @@ use crate::{
 /// let src = View::new(&[1, 0, 0, 1], shape)?;
 /// let mut labels = [0; 4];
 /// let n = morphology::connected_components_into(src, ViewMut::new(&mut labels,shape)?)?;
-/// assert_eq!((n,labels),(2,[1,0,0,2]));
+/// assert_eq!((n,labels),(2,[1,0,0,2])); // true
 /// # Ok::<(),chunkprocessing::ImageError>(())
 /// ```
 #[inline]
@@ -83,55 +83,6 @@ pub fn label_with_workspace_into<T: OrderedSample, L: Label>(
 ) -> Result<usize> {
     label_windowed_into(whole(src, &dst)?, connectivity, parents, dst)
 }
-/// Remove small objects or fill small holes in a mask.
-/// Temporary storage consists of a UInt32 label volume and parent and size tables.
-///
-/// # Arguments
-///
-/// * `src` — Complete input view in logical array order. The last axis is X.
-/// * `edit` — Remove small components or fill enclosed holes up to the inclusive size cutoff.
-/// * `dst` — Writable view of the target shape, with one result per output position.
-#[inline]
-pub fn edit_into(src: View<u8, 3>, edit: Edit, dst: ViewMut<u8, 3>) -> Result<()> {
-    matching(src, &dst)?;
-    dst.check_packed(src.shape())?;
-    edit.parameters()?;
-    let n = label_workspace_len(src.shape())?;
-    let mut labels = crate::types::filled(src.shape().elements()?, 0)?;
-    let mut parents = crate::types::filled(n, 0)?;
-    let mut sizes = crate::types::filled(n, 0)?;
-    edit_with_workspace_into(src, edit, &mut labels, &mut parents, &mut sizes, dst)
-}
-
-/// Remove small foreground objects or fill small enclosed holes using caller-provided label,
-/// parent and size buffers.
-///
-/// # Arguments
-///
-/// * `src` — Complete input view in logical array order. The last axis is X.
-/// * `edit` — Remove small components or fill enclosed holes up to the inclusive size cutoff.
-/// * `labels` — Writable label storage with one entry per pixel.
-/// * `parents` — Mutable table with `label_workspace_len(shape)?` entries including background.
-/// * `sizes` — Count scratch with at least `label_workspace_len(shape)?` entries.
-/// * `dst` — Writable view of the target shape, with one result per output position.
-pub fn edit_with_workspace_into(
-    src: View<u8, 3>,
-    edit: Edit,
-    labels: &mut [u32],
-    parents: &mut [u32],
-    sizes: &mut [u64],
-    dst: ViewMut<u8, 3>,
-) -> Result<()> {
-    edit_windowed_into(
-        matching(src, &dst)?,
-        edit,
-        labels,
-        parents,
-        sizes,
-        dst.into_packed()?,
-    )
-}
-
 /// Return the parent entry count for a whole volume, including background.
 ///
 /// # Arguments
@@ -320,88 +271,92 @@ fn label<T: crate::OrderedSample, L: Label, const K: u8>(
     Ok(count)
 }
 
-/// Find the half-open ZYX bounding box of each positive label in a contiguous, zero-origin label
-/// view.
-/// One row per ID, with zeroed gaps.
+/// Find the smallest axis-aligned box containing every sample of each positive label.
 ///
-/// # Arguments
+/// Coordinates follow the input axes, such as YX for a plane and ZYX for
+/// a volume. Rust infers the number of axes (one through four) from the
+/// view and output rows. Singleton axes are preserved.
 ///
-/// * `labels` — Label image. Zero is background. Missing positive IDs leave zeroed rows.
-/// * `starts` — Inclusive lower coordinates for label i + 1 in row i.
-/// * `stops` — Exclusive upper coordinates for label i + 1 in row i.
-/// * `present` — One byte per requested label, zero for an absent object.
-pub fn boxes_into<L: Copy + TryInto<usize>>(
-    labels: View<L, 3>,
-    starts: &mut [[usize; 3]],
-    stops: &mut [[usize; 3]],
-    present: &mut [u8],
-) -> Result<()> {
-    boxes_rank_into(labels, starts, stops, present)
-}
-
-/// Find the bounding box of each positive label in YX or ZYX coordinates.
-/// For YX, supply a label view of shape `[height, width, 1]`.
+/// * `labels` — Contiguous, zero-origin image. Ignore nonpositive labels
+///   and labels larger than the number of requested rows.
+/// * `starts` — Inclusive lower coordinates for label `i + 1` in row `i`.
+/// * `stops` — Exclusive upper coordinates in the same order.
+/// * `present` — One byte per row. An observed label sets it to one.
+///   Missing labels leave zero in all three tables.
 ///
-/// # Arguments
-///
-/// * `labels` — Label image. Zero is background. Missing positive IDs leave zeroed rows.
-/// * `starts` — Inclusive lower coordinates for label i + 1 in row i.
-/// * `stops` — Exclusive upper coordinates for label i + 1 in row i.
-/// * `present` — One byte per requested label, zero for an absent object.
-pub fn boxes_rank_into<L: Copy + TryInto<usize>, const D: usize>(
-    labels: View<L, 3>,
+/// ```
+/// # fn main() -> Result<(), chunkprocessing::ImageError> {
+/// use chunkprocessing::{morphology::bounding_boxes_into, Shape, View};
+/// let labels = View::new(&[0, 0, 1, 0, 1, 1], Shape::new([2, 3])?)?;
+/// let mut starts = [[0; 2]];
+/// let mut stops = [[0; 2]];
+/// let mut present = [0];
+/// bounding_boxes_into(labels, &mut starts, &mut stops, &mut present)?;
+/// assert_eq!(starts, [[0, 1]]); // true
+/// assert_eq!(stops, [[2, 3]]); // true
+/// assert_eq!(present, [1]); // true
+/// # Ok(())
+/// # }
+/// ```
+pub fn bounding_boxes_into<L: Copy + TryInto<usize>, const D: usize>(
+    labels: View<L, D>,
     starts: &mut [[usize; D]],
     stops: &mut [[usize; D]],
     present: &mut [u8],
 ) -> Result<()> {
-    let shape = labels.shape();
+    let extents = labels.shape().local_extents()?;
     let labels = labels.into_packed()?;
-    if !(D == 3 || (D == 2 && shape.extents()[2] == 1))
-        || starts.len() != present.len()
-        || stops.len() != present.len()
-    {
+    if starts.len() != present.len() || stops.len() != present.len() {
         return Err(ImageError::Buffer);
+    }
+    if present.is_empty() {
+        return Ok(());
     }
     starts.fill([0; D]);
     stops.fill([0; D]);
     present.fill(0);
-    let [_, h, w] = shape.extents().map(|a| a as usize);
-    for (z, plane) in labels.chunks_exact(h * w).enumerate() {
-        for (y, row) in plane.chunks_exact(w).enumerate() {
-            for (x, &id) in row.iter().enumerate() {
-                let Some(i) = id.try_into().ok().and_then(|v: usize| v.checked_sub(1)) else {
-                    continue;
-                };
-                if i >= present.len() {
-                    continue;
-                }
-                let pos: [usize; D] = std::array::from_fn(|i| [z, y, x][i]);
-                if present[i] == 0 {
-                    starts[i] = pos;
-                    present[i] = 1;
-                }
-                for (a, v) in pos.into_iter().enumerate() {
-                    starts[i][a] = starts[i][a].min(v);
-                    stops[i][a] = stops[i][a].max(v + 1);
-                }
+    let mut pos = [0; D];
+    for row in labels.chunks_exact(extents[D - 1]) {
+        for (x, &id) in row.iter().enumerate() {
+            let Some(i) = id.try_into().ok().and_then(|v: usize| v.checked_sub(1)) else {
+                continue;
+            };
+            if i >= present.len() {
+                continue;
             }
+            pos[D - 1] = x;
+            if present[i] == 0 {
+                starts[i] = pos;
+                present[i] = 1;
+            }
+            for (a, v) in pos.into_iter().enumerate() {
+                starts[i][a] = starts[i][a].min(v);
+                stops[i][a] = stops[i][a].max(v + 1);
+            }
+        }
+        // Advance the outer axes once per row without per-sample division.
+        for axis in (0..D - 1).rev() {
+            pos[axis] += 1;
+            if pos[axis] < extents[axis] {
+                break;
+            }
+            pos[axis] = 0;
         }
     }
     Ok(())
 }
-/// Size-limited change to a labeled 3D mask.
 #[derive(Clone, Copy)]
-pub enum Edit {
+enum ObjectFilter {
     /// Clear components with at most this many samples.
     RemoveSmall(u32),
     /// Fill enclosed background components up to the size limit with the supplied nonzero byte.
     FillHoles(u32, u8),
 }
-impl Edit {
+impl ObjectFilter {
     fn parameters(self) -> Result<(bool, u32, u8)> {
         let (holes, limit, value) = match self {
-            Edit::RemoveSmall(limit) => (false, limit, 0),
-            Edit::FillHoles(limit, v) => (true, limit, v),
+            ObjectFilter::RemoveSmall(limit) => (false, limit, 0),
+            ObjectFilter::FillHoles(limit, v) => (true, limit, v),
         };
         if (holes && value == 0) || limit > i32::MAX as u32 {
             return Err(ImageError::Kernel);
@@ -410,20 +365,21 @@ impl Edit {
     }
 }
 
-/// Remove small objects or fill small enclosed holes across the complete mask using caller-owned
-/// labels, parents and counts.
-///
-/// # Arguments
-///
-/// * `src` — Complete logical domain. All owners must be present.
-/// * `edit` — Remove small components or fill enclosed holes up to the inclusive size cutoff.
-/// * `labels` — Writable label storage with one entry per pixel.
-/// * `parents` — Mutable table with `label_workspace_len(shape)?` entries including background.
-/// * `sizes` — Count scratch with at least `label_workspace_len(shape)?` entries.
-/// * `dst` — Writable result storage with one element per active input position.
-pub fn edit_windowed_into(
+#[inline]
+fn filter_volume(src: View<u8, 3>, edit: ObjectFilter, dst: ViewMut<u8, 3>) -> Result<()> {
+    let window = matching(src, &dst)?;
+    let dst = dst.into_packed()?;
+    edit.parameters()?;
+    let n = label_workspace_len(src.shape())?;
+    let mut labels = crate::types::filled(src.shape().elements()?, 0)?;
+    let mut parents = crate::types::filled(n, 0)?;
+    let mut sizes = crate::types::filled(n, 0)?;
+    filter_objects(window, edit, &mut labels, &mut parents, &mut sizes, dst)
+}
+
+fn filter_objects(
     src: Window<u8, 3>,
-    edit: Edit,
+    edit: ObjectFilter,
     labels: &mut [u32],
     parents: &mut [u32],
     sizes: &mut [u64],
@@ -469,4 +425,134 @@ pub fn edit_windowed_into(
         }
     }
     Ok(())
+}
+
+/// Remove face-connected foreground objects containing at most `limit` voxels.
+/// All nonzero bytes count as foreground. Larger objects keep their original values.
+/// The call reserves one UInt32 label per voxel plus parent and size tables.
+/// Use [remove_small_objects_with_workspace_into] to reuse these buffers.
+///
+/// * `src` — Complete 3D mask.
+/// * `limit` — Inclusive size cutoff from zero through `i32::MAX`.
+/// * `dst` — Matching contiguous output mask.
+pub fn remove_small_objects(src: View<u8, 3>, limit: u32, dst: ViewMut<u8, 3>) -> Result<()> {
+    filter_volume(src, ObjectFilter::RemoveSmall(limit), dst)
+}
+
+/// Fill enclosed, face-connected regions of zeros containing at most `limit` voxels.
+/// Regions touching any outer face stay zero. On a volume with a singleton
+/// axis every voxel touches a face.
+/// The call reserves one UInt32 label per voxel plus parent and size tables.
+/// Use [fill_holes_with_workspace_into] to reuse these buffers.
+///
+/// * `src` — Complete 3D mask.
+/// * `limit` — Inclusive size cutoff from zero through `i32::MAX`.
+/// * `value` — Nonzero byte written into each selected hole.
+/// * `dst` — Matching contiguous output mask.
+pub fn fill_holes(src: View<u8, 3>, limit: u32, value: u8, dst: ViewMut<u8, 3>) -> Result<()> {
+    filter_volume(src, ObjectFilter::FillHoles(limit, value), dst)
+}
+
+/// Perform [remove_small_objects] with caller-owned workspace.
+///
+/// * `src` — Complete 3D mask.
+/// * `limit` — Inclusive size cutoff from zero through `i32::MAX`.
+/// * `labels` — One label per voxel.
+/// * `parents`, `sizes` — At least [label_workspace_len] entries each.
+/// * `dst` — Matching contiguous output mask.
+pub fn remove_small_objects_with_workspace_into(
+    src: View<u8, 3>,
+    limit: u32,
+    labels: &mut [u32],
+    parents: &mut [u32],
+    sizes: &mut [u64],
+    dst: ViewMut<u8, 3>,
+) -> Result<()> {
+    filter_objects(
+        matching(src, &dst)?,
+        ObjectFilter::RemoveSmall(limit),
+        labels,
+        parents,
+        sizes,
+        dst.into_packed()?,
+    )
+}
+
+/// Perform [fill_holes] with caller-owned workspace.
+///
+/// * `src` — Complete 3D mask.
+/// * `limit` — Inclusive size cutoff from zero through `i32::MAX`.
+/// * `value` — Nonzero byte written into each selected hole.
+/// * `labels` — One label per voxel.
+/// * `parents`, `sizes` — At least [label_workspace_len] entries each.
+/// * `dst` — Matching contiguous output mask.
+pub fn fill_holes_with_workspace_into(
+    src: View<u8, 3>,
+    limit: u32,
+    value: u8,
+    labels: &mut [u32],
+    parents: &mut [u32],
+    sizes: &mut [u64],
+    dst: ViewMut<u8, 3>,
+) -> Result<()> {
+    filter_objects(
+        matching(src, &dst)?,
+        ObjectFilter::FillHoles(limit, value),
+        labels,
+        parents,
+        sizes,
+        dst.into_packed()?,
+    )
+}
+
+/// Perform [remove_small_objects] across borrowed chunks of the same volume.
+///
+/// * `src` — Window covering the complete 3D mask. Only physical faces are exterior.
+/// * `limit` — Inclusive size cutoff from zero through `i32::MAX`.
+/// * `labels` — One label per voxel.
+/// * `parents`, `sizes` — At least [label_workspace_len] entries each.
+/// * `dst` — One byte per voxel in contiguous ZYX order.
+pub fn remove_small_objects_windowed_into(
+    src: Window<u8, 3>,
+    limit: u32,
+    labels: &mut [u32],
+    parents: &mut [u32],
+    sizes: &mut [u64],
+    dst: &mut [u8],
+) -> Result<()> {
+    filter_objects(
+        src,
+        ObjectFilter::RemoveSmall(limit),
+        labels,
+        parents,
+        sizes,
+        dst,
+    )
+}
+
+/// Perform [fill_holes] across borrowed chunks of the same volume.
+///
+/// * `src` — Window covering the complete 3D mask. Only physical faces are exterior.
+/// * `limit` — Inclusive size cutoff from zero through `i32::MAX`.
+/// * `value` — Nonzero byte written into each selected hole.
+/// * `labels` — One label per voxel.
+/// * `parents`, `sizes` — At least [label_workspace_len] entries each.
+/// * `dst` — One byte per voxel in contiguous ZYX order.
+pub fn fill_holes_windowed_into(
+    src: Window<u8, 3>,
+    limit: u32,
+    value: u8,
+    labels: &mut [u32],
+    parents: &mut [u32],
+    sizes: &mut [u64],
+    dst: &mut [u8],
+) -> Result<()> {
+    filter_objects(
+        src,
+        ObjectFilter::FillHoles(limit, value),
+        labels,
+        parents,
+        sizes,
+        dst,
+    )
 }

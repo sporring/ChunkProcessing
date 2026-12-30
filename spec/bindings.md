@@ -59,7 +59,29 @@ The wrapper, [C header](../crates/chunkprocessing-ffi/include/chunkprocessing.h)
 Keep distribution identity, ABI generation and cumulative numerical API
 revision independent. The private C queries are `uint32_t cp_v1_abi(void)`
 and `uint32_t cp_v1_api_revision(void)`. Both are constant, synchronous
-and allocation-free. The current native build reports 3 and 5 respectively.
+and allocation-free. The current native build reports 3 and 10 respectively.
+Revision 10 adds [physical measures](operations/measures.md) through
+`cp_v1_length` and `cp_v1_binary_volume`. Python also binds `cp_v1_surface_area`.
+Revision 9 adds [drawing](operations/drawing.md) through `cp_v1_draw`.
+Revision 8 adds [subpixel extrema and Hessian sampling](operations/stationary.md),
+matrix determinant and trace, batched intersections and affine vertex
+transforms. Both bindings check all four additional exports at initialization.
+The native critical point contains six Float64s (XYZ, descending eigenvalues)
+followed by UInt64 kind. The stationary descriptor table has one whole
+volume at Z=0 or four consecutive full XY planes. A null point requests
+detection. A non-null XYZ point requests six Hessian entries. Intersection
+progress uses a pair index and stationary progress uses a cell index.
+Both use UInt64.MaxValue for completion.
+Revision 7 adds the open isosurface and separate face caps through
+`cp_v1_surface_plane`. Mode zero measures the open surface. Modes 1–6
+select MinX, MaxX, MinY, MaxY, MinZ and MaxZ. Both input planes are real.
+The managed API uses `MarchingTetrahedraPlaneInto` for open extraction and
+`MarchingTetrahedraPaddedPlaneInto` for the revision 6 operation.
+Revision 6 adds [streaming mesh extraction and area](operations/surface.md)
+to .NET. Rust and .NET represent each
+triangle as nine contiguous Float64 values in A, B, C order with XYZ at
+each vertex. The private mesh batch stores two UInt64s (count, next cell)
+with UInt64.MaxValue for completion.
 ABI 3 rejects wrappers expecting the earlier sign for odd finite differences
 and direct gradient components. Use the [positive ramp convention](operations/filters.md#derivatives)
 in all three interfaces.
@@ -85,7 +107,7 @@ Require **equal ABI**, **native revision ≥ binding revision**, a supported
 pointer layout and **all** statically required exports for that binding.
 A future revision on the same ABI must preserve earlier contracts. A
 breaking change needs a separate compatibility boundary. Do not select
-operations dynamically. Pre-query libraries cannot establish revision 5
+operations dynamically. Pre-query libraries cannot establish the required revision
 and must fail. An installed historical wrapper retains its own checks.
 
 Validate once per selected Python backend or managed type initialization.
@@ -106,9 +128,9 @@ minimum may accept either 1 or 2 if its exports are present.
 For [zonohedral morphology](operations/binary-morphology.md), pair
 managed and native binaries from the same build. Development erosion
 uses reflected offsets and reverse line order. Query each pass for its
-own support. The exact ball and statistical histogram macros are Rust-only.
+own support. The exact ball and histogram moment methods are Rust-only.
 
-The [borrowed histogram contract](operations/reductions.md#borrowed-histogram-estimators)
+The [borrowed histogram contract](operations/statistics.md#borrowed-histogram-estimators)
 adds `Native.OtsuThreshold`, `Native.MomentsThreshold` and `Native.Quantile` to the development
 binding. Pair it with a native build exporting `cp_v1_histogram_estimate`.
 The managed descriptor borrows its spans without copying. Rust checks
@@ -262,7 +284,8 @@ See [qim3d extensions](operations/qim3d-extensions.md) for private
 `cp_v1_spline_*`, `cp_v1_derivative_volume_*`, `cp_v1_structured_volume_*`
 and `cp_v1_float_bounds_*` entries. The original `cp_v1_sample_*` signature
 is unchanged. Operation 4 takes nine row-major doubles in the first
-mapping pointer for integer shear amplitudes. Keep the .NET resampling,
+mapping pointer for integer shear amplitudes. Convert this descriptor to
+the same affine mapping as operation 2 before sampling. Keep the .NET resampling,
 Gaussian and binary morphology profiles separate.
 
 [Widened integer morphology](operations/wide-morphology.md) adds

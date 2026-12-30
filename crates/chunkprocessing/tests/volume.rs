@@ -1,3 +1,4 @@
+use chunkprocessing::Vector3;
 use chunkprocessing::{
     derivatives, median, morphology,
     resampling::{self, Interpolation::*},
@@ -104,9 +105,9 @@ fn late_bridge_scratch_and_guards() {
     assert_eq!(labels, [82, 1, 0, 1, 0, 0, 1, 1, 1, 0, 2, 82]);
     assert_eq!(parents[6], 91);
     let mut edited = [99; 11];
-    morphology::edit_with_workspace_into(
+    morphology::remove_small_objects_with_workspace_into(
         src,
-        morphology::Edit::RemoveSmall(1),
+        1,
         &mut labels[1..11],
         &mut parents,
         &mut [0; 6],
@@ -312,14 +313,14 @@ fn stencils_and_prepared_plans() {
     let mut bad = fields(&mut g);
     bad[2] = ViewMut::new(&mut lap, Shape::new([1, 3, 3]).unwrap()).unwrap();
     assert_eq!(
-        derivatives::gradient_into(src, Boundary::default(), bad),
+        derivatives::gradient_into(src, Boundary::default(), Vector3(bad)),
         Err(ImageError::Layout)
     );
     assert_eq!(g, [[99.; 28]; 3]);
     let planes = [&a[..9], &a[9..18], &a[18..]];
     let win = PlaneWindow::new(Shape::new([3; 3]).unwrap(), 0, &planes).unwrap();
     for b in [Boundary::default(), Boundary::Nearest] {
-        derivatives::gradient_into(src, b, fields(&mut g)).unwrap();
+        derivatives::gradient_into(src, b, Vector3(fields(&mut g))).unwrap();
         derivatives::hessian_into(src, b, SymmetricMatrix3::from_array(fields(&mut h))).unwrap();
         derivatives::laplacian_into(
             src,
@@ -336,7 +337,7 @@ fn stencils_and_prepared_plans() {
                 win,
                 z,
                 b,
-                reference.each_mut().map(|x| &mut x[..]),
+                Vector3(reference.each_mut().map(|x| &mut x[..])),
             )
             .unwrap();
             for (dst, r) in g.iter().zip(reference) {

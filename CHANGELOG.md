@@ -2,6 +2,84 @@
 
 ## 0.2.0 (unreleased)
 
+* Rust `Affine2` and `Affine3` now construct translations, scales,
+  reflections, rotations and shears. Compose them in application order
+  with `then`. Use `Mapping::from(map)` for Cartesian affine maps.
+  The separate shear mapping is retired. Python `shear_plan` keeps its
+  signature and uses affine arithmetic, which can change rounding near
+  interpolation ties.
+
+* Rust registration takes `Point3<f64>` and returns `Affine3` maps with
+  named `linear` and `translation` fields. Use `map.transform(point)` and
+  `map.inverse()?`. Planar registration uses `Point2<f64>`, `Matrix2`,
+  `SymmetricMatrix2`, `Affine2`, `register_plane` and `affine_plane_into`.
+  Planar RANSAC now takes named point pairs and returns `fit.transform`.
+  Rust uses `plane` for XY operations, including `fit_plane_translation`,
+  `register_plane_ransac`, `distance_plane_into`, `matching_plane_distance`,
+  `resample_plane_into`, `euler_plane_into` and `EulerPlane`.
+  Python and .NET signatures are unchanged.
+
+* Rust histograms now count pixels directly with `view.histogram_into(&mut bins)?`
+  or `view.binned_into(edges, &mut bins)?`. Use their `accumulate_` forms
+  across chunks. Equalization takes matching `View` and `ViewMut` images,
+  skipping padding and unused capacity. The .NET span API is unchanged.
+
+* The Rust module `chunkprocessing::reductions` is now
+  `chunkprocessing::statistics`. Import `HistogramView`,
+  `Statistics`, `Moments3` and projection functions from the same module.
+
+* Rust noise operations are methods of `noise::RandomGenerator`. Call
+  `rng.add_normal_into`, `rng.add_poisson_into` or `rng.salt_and_pepper_into`
+  with the source first and destination last. The .NET signatures are unchanged.
+
+* Rust morphology now exposes `remove_small_objects` and `fill_holes` with
+  separate workspace and windowed forms. Python and .NET calls are unchanged.
+
+* Rust `Vector3` wraps an XYZ array and exposes field operations as methods.
+  `Matrix3` supplies linear maps for projection and geometric transforms.
+  Use `matrix.trace()` and `matrix.determinant()` for single matrices or
+  their `_into` methods for fields. Symmetric eigensolvers are methods of
+  `SymmetricMatrix3`. `linear_algebra::pca_into` handles resident channels.
+
+* Measure lengths, unsigned surface areas and binary foreground volumes
+  with explicit XY or XYZ spacing in Rust, Python and .NET. In Rust,
+  `triangle.surface_area(spacing)` and `mesh.surface_area(spacing)` replace
+  the free function. Import `geometry::SurfaceArea` for face slices and
+  `geometry::Length` for segment slices.
+
+* Rasterize points, segments and surface triangles directly into an
+  existing image with Rust `geometry::Draw`, Python `draw_into` or .NET
+  `Native.DrawInto`. Detector batches can go directly to two output
+  planes. Optional Z bounds and in-place sorting support other sources.
+  Rebuild both wrappers with the revision 10 native library (ABI 3).
+
+* Rust `View::extrema` finds subpixel stationary points from the
+  three partials. It classifies them using interpolated Hessian eigenvalues.
+  Python and .NET add volume and plane batches, Hessian sampling, trace,
+  determinant, intersections and affine transforms. Require a matching
+  revision 10 native build. Image geometry methods on `View` pair allocating calls
+  with resumable `_into` methods for caller-owned output. Pairwise
+  intersection batches use the same Rust scan in both bindings.
+
+* Surface extraction stays open at physical boundaries. Use `surface_caps`
+  or .NET `SurfaceCapsPlaneInto` to add display geometry separately.
+  Rust also adds subpixel zero contours, segment and triangle intersections,
+  and in-place affine transformations on primitives and batches.
+
+* Rust `geometry` groups spatial and scale extrema with marching tetrahedra
+  and surface area. `types::Triangle<T>` holds three ordered `Point3<T>`
+  vertices. The .NET binding adds `MarchingTetrahedraPlaneInto` and
+  `SurfaceArea` for bounded streaming. Rebuild the managed assembly and
+  native library together at numerical revision 10. ABI 3 is unchanged.
+
+* Rust `derivatives` provides `harris_response3_into`, `forstner_response3_into`
+  and `hessian_response3_into` with `HessianResponse`. On Float32 volumes,
+  `View::fast_extrema` and `View::scale_extrema` return `Vec<Point3<usize>>`
+  in scan order. Use `point.xyz()` for Cartesian coordinates and `point.zyx()`
+  for array indexing. Import `Point3` from `types` or the crate root.
+  Use `fast_extrema_plane_into` with `CriticalKind::Maximum`, `Minimum` or
+  `Unknown` (either polarity) for spatial selection in a stream. The .NET interface is unchanged.
+
 * Rust `View::clamp_into([lo, hi], dst)` replaces the two unary clamp
   variants and the separate extended clamp. It accepts all Float32 bounds,
   propagates NaN and applies the upper limit last. The .NET binding keeps
@@ -15,7 +93,7 @@
   bytes or packed bits. Numeric byte views preserve the original intensities
   when widening. Use `BinaryView::copy_into` for mask storage conversion.
 
-* Rust histogram equalization now lives in `reductions`. Use
+* Rust histogram equalization now lives in `statistics`. Use
   `HistogramView::dense::<T>`, `integer`, `uniform` or `explicit` to borrow
   coordinates and counts once. Call `h.equalize_dense_into`,
   `h.equalize_bins_into` or `h.equalize_keys_into` according to the model.
@@ -38,7 +116,7 @@
   Python and .NET correlation sums for 8- and 16-bit integers to Float32.
   Rust retains `correlate_wide_into` for explicit Float64 accumulation.
   Rebuild the bindings and
-  native library together for numerical API revision 5 and ABI 3.
+  native library together using ABI 3.
 * Integer Sobel supports wrapping and widened arithmetic. Use Rust
   `derivatives::sobel_wide_into` or Python `directional="wide"` to preserve
   falling edges on unsigned images. The saturating variant has been removed.
@@ -104,7 +182,7 @@
 
 * Use `Boundary::Periodic` in Rust, `boundary="periodic"` in Python and
   `Boundary.Periodic` in .NET. Gaussian and median share physical boundary
-  rules across volumes and windows. Rebuild both bindings with API revision 5.
+  rules across volumes and windows. Rebuild both bindings with the matching native library.
 * Rust spectral helpers and FFT plans share `Complex32`. Use `Complex<T>`
   for generic storage. The independent FFT implementation now lives in
   the test suite.
@@ -132,13 +210,13 @@
 
 * Development packages now identify themselves as `0.2.0.dev1` in Python
   and `0.2.0-dev.1` in Cargo and NuGet. Python and .NET require numerical
-  API revision 5 within ABI 3 and verify their required native exports
+  API revision 10 within ABI 3 and verify their required native exports
   during initialization. See [binding compatibility](spec/bindings.md#numerical-compatibility).
 
 * Python and .NET now expose [all 64 stretch pairs and two-field XYZ
   cross products](spec/operations/typed-spans.md). Use matched native builds.
   A direct stretch avoids intermediate quantization and storage. Rust adds
-  `linear_algebra::cross_fields_into` for independent component slices.
+  `Vector3::cross_fields_into` for independent component slices.
 
 * The [Rust modules](docs/API.md#rust-modules) follow the source tree.
   Structure tensor filters live in `derivatives`. Import PCA and symmetric
@@ -166,7 +244,7 @@
   first and destinations last, including windowed median and labeling,
   FFT plans and sampling. Dense calls infer dimensions from views.
   Use `Pca::solve_into((values, rows))` and
-  `reductions::merge_counts_into(counts, dst)`. The Python, .NET and
+  `statistics::merge_counts_into(counts, dst)`. The Python, .NET and
   private C argument order is unchanged.
 * Rust [whole-image operations](spec/operations/argument-order.md#automatic-workspace)
   manage scratch by default. For example, use `median_into(src, radius, dst)`
@@ -188,12 +266,13 @@
 
 * Rust [unsigned distance and label bounds](spec/operations/dense-spatial.md)
   take the shape from the source view. Use `morphology::edt_into(src, dst)`
-  and `morphology::boxes_into(labels, starts, stops, present)` or its ranked
-  variant. Python and the native entry points keep their argument order.
+  and `morphology::bounding_boxes_into(labels, starts, stops, present)`.
+  Bounding boxes follow the input axes directly for one through four dimensions.
+  Python and the native entry points keep their argument order.
 
 * Rust [histogram queries](docs/API.md#histogram-queries) now distinguish
   `otsu_threshold()` and `moments_threshold()` from `moment(order, center)`.
-  Import `mean!`, `var!`, `std!`, `skew!` and `kurt!` from `reductions` alongside `HistogramView`.
+  Call `mean()`, `var()`, `std()`, `skew()` and `kurt()` directly on `HistogramView`.
   The .NET threshold methods are `Native.OtsuThreshold` and
   `Native.MomentsThreshold`.
 * Rust [Ball](docs/API.md#ball-morphology-in-rust) uses `Ball::new(radius)?`

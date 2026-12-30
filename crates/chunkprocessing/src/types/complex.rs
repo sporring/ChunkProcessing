@@ -29,7 +29,7 @@ pub type Complex64 = Complex<f64>;
 /// use chunkprocessing::types::{complex_from_cartesian_into, Complex32};
 /// let mut samples = [Complex32::default(); 2];
 /// complex_from_cartesian_into(&[3., 1.], &[4., -2.], &mut samples)?;
-/// assert_eq!(samples[0], Complex32::new(3., 4.));
+/// assert_eq!(samples[0], Complex32::new(3., 4.)); // true
 /// # Ok(())
 /// # }
 /// ```

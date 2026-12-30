@@ -1,4 +1,4 @@
-use chunkprocessing::resampling::{euler_2d_into, resample_2d_into, resize_pair_into, Euler2D};
+use chunkprocessing::resampling::{euler_plane_into, resample_plane_into, resize_pair_into, EulerPlane};
 
 fn interpolation(mode: i32) -> Result<Interpolation, i32> {
     match mode {
@@ -66,7 +66,7 @@ macro_rules! resample2d {
             status(|| unsafe {
                 let mode = interpolation(mode)?;
                 sample_planes([h, w], [oh, ow], [(src, n)], (dst, m), |s, t, [a], out| {
-                    resample_2d_into(View::new(a, s)?, [sx, sy], mode, ViewMut::new(out, t)?)
+                    resample_plane_into(View::new(a, s)?, [sx, sy], mode, ViewMut::new(out, t)?)
                 })
             })
         }
@@ -132,7 +132,7 @@ macro_rules! euler2d {
                 if inverse > 1 {
                     return Err(INVALID);
                 }
-                let transform = Euler2D {
+                let transform = EulerPlane {
                     center: [cx, cy],
                     radians,
                     translation: [dx, dy],
@@ -140,7 +140,7 @@ macro_rules! euler2d {
                 };
                 let mode = interpolation(mode)?;
                 sample_planes([h, w], [h, w], [(src, n)], (dst, m), |s, _, [a], out| {
-                    euler_2d_into(View::new(a, s)?, transform, mode, ViewMut::new(out, s)?)
+                    euler_plane_into(View::new(a, s)?, transform, mode, ViewMut::new(out, s)?)
                 })
             })
         }

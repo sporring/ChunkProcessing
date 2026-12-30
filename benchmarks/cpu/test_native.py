@@ -6,7 +6,7 @@ import native
 
 class NativeTests(unittest.TestCase):
     def test_feature_ladder(self):
-        expected = {"cpu-dispatch", "fft"}
+        expected = {"cpu-dispatch", "fft", "ffi"}
         for name, feature in zip(
             native.PROFILES,
             [None, "x86-packed-count", "x86-maximum-trial", "x86-axis-trial"],

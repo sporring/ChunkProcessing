@@ -14,7 +14,7 @@ use chunkprocessing::{Shape, resampling::{self, Interpolation}, View, ViewMut};
 let src = View::new(&[0u8, 10], Shape::new([1,1,2])?)?;
 let mut dst = [99; 3];
 resampling::resize_into(src, Interpolation::Linear, ViewMut::new(&mut dst, Shape::new([1,1,3])?)?)?;
-assert_eq!(dst, [0,5,10]);
+assert_eq!(dst, [0,5,10]); // true
 ```
 
 All calls return `Result<()>` unless a count is indicated. Require equal
@@ -60,7 +60,7 @@ These are static entry points with no runtime layout dispatch added.
 | `structure_tensor_into(src, sigma, rho, dst)`, `StructureTensor::apply(src, dst)` | [Tensor](cpu-extension.md), six independent Float32 views in SymmetricMatrix3, `required_workspace(src.shape(), src.region())` Float32 elements |
 | `resampling::crop_into(src, offset, dst)`, `resampling::resize_into(src, mode, dst)`, `resampling::affine_into(src, rows, background, dst)` | [Geometry](geometry.md), ZYX offsets, endpoint resize, XYZ affine rows |
 | `morphology::connected_components_into(src, dst) -> Result<u32>`, `morphology::label_into(src, connectivity, dst) -> Result<usize>` | [Labels](objects.md), UInt8 to UInt32 six-connected default or OrderedSample and Label with 1/2/3 connectivity. Contiguous output. Reserve ceil(N/2)+1 parents of label type. |
-| `morphology::edit_into(src, edit, dst)` | [Object edits](objects.md), contiguous UInt8 destination, N UInt32 labels, parent-length UInt32 parents and UInt64 sizes |
+| `morphology::remove_small_objects(src, limit, dst)`, `morphology::fill_holes(src, limit, value, dst)` | [Object edits](objects.md), contiguous UInt8 destination, N UInt32 labels, parent-length UInt32 parents and UInt64 sizes |
 | `morphology::signed_distance_into(src, radius, dst)`, `morphology::DistanceWorkspace::signed_into(src, dst)` | [Banded distance](stack-planes.md), UInt8 to Float32. Use morphology::distance_scratch_for with full output depth for both Float64 lengths or an existing workspace of sufficient depth. |
 
 Verify bitwise equality against the window or plane implementation,

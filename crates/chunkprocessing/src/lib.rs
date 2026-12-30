@@ -9,6 +9,7 @@
 //! available for this call. Place the [ViewMut] at the global origin
 //! of the output region. The caller retains the data and schedules calls.
 //!
+//! [Point3] names the coordinates returned by [geometry].
 //! [Vector3] groups independent XYZ components for [linear_algebra].
 //! See [color] for RGB channels and [types] for complex samples used by [fft].
 //!
@@ -29,11 +30,11 @@
 //!   coordinate maps, affine transforms and splines.
 //! - Use [structure_tensor_into] for one structure tensor field or reuse
 //!   [StructureTensor] and its scratch across calls.
-//! - For a [SymmetricMatrix3], choose [linear_algebra::symmetric_eigenvalues3_into],
-//!   [linear_algebra::symmetric_eigenvector3_into] or [linear_algebra::symmetric_eigensystem3_into]
+//! - For a [SymmetricMatrix3], choose [SymmetricMatrix3::eigenvalues_into],
+//!   [SymmetricMatrix3::eigenvector_into] or [SymmetricMatrix3::eigen_into]
 //!   according to the outputs you need.
-//! - For ordered replay, call [reductions::HistogramView::prepare_equalization] once and
-//!   reuse the prefix with [reductions::HistogramView::equalize_prepared_dense_into].
+//! - For ordered replay, call [statistics::HistogramView::prepare_equalization] once and
+//!   reuse the prefix with [statistics::HistogramView::equalize_prepared_dense_into].
 //! - Enable the `fft` feature for `fft::forward_real_into` and other dense
 //!   transforms. Use `fft::Plan` for repeated calls or separate axis passes.
 //! - [morphology::label_into], [fft] and [StructureTensor] include algorithms with larger working
@@ -53,7 +54,7 @@
 //! let src = Window::slabs(Shape::new([5])?, 0, &parts)?;
 //! let mut result = [0; 2];
 //! maximum_windowed_into(src, [true], ViewMut::new(&mut result, Shape::new([2])?)?.at([2])?)?;
-//! assert_eq!(result, [9, 9]);
+//! assert_eq!(result, [9, 9]); // true
 //! # Ok(())
 //! # }
 //! ```
@@ -86,21 +87,22 @@ pub mod color;
 pub mod convolution;
 pub mod derivatives;
 pub mod fft;
-pub mod keypoints;
+pub mod geometry;
 pub mod linear_algebra;
 pub mod median;
 pub mod morphology;
 pub mod noise;
-pub mod reductions;
 pub mod registration;
 pub mod resampling;
+pub mod statistics;
 pub mod types;
 
 use types::{binary, region, view, wide};
 pub use types::{
-    BinaryPlaneWindow, BinaryView, BinaryViewMut, Boundary, Comparison, Halo, ImageError,
-    OrderedSample, PlaneWindow, RankOutput, Region, Scalar, Shape, SymmetricMatrix3, Vector3, View,
-    ViewMut, Window,
+    Affine2, Affine3, BinaryPlaneWindow, BinaryView, BinaryViewMut, Boundary, Comparison, Curve,
+    Halo, ImageError, Line, Matrix2, Matrix3, OrderedSample, PlaneWindow, Point2, Point3,
+    RankOutput, Region, Scalar, Shape, SurfaceMesh, SymmetricMatrix2, SymmetricMatrix3, Triangle,
+    Vector3, View, ViewMut, Window,
 };
 
 pub use convolution::{
@@ -113,5 +115,5 @@ pub use convolution::{
 pub use derivatives::{structure_tensor_into, structure_tensor_windowed_into, StructureTensor};
 pub use morphology::{
     extrema_output_into, extrema_output_windowed_into, maximum_into, maximum_windowed_into,
-    minimum_into, minimum_windowed_into, Ball, BallPass, BinaryContrast, BinaryFilter, BinaryOp,
+    minimum_into, minimum_windowed_into, Ball, BallPass, BinaryDifference, BinaryFilter, BinaryOp,
 };

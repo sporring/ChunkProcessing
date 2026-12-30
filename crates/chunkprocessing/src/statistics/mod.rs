@@ -1,5 +1,10 @@
-//! Merge valid samples only. Exclude halos and unused rented capacity.
-use crate::{region::Result, ImageError, Vector3};
+//! Measure scalar distributions, compute histograms and equalize intensities.
+//!
+//! Count integer pixels with [View::histogram_into] or choose interval edges
+//! with [View::binned_into]. Use [HistogramView] to query or equalize the result,
+//! [Statistics::of] for a sample slice and [Moments3] for covariance. When merging
+//! partial results, count each sample once and exclude halos and unused capacity.
+use crate::{region::Result, ImageError, Vector3, View};
 
 /// Mergeable scalar statistics with a centered sum of squares.
 #[derive(Clone, Copy, Debug)]
@@ -208,23 +213,75 @@ mod sealed {
 pub trait DenseSample: sealed::Sample + crate::Scalar {}
 impl<T: sealed::Sample + crate::Scalar> DenseSample for T {}
 
-/// Replace all dense histogram bins with counts from this slice.
-///
-/// # Arguments
-///
-/// * `samples` — Active samples in this region. Exclude overlapping halos to avoid double
-///   counting.
-/// * `bins` — One counter per bin in increasing sample order.
-pub fn histogram_into<T: DenseSample>(samples: &[T], bins: &mut [u64]) -> Result<()> {
-    if bins.len() != T::BINS {
-        return Err(ImageError::Buffer);
+// Visit a packed view in one call. Padded images use the same loop on each X row.
+fn visit_samples<T, const D: usize>(
+    view: View<T, D>,
+    mut visit: impl FnMut(&[T]) -> Result<()>,
+) -> Result<()> {
+    let region = view.region();
+    if let Some(samples) = view.packed(region) {
+        return visit(samples);
     }
-    bins.fill(0);
-    for &x in samples {
-        bins[x.bin()] += 1;
+    for p in region.rows() {
+        visit(view.row(p))?;
     }
     Ok(())
 }
+
+fn prepare_bins<T: DenseSample>(bins: &mut [u64], reset: bool) -> Result<()> {
+    if bins.len() != T::BINS {
+        return Err(ImageError::Buffer);
+    }
+    if reset {
+        bins.fill(0);
+    }
+    Ok(())
+}
+
+impl<T: DenseSample, const D: usize> View<'_, T, D> {
+    /// Count each integer intensity in this image, replacing the contents of `bins`.
+    ///
+    /// Supply 256 counters for 8-bit pixels or 65,536 for 16-bit pixels.
+    /// The first bin represents the minimum of the pixel type. Padding and
+    /// unused capacity are skipped. A wrong bin count leaves the buffer unchanged.
+    ///
+    /// ```
+    /// # fn main() -> Result<(), chunkprocessing::ImageError> {
+    /// use chunkprocessing::{Shape, View};
+    ///
+    /// let view = View::new(&[0u8, 1, 1, 2, 1, 2], Shape::new([2, 3])?)?;
+    /// let mut bins = [0u64; 256];
+    /// view.histogram_into(&mut bins)?;
+    /// assert_eq!(&bins[..3], &[1, 3, 2]); // true
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn histogram_into(self, bins: &mut [u64]) -> Result<()> {
+        prepare_bins::<T>(bins, true)?;
+        visit_samples(self, |samples| {
+            // Starting at zero, even a constant image fits in a u64 counter.
+            for &x in samples {
+                bins[x.bin()] += 1;
+            }
+            Ok(())
+        })
+    }
+
+    /// Add this image to the dense counts described by [Self::histogram_into].
+    /// Use disjoint tiles to count each sample once. Discard partial counts
+    /// if a counter overflows.
+    pub fn accumulate_histogram_into(self, bins: &mut [u64]) -> Result<()> {
+        prepare_bins::<T>(bins, false)?;
+        visit_samples(self, |samples| {
+            for &x in samples {
+                let bin = &mut bins[x.bin()];
+                *bin = bin.checked_add(1).ok_or(ImageError::Overflow)?;
+            }
+            Ok(())
+        })
+    }
+}
+
 fn check<K: SparseKey>(keys: &[K], bins: &[u64]) -> Result<()> {
     if keys.len() != bins.len() {
         return Err(ImageError::Buffer);
@@ -237,40 +294,25 @@ fn check<K: SparseKey>(keys: &[K], bins: &[u64]) -> Result<()> {
     }
     Ok(())
 }
-/// Count the samples falling into each histogram bin, replacing any previous counts.
-///
-/// # Arguments
-///
-/// * `samples` — Active samples in this region. Exclude overlapping halos to avoid double
-///   counting.
-/// * `edges` — Increasing left edges in input intensity units.
-/// * `bins` — One counter per bin in increasing sample order.
-pub fn binned_into<T: Copy + Into<f64>>(
-    samples: &[T],
-    edges: &[f64],
-    bins: &mut [u64],
-) -> Result<()> {
-    check(edges, bins)?;
-    bins.fill(0);
-    add_bins(samples, edges, bins)
-}
+impl<T: Copy + Into<f64>, const D: usize> View<'_, T, D> {
+    /// Count finite pixels by intensity interval, replacing the contents of `bins`.
+    ///
+    /// Supply one finite, strictly increasing left edge per counter, with at
+    /// least one bin. An exact tie goes to the bin starting at that edge.
+    /// The first and last bins include the lower and upper tails. Invalid
+    /// edges or lengths leave the counters unchanged.
+    pub fn binned_into(self, edges: &[f64], bins: &mut [u64]) -> Result<()> {
+        check(edges, bins)?;
+        bins.fill(0);
+        visit_samples(self, |samples| add_bins(samples, edges, bins))
+    }
 
-/// Add the current samples to the existing counts of a binned histogram. Discard the partial if
-/// an increment overflows.
-///
-/// # Arguments
-///
-/// * `samples` — Active samples in this region. Exclude overlapping halos to avoid double
-///   counting.
-/// * `edges` — Increasing left edges in input intensity units.
-/// * `bins` — One counter per bin in increasing sample order.
-pub fn accumulate_binned_into<T: Copy + Into<f64>>(
-    samples: &[T],
-    edges: &[f64],
-    bins: &mut [u64],
-) -> Result<()> {
-    check(edges, bins)?;
-    add_bins(samples, edges, bins)
+    /// Add finite pixels to existing interval counts using the edges of [Self::binned_into].
+    /// Keep the same edges across tiles. Discard partial counts on overflow.
+    pub fn accumulate_binned_into(self, edges: &[f64], bins: &mut [u64]) -> Result<()> {
+        check(edges, bins)?;
+        visit_samples(self, |samples| add_bins(samples, edges, bins))
+    }
 }
 
 fn add_bins<T: Copy + Into<f64>>(samples: &[T], edges: &[f64], bins: &mut [u64]) -> Result<()> {
@@ -307,19 +349,30 @@ pub fn merge_counts_into(counts: &[u64], dst: &mut [u64]) -> Result<()> {
     }
     Ok(())
 }
+// Only the native adapter accepts zero-length spans. Share the same checks
+// without constructing empty images or adding slice APIs to the Rust library.
+#[cfg(feature = "ffi")]
+#[doc(hidden)]
+pub mod empty_span {
+    pub use super::equalization::{prepared_total, validate};
+    use super::*;
+
+    pub fn histogram_into<T: DenseSample>(bins: &mut [u64]) -> Result<()> {
+        prepare_bins::<T>(bins, true)
+    }
+    pub fn accumulate_histogram_into<T: DenseSample>(bins: &mut [u64]) -> Result<()> {
+        prepare_bins::<T>(bins, false)
+    }
+    pub fn accumulate_binned_into(edges: &[f64], bins: &[u64]) -> Result<()> {
+        check(edges, bins)
+    }
+}
+
 mod equalization;
 mod histogram;
 mod integer64;
 pub use equalization::{Equalizer, SparseKey};
 pub use histogram::{Bins, HistogramView};
-
-// macro_export always defines a crate-root name. Keep the public spellings
-// next to HistogramView and hide the implementation names from rustdoc.
-#[doc(inline)]
-pub use crate::{
-    __cp_histogram_kurt as kurt, __cp_histogram_mean as mean, __cp_histogram_skew as skew,
-    __cp_histogram_std as std, __cp_histogram_var as var,
-};
 
 fn checked_mass(counts: &[u64]) -> Result<u64> {
     let n = counts
@@ -393,8 +446,9 @@ impl Moments3 {
     ///
     /// # Arguments
     ///
-    /// * `[x, y, z]` — Aligned X, Y and Z components in Cartesian order.
-    pub fn update(&mut self, [x, y, z]: Vector3<&[f32]>) -> Result<()> {
+    /// * `field` — Aligned X, Y and Z components in Cartesian order.
+    pub fn update(&mut self, field: Vector3<&[f32]>) -> Result<()> {
+        let [x, y, z] = field.0;
         if x.len() != y.len() || x.len() != z.len() {
             return Err(ImageError::Buffer);
         }
@@ -404,7 +458,7 @@ impl Moments3 {
             .ok_or(ImageError::Overflow)?;
         for ((&x, &y), &z) in x.iter().zip(y).zip(z) {
             let [x, y, z] = [x, y, z].map(f64::from);
-            for (s, v) in self.sums.iter_mut().zip([x, y, z]) {
+            for (s, v) in self.sums.0.iter_mut().zip([x, y, z]) {
                 *s += v
             }
             for (s, v) in self
@@ -431,7 +485,7 @@ impl Moments3 {
             return Err(ImageError::Extent);
         }
         let n = self.count as f64;
-        let means = self.sums.map(|v| v / n);
+        let means = self.sums.0.map(|v| v / n);
         for ((i, j), sum) in [(0, 0), (0, 1), (0, 2), (1, 1), (1, 2), (2, 2)]
             .into_iter()
             .zip(self.products)
@@ -442,24 +496,4 @@ impl Moments3 {
         }
         Ok(())
     }
-}
-
-/// Update the dense histogram with each sample in input order. On overflow the accumulator
-/// contains a partial
-/// update and must be discarded. Validation failures leave it untouched.
-///
-/// # Arguments
-///
-/// * `samples` — Active samples in this region. Exclude overlapping halos to avoid double
-///   counting.
-/// * `bins` — One counter per bin in increasing sample order.
-pub fn accumulate_histogram_into<T: DenseSample>(samples: &[T], bins: &mut [u64]) -> Result<()> {
-    if bins.len() != T::BINS {
-        return Err(ImageError::Buffer);
-    }
-    for &x in samples {
-        let bin = &mut bins[x.bin()];
-        *bin = bin.checked_add(1).ok_or(ImageError::Overflow)?;
-    }
-    Ok(())
 }

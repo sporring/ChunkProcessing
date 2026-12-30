@@ -125,6 +125,29 @@ let resident () =
 resident ()
 printfn "Resident volume labels passed"
 
+// A two-voxel component straddles the boundary between two borrowed slabs.
+let objectFilters () =
+    let shape = Shape3(4UL,3UL,3UL)
+    let labels = Array.zeroCreate<uint32> 36
+    let parents = Array.zeroCreate<uint32> (Native.LabelParentLength(shape))
+    let sizes = Array.zeroCreate<uint64> parents.Length
+    let dst = Array.create 38 99uy
+    for (background, sample, fill) in [(0uy,37uy,0uy); (37uy,0uy,7uy)] do
+        let src = Array.create 36 background
+        src[13] <- sample
+        src[22] <- sample
+        let expected = Array.create 36 background
+        expected[13] <- fill
+        expected[22] <- fill
+        let slabs = [|Plane(0UL,src[..17],18); Plane(2UL,src[18..],18)|]
+        Native.EditInto(shape,src,2u,labels,parents,sizes,dst.AsSpan(1,36),fill)
+        check (dst[1..36] = expected)
+        Array.fill dst 1 36 99uy
+        Native.EditWindowInto(shape,slabs,2u,labels,parents,sizes,dst.AsSpan(1,36),fill)
+        check (dst[1..36] = expected && dst[0] = 99uy && dst[37] = 99uy)
+objectFilters ()
+printfn "Resident and window object filters passed"
+
 let regions () =
     let shape = Shape3(3UL,1UL,1UL)
     let owners = [|Plane(0UL,[|91uy;0uy;10uy;91uy|],1,2);Plane(2UL,[|20uy|],1)|]

@@ -14,7 +14,10 @@ and Python and .NET interoperability tests.
 
 ## Numerical bindings
 
-The development bindings implement [numerical API revision 5](../spec/bindings.md#numerical-compatibility).
+The native build and .NET binding implement [numerical API revision 10](../spec/bindings.md#numerical-compatibility)
+with [streaming mesh extraction and area](../spec/operations/surface.md).
+Python and .NET also support [geometry drawing](../spec/operations/drawing.md) and
+[physical measures](../spec/operations/measures.md).
 Configurable filters default to zero exterior. Use `boundary="reflect"`
 in Python and `Boundary.Reflect` in .NET for the previous Gaussian result.
 See [physical boundary rules](../spec/operations/boundary.md).

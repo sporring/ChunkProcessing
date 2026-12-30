@@ -2,6 +2,9 @@ use super::{integer64, Interpolation};
 use crate::{region::Result, ImageError, Scalar, Shape, View, ViewMut};
 
 /// Output-to-input coordinate rule in array order.
+/// Convert a Cartesian [crate::Affine2] or [crate::Affine3] with `Mapping::from(map)`.
+/// This reverses the coordinate order and preserves Z for a planar map.
+/// Invert a forward object transform first to sample its image.
 #[derive(Clone, Copy)]
 pub enum Mapping<'a> {
     /// Scale the axes independently between shapes.
@@ -11,10 +14,22 @@ pub enum Mapping<'a> {
     },
     /// Rows [Z, Y, X, offset].
     Affine([[f64; 4]; 3]),
-    /// Linspace amplitudes indexed by displaced axis, then driving axis.
-    Shear([[f64; 3]; 3]),
     /// An absent leading axis denotes a YX image.
     Points(Option<&'a [f64]>, &'a [f64], &'a [f64]),
+}
+
+impl From<crate::Affine3> for Mapping<'_> {
+    fn from(map: crate::Affine3) -> Self {
+        let [x, y, z] = map.into_rows();
+        Self::Affine([z, y, x].map(|[a, b, c, t]| [c, b, a, t]))
+    }
+}
+
+impl From<crate::Affine2> for Mapping<'_> {
+    fn from(map: crate::Affine2) -> Self {
+        let [[a, b, x], [c, d, y]] = map.into_rows();
+        Self::Affine([[1., 0., 0., 0.], [0., d, c, y], [0., b, a, x]])
+    }
 }
 
 /// Rule for sampling beyond the original array.
@@ -180,7 +195,7 @@ mod kernel {
             }
             let dims = shape.extents().map(|n| n as usize);
             let target = output.extents().map(|n| n as usize);
-            validate(mapping, dims, target, dst.len(), options.exterior)?;
+            validate(mapping, dims, target, dst.len())?;
 
             map_into(dims, target, dst, mapping, |p| {
                 sample::<T, DENSE>(src, dims, strides, p, options)
@@ -269,7 +284,6 @@ pub(super) fn validate(
     dims: [usize; 3],
     target: [usize; 3],
     len: usize,
-    exterior: Exterior,
 ) -> Result<()> {
     match mapping {
         Mapping::Points(z, y, x) => {
@@ -291,19 +305,6 @@ pub(super) fn validate(
                 if !bound.is_finite() {
                     return Err(ImageError::Bounds);
                 }
-            }
-        }
-        Mapping::Shear(shifts) => {
-            if dims != target
-                || exterior != Exterior::Nearest
-                || shifts.iter().enumerate().any(|(i, row)| {
-                    row[i] != 0.
-                        || row
-                            .iter()
-                            .any(|s| s.fract() != 0. || s.abs() > 4503599627370496.)
-                })
-            {
-                return Err(ImageError::Kernel);
             }
         }
         Mapping::Zoom { .. } => {}
@@ -356,27 +357,6 @@ pub(super) fn map_into<T: Scalar>(
                         p[a] * scale[a]
                     }
                 })
-            });
-        }
-        Mapping::Shear(shifts) => {
-            let last = dims.map(|n| (n - 1) as f64);
-            let steps: [[f64; 3]; 3] =
-                shifts.map(|row| std::array::from_fn(|i| 2. * row[i] / last[i].max(1.)));
-            // CPU numerics: np.linspace rounds multiplication before subtraction,
-            // forces the final endpoint, and returns the start for a singleton.
-            run(evaluate, target, dst, |p| {
-                let shift = |a: usize, b: usize| {
-                    if p[b] == last[b] && last[b] != 0. {
-                        shifts[a][b]
-                    } else {
-                        p[b] * steps[a][b] - shifts[a][b]
-                    }
-                };
-                [
-                    p[0] + shift(0, 2) + shift(0, 1),
-                    p[1] + shift(1, 2) + shift(1, 0),
-                    p[2] + shift(2, 1) + shift(2, 0),
-                ]
             });
         }
         Mapping::Affine(matrix) => {

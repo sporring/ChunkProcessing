@@ -6,6 +6,9 @@ use crate::{
     Boundary, ImageError, PlaneWindow, SymmetricMatrix3, Vector3, View, ViewMut, Window,
 };
 
+const FIRST: &[f32] = &[0.5, 0., -0.5];
+const SECOND: &[f32] = &[1., -2., 1.];
+
 /// Differentiate a Float32 image along one axis with a centered finite difference.
 ///
 /// The kernel borrows fixed coefficients and needs no scratch storage. The
@@ -17,7 +20,7 @@ use crate::{
 /// let dx = Partial::new(Axis::X, 1)?.boundary(Boundary::Nearest);
 /// let mut dst = [0.; 3];
 /// dx.convolve(View::new(&[1., 2., 3.], shape)?, ViewMut::new(&mut dst, shape)?)?;
-/// assert_eq!(dst, [0.5, 1., 0.5]);
+/// assert_eq!(dst, [0.5, 1., 0.5]); // true
 /// # Ok::<(), chunkprocessing::ImageError>(())
 /// ```
 pub struct Partial(Kernel<'static, f32>);
@@ -30,8 +33,8 @@ impl Partial {
     pub fn new(axis: Axis, order: usize) -> Result<Self> {
         // Convolution order. A positive offset in the kernel samples a lower index.
         let taps: &'static [f32] = match order {
-            1 => &[0.5, 0., -0.5],
-            2 => &[1., -2., 1.],
+            1 => FIRST,
+            2 => SECOND,
             3 => &[0.5, -1., 0., 1., -0.5],
             4 => &[1., -4., 6., -4., 1.],
             5 => &[0.5, -2., 2.5, 0., -2.5, 2., -0.5],
@@ -97,7 +100,7 @@ impl Partial {
 /// let src = View::new(&[1.0, 2.0, 3.0], shape)?;
 /// let mut dst = [0.0; 3];
 /// partial_into(src, 2, 1, ViewMut::new(&mut dst, shape)?)?;
-/// assert_eq!(dst, [1.0, 1.0, -1.0]);
+/// assert_eq!(dst, [1.0, 1.0, -1.0]); // true
 /// # Ok(())
 /// # }
 /// ```
@@ -148,7 +151,7 @@ pub fn gradient_into(
     boundary: Boundary,
     dst: Vector3<ViewMut<f32, 3>>,
 ) -> Result<()> {
-    gradient_windowed_into(matching(src, &dst[0])?, boundary, dst)
+    gradient_windowed_into(matching(src, &dst.0[0])?, boundary, dst)
 }
 /// Compute the Hessian, the symmetric matrix of second derivatives of image intensity at each voxel.
 ///
@@ -195,7 +198,7 @@ macro_rules! operation {
             z: usize,
             dst: $output,
         ) -> Result<()> {
-            compute(src, z, Boundary::Constant(0.), dst)
+            compute(src, z, Boundary::Constant(0.), dst.into())
         }
     };
 }
@@ -293,7 +296,7 @@ macro_rules! bounded {
             boundary: Boundary,
             dst: $output,
         ) -> Result<()> {
-            compute(src, z, boundary, dst)
+            compute(src, z, boundary, dst.into())
         }
     };
 }
@@ -362,7 +365,7 @@ pub fn gradient_windowed_into(
     boundary: Boundary,
     dst: Vector3<ViewMut<f32, 3>>,
 ) -> Result<()> {
-    interval(src, boundary, dst)
+    interval(src, boundary, dst.0)
 }
 /// Compute the same six second derivatives as [hessian_into] for a range of complete XY planes.
 /// Supply one neighboring plane on either side wherever it exists in the image.
@@ -512,4 +515,50 @@ fn mixed(out: &mut [f32], a: &[f32], b: &[f32], c: &[f32], d: &[f32]) {
     for ((((v, &x), &y), &z), &w) in out.iter_mut().zip(a).zip(b).zip(c).zip(d) {
         *v = first(first(x, y), first(z, w));
     }
+}
+
+// Evaluate the centered Partial stencils at a single supported vertex
+// without writing whole derivative planes. XYZ offsets refer to the lower
+// cell layer (planes[1]) and the upper one (planes[2]).
+#[inline]
+fn wide_first(a: f64, b: f64) -> f64 {
+    f64::from(FIRST[0]) * b + f64::from(FIRST[2]) * a
+}
+
+#[inline]
+pub(crate) fn gradient_vertex<T: crate::Scalar>(
+    p: &[&[T]; 4],
+    w: usize,
+    i: usize,
+    k: usize,
+) -> [f64; 3] {
+    let v = p[k];
+    [
+        wide_first(v[i - 1].into(), v[i + 1].into()),
+        wide_first(v[i - w].into(), v[i + w].into()),
+        wide_first(p[k - 1][i].into(), p[k + 1][i].into()),
+    ]
+}
+
+pub(crate) fn hessian_vertex<T: crate::Scalar>(
+    p: &[&[T]; 4],
+    w: usize,
+    i: usize,
+    k: usize,
+) -> [f64; 6] {
+    let v = p[k];
+    let center = v[i].into();
+    // Difference the neighbors against the center before summing so
+    // a large common offset does not overflow the -2*center term.
+    let diag = |a: T, b: T| (a.into() - center) + (b.into() - center);
+    let dx = |k: usize, j: usize| wide_first(p[k][j - 1].into(), p[k][j + 1].into());
+    let dy = |k: usize| wide_first(p[k][i - w].into(), p[k][i + w].into());
+    [
+        diag(v[i - 1], v[i + 1]),
+        wide_first(dx(k, i - w), dx(k, i + w)),
+        wide_first(dx(k - 1, i), dx(k + 1, i)),
+        diag(v[i - w], v[i + w]),
+        wide_first(dy(k - 1), dy(k + 1)),
+        diag(p[k - 1][i], p[k + 1][i]),
+    ]
 }

@@ -1,6 +1,10 @@
-use chunkprocessing::{derivatives::*, morphology::*, reductions::*, resampling::*, *};
+use chunkprocessing::{derivatives::*, morphology::*, resampling::*, *};
 use Interpolation::*;
 
+#[path = "../../../tests/support/views.rs"]
+#[allow(dead_code)]
+mod views;
+use views::line;
 #[test]
 fn explicit_spacing_pair_and_euler() {
     let fixture: serde_json::Value =
@@ -22,7 +26,7 @@ fn explicit_spacing_pair_and_euler() {
         .unwrap();
         assert_eq!(out.as_slice(), row(key));
     }
-    resample_2d_into(
+    resample_plane_into(
         View::new(&a, s).unwrap(),
         [0.5, 1.],
         Linear,
@@ -31,9 +35,9 @@ fn explicit_spacing_pair_and_euler() {
     .unwrap();
     assert_eq!(out, [0, 0, 1, 2, 2, 0]);
     for (inverse, key) in [(true, "inverse_shift"), (false, "shift")] {
-        euler_2d_into(
+        euler_plane_into(
             View::new(&a, s).unwrap(),
-            Euler2D {
+            EulerPlane {
                 center: [1.5, 0.],
                 radians: 0.,
                 translation: [1., 0.],
@@ -46,7 +50,7 @@ fn explicit_spacing_pair_and_euler() {
         assert_eq!(&out[..3], row(key));
     }
     let one = Shape::new([1, 1]).unwrap();
-    resample_2d_into(
+    resample_plane_into(
         View::new(&[7i16], one).unwrap(),
         [0.5, 1.],
         Linear,
@@ -55,7 +59,7 @@ fn explicit_spacing_pair_and_euler() {
     .unwrap();
     assert_eq!(out, [7, 0, 0, 0, 0, 0]);
     for invalid in [0., -1., f64::INFINITY, f64::NAN, f64::MAX] {
-        assert!(resample_2d_into(
+        assert!(resample_plane_into(
             View::new(&a, s).unwrap(),
             [invalid, 1.],
             Linear,
@@ -84,9 +88,9 @@ fn explicit_spacing_pair_and_euler() {
     .unwrap();
     assert_eq!(q, u);
     let mut f = [0.; 3];
-    euler_2d_into(
+    euler_plane_into(
         View::new(&[1.1f64, 2., 3.], s).unwrap(),
-        Euler2D {
+        EulerPlane {
             center: [0.; 2],
             radians: 0.,
             translation: [-0.5, 0.],
@@ -202,7 +206,7 @@ fn stencil_composition() {
                 let mut hessian =
                     SymmetricMatrix3::from_array(std::array::from_fn(|_| vec![0.; h * w]));
                 let mut l = vec![0.; h * w];
-                gradient_plane_into(src, z, g.each_mut().map(Vec::as_mut_slice)).unwrap();
+                gradient_plane_into(src, z, Vector3(g.each_mut().map(Vec::as_mut_slice))).unwrap();
                 hessian_plane_into(src, z, hessian.as_mut_slices()).unwrap();
                 let m = hessian.into_array();
                 laplacian_plane_into(src, z, [&mut l]).unwrap();
@@ -269,18 +273,20 @@ fn additive_counts() {
     let mut bins = vec![0; 65536];
     bins[0] = 4;
     for _ in 0..2 {
-        accumulate_histogram_into(&[i16::MIN, -1, 0, i16::MAX], &mut bins).unwrap();
+        line(&[i16::MIN, -1, 0, i16::MAX])
+            .accumulate_histogram_into(&mut bins)
+            .unwrap();
     }
     assert_eq!(
         [bins[0], bins[32767], bins[32768], bins[65535]],
         [6, 2, 2, 2]
     );
-    accumulate_histogram_into::<i16>(&[], &mut bins).unwrap();
+    assert_eq!(Shape::new([0]), Err(ImageError::Extent));
     bins[1] = u64::MAX;
     assert_eq!(
-        accumulate_histogram_into(&[1u16], &mut bins),
+        line(&[1u16]).accumulate_histogram_into(&mut bins),
         Err(ImageError::Overflow)
     );
-    assert!(accumulate_histogram_into(&[1u8], &mut bins).is_err());
+    assert!(line(&[1u8]).accumulate_histogram_into(&mut bins).is_err());
     assert_eq!(bins[1], u64::MAX);
 }

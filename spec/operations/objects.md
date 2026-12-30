@@ -32,6 +32,31 @@ For independently allocated inputs use
 with a contiguous zero-origin destination view covering the entire domain.
 Test a late bridge, diagonal contacts, a singleton and insufficient scratch.
 
+### Removing small objects and filling holes
+
+The Rust functions operate on a complete UInt8 mask with a matching,
+contiguous, zero-origin UInt8 destination. Both use face connectivity in
+XYZ and preserve every unselected byte. The inclusive voxel limit is a
+UInt32 from 0 through i32::MAX. Zero leaves the image unchanged.
+
+* `morphology::remove_small_objects(src, limit, dst)` clears nonzero
+  components of at most `limit` voxels, including those touching a face.
+* `morphology::fill_holes(src, limit, value, dst)` replaces zero components
+  of at most `limit` voxels only if they touch no volume face. The fill
+  byte must be nonzero. A singleton axis puts every voxel on a face.
+
+For example, removing objects with limit 1 maps [7, 0, 3, 5] to [0, 0, 3, 5].
+Filling a lone zero at the center of a solid 3×3×3 cube with limit 1
+changes just the center. A face-connected opening to the outside keeps it zero.
+
+Append `_with_workspace_into` to either name to pass `labels, parents, sizes`
+before `dst` instead of allocating them internally. For N voxels use exactly
+N UInt32 labels, at least `label_workspace_len(shape)?` UInt32 parents and
+as many UInt64 sizes. Append `_windowed_into` for a complete borrowed
+window, the same work arrays and an exact-length contiguous output slice.
+Neither explicit variant allocates. Reject invalid arguments before writes.
+Python `edit_into` and .NET `EditInto` keep their existing dispatch.
+
 ### Consumer references
 
 StackProcessing connectedComponents groups nonzero u8 samples with six face neighbors in 3D. Emit u32 labels with zero background. The SAUF implementation labels slabs, resolves unions across Z and retains labeled slabs through stitching. A final ID can depend on a bridge in the last plane.
@@ -54,9 +79,12 @@ Test components of sizes k and k+1 at limit k, an enclosed hole, a thin escape t
 
 ## Surfaces and measurements
 
-StackMesh 47–196 calls its operation marchingCubes. Visit adjacent depth-one scalar planes, use their indices or sequential origins, include zero exterior samples and split cubes using the reference tetrahedra. Inside means value ≥ isovalue. Interpolate crossings in index space with fraction (iso−v₁)/(v₂−v₁) clamped to [0,1], using ½ when the absolute denominator is below 10⁻¹². Preserve triangle order, winding and the reference tie rule. The source takes the smaller XY extents of mismatched planes and copies both spans. Initially restrict direct dispatch to equal extents and borrow the pair. Assign each cube to one output region and include edges and corners across tile seams. Budget triangle batches separately from planes. OBJ/STL serialization belongs to the host.
+The [surface extraction contract](surface.md) follows StackProcessing's
+six-tetrahedron decomposition. Open extraction is the default.
+Use separate boundary caps for visualization. The explicit padded path
+retains the reference winding and triangle order. Use [`mesh.surface_area(spacing)`](measures.md) to measure the triangles with XYZ units.
+StackProcessing owns streaming, retention, output aggregation and OBJ/STL serialization.
 
-- objectSurfaceArea scales vertices by positive XYZ units and sums half the norms of edge cross products in f64. A unit XY right triangle with units (2,3,5) has area 3.
 - objectVolume counts strict u8 **0/1** samples and multiplies by physical voxel volume. Two ones with those units give 60. Reject 255 and invalid units. Accumulate checked counts without retaining planes.
 
 qim3d mesh.from_volume can rescale the field and use PyVista with Fortran flattening or PyGEL. Mesh type, coordinate order, enclosed volume, area, size, sphericity and roughness are observable. Preserve its preprocessing and degenerate cases separately. Compare a boundary voxel, constant volume, exact isovalue and shifted origin. A matching voxel count alone says nothing about triangle topology.

@@ -1,6 +1,7 @@
 #[path = "../../../tests/support/stretch.rs"]
 mod stretching;
-use chunkprocessing::{linear_algebra::cross_fields_into, ImageError, Shape, View, ViewMut};
+use chunkprocessing::Vector3;
+use chunkprocessing::{ImageError, Shape, View, ViewMut};
 use stretching::stretch;
 #[path = "../../../tests/support/allocations.rs"]
 mod allocations;
@@ -31,8 +32,8 @@ macro_rules! check_cross {
             let mut out = [();3].map(|_| vec![99. as $t;13]);
             let mut rev = [[0. as $t;11];3];
             let before = allocations::count();
-            cross_fields_into(av,bv,out.each_mut().map(|d| &mut d[1..12])).unwrap();
-            cross_fields_into(bv,av,rev.each_mut().map(|d| &mut d[..])).unwrap();
+            Vector3(av).cross_fields_into(Vector3(bv), Vector3(out.each_mut().map(|d| &mut d[1..12]))).unwrap();
+            Vector3(bv).cross_fields_into(Vector3(av), Vector3(rev.each_mut().map(|d| &mut d[..]))).unwrap();
             assert_eq!(before, allocations::count());
             let at = |i:usize| out.each_ref().map(|v|v[i+1]);
             assert_eq!(at(0),[0.,0.,1.]);
@@ -53,9 +54,9 @@ macro_rules! check_cross {
                     assert!(x == -rev[j][i] || (x.is_nan() && rev[j][i].is_nan()));
                 }
             }
-            cross_fields_into(av,av,rev.each_mut().map(|d| &mut d[..])).unwrap();
+            Vector3(av).cross_fields_into(Vector3(av), Vector3(rev.each_mut().map(|d| &mut d[..]))).unwrap();
             assert!(rev.iter().all(|d|d[..8].iter().all(|&x|x==0.)));
-            cross_fields_into::<$t>([&[];3],[&[];3],[&mut [],&mut [],&mut []]).unwrap();
+            Vector3::<&[$t]>([&[];3]).cross_fields_into(Vector3([&[];3]), Vector3([&mut [],&mut [],&mut []])).unwrap();
             for short in 0..9 {
                 let mut dst = [[23. as $t;11];3];
                 let mut all = [av,bv];
@@ -68,7 +69,7 @@ macro_rules! check_cross {
                         if short == 6+i { *d = &mut std::mem::take(d)[..10]; }
                     }
                 }
-                assert_eq!(cross_fields_into(all[0],all[1],slices), Err(ImageError::Buffer));
+                assert_eq!(Vector3(all[0]).cross_fields_into(Vector3(all[1]), Vector3(slices)), Err(ImageError::Buffer));
                 assert_eq!(dst, [[23.;11];3]);
             }
         }

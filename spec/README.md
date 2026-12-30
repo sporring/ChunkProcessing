@@ -1,5 +1,7 @@
 # Operation specifications
 
+[Cartesian vectors, matrices and PCA](operations/linear-algebra.md) specify scalar results and batched destinations.
+
 [Physical boundary rules](operations/boundary.md) cover index mapping, periodic support and fill values.
 
 
@@ -70,10 +72,16 @@ The [CPU operation interfaces](operations/cpu-extension.md) record the implement
 |---|---|---|
 | [Intensity](operations/intensity.md) | Arithmetic, masks, conversion, generators and noise | Scalar order, byte semantics, RNG state |
 | [Hessian, LoG and DoG](operations/keypoints.md#hessian-log-and-dog) | Float32 plane stencils, scores and stateless scale selection | Host rolling schedule and precision review |
-| [Harris and Förstner](operations/keypoints.md) | Float32 plane composition, responses and strict maxima | Physical XY replication and Z support |
+| [Isosurface extraction](operations/surface.md) | Marching tetrahedra and surface area | Dense volume or bounded plane batches |
+| [Subpixel extrema](operations/stationary.md) | Simultaneous gradient zeros and Hessian classification | Full volumes or four borrowed planes |
+| [Physical measures](operations/measures.md) | Length, triangle area and binary volume | Borrowed batches and masks with Cartesian spacing |
+| [Geometry drawing](operations/drawing.md) | Rasterize points, segments and triangles | Existing planes, volumes and positioned tiles |
+| [Caller-owned geometry results](operations/geometry-batches.md) | Resumable extrema, contours, meshes and intersections | Fixed output capacity, no heap scratch |
+| [Subpixel geometry](operations/zero-geometry.md) | Zero contours, surfaces, intersections and affine maps | Borrowed rows, plane pairs and primitive batches |
+| [Harris and Förstner](operations/keypoints.md) | Float32 responses, volume coordinates and streamed extrema | Physical XY replication and Z support |
 | [Filters](operations/filters.md) | Box, derivatives, Sobel, tensors, median and compound morphology | Pass order, signs, borders and support |
-| [Reductions](operations/reductions.md) | Histograms, thresholds, equalization, statistics, projection, PCA and bias | Replay, ordered counts and precision |
-| [Geometry](operations/geometry.md) | Regions, channels, vectors, resizing and affine sampling | Strides, physical coordinates and mapped input extent |
+| [Statistics](operations/statistics.md) | Histograms, thresholds, equalization, statistics, projection, PCA and bias | Replay, ordered counts and precision |
+| [Resampling and regions](operations/geometry.md) | Regions, channels, vectors, resizing and affine sampling | Strides, physical coordinates and mapped input extent |
 | [Objects](operations/objects.md) | Signed distance, labels, object edits, surfaces and measures | Global equivalences, exterior connectivity and units |
 | [Spectra](operations/spectra.md) | Complex samples, FFT and shift | Logical width, plan memory and Z batch length |
 | [Registration](operations/registration.md) | Distances, matching, serial sections, manifests and keypoints | Transform direction, window coordinates and global cost |
@@ -86,7 +94,7 @@ Keep both existing public interfaces. Choose a shared kernel only for a proven p
 | Case | StackProcessing | qim3d 1.7.0 | Evidence and decision |
 |---|---|---|---|
 | Apply a threshold at equality | ≥, u8 0/1 | filters.Threshold uses >, NumPy bool | [Checked](operations/threshold.md). Select comparison and write canonical bytes directly into a validated destination. |
-| Estimate Otsu on three zeros and three tens | 5 | operations.threshold returns 0 | [Checked](operations/reductions.md#threshold-estimation). Keep estimators separate. A constant 7 yields 7 versus ValueError. |
+| Estimate Otsu on three zeros and three tens | 5 | operations.threshold returns 0 | [Checked](operations/statistics.md#threshold-estimation). Keep estimators separate. A constant 7 yields 7 versus ValueError. |
 | Median of a single u8 value 7, side three | 0 (historical C++ cube) | 7 | [Checked](operations/filters.md#median-and-extrema). ChunkProcessing now returns 7 on all interfaces. Zero padding applies only on nonsingleton axes. |
 | Center Sobel magnitude on a unit X ramp | 2 | 32 | [Checked](operations/filters.md#sobel). Preserve smoothing weights. A first F# finite difference on that ramp is −1. |
 | Gaussian | XYZ, typed passes, zero exterior | SciPy axis order and Python options | [Checked subsets](operations/gaussian-3d.md). Preserve each pass and conversion. |

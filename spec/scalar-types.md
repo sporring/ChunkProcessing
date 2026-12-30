@@ -11,6 +11,19 @@ median in both bindings. Python also accepts these pixels for labeling,
 EDT and restricted point sampling. .NET adds exact comparisons and sparse
 key replay. Keep the general arithmetic matrix below unchanged.
 
+[Subpixel stationary points](operations/stationary.md) accept UInt8/16/32,
+Int8/16/32 and Float32/64 samples in all three interfaces. Converting
+64-bit integer inputs to Float64 before differences could erase distinct
+neighbor values. Use Float64 for geometric coordinates, interpolated
+Hessians, trace and determinant.
+
+[Open isosurfaces and display caps](operations/surface.md) accept signed
+and unsigned 8–32 bit samples and Float32/64 in Rust and .NET. Rust
+[zero contours](operations/zero-geometry.md) use the same set. All
+vertices and interpolation calculations use Float64. Int64 and UInt64
+can lose the distinction between adjacent levels in Float64. Python
+does not yet expose these routines.
+
 [Six-connected plane scans](operations/slab-labels.md) accept UInt8 masks
 and matching UInt32 or UInt64 labels, parents and maps in Rust and .NET.
 Offsets index the supplied table. The .NET span length limit still applies.

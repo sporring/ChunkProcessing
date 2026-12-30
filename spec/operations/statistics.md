@@ -14,6 +14,30 @@ Sum projection reduces depth-one slices in source order into one XY f32 accumula
 
 ## Histograms
 
+### Counting the samples of a Rust view
+
+For any 1D–4D `View<T, D>`, count the active pixels once in logical row
+order, regardless of origin. Skip gaps between rows, planes or volumes and
+ignore trailing capacity. A positioned view includes everything within its
+own shape, so callers should exclude overlapping halos. Use a single borrowed
+span when contiguous and one borrowed X row at a time otherwise. No copies,
+heap storage or caller scratch are required beyond the output bins.
+
+* `view.histogram_into(&mut bins)` replaces the counts with one UInt64
+  bin per representable value in ascending order. Supply exactly 256 bins
+  for UInt8 or Int8 and 65,536 for UInt16 or Int16.
+* `view.binned_into(edges, &mut bins)` accepts samples convertible to
+  Float64. Supply one finite, strictly increasing left edge per counter.
+  Ignore nonfinite samples. Include the lower tail in the first bin and
+  the upper tail in the last bin.
+* `view.accumulate_histogram_into(&mut bins)` and
+  `view.accumulate_binned_into(edges, &mut bins)` add to the existing
+  counts with checked addition. Discard partial counts on overflow.
+
+Check lengths and edges before changing any counts. Only the internal binding adapter accepts empty spans. For example, a 2×3
+view containing rows [0,1,1] and [2,1,2] produces counts [1,3,2] followed
+by zeros, even if the buffer contains extra values after each row.
+
 | Route | Counts and validation |
 |---|---|
 | Sparse exact | Keep ordered typed keys and u64 counts. Storage grows with distinct keys. Bound it or decline before dispatch. Pin nonfinite key ordering separately. |
@@ -33,7 +57,7 @@ For equalization, read or compute the histogram, then revisit the source in refe
 
 ## Borrowed histogram estimators
 
-Rust `reductions::HistogramView::new(bins: Bins<'a>, counts: &'a [u64])`
+Rust `statistics::HistogramView::new(bins: Bins<'a>, counts: &'a [u64])`
 returns a checked, copyable view. Constructors below take the same borrowed
 counts last. The view caches the checked positive UInt64 total. Counts
 remain immutable for the borrow. No sorting, copies, heap storage, retained
@@ -116,14 +140,14 @@ differences when even the mean itself rounds to a bin coordinate.
 `hist.standardized_moment(order)` divides deviations by the population
 standard deviation before raising them to the requested power.
 
-Import the macros from `chunkprocessing::reductions` alongside `HistogramView`.
-The Rust macros `mean!(hist)`, `var!(hist)`, `std!(hist)`, `skew!(hist)`
-and `kurt!(hist)` return the first raw moment, population variance μ₂,
-its square root, μ₃/μ₂^(3/2) and Pearson kurtosis μ₄/μ₂² respectively.
-No sample correction or excess subtraction. The existing streaming
-`Statistics::variance` keeps its sample denominator N−1. All macros evaluate
-the expression once and return the same Result type. A point mass has zero
-variance and standard deviation. Standardization requires positive spread
+On a `HistogramView`, call `hist.mean()`, `hist.var()`, `hist.std()`,
+`hist.skew()` and `hist.kurt()` to obtain the first raw moment,
+population variance μ₂, its square root, μ₃/μ₂^(3/2) and Pearson
+kurtosis μ₄/μ₂² respectively. Each method returns `Result<f64>`.
+Use the total count N as the denominator and keep the fourth
+standardized moment without subtracting three. The streaming
+`Statistics::variance` keeps its sample denominator N−1.
+A point mass has zero variance and standard deviation. Standardization requires positive spread
 and returns Kernel on a point mass. Reject nonfinite centers with Kernel
 and nonfinite arithmetic with Overflow. Use Float64, constant state, no
 expanded sample array and no heap. Test counts [3,0,1] at [0,1,2], exact

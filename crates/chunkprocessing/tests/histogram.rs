@@ -1,10 +1,14 @@
 use chunkprocessing::{
-    reductions::{Bins, HistogramView},
+    statistics::{Bins, HistogramView},
     ImageError::*,
+    Shape, View, ViewMut,
 };
 #[path = "../../../tests/support/allocations.rs"]
 mod allocations;
 
+#[path = "../../../tests/support/views.rs"]
+mod views;
+use views::{line, line_mut};
 #[test]
 fn signed_bins_and_lower_median() {
     // The sample median by averaging the middle pair would be -1.5.
@@ -113,7 +117,6 @@ fn median_rank_preserves_the_deciding_count_above_float_precision() {
 
 #[test]
 fn raw_central_and_standardized_histogram_moments() {
-    use chunkprocessing::reductions::{kurt, mean, skew, std, var};
     for h in [
         HistogramView::integer(0, &[3, 0, 1]).unwrap(),
         HistogramView::uniform(0., 0.5, &[3, 0, 0, 0, 1]).unwrap(),
@@ -126,18 +129,18 @@ fn raw_central_and_standardized_histogram_moments() {
         assert_eq!(h.moment(3, 0.5), Ok(0.75));
         assert_eq!(h.moment(5, 1.), Ok(-0.5));
         assert_eq!(h.moment(4, 0.5), h.central_moment(4));
-        assert_eq!(mean!(h), Ok(0.5));
-        assert_eq!(var!(h), Ok(0.75));
-        assert_eq!(std!(h), Ok(0.75f64.sqrt()));
-        assert!((skew!(h).unwrap() - 2. / 3f64.sqrt()).abs() < 1e-12);
-        assert!((kurt!(h).unwrap() - 7. / 3.).abs() < 1e-12);
+        assert_eq!(h.mean(), Ok(0.5));
+        assert_eq!(h.var(), Ok(0.75));
+        assert_eq!(h.std(), Ok(0.75f64.sqrt()));
+        assert!((h.skew().unwrap() - 2. / 3f64.sqrt()).abs() < 1e-12);
+        assert!((h.kurt().unwrap() - 7. / 3.).abs() < 1e-12);
         assert_eq!(before, allocations::count());
         let mut calls = 0;
         let mut get = || {
             calls += 1;
             h
         };
-        assert_eq!(var!(get()), Ok(0.75));
+        assert_eq!(get().var(), Ok(0.75));
         assert_eq!(calls, 1);
     }
 }
@@ -145,22 +148,22 @@ fn raw_central_and_standardized_histogram_moments() {
 #[test]
 fn histogram_moment_bounds_and_precision() {
     let h = HistogramView::integer(7, &[u64::MAX]).unwrap();
-    assert_eq!(chunkprocessing::reductions::mean!(h), Ok(7.));
-    assert_eq!(chunkprocessing::reductions::var!(h), Ok(0.));
-    assert_eq!(chunkprocessing::reductions::std!(h), Ok(0.));
-    assert_eq!(chunkprocessing::reductions::skew!(h), Err(Kernel));
-    assert_eq!(chunkprocessing::reductions::kurt!(h), Err(Kernel));
+    assert_eq!(h.mean(), Ok(7.));
+    assert_eq!(h.var(), Ok(0.));
+    assert_eq!(h.std(), Ok(0.));
+    assert_eq!(h.skew(), Err(Kernel));
+    assert_eq!(h.kurt(), Err(Kernel));
     assert_eq!(h.moment(0, f64::NAN), Err(Kernel));
     assert_eq!(h.moment(2, f64::INFINITY), Err(Kernel));
     assert_eq!(h.moment(1024, 0.), Err(Overflow));
     let offset = HistogramView::integer((1 << 53) - 1, &[1, 1]).unwrap();
-    assert_eq!(chunkprocessing::reductions::var!(offset), Ok(0.25));
-    assert_eq!(chunkprocessing::reductions::skew!(offset), Ok(0.));
-    assert_eq!(chunkprocessing::reductions::kurt!(offset), Ok(1.));
+    assert_eq!(offset.var(), Ok(0.25));
+    assert_eq!(offset.skew(), Ok(0.));
+    assert_eq!(offset.kurt(), Ok(1.));
     for scale in [1e-140, 1e140] {
         let h = HistogramView::uniform(-scale, 2. * scale, &[1, 1]).unwrap();
-        assert_eq!(chunkprocessing::reductions::skew!(h), Ok(0.));
-        assert!((chunkprocessing::reductions::kurt!(h).unwrap() - 1.).abs() < 1e-12);
+        assert_eq!(h.skew(), Ok(0.));
+        assert!((h.kurt().unwrap() - 1.).abs() < 1e-12);
     }
 }
 
@@ -176,7 +179,12 @@ fn replay_uses_left_edges_without_materializing_coordinates(
     ] {
         h.prepare_equalization(&mut prefix, &mut rank)?;
         let mut dst = [99.; 6];
-        h.equalize_bins_into(&[-2., -0.1, 0., 0.9, 1., 2.], &prefix, &mut rank, &mut dst)?;
+        h.equalize_bins_into(
+            line(&[-2., -0.1, 0., 0.9, 1., 2.]),
+            &prefix,
+            &mut rank,
+            line_mut(&mut dst),
+        )?;
         assert_eq!(dst, [-0.75, -0.75, -0.25, 0.25, 0.75, 0.75]);
         assert_eq!(rank, [0; 3]);
     }
@@ -186,7 +194,12 @@ fn replay_uses_left_edges_without_materializing_coordinates(
     h.prepare_equalization(&mut p, &mut r)?;
     let mut dst = [0.; 2];
     let edge = 0.1 + 2. * 0.1_f64;
-    h.equalize_bins_into(&[edge.next_down(), edge], &p, &mut r, &mut dst)?;
+    h.equalize_bins_into(
+        line(&[edge.next_down(), edge]),
+        &p,
+        &mut r,
+        line_mut(&mut dst),
+    )?;
     assert!(dst[0] < dst[1]);
     Ok(())
 }
@@ -201,12 +214,150 @@ fn dense_replay_rejects_mismatched_origins_before_mutation(
     unsigned.prepare_equalization(&mut p, &mut r)?;
     let mut dst = [31i8];
     assert!(unsigned
-        .equalize_dense_into(&[0], &p, &mut r, &mut dst)
+        .equalize_dense_into(line(&[0]), &p, &mut r, line_mut(&mut dst))
         .is_err());
     let mut eq = unsigned.equalizer([0., 100.])?;
-    assert!(eq.apply(&[0], &mut dst).is_err());
+    assert!(eq.apply(line(&[0]), line_mut(&mut dst)).is_err());
     assert_eq!(dst, [31]);
     assert_eq!(r, [0; 256]);
     assert!(HistogramView::dense::<i16>(&counts).is_err());
+    Ok(())
+}
+
+#[test]
+fn view_counts_only_active_samples_and_accumulates_across_tiles() {
+    let shape = Shape::new([2, 3]).unwrap();
+    let dense = View::new(&[0u8, 1, 1, 2, 1, 2, 99], shape)
+        .unwrap()
+        .at([7, 13])
+        .unwrap();
+    let pitched = View::strided(&[0u8, 1, 1, 99, 99, 2, 1, 2, 99], shape, [5, 1])
+        .unwrap()
+        .at([9, 13])
+        .unwrap();
+    let mut bins = [71; 256];
+    let mut expected = [0; 256];
+    expected[..3].copy_from_slice(&[1, 3, 2]);
+    for view in [dense, pitched] {
+        let before = allocations::count();
+        view.histogram_into(&mut bins).unwrap();
+        assert_eq!(bins, expected);
+        view.accumulate_histogram_into(&mut bins).unwrap();
+        assert_eq!(bins, expected.map(|n| 2 * n));
+        assert_eq!(allocations::count(), before);
+        let mut bad = [6; 255];
+        assert_eq!(view.histogram_into(&mut bad), Err(Buffer));
+        assert_eq!(bad, [6; 255]);
+        bins[2] = u64::MAX;
+        assert_eq!(view.accumulate_histogram_into(&mut bins), Err(Overflow));
+    }
+}
+
+#[test]
+fn view_histograms_cover_signed_and_wide_samples_and_outer_gaps() {
+    let mut bins = vec![0; 65536];
+    let v = View::new(&[i16::MIN, -1, 0, i16::MAX], Shape::new([4]).unwrap()).unwrap();
+    v.histogram_into(&mut bins).unwrap();
+    for i in [0, 32767, 32768, 65535] {
+        assert_eq!(bins[i], 1);
+    }
+    let mut data = [99u16; 30];
+    for i in [0, 3, 7, 10, 16, 19, 23, 26] {
+        data[i] = 65535;
+    }
+    let v = View::strided(&data, Shape::new([2, 2, 2, 1]).unwrap(), [16, 7, 3, 1])
+        .unwrap()
+        .at([8, 2, 4, 10])
+        .unwrap();
+    v.histogram_into(&mut bins).unwrap();
+    assert_eq!(bins[65535], 8);
+    assert_eq!(bins.iter().sum::<u64>(), 8);
+    let shape = Shape::new([2, 1, 2]).unwrap();
+    let v = View::strided(&[-128i8, 0, 9, 127, -128], shape, [3, 2, 1]).unwrap();
+    v.histogram_into(&mut bins[..256]).unwrap();
+    assert_eq!((bins[0], bins[128], bins[255]), (2, 1, 1));
+    assert_eq!(bins[65535], 8);
+}
+
+#[test]
+fn binned_view_checks_edges_before_writing_and_skips_padding() {
+    let data = [-1., f64::NAN, 4., 99., f64::INFINITY, 5., 8., 99.];
+    let v = View::strided(&data, Shape::new([2, 3]).unwrap(), [4, 1]).unwrap();
+    let mut bins = [42; 3];
+    let before = allocations::count();
+    assert_eq!(v.binned_into(&[0., 2., 2.], &mut bins), Err(Kernel));
+    assert_eq!(v.accumulate_binned_into(&[0.], &mut bins), Err(Buffer));
+    assert_eq!(bins, [42; 3]);
+    v.binned_into(&[0., 4., 5.], &mut bins).unwrap();
+    assert_eq!(bins, [1, 1, 2]);
+    v.accumulate_binned_into(&[0., 4., 5.], &mut bins).unwrap();
+    assert_eq!(bins, [2, 2, 4]);
+    bins[2] = u64::MAX;
+    assert_eq!(
+        v.accumulate_binned_into(&[0., 4., 5.], &mut bins),
+        Err(Overflow)
+    );
+    assert_eq!(allocations::count(), before);
+}
+
+#[test]
+fn equalization_walks_active_rows_in_order() -> Result<(), chunkprocessing::ImageError> {
+    let shape = Shape::new([2, 2])?;
+    let src = View::strided(&[0u8, 1, 77, 0, 1, 77], shape, [3, 1])?.at([4, 8])?;
+    let mut counts = [0; 256];
+    src.histogram_into(&mut counts)?;
+    let h = HistogramView::dense::<u8>(&counts)?;
+    let (mut prefix, mut rank) = ([0; 257], [0; 256]);
+    h.prepare_equalization(&mut prefix, &mut rank)?;
+    let mut eq = h.equalizer([0., 255.])?;
+    let mut out = [42; 7];
+    let wrong = Shape::new([1, 4])?;
+    for op in 0..3 {
+        for size in [wrong, shape] {
+            out.fill(42);
+            let dst = ViewMut::strided(&mut out, size, [4, 1])?.at([14, 3])?;
+            let before = allocations::count();
+            let result = match op {
+                0 => h.equalize_dense_into(src, &prefix, &mut rank, dst),
+                1 => HistogramView::equalize_prepared_dense_into(src, &prefix, &mut rank, dst),
+                _ => eq.apply(src, dst),
+            };
+            assert_eq!(before, allocations::count());
+            if size == wrong {
+                assert_eq!(result, Err(Layout));
+                assert_eq!(out, [42; 7]);
+            } else {
+                result?;
+                assert_eq!(out, [32, 159, 42, 42, 96, 223, 42]);
+            }
+            assert_eq!(rank, [0; 256]);
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn binned_and_sparse_views_preserve_rank_across_planes() -> Result<(), chunkprocessing::ImageError>
+{
+    let h = HistogramView::explicit(&[0., 10.], &[2, 2])?;
+    let (mut p, mut r) = ([0; 3], [0; 2]);
+    let shape = Shape::new([2, 1, 2])?;
+    let src = View::strided(&[0., 5., 10., 0., 10.], shape, [3, 2, 1])?;
+    for sparse in [false, true] {
+        h.prepare_equalization(&mut p, &mut r)?;
+        let mut out = [-1.; 7];
+        let dst = ViewMut::strided(&mut out, shape, [4, 2, 1])?;
+        let before = allocations::count();
+        if sparse {
+            h.equalize_keys_into(src, &p, &mut r, dst)?;
+            assert_eq!(out, [1.25, 5., -1., -1., 3.75, 6.25, -1.]);
+            assert_eq!(r, [0, 1]);
+        } else {
+            h.equalize_bins_into(src, &p, &mut r, dst)?;
+            assert_eq!(out, [1.25, 3.75, -1., -1., 1.25, 6.25, -1.]);
+            assert_eq!(r, [1, 1]);
+        }
+        assert_eq!(before, allocations::count());
+    }
     Ok(())
 }

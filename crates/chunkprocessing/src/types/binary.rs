@@ -46,8 +46,8 @@ enum Output<'a> {
 /// let mut packed_mask = [0u64];
 /// let dst = BinaryViewMut::packed(&mut packed_mask, shape)?;
 /// mask.copy_into(dst)?;
-/// assert_eq!(packed_mask, [0b101]);
-/// # assert_eq!(mask.shape().extents(), [1, 1, 3]);
+/// assert_eq!(packed_mask, [0b101]); // true
+/// # assert_eq!(mask.shape().extents(), [1, 1, 3]); // true
 /// # Ok(())
 /// # }
 /// ```
@@ -157,7 +157,7 @@ impl<'a, const D: usize> BinaryView<'a, D> {
     /// let src = BinaryView::bytes(&[2, 0, 255], shape)?;
     /// let mut dst = [0_f32; 3];
     /// src.cast_into(ViewMut::new(&mut dst, shape)?)?;
-    /// assert_eq!(dst, [1., 0., 1.]);
+    /// assert_eq!(dst, [1., 0., 1.]); // true
     /// # Ok(())
     /// # }
     /// ```
@@ -534,9 +534,9 @@ impl<T: PartialOrd, const D: usize> View<'_, T, D> {
     /// let b = View::new(&[255u8, 0, 255], shape)?;
     /// let mut mask = [0; 3];
     /// a.compare_into(2, Comparison::Greater, BinaryViewMut::bytes(&mut mask, shape)?)?;
-    /// assert_eq!(mask, [0, 0, 1]);
+    /// assert_eq!(mask, [0, 0, 1]); // true
     /// a.compare_into(b, Comparison::Equal, BinaryViewMut::bytes(&mut mask, shape)?)?;
-    /// assert_eq!(mask, [0, 1, 1]);
+    /// assert_eq!(mask, [0, 1, 1]); // true
     /// # Ok(())
     /// # }
     /// ```

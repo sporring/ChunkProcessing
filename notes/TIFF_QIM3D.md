@@ -43,7 +43,7 @@ with tif.TiffReader("source.tif") as reader:
     info = reader.page_info(0)
     if info.status == 0:
         plane = np.empty(info.shape, dtype=info.dtype)
-        assert reader.read_page_into(0, plane) is plane
+        assert reader.read_page_into(0, plane) is plane  # True
 ```
 
 `read_tiff(path, out=dst)` fills a native contiguous array, including a

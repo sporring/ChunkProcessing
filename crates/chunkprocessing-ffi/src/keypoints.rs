@@ -1,8 +1,10 @@
 use super::*;
-use chunkprocessing::keypoints::{
-    hessian_response3_into, strict_scale_extrema_plane_into, HessianResponse,
+use chunkprocessing::{
+    derivatives::{
+        forstner_response3_into, harris_response3_into, hessian_response3_into, HessianResponse,
+    },
+    geometry::{fast_extrema_plane_into, scale_extrema_plane_into, CriticalKind},
 };
-use chunkprocessing::keypoints::{strict_maxima_plane_into, tensor_response3_into, TensorResponse};
 
 // SAFETY: caller provides live input arrays and an exclusive initialized output.
 unsafe fn response(
@@ -52,11 +54,9 @@ pub unsafe extern "C" fn cp_v1_tensor_response3_f32(
     len: u64,
 ) -> i32 {
     status(|| {
-        let mode = match kind {
-            0 => TensorResponse::Harris(k),
-            1 => TensorResponse::Forstner,
-            _ => return Err(INVALID),
-        };
+        if !matches!(kind, 0 | 1) {
+            return Err(INVALID);
+        }
         unsafe {
             response(
                 [
@@ -69,7 +69,13 @@ pub unsafe extern "C" fn cp_v1_tensor_response3_f32(
                 ],
                 dst,
                 len,
-                |a, b| tensor_response3_into(a, mode, b),
+                |a, b| {
+                    if kind == 0 {
+                        harris_response3_into(a, k, b)
+                    } else {
+                        forstner_response3_into(a, b)
+                    }
+                },
             )
         }
     })
@@ -166,9 +172,10 @@ pub unsafe extern "C" fn cp_v1_strict_maxima_plane_f32(
         } else {
             unsafe { slice::from_raw_parts_mut(indices, cap) }
         };
-        let found = strict_maxima_plane_into(
+        let found = fast_extrema_plane_into(
             inputs,
             Shape::new([h, w]).map_err(|_| INVALID)?,
+            CriticalKind::Maximum,
             threshold,
             out,
         )
@@ -231,7 +238,7 @@ pub unsafe extern "C" fn cp_v1_strict_scale_extrema_plane_f32(
         } else {
             unsafe { slice::from_raw_parts_mut(indices, cap) }
         };
-        let found = strict_scale_extrema_plane_into(
+        let found = scale_extrema_plane_into(
             (mask & 1 != 0).then_some(scales[0]),
             scales[1],
             (mask & 2 != 0).then_some(scales[2]),

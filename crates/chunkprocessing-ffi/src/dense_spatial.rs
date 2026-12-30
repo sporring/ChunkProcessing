@@ -154,7 +154,13 @@ macro_rules! boxes {
             present: *mut u8,
         ) -> i32 {
             status(|| {
-                let shape = domain(d, h, w, n)?;
+                // The YX ABI carries (height, width, 1). Only image axes
+                // belong to the Rust view and its coordinate tables.
+                if $dim == 2 && w != 1 {
+                    return Err(INVALID);
+                }
+                let dims = domain(d, h, w, n)?.extents();
+                let shape = Shape::new(std::array::from_fn(|i| dims[i])).map_err(|_| INVALID)?;
                 let rows = size(rows)?;
                 let input = range(src, size(n)?)?;
                 if rows == 0 {
@@ -168,7 +174,7 @@ macro_rules! boxes {
                 ])?;
                 // SAFETY: checked count, alignment and pairwise disjointness.
                 unsafe {
-                    morphology::boxes_rank_into(
+                    morphology::bounding_boxes_into(
                         View::new(slice::from_raw_parts(src, size(n)?), shape)
                             .map_err(|_| INVALID)?,
                         slice::from_raw_parts_mut(lo, rows),
@@ -204,7 +210,6 @@ unsafe fn sample_mapping<'a>(
             0 | 1 => Mapping::Zoom {
                 grid: operation == 1,
             },
-            4 => Mapping::Shear(read(a.cast::<[[f64; 3]; 3]>(), 1, target)?[0]),
             2 => Mapping::Affine(read(a.cast::<[[f64; 4]; 3]>(), 1, target)?[0]),
             3 => Mapping::Points(
                 if a.is_null() {
@@ -218,6 +223,28 @@ unsafe fn sample_mapping<'a>(
             _ => return Err(INVALID),
         })
     }
+}
+
+// Python describes a shear by signed endpoint displacements in ZYX order.
+// Convert the descriptor once per call, before entering the affine sampler.
+fn shear_mapping(shifts: [[f64; 3]; 3], shape: Shape<3>) -> Result<Mapping<'static>, i32> {
+    let dims = shape.extents();
+    let mut slopes = [[0.; 3]; 3];
+    let mut offset = [0.; 3];
+    for (i, row) in shifts.into_iter().enumerate() {
+        for (j, shift) in row.into_iter().enumerate() {
+            if shift.fract() != 0. || shift.abs() > (1u64 << 52) as f64 || (i == j && shift != 0.) {
+                return Err(INVALID);
+            }
+            if dims[j] > 1 {
+                slopes[2 - i][2 - j] = 2. * shift / (dims[j] - 1) as f64;
+            }
+            offset[2 - i] -= shift;
+        }
+    }
+    let mut map = chunkprocessing::Affine3::shear(slopes).map_err(|_| INVALID)?;
+    map.translation = offset;
+    Ok(map.into())
 }
 
 // Strided calls pass the reachable storage length rather than logical count.
@@ -293,7 +320,14 @@ macro_rules! sample {
                 // SAFETY: read checks every immutable span against the destination.
                 unsafe {
                     let input = read(src, size(n)?, &target)?;
-                    let mapping = sample_mapping(operation, [a, b, c], size(m)?, &target)?;
+                    let mapping = if operation == 4 {
+                        if shape != output || exterior != Exterior::Nearest {
+                            return Err(INVALID);
+                        }
+                        shear_mapping(read(a.cast::<[[f64; 3]; 3]>(), 1, &target)?[0], shape)?
+                    } else {
+                        sample_mapping(operation, [a, b, c], size(m)?, &target)?
+                    };
                     resampling::$apply(
                         sample_source!(input, shape $(, $steps)?),
                         $(shape, pitches::<$t>(volume::triple(

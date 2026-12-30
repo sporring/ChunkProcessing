@@ -51,7 +51,7 @@ pub fn structure_tensor_into(
 /// let [xx, xy, xz, yy, yz, zz] = fields.each_mut().map(|p| ViewMut::new(p, shape));
 /// let dst = SymmetricMatrix3::from_array([xx?, xy?, xz?, yy?, yz?, zz?]);
 /// structure_tensor_windowed_into(src, None, None, dst)?;
-/// assert_eq!(fields.map(|p| p[13]), [1., 0., 0., 0., 0., 0.]);
+/// assert_eq!(fields.map(|p| p[13]), [1., 0., 0., 0., 0., 0.]); // true
 /// # Ok(())
 /// # }
 /// ```

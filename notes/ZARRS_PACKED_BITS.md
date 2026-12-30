@@ -81,10 +81,10 @@ with TemporaryDirectory() as root:
         dtype="bool", filters=[PackBits()], compressors=None,
     )
     a[:] = mask
-    assert np.array_equal(a[:], mask)
+    assert np.array_equal(a[:], mask)  # True
     assert (store / "c/0/0").read_bytes() == bytes.fromhex(
         "06 80 00 00 00 00 00 00 00 40 00 00 00 00 00 00 00 00"
-    )
+    )  # True
 ```
 
 The leading byte reports six unused bits. The 17 payload bytes use

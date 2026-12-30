@@ -187,9 +187,9 @@ impl<'a, T: Copy, const D: usize> Window<'a, T, D> {
     ///     View::new(&[40, 50], Shape::new([1, 2])?)?.at([0, 3])?,
     /// ];
     /// let window = Window::slabs(Shape::new([1, 5])?, 1, &parts)?;
-    /// assert_eq!(window.row_from([0, 1]), Some(&[20, 30][..]));
-    /// assert_eq!(window.row_from([0, 3]), Some(&[40, 50][..]));
-    /// assert_eq!(window.row_from([0, 5]), None);
+    /// assert_eq!(window.row_from([0, 1]), Some(&[20, 30][..])); // true
+    /// assert_eq!(window.row_from([0, 3]), Some(&[40, 50][..])); // true
+    /// assert_eq!(window.row_from([0, 5]), None); // true
     /// # Ok(())
     /// # }
     /// ```
@@ -280,7 +280,7 @@ impl<'a, T: Copy, const D: usize> Window<'a, T, D> {
     /// let mut mask = [0; 2];
     /// let dst = ViewMut::new(&mut mask, Shape::new([2])?)?.at([1])?;
     /// input.compare_into(5, Comparison::Greater, dst)?;
-    /// assert_eq!(mask, [0, 1]);
+    /// assert_eq!(mask, [0, 1]); // true
     /// # Ok(())
     /// # }
     /// ```

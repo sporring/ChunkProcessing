@@ -1,8 +1,8 @@
 //! Compare the existing zero-exterior StructureTensor against the full captured
 //! .NET stream. Every real input plane is a separate allocation.
 use chunkprocessing::{
-    keypoints::{strict_maxima_plane_into, tensor_response3_into, TensorResponse},
-    derivatives::StructureTensor,
+    derivatives::{harris_response3_into, StructureTensor},
+    geometry::{fast_extrema_plane_into, CriticalKind},
     Region, Shape, SymmetricMatrix3, View, ViewMut, Window,
 };
 use std::time::Instant;
@@ -53,9 +53,9 @@ fn main() {
             .map(|p| ViewMut::new(p, shape).unwrap().at(origin).unwrap());
         plan.apply_windowed(input, &mut work, SymmetricMatrix3::from_array(dst))
             .unwrap();
-        tensor_response3_into(
+        harris_response3_into(
             SymmetricMatrix3::from_array(fields.each_ref().map(Vec::as_slice)),
-            TensorResponse::Harris(0.005),
+            0.005,
             &mut scores,
         )
         .unwrap();
@@ -80,9 +80,10 @@ fn main() {
             }
         }
         for z in 0..DEPTH {
-            let n = strict_maxima_plane_into(
+            let n = fast_extrema_plane_into(
                 [plane(z), plane(z + 1), plane(z + 2)],
                 Shape::new([64, 64]).unwrap(),
+                CriticalKind::Maximum,
                 0.1,
                 &mut indices,
             )

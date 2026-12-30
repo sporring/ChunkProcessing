@@ -3,12 +3,95 @@
 ## Numerical compatibility for 0.2.0-dev.1
 
 Rebuild the managed assembly and native library together. Select the new
-contract with `Native.ApiRevision >= 5u` in F#. Test `Native.IsAvailable`
+contract with `Native.ApiRevision >= 10u` in F#. Test `Native.IsAvailable`
 once before dispatch and include `Native.UnavailableReason` in strict-mode
-diagnostics. The binding verifies ABI 3, native revision ≥ 5 and every
+diagnostics. The binding verifies ABI 3, native revision ≥ 10 and every
 required numerical symbol at initialization. Rebuild stale source assets
 and clear old deployment paths before testing. Keep optional storage
 selection separate. No per-kernel version checks are needed in the host.
+
+## Physical measurements
+
+Use `Native.Length(segments, spacing)` for the written Line2 or Line3
+prefix and `Native.SurfaceArea(triangles, spacing)` for Triangle spans.
+Use Point2 or Point3 spacing in Cartesian order. Pass an active byte
+or packed UInt64 span, logical Shape3 and Point3 spacing to
+`Native.Volume(mask, shape, spacing)`. All three return Float64, with
+zero heap scratch and no retained inputs. Count each segment, face or
+voxel exactly once. Omit overlap planes and display caps. For packed
+streaming, retaining integer `CountPacked` totals until the final scale
+avoids extra Float64 rounding across batches.
+
+## Draw directly from detector batches
+
+For each lower cell layer z, keep two initialized output planes at z
+and z+1. Pass the written prefix of each triangle or critical-point batch
+to each plane, with its own global origin. In F# a typical call is
+`Native.DrawInto<byte>(hits, Shape3(1UL,h,w), Point3(0.,0.,float z), 1uy, dst)`.
+Use a ReadOnlySpan of records and the exact active Span of pixels.
+Keep the record buffer alive through both calls. No position packing,
+sort, native heap workspace or extra image is needed.
+
+After all batches of that layer are processed, flush z and reuse its
+buffer. Keep z+1 and flush the final retained plane at the end. Include
+untouched border planes when writing a complete image. This assumes
+untransformed positions in [z,z+1]. Never draw over samples still needed
+by a stencil. For arbitrary geometry, `Native.ZOrder` returns the signed
+plane range and first-plane order. `Native.SortByZInPlace` is optional.
+Use the greatest exclusive end to retire a batch. Long triangles may
+span many output planes. Scheduling and pooling stay with StackProcessing.
+
+## Subpixel stationary points and geometric primitives
+
+Use `Native.ExtremaPlaneInto<T>(shape, planes, z, firstCell, dst)` with
+four retained XY planes at Z = z−1 through z+2, including their active
+byte offsets. Process lower cell planes 1 through depth−3. Each layer
+starts at cell zero. Rent at least six 56-byte `CriticalPoint` records,
+consume `Written` entries and resume at `NextCell` until null. A complete
+volume can use `Native.ExtremaInto<T>(shape, src, firstCell, dst)`.
+The XYZ position is global. Filter by `CriticalKind.Maximum`, `Minimum`,
+`Saddle` or `Degenerate` after extraction. Keep `StrictMaximaPlaneInto`
+and `StrictScaleExtremaPlaneInto` for the discrete threshold contracts.
+
+Read the three descending eigenvalues directly. If all six Hessian entries
+are needed, `HessianPlaneAtInto<T>` accepts the same four planes and the
+returned position. `Determinant` and `Trace` accept those six doubles.
+Intersect typed segment and triangle spans in batches and resume at
+`IntersectionBatch.NextPair`. Use `TransformInPlace` on exclusive spans.
+See [examples](../bindings/dotnet/keypoints.fsx) and the [numerical rules](../spec/operations/stationary.md).
+
+## Marching tetrahedra and physical area
+
+Use [revision 7](../spec/operations/surface.md). Keep the DSL, tile
+scheduling, rentals, unit metadata and OBJ/STL output in StackProcessing.
+
+1. For measurements call
+   `Native.MarchingTetrahedraPlaneInto<'T>(shape, lower, upper, origin, iso, firstCell, dst)`.
+   Borrow each real adjacent pair once. Supply matching active spans,
+   `Shape2(height, width)` and the lower plane's integral global XYZ
+   origin. The next plane is aligned at Z+1. Use 8–32 bit integers,
+   Single or Double. A single plane has no 3D cells. Share one sample
+   across tiles and assign each cell to a single tile.
+2. Start at `0UL` with at least twelve reusable triangles (864 bytes).
+   Consume only `Written` entries. Resume at `NextCell.Value` while
+   `NextCell.HasValue`. Retain both owners until the pair finishes.
+   Discard a failed batch and return rentals on every exit.
+3. Pass only measured triangles to
+   `Native.SurfaceArea(triangles, xUnit, yUnit, zUnit)`. The surface
+   ends at the last measured sample centers. Areas can therefore change
+   substantially for objects crossing a boundary.
+4. For a closed visualization, also emit
+   `Native.SurfaceCapsPlaneInto<'T>(shape, lower, upper, origin, iso, face, firstCell, dst)`.
+   Use `SurfaceFace.MinX`, `MaxX`, `MinY`, `MaxY` on external sides,
+   `MinZ` on the first pair and `MaxZ` on the last. Restart the cursor
+   for each face. Four slots suffice. Never cap a tile seam.
+   Generate caps while the samples are resident. A mesh alone loses
+   which side of a cut belongs to the selected region.
+5. The [F# reference comparison](../benchmarks/geometry/compare.py) uses
+   `Native.MarchingTetrahedraPaddedPlaneInto` with two origins and
+   optional exterior planes. This explicit operation retains the original
+   midpoint rule, winding and extra exterior triangles. Keep it separate
+   from the new measurement and visualization paths.
 
 ## Convolution and correlation
 
@@ -85,7 +168,7 @@ let target = Shape3(7UL, 1UL, 1UL)
 let owners = [| Plane(1UL, [|99uy; 10uy; 20uy; 99uy|], 1, 2) |]
 let dst = Array.zeroCreate<byte> 3
 Native.ResizeWindowInto<byte>(input, owners, target, 2UL, dst.AsSpan())
-assert (dst = [|10uy; 15uy; 20uy|])
+assert (dst = [|10uy; 15uy; 20uy|]) // true
 ```
 
 - Rent `Native.WindowWorkspaceBytes(owners.Length)` aligned bytes when
@@ -192,7 +275,7 @@ already discarded empty bins cannot be used as consecutive counts.
 Check the first winning midpoint, single-value histograms, zero mass and
 the lower median for even totals. The median rank is exact above 2⁵³.
 Float64 moment and Otsu scores can still lose precision for large offsets.
-See the [contract](../spec/operations/reductions.md#borrowed-histogram-estimators).
+See the [contract](../spec/operations/statistics.md#borrowed-histogram-estimators).
 Keep prepared dense replay, sparse interpolation and local medians unchanged.
 
 ## Six-connected slab labels

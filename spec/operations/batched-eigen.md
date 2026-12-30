@@ -14,10 +14,11 @@ No retained pointer, native execution allocation, worker or external scratch.
 Use bounded per-matrix locals, independent of the number of matrices.
 
 - Rust uses [named components](cpu-extension.md#named-symmetric-matrices).
-  `linear_algebra::symmetric_eigenvalues3_into(a: SymmetricMatrix3<R>, out: [W;3])`,
-  `symmetric_eigenvector3_into(a: SymmetricMatrix3<R>, index: usize, out: [W;3])` and
-  `symmetric_eigensystem3_into(a: SymmetricMatrix3<R>, out: [W;12])` return
-  `Result<(), ImageError>`.
+  `a.eigenvalues_into(out)`,
+  `a.eigenvector_into(index, Vector3(out))` and
+  `a.eigen_into(out)` return
+  `Result<(), ImageError>`. The receiver is `SymmetricMatrix3<R>`. Supply three,
+  three or twelve output slices respectively.
 - Private C `cp_v1_symmetric_eigenvalues3_f32`, `cp_v1_symmetric_eigenvector3_f32`
   and `cp_v1_symmetric_eigensystem3_f32` take a table of six input pointers,
   a table of 3, 3 or 12 output pointers, UInt64 common active sample count

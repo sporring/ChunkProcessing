@@ -20,9 +20,9 @@ callers import them.
 | RGB channels and color mapping | [color/mod.rs](crates/chunkprocessing/src/color/mod.rs) |
 | XYZ vector operations and outer products | [linear_algebra/mod.rs](crates/chunkprocessing/src/linear_algebra/mod.rs) |
 | Arithmetic, conversion, masks, thresholding and transforms | [types/mod.rs](crates/chunkprocessing/src/types/mod.rs), [transform.rs](crates/chunkprocessing/src/types/transform.rs) |
-| Statistics, histograms and threshold estimation | [reductions/mod.rs](crates/chunkprocessing/src/reductions/mod.rs) and [reductions/histogram.rs](crates/chunkprocessing/src/reductions/histogram.rs) |
+| Statistics, histograms and threshold estimation | [statistics/mod.rs](crates/chunkprocessing/src/statistics/mod.rs) and [statistics/histogram.rs](crates/chunkprocessing/src/statistics/histogram.rs) |
 | Noise generation | [noise/mod.rs](crates/chunkprocessing/src/noise/mod.rs) |
-| Histogram replay, including 64-bit keys | [reductions/equalization.rs](crates/chunkprocessing/src/reductions/equalization.rs) and [reductions/integer64.rs](crates/chunkprocessing/src/reductions/integer64.rs) |
+| Histogram replay, including 64-bit keys | [statistics/equalization.rs](crates/chunkprocessing/src/statistics/equalization.rs) and [statistics/integer64.rs](crates/chunkprocessing/src/statistics/integer64.rs) |
 | Fourier transforms and complex samples | [fft/transforms.rs](crates/chunkprocessing/src/fft/transforms.rs) with the `fft` feature, [fft/spectra.rs](crates/chunkprocessing/src/fft/spectra.rs) in all builds |
 | Resize, including explicit plane pairs | [resampling/resize.rs](crates/chunkprocessing/src/resampling/resize.rs) |
 | Crop, affine and Euler transforms | [resampling/crop.rs](crates/chunkprocessing/src/resampling/crop.rs) and [resampling/affine.rs](crates/chunkprocessing/src/resampling/affine.rs) |
@@ -36,7 +36,10 @@ callers import them.
 | Morphology and footprint ranks | [morphology/mod.rs](crates/chunkprocessing/src/morphology/mod.rs), including [sparse footprints](crates/chunkprocessing/src/morphology/neighborhood.rs), [balls](crates/chunkprocessing/src/morphology/ball.rs) and [rectangles](crates/chunkprocessing/src/morphology/rectangle.rs) |
 | Structure tensor fields | [derivatives/structure_tensor.rs](crates/chunkprocessing/src/derivatives/structure_tensor.rs) |
 | PCA and symmetric eigensystems | [linear_algebra/pca.rs](crates/chunkprocessing/src/linear_algebra/pca.rs), [linear_algebra/eigen.rs](crates/chunkprocessing/src/linear_algebra/eigen.rs) and [linear_algebra/batched.rs](crates/chunkprocessing/src/linear_algebra/batched.rs) |
-| Keypoint responses and spatial selection | [keypoints/mod.rs](crates/chunkprocessing/src/keypoints/mod.rs) |
+| Harris, Förstner and Hessian scores | [derivatives/response.rs](crates/chunkprocessing/src/derivatives/response.rs) |
+| Subpixel stationary points | [geometry/stationary.rs](crates/chunkprocessing/src/geometry/stationary.rs) |
+| Discrete spatial and scale extrema | [geometry/extrema.rs](crates/chunkprocessing/src/geometry/extrema.rs) |
+| Marching tetrahedra and surface area | [geometry/surface.rs](crates/chunkprocessing/src/geometry/surface.rs) and [types/triangle.rs](crates/chunkprocessing/src/types/triangle.rs) |
 | Point-set registration and section alignment | [registration/mod.rs](crates/chunkprocessing/src/registration/mod.rs) |
 | Connected components | [morphology/labeling.rs](crates/chunkprocessing/src/morphology/labeling.rs) and [morphology/labeling_slabs.rs](crates/chunkprocessing/src/morphology/labeling_slabs.rs) |
 | Distance transforms | [morphology/distance.rs](crates/chunkprocessing/src/morphology/distance.rs) |

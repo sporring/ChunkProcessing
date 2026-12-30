@@ -1,4 +1,5 @@
-use chunkprocessing::{linear_algebra::*, SymmetricMatrix3};
+use chunkprocessing::SymmetricMatrix3;
+use chunkprocessing::Vector3;
 
 #[test]
 fn signed_diagonal_rank_one_and_tiny_rotated_matrix() {
@@ -15,11 +16,9 @@ fn signed_diagonal_rank_one_and_tiny_rotated_matrix() {
     ];
     let src = a.each_ref().map(|x| &x[..]);
     let mut dst = [[0f32; 4]; 12];
-    symmetric_eigensystem3_into(
-        SymmetricMatrix3::from_array(src),
-        dst.each_mut().map(|x| &mut x[..]),
-    )
-    .unwrap();
+    SymmetricMatrix3::from_array(src)
+        .eigen_into(dst.each_mut().map(|x| &mut x[..]))
+        .unwrap();
     assert_eq!(
         dst.map(|p| p[0]),
         [2., 1., -4., 0., 1., 0., 0., 0., 1., 1., 0., 0.]
@@ -46,11 +45,9 @@ fn signed_diagonal_rank_one_and_tiny_rotated_matrix() {
     let mut parts = [[0f32; 4]; 3];
     for start in [0, 1] {
         let end = if start == 0 { 1 } else { 4 };
-        symmetric_eigenvalues3_into(
-            SymmetricMatrix3::from_array(src.map(|x| &x[start..end])),
-            parts.each_mut().map(|x| &mut x[start..end]),
-        )
-        .unwrap();
+        SymmetricMatrix3::from_array(src.map(|x| &x[start..end]))
+            .eigenvalues_into(parts.each_mut().map(|x| &mut x[start..end]))
+            .unwrap();
     }
     for k in 0..3 {
         assert_eq!(parts[k].map(f32::to_bits), dst[k].map(f32::to_bits));
@@ -63,16 +60,11 @@ fn reject_length_or_index_before_writing() {
     let mut src = [&a[..]; 6];
     let mut out = [[17.; 3]; 3];
     src[4] = &a[1..];
-    assert!(symmetric_eigenvalues3_into(
-        SymmetricMatrix3::from_array(src),
-        out.each_mut().map(|x| &mut x[..])
-    )
-    .is_err());
-    assert!(symmetric_eigenvector3_into(
-        SymmetricMatrix3::from_array([&a[..]; 6]),
-        3,
-        out.each_mut().map(|x| &mut x[..])
-    )
-    .is_err());
+    assert!(SymmetricMatrix3::from_array(src)
+        .eigenvalues_into(out.each_mut().map(|x| &mut x[..]))
+        .is_err());
+    assert!(SymmetricMatrix3::from_array([&a[..]; 6])
+        .eigenvector_into(3, Vector3(out.each_mut().map(|x| &mut x[..])))
+        .is_err());
     assert_eq!(out, [[17.; 3]; 3]);
 }

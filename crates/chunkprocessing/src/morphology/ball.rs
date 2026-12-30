@@ -6,27 +6,42 @@ use crate::{
 };
 use std::ops::Range;
 
-/// Operation performed by each directional line.
+/// The operation to perform in one [BallPass]. [Ball::passes] pairs each
+/// pass with the dilation or erosion required at that stage of the filter.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BinaryOp {
-    /// Expand the foreground along the line.
+    /// Expand the foreground using this pass's neighborhood.
     Dilate,
-    /// Shrink the foreground along the line.
+    /// Shrink the foreground using this pass's neighborhood.
     Erode,
 }
 
-/// A filled 3D structuring element with zero exterior. Use [Self::xy]
-/// to process each XY slice independently. Reuse across pixel types.
+/// A filled ball that defines the neighborhood for dilation and erosion.
+/// By default the neighborhood extends in X, Y and Z. Samples outside the
+/// image count as zero. You can reuse the same ball across pixel types.
+///
+/// Use [`ball.xy()`](Self::xy) to filter each plane of a volume as a separate
+/// 2D image. The exact ball becomes a disk of the same radius. For example,
+/// dilating a single bright voxel with a radius of one reaches its four
+/// immediate neighbors in the same plane. The 3D ball also reaches the
+/// voxels directly above and below it.
 ///
 /// ```
 /// # fn main() -> Result<(), chunkprocessing::ImageError> {
 /// use chunkprocessing::{Shape, Ball, View, ViewMut};
-/// let ball = Ball::new(1)?.xy();
-/// let shape = Shape::new([1, 2, 3])?;
-/// let src = View::new(&[0u8, 1, 0, 0, 0, 0], shape)?;
-/// let mut out = [0; 6];
+/// let ball = Ball::new(1)?;
+/// let shape = Shape::new([3, 3, 3])?;
+/// let mut pixels = [0u8; 27];
+/// pixels[13] = 1; // Center of the middle plane.
+/// let src = View::new(&pixels, shape)?;
+/// let mut out = [0; 27];
+/// ball.xy().dilate(src, ViewMut::new(&mut out, shape)?)?;
+/// assert_eq!(out[..9], [0; 9]); // true
+/// assert_eq!(out[9..18], [0, 1, 0, 1, 1, 1, 0, 1, 0]); // true
+/// assert_eq!(out[18..], [0; 9]); // true
+///
 /// ball.dilate(src, ViewMut::new(&mut out, shape)?)?;
-/// assert_eq!(out, [1, 1, 1, 0, 1, 0]);
+/// assert_eq!([out[4], out[13], out[22]], [1, 1, 1]); // true
 /// # Ok(())
 /// # }
 /// ```
@@ -99,7 +114,15 @@ impl Ball {
         }
     }
 
-    /// Restrict operations to XY, projecting the directional approximation.
+    /// Return a structuring element that reads only the current XY plane.
+    ///
+    /// Pass the entire volume as usual. Each output plane depends only on
+    /// the input at the same Z index. Zero exterior applies at the X and Y
+    /// edges. This also lets you erode a single-plane image without treating
+    /// the missing planes above and below it as background.
+    ///
+    /// For [`ball.approximate()`](Self::approximate), each directional line
+    /// is projected onto the XY plane. Lines parallel to Z are omitted.
     pub fn xy(self) -> Self {
         Self { xy: true, ..self }
     }
@@ -502,12 +525,13 @@ fn pair_into(
     }
 }
 
-/// Binary operations on a ball.
+/// Choose the complete filter to apply to a binary mask. Use [Ball::apply_packed]
+/// to run it on a packed volume or [Ball::passes] to schedule individual passes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BinaryFilter {
-    /// Expand the foreground along the line.
+    /// Expand the foreground using the ball.
     Dilate,
-    /// Shrink the foreground along the line.
+    /// Shrink the foreground using the ball.
     Erode,
     /// Erode then dilate.
     Open,
@@ -515,31 +539,49 @@ pub enum BinaryFilter {
     Close,
 }
 
-/// Pair of binary branches combined by mask difference.
+/// A morphological filter that keeps foreground pixels present in the first
+/// mask and absent from the second. Use [Ball::branches] to obtain both filters.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum BinaryContrast {
+pub enum BinaryDifference {
     /// Original foreground minus its opening.
     WhiteTopHat,
     /// Closing minus the original foreground.
     BlackTopHat,
     /// Dilation minus erosion.
     Gradient,
-    /// Foreground remaining after subtracting the erosion.
+    /// Inner contour of the foreground, obtained by subtracting its radius-one erosion.
     Contour,
 }
 impl Ball {
-    /// Return the two mask filters and the ball needed for a binary contrast operation.
-    /// Subtract the second result from the first. A branch of `None` uses the original
-    /// mask. Contour uses radius one of the selected family.
+    /// Plan a binary difference by returning the left filter, right filter and ball.
+    ///
+    /// Apply both filters to the original mask using the returned ball. Use the
+    /// original mask unchanged wherever the filter is `None`. Combine the results
+    /// with [`Logic::Difference`](crate::types::Logic::Difference) to keep pixels
+    /// in the left mask that are absent from the right.
+    /// [BinaryDifference::Contour] uses radius one and preserves the selected
+    /// axes and algorithm.
+    ///
+    /// ```
+    /// # fn main() -> Result<(), chunkprocessing::ImageError> {
+    /// use chunkprocessing::{Ball, BinaryDifference, BinaryFilter};
+    /// let ball = Ball::new(2)?;
+    /// let (left, right, support) = ball.branches(BinaryDifference::Gradient);
+    /// assert_eq!(left, Some(BinaryFilter::Dilate)); // true
+    /// assert_eq!(right, Some(BinaryFilter::Erode)); // true
+    /// assert_eq!(support, ball); // true
+    /// # Ok(())
+    /// # }
+    /// ```
     ///
     /// # Arguments
     ///
     /// * `op` — Choose a white or black top hat, a morphological gradient or a contour.
     pub fn branches(
         self,
-        op: BinaryContrast,
+        op: BinaryDifference,
     ) -> (Option<BinaryFilter>, Option<BinaryFilter>, Self) {
-        use BinaryContrast::*;
+        use BinaryDifference::*;
         use BinaryFilter::*;
         match op {
             WhiteTopHat => (None, Some(Open), self),

@@ -1,5 +1,6 @@
 //! Compile against a916f28 and this checkout using SYMMETRIC_TENSOR.md at 2bb1331.
-use chunkprocessing::{keypoints, linear_algebra, SymmetricMatrix3};
+use chunkprocessing::Vector3;
+use chunkprocessing::{derivatives, linear_algebra, SymmetricMatrix3};
 use std::{hint::black_box, time::Instant};
 
 fn measure<const N: usize>(
@@ -66,8 +67,11 @@ fn main() {
             batch,
             |out| baseline::components::outer_product3_into(gradients, out).unwrap(),
             |out| {
-                linear_algebra::outer_product3_into(gradients, SymmetricMatrix3::from_array(out))
-                    .unwrap()
+                linear_algebra::outer_product3_into(
+                    Vector3(gradients),
+                    SymmetricMatrix3::from_array(out),
+                )
+                .unwrap()
             },
         );
         measure(
@@ -83,12 +87,8 @@ fn main() {
                 .unwrap()
             },
             |[dst]| {
-                keypoints::tensor_response3_into(
-                    SymmetricMatrix3::from_array(a),
-                    keypoints::TensorResponse::Harris(0.005),
-                    dst,
-                )
-                .unwrap()
+                derivatives::harris_response3_into(SymmetricMatrix3::from_array(a), 0.005, dst)
+                    .unwrap()
             },
         );
         measure(
@@ -105,9 +105,9 @@ fn main() {
                 .unwrap()
             },
             |[dst]| {
-                keypoints::hessian_response3_into(
+                derivatives::hessian_response3_into(
                     SymmetricMatrix3::from_array(a),
-                    keypoints::HessianResponse::Blob,
+                    derivatives::HessianResponse::Blob,
                     1.5,
                     dst,
                 )
@@ -120,7 +120,8 @@ fn main() {
             (32768 / n).max(1),
             |out| baseline::tensor::symmetric_eigenvalues3_into(a, out).unwrap(),
             |out| {
-                linear_algebra::symmetric_eigenvalues3_into(SymmetricMatrix3::from_array(a), out)
+                SymmetricMatrix3::from_array(a)
+                    .eigenvalues_into(out)
                     .unwrap()
             },
         );
@@ -130,12 +131,9 @@ fn main() {
             (32768 / n).max(1),
             |out| baseline::tensor::symmetric_eigenvector3_into(a, 1, out).unwrap(),
             |out| {
-                linear_algebra::symmetric_eigenvector3_into(
-                    SymmetricMatrix3::from_array(a),
-                    1,
-                    out,
-                )
-                .unwrap()
+                SymmetricMatrix3::from_array(a)
+                    .eigenvector_into(1, Vector3(out))
+                    .unwrap()
             },
         );
         measure(
@@ -143,10 +141,7 @@ fn main() {
             n,
             (32768 / n).max(1),
             |out| baseline::tensor::symmetric_eigensystem3_into(a, out).unwrap(),
-            |out| {
-                linear_algebra::symmetric_eigensystem3_into(SymmetricMatrix3::from_array(a), out)
-                    .unwrap()
-            },
+            |out| SymmetricMatrix3::from_array(a).eigen_into(out).unwrap(),
         );
     }
 }

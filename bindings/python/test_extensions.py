@@ -103,6 +103,30 @@ class Extensions(unittest.TestCase):
         )
         np.testing.assert_array_equal(out, [[[0, 0, 1], [3, 3, 4]]])
 
+    def test_shear_uses_affine_rounding(self):
+        # At (0,3,3) the source is (1/10, 23/4, 13/5), with Y clamped.
+        # The four numerators below sum to 25882.5 after division by 50.
+        a = np.zeros((3, 6, 9), dtype=np.uint16)
+        a[:2, 5, 2:4] = [[30799, 21077], [42699, 28422]]
+        shifts = [[0, 3, 2], [-3, 0, 1], [0, -2, 0]]
+        plan = cp.shear_plan(a.shape, a.dtype, shifts)
+        actual = np.empty_like(a)
+        plan.apply_into(a, actual)
+        numerator = 18 * 30799 + 27 * 21077 + 2 * 42699 + 3 * 28422
+        self.assertEqual(actual[0, 3, 3], (numerator + 25) // 50)
+        self.assertEqual(plan.workspace(), 0)
+        interleaved = np.stack([a, np.full_like(a, 123)], axis=-1)
+        matrix = [[1, 1.2, 0.5], [-3, 1, 0.25], [0, -0.8, 1]]
+        for order in (0, 1):
+            affine = cp.affine_plan(
+                a.shape, a.shape, a.dtype, matrix, [-5, 2, 2], order, boundary="nearest"
+            )
+            expected = affine.apply_into(a, np.empty_like(a))
+            plan = cp.shear_plan(a.shape, a.dtype, shifts, order)
+            for src in (a, interleaved[..., 0]):
+                np.testing.assert_array_equal(plan.apply_into(src, actual), expected)
+        np.testing.assert_array_equal(interleaved[..., 1], 123)
+
     def test_float_bounds(self):
         for t in (np.float32, np.float64):
             a = np.array([np.nan, np.inf, -np.inf, -0.0, 3, -5], t)
