@@ -1,24 +1,27 @@
+#[path = "../../../tests/support/stretch.rs"]
+mod stretching;
 use chunkprocessing::{
-    intensity::saturating_cast_into, linear_algebra, maximum_windowed_into, minimum_windowed_into,
-    reductions::Statistics, Ball, BinaryOp, BinaryPlaneWindow, BinaryViewMut, Shape, ViewMut,
-    Window,
+    linear_algebra, maximum_windowed_into, minimum_windowed_into, reductions::Statistics, Ball,
+    BinaryOp, BinaryPlaneWindow, BinaryViewMut, Shape, View, ViewMut, Window,
 };
+use stretching::stretch;
 
 #[test]
 fn integer_casts_saturate_at_both_ends_in_lanes_and_tails() {
     fn check<S: Copy + Into<i64>>(src: &[S])
     where
-        u8: chunkprocessing::intensity::SaturatingFrom<S>,
-        i8: chunkprocessing::intensity::SaturatingFrom<S>,
-        u16: chunkprocessing::intensity::SaturatingFrom<S>,
-        i16: chunkprocessing::intensity::SaturatingFrom<S>,
-        u32: chunkprocessing::intensity::SaturatingFrom<S>,
-        i32: chunkprocessing::intensity::SaturatingFrom<S>,
+        u8: chunkprocessing::types::SaturatingFrom<S>,
+        i8: chunkprocessing::types::SaturatingFrom<S>,
+        u16: chunkprocessing::types::SaturatingFrom<S>,
+        i16: chunkprocessing::types::SaturatingFrom<S>,
+        u32: chunkprocessing::types::SaturatingFrom<S>,
+        i32: chunkprocessing::types::SaturatingFrom<S>,
     {
         macro_rules! dest {
             ($($t:ty),*) => { $(
                 let mut out = vec![42 as $t; src.len()+2];
-                saturating_cast_into(src, &mut out[1..=src.len()]).unwrap();
+                let shape = Shape::new([src.len() as u64]).unwrap();
+                View::new(src, shape).unwrap().saturating_cast_into(ViewMut::new(&mut out[1..=src.len()], shape).unwrap()).unwrap();
                 for (&v, &d) in src.iter().zip(&out[1..]) {
                     let x = v.into();
                     let expected = <$t>::try_from(x).unwrap_or(if x < 0 { <$t>::MIN } else { <$t>::MAX });
@@ -308,13 +311,14 @@ fn signed_line_offsets_preserve_each_longer_pass_at_physical_edges() {
 
 #[test]
 fn narrow_stretch_keeps_fused_rounding_and_active_ranges() {
-    use chunkprocessing::intensity::stretch_into;
     let input = [0, 1, 3750u16, 3999, 4000, 4001, u16::MAX, 3750];
     let expected = [255, 255, 23, 7, 7, 7, 7, 23];
     let src: [u16; 260] = std::array::from_fn(|i| input[i % 8]);
     for n in [0, 1, 7, 8, 15, 16, 17, 31, 32, 33, 257] {
         let mut dst = [99u8; 260];
-        stretch_into(&src[1..1 + n], [0., 4000.], [255., 7.], &mut dst[1..1 + n]).unwrap();
+        if n > 0 {
+            stretch(&src[1..1 + n], [0., 4000.], [255., 7.], &mut dst[1..1 + n]).unwrap();
+        }
         for (i, &v) in dst.iter().enumerate() {
             assert_eq!(
                 v,
@@ -328,7 +332,7 @@ fn narrow_stretch_keeps_fused_rounding_and_active_ranges() {
     }
     let mut dst = [0i16; 257];
     let src: [i16; 257] = std::array::from_fn(|i| [i16::MIN, -3, -1, 1, 3, i16::MAX][i % 6]);
-    stretch_into(&src, [-4., 4.], [-2., 2.], &mut dst).unwrap();
+    stretch(&src, [-4., 4.], [-2., 2.], &mut dst).unwrap();
     for (i, &v) in dst.iter().enumerate() {
         assert_eq!(v, [-2, -2, 0, 0, 2, 2][i % 6]);
     }

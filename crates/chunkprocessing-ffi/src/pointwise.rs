@@ -1,10 +1,10 @@
 //! Active pointwise spans. Only immutable ranges may overlap.
 use super::*;
-use chunkprocessing::intensity::{self as ops, Arithmetic, Operand, Unary};
+use chunkprocessing::types::{Arithmetic, Operand, Unary};
 
 // SAFETY: caller provides valid, live storage for the active span lengths
 // and keeps each input immutable and the destination exclusive during f.
-unsafe fn unary<T, U>(
+pub(super) unsafe fn unary<T, U>(
     src: *const T,
     n: u64,
     dst: *mut U,
@@ -22,7 +22,7 @@ unsafe fn unary<T, U>(
 }
 
 // SAFETY: same ownership contract as unary, for two read-only inputs.
-unsafe fn pair<T, U>(
+pub(super) unsafe fn pair<T, U>(
     (a, na): (*const T, u64),
     (b, nb): (*const T, u64),
     (dst, len): (*mut U, u64),
@@ -92,7 +92,12 @@ pub unsafe extern "C" fn cp_v1_arithmetic_f32(
         // SAFETY: pair validates the supplied spans.
         unsafe {
             pair((a, na), (b, nb), (dst, len), |a, b, out| {
-                ops::arithmetic_into(Operand::Samples(a), Operand::Samples(b), op, out)
+                let shape = Shape::new([len])?;
+                View::new(a, shape)?.arithmetic_into(
+                    View::new(b, shape)?,
+                    op,
+                    ViewMut::new(out, shape)?,
+                )
             })
         }
     })
@@ -118,9 +123,14 @@ pub unsafe extern "C" fn cp_v1_scalar_f32(
         // SAFETY: unary validates the supplied spans.
         unsafe {
             unary(src, n, dst, len, |a, out| {
-                let (s, x) = (Operand::Scalar(value), Operand::Samples(a));
-                let (a, b) = if left == 1 { (s, x) } else { (x, s) };
-                ops::arithmetic_into(a, b, op, out)
+                let shape = Shape::new([len])?;
+                let src = View::new(a, shape)?;
+                let dst = ViewMut::new(out, shape)?;
+                if left == 1 {
+                    Operand::Scalar(value).arithmetic_into(src, op, dst)
+                } else {
+                    src.arithmetic_into(value, op, dst)
+                }
             })
         }
     })
@@ -141,16 +151,28 @@ pub unsafe extern "C" fn cp_v1_unary_f32(
     status(|| {
         use Unary::*;
         let op = match op {
-            0 => Abs,
-            1 => Square,
-            2 => Sqrt,
-            3 => Log,
-            4 => ShiftScale(p, q),
-            5 => ClampIeee(p, q),
+            0 => Some(Abs),
+            1 => Some(Square),
+            2 => Some(Sqrt),
+            3 => Some(Log),
+            4 => Some(ShiftScale(p, q)),
+            // Clamp is a separate View method. The strict v1 route checks
+            // the interval before passing it to the shared kernel.
+            5 if p.is_finite() && q.is_finite() && p <= q => None,
             _ => return Err(INVALID),
         };
         // SAFETY: unary validates the supplied spans.
-        unsafe { unary(src, n, dst, len, |a, out| ops::unary_into(a, op, out)) }
+        unsafe {
+            unary(src, n, dst, len, |a, out| {
+                let shape = Shape::new([len])?;
+                let src = View::new(a, shape)?;
+                let dst = ViewMut::new(out, shape)?;
+                match op {
+                    Some(op) => src.unary_into(op, dst),
+                    None => src.clamp_into([p, q], dst),
+                }
+            })
+        }
     })
 }
 
@@ -172,7 +194,8 @@ pub unsafe extern "C" fn cp_v1_clamp_extended_f32(
         // SAFETY: unary checks lengths, alignment and disjointness before borrowing.
         unsafe {
             unary(src, n, dst, len, |a, out| {
-                ops::clamp_extended_into(a, lo, hi, out)
+                let shape = Shape::new([len])?;
+                View::new(a, shape)?.clamp_into([lo, hi], ViewMut::new(out, shape)?)
             })
         }
     })
@@ -200,7 +223,12 @@ macro_rules! compare {
                 // SAFETY: pair validates the supplied spans.
                 unsafe {
                     pair((a, na), (b, nb), (dst, len), |x, y, d| {
-                        ops::compare_into(x, y, rel, d)
+                        let shape = Shape::new([len])?;
+                        View::new(x, shape)?.compare_into(
+                            View::new(y, shape)?,
+                            rel,
+                            ViewMut::new(d, shape)?,
+                        )
                     })
                 }
             })
@@ -225,7 +253,13 @@ pub unsafe extern "C" fn cp_v1_range_f32(
     len: u64,
 ) -> i32 {
     // SAFETY: unary validates both supplied spans.
-    status(|| unsafe { unary(src, n, dst, len, |x, d| ops::range_into(x, [lo, hi], d)) })
+    status(|| unsafe {
+        unary(src, n, dst, len, |x, d| {
+            let shape = Shape::new([len])?;
+            View::new(x, shape)?
+                .range_into([lo, hi], chunkprocessing::BinaryViewMut::bytes(d, shape)?)
+        })
+    })
 }
 
 macro_rules! cast {
@@ -235,7 +269,12 @@ macro_rules! cast {
         #[no_mangle]
         pub unsafe extern "C" fn $name(src: *const $t, n: u64, dst: *mut $u, len: u64) -> i32 {
             // SAFETY: unary validates both supplied spans.
-            status(|| unsafe { unary(src, n, dst, len, ops::saturating_cast_into) })
+            status(|| unsafe {
+                unary(src, n, dst, len, |x, d| {
+                    let shape = Shape::new([len])?;
+                    View::new(x, shape)?.saturating_cast_into(ViewMut::new(d, shape)?)
+                })
+            })
         }
     };
 }
@@ -258,7 +297,12 @@ macro_rules! stretch {
             // SAFETY: unary checks sizes, alignment and disjointness.
             status(|| unsafe {
                 unary(src, n, dst, len, |x, d| {
-                    ops::stretch_into(x, [lo, hi], [start, end], d)
+                    let shape = Shape::new([len])?;
+                    View::new(x, shape)?.stretch_into(
+                        [lo, hi],
+                        [start, end],
+                        ViewMut::new(d, shape)?,
+                    )
                 })
             })
         }

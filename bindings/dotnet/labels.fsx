@@ -169,13 +169,13 @@ let validateWindowCalls () =
     check (dst[13]=96.f && dst[9..17]=one)
     Native.DerivativeInto(shape,src,Axis.Z,1u,dst)
     Native.DerivativeWindowInto(shape,owners,1UL,Axis.Z,1u,one)
-    check (dst[13]= -9.f && dst[9..17]=one)
+    check (dst[13]=9.f && dst[9..17]=one)
     let bytes = Array.zeroCreate<byte> 9
     Native.ThresholdWindowInto<float32>(shape,owners,1UL,13.f,bytes)
     check (bytes=[|0uy;0uy;0uy;0uy;1uy;1uy;1uy;1uy;1uy|])
     let three = Array.init 3 (fun _ -> Array.zeroCreate<float32> 9)
     Native.GradientWindowInto(shape,owners,1UL,three[0],three[1],three[2])
-    check ([for d in three -> d[4]]=[-1.f;-3.f;-9.f])
+    check ([for d in three -> d[4]]=[1.f;3.f;9.f])
     let length = Native.StructureTensorWorkspaceLength(shape,1UL,1UL,0.,0u,0.,0u)
     let tmp = Array.zeroCreate<float32> length
     let fields = Array.init 6 (fun _ -> Array.zeroCreate<float32> 9)

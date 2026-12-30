@@ -9,7 +9,9 @@ use allocations::count;
 
 #[test]
 fn no_heap_in_constructor_or_kernel_loops() {
-    let plan = Gaussian::with_options([1.; 3], None, GaussianOptions::XYZ_ZERO).unwrap();
+    let plan = Gaussian::with_options([1.; 3], None, GaussianNumerics::COMPACT_F32)
+        .unwrap()
+        .boundary(Boundary::default());
     let input = std::hint::black_box([3u16; 24]);
     let mut dst = [0; 24];
     let mut mask = [0; 24];
@@ -90,7 +92,7 @@ fn no_heap_in_constructor_or_kernel_loops() {
         )
         .unwrap();
     }
-    plan.apply_windowed::<u16>(
+    plan.convolve_windowed::<u16>(
         slabs,
         &mut work,
         ViewMut::new(&mut dst, Shape::new(s).unwrap()).unwrap(),
@@ -121,7 +123,7 @@ fn no_heap_in_constructor_or_kernel_loops() {
         ViewMut::new(&mut mask, Shape::new(s).unwrap()).unwrap(),
     )
     .unwrap();
-    plan.apply_windowed::<u16>(
+    plan.convolve_windowed::<u16>(
         grid,
         &mut work,
         ViewMut::new(&mut dst, Shape::new(s).unwrap()).unwrap(),
@@ -171,11 +173,42 @@ fn axis_and_reduction_passes_use_caller_storage() {
         accumulate_projection(&input, Projection::Square, &mut dst).unwrap();
         let mut stats = Statistics::of(&input);
         let mut converted = [0u16; 131];
-        intensity::saturating_cast_into(&input, &mut converted).unwrap();
-        intensity::stretch_into(&input, [0., 5.], [1., 2.], &mut dst).unwrap();
-        intensity::stretch_into(&input, [0., 5.], [1., 2.], &mut converted).unwrap();
+        let cast_shape = Shape::new([converted.len() as u64]).unwrap();
+        View::new(&input, cast_shape)
+            .unwrap()
+            .saturating_cast_into(ViewMut::new(&mut converted, cast_shape).unwrap())
+            .unwrap();
+        let src = View::new(&input, cast_shape).unwrap();
+        src.clamp_into([0., 1.], ViewMut::new(&mut dst, cast_shape).unwrap())
+            .unwrap();
+        src.stretch_into(
+            [0., 5.],
+            [1., 2.],
+            ViewMut::new(&mut dst, cast_shape).unwrap(),
+        )
+        .unwrap();
+        src.stretch_into(
+            [0., 5.],
+            [1., 2.],
+            ViewMut::new(&mut converted, cast_shape).unwrap(),
+        )
+        .unwrap();
+        let mask = BinaryView::packed(&[1, 2, 4], cast_shape).unwrap();
+        mask.stretch_into(
+            [0., 1.],
+            [2., 1.],
+            ViewMut::new(&mut dst, cast_shape).unwrap(),
+        )
+        .unwrap();
         let mut wide = [0u32; 131];
-        intensity::stretch_into(&converted, [0., 5.], [1., 2.], &mut wide).unwrap();
+        View::new(&converted, cast_shape)
+            .unwrap()
+            .stretch_into(
+                [0., 5.],
+                [1., 2.],
+                ViewMut::new(&mut wide, cast_shape).unwrap(),
+            )
+            .unwrap();
         std::hint::black_box(&wide);
         accumulate_binned_into(&converted, &[0., 2.], &mut counts[..2]).unwrap();
         std::hint::black_box(Statistics::of(&converted));
@@ -192,8 +225,8 @@ fn axis_and_reduction_passes_use_caller_storage() {
 #[test]
 fn planned_operations_do_not_allocate_in_the_kernel() {
     use chunkprocessing::{
-        color::map_rgb_into, convolution::box_filter, derivatives::sobel_windowed_into,
-        linear_algebra::*, morphology::*,
+        color::map_rgb_into, convolution, derivatives::sobel_windowed_into, linear_algebra::*,
+        morphology::*,
     };
     let shape = Shape::new([3, 2, 4]).unwrap();
     let a = std::hint::black_box([1f32; 24]);
@@ -212,7 +245,7 @@ fn planned_operations_do_not_allocate_in_the_kernel() {
     let mut pca = Pca::new(3).unwrap();
     let mut values = [0.; 3];
     let mut rows = [0.; 9];
-    let plan = box_filter([1; 3]).unwrap();
+    let plan = convolution::Box::new([1; 3]).unwrap();
     let before = count();
     for _ in 0..3 {
         types::complex_from_cartesian_into(&[1.; 24], &[0.; 24], &mut samples).unwrap();
@@ -252,8 +285,40 @@ fn planned_operations_do_not_allocate_in_the_kernel() {
         std::hint::black_box(&components);
         let [x, y, z, ..] = &mut components;
         project_into([&a; 3], [[1., 2., 3.]; 3], [x, y, z]).unwrap();
-        intensity::logic_into(&mask, &mask, intensity::Logic::Difference, &mut image).unwrap();
-        intensity::not_into(&mask, &mut image).unwrap();
+        let bytes = View::new(&mask, shape).unwrap();
+        bytes
+            .bitwise_into(
+                bytes,
+                types::Logic::Difference,
+                ViewMut::new(&mut image, shape).unwrap(),
+            )
+            .unwrap();
+        let binary = BinaryView::bytes(&mask, shape).unwrap();
+        binary
+            .not_into(BinaryViewMut::bytes(&mut image, shape).unwrap())
+            .unwrap();
+        let input = View::new(&a, shape).unwrap();
+        input
+            .arithmetic_into(
+                2.,
+                types::Arithmetic::Multiply,
+                ViewMut::new(&mut dst, shape).unwrap(),
+            )
+            .unwrap();
+        input
+            .unary_into(types::Unary::Square, ViewMut::new(&mut dst, shape).unwrap())
+            .unwrap();
+        let mut packed = [0; 6];
+        input
+            .range_into([0., 1.], BinaryViewMut::packed(&mut packed, shape).unwrap())
+            .unwrap();
+        input
+            .mask_into(
+                BinaryView::packed(&packed, shape).unwrap(),
+                0.,
+                ViewMut::new(&mut dst, shape).unwrap(),
+            )
+            .unwrap();
         std::hint::black_box((&dst, &image, &components));
         sobel_windowed_into(src, ViewMut::new(&mut dst, shape).unwrap()).unwrap();
         median::median_windowed_into(
@@ -263,7 +328,7 @@ fn planned_operations_do_not_allocate_in_the_kernel() {
             ViewMut::new(&mut dst, shape).unwrap(),
         )
         .unwrap();
-        plan.apply_windowed::<f32>(src, &mut work, ViewMut::new(&mut dst, shape).unwrap())
+        plan.convolve_windowed::<f32>(src, &mut work, ViewMut::new(&mut dst, shape).unwrap())
             .unwrap();
         tensor
             .apply_windowed(
@@ -277,7 +342,7 @@ fn planned_operations_do_not_allocate_in_the_kernel() {
             )
             .unwrap();
         pca.update(&[&a[..]; 3]).unwrap();
-        pca.solve_into(&mut [0.; 9], (&mut values, &mut rows))
+        pca.solve_with_workspace_into(&mut [0.; 9], (&mut values, &mut rows))
             .unwrap();
         connected_components_windowed_into(
             u,
@@ -298,10 +363,15 @@ fn planned_operations_do_not_allocate_in_the_kernel() {
 #[test]
 fn zero_sigma_needs_no_heap_even_during_planning() {
     let before = count();
-    for mode in [GaussianOptions::XYZ_ZERO, GaussianOptions::ZYX_REFLECT] {
-        let plan = Gaussian::with_options([0.; 3], Some([100; 3]), mode).unwrap();
+    for (mode, edge) in [
+        (GaussianNumerics::COMPACT_F32, Boundary::default()),
+        (GaussianNumerics::FOUR_SIGMA_F64, Boundary::Reflect),
+    ] {
+        let plan = Gaussian::with_options([0.; 3], Some([100; 3]), mode)
+            .unwrap()
+            .boundary(edge);
         let mut dst = [0; 3];
-        plan.apply_windowed::<u16>(
+        plan.convolve_windowed::<u16>(
             Window::whole(&[4, 5, 6], Shape::new([1, 1, 3]).unwrap()).unwrap(),
             &mut [],
             ViewMut::new(&mut dst, Shape::new([1, 1, 3]).unwrap()).unwrap(),
@@ -338,11 +408,11 @@ fn reflected_passes_cross_uneven_x_seams_without_allocating() {
     let mut expected = vec![0; data.len()];
     let mut out = vec![0; data.len()];
     for sigma in [[0., 0., 2.5], [0., 1., 1.], [1., 1., 1.]] {
-        let plan = Gaussian::with_options(sigma, None, GaussianOptions::ZYX_REFLECT).unwrap();
+        let plan = Gaussian::with_options(sigma, None, GaussianNumerics::FOUR_SIGMA_F64).unwrap();
         let mut work = vec![0; plan.required_workspace(shape).unwrap()];
         let before = count();
         for (src, dst) in [(dense, &mut expected), (split, &mut out)] {
-            plan.apply_windowed::<u16>(src, &mut work, ViewMut::new(dst, shape).unwrap())
+            plan.convolve_windowed::<u16>(src, &mut work, ViewMut::new(dst, shape).unwrap())
                 .unwrap();
         }
         assert_eq!(count(), before);
@@ -352,14 +422,14 @@ fn reflected_passes_cross_uneven_x_seams_without_allocating() {
 
 #[test]
 fn typed_volume_loops_do_not_allocate() {
-    let plan = Gaussian::with_options([1.; 3], None, GaussianOptions::ZYX_REFLECT).unwrap();
+    let plan = Gaussian::with_options([1.; 3], None, GaussianNumerics::FOUR_SIGMA_F64).unwrap();
     let input = std::hint::black_box([3f64; 24]);
     let mut out = [0.; 24];
     let mut work = [0.; 27];
     let s = Shape::new([3, 2, 4]).unwrap();
     let before = count();
     let src = Window::whole(&input, s).unwrap();
-    plan.apply_windowed(src, &mut work, ViewMut::new(&mut out, s).unwrap())
+    plan.convolve_windowed(src, &mut work, ViewMut::new(&mut out, s).unwrap())
         .unwrap();
     correlate_wide_windowed_into(
         src,
@@ -482,7 +552,7 @@ fn large_plane_windows_use_only_caller_storage() {
 
 #[test]
 fn replay_and_counter_noise_use_only_caller_storage() {
-    use chunkprocessing::{intensity::*, noise::*};
+    use chunkprocessing::{noise::*, reductions::HistogramView};
     let (mut p, mut r) = ([0; 257], [0; 256]);
     let counts = [1; 256];
     let x = std::hint::black_box([2u8; 123]);
@@ -490,10 +560,15 @@ fn replay_and_counter_noise_use_only_caller_storage() {
     let keys = std::array::from_fn::<_, 256, _>(|i| i as u8);
     let edges = keys.map(f64::from);
     let before = count();
-    prepare_equalization(&counts, &mut p, &mut r).unwrap();
-    equalize_dense_into(&x, &counts, &p, &mut r, &mut y).unwrap();
-    equalize_keys_into(&x, &keys, &counts, &p, &mut r, &mut y).unwrap();
-    equalize_bins_into(&x, &edges, &counts, &p, &mut r, &mut y).unwrap();
+    let h = HistogramView::dense::<u8>(&counts).unwrap();
+    h.prepare_equalization(&mut p, &mut r).unwrap();
+    h.equalize_dense_into(&x, &p, &mut r, &mut y).unwrap();
+    reductions::HistogramView::explicit(&keys, &counts)
+        .and_then(|hist| hist.equalize_keys_into(&x, &p, &mut r, &mut y))
+        .unwrap();
+    reductions::HistogramView::explicit(&edges, &counts)
+        .and_then(|hist| hist.equalize_bins_into(&x, &p, &mut r, &mut y))
+        .unwrap();
     let mut rng = RandomGenerator::seeded(45);
     add_normal_into(&x, 0., 1., &mut rng, &mut y).unwrap();
     add_poisson_into(&x, 2., &mut rng, &mut y).unwrap();
@@ -541,8 +616,8 @@ fn fft_execution_uses_only_caller_storage() {
 
 #[test]
 fn batched_matrix_and_prepared_replay_allocations() {
-    use intensity::*;
     use linear_algebra::*;
+    use reductions::HistogramView;
     let src = [
         [2., 1., 0.],
         [1., 1., 0.],
@@ -558,8 +633,12 @@ fn batched_matrix_and_prepared_replay_allocations() {
     let mut rank = [0; 256];
     let mut y = [0u8; 3];
     let before = count();
-    prepare_equalization(&[1; 256], &mut prefix, &mut rank).unwrap();
-    equalize_prepared_dense_into(&[0u8, 1, 255], &prefix, &mut rank, &mut y).unwrap();
+    HistogramView::dense::<u8>(&[1; 256])
+        .unwrap()
+        .prepare_equalization(&mut prefix, &mut rank)
+        .unwrap();
+    HistogramView::equalize_prepared_dense_into(&[0u8, 1, 255], &prefix, &mut rank, &mut y)
+        .unwrap();
     symmetric_eigensystem3_into(a, out.each_mut().map(|x| &mut x[..])).unwrap();
     symmetric_eigenvalues3_into(a, part.each_mut().map(|x| &mut x[..])).unwrap();
     assert_eq!(part, out[..3]);
@@ -605,7 +684,7 @@ fn integer64_uses_only_borrowed_storage() {
         ViewMut::new(&mut labels, window.shape()).unwrap(),
     )
     .unwrap();
-    morphology::edt_into(
+    morphology::edt_with_workspace_into(
         View::new(&src, shape).unwrap(),
         &mut [[0.; 3]; 2],
         ViewMut::new(&mut distances, shape).unwrap(),
@@ -631,36 +710,23 @@ fn integer64_uses_only_borrowed_storage() {
     )
     .unwrap();
     std::hint::black_box(&dst);
-    intensity::equalize_keys_into(
-        &src,
-        &[0, u64::MAX],
-        &[u64::MAX - 1, 1],
-        &[0, u64::MAX - 1, u64::MAX],
-        &mut rank,
-        &mut dst,
-    )
-    .unwrap();
+    reductions::HistogramView::explicit(&[0, u64::MAX], &[u64::MAX - 1, 1])
+        .and_then(|hist| {
+            hist.equalize_keys_into(&src, &[0, u64::MAX - 1, u64::MAX], &mut rank, &mut dst)
+        })
+        .unwrap();
     std::hint::black_box((&dst, &labels, &distances, &rank));
     assert_eq!(count() - before, 0);
 }
 
 #[test]
 fn integer_derivative_and_channel_sampling_need_no_heap() {
-    use derivatives::{
-        gaussian_derivative_workspace_bytes, gaussian_integer_derivative_into, GaussianDerivative,
-    };
+    use derivatives::GaussianPartial;
     use resampling::{resample_strided_into, Exterior, Mapping, Options};
-    let params = GaussianDerivative {
-        sigma: [1.; 3],
-        radius: Some([1, 1, 1]),
-        orders: [1, 0, 0],
-        passes: [
-            (0, Boundary::Nearest),
-            (1, Boundary::Mirror),
-            (2, Boundary::Periodic),
-        ],
-        cval: 0.,
-    };
+    let params = GaussianPartial::new([1.; 3], [1, 0, 0])
+        .unwrap()
+        .with_radius([1; 3])
+        .boundaries([Boundary::Nearest, Boundary::Mirror, Boundary::Periodic]);
     let input = std::hint::black_box(std::array::from_fn::<_, 42, _>(|i| {
         if i < 21 {
             0u16
@@ -674,27 +740,27 @@ fn integer_derivative_and_channel_sampling_need_no_heap() {
     let mut samples = [0; 2];
     let before = count();
     assert_eq!(
-        gaussian_derivative_workspace_bytes(Shape::new(shape.map(|n| n as u64)).unwrap(), &params)
+        params
+            .required_integer_workspace(Shape::new(shape.map(|n| n as u64)).unwrap())
             .unwrap(),
-        30 * 8
+        30
     );
     assert_eq!(
-        gaussian_integer_derivative_into(
+        params.convolve_integer_with_workspace(
             View::new(&input, Shape::new(shape.map(|v| v as u64)).unwrap()).unwrap(),
-            &params,
             &mut scratch[..29],
             ViewMut::new(&mut dst, Shape::new(shape.map(|v| v as u64)).unwrap()).unwrap()
         ),
         Err(ImageError::Workspace)
     );
     assert_eq!(dst, [77; 42]);
-    gaussian_integer_derivative_into(
-        View::new(&input, Shape::new(shape.map(|v| v as u64)).unwrap()).unwrap(),
-        &params,
-        &mut scratch,
-        ViewMut::new(&mut dst, Shape::new(shape.map(|v| v as u64)).unwrap()).unwrap(),
-    )
-    .unwrap();
+    params
+        .convolve_integer_with_workspace(
+            View::new(&input, Shape::new(shape.map(|v| v as u64)).unwrap()).unwrap(),
+            &mut scratch,
+            ViewMut::new(&mut dst, Shape::new(shape.map(|v| v as u64)).unwrap()).unwrap(),
+        )
+        .unwrap();
     assert_eq!(dst, [11; 42]);
     assert_eq!(scratch[30], 11.);
     resample_strided_into(
@@ -763,7 +829,11 @@ fn integer_and_vector_blocks_use_no_heap() {
     let x = vec![1.0; input.len()];
     let mut planes = [(); 3].map(|_| vec![99.; input.len()]);
     let before = count();
-    intensity::saturating_cast_into(black_box(&input), &mut bytes).unwrap();
+    let cast_shape = Shape::new([bytes.len() as u64]).unwrap();
+    View::new(black_box(&input), cast_shape)
+        .unwrap()
+        .saturating_cast_into(ViewMut::new(&mut bytes, cast_shape).unwrap())
+        .unwrap();
     let s = reductions::Statistics::of(&bytes);
     linear_algebra::project_into(
         [&x; 3],
@@ -810,11 +880,10 @@ fn sparse_working_storage() {
     let plan = Neighborhood {
         offsets: &offsets,
         boundary: Boundary::Periodic,
-        cval: 0,
     };
     let before = count();
     let input = View::new(&src, Shape::new(shape.map(|n| n as u64)).unwrap()).unwrap();
-    plan.rank(
+    plan.rank_with_workspace(
         input,
         Operation::Maximum,
         &mut [],
@@ -826,7 +895,7 @@ fn sparse_working_storage() {
     for (op, words) in [(Operation::Opening, 1), (Operation::Median, 2)] {
         let mut work = vec![0; plan.required_workspace(op, input.shape()).unwrap()];
         let before = allocations::bytes();
-        plan.apply(
+        plan.apply_with_workspace(
             input,
             op,
             &mut work,
@@ -856,7 +925,6 @@ fn sparse_metadata_allocations_follow_active_table_size() {
         let plan = Neighborhood {
             offsets: &offsets,
             boundary: Boundary::Periodic,
-            cval: 0,
         };
         let slots = n.min(129);
         let mut work = vec![0u16; slots * 3];
@@ -870,10 +938,16 @@ fn sparse_metadata_allocations_follow_active_table_size() {
                 let out = ViewMut::new(&mut dst, dims).unwrap();
                 let before = (count(), allocations::bytes());
                 match method {
-                    0 => plan.median(input, &mut work, out),
-                    1 => plan.open(input, &mut work, out),
-                    2 => plan.structured(input, Operation::Opening, &heights, &mut work, out),
-                    _ => plan.structured_wide(
+                    0 => plan.apply_with_workspace(input, Operation::Median, &mut work, out),
+                    1 => plan.apply_with_workspace(input, Operation::Opening, &mut work, out),
+                    2 => plan.structured_with_workspace(
+                        input,
+                        Operation::Opening,
+                        &heights,
+                        &mut work,
+                        out,
+                    ),
+                    _ => plan.structured_wide_with_workspace(
                         input,
                         Operation::Opening,
                         &wide_heights,
@@ -906,20 +980,20 @@ fn many_offsets_can_share_a_small_row_cache() {
     let plan = Neighborhood {
         offsets: &offsets,
         boundary: Boundary::Periodic,
-        cval: 0,
     };
     let src = View::new(&[1u16, 2, 3, 4], Shape::new([1, 2, 2]).unwrap()).unwrap();
     let mut dst = [99; 4];
     let before = count();
-    plan.open(
+    plan.apply_with_workspace(
         src,
+        Operation::Opening,
         &mut [0; 2],
         ViewMut::new(&mut dst, Shape::new([1, 2, 2]).unwrap()).unwrap(),
     )
     .unwrap();
     assert_eq!(dst, [1, 1, 3, 3]);
     dst.fill(99);
-    plan.structured_wide(
+    plan.structured_wide_with_workspace(
         src,
         Operation::Opening,
         &[0; 129],
@@ -938,7 +1012,10 @@ fn typed_dispatch_uses_no_heap_or_conversion_image() {
     };
     let mut counts = vec![0; 65536];
     counts[0] = 2;
-    let mut replay = reductions::Equalizer::new(&counts, [-10., 10.]).unwrap();
+    let mut replay = reductions::HistogramView::dense::<i16>(&counts)
+        .unwrap()
+        .equalizer([-10., 10.])
+        .unwrap();
     let source = Shape::new([1, 1, 2]).unwrap();
     let target = Shape::new([1, 1, 3]).unwrap();
     let points = Mapping::Points(None, &[0.; 3], &[0., 0.5, 1.]);
@@ -1025,10 +1102,10 @@ fn managed_volume_gaussian_only_allocates_active_f64_taps() {
         ([1., 0., 2.], Some([0, 100, 4]), 10),
     ] {
         let start = allocations::bytes();
-        let plan = Gaussian::with_options(sigma, radii, GaussianOptions::ZYX_REFLECT).unwrap();
+        let plan = Gaussian::with_options(sigma, radii, GaussianNumerics::FOUR_SIGMA_F64).unwrap();
         assert_eq!(allocations::bytes() - start, 8 * taps);
         let before = count();
-        plan.apply_windowed(
+        plan.convolve_windowed(
             Window::whole(&x, Shape::new([2, 3, 4]).unwrap()).unwrap(),
             &mut work,
             ViewMut::new(&mut dst, Shape::new([2, 3, 4]).unwrap()).unwrap(),
@@ -1045,7 +1122,6 @@ fn named_footprint_calls_borrow_storage() {
         size: [1, 3, 5],
         anchor: [0, 1, 2],
         boundary: Boundary::Nearest,
-        cval: 0,
     };
     let dims = Shape::new([1, 4, 7]).unwrap();
     let input = View::new(&[5u16; 28], dims).unwrap();
@@ -1056,9 +1132,14 @@ fn named_footprint_calls_borrow_storage() {
         rect.required_workspace(Operation::Dilation, input.shape()),
         Ok(work.len())
     );
-    rect.dilate(input, &mut work, ViewMut::new(&mut output, dims).unwrap())
-        .unwrap();
-    rect.apply(
+    rect.apply_with_workspace(
+        input,
+        morphology::Operation::Dilation,
+        &mut work,
+        ViewMut::new(&mut output, dims).unwrap(),
+    )
+    .unwrap();
+    rect.apply_with_workspace(
         input,
         Operation::Opening,
         &mut work,
@@ -1176,8 +1257,8 @@ fn borrowed_factors_and_reconfigured_gaussian_use_caller_storage() {
     fixed
         .convolve_with_workspace(src, &mut [], ViewMut::new(&mut dst, shape).unwrap())
         .unwrap();
-    let g = g.boundary(Boundary::Zero);
-    g.apply_with_workspace(src, &mut work, ViewMut::new(&mut dst, shape).unwrap())
+    let g = g.boundary(Boundary::default());
+    g.convolve_with_workspace(src, &mut work, ViewMut::new(&mut dst, shape).unwrap())
         .unwrap();
     assert_eq!(count(), before);
 }
@@ -1268,7 +1349,7 @@ fn tensor_directions_share_workspace_and_match_the_diagonal_solution() {
     let mut work = vec![0.; full.required_workspace(shape).unwrap()];
     let mut all = [[0.; 343]; 12];
     let before = count();
-    full.apply(src, &mut work, &mut all.each_mut().map(|a| &mut a[..]))
+    full.apply_with_workspace(src, &mut work, &mut all.each_mut().map(|a| &mut a[..]))
         .unwrap();
     assert_eq!(count(), before);
 
@@ -1284,10 +1365,13 @@ fn tensor_directions_share_workspace_and_match_the_diagonal_solution() {
         assert_eq!(op.required_workspace(shape).unwrap(), work.len());
         let mut single = [[17.; 343]; 6];
         let mut outputs = single.each_mut().map(|a| &mut a[..]);
-        assert!(op.apply(src, &mut work, &mut outputs[..5]).is_err());
+        assert!(op
+            .apply_with_workspace(src, &mut work, &mut outputs[..5])
+            .is_err());
         assert!(outputs.iter().all(|o| o.iter().all(|&x| x == 17.)));
         let before = count();
-        op.apply(src, &mut work, &mut outputs).unwrap();
+        op.apply_with_workspace(src, &mut work, &mut outputs)
+            .unwrap();
         assert_eq!(count(), before);
         assert_eq!(single[..3], all[..3]);
         assert_eq!(single[3..], all[3 + 3 * j..6 + 3 * j]);

@@ -528,3 +528,43 @@ fn comparison_codes_and_inclusive_flags_are_independent() {
         assert_eq!(packed, [6]);
     }
 }
+
+#[test]
+fn strict_clamp_checks_bounds_before_calling_the_same_kernel() {
+    let values = [f32::NEG_INFINITY, -1., -0., 0., 1., f32::INFINITY, f32::NAN];
+    let input: [f32; 131] = std::array::from_fn(|i| values[i % values.len()]);
+    for lo in values {
+        for hi in values {
+            let valid = lo.is_finite() && hi.is_finite() && lo <= hi;
+            for n in [1, 3, 4, 5, 7, 8, 9, 15, 16, 17, 31, 32, 33, 131] {
+                let mut strict = [77.; 131];
+                let mut extended = [77.; 131];
+                // SAFETY: disjoint active prefixes of three live arrays.
+                unsafe {
+                    assert_eq!(
+                        cp_v1_unary_f32(5, input.as_ptr(), n, lo, hi, strict.as_mut_ptr(), n),
+                        if valid { OK } else { INVALID }
+                    );
+                    assert_eq!(
+                        cp_v1_clamp_extended_f32(
+                            input.as_ptr(),
+                            n,
+                            lo,
+                            hi,
+                            extended.as_mut_ptr(),
+                            n
+                        ),
+                        OK
+                    );
+                }
+                if valid {
+                    for (a, b) in strict.into_iter().zip(extended) {
+                        assert!(a.to_bits() == b.to_bits() || (a.is_nan() && b.is_nan()));
+                    }
+                } else {
+                    assert_eq!(strict, [77.; 131]);
+                }
+            }
+        }
+    }
+}

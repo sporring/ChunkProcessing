@@ -62,16 +62,28 @@ fn main() {
             )
             .unwrap();
             report(&dst);
-            for mode in [GaussianOptions::XYZ_ZERO, GaussianOptions::ZYX_REFLECT] {
+            for (mode, edge) in [
+                (GaussianNumerics::COMPACT_F32, Boundary::default()),
+                (GaussianNumerics::FOUR_SIGMA_F64, Boundary::Reflect),
+            ] {
                 for mask in 0..8 {
                     let sig =
                         std::array::from_fn(|j| if mask & (1 << j) == 0 { 0. } else { 1.175 });
-                    let plan = Gaussian::with_options(sig, Some([t as usize % 8, 2, t as usize % 6]), mode)
-                        .unwrap();
+                    let plan = Gaussian::with_options(
+                        sig,
+                        Some([t as usize % 8, 2, t as usize % 6]),
+                        mode,
+                    )
+                    .unwrap()
+                    .boundary(edge);
                     let mut work = vec![0.; plan.required_workspace(src.shape()).unwrap()];
                     let mut dst = vec![0.; n];
-                    plan.apply_windowed(src, &mut work, ViewMut::new(&mut dst, Shape::new(dims).unwrap()).unwrap())
-                        .unwrap();
+                    plan.convolve_windowed(
+                        src,
+                        &mut work,
+                        ViewMut::new(&mut dst, Shape::new(dims).unwrap()).unwrap(),
+                    )
+                    .unwrap();
                     report(&dst);
                 }
             }

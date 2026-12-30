@@ -26,6 +26,8 @@ StackChunk 1936–1951 uses byte-wise AND, OR and XOR. NOT maps zero to foregrou
 
 Use one read and one write with scalar temporaries when fusion reproduces intermediate precision. An identity may forward an owner only if the caller permits it. Otherwise fill the caller destination. qim3d scale_to_float16 can require a maximum reduction before conversion. Its scaling, allocation and overflow behavior are a separate contract.
 
+For Rust, use `View::clamp_into([lo, hi], dst)` for the [lower-then-upper Float32 clamp](pointwise-bindings.md#extended-float32-clamp), including reversed and nonfinite bounds. Clamping is separate from the `Unary` operations. See [stretching](typed-spans.md#fused-intensity-stretch) for numeric and binary inputs and `types::SaturatingFrom` for scalar casts.
+
 ## Generators
 
 Emit zero, or the selected global X, Y or Z coordinate converted to the requested scalar type. Use the original index across subregions. For a Z window starting at 7 expect [7,8] for two slices. For a polygon in XY use even–odd crossings at (x+½,y+½), with the strict comparisons in StackChunk 114. Fewer than three vertices give background. A unit square at the origin covers only pixel (0,0). Reject zero width or height. Keep vertex storage proportional to vertex count and avoid full coordinate grids.
@@ -39,13 +41,10 @@ Normal noise adds a draw parameterized by mean and standard deviation. Salt and 
 ## Rust source organization
 
 Group pointwise arithmetic, conversion, transforms, thresholding, mask
-logic and histogram replay under `src/intensity/`. The Rust entry points
-are `intensity::*` plus the crate-level threshold functions. Both scalar
-thresholds and pairwise comparisons use `types::Comparison`, which is
-also exported at the crate root.
-The private files `equalization.rs` and `integer64.rs` share validation and
-rank advancement. Import `SparseKey` and the replay calls directly from
-`intensity`. Histogram construction and threshold estimation
-stay in reductions. Shared sample ordering, rank storage and rounding
+logic under `src/types/`. Pointwise methods on views use operators
+from `types`. Histogram construction, threshold estimation and ordered
+equalization live in `reductions`. Its private files `equalization.rs`
+and `integer64.rs` share validation and rank advancement. Import
+`HistogramView` and `SparseKey` from `reductions`. Shared sample ordering, rank storage and rounding
 policies stay in `src/types/scalar.rs` for all algorithms. Keep scratch, alias
 checks and per-sample arithmetic unchanged.

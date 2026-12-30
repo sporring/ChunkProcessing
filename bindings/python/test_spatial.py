@@ -145,9 +145,9 @@ class Spatial(unittest.TestCase):
             out = np.full_like(a, -7)
             work = np.empty(40, t)
             with self.assertRaises(ValueError):
-                cp.gaussian_into(a, 1, out, order=(0, 0, 1), scratch=work[:-1])
+                cp.gaussian_into(a, 1, out, boundary="reflect", order=(0, 0, 1), scratch=work[:-1])
             self.assertTrue((out == -7).all())
-            self.assertIs(cp.gaussian_into(a, 1, out, order=(0, 0, 1), radius=1, scratch=work), out)
+            self.assertIs(cp.gaussian_into(a, 1, out, boundary="reflect", order=(0, 0, 1), radius=1, scratch=work), out)
             tap = np.exp(-0.5) / (1 + 2 * np.exp(-0.5))
             np.testing.assert_allclose(
                 out, np.broadcast_to(tap * np.array([1, 2, 2, 2, 1]), a.shape), atol=1e-7

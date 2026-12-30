@@ -34,7 +34,7 @@ fn plane_views_check_shape_origin_and_layout_before_writes() {
     let other = Shape::new([3, 2]).unwrap();
     let mut out = [77.; 7];
     let apply = |s: View<f32, 2>, d: ViewMut<f32, 2>| {
-        convolve_xy_plane_into(s, Axis::X, &[1.], Boundary::Zero, d)
+        convolve_xy_plane_into(s, Axis::X, &[1.], Boundary::default(), d)
     };
     assert_eq!(
         apply(src, ViewMut::new(&mut out, other).unwrap()),
@@ -56,7 +56,7 @@ fn plane_views_check_shape_origin_and_layout_before_writes() {
             src,
             Axis::Z,
             &[1.],
-            Boundary::Zero,
+            Boundary::default(),
             ViewMut::new(&mut out, shape).unwrap()
         ),
         Err(ImageError::Axis)
@@ -83,7 +83,6 @@ fn propagate_validation_errors_across_operations() {
         let mut output = [0];
         ball.dilate(
             View::new(planes[0], shape)?,
-            &mut [],
             ViewMut::new(&mut output, shape)?,
         )?;
         convolve_plane_into(src, 0, kernel, &mut output)?;

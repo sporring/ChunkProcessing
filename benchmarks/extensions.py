@@ -68,13 +68,13 @@ def run():
     orders = (0, 1, 1)
     measure(
         "gaussian_011",
-        partial(cp.gaussian_derivative_into, a, 1, out, order=orders, scratch=line),
+        partial(cp.gaussian_derivative_into, a, 1, out, boundary="reflect", order=orders, scratch=line),
         partial(ndi.gaussian_filter, a, 1, order=orders, output=ref),
         line.nbytes,
     )
     f = rng.standard_normal((3, 3, 3))
     for op in ("erosion", "opening"):
-        plan = cp.grey_plan(op, a.dtype, structure=f)
+        plan = cp.grey_plan(op, a.dtype, boundary="reflect", structure=f)
         work = np.empty(plan.workspace(shape), a.dtype)
         measure(
             op,

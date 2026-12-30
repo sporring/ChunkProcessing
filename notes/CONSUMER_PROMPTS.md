@@ -13,7 +13,7 @@ imported module and actual native library path. The development wheel is
 `0.2.0.dev1`. Record a digest of the loaded binary.
 
 Replace the exact revision-1 and `PackedMask` checks with
-`getattr(package, "API_REVISION", 0) >= 4`. Call `package.open_backend()`
+`getattr(package, "API_REVISION", 0) >= 5`. Call `package.open_backend()`
 once to validate the native library. Keep original mode independent,
 let auto fall back on unavailable or incompatible builds and surface the
 cause in require mode. Exercise a revision-1 package, a stale override,
@@ -22,6 +22,13 @@ computations. No private ABI checks or symbol discovery belong in qim3d.
 For asymmetric kernels use `convolve_into` for p − d and `correlate_into`
 for p + d. Both accumulate in Float32 on 8- and 16-bit integer images.
 Check the tie case 5 × 0.1f32, which now gives zero for both.
+Revision 5 defaults configurable filters to zero exterior. Translate
+the actual qim3d boundary into each call. Specify `boundary="reflect"`
+for reflected filters and `boundary="nearest"` for nearest-extended
+gradient and Hessian analysis. Check faces and corners explicitly.
+Verify that `derivative_into` and `gradient3_into` now give +1 along
+a rising unit ramp. The sign of odd centered differences changed with
+ABI 3. Rebuild the wrapper and native library together.
 
 From the qim3d root, start with the numerical suites below and repeat
 with `QIM3D_BACKEND=auto`. The runner builds into qim3d's own target directory.
@@ -101,7 +108,7 @@ operations in `docs/API.md`. Use source mode with a matching Release
 assembly and native library. Record the source revision, dirty state
 and actual loaded paths. The public 0.1.0 NuGet package lacks the
 development additions. Record a digest of the native binary. Rebuild both
-halves at `0.2.0-dev.1`. Check `Native.ApiRevision >= 4u` and
+halves at `0.2.0-dev.1`. Check `Native.ApiRevision >= 5u` and
 `Native.IsAvailable`. Verify that a stale native library fails selection
 with an informative `Native.UnavailableReason`. Use StackProcessing's source preparation procedure
 in `docs/CHUNKPROCESSING_NUGET.md` and keep all outputs in StackProcessing.
@@ -122,7 +129,10 @@ normalization. Keep the existing .NET `FftPlan` calls.
 Rust uses short names for complete views and `apply_windowed` or
 `*_windowed_into` for explicit windows. The .NET methods retain
 `Native.*Into`, `Native.*WindowInto` and the dedicated plane calls.
-No managed rename is required. Preserve scheduling, pooling, memory
+No managed rename is required. Rebuild against ABI 3. Verify that
+`DerivativeInto` and `GradientPlaneInto` give +1 on a rising unit ramp.
+For axis convolution use [0.5, 0, −0.5] to match that first derivative.
+Audit odd orders 1, 3 and 5 for compensating signs. Preserve scheduling, pooling, memory
 budgeting, halo lifetime and existing numerical choices.
 
 1. Keep `Native.ThresholdInto` for any contiguous active span, including
@@ -136,6 +146,7 @@ budgeting, halo lifetime and existing numerical choices.
    thick slabs, nonzero byte offsets, a seam impulse and a short final
    group. Use global Z and active byte lengths. Check reflected
    `GaussianZyxWindowInto` only against matching `GaussianZyxInto`.
+   Select `Boundary.Reflect` on both calls. The default is now zero.
    Keep the existing XYZ axis passes where rounding or boundaries differ.
 3. Query `Native.WindowWorkspaceBytes` for descriptor workspace. Keep
    numerical scratch separate. Verify missing coverage and overlap fail

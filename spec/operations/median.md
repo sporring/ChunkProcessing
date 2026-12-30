@@ -6,13 +6,13 @@ C++ reference at `cfdd1b93` used `median_nth_slab`. The [qim3d median](filters.m
 has separate defaults and footprint options.
 
 See [dense scalar coverage](../scalar-types.md) for numeric types and
-Boolean majority. Rust, .NET and standalone Python default to zero exterior. Python accepts `boundary="reflect"` and the .NET dense overload accepts `Boundary.Reflect`. The private qim3d adapter keeps reflection when its caller omits the mode. See the [boundary measurements](https://github.com/sporring/ChunkProcessing/blob/2bb133114d9ed87a2a5c09a572a4e0808030406b/benchmarks/MEDIAN.md#boundary-default).
+Boolean majority. Rust, .NET and standalone Python default to zero exterior. Python accepts `boundary="reflect"` and the .NET dense overload accepts `Boundary.Reflect`. Request reflection explicitly for qim3d callers that need it. See the [boundary measurements](https://github.com/sporring/ChunkProcessing/blob/2bb133114d9ed87a2a5c09a572a4e0808030406b/benchmarks/MEDIAN.md#boundary-default).
 
 ## Numerical contract
 
 ChunkProcessing collapses singleton spatial axes. For radius r ≥ 0 take radius zero on each **logical domain** axis of length one and r elsewhere. A singleton list, one-plane owner, or one-plane output region has no effect on the radius. For k axes of length greater than one the neighborhood contains N = (2r+1)^k samples. Return sample N/2 (integer division, zero based) in sorted order. The result on a single voxel preserves its bits. A 1×H×W image gets a 2D filter. Radius zero is identity.
 
-The standalone defaults use numeric zero (+0 for floats) outside active axes. The center of 1…27 in a 3³ image is 14 and corners are zero. `median_with_boundary_into` accepts all six [physical boundary rules](boundary.md) on active axes. Preserve repeated votes. Neither policy invents NaNs or omits genuine samples. Missing neighbors inside the image are coverage errors. This intentionally changes the experimental v1 plane result for singleton dimensions. The historical StackProcessing C++ reference used the whole zero-extended cube.
+The standalone defaults use numeric zero (+0 for floats) outside active axes. The center of 1…27 in a 3³ image is 14 and corners are zero. `median_with_boundary_into` accepts all six [physical boundary rules](boundary.md) on active axes. Preserve repeated votes. A constant contributes one typed vote per missing sample. Missing neighbors inside the image are coverage errors. This intentionally changes the experimental v1 plane result for singleton dimensions. The historical StackProcessing C++ reference used the whole zero-extended cube.
 
 Integers use their ordinary order. Floats use Rust total_cmp. In increasing order, negative NaNs precede −∞, negative numbers, −0, +0, positive numbers, +∞ and positive NaNs. Retain the selected sample's bits, including the total order of NaN encodings. For thirteen ones, thirteen twos and one positive quiet NaN, expect 2 in every permutation. With a negative quiet NaN expect 1. This default ranks NaNs as samples. Python callers can explicitly request
 [NaN propagation](qim3d-buffers.md#exceptional-floats) for floating inputs.
@@ -30,7 +30,9 @@ median::median_plane_into<T: MedianSample>(src: PlaneWindow<T>, z: usize,
     radius: usize, scratch: &mut [T], dst: ViewMut<T, 2>)
     -> Result<(), ImageError>
 median::median_into<T: MedianSample>(src: View<T, 3>, radius: usize,
-    scratch: &mut [T], dst: ViewMut<T, 3>) -> Result<(), ImageError>
+    dst: ViewMut<T, 3>) -> Result<(), ImageError>
+median::median_with_workspace_into<T: MedianSample>(src: View<T, 3>, radius: usize,
+    work: &mut [T], dst: ViewMut<T, 3>) -> Result<(), ImageError>
 median::median_windowed_into<T: MedianSample>(src: Window<T, 3>, radius: usize,
     scratch: &mut [T], dst: ViewMut<T, 3>) -> Result<(), ImageError>
 median::median_with_boundary_windowed_into<T: MedianSample>(src: Window<T, 3>, radius: usize,
@@ -43,6 +45,12 @@ median::median_preferred_scratch_len<T: MedianSample>(shape: Shape<3>, radius: u
 median::median_scratch_len_for(shape: Shape<3>, radius: usize) -> Result<usize, ImageError>
 median::median_scratch_len(radius: usize) -> Result<usize, ImageError>
 ```
+
+The whole-image calls use the preferred scratch length. A single vote uses
+local storage. For repeated calls, provide a buffer of at least the minimum
+length to `median_with_workspace_into`, `median_with_boundary_with_workspace_into`
+or `median_output_with_workspace_into`. The latter two accept the boundary
+rule immediately after the radius.
 
 For `median_plane_into` supply a complete contiguous zero-origin YX
 destination matching the plane dimensions. The windowed functions

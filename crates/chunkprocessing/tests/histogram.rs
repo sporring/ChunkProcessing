@@ -163,3 +163,50 @@ fn histogram_moment_bounds_and_precision() {
         assert!((chunkprocessing::reductions::kurt!(h).unwrap() - 1.).abs() < 1e-12);
     }
 }
+
+#[test]
+fn replay_uses_left_edges_without_materializing_coordinates(
+) -> Result<(), chunkprocessing::ImageError> {
+    let mut prefix = [0; 4];
+    let mut rank = [0; 3];
+    for h in [
+        HistogramView::integer(-1, &[1, 2, 1])?,
+        HistogramView::uniform(-1., 1., &[1, 2, 1])?,
+        HistogramView::explicit(&[-1., 0., 1.], &[1, 2, 1])?,
+    ] {
+        h.prepare_equalization(&mut prefix, &mut rank)?;
+        let mut dst = [99.; 6];
+        h.equalize_bins_into(&[-2., -0.1, 0., 0.9, 1., 2.], &prefix, &mut rank, &mut dst)?;
+        assert_eq!(dst, [-0.75, -0.75, -0.25, 0.25, 0.75, 0.75]);
+        assert_eq!(rank, [0; 3]);
+    }
+    let h = HistogramView::uniform(0.1, 0.1, &[1; 4])?;
+    let mut p = [0; 5];
+    let mut r = [0; 4];
+    h.prepare_equalization(&mut p, &mut r)?;
+    let mut dst = [0.; 2];
+    let edge = 0.1 + 2. * 0.1_f64;
+    h.equalize_bins_into(&[edge.next_down(), edge], &p, &mut r, &mut dst)?;
+    assert!(dst[0] < dst[1]);
+    Ok(())
+}
+
+#[test]
+fn dense_replay_rejects_mismatched_origins_before_mutation(
+) -> Result<(), chunkprocessing::ImageError> {
+    let counts = [2; 256];
+    let unsigned = HistogramView::dense::<u8>(&counts)?;
+    let mut p = [0; 257];
+    let mut r = [0; 256];
+    unsigned.prepare_equalization(&mut p, &mut r)?;
+    let mut dst = [31i8];
+    assert!(unsigned
+        .equalize_dense_into(&[0], &p, &mut r, &mut dst)
+        .is_err());
+    let mut eq = unsigned.equalizer([0., 100.])?;
+    assert!(eq.apply(&[0], &mut dst).is_err());
+    assert_eq!(dst, [31]);
+    assert_eq!(r, [0; 256]);
+    assert!(HistogramView::dense::<i16>(&counts).is_err());
+    Ok(())
+}

@@ -24,21 +24,27 @@ fn wide_rows_cross_grid_boundaries_without_touching_padding() {
     }
     let grid = Window::grid(domain, Shape::new([1, 1, 35]).unwrap(), &views).unwrap();
     let dense = Window::whole(&input, s).unwrap();
-    for mode in [GaussianOptions::XYZ_ZERO, GaussianOptions::ZYX_REFLECT] {
-        let plan = Gaussian::with_options([1.2, 0.6, 1.5], Some([2, 3, 4]), mode).unwrap();
+    for (mode, edge) in [
+        (GaussianNumerics::COMPACT_F32, Boundary::default()),
+        (GaussianNumerics::FOUR_SIGMA_F64, Boundary::Reflect),
+    ] {
+        let plan = Gaussian::with_options([1.2, 0.6, 1.5], Some([2, 3, 4]), mode)
+            .unwrap()
+            .boundary(edge);
         let mut work = vec![0; plan.required_workspace(domain).unwrap()];
         let mut expected = vec![0; input.len()];
-        plan.apply_windowed::<u16>(dense, &mut work, ViewMut::new(&mut expected, s).unwrap())
+        plan.convolve_windowed::<u16>(dense, &mut work, ViewMut::new(&mut expected, s).unwrap())
             .unwrap();
         let mut out = [99; 264];
         let row = ViewMut::new(&mut out, Shape::new([1, 1, 131]).unwrap()).unwrap();
-        assert!(plan.apply_windowed::<u16>(grid, &mut work, row).is_err());
+        assert!(plan.convolve_windowed::<u16>(grid, &mut work, row).is_err());
         assert_eq!(out, [99; 264]);
         let target = ViewMut::strided(&mut out, Shape::new([1, 2, 131]).unwrap(), [264, 132, 1])
             .unwrap()
             .at([1, 0, 0])
             .unwrap();
-        plan.apply_windowed::<u16>(grid, &mut work, target).unwrap();
+        plan.convolve_windowed::<u16>(grid, &mut work, target)
+            .unwrap();
         assert_eq!(&out[..131], &expected[262..393]);
         assert_eq!(&out[132..263], &expected[393..524]);
         assert_eq!([out[131], out[263]], [99; 2]);
@@ -226,10 +232,12 @@ fn reflected_gaussian_preserves_per_pass_integer_truncation() {
     .unwrap();
     for c in cases {
         let sigma = c["sigma"].as_f64().unwrap();
-        let plan = Gaussian::with_options([sigma; 3], None, GaussianOptions::ZYX_REFLECT).unwrap();
+        let plan = Gaussian::with_options([sigma; 3], None, GaussianNumerics::FOUR_SIGMA_F64)
+            .unwrap()
+            .boundary(Boundary::Reflect);
         let got = [1, 7, 255, 65535].map(|v| {
             let mut out = [0];
-            plan.apply_windowed::<u16>(
+            plan.convolve_windowed::<u16>(
                 Window::whole(&[v], Shape::new([1; 3]).unwrap()).unwrap(),
                 &mut [0; 2],
                 ViewMut::new(&mut out, Shape::new([1; 3]).unwrap()).unwrap(),
@@ -252,11 +260,17 @@ fn gaussian_profiles_match_fixtures_and_partitioned_outputs() {
     for c in cases {
         let sigma = from_value(c["sigma_zyx"].clone()).unwrap();
         let radius = from_value(c["radius_zyx"].clone()).unwrap();
-        for (mode, key) in [
-            (GaussianOptions::XYZ_ZERO, "stackprocessing"),
-            (GaussianOptions::ZYX_REFLECT, "qim3d"),
+        for (mode, edge, key) in [
+            (
+                GaussianNumerics::COMPACT_F32,
+                Boundary::default(),
+                "stackprocessing",
+            ),
+            (GaussianNumerics::FOUR_SIGMA_F64, Boundary::Reflect, "qim3d"),
         ] {
-            let plan = Gaussian::with_options(sigma, radius, mode).unwrap();
+            let plan = Gaussian::with_options(sigma, radius, mode)
+                .unwrap()
+                .boundary(edge);
             let shape = Shape::new([3, 2, 4]).unwrap();
             let len = plan.required_workspace(shape).unwrap();
             assert_eq!(len, if key == "qim3d" { 16 } else { 32 });
@@ -265,7 +279,7 @@ fn gaussian_profiles_match_fixtures_and_partitioned_outputs() {
                 let expected: Vec<u16> = from_value(c[key].clone()).unwrap();
                 let mut dst = [0; 24];
                 let mut work = vec![99; len + 1];
-                plan.apply_windowed::<u16>(
+                plan.convolve_windowed::<u16>(
                     Window::whole(&input, Shape::new([3, 2, 4]).unwrap()).unwrap(),
                     &mut work,
                     ViewMut::new(&mut dst, Shape::new([3, 2, 4]).unwrap()).unwrap(),
@@ -296,7 +310,7 @@ fn gaussian_profiles_match_fixtures_and_partitioned_outputs() {
                             .unwrap()
                             .at([(i * batch) as u64, 0, 0])
                             .unwrap();
-                        plan.apply_windowed::<f32>(win, &mut work, out).unwrap();
+                        plan.convolve_windowed::<f32>(win, &mut work, out).unwrap();
                     }
                     for (&got, &want) in dst.iter().zip(&expected) {
                         assert!(
@@ -316,13 +330,18 @@ fn gaussian_workspace_is_bounded_and_reused_over_long_streams() {
     let large = Shape::new([u64::MAX, 1, 1]).unwrap();
     let values: Vec<_> = (0..17).map(|i| (i * i) as f32).collect();
     let k = [0.27406862f32, 0.45186275, 0.27406862];
-    for mode in [GaussianOptions::XYZ_ZERO, GaussianOptions::ZYX_REFLECT] {
-        let plan = Gaussian::with_options([1.; 3], Some([1, 0, 0]), mode).unwrap();
+    for (mode, edge) in [
+        (GaussianNumerics::COMPACT_F32, Boundary::default()),
+        (GaussianNumerics::FOUR_SIGMA_F64, Boundary::Reflect),
+    ] {
+        let plan = Gaussian::with_options([1.; 3], Some([1, 0, 0]), mode)
+            .unwrap()
+            .boundary(edge);
         let n = plan.required_workspace(shape).unwrap();
         assert_eq!(n, plan.required_workspace(large).unwrap());
         assert_eq!(
             n,
-            if mode == GaussianOptions::XYZ_ZERO {
+            if mode == GaussianNumerics::COMPACT_F32 {
                 4
             } else {
                 2
@@ -332,14 +351,14 @@ fn gaussian_workspace_is_bounded_and_reused_over_long_streams() {
         let mut dst = [-77.; 17];
         let src = Window::whole(&values, Shape::new([17, 1, 1]).unwrap()).unwrap();
         assert!(plan
-            .apply_windowed::<f32>(
+            .convolve_windowed::<f32>(
                 src,
                 &mut work[..n - 1],
                 ViewMut::new(&mut dst, Shape::new([17, 1, 1]).unwrap()).unwrap()
             )
             .is_err());
         assert!(plan
-            .apply_windowed::<f32>(
+            .convolve_windowed::<f32>(
                 Window::singleton(
                     shape,
                     View::new(&values, Shape::new([16, 1, 1]).unwrap()).unwrap()
@@ -351,7 +370,7 @@ fn gaussian_workspace_is_bounded_and_reused_over_long_streams() {
             .is_err());
         assert_eq!(dst, [-77.; 17]);
         assert_eq!(work, vec![-1.; n]);
-        plan.apply_windowed::<f32>(
+        plan.convolve_windowed::<f32>(
             src,
             &mut work,
             ViewMut::new(&mut dst, Shape::new([17, 1, 1]).unwrap()).unwrap(),
@@ -360,7 +379,7 @@ fn gaussian_workspace_is_bounded_and_reused_over_long_streams() {
         for i in 0usize..17 {
             let next = if i < 16 {
                 values[i + 1]
-            } else if mode == GaussianOptions::XYZ_ZERO {
+            } else if mode == GaussianNumerics::COMPACT_F32 {
                 0.
             } else {
                 values[i]
@@ -369,7 +388,10 @@ fn gaussian_workspace_is_bounded_and_reused_over_long_streams() {
             assert!((dst[i] - expected).abs() <= 1e-6 + expected * 1e-6);
         }
     }
-    for mode in [GaussianOptions::XYZ_ZERO, GaussianOptions::ZYX_REFLECT] {
+    for mode in [
+        GaussianNumerics::COMPACT_F32,
+        GaussianNumerics::FOUR_SIGMA_F64,
+    ] {
         assert!(Gaussian::with_options([0.; 3], None, mode)
             .unwrap()
             .is_identity());
@@ -377,8 +399,10 @@ fn gaussian_workspace_is_bounded_and_reused_over_long_streams() {
             assert!(Gaussian::with_options([sigma; 3], None, mode).is_err());
         }
     }
-    assert!(
-        Gaussian::with_options([1.; 3], Some([usize::MAX; 3]), GaussianOptions::ZYX_REFLECT)
-            .is_err()
-    );
+    assert!(Gaussian::with_options(
+        [1.; 3],
+        Some([usize::MAX; 3]),
+        GaussianNumerics::FOUR_SIGMA_F64
+    )
+    .is_err());
 }

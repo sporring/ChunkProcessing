@@ -46,9 +46,9 @@ def main():
         ("opening", ndi.grey_opening, {"footprint": ball}),
     ):
         plan = (
-            cp.median_plan(a.dtype, **opts)
+            cp.median_plan(a.dtype, boundary="reflect", **opts)
             if name == "median"
-            else cp.grey_plan(name, a.dtype, **opts)
+            else cp.grey_plan(name, a.dtype, boundary="reflect", **opts)
         )
         work = np.empty(plan.workspace(a.shape), a.dtype)
         measure(

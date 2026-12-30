@@ -156,24 +156,33 @@ correlate_windowed_into<T: ConvolutionSample>(src: Window<T,3>, kernel: View<T::
 correlate_wide_windowed_into<T: Scalar, K: Copy + Into<f64>>(src: Window<T,3>, kernel: View<K,3>, dst: ViewMut<T,3>) -> Result<()>
 resampling::resize_windowed_into<T: Scalar>(src: Window<T,3>, shape: Shape<3>, mode: Interpolation, dst: ViewMut<T,3>) -> Result<()>
 resampling::resize_into<T: Scalar>(src: View<T,3>, mode: Interpolation, dst: ViewMut<T,3>) -> Result<()>
-morphology::connected_components_into(src: View<u8,3>, parents: &mut [u32], dst: ViewMut<u32,3>) -> Result<u32>
+morphology::connected_components_into(src: View<u8,3>, dst: ViewMut<u32,3>) -> Result<u32>
+morphology::connected_components_with_workspace_into(src: View<u8,3>, parents: &mut [u32], dst: ViewMut<u32,3>) -> Result<u32>
 convolve_windowed_into<T: ConvolutionSample>(src: Window<T,3>, kernel: View<T::Weight,3>, dst: ViewMut<T,3>) -> Result<()>
 convolve_axis_windowed_into<T: ConvolutionSample>(src: Window<T,3>, axis: Axis, taps: &[T::Weight], dst: ViewMut<T,3>) -> Result<()>
 Kernel::new(kernel: View<W,3>) -> Result<Self>
 Kernel::separable(kernels: [&[W];3]) -> Result<Self>
+Kernel::axis(axis: Axis, taps: &[W]) -> Result<Self>
+    .boundary(boundary: Boundary) -> Self
+    .boundaries(boundaries: [Boundary; 3]) -> Self
+    .correlate(src: View<T,3>, dst: ViewMut<T,3>) -> Result<()>
+    .correlate_with_workspace(src: View<T,3>, workspace: &mut [T], dst: ViewMut<T,3>) -> Result<()>
+    .correlate_windowed(src: Window<T,3>, workspace: &mut [T], dst: ViewMut<T,3>) -> Result<()>
     .required_workspace(domain: Shape<3>) -> Result<usize>
     .convolve(src: View<T,3>, dst: ViewMut<T,3>) -> Result<()>
     .convolve_with_workspace(src: View<T,3>, workspace: &mut [T], dst: ViewMut<T,3>) -> Result<()>
     .convolve_windowed(src: Window<T,3>, workspace: &mut [T], dst: ViewMut<T,3>) -> Result<()>
+convolution::Box::new(radius: [usize;3]) -> Result<Self>  // As Gaussian below except is_identity
 Gaussian::new(sigma: [f64;3]) -> Result<Self>
-Gaussian::with_options(sigma: [f64;3], radius: Option<[usize;3]>, options: GaussianOptions) -> Result<Self>
+Gaussian::with_options(sigma: [f64;3], radius: Option<[usize;3]>, numerics: GaussianNumerics) -> Result<Self>
     .boundary(boundary: Boundary) -> Self
+    .boundaries(boundaries: [Boundary; 3]) -> Self
     .is_identity() -> bool
     .radii() -> [usize;3]
     .required_workspace(domain: Shape<3>) -> Result<usize>
-    .apply_windowed<T: Scalar>(src: Window<T,3>, workspace: &mut [T], dst: ViewMut<T,3>) -> Result<()>
-    .apply<T: Scalar>(src: View<T,3>, dst: ViewMut<T,3>) -> Result<()>
-    .apply_with_workspace<T: Scalar>(src: View<T,3>, workspace: &mut [T], dst: ViewMut<T,3>) -> Result<()>
+    .convolve_windowed<T: Scalar>(src: Window<T,3>, workspace: &mut [T], dst: ViewMut<T,3>) -> Result<()>
+    .convolve<T: Scalar>(src: View<T,3>, dst: ViewMut<T,3>) -> Result<()>
+    .convolve_with_workspace<T: Scalar>(src: View<T,3>, workspace: &mut [T], dst: ViewMut<T,3>) -> Result<()>
 ```
 
 The [volume functions](operations/volume.md) infer the complete domain
@@ -190,7 +199,7 @@ See [scalar storage and rounding](scalar-types.md) for the eight numeric types. 
 - [Threshold](operations/threshold.md) needs only matching samples. Preserve all six comparisons and canonical bytes.
 - [Maximum](operations/maximum.md) uses radius one and half-sample reflection on true axes, zero radius on others. All false gives identity. Use [false,true,true,true] for spatial TZYX and all true for scalar size three. The typed axis mask excludes duplicate and out-of-rank selectors.
 - [Convolution](operations/convolution-3d.md) reverses all kernel axes relative to the local center, independent of the view origin. Correlation keeps the stored order. Require positive odd sizes and finite weights, zero exterior, [type-dependent fused accumulation](operations/convolution-3d.md#rust-calls) for convolution and correlation, and fused f64 for `correlate_wide_windowed_into`. Input samples and sums must be finite. Support partial destinations, kernels wider than a cell and all three window layouts. The [prepared separable form](operations/convolution-3d.md#prepared-fixed-and-separable-kernels) accepts full XY output slabs and retains a bounded ring of intermediate planes.
-- [Gaussian](operations/gaussian-3d.md) accepts nonnegative finite sigmas with representable coefficients, explicit radii or client defaults. GaussianOptions::XYZ_ZERO selects the StackProcessing convention. GaussianOptions::ZYX_REFLECT selects half-sample reflection with fused accumulation at every radius. Adapters resolve unsupported options, including SciPy-specific tiny positive sigma handling, before calling. The reusable plan allocates checked weight vectors once, outside execution. This first subset emits full XY planes or consecutive groups of them. Reject partial XY output. Accept any validated input layout covering the necessary planes. Omit zero-sigma axes. For XY area A, depth d and Z radius r, X-first needs A elements when both X and Y are active plus A × min(d,2r+1) if Z follows any active XY pass. Z-first uses A × max(0, active axis count − 1). Zero or one active axis always takes empty scratch. Compute each required XY intermediate once per X-first call and retain a rolling ring. Preserve per-pass dtype and boundary behavior. Reject short workspace before mutation, including workspace mutation. Each preset specifies support, order, boundary, precision and integer conversion independently. Changing only the boundary preserves all other settings. Compare using the existing shared fixtures.
+- [Gaussian](operations/gaussian-3d.md) accepts nonnegative finite sigmas with representable coefficients, explicit radii or client defaults. Use `GaussianNumerics::COMPACT_F32` for the StackProcessing convention. Both presets default to zero exterior. Use `.boundary(Boundary::Reflect)` for reflected edges. Adapters resolve unsupported options, including SciPy-specific tiny positive sigma handling, before calling. The reusable plan allocates checked weight vectors once, outside execution. This first subset emits full XY planes or consecutive groups of them. Reject partial XY output. Accept any validated input layout covering the necessary planes. Omit zero-sigma axes. For XY area A, depth d and Z radius r, X-first needs A elements when both X and Y are active plus A × min(d,2r+1) if Z follows any active XY pass. Z-first uses A × max(0, active axis count − 1). Zero or one active axis always takes empty scratch. Compute each required XY intermediate once per X-first call and retain a rolling ring. Preserve per-pass dtype and boundary behavior. Reject short workspace before mutation, including workspace mutation. Each preset specifies support, order, precision and integer conversion. Changing only the boundary preserves all other settings. Compare using the existing shared fixtures.
 
 ## Maximum binding subset
 
@@ -243,7 +252,7 @@ must still support arbitrary positive thickness and a short final slab.
   interpolation sequence and final conversion. Do not fetch a successor
   at an exact coordinate. Rows split along X and general affine mappings
   still require owner-aware sampling.
-* `Gaussian::apply_windowed` and its full-volume counterpart must preserve both boundary
+* `Gaussian::convolve_windowed` and its full-volume counterpart must preserve both boundary
   profiles, skipped passes, block tails and per-pass rounding. Reuse an
   input row across X taps where possible. Any local plane references
   must be bounded independently of radius and image size. Retain the

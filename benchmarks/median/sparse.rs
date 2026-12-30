@@ -5,7 +5,7 @@ use chunkprocessing::median::MedianOutput;
 #[derive(Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
 struct Trial<T, const PIVOT: bool>(T);
 
-type Kernel<T, U> = fn(&[&[T]], usize, Boundary, &mut [U], &mut [T]);
+type Kernel<T, U> = fn(&[&[T]], usize, Boundary<T>, &mut [U], &mut [T]);
 
 impl<T: Copy + Default + Ord, const P: bool> MedianSample for Trial<T, P> {
     fn select_middle(v: &mut [Self]) -> Self {
@@ -83,11 +83,11 @@ fn rank<T: Ord + Copy>(ring: &[T], pivot: T, work: &mut [T]) -> T {
 fn apply<T: Ord + Copy + Default, const P: bool, U: MedianOutput<Trial<T, P>>>(
     planes: &[&[Trial<T, P>]],
     w: usize,
-    b: Boundary,
+    b: Boundary<Trial<T, P>>,
     out: &mut [U],
     work: &mut [Trial<T, P>],
 ) {
-    assert_eq!(b, Boundary::Zero);
+    assert!(b == Boundary::default());
     let k = planes.len();
     let r = k / 2;
     let f = k * k;
@@ -185,7 +185,7 @@ fn run_typed<T: MedianSample + Ord + Into<u64>>(case: &str, input: &[Vec<T>], w:
             .map(|p| p.iter().copied().map(Trial::<T, P>).collect())
             .collect();
         for r in 1..=3 {
-            measure(case, &pixels, w, r, Boundary::Zero, 3, |v| v.0.into());
+            measure(case, &pixels, w, r, Boundary::default(), 3, |v| v.0.into());
         }
     }
     if case.starts_with("sparse-") {
@@ -194,7 +194,7 @@ fn run_typed<T: MedianSample + Ord + Into<u64>>(case: &str, input: &[Vec<T>], w:
         trial::<T, true>(case, input, w);
     } else {
         for r in 1..=3 {
-            measure(case, input, w, r, Boundary::Zero, 3, Into::into);
+            measure(case, input, w, r, Boundary::default(), 3, Into::into);
         }
     }
 }
@@ -226,7 +226,7 @@ mod tests {
                 apply(
                     &planes,
                     w,
-                    Boundary::Zero,
+                    Boundary::default(),
                     &mut out,
                     &mut vec![Trial::<_, P>(0); (1 + usize::from(P)) * k * k * k],
                 );

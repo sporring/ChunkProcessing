@@ -4,14 +4,14 @@ mod fft_reference;
 use chunkprocessing::{
     color::map_rgb_into,
     derivatives::{partial_windowed_into, sobel_windowed_into},
-    convolution::box_filter,
-    intensity::*,
+    convolution,
     linear_algebra::magnitude_into,
     median::median_windowed_into,
     morphology::*,
     reductions::*,
     registration,
     resampling::*,
+    types::Arithmetic,
     *,
 };
 use fft_reference::FftPlan;
@@ -79,13 +79,10 @@ fn main() {
         n,
         &mut dst,
         |out| {
-            arithmetic_into(
-                Operand::Samples(&x),
-                Operand::Scalar(3.),
-                Arithmetic::Subtract,
-                out,
-            )
-            .unwrap()
+            View::new(&x, shape)
+                .unwrap()
+                .arithmetic_into(3., Arithmetic::Subtract, ViewMut::new(out, shape).unwrap())
+                .unwrap()
         },
         |out| {
             for (&v, &a) in out.iter().zip(&x) {
@@ -106,7 +103,7 @@ fn main() {
             }
         },
     );
-    let plan = box_filter([1; 3]).unwrap();
+    let plan = convolution::Box::new([1; 3]).unwrap();
     let mut work = vec![0.; plan.required_workspace(shape).unwrap()];
     let available = |i: usize, len: usize| if i == 0 || i + 1 == len { 2. } else { 3. };
     measure(
@@ -114,7 +111,7 @@ fn main() {
         n,
         &mut dst,
         |out| {
-            plan.apply_windowed::<f32>(src, &mut work, ViewMut::new(out, shape).unwrap())
+            plan.convolve_windowed::<f32>(src, &mut work, ViewMut::new(out, shape).unwrap())
                 .unwrap()
         },
         |out| {
@@ -143,11 +140,11 @@ fn main() {
                 assert_eq!(
                     v,
                     if col == 0 {
-                        -0.5
+                        0.5
                     } else if col + 1 == w {
-                        (w - 2) as f32 * 0.5
+                        (w - 2) as f32 * -0.5
                     } else {
-                        -1.
+                        1.
                     }
                 );
             }

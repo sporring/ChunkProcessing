@@ -20,7 +20,7 @@ immutable zero plane may be shared. Shrink the valid interval at each step.
 
 1. Blur X, Y, Z in that order at sigma. Trim s per end in Z.
 2. Use `GradientPlaneInto` on three smoothed planes. Trim one. Each
-   derivative is half the negative-side sample minus half the positive-side
+   derivative is half the positive-side sample minus half the negative-side
    sample using the existing fused rule. Simultaneously reversing all signs
    leaves the six products unchanged for ordinary finite data.
 3. `OuterProduct3Into` writes xx, xy, xz, yy, yz, zz. Blur each field
@@ -48,7 +48,8 @@ int count = Native.StrictMaximaPlaneInto(shape2, previous, score, next, 0.1, off
 ```
 
 The XY overload takes Shape2, ReadOnlySpan<float>, Axis (X or Y),
-ReadOnlySpan<float> (finite odd taps), PlaneBoundary, Span<float>.
+ReadOnlySpan<float> (finite odd taps), PlaneBoundary, Span<float> and optional float cval.
+Use the [shared rules](boundary.md) for XY and supply the Z halo in the caller.
 The gradient overload adds PlaneBoundary before the three destinations.
 Rust `convolve_xy_plane_into(src, axis, taps, boundary, dst)`
 and `derivatives::gradient_plane_with_boundary_into(src, z, boundary, dst)`

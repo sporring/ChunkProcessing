@@ -1,7 +1,7 @@
 //! Binary rows, with all word lengths measured in native UInt64 elements.
 use super::*;
 use chunkprocessing::{
-    intensity::Logic, BinaryOp, BinaryPlaneWindow, BinaryView as Mask, BinaryViewMut as Out,
+    types::Logic, BinaryOp, BinaryPlaneWindow, BinaryView as Mask, BinaryViewMut as Out,
 };
 
 // The flat mask ABI carries only row width and active span lengths.
@@ -296,7 +296,7 @@ pub unsafe extern "C" fn cp_v1_packed_zonohedral(
         // SAFETY: validate both remaining ranges before creating the borrows.
         let (a, d) = unsafe { spans(src, n, dst, m)? };
         crate::spatial::approximate_ball(radius)?
-            .apply_packed(
+            .apply_packed_with_workspace(
                 Mask::packed(a, shape).map_err(|_| INVALID)?,
                 filter,
                 temp,

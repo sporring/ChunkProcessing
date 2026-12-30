@@ -18,7 +18,7 @@ buffer can be reused.
 The examples below use v0.1.0 unless marked as development features.
 For v0.2.0 development, build the bindings and native library from the
 same checkout. Local Python builds use `0.2.0.dev1`. Cargo and NuGet use
-`0.2.0-dev.1`. Both bindings require [numerical API revision 4 and ABI 2](spec/bindings.md#numerical-compatibility).
+`0.2.0-dev.1`. Both bindings require [numerical API revision 5 and ABI 3](spec/bindings.md#numerical-compatibility).
 
 ## Installation
 
@@ -125,20 +125,29 @@ Both paths use the same numerical kernel.
 | Python | `cp.maximum_into(src, dst)` | `window.maximum_into(z, dst)` |
 | .NET | `Native.MaximumInto(shape, src, dst)` | `Native.MaximumWindowInto<T>(shape, slabs, z, dst)` |
 
-In Rust, pass the source first, then parameters, workspace and the
-destination. For example, use `median::median_into(src, radius, work, dst)`
+In Rust, pass the source first, then parameters and the destination.
+For example, `median::median_into(src, radius, dst)` manages its own scratch.
+To reuse storage, call `median::median_with_workspace_into(src, radius, work, dst)`
 or `median::median_windowed_into(window, radius, work, dst)`. See the
 [v0.2.0 signatures](spec/operations/argument-order.md) for multi-output calls.
 
 For [Gaussian smoothing](docs/API.md#gaussian-smoothing), prepare `let g = Gaussian::new([sz, sy, sx])?;`
-and call `g.apply(view, dst)` or `g.apply_windowed(window, work, dst)`.
-The default reflects at the physical image edges and runs one pass per
+and call `g.convolve(view, dst)` or `g.convolve_windowed(window, work, dst)`.
+The default uses zero beyond the physical image edges and runs one pass per
 active axis, using at most two scratch planes. To change only the exterior,
-use `let g = g.boundary(Boundary::Zero);`.
+use `let g = g.boundary(Boundary::Reflect);` for all axes or
+`let g = g.boundaries([z, y, x]);` for separate rules.
+
+For a uniform mean, use `convolution::Box::new([rz, ry, rx])?`.
+Gaussian and box filters are separable. Both use the same `convolve`,
+`convolve_with_workspace` and `convolve_windowed` methods as a custom kernel.
 
 For your own weights, use `Kernel::new(weights)?` or supply three 1D kernels
 in XYZ execution order with `Kernel::separable([kx, ky, kz])?`.
-Call `kernel.convolve(view, dst)` or `kernel.convolve_windowed(window, work, dst)`.
+Call `kernel.convolve(view, dst)` or `kernel.correlate(view, dst)`.
+For a different exterior, use e.g. `kernel.boundary(Boundary::Constant(10.))`.
+The [boundary rules](spec/operations/boundary.md) apply equally to borrowed windows.
+For example, call `kernel.convolve_windowed(window, work, dst)` on a streamed region.
 
 These full-volume calls manage temporary storage automatically. Fixed kernels
 need none. To reuse storage, query `kernel.required_workspace(shape)?` in
@@ -171,8 +180,8 @@ storage contract and which entry points support streaming.
 The [Rust module map](docs/API.md#rust-modules) follows the source
 directories. Use `convolution` for Gaussian smoothing and `derivatives` for
 Gaussian derivatives and structure tensors. Use `color` for RGB channels,
-`linear_algebra` for PCA and symmetric eigensystems, and `intensity` for
-ordered histogram replay. Python and .NET keep their own call names.
+`linear_algebra` for PCA and symmetric eigensystems, and `reductions` for
+ordered histogram replay. Clamp and stretch intensities directly on `View`. Python and .NET keep their own call names.
 
 The [shared types](docs/API.md#vector-fields-and-complex-samples) describe
 the storage. For example, `Vector3<&[f32]>` borrows the X, Y and Z

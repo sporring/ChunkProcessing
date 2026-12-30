@@ -103,7 +103,7 @@ fn calls(folder: &Path, case: &str) -> Result<()> {
             for i in 0..7 {
                 dst.fill(f32::NAN);
                 let start = Instant::now();
-                median::median_into(
+                median::median_with_workspace_into(
                     View::new(&src, shape)?,
                     2,
                     &mut work,
@@ -139,7 +139,7 @@ fn calls(folder: &Path, case: &str) -> Result<()> {
         for i in 0..7 {
             labels.fill(u32::MAX);
             let start = Instant::now();
-            let count = morphology::label_into(
+            let count = morphology::label_with_workspace_into(
                 View::new(&mask, shape)?,
                 1,
                 &mut parents,

@@ -1,6 +1,6 @@
 //! Two writable spans for equalization. Validate every pair before borrowing.
 use super::*;
-use chunkprocessing::{intensity, noise};
+use chunkprocessing::{noise, reductions::HistogramView};
 
 fn failure(error: chunkprocessing::ImageError) -> i32 {
     match error {
@@ -43,14 +43,26 @@ pub unsafe extern "C" fn cp_v1_prepare_equalization(
         // SAFETY: input checks both ranges before either output is borrowed.
         unsafe {
             let counts = input(counts, n, &a, &b)?;
-            intensity::prepare_equalization(
-                counts,
-                slice::from_raw_parts_mut(prefix, np),
-                slice::from_raw_parts_mut(rank, nr),
-            )
-            .map_err(failure)
+            HistogramView::integer(0, counts)
+                .map_err(failure)?
+                .prepare_equalization(
+                    slice::from_raw_parts_mut(prefix, np),
+                    slice::from_raw_parts_mut(rank, nr),
+                )
+                .map_err(failure)
         }
     })
+}
+
+// Dense layouts derive the first bin from the destination type.
+// Explicit buffers retain their native key type or Float64 left edges.
+macro_rules! histogram {
+    ($t:ty, $counts:expr) => {
+        HistogramView::dense::<$t>($counts)
+    };
+    ($t:ty, $counts:expr, $keys:expr) => {
+        HistogramView::explicit($keys, $counts)
+    };
 }
 
 macro_rules! equalize {
@@ -81,8 +93,8 @@ macro_rules! equalize {
                     $(let $keys = input($keys, nkeys, &a, &b)?;)?
                     let counts = input(counts, nc, &a, &b)?;
                     let prefix = input(prefix, np, &a, &b)?;
-                    intensity::$op(
-                        x, $($keys,)? counts, prefix,
+                    histogram!($t,counts $(,$keys)?).map_err(failure)?.$op(
+                        x,prefix,
                         slice::from_raw_parts_mut(rank, nr),
                         if len == 0 { &mut [] } else { slice::from_raw_parts_mut(dst, len) },
                     ).map_err(failure)
@@ -128,7 +140,7 @@ macro_rules! prepared_dense {
                     } else {
                         slice::from_raw_parts_mut(dst, len)
                     };
-                    intensity::equalize_prepared_dense_into(x, p, r, y).map_err(failure)
+                    HistogramView::equalize_prepared_dense_into(x, p, r, y).map_err(failure)
                 }
             })
         }

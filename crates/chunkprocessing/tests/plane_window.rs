@@ -47,7 +47,7 @@ fn reuse_a_nonzero_origin_across_kernels_and_output_planes() {
     let owners = [90., 1., 7., 3., 5., 80.].map(|x| vec![x as f32]);
     let src = PlaneWindow::from_owners(Shape::new([10, 1, 1]).unwrap(), 2, &owners).unwrap();
     assert_eq!(src.plane(4).unwrap().as_ptr(), owners[2].as_ptr());
-    for (z, sum, median, gradient, second) in [(4, 20., 3., -1., -10.), (5, 32., 5., 1., 6.)] {
+    for (z, sum, median, gradient, second) in [(4, 20., 3., 1., -10.), (5, 32., 5., -1., 6.)] {
         let mut out = [99.];
         convolve_plane_into(
             src,

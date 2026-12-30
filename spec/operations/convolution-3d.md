@@ -19,8 +19,8 @@ turns one operation into the other, including the floating-point summation order
 
 The original StackProcessing convention was correlation. To preserve a
 sampling-order stencil, use correlation or reverse the kernel once when
-preparing it for convolution. Existing finite-difference stencils use
-correlation to preserve their published signs. Symmetric smoothers are unchanged.
+preparing it for convolution. The [partial derivative stencils](filters.md#derivatives) use
+convolution order and give a positive first derivative on an increasing ramp. Symmetric smoothers are unchanged.
 
 ## Prepared fixed and separable kernels
 
@@ -28,7 +28,11 @@ correlation to preserve their published signs. Symmetric smoothers are unchanged
 `Kernel::separable(kernels)` borrows three one-dimensional kernels in
 **execution order X, Y, Z**. Pass `[kx, ky, kz]`, where each slice has an
 odd number of finite coefficients. The lengths may differ.
-Both offer `convolve(src, dst)` for a complete image. After validating the
+For one direction use `Kernel::axis(axis, taps)?`. Choose a [boundary](boundary.md)
+with `.boundary(rule)` or `.boundaries([z, y, x])`. The default is constant zero.
+All prepared kernels offer `convolve(src, dst)` and `correlate(src, dst)`
+for a complete image. The corresponding `_with_workspace` and `_windowed`
+methods use the same domain and workspace conventions. After validating the
 views, allocate exactly `required_workspace(src.shape())?` sample elements
 when nonzero, releasing them on return. For caller storage use
 `convolve_with_workspace(src, work, dst)` or `convolve_windowed(src, work, dst)`.
@@ -36,9 +40,9 @@ Preparation and both explicit forms allocate nothing. All three forms
 borrow the destination and produce identical samples. The fixed form
 uses zero scratch and the existing full-kernel operation. The separable
 form takes full XY output slabs and needs the clipped Z radius on each
-side. It uses one XY temporary and min(depth, kz.len()) rolling XY planes.
+side, or the full Z axis when periodic support wraps. It uses one XY temporary and min(depth, kz.len()) rolling XY planes.
 Use checked size arithmetic and reject insufficient coverage or scratch
-before mutation. Passes follow the single-axis zero-exterior fused ordering
+before mutation. Passes extend each input independently, follow the single-axis fused ordering
 and store in the image type after **each** pass, even for one-tap kernels.
 This can differ from one outer-product convolution with a single store.
 Test asymmetric kernels, wide supports, seams, integer ties, invalid kernels
@@ -48,8 +52,8 @@ and guard storage against independent sums and sequential axis calls.
 
 The crate exports `ConvolutionSample` with an associated `Weight` type.
 All calls take samples and a disjoint destination of the same type.
-They run synchronously without allocating, copying a halo or converting
-an image. The sample type selects arithmetic at compile time.
+The free functions below use zero exterior and run synchronously without
+allocating, copying a halo or converting an image. The sample type selects arithmetic at compile time.
 
 ```text
 convolve_into<T: ConvolutionSample>(src: View<T, 3>, kernel: View<T::Weight, 3>,

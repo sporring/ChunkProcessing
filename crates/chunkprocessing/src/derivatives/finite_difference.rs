@@ -1,14 +1,84 @@
 //! Finite differences on a ZYX volume, window or plane.
 use crate::{
-    correlate_windowed_into, region::Result, view::matching, Boundary, ImageError, PlaneWindow,
-    SymmetricMatrix3, Vector3, View, ViewMut, Window,
+    convolution::{Axis, Kernel},
+    region::Result,
+    view::matching,
+    Boundary, ImageError, PlaneWindow, SymmetricMatrix3, Vector3, View, ViewMut, Window,
 };
+
+/// Differentiate a Float32 image along one axis with a centered finite difference.
+///
+/// The kernel borrows fixed coefficients and needs no scratch storage. The
+/// first derivative of a rising unit ramp is +1 away from the boundary.
+///
+/// ```
+/// use chunkprocessing::{convolution::Axis, derivatives::Partial, Boundary, Shape, View, ViewMut};
+/// let shape = Shape::new([1, 1, 3])?;
+/// let dx = Partial::new(Axis::X, 1)?.boundary(Boundary::Nearest);
+/// let mut dst = [0.; 3];
+/// dx.convolve(View::new(&[1., 2., 3.], shape)?, ViewMut::new(&mut dst, shape)?)?;
+/// assert_eq!(dst, [0.5, 1., 0.5]);
+/// # Ok::<(), chunkprocessing::ImageError>(())
+/// ```
+pub struct Partial(Kernel<'static, f32>);
+
+impl Partial {
+    /// Select a centered stencil at unit sample spacing with zero exterior.
+    ///
+    /// * `axis` — Spatial coordinate along which to differentiate.
+    /// * `order` — Derivative order from 1 through 6.
+    pub fn new(axis: Axis, order: usize) -> Result<Self> {
+        // Convolution order. A positive offset in the kernel samples a lower index.
+        let taps: &'static [f32] = match order {
+            1 => &[0.5, 0., -0.5],
+            2 => &[1., -2., 1.],
+            3 => &[0.5, -1., 0., 1., -0.5],
+            4 => &[1., -4., 6., -4., 1.],
+            5 => &[0.5, -2., 2.5, 0., -2.5, 2., -0.5],
+            6 => &[1., -6., 15., -20., 15., -6., 1.],
+            _ => return Err(ImageError::Kernel),
+        };
+        Ok(Self(Kernel::axis(axis, taps)?))
+    }
+
+    /// Choose how to extend the image at both ends of the selected axis.
+    ///
+    /// * `boundary` — Extension rule. A constant fill must be finite.
+    #[must_use]
+    pub fn boundary(self, boundary: Boundary) -> Self {
+        Self(self.0.boundary(boundary))
+    }
+
+    /// Set exterior rules from a shared image boundary configuration.
+    ///
+    /// * `boundaries` — Rules in ZYX order. Only the derivative axis needs neighbors.
+    #[must_use]
+    pub fn boundaries(self, boundaries: [Boundary; 3]) -> Self {
+        Self(self.0.boundaries(boundaries))
+    }
+
+    /// Compute the partial derivative over a complete image.
+    ///
+    /// * `src` — Full ZYX input image.
+    /// * `dst` — Writable image with the same shape.
+    pub fn convolve(&self, src: View<f32, 3>, dst: ViewMut<f32, 3>) -> Result<()> {
+        self.convolve_windowed(matching(src, &dst)?, dst)
+    }
+
+    /// Differentiate the requested region without copying the input halo.
+    ///
+    /// * `src` — Input window covering the stencil, including any wrapped neighbors.
+    /// * `dst` — Output view defining the requested global region.
+    pub fn convolve_windowed(&self, src: Window<f32, 3>, dst: ViewMut<f32, 3>) -> Result<()> {
+        self.0.convolve_windowed(src, &mut [], dst)
+    }
+}
 
 /// Compute a partial derivative along one axis of a complete image.
 ///
 /// Samples outside the image count as zero. The first-order stencil
-/// computes `(previous - next) / 2`, so a rising ramp gives a negative
-/// interior result. Use [`partial_windowed_into`] for a subregion.
+/// computes `(next - previous) / 2`, so a rising ramp gives a positive
+/// interior result. Use [Partial] to choose a different exterior and [`partial_windowed_into`] for a subregion.
 ///
 /// # Arguments
 ///
@@ -27,7 +97,7 @@ use crate::{
 /// let src = View::new(&[1.0, 2.0, 3.0], shape)?;
 /// let mut dst = [0.0; 3];
 /// partial_into(src, 2, 1, ViewMut::new(&mut dst, shape)?)?;
-/// assert_eq!(dst, [-1.0, -1.0, 1.0]);
+/// assert_eq!(dst, [1.0, 1.0, -1.0]);
 /// # Ok(())
 /// # }
 /// ```
@@ -56,31 +126,22 @@ pub fn partial_windowed_into(
     order: usize,
     dst: ViewMut<f32, 3>,
 ) -> Result<()> {
-    let taps: &[f32] = match order {
-        1 => &[0.5, 0., -0.5],
-        2 => &[1., -2., 1.],
-        3 => &[0.5, -1., 0., 1., -0.5],
-        4 => &[1., -4., 6., -4., 1.],
-        5 => &[0.5, -2., 2.5, 0., -2.5, 2., -0.5],
-        6 => &[1., -6., 15., -20., 15., -6., 1.],
-        _ => return Err(ImageError::Kernel),
-    };
-    let mut shape = [1; 3];
-    *shape.get_mut(axis).ok_or(ImageError::Axis)? = taps.len() as u64;
-    correlate_windowed_into(src, View::new(taps, crate::Shape::new(shape)?)?, dst)
+    let axis = *[Axis::Z, Axis::Y, Axis::X]
+        .get(axis)
+        .ok_or(ImageError::Axis)?;
+    Partial::new(axis, order)?.convolve_windowed(src, dst)
 }
 
 /// Estimate how quickly image intensity changes along X, Y and Z at each voxel.
 ///
-/// Each component uses the centered difference `(previous - next) / 2`
+/// Each component uses the centered difference `(next - previous) / 2`
 /// with unit voxel spacing. For example, if intensity increases by one
-/// per step along X, the interior X component is `-1`.
+/// per step along X, the interior X component is `+1`.
 ///
 /// # Arguments
 ///
 /// * `src` — Complete input view in logical array order. The last axis is X.
-/// * `boundary` — Use `Boundary::Zero` or `Boundary::Nearest` in XY. The Z exterior is zero.
-///   Other modes return `ImageError::Kernel` before writing.
+/// * `boundary` — Physical XY extension rule. The Z exterior is zero.
 /// * `dst` — Three output views in X, Y, Z order, all covering the same region.
 pub fn gradient_into(
     src: View<f32, 3>,
@@ -99,8 +160,7 @@ pub fn gradient_into(
 /// # Arguments
 ///
 /// * `src` — Complete input view in logical array order. The last axis is X.
-/// * `boundary` — Use `Boundary::Zero` or `Boundary::Nearest` in XY. The Z exterior is zero.
-///   Other modes return `ImageError::Kernel` before writing.
+/// * `boundary` — Physical XY extension rule. The Z exterior is zero.
 /// * `dst` — Six separate writable fields in XX, XY, XZ, YY, YZ, ZZ order.
 pub fn hessian_into(
     src: View<f32, 3>,
@@ -115,8 +175,7 @@ pub fn hessian_into(
 /// # Arguments
 ///
 /// * `src` — Complete input view in logical array order. The last axis is X.
-/// * `boundary` — Use `Boundary::Zero` or `Boundary::Nearest` in XY. The Z exterior is zero.
-///   Other modes return `ImageError::Kernel` before writing.
+/// * `boundary` — Physical XY extension rule. The Z exterior is zero.
 /// * `dst` — Writable view of the target shape, with one result per output position.
 pub fn laplacian_into(src: View<f32, 3>, boundary: Boundary, dst: ViewMut<f32, 3>) -> Result<()> {
     laplacian_windowed_into(matching(src, &dst)?, boundary, dst)
@@ -136,7 +195,7 @@ macro_rules! operation {
             z: usize,
             dst: $output,
         ) -> Result<()> {
-            compute(src, z, Boundary::Zero, dst)
+            compute(src, z, Boundary::Constant(0.), dst)
         }
     };
 }
@@ -146,7 +205,7 @@ operation!(
     "Estimate the X, Y and Z components of the intensity gradient on one XY plane.
 
 Use the adjacent planes for the Z derivative and zero outside the volume.
-As in [`gradient_into`], a unit rise along X gives an interior X component of −1."
+As in [`gradient_into`], a unit rise along X gives an interior X component of +1."
 );
 /// Compute the six second derivatives that describe local curvature on one XY plane.
 /// Use zero outside the volume and the same component order as [`hessian_into`].
@@ -161,7 +220,7 @@ pub fn hessian_plane_into(
     z: usize,
     dst: SymmetricMatrix3<&mut [f32]>,
 ) -> Result<()> {
-    hessian_plane_with_boundary_into(src, z, Boundary::Zero, dst)
+    hessian_plane_with_boundary_into(src, z, Boundary::Constant(0.), dst)
 }
 operation!(
     laplacian_plane_into,
@@ -173,7 +232,7 @@ Use the adjacent planes for the Z term and zero outside the volume."
 
 #[inline]
 fn first(a: f32, b: f32) -> f32 {
-    (-0.5f32).mul_add(b, 0.5 * a)
+    0.5f32.mul_add(b, -0.5 * a)
 }
 
 #[inline]
@@ -226,8 +285,7 @@ macro_rules! bounded {
         ///
         /// * `src` — Center plane and its immediate Z neighbors, clipped to the volume.
         /// * `z` — Global plane index, starting at zero.
-        /// * `boundary` — Use `Boundary::Zero` or `Boundary::Nearest` in XY. The Z exterior is zero.
-        ///   Other modes return `ImageError::Kernel` before writing.
+        /// * `boundary` — Physical XY extension rule. The Z exterior is zero.
         /// * `dst` — One full XY plane per result component.
         pub fn $name(
             src: PlaneWindow<'_, f32, impl AsRef<[f32]>>,
@@ -242,19 +300,18 @@ macro_rules! bounded {
 bounded!(
     gradient_plane_with_boundary_into,
     Vector3<&mut [f32]>,
-    "Estimate the intensity gradient on one XY plane using zero or repeated edge values.
+    "Estimate the intensity gradient on one XY plane using the selected XY exterior.
 
 The X, Y and Z components follow the sign convention of [`gradient_plane_into`]."
 );
-/// Compute the six Hessian components on one XY plane using zero or repeated edge values.
+/// Compute the six Hessian components on one XY plane using the selected XY exterior.
 /// The rule applies only in X and Y. Samples beyond the volume in Z count as zero.
 ///
 /// # Arguments
 ///
 /// * `src` — Borrowed planes covering the clipped support at z.
 /// * `z` — Global zero-based index of the output plane.
-/// * `boundary` — Use `Boundary::Zero` or `Boundary::Nearest` in XY. The Z exterior is zero.
-///   Other modes return `ImageError::Kernel` before writing.
+/// * `boundary` — Physical XY extension rule. The Z exterior is zero.
 /// * `dst` — Six separate writable fields in XX, XY, XZ, YY, YZ, ZZ order.
 pub fn hessian_plane_with_boundary_into(
     src: PlaneWindow<'_, f32, impl AsRef<[f32]>>,
@@ -267,7 +324,7 @@ pub fn hessian_plane_with_boundary_into(
 bounded!(
     laplacian_plane_with_boundary_into,
     [&mut [f32]; 1],
-    "Compute the Laplacian on one XY plane using zero or repeated edge values."
+    "Compute the Laplacian on one XY plane using the selected XY exterior."
 );
 
 fn compute<const N: usize>(
@@ -276,7 +333,7 @@ fn compute<const N: usize>(
     boundary: Boundary,
     dst: [&mut [f32]; N],
 ) -> Result<()> {
-    let replicate = boundary.replicate_xy()?;
+    boundary.validate()?;
     let [d, h, w] = src.plane_extents();
     if z >= d || dst.iter().any(|a| a.len() != h * w) {
         return Err(ImageError::Coverage);
@@ -288,7 +345,7 @@ fn compute<const N: usize>(
     for (slot, input) in planes[usize::from(z == 0)..].iter_mut().zip(inputs) {
         *slot = input.as_ref();
     }
-    stencil(planes, h, w, replicate, dst);
+    stencil(planes, h, w, boundary, dst);
     Ok(())
 }
 
@@ -298,8 +355,7 @@ fn compute<const N: usize>(
 /// # Arguments
 ///
 /// * `src` — Logical source with all interior neighbors required for the destination region.
-/// * `boundary` — Use `Boundary::Zero` or `Boundary::Nearest` in XY. The Z exterior is zero.
-///   Other modes return `ImageError::Kernel` before writing.
+/// * `boundary` — Physical XY extension rule. The Z exterior is zero.
 /// * `dst` — Three output views in X, Y, Z order, all covering the same region.
 pub fn gradient_windowed_into(
     src: Window<f32, 3>,
@@ -314,8 +370,7 @@ pub fn gradient_windowed_into(
 /// # Arguments
 ///
 /// * `src` — Logical source with all interior neighbors required for the destination region.
-/// * `boundary` — Use `Boundary::Zero` or `Boundary::Nearest` in XY. The Z exterior is zero.
-///   Other modes return `ImageError::Kernel` before writing.
+/// * `boundary` — Physical XY extension rule. The Z exterior is zero.
 /// * `dst` — Six separate writable fields in XX, XY, XZ, YY, YZ, ZZ order.
 pub fn hessian_windowed_into(
     src: Window<f32, 3>,
@@ -329,8 +384,7 @@ pub fn hessian_windowed_into(
 /// # Arguments
 ///
 /// * `src` — Logical source with all interior neighbors required for the destination region.
-/// * `boundary` — Use `Boundary::Zero` or `Boundary::Nearest` in XY. The Z exterior is zero.
-///   Other modes return `ImageError::Kernel` before writing.
+/// * `boundary` — Physical XY extension rule. The Z exterior is zero.
 /// * `dst` — Output view defining the requested global region.
 pub fn laplacian_windowed_into(
     src: Window<f32, 3>,
@@ -345,7 +399,7 @@ fn interval<const N: usize>(
     boundary: Boundary,
     mut dst: [ViewMut<f32, 3>; N],
 ) -> Result<()> {
-    let replicate = boundary.replicate_xy()?;
+    boundary.validate()?;
     let out = dst[0].region();
     let [depth, h, w] = src.shape().extents();
     if out.shape().extents()[1..] != [h, w] || dst.iter().any(|v| v.region() != out) {
@@ -363,7 +417,7 @@ fn interval<const N: usize>(
         let targets = fields
             .each_mut()
             .map(|v| &mut v.as_deref_mut().unwrap()[i * area..(i + 1) * area]);
-        stencil(planes, h as usize, w as usize, replicate, targets);
+        stencil(planes, h as usize, w as usize, boundary, targets);
     }
     Ok(())
 }
@@ -372,7 +426,7 @@ fn stencil<const N: usize>(
     planes: [&[f32]; 3],
     h: usize,
     w: usize,
-    replicate: bool,
+    boundary: Boundary,
     mut dst: [&mut [f32]; N],
 ) {
     for y in 0..h {
@@ -381,17 +435,11 @@ fn stencil<const N: usize>(
             pixel(
                 |dz, dy, dx| {
                     // Resolve each coordinate independently for mixed XY/XZ/YZ.
-                    let (i, j) = if replicate {
-                        (
-                            x.saturating_add_signed(dx).min(w - 1),
-                            y.saturating_add_signed(dy).min(h - 1),
-                        )
-                    } else {
-                        let (i, j) = (x.wrapping_add_signed(dx), y.wrapping_add_signed(dy));
-                        if i >= w || j >= h {
-                            return 0.;
-                        }
-                        (i, j)
+                    let Some(i) = boundary.offset(x, dx as i64, w) else {
+                        return boundary.fill() as f32;
+                    };
+                    let Some(j) = boundary.offset(y, dy as i64, h) else {
+                        return boundary.fill() as f32;
                     };
                     planes[(dz + 1) as usize]
                         .get(j * w + i)

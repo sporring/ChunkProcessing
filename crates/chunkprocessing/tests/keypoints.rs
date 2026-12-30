@@ -183,7 +183,7 @@ fn physical_xy_edges_do_not_replace_z_neighbors() {
         let n = h * w;
         let src: Vec<_> = (0..n).map(|i| i as f32 + 1.).collect();
         let taps = [1., 2., 3., 5., 8., 13., 21.];
-        for boundary in [Nearest, Zero] {
+        for boundary in [Nearest, Constant(0.)] {
             for axis in [Axis::X, Axis::Y] {
                 let mut out = vec![0.; n];
                 convolve_xy_plane_into(
@@ -229,13 +229,13 @@ fn physical_xy_edges_do_not_replace_z_neighbors() {
         for i in 0..n {
             assert_eq!(
                 g[0][i],
-                -0.5 * ((i % w > 0) as u8 as f32 + (i % w + 1 < w) as u8 as f32)
+                0.5 * ((i % w > 0) as u8 as f32 + (i % w + 1 < w) as u8 as f32)
             );
             assert_eq!(
                 g[1][i],
-                -0.5 * w as f32 * ((i >= w) as u8 as f32 + (i + w < n) as u8 as f32)
+                0.5 * w as f32 * ((i >= w) as u8 as f32 + (i + w < n) as u8 as f32)
             );
-            assert_eq!(g[2][i], 3.);
+            assert_eq!(g[2][i], -3.);
         }
     }
 }
@@ -472,10 +472,8 @@ fn xy_stencils_validate_shared_boundary_before_writing() -> Result<(), chunkproc
     let table = [line.as_slice()];
     let planes = PlaneWindow::new(domain, 0, &table)?;
     for edge in [
-        Boundary::Periodic,
-        Boundary::Mirror,
-        Boundary::Reflect,
-        Boundary::Constant,
+        Boundary::Constant(f64::NAN),
+        Boundary::Constant(f64::INFINITY),
     ] {
         let mut out = [77.; 3];
         assert_eq!(

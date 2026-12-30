@@ -25,7 +25,7 @@ pub enum BinaryOp {
 /// let shape = Shape::new([1, 2, 3])?;
 /// let src = View::new(&[0u8, 1, 0, 0, 0, 0], shape)?;
 /// let mut out = [0; 6];
-/// ball.dilate(src, &mut [], ViewMut::new(&mut out, shape)?)?;
+/// ball.dilate(src, ViewMut::new(&mut out, shape)?)?;
 /// assert_eq!(out, [1, 1, 1, 0, 1, 0]);
 /// # Ok(())
 /// # }
@@ -263,7 +263,7 @@ impl BallPass {
         dst.fill(if max { T::LOW } else { T::HIGH });
         self.offsets(op, |[dx, dy, dz]| {
             super::combine(
-                (super::Boundary::Constant, T::default()),
+                super::Boundary::default(),
                 z.checked_add_signed(dz).and_then(&plane),
                 dst,
                 w,
@@ -715,6 +715,27 @@ impl Ball {
         })
     }
 
+    /// Filter a packed mask, reserving at most one temporary packed volume.
+    ///
+    /// # Arguments
+    ///
+    /// * `src` — Packed UInt64 rows with low X in the low bits and zero high padding.
+    /// * `filter` — Binary operation, including the order of its erosion and dilation passes.
+    /// * `dst` — Packed volume with the same logical shape as `src`.
+    #[inline]
+    pub fn apply_packed(
+        self,
+        src: BinaryView<'_, 3>,
+        filter: BinaryFilter,
+        dst: BinaryViewMut<'_, 3>,
+    ) -> Result<(), ImageError> {
+        if src.shape() != dst.shape() || src.into_packed().is_none() || !dst.is_packed() {
+            return Err(ImageError::Layout);
+        }
+        let mut work = crate::types::filled(self.packed_workspace_len(filter, src.shape())?, 0)?;
+        self.apply_packed_with_workspace(src, filter, &mut work, dst)
+    }
+
     /// Filter a packed binary volume with this ball without expanding it to a byte mask. Both
     /// views must use packed
     /// `u64` storage and agree on every pixel extent. Mismatched layouts return
@@ -729,7 +750,7 @@ impl Ball {
     /// * `scratch` — Separate `u64` buffer sized by [Self::packed_workspace_len]. Identity needs no
     ///   scratch.
     /// * `dst` — Packed volume with the same logical shape as `src`.
-    pub fn apply_packed(
+    pub fn apply_packed_with_workspace(
         self,
         src: BinaryView<'_, 3>,
         filter: BinaryFilter,
@@ -828,7 +849,7 @@ impl Ball {
     /// * `work` — Exclusive element storage sized by required_workspace for this operation and
     ///   shape. Reuse after the call returns.
     /// * `dst` — Writable view of the target shape, with one result per output position.
-    pub fn apply<T: GreySample>(
+    pub fn apply_with_workspace<T: GreySample>(
         &self,
         src: View<T, 3>,
         op: Operation,

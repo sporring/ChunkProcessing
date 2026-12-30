@@ -5,16 +5,15 @@ use super::*;
 /// Dilation reverses the offsets, while maximum uses them directly.
 ///
 /// ```
-/// use chunkprocessing::{Shape, morphology::{Operation, Rectangle}, Boundary, View, ViewMut};
+/// use chunkprocessing::{Shape, morphology::Rectangle, Boundary, View, ViewMut};
 /// # fn main() -> Result<(), chunkprocessing::ImageError> {
 /// let rect = Rectangle {
-///     size: [1, 1, 2], anchor: [0; 3], boundary: Boundary::Nearest, cval: 0u16,
+///     size: [1, 1, 2], anchor: [0; 3], boundary: Boundary::<u16>::Nearest,
 /// };
 /// let shape = Shape::new([1, 1, 4])?;
 /// let src = View::new(&[2, 7, 1, 5], shape)?;
 /// let mut out = [0; 4];
-/// let mut work = vec![0; rect.required_workspace(Operation::Dilation, src.shape())?];
-/// rect.dilate(src, &mut work, ViewMut::new(&mut out, shape)?)?;
+/// rect.dilate(src, ViewMut::new(&mut out, shape)?)?;
 /// assert_eq!(out, [2, 7, 7, 5]);
 /// # Ok(())
 /// # }
@@ -25,9 +24,7 @@ pub struct Rectangle<T> {
     /// Zero-based position of the center vote along each axis.
     pub anchor: [usize; 3],
     /// Border rule at the physical domain.
-    pub boundary: Boundary,
-    /// Exterior sample used by constant extension.
-    pub cval: T,
+    pub boundary: Boundary<T>,
 }
 
 impl<T: GreySample> Rectangle<T> {
@@ -66,7 +63,7 @@ impl<T: GreySample> Rectangle<T> {
     /// * `work` — Exclusive element storage sized by required_workspace for this operation and
     ///   shape. Reuse after the call returns.
     /// * `dst` — Writable view of the target shape, with one result per output position.
-    pub fn apply(
+    pub fn apply_with_workspace(
         &self,
         src: View<T, 3>,
         op: Operation,
@@ -89,6 +86,29 @@ impl<T: GreySample> Rectangle<T> {
         Ok(())
     }
 
+    /// Select rectangular extrema and convert once to the output type.
+    ///
+    /// # Arguments
+    ///
+    /// * `src` — Complete input view in logical array order. The last axis is X.
+    /// * `op` — Requested rank or morphology operation.
+    /// * `dst` — Writable view of the target shape, with one result per output position.
+    #[inline]
+    pub fn rank<U: RankOutput<T>>(
+        &self,
+        src: View<T, 3>,
+        op: Operation,
+        dst: ViewMut<U, 3>,
+    ) -> Result<()> {
+        let mut dst = dst;
+        dense_pair(src, &mut dst)?;
+        let mut work = crate::types::filled(
+            self.required_workspace(op, src.shape())?,
+            Default::default(),
+        )?;
+        self.rank_with_workspace(src, op, &mut work, dst)
+    }
+
     /// Select rectangular extrema in the source type and convert at the final store.
     ///
     /// # Arguments
@@ -98,14 +118,39 @@ impl<T: GreySample> Rectangle<T> {
     /// * `work` — Exclusive element storage sized by required_workspace for this operation and
     ///   shape. Reuse after the call returns.
     /// * `dst` — Writable view of the target shape, with one result per output position.
-    pub fn rank<U: RankOutput<T>>(
+    pub fn rank_with_workspace<U: RankOutput<T>>(
         &self,
         src: View<T, 3>,
         op: Operation,
         work: &mut [T],
         dst: ViewMut<U, 3>,
     ) -> Result<()> {
-        self.apply_ordered(src, op, [2, 1, 0].map(|a| (a, self.boundary)), work, dst)
+        self.apply_ordered_with_workspace(src, op, [2, 1, 0].map(|a| (a, self.boundary)), work, dst)
+    }
+
+    /// Filter in the requested axis order with a separate boundary rule per pass.
+    ///
+    /// # Arguments
+    ///
+    /// * `src` — Complete input view in logical array order. The last axis is X.
+    /// * `op` — Requested rank or morphology operation.
+    /// * `passes` — Axis and boundary pairs in execution order.
+    /// * `dst` — Writable view of the target shape, with one result per output position.
+    #[inline]
+    pub fn apply_ordered<U: RankOutput<T>>(
+        &self,
+        src: View<T, 3>,
+        op: Operation,
+        passes: [(usize, Boundary<T>); 3],
+        dst: ViewMut<U, 3>,
+    ) -> Result<()> {
+        let mut dst = dst;
+        dense_pair(src, &mut dst)?;
+        let mut work = crate::types::filled(
+            self.required_workspace(op, src.shape())?,
+            Default::default(),
+        )?;
+        self.apply_ordered_with_workspace(src, op, passes, &mut work, dst)
     }
 
     /// Apply rectangular extrema in the given axis permutation, with an independent border rule per pass.
@@ -118,11 +163,11 @@ impl<T: GreySample> Rectangle<T> {
     /// * `work` — Exclusive element storage sized by required_workspace for this operation and
     ///   shape. Reuse after the call returns.
     /// * `dst` — Writable view of the target shape, with one result per output position.
-    pub fn apply_ordered<U: RankOutput<T>>(
+    pub fn apply_ordered_with_workspace<U: RankOutput<T>>(
         &self,
         src: View<T, 3>,
         op: Operation,
-        passes: [(usize, Boundary); 3],
+        passes: [(usize, Boundary<T>); 3],
         work: &mut [T],
         mut dst: ViewMut<U, 3>,
     ) -> Result<()> {
@@ -143,7 +188,7 @@ impl<T: GreySample> Rectangle<T> {
         src: &[T],
         dst: &mut [U],
         work: &mut [T],
-        passes: [(usize, Boundary); 3],
+        passes: [(usize, Boundary<T>); 3],
     ) -> Result<()> {
         let work = work
             .get_mut(..self.required_workspace(op, shape)?)
@@ -179,10 +224,7 @@ impl<T: GreySample> Rectangle<T> {
                 if k >= period {
                     left = 0;
                     right = period - 1;
-                } else if matches!(
-                    boundary,
-                    Boundary::Nearest | Boundary::Constant | Boundary::Zero
-                ) {
+                } else if matches!(boundary, Boundary::Nearest | Boundary::Constant(_)) {
                     left = left.min(len);
                     right = right.min(len);
                 }
@@ -205,7 +247,7 @@ impl<T: GreySample> Rectangle<T> {
                         let border = |offset| {
                             boundary
                                 .offset(0, offset, len)
-                                .map_or(boundary.fill(self.cval), read)
+                                .map_or(boundary.fill(), read)
                         };
                         for (j, v) in line[..left].iter_mut().enumerate() {
                             *v = border(j as i64 - left as i64);

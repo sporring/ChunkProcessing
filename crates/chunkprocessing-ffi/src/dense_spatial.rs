@@ -32,7 +32,7 @@ unsafe fn labels<T: OrderedSample, L: morphology::Label>(
     let view = View::new(src, shape).map_err(|_| INVALID)?;
     // SAFETY: exclusive spans checked above, including the scalar result.
     unsafe {
-        let n = chunkprocessing::morphology::label_into(
+        let n = chunkprocessing::morphology::label_with_workspace_into(
             view,
             k,
             slice::from_raw_parts_mut(work, len),
@@ -123,7 +123,7 @@ macro_rules! segmentation {
                 ])?;
                 // SAFETY: ranges checked above. A trailing incomplete triple is unused.
                 unsafe {
-                    morphology::edt_into(
+                    morphology::edt_with_workspace_into(
                         View::new(slice::from_raw_parts(src, size(n)?), shape)
                             .map_err(|_| INVALID)?,
                         slice::from_raw_parts_mut(work.cast(), size(len)? / 3),
@@ -343,7 +343,7 @@ float_bounds!(cp_v1_float_bounds_f32, f32);
 float_bounds!(cp_v1_float_bounds_f64, f64);
 
 macro_rules! spline {
-    ($name:ident,$t:ty) => {spline!($name,$t,resample_into);};
+    ($name:ident,$t:ty) => {spline!($name,$t,resample_with_workspace_into);};
     ($name:ident,$t:ty,$apply:ident $(,$steps:ident)?) => {
         /// # Safety
         /// Provide immutable samples and mapping arrays, exclusive output and coefficients.
@@ -417,7 +417,7 @@ macro_rules! spatial {
         sample!($strided, $t, false, resample_strided_into, steps);
         $(
             spline!($spline, $t);
-            spline!($spline_steps, $t, resample_strided_into, steps);
+            spline!($spline_steps, $t, resample_strided_with_workspace_into, steps);
         )?
     };
 }

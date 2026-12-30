@@ -4,16 +4,18 @@ use crate::{
     ViewMut, Window,
 };
 
-use super::{rolling, GaussianOptions, GaussianSupport, PassOrder, Precision};
+use super::{rolling, GaussianNumerics, GaussianSupport, PassOrder, Precision};
 
 /// Separable smoothing with reusable normalized taps, indexed in ZYX order.
 ///
-/// Start with [Self::new] and [Self::apply] for a complete image.
-/// [Self::apply_windowed] uses the same taps across independently owned planes.
-/// Use [Self::boundary] to change only the exterior, or [Self::with_options]
-/// to select support, pass order, precision and integer conversion separately.
+/// Start with [Self::new] and [Self::convolve] for a complete image.
+/// [Self::convolve_windowed] uses the same taps across independently owned planes.
+/// Use [Self::boundary] for a common exterior rule or [Self::boundaries] for
+/// different rules on each axis. [Self::with_options] sets support, pass order,
+/// precision and integer conversion independently of the exterior.
 pub struct Gaussian {
-    pub(super) options: GaussianOptions,
+    pub(super) numerics: GaussianNumerics,
+    pub(crate) boundaries: [Boundary; 3],
     pub(crate) weights: [Vec<f64>; 3],
 }
 
@@ -95,8 +97,14 @@ fn coefficient(sigma: f64, offset: usize) -> f64 {
     if offset == 0 {
         return 1.;
     }
+    let variance = sigma * sigma;
+    // At any positive integer offset a subnormal variance gives zero
+    // weight in Float64. Avoid dividing by a rounded-to-zero variance.
+    if variance < f64::MIN_POSITIVE {
+        return 0.;
+    }
     let d = offset as f64;
-    (-0.5 / (sigma * sigma) * (d * d)).exp()
+    (-0.5 / variance * (d * d)).exp()
 }
 
 fn width(radius: usize) -> Result<usize> {
@@ -106,16 +114,16 @@ fn width(radius: usize) -> Result<usize> {
         .ok_or(ImageError::Overflow)
 }
 
-fn weights(sigma: f64, radius: Option<usize>, options: GaussianOptions) -> Result<Vec<f64>> {
+fn weights(sigma: f64, radius: Option<usize>, numerics: GaussianNumerics) -> Result<Vec<f64>> {
     if !sigma.is_finite() || sigma < 0. {
         return Err(ImageError::Kernel);
     }
-    let count = match (radius, options.support) {
+    let count = match (radius, numerics.support) {
         (Some(r), _) => width(r)?,
         (None, GaussianSupport::Compact) => GaussianPass::new(sigma, None)?.tap_count(),
         (None, GaussianSupport::FourSigma) => width((4. * sigma + 0.5) as usize)?,
     };
-    if options.support == GaussianSupport::Compact && count > i32::MAX as usize {
+    if numerics.support == GaussianSupport::Compact && count > i32::MAX as usize {
         return Err(ImageError::Kernel);
     }
     if sigma == 0. {
@@ -125,7 +133,7 @@ fn weights(sigma: f64, radius: Option<usize>, options: GaussianOptions) -> Resul
     w.try_reserve_exact(count)
         .map_err(|_| ImageError::Overflow)?;
     w.resize(count, 0.);
-    match options.precision {
+    match numerics.precision {
         Precision::F32 => GaussianPass { sigma, count }.fill(&mut w)?,
         Precision::F64 => normalized_into(sigma, &mut w),
     }
@@ -163,90 +171,96 @@ fn pairwise_sum(values: &[f64]) -> f64 {
 }
 
 /// Smooth a complete image with a Gaussian filter, allocating coefficients and scratch for this
-/// call. See [Gaussian::apply] for reuse.
+/// call. See [Gaussian::convolve] for reuse.
 ///
 /// # Arguments
 ///
 /// * `src` — Complete input view in logical array order. The last axis is X.
 /// * `sigma` — ZYX standard deviations in samples. Zero skips the corresponding pass.
 /// * `radius` — Optional ZYX half widths, overriding the automatic support rule.
-/// * `options` — Boundary rule, pass order, support and arithmetic settings.
+/// * `numerics` — Pass order, support and arithmetic settings.
+/// * `boundary` — Exterior rule on every axis. Use [Gaussian] for different rules per axis.
 /// * `dst` — Writable view of the target shape, with one result per output position.
 pub fn gaussian_into<T: crate::Scalar>(
     src: View<T, 3>,
     sigma: [f64; 3],
     radius: Option<[usize; 3]>,
-    options: GaussianOptions,
+    numerics: GaussianNumerics,
+    boundary: Boundary,
     dst: ViewMut<T, 3>,
 ) -> Result<()> {
-    gaussian_windowed_into(matching(src, &dst)?, sigma, radius, options, dst)
+    gaussian_windowed_into(matching(src, &dst)?, sigma, radius, numerics, boundary, dst)
 }
 
 /// Apply Gaussian smoothing to the requested XY planes, allocating coefficients and scratch for
 /// this call.
 /// For repeated calls use [Gaussian::new], [Gaussian::required_workspace] and
-/// [Gaussian::apply_windowed] to reuse both.
+/// [Gaussian::convolve_windowed] to reuse both.
 ///
 /// # Arguments
 ///
 /// * `src` — Logical source with all interior neighbors required for the destination region.
 /// * `sigma` — ZYX standard deviations in samples. Zero skips the corresponding pass.
 /// * `radius` — Optional ZYX half widths, overriding the automatic support rule.
-/// * `options` — Boundary rule, pass order, support and arithmetic settings.
+/// * `numerics` — Pass order, support and arithmetic settings.
+/// * `boundary` — Exterior rule on every axis. Use [Gaussian] for different rules per axis.
 /// * `dst` — Output view defining the requested global region.
 pub fn gaussian_windowed_into<T: Pixel>(
     src: Window<T, 3>,
     sigma: [f64; 3],
     radius: Option<[usize; 3]>,
-    options: GaussianOptions,
+    numerics: GaussianNumerics,
+    boundary: Boundary,
     dst: ViewMut<T, 3>,
 ) -> Result<()> {
-    Gaussian::with_options(sigma, radius, options)?.apply_automatic(src, dst)
+    Gaussian::with_options(sigma, radius, numerics)?
+        .boundary(boundary)
+        .convolve_automatic(src, dst)
 }
 
 impl Gaussian {
-    /// Prepare separable ZYX smoothing with reflected edges, four-sigma
+    /// Prepare separable ZYX smoothing with zero exterior, four-sigma
     /// support, Float64 accumulation and truncating integer stores.
     ///
     /// # Arguments
     ///
     /// * `sigma` — ZYX standard deviations in samples. Zero skips the corresponding pass.
     pub fn new(sigma: [f64; 3]) -> Result<Self> {
-        Self::with_options(sigma, None, GaussianOptions::default())
+        Self::with_options(sigma, None, GaussianNumerics::default())
     }
 
-    /// Prepare Gaussian smoothing with explicit kernel, boundary and arithmetic settings. Sigma
-    /// (in samples) and optional radii are in ZYX order, independent of
-    /// pass order. An explicit radius overrides the support formula. Zero
-    /// sigma skips that axis. Integer conversion occurs after each active pass.
-    ///
-    /// Change only the integer rounding rule for a reflected three-tap filter.
+    /// Prepare a Gaussian filter with explicit numerical settings and zero exterior.
+    /// Integer conversion occurs after each active pass. Both input arrays use ZYX
+    /// order, even when the filter starts with X.
     ///
     /// # Arguments
     ///
     /// * `sigma` — ZYX standard deviations in samples. Zero skips the corresponding pass.
     /// * `radius` — Optional ZYX half widths, overriding the automatic support rule.
-    /// * `options` — Boundary rule, pass order, support and arithmetic settings.
+    /// * `numerics` — Pass order, support and arithmetic settings.
+    ///
+    /// This example changes only integer rounding for a three-tap filter with zero exterior.
     ///
     /// ```
-    /// use chunkprocessing::{Shape, Gaussian, GaussianOptions, Rounding, View, ViewMut};
+    /// use chunkprocessing::{Shape, Gaussian, GaussianNumerics, Rounding, View, ViewMut};
     /// let shape = Shape::new([1, 1, 3])?;
     /// let src = View::new(&[0u16, 2, 0], shape)?;
-    /// let options = GaussianOptions { rounding: Rounding::NearestEven, ..Default::default() };
-    /// let g = Gaussian::with_options([0., 0., 1.], Some([0, 0, 1]), options)?;
+    /// let numerics = GaussianNumerics { rounding: Rounding::NearestEven, ..Default::default() };
+    /// let g = Gaussian::with_options([0., 0., 1.], Some([0, 0, 1]), numerics)?;
     /// let mut out = [0; 3];
-    /// g.apply(src, ViewMut::new(&mut out, shape)?)?;
+    /// g.convolve(src, ViewMut::new(&mut out, shape)?)?;
     /// assert_eq!(out, [1, 1, 1]);
     /// # Ok::<(), chunkprocessing::ImageError>(())
     /// ```
     pub fn with_options(
         sigma: [f64; 3],
         radius: Option<[usize; 3]>,
-        options: GaussianOptions,
+        numerics: GaussianNumerics,
     ) -> Result<Self> {
-        let axis = |i: usize| weights(sigma[i], radius.map(|r| r[i]), options);
+        let axis = |i: usize| weights(sigma[i], radius.map(|r| r[i]), numerics);
         Ok(Self {
-            options,
+            numerics,
+            boundaries: [Boundary::default(); 3],
             weights: [axis(0)?, axis(1)?, axis(2)?],
         })
     }
@@ -259,8 +273,19 @@ impl Gaussian {
     /// * `boundary` — Extension rule at a physical image edge. Interior chunk seams require
     ///   real input samples.
     #[must_use]
-    pub fn boundary(mut self, boundary: Boundary) -> Self {
-        self.options.boundary = boundary;
+    pub fn boundary(self, boundary: Boundary) -> Self {
+        self.boundaries([boundary; 3])
+    }
+
+    /// Set a separate exterior rule for each spatial axis, replacing any previous rules.
+    /// The order is always ZYX, independent of the order of the filter passes.
+    ///
+    /// # Arguments
+    ///
+    /// * `boundaries` — Rules for Z, Y and X. Only the Z rule affects the required plane halo.
+    #[must_use]
+    pub fn boundaries(mut self, boundaries: [Boundary; 3]) -> Self {
+        self.boundaries = boundaries;
         self
     }
 
@@ -285,9 +310,10 @@ impl Gaussian {
     ///
     /// * `domain` — Full physical image shape, including parts outside the borrowed region.
     pub fn required_workspace(&self, domain: Shape<3>) -> Result<usize> {
+        self.validate_edges()?;
         let depth = domain.extents()[0];
         let [z, y, x] = self.weights.each_ref().map(|k| !k.is_empty());
-        let planes = match self.options.order {
+        let planes = match self.numerics.order {
             PassOrder::Xyz => {
                 let ring = if z && (x || y) {
                     depth.min(self.weights[0].len() as u64) as usize
@@ -305,7 +331,7 @@ impl Gaussian {
     ///
     /// This temporarily allocates [`Self::required_workspace`] sample elements.
     /// Identity and single-axis passes allocate nothing. Use
-    /// [`Self::apply_with_workspace`] to provide reusable storage.
+    /// [`Self::convolve_with_workspace`] to provide reusable storage.
     ///
     /// # Arguments
     ///
@@ -316,17 +342,19 @@ impl Gaussian {
     /// use chunkprocessing::{Shape, Gaussian, View, ViewMut};
     /// let shape = Shape::new([2, 2, 2])?;
     /// let src = View::new(&[1f32; 8], shape)?;
-    /// let g = Gaussian::new([1.; 3])?;
+    /// let g = Gaussian::new([1.; 3])?.boundary(chunkprocessing::Boundary::Reflect);
     /// let mut out = [0.; 8];
-    /// g.apply(src, ViewMut::new(&mut out, shape)?)?;
+    /// g.convolve(src, ViewMut::new(&mut out, shape)?)?;
     /// assert_eq!(out, [1.; 8]);
     /// # Ok::<(),chunkprocessing::ImageError>(())
     /// ```
-    pub fn apply<T: crate::Scalar>(&self, src: View<T, 3>, dst: ViewMut<T, 3>) -> Result<()> {
-        self.apply_automatic(matching(src, &dst)?, dst)
+    pub fn convolve<T: crate::Scalar>(&self, src: View<T, 3>, dst: ViewMut<T, 3>) -> Result<()> {
+        matching(src, &dst)?;
+        let mut work = crate::types::filled(self.required_workspace(src.shape())?, T::default())?;
+        self.convolve_with_workspace(src, &mut work, dst)
     }
 
-    fn apply_automatic<T: Pixel>(&self, src: Window<T, 3>, dst: ViewMut<T, 3>) -> Result<()> {
+    fn convolve_automatic<T: Pixel>(&self, src: Window<T, 3>, dst: ViewMut<T, 3>) -> Result<()> {
         let required = self.required(&src, dst.region())?;
         let mut work = crate::types::filled(self.required_workspace(src.shape())?, T::default())?;
         self.run(src, required, &mut work, dst)
@@ -340,13 +368,28 @@ impl Gaussian {
     /// * `work` — At least [`Self::required_workspace`] elements of the sample type.
     /// * `dst` — Writable image with the same shape as `src`.
     #[inline]
-    pub fn apply_with_workspace<T: crate::Scalar>(
+    pub fn convolve_with_workspace<T: crate::Scalar>(
         &self,
         src: View<T, 3>,
         work: &mut [T],
         dst: ViewMut<T, 3>,
     ) -> Result<()> {
-        self.apply_windowed(matching(src, &dst)?, work, dst)
+        self.validate_edges()?;
+        // Preserve the contiguous ZYX path used by the array bindings. Reflected
+        // rows already use the specialized implementation in the window kernel.
+        if self.numerics.dense_compatible()
+            && self.boundaries != [Boundary::Reflect; 3]
+            && src.into_packed().is_ok()
+            && dst.check_packed(src.shape()).is_ok()
+        {
+            if self.is_identity() {
+                dst.packed_for(src.shape())?
+                    .copy_from_slice(src.into_packed()?);
+                return Ok(());
+            }
+            return super::smoothing::gaussian_passes(src, self, None, work, dst);
+        }
+        self.convolve_windowed(matching(src, &dst)?, work, dst)
     }
 
     /// Smooth a borrowed window into a full-XY region with caller scratch.
@@ -361,7 +404,7 @@ impl Gaussian {
     /// * `work` — Exclusive element storage sized by required_workspace for this operation and
     ///   shape. Reuse after the call returns.
     /// * `dst` — Output view defining the requested global region.
-    pub fn apply_windowed<T: Pixel>(
+    pub fn convolve_windowed<T: Pixel>(
         &self,
         src: Window<T, 3>,
         work: &mut [T],
@@ -377,12 +420,17 @@ impl Gaussian {
         )
     }
 
+    fn validate_edges(&self) -> Result<()> {
+        self.boundaries.into_iter().try_for_each(Boundary::validate)
+    }
+
     fn required<T: Pixel>(&self, src: &Window<T, 3>, output: Region<3>) -> Result<Region<3>> {
         if output.shape().extents()[1..] != src.shape().extents()[1..] {
             return Err(ImageError::Layout);
         }
         let rz = (self.weights[0].len() / 2) as u64;
-        src.require_boundary(output, [rz, 0, 0], self.options.boundary)
+        self.validate_edges()?;
+        src.require_boundary(output, [rz, 0, 0], self.boundaries[0])
     }
 }
 
@@ -479,8 +527,8 @@ fn reflected_pair(center: u64, d: u64, len: u64) -> (u64, u64) {
         let c = i128::from(center);
         let d = i128::from(d);
         (
-            Boundary::Reflect.map(c - d, len).unwrap(),
-            Boundary::Reflect.map(c + d, len).unwrap(),
+            Boundary::<f64>::Reflect.map(c - d, len).unwrap(),
+            Boundary::<f64>::Reflect.map(c + d, len).unwrap(),
         )
     }
 }
@@ -624,28 +672,6 @@ pub(super) fn reflect_x<T: Pixel>(k: &[f64], src: &[T], out: &mut [T]) {
         out[x] = T::truncate(left);
         out[last - x] = T::truncate(right);
     }
-}
-
-/// Prepare a box filter that averages nearby samples with equal weights using the same rolling
-/// storage as Gaussian smoothing.
-///
-/// # Arguments
-///
-/// * `radius` — Nonnegative half width in samples.
-pub fn box_filter(radius: [usize; 3]) -> Result<Gaussian> {
-    let mut weights = [Vec::new(), Vec::new(), Vec::new()];
-    for (v, r) in weights.iter_mut().zip(radius) {
-        let n = r
-            .checked_mul(2)
-            .and_then(|x| x.checked_add(1))
-            .ok_or(ImageError::Overflow)?;
-        v.try_reserve_exact(n).map_err(|_| ImageError::Overflow)?;
-        v.resize(n, f64::from(1f32 / n as f32));
-    }
-    Ok(Gaussian {
-        options: GaussianOptions::XYZ_ZERO,
-        weights,
-    })
 }
 
 #[cfg(test)]

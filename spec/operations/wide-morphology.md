@@ -7,7 +7,7 @@ stay unchanged. StackProcessing binary morphology is separate.
 
 ## Interface
 
-`grey_plan(kind, dtype, footprint=None, origin=0, boundary="reflect", cval=0,
+`grey_plan(kind, dtype, footprint=None, origin=0, boundary="zero", cval=0,
 *, size=None, axes=None, structure=None, arithmetic="typed")` accepts
 `arithmetic="wide"` for non-flat erosion, dilation, opening, closing,
 white_tophat and black_tophat. For example,
@@ -20,7 +20,7 @@ plan.apply_into(a, out, cache)
 ```
 
 The matched private adapter takes lib first. Rust uses
-`Neighborhood::structured_wide(src, op, heights: &[i64], work: &mut [i64], dst)`.
+`Neighborhood::structured_wide_with_workspace(src, op, heights: &[i64], work: &mut [i64], dst)`.
 `structured_workspace_len(op, shape)` returns a count of elements, with the
 same count for both profiles. Private `cp_v1_structured_wide_volume_T`
 uses the structured ABI with signed 64-bit heights and work, in elements.

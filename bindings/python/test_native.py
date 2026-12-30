@@ -277,10 +277,10 @@ class TestNative(unittest.TestCase):
                 patch = padded[z : z + 5, y : y + 5, x : x + 5]
                 self.assertEqual(out[z, y, x], np.median(patch))
 
-    def test_qim3d_private_median_default_stays_reflected(self):
+    def test_qim3d_private_median_explicit_reflection(self):
         src = np.array([7, 1, 6, 9, 2], dtype="u2").reshape(1, 1, 5)
         dst = np.empty_like(src)
-        self.assertIs(cp.median_into(LIB, src, 1, dst), dst)
+        self.assertIs(cp.median_into(LIB, src, 1, dst, boundary="reflect"), dst)
         np.testing.assert_array_equal(dst.ravel(), [7, 6, 6, 6, 2])
 
     def test_volume_resize(self):
@@ -304,7 +304,7 @@ class TestNative(unittest.TestCase):
             self.assertTrue((dst == 77).all())
             self.assertIs(
                 volume.gaussian_zyx_into(
-                    src, case["sigma_zyx"], dst, radius=case["radius_zyx"], scratch=work
+                    src, case["sigma_zyx"], dst, boundary="reflect", radius=case["radius_zyx"], scratch=work
                 ),
                 dst,
             )
@@ -329,7 +329,7 @@ class TestNative(unittest.TestCase):
         self.assertEqual(dst[0, 0, 1], -e * e)
         src = np.full((1, 1, 1), 255, dtype="u2")
         out = np.empty_like(src)
-        self.assertIs(volume.gaussian_into(src, 3.0, out), out)
+        self.assertIs(volume.gaussian_into(src, 3.0, out, boundary="reflect"), out)
         self.assertEqual(out.item(), 255)
 
     def test_dense_float32_fused_convolution(self):
@@ -401,10 +401,12 @@ class TestNative(unittest.TestCase):
         work = np.full(40, 77, dtype="u2")
         for fn, name, args in [
             (volume.gaussian_zyx_into, "cp_v1_gaussian_volume_u16", (1.0,)),
+            (volume.gaussian_zyx_into, "cp_v1_gaussian_mode_volume_u16", (1.0,)),
             (volume.median_into, "cp_v1_median_volume_u16", (1,)),
         ]:
             with patch.object(LIB, name, wraps=getattr(LIB, name)) as call:
-                self.assertIs(fn(src, *args, dst, scratch=work), dst)
+                kw = {"boundary": "reflect"} if name == "cp_v1_gaussian_volume_u16" else {}
+                self.assertIs(fn(src, *args, dst, scratch=work, **kw), dst)
                 call.assert_called_once()
                 self.assertEqual(call.call_args.args[3], src.ctypes.data)
                 self.assertEqual(
@@ -459,7 +461,7 @@ class TestNative(unittest.TestCase):
                 mask = np.empty(src.shape, dtype=bool)
                 self.assertIs(volume.threshold_into(src, f["level"], mask), mask)
                 np.testing.assert_array_equal(mask.view("u1").ravel(), f["strict"])
-                volume.gaussian_into(src, 1, out, radius=1, scratch=work)
+                volume.gaussian_into(src, 1, out, boundary="reflect", radius=1, scratch=work)
                 expected = np.array([7, 1, 6, 9, 2], dtype="f8")
                 a = np.exp(-0.5) / (1 + 2 * np.exp(-0.5))
                 smooth = expected + a * (np.diff(np.pad(expected, 1, mode="edge"), n=2))
@@ -469,7 +471,7 @@ class TestNative(unittest.TestCase):
                     )
                 else:
                     # Positive constant singleton passes may round below an integer.
-                    volume.gaussian_into(src, (0, 0, 1), out, radius=1)
+                    volume.gaussian_into(src, (0, 0, 1), out, boundary="reflect", radius=1)
                     np.testing.assert_array_equal(out.ravel(), np.trunc(smooth))
                 np.testing.assert_array_equal(src.ravel(), f["input"])
                 self.assertEqual(work[-1], 99)
@@ -496,7 +498,7 @@ class TestNative(unittest.TestCase):
                     volume.threshold_into(src, level, np.empty_like(src, dtype=bool))
         x = np.array([[[-7, -1, -6]]], dtype="i2")
         out = np.empty_like(x)
-        volume.gaussian_into(x, (0, 0, 1), out, radius=1)
+        volume.gaussian_into(x, (0, 0, 1), out, boundary="reflect", radius=1)
         np.testing.assert_array_equal(out.ravel(), [-5, -4, -4])
         for dtype in ("f4", "f8"):
             x = np.array([[[-0.0, 0.0, np.nan]]], dtype=dtype)

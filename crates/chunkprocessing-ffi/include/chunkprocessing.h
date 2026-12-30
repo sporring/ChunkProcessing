@@ -56,8 +56,8 @@ typedef struct {
 } cp_plane_i16;
 
 enum { CP_OK = 0, CP_INVALID = 1, CP_OVERLAP = 2, CP_PANIC = 3, CP_OVERFLOW = 4 };
-uint32_t cp_v1_abi(void); /* require exact generation 2 */
-uint32_t cp_v1_api_revision(void); /* cumulative numerical contract, currently 4 */
+uint32_t cp_v1_abi(void); /* require exact generation 3 */
+uint32_t cp_v1_api_revision(void); /* cumulative numerical contract, currently 5 */
 
 /* Region calls use byte counts in cp_loan and element counts in the owner
    table. For a volume set count=0 and supply src. Otherwise leave src empty
@@ -85,7 +85,10 @@ enum cp_region_op {
     CP_REGION_DISTANCE = 18,
     CP_REGION_EDIT = 19,
     CP_REGION_TENSOR_LENGTH = 20,
-    CP_REGION_CONVOLVE_AXIS = 21
+    CP_REGION_CONVOLVE_AXIS = 21,
+    CP_REGION_ANALYSIS = 22,
+    CP_REGION_GAUSSIAN_PARTIAL = 23,
+    CP_REGION_MEDIAN_PROPAGATE = 24
 };
 typedef struct {
     uint64_t shape[3], kind, op; /* u8,i8,u16,i16,u32,i32,f32,f64,u64,i64,mask = 1..11 */

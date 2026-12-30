@@ -145,8 +145,7 @@ pub fn convolve_axis_plane_into<T: ConvolutionSample>(
 /// * `src` — Contiguous YX input plane at the origin.
 /// * `axis` — Spatial direction of the one-dimensional pass.
 /// * `taps` — Odd-length kernel reversed about its middle entry for convolution.
-/// * `boundary` — `Boundary::Zero` or `Boundary::Nearest` (repeat the edge sample).
-///   Other modes return `ImageError::Kernel` before writing.
+/// * `boundary` — Exterior rule along the selected axis, including a finite constant.
 /// * `dst` — Contiguous output at the origin with the same shape as `src`.
 // CPU tuning: let callers reuse the checks from constructing both views.
 #[inline]
@@ -166,10 +165,12 @@ pub fn convolve_xy_plane_into(
     let dst = dst.packed_for(shape)?;
     let domain = Shape::new([1, h, w])?;
     let input = PlaneWindow::new(domain, 0, &table)?;
-    if boundary.replicate_xy()? {
-        convolve::<_, true>(input, 0, axis, taps, dst)
-    } else {
-        convolve::<_, false>(input, 0, axis, taps, dst)
+    match boundary {
+        Boundary::Nearest => convolve::<_, true>(input, 0, axis, taps, dst),
+        Boundary::Constant(0.) => convolve::<_, false>(input, 0, axis, taps, dst),
+        _ => super::Kernel::axis(axis, taps)?
+            .boundary(boundary)
+            .convolve(View::new(table[0], domain)?, ViewMut::new(dst, domain)?),
     }
 }
 

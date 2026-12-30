@@ -80,12 +80,12 @@ fn late_bridge_scratch_and_guards() {
         ),
     ] {
         assert_eq!(
-            morphology::connected_components_into(src, &mut parents, bad),
+            morphology::connected_components_with_workspace_into(src, &mut parents, bad),
             Err(expected)
         );
     }
     assert_eq!(
-        morphology::connected_components_into(
+        morphology::connected_components_with_workspace_into(
             src,
             &mut parents[..5],
             ViewMut::new(&mut labels, dims).unwrap()
@@ -94,7 +94,7 @@ fn late_bridge_scratch_and_guards() {
     );
     assert_eq!(parents, [91; 7]);
     assert_eq!(labels, [82; 12]);
-    let n = morphology::connected_components_into(
+    let n = morphology::connected_components_with_workspace_into(
         src,
         &mut parents,
         ViewMut::new(&mut labels[1..], dims).unwrap(),
@@ -104,7 +104,7 @@ fn late_bridge_scratch_and_guards() {
     assert_eq!(labels, [82, 1, 0, 1, 0, 0, 1, 1, 1, 0, 2, 82]);
     assert_eq!(parents[6], 91);
     let mut edited = [99; 11];
-    morphology::edit_into(
+    morphology::edit_with_workspace_into(
         src,
         morphology::Edit::RemoveSmall(1),
         &mut labels[1..11],
@@ -122,7 +122,7 @@ fn late_bridge_scratch_and_guards() {
         let mut wide = [0u64; 24];
         let dims = Shape::new([2, 3, 4]).unwrap();
         assert_eq!(
-            morphology::label_into(
+            morphology::label_with_workspace_into(
                 View::new(&data, dims).unwrap(),
                 k,
                 &mut [0u64; 13],
@@ -184,13 +184,26 @@ fn ranks_convolution_and_transforms() {
     assert_eq!(out[22], 223.);
     extrema_output_into::<3, true, _, _>(src, [false, true, false], dest(&mut out)).unwrap();
     assert_eq!(out[22], 102.);
-    median::median_into(src, 1, &mut work, dest(&mut out)).unwrap();
+    median::median_with_workspace_into(src, 1, &mut work, dest(&mut out)).unwrap();
     assert_eq!(out[22], 112.);
     assert_eq!(out[0], 0.);
-    median::median_with_boundary_into(src, 1, Boundary::Reflect, &mut work, dest(&mut out))
-        .unwrap();
+    median::median_with_boundary_with_workspace_into(
+        src,
+        1,
+        Boundary::Reflect,
+        &mut work,
+        dest(&mut out),
+    )
+    .unwrap();
     assert_eq!(out[0], 10.);
-    median::median_output_into(src, 1, Boundary::Zero, &mut work, dest(&mut out)).unwrap();
+    median::median_output_with_workspace_into(
+        src,
+        1,
+        Boundary::default(),
+        &mut work,
+        dest(&mut out),
+    )
+    .unwrap();
     assert_eq!(out[22], 112.);
     let k = View::new(&[1., 2., 3.], Shape::new([3, 1, 1]).unwrap()).unwrap();
     convolve_into(src, k, dest(&mut out)).unwrap();
@@ -204,7 +217,7 @@ fn ranks_convolution_and_transforms() {
     convolve_axis_into(src, Axis::Z, &[1., 2., 3.], dest(&mut out)).unwrap();
     assert_eq!(out, expected);
     derivatives::partial_into(src, 0, 1, dest(&mut out)).unwrap();
-    assert_eq!(out[22], -100.);
+    assert_eq!(out[22], 100.);
     derivatives::sobel_into(src, dest(&mut out)).unwrap();
     let mut sobel = [0.; 45];
     derivatives::sobel_windowed_into(Window::whole(&a, dims).unwrap(), dest(&mut sobel)).unwrap();
@@ -282,8 +295,11 @@ fn stencils_and_prepared_plans() {
     let mut g = [[99.; 28]; 3];
     let mut h = [[99.; 28]; 6];
     let mut lap = [99.; 28];
-    let mode = GaussianOptions::XYZ_ZERO;
-    let gaussian = Gaussian::with_options([1.; 3], Some([1; 3]), mode).unwrap();
+    let mode = GaussianNumerics::COMPACT_F32;
+    let edge = Boundary::default();
+    let gaussian = Gaussian::with_options([1.; 3], Some([1; 3]), mode)
+        .unwrap()
+        .boundary(edge);
     let mut work = vec![0.; gaussian.required_workspace(src.shape()).unwrap()];
     let tensor = StructureTensor::new(None, None).unwrap();
     let mut tmp = vec![
@@ -296,13 +312,13 @@ fn stencils_and_prepared_plans() {
     let mut bad = fields(&mut g);
     bad[2] = ViewMut::new(&mut lap, Shape::new([1, 3, 3]).unwrap()).unwrap();
     assert_eq!(
-        derivatives::gradient_into(src, Boundary::Zero, bad),
+        derivatives::gradient_into(src, Boundary::default(), bad),
         Err(ImageError::Layout)
     );
     assert_eq!(g, [[99.; 28]; 3]);
     let planes = [&a[..9], &a[9..18], &a[18..]];
     let win = PlaneWindow::new(Shape::new([3; 3]).unwrap(), 0, &planes).unwrap();
-    for b in [Boundary::Zero, Boundary::Nearest] {
+    for b in [Boundary::default(), Boundary::Nearest] {
         derivatives::gradient_into(src, b, fields(&mut g)).unwrap();
         derivatives::hessian_into(src, b, SymmetricMatrix3::from_array(fields(&mut h))).unwrap();
         derivatives::laplacian_into(
@@ -311,7 +327,7 @@ fn stencils_and_prepared_plans() {
             ViewMut::new(&mut lap, Shape::new([3; 3]).unwrap()).unwrap(),
         )
         .unwrap();
-        assert_eq!(g.map(|x| x[13]), [-5., -8., -11.]);
+        assert_eq!(g.map(|x| x[13]), [5., 8., 11.]);
         assert_eq!(h.map(|x| x[13]), [2., 1., 2., 4., 3., 6.]);
         assert_eq!(lap[13], 12.);
         for z in 0..3 {
@@ -338,7 +354,7 @@ fn stencils_and_prepared_plans() {
         .unwrap();
     assert_eq!(h.map(|x| x[13]), [25., 40., 55., 64., 88., 121.]);
     gaussian
-        .apply_with_workspace(
+        .convolve_with_workspace(
             src,
             &mut work,
             ViewMut::new(&mut lap, Shape::new([3; 3]).unwrap()).unwrap(),
@@ -349,7 +365,7 @@ fn stencils_and_prepared_plans() {
     let mut automatic = [99.; 28];
     let bytes = allocations::bytes();
     gaussian
-        .apply(src, ViewMut::new(&mut automatic, src.shape()).unwrap())
+        .convolve(src, ViewMut::new(&mut automatic, src.shape()).unwrap())
         .unwrap();
     assert_eq!(allocations::bytes() - bytes, work.len() * size_of::<f32>());
     assert_eq!(automatic.map(f32::to_bits), lap.map(f32::to_bits));
@@ -376,6 +392,7 @@ fn stencils_and_prepared_plans() {
         [1.; 3],
         Some([1; 3]),
         mode,
+        edge,
         ViewMut::new(&mut other[0], Shape::new([3; 3]).unwrap()).unwrap(),
     )
     .unwrap();
@@ -395,7 +412,7 @@ fn signed_distance_uses_loaned_storage() {
     let mut b = a;
     let before = allocations::count();
     assert_eq!(
-        morphology::signed_distance_into(
+        morphology::signed_distance_with_workspace_into(
             src,
             2,
             &mut field[..n - 1],
@@ -405,7 +422,7 @@ fn signed_distance_uses_loaned_storage() {
         Err(ImageError::Workspace)
     );
     assert_eq!(a, b);
-    morphology::signed_distance_into(
+    morphology::signed_distance_with_workspace_into(
         src,
         2,
         &mut field,
@@ -436,19 +453,23 @@ fn gaussian_default_view_and_windowed_seam() {
             .unwrap(),
     ];
     let window = Window::slabs(src.shape(), 0, &parts).unwrap();
-    let g = Gaussian::with_options([1., 0., 0.], Some([1, 0, 0]), GaussianOptions::ZYX_REFLECT)
-        .unwrap();
+    let g = Gaussian::with_options(
+        [1., 0., 0.],
+        Some([1, 0, 0]),
+        GaussianNumerics::FOUR_SIGMA_F64,
+    )
+    .unwrap();
     let mut work = vec![0.; g.required_workspace(src.shape()).unwrap()];
     let mut all = [0.; 3];
     let mut seam = [0.; 1];
     let before = allocations::count();
-    g.apply_with_workspace(
+    g.convolve_with_workspace(
         src,
         &mut work,
         ViewMut::new(&mut all, Shape::new(shape).unwrap()).unwrap(),
     )
     .unwrap();
-    g.apply_windowed(
+    g.convolve_windowed(
         window,
         &mut work,
         ViewMut::new(&mut seam, Shape::new([1; 3]).unwrap())

@@ -8,7 +8,7 @@ use crate::{
     Boundary,
 };
 use crate::{region::Result, ImageError, Scalar, Shape, View};
-use crate::{Gaussian, GaussianOptions};
+use crate::{Gaussian, GaussianNumerics};
 
 /// Choose the quantity that [`Operator::apply`] computes at each voxel.
 ///
@@ -33,8 +33,8 @@ pub enum Kind {
 /// Choose how [`Operator`] differentiates the image at scale `sigma`.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Method {
-    /// Smooth once, then take centered differences. At an edge, repeat the
-    /// nearest **smoothed** sample. The first derivative is half the difference
+    /// Smooth once, then take centered differences. Apply the boundary rule to the
+    /// **smoothed** samples. The first derivative is half the difference
     /// between the next and previous samples. For a Hessian, use three-point
     /// second differences on the diagonal and successive first differences
     /// for the mixed terms.
@@ -44,7 +44,7 @@ pub enum Method {
     /// If the sampled radius rounds to zero, the derivative is zero.
     Gaussian,
     /// Use a fourth-order centered first difference over five positions.
-    /// Extend the **input** by repeating its nearest edge samples before
+    /// Extend the **input** using the selected boundary rule before
     /// smoothing, so the stencil can use smoothed values beyond the image.
     Centered4,
 }
@@ -53,8 +53,8 @@ pub enum Method {
 ///
 /// Use [`Kind::Gradient`] to measure how fast intensity changes along each
 /// axis or [`Kind::Hessian`] to measure local curvature. Derivatives are in
-/// voxel units, with one sample step along each axis. The image edges use
-/// nearest-neighbor extension as described by [`Method`].
+/// voxel units, with one sample step along each axis. Gradients and Hessians default to zero exterior.
+/// Choose the extension with [`Self::boundary`]. [`Method`] determines when it applies.
 ///
 /// For local orientation, the operator averages gradient outer products
 /// at scale `rho` and diagonalizes the resulting structure tensor.
@@ -67,9 +67,9 @@ pub enum Method {
 /// For the six matrix entries themselves, see [`StructureTensor`](crate::StructureTensor),
 /// which has its own derivative and boundary rules.
 ///
-/// Prepare coefficients once with [`Operator::new`]. For each image shape,
-/// size the scratch buffer with [`Operator::required_workspace`]. Reuse the
-/// operator and buffer across calls to [`Operator::apply`]. For a given operator,
+/// Prepare coefficients once with [`Operator::new`] and call [`Operator::apply`].
+/// To reuse scratch, obtain its length from [`Operator::required_workspace`]
+/// and call [`Operator::apply_with_workspace`]. For a given operator,
 /// scratch size depends only on the height and width of an XY plane.
 ///
 /// # Example
@@ -88,10 +88,9 @@ pub enum Method {
 ///     (100 * z + 10 * y + x) as f32
 /// });
 /// let src = View::new(&ramp, shape)?;
-/// let operator = Operator::new(Kind::Gradient, Method::Centered, 0.0, 0.0)?;
-/// let mut work = vec![0.0; operator.required_workspace(shape)?];
+/// let operator = Operator::new(Kind::Gradient, Method::Centered, 0.0, 0.0)?.boundary(chunkprocessing::Boundary::Nearest);
 /// let [mut dz, mut dy, mut dx] = [[0.0; 27]; 3];
-/// operator.apply(src, &mut work, &mut [&mut dz, &mut dy, &mut dx])?;
+/// operator.apply(src, &mut [&mut dz, &mut dy, &mut dx])?;
 /// assert_eq!([dz[13], dy[13], dx[13]], [100.0, 10.0, 1.0]);
 /// assert_eq!(dx[12], 0.5);
 /// # Ok(())
@@ -99,6 +98,7 @@ pub enum Method {
 /// ```
 pub struct Operator {
     kind: Kind,
+    boundary: Boundary,
     method: Method,
     kernel: Vec<f64>,
     derivative: Vec<f64>,
@@ -110,7 +110,7 @@ fn taps(s: f64) -> Result<Vec<f64>> {
         return Ok(vec![1.]);
     }
     let [k, _, _] =
-        Gaussian::with_options([s, 0., 0.], None, GaussianOptions::ZYX_REFLECT)?.weights;
+        Gaussian::with_options([s, 0., 0.], None, GaussianNumerics::FOUR_SIGMA_F64)?.weights;
     Ok(k)
 }
 
@@ -145,16 +145,32 @@ impl Operator {
             let r = kernel.len() / 2;
             derivative = crate::types::filled(r, 0.)?;
             for (i, v) in derivative.iter_mut().enumerate() {
-                *v = kernel[i] * (r - i) as f64 / (sigma * sigma);
+                *v = super::gaussian_derivative::first_weight(kernel[i], r - i, sigma);
             }
         }
         Ok(Self {
             kind,
+            boundary: if matches!(kind, Kind::Gradient | Kind::Hessian) {
+                Boundary::default()
+            } else {
+                Boundary::Nearest
+            },
             method,
             kernel,
             derivative,
             integration: taps(rho)?,
         })
+    }
+
+    /// Select the physical exterior for smoothing and differentiating the input.
+    /// Gradients and Hessians default to zero. Tensor integration keeps its own
+    /// nearest-edge convention for the product fields.
+    ///
+    /// * `boundary` — Sampling rule for all three axes. Constants must be finite.
+    #[must_use]
+    pub fn boundary(mut self, boundary: Boundary) -> Self {
+        self.boundary = boundary;
+        self
     }
 
     fn tensor(&self) -> bool {
@@ -199,6 +215,42 @@ impl Operator {
             .ok_or(ImageError::Overflow)
     }
 
+    fn validate_output<T>(&self, n: usize, out: &[&mut [T]]) -> Result<()> {
+        let count = match self.kind {
+            Kind::Gradient => 3,
+            Kind::Full => 12,
+            _ => 6,
+        };
+        if out.len() != count || out.iter().any(|s| s.len() != n) {
+            return Err(ImageError::Buffer);
+        }
+        Ok(())
+    }
+
+    /// Compute the requested derivative or tensor fields, reserving the operator’s temporary planes.
+    ///
+    /// # Arguments
+    ///
+    /// * `src` — A contiguous Float32 or Float64 volume. Supply finite samples
+    ///   with representable intermediate results.
+    /// * `out` — One independent writable slice per component in [`Kind`] order,
+    ///   each with exactly `src.shape().elements()?` entries of the input type.
+    ///
+    /// # Errors
+    ///
+    /// Before writing, returns [`ImageError::Layout`] for noncontiguous input,
+    /// [`ImageError::Buffer`] for the wrong number or length of output slices,
+    /// or [`ImageError::Workspace`] for insufficient scratch.
+    #[inline]
+    pub fn apply<T: OperatorSample>(&self, src: View<T, 3>, out: &mut [&mut [T]]) -> Result<()> {
+        self.validate_output(
+            src.packed(src.region()).ok_or(ImageError::Layout)?.len(),
+            out,
+        )?;
+        let mut work = crate::types::filled(self.required_workspace(src.shape())?, T::default())?;
+        self.apply_with_workspace(src, &mut work, out)
+    }
+
     /// Compute the selected gradient, Hessian or structure tensor eigensystem at every voxel
     /// using the supplied workspace.
     ///
@@ -222,7 +274,7 @@ impl Operator {
     /// Before writing, returns [`ImageError::Layout`] for noncontiguous input,
     /// [`ImageError::Buffer`] for the wrong number or length of output slices,
     /// or [`ImageError::Workspace`] for insufficient scratch.
-    pub fn apply<T: OperatorSample>(
+    pub fn apply_with_workspace<T: OperatorSample>(
         &self,
         src: View<T, 3>,
         work: &mut [T],
@@ -231,15 +283,8 @@ impl Operator {
         let domain = src.shape();
         let shape = domain.local_extents()?;
         let src = src.packed(src.region()).ok_or(ImageError::Layout)?;
-        let n = src.len();
-        let count = match self.kind {
-            Kind::Gradient => 3,
-            Kind::Full => 12,
-            _ => 6,
-        };
-        if out.len() != count || out.iter().any(|s| s.len() != n) {
-            return Err(ImageError::Buffer);
-        }
+        self.boundary.validate()?;
+        self.validate_output(src.len(), out)?;
         let work = work
             .get_mut(..self.required_workspace(domain)?)
             .ok_or(ImageError::Workspace)?;
@@ -260,7 +305,7 @@ impl Operator {
                     let slot = next.saturating_sub(2) % 3 * face_len;
                     centered4::plane(
                         shape,
-                        &self.kernel,
+                        (&self.kernel, self.boundary),
                         src,
                         next,
                         tmp,
@@ -270,13 +315,20 @@ impl Operator {
                     next += 1;
                 }
             } else if self.method == Method::Centered {
-                while next < depth && next <= z + 1 {
+                // Virtual coordinates -1..depth put opposite faces in distinct slots,
+                // including when the physical depth is a multiple of three.
+                while next <= z + 2 {
                     let slot = next % 3 * area;
-                    self.plane(src, next, w, None, tmp, &mut ring[slot..slot + area]);
+                    let dest = &mut ring[slot..slot + area];
+                    if let Some(q) = self.boundary.offset(next, -1, depth) {
+                        self.plane(src, q, w, None, tmp, dest);
+                    } else {
+                        dest.fill(T::truncate(self.boundary.fill()));
+                    }
                     next += 1;
                 }
                 if self.kind == Kind::Hessian {
-                    hessian(shape, z, ring, out);
+                    hessian(shape, z, ring, self.boundary, out);
                     continue;
                 }
             }
@@ -287,7 +339,7 @@ impl Operator {
                     &mut out[axis][start..start + area]
                 };
                 match self.method {
-                    Method::Centered => centered(shape, z, axis, ring, dst),
+                    Method::Centered => centered(shape, z, axis, ring, self.boundary, dst),
                     Method::Gaussian => self.plane(src, z, w, Some(axis), tmp, dst),
                     Method::Centered4 => centered4::partial(
                         shape,
@@ -323,22 +375,22 @@ impl Operator {
         let (a, b) = tmp.split_at_mut(dst.len());
         let k = &self.kernel;
         if axis == Some(0) {
-            odd_columns(&self.derivative, Boundary::Nearest, src, z, a);
+            odd_columns(&self.derivative, self.boundary, src, z, a);
         } else {
-            columns(k, Boundary::Nearest, 0., src, z, a);
+            columns(k, self.boundary, self.boundary.fill(), src, z, a);
         }
         for (y, row) in b.chunks_exact_mut(w).enumerate() {
             if axis == Some(1) {
-                odd_columns(&self.derivative, Boundary::Nearest, a, y, row);
+                odd_columns(&self.derivative, self.boundary, a, y, row);
             } else {
-                columns(k, Boundary::Nearest, 0., a, y, row);
+                columns(k, self.boundary, self.boundary.fill(), a, y, row);
             }
         }
         for (line, row) in b.chunks_exact(w).zip(dst.chunks_exact_mut(w)) {
             if axis == Some(2) {
-                odd_x(&self.derivative, Boundary::Nearest, line, row);
+                odd_x(&self.derivative, self.boundary, line, row);
             } else {
-                smooth_x(k, Boundary::Nearest, 0., line, row);
+                smooth_x(k, self.boundary, self.boundary.fill(), line, row);
             }
         }
     }
@@ -453,37 +505,67 @@ impl Operator {
     }
 }
 
-fn centered<T: Scalar>([d, h, w]: [usize; 3], z: usize, axis: usize, ring: &[T], dst: &mut [T]) {
+fn centered<T: Scalar>(
+    [_, h, w]: [usize; 3],
+    z: usize,
+    axis: usize,
+    ring: &[T],
+    edge: Boundary,
+    dst: &mut [T],
+) {
     let area = h * w;
-    let base = z % 3 * area;
-    for (i, v) in dst.iter_mut().enumerate() {
-        let (lo, hi) = match axis {
-            0 => (
-                z.saturating_sub(1) % 3 * area + i,
-                (z + 1).min(d - 1) % 3 * area + i,
-            ),
-            1 => (
-                base + if i >= w { i - w } else { i },
-                base + if i + w < area { i + w } else { i },
-            ),
-            _ => (
-                base + i - usize::from(i % w != 0),
-                base + i + usize::from(i % w != w - 1),
-            ),
-        };
-        *v = T::truncate((ring[hi].into() - ring[lo].into()) * 0.5);
+    let base = (z + 1) % 3 * area;
+    let diff = |a: T, b: T| T::truncate((b.into() - a.into()) * 0.5);
+    if axis == 0 {
+        let a = &ring[z % 3 * area..];
+        let b = &ring[(z + 2) % 3 * area..];
+        for (i, v) in dst.iter_mut().enumerate() {
+            *v = diff(a[i], b[i]);
+        }
+        return;
+    }
+    let fill = T::truncate(edge.fill());
+    for (y, out) in dst.chunks_exact_mut(w).enumerate() {
+        if axis == 1 {
+            let at = |d| edge.offset(y, d, h).map(|p| &ring[base + p * w..]);
+            let (lo, hi) = (at(-1), at(1));
+            for (x, v) in out.iter_mut().enumerate() {
+                *v = diff(lo.map_or(fill, |a| a[x]), hi.map_or(fill, |a| a[x]));
+            }
+        } else {
+            let row = &ring[base + y * w..][..w];
+            let at = |x, d| edge.offset(x, d, w).map_or(fill, |p| row[p]);
+            out[0] = diff(at(0, -1), at(0, 1));
+            for (v, taps) in out[1..].iter_mut().zip(row.windows(3)) {
+                *v = diff(taps[0], taps[2]);
+            }
+            if w > 1 {
+                out[w - 1] = diff(at(w - 1, -1), at(w - 1, 1));
+            }
+        }
     }
 }
 
-fn hessian<T: Scalar>([d, h, w]: [usize; 3], z: usize, ring: &[T], out: &mut [&mut [T]]) {
+fn hessian<T: Scalar>(
+    [_, h, w]: [usize; 3],
+    z: usize,
+    ring: &[T],
+    edge: Boundary,
+    out: &mut [&mut [T]],
+) {
     let area = h * w;
-    let adjacent = |p: usize, n: usize| [p.saturating_sub(1), p, (p + 1).min(n - 1)];
-    let planes = adjacent(z, d).map(|p| p % 3 * area);
+    let adjacent = |p: usize, n| [-1, 0, 1].map(|d| edge.offset(p, d, n));
+    let planes = [z, z + 1, z + 2].map(|p| p % 3 * area);
+    let fill = T::truncate(edge.fill()).into();
     for y in 0..h {
-        let rows = adjacent(y, h).map(|p| p * w);
+        let rows = adjacent(y, h);
         for x in 0..w {
             let cols = adjacent(x, w);
-            let at = |[i, j, k]: [usize; 3]| ring[planes[i] + rows[j] + cols[k]].into();
+            let at = |[i, j, k]: [usize; 3]| {
+                rows[j]
+                    .zip(cols[k])
+                    .map_or(fill, |(a, b)| ring[planes[i] + a * w + b].into())
+            };
             let index = z * area + y * w + x;
             // CPU tuning: name all six stencils so the compiler can share
             // the center and resolve each of the 19 locations directly.

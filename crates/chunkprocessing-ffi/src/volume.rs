@@ -2,18 +2,18 @@
 use super::*;
 use chunkprocessing::{
     correlate_into, maximum_into,
-    median::median_output_into,
+    median::median_output_with_workspace_into,
     minimum_into,
     resampling::{resize_into, Interpolation},
-    Boundary, Gaussian, GaussianOptions, View,
+    Boundary, Gaussian, GaussianNumerics, View,
 };
 
 // The median ABI reserves 0 for zero and 1 for reflection. Array
 // filter descriptors instead start with reflection.
-pub(super) fn median_boundary(value: u64) -> Result<Boundary, i32> {
+pub(super) fn median_boundary<T: Copy + Default>(value: u64, fill: T) -> Result<Boundary<T>, i32> {
     match value {
-        0 => Ok(Boundary::Zero),
-        1..=5 => array_mode((value - 1) as u8),
+        0 => Ok(Boundary::default()),
+        1..=5 => array_mode((value - 1) as u8, fill),
         _ => Err(INVALID),
     }
 }
@@ -298,7 +298,7 @@ macro_rules! median {
             s: u64,
         ) -> i32 {
             status(|| {
-                let boundary = median_boundary(boundary.into())?;
+                let boundary = median_boundary(boundary.into(), <$t>::default())?;
                 // SAFETY: volumes checks alignment, disjointness and lengths.
                 unsafe {
                     volumes(
@@ -308,7 +308,13 @@ macro_rules! median {
                         (dst, m),
                         (work, s),
                         |input, out, scratch| {
-                            median_output_into(input, radius as usize, boundary, scratch, out)
+                            median_output_with_workspace_into(
+                                input,
+                                radius as usize,
+                                boundary,
+                                scratch,
+                                out,
+                            )
                         },
                     )
                 }
@@ -369,8 +375,9 @@ macro_rules! gaussian {
                         (dst, m),
                         (work, s),
                         |input, out, scratch| {
-                            Gaussian::with_options(sigma, radius, GaussianOptions::ZYX_REFLECT)?
-                                .apply_with_workspace(input, scratch, out)
+                            Gaussian::with_options(sigma, radius, GaussianNumerics::FOUR_SIGMA_F64)?
+                                .boundary(Boundary::Reflect)
+                                .convolve_with_workspace(input, scratch, out)
                         },
                     )
                 }

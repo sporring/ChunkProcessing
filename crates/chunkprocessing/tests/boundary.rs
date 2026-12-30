@@ -1,14 +1,13 @@
 use chunkprocessing::{
-    convolution::gaussian_with_boundary_into,
-    median::{median_with_boundary_into, median_with_boundary_windowed_into},
-    Boundary, Gaussian, GaussianOptions, ImageError, Shape, View, ViewMut, Window,
+    median::{median_with_boundary_windowed_into, median_with_boundary_with_workspace_into},
+    Boundary, Gaussian, GaussianNumerics, ImageError, Shape, View, ViewMut, Window,
 };
 
 #[test]
 fn signed_coordinates_and_complete_periods() {
     use Boundary::*;
     for (mode, expected) in [
-        (Reflect, [1, 0, 3, 2]),
+        (Reflect::<f64>, [1, 0, 3, 2]),
         (Mirror, [2, 1, 2, 1]),
         (Nearest, [0, 0, 3, 3]),
         (Periodic, [2, 3, 0, 1]),
@@ -19,13 +18,16 @@ fn signed_coordinates_and_complete_periods() {
             assert_eq!(mode.map(i, 0), None);
         }
     }
-    for mode in [Zero, Constant] {
+    for mode in [Constant(0.), Constant(7.)] {
         assert_eq!(mode.map(-1, 4), None);
         assert_eq!(mode.map(4, 4), None);
         assert_eq!(mode.map(2, 4), Some(2));
     }
-    assert_eq!(Periodic.map(i128::MIN, 3), Some(1));
-    assert_eq!(Periodic.map(-1, u64::MAX), Some(u64::MAX - 1));
+    assert_eq!(Boundary::<f64>::Periodic.map(i128::MIN, 3), Some(1));
+    assert_eq!(
+        Boundary::<f64>::Periodic.map(-1, u64::MAX),
+        Some(u64::MAX - 1)
+    );
 }
 
 #[test]
@@ -41,14 +43,17 @@ fn periodic_gaussian_preserves_plane_order_and_coverage() {
             .map(|(i, a)| View::new(a, plane).unwrap().at([i as u64, 0, 0]).unwrap())
             .collect();
         let window = Window::slabs(shape, 0, &views).unwrap();
-        for options in [GaussianOptions::XYZ_ZERO, GaussianOptions::ZYX_REFLECT] {
+        for options in [
+            GaussianNumerics::COMPACT_F32,
+            GaussianNumerics::FOUR_SIGMA_F64,
+        ] {
             let g = Gaussian::with_options([1.; 3], Some([r, 1, 1]), options).unwrap();
             let n = g.required_workspace(shape).unwrap();
             let g = g.boundary(Boundary::Periodic);
             assert_eq!(g.required_workspace(shape).unwrap(), n);
             let mut work = vec![0.; n];
             let mut out = vec![-1.; data.len()];
-            g.apply_with_workspace(
+            g.convolve_with_workspace(
                 View::new(&data, shape).unwrap(),
                 &mut work,
                 ViewMut::new(&mut out, shape).unwrap(),
@@ -83,7 +88,7 @@ fn periodic_gaussian_preserves_plane_order_and_coverage() {
                     .unwrap()
                     .at([z as u64, 0, 0])
                     .unwrap();
-                g.apply_windowed(window, &mut work, dst).unwrap();
+                g.convolve_windowed(window, &mut work, dst).unwrap();
                 assert_eq!(partial, out[z * 6..z * 6 + 6]);
             }
             // The caller supplies both Z halos by rebasing only the borrows.
@@ -110,7 +115,7 @@ fn periodic_gaussian_preserves_plane_order_and_coverage() {
                     .unwrap()
                     .at([radius as u64, 0, 0])
                     .unwrap();
-                g.apply_windowed(stream, &mut local_work, dst).unwrap();
+                g.convolve_windowed(stream, &mut local_work, dst).unwrap();
                 assert_eq!(result, out[start * 6..(start + batch) * 6]);
             }
             // An interior destination needs just the usual halos.
@@ -124,14 +129,14 @@ fn periodic_gaussian_preserves_plane_order_and_coverage() {
                     .unwrap()
                     .at([center as u64, 0, 0])
                     .unwrap();
-                g.apply_windowed(local, &mut work, dst).unwrap();
+                g.convolve_windowed(local, &mut work, dst).unwrap();
                 assert_eq!(partial, out[center * 6..center * 6 + 6]);
             }
             if depth > 2 {
                 let clipped = Window::slabs(shape, 0, &views[..depth - 1]).unwrap();
                 let mut dst = [77.; 6];
                 assert_eq!(
-                    g.apply_windowed(clipped, &mut work, ViewMut::new(&mut dst, plane).unwrap()),
+                    g.convolve_windowed(clipped, &mut work, ViewMut::new(&mut dst, plane).unwrap()),
                     Err(ImageError::Coverage)
                 );
                 assert_eq!(dst, [77.; 6]);
@@ -148,7 +153,7 @@ fn wrapped_votes_cross_both_physical_ends() {
     let mut out = [0; 5];
     let mut scratch = [0; 13];
     for r in [1, 6] {
-        median_with_boundary_into(
+        median_with_boundary_with_workspace_into(
             src,
             r,
             Boundary::Periodic,
@@ -184,18 +189,14 @@ fn zero_and_explicit_fill_remain_distinct() {
     let src = View::new(&[0f32; 3], shape).unwrap();
     let g = Gaussian::new([0., 0., 1.]).unwrap();
     let mut work = vec![0.; g.required_workspace(shape).unwrap()];
-    for mode in [Boundary::Zero, Boundary::Constant] {
+    for mode in [Boundary::default(), Boundary::Constant(12.)] {
         let mut dst = [-1.; 3];
-        gaussian_with_boundary_into(
-            src,
-            &g,
-            mode,
-            12.,
-            &mut work,
-            ViewMut::new(&mut dst, shape).unwrap(),
-        )
-        .unwrap();
-        assert_eq!(dst[0] > 0., mode == Boundary::Constant);
+        Gaussian::new([0., 0., 1.])
+            .unwrap()
+            .boundary(mode)
+            .convolve_with_workspace(src, &mut work, ViewMut::new(&mut dst, shape).unwrap())
+            .unwrap();
+        assert_eq!(dst[0] > 0., mode == Boundary::Constant(12.));
     }
 }
 
@@ -228,7 +229,7 @@ fn periodic_median_matches_sorted_votes_with_both_scratch_sizes() {
             median_preferred_scratch_len::<u8>(shape, radius).unwrap(),
         ] {
             let mut out = [0u8; 108];
-            median_with_boundary_into(
+            median_with_boundary_with_workspace_into(
                 src,
                 radius,
                 Boundary::Periodic,
@@ -261,7 +262,10 @@ fn periodic_passes_match_across_split_rows_and_block_tails() {
             .unwrap(),
     ];
     let window = Window::slabs(shape, 2, &views).unwrap();
-    for options in [GaussianOptions::XYZ_ZERO, GaussianOptions::ZYX_REFLECT] {
+    for options in [
+        GaussianNumerics::COMPACT_F32,
+        GaussianNumerics::FOUR_SIGMA_F64,
+    ] {
         for sigma in [[1., 1., 1.], [0., 0., 1.], [0., 1., 0.], [1., 0., 0.]] {
             let g = Gaussian::with_options(sigma, Some([3, 5, 4]), options)
                 .unwrap()
@@ -269,9 +273,9 @@ fn periodic_passes_match_across_split_rows_and_block_tails() {
             let mut work = vec![0.; g.required_workspace(shape).unwrap()];
             let mut dense = vec![0.; data.len()];
             let mut split = vec![0.; data.len()];
-            g.apply_with_workspace(src, &mut work, ViewMut::new(&mut dense, shape).unwrap())
+            g.convolve_with_workspace(src, &mut work, ViewMut::new(&mut dense, shape).unwrap())
                 .unwrap();
-            g.apply_windowed(window, &mut work, ViewMut::new(&mut split, shape).unwrap())
+            g.convolve_windowed(window, &mut work, ViewMut::new(&mut split, shape).unwrap())
                 .unwrap();
             assert!(
                 dense
@@ -296,18 +300,18 @@ fn periodic_split_preserves_negative_zero_after_underflow() {
             .unwrap(),
     ];
     let window = Window::slabs(shape, 2, &views).unwrap();
-    let g = Gaussian::with_options([0., 0., 1.], Some([0, 0, 1]), GaussianOptions::XYZ_ZERO)
+    let g = Gaussian::with_options([0., 0., 1.], Some([0, 0, 1]), GaussianNumerics::COMPACT_F32)
         .unwrap()
         .boundary(Boundary::Periodic);
     let mut dense = [0.; 3];
     let mut split = [0.; 3];
-    g.apply_with_workspace(
+    g.convolve_with_workspace(
         View::new(&data, shape).unwrap(),
         &mut [],
         ViewMut::new(&mut dense, shape).unwrap(),
     )
     .unwrap();
-    g.apply_windowed(window, &mut [], ViewMut::new(&mut split, shape).unwrap())
+    g.convolve_windowed(window, &mut [], ViewMut::new(&mut split, shape).unwrap())
         .unwrap();
     // The center rounds to -0. The final tap adds another -0.
     assert_eq!(dense[1].to_bits(), (-0f32).to_bits());
@@ -316,10 +320,7 @@ fn periodic_split_preserves_negative_zero_after_underflow() {
 
 #[test]
 fn first_partials_match_direct_pair_sums_across_edges_and_block_tails() {
-    use chunkprocessing::derivatives::{
-        gaussian_derivative_workspace_bytes, gaussian_integer_derivative_into,
-        gaussian_partial_into, GaussianDerivative,
-    };
+    use chunkprocessing::derivatives::GaussianPartial;
     let tap = |d: i32| (-0.5 * (d * d) as f64).exp();
     let norm = (-4..=4).map(tap).sum::<f64>();
     for n in [1, 5, 8, 9, 10, 73, 137] {
@@ -334,30 +335,20 @@ fn first_partials_match_direct_pair_sums_across_edges_and_block_tails() {
             let mut orders = [0; 3];
             orders[axis] = 1;
             for boundary in [Boundary::Reflect, Boundary::Nearest] {
-                let plan = Gaussian::new(sigma).unwrap();
+                let p = GaussianPartial::new(sigma, orders)
+                    .unwrap()
+                    .boundary(boundary);
                 let mut out = vec![0.; n];
-                gaussian_partial_into(
+                p.convolve_with_workspace(
                     View::new(&floats, shape).unwrap(),
-                    plan,
-                    boundary,
-                    (axis, 1.),
                     &mut [],
                     ViewMut::new(&mut out, shape).unwrap(),
                 )
                 .unwrap();
-                let p = GaussianDerivative {
-                    sigma,
-                    radius: None,
-                    orders,
-                    passes: [(0, boundary), (1, boundary), (2, boundary)],
-                    cval: 0.,
-                };
-                let mut work =
-                    vec![0.; gaussian_derivative_workspace_bytes(shape, &p).unwrap() / 8];
+                let mut work = vec![0.; p.required_integer_workspace(shape).unwrap()];
                 let mut result = vec![0; n];
-                gaussian_integer_derivative_into(
+                p.convolve_integer_with_workspace(
                     View::new(&data, shape).unwrap(),
-                    &p,
                     &mut work,
                     ViewMut::new(&mut result, shape).unwrap(),
                 )
@@ -473,4 +464,102 @@ fn normalized_sobel_matches_three_predefined_kernels_on_exact_samples() {
         let [x, y, z] = xyz.each_ref().map(|line| line[i]);
         assert_eq!(v, z.mul_add(z, y.mul_add(y, x * x)).sqrt());
     }
+}
+
+#[test]
+fn gaussian_numerics_and_exterior_are_independent() -> Result<(), ImageError> {
+    let shape = Shape::new([2, 1, 3])?;
+    let pixels = [1f64, 2., 5., 8., 3., 7.];
+    let input = View::new(&pixels, shape)?;
+    // One-column slabs force the X kernel to cross owners.
+    let parts = [[1., 8.], [2., 3.], [5., 7.]];
+    let columns = std::array::from_fn::<_, 3, _>(|i| {
+        View::new(&parts[i], Shape::new([2, 1, 1]).unwrap())
+            .unwrap()
+            .at([0, 0, i as u64])
+            .unwrap()
+    });
+    let split = Window::slabs(shape, 2, &columns)?;
+    let a = (-0.5f64).exp();
+    let mix = |x: f64, y: f64, z: f64| (a * (x + z) + y) / (1. + 2. * a);
+    for numerics in [
+        GaussianNumerics::COMPACT_F32,
+        GaussianNumerics::FOUR_SIGMA_F64,
+    ] {
+        let plan = Gaussian::with_options([1., 0., 1.], Some([1, 0, 1]), numerics)?
+            .boundary(Boundary::Reflect);
+        let mut reflected = [0.; 6];
+        plan.convolve(input, ViewMut::new(&mut reflected, shape)?)?;
+        let expected = mix(mix(1., 1., 2.), mix(1., 1., 2.), mix(8., 8., 3.));
+        assert!((reflected[0] - expected).abs() < 2e-6);
+        let n = plan.required_workspace(shape)?;
+        let plan = plan.boundaries([
+            Boundary::Periodic,
+            Boundary::default(),
+            Boundary::Constant(13.),
+        ]);
+        assert_eq!(plan.required_workspace(shape)?, n);
+        let mut actual = [0.; 6];
+        plan.convolve(input, ViewMut::new(&mut actual, shape)?)?;
+        for (i, &value) in actual.iter().enumerate() {
+            let at = |j: usize| mix(pixels[(j + 3) % 6], pixels[j], pixels[(j + 3) % 6]);
+            let x = i % 3;
+            // Each pass extends its own input with the configured constant.
+            let expected = mix(
+                if x == 0 { 13. } else { at(i - 1) },
+                at(i),
+                if x == 2 { 13. } else { at(i + 1) },
+            );
+            assert!((value - expected).abs() < 2e-6);
+        }
+        let mut other = [0f64; 6];
+        plan.convolve_windowed(split, &mut vec![0.; n], ViewMut::new(&mut other, shape)?)?;
+        assert_eq!(actual.map(f64::to_bits), other.map(f64::to_bits));
+        let plan = plan.boundary(Boundary::Reflect);
+        plan.convolve(input, ViewMut::new(&mut other, shape)?)?;
+        assert_eq!(reflected, other);
+    }
+    assert!(matches!(
+        Gaussian::new([1.; 3])?
+            .boundary(Boundary::Constant(f64::NAN))
+            .convolve(input, ViewMut::new(&mut [0.; 6], shape)?),
+        Err(ImageError::Kernel)
+    ));
+    Ok(())
+}
+
+#[test]
+fn gaussian_applies_each_fill_to_the_current_pass() -> Result<(), ImageError> {
+    let shape = Shape::new([1; 3])?;
+    let src = View::new(&[2f64], shape)?;
+    // Radius two reaches outside on both sides for every pair of taps.
+    let center = 1. / (1. + 2. * ((-0.5f64).exp() + (-2f64).exp()));
+    let step = |v, fill| center * v + (1. - center) * fill;
+    for (numerics, expected) in [
+        (
+            GaussianNumerics::COMPACT_F32,
+            step(step(step(2., 0.), 7.), 7.),
+        ),
+        (
+            GaussianNumerics::FOUR_SIGMA_F64,
+            step(step(step(2., 7.), 7.), 0.),
+        ),
+    ] {
+        let plan = Gaussian::with_options([1.; 3], Some([2; 3]), numerics)?.boundaries([
+            Boundary::Constant(7.),
+            Boundary::Constant(7.),
+            Boundary::default(),
+        ]);
+        let mut dense = [0.];
+        let mut window = [0.];
+        plan.convolve(src, ViewMut::new(&mut dense, shape)?)?;
+        plan.convolve_windowed(
+            Window::whole(&[2f64], shape)?,
+            &mut [0.; 2],
+            ViewMut::new(&mut window, shape)?,
+        )?;
+        assert!((dense[0] - expected).abs() < 2e-6);
+        assert_eq!(dense, window);
+    }
+    Ok(())
 }

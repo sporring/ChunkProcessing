@@ -1,28 +1,30 @@
 //! Convolution, cross-correlation and separable smoothing.
 //!
-//! Use [`Kernel`] to supply fixed or separable weights with zero exterior.
+//! Use [`Kernel`] to supply fixed or separable weights and select the exterior.
 //! Use [`Gaussian`] to prepare normalized smoothing weights and choose a
-//! boundary rule, or [`box_filter`] for uniform weights.
+//! boundary rule, or [`Box`] for uniform weights.
 //! For sampled Gaussian derivatives see [`crate::derivatives`].
 use crate::{view::matching, Boundary, ImageError, PlaneWindow, Scalar, View, ViewMut, Window};
 
 pub(crate) mod axis;
 pub use axis::{convolve_axis_plane_into, convolve_xy_plane_into, required_z_planes, Axis};
+mod box_filter;
 mod configured;
 mod gaussian;
-pub(crate) mod gaussian_options;
+mod gaussian_numerics;
 mod prepared;
 mod propagate;
 pub(super) mod rolling;
 mod separable;
 pub(crate) mod smoothing;
 
-pub use gaussian::{box_filter, gaussian_into, gaussian_windowed_into, Gaussian, GaussianPass};
+pub use box_filter::Box;
+pub use gaussian::{gaussian_into, gaussian_windowed_into, Gaussian, GaussianPass};
 pub(crate) use gaussian::{normalized_into, reflect_forward};
-pub use gaussian_options::{GaussianOptions, GaussianSupport, PassOrder, Precision, Rounding};
+pub use gaussian_numerics::{GaussianNumerics, GaussianSupport, PassOrder, Precision, Rounding};
 pub use prepared::Kernel;
-pub use propagate::gaussian_propagate_into;
-pub use smoothing::{gaussian_lines_into, gaussian_with_boundary_into};
+pub use propagate::{gaussian_propagate_into, gaussian_propagate_with_workspace_into};
+pub use smoothing::{gaussian_lines_into, gaussian_lines_with_workspace_into};
 
 /// Convolve an image with a centered 3D kernel and zero exterior.
 ///
@@ -365,13 +367,14 @@ fn float_window<const FLIP: bool>(
         let out = dst.row_mut([z, y, x]);
         out.fill(0.);
         for iz in 0..k[0] {
-            let Some(sz) = Boundary::Zero.map(z as i128 + iz as i128 - radius[0] as i128, shape[0])
+            let Some(sz) =
+                Boundary::Constant(0.).map(z as i128 + iz as i128 - radius[0] as i128, shape[0])
             else {
                 continue;
             };
             for iy in 0..k[1] {
-                let Some(sy) =
-                    Boundary::Zero.map(y as i128 + iy as i128 - radius[1] as i128, shape[1])
+                let Some(sy) = Boundary::Constant(0.)
+                    .map(y as i128 + iy as i128 - radius[1] as i128, shape[1])
                 else {
                     continue;
                 };
@@ -705,14 +708,14 @@ fn filter_blocks<const FLIP: bool, T: Scalar, K: Copy + Into<f64>, A: Accumulato
                 .min(shape[2]);
             let missing = radius[2].saturating_sub(start) as usize;
             for iz in 0..k[0] {
-                let Some(sz) =
-                    Boundary::Zero.map(z as i128 + iz as i128 - radius[0] as i128, shape[0])
+                let Some(sz) = Boundary::Constant(0.)
+                    .map(z as i128 + iz as i128 - radius[0] as i128, shape[0])
                 else {
                     continue;
                 };
                 for iy in 0..k[1] {
-                    let Some(sy) =
-                        Boundary::Zero.map(y as i128 + iy as i128 - radius[1] as i128, shape[1])
+                    let Some(sy) = Boundary::Constant(0.)
+                        .map(y as i128 + iy as i128 - radius[1] as i128, shape[1])
                     else {
                         continue;
                     };

@@ -113,21 +113,21 @@ class Analysis(unittest.TestCase):
         for dtype in ("f4", "f8"):
             a = np.array(DATA["ramp"], dtype).reshape(1, 1, 5)
             grad = np.empty((3, *a.shape), dtype)
-            self.assertIs(cp.gradient_into(a, 0, grad, method="centered"), grad)
+            self.assertIs(cp.gradient_into(a, 0, grad, boundary="nearest", method="centered"), grad)
             np.testing.assert_array_equal(grad[2].ravel(), DATA["dx"])
             self.assertFalse(grad[:2].any())
             h = tuple(np.empty_like(a) for _ in range(6))
-            self.assertIs(cp.hessian_into(a, 0, h), h)
+            self.assertIs(cp.hessian_into(a, 0, h, boundary="nearest"), h)
             np.testing.assert_array_equal(h[-1].ravel(), DATA["dxx"])
             z, y, x = np.indices((6, 7, 8), dtype=dtype)
             src = z * z + 2 * y * y + 3 * x * x + 4 * z * y + 5 * z * x + 6 * y * x
             h = np.empty((6, *src.shape), dtype)
-            cp.hessian_into(src, 0, h)
+            cp.hessian_into(src, 0, h, boundary="nearest")
             np.testing.assert_array_equal(h[:, 2, 2, 2], [2, 4, 5, 4, 6, 6])
         step = (np.arange(129) >= 64).astype(float).reshape(1, 1, -1)
         grad = tuple(np.empty_like(step) for _ in range(3))
         for method, value in zip(("centered", "gaussian"), DATA["step_sigma1"]):
-            cp.gradient_into(step, 1, grad, method=method)
+            cp.gradient_into(step, 1, grad, boundary="nearest", method=method)
             self.assertAlmostEqual(grad[2][0, 0, 64], value, places=12)
 
     def test_fourth_order_support(self):
@@ -142,7 +142,7 @@ class Analysis(unittest.TestCase):
                 scratch = np.full(n + 1, 19, dtype)
                 out = np.full((3, *shape), 71, dtype)
                 with self.assertRaises(ValueError):
-                    cp.gradient_into(a, 1, out, method="centered4", work=scratch[: n - 1])
+                    cp.gradient_into(a, 1, out, boundary="nearest", method="centered4", work=scratch[: n - 1])
                 self.assertTrue((out == 71).all() and (scratch == 19).all())
                 for sigma in (0, 1, 2):
                     # Independent separable oracle. Only tests assemble a padded volume.
@@ -159,7 +159,7 @@ class Analysis(unittest.TestCase):
                             )
                             s = (lines @ k).astype(dtype)
                     self.assertIs(
-                        cp.gradient_into(a, sigma, out, method="centered4", work=scratch), out
+                        cp.gradient_into(a, sigma, out, boundary="nearest", method="centered4", work=scratch), out
                     )
                     for i in range(3):
                         derivative = np.lib.stride_tricks.sliding_window_view(s, 5, axis=i) @ (
@@ -174,7 +174,7 @@ class Analysis(unittest.TestCase):
                 self.assertEqual(scratch[-1], 19)
             ramp = np.array(DATA["ramp"], dtype).reshape(1, 1, 5)
             out = np.empty((3, *ramp.shape), dtype)
-            cp.gradient_into(ramp, 1, out, method="centered4")
+            cp.gradient_into(ramp, 1, out, boundary="nearest", method="centered4")
             np.testing.assert_allclose(out[2].ravel(), DATA["centered4_sigma1"], atol=tol, rtol=tol)
 
     def test_tensor_default(self):
@@ -193,7 +193,7 @@ class Analysis(unittest.TestCase):
             for method in ("gaussian", "centered", "centered4"):
                 a = np.random.default_rng(2).normal(size=(5, 4, 7)).astype(dtype)
                 grad = np.empty((3, *a.shape), dtype)
-                cp.gradient_into(a, 0.9, grad, method=method)
+                cp.gradient_into(a, 0.9, grad, boundary="nearest", method=method)
                 matrix = np.empty((*a.shape, 3, 3), float)
                 for i in range(3):
                     for j in range(3):

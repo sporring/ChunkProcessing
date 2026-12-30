@@ -34,10 +34,10 @@ overflow and writable separation before mutation. No image staging.
   query, six longest lines for sliding rectangles, one vote list for
   medians, zero for direct extrema. No mixed compound morphology.
 * `gaussian_into` and `gaussian_derivative_into(src, sigma, out, *,
-  order, axes=None, radius=None, boundary="reflect", cval=0, scratch=None)`
+  order, axes=None, radius=None, boundary="zero", cval=0, scratch=None)`
   accept all six integer sources to Float32/64. Derivatives also retain
   equal floating types. Rust `gaussian_lines_into` and
-  `gaussian_derivative_into(src, params, work, dst)` borrow source
+  `GaussianPartial::convolve_with_workspace` borrow source
   values directly on pass one, including 32-bit integers. Float64 symmetric
   pair or odd difference, farthest first, FMA, typed destination between
   passes, one destination-typed longest line on these paths. Keep existing

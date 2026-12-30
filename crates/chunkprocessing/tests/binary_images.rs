@@ -1,7 +1,7 @@
 #[path = "../../../tests/support/allocations.rs"]
 mod allocations;
 use chunkprocessing::{
-    intensity::Logic, Ball, BinaryOp, BinaryPlaneWindow, BinaryView as B, BinaryViewMut as M,
+    types::Logic, Ball, BinaryOp, BinaryPlaneWindow, BinaryView as B, BinaryViewMut as M,
     Comparison, Shape, View,
 };
 
@@ -295,12 +295,15 @@ fn resident_plan_checks_scratch_and_final_destination() {
     let shape = Shape::new([3; 3]).unwrap();
     let src = B::packed(&src, shape).unwrap();
     assert_eq!(
-        Ball::new(1).unwrap().approximate().apply_packed(
-            src,
-            Dilate,
-            &mut work[..8],
-            M::packed(&mut dst, shape).unwrap()
-        ),
+        Ball::new(1)
+            .unwrap()
+            .approximate()
+            .apply_packed_with_workspace(
+                src,
+                Dilate,
+                &mut work[..8],
+                M::packed(&mut dst, shape).unwrap()
+            ),
         Err(chunkprocessing::ImageError::Workspace)
     );
     assert_eq!(dst, [77; 9]);
@@ -309,19 +312,19 @@ fn resident_plan_checks_scratch_and_final_destination() {
     Ball::new(1)
         .unwrap()
         .approximate()
-        .apply_packed(src, Dilate, &mut work, M::packed(&mut dst, shape).unwrap())
+        .apply_packed_with_workspace(src, Dilate, &mut work, M::packed(&mut dst, shape).unwrap())
         .unwrap();
     assert_eq!(dst, [0, 3, 3, 0, 3, 3, 0, 0, 0]);
     Ball::new(1)
         .unwrap()
         .approximate()
-        .apply_packed(src, Open, &mut work, M::packed(&mut dst, shape).unwrap())
+        .apply_packed_with_workspace(src, Open, &mut work, M::packed(&mut dst, shape).unwrap())
         .unwrap();
     assert_eq!(dst, [0; 9]);
     Ball::new(0)
         .unwrap()
         .approximate()
-        .apply_packed(src, Close, &mut [], M::packed(&mut dst, shape).unwrap())
+        .apply_packed_with_workspace(src, Close, &mut [], M::packed(&mut dst, shape).unwrap())
         .unwrap();
     assert_eq!(dst, [0, 0, 0, 0, 2, 0, 0, 0, 0]);
     assert_eq!(allocations::count(), before);
@@ -433,7 +436,7 @@ fn equal_storage_lengths_do_not_imply_equal_shapes() {
         .is_err());
     let ball = Ball::new(1).unwrap().approximate();
     assert!(ball
-        .apply_packed(
+        .apply_packed_with_workspace(
             src,
             BinaryFilter::Open,
             &mut work,
@@ -441,7 +444,7 @@ fn equal_storage_lengths_do_not_imply_equal_shapes() {
         )
         .is_err());
     assert!(ball
-        .apply_packed(
+        .apply_packed_with_workspace(
             B::bytes(&[1; 130], a).unwrap(),
             BinaryFilter::Open,
             &mut work,
@@ -450,7 +453,7 @@ fn equal_storage_lengths_do_not_imply_equal_shapes() {
         .is_err());
     let mut bytes = [23; 130];
     assert!(ball
-        .apply_packed(
+        .apply_packed_with_workspace(
             src,
             BinaryFilter::Open,
             &mut work,
@@ -539,4 +542,142 @@ fn binary_plane_passes_require_matching_storage_and_pixel_shape() {
         .unwrap();
     assert_eq!((a, b), ([1; 2], [1; 2]));
     assert_eq!(allocations::count(), before);
+}
+
+#[test]
+fn cast_numeric_samples_or_logical_pixels_directly() -> Result<(), chunkprocessing::ImageError> {
+    use chunkprocessing::ViewMut;
+    let shape = Shape::new([2, 65])?;
+    let mut bytes = [0u8; 130];
+    for i in [0, 63, 64, 66, 129] {
+        bytes[i] = if i == 66 { 2 } else { 255 };
+    }
+    let byte = B::bytes(&bytes, shape)?;
+    let packed = B::packed(&[1 | (1 << 63), 1, 2, 1], shape)?;
+    let mut wide = [-3f32; 132];
+    let mut signed = [-1i8; 132];
+    for mask in [byte, packed] {
+        let before = allocations::count();
+        mask.cast_into(ViewMut::new(&mut wide[1..], shape)?)?;
+        mask.saturating_cast_into(ViewMut::new(&mut signed[1..], shape)?)?;
+        assert_eq!(allocations::count(), before);
+        for (i, &sample) in bytes.iter().enumerate() {
+            assert_eq!(wide[i + 1], f32::from(sample != 0));
+            assert_eq!(signed[i + 1], i8::from(sample != 0));
+        }
+        assert_eq!([wide[0], wide[131]], [-3.; 2]);
+        assert_eq!([signed[0], signed[131]], [-1; 2]);
+        wide.fill(-3.);
+        signed.fill(-1);
+    }
+    let raw = View::new(&bytes, shape)?;
+    raw.cast_into(ViewMut::new(&mut wide, shape)?)?;
+    raw.saturating_cast_into(ViewMut::new(&mut signed, shape)?)?;
+    assert_eq!([wide[0], wide[66], wide[130]], [255., 2., -3.]);
+    assert_eq!([signed[0], signed[66], signed[130]], [127, 2, -1]);
+    Ok(())
+}
+
+#[test]
+fn casts_reject_incompatible_layout_before_mutation() -> Result<(), chunkprocessing::ImageError> {
+    use chunkprocessing::{
+        ImageError::{Bounds, Layout},
+        ViewMut,
+    };
+    let s = Shape::new([2, 3])?;
+    let wrong = Shape::new([3, 2])?;
+    let mut dst = [9u16; 7];
+    let src = View::new(&[1u8; 6], s)?;
+    let mask = B::bytes(&[2; 6], s)?;
+    for m in [mask, B::packed(&[7, 7], s)?] {
+        assert_eq!(m.cast_into(ViewMut::new(&mut dst, wrong)?), Err(Layout));
+        assert_eq!(
+            m.saturating_cast_into(ViewMut::strided(&mut dst, s, [4, 1])?),
+            Err(Layout)
+        );
+    }
+    assert_eq!(src.cast_into(ViewMut::new(&mut dst, wrong)?), Err(Layout));
+    assert_eq!(
+        src.at([0, 1])?
+            .saturating_cast_into(ViewMut::new(&mut dst, s)?),
+        Err(Bounds)
+    );
+    assert_eq!(
+        src.cast_into(ViewMut::new(&mut dst, s)?.at([1, 0])?),
+        Err(Bounds)
+    );
+    assert_eq!(
+        View::strided(&[1u8; 7], s, [4, 1])?.saturating_cast_into(ViewMut::new(&mut dst, s)?),
+        Err(Layout)
+    );
+    assert_eq!(dst, [9; 7]);
+    Ok(())
+}
+
+#[test]
+fn stretch_binary_levels_directly_from_bytes_and_packed_rows(
+) -> Result<(), chunkprocessing::ImageError> {
+    use chunkprocessing::{BinaryView, Shape, ViewMut};
+    let shape = Shape::new([2, 65])?;
+    let mut bytes = [0; 130];
+    for i in [1, 63, 64, 65, 67] {
+        bytes[i] = 255;
+    }
+    let packed = [2 | (1 << 63), 1, 5, 0];
+    for src in [
+        BinaryView::bytes(&bytes, shape)?,
+        BinaryView::packed(&packed, shape)?,
+    ] {
+        let mut dst = [99_u8; 132];
+        src.stretch_into([0., 1.], [255., 0.], ViewMut::new(&mut dst[1..], shape)?)?;
+        assert_eq!(dst[1..131], bytes.map(|b| 255 - b));
+        assert_eq!([dst[0], dst[131]], [99; 2]);
+        src.stretch_into([-1., 3.], [0., 10.], ViewMut::new(&mut dst, shape)?)?;
+        assert_eq!(dst[..130], bytes.map(|b| if b == 0 { 2 } else { 5 }));
+        let mut wide = [0_u32; 130];
+        src.stretch_into(
+            [0., 1.],
+            [16777216., 16777217.],
+            ViewMut::new(&mut wide, shape)?,
+        )?;
+        assert_eq!(wide, bytes.map(|b| 16777216 + u32::from(b != 0)));
+        for (input, output, s) in [
+            ([1., 1.], [0., 255.], shape),
+            ([0., 1.], [f64::NAN, 0.], shape),
+            ([0., 1.], [0., 1.], Shape::new([65, 2])?),
+        ] {
+            let before = dst;
+            assert!(src
+                .stretch_into(input, output, ViewMut::new(&mut dst, s)?)
+                .is_err());
+            assert_eq!(dst, before);
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn pointwise_transforms_check_layout_and_preserve_capacity(
+) -> Result<(), chunkprocessing::ImageError> {
+    use chunkprocessing::{Shape, View, ViewMut};
+    let shape = Shape::new([1, 3])?;
+    let src = View::new(&[-1_f32, 1., 3., 999.], shape)?;
+    let mut dst = [99.; 4];
+    for wrong in [
+        View::new(&[-1., 1., 3.], Shape::new([3, 1])?)?,
+        src.at([0, 1])?,
+    ] {
+        assert!(wrong
+            .clamp_into([f32::NAN, 2.], ViewMut::new(&mut dst, shape)?)
+            .is_err());
+        assert!(wrong
+            .stretch_into([0., 2.], [0., 255.], ViewMut::new(&mut dst, shape)?)
+            .is_err());
+        assert_eq!(dst, [99.; 4]);
+    }
+    src.clamp_into([0., 2.], ViewMut::new(&mut dst, shape)?)?;
+    assert_eq!(dst, [0., 1., 2., 99.]);
+    src.stretch_into([0., 2.], [0., 255.], ViewMut::new(&mut dst, shape)?)?;
+    assert_eq!(dst, [0., 127.5, 255., 99.]);
+    Ok(())
 }

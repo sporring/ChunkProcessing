@@ -9,7 +9,7 @@ from sys import float_info
 
 import numpy as np
 
-API_REVISION = 4
+API_REVISION = 5
 ARRAY_FILTER_REVISION = 2
 
 _TYPES = {
@@ -62,9 +62,9 @@ def _load(path, *, minimum_revision=0):
     lib.cp_v1_abi.argtypes = []
     lib.cp_v1_abi.restype = c.c_uint32
     abi = lib.cp_v1_abi()
-    if abi != 2 and (minimum_revision or abi != 1):
+    if abi != 3 and (minimum_revision or abi not in (1, 2)):
         if minimum_revision:
-            raise OSError(f"Native ABI {abi}, expected 2")
+            raise OSError(f"Native ABI {abi}, expected 3")
         return None, False
     if minimum_revision:
         query = getattr(lib, "cp_v1_api_revision", None)
@@ -473,9 +473,12 @@ def minimum_into(lib, src, out, *, policy="total"):
     return _extrema(lib, "minimum", src, out, policy=policy)
 
 
-def correlate_into(lib, src, weights, out):
+def correlate_into(lib, src, weights, out, *, boundary="zero", cval=0):
     kind = _kind(src, masks=False)
     _validate(src, out, src.dtype)
+    edge = _kernel_edge(boundary, cval)
+    if boundary != "zero":
+        return _region(lib, src, _Op.CORRELATE, 0, out, weights=weights, real=edge)
     if not _volume(weights, np.float64 if kind == "f64" else np.float32):
         raise ValueError("Expected matching contiguous ZYX weights")
     fn = getattr(lib, "cp_v1_correlate_volume_" + kind)
@@ -546,8 +549,7 @@ def median_preferred_scratch_len(lib, shape, dtype, radius):
     return count.value
 
 
-def median_into(lib, src, radius, out, *, boundary="reflect", scratch=None, policy="total"):
-    """The private adapter defaults to reflection. The public wrapper supplies its own rule."""
+def median_into(lib, src, radius, out, *, boundary="zero", cval=0, scratch=None, policy="total"):
     if (
         type(src) is not np.ndarray
         or src.dtype not in _SELECT_TYPES
@@ -566,6 +568,10 @@ def median_into(lib, src, radius, out, *, boundary="reflect", scratch=None, poli
     if length > np.iinfo(np.intp).max // src.itemsize:
         raise ValueError("Median workspace size overflow")
     work = _workspace(src, scratch, length)
+    bits = _median_fill(boundary, cval, src.dtype)
+    if bits:
+        op = _Op.MEDIAN_PROPAGATE if policy == "propagate" else _Op.MEDIAN
+        return _region(lib, src, op, 0, out, arg=(radius, 5, bits), work=(work,))
     _check(
         fn(
             *src.shape,
@@ -616,6 +622,23 @@ def _boundary(boundary, cval, dtype=None):
             if not value.is_integer() or not lo <= value <= hi:
                 raise ValueError("Expected a constant in the source type")
     return _BOUNDARIES.index(boundary), value
+
+
+def _kernel_edge(boundary, cval):
+    _, fill = _boundary(boundary, cval)
+    return _MEDIAN_BOUNDARIES.index(boundary), fill
+
+
+def _median_fill(boundary, cval, dtype):
+    if boundary != "constant":
+        return 0
+    if dtype.kind in "iu":
+        info = np.iinfo(dtype)
+        if not isinstance(cval, (int, float, np.integer, np.floating)) or not info.min <= cval <= info.max or int(cval) != cval:
+            raise ValueError("Expected an exact integer fill in the source type")
+    else:
+        _boundary(boundary, cval, dtype)
+    return int.from_bytes(dtype.type(cval).tobytes(), "little")
 
 
 def _spatial(src, out, dtype, output_dtype=None):
@@ -679,7 +702,7 @@ def _derivative_bytes(lib, shape, sigmas, radii, border):
 
 
 def gaussian_derivative_workspace_bytes(
-    lib, shape, dtype, sigma, *, order, axes=None, radius=None, boundary="reflect"
+    lib, shape, dtype, sigma, *, order, axes=None, radius=None, boundary="zero"
 ):
     dims = _shape(shape)
     dtype = np.dtype(dtype)
@@ -713,7 +736,7 @@ def gaussian_zyx_into(
     order=0,
     radius=None,
     scratch=None,
-    boundary="reflect",
+    boundary="zero",
     cval=0,
     axes=None,
     extended=False,
@@ -765,16 +788,22 @@ def gaussian_zyx_into(
             mixed
             or src.dtype.kind != "f"
             or type(boundary) is not str
-            or boundary not in ("nearest", "reflect")
+            or boundary not in _BOUNDARIES
             or selected != tuple(sorted(selected))
         ):
             raise ValueError(
-                "Expected same-type floating partial with nearest or reflect in array order"
+                "Expected same-type floating partial with one boundary in array order"
             )
         fn = getattr(lib, "cp_v1_gaussian_partial_" + kind)
         border = (orders.index(1), _boundary(boundary, cval)[0])
         planes = max(0, sum(s > 0 for s in values) - 1)
         work = _workspace(src, scratch, planes * shape[1] * shape[2])
+        if boundary == "constant" and cval:
+            a, b = (src, out) if src.ndim == 3 else (src[None], out[None])
+            _region(lib, a, _Op.GAUSSIAN_PARTIAL, 0, b,
+                    arg=(orders.index(1), int(radii is not None), 5),
+                    real=(0., cval, *values, *(radii or ())), work=(work,))
+            return out
     elif (
         propagate
         or extended
@@ -838,7 +867,7 @@ def gaussian_derivative_into(
     order,
     axes=None,
     radius=None,
-    boundary="reflect",
+    boundary="zero",
     cval=0,
     scratch=None,
 ):
@@ -1252,7 +1281,7 @@ def median_plan(
     size=None,
     footprint=None,
     origin=0,
-    boundary="reflect",
+    boundary="zero",
     cval=0,
     *,
     axes=None,
@@ -1267,7 +1296,7 @@ def grey_plan(
     dtype,
     footprint=None,
     origin=0,
-    boundary="reflect",
+    boundary="zero",
     cval=0,
     *,
     size=None,
@@ -1389,7 +1418,7 @@ class _Analysis:
             raise ValueError("Analysis size overflow")
         return count
 
-    def _apply(self, src, out, vectors, work):
+    def _apply(self, src, out, vectors, work, boundary="nearest", cval=0):
         if not _volume(src, self.dtype):
             raise ValueError("Expected a matching dense ZYX source")
         parts = _components(out, (6 if self._kind == 1 else 3,), src.shape, self.dtype)
@@ -1397,6 +1426,13 @@ class _Analysis:
             leading = (3, 3) if self._kind == _TENSOR_KINDS["full"] else (3,)
             parts.extend(_components(vectors, leading, src.shape, self.dtype))
         scratch = _workspace(src, work, self.workspace(src.shape))
+        if self._kind in (0, 1):
+            code, fill = _kernel_edge(boundary, cval)
+            if boundary != "nearest":
+                _region(self._lib, src, _Op.ANALYSIS, 0, parts,
+                        arg=(self._method, self._kind, code), real=(self._sigma, fill),
+                        work=(scratch,), components=len(parts))
+                return
         table = (c.c_void_p * len(parts))(*(v.ctypes.data for v in parts))
         fn = getattr(self._lib, "cp_v1_analysis_volume_" + _TYPES[self.dtype])
         _check(
@@ -1441,17 +1477,17 @@ class _Analysis:
         return values, vectors
 
 
-def gradient_into(lib, src, sigma, out, *, method, boundary="nearest", work=None):
-    if boundary != "nearest" or type(src) is not np.ndarray:
-        raise ValueError("Expected nearest boundaries and a ZYX array")
-    _Analysis(lib, src.dtype, 0, method, sigma)._apply(src, out, None, work)
+def gradient_into(lib, src, sigma, out, *, method, boundary="zero", cval=0, work=None):
+    if type(src) is not np.ndarray:
+        raise ValueError("Expected a ZYX array")
+    _Analysis(lib, src.dtype, 0, method, sigma)._apply(src, out, None, work, boundary, cval)
     return out
 
 
-def hessian_into(lib, src, sigma, out, *, boundary="nearest", work=None):
-    if boundary != "nearest" or type(src) is not np.ndarray:
-        raise ValueError("Expected nearest boundaries and a ZYX array")
-    _Analysis(lib, src.dtype, 1, "centered", sigma)._apply(src, out, None, work)
+def hessian_into(lib, src, sigma, out, *, boundary="zero", cval=0, work=None):
+    if type(src) is not np.ndarray:
+        raise ValueError("Expected a ZYX array")
+    _Analysis(lib, src.dtype, 1, "centered", sigma)._apply(src, out, None, work, boundary, cval)
     return out
 
 
@@ -2172,6 +2208,9 @@ class _Op:
     EDIT = 19
     TENSOR_LENGTH = 20
     CONVOLVE_AXIS = 21
+    ANALYSIS = 22
+    GAUSSIAN_PARTIAL = 23
+    MEDIAN_PROPAGATE = 24
 
 
 # Private cp_region layout. Slab lengths count typed samples. All other
@@ -2344,10 +2383,10 @@ def _offset(offset):
     return values
 
 
-def _replicate(boundary):
-    if boundary not in ("zero", "replicate"):
-        raise ValueError("Expected zero or replicate for XY")
-    return (int(boundary == "replicate"),)
+def _xy_rule(boundary):
+    if boundary == "replicate":
+        boundary = "nearest"
+    return (("zero", "nearest", "reflect", "mirror", "periodic", "constant").index(boundary),)
 
 
 class _Window:
@@ -2424,7 +2463,7 @@ class _Window:
         """
         return _region(self._lib, self, _Op.MAXIMUM, z, out)
 
-    def median_into(self, z, radius, out, *, boundary="zero", scratch=None):
+    def median_into(self, z, radius, out, *, boundary="zero", cval=0, scratch=None):
         """Filter the requested planes by the neighborhood median, skipping axes of length one in the full volume and using total floating-point order.
 
         Parameters
@@ -2441,6 +2480,8 @@ class _Window:
         scratch : ndarray
             Flat array in the source dtype with at least (2*radius + 1)**k elements.
             Count k nonsingleton axes of the global shape. Omit to allocate.
+        cval : scalar, optional
+            Exterior sample for constant extension. Defaults to zero.
 
         Returns
         -------
@@ -2452,10 +2493,10 @@ class _Window:
         r = _uint(radius, 32)
         src = self._owners[0]
         scratch = _workspace(src, scratch, (2*r + 1)**sum(n > 1 for n in self.shape))
-        return _region(self._lib, self, _Op.MEDIAN, z, out, arg=(r, _MEDIAN_BOUNDARIES.index(boundary)), work=(scratch,))
+        return _region(self._lib, self, _Op.MEDIAN, z, out, arg=(r, _MEDIAN_BOUNDARIES.index(boundary), _median_fill(boundary, cval, self._owners[0].dtype)), work=(scratch,))
 
-    def gaussian_zyx_into(self, z, sigma, out, *, radius=None, scratch=None, boundary="reflect"):
-        """Smooth the requested planes along Z, Y and X, preserving the input dtype and reflecting at image edges by default.
+    def gaussian_zyx_into(self, z, sigma, out, *, radius=None, scratch=None, boundary="zero", cval=0):
+        """Smooth the requested planes along Z, Y and X, preserving the input dtype and using zero outside the image by default.
 
         Parameters
         ----------
@@ -2473,6 +2514,8 @@ class _Window:
         scratch : ndarray
             Flat source-dtype workspace, one XY plane per active axis after the first.
             Omit to allocate.
+        cval : scalar, optional
+            Exterior sample for constant extension. Defaults to zero.
 
         Returns
         -------
@@ -2483,7 +2526,7 @@ class _Window:
         arg = (2**64 - 1,) * 3 if radii is None else tuple(radii)
         planes = max(0, sum(s > 0 for s in values) - 1)
         work = _workspace(self._owners[0], scratch, planes * math.prod(self.shape[1:]))
-        return _region(self._lib, self, _Op.GAUSSIAN, z, out, arg=arg, real=(*values, _boundary(boundary, 0)[0]), work=(work,))
+        return _region(self._lib, self, _Op.GAUSSIAN, z, out, arg=arg, real=(*values, *_boundary(boundary, cval)), work=(work,))
 
     def threshold_into(self, z, level, out):
         """Mark each sample in the requested planes as true when it exceeds the threshold.
@@ -2527,7 +2570,7 @@ class _Window:
         label_workspace_len(self.shape, connectivity)
         return _region(self._lib, self, _Op.LABEL, 0, labels, arg=(connectivity,), work=(parents,))
 
-    def correlate_into(self, z, weights, out):
+    def correlate_into(self, z, weights, out, *, boundary="zero", cval=0):
         """Apply the same stored-order weights and arithmetic as correlate_into.
 
         Parameters
@@ -2540,13 +2583,17 @@ class _Window:
         out : ndarray
             Writable ZYX result in the source dtype. Its shape selects the output
             extent.
+        boundary : str, optional
+            Choose zero (default), constant, reflect, mirror, nearest or periodic.
+        cval : scalar, optional
+            Exterior sample for constant extension. Defaults to zero.
 
         Returns
         -------
         ndarray
             The supplied destination.
         """
-        return _region(self._lib, self, _Op.CORRELATE, z, out, weights=weights)
+        return _region(self._lib, self, _Op.CORRELATE, z, out, weights=weights, real=_kernel_edge(boundary, cval))
 
     def crop_into(self, z, offset, out):
         """Copy a box from a ZYX offset into out.
@@ -2591,8 +2638,8 @@ class _Window:
         args, real = _affine_args(rows, background)
         return _region(self._lib, self, _Op.AFFINE, z, out, arg=args, real=real)
 
-    def convolve_into(self, z, weights, out):
-        """Convolve with a centered 3D kernel and zero exterior.
+    def convolve_into(self, z, weights, out, *, boundary="zero", cval=0):
+        """Convolve with a centered 3D kernel and a selectable exterior.
 
         Parameters
         ----------
@@ -2604,16 +2651,22 @@ class _Window:
         out : ndarray
             Writable ZYX result in the source dtype. Its shape selects the output
             extent.
+        boundary : str, optional
+            Choose zero (default), constant, reflect, mirror, nearest or periodic.
+        cval : scalar, optional
+            Exterior sample for constant extension. Defaults to zero.
 
         Returns
         -------
         ndarray
             The supplied destination.
         """
-        return _region(self._lib, self, _Op.CONVOLVE, z, out, weights=weights)
+        return _region(self._lib, self, _Op.CONVOLVE, z, out, weights=weights, real=_kernel_edge(boundary, cval))
 
     def derivative_into(self, z, axis, order, out):
         """Estimate a first through sixth partial derivative along Z, Y or X, using zero outside the volume.
+
+        A rising unit ramp has first derivative +1 in the interior.
 
         Parameters
         ----------
@@ -2652,11 +2705,11 @@ class _Window:
         """
         return _region(self._lib, self, _Op.SOBEL, z, out)
 
-    def gradient3_into(self, z, out, *, boundary="zero"):
+    def gradient3_into(self, z, out, *, boundary="zero", cval=0):
         """Estimate how quickly intensity changes along X, Y and Z at each voxel.
 
-        Each component uses (previous - next) / 2. A unit ramp along X
-        gives an interior X component of -1.
+        Each component uses (next - previous) / 2. A unit ramp along X
+        gives an interior X component of +1.
 
         Parameters
         ----------
@@ -2665,16 +2718,18 @@ class _Window:
         out : sequence of ndarray
             Three writable float32 fields in XYZ order.
         boundary : str
-            Choose "zero" or "replicate" for XY. The Z exterior remains zero.
+            Choose zero, constant, reflect, mirror, nearest or periodic for XY. The Z exterior remains zero.
+        cval : scalar, optional
+            Exterior sample for constant extension. Defaults to zero.
 
         Returns
         -------
         array or sequence
             The supplied component destinations.
         """
-        return _region(self._lib, self, _Op.GRADIENT, z, out, arg=_replicate(boundary), components=3)
+        return _region(self._lib, self, _Op.GRADIENT, z, out, arg=_xy_rule(boundary), real=(cval,), components=3)
 
-    def hessian3_into(self, z, out, *, boundary="zero"):
+    def hessian3_into(self, z, out, *, boundary="zero", cval=0):
         """Compute the symmetric matrix of second intensity derivatives at each voxel.
 
         XX, YY and ZZ measure curvature along each axis. XY, XZ and YZ
@@ -2687,16 +2742,18 @@ class _Window:
         out : sequence of ndarray
             Six writable float32 fields in XX, XY, XZ, YY, YZ, ZZ order.
         boundary : str
-            Choose "zero" or "replicate" for XY. The Z exterior remains zero.
+            Choose zero, constant, reflect, mirror, nearest or periodic for XY. The Z exterior remains zero.
+        cval : scalar, optional
+            Exterior sample for constant extension. Defaults to zero.
 
         Returns
         -------
         array or sequence
             The supplied component destinations.
         """
-        return _region(self._lib, self, _Op.HESSIAN, z, out, arg=_replicate(boundary), components=6)
+        return _region(self._lib, self, _Op.HESSIAN, z, out, arg=_xy_rule(boundary), real=(cval,), components=6)
 
-    def laplacian_into(self, z, out, *, boundary="zero"):
+    def laplacian_into(self, z, out, *, boundary="zero", cval=0):
         """Compute the Laplacian by summing the three axial second derivatives. The boundary rule applies to XY.
 
         Parameters
@@ -2707,14 +2764,16 @@ class _Window:
             Writable ZYX result in the source dtype. Its shape selects the output
             extent.
         boundary : str
-            Choose "zero" or "replicate" for XY. The Z exterior remains zero.
+            Choose zero, constant, reflect, mirror, nearest or periodic for XY. The Z exterior remains zero.
+        cval : scalar, optional
+            Exterior sample for constant extension. Defaults to zero.
 
         Returns
         -------
         ndarray
             The supplied destination.
         """
-        return _region(self._lib, self, _Op.LAPLACIAN, z, out, arg=_replicate(boundary))
+        return _region(self._lib, self, _Op.LAPLACIAN, z, out, arg=_xy_rule(boundary), real=(cval,))
 
     def structure_tensor_into(self, z, sigma, rho, scratch, out):
         """Describe local image orientation using the six independent components of the structure tensor.
@@ -2798,8 +2857,8 @@ class _Window:
         """
         return _region(self._lib, self, _Op.EDIT, 0, out, arg=(_uint(limit, 32), _uint(fill, 8)), work=(labels, parents, sizes))
 
-    def convolve_axis_into(self, z, axis, taps, out):
-        """Convolve along ZYX axis 0–2 with zero exterior.
+    def convolve_axis_into(self, z, axis, taps, out, *, boundary="zero", cval=0):
+        """Convolve along ZYX axis 0–2 with a selectable exterior.
 
         Parameters
         ----------
@@ -2813,10 +2872,14 @@ class _Window:
         out : ndarray
             Writable ZYX result in the source dtype. Its shape selects the output
             extent.
+        boundary : str, optional
+            Choose zero (default), constant, reflect, mirror, nearest or periodic.
+        cval : scalar, optional
+            Exterior sample for constant extension. Defaults to zero.
 
         Returns
         -------
         ndarray
             The supplied destination.
         """
-        return _region(self._lib, self, _Op.CONVOLVE_AXIS, z, out, arg=(axis,), weights=taps)
+        return _region(self._lib, self, _Op.CONVOLVE_AXIS, z, out, arg=(axis,), weights=taps, real=_kernel_edge(boundary, cval))

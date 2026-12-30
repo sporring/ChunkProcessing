@@ -121,7 +121,7 @@ def integer_extensions(t, rust, header, managed):
         for op in ("rectangle", "neighborhood"):
             name = f"cp_v1_{op}_volume_{t}_{u}"
             ordered = str(op == "rectangle").lower()
-            rust.append(f"neighborhood!({name}, {t}, {ordered}, {u}, rank);")
+            rust.append(f"neighborhood!({name}, {t}, {ordered}, {u}, rank_with_workspace);")
             args = params[op][:-2] + [("write", u, "dst"), ("write", t, "scratch")]
             declare(t, op, name, None, args, header, managed)
         image = [("shape", "shape"), ("read", t, "src"), ("triple", "f64", "sigma"),
@@ -378,8 +378,8 @@ SUMMARIES = {
     "MaximumInto": "Write the reflected 3×3×3 maximum of a dense ZYX volume.",
     "MinimumInto": "Write the reflected 3×3×3 minimum of a dense ZYX volume.",
     "MedianInto": "Replace each voxel with its neighborhood median using the selected boundary rule. Supply at least (2r+1)^k scratch elements for k nonsingleton axes. See MedianPreferredScratchLength for optional integer workspace.",
-    "CorrelateInto": "Cross-correlate a volume with an odd ZYX kernel in stored order using zero outside the image. Use disjoint source and destination spans.",
-    "GaussianZyxInto": "Smooth the volume with a Gaussian filter in ZYX order using Float64 sums and reflection by default. Supply three scales in samples. Zero skips an axis. Radius defaults to floor(4*sigma + 0.5). Integer results truncate toward zero after each pass. Provide one XY scratch plane per active axis after the first.",
+    "CorrelateInto": "Cross-correlate a volume with an odd ZYX kernel in stored order with selectable exterior. Use disjoint source and destination spans.",
+    "GaussianZyxInto": "Smooth the volume with a Gaussian filter in ZYX order using Float64 sums and zero exterior by default. Supply three scales in samples. Zero skips an axis. Radius defaults to floor(4*sigma + 0.5). Integer results truncate toward zero after each pass. Provide one XY scratch plane per active axis after the first.",
     "ResizeInto": "Resize a dense ZYX volume with aligned endpoints, using linear or nearest interpolation.",
     "Resample2DInto": "Resample one XY plane at the requested spacing with nearest or linear interpolation.",
     "ResizePairInto": "Resample two XY planes and interpolate at zFraction between them.",
@@ -414,7 +414,8 @@ PARAMETERS = {
     "weights": "Coefficients in ZYX sampling order, centered on the output sample.",
     "radius": "Nonnegative support on either side of the center on each active axis.",
     "scratch": "Reusable typed storage, disjoint from both image spans.",
-    "boundary": "Physical edge rule. Periodic wraps to the opposite edge. Constant supplies zero.",
+    "boundary": "Physical edge rule. Defaults to zero. Periodic wraps to the opposite edge.",
+    "cval": "Exterior sample for Boundary.Constant. Other rules ignore it.",
     "linear": "True interpolates adjacent samples. False selects the nearest sample.",
     "sigma": "Three nonnegative standard deviations in ZYX sample units. Zero skips an axis.",
     "mode": "Nearest sample or linear interpolation.",
@@ -513,10 +514,11 @@ def declare(t, op, name, method, params, header, managed):
             optional.append("Boundary boundary = Boundary.Zero")
             arg("u8", "boundary", "(byte)boundary")
         elif op == "gaussian_mode" and method and p[-1] == "boundary":
-            optional.append("Boundary boundary = Boundary.Reflect")
+            optional.append("Boundary boundary = Boundary.Zero")
             arg("u8", "boundary", "ArrayBoundary(boundary)")
         elif op == "gaussian_mode" and method and p[-1] == "cval":
-            arg("f64", "cval", "0.0")
+            optional.append("double cval = 0")
+            arg("f64", "cval", "cval")
         elif kind == "flag":
             optional.append(f"bool {p[0]} = {p[1]}")
             arg("u8", p[0], f"(byte)({p[0]} ? 1 : 0)")
@@ -551,6 +553,10 @@ def declare(t, op, name, method, params, header, managed):
     header.append(f"int32_t {name}(" + wrap(cargs, 4) + ");")
     if method is None or t == "mask":
         return  # .NET masks use canonical byte spans
+    if op == "correlate":
+        optional.extend(["Boundary boundary = Boundary.Zero", "double cval = 0"])
+    if op == "median":
+        optional.append(f"{TYPES[t][1]} cval = 0")
     managed.extend(
         [
             "",
@@ -571,6 +577,22 @@ def declare(t, op, name, method, params, header, managed):
         )
     if op == "stats":
         managed.append("        Statistics result;")
+    if op == "median":
+        managed.extend([
+            "        if (boundary == Boundary.Constant)",
+            "        {",
+            "            MedianConstant(shape, src, radius, dst, scratch, cval);",
+            "            return;",
+            "        }",
+        ])
+    if op == "correlate":
+        managed.extend([
+            "        if (boundary != Boundary.Zero)",
+            "        {",
+            "            CorrelateBoundary(shape, src, kernel, weights, dst, boundary, cval);",
+            "            return;",
+            "        }",
+        ])
     managed.extend(pins)
     managed.append(f"            Check({name}(" + wrap(args, 16) + "));")
     if op == "stats":

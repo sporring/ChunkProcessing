@@ -25,6 +25,27 @@ This is the ChunkProcessing contract for Windows, Linux and macOS. Target verifi
    differences visible even when a later reference release changes.
    Preserve existing consumer profiles until adoption is explicit.
 
+## Division and scaling
+
+Assess a divisor relative to the scale and uncertainty of its inputs.
+Document the zero case and test small nonzero values separately. A fixed
+epsilon cutoff can erase valid results when the units change. For ratios
+of differences, check cancellation against an independent reference with
+nearly equal inputs and a large common offset.
+
+Prefer one final division when the intermediate products retain their
+range and accuracy. Scale intermediate terms when powers or products could
+overflow or underflow before a representable result is reached. Move
+invariant work into coefficient preparation where possible. Multiplying
+by a rounded reciprocal can change the last bit or overflow even when
+the quotient is finite. Verify any such substitution against the operation's
+rounding and exceptional-value contract.
+
+For example, [Gaussian partials](operations/qim3d-extensions.md#gaussian-derivatives)
+incorporate the scale into the weights before processing the image.
+The pixel loop combines symmetric samples without dividing their difference
+by a small scale.
+
 ## CPU optimization acceptance
 
 Apply the same rules in vector lanes and scalar tails. Prefer portable
@@ -140,7 +161,7 @@ their existing code, including AArch64 dot products.
 
 | Operation | Eligible work | Required result |
 |---|---|---|
-| `intensity::stretch_into` | AVX2 and FMA for clamped integer pairs and eligible full-range integer stores with Float32 working precision | Exact rounded, saturated output. For [0,4000] → [255,7], the rounded Float32 scale gives 23 at 3750. Splitting the multiply and add incorrectly gives 22. Preserve endpoint checks, constant ranges and the Float64 paths. |
+| `View::stretch_into` | AVX2 and FMA for clamped integer pairs and eligible full-range integer stores with Float32 working precision | Exact rounded, saturated output. For [0,4000] → [255,7], the rounded Float32 scale gives 23 at 3750. Splitting the multiply and add incorrectly gives 22. Preserve endpoint checks, constant ranges and the Float64 paths. |
 | `Statistics::of` | AVX2 for UInt8 and Int8 | Identical records including the centered moment. Preserve 2¹⁵ integer partials, 2²⁰ outer blocks and ordered floating merges. |
 | `BinaryView::count` | AVX2 for byte truth and packed spans from 16 words, POPCNT for shorter or non-AVX2 packed spans when available | Each nonzero byte counts once. Count all active bits of validated words, including short final rows. Accumulate in UInt64. |
 

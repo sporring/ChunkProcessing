@@ -331,21 +331,22 @@ fn preferred_counts_are_typed_and_optional() {
     );
 }
 
-const RULES: [Boundary; 6] = [
-    Boundary::Zero,
-    Boundary::Constant,
-    Boundary::Reflect,
-    Boundary::Mirror,
-    Boundary::Nearest,
-    Boundary::Periodic,
-];
+fn rules<T: Default>() -> [Boundary<T>; 5] {
+    [
+        Boundary::default(),
+        Boundary::Reflect,
+        Boundary::Mirror,
+        Boundary::Nearest,
+        Boundary::Periodic,
+    ]
+}
 
 // Independent full-sort oracle. Fold one boundary crossing at a time.
-fn fold(mut i: isize, n: usize, b: Boundary) -> Option<usize> {
+fn fold<T: Copy>(mut i: isize, n: usize, b: Boundary<T>) -> Option<usize> {
     let n = n as isize;
     while i < 0 || i >= n {
         i = match b {
-            Boundary::Zero | Boundary::Constant => return None,
+            Boundary::Constant(_) => return None,
             Boundary::Reflect => {
                 if i < 0 {
                     -1 - i
@@ -399,7 +400,7 @@ where
         let n = median_scratch_len_for(shape, r).unwrap();
         let preferred = median_preferred_scratch_len::<T>(shape, r).unwrap();
         let mut work = vec![sentinel; preferred + 2];
-        for b in RULES {
+        for b in rules() {
             let mut expected = Vec::new();
             for z in 0..d {
                 for y in 0..h {
@@ -451,7 +452,7 @@ where
             )
             .unwrap();
             assert!(floats.iter().zip(&expected).all(|(&x, &v)| x == v.into()));
-            if b == Boundary::Zero {
+            if b == Boundary::default() {
                 for z in (0..d).rev() {
                     let first = z.saturating_sub(r);
                     let src = chunkprocessing::PlaneWindow::from_owners(
@@ -551,7 +552,7 @@ fn preferred_workspace_on_x_fragments_and_partial_thick_slabs() {
     for r in 1..=3 {
         let n = median_scratch_len_for(shape, r).unwrap();
         let mut work = vec![99; median_preferred_scratch_len::<u8>(shape, r).unwrap()];
-        for b in RULES {
+        for b in rules() {
             let mut expected = vec![0; 5 * area];
             median_with_boundary_windowed_into(
                 Window::whole(&input, shape).unwrap(),
@@ -652,7 +653,7 @@ fn float_sliding_ranks_match_full_sort_and_split_outputs() {
         for r in 1..=3 {
             let n = (2 * r + 1usize).pow(3);
             let mut work = vec![42.; n + 2];
-            for b in RULES {
+            for b in rules() {
                 let mut expected = Vec::new();
                 let mut votes = Vec::with_capacity(n);
                 let support = |i: usize| i as isize - r as isize..=i as isize + r as isize;
@@ -697,7 +698,7 @@ fn float_sliding_ranks_match_full_sort_and_split_outputs() {
                 }
                 for z in (0..d).rev() {
                     let want = &expected[z * h * w..][..h * w];
-                    if b == Boundary::Zero {
+                    if b == Boundary::default() {
                         let first = z.saturating_sub(r);
                         let src = chunkprocessing::PlaneWindow::from_owners(
                             chunkprocessing::Shape::new([d as u64, h as u64, w as u64]).unwrap(),

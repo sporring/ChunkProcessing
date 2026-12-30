@@ -1,13 +1,13 @@
 //! Exact sparse histogram replay for signed and unsigned 64-bit keys.
 use super::{
-    equalization::{advance, validate},
-    ImageError, Result, SparseKey,
+    equalization::{advance, Replay},
+    ImageError, Result,
 };
 use crate::wide::{Integer64, Words};
 
 macro_rules! sparse {
     ($t:ty) => {
-        impl SparseKey for $t {
+        impl Replay for $t {
             fn replay(
                 src: &[Self],
                 keys: &[Self],
@@ -32,13 +32,6 @@ fn replay<T: Integer64>(
     rank: &mut [u64],
     dst: &mut [T],
 ) -> Result<()> {
-    validate(counts, prefix, rank)?;
-    if src.len() != dst.len() || keys.len() != counts.len() {
-        return Err(ImageError::Buffer);
-    }
-    if keys.windows(2).any(|p| p[0] >= p[1]) {
-        return Err(ImageError::Kernel);
-    }
     let low = keys[0].into();
     let width = (keys[keys.len() - 1].into() - low) as u64;
     let total = 2 * u128::from(prefix[keys.len()]);

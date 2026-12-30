@@ -1,7 +1,7 @@
 //! Fixed-address diagnostic for other consumers of Window.
 use chunkprocessing::{
     resampling::{affine_windowed_into, crop_windowed_into, resize_windowed_into, Interpolation},
-    Gaussian, GaussianOptions, Shape, View, ViewMut, Window,
+    Boundary, Gaussian, GaussianNumerics, Shape, View, ViewMut, Window,
 };
 use std::time::Instant;
 
@@ -149,11 +149,17 @@ fn run(input: [u64; 3]) {
             continue;
         }
         let mode = if reflect {
-            GaussianOptions::ZYX_REFLECT
+            GaussianNumerics::FOUR_SIGMA_F64
         } else {
-            GaussianOptions::XYZ_ZERO
+            GaussianNumerics::COMPACT_F32
         };
-        let plan = Gaussian::with_options(axes, Some([1; 3]), mode).unwrap();
+        let plan = Gaussian::with_options(axes, Some([1; 3]), mode)
+            .unwrap()
+            .boundary(if reflect {
+                Boundary::Reflect
+            } else {
+                Boundary::default()
+            });
         let mut work = vec![0.; plan.required_workspace(Shape::new(input).unwrap()).unwrap()];
         let mut expected = src.clone();
         for axis in (0..3).rev().filter(|&i| axes[i] != 0.) {
@@ -172,7 +178,7 @@ fn run(input: [u64; 3]) {
             });
         }
         measure(input, name, &src, input, &expected, |s, d| {
-            plan.apply_windowed(s, &mut work, d).unwrap()
+            plan.convolve_windowed(s, &mut work, d).unwrap()
         });
     }
 

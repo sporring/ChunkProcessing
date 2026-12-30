@@ -215,7 +215,8 @@ Start with these responsibilities as modules where practical. Split crates when 
 
 > Memory management should be explicit when requested and automatic otherwise, with predictable bounds in both cases.
 
-For prepared filters, make the ordinary full-volume call manage temporary
+For whole-image filters, labeling, distance transforms and interpolation,
+make the ordinary call manage temporary
 storage. The caller still lends the input and supplies the destination.
 Offer a `required_workspace` query in documented element units and a
 `_with_workspace` method for callers that pool storage or repeat a computation.
@@ -225,8 +226,9 @@ host can budget one buffer per worker and reuse it across slabs.
 Both routes share the numerical implementation. Validate layouts and sizes
 before allocating, skip allocation when no scratch is needed and return a
 workspace error before writing if storage is unavailable or too small.
-Document when scratch grows with the volume. For operations with multiple
-typed buffers or a choice of algorithms, keep those costs explicit.
+Document when scratch grows with the volume. Keep sizing and explicit workspace variants in the streaming and advanced
+reference sections. Describe storage costs even for automatic calls. Caller
+state that survives a call, such as occurrence ranks, stays explicit.
 
 ### One buffer contract
 

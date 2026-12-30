@@ -1,8 +1,8 @@
-use super::{ImageError, Result};
+use super::{ImageError, Result, SparseKey};
 
 /// Coordinates of ordered histogram bins, including those with zero count.
 #[derive(Clone, Copy, Debug)]
-pub enum Bins<'a> {
+pub enum Bins<'a, K = f64> {
     /// Consecutive exact integer coordinates.
     Integer {
         /// Coordinate of bin zero.
@@ -16,10 +16,13 @@ pub enum Bins<'a> {
         step: f64,
     },
     /// One strictly increasing finite coordinate per count.
-    Explicit(&'a [f64]),
+    Explicit(&'a [K]),
 }
 
-/// Immutable histogram with a checked positive total. Queries allocate no storage.
+/// Borrow bin coordinates and counts with a checked positive total.
+/// Float64 coordinates support statistical queries and left-edge equalization.
+/// For sparse replay, [Self::explicit] infers the key type from the slice,
+/// preserving even adjacent UInt64 keys. No coordinates or counts are copied.
 ///
 /// ```
 /// # fn main() -> Result<(), chunkprocessing::ImageError> {
@@ -31,9 +34,9 @@ pub enum Bins<'a> {
 /// # }
 /// ```
 #[derive(Clone, Copy, Debug)]
-pub struct HistogramView<'a> {
-    bins: Bins<'a>,
-    counts: &'a [u64],
+pub struct HistogramView<'a, K = f64> {
+    pub(super) bins: Bins<'a, K>,
+    pub(super) counts: &'a [u64],
     total: u64,
 }
 
@@ -70,7 +73,7 @@ impl<'a> HistogramView<'a> {
     /// * `counts` — Bin populations in increasing coordinate order, including empty bins.
     pub fn new(bins: Bins<'a>, counts: &'a [u64]) -> Result<Self> {
         match bins {
-            Bins::Explicit(keys) => super::check(keys, counts)?,
+            Bins::Explicit(keys) => return Self::explicit(keys, counts),
             _ if counts.is_empty() => return Err(ImageError::Kernel),
             Bins::Integer { first } => {
                 const LIMIT: i64 = 1 << 53;
@@ -120,21 +123,6 @@ impl<'a> HistogramView<'a> {
     /// * `counts` — Bin populations in increasing coordinate order, including empty bins.
     pub fn uniform(first: f64, step: f64, counts: &'a [u64]) -> Result<Self> {
         Self::new(Bins::Uniform { first, step }, counts)
-    }
-
-    /// Borrow ordered representatives and matching counts without sorting.
-    ///
-    /// # Arguments
-    ///
-    /// * `keys` — Strictly increasing coordinates, one per count.
-    /// * `counts` — Bin populations in increasing coordinate order, including empty bins.
-    pub fn explicit(keys: &'a [f64], counts: &'a [u64]) -> Result<Self> {
-        Self::new(Bins::Explicit(keys), counts)
-    }
-
-    /// Return the total number of observations, counting repeated values separately.
-    pub fn total(self) -> u64 {
-        self.total
     }
 
     /// Find the histogram quantile by returning the first occupied coordinate whose cumulative
@@ -227,16 +215,25 @@ impl<'a> HistogramView<'a> {
     pub fn moments_threshold(self) -> Result<f64> {
         estimate!(self, moments_threshold)
     }
+}
 
-    /// Prepare the histogram for equalization by writing cumulative counts and resetting
-    /// occurrence ranks without rechecking the total.
+impl<'a, K: SparseKey> HistogramView<'a, K> {
+    /// Borrow strictly ordered sample keys, or Float64 left edges for binned replay.
     ///
-    /// # Arguments
-    ///
-    /// * `prefix` — Writable storage with one more entry than bins. The first is set to zero.
-    /// * `rank` — Mutable occurrence counter per bin, reset for a new sweep.
-    pub fn prepare_equalization(self, prefix: &mut [u64], rank: &mut [u64]) -> Result<()> {
-        crate::intensity::prepare_checked(self.counts, prefix, rank)
+    /// * `keys` — One finite coordinate per bin. The slice determines the key type.
+    /// * `counts` — Matching populations, including any empty bins.
+    pub fn explicit(keys: &'a [K], counts: &'a [u64]) -> Result<Self> {
+        super::check(keys, counts)?;
+        Ok(Self {
+            bins: Bins::Explicit(keys),
+            counts,
+            total: super::checked_mass(counts)?,
+        })
+    }
+
+    /// Return the total number of observations, counting repeated values separately.
+    pub fn total(self) -> u64 {
+        self.total
     }
 }
 

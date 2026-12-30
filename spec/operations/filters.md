@@ -6,13 +6,27 @@ The [Float32 plane calls](stack-planes.md#float32-stencils) expose Sobel magnitu
 
 ## Axis and box filters
 
-Use [fused Float32 arithmetic](convolution-3d.md) for symmetric box convolution and sampling-order finite differences of orders 1–6 on one axis, keeping the other coordinates fixed. The native axis subset is u8, i8, u16, i32 and f32. Require nonempty odd weights. Separable convolution runs X → Y → Z with typed results after each stage. A box radius r ≥ 0 gives 2r + 1 equal f32 weights of 1/(2r + 1). Zero radius is identity on that axis for exactly representable inputs. At radius one the f32 line [3,6,9] gives [3,6,5] with zero exterior. Reject invalid radii, even lengths and overflow.
+Use [fused Float32 arithmetic](convolution-3d.md) for symmetric box convolution and centered finite differences of orders 1–6 on one axis, keeping the other coordinates fixed. The native axis subset is u8, i8, u16, i32 and f32. Require nonempty odd weights. Separable convolution runs X → Y → Z with typed results after each stage. A box radius r ≥ 0 gives 2r + 1 equal f32 weights of 1/(2r + 1). Zero radius is identity on that axis for exactly representable inputs. At radius one the f32 line [3,6,9] gives [3,6,5] with zero exterior. Reject invalid radii, even lengths and overflow.
 
 For full XY planes use one X temporary and a rolling set of up to 2rZ + 1 XY results. Only the active axis needs neighbors in a given pass. For grids expand backwards as in [Gaussian](gaussian-3d.md). Preserve explicit per-axis widths, even on singleton axes. A normalized box differs from a Gaussian with the same support.
 
 ## Derivatives
 
-K 40 supplies these one-dimensional coefficients in **sampling order**. Apply them with correlation or reverse them once before convolution. The first derivative has the opposite sign from the common forward-positive convention. Reject orders outside 1–6. On a centered unit ramp, the [F# checker](../../reference/stackprocessing/filters.fsx) obtains −1 for first order.
+Take derivatives in the direction of increasing image index with unit sample spacing.
+The first derivative is `(next − previous) / 2`. A positive unit ramp therefore
+gives +1 in the interior. This changes orders 1, 3 and 5 and all direct gradient
+components relative to the [historical F# convention](../../reference/stackprocessing/filters.fsx).
+Two first differences preserve the mixed Hessian terms. Do not reverse the axes
+or negate the outputs in an adapter.
+
+In Rust, `derivatives::Partial::new(Axis::X, 1)?.convolve(src, dst)` applies
+the same Float32 kernel as `partial_into(src, 2, 1, dst)`. Use
+`.convolve_windowed(src, dst)` for a borrowed window. This fixed stencil
+needs no workspace. Borrow static taps and reuse the axis kernel, including
+its zero exterior, optional `.boundary(rule)` or `.boundaries([z,y,x])`,
+coverage checks and fused accumulation. Reject invalid orders before writing.
+The following taps are in **convolution order**. Multiply the coefficient at
+offset d by the sample at p − d, accumulating from lower to higher input index.
 
 | Order | Taps |
 |---|---|
@@ -23,7 +37,7 @@ K 40 supplies these one-dimensional coefficients in **sampling order**. Apply th
 | 5 | [½,−2,5/2,0,−5/2,2,−½] |
 | 6 | [1,−6,15,−20,15,−6,1] |
 
-Apply the axis rule with radius half the tap count rounded down. Use f32 first. For unsigned input characterize negative-response saturation. Check orders 2, 4 and 6 against powers of the same degree in the interior, and use an impulse to fix every sign. A SciPy Gaussian derivative uses different weights.
+Apply the axis rule with radius half the tap count rounded down. Use f32 first. For unsigned input characterize negative-response saturation. For each order n from 1 to 6, require n! on the polynomial xⁿ in the interior. Check an impulse to fix every sign. A SciPy Gaussian derivative uses different weights.
 
 StackChunk 1682–1737 smooths f32 input using the supplied isotropic or XYZ parameters before the derivative stage. Emit gradient components X,Y,Z, or their sum of squares. Hessian order is XX, XY, XZ, YY, YZ, ZZ. Use second differences on the diagonal, mixed first differences off the diagonal and the trace for Laplacian. At each axis add one neighbor beyond smoothing for these stencils. Maintain an independent boundary at the smoothed image. Keep the three smoothed planes needed by a Z stencil and budget each live component and mixed derivative temporary. Check a constant interior, an X ramp and an XY product. Verify trace and squared magnitude against components. Test missing components and mismatched grids before output.
 

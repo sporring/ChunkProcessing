@@ -3,9 +3,7 @@
 /// For streamed local filters, the caller can instead supply wrapped neighbors
 /// in order, number the borrowed views locally and request only the center.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Boundary {
-    /// Treat exterior samples as zero, regardless of the configured fill value.
-    Zero,
+pub enum Boundary<T = f64> {
     /// Reflect and repeat the edge sample.
     Reflect,
     /// Reflect about the edge sample without repeating it.
@@ -15,23 +13,43 @@ pub enum Boundary {
     /// Repeat the axis periodically. On an axis of length four,
     /// position −1 reads index 3 and position 4 reads index 0.
     Periodic,
-    /// Supply the configured exterior value, or zero when no value is specified.
-    Constant,
+    /// Supply this sample outside the image. The default is constant zero.
+    Constant(T),
+}
+
+impl<T: Default> Default for Boundary<T> {
+    fn default() -> Self {
+        Self::Constant(T::default())
+    }
 }
 
 impl Boundary {
-    // The full-XY kernels currently specialize only zero and nearest edges.
-    pub(crate) fn replicate_xy(self) -> Result<bool, crate::ImageError> {
+    pub(crate) fn validate(self) -> Result<(), crate::ImageError> {
+        if self.fill().is_finite() {
+            Ok(())
+        } else {
+            Err(crate::ImageError::Kernel)
+        }
+    }
+}
+
+impl<T: Copy> Boundary<T> {
+    /// Convert a constant sample to a new type while preserving any index mapping.
+    ///
+    /// * `convert` — Called once for a constant and never for a mapped boundary.
+    pub fn map_constant<U>(self, convert: impl FnOnce(T) -> U) -> Boundary<U> {
         match self {
-            Self::Zero => Ok(false),
-            Self::Nearest => Ok(true),
-            _ => Err(crate::ImageError::Kernel),
+            Self::Constant(v) => Boundary::Constant(convert(v)),
+            Self::Reflect => Boundary::Reflect,
+            Self::Mirror => Boundary::Mirror,
+            Self::Nearest => Boundary::Nearest,
+            Self::Periodic => Boundary::Periodic,
         }
     }
 
     /// Map a signed sample position to an index on the physical image axis.
     ///
-    /// Positions inside the axis keep their index. Outside it, `Zero` and `Constant` return
+    /// Positions inside the axis keep their index. Outside it, `Constant` returns
     /// `None` so the caller can supply the fill value, and `Reflect` folds the position
     /// back into the image, repeating each edge sample. An empty axis always
     /// returns `None`.
@@ -43,11 +61,11 @@ impl Boundary {
     ///
     /// ```
     /// use chunkprocessing::Boundary;
-    /// assert_eq!(Boundary::Periodic.map(-1, 4), Some(3));
-    /// assert_eq!(Boundary::Zero.map(-1, 4), None);
-    /// assert_eq!(Boundary::Reflect.map(-1, 4), Some(0));
-    /// assert_eq!(Boundary::Reflect.map(4, 4), Some(3));
-    /// assert_eq!(Boundary::Reflect.map(5, 4), Some(2));
+    /// assert_eq!(Boundary::<f64>::Periodic.map(-1, 4), Some(3));
+    /// assert_eq!(Boundary::Constant(0.).map(-1, 4), None);
+    /// assert_eq!(Boundary::<f64>::Reflect.map(-1, 4), Some(0));
+    /// assert_eq!(Boundary::<f64>::Reflect.map(4, 4), Some(3));
+    /// assert_eq!(Boundary::<f64>::Reflect.map(5, 4), Some(2));
     /// ```
     #[inline]
     pub fn map(self, index: i128, length: u64) -> Option<u64> {
@@ -67,35 +85,38 @@ impl Boundary {
     fn exterior(self, index: i128, length: u64) -> Option<u64> {
         let n = i128::from(length);
         Some(match self {
-            Self::Zero | Self::Constant => return None,
+            Self::Constant(_) => return None,
             Self::Nearest => index.clamp(0, n - 1),
             Self::Periodic => index.rem_euclid(n),
             Self::Mirror if length == 1 => 0,
             Self::Reflect | Self::Mirror => {
-                let period = 2 * (n - i128::from(self == Self::Mirror));
+                let period = 2 * (n - i128::from(matches!(self, Self::Mirror)));
                 let i = index.rem_euclid(period);
-                i.min(period - i - i128::from(self == Self::Reflect))
+                i.min(period - i - i128::from(matches!(self, Self::Reflect)))
             }
         } as u64)
     }
 
     #[inline]
-    pub(crate) fn fill<T: Default>(self, constant: T) -> T {
-        if self == Self::Zero {
-            T::default()
+    pub(crate) fn fill(self) -> T
+    where
+        T: Default,
+    {
+        if let Self::Constant(v) = self {
+            v
         } else {
-            constant
+            T::default()
         }
     }
 
     #[inline]
     pub(crate) fn uses_fill(self) -> bool {
-        matches!(self, Self::Zero | Self::Constant)
+        matches!(self, Self::Constant(_))
     }
 
     #[inline]
     pub(crate) fn wraps(self, start: u64, end: u64, radius: u64, length: u64) -> bool {
-        self == Self::Periodic && (start < radius || length - end < radius)
+        matches!(self, Self::Periodic) && (start < radius || length - end < radius)
     }
 
     /// Map a position plus a signed offset on a nonempty axis to a source index.

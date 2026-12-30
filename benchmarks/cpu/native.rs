@@ -94,8 +94,8 @@ fn load(path: &Path) -> Library {
     let revision = export!(c"cp_v1_api_revision", Version);
     // SAFETY: the two version exports take no arguments.
     unsafe {
-        assert_eq!(abi(), 2);
-        assert_eq!(revision(), 4);
+        assert_eq!(abi(), 3);
+        assert_eq!(revision(), 5);
     }
     Library {
         #[cfg(windows)]

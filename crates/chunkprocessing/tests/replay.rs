@@ -1,4 +1,4 @@
-use chunkprocessing::{intensity::*, noise::*, ImageError};
+use chunkprocessing::{noise::*, reductions::HistogramView, ImageError};
 use serde_json::{from_value, Value};
 
 #[test]
@@ -9,35 +9,29 @@ fn same_coordinates_different_models_and_ordered_replay() {
     let k: Vec<f64> = from_value(v["coordinates"].clone()).unwrap();
     let c: Vec<u64> = from_value(v["counts"].clone()).unwrap();
     let (mut p, mut r) = ([99; 3], [99; 2]);
-    for (name, apply) in [
-        (
-            "sparse",
-            equalize_keys_into::<f64>
-                as fn(
-                    &[f64],
-                    &[f64],
-                    &[u64],
-                    &[u64],
-                    &mut [u64],
-                    &mut [f64],
-                ) -> Result<(), ImageError>,
-        ),
-        ("binned", equalize_bins_into::<f64>),
-    ] {
+    let h = HistogramView::explicit(&k, &c).unwrap();
+    for name in ["sparse", "binned"] {
         for cut in 0..=3 {
-            prepare_equalization(&c, &mut p, &mut r).unwrap();
+            h.prepare_equalization(&mut p, &mut r).unwrap();
             assert_eq!(p, [0, 2, 4]);
             let mut y = [99.; 3];
             for s in [0..cut, cut..3] {
-                apply(&x[s.clone()], &k, &c, &p, &mut r, &mut y[s]).unwrap();
+                if name == "sparse" {
+                    h.equalize_keys_into(&x[s.clone()], &p, &mut r, &mut y[s])
+                        .unwrap();
+                } else {
+                    h.equalize_bins_into(&x[s.clone()], &p, &mut r, &mut y[s])
+                        .unwrap();
+                }
             }
             assert_eq!(y, from_value::<[f64; 3]>(v[name].clone()).unwrap());
             assert_eq!(r, if name == "sparse" { [0, 0] } else { [1, 0] });
         }
     }
     let mut dst = [0u16; 3];
-    prepare_equalization(&c, &mut p, &mut r).unwrap();
-    equalize_bins_into(&[0, 5, 0], &k, &c, &p, &mut r, &mut dst).unwrap();
+    h.prepare_equalization(&mut p, &mut r).unwrap();
+    h.equalize_bins_into(&[0, 5, 0], &p, &mut r, &mut dst)
+        .unwrap();
     assert_eq!(
         dst,
         from_value::<[u16; 3]>(v["binned_u16"].clone()).unwrap()
@@ -48,7 +42,9 @@ fn same_coordinates_different_models_and_ordered_replay() {
 fn sparse_gaps_tails_and_nonfinite_samples_do_not_consume_ranks() {
     let c = [2, 0, 2];
     let (mut p, mut r) = ([0; 4], [0; 3]);
-    prepare_equalization(&c, &mut p, &mut r).unwrap();
+    let keys = [0., 2., 10.];
+    let h = HistogramView::explicit(&keys, &c).unwrap();
+    h.prepare_equalization(&mut p, &mut r).unwrap();
     let nan = f64::from_bits(0xfff8000000000034);
     let x = [
         -1.,
@@ -63,28 +59,23 @@ fn sparse_gaps_tails_and_nonfinite_samples_do_not_consume_ranks() {
         f64::NEG_INFINITY,
     ];
     let mut y = [0.; 10];
-    let keys = [0., 2., 10.];
-    equalize_keys_into(&x, &keys, &c, &p, &mut r, &mut y).unwrap();
+    h.equalize_keys_into(&x, &p, &mut r, &mut y).unwrap();
     assert_eq!(y[..7], [2.5, 1.25, 3.75, 5., 6.25, 6.25, 7.5]);
     assert_eq!(r, [1, 0, 1]);
     assert_eq!(x.map(f64::to_bits)[7..], y.map(f64::to_bits)[7..]);
     r.fill(0);
-    equalize_bins_into(&x, &keys, &c, &p, &mut r, &mut y).unwrap();
+    h.equalize_bins_into(&x, &p, &mut r, &mut y).unwrap();
     assert_eq!(y[..7], [1.25, 3.75, 1.25, 5., 5., 6.25, 8.75]);
     assert_eq!(x.map(f64::to_bits)[7..], y.map(f64::to_bits)[7..]);
     let mut z = [0; 3];
-    equalize_keys_into(&[-4i32, 3, 7], &[3], &[1], &[0, 1], &mut [0], &mut z).unwrap();
+    HistogramView::explicit(&[3], &[1])
+        .and_then(|hist| hist.equalize_keys_into(&[-4i32, 3, 7], &[0, 1], &mut [0], &mut z))
+        .unwrap();
     assert_eq!(z, [3; 3]);
     let mut large = [0u32];
-    equalize_keys_into(
-        &[16_777_217u32],
-        &[16_777_217],
-        &[1],
-        &[0, 1],
-        &mut [0],
-        &mut large,
-    )
-    .unwrap();
+    HistogramView::explicit(&[16_777_217], &[1])
+        .and_then(|hist| hist.equalize_keys_into(&[16_777_217u32], &[0, 1], &mut [0], &mut large))
+        .unwrap();
     assert_eq!(large, [16_777_217]);
 }
 
@@ -94,12 +85,17 @@ fn dense_signed_domain_and_final_rounding() {
     c[0] = 2;
     c[255] = 2;
     let (mut p, mut r) = ([0; 257], [0; 256]);
-    prepare_equalization(&c, &mut p, &mut r).unwrap();
+    let h = HistogramView::dense::<i8>(&c).unwrap();
+    h.prepare_equalization(&mut p, &mut r).unwrap();
     let mut dst = [0; 6];
-    equalize_dense_into(&[-128i8, -128, 0, 127, 127, -128], &c, &p, &mut r, &mut dst).unwrap();
+    h.equalize_dense_into(&[-128i8, -128, 0, 127, 127, -128], &p, &mut r, &mut dst)
+        .unwrap();
     assert_eq!(dst, [-96, -32, 0, 31, 95, -96]);
     // 0.50000001 would round to 0 via Float32.
-    let mut e = chunkprocessing::reductions::Equalizer::new(&c, [0., 4.00000008]).unwrap();
+    let mut e = HistogramView::dense::<u8>(&c)
+        .unwrap()
+        .equalizer([0., 4.00000008])
+        .unwrap();
     let mut d = [0];
     e.apply::<u8>(&[0], &mut d).unwrap();
     assert_eq!(d, [1]);
@@ -109,15 +105,22 @@ fn dense_signed_domain_and_final_rounding() {
 fn invalid_models_are_atomic() {
     let (mut p, mut r) = ([77; 3], [88; 2]);
     assert_eq!(
-        prepare_equalization(&[u64::MAX, 1], &mut p, &mut r),
+        HistogramView::integer(0, &[u64::MAX, 1])
+            .and_then(|h| h.prepare_equalization(&mut p, &mut r)),
         Err(ImageError::Overflow)
     );
-    assert!(prepare_equalization(&[0, 0], &mut p, &mut r).is_err());
-    assert!(prepare_equalization(&[1], &mut p, &mut r).is_err());
+    assert!(HistogramView::integer(0, &[0, 0])
+        .and_then(|h| h.prepare_equalization(&mut p, &mut r))
+        .is_err());
+    assert!(HistogramView::integer(0, &[1])
+        .and_then(|h| h.prepare_equalization(&mut p, &mut r))
+        .is_err());
     assert_eq!((p, r), ([77; 3], [88; 2]));
     let mut d = [33.; 2];
     let c = [1, 2];
-    prepare_equalization(&c, &mut p, &mut r).unwrap();
+    HistogramView::integer(0, &c)
+        .and_then(|h| h.prepare_equalization(&mut p, &mut r))
+        .unwrap();
     for keys in [
         [2., 1.],
         [0., 0.],
@@ -125,13 +128,21 @@ fn invalid_models_are_atomic() {
         [1., f64::INFINITY],
         [-f64::MAX, f64::MAX],
     ] {
-        assert!(equalize_keys_into(&[1., 2.], &keys, &c, &p, &mut r, &mut d).is_err());
-        assert!(equalize_bins_into(&[1., 2.], &keys, &c, &p, &mut r, &mut d).is_err());
+        assert!(HistogramView::explicit(&keys, &c)
+            .and_then(|hist| hist.equalize_keys_into(&[1., 2.], &p, &mut r, &mut d))
+            .is_err());
+        assert!(HistogramView::explicit(&keys, &c)
+            .and_then(|hist| hist.equalize_bins_into(&[1., 2.], &p, &mut r, &mut d))
+            .is_err());
     }
-    assert!(equalize_bins_into(&[1., 2.], &[0., 2.], &c, &[0, 2, 3], &mut r, &mut d).is_err());
+    assert!(HistogramView::explicit(&[0., 2.], &c)
+        .and_then(|hist| hist.equalize_bins_into(&[1., 2.], &[0, 2, 3], &mut r, &mut d))
+        .is_err());
     assert_eq!(r, [0; 2]);
     r[1] = 2;
-    assert!(equalize_keys_into(&[1., 2.], &[0., 2.], &c, &p, &mut r, &mut d).is_err());
+    assert!(HistogramView::explicit(&[0., 2.], &c)
+        .and_then(|hist| hist.equalize_keys_into(&[1., 2.], &p, &mut r, &mut d))
+        .is_err());
     assert_eq!((d, r), ([33.; 2], [0, 2]));
 }
 
@@ -324,15 +335,20 @@ fn dense_rejects_bad_state_even_outside_the_active_values() {
     let mut c = [0u64; 256];
     c[0] = 1;
     let (mut p, mut r) = ([0; 257], [0; 256]);
-    prepare_equalization(&c, &mut p, &mut r).unwrap();
+    let h = HistogramView::dense::<u8>(&c).unwrap();
+    h.prepare_equalization(&mut p, &mut r).unwrap();
     let mut dst = [77u8; 2];
     r[255] = 1;
-    assert!(equalize_dense_into(&[0, 0], &c, &p, &mut r, &mut dst).is_err());
+    assert!(h
+        .equalize_dense_into(&[0, 0], &p, &mut r, &mut dst)
+        .is_err());
     r[255] = 0;
     c[1] = u64::MAX;
     c[2] = 1;
     p[2] = 0; // A wrapping sum alone would accept this malformed prefix.
-    assert!(equalize_dense_into(&[0, 0], &c, &p, &mut r, &mut dst).is_err());
+    assert!(HistogramView::dense::<u8>(&c)
+        .and_then(|h| h.equalize_dense_into(&[0, 0], &p, &mut r, &mut dst))
+        .is_err());
     assert_eq!(dst, [77; 2]);
     assert_eq!(r, [0; 256]);
 }

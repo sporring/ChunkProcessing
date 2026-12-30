@@ -59,7 +59,14 @@ The wrapper, [C header](../crates/chunkprocessing-ffi/include/chunkprocessing.h)
 Keep distribution identity, ABI generation and cumulative numerical API
 revision independent. The private C queries are `uint32_t cp_v1_abi(void)`
 and `uint32_t cp_v1_api_revision(void)`. Both are constant, synchronous
-and allocation-free. The current native build reports 2 and 4 respectively.
+and allocation-free. The current native build reports 3 and 5 respectively.
+ABI 3 rejects wrappers expecting the earlier sign for odd finite differences
+and direct gradient components. Use the [positive ramp convention](operations/filters.md#derivatives)
+in all three interfaces.
+Revision 5 adds [physical boundary settings](operations/boundary.md)
+including typed constant median fills and convolution and correlation
+on volumes and windows. Wrappers select zero explicitly where an older ABI
+entry point encodes reflection as zero. The selector values and C layouts stay the same. Rebuild both wrappers and the native library together.
 Revision 4 corrects [convolution orientation](operations/convolution-3d.md#orientation)
 and aligns standard correlation precision. The changed numerical meaning
 requires a new compatibility boundary so older wrappers also reject the
@@ -78,7 +85,7 @@ Require **equal ABI**, **native revision ≥ binding revision**, a supported
 pointer layout and **all** statically required exports for that binding.
 A future revision on the same ABI must preserve earlier contracts. A
 breaking change needs a separate compatibility boundary. Do not select
-operations dynamically. Pre-query libraries cannot establish revision 4
+operations dynamically. Pre-query libraries cannot establish revision 5
 and must fail. An installed historical wrapper retains its own checks.
 
 Validate once per selected Python backend or managed type initialization.
@@ -388,7 +395,7 @@ ndarrays. Call e.g. `w.resize_into(output_shape, z, out, mode="linear")`,
 Resident `cp.resize_into`, `cp.maximum_into` and `cp.label_into` stay
 unchanged. The explicit window API has the same numerical conventions
 as the corresponding default resident call, including strict threshold,
-total order, zero median and reflected ZYX smoothing. Keep Python's
+total order, zero exterior for median and ZYX smoothing. Keep Python's
 existing scale-space analysis methods distinct from the direct Float32
 stencils (`gradient3_into`, `hessian3_into`, `laplacian_into`, `sobel3_into`).
 .NET uses `Native.ResizeWindowInto<T>(shape, slabs, output, z, dst, ...)`
@@ -425,19 +432,23 @@ negated status. Use the same binary as the adapter.
 | Resize | 0 nearest or 1 linear | — | Output shape is global |
 | Minimum, maximum | — | — | Matching destination |
 | Threshold | Level bits in native scalar representation, inclusive flag | — | Byte destination |
-| Median | Radius, reflected flag | — | Typed rank scratch |
-| Gaussian | ZYX radii, all UINT64_MAX selects defaults | ZYX sigmas | Typed scratch |
+| Median, propagating median | Radius, median boundary code, typed fill bits | — | Typed rank scratch |
+| Gaussian | ZYX radii, all UINT64_MAX selects defaults | ZYX sigmas, array boundary code, fill | Typed scratch |
 | Crop | ZYX offsets | — | Matching destination |
 | Affine | Float32 background bits | Three XYZ rows | Float32 destination |
-| Convolve, correlate | Kernel ZYX shape | — | Borrowed weights |
-| Axis convolution | X/Y/Z = 0/1/2 | — | Borrowed taps |
+| Convolve, correlate | Kernel ZYX shape | Median boundary code, fill | Borrowed weights |
+| Axis convolution | X/Y/Z = 0/1/2 | Median boundary code, fill | Borrowed taps |
 | Derivative | X/Y/Z = 0/1/2, order | — | Float32 destination |
 | Sobel | — | — | Float32 destination |
-| Gradient, Hessian, Laplacian | XY replication flag | — | 3, 6 or 1 Float32 destinations |
+| Gradient, Hessian, Laplacian | XY boundary code | Fill | 3, 6 or 1 Float32 destinations |
+| Dense analysis | Method, kind (gradient or Hessian), median boundary code | Sigma, fill | Float32/64 scratch and 3 or 6 outputs |
+| Gaussian partial | ZYX axis, radius-present flag, median boundary code | Reserved, fill, three sigmas, optional three radii | Typed scratch |
 | Tensor, tensor length | Smoothing and integration radii | Sigma and rho | Six destinations and one Float32 loan for execution. The length query takes the local output extents and global Z. |
 | Label | Connectivity, 32 or 64 label bits | — | Parents and labels with matching widths |
 | Distance | Band radius | — | Float64 field and line |
 | Edit | Size limit, zero for removal or a nonzero fill byte | — | UInt32 labels and parents, UInt64 sizes |
+
+See [boundary encodings](operations/boundary.md#bindings-and-numerical-api-revision-5) for the three code tables.
 
 Use ordinary 8/16/32-bit signed or unsigned samples and Float32/64 for
 scalar windows. Additional Int64/UInt64 support covers threshold, rank and

@@ -1,11 +1,22 @@
 //! Shared storage, coordinates, vector and matrix fields, complex samples and scalar policies.
+//!
+//! Work directly on [View] and [BinaryView] for pointwise operations.
+//! Use [View::clamp_into] to limit intensities or [View::stretch_into] to
+//! rescale and convert them. [BinaryView::stretch_into] assigns numeric
+//! intensities to background and foreground without expanding a packed mask.
+mod arithmetic;
 pub(crate) mod binary;
 mod boundary;
 mod complex;
+mod conversion;
+mod mask;
 mod plane_window;
+mod pointwise;
 pub(crate) mod region;
 pub(crate) mod scalar;
 mod symmetric_matrix;
+mod threshold;
+mod transform;
 mod vector;
 pub(crate) mod view;
 pub(crate) mod wide;
@@ -18,10 +29,12 @@ pub use boundary::Boundary;
 pub use complex::{
     complex_from_cartesian_into, complex_from_polar_into, Complex, Complex32, Complex64,
 };
+pub use conversion::SaturatingFrom;
 pub(crate) use plane_window::BinaryPlanes;
 pub use plane_window::{BinaryPlaneWindow, PlaneWindow};
+pub use pointwise::{Arithmetic, Comparison, Logic, Operand, Unary};
 pub use region::{Halo, ImageError, Region, Shape};
-pub use scalar::{Comparison, OrderedSample, RankOutput, Scalar};
+pub use scalar::{OrderedSample, RankOutput, Scalar};
 pub(crate) use scalar::{Round, Store};
 pub use symmetric_matrix::SymmetricMatrix3;
 pub(crate) use vector::check_lengths;

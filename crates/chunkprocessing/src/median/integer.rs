@@ -90,7 +90,7 @@ fn locate<const PACKED: bool>(mut bins: &[u16], rank: &mut u16) -> usize {
 fn faces<U: MedianOutput<u16>, const PACKED: bool>(
     src: &[&[u16]],
     w: usize,
-    b: Boundary,
+    b: Boundary<u16>,
     out: &mut [U],
     bins: &mut [u16],
 ) {
@@ -108,7 +108,7 @@ fn faces<U: MedianOutput<u16>, const PACKED: bool>(
     let mut hi = [0u16; 256];
     let lo = bins;
     for (y, dst) in out.chunks_exact_mut(p.w).enumerate() {
-        // A missing YZ row contributes K zeros throughout the sweep.
+        // A missing YZ row contributes K fill votes throughout the sweep.
         // Leave those votes in the histogram and slide only real rows.
         let mut rows = [&[][..]; 49];
         let mut used = 0;
@@ -120,14 +120,21 @@ fn faces<U: MedianOutput<u16>, const PACKED: bool>(
             }
         }
         let rows = &rows[..used];
-        let zeros = ((k * k - used) * k) as u16;
+        let votes = ((k * k - used) * k) as u16;
+        let fill = usize::from(b.fill());
+        let index = if PACKED { fill / 2 } else { fill };
+        let delta = if PACKED {
+            votes << ((fill & 1) * 8)
+        } else {
+            votes
+        };
         if used * 2 < k * k {
-            // Missing YZ rows alone provide a strict majority of zero votes.
-            dst.fill_with(|| U::store(0));
+            // Missing YZ rows alone provide a strict majority of fill votes.
+            dst.fill_with(|| U::store(b.fill()));
             continue;
         }
-        hi[0] += zeros;
-        lo[0] += zeros;
+        hi[fill / 256] += votes;
+        lo[index] += delta;
         for row in rows {
             for x in -r..=r {
                 let v = usize::from(p.sample(row, x));
@@ -160,8 +167,8 @@ fn faces<U: MedianOutput<u16>, const PACKED: bool>(
                 } else {
                     for row in rows {
                         slide(
-                            left.map_or(0, |i| usize::from(row[i])),
-                            right.map_or(0, |i| usize::from(row[i])),
+                            left.map_or(fill, |i| usize::from(row[i])),
+                            right.map_or(fill, |i| usize::from(row[i])),
                         );
                     }
                 }
@@ -172,8 +179,8 @@ fn faces<U: MedianOutput<u16>, const PACKED: bool>(
             let low = locate::<PACKED>(&lo[start..start + group_words], &mut rank);
             *d = U::store((high * 256 + low) as u16);
         }
-        hi[0] -= zeros;
-        lo[0] -= zeros;
+        hi[fill / 256] -= votes;
+        lo[index] -= delta;
         let end = p.w as isize - 1;
         for row in rows {
             for x in end - r..=end + r {
@@ -190,7 +197,7 @@ fn faces<U: MedianOutput<u16>, const PACKED: bool>(
 fn columns<U: MedianOutput<u8>>(
     src: &[&[u8]],
     w: usize,
-    b: Boundary,
+    b: Boundary<u8>,
     out: &mut [U],
     scratch: &mut [u8],
 ) {
@@ -310,7 +317,7 @@ fn network<
 >(
     src: &[&[T]],
     w: usize,
-    b: Boundary,
+    b: Boundary<T>,
     out: &mut [U],
     _: &mut [T],
 ) {

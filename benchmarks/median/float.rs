@@ -159,7 +159,7 @@ fn stages<const K: usize, const F: usize, const N: usize>(
         for y in 0..128 {
             let lines = rows::<K, F>(src, 128, 3, y);
             let step = |ring: &mut [u32; N], x| {
-                sliding::advance::<K, F, N>(ring, &lines, x, |i| {
+                sliding::advance::<K, F, N>(ring, &lines, x, 0., |i| {
                     ((i as usize) < 128).then_some(i as usize)
                 })
             };

@@ -150,6 +150,12 @@ impl<'a, T, const D: usize> View<'a, T, D> {
         }
         self.packed(self.region()).ok_or(ImageError::Layout)
     }
+    pub(crate) fn packed_for(self, shape: Shape<D>) -> Result<&'a [T]> {
+        if self.shape() != shape {
+            return Err(ImageError::Layout);
+        }
+        self.into_packed()
+    }
     pub(crate) fn packed(&self, region: Region<D>) -> Option<&'a [T]> {
         Some(&self.data[self.layout.packed_range(region)?])
     }
@@ -169,6 +175,19 @@ impl<'a, T, const D: usize> ViewMut<'a, T, D> {
             .packed_range(self.region())
             .ok_or(ImageError::Layout)?;
         Ok(&mut self.data[range])
+    }
+    // Check an automatic call before reserving scratch, keeping the view for the kernel.
+    pub(crate) fn check_packed(&self, shape: Shape<D>) -> Result<()> {
+        if self.shape() != shape {
+            return Err(ImageError::Layout);
+        }
+        if self.region().origin() != [0; D] {
+            return Err(ImageError::Bounds);
+        }
+        self.layout
+            .packed_range(self.region())
+            .ok_or(ImageError::Layout)?;
+        Ok(())
     }
     pub(crate) fn packed_for(self, shape: crate::Shape<D>) -> Result<&'a mut [T]> {
         if self.shape() != shape {

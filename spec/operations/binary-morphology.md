@@ -13,20 +13,20 @@ including when depth is one.
 
 ```rust
 let ball = Ball::new(3)?.approximate();
-let mut work = vec![0u8; ball.required_workspace(Operation::Opening, src.shape())?];
-ball.open(src, &mut work, dst)?;
+ball.open(src, dst)?;
 ```
 
 The same geometry works across types. Dense `View<T,3>` to `ViewMut<T,3>`
 takes the same `GreySample` types, total ordering, differences and shortcuts
 as Rectangle (minimum, maximum, erode, dilate, open, close and both top hats).
-Use `apply(src, op, work, dst)` for a dynamic operation. Maximum uses the
+Use `apply(src, op, dst)` for a dynamic operation or
+`apply_with_workspace(src, op, work, dst)` for a pooled buffer. Maximum uses the
 unreflected offsets of minimum. Dilation reflects them. No median.
 All passes have constant zero exterior. A single pass needs no scratch.
 Multiple resident passes alternate the destination with one caller-provided
 volume of T. Radius zero copies (top hats subtract the identity).
 
-For masks, `ball.apply_packed(src, filter, work, dst)`
+For masks, `ball.apply_packed_with_workspace(src, filter, work, dst)`
 takes packed `BinaryView<3>` and `BinaryViewMut<3>` with matching pixel shapes.
 The ball describes the footprint independently of the volume. `packed_workspace_len(filter, shape)`
 counts words for a logical `Shape<3>`. The same zero or one volume rule applies. For bounded streaming

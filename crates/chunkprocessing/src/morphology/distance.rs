@@ -2,6 +2,23 @@ use crate::{
     region::Result, types::filled, view::matching, ImageError, Region, Shape, View, ViewMut, Window,
 };
 
+/// Compute signed distances within the specified band.
+/// Reserve one Float64 field and a line for the complete image.
+/// The two planes immediately outside the physical Z faces count as background.
+/// X and Y have no virtual frame.
+///
+/// # Arguments
+///
+/// * `src` — Complete mask. Zero is background and nonzero is foreground.
+/// * `radius` — Positive band radius. Distances at or beyond this cutoff become NaN.
+/// * `dst` — Signed distances in pixels. Foreground is negative and background is positive.
+#[inline]
+pub fn signed_distance_into(src: View<u8, 3>, radius: usize, dst: ViewMut<f32, 3>) -> Result<()> {
+    matching(src, &dst)?;
+    DistanceWorkspace::new(src.shape(), src.shape().local_extents()?[0], radius)?
+        .signed_into(src, dst)
+}
+
 /// Measure the distance to the opposite mask class within a band around the boundary. Size the
 /// two buffers with [distance_scratch_for].
 ///
@@ -12,7 +29,7 @@ use crate::{
 /// * `field` — Float64 distance field sized by distance_scratch_for.
 /// * `line` — Float64 envelope scratch sized by distance_scratch_for.
 /// * `dst` — Signed distances in pixels. Foreground is negative and background is positive.
-pub fn signed_distance_into(
+pub fn signed_distance_with_workspace_into(
     src: View<u8, 3>,
     radius: usize,
     field: &mut [f64],
@@ -390,6 +407,33 @@ fn distance<T>(
     Ok(())
 }
 
+/// Compute the Euclidean distance to the nearest zero sample on a unit grid.
+/// Use contiguous, zero-origin views. If every sample is foreground, distances
+/// are measured from a virtual site at `(-1, 0, 0)`.
+/// One temporary line holds three Float64 values per position along the longest axis.
+///
+/// # Arguments
+///
+/// * `src` — Complete mask. Zero is background and nonzero is foreground.
+/// * `dst` — Distance to the nearest zero sample, in pixels, for each input position.
+///
+/// ```
+/// use chunkprocessing::{Shape, morphology::edt_into, View, ViewMut};
+/// let dims = Shape::new([1, 2, 3])?;
+/// let mask = View::new(&[0u8, 1, 1, 1, 1, 1], dims)?;
+/// let mut distances = [0.; 6];
+/// edt_into(mask, ViewMut::new(&mut distances, dims)?)?;
+/// assert_eq!(distances, [0., 1., 2., 1., 2f64.sqrt(), 5f64.sqrt()]);
+/// # Ok::<(), chunkprocessing::ImageError>(())
+/// ```
+#[inline]
+pub fn edt_into<T: crate::OrderedSample>(src: View<T, 3>, dst: ViewMut<f64, 3>) -> Result<()> {
+    dst.check_packed(src.shape())?;
+    src.into_packed()?;
+    let mut line = filled(*src.shape().local_extents()?.iter().max().unwrap(), [0.; 3])?;
+    edt_with_workspace_into(src, &mut line, dst)
+}
+
 /// Write the Euclidean distance to the nearest zero on a unit grid.
 ///
 /// Both views must be contiguous, start at the origin and have equal ZYX
@@ -402,17 +446,7 @@ fn distance<T>(
 /// * `src` — Complete mask. Zero is background and nonzero is foreground.
 /// * `line` — One writable Float64 triple per position along the longest axis.
 /// * `dst` — Distance to the nearest zero sample, in pixels, for each input position.
-///
-/// ```
-/// use chunkprocessing::{Shape, morphology::edt_into, View, ViewMut};
-/// let dims = Shape::new([1, 2, 3])?;
-/// let mask = View::new(&[0u8, 1, 1, 1, 1, 1], dims)?;
-/// let mut distances = [0.; 6];
-/// edt_into(mask, &mut [[0.; 3]; 3], ViewMut::new(&mut distances, dims)?)?;
-/// assert_eq!(distances, [0., 1., 2., 1., 2f64.sqrt(), 5f64.sqrt()]);
-/// # Ok::<(), chunkprocessing::ImageError>(())
-/// ```
-pub fn edt_into<T: crate::OrderedSample>(
+pub fn edt_with_workspace_into<T: crate::OrderedSample>(
     src: View<T, 3>,
     line: &mut [[f64; 3]],
     dst: ViewMut<f64, 3>,

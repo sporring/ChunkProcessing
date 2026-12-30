@@ -74,6 +74,22 @@ impl Pca {
         }
         Ok(())
     }
+    /// Find the principal directions and variances using a temporary square covariance matrix.
+    /// Variances are in descending order. Each row is the corresponding unit direction.
+    ///
+    /// # Arguments
+    ///
+    /// * `(values, rows)` — Space for C eigenvalues and C squared row-major eigenvector
+    ///   entries.
+    #[inline]
+    pub fn solve_into(&self, (values, rows): (&mut [f64], &mut [f64])) -> Result<()> {
+        if values.len() != self.sums.len() || rows.len() != self.products.len() {
+            return Err(ImageError::Buffer);
+        }
+        let mut scratch = crate::types::filled(self.products.len(), 0.)?;
+        self.solve_with_workspace_into(&mut scratch, (values, rows))
+    }
+
     /// Find the principal directions and their variances from the accumulated covariance matrix.
     /// The eigenvalues run from largest to smallest. Row `i` of the output
     /// matrix is the unit direction associated with eigenvalue `i`.
@@ -83,7 +99,7 @@ impl Pca {
     /// * `scratch` — C squared Float64 elements for the covariance solver.
     /// * `(values, rows)` — Space for C eigenvalues and C squared row-major eigenvector
     ///   entries.
-    pub fn solve_into(
+    pub fn solve_with_workspace_into(
         &self,
         scratch: &mut [f64],
         (values, rows): (&mut [f64], &mut [f64]),

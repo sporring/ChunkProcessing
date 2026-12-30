@@ -12,7 +12,7 @@ mod tests {
     use super::*;
     fn map(mut i: isize, n: usize, b: Boundary) -> Option<usize> {
         while i < 0 || i >= n as isize {
-            if b == Boundary::Zero {
+            if b == Boundary::default() {
                 return None;
             }
             i = if i < 0 {
@@ -26,7 +26,7 @@ mod tests {
     fn check<T: Trial + std::fmt::Debug>(input: Vec<Vec<T>>, h: usize, w: usize) {
         let saved = input.clone();
         let d = input.len();
-        for b in [Boundary::Reflect, Boundary::Zero] {
+        for b in [Boundary::Reflect, Boundary::default()] {
             for r in 1..=3 {
                 let mut works: Vec<_> = T::methods(r)
                     .iter()
@@ -153,7 +153,7 @@ fn run<T: Trial + std::fmt::Debug>(root: &Path, name: &str, matlab: bool) {
     let range = if name.starts_with("wide") { 3..4 } else { 0..d };
     let n = h * w * range.len();
     let mut dst = vec![T::MAX; n];
-    for (mode, b) in [("zeros", Boundary::Zero), ("symmetric", Boundary::Reflect)] {
+    for (mode, b) in [("zeros", Boundary::default()), ("symmetric", Boundary::Reflect)] {
         if name.starts_with("wide") && b == Boundary::Reflect {
             continue;
         }

@@ -225,12 +225,12 @@ pub fn histogram_into<T: DenseSample>(samples: &[T], bins: &mut [u64]) -> Result
     }
     Ok(())
 }
-fn check(keys: &[f64], bins: &[u64]) -> Result<()> {
+fn check<K: SparseKey>(keys: &[K], bins: &[u64]) -> Result<()> {
     if keys.len() != bins.len() {
         return Err(ImageError::Buffer);
     }
     if keys.is_empty()
-        || keys.iter().any(|x| !x.is_finite())
+        || keys.iter().any(|x| !x.finite_key())
         || keys.windows(2).any(|p| p[0] >= p[1])
     {
         return Err(ImageError::Kernel);
@@ -307,7 +307,10 @@ pub fn merge_counts_into(counts: &[u64], dst: &mut [u64]) -> Result<()> {
     }
     Ok(())
 }
+mod equalization;
 mod histogram;
+mod integer64;
+pub use equalization::{Equalizer, SparseKey};
 pub use histogram::{Bins, HistogramView};
 
 // macro_export always defines a crate-root name. Keep the public spellings
@@ -318,7 +321,7 @@ pub use crate::{
     __cp_histogram_std as std, __cp_histogram_var as var,
 };
 
-pub(crate) fn checked_mass(counts: &[u64]) -> Result<u64> {
+fn checked_mass(counts: &[u64]) -> Result<u64> {
     let n = counts
         .iter()
         .try_fold(0u64, |sum, &v| sum.checked_add(v))
@@ -371,62 +374,6 @@ pub fn accumulate_projection<T: Copy + Into<f64>>(
         } as f32;
     }
     Ok(())
-}
-
-/// One ordered replay. Each bin cycles through its occurrence ranks.
-pub struct Equalizer<'a> {
-    counts: &'a [u64],
-    prefix: Vec<u64>,
-    rank: Vec<u64>,
-    domain: [f64; 2],
-}
-impl<'a> Equalizer<'a> {
-    /// Prepare to equalize a sequence of image slices using a dense histogram of 256 or 65,536
-    /// bins.
-    ///
-    /// # Arguments
-    ///
-    /// * `counts` — Bin populations in increasing coordinate order, including empty bins.
-    /// * `[low, high]` — Output endpoints for the smallest and largest mapped intensity.
-    pub fn new(counts: &'a [u64], [low, high]: [f64; 2]) -> Result<Self> {
-        if !matches!(counts.len(), 256 | 65536) {
-            return Err(ImageError::Buffer);
-        }
-        if low >= high || !(high - low).is_finite() {
-            return Err(ImageError::Kernel);
-        }
-        let mut prefix = crate::types::filled(counts.len() + 1, 0)?;
-        let mut rank = crate::types::filled(counts.len(), 0)?;
-        crate::intensity::prepare_equalization(counts, &mut prefix, &mut rank)?;
-        Ok(Self {
-            counts,
-            prefix,
-            rank,
-            domain: [low, high],
-        })
-    }
-    /// Restart equalization with the same histogram by clearing each bin’s occurrence rank.
-    pub fn reset(&mut self) {
-        self.rank.fill(0)
-    }
-    /// Equalize the next span of samples without allocating, continuing from the previous
-    /// occurrence ranks. Bin zero is the minimum of T.
-    /// Use the same sample type throughout each ordered sweep.
-    ///
-    /// # Arguments
-    ///
-    /// * `src` — Active input samples in logical order, excluding unused capacity.
-    /// * `dst` — Writable result storage with one element per active input position.
-    pub fn apply<T: DenseSample>(&mut self, src: &[T], dst: &mut [T]) -> Result<()> {
-        crate::intensity::apply_dense(
-            src,
-            self.counts,
-            &self.prefix,
-            &mut self.rank,
-            self.domain,
-            dst,
-        )
-    }
 }
 
 /// Three ordered component sums and the symmetric upper triangle of their

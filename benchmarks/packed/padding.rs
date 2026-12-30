@@ -71,7 +71,7 @@ fn trial(shape: [usize; 3]) {
                 Ball::new(3)
                     .unwrap()
                     .approximate()
-                    .apply_packed(
+                    .apply_packed_with_workspace(
                         BinaryView::packed(&dense, volume).unwrap(),
                         Open,
                         &mut scratch,
@@ -81,7 +81,7 @@ fn trial(shape: [usize; 3]) {
                 Ball::new(5)
                     .unwrap()
                     .approximate()
-                    .apply_packed(
+                    .apply_packed_with_workspace(
                         BinaryView::packed(&a, volume).unwrap(),
                         Close,
                         &mut scratch,

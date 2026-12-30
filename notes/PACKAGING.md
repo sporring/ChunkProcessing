@@ -259,8 +259,8 @@ relocation. The consumer's `docs/CHUNKPROCESSING_NUGET.md` covers the modes.
 
 ## qim3d
 
-Require [Python API revision 4 or later](../spec/python.md#selecting-a-numerical-backend)
-with `getattr(chunkprocessing, "API_REVISION", 0) >= 4`. ChunkProcessing
+Require [Python API revision 5 or later](../spec/python.md#selecting-a-numerical-backend)
+with `getattr(chunkprocessing, "API_REVISION", 0) >= 5`. ChunkProcessing
 checks the numerical library at open time. Replace private loader and
 explicit-handle calls with `backend = chunkprocessing.open_backend(path)`,
 then e.g. `backend.maximum_into(src, dst)`. Before computing coordinate

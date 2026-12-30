@@ -116,6 +116,35 @@ impl<T: GreySample> Neighborhood<'_, T> {
         })
     }
 
+    /// Filter with non-flat structural heights and a temporary rolling cache.
+    ///
+    /// # Arguments
+    ///
+    /// * `src` — Complete input view in logical array order. The last axis is X.
+    /// * `op` — Requested rank or morphology operation.
+    /// * `heights` — One structural height per active offset, subtracted for erosion and added
+    ///   for dilation.
+    /// * `dst` — Writable view of the target shape, with one result per output position.
+    #[inline]
+    pub fn structured(
+        &self,
+        src: View<T, 3>,
+        op: Operation,
+        heights: &[f64],
+        dst: ViewMut<T, 3>,
+    ) -> Result<()> {
+        let mut dst = dst;
+        dense_pair(src, &mut dst)?;
+        if heights.len() != self.offsets.len() {
+            return Err(ImageError::Kernel);
+        }
+        let mut work = crate::types::filled(
+            self.structured_workspace_len(op, src.shape())?,
+            Default::default(),
+        )?;
+        self.structured_with_workspace(src, op, heights, &mut work, dst)
+    }
+
     /// Apply a non-flat morphological filter by adjusting each neighboring value by its
     /// structural height before selecting the extremum. Convert once per pass.
     ///
@@ -127,7 +156,7 @@ impl<T: GreySample> Neighborhood<'_, T> {
     ///   for dilation.
     /// * `work` — Elements from structured_workspace_len, using the declared intermediate type.
     /// * `dst` — Writable view of the target shape, with one result per output position.
-    pub fn structured(
+    pub fn structured_with_workspace(
         &self,
         src: View<T, 3>,
         op: Operation,
@@ -141,6 +170,38 @@ impl<T: GreySample> Neighborhood<'_, T> {
         self.structured_passes(src, op, heights, work, dst)
     }
 
+    /// Apply non-flat morphology with a temporary Int64 cache for exact intermediate results.
+    ///
+    /// # Arguments
+    ///
+    /// * `src` — Complete input view in logical array order. The last axis is X.
+    /// * `op` — Requested rank or morphology operation.
+    /// * `heights` — One structural height per active offset, subtracted for erosion and added
+    ///   for dilation.
+    /// * `dst` — Writable view of the target shape, with one result per output position.
+    #[inline]
+    pub fn structured_wide(
+        &self,
+        src: View<T, 3>,
+        op: Operation,
+        heights: &[i64],
+        dst: ViewMut<T, 3>,
+    ) -> Result<()>
+    where
+        T: Into<i64> + TryFrom<i64>,
+    {
+        let mut dst = dst;
+        dense_pair(src, &mut dst)?;
+        if heights.len() != self.offsets.len() {
+            return Err(ImageError::Kernel);
+        }
+        let mut work = crate::types::filled(
+            self.structured_workspace_len(op, src.shape())?,
+            Default::default(),
+        )?;
+        self.structured_wide_with_workspace(src, op, heights, &mut work, dst)
+    }
+
     /// Apply non-flat morphology to integer images with exact signed intermediates through both
     /// passes and any top-hat difference.
     ///
@@ -152,7 +213,7 @@ impl<T: GreySample> Neighborhood<'_, T> {
     ///   for dilation.
     /// * `work` — Elements from structured_workspace_len, using the declared intermediate type.
     /// * `dst` — Writable view of the target shape, with one result per output position.
-    pub fn structured_wide(
+    pub fn structured_wide_with_workspace(
         &self,
         src: View<T, 3>,
         op: Operation,
@@ -189,7 +250,7 @@ impl<T: GreySample> Neighborhood<'_, T> {
         };
         let Some(row) = input else {
             for v in best {
-                *v = A::combine(*v, self.boundary.fill(self.cval).into(), height, dilate);
+                *v = A::combine(*v, self.boundary.fill().into(), height, dilate);
             }
             return;
         };
@@ -207,7 +268,7 @@ impl<T: GreySample> Neighborhood<'_, T> {
             let value = self
                 .boundary
                 .offset(x + i, dx, w)
-                .map_or_else(|| self.boundary.fill(self.cval).into(), |q| row[q].into());
+                .map_or_else(|| self.boundary.fill().into(), |q| row[q].into());
             best[i] = A::combine(best[i], value, height, dilate);
         }
     }
@@ -256,7 +317,7 @@ impl<T: GreySample> Neighborhood<'_, T> {
                 for (b, chunk) in row.chunks_mut(BLOCK).enumerate() {
                     let best = first(i, b, chunk.len());
                     for (v, value) in chunk.iter_mut().zip(best) {
-                        *v = value.finish(self.boundary.fill(self.cval), op);
+                        *v = value.finish(self.boundary.fill(), op);
                     }
                 }
             }
@@ -320,7 +381,7 @@ impl<T: GreySample> Neighborhood<'_, T> {
                                 for (j, v) in sums.iter_mut().enumerate() {
                                     let sample =
                                         self.boundary.offset(b * BLOCK + j, dx, w).map_or_else(
-                                            || self.boundary.fill(self.cval).into(),
+                                            || self.boundary.fill().into(),
                                             |x| extra_sample(key, x),
                                         );
                                     *v = A::combine(*v, sample, height, opening);

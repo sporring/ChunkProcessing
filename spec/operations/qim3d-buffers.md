@@ -9,17 +9,17 @@ image writes. Reuse disjoint caller destinations and return them by identity.
 ## Matching integer derivatives
 
 `gaussian_derivative_into(src, sigma, out, *, order, axes=None, radius=None,
-boundary="reflect", cval=0, scratch=None)` additionally accepts matching signed
+boundary="zero", cval=0, scratch=None)` additionally accepts matching signed
 or unsigned 8, 16 or 32-bit YX and ZYX images. Use
 `gaussian_derivative_workspace_bytes(shape, dtype, sigma, *, order,
-axes=None, radius=None, boundary="reflect")` before allocation. Divide by eight
+axes=None, radius=None, boundary="zero")` before allocation. Divide by eight
 for the length of a flat aligned writable native Float64 scratch array.
 Omission allocates that scratch. Reject unsupported dtypes, undersized
 buffers and size overflow. Preserve the existing floating path.
 
-Rust `derivatives::gaussian_derivative_workspace_bytes(shape, &params)`
-and `gaussian_integer_derivative_into(src, &params, work, dst)`
-share the same `derivatives::GaussianDerivative` parameters. The query takes a ZYX `Shape<3>`.
+Rust `filter.required_integer_workspace(shape)?` returns the number of Float64
+elements for `filter.convolve_integer_with_workspace(src, work, dst)` on the
+same `derivatives::GaussianPartial`. The binding converts this to checked bytes. The query takes a ZYX `Shape<3>`.
 The operation gets its dimensions from matching contiguous ZYX views. Apply
 the selected axes in order. Skip zero scales, even on a derivative axis.
 Require at least one requested derivative and orders 0–6. Use the same
@@ -52,7 +52,7 @@ Do not promise NaN payloads. The same rule applies per flat morphology pass.
 
 For same-precision `gaussian_into` / `gaussian_zyx_into` smoothing use
 `policy="propagate"` or the existing `"standard"` default. Rust
-`convolution::gaussian_propagate_into(src, &params, work, dst)`
+`convolution::gaussian_propagate_with_workspace_into(src, &params, work, dst)`
 requires all orders zero. Omit zero-weight taps entirely. A contributing
 NaN or opposing infinities yields NaN. A single infinity sign dominates.
 Scale finite inputs locally on overflow and bound by the active finite

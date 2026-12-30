@@ -1,7 +1,8 @@
 //! Borrowed line windows and color/component spans.
 use super::*;
 use chunkprocessing::{
-    color, intensity, linear_algebra, Ball, BallPass, BinaryOp, BinaryPlaneWindow, BinaryViewMut,
+    color, linear_algebra, types::Logic, Ball, BallPass, BinaryOp, BinaryPlaneWindow, BinaryView,
+    BinaryViewMut,
 };
 
 const XY_BASE: u8 = 128;
@@ -249,24 +250,32 @@ pub unsafe extern "C" fn cp_v1_logic_u8(
 ) -> i32 {
     status(|| {
         let op = match op {
-            0 => intensity::Logic::And,
-            1 => intensity::Logic::Or,
-            2 => intensity::Logic::Xor,
-            3 => intensity::Logic::Difference,
+            0 => Logic::And,
+            1 => Logic::Or,
+            2 => Logic::Xor,
+            3 => Logic::Difference,
             _ => return Err(INVALID),
         };
-        if na != len || nb != len {
-            return Err(INVALID);
-        }
-        let n = size(len)?;
-        let output = range(dst, n)?;
-        // SAFETY: read checks input spans against dst before taking its borrow.
+        // SAFETY: pair validates the lengths and excludes writable overlap.
         unsafe {
-            let x = read(a, n, &output)?;
-            let y = read(b, n, &output)?;
-            intensity::logic_into(x, y, op, slice::from_raw_parts_mut(dst, n))
+            pointwise::pair((a, na), (b, nb), (dst, len), |x, y, d| {
+                let shape = Shape::new([len])?;
+                // This ABI defines Difference on foreground, all other codes on bits.
+                if matches!(op, Logic::Difference) {
+                    BinaryView::bytes(x, shape)?.logic_into(
+                        BinaryView::bytes(y, shape)?,
+                        op,
+                        BinaryViewMut::bytes(d, shape)?,
+                    )
+                } else {
+                    View::new(x, shape)?.bitwise_into(
+                        View::new(y, shape)?,
+                        op,
+                        ViewMut::new(d, shape)?,
+                    )
+                }
+            })
         }
-        .map_err(|_| INVALID)
     })
 }
 
@@ -275,17 +284,13 @@ pub unsafe extern "C" fn cp_v1_logic_u8(
 #[no_mangle]
 pub unsafe extern "C" fn cp_v1_not_u8(src: *const u8, count: u64, dst: *mut u8, len: u64) -> i32 {
     status(|| {
-        if count != len {
-            return Err(INVALID);
-        }
-        let n = size(len)?;
-        let output = range(dst, n)?;
-        // SAFETY: read excludes overlap before taking the mutable borrow.
+        // SAFETY: unary validates the lengths and excludes writable overlap.
         unsafe {
-            let x = read(src, n, &output)?;
-            intensity::not_into(x, slice::from_raw_parts_mut(dst, n))
+            pointwise::unary(src, count, dst, len, |x, d| {
+                let shape = Shape::new([len])?;
+                BinaryView::bytes(x, shape)?.not_into(BinaryViewMut::bytes(d, shape)?)
+            })
         }
-        .map_err(|_| INVALID)
     })
 }
 

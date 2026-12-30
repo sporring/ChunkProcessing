@@ -39,18 +39,33 @@ fn components() {
     assert_eq!([u, v, w], [[2.], [3.], [1.]]);
 }
 #[test]
-fn mismatched_lengths_leave_destinations_untouched() {
-    use chunkprocessing::{
-        intensity::{compare_into, logic_into, mask_into, Logic},
-        Comparison, ImageError,
-    };
+fn mismatched_lengths_leave_destinations_untouched() -> Result<(), chunkprocessing::ImageError> {
+    use chunkprocessing::{types::Logic, BinaryView, Comparison, ImageError, Shape, View, ViewMut};
 
     let mut dst = [99; 2];
     let wrong = Err(ImageError::Buffer);
     for (a, b) in [(&[1][..], &[2, 3][..]), (&[1, 2][..], &[3, 4, 5][..])] {
-        assert_eq!(mask_into(a, b, 0, &mut dst), wrong);
-        assert_eq!(logic_into(a, b, Logic::And, &mut dst), wrong);
-        assert_eq!(compare_into(a, b, Comparison::Equal, &mut dst), wrong);
+        let shape = Shape::new([2])?;
+        let other = Shape::new([b.len() as u64])?;
+        let src = View::new(a, Shape::new([a.len() as u64])?)?;
+        let rhs = View::new(b, other)?;
+        let mismatch = Err(ImageError::Layout);
+        assert_eq!(
+            src.mask_into(
+                BinaryView::bytes(b, other)?,
+                0,
+                ViewMut::new(&mut dst, shape)?
+            ),
+            mismatch
+        );
+        assert_eq!(
+            src.bitwise_into(rhs, Logic::And, ViewMut::new(&mut dst, shape)?),
+            mismatch
+        );
+        assert_eq!(
+            src.compare_into(rhs, Comparison::Equal, ViewMut::new(&mut dst, shape)?),
+            mismatch
+        );
         assert_eq!(dst, [99; 2]);
     }
 
@@ -67,6 +82,7 @@ fn mismatched_lengths_leave_destinations_untouched() {
         assert_eq!(magnitude_into(vectors, &mut magnitude), wrong);
         assert_eq!(magnitude, [99.0; 2]);
     }
+    Ok(())
 }
 #[test]
 fn rgb_lookup_borrows_independent_or_shared_tables() {
@@ -111,11 +127,8 @@ fn vectors() {
     assert!(a[1].is_nan());
 }
 #[test]
-fn compounds() {
-    use chunkprocessing::{
-        intensity::{logic_into, Logic},
-        BinaryContrast::*,
-    };
+fn compounds() -> Result<(), chunkprocessing::ImageError> {
+    use chunkprocessing::{types::Logic, BinaryContrast::*, BinaryView, BinaryViewMut, Shape};
     for (op, expected) in [
         (WhiteTopHat, (None, Some(Open), 3)),
         (BlackTopHat, (Some(Close), None, 3)),
@@ -123,17 +136,19 @@ fn compounds() {
         (Contour, (None, Some(Erode), 1)),
     ] {
         assert_eq!(
-            Ball::new(3).unwrap().approximate().branches(op),
-            (
-                expected.0,
-                expected.1,
-                Ball::new(expected.2).unwrap().approximate()
-            )
+            Ball::new(3)?.approximate().branches(op),
+            (expected.0, expected.1, Ball::new(expected.2)?.approximate())
         );
     }
     let mut out = [99; 4];
-    logic_into(&[0, 0, 1, 1], &[0, 1, 0, 1], Logic::Difference, &mut out).unwrap();
+    let shape = Shape::new([4])?;
+    BinaryView::bytes(&[0, 0, 1, 1], shape)?.logic_into(
+        BinaryView::bytes(&[0, 1, 0, 1], shape)?,
+        Logic::Difference,
+        BinaryViewMut::bytes(&mut out, shape)?,
+    )?;
     assert_eq!(out, [0, 0, 1, 0]);
+    Ok(())
 }
 
 #[test]

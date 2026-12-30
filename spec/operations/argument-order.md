@@ -12,19 +12,43 @@ Use contiguous, zero-origin `View` and `ViewMut` values for the following
 source and destination images. Ignore unused backing capacity. Validate
 origins (`Bounds`), packing and required shape equality (`Layout`) before
 mutation. Preserve existing scalar types, errors for invalid parameters,
-scratch sizes, sampling coordinates and numerical rules. No packing or
-allocation is introduced. Use rank three unless specified.
+scratch sizes, sampling coordinates and numerical rules. Use rank three unless specified.
+
+### Automatic workspace
+
+The short complete-image call borrows input and destination and obtains its
+temporary storage internally. The explicit variant inserts `_with_workspace`
+before `_into` or appends it to a method without that suffix. It accepts
+scratch immediately before the destination. Both paths use the same numerical
+kernel, with identical layout, boundary, rounding and output rules. Use
+checked sizes and fallible reservation before writing. Zero-length scratch
+requires no heap allocation. Window, plane, slab and FFT plan calls retain
+their explicit buffers. Python and .NET keep their existing contracts.
+
+| Short call | Scratch for the explicit variant |
+|---|---|
+| `median_into(src, radius, dst)`, `median_with_boundary_into(src, radius, boundary, dst)`, `median_output_into(src, radius, boundary, dst)` | Input elements from `median_preferred_scratch_len` for accelerated selection. Explicit buffers may use `median_scratch_len_for`. |
+| `Ball`, `Neighborhood`, `Rectangle` methods such as `dilate(src, dst)` | Share `apply_with_workspace(src, op, work, dst)` for named operations. Use `required_workspace` input elements for apply, rank or ordered passes, `structured_workspace_len` for non-flat filters and `packed_workspace_len` UInt64 elements for packed balls. |
+| `connected_components_into(src, dst)`, `label_into(src, connectivity, dst)`, `edit_into(src, edit, dst)` | ceil(N/2)+1 parents in the label type. Editing takes N UInt32 labels, UInt32 parents and one UInt64 size per parent. |
+| `edt_into(src, dst)`, `signed_distance_into(src, radius, dst)` | One Float64 triple per position along the longest axis for EDT. Signed distance uses the two Float64 buffers from `distance_scratch_for` for full depth. |
+| Gaussian passes and derivatives below | Use `required_workspace(shape)` for smoothing and floating partials. Floating partials also accept one longest line. Use up to one line for propagation and `required_integer_workspace(shape)` Float64 elements for integer partials. |
+| `Operator::apply(src, components)`, `Spline::resample_into(src, mapping, dst)` and strided spline sampling | `required_workspace` elements in input precision for the operator or Float64 for the spline coefficient field. |
+| `Pca::solve_into((values, rows))` | One Float64 square covariance matrix. |
+
+### Whole-image signatures
 
 | Module | Signatures and shape rules |
 |---|---|
-| `View` and `BinaryView` | `src.compare_into(rhs, comparison, dst)` accepts a scalar or another view. Use `mask.logic_into(rhs, op, dst)` for binary logic. Matching shapes of rank 1–4. Use a [binary view](binary-images.md) destination or, for a scalar threshold, a byte `ViewMut`. |
+| `View` and `BinaryView` | `src.compare_into(rhs, comparison, dst)` accepts a scalar or another view. Use `mask.logic_into(rhs, op, dst)` for binary logic. Matching shapes of rank 1–4. Use a [binary view](binary-images.md) destination or a byte `ViewMut`. |
+| Pixel conversion | `src.cast_into(dst)` and `src.saturating_cast_into(dst)` on `View` or `BinaryView` write a matching numeric `ViewMut`. |
+| Pointwise intensity | `a.arithmetic_into(rhs, op, dst)`, `a.unary_into(op, dst)`, `a.clamp_into([lo, hi], dst)`, `a.stretch_into(input, output, dst)`, `a.range_into([lo, hi], dst)`, `a.mask_into(mask, outside, dst)`, `a.bitwise_into(b, op, dst)`. See [layouts and scalar operands](cpu-extension.md#local-kernels). |
 | `Window` | `window.compare_into(level, comparison, dst)` writes a byte `ViewMut` at global coordinates. |
-| `convolution` | `gaussian_with_boundary_into(src, plan, boundary, cval, work, dst)`, `gaussian_lines_into(src, plan, passes, cval, work, dst)`, `gaussian_propagate_into(src, params, work, dst)`. Matching shapes. |
-| `derivatives` | `gaussian_partial_into(src, plan, boundary, (axis, sigma), work, dst)`, `gaussian_derivative_into(src, params, work, dst)`, `gaussian_integer_derivative_into(src, params, work, dst)`. Matching shapes. |
+| `convolution` | `gaussian_into(src, sigma, radius, numerics, boundary, dst)`, `gaussian_lines_into(src, plan, axes, dst)`, `gaussian_propagate_into(src, params, dst)`. Matching shapes. |
+| `derivatives` | On `GaussianPartial`, use `convolve(src, dst)` or `convolve_integer(src, dst)`. Matching shapes. |
 | `derivatives` | `sobel_magnitude_into(src, rank, dst)`, `sobel_wide_into(src, rank, dst)`. Matching shapes. Keep spatial rank explicit for singleton axes. |
 | `resampling` | `resample_2d_into(src, spacing, mode, dst)`, `resize_pair_into([lower, upper], spacing, fraction, mode, dst)`, `euler_2d_into(src, transform, mode, dst)`. YX views. Both source planes must match. Euler preserves shape. |
-| `resampling` | `resample_into(src, mapping, options, dst)` and `Spline::resample_into(&self, src, mapping, work, dst)`. Destination determines output shape. |
-| `resampling` | `resample_strided_into(src, shape, strides, mapping, options, dst)` and `Spline::resample_strided_into(&self, src, shape, strides, mapping, work, dst)`. Source remains a flat borrow with explicit ZYX element strides, including non-unit X. Destination is a view. |
+| `resampling` | `resample_into(src, mapping, options, dst)` and `Spline::resample_into(&self, src, mapping, dst)`. Destination determines output shape. |
+| `resampling` | `resample_strided_into(src, shape, strides, mapping, options, dst)` and `Spline::resample_strided_into(&self, src, shape, strides, mapping, dst)`. Source remains a flat borrow with explicit ZYX element strides, including non-unit X. Destination is a view. |
 | `types` | `complex_from_cartesian_into(real, imaginary, dst)` and `complex_from_polar_into(magnitude, phase, dst)` with equal lengths. |
 | `fft` | `shift_into(src, dst)` with matching extents. |
 
@@ -46,7 +70,7 @@ allocation is introduced. Use rank three unless specified.
 |---|---|
 | `fft` | `forward_into(src, dst)` and `inverse_into(src, dst)` for complex volumes. Real transforms add `_real` or `_real_destructive` before `_into`. |
 | `fft::Plan` | `forward_real_into(&self, src, row, work, dst)`, `inverse_real_destructive_into(&self, src, work, dst)`, `forward_real_destructive_into(&self, src, work, dst)`, `forward_into(&self, src, work, dst)`, `inverse_into(&self, src, work, dst)`. Retain flat buffers and plan dimensions. |
-| `linear_algebra::Pca` | `solve_into(&self, scratch, (values, rows))` groups the two outputs to prevent a silent swap of same-typed slices. |
+| `linear_algebra::Pca` | `solve_into(&self, (values, rows))` groups the two outputs to prevent a silent swap of same-typed slices. |
 | `reductions` | `merge_counts_into(counts, dst)` gives the reordered accumulator a distinct name so old calls with two mutable borrows cannot silently modify the source. |
 
 Run the existing numerical, scratch, allocation, guard and binding tests

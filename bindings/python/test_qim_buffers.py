@@ -30,6 +30,40 @@ def reference(src, axes, orders, radii, modes, fill=0):
     ).reshape(src.shape)
 
 
+class GaussianPartial(unittest.TestCase):
+    def test_identical_first_partial_via_plane_and_line_bindings(self):
+        for dtype in (np.float32, np.float64):
+            src = np.random.default_rng(42).standard_normal((3, 5, 67)).astype(dtype)
+            plane = np.empty_like(src)
+            line = np.empty_like(src)
+            for axis in range(3):
+                order = tuple(int(i == axis) for i in range(3))
+                for boundary in ("zero", "reflect", "nearest", "periodic", "mirror", "constant"):
+                    opts = dict(order=order, boundary=boundary, cval=-1.25)
+                    sigma = (0.75, 1.3, 1.1)
+                    cp.gaussian_into(src, sigma, plane, **opts)
+                    cp.gaussian_derivative_into(src, sigma, line, **opts)
+                    np.testing.assert_array_equal(plane.view("u1"), line.view("u1"))
+
+    def test_sampled_taps_against_decimal_polynomials(self):
+        # The centered impulse exposes the convolution kernel directly.
+        src = np.zeros((1, 9), dtype="f8")
+        src[0, 4] = 1
+        for scale in (0.7, 1.3, 4.25):
+            s = D.from_float(scale)
+            x = [D(i) / s for i in range(-4, 5)]
+            g = [(-t*t/2).exp() for t in x]
+            for n in range(1, 7):
+                def coefficient(t, weight):
+                    h = (1, t, t**2 - 1, t**3 - 3*t, t**4 - 6*t**2 + 3,
+                         t**5 - 10*t**3 + 15*t, t**6 - 15*t**4 + 45*t**2 - 15)
+                    return float(weight * h[n] / (sum(g) * s**n))
+                expected = [coefficient(-t, v) for t, v in zip(x, g)]
+                out = np.empty_like(src)
+                cp.gaussian_derivative_into(src, scale, out, order=n, axes=(1,), radius=4)
+                np.testing.assert_allclose(out[0], expected, atol=1e-14, rtol=2e-13)
+
+
 class IntegerDerivative(unittest.TestCase):
     def test_orders_borders_and_partitioned_cache(self):
         for dtype in ("i1", "u1", "i2", "u2", "i4", "u4"):
@@ -157,15 +191,15 @@ class Exceptional(unittest.TestCase):
                     cp.gaussian_into(x, 1, y, radius=1, boundary=mode, policy="propagate")
                     np.testing.assert_array_equal(y, x)
                 x.fill(-0.0)
-                cp.gaussian_into(x, 1, y, radius=1, policy="propagate")
+                cp.gaussian_into(x, 1, y, boundary="reflect", radius=1, policy="propagate")
                 self.assertTrue(np.signbit(y).all())
                 x.fill(2)
                 x[0, :3] = np.inf, 2, -np.inf
                 x[1, -1] = np.nan
-                cp.gaussian_into(x, 1, y, axes=(1,), radius=1, policy="propagate")
+                cp.gaussian_into(x, 1, y, boundary="reflect", axes=(1,), radius=1, policy="propagate")
                 self.assertTrue(np.isnan(y[0, 1]) and np.isnan(y[1, -2]))
                 self.assertTrue(np.isposinf(y[0, 0]) and np.isneginf(y[0, 2]))
-                cp.gaussian_into(x, 0.001, y, axes=(1,), radius=2, policy="propagate")
+                cp.gaussian_into(x, 0.001, y, boundary="reflect", axes=(1,), radius=2, policy="propagate")
                 np.testing.assert_array_equal(x, y)
 
     def test_automatic_smoothing(self):
@@ -240,15 +274,15 @@ class Exceptional(unittest.TestCase):
                                 op, dtype, size=(1, 1, 3), boundary=("reflect",) * 3, policy="propagate"
                             )
                         )
-                        plans.append(cp.grey_plan(op, dtype, size=3, policy="propagate"))
+                        plans.append(cp.grey_plan(op, dtype, boundary="reflect", size=3, policy="propagate"))
                     else:
-                        plans.append(cp.median_plan(dtype, 3, policy="propagate"))
+                        plans.append(cp.median_plan(dtype, 3, boundary="reflect", policy="propagate"))
                     footprint = np.array([[[0, 1, 1, 1, 0]]], bool)
                     kw = {"footprint": footprint, "policy": "propagate"}
                     plans.append(
-                        cp.median_plan(dtype, **kw)
+                        cp.median_plan(dtype, boundary="reflect", **kw)
                         if op == "median"
-                        else cp.grey_plan(op, dtype, **kw)
+                        else cp.grey_plan(op, dtype, boundary="reflect", **kw)
                     )
 
                     def vote(i, a=a, width=width, op=op):

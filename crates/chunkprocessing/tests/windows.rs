@@ -52,16 +52,16 @@ fn geometry_and_borders_do_not_require_the_domain_to_fit_in_memory() {
     assert!(a.expand(halo, Shape::new([3, 5]).unwrap()).is_err());
     assert_eq!(
         (-5..=7)
-            .map(|p| Boundary::Reflect.map(p, 3).unwrap())
+            .map(|p| Boundary::<f64>::Reflect.map(p, 3).unwrap())
             .collect::<Vec<_>>(),
         [1, 2, 2, 1, 0, 0, 1, 2, 2, 1, 0, 0, 1]
     );
-    assert_eq!(Boundary::Reflect.map(i128::MIN, 1), Some(0));
-    assert_eq!(Boundary::Reflect.map(m as i128, m), Some(m - 1));
-    assert_eq!(Boundary::Reflect.map(0, 0), None);
-    assert_eq!(Boundary::Zero.map(-1, 4), None);
-    assert_eq!(Boundary::Zero.map(4, 4), None);
-    assert_eq!(Boundary::Zero.map(3, 4), Some(3));
+    assert_eq!(Boundary::<f64>::Reflect.map(i128::MIN, 1), Some(0));
+    assert_eq!(Boundary::<f64>::Reflect.map(m as i128, m), Some(m - 1));
+    assert_eq!(Boundary::<f64>::Reflect.map(0, 0), None);
+    assert_eq!(Boundary::<f64>::default().map(-1, 4), None);
+    assert_eq!(Boundary::<f64>::default().map(4, 4), None);
+    assert_eq!(Boundary::<f64>::default().map(3, 4), Some(3));
 }
 
 #[test]

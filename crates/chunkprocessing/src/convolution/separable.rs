@@ -36,7 +36,7 @@ impl Gaussian {
         // Two or three active passes. Only XYZ needs a rolling Z window.
         let width = w as usize;
         let area = h as usize * width;
-        let first = match self.options.order {
+        let first = match self.numerics.order {
             PassOrder::Xyz => {
                 if kx.is_empty() {
                     1
@@ -58,7 +58,7 @@ impl Gaussian {
             self.source_plane(&src, first, z, &mut view);
             Ok(())
         };
-        if self.options.order == PassOrder::Zyx {
+        if self.numerics.order == PassOrder::Zyx {
             let (tmp, buffer) = work.split_at_mut(area);
             for z in output.start[0]..output.end[0] {
                 first_plane(z, tmp)?;
@@ -71,7 +71,7 @@ impl Gaussian {
                         } else {
                             &mut buffer[j..j + width]
                         };
-                        self.columns(ky, y, h, row, |sy| &tmp[sy as usize * width..]);
+                        self.columns(1, ky, y, h, row, |sy| &tmp[sy as usize * width..]);
                     }
                     last = buffer;
                 }
@@ -87,7 +87,7 @@ impl Gaussian {
         let xy = !kx.is_empty() && !ky.is_empty();
         let (tmp, buffer) = work.split_at_mut(if xy { area } else { 0 });
         let y_pass = |tmp: &[T], y, row: &mut [T]| {
-            self.columns(ky, y, h, row, |sy| &tmp[sy as usize * width..]);
+            self.columns(1, ky, y, h, row, |sy| &tmp[sy as usize * width..]);
         };
         if kz.is_empty() {
             for z in output.start[0]..output.end[0] {
@@ -98,7 +98,7 @@ impl Gaussian {
             }
             return Ok(());
         }
-        let mut prepare = |next, plane: &mut [T]| {
+        let prepare = |next, plane: &mut [T]| {
             if xy {
                 first_plane(next, tmp)?;
                 for (y, row) in plane.chunks_exact_mut(width).enumerate() {
@@ -111,48 +111,26 @@ impl Gaussian {
         };
         // At a periodic seam physical Z modulo the number of slots can
         // alias two live planes. Index the ring by consecutive taps instead.
-        if self
-            .options
-            .boundary
-            .wraps(output.start[0], output.end[0], rz, depth)
-        {
-            let slots = buffer.len() / area;
-            let start = output.start[0];
-            let full = slots as u64 == depth;
-            for (i, plane) in buffer.chunks_exact_mut(area).enumerate() {
-                let z = if full {
-                    i as u64
-                } else {
-                    Boundary::Periodic
-                        .map(start as i128 + i as i128 - rz as i128, depth)
-                        .unwrap()
-                };
-                prepare(z, plane)?;
-            }
-            let mut head = 0;
-            for z in start..output.end[0] {
-                if !full && z != start {
-                    let next = Boundary::Periodic
-                        .map(z as i128 + rz as i128, depth)
-                        .unwrap();
-                    prepare(next, &mut buffer[head * area..(head + 1) * area])?;
-                    head = (head + 1) % slots;
-                }
-                // A short ring contains exactly the tap sequence. With a
-                // full-depth ring map each tap to its physical plane.
-                let center = if full { z } else { rz };
-                for y in 0..h {
-                    self.columns(kz, center, slots as u64, dst.row_mut([z, y, 0]), |i| {
-                        let slot = (head + i as usize) % slots;
-                        &buffer[slot * area + y as usize * width..]
-                    });
-                }
-            }
-            return Ok(());
+        if self.boundaries[0].wraps(output.start[0], output.end[0], rz, depth) {
+            return rolling::periodic_z(
+                output,
+                depth,
+                rz,
+                buffer,
+                prepare,
+                |z, buffer, slots, head, center| {
+                    for y in 0..h {
+                        self.columns(0, kz, center, slots as u64, dst.row_mut([z, y, 0]), |i| {
+                            let slot = (head + i as usize) % slots;
+                            &buffer[slot * area + y as usize * width..]
+                        });
+                    }
+                },
+            );
         }
         rolling::rolling_z(output, required, rz, buffer, prepare, |z, buffer, slots| {
             for y in 0..h {
-                self.columns(kz, z, depth, dst.row_mut([z, y, 0]), |sz| {
+                self.columns(0, kz, z, depth, dst.row_mut([z, y, 0]), |sz| {
                     &buffer[(sz % slots) as usize * area + y as usize * width..]
                 });
             }
@@ -162,39 +140,41 @@ impl Gaussian {
     #[inline]
     fn columns<'a, T: Pixel + 'a>(
         &self,
+        axis: usize,
         k: &[f64],
         center: u64,
         len: u64,
         out: &mut [T],
         row: impl Fn(u64) -> &'a [T],
     ) {
-        match self.options.kernel() {
+        let boundary = self.boundaries[axis];
+        match self.numerics.kernel(boundary) {
             Kernel::Direct => zero_columns(k, center, len, out, row),
             Kernel::Paired => reflect_columns(k, center, len, out, |i, x| &row(i)[x..]),
             Kernel::Configured => {
                 let r = (k.len() / 2) as u64;
                 // CPU tuning: only the fringe depends on the physical boundary.
                 let interior = center >= r && r < len - center;
-                if self.options.periodic_direct() {
+                if self.numerics.periodic_direct(boundary) {
                     if interior {
                         return zero_columns(k, center, len, out, row);
                     }
                     // Present consecutive taps to the existing Float32 loop.
                     // Map one physical row per tap, even for wide supports.
                     zero_columns(k, r, k.len() as u64, out, |i| {
-                        row(Boundary::Periodic
+                        row(Boundary::<f64>::Periodic
                             .map(center as i128 + i as i128 - r as i128, len)
                             .unwrap())
                     })
-                } else if self.options.paired_arithmetic() && interior {
+                } else if self.numerics.paired_arithmetic() && interior {
                     super::reflect_forward(
                         k,
                         out,
                         |x| &row(center)[x..],
                         |d, x| (&row(center - d as u64)[x..], &row(center + d as u64)[x..]),
                     );
-                } else if self.options.paired_arithmetic()
-                    && self.options.boundary == Boundary::Periodic
+                } else if self.numerics.paired_arithmetic()
+                    && boundary == Boundary::Periodic
                     && r <= len
                 {
                     super::smoothing::periodic_columns(
@@ -205,7 +185,7 @@ impl Gaussian {
                         |i, x| &row(i as u64)[x..],
                     )
                 } else {
-                    self.configured(k, Some((center, len)), out, |i, x| &row(i)[x..])
+                    self.configured(k, boundary, Some((center, len)), out, |i, x| &row(i)[x..])
                 }
             }
         }
@@ -213,17 +193,18 @@ impl Gaussian {
 
     #[inline]
     fn x_pass<T: Pixel>(&self, k: &[f64], row: &[T], out: &mut [T]) {
-        match self.options.kernel() {
+        let boundary = self.boundaries[2];
+        match self.numerics.kernel(boundary) {
             Kernel::Direct => zero_x(k, row, out),
             Kernel::Paired => reflect_x(k, row, out),
-            Kernel::Configured if self.options.paired_arithmetic() => {
-                super::smoothing::smooth_x(k, self.options.boundary, 0., row, out)
+            Kernel::Configured if self.numerics.paired_arithmetic() => {
+                super::smoothing::smooth_x(k, boundary, boundary.fill(), row, out)
             }
-            Kernel::Configured if self.options.periodic_direct() => {
+            Kernel::Configured if self.numerics.periodic_direct(boundary) => {
                 // CPU tuning: consume each shifted block in contiguous runs.
                 // Only an edge crossing requires a modular coordinate.
                 zero_row(k, out, |delta, w, x, mut acc| {
-                    let mut i = Boundary::Periodic
+                    let mut i = Boundary::<f64>::Periodic
                         .map(x as i128 + delta, row.len() as u64)
                         .unwrap() as usize;
                     while !acc.is_empty() {
@@ -234,7 +215,7 @@ impl Gaussian {
                     }
                 })
             }
-            Kernel::Configured => self.configured(k, None, out, |_, x| &row[x..]),
+            Kernel::Configured => self.configured(k, boundary, None, out, |_, x| &row[x..]),
         }
     }
 
@@ -253,9 +234,9 @@ impl Gaussian {
         let r = if axis == 0 { (k.len() / 2) as u64 } else { 0 };
         let start = z.saturating_sub(r);
         let end = (z + 1).saturating_add(r).min(shape[0]);
-        if self.options.boundary.wraps(z, z + 1, r, shape[0]) && src.whole_rows() {
+        if self.boundaries[0].wraps(z, z + 1, r, shape[0]) && src.whole_rows() {
             for y in 0..shape[1] {
-                self.columns(k, z, shape[0], dst.row_mut([z, y, 0]), |i| {
+                self.columns(0, k, z, shape[0], dst.row_mut([z, y, 0]), |i| {
                     src.span([i, y, 0])
                 });
             }
@@ -265,7 +246,7 @@ impl Gaussian {
         // A slab or a regular grid has the same transverse cuts at every Z.
         if first.region().end()[1..] != shape[1..]
             || end - start > INLINE_PLANES as u64
-            || self.options.boundary.wraps(z, z + 1, r, shape[0])
+            || self.boundaries[0].wraps(z, z + 1, r, shape[0])
         {
             for y in 0..shape[1] {
                 let p = [z, y, 0];
@@ -290,7 +271,7 @@ impl Gaussian {
             if axis == 2 {
                 self.x_pass(k, row(y), out);
             } else {
-                self.columns(k, center, shape[axis], out, row);
+                self.columns(axis, k, center, shape[axis], out, row);
             }
         }
     }
@@ -300,20 +281,25 @@ impl Gaussian {
     fn source_row<T: Pixel>(&self, src: &Window<T, 3>, axis: usize, p: [u64; 3], row: &mut [T]) {
         let k = &self.weights[axis];
         let len = src.shape().extents()[axis];
-        match (self.options.kernel(), axis) {
-            (Kernel::Configured, _) => {
-                self.configured(k, (axis != 2).then_some((p[axis], len)), row, |i, x| {
+        let boundary = self.boundaries[axis];
+        match (self.numerics.kernel(boundary), axis) {
+            (Kernel::Configured, _) => self.configured(
+                k,
+                boundary,
+                (axis != 2).then_some((p[axis], len)),
+                row,
+                |i, x| {
                     let mut q = p;
                     q[axis] = i;
                     q[2] = x as u64;
                     src.span(q)
-                })
-            }
+                },
+            ),
             (Kernel::Direct, 2) => zero_row(k, row, |delta, weight, x, acc| {
                 src.visit_shifted([p[0], p[1], x as u64], delta, acc, add_scaled(weight));
             }),
             (Kernel::Direct, _) => zero_row(k, row, |delta, weight, x, acc| {
-                if let Some(i) = Boundary::Zero.map(i128::from(p[axis]) + delta, len) {
+                if let Some(i) = Boundary::Constant(0.).map(i128::from(p[axis]) + delta, len) {
                     let mut q = p;
                     q[axis] = i;
                     q[2] = x as u64;

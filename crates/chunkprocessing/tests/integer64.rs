@@ -1,4 +1,4 @@
-use chunkprocessing::{intensity::equalize_keys_into, resampling::*, *};
+use chunkprocessing::{reductions::HistogramView, resampling::*, *};
 
 #[test]
 fn exact_windows_and_classification() {
@@ -40,7 +40,7 @@ fn exact_windows_and_classification() {
     );
     assert_eq!(labels, [1; 3]);
     let mut d = [0.; 3];
-    morphology::edt_into(
+    morphology::edt_with_workspace_into(
         View::new(&[i64::MIN, 0, i64::MAX], dims).unwrap(),
         &mut [[0.; 3]; 3],
         ViewMut::new(&mut d, dims).unwrap(),
@@ -94,59 +94,43 @@ fn exact_sparse_replay() {
     let mut rank = [0; 2];
     let mut dst = [77; 3];
     for (i, x) in [b + 1, b, b + 1].iter().enumerate() {
-        equalize_keys_into(
-            &[*x],
-            &[b, b + 1],
-            &[2, 2],
-            &[0, 2, 4],
-            &mut rank,
-            &mut dst[i..i + 1],
-        )
-        .unwrap();
+        HistogramView::explicit(&[b, b + 1], &[2, 2])
+            .and_then(|hist| {
+                hist.equalize_keys_into(&[*x], &[0, 2, 4], &mut rank, &mut dst[i..i + 1])
+            })
+            .unwrap();
     }
     assert_eq!(dst, [b + 1, b, b + 1]);
     assert_eq!(rank, [1, 0]);
     for keys in [[b, b], [b + 1, b]] {
-        assert!(
-            equalize_keys_into(&[b; 3], &keys, &[2, 2], &[0, 2, 4], &mut rank, &mut dst).is_err()
-        );
+        assert!(HistogramView::explicit(&keys, &[2, 2])
+            .and_then(|hist| hist.equalize_keys_into(&[b; 3], &[0, 2, 4], &mut rank, &mut dst))
+            .is_err());
         assert_eq!(rank, [1, 0]);
         assert_eq!(dst, [b + 1, b, b + 1]);
     }
     let mut signed = [0; 3];
     let ends = [i64::MIN, i64::MAX];
-    equalize_keys_into(
-        &[ends[0], 0, ends[1]],
-        &ends,
-        &[1, 1],
-        &[0, 1, 2],
-        &mut [0; 2],
-        &mut signed,
-    )
-    .unwrap();
+    HistogramView::explicit(&ends, &[1, 1])
+        .and_then(|hist| {
+            hist.equalize_keys_into(&[ends[0], 0, ends[1]], &[0, 1, 2], &mut [0; 2], &mut signed)
+        })
+        .unwrap();
     assert_eq!(signed, [-(1 << 62), 0, (1 << 62) - 1]);
     let u = u64::MAX;
     let mut very_large = [u - 2, 0];
-    equalize_keys_into(
-        &[0, 1, u],
-        &[0, u],
-        &[u - 1, 1],
-        &[0, u - 1, u],
-        &mut very_large,
-        &mut dst,
-    )
-    .unwrap();
+    HistogramView::explicit(&[0, u], &[u - 1, 1])
+        .and_then(|hist| {
+            hist.equalize_keys_into(&[0, 1, u], &[0, u - 1, u], &mut very_large, &mut dst)
+        })
+        .unwrap();
     assert_eq!(dst, [u - 1, 1 << 63, u - 1]);
     assert_eq!(very_large, [0, 0]);
-    equalize_keys_into(
-        &[1, 2, 3],
-        &[1i64, 2, 3],
-        &[1, 0, 1],
-        &[0, 1, 1, 2],
-        &mut [0; 3],
-        &mut signed,
-    )
-    .unwrap();
+    HistogramView::explicit(&[1i64, 2, 3], &[1, 0, 1])
+        .and_then(|hist| {
+            hist.equalize_keys_into(&[1, 2, 3], &[0, 1, 1, 2], &mut [0; 3], &mut signed)
+        })
+        .unwrap();
     assert_eq!(signed, [2, 2, 2]);
 }
 
@@ -183,14 +167,16 @@ fn singleton_and_invalid_sparse_state() {
     let mut dst = [99; 3];
     for (p, r) in [([1, 1], 0), ([0, 0], 0), ([0, 2], 0), ([0, 1], 1)] {
         rank[0] = r;
-        assert!(
-            intensity::equalize_keys_into(&[1, 2, 3], &[v], &[1], &p, &mut rank, &mut dst).is_err()
-        );
+        assert!(HistogramView::explicit(&[v], &[1])
+            .and_then(|hist| hist.equalize_keys_into(&[1, 2, 3], &p, &mut rank, &mut dst))
+            .is_err());
         assert_eq!(rank, [r]);
         assert_eq!(dst, [99; 3]);
     }
     rank.fill(0);
-    intensity::equalize_keys_into(&[0, v, 1], &[v], &[1], &[0, 1], &mut rank, &mut dst).unwrap();
+    HistogramView::explicit(&[v], &[1])
+        .and_then(|hist| hist.equalize_keys_into(&[0, v, 1], &[0, 1], &mut rank, &mut dst))
+        .unwrap();
     assert_eq!(dst, [v; 3]);
     assert_eq!(rank, [0]);
 }

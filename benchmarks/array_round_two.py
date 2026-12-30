@@ -60,11 +60,11 @@ def filters(a):
         "partial",
         a,
         np.float32,
-        lambda dst, w: cp.gaussian_derivative_into(a, 1.0, dst, order=(0, 0, 1), scratch=w),
+        lambda dst, w: cp.gaussian_derivative_into(a, 1.0, dst, boundary="reflect", order=(0, 0, 1), scratch=w),
         line,
     )
     time_call(
-        "smooth", a, np.float32, lambda dst, w: cp.gaussian_into(a, 1.0, dst, scratch=w), line
+        "smooth", a, np.float32, lambda dst, w: cp.gaussian_into(a, 1.0, dst, boundary="reflect", scratch=w), line
     )
     plan = cp.zoom_plan(a.shape, a.shape, a.dtype, order=3, prefilter=True)
     time_call(
@@ -79,7 +79,7 @@ def filters(a):
         "six",
         x,
         np.float32,
-        lambda dst, w: cp.gaussian_derivative_into(x, 1.0, dst, axes=(-1,), order=6, scratch=w),
+        lambda dst, w: cp.gaussian_derivative_into(x, 1.0, dst, boundary="reflect", axes=(-1,), order=6, scratch=w),
         line,
     )
     for name, p in [
@@ -95,8 +95,8 @@ def filters(a):
                 cval=7,
             ),
         ),
-        ("maximum", cp.grey_plan("maximum", a.dtype, size=3)),
-        ("median", cp.median_plan(a.dtype, size=3)),
+        ("maximum", cp.grey_plan("maximum", a.dtype, boundary="reflect", size=3)),
+        ("median", cp.median_plan(a.dtype, boundary="reflect", size=3)),
     ]:
         time_call(
             name,

@@ -209,13 +209,13 @@ impl<'a, T: Copy, const D: usize> Window<'a, T, D> {
 
     // Rectangular coverage can reach both physical ends only by spanning
     // the whole wrapped axis. Check it before any owner lookup or write.
-    pub(crate) fn require_boundary(
+    pub(crate) fn require_boundary<B: Copy>(
         &self,
         output: Region<D>,
         mut radius: [u64; D],
-        boundary: crate::Boundary,
+        boundary: crate::Boundary<B>,
     ) -> Result<Region<D>> {
-        if boundary == crate::Boundary::Periodic {
+        if matches!(boundary, crate::Boundary::Periodic) {
             for (axis, r) in radius.iter_mut().enumerate() {
                 let n = self.domain.extents()[axis];
                 if output.end[axis] > n {
@@ -294,7 +294,7 @@ impl<'a, T: Copy, const D: usize> Window<'a, T, D> {
         T: PartialOrd,
     {
         self.map_runs(dst, |s, d| {
-            crate::intensity::threshold::run(s, level, comparison, d).expect("equal run lengths");
+            super::threshold::run(s, level, comparison, d).expect("equal run lengths");
         })
     }
 

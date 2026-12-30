@@ -147,7 +147,7 @@ pub unsafe extern "C" fn cp_v1_convolve_xy_f32(
     use chunkprocessing::{convolve_xy_plane_into, Boundary};
     status(|| {
         let edge = match boundary {
-            0 => Boundary::Zero,
+            0 => Boundary::default(),
             1 => Boundary::Nearest,
             _ => return Err(INVALID),
         };

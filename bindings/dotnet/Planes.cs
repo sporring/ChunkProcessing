@@ -167,7 +167,7 @@ public static unsafe partial class Native
         _ => throw new ArgumentOutOfRangeException(nameof(boundary))
     };
 
-    /// <summary>Estimate the X, Y and Z components of the intensity gradient on one plane of a smoothed volume. A unit rise along X gives an interior X component of −1. The default XY exterior is zero.</summary>
+    /// <summary>Estimate the X, Y and Z components of the intensity gradient on one plane of a smoothed volume. A unit rise along X gives an interior X component of +1. The default XY exterior is zero.</summary>
     /// <param name="shape">Logical depth, height and width in pixels, including planes outside this call.</param>
     /// <param name="z">Zero-based global Z of the first output plane.</param>
     /// <param name="smoothed">Ordered smoothed XY planes including the required neighbors.</param>
@@ -178,7 +178,7 @@ public static unsafe partial class Native
         Span<float> dx, Span<float> dy, Span<float> dz)
         => GradientPlaneInto(shape, z, smoothed, PlaneBoundary.Zero, dx, dy, dz);
 
-    /// <summary>Estimate the X, Y and Z components of the intensity gradient on one plane of a smoothed volume. A unit rise along X gives an interior X component of −1. The default XY exterior is zero.</summary>
+    /// <summary>Estimate the X, Y and Z components of the intensity gradient on one plane of a smoothed volume. A unit rise along X gives an interior X component of +1. The default XY exterior is zero.</summary>
     /// <param name="shape">Logical depth, height and width in pixels, including planes outside this call.</param>
     /// <param name="z">Zero-based global Z of the first output plane.</param>
     /// <param name="smoothed">Ordered smoothed XY planes including the required neighbors.</param>
@@ -186,9 +186,16 @@ public static unsafe partial class Native
     /// <param name="dx">Writable X derivative, one value per output sample.</param>
     /// <param name="dy">Writable Y derivative, one value per output sample.</param>
     /// <param name="dz">Writable Z derivative, one value per output sample.</param>
+    /// <param name="cval">Finite sample for constant XY extension.</param>
     public static void GradientPlaneInto(Shape3 shape, ulong z, ReadOnlySpan<Plane> smoothed,
-        PlaneBoundary boundary, Span<float> dx, Span<float> dy, Span<float> dz)
+        PlaneBoundary boundary, Span<float> dx, Span<float> dy, Span<float> dz, float cval = 0)
     {
+        if (boundary is not (PlaneBoundary.Zero or PlaneBoundary.Replicate))
+        {
+            if ((ulong)dx.Length != checked(shape.Height * shape.Width)) throw new ArgumentException("Expected one plane.");
+            GradientWindowInto(shape, smoothed, z, dx, dy, dz, boundary, default, cval);
+            return;
+        }
         fixed (float* x = dx, y = dy, v = dz)
         {
             PlaneDescriptor* outputs = stackalloc PlaneDescriptor[] {
@@ -223,9 +230,16 @@ public static unsafe partial class Native
     /// <param name="yy">Writable YY component, one entry per symmetric matrix.</param>
     /// <param name="yz">Writable YZ component, one entry per symmetric matrix.</param>
     /// <param name="zz">Writable ZZ component, one entry per symmetric matrix.</param>
+    /// <param name="cval">Finite sample for constant XY extension.</param>
     public static void HessianPlaneInto(Shape3 shape, ulong z, ReadOnlySpan<Plane> smoothed,
-        PlaneBoundary boundary, Span<float> xx, Span<float> xy, Span<float> xz, Span<float> yy, Span<float> yz, Span<float> zz)
+        PlaneBoundary boundary, Span<float> xx, Span<float> xy, Span<float> xz, Span<float> yy, Span<float> yz, Span<float> zz, float cval = 0)
     {
+        if (boundary is not (PlaneBoundary.Zero or PlaneBoundary.Replicate))
+        {
+            if ((ulong)xx.Length != checked(shape.Height * shape.Width)) throw new ArgumentException("Expected one plane.");
+            HessianWindowInto(shape, smoothed, z, xx, xy, xz, yy, yz, zz, boundary, default, cval);
+            return;
+        }
         fixed (float* a = xx, b = xy, c = xz, d = yy, e = yz, f = zz)
         {
             PlaneDescriptor* outputs = stackalloc PlaneDescriptor[] {
@@ -250,9 +264,16 @@ public static unsafe partial class Native
     /// <param name="smoothed">Ordered smoothed XY planes including the required neighbors.</param>
     /// <param name="boundary">How to extend the image at a physical XY edge.</param>
     /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
+    /// <param name="cval">Finite sample for constant XY extension.</param>
     public static void LaplacianPlaneInto(Shape3 shape, ulong z, ReadOnlySpan<Plane> smoothed,
-        PlaneBoundary boundary, Span<float> dst)
+        PlaneBoundary boundary, Span<float> dst, float cval = 0)
     {
+        if (boundary is not (PlaneBoundary.Zero or PlaneBoundary.Replicate))
+        {
+            if ((ulong)dst.Length != checked(shape.Height * shape.Width)) throw new ArgumentException("Expected one plane.");
+            LaplacianWindowInto(shape, smoothed, z, dst, boundary, default, cval);
+            return;
+        }
         fixed (float* p = dst)
         {
             var output = Target(p, dst.Length, z);

@@ -14,9 +14,13 @@ and Python and .NET interoperability tests.
 
 ## Numerical bindings
 
-The development bindings implement [numerical API revision 4](../spec/bindings.md#numerical-compatibility).
+The development bindings implement [numerical API revision 5](../spec/bindings.md#numerical-compatibility).
+Configurable filters default to zero exterior. Use `boundary="reflect"`
+in Python and `Boundary.Reflect` in .NET for the previous Gaussian result.
+See [physical boundary rules](../spec/operations/boundary.md).
+
 Use `chunkprocessing.open_backend()` in Python or `Native.IsAvailable` in
-.NET. Both verify ABI 2, the minimum revision and their required exports
+.NET. Both verify ABI 3, the minimum revision and their required exports
 once during selection. Keep the generated managed import list current
 with `python -B bindings/generate_scalar.py` after changing P/Invokes.
 
@@ -173,7 +177,7 @@ derivatives or `"centered"` for three-point differences.
 Recheck `plan.workspace(shape)` when changing methods. The Hessian keeps its
 existing stencil. See the [boundary study](https://github.com/sporring/ChunkProcessing/blob/2bb133114d9ed87a2a5c09a572a4e0808030406b/benchmarks/ANALYSIS.md#where-the-orientation-errors-occur).
 
-The standalone median now defaults to zero exterior, matching Rust and .NET. To keep the earlier reflected result, use `cp.median_into(source, 1, result, boundary="reflect")`. The private qim3d adapter still defaults to reflection.
+The standalone median now defaults to zero exterior, matching Rust and .NET. To keep the earlier reflected result, use `cp.median_into(source, 1, result, boundary="reflect")`. The private adapter also needs explicit reflection for that convention.
 
 Each call borrows aligned C-order arrays, releases the GIL during native execution and returns the supplied output. Keep inputs immutable and outputs and scratch exclusive. Do not resize arrays until return. No per-plane Python loops, halo packing, coercions or staging images. Scratch, when needed, is flat and reusable. Use `threshold_into`, `maximum_into`, `minimum_into` and `correlate_into` for every supported dtype. Backend selection requires all numerical symbols. The consumer controls fallback before execution. See the [type migration guide](../notes/TYPE_AUDIT.md).
 

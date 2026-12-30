@@ -7,9 +7,9 @@ See the [portable arithmetic and complete overloads](../numerics.md). The origin
 For Float32 X and Y, the [single-plane overload](keypoints.md) adds
 explicit edge replication without changing the table-based zero default.
 Rust `convolve_xy_plane_into` and the explicit XY derivative calls use
-`types::Boundary`. Accept `Zero` and `Nearest` (edge replication).
-Reject other modes with `ImageError::Kernel` before writing. The binding
-codes remain 0 and 1 for the two choices.
+`types::Boundary`. Accept all [boundary rules](boundary.md), including a finite constant.
+The .NET PlaneBoundary values Zero and Replicate retain their original
+codes. Reflect, Mirror, Periodic and Constant use the same XY contract.
 
 ## Calls
 

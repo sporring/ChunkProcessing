@@ -76,7 +76,7 @@ class WideMorphology(unittest.TestCase):
             a = np.array(case.pop("samples"), dtype=case.pop("dtype")).reshape(1, 1, -1)
             structure = np.array(case.pop("heights")).reshape(1, 1, -1)
             for op, values in case.items():
-                plan = cp.grey_plan(op, a.dtype, structure=structure, arithmetic="wide")
+                plan = cp.grey_plan(op, a.dtype, boundary="reflect", structure=structure, arithmetic="wide")
                 out = np.empty_like(a)
                 self.assertIs(plan.apply_into(a, out), out)
                 np.testing.assert_array_equal(out.ravel(), values)
@@ -169,8 +169,8 @@ class WideMorphology(unittest.TestCase):
 
     def test_workspace_is_bounded_and_opt_in(self):
         h = np.ones((3, 3, 3), dtype=np.int16)
-        wide = cp.grey_plan("opening", "u1", structure=h, arithmetic="wide")
-        typed = cp.grey_plan("opening", "u1", structure=h)
+        wide = cp.grey_plan("opening", "u1", boundary="reflect", structure=h, arithmetic="wide")
+        typed = cp.grey_plan("opening", "u1", boundary="reflect", structure=h)
         for depth in (64, 4096, 1000000):
             shape = (depth, 96, 128)
             self.assertEqual(wide.workspace_bytes(shape), 27648)
@@ -178,9 +178,9 @@ class WideMorphology(unittest.TestCase):
         with self.assertRaises(ValueError):
             wide.workspace_bytes((1, 1, np.iinfo(np.intp).max // 8 + 1))
         a = np.array([[[0, 1, 2]]], np.uint8)
-        erosion = cp.grey_plan("erosion", "u1", structure=h)
+        erosion = cp.grey_plan("erosion", "u1", boundary="reflect", structure=h)
         np.testing.assert_array_equal(erosion.apply_into(a, np.empty_like(a)), [[[255, 255, 0]]])
-        erosion = cp.grey_plan("erosion", "u1", structure=h, arithmetic="wide")
+        erosion = cp.grey_plan("erosion", "u1", boundary="reflect", structure=h, arithmetic="wide")
         np.testing.assert_array_equal(erosion.apply_into(a, np.empty_like(a)), [[[0, 0, 0]]])
 
     def test_validation_precedes_mutation(self):

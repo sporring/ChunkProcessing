@@ -164,6 +164,26 @@ impl Spline {
         Ok(len)
     }
 
+    /// Interpolate a complete image with a temporary Float64 spline coefficient field.
+    /// The boundary rule may require padding. Use `required_workspace` to check the field size.
+    ///
+    /// # Arguments
+    ///
+    /// * `src` — Complete input view in logical array order. The last axis is X.
+    /// * `mapping` — Output-to-input coordinate rule in array order.
+    /// * `dst` — Writable view of the target shape, with one result per output position.
+    #[inline]
+    pub fn resample_into<T: Scalar>(
+        &self,
+        src: View<T, 3>,
+        mapping: Mapping<'_>,
+        dst: ViewMut<T, 3>,
+    ) -> Result<()> {
+        let shape = src.shape();
+        let data = src.into_packed()?;
+        self.resample_strided_into(data, shape, dense_strides(shape, data.len())?, mapping, dst)
+    }
+
     /// Populate the coefficient field from source samples and interpolate directly into the output.
     ///
     /// # Arguments
@@ -172,7 +192,7 @@ impl Spline {
     /// * `mapping` — Output-to-input coordinate rule in array order.
     /// * `work` — Float64 coefficient storage sized by required_workspace for the input shape.
     /// * `dst` — Writable view of the target shape, with one result per output position.
-    pub fn resample_into<T: Scalar>(
+    pub fn resample_with_workspace_into<T: Scalar>(
         &self,
         src: View<T, 3>,
         mapping: Mapping<'_>,
@@ -181,7 +201,7 @@ impl Spline {
     ) -> Result<()> {
         let shape = src.shape();
         let data = src.into_packed()?;
-        self.resample_strided_into(
+        self.resample_strided_with_workspace_into(
             data,
             shape,
             dense_strides(shape, data.len())?,
@@ -189,6 +209,31 @@ impl Spline {
             work,
             dst,
         )
+    }
+
+    /// Interpolate a strided image using a temporary Float64 spline coefficient field.
+    ///
+    /// # Arguments
+    ///
+    /// * `src` — Borrowed storage beginning at the first logical sample, including gaps between
+    ///   rows.
+    /// * `shape` — Logical image dimensions in array order, fastest axis last.
+    /// * `strides` — Distance in elements between adjacent samples along each logical axis.
+    /// * `mapping` — Output-to-input coordinate rule in array order.
+    /// * `dst` — Writable view of the target shape, with one result per output position.
+    #[inline]
+    pub fn resample_strided_into<T: Scalar>(
+        &self,
+        src: &[T],
+        shape: Shape<3>,
+        strides: [usize; 3],
+        mapping: Mapping<'_>,
+        dst: ViewMut<T, 3>,
+    ) -> Result<()> {
+        check_strides(shape, src.len(), strides)?;
+        dst.check_packed(dst.shape())?;
+        let mut work = crate::types::filled(self.required_workspace(shape)?, 0.)?;
+        self.resample_strided_with_workspace_into(src, shape, strides, mapping, &mut work, dst)
     }
 
     /// Sample borrowed positive-stride source storage. Strides count ZYX elements.
@@ -203,7 +248,7 @@ impl Spline {
     /// * `work` — Float64 coefficient storage sized by required_workspace for the input shape.
     /// * `dst` — Writable view of the target shape, with one result per output position.
     #[allow(clippy::too_many_arguments)]
-    pub fn resample_strided_into<T: Scalar>(
+    pub fn resample_strided_with_workspace_into<T: Scalar>(
         &self,
         src: &[T],
         shape: Shape<3>,

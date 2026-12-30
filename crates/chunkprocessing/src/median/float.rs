@@ -61,16 +61,17 @@ pub(super) fn advance<const K: usize, const F: usize, const N: usize>(
     ring: &mut [u32; N],
     rows: &[&[f32]; F],
     x: usize,
+    fill: f32,
     coord: impl Fn(isize) -> Option<usize>,
 ) {
     let r = (K / 2) as isize;
     let load = |x, face: &mut [u32]| {
         if let Some(i) = coord(x) {
             for (line, dst) in rows.iter().zip(face) {
-                *dst = key(*line.get(i).unwrap_or(&0.));
+                *dst = key(*line.get(i).unwrap_or(&fill));
             }
         } else {
-            face.fill(key(0.));
+            face.fill(key(fill));
         }
     };
 

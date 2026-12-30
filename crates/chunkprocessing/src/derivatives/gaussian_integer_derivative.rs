@@ -1,5 +1,5 @@
 //! Float64 intermediates for integer destinations. The caller owns all variable storage.
-use super::{gaussian_derivative, GaussianDerivative};
+use super::{gaussian_derivative, GaussianPartial};
 use crate::{convolution::normalized_into, Boundary};
 use crate::{region::Result, ImageError, Scalar, Shape, View, ViewMut};
 
@@ -13,17 +13,15 @@ struct Layout {
     len: usize,
 }
 
-fn layout(shape: [usize; 3], p: &GaussianDerivative) -> Result<Layout> {
+fn layout(shape: [usize; 3], p: &GaussianPartial) -> Result<Layout> {
     gaussian_derivative::validate(p)?;
-    let mut axes = p.passes;
+    let passes = p.passes();
+    let mut axes = passes;
     let mut active = 0;
     let mut taps = [0; 3];
     let mut len = 0usize;
-    for (axis, boundary) in p.passes {
+    for (axis, boundary) in passes {
         let s = p.sigma[axis];
-        if !s.is_finite() || s < 0. {
-            return Err(ImageError::Kernel);
-        }
         if s == 0. {
             continue;
         }
@@ -37,8 +35,7 @@ fn layout(shape: [usize; 3], p: &GaussianDerivative) -> Result<Layout> {
         axes[active] = (axis, boundary);
         active += 1;
     }
-    for (pass, slot) in p
-        .passes
+    for (pass, slot) in passes
         .into_iter()
         .filter(|&(a, _)| taps[a] == 0)
         .zip(active..)
@@ -74,18 +71,14 @@ fn layout(shape: [usize; 3], p: &GaussianDerivative) -> Result<Layout> {
     })
 }
 
-/// Return the scratch size in bytes for an integer Gaussian derivative, including aligned Float64
-/// storage for taps, a line and the rolling cache.
-///
-/// # Arguments
-///
-/// * `shape` — Logical image dimensions in array order, fastest axis last.
-/// * `params` — Gaussian scales, orders, support radii, pass order and boundary choices.
-pub fn gaussian_derivative_workspace_bytes(
-    shape: Shape<3>,
-    params: &GaussianDerivative,
-) -> Result<usize> {
-    Ok(layout(shape.local_extents()?, params)?.len * 8)
+impl GaussianPartial {
+    /// Return the number of Float64 workspace elements for a Gaussian partial with integer output.
+    /// This includes coefficients, a line and a tiled rolling cache.
+    ///
+    /// * `shape` — Logical ZYX image dimensions.
+    pub fn required_integer_workspace(&self, shape: Shape<3>) -> Result<usize> {
+        Ok(layout(shape.local_extents()?, self)?.len)
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -124,139 +117,151 @@ impl Pass<'_> {
     }
 }
 
-/// Compute Gaussian derivatives of an integer image and round to the input type only at the final
-/// write. Supply the byte
-/// query divided by eight in Float64 elements. Round only on the final store.
-///
-/// # Arguments
-///
-/// * `src` — Complete input view in logical array order. The last axis is X.
-/// * `p` — Gaussian scales, orders, support radii, pass order and boundary choices.
-/// * `work` — Float64 elements, using gaussian_derivative_workspace_bytes divided by eight.
-///   Quantization occurs only on final output.
-/// * `dst` — Writable view of the target shape, with one result per output position.
-pub fn gaussian_integer_derivative_into<T: Scalar>(
-    src: View<T, 3>,
-    p: &GaussianDerivative,
-    work: &mut [f64],
-    dst: ViewMut<T, 3>,
-) -> Result<()> {
-    let shape = src.shape().local_extents()?;
-    let dst = dst.packed_for(src.shape())?;
-    let src = src.into_packed()?;
+impl GaussianPartial {
+    /// Compute a Gaussian partial with one final rounded, saturating integer store.
+    /// Each pass preserves signed, fractional results in Float64 until that store.
+    /// Use [Self::required_integer_workspace] to check the cache size in advance.
+    ///
+    /// * `src` — Packed ZYX integer image.
+    /// * `dst` — Output image of the same type and shape.
+    pub fn convolve_integer<T: Scalar>(&self, src: View<T, 3>, dst: ViewMut<T, 3>) -> Result<()> {
+        dst.check_packed(src.shape())?;
+        src.into_packed()?;
+        let n = self.required_integer_workspace(src.shape())?;
+        let mut work = crate::types::filled(n, 0.)?;
+        self.convolve_integer_with_workspace(src, &mut work, dst)
+    }
 
-    let l = layout(shape, p)?;
-    let mut remaining = work.get_mut(..l.len).ok_or(ImageError::Workspace)?;
-    if l.active == 0 {
-        dst.copy_from_slice(src);
-        return Ok(());
-    }
-    let mut weights = [&[][..]; 3];
-    for (axis, k) in weights.iter_mut().enumerate() {
-        let (buf, rest) = remaining.split_at_mut(l.taps[axis]);
-        remaining = rest;
-        if !buf.is_empty() {
-            normalized_into(p.sigma[axis], buf);
-            gaussian_derivative::differentiate(buf, p.orders[axis], p.sigma[axis])?;
+    /// Compute a Gaussian partial with caller-owned coefficient and cache storage.
+    /// Each pass uses Float64. Only the final integer store rounds to nearest
+    /// with ties to even and saturates to the destination range.
+    ///
+    /// * `src` — Packed ZYX integer image.
+    /// * `work` — At least [Self::required_integer_workspace] Float64 elements.
+    /// * `dst` — Output image of the same type and shape.
+    pub fn convolve_integer_with_workspace<T: Scalar>(
+        &self,
+        src: View<T, 3>,
+        work: &mut [f64],
+        dst: ViewMut<T, 3>,
+    ) -> Result<()> {
+        let shape = src.shape().local_extents()?;
+        let dst = dst.packed_for(src.shape())?;
+        let src = src.into_packed()?;
+
+        let l = layout(shape, self)?;
+        let mut remaining = work.get_mut(..l.len).ok_or(ImageError::Workspace)?;
+        if l.active == 0 {
+            dst.copy_from_slice(src);
+            return Ok(());
         }
-        *k = buf;
-    }
-    let [a, b, c] = l.axes.map(|(axis, boundary)| Pass {
-        n: shape[axis],
-        stride: shape[axis + 1..].iter().product(),
-        boundary,
-        k: weights[axis],
-        odd: !p.orders[axis].is_multiple_of(2),
-        fill: boundary.fill(p.cval),
-    });
-    let (line, cache) = remaining.split_at_mut(l.line);
-    let first = |i: usize, j: usize, z: usize| {
-        a.apply(i, |x| {
-            src[x * a.stride + j * b.stride + z * c.stride].into()
-        })
-    };
-    if l.active < 3 {
-        for z in 0..c.n {
-            for i in 0..a.n {
-                for (j, v) in line.iter_mut().enumerate() {
-                    *v = first(i, j, z);
-                }
-                for j in 0..b.n {
-                    let v = if l.active == 1 {
-                        first(i, j, z)
-                    } else {
-                        b.apply(j, |y| line[y])
-                    };
-                    dst[i * a.stride + j * b.stride + z * c.stride] = T::nearest(v);
-                }
+        let mut weights = [&[][..]; 3];
+        for (axis, k) in weights.iter_mut().enumerate() {
+            let (buf, rest) = remaining.split_at_mut(l.taps[axis]);
+            remaining = rest;
+            if !buf.is_empty() {
+                normalized_into(self.sigma[axis], buf);
+                gaussian_derivative::differentiate(buf, self.orders[axis], self.sigma[axis])?;
             }
+            *k = buf;
         }
-        return Ok(());
-    }
-    let [ta, tb] = l.tile;
-    let plane = ta * tb;
-    let r = c.k.len() / 2;
-    for i0 in (0..a.n).step_by(ta) {
-        for j0 in (0..b.n).step_by(tb) {
-            let rows = ta.min(a.n - i0);
-            let cols = tb.min(b.n - j0);
-            let mut populate = |slot: usize, z: Option<usize>, cache: &mut [f64]| {
-                let buf = &mut cache[slot * plane..(slot + 1) * plane];
-                let Some(z) = z else {
-                    buf.fill(c.fill);
-                    return;
-                };
-                for i in 0..rows {
-                    for (j, v) in line.iter_mut().enumerate() {
-                        *v = first(i0 + i, j, z);
-                    }
-                    for j in 0..cols {
-                        buf[i * tb + j] = b.apply(j0 + j, |y| line[y]);
-                    }
-                }
-            };
-            // Wide supports reuse physical planes. Narrow supports rotate
-            // virtual positions, including repeated borders, without a key table.
-            let wide = l.slots == c.n;
-            for slot in 0..l.slots {
-                populate(
-                    slot,
-                    if wide {
-                        Some(slot)
-                    } else {
-                        c.boundary.offset(0, slot as i64 - r as i64, c.n)
-                    },
-                    cache,
-                );
-            }
+        let [a, b, c] = l.axes.map(|(axis, boundary)| Pass {
+            n: shape[axis],
+            stride: shape[axis + 1..].iter().product(),
+            boundary,
+            k: weights[axis],
+            odd: !self.orders[axis].is_multiple_of(2),
+            fill: boundary.fill(),
+        });
+        let (line, cache) = remaining.split_at_mut(l.line);
+        let first = |i: usize, j: usize, z: usize| {
+            a.apply(i, |x| {
+                src[x * a.stride + j * b.stride + z * c.stride].into()
+            })
+        };
+        if l.active < 3 {
             for z in 0..c.n {
-                if !wide && z > 0 {
+                for i in 0..a.n {
+                    for (j, v) in line.iter_mut().enumerate() {
+                        *v = first(i, j, z);
+                    }
+                    for j in 0..b.n {
+                        let v = if l.active == 1 {
+                            first(i, j, z)
+                        } else {
+                            b.apply(j, |y| line[y])
+                        };
+                        dst[i * a.stride + j * b.stride + z * c.stride] = T::nearest(v);
+                    }
+                }
+            }
+            return Ok(());
+        }
+        let [ta, tb] = l.tile;
+        let plane = ta * tb;
+        let r = c.k.len() / 2;
+        for i0 in (0..a.n).step_by(ta) {
+            for j0 in (0..b.n).step_by(tb) {
+                let rows = ta.min(a.n - i0);
+                let cols = tb.min(b.n - j0);
+                let mut populate = |slot: usize, z: Option<usize>, cache: &mut [f64]| {
+                    let buf = &mut cache[slot * plane..(slot + 1) * plane];
+                    let Some(z) = z else {
+                        buf.fill(c.fill);
+                        return;
+                    };
+                    for i in 0..rows {
+                        for (j, v) in line.iter_mut().enumerate() {
+                            *v = first(i0 + i, j, z);
+                        }
+                        for j in 0..cols {
+                            buf[i * tb + j] = b.apply(j0 + j, |y| line[y]);
+                        }
+                    }
+                };
+                // Wide supports reuse physical planes. Narrow supports rotate
+                // virtual positions, including repeated borders, without a key table.
+                let wide = l.slots == c.n;
+                for slot in 0..l.slots {
                     populate(
-                        (z - 1) % l.slots,
-                        c.boundary.offset(z, r as i64, c.n),
+                        slot,
+                        if wide {
+                            Some(slot)
+                        } else {
+                            c.boundary.offset(0, slot as i64 - r as i64, c.n)
+                        },
                         cache,
                     );
                 }
-                for i in 0..rows {
-                    for j in 0..cols {
-                        let at = |slot: usize| cache[slot * plane + i * tb + j];
-                        let v = if wide {
-                            c.apply(z, at)
-                        } else {
-                            let center = z + r;
-                            c.sum(at(center % l.slots), |d| {
-                                (
-                                    at((center - d as usize) % l.slots),
-                                    at((center + d as usize) % l.slots),
-                                )
-                            })
-                        };
-                        dst[(i0 + i) * a.stride + (j0 + j) * b.stride + z * c.stride] =
-                            T::nearest(v);
+                for z in 0..c.n {
+                    if !wide && z > 0 {
+                        populate(
+                            (z - 1) % l.slots,
+                            c.boundary.offset(z, r as i64, c.n),
+                            cache,
+                        );
+                    }
+                    for i in 0..rows {
+                        for j in 0..cols {
+                            let at = |slot: usize| cache[slot * plane + i * tb + j];
+                            let v = if wide {
+                                c.apply(z, at)
+                            } else {
+                                let center = z + r;
+                                c.sum(at(center % l.slots), |d| {
+                                    (
+                                        at((center - d as usize) % l.slots),
+                                        at((center + d as usize) % l.slots),
+                                    )
+                                })
+                            };
+                            dst[(i0 + i) * a.stride + (j0 + j) * b.stride + z * c.stride] =
+                                T::nearest(v);
+                        }
                     }
                 }
             }
         }
+        Ok(())
     }
-    Ok(())
 }

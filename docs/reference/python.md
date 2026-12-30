@@ -51,7 +51,7 @@ open_backend() selects a library explicitly. Missing or incompatible builds rais
 BackendUnavailableError. Invalid parameters, incompatible buffers and
 insufficient scratch generally raise ValueError. Discard output if execution fails.
 
-`cp.API_REVISION` is `4` for this interface.
+`cp.API_REVISION` is `5` for this interface.
 
 ## Backend selection
 
@@ -395,7 +395,7 @@ Each result uses radius one on all three axes. No image scratch is needed.
 ### `cp.median_into`
 
 ```python
-cp.median_into(src, radius, out, *, boundary='zero', scratch=None, policy='total')
+cp.median_into(src, radius, out, *, boundary='zero', cval=0, scratch=None, policy='total')
 ```
 
 Replace each voxel with the median of an odd neighborhood that skips singleton axes.
@@ -405,9 +405,10 @@ Replace each voxel with the median of an odd neighborhood that skips singleton a
 - `src` (`ndarray`) — Nonempty ZYX volume. Numeric and Boolean samples are supported.
 - `radius` (`int`) — Nonnegative radius. Width is 2*radius + 1.
 - `out` (`ndarray`) — Writable destination with the input shape and dtype.
-- `boundary` (`str, optional`) — Choose zero (default), reflect, mirror, nearest, periodic or constant. Constant uses zero.
+- `boundary` (`str, optional`) — Choose zero (default), reflect, mirror, nearest, periodic or constant. Constant uses cval.
 - `scratch` (`ndarray, optional`) — Flat writable workspace in the source dtype, disjoint from src and out. The minimum is width**k elements, where k counts axes longer than one. Omit for minimum allocation. If the preferred length is available, the kernel may overwrite that entire prefix. Pass only the minimum slice to preserve the rest of a larger array.
 - `policy` (`{"total", "propagate"}, optional`) — Floats use total order by default. Only floating inputs accept "propagate", which returns NaN for any NaN in the neighborhood.
+- `cval` (`scalar, optional`) — Exterior sample for constant extension. Defaults to zero.
 
 **Returns**
 
@@ -457,7 +458,7 @@ applies to median_into. For median_plan use plan.workspace(shape).
 ### `cp.median_plan`
 
 ```python
-cp.median_plan(dtype, size=None, footprint=None, origin=0, boundary='reflect', cval=0, *, axes=None, policy='total')
+cp.median_plan(dtype, size=None, footprint=None, origin=0, boundary='zero', cval=0, *, axes=None, policy='total')
 ```
 
 Prepare a median filter for a box or Boolean footprint, selecting the upper middle sample for even counts.
@@ -498,7 +499,7 @@ only the selected value.
 ### `cp.grey_plan`
 
 ```python
-cp.grey_plan(kind, dtype, footprint=None, origin=0, boundary='reflect', cval=0, *, size=None, axes=None, structure=None, arithmetic='typed', policy='total')
+cp.grey_plan(kind, dtype, footprint=None, origin=0, boundary='zero', cval=0, *, size=None, axes=None, structure=None, arithmetic='typed', policy='total')
 ```
 
 Prepare a reusable neighborhood filter for local extrema or grayscale morphology.
@@ -531,16 +532,18 @@ float32 or float64. Dilation reverses the footprint offsets.
 ### `cp.convolve_into`
 
 ```python
-cp.convolve_into(src, weights, out)
+cp.convolve_into(src, weights, out, *, boundary='zero', cval=0)
 ```
 
-Convolve with a centered 3D kernel and zero exterior.
+Convolve with a centered 3D kernel and a selectable exterior.
 
 **Parameters**
 
 - `src` (`ndarray`) — Aligned dense input in ZYX order. Keep it unchanged throughout the call.
 - `weights` (`ndarray`) — Odd ZYX kernel. A weight at offset d multiplies the sample at p − d. Use float64 for float64 input and float32 otherwise.
 - `out` (`ndarray`) — Writable output matching the source shape and dtype. Use disjoint storage.
+- `boundary` (`str, optional`) — Choose zero (default), constant, reflect, mirror, nearest or periodic.
+- `cval` (`scalar, optional`) — Exterior sample for constant extension. Defaults to zero.
 
 **Returns**
 
@@ -549,10 +552,10 @@ Convolve with a centered 3D kernel and zero exterior.
 ### `cp.convolve_axis_into`
 
 ```python
-cp.convolve_axis_into(src, axis, taps, out)
+cp.convolve_axis_into(src, axis, taps, out, *, boundary='zero', cval=0)
 ```
 
-Convolve along ZYX axis 0–2 with zero exterior.
+Convolve along ZYX axis 0–2 with a selectable exterior.
 
 **Parameters**
 
@@ -560,6 +563,8 @@ Convolve along ZYX axis 0–2 with zero exterior.
 - `axis` (`int`) — Spatial axis, 0 for Z, 1 for Y or 2 for X.
 - `taps` (`ndarray`) — Odd kernel reversed about its center for convolution. Use float64 for float64 input and float32 otherwise.
 - `out` (`ndarray`) — Writable output matching the source shape and dtype. Use disjoint storage.
+- `boundary` (`str, optional`) — Choose zero (default), constant, reflect, mirror, nearest or periodic.
+- `cval` (`scalar, optional`) — Exterior sample for constant extension. Defaults to zero.
 
 **Returns**
 
@@ -568,7 +573,7 @@ Convolve along ZYX axis 0–2 with zero exterior.
 ### `cp.correlate_into`
 
 ```python
-cp.correlate_into(src, weights, out)
+cp.correlate_into(src, weights, out, *, boundary='zero', cval=0)
 ```
 
 Cross-correlate using samples at p + d for weights at offset d.
@@ -578,6 +583,8 @@ Cross-correlate using samples at p + d for weights at offset d.
 - `src` (`ndarray`) — ZYX volume with 8-, 16- or 32-bit integers, float32 or float64.
 - `weights` (`ndarray`) — Finite odd-sized ZYX kernel in stored order, with no axis reversal. Use float64 for float64 input and float32 otherwise.
 - `out` (`ndarray`) — Writable destination with the input shape and dtype.
+- `boundary` (`str, optional`) — Choose zero (default), constant, reflect, mirror, nearest or periodic.
+- `cval` (`scalar, optional`) — Exterior sample for constant extension. Defaults to zero.
 
 **Returns**
 
@@ -586,12 +593,12 @@ Cross-correlate using samples at p + d for weights at offset d.
 **Notes**
 
 Use an asymmetric kernel to distinguish this operation from flipped convolution.
-Outside samples are zero. The accumulator precision matches convolve_into.
+The accumulator precision matches convolve_into.
 
 ### `cp.gaussian_into`
 
 ```python
-cp.gaussian_into(src, sigma, out, *, order=0, radius=None, scratch=None, boundary='reflect', cval=0, axes=None, policy='standard')
+cp.gaussian_into(src, sigma, out, *, order=0, radius=None, scratch=None, boundary='zero', cval=0, axes=None, policy='standard')
 ```
 
 Smooth selected axes or compute one floating first partial with order.
@@ -601,10 +608,10 @@ Smooth selected axes or compute one floating first partial with order.
 - `src` (`ndarray`) — Nonempty numeric YX or ZYX array.
 - `sigma` (`float or tuple of float`) — Nonnegative Gaussian scales in samples. Zero skips the corresponding axis.
 - `out` (`ndarray`) — Same shape and dtype, or float32 or float64 for integer input with at least one positive smoothing scale.
-- `order` (`int or tuple of int, optional`) — Zero smooths. For one first partial specify a single 1 and otherwise zeros. Partials require matching floats, increasing axes and reflect or nearest.
+- `order` (`int or tuple of int, optional`) — Zero smooths. For one first partial specify a single 1 and otherwise zeros. First partials require matching floats, increasing axes and a single boundary rule.
 - `radius` (`int or tuple of int, optional`) — Nonnegative support radius per selected axis. Default is floor(4*sigma + 0.5).
 - `scratch` (`ndarray, optional`) — Flat output-typed scratch. For mixed types, reordered axes or per-axis rules use max(src.shape) elements. Otherwise use H*W*max(0, number of positive scales - 1). Allocated if omitted.
-- `boundary` (`str or tuple of str, optional`) — Reflect, mirror, nearest, periodic, zero or constant in lowercase, once or per selected axis. Default is reflect, which repeats the edge sample. Use nearest to replicate the edge or constant with cval=0 for zeros.
+- `boundary` (`str or tuple of str, optional`) — Reflect, mirror, nearest, periodic, zero or constant in lowercase, once or per selected axis. The default is zero. Reflect repeats the edge sample. Use nearest to replicate the edge or constant with cval for a fixed exterior.
 - `cval` (`scalar, optional`) — Exterior value for constant boundaries.
 - `axes` (`tuple of int, optional`) — Distinct axes in pass order. Negative indices count from the end. Default is all axes.
 - `policy` (`{"standard", "propagate", "auto"}, optional`) — For matching floats select propagate to omit zero taps and propagate active NaNs and infinity signs. Auto uses standard smoothing unless samples or constant padding contain negative zero, nonfinite samples or magnitudes above one quarter of the Float64 maximum. Padding must be finite. Auto and propagate require order zero.
@@ -628,7 +635,7 @@ independent regions must give the same rounding throughout.
 ### `cp.gaussian_zyx_into`
 
 ```python
-cp.gaussian_zyx_into(src, sigma, out, *, order=0, radius=None, scratch=None, boundary='reflect', cval=0, axes=None, policy='standard')
+cp.gaussian_zyx_into(src, sigma, out, *, order=0, radius=None, scratch=None, boundary='zero', cval=0, axes=None, policy='standard')
 ```
 
 Smooth selected axes or compute one floating first partial with order.
@@ -638,10 +645,10 @@ Smooth selected axes or compute one floating first partial with order.
 - `src` (`ndarray`) — Nonempty numeric YX or ZYX array.
 - `sigma` (`float or tuple of float`) — Nonnegative Gaussian scales in samples. Zero skips the corresponding axis.
 - `out` (`ndarray`) — Same shape and dtype, or float32 or float64 for integer input with at least one positive smoothing scale.
-- `order` (`int or tuple of int, optional`) — Zero smooths. For one first partial specify a single 1 and otherwise zeros. Partials require matching floats, increasing axes and reflect or nearest.
+- `order` (`int or tuple of int, optional`) — Zero smooths. For one first partial specify a single 1 and otherwise zeros. First partials require matching floats, increasing axes and a single boundary rule.
 - `radius` (`int or tuple of int, optional`) — Nonnegative support radius per selected axis. Default is floor(4*sigma + 0.5).
 - `scratch` (`ndarray, optional`) — Flat output-typed scratch. For mixed types, reordered axes or per-axis rules use max(src.shape) elements. Otherwise use H*W*max(0, number of positive scales - 1). Allocated if omitted.
-- `boundary` (`str or tuple of str, optional`) — Reflect, mirror, nearest, periodic, zero or constant in lowercase, once or per selected axis. Default is reflect, which repeats the edge sample. Use nearest to replicate the edge or constant with cval=0 for zeros.
+- `boundary` (`str or tuple of str, optional`) — Reflect, mirror, nearest, periodic, zero or constant in lowercase, once or per selected axis. The default is zero. Reflect repeats the edge sample. Use nearest to replicate the edge or constant with cval for a fixed exterior.
 - `cval` (`scalar, optional`) — Exterior value for constant boundaries.
 - `axes` (`tuple of int, optional`) — Distinct axes in pass order. Negative indices count from the end. Default is all axes.
 - `policy` (`{"standard", "propagate", "auto"}, optional`) — For matching floats select propagate to omit zero taps and propagate active NaNs and infinity signs. Auto uses standard smoothing unless samples or constant padding contain negative zero, nonfinite samples or magnitudes above one quarter of the Float64 maximum. Padding must be finite. Auto and propagate require order zero.
@@ -667,7 +674,7 @@ independent regions must give the same rounding throughout.
 ### `cp.gaussian_derivative_into`
 
 ```python
-cp.gaussian_derivative_into(src, sigma, out, *, order, axes=None, radius=None, boundary='reflect', cval=0, scratch=None)
+cp.gaussian_derivative_into(src, sigma, out, *, order, axes=None, radius=None, boundary='zero', cval=0, scratch=None)
 ```
 
 Write Gaussian derivatives of orders 0–6 in selected axis order.
@@ -692,12 +699,15 @@ Write Gaussian derivatives of orders 0–6 in selected axis order.
 
 Integer results round once to nearest even with saturation. Floating
 outputs store in destination precision after each axis. A zero
-scale skips even a requested derivative.
+scale skips even a requested derivative. For a single first partial
+in increasing axis order, gaussian_into uses the same coefficients
+with up to two temporary XY planes. This call needs only one
+longest line for floating output.
 
 ### `cp.gaussian_derivative_workspace_bytes`
 
 ```python
-cp.gaussian_derivative_workspace_bytes(shape, dtype, sigma, *, order, axes=None, radius=None, boundary='reflect')
+cp.gaussian_derivative_workspace_bytes(shape, dtype, sigma, *, order, axes=None, radius=None, boundary='zero')
 ```
 
 Return scratch bytes for matching integer Gaussian derivatives.
@@ -710,8 +720,7 @@ Return scratch bytes for matching integer Gaussian derivatives.
 - `order` (`int or tuple`) — Orders 0 to 6 in pass order, including at least one derivative.
 - `axes` (`tuple of int`) — Distinct axes in pass order. By default use all axes.
 - `radius` (`int or tuple`) — Half widths, defaulting to floor(4*sigma + 0.5).
-- `boundary` (`str`) — Physical edge rule. Periodic support across Z requires full depth.
-- `boundary` (`str or tuple`) — Boundary per selected axis, one of reflect, mirror, nearest, periodic, zero or constant.
+- `boundary` (`str or tuple`) — Extension per selected axis. Choose zero (default), constant, reflect, mirror, nearest or periodic.
 
 **Returns**
 
@@ -731,6 +740,8 @@ cp.derivative_into(src, axis, order, out)
 
 Estimate a first through sixth partial derivative along Z, Y or X, using zero outside the volume.
 
+A rising unit ramp has first derivative +1 in the interior.
+
 **Parameters**
 
 - `src` (`ndarray`) — Dense float32 volume in ZYX order.
@@ -745,19 +756,20 @@ Estimate a first through sixth partial derivative along Z, Y or X, using zero ou
 ### `cp.gradient3_into`
 
 ```python
-cp.gradient3_into(src, out, *, boundary='zero')
+cp.gradient3_into(src, out, *, boundary='zero', cval=0)
 ```
 
 Estimate how quickly intensity changes along X, Y and Z at each voxel.
 
-Each component uses (previous - next) / 2. A unit ramp along X
-gives an interior X component of -1.
+Each component uses (next - previous) / 2. A unit ramp along X
+gives an interior X component of +1.
 
 **Parameters**
 
 - `src` (`ndarray`) — Dense float32 volume in ZYX order.
 - `out` (`sequence of ndarray`) — Three writable float32 fields in XYZ order.
-- `boundary` (`str`) — Choose "zero" or "replicate" for XY. The Z exterior remains zero.
+- `boundary` (`str`) — Choose zero, constant, reflect, mirror, nearest or periodic for XY. The Z exterior remains zero.
+- `cval` (`scalar, optional`) — Exterior sample for constant extension. Defaults to zero.
 
 **Returns**
 
@@ -766,7 +778,7 @@ gives an interior X component of -1.
 ### `cp.hessian3_into`
 
 ```python
-cp.hessian3_into(src, out, *, boundary='zero')
+cp.hessian3_into(src, out, *, boundary='zero', cval=0)
 ```
 
 Compute the symmetric matrix of second intensity derivatives at each voxel.
@@ -778,7 +790,8 @@ measure how the slope along one axis changes along another.
 
 - `src` (`ndarray`) — Dense float32 volume in ZYX order.
 - `out` (`sequence of ndarray`) — Six writable float32 fields in XX, XY, XZ, YY, YZ, ZZ order.
-- `boundary` (`str`) — Choose "zero" or "replicate" for XY. The Z exterior remains zero.
+- `boundary` (`str`) — Choose zero, constant, reflect, mirror, nearest or periodic for XY. The Z exterior remains zero.
+- `cval` (`scalar, optional`) — Exterior sample for constant extension. Defaults to zero.
 
 **Returns**
 
@@ -787,7 +800,7 @@ measure how the slope along one axis changes along another.
 ### `cp.laplacian_into`
 
 ```python
-cp.laplacian_into(src, out, *, boundary='zero')
+cp.laplacian_into(src, out, *, boundary='zero', cval=0)
 ```
 
 Compute the Laplacian by summing the three axial second derivatives. The boundary rule applies to XY.
@@ -796,7 +809,8 @@ Compute the Laplacian by summing the three axial second derivatives. The boundar
 
 - `src` (`ndarray`) — Dense float32 volume in ZYX order.
 - `out` (`ndarray`) — Writable output matching the source shape and dtype. Use disjoint storage.
-- `boundary` (`str`) — Choose "zero" or "replicate" for XY. The Z exterior remains zero.
+- `boundary` (`str`) — Choose zero, constant, reflect, mirror, nearest or periodic for XY. The Z exterior remains zero.
+- `cval` (`scalar, optional`) — Exterior sample for constant extension. Defaults to zero.
 
 **Returns**
 
@@ -845,7 +859,7 @@ No normalization. An interior unit ramp gives magnitude 8 in YX or 32 in ZYX.
 ### `cp.gradient_into`
 
 ```python
-cp.gradient_into(src, sigma, out, *, method, boundary='nearest', work=None)
+cp.gradient_into(src, sigma, out, *, method, boundary='zero', cval=0, work=None)
 ```
 
 Estimate the rate of change of image intensity along Z, Y and X at each voxel.
@@ -859,8 +873,9 @@ The gaussian method uses derivatives of the Gaussian kernel.
 - `sigma` (`float`) — Nonnegative smoothing scale in voxels.
 - `out` (`ndarray or sequence`) — Source-typed volumes in Z, Y, X order, separate or stacked on a leading axis.
 - `method` (`str`) — Use centered for three-point differences, centered4 for five points or gaussian for sampled derivatives with positive sigma.
-- `boundary` (`{"nearest"}, optional`) — Clamp reads at the physical boundaries.
+- `boundary` (`str, optional`) — Choose zero, constant, reflect, mirror, nearest or periodic.
 - `work` (`ndarray, optional`) — Flat source-typed scratch, allocated if omitted. Use five XY planes for centered differences, two for gaussian or 7*H*W + 12*(H+W) samples for centered4.
+- `cval` (`scalar, optional`) — Exterior sample for constant extension. Defaults to zero.
 
 **Returns**
 
@@ -869,7 +884,7 @@ The gaussian method uses derivatives of the Gaussian kernel.
 ### `cp.hessian_into`
 
 ```python
-cp.hessian_into(src, sigma, out, *, boundary='nearest', work=None)
+cp.hessian_into(src, sigma, out, *, boundary='zero', cval=0, work=None)
 ```
 
 Compute the Hessian of the smoothed image at each voxel.
@@ -883,8 +898,9 @@ All six use the same smoothed image.
 - `src` (`ndarray`) — ZYX float32 or float64 volume.
 - `sigma` (`float`) — Nonnegative smoothing scale in voxels.
 - `out` (`ndarray or sequence`) — Source-typed volumes in ZZ, ZY, ZX, YY, YX, XX order, separate or stacked on a leading axis.
-- `boundary` (`{"nearest"}, optional`) — Clamp reads at the physical boundaries.
+- `boundary` (`str, optional`) — Choose zero, constant, reflect, mirror, nearest or periodic.
 - `work` (`ndarray, optional`) — Five flat XY planes in the input dtype. Allocated if omitted.
+- `cval` (`scalar, optional`) — Exterior sample for constant extension. Defaults to zero.
 
 **Returns**
 
@@ -1405,7 +1421,7 @@ Generate linspace shear coordinates directly during sampling.
 - `dtype` (`dtype-like`) — Source sample type.
 - `shifts_zyx` (`array_like`) — Integer 3 by 3 shifts with zero diagonal. Row is displaced axis and column is driving axis.
 - `order` (`int, optional`) — 0 for nearest or 1 for linear. Boolean requires 0.
-- `boundary` (`{"nearest"}, optional`) — Clamp exterior taps.
+- `boundary` (`str, optional`) — Clamp exterior taps.
 
 **Returns**
 
@@ -1511,10 +1527,10 @@ Sample Float32 with three inverse XYZ rows and constant background.
 ### `window.convolve_axis_into`
 
 ```python
-window.convolve_axis_into(z, axis, taps, out)
+window.convolve_axis_into(z, axis, taps, out, *, boundary='zero', cval=0)
 ```
 
-Convolve along ZYX axis 0–2 with zero exterior.
+Convolve along ZYX axis 0–2 with a selectable exterior.
 
 **Parameters**
 
@@ -1522,6 +1538,8 @@ Convolve along ZYX axis 0–2 with zero exterior.
 - `axis` (`int`) — Spatial axis, 0 for Z, 1 for Y or 2 for X.
 - `taps` (`ndarray`) — Odd kernel reversed about its center for convolution. Use float64 for float64 input and float32 otherwise.
 - `out` (`ndarray`) — Writable ZYX result in the source dtype. Its shape selects the output extent.
+- `boundary` (`str, optional`) — Choose zero (default), constant, reflect, mirror, nearest or periodic.
+- `cval` (`scalar, optional`) — Exterior sample for constant extension. Defaults to zero.
 
 **Returns**
 
@@ -1530,16 +1548,18 @@ Convolve along ZYX axis 0–2 with zero exterior.
 ### `window.convolve_into`
 
 ```python
-window.convolve_into(z, weights, out)
+window.convolve_into(z, weights, out, *, boundary='zero', cval=0)
 ```
 
-Convolve with a centered 3D kernel and zero exterior.
+Convolve with a centered 3D kernel and a selectable exterior.
 
 **Parameters**
 
 - `z` (`int`) — First global output plane. The destination depth determines the interval.
 - `weights` (`ndarray`) — Odd ZYX kernel. A weight at offset d multiplies the sample at p − d. Use float64 for float64 input and float32 otherwise.
 - `out` (`ndarray`) — Writable ZYX result in the source dtype. Its shape selects the output extent.
+- `boundary` (`str, optional`) — Choose zero (default), constant, reflect, mirror, nearest or periodic.
+- `cval` (`scalar, optional`) — Exterior sample for constant extension. Defaults to zero.
 
 **Returns**
 
@@ -1548,7 +1568,7 @@ Convolve with a centered 3D kernel and zero exterior.
 ### `window.correlate_into`
 
 ```python
-window.correlate_into(z, weights, out)
+window.correlate_into(z, weights, out, *, boundary='zero', cval=0)
 ```
 
 Apply the same stored-order weights and arithmetic as correlate_into.
@@ -1558,6 +1578,8 @@ Apply the same stored-order weights and arithmetic as correlate_into.
 - `z` (`int`) — First global output plane. The destination depth determines the interval.
 - `weights` (`ndarray`) — Odd ZYX coefficient array in sampling order. The middle entry multiplies the center. Use float64 for float64 input and float32 otherwise.
 - `out` (`ndarray`) — Writable ZYX result in the source dtype. Its shape selects the output extent.
+- `boundary` (`str, optional`) — Choose zero (default), constant, reflect, mirror, nearest or periodic.
+- `cval` (`scalar, optional`) — Exterior sample for constant extension. Defaults to zero.
 
 **Returns**
 
@@ -1588,6 +1610,8 @@ window.derivative_into(z, axis, order, out)
 ```
 
 Estimate a first through sixth partial derivative along Z, Y or X, using zero outside the volume.
+
+A rising unit ramp has first derivative +1 in the interior.
 
 **Parameters**
 
@@ -1624,10 +1648,10 @@ Clear small components or fill enclosed holes with a nonzero fill byte.
 ### `window.gaussian_zyx_into`
 
 ```python
-window.gaussian_zyx_into(z, sigma, out, *, radius=None, scratch=None, boundary='reflect')
+window.gaussian_zyx_into(z, sigma, out, *, radius=None, scratch=None, boundary='zero', cval=0)
 ```
 
-Smooth the requested planes along Z, Y and X, preserving the input dtype and reflecting at image edges by default.
+Smooth the requested planes along Z, Y and X, preserving the input dtype and using zero outside the image by default.
 
 **Parameters**
 
@@ -1637,6 +1661,7 @@ Smooth the requested planes along Z, Y and X, preserving the input dtype and ref
 - `radius` (`int or tuple`) — Half widths, defaulting to floor(4*sigma + 0.5).
 - `boundary` (`str`) — Physical edge rule. Periodic support across Z requires full depth.
 - `scratch` (`ndarray`) — Flat source-dtype workspace, one XY plane per active axis after the first. Omit to allocate.
+- `cval` (`scalar, optional`) — Exterior sample for constant extension. Defaults to zero.
 
 **Returns**
 
@@ -1645,19 +1670,20 @@ Smooth the requested planes along Z, Y and X, preserving the input dtype and ref
 ### `window.gradient3_into`
 
 ```python
-window.gradient3_into(z, out, *, boundary='zero')
+window.gradient3_into(z, out, *, boundary='zero', cval=0)
 ```
 
 Estimate how quickly intensity changes along X, Y and Z at each voxel.
 
-Each component uses (previous - next) / 2. A unit ramp along X
-gives an interior X component of -1.
+Each component uses (next - previous) / 2. A unit ramp along X
+gives an interior X component of +1.
 
 **Parameters**
 
 - `z` (`int`) — First global output plane. The destination depth determines the interval.
 - `out` (`sequence of ndarray`) — Three writable float32 fields in XYZ order.
-- `boundary` (`str`) — Choose "zero" or "replicate" for XY. The Z exterior remains zero.
+- `boundary` (`str`) — Choose zero, constant, reflect, mirror, nearest or periodic for XY. The Z exterior remains zero.
+- `cval` (`scalar, optional`) — Exterior sample for constant extension. Defaults to zero.
 
 **Returns**
 
@@ -1666,7 +1692,7 @@ gives an interior X component of -1.
 ### `window.hessian3_into`
 
 ```python
-window.hessian3_into(z, out, *, boundary='zero')
+window.hessian3_into(z, out, *, boundary='zero', cval=0)
 ```
 
 Compute the symmetric matrix of second intensity derivatives at each voxel.
@@ -1678,7 +1704,8 @@ measure how the slope along one axis changes along another.
 
 - `z` (`int`) — First global output plane. The destination depth determines the interval.
 - `out` (`sequence of ndarray`) — Six writable float32 fields in XX, XY, XZ, YY, YZ, ZZ order.
-- `boundary` (`str`) — Choose "zero" or "replicate" for XY. The Z exterior remains zero.
+- `boundary` (`str`) — Choose zero, constant, reflect, mirror, nearest or periodic for XY. The Z exterior remains zero.
+- `cval` (`scalar, optional`) — Exterior sample for constant extension. Defaults to zero.
 
 **Returns**
 
@@ -1705,7 +1732,7 @@ Label the complete domain and return the component count.
 ### `window.laplacian_into`
 
 ```python
-window.laplacian_into(z, out, *, boundary='zero')
+window.laplacian_into(z, out, *, boundary='zero', cval=0)
 ```
 
 Compute the Laplacian by summing the three axial second derivatives. The boundary rule applies to XY.
@@ -1714,7 +1741,8 @@ Compute the Laplacian by summing the three axial second derivatives. The boundar
 
 - `z` (`int`) — First global output plane. The destination depth determines the interval.
 - `out` (`ndarray`) — Writable ZYX result in the source dtype. Its shape selects the output extent.
-- `boundary` (`str`) — Choose "zero" or "replicate" for XY. The Z exterior remains zero.
+- `boundary` (`str`) — Choose zero, constant, reflect, mirror, nearest or periodic for XY. The Z exterior remains zero.
+- `cval` (`scalar, optional`) — Exterior sample for constant extension. Defaults to zero.
 
 **Returns**
 
@@ -1740,7 +1768,7 @@ Find each local maximum in the requested planes using a radius of one, reflected
 ### `window.median_into`
 
 ```python
-window.median_into(z, radius, out, *, boundary='zero', scratch=None)
+window.median_into(z, radius, out, *, boundary='zero', cval=0, scratch=None)
 ```
 
 Filter the requested planes by the neighborhood median, skipping axes of length one in the full volume and using total floating-point order.
@@ -1752,6 +1780,7 @@ Filter the requested planes by the neighborhood median, skipping axes of length 
 - `out` (`ndarray`) — Writable ZYX result in the source dtype. Its shape selects the output extent.
 - `boundary` (`str`) — Use zero, reflect, mirror, nearest, periodic or constant. Periodic support across Z requires full depth.
 - `scratch` (`ndarray`) — Flat array in the source dtype with at least (2*radius + 1)**k elements. Count k nonsingleton axes of the global shape. Omit to allocate.
+- `cval` (`scalar, optional`) — Exterior sample for constant extension. Defaults to zero.
 
 **Returns**
 

@@ -1,8 +1,7 @@
-use chunkprocessing::{
-    intensity::{saturating_cast_into, stretch_into},
-    linear_algebra::cross_fields_into,
-    ImageError,
-};
+#[path = "../../../tests/support/stretch.rs"]
+mod stretching;
+use chunkprocessing::{linear_algebra::cross_fields_into, ImageError, Shape, View, ViewMut};
+use stretching::stretch;
 #[path = "../../../tests/support/allocations.rs"]
 mod allocations;
 
@@ -86,9 +85,13 @@ fn quantization_and_precision_counterexamples() {
             let mut mid = src;
             let mut direct = [$staged];
             let mut staged = [$direct];
-            stretch_into(&src, [0., 1.], [0., $end], &mut direct).unwrap();
-            stretch_into(&src, [0., 1.], [0., $end], &mut mid).unwrap();
-            saturating_cast_into(&mid, &mut staged).unwrap();
+            stretch(&src, [0., 1.], [0., $end], &mut direct).unwrap();
+            stretch(&src, [0., 1.], [0., $end], &mut mid).unwrap();
+            let cast_shape = Shape::new([staged.len() as u64]).unwrap();
+            View::new(&mid, cast_shape)
+                .unwrap()
+                .saturating_cast_into(ViewMut::new(&mut staged, cast_shape).unwrap())
+                .unwrap();
             assert_eq!((direct, staged), ([$direct], [$staged]));
         }};
     }
@@ -97,8 +100,8 @@ fn quantization_and_precision_counterexamples() {
     compare!(1f32, 0.50000001, 1i32, 0i32);
     compare!(1f32, 0.1, 0.1f64, 0.1f32 as f64);
     let bounds = [1., 1. + 2f64.powi(-30)];
-    assert!(stretch_into(&[1f32], bounds, [0., 1.], &mut [0f32]).is_err());
-    stretch_into(&[1f32], bounds, [0., 1.], &mut [0i32]).unwrap();
+    assert!(stretch(&[1f32], bounds, [0., 1.], &mut [0f32]).is_err());
+    stretch(&[1f32], bounds, [0., 1.], &mut [0i32]).unwrap();
 }
 
 #[test]
@@ -109,9 +112,13 @@ fn safe_fusion_at_ties_inverted_bounds_and_tails() {
     let mut staged = direct.clone();
     for out in [[255., 0.], [-200., 90000.], [0., 2048.]] {
         let before = allocations::count();
-        stretch_into(&src, [0., 4096.], out, &mut mid).unwrap();
-        saturating_cast_into(&mid, &mut staged).unwrap();
-        stretch_into(&src, [0., 4096.], out, &mut direct).unwrap();
+        stretch(&src, [0., 4096.], out, &mut mid).unwrap();
+        let cast_shape = Shape::new([staged.len() as u64]).unwrap();
+        View::new(&mid, cast_shape)
+            .unwrap()
+            .saturating_cast_into(ViewMut::new(&mut staged, cast_shape).unwrap())
+            .unwrap();
+        stretch(&src, [0., 4096.], out, &mut direct).unwrap();
         assert_eq!(allocations::count(), before);
         assert_eq!(direct, staged);
     }
@@ -148,13 +155,17 @@ fn integer_store_clipping_checks_endpoint_residuals_and_tails() {
         ([0., 8.], [-32768., 32767.]),
     ] {
         let mut mid = [0f32; 257];
-        stretch_into(&x, input, output, &mut mid).unwrap();
+        stretch(&x, input, output, &mut mid).unwrap();
         macro_rules! compare {
             ($t:ty) => {{
                 let mut expected = [0 as $t; 257];
                 let mut actual = [0 as $t; 257];
-                saturating_cast_into(&mid, &mut expected).unwrap();
-                stretch_into(&x, input, output, &mut actual).unwrap();
+                let cast_shape = Shape::new([expected.len() as u64]).unwrap();
+                View::new(&mid, cast_shape)
+                    .unwrap()
+                    .saturating_cast_into(ViewMut::new(&mut expected, cast_shape).unwrap())
+                    .unwrap();
+                stretch(&x, input, output, &mut actual).unwrap();
                 assert_eq!(actual, expected);
             }};
         }

@@ -17,8 +17,12 @@ The caller controls buffer lifetimes and schedules each synchronous call.
 
 This reference describes the v0.2.0 development crate with the `fft` feature
 enabled. Each module starts with whole-image operations and shared types.
-Follow **Streaming** for windows, planes, slabs and incremental operations.
-Each type links to its streaming methods in the same module.
+Follow **Streaming and advanced use** for windows, planes, slabs, incremental
+operations, reusable plans and workspace sizing. Whole-image calls manage scratch automatically.
+For example, [`median_into(src, radius, dst)`](#medianmedian_into) uses the
+preferred selection buffer. To reuse storage across calls, supply it to
+[`median_with_workspace_into`](#medianmedian_with_workspace_into) immediately
+before the destination. Streaming calls retain explicit buffer arguments.
 
 Check how much input each operation needs. For example,
 `connected_components_windowed_into` requires the entire image, even when
@@ -86,22 +90,34 @@ def check_intro(name, docs):
 
 
 def for_streaming(module, name):
-    # Most entries follow the Rust layout suffixes. Include the supporting
-    # types and incremental operations whose names describe their purpose.
-    if module == "derivatives" and name in {
-        "Kind", "Method", "Operator", "OperatorSample", "StructureTensor",
+    # Keep basic whole-image calls together even when scratch is mandatory.
+    # Group workspace queries, explicit overrides and advanced controls below.
+    operation = name.split("::")[-1]
+    if set(operation.split("_")) & {
+        "windowed", "plane", "planes", "slab", "slabs", "workspace", "scratch",
+        "work", "destructive", "strided", "wide",
     }:
         return True
-    operation = name.split("::")[-1]
-    if {"windowed", "plane", "planes", "slab", "slabs"}.intersection(operation.split("_")):
+    if module == "derivatives" and name in {
+        "Kind", "Method", "Operator", "OperatorSample", "StructureTensor",
+        "GaussianPartial::axis_order",
+    }:
+        return True
+    if module == "fft" and (name == "Plan" or operation.endswith(("_1d", "_1d_in_place"))):
         return True
     return operation.startswith("accumulate_") or name in {
         "Window", "PlaneWindow", "BinaryPlaneWindow", "Halo", "GaussianPass",
-        "BallPass", "DistancePlanes", "LabelScan", "distance_input_range",
+        "GaussianNumerics", "GaussianSupport", "Precision", "Rounding", "PassOrder", "Gaussian::with_options",
+        "WideSobel", "gaussian_into", "gaussian_lines_into", "gaussian_propagate_into",
+        "HistogramView::equalize_prepared_dense_into", "HistogramView::equalizer", "Equalizer",
+        "HistogramView::prepare_equalization", "Pca", "RandomGenerator::seeded_at",
+        "BallPass", "DistancePlanes", "DistanceWorkspace", "LabelScan", "distance_input_range",
         "compact_labels", "merge_label_faces", "remap_labels", "resize_pair_into",
-        "merge_counts_into", "Projection", "Moments3",
-        "Ball::decompose", "Ball::passes", "Ball::branches", "Statistics::merge",
-        "Plan::complex_1d", "Plan::forward_1d_in_place", "Plan::inverse_1d_in_place",
+        "merge_counts_into", "Projection", "Moments3", "Statistics::merge",
+        "Ball::decompose", "Ball::passes", "Ball::branches", "Ball::apply_packed",
+        "Ball::apply", "Rectangle::apply", "Rectangle::apply_ordered", "Rectangle::rank",
+        "Neighborhood::apply", "Neighborhood::rank", "Neighborhood::structured",
+        "extrema_output_into", "median_output_into",
     }
 
 
@@ -167,15 +183,16 @@ def item(path, module, streaming_items):
         ]
         if block[-1]:
             block.append("")
-        if not streaming and for_streaming(module, method):
-            streaming_items[method] = block
+        if for_streaming(module, method):
             related.append(f"[`{method}`](#{anchor(method)})")
-        else:
-            methods += block
+            if not streaming:
+                streaming_items[method] = block
+                continue
+        methods += block
     if lines[-1]:
         lines.append("")
     if related:
-        lines += ["**Streaming methods** · " + " · ".join(related), ""]
+        lines += ["**Streaming and advanced methods** · " + " · ".join(related), ""]
     return lines + methods
 
 
@@ -222,10 +239,18 @@ def generate(folder):
             name = filename.split(".")[1]
             group = streaming if for_streaming(module, name) else regular
             group[name] = item(directory / filename, module, streaming)
+        # Signatures occupy their own entry in the rendered block. Ignore
+        # examples that show how to reuse buffers with the advanced calls.
+        for name, block in regular.items():
+            for line in block:
+                if line.startswith("pub fn ") and re.search(
+                    r"\b(work|workspace|scratch|line|parents|sizes|field): &mut ", line
+                ):
+                    raise ValueError(f"Explicit workspace in whole-image API for {prefix}{name}")
         if streaming:
             label = "FFT" if module == "fft" else title.replace("_", " ").capitalize()
             heading = label + " for streaming"
-            jump = f"[Streaming](#{heading.lower().replace(' ', '-')})"
+            jump = f"[Streaming and advanced use](#{heading.lower().replace(' ', '-')})"
             entry += " · " + jump
             lines += [f"**Whole images and shared types** · {jump}", ""]
         if module and regular:
@@ -253,7 +278,7 @@ def generate(folder):
                 lines += streaming[name]
         contents.append(entry)
     result = "\n".join([*contents, "", *lines]).rstrip() + "\n"
-    if "#### `Plan::forward_real_into`" not in result or "**Arguments**" not in result:
+    if "##### `Plan::forward_real_into`" not in result or "**Arguments**" not in result:
         raise ValueError("Check the rustdoc HTML format and enabled features")
     return result
 

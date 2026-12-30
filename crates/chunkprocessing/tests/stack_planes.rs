@@ -220,7 +220,7 @@ fn stencil_composition() {
                         if second {
                             &[1., -2., 1.]
                         } else {
-                            &[-0.5, 0., 0.5]
+                            &[0.5, 0., -0.5]
                         },
                         &mut r,
                     )
@@ -256,7 +256,8 @@ fn stencil_composition() {
                         m.iter().map(|p| p[j]).collect::<Vec<_>>(),
                         [2., 1., 2., 4., 3., 6.]
                     );
-                    assert_eq!(g[0][j], -14.);
+                    // d/dx = 2x + y + 2z + 4.
+                    assert_eq!(g[0][j], 14.);
                 }
             }
         }

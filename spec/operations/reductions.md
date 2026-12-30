@@ -64,8 +64,7 @@ retain Float64 multiplication before rounding the rank up and clamping
 to [1,N]. This query is for existing histograms.
 Keep sample selection and local median filters independent.
 `hist.prepare_equalization(prefix, rank)?` uses the validated counts to
-initialize the same caller-owned state as `prepare_equalization`. It
-makes no decision about the mapping for subsequent replay.
+initialize caller-owned prefix and rank buffers. Choose a [replay method](equalization-noise.md#ordered-replay) on the same view.
 
 .NET `HistogramView.Integer(long first, ReadOnlySpan<ulong> counts)`,
 `Uniform(double first, double step, counts)` and

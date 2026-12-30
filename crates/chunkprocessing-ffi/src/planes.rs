@@ -125,7 +125,7 @@ pub unsafe extern "C" fn cp_v1_stencil_f32(
         let boundary = if op >= 4 {
             chunkprocessing::Boundary::Nearest
         } else {
-            chunkprocessing::Boundary::Zero
+            chunkprocessing::Boundary::default()
         };
         let window =
             || PlaneWindow::from_owners(domain, first as usize, planes).map_err(|_| INVALID);

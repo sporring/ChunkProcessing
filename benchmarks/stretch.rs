@@ -1,6 +1,6 @@
 //! Build against two Rust trees as described in TYPED.md at 2bb1331.
 use baseline::intensity as old;
-use chunkprocessing::intensity::stretch_into;
+use chunkprocessing::{Shape, View, ViewMut};
 use std::{hint::black_box, time::Instant};
 
 const N: usize = 512 * 512;
@@ -35,6 +35,7 @@ fn compare<T: Copy + Default + PartialEq + std::fmt::Debug>(
 }
 
 fn main() {
+    let shape = Shape::new([N as u64]).unwrap();
     println!("types,round,position,route,samples,calls,batch_ns");
     // All values and intermediate results are exact in both precisions.
     macro_rules! same {
@@ -49,7 +50,16 @@ fn main() {
                 |d| {
                     old::stretch_into(black_box(&src), black_box(input), black_box(out), d).unwrap()
                 },
-                |d| stretch_into(black_box(&src), black_box(input), black_box(out), d).unwrap(),
+                |d| {
+                    View::new(black_box(&src), shape)
+                        .unwrap()
+                        .stretch_into(
+                            black_box(input),
+                            black_box(out),
+                            ViewMut::new(d, shape).unwrap(),
+                        )
+                        .unwrap()
+                },
             );
         }};
     }
@@ -78,7 +88,16 @@ fn main() {
                 |d| {
                     old::stretch_into(black_box(&src), black_box(input), black_box(out), d).unwrap()
                 },
-                |d| stretch_into(black_box(&src), black_box(input), black_box(out), d).unwrap(),
+                |d| {
+                    View::new(black_box(&src), shape)
+                        .unwrap()
+                        .stretch_into(
+                            black_box(input),
+                            black_box(out),
+                            ViewMut::new(d, shape).unwrap(),
+                        )
+                        .unwrap()
+                },
             );
         }};
     }
@@ -95,7 +114,12 @@ fn main() {
                 concat!("cast-f64-", stringify!($t)),
                 &expected,
                 |d| old::saturating_cast_into(black_box(&real), d).unwrap(),
-                |d| chunkprocessing::intensity::saturating_cast_into(black_box(&real), d).unwrap(),
+                |d| {
+                    View::new(black_box(&real), shape)
+                        .unwrap()
+                        .saturating_cast_into(ViewMut::new(d, shape).unwrap())
+                        .unwrap()
+                },
             );
         }};
     }
@@ -123,6 +147,15 @@ fn main() {
             old::stretch_into(&a, black_box(input), black_box(out), &mut b).unwrap();
             old::saturating_cast_into(&b, d).unwrap();
         },
-        |d| stretch_into(black_box(&src), black_box(input), black_box(out), d).unwrap(),
+        |d| {
+            View::new(black_box(&src), shape)
+                .unwrap()
+                .stretch_into(
+                    black_box(input),
+                    black_box(out),
+                    ViewMut::new(d, shape).unwrap(),
+                )
+                .unwrap()
+        },
     );
 }

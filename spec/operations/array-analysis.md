@@ -2,8 +2,9 @@
 
 [Array revision 2](array-round-two.md) extends the original subset below with mixed-output filters, widened Sobel, per-axis extrema, integer splines and YX measurements.
 
-Target the filter handover in qim3d af59c52 with local edits. No changes
-to StackProcessing's XYZ, line morphology, zero exterior, sign or .NET ABI.
+Target the filter handover in qim3d af59c52 with local edits. Dense gradients and
+the [direct centered differences](filters.md#derivatives) both use positive slopes
+on increasing ramps. Their component orders differ.
 Apply the [whole-array borrow rules](array-filters.md) including disjoint
 outputs and flat, disjoint, writable, same-type work. Reject unsupported
 shapes, short workspace, aliasing and invalid arguments before writes.
@@ -16,8 +17,8 @@ Rust groups `Operator`, `Kind`, `Method` and the matrix filter
 `eigen3` and [batched symmetric eigensystems](batched-eigen.md).
 
 ```python
-cp.gradient_into(src, sigma, out, method="centered4", boundary="nearest", work=None)
-cp.hessian_into(src, sigma, out, boundary="nearest", work=None)
+cp.gradient_into(src, sigma, out, method="centered4", boundary="zero", cval=0, work=None)
+cp.hessian_into(src, sigma, out, boundary="zero", cval=0, work=None)
 plan = cp.tensor_plan(src.dtype, sigma, rho, vectors="largest", method="centered4")
 plan.apply_into(src, values, vectors, np.empty(plan.workspace(src.shape), src.dtype))
 ```
@@ -26,7 +27,7 @@ All inputs are nonempty rank-three Float32 or Float64, finite with
 representable intermediate results. Supply matching components as separate
 arrays or leading component dimensions. Return out or (values, vectors).
 Use scalar nonnegative finite scales with radius floor(4s + 0.5).
-Use nearest extension at the physical source boundary. Exact zero skips smoothing. Require positive sigma
+Use the selected [extension](boundary.md) for gradients and Hessians. The fixed tensor convention uses nearest. Exact zero skips smoothing. Require positive sigma
 for sampled derivatives. Gaussian smoothing is Z,Y,X with Float64 fused
 arithmetic and typed stores per pass. Keep each method explicit and preserve public Gaussian order semantics.
 
@@ -34,16 +35,16 @@ arithmetic and typed stores per pass. Keep each method explicit and preserve pub
   (Rust `Method::Centered4`) smooths once and writes Z,Y,X derivatives.
   For smoothed values S, evaluate
   `(8*(S[+1]-S[-1]) - (S[+2]-S[-2])) / 12` in Float64, then store in T.
-  Support radius Rσ + 2. Clamp the **source** index for every Gaussian
+  Support radius Rσ + 2. Extend the **source** for every Gaussian
   tap, even when the requested smoothing center lies one or two samples
   outside the image. Never clamp the smoothing center itself. This is
   equivalent to extending the input by two samples on each side before
-  nearest Gaussian smoothing, differentiating and cropping. Compute
+  Gaussian smoothing, differentiating and cropping. Compute
   exterior values directly, without allocating a padded image. At sigma
-  zero the stencil samples the nearest-extended source.
+  zero the stencil samples the extended source.
 - The previous `centered` method smooths
   once into a rolling three-plane window and differentiates by
-  (next − previous)/2 with nearest extension of the smoothed image. Write Z,Y,X. Support radius Rσ + 1.
+  (next − previous)/2 with the selected extension of the smoothed image. Write Z,Y,X. Support radius Rσ + 1.
   The gaussian method replaces one smoothing axis per component with
   the odd sampled derivative, positive-offset weight d G(d)/σ²,
   support Rσ. Positive ramps give positive derivatives.
@@ -102,8 +103,9 @@ smoothed planes and two pass buffers), two for sampled gradient, three
 additional planes for tensor gradients. Reuse the pass buffers during
 integration. Coefficient storage is O(Rσ + Rρ). Omit work to allocate it.
 Rust uses a dense `View<T,3>` source and its `Shape<3>` for planning.
-Use `Operator::new(kind, method, sigma, rho)`, `required_workspace(shape)`,
-`apply(src, work, components)`. Private
+Prepare `Operator::new(kind, method, sigma, rho)` and call `apply(src, components)`.
+For pooled storage use `required_workspace(shape)` and
+`apply_with_workspace(src, work, components)`. Private
 `cp_v1_analysis_volume_{f32,f64}` takes the standard shape and source,
 kind byte (0 gradient, 1 Hessian, 4 largest, 5 middle, 6 smallest, 7 full),
 method byte (centered, gaussian, centered4), double sigma and rho, pointer table, count, elements per

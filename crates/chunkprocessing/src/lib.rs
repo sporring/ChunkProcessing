@@ -2,7 +2,7 @@
 //!
 //! A [View] borrows one buffer for reading. A [ViewMut] borrows one for
 //! writing. Use the short names for complete views. For example, call
-//! [Gaussian::apply] on a [View] or [Gaussian::apply_windowed] on a [Window].
+//! [Gaussian::convolve] on a [View] or [Gaussian::convolve_windowed] on a [Window].
 //! [Window::slabs] accepts a list
 //! of consecutive allocations and [Window::grid] accepts a local table of
 //! subvolumes. A [Window] distinguishes the global domain from the data
@@ -14,6 +14,7 @@
 //!
 //! # Choosing a kernel
 //!
+//! - Use [View::clamp_into] to limit intensities and [View::stretch_into] to map a range and convert samples.
 //! - Use [View::compare_into] for a complete image or [Window::compare_into] for a region.
 //! - Use [morphology] for balls, rectangles, sparse footprints and extrema.
 //!   For a radius of one, see [maximum_into] and [minimum_into].
@@ -21,9 +22,9 @@
 //!   borrowed [PlaneWindow] or [convolve_axis_plane_into] for one axis.
 //!   For sampling-order coefficients use [correlate_into] or [correlate_windowed_into].
 //!   See [ConvolutionSample] for weights and accumulator precision.
-//! - Use [Gaussian::new] for separable smoothing. Query
-//!   [Gaussian::required_workspace] or [median::median_scratch_len_for] before
-//!   renting scratch. Both return element counts.
+//! - Use [Gaussian::new] for separable smoothing or [median::median_into] for
+//!   a median filter. Whole-image calls manage temporary storage. To reuse it,
+//!   call [Gaussian::convolve_with_workspace] or [median::median_with_workspace_into].
 //! - Use [derivatives] for gradients, Hessians and Sobel. Use [resampling] for resizing,
 //!   coordinate maps, affine transforms and splines.
 //! - Use [structure_tensor_into] for one structure tensor field or reuse
@@ -31,8 +32,8 @@
 //! - For a [SymmetricMatrix3], choose [linear_algebra::symmetric_eigenvalues3_into],
 //!   [linear_algebra::symmetric_eigenvector3_into] or [linear_algebra::symmetric_eigensystem3_into]
 //!   according to the outputs you need.
-//! - For ordered replay, call [intensity::prepare_equalization] once and
-//!   reuse the prefix with [intensity::equalize_prepared_dense_into].
+//! - For ordered replay, call [reductions::HistogramView::prepare_equalization] once and
+//!   reuse the prefix with [reductions::HistogramView::equalize_prepared_dense_into].
 //! - Enable the `fft` feature for `fft::forward_real_into` and other dense
 //!   transforms. Use `fft::Plan` for repeated calls or separate axis passes.
 //! - [morphology::label_into], [fft] and [StructureTensor] include algorithms with larger working
@@ -85,7 +86,6 @@ pub mod color;
 pub mod convolution;
 pub mod derivatives;
 pub mod fft;
-pub mod intensity;
 pub mod keypoints;
 pub mod linear_algebra;
 pub mod median;
@@ -107,7 +107,7 @@ pub use convolution::{
     convolve_axis_into, convolve_axis_plane_into, convolve_axis_windowed_into, convolve_into,
     convolve_plane_into, convolve_windowed_into, convolve_xy_plane_into, correlate_into,
     correlate_wide_into, correlate_wide_windowed_into, correlate_windowed_into, gaussian_into,
-    gaussian_windowed_into, Axis, ConvolutionSample, Gaussian, GaussianOptions, GaussianPass,
+    gaussian_windowed_into, Axis, ConvolutionSample, Gaussian, GaussianNumerics, GaussianPass,
     GaussianSupport, Kernel, PassOrder, Precision, Rounding,
 };
 pub use derivatives::{structure_tensor_into, structure_tensor_windowed_into, StructureTensor};

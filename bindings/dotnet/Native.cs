@@ -94,12 +94,12 @@ public static unsafe partial class Native
         float* weights, ulong weightCount, int* output, ulong outputLength);
 
     /// <summary>Numerical contract implemented by this managed binding.</summary>
-    public static uint ApiRevision => 4;
+    public static uint ApiRevision => 5;
 
     /// <summary>Cached initialization failure, or null for a compatible numerical library.</summary>
     public static string? UnavailableReason { get; } = Probe();
 
-    /// <summary>True for ABI 2, a sufficient API revision and all required numerical exports.</summary>
+    /// <summary>True for ABI 3, a sufficient API revision and all required numerical exports.</summary>
     public static bool IsAvailable => UnavailableReason is null;
 
     private static string? Probe()
@@ -109,7 +109,7 @@ public static unsafe partial class Native
         try
         {
             uint abi = cp_v1_abi();
-            if (abi != 2) return $"Native ABI {abi}, expected 2.";
+            if (abi != 3) return $"Native ABI {abi}, expected 3.";
             uint revision = cp_v1_api_revision();
             if (revision < ApiRevision)
                 return $"Native API revision {revision}, need at least {ApiRevision}.";

@@ -299,8 +299,8 @@ class _Operations:
         args, real = _native._affine_args(rows, background)
         return _native._region(self._lib, src, _native._Op.AFFINE, 0, out, arg=args, real=real)
 
-    def convolve_axis_into(self, src, axis, taps, out):
-        """Convolve along ZYX axis 0–2 with zero exterior.
+    def convolve_axis_into(self, src, axis, taps, out, *, boundary="zero", cval=0):
+        """Convolve along ZYX axis 0–2 with a selectable exterior.
 
         Parameters
         ----------
@@ -313,16 +313,20 @@ class _Operations:
             float64 input and float32 otherwise.
         out : ndarray
             Writable output matching the source shape and dtype. Use disjoint storage.
+        boundary : str, optional
+            Choose zero (default), constant, reflect, mirror, nearest or periodic.
+        cval : scalar, optional
+            Exterior sample for constant extension. Defaults to zero.
 
         Returns
         -------
         ndarray
             The supplied destination.
         """
-        return _native._region(self._lib, src, _native._Op.CONVOLVE_AXIS, 0, out, arg=(axis,), weights=taps)
+        return _native._region(self._lib, src, _native._Op.CONVOLVE_AXIS, 0, out, arg=(axis,), weights=taps, real=_native._kernel_edge(boundary, cval))
 
-    def convolve_into(self, src, weights, out):
-        """Convolve with a centered 3D kernel and zero exterior.
+    def convolve_into(self, src, weights, out, *, boundary="zero", cval=0):
+        """Convolve with a centered 3D kernel and a selectable exterior.
 
         Parameters
         ----------
@@ -333,16 +337,22 @@ class _Operations:
             Use float64 for float64 input and float32 otherwise.
         out : ndarray
             Writable output matching the source shape and dtype. Use disjoint storage.
+        boundary : str, optional
+            Choose zero (default), constant, reflect, mirror, nearest or periodic.
+        cval : scalar, optional
+            Exterior sample for constant extension. Defaults to zero.
 
         Returns
         -------
         ndarray
             The supplied destination.
         """
-        return _native._region(self._lib, src, _native._Op.CONVOLVE, 0, out, weights=weights)
+        return _native._region(self._lib, src, _native._Op.CONVOLVE, 0, out, weights=weights, real=_native._kernel_edge(boundary, cval))
 
     def derivative_into(self, src, axis, order, out):
         """Estimate a first through sixth partial derivative along Z, Y or X, using zero outside the volume.
+
+        A rising unit ramp has first derivative +1 in the interior.
 
         Parameters
         ----------
@@ -379,11 +389,11 @@ class _Operations:
         """
         return _native._region(self._lib, src, _native._Op.SOBEL, 0, out)
 
-    def gradient3_into(self, src, out, *, boundary="zero"):
+    def gradient3_into(self, src, out, *, boundary="zero", cval=0):
         """Estimate how quickly intensity changes along X, Y and Z at each voxel.
 
-        Each component uses (previous - next) / 2. A unit ramp along X
-        gives an interior X component of -1.
+        Each component uses (next - previous) / 2. A unit ramp along X
+        gives an interior X component of +1.
 
         Parameters
         ----------
@@ -392,16 +402,18 @@ class _Operations:
         out : sequence of ndarray
             Three writable float32 fields in XYZ order.
         boundary : str
-            Choose "zero" or "replicate" for XY. The Z exterior remains zero.
+            Choose zero, constant, reflect, mirror, nearest or periodic for XY. The Z exterior remains zero.
+        cval : scalar, optional
+            Exterior sample for constant extension. Defaults to zero.
 
         Returns
         -------
         array or sequence
             The supplied component destinations.
         """
-        return _native._region(self._lib, src, _native._Op.GRADIENT, 0, out, arg=_native._replicate(boundary), components=3)
+        return _native._region(self._lib, src, _native._Op.GRADIENT, 0, out, arg=_native._xy_rule(boundary), real=(cval,), components=3)
 
-    def hessian3_into(self, src, out, *, boundary="zero"):
+    def hessian3_into(self, src, out, *, boundary="zero", cval=0):
         """Compute the symmetric matrix of second intensity derivatives at each voxel.
 
         XX, YY and ZZ measure curvature along each axis. XY, XZ and YZ
@@ -414,16 +426,18 @@ class _Operations:
         out : sequence of ndarray
             Six writable float32 fields in XX, XY, XZ, YY, YZ, ZZ order.
         boundary : str
-            Choose "zero" or "replicate" for XY. The Z exterior remains zero.
+            Choose zero, constant, reflect, mirror, nearest or periodic for XY. The Z exterior remains zero.
+        cval : scalar, optional
+            Exterior sample for constant extension. Defaults to zero.
 
         Returns
         -------
         array or sequence
             The supplied component destinations.
         """
-        return _native._region(self._lib, src, _native._Op.HESSIAN, 0, out, arg=_native._replicate(boundary), components=6)
+        return _native._region(self._lib, src, _native._Op.HESSIAN, 0, out, arg=_native._xy_rule(boundary), real=(cval,), components=6)
 
-    def laplacian_into(self, src, out, *, boundary="zero"):
+    def laplacian_into(self, src, out, *, boundary="zero", cval=0):
         """Compute the Laplacian by summing the three axial second derivatives. The boundary rule applies to XY.
 
         Parameters
@@ -433,14 +447,16 @@ class _Operations:
         out : ndarray
             Writable output matching the source shape and dtype. Use disjoint storage.
         boundary : str
-            Choose "zero" or "replicate" for XY. The Z exterior remains zero.
+            Choose zero, constant, reflect, mirror, nearest or periodic for XY. The Z exterior remains zero.
+        cval : scalar, optional
+            Exterior sample for constant extension. Defaults to zero.
 
         Returns
         -------
         ndarray
             The supplied destination.
         """
-        return _native._region(self._lib, src, _native._Op.LAPLACIAN, 0, out, arg=_native._replicate(boundary))
+        return _native._region(self._lib, src, _native._Op.LAPLACIAN, 0, out, arg=_native._xy_rule(boundary), real=(cval,))
 
     def structure_tensor_into(self, src, sigma, rho, scratch, out):
         """Describe local image orientation using the six independent components of the structure tensor.
@@ -576,7 +592,7 @@ class _Operations:
         return _native.median_preferred_scratch_len(self._lib, shape, dtype, radius)
 
     def median_into(
-        self, src, radius, out, *, boundary="zero", scratch=None, policy="total"
+        self, src, radius, out, *, boundary="zero", cval=0, scratch=None, policy="total"
     ):
         """Replace each voxel with the median of an odd neighborhood that skips singleton axes.
 
@@ -589,7 +605,7 @@ class _Operations:
         out : ndarray
             Writable destination with the input shape and dtype.
         boundary : str, optional
-            Choose zero (default), reflect, mirror, nearest, periodic or constant. Constant uses zero.
+            Choose zero (default), reflect, mirror, nearest, periodic or constant. Constant uses cval.
         scratch : ndarray, optional
             Flat writable workspace in the source dtype, disjoint from src
             and out. The minimum is width**k elements, where k counts axes
@@ -599,6 +615,8 @@ class _Operations:
         policy : {"total", "propagate"}, optional
             Floats use total order by default. Only floating inputs accept
             "propagate", which returns NaN for any NaN in the neighborhood.
+        cval : scalar, optional
+            Exterior sample for constant extension. Defaults to zero.
 
         Returns
         -------
@@ -622,7 +640,7 @@ class _Operations:
         (62, 0)
         """
         return _native.median_into(
-            self._lib, src, radius, out, boundary=boundary, scratch=scratch, policy=policy
+            self._lib, src, radius, out, boundary=boundary, cval=cval, scratch=scratch, policy=policy
         )
 
     def resize_into(self, src, out, *, mode="linear"):
@@ -645,7 +663,7 @@ class _Operations:
         return _native.resize_into(self._lib, src, out, mode=mode)
 
     def gaussian_derivative_workspace_bytes(
-        self, shape, dtype, sigma, *, order, axes=None, radius=None, boundary="reflect"
+        self, shape, dtype, sigma, *, order, axes=None, radius=None, boundary="zero"
     ):
         """Return scratch bytes for matching integer Gaussian derivatives.
 
@@ -663,11 +681,9 @@ class _Operations:
             Distinct axes in pass order. By default use all axes.
         radius : int or tuple
             Half widths, defaulting to floor(4*sigma + 0.5).
-        boundary : str
-            Physical edge rule. Periodic support across Z requires full depth.
         boundary : str or tuple
-            Boundary per selected axis, one of reflect, mirror, nearest, periodic, zero or
-            constant.
+            Extension per selected axis. Choose zero (default), constant, reflect,
+            mirror, nearest or periodic.
 
         Returns
         -------
@@ -700,7 +716,7 @@ class _Operations:
         order,
         axes=None,
         radius=None,
-        boundary="reflect",
+        boundary="zero",
         cval=0,
         scratch=None,
     ):
@@ -741,7 +757,10 @@ class _Operations:
         -----
         Integer results round once to nearest even with saturation. Floating
         outputs store in destination precision after each axis. A zero
-        scale skips even a requested derivative.
+        scale skips even a requested derivative. For a single first partial
+        in increasing axis order, gaussian_into uses the same coefficients
+        with up to two temporary XY planes. This call needs only one
+        longest line for floating output.
         """
         return _native.gaussian_derivative_into(
             self._lib,
@@ -765,7 +784,7 @@ class _Operations:
         order=0,
         radius=None,
         scratch=None,
-        boundary="reflect",
+        boundary="zero",
         cval=0,
         axes=None,
         policy="standard",
@@ -783,7 +802,7 @@ class _Operations:
             one positive smoothing scale.
         order : int or tuple of int, optional
             Zero smooths. For one first partial specify a single 1 and otherwise zeros.
-            Partials require matching floats, increasing axes and reflect or nearest.
+            First partials require matching floats, increasing axes and a single boundary rule.
         radius : int or tuple of int, optional
             Nonnegative support radius per selected axis. Default is floor(4*sigma +
             0.5).
@@ -793,8 +812,8 @@ class _Operations:
             scales - 1). Allocated if omitted.
         boundary : str or tuple of str, optional
             Reflect, mirror, nearest, periodic, zero or constant in lowercase, once or per
-            selected axis. Default is reflect, which repeats the edge sample.
-            Use nearest to replicate the edge or constant with cval=0 for zeros.
+            selected axis. The default is zero. Reflect repeats the edge sample.
+            Use nearest to replicate the edge or constant with cval for a fixed exterior.
         cval : scalar, optional
             Exterior value for constant boundaries.
         axes : tuple of int, optional
@@ -1148,7 +1167,7 @@ class _Operations:
         """
         return _native.minimum_into(self._lib, src, out, policy=policy)
 
-    def correlate_into(self, src, weights, out):
+    def correlate_into(self, src, weights, out, *, boundary="zero", cval=0):
         """Cross-correlate using samples at p + d for weights at offset d.
 
         Parameters
@@ -1160,6 +1179,10 @@ class _Operations:
             float64 for float64 input and float32 otherwise.
         out : ndarray
             Writable destination with the input shape and dtype.
+        boundary : str, optional
+            Choose zero (default), constant, reflect, mirror, nearest or periodic.
+        cval : scalar, optional
+            Exterior sample for constant extension. Defaults to zero.
 
         Returns
         -------
@@ -1169,9 +1192,9 @@ class _Operations:
         Notes
         -----
         Use an asymmetric kernel to distinguish this operation from flipped convolution.
-        Outside samples are zero. The accumulator precision matches convolve_into.
+        The accumulator precision matches convolve_into.
         """
-        return _native.correlate_into(self._lib, src, weights, out)
+        return _native.correlate_into(self._lib, src, weights, out, boundary=boundary, cval=cval)
 
     gaussian_into = gaussian_zyx_into
 
@@ -1181,7 +1204,7 @@ class _Operations:
         size=None,
         footprint=None,
         origin=0,
-        boundary="reflect",
+        boundary="zero",
         cval=0,
         *,
         axes=None,
@@ -1253,7 +1276,7 @@ class _Operations:
         dtype,
         footprint=None,
         origin=0,
-        boundary="reflect",
+        boundary="zero",
         cval=0,
         *,
         size=None,
@@ -1354,7 +1377,7 @@ class _Operations:
             self._lib, src, out, work, directional=directional
         )
 
-    def gradient_into(self, src, sigma, out, *, method, boundary="nearest", work=None):
+    def gradient_into(self, src, sigma, out, *, method, boundary="zero", cval=0, work=None):
         """Estimate the rate of change of image intensity along Z, Y and X at each voxel.
 
         The centered methods smooth first and then take finite differences.
@@ -1372,12 +1395,14 @@ class _Operations:
         method : str
             Use centered for three-point differences, centered4 for five points or
             gaussian for sampled derivatives with positive sigma.
-        boundary : {"nearest"}, optional
-            Clamp reads at the physical boundaries.
+        boundary : str, optional
+            Choose zero, constant, reflect, mirror, nearest or periodic.
         work : ndarray, optional
             Flat source-typed scratch, allocated if omitted. Use five XY planes for
             centered differences, two for gaussian or 7*H*W + 12*(H+W) samples for
             centered4.
+        cval : scalar, optional
+            Exterior sample for constant extension. Defaults to zero.
 
         Returns
         -------
@@ -1385,10 +1410,10 @@ class _Operations:
             The supplied component storage.
         """
         return _native.gradient_into(
-            self._lib, src, sigma, out, method=method, boundary=boundary, work=work
+            self._lib, src, sigma, out, method=method, boundary=boundary, cval=cval, work=work
         )
 
-    def hessian_into(self, src, sigma, out, *, boundary="nearest", work=None):
+    def hessian_into(self, src, sigma, out, *, boundary="zero", cval=0, work=None):
         """Compute the Hessian of the smoothed image at each voxel.
 
         The six independent second derivatives describe curvature along
@@ -1404,17 +1429,19 @@ class _Operations:
         out : ndarray or sequence
             Source-typed volumes in ZZ, ZY, ZX, YY, YX, XX order, separate or stacked on
             a leading axis.
-        boundary : {"nearest"}, optional
-            Clamp reads at the physical boundaries.
+        boundary : str, optional
+            Choose zero, constant, reflect, mirror, nearest or periodic.
         work : ndarray, optional
             Five flat XY planes in the input dtype. Allocated if omitted.
+        cval : scalar, optional
+            Exterior sample for constant extension. Defaults to zero.
 
         Returns
         -------
         ndarray or sequence
             The supplied component storage.
         """
-        return _native.hessian_into(self._lib, src, sigma, out, boundary=boundary, work=work)
+        return _native.hessian_into(self._lib, src, sigma, out, boundary=boundary, cval=cval, work=work)
 
     def tensor_plan(self, dtype, sigma, rho, *, vectors="largest", method="centered4"):
         """Estimate local orientation from the eigenvectors of a 3D structure tensor.
@@ -1792,7 +1819,7 @@ class _Operations:
             is driving axis.
         order : int, optional
             0 for nearest or 1 for linear. Boolean requires 0.
-        boundary : {"nearest"}, optional
+        boundary : str, optional
             Clamp exterior taps.
 
         Returns

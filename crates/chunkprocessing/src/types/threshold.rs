@@ -1,4 +1,3 @@
-use super::map_into;
 use crate::{region::Result, types::check_lengths, Comparison};
 
 // One contiguous run can span many planes. The checked views select
@@ -46,7 +45,7 @@ fn compare_run<'a, T: PartialOrd + 'a>(
 /// * `b` — Second operand in sample order.
 /// * `comparison` — Compare each sample of `a` with its counterpart in `b` using [Comparison].
 /// * `out` — Writable result storage with one element per active input position.
-pub fn compare_into<T: PartialOrd>(
+pub(crate) fn compare_into<T: PartialOrd>(
     a: &[T],
     b: &[T],
     comparison: Comparison,
@@ -57,15 +56,20 @@ pub fn compare_into<T: PartialOrd>(
     Ok(())
 }
 
-/// Write 1 for values in the closed interval and 0 otherwise.
-///
-/// # Arguments
-///
-/// * `a` — First operand in sample order.
-/// * `[lo, hi]` — Lower and upper input limits, in increasing order.
-/// * `out` — Writable result storage with one element per active input position.
-pub fn range_into(a: &[f32], [lo, hi]: [f32; 2], out: &mut [u8]) -> Result<()> {
-    map_into(a, out, |x| u8::from(lo <= x && x <= hi))
+impl<const D: usize> crate::View<'_, f32, D> {
+    /// Select Float32 intensities in a closed interval and write a binary mask.
+    /// NaN samples are outside. Reversed or NaN bounds give an empty selection.
+    ///
+    /// * `[lo, hi]` — Inclusive lower and upper limits.
+    /// * `dst` — Matching byte or packed mask. Input must be contiguous at the origin.
+    pub fn range_into(self, [lo, hi]: [f32; 2], dst: crate::BinaryViewMut<D>) -> Result<()> {
+        let src = self.into_packed()?;
+        dst.produce(self.shape(), |i, out| {
+            for (&x, d) in src[i..i + out.len()].iter().zip(out) {
+                *d = u8::from(lo <= x && x <= hi);
+            }
+        })
+    }
 }
 
 #[cfg(test)]

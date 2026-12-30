@@ -1,7 +1,8 @@
 # Gaussian smoothing in qim3d
 
-**Proposal for discussion.** The current Python and .NET defaults are
-unchanged. This note concerns smoothing with derivative order zero.
+**Integration note for API revision 5.** ChunkProcessing uses zero outside
+the image by default. To preserve qim3d’s default, pass `boundary="reflect"`
+explicitly. This note concerns smoothing with derivative order zero.
 
 ## What users can already control
 
@@ -26,7 +27,7 @@ distinguish them.
 ## Evaluate nearest-even integer stores separately
 
 Matching integer smoothing currently truncates toward zero after each
-pass. In Rust, change only `GaussianOptions::rounding` to
+pass. In Rust, change only `GaussianNumerics::rounding` to
 `Rounding::NearestEven` to measure the effect. This choice needs the same
 typed scratch and retains the same intermediate storage. Python does not
 yet expose this switch. The `truncate` keyword controls the **kernel

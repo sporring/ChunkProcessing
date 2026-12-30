@@ -229,12 +229,15 @@ public static unsafe partial class Native
     /// <param name="scratch">Typed selection buffer. Use MedianRequirementsFor for the minimum or MedianPreferredScratchLength for the fast path.</param>
     /// <param name="boundary">Physical edge rule. Supply all Z planes when periodic support crosses an end.</param>
     /// <param name="workspace">Eight-byte-aligned bytes from WindowWorkspaceBytes(slabs.Length). Omit only if the result is zero.</param>
+    /// <param name="cval">Exterior sample for constant extension.</param>
     public static void MedianWindowInto<T>(Shape3 shape, ReadOnlySpan<Plane> slabs, ulong z, uint radius,
-        Span<T> dst, Span<T> scratch, Boundary boundary = Boundary.Zero, Span<byte> workspace = default) where T : unmanaged
+        Span<T> dst, Span<T> scratch, Boundary boundary = Boundary.Zero, Span<byte> workspace = default, T cval = default) where T : unmanaged
     {
         var call = RegionFor<T>(shape, RegionOp.Median, z);
         call.A = radius;
         call.B = (byte)boundary;
+        if (sizeof(T) > sizeof(ulong)) throw new ArgumentException("Invalid sample type.");
+        *(T*)&call.C = cval;
         fixed (T* p = dst, w = scratch)
         {
             call.Dst[0] = Loan.Of(p, dst.Length);
@@ -243,7 +246,7 @@ public static unsafe partial class Native
         }
     }
 
-    /// <summary>Smooth the requested planes with a Gaussian filter along Z, Y and X, reflecting at the image edges by default. Supply the same triples and scratch as GaussianZyxInto.</summary>
+    /// <summary>Smooth the requested planes with a Gaussian filter along Z, Y and X, using zero outside the image by default. Supply the same triples and scratch as GaussianZyxInto.</summary>
     /// <param name="shape">Logical depth, height and width in pixels, including planes outside this call.</param>
     /// <param name="slabs">Consecutive full-XY slabs with global starting Z, including required neighbors.</param>
     /// <param name="z">Zero-based global Z of the first output plane.</param>
@@ -253,13 +256,15 @@ public static unsafe partial class Native
     /// <param name="radius">ZYX half widths or an empty span for automatic support.</param>
     /// <param name="workspace">Eight-byte-aligned bytes from WindowWorkspaceBytes(slabs.Length). Omit only if the result is zero.</param>
     /// <param name="boundary">Physical edge rule. Supply all Z planes when periodic support crosses an end.</param>
+    /// <param name="cval">Finite sample for constant extension.</param>
     public static void GaussianZyxWindowInto<T>(Shape3 shape, ReadOnlySpan<Plane> slabs, ulong z,
         ReadOnlySpan<double> sigma, Span<T> dst, Span<T> scratch, ReadOnlySpan<ulong> radius = default,
-        Span<byte> workspace = default, Boundary boundary = Boundary.Reflect) where T : unmanaged
+        Span<byte> workspace = default, Boundary boundary = Boundary.Zero, double cval = 0) where T : unmanaged
     {
         if (sigma.Length != 3 || radius.Length is not (0 or 3)) throw new ArgumentException("Expected ZYX triples.");
         var call = RegionFor<T>(shape, RegionOp.Gaussian, z);
         call.Real[3] = ArrayBoundary(boundary);
+        call.Real[4] = cval;
         for (int i = 0; i < 3; ++i) call.Real[i] = sigma[i];
         call.A = call.B = call.C = ulong.MaxValue;
         if (!radius.IsEmpty) (call.A, call.B, call.C) = (radius[0], radius[1], radius[2]);
@@ -441,17 +446,56 @@ public static unsafe partial class Native
         }
     }
 
+    private static void CorrelateBoundary<T, K>(Shape3 shape, ReadOnlySpan<T> src, Shape3 kernel,
+        ReadOnlySpan<K> weights, Span<T> dst, Boundary boundary, double cval)
+        where T : unmanaged where K : unmanaged
+    {
+        var call = RegionFor<T>(shape, RegionOp.Correlate);
+        call.Real[0] = (byte)boundary;
+        call.Real[1] = cval;
+        fixed (T* input = src)
+        fixed (K* taps = weights)
+        fixed (T* pdst = dst)
+        {
+            call.Source = Loan.Of(input, src.Length);
+            Kernel<T, K>(ref call, kernel, taps, weights.Length);
+            call.Dst[0] = Loan.Of(pdst, dst.Length);
+            RunRegion(&call);
+        }
+    }
+
+    private static void MedianConstant<T>(Shape3 shape, ReadOnlySpan<T> src, uint radius,
+        Span<T> dst, Span<T> scratch, T cval) where T : unmanaged
+    {
+        var call = RegionFor<T>(shape, RegionOp.Median);
+        call.A = radius;
+        call.B = (byte)Boundary.Constant;
+        if (sizeof(T) > sizeof(ulong)) throw new ArgumentException("Invalid sample type.");
+        *(T*)&call.C = cval;
+        fixed (T* input = src, p = dst, w = scratch)
+        {
+            call.Source = Loan.Of(input, src.Length);
+            call.Dst[0] = Loan.Of(p, dst.Length);
+            call.Work[0] = Loan.Of(w, scratch.Length);
+            RunRegion(&call);
+        }
+    }
+
     /// <summary>Convolve a volume with a centered 3D kernel using the same precision as ConvolvePlaneInto.</summary>
     /// <param name="shape">Logical depth, height and width in pixels, including planes outside this call.</param>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="kernel">Odd depth, height and width of the coefficient array.</param>
     /// <param name="weights">ZYX kernel coefficients. A tap at offset d multiplies the sample at p − d.</param>
     /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
+    /// <param name="boundary">Physical exterior rule, zero by default.</param>
+    /// <param name="cval">Finite sample for constant extension.</param>
     public static void ConvolveInto<T, K>(Shape3 shape, ReadOnlySpan<T> src, Shape3 kernel, ReadOnlySpan<K> weights,
-        Span<T> dst)
+        Span<T> dst, Boundary boundary = Boundary.Zero, double cval = 0)
         where T : unmanaged where K : unmanaged
     {
         var call = RegionFor<T>(shape, RegionOp.Convolve);
+        call.Real[0] = (byte)boundary;
+        call.Real[1] = cval;
         fixed (T* input = src)
         fixed (K* taps = weights)
         fixed (T* pdst = dst)
@@ -471,11 +515,15 @@ public static unsafe partial class Native
     /// <param name="weights">ZYX kernel coefficients. A tap at offset d multiplies the sample at p − d.</param>
     /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     /// <param name="workspace">Eight-byte-aligned bytes from WindowWorkspaceBytes(slabs.Length). Omit only if the result is zero.</param>
+    /// <param name="boundary">Physical exterior rule, zero by default.</param>
+    /// <param name="cval">Finite sample for constant extension.</param>
     public static void ConvolveWindowInto<T, K>(Shape3 shape, ReadOnlySpan<Plane> slabs, ulong z, Shape3 kernel,
-        ReadOnlySpan<K> weights, Span<T> dst, Span<byte> workspace = default)
+        ReadOnlySpan<K> weights, Span<T> dst, Span<byte> workspace = default, Boundary boundary = Boundary.Zero, double cval = 0)
         where T : unmanaged where K : unmanaged
     {
         var call = RegionFor<T>(shape, RegionOp.Convolve, z);
+        call.Real[0] = (byte)boundary;
+        call.Real[1] = cval;
         fixed (K* taps = weights)
         fixed (T* pdst = dst)
         {
@@ -491,11 +539,15 @@ public static unsafe partial class Native
     /// <param name="axis">Spatial axis along which to sample.</param>
     /// <param name="weights">Odd-length kernel reversed about its middle tap for convolution.</param>
     /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
+    /// <param name="boundary">Physical exterior rule, zero by default.</param>
+    /// <param name="cval">Finite sample for constant extension.</param>
     public static void ConvolveAxisInto<T, K>(Shape3 shape, ReadOnlySpan<T> src, Axis axis, ReadOnlySpan<K> weights,
-        Span<T> dst)
+        Span<T> dst, Boundary boundary = Boundary.Zero, double cval = 0)
         where T : unmanaged where K : unmanaged
     {
         var call = RegionFor<T>(shape, RegionOp.ConvolveAxis);
+        call.Real[0] = (byte)boundary;
+        call.Real[1] = cval;
         fixed (T* input = src)
         fixed (K* taps = weights)
         fixed (T* pdst = dst)
@@ -516,11 +568,15 @@ public static unsafe partial class Native
     /// <param name="weights">Odd-length kernel reversed about its middle tap for convolution.</param>
     /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     /// <param name="workspace">Eight-byte-aligned bytes from WindowWorkspaceBytes(slabs.Length). Omit only if the result is zero.</param>
+    /// <param name="boundary">Physical exterior rule, zero by default.</param>
+    /// <param name="cval">Finite sample for constant extension.</param>
     public static void ConvolveAxisWindowInto<T, K>(Shape3 shape, ReadOnlySpan<Plane> slabs, ulong z, Axis axis,
-        ReadOnlySpan<K> weights, Span<T> dst, Span<byte> workspace = default)
+        ReadOnlySpan<K> weights, Span<T> dst, Span<byte> workspace = default, Boundary boundary = Boundary.Zero, double cval = 0)
         where T : unmanaged where K : unmanaged
     {
         var call = RegionFor<T>(shape, RegionOp.ConvolveAxis, z);
+        call.Real[0] = (byte)boundary;
+        call.Real[1] = cval;
         fixed (K* taps = weights)
         fixed (T* pdst = dst)
         {
@@ -539,11 +595,15 @@ public static unsafe partial class Native
     /// <param name="weights">Coefficients in ZYX sampling order, centered on the output sample.</param>
     /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     /// <param name="workspace">Eight-byte-aligned bytes from WindowWorkspaceBytes(slabs.Length). Omit only if the result is zero.</param>
+    /// <param name="boundary">Physical exterior rule, zero by default.</param>
+    /// <param name="cval">Finite sample for constant extension.</param>
     public static void CorrelateWindowInto<T, K>(Shape3 shape, ReadOnlySpan<Plane> slabs, ulong z, Shape3 kernel,
-        ReadOnlySpan<K> weights, Span<T> dst, Span<byte> workspace = default)
+        ReadOnlySpan<K> weights, Span<T> dst, Span<byte> workspace = default, Boundary boundary = Boundary.Zero, double cval = 0)
         where T : unmanaged where K : unmanaged
     {
         var call = RegionFor<T>(shape, RegionOp.Correlate, z);
+        call.Real[0] = (byte)boundary;
+        call.Real[1] = cval;
         fixed (K* taps = weights)
         fixed (T* pdst = dst)
         {
@@ -553,7 +613,7 @@ public static unsafe partial class Native
         }
     }
 
-    /// <summary>Estimate a first through sixth partial derivative along the selected axis, treating samples outside the volume as zero.</summary>
+    /// <summary>Estimate a first through sixth partial derivative along the selected axis, treating samples outside the volume as zero. A unit ramp has first derivative +1 in the interior.</summary>
     /// <param name="shape">Logical depth, height and width in pixels, including planes outside this call.</param>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="axis">Spatial axis along which to sample.</param>
@@ -573,7 +633,7 @@ public static unsafe partial class Native
         }
     }
 
-    /// <summary>Estimate a first through sixth partial derivative along the selected axis, treating samples outside the volume as zero. Supply full-XY slabs and descriptor workspace as needed.</summary>
+    /// <summary>Estimate a first through sixth partial derivative along the selected axis, treating samples outside the volume as zero. A unit ramp has first derivative +1 in the interior. Supply full-XY slabs and descriptor workspace as needed.</summary>
     /// <param name="shape">Logical depth, height and width in pixels, including planes outside this call.</param>
     /// <param name="slabs">Consecutive full-XY slabs with global starting Z, including required neighbors.</param>
     /// <param name="z">Zero-based global Z of the first output plane.</param>
@@ -627,18 +687,20 @@ public static unsafe partial class Native
         }
     }
 
-    /// <summary>Estimate how quickly intensity changes along X, Y and Z at each voxel. Each component uses (previous − next) / 2. The Z exterior is zero.</summary>
+    /// <summary>Estimate how quickly intensity changes along X, Y and Z at each voxel. Each component uses (next − previous) / 2. The Z exterior is zero.</summary>
     /// <param name="shape">Logical depth, height and width in pixels, including planes outside this call.</param>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="dx">Writable X derivative, one value per output sample.</param>
     /// <param name="dy">Writable Y derivative, one value per output sample.</param>
     /// <param name="dz">Writable Z derivative, one value per output sample.</param>
     /// <param name="boundary">How to extend the image at a physical XY edge.</param>
+    /// <param name="cval">Finite sample for constant XY extension.</param>
     public static void GradientInto(Shape3 shape, ReadOnlySpan<float> src, Span<float> dx, Span<float> dy,
-        Span<float> dz, PlaneBoundary boundary = PlaneBoundary.Zero)
+        Span<float> dz, PlaneBoundary boundary = PlaneBoundary.Zero, float cval = 0)
     {
         var call = RegionFor<float>(shape, RegionOp.Gradient);
         call.A = (ulong)boundary;
+        call.Real[0] = cval;
         fixed (float* input = src)
         fixed (float* pdx = dx, pdy = dy, pdz = dz)
         {
@@ -650,7 +712,7 @@ public static unsafe partial class Native
         }
     }
 
-    /// <summary>Estimate how quickly intensity changes along X, Y and Z at each voxel. Each component uses (previous − next) / 2. The Z exterior is zero. Supply full-XY slabs and descriptor workspace as needed.</summary>
+    /// <summary>Estimate how quickly intensity changes along X, Y and Z at each voxel. Each component uses (next − previous) / 2. The Z exterior is zero. Supply full-XY slabs and descriptor workspace as needed.</summary>
     /// <param name="shape">Logical depth, height and width in pixels, including planes outside this call.</param>
     /// <param name="slabs">Consecutive full-XY slabs with global starting Z, including required neighbors.</param>
     /// <param name="z">Zero-based global Z of the first output plane.</param>
@@ -659,11 +721,13 @@ public static unsafe partial class Native
     /// <param name="dz">Writable Z derivative, one value per output sample.</param>
     /// <param name="boundary">How to extend the image at a physical XY edge.</param>
     /// <param name="workspace">Eight-byte-aligned bytes from WindowWorkspaceBytes(slabs.Length). Omit only if the result is zero.</param>
+    /// <param name="cval">Finite sample for constant XY extension.</param>
     public static void GradientWindowInto(Shape3 shape, ReadOnlySpan<Plane> slabs, ulong z, Span<float> dx,
-        Span<float> dy, Span<float> dz, PlaneBoundary boundary = PlaneBoundary.Zero, Span<byte> workspace = default)
+        Span<float> dy, Span<float> dz, PlaneBoundary boundary = PlaneBoundary.Zero, Span<byte> workspace = default, float cval = 0)
     {
         var call = RegionFor<float>(shape, RegionOp.Gradient, z);
         call.A = (ulong)boundary;
+        call.Real[0] = cval;
         fixed (float* pdx = dx, pdy = dy, pdz = dz)
         {
             call.Dst[0] = Loan.Of(pdx, dx.Length);
@@ -683,11 +747,13 @@ public static unsafe partial class Native
     /// <param name="yz">Writable YZ component, one entry per symmetric matrix.</param>
     /// <param name="zz">Writable ZZ component, one entry per symmetric matrix.</param>
     /// <param name="boundary">How to extend the image at a physical XY edge.</param>
+    /// <param name="cval">Finite sample for constant XY extension.</param>
     public static void HessianInto(Shape3 shape, ReadOnlySpan<float> src, Span<float> xx, Span<float> xy,
-        Span<float> xz, Span<float> yy, Span<float> yz, Span<float> zz, PlaneBoundary boundary = PlaneBoundary.Zero)
+        Span<float> xz, Span<float> yy, Span<float> yz, Span<float> zz, PlaneBoundary boundary = PlaneBoundary.Zero, float cval = 0)
     {
         var call = RegionFor<float>(shape, RegionOp.Hessian);
         call.A = (ulong)boundary;
+        call.Real[0] = cval;
         fixed (float* input = src)
         fixed (float* pxx = xx, pxy = xy, pxz = xz, pyy = yy, pyz = yz, pzz = zz)
         {
@@ -714,12 +780,14 @@ public static unsafe partial class Native
     /// <param name="zz">Writable ZZ component, one entry per symmetric matrix.</param>
     /// <param name="boundary">How to extend the image at a physical XY edge.</param>
     /// <param name="workspace">Eight-byte-aligned bytes from WindowWorkspaceBytes(slabs.Length). Omit only if the result is zero.</param>
+    /// <param name="cval">Finite sample for constant XY extension.</param>
     public static void HessianWindowInto(Shape3 shape, ReadOnlySpan<Plane> slabs, ulong z, Span<float> xx,
         Span<float> xy, Span<float> xz, Span<float> yy, Span<float> yz, Span<float> zz,
-        PlaneBoundary boundary = PlaneBoundary.Zero, Span<byte> workspace = default)
+        PlaneBoundary boundary = PlaneBoundary.Zero, Span<byte> workspace = default, float cval = 0)
     {
         var call = RegionFor<float>(shape, RegionOp.Hessian, z);
         call.A = (ulong)boundary;
+        call.Real[0] = cval;
         fixed (float* pxx = xx, pxy = xy, pxz = xz, pyy = yy, pyz = yz, pzz = zz)
         {
             call.Dst[0] = Loan.Of(pxx, xx.Length);
@@ -737,11 +805,13 @@ public static unsafe partial class Native
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     /// <param name="boundary">How to extend the image at a physical XY edge.</param>
+    /// <param name="cval">Finite sample for constant XY extension.</param>
     public static void LaplacianInto(Shape3 shape, ReadOnlySpan<float> src, Span<float> dst,
-        PlaneBoundary boundary = PlaneBoundary.Zero)
+        PlaneBoundary boundary = PlaneBoundary.Zero, float cval = 0)
     {
         var call = RegionFor<float>(shape, RegionOp.Laplacian);
         call.A = (ulong)boundary;
+        call.Real[0] = cval;
         fixed (float* input = src)
         fixed (float* pdst = dst)
         {
@@ -758,11 +828,13 @@ public static unsafe partial class Native
     /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     /// <param name="boundary">How to extend the image at a physical XY edge.</param>
     /// <param name="workspace">Eight-byte-aligned bytes from WindowWorkspaceBytes(slabs.Length). Omit only if the result is zero.</param>
+    /// <param name="cval">Finite sample for constant XY extension.</param>
     public static void LaplacianWindowInto(Shape3 shape, ReadOnlySpan<Plane> slabs, ulong z, Span<float> dst,
-        PlaneBoundary boundary = PlaneBoundary.Zero, Span<byte> workspace = default)
+        PlaneBoundary boundary = PlaneBoundary.Zero, Span<byte> workspace = default, float cval = 0)
     {
         var call = RegionFor<float>(shape, RegionOp.Laplacian, z);
         call.A = (ulong)boundary;
+        call.Real[0] = cval;
         fixed (float* pdst = dst)
         {
             call.Dst[0] = Loan.Of(pdst, dst.Length);

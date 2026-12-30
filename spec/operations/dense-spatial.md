@@ -46,7 +46,7 @@ cp.edt_into(mask, distances, np.empty(3 * max(mask.shape), np.float64))
   nearest zero. For all foreground use the SciPy convention of a single
   site at (−1,0,0). Three separable squared-distance passes reuse output,
   followed by sqrt. One flat Float64 envelope of 3 × longest axis elements,
-  allocated if omitted. Rust `morphology::edt_into(src, line, dst)`
+  allocated if omitted. Rust `morphology::edt_with_workspace_into(src, line, dst)`
   takes a `View<T, 3>` for `T: OrderedSample`, `&mut [[f64; 3]]` with at
   least `max(src.shape().extents())` triples and a `ViewMut<f64, 3>`.
   No feature indices, signed band, sampling parameter or watershed here.
@@ -110,8 +110,10 @@ with axes (2,0) disagreed with SciPy 1.18.1 for dilation and opening,
 while the corresponding rectangular size and rank filters agreed. For Gaussian, sigma and radius refer to the selected
 axes in pass order. Preserve existing bounded ZYX execution for increasing
 axes. For reordered axes, per-axis modes or mixed output, use
-`convolution::gaussian_lines_into(src, plan, passes, cval, work, dst)`.
-Modes are a scalar or one per selected axis. The ordered path uses one
+`convolution::gaussian_lines_with_workspace_into(src, &plan, axes, work, dst)`.
+The binding maps a scalar rule or one per selected axis to
+`plan.boundaries([z, y, x])` using `Boundary::Constant(cval)` for constant axes. The axis permutation
+sets the execution order independently. The ordered path uses one
 flat scratch line of max(shape) output elements, even for one pass. Each
 later pass copies a line from the preceding result into scratch before
 overwriting it. Allow fixed blocks of 64 output elements and 64 Float64
@@ -134,13 +136,27 @@ The keyword `order=0` preserves smoothing. For one first partial specify
 one 1 and otherwise zeros in selected-axis order, e.g.
 `cp.gaussian_into(src, 1, out, order=(0, 0, 1), boundary="nearest")`.
 Require matching Float32 or Float64, YX or ZYX, increasing axes, and one
-reflect or nearest mode. Use the same typed XY plane bound as smoothing.
+shared [boundary rule](boundary.md), including a finite constant. Use the same typed XY plane bound as smoothing.
 Skip exact zero sigma, including a zero scale on the requested axis.
 On an active derivative axis use the normalized smoothing weights G at
 the chosen radius. Sum d G(d) / σ² times (sample(+d) − sample(−d))
 by Float64 FMA with d decreasing to 1. Radius zero gives zero.
-Rust `derivatives::gaussian_partial_into(src, plan, boundary, partial, work, dst)`
-takes (axis, sigma) for the selected pass. Produce just one component.
+Rust uses one `derivatives::GaussianPartial` for first, higher and mixed partials.
+For example, `GaussianPartial::new([1.; 3], [0, 0, 1])?.convolve(src, dst)?`
+differentiates along X. Expose no separate first-partial function.
+For floating output, `required_workspace(shape)` returns the preferred number
+of output elements. For a single order-one request with active axes in
+ZYX order use one XY plane per intermediate, at most two. This includes
+zero temporary samples for zero or one active axis. Otherwise use the
+longest axis in samples. `convolve` supplies this storage automatically.
+`convolve_with_workspace(src, work, dst)` uses the optimized plane path when
+eligible and enough space is available. One longest line also suffices,
+including for a smaller caller budget. Reject shorter buffers unless the
+plane path fits. Coefficient vectors are separate and allocated once per
+active axis per call. Keep the existing binding scratch contracts.
+Use identical first-order coefficients (G(d) × d) / σ² and accumulation
+order regardless of scratch capacity. Require identical finite output bits
+for either route, checking each axis, boundaries, odd widths and skips.
 For normalized images compare to SciPy within 2e−5 Float32 or 1e−10
 Float64 absolute plus relative tolerance.
 

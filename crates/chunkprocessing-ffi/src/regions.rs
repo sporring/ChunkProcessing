@@ -4,7 +4,7 @@ use super::*;
 use chunkprocessing::{
     derivatives, median, morphology,
     resampling::{self, Interpolation},
-    Boundary, ConvolutionSample, Gaussian, GaussianOptions, ImageError, OrderedSample, Region,
+    Boundary, ConvolutionSample, Gaussian, GaussianNumerics, ImageError, OrderedSample, Region,
     StructureTensor,
 };
 use std::mem::{align_of, MaybeUninit};
@@ -32,6 +32,9 @@ mod op {
     pub(super) const EDIT: u64 = 19;
     pub(super) const TENSOR_LENGTH: u64 = 20;
     pub(super) const CONVOLVE_AXIS: u64 = 21;
+    pub(super) const ANALYSIS: u64 = 22;
+    pub(super) const GAUSSIAN_PARTIAL: u64 = 23;
+    pub(super) const MEDIAN_PROPAGATE: u64 = 24;
 }
 
 const INLINE: usize = 16;
@@ -264,7 +267,9 @@ impl RegionCall {
                             }
                             let dst = checked(ViewMut::new(labels, shape))?;
                             Ok(checked(match src {
-                                Source::Dense(v) => morphology::label_into(v, k, parents, dst),
+                                Source::Dense(v) => {
+                                    morphology::label_with_workspace_into(v, k, parents, dst)
+                                }
                                 Source::Slabs(w) => {
                                     morphology::label_windowed_into(w, k, parents, dst)
                                 }
@@ -278,7 +283,6 @@ impl RegionCall {
                     };
                 }
                 let [dst] = self.outputs::<T, 1>()?;
-                let work = self.work[0].write::<T>()?;
                 let result = match op {
                     op::MINIMUM => match src {
                         Source::Dense(v) => chunkprocessing::minimum_into(v, [true; 3], dst),
@@ -292,24 +296,101 @@ impl RegionCall {
                             chunkprocessing::maximum_windowed_into(w, [true; 3], dst)
                         }
                     },
-                    op::MEDIAN => {
-                        let boundary = crate::volume::median_boundary(b)?;
-                        match src {
-                            Source::Dense(v) => {
-                                median::median_with_boundary_into(v, size(a)?, boundary, work, dst)
-                            }
-                            Source::Slabs(w) => median::median_with_boundary_windowed_into(
-                                w,
-                                size(a)?,
-                                boundary,
-                                work,
-                                dst,
-                            ),
-                        }
-                    }
                     _ => return Err(INVALID),
                 };
                 checked(result)?;
+                Ok(0)
+            })
+        }
+    }
+
+    // SAFETY: dispatch selects a sample type with a valid representation for
+    // every bit pattern. The optional fill is a single native sample in arg C.
+    unsafe fn median<T: median::MedianSample>(&self) -> R<u64> {
+        if self.output != self.shape || size_of::<T>() > 8 {
+            return Err(INVALID);
+        }
+        let [a, b, _] = self.arg;
+        // SAFETY: input and exclusive output and scratch loans checked by borrow.
+        unsafe {
+            let fill = self.arg.as_ptr().add(2).cast::<T>().read_unaligned();
+            let boundary = crate::volume::median_boundary(b, fill)?;
+            self.borrow::<T>(|src| {
+                let [dst] = self.outputs::<T, 1>()?;
+                let work = self.work[0].write::<T>()?;
+                checked(match src {
+                    Source::Dense(v) => median::median_with_boundary_with_workspace_into(
+                        v,
+                        size(a)?,
+                        boundary,
+                        work,
+                        dst,
+                    ),
+                    Source::Slabs(w) => {
+                        median::median_with_boundary_windowed_into(w, size(a)?, boundary, work, dst)
+                    }
+                })?;
+                Ok(0)
+            })
+        }
+    }
+
+    // SAFETY: dispatch restricts this dense call to Float32/64 images.
+    unsafe fn analysis<T: derivatives::OperatorSample>(&self) -> R<u64> {
+        self.global()?;
+        if self.count != 0 {
+            return Err(INVALID);
+        }
+        let [method, kind, mode] = self.arg;
+        let edge = crate::volume::median_boundary(mode, self.real[1])?;
+        // SAFETY: borrow checks all buffers before lending disjoint spans.
+        unsafe {
+            self.borrow::<T>(|src| {
+                let Source::Dense(v) = src else {
+                    return Err(INVALID);
+                };
+                let work = self.work[0].write::<T>()?;
+                if self.op == op::GAUSSIAN_PARTIAL {
+                    let [dst] = self.outputs::<T, 1>()?;
+                    let sigma = [self.real[2], self.real[3], self.real[4]];
+                    let axis = size(method)?;
+                    let radius = match kind {
+                        0 => None,
+                        1 => {
+                            let radii = [self.real[5], self.real[6], self.real[7]];
+                            if radii
+                                .iter()
+                                .any(|&v| v < 0. || v >= usize::MAX as f64 || v.fract() != 0.)
+                            {
+                                return Err(INVALID);
+                            }
+                            Some(radii.map(|v| v as usize))
+                        }
+                        _ => return Err(INVALID),
+                    };
+                    let filter = checked(crate::volume::first_partial(sigma, radius, axis, edge))?;
+                    checked(filter.convolve_with_workspace(v, work, dst))?;
+                } else {
+                    use derivatives::{Kind, Method};
+                    let (kind, n) = match kind {
+                        0 => (Kind::Gradient, 3),
+                        1 => (Kind::Hessian, 6),
+                        _ => return Err(INVALID),
+                    };
+                    let method = match method {
+                        0 => Method::Centered,
+                        1 => Method::Gaussian,
+                        2 => Method::Centered4,
+                        _ => return Err(INVALID),
+                    };
+                    let plan = checked(derivatives::Operator::new(kind, method, self.real[0], 0.))?
+                        .boundary(edge);
+                    let mut out: [&mut [T]; 6] = std::array::from_fn(|_| &mut [][..]);
+                    for (buf, target) in self.dst.iter().zip(&mut out[..n]) {
+                        *target = buf.write::<T>()?;
+                    }
+                    checked(plan.apply_with_workspace(v, work, &mut out[..n]))?;
+                }
                 Ok(0)
             })
         }
@@ -362,6 +443,14 @@ impl RegionCall {
         }
     }
 
+    fn edge(&self) -> R<Boundary> {
+        let code = self.real[0];
+        if code != f64::from(code as u8) {
+            return Err(INVALID);
+        }
+        crate::volume::median_boundary(code as u64, self.real[1])
+    }
+
     unsafe fn apply<T: ConvolutionSample>(&self) -> R<u64> {
         let [a, b, c] = self.arg;
         let op = self.op;
@@ -386,18 +475,16 @@ impl RegionCall {
                         if code != f64::from(code as u8) {
                             return Err(INVALID);
                         }
-                        let boundary = crate::volume::array_mode(code as u8)?;
+                        let boundary = crate::volume::array_mode(code as u8, self.real[4])?;
                         let g = checked(Gaussian::with_options(
                             [self.real[0], self.real[1], self.real[2]],
                             radii,
-                            GaussianOptions {
-                                boundary,
-                                ..GaussianOptions::ZYX_REFLECT
-                            },
-                        ))?;
+                            GaussianNumerics::FOUR_SIGMA_F64,
+                        ))?
+                        .boundary(boundary);
                         match src {
-                            Source::Dense(v) => g.apply_with_workspace(v, work, dst),
-                            Source::Slabs(w) => g.apply_windowed(w, work, dst),
+                            Source::Dense(v) => g.convolve_with_workspace(v, work, dst),
+                            Source::Slabs(w) => g.convolve_windowed(w, work, dst),
                         }
                     }
                     op::CROP => match src {
@@ -416,13 +503,11 @@ impl RegionCall {
                             return Err(INVALID);
                         }
                         let taps = slice::from_raw_parts(self.weights.data.cast::<T::Weight>(), n);
+                        let kernel = checked(chunkprocessing::Kernel::axis(axis, taps))?
+                            .boundary(self.edge()?);
                         match src {
-                            Source::Dense(v) => {
-                                chunkprocessing::convolve_axis_into(v, axis, taps, dst)
-                            }
-                            Source::Slabs(w) => {
-                                chunkprocessing::convolve_axis_windowed_into(w, axis, taps, dst)
-                            }
+                            Source::Dense(v) => kernel.convolve_with_workspace(v, &mut [], dst),
+                            Source::Slabs(w) => kernel.convolve_windowed(w, &mut [], dst),
                         }
                     }
                     op::CONVOLVE | op::CORRELATE => {
@@ -435,19 +520,13 @@ impl RegionCall {
                             slice::from_raw_parts(self.weights.data.cast::<T::Weight>(), n),
                             kernel_shape,
                         ))?;
+                        let k =
+                            checked(chunkprocessing::Kernel::new(kernel))?.boundary(self.edge()?);
                         match (src, op == op::CORRELATE) {
-                            (Source::Dense(v), false) => {
-                                chunkprocessing::convolve_into(v, kernel, dst)
-                            }
-                            (Source::Slabs(w), false) => {
-                                chunkprocessing::convolve_windowed_into(w, kernel, dst)
-                            }
-                            (Source::Dense(v), true) => {
-                                chunkprocessing::correlate_into(v, kernel, dst)
-                            }
-                            (Source::Slabs(w), true) => {
-                                chunkprocessing::correlate_windowed_into(w, kernel, dst)
-                            }
+                            (Source::Dense(v), false) => k.convolve_with_workspace(v, &mut [], dst),
+                            (Source::Slabs(w), false) => k.convolve_windowed(w, &mut [], dst),
+                            (Source::Dense(v), true) => k.correlate_with_workspace(v, &mut [], dst),
+                            (Source::Slabs(w), true) => k.correlate_windowed(w, &mut [], dst),
                         }
                     }
                     _ => return Err(INVALID),
@@ -462,10 +541,18 @@ impl RegionCall {
         if self.op != op::AFFINE && self.output != self.shape {
             return Err(INVALID);
         }
-        let boundary = if a == 0 {
-            Boundary::Zero
+        let boundary = if matches!(self.op, op::GRADIENT | op::HESSIAN | op::LAPLACIAN) {
+            match a {
+                0 => Boundary::default(),
+                1 => Boundary::Nearest,
+                2 => Boundary::Reflect,
+                3 => Boundary::Mirror,
+                4 => Boundary::Periodic,
+                5 => Boundary::Constant(self.real[0]),
+                _ => return Err(INVALID),
+            }
         } else {
-            Boundary::Nearest
+            Boundary::default()
         };
         // SAFETY: Float32 sources. Outputs and scratch use distinct validated slots.
         unsafe {
@@ -499,7 +586,7 @@ impl RegionCall {
                             Source::Slabs(w) => derivatives::sobel_windowed_into(w, dst),
                         }
                     }
-                    op::GRADIENT if a <= 1 => {
+                    op::GRADIENT => {
                         let dst = self.outputs::<f32, 3>()?;
                         match src {
                             Source::Dense(v) => derivatives::gradient_into(v, boundary, dst),
@@ -508,7 +595,7 @@ impl RegionCall {
                             }
                         }
                     }
-                    op::HESSIAN if a <= 1 => {
+                    op::HESSIAN => {
                         let dst = SymmetricMatrix3::from_array(self.outputs::<f32, 6>()?);
                         match src {
                             Source::Dense(v) => derivatives::hessian_into(v, boundary, dst),
@@ -517,7 +604,7 @@ impl RegionCall {
                             }
                         }
                     }
-                    op::LAPLACIAN if a <= 1 => {
+                    op::LAPLACIAN => {
                         let [dst] = self.outputs::<f32, 1>()?;
                         match src {
                             Source::Dense(v) => derivatives::laplacian_into(v, boundary, dst),
@@ -560,9 +647,13 @@ impl RegionCall {
                     let field = self.work[0].write::<f64>()?;
                     let line = self.work[1].write::<f64>()?;
                     match src {
-                        Source::Dense(v) => {
-                            morphology::signed_distance_into(v, size(a)?, field, line, dst)
-                        }
+                        Source::Dense(v) => morphology::signed_distance_with_workspace_into(
+                            v,
+                            size(a)?,
+                            field,
+                            line,
+                            dst,
+                        ),
                         Source::Slabs(w) => {
                             morphology::signed_distance_windowed_into(w, size(a)?, field, line, dst)
                         }
@@ -584,7 +675,7 @@ impl RegionCall {
                         return Err(INVALID);
                     }
                     match src {
-                        Source::Dense(v) => morphology::edit_into(
+                        Source::Dense(v) => morphology::edit_with_workspace_into(
                             v,
                             edit,
                             labels,
@@ -608,7 +699,8 @@ impl RegionCall {
             ($t:ty) => {
                 match self.op {
                     op::RESIZE => self.resize::<$t>(),
-                    op::MINIMUM..=op::MEDIAN | op::LABEL => self.ranks::<$t>(),
+                    op::MEDIAN => self.median::<$t>(),
+                    op::MINIMUM..=op::MAXIMUM | op::LABEL => self.ranks::<$t>(),
                     op::THRESHOLD => self.threshold::<$t>(),
                     _ => self.apply::<$t>(),
                 }
@@ -616,11 +708,18 @@ impl RegionCall {
         }
         unsafe {
             match (self.kind, self.op) {
-                (9, op::MINIMUM..=op::MEDIAN | op::LABEL) => self.ranks::<u64>(),
-                (10, op::MINIMUM..=op::MEDIAN | op::LABEL) => self.ranks::<i64>(),
+                (7, op::ANALYSIS | op::GAUSSIAN_PARTIAL) => self.analysis::<f32>(),
+                (8, op::ANALYSIS | op::GAUSSIAN_PARTIAL) => self.analysis::<f64>(),
+                (7, op::MEDIAN_PROPAGATE) => self.median::<morphology::Propagate<f32>>(),
+                (8, op::MEDIAN_PROPAGATE) => self.median::<morphology::Propagate<f64>>(),
+                (9, op::MEDIAN) => self.median::<u64>(),
+                (10, op::MEDIAN) => self.median::<i64>(),
+                (11, op::MEDIAN) => self.median::<Mask>(),
+                (9, op::MINIMUM..=op::MAXIMUM | op::LABEL) => self.ranks::<u64>(),
+                (10, op::MINIMUM..=op::MAXIMUM | op::LABEL) => self.ranks::<i64>(),
                 (9, op::THRESHOLD) => self.threshold::<u64>(),
                 (10, op::THRESHOLD) => self.threshold::<i64>(),
-                (11, op::MINIMUM..=op::MEDIAN) => self.ranks::<Mask>(),
+                (11, op::MINIMUM..=op::MAXIMUM) => self.ranks::<Mask>(),
                 (11, op::RESIZE) if self.arg[0] == 0 => self.resize::<Mask>(),
                 (7, op::AFFINE | op::DERIVATIVE..=op::TENSOR) => self.spatial(),
                 (1, op::DISTANCE | op::EDIT) => self.objects(),

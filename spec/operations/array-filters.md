@@ -27,8 +27,8 @@ padded images, threads, retained image pointers or per-plane callbacks.
 
 ## Neighborhoods
 
-- `median_plan(dtype, size=None, footprint=None, origin=0, boundary="reflect", cval=0, *, axes=None)`
-- `grey_plan(kind, dtype, footprint=None, origin=0, boundary="reflect", cval=0, *, size=None, axes=None)`
+- `median_plan(dtype, size=None, footprint=None, origin=0, boundary="zero", cval=0, *, axes=None)`
+- `grey_plan(kind, dtype, footprint=None, origin=0, boundary="zero", cval=0, *, size=None, axes=None)`
 - `plan.workspace(shape) -> int` in elements of plan.dtype and
   `plan.apply_into(src, out, work=None) -> out`.
 
@@ -86,7 +86,7 @@ must agree exactly with direct coordinate-wise evaluation.
 
 ## Gaussian and Sobel
 
-`gaussian_into(src, sigma, out, *, order=0, radius=None, scratch=None, boundary="reflect", cval=0, axes=None)`
+`gaussian_into(src, sigma, out, *, order=0, radius=None, scratch=None, boundary="zero", cval=0, axes=None)`
 keeps the existing order-zero [Gaussian](gaussian-3d.md) and extends it
 to all six boundary rules above. See [one sampled first partial](dense-spatial.md#single-gaussian-partial)
 for nonzero order. Scalar or per-axis sigma and radius. Skip exact
@@ -117,10 +117,9 @@ unsupported layouts with qim3d.
 
 In `chunkprocessing::morphology`, reuse `Neighborhood { offsets, boundary, cval }` with
 signed ZYX triples or `Rectangle { size, anchor, boundary, cval }` across
-operations. Query `required_workspace(op, src.shape())` in source elements
-or supply a `Shape<3>` before borrowing an image. Apply with
-`apply(src, op, work, dst)` or a named method such as
-`minimum(src, work, dst)`. A `View<T,3>` and `ViewMut<U,3>` carry the
+operations. Use `apply(src, op, dst)` or a named method such as
+`minimum(src, dst)`. To pool storage, query `required_workspace(op, src.shape())`
+in source elements and call `apply_with_workspace(src, op, work, dst)`. A `View<T,3>` and `ViewMut<U,3>` carry the
 image extents independently of the footprint. Both views must describe
 a complete dense image of equal shape, with local sample coordinates.
 Reject gaps or shape mismatches with Layout before mutation. Ignore any
@@ -128,10 +127,10 @@ capacity beyond the views. Do not copy or repack. Use `minimum` or `erode` for M
 Maximum, `dilate` for Dilation, `open` for Opening, `close` for Closing,
 `white_tophat` and `black_tophat` for the two top hats. Only Neighborhood
 offers `median`. Dilation reverses offsets even for an asymmetric anchor.
-Use `rank(src, op, work, dst)` for a separate result type. Preserve
+Use `rank(src, op, dst)` for a separate result type. Preserve
 each kernel's existing scratch, validation and arithmetic. Use
-`convolution::gaussian_with_boundary_into(src, &plan, boundary, cval, work, dst)` with a
-`Gaussian::new(sigma)?` coefficient plan and
+`Gaussian::new(sigma)?.boundary(boundary)` with
+`apply_with_workspace(src, work, dst)` for Gaussian smoothing and
 `derivatives::sobel_magnitude_into(src, rank, dst)`. Matching contiguous views supply
 three ZYX extents. Rank two uses a leading one, or a middle one for rolling
 rows in compound morphology. Validate lengths and checked products.
@@ -154,11 +153,11 @@ for Sobel, scratch span. Null plus zero denotes no scratch.
 ## Rust modules and physical boundaries
 
 Import `convolution`, `derivatives` and `median` directly from `chunkprocessing`.
-Gaussian and box smoothing use `convolution`, including `Gaussian`, its options,
-`GaussianPass`, `gaussian_into`, `gaussian_windowed_into` and `box_filter`.
-Sampled Gaussian derivatives use `derivatives::GaussianDerivative` with
-`derivatives::gaussian_derivative_into` or `derivatives::gaussian_integer_derivative_into`.
-The first-order helper and integer workspace query also live in `derivatives`.
+Gaussian and box smoothing use `convolution`, including `Gaussian`, `GaussianNumerics`,
+`GaussianPass`, `gaussian_into`, `gaussian_windowed_into` and `convolution::Box`.
+Sampled Gaussian derivatives use [`derivatives::GaussianPartial::new(sigma, orders)`](qim3d-extensions.md) with
+`convolve` or `convolve_integer`. The filter selects the first-order specialization
+internally and provides workspace queries for both destination types.
 Use the same parameter record with zero orders for
 `convolution::gaussian_propagate_into`. Preserve the existing crate-root
 shortcuts, accumulation order, boundary and workspace rules across the move.

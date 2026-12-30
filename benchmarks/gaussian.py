@@ -24,7 +24,7 @@ def measure(writer, libraries, shape, sigma):
     expected = ndimage.gaussian_filter(src, sigma)
     calls = {"scipy": lambda: ndimage.gaussian_filter(src, sigma, output=dst)}
     for name, lib in libraries.items():
-        calls[name] = lambda lib=lib: _native.gaussian_zyx_into(lib, src, sigma, dst, scratch=work)
+        calls[name] = lambda lib=lib: _native.gaussian_zyx_into(lib, src, sigma, dst, boundary="reflect", scratch=work)
     times = {key: [] for key in calls}
 
     def check():

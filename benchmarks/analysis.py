@@ -28,11 +28,11 @@ def measure(label, run, verify, work=0, repeat=5):
 
 
 def fresh(a, op, side):
-    return cp.grey_plan(op, a.dtype, size=side).apply_into(a, np.empty_like(a))
+    return cp.grey_plan(op, a.dtype, boundary="reflect", size=side).apply_into(a, np.empty_like(a))
 
 
 def setup(a, op, side):
-    plan = cp.grey_plan(op, a.dtype, size=side)
+    plan = cp.grey_plan(op, a.dtype, boundary="reflect", size=side)
     plan.workspace(a.shape)
     return plan
 
@@ -56,7 +56,7 @@ def rectangles():
     out = np.empty_like(a)
     for op, ref in [("maximum", ndi.maximum_filter), ("opening", ndi.grey_opening)]:
         for side in (3, 5, 6, 7, 9, 15):
-            plan = cp.grey_plan(op, a.dtype, size=side)
+            plan = cp.grey_plan(op, a.dtype, boundary="reflect", size=side)
             work = np.empty(plan.workspace(a.shape), a.dtype)
             check = partial(np.testing.assert_array_equal, ref(a, size=side))
             label = f"{op}-{side}"
@@ -104,7 +104,7 @@ def derivatives():
         )
         measure(
             "gradient-" + method,
-            lambda m=method: cp.gradient_into(a, 1, np.empty((3, *a.shape), a.dtype), method=m),
+            lambda m=method: cp.gradient_into(a, 1, np.empty((3, *a.shape), a.dtype), boundary="nearest", method=m),
             check,
             (cp.tensor_plan(a.dtype, 1, 0, method=method).workspace(a.shape) - 3 * a[0].size)
             * a.itemsize,
@@ -122,7 +122,7 @@ def derivatives():
     check = partial(np.testing.assert_allclose, np.stack(expected), atol=2e-5, rtol=2e-5)
     measure(
         "hessian",
-        lambda: cp.hessian_into(a, 1, np.empty((6, *a.shape), a.dtype)),
+        lambda: cp.hessian_into(a, 1, np.empty((6, *a.shape), a.dtype), boundary="nearest"),
         check,
         5 * a[0].nbytes,
     )

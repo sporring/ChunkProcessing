@@ -5,12 +5,12 @@ use crate::{
     ImageError, OrderedSample, Region, Shape, View, ViewMut, Window,
 };
 
-/// Label six-connected nonzero voxels and return the number of components.
+/// Label six-connected foreground components and return their count.
+/// The temporary parent table holds ceil(N/2) + 1 UInt32 entries for N pixels.
 ///
 /// # Arguments
 ///
 /// * `src` — Complete mask. Zero is background and nonzero is foreground.
-/// * `parents` — Mutable table with `label_workspace_len(shape)?` entries including background.
 /// * `dst` — Writable view of the target shape, with one result per output position.
 ///
 /// ```
@@ -18,18 +18,55 @@ use crate::{
 /// let shape = Shape::new([1, 2, 2])?;
 /// let src = View::new(&[1, 0, 0, 1], shape)?;
 /// let mut labels = [0; 4];
-/// let mut parents = [0; 3];
-/// let n = morphology::connected_components_into(src, &mut parents, ViewMut::new(&mut labels,shape)?)?;
+/// let n = morphology::connected_components_into(src, ViewMut::new(&mut labels,shape)?)?;
 /// assert_eq!((n,labels),(2,[1,0,0,2]));
 /// # Ok::<(),chunkprocessing::ImageError>(())
 /// ```
-pub fn connected_components_into(
+#[inline]
+pub fn connected_components_into(src: View<u8, 3>, dst: ViewMut<u32, 3>) -> Result<u32> {
+    Ok(label_into(src, 1, dst)? as u32)
+}
+
+/// Label six-connected nonzero voxels and return the number of components.
+///
+/// # Arguments
+///
+/// * `src` — Complete mask. Zero is background and nonzero is foreground.
+/// * `parents` — Mutable table with `label_workspace_len(shape)?` entries including background.
+/// * `dst` — Writable view of the target shape, with one result per output position.
+pub fn connected_components_with_workspace_into(
     src: View<u8, 3>,
     parents: &mut [u32],
     dst: ViewMut<u32, 3>,
 ) -> Result<u32> {
     connected_components_windowed_into(whole(src, &dst)?, parents, dst)
 }
+/// Label nonzero samples with the requested connectivity and return the component count.
+/// The temporary parent table holds ceil(N/2) + 1 entries of the output type.
+///
+/// # Arguments
+///
+/// * `src` — Complete mask. Zero is background and nonzero is foreground.
+/// * `connectivity` — 1 includes faces, 2 adds edges and 3 includes all 26 neighbors.
+/// * `dst` — Writable view of the target shape, with one result per output position.
+#[inline]
+pub fn label_into<T: OrderedSample, L: Label>(
+    src: View<T, 3>,
+    connectivity: u8,
+    dst: ViewMut<L, 3>,
+) -> Result<usize> {
+    whole(src, &dst)?;
+    dst.check_packed(src.shape())?;
+    if !(1..=3).contains(&connectivity) {
+        return Err(ImageError::Kernel);
+    }
+    let mut parents = crate::types::filled(
+        slab_parent_len::<L>(src.shape())?,
+        L::checked(0).ok_or(ImageError::Overflow)?,
+    )?;
+    label_with_workspace_into(src, connectivity, &mut parents, dst)
+}
+
 /// Label nonzero voxels with connectivity 1, 2 or 3. Reserve ceil(N/2)+1 parents.
 ///
 /// # Arguments
@@ -38,7 +75,7 @@ pub fn connected_components_into(
 /// * `connectivity` — 1 includes faces, 2 adds edges and 3 includes all 26 neighbors.
 /// * `parents` — Mutable table with `label_workspace_len(shape)?` entries including background.
 /// * `dst` — Writable view of the target shape, with one result per output position.
-pub fn label_into<T: OrderedSample, L: Label>(
+pub fn label_with_workspace_into<T: OrderedSample, L: Label>(
     src: View<T, 3>,
     connectivity: u8,
     parents: &mut [L],
@@ -46,6 +83,26 @@ pub fn label_into<T: OrderedSample, L: Label>(
 ) -> Result<usize> {
     label_windowed_into(whole(src, &dst)?, connectivity, parents, dst)
 }
+/// Remove small objects or fill small holes in a mask.
+/// Temporary storage consists of a UInt32 label volume and parent and size tables.
+///
+/// # Arguments
+///
+/// * `src` — Complete input view in logical array order. The last axis is X.
+/// * `edit` — Remove small components or fill enclosed holes up to the inclusive size cutoff.
+/// * `dst` — Writable view of the target shape, with one result per output position.
+#[inline]
+pub fn edit_into(src: View<u8, 3>, edit: Edit, dst: ViewMut<u8, 3>) -> Result<()> {
+    matching(src, &dst)?;
+    dst.check_packed(src.shape())?;
+    edit.parameters()?;
+    let n = label_workspace_len(src.shape())?;
+    let mut labels = crate::types::filled(src.shape().elements()?, 0)?;
+    let mut parents = crate::types::filled(n, 0)?;
+    let mut sizes = crate::types::filled(n, 0)?;
+    edit_with_workspace_into(src, edit, &mut labels, &mut parents, &mut sizes, dst)
+}
+
 /// Remove small foreground objects or fill small enclosed holes using caller-provided label,
 /// parent and size buffers.
 ///
@@ -57,7 +114,7 @@ pub fn label_into<T: OrderedSample, L: Label>(
 /// * `parents` — Mutable table with `label_workspace_len(shape)?` entries including background.
 /// * `sizes` — Count scratch with at least `label_workspace_len(shape)?` entries.
 /// * `dst` — Writable view of the target shape, with one result per output position.
-pub fn edit_into(
+pub fn edit_with_workspace_into(
     src: View<u8, 3>,
     edit: Edit,
     labels: &mut [u32],
@@ -340,6 +397,19 @@ pub enum Edit {
     /// Fill enclosed background components up to the size limit with the supplied nonzero byte.
     FillHoles(u32, u8),
 }
+impl Edit {
+    fn parameters(self) -> Result<(bool, u32, u8)> {
+        let (holes, limit, value) = match self {
+            Edit::RemoveSmall(limit) => (false, limit, 0),
+            Edit::FillHoles(limit, v) => (true, limit, v),
+        };
+        if (holes && value == 0) || limit > i32::MAX as u32 {
+            return Err(ImageError::Kernel);
+        }
+        Ok((holes, limit, value))
+    }
+}
+
 /// Remove small objects or fill small enclosed holes across the complete mask using caller-owned
 /// labels, parents and counts.
 ///
@@ -359,13 +429,7 @@ pub fn edit_windowed_into(
     sizes: &mut [u64],
     dst: &mut [u8],
 ) -> Result<()> {
-    let (holes, limit, value) = match edit {
-        Edit::RemoveSmall(limit) => (false, limit, 0),
-        Edit::FillHoles(limit, v) => (true, limit, v),
-    };
-    if (holes && value == 0) || limit > i32::MAX as u32 {
-        return Err(ImageError::Kernel);
-    }
+    let (holes, limit, value) = edit.parameters()?;
     if dst.len() != src.shape().elements()? {
         return Err(ImageError::Buffer);
     }

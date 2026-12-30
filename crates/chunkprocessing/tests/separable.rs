@@ -1,7 +1,5 @@
 use chunkprocessing::{
-    convolution::{
-        self, Gaussian, GaussianOptions, GaussianSupport, PassOrder, Precision, Rounding,
-    },
+    convolution::{Gaussian, GaussianNumerics, GaussianSupport, PassOrder, Precision, Rounding},
     Boundary, ImageError, Kernel, Shape, View, ViewMut, Window,
 };
 
@@ -9,14 +7,16 @@ use chunkprocessing::{
 fn default_and_independent_boundary() {
     let dims = Shape::new([1, 1, 3]).unwrap();
     let input = View::new(&[1f64; 3], dims).unwrap();
-    let g = Gaussian::new([0., 0., 1.]).unwrap();
+    let g = Gaussian::new([0., 0., 1.])
+        .unwrap()
+        .boundary(Boundary::Reflect);
     assert_eq!(g.radii(), [0, 0, 4]);
     let mut dst = [99.; 3];
-    g.apply_with_workspace(input, &mut [], ViewMut::new(&mut dst, dims).unwrap())
+    g.convolve_with_workspace(input, &mut [], ViewMut::new(&mut dst, dims).unwrap())
         .unwrap();
     assert!(dst.iter().all(|v| (*v - 1.).abs() < 1e-14));
-    let g = g.boundary(Boundary::Zero);
-    g.apply_with_workspace(input, &mut [], ViewMut::new(&mut dst, dims).unwrap())
+    let g = Gaussian::new([0., 0., 1.]).unwrap();
+    g.convolve_with_workspace(input, &mut [], ViewMut::new(&mut dst, dims).unwrap())
         .unwrap();
     let t = |x: i32| (-0.5 * (x * x) as f64).exp();
     let total: f64 = (-4..=4).map(t).sum();
@@ -25,15 +25,9 @@ fn default_and_independent_boundary() {
         assert!((v - expected).abs() < 1e-14);
     }
     let g = Gaussian::new([0., 0., 1.]).unwrap();
-    convolution::gaussian_with_boundary_into(
-        input,
-        &g,
-        Boundary::Periodic,
-        0.,
-        &mut [],
-        ViewMut::new(&mut dst, dims).unwrap(),
-    )
-    .unwrap();
+    g.boundary(Boundary::Periodic)
+        .convolve_with_workspace(input, &mut [], ViewMut::new(&mut dst, dims).unwrap())
+        .unwrap();
     assert!(dst.iter().all(|v| (*v - 1.).abs() < 1e-14));
 }
 
@@ -56,15 +50,16 @@ fn gaussian_controls_are_independent_across_seams() {
     for order in [PassOrder::Xyz, PassOrder::Zyx] {
         for precision in [Precision::F32, Precision::F64] {
             for rounding in [Rounding::NearestEven, Rounding::Truncate] {
-                for boundary in [Boundary::Reflect, Boundary::Zero] {
-                    let opts = GaussianOptions {
+                for boundary in [Boundary::Reflect, Boundary::default()] {
+                    let opts = GaussianNumerics {
                         order,
                         precision,
                         rounding,
-                        boundary,
                         support: GaussianSupport::Compact,
                     };
-                    let g = Gaussian::with_options([1.; 3], None, opts).unwrap();
+                    let g = Gaussian::with_options([1.; 3], None, opts)
+                        .unwrap()
+                        .boundary(boundary);
                     assert_eq!(g.radii(), [1; 3]);
                     let mut expected = data;
                     let a = (-0.5f64).exp();
@@ -119,7 +114,7 @@ fn gaussian_controls_are_independent_across_seams() {
                             .unwrap()
                             .at([z as u64, 0, 0])
                             .unwrap();
-                        g.apply_windowed(src, &mut work, out).unwrap();
+                        g.convolve_windowed(src, &mut work, out).unwrap();
                     }
                     assert_eq!(dst, expected, "{opts:?}");
                 }
@@ -309,25 +304,26 @@ fn configured_gaussian_wide_reflections_and_partial_rows() {
         .collect();
     let slab = Window::slabs(shape, 2, &tiles).unwrap();
     for precision in [Precision::F32, Precision::F64] {
-        for boundary in [Boundary::Zero, Boundary::Reflect] {
-            let opts = GaussianOptions {
+        for boundary in [Boundary::default(), Boundary::Reflect] {
+            let opts = GaussianNumerics {
                 precision,
-                boundary,
                 rounding: Rounding::NearestEven,
-                ..GaussianOptions::ZYX_REFLECT
+                ..GaussianNumerics::FOUR_SIGMA_F64
             };
             for sigma in [[0., 0., 1.], [1., 0., 1.], [1., 1., 0.], [1.; 3]] {
-                let plan = Gaussian::with_options(sigma, Some([6, 3, 4]), opts).unwrap();
+                let plan = Gaussian::with_options(sigma, Some([6, 3, 4]), opts)
+                    .unwrap()
+                    .boundary(boundary);
                 let mut work = vec![0.; plan.required_workspace(shape).unwrap()];
                 let mut want = [0.; 142];
-                plan.apply_with_workspace(
+                plan.convolve_with_workspace(
                     View::new(&data, shape).unwrap(),
                     &mut work,
                     ViewMut::new(&mut want, shape).unwrap(),
                 )
                 .unwrap();
                 let mut actual = [99.; 142];
-                plan.apply_windowed(slab, &mut work, ViewMut::new(&mut actual, shape).unwrap())
+                plan.convolve_windowed(slab, &mut work, ViewMut::new(&mut actual, shape).unwrap())
                     .unwrap();
                 assert_eq!(actual.map(f64::to_bits), want.map(f64::to_bits));
             }

@@ -94,11 +94,12 @@ fn matrix_and_pca() {
     p.covariance_into(&mut m).unwrap();
     assert_eq!(m, [1., 0., 0., 0., 0., 0., 0., 0., 0.]);
     let mut v = [0.; 3];
-    p.solve_into(&mut [0.; 9], (&mut v, &mut m)).unwrap();
+    p.solve_with_workspace_into(&mut [0.; 9], (&mut v, &mut m))
+        .unwrap();
     assert_eq!(v, [1., 0., 0.]);
     let mut p = Pca::new(2).unwrap();
     p.update(&[&[0., 2.], &[0., 4.]]).unwrap();
-    p.solve_into(&mut [0.; 4], (&mut v[..2], &mut m[..4]))
+    p.solve_with_workspace_into(&mut [0.; 4], (&mut v[..2], &mut m[..4]))
         .unwrap();
     assert!((v[0] - 5.).abs() < 1e-10 && v[1].abs() < 1e-10);
 }

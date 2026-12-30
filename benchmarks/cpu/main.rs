@@ -4,7 +4,7 @@ mod allocations;
 mod fft;
 mod inputs;
 use chunkprocessing::{
-    intensity, maximum_windowed_into, reductions::Statistics, BinaryView, BinaryViewMut,
+    maximum_windowed_into, reductions::Statistics, BinaryView, BinaryViewMut,
     Comparison::GreaterOrEqual, PlaneWindow, Shape, View, ViewMut, Window,
 };
 use inputs::data;
@@ -205,14 +205,17 @@ fn linear(h: usize, w: usize, samples: usize, bandwidth_only: bool) {
     }
     let clipped: Vec<_> = x.iter().map(|&v| v.min(255) as u8).collect();
     measure("saturate_u16_u8", shape, 0, samples, &clipped, |d| {
-        intensity::saturating_cast_into(black_box(&x), d).unwrap()
+        View::new(black_box(&x), mask_shape)
+            .unwrap()
+            .saturating_cast_into(ViewMut::new(d, mask_shape).unwrap())
+            .unwrap()
     });
     let scaled: Vec<_> = x
         .iter()
         .map(|&v| ((v as f32) * 0.125).round_ties_even().min(255.) as u8)
         .collect();
     measure("stretch_u16_u8", shape, 0, samples, &scaled, |d| {
-        intensity::stretch_into(black_box(&x), [0., 2048.], [0., 256.], d).unwrap()
+        View::new(black_box(&x), mask_shape).unwrap().stretch_into([0.,2048.],[0.,256.],ViewMut::new(d,mask_shape).unwrap()).unwrap()
     });
     if x.len() <= 1 << 20 {
         let a: Vec<_> = x.iter().map(|&v| v as u8).collect();

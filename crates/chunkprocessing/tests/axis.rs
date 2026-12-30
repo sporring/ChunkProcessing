@@ -218,7 +218,7 @@ fn short_x_fused_edges_lanes_and_tails() {
         let mut dst = vec![123f32; n + 2];
         for taps in [&[0f32, 4097., 1.][..], &[1., 4097., 0., -0.5, 0.17]] {
             let r = taps.len() / 2;
-            for boundary in [Zero, Nearest] {
+            for boundary in [Constant(0.), Nearest] {
                 convolve_xy_plane_into(
                     View::new(src, Shape::new([3, w as u64]).unwrap()).unwrap(),
                     X,
@@ -231,7 +231,7 @@ fn short_x_fused_edges_lanes_and_tails() {
                     let mut sum = 0f32;
                     for (k, &t) in taps.iter().rev().enumerate() {
                         let j = (i % w + k) as isize - r as isize;
-                        if boundary == Zero && !(0..w as isize).contains(&j) {
+                        if boundary == Constant(0.) && !(0..w as isize).contains(&j) {
                             continue;
                         }
                         let x = j.clamp(0, w as isize - 1) as usize;

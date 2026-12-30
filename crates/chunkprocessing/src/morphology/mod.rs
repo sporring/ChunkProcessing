@@ -12,9 +12,10 @@ use crate::{region::Result, Boundary, ImageError, RankOutput, Scalar, Shape, Vie
 
 pub use ball::{Ball, BallPass, BinaryContrast, BinaryFilter, BinaryOp};
 pub use distance::{
-    distance_input_range, distance_scratch_for, edt_into, signed_distance_into,
-    signed_distance_planes_into, signed_distance_slab_into, signed_distance_windowed_into,
-    DistancePlanes, DistanceWorkspace,
+    distance_input_range, distance_scratch_for, edt_into, edt_with_workspace_into,
+    signed_distance_into, signed_distance_planes_into, signed_distance_slab_into,
+    signed_distance_windowed_into, signed_distance_with_workspace_into, DistancePlanes,
+    DistanceWorkspace,
 };
 pub use extrema::{
     extrema_output_into, extrema_output_windowed_into, maximum_into, maximum_windowed_into,
@@ -22,8 +23,9 @@ pub use extrema::{
 };
 pub use labeling::{
     boxes_into, boxes_rank_into, connected_components_into, connected_components_windowed_into,
-    edit_into, edit_windowed_into, label_into, label_windowed_into, label_workspace_len, Edit,
-    Label,
+    connected_components_with_workspace_into, edit_into, edit_windowed_into,
+    edit_with_workspace_into, label_into, label_windowed_into, label_with_workspace_into,
+    label_workspace_len, Edit, Label,
 };
 pub use labeling_slabs::{
     compact_labels, label_plane_into, merge_label_faces, remap_labels, slab_parent_len, LabelScan,
@@ -112,22 +114,36 @@ macro_rules! footprint_methods {
     (@one [$($generic:tt)*] $name:ident => $op:ident, $description:literal) => {
         #[doc = $description]
         ///
-        #[doc = concat!("Use [Operation::", stringify!($op), "] when calculating workspace for the complete image.")]
+        #[doc = concat!("For pooled storage use [Self::apply_with_workspace] with [Operation::", stringify!($op), "].")]
         ///
         /// # Arguments
         ///
         /// * `src` — Complete image in ZYX order.
-        /// * `work` — Scratch elements from `required_workspace` for this operation and shape.
         /// * `dst` — Writable image with the same shape as `src`.
         #[inline]
-        pub fn $name $($generic)* (&self, src: View<T,3>, work: &mut [T], dst: ViewMut<T,3>) -> crate::region::Result<()> {
-            self.apply(src, Operation::$op, work, dst)
+        pub fn $name $($generic)* (&self, src: View<T,3>, dst: ViewMut<T,3>) -> crate::region::Result<()> {
+            self.apply(src, Operation::$op, dst)
         }
     };
 }
 
 macro_rules! flat_methods {
     ($($generic:tt)*) => {
+        /// Filter the whole image, reserving only the scratch required by this operation.
+        /// Multipass filters may need up to one temporary volume.
+        ///
+        /// # Arguments
+        ///
+        /// * `src` — Complete image in ZYX order.
+        /// * `op` — Rank or morphological operation.
+        /// * `dst` — Writable image with the same shape as `src`.
+        #[inline]
+        pub fn apply $($generic)* (&self, src: View<T,3>, op: Operation, mut dst: ViewMut<T,3>) -> crate::region::Result<()> {
+            dense_pair(src, &mut dst)?;
+            let mut work = crate::types::filled(self.required_workspace(op, src.shape())?, T::default())?;
+            self.apply_with_workspace(src, op, &mut work, dst)
+        }
+
         footprint_methods! { [$($generic)*]
             minimum => Minimum, "Replace each sample with the lowest value in its neighborhood.",
             maximum => Maximum, "Replace each sample with the highest value in its neighborhood.",
@@ -185,7 +201,7 @@ fn dense_pair<'a, 'b, T, U>(
 }
 
 fn combine<T: Scalar>(
-    (boundary, cval): (Boundary, T),
+    boundary: Boundary<T>,
     plane: Option<&[T]>,
     out: &mut [T],
     w: usize,
@@ -209,13 +225,18 @@ fn combine<T: Scalar>(
                 .map(|q| &p[q * w..(q + 1) * w])
         }) else {
             for v in row {
-                *v = merge(*v, cval);
+                *v = merge(*v, boundary.fill());
             }
             continue;
         };
         // CPU tuning: contiguous X spans keep the boundary rule outside the interior loop.
         let border = |x: usize, v: &mut T| {
-            *v = merge(*v, boundary.offset(x, dx, w).map_or(cval, |q| source[q]));
+            *v = merge(
+                *v,
+                boundary
+                    .offset(x, dx, w)
+                    .map_or(boundary.fill(), |q| source[q]),
+            );
         };
         for (x, v) in row[..start.min(w)].iter_mut().enumerate() {
             border(x, v);

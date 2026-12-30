@@ -5,9 +5,7 @@ pub struct Neighborhood<'a, T> {
     /// Active displacements from the anchor in ZYX order.
     pub offsets: &'a [[i32; 3]],
     /// Border rule at the physical domain.
-    pub boundary: Boundary,
-    /// Exterior sample used by constant extension.
-    pub cval: T,
+    pub boundary: Boundary<T>,
 }
 
 impl<T: GreySample> Neighborhood<'_, T> {
@@ -63,7 +61,7 @@ impl<T: GreySample> Neighborhood<'_, T> {
     /// * `work` — Exclusive element storage sized by required_workspace for this operation and
     ///   shape. Reuse after the call returns.
     /// * `dst` — Writable view of the target shape, with one result per output position.
-    pub fn apply(
+    pub fn apply_with_workspace(
         &self,
         src: View<T, 3>,
         op: Operation,
@@ -117,7 +115,7 @@ impl<T: GreySample> Neighborhood<'_, T> {
                         &*buf
                     });
                     combine(
-                        (self.boundary, self.boundary.fill(self.cval)),
+                        self.boundary,
                         plane,
                         out,
                         w,
@@ -157,7 +155,7 @@ impl<T: GreySample> Neighborhood<'_, T> {
                 .offset(z, sign * dz as i64, d)
                 .map(|p| &src[p * h * w..(p + 1) * h * w]);
             combine(
-                (self.boundary, self.boundary.fill(self.cval)),
+                self.boundary,
                 plane,
                 out,
                 w,
@@ -166,6 +164,29 @@ impl<T: GreySample> Neighborhood<'_, T> {
                 max,
             );
         }
+    }
+
+    /// Select a footprint rank and convert once to the output type.
+    ///
+    /// # Arguments
+    ///
+    /// * `src` — Complete input view in logical array order. The last axis is X.
+    /// * `op` — Requested rank or morphology operation.
+    /// * `dst` — Writable view of the target shape, with one result per output position.
+    #[inline]
+    pub fn rank<U: RankOutput<T>>(
+        &self,
+        src: View<T, 3>,
+        op: Operation,
+        dst: ViewMut<U, 3>,
+    ) -> Result<()> {
+        let mut dst = dst;
+        dense_pair(src, &mut dst)?;
+        let mut work = crate::types::filled(
+            self.required_workspace(op, src.shape())?,
+            Default::default(),
+        )?;
+        self.rank_with_workspace(src, op, &mut work, dst)
     }
 
     /// Select a minimum, maximum or median within each footprint before converting the result to
@@ -178,7 +199,7 @@ impl<T: GreySample> Neighborhood<'_, T> {
     /// * `work` — Exclusive element storage sized by required_workspace for this operation and
     ///   shape. Reuse after the call returns.
     /// * `dst` — Writable view of the target shape, with one result per output position.
-    pub fn rank<U: RankOutput<T>>(
+    pub fn rank_with_workspace<U: RankOutput<T>>(
         &self,
         src: View<T, 3>,
         op: Operation,
@@ -221,7 +242,7 @@ impl<T: GreySample> Neighborhood<'_, T> {
                     };
                     let Some(source) = source else {
                         for v in &mut *best {
-                            *v = merge(*v, self.boundary.fill(self.cval));
+                            *v = merge(*v, self.boundary.fill());
                         }
                         continue;
                     };
@@ -236,7 +257,7 @@ impl<T: GreySample> Neighborhood<'_, T> {
                         let value = self
                             .boundary
                             .offset(x + j, dx, w)
-                            .map_or(self.boundary.fill(self.cval), |q| source[q]);
+                            .map_or(self.boundary.fill(), |q| source[q]);
                         *v = merge(*v, value);
                     };
                     for (j, v) in best[..lo].iter_mut().enumerate() {
@@ -305,7 +326,7 @@ impl<T: GreySample> Neighborhood<'_, T> {
                             .offset(x, dx.into(), w)
                             .and_then(|q| src.get(*row + q))
                             .copied()
-                            .unwrap_or(self.boundary.fill(self.cval));
+                            .unwrap_or(self.boundary.fill());
                     }
                     out[x] = U::finish(T::select_middle(work));
                 }
@@ -321,10 +342,7 @@ impl<T: GreySample> Neighborhood<'_, T> {
                 let interior = |rows: &[usize], work: &mut [T], out: &mut [U]| {
                     for (x, v) in out.iter_mut().enumerate() {
                         for (sample, row) in work.iter_mut().zip(rows.iter()) {
-                            *sample = src
-                                .get(*row + x)
-                                .copied()
-                                .unwrap_or(self.boundary.fill(self.cval));
+                            *sample = src.get(*row + x).copied().unwrap_or(self.boundary.fill());
                         }
                         *v = U::finish(T::select_middle(work));
                     }

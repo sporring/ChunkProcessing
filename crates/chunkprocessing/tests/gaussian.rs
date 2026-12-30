@@ -1,6 +1,6 @@
 use chunkprocessing::*;
-const XYZ_ZERO: GaussianOptions = GaussianOptions::XYZ_ZERO;
-const ZYX_REFLECT: GaussianOptions = GaussianOptions::ZYX_REFLECT;
+const COMPACT_F32: GaussianNumerics = GaussianNumerics::COMPACT_F32;
+const FOUR_SIGMA_F64: GaussianNumerics = GaussianNumerics::FOUR_SIGMA_F64;
 
 #[test]
 fn explicit_identity_copies_only_the_requested_slab_bit_for_bit() {
@@ -13,14 +13,19 @@ fn explicit_identity_copies_only_the_requested_slab_bit_for_bit() {
     let src = Window::slabs(shape, 0, &views).unwrap();
     let values = [0u16, u16::MAX, 1, 237];
     let ints = Window::singleton(shape, View::new(&values, dims).unwrap().at(at).unwrap()).unwrap();
-    for mode in [XYZ_ZERO, ZYX_REFLECT] {
+    for (mode, edge) in [
+        (COMPACT_F32, Boundary::default()),
+        (FOUR_SIGMA_F64, Boundary::Reflect),
+    ] {
         for radius in [None, Some([4, 3, 2])] {
-            let plan = Gaussian::with_options([-0., 0., -0.], radius, mode).unwrap();
+            let plan = Gaussian::with_options([-0., 0., -0.], radius, mode)
+                .unwrap()
+                .boundary(edge);
             assert!(plan.is_identity());
             assert_eq!(plan.radii(), [0; 3]);
             assert_eq!(plan.required_workspace(shape).unwrap(), 0);
             let mut out = [9.; 6];
-            plan.apply_windowed::<f32>(
+            plan.convolve_windowed::<f32>(
                 src,
                 &mut [],
                 ViewMut::strided(&mut out, dims, [6, 3, 1])
@@ -43,10 +48,10 @@ fn explicit_identity_copies_only_the_requested_slab_bit_for_bit() {
             assert_eq!(input.map(f32::to_bits), bits);
             let mut result = [9; 4];
             assert!(plan
-                .apply_windowed::<u16>(ints, &mut [], ViewMut::new(&mut result, dims).unwrap())
+                .convolve_windowed::<u16>(ints, &mut [], ViewMut::new(&mut result, dims).unwrap())
                 .is_err());
             assert_eq!(result, [9; 4]);
-            plan.apply_windowed::<u16>(
+            plan.convolve_windowed::<u16>(
                 ints,
                 &mut [],
                 ViewMut::new(&mut result, dims).unwrap().at(at).unwrap(),
@@ -76,11 +81,16 @@ fn y_only_ignores_absent_z_halo_and_keeps_real_borders() {
             .unwrap(),
     ];
     let src = Window::slabs(Shape::new([7, 3, 1]).unwrap(), 0, &parts).unwrap();
-    for mode in [XYZ_ZERO, ZYX_REFLECT] {
-        let plan = Gaussian::with_options([0., 1., 0.], Some([8, 1, 7]), mode).unwrap();
+    for (mode, edge) in [
+        (COMPACT_F32, Boundary::default()),
+        (FOUR_SIGMA_F64, Boundary::Reflect),
+    ] {
+        let plan = Gaussian::with_options([0., 1., 0.], Some([8, 1, 7]), mode)
+            .unwrap()
+            .boundary(edge);
         assert_eq!(plan.radii(), [0, 1, 0]);
         let mut out = [9.; 9];
-        plan.apply_windowed::<f32>(
+        plan.convolve_windowed::<f32>(
             src,
             &mut [],
             ViewMut::new(&mut out, Shape::new([3, 3, 1]).unwrap())
@@ -119,14 +129,25 @@ fn all_axis_subsets_across_grid_seams_match_typed_one_tap_controls() {
     }
     let grid = Window::grid(shape, Shape::new([1, 3, 4]).unwrap(), &parts).unwrap();
     let dense = Window::whole(&data, s).unwrap();
-    for mode in [XYZ_ZERO, ZYX_REFLECT] {
+    for (mode, edge) in [
+        (COMPACT_F32, Boundary::default()),
+        (FOUR_SIGMA_F64, Boundary::Reflect),
+    ] {
         for mask in 0..8 {
             let radii = [4, 2, 1].map(|bit| usize::from(mask & bit != 0));
-            let plan = Gaussian::with_options(radii.map(|v| v as f64), Some([1; 3]), mode).unwrap();
-            let control = Gaussian::with_options([1.; 3], Some(radii), mode).unwrap();
+            let plan = Gaussian::with_options(radii.map(|v| v as f64), Some([1; 3]), mode)
+                .unwrap()
+                .boundary(edge);
+            let control = Gaussian::with_options([1.; 3], Some(radii), mode)
+                .unwrap()
+                .boundary(edge);
             let mut expected = [0; 105];
             control
-                .apply_windowed::<u16>(dense, &mut [0; 84], ViewMut::new(&mut expected, s).unwrap())
+                .convolve_windowed::<u16>(
+                    dense,
+                    &mut [0; 84],
+                    ViewMut::new(&mut expected, s).unwrap(),
+                )
                 .unwrap();
             let count = plan.required_workspace(shape).unwrap();
             let planes = match mode.order {
@@ -140,7 +161,8 @@ fn all_axis_subsets_across_grid_seams_match_typed_one_tap_controls() {
                 .unwrap()
                 .at([1, 0, 0])
                 .unwrap();
-            plan.apply_windowed::<u16>(grid, &mut scratch, dst).unwrap();
+            plan.convolve_windowed::<u16>(grid, &mut scratch, dst)
+                .unwrap();
             assert_eq!(out, expected[21..84], "{mode:?} {mask}");
         }
     }
@@ -184,8 +206,10 @@ fn planning_checks_width_even_for_identity_and_preserves_positive_rounding() {
     let input = [46155u16, 32012, 29087];
     let mut out = [0; 3];
     let shape = Shape::new([1, 1, 3]).unwrap();
-    let plan = Gaussian::with_options([1.; 3], Some([0, 0, 1]), XYZ_ZERO).unwrap();
-    plan.apply_windowed::<u16>(
+    let plan = Gaussian::with_options([1.; 3], Some([0, 0, 1]), COMPACT_F32)
+        .unwrap()
+        .boundary(Boundary::default());
+    plan.convolve_windowed::<u16>(
         Window::whole(&input, shape).unwrap(),
         &mut [0; 6],
         ViewMut::new(&mut out, shape).unwrap(),
@@ -248,16 +272,16 @@ fn reflected_x_only_walks_split_rows_in_both_directions() {
             })
             .collect();
         let grid = Window::grid(s, Shape::new([1, 1, tile]).unwrap(), &views).unwrap();
-        let plan = Gaussian::with_options([0., 0., 4.], Some([1, 1, 19]), ZYX_REFLECT).unwrap();
+        let plan = Gaussian::with_options([0., 0., 4.], Some([1, 1, 19]), FOUR_SIGMA_F64).unwrap();
         let mut expected = vec![0; input.len()];
         let mut actual = expected.clone();
-        plan.apply_windowed::<u16>(
+        plan.convolve_windowed::<u16>(
             Window::whole(&input, s).unwrap(),
             &mut [],
             ViewMut::new(&mut expected, s).unwrap(),
         )
         .unwrap();
-        plan.apply_windowed::<u16>(grid, &mut [], ViewMut::new(&mut actual, s).unwrap())
+        plan.convolve_windowed::<u16>(grid, &mut [], ViewMut::new(&mut actual, s).unwrap())
             .unwrap();
         assert_eq!(actual, expected);
     }
@@ -273,7 +297,7 @@ fn reflected_fma_matches_across_axes_and_split_rows() {
             dims[axis] = 131;
             let mut sigma = [0.; 3];
             sigma[axis] = 3.;
-            let plan = Gaussian::with_options(sigma, Some([r; 3]), ZYX_REFLECT).unwrap();
+            let plan = Gaussian::with_options(sigma, Some([r; 3]), FOUR_SIGMA_F64).unwrap();
             let parts: Vec<_> = line
                 .chunks(13)
                 .enumerate()
@@ -294,7 +318,7 @@ fn reflected_fma_matches_across_axes_and_split_rows() {
                 split,
             ] {
                 let mut out = vec![0.; line.len()];
-                plan.apply_windowed(
+                plan.convolve_windowed(
                     src,
                     &mut [],
                     ViewMut::new(&mut out, Shape::new(dims).unwrap()).unwrap(),
@@ -318,9 +342,9 @@ fn reflected_radius_zero_starts_with_positive_zero_on_all_axes() {
     for axis in 0..3 {
         let mut sigma = [0.; 3];
         sigma[axis] = 1.;
-        let plan = Gaussian::with_options(sigma, Some([0; 3]), ZYX_REFLECT).unwrap();
+        let plan = Gaussian::with_options(sigma, Some([0; 3]), FOUR_SIGMA_F64).unwrap();
         let mut out = [-1.; 1];
-        plan.apply_windowed(
+        plan.convolve_windowed(
             Window::whole(&[-0.0f64], Shape::new([1; 3]).unwrap()).unwrap(),
             &mut [],
             ViewMut::new(&mut out, Shape::new([1; 3]).unwrap()).unwrap(),
@@ -376,10 +400,15 @@ fn pitched_z_owners_and_split_rows_agree_on_all_first_passes() {
         .unwrap()
     });
     let split = Window::slabs(dense.shape(), 2, &parts).unwrap();
-    for mode in [XYZ_ZERO, ZYX_REFLECT] {
+    for (mode, edge) in [
+        (COMPACT_F32, Boundary::default()),
+        (FOUR_SIGMA_F64, Boundary::Reflect),
+    ] {
         for mask in 0..8 {
             let sigma = std::array::from_fn(|i| if mask & (1 << i) == 0 { 0. } else { 1.2 });
-            let plan = Gaussian::with_options(sigma, Some([6, 2, 4]), mode).unwrap();
+            let plan = Gaussian::with_options(sigma, Some([6, 2, 4]), mode)
+                .unwrap()
+                .boundary(edge);
             let run = |s| {
                 let mut out = vec![-999.; 210 * 3];
                 let dst = ViewMut::strided(&mut out, Shape::new([3, 3, 67]).unwrap(), [210, 70, 1])
@@ -387,7 +416,7 @@ fn pitched_z_owners_and_split_rows_agree_on_all_first_passes() {
                     .at([1, 0, 0])
                     .unwrap();
                 let mut work = vec![0.; plan.required_workspace(dense.shape()).unwrap()];
-                plan.apply_windowed(s, &mut work, dst).unwrap();
+                plan.convolve_windowed(s, &mut work, dst).unwrap();
                 assert!(out
                     .as_chunks::<70>()
                     .0
@@ -418,10 +447,15 @@ fn wide_z_support_handles_missing_coverage_and_partial_output() {
         .collect();
     let full = Window::slabs(shape, 0, &views).unwrap();
     let missing = Window::slabs(shape, 0, &views[..11]).unwrap();
-    for mode in [XYZ_ZERO, ZYX_REFLECT] {
-        let g = Gaussian::with_options([2., 0., 0.], Some([5, 0, 0]), mode).unwrap();
+    for (mode, edge) in [
+        (COMPACT_F32, Boundary::default()),
+        (FOUR_SIGMA_F64, Boundary::Reflect),
+    ] {
+        let g = Gaussian::with_options([2., 0., 0.], Some([5, 0, 0]), mode)
+            .unwrap()
+            .boundary(edge);
         let mut out = [-1.; 13];
-        g.apply_windowed(
+        g.convolve_windowed(
             full,
             &mut [],
             ViewMut::new(&mut out, Shape::new([13, 1, 1]).unwrap()).unwrap(),
@@ -429,7 +463,7 @@ fn wide_z_support_handles_missing_coverage_and_partial_output() {
         .unwrap();
         let mut part = [-1.; 7];
         let run = |s, v: &mut [f32]| {
-            g.apply_windowed(
+            g.convolve_windowed(
                 s,
                 &mut [],
                 ViewMut::new(v, Shape::new([7, 1, 1]).unwrap())

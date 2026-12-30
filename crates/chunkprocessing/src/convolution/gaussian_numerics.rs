@@ -1,4 +1,5 @@
-use crate::Boundary;
+#[cfg(doc)]
+use super::Gaussian;
 
 /// Order of the active one-dimensional passes. Parameters remain ZYX.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -36,13 +37,13 @@ pub enum GaussianSupport {
     FourSigma,
 }
 
-/// Independent choices for [super::Gaussian::with_options].
+/// Choose how [Gaussian::with_options] constructs the kernel and evaluates each pass.
+/// Both presets use zero at physical edges unless you change the filter with
+/// [Gaussian::boundary] or [Gaussian::boundaries].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct GaussianOptions {
+pub struct GaussianNumerics {
     /// Pass scheduling, independent of coefficient storage.
     pub order: PassOrder,
-    /// Physical exterior at each pass.
-    pub boundary: Boundary,
     /// Precision for coefficients and sums.
     pub precision: Precision,
     /// Integer conversion at the end of each pass.
@@ -51,20 +52,18 @@ pub struct GaussianOptions {
     pub support: GaussianSupport,
 }
 
-impl GaussianOptions {
-    /// Compact Float32 smoothing with nearest-even stores, as used for structure tensors.
-    pub const XYZ_ZERO: Self = Self {
+impl GaussianNumerics {
+    /// Filter X, Y, then Z with compact support, Float32 arithmetic and nearest-even integer stores.
+    pub const COMPACT_F32: Self = Self {
         order: PassOrder::Xyz,
-        boundary: Boundary::Zero,
         precision: Precision::F32,
         rounding: Rounding::NearestEven,
         support: GaussianSupport::Compact,
     };
 
-    /// Four-sigma Float64 smoothing with truncating stores for the whole-array adapters.
-    pub const ZYX_REFLECT: Self = Self {
+    /// Filter Z, Y, then X with four-sigma support, Float64 arithmetic and truncating integer stores. This is the default.
+    pub const FOUR_SIGMA_F64: Self = Self {
         order: PassOrder::Zyx,
-        boundary: Boundary::Reflect,
         precision: Precision::F64,
         rounding: Rounding::Truncate,
         support: GaussianSupport::FourSigma,
@@ -77,22 +76,8 @@ impl GaussianOptions {
     }
 }
 
-impl Default for GaussianOptions {
+impl Default for GaussianNumerics {
     fn default() -> Self {
-        Self::ZYX_REFLECT
+        Self::FOUR_SIGMA_F64
     }
-}
-
-/// Parameters of a separable sampled Gaussian derivative.
-pub struct GaussianDerivative {
-    /// Standard deviations in ZYX order. Zero skips the pass.
-    pub sigma: [f64; 3],
-    /// Optional support radii along Z, Y and X.
-    pub radius: Option<[usize; 3]>,
-    /// Derivative order 0 through 6 per axis. At least one must be nonzero for derivatives. Use all zeros for propagation-only smoothing.
-    pub orders: [u8; 3],
-    /// Axis and boundary pairs in execution order, including skipped axes.
-    pub passes: [(usize, Boundary); 3],
-    /// Exterior sample used by constant extension.
-    pub cval: f64,
 }

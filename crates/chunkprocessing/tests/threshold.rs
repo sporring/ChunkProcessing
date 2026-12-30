@@ -107,7 +107,7 @@ fn flat_views_exclude_pool_tails_and_reject_global_offsets() {
 
 #[test]
 fn scalar_and_pair_comparisons_share_partial_order_across_layouts() -> Result<(), ImageError> {
-    use chunkprocessing::{intensity::compare_into, types::Comparison::*, BinaryViewMut, Window};
+    use chunkprocessing::{types::Comparison::*, BinaryViewMut, Window};
     let samples = [f32::NEG_INFINITY, -0.0, 0.0, f32::INFINITY, f32::NAN];
     let shape = Shape::new([5])?;
     let src = View::new(&samples, shape)?;
@@ -138,7 +138,7 @@ fn scalar_and_pair_comparisons_share_partial_order_across_layouts() -> Result<()
             window.compare_into(level, op, ViewMut::new(&mut out, shape)?)?;
             assert_eq!(out, mask);
             out.fill(9);
-            compare_into(&samples, &rhs, op, &mut out)?;
+            src.compare_into(View::new(&rhs, shape)?, op, ViewMut::new(&mut out, shape)?)?;
             assert_eq!(out, mask);
             let mut packed = [u64::MAX];
             src.compare_into(level, op, BinaryViewMut::packed(&mut packed, shape)?)?;

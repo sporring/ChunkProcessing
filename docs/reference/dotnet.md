@@ -70,7 +70,7 @@ Synchronous numerical kernels. Keep active inputs alive and writable spans disjo
 - `MaxMedianRadius` — Largest representable radius. Validate the required scratch before allocation.
 - `ApiRevision` — Numerical contract implemented by this managed binding.
 - `UnavailableReason` — Cached initialization failure, or null for a compatible numerical library.
-- `IsAvailable` — True for ABI 2, a sufficient API revision and all required numerical exports.
+- `IsAvailable` — True for ABI 3, a sufficient API revision and all required numerical exports.
 
 - [AccumulateBinnedInto](#nativeaccumulatebinnedinto) · [AccumulateHistogramInto](#nativeaccumulatehistograminto) · [AccumulateProjection](#nativeaccumulateprojection) · [AddNormalInto](#nativeaddnormalinto) · [AddPoissonInto](#nativeaddpoissoninto)
 - [AffineInto](#nativeaffineinto) · [AffineWindowInto](#nativeaffinewindowinto) · [ArithmeticInto](#nativearithmeticinto) · [AxisInputRange](#nativeaxisinputrange) · [BinaryPlan](#nativebinaryplan)
@@ -728,7 +728,9 @@ public static void ConvolveAxisInto<T, K>(
     ReadOnlySpan<T> src,
     Axis axis,
     ReadOnlySpan<K> weights,
-    Span<T> dst) where T : unmanaged where K : unmanaged
+    Span<T> dst,
+    Boundary boundary = Boundary.Zero,
+    double cval = 0) where T : unmanaged where K : unmanaged
 ```
 
 - `shape` — Logical depth, height and width in pixels, including planes outside this call.
@@ -736,6 +738,8 @@ public static void ConvolveAxisInto<T, K>(
 - `axis` — Spatial axis along which to sample.
 - `weights` — Odd-length kernel reversed about its middle tap for convolution.
 - `dst` — Writable result, disjoint from the inputs and workspace.
+- `boundary` — Physical exterior rule, zero by default.
+- `cval` — Finite sample for constant extension.
 
 ### `Native.ConvolveAxisPlaneInto`
 
@@ -934,7 +938,8 @@ public static void ConvolveAxisPlaneInto(
     Axis axis,
     ReadOnlySpan<float> taps,
     PlaneBoundary boundary,
-    Span<float> dst)
+    Span<float> dst,
+    float cval = 0)
 ```
 
 Full XY plane only. For Z use the independent plane table overload.
@@ -945,6 +950,7 @@ Full XY plane only. For Z use the independent plane table overload.
 - `taps` — Odd-length kernel reversed about its middle tap for convolution.
 - `boundary` — How to extend the image at a physical XY edge.
 - `dst` — Writable result, disjoint from the inputs and workspace.
+- `cval` — Finite sample for constant extension.
 
 ### `Native.ConvolveAxisWindowInto`
 
@@ -958,7 +964,9 @@ public static void ConvolveAxisWindowInto<T, K>(
     Axis axis,
     ReadOnlySpan<K> weights,
     Span<T> dst,
-    Span<byte> workspace = default) where T : unmanaged where K : unmanaged
+    Span<byte> workspace = default,
+    Boundary boundary = Boundary.Zero,
+    double cval = 0) where T : unmanaged where K : unmanaged
 ```
 
 - `shape` — Logical depth, height and width in pixels, including planes outside this call.
@@ -968,6 +976,8 @@ public static void ConvolveAxisWindowInto<T, K>(
 - `weights` — Odd-length kernel reversed about its middle tap for convolution.
 - `dst` — Writable result, disjoint from the inputs and workspace.
 - `workspace` — Eight-byte-aligned bytes from WindowWorkspaceBytes(slabs.Length). Omit only if the result is zero.
+- `boundary` — Physical exterior rule, zero by default.
+- `cval` — Finite sample for constant extension.
 
 ### `Native.ConvolveInto`
 
@@ -979,7 +989,9 @@ public static void ConvolveInto<T, K>(
     ReadOnlySpan<T> src,
     Shape3 kernel,
     ReadOnlySpan<K> weights,
-    Span<T> dst) where T : unmanaged where K : unmanaged
+    Span<T> dst,
+    Boundary boundary = Boundary.Zero,
+    double cval = 0) where T : unmanaged where K : unmanaged
 ```
 
 - `shape` — Logical depth, height and width in pixels, including planes outside this call.
@@ -987,6 +999,8 @@ public static void ConvolveInto<T, K>(
 - `kernel` — Odd depth, height and width of the coefficient array.
 - `weights` — ZYX kernel coefficients. A tap at offset d multiplies the sample at p − d.
 - `dst` — Writable result, disjoint from the inputs and workspace.
+- `boundary` — Physical exterior rule, zero by default.
+- `cval` — Finite sample for constant extension.
 
 ### `Native.ConvolvePlaneInto`
 
@@ -1220,7 +1234,9 @@ public static void ConvolveWindowInto<T, K>(
     Shape3 kernel,
     ReadOnlySpan<K> weights,
     Span<T> dst,
-    Span<byte> workspace = default) where T : unmanaged where K : unmanaged
+    Span<byte> workspace = default,
+    Boundary boundary = Boundary.Zero,
+    double cval = 0) where T : unmanaged where K : unmanaged
 ```
 
 - `shape` — Logical depth, height and width in pixels, including planes outside this call.
@@ -1230,10 +1246,12 @@ public static void ConvolveWindowInto<T, K>(
 - `weights` — ZYX kernel coefficients. A tap at offset d multiplies the sample at p − d.
 - `dst` — Writable result, disjoint from the inputs and workspace.
 - `workspace` — Eight-byte-aligned bytes from WindowWorkspaceBytes(slabs.Length). Omit only if the result is zero.
+- `boundary` — Physical exterior rule, zero by default.
+- `cval` — Finite sample for constant extension.
 
 ### `Native.CorrelateInto`
 
-Cross-correlate a volume with an odd ZYX kernel in stored order using zero outside the image. Use disjoint source and destination spans.
+Cross-correlate a volume with an odd ZYX kernel in stored order with selectable exterior. Use disjoint source and destination spans.
 
 ```csharp
 public static void CorrelateInto(
@@ -1241,7 +1259,9 @@ public static void CorrelateInto(
     ReadOnlySpan<byte> src,
     Shape3 kernel,
     ReadOnlySpan<float> weights,
-    Span<byte> dst)
+    Span<byte> dst,
+    Boundary boundary = Boundary.Zero,
+    double cval = 0)
 ```
 
 <details><summary>Show 7 other overloads</summary>
@@ -1252,43 +1272,57 @@ public static void CorrelateInto(
     ReadOnlySpan<sbyte> src,
     Shape3 kernel,
     ReadOnlySpan<float> weights,
-    Span<sbyte> dst)
+    Span<sbyte> dst,
+    Boundary boundary = Boundary.Zero,
+    double cval = 0)
 public static void CorrelateInto(
     Shape3 shape,
     ReadOnlySpan<ushort> src,
     Shape3 kernel,
     ReadOnlySpan<float> weights,
-    Span<ushort> dst)
+    Span<ushort> dst,
+    Boundary boundary = Boundary.Zero,
+    double cval = 0)
 public static void CorrelateInto(
     Shape3 shape,
     ReadOnlySpan<short> src,
     Shape3 kernel,
     ReadOnlySpan<float> weights,
-    Span<short> dst)
+    Span<short> dst,
+    Boundary boundary = Boundary.Zero,
+    double cval = 0)
 public static void CorrelateInto(
     Shape3 shape,
     ReadOnlySpan<uint> src,
     Shape3 kernel,
     ReadOnlySpan<float> weights,
-    Span<uint> dst)
+    Span<uint> dst,
+    Boundary boundary = Boundary.Zero,
+    double cval = 0)
 public static void CorrelateInto(
     Shape3 shape,
     ReadOnlySpan<int> src,
     Shape3 kernel,
     ReadOnlySpan<float> weights,
-    Span<int> dst)
+    Span<int> dst,
+    Boundary boundary = Boundary.Zero,
+    double cval = 0)
 public static void CorrelateInto(
     Shape3 shape,
     ReadOnlySpan<float> src,
     Shape3 kernel,
     ReadOnlySpan<float> weights,
-    Span<float> dst)
+    Span<float> dst,
+    Boundary boundary = Boundary.Zero,
+    double cval = 0)
 public static void CorrelateInto(
     Shape3 shape,
     ReadOnlySpan<double> src,
     Shape3 kernel,
     ReadOnlySpan<double> weights,
-    Span<double> dst)
+    Span<double> dst,
+    Boundary boundary = Boundary.Zero,
+    double cval = 0)
 ```
 
 </details>
@@ -1298,6 +1332,8 @@ public static void CorrelateInto(
 - `kernel` — Odd depth, height and width of the coefficient array.
 - `weights` — Coefficients in ZYX sampling order, centered on the output sample.
 - `dst` — Writable result, disjoint from the inputs and workspace.
+- `boundary` — Physical edge rule. Defaults to zero. Periodic wraps to the opposite edge.
+- `cval` — Exterior sample for Boundary.Constant. Other rules ignore it.
 
 ### `Native.CorrelateWindowInto`
 
@@ -1311,7 +1347,9 @@ public static void CorrelateWindowInto<T, K>(
     Shape3 kernel,
     ReadOnlySpan<K> weights,
     Span<T> dst,
-    Span<byte> workspace = default) where T : unmanaged where K : unmanaged
+    Span<byte> workspace = default,
+    Boundary boundary = Boundary.Zero,
+    double cval = 0) where T : unmanaged where K : unmanaged
 ```
 
 - `shape` — Logical depth, height and width in pixels, including planes outside this call.
@@ -1321,6 +1359,8 @@ public static void CorrelateWindowInto<T, K>(
 - `weights` — Coefficients in ZYX sampling order, centered on the output sample.
 - `dst` — Writable result, disjoint from the inputs and workspace.
 - `workspace` — Eight-byte-aligned bytes from WindowWorkspaceBytes(slabs.Length). Omit only if the result is zero.
+- `boundary` — Physical exterior rule, zero by default.
+- `cval` — Finite sample for constant extension.
 
 ### `Native.CountPacked`
 
@@ -1433,7 +1473,7 @@ public static void Cross3Into(
 
 ### `Native.DerivativeInto`
 
-Estimate a first through sixth partial derivative along the selected axis, treating samples outside the volume as zero.
+Estimate a first through sixth partial derivative along the selected axis, treating samples outside the volume as zero. A unit ramp has first derivative +1 in the interior.
 
 ```csharp
 public static void DerivativeInto(
@@ -1452,7 +1492,7 @@ public static void DerivativeInto(
 
 ### `Native.DerivativeWindowInto`
 
-Estimate a first through sixth partial derivative along the selected axis, treating samples outside the volume as zero. Supply full-XY slabs and descriptor workspace as needed.
+Estimate a first through sixth partial derivative along the selected axis, treating samples outside the volume as zero. A unit ramp has first derivative +1 in the interior. Supply full-XY slabs and descriptor workspace as needed.
 
 ```csharp
 public static void DerivativeWindowInto(
@@ -1903,7 +1943,7 @@ public static void Euler2DInto(
 
 ### `Native.GaussianZyxInto`
 
-Smooth the volume with a Gaussian filter in ZYX order using Float64 sums and reflection by default. Supply three scales in samples. Zero skips an axis. Radius defaults to floor(4*sigma + 0.5). Integer results truncate toward zero after each pass. Provide one XY scratch plane per active axis after the first.
+Smooth the volume with a Gaussian filter in ZYX order using Float64 sums and zero exterior by default. Supply three scales in samples. Zero skips an axis. Radius defaults to floor(4*sigma + 0.5). Integer results truncate toward zero after each pass. Provide one XY scratch plane per active axis after the first.
 
 ```csharp
 public static void GaussianZyxInto(
@@ -1913,7 +1953,8 @@ public static void GaussianZyxInto(
     Span<byte> dst,
     Span<byte> scratch,
     ReadOnlySpan<ulong> radius = default,
-    Boundary boundary = Boundary.Reflect)
+    Boundary boundary = Boundary.Zero,
+    double cval = 0)
 ```
 
 <details><summary>Show 7 other overloads</summary>
@@ -1926,7 +1967,8 @@ public static void GaussianZyxInto(
     Span<sbyte> dst,
     Span<sbyte> scratch,
     ReadOnlySpan<ulong> radius = default,
-    Boundary boundary = Boundary.Reflect)
+    Boundary boundary = Boundary.Zero,
+    double cval = 0)
 public static void GaussianZyxInto(
     Shape3 shape,
     ReadOnlySpan<ushort> src,
@@ -1934,7 +1976,8 @@ public static void GaussianZyxInto(
     Span<ushort> dst,
     Span<ushort> scratch,
     ReadOnlySpan<ulong> radius = default,
-    Boundary boundary = Boundary.Reflect)
+    Boundary boundary = Boundary.Zero,
+    double cval = 0)
 public static void GaussianZyxInto(
     Shape3 shape,
     ReadOnlySpan<short> src,
@@ -1942,7 +1985,8 @@ public static void GaussianZyxInto(
     Span<short> dst,
     Span<short> scratch,
     ReadOnlySpan<ulong> radius = default,
-    Boundary boundary = Boundary.Reflect)
+    Boundary boundary = Boundary.Zero,
+    double cval = 0)
 public static void GaussianZyxInto(
     Shape3 shape,
     ReadOnlySpan<uint> src,
@@ -1950,7 +1994,8 @@ public static void GaussianZyxInto(
     Span<uint> dst,
     Span<uint> scratch,
     ReadOnlySpan<ulong> radius = default,
-    Boundary boundary = Boundary.Reflect)
+    Boundary boundary = Boundary.Zero,
+    double cval = 0)
 public static void GaussianZyxInto(
     Shape3 shape,
     ReadOnlySpan<int> src,
@@ -1958,7 +2003,8 @@ public static void GaussianZyxInto(
     Span<int> dst,
     Span<int> scratch,
     ReadOnlySpan<ulong> radius = default,
-    Boundary boundary = Boundary.Reflect)
+    Boundary boundary = Boundary.Zero,
+    double cval = 0)
 public static void GaussianZyxInto(
     Shape3 shape,
     ReadOnlySpan<float> src,
@@ -1966,7 +2012,8 @@ public static void GaussianZyxInto(
     Span<float> dst,
     Span<float> scratch,
     ReadOnlySpan<ulong> radius = default,
-    Boundary boundary = Boundary.Reflect)
+    Boundary boundary = Boundary.Zero,
+    double cval = 0)
 public static void GaussianZyxInto(
     Shape3 shape,
     ReadOnlySpan<double> src,
@@ -1974,7 +2021,8 @@ public static void GaussianZyxInto(
     Span<double> dst,
     Span<double> scratch,
     ReadOnlySpan<ulong> radius = default,
-    Boundary boundary = Boundary.Reflect)
+    Boundary boundary = Boundary.Zero,
+    double cval = 0)
 ```
 
 </details>
@@ -1985,11 +2033,12 @@ public static void GaussianZyxInto(
 - `dst` — Writable result, disjoint from the inputs and workspace.
 - `scratch` — One XY plane per active axis after the first, in the sample type.
 - `radius` — Three ZYX half widths, or an empty span for automatic support.
-- `boundary` — Physical edge rule. Periodic wraps to the opposite edge. Constant supplies zero.
+- `boundary` — Physical edge rule. Defaults to zero. Periodic wraps to the opposite edge.
+- `cval` — Exterior sample for Boundary.Constant. Other rules ignore it.
 
 ### `Native.GaussianZyxWindowInto`
 
-Smooth the requested planes with a Gaussian filter along Z, Y and X, reflecting at the image edges by default. Supply the same triples and scratch as GaussianZyxInto.
+Smooth the requested planes with a Gaussian filter along Z, Y and X, using zero outside the image by default. Supply the same triples and scratch as GaussianZyxInto.
 
 ```csharp
 public static void GaussianZyxWindowInto<T>(
@@ -2001,7 +2050,8 @@ public static void GaussianZyxWindowInto<T>(
     Span<T> scratch,
     ReadOnlySpan<ulong> radius = default,
     Span<byte> workspace = default,
-    Boundary boundary = Boundary.Reflect) where T : unmanaged
+    Boundary boundary = Boundary.Zero,
+    double cval = 0) where T : unmanaged
 ```
 
 - `shape` — Logical depth, height and width in pixels, including planes outside this call.
@@ -2013,10 +2063,11 @@ public static void GaussianZyxWindowInto<T>(
 - `radius` — ZYX half widths or an empty span for automatic support.
 - `workspace` — Eight-byte-aligned bytes from WindowWorkspaceBytes(slabs.Length). Omit only if the result is zero.
 - `boundary` — Physical edge rule. Supply all Z planes when periodic support crosses an end.
+- `cval` — Finite sample for constant extension.
 
 ### `Native.GradientInto`
 
-Estimate how quickly intensity changes along X, Y and Z at each voxel. Each component uses (previous − next) / 2. The Z exterior is zero.
+Estimate how quickly intensity changes along X, Y and Z at each voxel. Each component uses (next − previous) / 2. The Z exterior is zero.
 
 ```csharp
 public static void GradientInto(
@@ -2025,7 +2076,8 @@ public static void GradientInto(
     Span<float> dx,
     Span<float> dy,
     Span<float> dz,
-    PlaneBoundary boundary = PlaneBoundary.Zero)
+    PlaneBoundary boundary = PlaneBoundary.Zero,
+    float cval = 0)
 ```
 
 - `shape` — Logical depth, height and width in pixels, including planes outside this call.
@@ -2034,10 +2086,11 @@ public static void GradientInto(
 - `dy` — Writable Y derivative, one value per output sample.
 - `dz` — Writable Z derivative, one value per output sample.
 - `boundary` — How to extend the image at a physical XY edge.
+- `cval` — Finite sample for constant XY extension.
 
 ### `Native.GradientPlaneInto`
 
-Estimate the X, Y and Z components of the intensity gradient on one plane of a smoothed volume. A unit rise along X gives an interior X component of −1. The default XY exterior is zero.
+Estimate the X, Y and Z components of the intensity gradient on one plane of a smoothed volume. A unit rise along X gives an interior X component of +1. The default XY exterior is zero.
 
 ```csharp
 public static void GradientPlaneInto(
@@ -2056,7 +2109,7 @@ public static void GradientPlaneInto(
 - `dy` — Writable Y derivative, one value per output sample.
 - `dz` — Writable Z derivative, one value per output sample.
 
-Estimate the X, Y and Z components of the intensity gradient on one plane of a smoothed volume. A unit rise along X gives an interior X component of −1. The default XY exterior is zero.
+Estimate the X, Y and Z components of the intensity gradient on one plane of a smoothed volume. A unit rise along X gives an interior X component of +1. The default XY exterior is zero.
 
 ```csharp
 public static void GradientPlaneInto(
@@ -2066,7 +2119,8 @@ public static void GradientPlaneInto(
     PlaneBoundary boundary,
     Span<float> dx,
     Span<float> dy,
-    Span<float> dz)
+    Span<float> dz,
+    float cval = 0)
 ```
 
 - `shape` — Logical depth, height and width in pixels, including planes outside this call.
@@ -2076,10 +2130,11 @@ public static void GradientPlaneInto(
 - `dx` — Writable X derivative, one value per output sample.
 - `dy` — Writable Y derivative, one value per output sample.
 - `dz` — Writable Z derivative, one value per output sample.
+- `cval` — Finite sample for constant XY extension.
 
 ### `Native.GradientWindowInto`
 
-Estimate how quickly intensity changes along X, Y and Z at each voxel. Each component uses (previous − next) / 2. The Z exterior is zero. Supply full-XY slabs and descriptor workspace as needed.
+Estimate how quickly intensity changes along X, Y and Z at each voxel. Each component uses (next − previous) / 2. The Z exterior is zero. Supply full-XY slabs and descriptor workspace as needed.
 
 ```csharp
 public static void GradientWindowInto(
@@ -2090,7 +2145,8 @@ public static void GradientWindowInto(
     Span<float> dy,
     Span<float> dz,
     PlaneBoundary boundary = PlaneBoundary.Zero,
-    Span<byte> workspace = default)
+    Span<byte> workspace = default,
+    float cval = 0)
 ```
 
 - `shape` — Logical depth, height and width in pixels, including planes outside this call.
@@ -2101,6 +2157,7 @@ public static void GradientWindowInto(
 - `dz` — Writable Z derivative, one value per output sample.
 - `boundary` — How to extend the image at a physical XY edge.
 - `workspace` — Eight-byte-aligned bytes from WindowWorkspaceBytes(slabs.Length). Omit only if the result is zero.
+- `cval` — Finite sample for constant XY extension.
 
 ### `Native.HessianInto`
 
@@ -2116,7 +2173,8 @@ public static void HessianInto(
     Span<float> yy,
     Span<float> yz,
     Span<float> zz,
-    PlaneBoundary boundary = PlaneBoundary.Zero)
+    PlaneBoundary boundary = PlaneBoundary.Zero,
+    float cval = 0)
 ```
 
 - `shape` — Logical depth, height and width in pixels, including planes outside this call.
@@ -2128,6 +2186,7 @@ public static void HessianInto(
 - `yz` — Writable YZ component, one entry per symmetric matrix.
 - `zz` — Writable ZZ component, one entry per symmetric matrix.
 - `boundary` — How to extend the image at a physical XY edge.
+- `cval` — Finite sample for constant XY extension.
 
 ### `Native.HessianPlaneInto`
 
@@ -2169,7 +2228,8 @@ public static void HessianPlaneInto(
     Span<float> xz,
     Span<float> yy,
     Span<float> yz,
-    Span<float> zz)
+    Span<float> zz,
+    float cval = 0)
 ```
 
 - `shape` — Logical depth, height and width in pixels, including planes outside this call.
@@ -2182,6 +2242,7 @@ public static void HessianPlaneInto(
 - `yy` — Writable YY component, one entry per symmetric matrix.
 - `yz` — Writable YZ component, one entry per symmetric matrix.
 - `zz` — Writable ZZ component, one entry per symmetric matrix.
+- `cval` — Finite sample for constant XY extension.
 
 ### `Native.HessianResponse3Into`
 
@@ -2226,7 +2287,8 @@ public static void HessianWindowInto(
     Span<float> yz,
     Span<float> zz,
     PlaneBoundary boundary = PlaneBoundary.Zero,
-    Span<byte> workspace = default)
+    Span<byte> workspace = default,
+    float cval = 0)
 ```
 
 - `shape` — Logical depth, height and width in pixels, including planes outside this call.
@@ -2240,6 +2302,7 @@ public static void HessianWindowInto(
 - `zz` — Writable ZZ component, one entry per symmetric matrix.
 - `boundary` — How to extend the image at a physical XY edge.
 - `workspace` — Eight-byte-aligned bytes from WindowWorkspaceBytes(slabs.Length). Omit only if the result is zero.
+- `cval` — Finite sample for constant XY extension.
 
 ### `Native.HistogramInto`
 
@@ -2300,13 +2363,15 @@ public static void LaplacianInto(
     Shape3 shape,
     ReadOnlySpan<float> src,
     Span<float> dst,
-    PlaneBoundary boundary = PlaneBoundary.Zero)
+    PlaneBoundary boundary = PlaneBoundary.Zero,
+    float cval = 0)
 ```
 
 - `shape` — Logical depth, height and width in pixels, including planes outside this call.
 - `src` — Active input samples in logical order, excluding pool capacity.
 - `dst` — Writable result, disjoint from the inputs and workspace.
 - `boundary` — How to extend the image at a physical XY edge.
+- `cval` — Finite sample for constant XY extension.
 
 ### `Native.LaplacianPlaneInto`
 
@@ -2333,7 +2398,8 @@ public static void LaplacianPlaneInto(
     ulong z,
     ReadOnlySpan<Plane> smoothed,
     PlaneBoundary boundary,
-    Span<float> dst)
+    Span<float> dst,
+    float cval = 0)
 ```
 
 - `shape` — Logical depth, height and width in pixels, including planes outside this call.
@@ -2341,6 +2407,7 @@ public static void LaplacianPlaneInto(
 - `smoothed` — Ordered smoothed XY planes including the required neighbors.
 - `boundary` — How to extend the image at a physical XY edge.
 - `dst` — Writable result, disjoint from the inputs and workspace.
+- `cval` — Finite sample for constant XY extension.
 
 ### `Native.LaplacianWindowInto`
 
@@ -2353,7 +2420,8 @@ public static void LaplacianWindowInto(
     ulong z,
     Span<float> dst,
     PlaneBoundary boundary = PlaneBoundary.Zero,
-    Span<byte> workspace = default)
+    Span<byte> workspace = default,
+    float cval = 0)
 ```
 
 - `shape` — Logical depth, height and width in pixels, including planes outside this call.
@@ -2362,6 +2430,7 @@ public static void LaplacianWindowInto(
 - `dst` — Writable result, disjoint from the inputs and workspace.
 - `boundary` — How to extend the image at a physical XY edge.
 - `workspace` — Eight-byte-aligned bytes from WindowWorkspaceBytes(slabs.Length). Omit only if the result is zero.
+- `cval` — Finite sample for constant XY extension.
 
 ### `Native.LogicInto`
 
@@ -2531,7 +2600,8 @@ public static void MedianInto(
     uint radius,
     Span<byte> dst,
     Span<byte> scratch,
-    Boundary boundary = Boundary.Zero)
+    Boundary boundary = Boundary.Zero,
+    byte cval = 0)
 ```
 
 <details><summary>Show 9 other overloads</summary>
@@ -2543,63 +2613,72 @@ public static void MedianInto(
     uint radius,
     Span<sbyte> dst,
     Span<sbyte> scratch,
-    Boundary boundary = Boundary.Zero)
+    Boundary boundary = Boundary.Zero,
+    sbyte cval = 0)
 public static void MedianInto(
     Shape3 shape,
     ReadOnlySpan<ushort> src,
     uint radius,
     Span<ushort> dst,
     Span<ushort> scratch,
-    Boundary boundary = Boundary.Zero)
+    Boundary boundary = Boundary.Zero,
+    ushort cval = 0)
 public static void MedianInto(
     Shape3 shape,
     ReadOnlySpan<short> src,
     uint radius,
     Span<short> dst,
     Span<short> scratch,
-    Boundary boundary = Boundary.Zero)
+    Boundary boundary = Boundary.Zero,
+    short cval = 0)
 public static void MedianInto(
     Shape3 shape,
     ReadOnlySpan<uint> src,
     uint radius,
     Span<uint> dst,
     Span<uint> scratch,
-    Boundary boundary = Boundary.Zero)
+    Boundary boundary = Boundary.Zero,
+    uint cval = 0)
 public static void MedianInto(
     Shape3 shape,
     ReadOnlySpan<int> src,
     uint radius,
     Span<int> dst,
     Span<int> scratch,
-    Boundary boundary = Boundary.Zero)
+    Boundary boundary = Boundary.Zero,
+    int cval = 0)
 public static void MedianInto(
     Shape3 shape,
     ReadOnlySpan<float> src,
     uint radius,
     Span<float> dst,
     Span<float> scratch,
-    Boundary boundary = Boundary.Zero)
+    Boundary boundary = Boundary.Zero,
+    float cval = 0)
 public static void MedianInto(
     Shape3 shape,
     ReadOnlySpan<double> src,
     uint radius,
     Span<double> dst,
     Span<double> scratch,
-    Boundary boundary = Boundary.Zero)
+    Boundary boundary = Boundary.Zero,
+    double cval = 0)
 public static void MedianInto(
     Shape3 shape,
     ReadOnlySpan<ulong> src,
     uint radius,
     Span<ulong> dst,
     Span<ulong> scratch,
-    Boundary boundary = Boundary.Zero)
+    Boundary boundary = Boundary.Zero,
+    ulong cval = 0)
 public static void MedianInto(
     Shape3 shape,
     ReadOnlySpan<long> src,
     uint radius,
     Span<long> dst,
     Span<long> scratch,
-    Boundary boundary = Boundary.Zero)
+    Boundary boundary = Boundary.Zero,
+    long cval = 0)
 ```
 
 </details>
@@ -2609,7 +2688,8 @@ public static void MedianInto(
 - `radius` — Nonnegative support on either side of the center on each active axis.
 - `dst` — Writable result, disjoint from the inputs and workspace.
 - `scratch` — At least (2 × radius + 1)^k elements, where k excludes singleton dimensions.
-- `boundary` — Physical edge rule. Periodic wraps to the opposite edge. Constant supplies zero.
+- `boundary` — Physical edge rule. Defaults to zero. Periodic wraps to the opposite edge.
+- `cval` — Exterior sample for Boundary.Constant. Other rules ignore it.
 
 ### `Native.MedianPlaneInto`
 
@@ -2827,7 +2907,8 @@ public static void MedianWindowInto<T>(
     Span<T> dst,
     Span<T> scratch,
     Boundary boundary = Boundary.Zero,
-    Span<byte> workspace = default) where T : unmanaged
+    Span<byte> workspace = default,
+    T cval = default) where T : unmanaged
 ```
 
 - `shape` — Logical depth, height and width in pixels, including planes outside this call.
@@ -2838,6 +2919,7 @@ public static void MedianWindowInto<T>(
 - `scratch` — Typed selection buffer. Use MedianRequirementsFor for the minimum or MedianPreferredScratchLength for the fast path.
 - `boundary` — Physical edge rule. Supply all Z planes when periodic support crosses an end.
 - `workspace` — Eight-byte-aligned bytes from WindowWorkspaceBytes(slabs.Length). Omit only if the result is zero.
+- `cval` — Exterior sample for constant extension.
 
 ### `Native.Merge`
 
@@ -4824,6 +4906,10 @@ Exterior used at physical X and Y edges. Supply real Z neighbors across partitio
 
 - `Zero` — Use zero outside the domain.
 - `Replicate` — Repeat the closest edge sample.
+- `Reflect` — Reflect with the edge repeated.
+- `Mirror` — Reflect without repeating the edge.
+- `Periodic` — Repeat the image periodically.
+- `Constant` — Use the supplied constant.
 
 ## Projection
 

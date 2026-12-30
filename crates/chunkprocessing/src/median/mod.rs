@@ -6,6 +6,23 @@ use crate::{
 mod float;
 mod integer;
 
+/// Filter an image by the median with zero exterior, skipping singleton axes.
+/// The call reserves the preferred selection buffer for this shape and radius.
+///
+/// # Arguments
+///
+/// * `src` — Complete input view in logical array order. The last axis is X.
+/// * `radius` — Half width in samples. A singleton axis always contributes only its center.
+/// * `dst` — Writable view of the target shape, with one result per output position.
+#[inline]
+pub fn median_into<T: MedianSample>(
+    src: View<T, 3>,
+    radius: usize,
+    dst: ViewMut<T, 3>,
+) -> Result<()> {
+    median_with_boundary_into(src, radius, Boundary::default(), dst)
+}
+
 /// Replace each sample with the median of its neighborhood, using zero outside the image and
 /// skipping singleton axes.
 ///
@@ -17,14 +34,34 @@ mod integer;
 ///   elements. A larger preferred buffer may enable histogram selection.
 /// * `dst` — Writable view of the target shape, with one result per output position.
 #[inline]
-pub fn median_into<T: MedianSample>(
+pub fn median_with_workspace_into<T: MedianSample>(
     src: View<T, 3>,
     radius: usize,
     work: &mut [T],
     dst: ViewMut<T, 3>,
 ) -> Result<()> {
-    median_with_boundary_into(src, radius, Boundary::Zero, work, dst)
+    median_with_boundary_with_workspace_into(src, radius, Boundary::default(), work, dst)
 }
+/// Filter an image by the median with the selected boundary rule.
+/// The call reserves the preferred selection buffer for this shape and radius.
+///
+/// # Arguments
+///
+/// * `src` — Complete input view in logical array order. The last axis is X.
+/// * `radius` — Half width in samples. A singleton axis always contributes only its center.
+/// * `boundary` — Extension rule at a physical image edge. Interior chunk seams require real
+///   input samples.
+/// * `dst` — Writable view of the target shape, with one result per output position.
+#[inline]
+pub fn median_with_boundary_into<T: MedianSample>(
+    src: View<T, 3>,
+    radius: usize,
+    boundary: Boundary<T>,
+    dst: ViewMut<T, 3>,
+) -> Result<()> {
+    median_output_into(src, radius, boundary, dst)
+}
+
 /// Filter the image by the exact neighborhood median using the chosen boundary rule and
 /// caller-provided scratch.
 ///
@@ -38,15 +75,41 @@ pub fn median_into<T: MedianSample>(
 ///   elements. A larger preferred buffer may enable histogram selection.
 /// * `dst` — Writable view of the target shape, with one result per output position.
 #[inline]
-pub fn median_with_boundary_into<T: MedianSample>(
+pub fn median_with_boundary_with_workspace_into<T: MedianSample>(
     src: View<T, 3>,
     radius: usize,
-    boundary: Boundary,
+    boundary: Boundary<T>,
     work: &mut [T],
     dst: ViewMut<T, 3>,
 ) -> Result<()> {
-    median_output_into(src, radius, boundary, work, dst)
+    median_output_with_workspace_into(src, radius, boundary, work, dst)
 }
+/// Select each median in the input type and convert once at the final write.
+/// The call reserves the preferred selection buffer for this shape and radius.
+///
+/// # Arguments
+///
+/// * `src` — Complete input view in logical array order. The last axis is X.
+/// * `radius` — Half width in samples. A singleton axis always contributes only its center.
+/// * `boundary` — Extension rule at a physical image edge. Interior chunk seams require real
+///   input samples.
+/// * `dst` — Writable view of the target shape, with one result per output position.
+#[inline]
+pub fn median_output_into<T: MedianSample, U: MedianOutput<T>>(
+    src: View<T, 3>,
+    radius: usize,
+    boundary: Boundary<T>,
+    dst: ViewMut<U, 3>,
+) -> Result<()> {
+    matching(src, &dst)?;
+    let n = median_preferred_scratch_len::<T>(src.shape(), radius)?;
+    if n == 1 {
+        return median_output_with_workspace_into(src, radius, boundary, &mut [T::default()], dst);
+    }
+    let mut work = crate::types::filled(n, T::default())?;
+    median_output_with_workspace_into(src, radius, boundary, &mut work, dst)
+}
+
 /// Select each median in the input type and convert it once to the output type. Size scratch in
 /// input elements.
 ///
@@ -60,24 +123,24 @@ pub fn median_with_boundary_into<T: MedianSample>(
 ///   elements. A larger preferred buffer may enable histogram selection.
 /// * `dst` — Writable view of the target shape, with one result per output position.
 #[inline]
-pub fn median_output_into<T: MedianSample, U: MedianOutput<T>>(
+pub fn median_output_with_workspace_into<T: MedianSample, U: MedianOutput<T>>(
     src: View<T, 3>,
     radius: usize,
-    boundary: Boundary,
+    boundary: Boundary<T>,
     work: &mut [T],
     dst: ViewMut<U, 3>,
 ) -> Result<()> {
     median_output_windowed_into(matching(src, &dst)?, radius, boundary, work, dst)
 }
 
-type PlaneKernel<T, U> = fn(&[&[T]], usize, Boundary, &mut [U], &mut [T]);
+type PlaneKernel<T, U> = fn(&[&[T]], usize, Boundary<T>, &mut [U], &mut [T]);
 
 struct Plane<'a, T> {
     src: &'a [&'a [T]],
     h: usize,
     w: usize,
     r: usize,
-    b: Boundary,
+    b: Boundary<T>,
 }
 impl<'a, T: MedianSample> Plane<'a, T> {
     fn coord(&self, i: isize, n: usize) -> Option<usize> {
@@ -97,9 +160,10 @@ impl<'a, T: MedianSample> Plane<'a, T> {
     }
     fn sample(&self, row: &[T], x: isize) -> T {
         if row.is_empty() {
-            return T::default();
+            return self.b.fill();
         }
-        self.coord(x, self.w).map_or_else(T::default, |i| row[i])
+        self.coord(x, self.w)
+            .map_or_else(|| self.b.fill(), |i| row[i])
     }
 }
 
@@ -155,7 +219,7 @@ impl MedianSample for f32 {
 fn sliding_float<U: MedianOutput<f32>, const K: usize, const F: usize, const N: usize>(
     src: &[&[f32]],
     w: usize,
-    b: Boundary,
+    b: Boundary<f32>,
     out: &mut [U],
     scratch: &mut [f32],
 ) {
@@ -170,15 +234,15 @@ fn sliding_float<U: MedianOutput<f32>, const K: usize, const F: usize, const N: 
     let mut ring = [0u32; N];
     for (y, row) in out.chunks_exact_mut(w).enumerate() {
         let rows: [_; F] = std::array::from_fn(|i| plane.row(i / K, (y + i % K) as isize - r));
-        // The entire output row is +0 if more than half the YZ rows
-        // supply only exterior zeros, regardless of the total-order keys.
+        // The entire output row equals the fill if more than half the YZ rows
+        // supply only exterior votes, regardless of the total-order keys.
         if rows.iter().filter(|r| !r.is_empty()).count() * 2 < F {
-            row.fill_with(|| U::store(0.));
+            row.fill_with(|| U::store(b.fill()));
             continue;
         }
         let mut previous = float::key(0.);
         for (x, dst) in row.iter_mut().enumerate() {
-            float::advance::<K, F, N>(&mut ring, &rows, x, |i| plane.coord(i, w));
+            float::advance::<K, F, N>(&mut ring, &rows, x, b.fill(), |i| plane.coord(i, w));
             previous = float::rank::<K, F, N>(&ring, x, previous, scratch);
             *dst = U::store(float::decode(previous));
         }
@@ -253,7 +317,7 @@ float_output!(f64, u8, i8, u16, i16, u32, i32);
 /// let n = median::median_preferred_scratch_len::<u16>(input.shape(), 2)?;
 /// let mut work = vec![0u16; n];
 /// let output = ViewMut::new(&mut dst, shape)?;
-/// median::median_into(input, 2, &mut work, output)?;
+/// median::median_with_workspace_into(input, 2, &mut work, output)?;
 /// assert_eq!((dst[62], dst[0]), (62, 0));
 /// # Ok(())
 /// # }
@@ -277,12 +341,12 @@ fn plan<T: MedianSample, U: MedianOutput<T>>(
 }
 
 // Bind at most seven physical planes, duplicating only references on
-// reflection. Empty entries represent exterior zero votes.
-fn taps<'a, T>(
+// reflection. Empty entries represent exterior votes.
+fn taps<'a, T: Copy>(
     shape: Shape<3>,
     z: u64,
     r: usize,
-    boundary: Boundary,
+    boundary: Boundary<T>,
     plane: impl Fn(u64) -> &'a [T],
 ) -> [&'a [T]; 7] {
     let mut table = [&[][..]; 7];
@@ -349,7 +413,7 @@ pub fn median_windowed_into<T: MedianSample>(
     scratch: &mut [T],
     dst: ViewMut<T, 3>,
 ) -> Result<()> {
-    median_with_boundary_windowed_into(src, radius, Boundary::Zero, scratch, dst)
+    median_with_boundary_windowed_into(src, radius, Boundary::default(), scratch, dst)
 }
 
 /// Compute neighborhood medians in the requested region, applying the selected boundary rule only
@@ -369,7 +433,7 @@ pub fn median_windowed_into<T: MedianSample>(
 pub fn median_with_boundary_windowed_into<T: MedianSample>(
     src: Window<T, 3>,
     radius: usize,
-    boundary: Boundary,
+    boundary: Boundary<T>,
     scratch: &mut [T],
     dst: ViewMut<T, 3>,
 ) -> Result<()> {
@@ -391,7 +455,7 @@ pub fn median_with_boundary_windowed_into<T: MedianSample>(
 pub fn median_output_windowed_into<T: MedianSample, U: MedianOutput<T>>(
     src: Window<T, 3>,
     radius: usize,
-    boundary: Boundary,
+    boundary: Boundary<T>,
     scratch: &mut [T],
     mut dst: ViewMut<U, 3>,
 ) -> Result<()> {
@@ -485,13 +549,13 @@ pub fn median_plane_into<T: MedianSample>(
     let planes = src.require(first as usize..support.end()[0] as usize)?;
     if let Some((len, apply)) = plan::<T, T>(shape, radius).filter(|(len, _)| *len <= scratch.len())
     {
-        let table = taps(shape, z, radius, Boundary::Zero, |k| {
+        let table = taps(shape, z, radius, Boundary::default(), |k| {
             planes[(k - first) as usize].as_ref()
         });
         apply(
             &table[..2 * radius + 1],
             w as usize,
-            Boundary::Zero,
+            Boundary::default(),
             out.dense_data_mut().unwrap(),
             &mut scratch[..len],
         );
@@ -502,7 +566,7 @@ pub fn median_plane_into<T: MedianSample>(
         shape,
         support,
         radii,
-        Boundary::Zero,
+        Boundary::default(),
         |[k, y, x]| {
             let start = (y * w + x) as usize;
             &planes[(k - first) as usize].as_ref()[start..((y + 1) * w) as usize]
@@ -517,7 +581,7 @@ fn median_rows<'a, T: MedianSample + 'a, U: MedianOutput<T>>(
     shape: Shape<3>,
     support: crate::Region<3>,
     radii: [u64; 3],
-    boundary: Boundary,
+    boundary: Boundary<T>,
     row_at: impl Fn([u64; 3]) -> &'a [T],
     mut dst: ViewMut<U, 3>,
     buf: &mut [T],
@@ -537,9 +601,9 @@ fn median_rows<'a, T: MedianSample + 'a, U: MedianOutput<T>>(
         let count = ((zs.end - zs.start) * (ys.end - ys.start)) as usize;
         // CPU tuning: map Y/Z only once per output row. Retain repeated
         // owners for reflected or periodic votes. Zero fill needs only the
-        // real rows, since copy_rows appends the remaining zero votes.
+        // real rows, since copy_rows appends the remaining constant votes.
         if boundary.uses_fill() && count <= full_count / 2 {
-            out.fill_with(|| U::store(T::default()));
+            out.fill_with(|| U::store(boundary.fill()));
             continue;
         }
         let mapped = !boundary.uses_fill() && count != full_count;
@@ -583,7 +647,13 @@ fn median_rows<'a, T: MedianSample + 'a, U: MedianOutput<T>>(
                     if boundary.uses_fill() {
                         let first = center.saturating_sub(rx);
                         let end = (center + 1).saturating_add(rx).min(width);
-                        copy_rows(rows, (first - left) as usize, (end - first) as usize, buf);
+                        copy_rows(
+                            rows,
+                            (first - left) as usize,
+                            (end - first) as usize,
+                            buf,
+                            boundary.fill(),
+                        );
                         out[j] = U::store(T::select_middle(buf));
                     } else {
                         out[j] = U::store(mapped_votes(
@@ -601,10 +671,10 @@ fn median_rows<'a, T: MedianSample + 'a, U: MedianOutput<T>>(
                     // Keep the fixed copy widths visible to the compiler.
                     for (j, pixel) in out[lo..hi].iter_mut().enumerate() {
                         match side {
-                            3 => copy_rows(rows, start + j, 3, buf),
-                            5 => copy_rows(rows, start + j, 5, buf),
-                            7 => copy_rows(rows, start + j, 7, buf),
-                            _ => copy_rows(rows, start + j, side, buf),
+                            3 => copy_rows(rows, start + j, 3, buf, boundary.fill()),
+                            5 => copy_rows(rows, start + j, 5, buf, boundary.fill()),
+                            7 => copy_rows(rows, start + j, 7, buf, boundary.fill()),
+                            _ => copy_rows(rows, start + j, side, buf, boundary.fill()),
                         }
                         *pixel = U::store(T::select_middle(buf));
                     }
@@ -642,25 +712,25 @@ fn median_rows<'a, T: MedianSample + 'a, U: MedianOutput<T>>(
                     }
                 }
             }
-            buf[used..].fill(T::default());
+            buf[used..].fill(boundary.fill());
             *pixel = U::store(T::select_middle(buf));
         }
     }
 }
 
 #[inline(always)]
-fn copy_rows<T: MedianSample>(rows: &[&[T]], start: usize, len: usize, buf: &mut [T]) {
+fn copy_rows<T: MedianSample>(rows: &[&[T]], start: usize, len: usize, buf: &mut [T], fill: T) {
     let (active, pad) = buf.split_at_mut(rows.len() * len);
     for (row, dst) in rows.iter().zip(active.chunks_exact_mut(len)) {
         dst.copy_from_slice(&row[start..start + len]);
     }
-    pad.fill(T::default());
+    pad.fill(fill);
 }
 
 // Only the boundary fringe takes this path. Resolve contiguous X runs
 // once per owner, retaining reflected duplicates as separate votes.
 fn mapped_votes<'a, T: MedianSample + 'a>(
-    boundary: Boundary,
+    boundary: Boundary<T>,
     shape: Shape<3>,
     row_at: &impl Fn([u64; 3]) -> &'a [T],
     [z, y, x]: [u64; 3],

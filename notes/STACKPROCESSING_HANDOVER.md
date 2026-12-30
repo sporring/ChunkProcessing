@@ -3,14 +3,22 @@
 ## Numerical compatibility for 0.2.0-dev.1
 
 Rebuild the managed assembly and native library together. Select the new
-contract with `Native.ApiRevision >= 4u` in F#. Test `Native.IsAvailable`
+contract with `Native.ApiRevision >= 5u` in F#. Test `Native.IsAvailable`
 once before dispatch and include `Native.UnavailableReason` in strict-mode
-diagnostics. The binding verifies ABI 2, native revision ≥ 4 and every
+diagnostics. The binding verifies ABI 3, native revision ≥ 5 and every
 required numerical symbol at initialization. Rebuild stale source assets
 and clear old deployment paths before testing. Keep optional storage
 selection separate. No per-kernel version checks are needed in the host.
 
 ## Convolution and correlation
+
+Revision 5 adds the [shared boundary settings](../spec/operations/boundary.md).
+Pass `Boundary.Reflect` explicitly to preserve the previous ZYX Gaussian
+edges. The default is now zero. Convolution and correlation volume and
+window calls accept `Boundary.Constant` with a finite `cval`. Supply real
+neighbors across chunk seams. For periodic Z use a full physical domain
+or assemble borrowed plane descriptors in periodic order around the target.
+XY stencils leave Z continuation to the caller.
 
 Revision 4 uses mathematical convolution for all `Convolve*` calls. At a
 centered offset d a tap reads p − d. `CorrelateInto` and `CorrelateWindowInto`
@@ -22,18 +30,23 @@ Audit the fixed and axis calls in `Chunk/NativeKernels.fs` and the stages
 that prepare their coefficients. For a sampling-order stencil, call
 correlation or reverse each axis of the kernel **once at preparation**
 before passing it to a convolution call. Keep plane descriptors in ascending
-Z. For example, to retain (previous − next)/2, pass [−0.5,0,0.5] to
-`ConvolveAxisPlaneInto`. Dedicated derivative calls keep their existing signs.
+Z. For (next − previous)/2, pass [0.5,0,−0.5] to `ConvolveAxisPlaneInto`.
+Use the [convolution-order taps](../spec/operations/filters.md#derivatives)
+for orders 1–6. ABI 3 corrects the signs of orders 1, 3 and 5 in
+`DerivativeInto` and `DerivativeWindowInto` and all components of
+`GradientInto`, `GradientWindowInto` and `GradientPlaneInto`. Check a ramp
+x + 2y + 3z for (+1,+2,+3) in the interior. Remove compensating negations.
+Hessian terms, Laplacian and gradient products preserve their mathematical signs.
 Symmetric Gaussian kernels require no change. Verify asymmetric kernels and
 clipped faces before switching the consumer. Replace Boolean `false` on
 `MedianWindowInto` with `Boundary.Zero` when rebuilding the consumer.
 
 ## Physical boundaries
 
-`MedianInto` and `MedianWindowInto` now accept `Boundary.Zero` (default)
-or `Boundary.Reflect` in place of a Boolean. `GaussianZyxInto` and
-`GaussianZyxWindowInto` default to `Boundary.Reflect`. Both filters accept
-`Boundary.Periodic`. Resident volumes can use it directly. Global windows
+`MedianInto`, `MedianWindowInto`, `GaussianZyxInto` and
+`GaussianZyxWindowInto` default to `Boundary.Zero`. They also accept
+`Reflect`, `Mirror`, `Nearest`, `Constant` with a supplied value and
+`Periodic`. Resident volumes can use it directly. Global windows
 must span the axis when a periodic halo crosses an end.
 
 StackProcessing owns periodic Z delivery in streams. For example, for
@@ -763,8 +776,8 @@ Calibrate thresholds for the input units.
    source metadata and retain/release balance including cancellation.
    Keep pools, worker count and scheduling in StackProcessing.
 
-The central difference signs reverse together relative to StackPoints.
-The products agree algebraically. Float32 FMA and fixed accumulation
+A common sign change of all three gradient components leaves their
+products unchanged algebraically. Float32 FMA and fixed accumulation
 order may move scores through a near tie or threshold. Use the independent
 [tests](../benchmarks/keypoints/Verify.cs) and compare all components,
 scores and ordered points before switching dispatch. Include real end
@@ -817,7 +830,7 @@ Read both repositories' project instructions. Review the host's `docs/CHUNKPROCE
 2. Round ties to even and saturate once per output **after each pass**. Preserve typed intermediates. Update Int32 expectations when upgrading from 0.1.0. A unit tap now preserves 16,777,217. Three unit taps on [16,777,217, 1, −16,777,216] give 2 at the center. Check both fixed and axis calls with `bindings/dotnet/kernels.fsx`. Keep the existing overloads, clipped planes and workspace query. The [M1 measurements](https://github.com/sporring/ChunkProcessing/blob/2bb133114d9ed87a2a5c09a572a4e0808030406b/benchmarks/GENERIC_CONVOLUTION.md) quantify the Int32 precision cost. In the [full-range comparison](../reference/README.md#integer-plane-profiles), 40,224 of 43,896 fixed and 184,364 of 218,436 axis results differed from the local C++ build. Every differing Int32 result matched the scalar Float64 FMA check. Test downstream thresholds against the new standard before adoption.
 3. Choose correlation for sampling-order stencils. For one-plane convolution, reverse those coefficients when preparing the kernel. Precision is independent of orientation.
 4. Keep StackProcessing Gaussian zero-exterior, separable X → Y → Z with `Native.PlanGaussianAxis`. Validate every argument. Skip only identity axes, including ±0 sigma. Forward the original owner when all axes are disabled. Keep subsequent derivatives active. The reflected Z → Y → X Gaussian uses Float64 FMA and truncating integer stores for other consumers. Keep it separate.
-5. Apply fused arithmetic to finite differences and Sobel according to the stencil specification. Preserve derivative signs, component order, Float32 intermediate stores for mixed derivatives and trace order. Do not change unrelated vector, geometry or reduction arithmetic.
+5. Apply fused arithmetic to finite differences and Sobel according to the stencil specification. Use the positive ramp convention. Preserve component order, Float32 intermediate stores for mixed derivatives and trace order. Do not change unrelated vector, geometry or reduction arithmetic.
 
 ## Defaults, memory and dispatch
 

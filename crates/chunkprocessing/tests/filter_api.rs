@@ -2,8 +2,8 @@ use chunkprocessing::{
     gaussian_windowed_into,
     morphology::{Neighborhood, Operation, Rectangle},
     types::Boundary,
-    Ball, BinaryOp, BinaryPlaneWindow, BinaryViewMut, Gaussian, GaussianOptions, ImageError, Shape,
-    View, ViewMut, Window,
+    Ball, BinaryOp, BinaryPlaneWindow, BinaryViewMut, Gaussian, GaussianNumerics, ImageError,
+    Shape, View, ViewMut, Window,
 };
 
 #[test]
@@ -15,12 +15,10 @@ fn reusable_footprints_preserve_orientation() {
         size: [1, 1, 2],
         anchor: [0; 3],
         boundary: Boundary::Nearest,
-        cval: 0,
     };
     let sparse = Neighborhood {
         offsets: &[[0; 3], [0, 0, 1]],
         boundary: Boundary::Nearest,
-        cval: 0,
     };
     macro_rules! check {
         ($name:ident, $op:ident, $expected:expr) => {{
@@ -33,16 +31,16 @@ fn reusable_footprints_preserve_orientation() {
             }
             let mut work = [0; 24];
             let mut out = [99; 5];
-            rect.$name(src, &mut work, ViewMut::new(&mut out, dims).unwrap())
+            rect.$name(src, ViewMut::new(&mut out, dims).unwrap())
                 .unwrap();
             assert_eq!(out[..4], $expected);
             out[..4].fill(99);
             sparse
-                .$name(src, &mut work, ViewMut::new(&mut out, dims).unwrap())
+                .$name(src, ViewMut::new(&mut out, dims).unwrap())
                 .unwrap();
             assert_eq!(out[..4], $expected);
             out[..4].fill(99);
-            rect.apply(src, op, &mut work, ViewMut::new(&mut out, dims).unwrap())
+            rect.apply_with_workspace(src, op, &mut work, ViewMut::new(&mut out, dims).unwrap())
                 .unwrap();
             assert_eq!(out[..4], $expected);
             assert_eq!(out[4], 99);
@@ -58,11 +56,11 @@ fn reusable_footprints_preserve_orientation() {
     check!(black_tophat, BlackTophat, [0, 0, 4, 0]);
     let mut out = [99; 4];
     sparse
-        .median(src, &mut [0; 2], ViewMut::new(&mut out, dims).unwrap())
+        .median(src, ViewMut::new(&mut out, dims).unwrap())
         .unwrap();
     assert_eq!(out, [7, 7, 5, 5]);
     let mut mixed = [0f32; 4];
-    rect.rank(
+    rect.rank_with_workspace(
         src,
         Operation::Minimum,
         &mut [0; 24],
@@ -78,36 +76,38 @@ fn image_layout_is_validated_before_writes() {
         size: [1, 1, 2],
         anchor: [0; 3],
         boundary: Boundary::Nearest,
-        cval: 0,
     };
     let src = View::new(&[1u16; 4], Shape::new([1, 2, 2]).unwrap()).unwrap();
     let mut out = [9; 5];
     assert_eq!(
-        rect.minimum(
+        rect.apply_with_workspace(
             src,
+            Operation::Minimum,
             &mut [0; 12],
             ViewMut::new(&mut out, Shape::new([1, 1, 4]).unwrap()).unwrap()
         ),
         Err(ImageError::Layout)
     );
     assert_eq!(
-        rect.minimum(
+        rect.apply_with_workspace(
             src,
+            Operation::Minimum,
             &mut [0; 12],
             ViewMut::strided(&mut out, Shape::new([1, 2, 2]).unwrap(), [6, 3, 1]).unwrap()
         ),
         Err(ImageError::Layout)
     );
     assert_eq!(
-        rect.minimum(
+        rect.apply_with_workspace(
             src,
+            Operation::Minimum,
             &mut [0; 11],
             ViewMut::new(&mut out, Shape::new([1, 2, 2]).unwrap()).unwrap()
         ),
         Err(ImageError::Workspace)
     );
     assert_eq!(
-        rect.apply(
+        rect.apply_with_workspace(
             src,
             Operation::Median,
             &mut [0; 12],
@@ -166,7 +166,10 @@ fn binary_line_named_and_dynamic_calls() {
 fn one_call_and_reusable_gaussian() {
     let dims = Shape::new([2, 2, 3]).unwrap();
     let src = Window::whole(&[4f32; 12], dims).unwrap();
-    for mode in [GaussianOptions::XYZ_ZERO, GaussianOptions::ZYX_REFLECT] {
+    for (mode, edge) in [
+        (GaussianNumerics::COMPACT_F32, Boundary::default()),
+        (GaussianNumerics::FOUR_SIGMA_F64, Boundary::Reflect),
+    ] {
         let mut a = [0.; 12];
         let mut b = [0.; 12];
         let sigma = [1.; 3];
@@ -176,16 +179,19 @@ fn one_call_and_reusable_gaussian() {
             sigma,
             radius,
             mode,
+            edge,
             ViewMut::new(&mut a, dims).unwrap(),
         )
         .unwrap();
-        let g = Gaussian::with_options(sigma, radius, mode).unwrap();
+        let g = Gaussian::with_options(sigma, radius, mode)
+            .unwrap()
+            .boundary(edge);
         let mut work = vec![0.; g.required_workspace(src.shape()).unwrap()];
-        g.apply_windowed(src, &mut work, ViewMut::new(&mut b, dims).unwrap())
+        g.convolve_windowed(src, &mut work, ViewMut::new(&mut b, dims).unwrap())
             .unwrap();
         assert_eq!(a, b);
         let edge = (1. + (-0.5f32).exp()) / (1. + 2. * (-0.5f32).exp());
-        let want = if mode == GaussianOptions::XYZ_ZERO {
+        let want = if mode == GaussianNumerics::COMPACT_F32 {
             4. * edge.powi(3)
         } else {
             4.
@@ -209,7 +215,8 @@ fn one_call_rejects_partial_xy_before_sizing_scratch() {
             src,
             [1.; 3],
             Some([1; 3]),
-            GaussianOptions::XYZ_ZERO,
+            GaussianNumerics::COMPACT_F32,
+            Boundary::default(),
             ViewMut::new(&mut out, Shape::new([1; 3]).unwrap()).unwrap()
         ),
         Err(ImageError::Layout)

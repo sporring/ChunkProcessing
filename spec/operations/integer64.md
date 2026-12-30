@@ -11,7 +11,7 @@ classification, point sampling and relabeling.
 
 | Source reviewed | Observation | Consequence |
 |---|---|---|
-| ChunkProcessing `a6a1ef9` | [Threshold](../../crates/chunkprocessing/src/intensity/threshold.rs), [pair comparisons](../../crates/chunkprocessing/src/intensity/threshold.rs) and [median selection](../../crates/chunkprocessing/src/median/mod.rs) already accept Rust `i64` and `u64`. The image bindings cover a narrower set. | Reuse the generic kernels. Test boundary dispatch separately. |
+| ChunkProcessing `a6a1ef9` | [Threshold](../../crates/chunkprocessing/src/types/threshold.rs), [pair comparisons](../../crates/chunkprocessing/src/types/threshold.rs) and [median selection](../../crates/chunkprocessing/src/median/mod.rs) already accept Rust `i64` and `u64`. The image bindings cover a narrower set. | Reuse the generic kernels. Test boundary dispatch separately. |
 | [Scalar](../../crates/chunkprocessing/src/types/scalar.rs), [windows](../../crates/chunkprocessing/src/types/window.rs) and [objects](../../crates/chunkprocessing/src/morphology/mod.rs) | `Scalar` requires `Into<f64>`. Window extrema need ordering. Labeling and EDT only test for zero. | Separate the minimum required capabilities. Keep `Scalar` and its existing callers working. |
 | [StackProcessing audit](https://github.com/sporring/stackProcessing/blob/2786511c/docs/CHUNKPROCESSING_REMAINING.md) and local edits at `2786511c` | `src/Chunk/NativeKernels.fs` takes a Double threshold. `ChunkReplay.fs` uses typed dictionary lookups but forms representative values and interpolation coordinates in Double. The host still handles wide sparse and binned replay. | Preserve typed levels and keys end to end. Already rounded arguments cannot be recovered in Rust. |
 | [qim3d handover](https://github.com/sporring/qim3d/blob/54d080c/docs/CHUNKPROCESSING_REMAINING.md) at `54d080c` | The earlier 101-test audit on `07874bc` observed eight Int64 linear slice calls and one Int64 labeling call falling back to SciPy. `_spatial.py` uses a shared volume eligibility check. | Prioritize these two paths for qim3d. Coordinate changes to the host guard separately. These counts describe the audited subset only. |
@@ -80,7 +80,7 @@ return the supplied output except for the label count.
 | Rust | Python | .NET |
 |---|---|---|
 | `src.compare_into(level, comparison, dst)` or `window.compare_into(level, comparison, dst)` | `threshold_into(src, level, out)` | `ThresholdInto(R src, T level, Span<byte> dst)` |
-| `intensity::compare_into(a, b, op, dst)` | Existing NumPy comparisons | `CompareInto(Relation op, R a, R b, Span<byte> dst)` |
+| `a.compare_into(b, op, dst)` | Existing NumPy comparisons | `CompareInto(Relation op, R a, R b, Span<byte> dst)` |
 
 Use `cp_v1_threshold_array_T` and `cp_v1_compare_T`. One pass, no halo or
 scratch. Equal-length active spans of 1–4D images, empty spans allowed.
@@ -143,8 +143,8 @@ true singleton depth and the leading and trailing planes of a deep stack.
 For [median](median.md), select directly in T with one neighborhood per
 output. Radius r applies only to nonsingleton axes of the **logical**
 ZYX shape. Borrow the clipped radius on those axes. Use numeric zero
-outside by default, reflection when selected. Keep the private qim3d
-adapter's reflected default. Rent `(2r+1)^k` T elements for k active
+outside by default, reflection when selected. Request reflection explicitly in the private
+adapter for qim3d. Rent `(2r+1)^k` T elements for k active
 axes using `median_scratch_len_for`. A radius of one in 3D needs 216 bytes.
 Use `MedianRequirementsFor` and the existing descriptor budget for
 independently allocated planes. No mixed output or general footprint
@@ -250,11 +250,10 @@ StackProcessing. Supply strictly increasing T keys, one per populated
 or explicitly retained bin. Preserve zero-count entries. No table
 indexed by the full T domain. Continue to route binned models separately.
 
-Use `intensity::equalize_keys_into(src, keys, counts, prefix, rank, dst)`
-with the same argument order as `Native.EqualizeKeysInto(R src, R keys,
+Use `HistogramView::explicit(keys, counts)?.equalize_keys_into(src, prefix, rank, dst)`
+from `reductions`. The binding signatures remain `Native.EqualizeKeysInto(R src, R keys,
 ReadOnlySpan<ulong> counts, ReadOnlySpan<ulong> prefix, Span<ulong> rank,
-W dst)` and `cp_v1_equalize_keys_T`. Preserve the existing generic Rust
-calls for narrower types. Keep [ordered replay](equalization-noise.md#ordered-replay)
+W dst)` and `cp_v1_equalize_keys_T`. Use the same method for narrower types. Keep [ordered replay](equalization-noise.md#ordered-replay)
 validation and rank cycling. With B keys and N samples, one fully checked
 call costs O(B + N log B). Retain 32B + 8 bytes for the four model arrays
 including the keys, plus constant internal arithmetic workspace. Prepare
@@ -276,7 +275,7 @@ For these two overloads only, specify exact integer output as follows.
    signed result to nearest even and clamp to [L,H]. A doubled mass needs
    up to 65 bits. The interpolated mass numerator can need 129 bits and
    multiplying by H−L can need 193. Use checked UInt128 arithmetic and fall back to
-   [four UInt64 words](../../crates/chunkprocessing/src/intensity/integer64.rs)
+   [four UInt64 words](../../crates/chunkprocessing/src/reductions/integer64.rs)
    if a product or sum overflows. Avoid
    rounding the offset before adding an odd L. This intentionally removes
    collisions and midpoint errors caused by Double coordinates and masses

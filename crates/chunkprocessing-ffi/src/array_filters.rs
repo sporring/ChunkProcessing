@@ -1,10 +1,10 @@
 use chunkprocessing::{convolution, derivatives, morphology};
-use convolution::gaussian_propagate_into;
-use derivatives::{gaussian_derivative_into, gaussian_integer_derivative_into};
+use convolution::gaussian_propagate_with_workspace_into;
+use derivatives::GaussianPartial;
 
-pub(super) fn array_mode(value: u8) -> Result<Boundary, i32> {
+pub(super) fn array_mode<T: Default + Copy>(value: u8, fill: T) -> Result<Boundary<T>, i32> {
     use Boundary::*;
-    [Reflect, Mirror, Nearest, Periodic, Constant, Zero]
+    [Reflect, Mirror, Nearest, Periodic, Constant(fill), Constant(T::default())]
         .get(value as usize)
         .copied()
         .ok_or(INVALID)
@@ -29,7 +29,7 @@ fn array_operation(op: u8) -> Result<morphology::Operation, i32> {
 
 macro_rules! neighborhood {
     ($name:ident,$t:ty,$rectangle:expr) => {
-        neighborhood!($name, $t, $rectangle, $t, apply);
+        neighborhood!($name, $t, $rectangle, $t, apply_with_workspace);
     };
     ($name:ident,$t:ty,$rectangle:expr,$u:ty,$apply:ident) => {
         /// # Safety
@@ -56,7 +56,7 @@ macro_rules! neighborhood {
                 let operation = array_operation(op)?;
                 let fill = <$t as morphology::GreySample>::constant(cval).ok_or(INVALID)?;
                 let dims = Shape::new([d,h,w]).map_err(|_|INVALID)?;
-                let mode = array_mode(mode)?;
+                let mode = array_mode(mode, fill)?;
                 let count = size(count)?;
                 if !count.is_multiple_of(3) {
                     return Err(INVALID);
@@ -78,7 +78,6 @@ macro_rules! neighborhood {
                     }
                     let filter = morphology::Rectangle {
                         boundary: mode,
-                        cval: fill,
                         size: offsets[0].map(|v| v as usize),
                         anchor: offsets[1].map(|v| v as usize),
                     };
@@ -88,7 +87,7 @@ macro_rules! neighborhood {
                         for (i, p) in passes.iter_mut().enumerate() {
                             *p = (
                                 offsets[2][i] as usize,
-                                array_mode(u8::try_from(offsets[3][i]).map_err(|_| INVALID)?)?,
+                                array_mode(u8::try_from(offsets[3][i]).map_err(|_| INVALID)?, fill)?,
                             );
                         }
                     }
@@ -104,7 +103,7 @@ macro_rules! neighborhood {
                                 let a = View::new(a, dims)?;
                                 let b = ViewMut::new(b, dims)?;
                                 if ordered {
-                                    filter.apply_ordered(a, operation, passes, tmp, b)
+                                    filter.apply_ordered_with_workspace(a, operation, passes, tmp, b)
                                 } else {
                                     filter.$apply(a, operation, tmp, b)
                                 }
@@ -115,7 +114,6 @@ macro_rules! neighborhood {
                 let filter = morphology::Neighborhood {
                     offsets,
                     boundary: mode,
-                    cval: fill,
                 };
                 // SAFETY: arrays validates dimensions and remaining span disjointness.
                 unsafe {
@@ -161,7 +159,7 @@ macro_rules! gaussian_mode {
             s: u64,
         ) -> i32 {
             status(|| {
-                let mode = array_mode(mode)?;
+                let mode = array_mode(mode,cval)?;
                 // SAFETY: triple checks both writable ranges before reading.
                 let sigma = unsafe { triple(sigma, (dst, m), (work, s))? };
                 let radius = if radius.is_null() {
@@ -183,13 +181,10 @@ macro_rules! gaussian_mode {
                             let plan = Gaussian::with_options(
                                 sigma,
                                 radius,
-                                GaussianOptions::ZYX_REFLECT,
+                                GaussianNumerics::FOUR_SIGMA_F64,
                             )?;
-                            convolution::gaussian_with_boundary_into(
+                            plan.boundary(mode).convolve_with_workspace(
                                 View::new(a, shape)?,
-                                &plan,
-                                mode,
-                                cval,
                                 tmp,
                                 ViewMut::new(b, shape)?,
                             )
@@ -299,7 +294,7 @@ macro_rules! analysis {
                         separate(&dest, &range(q, len)?)?;
                     }
                 }
-                let plan = derivatives::Operator::new(kind, method, sigma, rho).map_err(|_| INVALID)?;
+                let plan = derivatives::Operator::new(kind, method, sigma, rho).map_err(|_| INVALID)?.boundary(Boundary::Nearest);
                 // SAFETY: disjoint live spans checked above. Only the leading
                 // expected entries are passed to the kernel.
                 let mut out: [&mut [$t]; 12] = std::array::from_fn(|_| &mut [][..]);
@@ -308,7 +303,7 @@ macro_rules! analysis {
                 }
                 let source = unsafe { slice::from_raw_parts(src, len) };
                 let tmp = unsafe { slice::from_raw_parts_mut(work, size(s)?) };
-                plan.apply(
+                plan.apply_with_workspace(
                     View::new(source, dims).map_err(|_| INVALID)?,
                     tmp,
                     &mut out[..expected],
@@ -364,26 +359,27 @@ macro_rules! ordered_gaussian {
                         triple(modes, (dst, m), (work, len))?,
                     )
                 };
-                let plan = Gaussian::with_options(sigmas, radii, GaussianOptions::ZYX_REFLECT)
+                let plan = Gaussian::with_options(sigmas, radii, GaussianNumerics::FOUR_SIGMA_F64)
                     .map_err(|_| INVALID)?;
                 if std::any::TypeId::of::<$t>() != std::any::TypeId::of::<$u>()
                     && plan.is_identity()
                 {
                     return Err(INVALID);
                 }
-                let mut passes = [(0, Boundary::Reflect); 3];
+                let axes = axes.map(|axis| axis as usize);
+                let mut boundaries = [Boundary::Reflect; 3];
                 for i in 0..3 {
-                    passes[i] = (axes[i] as usize, array_mode(modes[i])?);
+                    *boundaries.get_mut(axes[i]).ok_or(INVALID)? = array_mode(modes[i], fill)?;
                 }
+                let plan = plan.boundaries(boundaries);
                 let shape = Shape::new([d,h,w]).map_err(|_|INVALID)?;
                 // SAFETY: spans are live by contract and disjoint by the checks above.
                 unsafe {
-                    convolution::gaussian_lines_into(
+                    convolution::gaussian_lines_with_workspace_into(
                         View::new(slice::from_raw_parts(src, size(n)?), shape)
                             .map_err(|_| INVALID)?,
                         &plan,
-                        passes,
-                        fill,
+                        axes,
                         slice::from_raw_parts_mut(work, size(len)?),
                         ViewMut::new(slice::from_raw_parts_mut(dst, size(m)?), shape)
                             .map_err(|_| INVALID)?,
@@ -407,6 +403,15 @@ ordered_gaussian!(cp_v1_gaussian_lines_i32_i32, i32, i32);
 ordered_gaussian!(cp_v1_gaussian_lines_f32_f32, f32, f32);
 ordered_gaussian!(cp_v1_gaussian_lines_f64_f64, f64, f64);
 
+pub(super) fn first_partial(
+    sigma: [f64; 3], radius: Option<[usize; 3]>, axis: usize, boundary: Boundary,
+) -> Result<GaussianPartial, chunkprocessing::ImageError> {
+    let mut orders = [0; 3];
+    *orders.get_mut(axis).ok_or(chunkprocessing::ImageError::Axis)? = 1;
+    let filter = GaussianPartial::new(sigma, orders)?.boundary(boundary);
+    Ok(radius.map_or(filter, |r| filter.with_radius(r)))
+}
+
 macro_rules! partial_gaussian {
     ($name:ident,$t:ty) => {
         /// # Safety
@@ -428,7 +433,7 @@ macro_rules! partial_gaussian {
             len: u64,
         ) -> i32 {
             status(|| {
-                let mode = array_mode(mode)?;
+                let mode = array_mode(mode,0.)?;
                 let axis = usize::from(axis);
                 if axis >= 3 {
                     return Err(INVALID);
@@ -451,18 +456,9 @@ macro_rules! partial_gaussian {
                         (work, len),
                         |a, b, tmp| {
                             let shape = Shape::new([d,h,w])?;
-                            let plan = Gaussian::with_options(
-                                sigmas,
-                                radii,
-                                GaussianOptions::ZYX_REFLECT,
-                            )?;
-                            derivatives::gaussian_partial_into(
-                                View::new(a, shape)?,
-                                plan,
-                                mode,
-                                (axis, sigmas[axis]),
-                                tmp,
-                                ViewMut::new(b, shape)?,
+                            let filter = first_partial(sigmas, radii, axis, mode)?;
+                            filter.convolve_with_workspace(
+                                View::new(a, shape)?, tmp, ViewMut::new(b, shape)?,
                             )
                         },
                     )
@@ -483,7 +479,7 @@ unsafe fn derivative_params<U, W>(
     cval: f64,
     (dst, m): Span<U>,
     (work, s): Span<W>,
-) -> Result<derivatives::GaussianDerivative, i32> {
+) -> Result<derivatives::GaussianPartial, i32> {
     unsafe {
         let sigma = triple(sigma, (dst, m), (work, s))?;
         let radius = if radius.is_null() {
@@ -495,17 +491,20 @@ unsafe fn derivative_params<U, W>(
         let orders = triple(orders, (dst, m), (work, s))?;
         let axes = triple(axes, (dst, m), (work, s))?;
         let modes = triple(modes, (dst, m), (work, s))?;
-        let mut passes = [(0, Boundary::Reflect); 3];
-        for i in 0..3 {
-            passes[i] = (axes[i] as usize, array_mode(modes[i])?);
+        let axes = axes.map(usize::from);
+        let mut params = derivatives::GaussianPartial::new(sigma, orders)
+            .and_then(|p| p.axis_order(axes))
+            .map_err(|_| INVALID)?;
+        if let Some(radius) = radius {
+            params = params.with_radius(radius);
         }
-        Ok(derivatives::GaussianDerivative {
-            sigma,
-            radius,
-            orders,
-            passes,
-            cval,
-        })
+        // The ABI pairs each rule with its axis in execution order.
+        // axis_order checked the permutation before we index by it.
+        let mut boundaries = [Boundary::default(); 3];
+        for (axis, mode) in axes.into_iter().zip(modes) {
+            boundaries[axis] = array_mode(mode, cval)?;
+        }
+        Ok(params.boundaries(boundaries))
     }
 }
 
@@ -533,9 +532,8 @@ pub unsafe extern "C" fn cp_v1_derivative_workspace_bytes(
             (bytes, 1),
             (std::ptr::null_mut::<u64>(), 0),
         )?;
-        let n =
-            derivatives::gaussian_derivative_workspace_bytes(Shape::new([d,h,w]).map_err(|_|INVALID)?, &params)
-                .map_err(|_| INVALID)?;
+        let n = params.required_integer_workspace(Shape::new([d,h,w]).map_err(|_|INVALID)?)
+            .map_err(|_| INVALID)?.checked_mul(size_of::<f64>()).ok_or(INVALID)?;
         bytes.write(n as u64);
         Ok(())
     })
@@ -546,9 +544,9 @@ macro_rules! derivative {
         derivative!($name, $t, $t);
     };
     ($name:ident,$t:ty,$u:ty) => {
-        derivative!($name, $t, $u, $u, gaussian_derivative_into);
+        derivative!($name, $t, $u, $u, GaussianPartial::convolve_with_workspace);
     };
-    ($name:ident,$t:ty,$u:ty,$w:ty,$apply:ident) => {
+    ($name:ident,$t:ty,$u:ty,$w:ty,$apply:expr) => {
         /// # Safety
         /// Immutable input and parameter triples, exclusive output and line.
         #[no_mangle]
@@ -589,9 +587,9 @@ macro_rules! derivative {
                         (work, s),
                         |a, b, tmp| {
                             let shape = Shape::new([d,h,w])?;
-                            $apply(
-                                View::new(a, shape)?,
+                            ($apply)(
                                 &params,
+                                View::new(a, shape)?,
                                 tmp,
                                 ViewMut::new(b, shape)?,
                             )
@@ -605,10 +603,10 @@ macro_rules! derivative {
 
 macro_rules! structured {
     ($name:ident,$t:ty) => {
-        structured!($name, $t, f64, $t, structured);
+        structured!($name, $t, f64, $t, structured_with_workspace);
     };
     (wide $name:ident, $t:ty) => {
-        structured!($name, $t, i64, i64, structured_wide);
+        structured!($name, $t, i64, i64, structured_wide_with_workspace);
     };
     ($name:ident,$t:ty,$height:ty,$cache:ty,$apply:ident) => {
         /// # Safety
@@ -635,8 +633,8 @@ macro_rules! structured {
             status(|| {
                 let dims = Shape::new([d,h,w]).map_err(|_|INVALID)?;
                 let operation = array_operation(op)?;
-                let mode = array_mode(mode)?;
-                let cval = <$t as morphology::GreySample>::constant(cval).ok_or(INVALID)?;
+                let fill = <$t as morphology::GreySample>::constant(cval).ok_or(INVALID)?;
+                let mode = array_mode(mode, fill)?;
                 let len = size(len)?;
                 if len.checked_mul(3) != Some(size(count)?) {
                     return Err(INVALID);
@@ -654,7 +652,6 @@ macro_rules! structured {
                     let filter = morphology::Neighborhood {
                         offsets,
                         boundary: mode,
-                        cval,
                     };
                     arrays(
                         [d, h, w],
@@ -699,42 +696,42 @@ derivative!(
     u8,
     u8,
     f64,
-    gaussian_integer_derivative_into
+    GaussianPartial::convolve_integer_with_workspace
 );
 derivative!(
     cp_v1_derivative_volume_i8,
     i8,
     i8,
     f64,
-    gaussian_integer_derivative_into
+    GaussianPartial::convolve_integer_with_workspace
 );
 derivative!(
     cp_v1_derivative_volume_u16,
     u16,
     u16,
     f64,
-    gaussian_integer_derivative_into
+    GaussianPartial::convolve_integer_with_workspace
 );
 derivative!(
     cp_v1_derivative_volume_i16,
     i16,
     i16,
     f64,
-    gaussian_integer_derivative_into
+    GaussianPartial::convolve_integer_with_workspace
 );
 derivative!(
     cp_v1_derivative_volume_u32,
     u32,
     u32,
     f64,
-    gaussian_integer_derivative_into
+    GaussianPartial::convolve_integer_with_workspace
 );
 derivative!(
     cp_v1_derivative_volume_i32,
     i32,
     i32,
     f64,
-    gaussian_integer_derivative_into
+    GaussianPartial::convolve_integer_with_workspace
 );
 use morphology::Propagate;
 derivative!(
@@ -742,7 +739,7 @@ derivative!(
     f32,
     f32,
     f32,
-    gaussian_propagate_into
+    |p, src, tmp, dst| gaussian_propagate_with_workspace_into(src, p, tmp, dst)
 );
 extrema!(
     cp_v1_maximum_volume_f32_propagate,
@@ -766,7 +763,7 @@ derivative!(
     f64,
     f64,
     f64,
-    gaussian_propagate_into
+    |p, src, tmp, dst| gaussian_propagate_with_workspace_into(src, p, tmp, dst)
 );
 extrema!(
     cp_v1_maximum_volume_f64_propagate,

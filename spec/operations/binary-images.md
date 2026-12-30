@@ -29,14 +29,15 @@ x % 64 in word x / 64. No carry between rows. Reject nonzero high padding
 on input. Overwrite padding with zero even for NOT. A packed destination
 may contain poison on entry. Exact active spans exclude pool slack.
 
+* `src.cast_into(dst)` and `src.saturating_cast_into(dst)` write the [logical mask values](typed-spans.md) directly into a numeric view.
 * `src.copy_into(dst)` converts between representations or copies equal
   layouts. `src.count()` returns the exact UInt64 foreground count.
-  `src.logic_into(rhs, op, dst)` applies intensity::Logic (AND, OR, XOR,
+  `src.logic_into(rhs, op, dst)` applies `types::Logic` (AND, OR, XOR,
   difference A AND NOT B). `src.not_into(dst)` complements logical values.
   Logic requires a common layout. All require matching logical extents.
 * `View::compare_into<Dest>(self, rhs: impl ComparisonOperand<T, D, Dest>, comparison: Comparison, dst: Dest)`
   with a `BinaryViewMut<D>` destination writes a byte or packed mask.
-  For [scalar comparisons](threshold.md) a `ViewMut<u8, D>` also permits
+  A `ViewMut<u8, D>` also accepts either operand. For [scalar comparisons](threshold.md) it permits
   strided source and destination images. Supply a scalar of type `T` to compare
   every sample with one threshold, or a `View<T, D>` to compare matching
   pixels. For example, `src.compare_into(5, Comparison::Greater, dst)?`
@@ -157,7 +158,7 @@ chunk origins, missing chunks and codec failures.
 
 ## Resident directional morphology
 
-`Ball::new(radius)?.approximate().apply_packed(src,filter,scratch,dst)`
+`Ball::new(radius)?.approximate().apply_packed_with_workspace(src,filter,scratch,dst)`
 runs a complete directional plan on a dense packed ZYX array. Rust takes
 `BinaryView<3>` and `BinaryViewMut<3>` with matching pixel shapes. Byte
 views are rejected by this packed operation. Use `ball.packed_workspace_len(filter, src.shape())`

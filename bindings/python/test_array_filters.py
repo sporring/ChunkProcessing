@@ -22,7 +22,7 @@ class TestFilters(unittest.TestCase):
         for dtype in TYPES:
             a = np.array(DATA["cube"], dtype).reshape(2, 2, 2)
             a.flags.writeable = False
-            plan = cp.median_plan(dtype, 2)
+            plan = cp.median_plan(dtype, 2, boundary="reflect")
             self.assertEqual(plan.workspace(a.shape), 8)
             storage = np.full(10, 42, dtype)
             out = storage[1:-1].reshape(a.shape)
@@ -41,7 +41,7 @@ class TestFilters(unittest.TestCase):
                 out.ravel(), DATA["constant_singleton_median"]
             )
             one = a[:, :, 1:2]
-            cp.median_plan(dtype, 2).apply_into(one, out[:, :, 1:2])
+            cp.median_plan(dtype, 2, boundary="reflect").apply_into(one, out[:, :, 1:2])
             self.assertEqual(out[0, 0, 1], 7)
 
     def test_masks_and_footprint_ownership(self):
@@ -68,12 +68,12 @@ class TestFilters(unittest.TestCase):
             "white_tophat": [0, 6, 0, 5],
             "black_tophat": [6, 0, 5, 0],
         }.items():
-            p = cp.grey_plan(op, a.dtype, size=(1, 2))
+            p = cp.grey_plan(op, a.dtype, boundary="reflect", size=(1, 2))
             out = np.empty_like(a)
             self.assertIs(p.apply_into(a, out), out)
             np.testing.assert_array_equal(out, [expected])
         a = np.array([[127, -128]], "i1")
-        cp.grey_plan("white_tophat", a.dtype, size=3).apply_into(
+        cp.grey_plan("white_tophat", a.dtype, boundary="reflect", size=3).apply_into(
             a, out := np.empty_like(a)
         )
         np.testing.assert_array_equal(out, [[-1, 0]])
@@ -178,7 +178,7 @@ class TestFilters(unittest.TestCase):
         for shape in ((1, 200, 17), (2, 200, 17), (2, 17)):
             a = np.full(shape, 9, "u1")
             out = np.zeros_like(a)
-            plan = cp.grey_plan("closing", a.dtype, size=3)
+            plan = cp.grey_plan("closing", a.dtype, boundary="reflect", size=3)
             n = plan.workspace(shape)
             self.assertLess(n, a.size)
             with self.assertRaises(ValueError):

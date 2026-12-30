@@ -24,7 +24,7 @@ fn resident_checks_only_external_padding() {
             Ball::new(radius)
                 .unwrap()
                 .approximate()
-                .apply_packed(
+                .apply_packed_with_workspace(
                     BinaryView::packed(&src, shape).unwrap(),
                     filter,
                     &mut scratch,

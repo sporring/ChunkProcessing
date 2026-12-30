@@ -1,86 +1,232 @@
-use super::{GaussianDerivative, OperatorSample};
+use super::OperatorSample;
 use crate::{convolution::smoothing, Boundary};
-use crate::{region::Result, Gaussian, GaussianOptions, ImageError, Scalar, View, ViewMut};
+use crate::{region::Result, Gaussian, GaussianNumerics, ImageError, Scalar, Shape, View, ViewMut};
 
-/// Estimate the first derivative along one axis using a sampled Gaussian derivative and smooth
-/// the other active axes.
-/// Consume the plan to reuse its tap storage for the odd weights.
+/// Specify how much to smooth and which derivative to take along each image axis.
 ///
-/// # Arguments
-///
-/// * `src` — Complete input view in logical array order. The last axis is X.
-/// * `plan` — Gaussian coefficients and active axes for this shape.
-/// * `boundary` — Use `Boundary::Reflect` or `Boundary::Nearest`.
-/// * `(axis, sigma)` — ZYX axis number and its original scale in samples. Zero is
-///   accepted only for an inactive axis and skips that pass.
-/// * `work` — At least `plan.required_workspace(src.shape())?` elements of the sample type.
-/// * `dst` — Writable view of the target shape, with one result per output position.
-pub fn gaussian_partial_into<T: OperatorSample>(
-    src: View<T, 3>,
-    mut plan: Gaussian,
-    boundary: Boundary,
-    (axis, sigma): (usize, f64),
-    work: &mut [T],
-    dst: ViewMut<T, 3>,
-) -> Result<()> {
-    if !matches!(boundary, Boundary::Reflect | Boundary::Nearest)
-        || axis >= 3
-        || !sigma.is_finite()
-        || sigma < 0.
-    {
-        return Err(ImageError::Kernel);
-    }
-    let k = &mut plan.weights[axis];
-    if k.is_empty() != (sigma == 0.) {
-        return Err(ImageError::Kernel);
-    }
-    let r = k.len() / 2;
-    for (i, v) in k[..r].iter_mut().enumerate() {
-        *v = *v * (r - i) as f64 / (sigma * sigma);
-        if !v.is_finite() {
+/// Use [Self::convolve] for floating results or [Self::convolve_integer]
+/// for matching integer output.
+/// A first derivative gives a positive response on a rising ramp.
+#[derive(Clone, Copy, Debug)]
+pub struct GaussianPartial {
+    pub(crate) sigma: [f64; 3],
+    pub(crate) orders: [u8; 3],
+    pub(crate) radius: Option<[usize; 3]>,
+    pub(crate) boundaries: [Boundary; 3],
+    axes: [usize; 3],
+}
+
+impl GaussianPartial {
+    /// Select Gaussian scales and derivative orders with zero exterior.
+    /// The default radius is `floor(4σ + 0.5)` on each axis. Construction allocates
+    /// no storage for coefficients or image data.
+    ///
+    /// # Arguments
+    ///
+    /// * `sigma` — Finite, nonnegative ZYX standard deviations in samples. Zero skips the axis.
+    /// * `orders` — ZYX derivative orders from 0 to 6. Zero smooths an active axis.
+    ///   Use all zeros only with [crate::convolution::gaussian_propagate_into].
+    ///
+    /// ```
+    /// use chunkprocessing::{derivatives::GaussianPartial, Boundary};
+    /// // Differentiate along X and smooth along Z and Y.
+    /// let dx = GaussianPartial::new([1.; 3], [0, 0, 1])?.boundary(Boundary::Reflect);
+    /// # Ok::<(), chunkprocessing::ImageError>(())
+    /// ```
+    pub fn new(sigma: [f64; 3], orders: [u8; 3]) -> Result<Self> {
+        if sigma.iter().any(|&s| !s.is_finite() || s < 0.) || orders.iter().any(|&o| o > 6) {
             return Err(ImageError::Kernel);
         }
+        Ok(Self {
+            sigma,
+            orders,
+            radius: None,
+            boundaries: Default::default(),
+            axes: [0, 1, 2],
+        })
     }
-    smoothing::gaussian_passes(src, &plan, boundary, (0., Some(axis)), work, dst)
+
+    /// Override the automatic support of each Gaussian kernel.
+    ///
+    /// * `radius` — Half widths in samples along Z, Y and X. Each active kernel has
+    ///   `2 * radius + 1` taps. Skipped axes stay inactive.
+    #[must_use]
+    pub fn with_radius(mut self, radius: [usize; 3]) -> Self {
+        self.radius = Some(radius);
+        self
+    }
+
+    /// Choose how to extend the image at every physical edge.
+    ///
+    /// * `boundary` — Rule for all axes. Constant fills must be finite.
+    #[must_use]
+    pub fn boundary(self, boundary: Boundary) -> Self {
+        self.boundaries([boundary; 3])
+    }
+
+    /// Choose a separate exterior rule for each spatial axis.
+    ///
+    /// * `boundaries` — Rules in ZYX order, independent of the order of computation.
+    #[must_use]
+    pub fn boundaries(mut self, boundaries: [Boundary; 3]) -> Self {
+        self.boundaries = boundaries;
+        self
+    }
+
+    /// Change the order of evaluation while keeping all settings on their original axes.
+    /// The default is ZYX. Reordering can change rounding and the integer workspace
+    /// requirement. Query storage after setting the order.
+    ///
+    /// * `axes` — Permutation of Z (0), Y (1), X (2), including skipped axes.
+    pub fn axis_order(mut self, axes: [usize; 3]) -> Result<Self> {
+        let mut sorted = axes;
+        sorted.sort_unstable();
+        if sorted != [0, 1, 2] {
+            return Err(ImageError::Axis);
+        }
+        self.axes = axes;
+        Ok(self)
+    }
+
+    // Only the active coordinates matter. Python may put skipped axes last.
+    fn first_axis(&self) -> Option<usize> {
+        if self.orders.iter().copied().map(usize::from).sum::<usize>() == 1
+            && self
+                .axes
+                .into_iter()
+                .filter(|&axis| self.sigma[axis] > 0.)
+                .is_sorted()
+        {
+            self.orders.iter().position(|&n| n == 1)
+        } else {
+            None
+        }
+    }
+
+    /// Return the preferred floating workspace in destination elements.
+    /// A first partial in ZYX order uses one XY plane per intermediate result
+    /// (zero, one or two planes). Other orders use one longest line.
+    /// Filter coefficients are allocated separately.
+    ///
+    /// * `shape` — Full ZYX image dimensions.
+    pub fn required_workspace(&self, shape: Shape<3>) -> Result<usize> {
+        validate(self)?;
+        if self.first_axis().is_some() {
+            let count = self.sigma.iter().filter(|&&s| s > 0.).count();
+            crate::convolution::rolling::workspace(shape, count.saturating_sub(1))
+        } else {
+            Ok(*shape.local_extents()?.iter().max().unwrap())
+        }
+    }
+
+    /// Compute a floating-point Gaussian partial using the preferred workspace.
+    /// The filter evaluates a single first derivative in ZYX order plane by plane.
+    /// Mixed derivatives, higher orders and other active axis orders use lines.
+    ///
+    /// * `src` — Packed ZYX image with integer or floating samples.
+    /// * `dst` — Matching Float32 or Float64 image. Each axis stores in this precision.
+    pub fn convolve<T: Scalar, U: OperatorSample>(
+        &self,
+        src: View<T, 3>,
+        dst: ViewMut<U, 3>,
+    ) -> Result<()> {
+        dst.check_packed(src.shape())?;
+        src.into_packed()?;
+        let n = self.required_workspace(src.shape())?;
+        let mut work = crate::types::filled(n, U::default())?;
+        self.convolve_with_workspace(src, &mut work, dst)
+    }
+
+    /// Compute a floating-point Gaussian partial using caller-owned scratch.
+    /// A single longest line also suffices when the preferred planes would
+    /// exceed your memory budget. Both routes use the same filter coefficients.
+    ///
+    /// * `src` — Packed ZYX input image.
+    /// * `work` — [Self::required_workspace] destination elements or one longest line.
+    ///   Each active axis separately allocates its Float64 coefficients.
+    /// * `dst` — Matching Float32 or Float64 image.
+    pub fn convolve_with_workspace<T: Scalar, U: OperatorSample>(
+        &self,
+        src: View<T, 3>,
+        work: &mut [U],
+        dst: ViewMut<U, 3>,
+    ) -> Result<()> {
+        dst.check_packed(src.shape())?;
+        src.into_packed()?;
+        let n = self.required_workspace(src.shape())?;
+        let planes = self.first_axis().filter(|_| work.len() >= n);
+        if planes.is_none() && work.len() < *src.shape().local_extents()?.iter().max().unwrap() {
+            return Err(ImageError::Workspace);
+        }
+        let mut plan =
+            Gaussian::with_options(self.sigma, self.radius, GaussianNumerics::FOUR_SIGMA_F64)?
+                .boundaries(self.boundaries);
+        for (axis, k) in plan.weights.iter_mut().enumerate() {
+            differentiate(k, self.orders[axis], self.sigma[axis])?;
+        }
+        if planes.is_some() {
+            smoothing::gaussian_passes(src, &plan, planes, work, dst)
+        } else {
+            lines(src, self, &plan.weights, work, dst)
+        }
+    }
+
+    pub(crate) fn passes(&self) -> [(usize, Boundary); 3] {
+        self.axes.map(|axis| (axis, self.boundaries[axis]))
+    }
 }
 
-/// Evaluate the sampled derivative polynomial on one half of each kernel.
-fn derivative_taps(params: &GaussianDerivative) -> Result<[Vec<f64>; 3]> {
-    validate(params)?;
-    let mut taps =
-        Gaussian::with_options(params.sigma, params.radius, GaussianOptions::ZYX_REFLECT)?.weights;
-    for (axis, k) in taps.iter_mut().enumerate() {
-        differentiate(k, params.orders[axis], params.sigma[axis])?;
-    }
-    Ok(taps)
-}
-
-pub(super) fn validate(params: &GaussianDerivative) -> Result<()> {
-    let mut axes = params.passes.map(|(axis, _)| axis);
-    axes.sort_unstable();
-    if axes != [0, 1, 2]
-        || params.orders == [0; 3]
-        || params.orders.iter().any(|&v| v > 6)
-        || !params.cval.is_finite()
-    {
+pub(super) fn validate(params: &GaussianPartial) -> Result<()> {
+    if params.orders == [0; 3] || params.boundaries.iter().any(|b| b.validate().is_err()) {
         return Err(ImageError::Kernel);
     }
     Ok(())
+}
+
+// CPU numerics: scale coefficients once, before taking any pixel differences.
+// For a fixed finite support, σ^n can overflow even when the tap is representable.
+fn scale(mut value: f64, sigma: f64, power: f64, order: u8) -> f64 {
+    if power.is_normal() {
+        return value / power;
+    }
+    for _ in 0..order {
+        value /= sigma;
+    }
+    value
+}
+
+pub(super) fn first_weight(weight: f64, distance: usize, sigma: f64) -> f64 {
+    if weight == 0. || distance == 0 {
+        return 0.;
+    }
+    scale(weight * distance as f64, sigma, sigma * sigma, 2)
 }
 
 pub(super) fn differentiate(k: &mut [f64], order: u8, sigma: f64) -> Result<()> {
     if k.is_empty() || order == 0 {
         return Ok(());
     }
-    let variance = sigma * sigma;
     let r = k.len() / 2;
-    for (i, tap) in k[..=r].iter_mut().enumerate() {
-        let d = (r - i) as f64;
-        let (mut prev, mut p) = (1., d / variance);
-        for j in 1..order {
-            (prev, p) = (p, (d * p - f64::from(j) * prev) / variance);
+    if order == 1 {
+        for (i, tap) in k[..=r].iter_mut().enumerate() {
+            *tap = first_weight(*tap, r - i, sigma);
         }
-        *tap *= p;
+        return Ok(());
+    }
+    // Evaluate the probabilists' Hermite polynomial in dimensionless
+    // coordinates. Delay division by σ^n until after multiplication by G.
+    let power = sigma.powi(i32::from(order));
+    for (i, tap) in k[..=r].iter_mut().enumerate() {
+        if *tap == 0. || (i == r && order % 2 == 1) {
+            *tap = 0.;
+            continue;
+        }
+        let x = (r - i) as f64 / sigma;
+        let (mut prev, mut p) = (1., x);
+        for j in 1..order {
+            (prev, p) = (p, x.mul_add(p, -f64::from(j) * prev));
+        }
+        *tap = scale(*tap * p, sigma, power, order);
         if !tap.is_finite() {
             return Err(ImageError::Kernel);
         }
@@ -88,31 +234,21 @@ pub(super) fn differentiate(k: &mut [f64], order: u8, sigma: f64) -> Result<()> 
     Ok(())
 }
 
-/// Compute a Gaussian derivative by filtering along each selected axis in sequence. Reuse the
-/// destination between axes and preserve a single line before overwriting.
-///
-/// # Arguments
-///
-/// * `src` — Complete input view in logical array order. The last axis is X.
-/// * `params` — Gaussian scales, orders, support radii, pass order and boundary choices.
-/// * `work` — Reusable line storage. Reserve at least the longest input axis in elements.
-/// * `dst` — Writable view of the target shape, with one result per output position.
-pub fn gaussian_derivative_into<T: Scalar, U: OperatorSample>(
+// Low-memory path. Keep the original integers through the first sum and
+// reuse the destination for subsequent passes, preserving one line at a time.
+fn lines<T: Scalar, U: OperatorSample>(
     src: View<T, 3>,
-    params: &GaussianDerivative,
+    params: &GaussianPartial,
+    taps: &[Vec<f64>; 3],
     work: &mut [U],
     dst: ViewMut<U, 3>,
 ) -> Result<()> {
-    let shape = src.shape().extents().map(|v| v as usize);
+    let shape = src.shape().local_extents()?;
     let dst = dst.packed_for(src.shape())?;
     let src = src.into_packed()?;
     let n = src.len();
-    if work.len() < *shape.iter().max().unwrap() {
-        return Err(ImageError::Workspace);
-    }
-    let taps = derivative_taps(params)?;
     let mut first = true;
-    for (axis, boundary) in params.passes {
+    for (axis, boundary) in params.passes() {
         let k = &taps[axis];
         if k.is_empty() {
             continue;
@@ -127,7 +263,7 @@ pub fn gaussian_derivative_into<T: Scalar, U: OperatorSample>(
             let group = stride * len;
             for (input, output) in src.chunks_exact(group).zip(dst.chunks_exact_mut(group)) {
                 for (i, row) in output.chunks_exact_mut(stride).enumerate() {
-                    smoothing::columns(k, boundary, boundary.fill(params.cval), input, i, row);
+                    smoothing::columns(k, boundary, boundary.fill(), input, i, row);
                 }
             }
             first = false;
@@ -135,7 +271,7 @@ pub fn gaussian_derivative_into<T: Scalar, U: OperatorSample>(
         }
         for base in (0..n).step_by(len * stride) {
             for j in base..base + stride {
-                let opts = (k.as_slice(), boundary, boundary.fill(params.cval), odd);
+                let opts = (k.as_slice(), boundary, boundary.fill(), odd);
                 if first {
                     // Keep the original integers through the first sum. In
                     // particular, adjacent UInt32 values may coincide in f32.
@@ -183,7 +319,11 @@ fn derivative_line<T: Scalar, U: Scalar>(
                 .offset(i, d, len)
                 .map_or(cval, |q| line[q * step].into())
         };
-        let mut sum = k[r] * line[i * step].into();
+        let mut sum = if odd {
+            0.
+        } else {
+            k[r].mul_add(line[i * step].into(), 0.)
+        };
         for (t, &weight) in k[..r].iter().enumerate() {
             let d = (r - t) as i64;
             let v = if odd {
@@ -200,8 +340,10 @@ fn derivative_line<T: Scalar, U: Scalar>(
     for i in (left..right).step_by(64) {
         let mut acc = [0.; 64];
         let sums = &mut acc[..64.min(right - i)];
-        for (j, s) in sums.iter_mut().enumerate() {
-            *s = k[r] * line[(i + j) * step].into();
+        if !odd {
+            for (j, s) in sums.iter_mut().enumerate() {
+                *s = k[r].mul_add(line[(i + j) * step].into(), 0.);
+            }
         }
         for (t, &weight) in k[..r].iter().enumerate() {
             let d = r - t;

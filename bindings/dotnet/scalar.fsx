@@ -39,7 +39,7 @@ let line = Shape3(1UL,1UL,3UL)
 Native.CorrelateInto(line,ReadOnlySpan<double>([|1.;1.+e;0.|]),line,ReadOnlySpan<double>([|-1.;1.-e;0.|]),fused.AsSpan())
 check (fused[1] = -e*e)
 let reflected = [|0us|]
-Native.GaussianZyxInto(Shape3(1UL,1UL,1UL),ReadOnlySpan<uint16>([|255us|]),ReadOnlySpan<double>([|3.;3.;3.|]),reflected.AsSpan(),(Array.zeroCreate<uint16> 2).AsSpan(),ReadOnlySpan<uint64>.Empty)
+Native.GaussianZyxInto(Shape3(1UL,1UL,1UL),ReadOnlySpan<uint16>([|255us|]),ReadOnlySpan<double>([|3.;3.;3.|]),reflected.AsSpan(),(Array.zeroCreate<uint16> 2).AsSpan(),ReadOnlySpan<uint64>.Empty,Boundary.Reflect)
 check (reflected[0]=255us)
 let sigma = [|0.;0.;0.|]
 Native.GaussianZyxInto(shape,ReadOnlySpan<int16>(src),ReadOnlySpan<double>(sigma),target(),Span<int16>.Empty,ReadOnlySpan<uint64>.Empty)

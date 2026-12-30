@@ -202,11 +202,13 @@ def managed(feed, work, formats):
         for abi, revision, reason in (
             (99, None, "ABI 99"),
             (1, 3, "ABI 1"),
-            (2, None, "cp_v1_api_revision"),
-            (2, 1, "revision 1"),
-            (2, 2, "revision 2"),
-            (2, 3, "revision 3"),
-            (2, 4, "Missing required native export"),
+            (2, 5, "ABI 2"),
+            (3, None, "cp_v1_api_revision"),
+            (3, 1, "revision 1"),
+            (3, 2, "revision 2"),
+            (3, 3, "revision 3"),
+            (3, 4, "revision 4"),
+            (3, 5, "Missing required native export"),
         ):
             code = (
                 "#ifdef _WIN32\n#define API __declspec(dllexport)\n"

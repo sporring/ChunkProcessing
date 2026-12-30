@@ -6,34 +6,13 @@ pub trait OperatorSample: Scalar {}
 impl OperatorSample for f32 {}
 impl OperatorSample for f64 {}
 
-/// Compare each source sample with a threshold or the corresponding sample of another image.
-///
-/// The source is always the left operand. Comparisons use the source type's
-/// partial ordering. Signed zeros compare equal. With a NaN on either side,
-/// only [Self::NotEqual] is true.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Comparison {
-    /// Equal to the right operand (`==`).
-    Equal,
-    /// Unequal to the right operand (`!=`).
-    NotEqual,
-    /// Strictly less than the right operand (`<`).
-    Less,
-    /// Less than or equal to the right operand (`<=`).
-    LessOrEqual,
-    /// Strictly greater than the right operand (`>`).
-    Greater,
-    /// Greater than or equal to the right operand (`>=`).
-    GreaterOrEqual,
-}
-
 /// A scalar image sample with a defined ordering and a lossless conversion to Float64.
 ///
 /// Use this bound for generic arithmetic on 8-, 16- or 32-bit integers
 /// and on `f32` or `f64`. For ordering and foreground tests alone,
 /// [OrderedSample] also supports 64-bit integers. Each operation defines
 /// its working precision and rounding. To convert an image explicitly,
-/// use [crate::intensity::saturating_cast_into].
+/// use [crate::View::saturating_cast_into].
 ///
 /// The private `Store` bound seals this trait. Generic callers need only
 /// `T: Scalar` to use the supported sample types.

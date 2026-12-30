@@ -20,7 +20,7 @@ fn opening_and_closing_do_not_walk() {
             Ball::new(1)
                 .unwrap()
                 .approximate()
-                .apply_packed(
+                .apply_packed_with_workspace(
                     BinaryView::packed(&a, shape).unwrap(),
                     op,
                     &mut work,
@@ -137,14 +137,14 @@ fn dense_streaming_and_packed_agree() {
                     let mut words = vec![!0; bits.len()];
                     let mut temp = vec![0; ball.packed_workspace_len(filter, volume).unwrap()];
                     let before = allocations::count();
-                    ball.apply(
+                    ball.apply_with_workspace(
                         View::new(&a, volume).unwrap(),
                         op,
                         &mut work,
                         ViewMut::new(&mut out, volume).unwrap(),
                     )
                     .unwrap();
-                    ball.apply_packed(
+                    ball.apply_packed_with_workspace(
                         BinaryView::packed(&bits, volume).unwrap(),
                         filter,
                         &mut temp,
@@ -168,8 +168,9 @@ fn typed_shortcuts_and_errors() {
     let src = View::new(&a, Shape::new([3; 3]).unwrap()).unwrap();
     let mut out = [99; 27];
     assert!(exact
-        .open(
+        .apply_with_workspace(
             src,
+            chunkprocessing::morphology::Operation::Opening,
             &mut [0; 26],
             ViewMut::new(&mut out, Shape::new([3; 3]).unwrap()).unwrap()
         )
@@ -178,7 +179,6 @@ fn typed_shortcuts_and_errors() {
     exact
         .dilate(
             src,
-            &mut [],
             ViewMut::new(&mut out, Shape::new([3; 3]).unwrap()).unwrap(),
         )
         .unwrap();
@@ -187,7 +187,6 @@ fn typed_shortcuts_and_errors() {
         .xy()
         .maximum(
             src,
-            &mut [],
             ViewMut::new(&mut out, Shape::new([3; 3]).unwrap()).unwrap(),
         )
         .unwrap();
@@ -233,7 +232,7 @@ fn approximation_is_an_explicit_per_sweep_choice() {
     let before = allocations::count();
     Ball::new(32)
         .unwrap()
-        .apply_packed(
+        .apply_packed_with_workspace(
             BinaryView::packed(&src, shape).unwrap(),
             Dilate,
             &mut [],

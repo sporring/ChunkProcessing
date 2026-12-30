@@ -53,7 +53,14 @@ fn measure<T: MedianSample>(
         .unwrap();
         let base = allocations::count();
         let t = Instant::now();
-        median_with_boundary_windowed_into(black_box(src), r, boundary, &mut work, target).unwrap();
+        median_with_boundary_windowed_into(
+            black_box(src),
+            r,
+            boundary.map_constant(|_| T::default()),
+            &mut work,
+            target,
+        )
+        .unwrap();
         *ns = t.elapsed().as_nanos();
         assert_eq!(base, allocations::count());
         let hash = out
@@ -166,9 +173,9 @@ fn main() {
         if r == 1 && case == "min" {
             continue;
         }
-        run(r, Boundary::Zero, d / 2);
+        run(r, Boundary::default(), d / 2);
         if d > 1 {
-            run(r, Boundary::Zero, 0);
+            run(r, Boundary::default(), 0);
         }
         run(r, Boundary::Reflect, 0);
         if full {

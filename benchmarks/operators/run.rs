@@ -66,7 +66,13 @@ fn main() {
                     19,
                     std::convert::identity,
                     |d| baseline::intensity::saturating_cast_into($src, d).unwrap(),
-                    |d| current::intensity::saturating_cast_into($src, d).unwrap(),
+                    |d| {
+                        let shape = current::Shape::new([n as u64]).unwrap();
+                        current::View::new($src, shape)
+                            .unwrap()
+                            .saturating_cast_into(current::ViewMut::new(d, shape).unwrap())
+                            .unwrap()
+                    },
                 );
             };
         }

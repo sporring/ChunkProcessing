@@ -43,22 +43,46 @@ scan is optional and its cost must be measured before automatic selection.
 ## Gaussian derivatives
 
 `gaussian_derivative_into(src, sigma, out, *, order, axes=None, radius=None,
-boundary="reflect", cval=0, scratch=None)` extends the existing one-partial
+boundary="zero", cval=0, scratch=None)` extends the existing one-partial
 subset. Same-type Float32/64 or [integer to floating](array-round-two.md) YX or ZYX. Accept any nonempty distinct axes
 in specified order, scalar or per-selected-axis orders 0–6, modes, sigmas
 and radii. Use the existing five Gaussian modes. Require at least one
 nonzero order. Skip zero sigmas. Default radius floor(4σ+0.5). For positive
 sigma use normalized sampled smoothing taps G and factors
 P₀=1, P₁=d/σ², Pₖ=(d Pₖ₋₁−(k−1)Pₖ₋₂)/σ² at positive offset d.
-Multiply G by P, rejecting unrepresentable taps before writes. Pair
+Multiply G by P, rejecting unrepresentable taps before writes.
+For order one, multiply G(d) by d before dividing by σ². Derive the
+coefficients once, outside the pixel loop. An odd center and underflowed
+zero weights contribute zero without division. When a scale power would
+overflow or underflow, use successive scaling by σ for representable
+coefficients. Never clamp a positive scale to a fixed epsilon. For
+higher orders the equivalent Hermite recurrence on d/σ keeps the scale
+factor outside the polynomial. Check σ = 1e−200 and 1e155 with explicit
+radius one. Require a zero first partial for the tiny scale and a
+nonzero subnormal weight near 1e−310/3 for the large scale. Pair
 samples by parity with positive slope for a first derivative. Accumulate
 in Float64 by fused multiply-add, center then farthest pairs first,
 store to output precision per pass. Use one output-typed line of
-max(shape) elements, allocated if omitted, plus tap storage. Rust
-`derivatives::gaussian_derivative_into(src, params, work, dst)`
-takes matching ZYX views and a borrowed `derivatives::GaussianDerivative` with ZYX sigma, radius,
-orders, three ordered (axis, mode) passes and a scalar cval. Set excluded
-axes to zero sigma and append them to the pass list. Compare normalized finite samples
+max(shape) elements, allocated if omitted, plus tap storage. The Rust
+[`derivatives::GaussianPartial`](dense-spatial.md#single-gaussian-partial)
+accepts matching packed views and can also use the optimized XY plane path.
+For example, `GaussianPartial::new([1.; 3], [0, 0, 1])?` differentiates
+along X and smooths along Z and Y. Reject negative or nonfinite scales and
+orders above six. Zero scale skips an axis. For all-zero orders use
+`convolution::gaussian_propagate_into` for smoothing with exceptional-value
+propagation. The derivative methods require at least one nonzero order.
+Use four-sigma support unless `.with_radius([rz, ry, rx])` is supplied.
+The exterior defaults to zero. Use `.boundary(rule)` or
+`.boundaries([z, y, x])` with finite fills in `Boundary::Constant(value)`.
+All parameters stay in ZYX coordinates. The default execution order is
+ZYX. Advanced `.axis_order([2, 0, 1])?` selects XZY and requires a
+permutation of 0, 1, 2 including skipped axes. Keep the pass list private.
+Use `filter.convolve(src, dst)` for a floating result or
+`filter.convolve_integer(src, dst)` for matching integer images. Their
+`_with_workspace` forms take scratch before the destination.
+Changing execution order can affect rounding and integer workspace, so
+query with the same settings used for filtering. Bindings map ordered
+boundary rules to their physical axes before calling Rust. Compare normalized finite samples
 at 2e−5 Float32 or 1e−10 Float64 absolute plus relative. Check NaN
 positions and infinity signs separately. Keep the existing optimized
 `gaussian_into` contract and plane workspace for a single first partial.
@@ -80,7 +104,7 @@ votes too. Compare in Float64, store once per pass in the source type.
 For integral images require integral heights of magnitude ≤ 2³²,
 truncate and wrap to the storage width. Top-hat subtractions wrap as
 before. Use finite floating samples with representable intermediates.
-Rust `Neighborhood::structured(src, op, heights, work, dst)`
+Rust `Neighborhood::structured_with_workspace(src, op, heights, work, dst)`
 uses constant pixel scratch for a single pass. For two passes,
 `structured_workspace_len(op, shape)` counts W × min(active votes, max(1, D×H−1))
 typed elements for a row cache. Plan and cache metadata use O(votes)
@@ -140,7 +164,7 @@ For example, `zoom_plan(a.shape, (7,9), a.dtype, order=3,
 prefilter=True).apply_into(a, out)`.
 
 Rust `resampling::Spline { rank, order, exterior, fill }` provides
-`required_workspace(shape)` and `resample_into(src, mapping, work, dst)`. Filter full real axes in array order with the stable poles of
+`required_workspace(shape)` and `resample_with_workspace_into(src, mapping, work, dst)`. Filter full real axes in array order with the stable poles of
 the centered cardinal B-spline, causal then anticausal, skipping singletons
 of the coefficient field. Evaluate the tensor product of order+1 taps
 per real axis in Float64. For constant mode, use whole-sample mirror

@@ -1,7 +1,7 @@
 //! Structure tensor fields for whole volumes and borrowed windows.
 use super::partial_windowed_into;
 use crate::{
-    region::Result, types::filled, view::matching, Gaussian, GaussianOptions, Halo, ImageError,
+    region::Result, types::filled, view::matching, Gaussian, GaussianNumerics, Halo, ImageError,
     Region, Shape, SymmetricMatrix3, View, ViewMut, Window,
 };
 
@@ -84,8 +84,10 @@ impl StructureTensor {
     /// * `rho` — Product integration as (scale, radius) in samples. None or zero scale skips
     ///   this stage.
     pub fn new(sigma: Option<(f64, usize)>, rho: Option<(f64, usize)>) -> Result<Self> {
-        let filter =
-            |(s, r)| Gaussian::with_options([s; 3], Some([r; 3]), GaussianOptions::XYZ_ZERO);
+        let filter = |(s, r)| {
+            Gaussian::with_options([s; 3], Some([r; 3]), GaussianNumerics::COMPACT_F32)
+                .map(|g| g.boundary(crate::Boundary::Constant(0.)))
+        };
         Ok(Self {
             initial: filter(sigma.unwrap_or((0., 0)))?,
             integration: filter(rho.unwrap_or((0., 0)))?,
@@ -212,7 +214,7 @@ impl StructureTensor {
         let window = if self.initial.is_identity() {
             src
         } else {
-            self.initial.apply_windowed::<f32>(
+            self.initial.convolve_windowed::<f32>(
                 src,
                 scratch,
                 ViewMut::new(smoothed, s.shape())?.at(s.origin())?,
@@ -247,7 +249,7 @@ impl StructureTensor {
             let products =
                 Window::singleton(domain, View::new(product, p.shape())?.at(p.origin())?)?;
             self.integration
-                .apply_windowed::<f32>(products, scratch, d)?;
+                .convolve_windowed::<f32>(products, scratch, d)?;
         }
         Ok(())
     }

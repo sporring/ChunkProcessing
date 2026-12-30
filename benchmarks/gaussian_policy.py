@@ -45,7 +45,7 @@ def main():
 
     def smooth(library, policy):
         return _native.gaussian_into(
-            library, src, 1.0, dst, scratch=work, policy=policy
+            library, src, 1.0, dst, boundary="reflect", scratch=work, policy=policy
         )
 
     # Independent finite reference using reflected samples and all nine taps.

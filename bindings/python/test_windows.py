@@ -90,7 +90,7 @@ class Windows(unittest.TestCase):
         with self.assertRaises(ValueError):
             w.gradient3_into(1, [out[0]] * 3)
         cp.derivative_into(a, 2, 1, ref[0])
-        self.assertEqual(ref[0][1, 2, 2], -1)
+        self.assertEqual(ref[0][1, 2, 2], 1)
         cp.crop_into(a, (1, 0, 0), out[0])
         np.testing.assert_array_equal(out[0], a[1:2])
 

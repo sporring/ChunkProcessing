@@ -10,6 +10,14 @@ public enum PlaneBoundary
     Zero = 0,
     /// <summary>Repeat the closest edge sample.</summary>
     Replicate = 1,
+    /// <summary>Reflect with the edge repeated.</summary>
+    Reflect = 2,
+    /// <summary>Reflect without repeating the edge.</summary>
+    Mirror = 3,
+    /// <summary>Repeat the image periodically.</summary>
+    Periodic = 4,
+    /// <summary>Use the supplied constant.</summary>
+    Constant = 5,
 }
 /// <summary>Scale-normalized score from six symmetric Hessian components.</summary>
 public enum HessianResponse
@@ -75,9 +83,23 @@ public static unsafe partial class Native
     /// <param name="taps">Odd-length kernel reversed about its middle tap for convolution.</param>
     /// <param name="boundary">How to extend the image at a physical XY edge.</param>
     /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
+    /// <param name="cval">Finite sample for constant extension.</param>
     public static void ConvolveAxisPlaneInto(Shape2 shape, ReadOnlySpan<float> src, Axis axis,
-        ReadOnlySpan<float> taps, PlaneBoundary boundary, Span<float> dst)
+        ReadOnlySpan<float> taps, PlaneBoundary boundary, Span<float> dst, float cval = 0)
     {
+        if (boundary is not (PlaneBoundary.Zero or PlaneBoundary.Replicate))
+        {
+            if (axis is not (Axis.X or Axis.Y)) throw new ArgumentOutOfRangeException(nameof(axis));
+            var edge = boundary switch {
+                PlaneBoundary.Reflect => Boundary.Reflect,
+                PlaneBoundary.Mirror => Boundary.Mirror,
+                PlaneBoundary.Periodic => Boundary.Periodic,
+                PlaneBoundary.Constant => Boundary.Constant,
+                _ => throw new ArgumentOutOfRangeException(nameof(boundary))
+            };
+            ConvolveAxisInto<float, float>(new Shape3(1, shape.Height, shape.Width), src, axis, taps, dst, edge, cval);
+            return;
+        }
         if (!IsAvailable) throw new PlatformNotSupportedException();
         fixed (float* s = src, t = taps, d = dst)
             Check(cp_v1_convolve_xy_f32(shape.Height, shape.Width, s, (ulong)src.Length,

@@ -12,18 +12,19 @@ public static unsafe partial class Native
         ulong shapeDepth, ulong shapeHeight, ulong shapeWidth, byte* src, ulong srcLength,
         double* sigma, ulong* radius, byte boundary, double cval, byte* dst, ulong dstLength,
         byte* scratch, ulong scratchLength);
-    /// <summary>Smooth the volume with a Gaussian filter in ZYX order using Float64 sums and reflection by default. Supply three scales in samples. Zero skips an axis. Radius defaults to floor(4*sigma + 0.5). Integer results truncate toward zero after each pass. Provide one XY scratch plane per active axis after the first.</summary>
+    /// <summary>Smooth the volume with a Gaussian filter in ZYX order using Float64 sums and zero exterior by default. Supply three scales in samples. Zero skips an axis. Radius defaults to floor(4*sigma + 0.5). Integer results truncate toward zero after each pass. Provide one XY scratch plane per active axis after the first.</summary>
     /// <param name="shape">Logical depth, height and width. X varies fastest.</param>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="sigma">Three nonnegative standard deviations in ZYX sample units. Zero skips an axis.</param>
     /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     /// <param name="scratch">One XY plane per active axis after the first, in the sample type.</param>
     /// <param name="radius">Three ZYX half widths, or an empty span for automatic support.</param>
-    /// <param name="boundary">Physical edge rule. Periodic wraps to the opposite edge. Constant supplies zero.</param>
+    /// <param name="boundary">Physical edge rule. Defaults to zero. Periodic wraps to the opposite edge.</param>
+    /// <param name="cval">Exterior sample for Boundary.Constant. Other rules ignore it.</param>
     public static void GaussianZyxInto(
         Shape3 shape, ReadOnlySpan<byte> src, ReadOnlySpan<double> sigma, Span<byte> dst,
-        Span<byte> scratch, ReadOnlySpan<ulong> radius = default,
-        Boundary boundary = Boundary.Reflect)
+        Span<byte> scratch, ReadOnlySpan<ulong> radius = default, Boundary boundary = Boundary.Zero,
+        double cval = 0)
     {
         if (!IsAvailable) throw new PlatformNotSupportedException();
         if (sigma.Length != 3 || radius.Length is not (0 or 3)) throw new ArgumentException("Expected ZYX triples.");
@@ -34,7 +35,7 @@ public static unsafe partial class Native
         fixed (byte* pscratch = scratch)
             Check(cp_v1_gaussian_mode_volume_u8(
                 shape.Depth, shape.Height, shape.Width, psrc, (ulong)src.Length, psigma, pradius,
-                ArrayBoundary(boundary), 0.0, pdst, (ulong)dst.Length, pscratch, (ulong)scratch.Length));
+                ArrayBoundary(boundary), cval, pdst, (ulong)dst.Length, pscratch, (ulong)scratch.Length));
     }
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
@@ -100,12 +101,18 @@ public static unsafe partial class Native
     /// <param name="radius">Nonnegative support on either side of the center on each active axis.</param>
     /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     /// <param name="scratch">At least (2 × radius + 1)^k elements, where k excludes singleton dimensions.</param>
-    /// <param name="boundary">Physical edge rule. Periodic wraps to the opposite edge. Constant supplies zero.</param>
+    /// <param name="boundary">Physical edge rule. Defaults to zero. Periodic wraps to the opposite edge.</param>
+    /// <param name="cval">Exterior sample for Boundary.Constant. Other rules ignore it.</param>
     public static void MedianInto(
         Shape3 shape, ReadOnlySpan<byte> src, uint radius, Span<byte> dst, Span<byte> scratch,
-        Boundary boundary = Boundary.Zero)
+        Boundary boundary = Boundary.Zero, byte cval = 0)
     {
         if (!IsAvailable) throw new PlatformNotSupportedException();
+        if (boundary == Boundary.Constant)
+        {
+            MedianConstant(shape, src, radius, dst, scratch, cval);
+            return;
+        }
         fixed (byte* psrc = src)
         fixed (byte* pdst = dst)
         fixed (byte* pscratch = scratch)
@@ -141,17 +148,24 @@ public static unsafe partial class Native
         ulong shapeDepth, ulong shapeHeight, ulong shapeWidth, byte* src, ulong srcLength,
         ulong kernelDepth, ulong kernelHeight, ulong kernelWidth, float* weights,
         ulong weightsLength, byte* dst, ulong dstLength);
-    /// <summary>Cross-correlate a volume with an odd ZYX kernel in stored order using zero outside the image. Use disjoint source and destination spans.</summary>
+    /// <summary>Cross-correlate a volume with an odd ZYX kernel in stored order with selectable exterior. Use disjoint source and destination spans.</summary>
     /// <param name="shape">Logical depth, height and width. X varies fastest.</param>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="kernel">Odd depth, height and width of the coefficient array.</param>
     /// <param name="weights">Coefficients in ZYX sampling order, centered on the output sample.</param>
     /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
+    /// <param name="boundary">Physical edge rule. Defaults to zero. Periodic wraps to the opposite edge.</param>
+    /// <param name="cval">Exterior sample for Boundary.Constant. Other rules ignore it.</param>
     public static void CorrelateInto(
         Shape3 shape, ReadOnlySpan<byte> src, Shape3 kernel, ReadOnlySpan<float> weights,
-        Span<byte> dst)
+        Span<byte> dst, Boundary boundary = Boundary.Zero, double cval = 0)
     {
         if (!IsAvailable) throw new PlatformNotSupportedException();
+        if (boundary != Boundary.Zero)
+        {
+            CorrelateBoundary(shape, src, kernel, weights, dst, boundary, cval);
+            return;
+        }
         fixed (byte* psrc = src)
         fixed (float* pweights = weights)
         fixed (byte* pdst = dst)
@@ -244,18 +258,19 @@ public static unsafe partial class Native
         ulong shapeDepth, ulong shapeHeight, ulong shapeWidth, sbyte* src, ulong srcLength,
         double* sigma, ulong* radius, byte boundary, double cval, sbyte* dst, ulong dstLength,
         sbyte* scratch, ulong scratchLength);
-    /// <summary>Smooth the volume with a Gaussian filter in ZYX order using Float64 sums and reflection by default. Supply three scales in samples. Zero skips an axis. Radius defaults to floor(4*sigma + 0.5). Integer results truncate toward zero after each pass. Provide one XY scratch plane per active axis after the first.</summary>
+    /// <summary>Smooth the volume with a Gaussian filter in ZYX order using Float64 sums and zero exterior by default. Supply three scales in samples. Zero skips an axis. Radius defaults to floor(4*sigma + 0.5). Integer results truncate toward zero after each pass. Provide one XY scratch plane per active axis after the first.</summary>
     /// <param name="shape">Logical depth, height and width. X varies fastest.</param>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="sigma">Three nonnegative standard deviations in ZYX sample units. Zero skips an axis.</param>
     /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     /// <param name="scratch">One XY plane per active axis after the first, in the sample type.</param>
     /// <param name="radius">Three ZYX half widths, or an empty span for automatic support.</param>
-    /// <param name="boundary">Physical edge rule. Periodic wraps to the opposite edge. Constant supplies zero.</param>
+    /// <param name="boundary">Physical edge rule. Defaults to zero. Periodic wraps to the opposite edge.</param>
+    /// <param name="cval">Exterior sample for Boundary.Constant. Other rules ignore it.</param>
     public static void GaussianZyxInto(
         Shape3 shape, ReadOnlySpan<sbyte> src, ReadOnlySpan<double> sigma, Span<sbyte> dst,
-        Span<sbyte> scratch, ReadOnlySpan<ulong> radius = default,
-        Boundary boundary = Boundary.Reflect)
+        Span<sbyte> scratch, ReadOnlySpan<ulong> radius = default, Boundary boundary = Boundary.Zero,
+        double cval = 0)
     {
         if (!IsAvailable) throw new PlatformNotSupportedException();
         if (sigma.Length != 3 || radius.Length is not (0 or 3)) throw new ArgumentException("Expected ZYX triples.");
@@ -266,7 +281,7 @@ public static unsafe partial class Native
         fixed (sbyte* pscratch = scratch)
             Check(cp_v1_gaussian_mode_volume_i8(
                 shape.Depth, shape.Height, shape.Width, psrc, (ulong)src.Length, psigma, pradius,
-                ArrayBoundary(boundary), 0.0, pdst, (ulong)dst.Length, pscratch, (ulong)scratch.Length));
+                ArrayBoundary(boundary), cval, pdst, (ulong)dst.Length, pscratch, (ulong)scratch.Length));
     }
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
@@ -332,12 +347,18 @@ public static unsafe partial class Native
     /// <param name="radius">Nonnegative support on either side of the center on each active axis.</param>
     /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     /// <param name="scratch">At least (2 × radius + 1)^k elements, where k excludes singleton dimensions.</param>
-    /// <param name="boundary">Physical edge rule. Periodic wraps to the opposite edge. Constant supplies zero.</param>
+    /// <param name="boundary">Physical edge rule. Defaults to zero. Periodic wraps to the opposite edge.</param>
+    /// <param name="cval">Exterior sample for Boundary.Constant. Other rules ignore it.</param>
     public static void MedianInto(
         Shape3 shape, ReadOnlySpan<sbyte> src, uint radius, Span<sbyte> dst, Span<sbyte> scratch,
-        Boundary boundary = Boundary.Zero)
+        Boundary boundary = Boundary.Zero, sbyte cval = 0)
     {
         if (!IsAvailable) throw new PlatformNotSupportedException();
+        if (boundary == Boundary.Constant)
+        {
+            MedianConstant(shape, src, radius, dst, scratch, cval);
+            return;
+        }
         fixed (sbyte* psrc = src)
         fixed (sbyte* pdst = dst)
         fixed (sbyte* pscratch = scratch)
@@ -373,17 +394,24 @@ public static unsafe partial class Native
         ulong shapeDepth, ulong shapeHeight, ulong shapeWidth, sbyte* src, ulong srcLength,
         ulong kernelDepth, ulong kernelHeight, ulong kernelWidth, float* weights,
         ulong weightsLength, sbyte* dst, ulong dstLength);
-    /// <summary>Cross-correlate a volume with an odd ZYX kernel in stored order using zero outside the image. Use disjoint source and destination spans.</summary>
+    /// <summary>Cross-correlate a volume with an odd ZYX kernel in stored order with selectable exterior. Use disjoint source and destination spans.</summary>
     /// <param name="shape">Logical depth, height and width. X varies fastest.</param>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="kernel">Odd depth, height and width of the coefficient array.</param>
     /// <param name="weights">Coefficients in ZYX sampling order, centered on the output sample.</param>
     /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
+    /// <param name="boundary">Physical edge rule. Defaults to zero. Periodic wraps to the opposite edge.</param>
+    /// <param name="cval">Exterior sample for Boundary.Constant. Other rules ignore it.</param>
     public static void CorrelateInto(
         Shape3 shape, ReadOnlySpan<sbyte> src, Shape3 kernel, ReadOnlySpan<float> weights,
-        Span<sbyte> dst)
+        Span<sbyte> dst, Boundary boundary = Boundary.Zero, double cval = 0)
     {
         if (!IsAvailable) throw new PlatformNotSupportedException();
+        if (boundary != Boundary.Zero)
+        {
+            CorrelateBoundary(shape, src, kernel, weights, dst, boundary, cval);
+            return;
+        }
         fixed (sbyte* psrc = src)
         fixed (float* pweights = weights)
         fixed (sbyte* pdst = dst)
@@ -476,18 +504,19 @@ public static unsafe partial class Native
         ulong shapeDepth, ulong shapeHeight, ulong shapeWidth, ushort* src, ulong srcLength,
         double* sigma, ulong* radius, byte boundary, double cval, ushort* dst, ulong dstLength,
         ushort* scratch, ulong scratchLength);
-    /// <summary>Smooth the volume with a Gaussian filter in ZYX order using Float64 sums and reflection by default. Supply three scales in samples. Zero skips an axis. Radius defaults to floor(4*sigma + 0.5). Integer results truncate toward zero after each pass. Provide one XY scratch plane per active axis after the first.</summary>
+    /// <summary>Smooth the volume with a Gaussian filter in ZYX order using Float64 sums and zero exterior by default. Supply three scales in samples. Zero skips an axis. Radius defaults to floor(4*sigma + 0.5). Integer results truncate toward zero after each pass. Provide one XY scratch plane per active axis after the first.</summary>
     /// <param name="shape">Logical depth, height and width. X varies fastest.</param>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="sigma">Three nonnegative standard deviations in ZYX sample units. Zero skips an axis.</param>
     /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     /// <param name="scratch">One XY plane per active axis after the first, in the sample type.</param>
     /// <param name="radius">Three ZYX half widths, or an empty span for automatic support.</param>
-    /// <param name="boundary">Physical edge rule. Periodic wraps to the opposite edge. Constant supplies zero.</param>
+    /// <param name="boundary">Physical edge rule. Defaults to zero. Periodic wraps to the opposite edge.</param>
+    /// <param name="cval">Exterior sample for Boundary.Constant. Other rules ignore it.</param>
     public static void GaussianZyxInto(
         Shape3 shape, ReadOnlySpan<ushort> src, ReadOnlySpan<double> sigma, Span<ushort> dst,
         Span<ushort> scratch, ReadOnlySpan<ulong> radius = default,
-        Boundary boundary = Boundary.Reflect)
+        Boundary boundary = Boundary.Zero, double cval = 0)
     {
         if (!IsAvailable) throw new PlatformNotSupportedException();
         if (sigma.Length != 3 || radius.Length is not (0 or 3)) throw new ArgumentException("Expected ZYX triples.");
@@ -498,7 +527,7 @@ public static unsafe partial class Native
         fixed (ushort* pscratch = scratch)
             Check(cp_v1_gaussian_mode_volume_u16(
                 shape.Depth, shape.Height, shape.Width, psrc, (ulong)src.Length, psigma, pradius,
-                ArrayBoundary(boundary), 0.0, pdst, (ulong)dst.Length, pscratch, (ulong)scratch.Length));
+                ArrayBoundary(boundary), cval, pdst, (ulong)dst.Length, pscratch, (ulong)scratch.Length));
     }
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
@@ -566,12 +595,18 @@ public static unsafe partial class Native
     /// <param name="radius">Nonnegative support on either side of the center on each active axis.</param>
     /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     /// <param name="scratch">At least (2 × radius + 1)^k elements, where k excludes singleton dimensions.</param>
-    /// <param name="boundary">Physical edge rule. Periodic wraps to the opposite edge. Constant supplies zero.</param>
+    /// <param name="boundary">Physical edge rule. Defaults to zero. Periodic wraps to the opposite edge.</param>
+    /// <param name="cval">Exterior sample for Boundary.Constant. Other rules ignore it.</param>
     public static void MedianInto(
         Shape3 shape, ReadOnlySpan<ushort> src, uint radius, Span<ushort> dst, Span<ushort> scratch,
-        Boundary boundary = Boundary.Zero)
+        Boundary boundary = Boundary.Zero, ushort cval = 0)
     {
         if (!IsAvailable) throw new PlatformNotSupportedException();
+        if (boundary == Boundary.Constant)
+        {
+            MedianConstant(shape, src, radius, dst, scratch, cval);
+            return;
+        }
         fixed (ushort* psrc = src)
         fixed (ushort* pdst = dst)
         fixed (ushort* pscratch = scratch)
@@ -607,17 +642,24 @@ public static unsafe partial class Native
         ulong shapeDepth, ulong shapeHeight, ulong shapeWidth, ushort* src, ulong srcLength,
         ulong kernelDepth, ulong kernelHeight, ulong kernelWidth, float* weights,
         ulong weightsLength, ushort* dst, ulong dstLength);
-    /// <summary>Cross-correlate a volume with an odd ZYX kernel in stored order using zero outside the image. Use disjoint source and destination spans.</summary>
+    /// <summary>Cross-correlate a volume with an odd ZYX kernel in stored order with selectable exterior. Use disjoint source and destination spans.</summary>
     /// <param name="shape">Logical depth, height and width. X varies fastest.</param>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="kernel">Odd depth, height and width of the coefficient array.</param>
     /// <param name="weights">Coefficients in ZYX sampling order, centered on the output sample.</param>
     /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
+    /// <param name="boundary">Physical edge rule. Defaults to zero. Periodic wraps to the opposite edge.</param>
+    /// <param name="cval">Exterior sample for Boundary.Constant. Other rules ignore it.</param>
     public static void CorrelateInto(
         Shape3 shape, ReadOnlySpan<ushort> src, Shape3 kernel, ReadOnlySpan<float> weights,
-        Span<ushort> dst)
+        Span<ushort> dst, Boundary boundary = Boundary.Zero, double cval = 0)
     {
         if (!IsAvailable) throw new PlatformNotSupportedException();
+        if (boundary != Boundary.Zero)
+        {
+            CorrelateBoundary(shape, src, kernel, weights, dst, boundary, cval);
+            return;
+        }
         fixed (ushort* psrc = src)
         fixed (float* pweights = weights)
         fixed (ushort* pdst = dst)
@@ -711,18 +753,19 @@ public static unsafe partial class Native
         ulong shapeDepth, ulong shapeHeight, ulong shapeWidth, short* src, ulong srcLength,
         double* sigma, ulong* radius, byte boundary, double cval, short* dst, ulong dstLength,
         short* scratch, ulong scratchLength);
-    /// <summary>Smooth the volume with a Gaussian filter in ZYX order using Float64 sums and reflection by default. Supply three scales in samples. Zero skips an axis. Radius defaults to floor(4*sigma + 0.5). Integer results truncate toward zero after each pass. Provide one XY scratch plane per active axis after the first.</summary>
+    /// <summary>Smooth the volume with a Gaussian filter in ZYX order using Float64 sums and zero exterior by default. Supply three scales in samples. Zero skips an axis. Radius defaults to floor(4*sigma + 0.5). Integer results truncate toward zero after each pass. Provide one XY scratch plane per active axis after the first.</summary>
     /// <param name="shape">Logical depth, height and width. X varies fastest.</param>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="sigma">Three nonnegative standard deviations in ZYX sample units. Zero skips an axis.</param>
     /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     /// <param name="scratch">One XY plane per active axis after the first, in the sample type.</param>
     /// <param name="radius">Three ZYX half widths, or an empty span for automatic support.</param>
-    /// <param name="boundary">Physical edge rule. Periodic wraps to the opposite edge. Constant supplies zero.</param>
+    /// <param name="boundary">Physical edge rule. Defaults to zero. Periodic wraps to the opposite edge.</param>
+    /// <param name="cval">Exterior sample for Boundary.Constant. Other rules ignore it.</param>
     public static void GaussianZyxInto(
         Shape3 shape, ReadOnlySpan<short> src, ReadOnlySpan<double> sigma, Span<short> dst,
-        Span<short> scratch, ReadOnlySpan<ulong> radius = default,
-        Boundary boundary = Boundary.Reflect)
+        Span<short> scratch, ReadOnlySpan<ulong> radius = default, Boundary boundary = Boundary.Zero,
+        double cval = 0)
     {
         if (!IsAvailable) throw new PlatformNotSupportedException();
         if (sigma.Length != 3 || radius.Length is not (0 or 3)) throw new ArgumentException("Expected ZYX triples.");
@@ -733,7 +776,7 @@ public static unsafe partial class Native
         fixed (short* pscratch = scratch)
             Check(cp_v1_gaussian_mode_volume_i16(
                 shape.Depth, shape.Height, shape.Width, psrc, (ulong)src.Length, psigma, pradius,
-                ArrayBoundary(boundary), 0.0, pdst, (ulong)dst.Length, pscratch, (ulong)scratch.Length));
+                ArrayBoundary(boundary), cval, pdst, (ulong)dst.Length, pscratch, (ulong)scratch.Length));
     }
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
@@ -799,12 +842,18 @@ public static unsafe partial class Native
     /// <param name="radius">Nonnegative support on either side of the center on each active axis.</param>
     /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     /// <param name="scratch">At least (2 × radius + 1)^k elements, where k excludes singleton dimensions.</param>
-    /// <param name="boundary">Physical edge rule. Periodic wraps to the opposite edge. Constant supplies zero.</param>
+    /// <param name="boundary">Physical edge rule. Defaults to zero. Periodic wraps to the opposite edge.</param>
+    /// <param name="cval">Exterior sample for Boundary.Constant. Other rules ignore it.</param>
     public static void MedianInto(
         Shape3 shape, ReadOnlySpan<short> src, uint radius, Span<short> dst, Span<short> scratch,
-        Boundary boundary = Boundary.Zero)
+        Boundary boundary = Boundary.Zero, short cval = 0)
     {
         if (!IsAvailable) throw new PlatformNotSupportedException();
+        if (boundary == Boundary.Constant)
+        {
+            MedianConstant(shape, src, radius, dst, scratch, cval);
+            return;
+        }
         fixed (short* psrc = src)
         fixed (short* pdst = dst)
         fixed (short* pscratch = scratch)
@@ -840,17 +889,24 @@ public static unsafe partial class Native
         ulong shapeDepth, ulong shapeHeight, ulong shapeWidth, short* src, ulong srcLength,
         ulong kernelDepth, ulong kernelHeight, ulong kernelWidth, float* weights,
         ulong weightsLength, short* dst, ulong dstLength);
-    /// <summary>Cross-correlate a volume with an odd ZYX kernel in stored order using zero outside the image. Use disjoint source and destination spans.</summary>
+    /// <summary>Cross-correlate a volume with an odd ZYX kernel in stored order with selectable exterior. Use disjoint source and destination spans.</summary>
     /// <param name="shape">Logical depth, height and width. X varies fastest.</param>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="kernel">Odd depth, height and width of the coefficient array.</param>
     /// <param name="weights">Coefficients in ZYX sampling order, centered on the output sample.</param>
     /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
+    /// <param name="boundary">Physical edge rule. Defaults to zero. Periodic wraps to the opposite edge.</param>
+    /// <param name="cval">Exterior sample for Boundary.Constant. Other rules ignore it.</param>
     public static void CorrelateInto(
         Shape3 shape, ReadOnlySpan<short> src, Shape3 kernel, ReadOnlySpan<float> weights,
-        Span<short> dst)
+        Span<short> dst, Boundary boundary = Boundary.Zero, double cval = 0)
     {
         if (!IsAvailable) throw new PlatformNotSupportedException();
+        if (boundary != Boundary.Zero)
+        {
+            CorrelateBoundary(shape, src, kernel, weights, dst, boundary, cval);
+            return;
+        }
         fixed (short* psrc = src)
         fixed (float* pweights = weights)
         fixed (short* pdst = dst)
@@ -943,18 +999,19 @@ public static unsafe partial class Native
         ulong shapeDepth, ulong shapeHeight, ulong shapeWidth, uint* src, ulong srcLength,
         double* sigma, ulong* radius, byte boundary, double cval, uint* dst, ulong dstLength,
         uint* scratch, ulong scratchLength);
-    /// <summary>Smooth the volume with a Gaussian filter in ZYX order using Float64 sums and reflection by default. Supply three scales in samples. Zero skips an axis. Radius defaults to floor(4*sigma + 0.5). Integer results truncate toward zero after each pass. Provide one XY scratch plane per active axis after the first.</summary>
+    /// <summary>Smooth the volume with a Gaussian filter in ZYX order using Float64 sums and zero exterior by default. Supply three scales in samples. Zero skips an axis. Radius defaults to floor(4*sigma + 0.5). Integer results truncate toward zero after each pass. Provide one XY scratch plane per active axis after the first.</summary>
     /// <param name="shape">Logical depth, height and width. X varies fastest.</param>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="sigma">Three nonnegative standard deviations in ZYX sample units. Zero skips an axis.</param>
     /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     /// <param name="scratch">One XY plane per active axis after the first, in the sample type.</param>
     /// <param name="radius">Three ZYX half widths, or an empty span for automatic support.</param>
-    /// <param name="boundary">Physical edge rule. Periodic wraps to the opposite edge. Constant supplies zero.</param>
+    /// <param name="boundary">Physical edge rule. Defaults to zero. Periodic wraps to the opposite edge.</param>
+    /// <param name="cval">Exterior sample for Boundary.Constant. Other rules ignore it.</param>
     public static void GaussianZyxInto(
         Shape3 shape, ReadOnlySpan<uint> src, ReadOnlySpan<double> sigma, Span<uint> dst,
-        Span<uint> scratch, ReadOnlySpan<ulong> radius = default,
-        Boundary boundary = Boundary.Reflect)
+        Span<uint> scratch, ReadOnlySpan<ulong> radius = default, Boundary boundary = Boundary.Zero,
+        double cval = 0)
     {
         if (!IsAvailable) throw new PlatformNotSupportedException();
         if (sigma.Length != 3 || radius.Length is not (0 or 3)) throw new ArgumentException("Expected ZYX triples.");
@@ -965,7 +1022,7 @@ public static unsafe partial class Native
         fixed (uint* pscratch = scratch)
             Check(cp_v1_gaussian_mode_volume_u32(
                 shape.Depth, shape.Height, shape.Width, psrc, (ulong)src.Length, psigma, pradius,
-                ArrayBoundary(boundary), 0.0, pdst, (ulong)dst.Length, pscratch, (ulong)scratch.Length));
+                ArrayBoundary(boundary), cval, pdst, (ulong)dst.Length, pscratch, (ulong)scratch.Length));
     }
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
@@ -1031,12 +1088,18 @@ public static unsafe partial class Native
     /// <param name="radius">Nonnegative support on either side of the center on each active axis.</param>
     /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     /// <param name="scratch">At least (2 × radius + 1)^k elements, where k excludes singleton dimensions.</param>
-    /// <param name="boundary">Physical edge rule. Periodic wraps to the opposite edge. Constant supplies zero.</param>
+    /// <param name="boundary">Physical edge rule. Defaults to zero. Periodic wraps to the opposite edge.</param>
+    /// <param name="cval">Exterior sample for Boundary.Constant. Other rules ignore it.</param>
     public static void MedianInto(
         Shape3 shape, ReadOnlySpan<uint> src, uint radius, Span<uint> dst, Span<uint> scratch,
-        Boundary boundary = Boundary.Zero)
+        Boundary boundary = Boundary.Zero, uint cval = 0)
     {
         if (!IsAvailable) throw new PlatformNotSupportedException();
+        if (boundary == Boundary.Constant)
+        {
+            MedianConstant(shape, src, radius, dst, scratch, cval);
+            return;
+        }
         fixed (uint* psrc = src)
         fixed (uint* pdst = dst)
         fixed (uint* pscratch = scratch)
@@ -1072,17 +1135,24 @@ public static unsafe partial class Native
         ulong shapeDepth, ulong shapeHeight, ulong shapeWidth, uint* src, ulong srcLength,
         ulong kernelDepth, ulong kernelHeight, ulong kernelWidth, float* weights,
         ulong weightsLength, uint* dst, ulong dstLength);
-    /// <summary>Cross-correlate a volume with an odd ZYX kernel in stored order using zero outside the image. Use disjoint source and destination spans.</summary>
+    /// <summary>Cross-correlate a volume with an odd ZYX kernel in stored order with selectable exterior. Use disjoint source and destination spans.</summary>
     /// <param name="shape">Logical depth, height and width. X varies fastest.</param>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="kernel">Odd depth, height and width of the coefficient array.</param>
     /// <param name="weights">Coefficients in ZYX sampling order, centered on the output sample.</param>
     /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
+    /// <param name="boundary">Physical edge rule. Defaults to zero. Periodic wraps to the opposite edge.</param>
+    /// <param name="cval">Exterior sample for Boundary.Constant. Other rules ignore it.</param>
     public static void CorrelateInto(
         Shape3 shape, ReadOnlySpan<uint> src, Shape3 kernel, ReadOnlySpan<float> weights,
-        Span<uint> dst)
+        Span<uint> dst, Boundary boundary = Boundary.Zero, double cval = 0)
     {
         if (!IsAvailable) throw new PlatformNotSupportedException();
+        if (boundary != Boundary.Zero)
+        {
+            CorrelateBoundary(shape, src, kernel, weights, dst, boundary, cval);
+            return;
+        }
         fixed (uint* psrc = src)
         fixed (float* pweights = weights)
         fixed (uint* pdst = dst)
@@ -1175,18 +1245,19 @@ public static unsafe partial class Native
         ulong shapeDepth, ulong shapeHeight, ulong shapeWidth, int* src, ulong srcLength,
         double* sigma, ulong* radius, byte boundary, double cval, int* dst, ulong dstLength,
         int* scratch, ulong scratchLength);
-    /// <summary>Smooth the volume with a Gaussian filter in ZYX order using Float64 sums and reflection by default. Supply three scales in samples. Zero skips an axis. Radius defaults to floor(4*sigma + 0.5). Integer results truncate toward zero after each pass. Provide one XY scratch plane per active axis after the first.</summary>
+    /// <summary>Smooth the volume with a Gaussian filter in ZYX order using Float64 sums and zero exterior by default. Supply three scales in samples. Zero skips an axis. Radius defaults to floor(4*sigma + 0.5). Integer results truncate toward zero after each pass. Provide one XY scratch plane per active axis after the first.</summary>
     /// <param name="shape">Logical depth, height and width. X varies fastest.</param>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="sigma">Three nonnegative standard deviations in ZYX sample units. Zero skips an axis.</param>
     /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     /// <param name="scratch">One XY plane per active axis after the first, in the sample type.</param>
     /// <param name="radius">Three ZYX half widths, or an empty span for automatic support.</param>
-    /// <param name="boundary">Physical edge rule. Periodic wraps to the opposite edge. Constant supplies zero.</param>
+    /// <param name="boundary">Physical edge rule. Defaults to zero. Periodic wraps to the opposite edge.</param>
+    /// <param name="cval">Exterior sample for Boundary.Constant. Other rules ignore it.</param>
     public static void GaussianZyxInto(
         Shape3 shape, ReadOnlySpan<int> src, ReadOnlySpan<double> sigma, Span<int> dst,
-        Span<int> scratch, ReadOnlySpan<ulong> radius = default,
-        Boundary boundary = Boundary.Reflect)
+        Span<int> scratch, ReadOnlySpan<ulong> radius = default, Boundary boundary = Boundary.Zero,
+        double cval = 0)
     {
         if (!IsAvailable) throw new PlatformNotSupportedException();
         if (sigma.Length != 3 || radius.Length is not (0 or 3)) throw new ArgumentException("Expected ZYX triples.");
@@ -1197,7 +1268,7 @@ public static unsafe partial class Native
         fixed (int* pscratch = scratch)
             Check(cp_v1_gaussian_mode_volume_i32(
                 shape.Depth, shape.Height, shape.Width, psrc, (ulong)src.Length, psigma, pradius,
-                ArrayBoundary(boundary), 0.0, pdst, (ulong)dst.Length, pscratch, (ulong)scratch.Length));
+                ArrayBoundary(boundary), cval, pdst, (ulong)dst.Length, pscratch, (ulong)scratch.Length));
     }
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
@@ -1263,12 +1334,18 @@ public static unsafe partial class Native
     /// <param name="radius">Nonnegative support on either side of the center on each active axis.</param>
     /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     /// <param name="scratch">At least (2 × radius + 1)^k elements, where k excludes singleton dimensions.</param>
-    /// <param name="boundary">Physical edge rule. Periodic wraps to the opposite edge. Constant supplies zero.</param>
+    /// <param name="boundary">Physical edge rule. Defaults to zero. Periodic wraps to the opposite edge.</param>
+    /// <param name="cval">Exterior sample for Boundary.Constant. Other rules ignore it.</param>
     public static void MedianInto(
         Shape3 shape, ReadOnlySpan<int> src, uint radius, Span<int> dst, Span<int> scratch,
-        Boundary boundary = Boundary.Zero)
+        Boundary boundary = Boundary.Zero, int cval = 0)
     {
         if (!IsAvailable) throw new PlatformNotSupportedException();
+        if (boundary == Boundary.Constant)
+        {
+            MedianConstant(shape, src, radius, dst, scratch, cval);
+            return;
+        }
         fixed (int* psrc = src)
         fixed (int* pdst = dst)
         fixed (int* pscratch = scratch)
@@ -1304,17 +1381,24 @@ public static unsafe partial class Native
         ulong shapeDepth, ulong shapeHeight, ulong shapeWidth, int* src, ulong srcLength,
         ulong kernelDepth, ulong kernelHeight, ulong kernelWidth, float* weights,
         ulong weightsLength, int* dst, ulong dstLength);
-    /// <summary>Cross-correlate a volume with an odd ZYX kernel in stored order using zero outside the image. Use disjoint source and destination spans.</summary>
+    /// <summary>Cross-correlate a volume with an odd ZYX kernel in stored order with selectable exterior. Use disjoint source and destination spans.</summary>
     /// <param name="shape">Logical depth, height and width. X varies fastest.</param>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="kernel">Odd depth, height and width of the coefficient array.</param>
     /// <param name="weights">Coefficients in ZYX sampling order, centered on the output sample.</param>
     /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
+    /// <param name="boundary">Physical edge rule. Defaults to zero. Periodic wraps to the opposite edge.</param>
+    /// <param name="cval">Exterior sample for Boundary.Constant. Other rules ignore it.</param>
     public static void CorrelateInto(
         Shape3 shape, ReadOnlySpan<int> src, Shape3 kernel, ReadOnlySpan<float> weights,
-        Span<int> dst)
+        Span<int> dst, Boundary boundary = Boundary.Zero, double cval = 0)
     {
         if (!IsAvailable) throw new PlatformNotSupportedException();
+        if (boundary != Boundary.Zero)
+        {
+            CorrelateBoundary(shape, src, kernel, weights, dst, boundary, cval);
+            return;
+        }
         fixed (int* psrc = src)
         fixed (float* pweights = weights)
         fixed (int* pdst = dst)
@@ -1407,18 +1491,19 @@ public static unsafe partial class Native
         ulong shapeDepth, ulong shapeHeight, ulong shapeWidth, float* src, ulong srcLength,
         double* sigma, ulong* radius, byte boundary, double cval, float* dst, ulong dstLength,
         float* scratch, ulong scratchLength);
-    /// <summary>Smooth the volume with a Gaussian filter in ZYX order using Float64 sums and reflection by default. Supply three scales in samples. Zero skips an axis. Radius defaults to floor(4*sigma + 0.5). Integer results truncate toward zero after each pass. Provide one XY scratch plane per active axis after the first.</summary>
+    /// <summary>Smooth the volume with a Gaussian filter in ZYX order using Float64 sums and zero exterior by default. Supply three scales in samples. Zero skips an axis. Radius defaults to floor(4*sigma + 0.5). Integer results truncate toward zero after each pass. Provide one XY scratch plane per active axis after the first.</summary>
     /// <param name="shape">Logical depth, height and width. X varies fastest.</param>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="sigma">Three nonnegative standard deviations in ZYX sample units. Zero skips an axis.</param>
     /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     /// <param name="scratch">One XY plane per active axis after the first, in the sample type.</param>
     /// <param name="radius">Three ZYX half widths, or an empty span for automatic support.</param>
-    /// <param name="boundary">Physical edge rule. Periodic wraps to the opposite edge. Constant supplies zero.</param>
+    /// <param name="boundary">Physical edge rule. Defaults to zero. Periodic wraps to the opposite edge.</param>
+    /// <param name="cval">Exterior sample for Boundary.Constant. Other rules ignore it.</param>
     public static void GaussianZyxInto(
         Shape3 shape, ReadOnlySpan<float> src, ReadOnlySpan<double> sigma, Span<float> dst,
-        Span<float> scratch, ReadOnlySpan<ulong> radius = default,
-        Boundary boundary = Boundary.Reflect)
+        Span<float> scratch, ReadOnlySpan<ulong> radius = default, Boundary boundary = Boundary.Zero,
+        double cval = 0)
     {
         if (!IsAvailable) throw new PlatformNotSupportedException();
         if (sigma.Length != 3 || radius.Length is not (0 or 3)) throw new ArgumentException("Expected ZYX triples.");
@@ -1429,7 +1514,7 @@ public static unsafe partial class Native
         fixed (float* pscratch = scratch)
             Check(cp_v1_gaussian_mode_volume_f32(
                 shape.Depth, shape.Height, shape.Width, psrc, (ulong)src.Length, psigma, pradius,
-                ArrayBoundary(boundary), 0.0, pdst, (ulong)dst.Length, pscratch, (ulong)scratch.Length));
+                ArrayBoundary(boundary), cval, pdst, (ulong)dst.Length, pscratch, (ulong)scratch.Length));
     }
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
@@ -1495,12 +1580,18 @@ public static unsafe partial class Native
     /// <param name="radius">Nonnegative support on either side of the center on each active axis.</param>
     /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     /// <param name="scratch">At least (2 × radius + 1)^k elements, where k excludes singleton dimensions.</param>
-    /// <param name="boundary">Physical edge rule. Periodic wraps to the opposite edge. Constant supplies zero.</param>
+    /// <param name="boundary">Physical edge rule. Defaults to zero. Periodic wraps to the opposite edge.</param>
+    /// <param name="cval">Exterior sample for Boundary.Constant. Other rules ignore it.</param>
     public static void MedianInto(
         Shape3 shape, ReadOnlySpan<float> src, uint radius, Span<float> dst, Span<float> scratch,
-        Boundary boundary = Boundary.Zero)
+        Boundary boundary = Boundary.Zero, float cval = 0)
     {
         if (!IsAvailable) throw new PlatformNotSupportedException();
+        if (boundary == Boundary.Constant)
+        {
+            MedianConstant(shape, src, radius, dst, scratch, cval);
+            return;
+        }
         fixed (float* psrc = src)
         fixed (float* pdst = dst)
         fixed (float* pscratch = scratch)
@@ -1536,17 +1627,24 @@ public static unsafe partial class Native
         ulong shapeDepth, ulong shapeHeight, ulong shapeWidth, float* src, ulong srcLength,
         ulong kernelDepth, ulong kernelHeight, ulong kernelWidth, float* weights,
         ulong weightsLength, float* dst, ulong dstLength);
-    /// <summary>Cross-correlate a volume with an odd ZYX kernel in stored order using zero outside the image. Use disjoint source and destination spans.</summary>
+    /// <summary>Cross-correlate a volume with an odd ZYX kernel in stored order with selectable exterior. Use disjoint source and destination spans.</summary>
     /// <param name="shape">Logical depth, height and width. X varies fastest.</param>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="kernel">Odd depth, height and width of the coefficient array.</param>
     /// <param name="weights">Coefficients in ZYX sampling order, centered on the output sample.</param>
     /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
+    /// <param name="boundary">Physical edge rule. Defaults to zero. Periodic wraps to the opposite edge.</param>
+    /// <param name="cval">Exterior sample for Boundary.Constant. Other rules ignore it.</param>
     public static void CorrelateInto(
         Shape3 shape, ReadOnlySpan<float> src, Shape3 kernel, ReadOnlySpan<float> weights,
-        Span<float> dst)
+        Span<float> dst, Boundary boundary = Boundary.Zero, double cval = 0)
     {
         if (!IsAvailable) throw new PlatformNotSupportedException();
+        if (boundary != Boundary.Zero)
+        {
+            CorrelateBoundary(shape, src, kernel, weights, dst, boundary, cval);
+            return;
+        }
         fixed (float* psrc = src)
         fixed (float* pweights = weights)
         fixed (float* pdst = dst)
@@ -1639,18 +1737,19 @@ public static unsafe partial class Native
         ulong shapeDepth, ulong shapeHeight, ulong shapeWidth, double* src, ulong srcLength,
         double* sigma, ulong* radius, byte boundary, double cval, double* dst, ulong dstLength,
         double* scratch, ulong scratchLength);
-    /// <summary>Smooth the volume with a Gaussian filter in ZYX order using Float64 sums and reflection by default. Supply three scales in samples. Zero skips an axis. Radius defaults to floor(4*sigma + 0.5). Integer results truncate toward zero after each pass. Provide one XY scratch plane per active axis after the first.</summary>
+    /// <summary>Smooth the volume with a Gaussian filter in ZYX order using Float64 sums and zero exterior by default. Supply three scales in samples. Zero skips an axis. Radius defaults to floor(4*sigma + 0.5). Integer results truncate toward zero after each pass. Provide one XY scratch plane per active axis after the first.</summary>
     /// <param name="shape">Logical depth, height and width. X varies fastest.</param>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="sigma">Three nonnegative standard deviations in ZYX sample units. Zero skips an axis.</param>
     /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     /// <param name="scratch">One XY plane per active axis after the first, in the sample type.</param>
     /// <param name="radius">Three ZYX half widths, or an empty span for automatic support.</param>
-    /// <param name="boundary">Physical edge rule. Periodic wraps to the opposite edge. Constant supplies zero.</param>
+    /// <param name="boundary">Physical edge rule. Defaults to zero. Periodic wraps to the opposite edge.</param>
+    /// <param name="cval">Exterior sample for Boundary.Constant. Other rules ignore it.</param>
     public static void GaussianZyxInto(
         Shape3 shape, ReadOnlySpan<double> src, ReadOnlySpan<double> sigma, Span<double> dst,
         Span<double> scratch, ReadOnlySpan<ulong> radius = default,
-        Boundary boundary = Boundary.Reflect)
+        Boundary boundary = Boundary.Zero, double cval = 0)
     {
         if (!IsAvailable) throw new PlatformNotSupportedException();
         if (sigma.Length != 3 || radius.Length is not (0 or 3)) throw new ArgumentException("Expected ZYX triples.");
@@ -1661,7 +1760,7 @@ public static unsafe partial class Native
         fixed (double* pscratch = scratch)
             Check(cp_v1_gaussian_mode_volume_f64(
                 shape.Depth, shape.Height, shape.Width, psrc, (ulong)src.Length, psigma, pradius,
-                ArrayBoundary(boundary), 0.0, pdst, (ulong)dst.Length, pscratch, (ulong)scratch.Length));
+                ArrayBoundary(boundary), cval, pdst, (ulong)dst.Length, pscratch, (ulong)scratch.Length));
     }
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
@@ -1728,12 +1827,18 @@ public static unsafe partial class Native
     /// <param name="radius">Nonnegative support on either side of the center on each active axis.</param>
     /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     /// <param name="scratch">At least (2 × radius + 1)^k elements, where k excludes singleton dimensions.</param>
-    /// <param name="boundary">Physical edge rule. Periodic wraps to the opposite edge. Constant supplies zero.</param>
+    /// <param name="boundary">Physical edge rule. Defaults to zero. Periodic wraps to the opposite edge.</param>
+    /// <param name="cval">Exterior sample for Boundary.Constant. Other rules ignore it.</param>
     public static void MedianInto(
         Shape3 shape, ReadOnlySpan<double> src, uint radius, Span<double> dst, Span<double> scratch,
-        Boundary boundary = Boundary.Zero)
+        Boundary boundary = Boundary.Zero, double cval = 0)
     {
         if (!IsAvailable) throw new PlatformNotSupportedException();
+        if (boundary == Boundary.Constant)
+        {
+            MedianConstant(shape, src, radius, dst, scratch, cval);
+            return;
+        }
         fixed (double* psrc = src)
         fixed (double* pdst = dst)
         fixed (double* pscratch = scratch)
@@ -1769,17 +1874,24 @@ public static unsafe partial class Native
         ulong shapeDepth, ulong shapeHeight, ulong shapeWidth, double* src, ulong srcLength,
         ulong kernelDepth, ulong kernelHeight, ulong kernelWidth, double* weights,
         ulong weightsLength, double* dst, ulong dstLength);
-    /// <summary>Cross-correlate a volume with an odd ZYX kernel in stored order using zero outside the image. Use disjoint source and destination spans.</summary>
+    /// <summary>Cross-correlate a volume with an odd ZYX kernel in stored order with selectable exterior. Use disjoint source and destination spans.</summary>
     /// <param name="shape">Logical depth, height and width. X varies fastest.</param>
     /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
     /// <param name="kernel">Odd depth, height and width of the coefficient array.</param>
     /// <param name="weights">Coefficients in ZYX sampling order, centered on the output sample.</param>
     /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
+    /// <param name="boundary">Physical edge rule. Defaults to zero. Periodic wraps to the opposite edge.</param>
+    /// <param name="cval">Exterior sample for Boundary.Constant. Other rules ignore it.</param>
     public static void CorrelateInto(
         Shape3 shape, ReadOnlySpan<double> src, Shape3 kernel, ReadOnlySpan<double> weights,
-        Span<double> dst)
+        Span<double> dst, Boundary boundary = Boundary.Zero, double cval = 0)
     {
         if (!IsAvailable) throw new PlatformNotSupportedException();
+        if (boundary != Boundary.Zero)
+        {
+            CorrelateBoundary(shape, src, kernel, weights, dst, boundary, cval);
+            return;
+        }
         fixed (double* psrc = src)
         fixed (double* pweights = weights)
         fixed (double* pdst = dst)
@@ -1931,12 +2043,18 @@ public static unsafe partial class Native
     /// <param name="radius">Nonnegative support on either side of the center on each active axis.</param>
     /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     /// <param name="scratch">At least (2 × radius + 1)^k elements, where k excludes singleton dimensions.</param>
-    /// <param name="boundary">Physical edge rule. Periodic wraps to the opposite edge. Constant supplies zero.</param>
+    /// <param name="boundary">Physical edge rule. Defaults to zero. Periodic wraps to the opposite edge.</param>
+    /// <param name="cval">Exterior sample for Boundary.Constant. Other rules ignore it.</param>
     public static void MedianInto(
         Shape3 shape, ReadOnlySpan<ulong> src, uint radius, Span<ulong> dst, Span<ulong> scratch,
-        Boundary boundary = Boundary.Zero)
+        Boundary boundary = Boundary.Zero, ulong cval = 0)
     {
         if (!IsAvailable) throw new PlatformNotSupportedException();
+        if (boundary == Boundary.Constant)
+        {
+            MedianConstant(shape, src, radius, dst, scratch, cval);
+            return;
+        }
         fixed (ulong* psrc = src)
         fixed (ulong* pdst = dst)
         fixed (ulong* pscratch = scratch)
@@ -2027,12 +2145,18 @@ public static unsafe partial class Native
     /// <param name="radius">Nonnegative support on either side of the center on each active axis.</param>
     /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     /// <param name="scratch">At least (2 × radius + 1)^k elements, where k excludes singleton dimensions.</param>
-    /// <param name="boundary">Physical edge rule. Periodic wraps to the opposite edge. Constant supplies zero.</param>
+    /// <param name="boundary">Physical edge rule. Defaults to zero. Periodic wraps to the opposite edge.</param>
+    /// <param name="cval">Exterior sample for Boundary.Constant. Other rules ignore it.</param>
     public static void MedianInto(
         Shape3 shape, ReadOnlySpan<long> src, uint radius, Span<long> dst, Span<long> scratch,
-        Boundary boundary = Boundary.Zero)
+        Boundary boundary = Boundary.Zero, long cval = 0)
     {
         if (!IsAvailable) throw new PlatformNotSupportedException();
+        if (boundary == Boundary.Constant)
+        {
+            MedianConstant(shape, src, radius, dst, scratch, cval);
+            return;
+        }
         fixed (long* psrc = src)
         fixed (long* pdst = dst)
         fixed (long* pscratch = scratch)

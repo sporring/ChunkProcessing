@@ -1,9 +1,5 @@
 //! Dense binary rows. Width is always in pixels, including packed storage.
-use crate::{
-    intensity::{self, Logic},
-    region::Result,
-    Comparison, ImageError, Shape, View, ViewMut,
-};
+use crate::{region::Result, types::Logic, Comparison, ImageError, Shape, View, ViewMut};
 
 // A partial final word belongs to one row only. Checking the logical
 // product also bounds the (never larger) physical word count.
@@ -147,6 +143,62 @@ impl<'a, const D: usize> BinaryView<'a, D> {
             }
         }
     }
+    /// Write the mask as numeric samples, using zero for background and one for foreground.
+    /// Every nonzero byte is foreground. Packed rows are read directly without padding bits.
+    /// Use [Self::copy_into] to change the storage of the mask itself.
+    ///
+    /// * `dst` — A contiguous view of the same shape at the origin. Its sample type
+    ///   must implement `From<bool>`.
+    ///
+    /// ```
+    /// # fn main() -> Result<(), chunkprocessing::ImageError> {
+    /// use chunkprocessing::{BinaryView, Shape, ViewMut};
+    /// let shape = Shape::new([3])?;
+    /// let src = BinaryView::bytes(&[2, 0, 255], shape)?;
+    /// let mut dst = [0_f32; 3];
+    /// src.cast_into(ViewMut::new(&mut dst, shape)?)?;
+    /// assert_eq!(dst, [1., 0., 1.]);
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn cast_into<U: From<bool>>(self, dst: ViewMut<U, D>) -> Result<()> {
+        self.map_into(dst, U::from)
+    }
+
+    pub(super) fn map_into<U>(self, dst: ViewMut<U, D>, convert: impl Fn(bool) -> U) -> Result<()> {
+        let dst = dst.packed_for(self.shape)?;
+        match self.data {
+            Input::Bytes(bytes) => {
+                for (&x, y) in bytes.iter().zip(dst) {
+                    *y = convert(x != 0);
+                }
+            }
+            Input::Words(bits) => {
+                let w = self.shape.extents()[D - 1] as usize;
+                for (masks, row) in bits
+                    .chunks_exact(w.div_ceil(64))
+                    .zip(dst.chunks_exact_mut(w))
+                {
+                    for (&mask, block) in masks.iter().zip(row.chunks_mut(64)) {
+                        for (i, d) in block.iter_mut().enumerate() {
+                            *d = convert(mask & (1 << i) != 0);
+                        }
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Convert a logical mask to numeric samples. Zero and one already fit
+    /// every numeric destination, so this is identical to [Self::cast_into].
+    ///
+    /// * `dst` — A contiguous view of the same shape at the origin.
+    #[inline]
+    pub fn saturating_cast_into<U: From<bool>>(self, dst: ViewMut<U, D>) -> Result<()> {
+        self.cast_into(dst)
+    }
+
     /// Convert or copy a mask into a destination of the same shape. Byte output is canonical.
     ///
     /// # Arguments
@@ -184,7 +236,11 @@ impl<'a, const D: usize> BinaryView<'a, D> {
             return Err(ImageError::Layout);
         }
         match (self.data, dst.data) {
-            (Input::Bytes(a), Output::Bytes(d)) => intensity::not_into(a, d)?,
+            (Input::Bytes(a), Output::Bytes(d)) => {
+                for (&x, y) in a.iter().zip(d) {
+                    *y = u8::from(x == 0);
+                }
+            }
             (Input::Words(a), Output::Words(d)) => {
                 for (x, y) in a.iter().zip(d.iter_mut()) {
                     *y = !*x;
@@ -210,23 +266,12 @@ impl<'a, const D: usize> BinaryView<'a, D> {
         match (self.data, rhs.data, dst.data) {
             (Input::Bytes(a), Input::Bytes(b), Output::Bytes(d)) => {
                 for ((&x, &y), out) in a.iter().zip(b).zip(d) {
-                    let (x, y) = (x != 0, y != 0);
-                    *out = u8::from(match op {
-                        Logic::And => x & y,
-                        Logic::Or => x | y,
-                        Logic::Xor => x ^ y,
-                        Logic::Difference => x & !y,
-                    });
+                    *out = u8::from(op.combine(x != 0, y != 0));
                 }
             }
             (Input::Words(a), Input::Words(b), Output::Words(d)) => {
                 for ((&x, &y), out) in a.iter().zip(b).zip(d) {
-                    *out = match op {
-                        Logic::And => x & y,
-                        Logic::Or => x | y,
-                        Logic::Xor => x ^ y,
-                        Logic::Difference => x & !y,
-                    };
+                    *out = op.combine(x, y);
                 }
             }
             _ => return Err(ImageError::Layout),
@@ -239,6 +284,10 @@ impl<'a, const D: usize> BinaryViewMut<'a, D> {
     /// Return the mask dimensions in pixels, excluding packed row padding.
     pub fn shape(&self) -> Shape<D> {
         self.shape
+    }
+
+    pub(crate) fn is_packed(&self) -> bool {
+        matches!(self.data, Output::Words(_))
     }
 
     pub(crate) fn into_bytes(self) -> Option<&'a mut [u8]> {
@@ -285,7 +334,11 @@ impl<'a, const D: usize> BinaryViewMut<'a, D> {
     }
 
     #[inline]
-    fn produce(self, shape: Shape<D>, mut fill: impl FnMut(usize, &mut [u8])) -> Result<()> {
+    pub(crate) fn produce(
+        self,
+        shape: Shape<D>,
+        mut fill: impl FnMut(usize, &mut [u8]),
+    ) -> Result<()> {
         if shape != self.shape {
             return Err(ImageError::Layout);
         }
@@ -354,12 +407,7 @@ impl<T: Copy + PartialOrd, const D: usize> Compare<T, D, ViewMut<'_, u8, D>> for
         // traversal for short spans from the bindings.
         if D == 1 {
             let mut dst = dst;
-            return intensity::threshold::run(
-                src.row([0; D]),
-                self,
-                comparison,
-                dst.row_mut([0; D]),
-            );
+            return super::threshold::run(src.row([0; D]), self, comparison, dst.row_mut([0; D]));
         }
         window.compare_into(self, comparison, dst)
     }
@@ -376,9 +424,27 @@ impl<T: Copy + PartialOrd, const D: usize> Compare<T, D, BinaryViewMut<'_, D>> f
         let shape = src.shape();
         let data = src.into_packed()?;
         dst.produce(shape, |i, d| {
-            intensity::threshold::run(&data[i..i + d.len()], self, comparison, d)
+            super::threshold::run(&data[i..i + d.len()], self, comparison, d)
                 .expect("matched block")
         })
+    }
+}
+
+impl<T: PartialOrd, const D: usize> Compare<T, D, ViewMut<'_, u8, D>> for View<'_, T, D> {
+    #[inline]
+    fn write_mask(
+        self,
+        src: View<T, D>,
+        comparison: Comparison,
+        dst: ViewMut<u8, D>,
+    ) -> Result<()> {
+        let shape = src.shape();
+        super::threshold::compare_into(
+            src.into_packed()?,
+            self.packed_for(shape)?,
+            comparison,
+            dst.packed_for(shape)?,
+        )
     }
 }
 
@@ -397,18 +463,55 @@ impl<T: PartialOrd, const D: usize> Compare<T, D, BinaryViewMut<'_, D>> for View
         let a = src.into_packed()?;
         let b = self.into_packed()?;
         dst.produce(shape, |i, d| {
-            intensity::compare_into(&a[i..i + d.len()], &b[i..i + d.len()], comparison, d)
+            super::threshold::compare_into(&a[i..i + d.len()], &b[i..i + d.len()], comparison, d)
                 .expect("matched block")
         })
+    }
+}
+
+impl<T: Copy, const D: usize> View<'_, T, D> {
+    /// Keep foreground samples and replace the background with a constant.
+    ///
+    /// * `mask` — Matching byte or packed mask. Any nonzero byte selects the input.
+    ///   Packed rows are read directly, skipping padding bits.
+    /// * `outside` — Value to write at every background position.
+    /// * `dst` — Matching output. Both numeric views must be contiguous at the origin.
+    pub fn mask_into(self, mask: BinaryView<D>, outside: T, dst: ViewMut<T, D>) -> Result<()> {
+        let a = self.packed_for(mask.shape)?;
+        let dst = dst.packed_for(mask.shape)?;
+        match mask.data {
+            Input::Bytes(bytes) => {
+                for ((&x, &m), d) in a.iter().zip(bytes).zip(dst) {
+                    *d = if m == 0 { outside } else { x };
+                }
+            }
+            Input::Words(bits) => {
+                let w = mask.shape.extents()[D - 1] as usize;
+                for ((row, masks), out) in a
+                    .chunks_exact(w)
+                    .zip(bits.chunks_exact(w.div_ceil(64)))
+                    .zip(dst.chunks_exact_mut(w))
+                {
+                    for ((block, &bits), target) in
+                        row.chunks(64).zip(masks).zip(out.chunks_mut(64))
+                    {
+                        for (i, (&x, d)) in block.iter().zip(target).enumerate() {
+                            *d = if bits & (1 << i) == 0 { outside } else { x };
+                        }
+                    }
+                }
+            }
+        }
+        Ok(())
     }
 }
 
 impl<T: PartialOrd, const D: usize> View<'_, T, D> {
     /// Compare each sample with a scalar threshold or the corresponding sample of another image.
     ///
-    /// For a scalar threshold, a [crate::ViewMut] of bytes allows strided input
-    /// and output. A [BinaryViewMut] supports scalar or image comparisons
-    /// with contiguous inputs and byte or packed output. Packed output uses
+    /// With a byte [crate::ViewMut], scalar thresholds allow strided views.
+    /// Image pairs require contiguous views. A [BinaryViewMut] accepts
+    /// contiguous inputs and writes byte or packed output. Packed output uses
     /// at most 1 KiB of local mask storage.
     ///
     /// All views must start at the origin and have the same shape. Unused
@@ -421,8 +524,7 @@ impl<T: PartialOrd, const D: usize> View<'_, T, D> {
     ///   the same sample type and shape. A scalar is reused without allocating an image.
     /// * `comparison` — Test the source sample against the right operand.
     ///   With a NaN on either side only `NotEqual` passes.
-    /// * `dst` — A `ViewMut<u8, D>` for scalar thresholding, or a `BinaryViewMut<D>`
-    ///   for either form. Each passing sample writes 1 and every other sample writes 0.
+    /// * `dst` — A byte `ViewMut<u8, D>` or a `BinaryViewMut<D>` for either form. Each passing sample writes 1 and every other sample writes 0.
     ///
     /// ```
     /// # fn main() -> Result<(), chunkprocessing::ImageError> {

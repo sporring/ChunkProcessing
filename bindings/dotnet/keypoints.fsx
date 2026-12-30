@@ -59,17 +59,22 @@ let edges () =
     let call axis edge (output:single[]) offset =
         Native.ConvolveAxisPlaneInto(Shape2(2UL,2UL),src,axis,taps,edge,output.AsSpan(offset,4))
     rejects (fun () -> call Axis.Z PlaneBoundary.Zero dst 1)
-    rejects (fun () -> call Axis.X (enum<PlaneBoundary> 2) dst 1)
+    rejects (fun () -> call Axis.X (enum<PlaneBoundary> 6) dst 1)
     rejects (fun () -> call Axis.X PlaneBoundary.Zero src 0)
     check (Array.forall ((=) 77.f) dst)
     call Axis.X PlaneBoundary.Replicate dst 1
     check (dst = [|77.f;8.f;12.f;39.f;45.f;77.f|])
+    for edge in [PlaneBoundary.Periodic; PlaneBoundary.Mirror] do
+        call Axis.X edge dst 1
+        check (dst = [|77.f;14.f;10.f;48.f;42.f;77.f|])
+    Native.ConvolveAxisPlaneInto(Shape2(2UL,2UL),src,Axis.X,taps,PlaneBoundary.Constant,dst.AsSpan(1,4),10.f)
+    check (dst = [|77.f;35.f;19.f;51.f;46.f;77.f|])
     let bytes = Array.zeroCreate<byte> 20
     Buffer.BlockCopy(src,0,bytes,0,16)
     let planes = [|Plane(0UL,bytes,16)|]
     let dx,dy,dz = Array.zeroCreate<single> 4, Array.zeroCreate<single> 4, Array.zeroCreate<single> 4
     Native.GradientPlaneInto(Shape3(1UL,2UL,2UL),0UL,planes,PlaneBoundary.Replicate,dx.AsSpan(),dy.AsSpan(),dz.AsSpan())
-    check (dx=[|-1.f;-1.f;-1.5f;-1.5f|] && dy=[|-2.5f;-3.f;-2.5f;-3.f|] && dz=Array.zeroCreate 4)
+    check (dx=[|1.f;1.f;1.5f;1.5f|] && dy=[|2.5f;3.f;2.5f;3.f|] && dz=Array.zeroCreate 4)
     check (src=[|1.f;3.f;6.f;9.f|])
 response()
 peaks()

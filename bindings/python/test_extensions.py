@@ -210,15 +210,15 @@ class Extensions(unittest.TestCase):
         a = np.array([[0, 5, 4, 50]], np.uint8)
         f = np.array([[3.0, 1.0, -10.0]])
         for kind, ref in [("erosion", [253, 253, 2, 1]), ("dilation", [8, 7, 53, 53])]:
-            plan = cp.grey_plan(kind, a.dtype, structure=f)
+            plan = cp.grey_plan(kind, a.dtype, boundary="reflect", structure=f)
             dst = np.full(6, 17, a.dtype)
             out = dst[1:-1].reshape(a.shape)
             self.assertIs(plan.apply_into(a, out), out)
             np.testing.assert_array_equal(dst, [17, *ref, 17])
         with self.assertRaises(ValueError):
-            cp.grey_plan("erosion", a.dtype, structure=f / 2)
+            cp.grey_plan("erosion", a.dtype, boundary="reflect", structure=f / 2)
         with self.assertRaises(ValueError):
-            cp.grey_plan("opening", a.dtype, structure=f).apply_into(a, a)
+            cp.grey_plan("opening", a.dtype, boundary="reflect", structure=f).apply_into(a, a)
 
 
 if __name__ == "__main__":

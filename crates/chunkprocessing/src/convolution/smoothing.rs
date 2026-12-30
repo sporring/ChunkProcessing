@@ -1,44 +1,30 @@
 use crate::Boundary;
 use crate::{region::Result, Gaussian, ImageError, Scalar, View, ViewMut};
 
-/// Smooth a dense image with a Gaussian filter and an explicit boundary rule. This call uses ZYX
-/// passes, Float64 accumulation and truncating stores.
-/// Use [Gaussian::apply] for the plan's own boundary and any arithmetic settings.
-///
-/// # Arguments
-///
-/// * `src` — Complete input view in logical array order. The last axis is X.
-/// * `plan` — Gaussian coefficients and active axes for this shape.
-/// * `boundary` — Boundary convention for samples outside the image.
-/// * `cval` — Exterior sample used by constant extension.
-/// * `work` — At least `plan.required_workspace(src.shape())?` elements of the sample type.
-/// * `dst` — Writable view of the target shape, with one result per output position.
-pub fn gaussian_with_boundary_into<T: Scalar>(
-    src: View<T, 3>,
-    plan: &Gaussian,
-    boundary: Boundary,
-    cval: f64,
-    work: &mut [T],
-    dst: ViewMut<T, 3>,
-) -> Result<()> {
-    gaussian_passes(src, plan, boundary, (boundary.fill(cval), None), work, dst)
-}
-
 // CPU numerics: positive slope gives a positive result, farthest pair first.
-// Both modes supplied here always resolve a physical index.
-pub(crate) fn odd_x<T: Scalar>(weights: &[f64], boundary: Boundary, line: &[T], out: &mut [T]) {
+// Constant extension contributes the fill for each missing half of a pair.
+pub(crate) fn odd_x<T: Scalar, U: Scalar>(
+    weights: &[f64],
+    boundary: Boundary,
+    line: &[T],
+    out: &mut [U],
+) {
     let n = line.len();
     let r = weights.len();
     let left = r.min(n);
     let right = n.saturating_sub(r).max(left);
     for x in (0..left).chain(right..n) {
         let mut sum = 0.;
-        let get = |d| line[boundary.offset(x, d, n).unwrap()].into();
+        let get = |d| {
+            boundary
+                .offset(x, d, n)
+                .map_or_else(|| boundary.fill(), |q| line[q].into())
+        };
         for (i, &wt) in weights.iter().enumerate() {
             let d = (r - i) as i64;
             sum = wt.mul_add(get(d) - get(-d), sum);
         }
-        out[x] = T::truncate(sum);
+        out[x] = U::truncate(sum);
     }
     odd_runs(weights, &mut out[left..right], |d, x| {
         (&line[r + x - d..], &line[r + x + d..])
@@ -48,9 +34,9 @@ pub(crate) fn odd_x<T: Scalar>(weights: &[f64], boundary: Boundary, line: &[T], 
 // CPU tuning: share the contiguous pair differences between X, Y and Z.
 // The first and last X samples use the selected boundary independently.
 #[inline]
-fn odd_runs<'a, T: Scalar + 'a>(
+fn odd_runs<'a, T: Scalar + 'a, U: Scalar>(
     weights: &[f64],
-    out: &mut [T],
+    out: &mut [U],
     spans: impl Fn(usize, usize) -> (&'a [T], &'a [T]),
 ) {
     for (block, chunk) in out.chunks_mut(64).enumerate() {
@@ -66,17 +52,17 @@ fn odd_runs<'a, T: Scalar + 'a>(
             }
         }
         for (v, sum) in chunk.iter_mut().zip(sums) {
-            *v = T::truncate(sum);
+            *v = U::truncate(sum);
         }
     }
 }
 
-pub(crate) fn odd_columns<T: Scalar>(
+pub(crate) fn odd_columns<T: Scalar, U: Scalar>(
     weights: &[f64],
     boundary: Boundary,
     src: &[T],
     pos: usize,
-    out: &mut [T],
+    out: &mut [U],
 ) {
     let stride = out.len();
     let len = src.len() / stride;
@@ -84,6 +70,22 @@ pub(crate) fn odd_columns<T: Scalar>(
     let span = |q: usize, x| &src[q * stride + x..];
     if pos >= r && r < len - pos {
         odd_runs(weights, out, |d, x| (span(pos - d, x), span(pos + d, x)));
+    } else if let Boundary::Constant(fill) = boundary {
+        for (block, chunk) in out.chunks_mut(64).enumerate() {
+            let mut sums = [0.; 64];
+            for (i, &wt) in weights.iter().enumerate() {
+                let d = (r - i) as i64;
+                let lo = boundary.offset(pos, -d, len).map(|p| span(p, 64 * block));
+                let hi = boundary.offset(pos, d, len).map(|p| span(p, 64 * block));
+                for (j, sum) in sums[..chunk.len()].iter_mut().enumerate() {
+                    let sample = |row: Option<&[T]>| row.map_or(fill, |v| v[j].into());
+                    *sum = wt.mul_add(sample(hi) - sample(lo), *sum);
+                }
+            }
+            for (v, sum) in chunk.iter_mut().zip(sums) {
+                *v = U::truncate(sum);
+            }
+        }
     } else {
         odd_runs(weights, out, |d, x| {
             let at = |delta| span(boundary.offset(pos, delta, len).unwrap(), x);
@@ -92,98 +94,116 @@ pub(crate) fn odd_columns<T: Scalar>(
     }
 }
 
-pub(crate) fn gaussian_passes<T: Scalar>(
+pub(crate) fn gaussian_passes<T: Scalar, U: Scalar>(
     src: View<T, 3>,
     plan: &Gaussian,
-    boundary: Boundary,
-    (cval, derivative): (f64, Option<usize>),
-    work: &mut [T],
-    mut dst: ViewMut<T, 3>,
+    derivative: Option<usize>,
+    work: &mut [U],
+    dst: ViewMut<U, 3>,
 ) -> Result<()> {
-    if !plan.options.dense_compatible() || !cval.is_finite() {
+    if !plan.numerics.dense_compatible() || plan.boundaries.iter().any(|b| b.validate().is_err()) {
         return Err(ImageError::Kernel);
     }
     let domain = src.shape();
-    if boundary == Boundary::Reflect
-        && plan.options.boundary == crate::Boundary::Reflect
-        && derivative.is_none()
-    {
-        // Keep the dense layout contract while forwarding the original views.
-        if src.packed(src.region()).is_none() || dst.packed_mut(dst.region()).is_none() {
-            return Err(ImageError::Layout);
-        }
-        return plan.apply_with_workspace(src, work, dst);
-    }
     let shape = domain.extents().map(|v| v as usize);
     let dst = dst.packed_for(domain)?;
     let src = src.into_packed()?;
     let work = work
         .get_mut(..plan.required_workspace(domain)?)
         .ok_or(ImageError::Workspace)?;
-    let column = |axis: usize, src: &[T], pos: usize, out: &mut [T]| {
-        let k = &plan.weights[axis];
-        if derivative == Some(axis) {
-            odd_columns(&k[..k.len() / 2], boundary, src, pos, out);
-        } else {
-            columns(k, boundary, cval, src, pos, out);
+    if plan.is_identity() {
+        for (d, &v) in dst.iter_mut().zip(src) {
+            *d = U::truncate(v.into());
         }
-    };
-    let row = |x: &[f64], line: &[T], out: &mut [T]| {
-        if derivative == Some(2) {
-            odd_x(&x[..x.len() / 2], boundary, line, out);
-        } else {
-            smooth_x(x, boundary, cval, line, out);
-        }
-    };
-    plane_passes(shape, src, dst, work, plan, column, row);
+    } else {
+        plane_passes(shape, src, dst, work, plan, &Standard { plan, derivative });
+    }
     Ok(())
 }
 
-// The caller has checked the dense image lengths and reserved one plane
-// per intermediate pass. Keep order and scratch reuse common to both policies.
-pub(super) fn plane_passes<T: Scalar>(
+// The first active axis reads the original sample type. Subsequent axes
+// borrow output-typed planes. Monomorphize both without a conversion image.
+pub(super) trait PlaneFilter<S, D> {
+    fn column(&self, axis: usize, src: &[S], pos: usize, out: &mut [D]);
+    fn row(&self, line: &[S], out: &mut [D]);
+}
+
+struct Standard<'a> {
+    plan: &'a Gaussian,
+    derivative: Option<usize>,
+}
+
+impl<S: Scalar, D: Scalar> PlaneFilter<S, D> for Standard<'_> {
+    fn column(&self, axis: usize, src: &[S], pos: usize, out: &mut [D]) {
+        let k = &self.plan.weights[axis];
+        let boundary = self.plan.boundaries[axis];
+        if self.derivative == Some(axis) {
+            odd_columns(&k[..k.len() / 2], boundary, src, pos, out);
+        } else {
+            columns(k, boundary, boundary.fill(), src, pos, out);
+        }
+    }
+
+    fn row(&self, line: &[S], out: &mut [D]) {
+        let x = &self.plan.weights[2];
+        let boundary = self.plan.boundaries[2];
+        if self.derivative == Some(2) {
+            odd_x(&x[..x.len() / 2], boundary, line, out);
+        } else {
+            smooth_x(x, boundary, boundary.fill(), line, out);
+        }
+    }
+}
+
+// The caller has checked the dense lengths, skipped identity and reserved
+// one plane per intermediate pass. Resolve the source type outside the rows.
+pub(super) fn plane_passes<S, D>(
     shape: [usize; 3],
-    src: &[T],
-    dst: &mut [T],
-    work: &mut [T],
+    src: &[S],
+    dst: &mut [D],
+    work: &mut [D],
     plan: &Gaussian,
-    column: impl Fn(usize, &[T], usize, &mut [T]),
-    row_pass: impl Fn(&[f64], &[T], &mut [T]),
+    filter: &(impl PlaneFilter<S, D> + PlaneFilter<D, D>),
 ) {
-    let w = shape[2];
-    let area = shape[1] * shape[2];
+    let [_, h, w] = shape;
+    let area = h * w;
     let [z, y, x] = &plan.weights;
     for (p, out) in dst.chunks_exact_mut(area).enumerate() {
-        let mut plane = &src[p * area..(p + 1) * area];
-        let mut scratch = &mut *work;
-        if !z.is_empty() {
-            if y.is_empty() && x.is_empty() {
-                column(0, src, p, out);
-                continue;
-            }
-            let (tmp, next) = scratch.split_at_mut(area);
-            column(0, src, p, tmp);
-            plane = tmp;
-            scratch = next;
-        }
-        if !y.is_empty() {
-            if x.is_empty() {
-                for (i, row) in out.chunks_exact_mut(w).enumerate() {
-                    column(1, plane, i, row);
-                }
-                continue;
-            }
-            for (i, row) in scratch.chunks_exact_mut(w).enumerate() {
-                column(1, plane, i, row);
-            }
-            plane = scratch;
-        }
-        if !x.is_empty() {
-            for (line, row) in plane.chunks_exact(w).zip(out.chunks_exact_mut(w)) {
-                row_pass(x, line, row);
-            }
+        if z.is_empty() {
+            xy(&src[p * area..(p + 1) * area], out, work, w, plan, filter);
+        } else if y.is_empty() && x.is_empty() {
+            filter.column(0, src, p, out);
         } else {
-            out.copy_from_slice(plane);
+            let (tmp, rest) = work.split_at_mut(area);
+            filter.column(0, src, p, tmp);
+            xy(tmp, out, rest, w, plan, filter);
+        }
+    }
+}
+
+#[inline]
+fn xy<S, D>(
+    plane: &[S],
+    out: &mut [D],
+    work: &mut [D],
+    w: usize,
+    plan: &Gaussian,
+    filter: &(impl PlaneFilter<S, D> + PlaneFilter<D, D>),
+) {
+    if plan.weights[1].is_empty() {
+        for (line, row) in plane.chunks_exact(w).zip(out.chunks_exact_mut(w)) {
+            filter.row(line, row);
+        }
+    } else {
+        let last = plan.weights[2].is_empty();
+        let target = if last { &mut *out } else { &mut *work };
+        for (i, row) in target.chunks_exact_mut(w).enumerate() {
+            filter.column(1, plane, i, row);
+        }
+        if !last {
+            for (line, row) in work.chunks_exact(w).zip(out.chunks_exact_mut(w)) {
+                filter.row(line, row);
+            }
         }
     }
 }
@@ -323,23 +343,43 @@ pub(crate) fn columns<T: Scalar, U: Scalar>(
     }
 }
 
-/// Smooth an image with a Gaussian filter, choosing the pass order and boundary rule for each
-/// axis. Borrow the original input on the first
+/// Smooth along the requested axes in order using one temporary output line.
+///
+/// # Arguments
+///
+/// * `src` — Complete input view in logical array order. The last axis is X.
+/// * `plan` — Prepared ZYX Gaussian with Float64 accumulation and truncating stores.
+/// * `axes` — A permutation of Z (0), Y (1), X (2) in execution order. Each axis uses its prepared boundary.
+/// * `dst` — Writable view of the target shape, with one result per output position.
+#[inline]
+pub fn gaussian_lines_into<T: Scalar, U: Scalar>(
+    src: View<T, 3>,
+    plan: &Gaussian,
+    axes: [usize; 3],
+    dst: ViewMut<U, 3>,
+) -> Result<()> {
+    dst.check_packed(src.shape())?;
+    src.into_packed()?;
+    let n = *src.shape().local_extents()?.iter().max().unwrap();
+    let mut work = crate::types::filled(n, Default::default())?;
+    gaussian_lines_with_workspace_into(src, plan, axes, &mut work, dst)
+}
+
+/// Smooth in the requested axis order with the prepared boundary rules.
+/// Borrow the original input on the first
 /// pass. Preserve one input line before replacing it on later passes.
 ///
 /// # Arguments
 ///
 /// * `src` — Complete input view in logical array order. The last axis is X.
-/// * `plan` — Gaussian coefficients and active axes for this shape.
-/// * `passes` — Axis and boundary pairs in execution order.
-/// * `cval` — Exterior sample used by constant extension.
+/// * `plan` — Prepared ZYX Gaussian with Float64 accumulation and truncating stores.
+/// * `axes` — A permutation of Z (0), Y (1), X (2) in execution order. Each axis uses its prepared boundary.
 /// * `work` — Reusable line storage. Reserve at least the longest input axis in elements.
 /// * `dst` — Writable view of the target shape, with one result per output position.
-pub fn gaussian_lines_into<T: Scalar, U: Scalar>(
+pub fn gaussian_lines_with_workspace_into<T: Scalar, U: Scalar>(
     src: View<T, 3>,
     plan: &Gaussian,
-    passes: [(usize, Boundary); 3],
-    cval: f64,
+    axes: [usize; 3],
     work: &mut [U],
     dst: ViewMut<U, 3>,
 ) -> Result<()> {
@@ -347,20 +387,21 @@ pub fn gaussian_lines_into<T: Scalar, U: Scalar>(
     let dst = dst.packed_for(src.shape())?;
     let src = src.into_packed()?;
     let n = src.len();
-    if !plan.options.dense_compatible() || !cval.is_finite() {
+    if !plan.numerics.dense_compatible() || plan.boundaries.iter().any(|b| b.validate().is_err()) {
         return Err(ImageError::Kernel);
     }
-    let mut axes = passes.map(|p| p.0);
-    axes.sort_unstable();
-    if axes != [0, 1, 2] {
+    let mut sorted = axes;
+    sorted.sort_unstable();
+    if sorted != [0, 1, 2] {
         return Err(ImageError::Axis);
     }
     if work.len() < *shape.iter().max().unwrap() {
         return Err(ImageError::Workspace);
     }
     let mut first = true;
-    for (axis, boundary) in passes {
-        let cval = boundary.fill(cval);
+    for axis in axes {
+        let boundary = plan.boundaries[axis];
+        let cval = boundary.fill();
         let k = &plan.weights[axis];
         if k.is_empty() {
             continue;

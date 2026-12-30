@@ -59,7 +59,7 @@ impl<'a, T: Trial> Plane<'a, T> {
         let dims = [self.d as u64, self.h as u64, self.w as u64];
         let shape = Shape::new(dims).unwrap();
         let z = self.z as u64;
-        if self.b == Boundary::Zero {
+        if self.b == Boundary::default() {
             let src = chunkprocessing::PlaneWindow::from_owners(
                 chunkprocessing::Shape::new([self.d, self.h, self.w].map(|n| n as u64)).unwrap(),
                 self.z.saturating_sub(self.r),
@@ -89,7 +89,7 @@ impl<'a, T: Trial> Plane<'a, T> {
                 .unwrap()
                 .at([z, 0, 0])
                 .unwrap();
-            median_with_boundary_windowed_into(window, self.r, self.b, scratch, out).unwrap();
+            median_with_boundary_windowed_into(window, self.r, self.b.map_constant(|_| T::default()), scratch, out).unwrap();
         }
     }
 }

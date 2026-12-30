@@ -244,9 +244,9 @@ class Arrays(unittest.TestCase):
                         ({"size": (1, 7)}, range(-3, 4)),
                     ]:
                         p = (
-                            cp.median_plan(t, **opts)
+                            cp.median_plan(t, boundary="reflect", **opts)
                             if f == "median"
-                            else cp.grey_plan(f, t, **opts)
+                            else cp.grey_plan(f, t, boundary="reflect", **opts)
                         )
                         dst = np.empty(a.shape, u)
                         self.assertIs(p.apply_into(a, dst), dst)
@@ -363,9 +363,9 @@ class Arrays(unittest.TestCase):
             src.flat[:3] = [0xFFFFFFFF, 0x7F800123, 0xFF800123]
             for name in ("maximum", "minimum", "median"):
                 plan = (
-                    cp.median_plan(src.dtype, size=3)
+                    cp.median_plan(src.dtype, boundary="reflect", size=3)
                     if name == "median"
-                    else cp.grey_plan(name, src.dtype, size=3)
+                    else cp.grey_plan(name, src.dtype, boundary="reflect", size=3)
                 )
                 for u in (np.float32, np.float64):
                     out = np.empty(shape, u)

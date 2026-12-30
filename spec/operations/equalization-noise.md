@@ -15,11 +15,30 @@ void AddPoissonInto(ReadOnlySpan<T> src, double lambda, RandomGenerator rng, Spa
 void SaltAndPepperInto(ReadOnlySpan<T> src, double probability, double pepper, double salt, RandomGenerator rng, Span<T> dst)
 ```
 
-Static Native methods with the [eight numeric types](../scalar-types.md), except dense which takes signed or unsigned 8/16-bit pixels. Rust functions in `intensity` are `prepare_equalization`, `equalize_dense_into`, `equalize_prepared_dense_into`, `equalize_keys_into` and `equalize_bins_into`. In `noise` use `add_normal_into`, `add_poisson_into` and `salt_and_pepper_into`. Same arguments in order, using slices, f64 parameters, an exclusive `&mut RandomGenerator` and a mutable destination slice. Return Result<(), ImageError>. The [v1 C ABI](../bindings.md) uses cp_v1_prepare_equalization and cp_v1_{equalize_dense,equalize_prepared_dense,equalize_keys,equalize_bins,add_normal,add_poisson,salt_and_pepper}_T with Rust suffixes. Each span becomes a pointer and a UInt64 element count.
+Static Native methods with the [eight numeric types](../scalar-types.md), except dense which takes signed or unsigned 8/16-bit pixels. Rust uses the borrowed `reductions::HistogramView` methods below. In `noise` use `add_normal_into`, `add_poisson_into` and `salt_and_pepper_into`. Same arguments in order, using slices, f64 parameters, an exclusive `&mut RandomGenerator` and a mutable destination slice. Return Result<(), ImageError>. The [v1 C ABI](../bindings.md) uses cp_v1_prepare_equalization and cp_v1_{equalize_dense,equalize_prepared_dense,equalize_keys,equalize_bins,add_normal,add_poisson,salt_and_pepper}_T with Rust suffixes. Each span becomes a pointer and a UInt64 element count.
 
 Use active, aligned, contiguous native-endian regions of 1–4D images, excluding halos. Equal source and destination sizes. Both dense replay calls and all noise calls accept empty pixel spans. Pass nonempty pixels for the other operations. Writable spans must be disjoint from all other active spans. Borrow synchronously, with O(1) private state, no retained pointers, additional images, heap allocation or worker threads. Validate lengths, alignment, products, overlaps and parameters before writes. Validate the full model up front except in prepared dense replay, which checks each visited bin. Count and final sample index overflow report status 4. Discard mutable state and output after unexpected execution failure.
 
 ## Ordered replay
+
+Rust stores coordinates and counts together. Construct a borrowed
+`reductions::HistogramView`, then call `h.prepare_equalization(prefix, rank)?`.
+Reuse the same view to choose the mapping explicitly. Each checked method
+takes `(src, prefix, rank, dst)` and validates all ranks before mutation.
+
+* `HistogramView::dense::<T>(counts)?` is the integer histogram starting
+  at the minimum of T with exactly one bin per value. Use
+  `h.equalize_dense_into` for the whole output range or
+  `h.equalizer([low, high])?` for a reusable plan with owned state.
+  Reject incorrect origins, sample widths and noninteger bin models.
+* `HistogramView::explicit(keys, counts)?` borrows typed keys for
+  `h.equalize_keys_into`. Compare and interpolate 64-bit keys exactly.
+  Float64 histograms retain the statistical queries and binned replay.
+* `h.equalize_bins_into` uses Float64 edges from explicit, uniform or
+  consecutive integer coordinates. Compare generated coordinates directly,
+  including exact edge ties. Do not materialize an edge array.
+* The prepared dense path below accepts only the prefix and ranks as
+  histogram state, so it remains callable after dropping counts.
 
 1. Compute or estimate the histogram with existing [reductions](reductions.md). The host supplies sorted map entries for sparse replay, or every original left edge and count for binned replay, including empty bins. Preserve binning metadata. Dense accumulation may return a sparse map.
 2. Prepare once before the second sweep. For B > 0 UInt64 counts require B+1 prefix entries, prefix[0] = 0, prefix[i+1] = prefix[i]+counts[i], checked nonzero total. Zero B ranks. Counts and prefixes stay immutable, ranks are exclusive to one enumeration. Storage including counts is 24B+8 bytes plus keys or edges. Reuse the prefix and clear ranks on a fresh replay. Restart on cancellation. No image traversal during preparation.
@@ -87,14 +106,14 @@ Check continuous streams, seeded replay across consecutive splits, indexed repla
 
 ## Prepared dense replay (issue #3)
 
-Use the existing `prepare_equalization(counts,prefix,rank)` or
+Use `h.prepare_equalization(prefix,rank)` or
 `Native.PrepareEqualization` once. It checks a positive non-overflowing
 UInt64 sum, writes B+1 cumulative offsets and resets B ranks. B is 256
 for UInt8/Int8 and 65,536 for UInt16/Int16. Keep that prefix immutable.
 Counts are no longer needed. Each enumeration owns a fresh zeroed rank
 array. Pass spans in logical order. No implicit reset between chunks.
 
-Rust `intensity::equalize_prepared_dense_into(src,prefix,rank,dst)` and
+Rust `HistogramView::equalize_prepared_dense_into(src,prefix,rank,dst)` and
 .NET `Native.EqualizePreparedDenseInto(ReadOnlySpan<T> src, ReadOnlySpan<ulong>
 prefix, Span<ulong> rank, Span<T> dst)` use the four dense pixel types.
 Private C `cp_v1_equalize_prepared_dense_{u8,i8,u16,i16}` takes these four

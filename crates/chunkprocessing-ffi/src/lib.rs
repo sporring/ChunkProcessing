@@ -33,13 +33,13 @@ pub struct Plane<T = f32> {
 /// ABI generation for the paired native and managed or Python bindings.
 #[no_mangle]
 pub extern "C" fn cp_v1_abi() -> u32 {
-    2
+    3
 }
 
-/// Highest cumulative numerical contract supported within ABI generation 2.
+/// Highest cumulative numerical contract supported within ABI generation 3.
 #[no_mangle]
 pub extern "C" fn cp_v1_api_revision() -> u32 {
-    4
+    5
 }
 
 mod extrema;

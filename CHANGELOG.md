@@ -2,30 +2,80 @@
 
 ## 0.2.0 (unreleased)
 
+* Rust `View::clamp_into([lo, hi], dst)` replaces the two unary clamp
+  variants and the separate extended clamp. It accepts all Float32 bounds,
+  propagates NaN and applies the upper limit last. The .NET binding keeps
+  its strict and extended checks. Both routes use one kernel.
+* Use `src.stretch_into(input, output, dst)` on a numeric or binary view.
+  The destination selects the output type. Import `SaturatingFrom` from
+  `types`. Pointwise methods now live with the views they act on and
+  the Rust `intensity` module has been removed.
+* Rust `cast_into` and `saturating_cast_into` are methods of `View` and
+  `BinaryView`. A mask converts to numeric zero or one, whether stored as
+  bytes or packed bits. Numeric byte views preserve the original intensities
+  when widening. Use `BinaryView::copy_into` for mask storage conversion.
+
+* Rust histogram equalization now lives in `reductions`. Use
+  `HistogramView::dense::<T>`, `integer`, `uniform` or `explicit` to borrow
+  coordinates and counts once. Call `h.equalize_dense_into`,
+  `h.equalize_bins_into` or `h.equalize_keys_into` according to the model.
+  Use `h.equalizer([low, high])` for custom output bounds and
+  `HistogramView::equalize_prepared_dense_into` for prefix-only replay.
+  Existing .NET signatures remain unchanged.
+
+* Rust pointwise arithmetic, comparisons, ranges, masking and unary transforms
+  are methods on `View`. Import `Arithmetic`, `Comparison`, `Logic`, `Operand`
+  and `Unary` from `chunkprocessing::types`.
+  Use `View::bitwise_into` and `bitwise_not_into` for
+  raw bytes, and `BinaryView::logic_into` and `not_into` for masks. Bitwise
+  difference clears the bits set in the second byte. Logical difference
+  keeps foreground only where the second mask is false. Python and .NET
+  retain their existing interfaces and behavior.
+
 * [Convolution](spec/operations/convolution-3d.md#orientation) now samples
   at `p − d` for a weight at offset `d`. Use `correlate_into` for `p + d`.
   Both use the same accumulator for a given pixel type. This changes standard
   Python and .NET correlation sums for 8- and 16-bit integers to Float32.
   Rust retains `correlate_wide_into` for explicit Float64 accumulation.
-  Finite differences keep their documented signs. Rebuild the bindings and
-  native library together for numerical API revision 4 and ABI 2.
+  Rebuild the bindings and
+  native library together for numerical API revision 5 and ABI 3.
 * Integer Sobel supports wrapping and widened arithmetic. Use Rust
   `derivatives::sobel_wide_into` or Python `directional="wide"` to preserve
   falling edges on unsigned images. The saturating variant has been removed.
-* Rust XY convolution and derivative calls now take `types::Boundary`.
-  Choose `Boundary::Zero` or `Boundary::Nearest` for zero or replicated edges.
+* **Boundary defaults change in Rust, Python and .NET.** Filters with a
+  selectable exterior now default to zero, including Gaussian smoothing.
+  Select reflection explicitly to preserve the earlier Gaussian edges.
+  Python gradient and Hessian analysis previously extended the nearest sample.
+  See [physical boundary rules](spec/operations/boundary.md) for all modes.
+* Rust uses `Boundary::Constant(value)` for a typed fill. Gaussian and Kernel
+  accept one rule or separate ZYX rules. GaussianNumerics selects arithmetic
+  independently. Python and .NET expose boundary and fill arguments for
+  convolution and correlation on complete images and borrowed windows.
 
 * Import Rust derivative operations from `derivatives`. The prepared type
   is `derivatives::Operator` and its sample trait is `derivatives::OperatorSample`.
   Use `partial_into` and `partial_windowed_into` for one-axis differences.
-  Their arguments, numerical behavior and binding names are unchanged.
+  The first derivative is now `(next − previous) / 2`. This reverses
+  orders 1, 3 and 5 and all direct gradient components in Rust, Python
+  and .NET. A rising unit ramp gives +1 in the interior. Call signatures
+  in both bindings stay the same. Rebuild paired binaries for ABI 3.
+* Use `derivatives::Partial::new(Axis::X, 1)?` for a reusable centered
+  stencil or `derivatives::GaussianPartial::new([1.; 3], [0, 0, 1])?`
+  for a sampled Gaussian derivative. Both support `boundary`, `boundaries`
+  and `convolve`. Gaussian pass descriptors are private.
+* Rust Gaussian derivatives now use `GaussianPartial` methods exclusively.
+  Use `required_workspace` for floating output or `required_integer_workspace`
+  for matching integer output. Both return element counts. The single first
+  partial retains its optimized plane path and accepts one line for lower
+  memory use. Both engines now share the same coefficient calculation.
+  Scaling during coefficient construction can change the last bits of
+  earlier results. Python and .NET signatures stay the same.
 
-* Rust's `Convolution` is now `Kernel`. For complete images,
-  `kernel.convolve(src, dst)` and `filter.apply(src, dst)` on Gaussian, box
-  and structure tensor filters manage scratch automatically. Reuse storage
-  with `convolve_with_workspace` or `apply_with_workspace`. Prepared windowed
-  calls still take scratch. Rust methods named `workspace_len` are now
-  `required_workspace`. The free functions and bindings are unchanged.
+* Rust uses `Kernel::new`, `Kernel::separable`, `Gaussian::new` and
+  `convolution::Box::new`. All four support `convolve`,
+  `convolve_with_workspace` and `convolve_windowed`. The latter two
+  reuse caller-owned storage sized by `required_workspace`. Structure
+  tensor filters use `apply` with the same workspace convention.
 
 * Rust's `axis_input_range` is now `convolution::required_z_planes`.
   Import it from `convolution`. The .NET name remains `Native.AxisInputRange`.
@@ -48,13 +98,13 @@
   Python and .NET retain their existing interfaces and threshold rules.
 
 * Rust's `Scalar` trait is sealed. Rounding and conversion within kernels are
-  private. Use `intensity::saturating_cast_into` for explicit conversions.
+  private. Use `View::saturating_cast_into` for explicit conversions.
   Generic stretch calls need only `S: Scalar` and `D: Scalar`. Generic rank
   filters use `RankOutput<T>` for their destination type.
 
 * Use `Boundary::Periodic` in Rust, `boundary="periodic"` in Python and
   `Boundary.Periodic` in .NET. Gaussian and median share physical boundary
-  rules across volumes and windows. Rebuild both bindings with API revision 4.
+  rules across volumes and windows. Rebuild both bindings with API revision 5.
 * Rust spectral helpers and FFT plans share `Complex32`. Use `Complex<T>`
   for generic storage. The independent FFT implementation now lives in
   the test suite.
@@ -82,7 +132,7 @@
 
 * Development packages now identify themselves as `0.2.0.dev1` in Python
   and `0.2.0-dev.1` in Cargo and NuGet. Python and .NET require numerical
-  API revision 4 within ABI 2 and verify their required native exports
+  API revision 5 within ABI 3 and verify their required native exports
   during initialization. See [binding compatibility](spec/bindings.md#numerical-compatibility).
 
 * Python and .NET now expose [all 64 stretch pairs and two-field XYZ
@@ -107,7 +157,7 @@
   [Complex samples](docs/API.md#vector-fields-and-complex-samples) are
   available under `types` and `fft` as `Complex`, `Complex32` and `Complex64` in every build.
 * Use `convolution` for Gaussian smoothing and box filters, and `derivatives`
-  for Gaussian derivatives and `GaussianDerivative` settings. The standalone
+  for Gaussian derivatives and `GaussianPartial` settings. The standalone
   `gaussian` module is retired. Filtering and morphology share `types::Boundary`.
 * Rust [morphology](docs/API.md#morphology) groups structuring elements,
   extrema, connected components, object edits and distance transforms in
@@ -115,9 +165,13 @@
 * [Rust numerical calls](spec/operations/argument-order.md) now put sources
   first and destinations last, including windowed median and labeling,
   FFT plans and sampling. Dense calls infer dimensions from views.
-  Use `Pca::solve_into(scratch, (values, rows))` and
+  Use `Pca::solve_into((values, rows))` and
   `reductions::merge_counts_into(counts, dst)`. The Python, .NET and
   private C argument order is unchanged.
+* Rust [whole-image operations](spec/operations/argument-order.md#automatic-workspace)
+  manage scratch by default. For example, use `median_into(src, radius, dst)`
+  or `median_with_workspace_into(src, radius, work, dst)` to reuse a buffer.
+  Named morphology methods share `apply_with_workspace` for pooled execution.
 * [Paired image operations](docs/API.md#whole-volumes-and-z-windows)
   use short Rust names for complete views and `*_windowed_into` or
   `apply_windowed` for windows. Python adds `window` and .NET adds `*WindowInto`.
@@ -131,10 +185,9 @@
 * Rust `View`, `ViewMut` and `PlaneWindow` make storage and global Z
   explicit. .NET `Plane` accepts a byte offset. Packed binary operations
   and six-connected replay are available in the development sources.
-  `stretch_into<S,D>` combines range mapping with conversion.
 
 * Rust [unsigned distance and label bounds](spec/operations/dense-spatial.md)
-  take the shape from the source view. Use `morphology::edt_into(src, line, dst)`
+  take the shape from the source view. Use `morphology::edt_into(src, dst)`
   and `morphology::boxes_into(labels, starts, stops, present)` or its ranked
   variant. Python and the native entry points keep their argument order.
 

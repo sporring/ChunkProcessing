@@ -14,7 +14,6 @@ fn sparse_rows_do_not_evict_each_other_between_x_blocks() {
             let plan = Neighborhood {
                 offsets: &[[0, -1, 0], [0, 1, 0]],
                 boundary: Boundary::Nearest,
-                cval: 0,
             };
             assert_eq!(
                 plan.structured_workspace_len(operation, domain).unwrap(),
@@ -41,7 +40,7 @@ fn sparse_rows_do_not_evict_each_other_between_x_blocks() {
                 let mut out = vec![0; src.len()];
                 FIRST_PIXELS.set(0);
                 if wide {
-                    plan.structured_wide(
+                    plan.structured_wide_with_workspace(
                         View::new(&src, domain).unwrap(),
                         operation,
                         &[1, 3],
@@ -50,7 +49,7 @@ fn sparse_rows_do_not_evict_each_other_between_x_blocks() {
                     )
                     .unwrap();
                 } else {
-                    plan.structured(
+                    plan.structured_with_workspace(
                         View::new(&src, domain).unwrap(),
                         operation,
                         &[1., 3.],
@@ -100,14 +99,13 @@ fn full_support_on_two_rows_has_only_one_scratch_row() {
         let plan = Neighborhood {
             offsets: &offsets,
             boundary: Boundary::Periodic,
-            cval: 0,
         };
         let mut out = vec![0; 2 * w];
         assert_eq!(plan.structured_workspace_len(Opening, domain).unwrap(), w);
         for wide in [false, true] {
             FIRST_PIXELS.set(0);
             if wide {
-                plan.structured_wide(
+                plan.structured_wide_with_workspace(
                     View::new(&src, domain).unwrap(),
                     Opening,
                     &heights,
@@ -116,7 +114,7 @@ fn full_support_on_two_rows_has_only_one_scratch_row() {
                 )
                 .unwrap();
             } else {
-                plan.structured(
+                plan.structured_with_workspace(
                     View::new(&src, domain).unwrap(),
                     Opening,
                     &heights.map(|x| x as f64),
@@ -162,14 +160,13 @@ fn shifted_votes_share_adjacent_blocks_of_the_extra_row() {
     let plan = Neighborhood {
         offsets: &offsets,
         boundary: Boundary::Periodic,
-        cval: 0u16,
     };
     let shape = [1, 2, 1024];
     let domain = Shape::new(shape.map(|n| n as u64)).unwrap();
     let mut dst = [0; 2048];
     let heights: Vec<_> = (0..93).map(|h| h - 46).collect();
     FIRST_PIXELS.set(0);
-    plan.structured_wide(
+    plan.structured_wide_with_workspace(
         View::new(&[100; 2048], domain).unwrap(),
         Opening,
         &heights,
@@ -195,14 +192,13 @@ fn dense_cube_reuses_reflected_rows_on_two_planes() {
     let plan = Neighborhood {
         offsets: &offsets,
         boundary: Boundary::Reflect,
-        cval: 0f32,
     };
     let shape = [2, 11, 257];
     let domain = Shape::new(shape.map(|n| n as u64)).unwrap();
     let mut dst = vec![0.; shape.iter().product()];
     let heights: Vec<_> = (0..27).map(|h| f64::from(h) / 4.).collect();
     FIRST_PIXELS.set(0);
-    plan.structured(
+    plan.structured_with_workspace(
         View::new(&vec![42.; dst.len()], domain).unwrap(),
         Opening,
         &heights,

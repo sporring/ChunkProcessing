@@ -6,13 +6,34 @@ use crate::{
     Boundary,
 };
 
-/// Smooth an exterior row or plane. The center and outward tap always
+/// Smooth an exterior row or plane. With nearest extension, the center and outward tap always
 /// reference the edge. Only the inward tap can reach a different sample.
 /// This also handles singletons and Gaussian support wider than the axis.
-fn outside<T: Scalar>(k: &[f64], src: &[T], face: usize, out: &mut [T]) {
+fn outside<T: Scalar>(k: &[f64], edge: Boundary, src: &[T], face: usize, out: &mut [T]) {
     let stride = out.len();
     let last = src.len() / stride - 1;
     let distance = [2, 1, 1, 2][face];
+    if edge != Boundary::Nearest {
+        let center = if face < 2 {
+            -(distance as i64)
+        } else {
+            (last + distance) as i64
+        };
+        let radius = k.len() / 2;
+        for (j, v) in out.iter_mut().enumerate() {
+            let at = |d| {
+                edge.offset(0, center + d, last + 1)
+                    .map_or_else(|| edge.fill(), |q| src[q * stride + j].into())
+            };
+            let mut sum = k[radius].mul_add(at(0), 0.);
+            for (i, &wt) in k[..radius].iter().enumerate() {
+                let d = (radius - i) as i64;
+                sum = wt.mul_add(at(-d) + at(d), sum);
+            }
+            *v = T::truncate(sum);
+        }
+        return;
+    }
     let span = |inset: usize| {
         let q = inset.min(last);
         let start = if face < 2 { q } else { last - q } * stride;
@@ -45,7 +66,7 @@ fn outside<T: Scalar>(k: &[f64], src: &[T], face: usize, out: &mut [T]) {
 /// samples. The stencil never visits exterior corners or diagonal neighbors.
 pub(super) fn plane<T: Scalar>(
     [d, h, w]: [usize; 3],
-    k: &[f64],
+    (k, edge): (&[f64], Boundary),
     src: &[T],
     p: usize,
     tmp: &mut [T],
@@ -57,15 +78,15 @@ pub(super) fn plane<T: Scalar>(
     let dst = &mut ring[p % 5 * area..][..area];
     let physical = (2..d + 2).contains(&p);
     if physical {
-        columns(k, Boundary::Nearest, 0., src, p - 2, a);
+        columns(k, edge, edge.fill(), src, p - 2, a);
     } else {
-        outside(k, src, if p < 2 { p } else { p - d }, a);
+        outside(k, edge, src, if p < 2 { p } else { p - d }, a);
     }
     for (y, row) in b.chunks_exact_mut(w).enumerate() {
-        columns(k, Boundary::Nearest, 0., a, y, row);
+        columns(k, edge, edge.fill(), a, y, row);
     }
     for (line, row) in b.chunks_exact(w).zip(dst.chunks_exact_mut(w)) {
-        smooth_x(k, Boundary::Nearest, 0., line, row);
+        smooth_x(k, edge, edge.fill(), line, row);
     }
     if !physical {
         return;
@@ -75,12 +96,12 @@ pub(super) fn plane<T: Scalar>(
     // physical row are complete. No extra image or copied center needed.
     for (line, edges) in b.chunks_exact(w).zip(xs.as_chunks_mut::<4>().0) {
         for (face, value) in edges.iter_mut().enumerate() {
-            outside(k, line, face, std::slice::from_mut(value));
+            outside(k, edge, line, face, std::slice::from_mut(value));
         }
     }
     for (face, row) in ys.chunks_exact_mut(w).enumerate() {
-        outside(k, a, face, &mut b[..w]);
-        smooth_x(k, Boundary::Nearest, 0., &b[..w], row);
+        outside(k, edge, a, face, &mut b[..w]);
+        smooth_x(k, edge, edge.fill(), &b[..w], row);
     }
 }
 

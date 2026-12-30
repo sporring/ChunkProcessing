@@ -92,7 +92,7 @@ let stencils () =
     let a=Array.init 6 (fun _ -> Array.create 10 77.f)
     let run () =
         Native.GradientPlaneInto(shape,1UL,ReadOnlySpan<Plane>(planes),a[0].AsSpan(0,9),a[1].AsSpan(0,9),a[2].AsSpan(0,9))
-        check (a[0][4] = -1.f && a[1][4] = -2.f && a[2][4] = -3.f)
+        check (a[0][4] = 1.f && a[1][4] = 2.f && a[2][4] = 3.f)
         Native.HessianPlaneInto(shape,1UL,ReadOnlySpan<Plane>(planes),a[0].AsSpan(0,9),a[1].AsSpan(0,9),a[2].AsSpan(0,9),a[3].AsSpan(0,9),a[4].AsSpan(0,9),a[5].AsSpan(0,9))
         for i in 0..5 do check (a[i][4]=0.f && a[i][9]=77.f)
         Native.LaplacianPlaneInto(shape,1UL,ReadOnlySpan<Plane>(planes),a[1].AsSpan(0,9))

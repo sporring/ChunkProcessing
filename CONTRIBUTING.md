@@ -19,10 +19,10 @@ callers import them.
 | Vector fields and complex samples | [types/vector.rs](crates/chunkprocessing/src/types/vector.rs) and [types/complex.rs](crates/chunkprocessing/src/types/complex.rs) |
 | RGB channels and color mapping | [color/mod.rs](crates/chunkprocessing/src/color/mod.rs) |
 | XYZ vector operations and outer products | [linear_algebra/mod.rs](crates/chunkprocessing/src/linear_algebra/mod.rs) |
-| Arithmetic, conversion, masks, thresholding and transforms | [intensity/mod.rs](crates/chunkprocessing/src/intensity/mod.rs) |
+| Arithmetic, conversion, masks, thresholding and transforms | [types/mod.rs](crates/chunkprocessing/src/types/mod.rs), [transform.rs](crates/chunkprocessing/src/types/transform.rs) |
 | Statistics, histograms and threshold estimation | [reductions/mod.rs](crates/chunkprocessing/src/reductions/mod.rs) and [reductions/histogram.rs](crates/chunkprocessing/src/reductions/histogram.rs) |
 | Noise generation | [noise/mod.rs](crates/chunkprocessing/src/noise/mod.rs) |
-| Histogram replay, including 64-bit keys | [intensity/equalization.rs](crates/chunkprocessing/src/intensity/equalization.rs) and [intensity/integer64.rs](crates/chunkprocessing/src/intensity/integer64.rs) |
+| Histogram replay, including 64-bit keys | [reductions/equalization.rs](crates/chunkprocessing/src/reductions/equalization.rs) and [reductions/integer64.rs](crates/chunkprocessing/src/reductions/integer64.rs) |
 | Fourier transforms and complex samples | [fft/transforms.rs](crates/chunkprocessing/src/fft/transforms.rs) with the `fft` feature, [fft/spectra.rs](crates/chunkprocessing/src/fft/spectra.rs) in all builds |
 | Resize, including explicit plane pairs | [resampling/resize.rs](crates/chunkprocessing/src/resampling/resize.rs) |
 | Crop, affine and Euler transforms | [resampling/crop.rs](crates/chunkprocessing/src/resampling/crop.rs) and [resampling/affine.rs](crates/chunkprocessing/src/resampling/affine.rs) |
@@ -48,6 +48,8 @@ dispatch private and re-export frequent calls without wrapper functions.
 The internal `check_lengths` helper in [types/vector.rs](crates/chunkprocessing/src/types/vector.rs)
 checks a fixed number of slices against one expected length before writing.
 Color, linear algebra, mask and threshold operations share this check.
+The [pointwise types](crates/chunkprocessing/src/types/pointwise.rs) define
+`Arithmetic`, `Comparison`, `Logic`, `Operand` and `Unary` for view methods.
 Sample ordering, rank storage and rounding are shared across operations
 in [types/scalar.rs](crates/chunkprocessing/src/types/scalar.rs).
 Use [types::filled](crates/chunkprocessing/src/types/mod.rs) when a kernel

@@ -1,6 +1,6 @@
-use super::gaussian_options::GaussianDerivative;
+use crate::derivatives::GaussianPartial;
 use crate::types::scalar::OperatorSample;
-use crate::{region::Result, Gaussian, GaussianOptions, ImageError, View, ViewMut};
+use crate::{region::Result, Gaussian, GaussianNumerics, ImageError, View, ViewMut};
 
 // Positive normalized taps only. Skip underflowed tails before reading
 // the corresponding samples. A convex sum cannot exceed its finite range.
@@ -127,6 +127,58 @@ fn row<T: OperatorSample>(
     }
 }
 
+struct Propagating<'a>(&'a Gaussian);
+
+impl<T: OperatorSample> super::smoothing::PlaneFilter<T, T> for Propagating<'_> {
+    fn column(&self, axis: usize, src: &[T], pos: usize, out: &mut [T]) {
+        let stride = out.len();
+        let len = src.len() / stride;
+        let boundary = self.0.boundaries[axis];
+        spans(&self.0.weights[axis], out, boundary.fill(), |d| {
+            boundary.offset(pos, d, len).map(|q| &src[q * stride..])
+        });
+    }
+
+    fn row(&self, line: &[T], out: &mut [T]) {
+        let b = self.0.boundaries[2];
+        row(&self.0.weights[2], b, b.fill(), line, out);
+    }
+}
+
+/// Smooth with NaN propagation at positive weights.
+/// Reserve at most one output line for the passes after the first.
+///
+/// # Arguments
+///
+/// * `src` — Complete input view in logical array order. The last axis is X.
+/// * `p` — Use `derivatives::GaussianPartial` to specify scales, radii, pass order and boundaries.
+///   Set all derivative orders to zero for smoothing.
+/// * `dst` — Writable view of the target shape, with one result per output position.
+#[inline]
+pub fn gaussian_propagate_into<T: OperatorSample>(
+    src: View<T, 3>,
+    p: &GaussianPartial,
+    dst: ViewMut<T, 3>,
+) -> Result<()> {
+    dst.check_packed(src.shape())?;
+    src.into_packed()?;
+    let n = p
+        .passes()
+        .iter()
+        .filter_map(|&(axis, _)| {
+            if p.sigma[axis] > 0. {
+                Some(src.shape().extents()[axis] as usize)
+            } else {
+                None
+            }
+        })
+        .skip(1)
+        .max()
+        .unwrap_or(0);
+    let mut work = crate::types::filled(n, Default::default())?;
+    gaussian_propagate_with_workspace_into(src, p, &mut work, dst)
+}
+
 /// Smooth with Gaussian weights and propagate NaNs only from samples with positive weight,
 /// without scanning the entire input first.
 /// Supply one typed line long enough for every pass after the first.
@@ -136,14 +188,14 @@ fn row<T: OperatorSample>(
 /// # Arguments
 ///
 /// * `src` — Complete input view in logical array order. The last axis is X.
-/// * `p` — Use `derivatives::GaussianDerivative` to specify scales, radii, pass order and boundaries.
+/// * `p` — Use `derivatives::GaussianPartial` to specify scales, radii, pass order and boundaries.
 ///   Set all derivative orders to zero for smoothing.
 /// * `work` — One typed line long enough for every pass after the first. Extra plane storage
 ///   may enable blocking.
 /// * `dst` — Writable view of the target shape, with one result per output position.
-pub fn gaussian_propagate_into<T: OperatorSample>(
+pub fn gaussian_propagate_with_workspace_into<T: OperatorSample>(
     src: View<T, 3>,
-    p: &GaussianDerivative,
+    p: &GaussianPartial,
     work: &mut [T],
     dst: ViewMut<T, 3>,
 ) -> Result<()> {
@@ -151,18 +203,17 @@ pub fn gaussian_propagate_into<T: OperatorSample>(
     let dst = dst.packed_for(src.shape())?;
     let src = src.into_packed()?;
     let n = src.len();
-    let mut axes = p.passes.map(|(axis, _)| axis);
-    axes.sort_unstable();
-    if axes != [0, 1, 2]
-        || p.orders != [0; 3]
-        || !p.cval.is_finite()
-        || !T::truncate(p.cval).into().is_finite()
+    if p.orders != [0; 3]
+        || p.boundaries
+            .iter()
+            .any(|b| !b.fill().is_finite() || !T::truncate(b.fill()).into().is_finite())
     {
         return Err(ImageError::Kernel);
     }
-    let plan = Gaussian::with_options(p.sigma, p.radius, GaussianOptions::ZYX_REFLECT)?;
+    let plan = Gaussian::with_options(p.sigma, p.radius, GaussianNumerics::FOUR_SIGMA_F64)?
+        .boundaries(p.boundaries);
     let active = p
-        .passes
+        .passes()
         .into_iter()
         .filter(|&(a, _)| !plan.weights[a].is_empty());
     if active
@@ -179,29 +230,7 @@ pub fn gaussian_propagate_into<T: OperatorSample>(
     if active.clone().map(|(axis, _)| axis).is_sorted() {
         let needed = plan.required_workspace(crate::Shape::new(shape.map(|n| n as u64))?)?;
         if let Some(planes) = work.get_mut(..needed) {
-            // Omitted axes may appear last, e.g. YX on a 2D array.
-            let mut modes = [super::Boundary::Reflect; 3];
-            for (axis, boundary) in p.passes {
-                modes[axis] = boundary;
-            }
-            let columns = |axis: usize, src: &[T], pos: usize, out: &mut [T]| {
-                let stride = out.len();
-                let boundary = modes[axis];
-                spans(&plan.weights[axis], out, boundary.fill(p.cval), |d| {
-                    boundary
-                        .offset(pos, d, shape[axis])
-                        .map(|q| &src[q * stride..])
-                });
-            };
-            super::smoothing::plane_passes(
-                shape,
-                src,
-                dst,
-                planes,
-                &plan,
-                columns,
-                |k, line, out| row(k, modes[2], modes[2].fill(p.cval), line, out),
-            );
+            super::smoothing::plane_passes(shape, src, dst, planes, &plan, &Propagating(&plan));
             return Ok(());
         }
     }
@@ -218,16 +247,14 @@ pub fn gaussian_propagate_into<T: OperatorSample>(
                 }
                 for i in 0..len {
                     dst[j + i * stride] = T::truncate(smooth(k, |d| {
-                        boundary
-                            .offset(i, d, len)
-                            .map_or(boundary.fill(p.cval), |q| {
-                                (if pass == 0 {
-                                    src[j + q * stride]
-                                } else {
-                                    work[q]
-                                })
-                                .into()
+                        boundary.offset(i, d, len).map_or(boundary.fill(), |q| {
+                            (if pass == 0 {
+                                src[j + q * stride]
+                            } else {
+                                work[q]
                             })
+                            .into()
+                        })
                     }));
                 }
             }

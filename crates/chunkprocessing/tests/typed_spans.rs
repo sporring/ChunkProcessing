@@ -1,5 +1,8 @@
-use chunkprocessing::{intensity::*, reductions::*, ImageError};
+#[path = "../../../tests/support/stretch.rs"]
+mod stretching;
+use chunkprocessing::{reductions::*, ImageError, Shape, View, ViewMut};
 use serde_json::{from_value, Value};
+use stretching::stretch;
 
 #[test]
 fn seeded_edges_are_split_invariant() {
@@ -91,7 +94,8 @@ fn ordered_projection_rounds_the_term_first() {
 #[test]
 fn exact_casts_and_fused_stretch() {
     let mut b = [0i8; 9];
-    saturating_cast_into(
+    let cast_shape = Shape::new([b.len() as u64]).unwrap();
+    View::new(
         &[
             f64::NEG_INFINITY,
             -128.5,
@@ -103,26 +107,36 @@ fn exact_casts_and_fused_stretch() {
             f64::INFINITY,
             f64::NAN,
         ],
-        &mut b,
+        cast_shape,
     )
+    .unwrap()
+    .saturating_cast_into(ViewMut::new(&mut b, cast_shape).unwrap())
     .unwrap();
     assert_eq!(b, [-128, -128, -2, -2, 0, 2, 126, 127, 0]);
     let mut c = [0i32; 3];
-    saturating_cast_into(&[16777217u32, 2147483648, u32::MAX], &mut c).unwrap();
+    let cast_shape = Shape::new([c.len() as u64]).unwrap();
+    View::new(&[16777217u32, 2147483648, u32::MAX], cast_shape)
+        .unwrap()
+        .saturating_cast_into(ViewMut::new(&mut c, cast_shape).unwrap())
+        .unwrap();
     assert_eq!(c, [16777217, i32::MAX, i32::MAX]);
     let mut d = [0u32; 3];
-    saturating_cast_into(&[i32::MIN, -1, 16777217], &mut d).unwrap();
+    let cast_shape = Shape::new([d.len() as u64]).unwrap();
+    View::new(&[i32::MIN, -1, 16777217], cast_shape)
+        .unwrap()
+        .saturating_cast_into(ViewMut::new(&mut d, cast_shape).unwrap())
+        .unwrap();
     assert_eq!(d, [0, 0, 16777217]);
     let v: Value =
         serde_json::from_str(include_str!("../../../tests/fixtures/typed-spans.json")).unwrap();
     let ramp: Vec<u8> = from_value(v["ramp"].clone()).unwrap();
     let mut dst = [99u8; 8];
-    stretch_into(&ramp, [0., 6.], [3., 0.], &mut dst).unwrap();
+    stretch(&ramp, [0., 6.], [3., 0.], &mut dst).unwrap();
     assert_eq!(
         from_value::<Vec<u8>>(v["inverted_0_6_to_3_0"].clone()).unwrap(),
         dst.to_vec()
     );
-    stretch_into(&ramp, [0., 6.], [42., 42.], &mut dst).unwrap();
+    stretch(&ramp, [0., 6.], [42., 42.], &mut dst).unwrap();
     for bad in [
         [1., 1.],
         [2., 1.],
@@ -131,13 +145,13 @@ fn exact_casts_and_fused_stretch() {
         [1., 1. + 1e-12],
         [-3e38, 3e38],
     ] {
-        assert!(stretch_into(&ramp, bad, [0., 1.], &mut dst).is_err());
+        assert!(stretch(&ramp, bad, [0., 1.], &mut dst).is_err());
     }
-    assert!(stretch_into(&ramp, [0., 1.], [0., f64::NAN], &mut dst).is_err());
-    assert!(stretch_into(&ramp, [0., 1.], [0., 1.], &mut dst[..7]).is_err());
+    assert!(stretch(&ramp, [0., 1.], [0., f64::NAN], &mut dst).is_err());
+    assert!(stretch(&ramp, [0., 1.], [0., 1.], &mut dst[..7]).is_err());
     assert_eq!(dst, [42; 8]);
     let mut f = [0f32; 3];
-    stretch_into(
+    stretch(
         &[f32::NEG_INFINITY, f32::NAN, f32::INFINITY],
         [1., 2.],
         [1., -1.],
@@ -146,7 +160,7 @@ fn exact_casts_and_fused_stretch() {
     .unwrap();
     assert!(f[0] == 1. && f[1].is_nan() && f[2] == -1.);
     // The difference between fused and separately rounded results is one unit.
-    stretch_into(
+    stretch(
         &[4097f32],
         [0., 8192.],
         [-16785408., 16777216.],
@@ -163,7 +177,7 @@ fn stretch_wide_unsigned_identity() {
     let src: [u32; 5] = from_value(v["stretch_u32"].clone()).unwrap();
     let mut dst = [0u32; 5];
     let full = [0., f64::from(u32::MAX)];
-    stretch_into(&src, full, full, &mut dst).unwrap();
+    stretch(&src, full, full, &mut dst).unwrap();
     assert_eq!(dst, src);
 }
 
@@ -173,7 +187,7 @@ fn stretch_wide_signed_bounds() {
         serde_json::from_str(include_str!("../../../tests/fixtures/typed-spans.json")).unwrap();
     let src: [i32; 3] = from_value(v["stretch_i32"].clone()).unwrap();
     let mut dst = [0i32; 3];
-    stretch_into(&src, [src[0].into(), src[2].into()], [1., -1.], &mut dst).unwrap();
+    stretch(&src, [src[0].into(), src[2].into()], [1., -1.], &mut dst).unwrap();
     assert_eq!(dst, [1, 0, -1]);
 }
 
@@ -183,11 +197,11 @@ fn stretch_wide_float_bounds_and_scale() {
         serde_json::from_str(include_str!("../../../tests/fixtures/typed-spans.json")).unwrap();
     let src: [f64; 3] = from_value(v["stretch_f64"].clone()).unwrap();
     let mut dst = [0f64; 3];
-    stretch_into(&src, [src[0], src[2]], [0., 1.], &mut dst).unwrap();
+    stretch(&src, [src[0], src[2]], [0., 1.], &mut dst).unwrap();
     assert_eq!(dst, [0., 0.5, 1.]);
-    stretch_into(&[1., 2., 3.], [0., 3.], [0., 1.], &mut dst).unwrap();
+    stretch(&[1., 2., 3.], [0., 3.], [0., 1.], &mut dst).unwrap();
     assert_eq!(dst, [1. / 3., 2. / 3., 1.]);
-    stretch_into(&[-1e100, 0., 1e100], [-1e100, 1e100], [0., 2.], &mut dst).unwrap();
+    stretch(&[-1e100, 0., 1e100], [-1e100, 1e100], [0., 2.], &mut dst).unwrap();
     assert_eq!(dst, [0., 1., 2.]);
 }
 
@@ -198,15 +212,19 @@ fn stretch_mixed_rounds_only_at_the_destination() {
     let input = [f64::from(m - 2), f64::from(m)];
     for split in 0..=src.len() {
         let mut dst = [99u8; 7];
-        stretch_into(&src[..split], input, [0., 255.], &mut dst[1..1 + split]).unwrap();
-        stretch_into(&src[split..], input, [0., 255.], &mut dst[1 + split..6]).unwrap();
+        if split > 0 {
+            stretch(&src[..split], input, [0., 255.], &mut dst[1..1 + split]).unwrap();
+        }
+        if split < src.len() {
+            stretch(&src[split..], input, [0., 255.], &mut dst[1 + split..6]).unwrap();
+        }
         assert_eq!(dst, [99, 0, 0, 0, 128, 255, 99]);
     }
     let mut wide = [0u32; 3];
-    stretch_into(&[0u8, 1, 2], [0., 2.], [16777216., 16777218.], &mut wide).unwrap();
+    stretch(&[0u8, 1, 2], [0., 2.], [16777216., 16777218.], &mut wide).unwrap();
     assert_eq!(wide, [16777216, 16777217, 16777218]);
     let mut real = [0f64; 3];
-    stretch_into(&[0u16, 1, 3], [0., 3.], [0., 1.], &mut real).unwrap();
+    stretch(&[0u16, 1, 3], [0., 3.], [0., 1.], &mut real).unwrap();
     assert_eq!(real, [0., 1. / 3., 1.]);
 
     let mut signed = [0i8; 7];
@@ -219,10 +237,10 @@ fn stretch_mixed_rounds_only_at_the_destination() {
         f64::NAN,
         f64::INFINITY,
     ];
-    stretch_into(&samples, [-256., 256.], [-256., 256.], &mut signed).unwrap();
+    stretch(&samples, [-256., 256.], [-256., 256.], &mut signed).unwrap();
     assert_eq!(signed, [-128, -2, -2, 0, 1, 0, 127]);
     let mut narrow = [0f32; 7];
-    stretch_into(&samples, [-1., 1.], [1., -1.], &mut narrow).unwrap();
+    stretch(&samples, [-1., 1.], [1., -1.], &mut narrow).unwrap();
     assert!(narrow[5].is_nan());
     assert_eq!((narrow[0], narrow[6]), (1., -1.));
 }
@@ -233,12 +251,12 @@ fn stretch_endpoints_survive_cancellation_and_zero_scale() {
     // interval. Clamping that value alone would miss the requested -1.
     let src = [0i32, 1, 2, 3];
     let mut dst = [0i32; 4];
-    stretch_into(&src, [1., 2.], [1e20, -1.], &mut dst).unwrap();
+    stretch(&src, [1., 2.], [1e20, -1.], &mut dst).unwrap();
     assert_eq!(dst, [i32::MAX, i32::MAX, -1, -1]);
     let mut small = [0i8; 4];
-    stretch_into(&[0u8, 1, 2, 3], [1., 2.], [1e20, -1.], &mut small).unwrap();
+    stretch(&[0u8, 1, 2, 3], [1., 2.], [1e20, -1.], &mut small).unwrap();
     assert_eq!(small, [127, 127, -1, -1]);
-    stretch_into(&src, [0., 2.], [3.5, 3.5], &mut small).unwrap();
+    stretch(&src, [0., 2.], [3.5, 3.5], &mut small).unwrap();
     assert_eq!(small, [4; 4]);
 }
 
@@ -253,13 +271,13 @@ fn stretch_mixed_validates_before_writing() {
         [0., f64::MIN_POSITIVE],
     ] {
         assert_eq!(
-            stretch_into(&[0f64, 1.], bad, [0., 255.], &mut dst),
+            stretch(&[0f64, 1.], bad, [0., 255.], &mut dst),
             Err(ImageError::Kernel)
         );
     }
     assert_eq!(
-        stretch_into(&[1u16], [0., 1.], [0., 255.], &mut dst),
-        Err(ImageError::Buffer)
+        stretch(&[1u16], [0., 1.], [0., 255.], &mut dst),
+        Err(ImageError::Layout)
     );
     assert_eq!(dst, [42; 2]);
 }
@@ -282,8 +300,8 @@ fn stretch_wide_stores_saturate_without_wrapping() {
     let range = [-4294967296., 1e20];
     // Keep half ties exact in the subtraction while testing saturation beyond i64.
     for (a, b, bounds) in [(0, 3, [range[0], 0.]), (3, 9, [0., range[1]])] {
-        stretch_into(&src[a..b], bounds, bounds, &mut signed[a..b]).unwrap();
-        stretch_into(&src[a..b], bounds, bounds, &mut unsigned[a..b]).unwrap();
+        stretch(&src[a..b], bounds, bounds, &mut signed[a..b]).unwrap();
+        stretch(&src[a..b], bounds, bounds, &mut unsigned[a..b]).unwrap();
     }
     assert_eq!(
         signed,
@@ -310,7 +328,7 @@ fn stretch_scalar_matrix() {
     fn check<S: chunkprocessing::Scalar + TryFrom<u8>, D: chunkprocessing::Scalar>() {
         let src = [0, 1, 2, 3].map(|n| S::try_from(n).ok().unwrap());
         let mut dst = [D::default(); 4];
-        stretch_into(&src, [0., 2.], [9., 3.], &mut dst).unwrap();
+        stretch(&src, [0., 2.], [9., 3.], &mut dst).unwrap();
         assert_eq!(dst.map(Into::<f64>::into), [9., 6., 3., 3.]);
     }
     macro_rules! pairs {
@@ -328,21 +346,26 @@ fn integer_and_float_tails_preserve_the_storage_rules() {
     let mut x: Vec<_> = (0..=u16::MAX).collect();
     x.extend([0, 256, 65535]);
     let mut y = vec![0u16; x.len()];
-    stretch_into(&x, [0., 65535.], [65535., 0.], &mut y).unwrap();
+    stretch(&x, [0., 65535.], [65535., 0.], &mut y).unwrap();
     assert!(x.iter().zip(&y).all(|(&a, &b)| b == 65535 - a));
     // The affine step at hi leaves a positive residual that rounds to zero.
     // The odd denominator excludes half ties throughout the interval.
-    stretch_into(&x, [0., 65535.], [100., 0.], &mut y).unwrap();
+    stretch(&x, [0., 65535.], [100., 0.], &mut y).unwrap();
     assert!(x
         .iter()
         .zip(&y)
         .all(|(&a, &b)| u32::from(b) == ((65535 - u32::from(a)) * 100 + 32767) / 65535));
     let mut z = vec![0i8; x.len()];
-    saturating_cast_into(&x, &mut z).unwrap();
+    let cast_shape = Shape::new([z.len() as u64]).unwrap();
+    View::new(&x, cast_shape)
+        .unwrap()
+        .saturating_cast_into(ViewMut::new(&mut z, cast_shape).unwrap())
+        .unwrap();
     assert!(x.iter().zip(z).all(|(&a, b)| b == a.min(127) as i8));
 
     let mut words = [0u32; 7];
-    saturating_cast_into(
+    let cast_shape = Shape::new([words.len() as u64]).unwrap();
+    View::new(
         &[
             f32::NAN,
             f32::NEG_INFINITY,
@@ -352,16 +375,26 @@ fn integer_and_float_tails_preserve_the_storage_rules() {
             4294967296.,
             f32::INFINITY,
         ],
-        &mut words,
+        cast_shape,
     )
+    .unwrap()
+    .saturating_cast_into(ViewMut::new(&mut words, cast_shape).unwrap())
     .unwrap();
     assert_eq!(words, [0, 0, 0, 0, 2, u32::MAX, u32::MAX]);
     let mut dst = [0f32; 4];
-    saturating_cast_into(&[f64::NAN, -0., f64::MAX, 16777217.], &mut dst).unwrap();
+    let cast_shape = Shape::new([dst.len() as u64]).unwrap();
+    View::new(&[f64::NAN, -0., f64::MAX, 16777217.], cast_shape)
+        .unwrap()
+        .saturating_cast_into(ViewMut::new(&mut dst, cast_shape).unwrap())
+        .unwrap();
     assert!(dst[0].is_nan() && dst[1].is_sign_negative());
     assert_eq!(&dst[2..], &[f32::INFINITY, 16777216.]);
     let mut back = [0f64; 4];
-    saturating_cast_into(&dst, &mut back).unwrap();
+    let cast_shape = Shape::new([back.len() as u64]).unwrap();
+    View::new(&dst, cast_shape)
+        .unwrap()
+        .saturating_cast_into(ViewMut::new(&mut back, cast_shape).unwrap())
+        .unwrap();
     assert!(back[0].is_nan() && back[1].is_sign_negative() && back[2].is_infinite());
     assert_eq!(back[3], 16777216.);
 }
