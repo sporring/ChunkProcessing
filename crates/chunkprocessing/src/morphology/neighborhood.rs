@@ -1,15 +1,19 @@
 use super::*;
 
 /// A borrowed list of active footprint offsets and a border policy.
-pub struct Neighborhood<'a, T> {
-    /// Active displacements from the anchor in ZYX order.
-    pub offsets: &'a [[i32; 3]],
+pub struct Neighborhood<'a, T, const D: usize = 3> {
+    /// Active displacements from the anchor in YX or ZYX order.
+    pub offsets: &'a [[i32; D]],
     /// Border rule at the physical domain.
     pub boundary: Boundary<T>,
 }
 
-impl<T: GreySample> Neighborhood<'_, T> {
+impl<T: GreySample, const D: usize> Neighborhood<'_, T, D> {
     flat_methods!();
+
+    pub(super) fn spatial_offsets(&self) -> impl Iterator<Item = [i32; 3]> + '_ {
+        self.offsets.iter().map(offset3)
+    }
     footprint_methods!([] median => Median, "Select the median within the footprint, using the upper middle value for an even sample count.");
 
     /// Return the number of scratch elements needed to filter an image of this shape with the
@@ -19,8 +23,8 @@ impl<T: GreySample> Neighborhood<'_, T> {
     ///
     /// * `op` — Requested rank or morphology operation.
     /// * `shape` — Logical image dimensions in array order, fastest axis last.
-    pub fn required_workspace(&self, op: Operation, shape: Shape<3>) -> Result<usize> {
-        let shape = shape.local_extents()?;
+    pub fn required_workspace(&self, op: Operation, shape: Shape<D>) -> Result<usize> {
+        let shape = shape.spatial()?.local_extents()?;
         if self.offsets.is_empty() || (!T::TOPHAT && matches!(op, WhiteTophat | BlackTophat)) {
             return Err(ImageError::Kernel);
         }
@@ -36,8 +40,7 @@ impl<T: GreySample> Neighborhood<'_, T> {
 
     pub(super) fn cache_layout(&self, [d, h, _]: [usize; 3]) -> (usize, usize) {
         let (lo, hi) = self
-            .offsets
-            .iter()
+            .spatial_offsets()
             .fold((i32::MAX, i32::MIN), |(lo, hi), p| {
                 (lo.min(p[0]), hi.max(p[0]))
             });
@@ -63,17 +66,17 @@ impl<T: GreySample> Neighborhood<'_, T> {
     /// * `dst` — Writable view of the target shape, with one result per output position.
     pub fn apply_with_workspace(
         &self,
-        src: View<T, 3>,
+        src: View<T, D>,
         op: Operation,
         work: &mut [T],
-        mut dst: ViewMut<T, 3>,
+        mut dst: ViewMut<T, D>,
     ) -> Result<()> {
         let domain = src.shape();
         let (src, dst) = dense_pair(src, &mut dst)?;
         let work = work
             .get_mut(..self.required_workspace(op, domain)?)
             .ok_or(ImageError::Workspace)?;
-        let shape = domain.local_extents()?;
+        let shape = domain.spatial()?.local_extents()?;
         let [depth, h, w] = shape;
         let area = h * w;
         if op == Median {
@@ -97,7 +100,7 @@ impl<T: GreySample> Neighborhood<'_, T> {
                 // Resolve the second pass at its own physical edge. Consume a block
                 // immediately so slot collisions on wrap or sparse supports are safe.
                 out.fill(if opening { T::LOW } else { T::HIGH });
-                for &[dz, dy, dx] in self.offsets {
+                for [dz, dy, dx] in self.spatial_offsets() {
                     let (sy, shift) = if rows == h {
                         (Some(0), sign * dy as i64)
                     } else {
@@ -149,7 +152,7 @@ impl<T: GreySample> Neighborhood<'_, T> {
         let [d, h, w] = shape;
         let sign = if reverse { -1 } else { 1 };
         out.fill(if max { T::LOW } else { T::HIGH });
-        for &[dz, dy, dx] in self.offsets {
+        for [dz, dy, dx] in self.spatial_offsets() {
             let plane = self
                 .boundary
                 .offset(z, sign * dz as i64, d)
@@ -176,9 +179,9 @@ impl<T: GreySample> Neighborhood<'_, T> {
     #[inline]
     pub fn rank<U: RankOutput<T>>(
         &self,
-        src: View<T, 3>,
+        src: View<T, D>,
         op: Operation,
-        dst: ViewMut<U, 3>,
+        dst: ViewMut<U, D>,
     ) -> Result<()> {
         let mut dst = dst;
         dense_pair(src, &mut dst)?;
@@ -201,10 +204,10 @@ impl<T: GreySample> Neighborhood<'_, T> {
     /// * `dst` — Writable view of the target shape, with one result per output position.
     pub fn rank_with_workspace<U: RankOutput<T>>(
         &self,
-        src: View<T, 3>,
+        src: View<T, D>,
         op: Operation,
         work: &mut [T],
-        mut dst: ViewMut<U, 3>,
+        mut dst: ViewMut<U, D>,
     ) -> Result<()> {
         if !matches!(op, Median | Minimum | Maximum) {
             return Err(ImageError::Buffer);
@@ -214,7 +217,7 @@ impl<T: GreySample> Neighborhood<'_, T> {
         let work = work
             .get_mut(..self.required_workspace(op, domain)?)
             .ok_or(ImageError::Workspace)?;
-        let shape = domain.local_extents()?;
+        let shape = domain.spatial()?.local_extents()?;
         if op == Median {
             return self.select_median(shape, src, dst, work);
         }
@@ -229,7 +232,7 @@ impl<T: GreySample> Neighborhood<'_, T> {
             for (k, out) in row.chunks_mut(BLOCK).enumerate() {
                 let best = &mut block[..out.len()];
                 best.fill(initial);
-                for &[dz, dy, dx] in self.offsets {
+                for [dz, dy, dx] in self.spatial_offsets() {
                     let z = self.boundary.offset(i / h, dz.into(), d);
                     let y = self.boundary.offset(i % h, dy.into(), h);
                     let source = z.zip(y).map(|(z, y)| &src[(z * h + y) * w..][..w]);
@@ -299,7 +302,7 @@ impl<T: GreySample> Neighborhood<'_, T> {
         with_metadata(self.offsets.len(), src.len(), |rows| {
             let mut start = 0;
             let mut end = w;
-            for &[_, _, dx] in self.offsets {
+            for [_, _, dx] in self.spatial_offsets() {
                 start = start.max((-i64::from(dx)).max(0) as usize);
                 end = end.min(w.saturating_sub(dx.max(0) as usize));
             }
@@ -308,8 +311,8 @@ impl<T: GreySample> Neighborhood<'_, T> {
                 // Share only adjacent equal ZY lookups, retaining every vote in
                 // input order (including the first NaN for propagation).
                 let mut remaining = &mut rows[..];
-                for group in self.offsets.chunk_by(|a, b| a[..2] == b[..2]) {
-                    let [dz, dy, _] = group[0];
+                for group in self.offsets.chunk_by(|a, b| a[..D - 1] == b[..D - 1]) {
+                    let [dz, dy, _] = offset3(&group[0]);
                     let z = self.boundary.offset(i / h, dz.into(), d);
                     let y = self.boundary.offset(i % h, dy.into(), h);
                     let source = z.zip(y).map_or(src.len(), |(z, y)| (z * h + y) * w);
@@ -318,8 +321,8 @@ impl<T: GreySample> Neighborhood<'_, T> {
                     remaining = rest;
                 }
                 for x in (0..start).chain(end..w) {
-                    for ((sample, row), &[_, _, dx]) in
-                        work.iter_mut().zip(rows.iter()).zip(self.offsets)
+                    for ((sample, row), [_, _, dx]) in
+                        work.iter_mut().zip(rows.iter()).zip(self.spatial_offsets())
                     {
                         *sample = self
                             .boundary
@@ -334,7 +337,7 @@ impl<T: GreySample> Neighborhood<'_, T> {
                     continue;
                 }
                 // CPU tuning: shift each borrowed row once for the entire interior.
-                for (row, &[_, _, dx]) in rows.iter_mut().zip(self.offsets) {
+                for (row, [_, _, dx]) in rows.iter_mut().zip(self.spatial_offsets()) {
                     if *row != src.len() {
                         *row += (start as i64 + i64::from(dx)) as usize;
                     }
@@ -356,5 +359,13 @@ impl<T: GreySample> Neighborhood<'_, T> {
                 }
             }
         })
+    }
+}
+// Called after the shape check. Keep offsets borrowed, including sparse masks.
+fn offset3<const D: usize>(p: &[i32; D]) -> [i32; 3] {
+    if D == 2 {
+        [0, p[0], p[1]]
+    } else {
+        [p[0], p[1], p[2]]
     }
 }

@@ -75,8 +75,12 @@ impl GaussianPartial {
     /// Return the number of Float64 workspace elements for a Gaussian partial with integer output.
     /// This includes coefficients, a line and a tiled rolling cache.
     ///
-    /// * `shape` — Logical ZYX image dimensions.
-    pub fn required_integer_workspace(&self, shape: Shape<3>) -> Result<usize> {
+    /// * `shape` — Logical YX or ZYX image dimensions.
+    pub fn required_integer_workspace<const D: usize>(&self, shape: Shape<D>) -> Result<usize> {
+        if D == 2 && (self.sigma[0] != 0. || self.orders[0] != 0) {
+            return Err(ImageError::Axis);
+        }
+        let shape = shape.spatial()?;
         Ok(layout(shape.local_extents()?, self)?.len)
     }
 }
@@ -122,9 +126,13 @@ impl GaussianPartial {
     /// Each pass preserves signed, fractional results in Float64 until that store.
     /// Use [Self::required_integer_workspace] to check the cache size in advance.
     ///
-    /// * `src` — Packed ZYX integer image.
+    /// * `src` — Packed YX or ZYX integer image.
     /// * `dst` — Output image of the same type and shape.
-    pub fn convolve_integer<T: Scalar>(&self, src: View<T, 3>, dst: ViewMut<T, 3>) -> Result<()> {
+    pub fn convolve_integer<T: Scalar, const D: usize>(
+        &self,
+        src: View<T, D>,
+        dst: ViewMut<T, D>,
+    ) -> Result<()> {
         dst.check_packed(src.shape())?;
         src.into_packed()?;
         let n = self.required_integer_workspace(src.shape())?;
@@ -136,15 +144,19 @@ impl GaussianPartial {
     /// Each pass uses Float64. Only the final integer store rounds to nearest
     /// with ties to even and saturates to the destination range.
     ///
-    /// * `src` — Packed ZYX integer image.
+    /// * `src` — Packed YX or ZYX integer image.
     /// * `work` — At least [Self::required_integer_workspace] Float64 elements.
     /// * `dst` — Output image of the same type and shape.
-    pub fn convolve_integer_with_workspace<T: Scalar>(
+    pub fn convolve_integer_with_workspace<T: Scalar, const D: usize>(
         &self,
-        src: View<T, 3>,
+        src: View<T, D>,
         work: &mut [f64],
-        dst: ViewMut<T, 3>,
+        dst: ViewMut<T, D>,
     ) -> Result<()> {
+        if D == 2 && (self.sigma[0] != 0. || self.orders[0] != 0) {
+            return Err(ImageError::Axis);
+        }
+        let (src, dst) = (src.spatial()?, dst.spatial()?);
         let shape = src.shape().local_extents()?;
         let dst = dst.packed_for(src.shape())?;
         let src = src.into_packed()?;

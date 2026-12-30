@@ -18,7 +18,7 @@ pub(crate) use eigen::{dense_eigen3, eigenvalues3};
 pub use pca::{pca_into, Pca};
 
 use crate::types::check_lengths;
-use crate::{region::Result, ImageError, Matrix3, SymmetricMatrix3, Vector3};
+use crate::{region::Result, ImageError, Matrix2, Matrix3, SymmetricMatrix3, Vector2, Vector3};
 use std::ops::{Mul, Sub};
 
 // CPU tuning: reuse each XYZ block for the three output rows. The
@@ -43,7 +43,7 @@ fn vector_blocks(
     }
 }
 
-fn validate(v: [&[f32]; 3], reference: [f32; 3], n: usize) -> Result<()> {
+fn validate<const N: usize>(v: [&[f32]; N], reference: [f32; N], n: usize) -> Result<()> {
     check_lengths(n, v.map(<[f32]>::len))?;
     if reference.iter().any(|a| !a.is_finite()) {
         return Err(ImageError::Kernel);
@@ -265,4 +265,47 @@ pub fn outer_product3_into(
         zz[i] = z * z;
     }
     Ok(())
+}
+
+impl Vector2<&[f32]> {
+    fn lengths<const ROOT: bool>(self, dst: &mut [f32]) -> Result<()> {
+        let [x, y] = self.0;
+        check_lengths(dst.len(), [x.len(), y.len()])?;
+        for (i, d) in dst.iter_mut().enumerate() {
+            let s = x[i] * x[i] + y[i] * y[i];
+            *d = if ROOT { s.sqrt() } else { s };
+        }
+        Ok(())
+    }
+    /// Write the Euclidean length of each XY vector to an equally long destination.
+    pub fn magnitude_into(self, dst: &mut [f32]) -> Result<()> {
+        self.lengths::<true>(dst)
+    }
+    /// Write the sum of squared XY components for each vector without taking a square root.
+    pub fn squared_magnitude_into(self, dst: &mut [f32]) -> Result<()> {
+        self.lengths::<false>(dst)
+    }
+    /// Dot each XY vector with one finite reference vector. All buffers must have equal lengths.
+    pub fn dot_into(self, reference: Vector2<f32>, dst: &mut [f32]) -> Result<()> {
+        validate(self.0, reference.0, dst.len())?;
+        let [x, y] = self.0;
+        let [a, b] = reference.0;
+        for (i, d) in dst.iter_mut().enumerate() {
+            *d = x[i] * a + y[i] * b;
+        }
+        Ok(())
+    }
+    /// Apply a finite two-row matrix to an XY field, writing one independent buffer per row.
+    pub fn project_into(self, basis: Matrix2<f32>, dst: Vector2<&mut [f32]>) -> Result<()> {
+        let [u, v] = dst.0;
+        let [[a, b], [c, d]] = basis.0;
+        validate(self.0, [a, b], u.len())?;
+        validate(self.0, [c, d], v.len())?;
+        let [x, y] = self.0;
+        for i in 0..u.len() {
+            u[i] = a * x[i] + b * y[i];
+            v[i] = c * x[i] + d * y[i];
+        }
+        Ok(())
+    }
 }

@@ -348,15 +348,15 @@ pub(crate) fn columns<T: Scalar, U: Scalar>(
 /// # Arguments
 ///
 /// * `src` — Complete input view in logical array order. The last axis is X.
-/// * `plan` — Prepared ZYX Gaussian with Float64 accumulation and truncating stores.
-/// * `axes` — A permutation of Z (0), Y (1), X (2) in execution order. Each axis uses its prepared boundary.
+/// * `plan` — Prepared YX or ZYX Gaussian with Float64 accumulation and truncating stores.
+/// * `axes` — A permutation of array axes (YX or ZYX) in execution order. Each axis uses its prepared boundary.
 /// * `dst` — Writable view of the target shape, with one result per output position.
 #[inline]
-pub fn gaussian_lines_into<T: Scalar, U: Scalar>(
-    src: View<T, 3>,
+pub fn gaussian_lines_into<T: Scalar, U: Scalar, const D: usize>(
+    src: View<T, D>,
     plan: &Gaussian,
-    axes: [usize; 3],
-    dst: ViewMut<U, 3>,
+    axes: [usize; D],
+    dst: ViewMut<U, D>,
 ) -> Result<()> {
     dst.check_packed(src.shape())?;
     src.into_packed()?;
@@ -372,17 +372,22 @@ pub fn gaussian_lines_into<T: Scalar, U: Scalar>(
 /// # Arguments
 ///
 /// * `src` — Complete input view in logical array order. The last axis is X.
-/// * `plan` — Prepared ZYX Gaussian with Float64 accumulation and truncating stores.
-/// * `axes` — A permutation of Z (0), Y (1), X (2) in execution order. Each axis uses its prepared boundary.
+/// * `plan` — Prepared YX or ZYX Gaussian with Float64 accumulation and truncating stores.
+/// * `axes` — A permutation of array axes (YX or ZYX) in execution order. Each axis uses its prepared boundary.
 /// * `work` — Reusable line storage. Reserve at least the longest input axis in elements.
 /// * `dst` — Writable view of the target shape, with one result per output position.
-pub fn gaussian_lines_with_workspace_into<T: Scalar, U: Scalar>(
-    src: View<T, 3>,
+pub fn gaussian_lines_with_workspace_into<T: Scalar, U: Scalar, const D: usize>(
+    src: View<T, D>,
     plan: &Gaussian,
-    axes: [usize; 3],
+    axes: [usize; D],
     work: &mut [U],
-    dst: ViewMut<U, 3>,
+    dst: ViewMut<U, D>,
 ) -> Result<()> {
+    if D == 2 && !plan.weights[0].is_empty() {
+        return Err(ImageError::Axis);
+    }
+    let axes = crate::region::spatial_order(axes)?;
+    let (src, dst) = (src.spatial()?, dst.spatial()?);
     let shape = src.shape().extents().map(|v| v as usize);
     let dst = dst.packed_for(src.shape())?;
     let src = src.into_packed()?;

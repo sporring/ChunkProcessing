@@ -4,7 +4,7 @@
 //! [View::scale_extrema] for a coordinate list. The plane calls write offsets
 //! into caller storage and need only three consecutive Z planes per scale.
 
-use crate::{region::Result, ImageError, Point3, Shape, View};
+use crate::{region::Result, ImageError, Point2, Point3, Shape, View};
 
 use super::{append, writer, CriticalKind, ExtremaBatch};
 
@@ -167,7 +167,7 @@ fn coordinates<'a>(
                 &data[start..start + area]
             })
         };
-        let neighborhood = Neighborhood {
+        let neighborhood: Neighborhood<3> = Neighborhood {
             current: planes(current),
             lower: lower.map(planes),
             upper: upper.map(planes),
@@ -242,13 +242,13 @@ pub fn scale_extrema_plane_into(
     .offsets(shape, CriticalKind::Unknown, contrast, indices)
 }
 
-struct Neighborhood<'a> {
-    current: [&'a [f32]; 3],
-    lower: Option<[&'a [f32]; 3]>,
-    upper: Option<[&'a [f32]; 3]>,
+struct Neighborhood<'a, const N: usize = 3> {
+    current: [&'a [f32]; N],
+    lower: Option<[&'a [f32]; N]>,
+    upper: Option<[&'a [f32]; N]>,
 }
 
-impl Neighborhood<'_> {
+impl<const N: usize> Neighborhood<'_, N> {
     fn offsets(
         &self,
         shape: Shape<2>,
@@ -311,7 +311,7 @@ impl Neighborhood<'_> {
         for y in 1 + first / (w - 2)..h - 1 {
             'candidate: for x in start_x..w - 1 {
                 let i = y * w + x;
-                let v = self.current[1][i];
+                let v = self.current[N / 2][i];
                 let qualifies = if HIGH && LOW {
                     f64::from(v.abs()) >= threshold
                 } else if HIGH {
@@ -325,7 +325,7 @@ impl Neighborhood<'_> {
                 let (mut high, mut low) = (HIGH, LOW);
                 for (z, p) in self.current.iter().enumerate() {
                     for row in [i - w, i, i + w] {
-                        let other = z != 1 || row != i;
+                        let other = z != N / 2 || row != i;
                         if high && (p[row - 1] >= v || (other && p[row] >= v) || p[row + 1] >= v) {
                             high = false;
                         }
@@ -365,4 +365,110 @@ impl Neighborhood<'_> {
         }
         Ok(None)
     }
+}
+
+impl View<'_, f32, 2> {
+    /// Find strict peaks or troughs relative to eight XY neighbors, excluding the border.
+    /// The inclusive threshold is a minimum for peaks, a maximum for troughs,
+    /// or a minimum absolute response for Unknown. Ties reject a candidate.
+    pub fn fast_extrema(self, kind: CriticalKind, threshold: f64) -> Result<Vec<Point2<usize>>> {
+        let mut points = Vec::new();
+        coordinates_xy([None, None], self, kind, threshold, 0, usize::MAX, |p| {
+            append(&mut points, p)
+        })?;
+        Ok(points)
+    }
+
+    /// Write strict XY peaks or troughs in scan order, using the same threshold as fast_extrema.
+    /// Start at zero, then pass the returned next cell. Reserve at least one point.
+    pub fn fast_extrema_into(
+        self,
+        kind: CriticalKind,
+        threshold: f64,
+        first_cell: usize,
+        dst: &mut [Point2<usize>],
+    ) -> Result<ExtremaBatch> {
+        coordinates_xy(
+            [None, None],
+            self,
+            kind,
+            threshold,
+            first_cell,
+            dst.len(),
+            writer(dst),
+        )
+    }
+
+    /// Find strict spatial extrema that also beat all nine neighbors in each adjacent scale.
+    /// Supply at least one adjacent packed XY image and a finite nonnegative minimum absolute contrast.
+    pub fn scale_extrema(
+        self,
+        lower: Option<View<f32, 2>>,
+        upper: Option<View<f32, 2>>,
+        contrast: f64,
+    ) -> Result<Vec<Point2<usize>>> {
+        check_scale(lower.is_some() || upper.is_some(), contrast)?;
+        let mut points = Vec::new();
+        coordinates_xy(
+            [lower, upper],
+            self,
+            CriticalKind::Unknown,
+            contrast,
+            0,
+            usize::MAX,
+            |p| append(&mut points, p),
+        )?;
+        Ok(points)
+    }
+    /// Write XY extrema across adjacent scales with the same contrast test as scale_extrema.
+    /// Start at zero, resume at the next cell and reserve at least one point.
+    pub fn scale_extrema_into(
+        self,
+        lower: Option<View<f32, 2>>,
+        upper: Option<View<f32, 2>>,
+        contrast: f64,
+        first_cell: usize,
+        dst: &mut [Point2<usize>],
+    ) -> Result<ExtremaBatch> {
+        check_scale(lower.is_some() || upper.is_some(), contrast)?;
+        coordinates_xy(
+            [lower, upper],
+            self,
+            CriticalKind::Unknown,
+            contrast,
+            first_cell,
+            dst.len(),
+            writer(dst),
+        )
+    }
+}
+fn coordinates_xy<'a>(
+    [lower, upper]: [Option<View<'a, f32, 2>>; 2],
+    current: View<'a, f32, 2>,
+    kind: CriticalKind,
+    threshold: f64,
+    first: usize,
+    capacity: usize,
+    mut emit: impl FnMut(Point2<usize>) -> Result<()>,
+) -> Result<ExtremaBatch> {
+    let s = current.shape();
+    let [h, w] = s.local_extents()?;
+    let count = h.saturating_sub(2) * w.saturating_sub(2);
+    super::validate_batch(first, count, capacity, 1)?;
+    let plane = |v: View<'a, f32, 2>| v.packed_for(s).map(|p| [p]);
+    let n = Neighborhood {
+        current: plane(current)?,
+        lower: lower.map(plane).transpose()?,
+        upper: upper.map(plane).transpose()?,
+    };
+    let mut written = 0;
+    let next = n.visit([h, w], kind, threshold, first, |i| {
+        emit(Point2 { x: i % w, y: i / w })?;
+        written += 1;
+        Ok(written < capacity)
+    })?;
+    Ok(ExtremaBatch {
+        written,
+        next_cell: next.filter(|&c| c < count),
+    })
 }

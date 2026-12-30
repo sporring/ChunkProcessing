@@ -10,7 +10,7 @@ pub(crate) mod axis;
 pub use axis::{convolve_axis_plane_into, convolve_xy_plane_into, required_z_planes, Axis};
 mod box_filter;
 mod configured;
-mod gaussian;
+pub(crate) mod gaussian;
 mod gaussian_numerics;
 mod prepared;
 mod propagate;
@@ -26,7 +26,7 @@ pub use prepared::Kernel;
 pub use propagate::{gaussian_propagate_into, gaussian_propagate_with_workspace_into};
 pub use smoothing::{gaussian_lines_into, gaussian_lines_with_workspace_into};
 
-/// Convolve an image with a centered 3D kernel and zero exterior.
+/// Convolve an image with a centered 2D or 3D kernel and zero exterior.
 ///
 /// A coefficient at offset `d` multiplies the sample at `p - d`. Use
 /// [correlate_into] for `p + d` with the same [ConvolutionSample] precision.
@@ -34,14 +34,16 @@ pub use smoothing::{gaussian_lines_into, gaussian_lines_with_workspace_into};
 /// # Arguments
 ///
 /// * `src` — Complete input view in logical array order. The last axis is X.
-/// * `kernel` — Odd ZYX kernel. Convolution reverses the weights on all three axes.
+/// * `kernel` — Odd YX or ZYX kernel. Convolution reverses the weights on every axis.
 /// * `dst` — Writable view of the target shape, with one result per output position.
 #[inline]
-pub fn convolve_into<T: ConvolutionSample>(
-    src: View<T, 3>,
-    kernel: View<T::Weight, 3>,
-    dst: ViewMut<T, 3>,
+pub fn convolve_into<T: ConvolutionSample, const D: usize>(
+    src: View<T, D>,
+    kernel: View<T::Weight, D>,
+    dst: ViewMut<T, D>,
 ) -> crate::region::Result<()> {
+    let (src, dst) = (src.spatial()?, dst.spatial()?);
+    let kernel = kernel.spatial()?;
     convolve_windowed_into(matching(src, &dst)?, kernel, dst)
 }
 /// Convolve along one axis with zero exterior.
@@ -52,30 +54,36 @@ pub fn convolve_into<T: ConvolutionSample>(
 /// * `axis` — Spatial direction of the one-dimensional pass.
 /// * `taps` — Odd-length kernel centered at the middle entry and reversed along the axis.
 /// * `dst` — Writable view of the target shape, with one result per output position.
-pub fn convolve_axis_into<T: ConvolutionSample>(
-    src: View<T, 3>,
+pub fn convolve_axis_into<T: ConvolutionSample, const D: usize>(
+    src: View<T, D>,
     axis: Axis,
     taps: &[T::Weight],
-    dst: ViewMut<T, 3>,
+    dst: ViewMut<T, D>,
 ) -> crate::region::Result<()> {
+    if D == 2 && matches!(axis, Axis::Z) {
+        return Err(ImageError::Axis);
+    }
+    let (src, dst) = (src.spatial()?, dst.spatial()?);
     convolve_axis_windowed_into(matching(src, &dst)?, axis, taps, dst)
 }
-/// Cross-correlate a complete image with a centered 3D kernel and zero exterior.
+/// Cross-correlate a complete image with a centered 2D or 3D kernel and zero exterior.
 ///
 /// Each weight at offset `d` multiplies the sample at `p + d`. The summation
 /// precision and output conversion match [convolve_into].
 ///
 /// # Arguments
 ///
-/// * `src` — Complete input image in ZYX order.
-/// * `kernel` — Odd finite ZYX weights in sampling order.
+/// * `src` — Complete input image in YX or ZYX order.
+/// * `kernel` — Odd finite YX or ZYX weights in sampling order.
 /// * `dst` — Output image with the same shape and pixel type as `src`.
 #[inline]
-pub fn correlate_into<T: ConvolutionSample>(
-    src: View<T, 3>,
-    kernel: View<T::Weight, 3>,
-    dst: ViewMut<T, 3>,
+pub fn correlate_into<T: ConvolutionSample, const D: usize>(
+    src: View<T, D>,
+    kernel: View<T::Weight, D>,
+    dst: ViewMut<T, D>,
 ) -> crate::region::Result<()> {
+    let (src, dst) = (src.spatial()?, dst.spatial()?);
+    let kernel = kernel.spatial()?;
     correlate_windowed_into(matching(src, &dst)?, kernel, dst)
 }
 
@@ -84,15 +92,17 @@ pub fn correlate_into<T: ConvolutionSample>(
 /// # Arguments
 ///
 /// * `src` — Complete input view in logical array order. The last axis is X.
-/// * `kernel` — Odd ZYX coefficient view. The center aligns with the output voxel, without
+/// * `kernel` — Odd YX or ZYX coefficient view. The center aligns with the output voxel, without
 ///   reversing taps.
 /// * `dst` — Writable view of the target shape, with one result per output position.
 #[inline]
-pub fn correlate_wide_into<T: Scalar, K: Copy + Into<f64>>(
-    src: View<T, 3>,
-    kernel: View<K, 3>,
-    dst: ViewMut<T, 3>,
+pub fn correlate_wide_into<T: Scalar, K: Copy + Into<f64>, const D: usize>(
+    src: View<T, D>,
+    kernel: View<K, D>,
+    dst: ViewMut<T, D>,
 ) -> crate::region::Result<()> {
+    let (src, dst) = (src.spatial()?, dst.spatial()?);
+    let kernel = kernel.spatial()?;
     correlate_wide_windowed_into(matching(src, &dst)?, kernel, dst)
 }
 

@@ -2,8 +2,8 @@ use super::{axis, rolling, Accumulator, Axis, ConvolutionSample};
 use crate::Boundary;
 use crate::{region::Result, view::matching, ImageError, Shape, View, ViewMut, Window};
 
-/// A convolution kernel that borrows either a 3D array of weights or three
-/// one-dimensional kernels.
+/// A convolution kernel that borrows either an array of weights or a one-dimensional
+/// kernel per axis. Use YX or ZYX for fixed arrays and XY or XYZ for separable passes.
 ///
 /// Use [`Kernel::convolve`] for a complete image and [`Kernel::convolve_windowed`]
 /// for a borrowed window. The exterior defaults to constant zero. Use
@@ -19,14 +19,15 @@ enum Weights<'a, W> {
 }
 
 impl<'a, W: Copy + Into<f64>> Kernel<'a, W> {
-    /// Prepare a 3D convolution by borrowing a ZYX kernel with odd side lengths and finite
+    /// Prepare a convolution by borrowing a YX or ZYX kernel with odd side lengths and finite
     /// weights. Accumulate all taps before storing.
     ///
     /// # Arguments
     ///
-    /// * `kernel` — Borrowed finite coefficients with positive odd ZYX extents. X varies
+    /// * `kernel` — Borrowed finite coefficients with positive odd YX or ZYX extents. X varies
     ///   fastest.
-    pub fn new(kernel: View<'a, W, 3>) -> Result<Self> {
+    pub fn new<const D: usize>(kernel: View<'a, W, D>) -> Result<Self> {
+        let kernel = kernel.spatial()?;
         super::validate_kernel(kernel)?;
         Ok(Self {
             weights: Weights::Fixed(kernel),
@@ -60,24 +61,25 @@ impl<'a, W: Copy + Into<f64>> Kernel<'a, W> {
     }
 
     /// Choose a rule for each axis without changing the tap or pass order.
-    /// At corners a fixed stencil uses the first exterior constant in ZYX order.
+    /// At corners a fixed stencil uses the first exterior constant in array order.
     /// Separable filters extend the current input independently at each pass.
     ///
-    /// * `boundaries` — Z, Y and X rules in that order.
+    /// * `boundaries` — Physical edge rules in YX or ZYX order.
     #[must_use]
-    pub fn boundaries(mut self, boundaries: [Boundary; 3]) -> Self {
+    pub fn boundaries<const D: usize>(mut self, boundaries: [Boundary; D]) -> Self {
+        let boundaries = crate::region::axes3(boundaries, Boundary::default());
         self.edges = boundaries;
         self
     }
 
-    /// Build a separable 3D kernel by borrowing one 1D kernel per axis.
+    /// Build a separable kernel by borrowing one 1D kernel per axis.
     ///
     /// Each pass stores in the sample type with saturating nearest-even integer
     /// conversion. This can differ from applying the outer product in one pass.
     ///
     /// # Arguments
     ///
-    /// * `kernels` — Coefficient slices in execution order **X, Y, Z**.
+    /// * `kernels` — Coefficient slices in execution order **X, Y** or **X, Y, Z**.
     ///   Each slice must contain an odd number of finite weights. Their lengths may differ.
     ///
     /// ```
@@ -93,7 +95,7 @@ impl<'a, W: Copy + Into<f64>> Kernel<'a, W> {
     /// assert_eq!(dst, [0, 4, 4]); // true
     /// # Ok::<(), chunkprocessing::ImageError>(())
     /// ```
-    pub fn separable(kernels: [&'a [W]; 3]) -> Result<Self> {
+    pub fn separable<const D: usize>(kernels: [&'a [W]; D]) -> Result<Self> {
         if kernels
             .iter()
             .any(|k| k.len().is_multiple_of(2) || k.iter().any(|&v| !v.into().is_finite()))
@@ -101,19 +103,37 @@ impl<'a, W: Copy + Into<f64>> Kernel<'a, W> {
             return Err(ImageError::Kernel);
         }
         Ok(Self {
-            weights: Weights::Separable(kernels),
+            weights: Weights::Separable(match *kernels.as_slice() {
+                [x, y] => [x, y, &[]],
+                [x, y, z] => [x, y, z],
+                _ => return Err(ImageError::Rank),
+            }),
             edges: Default::default(),
         })
     }
 
     /// Return the number of sample elements needed as scratch for this kernel. Fixed kernels need
     /// none.
-    /// Separable kernels need one XY plane and min(depth, Z tap count) rolling planes.
+    /// Separable kernels need one XY plane plus min(depth, Z tap count) rolling planes
+    /// when a Z kernel is supplied.
     ///
     /// # Arguments
     ///
     /// * `shape` — Logical image dimensions in array order, fastest axis last.
-    pub fn required_workspace(&self, shape: Shape<3>) -> Result<usize> {
+    pub fn required_workspace<const D: usize>(&self, shape: Shape<D>) -> Result<usize> {
+        let shape = shape.spatial()?;
+        match self.weights {
+            Weights::Fixed(k) if D == 2 && k.shape().extents()[0] != 1 => {
+                return Err(ImageError::Axis)
+            }
+            Weights::Separable([_, _, z]) if D == 2 && !z.is_empty() => {
+                return Err(ImageError::Axis)
+            }
+            Weights::Separable([_, _, z]) if z.is_empty() && shape.extents()[0] != 1 => {
+                return Err(ImageError::Layout)
+            }
+            _ => (),
+        }
         self.edges.into_iter().try_for_each(Boundary::validate)?;
         match self.weights {
             Weights::Fixed(_) => Ok(0),
@@ -132,15 +152,17 @@ impl<'a, W: Copy + Into<f64>> Kernel<'a, W> {
     ///
     /// # Arguments
     ///
-    /// * `src` — Complete input image in ZYX order.
+    /// * `src` — Complete input image in YX or ZYX order.
     /// * `dst` — Writable image with the same shape as `src`.
-    pub fn convolve<T: ConvolutionSample<Weight = W>>(
+    pub fn convolve<T: ConvolutionSample<Weight = W>, const D: usize>(
         &self,
-        src: View<T, 3>,
-        dst: ViewMut<T, 3>,
+        src: View<T, D>,
+        dst: ViewMut<T, D>,
     ) -> Result<()> {
+        let n = self.required_workspace(src.shape())?;
+        let (src, dst) = (src.spatial()?, dst.spatial()?);
         let src = matching(src, &dst)?;
-        let mut work = crate::types::filled(self.required_workspace(src.shape())?, T::default())?;
+        let mut work = crate::types::filled(n, T::default())?;
         self.convolve_windowed(src, &mut work, dst)
     }
 
@@ -152,12 +174,16 @@ impl<'a, W: Copy + Into<f64>> Kernel<'a, W> {
     /// * `work` — Exclusive element storage sized by required_workspace for this operation and
     ///   shape. Reuse after the call returns.
     /// * `dst` — Writable view of the target shape, with one result per output position.
-    pub fn convolve_with_workspace<T: ConvolutionSample<Weight = W>>(
+    pub fn convolve_with_workspace<T: ConvolutionSample<Weight = W>, const D: usize>(
         &self,
-        src: View<T, 3>,
+        src: View<T, D>,
         work: &mut [T],
-        dst: ViewMut<T, 3>,
+        dst: ViewMut<T, D>,
     ) -> Result<()> {
+        if D == 2 {
+            self.required_workspace(src.shape())?;
+        }
+        let (src, dst) = (src.spatial()?, dst.spatial()?);
         self.convolve_windowed(matching(src, &dst)?, work, dst)
     }
 
@@ -189,15 +215,17 @@ impl<'a, W: Copy + Into<f64>> Kernel<'a, W> {
     ///
     /// # Arguments
     ///
-    /// * `src` — Complete input image in ZYX order.
+    /// * `src` — Complete input image in YX or ZYX order.
     /// * `dst` — Writable image with the same shape as `src`.
-    pub fn correlate<T: ConvolutionSample<Weight = W>>(
+    pub fn correlate<T: ConvolutionSample<Weight = W>, const D: usize>(
         &self,
-        src: View<T, 3>,
-        dst: ViewMut<T, 3>,
+        src: View<T, D>,
+        dst: ViewMut<T, D>,
     ) -> Result<()> {
+        let n = self.required_workspace(src.shape())?;
+        let (src, dst) = (src.spatial()?, dst.spatial()?);
         let src = matching(src, &dst)?;
-        let mut work = crate::types::filled(self.required_workspace(src.shape())?, T::default())?;
+        let mut work = crate::types::filled(n, T::default())?;
         self.correlate_windowed(src, &mut work, dst)
     }
 
@@ -209,12 +237,16 @@ impl<'a, W: Copy + Into<f64>> Kernel<'a, W> {
     /// * `work` — Exclusive element storage sized by required_workspace for this operation and
     ///   shape. Reuse after the call returns.
     /// * `dst` — Writable view of the target shape, with one result per output position.
-    pub fn correlate_with_workspace<T: ConvolutionSample<Weight = W>>(
+    pub fn correlate_with_workspace<T: ConvolutionSample<Weight = W>, const D: usize>(
         &self,
-        src: View<T, 3>,
+        src: View<T, D>,
         work: &mut [T],
-        dst: ViewMut<T, 3>,
+        dst: ViewMut<T, D>,
     ) -> Result<()> {
+        if D == 2 {
+            self.required_workspace(src.shape())?;
+        }
+        let (src, dst) = (src.spatial()?, dst.spatial()?);
         self.correlate_windowed(matching(src, &dst)?, work, dst)
     }
 
@@ -269,6 +301,11 @@ impl<'a, W: Copy + Into<f64>> Kernel<'a, W> {
         let x = View::new(kx, Shape::new([1, 1, kx.len() as u64])?)?;
         let y = View::new(ky, Shape::new([1, ky.len() as u64, 1])?)?;
         let zero = Boundary::default();
+        if kz.is_empty() {
+            // A two-pass filter writes Y directly. There is no third conversion.
+            fixed::<FLIP, T>(src, x, [zero, zero, bx], ViewMut::new(tmp, dims)?)?;
+            return fixed::<FLIP, T>(Window::whole(tmp, dims)?, y, [zero, by, zero], dst);
+        }
         let prepare = |z, plane: &mut [T]| {
             fixed::<FLIP, T>(
                 src,

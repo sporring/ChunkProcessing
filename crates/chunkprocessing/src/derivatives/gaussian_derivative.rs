@@ -23,8 +23,8 @@ impl GaussianPartial {
     ///
     /// # Arguments
     ///
-    /// * `sigma` — Finite, nonnegative ZYX standard deviations in samples. Zero skips the axis.
-    /// * `orders` — ZYX derivative orders from 0 to 6. Zero smooths an active axis.
+    /// * `sigma` — Finite, nonnegative YX or ZYX standard deviations in samples. Zero skips the axis.
+    /// * `orders` — YX or ZYX derivative orders from 0 to 6. Zero smooths an active axis.
     ///   Use all zeros only with [crate::convolution::gaussian_propagate_into].
     ///
     /// ```
@@ -33,7 +33,9 @@ impl GaussianPartial {
     /// let dx = GaussianPartial::new([1.; 3], [0, 0, 1])?.boundary(Boundary::Reflect);
     /// # Ok::<(), chunkprocessing::ImageError>(())
     /// ```
-    pub fn new(sigma: [f64; 3], orders: [u8; 3]) -> Result<Self> {
+    pub fn new<const D: usize>(sigma: [f64; D], orders: [u8; D]) -> Result<Self> {
+        let sigma = crate::region::spatial(sigma, 0.)?;
+        let orders = crate::region::spatial(orders, 0)?;
         if sigma.iter().any(|&s| !s.is_finite() || s < 0.) || orders.iter().any(|&o| o > 6) {
             return Err(ImageError::Kernel);
         }
@@ -48,10 +50,11 @@ impl GaussianPartial {
 
     /// Override the automatic support of each Gaussian kernel.
     ///
-    /// * `radius` — Half widths in samples along Z, Y and X. Each active kernel has
+    /// * `radius` — Half widths in samples in YX or ZYX order. Each active kernel has
     ///   `2 * radius + 1` taps. Skipped axes stay inactive.
     #[must_use]
-    pub fn with_radius(mut self, radius: [usize; 3]) -> Self {
+    pub fn with_radius<const D: usize>(mut self, radius: [usize; D]) -> Self {
+        let radius = crate::region::axes3(radius, 0);
         self.radius = Some(radius);
         self
     }
@@ -66,19 +69,21 @@ impl GaussianPartial {
 
     /// Choose a separate exterior rule for each spatial axis.
     ///
-    /// * `boundaries` — Rules in ZYX order, independent of the order of computation.
+    /// * `boundaries` — Rules in YX or ZYX order, independent of the order of computation.
     #[must_use]
-    pub fn boundaries(mut self, boundaries: [Boundary; 3]) -> Self {
+    pub fn boundaries<const D: usize>(mut self, boundaries: [Boundary; D]) -> Self {
+        let boundaries = crate::region::axes3(boundaries, Boundary::default());
         self.boundaries = boundaries;
         self
     }
 
     /// Change the order of evaluation while keeping all settings on their original axes.
-    /// The default is ZYX. Reordering can change rounding and the integer workspace
+    /// The default is YX or ZYX. Reordering can change rounding and the integer workspace
     /// requirement. Query storage after setting the order.
     ///
-    /// * `axes` — Permutation of Z (0), Y (1), X (2), including skipped axes.
-    pub fn axis_order(mut self, axes: [usize; 3]) -> Result<Self> {
+    /// * `axes` — Permutation of array axes in YX or ZYX order, including skipped axes.
+    pub fn axis_order<const D: usize>(mut self, axes: [usize; D]) -> Result<Self> {
+        let axes = crate::region::spatial_order(axes)?;
         let mut sorted = axes;
         sorted.sort_unstable();
         if sorted != [0, 1, 2] {
@@ -104,12 +109,16 @@ impl GaussianPartial {
     }
 
     /// Return the preferred floating workspace in destination elements.
-    /// A first partial in ZYX order uses one XY plane per intermediate result
+    /// A first partial in YX or ZYX order uses one XY plane per intermediate result
     /// (zero, one or two planes). Other orders use one longest line.
     /// Filter coefficients are allocated separately.
     ///
-    /// * `shape` — Full ZYX image dimensions.
-    pub fn required_workspace(&self, shape: Shape<3>) -> Result<usize> {
+    /// * `shape` — Full YX or ZYX image dimensions.
+    pub fn required_workspace<const D: usize>(&self, shape: Shape<D>) -> Result<usize> {
+        if D == 2 && (self.sigma[0] != 0. || self.orders[0] != 0) {
+            return Err(ImageError::Axis);
+        }
+        let shape = shape.spatial()?;
         validate(self)?;
         if self.first_axis().is_some() {
             let count = self.sigma.iter().filter(|&&s| s > 0.).count();
@@ -120,15 +129,15 @@ impl GaussianPartial {
     }
 
     /// Compute a floating-point Gaussian partial using the preferred workspace.
-    /// The filter evaluates a single first derivative in ZYX order plane by plane.
+    /// The filter evaluates a single first derivative in YX or ZYX order plane by plane.
     /// Mixed derivatives, higher orders and other active axis orders use lines.
     ///
-    /// * `src` — Packed ZYX image with integer or floating samples.
+    /// * `src` — Packed YX or ZYX image with integer or floating samples.
     /// * `dst` — Matching Float32 or Float64 image. Each axis stores in this precision.
-    pub fn convolve<T: Scalar, U: OperatorSample>(
+    pub fn convolve<T: Scalar, U: OperatorSample, const D: usize>(
         &self,
-        src: View<T, 3>,
-        dst: ViewMut<U, 3>,
+        src: View<T, D>,
+        dst: ViewMut<U, D>,
     ) -> Result<()> {
         dst.check_packed(src.shape())?;
         src.into_packed()?;
@@ -141,16 +150,20 @@ impl GaussianPartial {
     /// A single longest line also suffices when the preferred planes would
     /// exceed your memory budget. Both routes use the same filter coefficients.
     ///
-    /// * `src` — Packed ZYX input image.
+    /// * `src` — Packed YX or ZYX input image.
     /// * `work` — [Self::required_workspace] destination elements or one longest line.
     ///   Each active axis separately allocates its Float64 coefficients.
     /// * `dst` — Matching Float32 or Float64 image.
-    pub fn convolve_with_workspace<T: Scalar, U: OperatorSample>(
+    pub fn convolve_with_workspace<T: Scalar, U: OperatorSample, const D: usize>(
         &self,
-        src: View<T, 3>,
+        src: View<T, D>,
         work: &mut [U],
-        dst: ViewMut<U, 3>,
+        dst: ViewMut<U, D>,
     ) -> Result<()> {
+        if D == 2 && (self.sigma[0] != 0. || self.orders[0] != 0) {
+            return Err(ImageError::Axis);
+        }
+        let (src, dst) = (src.spatial()?, dst.spatial()?);
         dst.check_packed(src.shape())?;
         src.into_packed()?;
         let n = self.required_workspace(src.shape())?;

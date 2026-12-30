@@ -13,7 +13,7 @@ buffer can be reused.
 [Installation](#installation) · [v0.1.0 API guide](https://github.com/sporring/ChunkProcessing/blob/v0.1.0/docs/API.md)
 
 **Next release v0.2.0 (in development)** · [Build from source](docs/API.md#build-from-source) ·
-[What changed](CHANGELOG.md)
+[What changed](CHANGELOG.md) · [2D images in Rust](docs/API.md#two-dimensional-images-in-rust)
 
 The examples below use v0.1.0 unless marked as development features.
 For v0.2.0 development, build the bindings and native library from the

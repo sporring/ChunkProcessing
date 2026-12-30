@@ -36,6 +36,27 @@ impl<const D: usize> Layout<D> {
         })
     }
 
+    #[inline]
+    fn spatial(self) -> Result<Layout<3>> {
+        use crate::region::spatial;
+        let region = Region {
+            start: spatial(self.region.start, 0)?,
+            end: spatial(self.region.end, 1)?,
+        };
+        // An oversized loan must still take the dense path. Use the actual
+        // plane span for the unused Z stride, independent of pool capacity.
+        let stride = if D == 2 {
+            (self.region.shape().extents()[0] as usize - 1) * self.strides[0]
+                + self.region.shape().extents()[1] as usize
+        } else {
+            0
+        };
+        Ok(Layout {
+            region,
+            strides: spatial(self.strides, stride)?,
+        })
+    }
+
     // A validated subregion is packed if its first and last elements
     // span exactly its sample count. Strides are positive and disjoint.
     fn packed_range(self, region: Region<D>) -> Option<std::ops::Range<usize>> {
@@ -144,6 +165,15 @@ macro_rules! constructors {
     };
 }
 impl<'a, T, const D: usize> View<'a, T, D> {
+    #[inline]
+    pub(crate) fn spatial(self) -> Result<View<'a, T, 3>> {
+        let layout = self.layout.spatial()?;
+        Ok(View {
+            layout,
+            data: self.data,
+        })
+    }
+
     constructors!(&'a [T]);
     /// Return only the active extent of a complete contiguous image.
     pub(crate) fn into_packed(self) -> Result<&'a [T]> {
@@ -166,6 +196,15 @@ impl<'a, T, const D: usize> View<'a, T, D> {
     }
 }
 impl<'a, T, const D: usize> ViewMut<'a, T, D> {
+    #[inline]
+    pub(crate) fn spatial(self) -> Result<ViewMut<'a, T, 3>> {
+        let layout = self.layout.spatial()?;
+        Ok(ViewMut {
+            layout,
+            data: self.data,
+        })
+    }
+
     constructors!(&'a mut [T]);
     /// Consume the exclusive borrow so the returned span cannot include pool tails.
     pub(crate) fn into_packed(self) -> Result<&'a mut [T]> {

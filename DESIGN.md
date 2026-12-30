@@ -60,6 +60,14 @@ shape by itself. A slice might hold part of a row or an entire volume.
 
 ### Spatial indices and Cartesian components
 
+Use the rank of the image to choose the spatial problem. A standalone
+`Shape<2>` image has only X and Y neighbors. A depth-one `Shape<3>` volume
+retains a Z axis with the operation's usual singleton and exterior rules.
+Streaming one output plane from a volume preserves its 3D support. Use a
+descriptor-only adaptation to share a kernel where omitting Z is exact.
+Where rank changes the mathematics, such as a Hessian or corner response,
+compute the corresponding [planar operation](spec/operations/planar.md).
+
 > **Expose mathematical coordinates in XYZ order throughout the public interface, retain ZYX for image storage and indexing, and use named components wherever ambiguity arises.**
 
 In Rust, `Vector3` groups XYZ components. `Matrix3` stores three Cartesian

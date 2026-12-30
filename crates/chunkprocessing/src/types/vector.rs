@@ -28,28 +28,40 @@ use super::{region::Result, ImageError};
 #[repr(transparent)]
 pub struct Vector3<C>(pub [C; 3]);
 
-impl<C> Vector3<C> {
-    /// Borrow the X, Y and Z component buffers without copying any samples.
-    pub fn as_slices<T>(&self) -> Vector3<&[T]>
-    where
-        C: AsRef<[T]>,
-    {
-        Vector3(self.0.each_ref().map(AsRef::as_ref))
-    }
+/// A vector or two independent component fields in Cartesian X, Y order.
+/// For an image gradient, supply X and Y destinations with the same YX shape.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[repr(transparent)]
+pub struct Vector2<C>(pub [C; 2]);
 
-    /// Lend the three component buffers to a kernel as independent writable slices.
-    pub fn as_mut_slices<T>(&mut self) -> Vector3<&mut [T]>
-    where
-        C: AsMut<[T]>,
-    {
-        Vector3(self.0.each_mut().map(AsMut::as_mut))
-    }
+macro_rules! components {
+    ($vector:ident, $n:literal) => {
+        impl<C> $vector<C> {
+            /// Borrow the Cartesian component buffers without copying any samples.
+            pub fn as_slices<T>(&self) -> $vector<&[T]>
+            where
+                C: AsRef<[T]>,
+            {
+                $vector(self.0.each_ref().map(AsRef::as_ref))
+            }
+
+            /// Lend the component buffers to a kernel as independent writable slices.
+            pub fn as_mut_slices<T>(&mut self) -> $vector<&mut [T]>
+            where
+                C: AsMut<[T]>,
+            {
+                $vector(self.0.each_mut().map(AsMut::as_mut))
+            }
+        }
+        impl<C> From<$vector<C>> for [C; $n] {
+            fn from(v: $vector<C>) -> Self {
+                v.0
+            }
+        }
+    };
 }
-impl<C> From<Vector3<C>> for [C; 3] {
-    fn from(v: Vector3<C>) -> Self {
-        v.0
-    }
-}
+components!(Vector2, 2);
+components!(Vector3, 3);
 
 pub(crate) fn check_lengths<const N: usize>(expected: usize, lengths: [usize; N]) -> Result<()> {
     if lengths == [expected; N] {

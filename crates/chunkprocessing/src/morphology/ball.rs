@@ -17,7 +17,8 @@ pub enum BinaryOp {
 }
 
 /// A filled ball that defines the neighborhood for dilation and erosion.
-/// By default the neighborhood extends in X, Y and Z. Samples outside the
+/// A YX image uses a disk. A ZYX volume uses a ball even at depth one.
+/// Samples outside the
 /// image count as zero. You can reuse the same ball across pixel types.
 ///
 /// Use [`ball.xy()`](Self::xy) to filter each plane of a volume as a separate
@@ -86,6 +87,14 @@ const LENGTHS: [[u8; 3]; 33] = [
 ];
 
 impl Ball {
+    fn for_rank<const D: usize>(self) -> Result<Self, ImageError> {
+        match D {
+            2 => Ok(self.xy()),
+            3 => Ok(self),
+            _ => Err(ImageError::Rank),
+        }
+    }
+
     /// Create a filled Euclidean ball for morphological filtering with an integer radius from 0
     /// through 32.
     ///
@@ -744,32 +753,33 @@ impl Ball {
     ///
     /// * `filter` — Binary operation, including the order of its erosion and dilation passes.
     /// * `shape` — Logical image dimensions in array order, fastest axis last.
-    pub fn packed_workspace_len(
+    pub fn packed_workspace_len<const D: usize>(
         self,
         filter: BinaryFilter,
-        shape: Shape<3>,
+        shape: Shape<D>,
     ) -> Result<usize, ImageError> {
+        let ball = self.for_rank::<D>()?;
         let words = crate::binary::packed_len(shape)?;
-        Ok(if self.passes(filter).nth(1).is_some() {
+        Ok(if ball.passes(filter).nth(1).is_some() {
             words
         } else {
             0
         })
     }
 
-    /// Filter a packed mask, reserving at most one temporary packed volume.
+    /// Filter a packed mask, reserving at most one temporary packed image.
     ///
     /// # Arguments
     ///
     /// * `src` — Packed UInt64 rows with low X in the low bits and zero high padding.
     /// * `filter` — Binary operation, including the order of its erosion and dilation passes.
-    /// * `dst` — Packed volume with the same logical shape as `src`.
+    /// * `dst` — Packed image with the same logical shape as `src`.
     #[inline]
-    pub fn apply_packed(
+    pub fn apply_packed<const D: usize>(
         self,
-        src: BinaryView<'_, 3>,
+        src: BinaryView<'_, D>,
         filter: BinaryFilter,
-        dst: BinaryViewMut<'_, 3>,
+        dst: BinaryViewMut<'_, D>,
     ) -> Result<(), ImageError> {
         if src.shape() != dst.shape() || src.into_packed().is_none() || !dst.is_packed() {
             return Err(ImageError::Layout);
@@ -778,7 +788,7 @@ impl Ball {
         self.apply_packed_with_workspace(src, filter, &mut work, dst)
     }
 
-    /// Filter a packed binary volume with this ball without expanding it to a byte mask. Both
+    /// Filter a packed binary image with this ball without expanding it to a byte mask. Both
     /// views must use packed
     /// `u64` storage and agree on every pixel extent. Mismatched layouts return
     /// [ImageError::Layout] and insufficient scratch returns [ImageError::Workspace]
@@ -791,13 +801,13 @@ impl Ball {
     /// * `filter` — Binary operation, including the order of its erosion and dilation passes.
     /// * `scratch` — Separate `u64` buffer sized by [Self::packed_workspace_len]. Identity needs no
     ///   scratch.
-    /// * `dst` — Packed volume with the same logical shape as `src`.
-    pub fn apply_packed_with_workspace(
+    /// * `dst` — Packed image with the same logical shape as `src`.
+    pub fn apply_packed_with_workspace<const D: usize>(
         self,
-        src: BinaryView<'_, 3>,
+        src: BinaryView<'_, D>,
         filter: BinaryFilter,
         scratch: &mut [u64],
-        dst: BinaryViewMut<'_, 3>,
+        dst: BinaryViewMut<'_, D>,
     ) -> Result<(), ImageError> {
         let shape = src.shape();
         if shape != dst.shape() {
@@ -808,17 +818,18 @@ impl Ball {
         let scratch = scratch
             .get_mut(..self.packed_workspace_len(filter, shape)?)
             .ok_or(ImageError::Workspace)?;
-        let shape = shape.extents().map(|n| n as usize);
+        let shape = shape.spatial()?.extents().map(|n| n as usize);
         let [_, h, w] = shape;
         let area = h * w.div_ceil(64);
         // A whole pass borrows one contiguous volume. Subsequent inputs
         // were written by this plan, which clears all row padding.
-        self.run(filter, src, scratch, dst, |(op, pass), a, b| {
-            let plane = |q: usize| &a[q * area..(q + 1) * area];
-            for (z, out) in b.chunks_exact_mut(area).enumerate() {
-                pass.packed_plane(op, shape, z, plane, out);
-            }
-        });
+        self.for_rank::<D>()?
+            .run(filter, src, scratch, dst, |(op, pass), a, b| {
+                let plane = |q: usize| &a[q * area..(q + 1) * area];
+                for (z, out) in b.chunks_exact_mut(area).enumerate() {
+                    pass.packed_plane(op, shape, z, plane, out);
+                }
+            });
         Ok(())
     }
 
@@ -859,7 +870,7 @@ fn filter(op: Operation) -> crate::region::Result<BinaryFilter> {
 }
 
 impl Ball {
-    flat_methods!(<T:GreySample>);
+    flat_methods!(<T:GreySample,const D:usize>);
 
     /// Return the number of scratch elements needed to filter an image with this ball.
     /// Multiple passes alternate between the destination and one borrowed work volume.
@@ -868,13 +879,14 @@ impl Ball {
     ///
     /// * `op` — Requested rank or morphology operation.
     /// * `shape` — Logical image dimensions in array order, fastest axis last.
-    pub fn required_workspace(
+    pub fn required_workspace<const D: usize>(
         &self,
         op: Operation,
-        shape: Shape<3>,
+        shape: Shape<D>,
     ) -> crate::region::Result<usize> {
+        let ball = self.for_rank::<D>()?;
         let n = shape.elements()?;
-        Ok(if self.passes(filter(op)?).nth(1).is_some() {
+        Ok(if ball.passes(filter(op)?).nth(1).is_some() {
             n
         } else {
             0
@@ -891,12 +903,12 @@ impl Ball {
     /// * `work` — Exclusive element storage sized by required_workspace for this operation and
     ///   shape. Reuse after the call returns.
     /// * `dst` — Writable view of the target shape, with one result per output position.
-    pub fn apply_with_workspace<T: GreySample>(
+    pub fn apply_with_workspace<T: GreySample, const D: usize>(
         &self,
-        src: View<T, 3>,
+        src: View<T, D>,
         op: Operation,
         work: &mut [T],
-        mut dst: ViewMut<T, 3>,
+        mut dst: ViewMut<T, D>,
     ) -> crate::region::Result<()> {
         let shape = src.shape();
         let (src, dst) = dense_pair(src, &mut dst)?;
@@ -906,20 +918,21 @@ impl Ball {
         let work = work
             .get_mut(..self.required_workspace(op, shape)?)
             .ok_or(ImageError::Workspace)?;
-        let [_, h, w] = shape.local_extents()?;
+        let [_, h, w] = shape.spatial()?.local_extents()?;
         let area = h * w;
-        self.run(filter(op)?, src, work, dst, |(kind, pass), a, b| {
-            for (z, out) in b.chunks_exact_mut(area).enumerate() {
-                pass.extrema(
-                    kind,
-                    kind == BinaryOp::Dilate || op == Maximum,
-                    z,
-                    w,
-                    |q| a.get(q.checked_mul(area)?..)?.get(..area),
-                    out,
-                );
-            }
-        });
+        self.for_rank::<D>()?
+            .run(filter(op)?, src, work, dst, |(kind, pass), a, b| {
+                for (z, out) in b.chunks_exact_mut(area).enumerate() {
+                    pass.extrema(
+                        kind,
+                        kind == BinaryOp::Dilate || op == Maximum,
+                        z,
+                        w,
+                        |q| a.get(q.checked_mul(area)?..)?.get(..area),
+                        out,
+                    );
+                }
+            });
         if matches!(op, WhiteTophat | BlackTophat) {
             for (v, &s) in dst.iter_mut().zip(src) {
                 *v = if op == WhiteTophat {

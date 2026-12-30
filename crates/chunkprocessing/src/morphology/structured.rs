@@ -96,7 +96,7 @@ fn claim_row(tags: &mut [RowTag], start: usize, key: usize, output: usize) -> Op
     }
 }
 
-impl<T: GreySample> Neighborhood<'_, T> {
+impl<T: GreySample, const D: usize> Neighborhood<'_, T, D> {
     /// Return the number of scratch elements needed for a structuring element with a height at
     /// each offset.
     ///
@@ -104,8 +104,8 @@ impl<T: GreySample> Neighborhood<'_, T> {
     ///
     /// * `op` — Requested rank or morphology operation.
     /// * `shape` — Logical image dimensions in array order, fastest axis last.
-    pub fn structured_workspace_len(&self, op: Operation, shape: Shape<3>) -> Result<usize> {
-        let [d, h, w] = shape.local_extents()?;
+    pub fn structured_workspace_len(&self, op: Operation, shape: Shape<D>) -> Result<usize> {
+        let [d, h, w] = shape.spatial()?.local_extents()?;
         if self.offsets.is_empty() || !T::TOPHAT || matches!(op, Median | Maximum) {
             return Err(ImageError::Kernel);
         }
@@ -128,10 +128,10 @@ impl<T: GreySample> Neighborhood<'_, T> {
     #[inline]
     pub fn structured(
         &self,
-        src: View<T, 3>,
+        src: View<T, D>,
         op: Operation,
         heights: &[f64],
-        dst: ViewMut<T, 3>,
+        dst: ViewMut<T, D>,
     ) -> Result<()> {
         let mut dst = dst;
         dense_pair(src, &mut dst)?;
@@ -158,11 +158,11 @@ impl<T: GreySample> Neighborhood<'_, T> {
     /// * `dst` — Writable view of the target shape, with one result per output position.
     pub fn structured_with_workspace(
         &self,
-        src: View<T, 3>,
+        src: View<T, D>,
         op: Operation,
         heights: &[f64],
         work: &mut [T],
-        dst: ViewMut<T, 3>,
+        dst: ViewMut<T, D>,
     ) -> Result<()> {
         if heights.iter().any(|&v| !T::valid_height(v)) {
             return Err(ImageError::Kernel);
@@ -182,10 +182,10 @@ impl<T: GreySample> Neighborhood<'_, T> {
     #[inline]
     pub fn structured_wide(
         &self,
-        src: View<T, 3>,
+        src: View<T, D>,
         op: Operation,
         heights: &[i64],
-        dst: ViewMut<T, 3>,
+        dst: ViewMut<T, D>,
     ) -> Result<()>
     where
         T: Into<i64> + TryFrom<i64>,
@@ -215,11 +215,11 @@ impl<T: GreySample> Neighborhood<'_, T> {
     /// * `dst` — Writable view of the target shape, with one result per output position.
     pub fn structured_wide_with_workspace(
         &self,
-        src: View<T, 3>,
+        src: View<T, D>,
         op: Operation,
         heights: &[i64],
         work: &mut [i64],
-        dst: ViewMut<T, 3>,
+        dst: ViewMut<T, D>,
     ) -> Result<()>
     where
         T: Into<i64> + TryFrom<i64>,
@@ -275,11 +275,11 @@ impl<T: GreySample> Neighborhood<'_, T> {
 
     fn structured_passes<A: Votes<T>>(
         &self,
-        src: View<T, 3>,
+        src: View<T, D>,
         op: Operation,
         heights: &[A],
         work: &mut [A::Cache],
-        mut dst: ViewMut<T, 3>,
+        mut dst: ViewMut<T, D>,
     ) -> Result<()>
     where
         T: Into<A>,
@@ -292,7 +292,7 @@ impl<T: GreySample> Neighborhood<'_, T> {
         let work = work
             .get_mut(..self.structured_workspace_len(op, domain)?)
             .ok_or(ImageError::Workspace)?;
-        let [d, h, w] = domain.local_extents()?;
+        let [d, h, w] = domain.spatial()?.local_extents()?;
         let opening = matches!(op, Minimum | Opening | WhiteTophat);
         let location = |row: usize, [dz, dy, dx]: [i32; 3], dilate: bool| {
             let sign = if dilate { -1i64 } else { 1 };
@@ -305,7 +305,7 @@ impl<T: GreySample> Neighborhood<'_, T> {
             #[cfg(test)]
             tests::FIRST_PIXELS.update(|n| n + len);
             let mut best = [A::initial(!opening); BLOCK];
-            for (&offset, &height) in self.offsets.iter().zip(heights) {
+            for (offset, &height) in self.spatial_offsets().zip(heights) {
                 let (zy, dx) = location(row, offset, !opening);
                 let input = zy.map(|(z, y)| &src[(z * h + y) * w..(z * h + y + 1) * w]);
                 self.vote(&mut best[..len], input, b * BLOCK, dx, height, !opening);
@@ -356,7 +356,7 @@ impl<T: GreySample> Neighborhood<'_, T> {
                     for (b, chunk) in row.chunks_mut(BLOCK).enumerate() {
                         let mut best = [A::initial(opening); BLOCK];
                         let sums = &mut best[..chunk.len()];
-                        for (&offset, &height) in self.offsets.iter().zip(heights) {
+                        for (offset, &height) in self.spatial_offsets().zip(heights) {
                             let (zy, dx) = location(i, offset, opening);
                             let Some((z, y)) = zy else {
                                 self.vote::<A, A::Cache>(

@@ -1,5 +1,5 @@
 //! Corner scores and Hessian responses on aligned fields.
-use crate::{region::Result, ImageError, SymmetricMatrix3};
+use crate::{region::Result, ImageError, SymmetricMatrix2, SymmetricMatrix3};
 
 /// Measure corner strength with the 3D Harris response, determinant minus `k` times trace cubed.
 ///
@@ -185,6 +185,29 @@ pub fn hessian_response3_into(
             }
         };
         *v = (scale * value) as f32;
+    }
+    Ok(())
+}
+
+/// Score planar corners as determinant minus `k` times the squared trace.
+/// Pass equally long XX, XY and YY fields and one output per matrix.
+pub fn harris_response2_into(src: SymmetricMatrix2<&[f32]>, k: f32, dst: &mut [f32]) -> Result<()> {
+    response2(src, |det, t| (-(k * t)).mul_add(t, det), dst)
+}
+/// Score planar corners by determinant divided by trace, returning zero for traces at most 1e-12.
+/// The XX, XY and YY fields must match the output length.
+pub fn forstner_response2_into(src: SymmetricMatrix2<&[f32]>, dst: &mut [f32]) -> Result<()> {
+    response2(src, |det, t| if t <= 1e-12 { 0. } else { det / t }, dst)
+}
+fn response2(
+    src: SymmetricMatrix2<&[f32]>,
+    score: impl Fn(f32, f32) -> f32,
+    dst: &mut [f32],
+) -> Result<()> {
+    let [a, b, c] = src.into_array();
+    crate::types::check_lengths(dst.len(), [a.len(), b.len(), c.len()])?;
+    for (i, d) in dst.iter_mut().enumerate() {
+        *d = score(a[i] * c[i] - b[i] * b[i], a[i] + c[i]);
     }
     Ok(())
 }

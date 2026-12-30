@@ -9,8 +9,8 @@
 //! available for this call. Place the [ViewMut] at the global origin
 //! of the output region. The caller retains the data and schedules calls.
 //!
-//! [Point3] names the coordinates returned by [geometry].
-//! [Vector3] groups independent XYZ components for [linear_algebra].
+//! [Point2] and [Point3] name coordinates returned by [geometry].
+//! [Vector2] and [Vector3] group independent XY and XYZ components for [linear_algebra].
 //! See [color] for RGB channels and [types] for complex samples used by [fft].
 //!
 //! # Choosing a kernel
@@ -19,7 +19,7 @@
 //! - Use [View::compare_into] for a complete image or [Window::compare_into] for a region.
 //! - Use [morphology] for balls, rectangles, sparse footprints and extrema.
 //!   For a radius of one, see [maximum_into] and [minimum_into].
-//! - Use [convolve_into] for a volume, [convolve_windowed_into] for a window, [convolve_plane_into] for a
+//! - Use [convolve_into] for a complete YX or ZYX image, [convolve_windowed_into] for a window, [convolve_plane_into] for a
 //!   borrowed [PlaneWindow] or [convolve_axis_plane_into] for one axis.
 //!   For sampling-order coefficients use [correlate_into] or [correlate_windowed_into].
 //!   See [ConvolutionSample] for weights and accumulator precision.
@@ -102,7 +102,7 @@ pub use types::{
     Affine2, Affine3, BinaryPlaneWindow, BinaryView, BinaryViewMut, Boundary, Comparison, Curve,
     Halo, ImageError, Line, Matrix2, Matrix3, OrderedSample, PlaneWindow, Point2, Point3,
     RankOutput, Region, Scalar, Shape, SurfaceMesh, SymmetricMatrix2, SymmetricMatrix3, Triangle,
-    Vector3, View, ViewMut, Window,
+    Vector2, Vector3, View, ViewMut, Window,
 };
 
 pub use convolution::{

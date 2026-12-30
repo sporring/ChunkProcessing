@@ -117,7 +117,7 @@ def for_streaming(module, name):
     }:
         return True
     if module == "derivatives" and name in {
-        "Kind", "Method", "Operator", "OperatorSample", "StructureTensor",
+        "Kind", "Method", "Operator", "OperatorSample", "StructureTensor", "Spatial",
         "GaussianPartial::axis_order",
     }:
         return True
@@ -190,11 +190,21 @@ def item(path, module, streaming_items):
         )
         if not signature:
             raise ValueError(f"Cannot read {title}::{field}")
+        # Rustdoc disambiguates inherent methods on different ranks with
+        # numeric suffixes. Keep the callable name, label the planar overload
+        # by its result type and preserve the original volume anchors.
+        field = re.sub(r"-[0-9]+$", "", field)
         method = f"{name}::{field}"
+        planar = (
+            name == "View"
+            and f"{field}-1" in parts[2::3]
+            and re.search(r"\b(Point2|CriticalPoint2|SymmetricMatrix2)\b", plain(signature[1]))
+        )
+        label = f"{method} (2D)" if planar else method
         if tag in ("method", "tymethod"):
             check_intro(method, docs)
         block = [
-            f"{heading}# `{method}`",
+            f"{heading}# `{label}`",
             "",
             "```rust",
             plain(signature[1]),
@@ -205,9 +215,9 @@ def item(path, module, streaming_items):
         if block[-1]:
             block.append("")
         if for_streaming(module, method):
-            related.append(f"[`{method}`](#{anchor(method)})")
+            related.append(f"[`{label}`](#{anchor(label)})")
             if not streaming:
-                streaming_items[method] = block
+                streaming_items[label] = block
                 continue
         methods += block
     if lines[-1]:
@@ -218,7 +228,7 @@ def item(path, module, streaming_items):
 
 
 def anchor(name):
-    return name.lower().replace("::", "")
+    return name.lower().replace("::", "").replace(" (2d)", "-2d")
 
 
 def index(names):
@@ -298,11 +308,12 @@ def generate(folder):
                 ]
             if module == "derivatives":
                 lines += [
-                    "Use the plane or windowed functions when you supply the neighboring "
-                    "planes. For repeated structure tensor calculations, prepare "
+                    "Use windowed derivatives on planar tiles or volume slabs. "
+                    "The plane calls emit a single plane of a 3D result. "
+                    "For repeated structure tensor calculations, prepare "
                     "[`StructureTensor`](#derivativesstructuretensor) once. Use "
-                    "[`apply_windowed`](#structuretensorapply_windowed) to write a slab "
-                    "or [`apply`](#structuretensorapply) for a whole volume.",
+                    "[`apply_windowed`](#structuretensorapply_windowed) to write a tile or slab "
+                    "or [`apply`](#structuretensorapply) for a whole image.",
                     "",
                     "[`Operator::apply`](#operatorapply) streams through a contiguous "
                     "volume internally. Its workspace depends on the XY plane size, while "

@@ -6,7 +6,7 @@ use crate::{
 
 use super::{rolling, GaussianNumerics, GaussianSupport, PassOrder, Precision};
 
-/// Separable smoothing with reusable normalized taps, indexed in ZYX order.
+/// Separable smoothing with reusable normalized taps, indexed in YX or ZYX order.
 ///
 /// Start with [Self::new] and [Self::convolve] for a complete image.
 /// [Self::convolve_windowed] uses the same taps across independently owned planes.
@@ -176,19 +176,22 @@ fn pairwise_sum(values: &[f64]) -> f64 {
 /// # Arguments
 ///
 /// * `src` — Complete input view in logical array order. The last axis is X.
-/// * `sigma` — ZYX standard deviations in samples. Zero skips the corresponding pass.
-/// * `radius` — Optional ZYX half widths, overriding the automatic support rule.
+/// * `sigma` — YX or ZYX standard deviations in samples. Zero skips the corresponding pass.
+/// * `radius` — Optional YX or ZYX half widths, overriding the automatic support rule.
 /// * `numerics` — Pass order, support and arithmetic settings.
 /// * `boundary` — Exterior rule on every axis. Use [Gaussian] for different rules per axis.
 /// * `dst` — Writable view of the target shape, with one result per output position.
-pub fn gaussian_into<T: crate::Scalar>(
-    src: View<T, 3>,
-    sigma: [f64; 3],
-    radius: Option<[usize; 3]>,
+pub fn gaussian_into<T: crate::Scalar, const D: usize>(
+    src: View<T, D>,
+    sigma: [f64; D],
+    radius: Option<[usize; D]>,
     numerics: GaussianNumerics,
     boundary: Boundary,
-    dst: ViewMut<T, 3>,
+    dst: ViewMut<T, D>,
 ) -> Result<()> {
+    let (src, dst) = (src.spatial()?, dst.spatial()?);
+    let sigma = crate::region::spatial(sigma, 0.)?;
+    let radius = radius.map(|r| crate::region::spatial(r, 0)).transpose()?;
     gaussian_windowed_into(matching(src, &dst)?, sigma, radius, numerics, boundary, dst)
 }
 
@@ -219,24 +222,24 @@ pub fn gaussian_windowed_into<T: Pixel>(
 }
 
 impl Gaussian {
-    /// Prepare separable ZYX smoothing with zero exterior, four-sigma
+    /// Prepare separable YX or ZYX smoothing with zero exterior, four-sigma
     /// support, Float64 accumulation and truncating integer stores.
     ///
     /// # Arguments
     ///
-    /// * `sigma` — ZYX standard deviations in samples. Zero skips the corresponding pass.
-    pub fn new(sigma: [f64; 3]) -> Result<Self> {
+    /// * `sigma` — YX or ZYX standard deviations in samples. Zero skips the corresponding pass.
+    pub fn new<const D: usize>(sigma: [f64; D]) -> Result<Self> {
         Self::with_options(sigma, None, GaussianNumerics::default())
     }
 
     /// Prepare a Gaussian filter with explicit numerical settings and zero exterior.
-    /// Integer conversion occurs after each active pass. Both input arrays use ZYX
+    /// Integer conversion occurs after each active pass. Both input arrays use YX or ZYX
     /// order, even when the filter starts with X.
     ///
     /// # Arguments
     ///
-    /// * `sigma` — ZYX standard deviations in samples. Zero skips the corresponding pass.
-    /// * `radius` — Optional ZYX half widths, overriding the automatic support rule.
+    /// * `sigma` — YX or ZYX standard deviations in samples. Zero skips the corresponding pass.
+    /// * `radius` — Optional YX or ZYX half widths, overriding the automatic support rule.
     /// * `numerics` — Pass order, support and arithmetic settings.
     ///
     /// This example changes only integer rounding for a three-tap filter with zero exterior.
@@ -252,11 +255,13 @@ impl Gaussian {
     /// assert_eq!(out, [1, 1, 1]); // true
     /// # Ok::<(), chunkprocessing::ImageError>(())
     /// ```
-    pub fn with_options(
-        sigma: [f64; 3],
-        radius: Option<[usize; 3]>,
+    pub fn with_options<const D: usize>(
+        sigma: [f64; D],
+        radius: Option<[usize; D]>,
         numerics: GaussianNumerics,
     ) -> Result<Self> {
+        let sigma = crate::region::spatial(sigma, 0.)?;
+        let radius = radius.map(|r| crate::region::spatial(r, 0)).transpose()?;
         let axis = |i: usize| weights(sigma[i], radius.map(|r| r[i]), numerics);
         Ok(Self {
             numerics,
@@ -278,23 +283,24 @@ impl Gaussian {
     }
 
     /// Set a separate exterior rule for each spatial axis, replacing any previous rules.
-    /// The order is always ZYX, independent of the order of the filter passes.
+    /// The order is YX or ZYX, independent of the order of the filter passes.
     ///
     /// # Arguments
     ///
-    /// * `boundaries` — Rules for Z, Y and X. Only the Z rule affects the required plane halo.
+    /// * `boundaries` — Rules in YX or ZYX order. Only the Z rule affects the required plane halo.
     #[must_use]
-    pub fn boundaries(mut self, boundaries: [Boundary; 3]) -> Self {
+    pub fn boundaries<const D: usize>(mut self, boundaries: [Boundary; D]) -> Self {
+        let boundaries = crate::region::axes3(boundaries, Boundary::default());
         self.boundaries = boundaries;
         self
     }
 
-    /// Return whether the filter skips all three axes. If so, the caller can reuse the input directly.
+    /// Return whether the filter skips every axis. If so, the caller can reuse the input directly.
     pub fn is_identity(&self) -> bool {
         self.weights.iter().all(Vec::is_empty)
     }
 
-    /// Return the number of neighboring samples needed on each side along Z, Y and X. Active
+    /// Return the number of neighboring samples needed on each side along Z, Y and X. Planar filters report zero for Z. Active
     /// one-tap axes also have radius zero.
     pub fn radii(&self) -> [usize; 3] {
         self.weights.each_ref().map(|k| k.len() / 2)
@@ -309,7 +315,11 @@ impl Gaussian {
     /// # Arguments
     ///
     /// * `domain` — Full physical image shape, including parts outside the borrowed region.
-    pub fn required_workspace(&self, domain: Shape<3>) -> Result<usize> {
+    pub fn required_workspace<const D: usize>(&self, domain: Shape<D>) -> Result<usize> {
+        if D == 2 && !self.weights[0].is_empty() {
+            return Err(ImageError::Axis);
+        }
+        let domain = domain.spatial()?;
         self.validate_edges()?;
         let depth = domain.extents()[0];
         let [z, y, x] = self.weights.each_ref().map(|k| !k.is_empty());
@@ -348,7 +358,11 @@ impl Gaussian {
     /// assert_eq!(out, [1.; 8]); // true
     /// # Ok::<(),chunkprocessing::ImageError>(())
     /// ```
-    pub fn convolve<T: crate::Scalar>(&self, src: View<T, 3>, dst: ViewMut<T, 3>) -> Result<()> {
+    pub fn convolve<T: crate::Scalar, const D: usize>(
+        &self,
+        src: View<T, D>,
+        dst: ViewMut<T, D>,
+    ) -> Result<()> {
         matching(src, &dst)?;
         let mut work = crate::types::filled(self.required_workspace(src.shape())?, T::default())?;
         self.convolve_with_workspace(src, &mut work, dst)
@@ -364,16 +378,20 @@ impl Gaussian {
     ///
     /// # Arguments
     ///
-    /// * `src` — Complete input image in ZYX order.
+    /// * `src` — Complete input image in YX or ZYX order.
     /// * `work` — At least [`Self::required_workspace`] elements of the sample type.
     /// * `dst` — Writable image with the same shape as `src`.
     #[inline]
-    pub fn convolve_with_workspace<T: crate::Scalar>(
+    pub fn convolve_with_workspace<T: crate::Scalar, const D: usize>(
         &self,
-        src: View<T, 3>,
+        src: View<T, D>,
         work: &mut [T],
-        dst: ViewMut<T, 3>,
+        dst: ViewMut<T, D>,
     ) -> Result<()> {
+        if D == 2 && !self.weights[0].is_empty() {
+            return Err(ImageError::Axis);
+        }
+        let (src, dst) = (src.spatial()?, dst.spatial()?);
         self.validate_edges()?;
         // Preserve the contiguous ZYX path used by the array bindings. Reflected
         // rows already use the specialized implementation in the window kernel.
@@ -438,7 +456,7 @@ impl Gaussian {
 // optimum yet. Count the per-call accumulator when changing its size.
 pub(super) const BLOCK: usize = 64;
 
-pub(super) fn add_scaled<T: Pixel>(weight: f32) -> impl Fn(&[T], &mut [f32]) {
+pub(crate) fn add_scaled<T: Pixel>(weight: f32) -> impl Fn(&[T], &mut [f32]) {
     move |src, acc| {
         for (a, &v) in acc.iter_mut().zip(src) {
             // CPU numerics: match the dedicated XYZ axis passes.
@@ -447,7 +465,7 @@ pub(super) fn add_scaled<T: Pixel>(weight: f32) -> impl Fn(&[T], &mut [f32]) {
     }
 }
 
-pub(super) fn zero_row<T: Pixel>(
+pub(crate) fn zero_row<T: Pixel>(
     k: &[f64],
     out: &mut [T],
     mut add: impl FnMut(i128, f32, usize, &mut [f32]),
@@ -468,7 +486,7 @@ pub(super) fn zero_row<T: Pixel>(
     }
 }
 
-pub(super) fn zero_x<T: Pixel>(k: &[f64], input: &[T], out: &mut [T]) {
+pub(crate) fn zero_x<T: Pixel>(k: &[f64], input: &[T], out: &mut [T]) {
     zero_row(k, out, |delta, w, x, acc| {
         let first = x as i128 + delta;
         let skip = (-first).max(0) as usize;
@@ -479,7 +497,7 @@ pub(super) fn zero_x<T: Pixel>(k: &[f64], input: &[T], out: &mut [T]) {
     });
 }
 
-pub(super) fn zero_columns<'a, T: Pixel + 'a>(
+pub(crate) fn zero_columns<'a, T: Pixel + 'a>(
     k: &[f64],
     center: u64,
     len: u64,

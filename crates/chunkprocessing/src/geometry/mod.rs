@@ -37,7 +37,7 @@ pub use intersection::{
     intersect_lines, intersect_lines_into, intersect_surfaces, intersect_surfaces_into,
     intersect_triangles, IntersectionBatch,
 };
-pub use stationary::{CriticalKind, CriticalPoint, ExtremaBatch};
+pub use stationary::{CriticalKind, CriticalPoint, CriticalPoint2, ExtremaBatch};
 pub use surface::{
     marching_tetrahedra_padded_plane_into, marching_tetrahedra_plane_into, zero_surface_plane_into,
     MeshBatch,

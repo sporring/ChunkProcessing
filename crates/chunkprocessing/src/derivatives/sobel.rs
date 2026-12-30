@@ -1,26 +1,36 @@
 //! Zero-exterior and reflected Sobel magnitude.
-use crate::{region::Result, view::matching, ImageError, Scalar, View, ViewMut, Window};
+use super::Spatial;
+use crate::{region::Result, view::matching, ImageError, Scalar, Shape, View, ViewMut, Window};
 
-/// Measure edge strength at each voxel using the magnitude of the 3D Sobel gradient. Smooth each
+/// Measure edge strength using the magnitude of the 2D or 3D Sobel gradient. Smooth each
 /// transverse axis with normalized weights and treat samples outside the volume as zero.
 ///
 /// # Arguments
 ///
 /// * `src` — Complete input view in logical array order. The last axis is X.
 /// * `dst` — Writable view of the target shape, with one result per output position.
-pub fn sobel_into(src: View<f32, 3>, dst: ViewMut<f32, 3>) -> Result<()> {
+pub fn sobel_into<const D: usize>(src: View<f32, D>, dst: ViewMut<f32, D>) -> Result<()>
+where
+    Shape<D>: Spatial<D>,
+{
     sobel_windowed_into(matching(src, &dst)?, dst)
 }
 
 /// Measure Sobel edge strength in the destination region using neighboring samples from the
-/// borrowed window. Smooth Z then Y/X for the first two differences, X then Y for the last.
+/// borrowed window. In 2D smooth the transverse axis with `[1,2,1]/4`. In 3D smooth Z then Y/X for the first two differences, X then Y for the last.
 /// Reuse the same 3 by 3 neighborhood of row segments for all three.
 ///
 /// # Arguments
 ///
 /// * `src` — Logical source with all interior neighbors required for the destination region.
 /// * `dst` — Output view defining the requested global region.
-pub fn sobel_windowed_into(src: Window<f32, 3>, mut dst: ViewMut<f32, 3>) -> Result<()> {
+pub fn sobel_windowed_into<const D: usize>(src: Window<f32, D>, dst: ViewMut<f32, D>) -> Result<()>
+where
+    Shape<D>: Spatial<D>,
+{
+    Shape::<D>::sobel(src, dst)
+}
+pub(super) fn volume(src: Window<f32, 3>, mut dst: ViewMut<f32, 3>) -> Result<()> {
     src.require(dst.region(), [1; 3])?;
     let [depth, height, width] = src.shape().extents();
     for [z, y, x] in dst.region().rows() {

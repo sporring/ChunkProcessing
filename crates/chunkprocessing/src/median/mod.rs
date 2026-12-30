@@ -1,4 +1,4 @@
-//! Odd median on the nonsingleton axes of a logical volume. Borrowed planes with caller-owned scratch.
+//! Odd median on the nonsingleton axes of an image or volume. Borrowed planes with caller-owned scratch.
 use crate::{
     region::Result, view::matching, Boundary, ImageError, PlaneWindow, Shape, View, ViewMut, Window,
 };
@@ -15,10 +15,10 @@ mod integer;
 /// * `radius` — Half width in samples. A singleton axis always contributes only its center.
 /// * `dst` — Writable view of the target shape, with one result per output position.
 #[inline]
-pub fn median_into<T: MedianSample>(
-    src: View<T, 3>,
+pub fn median_into<T: MedianSample, const D: usize>(
+    src: View<T, D>,
     radius: usize,
-    dst: ViewMut<T, 3>,
+    dst: ViewMut<T, D>,
 ) -> Result<()> {
     median_with_boundary_into(src, radius, Boundary::default(), dst)
 }
@@ -34,11 +34,11 @@ pub fn median_into<T: MedianSample>(
 ///   elements. A larger preferred buffer may enable histogram selection.
 /// * `dst` — Writable view of the target shape, with one result per output position.
 #[inline]
-pub fn median_with_workspace_into<T: MedianSample>(
-    src: View<T, 3>,
+pub fn median_with_workspace_into<T: MedianSample, const D: usize>(
+    src: View<T, D>,
     radius: usize,
     work: &mut [T],
-    dst: ViewMut<T, 3>,
+    dst: ViewMut<T, D>,
 ) -> Result<()> {
     median_with_boundary_with_workspace_into(src, radius, Boundary::default(), work, dst)
 }
@@ -53,11 +53,11 @@ pub fn median_with_workspace_into<T: MedianSample>(
 ///   input samples.
 /// * `dst` — Writable view of the target shape, with one result per output position.
 #[inline]
-pub fn median_with_boundary_into<T: MedianSample>(
-    src: View<T, 3>,
+pub fn median_with_boundary_into<T: MedianSample, const D: usize>(
+    src: View<T, D>,
     radius: usize,
     boundary: Boundary<T>,
-    dst: ViewMut<T, 3>,
+    dst: ViewMut<T, D>,
 ) -> Result<()> {
     median_output_into(src, radius, boundary, dst)
 }
@@ -75,12 +75,12 @@ pub fn median_with_boundary_into<T: MedianSample>(
 ///   elements. A larger preferred buffer may enable histogram selection.
 /// * `dst` — Writable view of the target shape, with one result per output position.
 #[inline]
-pub fn median_with_boundary_with_workspace_into<T: MedianSample>(
-    src: View<T, 3>,
+pub fn median_with_boundary_with_workspace_into<T: MedianSample, const D: usize>(
+    src: View<T, D>,
     radius: usize,
     boundary: Boundary<T>,
     work: &mut [T],
-    dst: ViewMut<T, 3>,
+    dst: ViewMut<T, D>,
 ) -> Result<()> {
     median_output_with_workspace_into(src, radius, boundary, work, dst)
 }
@@ -95,12 +95,13 @@ pub fn median_with_boundary_with_workspace_into<T: MedianSample>(
 ///   input samples.
 /// * `dst` — Writable view of the target shape, with one result per output position.
 #[inline]
-pub fn median_output_into<T: MedianSample, U: MedianOutput<T>>(
-    src: View<T, 3>,
+pub fn median_output_into<T: MedianSample, U: MedianOutput<T>, const D: usize>(
+    src: View<T, D>,
     radius: usize,
     boundary: Boundary<T>,
-    dst: ViewMut<U, 3>,
+    dst: ViewMut<U, D>,
 ) -> Result<()> {
+    let (src, dst) = (src.spatial()?, dst.spatial()?);
     matching(src, &dst)?;
     let n = median_preferred_scratch_len::<T>(src.shape(), radius)?;
     if n == 1 {
@@ -123,13 +124,14 @@ pub fn median_output_into<T: MedianSample, U: MedianOutput<T>>(
 ///   elements. A larger preferred buffer may enable histogram selection.
 /// * `dst` — Writable view of the target shape, with one result per output position.
 #[inline]
-pub fn median_output_with_workspace_into<T: MedianSample, U: MedianOutput<T>>(
-    src: View<T, 3>,
+pub fn median_output_with_workspace_into<T: MedianSample, U: MedianOutput<T>, const D: usize>(
+    src: View<T, D>,
     radius: usize,
     boundary: Boundary<T>,
     work: &mut [T],
-    dst: ViewMut<U, 3>,
+    dst: ViewMut<U, D>,
 ) -> Result<()> {
+    let (src, dst) = (src.spatial()?, dst.spatial()?);
     median_output_windowed_into(matching(src, &dst)?, radius, boundary, work, dst)
 }
 
@@ -323,9 +325,10 @@ float_output!(f64, u8, i8, u16, i16, u32, i32);
 /// # }
 /// ```
 pub fn median_preferred_scratch_len<T: MedianSample>(
-    shape: Shape<3>,
+    shape: impl Into<Shape<3>>,
     radius: usize,
 ) -> Result<usize> {
+    let shape = shape.into();
     let minimum = median_scratch_len_for(shape, radius)?;
     Ok(plan::<T, T>(shape, radius).map_or(minimum, |(len, _)| len))
 }
@@ -379,7 +382,8 @@ pub fn median_scratch_len(radius: usize) -> Result<usize> {
 ///
 /// * `shape` — Logical image dimensions in array order, fastest axis last.
 /// * `radius` — Half width in samples. A singleton axis always contributes only its center.
-pub fn median_scratch_len_for(shape: Shape<3>, radius: usize) -> Result<usize> {
+pub fn median_scratch_len_for<const D: usize>(shape: Shape<D>, radius: usize) -> Result<usize> {
+    let shape = shape.spatial()?;
     let side = radius
         .checked_mul(2)
         .and_then(|n| n.checked_add(1))

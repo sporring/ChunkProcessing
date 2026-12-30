@@ -108,3 +108,49 @@ pub(crate) fn sample<T: Scalar>(
     }
     Ok(SymmetricMatrix3::from_array(result))
 }
+
+impl<T: Scalar> View<'_, T, 2> {
+    /// Interpolate the XY Hessian over the same triangular cells used by the stationary point detector.
+    /// Supply finite sample coordinates in the closed interior [1,width−2] × [1,height−2].
+    /// The packed image must span at least four samples on each axis.
+    pub fn hessian_at(self, point: crate::Point2<f64>) -> Result<crate::SymmetricMatrix2<f64>> {
+        use crate::derivatives::finite_difference::wide_first;
+        let [h, w] = self.shape().local_extents()?;
+        let data = self.into_packed()?;
+        let lower = |v: f64, n: usize| {
+            if n < 4 || n as u64 > 1u64 << 52 || !v.is_finite() || v < 1. || v > (n - 2) as f64 {
+                return Err(ImageError::Bounds);
+            }
+            Ok((v as usize).min(n - 3))
+        };
+        let (x, y) = (lower(point.x, w)?, lower(point.y, h)?);
+        let (dx, dy) = (point.x - x as f64, point.y - y as f64);
+        let i = y * w + x;
+        let mid = if dx >= dy { i + 1 } else { i + w };
+        let mut result = [0.; 3];
+        let value = |j: usize| -> f64 { data[j].into() };
+        let first = |j: usize| wide_first(value(j - 1), value(j + 1));
+        for (j, weight) in [
+            (i, 1. - dx.max(dy)),
+            (mid, (dx - dy).abs()),
+            (i + w + 1, dx.min(dy)),
+        ] {
+            if weight > 0. {
+                let diag = |s: usize| (value(j - s) - value(j)) + (value(j + s) - value(j));
+                let entries = [diag(1), wide_first(first(j - w), first(j + w)), diag(w)];
+                for (d, v) in result.iter_mut().zip(entries) {
+                    *d = weight.mul_add(v, *d);
+                }
+            }
+        }
+        if result.iter().any(|v| !v.is_finite()) {
+            return Err(ImageError::Kernel);
+        }
+        Ok(crate::SymmetricMatrix2::from_array(result))
+    }
+    /// Store the interpolated Hessian at an interior XY position in XX, XY, YY order.
+    pub fn hessian_at_into(self, point: crate::Point2<f64>, dst: &mut [f64; 3]) -> Result<()> {
+        *dst = self.hessian_at(point)?.into_array();
+        Ok(())
+    }
+}

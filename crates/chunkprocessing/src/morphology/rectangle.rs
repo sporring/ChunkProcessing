@@ -18,16 +18,16 @@ use super::*;
 /// # Ok(())
 /// # }
 /// ```
-pub struct Rectangle<T> {
-    /// Positive widths of the rectangle in ZYX order.
-    pub size: [usize; 3],
+pub struct Rectangle<T, const D: usize = 3> {
+    /// Positive widths of the rectangle in YX or ZYX order.
+    pub size: [usize; D],
     /// Zero-based position of the center vote along each axis.
-    pub anchor: [usize; 3],
+    pub anchor: [usize; D],
     /// Border rule at the physical domain.
     pub boundary: Boundary<T>,
 }
 
-impl<T: GreySample> Rectangle<T> {
+impl<T: GreySample, const D: usize> Rectangle<T, D> {
     flat_methods!();
 
     /// Return the number of scratch elements needed to filter an image of this shape with the
@@ -37,11 +37,12 @@ impl<T: GreySample> Rectangle<T> {
     ///
     /// * `op` — Requested rank or morphology operation.
     /// * `shape` — Logical image dimensions in array order, fastest axis last.
-    pub fn required_workspace(&self, op: Operation, shape: Shape<3>) -> Result<usize> {
+    pub fn required_workspace(&self, op: Operation, shape: Shape<D>) -> Result<usize> {
         let shape = shape.local_extents()?;
-        if op == Median
+        if !matches!(D, 2 | 3)
+            || op == Median
             || (!T::TOPHAT && matches!(op, WhiteTophat | BlackTophat))
-            || (0..3).any(|i| self.anchor[i] >= self.size[i] || self.size[i] > i32::MAX as usize)
+            || (0..D).any(|i| self.anchor[i] >= self.size[i] || self.size[i] > i32::MAX as usize)
         {
             return Err(ImageError::Kernel);
         }
@@ -65,12 +66,12 @@ impl<T: GreySample> Rectangle<T> {
     /// * `dst` — Writable view of the target shape, with one result per output position.
     pub fn apply_with_workspace(
         &self,
-        src: View<T, 3>,
+        src: View<T, D>,
         op: Operation,
         work: &mut [T],
-        mut dst: ViewMut<T, 3>,
+        mut dst: ViewMut<T, D>,
     ) -> Result<()> {
-        let passes = [2, 1, 0].map(|a| (a, self.boundary));
+        let passes = std::array::from_fn(|i| (D - 1 - i, self.boundary));
         let shape = src.shape();
         let (src, dst) = dense_pair(src, &mut dst)?;
         self.run(op, shape, src, dst, work, passes)?;
@@ -96,9 +97,9 @@ impl<T: GreySample> Rectangle<T> {
     #[inline]
     pub fn rank<U: RankOutput<T>>(
         &self,
-        src: View<T, 3>,
+        src: View<T, D>,
         op: Operation,
-        dst: ViewMut<U, 3>,
+        dst: ViewMut<U, D>,
     ) -> Result<()> {
         let mut dst = dst;
         dense_pair(src, &mut dst)?;
@@ -120,12 +121,18 @@ impl<T: GreySample> Rectangle<T> {
     /// * `dst` — Writable view of the target shape, with one result per output position.
     pub fn rank_with_workspace<U: RankOutput<T>>(
         &self,
-        src: View<T, 3>,
+        src: View<T, D>,
         op: Operation,
         work: &mut [T],
-        dst: ViewMut<U, 3>,
+        dst: ViewMut<U, D>,
     ) -> Result<()> {
-        self.apply_ordered_with_workspace(src, op, [2, 1, 0].map(|a| (a, self.boundary)), work, dst)
+        self.apply_ordered_with_workspace(
+            src,
+            op,
+            std::array::from_fn(|i| (D - 1 - i, self.boundary)),
+            work,
+            dst,
+        )
     }
 
     /// Filter in the requested axis order with a separate boundary rule per pass.
@@ -139,10 +146,10 @@ impl<T: GreySample> Rectangle<T> {
     #[inline]
     pub fn apply_ordered<U: RankOutput<T>>(
         &self,
-        src: View<T, 3>,
+        src: View<T, D>,
         op: Operation,
-        passes: [(usize, Boundary<T>); 3],
-        dst: ViewMut<U, 3>,
+        passes: [(usize, Boundary<T>); D],
+        dst: ViewMut<U, D>,
     ) -> Result<()> {
         let mut dst = dst;
         dense_pair(src, &mut dst)?;
@@ -165,15 +172,15 @@ impl<T: GreySample> Rectangle<T> {
     /// * `dst` — Writable view of the target shape, with one result per output position.
     pub fn apply_ordered_with_workspace<U: RankOutput<T>>(
         &self,
-        src: View<T, 3>,
+        src: View<T, D>,
         op: Operation,
-        passes: [(usize, Boundary<T>); 3],
+        passes: [(usize, Boundary<T>); D],
         work: &mut [T],
-        mut dst: ViewMut<U, 3>,
+        mut dst: ViewMut<U, D>,
     ) -> Result<()> {
         let mut axes = passes.map(|p| p.0);
         axes.sort_unstable();
-        if axes != [0, 1, 2] || !matches!(op, Minimum | Maximum) {
+        if axes != std::array::from_fn(|i| i) || !matches!(op, Minimum | Maximum) {
             return Err(ImageError::Kernel);
         }
         let shape = src.shape();
@@ -184,11 +191,11 @@ impl<T: GreySample> Rectangle<T> {
     fn run<U: RankOutput<T>>(
         &self,
         op: Operation,
-        shape: Shape<3>,
+        shape: Shape<D>,
         src: &[T],
         dst: &mut [U],
         work: &mut [T],
-        passes: [(usize, Boundary<T>); 3],
+        passes: [(usize, Boundary<T>); D],
     ) -> Result<()> {
         let work = work
             .get_mut(..self.required_workspace(op, shape)?)

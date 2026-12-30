@@ -177,7 +177,7 @@ pub struct Box(/* private fields */);
 
 Average a rectangular neighborhood using one uniform convolution per axis.
 
-Supply the radii in ZYX order. The filter runs X, Y, then Z with Float32 weights and sums. Integer samples round to nearest even after each pass. The divisor includes exterior samples, which default to zero.
+Supply the radii in YX or ZYX order. The filter runs X, Y and, for volumes, Z with Float32 weights and sums. Integer samples round to nearest even after each pass. The divisor includes exterior samples, which default to zero.
 
 ```rust
 use chunkprocessing::{convolution, Shape, View, ViewMut};
@@ -193,12 +193,12 @@ assert_eq!(dst, [3., 6., 5.]); // true
 #### `Box::new`
 
 ```rust
-pub fn new(radius: [usize; 3]) -> Result<Self, ImageError>
+pub fn new<const D: usize>(radius: [usize; D]) -> Result<Self, ImageError>
 ```
 
-Prepare three uniform kernels for repeated use.
+Prepare one uniform kernel per axis for repeated use.
 
-- `radius` — Half widths along Z, Y and X. Each axis uses 2r + 1 taps.
+- `radius` — Half widths in YX or ZYX order. Each axis uses 2r + 1 taps.
 
 #### `Box::boundary`
 
@@ -206,19 +206,19 @@ Prepare three uniform kernels for repeated use.
 pub fn boundary(self, boundary: Boundary) -> Self
 ```
 
-Choose how to extend the image on all three axes.
+Choose how to extend the image on all axes.
 
 - `boundary` — Sampling rule, with a finite value for constant extension.
 
 #### `Box::boundaries`
 
 ```rust
-pub fn boundaries(self, boundaries: [Boundary; 3]) -> Self
+pub fn boundaries<const D: usize>(self, boundaries: [Boundary; D]) -> Self
 ```
 
 Set a separate extension for each one-dimensional pass.
 
-- `boundaries` — Physical boundary rules in ZYX order.
+- `boundaries` — Physical boundary rules in YX or ZYX order.
 
 #### `Box::radii`
 
@@ -226,21 +226,21 @@ Set a separate extension for each one-dimensional pass.
 pub fn radii(&self) -> [usize; 3]
 ```
 
-Return the required halo radii in ZYX order.
+Return the required halo radii in ZYX order, with zero Z radius for a plane.
 
 #### `Box::convolve`
 
 ```rust
-pub fn convolve<T: Scalar>(
+pub fn convolve<T: Scalar, const D: usize>(
     &self,
-    src: View<'_, T, 3>,
-    dst: ViewMut<'_, T, 3>,
+    src: View<'_, T, D>,
+    dst: ViewMut<'_, T, D>,
 ) -> Result<(), ImageError>
 ```
 
 Average a complete image, allocating temporary storage for this call.
 
-- `src` — Complete ZYX image.
+- `src` — Complete YX or ZYX image.
 - `dst` — Writable image with the same shape and sample type.
 
 ### `convolution::ConvolutionSample`
@@ -268,11 +268,11 @@ The type of each kernel coefficient is `f64` for `f64` pixels and `f32` for all 
 ### `convolution::convolve_axis_into`
 
 ```rust
-pub fn convolve_axis_into<T: ConvolutionSample>(
-    src: View<'_, T, 3>,
+pub fn convolve_axis_into<T: ConvolutionSample, const D: usize>(
+    src: View<'_, T, D>,
     axis: Axis,
     taps: &[T::Weight],
-    dst: ViewMut<'_, T, 3>,
+    dst: ViewMut<'_, T, D>,
 ) -> Result<(), ImageError>
 ```
 
@@ -288,41 +288,41 @@ Convolve along one axis with zero exterior.
 ### `convolution::convolve_into`
 
 ```rust
-pub fn convolve_into<T: ConvolutionSample>(
-    src: View<'_, T, 3>,
-    kernel: View<'_, T::Weight, 3>,
-    dst: ViewMut<'_, T, 3>,
+pub fn convolve_into<T: ConvolutionSample, const D: usize>(
+    src: View<'_, T, D>,
+    kernel: View<'_, T::Weight, D>,
+    dst: ViewMut<'_, T, D>,
 ) -> Result<(), ImageError>
 ```
 
-Convolve an image with a centered 3D kernel and zero exterior.
+Convolve an image with a centered 2D or 3D kernel and zero exterior.
 
 A coefficient at offset `d` multiplies the sample at `p - d`. Use `correlate_into` for `p + d` with the same `ConvolutionSample` precision.
 
 **Arguments**
 
 - `src` — Complete input view in logical array order. The last axis is X.
-- `kernel` — Odd ZYX kernel. Convolution reverses the weights on all three axes.
+- `kernel` — Odd YX or ZYX kernel. Convolution reverses the weights on every axis.
 - `dst` — Writable view of the target shape, with one result per output position.
 
 ### `convolution::correlate_into`
 
 ```rust
-pub fn correlate_into<T: ConvolutionSample>(
-    src: View<'_, T, 3>,
-    kernel: View<'_, T::Weight, 3>,
-    dst: ViewMut<'_, T, 3>,
+pub fn correlate_into<T: ConvolutionSample, const D: usize>(
+    src: View<'_, T, D>,
+    kernel: View<'_, T::Weight, D>,
+    dst: ViewMut<'_, T, D>,
 ) -> Result<(), ImageError>
 ```
 
-Cross-correlate a complete image with a centered 3D kernel and zero exterior.
+Cross-correlate a complete image with a centered 2D or 3D kernel and zero exterior.
 
 Each weight at offset `d` multiplies the sample at `p + d`. The summation precision and output conversion match `convolve_into`.
 
 **Arguments**
 
-- `src` — Complete input image in ZYX order.
-- `kernel` — Odd finite ZYX weights in sampling order.
+- `src` — Complete input image in YX or ZYX order.
+- `kernel` — Odd finite YX or ZYX weights in sampling order.
 - `dst` — Output image with the same shape and pixel type as `src`.
 
 ### `convolution::Gaussian`
@@ -331,7 +331,7 @@ Each weight at offset `d` multiplies the sample at `p + d`. The summation precis
 pub struct Gaussian { /* private fields */ }
 ```
 
-Separable smoothing with reusable normalized taps, indexed in ZYX order.
+Separable smoothing with reusable normalized taps, indexed in YX or ZYX order.
 
 Start with `Self::new` and `Self::convolve` for a complete image. `Self::convolve_windowed` uses the same taps across independently owned planes. Use `Self::boundary` for a common exterior rule or `Self::boundaries` for different rules on each axis. `Self::with_options` sets support, pass order, precision and integer conversion independently of the exterior.
 
@@ -340,14 +340,14 @@ Start with `Self::new` and `Self::convolve` for a complete image. `Self::convolv
 #### `Gaussian::new`
 
 ```rust
-pub fn new(sigma: [f64; 3]) -> Result<Self, ImageError>
+pub fn new<const D: usize>(sigma: [f64; D]) -> Result<Self, ImageError>
 ```
 
-Prepare separable ZYX smoothing with zero exterior, four-sigma support, Float64 accumulation and truncating integer stores.
+Prepare separable YX or ZYX smoothing with zero exterior, four-sigma support, Float64 accumulation and truncating integer stores.
 
 **Arguments**
 
-- `sigma` — ZYX standard deviations in samples. Zero skips the corresponding pass.
+- `sigma` — YX or ZYX standard deviations in samples. Zero skips the corresponding pass.
 
 #### `Gaussian::boundary`
 
@@ -364,14 +364,14 @@ Choose how the Gaussian filter samples beyond the physical image boundary. The c
 #### `Gaussian::boundaries`
 
 ```rust
-pub fn boundaries(self, boundaries: [Boundary; 3]) -> Self
+pub fn boundaries<const D: usize>(self, boundaries: [Boundary; D]) -> Self
 ```
 
-Set a separate exterior rule for each spatial axis, replacing any previous rules. The order is always ZYX, independent of the order of the filter passes.
+Set a separate exterior rule for each spatial axis, replacing any previous rules. The order is YX or ZYX, independent of the order of the filter passes.
 
 **Arguments**
 
-- `boundaries` — Rules for Z, Y and X. Only the Z rule affects the required plane halo.
+- `boundaries` — Rules in YX or ZYX order. Only the Z rule affects the required plane halo.
 
 #### `Gaussian::is_identity`
 
@@ -379,7 +379,7 @@ Set a separate exterior rule for each spatial axis, replacing any previous rules
 pub fn is_identity(&self) -> bool
 ```
 
-Return whether the filter skips all three axes. If so, the caller can reuse the input directly.
+Return whether the filter skips every axis. If so, the caller can reuse the input directly.
 
 #### `Gaussian::radii`
 
@@ -387,15 +387,15 @@ Return whether the filter skips all three axes. If so, the caller can reuse the 
 pub fn radii(&self) -> [usize; 3]
 ```
 
-Return the number of neighboring samples needed on each side along Z, Y and X. Active one-tap axes also have radius zero.
+Return the number of neighboring samples needed on each side along Z, Y and X. Planar filters report zero for Z. Active one-tap axes also have radius zero.
 
 #### `Gaussian::convolve`
 
 ```rust
-pub fn convolve<T: Scalar>(
+pub fn convolve<T: Scalar, const D: usize>(
     &self,
-    src: View<'_, T, 3>,
-    dst: ViewMut<'_, T, 3>,
+    src: View<'_, T, D>,
+    dst: ViewMut<'_, T, D>,
 ) -> Result<(), ImageError>
 ```
 
@@ -424,7 +424,7 @@ assert_eq!(out, [1.; 8]); // true
 pub struct Kernel<'a, W> { /* private fields */ }
 ```
 
-A convolution kernel that borrows either a 3D array of weights or three one-dimensional kernels.
+A convolution kernel that borrows either an array of weights or a one-dimensional kernel per axis. Use YX or ZYX for fixed arrays and XY or XYZ for separable passes.
 
 Use `Kernel::convolve` for a complete image and `Kernel::convolve_windowed` for a borrowed window. The exterior defaults to constant zero. Use `Self::correlate` to keep the kernel in sampling order.
 
@@ -433,14 +433,14 @@ Use `Kernel::convolve` for a complete image and `Kernel::convolve_windowed` for 
 #### `Kernel::new`
 
 ```rust
-pub fn new(kernel: View<'a, W, 3>) -> Result<Self, ImageError>
+pub fn new<const D: usize>(kernel: View<'a, W, D>) -> Result<Self, ImageError>
 ```
 
-Prepare a 3D convolution by borrowing a ZYX kernel with odd side lengths and finite weights. Accumulate all taps before storing.
+Prepare a convolution by borrowing a YX or ZYX kernel with odd side lengths and finite weights. Accumulate all taps before storing.
 
 **Arguments**
 
-- `kernel` — Borrowed finite coefficients with positive odd ZYX extents. X varies fastest.
+- `kernel` — Borrowed finite coefficients with positive odd YX or ZYX extents. X varies fastest.
 
 #### `Kernel::axis`
 
@@ -466,26 +466,28 @@ Set the physical exterior on every axis. The default is constant zero.
 #### `Kernel::boundaries`
 
 ```rust
-pub fn boundaries(self, boundaries: [Boundary; 3]) -> Self
+pub fn boundaries<const D: usize>(self, boundaries: [Boundary; D]) -> Self
 ```
 
-Choose a rule for each axis without changing the tap or pass order. At corners a fixed stencil uses the first exterior constant in ZYX order. Separable filters extend the current input independently at each pass.
+Choose a rule for each axis without changing the tap or pass order. At corners a fixed stencil uses the first exterior constant in array order. Separable filters extend the current input independently at each pass.
 
-- `boundaries` — Z, Y and X rules in that order.
+- `boundaries` — Physical edge rules in YX or ZYX order.
 
 #### `Kernel::separable`
 
 ```rust
-pub fn separable(kernels: [&'a [W]; 3]) -> Result<Self, ImageError>
+pub fn separable<const D: usize>(
+    kernels: [&'a [W]; D],
+) -> Result<Self, ImageError>
 ```
 
-Build a separable 3D kernel by borrowing one 1D kernel per axis.
+Build a separable kernel by borrowing one 1D kernel per axis.
 
 Each pass stores in the sample type with saturating nearest-even integer conversion. This can differ from applying the outer product in one pass.
 
 **Arguments**
 
-- `kernels` — Coefficient slices in execution order X, Y, Z. Each slice must contain an odd number of finite weights. Their lengths may differ.
+- `kernels` — Coefficient slices in execution order X, Y or X, Y, Z. Each slice must contain an odd number of finite weights. Their lengths may differ.
 
 ```rust
 use chunkprocessing::{Kernel, Shape, View, ViewMut};
@@ -503,10 +505,10 @@ assert_eq!(dst, [0, 4, 4]); // true
 #### `Kernel::convolve`
 
 ```rust
-pub fn convolve<T: ConvolutionSample<Weight = W>>(
+pub fn convolve<T: ConvolutionSample<Weight = W>, const D: usize>(
     &self,
-    src: View<'_, T, 3>,
-    dst: ViewMut<'_, T, 3>,
+    src: View<'_, T, D>,
+    dst: ViewMut<'_, T, D>,
 ) -> Result<(), ImageError>
 ```
 
@@ -516,16 +518,16 @@ Fixed kernels allocate nothing. Separable kernels temporarily allocate `Self::re
 
 **Arguments**
 
-- `src` — Complete input image in ZYX order.
+- `src` — Complete input image in YX or ZYX order.
 - `dst` — Writable image with the same shape as `src`.
 
 #### `Kernel::correlate`
 
 ```rust
-pub fn correlate<T: ConvolutionSample<Weight = W>>(
+pub fn correlate<T: ConvolutionSample<Weight = W>, const D: usize>(
     &self,
-    src: View<'_, T, 3>,
-    dst: ViewMut<'_, T, 3>,
+    src: View<'_, T, D>,
+    dst: ViewMut<'_, T, D>,
 ) -> Result<(), ImageError>
 ```
 
@@ -535,7 +537,7 @@ Fixed kernels allocate nothing. Separable kernels temporarily allocate `Self::re
 
 **Arguments**
 
-- `src` — Complete input image in ZYX order.
+- `src` — Complete input image in YX or ZYX order.
 - `dst` — Writable image with the same shape as `src`.
 
 ### Convolution for streaming
@@ -570,24 +572,27 @@ Average one or more complete XY planes using borrowed neighboring planes.
 #### `Box::convolve_with_workspace`
 
 ```rust
-pub fn convolve_with_workspace<T: Scalar>(
+pub fn convolve_with_workspace<T: Scalar, const D: usize>(
     &self,
-    src: View<'_, T, 3>,
+    src: View<'_, T, D>,
     work: &mut [T],
-    dst: ViewMut<'_, T, 3>,
+    dst: ViewMut<'_, T, D>,
 ) -> Result<(), ImageError>
 ```
 
 Average a complete image using caller-owned storage.
 
-- `src` — Complete ZYX image.
+- `src` — Complete YX or ZYX image.
 - `work` — At least `Self::required_workspace` sample elements.
 - `dst` — Writable image with the same shape and sample type.
 
 #### `Box::required_workspace`
 
 ```rust
-pub fn required_workspace(&self, shape: Shape<3>) -> Result<usize, ImageError>
+pub fn required_workspace<const D: usize>(
+    &self,
+    shape: Shape<D>,
+) -> Result<usize, ImageError>
 ```
 
 Return the number of sample elements needed for the XY plane and rolling Z buffer.
@@ -711,10 +716,10 @@ Convolve a single Float32 plane along X or Y without reading adjacent Z planes. 
 #### `convolution::correlate_wide_into`
 
 ```rust
-pub fn correlate_wide_into<T: Scalar, K: Copy + Into<f64>>(
-    src: View<'_, T, 3>,
-    kernel: View<'_, K, 3>,
-    dst: ViewMut<'_, T, 3>,
+pub fn correlate_wide_into<T: Scalar, K: Copy + Into<f64>, const D: usize>(
+    src: View<'_, T, D>,
+    kernel: View<'_, K, D>,
+    dst: ViewMut<'_, T, D>,
 ) -> Result<(), ImageError>
 ```
 
@@ -723,7 +728,7 @@ Cross-correlate with Float64 accumulation for all scalar types.
 **Arguments**
 
 - `src` — Complete input view in logical array order. The last axis is X.
-- `kernel` — Odd ZYX coefficient view. The center aligns with the output voxel, without reversing taps.
+- `kernel` — Odd YX or ZYX coefficient view. The center aligns with the output voxel, without reversing taps.
 - `dst` — Writable view of the target shape, with one result per output position.
 
 #### `convolution::correlate_wide_windowed_into`
@@ -784,11 +789,11 @@ Smooth a borrowed window into a full-XY region with caller scratch. Only physica
 #### `Gaussian::convolve_with_workspace`
 
 ```rust
-pub fn convolve_with_workspace<T: Scalar>(
+pub fn convolve_with_workspace<T: Scalar, const D: usize>(
     &self,
-    src: View<'_, T, 3>,
+    src: View<'_, T, D>,
     work: &mut [T],
-    dst: ViewMut<'_, T, 3>,
+    dst: ViewMut<'_, T, D>,
 ) -> Result<(), ImageError>
 ```
 
@@ -796,14 +801,17 @@ Smooth a complete image without allocating temporary storage.
 
 **Arguments**
 
-- `src` — Complete input image in ZYX order.
+- `src` — Complete input image in YX or ZYX order.
 - `work` — At least `Self::required_workspace` elements of the sample type.
 - `dst` — Writable image with the same shape as `src`.
 
 #### `Gaussian::required_workspace`
 
 ```rust
-pub fn required_workspace(&self, domain: Shape<3>) -> Result<usize, ImageError>
+pub fn required_workspace<const D: usize>(
+    &self,
+    domain: Shape<D>,
+) -> Result<usize, ImageError>
 ```
 
 Return the number of input-typed scratch elements needed to smooth the image. Pass the full logical shape, including for windowed output. Zero or one active axis requires no scratch. ZYX needs at most two XY planes. XYZ needs one if both X and Y are active, plus a ring of up to the Z tap count (capped by depth) when Z follows X or Y.
@@ -815,19 +823,19 @@ Return the number of input-typed scratch elements needed to smooth the image. Pa
 #### `Gaussian::with_options`
 
 ```rust
-pub fn with_options(
-    sigma: [f64; 3],
-    radius: Option<[usize; 3]>,
+pub fn with_options<const D: usize>(
+    sigma: [f64; D],
+    radius: Option<[usize; D]>,
     numerics: GaussianNumerics,
 ) -> Result<Self, ImageError>
 ```
 
-Prepare a Gaussian filter with explicit numerical settings and zero exterior. Integer conversion occurs after each active pass. Both input arrays use ZYX order, even when the filter starts with X.
+Prepare a Gaussian filter with explicit numerical settings and zero exterior. Integer conversion occurs after each active pass. Both input arrays use YX or ZYX order, even when the filter starts with X.
 
 **Arguments**
 
-- `sigma` — ZYX standard deviations in samples. Zero skips the corresponding pass.
-- `radius` — Optional ZYX half widths, overriding the automatic support rule.
+- `sigma` — YX or ZYX standard deviations in samples. Zero skips the corresponding pass.
+- `radius` — Optional YX or ZYX half widths, overriding the automatic support rule.
 - `numerics` — Pass order, support and arithmetic settings.
 
 This example changes only integer rounding for a three-tap filter with zero exterior.
@@ -846,13 +854,13 @@ assert_eq!(out, [1, 1, 1]); // true
 #### `convolution::gaussian_into`
 
 ```rust
-pub fn gaussian_into<T: Scalar>(
-    src: View<'_, T, 3>,
-    sigma: [f64; 3],
-    radius: Option<[usize; 3]>,
+pub fn gaussian_into<T: Scalar, const D: usize>(
+    src: View<'_, T, D>,
+    sigma: [f64; D],
+    radius: Option<[usize; D]>,
     numerics: GaussianNumerics,
     boundary: Boundary,
-    dst: ViewMut<'_, T, 3>,
+    dst: ViewMut<'_, T, D>,
 ) -> Result<(), ImageError>
 ```
 
@@ -861,8 +869,8 @@ Smooth a complete image with a Gaussian filter, allocating coefficients and scra
 **Arguments**
 
 - `src` — Complete input view in logical array order. The last axis is X.
-- `sigma` — ZYX standard deviations in samples. Zero skips the corresponding pass.
-- `radius` — Optional ZYX half widths, overriding the automatic support rule.
+- `sigma` — YX or ZYX standard deviations in samples. Zero skips the corresponding pass.
+- `radius` — Optional YX or ZYX half widths, overriding the automatic support rule.
 - `numerics` — Pass order, support and arithmetic settings.
 - `boundary` — Exterior rule on every axis. Use `Gaussian` for different rules per axis.
 - `dst` — Writable view of the target shape, with one result per output position.
@@ -870,11 +878,11 @@ Smooth a complete image with a Gaussian filter, allocating coefficients and scra
 #### `convolution::gaussian_lines_into`
 
 ```rust
-pub fn gaussian_lines_into<T: Scalar, U: Scalar>(
-    src: View<'_, T, 3>,
+pub fn gaussian_lines_into<T: Scalar, U: Scalar, const D: usize>(
+    src: View<'_, T, D>,
     plan: &Gaussian,
-    axes: [usize; 3],
-    dst: ViewMut<'_, U, 3>,
+    axes: [usize; D],
+    dst: ViewMut<'_, U, D>,
 ) -> Result<(), ImageError>
 ```
 
@@ -883,19 +891,19 @@ Smooth along the requested axes in order using one temporary output line.
 **Arguments**
 
 - `src` — Complete input view in logical array order. The last axis is X.
-- `plan` — Prepared ZYX Gaussian with Float64 accumulation and truncating stores.
-- `axes` — A permutation of Z (0), Y (1), X (2) in execution order. Each axis uses its prepared boundary.
+- `plan` — Prepared YX or ZYX Gaussian with Float64 accumulation and truncating stores.
+- `axes` — A permutation of array axes (YX or ZYX) in execution order. Each axis uses its prepared boundary.
 - `dst` — Writable view of the target shape, with one result per output position.
 
 #### `convolution::gaussian_lines_with_workspace_into`
 
 ```rust
-pub fn gaussian_lines_with_workspace_into<T: Scalar, U: Scalar>(
-    src: View<'_, T, 3>,
+pub fn gaussian_lines_with_workspace_into<T: Scalar, U: Scalar, const D: usize>(
+    src: View<'_, T, D>,
     plan: &Gaussian,
-    axes: [usize; 3],
+    axes: [usize; D],
     work: &mut [U],
-    dst: ViewMut<'_, U, 3>,
+    dst: ViewMut<'_, U, D>,
 ) -> Result<(), ImageError>
 ```
 
@@ -904,18 +912,18 @@ Smooth in the requested axis order with the prepared boundary rules. Borrow the 
 **Arguments**
 
 - `src` — Complete input view in logical array order. The last axis is X.
-- `plan` — Prepared ZYX Gaussian with Float64 accumulation and truncating stores.
-- `axes` — A permutation of Z (0), Y (1), X (2) in execution order. Each axis uses its prepared boundary.
+- `plan` — Prepared YX or ZYX Gaussian with Float64 accumulation and truncating stores.
+- `axes` — A permutation of array axes (YX or ZYX) in execution order. Each axis uses its prepared boundary.
 - `work` — Reusable line storage. Reserve at least the longest input axis in elements.
 - `dst` — Writable view of the target shape, with one result per output position.
 
 #### `convolution::gaussian_propagate_into`
 
 ```rust
-pub fn gaussian_propagate_into<T: OperatorSample>(
-    src: View<'_, T, 3>,
+pub fn gaussian_propagate_into<T: OperatorSample, const D: usize>(
+    src: View<'_, T, D>,
     p: &GaussianPartial,
-    dst: ViewMut<'_, T, 3>,
+    dst: ViewMut<'_, T, D>,
 ) -> Result<(), ImageError>
 ```
 
@@ -930,11 +938,11 @@ Smooth with NaN propagation at positive weights. Reserve at most one output line
 #### `convolution::gaussian_propagate_with_workspace_into`
 
 ```rust
-pub fn gaussian_propagate_with_workspace_into<T: OperatorSample>(
-    src: View<'_, T, 3>,
+pub fn gaussian_propagate_with_workspace_into<T: OperatorSample, const D: usize>(
+    src: View<'_, T, D>,
     p: &GaussianPartial,
     work: &mut [T],
-    dst: ViewMut<'_, T, 3>,
+    dst: ViewMut<'_, T, D>,
 ) -> Result<(), ImageError>
 ```
 
@@ -1098,11 +1106,11 @@ Convolve the destination region using a borrowed input window. Separable kernels
 #### `Kernel::convolve_with_workspace`
 
 ```rust
-pub fn convolve_with_workspace<T: ConvolutionSample<Weight = W>>(
+pub fn convolve_with_workspace<T: ConvolutionSample<Weight = W>, const D: usize>(
     &self,
-    src: View<'_, T, 3>,
+    src: View<'_, T, D>,
     work: &mut [T],
-    dst: ViewMut<'_, T, 3>,
+    dst: ViewMut<'_, T, D>,
 ) -> Result<(), ImageError>
 ```
 
@@ -1136,11 +1144,11 @@ Cross-correlate the destination region using a borrowed input window. Separable 
 #### `Kernel::correlate_with_workspace`
 
 ```rust
-pub fn correlate_with_workspace<T: ConvolutionSample<Weight = W>>(
+pub fn correlate_with_workspace<T: ConvolutionSample<Weight = W>, const D: usize>(
     &self,
-    src: View<'_, T, 3>,
+    src: View<'_, T, D>,
     work: &mut [T],
-    dst: ViewMut<'_, T, 3>,
+    dst: ViewMut<'_, T, D>,
 ) -> Result<(), ImageError>
 ```
 
@@ -1155,10 +1163,13 @@ Cross-correlate a complete image without allocating temporary storage.
 #### `Kernel::required_workspace`
 
 ```rust
-pub fn required_workspace(&self, shape: Shape<3>) -> Result<usize, ImageError>
+pub fn required_workspace<const D: usize>(
+    &self,
+    shape: Shape<D>,
+) -> Result<usize, ImageError>
 ```
 
-Return the number of sample elements needed as scratch for this kernel. Fixed kernels need none. Separable kernels need one XY plane and min(depth, Z tap count) rolling planes.
+Return the number of sample elements needed as scratch for this kernel. Fixed kernels need none. Separable kernels need one XY plane plus min(depth, Z tap count) rolling planes when a Z kernel is supplied.
 
 **Arguments**
 
@@ -1246,10 +1257,22 @@ Conversion to the integer image type after each pass.
 
 **Whole images and shared types** · [Streaming and advanced use](#derivatives-for-streaming)
 
-- [forstner_response3_into](#derivativesforstner_response3_into) · [GaussianPartial](#derivativesgaussianpartial) · [gradient_into](#derivativesgradient_into) · [harris_response3_into](#derivativesharris_response3_into)
-- [hessian_into](#derivativeshessian_into) · [hessian_response3_into](#derivativeshessian_response3_into) · [HessianResponse](#derivativeshessianresponse) · [laplacian_into](#derivativeslaplacian_into)
-- [Partial](#derivativespartial) · [partial_into](#derivativespartial_into) · [sobel_into](#derivativessobel_into) · [sobel_magnitude_into](#derivativessobel_magnitude_into)
-- [SobelSample](#derivativessobelsample) · [structure_tensor_into](#derivativesstructure_tensor_into)
+- [forstner_response2_into](#derivativesforstner_response2_into) · [forstner_response3_into](#derivativesforstner_response3_into) · [GaussianPartial](#derivativesgaussianpartial) · [gradient_into](#derivativesgradient_into)
+- [GradientField](#derivativesgradientfield) · [harris_response2_into](#derivativesharris_response2_into) · [harris_response3_into](#derivativesharris_response3_into) · [hessian_into](#derivativeshessian_into)
+- [hessian_response3_into](#derivativeshessian_response3_into) · [HessianResponse](#derivativeshessianresponse) · [laplacian_into](#derivativeslaplacian_into) · [Partial](#derivativespartial)
+- [partial_into](#derivativespartial_into) · [sobel_into](#derivativessobel_into) · [sobel_magnitude_into](#derivativessobel_magnitude_into) · [SobelSample](#derivativessobelsample)
+- [structure_tensor_into](#derivativesstructure_tensor_into) · [SymmetricField](#derivativessymmetricfield)
+
+### `derivatives::forstner_response2_into`
+
+```rust
+pub fn forstner_response2_into(
+    src: SymmetricMatrix2<&[f32]>,
+    dst: &mut [f32],
+) -> Result<(), ImageError>
+```
+
+Score planar corners by determinant divided by trace, returning zero for traces at most 1e-12. The XX, XY and YY fields must match the output length.
 
 ### `derivatives::forstner_response3_into`
 
@@ -1280,15 +1303,18 @@ Use `Self::convolve` for floating results or `Self::convolve_integer` for matchi
 #### `GaussianPartial::new`
 
 ```rust
-pub fn new(sigma: [f64; 3], orders: [u8; 3]) -> Result<Self, ImageError>
+pub fn new<const D: usize>(
+    sigma: [f64; D],
+    orders: [u8; D],
+) -> Result<Self, ImageError>
 ```
 
 Select Gaussian scales and derivative orders with zero exterior. The default radius is `floor(4σ + 0.5)` on each axis. Construction allocates no storage for coefficients or image data.
 
 **Arguments**
 
-- `sigma` — Finite, nonnegative ZYX standard deviations in samples. Zero skips the axis.
-- `orders` — ZYX derivative orders from 0 to 6. Zero smooths an active axis. Use all zeros only with `crate::convolution::gaussian_propagate_into`.
+- `sigma` — Finite, nonnegative YX or ZYX standard deviations in samples. Zero skips the axis.
+- `orders` — YX or ZYX derivative orders from 0 to 6. Zero smooths an active axis. Use all zeros only with `crate::convolution::gaussian_propagate_into`.
 
 ```rust
 use chunkprocessing::{derivatives::GaussianPartial, Boundary};
@@ -1299,12 +1325,12 @@ let dx = GaussianPartial::new([1.; 3], [0, 0, 1])?.boundary(Boundary::Reflect);
 #### `GaussianPartial::with_radius`
 
 ```rust
-pub fn with_radius(self, radius: [usize; 3]) -> Self
+pub fn with_radius<const D: usize>(self, radius: [usize; D]) -> Self
 ```
 
 Override the automatic support of each Gaussian kernel.
 
-- `radius` — Half widths in samples along Z, Y and X. Each active kernel has `2 * radius + 1` taps. Skipped axes stay inactive.
+- `radius` — Half widths in samples in YX or ZYX order. Each active kernel has `2 * radius + 1` taps. Skipped axes stay inactive.
 
 #### `GaussianPartial::boundary`
 
@@ -1319,54 +1345,56 @@ Choose how to extend the image at every physical edge.
 #### `GaussianPartial::boundaries`
 
 ```rust
-pub fn boundaries(self, boundaries: [Boundary; 3]) -> Self
+pub fn boundaries<const D: usize>(self, boundaries: [Boundary; D]) -> Self
 ```
 
 Choose a separate exterior rule for each spatial axis.
 
-- `boundaries` — Rules in ZYX order, independent of the order of computation.
+- `boundaries` — Rules in YX or ZYX order, independent of the order of computation.
 
 #### `GaussianPartial::convolve`
 
 ```rust
-pub fn convolve<T: Scalar, U: OperatorSample>(
+pub fn convolve<T: Scalar, U: OperatorSample, const D: usize>(
     &self,
-    src: View<'_, T, 3>,
-    dst: ViewMut<'_, U, 3>,
+    src: View<'_, T, D>,
+    dst: ViewMut<'_, U, D>,
 ) -> Result<(), ImageError>
 ```
 
-Compute a floating-point Gaussian partial using the preferred workspace. The filter evaluates a single first derivative in ZYX order plane by plane. Mixed derivatives, higher orders and other active axis orders use lines.
+Compute a floating-point Gaussian partial using the preferred workspace. The filter evaluates a single first derivative in YX or ZYX order plane by plane. Mixed derivatives, higher orders and other active axis orders use lines.
 
-- `src` — Packed ZYX image with integer or floating samples.
+- `src` — Packed YX or ZYX image with integer or floating samples.
 - `dst` — Matching Float32 or Float64 image. Each axis stores in this precision.
 
 #### `GaussianPartial::convolve_integer`
 
 ```rust
-pub fn convolve_integer<T: Scalar>(
+pub fn convolve_integer<T: Scalar, const D: usize>(
     &self,
-    src: View<'_, T, 3>,
-    dst: ViewMut<'_, T, 3>,
+    src: View<'_, T, D>,
+    dst: ViewMut<'_, T, D>,
 ) -> Result<(), ImageError>
 ```
 
 Compute a Gaussian partial with one final rounded, saturating integer store. Each pass preserves signed, fractional results in Float64 until that store. Use `Self::required_integer_workspace` to check the cache size in advance.
 
-- `src` — Packed ZYX integer image.
+- `src` — Packed YX or ZYX integer image.
 - `dst` — Output image of the same type and shape.
 
 ### `derivatives::gradient_into`
 
 ```rust
-pub fn gradient_into(
-    src: View<'_, f32, 3>,
+pub fn gradient_into<const D: usize>(
+    src: View<'_, f32, D>,
     boundary: Boundary,
-    dst: Vector3<ViewMut<'_, f32, 3>>,
+    dst: GradientField<'_, D>,
 ) -> Result<(), ImageError>
+where
+    Shape<D>: Spatial<D>,
 ```
 
-Estimate how quickly image intensity changes along X, Y and Z at each voxel.
+Estimate the intensity gradient along X and Y, and along Z in a volume.
 
 Each component uses the centered difference `(next - previous) / 2` with unit voxel spacing. For example, if intensity increases by one per step along X, the interior X component is `+1`.
 
@@ -1374,7 +1402,27 @@ Each component uses the centered difference `(next - previous) / 2` with unit vo
 
 - `src` — Complete input view in logical array order. The last axis is X.
 - `boundary` — Physical XY extension rule. The Z exterior is zero.
-- `dst` — Three output views in X, Y, Z order, all covering the same region.
+- `dst` — A Vector2 of X, Y views or a Vector3 of X, Y, Z views with the same region.
+
+### `derivatives::GradientField`
+
+```rust
+pub type GradientField<'a, const D: usize> = <Shape<D> as Spatial<D>>::Vector<ViewMut<'a, f32, D>>;
+```
+
+Independent destination views in X, Y or X, Y, Z order.
+
+### `derivatives::harris_response2_into`
+
+```rust
+pub fn harris_response2_into(
+    src: SymmetricMatrix2<&[f32]>,
+    k: f32,
+    dst: &mut [f32],
+) -> Result<(), ImageError>
+```
+
+Score planar corners as determinant minus `k` times the squared trace. Pass equally long XX, XY and YY fields and one output per matrix.
 
 ### `derivatives::harris_response3_into`
 
@@ -1397,22 +1445,24 @@ Pass the resulting field to `crate::View::extrema` to select corners.
 ### `derivatives::hessian_into`
 
 ```rust
-pub fn hessian_into(
-    src: View<'_, f32, 3>,
+pub fn hessian_into<const D: usize>(
+    src: View<'_, f32, D>,
     boundary: Boundary,
-    dst: SymmetricMatrix3<ViewMut<'_, f32, 3>>,
+    dst: SymmetricField<'_, D>,
 ) -> Result<(), ImageError>
+where
+    Shape<D>: Spatial<D>,
 ```
 
 Compute the Hessian, the symmetric matrix of second derivatives of image intensity at each voxel.
 
-The diagonal entries XX, YY and ZZ measure curvature along each axis. The mixed entries XY, XZ and YZ measure how the slope along one axis changes along another. For example, at an interior voxel the intensity function `x² + 3xy` gives XX = 2 and XY = 3.
+The diagonal entries XX, YY and (in 3D) ZZ measure curvature along each axis. The mixed entries XY, XZ and YZ measure how the slope along one axis changes along another. For example, at an interior voxel the intensity function `x² + 3xy` gives XX = 2 and XY = 3.
 
 **Arguments**
 
 - `src` — Complete input view in logical array order. The last axis is X.
 - `boundary` — Physical XY extension rule. The Z exterior is zero.
-- `dst` — Six separate writable fields in XX, XY, XZ, YY, YZ, ZZ order.
+- `dst` — A SymmetricMatrix2 (XX, XY, YY) or SymmetricMatrix3 (XX, XY, XZ, YY, YZ, ZZ) of matching views.
 
 ### `derivatives::hessian_response3_into`
 
@@ -1453,14 +1503,16 @@ Scale-normalized score from a symmetric Hessian.
 ### `derivatives::laplacian_into`
 
 ```rust
-pub fn laplacian_into(
-    src: View<'_, f32, 3>,
+pub fn laplacian_into<const D: usize>(
+    src: View<'_, f32, D>,
     boundary: Boundary,
-    dst: ViewMut<'_, f32, 3>,
+    dst: ViewMut<'_, f32, D>,
 ) -> Result<(), ImageError>
+where
+    Shape<D>: Spatial<D>,
 ```
 
-Compute the Laplacian by summing the X, Y and Z second derivatives at each voxel. A bright peak on a darker background gives a negative response at its center.
+Compute the Laplacian as XX + YY in a plane or XX + YY + ZZ in a volume. A bright peak on a darker background gives a negative response at its center.
 
 **Arguments**
 
@@ -1513,36 +1565,36 @@ Choose how to extend the image at both ends of the selected axis.
 #### `Partial::boundaries`
 
 ```rust
-pub fn boundaries(self, boundaries: [Boundary; 3]) -> Self
+pub fn boundaries<const D: usize>(self, boundaries: [Boundary; D]) -> Self
 ```
 
 Set exterior rules from a shared image boundary configuration.
 
-- `boundaries` — Rules in ZYX order. Only the derivative axis needs neighbors.
+- `boundaries` — Rules in YX or ZYX order. Only the derivative axis needs neighbors.
 
 #### `Partial::convolve`
 
 ```rust
-pub fn convolve(
+pub fn convolve<const D: usize>(
     &self,
-    src: View<'_, f32, 3>,
-    dst: ViewMut<'_, f32, 3>,
+    src: View<'_, f32, D>,
+    dst: ViewMut<'_, f32, D>,
 ) -> Result<(), ImageError>
 ```
 
 Compute the partial derivative over a complete image.
 
-- `src` — Full ZYX input image.
+- `src` — Full YX or ZYX input image. Use Axis::X or Axis::Y for YX.
 - `dst` — Writable image with the same shape.
 
 ### `derivatives::partial_into`
 
 ```rust
-pub fn partial_into(
-    src: View<'_, f32, 3>,
+pub fn partial_into<const D: usize>(
+    src: View<'_, f32, D>,
     axis: usize,
     order: usize,
-    dst: ViewMut<'_, f32, 3>,
+    dst: ViewMut<'_, f32, D>,
 ) -> Result<(), ImageError>
 ```
 
@@ -1553,7 +1605,7 @@ Samples outside the image count as zero. The first-order stencil computes `(next
 **Arguments**
 
 - `src` — Complete input view in logical array order. The last axis is X.
-- `axis` — Index in array order, 0 for Z, 1 for Y or 2 for X.
+- `axis` — Zero-based array axis in YX or ZYX order.
 - `order` — Finite difference order from 1 through 6.
 - `dst` — Writable view of the target shape, with one result per output position.
 
@@ -1572,13 +1624,15 @@ assert_eq!(dst, [1.0, 1.0, -1.0]); // true
 ### `derivatives::sobel_into`
 
 ```rust
-pub fn sobel_into(
-    src: View<'_, f32, 3>,
-    dst: ViewMut<'_, f32, 3>,
+pub fn sobel_into<const D: usize>(
+    src: View<'_, f32, D>,
+    dst: ViewMut<'_, f32, D>,
 ) -> Result<(), ImageError>
+where
+    Shape<D>: Spatial<D>,
 ```
 
-Measure edge strength at each voxel using the magnitude of the 3D Sobel gradient. Smooth each transverse axis with normalized weights and treat samples outside the volume as zero.
+Measure edge strength using the magnitude of the 2D or 3D Sobel gradient. Smooth each transverse axis with normalized weights and treat samples outside the volume as zero.
 
 **Arguments**
 
@@ -1626,26 +1680,36 @@ Storage type for each magnitude. For 8-bit integers, `u16` holds binary16 bits. 
 ### `derivatives::structure_tensor_into`
 
 ```rust
-pub fn structure_tensor_into(
-    src: View<'_, f32, 3>,
+pub fn structure_tensor_into<const D: usize>(
+    src: View<'_, f32, D>,
     sigma: Option<(f64, usize)>,
     rho: Option<(f64, usize)>,
-    dst: SymmetricMatrix3<ViewMut<'_, f32, 3>>,
+    dst: SymmetricField<'_, D>,
 ) -> Result<(), ImageError>
+where
+    Shape<D>: Spatial<D>,
 ```
 
-Compute the structure tensor at each voxel to describe how intensity varies in different directions. This call allocates temporary coefficients and scratch.
+Compute the structure tensor at each sample to describe how intensity varies in different directions. This call allocates temporary coefficients and scratch.
 
 **Arguments**
 
 - `src` — Complete input view in logical array order. The last axis is X.
 - `sigma` — Initial smoothing as (scale, radius) in samples. None or zero scale skips this stage.
 - `rho` — Product integration as (scale, radius) in samples. None or zero scale skips this stage.
-- `dst` — Six separate writable fields in XX, XY, XZ, YY, YZ, ZZ order.
+- `dst` — A SymmetricMatrix2 (XX, XY, YY) or SymmetricMatrix3 (XX, XY, XZ, YY, YZ, ZZ) of matching views.
+
+### `derivatives::SymmetricField`
+
+```rust
+pub type SymmetricField<'a, const D: usize> = <Shape<D> as Spatial<D>>::Matrix<ViewMut<'a, f32, D>>;
+```
+
+Writable upper triangle in XX, XY, YY or XX, XY, XZ, YY, YZ, ZZ order.
 
 ### Derivatives for streaming
 
-Use the plane or windowed functions when you supply the neighboring planes. For repeated structure tensor calculations, prepare [`StructureTensor`](#derivativesstructuretensor) once. Use [`apply_windowed`](#structuretensorapply_windowed) to write a slab or [`apply`](#structuretensorapply) for a whole volume.
+Use windowed derivatives on planar tiles or volume slabs. The plane calls emit a single plane of a 3D result. For repeated structure tensor calculations, prepare [`StructureTensor`](#derivativesstructuretensor) once. Use [`apply_windowed`](#structuretensorapply_windowed) to write a tile or slab or [`apply`](#structuretensorapply) for a whole image.
 
 [`Operator::apply`](#operatorapply) streams through a contiguous volume internally. Its workspace depends on the XY plane size, while the input and each output component must cover the whole volume.
 
@@ -1654,75 +1718,81 @@ Use the plane or windowed functions when you supply the neighboring planes. For 
 - [hessian_plane_into](#derivativeshessian_plane_into) · [hessian_plane_with_boundary_into](#derivativeshessian_plane_with_boundary_into) · [hessian_windowed_into](#derivativeshessian_windowed_into) · [Kind](#derivativeskind)
 - [laplacian_plane_into](#derivativeslaplacian_plane_into) · [laplacian_plane_with_boundary_into](#derivativeslaplacian_plane_with_boundary_into) · [laplacian_windowed_into](#derivativeslaplacian_windowed_into) · [Method](#derivativesmethod)
 - [Operator](#derivativesoperator) · [OperatorSample](#derivativesoperatorsample) · [Partial::convolve_windowed](#partialconvolve_windowed) · [partial_windowed_into](#derivativespartial_windowed_into)
-- [sobel_wide_into](#derivativessobel_wide_into) · [sobel_windowed_into](#derivativessobel_windowed_into) · [structure_tensor_windowed_into](#derivativesstructure_tensor_windowed_into) · [StructureTensor](#derivativesstructuretensor)
-- [WideSobel](#derivativeswidesobel)
+- [sobel_wide_into](#derivativessobel_wide_into) · [sobel_windowed_into](#derivativessobel_windowed_into) · [Spatial](#derivativesspatial) · [structure_tensor_windowed_into](#derivativesstructure_tensor_windowed_into)
+- [StructureTensor](#derivativesstructuretensor) · [WideSobel](#derivativeswidesobel)
 
 #### `GaussianPartial::axis_order`
 
 ```rust
-pub fn axis_order(self, axes: [usize; 3]) -> Result<Self, ImageError>
+pub fn axis_order<const D: usize>(
+    self,
+    axes: [usize; D],
+) -> Result<Self, ImageError>
 ```
 
-Change the order of evaluation while keeping all settings on their original axes. The default is ZYX. Reordering can change rounding and the integer workspace requirement. Query storage after setting the order.
+Change the order of evaluation while keeping all settings on their original axes. The default is YX or ZYX. Reordering can change rounding and the integer workspace requirement. Query storage after setting the order.
 
-- `axes` — Permutation of Z (0), Y (1), X (2), including skipped axes.
+- `axes` — Permutation of array axes in YX or ZYX order, including skipped axes.
 
 #### `GaussianPartial::convolve_integer_with_workspace`
 
 ```rust
-pub fn convolve_integer_with_workspace<T: Scalar>(
+pub fn convolve_integer_with_workspace<T: Scalar, const D: usize>(
     &self,
-    src: View<'_, T, 3>,
+    src: View<'_, T, D>,
     work: &mut [f64],
-    dst: ViewMut<'_, T, 3>,
+    dst: ViewMut<'_, T, D>,
 ) -> Result<(), ImageError>
 ```
 
 Compute a Gaussian partial with caller-owned coefficient and cache storage. Each pass uses Float64. Only the final integer store rounds to nearest with ties to even and saturates to the destination range.
 
-- `src` — Packed ZYX integer image.
+- `src` — Packed YX or ZYX integer image.
 - `work` — At least `Self::required_integer_workspace` Float64 elements.
 - `dst` — Output image of the same type and shape.
 
 #### `GaussianPartial::convolve_with_workspace`
 
 ```rust
-pub fn convolve_with_workspace<T: Scalar, U: OperatorSample>(
+pub fn convolve_with_workspace<T: Scalar, U: OperatorSample, const D: usize>(
     &self,
-    src: View<'_, T, 3>,
+    src: View<'_, T, D>,
     work: &mut [U],
-    dst: ViewMut<'_, U, 3>,
+    dst: ViewMut<'_, U, D>,
 ) -> Result<(), ImageError>
 ```
 
 Compute a floating-point Gaussian partial using caller-owned scratch. A single longest line also suffices when the preferred planes would exceed your memory budget. Both routes use the same filter coefficients.
 
-- `src` — Packed ZYX input image.
+- `src` — Packed YX or ZYX input image.
 - `work` — `Self::required_workspace` destination elements or one longest line. Each active axis separately allocates its Float64 coefficients.
 - `dst` — Matching Float32 or Float64 image.
 
 #### `GaussianPartial::required_integer_workspace`
 
 ```rust
-pub fn required_integer_workspace(
+pub fn required_integer_workspace<const D: usize>(
     &self,
-    shape: Shape<3>,
+    shape: Shape<D>,
 ) -> Result<usize, ImageError>
 ```
 
 Return the number of Float64 workspace elements for a Gaussian partial with integer output. This includes coefficients, a line and a tiled rolling cache.
 
-- `shape` — Logical ZYX image dimensions.
+- `shape` — Logical YX or ZYX image dimensions.
 
 #### `GaussianPartial::required_workspace`
 
 ```rust
-pub fn required_workspace(&self, shape: Shape<3>) -> Result<usize, ImageError>
+pub fn required_workspace<const D: usize>(
+    &self,
+    shape: Shape<D>,
+) -> Result<usize, ImageError>
 ```
 
-Return the preferred floating workspace in destination elements. A first partial in ZYX order uses one XY plane per intermediate result (zero, one or two planes). Other orders use one longest line. Filter coefficients are allocated separately.
+Return the preferred floating workspace in destination elements. A first partial in YX or ZYX order uses one XY plane per intermediate result (zero, one or two planes). Other orders use one longest line. Filter coefficients are allocated separately.
 
-- `shape` — Full ZYX image dimensions.
+- `shape` — Full YX or ZYX image dimensions.
 
 #### `derivatives::gradient_plane_into`
 
@@ -1771,20 +1841,22 @@ The boundary rule applies only at the physical X and Y edges. The Z derivative u
 #### `derivatives::gradient_windowed_into`
 
 ```rust
-pub fn gradient_windowed_into(
-    src: Window<'_, f32, 3>,
+pub fn gradient_windowed_into<const D: usize>(
+    src: Window<'_, f32, D>,
     boundary: Boundary,
-    dst: Vector3<ViewMut<'_, f32, 3>>,
+    dst: GradientField<'_, D>,
 ) -> Result<(), ImageError>
+where
+    Shape<D>: Spatial<D>,
 ```
 
-Compute the same intensity gradient as `gradient_into` for a range of complete XY planes. Supply one neighboring plane on either side wherever it exists in the image.
+Compute the same intensity gradient as `gradient_into` for an XY tile or full-XY slab. Supply a one-sample halo clipped at physical edges. A periodic tile must cover any wrapped axis.
 
 **Arguments**
 
 - `src` — Logical source with all interior neighbors required for the destination region.
 - `boundary` — Physical XY extension rule. The Z exterior is zero.
-- `dst` — Three output views in X, Y, Z order, all covering the same region.
+- `dst` — A Vector2 of X, Y views or a Vector3 of X, Y, Z views with the same region.
 
 #### `derivatives::hessian_plane_into`
 
@@ -1827,20 +1899,22 @@ Compute the six Hessian components on one XY plane using the selected XY exterio
 #### `derivatives::hessian_windowed_into`
 
 ```rust
-pub fn hessian_windowed_into(
-    src: Window<'_, f32, 3>,
+pub fn hessian_windowed_into<const D: usize>(
+    src: Window<'_, f32, D>,
     boundary: Boundary,
-    dst: SymmetricMatrix3<ViewMut<'_, f32, 3>>,
+    dst: SymmetricField<'_, D>,
 ) -> Result<(), ImageError>
+where
+    Shape<D>: Spatial<D>,
 ```
 
-Compute the same six second derivatives as `hessian_into` for a range of complete XY planes. Supply one neighboring plane on either side wherever it exists in the image.
+Compute the same second derivatives as `hessian_into` for an XY tile or full-XY slab. Supply a one-sample halo clipped at physical edges. A periodic tile must cover any wrapped axis.
 
 **Arguments**
 
 - `src` — Logical source with all interior neighbors required for the destination region.
 - `boundary` — Physical XY extension rule. The Z exterior is zero.
-- `dst` — Six separate writable fields in XX, XY, XZ, YY, YZ, ZZ order.
+- `dst` — A SymmetricMatrix2 (XX, XY, YY) or SymmetricMatrix3 (XX, XY, XZ, YY, YZ, ZZ) of matching views.
 
 #### `derivatives::Kind`
 
@@ -1911,14 +1985,16 @@ The boundary rule applies only at the physical X and Y edges. The Z derivative u
 #### `derivatives::laplacian_windowed_into`
 
 ```rust
-pub fn laplacian_windowed_into(
-    src: Window<'_, f32, 3>,
+pub fn laplacian_windowed_into<const D: usize>(
+    src: Window<'_, f32, D>,
     boundary: Boundary,
-    dst: ViewMut<'_, f32, 3>,
+    dst: ViewMut<'_, f32, D>,
 ) -> Result<(), ImageError>
+where
+    Shape<D>: Spatial<D>,
 ```
 
-Compute the Laplacian for consecutive XY planes using the same stencil as `laplacian_into`.
+Compute the Laplacian for an XY tile or full-XY slab using the same stencil as `laplacian_into`.
 
 **Arguments**
 
@@ -2140,28 +2216,59 @@ The unnormalized Sobel filter reflects the image at its edges. It computes signe
 #### `derivatives::sobel_windowed_into`
 
 ```rust
-pub fn sobel_windowed_into(
-    src: Window<'_, f32, 3>,
-    dst: ViewMut<'_, f32, 3>,
+pub fn sobel_windowed_into<const D: usize>(
+    src: Window<'_, f32, D>,
+    dst: ViewMut<'_, f32, D>,
 ) -> Result<(), ImageError>
+where
+    Shape<D>: Spatial<D>,
 ```
 
-Measure Sobel edge strength in the destination region using neighboring samples from the borrowed window. Smooth Z then Y/X for the first two differences, X then Y for the last. Reuse the same 3 by 3 neighborhood of row segments for all three.
+Measure Sobel edge strength in the destination region using neighboring samples from the borrowed window. In 2D smooth the transverse axis with `[1,2,1]/4`. In 3D smooth Z then Y/X for the first two differences, X then Y for the last. Reuse the same 3 by 3 neighborhood of row segments for all three.
 
 **Arguments**
 
 - `src` — Logical source with all interior neighbors required for the destination region.
 - `dst` — Output view defining the requested global region.
 
+#### `derivatives::Spatial`
+
+```rust
+pub trait Spatial<const D: usize> {
+    type Vector<C>;
+    type Matrix<C>;
+}
+```
+
+Associate each image rank with the matching Cartesian field types. The source shape chooses this implementation at compile time.
+
+##### `Spatial::Vector`
+
+```rust
+type Vector<C>
+```
+
+Vector2 for a plane or Vector3 for a volume.
+
+##### `Spatial::Matrix`
+
+```rust
+type Matrix<C>
+```
+
+SymmetricMatrix2 for a plane or SymmetricMatrix3 for a volume.
+
 #### `derivatives::structure_tensor_windowed_into`
 
 ```rust
-pub fn structure_tensor_windowed_into(
-    src: Window<'_, f32, 3>,
+pub fn structure_tensor_windowed_into<const D: usize>(
+    src: Window<'_, f32, D>,
     sigma: Option<(f64, usize)>,
     rho: Option<(f64, usize)>,
-    dst: SymmetricMatrix3<ViewMut<'_, f32, 3>>,
+    dst: SymmetricField<'_, D>,
 ) -> Result<(), ImageError>
+where
+    Shape<D>: Spatial<D>,
 ```
 
 Compute the structure tensor in the requested region using neighboring samples from the window. This call allocates temporary coefficients and scratch.
@@ -2173,7 +2280,7 @@ Compute the structure tensor in the requested region using neighboring samples f
 - `src` — Logical source with all interior neighbors required for the destination region.
 - `sigma` — Initial smoothing as (scale, radius) in samples. None or zero scale skips this stage.
 - `rho` — Product integration as (scale, radius) in samples. None or zero scale skips this stage.
-- `dst` — Six separate writable fields in XX, XY, XZ, YY, YZ, ZZ order.
+- `dst` — A SymmetricMatrix2 (XX, XY, YY) or SymmetricMatrix3 (XX, XY, XZ, YY, YZ, ZZ) of matching views.
 
 ```rust
 use chunkprocessing::{Shape, structure_tensor_windowed_into, SymmetricMatrix3, ViewMut, Window};
@@ -2216,76 +2323,84 @@ Prepare optional smoothing of the input (`sigma`) and gradient products (`rho`).
 ##### `StructureTensor::required_workspace`
 
 ```rust
-pub fn required_workspace(
+pub fn required_workspace<const D: usize>(
     &self,
-    domain: Shape<3>,
-    out: Region<3>,
+    domain: Shape<D>,
+    out: Region<D>,
 ) -> Result<usize, ImageError>
+where
+    Shape<D>: Spatial<D>,
 ```
 
-Return the number of Float32 scratch elements needed to emit a full-XY region.
+Return the number of Float32 scratch elements needed to emit a planar tile or full-XY slab.
 
 **Arguments**
 
 - `domain` — Full physical image shape, including parts outside the borrowed region.
-- `out` — Global full-XY output region whose depth and position determine required scratch.
+- `out` — Global output region. In 3D this must span both X and Y.
 
 ##### `StructureTensor::apply`
 
 ```rust
-pub fn apply(
+pub fn apply<const D: usize>(
     &self,
-    src: View<'_, f32, 3>,
-    dst: SymmetricMatrix3<ViewMut<'_, f32, 3>>,
+    src: View<'_, f32, D>,
+    dst: SymmetricField<'_, D>,
 ) -> Result<(), ImageError>
+where
+    Shape<D>: Spatial<D>,
 ```
 
-Compute the six structure tensor components for a complete image.
+Compute the three or six independent tensor components for a complete image.
 
-This temporarily allocates `Self::required_workspace` Float32 elements. The gradient fields alone occupy three full volumes. For bounded slabs use `Self::apply_windowed` with caller storage.
+This temporarily allocates `Self::required_workspace` Float32 elements. Planar scratch holds rolling rows. In 3D the gradients occupy three full volumes. For bounded slabs use `Self::apply_windowed` with caller storage.
 
 **Arguments**
 
-- `src` — Complete input image in ZYX order.
-- `dst` — Six writable images with the same shape in XX, XY, XZ, YY, YZ, ZZ order.
+- `src` — Complete input image in YX or ZYX order.
+- `dst` — A SymmetricMatrix2 (XX, XY, YY) or SymmetricMatrix3 (XX, XY, XZ, YY, YZ, ZZ) of matching views.
 
 ##### `StructureTensor::apply_with_workspace`
 
 ```rust
-pub fn apply_with_workspace(
+pub fn apply_with_workspace<const D: usize>(
     &self,
-    src: View<'_, f32, 3>,
+    src: View<'_, f32, D>,
     work: &mut [f32],
-    dst: SymmetricMatrix3<ViewMut<'_, f32, 3>>,
+    dst: SymmetricField<'_, D>,
 ) -> Result<(), ImageError>
+where
+    Shape<D>: Spatial<D>,
 ```
 
-Compute the six components of the structure tensor using caller-provided scratch.
+Compute the structure tensor using caller-provided scratch.
 
 **Arguments**
 
 - `src` — Complete input view in logical array order. The last axis is X.
 - `work` — Float32 elements from required_workspace for the domain and output region.
-- `dst` — Six separate writable fields in XX, XY, XZ, YY, YZ, ZZ order.
+- `dst` — A SymmetricMatrix2 (XX, XY, YY) or SymmetricMatrix3 (XX, XY, XZ, YY, YZ, ZZ) of matching views.
 
 ##### `StructureTensor::apply_windowed`
 
 ```rust
-pub fn apply_windowed(
+pub fn apply_windowed<const D: usize>(
     &self,
-    src: Window<'_, f32, 3>,
+    src: Window<'_, f32, D>,
     work: &mut [f32],
-    dst: SymmetricMatrix3<ViewMut<'_, f32, 3>>,
+    dst: SymmetricField<'_, D>,
 ) -> Result<(), ImageError>
+where
+    Shape<D>: Spatial<D>,
 ```
 
-Compute the structure tensor for a slab, writing its six components to independent buffers covering the same XY planes. All six views must have the same origin and shape.
+Compute the structure tensor for a planar tile or a slab of full XY planes. All views must have the same origin and shape. Supply a halo of the two active radii plus one sample, clipped only at physical edges.
 
 **Arguments**
 
 - `src` — Logical source with all interior neighbors required for the destination region.
 - `work` — Float32 elements from required_workspace for the domain and output region.
-- `dst` — Six separate writable fields in XX, XY, XZ, YY, YZ, ZZ order.
+- `dst` — A SymmetricMatrix2 (XX, XY, YY) or SymmetricMatrix3 (XX, XY, XZ, YY, YZ, ZZ) of matching views.
 
 #### `derivatives::WideSobel`
 
@@ -2780,10 +2895,10 @@ Invert a batch of complex spectra, dividing each signal by its length.
 
 **Whole images and shared types** · [Streaming and advanced use](#geometry-for-streaming)
 
-- [CriticalKind](#geometrycriticalkind) · [CriticalPoint](#geometrycriticalpoint) · [Draw](#geometrydraw) · [intersect_curves](#geometryintersect_curves)
-- [intersect_line_surface](#geometryintersect_line_surface) · [intersect_line_triangle](#geometryintersect_line_triangle) · [intersect_lines](#geometryintersect_lines) · [intersect_surfaces](#geometryintersect_surfaces)
-- [intersect_triangles](#geometryintersect_triangles) · [Length](#geometrylength) · [SurfaceArea](#geometrysurfacearea) · [ZOrder](#geometryzorder)
-- [ZSpan](#geometryzspan)
+- [CriticalKind](#geometrycriticalkind) · [CriticalPoint](#geometrycriticalpoint) · [CriticalPoint2](#geometrycriticalpoint2) · [Draw](#geometrydraw)
+- [intersect_curves](#geometryintersect_curves) · [intersect_line_surface](#geometryintersect_line_surface) · [intersect_line_triangle](#geometryintersect_line_triangle) · [intersect_lines](#geometryintersect_lines)
+- [intersect_surfaces](#geometryintersect_surfaces) · [intersect_triangles](#geometryintersect_triangles) · [Length](#geometrylength) · [SurfaceArea](#geometrysurfacearea)
+- [ZOrder](#geometryzorder) · [ZSpan](#geometryzspan)
 
 ### `geometry::CriticalKind`
 
@@ -2801,8 +2916,8 @@ pub enum CriticalKind {
 Select the polarity of a grid search or describe a stationary point’s Hessian. Grid searches accept Unknown, Maximum and Minimum. Hessian classification always returns a measured kind, including Degenerate for a zero eigenvalue.
 
 - `Unknown` — Accept either strict peak or strict trough, with an absolute threshold.
-- `Maximum` — All three Hessian eigenvalues are negative.
-- `Minimum` — All three Hessian eigenvalues are positive.
+- `Maximum` — All Hessian eigenvalues are negative.
+- `Minimum` — All Hessian eigenvalues are positive.
 - `Saddle` — The Hessian has both positive and negative eigenvalues.
 - `Degenerate` — At least one Hessian eigenvalue is zero to working precision. The cutoff is 128 times Float64 epsilon times the largest absolute eigenvalue.
 
@@ -2822,6 +2937,22 @@ A stationary location with the eigenvalues of the sampled intensity Hessian.
 - `position` — Fractional XYZ sample coordinates relative to the global image origin.
 - `eigenvalues` — Interpolated Hessian eigenvalues in descending algebraic order.
 - `kind` — Local classification using the signs of the three eigenvalues.
+
+### `geometry::CriticalPoint2`
+
+```rust
+pub struct CriticalPoint2 {
+    pub position: Point2<f64>,
+    pub eigenvalues: [f64; 2],
+    pub kind: CriticalKind,
+}
+```
+
+A stationary point of an XY image classified by the interpolated Hessian.
+
+- `position` — Subpixel XY coordinates in sample units with the first center at (0,0).
+- `eigenvalues` — Two principal curvatures in descending algebraic order.
+- `kind` — Local behavior inferred from the curvature signs.
 
 ### `geometry::Draw`
 
@@ -3458,10 +3589,10 @@ Find the principal directions and their variances from the accumulated covarianc
 ### `median::median_into`
 
 ```rust
-pub fn median_into<T: MedianSample>(
-    src: View<'_, T, 3>,
+pub fn median_into<T: MedianSample, const D: usize>(
+    src: View<'_, T, D>,
     radius: usize,
-    dst: ViewMut<'_, T, 3>,
+    dst: ViewMut<'_, T, D>,
 ) -> Result<(), ImageError>
 ```
 
@@ -3476,11 +3607,11 @@ Filter an image by the median with zero exterior, skipping singleton axes. The c
 ### `median::median_with_boundary_into`
 
 ```rust
-pub fn median_with_boundary_into<T: MedianSample>(
-    src: View<'_, T, 3>,
+pub fn median_with_boundary_into<T: MedianSample, const D: usize>(
+    src: View<'_, T, D>,
     radius: usize,
     boundary: Boundary<T>,
-    dst: ViewMut<'_, T, 3>,
+    dst: ViewMut<'_, T, D>,
 ) -> Result<(), ImageError>
 ```
 
@@ -3505,11 +3636,11 @@ Rust infers the sample and output types from your views. When writing a generic 
 #### `median::median_output_into`
 
 ```rust
-pub fn median_output_into<T: MedianSample, U: MedianOutput<T>>(
-    src: View<'_, T, 3>,
+pub fn median_output_into<T: MedianSample, U: MedianOutput<T>, const D: usize>(
+    src: View<'_, T, D>,
     radius: usize,
     boundary: Boundary<T>,
-    dst: ViewMut<'_, U, 3>,
+    dst: ViewMut<'_, U, D>,
 ) -> Result<(), ImageError>
 ```
 
@@ -3547,12 +3678,12 @@ Select each median in the input type and convert once. Use `median_scratch_len_f
 #### `median::median_output_with_workspace_into`
 
 ```rust
-pub fn median_output_with_workspace_into<T: MedianSample, U: MedianOutput<T>>(
-    src: View<'_, T, 3>,
+pub fn median_output_with_workspace_into<T: MedianSample, U: MedianOutput<T>, const D: usize>(
+    src: View<'_, T, D>,
     radius: usize,
     boundary: Boundary<T>,
     work: &mut [T],
-    dst: ViewMut<'_, U, 3>,
+    dst: ViewMut<'_, U, D>,
 ) -> Result<(), ImageError>
 ```
 
@@ -3592,7 +3723,7 @@ Filter one XY plane by the median of its spatial neighborhoods, using zero beyon
 
 ```rust
 pub fn median_preferred_scratch_len<T: MedianSample>(
-    shape: Shape<3>,
+    shape: impl Into<Shape<3>>,
     radius: usize,
 ) -> Result<usize, ImageError>
 ```
@@ -3641,8 +3772,8 @@ Return a conservative median scratch length for a full cube when the image shape
 #### `median::median_scratch_len_for`
 
 ```rust
-pub fn median_scratch_len_for(
-    shape: Shape<3>,
+pub fn median_scratch_len_for<const D: usize>(
+    shape: Shape<D>,
     radius: usize,
 ) -> Result<usize, ImageError>
 ```
@@ -3701,12 +3832,12 @@ Compute neighborhood medians in the requested region, applying the selected boun
 #### `median::median_with_boundary_with_workspace_into`
 
 ```rust
-pub fn median_with_boundary_with_workspace_into<T: MedianSample>(
-    src: View<'_, T, 3>,
+pub fn median_with_boundary_with_workspace_into<T: MedianSample, const D: usize>(
+    src: View<'_, T, D>,
     radius: usize,
     boundary: Boundary<T>,
     work: &mut [T],
-    dst: ViewMut<'_, T, 3>,
+    dst: ViewMut<'_, T, D>,
 ) -> Result<(), ImageError>
 ```
 
@@ -3723,11 +3854,11 @@ Filter the image by the exact neighborhood median using the chosen boundary rule
 #### `median::median_with_workspace_into`
 
 ```rust
-pub fn median_with_workspace_into<T: MedianSample>(
-    src: View<'_, T, 3>,
+pub fn median_with_workspace_into<T: MedianSample, const D: usize>(
+    src: View<'_, T, D>,
     radius: usize,
     work: &mut [T],
-    dst: ViewMut<'_, T, 3>,
+    dst: ViewMut<'_, T, D>,
 ) -> Result<(), ImageError>
 ```
 
@@ -3813,7 +3944,7 @@ Copy a radius-zero result into a same-type destination.
 pub struct Ball { /* private fields */ }
 ```
 
-A filled ball that defines the neighborhood for dilation and erosion. By default the neighborhood extends in X, Y and Z. Samples outside the image count as zero. You can reuse the same ball across pixel types.
+A filled ball that defines the neighborhood for dilation and erosion. A YX image uses a disk. A ZYX volume uses a ball even at depth one. Samples outside the image count as zero. You can reuse the same ball across pixel types.
 
 Use `ball.xy()` to filter each plane of a volume as a separate 2D image. The exact ball becomes a disk of the same radius. For example, dilating a single bright voxel with a radius of one reaches its four immediate neighbors in the same plane. The 3D ball also reaches the voxels directly above and below it.
 
@@ -3871,10 +4002,10 @@ For `ball.approximate()`, each directional line is projected onto the XY plane. 
 #### `Ball::minimum`
 
 ```rust
-pub fn minimum<T: GreySample>(
+pub fn minimum<T: GreySample, const D: usize>(
     &self,
-    src: View<'_, T, 3>,
-    dst: ViewMut<'_, T, 3>,
+    src: View<'_, T, D>,
+    dst: ViewMut<'_, T, D>,
 ) -> Result<(), ImageError>
 ```
 
@@ -3890,10 +4021,10 @@ For pooled storage use `Self::apply_with_workspace` with `Operation::Minimum`.
 #### `Ball::maximum`
 
 ```rust
-pub fn maximum<T: GreySample>(
+pub fn maximum<T: GreySample, const D: usize>(
     &self,
-    src: View<'_, T, 3>,
-    dst: ViewMut<'_, T, 3>,
+    src: View<'_, T, D>,
+    dst: ViewMut<'_, T, D>,
 ) -> Result<(), ImageError>
 ```
 
@@ -3909,10 +4040,10 @@ For pooled storage use `Self::apply_with_workspace` with `Operation::Maximum`.
 #### `Ball::erode`
 
 ```rust
-pub fn erode<T: GreySample>(
+pub fn erode<T: GreySample, const D: usize>(
     &self,
-    src: View<'_, T, 3>,
-    dst: ViewMut<'_, T, 3>,
+    src: View<'_, T, D>,
+    dst: ViewMut<'_, T, D>,
 ) -> Result<(), ImageError>
 ```
 
@@ -3928,10 +4059,10 @@ For pooled storage use `Self::apply_with_workspace` with `Operation::Minimum`.
 #### `Ball::dilate`
 
 ```rust
-pub fn dilate<T: GreySample>(
+pub fn dilate<T: GreySample, const D: usize>(
     &self,
-    src: View<'_, T, 3>,
-    dst: ViewMut<'_, T, 3>,
+    src: View<'_, T, D>,
+    dst: ViewMut<'_, T, D>,
 ) -> Result<(), ImageError>
 ```
 
@@ -3947,10 +4078,10 @@ For pooled storage use `Self::apply_with_workspace` with `Operation::Dilation`.
 #### `Ball::open`
 
 ```rust
-pub fn open<T: GreySample>(
+pub fn open<T: GreySample, const D: usize>(
     &self,
-    src: View<'_, T, 3>,
-    dst: ViewMut<'_, T, 3>,
+    src: View<'_, T, D>,
+    dst: ViewMut<'_, T, D>,
 ) -> Result<(), ImageError>
 ```
 
@@ -3966,10 +4097,10 @@ For pooled storage use `Self::apply_with_workspace` with `Operation::Opening`.
 #### `Ball::close`
 
 ```rust
-pub fn close<T: GreySample>(
+pub fn close<T: GreySample, const D: usize>(
     &self,
-    src: View<'_, T, 3>,
-    dst: ViewMut<'_, T, 3>,
+    src: View<'_, T, D>,
+    dst: ViewMut<'_, T, D>,
 ) -> Result<(), ImageError>
 ```
 
@@ -3985,10 +4116,10 @@ For pooled storage use `Self::apply_with_workspace` with `Operation::Closing`.
 #### `Ball::white_tophat`
 
 ```rust
-pub fn white_tophat<T: GreySample>(
+pub fn white_tophat<T: GreySample, const D: usize>(
     &self,
-    src: View<'_, T, 3>,
-    dst: ViewMut<'_, T, 3>,
+    src: View<'_, T, D>,
+    dst: ViewMut<'_, T, D>,
 ) -> Result<(), ImageError>
 ```
 
@@ -4004,10 +4135,10 @@ For pooled storage use `Self::apply_with_workspace` with `Operation::WhiteTophat
 #### `Ball::black_tophat`
 
 ```rust
-pub fn black_tophat<T: GreySample>(
+pub fn black_tophat<T: GreySample, const D: usize>(
     &self,
-    src: View<'_, T, 3>,
-    dst: ViewMut<'_, T, 3>,
+    src: View<'_, T, D>,
+    dst: ViewMut<'_, T, D>,
 ) -> Result<(), ImageError>
 ```
 
@@ -4263,9 +4394,9 @@ Replace each sample with the lowest value within one step along the selected axe
 ### `morphology::Rectangle`
 
 ```rust
-pub struct Rectangle<T> {
-    pub size: [usize; 3],
-    pub anchor: [usize; 3],
+pub struct Rectangle<T, const D: usize = 3> {
+    pub size: [usize; D],
+    pub anchor: [usize; D],
     pub boundary: Boundary<T>,
 }
 ```
@@ -4284,7 +4415,7 @@ rect.dilate(src, ViewMut::new(&mut out, shape)?)?;
 assert_eq!(out, [2, 7, 7, 5]); // true
 ```
 
-- `size` — Positive widths of the rectangle in ZYX order.
+- `size` — Positive widths of the rectangle in YX or ZYX order.
 - `anchor` — Zero-based position of the center vote along each axis.
 - `boundary` — Border rule at the physical domain.
 
@@ -4295,8 +4426,8 @@ assert_eq!(out, [2, 7, 7, 5]); // true
 ```rust
 pub fn minimum(
     &self,
-    src: View<'_, T, 3>,
-    dst: ViewMut<'_, T, 3>,
+    src: View<'_, T, D>,
+    dst: ViewMut<'_, T, D>,
 ) -> Result<(), ImageError>
 ```
 
@@ -4314,8 +4445,8 @@ For pooled storage use `Self::apply_with_workspace` with `Operation::Minimum`.
 ```rust
 pub fn maximum(
     &self,
-    src: View<'_, T, 3>,
-    dst: ViewMut<'_, T, 3>,
+    src: View<'_, T, D>,
+    dst: ViewMut<'_, T, D>,
 ) -> Result<(), ImageError>
 ```
 
@@ -4333,8 +4464,8 @@ For pooled storage use `Self::apply_with_workspace` with `Operation::Maximum`.
 ```rust
 pub fn erode(
     &self,
-    src: View<'_, T, 3>,
-    dst: ViewMut<'_, T, 3>,
+    src: View<'_, T, D>,
+    dst: ViewMut<'_, T, D>,
 ) -> Result<(), ImageError>
 ```
 
@@ -4352,8 +4483,8 @@ For pooled storage use `Self::apply_with_workspace` with `Operation::Minimum`.
 ```rust
 pub fn dilate(
     &self,
-    src: View<'_, T, 3>,
-    dst: ViewMut<'_, T, 3>,
+    src: View<'_, T, D>,
+    dst: ViewMut<'_, T, D>,
 ) -> Result<(), ImageError>
 ```
 
@@ -4371,8 +4502,8 @@ For pooled storage use `Self::apply_with_workspace` with `Operation::Dilation`.
 ```rust
 pub fn open(
     &self,
-    src: View<'_, T, 3>,
-    dst: ViewMut<'_, T, 3>,
+    src: View<'_, T, D>,
+    dst: ViewMut<'_, T, D>,
 ) -> Result<(), ImageError>
 ```
 
@@ -4390,8 +4521,8 @@ For pooled storage use `Self::apply_with_workspace` with `Operation::Opening`.
 ```rust
 pub fn close(
     &self,
-    src: View<'_, T, 3>,
-    dst: ViewMut<'_, T, 3>,
+    src: View<'_, T, D>,
+    dst: ViewMut<'_, T, D>,
 ) -> Result<(), ImageError>
 ```
 
@@ -4409,8 +4540,8 @@ For pooled storage use `Self::apply_with_workspace` with `Operation::Closing`.
 ```rust
 pub fn white_tophat(
     &self,
-    src: View<'_, T, 3>,
-    dst: ViewMut<'_, T, 3>,
+    src: View<'_, T, D>,
+    dst: ViewMut<'_, T, D>,
 ) -> Result<(), ImageError>
 ```
 
@@ -4428,8 +4559,8 @@ For pooled storage use `Self::apply_with_workspace` with `Operation::WhiteTophat
 ```rust
 pub fn black_tophat(
     &self,
-    src: View<'_, T, 3>,
-    dst: ViewMut<'_, T, 3>,
+    src: View<'_, T, D>,
+    dst: ViewMut<'_, T, D>,
 ) -> Result<(), ImageError>
 ```
 
@@ -4495,11 +4626,11 @@ Compute signed distances within the specified band. Reserve one Float64 field an
 #### `Ball::apply`
 
 ```rust
-pub fn apply<T: GreySample>(
+pub fn apply<T: GreySample, const D: usize>(
     &self,
-    src: View<'_, T, 3>,
+    src: View<'_, T, D>,
     op: Operation,
-    dst: ViewMut<'_, T, 3>,
+    dst: ViewMut<'_, T, D>,
 ) -> Result<(), ImageError>
 ```
 
@@ -4514,52 +4645,52 @@ Filter the whole image, reserving only the scratch required by this operation. M
 #### `Ball::apply_packed`
 
 ```rust
-pub fn apply_packed(
+pub fn apply_packed<const D: usize>(
     self,
-    src: BinaryView<'_, 3>,
+    src: BinaryView<'_, D>,
     filter: BinaryFilter,
-    dst: BinaryViewMut<'_, 3>,
+    dst: BinaryViewMut<'_, D>,
 ) -> Result<(), ImageError>
 ```
 
-Filter a packed mask, reserving at most one temporary packed volume.
+Filter a packed mask, reserving at most one temporary packed image.
 
 **Arguments**
 
 - `src` — Packed UInt64 rows with low X in the low bits and zero high padding.
 - `filter` — Binary operation, including the order of its erosion and dilation passes.
-- `dst` — Packed volume with the same logical shape as `src`.
+- `dst` — Packed image with the same logical shape as `src`.
 
 #### `Ball::apply_packed_with_workspace`
 
 ```rust
-pub fn apply_packed_with_workspace(
+pub fn apply_packed_with_workspace<const D: usize>(
     self,
-    src: BinaryView<'_, 3>,
+    src: BinaryView<'_, D>,
     filter: BinaryFilter,
     scratch: &mut [u64],
-    dst: BinaryViewMut<'_, 3>,
+    dst: BinaryViewMut<'_, D>,
 ) -> Result<(), ImageError>
 ```
 
-Filter a packed binary volume with this ball without expanding it to a byte mask. Both views must use packed `u64` storage and agree on every pixel extent. Mismatched layouts return `ImageError::Layout` and insufficient scratch returns `ImageError::Workspace` before any writes. For streaming use `Self::passes` and `BallPass::apply`.
+Filter a packed binary image with this ball without expanding it to a byte mask. Both views must use packed `u64` storage and agree on every pixel extent. Mismatched layouts return `ImageError::Layout` and insufficient scratch returns `ImageError::Workspace` before any writes. For streaming use `Self::passes` and `BallPass::apply`.
 
 **Arguments**
 
 - `src` — Packed UInt64 rows with low X in the low bits and zero high padding.
 - `filter` — Binary operation, including the order of its erosion and dilation passes.
 - `scratch` — Separate `u64` buffer sized by `Self::packed_workspace_len`. Identity needs no scratch.
-- `dst` — Packed volume with the same logical shape as `src`.
+- `dst` — Packed image with the same logical shape as `src`.
 
 #### `Ball::apply_with_workspace`
 
 ```rust
-pub fn apply_with_workspace<T: GreySample>(
+pub fn apply_with_workspace<T: GreySample, const D: usize>(
     &self,
-    src: View<'_, T, 3>,
+    src: View<'_, T, D>,
     op: Operation,
     work: &mut [T],
-    dst: ViewMut<'_, T, 3>,
+    dst: ViewMut<'_, T, D>,
 ) -> Result<(), ImageError>
 ```
 
@@ -4609,10 +4740,10 @@ Iterate over the elements that compose this ball in dilation order. Use `Self::p
 #### `Ball::packed_workspace_len`
 
 ```rust
-pub fn packed_workspace_len(
+pub fn packed_workspace_len<const D: usize>(
     self,
     filter: BinaryFilter,
-    shape: Shape<3>,
+    shape: Shape<D>,
 ) -> Result<usize, ImageError>
 ```
 
@@ -4641,10 +4772,10 @@ Return the passes needed to apply this binary filter in execution order. An empt
 #### `Ball::required_workspace`
 
 ```rust
-pub fn required_workspace(
+pub fn required_workspace<const D: usize>(
     &self,
     op: Operation,
-    shape: Shape<3>,
+    shape: Shape<D>,
 ) -> Result<usize, ImageError>
 ```
 
@@ -5248,15 +5379,15 @@ Find the local minimum within one sample along the selected axes, reflecting onl
 #### `morphology::Neighborhood`
 
 ```rust
-pub struct Neighborhood<'a, T> {
-    pub offsets: &'a [[i32; 3]],
+pub struct Neighborhood<'a, T, const D: usize = 3> {
+    pub offsets: &'a [[i32; D]],
     pub boundary: Boundary<T>,
 }
 ```
 
 A borrowed list of active footprint offsets and a border policy.
 
-- `offsets` — Active displacements from the anchor in ZYX order.
+- `offsets` — Active displacements from the anchor in YX or ZYX order.
 - `boundary` — Border rule at the physical domain.
 
 **Streaming and advanced methods** · [`Neighborhood::apply`](#neighborhoodapply) · [`Neighborhood::required_workspace`](#neighborhoodrequired_workspace) · [`Neighborhood::apply_with_workspace`](#neighborhoodapply_with_workspace) · [`Neighborhood::rank`](#neighborhoodrank) · [`Neighborhood::rank_with_workspace`](#neighborhoodrank_with_workspace) · [`Neighborhood::structured_workspace_len`](#neighborhoodstructured_workspace_len) · [`Neighborhood::structured`](#neighborhoodstructured) · [`Neighborhood::structured_with_workspace`](#neighborhoodstructured_with_workspace) · [`Neighborhood::structured_wide`](#neighborhoodstructured_wide) · [`Neighborhood::structured_wide_with_workspace`](#neighborhoodstructured_wide_with_workspace)
@@ -5266,9 +5397,9 @@ A borrowed list of active footprint offsets and a border policy.
 ```rust
 pub fn apply(
     &self,
-    src: View<'_, T, 3>,
+    src: View<'_, T, D>,
     op: Operation,
-    dst: ViewMut<'_, T, 3>,
+    dst: ViewMut<'_, T, D>,
 ) -> Result<(), ImageError>
 ```
 
@@ -5285,8 +5416,8 @@ Filter the whole image, reserving only the scratch required by this operation. M
 ```rust
 pub fn minimum(
     &self,
-    src: View<'_, T, 3>,
-    dst: ViewMut<'_, T, 3>,
+    src: View<'_, T, D>,
+    dst: ViewMut<'_, T, D>,
 ) -> Result<(), ImageError>
 ```
 
@@ -5304,8 +5435,8 @@ For pooled storage use `Self::apply_with_workspace` with `Operation::Minimum`.
 ```rust
 pub fn maximum(
     &self,
-    src: View<'_, T, 3>,
-    dst: ViewMut<'_, T, 3>,
+    src: View<'_, T, D>,
+    dst: ViewMut<'_, T, D>,
 ) -> Result<(), ImageError>
 ```
 
@@ -5323,8 +5454,8 @@ For pooled storage use `Self::apply_with_workspace` with `Operation::Maximum`.
 ```rust
 pub fn erode(
     &self,
-    src: View<'_, T, 3>,
-    dst: ViewMut<'_, T, 3>,
+    src: View<'_, T, D>,
+    dst: ViewMut<'_, T, D>,
 ) -> Result<(), ImageError>
 ```
 
@@ -5342,8 +5473,8 @@ For pooled storage use `Self::apply_with_workspace` with `Operation::Minimum`.
 ```rust
 pub fn dilate(
     &self,
-    src: View<'_, T, 3>,
-    dst: ViewMut<'_, T, 3>,
+    src: View<'_, T, D>,
+    dst: ViewMut<'_, T, D>,
 ) -> Result<(), ImageError>
 ```
 
@@ -5361,8 +5492,8 @@ For pooled storage use `Self::apply_with_workspace` with `Operation::Dilation`.
 ```rust
 pub fn open(
     &self,
-    src: View<'_, T, 3>,
-    dst: ViewMut<'_, T, 3>,
+    src: View<'_, T, D>,
+    dst: ViewMut<'_, T, D>,
 ) -> Result<(), ImageError>
 ```
 
@@ -5380,8 +5511,8 @@ For pooled storage use `Self::apply_with_workspace` with `Operation::Opening`.
 ```rust
 pub fn close(
     &self,
-    src: View<'_, T, 3>,
-    dst: ViewMut<'_, T, 3>,
+    src: View<'_, T, D>,
+    dst: ViewMut<'_, T, D>,
 ) -> Result<(), ImageError>
 ```
 
@@ -5399,8 +5530,8 @@ For pooled storage use `Self::apply_with_workspace` with `Operation::Closing`.
 ```rust
 pub fn white_tophat(
     &self,
-    src: View<'_, T, 3>,
-    dst: ViewMut<'_, T, 3>,
+    src: View<'_, T, D>,
+    dst: ViewMut<'_, T, D>,
 ) -> Result<(), ImageError>
 ```
 
@@ -5418,8 +5549,8 @@ For pooled storage use `Self::apply_with_workspace` with `Operation::WhiteTophat
 ```rust
 pub fn black_tophat(
     &self,
-    src: View<'_, T, 3>,
-    dst: ViewMut<'_, T, 3>,
+    src: View<'_, T, D>,
+    dst: ViewMut<'_, T, D>,
 ) -> Result<(), ImageError>
 ```
 
@@ -5437,8 +5568,8 @@ For pooled storage use `Self::apply_with_workspace` with `Operation::BlackTophat
 ```rust
 pub fn median(
     &self,
-    src: View<'_, T, 3>,
-    dst: ViewMut<'_, T, 3>,
+    src: View<'_, T, D>,
+    dst: ViewMut<'_, T, D>,
 ) -> Result<(), ImageError>
 ```
 
@@ -5457,7 +5588,7 @@ For pooled storage use `Self::apply_with_workspace` with `Operation::Median`.
 pub fn required_workspace(
     &self,
     op: Operation,
-    shape: Shape<3>,
+    shape: Shape<D>,
 ) -> Result<usize, ImageError>
 ```
 
@@ -5473,10 +5604,10 @@ Return the number of scratch elements needed to filter an image of this shape wi
 ```rust
 pub fn apply_with_workspace(
     &self,
-    src: View<'_, T, 3>,
+    src: View<'_, T, D>,
     op: Operation,
     work: &mut [T],
-    dst: ViewMut<'_, T, 3>,
+    dst: ViewMut<'_, T, D>,
 ) -> Result<(), ImageError>
 ```
 
@@ -5494,9 +5625,9 @@ Filter the complete image with the selected neighborhood operation, writing to a
 ```rust
 pub fn rank<U: RankOutput<T>>(
     &self,
-    src: View<'_, T, 3>,
+    src: View<'_, T, D>,
     op: Operation,
-    dst: ViewMut<'_, U, 3>,
+    dst: ViewMut<'_, U, D>,
 ) -> Result<(), ImageError>
 ```
 
@@ -5513,10 +5644,10 @@ Select a footprint rank and convert once to the output type.
 ```rust
 pub fn rank_with_workspace<U: RankOutput<T>>(
     &self,
-    src: View<'_, T, 3>,
+    src: View<'_, T, D>,
     op: Operation,
     work: &mut [T],
-    dst: ViewMut<'_, U, 3>,
+    dst: ViewMut<'_, U, D>,
 ) -> Result<(), ImageError>
 ```
 
@@ -5535,7 +5666,7 @@ Select a minimum, maximum or median within each footprint before converting the 
 pub fn structured_workspace_len(
     &self,
     op: Operation,
-    shape: Shape<3>,
+    shape: Shape<D>,
 ) -> Result<usize, ImageError>
 ```
 
@@ -5551,10 +5682,10 @@ Return the number of scratch elements needed for a structuring element with a he
 ```rust
 pub fn structured(
     &self,
-    src: View<'_, T, 3>,
+    src: View<'_, T, D>,
     op: Operation,
     heights: &[f64],
-    dst: ViewMut<'_, T, 3>,
+    dst: ViewMut<'_, T, D>,
 ) -> Result<(), ImageError>
 ```
 
@@ -5572,11 +5703,11 @@ Filter with non-flat structural heights and a temporary rolling cache.
 ```rust
 pub fn structured_with_workspace(
     &self,
-    src: View<'_, T, 3>,
+    src: View<'_, T, D>,
     op: Operation,
     heights: &[f64],
     work: &mut [T],
-    dst: ViewMut<'_, T, 3>,
+    dst: ViewMut<'_, T, D>,
 ) -> Result<(), ImageError>
 ```
 
@@ -5595,10 +5726,10 @@ Apply a non-flat morphological filter by adjusting each neighboring value by its
 ```rust
 pub fn structured_wide(
     &self,
-    src: View<'_, T, 3>,
+    src: View<'_, T, D>,
     op: Operation,
     heights: &[i64],
-    dst: ViewMut<'_, T, 3>,
+    dst: ViewMut<'_, T, D>,
 ) -> Result<(), ImageError>
 where
     T: Into<i64> + TryFrom<i64>,
@@ -5618,11 +5749,11 @@ Apply non-flat morphology with a temporary Int64 cache for exact intermediate re
 ```rust
 pub fn structured_wide_with_workspace(
     &self,
-    src: View<'_, T, 3>,
+    src: View<'_, T, D>,
     op: Operation,
     heights: &[i64],
     work: &mut [i64],
-    dst: ViewMut<'_, T, 3>,
+    dst: ViewMut<'_, T, D>,
 ) -> Result<(), ImageError>
 where
     T: Into<i64> + TryFrom<i64>,
@@ -5678,9 +5809,9 @@ Float storage with NaN-propagating rank operations and signed-zero order.
 ```rust
 pub fn apply(
     &self,
-    src: View<'_, T, 3>,
+    src: View<'_, T, D>,
     op: Operation,
-    dst: ViewMut<'_, T, 3>,
+    dst: ViewMut<'_, T, D>,
 ) -> Result<(), ImageError>
 ```
 
@@ -5697,10 +5828,10 @@ Filter the whole image, reserving only the scratch required by this operation. M
 ```rust
 pub fn apply_ordered<U: RankOutput<T>>(
     &self,
-    src: View<'_, T, 3>,
+    src: View<'_, T, D>,
     op: Operation,
-    passes: [(usize, Boundary<T>); 3],
-    dst: ViewMut<'_, U, 3>,
+    passes: [(usize, Boundary<T>); D],
+    dst: ViewMut<'_, U, D>,
 ) -> Result<(), ImageError>
 ```
 
@@ -5718,11 +5849,11 @@ Filter in the requested axis order with a separate boundary rule per pass.
 ```rust
 pub fn apply_ordered_with_workspace<U: RankOutput<T>>(
     &self,
-    src: View<'_, T, 3>,
+    src: View<'_, T, D>,
     op: Operation,
-    passes: [(usize, Boundary<T>); 3],
+    passes: [(usize, Boundary<T>); D],
     work: &mut [T],
-    dst: ViewMut<'_, U, 3>,
+    dst: ViewMut<'_, U, D>,
 ) -> Result<(), ImageError>
 ```
 
@@ -5741,10 +5872,10 @@ Apply rectangular extrema in the given axis permutation, with an independent bor
 ```rust
 pub fn apply_with_workspace(
     &self,
-    src: View<'_, T, 3>,
+    src: View<'_, T, D>,
     op: Operation,
     work: &mut [T],
-    dst: ViewMut<'_, T, 3>,
+    dst: ViewMut<'_, T, D>,
 ) -> Result<(), ImageError>
 ```
 
@@ -5762,9 +5893,9 @@ Filter the complete image with the selected neighborhood operation, writing to a
 ```rust
 pub fn rank<U: RankOutput<T>>(
     &self,
-    src: View<'_, T, 3>,
+    src: View<'_, T, D>,
     op: Operation,
-    dst: ViewMut<'_, U, 3>,
+    dst: ViewMut<'_, U, D>,
 ) -> Result<(), ImageError>
 ```
 
@@ -5781,10 +5912,10 @@ Select rectangular extrema and convert once to the output type.
 ```rust
 pub fn rank_with_workspace<U: RankOutput<T>>(
     &self,
-    src: View<'_, T, 3>,
+    src: View<'_, T, D>,
     op: Operation,
     work: &mut [T],
-    dst: ViewMut<'_, U, 3>,
+    dst: ViewMut<'_, U, D>,
 ) -> Result<(), ImageError>
 ```
 
@@ -5803,7 +5934,7 @@ Select rectangular extrema in the source type and convert at the final store.
 pub fn required_workspace(
     &self,
     op: Operation,
-    shape: Shape<3>,
+    shape: Shape<D>,
 ) -> Result<usize, ImageError>
 ```
 
@@ -7416,7 +7547,8 @@ Merge the next partial summary in logical order, checking count overflow.
 - [OrderedSample](#typesorderedsample) · [Point2](#typespoint2) · [Point3](#typespoint3) · [RankOutput](#typesrankoutput)
 - [Region](#typesregion) · [SaturatingFrom](#typessaturatingfrom) · [Scalar](#typesscalar) · [Shape](#typesshape)
 - [SurfaceMesh](#typessurfacemesh) · [SymmetricMatrix2](#typessymmetricmatrix2) · [SymmetricMatrix3](#typessymmetricmatrix3) · [Triangle](#typestriangle)
-- [Unary](#typesunary) · [Vector3](#typesvector3) · [View](#typesview) · [ViewMut](#typesviewmut)
+- [Unary](#typesunary) · [Vector2](#typesvector2) · [Vector3](#typesvector3) · [View](#typesview)
+- [ViewMut](#typesviewmut)
 
 ### `types::Affine2`
 
@@ -9103,6 +9235,75 @@ Single-input pointwise Float32 transform.
 - `ShiftScale` — Add the first parameter and multiply by the second.
 - `Invert` — Subtract each sample from the supplied maximum.
 
+### `types::Vector2`
+
+```rust
+#[repr(transparent)]
+pub struct Vector2<C>(pub [C; 2]);
+```
+
+A vector or two independent component fields in Cartesian X, Y order. For an image gradient, supply X and Y destinations with the same YX shape.
+
+#### `Vector2::magnitude_into`
+
+```rust
+pub fn magnitude_into(self, dst: &mut [f32]) -> Result<(), ImageError>
+```
+
+Write the Euclidean length of each XY vector to an equally long destination.
+
+#### `Vector2::squared_magnitude_into`
+
+```rust
+pub fn squared_magnitude_into(self, dst: &mut [f32]) -> Result<(), ImageError>
+```
+
+Write the sum of squared XY components for each vector without taking a square root.
+
+#### `Vector2::dot_into`
+
+```rust
+pub fn dot_into(
+    self,
+    reference: Vector2<f32>,
+    dst: &mut [f32],
+) -> Result<(), ImageError>
+```
+
+Dot each XY vector with one finite reference vector. All buffers must have equal lengths.
+
+#### `Vector2::project_into`
+
+```rust
+pub fn project_into(
+    self,
+    basis: Matrix2<f32>,
+    dst: Vector2<&mut [f32]>,
+) -> Result<(), ImageError>
+```
+
+Apply a finite two-row matrix to an XY field, writing one independent buffer per row.
+
+#### `Vector2::as_slices`
+
+```rust
+pub fn as_slices<T>(&self) -> Vector2<&[T]>
+where
+    C: AsRef<[T]>,
+```
+
+Borrow the Cartesian component buffers without copying any samples.
+
+#### `Vector2::as_mut_slices`
+
+```rust
+pub fn as_mut_slices<T>(&mut self) -> Vector2<&mut [T]>
+where
+    C: AsMut<[T]>,
+```
+
+Lend the component buffers to a kernel as independent writable slices.
+
 ### `types::Vector3`
 
 ```rust
@@ -9253,7 +9454,7 @@ where
     C: AsRef<[T]>,
 ```
 
-Borrow the X, Y and Z component buffers without copying any samples.
+Borrow the Cartesian component buffers without copying any samples.
 
 #### `Vector3::as_mut_slices`
 
@@ -9263,7 +9464,7 @@ where
     C: AsMut<[T]>,
 ```
 
-Lend the three component buffers to a kernel as independent writable slices.
+Lend the component buffers to a kernel as independent writable slices.
 
 ### `types::View`
 
@@ -9273,7 +9474,7 @@ pub struct View<'a, T, const D: usize> { /* private fields */ }
 
 Borrow a 1D–4D image for reading, with optional gaps between rows, planes or volumes.
 
-**Streaming and advanced methods** · [`View::surface_caps_into`](#viewsurface_caps_into) · [`View::zero_lines_into`](#viewzero_lines_into) · [`View::fast_extrema_into`](#viewfast_extrema_into) · [`View::scale_extrema_into`](#viewscale_extrema_into) · [`View::extrema_into`](#viewextrema_into) · [`View::marching_tetrahedra_padded`](#viewmarching_tetrahedra_padded) · [`View::marching_tetrahedra_padded_into`](#viewmarching_tetrahedra_padded_into) · [`View::zero_surface_into`](#viewzero_surface_into) · [`View::marching_tetrahedra_into`](#viewmarching_tetrahedra_into) · [`View::hessian_at_into`](#viewhessian_at_into) · [`View::accumulate_histogram_into`](#viewaccumulate_histogram_into) · [`View::accumulate_binned_into`](#viewaccumulate_binned_into) · [`View::strided`](#viewstrided)
+**Streaming and advanced methods** · [`View::surface_caps_into`](#viewsurface_caps_into) · [`View::zero_lines_into`](#viewzero_lines_into) · [`View::fast_extrema_into`](#viewfast_extrema_into) · [`View::scale_extrema_into`](#viewscale_extrema_into) · [`View::fast_extrema_into (2D)`](#viewfast_extrema_into-2d) · [`View::scale_extrema_into (2D)`](#viewscale_extrema_into-2d) · [`View::extrema_into`](#viewextrema_into) · [`View::extrema_into (2D)`](#viewextrema_into-2d) · [`View::marching_tetrahedra_padded`](#viewmarching_tetrahedra_padded) · [`View::marching_tetrahedra_padded_into`](#viewmarching_tetrahedra_padded_into) · [`View::zero_surface_into`](#viewzero_surface_into) · [`View::marching_tetrahedra_into`](#viewmarching_tetrahedra_into) · [`View::hessian_at_into`](#viewhessian_at_into) · [`View::hessian_at_into (2D)`](#viewhessian_at_into-2d) · [`View::accumulate_histogram_into`](#viewaccumulate_histogram_into) · [`View::accumulate_binned_into`](#viewaccumulate_binned_into) · [`View::strided`](#viewstrided)
 
 #### `View::surface_caps`
 
@@ -9348,6 +9549,31 @@ Find strict peaks and troughs at one scale of a 3D response pyramid. Return zero
 - `upper` — Next volume, or None at the last scale. Supply at least one adjacent scale.
 - `contrast` — Inclusive, finite, nonnegative lower bound on absolute response.
 
+#### `View::fast_extrema (2D)`
+
+```rust
+pub fn fast_extrema(
+    self,
+    kind: CriticalKind,
+    threshold: f64,
+) -> Result<Vec<Point2<usize>>, ImageError>
+```
+
+Find strict peaks or troughs relative to eight XY neighbors, excluding the border. The inclusive threshold is a minimum for peaks, a maximum for troughs, or a minimum absolute response for Unknown. Ties reject a candidate.
+
+#### `View::scale_extrema (2D)`
+
+```rust
+pub fn scale_extrema(
+    self,
+    lower: Option<View<'_, f32, 2>>,
+    upper: Option<View<'_, f32, 2>>,
+    contrast: f64,
+) -> Result<Vec<Point2<usize>>, ImageError>
+```
+
+Find strict spatial extrema that also beat all nine neighbors in each adjacent scale. Supply at least one adjacent packed XY image and a finite nonnegative minimum absolute contrast.
+
 #### `View::extrema`
 
 ```rust
@@ -9368,6 +9594,14 @@ let hits = View::new(&data, Shape::new([4; 3])?)?.extrema()?;
 assert_eq!(hits[0].position.xyz(), [1.25, 1.5, 1.75]); // true
 assert_eq!(hits[0].kind, CriticalKind::Minimum); // true
 ```
+
+#### `View::extrema (2D)`
+
+```rust
+pub fn extrema(self) -> Result<Vec<CriticalPoint2>, ImageError>
+```
+
+Find isolated zeros of the interpolated XY gradient in a packed image. Search both triangles of every interior cell and classify each hit once. Images smaller than four samples on either axis have no interior cells.
 
 #### `View::zero_surface`
 
@@ -9406,6 +9640,17 @@ Evaluate the centered Hessian at a fractional location in a scalar volume. Only 
 
 - `self` — Contiguous origin-zero ZYX scalar samples, with at least four per axis.
 - `point` — Global XYZ position in the closed interval [1, length − 2] on each axis.
+
+#### `View::hessian_at (2D)`
+
+```rust
+pub fn hessian_at(
+    self,
+    point: Point2<f64>,
+) -> Result<SymmetricMatrix2<f64>, ImageError>
+```
+
+Interpolate the XY Hessian over the same triangular cells used by the stationary point detector. Supply finite sample coordinates in the closed interior [1,width−2] × [1,height−2]. The packed image must span at least four samples on each axis.
 
 #### `View::histogram_into`
 
@@ -9748,8 +9993,9 @@ Return the global region covered by this view.
 ### Types for streaming
 
 - [BinaryPlaneWindow](#typesbinaryplanewindow) · [Halo](#typeshalo) · [PlaneWindow](#typesplanewindow) · [View::accumulate_binned_into](#viewaccumulate_binned_into)
-- [View::accumulate_histogram_into](#viewaccumulate_histogram_into) · [View::extrema_into](#viewextrema_into) · [View::fast_extrema_into](#viewfast_extrema_into) · [View::hessian_at_into](#viewhessian_at_into)
-- [View::marching_tetrahedra_into](#viewmarching_tetrahedra_into) · [View::marching_tetrahedra_padded](#viewmarching_tetrahedra_padded) · [View::marching_tetrahedra_padded_into](#viewmarching_tetrahedra_padded_into) · [View::scale_extrema_into](#viewscale_extrema_into)
+- [View::accumulate_histogram_into](#viewaccumulate_histogram_into) · [View::extrema_into](#viewextrema_into) · [View::extrema_into (2D)](#viewextrema_into-2d) · [View::fast_extrema_into](#viewfast_extrema_into)
+- [View::fast_extrema_into (2D)](#viewfast_extrema_into-2d) · [View::hessian_at_into](#viewhessian_at_into) · [View::hessian_at_into (2D)](#viewhessian_at_into-2d) · [View::marching_tetrahedra_into](#viewmarching_tetrahedra_into)
+- [View::marching_tetrahedra_padded](#viewmarching_tetrahedra_padded) · [View::marching_tetrahedra_padded_into](#viewmarching_tetrahedra_padded_into) · [View::scale_extrema_into](#viewscale_extrema_into) · [View::scale_extrema_into (2D)](#viewscale_extrema_into-2d)
 - [View::strided](#viewstrided) · [View::surface_caps_into](#viewsurface_caps_into) · [View::zero_lines_into](#viewzero_lines_into) · [View::zero_surface_into](#viewzero_surface_into)
 - [ViewMut::strided](#viewmutstrided) · [Window](#typeswindow)
 
@@ -10054,6 +10300,18 @@ Scan a full volume for subpixel stationary points using fixed output storage.
 - `first_cell` — Start at zero, then resume at `ExtremaBatch::next_cell`.
 - `dst` — Space for at least six `CriticalPoint` records. Discard failed batches.
 
+#### `View::extrema_into (2D)`
+
+```rust
+pub fn extrema_into<D: From<CriticalPoint2>>(
+    self,
+    first_cell: usize,
+    dst: &mut [D],
+) -> Result<ExtremaBatch, ImageError>
+```
+
+Write subpixel XY extrema and saddles in YX cell order without allocating. Start with `first_cell = 0` and resume at the returned `next_cell`. Reserve at least two records in `dst`. Discard partial output on error.
+
 #### `View::fast_extrema_into`
 
 ```rust
@@ -10072,6 +10330,20 @@ Write strict voxel peaks or troughs into a reusable coordinate buffer.
 - `first_cell` — Zero or `ExtremaBatch::next_cell`, counting only interior voxels, X fastest.
 - `dst` — At least one XYZ point. Only the returned prefix changes.
 
+#### `View::fast_extrema_into (2D)`
+
+```rust
+pub fn fast_extrema_into(
+    self,
+    kind: CriticalKind,
+    threshold: f64,
+    first_cell: usize,
+    dst: &mut [Point2<usize>],
+) -> Result<ExtremaBatch, ImageError>
+```
+
+Write strict XY peaks or troughs in scan order, using the same threshold as fast_extrema. Start at zero, then pass the returned next cell. Reserve at least one point.
+
 #### `View::hessian_at_into`
 
 ```rust
@@ -10086,6 +10358,18 @@ Write the interpolated Hessian at an XYZ point into six caller-owned entries. Us
 
 - `point` — Fractional coordinates with a one-sample stencil margin.
 - `dst` — XX, XY, XZ, YY, YZ, ZZ. Unchanged on error.
+
+#### `View::hessian_at_into (2D)`
+
+```rust
+pub fn hessian_at_into(
+    self,
+    point: Point2<f64>,
+    dst: &mut [f64; 3],
+) -> Result<(), ImageError>
+```
+
+Store the interpolated Hessian at an interior XY position in XX, XY, YY order.
 
 #### `View::marching_tetrahedra_into`
 
@@ -10161,6 +10445,21 @@ Write strict scale-space extrema at this scale into a reusable coordinate buffer
 - `contrast` — Finite nonnegative absolute threshold as in `Self::scale_extrema`.
 - `first_cell` — Zero or `ExtremaBatch::next_cell` for this scale.
 - `dst` — At least one XYZ point. Only the returned prefix changes.
+
+#### `View::scale_extrema_into (2D)`
+
+```rust
+pub fn scale_extrema_into(
+    self,
+    lower: Option<View<'_, f32, 2>>,
+    upper: Option<View<'_, f32, 2>>,
+    contrast: f64,
+    first_cell: usize,
+    dst: &mut [Point2<usize>],
+) -> Result<ExtremaBatch, ImageError>
+```
+
+Write XY extrema across adjacent scales with the same contrast test as scale_extrema. Start at zero, resume at the next cell and reserve at least one point.
 
 #### `View::strided`
 

@@ -122,7 +122,7 @@ macro_rules! footprint_methods {
         /// * `src` — Complete image in ZYX order.
         /// * `dst` — Writable image with the same shape as `src`.
         #[inline]
-        pub fn $name $($generic)* (&self, src: View<T,3>, dst: ViewMut<T,3>) -> crate::region::Result<()> {
+        pub fn $name $($generic)* (&self, src: View<T,D>, dst: ViewMut<T,D>) -> crate::region::Result<()> {
             self.apply(src, Operation::$op, dst)
         }
     };
@@ -139,7 +139,7 @@ macro_rules! flat_methods {
         /// * `op` — Rank or morphological operation.
         /// * `dst` — Writable image with the same shape as `src`.
         #[inline]
-        pub fn apply $($generic)* (&self, src: View<T,3>, op: Operation, mut dst: ViewMut<T,3>) -> crate::region::Result<()> {
+        pub fn apply $($generic)* (&self, src: View<T,D>, op: Operation, mut dst: ViewMut<T,D>) -> crate::region::Result<()> {
             dense_pair(src, &mut dst)?;
             let mut work = crate::types::filled(self.required_workspace(op, src.shape())?, T::default())?;
             self.apply_with_workspace(src, op, &mut work, dst)
@@ -188,9 +188,9 @@ fn with_metadata<T: Copy>(len: usize, initial: T, run: impl FnOnce(&mut [T])) ->
     Ok(())
 }
 
-fn dense_pair<'a, 'b, T, U>(
-    src: View<'a, T, 3>,
-    dst: &'b mut ViewMut<U, 3>,
+fn dense_pair<'a, 'b, T, U, const D: usize>(
+    src: View<'a, T, D>,
+    dst: &'b mut ViewMut<U, D>,
 ) -> Result<(&'a [T], &'b mut [U])> {
     if src.shape() != dst.shape() {
         return Err(ImageError::Layout);

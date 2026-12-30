@@ -48,7 +48,7 @@ pub(crate) use scalar::{Round, Store};
 pub use symmetric_matrix::{SymmetricMatrix2, SymmetricMatrix3};
 pub use triangle::{SurfaceMesh, Triangle};
 pub(crate) use vector::check_lengths;
-pub use vector::Vector3;
+pub use vector::{Vector2, Vector3};
 pub use view::{View, ViewMut};
 pub use window::Window;
 

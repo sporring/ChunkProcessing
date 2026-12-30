@@ -258,7 +258,7 @@ fn gaussian_profiles_match_fixtures_and_partitioned_outputs() {
     let cases: Vec<Value> =
         from_str(include_str!("../../../tests/fixtures/gaussian-3d.json")).unwrap();
     for c in cases {
-        let sigma = from_value(c["sigma_zyx"].clone()).unwrap();
+        let sigma: [f64; 3] = from_value(c["sigma_zyx"].clone()).unwrap();
         let radius = from_value(c["radius_zyx"].clone()).unwrap();
         for (mode, edge, key) in [
             (

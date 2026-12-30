@@ -2,6 +2,14 @@
 
 ## 0.2.0 (unreleased)
 
+* Rust accepts [YX images](docs/API.md#two-dimensional-images-in-rust) directly
+  for convolution, smoothing, median, morphology and differential filters.
+  Use `Vector2` and `SymmetricMatrix2` for XY fields. Planar structure tensors
+  use rolling rows. Corner responses, strict peaks, scale-space peaks and
+  subpixel stationary points now have 2D forms. Existing 3D plane operations
+  and Python and .NET signatures are unchanged. Where the compiler cannot
+  infer array length, annotate parameters such as `sigma: [f64; 3]`.
+
 * Rust `Affine2` and `Affine3` now construct translations, scales,
   reflections, rotations and shears. Compose them in application order
   with `then`. Use `Mapping::from(map)` for Cartesian affine maps.

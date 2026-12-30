@@ -56,6 +56,56 @@ Some [derivative calls](#derivative-component-order) return one result
 per array axis. To use these results in Cartesian operations, reorder the
 component references. The pixels stay in place.
 
+## Two-dimensional images in Rust
+
+For a standalone XY image, give the view a shape of `[height, width]`.
+The filter uses the two spatial axes even when the data came from a stack.
+For example, a radius-one disk looks at the center and its four nearest
+neighbors. A radius-one ball on a `[1, height, width]` volume also sees
+two Z neighbors outside the volume. With zero exterior those two samples
+can erase the entire foreground during erosion.
+
+```rust
+use chunkprocessing::{Ball, ImageError, Shape, Vector2, View, ViewMut, Boundary};
+use chunkprocessing::derivatives::gradient_into;
+
+fn example() -> Result<(), ImageError> {
+    let shape = Shape::new([3, 5])?;
+    let mut mask = [0u8; 15];
+    Ball::new(1)?.erode(View::new(&[1; 15], shape)?, ViewMut::new(&mut mask, shape)?)?;
+    assert_eq!(&mask[5..10], &[0, 1, 1, 1, 0]); // true
+
+    let pixels: [f32; 15] = std::array::from_fn(|i| i as f32);
+    let mut dx = [0.; 15];
+    let mut dy = [0.; 15];
+    let dst = Vector2([ViewMut::new(&mut dx, shape)?, ViewMut::new(&mut dy, shape)?]);
+    gradient_into(View::new(&pixels, shape)?, Boundary::Nearest, dst)?;
+    assert_eq!([dx[7], dy[7]], [1., 5.]); // true
+    Ok(())
+}
+```
+
+| Task | Planar call or convention |
+|---|---|
+| Convolution and correlation | Give `Kernel::new` a YX coefficient view or pass two slices in execution order X, Y to `Kernel::separable`. |
+| Gaussian, box and median | Pass YX scales or radii to `Gaussian::new` or `convolution::Box::new`. For `median::median_into` give one radius. |
+| Morphology | `Ball` uses a disk for YX views, including packed masks. For a rectangle or sparse footprint, use YX sizes, anchors and offsets. |
+| Derivatives | `partial_into` numbers Y as 0 and X as 1. Use `Axis::X` or `Axis::Y` with `Partial`. `GaussianPartial` takes YX scales and orders. |
+| Curvature and local orientation | Pass `SymmetricMatrix2` destinations to `hessian_into` or `structure_tensor_into`. Components are XX, XY, YY. The planar Laplacian is XX + YY. |
+| Corners and stationary points | Use `harris_response2_into` or `forstner_response2_into` on the tensor. For scores, `view.fast_extrema` compares eight neighbors and `view.scale_extrema` includes adjacent scales. `view.extrema()` solves for subpixel XY stationary points and also finds saddles. |
+
+For a planar tile, pass `Window<_, 2>` to the windowed gradient, Hessian,
+Laplacian, normalized Sobel or structure tensor. Include one sample around the
+tile for the stencils and add both smoothing radii for the tensor. A periodic
+edge requires the wrapped samples. `StructureTensor::required_workspace`
+returns the number of Float32 elements needed for the requested region.
+
+An operation that takes a `PlaneWindow` can still be a 3D stencil that
+emits one XY plane. Use the full-image calls above for a standalone plane.
+The advanced 3D operator, volume-only windows and plane interfaces retain
+their existing contracts. This extension covers Rust. Check the separate
+Python and .NET references for the ranks each binding accepts.
+
 ## Rust modules
 
 Use `Shape::new([depth, height, width])?` to validate the logical dimensions

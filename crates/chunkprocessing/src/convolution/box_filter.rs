@@ -3,7 +3,7 @@ use crate::{region::Result, Boundary, ImageError, Scalar, Shape, View, ViewMut, 
 
 /// Average a rectangular neighborhood using one uniform convolution per axis.
 ///
-/// Supply the radii in ZYX order. The filter runs X, Y, then Z with Float32
+/// Supply the radii in YX or ZYX order. The filter runs X, Y and, for volumes, Z with Float32
 /// weights and sums. Integer samples round to nearest even after each pass.
 /// The divisor includes exterior samples, which default to zero.
 ///
@@ -19,12 +19,15 @@ use crate::{region::Result, Boundary, ImageError, Scalar, Shape, View, ViewMut, 
 pub struct Box(Gaussian);
 
 impl Box {
-    /// Prepare three uniform kernels for repeated use.
+    /// Prepare one uniform kernel per axis for repeated use.
     ///
-    /// * `radius` — Half widths along Z, Y and X. Each axis uses 2r + 1 taps.
-    pub fn new(radius: [usize; 3]) -> Result<Self> {
+    /// * `radius` — Half widths in YX or ZYX order. Each axis uses 2r + 1 taps.
+    pub fn new<const D: usize>(radius: [usize; D]) -> Result<Self> {
+        if !matches!(D, 2 | 3) {
+            return Err(ImageError::Rank);
+        }
         let mut weights = [Vec::new(), Vec::new(), Vec::new()];
-        for (v, r) in weights.iter_mut().zip(radius) {
+        for (v, r) in weights[3 - D..].iter_mut().zip(radius) {
             let n = r
                 .checked_mul(2)
                 .and_then(|x| x.checked_add(1))
@@ -39,7 +42,7 @@ impl Box {
         }))
     }
 
-    /// Choose how to extend the image on all three axes.
+    /// Choose how to extend the image on all axes.
     ///
     /// * `boundary` — Sampling rule, with a finite value for constant extension.
     #[must_use]
@@ -49,42 +52,47 @@ impl Box {
 
     /// Set a separate extension for each one-dimensional pass.
     ///
-    /// * `boundaries` — Physical boundary rules in ZYX order.
+    /// * `boundaries` — Physical boundary rules in YX or ZYX order.
     #[must_use]
-    pub fn boundaries(self, boundaries: [Boundary; 3]) -> Self {
+    pub fn boundaries<const D: usize>(self, boundaries: [Boundary; D]) -> Self {
+        let boundaries = crate::region::axes3(boundaries, Boundary::default());
         Self(self.0.boundaries(boundaries))
     }
 
-    /// Return the required halo radii in ZYX order.
+    /// Return the required halo radii in ZYX order, with zero Z radius for a plane.
     pub fn radii(&self) -> [usize; 3] {
         self.0.radii()
     }
 
     /// Average a complete image, allocating temporary storage for this call.
     ///
-    /// * `src` — Complete ZYX image.
+    /// * `src` — Complete YX or ZYX image.
     /// * `dst` — Writable image with the same shape and sample type.
-    pub fn convolve<T: Scalar>(&self, src: View<T, 3>, dst: ViewMut<T, 3>) -> Result<()> {
+    pub fn convolve<T: Scalar, const D: usize>(
+        &self,
+        src: View<T, D>,
+        dst: ViewMut<T, D>,
+    ) -> Result<()> {
         self.0.convolve(src, dst)
     }
 
     /// Return the number of sample elements needed for the XY plane and rolling Z buffer.
     ///
     /// * `shape` — Full physical image extent, even for a partial output.
-    pub fn required_workspace(&self, shape: Shape<3>) -> Result<usize> {
+    pub fn required_workspace<const D: usize>(&self, shape: Shape<D>) -> Result<usize> {
         self.0.required_workspace(shape)
     }
 
     /// Average a complete image using caller-owned storage.
     ///
-    /// * `src` — Complete ZYX image.
+    /// * `src` — Complete YX or ZYX image.
     /// * `work` — At least [Self::required_workspace] sample elements.
     /// * `dst` — Writable image with the same shape and sample type.
-    pub fn convolve_with_workspace<T: Scalar>(
+    pub fn convolve_with_workspace<T: Scalar, const D: usize>(
         &self,
-        src: View<T, 3>,
+        src: View<T, D>,
         work: &mut [T],
-        dst: ViewMut<T, 3>,
+        dst: ViewMut<T, D>,
     ) -> Result<()> {
         self.0.convolve_with_workspace(src, work, dst)
     }

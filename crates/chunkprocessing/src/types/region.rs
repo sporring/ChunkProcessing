@@ -209,3 +209,43 @@ impl<const D: usize> Halo<D> {
         Self { before, after }
     }
 }
+
+// Adapt spatial descriptors to existing ZYX loops. A missing axis has
+// extent one, offset zero and no filter support. Never infer rank from depth.
+#[inline]
+pub(crate) fn spatial<T: Copy, const D: usize>(a: [T; D], z: T) -> Result<[T; 3]> {
+    match *a.as_slice() {
+        [y, x] => Ok([z, y, x]),
+        [z, y, x] => Ok([z, y, x]),
+        _ => Err(ImageError::Rank),
+    }
+}
+impl<const D: usize> Shape<D> {
+    #[inline]
+    pub(crate) fn spatial(self) -> Result<Shape<3>> {
+        Ok(Shape(spatial(self.0, 1)?))
+    }
+}
+impl From<Shape<2>> for Shape<3> {
+    fn from(Shape([y, x]): Shape<2>) -> Self {
+        Shape([1, y, x])
+    }
+}
+
+// Infallible builders accept only spatial arrays.
+pub(crate) fn axes3<T: Copy, const D: usize>(a: [T; D], z: T) -> [T; 3] {
+    const { assert!(D == 2 || D == 3, "use YX or ZYX axis parameters") };
+    if D == 2 {
+        [z, a[0], a[1]]
+    } else {
+        [a[0], a[1], a[2]]
+    }
+}
+
+pub(crate) fn spatial_order<const D: usize>(axes: [usize; D]) -> Result<[usize; 3]> {
+    match *axes.as_slice() {
+        [a, b] if a < 2 && b < 2 => Ok([0, a + 1, b + 1]),
+        [a, b, c] => Ok([a, b, c]),
+        _ => Err(ImageError::Axis),
+    }
+}

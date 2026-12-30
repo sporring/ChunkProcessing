@@ -1,9 +1,10 @@
-//! Finite differences on a ZYX volume, window or plane.
+//! Finite differences on YX images, ZYX volumes and borrowed windows.
+use super::spatial::{GradientField, Spatial, SymmetricField};
 use crate::{
     convolution::{Axis, Kernel},
     region::Result,
     view::matching,
-    Boundary, ImageError, PlaneWindow, SymmetricMatrix3, Vector3, View, ViewMut, Window,
+    Boundary, ImageError, PlaneWindow, Shape, SymmetricMatrix3, Vector3, View, ViewMut, Window,
 };
 
 const FIRST: &[f32] = &[0.5, 0., -0.5];
@@ -54,18 +55,19 @@ impl Partial {
 
     /// Set exterior rules from a shared image boundary configuration.
     ///
-    /// * `boundaries` — Rules in ZYX order. Only the derivative axis needs neighbors.
+    /// * `boundaries` — Rules in YX or ZYX order. Only the derivative axis needs neighbors.
     #[must_use]
-    pub fn boundaries(self, boundaries: [Boundary; 3]) -> Self {
+    pub fn boundaries<const D: usize>(self, boundaries: [Boundary; D]) -> Self {
+        let boundaries = crate::region::axes3(boundaries, Boundary::default());
         Self(self.0.boundaries(boundaries))
     }
 
     /// Compute the partial derivative over a complete image.
     ///
-    /// * `src` — Full ZYX input image.
+    /// * `src` — Full YX or ZYX input image. Use Axis::X or Axis::Y for YX.
     /// * `dst` — Writable image with the same shape.
-    pub fn convolve(&self, src: View<f32, 3>, dst: ViewMut<f32, 3>) -> Result<()> {
-        self.convolve_windowed(matching(src, &dst)?, dst)
+    pub fn convolve<const D: usize>(&self, src: View<f32, D>, dst: ViewMut<f32, D>) -> Result<()> {
+        self.0.convolve_with_workspace(src, &mut [], dst)
     }
 
     /// Differentiate the requested region without copying the input halo.
@@ -86,7 +88,7 @@ impl Partial {
 /// # Arguments
 ///
 /// * `src` — Complete input view in logical array order. The last axis is X.
-/// * `axis` — Index in array order, 0 for Z, 1 for Y or 2 for X.
+/// * `axis` — Zero-based array axis in YX or ZYX order.
 /// * `order` — Finite difference order from 1 through 6.
 /// * `dst` — Writable view of the target shape, with one result per output position.
 ///
@@ -104,12 +106,17 @@ impl Partial {
 /// # Ok(())
 /// # }
 /// ```
-pub fn partial_into(
-    src: View<f32, 3>,
+pub fn partial_into<const D: usize>(
+    src: View<f32, D>,
     axis: usize,
     order: usize,
-    dst: ViewMut<f32, 3>,
+    dst: ViewMut<f32, D>,
 ) -> Result<()> {
+    if axis >= D {
+        return Err(ImageError::Axis);
+    }
+    let (src, dst) = (src.spatial()?, dst.spatial()?);
+    let axis = axis + (3 - D);
     partial_windowed_into(matching(src, &dst)?, axis, order, dst)
 }
 
@@ -135,7 +142,7 @@ pub fn partial_windowed_into(
     Partial::new(axis, order)?.convolve_windowed(src, dst)
 }
 
-/// Estimate how quickly image intensity changes along X, Y and Z at each voxel.
+/// Estimate the intensity gradient along X and Y, and along Z in a volume.
 ///
 /// Each component uses the centered difference `(next - previous) / 2`
 /// with unit voxel spacing. For example, if intensity increases by one
@@ -145,17 +152,24 @@ pub fn partial_windowed_into(
 ///
 /// * `src` — Complete input view in logical array order. The last axis is X.
 /// * `boundary` — Physical XY extension rule. The Z exterior is zero.
-/// * `dst` — Three output views in X, Y, Z order, all covering the same region.
-pub fn gradient_into(
-    src: View<f32, 3>,
+/// * `dst` — A Vector2 of X, Y views or a Vector3 of X, Y, Z views with the same region.
+pub fn gradient_into<const D: usize>(
+    src: View<f32, D>,
     boundary: Boundary,
-    dst: Vector3<ViewMut<f32, 3>>,
-) -> Result<()> {
-    gradient_windowed_into(matching(src, &dst.0[0])?, boundary, dst)
+    dst: GradientField<'_, D>,
+) -> Result<()>
+where
+    Shape<D>: Spatial<D>,
+{
+    gradient_windowed_into(
+        matching(src, Shape::<D>::first_vector(&dst))?,
+        boundary,
+        dst,
+    )
 }
 /// Compute the Hessian, the symmetric matrix of second derivatives of image intensity at each voxel.
 ///
-/// The diagonal entries XX, YY and ZZ measure curvature along each axis.
+/// The diagonal entries XX, YY and (in 3D) ZZ measure curvature along each axis.
 /// The mixed entries XY, XZ and YZ measure how the slope along one axis
 /// changes along another. For example, at an interior voxel the intensity
 /// function `x² + 3xy` gives XX = 2 and XY = 3.
@@ -164,15 +178,22 @@ pub fn gradient_into(
 ///
 /// * `src` — Complete input view in logical array order. The last axis is X.
 /// * `boundary` — Physical XY extension rule. The Z exterior is zero.
-/// * `dst` — Six separate writable fields in XX, XY, XZ, YY, YZ, ZZ order.
-pub fn hessian_into(
-    src: View<f32, 3>,
+/// * `dst` — A SymmetricMatrix2 (XX, XY, YY) or SymmetricMatrix3 (XX, XY, XZ, YY, YZ, ZZ) of matching views.
+pub fn hessian_into<const D: usize>(
+    src: View<f32, D>,
     boundary: Boundary,
-    dst: SymmetricMatrix3<ViewMut<f32, 3>>,
-) -> Result<()> {
-    hessian_windowed_into(matching(src, &dst.xx)?, boundary, dst)
+    dst: SymmetricField<'_, D>,
+) -> Result<()>
+where
+    Shape<D>: Spatial<D>,
+{
+    hessian_windowed_into(
+        matching(src, Shape::<D>::first_matrix(&dst))?,
+        boundary,
+        dst,
+    )
 }
-/// Compute the Laplacian by summing the X, Y and Z second derivatives at each voxel.
+/// Compute the Laplacian as XX + YY in a plane or XX + YY + ZZ in a volume.
 /// A bright peak on a darker background gives a negative response at its center.
 ///
 /// # Arguments
@@ -180,7 +201,14 @@ pub fn hessian_into(
 /// * `src` — Complete input view in logical array order. The last axis is X.
 /// * `boundary` — Physical XY extension rule. The Z exterior is zero.
 /// * `dst` — Writable view of the target shape, with one result per output position.
-pub fn laplacian_into(src: View<f32, 3>, boundary: Boundary, dst: ViewMut<f32, 3>) -> Result<()> {
+pub fn laplacian_into<const D: usize>(
+    src: View<f32, D>,
+    boundary: Boundary,
+    dst: ViewMut<f32, D>,
+) -> Result<()>
+where
+    Shape<D>: Spatial<D>,
+{
     laplacian_windowed_into(matching(src, &dst)?, boundary, dst)
 }
 
@@ -234,12 +262,12 @@ Use the adjacent planes for the Z term and zero outside the volume."
 );
 
 #[inline]
-fn first(a: f32, b: f32) -> f32 {
+pub(super) fn first(a: f32, b: f32) -> f32 {
     0.5f32.mul_add(b, -0.5 * a)
 }
 
 #[inline]
-fn second(a: f32, b: f32, c: f32) -> f32 {
+pub(super) fn second(a: f32, b: f32, c: f32) -> f32 {
     (-2f32).mul_add(b, a) + c
 }
 
@@ -352,52 +380,61 @@ fn compute<const N: usize>(
     Ok(())
 }
 
-/// Compute the same intensity gradient as [gradient_into] for a range of complete XY planes.
-/// Supply one neighboring plane on either side wherever it exists in the image.
+/// Compute the same intensity gradient as [gradient_into] for an XY tile or full-XY slab.
+/// Supply a one-sample halo clipped at physical edges. A periodic tile must cover any wrapped axis.
 ///
 /// # Arguments
 ///
 /// * `src` — Logical source with all interior neighbors required for the destination region.
 /// * `boundary` — Physical XY extension rule. The Z exterior is zero.
-/// * `dst` — Three output views in X, Y, Z order, all covering the same region.
-pub fn gradient_windowed_into(
-    src: Window<f32, 3>,
+/// * `dst` — A Vector2 of X, Y views or a Vector3 of X, Y, Z views with the same region.
+pub fn gradient_windowed_into<const D: usize>(
+    src: Window<f32, D>,
     boundary: Boundary,
-    dst: Vector3<ViewMut<f32, 3>>,
-) -> Result<()> {
-    interval(src, boundary, dst.0)
+    dst: GradientField<'_, D>,
+) -> Result<()>
+where
+    Shape<D>: Spatial<D>,
+{
+    Shape::<D>::gradient(src, boundary, dst)
 }
-/// Compute the same six second derivatives as [hessian_into] for a range of complete XY planes.
-/// Supply one neighboring plane on either side wherever it exists in the image.
+/// Compute the same second derivatives as [hessian_into] for an XY tile or full-XY slab.
+/// Supply a one-sample halo clipped at physical edges. A periodic tile must cover any wrapped axis.
 ///
 /// # Arguments
 ///
 /// * `src` — Logical source with all interior neighbors required for the destination region.
 /// * `boundary` — Physical XY extension rule. The Z exterior is zero.
-/// * `dst` — Six separate writable fields in XX, XY, XZ, YY, YZ, ZZ order.
-pub fn hessian_windowed_into(
-    src: Window<f32, 3>,
+/// * `dst` — A SymmetricMatrix2 (XX, XY, YY) or SymmetricMatrix3 (XX, XY, XZ, YY, YZ, ZZ) of matching views.
+pub fn hessian_windowed_into<const D: usize>(
+    src: Window<f32, D>,
     boundary: Boundary,
-    dst: SymmetricMatrix3<ViewMut<f32, 3>>,
-) -> Result<()> {
-    interval(src, boundary, dst.into_array())
+    dst: SymmetricField<'_, D>,
+) -> Result<()>
+where
+    Shape<D>: Spatial<D>,
+{
+    Shape::<D>::hessian(src, boundary, dst)
 }
-/// Compute the Laplacian for consecutive XY planes using the same stencil as [`laplacian_into`].
+/// Compute the Laplacian for an XY tile or full-XY slab using the same stencil as [`laplacian_into`].
 ///
 /// # Arguments
 ///
 /// * `src` — Logical source with all interior neighbors required for the destination region.
 /// * `boundary` — Physical XY extension rule. The Z exterior is zero.
 /// * `dst` — Output view defining the requested global region.
-pub fn laplacian_windowed_into(
-    src: Window<f32, 3>,
+pub fn laplacian_windowed_into<const D: usize>(
+    src: Window<f32, D>,
     boundary: Boundary,
-    dst: ViewMut<f32, 3>,
-) -> Result<()> {
-    interval(src, boundary, [dst])
+    dst: ViewMut<f32, D>,
+) -> Result<()>
+where
+    Shape<D>: Spatial<D>,
+{
+    Shape::<D>::laplacian(src, boundary, dst)
 }
 
-fn interval<const N: usize>(
+pub(super) fn interval<const N: usize>(
     src: Window<f32, 3>,
     boundary: Boundary,
     mut dst: [ViewMut<f32, 3>; N],
@@ -521,7 +558,7 @@ fn mixed(out: &mut [f32], a: &[f32], b: &[f32], c: &[f32], d: &[f32]) {
 // without writing whole derivative planes. XYZ offsets refer to the lower
 // cell layer (planes[1]) and the upper one (planes[2]).
 #[inline]
-fn wide_first(a: f64, b: f64) -> f64 {
+pub(crate) fn wide_first(a: f64, b: f64) -> f64 {
     f64::from(FIRST[0]) * b + f64::from(FIRST[2]) * a
 }
 

@@ -8,9 +8,10 @@
 //! use nearest-edge extension. Direct stencils such as [`gradient_into`]
 //! and [`hessian_into`] use Cartesian component order and explicit plane boundaries.
 //!
-//! Use [`structure_tensor_into`] for the six matrix fields or [`StructureTensor`]
+//! Use [`structure_tensor_into`] for three XY or six XYZ matrix fields or [`StructureTensor`]
 //! to reuse coefficients and workspace across windows. Score a tensor with
-//! [harris_response3_into] or [forstner_response3_into], or a Hessian with
+//! [harris_response2_into] or [forstner_response2_into] in 2D and
+//! [harris_response3_into] or [forstner_response3_into] in 3D. Score a 3D Hessian with
 //! [hessian_response3_into]. Select extrema in the score field with [crate::geometry].
 //!
 //! Use [`GaussianPartial`] for first, higher or mixed partials of a Gaussian.
@@ -22,7 +23,9 @@ mod gaussian_derivative;
 mod gaussian_integer_derivative;
 mod response;
 pub(crate) mod sobel;
+mod spatial;
 mod structure_tensor;
+pub use spatial::{GradientField, Spatial, SymmetricField};
 
 pub use crate::types::scalar::OperatorSample;
 pub use dense::{Kind, Method, Operator};
@@ -34,7 +37,8 @@ pub use finite_difference::{
 };
 pub use gaussian_derivative::GaussianPartial;
 pub use response::{
-    forstner_response3_into, harris_response3_into, hessian_response3_into, HessianResponse,
+    forstner_response2_into, forstner_response3_into, harris_response2_into, harris_response3_into,
+    hessian_response3_into, HessianResponse,
 };
 pub use sobel::{
     sobel_into, sobel_magnitude_into, sobel_wide_into, sobel_windowed_into, SobelSample, WideSobel,

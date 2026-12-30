@@ -155,11 +155,15 @@ impl<T: OperatorSample> super::smoothing::PlaneFilter<T, T> for Propagating<'_> 
 ///   Set all derivative orders to zero for smoothing.
 /// * `dst` — Writable view of the target shape, with one result per output position.
 #[inline]
-pub fn gaussian_propagate_into<T: OperatorSample>(
-    src: View<T, 3>,
+pub fn gaussian_propagate_into<T: OperatorSample, const D: usize>(
+    src: View<T, D>,
     p: &GaussianPartial,
-    dst: ViewMut<T, 3>,
+    dst: ViewMut<T, D>,
 ) -> Result<()> {
+    if D == 2 && p.sigma[0] != 0. {
+        return Err(ImageError::Axis);
+    }
+    let (src, dst) = (src.spatial()?, dst.spatial()?);
     dst.check_packed(src.shape())?;
     src.into_packed()?;
     let n = p
@@ -193,12 +197,16 @@ pub fn gaussian_propagate_into<T: OperatorSample>(
 /// * `work` — One typed line long enough for every pass after the first. Extra plane storage
 ///   may enable blocking.
 /// * `dst` — Writable view of the target shape, with one result per output position.
-pub fn gaussian_propagate_with_workspace_into<T: OperatorSample>(
-    src: View<T, 3>,
+pub fn gaussian_propagate_with_workspace_into<T: OperatorSample, const D: usize>(
+    src: View<T, D>,
     p: &GaussianPartial,
     work: &mut [T],
-    dst: ViewMut<T, 3>,
+    dst: ViewMut<T, D>,
 ) -> Result<()> {
+    if D == 2 && p.sigma[0] != 0. {
+        return Err(ImageError::Axis);
+    }
+    let (src, dst) = (src.spatial()?, dst.spatial()?);
     let shape = src.shape().extents().map(|v| v as usize);
     let dst = dst.packed_for(src.shape())?;
     let src = src.into_packed()?;
