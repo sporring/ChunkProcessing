@@ -1,5 +1,8 @@
 # Volumes and borrowed slices
 
+For 2D images and borrowed rows, use the [planar supplement](planar/README.md).
+The commands below are for the existing 3D study.
+
 Use the [manuscript runner](study/README.md) from the repository root.
 It records the source fingerprint, power readings and native binaries.
 Each invocation creates a separate evidence directory and ZIP.

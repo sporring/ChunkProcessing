@@ -84,3 +84,8 @@ path = "median/boundaries.rs"
 name = "cp-fft-forward"
 path = "fft/forward.rs"
 required-features = ["fft"]
+
+[[bin]]
+name = "cp-planar"
+path = "layout/planar/main.rs"
+required-features = ["fft"]

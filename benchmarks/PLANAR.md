@@ -47,7 +47,8 @@ M1 with the [study prerequisites](layout/study/README.md) in place.
 The runner writes timestamped measurements under `target/manuscript`.
 
 The comparison used one worker on AC power, release builds, the default
-Apple Silicon target and Rust 1.101.0. The reference was the 28 December
+Apple Silicon target and Rust 1.100.1 for the main study, as recorded in
+its host metadata. The reference was the 28 December
 development campaign with its matching FFT supplement and the 29 December
 direct-volume results. The new build used b19b744 plus the working tree.
 The traversal instrument now reads a single sample using the rank-generic
@@ -78,6 +79,14 @@ the dense shear took 5.52 ms originally, 6.51 ms before the fix and
 5.12 ms afterwards. The traversal supplement supersedes just those
 rows. Linear resize was unchanged in source and its largest slowdown
 in the repeat was 4.99%.
+
+The traversal supplement and paired diagnostics used Rust 1.101.0
+(compiler hash 4fe83d837), so the corrected traversal percentages
+relative to the main study include a compiler change. An additional
+same-compiler test at width 256 confirmed the direction of the shear
+change. The dense medians were 5.508 ms for the previous source,
+6.573 ms before correction and 4.821 ms after correction. Use the
+separate diagnostic for this comparison.
 
 Separate alternating builds on the same 32 × 128 × 128 fixtures
 did not reproduce the first run's Python threshold slowdown. Uniform
