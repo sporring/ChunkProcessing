@@ -219,4 +219,11 @@ fn main() {
             write("output", &dst, f32::to_le_bytes)
         }
     }
+    // Let the parent inspect this live process after all timed work and checks.
+    #[cfg(windows)]
+    if args.last().is_some_and(|s| s == "--wait-for-rss") {
+        println!("ready-for-rss");
+        std::io::stdout().flush().unwrap();
+        std::io::stdin().read_line(&mut String::new()).unwrap();
+    }
 }

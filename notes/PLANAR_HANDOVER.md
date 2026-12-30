@@ -55,3 +55,24 @@ suite. Record applications per second, peak live bytes and managed
 allocations. Report any difference before changing dispatch. See the
 [planar contract](../spec/operations/planar.md), [.NET reference](../docs/reference/dotnet.md)
 and [F# fixtures](../bindings/dotnet/planar.fsx). Do not publish.
+
+## ChunkProcessingReport
+
+Work in ChunkProcessingReport. Read the verified bundle
+`../ChunkProcessing/target/refresh-04471f3.zip` and its `README.md`.
+Treat the source repository and original measurements as read-only.
+Update the 3D results from the 19:34 UTC run, using `index.csv`,
+`analysis/mapping.csv`, `analysis/provenance.csv` and `results/`. Identify
+retained external comparisons by campaign. Exclude unmatched erosion.
+Keep the threshold follow-ups separate from the main sweep.
+
+Add a distinct YX section from the 19:58 UTC all-tool run. Use the
+20:29 UTC Python repeat for the six corrected planar labeling entries
+and identify it explicitly. Preserve both versions in the provenance.
+Use the 20:30 UTC Rust run only for host replication with rustc 1.101.0.
+Report per-case warm medians and launch ranges, process peak RSS and
+pixel storage separately. Explain the side-length comparison, allocation
+policies and FFT planning. Include the cases where SciPy or ITK won.
+These are M1 measurements of development sources targeting v0.2.0.
+Keep other machines' CPU probes separate. Recompute claims and captions,
+compile and inspect the figures and tables. Do not publish.

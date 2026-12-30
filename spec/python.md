@@ -40,6 +40,12 @@ nearest exterior and no prefilter. Keep the general dtype table unchanged.
 
 [Array revision 2](operations/array-round-two.md) extends the original subset below with mixed-output filters, widened Sobel, per-axis extrema, integer splines and YX measurements.
 
+Dense `label_into` validates connectivity against the original rank. Lend
+YX to the 3D labeling entry point as (1, height, width) so X stays the
+contiguous inner loop. Pass ZYX unchanged. Neither call moves samples.
+Require identical first-occurrence labels for four/eight connectivity
+and preserve the existing virtual-site convention of `edt_into`.
+
 Whole-array calls take one NumPy source per image, including images with
 a singleton dimension. For consecutive ZYX allocations use the explicit
 [window interface](bindings.md#whole-volumes-and-z-windows). Keep qim3d

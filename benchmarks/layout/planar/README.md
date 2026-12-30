@@ -19,6 +19,8 @@ are side-length controls. They have far fewer samples than the volumes.
   centre 6/32 and other weights 1/32, zero exterior. Use integer-valued
   Float32 pixels so each product and sum is exact. Retain visits 4–10.
   The 2D kernel retains the individual 3D weights and sums to 14/32.
+  MATLAB's `imfilter` requires double coefficients. Supply the same
+  exact weights and check that its input and result are single precision.
 * Float32 strict thresholds (>127 or >0.125), joint 5x5 median and
   four-connected components on ramp and uniform fixtures with zero edges.
   Keep visits 2–7. Check every mask and median bit and compare complete
@@ -44,6 +46,13 @@ and after each child, Windows mains and battery saver, and the available
 Linux power supply and profile files. On a headless Linux machine with
 no battery or profile files confirm mains power separately. No power
 readings are inferred from the absence of a file.
+
+For a Rust-only run with automatic verification and portable results,
+see the [CPU host commands](../../cpu/README.md#direct-rust-2d-measurements).
+Older Intel Macs that report AC settings without any Low Power Mode key
+record that setting as unreported. Apple Silicon still requires an explicit
+zero. The Windows Rust driver signals the parent after timed work so the
+parent can read peak working set before the process exits.
 
 ```sh
 # macOS, with a project-local study toolchain if present

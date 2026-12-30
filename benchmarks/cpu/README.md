@@ -16,6 +16,29 @@ For shared library timings see [native comparisons](NATIVE.md#commands).
 For the Ryzen and Intel Mac convolution control see
 [axis placement](NATIVE.md#axis-placement-experiment).
 
+## Direct Rust 2D measurements
+
+For a short visit to a host, run the matching command below from the
+repository root on a clean checkout. This runs the full [planar
+study](../layout/planar/README.md) for Rust alone, including all controls.
+It requires Python 3.11+, NumPy and the Rust build tools above. If NumPy
+is missing, `--setup` installs a wheel into `target/planar-python`.
+Use an interpreter with compatible wheels. Prefer Python 3.12 on older
+Intel Macs. Connect AC power, disable battery saving and pause other jobs.
+
+```sh
+py -3 -B benchmarks/cpu/planar.py --setup --store 4800hs
+python3 -B benchmarks/cpu/planar.py --setup --store epyc7643
+python3 -B benchmarks/cpu/planar.py --setup --store i5-5287u
+```
+
+The command verifies all output files and replays the summaries. Keep
+the full ZIP in `target/planar-study`. The smaller, shareable set goes
+under `benchmarks/results/cpu/<os>-<cpu>-planar-<revision>/<UTC>`.
+Review the printed Git commands and run them on the host if desired.
+The runner never stages or pushes files. Omit `--store` for local use.
+This supplements the CPU probe, which measures a different set of kernels.
+
 The default measures three independent release builds of the numerical
 core including FFTs. Storage and interop are outside the probe.
 

@@ -195,10 +195,21 @@ def power(folder, stage):
     if sys.platform == "darwin":
         status = output("pmset", "-g", "batt")
         custom = output("pmset", "-g", "custom")
-        log(folder / "power.jsonl", stage=stage, status=status, config=custom)
-        if "drawing from 'AC Power'" not in status or not re.search(
-            r"AC Power:[^:]*?lowpowermode\s+0\b", custom
-        ):
+        # Older Intel machines can omit this key from the entire pmset report.
+        unreported = (
+            platform.machine() == "x86_64"
+            and "lowpowermode" not in custom
+            and re.search(r"AC Power:\s+\w+\s+\d", custom) is not None
+        )
+        off = re.search(r"AC Power:[^:]*?lowpowermode\s+0\b", custom) is not None
+        log(
+            folder / "power.jsonl",
+            stage=stage,
+            status=status,
+            config=custom,
+            low_power="unreported" if unreported else "off" if off else "check failed",
+        )
+        if "drawing from 'AC Power'" not in status or not (off or unreported):
             raise RuntimeError("Connect AC and turn off Low Power Mode")
     elif os.name == "nt":
         import ctypes
@@ -256,16 +267,41 @@ def rss_windows(child):
     return data.peak
 
 
+def live_peak(child, log_file):
+    """Read the Windows Rust process peak after the last check, before exit."""
+    for line in child.stdout:
+        if line.strip() == b"ready-for-rss":
+            peak = rss_windows(child)
+            child.stdin.close()
+            if not peak:
+                raise RuntimeError("Missing Windows peak working set")
+            return peak
+        log_file.write(line.decode("utf-8", errors="replace").rstrip("\r\n") + "\n")
+    raise RuntimeError(f"Rust driver exited before the RSS check. See {log_file.name}")
+
+
 def launch(folder, cmd, cwd, key):
     power(folder, key + " start")
     cmd = list(map(str, cmd))
+    live = os.name == "nt" and Path(cmd[0]).name == "cp-planar.exe"
+    if live:
+        cmd.append("--wait-for-rss")
     log(folder / "commands.jsonl", key=key, command=cmd, cwd=cwd)
     path = folder / "logs" / (key + ".txt")
     with (
         path.open("w") as f,
-        subprocess.Popen(cmd, cwd=cwd, stdout=f, stderr=subprocess.STDOUT) as p,
+        subprocess.Popen(
+            cmd,
+            cwd=cwd,
+            stdin=subprocess.PIPE if live else None,
+            stdout=subprocess.PIPE if live else f,
+            stderr=subprocess.STDOUT,
+        ) as p,
     ):
-        if os.name == "nt":
+        if live:
+            peak = live_peak(p, f)
+            p.wait()
+        elif os.name == "nt":
             p.wait()
             peak = rss_windows(p)
         else:

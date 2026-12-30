@@ -1561,7 +1561,8 @@ def label_into(lib, src, connectivity, labels, parents):
     fn = getattr(lib, "cp_v1_label_" + kind)
     _check(
         fn(
-            *_object_dims(src.shape),
+            # Keep each X row contiguous. Only EDT needs a trailing virtual axis.
+            *_trailing_shape(src.shape),
             *_span(src),
             int(connectivity),
             8 * dtype.itemsize,

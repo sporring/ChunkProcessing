@@ -1,10 +1,43 @@
 """Planar rank is determined by the descriptor, including at the frame."""
 import unittest
-import numpy as np
+from unittest.mock import patch
+
 import chunkprocessing as cp
+import numpy as np
 
 
 class Planar(unittest.TestCase):
+    def test_dense_label_borrows_complete_x_rows(self):
+        src = np.array([[1, 0, 0, 1, 0], [0, 1, 0, 1, 1]], dtype="u1")
+        src.flags.writeable = False
+        lib = cp._library()
+        for connectivity, expected in [
+            (1, [[1, 0, 0, 2, 0], [0, 3, 0, 2, 2]]),
+            (2, [[1, 0, 0, 2, 0], [0, 1, 0, 2, 2]]),
+        ]:
+            for image in (src, src[None], src.reshape(2, 1, 5)):
+                labels = np.full(image.shape, -1, dtype="i4")
+                parents = np.empty(
+                    cp.label_workspace_len(image.shape, connectivity), "u4"
+                )
+                with patch.object(
+                    lib, "cp_v1_label_u8", wraps=lib.cp_v1_label_u8
+                ) as call:
+                    count = cp.label_into(image, connectivity, labels, parents)
+                self.assertEqual(call.call_count, 1)
+                args = call.call_args.args
+                self.assertEqual(
+                    args[:3], (1, 2, 5) if image.ndim == 2 else image.shape
+                )
+                self.assertEqual(
+                    (args[3], args[7], args[9]),
+                    (image.ctypes.data, labels.ctypes.data, parents.ctypes.data),
+                )
+                self.assertEqual(count, np.max(expected))
+                np.testing.assert_array_equal(labels.reshape(src.shape), expected)
+        with self.assertRaises(ValueError):
+            cp.label_into(src, 3, labels.reshape(src.shape), parents)
+
     def test_derivatives_and_tensor(self):
         y, x = np.indices((7, 9), dtype=np.float32)
         a = x + 2*y

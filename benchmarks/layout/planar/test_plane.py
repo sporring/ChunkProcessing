@@ -1,12 +1,63 @@
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import numpy as np
 from run import fixtures, log, partition, relative, summaries, summarize, verify, visits
 
 
 class Checks(unittest.TestCase):
+    def test_ac_without_power_mode_only_on_older_intel_mac(self):
+        import run
+
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            patch.object(run.sys, "platform", "darwin"),
+        ):
+            for arch, source, config, valid in (
+                ("x86_64", "AC", "AC Power:\n sleep 1", True),
+                ("x86_64", "AC", "AC Power:\n lowpowermode 1", False),
+                ("x86_64", "Battery", "AC Power:\n sleep 1", False),
+                ("x86_64", "AC", "", False),
+                ("arm64", "AC", "AC Power:\n sleep 1", False),
+                ("arm64", "AC", "AC Power:\n lowpowermode 0", True),
+            ):
+                with (
+                    patch.object(run.platform, "machine", return_value=arch),
+                    patch.object(
+                        run,
+                        "output",
+                        side_effect=[f"Now drawing from '{source} Power'", config],
+                    ),
+                ):
+                    if valid:
+                        run.power(Path(tmp), "test")
+                    else:
+                        with self.assertRaises(RuntimeError):
+                            run.power(Path(tmp), "test")
+
+    def test_live_peak_handshake(self):
+        import io
+        import subprocess
+        import sys
+
+        import run
+
+        program = "print('output'); print('ready-for-rss',flush=True); input_stream=__import__('sys').stdin.read()"
+        with (
+            subprocess.Popen(
+                [sys.executable, "-c", program],
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+            ) as child,
+            patch.object(run, "rss_windows", return_value=4096),
+        ):
+            output = io.StringIO()
+            self.assertEqual(run.live_peak(child, output), 4096)
+            self.assertEqual(output.getvalue(), "output\n")
+            self.assertEqual(child.wait(timeout=5), 0)
+
     def test_components(self):
         mask = np.array([[1, 0, 1], [1, 0, 0], [0, 1, 1]], bool)
         ok = np.array([[9, 0, 7], [9, 0, 0], [0, 5, 5]])

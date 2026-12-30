@@ -18,7 +18,8 @@ end
 f=fopen(fullfile(folder,'input'),'rb','ieee-le');
 a=fread(f,[n n],['*' kind]);
 assert(fclose(f)==0 && numel(a)==n*n)
-k=ones(3,'single')/32; k(2,2)=6/32;
+% imfilter requires double weights. The nine dyadic weights are exact.
+k=ones(3)/32; k(2,2)=6/32;
 se=strel('diamond',1);
 cut=single(0.125);
 if endsWith(name,"ramp"), cut=single(127); end
@@ -40,6 +41,7 @@ for i=1:r
         t=tic; out=imdilate(a,se); dt=toc(t);
     elseif name=="conv"
         t=tic; out=imfilter(a,k,0,'conv','same'); dt=toc(t);
+        assert(isa(out,'single'))
     elseif startsWith(name,"median")
         t=tic; out=medfilt2(a,[5 5],'zeros'); dt=toc(t);
     elseif startsWith(name,"labels")
