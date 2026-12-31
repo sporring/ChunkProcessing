@@ -1,0 +1,29 @@
+{
+  "revision": "44f5c6d576c00c5f49dc2d12ba40572adf848b94",
+  "branch": "version-0.1.1",
+  "status": "M benchmarks/cpu/intel_guarded/measure.rs\n M benchmarks/cpu/intel_guarded/run.py",
+  "core_diff_sha256": "888660d39003260effa914dccfa1b70d44b82b77b4eac742a126fa5dd38f200c",
+  "rustc": "rustc 1.101.0 (4fe83d837 2026-12-22)\nbinary: rustc\ncommit-hash: 4fe83d837d4fb63f0c49e9bf5c74ea07cb8ced25\ncommit-date: 2026-12-22\nhost: aarch64-apple-darwin\nrelease: 1.101.0\nLLVM version: 23.1.8",
+  "cargo": "cargo 1.101.0 (6b5fa4792 2026-12-16)",
+  "os": "ProductName:\t\tmacOS\nProductVersion:\t\t26.7.4\nBuildVersion:\t\t25G429",
+  "start": "Thu Dec 31 09:33:54 UTC 2026",
+  "workers": 1,
+  "build": {
+    "shipping": {
+      "core": "5693e3f6ab9e71bb62a5723c300ca5c3626becf062f085cad0b834fc9606bb53",
+      "wrapper": "0b93d60db6ad430410a94747ec7c1534b7cc0b8ccf9c1fa49e3fccf199fc236a"
+    },
+    "guarded": {
+      "core": "a8c3fc78aa0ef54e4732801a47258b6a3532e3d253de888dd16baadacb7693f4",
+      "wrapper": "4ca772d7035ad8e91e32bdb23710071b40b2547da6c6d7c8ef7dd1942b4a6672"
+    },
+    "portable": {
+      "core": "e0d979f48ee20a02b98ce8598f6c3124b441ac5cb193da2255a6a611ea3f484b",
+      "wrapper": "db0b2203e4f37d8b38a279b97ec8bf764749bbbe544a92895bf398a7b23d5f20"
+    },
+    "binary": "d298f1af844fa5f24f93f56eac3146b41245898bf0a11e69eaadffb937d314d8",
+    "baseline": "092ab2d95eb505e00aa14c81ae2ef340aa85f2cc"
+  },
+  "flags": "generic release, rustc -O callers, no extra target features",
+  "stage": "final"
+}

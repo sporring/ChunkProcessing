@@ -79,6 +79,7 @@ fn measure<T: Copy + std::fmt::Debug>(
 }
 
 fn main() {
+    #[cfg(target_arch = "x86_64")]
     assert!(is_x86_feature_detected!("avx") && is_x86_feature_detected!("fma"));
     let launch = std::env::args().nth(1).unwrap().parse().unwrap();
     println!("launch,case,depth,height,width,profile,visit,phase,position,elapsed_ns,calls,workspace_bytes,allocations,allocated_bytes,fingerprint");

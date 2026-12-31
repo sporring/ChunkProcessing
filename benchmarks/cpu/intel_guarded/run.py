@@ -3,6 +3,7 @@ import csv
 from collections import defaultdict
 import hashlib
 import json
+import platform
 from pathlib import Path
 from statistics import median
 import subprocess
@@ -36,9 +37,10 @@ def collect(out, stage):
             print("Launch", launch, flush=True)
             result = capture(exe, str(launch), stage)
             print(result if launch == 1 else result.split("\n", 1)[1], file=data, flush=True)
-    with (out / "assembly.csv").open("w") as f:
-        subprocess.run([sys.executable, "-B", Path(__file__).with_name("assembly.py")],
-                       check=True, stdout=f)
+    if platform.machine() == "x86_64":
+        with (out / "assembly.csv").open("w") as f:
+            subprocess.run([sys.executable, "-B", Path(__file__).with_name("assembly.py")],
+                           check=True, stdout=f)
 
 
 def summarize(out):

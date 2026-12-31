@@ -25,6 +25,10 @@ assert len(orders) == 54 * 9
 assert all(len(seen) == 6 for seen in orders.values())
 print("All six orders and equal call counts verified for every case and visit.")
 
+if "--no-assembly" in sys.argv:
+    print("Assembly checks omitted for this non-x86 run.")
+    sys.exit(0)
+
 assembly = rows("assembly.csv")
 for kernel, field in [
     ("axis6blocks", "packed_f32"),

@@ -5,6 +5,12 @@ Use the normal generic x86_64 Rust target and no target-feature overrides.
 The driver checks the host. The assembly report uses macOS tools.
 Use fresh result paths and keep compilation and tests separate from timings.
 
+On Apple Silicon the same paired driver compares the pre-change core,
+the current core and the current core without default features. Run the
+same build and collection commands below, then use `verify.py OUT
+--no-assembly`. The x86 assembly audit does not apply to this comparison.
+Both ARM profiles use their normal target and no x86 dispatch.
+
 ```sh
 git status --short --branch
 git rev-parse HEAD
