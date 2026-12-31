@@ -1,0 +1,16 @@
+{
+  "utc": "2026-12-31T08:06:13.564178+00:00",
+  "platform": "Linux-6.8.0-155-generic-x86_64-with-glibc2.39",
+  "arch": "x86_64",
+  "cpu": "model name\t: AMD EPYC 7643 48-Core Processor",
+  "git": "cbe7f7f489bf6ebf7f66417b5e865004a3632c1f",
+  "worker_count": 1,
+  "dirty": false,
+  "versions": {
+    "python": "3.12.3 (main, Dec 15 2026, 18:28:39) [GCC 13.3.0]",
+    "numpy": "1.26.4",
+    "rustc": "rustc 1.101.0 (4fe83d837 2026-12-22)\nbinary: rustc\ncommit-hash: 4fe83d837d4fb63f0c49e9bf5c74ea07cb8ced25\ncommit-date: 2026-12-22\nhost: x86_64-unknown-linux-gnu\nrelease: 1.101.0\nLLVM version: 23.1.8",
+    "cargo": "cargo 1.101.0 (6b5fa4792 2026-12-16)"
+  },
+  "binary_sha256": "8611959bddd8c48ec0442eede30b2501271867ee0354a8cb0324bc99a822f826"
+}
