@@ -1,0 +1,16 @@
+{
+  "utc": "2026-12-31T10:16:01.848921+00:00",
+  "platform": "macOS-26.7.4-arm64-arm-64bit-Mach-O",
+  "arch": "arm64",
+  "cpu": "Apple M1",
+  "git": "276b5493cc3475ce262b5d4231890b778d2e1a1a",
+  "worker_count": 1,
+  "dirty": false,
+  "versions": {
+    "python": "3.14.11 (main, Dec  8 2026, 12:24:15) [Clang 21.0.0 (clang-2100.4.1.1)]",
+    "numpy": "2.4.6",
+    "rustc": "rustc 1.101.0 (4fe83d837 2026-12-22)\nbinary: rustc\ncommit-hash: 4fe83d837d4fb63f0c49e9bf5c74ea07cb8ced25\ncommit-date: 2026-12-22\nhost: aarch64-apple-darwin\nrelease: 1.101.0\nLLVM version: 23.1.8",
+    "cargo": "cargo 1.101.0 (6b5fa4792 2026-12-16)"
+  },
+  "binary_sha256": "22b6f18c277609aa3f818cab3f287cda5158856063125e647bffba8aee24e0e0"
+}
