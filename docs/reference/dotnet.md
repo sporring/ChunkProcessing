@@ -2,7 +2,7 @@
 
 Import the `ChunkProcessing` namespace and use `Native` for synchronous
 numerical operations. The [API guide](../API.md) introduces the design and
-provides examples. This reference describes v0.2.0 in development, including
+provides examples. This reference describes v0.2.0, including
 the separate TIFF, Zarr and HDF5 packages.
 
 For pooled buffers, pass a span over the active elements. Keep inputs unchanged

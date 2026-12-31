@@ -2,7 +2,7 @@
 
 Import `chunkprocessing` as `cp` to use the numerical operations described here.
 The [API guide](../API.md) introduces the design and shows how to allocate outputs
-and reuse scratch. This reference covers v0.2.0 in development. For supported
+and reuse scratch. This reference covers v0.2.0. For supported
 layouts and numerical conventions, see the [Python contract](../../spec/python.md).
 
 ## Contents

@@ -4,7 +4,7 @@ ChunkProcessing provides synchronous numerical kernels for scientific images.
 The caller owns image storage, output buffers, scheduling and lifetimes.
 Kernels operate on a logical region, so the same computation can work on a
 complete image or on borrowed chunks with the required neighborhood.
-The development API supports both 2D images and 3D volumes. Many operations
+The v0.2.0 API supports both 2D images and 3D volumes. Many operations
 accept either rank, and specialized operations specify their supported
 dimensions. Image shapes use YX order and volume shapes use ZYX order,
 with X varying fastest. A standalone YX image and a ZYX volume with depth
@@ -27,7 +27,7 @@ special cases. Each reference follows the source documentation for that interfac
 - [.NET](reference/dotnet.md) lists C# declarations, overloads and storage types.
 - [TIFF, Zarr and HDF5](#readers-and-writers), with their separate interfaces.
 
-This guide describes **v0.2.0 in development**. For the released packages use
+This guide describes **v0.2.0**. For v0.1.0 packages use
 the [v0.1.0 API guide](https://github.com/sporring/ChunkProcessing/blob/v0.1.0/docs/API.md).
 The tables group operations by purpose. A dash means that the binding has no
 corresponding public call. Names on the same row can have different defaults,
@@ -914,7 +914,7 @@ fn main() -> Result<(), ImageError> {
 
 For the same maximum in .NET, use `Native.MaximumPlaneInto(depth, height, width, z, planes, dst)`.
 Each `Plane(Z, Storage, ByteLength)` names a global Z and the active prefix
-of a byte array. In development builds, use
+of a byte array. In v0.2.0, use
 `Plane(Z, Storage, ByteOffset, ByteLength)` for a plane inside a larger
 rental. Several planes can share storage. Offsets and active lengths
 count bytes and must respect sample alignment. Keep the rentals alive.
@@ -932,7 +932,7 @@ For workspace sizing in .NET, use `MedianRequirementsFor`,
 [Window contracts](../spec/windows.md) cover uneven slabs, multidimensional
 grids and missing coverage. Python accepts consecutive full-XY slabs with `cp.window`.
 
-For plane-wise binary morphology in development builds, choose
+For plane-wise binary morphology in v0.2.0, choose
 `Native.BinaryPlanXY(BinaryFilter.Erode, 1u)` or Rust
 `Ball::new(1)?.approximate().xy().passes(BinaryFilter::Erode)`. The projected signed lines read
 only the selected plane and use zero exterior in X and Y. The existing
@@ -941,7 +941,7 @@ See the [XY example](../spec/operations/binary-morphology.md#explicit-xy-project
 
 ## Whole volumes and Z windows
 
-These examples need the [development build](#build-from-source). One call
+These examples need a [v0.2.0 build](#build-from-source). One call
 writes the entire destination, which can span several planes. The caller
 chooses the output interval. Rust validates the required support.
 A one-view list uses `Window::singleton`, including when its global
@@ -1558,10 +1558,10 @@ with a contiguous, zero-origin label view. The three output tables have
 one row per requested label. Rust infers the number of coordinates from
 the view and the output rows. A plane of shape `[height, width]` gives YX
 bounds. A volume of shape `[1, height, width]` retains all three ZYX
-coordinates. Starts are inclusive and stops are exclusive. Rust supports
-one through four axes. Python accepts YX and ZYX arrays in `cp.boxes_into`.
+coordinates. Starts are inclusive and stops are exclusive. Python accepts
+YX and ZYX arrays in `cp.boxes_into`.
 
-**Six-connected plane scans (development build).** Borrow one nonzero
+**Six-connected plane scans (v0.2.0).** Borrow one nonzero
 byte mask and the previous provisional label plane. Use independently
 allocated UInt32 or UInt64 outputs with matching parent storage. Scan in
 Z order, compact each piece, then join adjacent faces in order. A late
@@ -2547,7 +2547,7 @@ owns its prefix and ranks. Call
 
 ### Histogram queries
 
-In the development build, borrow the final counts after merging partial
+In v0.2.0, borrow the final counts after merging partial
 histograms. With consecutive or uniformly spaced bins, the view computes
 coordinates during traversal. A 65,536-bin histogram saves 512 KiB if
 the caller would otherwise construct a Float64 key array.
@@ -2692,8 +2692,8 @@ ranks and restart from a valid model. See [prepared replay](../spec/operations/e
 
 ### Packed binary images
 
-Available in the development sources with matching native and managed or
-Python builds. The published 0.1.0 packages predate these calls. Ordinary
+Available in v0.2.0 with matching native and managed or Python builds.
+The 0.1.0 packages predate these calls. Ordinary
 NumPy bool and UInt8 APIs are unchanged. Keep a chain packed to save
 conversions. A single short filter can be faster on bytes.
 

@@ -229,8 +229,8 @@
   took 16.8% longer in the median across ten shapes than in earlier
   development builds. We will recheck this at the next compiler upgrade.
 
-* Development packages now identify themselves as `0.2.0.dev1` in Python
-  and `0.2.0-dev.1` in Cargo and NuGet. Python and .NET require numerical
+* Candidate packages now identify themselves as `0.2.0` in Python,
+  Cargo and NuGet. Python and .NET require numerical
   API revision 11 within ABI 3 and verify their required native exports
   during initialization. See [binding compatibility](spec/bindings.md#numerical-compatibility).
 

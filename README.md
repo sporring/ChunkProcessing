@@ -20,13 +20,13 @@ for examples in all three languages.
 **Published release [v0.1.0](https://github.com/sporring/ChunkProcessing/tree/v0.1.0)** ·
 [Installation](#installation) · [v0.1.0 API guide](https://github.com/sporring/ChunkProcessing/blob/v0.1.0/docs/API.md)
 
-**Next release v0.2.0 (in development)** · [Build from source](docs/API.md#build-from-source) ·
-[What changed](CHANGELOG.md) · [2D images](docs/API.md#two-dimensional-images)
+**Next release v0.2.0 (in preparation)** · [Build from source](docs/API.md#build-from-source) ·
+[Release history](RELEASES.md) · [Detailed changes](CHANGELOG.md) · [2D images](docs/API.md#two-dimensional-images)
 
 The examples below use v0.1.0 unless marked as development features.
 For v0.2.0 development, build the bindings and native library from the
-same checkout. Local Python builds use `0.2.0.dev1`. Cargo and NuGet use
-`0.2.0-dev.1`. Python and .NET require numerical API revision 11. Both use [ABI 3](spec/bindings.md#numerical-compatibility).
+same checkout. Local candidate builds use `0.2.0`; this version is not yet published.
+Python and .NET require numerical API revision 11. Both use [ABI 3](spec/bindings.md#numerical-compatibility).
 
 ## Installation
 

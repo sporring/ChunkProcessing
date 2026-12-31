@@ -49,7 +49,7 @@ intermediate plane and a rolling Z buffer. ZYX needs two planes here.
 | Float32 ZYX | 5.634 | 0.533 | 66,048 | 68,448 |
 | Float32 XYZ | 5.531 | 0.550 | 330,240 | 69,127 |
 
-The [differences](../results/cpu/intel-filters-2abec72/differences.csv)
+The [differences](https://github.com/sporring/ChunkProcessing/blob/084a587/benchmarks/results/cpu/intel-filters-2abec72/differences.csv)
 are between intentionally different profiles. Every build matched its
 own complete scalar expectation. The maximum absolute difference between
 Float32 ZYX and default on 512² was 3.58 × 10⁻⁷. Small differences still
@@ -73,7 +73,7 @@ runtime dispatch. Ratios are medians of paired process ratios.
 | X plane pass, three taps | 0.104 | 0.101 | 0.99× | 1.00× |
 
 1. Start with the shared Float64 smoothing and first-derivative work.
-   In [caller assembly](../results/cpu/intel-filters-2abec72/assembly.csv),
+   In [caller assembly](https://github.com/sporring/ChunkProcessing/blob/084a587/benchmarks/results/cpu/intel-filters-2abec72/assembly.csv),
    shipping `smooth_x` and `columns` had 9 and 32 static calls to
    `_fma`. The FMA build had no such calls in those symbols and emitted
    packed double FMAs. The second derivative uses a different line
@@ -94,10 +94,10 @@ guarded operations. No timings were collected on other machines.
 ## Reproduction and evidence
 
 [Instructions and protocol](intel_filters/README.md) ·
-[Builds and Git state](../results/cpu/intel-filters-2abec72/host.json) ·
-[Summary](../results/cpu/intel-filters-2abec72/summary.csv) ·
-[Per-launch medians](../results/cpu/intel-filters-2abec72/launches.csv) ·
-[Raw including warm-ups](../results/cpu/intel-filters-2abec72/raw.csv)
+[Builds and Git state](https://github.com/sporring/ChunkProcessing/blob/084a587/benchmarks/results/cpu/intel-filters-2abec72/host.json) ·
+[Summary](https://github.com/sporring/ChunkProcessing/blob/084a587/benchmarks/results/cpu/intel-filters-2abec72/summary.csv) ·
+[Per-launch medians](https://github.com/sporring/ChunkProcessing/blob/084a587/benchmarks/results/cpu/intel-filters-2abec72/launches.csv) ·
+[Raw including warm-ups](https://github.com/sporring/ChunkProcessing/blob/084a587/benchmarks/results/cpu/intel-filters-2abec72/raw.csv)
 
 Intel i5-5287U, MacBookPro12,1, 16 GiB, macOS 12.7.6, Rust 1.101.0,
 LLVM 23.1.8. AVX, AVX2, FMA, POPCNT, BMI1/2 and OSXSAVE present.
@@ -106,7 +106,7 @@ limits 100% at setup. Frequency and core placement were uncontrolled.
 The 512² default Gaussian speedup ranged from 7.20× to 12.36×.
 
 Branch `version-0.1.1`, revision `2abec72ace431b7b9885332f82a7807d5c063209`,
-dirty with the earlier [fixed convolution changes](../results/cpu/intel-fixed-b6d84e4/README.md).
+dirty with the earlier [fixed convolution changes](https://github.com/sporring/ChunkProcessing/blob/084a587/benchmarks/results/cpu/intel-fixed-b6d84e4/README.md).
 The crates diff hash was unchanged across this investigation. One worker,
 42 cases, six builds, six processes and 13,608 visits including first
 and warm-up. Smoothing and axis calls allocated zero bytes during timing.

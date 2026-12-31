@@ -46,7 +46,7 @@ prints the full commands. Use a fresh target tree when changing toolchains.
 
 ## Measurement stages
 
-The first run used the [shared changes](../../results/cpu/intel-guarded-092ab2d/shared/shared.patch)
+The first run used the [shared changes](https://github.com/sporring/ChunkProcessing/blob/084a587/benchmarks/results/cpu/intel-guarded-092ab2d/shared/shared.patch)
 on the baseline. Its command was `python3 -B "$p/run.py" "$out/shared" --shared`.
 That switch selects the smaller case set only. To reproduce that stage,
 use the baseline core plus the saved patch before building. The patch

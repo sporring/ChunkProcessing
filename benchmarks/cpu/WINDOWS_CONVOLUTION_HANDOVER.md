@@ -3,7 +3,7 @@
 Verify the guarded Float32 fixed-convolution change on the Ryzen 7 4800HS.
 The Intel Mac measured a 512² Float32 3×3 convolution at 7.03 ms before
 the change and 0.27 ms afterward. Before the change the Windows planar
-probe measured 5.39 ms. The [Intel study](../results/cpu/intel-fixed-b6d84e4/README.md)
+probe measured 5.39 ms. The [Intel study](https://github.com/sporring/ChunkProcessing/blob/084a587/benchmarks/results/cpu/intel-fixed-b6d84e4/README.md)
 contains its protocol, assembly and numerical checks.
 
 Start from the latest pulled branch containing commit `e777418`. Record

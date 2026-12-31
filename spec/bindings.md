@@ -386,6 +386,11 @@ The CSV uses ASCII identifiers, one header, no quoting and the following fields.
   radius or floor(4 sigma + 0.5). GaussianZyxInto holds Float64 weights
   during the call. For sigma [0,1,2] and default radii the peak is 208
   bytes and retained storage is zero, independent of voxel type and shape.
+- `box_taps` sums `2r + 1` across all YX or ZYX axes for `BoxInto`,
+  including axes with zero radius. Each Float64 coefficient contributes
+  eight bytes of temporary heap payload. For example, radii [0, 0] require
+  16 bytes, while [0, 1, 2] require 72 bytes. The separately supplied
+  sample scratch is a caller-owned loan and is not included in these counts.
 - `binary_lines` uses 13 for BinaryPlan or 12 for BinaryPlanXY, doubled
   for opening and closing. The managed BinaryPass array has 20 bytes per
   element on supported targets. After planning use its actual length.

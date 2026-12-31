@@ -2,19 +2,19 @@
 % The row and column values are absolute milliseconds, not speedup ratios.
 \begin{table}
 \centering
-\caption{One-worker ChunkProcessing timings in milliseconds for 512$^2$ images. Each entry is the median of three fresh process medians. Inputs and operations are identical across machines. The threshold uses a UInt16 image and byte output, the median and labelling cases use uniform inputs, and the convolution uses a 3$\times$3 Float32 kernel. FFT timings include plan and internal workspace creation. Measurements were collected on separate machines and are not same-host comparisons against other software. The Intel Mac used an earlier development checkout including the fixed-convolution change.}
+\caption{One-worker ChunkProcessing timings in milliseconds for 512$^2$ images. Each entry is the median of three fresh process medians. Inputs and operations are identical across machines. The threshold uses a UInt16 image and byte output, the median and labelling cases use uniform inputs, and the convolution uses a 3$\times$3 Float32 kernel. FFT timings include plan and internal workspace creation. Measurements were collected on separate machines and are not same-host comparisons against other software.}
 \label{tab:cross-platform-planar}
-\begin{tabular}{lrrrr}
+\begin{tabular}{lrr}
 \hline
-Operation & M1 & EPYC 7643 & Intel i5-5287U & Ryzen 7 4800HS \\
+Operation & M1 & EPYC 7643 \\
 \hline
-UInt16 threshold & 0.0086 & 0.0232 & 0.0318 & 0.0176 \\
-Float32 convolution & 0.1333 & 0.1196 & 0.2161 & 0.1518 \\
-UInt8 dilation & 0.0466 & 0.1250 & 0.1146 & 0.0824 \\
-Float32 median & 40.0291 & 42.4284 & 52.5039 & 58.5450 \\
-Connected components & 1.6183 & 1.7566 & 2.0682 & 2.5429 \\
-Real FFT forward & 0.5579 & 0.5363 & 1.1956 & 1.6096 \\
-Real FFT inverse & 0.5633 & 0.5630 & 1.0090 & 1.0996 \\
+UInt16 threshold & 0.0086 & 0.0232 \\
+Float32 convolution & 0.1333 & 0.1196 \\
+UInt8 dilation & 0.0466 & 0.1250 \\
+Float32 median & 40.0291 & 42.4284 \\
+Connected components & 1.6183 & 1.7566 \\
+Real FFT forward & 0.5579 & 0.5363 \\
+Real FFT inverse & 0.5633 & 0.5630 \\
 \hline
 \end{tabular}
 \end{table}

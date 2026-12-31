@@ -6,7 +6,7 @@ large improvements in Y/Z axis passes, Gaussian filtering, 3D Sobel and
 selected typed fixed convolutions. See the [Intel results](INTEL_GUARDED_HANDOVER.md).
 The M1 comparison found an approximately 5% slowdown for one 3D Sobel
 case, while the other measured cases were close to parity. See the
-[M1 record](../results/cpu/m1-guarded-44f5c6d/README.md).
+[M1 record](https://github.com/sporring/ChunkProcessing/blob/084a587/benchmarks/results/cpu/m1-guarded-44f5c6d/README.md).
 
 Start from the latest pulled commit. Record the revision, source changes,
 Rust version, CPU features, power settings and commands. Use AC, one

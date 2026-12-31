@@ -31,7 +31,7 @@ if __package__:
 else:
     import _native
 
-__version__ = "0.2.0.dev1"
+__version__ = "0.2.0"
 
 API_REVISION = _native.API_REVISION
 

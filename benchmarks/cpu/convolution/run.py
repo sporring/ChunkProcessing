@@ -80,7 +80,7 @@ def link(name):
 
 def inputs():
     visits = next((ROOT / "benchmarks/results/cpu").glob(
-        "macos-i5-5287u-planar-cbe7f7f/*/visits.jsonl"
+        "macos-m1-planar-276b549/*/visits.jsonl"
     ))
     checks = {}
     for line in visits.read_text().splitlines():

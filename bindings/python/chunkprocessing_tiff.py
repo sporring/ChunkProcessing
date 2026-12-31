@@ -10,7 +10,7 @@ from threading import RLock
 
 import numpy as np
 
-__version__ = "0.2.0.dev1"
+__version__ = "0.2.0"
 
 _U, _Q, _P, _N = c.c_uint32, c.c_uint64, c.c_void_p, c.c_size_t
 _TYPES = {

@@ -29,6 +29,7 @@ class Packages(unittest.TestCase):
             stem = f"chunkprocessing-{VERSION}-source"
             with zipfile.ZipFile(root / (stem + ".zip")) as archive:
                 for path in (
+                    "RELEASES.md",
                     "docs/README.md",
                     "docs/API.md",
                     "docs/reference/python.md",

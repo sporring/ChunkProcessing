@@ -1,7 +1,7 @@
 # CPU probe
 
-For the matched Intel Mac fixed convolution investigation, see the
-[measurements, assembly and reproduction commands](../results/cpu/intel-fixed-b6d84e4/README.md).
+For the archived Intel Mac fixed convolution investigation, see the
+[measurements, assembly and reproduction commands](https://github.com/sporring/ChunkProcessing/blob/084a587/benchmarks/results/cpu/intel-fixed-b6d84e4/README.md).
 
 The Intel Mac handovers cover [Gaussian smoothing and axis passes](INTEL_FILTERS_HANDOVER.md)
 and [derivatives, matrix operations, affine resampling and typed convolution](INTEL_CANDIDATES_HANDOVER.md).
@@ -144,7 +144,7 @@ before changing a kernel.
 
 On Intel macOS, compare `axis_fma_f32` below width 512 separately from
 widths 512 and above. Keep `axis3_fma_f32` as a control. The
-[v0.2.0 development measurements](../results/cpu/defaults-ad16c33.md#intel-mac)
+[v0.2.0 development measurements](https://github.com/sporring/ChunkProcessing/blob/084a587/benchmarks/results/cpu/defaults-ad16c33.md#intel-mac)
 show why a single median across widths can hide a regression.
 
 ## Protocol
@@ -250,10 +250,10 @@ one favours the candidate. Evaluate each kernel separately.
 
 ## Evidence
 
-See the [current platform baselines](../results/cpu/defaults-ad16c33.md)
-and [CPU decisions](CPU_REVIEW.md). Windows still needs a sweep with the
-current defaults. Keep the [Ryzen controls](WINDOWS_HANDOVER.md) available
-until it has been verified.
+See the [current M1 and Linux planar measurements](../layout/planar/cross-platform.tex)
+and [CPU decisions](CPU_REVIEW.md). Earlier platform studies remain in
+[Git history](https://github.com/sporring/ChunkProcessing/tree/084a587/benchmarks/results/cpu).
+Windows and Intel macOS still need a sweep with the current numerical code.
 
 ### Fixed-length portable FFT comparison
 
@@ -283,7 +283,7 @@ sensor. Record an unavailable reading explicitly.
 
 The runner saves a fresh directory under `benchmarks/results/cpu`.
 Keep the four launches, original order rotation and full matrix from the
-[Ryzen study](../results/cpu/windows-4800hs-groups-d516d7a/20261228T151119Z/README.md).
+[Ryzen study](https://github.com/sporring/ChunkProcessing/blob/084a587/benchmarks/results/cpu/windows-4800hs-groups-d516d7a/20261228T151119Z/README.md).
 Check all 8,928 visits before accepting the summary. Compare full forward
 and inverse calls on dense and separate planes at fixed length. Use the
 transfer and pre-gathered controls to interpret those times. The composed

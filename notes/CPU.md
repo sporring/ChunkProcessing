@@ -1,6 +1,10 @@
 # CPU portability and specialization
 
-The baseline is safe Rust compiled with the target's normal release settings. It already benefits from compiler vectorization. Measurements cover Apple M1 on macOS arm64 with Rust 1.100.1 and [AMD Ryzen 7 4800HS on Windows 11](../benchmarks/results/cpu/windows-4800hs-20aa80f/README.md) with Rust 1.101.0. The Windows results motivated instruction selection for short Float32 X passes.
+The platform studies linked below record past tuning decisions. Current
+planar measurements are in [the benchmark table](../benchmarks/layout/planar/cross-platform.tex).
+Windows and Intel macOS have not yet been rerun with the current code.
+
+The baseline is safe Rust compiled with the target's normal release settings. It already benefits from compiler vectorization. Measurements cover Apple M1 on macOS arm64 with Rust 1.100.1 and [AMD Ryzen 7 4800HS on Windows 11](https://github.com/sporring/ChunkProcessing/blob/084a587/benchmarks/results/cpu/windows-4800hs-20aa80f/README.md) with Rust 1.101.0. The Windows results motivated instruction selection for short Float32 X passes.
 The [AMD EPYC 7643 Linux probe](https://github.com/sporring/ChunkProcessing/blob/2bb133114d9ed87a2a5c09a572a4e0808030406b/benchmarks/results/cpu/linux-epyc7643-20e3c88/summary.csv)
 with Rust 1.101.0 motivated separate checks for stretch and byte reductions.
 
@@ -36,7 +40,7 @@ and detected features before attributing a timing difference to SIMD.
 
 ## Fixed Float32 convolution
 
-The [Intel Mac study](../benchmarks/results/cpu/intel-fixed-b6d84e4/README.md)
+The [Intel Mac study](https://github.com/sporring/ChunkProcessing/blob/084a587/benchmarks/results/cpu/intel-fixed-b6d84e4/README.md)
 found scalar `fmaf` calls inside the original generic x86-64 fixed row.
 The [fixed plane path](../crates/chunkprocessing/src/convolution/mod.rs)
 shares the short-axis AVX + FMA guard for X widths 3 and 5 that fit
@@ -125,7 +129,7 @@ All paths preserve the same tap order, edges and scratch bounds.
 ### Deferred Intel Mac optimization
 
 For v0.2.0 keep the 512-pixel cutoff. On one Core i5-5287U, the
-[default-build sweep](../benchmarks/results/cpu/defaults-ad16c33.md#intel-mac)
+[default-build sweep](https://github.com/sporring/ChunkProcessing/blob/084a587/benchmarks/results/cpu/defaults-ad16c33.md#intel-mac)
 showed a median 16.8% increase in five-tap Float32 X pass time across
 ten shapes below the cutoff. At and above it, 21 of 24 shapes improved
 against `aea0c1d` and 20 of 24 against `ae04e2a`.

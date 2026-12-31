@@ -9,7 +9,7 @@ measurements. Do not commit, push or publish.
 
 ## What we observed
 
-The [Windows sweep at fbcd91e](../results/cpu/windows-4800hs-fbcd91e/20261228T144050760169Z/summary.csv)
+The [Windows sweep at fbcd91e](https://github.com/sporring/ChunkProcessing/blob/084a587/benchmarks/results/cpu/windows-4800hs-fbcd91e/20261228T144050760169Z/summary.csv)
 used 4,099 independent signals. These are single-worker shipping-build
 medians in milliseconds, forward / normalized inverse.
 

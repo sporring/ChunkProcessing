@@ -189,10 +189,8 @@ from a planar disk, a 25-vote median or a 2D FFT.
 # Cross-platform planar timings
 
 `cross-platform.tex` reports absolute one-worker times for identical 512²
-inputs. It makes no comparison between programs on different machines. The
-Intel Mac result uses the documented earlier checkout and an uncommitted
-fixed-convolution change; it is not a measurement of the exact current revision.
-Windows has not been rerun with later sources.
+inputs. It makes no comparison between programs on different machines. The table keeps the two hosts with measurements of the current numerical code.
+Intel Mac and Windows results can be added after they are rerun.
 
 To regenerate the table from the committed summaries:
 
@@ -200,8 +198,6 @@ To regenerate the table from the committed summaries:
 python3 -B benchmarks/layout/planar/cross_platform.py \
   benchmarks/results/cpu/macos-m1-planar-276b549/20261231T101600862991Z \
   benchmarks/results/cpu/linux-epyc7643-planar-4f90f52/20261231T103005421510Z \
-  benchmarks/results/cpu/macos-i5-5287u-planar-2abec72/20261231T083515570339Z \
-  benchmarks/results/cpu/windows-4800hs-planar-4f90f52/20261231T094947313071Z \
   benchmarks/layout/planar/cross-platform.tex
 ```
 

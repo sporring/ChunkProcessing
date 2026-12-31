@@ -76,11 +76,11 @@ dispatch cost, no-FMA hardware, AMD and M1 before adoption.
 ## Evidence and limits
 
 [Commands and checks](intel_candidates/README.md) ·
-[Host and build hashes](../results/cpu/intel-candidates-2abec72/host.json) ·
-[Times and workspace](../results/cpu/intel-candidates-2abec72/summary.csv) ·
-[Launches](../results/cpu/intel-candidates-2abec72/launches.csv) ·
-[Raw visits](../results/cpu/intel-candidates-2abec72/raw.csv) ·
-[Linked assembly counts](../results/cpu/intel-candidates-2abec72/assembly.csv)
+[Host and build hashes](https://github.com/sporring/ChunkProcessing/blob/084a587/benchmarks/results/cpu/intel-candidates-2abec72/host.json) ·
+[Times and workspace](https://github.com/sporring/ChunkProcessing/blob/084a587/benchmarks/results/cpu/intel-candidates-2abec72/summary.csv) ·
+[Launches](https://github.com/sporring/ChunkProcessing/blob/084a587/benchmarks/results/cpu/intel-candidates-2abec72/launches.csv) ·
+[Raw visits](https://github.com/sporring/ChunkProcessing/blob/084a587/benchmarks/results/cpu/intel-candidates-2abec72/raw.csv) ·
+[Linked assembly counts](https://github.com/sporring/ChunkProcessing/blob/084a587/benchmarks/results/cpu/intel-candidates-2abec72/assembly.csv)
 
 Branch `version-0.1.1` at `2abec72ace431b7b9885332f82a7807d5c063209`,
 dirty including the earlier Float32 fixed-kernel work. The crates diff

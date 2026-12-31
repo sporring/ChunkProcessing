@@ -8,7 +8,7 @@ The unsmoothed 512² tensor warrants a separate regression check.
 31 December 2026 · branch `version-0.1.1` · clean start at
 `092ab2d95eb505e00aa14c81ae2ef340aa85f2cc`. Shipping includes
 the previous Float32 fixed optimization. The candidate is the local
-source diff against this revision. [Build hashes and dirty state](../results/cpu/intel-guarded-092ab2d/final/host.json)
+source diff against this revision. [Build hashes and dirty state](https://github.com/sporring/ChunkProcessing/blob/084a587/benchmarks/results/cpu/intel-guarded-092ab2d/final/host.json)
 identify the measured build. [Commands and protocol](intel_guarded/README.md)
 cover both stages. All measurements used one worker.
 
@@ -20,7 +20,7 @@ performance warning. Frequency and core placement were uncontrolled.
 
 ## What the shared code changed
 
-The [first stage](../results/cpu/intel-guarded-092ab2d/shared/summary.csv)
+The [first stage](https://github.com/sporring/ChunkProcessing/blob/084a587/benchmarks/results/cpu/intel-guarded-092ab2d/shared/summary.csv)
 guarded axis blocks, the one-coefficient row used by prepared Y/Z
 passes, paired and compact Gaussian runs and first-derivative pair
 differences. The 512² nine-tap Y pass improved 25.25× and the volume
@@ -49,9 +49,9 @@ Times are milliseconds per call. Each speedup is the median of six
 paired shipping/guarded ratios. The range gives the lowest and highest
 launch ratios. Disabled uses the candidate without default features.
 
-[All shapes including 128² and workspace](../results/cpu/intel-guarded-092ab2d/final/summary.csv)
-· [Launch medians](../results/cpu/intel-guarded-092ab2d/final/launches.csv)
-· [Raw including warm-ups](../results/cpu/intel-guarded-092ab2d/final/raw.csv)
+[All shapes including 128² and workspace](https://github.com/sporring/ChunkProcessing/blob/084a587/benchmarks/results/cpu/intel-guarded-092ab2d/final/summary.csv)
+· [Launch medians](https://github.com/sporring/ChunkProcessing/blob/084a587/benchmarks/results/cpu/intel-guarded-092ab2d/final/launches.csv)
+· [Raw including warm-ups](https://github.com/sporring/ChunkProcessing/blob/084a587/benchmarks/results/cpu/intel-guarded-092ab2d/final/raw.csv)
 
 ### 512 × 512
 
@@ -102,7 +102,7 @@ launch ratios. Disabled uses the candidate without default features.
 
 ### Repeatability and controls
 
-A [second six-launch run](../results/cpu/intel-guarded-092ab2d/repeat/summary.csv)
+A [second six-launch run](https://github.com/sporring/ChunkProcessing/blob/084a587/benchmarks/results/cpu/intel-guarded-092ab2d/repeat/summary.csv)
 used the identical executable. The 128² Float32 fixed control initially
 measured 0.87× and repeated at 1.00×. The linked targeted plane loops
 matched after normalizing addresses and excluding alignment instructions.
@@ -127,7 +127,7 @@ against the measured release cores.
 
 ## Assembly and correctness
 
-The [linked executable](../results/cpu/intel-guarded-092ab2d/final/assembly.csv)
+The [linked executable](https://github.com/sporring/ChunkProcessing/blob/084a587/benchmarks/results/cpu/intel-guarded-092ab2d/final/assembly.csv)
 contains generic and guarded symbols. Direct calls are identified using
 the Mach-O stub addresses. The shipping Gaussian columns and smooth X
 symbols have 32 and 9 static calls to `_fma`. The new guarded pair loops
@@ -139,10 +139,10 @@ have 13 packed single, 25 packed double and 45 packed double sites,
 respectively. These are counts across static branches. A call to the
 macOS library does not establish how the library implements FMA.
 
-In the [first dedicated Sobel trial](../results/cpu/intel-guarded-092ab2d/interior/assembly.csv),
+In the [first dedicated Sobel trial](https://github.com/sporring/ChunkProcessing/blob/084a587/benchmarks/results/cpu/intel-guarded-092ab2d/interior/assembly.csv),
 three outlined `sobel_at` helpers still had 42 `_fmaf` calls each.
 The interior was vectorized, yet rows on the clipped Y/Z planes still
-used these helpers. This gave [3.06×](../results/cpu/intel-guarded-092ab2d/interior/summary.csv).
+used these helpers. This gave [3.06×](https://github.com/sporring/ChunkProcessing/blob/084a587/benchmarks/results/cpu/intel-guarded-092ab2d/interior/summary.csv).
 Forcing those helpers into the guarded context leaves 42 packed and 168
 scalar single-precision FMA sites in the specialized volume function
 with zero direct library FMA calls. The fallback retains 168 `_fmaf`

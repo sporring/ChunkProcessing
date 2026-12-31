@@ -1,6 +1,6 @@
 # StackProcessing handover — adopt ChunkProcessing numerical and memory defaults
 
-## Numerical compatibility for 0.2.0-dev.1
+## Numerical compatibility for 0.2.0
 
 Rebuild the managed assembly and native library together. Select the new
 contract with `Native.ApiRevision >= 11u` in F#. Test `Native.IsAvailable`
@@ -228,6 +228,12 @@ library heap payload is zero. Keep a separate allowance for worker stacks,
 pinning and runtime overhead. FFT planning is explicitly unknown. Use
 a separate reservation or measure it before admitting the job. Storage
 adapters and older packages need their own estimates.
+
+The v0.2.0 candidate uses the `box_taps` unit for `Native.BoxInto`. Sum
+`2 * radius + 1` for every YX or ZYX axis, including zero-radius axes, and
+multiply by eight bytes. The sample scratch is a separate caller-owned loan.
+Do not treat `box_taps` as Gaussian `zyx_taps`: the latter skips zero-scale
+axes. An unrecognized unit or a missing row must remain unknown, not zero.
 
 ## Noise generators
 

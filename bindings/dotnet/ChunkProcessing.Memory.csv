@@ -27,7 +27,7 @@ Native.AxisInputRange,query,exact,one,0,0,-
 Native.BinaryPlan,plan,upper,binary_lines,20,20,-
 Native.BinaryPlanXY,plan,upper,binary_lines,20,20,-
 Native.BoundingBoxesInto,apply,exact,one,0,0,-
-Native.BoxInto,apply,exact,zyx_taps,8,0,-
+Native.BoxInto,apply,exact,box_taps,8,0,-
 Native.CastInto,apply,exact,one,0,0,-
 Native.ClampExtendedInto,apply,exact,one,0,0,-
 Native.ClampInto,apply,exact,one,0,0,-

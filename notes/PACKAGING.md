@@ -1,8 +1,11 @@
 # Candidate packages
 
+For the specific 0.2.0 release, including the GitHub workflow and registry
+steps, follow [RELEASING-0.2.0.md](RELEASING-0.2.0.md).
+
 The next release target is **v0.2.0**. The four development wheels use
-`0.2.0.dev1`. Cargo, NuGet, the source ZIP and candidate directory use
-`0.2.0-dev.1`. The builder derives the Python spelling from Cargo and pins
+`0.2.0`. Cargo, NuGet, the source ZIP and candidate directory use
+`0.2.0`. The builder derives the Python spelling from Cargo and pins
 optional dependencies to the matching package version. Stable version
 numbers are identical across registries. Keep local builds isolated
 from registry caches. The published release remains `0.1.0`.
@@ -82,9 +85,9 @@ For a Python 3.12 virtual environment with NumPy installed, choose a
 numerical-only installation, independent storage module or combination.
 
 ```sh
-python -m pip install --no-index --find-links "$feed" "chunkprocessing==0.2.0.dev1"
-python -m pip install --no-index --find-links "$feed" "chunkprocessing-tiff==0.2.0.dev1"
-python -m pip install --no-index --find-links "$feed" "chunkprocessing[tiff,zarr,hdf5]==0.2.0.dev1"
+python -m pip install --no-index --find-links "$feed" "chunkprocessing==0.2.0"
+python -m pip install --no-index --find-links "$feed" "chunkprocessing-tiff==0.2.0"
+python -m pip install --no-index --find-links "$feed" "chunkprocessing[tiff,zarr,hdf5]==0.2.0"
 ```
 
 A .NET project can reference just the required packages. NuGet resolves
@@ -92,7 +95,7 @@ the native asset through the application dependency manifest. For example,
 the following gives the application Zarr and computation.
 
 ```sh
-dotnet add MyApp.csproj package ChunkProcessing.Zarr --version 0.2.0-dev.1 --source "$feed"
+dotnet add MyApp.csproj package ChunkProcessing.Zarr --version 0.2.0 --source "$feed"
 ```
 
 Use a clean Python environment and a fresh NuGet cache when changing builds
@@ -114,12 +117,12 @@ if [ "$(uname -s)" = Linux ]; then
     build/pack-env/bin/python -m pip install --only-binary=:all: auditwheel==6.8.2 patchelf==0.19.3.0
 fi
 build/pack-env/bin/python -B distribution/build.py --storage
-feed="$PWD/build/packages/0.2.0-dev.1-all"
+feed="$PWD/build/packages/0.2.0-all"
 ```
 
 On Windows use Scripts/python.exe under the environment. Without
 `--storage` the build needs no TIFF checkout and outputs numerical-only
-packages to `build/packages/0.2.0-dev.1`. A local build covers the current host.
+packages to `build/packages/0.2.0`. A local build covers the current host.
 The source ZIP contains the corresponding working sources and build scripts.
 Keep it with the packages. It is not a pip source distribution. For the
 full build, obtain the same external TIFF fork beside the extracted tree.
@@ -178,12 +181,9 @@ when configuring the registries.
 * Configure [PyPI Trusted Publishing](https://docs.pypi.org/trusted-publishers/adding-a-publisher/)
   for **each** of the four Python distributions above. Use owner `sporring`,
   repository `ChunkProcessing`, workflow filename `publish.yml` and
-  the environment from the table. For new names use
-  [pending publishers](https://docs.pypi.org/trusted-publishers/creating-a-project-through-oidc/).
-  PyPI requires a [unique pending configuration](https://github.com/pypi/warehouse/blob/main/warehouse/oidc/models/github.py#L379-L389)
-  across owner, repository, workflow and environment. With three pending
-  slots, register the core and up to two add-ons now. Keep the remaining
-  environment ready. No PyPI username or token is needed.
+  the environment from the table. These four projects already exist, so
+  check the publishers on each existing project. Pending publishers are for
+  new project names. No PyPI username or token is needed.
 * Set up [NuGet Trusted Publishing](https://learn.microsoft.com/en-us/nuget/nuget-org/trusted-publishing)
   for the same repository and workflow filename with environment `nuget`.
   Set the GitHub environment variable `NUGET_USER` to the NuGet account's
@@ -194,19 +194,17 @@ when configuring the registries.
 
 ### Publish only with release authorization
 
-For the first PyPI release use two **fresh** manual dispatches on the
-same main commit with the same candidate run ID. Publish `core` first and
-verify that all four core wheels are on PyPI. First use converts its
-pending publisher to a regular publisher, freeing a slot. Register the
-remaining add-on and check all three storage registrations before
-publishing `storage`. This second dispatch excludes the core. Reserve
-`all` for later PyPI versions. NuGet always uses `all`.
+For 0.2.0, use `all` for one PyPI dispatch, or use two **fresh** dispatches
+with `core` and then `storage` for a staged release. Use the same main
+commit and candidate run ID. Check the core wheels before dispatching storage.
+The storage scope excludes the core. NuGet always uses `all`.
 
-| Registry | Scope | Upload | Confirmation for 0.1.0 |
+| Registry | Scope | Upload | Confirmation for 0.2.0 |
 |---|---|---|---|
-| pypi | core | 4 wheels | `PUBLISH pypi core 0.1.0` |
-| pypi | storage | 12 wheels | `PUBLISH pypi storage 0.1.0` |
-| nuget | all | 4 packages | `PUBLISH nuget 0.1.0` |
+| pypi | core | 4 wheels | `PUBLISH pypi core 0.2.0` |
+| pypi | storage | 12 wheels | `PUBLISH pypi storage 0.2.0` |
+| pypi | all | 16 wheels | `PUBLISH pypi 0.2.0` |
+| nuget | all | 4 packages | `PUBLISH nuget 0.2.0` |
 
 For a complete PyPI release use `PUBLISH pypi VERSION` with the actual
 version. A nonempty mismatch fails. Review

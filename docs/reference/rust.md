@@ -7,7 +7,7 @@ and provide the required neighboring samples. The destination identifies
 the region to write.
 The caller controls buffer lifetimes and schedules each synchronous call.
 
-This reference describes the v0.2.0 development crate with the `fft` feature
+This reference describes the v0.2.0 crate with the `fft` feature
 enabled. Each module starts with whole-image operations and shared types.
 Follow **Streaming and advanced use** for windows, plane batches, slabs, incremental
 operations, reusable plans and workspace sizing. Whole-image calls manage scratch automatically.

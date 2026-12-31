@@ -1,9 +1,8 @@
 # Candidate package contract
 
 The development line targets ChunkProcessing 0.2.0, including FFT.
-Use `0.2.0-dev.1` in Cargo and NuGet and `0.2.0.dev1` for Python modules,
-wheel metadata, filenames and extras. The package builder derives the
-Python spelling from the Cargo prerelease. Stable versions are identical.
+Use `0.2.0` in Cargo, NuGet, Python modules, wheel metadata, filenames
+and extras. This is a release candidate until it is published.
 All four components share the version. Keep the .NET assembly identity
 independent of the file and package versions. The [numerical compatibility
 contract](bindings.md#numerical-compatibility) governs native selection. The

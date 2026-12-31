@@ -7,8 +7,8 @@ the complete output before comparing timings.
 
 | Question | Start here |
 |---|---|
-| Which CPU paths work best on this host? | [Cross-platform probe](cpu/README.md) and [current baselines](results/cpu/defaults-ad16c33.md) |
-| What still needs Windows verification? | [Platform decisions](cpu/CPU_REVIEW.md) and [Ryzen measurements](results/cpu/) |
+| Which CPU paths work best on this host? | [Cross-platform probe](cpu/README.md) and [current planar results](layout/planar/cross-platform.tex) |
+| What still needs Windows verification? | [Platform decisions](cpu/CPU_REVIEW.md) and [Ryzen measurements](https://github.com/sporring/ChunkProcessing/tree/084a587/benchmarks/results/cpu) |
 | How do volumes, planes and windows compare? | [Manuscript protocol and runner](layout/README.md) |
 | What does reusing the real input save on a forward FFT? | [Preserving and destructive calls on M1](fft/m1/forward/README.md) |
 | How much memory does a real FFT need? | [Matched FFT controls](layout/study/external.md#resident-itk-fft) and [latest ITK comparison](fft/m1/report/itk/README.md) |

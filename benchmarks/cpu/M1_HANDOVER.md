@@ -28,7 +28,7 @@ slowed separate planes at length 256. At 1,024 the default is already eight.
 The 3D result uses a composed XY plus Z benchmark. Verify the public plan
 separately before drawing end-to-end conclusions.
 
-See the [Windows report and raw data](../results/cpu/windows-4800hs-groups-d516d7a/20261228T151119Z/README.md)
+See the [Windows report and raw data](https://github.com/sporring/ChunkProcessing/blob/084a587/benchmarks/results/cpu/windows-4800hs-groups-d516d7a/20261228T151119Z/README.md)
 and [original experiment](WINDOWS_HANDOVER.md). All 8,928 timed calls
 reported zero allocations and no bit differences against their controls.
 

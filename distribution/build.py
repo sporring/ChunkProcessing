@@ -254,6 +254,7 @@ def source_archive(dest, storage):
         "Cargo.toml",
         "LICENSE",
         "README.md",
+        "RELEASES.md",
         "THIRD_PARTY_NOTICES.md",
         "crates/*/Cargo.toml",
         "crates/*/src/**/*.rs",

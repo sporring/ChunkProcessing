@@ -17,7 +17,7 @@ let readTable () =
         if not (List.contains fields[1] ["query"; "plan"; "apply"; "release"]) then failwith line
         match fields[2], fields[3] with
         | "unknown", "opaque" when fields[4] = "" && fields[5] = "" -> ()
-        | ("exact" | "upper"), ("axis_taps" | "keypoint_taps" | "tensor_taps" | "binary_lines" | "zyx_taps" | "one")
+        | ("exact" | "upper"), ("axis_taps" | "keypoint_taps" | "tensor_taps" | "binary_lines" | "zyx_taps" | "box_taps" | "one")
             when UInt64.Parse(fields[4]) >= UInt64.Parse(fields[5]) -> ()
         | _ -> failwith line
         fields[0], fields) |> Map.ofArray
@@ -35,6 +35,7 @@ let expect key quality units peak retained =
     let row = rows[key]
     if row[2..5] <> [|quality; units; string peak; string retained|] then failwith key
 expect "Native.GaussianZyxInto" "exact" "zyx_taps" 8 0
+expect "Native.BoxInto" "exact" "box_taps" 8 0
 expect "Native.PlanGaussianAxis" "exact" "axis_taps" 4 4
 expect "Native.PlanTensorKeypoints" "exact" "tensor_taps" 4 4
 expect "Native.PlanKeypointGaussian" "exact" "keypoint_taps" 4 4

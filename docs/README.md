@@ -1,12 +1,12 @@
 # Using ChunkProcessing
 
 **Installed from PyPI or NuGet?** Use the [v0.1.0 API guide](https://github.com/sporring/ChunkProcessing/blob/v0.1.0/docs/API.md)
-for the published packages. The [installation instructions](../README.md#installation)
+for v0.1.0 packages. The [installation instructions](../README.md#installation)
 include a [first Python example](../README.md#a-first-example).
 
-**Working from source?** The [API guide](API.md) describes v0.2.0 in
-development. Start with [building from source](API.md#build-from-source). Use matching versions of the
-bindings and native libraries.
+**Working from source?** The [API guide](API.md) describes v0.2.0. Start
+with [building from source](API.md#build-from-source). Use matching versions
+of the bindings and native libraries.
 
 ## Language references
 
@@ -14,7 +14,7 @@ bindings and native libraries.
 - [Python](reference/python.md) covers array operations, plan methods, windows and optional storage.
 - [.NET](reference/dotnet.md) groups C# declarations by type and explains the supported overloads.
 
-The language references describe the current development build. The operation
+The language references describe v0.2.0. The operation
 specifications linked by the API guide give additional numerical contracts.
 
 ## Choosing a call
@@ -41,4 +41,5 @@ independently. Each NuGet add-on requires the matching numerical package.
 | Local Zarr v3 | `chunkprocessing-zarr` | `chunkprocessing_zarr` | `ChunkProcessing.Zarr` |
 | HDF5 | `chunkprocessing-hdf5` | `chunkprocessing_hdf5` | `ChunkProcessing.Hdf5` |
 
-See the [change log](../CHANGELOG.md) for version history.
+See the [release history](../RELEASES.md) for an overview and the
+[change log](../CHANGELOG.md) for detailed changes.
