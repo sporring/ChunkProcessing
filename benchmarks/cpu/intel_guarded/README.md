@@ -10,6 +10,10 @@ the current core and the current core without default features. Run the
 same build and collection commands below, then use `verify.py OUT
 --no-assembly`. The x86 assembly audit does not apply to this comparison.
 Both ARM profiles use their normal target and no x86 dispatch.
+On Linux x86-64, use the same commands without `caffeinate` and check
+the recorded orders with `verify.py OUT --no-assembly`. The current
+assembly audit uses macOS tools. Record the CPU, governor and other
+system activity separately.
 
 ```sh
 git status --short --branch

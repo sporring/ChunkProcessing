@@ -27,7 +27,8 @@ def collect(out, stage):
                 status=capture("git", "status", "--short"),
                 core_diff_sha256=hashlib.sha256(patch).hexdigest(),
                 rustc=capture("rustc", "-vV"), cargo=capture("cargo", "-V"),
-                os=capture("sw_vers"), start=capture("date", "-u"), workers=1, build=build,
+                os=capture("sw_vers") if platform.system() == "Darwin" else capture("uname", "-a"),
+                start=capture("date", "-u"), workers=1, build=build,
                 flags="generic release, rustc -O callers, no extra target features", stage=stage)
     (out / "host.json").write_text(json.dumps(host, indent=2) + "\n")
     if stage == "shared":
@@ -37,7 +38,7 @@ def collect(out, stage):
             print("Launch", launch, flush=True)
             result = capture(exe, str(launch), stage)
             print(result if launch == 1 else result.split("\n", 1)[1], file=data, flush=True)
-    if platform.machine() == "x86_64":
+    if platform.system() == "Darwin" and platform.machine() == "x86_64":
         with (out / "assembly.csv").open("w") as f:
             subprocess.run([sys.executable, "-B", Path(__file__).with_name("assembly.py")],
                            check=True, stdout=f)
