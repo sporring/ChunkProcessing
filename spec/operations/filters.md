@@ -45,6 +45,11 @@ StackChunk 1682–1737 smooths f32 input using the supplied isotropic or XYZ par
 
 Directional stages in StackConvolve 935–954 use [−1,0,1] on the derivative axis and [¼,½,¼] on the others, with X → Y → Z typed passes. Magnitude follows the separate f32 helper K 3458–3524. It smooths Z then Y for X, Z then X for Y, and X then Y for Z, then takes the Euclidean norm. Preserve that order. Use fused Float32 accumulation for smoothing taps and squared components in X, Y, Z order before the square root. Borrow a three-plane window.
 
+For guarded 3D Float32 volume execution, select AVX and FMA together
+outside the voxel loop. Require identical non-NaN output bits and NaN
+positions for edges, interior spans and seams, with no additional scratch.
+The planar and reflected algorithms retain their existing paths.
+
 The fused Rust magnitude reuses the same nine input rows for all three
 components and writes one result with no image scratch. A useful independent
 check builds one 3×3×3 kernel per axis as the outer product of the difference

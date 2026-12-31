@@ -124,3 +124,14 @@ The [singleton cases](../../tests/fixtures/gaussian-singletons.json) record qim3
 On this build, symmetric one-dimensional correlation probes agree with adding the center term first and then pairs from the outside inward. At radius 10 and above, complete groups of eight pairs use separately rounded products. Remaining pairs use fused multiply-add. The former Rust implementation reproduced those rounding groups. ChunkProcessing now retains pairwise coefficient normalization and always fuses accumulation. On the recorded build, a UInt16 singleton of 255 at σ = 3 now gives 255 instead of 254. Per-pass integer truncation remains, so this does not guarantee exact constant preservation. Results close to integer truncation boundaries can depend on the platform math library and SciPy build. Repeat this evidence before enabling a Python Gaussian route.
 
 The [fixtures](../../tests/fixtures/gaussian-3d.json) use a default UInt16 case and an anisotropic Float32 case with explicit radii. The first voxel in the default case is 5 in StackProcessing and 11 in qim3d. The [F# checks](../../reference/stackprocessing/filters.fsx) pin normalized taps, UInt16 X and XY checkpoints, the composed separable stage and both public Gaussian forms. The [Python checks](../../reference/qim3d/filters.py) verify the function, class, output identity, explicit 1D composition and slab results. Keep the checks on intermediate values for diagnosing pass order and rounding. Storage and scheduler internals remain implementation choices.
+
+### Acceptance for x86 FMA dispatch
+
+Dispatch may change instruction selection inside a run of independent
+Float32 outputs. Preserve the plan's pass order, coefficient rounding,
+boundary mapping and intermediate stores. Paired Float64 smoothing
+starts with the center and visits pairs from farthest to nearest.
+Compact Float32 visits samples in increasing order. Require identical
+non-NaN bits and matching NaN positions on supported inputs across
+dense and fragmented execution. Preserve streaming, caller workspace
+bounds and allocation counts. Dispatch requires both AVX and FMA.

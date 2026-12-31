@@ -30,8 +30,19 @@ where
 {
     Shape::<D>::sobel(src, dst)
 }
-pub(super) fn volume(src: Window<f32, 3>, mut dst: ViewMut<f32, 3>) -> Result<()> {
+pub(super) fn volume(src: Window<f32, 3>, dst: ViewMut<f32, 3>) -> Result<()> {
     src.require(dst.region(), [1; 3])?;
+    // CPU tuning: select once, including the clipped rows and owner seams.
+    crate::convolution::fma_run(
+        true,
+        #[inline(always)]
+        || volume_rows(src, dst),
+    );
+    Ok(())
+}
+
+#[inline(always)]
+fn volume_rows(src: Window<f32, 3>, mut dst: ViewMut<f32, 3>) {
     let [depth, height, width] = src.shape().extents();
     for [z, y, x] in dst.region().rows() {
         let mut out = dst.row_mut([z, y, x]);
@@ -103,11 +114,11 @@ pub(super) fn volume(src: Window<f32, 3>, mut dst: ViewMut<f32, 3>) -> Result<()
             out = &mut out[run..];
         }
     }
-    Ok(())
 }
 
 // CPU tuning: expose all nine bounds to the compiler outside the
 // interior loop. Clipped rows and owner seams keep the general path.
+#[inline(always)]
 fn sobel_row(rows: [[&[f32]; 3]; 3], out: &mut [f32]) {
     let n = out.len() + 2;
     let [[a, b, c], [d, e, f], [g, h, i]] = rows;
@@ -132,6 +143,16 @@ fn sobel_row(rows: [[&[f32]; 3]; 3], out: &mut [f32]) {
     }
 }
 
+// CPU tuning: clipped Y/Z planes also use this helper across full rows.
+// Keep their fused steps inside the same guarded context as the interior.
+#[cfg_attr(
+    all(
+        target_arch = "x86_64",
+        feature = "cpu-dispatch",
+        not(target_feature = "fma")
+    ),
+    inline(always)
+)]
 fn sobel_at(get: impl Fn(usize, usize, usize) -> f32) -> f32 {
     use std::array::from_fn;
     sobel_samples(from_fn(|i| from_fn(|j| from_fn(|k| get(i, j, k)))))

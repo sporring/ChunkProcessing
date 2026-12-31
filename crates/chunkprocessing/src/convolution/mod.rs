@@ -6,6 +6,30 @@
 //! For sampled Gaussian derivatives see [`crate::derivatives`].
 use crate::{view::matching, Boundary, ImageError, PlaneWindow, Scalar, View, ViewMut, Window};
 
+// CPU tuning: enter a target context once per contiguous run, never per
+// sample. Callers inline the same arithmetic on the portable branch.
+#[inline(always)]
+pub(crate) fn fma_run(enabled: bool, run: impl FnOnce()) {
+    #[cfg(all(
+        target_arch = "x86_64",
+        feature = "cpu-dispatch",
+        not(target_feature = "fma")
+    ))]
+    if enabled {
+        return chunkprocessing_cpu::with_fma(
+            #[inline(always)]
+            |_| run(),
+        );
+    }
+    let _ = enabled;
+    run()
+}
+
+#[inline]
+fn float32<T: Scalar>() -> bool {
+    !T::IS_INTEGER && T::EXACT_IN_F32
+}
+
 pub(crate) mod axis;
 pub use axis::{convolve_axis_plane_into, convolve_xy_plane_into, required_z_planes, Axis};
 mod box_filter;
@@ -127,6 +151,7 @@ mod dispatch {
     use super::{ImageError, PlaneWindow, Scalar, View, ViewMut, Window};
     pub trait ConvolutionDispatch<W: Copy + Into<f64>>: Scalar {
         type Sum: Accumulator;
+        const FMA_BLOCKS: bool = false;
         // Callers validate weights at construction or at the unprepared entry point.
         #[inline]
         fn window<const FLIP: bool>(
@@ -134,7 +159,7 @@ mod dispatch {
             kernel: View<W, 3>,
             dst: ViewMut<Self, 3>,
         ) -> Result<(), ImageError> {
-            super::filter_blocks::<FLIP, _, _, Self::Sum>(src, kernel, dst)
+            super::filter_blocks::<FLIP, _, _, Self::Sum>(src, kernel, dst, Self::FMA_BLOCKS)
         }
         fn plane(
             src: PlaneWindow<'_, Self, impl AsRef<[Self]>>,
@@ -187,12 +212,13 @@ impl Accumulator for f64 {
 }
 
 macro_rules! sample {
-    ($t:ty, $weight:ty, $sum:ty, $plane:ident $(, $window:ident)?) => {
+    ($t:ty, $weight:ty, $sum:ty, $plane:ident $(, $window:ident)? $(; fma_blocks = $guard:literal)?) => {
         impl ConvolutionSample for $t {
             type Weight = $weight;
         }
         impl ConvolutionDispatch<$weight> for $t {
             type Sum = $sum;
+            $(const FMA_BLOCKS: bool = $guard;)?
             $(
             #[inline]
             fn window<const FLIP: bool>(
@@ -218,12 +244,12 @@ macro_rules! sample {
 }
 sample!(u8, f32, f32, blocked_plane);
 sample!(i8, f32, f32, blocked_plane);
-sample!(u16, f32, f32, blocked_plane);
+sample!(u16, f32, f32, blocked_plane; fma_blocks = true);
 sample!(i16, f32, f32, blocked_plane);
 sample!(u32, f32, f64, blocked_plane);
-sample!(i32, f32, f64, blocked_plane);
+sample!(i32, f32, f64, blocked_plane; fma_blocks = true);
 sample!(f32, f32, f32, float_plane, float_window);
-sample!(f64, f64, f64, blocked_plane);
+sample!(f64, f64, f64, blocked_plane; fma_blocks = true);
 
 /// Convolve the destination region with a centered 3D kernel.
 /// Omit exterior taps. The destination selects the output region.
@@ -410,6 +436,19 @@ fn float_window<const FLIP: bool>(
 
 #[inline]
 fn accumulate_full_row<const FLIP: bool>(out: &mut [f32], row: &[f32], taps: &[f32]) {
+    // A prepared Y or Z kernel has one coefficient per contributing row.
+    #[cfg(all(
+        target_arch = "x86_64",
+        feature = "cpu-dispatch",
+        not(target_feature = "fma")
+    ))]
+    if taps.len() == 1 {
+        return fma_run(
+            true,
+            #[inline(always)]
+            || axis::add_fused(out, row, taps[0]),
+        );
+    }
     // CPU tuning (notes/CPU.md): these X widths were measured on M1.
     // Check register pressure and short rows before expanding the set.
     // Other widths use the general shifted-row loop below.
@@ -691,7 +730,7 @@ fn plane_rows<const FLIP: bool>(
 
 // CPU tuning: combine adjacent X taps for each output in one pass over
 // the partial sums. The borrowed row includes the available X halo.
-#[inline]
+#[inline(always)]
 fn short_row<const FLIP: bool, T: Scalar, K: Copy + Into<f64>, A: Accumulator>(
     sums: &mut [A],
     row: &[T],
@@ -709,7 +748,7 @@ fn short_row<const FLIP: bool, T: Scalar, K: Copy + Into<f64>, A: Accumulator>(
     true
 }
 
-#[inline]
+#[inline(always)]
 fn fixed_row<const N: usize, const FLIP: bool, T: Scalar, K: Copy + Into<f64>, A: Accumulator>(
     sums: &mut [A],
     row: &[T],
@@ -756,17 +795,35 @@ pub fn correlate_wide_windowed_into<T: crate::Scalar, K: Copy + Into<f64>>(
     dst: ViewMut<T, 3>,
 ) -> Result<(), ImageError> {
     validate_kernel(kernel)?;
-    filter_blocks::<false, T, _, f64>(src, kernel, dst)
+    filter_blocks::<false, T, _, f64>(src, kernel, dst, false)
 }
 
 fn filter_blocks<const FLIP: bool, T: Scalar, K: Copy + Into<f64>, A: Accumulator>(
     src: Window<T, 3>,
     kernel: View<K, 3>,
-    mut dst: ViewMut<T, 3>,
+    dst: ViewMut<T, 3>,
+    guarded: bool,
 ) -> Result<(), ImageError> {
     let k = kernel.shape().extents();
+    src.require(dst.region(), k.map(|d| d / 2))?;
+    // CPU tuning: one dispatch per validated image or region. Keep
+    // wider supports and wide correlation on their existing route.
+    fma_run(
+        guarded && FLIP && k[2] == 3,
+        #[inline(always)]
+        || filter_runs::<FLIP, T, K, A>(src, kernel, dst),
+    );
+    Ok(())
+}
+
+#[inline(always)]
+fn filter_runs<const FLIP: bool, T: Scalar, K: Copy + Into<f64>, A: Accumulator>(
+    src: Window<T, 3>,
+    kernel: View<K, 3>,
+    mut dst: ViewMut<T, 3>,
+) {
+    let k = kernel.shape().extents();
     let radius = k.map(|d| d / 2);
-    src.require(dst.region(), radius)?;
     let shape = src.shape().extents();
     let block_size = A::LEN;
     for [z, y, x] in dst.region().rows() {
@@ -833,5 +890,4 @@ fn filter_blocks<const FLIP: bool, T: Scalar, K: Copy + Into<f64>, A: Accumulato
             }
         }
     }
-    Ok(())
 }

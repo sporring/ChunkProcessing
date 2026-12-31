@@ -160,3 +160,15 @@ One synchronous call borrows independent immutable XY inputs and fills one disjo
 ## StackProcessing axis compatibility limit
 
 Sixth differences use [1,−6,15,−20,15,−6,1]. For the historical Y and Z samples from the [axis probe](../../reference/README.md#float32-axis-probe), verify the separately rounded legacy result and require the fused result in the current fixed, axis and derivative calls. These cases exceed the old 10⁻⁶ + 10⁻⁶ × |reference| compatibility tolerance. The difference is intentional. Check X, truncated support, singleton dimensions, seams and full chains on each target.
+
+### Acceptance for additional x86 FMA dispatch
+
+Select hardware outside the sample loop only with AVX and FMA available.
+The Float32 Y/Z plane passes and UInt16, Int32 and Float64 fixed kernels
+must match the portable traversal bit for bit for non-NaN outputs.
+Preserve NaN classification. Visit physical samples in increasing ZYX
+order with reversed convolution taps, skipping clipped support. Keep the
+existing accumulator widths, fused steps, nearest-even saturated integer
+stores, bounded block storage and validation before writing. A split
+inside a block must give the same result as contiguous input. This adds
+no dispatch to short X or to the existing Float32 fixed kernel.

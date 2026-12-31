@@ -101,6 +101,19 @@ pub(super) fn blocks<'a, T: ConvolutionSample + 'a>(
     taps: &[T::Weight],
     source: impl Fn(usize) -> &'a [T],
 ) {
+    super::fma_run(
+        super::float32::<T>(),
+        #[inline(always)]
+        || block_runs(out, taps, source),
+    );
+}
+
+#[inline(always)]
+fn block_runs<'a, T: ConvolutionSample + 'a>(
+    out: &mut [T],
+    taps: &[T::Weight],
+    source: impl Fn(usize) -> &'a [T],
+) {
     let block_size = T::Sum::LEN;
     for (i, dst) in out.chunks_mut(block_size).enumerate() {
         let mut storage = T::Sum::zeros();
@@ -327,7 +340,7 @@ fn rows<T: ConvolutionSample, const REPLICATE: bool>(
             #[cfg(all(target_arch = "x86_64", feature = "cpu-dispatch"))]
             5 if grouped => five_tap_groups(src, taps, &mut out[lo..hi]),
             5 => interior::<T, 5>(src, taps, &mut out[lo..hi]),
-            _ => blocks(&mut out[lo..hi], taps, |k| &src[k..]),
+            _ => block_runs(&mut out[lo..hi], taps, |k| &src[k..]),
         }
         for (i, v) in out[hi..].iter_mut().enumerate() {
             *v = edge(hi + i)

@@ -487,14 +487,20 @@ pub(crate) fn zero_row<T: Pixel>(
 }
 
 pub(crate) fn zero_x<T: Pixel>(k: &[f64], input: &[T], out: &mut [T]) {
-    zero_row(k, out, |delta, w, x, acc| {
-        let first = x as i128 + delta;
-        let skip = (-first).max(0) as usize;
-        let start = first.max(0) as usize;
-        if skip < acc.len() && start < input.len() {
-            add_scaled(w)(&input[start..], &mut acc[skip..]);
-        }
-    });
+    super::fma_run(
+        super::float32::<T>(),
+        #[inline(always)]
+        || {
+            zero_row(k, out, |delta, w, x, acc| {
+                let first = x as i128 + delta;
+                let skip = (-first).max(0) as usize;
+                let start = first.max(0) as usize;
+                if skip < acc.len() && start < input.len() {
+                    add_scaled(w)(&input[start..], &mut acc[skip..]);
+                }
+            });
+        },
+    );
 }
 
 pub(crate) fn zero_columns<'a, T: Pixel + 'a>(
@@ -504,24 +510,30 @@ pub(crate) fn zero_columns<'a, T: Pixel + 'a>(
     out: &mut [T],
     row: impl Fn(u64) -> &'a [T],
 ) {
-    // CPU tuning: clip the contributing Y or Z taps once for the row.
-    // All blocks then traverse the same increasing range of physical samples.
-    let radius = (k.len() / 2) as u64;
-    let first = center.saturating_sub(radius);
-    let start = radius.saturating_sub(center) as usize;
-    let count = ((center + 1).saturating_add(radius).min(len) - first) as usize;
-    for (block, chunk) in out.chunks_mut(BLOCK).enumerate() {
-        let mut acc = [0f32; BLOCK];
-        for (i, &w) in k[start..start + count].iter().enumerate() {
-            add_scaled(w as f32)(
-                &row(first + i as u64)[block * BLOCK..],
-                &mut acc[..chunk.len()],
-            );
-        }
-        for (v, a) in chunk.iter_mut().zip(acc) {
-            *v = T::nearest(f64::from(a))
-        }
-    }
+    super::fma_run(
+        super::float32::<T>(),
+        #[inline(always)]
+        || {
+            // CPU tuning: clip the contributing Y or Z taps once for the row.
+            // All blocks then traverse the same increasing range of physical samples.
+            let radius = (k.len() / 2) as u64;
+            let first = center.saturating_sub(radius);
+            let start = radius.saturating_sub(center) as usize;
+            let count = ((center + 1).saturating_add(radius).min(len) - first) as usize;
+            for (block, chunk) in out.chunks_mut(BLOCK).enumerate() {
+                let mut acc = [0f32; BLOCK];
+                for (i, &w) in k[start..start + count].iter().enumerate() {
+                    add_scaled(w as f32)(
+                        &row(first + i as u64)[block * BLOCK..],
+                        &mut acc[..chunk.len()],
+                    );
+                }
+                for (v, a) in chunk.iter_mut().zip(acc) {
+                    *v = T::nearest(f64::from(a))
+                }
+            }
+        },
+    );
 }
 
 // CPU tuning (notes/CPU.md): most supports cross at most one edge.
@@ -591,27 +603,33 @@ pub(crate) fn reflect_forward<'a, T: Pixel + 'a, U: Pixel>(
     center: impl Fn(usize) -> &'a [T],
     spans: impl Fn(usize, usize) -> (&'a [T], &'a [T]),
 ) {
-    let r = k.len() / 2;
-    let mut x = 0;
-    while x < out.len() {
-        let src = center(x);
-        let n = BLOCK.min(src.len()).min(out.len() - x);
-        let mut acc = [0.; BLOCK];
-        let sums = &mut acc[..n];
-        for (sum, &v) in sums.iter_mut().zip(src) {
-            *sum = k[r].mul_add(v.into(), 0.);
-        }
-        for (i, &w) in k[..r].iter().enumerate() {
-            let (a, b) = spans(r - i, x);
-            for ((sum, &u), &v) in sums.iter_mut().zip(&a[..n]).zip(&b[..n]) {
-                *sum = w.mul_add(u.into() + v.into(), *sum);
+    super::fma_run(
+        super::float32::<T>() && super::float32::<U>(),
+        #[inline(always)]
+        || {
+            let r = k.len() / 2;
+            let mut x = 0;
+            while x < out.len() {
+                let src = center(x);
+                let n = BLOCK.min(src.len()).min(out.len() - x);
+                let mut acc = [0.; BLOCK];
+                let sums = &mut acc[..n];
+                for (sum, &v) in sums.iter_mut().zip(src) {
+                    *sum = k[r].mul_add(v.into(), 0.);
+                }
+                for (i, &w) in k[..r].iter().enumerate() {
+                    let (a, b) = spans(r - i, x);
+                    for ((sum, &u), &v) in sums.iter_mut().zip(&a[..n]).zip(&b[..n]) {
+                        *sum = w.mul_add(u.into() + v.into(), *sum);
+                    }
+                }
+                for (v, &a) in out[x..x + n].iter_mut().zip(sums.iter()) {
+                    *v = U::truncate(a);
+                }
+                x += n;
             }
-        }
-        for (v, &a) in out[x..x + n].iter_mut().zip(sums.iter()) {
-            *v = U::truncate(a);
-        }
-        x += n;
-    }
+        },
+    );
 }
 
 // X-only pass across independently owned pieces, including backward spans.

@@ -1,0 +1,29 @@
+{
+  "revision": "092ab2d95eb505e00aa14c81ae2ef340aa85f2cc",
+  "branch": "version-0.1.1",
+  "status": "M crates/chunkprocessing/src/convolution/axis.rs\n M crates/chunkprocessing/src/convolution/gaussian.rs\n M crates/chunkprocessing/src/convolution/mod.rs\n M crates/chunkprocessing/src/convolution/smoothing.rs\n M spec/operations/convolution-3d.md\n M spec/operations/gaussian-3d.md\n?? benchmarks/cpu/intel_guarded/\n?? crates/chunkprocessing/tests/guarded_runs.rs",
+  "core_diff_sha256": "53493e5d8a0798104ce3022ec9bd01ae9eb8fbed3c211bf022748da05cbabd34",
+  "rustc": "rustc 1.101.0 (4fe83d837 2026-12-22)\nbinary: rustc\ncommit-hash: 4fe83d837d4fb63f0c49e9bf5c74ea07cb8ced25\ncommit-date: 2026-12-22\nhost: x86_64-apple-darwin\nrelease: 1.101.0\nLLVM version: 23.1.8",
+  "cargo": "cargo 1.101.0 (6b5fa4792 2026-12-16)",
+  "os": "ProductName:\tmacOS\nProductVersion:\t12.7.6\nBuildVersion:\t21H1320",
+  "start": "Thu Dec 31 09:19:47 UTC 2026",
+  "workers": 1,
+  "build": {
+    "shipping": {
+      "core": "02e513d380594b1d8e6c718e24b46aa0cf98e27915403a04c9ce873a52f9f27e",
+      "wrapper": "c7410d4ad7d574b3af20102b831e2ca3de7b105f95d3ca4865092ae0176bb37b"
+    },
+    "guarded": {
+      "core": "e6d694bf6fa2cfe1ccf9dd639a6dd62baf8a0d38c0d2cfee0d4433ab8c44096c",
+      "wrapper": "932bcb519d1aab982231ed218aa4e374a17f4775210bdf914e5281ef1ed0de96"
+    },
+    "portable": {
+      "core": "69f615329c76fb62f00a0d328ad917fcec88cc8370ec49b9bbac41428dee9c8b",
+      "wrapper": "abd66b66925d65578f7f69b6265655f18e9f46c7dba597f117018fc893a3f22c"
+    },
+    "binary": "95198d7e03e3a24d223af2b7a61bb185942362ce07a122b1f531835641dba8b3",
+    "baseline": "092ab2d95eb505e00aa14c81ae2ef340aa85f2cc"
+  },
+  "flags": "generic release, rustc -O callers, no extra target features",
+  "stage": "shared"
+}

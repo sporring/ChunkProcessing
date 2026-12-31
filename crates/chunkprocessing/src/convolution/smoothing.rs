@@ -39,22 +39,28 @@ fn odd_runs<'a, T: Scalar + 'a, U: Scalar>(
     out: &mut [U],
     spans: impl Fn(usize, usize) -> (&'a [T], &'a [T]),
 ) {
-    for (block, chunk) in out.chunks_mut(64).enumerate() {
-        let mut sums = [0.; 64];
-        for (i, &wt) in weights.iter().enumerate() {
-            let (lo, hi) = spans(weights.len() - i, 64 * block);
-            for ((sum, &a), &b) in sums[..chunk.len()]
-                .iter_mut()
-                .zip(&lo[..chunk.len()])
-                .zip(&hi[..chunk.len()])
-            {
-                *sum = wt.mul_add(b.into() - a.into(), *sum);
+    super::fma_run(
+        super::float32::<T>() && super::float32::<U>(),
+        #[inline(always)]
+        || {
+            for (block, chunk) in out.chunks_mut(64).enumerate() {
+                let mut sums = [0.; 64];
+                for (i, &wt) in weights.iter().enumerate() {
+                    let (lo, hi) = spans(weights.len() - i, 64 * block);
+                    for ((sum, &a), &b) in sums[..chunk.len()]
+                        .iter_mut()
+                        .zip(&lo[..chunk.len()])
+                        .zip(&hi[..chunk.len()])
+                    {
+                        *sum = wt.mul_add(b.into() - a.into(), *sum);
+                    }
+                }
+                for (v, sum) in chunk.iter_mut().zip(sums) {
+                    *v = U::truncate(sum);
+                }
             }
-        }
-        for (v, sum) in chunk.iter_mut().zip(sums) {
-            *v = U::truncate(sum);
-        }
-    }
+        },
+    );
 }
 
 pub(crate) fn odd_columns<T: Scalar, U: Scalar>(
@@ -71,21 +77,27 @@ pub(crate) fn odd_columns<T: Scalar, U: Scalar>(
     if pos >= r && r < len - pos {
         odd_runs(weights, out, |d, x| (span(pos - d, x), span(pos + d, x)));
     } else if let Boundary::Constant(fill) = boundary {
-        for (block, chunk) in out.chunks_mut(64).enumerate() {
-            let mut sums = [0.; 64];
-            for (i, &wt) in weights.iter().enumerate() {
-                let d = (r - i) as i64;
-                let lo = boundary.offset(pos, -d, len).map(|p| span(p, 64 * block));
-                let hi = boundary.offset(pos, d, len).map(|p| span(p, 64 * block));
-                for (j, sum) in sums[..chunk.len()].iter_mut().enumerate() {
-                    let sample = |row: Option<&[T]>| row.map_or(fill, |v| v[j].into());
-                    *sum = wt.mul_add(sample(hi) - sample(lo), *sum);
+        super::fma_run(
+            super::float32::<T>() && super::float32::<U>(),
+            #[inline(always)]
+            || {
+                for (block, chunk) in out.chunks_mut(64).enumerate() {
+                    let mut sums = [0.; 64];
+                    for (i, &wt) in weights.iter().enumerate() {
+                        let d = (r - i) as i64;
+                        let lo = boundary.offset(pos, -d, len).map(|p| span(p, 64 * block));
+                        let hi = boundary.offset(pos, d, len).map(|p| span(p, 64 * block));
+                        for (j, sum) in sums[..chunk.len()].iter_mut().enumerate() {
+                            let sample = |row: Option<&[T]>| row.map_or(fill, |v| v[j].into());
+                            *sum = wt.mul_add(sample(hi) - sample(lo), *sum);
+                        }
+                    }
+                    for (v, sum) in chunk.iter_mut().zip(sums) {
+                        *v = U::truncate(sum);
+                    }
                 }
-            }
-            for (v, sum) in chunk.iter_mut().zip(sums) {
-                *v = U::truncate(sum);
-            }
-        }
+            },
+        );
     } else {
         odd_runs(weights, out, |d, x| {
             let at = |delta| span(boundary.offset(pos, delta, len).unwrap(), x);
@@ -309,38 +321,44 @@ pub(crate) fn columns<T: Scalar, U: Scalar>(
     if boundary == Boundary::Periodic && r <= len {
         return periodic_columns(k, pos, len, out, span);
     }
-    for (block, chunk) in out.chunks_mut(BLOCK).enumerate() {
-        let span = |q: usize| &src[q * stride + block * BLOCK..][..chunk.len()];
-        let mut acc = [0.; BLOCK];
-        let sums = &mut acc[..chunk.len()];
-        for (sum, &v) in sums.iter_mut().zip(span(pos)) {
-            *sum = k[r].mul_add(v.into(), 0.);
-        }
-        for (i, &wt) in k[..r].iter().enumerate() {
-            let d = (r - i) as i64;
-            let get = |shift| boundary.offset(pos, shift, len).map(span);
-            match (get(-d), get(d)) {
-                (Some(a), Some(b)) => {
-                    for ((sum, &u), &v) in sums.iter_mut().zip(a).zip(b) {
-                        *sum = wt.mul_add(u.into() + v.into(), *sum);
+    super::fma_run(
+        super::float32::<T>() && super::float32::<U>(),
+        #[inline(always)]
+        || {
+            for (block, chunk) in out.chunks_mut(BLOCK).enumerate() {
+                let span = |q: usize| &src[q * stride + block * BLOCK..][..chunk.len()];
+                let mut acc = [0.; BLOCK];
+                let sums = &mut acc[..chunk.len()];
+                for (sum, &v) in sums.iter_mut().zip(span(pos)) {
+                    *sum = k[r].mul_add(v.into(), 0.);
+                }
+                for (i, &wt) in k[..r].iter().enumerate() {
+                    let d = (r - i) as i64;
+                    let get = |shift| boundary.offset(pos, shift, len).map(span);
+                    match (get(-d), get(d)) {
+                        (Some(a), Some(b)) => {
+                            for ((sum, &u), &v) in sums.iter_mut().zip(a).zip(b) {
+                                *sum = wt.mul_add(u.into() + v.into(), *sum);
+                            }
+                        }
+                        (Some(a), None) | (None, Some(a)) => {
+                            for (sum, &v) in sums.iter_mut().zip(a) {
+                                *sum = wt.mul_add(v.into() + cval, *sum);
+                            }
+                        }
+                        (None, None) => {
+                            for sum in &mut *sums {
+                                *sum = wt.mul_add(cval + cval, *sum);
+                            }
+                        }
                     }
                 }
-                (Some(a), None) | (None, Some(a)) => {
-                    for (sum, &v) in sums.iter_mut().zip(a) {
-                        *sum = wt.mul_add(v.into() + cval, *sum);
-                    }
-                }
-                (None, None) => {
-                    for sum in &mut *sums {
-                        *sum = wt.mul_add(cval + cval, *sum);
-                    }
+                for (v, &sum) in chunk.iter_mut().zip(sums.iter()) {
+                    *v = U::truncate(sum);
                 }
             }
-        }
-        for (v, &sum) in chunk.iter_mut().zip(sums.iter()) {
-            *v = U::truncate(sum);
-        }
-    }
+        },
+    );
 }
 
 /// Smooth along the requested axes in order using one temporary output line.

@@ -1,0 +1,267 @@
+diff --git a/crates/chunkprocessing/src/convolution/axis.rs b/crates/chunkprocessing/src/convolution/axis.rs
+index 6523599..7269436 100644
+--- a/crates/chunkprocessing/src/convolution/axis.rs
++++ b/crates/chunkprocessing/src/convolution/axis.rs
+@@ -100,6 +100,19 @@ pub(super) fn blocks<'a, T: ConvolutionSample + 'a>(
+     out: &mut [T],
+     taps: &[T::Weight],
+     source: impl Fn(usize) -> &'a [T],
++) {
++    super::fma_run(
++        super::float32::<T>(),
++        #[inline(always)]
++        || block_runs(out, taps, source),
++    );
++}
++
++#[inline(always)]
++fn block_runs<'a, T: ConvolutionSample + 'a>(
++    out: &mut [T],
++    taps: &[T::Weight],
++    source: impl Fn(usize) -> &'a [T],
+ ) {
+     let block_size = T::Sum::LEN;
+     for (i, dst) in out.chunks_mut(block_size).enumerate() {
+@@ -327,7 +340,7 @@ fn rows<T: ConvolutionSample, const REPLICATE: bool>(
+             #[cfg(all(target_arch = "x86_64", feature = "cpu-dispatch"))]
+             5 if grouped => five_tap_groups(src, taps, &mut out[lo..hi]),
+             5 => interior::<T, 5>(src, taps, &mut out[lo..hi]),
+-            _ => blocks(&mut out[lo..hi], taps, |k| &src[k..]),
++            _ => block_runs(&mut out[lo..hi], taps, |k| &src[k..]),
+         }
+         for (i, v) in out[hi..].iter_mut().enumerate() {
+             *v = edge(hi + i)
+diff --git a/crates/chunkprocessing/src/convolution/gaussian.rs b/crates/chunkprocessing/src/convolution/gaussian.rs
+index b9914c6..8c0d92f 100644
+--- a/crates/chunkprocessing/src/convolution/gaussian.rs
++++ b/crates/chunkprocessing/src/convolution/gaussian.rs
+@@ -487,14 +487,20 @@ pub(crate) fn zero_row<T: Pixel>(
+ }
+ 
+ pub(crate) fn zero_x<T: Pixel>(k: &[f64], input: &[T], out: &mut [T]) {
+-    zero_row(k, out, |delta, w, x, acc| {
+-        let first = x as i128 + delta;
+-        let skip = (-first).max(0) as usize;
+-        let start = first.max(0) as usize;
+-        if skip < acc.len() && start < input.len() {
+-            add_scaled(w)(&input[start..], &mut acc[skip..]);
+-        }
+-    });
++    super::fma_run(
++        super::float32::<T>(),
++        #[inline(always)]
++        || {
++            zero_row(k, out, |delta, w, x, acc| {
++                let first = x as i128 + delta;
++                let skip = (-first).max(0) as usize;
++                let start = first.max(0) as usize;
++                if skip < acc.len() && start < input.len() {
++                    add_scaled(w)(&input[start..], &mut acc[skip..]);
++                }
++            });
++        },
++    );
+ }
+ 
+ pub(crate) fn zero_columns<'a, T: Pixel + 'a>(
+@@ -504,24 +510,30 @@ pub(crate) fn zero_columns<'a, T: Pixel + 'a>(
+     out: &mut [T],
+     row: impl Fn(u64) -> &'a [T],
+ ) {
+-    // CPU tuning: clip the contributing Y or Z taps once for the row.
+-    // All blocks then traverse the same increasing range of physical samples.
+-    let radius = (k.len() / 2) as u64;
+-    let first = center.saturating_sub(radius);
+-    let start = radius.saturating_sub(center) as usize;
+-    let count = ((center + 1).saturating_add(radius).min(len) - first) as usize;
+-    for (block, chunk) in out.chunks_mut(BLOCK).enumerate() {
+-        let mut acc = [0f32; BLOCK];
+-        for (i, &w) in k[start..start + count].iter().enumerate() {
+-            add_scaled(w as f32)(
+-                &row(first + i as u64)[block * BLOCK..],
+-                &mut acc[..chunk.len()],
+-            );
+-        }
+-        for (v, a) in chunk.iter_mut().zip(acc) {
+-            *v = T::nearest(f64::from(a))
+-        }
+-    }
++    super::fma_run(
++        super::float32::<T>(),
++        #[inline(always)]
++        || {
++            // CPU tuning: clip the contributing Y or Z taps once for the row.
++            // All blocks then traverse the same increasing range of physical samples.
++            let radius = (k.len() / 2) as u64;
++            let first = center.saturating_sub(radius);
++            let start = radius.saturating_sub(center) as usize;
++            let count = ((center + 1).saturating_add(radius).min(len) - first) as usize;
++            for (block, chunk) in out.chunks_mut(BLOCK).enumerate() {
++                let mut acc = [0f32; BLOCK];
++                for (i, &w) in k[start..start + count].iter().enumerate() {
++                    add_scaled(w as f32)(
++                        &row(first + i as u64)[block * BLOCK..],
++                        &mut acc[..chunk.len()],
++                    );
++                }
++                for (v, a) in chunk.iter_mut().zip(acc) {
++                    *v = T::nearest(f64::from(a))
++                }
++            }
++        },
++    );
+ }
+ 
+ // CPU tuning (notes/CPU.md): most supports cross at most one edge.
+@@ -591,27 +603,33 @@ pub(crate) fn reflect_forward<'a, T: Pixel + 'a, U: Pixel>(
+     center: impl Fn(usize) -> &'a [T],
+     spans: impl Fn(usize, usize) -> (&'a [T], &'a [T]),
+ ) {
+-    let r = k.len() / 2;
+-    let mut x = 0;
+-    while x < out.len() {
+-        let src = center(x);
+-        let n = BLOCK.min(src.len()).min(out.len() - x);
+-        let mut acc = [0.; BLOCK];
+-        let sums = &mut acc[..n];
+-        for (sum, &v) in sums.iter_mut().zip(src) {
+-            *sum = k[r].mul_add(v.into(), 0.);
+-        }
+-        for (i, &w) in k[..r].iter().enumerate() {
+-            let (a, b) = spans(r - i, x);
+-            for ((sum, &u), &v) in sums.iter_mut().zip(&a[..n]).zip(&b[..n]) {
+-                *sum = w.mul_add(u.into() + v.into(), *sum);
++    super::fma_run(
++        super::float32::<T>() && super::float32::<U>(),
++        #[inline(always)]
++        || {
++            let r = k.len() / 2;
++            let mut x = 0;
++            while x < out.len() {
++                let src = center(x);
++                let n = BLOCK.min(src.len()).min(out.len() - x);
++                let mut acc = [0.; BLOCK];
++                let sums = &mut acc[..n];
++                for (sum, &v) in sums.iter_mut().zip(src) {
++                    *sum = k[r].mul_add(v.into(), 0.);
++                }
++                for (i, &w) in k[..r].iter().enumerate() {
++                    let (a, b) = spans(r - i, x);
++                    for ((sum, &u), &v) in sums.iter_mut().zip(&a[..n]).zip(&b[..n]) {
++                        *sum = w.mul_add(u.into() + v.into(), *sum);
++                    }
++                }
++                for (v, &a) in out[x..x + n].iter_mut().zip(sums.iter()) {
++                    *v = U::truncate(a);
++                }
++                x += n;
+             }
+-        }
+-        for (v, &a) in out[x..x + n].iter_mut().zip(sums.iter()) {
+-            *v = U::truncate(a);
+-        }
+-        x += n;
+-    }
++        },
++    );
+ }
+ 
+ // X-only pass across independently owned pieces, including backward spans.
+diff --git a/crates/chunkprocessing/src/convolution/mod.rs b/crates/chunkprocessing/src/convolution/mod.rs
+index 30a949e..380c042 100644
+--- a/crates/chunkprocessing/src/convolution/mod.rs
++++ b/crates/chunkprocessing/src/convolution/mod.rs
+@@ -6,6 +6,30 @@
+ //! For sampled Gaussian derivatives see [`crate::derivatives`].
+ use crate::{view::matching, Boundary, ImageError, PlaneWindow, Scalar, View, ViewMut, Window};
+ 
++// CPU tuning: enter a target context once per contiguous run, never per
++// sample. Callers inline the same arithmetic on the portable branch.
++#[inline(always)]
++fn fma_run(enabled: bool, run: impl FnOnce()) {
++    #[cfg(all(
++        target_arch = "x86_64",
++        feature = "cpu-dispatch",
++        not(target_feature = "fma")
++    ))]
++    if enabled {
++        return chunkprocessing_cpu::with_fma(
++            #[inline(always)]
++            |_| run(),
++        );
++    }
++    let _ = enabled;
++    run()
++}
++
++#[inline]
++fn float32<T: Scalar>() -> bool {
++    !T::IS_INTEGER && T::EXACT_IN_F32
++}
++
+ pub(crate) mod axis;
+ pub use axis::{convolve_axis_plane_into, convolve_xy_plane_into, required_z_planes, Axis};
+ mod box_filter;
+@@ -410,6 +434,14 @@ fn float_window<const FLIP: bool>(
+ 
+ #[inline]
+ fn accumulate_full_row<const FLIP: bool>(out: &mut [f32], row: &[f32], taps: &[f32]) {
++    // A prepared Y or Z kernel has one coefficient per contributing row.
++    if taps.len() == 1 {
++        return fma_run(
++            true,
++            #[inline(always)]
++            || axis::add_fused(out, row, taps[0]),
++        );
++    }
+     // CPU tuning (notes/CPU.md): these X widths were measured on M1.
+     // Check register pressure and short rows before expanding the set.
+     // Other widths use the general shifted-row loop below.
+diff --git a/crates/chunkprocessing/src/convolution/smoothing.rs b/crates/chunkprocessing/src/convolution/smoothing.rs
+index d0df19b..6fc1668 100644
+--- a/crates/chunkprocessing/src/convolution/smoothing.rs
++++ b/crates/chunkprocessing/src/convolution/smoothing.rs
+@@ -39,22 +39,28 @@ fn odd_runs<'a, T: Scalar + 'a, U: Scalar>(
+     out: &mut [U],
+     spans: impl Fn(usize, usize) -> (&'a [T], &'a [T]),
+ ) {
+-    for (block, chunk) in out.chunks_mut(64).enumerate() {
+-        let mut sums = [0.; 64];
+-        for (i, &wt) in weights.iter().enumerate() {
+-            let (lo, hi) = spans(weights.len() - i, 64 * block);
+-            for ((sum, &a), &b) in sums[..chunk.len()]
+-                .iter_mut()
+-                .zip(&lo[..chunk.len()])
+-                .zip(&hi[..chunk.len()])
+-            {
+-                *sum = wt.mul_add(b.into() - a.into(), *sum);
++    super::fma_run(
++        super::float32::<T>() && super::float32::<U>(),
++        #[inline(always)]
++        || {
++            for (block, chunk) in out.chunks_mut(64).enumerate() {
++                let mut sums = [0.; 64];
++                for (i, &wt) in weights.iter().enumerate() {
++                    let (lo, hi) = spans(weights.len() - i, 64 * block);
++                    for ((sum, &a), &b) in sums[..chunk.len()]
++                        .iter_mut()
++                        .zip(&lo[..chunk.len()])
++                        .zip(&hi[..chunk.len()])
++                    {
++                        *sum = wt.mul_add(b.into() - a.into(), *sum);
++                    }
++                }
++                for (v, sum) in chunk.iter_mut().zip(sums) {
++                    *v = U::truncate(sum);
++                }
+             }
+-        }
+-        for (v, sum) in chunk.iter_mut().zip(sums) {
+-            *v = U::truncate(sum);
+-        }
+-    }
++        },
++    );
+ }
+ 
+ pub(crate) fn odd_columns<T: Scalar, U: Scalar>(
