@@ -5,6 +5,14 @@ with Python and .NET bindings. Use it when you need control over where
 pixels live, how much temporary memory an operation needs and when a
 buffer can be reused.
 
+The v0.2.0 development API processes both 2D images and 3D volumes.
+An image uses YX storage and a volume uses ZYX storage, with X contiguous.
+Many operations accept either rank, while some specialized operations
+and streaming interfaces have specific dimensional requirements. A
+single-plane volume remains a 3D image and can therefore have different
+boundary behavior from a 2D image. See [2D images](docs/API.md#two-dimensional-images)
+for examples in all three languages.
+
 [User guides](docs/README.md) · [API guide](docs/API.md) · [Readers and writers](docs/API.md#readers-and-writers) · [Python](docs/API.md#python) · [.NET](docs/API.md#net) · [Rust](docs/API.md#rust)
 
 > An algorithm operates on a logical image region independently of its physical partitioning. The caller determines storage, lifetime, scheduling and execution granularity. ChunkProcessing determines numerical computation and required input support.
