@@ -14,7 +14,7 @@ import chunkprocessing as volume
 import numpy as np
 
 FIXTURES = Path(__file__).resolve().parents[2] / "tests" / "fixtures"
-LIB = cp.load(os.environ["CHUNKPROCESSING_LIB"])
+LIB = cp.load_matched(os.environ["CHUNKPROCESSING_LIB"])
 
 
 class TestNative(unittest.TestCase):
@@ -48,7 +48,7 @@ class TestNative(unittest.TestCase):
                 dst = np.empty_like(src)
                 work = np.full(k**3 + 2, 177, dtype=np.float32)
                 self.assertIs(
-                    volume.median_into(src, r, dst, mode=mode, scratch=work[1:]), dst
+                    volume.median_into(src, r, dst, boundary=mode, scratch=work[1:]), dst
                 )
                 np.testing.assert_array_equal(dst.view(np.int32), expected)
                 self.assertEqual((work[0], work[-1]), (177, 177))
@@ -79,7 +79,7 @@ class TestNative(unittest.TestCase):
                     pool = np.full(n + 2, 177, dtype=dtype)
                     dst = np.empty_like(src)
                     self.assertIs(
-                        volume.median_into(src, r, dst, mode=mode, scratch=pool[1:]),
+                        volume.median_into(src, r, dst, boundary=mode, scratch=pool[1:]),
                         dst,
                     )
                     np.testing.assert_array_equal(dst, expected)
@@ -88,7 +88,7 @@ class TestNative(unittest.TestCase):
                         self.assertTrue(np.any(pool[1 + k**3 : -1] != 177))
                         middle = pool[: src.size].reshape(shape)
                         with self.assertRaises(ValueError):
-                            volume.median_into(src, r, middle, mode=mode, scratch=pool)
+                            volume.median_into(src, r, middle, boundary=mode, scratch=pool)
             np.testing.assert_array_equal(src, saved)
         self.assertEqual(query((1, 9, 7), "u2", 3), 49)
         self.assertEqual(query(shape, "f4", 3), 343)
@@ -111,7 +111,7 @@ class TestNative(unittest.TestCase):
         for mode, padding in (("zero", "constant"), ("reflect", "symmetric")):
             padded = np.pad(src.ravel(), 32, mode=padding)
             expected = [sorted(padded[i : i + 65])[32] for i in range(65)]
-            self.assertIs(volume.median_into(src, 32, dst, mode=mode, scratch=scratch), dst)
+            self.assertIs(volume.median_into(src, 32, dst, boundary=mode, scratch=scratch), dst)
             np.testing.assert_array_equal(dst.ravel(), expected)
             self.assertEqual(scratch[-1], -1)
         for radius in (2**32, 2**32 - 1):
@@ -126,40 +126,47 @@ class TestNative(unittest.TestCase):
         raw = np.full(x.size + 2, 77, dtype=np.uint8)
         out = raw[1:-1].view(np.bool_).reshape(x.shape)
         with patch.object(LIB, "cp_v1_threshold", wraps=LIB.cp_v1_threshold) as call:
-            self.assertIs(cp.threshold(LIB, x, case["threshold"], out), out)
+            self.assertIs(volume.threshold_into(x, case["threshold"], out), out)
             self.assertEqual(call.call_args.args[0], x.ctypes.data)
             self.assertEqual(call.call_args.args[4], out.ctypes.data)
         np.testing.assert_array_equal(out, expected, strict=True)
         np.testing.assert_array_equal(raw[1:-1], expected.astype("u1").ravel())
         self.assertEqual(raw[[0, -1]].tolist(), [77, 77])
         np.testing.assert_array_equal(x.ravel(), case["input"])
-        np.testing.assert_array_equal(cp.threshold(LIB, x, 256), expected, strict=True)
-        self.assertEqual(cp.threshold(LIB, x[:0], 256).size, 0)
+        np.testing.assert_array_equal(volume.threshold_into(x, 256, out), expected, strict=True)
+        self.assertEqual(volume.threshold_into(x[:0], 256, out[:0]).size, 0)
 
     def test_fallback_and_invalid_destinations(self):
         x = np.arange(6, dtype=np.uint16).reshape(2, 3)
         out = np.ones_like(x, dtype=bool)
-        self.assertIsNone(cp.load(FIXTURES / "absent"))
-        self.assertIs(cp.threshold(None, x, 3, out), NotImplemented)
+        with self.assertRaises(volume.BackendUnavailableError):
+            volume.open_backend(FIXTURES / "absent").threshold_into(x, 3, out)
+        with self.assertRaises(ValueError):
+            volume.threshold_into(x, 3, None)
+        f = x.astype("f4")
+        np.testing.assert_array_equal(volume.threshold_into(f, 3, out), f > 3)
+        out.fill(True)
         for a in (
             x.T,
             x[:, ::-1],
             x.astype(">u2" if np.little_endian else "<u2"),
-            x.astype("f4"),
+            x.astype("f2"),
             x.view(np.ma.MaskedArray),
         ):
-            self.assertIs(cp.threshold(LIB, a, 3, out), NotImplemented)
+            with self.assertRaises(ValueError):
+                volume.threshold_into(a, 3, out)
         for level in (-1, 2.5, 65536):
-            self.assertIs(cp.threshold(LIB, x, level, out), NotImplemented)
+            with self.assertRaises(ValueError):
+                volume.threshold_into(x, level, out)
         self.assertTrue(out.all())
         for bad in (out.T, out.view("u1"), out[:, ::-1], out.ravel()[:2]):
             with self.assertRaises(ValueError):
-                cp.threshold(LIB, x, 3, bad)
+                volume.threshold_into(x, 3, bad)
         out.flags.writeable = False
         with self.assertRaises(ValueError):
-            cp.threshold(LIB, x, 3, out)
+            volume.threshold_into(x, 3, out)
         with self.assertRaisesRegex(ValueError, "overlap"):
-            cp.threshold(LIB, x, 3, x.view("?").ravel()[:6].reshape(x.shape))
+            volume.threshold_into(x, 3, x.view("?").ravel()[:6].reshape(x.shape))
         np.testing.assert_array_equal(x.ravel(), np.arange(6))
 
     def test_maximum(self):
@@ -169,22 +176,21 @@ class TestNative(unittest.TestCase):
         expected[:, 1:4, 2:5] = 65535
         guard = np.full(x.size + 2, 55, dtype=x.dtype)
         dst = guard[1:-1].reshape(x.shape)
-        self.assertIs(cp.maximum(LIB, x, 3, output=dst), dst)
+        self.assertIs(volume.maximum_into(x, dst), dst)
         np.testing.assert_array_equal(dst, expected, strict=True)
-        np.testing.assert_array_equal(cp.maximum(LIB, x, 3), expected, strict=True)
+        np.testing.assert_array_equal(volume.open_backend().maximum_into(x, dst), expected, strict=True)
         self.assertEqual(guard[[0, -1]].tolist(), [55, 55])
-        for lib, src, size in [
-            (None, x, 3),
-            (LIB, x, 5),
-            (LIB, x.T, 3),
-            (LIB, x.astype("f4"), 3),
-            (LIB, x[None], 3),
-        ]:
-            self.assertIs(cp.maximum(lib, src, size), NotImplemented)
+        with self.assertRaises(volume.BackendUnavailableError):
+            volume.open_backend(FIXTURES / "absent").maximum_into(x, dst)
+        with self.assertRaises(TypeError):
+            volume.maximum_into(x, dst, size=5)
+        for src in (x.T, x.astype("f4"), x[None]):
+            with self.assertRaises(ValueError):
+                volume.maximum_into(src, dst)
         with self.assertRaises(ValueError):
-            cp.maximum(LIB, x, 3, output=x)
+            volume.maximum_into(x, x)
         with self.assertRaises(ValueError):
-            cp.maximum(LIB, x, 3, output=dst[:, :, ::-1])
+            volume.maximum_into(x, dst[:, :, ::-1])
         self.assertEqual(np.count_nonzero(x), 1)
 
     def test_batch_is_one_call(self):
@@ -203,7 +209,7 @@ class TestNative(unittest.TestCase):
             with patch.object(
                 LIB, "cp_v1_maximum_volume_u16", wraps=LIB.cp_v1_maximum_volume_u16
             ) as call:
-                self.assertIs(cp.maximum(LIB, src, 3, output=out), out)
+                self.assertIs(volume.maximum_into(src, out), out)
                 call.assert_called_once_with(
                     *shape, src.ctypes.data, src.size, out.ctypes.data, out.size
                 )
@@ -212,7 +218,7 @@ class TestNative(unittest.TestCase):
                 patch.object(LIB, "cp_v1_maximum_volume_u16", return_value=3),
                 self.assertRaises(RuntimeError),
             ):
-                cp.maximum(LIB, src, 3, output=out)
+                volume.maximum_into(src, out)
 
     def test_full_volume_only(self):
         self.assertFalse(hasattr(cp, "maximum_u16_slabs_into"))
@@ -221,8 +227,8 @@ class TestNative(unittest.TestCase):
         a = np.arange(60, dtype="u2").reshape(3, 4, 5)
         a.flags.writeable = False
         for fn, name, extreme in [
-            (volume.maximum_u16_into, "cp_v1_maximum_volume_u16", max),
-            (volume.minimum_u16_into, "cp_v1_minimum_volume_u16", min),
+            (volume.maximum_into, "cp_v1_maximum_volume_u16", max),
+            (volume.minimum_into, "cp_v1_minimum_volume_u16", min),
         ]:
             out = np.empty_like(a)
             with patch.object(LIB, name, wraps=getattr(LIB, name)) as call:
@@ -236,10 +242,10 @@ class TestNative(unittest.TestCase):
             with self.assertRaises(ValueError):
                 fn(list(a), out)
         mask = np.empty(a.shape, dtype=bool)
-        self.assertIs(volume.threshold_u16_into(a, 33, mask), mask)
+        self.assertIs(volume.threshold_into(a, 33, mask), mask)
         np.testing.assert_array_equal(mask, a > 33)
-        self.assertEqual(volume.threshold_u16_into(a[:0], 33, mask[:0]).size, 0)
-        np.testing.assert_array_equal(cp.minimum(LIB, a, 3), out)
+        self.assertEqual(volume.threshold_into(a[:0], 33, mask[:0]).size, 0)
+        np.testing.assert_array_equal(volume.open_backend().minimum_into(a, np.empty_like(a)), out)
 
     def test_volume_median(self):
         for dtype in ("u1", "u2", "i4", "f4"):
@@ -250,7 +256,7 @@ class TestNative(unittest.TestCase):
                 out = storage[1:-1].reshape(dims)
                 scratch = np.full(4, 99, dtype=dtype)
                 for mode, first in [("reflect", 7), ("zero", 1)]:
-                    self.assertIs(volume.median_into(src, 1, out, mode=mode, scratch=scratch), out)
+                    self.assertIs(volume.median_into(src, 1, out, boundary=mode, scratch=scratch), out)
                     np.testing.assert_array_equal(storage, [77, first, 6, 6, 6, 2, 77])
                     self.assertEqual(scratch[-1], 99)
                 before = storage.copy()
@@ -264,17 +270,17 @@ class TestNative(unittest.TestCase):
             self.assertEqual(b.item(), 7)
         a = np.arange(27, dtype="u2").reshape(3, 3, 3)
         out = np.empty_like(a)
-        for kwargs, padding in [({}, "constant"), ({"mode": "reflect"}, "symmetric")]:
+        for kwargs, padding in [({}, "constant"), ({"boundary": "reflect"}, "symmetric")]:
             volume.median_into(a, 2, out, **kwargs)
             padded = np.pad(a, 2, mode=padding)
             for z, y, x in np.ndindex(a.shape):
                 patch = padded[z : z + 5, y : y + 5, x : x + 5]
                 self.assertEqual(out[z, y, x], np.median(patch))
 
-    def test_qim3d_private_median_default_stays_reflected(self):
+    def test_qim3d_private_median_explicit_reflection(self):
         src = np.array([7, 1, 6, 9, 2], dtype="u2").reshape(1, 1, 5)
         dst = np.empty_like(src)
-        self.assertIs(cp.median_into(LIB, src, 1, dst), dst)
+        self.assertIs(cp.median_into(LIB, src, 1, dst, boundary="reflect"), dst)
         np.testing.assert_array_equal(dst.ravel(), [7, 6, 6, 6, 2])
 
     def test_volume_resize(self):
@@ -298,7 +304,7 @@ class TestNative(unittest.TestCase):
             self.assertTrue((dst == 77).all())
             self.assertIs(
                 volume.gaussian_zyx_into(
-                    src, case["sigma_zyx"], dst, radius=case["radius_zyx"], scratch=work
+                    src, case["sigma_zyx"], dst, boundary="reflect", radius=case["radius_zyx"], scratch=work
                 ),
                 dst,
             )
@@ -323,14 +329,14 @@ class TestNative(unittest.TestCase):
         self.assertEqual(dst[0, 0, 1], -e * e)
         src = np.full((1, 1, 1), 255, dtype="u2")
         out = np.empty_like(src)
-        self.assertIs(volume.gaussian_into(src, 3.0, out), out)
+        self.assertIs(volume.gaussian_into(src, 3.0, out, boundary="reflect"), out)
         self.assertEqual(out.item(), 255)
 
     def test_dense_float32_fused_convolution(self):
         pair = json.loads((FIXTURES / "plane-arithmetic.json").read_text())
         x = np.array(pair["pair_input"], dtype="f4").reshape(1, 1, 5)
         k = np.array(pair["pair_weights"], dtype="f4").reshape(x.shape)
-        for call in (volume.correlate_f32_into, volume.correlate_into):
+        for call in (volume.open_backend().correlate_into, volume.correlate_into):
             out = np.zeros_like(x)
             self.assertIs(call(x, k, out), out)
             self.assertEqual(out.view("u4")[0, 0, 2], pair["pair_f32_center_bits"])
@@ -346,18 +352,40 @@ class TestNative(unittest.TestCase):
         with patch.object(
             LIB, "cp_v1_correlate_volume_f32", wraps=LIB.cp_v1_correlate_volume_f32
         ) as call:
-            self.assertIs(volume.correlate_f32_into(x, k, out), out)
+            self.assertIs(volume.correlate_into(x, k, out), out)
             call.assert_called_once()
         np.testing.assert_array_equal(out, expected, strict=True)
         self.assertEqual(raw[[0, -1]].tolist(), [-77, -77])
+        self.assertIs(volume.convolve_into(x, k, out), out)
+        np.testing.assert_array_equal(out.ravel(), case["convolution"])
+        self.assertEqual(raw[[0, -1]].tolist(), [-77, -77])
         np.testing.assert_array_equal(x.ravel(), case["input"])
+
+    def test_orientation_and_typed_accumulation(self):
+        for axis in range(3):
+            shape = [1, 1, 1]
+            shape[axis] = 3
+            x = np.array([10, 20, 30], dtype="u2").reshape(shape)
+            k = np.array([1, 2, 3], dtype="f4")
+            out = np.empty_like(x)
+            volume.convolve_into(x, k.reshape(shape), out)
+            np.testing.assert_array_equal(out.ravel(), [40, 100, 120])
+            volume.convolve_axis_into(x, axis, k, out)
+            np.testing.assert_array_equal(out.ravel(), [40, 100, 120])
+            volume.correlate_into(x, k.reshape(shape), out)
+            np.testing.assert_array_equal(out.ravel(), [80, 140, 80])
+        x = np.full((1, 1, 1), 5, dtype="u1")
+        for call in (volume.convolve_into, volume.correlate_into):
+            out = np.empty_like(x)
+            call(x, np.full(x.shape, 0.1, dtype="f4"), out)
+            self.assertEqual(out.item(), 0)
 
     def test_disjoint_parallel_calls_do_not_retain_arrays(self):
         def run(seed):
             a = np.full((7, 13, 19), seed, dtype="u2")
             dst = np.empty_like(a)
             scratch = np.empty(27, dtype=a.dtype)
-            volume.median_into(a, 1, dst, mode="reflect", scratch=scratch)
+            volume.median_into(a, 1, dst, boundary="reflect", scratch=scratch)
             self.assertTrue((dst == seed).all())
             self.assertTrue((a == seed).all())
             return weakref.ref(a), weakref.ref(dst), weakref.ref(scratch)
@@ -373,10 +401,12 @@ class TestNative(unittest.TestCase):
         work = np.full(40, 77, dtype="u2")
         for fn, name, args in [
             (volume.gaussian_zyx_into, "cp_v1_gaussian_volume_u16", (1.0,)),
+            (volume.gaussian_zyx_into, "cp_v1_gaussian_mode_volume_u16", (1.0,)),
             (volume.median_into, "cp_v1_median_volume_u16", (1,)),
         ]:
             with patch.object(LIB, name, wraps=getattr(LIB, name)) as call:
-                self.assertIs(fn(src, *args, dst, scratch=work), dst)
+                kw = {"boundary": "reflect"} if name == "cp_v1_gaussian_volume_u16" else {}
+                self.assertIs(fn(src, *args, dst, scratch=work, **kw), dst)
                 call.assert_called_once()
                 self.assertEqual(call.call_args.args[3], src.ctypes.data)
                 self.assertEqual(
@@ -412,7 +442,7 @@ class TestNative(unittest.TestCase):
                     (volume.minimum_into, (), "minimum", {}),
                     (volume.maximum_into, (), "maximum", {}),
                     (volume.median_into, (1,), "median_zero", {"scratch": work}),
-                    (volume.median_into, (1,), "median", {"mode": "reflect", "scratch": work}),
+                    (volume.median_into, (1,), "median", {"boundary": "reflect", "scratch": work}),
                     (volume.resize_into, (), "input", {}),
                     (volume.correlate_into, (k,), "correlation", {}),
                     (volume.gaussian_into, (0,), "input", {}),
@@ -431,7 +461,7 @@ class TestNative(unittest.TestCase):
                 mask = np.empty(src.shape, dtype=bool)
                 self.assertIs(volume.threshold_into(src, f["level"], mask), mask)
                 np.testing.assert_array_equal(mask.view("u1").ravel(), f["strict"])
-                volume.gaussian_into(src, 1, out, radius=1, scratch=work)
+                volume.gaussian_into(src, 1, out, boundary="reflect", radius=1, scratch=work)
                 expected = np.array([7, 1, 6, 9, 2], dtype="f8")
                 a = np.exp(-0.5) / (1 + 2 * np.exp(-0.5))
                 smooth = expected + a * (np.diff(np.pad(expected, 1, mode="edge"), n=2))
@@ -441,7 +471,7 @@ class TestNative(unittest.TestCase):
                     )
                 else:
                     # Positive constant singleton passes may round below an integer.
-                    volume.gaussian_into(src, (0, 0, 1), out, radius=1)
+                    volume.gaussian_into(src, (0, 0, 1), out, boundary="reflect", radius=1)
                     np.testing.assert_array_equal(out.ravel(), np.trunc(smooth))
                 np.testing.assert_array_equal(src.ravel(), f["input"])
                 self.assertEqual(work[-1], 99)
@@ -468,7 +498,7 @@ class TestNative(unittest.TestCase):
                     volume.threshold_into(src, level, np.empty_like(src, dtype=bool))
         x = np.array([[[-7, -1, -6]]], dtype="i2")
         out = np.empty_like(x)
-        volume.gaussian_into(x, (0, 0, 1), out, radius=1)
+        volume.gaussian_into(x, (0, 0, 1), out, boundary="reflect", radius=1)
         np.testing.assert_array_equal(out.ravel(), [-5, -4, -4])
         for dtype in ("f4", "f8"):
             x = np.array([[[-0.0, 0.0, np.nan]]], dtype=dtype)
@@ -567,12 +597,12 @@ class TestNative(unittest.TestCase):
             a.view(np.dtype("f4", metadata={"units": "mm"})),
         ):
             with self.assertRaises(ValueError):
-                volume.correlate_f32_into(bad, k, dst)
+                volume.correlate_into(bad, k, dst)
         for kernel in (k[:2], np.full_like(k, np.nan), dst[:1, :1, :]):
             with self.assertRaises(ValueError):
-                volume.correlate_f32_into(a, kernel, dst)
+                volume.correlate_into(a, kernel, dst)
         with self.assertRaisesRegex(ValueError, "overlap"):
-            volume.correlate_f32_into(a, k, a)
+            volume.correlate_into(a, k, a)
         for sigma in (-1, float("nan"), (1, 2)):
             with self.assertRaises(ValueError):
                 volume.gaussian_zyx_into(a, sigma, dst)

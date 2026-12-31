@@ -31,6 +31,18 @@ check (dst[1..ramp.Length] = bytes "inverted_0_6_to_3_0" && dst[0]=99uy && dst[r
 rejects(fun () -> Native.StretchInto(ReadOnlySpan ramp,0.,6.,3.,0.,ramp.AsSpan()))
 rejects(fun () -> Native.StretchInto(ReadOnlySpan ramp,1.,1.,3.,0.,dst.AsSpan(1,ramp.Length)))
 check (ramp = bytes "ramp")
+let levels = values<uint32> "stretch_u32"
+let identity = Array.zeroCreate<uint32> levels.Length
+Native.StretchInto(ReadOnlySpan levels,0.,float UInt32.MaxValue,0.,float UInt32.MaxValue,identity.AsSpan())
+check (identity = levels)
+let low = values<int> "stretch_i32"
+let reversed = Array.zeroCreate<int> low.Length
+Native.StretchInto(ReadOnlySpan low,float low[0],float low[2],1.,-1.,reversed.AsSpan())
+check (reversed = [|1;0;-1|])
+let close = values<double> "stretch_f64"
+let fraction = Array.zeroCreate<double> close.Length
+Native.StretchInto(ReadOnlySpan close,close[0],close[2],0.,1.,fraction.AsSpan())
+check (fraction = [|0.;0.5;1.|])
 let signed = Array.zeroCreate<int> 5
 Native.CastInto(ReadOnlySpan [|Double.NaN;-2.5;1.5;16777217.;Double.PositiveInfinity|],signed.AsSpan())
 check (signed=[|0;-2;2;16777217;Int32.MaxValue|])
@@ -45,17 +57,46 @@ type Cast<'T,'U> = delegate of ReadOnlySpan<'T> * Span<'U> -> unit
 let resolve<'D when 'D :> Delegate> name =
     let signature = typeof<'D>.GetMethod("Invoke").GetParameters() |> Array.map (fun p -> p.ParameterType)
     typeof<Native>.GetMethod(name,signature).CreateDelegate<'D>()
+type Stretch<'T,'U> = delegate of ReadOnlySpan<'T> * double * double * double * double * Span<'U> -> unit
 let pair<'T,'U> () =
+    let stretch = resolve<Stretch<'T,'U>> "StretchInto"
+    let ramp = Array.init 37 (fun i -> Convert.ChangeType(i,typeof<'T>) :?> 'T)
+    let target = Array.create 39 (Convert.ChangeType(99,typeof<'U>) :?> 'U)
+    stretch.Invoke(ReadOnlySpan ramp,0.,36.,72.,0.,target.AsSpan(1,37))
+    for i in 0..38 do check (Convert.ToInt32(box target[i]) = (if i=0 || i=38 then 99 else 74-2*i))
+
     if typeof<'T> <> typeof<'U> then
         let convert = resolve<Cast<'T,'U>> "CastInto"
-        let input = Array.init 37 (fun i -> Convert.ChangeType(i,typeof<'T>) :?> 'T)
-        let output = Array.create 39 (Convert.ChangeType(99,typeof<'U>) :?> 'U)
-        convert.Invoke(ReadOnlySpan input,output.AsSpan(1,37))
+        let output = Array.copy target
+        convert.Invoke(ReadOnlySpan ramp,output.AsSpan(1,37))
         for i in 0..38 do check (Convert.ToInt32(box output[i]) = (if i=0 || i=38 then 99 else i-1))
+
+        // Every mixed pair agrees when both stages are exact. Exercise
+        // fractional and clipped maps on the unconditional fusion pairs.
+        let map = resolve<Stretch<'T,'T>> "StretchInto"
+        let mid = Array.zeroCreate<'T> ramp.Length
+        let compare lo hi start finish =
+            stretch.Invoke(ReadOnlySpan ramp,lo,hi,start,finish,target.AsSpan(1,37))
+            map.Invoke(ReadOnlySpan ramp,lo,hi,start,finish,mid.AsSpan())
+            convert.Invoke(ReadOnlySpan mid,output.AsSpan(1,37))
+            check (Array.forall2 (fun x y -> Object.Equals(x,y)) target output)
+        compare 0. 32. 64. 0.
+        let safe =
+            match typeof<'T>.Name, typeof<'U>.Name with
+            | "Double", _ -> true
+            | ("Single" | "Int32"), ("SByte" | "Byte" | "Int16" | "UInt16") -> true
+            | "UInt32", ("Byte" | "UInt16") -> true
+            | "Int16", ("SByte" | "Byte") -> true
+            | "UInt16", "Byte" -> true
+            | _ -> false
+        if safe then
+            compare 1. 33. 255. 0.
+            compare 1. 33. 0.5 16.5
+            compare 1. 33. -1e10 1e10
+
 type Stats<'T> = delegate of ReadOnlySpan<'T> -> Statistics
 type Project<'T> = delegate of ReadOnlySpan<'T> * Projection * Span<float32> -> unit
 type Binned<'T> = delegate of ReadOnlySpan<'T> * ReadOnlySpan<double> * Span<uint64> -> unit
-type Stretch<'T> = delegate of ReadOnlySpan<'T> * double * double * double * double * Span<'T> -> unit
 let casts<'T> () =
     let input = Array.init 5 (fun i -> Convert.ChangeType(i,typeof<'T>) :?> 'T)
     let stats = resolve<Stats<'T>> "StatisticsOf"
@@ -69,7 +110,7 @@ let casts<'T> () =
     let b = Array.create 4 1UL
     bin.Invoke(ReadOnlySpan input,ReadOnlySpan edges,b.AsSpan())
     check (b=[|1UL;4UL;3UL;1UL|])
-    let stretch = resolve<Stretch<'T>> "StretchInto"
+    let stretch = resolve<Stretch<'T,'T>> "StretchInto"
     let output = Array.zeroCreate<'T> 5
     stretch.Invoke(ReadOnlySpan input,0.,4.,4.,0.,output.AsSpan())
     for i in 0..4 do check (Convert.ToInt32(box output[i])=4-i)
@@ -77,6 +118,17 @@ let casts<'T> () =
     pair<'T,uint32>(); pair<'T,int>(); pair<'T,float32>(); pair<'T,double>()
 casts<byte>(); casts<sbyte>(); casts<uint16>(); casts<int16>()
 casts<uint32>(); casts<int>(); casts<float32>(); casts<double>()
+
+let floats = [|Single.NegativeInfinity;0.5f;1.5f;2.5f;300.f;Single.PositiveInfinity;Single.NaN|]
+let pixels = Array.create 9 77uy
+Native.StretchInto(ReadOnlySpan floats,0.,300.,0.,300.,pixels.AsSpan(1,7))
+check (pixels=[|77uy;0uy;0uy;2uy;2uy;255uy;255uy;0uy;77uy|])
+for bound in [0.;Double.NaN;Double.PositiveInfinity] do
+    rejects(fun () -> Native.StretchInto(ReadOnlySpan floats,0.,bound,0.,1.,pixels.AsSpan(1,7)))
+rejects(fun () -> Native.StretchInto(ReadOnlySpan floats,0.,1.,0.,1.,pixels.AsSpan()))
+rejects(fun () -> Native.StretchInto(ReadOnlySpan floats,0.,1.,0.,1.,
+    System.Runtime.InteropServices.MemoryMarshal.AsBytes(floats.AsSpan()).Slice(1,7)))
+check (pixels=[|77uy;0uy;0uy;2uy;2uy;255uy;255uy;0uy;77uy|])
 
 let exercise () =
     let bins = Array.zeroCreate<uint64> edges.Length
@@ -86,6 +138,7 @@ let exercise () =
     let run () =
         Native.AccumulateBinnedInto(ReadOnlySpan img,ReadOnlySpan edges,bins.AsSpan())
         Native.StretchInto(ReadOnlySpan img,0.,4.,0.,10.,d.AsSpan())
+        Native.StretchInto(ReadOnlySpan img,0.,4.,0.,10.,a.AsSpan())
         Native.CastInto(ReadOnlySpan img,a.AsSpan())
         Native.AccumulateProjection(ReadOnlySpan img,Projection.Square,a.AsSpan())
         let stats = Native.StatisticsOf(ReadOnlySpan img)

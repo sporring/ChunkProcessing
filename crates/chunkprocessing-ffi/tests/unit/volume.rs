@@ -88,10 +88,13 @@ fn array_filters_validate_descriptors_before_writing() {
     assert_eq!(call(0, tmp, 3, 0), OVERLAP);
     assert_eq!(call(0, offsets.as_ptr(), 2, 0), INVALID);
     assert_eq!(call(0, offsets.as_ptr(), 0, 0), INVALID);
-    assert_eq!(call(0, offsets.as_ptr(), 3, 5), INVALID);
+    assert_eq!(call(0, offsets.as_ptr(), 3, 6), INVALID);
     assert_eq!(call(8, offsets.as_ptr(), 3, 0), INVALID);
     assert_eq!(dst, [77; 6]);
     assert_eq!(work, [42; 6]);
+    // Dense boundary code 5 is Zero as of revision 3.
+    assert_eq!(call(0, offsets.as_ptr(), 3, 5), 0);
+    assert_eq!(dst, source);
     let mut output = [0f64; 6];
     let p = output.as_mut_ptr();
     unsafe {
@@ -223,4 +226,35 @@ fn sampling_checks_the_reachable_span_and_parameter_table() {
     assert_eq!(out, [77; 4]);
     assert_eq!(run(7, steps.as_ptr()), OK);
     assert_eq!(out, [1, 2, 3, 4]);
+}
+
+#[test]
+fn reject_obsolete_ascending_tensor_codes_before_writes() {
+    let src = [1f32; 4];
+    let mut dst = [[77f32; 4]; 12];
+    let mut work = [19f32; 32];
+    let table = dst.each_mut().map(|line| line.as_mut_ptr());
+    for (code, count) in [(2, 6), (3, 12)] {
+        let status = unsafe {
+            cp_v1_analysis_volume_f32(
+                1,
+                2,
+                2,
+                src.as_ptr(),
+                4,
+                code,
+                0,
+                1.,
+                1.,
+                table.as_ptr(),
+                count,
+                4,
+                work.as_mut_ptr(),
+                32,
+            )
+        };
+        assert_eq!(status, INVALID);
+        assert_eq!(dst, [[77.; 4]; 12]);
+        assert_eq!(work, [19.; 32]);
+    }
 }

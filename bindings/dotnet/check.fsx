@@ -122,7 +122,7 @@ let convolution () =
     let shape, kernel = values<int> c "shape_zyx", values<uint64> c "kernel_shape_zyx"
     let d,h,w = shape[0],shape[1],shape[2]
     let n = h*w
-    let input, weights, expected = values<float32> c "input", values<float32> c "weights", values<float32> c "expected"
+    let input, weights, expected = values<float32> c "input", values<float32> c "weights", values<float32> c "convolution"
     let rent z =
         Chunk.create<float32> (uint64 w, uint64 h, 1UL)
         |> Chunk.withIndex (0,0,z)
@@ -181,7 +181,7 @@ let typedConvolution () =
         let d,h,w = s[0],s[1],s[2]
         let n = h*w
         let src, weights = values<uint16> c "input", values<single> c "weights"
-        let expected = values<single> c "expected" |> Array.map (MathF.Round >> uint16)
+        let expected = values<single> c "convolution" |> Array.map (fun v -> uint16 (Math.Clamp(MathF.Round v, 0.f, 65535.f)))
         let planes = Array.init d (fun _ -> Chunk.create<uint16> (uint64 w,uint64 h,1UL))
         let dst = Chunk.create<uint16> (uint64 w,uint64 h,1UL)
         try
@@ -212,7 +212,7 @@ let typedLifetime () =
     let dst = Array.zeroCreate<uint16> 3
     let call (table: Plane[]) =
         Native.ConvolvePlaneInto(1UL,1UL,3UL,0UL,ReadOnlySpan<Plane>(table),
-            1UL,1UL,3UL,ReadOnlySpan<single>([|-0.5f;1.f/7.f;0.f|]),dst.AsSpan())
+            1UL,1UL,3UL,ReadOnlySpan<single>([|0.f;1.f/7.f;-0.5f|]),dst.AsSpan())
     call [|plane|]
     rejects (fun () -> call [|plane;Plane(1UL,storage,3)|])
     rejects (fun () -> call [|Plane(0UL,storage,4)|])

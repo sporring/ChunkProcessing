@@ -1,6 +1,6 @@
 //! Opaque FFT handles. The binding keeps the handle alive for each call.
 //! No input, output or workspace address is retained by a plan.
-use super::{disjoint, range, separate, size, status, INVALID};
+use super::{disjoint, range, separate, size, status, Shape, INVALID};
 use chunkprocessing::fft::{Complex32 as C, Plan};
 use std::{
     ffi::c_void,
@@ -42,19 +42,20 @@ unsafe extern "C" fn cp_v1_fft_plan(
 ) -> i32 {
     status(|| {
         disjoint(&[range(out, 1)?, range(info, 3)?])?;
+        let shape = Shape::new([d, h, w]).map_err(|_| INVALID)?;
         let [d, h, w] = [size(d)?, size(h)?, size(w)?];
         let plan = match kind {
-            REAL => Plan::real([d, h, w]),
-            COMPLEX => Plan::complex([d, h, w]),
-            Z if h == 1 && w == 1 => Plan::columns(d),
+            REAL => Plan::real(shape),
+            COMPLEX => Plan::complex(shape),
+            Z if h == 1 && w == 1 => Plan::complex_1d(d),
             _ => return Err(INVALID),
         }
         .map_err(|_| INVALID)?;
         // The plan checked the complex volume byte count and individual axes.
         let spatial = d * h * w * if kind == REAL { 1 } else { 2 };
         let spectral = 2 * d * h * if kind == REAL { w / 2 + 1 } else { w };
-        let f = 2 * plan.work_len(false);
-        let b = 2 * plan.work_len(true);
+        let f = 2 * plan.forward_work_len();
+        let b = 2 * plan.inverse_work_len();
         let scratch = if kind == REAL {
             [f + w, b + spectral, b]
         } else {
@@ -132,7 +133,11 @@ unsafe extern "C" fn cp_v1_fft_execute(
         if !valid || len < p.scratch[idx] {
             return Err(INVALID);
         }
-        let count = p.plan.work_len(inverse);
+        let count = if inverse {
+            p.plan.inverse_work_len()
+        } else {
+            p.plan.forward_work_len()
+        };
         // SAFETY: lengths in floats were checked before forming references.
         // Complex32 is a C-layout pair of floats with float alignment. The
         // scratch prefix is exclusive and all tail uses start after it.
@@ -142,34 +147,38 @@ unsafe extern "C" fn cp_v1_fft_execute(
             match (p.kind, op) {
                 (REAL, 0) => p.plan.forward_real_into(
                     slice::from_raw_parts(src, n),
-                    slice::from_raw_parts_mut(dst.cast(), m / 2),
                     slice::from_raw_parts_mut(tail, p.scratch[0] - 2 * count),
                     tmp,
+                    slice::from_raw_parts_mut(dst.cast(), m / 2),
                 ),
-                (REAL, 1 | 2) => {
-                    let spectrum = if op == 1 {
-                        std::ptr::copy_nonoverlapping(src, tail, n);
-                        tail
-                    } else {
-                        src
-                    };
-                    p.plan.inverse_real_consume(
-                        slice::from_raw_parts_mut(spectrum.cast(), n / 2),
-                        slice::from_raw_parts_mut(dst, m),
-                        tmp,
-                    )
-                }
-                (COMPLEX, 0 | 1) => p.plan.complex_into(
+                (REAL, 1) => p.plan.inverse_real_into(
                     slice::from_raw_parts(src.cast(), n / 2),
-                    slice::from_raw_parts_mut(dst.cast(), m / 2),
-                    inverse,
+                    slice::from_raw_parts_mut(tail.cast(), n / 2),
                     tmp,
+                    slice::from_raw_parts_mut(dst, m),
                 ),
-                _ => p.plan.complex_in_place(
-                    slice::from_raw_parts_mut(dst.cast(), m / 2),
-                    inverse,
+                (REAL, 2) => p.plan.inverse_real_destructive_into(
+                    slice::from_raw_parts_mut(src.cast(), n / 2),
                     tmp,
+                    slice::from_raw_parts_mut(dst, m),
                 ),
+                (COMPLEX, 0 | 1) => {
+                    let input = slice::from_raw_parts(src.cast(), n / 2);
+                    let output = slice::from_raw_parts_mut(dst.cast(), m / 2);
+                    if inverse {
+                        p.plan.inverse_into(input, tmp, output)
+                    } else {
+                        p.plan.forward_into(input, tmp, output)
+                    }
+                }
+                _ => {
+                    let data = slice::from_raw_parts_mut(dst.cast(), m / 2);
+                    if inverse {
+                        p.plan.inverse_in_place(data, tmp)
+                    } else {
+                        p.plan.forward_in_place(data, tmp)
+                    }
+                }
             }
             .map_err(|_| INVALID)
         }
@@ -244,14 +253,14 @@ unsafe extern "C" fn cp_v1_fft_z_slabs(
         // SAFETY: descriptors, active samples and scratch are disjoint, aligned
         // and live. The table is exclusively borrowed for this call.
         unsafe {
-            p.plan
-                .z_slabs_in_place(
-                    slice::from_raw_parts_mut(table.cast::<Checked>(), count),
-                    columns,
-                    inverse != 0,
-                    slice::from_raw_parts_mut(work.cast(), len / 2),
-                )
-                .map_err(|_| INVALID)
+            let blocks = slice::from_raw_parts_mut(table.cast::<Checked>(), count);
+            let tmp = slice::from_raw_parts_mut(work.cast(), len / 2);
+            if inverse != 0 {
+                p.plan.inverse_1d_in_place(blocks, columns, tmp)
+            } else {
+                p.plan.forward_1d_in_place(blocks, columns, tmp)
+            }
+            .map_err(|_| INVALID)
         }
     })
 }

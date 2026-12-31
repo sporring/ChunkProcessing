@@ -2,17 +2,26 @@
 
 import hashlib
 import platform
+import re
 import sys
 from email.parser import BytesParser
 from pathlib import Path
 
 import tomllib
 
+
+
+def python_version(version):
+    """Spell Cargo/NuGet development releases in Python's canonical form."""
+    return re.sub(r"-dev\.(\d+)$", r".dev\1", version)
+
+
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 VERSION = tomllib.loads(
     (ROOT / "crates/chunkprocessing/Cargo.toml").read_text(encoding="utf-8")
 )["package"]["version"]
+PYTHON_VERSION = python_version(VERSION)
 TARGETS = {
     "osx-arm64": "macosx_11_0_arm64",
     "osx-x64": "macosx_11_0_x86_64",
@@ -53,12 +62,12 @@ def asset(component, rid):
 
 
 def wheel(component, rid):
-    return f"{module(component)}-{VERSION}-py3-none-{TARGETS[rid]}.whl"
+    return f"{module(component)}-{PYTHON_VERSION}-py3-none-{TARGETS[rid]}.whl"
 
 
 def check_wheel(archive, component, rid):
     """Keep the internal tag and stand-alone native payload in sync with NuGet."""
-    meta = f"{module(component)}-{VERSION}.dist-info/WHEEL"
+    meta = f"{module(component)}-{PYTHON_VERSION}.dist-info/WHEEL"
     tags = BytesParser().parsebytes(archive.read(meta)).get_all("Tag")
     if tags != [f"py3-none-{TARGETS[rid]}"]:
         raise ValueError(f"Unexpected wheel platform for {component} {rid}: {tags}")

@@ -87,3 +87,33 @@ check (owners |> List.forall (fun owner -> not owner.IsAlive))
 Parallel.For(0,16,fun i -> bytes (i+1) |> ignore; vectors (i+1) |> ignore) |> ignore
 checkCalls()
 printfn "Byte logic, squared magnitude and projection passed"
+
+let crossFields () =
+    let x,y,z = Array.create 37 2.,Array.create 37 3.,Array.create 37 5.
+    let u,v,w = Array.create 37 7.,Array.create 37 11.,Array.create 37 13.
+    let a,b,c = Array.create 39 99.,Array.create 39 99.,Array.create 39 99.
+    let run () =
+        Native.Cross3Into(ReadOnlySpan x,ReadOnlySpan y,ReadOnlySpan z,
+            ReadOnlySpan u,ReadOnlySpan v,ReadOnlySpan w,a.AsSpan(1,37),b.AsSpan(1,37),c.AsSpan(1,37))
+    run()
+    let before=GC.GetAllocatedBytesForCurrentThread()
+    for _ in 1..100 do run()
+    check (GC.GetAllocatedBytesForCurrentThread()=before)
+    for (arr,value) in [a,-16.;b,9.;c,1.] do
+        check (arr[0]=99. && arr[38]=99. && Array.forall ((=) value) arr[1..37])
+    let invalid (d:double[]) (n:int) =
+        Native.Cross3Into(ReadOnlySpan x,ReadOnlySpan y,ReadOnlySpan z,
+            ReadOnlySpan u,ReadOnlySpan v,ReadOnlySpan w,a.AsSpan(1,37),b.AsSpan(1,37),d.AsSpan(0,n))
+    rejects(fun () -> invalid a 37)
+    rejects(fun () -> invalid v 37)
+    rejects(fun () -> invalid c 36)
+    check (v=Array.create 37 11. && c[0]=99.)
+    let e = ReadOnlySpan<single>.Empty
+    Native.Cross3Into(e,e,e,e,e,e,Span<single>.Empty,Span<single>.Empty,Span<single>.Empty)
+    let p = ReadOnlySpan [|1.f|]
+    let q = ReadOnlySpan [|0.f|]
+    let r,s,t = Array.zeroCreate<single> 1,Array.zeroCreate<single> 1,Array.zeroCreate<single> 1
+    Native.Cross3Into(p,q,q,q,p,q,r.AsSpan(),s.AsSpan(),t.AsSpan())
+    check (r[0]=0.f && s[0]=0.f && t[0]=1.f)
+crossFields()
+printfn "Two-field XYZ checks passed"

@@ -46,9 +46,9 @@ def main():
         ("opening", ndi.grey_opening, {"footprint": ball}),
     ):
         plan = (
-            cp.median_plan(a.dtype, **opts)
+            cp.median_plan(a.dtype, boundary="reflect", **opts)
             if name == "median"
-            else cp.grey_plan(name, a.dtype, **opts)
+            else cp.grey_plan(name, a.dtype, boundary="reflect", **opts)
         )
         work = np.empty(plan.workspace(a.shape), a.dtype)
         measure(
@@ -62,7 +62,7 @@ def main():
         measure(
             "Gaussian-" + mode,
             work.nbytes,
-            partial(cp.gaussian_into, a, 1, out, mode=mode, scratch=work),
+            partial(cp.gaussian_into, a, 1, out, boundary=mode, scratch=work),
             partial(ndi.gaussian_filter, a, 1, output=ref, mode=mode),
         )
     f = rng.standard_normal(a.shape, dtype="f4")

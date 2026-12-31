@@ -1,6 +1,6 @@
 # Local Zarr v3 blocks and resident arrays
 
-For the [optional binary packages](../docs/PACKAGING.md) use Python
+For the [optional binary packages](../docs/README.md#optional-storage-packages) use Python
 `chunkprocessing-zarr` or NuGet `ChunkProcessing.Zarr`. Installed modules
 resolve their native library automatically. Source build instructions follow.
 
@@ -110,10 +110,14 @@ Discard a failed read destination and let the host handle incomplete stores.
 Whole-array transfers traverse the grid synchronously in Rust. Full packed
 blocks borrow the volume directly. Partial or strided blocks share one
 `chunk_bytes` buffer per call. Edge writes pad with the metadata fill.
-Budget codec allocations independently, as for individual block calls.
+Compressed volume reads also reuse one encoded buffer sized to the
+largest file seen so far, up to `2 * chunk_bytes + 1 MiB`. Growth
+releases the previous frame first. Raw and missing keys need no new
+encoded storage. Each call releases both buffers on return or error.
+Budget codec state separately. See the [allocation measurements](https://github.com/sporring/ChunkProcessing/blob/2bb133114d9ed87a2a5c09a572a4e0808030406b/benchmarks/zarr/REUSE.md).
 Check `chunk_bytes` before allocating if a chunk could dwarf a small image.
 Use the block API for host-managed workers, cancellation between keys and
-out-of-core execution. See [qim3d measurements and guidance](../benchmarks/zarr/VOLUME.md).
+out-of-core execution. See [qim3d measurements and guidance](https://github.com/sporring/ChunkProcessing/blob/2bb133114d9ed87a2a5c09a572a4e0808030406b/benchmarks/zarr/VOLUME.md).
 
 ## Memory and durability
 
@@ -132,7 +136,7 @@ out-of-core execution. See [qim3d measurements and guidance](../benchmarks/zarr/
   C-Blosc dependencies directly. There is no per-key lock cache.
   Each codec runs synchronously with a concurrency target of one.
   zarrs initializes Rayon's global pool when opening the first array.
-  The [measurements](../benchmarks/zarr/README.md) include this overhead.
+  The [measurements](https://github.com/sporring/ChunkProcessing/blob/2bb133114d9ed87a2a5c09a572a4e0808030406b/benchmarks/zarr/README.md) include this overhead.
 * `Close` stages a complete sibling file and renames it after closing.
   `SyncAll` (Python `"sync"`) adds a file barrier before rename. Neither
   mode syncs parent directories, reports all delayed close errors or
@@ -144,5 +148,5 @@ out-of-core execution. See [qim3d measurements and guidance](../benchmarks/zarr/
   The wider [interoperability study](../notes/zarr-interop-probe.zip)
   also exercised formats beyond this API.
 
-See the [private ABI](include/zarr.h), [StackProcessing migration notes](../docs/STACKPROCESSING_HANDOVER.md#local-zarr-blocks)
-and [pipeline benchmark](../benchmarks/zarr/README.md).
+See the [private ABI](include/zarr.h), [StackProcessing migration notes](../notes/STACKPROCESSING_HANDOVER.md#local-zarr-blocks)
+and [pipeline benchmark](https://github.com/sporring/ChunkProcessing/blob/2bb133114d9ed87a2a5c09a572a4e0808030406b/benchmarks/zarr/README.md).

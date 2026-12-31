@@ -78,6 +78,7 @@ impl ZarrArray {
         }
         let packed = self.chunks[..last].iter().all(|&n| n == 1);
         let mut scratch = Vec::new();
+        let mut encoded = Vec::new();
         let mut indices = [0; MAX_RANK];
         let key = &mut indices[..rank];
         loop {
@@ -93,7 +94,9 @@ impl ZarrArray {
             if packed && full {
                 let range = start..start + self.bytes;
                 match &mut op {
-                    Transfer::Read(dst) => self.read_chunk_into(key, &mut dst[range])?,
+                    Transfer::Read(dst) => {
+                        self.read_chunk_with_buffer(key, &mut dst[range], &mut encoded)?
+                    }
                     Transfer::Write(src, sparse) => self.store(key, &src[range], *sparse)?,
                 }
             } else {
@@ -103,7 +106,7 @@ impl ZarrArray {
                 }
                 match &mut op {
                     Transfer::Read(dst) => {
-                        self.read_chunk_into(key, &mut scratch)?;
+                        self.read_chunk_with_buffer(key, &mut scratch, &mut encoded)?;
                         runs(&axes[..=last], start, 0, &mut |v, c| {
                             dst[v].copy_from_slice(&scratch[c]);
                         });

@@ -9,7 +9,7 @@ from weakref import finalize
 
 import numpy as np
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 
 _TYPES = tuple(
     map(np.dtype, ("u1", "i1", "u2", "i2", "u4", "i4", "u8", "i8", "f4", "f8"))
@@ -142,7 +142,17 @@ class _Handle:
 
 
 class Hdf5Reader(_Handle):
-    """Read logical regions of a named HDF5 dataset in file axis order."""
+    """Read logical regions of a named HDF5 dataset in file axis order.
+
+    Parameters
+    ----------
+    path : path-like
+        Local filesystem path.
+    dataset : str
+        Name of the dataset inside the file, for example /entry/data.
+    max_chunk_bytes : int
+        Maximum permitted decoded chunk size in bytes.
+    """
 
     def __init__(self, path, dataset, *, max_chunk_bytes=64 << 20):
         self._lib = _library()
@@ -155,13 +165,49 @@ class Hdf5Reader(_Handle):
         )
 
     def read_into(self, origin, dst):
-        """Fill and return dst. Its shape defines the selected extent."""
+        """Read the selected HDF5 region into dst and return it. Its shape defines the selected extent.
+
+        Parameters
+        ----------
+        origin : tuple of int
+            Zero-based starting coordinates in file axis order.
+        dst : ndarray
+            Writable destination in dataset dtype for the region at origin. Its shape
+            defines the selected extent.
+
+        Returns
+        -------
+        ndarray
+            The supplied destination.
+        """
         self._transfer(origin, dst, True)
         return dst
 
 
 class Hdf5Writer(_Handle):
-    """Stage a new file. A successful context exit finishes the dataset."""
+    """Stage a new file. A successful context exit finishes the dataset.
+
+    Parameters
+    ----------
+    path : path-like
+        Local filesystem path.
+    dataset : str
+        Name of the dataset inside the file, for example /entry/data.
+    shape : tuple of int
+        Positive dataset extents in file axis order, last dimension fastest.
+    dtype : dtype-like
+        Source sample type.
+    chunks : tuple of int
+        Storage block extents in dataset order. Omit for contiguous storage.
+    deflate : int
+        Zero disables compression. Levels 1 through 9 require chunked storage.
+    shuffle : bool
+        Reorder bytes of each chunk before compression.
+    sync : bool
+        Request file synchronization on successful finish.
+    max_chunk_bytes : int
+        Maximum permitted decoded chunk size in bytes.
+    """
 
     def __init__(
         self,
@@ -195,7 +241,16 @@ class Hdf5Writer(_Handle):
         )
 
     def write(self, origin, src):
-        """Write one complete region from a native, packed array."""
+        """Write one complete region from a native, packed array.
+
+        Parameters
+        ----------
+        origin : tuple of int
+            Zero-based starting coordinates in file axis order.
+        src : ndarray
+            Borrowed source in dataset dtype for the region at origin. Its shape defines
+            the selected extent.
+        """
         self._transfer(origin, src, False)
 
     def finish(self):

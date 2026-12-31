@@ -9,14 +9,16 @@ from u16 import Plane
 
 
 def check_fused(src, taps, axis, actual, expected):
-    """Check every C++ discrepancy against the platform's scalar binary32 FMA."""
+    """Check every C++ discrepancy with scalar FMA at the specified precision."""
     differing = np.argwhere(actual != expected)
     if not len(differing):
         return 0
     lib = c.CDLL("ucrtbase.dll" if sys.platform == "win32" else None)
-    fma = lib.fmaf
-    fma.argtypes = [c.c_float] * 3
-    fma.restype = c.c_float
+    wide = src.dtype == np.int32
+    real = c.c_double if wide else c.c_float
+    fma = lib.fma if wide else lib.fmaf
+    fma.argtypes = [real] * 3
+    fma.restype = real
     if axis is not None:
         shape = [1, 1, 1]
         shape["zyx".index(axis)] = taps.size
@@ -70,6 +72,7 @@ def compare(lowlevel, cp, src, taps, axis=None):
     expected, actual = np.empty_like(src), np.empty_like(src)
     outputs = (p * depth)(*(a.ctypes.data for a in expected))
     native(pointers, outputs, taps.ctypes.data, width, height, depth, *extra, 0, depth)
+    kernel = np.flip(taps).copy()  # C++ takes sampling-order coefficients.
     for z, dst in enumerate(actual):
         indices = range(max(0, z - kz // 2), min(depth, z + kz // 2 + 1))
         table = (Plane * len(indices))(*(Plane(pointers[i], dst.size, i) for i in indices))
@@ -81,7 +84,7 @@ def compare(lowlevel, cp, src, taps, axis=None):
             table,
             len(table),
             *args,
-            taps.ctypes.data,
+            kernel.ctypes.data,
             taps.size,
             dst.ctypes.data,
             dst.size,

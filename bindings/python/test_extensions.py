@@ -31,7 +31,7 @@ class Extensions(unittest.TestCase):
         with patch.object(_native.c, "CDLL", return_value=Incomplete()):
             self.assertIsNone(_native.load_matched("missing-spline"))
         with patch.object(_native.c, "CDLL") as dll:
-            dll.return_value.cp_v1_abi.return_value = 2
+            dll.return_value.cp_v1_abi.return_value = 1
             self.assertIsNone(_native.load_matched("wrong-abi"))
         a = np.arange(12, dtype="f4").reshape((3, 4))
         out = np.zeros_like(a)
@@ -79,7 +79,7 @@ class Extensions(unittest.TestCase):
         np.testing.assert_array_equal(out, CASE["expected"])
         np.testing.assert_array_equal(c.T, CASE["coordinates"])
         plan = cp.affine_plan(
-            a.shape, (1, 1, 1), a.dtype, np.zeros((3, 3)), c[:, 0], mode="nearest"
+            a.shape, (1, 1, 1), a.dtype, np.zeros((3, 3)), c[:, 0], boundary="nearest"
         )
         self.assertEqual(plan.apply_into(a, out[:1].reshape(1, 1, 1)).item(), CASE["expected"])
         extreme = np.full((3, 2), np.finfo(float).max)
@@ -102,6 +102,30 @@ class Extensions(unittest.TestCase):
             a, out := np.empty_like(a)
         )
         np.testing.assert_array_equal(out, [[[0, 0, 1], [3, 3, 4]]])
+
+    def test_shear_uses_affine_rounding(self):
+        # At (0,3,3) the source is (1/10, 23/4, 13/5), with Y clamped.
+        # The four numerators below sum to 25882.5 after division by 50.
+        a = np.zeros((3, 6, 9), dtype=np.uint16)
+        a[:2, 5, 2:4] = [[30799, 21077], [42699, 28422]]
+        shifts = [[0, 3, 2], [-3, 0, 1], [0, -2, 0]]
+        plan = cp.shear_plan(a.shape, a.dtype, shifts)
+        actual = np.empty_like(a)
+        plan.apply_into(a, actual)
+        numerator = 18 * 30799 + 27 * 21077 + 2 * 42699 + 3 * 28422
+        self.assertEqual(actual[0, 3, 3], (numerator + 25) // 50)
+        self.assertEqual(plan.workspace(), 0)
+        interleaved = np.stack([a, np.full_like(a, 123)], axis=-1)
+        matrix = [[1, 1.2, 0.5], [-3, 1, 0.25], [0, -0.8, 1]]
+        for order in (0, 1):
+            affine = cp.affine_plan(
+                a.shape, a.shape, a.dtype, matrix, [-5, 2, 2], order, boundary="nearest"
+            )
+            expected = affine.apply_into(a, np.empty_like(a))
+            plan = cp.shear_plan(a.shape, a.dtype, shifts, order)
+            for src in (a, interleaved[..., 0]):
+                np.testing.assert_array_equal(plan.apply_into(src, actual), expected)
+        np.testing.assert_array_equal(interleaved[..., 1], 123)
 
     def test_float_bounds(self):
         for t in (np.float32, np.float64):
@@ -140,7 +164,7 @@ class Extensions(unittest.TestCase):
         a.flags.writeable = False
         f = np.array([[False, True, False], [True, False, True]])
         h = np.array([[0.0, 2.0, 0.0], [1.0, 0.0, -3.0]])
-        plan = cp.grey_plan("opening", a.dtype, structure=h, footprint=f, axes=(0, 2), mode="wrap")
+        plan = cp.grey_plan("opening", a.dtype, structure=h, footprint=f, axes=(0, 2), boundary="periodic")
         h.fill(0)
         f.fill(False)
 
@@ -210,15 +234,15 @@ class Extensions(unittest.TestCase):
         a = np.array([[0, 5, 4, 50]], np.uint8)
         f = np.array([[3.0, 1.0, -10.0]])
         for kind, ref in [("erosion", [253, 253, 2, 1]), ("dilation", [8, 7, 53, 53])]:
-            plan = cp.grey_plan(kind, a.dtype, structure=f)
+            plan = cp.grey_plan(kind, a.dtype, boundary="reflect", structure=f)
             dst = np.full(6, 17, a.dtype)
             out = dst[1:-1].reshape(a.shape)
             self.assertIs(plan.apply_into(a, out), out)
             np.testing.assert_array_equal(dst, [17, *ref, 17])
         with self.assertRaises(ValueError):
-            cp.grey_plan("erosion", a.dtype, structure=f / 2)
+            cp.grey_plan("erosion", a.dtype, boundary="reflect", structure=f / 2)
         with self.assertRaises(ValueError):
-            cp.grey_plan("opening", a.dtype, structure=f).apply_into(a, a)
+            cp.grey_plan("opening", a.dtype, boundary="reflect", structure=f).apply_into(a, a)
 
 
 if __name__ == "__main__":

@@ -24,7 +24,7 @@ def measure(writer, libraries, shape, sigma):
     expected = ndimage.gaussian_filter(src, sigma)
     calls = {"scipy": lambda: ndimage.gaussian_filter(src, sigma, output=dst)}
     for name, lib in libraries.items():
-        calls[name] = lambda lib=lib: _native.gaussian_zyx_into(lib, src, sigma, dst, scratch=work)
+        calls[name] = lambda lib=lib: _native.gaussian_zyx_into(lib, src, sigma, dst, boundary="reflect", scratch=work)
     times = {key: [] for key in calls}
 
     def check():
@@ -56,7 +56,7 @@ def main():
     args = parser.parse_args()
     if args.baseline.samefile(args.candidate):
         parser.error("Provide two different library files")
-    libraries = {name: _native.load(path) for name, path in vars(args).items()}
+    libraries = {name: _native._load(str(Path(path).resolve()))[0] for name, path in vars(args).items()}
     if None in libraries.values():
         parser.error("Both paths must point to working release libraries")
     writer = csv.writer(sys.stdout, lineterminator="\n")

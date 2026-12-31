@@ -15,7 +15,7 @@ let measure name =
     let dst = Array.zeroCreate<float32> src.Length
     let scratch = Array.zeroCreate<float32> 125
     let volume () =
-        Native.MedianInto(shape,ReadOnlySpan src,2u,dst.AsSpan(),scratch.AsSpan(),false)
+        Native.MedianInto(shape,ReadOnlySpan src,2u,dst.AsSpan(),scratch.AsSpan())
     let slices () =
         for z in 0..31 do
             let first = max (z-2) 0

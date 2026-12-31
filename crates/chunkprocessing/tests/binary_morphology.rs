@@ -1,8 +1,8 @@
-use chunkprocessing::{binary_lines, BinaryOp, MorphologyError};
+use chunkprocessing::{Ball, BinaryOp, BinaryPlaneWindow, BinaryViewMut, ImageError, Shape};
 use serde_json::{from_str, from_value, Value};
 
 #[test]
-fn composed_lines_match_stackprocessing() {
+fn composed_lines_match_directional_fixtures() {
     let cases: Vec<Value> = from_str(include_str!(
         "../../../tests/fixtures/binary-morphology.json"
     ))
@@ -25,15 +25,34 @@ fn composed_lines_match_stackprocessing() {
             planes[z][y * width + x] = 0;
         }
         // Tiny test oracle only. A streaming caller releases consumed planes as it advances.
-        for line in binary_lines(radius).unwrap() {
+        let filter = if op == BinaryOp::Erode {
+            chunkprocessing::BinaryFilter::Erode
+        } else {
+            chunkprocessing::BinaryFilter::Dilate
+        };
+        for (op, line) in Ball::new(radius).unwrap().approximate().passes(filter) {
             planes = (0..depth)
                 .map(|z| {
-                    let range = line.input_range(depth, z).unwrap();
-                    let window: Vec<_> = planes[range].iter().map(Vec::as_slice).collect();
+                    let range = line.input_range(op, depth, z).unwrap();
+                    let window: Vec<_> = planes[range.clone()].iter().map(Vec::as_slice).collect();
                     let mut out = vec![99; width * height + 2];
                     let end = out.len() - 1;
-                    line.apply_into(op, shape, z, &window, &mut out[1..end])
-                        .unwrap();
+                    line.apply(
+                        BinaryPlaneWindow::bytes(
+                            Shape::new(shape.map(|n| n as u64)).unwrap(),
+                            range.start,
+                            &window,
+                        )
+                        .unwrap(),
+                        op,
+                        z,
+                        BinaryViewMut::bytes(
+                            &mut out[1..end],
+                            Shape::new([height as u64, width as u64]).unwrap(),
+                        )
+                        .unwrap(),
+                    )
+                    .unwrap();
                     assert_eq!((out[0], out[end]), (99, 99));
                     out[1..end].to_vec()
                 })
@@ -59,20 +78,35 @@ fn composed_lines_match_stackprocessing() {
 
 #[test]
 fn asymmetric_halos_clip_only_at_physical_edges() {
-    let z = binary_lines(1).unwrap().nth(2).unwrap();
-    assert_eq!(z.input_range(5, 0).unwrap(), 0..2);
-    assert_eq!(z.input_range(5, 4).unwrap(), 4..5);
-    let backwards = binary_lines(3).unwrap().nth(3).unwrap();
-    assert_eq!(backwards.input_range(5, 3).unwrap(), 2..4);
-    assert_eq!(backwards.input_range(5, 0).unwrap(), 0..1);
-    assert_eq!(binary_lines(32).unwrap().count(), 13);
-    assert!(matches!(binary_lines(33), Err(MorphologyError::Radius)));
+    let z = Ball::new(1)
+        .unwrap()
+        .approximate()
+        .decompose()
+        .nth(2)
+        .unwrap();
+    assert_eq!(z.input_range(BinaryOp::Dilate, 5, 0).unwrap(), 0..2);
+    assert_eq!(z.input_range(BinaryOp::Dilate, 5, 4).unwrap(), 4..5);
+    let backwards = Ball::new(3)
+        .unwrap()
+        .approximate()
+        .decompose()
+        .nth(3)
+        .unwrap();
+    assert_eq!(backwards.input_range(BinaryOp::Dilate, 5, 3).unwrap(), 2..4);
+    assert_eq!(backwards.input_range(BinaryOp::Dilate, 5, 0).unwrap(), 0..1);
+    assert_eq!(Ball::new(32).unwrap().approximate().decompose().count(), 13);
+    assert!(matches!(Ball::new(33), Err(ImageError::Radius)));
 }
 
 #[test]
 fn z_pass_borrows_planes_from_dense_and_split_chunks() {
     // Radius two uses a four-sample Z line with offsets -1, 0, 1, 2.
-    let line = binary_lines(2).unwrap().nth(2).unwrap();
+    let line = Ball::new(2)
+        .unwrap()
+        .approximate()
+        .decompose()
+        .nth(2)
+        .unwrap();
     let dense = [0u8, 0, 0, 1, 0, 0, 0];
     let expected = [0, 1, 1, 1, 1, 0, 0];
     let left = [0u8, 0];
@@ -90,13 +124,17 @@ fn z_pass_borrows_planes_from_dense_and_split_chunks() {
         assert!(borrowed.next().is_none());
         let mut out = [99; 7];
         for z in 0..out.len() {
-            let range = line.input_range(7, z).unwrap();
-            line.apply_into(
+            let range = line.input_range(BinaryOp::Dilate, 7, z).unwrap();
+            line.apply(
+                BinaryPlaneWindow::bytes(
+                    Shape::new([7, 1, 1]).unwrap(),
+                    range.start,
+                    &planes[range],
+                )
+                .unwrap(),
                 BinaryOp::Dilate,
-                [7, 1, 1],
                 z,
-                &planes[range],
-                &mut out[z..=z],
+                BinaryViewMut::bytes(&mut out[z..=z], Shape::new([1, 1]).unwrap()).unwrap(),
             )
             .unwrap();
         }
@@ -109,21 +147,41 @@ fn z_pass_borrows_planes_from_dense_and_split_chunks() {
     }
 
     // Only the last physical plane can use a singleton window for this +Z pass.
-    let forward = binary_lines(1).unwrap().nth(2).unwrap();
+    let forward = Ball::new(1)
+        .unwrap()
+        .approximate()
+        .decompose()
+        .nth(2)
+        .unwrap();
     let mut dst = [99];
     let window = [&center[..]];
-    let status = forward.apply_into(BinaryOp::Dilate, [7, 1, 1], 2, &window, &mut dst);
-    assert_eq!(status, Err(MorphologyError::Window));
+    let status = forward.apply(
+        BinaryPlaneWindow::bytes(Shape::new([7, 1, 1]).unwrap(), 2, &window).unwrap(),
+        BinaryOp::Dilate,
+        2,
+        BinaryViewMut::bytes(&mut dst, Shape::new([1, 1]).unwrap()).unwrap(),
+    );
+    assert_eq!(status, Err(ImageError::Coverage));
     assert_eq!(dst, [99]);
     forward
-        .apply_into(BinaryOp::Dilate, [7, 1, 1], 6, &window, &mut dst)
+        .apply(
+            BinaryPlaneWindow::bytes(Shape::new([7, 1, 1]).unwrap(), 6, &window).unwrap(),
+            BinaryOp::Dilate,
+            6,
+            BinaryViewMut::bytes(&mut dst, Shape::new([1, 1]).unwrap()).unwrap(),
+        )
         .unwrap();
     assert_eq!(dst, [0]);
 }
 
 #[test]
 fn invalid_windows_leave_output_untouched() {
-    let z = binary_lines(1).unwrap().nth(2).unwrap();
+    let z = Ball::new(1)
+        .unwrap()
+        .approximate()
+        .decompose()
+        .nth(2)
+        .unwrap();
     let mut out = [99; 2];
     let row: &[u8] = &[1, 0];
     for (shape, index, input) in [
@@ -134,9 +192,108 @@ fn invalid_windows_leave_output_untouched() {
         ([2, usize::MAX, 2], 0, vec![row, row]),
         ([1, 1, 1], 0, vec![&row[..1]]),
     ] {
-        assert!(z
-            .apply_into(BinaryOp::Dilate, shape, index, &input, &mut out)
-            .is_err());
+        let window = Shape::new(shape.map(|n| n as u64))
+            .and_then(|shape| BinaryPlaneWindow::bytes(shape, 0, &input));
+        if let Ok(src) = window {
+            assert!(z
+                .apply(
+                    src,
+                    BinaryOp::Dilate,
+                    index,
+                    BinaryViewMut::bytes(&mut out, Shape::new([1, 2]).unwrap()).unwrap()
+                )
+                .is_err());
+        }
         assert_eq!(out, [99; 2]);
+    }
+}
+
+#[test]
+fn xy_is_the_per_pass_projection_of_an_infinite_stack() {
+    use chunkprocessing::BinaryFilter::*;
+    assert!(Ball::new(33).is_err());
+    let (h, w) = (17, 65);
+    for r in 0..=32 {
+        for filter in [Erode, Dilate, Open, Close] {
+            let mut projected = Ball::new(r).unwrap().approximate().xy().passes(filter);
+            let count = Ball::new(r).unwrap().approximate().decompose().count();
+            for (i, (op, line)) in Ball::new(r)
+                .unwrap()
+                .approximate()
+                .passes(filter)
+                .enumerate()
+            {
+                let range = line.input_range(op, 33, 16).unwrap();
+                // The third dilation element is pure Z. Erosion reverses the order.
+                let src: Vec<u8> = (0..h * w)
+                    .map(|p| u8::from((p * 31 % 97 < 9) == (op == BinaryOp::Dilate)))
+                    .collect();
+                let mut expected = vec![0; h * w];
+                let repeated = vec![src.as_slice(); range.len()];
+                line.apply(
+                    BinaryPlaneWindow::bytes(
+                        Shape::new([33, h as u64, w as u64]).unwrap(),
+                        range.start,
+                        &repeated,
+                    )
+                    .unwrap(),
+                    op,
+                    16,
+                    BinaryViewMut::bytes(&mut expected, Shape::new([h as u64, w as u64]).unwrap())
+                        .unwrap(),
+                )
+                .unwrap();
+                if i % count == if op == BinaryOp::Dilate { 2 } else { count - 3 } {
+                    assert_eq!(expected, src);
+                    continue;
+                }
+                let (xy_op, xy) = projected.next().unwrap();
+                assert_eq!(xy_op, op);
+                let mut words = vec![0u64; h * 2];
+                for (p, &x) in src.iter().enumerate() {
+                    words[p / w * 2 + p % w / 64] |= u64::from(x) << (p % w % 64);
+                }
+                for (depth, z) in [(1, 0), (7, 4)] {
+                    assert_eq!(xy.input_range(op, depth, z).unwrap(), z..z + 1);
+                    let mut out = vec![9; h * w];
+                    xy.apply(
+                        BinaryPlaneWindow::bytes(
+                            Shape::new([depth as u64, h as u64, w as u64]).unwrap(),
+                            z,
+                            &[&src],
+                        )
+                        .unwrap(),
+                        op,
+                        z,
+                        BinaryViewMut::bytes(&mut out, Shape::new([h as u64, w as u64]).unwrap())
+                            .unwrap(),
+                    )
+                    .unwrap();
+                    assert_eq!(out, expected);
+                    let mut bits = vec![u64::MAX; h * 2];
+                    xy.apply(
+                        BinaryPlaneWindow::packed(
+                            Shape::new([depth as u64, h as u64, w as u64]).unwrap(),
+                            z,
+                            &[&words],
+                        )
+                        .unwrap(),
+                        op,
+                        z,
+                        BinaryViewMut::packed(&mut bits, Shape::new([h as u64, w as u64]).unwrap())
+                            .unwrap(),
+                    )
+                    .unwrap();
+                    for (p, &x) in expected.iter().enumerate() {
+                        assert_eq!(
+                            (bits[p / w * 2 + p % w / 64] >> (p % w % 64)) & 1,
+                            u64::from(x)
+                        );
+                    }
+                    assert!(bits.as_chunks::<2>().0.iter().all(|pair| pair[1] <= 1));
+                }
+            }
+            assert!(projected.next().is_none());
+        }
     }
 }

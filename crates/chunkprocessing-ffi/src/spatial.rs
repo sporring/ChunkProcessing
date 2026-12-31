@@ -1,6 +1,48 @@
 //! Borrowed line windows and color/component spans.
 use super::*;
-use chunkprocessing::{binary_lines, components, intensity, BinaryOp};
+use chunkprocessing::{
+    color, linear_algebra, types::Logic, Ball, BallPass, BinaryOp, BinaryPlaneWindow, BinaryView,
+    BinaryViewMut, Matrix3, Vector3,
+};
+
+const XY_BASE: u8 = 128;
+
+// These binding operations explicitly request the directional algorithm.
+pub(super) fn approximate_ball(radius: u32) -> Result<Ball, i32> {
+    Ball::new(radius)
+        .map(Ball::approximate)
+        .map_err(|_| INVALID)
+}
+
+/// # Safety
+/// Caller provides a writable 13-byte buffer for this call.
+#[no_mangle]
+pub unsafe extern "C" fn cp_v1_binary_plan_xy(radius: u32, dst: *mut u8, len: u64) -> i32 {
+    status(|| {
+        if len != 13 {
+            return Err(INVALID);
+        }
+        range(dst, 13)?;
+        let mut plan = [0u8; 13];
+        let lines = approximate_ball(radius)?.xy().decompose();
+        for (i, _) in lines.enumerate() {
+            plan[0] += 1;
+            plan[i + 1] = XY_BASE + i as u8;
+        }
+        // SAFETY: checked length and caller guarantees exclusive storage.
+        unsafe { slice::from_raw_parts_mut(dst, 13) }.copy_from_slice(&plan);
+        Ok(())
+    })
+}
+
+pub(super) fn binary_line(radius: u32, index: u32) -> Result<BallPass, i32> {
+    let ball = approximate_ball(radius)?;
+    let (ball, i) = match index.checked_sub(u32::from(XY_BASE)) {
+        Some(i) => (ball.xy(), i),
+        None => (ball, index),
+    };
+    ball.decompose().nth(i as usize).ok_or(INVALID)
+}
 
 /// # Safety
 /// Caller provides a writable 27-byte buffer for this call.
@@ -12,9 +54,11 @@ pub unsafe extern "C" fn cp_v1_binary_plan(radius: u32, dst: *mut u8, len: u64) 
         }
         range(dst, 27)?;
         let mut plan = [0u8; 27];
-        for (i, line) in binary_lines(radius).map_err(|_| INVALID)?.enumerate() {
+        for (i, line) in approximate_ball(radius)?.decompose().enumerate() {
             // The longest line has fourteen samples. Query an interior point.
-            let r = line.input_range(33, 16).map_err(|_| INVALID)?;
+            let r = line
+                .input_range(BinaryOp::Dilate, 33, 16)
+                .map_err(|_| INVALID)?;
             plan[0] += 1;
             plan[1 + 2 * i] = (16 - r.start) as u8;
             plan[2 + 2 * i] = (r.end - 17) as u8;
@@ -48,37 +92,25 @@ pub unsafe extern "C" fn cp_v1_binary_line(
             1 => BinaryOp::Erode,
             _ => return Err(INVALID),
         };
-        let line = binary_lines(radius)
-            .map_err(|_| INVALID)?
-            .nth(index as usize)
-            .ok_or(INVALID)?;
+        let line = crate::spatial::binary_line(radius, index)?;
         let need = line
-            .input_range(size(depth)?, size(z)?)
+            .input_range(op, size(depth)?, size(z)?)
             .map_err(|_| INVALID)?;
         if need.len() != size(count)? || count > 14 || height.checked_mul(width) != Some(len) {
             return Err(INVALID);
         }
         let n = size(len)?;
         let output = range(dst, n)?;
-        // SAFETY: read checks alignment and disjointness for caller-owned storage.
-        let table = unsafe { read(planes, need.len(), &output)? };
-        let mut views = [&[][..]; 14];
-        for ((p, z), v) in table.iter().zip(need).zip(&mut views) {
-            if p.z != z as u64 || p.len != len {
-                return Err(INVALID);
-            }
-            *v = unsafe { read(p.data, n, &output)? };
-        }
+        // SAFETY: validate ordering and disjointness before borrowing the table in place.
+        let table = unsafe { checked_planes(planes, need.len(), need.start as u64, n, &[output])? };
+        let dims = Shape::new([depth, height, width]).map_err(|_| INVALID)?;
+        let src =
+            BinaryPlaneWindow::from_byte_owners(dims, need.start, table).map_err(|_| INVALID)?;
         // SAFETY: no active input overlaps this range.
         let out = unsafe { slice::from_raw_parts_mut(dst, n) };
-        line.apply_into(
-            op,
-            [size(depth)?, size(height)?, size(width)?],
-            size(z)?,
-            &views[..table.len()],
-            out,
-        )
-        .map_err(|_| INVALID)
+        let plane = Shape::new([height, width]).map_err(|_| INVALID)?;
+        let out = BinaryViewMut::bytes(out, plane).map_err(|_| INVALID)?;
+        line.apply(src, op, size(z)?, out).map_err(|_| INVALID)
     })
 }
 
@@ -109,7 +141,7 @@ pub unsafe extern "C" fn cp_v1_rgb_split(
         disjoint(&ranges)?;
         // SAFETY: all four ranges checked pairwise above.
         unsafe {
-            components::split_rgb_into(
+            color::split_rgb_into(
                 slice::from_raw_parts(src, size(len)?),
                 [r, g, b].map(|p| slice::from_raw_parts_mut(p, n)),
             )
@@ -119,7 +151,7 @@ pub unsafe extern "C" fn cp_v1_rgb_split(
 }
 
 macro_rules! components_into {
-    ($name:ident,$ty:ty,$func:ident) => {
+    ($name:ident,$ty:ty,$func:expr) => {
         /// # Safety
         /// Caller guarantees live immutable input spans and exclusive writable output.
         #[no_mangle]
@@ -145,14 +177,16 @@ macro_rules! components_into {
                     ]
                 };
                 let out = unsafe { slice::from_raw_parts_mut(dst, n) };
-                components::$func(inputs, out).map_err(|_| INVALID)
+                ($func)(inputs, out).map_err(|_| INVALID)
             })
         }
     };
 }
-components_into!(cp_v1_rgb_join, u8, join_rgb_into);
-components_into!(cp_v1_magnitude_f32, f32, magnitude_into);
-components_into!(cp_v1_squared_magnitude_f32, f32, squared_magnitude_into);
+components_into!(cp_v1_rgb_join, u8, color::join_rgb_into);
+components_into!(cp_v1_magnitude_f32, f32, |v, d| Vector3(v)
+    .magnitude_into(d));
+components_into!(cp_v1_squared_magnitude_f32, f32, |v, d| Vector3(v)
+    .squared_magnitude_into(d));
 
 /// # Safety
 /// Caller provides live immutable input spans and three exclusive destinations.
@@ -194,7 +228,7 @@ pub unsafe extern "C" fn cp_v1_project3_f32(
             let inputs = [x, y, z].map(|p| slice::from_raw_parts(p, n));
             let basis = rows.cast::<[[f32; 3]; 3]>().read();
             let targets = [a, b, c].map(|p| slice::from_raw_parts_mut(p, n));
-            components::project_into(inputs, basis, targets)
+            Vector3(inputs).project_into(Matrix3(basis), Vector3(targets))
         }
         .map_err(|_| INVALID)
     })
@@ -214,24 +248,32 @@ pub unsafe extern "C" fn cp_v1_logic_u8(
 ) -> i32 {
     status(|| {
         let op = match op {
-            0 => intensity::Logic::And,
-            1 => intensity::Logic::Or,
-            2 => intensity::Logic::Xor,
-            3 => intensity::Logic::Difference,
+            0 => Logic::And,
+            1 => Logic::Or,
+            2 => Logic::Xor,
+            3 => Logic::Difference,
             _ => return Err(INVALID),
         };
-        if na != len || nb != len {
-            return Err(INVALID);
-        }
-        let n = size(len)?;
-        let output = range(dst, n)?;
-        // SAFETY: read checks input spans against dst before taking its borrow.
+        // SAFETY: pair validates the lengths and excludes writable overlap.
         unsafe {
-            let x = read(a, n, &output)?;
-            let y = read(b, n, &output)?;
-            intensity::logic_into(x, y, op, slice::from_raw_parts_mut(dst, n))
+            pointwise::pair((a, na), (b, nb), (dst, len), |x, y, d| {
+                let shape = Shape::new([len])?;
+                // This ABI defines Difference on foreground, all other codes on bits.
+                if matches!(op, Logic::Difference) {
+                    BinaryView::bytes(x, shape)?.logic_into(
+                        BinaryView::bytes(y, shape)?,
+                        op,
+                        BinaryViewMut::bytes(d, shape)?,
+                    )
+                } else {
+                    View::new(x, shape)?.bitwise_into(
+                        View::new(y, shape)?,
+                        op,
+                        ViewMut::new(d, shape)?,
+                    )
+                }
+            })
         }
-        .map_err(|_| INVALID)
     })
 }
 
@@ -240,17 +282,13 @@ pub unsafe extern "C" fn cp_v1_logic_u8(
 #[no_mangle]
 pub unsafe extern "C" fn cp_v1_not_u8(src: *const u8, count: u64, dst: *mut u8, len: u64) -> i32 {
     status(|| {
-        if count != len {
-            return Err(INVALID);
-        }
-        let n = size(len)?;
-        let output = range(dst, n)?;
-        // SAFETY: read excludes overlap before taking the mutable borrow.
+        // SAFETY: unary validates the lengths and excludes writable overlap.
         unsafe {
-            let x = read(src, n, &output)?;
-            intensity::not_into(x, slice::from_raw_parts_mut(dst, n))
+            pointwise::unary(src, count, dst, len, |x, d| {
+                let shape = Shape::new([len])?;
+                BinaryView::bytes(x, shape)?.not_into(BinaryViewMut::bytes(d, shape)?)
+            })
         }
-        .map_err(|_| INVALID)
     })
 }
 
@@ -274,8 +312,11 @@ pub unsafe extern "C" fn cp_v1_rgb_map(
         // SAFETY: immutable ranges checked first, foreign storage stays live.
         let a = unsafe { read(src, n, &output)? };
         let lut = unsafe { read(table, 768, &output)? };
+        let ([red, green, blue], []) = lut.as_chunks::<256>() else {
+            return Err(INVALID);
+        };
         let b = unsafe { slice::from_raw_parts_mut(dst, n) };
-        components::map_rgb_into(a, lut, b).map_err(|_| INVALID)
+        color::map_rgb_into(a, [red, green, blue], b).map_err(|_| INVALID)
     })
 }
 
@@ -326,9 +367,11 @@ pub unsafe extern "C" fn cp_v1_outer_product3_f32(
         // SAFETY: all nine ranges validated before borrowing. Only immutable
         // inputs can overlap and the call does not retain any borrow.
         unsafe {
-            components::outer_product3_into(
-                [gx, gy, gz].map(|p| slice::from_raw_parts(p, n)),
-                [xx, xy, xz, yy, yz, zz].map(|p| slice::from_raw_parts_mut(p, n)),
+            linear_algebra::outer_product3_into(
+                Vector3([gx, gy, gz].map(|p| slice::from_raw_parts(p, n))),
+                SymmetricMatrix3::from_array(
+                    [xx, xy, xz, yy, yz, zz].map(|p| slice::from_raw_parts_mut(p, n)),
+                ),
             )
         }
         .map_err(|_| INVALID)

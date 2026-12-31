@@ -59,24 +59,37 @@ impl<'a, T: Trial> Plane<'a, T> {
         let dims = [self.d as u64, self.h as u64, self.w as u64];
         let shape = Shape::new(dims).unwrap();
         let z = self.z as u64;
-        if self.b == Boundary::Zero {
-            median_plane_into(shape, z, self.src, self.r, dst, scratch).unwrap();
+        if self.b == Boundary::default() {
+            let src = chunkprocessing::PlaneWindow::from_owners(
+                chunkprocessing::Shape::new([self.d, self.h, self.w].map(|n| n as u64)).unwrap(),
+                self.z.saturating_sub(self.r),
+                self.src,
+            )
+            .unwrap();
+            median_plane_into(
+                src,
+                self.z,
+                self.r,
+                scratch,
+                ViewMut::new(dst, Shape::new([dims[1], dims[2]]).unwrap()).unwrap(),
+            )
+            .unwrap();
         } else {
             let plane = [1, dims[1], dims[2]];
             let first = self.z.saturating_sub(self.r);
             let views: [_; 7] = std::array::from_fn(|i| {
                 let j = i.min(self.src.len() - 1);
-                ImageView::new(&self.src[j], plane)
+                View::new(&self.src[j], Shape::new(plane).unwrap())
                     .unwrap()
                     .at([(first + j) as u64, 0, 0])
                     .unwrap()
             });
             let window = Window::slabs(shape, 0, &views[..self.src.len()]).unwrap();
-            let out = ImageViewMut::new(dst, plane)
+            let out = ViewMut::new(dst, Shape::new(plane).unwrap())
                 .unwrap()
                 .at([z, 0, 0])
                 .unwrap();
-            median_with_boundary_into(window, self.r, self.b, out, scratch).unwrap();
+            median_with_boundary_windowed_into(window, self.r, self.b.map_constant(|_| T::default()), scratch, out).unwrap();
         }
     }
 }

@@ -1,11 +1,14 @@
-# ChunkProcessing 0.1.0
+# ChunkProcessing
 
 A numerical package for macOS arm64 and x64, Windows x64 and Linux x64
 (glibc 2.35 or later). ChunkProcessing runs synchronous
 scientific image processing and FFT kernels in Rust. The caller supplies
 destinations, keeps input buffers alive and chooses how to schedule work.
-Python operates on NumPy arrays. .NET 10 also supports independently
-allocated planes for selected kernels. Storage libraries are separate.
+Python uses NumPy arrays and .NET 10 uses spans. For selected kernels
+both bindings also accept independently allocated Z slabs. Python uses
+`cp.window` and .NET uses `Native.*WindowInto`. The caller lends the
+required neighbors and chooses which output planes to compute.
+Storage libraries are separate.
 
 Apply a 3 × 3 × 3 maximum to a UInt16 image in Python.
 
@@ -17,7 +20,7 @@ volume = np.zeros((3, 5, 7), dtype=np.uint16)
 volume[1, 2, 3] = 100
 result = np.empty_like(volume)
 cp.maximum_into(volume, result)
-assert np.count_nonzero(result) == 27
+assert np.count_nonzero(result) == 27  # True
 ```
 
 The same operation in C# uses spans.

@@ -25,6 +25,8 @@ public static unsafe partial class Native
         uint windowSize, float* taps, ulong length, ulong* info);
 
     /// <summary>Prepare an odd Gaussian kernel for one axis. Zero sigma gives an identity pass.</summary>
+    /// <param name="sigma">Gaussian standard deviation in sample units.</param>
+    /// <param name="windowSize">Optional odd kernel width in samples, including the center.</param>
     public static GaussianPass PlanGaussianAxis(double sigma, uint? windowSize = null)
     {
         if (!IsAvailable) throw new PlatformNotSupportedException();

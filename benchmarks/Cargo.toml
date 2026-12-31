@@ -7,7 +7,7 @@ publish = false
 [workspace]
 
 [dependencies]
-chunkprocessing = { path = "../crates/chunkprocessing" }
+chunkprocessing = { path = "../crates/chunkprocessing", default-features = false }
 
 [[bin]]
 name = "cp-bench"
@@ -30,6 +30,8 @@ name = "cp-keypoints"
 path = "keypoints/plan.rs"
 
 [features]
+default = ["cpu-dispatch", "chunkprocessing/x86-image-defaults"]
+cpu-dispatch = ["chunkprocessing/cpu-dispatch"]
 fft = ["chunkprocessing/fft"]
 
 [[bin]]
@@ -55,3 +57,35 @@ unexpected_cfgs = { level = "warn", check-cfg = ['cfg(cp_baseline)'] }
 [[bin]]
 name = "cp-owners"
 path = "layout/owners.rs"
+
+[[bin]]
+name = "cp-packed"
+path = "packed/main.rs"
+
+[[bin]]
+name = "cp-matching"
+path = "matching.rs"
+
+[[bin]]
+name = "cp-cpu"
+path = "cpu/main.rs"
+required-features = ["fft"]
+
+[[bin]]
+name = "cp-direct"
+path = "layout/study/direct.rs"
+required-features = ["fft"]
+
+[[bin]]
+name = "cp-median-boundaries"
+path = "median/boundaries.rs"
+
+[[bin]]
+name = "cp-fft-forward"
+path = "fft/forward.rs"
+required-features = ["fft"]
+
+[[bin]]
+name = "cp-planar"
+path = "layout/planar/main.rs"
+required-features = ["fft"]

@@ -1,4 +1,8 @@
-use chunkprocessing::equalization::*;
+use chunkprocessing::statistics::HistogramView;
+
+#[path = "../../../tests/support/views.rs"]
+mod views;
+use views::{line, line_mut};
 
 macro_rules! check_stream {
     ($t:ty) => {{
@@ -17,7 +21,8 @@ macro_rules! check_stream {
                 counts[0] = u64::MAX - 2;
                 counts[bins - 1] = 2;
             }
-            prepare_equalization(&counts, &mut prefix, &mut rank).unwrap();
+            let h = HistogramView::dense::<$t>(&counts).unwrap();
+            h.prepare_equalization(&mut prefix, &mut rank).unwrap();
             if extreme {
                 rank[0] = counts[0] - 1;
             }
@@ -33,17 +38,34 @@ macro_rules! check_stream {
                     })
                     .collect();
                 let mut expected = vec![0; n];
-                equalize_dense_into(&src, &counts, &prefix, &mut reference_rank, &mut expected)
-                    .unwrap();
+                if src.is_empty() {
+                    // Views have positive extents. Empty spans are tested at the ABI.
+                    assert_eq!(
+                        chunkprocessing::Shape::new([n as u64]),
+                        Err(chunkprocessing::ImageError::Extent)
+                    );
+                    assert_eq!(rank, reference_rank);
+                    continue;
+                }
+                h.equalize_dense_into(
+                    line(&src),
+                    &prefix,
+                    &mut reference_rank,
+                    line_mut(&mut expected),
+                )
+                .unwrap();
                 let mut actual = vec![7; n + 2];
                 let mut start = 0;
                 for size in [0, 1, 13, 257, 8191, 5, 8193, 113].into_iter().cycle() {
                     let end = (start + size).min(n);
-                    equalize_prepared_dense_into(
-                        &src[start..end],
+                    if start == end {
+                        continue;
+                    }
+                    HistogramView::equalize_prepared_dense_into(
+                        line(&src[start..end]),
                         &prefix,
                         &mut rank,
-                        &mut actual[start + 1..end + 1],
+                        line_mut(&mut actual[start + 1..end + 1]),
                     )
                     .unwrap();
                     start = end;
@@ -74,27 +96,81 @@ fn reject_invalid_accessed_state_only() {
     prefix[256] = 3;
     let mut rank = [0; 256];
     let mut dst = [7; 4];
-    equalize_prepared_dense_into(&[0u8, 0, 0, 1], &prefix, &mut rank, &mut dst).unwrap();
+    HistogramView::equalize_prepared_dense_into(
+        line(&[0u8, 0, 0, 1]),
+        &prefix,
+        &mut rank,
+        line_mut(&mut dst),
+    )
+    .unwrap();
     assert_eq!(dst, [42, 128, 42, 170]);
     assert_eq!(rank[0], 1);
     let base = prefix;
     for (i, v) in [(0, 1), (256, 0), (1, 4), (2, 1)] {
         let mut bad = base;
         bad[i] = v;
-        assert!(equalize_prepared_dense_into(&[1u8], &bad, &mut rank, &mut dst[..1]).is_err());
+        assert!(HistogramView::equalize_prepared_dense_into(
+            line(&[1u8]),
+            &bad,
+            &mut rank,
+            line_mut(&mut dst[..1])
+        )
+        .is_err());
     }
-    assert!(equalize_prepared_dense_into(&[0u8], &base[..256], &mut rank, &mut dst[..1]).is_err());
-    assert!(equalize_prepared_dense_into(&[0u8], &base, &mut rank[..255], &mut dst[..1]).is_err());
-    assert!(equalize_prepared_dense_into(&[0u8], &base, &mut rank, &mut dst).is_err());
+    assert!(HistogramView::equalize_prepared_dense_into(
+        line(&[0u8]),
+        &base[..256],
+        &mut rank,
+        line_mut(&mut dst[..1])
+    )
+    .is_err());
+    assert!(HistogramView::equalize_prepared_dense_into(
+        line(&[0u8]),
+        &base,
+        &mut rank[..255],
+        line_mut(&mut dst[..1])
+    )
+    .is_err());
+    assert!(HistogramView::equalize_prepared_dense_into(
+        line(&[0u8]),
+        &base,
+        &mut rank,
+        line_mut(&mut dst)
+    )
+    .is_err());
     prefix[50] = 99;
     rank[99] = 1;
-    equalize_prepared_dense_into(&[0u8], &prefix, &mut rank, &mut dst[..1]).unwrap();
-    assert!(equalize_prepared_dense_into(&[99u8], &prefix, &mut rank, &mut dst[..1]).is_err());
+    HistogramView::equalize_prepared_dense_into(
+        line(&[0u8]),
+        &prefix,
+        &mut rank,
+        line_mut(&mut dst[..1]),
+    )
+    .unwrap();
+    assert!(HistogramView::equalize_prepared_dense_into(
+        line(&[99u8]),
+        &prefix,
+        &mut rank,
+        line_mut(&mut dst[..1])
+    )
+    .is_err());
     rank[0] = 2;
-    assert!(equalize_prepared_dense_into(&[0u8], &base, &mut rank, &mut dst[..1]).is_err());
+    assert!(HistogramView::equalize_prepared_dense_into(
+        line(&[0u8]),
+        &base,
+        &mut rank,
+        line_mut(&mut dst[..1])
+    )
+    .is_err());
     rank[0] = 0;
     dst.fill(9);
-    assert!(equalize_prepared_dense_into(&[0u8, 99, 1, 0], &base, &mut rank, &mut dst).is_err());
+    assert!(HistogramView::equalize_prepared_dense_into(
+        line(&[0u8, 99, 1, 0]),
+        &base,
+        &mut rank,
+        line_mut(&mut dst)
+    )
+    .is_err());
     assert_eq!(rank[0], 1);
     assert_eq!(dst, [42, 9, 9, 9]);
 }

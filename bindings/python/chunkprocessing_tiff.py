@@ -10,7 +10,7 @@ from threading import RLock
 
 import numpy as np
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 
 _U, _Q, _P, _N = c.c_uint32, c.c_uint64, c.c_void_p, c.c_size_t
 _TYPES = {
@@ -27,16 +27,20 @@ def _fields(names, typ=_U):
 
 
 class Layout(c.Structure):
-    """X,Y dimensions and interleaved TIFF sample representation."""
+    """Describe the dimensions and interleaved sample format of a TIFF page."""
 
     _fields_ = _fields("width height bits format channels")
 
     @property
     def shape(self):
+        """Return the decoded shape in YX order for scalar pages or YXC order for multiple channels.
+        """
         return (self.height, self.width) + ((self.channels,) if self.channels > 1 else ())
 
     @property
     def dtype(self):
+        """Return the decoded NumPy sample type, or None for an unsupported layout.
+        """
         return _TYPES.get((self.format, self.bits))
 
 
@@ -52,13 +56,13 @@ class _Options(c.Structure):
 
 
 class Finished(c.Structure):
-    """Final physical page count, file length and BigTIFF flag."""
+    """Report the page count, file length and BigTIFF flag of a completed TIFF file."""
 
     _fields_ = _fields("pages bytes big", _Q)
 
 
 class PageInfo(c.Structure):
-    """Physical IFD. TIFF codes, effective layout and explicit tag flags per tiff.h."""
+    """Describe one physical TIFF page, its effective layout and the tags present in its image file directory."""
 
     _fields_ = (
         [("layout", Layout), ("_resolution", _Resolution)]
@@ -72,19 +76,27 @@ class PageInfo(c.Structure):
 
     @property
     def direct_candidate(self):
+        """Indicate whether the page layout permits a direct read when the destination also meets the requirements.
+        """
         return bool(self.flags & 64)
 
     @property
     def resolution(self):
+        """Return the horizontal and vertical pixel densities and the TIFF unit code. Missing values are None.
+        """
         r = self._resolution
         return (r.xn / r.xd if r.xd else None, r.yn / r.yd if r.yd else None, r.unit or None)
 
     @property
     def dtype(self):
+        """Return the decoded NumPy sample type, or None for an unsupported layout.
+        """
         return self.layout.dtype
 
     @property
     def shape(self):
+        """Return the decoded shape in YX order for scalar pages or YXC order for multiple channels.
+        """
         return self.layout.shape
 
 
@@ -206,7 +218,7 @@ class _Handle:
             self.close()
 
     def close(self):
-        """Close once. Remove unfinished staging files. Direct files remain."""
+        """Release the TIFF handle. Closing an unfinished writer removes its staging file and leaves any direct file in place."""
         with self._lock:
             if self._handle:
                 handle, self._handle = self._handle, None
@@ -214,7 +226,19 @@ class _Handle:
 
 
 class TiffReader(_Handle):
-    """Open one file without decoding. Indices address physical top-level IFDs."""
+    """Open one file without decoding. Indices address physical top-level IFDs.
+
+    Parameters
+    ----------
+    path : path-like
+        Local filesystem path.
+    page_bytes : int
+        Maximum decoded page length in bytes.
+    block_bytes : int
+        Maximum allowed block size in bytes.
+    allow_tiles : bool
+        Enable supported tiled pages as well as strips.
+    """
 
     def __init__(self, path, *, page_bytes=1 << 30, block_bytes=64 << 20, allow_tiles=False):
         self._lock = RLock()
@@ -238,7 +262,18 @@ class TiffReader(_Handle):
         self.page_count = count.value
 
     def page_info(self, index):
-        """Inspect tags, read eligibility and block sizes without decoding."""
+        """Inspect tags, read eligibility and block sizes without decoding.
+
+        Parameters
+        ----------
+        index : int
+            Zero-based physical page number in file order.
+
+        Returns
+        -------
+        PageInfo
+            Physical page metadata and eligibility for decoding.
+        """
         with self._lock:
             p = PageInfo()
             _check(self._lib.cp_tiff_v1_info(self._active(), _number(index, 64), c.byref(p)))
@@ -249,7 +284,20 @@ class TiffReader(_Handle):
             return p
 
     def read_page_into(self, index, out):
-        """Fill exactly one writable caller-owned YX or YXC page."""
+        """Fill exactly one writable caller-owned YX or YXC page.
+
+        Parameters
+        ----------
+        index : int
+            Zero-based physical page number in file order.
+        out : ndarray
+            Exact writable result buffer in page order.
+
+        Returns
+        -------
+        ndarray
+            The supplied destination.
+        """
         layout = _layout(out, True, self._source)
         with self._lock:
             _check(
@@ -261,8 +309,30 @@ class TiffReader(_Handle):
 
 
 class TiffWriter(_Handle):
-    """Exclusive file creation. A successful context exit calls finish.
+    """Create a new TIFF or BigTIFF file without replacing an existing file. A successful context exit calls finish.
 
+    Parameters
+    ----------
+    path : path-like
+        Local filesystem path.
+    variant : str
+        Choose "auto", "classic" or "big" for the file format.
+    byteorder : str
+        Choose "native", "little" or "big" for file samples.
+    compression : bool or str
+        False or "none" for raw data, True or "deflate" for Deflate, or "lzw".
+    rows_per_strip : int
+        Strip height in rows. Zero selects a size automatically.
+    resolution : tuple
+        X and Y pixels per unit followed by the TIFF unit code.
+    deflate_level : int
+        Compression level 1 through 9, or zero for the codec default.
+    direct : bool
+        Write visibly to a new path. The caller must remove incomplete files on
+        failure.
+
+    Notes
+    -----
     The default publishes a staged file at finish. Use direct=True only
     in a private directory. The file is visible immediately. The caller
     owns cleanup on all failures, including creation, abort and close.
@@ -316,7 +386,15 @@ class TiffWriter(_Handle):
         self._handle = handle
 
     def write_page(self, array, *, description=""):
-        """Append one borrowed YX scalar, YXC RGB8 or two-float page."""
+        """Append one borrowed YX scalar, YXC RGB8 or two-float page.
+
+        Parameters
+        ----------
+        array : ndarray
+            Native-endian, contiguous samples in image order.
+        description : str
+            Text for the ImageDescription tag on this page.
+        """
         with self._lock:
             try:
                 layout = _layout(array)
@@ -404,7 +482,25 @@ def _singleton(shape):
 
 
 def read_tiff(path, out=None, *, volume=None, **limits):
-    """Read homogeneous physical scalar pages. No series selection or virtual mapping."""
+    """Read homogeneous physical scalar pages. No series selection or virtual mapping.
+
+    Parameters
+    ----------
+    path : path-like
+        Local filesystem path.
+    out : ndarray
+        Exact writable result buffer in page order. Omit to allocate.
+    volume : bool or None
+        Request a ZYX result even for a single page, or leave automatic shape
+        detection enabled.
+    limits : keyword arguments
+        Reader limits accepted by TiffReader.
+
+    Returns
+    -------
+    ndarray
+        The supplied destination or a newly allocated result.
+    """
     with TiffReader(path, **limits) as r:
         p = r.page_info(0)
         shape, dtype = _scalar(p)
@@ -426,7 +522,22 @@ def read_tiff(path, out=None, *, volume=None, **limits):
 
 
 def write_tiff(path, array, **options):
-    """Write scalar YX or ZYX. See TiffWriter for direct=True and cleanup."""
+    """Write scalar YX or ZYX. See TiffWriter for direct=True and cleanup.
+
+    Parameters
+    ----------
+    path : path-like
+        Local filesystem path.
+    array : ndarray
+        Native-endian, contiguous samples in image order.
+    options : keyword arguments
+        File creation settings accepted by TiffWriter.
+
+    Returns
+    -------
+    Finished
+        Page count, final byte length and BigTIFF status.
+    """
     _validate(array)
     if array.ndim not in (2, 3):
         raise ValueError("Expected YX or ZYX")
@@ -441,7 +552,22 @@ def write_tiff(path, array, **options):
 
 
 def read_stack(paths, out=None, **limits):
-    """Read one scalar plane per supplied path in caller order."""
+    """Read one scalar plane per supplied path in caller order.
+
+    Parameters
+    ----------
+    paths : sequence of paths
+        One explicit filename per slice, in the intended order.
+    out : ndarray
+        Exact writable result buffer in page order. Omit to allocate.
+    limits : keyword arguments
+        Reader limits accepted by TiffReader.
+
+    Returns
+    -------
+    ndarray
+        The supplied destination or a newly allocated result.
+    """
     if out is not None:
         # A destination mapped to a later input could corrupt it on the first write.
         for path in paths:
@@ -465,6 +591,19 @@ def read_stack(paths, out=None, **limits):
 def write_stack(paths, array, *, sliced_dim=0, **options):
     """Write one contiguous scalar plane to each explicit destination.
 
+    Parameters
+    ----------
+    paths : sequence of paths
+        One explicit filename per slice, in the intended order.
+    array : ndarray
+        Native-endian, contiguous samples in image order.
+    sliced_dim : int
+        Axis whose successive planes correspond to paths.
+    options : keyword arguments
+        File creation settings accepted by TiffWriter.
+
+    Notes
+    -----
     With direct=True, supply paths in a private directory and discard the
     directory on failure. The caller controls publication of the series.
     """

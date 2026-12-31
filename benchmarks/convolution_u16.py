@@ -26,8 +26,9 @@ def main():
             ptrs = (c.c_void_p * k)(*(p.ctypes.data for p in planes))
             outputs = (c.c_void_p * 1)(a.ctypes.data)
             table = (Plane * k)(*(Plane(ptr, h*w, i) for i, ptr in enumerate(ptrs)))
+            kernel = np.flip(weights).copy()  # Match C++ sampling order.
             routes = [(native, (ptrs, outputs, weights.ctypes.data, w, h, k, k, k, k, k//2, 1)),
-                      (cp, (k, h, w, k//2, table, k, k, k, k, weights.ctypes.data,
+                      (cp, (k, h, w, k//2, table, k, k, k, k, kernel.ctypes.data,
                             weights.size, b.ctypes.data, b.size))]
             samples = [[], []]
             for i in range(10):

@@ -1,7 +1,7 @@
 //! Fixed-address diagnostic for other consumers of Window.
 use chunkprocessing::{
-    geometry::{affine_into, crop_into, resize_into, Interpolation},
-    Gaussian, GaussianMode, ImageView, ImageViewMut, Shape, Window,
+    resampling::{affine_windowed_into, crop_windowed_into, resize_windowed_into, Interpolation},
+    Boundary, Gaussian, GaussianNumerics, Shape, View, ViewMut, Window,
 };
 use std::time::Instant;
 
@@ -11,7 +11,7 @@ fn measure(
     src: &[f32],
     dims: [u64; 3],
     expected: &[f32],
-    mut apply: impl FnMut(Window<f32, 3>, ImageViewMut<f32, 3>),
+    mut apply: impl FnMut(Window<f32, 3>, ViewMut<f32, 3>),
 ) {
     let shape = Shape::new(input).unwrap();
     let groups = [1, 2, 4, 8, 16, 32].map(|count| {
@@ -19,7 +19,7 @@ fn measure(
         src.chunks_exact(src.len() / count as usize)
             .enumerate()
             .map(|(i, a)| {
-                ImageView::new(a, [d, input[1], input[2]])
+                View::new(a, Shape::new([d, input[1], input[2]]).unwrap())
                     .unwrap()
                     .at([i as u64 * d, 0, 0])
                     .unwrap()
@@ -38,7 +38,7 @@ fn measure(
         .iter()
         .enumerate()
         .map(|(z, p)| {
-            ImageView::new(p, [1, h, w])
+            View::new(p, Shape::new([1, h, w]).unwrap())
                 .unwrap()
                 .at([z as u64, 0, 0])
                 .unwrap()
@@ -48,15 +48,18 @@ fn measure(
     let uneven = [1, 3, 2, 7, 2, 1, 6, 9, 1].map(|d| {
         let start = z;
         z += d;
-        ImageView::new(&src[(start * h * w) as usize..], [d, h, w])
-            .unwrap()
-            .at([start, 0, 0])
-            .unwrap()
+        View::new(
+            &src[(start * h * w) as usize..],
+            Shape::new([d, h, w]).unwrap(),
+        )
+        .unwrap()
+        .at([start, 0, 0])
+        .unwrap()
     });
     let halves = [0, w / 2].map(|x| {
-        ImageView::strided(
+        View::strided(
             &src[x as usize..],
-            [input[0], h, w / 2],
+            Shape::new([input[0], h, w / 2]).unwrap(),
             [(h * w) as usize, w as usize, 1],
         )
         .unwrap()
@@ -81,7 +84,7 @@ fn measure(
             let start = Instant::now();
             apply(
                 Window::slabs(shape, axis, views).unwrap(),
-                ImageViewMut::new(&mut out, dims).unwrap(),
+                ViewMut::new(&mut out, Shape::new(dims).unwrap()).unwrap(),
             );
             let ns = start.elapsed().as_nanos();
             assert_eq!(out, expected);
@@ -128,7 +131,7 @@ fn run(input: [u64; 3]) {
     let crop = [30, input[1] - 8, input[2] - 8];
     let expected = reference(crop, |[z, y, x]| get([z + 1, y + 4, x + 4]));
     measure(input, "crop", &src, crop, &expected, |s, d| {
-        crop_into(s, [1, 4, 4], d).unwrap()
+        crop_windowed_into(s, [1, 4, 4], d).unwrap()
     });
 
     // exp(-1 / (2 sigma^2)) = 1/2, giving [1, 2, 1]/4 after normalization.
@@ -146,12 +149,18 @@ fn run(input: [u64; 3]) {
             continue;
         }
         let mode = if reflect {
-            GaussianMode::ZyxReflect
+            GaussianNumerics::FOUR_SIGMA_F64
         } else {
-            GaussianMode::XyzZero
+            GaussianNumerics::COMPACT_F32
         };
-        let plan = Gaussian::new(axes, Some([1; 3]), mode).unwrap();
-        let mut work = vec![0.; plan.workspace_len(Shape::new(input).unwrap()).unwrap()];
+        let plan = Gaussian::with_options(axes, Some([1; 3]), mode)
+            .unwrap()
+            .boundary(if reflect {
+                Boundary::Reflect
+            } else {
+                Boundary::default()
+            });
+        let mut work = vec![0.; plan.required_workspace(Shape::new(input).unwrap()).unwrap()];
         let mut expected = src.clone();
         for axis in (0..3).rev().filter(|&i| axes[i] != 0.) {
             expected = reference(input, |mut p| {
@@ -169,7 +178,7 @@ fn run(input: [u64; 3]) {
             });
         }
         measure(input, name, &src, input, &expected, |s, d| {
-            plan.apply_into(s, d, &mut work).unwrap()
+            plan.convolve_windowed(s, &mut work, d).unwrap()
         });
     }
 
@@ -201,7 +210,7 @@ fn run(input: [u64; 3]) {
             sum as f32 / den.iter().product::<usize>() as f32
         });
         measure(input, name, &src, resized, &expected, |s, d| {
-            resize_into(s, shape, mode, d).unwrap()
+            resize_windowed_into(s, shape, mode, d).unwrap()
         });
     }
 
@@ -223,7 +232,7 @@ fn run(input: [u64; 3]) {
             (1. - f) * at_depth(k) + f * at_depth(k + 1)
         });
         measure(input, "shear", &src, resized, &expected, |s, d| {
-            affine_into(s, shear, 0., d).unwrap()
+            affine_windowed_into(s, shear, 0., d).unwrap()
         });
     }
 }

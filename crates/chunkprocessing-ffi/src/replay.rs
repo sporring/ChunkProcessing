@@ -1,6 +1,9 @@
 //! Two writable spans for equalization. Validate every pair before borrowing.
 use super::*;
-use chunkprocessing::{equalization, noise};
+use chunkprocessing::{
+    noise,
+    statistics::{empty_span, HistogramView},
+};
 
 fn failure(error: chunkprocessing::ImageError) -> i32 {
     match error {
@@ -43,14 +46,26 @@ pub unsafe extern "C" fn cp_v1_prepare_equalization(
         // SAFETY: input checks both ranges before either output is borrowed.
         unsafe {
             let counts = input(counts, n, &a, &b)?;
-            equalization::prepare_equalization(
-                counts,
-                slice::from_raw_parts_mut(prefix, np),
-                slice::from_raw_parts_mut(rank, nr),
-            )
-            .map_err(failure)
+            HistogramView::integer(0, counts)
+                .map_err(failure)?
+                .prepare_equalization(
+                    slice::from_raw_parts_mut(prefix, np),
+                    slice::from_raw_parts_mut(rank, nr),
+                )
+                .map_err(failure)
         }
     })
+}
+
+// Dense layouts derive the first bin from the destination type.
+// Explicit buffers retain their native key type or Float64 left edges.
+macro_rules! histogram {
+    ($t:ty, $counts:expr) => {
+        HistogramView::dense::<$t>($counts)
+    };
+    ($t:ty, $counts:expr, $keys:expr) => {
+        HistogramView::explicit($keys, $counts)
+    };
 }
 
 macro_rules! equalize {
@@ -81,10 +96,15 @@ macro_rules! equalize {
                     $(let $keys = input($keys, nkeys, &a, &b)?;)?
                     let counts = input(counts, nc, &a, &b)?;
                     let prefix = input(prefix, np, &a, &b)?;
-                    equalization::$op(
-                        x, $($keys,)? counts, prefix,
-                        slice::from_raw_parts_mut(rank, nr),
-                        if len == 0 { &mut [] } else { slice::from_raw_parts_mut(dst, len) },
+                    let hist = histogram!($t,counts $(,$keys)?).map_err(failure)?;
+                    let rank = slice::from_raw_parts_mut(rank, nr);
+                    if len == 0 {
+                        return empty_span::validate(counts, prefix, rank).map_err(failure);
+                    }
+                    let shape = Shape::new([n]).map_err(failure)?;
+                    hist.$op(
+                        View::new(x, shape).map_err(failure)?, prefix, rank,
+                        ViewMut::new(slice::from_raw_parts_mut(dst, len), shape).map_err(failure)?,
                     ).map_err(failure)
                 }
             })
@@ -95,7 +115,7 @@ macro_rules! equalize {
 macro_rules! prepared_dense {
     ($name:ident,$t:ty) => {
         #[no_mangle]
-        unsafe extern "C" fn $name(
+        pub(crate) unsafe extern "C" fn $name(
             src: *const $t,
             n: u64,
             prefix: *const u64,
@@ -117,18 +137,20 @@ macro_rules! prepared_dense {
                 // writable ranges before taking exclusive state and output.
                 unsafe {
                     let p = input(prefix, np, &a, &b)?;
-                    let x = if len == 0 {
-                        &[][..]
-                    } else {
-                        input(src, n, &a, &b)?
-                    };
+                    if len == 0 {
+                        return empty_span::prepared_total::<$t>(
+                            p,
+                            slice::from_raw_parts(rank, nr),
+                        )
+                        .map(|_| ())
+                        .map_err(failure);
+                    }
+                    let shape = Shape::new([n]).map_err(failure)?;
+                    let x = View::new(input(src, n, &a, &b)?, shape).map_err(failure)?;
                     let r = slice::from_raw_parts_mut(rank, nr);
-                    let y = if len == 0 {
-                        &mut []
-                    } else {
-                        slice::from_raw_parts_mut(dst, len)
-                    };
-                    equalization::equalize_prepared_dense_into(x, p, r, y).map_err(failure)
+                    let y = ViewMut::new(slice::from_raw_parts_mut(dst, len), shape)
+                        .map_err(failure)?;
+                    HistogramView::equalize_prepared_dense_into(x, p, r, y).map_err(failure)
                 }
             })
         }
@@ -148,13 +170,17 @@ macro_rules! noise_span {
                 if n != len {
                     return Err(INVALID);
                 }
+                let mut rng = noise::RandomGenerator::seeded_at(seed, first);
+                if n == 0 {
+                    return rng.$op::<$t>(&[], $($param,)+ &mut []).map_err(failure);
+                }
                 let len = size(len)?;
                 let output = range(dst, len)?;
                 // SAFETY: check the source against the validated destination first.
                 unsafe {
                     let x = read(src, len, &output)?;
                     let y = slice::from_raw_parts_mut(dst, len);
-                    noise::$op(x, $($param,)+ seed, first, y).map_err(failure)
+                    rng.$op(x, $($param,)+ y).map_err(failure)
                 }
             })
         }

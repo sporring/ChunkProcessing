@@ -14,18 +14,18 @@ overflow and writable separation before mutation. No image staging.
 ## Filters
 
 * `sobel_magnitude_into(src, out, work=None, *, directional="wide")`
-  is opt-in. Keep wrap as default and existing saturate unchanged.
-  Rust `array_filters::sobel_wide_into(shape, rank, src, dst)` uses
+  is opt-in. The default is `directional="wrap"`.
+  Rust `derivatives::sobel_wide_into(src, rank, dst)` uses
   reflected [-1,0,1] and [1,2,1] along other axes without normalization.
   Signed or unsigned 8/16/32-bit inputs give Float16/32/64 outputs respectively.
   Each signed Int64 direction is bounded by 16 times the input range.
   Sum squares exactly in UInt128, take the Float64 root and round once
   to output precision (nearest even). No direction buffers or scratch.
 * `grey_plan("minimum"|"maximum", dtype, size=..., axes=..., origin=...,
-  mode=..., cval=...)` accepts one boundary per selected axis in sequence.
-  Same five modes as scalar, including constant in source units. Require
+  boundary=..., cval=...)` accepts one boundary per selected axis in sequence.
+  Same six boundary rules as scalar, including constant in source units. Require
   a full rectangle, reject sparse tuples. Missing axes have width one.
-  `Rectangle::apply_ordered_into` takes three (axis,Mode) pairs, full
+  `Rectangle::apply_ordered(src, op, passes, work, dst)` takes three (axis,Boundary) pairs, full
   permutation with unselected axes last. Preserve typed scalar defaults.
 * The same extrema and `median_plan` accept integer sources and Float32
   or Float64 destinations via `plan.apply_into(src, out, work=None)`.
@@ -34,10 +34,10 @@ overflow and writable separation before mutation. No image staging.
   query, six longest lines for sliding rectangles, one vote list for
   medians, zero for direct extrema. No mixed compound morphology.
 * `gaussian_into` and `gaussian_derivative_into(src, sigma, out, *,
-  order, axes=None, radius=None, mode="reflect", cval=0, scratch=None)`
+  order, axes=None, radius=None, boundary="zero", cval=0, scratch=None)`
   accept all six integer sources to Float32/64. Derivatives also retain
   equal floating types. Rust `gaussian_lines_into` and
-  `gaussian_derivative_into(shape, src, dst, work, params)` borrow source
+  `GaussianPartial::convolve_with_workspace` borrow source
   values directly on pass one, including 32-bit integers. Float64 symmetric
   pair or odd difference, farthest first, FMA, typed destination between
   passes, one destination-typed longest line on these paths. Keep existing
@@ -68,5 +68,5 @@ virtual site (−1,0) for all foreground. Verify by direct enumeration.
 cp.sobel_magnitude_into(u16, f32, directional="wide")
 cp.gaussian_derivative_into(u16, 1., f32, axes=(-1,), order=1)
 cp.grey_plan("maximum", u16.dtype, size=(4,3), axes=(2,0),
-             mode=("wrap","constant"), cval=7).apply_into(u16, f32)
+             boundary=("periodic","constant"), cval=7).apply_into(u16, f32)
 ```

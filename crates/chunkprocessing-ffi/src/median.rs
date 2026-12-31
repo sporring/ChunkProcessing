@@ -1,6 +1,6 @@
 //! One clipped, borrowed Z interval and two caller-owned writable spans.
 use super::*;
-use chunkprocessing::filters::{
+use chunkprocessing::median::{
     median_plane_into, median_preferred_scratch_len, median_scratch_len, median_scratch_len_for,
     MedianSample,
 };
@@ -114,7 +114,16 @@ unsafe fn apply<T: MedianSample>(
     // SAFETY: both spans are live, initialized, checked and exclusive.
     let out = unsafe { slice::from_raw_parts_mut(dst, pixels) };
     let buf = unsafe { slice::from_raw_parts_mut(scratch, work) };
-    median_plane_into(domain, z, table, radius as usize, out, buf).map_err(|_| INVALID)
+    let src = PlaneWindow::from_owners(domain, size(first)?, table).map_err(|_| INVALID)?;
+    median_plane_into(
+        src,
+        size(z)?,
+        radius as usize,
+        buf,
+        ViewMut::new(out, Shape::new([height, width]).map_err(|_| INVALID)?)
+            .map_err(|_| INVALID)?,
+    )
+    .map_err(|_| INVALID)
 }
 
 macro_rules! median_export {

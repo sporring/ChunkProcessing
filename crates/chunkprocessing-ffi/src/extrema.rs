@@ -1,6 +1,6 @@
 //! Radius-one extrema over separately owned XY planes or slabs.
 use super::*;
-use chunkprocessing::{extrema_output_into, OrderedSample};
+use chunkprocessing::{extrema_output_windowed_into, OrderedSample};
 
 macro_rules! extrema {
     ($name:ident, $t:ty, min = $min:literal, slabs = $slabs:literal) => {
@@ -70,7 +70,7 @@ unsafe fn apply<T: OrderedSample, const MIN: bool, const SLABS: bool>(
         let d = thickness(p.len)?;
         // SAFETY: caller keeps each owner live. Check against the whole output.
         let data = unsafe { read(p.data, size(p.len)?, &output)? };
-        ImageView::new(data, [d, height, width])
+        View::new(data, Shape::new([d, height, width]).map_err(|_| INVALID)?)
             .and_then(|v| v.at([p.z, 0, 0]))
             .map_err(|_| INVALID)
     };
@@ -108,13 +108,14 @@ unsafe fn apply<T: OrderedSample, const MIN: bool, const SLABS: bool>(
         if start < stop {
             let window = Window::slabs(shape, 0, &views[..slots]).map_err(|_| INVALID)?;
             let offset = size((start - z) * area)?;
-            let target = ImageViewMut::new(
+            let target = ViewMut::new(
                 &mut out[offset..size((stop - z) * area)?],
-                [stop - start, height, width],
+                Shape::new([stop - start, height, width]).map_err(|_| INVALID)?,
             )
             .and_then(|v| v.at([start, 0, 0]))
             .map_err(|_| INVALID)?;
-            extrema_output_into::<3, MIN, T, T>(window, [true; 3], target).map_err(|_| INVALID)?;
+            extrema_output_windowed_into::<3, MIN, T, T>(window, [true; 3], target)
+                .map_err(|_| INVALID)?;
             start = stop;
         }
         if start == end {

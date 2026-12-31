@@ -61,13 +61,13 @@ def main():
         np.testing.assert_array_equal(result, expected)
 
     if old:
-        baseline = _native.load(old)
+        baseline = _native._load(os.path.abspath(old))[0]
         measure("baseline_dense", lambda: sample(baseline, src), verify)
     measure("dense", lambda: sample(lib, src), verify)
     measure("channel", lambda: sample(lib, channel), verify)
     np.testing.assert_array_equal(channel, src)
     np.testing.assert_array_equal(rgb[..., ::2], 0)
-    opts = {"order": (1, 0, 0), "radius": 4}
+    opts = {"boundary": "reflect", "order": (1, 0, 0), "radius": 4}
     n = cp.gaussian_derivative_workspace_bytes(shape, src.dtype, 1, **opts)
     scratch = np.empty(n // 8, np.float64)
     # A linear ramp gives one spatial response along Z, constant along Y and X.
@@ -109,7 +109,7 @@ def main():
     for policy in ("standard", "propagate"):
         measure(
             "smooth_" + policy,
-            lambda p=policy: cp.gaussian_into(f, 1, result, scratch=line, policy=p),
+            lambda p=policy: cp.gaussian_into(f, 1, result, boundary="reflect", scratch=line, policy=p),
             lambda v: np.testing.assert_allclose(v, smoothed, rtol=3e-7),
             line.nbytes,
         )
@@ -119,7 +119,7 @@ def main():
     smoothed[28:37, 44:53, 60:69] = np.nan
     measure(
         "smooth_nan",
-        lambda: cp.gaussian_into(f, 1, result, scratch=line, policy="propagate"),
+        lambda: cp.gaussian_into(f, 1, result, boundary="reflect", scratch=line, policy="propagate"),
         lambda v: np.testing.assert_allclose(v, smoothed, rtol=3e-7, equal_nan=True),
         line.nbytes,
     )

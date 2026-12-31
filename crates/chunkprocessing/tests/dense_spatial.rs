@@ -1,8 +1,7 @@
 use chunkprocessing::{
-    geometry::Interpolation,
-    objects::{boxes_into, edt_into, label_into},
-    sampling::{resample_into, Exterior, Mapping, Options},
-    ImageError, ImageView, Shape, Window,
+    morphology::{bounding_boxes_into, edt_with_workspace_into, label_windowed_into},
+    resampling::{resample_into, Exterior, Interpolation, Mapping, Options},
+    ImageError, Shape, View, ViewMut, Window,
 };
 
 #[test]
@@ -10,8 +9,8 @@ fn face_edge_corner_across_independent_planes() {
     let a = [1u16, 0, 0, 0, 1, 0, 0, 0, 0];
     let b = [0u16, 0, 0, 0, 0, 0, 0, 0, 1];
     let planes = [
-        ImageView::new(&a, [1, 3, 3]).unwrap(),
-        ImageView::new(&b, [1, 3, 3])
+        View::new(&a, Shape::new([1, 3, 3]).unwrap()).unwrap(),
+        View::new(&b, Shape::new([1, 3, 3]).unwrap())
             .unwrap()
             .at([1, 0, 0])
             .unwrap(),
@@ -20,7 +19,13 @@ fn face_edge_corner_across_independent_planes() {
     let mut ids = [99usize; 18];
     let mut work = [99usize; 11];
     for (k, expected) in [(1, [1, 2, 3]), (2, [1, 1, 2]), (3, [1, 1, 1])] {
-        let n = label_into(window, k, &mut ids, &mut work[..10]).unwrap();
+        let n = label_windowed_into(
+            window,
+            k,
+            &mut work[..10],
+            ViewMut::new(&mut ids, window.shape()).unwrap(),
+        )
+        .unwrap();
         assert_eq!(n, expected[2]);
         assert_eq!([ids[0], ids[4], ids[17]], expected);
         assert_eq!(ids.iter().filter(|&&id| id != 0).count(), 3);
@@ -28,7 +33,12 @@ fn face_edge_corner_across_independent_planes() {
     }
     let before = ids;
     assert_eq!(
-        label_into(window, 1, &mut ids, &mut work[..9]),
+        label_windowed_into(
+            window,
+            1,
+            &mut work[..9],
+            ViewMut::new(&mut ids, window.shape()).unwrap()
+        ),
         Err(ImageError::Workspace)
     );
     assert_eq!(ids, before);
@@ -41,20 +51,19 @@ fn compact_labels_and_sparse_boxes() {
     let input: Vec<u8> = serde_json::from_value(f["mask"].clone()).unwrap();
     let mut ids = [0u32; 27];
     let mut work = [0; 15];
-    let n = label_into(
-        Window::whole(&input, [3, 3, 3]).unwrap(),
+    let n = label_windowed_into(
+        Window::whole(&input, Shape::new([3, 3, 3]).unwrap()).unwrap(),
         1,
-        &mut ids,
         &mut work,
+        ViewMut::new(&mut ids, Shape::new([3, 3, 3]).unwrap()).unwrap(),
     )
     .unwrap();
     assert_eq!(n, 3);
     assert_eq!(serde_json::json!(ids), f["labels"]);
     ids[7] = 0;
     let (mut lo, mut hi, mut present) = ([[9; 3]; 3], [[9; 3]; 3], [1; 3]);
-    boxes_into(
-        Shape::new([3, 3, 3]).unwrap(),
-        &ids,
+    bounding_boxes_into(
+        View::new(&ids, Shape::new([3, 3, 3]).unwrap()).unwrap(),
         &mut lo,
         &mut hi,
         &mut present,
@@ -67,12 +76,17 @@ fn compact_labels_and_sparse_boxes() {
 
 #[test]
 fn distance_matches_exhaustive_sites() {
-    let shape = Shape::new([2, 2, 3]).unwrap();
+    let dims = Shape::new([2, 2, 3]).unwrap();
     let mut line = [[0.; 3]; 3];
     let mut dst = [0.; 12];
     for mask in 0..4096 {
         let src: [u8; 12] = std::array::from_fn(|i| ((mask >> i) & 1) as u8);
-        edt_into(shape, &src, &mut dst, &mut line).unwrap();
+        edt_with_workspace_into(
+            View::new(&src, dims).unwrap(),
+            &mut line,
+            ViewMut::new(&mut dst, dims).unwrap(),
+        )
+        .unwrap();
         for (i, &v) in dst.iter().enumerate() {
             let (z, y, x) = (i / 6, i / 3 % 2, i % 3);
             let d2 = src
@@ -103,37 +117,59 @@ fn half_ties_and_point_validation() {
     let mut dst = [9i16; 5];
     let src = [-1i16, 0, 1];
     resample_into(
-        shape,
-        &src,
-        out,
+        View::new(&src, shape).unwrap(),
         Mapping::Zoom { grid: false },
         options,
-        &mut dst,
+        ViewMut::new(&mut dst, out).unwrap(),
     )
     .unwrap();
     assert_eq!(dst, [-1, -1, 0, 1, 1]);
     let invalid = Mapping::Points(None, &[0.; 5], &[0., 0., 0., 0., f64::NAN]);
-    assert!(resample_into(shape, &src, out, invalid, options, &mut dst).is_err());
+    assert!(resample_into(
+        View::new(&src, shape).unwrap(),
+        invalid,
+        options,
+        ViewMut::new(&mut dst, out).unwrap()
+    )
+    .is_err());
     assert_eq!(dst, [-1, -1, 0, 1, 1]);
 }
 
 #[test]
 fn reordered_smoothing_preserves_intermediate_precision() {
     use chunkprocessing::{
-        array_filters::{gaussian_lines_into, Mode},
-        Gaussian, GaussianMode,
+        convolution::gaussian_lines_with_workspace_into, Boundary, Gaussian, GaussianNumerics,
     };
-    let plan = Gaussian::new([1., 0., 1.], Some([1, 0, 1]), GaussianMode::ZyxReflect).unwrap();
+    let plan = Gaussian::with_options(
+        [1., 0., 1.],
+        Some([1, 0, 1]),
+        GaussianNumerics::FOUR_SIGMA_F64,
+    )
+    .unwrap();
     let mut work = [-1f32; 4];
     let mut out = [-1f32; 9];
-    let modes = [(2, Mode::Reflect), (0, Mode::Wrap), (1, Mode::Mirror)];
+    let plan = plan.boundaries([Boundary::Periodic, Boundary::Mirror, Boundary::Reflect]);
+    let axes = [2, 0, 1];
     let src = [0u16, 0, 0, 0, 1, 0, 0, 0, 0];
     assert_eq!(
-        gaussian_lines_into([3, 1, 3], &src, &mut out, &mut work[..2], &plan, modes, 0.),
+        gaussian_lines_with_workspace_into(
+            View::new(&src, Shape::new([3, 1, 3]).unwrap()).unwrap(),
+            &plan,
+            axes,
+            &mut work[..2],
+            ViewMut::new(&mut out, Shape::new([3, 1, 3]).unwrap()).unwrap()
+        ),
         Err(ImageError::Workspace)
     );
     assert_eq!(out, [-1.; 9]);
-    gaussian_lines_into([3, 1, 3], &src, &mut out, &mut work, &plan, modes, 0.).unwrap();
+    gaussian_lines_with_workspace_into(
+        View::new(&src, Shape::new([3, 1, 3]).unwrap()).unwrap(),
+        &plan,
+        axes,
+        &mut work,
+        ViewMut::new(&mut out, Shape::new([3, 1, 3]).unwrap()).unwrap(),
+    )
+    .unwrap();
     let tap = (-0.5f64).exp();
     let weights = [tap, 1., tap].map(|v| v / (1. + 2. * tap));
     for (i, &v) in out.iter().enumerate() {
@@ -147,20 +183,16 @@ fn reordered_smoothing_preserves_intermediate_precision() {
 
 #[test]
 fn single_partial_repeats_boundary_taps_and_respects_output_guards() {
-    use chunkprocessing::{
-        array_filters::{gaussian_partial_into, Mode},
-        Gaussian, GaussianMode,
-    };
-    let plan = Gaussian::new([0., 0., 1.], Some([0, 0, 2]), GaussianMode::ZyxReflect).unwrap();
+    use chunkprocessing::derivatives::GaussianPartial;
+    let plan = GaussianPartial::new([0., 0., 1.], [0, 0, 1])
+        .unwrap()
+        .with_radius([0, 0, 2])
+        .boundary(chunkprocessing::Boundary::Reflect);
     let mut dst = [7_f64; 4];
-    gaussian_partial_into(
-        [1, 1, 2],
-        &[-1., 1.],
-        &mut dst[1..3],
+    plan.convolve_with_workspace(
+        View::new(&[-1., 1.], Shape::new([1, 1, 2]).unwrap()).unwrap(),
         &mut [],
-        plan,
-        Mode::Reflect,
-        (2, 1.),
+        ViewMut::new(&mut dst[1..3], Shape::new([1, 1, 2]).unwrap()).unwrap(),
     )
     .unwrap();
     let tap = (-0.5f64).exp();
@@ -192,12 +224,10 @@ fn distant_nearest_preserves_repeated_tap_weights() {
     for c in f["coordinates"].as_array().unwrap() {
         let [z, y, x]: [f64; 3] = serde_json::from_value(c.clone()).unwrap();
         resample_into(
-            shape,
-            &image,
-            Shape::new([1; 3]).unwrap(),
+            View::new(&image, shape).unwrap(),
             Mapping::Points(Some(&[z]), &[y], &[x]),
             options,
-            &mut out,
+            ViewMut::new(&mut out, Shape::new([1; 3]).unwrap()).unwrap(),
         )
         .unwrap();
         assert_eq!(u64::from(out[0]), f["expected"].as_u64().unwrap());
@@ -206,7 +236,7 @@ fn distant_nearest_preserves_repeated_tap_weights() {
 
 #[test]
 fn spline_reconstructs_centers_and_midpoint() {
-    use chunkprocessing::sampling::Spline;
+    use chunkprocessing::resampling::Spline;
     let shape = Shape::new([1, 1, 2]).unwrap();
     let output = Shape::new([1, 1, 3]).unwrap();
     for order in 2..=5 {
@@ -216,17 +246,15 @@ fn spline_reconstructs_centers_and_midpoint() {
             exterior: Exterior::Constant,
             fill: 0.,
         };
-        assert_eq!(spline.workspace(shape), Ok(2));
+        assert_eq!(spline.required_workspace(shape), Ok(2));
         let mut dst = [-7.; 3];
         let mut work = [-1.; 3];
         let mut run = |dst: &mut [f64], n| {
-            spline.resample_into(
-                shape,
-                &[1., 3.],
-                output,
+            spline.resample_with_workspace_into(
+                View::new(&[1., 3.], shape).unwrap(),
                 Mapping::Zoom { grid: false },
-                dst,
                 &mut work[..n],
+                ViewMut::new(dst, output).unwrap(),
             )
         };
         assert_eq!(run(&mut dst, 1), Err(ImageError::Workspace));
@@ -241,35 +269,44 @@ fn spline_reconstructs_centers_and_midpoint() {
 
 #[test]
 fn derivative_and_structured_votes() {
-    use chunkprocessing::array_filters::{
-        gaussian_derivative_into, Derivative, Mode, Neighborhood, Operation,
-    };
-    let params = Derivative {
-        sigma: [0., 0., 1.],
-        radius: Some([0, 0, 1]),
-        orders: [0, 0, 2],
-        passes: [(0, Mode::Reflect), (1, Mode::Reflect), (2, Mode::Reflect)],
-        cval: 0.,
-    };
+    use chunkprocessing::morphology::{Neighborhood, Operation};
+    use chunkprocessing::{derivatives::GaussianPartial, Boundary};
+    let params = GaussianPartial::new([0., 0., 1.], [0, 0, 2])
+        .unwrap()
+        .with_radius([0, 0, 1])
+        .boundary(Boundary::Reflect);
     let mut dst = [0.; 3];
-    gaussian_derivative_into([1, 1, 3], &[0., 1., 0.], &mut dst, &mut [0.; 3], &params).unwrap();
+    params
+        .convolve_with_workspace(
+            View::new(&[0., 1., 0.], Shape::new([1, 1, 3]).unwrap()).unwrap(),
+            &mut [0.; 3],
+            ViewMut::new(&mut dst, Shape::new([1, 1, 3]).unwrap()).unwrap(),
+        )
+        .unwrap();
     assert!((dst[1] + 1. / (1. + 2. * (-0.5f64).exp())).abs() < 1e-12);
     let filter = Neighborhood {
-        operation: Operation::Minimum,
         offsets: &[[0, 0, -1], [0, 0, 0], [0, 0, 1]],
-        mode: Mode::Reflect,
-        cval: 0u8,
+        boundary: Boundary::Reflect,
     };
-    let mut tmp = [0; 3];
+    let mut tmp = [0u8; 3];
     filter
-        .structured_into([1, 1, 3], &[0, 1, 2], &mut tmp, &mut [], &[0., 4., 0.])
+        .structured_with_workspace(
+            View::new(&[0, 1, 2], Shape::new([1, 1, 3]).unwrap()).unwrap(),
+            Operation::Minimum,
+            &[0., 4., 0.],
+            &mut [],
+            ViewMut::new(&mut tmp, Shape::new([1, 1, 3]).unwrap()).unwrap(),
+        )
         .unwrap();
     assert_eq!(tmp, [252, 253, 254]);
 }
 
 #[test]
 fn widened_integer_morphology_saturates_only_after_all_passes() {
-    use chunkprocessing::array_filters::{Mode, Neighborhood, Operation::*};
+    use chunkprocessing::{
+        morphology::{Neighborhood, Operation::*},
+        Boundary,
+    };
     let fixture: serde_json::Value =
         serde_json::from_str(include_str!("../../../tests/fixtures/wide-morphology.json")).unwrap();
     let offsets = [[0, 0, -1], [0, 0, 0], [0, 0, 1]];
@@ -291,35 +328,53 @@ fn widened_integer_morphology_saturates_only_after_all_passes() {
             let heights: [i64; 3] = serde_json::from_value(c["heights"].clone()).unwrap();
             for (operation, name) in $cases {
                 let filter = Neighborhood {
-                    operation,
                     offsets: &offsets,
-                    mode: Mode::Reflect,
-                    cval: 0,
+                    boundary: Boundary::Reflect,
                 };
                 let mut work = [-11i64; 4];
                 let mut dst = [17; 3];
                 let want: [$t; 3] = serde_json::from_value(c[name].clone()).unwrap();
-                let n = filter.structured_workspace(shape).unwrap();
+                let n = filter
+                    .structured_workspace_len(
+                        operation,
+                        Shape::new(shape.map(|n| n as u64)).unwrap(),
+                    )
+                    .unwrap();
                 if n > 0 {
                     assert_eq!(
-                        filter.structured_wide_into(
-                            shape,
-                            &src,
-                            &mut dst,
+                        filter.structured_wide_with_workspace(
+                            View::new(&src, Shape::new(shape.map(|n| n as u64)).unwrap()).unwrap(),
+                            operation,
+                            &heights,
                             &mut work[..n - 1],
-                            &heights
+                            ViewMut::new(&mut dst, Shape::new(shape.map(|n| n as u64)).unwrap())
+                                .unwrap()
                         ),
                         Err(ImageError::Workspace)
                     );
                 }
                 let invalid = [0, i64::MIN, 0];
                 assert_eq!(
-                    filter.structured_wide_into(shape, &src, &mut dst, &mut work, &invalid),
+                    filter.structured_wide_with_workspace(
+                        View::new(&src, Shape::new(shape.map(|n| n as u64)).unwrap()).unwrap(),
+                        operation,
+                        &invalid,
+                        &mut work,
+                        ViewMut::new(&mut dst, Shape::new(shape.map(|n| n as u64)).unwrap())
+                            .unwrap()
+                    ),
                     Err(ImageError::Kernel)
                 );
                 assert_eq!(dst, [17; 3]);
                 filter
-                    .structured_wide_into(shape, &src, &mut dst, &mut work, &heights)
+                    .structured_wide_with_workspace(
+                        View::new(&src, Shape::new(shape.map(|n| n as u64)).unwrap()).unwrap(),
+                        operation,
+                        &heights,
+                        &mut work,
+                        ViewMut::new(&mut dst, Shape::new(shape.map(|n| n as u64)).unwrap())
+                            .unwrap(),
+                    )
                     .unwrap();
                 assert_eq!(dst, want);
                 assert_eq!(work[n], -11);
@@ -329,4 +384,190 @@ fn widened_integer_morphology_saturates_only_after_all_passes() {
     example!(0, u32, opening);
     example!(1, u8, opening);
     example!(2, i8, closing);
+}
+
+#[test]
+fn edt_uses_logical_axes_and_leaves_pool_tails_untouched() {
+    let mask = [0u8, 1, 1, 1, 1, 1, 0];
+    let mut dst = [-1.; 7];
+    let mut work = [[-1.; 3]; 4];
+    let (a, b) = (2f64.sqrt(), 5f64.sqrt());
+    for (dims, expected) in [
+        ([1, 2, 3], [0., 1., 2., 1., a, b]),
+        ([1, 3, 2], [0., 1., 1., a, 2., b]),
+    ] {
+        edt_with_workspace_into(
+            View::new(&mask, Shape::new(dims).unwrap()).unwrap(),
+            &mut work,
+            ViewMut::new(&mut dst, Shape::new(dims).unwrap()).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(dst[..6], expected);
+        assert_eq!(dst[6], -1.);
+        assert_eq!(work[3], [-1.; 3]);
+    }
+}
+
+#[test]
+fn edt_checks_both_views_and_scratch_before_mutation() {
+    let dims = Shape::new([1, 2, 3]).unwrap();
+    let mask = [0u8; 7];
+    let src = View::new(&mask, dims).unwrap();
+    let mut dst = [-1.; 7];
+    let mut work = [[-1.; 3]; 3];
+    assert_eq!(
+        edt_with_workspace_into(
+            src,
+            &mut work,
+            ViewMut::new(&mut dst, Shape::new([1, 3, 2]).unwrap()).unwrap()
+        ),
+        Err(ImageError::Layout)
+    );
+    assert_eq!(
+        edt_with_workspace_into(
+            src.at([1, 0, 0]).unwrap(),
+            &mut work,
+            ViewMut::new(&mut dst, dims).unwrap()
+        ),
+        Err(ImageError::Bounds)
+    );
+    assert_eq!(
+        edt_with_workspace_into(
+            src,
+            &mut work,
+            ViewMut::new(&mut dst, dims).unwrap().at([0, 1, 0]).unwrap()
+        ),
+        Err(ImageError::Bounds)
+    );
+    assert_eq!(
+        edt_with_workspace_into(
+            View::strided(&mask, dims, [7, 4, 1]).unwrap(),
+            &mut work,
+            ViewMut::new(&mut dst, dims).unwrap()
+        ),
+        Err(ImageError::Layout)
+    );
+    assert_eq!(
+        edt_with_workspace_into(
+            src,
+            &mut work,
+            ViewMut::strided(&mut dst, dims, [7, 4, 1]).unwrap()
+        ),
+        Err(ImageError::Layout)
+    );
+    assert_eq!(
+        edt_with_workspace_into(src, &mut work[..2], ViewMut::new(&mut dst, dims).unwrap()),
+        Err(ImageError::Workspace)
+    );
+    assert_eq!(dst, [-1.; 7]);
+    assert_eq!(work, [[-1.; 3]; 3]);
+}
+
+#[test]
+fn boxes_borrow_the_active_label_view_only() {
+    let labels = View::new(&[1, 0, 0, 0, 1, 0, 1], Shape::new([2, 3]).unwrap()).unwrap();
+    let (mut lo, mut hi, mut present) = ([[9; 2]], [[9; 2]], [9]);
+    assert_eq!(
+        bounding_boxes_into(labels.at([0, 1]).unwrap(), &mut lo, &mut hi, &mut present),
+        Err(ImageError::Bounds)
+    );
+    assert_eq!((lo, hi, present), ([[9; 2]], [[9; 2]], [9]));
+    bounding_boxes_into(labels, &mut lo, &mut hi, &mut present).unwrap();
+    assert_eq!((lo, hi, present), ([[0, 0]], [[2, 2]], [1]));
+}
+
+#[test]
+fn dense_layout_checks_precede_scratch_and_destination_writes() {
+    use chunkprocessing::{
+        derivatives::sobel_magnitude_into, morphology::connected_components_windowed_into,
+    };
+    let dims = Shape::new([1, 2, 3]).unwrap();
+    let wrong = [1, 3, 2];
+    let mask = [0u8, 1, 1, 0, 1, 1, 1];
+    let window = Window::whole(&mask[..6], dims).unwrap();
+    let mut dst = [99; 7];
+    let mut parents = [99; 5];
+    assert_eq!(
+        connected_components_windowed_into(
+            window,
+            &mut parents,
+            ViewMut::new(&mut dst, Shape::new(wrong).unwrap()).unwrap()
+        ),
+        Err(ImageError::Layout)
+    );
+    assert_eq!(
+        connected_components_windowed_into(
+            window,
+            &mut parents,
+            ViewMut::new(&mut dst, dims).unwrap().at([1, 0, 0]).unwrap()
+        ),
+        Err(ImageError::Bounds)
+    );
+    assert_eq!(
+        connected_components_windowed_into(
+            window,
+            &mut parents,
+            ViewMut::strided(&mut dst, dims, [7, 4, 1]).unwrap()
+        ),
+        Err(ImageError::Layout)
+    );
+    assert_eq!(parents, [99; 5]);
+    assert_eq!(dst, [99; 7]);
+    assert_eq!(
+        connected_components_windowed_into(
+            window,
+            &mut parents,
+            ViewMut::new(&mut dst, dims).unwrap()
+        ),
+        Ok(1)
+    );
+    assert_eq!(dst, [0, 1, 1, 0, 1, 1, 99]);
+    assert_eq!(parents[4], 99);
+
+    let mut out = [-1f32; 7];
+    let src = View::new(&[0f32; 7], dims).unwrap();
+    assert_eq!(
+        sobel_magnitude_into(
+            src,
+            2,
+            ViewMut::new(&mut out, Shape::new(wrong).unwrap()).unwrap()
+        ),
+        Err(ImageError::Layout)
+    );
+    assert_eq!(
+        sobel_magnitude_into(
+            src.at([1, 0, 0]).unwrap(),
+            2,
+            ViewMut::new(&mut out, dims).unwrap()
+        ),
+        Err(ImageError::Bounds)
+    );
+    assert_eq!(out, [-1.; 7]);
+    sobel_magnitude_into(src, 2, ViewMut::new(&mut out, dims).unwrap()).unwrap();
+    assert_eq!(out, [0., 0., 0., 0., 0., 0., -1.]);
+}
+
+#[test]
+fn bounding_boxes_follow_image_axes_including_singletons() {
+    fn check<const D: usize>(dims: [u64; D], expected_lo: [usize; D], expected_hi: [usize; D]) {
+        let data = [0i32, -1, 3, 0, 0, 1, 0, 1];
+        let labels = View::new(&data, Shape::new(dims).unwrap()).unwrap();
+        let mut lo = [[99; D]; 2];
+        let mut hi = [[99; D]; 2];
+        let mut present = [99; 2];
+        assert_eq!(
+            bounding_boxes_into(labels, &mut lo, &mut hi[..1], &mut present),
+            Err(ImageError::Buffer)
+        );
+        assert_eq!((lo, hi, present), ([[99; D]; 2], [[99; D]; 2], [99; 2]));
+        bounding_boxes_into(labels, &mut lo, &mut hi, &mut present).unwrap();
+        assert_eq!(lo, [expected_lo, [0; D]]);
+        assert_eq!(hi, [expected_hi, [0; D]]);
+        assert_eq!(present, [1, 0]);
+        bounding_boxes_into(labels, &mut [], &mut [], &mut []).unwrap();
+    }
+    check([8], [5], [8]);
+    check([2, 4], [1, 1], [2, 4]);
+    check([1, 2, 4], [0, 1, 1], [1, 2, 4]);
+    check([2, 2, 1, 2], [1, 0, 0, 1], [2, 2, 1, 2]);
 }

@@ -41,6 +41,28 @@ enum Codec {
     Blosc,
 }
 
+fn read_frame(
+    mut reader: impl Read,
+    len: usize,
+    decoded: usize,
+    buffer: &mut Vec<u8>,
+) -> Result<&[u8]> {
+    // The decoded size limit checked at open also bounds this arithmetic.
+    if len == 0 || len > decoded * 2 + MIB {
+        return Err("invalid encoded size".into());
+    }
+    if len > buffer.len() {
+        // The previous frame is dead. Avoid copying it or holding two frames
+        // during growth. Keep initialized bytes for subsequent shorter reads.
+        *buffer = Vec::new();
+        buffer.try_reserve_exact(len)?;
+        buffer.resize(len, 0);
+    }
+    let frame = &mut buffer[..len];
+    reader.read_exact(frame)?;
+    Ok(frame)
+}
+
 /// Metadata and codec plan. No open files, block cache or retained caller buffers.
 pub struct ZarrArray {
     root: PathBuf,
@@ -210,6 +232,15 @@ impl ZarrArray {
 
     /// Read one complete block. Discard the destination on I/O or codec error.
     pub fn read_chunk_into(&self, index: &[u64], dst: &mut [u8]) -> Result<()> {
+        self.read_chunk_with_buffer(index, dst, &mut Vec::new())
+    }
+
+    fn read_chunk_with_buffer(
+        &self,
+        index: &[u64],
+        dst: &mut [u8],
+        encoded: &mut Vec<u8>,
+    ) -> Result<()> {
         let path = self.path(index, dst.len())?;
         let mut file = match File::open(path) {
             Ok(f) => f,
@@ -226,19 +257,15 @@ impl ZarrArray {
             }
             file.read_exact(dst)?;
         } else {
-            if len == 0 || len > self.bytes * 2 + MIB {
-                return Err("invalid encoded size".into());
-            }
-            let mut buf = vec![0; len];
-            file.read_exact(&mut buf)?;
+            let buf = read_frame(&mut file, len, self.bytes, encoded)?;
             if self.codec == Codec::Zstd {
                 // zarrs' generic decoder allocates from the frame size. Decode
                 // straight into the bounded caller buffer with its same backend.
-                if zstd::bulk::decompress_to_buffer(&buf, dst)? != self.bytes {
+                if zstd::bulk::decompress_to_buffer(buf, dst)? != self.bytes {
                     return Err("wrong Zstd decoded length".into());
                 }
             } else {
-                decode_blosc(&buf, dst)?;
+                decode_blosc(buf, dst)?;
             }
         }
         if self.swap {
@@ -321,4 +348,19 @@ fn replace(path: &Path, bytes: &[u8], access: Access) -> Result<()> {
         let _ = fs::remove_file(tmp);
     }
     Ok(result?)
+}
+
+#[test]
+fn short_read_cannot_reuse_old_frame_bytes() {
+    let mut buffer = vec![42; 256];
+    let err = read_frame(&[1, 2][..], 3, 256, &mut buffer).unwrap_err();
+    assert_eq!(
+        err.downcast_ref::<io::Error>().unwrap().kind(),
+        io::ErrorKind::UnexpectedEof
+    );
+    assert_eq!(
+        read_frame(&[3, 4][..], 2, 256, &mut buffer).unwrap(),
+        [3, 4]
+    );
+    assert_eq!(buffer.len(), 256);
 }

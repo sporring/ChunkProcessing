@@ -48,8 +48,8 @@ let stencils h w timed first last =
         let count=if a=Axis.Z then 3 else 1
         let z=if a=Axis.Z then 1UL else inputs[start].Z
         Native.ConvolveAxisPlaneInto(3UL,uint64 h,uint64 w,z,ReadOnlySpan<Plane>(inputs,start,count),a,ReadOnlySpan<float32>(taps),Chunk.span output)
-    let first,second=[|0.5f;0.f;-0.5f|],[|1.f;-2.f;1.f|]
-    let smooth,diff=[|0.25f;0.5f;0.25f|],[|-1.f;0.f;1.f|]
+    let first,second=[|-0.5f;0.f;0.5f|],[|1.f;-2.f;1.f|]
+    let smooth,diff=[|0.25f;0.5f;0.25f|],[|1.f;0.f;-1.f|]
     let composed op () =
         let diagonals a b c =
             axis Axis.X planes 1 second results[a]

@@ -1,8 +1,7 @@
 use super::*;
 use chunkprocessing::{
-    geometry::Interpolation,
-    objects,
-    sampling::{self, Exterior, Mapping, Options},
+    morphology,
+    resampling::{self, Exterior, Interpolation, Mapping, Options},
     OrderedSample,
 };
 
@@ -15,7 +14,7 @@ fn domain(d: u64, h: u64, w: u64, n: u64) -> Result<Shape<3>, i32> {
 }
 
 // SAFETY: caller provides live disjoint ranges for the entire call.
-unsafe fn labels<T: OrderedSample, L: objects::Label>(
+unsafe fn labels<T: OrderedSample, L: morphology::Label>(
     shape: Shape<3>,
     src: &[T],
     k: u8,
@@ -30,14 +29,14 @@ unsafe fn labels<T: OrderedSample, L: objects::Label>(
         range(work, len)?,
         range(count, 1)?,
     ])?;
-    let window = Window::whole(src, shape.extents()).map_err(|_| INVALID)?;
+    let view = View::new(src, shape).map_err(|_| INVALID)?;
     // SAFETY: exclusive spans checked above, including the scalar result.
     unsafe {
-        let n = objects::label_into(
-            window,
+        let n = chunkprocessing::morphology::label_with_workspace_into(
+            view,
             k,
-            slice::from_raw_parts_mut(dst, src.len()),
             slice::from_raw_parts_mut(work, len),
+            ViewMut::new(slice::from_raw_parts_mut(dst, src.len()), shape).map_err(|_| INVALID)?,
         )
         .map_err(|_| INVALID)?;
         count.write(n as u64);
@@ -124,11 +123,12 @@ macro_rules! segmentation {
                 ])?;
                 // SAFETY: ranges checked above. A trailing incomplete triple is unused.
                 unsafe {
-                    objects::edt_into(
-                        shape,
-                        slice::from_raw_parts(src, size(n)?),
-                        slice::from_raw_parts_mut(dst, size(m)?),
+                    morphology::edt_with_workspace_into(
+                        View::new(slice::from_raw_parts(src, size(n)?), shape)
+                            .map_err(|_| INVALID)?,
                         slice::from_raw_parts_mut(work.cast(), size(len)? / 3),
+                        ViewMut::new(slice::from_raw_parts_mut(dst, size(m)?), shape)
+                            .map_err(|_| INVALID)?,
                     )
                     .map_err(|_| INVALID)
                 }
@@ -154,7 +154,13 @@ macro_rules! boxes {
             present: *mut u8,
         ) -> i32 {
             status(|| {
-                let shape = domain(d, h, w, n)?;
+                // The YX ABI carries (height, width, 1). Only image axes
+                // belong to the Rust view and its coordinate tables.
+                if $dim == 2 && w != 1 {
+                    return Err(INVALID);
+                }
+                let dims = domain(d, h, w, n)?.extents();
+                let shape = Shape::new(std::array::from_fn(|i| dims[i])).map_err(|_| INVALID)?;
                 let rows = size(rows)?;
                 let input = range(src, size(n)?)?;
                 if rows == 0 {
@@ -168,9 +174,9 @@ macro_rules! boxes {
                 ])?;
                 // SAFETY: checked count, alignment and pairwise disjointness.
                 unsafe {
-                    objects::boxes_rank_into(
-                        shape,
-                        slice::from_raw_parts(src, size(n)?),
+                    morphology::bounding_boxes_into(
+                        View::new(slice::from_raw_parts(src, size(n)?), shape)
+                            .map_err(|_| INVALID)?,
                         slice::from_raw_parts_mut(lo, rows),
                         slice::from_raw_parts_mut(hi, rows),
                         slice::from_raw_parts_mut(present, rows),
@@ -204,7 +210,6 @@ unsafe fn sample_mapping<'a>(
             0 | 1 => Mapping::Zoom {
                 grid: operation == 1,
             },
-            4 => Mapping::Shear(read(a.cast::<[[f64; 3]; 3]>(), 1, target)?[0]),
             2 => Mapping::Affine(read(a.cast::<[[f64; 4]; 3]>(), 1, target)?[0]),
             3 => Mapping::Points(
                 if a.is_null() {
@@ -220,8 +225,41 @@ unsafe fn sample_mapping<'a>(
     }
 }
 
+// Python describes a shear by signed endpoint displacements in ZYX order.
+// Convert the descriptor once per call, before entering the affine sampler.
+fn shear_mapping(shifts: [[f64; 3]; 3], shape: Shape<3>) -> Result<Mapping<'static>, i32> {
+    let dims = shape.extents();
+    let mut slopes = [[0.; 3]; 3];
+    let mut offset = [0.; 3];
+    for (i, row) in shifts.into_iter().enumerate() {
+        for (j, shift) in row.into_iter().enumerate() {
+            if shift.fract() != 0. || shift.abs() > (1u64 << 52) as f64 || (i == j && shift != 0.) {
+                return Err(INVALID);
+            }
+            if dims[j] > 1 {
+                slopes[2 - i][2 - j] = 2. * shift / (dims[j] - 1) as f64;
+            }
+            offset[2 - i] -= shift;
+        }
+    }
+    let mut map = chunkprocessing::Affine3::shear(slopes).map_err(|_| INVALID)?;
+    map.translation = offset;
+    Ok(map.into())
+}
+
 // Strided calls pass the reachable storage length rather than logical count.
 // The core validates offsets against that span before the first destination store.
+// Dense inputs carry their extents. Interleaved channels need the explicit
+// strides and shape because the innermost step may exceed one element.
+macro_rules! sample_source {
+    ($input:expr, $shape:expr) => {
+        View::new($input, $shape).map_err(|_| INVALID)?
+    };
+    ($input:expr, $shape:expr, $steps:ident) => {
+        $input
+    };
+}
+
 macro_rules! input_shape {
     ($d:expr,$h:expr,$w:expr,$n:expr) => {
         domain($d, $h, $w, $n)
@@ -282,21 +320,27 @@ macro_rules! sample {
                 // SAFETY: read checks every immutable span against the destination.
                 unsafe {
                     let input = read(src, size(n)?, &target)?;
-                    let mapping = sample_mapping(operation, [a, b, c], size(m)?, &target)?;
-                    sampling::$apply(
-                        shape,
-                        input,
-                        $(pitches::<$t>(volume::triple(
+                    let mapping = if operation == 4 {
+                        if shape != output || exterior != Exterior::Nearest {
+                            return Err(INVALID);
+                        }
+                        shear_mapping(read(a.cast::<[[f64; 3]; 3]>(), 1, &target)?[0], shape)?
+                    } else {
+                        sample_mapping(operation, [a, b, c], size(m)?, &target)?
+                    };
+                    resampling::$apply(
+                        sample_source!(input, shape $(, $steps)?),
+                        $(shape, pitches::<$t>(volume::triple(
                             $steps, (dst, m), (std::ptr::null_mut::<u64>(), 0),
                         )?)?,)?
-                        output,
                         mapping,
                         Options {
                             interpolation,
                             exterior,
                             fill,
                         },
-                        slice::from_raw_parts_mut(dst, size(m)?),
+                        ViewMut::new(slice::from_raw_parts_mut(dst, size(m)?), output)
+                            .map_err(|_| INVALID)?,
                     )
                     .map_err(|_| INVALID)
                 }
@@ -309,30 +353,8 @@ boxes!(cp_v1_boxes_i32, i32, 3);
 boxes!(cp_v1_boxes_yx_i32, i32, 2);
 boxes!(cp_v1_boxes_intp, isize, 3);
 boxes!(cp_v1_boxes_yx_intp, isize, 2);
-segmentation!(cp_v1_label_u8, cp_v1_edt_u8, u8);
-sample!(cp_v1_sample_u8, u8, false);
-segmentation!(cp_v1_label_i8, cp_v1_edt_i8, i8);
-sample!(cp_v1_sample_i8, i8, false);
-segmentation!(cp_v1_label_u16, cp_v1_edt_u16, u16);
-sample!(cp_v1_sample_u16, u16, false);
-segmentation!(cp_v1_label_i16, cp_v1_edt_i16, i16);
-sample!(cp_v1_sample_i16, i16, false);
-segmentation!(cp_v1_label_u32, cp_v1_edt_u32, u32);
-sample!(cp_v1_sample_u32, u32, false);
-segmentation!(cp_v1_label_i32, cp_v1_edt_i32, i32);
-sample!(cp_v1_sample_i32, i32, false);
-segmentation!(cp_v1_label_f32, cp_v1_edt_f32, f32);
-sample!(cp_v1_sample_f32, f32, false);
-segmentation!(cp_v1_label_f64, cp_v1_edt_f64, f64);
-sample!(cp_v1_sample_f64, f64, false);
-segmentation!(cp_v1_label_i64, cp_v1_edt_i64, i64);
-segmentation!(cp_v1_label_u64, cp_v1_edt_u64, u64);
-sample!(cp_v1_sample_i64, i64, false, sample_integer64_into);
-sample!(cp_v1_sample_u64, u64, false, sample_integer64_into);
-sample!(cp_v1_sample_mask, volume::Mask, true);
-
 macro_rules! float_bounds {
-    ($name:ident,$t:ty,$func:ident) => {
+    ($name:ident,$t:ty) => {
         /// # Safety
         /// Provide n live immutable samples and four exclusive doubles.
         #[no_mangle]
@@ -340,7 +362,7 @@ macro_rules! float_bounds {
             status(|| {
                 // SAFETY: check the entire result against the input before writing.
                 let a = unsafe { read(src, size(n)?, &range(result, 4)?)? };
-                let (lo, hi, bad, neg) = sampling::$func(a).map_err(|_| INVALID)?;
+                let (lo, hi, bad, neg) = resampling::float_bounds(a).map_err(|_| INVALID)?;
                 unsafe {
                     result
                         .cast::<[f64; 4]>()
@@ -351,11 +373,11 @@ macro_rules! float_bounds {
         }
     };
 }
-float_bounds!(cp_v1_float_bounds_f32, f32, float_bounds_f32);
-float_bounds!(cp_v1_float_bounds_f64, f64, float_bounds_f64);
+float_bounds!(cp_v1_float_bounds_f32, f32);
+float_bounds!(cp_v1_float_bounds_f64, f64);
 
 macro_rules! spline {
-    ($name:ident,$t:ty) => {spline!($name,$t,resample_into);};
+    ($name:ident,$t:ty) => {spline!($name,$t,resample_with_workspace_into);};
     ($name:ident,$t:ty,$apply:ident $(,$steps:ident)?) => {
         /// # Safety
         /// Provide immutable samples and mapping arrays, exclusive output and coefficients.
@@ -386,7 +408,7 @@ macro_rules! spline {
             status(|| {
                 let shape = input_shape!(d, h, w, n $(, $steps)?)?;
                 let output = domain(od, oh, ow, m)?;
-                let plan = sampling::Spline {
+                let plan = resampling::Spline {
                     rank: rank.into(),
                     order,
                     exterior: sample_exterior(mode)?,
@@ -404,15 +426,14 @@ macro_rules! spline {
                     sample_mapping(operation, [a, b, c], m, &scratch)?;
                     let map = sample_mapping(operation, [a, b, c], m, &target)?;
                     plan.$apply(
-                        shape,
-                        input,
-                        $(pitches::<$t>(volume::triple(
+                        sample_source!(input, shape $(, $steps)?),
+                        $(shape, pitches::<$t>(volume::triple(
                             $steps, (dst, m as u64), (work, len as u64),
                         )?)?,)?
-                        output,
                         map,
-                        slice::from_raw_parts_mut(dst, m),
                         slice::from_raw_parts_mut(work, len),
+                        ViewMut::new(slice::from_raw_parts_mut(dst, m), output)
+                            .map_err(|_| INVALID)?,
                     )
                     .map_err(|_| INVALID)
                 }
@@ -420,93 +441,107 @@ macro_rules! spline {
         }
     };
 }
-spline!(cp_v1_spline_f32, f32);
-spline!(cp_v1_spline_f64, f64);
-spline!(cp_v1_spline_u8, u8);
-spline!(cp_v1_spline_i8, i8);
-spline!(cp_v1_spline_u16, u16);
-spline!(cp_v1_spline_i16, i16);
-spline!(cp_v1_spline_u32, u32);
-spline!(cp_v1_spline_i32, i32);
 
-sample!(
-    cp_v1_sample_strided_u8,
+// Each row lists the available entry points for a pixel type. All point
+// samplers use the same validated mapping for dense and strided storage.
+macro_rules! spatial {
+    ($t:ty, $dense:ident, $strided:ident, $label:ident, $edt:ident $(, $spline:ident, $spline_steps:ident)?) => {
+        segmentation!($label, $edt, $t);
+        sample!($dense, $t, false);
+        sample!($strided, $t, false, resample_strided_into, steps);
+        $(
+            spline!($spline, $t);
+            spline!($spline_steps, $t, resample_strided_with_workspace_into, steps);
+        )?
+    };
+}
+spatial!(
     u8,
-    false,
-    resample_strided_into,
-    steps
+    cp_v1_sample_u8,
+    cp_v1_sample_strided_u8,
+    cp_v1_label_u8,
+    cp_v1_edt_u8,
+    cp_v1_spline_u8,
+    cp_v1_spline_strided_u8
 );
-spline!(cp_v1_spline_strided_u8, u8, resample_strided_into, steps);
-sample!(
-    cp_v1_sample_strided_i8,
+spatial!(
     i8,
-    false,
-    resample_strided_into,
-    steps
+    cp_v1_sample_i8,
+    cp_v1_sample_strided_i8,
+    cp_v1_label_i8,
+    cp_v1_edt_i8,
+    cp_v1_spline_i8,
+    cp_v1_spline_strided_i8
 );
-spline!(cp_v1_spline_strided_i8, i8, resample_strided_into, steps);
-sample!(
-    cp_v1_sample_strided_u16,
+spatial!(
     u16,
-    false,
-    resample_strided_into,
-    steps
+    cp_v1_sample_u16,
+    cp_v1_sample_strided_u16,
+    cp_v1_label_u16,
+    cp_v1_edt_u16,
+    cp_v1_spline_u16,
+    cp_v1_spline_strided_u16
 );
-spline!(cp_v1_spline_strided_u16, u16, resample_strided_into, steps);
-sample!(
-    cp_v1_sample_strided_i16,
+spatial!(
     i16,
-    false,
-    resample_strided_into,
-    steps
+    cp_v1_sample_i16,
+    cp_v1_sample_strided_i16,
+    cp_v1_label_i16,
+    cp_v1_edt_i16,
+    cp_v1_spline_i16,
+    cp_v1_spline_strided_i16
 );
-spline!(cp_v1_spline_strided_i16, i16, resample_strided_into, steps);
-sample!(
-    cp_v1_sample_strided_u32,
+spatial!(
     u32,
-    false,
-    resample_strided_into,
-    steps
+    cp_v1_sample_u32,
+    cp_v1_sample_strided_u32,
+    cp_v1_label_u32,
+    cp_v1_edt_u32,
+    cp_v1_spline_u32,
+    cp_v1_spline_strided_u32
 );
-spline!(cp_v1_spline_strided_u32, u32, resample_strided_into, steps);
-sample!(
-    cp_v1_sample_strided_i32,
+spatial!(
     i32,
-    false,
-    resample_strided_into,
-    steps
+    cp_v1_sample_i32,
+    cp_v1_sample_strided_i32,
+    cp_v1_label_i32,
+    cp_v1_edt_i32,
+    cp_v1_spline_i32,
+    cp_v1_spline_strided_i32
 );
-spline!(cp_v1_spline_strided_i32, i32, resample_strided_into, steps);
-sample!(
-    cp_v1_sample_strided_f32,
+spatial!(
     f32,
-    false,
-    resample_strided_into,
-    steps
+    cp_v1_sample_f32,
+    cp_v1_sample_strided_f32,
+    cp_v1_label_f32,
+    cp_v1_edt_f32,
+    cp_v1_spline_f32,
+    cp_v1_spline_strided_f32
 );
-spline!(cp_v1_spline_strided_f32, f32, resample_strided_into, steps);
-sample!(
-    cp_v1_sample_strided_f64,
+spatial!(
     f64,
-    false,
-    resample_strided_into,
-    steps
+    cp_v1_sample_f64,
+    cp_v1_sample_strided_f64,
+    cp_v1_label_f64,
+    cp_v1_edt_f64,
+    cp_v1_spline_f64,
+    cp_v1_spline_strided_f64
 );
-spline!(cp_v1_spline_strided_f64, f64, resample_strided_into, steps);
-sample!(
-    cp_v1_sample_strided_u64,
+spatial!(
     u64,
-    false,
-    sample_integer64_strided_into,
-    steps
+    cp_v1_sample_u64,
+    cp_v1_sample_strided_u64,
+    cp_v1_label_u64,
+    cp_v1_edt_u64
 );
-sample!(
-    cp_v1_sample_strided_i64,
+spatial!(
     i64,
-    false,
-    sample_integer64_strided_into,
-    steps
+    cp_v1_sample_i64,
+    cp_v1_sample_strided_i64,
+    cp_v1_label_i64,
+    cp_v1_edt_i64
 );
+sample!(cp_v1_sample_mask, volume::Mask, true);
 sample!(
     cp_v1_sample_strided_mask,
     volume::Mask,

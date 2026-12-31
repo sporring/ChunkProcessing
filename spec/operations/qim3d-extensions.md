@@ -16,25 +16,30 @@ order and integer half-away stores. Never modify borrowed coordinates.
 At [5.1,4.5,−0.6] on the UInt16 handover volume the repeated edge samples
 18419 and 37052 give 27735 after rounding. Collapsing weights gives 27736.
 
-`shear_plan(shape, dtype, shifts_zyx, order=1, mode="nearest")` accepts
+`shear_plan(shape, dtype, shifts_zyx, order=1, boundary="nearest")` accepts
 nonempty ZYX, the same sample types and orders 0 and 1 as zoom, and
 a signed integer 3×3 matrix of shifts with zero diagonal and magnitudes
 at most 2⁵². Row = displaced axis, column = driving axis. Use
-`plan.apply_into(src, out)` with equal shapes and types. Rust
-`sampling::Mapping::Shear` uses the existing resampler with a fixed
-descriptor. For shift s and length n, use i × (2s/(n−1)) − s, with
-separate Float64 operations, exact final s, and −s for n=1.
-Add shifts to the original index in X,Y,Z order excluding the displaced
-axis. One traversal with constant scratch, no coordinate fields.
-The matched adapter exposes `shear_plan` from the exterior-weight fix
-onward. Compare integer geometry exactly, floats within the spatial budget.
+`plan.apply_into(src, out)` with equal shapes and types. Convert the
+amplitudes to one affine map before traversal. Each shift s on a driving
+axis of length n contributes slope 2s/(n−1) and offset −s. For n=1 the
+slope is zero and the offset remains −s. Add identity on the diagonal.
+Use the same Float64 fused coordinate calculation as `affine_plan`. No
+coordinate fields, endpoint overrides or extra passes. Require identical
+outputs to the equivalent affine plan, including for strided inputs.
+
+This replaces separate linspace rounding. At ZYX (0,3,3) on shape (3,6,9)
+with shifts [[0,3,2],[-3,0,1],[0,-2,0]], the exact coordinates are
+(0.1,5.75,2.6). With UInt16 values [[30799,21077],[42699,28422]] at
+`[:2,5,2:4]`, nearest exterior and linear interpolation give 25882.5.
+Round to 25883. The previous linspace path returned 25882.
 
 ## Floating eligibility
 
 `float_bounds(src)` returns (finite_min, finite_max, has_nonfinite,
 has_negative_zero). Accept nonempty Float32/64 of rank 1–4, including
 read-only views. Both extrema are NaN if no finite sample exists. Use
-`sampling::float_bounds_f32 / float_bounds_f64` in one pass with constant storage and no image
+`resampling::float_bounds(&[T])` for Float32 and Float64 in one pass with constant storage and no image
 mask. Flags are independent of extrema. Never cache across calls. Keep
 total-order ranks and extrema unchanged. Hosts should route exceptional
 rank inputs and unsafe magnitudes to their existing implementation. The
@@ -43,22 +48,46 @@ scan is optional and its cost must be measured before automatic selection.
 ## Gaussian derivatives
 
 `gaussian_derivative_into(src, sigma, out, *, order, axes=None, radius=None,
-mode="reflect", cval=0, scratch=None)` extends the existing one-partial
+boundary="zero", cval=0, scratch=None)` extends the existing one-partial
 subset. Same-type Float32/64 or [integer to floating](array-round-two.md) YX or ZYX. Accept any nonempty distinct axes
 in specified order, scalar or per-selected-axis orders 0–6, modes, sigmas
 and radii. Use the existing five Gaussian modes. Require at least one
 nonzero order. Skip zero sigmas. Default radius floor(4σ+0.5). For positive
 sigma use normalized sampled smoothing taps G and factors
 P₀=1, P₁=d/σ², Pₖ=(d Pₖ₋₁−(k−1)Pₖ₋₂)/σ² at positive offset d.
-Multiply G by P, rejecting unrepresentable taps before writes. Pair
+Multiply G by P, rejecting unrepresentable taps before writes.
+For order one, multiply G(d) by d before dividing by σ². Derive the
+coefficients once, outside the pixel loop. An odd center and underflowed
+zero weights contribute zero without division. When a scale power would
+overflow or underflow, use successive scaling by σ for representable
+coefficients. Never clamp a positive scale to a fixed epsilon. For
+higher orders the equivalent Hermite recurrence on d/σ keeps the scale
+factor outside the polynomial. Check σ = 1e−200 and 1e155 with explicit
+radius one. Require a zero first partial for the tiny scale and a
+nonzero subnormal weight near 1e−310/3 for the large scale. Pair
 samples by parity with positive slope for a first derivative. Accumulate
 in Float64 by fused multiply-add, center then farthest pairs first,
 store to output precision per pass. Use one output-typed line of
-max(shape) elements, allocated if omitted, plus tap storage. Rust
-`array_filters::gaussian_derivative_into(shape, src, dst, work, params)`
-takes ZYX extents and a borrowed `Derivative` with ZYX sigma, radius,
-orders, three ordered (axis, mode) passes and a scalar cval. Set excluded
-axes to zero sigma and append them to the pass list. Compare normalized finite samples
+max(shape) elements, allocated if omitted, plus tap storage. The Rust
+[`derivatives::GaussianPartial`](dense-spatial.md#single-gaussian-partial)
+accepts matching packed views and can also use the optimized XY plane path.
+For example, `GaussianPartial::new([1.; 3], [0, 0, 1])?` differentiates
+along X and smooths along Z and Y. Reject negative or nonfinite scales and
+orders above six. Zero scale skips an axis. For all-zero orders use
+`convolution::gaussian_propagate_into` for smoothing with exceptional-value
+propagation. The derivative methods require at least one nonzero order.
+Use four-sigma support unless `.with_radius([rz, ry, rx])` is supplied.
+The exterior defaults to zero. Use `.boundary(rule)` or
+`.boundaries([z, y, x])` with finite fills in `Boundary::Constant(value)`.
+All parameters stay in ZYX coordinates. The default execution order is
+ZYX. Advanced `.axis_order([2, 0, 1])?` selects XZY and requires a
+permutation of 0, 1, 2 including skipped axes. Keep the pass list private.
+Use `filter.convolve(src, dst)` for a floating result or
+`filter.convolve_integer(src, dst)` for matching integer images. Their
+`_with_workspace` forms take scratch before the destination.
+Changing execution order can affect rounding and integer workspace, so
+query with the same settings used for filtering. Bindings map ordered
+boundary rules to their physical axes before calling Rust. Compare normalized finite samples
 at 2e−5 Float32 or 1e−10 Float64 absolute plus relative. Check NaN
 positions and infinity signs separately. Keep the existing optimized
 `gaussian_into` contract and plane workspace for a single first partial.
@@ -80,12 +109,34 @@ votes too. Compare in Float64, store once per pass in the source type.
 For integral images require integral heights of magnitude ≤ 2³²,
 truncate and wrap to the storage width. Top-hat subtractions wrap as
 before. Use finite floating samples with representable intermediates.
-Rust `Neighborhood::structured_into(shape, src, dst, work, heights)`
+Rust `Neighborhood::structured_with_workspace(src, op, heights, work, dst)`
 uses constant pixel scratch for a single pass. For two passes,
-`structured_workspace(shape)` counts W × min(active votes, max(1, D×H−1))
+`structured_workspace_len(op, shape)` counts W × min(active votes, max(1, D×H−1))
 typed elements for a row cache. Plan and cache metadata use O(votes)
 storage. Compare exact integers and the floating budgets
 above. Keep Boolean morphology flat.
+
+For each output row of a non-flat opening, closing or top-hat, build
+each required physical intermediate row at most once when the rows fit.
+Resolve boundary aliases before identifying a row. Reuse it across X
+blocks and votes with different X shifts. When every physical row is
+needed and the cache holds one fewer, evaluate the remaining row in
+bounded blocks without evicting rows already in use. Retain two adjacent
+64-sample blocks so that consecutive X shifts crossing a block edge can
+share their first-pass work. For a 2 × 1024 image with a full 3 × 31
+support and wrap edges, require at most four first-pass pixels per output
+pixel across the opening, including all partial-row recomputation.
+Preserve vote order, per-pass conversion and the same workspace bound
+for both typed and
+[widened](wide-morphology.md) arithmetic.
+
+Regression case — shape (2, 7, W), nearest edges, offsets (0, −1, 0)
+and (0, 1, 0), heights 1 and 3. Count first-pass pixels independently
+of timing. At widths 64, 65, 257, 1024 and 4096 at most 28 × W pixels
+may be evaluated across the 14 output rows. Check both passes against
+direct extrema, including the final partial block. Also check a two-plane
+volume with a full 3 × 3 × 3 support and reflect edges. At most six
+physical intermediate rows per output row are needed, independent of W.
 
 The current qim3d adapter keeps UInt32 structured morphology and
 potentially overflowing votes on its existing SciPy path. This is a
@@ -102,8 +153,8 @@ Opt in to orders 2–5 with keyword `prefilter=True` on `zoom_plan`,
 `affine_plan`, `rotate_plan` or `sample_into`. Matching Float32/64 or
 signed or unsigned 8/16/32-bit source and output, finite samples with
 representable intermediates. Exclude masks. For integer sources form the
-same coefficient field directly from exact input values. Use the existing
-Scalar::interpolated rule once on the final Float64 value including cval.
+same coefficient field directly from exact input values. Convert the final
+Float64 value once, including any contribution from `cval`.
 Round ties away from zero and saturate to the destination range. At the
 midpoint of a two-knot mirror line with other coordinates at knots, use
 the exact mean by reflection symmetry. Elsewhere round the computed
@@ -117,9 +168,8 @@ to `sample_into`. Omission allocates that exact buffer once per call.
 For example, `zoom_plan(a.shape, (7,9), a.dtype, order=3,
 prefilter=True).apply_into(a, out)`.
 
-Rust `sampling::Spline { rank, order, exterior, fill }` provides
-`workspace(shape)` and `resample_into(shape, src, output, mapping, dst,
-work)`. Filter full real axes in array order with the stable poles of
+Rust `resampling::Spline { rank, order, exterior, fill }` provides
+`required_workspace(shape)` and `resample_with_workspace_into(src, mapping, work, dst)`. Filter full real axes in array order with the stable poles of
 the centered cardinal B-spline, causal then anticausal, skipping singletons
 of the coefficient field. Evaluate the tensor product of order+1 taps
 per real axis in Float64. For constant mode, use whole-sample mirror
@@ -141,14 +191,12 @@ caller ownership and expanded rotations.
 
 The explicit-handle adapter mirrors these functions with a leading lib
 argument. For example, use `_native.gaussian_derivative_into(lib, a, 1,
-out, order=(0,1,1))`. The current qim3d loader manually checks an older
-list of symbols. Use `_native.load_matched(path)` to check the fixed
+out, order=(0,1,1))`. Use `_native.load_matched(path)` internally to check the fixed
 Python export set once when assigning ctypes signatures. Return None
 for an absent file, wrong ABI or any missing entry point. The public
-module uses this strict pairing. Keep `_native.load(path)` for archived
+module uses this strict pairing. Only benchmarks may use archived
 comparison builds. Never infer support for the corrected sampler from
-the ABI number alone. Only replace qim3d's exterior correction with a
-matched pair from this revision onward.
+the ABI number alone.
 
 ## Evidence and limits
 
@@ -160,7 +208,7 @@ recurrence, spline inversion and basis evaluation are independent Rust
 implementations. Use the [independent acceptance criteria](../numerics.md#acceptance-evidence)
 to resolve differences with SciPy.
 
-For [host dispatch](../../benchmarks/QIM3D_EXTENSIONS.md) without the
+For [host dispatch](https://github.com/sporring/ChunkProcessing/blob/2bb133114d9ed87a2a5c09a572a4e0808030406b/benchmarks/QIM3D_EXTENSIONS.md) without the
 [new propagation policy](qim3d-buffers.md#exceptional-floats), retain fallback
 for nonfinite inputs, particularly rank operations, negative zero in rank
 inputs or constant votes, and overflowing intermediates. For instance

@@ -1,4 +1,4 @@
-"""Compare Float64 Gaussian policies. See QIM_BUFFERS.md for reproduction."""
+"""Compare Float64 Gaussian policies. See QIM_BUFFERS.md at 2bb1331 for reproduction."""
 
 import argparse
 import csv
@@ -45,7 +45,7 @@ def main():
 
     def smooth(library, policy):
         return _native.gaussian_into(
-            library, src, 1.0, dst, scratch=work, policy=policy
+            library, src, 1.0, dst, boundary="reflect", scratch=work, policy=policy
         )
 
     # Independent finite reference using reflected samples and all nine taps.
@@ -94,7 +94,7 @@ def main():
             src,
             1.0,
             reference,
-            mode=("reflect",) * 3,
+            boundary=("reflect",) * 3,
             scratch=line,
             policy="propagate",
         )

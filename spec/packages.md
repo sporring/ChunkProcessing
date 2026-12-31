@@ -1,6 +1,11 @@
 # Candidate package contract
 
-The numerical component is ChunkProcessing 0.1.0, including FFT. The
+The development line targets ChunkProcessing 0.2.0, including FFT.
+Use `0.2.0` in Cargo, NuGet, Python modules, wheel metadata, filenames
+and extras. This is a release candidate until it is published.
+All four components share the version. Keep the .NET assembly identity
+independent of the file and package versions. The [numerical compatibility
+contract](bindings.md#numerical-compatibility) governs native selection. The
 optional TIFF, Zarr and HDF5 components use their own locked workspaces.
 A single native build of each component per host supplies Python and .NET.
 Building, testing or tagging a candidate never publishes to a registry.
@@ -59,8 +64,11 @@ resolution. Missing or incompatible core must leave Native.IsAvailable false.
 Build wheels independently, verify their checksums and commit identity,
 assemble a complete feed and compare corresponding native bytes and notices.
 Include MPL-2.0, relevant license texts, a working source ZIP, revision and
-SHA-256 checksums. Bundle the API guide and operation specifications in the
-source ZIP. Exercise installed imports without a shim for the source tree.
+SHA-256 checksums. Bundle the user guides and operation specifications in
+the source ZIP. Keep developer notes, benchmark drivers and measurements
+in the repository, outside the release archives. Each included Cargo
+manifest must resolve its targets without the benchmark checkout.
+Exercise installed imports without a shim for the source tree.
 
 For both per-runner artifacts and the assembled feed, write `SHA256SUMS`
 in case-sensitive ASCII filename order, independent of host path rules.

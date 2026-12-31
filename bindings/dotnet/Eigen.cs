@@ -13,6 +13,15 @@ public static unsafe partial class Native
     /// <summary>Write the three descending algebraic eigenvalues.
     /// Supply XX, XY, XZ, YY, YZ, ZZ as separate equal-length spans.
     /// Nonfinite input yields NaN for that sample. Writable spans must be disjoint.</summary>
+    /// <param name="xx">Borrowed XX component, one entry per symmetric matrix.</param>
+    /// <param name="xy">Borrowed XY component, one entry per symmetric matrix.</param>
+    /// <param name="xz">Borrowed XZ component, one entry per symmetric matrix.</param>
+    /// <param name="yy">Borrowed YY component, one entry per symmetric matrix.</param>
+    /// <param name="yz">Borrowed YZ component, one entry per symmetric matrix.</param>
+    /// <param name="zz">Borrowed ZZ component, one entry per symmetric matrix.</param>
+    /// <param name="e0">Writable largest eigenvalue of each matrix.</param>
+    /// <param name="e1">Writable middle eigenvalue of each matrix.</param>
+    /// <param name="e2">Writable smallest eigenvalue of each matrix.</param>
     public static void SymmetricEigenvalues3Into(R xx, R xy, R xz, R yy, R yz, R zz,
         W e0, W e1, W e2)
     {
@@ -37,6 +46,16 @@ public static unsafe partial class Native
     /// <summary>Write the unit XYZ vector at eigenIndex (0 largest through 2 smallest).
     /// Supply XX, XY, XZ, YY, YZ, ZZ as separate equal-length spans.
     /// Nonfinite input yields NaN for that sample. Writable spans must be disjoint.</summary>
+    /// <param name="xx">Borrowed XX component, one entry per symmetric matrix.</param>
+    /// <param name="xy">Borrowed XY component, one entry per symmetric matrix.</param>
+    /// <param name="xz">Borrowed XZ component, one entry per symmetric matrix.</param>
+    /// <param name="yy">Borrowed YY component, one entry per symmetric matrix.</param>
+    /// <param name="yz">Borrowed YZ component, one entry per symmetric matrix.</param>
+    /// <param name="zz">Borrowed ZZ component, one entry per symmetric matrix.</param>
+    /// <param name="eigenIndex">Zero-based direction in descending algebraic eigenvalue order, from 0 to 2.</param>
+    /// <param name="x">Writable X component of the requested unit eigenvector.</param>
+    /// <param name="y">Writable Y component of the requested unit eigenvector.</param>
+    /// <param name="z">Writable Z component of the requested unit eigenvector.</param>
     public static void SymmetricEigenvector3Into(R xx, R xy, R xz, R yy, R yz, R zz,
         int eigenIndex, W x, W y, W z)
     {
@@ -61,6 +80,24 @@ public static unsafe partial class Native
     /// <summary>Write descending eigenvalues followed by their three unit XYZ vectors.
     /// Supply XX, XY, XZ, YY, YZ, ZZ as separate equal-length spans.
     /// Nonfinite input yields NaN for that sample. Writable spans must be disjoint.</summary>
+    /// <param name="xx">Borrowed XX component, one entry per symmetric matrix.</param>
+    /// <param name="xy">Borrowed XY component, one entry per symmetric matrix.</param>
+    /// <param name="xz">Borrowed XZ component, one entry per symmetric matrix.</param>
+    /// <param name="yy">Borrowed YY component, one entry per symmetric matrix.</param>
+    /// <param name="yz">Borrowed YZ component, one entry per symmetric matrix.</param>
+    /// <param name="zz">Borrowed ZZ component, one entry per symmetric matrix.</param>
+    /// <param name="e0">Writable largest eigenvalue of each matrix.</param>
+    /// <param name="e1">Writable middle eigenvalue of each matrix.</param>
+    /// <param name="e2">Writable smallest eigenvalue of each matrix.</param>
+    /// <param name="x0">Writable X component of the unit eigenvector for e0.</param>
+    /// <param name="y0">Writable Y component of the unit eigenvector for e0.</param>
+    /// <param name="z0">Writable Z component of the unit eigenvector for e0.</param>
+    /// <param name="x1">Writable X component of the unit eigenvector for e1.</param>
+    /// <param name="y1">Writable Y component of the unit eigenvector for e1.</param>
+    /// <param name="z1">Writable Z component of the unit eigenvector for e1.</param>
+    /// <param name="x2">Writable X component of the unit eigenvector for e2.</param>
+    /// <param name="y2">Writable Y component of the unit eigenvector for e2.</param>
+    /// <param name="z2">Writable Z component of the unit eigenvector for e2.</param>
     public static void SymmetricEigensystem3Into(R xx, R xy, R xz, R yy, R yz, R zz,
         W e0, W e1, W e2, W x0, W y0, W z0,
         W x1, W y1, W z1, W x2, W y2, W z2)

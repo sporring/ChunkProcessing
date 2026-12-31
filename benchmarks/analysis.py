@@ -28,11 +28,11 @@ def measure(label, run, verify, work=0, repeat=5):
 
 
 def fresh(a, op, side):
-    return cp.grey_plan(op, a.dtype, size=side).apply_into(a, np.empty_like(a))
+    return cp.grey_plan(op, a.dtype, boundary="reflect", size=side).apply_into(a, np.empty_like(a))
 
 
 def setup(a, op, side):
-    plan = cp.grey_plan(op, a.dtype, size=side)
+    plan = cp.grey_plan(op, a.dtype, boundary="reflect", size=side)
     plan.workspace(a.shape)
     return plan
 
@@ -56,7 +56,7 @@ def rectangles():
     out = np.empty_like(a)
     for op, ref in [("maximum", ndi.maximum_filter), ("opening", ndi.grey_opening)]:
         for side in (3, 5, 6, 7, 9, 15):
-            plan = cp.grey_plan(op, a.dtype, size=side)
+            plan = cp.grey_plan(op, a.dtype, boundary="reflect", size=side)
             work = np.empty(plan.workspace(a.shape), a.dtype)
             check = partial(np.testing.assert_array_equal, ref(a, size=side))
             label = f"{op}-{side}"
@@ -104,7 +104,7 @@ def derivatives():
         )
         measure(
             "gradient-" + method,
-            lambda m=method: cp.gradient_into(a, 1, np.empty((3, *a.shape), a.dtype), method=m),
+            lambda m=method: cp.gradient_into(a, 1, np.empty((3, *a.shape), a.dtype), boundary="nearest", method=m),
             check,
             (cp.tensor_plan(a.dtype, 1, 0, method=method).workspace(a.shape) - 3 * a[0].size)
             * a.itemsize,
@@ -122,7 +122,7 @@ def derivatives():
     check = partial(np.testing.assert_allclose, np.stack(expected), atol=2e-5, rtol=2e-5)
     measure(
         "hessian",
-        lambda: cp.hessian_into(a, 1, np.empty((6, *a.shape), a.dtype)),
+        lambda: cp.hessian_into(a, 1, np.empty((6, *a.shape), a.dtype), boundary="nearest"),
         check,
         5 * a[0].nbytes,
     )
@@ -131,7 +131,8 @@ def derivatives():
 def tensor(method):
     import resource
 
-    import structure_tensor as st
+    if method == "st":
+        import structure_tensor as st
 
     a = np.random.default_rng(42).standard_normal((48, 64, 96), dtype="f4")
 
@@ -141,7 +142,7 @@ def tensor(method):
                 return st.eig_special_3d(
                     st.structure_tensor_3d(a, 1, 6), full=False, eigenvalue_order="asc"
                 )
-        plan = cp.tensor_plan(a.dtype, 1, 6, method=method)
+        plan = cp.tensor_plan(a.dtype, 1, 6, vectors="smallest", method=method)
         return plan.apply_into(
             a, np.empty((3, *a.shape), a.dtype), np.empty((3, *a.shape), a.dtype)
         )
@@ -156,6 +157,8 @@ def tensor(method):
     rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
     mib = rss / (1024**2 if sys.platform == "darwin" else 1024)
     vals, vec = result
+    if method != "st":
+        vals = vals[::-1]  # Match NumPy's ascending order for verification.
     g = derivative_reference(a, "gaussian" if method == "st" else method)[::-1]
     matrix = np.empty((*a.shape, 3, 3), float)
     for i in range(3):
@@ -170,7 +173,7 @@ def tensor(method):
     work = (
         0
         if method == "st"
-        else cp.tensor_plan(a.dtype, 1, 6, method=method).workspace(a.shape) * a.itemsize
+        else cp.tensor_plan(a.dtype, 1, 6, vectors="smallest", method=method).workspace(a.shape) * a.itemsize
     )
     print(
         f"tensor-{method},{work},{times[0]:.4f},{statistics.median(times[1:]):.4f},rss_MiB={mib:.2f},nonfinite={np.sum(~np.isfinite(dot))}"

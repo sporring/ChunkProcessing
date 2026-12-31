@@ -59,17 +59,22 @@ let edges () =
     let call axis edge (output:single[]) offset =
         Native.ConvolveAxisPlaneInto(Shape2(2UL,2UL),src,axis,taps,edge,output.AsSpan(offset,4))
     rejects (fun () -> call Axis.Z PlaneBoundary.Zero dst 1)
-    rejects (fun () -> call Axis.X (enum<PlaneBoundary> 2) dst 1)
+    rejects (fun () -> call Axis.X (enum<PlaneBoundary> 6) dst 1)
     rejects (fun () -> call Axis.X PlaneBoundary.Zero src 0)
     check (Array.forall ((=) 77.f) dst)
     call Axis.X PlaneBoundary.Replicate dst 1
-    check (dst = [|77.f;12.f;16.f;45.f;51.f;77.f|])
+    check (dst = [|77.f;8.f;12.f;39.f;45.f;77.f|])
+    for edge in [PlaneBoundary.Periodic; PlaneBoundary.Mirror] do
+        call Axis.X edge dst 1
+        check (dst = [|77.f;14.f;10.f;48.f;42.f;77.f|])
+    Native.ConvolveAxisPlaneInto(Shape2(2UL,2UL),src,Axis.X,taps,PlaneBoundary.Constant,dst.AsSpan(1,4),10.f)
+    check (dst = [|77.f;35.f;19.f;51.f;46.f;77.f|])
     let bytes = Array.zeroCreate<byte> 20
     Buffer.BlockCopy(src,0,bytes,0,16)
     let planes = [|Plane(0UL,bytes,16)|]
     let dx,dy,dz = Array.zeroCreate<single> 4, Array.zeroCreate<single> 4, Array.zeroCreate<single> 4
     Native.GradientPlaneInto(Shape3(1UL,2UL,2UL),0UL,planes,PlaneBoundary.Replicate,dx.AsSpan(),dy.AsSpan(),dz.AsSpan())
-    check (dx=[|-1.f;-1.f;-1.5f;-1.5f|] && dy=[|-2.5f;-3.f;-2.5f;-3.f|] && dz=Array.zeroCreate 4)
+    check (dx=[|1.f;1.f;1.5f;1.5f|] && dy=[|2.5f;3.f;2.5f;3.f|] && dz=Array.zeroCreate 4)
     check (src=[|1.f;3.f;6.f;9.f|])
 response()
 peaks()
@@ -152,3 +157,145 @@ GC.Collect()
 GC.WaitForPendingFinalizers()
 GC.Collect()
 check (handles |> Array.forall (fun h -> not h.IsAlive))
+
+// Two exterior pairs close a single foreground voxel, without zero-plane rentals.
+let meshProbe () =
+    let shape = Shape2(1UL,1UL)
+    let src = [|1us|]
+    let faces = Array.zeroCreate<Triangle> 13
+    let extract () =
+        let mutable total = 0
+        let mutable area = 0.
+        for z = -1 to 0 do
+            let mutable pos = Nullable 0UL
+            while pos.HasValue do
+                let batch =
+                    Native.MarchingTetrahedraPaddedPlaneInto<uint16>(shape,
+                        (if z < 0 then ReadOnlySpan<uint16>.Empty else ReadOnlySpan src),
+                        (if z < 0 then ReadOnlySpan src else ReadOnlySpan<uint16>.Empty),
+                        Point3(0.,0.,float z),Point3(0.,0.,float(z+1)),0.5,pos.Value,faces.AsSpan(0,12))
+                if total = 0 then check (faces[0].A = Point3(-0.5,-0.5,-0.5))
+                total <- total + batch.Written
+                area <- area + Native.SurfaceArea(ReadOnlySpan(faces,0,batch.Written),1.,1.,1.)
+                pos <- batch.NextCell
+        check (total = 24 && area > 0. && faces[12] = Unchecked.defaultof<Triangle>)
+    extract ()
+    let before = GC.GetAllocatedBytesForCurrentThread()
+    for _ = 1 to 16 do extract ()
+    check (GC.GetAllocatedBytesForCurrentThread() = before)
+    let p = Point3(0.,0.,0.)
+    rejects (fun () -> Native.MarchingTetrahedraPaddedPlaneInto<uint16>(shape,ReadOnlySpan src,ReadOnlySpan src,p,p,0.5,0UL,faces.AsSpan(0,11)) |> ignore)
+    let triangles = [|Triangle(p,Point3(1.,0.,0.),Point3(0.,1.,0.)); Triangle(p,Point3(0.,1.,0.),Point3(0.,0.,1.))|]
+    check (Native.SurfaceArea(ReadOnlySpan triangles,2.,3.,5.)=10.5)
+    rejects (fun () -> Native.SurfaceArea(ReadOnlySpan triangles,0.,1.,1.) |> ignore)
+meshProbe ()
+
+let openAndCaps () =
+    let shape = Shape2(2UL,2UL)
+    let p=Point3(0.,0.,0.)
+    let data=[|-1.;3.;-1.;3.|]
+    let faces=Array.zeroCreate<Triangle> 13
+    let extract() =
+        let measured=Native.MarchingTetrahedraPlaneInto<double>(shape,ReadOnlySpan data,ReadOnlySpan data,p,0.,0UL,faces.AsSpan(0,12))
+        check (not measured.NextCell.HasValue && Native.SurfaceArea(ReadOnlySpan(faces,0,measured.Written),1.,1.,1.)=1.)
+        let mutable extra=0.
+        for i=1 to 6 do
+            let cap=Native.SurfaceCapsPlaneInto<double>(shape,ReadOnlySpan data,ReadOnlySpan data,p,0.,enum<SurfaceFace> i,0UL,faces.AsSpan(0,4))
+            extra <- extra + Native.SurfaceArea(ReadOnlySpan(faces,0,cap.Written),1.,1.,1.)
+        check (extra=4. && faces[12]=Unchecked.defaultof<Triangle>)
+    extract()
+    let before=GC.GetAllocatedBytesForCurrentThread()
+    for _=1 to 16 do extract()
+    check (before=GC.GetAllocatedBytesForCurrentThread())
+    rejects (fun () -> Native.MarchingTetrahedraPlaneInto<double>(shape,ReadOnlySpan.Empty,ReadOnlySpan data,p,0.,0UL,faces.AsSpan()) |> ignore)
+    rejects (fun () -> Native.SurfaceCapsPlaneInto<double>(shape,ReadOnlySpan data,ReadOnlySpan data,p,0.,enum<SurfaceFace> 0,0UL,faces.AsSpan()) |> ignore)
+openAndCaps()
+
+let stationary () =
+    let shape = Shape3(4UL,4UL,4UL)
+    let src = Array.init 64 (fun i ->
+        let x,y,z = float (i%4)-1.25,float (i/4%4)-1.5,float (i/16)-1.75
+        x*x+2.*y*y+3.*z*z)
+    let planes=Array.init 4 (fun i ->
+        let data=Array.zeroCreate<byte> 136
+        Buffer.BlockCopy(src,128*i,data,8,128)
+        Plane(uint64 i,data,8,128))
+    let dst=Array.zeroCreate<CriticalPoint> 6
+    let b=Native.ExtremaInto<double>(shape,ReadOnlySpan src,0UL,dst.AsSpan())
+    check (b.Written=1 && not b.NextCell.HasValue && dst[0].Kind=CriticalKind.Minimum)
+    let hit=dst[0]
+    check (hit.Position=Point3(1.25,1.5,1.75) && hit.Largest=6. && hit.Smallest=2.)
+    let streamed=Native.ExtremaPlaneInto<double>(shape,ReadOnlySpan planes,1UL,0UL,dst.AsSpan())
+    check (streamed=b && hit=dst[0])
+    let h=Array.zeroCreate<double> 6
+    Native.HessianAtInto<double>(shape,ReadOnlySpan src,hit.Position,h.AsSpan())
+    check (Native.Determinant(ReadOnlySpan h)=48. && Native.Trace(ReadOnlySpan h)=12.)
+    Native.HessianPlaneAtInto<double>(shape,ReadOnlySpan planes,hit.Position,h.AsSpan())
+    check (h=[|2.;0.;0.;4.;0.;6.|])
+    rejects (fun () -> Native.ExtremaPlaneInto<double>(shape,ReadOnlySpan(planes,0,3),1UL,0UL,dst.AsSpan()) |> ignore)
+    let a=[|Line2(Point2(0.,0.),Point2(2.,1.))|]
+    let b=[|Line2(Point2(1.,-1.),Point2(1.,1.))|]
+    let p=Array.zeroCreate<Point2> 1
+    let r=Native.IntersectLinesInto(ReadOnlySpan a,ReadOnlySpan b,0UL,p.AsSpan())
+    check (r.Written=1 && p[0]=Point2(1.,0.5))
+    Native.TransformInPlace(a.AsSpan(),ReadOnlySpan [|1.;0.;2.;0.;1.;1.|])
+    check (a[0].A=Point2(2.,1.))
+    let t=[|Triangle(Point3(0.,0.,0.),Point3(2.,0.,0.),Point3(0.,2.,0.))|]
+    let u=[|Triangle(Point3(0.5,0.,-1.),Point3(0.5,0.,1.),Point3(0.5,3.,0.))|]
+    let l=Array.zeroCreate<Line3> 1
+    check (Native.IntersectSurfacesInto(ReadOnlySpan t,ReadOnlySpan u,0UL,l.AsSpan()).Written=1)
+    check (l[0].B=Point3(0.5,1.5,0.))
+    let points=Array.zeroCreate<Point3> 1
+    l[0]<-Line3(u[0].A,u[0].B)
+    check (Native.IntersectLineSurfaceInto(ReadOnlySpan l,ReadOnlySpan t,0UL,points.AsSpan()).Written=1)
+    check (points[0]=Point3(0.5,0.,0.))
+stationary()
+
+let drawing () =
+    let line = [|Line2(Point2(0.,0.), Point2(2.,2.))|]
+    let pixels = Array.create 11 99us
+    Native.DrawInto<uint16>(ReadOnlySpan line,Shape2(3UL,3UL),7us,pixels.AsSpan(1,9))
+    check (pixels=[|99us;7us;7us;99us;7us;7us;7us;99us;7us;7us;99us|])
+    let a,b,c = Point3(4.,2.,7.5),Point3(6.,2.,7.5),Point3(4.,4.,7.5)
+    let mesh = [|Triangle(a,b,c)|]
+    let slab = Array.zeroCreate<byte> 9
+    let shape=Shape3(1UL,3UL,3UL)
+    let origin=Point3(4.,2.,8.)
+    Native.DrawInto<byte>(ReadOnlySpan mesh,shape,origin,1uy,slab.AsSpan())
+    check (slab=[|1uy;1uy;1uy;1uy;1uy;1uy;1uy;1uy;0uy|])
+    let before=Array.copy slab
+    rejects (fun () -> Native.DrawInto<byte>(ReadOnlySpan [|a; Point3(nan,0.,0.)|],shape,origin,2uy,slab.AsSpan()))
+    rejects (fun () -> Native.DrawInto<byte>(ReadOnlySpan mesh,shape,origin,1uy,slab.AsSpan(1)))
+    check (slab=before)
+    let allocated=GC.GetAllocatedBytesForCurrentThread()
+    for _ in 1..100 do Native.DrawInto<byte>(ReadOnlySpan mesh,shape,origin,1uy,slab.AsSpan())
+    check (GC.GetAllocatedBytesForCurrentThread()=allocated)
+drawing()
+let drawOrder () =
+    let points=[|Point3(0.,0.,3.);Point3(0.,0.,0.5)|]
+    let span=Native.ZOrder(ReadOnlySpan points)
+    check (not span.IsSorted && span.FirstPlane=0L && span.EndPlane=4L)
+    check (Native.SortByZInPlace(points.AsSpan()).IsSorted && points[0].Z=0.5)
+    let dst=Array.zeroCreate<byte> 4
+    let record=CriticalPoint(Point3(0.,0.,0.5), 1.,1.,1.,CriticalKind.Minimum)
+    Native.DrawInto<byte>(ReadOnlySpan [|record|],Shape3(4UL,1UL,1UL),7uy,dst.AsSpan())
+    check (dst=[|7uy;7uy;0uy;0uy|])
+drawOrder()
+
+let measures () =
+    let line=Line2(Point2(0.,0.), Point2(3.,2.))
+    check (line.Length(Point2(1.,2.))=5.)
+    let a,b,c=Point3(0.,0.,0.),Point3(1.,0.,0.),Point3(0.,1.,0.)
+    let spacing=Point3(2.,3.,5.)
+    let triangle=Triangle(a,b,c)
+    check (triangle.SurfaceArea(spacing)=3.)
+    check (Native.SurfaceArea(ReadOnlySpan [|triangle;triangle|],spacing)=6.)
+    let lines= [|Line3(a,Point3(1.,2.,2.))|]
+    check (Native.Length(ReadOnlySpan lines,Point3(2.,1.5,3.))=7.)
+    let shape=Shape3(1UL,1UL,4UL)
+    let mask=[|1uy;0uy;2uy;255uy|]
+    check (Native.Volume(ReadOnlySpan mask,shape,spacing)=90.)
+    check (Native.Volume(ReadOnlySpan [|13UL|],shape,spacing)=90.)
+    rejects (fun () -> Native.Volume(ReadOnlySpan [|31UL|],shape,spacing) |> ignore)
+    rejects (fun () -> line.Length(Point2(0.,1.)) |> ignore)
+measures()

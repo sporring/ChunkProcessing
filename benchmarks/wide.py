@@ -37,7 +37,7 @@ def measure(writer, builds, src, operation, parameter):
         scratch = np.empty(2 * src.shape[1] * src.shape[2], dtype=src.dtype)
 
         def run(lib):
-            return _native.gaussian_zyx_into(lib, src, size, dst, scratch=scratch)
+            return _native.gaussian_zyx_into(lib, src, size, dst, boundary="reflect", scratch=scratch)
 
         # These seeded volumes agree across the measured builds. Other inputs
         # can legitimately differ from historical SciPy at truncation boundaries.
@@ -75,7 +75,7 @@ def main():
     paths = {k: v.resolve() for k, v in vars(args).items() if v}
     if len(set(paths.values())) != len(paths):
         parser.error("Use distinct release libraries")
-    builds = {name: _native.load(path) for name, path in paths.items()}
+    builds = {name: _native._load(str(Path(path).resolve()))[0] for name, path in paths.items()}
     if None in builds.values():
         parser.error("All release libraries must load")
     writer = csv.writer(sys.stdout, lineterminator="\n")

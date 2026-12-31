@@ -1,6 +1,6 @@
 [package]
 name = "chunkprocessing-ffi"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 license = "MPL-2.0"
 publish = false
@@ -8,5 +8,9 @@ publish = false
 [lib]
 crate-type = ["cdylib"]
 
+[features]
+# The native CPU probe supplies explicit features for its four fixed profiles.
+default = ["chunkprocessing/x86-image-defaults"]
+
 [dependencies]
-chunkprocessing = { path = "../chunkprocessing", features = ["fft"] }
+chunkprocessing = { path = "../chunkprocessing", default-features = false, features = ["cpu-dispatch", "fft", "ffi"] }

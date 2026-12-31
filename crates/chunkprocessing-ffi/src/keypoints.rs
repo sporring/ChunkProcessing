@@ -1,22 +1,24 @@
 use super::*;
-use chunkprocessing::keypoints::{
-    hessian_response3_into, strict_scale_extrema_plane_into, HessianResponse,
+use chunkprocessing::{
+    derivatives::{
+        forstner_response3_into, harris_response3_into, hessian_response3_into, HessianResponse,
+    },
+    geometry::{fast_extrema_plane_into, scale_extrema_plane_into, CriticalKind},
 };
-use chunkprocessing::keypoints::{strict_maxima_plane_into, tensor_response3_into, TensorResponse};
 
 // SAFETY: caller provides live input arrays and an exclusive initialized output.
 unsafe fn response(
     inputs: [(*const f32, u64); 6],
     dst: *mut f32,
     len: u64,
-    apply: impl FnOnce([&[f32]; 6], &mut [f32]) -> Result<(), chunkprocessing::ImageError>,
+    apply: impl FnOnce(SymmetricMatrix3<&[f32]>, &mut [f32]) -> Result<(), chunkprocessing::ImageError>,
 ) -> Result<(), i32> {
     if inputs.iter().any(|&(_, n)| n != len) {
         return Err(INVALID);
     }
     let n = size(len)?;
     if n == 0 {
-        return apply([&[]; 6], &mut []).map_err(|_| INVALID);
+        return apply(SymmetricMatrix3::from_array([&[]; 6]), &mut []).map_err(|_| INVALID);
     }
     let target = range(dst, n)?;
     let mut components = [&[][..]; 6];
@@ -24,7 +26,10 @@ unsafe fn response(
         *v = unsafe { read(p, n, &target)? };
     }
     // SAFETY: all input ranges have been validated against the output.
-    apply(components, unsafe { slice::from_raw_parts_mut(dst, n) }).map_err(|_| INVALID)
+    apply(SymmetricMatrix3::from_array(components), unsafe {
+        slice::from_raw_parts_mut(dst, n)
+    })
+    .map_err(|_| INVALID)
 }
 
 /// # Safety
@@ -49,11 +54,9 @@ pub unsafe extern "C" fn cp_v1_tensor_response3_f32(
     len: u64,
 ) -> i32 {
     status(|| {
-        let mode = match kind {
-            0 => TensorResponse::Harris(k),
-            1 => TensorResponse::Forstner,
-            _ => return Err(INVALID),
-        };
+        if !matches!(kind, 0 | 1) {
+            return Err(INVALID);
+        }
         unsafe {
             response(
                 [
@@ -66,7 +69,13 @@ pub unsafe extern "C" fn cp_v1_tensor_response3_f32(
                 ],
                 dst,
                 len,
-                |a, b| tensor_response3_into(a, mode, b),
+                |a, b| {
+                    if kind == 0 {
+                        harris_response3_into(a, k, b)
+                    } else {
+                        forstner_response3_into(a, b)
+                    }
+                },
             )
         }
     })
@@ -163,8 +172,14 @@ pub unsafe extern "C" fn cp_v1_strict_maxima_plane_f32(
         } else {
             unsafe { slice::from_raw_parts_mut(indices, cap) }
         };
-        let found = strict_maxima_plane_into([size(h)?, size(w)?], inputs, threshold, out)
-            .map_err(|_| INVALID)?;
+        let found = fast_extrema_plane_into(
+            inputs,
+            Shape::new([h, w]).map_err(|_| INVALID)?,
+            CriticalKind::Maximum,
+            threshold,
+            out,
+        )
+        .map_err(|_| INVALID)?;
         unsafe {
             count.write(found as u64);
         }
@@ -223,11 +238,11 @@ pub unsafe extern "C" fn cp_v1_strict_scale_extrema_plane_f32(
         } else {
             unsafe { slice::from_raw_parts_mut(indices, cap) }
         };
-        let found = strict_scale_extrema_plane_into(
-            [size(h)?, size(w)?],
+        let found = scale_extrema_plane_into(
             (mask & 1 != 0).then_some(scales[0]),
             scales[1],
             (mask & 2 != 0).then_some(scales[2]),
+            Shape::new([h, w]).map_err(|_| INVALID)?,
             contrast,
             out,
         )

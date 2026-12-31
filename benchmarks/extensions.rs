@@ -1,8 +1,18 @@
 //! Single-threaded resident CPU measurements. Verify all samples outside timing.
+#[path = "../tests/support/fft_reference.rs"]
+mod fft_reference;
 use chunkprocessing::{
-    components::*, filters::*, geometry::*, intensity::*, objects::*, reductions::*, registration,
-    spectra::*, tensor::*, *,
+    color::map_rgb_into,
+    convolution,
+    derivatives::{partial_windowed_into, sobel_windowed_into},
+    median::median_windowed_into,
+    morphology::*,
+    registration,
+    resampling::*,
+    types::Arithmetic,
+    *,
 };
+use fft_reference::FftPlan;
 use std::{hint::black_box, time::Instant};
 
 fn measure<T>(
@@ -23,21 +33,21 @@ fn measure<T>(
 fn main() {
     println!("operation,samples,trial,ns");
     let [d, h, w] = [32usize, 64, 128];
-    let dims = [d as u64, h as u64, w as u64];
-    let shape = Shape::new(dims).unwrap();
+    let shape = Shape::new([d as u64, h as u64, w as u64]).unwrap();
     let n = shape.elements().unwrap();
     let x: Vec<f32> = (0..n).map(|i| (i % w) as f32).collect();
-    let src = Window::whole(&x, dims).unwrap();
+    let src = Window::whole(&x, shape).unwrap();
     let y = vec![4f32; n];
     let z = vec![0f32; n];
     let mut dst = vec![0f32; n];
     let packed: Vec<_> = (0..3 * n).map(|i| i as u8).collect();
-    let lut: [u8; 768] = std::array::from_fn(|i| if i < 256 { 255 - i as u8 } else { i as u8 });
+    let invert = std::array::from_fn(|i| 255 - i as u8);
+    let keep = std::array::from_fn(|i| i as u8);
     measure(
         "rgb_map",
         n,
         &mut vec![0; 3 * n],
-        |out| map_rgb_into(&packed, &lut, out).unwrap(),
+        |out| map_rgb_into(&packed, [&invert, &keep, &keep], out).unwrap(),
         |out| {
             for (i, &v) in out.iter().enumerate() {
                 assert_eq!(
@@ -55,7 +65,7 @@ fn main() {
         "magnitude",
         n,
         &mut dst,
-        |out| magnitude_into([&x, &y, &z], out).unwrap(),
+        |out| Vector3::<&[f32]>([&x, &y, &z]).magnitude_into(out).unwrap(),
         |out| {
             for (&v, &a) in out.iter().zip(&x) {
                 assert_eq!(v, (a * a + 16.).sqrt())
@@ -67,13 +77,10 @@ fn main() {
         n,
         &mut dst,
         |out| {
-            arithmetic_into(
-                Operand::Samples(&x),
-                Operand::Scalar(3.),
-                Arithmetic::Subtract,
-                out,
-            )
-            .unwrap()
+            View::new(&x, shape)
+                .unwrap()
+                .arithmetic_into(3., Arithmetic::Subtract, ViewMut::new(out, shape).unwrap())
+                .unwrap()
         },
         |out| {
             for (&v, &a) in out.iter().zip(&x) {
@@ -82,27 +89,27 @@ fn main() {
         },
     );
     let input: Vec<u16> = x.iter().map(|&v| v as u16).collect();
-    let grid = Window::whole(&input, dims).unwrap();
+    let grid = Window::whole(&input, shape).unwrap();
     measure(
         "minimum",
         n,
         &mut vec![0; n],
-        |out| minimum_into(grid, [true; 3], ImageViewMut::new(out, dims).unwrap()).unwrap(),
+        |out| minimum_windowed_into(grid, [true; 3], ViewMut::new(out, shape).unwrap()).unwrap(),
         |out| {
             for (&v, &a) in out.iter().zip(&input) {
                 assert_eq!(v, a.saturating_sub(1))
             }
         },
     );
-    let plan = box_filter([1; 3]).unwrap();
-    let mut work = vec![0.; plan.workspace_len(shape).unwrap()];
+    let plan = convolution::Box::new([1; 3]).unwrap();
+    let mut work = vec![0.; plan.required_workspace(shape).unwrap()];
     let available = |i: usize, len: usize| if i == 0 || i + 1 == len { 2. } else { 3. };
     measure(
         "box",
         n,
         &mut dst,
         |out| {
-            plan.apply_f32(src, ImageViewMut::new(out, dims).unwrap(), &mut work)
+            plan.convolve_windowed::<f32>(src, &mut work, ViewMut::new(out, shape).unwrap())
                 .unwrap()
         },
         |out| {
@@ -124,18 +131,18 @@ fn main() {
         "derivative_x",
         n,
         &mut dst,
-        |out| derivative_into(src, 2, 1, ImageViewMut::new(out, dims).unwrap()).unwrap(),
+        |out| partial_windowed_into(src, 2, 1, ViewMut::new(out, shape).unwrap()).unwrap(),
         |out| {
             for (i, &v) in out.iter().enumerate() {
                 let col = i % w;
                 assert_eq!(
                     v,
                     if col == 0 {
-                        -0.5
+                        0.5
                     } else if col + 1 == w {
-                        (w - 2) as f32 * 0.5
+                        (w - 2) as f32 * -0.5
                     } else {
-                        -1.
+                        1.
                     }
                 );
             }
@@ -154,7 +161,7 @@ fn main() {
         "sobel",
         n,
         &mut dst,
-        |out| sobel_into(src, ImageViewMut::new(out, dims).unwrap()).unwrap(),
+        |out| sobel_windowed_into(src, ViewMut::new(out, shape).unwrap()).unwrap(),
         |out| {
             for (i, &v) in out.iter().enumerate() {
                 let (a, b, c) = (i % w, i / w % h, i / w / h);
@@ -177,7 +184,9 @@ fn main() {
         "median",
         n,
         &mut dst,
-        |out| median_into(src, 1, ImageViewMut::new(out, dims).unwrap(), &mut [0.; 27]).unwrap(),
+        |out| {
+            median_windowed_into(src, 1, &mut [0.; 27], ViewMut::new(out, shape).unwrap()).unwrap()
+        },
         |out| {
             for (i, &v) in out.iter().enumerate() {
                 let count = available(i / w % h, h) * available(i / w / h, d);
@@ -193,11 +202,12 @@ fn main() {
             }
         },
     );
+    let image = View::new(&input, shape).unwrap();
     measure(
         "histogram",
         n,
         &mut vec![0; 65536],
-        |bins| histogram_into(&input, bins).unwrap(),
+        |bins| image.histogram_into(bins).unwrap(),
         |bins| {
             for (i, &v) in bins.iter().enumerate() {
                 assert_eq!(v, if i < w { (d * h) as u64 } else { 0 })
@@ -209,18 +219,18 @@ fn main() {
         n,
         &mut dst,
         |out| {
-            resize_into(
+            resize_windowed_into(
                 src,
                 shape,
                 Interpolation::Linear,
-                ImageViewMut::new(out, dims).unwrap(),
+                ViewMut::new(out, shape).unwrap(),
             )
             .unwrap()
         },
         |out| assert_eq!(*out, x),
     );
-    let tensor = TensorPlan::new(None, None).unwrap();
-    let mut scratch = vec![0.; tensor.workspace_len(shape, src.region()).unwrap()];
+    let tensor = StructureTensor::new(None, None).unwrap();
+    let mut scratch = vec![0.; tensor.required_workspace(shape, src.region()).unwrap()];
     let mut components: [Vec<f32>; 6] = std::array::from_fn(|_| vec![0.; n]);
     measure(
         "tensor_no_smoothing",
@@ -228,10 +238,12 @@ fn main() {
         &mut components,
         |out| {
             tensor
-                .apply_into(
+                .apply_windowed(
                     src,
-                    out.each_mut().map(|s| ImageViewMut::new(s, dims).unwrap()),
                     &mut scratch,
+                    SymmetricMatrix3::from_array(
+                        out.each_mut().map(|s| ViewMut::new(s, shape).unwrap()),
+                    ),
                 )
                 .unwrap()
         },
@@ -251,14 +263,19 @@ fn main() {
         },
     );
     let mask: Vec<_> = (0..n).map(|i| (i % 2) as u8).collect();
-    let masks = Window::whole(&mask, dims).unwrap();
+    let masks = Window::whole(&mask, shape).unwrap();
     let mut parents = vec![0; label_workspace_len(shape).unwrap()];
     measure(
         "labels",
         n,
         &mut vec![0; n],
         |out| {
-            connected_components_into(masks, out, &mut parents).unwrap();
+            connected_components_windowed_into(
+                masks,
+                &mut parents,
+                ViewMut::new(out, masks.shape()).unwrap(),
+            )
+            .unwrap();
         },
         |out| {
             for (i, &v) in out.iter().enumerate() {
@@ -280,11 +297,11 @@ fn main() {
         &mut dst,
         |out| {
             for (i, slab) in out.chunks_mut(4 * h * w).enumerate() {
-                let view = ImageViewMut::new(slab, [4, h as u64, w as u64])
+                let view = ViewMut::new(slab, Shape::new([4, h as u64, w as u64]).unwrap())
                     .unwrap()
                     .at([4 * i as u64, 0, 0])
                     .unwrap();
-                edt.signed_into(masks, view).unwrap();
+                edt.signed_windowed_into(masks, view).unwrap();
             }
         },
         |out| {
@@ -293,7 +310,7 @@ fn main() {
             }
         },
     );
-    let mut fft = FftPlan::new([d, h, w], d).unwrap();
+    let mut fft = FftPlan::new(Shape::new([d as u64, h as u64, w as u64]).unwrap(), d).unwrap();
     let mut spectrum = vec![[0.; 2]; d * h * (w / 2 + 1)];
     measure(
         "packed_fft_roundtrip",
@@ -310,16 +327,16 @@ fn main() {
         },
     );
     let fixed: Vec<_> = (0..32)
-        .map(|i| [i as f64, (i % 7) as f64, (i % 5) as f64])
+        .map(|i| Point3::from([i as f64, (i % 7) as f64, (i % 5) as f64]))
         .collect();
     let moving: Vec<_> = fixed
         .iter()
-        .map(|[x, y, z]| [x + 3., y - 2., z + 1.])
+        .map(|p| Point3::from([p.x + 3., p.y - 2., p.z + 1.]))
         .collect();
     measure(
         "registration",
         fixed.len(),
-        &mut [[0.; 4]; 3],
+        &mut Affine3::from_rows([[0.; 4]; 3]),
         |out| {
             *out = registration::register(&fixed, &moving, registration::Options::default())
                 .unwrap()
@@ -327,7 +344,7 @@ fn main() {
         },
         |out| {
             for (&a, &b) in fixed.iter().zip(&moving) {
-                assert_eq!(registration::transform(*out, a), b)
+                assert_eq!(out.transform(a), b)
             }
         },
     );

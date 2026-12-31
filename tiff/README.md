@@ -1,6 +1,6 @@
 # TIFF and BigTIFF source build
 
-For the [optional binary packages](../docs/PACKAGING.md) use Python
+For the [optional binary packages](../docs/README.md#optional-storage-packages) use Python
 `chunkprocessing-tiff` or NuGet `ChunkProcessing.Tiff`. Installed modules
 resolve their native library automatically. Source build instructions follow.
 
@@ -42,13 +42,13 @@ cargo test --manifest-path tiff/Cargo.toml --release --locked --features libdefl
 For just one direction use `--features tiff-reader/libdeflate` or
 `--features tiff-writer/libdeflate`. Preserve the same strip/page caps.
 Use distinct target directories to compare the identically named assets.
-See [level, size and heap measurements](../benchmarks/tiff/DEFLATE.md).
+See [level, size and heap measurements](https://github.com/sporring/ChunkProcessing/blob/2bb133114d9ed87a2a5c09a572a4e0808030406b/benchmarks/tiff/DEFLATE.md).
 Both builds reuse an encoder within each Deflate page. Neither retains
 the caller's source. Byte-identical compressed files are not guaranteed.
 
 Check the three local paths for `tiff-reader`, `tiff-core` and
-`tiff-writer` in the tree. The optional Deflate example directly exercises the existing flate2
-dependency through a development-only reference to the same backend.
+`tiff-writer` in the tree. The separate TIFF benchmark workspace in the Git checkout
+contains the Deflate comparison and heap allocation probes.
 The local lock fixes registry transitives,
 not the contents of path dependencies. Compilation directly calls
 `TiffFile::read_image_bytes_into`. There is no allocating registry fallback,
@@ -122,9 +122,9 @@ file and needs hard-link support to install it without replacing a target.
 Finish flushes buffered writes and closes the file, creates the final link
 and removes the temporary name. It does not force a durability sync.
 This cost applies once per file. See [measurements for a directory of
-uncompressed slices](../benchmarks/tiff/RAW_COPY.md).
+uncompressed slices](https://github.com/sporring/ChunkProcessing/blob/2bb133114d9ed87a2a5c09a572a4e0808030406b/benchmarks/tiff/RAW_COPY.md).
 A failed page invalidates the writer. Closing an unfinished writer discards
-the stage. For whole scalar stacks see the [Python helpers](../docs/TIFF_QIM3D.md).
+the stage. For whole scalar stacks see the [Python helpers](../notes/TIFF_QIM3D.md).
 
 ## Private series output
 
@@ -138,9 +138,9 @@ including failed creation, cancellation or abort, the host cleans up the
 whole private directory after all writers close. Neither mode replaces
 files. Pair updated bindings with the matching native library.
 
-See [directory ownership and publication](../docs/TIFF_STACKPROCESSING.md#publish-a-fresh-series-once),
+See [directory ownership and publication](../notes/TIFF_STACKPROCESSING.md#publish-a-fresh-series-once),
 [reference F# implementation](../reference/stackprocessing/TiffSeries.fs)
-and [timings](../benchmarks/tiff/SERIES.md).
+and [timings](https://github.com/sporring/ChunkProcessing/blob/2bb133114d9ed87a2a5c09a572a4e0808030406b/benchmarks/tiff/SERIES.md).
 
 ## Smoke test and independent verification
 
@@ -177,7 +177,7 @@ builds passed 15 Python cases including
 120 scalar combinations in each direction with tifffile, 12 LibTIFF
 transcodes, six real examples, managed interchange in both directions,
 cancellation, out-of-order access, guards and the sparse offset case.
-See the [installed package results](../docs/PACKAGING.md#verification-record)
+See the [installed package results](../notes/PACKAGING.md#verification-record)
 for local coverage. Other platforms and network filesystems need independent checks.
 
 ## Scope of verification
@@ -200,7 +200,7 @@ ordering, virtual stacks and slice naming. The earlier 240-case
 `notes/tiff-reader-probe.zip` is separate codec evidence. No reference
 library is used as a fallback in either binding.
 
-See [qim3d adoption](../docs/TIFF_QIM3D.md),
-[StackProcessing adoption](../docs/TIFF_STACKPROCESSING.md),
-[measurements](../benchmarks/TIFF.md), [Deflate fork request](../docs/GEOTIFF_RUST_DEFLATE.md) and
+See [qim3d adoption](../notes/TIFF_QIM3D.md),
+[StackProcessing adoption](../notes/TIFF_STACKPROCESSING.md),
+[measurements](https://github.com/sporring/ChunkProcessing/blob/2bb133114d9ed87a2a5c09a572a4e0808030406b/benchmarks/TIFF.md), [Deflate fork request](../notes/GEOTIFF_RUST_DEFLATE.md) and
 [notices](../THIRD_PARTY_NOTICES.md#optional-tiff-workspace).

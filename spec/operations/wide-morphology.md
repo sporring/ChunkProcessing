@@ -7,7 +7,7 @@ stay unchanged. StackProcessing binary morphology is separate.
 
 ## Interface
 
-`grey_plan(kind, dtype, footprint=None, origin=0, mode="reflect", cval=0,
+`grey_plan(kind, dtype, footprint=None, origin=0, boundary="zero", cval=0,
 *, size=None, axes=None, structure=None, arithmetic="typed")` accepts
 `arithmetic="wide"` for non-flat erosion, dilation, opening, closing,
 white_tophat and black_tophat. For example,
@@ -15,13 +15,13 @@ white_tophat and black_tophat. For example,
 ```python
 plan = cp.grey_plan("opening", a.dtype, structure=heights, arithmetic="wide")
 cache = np.empty(plan.workspace(a.shape), dtype=plan.workspace_dtype)
-assert cache.nbytes == plan.workspace_bytes(a.shape)
+assert cache.nbytes == plan.workspace_bytes(a.shape)  # True
 plan.apply_into(a, out, cache)
 ```
 
 The matched private adapter takes lib first. Rust uses
-`Neighborhood::structured_wide_into(shape, src, dst, work: &mut [i64], heights: &[i64])`.
-`structured_workspace(shape)` returns a count of elements, with the
+`Neighborhood::structured_wide_with_workspace(src, op, heights: &[i64], work: &mut [i64], dst)`.
+`structured_workspace_len(op, shape)` returns a count of elements, with the
 same count for both profiles. Private `cp_v1_structured_wide_volume_T`
 uses the structured ABI with signed 64-bit heights and work, in elements.
 Use signed or unsigned 8-, 16- or 32-bit images, YX or ZYX with X
@@ -40,7 +40,7 @@ For active offset u relative to the anchor and corresponding height h(u),
 erosion E at p is min over u of a(p+u) − h(u). Dilation D at p is max
 over u of a(p−u) + h(u). Opening is D(E(a)), closing is E(D(a)).
 White top-hat is a − D(E(a)), black top-hat is E(D(a)) − a. Apply
-reflect, mirror, nearest, wrap or constant at each pass's physical border.
+reflect, mirror, nearest, periodic, zero or constant at each pass's physical border.
 A constant exterior supplies cval before the active height adjustment.
 Excluded axes have offset zero. Each pass requires its signed support,
 reflected for dilation. A composition resolves second-pass locations
@@ -59,7 +59,11 @@ number of active votes, R the product of extents before X and W the
 width. Cache S = min(V, max(1, R−1)) rows. The caller bound is
 **8 × S × W bytes**, reused between rows. Allocate that many bytes
 if omitted. Reject unaddressable sizes before allocation. The kernel
-also has O(S) row keys and fixed 64-sample accumulator blocks.
+also has two machine words per cached row and fixed 64-sample accumulator
+blocks. Typed and wide compound passes use a local table for S ≤ 128,
+with capacity 256 machine words. Above that bound they request one heap
+table of S entries before writing. The limit applies to slots, even if
+the number of votes is higher. Single passes need no row tags.
 The plan stores O(V) offsets and heights plus footprint metadata.
 No widened source or destination image, padded volume or internal
 scheduling. Keep the existing typed workspace for default calls.

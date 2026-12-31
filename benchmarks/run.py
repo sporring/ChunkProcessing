@@ -69,7 +69,10 @@ def generate(n, directory, ramp):
     for op in ("dilate", "erode", "dilate3"):
         combine = np.minimum if op == "erode" else np.maximum
         result = mask
-        for direction in axes + (diagonals if op == "dilate3" else []):
+        directions = axes + (diagonals if op == "dilate3" else [])
+        if op == "erode":
+            directions = [tuple(-v for v in d) for d in reversed(directions)]
+        for direction in directions:
             shifts = (-1, 1) if op == "dilate3" and direction in axes else (1,)
             padded = np.pad(result, 1)
             for shift in shifts:
@@ -102,6 +105,8 @@ def command(backend, args, build):
 def run(cmd, log):
     env = dict(os.environ, OMP_NUM_THREADS="1", OPENBLAS_NUM_THREADS="1",
                MKL_NUM_THREADS="1", ITK_GLOBAL_DEFAULT_NUMBER_OF_THREADS="1")
+    if cmd[0] == "dotnet":
+        env.setdefault("DOTNET_TieredCompilation", "0")
     with log.open("w") as stream:
         start = time.perf_counter()
         with subprocess.Popen(cmd, cwd=ROOT, env=env, stdout=stream, stderr=subprocess.STDOUT) as proc:

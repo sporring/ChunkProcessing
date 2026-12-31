@@ -10,6 +10,11 @@ and ten measured rounds with balanced positions. Report median and spread.
 Check residency separately with synthetic planes generated on demand and a
 bounded queue. Do not equate the resident trial with streamed memory use.
 
+For the asymmetric 3³ case, keep the historical effective weight
+`(i − 13) / 512` at each ascending neighbor index i. The mathematical
+convolution API takes `(13 − i) / 512` in the kernel array. Prepare this
+array before timing. The independent output oracle stays unchanged.
+
 ## Additional fixed-address controls
 
 Hold all Float32 addresses and dimensions fixed at 32 × 128 × 128.

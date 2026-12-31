@@ -17,6 +17,7 @@ from packages import (
     ROOT,
     STORAGE,
     TARGETS,
+    VERSION,
     asset,
     check_wheel,
     host,
@@ -136,6 +137,8 @@ def managed(feed, work, formats):
         shutil.copy(TEST / name, project)
 
     def dotnet(*args):
+        if args[0] in ("restore", "build", "publish"):
+            args = (*args, f"-p:CandidateVersion={VERSION}")
         run("dotnet", *args, cwd=project, NUGET_PACKAGES=str(work / "nuget"))
 
     select = f"-p:Formats={formats}"
@@ -191,15 +194,33 @@ def managed(feed, work, formats):
         path.rename(project / "withheld")
         dotnet(moved / "Probe.dll", "--missing")
         stub = project / "wrong.c"
-        stub.write_text(
-            "#ifdef _WIN32\n__declspec(dllexport)\n#endif\nint cp_v1_abi(void) {return 99;}\n"
-        )
         flags = ["-dynamiclib"] if RID.startswith("osx") else ["-shared"]
         if RID == "win-x64":
             flags += ["-nostdlib", "-fuse-ld=lld", "-Wl,/noentry"]
-        run("clang", *flags, stub, "-o", path, cwd=project)
-        dotnet(moved / "Probe.dll", "--missing")
-        run(*PYTHON, TEST / "failure.py", cwd=project, CHUNKPROCESSING_LIB=str(path))
+        # Fresh processes prevent a previously resolved P/Invoke or CDLL
+        # from hiding an incompatible replacement at the same path.
+        for abi, revision, reason in (
+            (99, None, "ABI 99"),
+            (1, 3, "ABI 1"),
+            (2, 5, "ABI 2"),
+            (3, None, "cp_v1_api_revision"),
+            (3, 1, "revision 1"),
+            (3, 2, "revision 2"),
+            (3, 3, "revision 3"),
+            (3, 4, "revision 4"),
+            (3, 5, "Missing required native export"),
+        ):
+            code = (
+                "#ifdef _WIN32\n#define API __declspec(dllexport)\n"
+                "#else\n#define API\n#endif\n"
+                f"API unsigned cp_v1_abi(void) {{return {abi};}}\n"
+            )
+            if revision is not None:
+                code += f"API unsigned cp_v1_api_revision(void) {{return {revision};}}\n"
+            stub.write_text(code, encoding="utf-8")
+            run("clang", *flags, stub, "-o", path, cwd=project)
+            dotnet(moved / "Probe.dll", "--missing", reason)
+            run(*PYTHON, TEST / "failure.py", reason, cwd=project, CHUNKPROCESSING_LIB=str(path))
     if formats == "all":
         for c in STORAGE:
             script = ROOT / c / "tests/accept.py"

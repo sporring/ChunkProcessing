@@ -47,6 +47,19 @@ class Spatial(unittest.TestCase):
             self.assertFalse(hi.any() or p.any())
             cp.boxes_into(a, 0, lo[:0], hi[:0], p[:0])
 
+    def test_boxes_preserve_image_axes(self):
+        for dtype in (np.int32, np.intp):
+            labels = np.array([[0, -1, 3, 0], [0, 1, 0, 1]], dtype=dtype)
+            for image in (labels, labels[None, ...]):
+                lo = np.full((2, image.ndim), 99, dtype=np.intp)
+                hi = np.full_like(lo, 99)
+                present = np.ones(2, dtype=bool)
+                cp.boxes_into(image, 2, lo, hi, present)
+                np.testing.assert_array_equal(lo[0], [0, 1, 1][-image.ndim:])
+                np.testing.assert_array_equal(hi[0], [1, 2, 4][-image.ndim:])
+                np.testing.assert_array_equal(present, [True, False])
+                self.assertFalse(lo[1].any() or hi[1].any())
+
     def test_distance(self):
         a = np.ones((2, 3, 19), bool)
         z, y, x = np.indices(a.shape)
@@ -145,9 +158,9 @@ class Spatial(unittest.TestCase):
             out = np.full_like(a, -7)
             work = np.empty(40, t)
             with self.assertRaises(ValueError):
-                cp.gaussian_into(a, 1, out, order=(0, 0, 1), scratch=work[:-1])
+                cp.gaussian_into(a, 1, out, boundary="reflect", order=(0, 0, 1), scratch=work[:-1])
             self.assertTrue((out == -7).all())
-            self.assertIs(cp.gaussian_into(a, 1, out, order=(0, 0, 1), radius=1, scratch=work), out)
+            self.assertIs(cp.gaussian_into(a, 1, out, boundary="reflect", order=(0, 0, 1), radius=1, scratch=work), out)
             tap = np.exp(-0.5) / (1 + 2 * np.exp(-0.5))
             np.testing.assert_allclose(
                 out, np.broadcast_to(tap * np.array([1, 2, 2, 2, 1]), a.shape), atol=1e-7
@@ -175,11 +188,11 @@ class Spatial(unittest.TestCase):
                 out = np.empty(a.shape, dtype)
                 work = np.full(6, -1, dtype)
                 expected = cp.gaussian_into(
-                    a.astype(dtype), (0, 0, 1), np.empty_like(out), mode="mirror"
+                    a.astype(dtype), (0, 0, 1), np.empty_like(out), boundary="mirror"
                 )
-                expected = cp.gaussian_into(expected, (0.6, 0, 0), np.empty_like(out), mode="wrap")
+                expected = cp.gaussian_into(expected, (0.6, 0, 0), np.empty_like(out), boundary="periodic")
                 cp.gaussian_into(
-                    a, (1, 0.6), out, axes=(-1, 0), mode=("mirror", "wrap"), scratch=work
+                    a, (1, 0.6), out, axes=(-1, 0), boundary=("mirror", "periodic"), scratch=work
                 )
                 self.assertEqual(work[-1], -1)
                 self.assertTrue(0 < out.max() < 1)

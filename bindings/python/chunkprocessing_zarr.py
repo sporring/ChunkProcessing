@@ -10,7 +10,7 @@ from weakref import finalize
 
 import numpy as np
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 
 
 class _Info(c.Structure):
@@ -76,6 +76,17 @@ def _unsigned(value, bits):
 class ZarrArray:
     """Open an array directory, e.g. scan.zarr/0, with stable metadata.
 
+    Parameters
+    ----------
+    path : path-like
+        Local filesystem path.
+    access : str
+        Use "read" for read-only access or "close" or "sync" for writing.
+    max_chunk_bytes : int
+        Maximum permitted decoded chunk size in bytes.
+
+    Notes
+    -----
     Use access="read" (default), "close" for ordinary writes or "sync"
     to synchronize each file before rename. Neither write mode commits a
     dataset. Shape and chunks follow metadata order. Fill is a native scalar.
@@ -162,16 +173,48 @@ class ZarrArray:
         self._call(func, key, len(keys), block.ctypes.data, block.nbytes)
 
     def read_chunk_into(self, indices, dst):
-        """Fill and return dst, including padding. Discard dst after I/O errors."""
+        """Read one complete Zarr chunk into dst, including edge padding, and return dst. Discard dst after I/O errors.
+
+        Parameters
+        ----------
+        indices : tuple of int
+            Zero-based storage chunk coordinates along each array axis.
+        dst : ndarray
+            Writable destination in dataset dtype for the complete padded storage chunk.
+
+        Returns
+        -------
+        ndarray
+            The supplied padded buffer.
+        """
         self._transfer(indices, dst, True)
         return dst
 
     def write_chunk(self, indices, src):
-        """Replace an entire storage key with the borrowed padded source."""
+        """Write one complete Zarr chunk from the supplied padded array, replacing any previous chunk at that position.
+
+        Parameters
+        ----------
+        indices : tuple of int
+            Zero-based storage chunk coordinates along each array axis.
+        src : ndarray
+            Borrowed source in dataset dtype for the complete padded storage chunk.
+        """
         self._transfer(indices, src, False)
 
     def read_into(self, dst):
-        """Fill and return the entire logical C-order array. Discard on failure."""
+        """Read the full Zarr array into the supplied C-order destination and return it. Discard the destination on failure.
+
+        Parameters
+        ----------
+        dst : ndarray
+            Writable destination in dataset dtype for the entire logical array.
+
+        Returns
+        -------
+        ndarray
+            The supplied destination.
+        """
         self._check(dst, self._volume, True)
         self._call(self._lib.cp_zarr_v1_read_volume, dst.ctypes.data, dst.nbytes)
         return dst
@@ -179,6 +222,15 @@ class ZarrArray:
     def write(self, src, *, skip_fill=False):
         """Write a dense array. Optionally omit absent bitwise fill-only keys.
 
+        Parameters
+        ----------
+        src : ndarray
+            Borrowed source in dataset dtype for the entire logical array.
+        skip_fill : bool
+            Allow omission of missing keys whose complete payload matches the fill bits.
+
+        Notes
+        -----
         Complete keys already replaced remain visible if a later key fails.
         """
         if type(skip_fill) is not bool:

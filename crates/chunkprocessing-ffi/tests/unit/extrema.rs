@@ -115,8 +115,7 @@ fn slab_stream_keeps_clipped_neighbors_across_short_groups() {
     }
 }
 
-#[path = "../../../../tests/support/allocations.rs"]
-mod allocations;
+use super::allocations;
 
 #[test]
 fn uneven_slabs_validate_every_owner_before_emitting_any_group() {

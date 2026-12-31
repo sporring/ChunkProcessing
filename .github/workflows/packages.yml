@@ -119,11 +119,11 @@ jobs:
           $py = if ($IsWindows) { "build/venv/Scripts/python.exe" } else { "build/venv/bin/python" }
           & $py -m pip install --only-binary=:all: numpy==2.5.5
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          & $py -m pip install --no-index --find-links build/feed chunkprocessing
+          & $py -m pip install --pre --no-index --find-links build/feed chunkprocessing
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           & $py -I -B distribution/test/installed.py
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          & $py -m pip install --no-index --find-links build/feed "chunkprocessing[tiff,zarr,hdf5]"
+          & $py -m pip install --pre --no-index --find-links build/feed "chunkprocessing[tiff,zarr,hdf5]"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           & $py -m pip install --only-binary=:all: -r distribution/test/requirements.txt
           if ($LASTEXITCODE) { exit $LASTEXITCODE }

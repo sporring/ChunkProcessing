@@ -70,7 +70,7 @@ sealed class Streaming
                 edge, gradients[0], gradients[1], gradients[2]);
             return;
         }
-        ReadOnlySpan<float> diff = [0.5f, 0f, -0.5f];
+        ReadOnlySpan<float> diff = [-0.5f, 0f, 0.5f];
         var mid = Pixels(smooth[(start + 1) % 3]);
         Native.ConvolveAxisPlaneInto(shape, mid, Axis.X, diff, edge, gradients[0]);
         Native.ConvolveAxisPlaneInto(shape, mid, Axis.Y, diff, edge, gradients[1]);

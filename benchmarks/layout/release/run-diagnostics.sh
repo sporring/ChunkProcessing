@@ -5,5 +5,5 @@ out=benchmarks/layout/build/release
 python3 -B "$dir/controls.py" build run
 lib=$(find "$out/rust/release" -name 'libchunkprocessing-*.rlib')
 test -f "$lib"
-rustc --edition=2021 -C opt-level=3 --extern "chunkprocessing=$lib" "$dir/real.rs" -o "$out/real"
+rustc "@$out/deps.args" --edition=2021 -C opt-level=3 --extern "chunkprocessing=$lib" "$dir/real.rs" -o "$out/real"
 python3 -B "$dir/acquired.py"

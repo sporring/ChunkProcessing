@@ -1,6 +1,7 @@
 //! Checked scatter destinations for a clipped Z interval.
 use super::*;
-use chunkprocessing::{filters, objects};
+use chunkprocessing::Vector3;
+use chunkprocessing::{derivatives, morphology};
 
 /// Caller-owned packed Float32 output plane with active element count and global Z.
 #[repr(C)]
@@ -16,7 +17,7 @@ struct Borrowed<'a> {
     outputs: &'a [Output],
     area: usize,
 }
-impl objects::DistancePlanes for Borrowed<'_> {
+impl morphology::DistancePlanes for Borrowed<'_> {
     fn counts(&self) -> (usize, usize) {
         (self.masks.len(), self.outputs.len())
     }
@@ -111,30 +112,29 @@ pub unsafe extern "C" fn cp_v1_stencil_f32(
         if output.iter().any(|p| p.z != z) {
             return Err(INVALID);
         }
-        let shape = [size(d)?, size(h)?, size(w)?];
         let index = size(z)?;
         validate(input, output, area, first, &[])?;
-        let mut sources = [&[][..]; 3];
+        // SAFETY: validate checked all immutable sample ranges, lengths,
+        // table order and disjointness with every output.
+        let planes = unsafe { validated_table(input) };
         let mut targets: [&mut [f32]; 6] = std::array::from_fn(|_| &mut [][..]);
-        let planes = &mut sources[..input.len()];
         let out = &mut targets[..output.len()];
-        for (p, s) in input.iter().zip(planes.iter_mut()) {
-            // SAFETY: validate checked these immutable source ranges.
-            *s = unsafe { slice::from_raw_parts(p.data, area) };
-        }
         for (p, s) in output.iter().zip(out.iter_mut()) {
             // SAFETY: validate checked exclusive output ranges.
             *s = unsafe { slice::from_raw_parts_mut(p.data, area) };
         }
         let boundary = if op >= 4 {
-            chunkprocessing::PlaneBoundary::Replicate
+            chunkprocessing::Boundary::Nearest
         } else {
-            chunkprocessing::PlaneBoundary::Zero
+            chunkprocessing::Boundary::default()
         };
+        let window =
+            || PlaneWindow::from_owners(domain, first as usize, planes).map_err(|_| INVALID);
         let result = match (op, out) {
             (0, [dst]) => {
+                let plane = Shape::new([1, h, w]).map_err(|_| INVALID)?;
                 let view = |i: usize| {
-                    ImageView::new(planes[i], [1, h, w])
+                    View::new(planes[i].as_ref(), plane)
                         .and_then(|v| v.at([first + i as u64, 0, 0]))
                         .map_err(|_| INVALID)
                 };
@@ -143,27 +143,32 @@ pub unsafe extern "C" fn cp_v1_stencil_f32(
                     *v = view(i)?;
                 }
                 let win = Window::slabs(domain, 0, &views[..planes.len()]).map_err(|_| INVALID)?;
-                let target = ImageViewMut::new(dst, [1, h, w])
+                let target = ViewMut::new(dst, plane)
                     .and_then(|v| v.at([z, 0, 0]))
                     .map_err(|_| INVALID)?;
-                filters::sobel_into(win, target)
+                derivatives::sobel_windowed_into(win, target)
             }
-            (1 | 4, [x, y, z]) => filters::gradient_plane_with_boundary_into(
-                shape,
+            (1 | 4, [x, y, z]) => derivatives::gradient_plane_with_boundary_into(
+                window()?,
                 index,
-                planes,
                 boundary,
-                [x, y, z],
+                Vector3([x, y, z]),
             ),
-            (2 | 5, [xx, xy, xz, yy, yz, zz]) => filters::hessian_plane_with_boundary_into(
-                shape,
+            (2 | 5, [xx, xy, xz, yy, yz, zz]) => derivatives::hessian_plane_with_boundary_into(
+                window()?,
                 index,
-                planes,
                 boundary,
-                [xx, xy, xz, yy, yz, zz],
+                SymmetricMatrix3 {
+                    xx,
+                    xy,
+                    xz,
+                    yy,
+                    yz,
+                    zz,
+                },
             ),
             (3 | 6, [dst]) => {
-                filters::laplacian_plane_with_boundary_into(shape, index, planes, boundary, [dst])
+                derivatives::laplacian_plane_with_boundary_into(window()?, index, boundary, [dst])
             }
             _ => return Err(INVALID),
         };
@@ -185,8 +190,9 @@ pub unsafe extern "C" fn cp_v1_distance_scratch(
     status(|| {
         range(triple, 3)?;
         let shape = Shape::new([d, h, w]).map_err(|_| INVALID)?;
-        let (field, line) = objects::distance_scratch_for(shape, batch as usize, radius as usize)
-            .map_err(|_| INVALID)?;
+        let (field, line) =
+            morphology::distance_scratch_for(shape, batch as usize, radius as usize)
+                .map_err(|_| INVALID)?;
         // SAFETY: caller provides three live aligned elements.
         unsafe {
             triple
@@ -225,7 +231,7 @@ pub unsafe extern "C" fn cp_v1_signed_distance_slab(
         // SAFETY: nonempty live descriptor array.
         let output = unsafe { slice::from_raw_parts(dst, size(m)?) };
         let first = output[0].z;
-        let support = objects::distance_input_range(domain, first, size(m)?, radius as usize)
+        let support = morphology::distance_input_range(domain, first, size(m)?, radius as usize)
             .map_err(|_| INVALID)?;
         if n != support.end - support.start
             || output
@@ -252,7 +258,7 @@ pub unsafe extern "C" fn cp_v1_signed_distance_slab(
         // SAFETY: validate checked scratch against both tables and every plane.
         let f = unsafe { slice::from_raw_parts_mut(field, size(len)?) };
         let l = unsafe { slice::from_raw_parts_mut(line, size(bytes / 8)?) };
-        objects::signed_distance_planes_into(domain, radius as usize, first, &mut planes, f, l)
+        morphology::signed_distance_planes_into(&mut planes, domain, radius as usize, first, f, l)
             .map_err(|_| INVALID)
     })
 }

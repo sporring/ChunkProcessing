@@ -10,6 +10,14 @@ public enum PlaneBoundary
     Zero = 0,
     /// <summary>Repeat the closest edge sample.</summary>
     Replicate = 1,
+    /// <summary>Reflect with the edge repeated.</summary>
+    Reflect = 2,
+    /// <summary>Reflect without repeating the edge.</summary>
+    Mirror = 3,
+    /// <summary>Repeat the image periodically.</summary>
+    Periodic = 4,
+    /// <summary>Use the supplied constant.</summary>
+    Constant = 5,
 }
 /// <summary>Scale-normalized score from six symmetric Hessian components.</summary>
 public enum HessianResponse
@@ -30,7 +38,7 @@ public enum TensorResponse
     Forstner = 1,
 }
 
-/// <summary>Initial and integration Gaussian passes shared across tensor components.</summary>
+/// <summary>Group the Gaussian passes for initial smoothing and integration shared by the tensor components.</summary>
 /// <param name="Initial">Smoothing pass applied before differentiation.</param>
 /// <param name="Integration">Smoothing pass applied to each gradient product.</param>
 public readonly record struct TensorKeypointPlan(GaussianPass Initial, GaussianPass Integration)
@@ -49,11 +57,14 @@ public static unsafe partial class Native
         return 2 * (uint)radius + 1;
     }
 
-    /// <summary>Plan a positive detector scale with radius ceil(3 sigma). Include additional support for selection.</summary>
+    /// <summary>Prepare the Gaussian smoothing pass for keypoint detection at a positive scale with radius ceil(3 sigma). Include additional support for selection.</summary>
+    /// <param name="sigma">Gaussian standard deviation in sample units.</param>
     public static GaussianPass PlanKeypointGaussian(double sigma)
         => PlanGaussianAxis(sigma, TensorWidth(sigma));
 
-    /// <summary>Plan both positive tensor scales before retaining source planes.</summary>
+    /// <summary>Prepare the initial and integration smoothing passes for structure tensor keypoints before retaining source planes.</summary>
+    /// <param name="sigma">Gaussian standard deviation in sample units.</param>
+    /// <param name="rho">Gaussian integration scale for gradient products in sample units.</param>
     public static TensorKeypointPlan PlanTensorKeypoints(double sigma, double rho)
     {
         uint initial = TensorWidth(sigma), integration = TensorWidth(rho);
@@ -64,11 +75,31 @@ public static unsafe partial class Native
     private static extern int cp_v1_convolve_xy_f32(ulong height, ulong width, float* src, ulong n,
         int axis, float* taps, ulong nt, int boundary, float* dst, ulong len);
 
-    /// <summary>Correlate along one axis using odd Float32 taps in stored order. Integer stores round to nearest even and saturate.</summary>
+    /// <summary>Convolve along one axis with an odd number of Float32 taps. Integer stores round to nearest even and saturate.</summary>
     /// <remarks>Full XY plane only. For Z use the independent plane table overload.</remarks>
+    /// <param name="shape">Plane height and width in pixels.</param>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="axis">Spatial axis along which to sample.</param>
+    /// <param name="taps">Odd-length kernel reversed about its middle tap for convolution.</param>
+    /// <param name="boundary">How to extend the image at a physical XY edge.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
+    /// <param name="cval">Finite sample for constant extension.</param>
     public static void ConvolveAxisPlaneInto(Shape2 shape, ReadOnlySpan<float> src, Axis axis,
-        ReadOnlySpan<float> taps, PlaneBoundary boundary, Span<float> dst)
+        ReadOnlySpan<float> taps, PlaneBoundary boundary, Span<float> dst, float cval = 0)
     {
+        if (boundary is not (PlaneBoundary.Zero or PlaneBoundary.Replicate))
+        {
+            if (axis is not (Axis.X or Axis.Y)) throw new ArgumentOutOfRangeException(nameof(axis));
+            var edge = boundary switch {
+                PlaneBoundary.Reflect => Boundary.Reflect,
+                PlaneBoundary.Mirror => Boundary.Mirror,
+                PlaneBoundary.Periodic => Boundary.Periodic,
+                PlaneBoundary.Constant => Boundary.Constant,
+                _ => throw new ArgumentOutOfRangeException(nameof(boundary))
+            };
+            ConvolveAxisInto<float, float>(new Shape3(1, shape.Height, shape.Width), src, axis, taps, dst, edge, cval);
+            return;
+        }
         if (!IsAvailable) throw new PlatformNotSupportedException();
         fixed (float* s = src, t = taps, d = dst)
             Check(cp_v1_convolve_xy_f32(shape.Height, shape.Width, s, (ulong)src.Length,
@@ -81,6 +112,15 @@ public static unsafe partial class Native
         int kind, float k, float* dst, ulong len);
 
     /// <summary>Write Harris or Förstner responses without eigendecomposition. Only Harris uses k.</summary>
+    /// <param name="xx">Borrowed XX component, one entry per symmetric matrix.</param>
+    /// <param name="xy">Borrowed XY component, one entry per symmetric matrix.</param>
+    /// <param name="xz">Borrowed XZ component, one entry per symmetric matrix.</param>
+    /// <param name="yy">Borrowed YY component, one entry per symmetric matrix.</param>
+    /// <param name="yz">Borrowed YZ component, one entry per symmetric matrix.</param>
+    /// <param name="zz">Borrowed ZZ component, one entry per symmetric matrix.</param>
+    /// <param name="kind">Response formula to evaluate for each symmetric matrix.</param>
+    /// <param name="k">Harris trace penalty coefficient. Ignored for Förstner.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void TensorResponse3Into(ReadOnlySpan<float> xx, ReadOnlySpan<float> xy,
         ReadOnlySpan<float> xz, ReadOnlySpan<float> yy, ReadOnlySpan<float> yz,
         ReadOnlySpan<float> zz, TensorResponse kind, float k, Span<float> dst)
@@ -98,6 +138,15 @@ public static unsafe partial class Native
         int kind, double sigma, float* dst, ulong len);
 
     /// <summary>Write a blob, tube or sheet score multiplied by sigma to the sixth power.</summary>
+    /// <param name="xx">Borrowed XX component, one entry per symmetric matrix.</param>
+    /// <param name="xy">Borrowed XY component, one entry per symmetric matrix.</param>
+    /// <param name="xz">Borrowed XZ component, one entry per symmetric matrix.</param>
+    /// <param name="yy">Borrowed YY component, one entry per symmetric matrix.</param>
+    /// <param name="yz">Borrowed YZ component, one entry per symmetric matrix.</param>
+    /// <param name="zz">Borrowed ZZ component, one entry per symmetric matrix.</param>
+    /// <param name="kind">Response formula to evaluate for each symmetric matrix.</param>
+    /// <param name="sigma">Detector scale used for sixth-power response normalization.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void HessianResponse3Into(ReadOnlySpan<float> xx, ReadOnlySpan<float> xy,
         ReadOnlySpan<float> xz, ReadOnlySpan<float> yy, ReadOnlySpan<float> yz,
         ReadOnlySpan<float> zz, HessianResponse kind, double sigma, Span<float> dst)
@@ -116,6 +165,12 @@ public static unsafe partial class Native
 
     /// <summary>Return the number of strict 26-neighbor maxima meeting the threshold. Only the returned prefix of indices is written.</summary>
     /// <returns>Count of increasing row-major offsets. Reserve max(0, height − 2) times max(0, width − 2) entries.</returns>
+    /// <param name="shape">Plane height and width in pixels.</param>
+    /// <param name="previous">Response plane immediately before the center in Z.</param>
+    /// <param name="center">Response plane to scan, excluding its outermost XY border.</param>
+    /// <param name="next">Response plane immediately after the center in Z.</param>
+    /// <param name="threshold">Minimum eligible response. Equal neighboring values disqualify a peak.</param>
+    /// <param name="indices">Writable linear XY offsets. Read only the returned prefix.</param>
     public static int StrictMaximaPlaneInto(Shape2 shape, ReadOnlySpan<float> previous,
         ReadOnlySpan<float> center, ReadOnlySpan<float> next, double threshold, Span<int> indices)
     {
@@ -136,6 +191,12 @@ public static unsafe partial class Native
     /// <summary>Select strict signed minima and maxima from differenced planes. Return the number of XY offsets written.</summary>
     /// <remarks>Each scale supplies three matching Z planes. Omit lower only at the first scale or upper only at the last. Consume the returned prefix before reuse.</remarks>
     /// <returns>Count of increasing row-major offsets. Reserve max(0, height − 2) times max(0, width − 2) entries.</returns>
+    /// <param name="shape">Plane height and width in pixels.</param>
+    /// <param name="lower">Previous scale, three consecutive Z planes. Empty at the first scale.</param>
+    /// <param name="current">Three Z planes at the scale being tested.</param>
+    /// <param name="upper">Next scale, three consecutive Z planes. Empty at the last scale.</param>
+    /// <param name="contrast">Minimum absolute response for a candidate extremum.</param>
+    /// <param name="indices">Writable linear XY offsets. Read only the returned prefix.</param>
     public static int StrictScaleExtremaPlaneInto(Shape2 shape, ReadOnlySpan<Plane> lower,
         ReadOnlySpan<Plane> current, ReadOnlySpan<Plane> upper, double contrast, Span<int> indices)
     {

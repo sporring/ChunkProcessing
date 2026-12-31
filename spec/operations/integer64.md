@@ -2,7 +2,7 @@
 
 **Implemented for [issue #8](https://github.com/sporring/ChunkProcessing/issues/8), steps 1–3.**
 See the [API guide](../../docs/API.md#64-bit-integer-images) and
-[measurements and host trial](../../benchmarks/INTEGER64.md). The
+[measurements and host trial](https://github.com/sporring/ChunkProcessing/blob/2bb133114d9ed87a2a5c09a572a4e0808030406b/benchmarks/INTEGER64.md). The
 [local issue record](../../notes/GITHUB_ISSUES.md) covers ordering, sparse
 keys and conversion precision. The consumer handovers add nonzero
 classification, point sampling and relabeling.
@@ -11,8 +11,8 @@ classification, point sampling and relabeling.
 
 | Source reviewed | Observation | Consequence |
 |---|---|---|
-| ChunkProcessing `a6a1ef9` | [Threshold](../../crates/chunkprocessing/src/threshold.rs), [pair comparisons](../../crates/chunkprocessing/src/intensity.rs) and [median selection](../../crates/chunkprocessing/src/filters/median.rs) already accept Rust `i64` and `u64`. The image bindings cover a narrower set. | Reuse the generic kernels. Test boundary dispatch separately. |
-| [Scalar](../../crates/chunkprocessing/src/scalar.rs), [windows](../../crates/chunkprocessing/src/window.rs) and [objects](../../crates/chunkprocessing/src/objects.rs) | `Scalar` requires `Into<f64>`. Window extrema need ordering. Labeling and EDT only test for zero. | Separate the minimum required capabilities. Keep `Scalar` and its existing callers working. |
+| ChunkProcessing `a6a1ef9` | [Threshold](../../crates/chunkprocessing/src/types/threshold.rs), [pair comparisons](../../crates/chunkprocessing/src/types/threshold.rs) and [median selection](../../crates/chunkprocessing/src/median/mod.rs) already accept Rust `i64` and `u64`. The image bindings cover a narrower set. | Reuse the generic kernels. Test boundary dispatch separately. |
+| [Scalar](../../crates/chunkprocessing/src/types/scalar.rs), [windows](../../crates/chunkprocessing/src/types/window.rs) and [objects](../../crates/chunkprocessing/src/morphology/mod.rs) | `Scalar` requires `Into<f64>`. Window extrema need ordering. Labeling and EDT only test for zero. | Separate the minimum required capabilities. Keep `Scalar` and its existing callers working. |
 | [StackProcessing audit](https://github.com/sporring/stackProcessing/blob/2786511c/docs/CHUNKPROCESSING_REMAINING.md) and local edits at `2786511c` | `src/Chunk/NativeKernels.fs` takes a Double threshold. `ChunkReplay.fs` uses typed dictionary lookups but forms representative values and interpolation coordinates in Double. The host still handles wide sparse and binned replay. | Preserve typed levels and keys end to end. Already rounded arguments cannot be recovered in Rust. |
 | [qim3d handover](https://github.com/sporring/qim3d/blob/54d080c/docs/CHUNKPROCESSING_REMAINING.md) at `54d080c` | The earlier 101-test audit on `07874bc` observed eight Int64 linear slice calls and one Int64 labeling call falling back to SciPy. `_spatial.py` uses a shared volume eligibility check. | Prioritize these two paths for qim3d. Coordinate changes to the host guard separately. These counts describe the audited subset only. |
 
@@ -79,8 +79,8 @@ return the supplied output except for the label count.
 
 | Rust | Python | .NET |
 |---|---|---|
-| `threshold_into(src, level, comparison, dst)` or `threshold_window_into(window, level, comparison, dst)` | `threshold_into(src, level, out)` | `ThresholdInto(R src, T level, Span<byte> dst)` |
-| `intensity::compare_into(a, b, op, dst)` | Existing NumPy comparisons | `CompareInto(Relation op, R a, R b, Span<byte> dst)` |
+| `src.compare_into(level, comparison, dst)` or `window.compare_into(level, comparison, dst)` | `threshold_into(src, level, out)` | `ThresholdInto(R src, T level, Span<byte> dst)` |
+| `a.compare_into(b, op, dst)` | Existing NumPy comparisons | `CompareInto(Relation op, R a, R b, Span<byte> dst)` |
 
 Use `cp_v1_threshold_array_T` and `cp_v1_compare_T`. One pass, no halo or
 scratch. Equal-length active spans of 1–4D images, empty spans allowed.
@@ -108,10 +108,10 @@ level = 2**53
 src = np.array([level, level + 1], dtype=np.uint64)
 out = np.empty(src.shape, dtype=np.bool_)
 cp.threshold_into(src, level, out)
-assert out.tolist() == [False, True]
+assert out.tolist() == [False, True]  # True
 ```
 
-In Rust use `threshold_into(&src, level, Comparison::Greater, &mut out)`
+In Rust set `let shape = Shape::new([2])?;` and use `View::new(&src, shape)?.compare_into(level, Comparison::Greater, ViewMut::new(&mut out, shape)?)`
 with UInt64 samples and a UInt8 output. On the same data the inclusive
 .NET call `Native.ThresholdInto(src, level, dst)` writes [1,1].
 
@@ -119,9 +119,9 @@ with UInt64 samples and a UInt8 output. On the same data the inclusive
 
 | Rust | Python | .NET |
 |---|---|---|
-| `minimum_into(window, axes, dst)`, `maximum_into(window, axes, dst)` | `minimum_into(src, out)`, `maximum_into(src, out)` | `MinimumInto(Shape3 shape, R src, W dst)`, `MaximumInto(Shape3 shape, R src, W dst)` |
-| `filters::median_with_boundary_into(window, radius, boundary, dst, scratch)` | `median_into(src, radius, out, *, mode="zero", scratch=None)` | `MedianInto(Shape3 shape, R src, uint radius, W dst, W scratch, bool reflect = false)` |
-| `filters::median_plane_into(shape, z, planes, radius, dst, scratch)` | Whole arrays only | `MedianPlaneInto(Shape3 shape, ulong z, ReadOnlySpan<Plane> src, uint radius, W dst, W scratch[, Span<byte> planeWorkspace])` |
+| `minimum_windowed_into(window, axes, dst)`, `maximum_windowed_into(window, axes, dst)` | `minimum_into(src, out)`, `maximum_into(src, out)` | `MinimumInto(Shape3 shape, R src, W dst)`, `MaximumInto(Shape3 shape, R src, W dst)` |
+| `median::median_with_boundary_windowed_into(window, radius, boundary, scratch, dst)` | `median_into(src, radius, out, *, boundary="zero", scratch=None)` | `MedianInto(Shape3 shape, R src, uint radius, W dst, W scratch, Boundary boundary = Boundary.Zero)` |
+| `median::median_plane_into(src, z, radius, scratch, dst)` | Whole arrays only | `MedianPlaneInto(Shape3 shape, ulong z, ReadOnlySpan<Plane> src, uint radius, W dst, W scratch[, Span<byte> planeWorkspace])` |
 
 Use `cp_v1_{minimum,maximum,median}_volume_T` and `cp_v1_median_T` for
 one output plane. Keep dense bindings ZYX. Rust extrema select axes in
@@ -143,8 +143,8 @@ true singleton depth and the leading and trailing planes of a deep stack.
 For [median](median.md), select directly in T with one neighborhood per
 output. Radius r applies only to nonsingleton axes of the **logical**
 ZYX shape. Borrow the clipped radius on those axes. Use numeric zero
-outside by default, reflection when selected. Keep the private qim3d
-adapter's reflected default. Rent `(2r+1)^k` T elements for k active
+outside by default, reflection when selected. Request reflection explicitly in the private
+adapter for qim3d. Rent `(2r+1)^k` T elements for k active
 axes using `median_scratch_len_for`. A radius of one in 3D needs 216 bytes.
 Use `MedianRequirementsFor` and the existing descriptor budget for
 independently allocated planes. No mixed output or general footprint
@@ -153,7 +153,7 @@ either mode and the last is 4 with zero exterior or 9 with reflection.
 
 ### Nonzero classification
 
-* Rust `objects::label_into(window, connectivity, labels, parents)` and
+* Rust `morphology::label_windowed_into(window, connectivity, parents, dst)` and
   Python `label_into(src, connectivity, labels, parents)` return the
   component count. Use `cp_v1_label_T`. Classify `x != 0` in T, irrespective
   of sign or magnitude. Touching different nonzero values are connected.
@@ -164,10 +164,10 @@ either mode and the last is 4 with zero exterior or 9 with reflection.
   otherwise Intp. Use unsigned parents of the corresponding width,
   `ceil(N/2)+1` entries from `label_workspace_len`. Reuse label storage.
   Check provisional capacity independently. Rust's current
-  `objects::label_workspace_len` checks UInt32 capacity. Keep its limit
+  `morphology::label_workspace_len` checks UInt32 capacity. Keep its limit
   explicit when using the wider `usize` label path. A wider input warrants
   no automatic growth of the label or parent buffers.
-* Rust `objects::edt_into(shape, src, distances, line)` and Python
+* Rust `morphology::edt_into(src, line, distances)` and Python
   `edt_into(mask, distances, work=None)` use `cp_v1_edt_T`. Test zero
   directly and initialize the caller's Float64 squared-distance image.
   Transform each nonsingleton axis and take the square root in place.
@@ -190,9 +190,12 @@ are active buffer sizes and exclude allocator capacity.
 
 Extend Python `sample_into(src, coords, order, mode, cval, out, *, prefilter=False, work=None)`.
 Use `cp_v1_sample_T` with the existing points operation (3) and matching
-T output. For Rust use a separate `sampling::sample_integer64_into(shape,
-src, output, points, options, dst) -> Result<(), ImageError>` with
-`Shape<3>` shapes, R and W slices, `Mapping::Points` and `sampling::Options`.
+T output. Use `resampling::resample_into(src, points, options, dst)`
+or `resample_strided_into(src, shape, strides, points, options, dst)`
+for all supported sample types. Dense sampling takes matching pixel types
+in `View<T, 3>` and `ViewMut<T, 3>`. Strided sampling takes a flat source
+slice, `Shape<3>` and element strides with the same destination view type.
+For i64 and u64 both forms use `Mapping::Points` and `resampling::Options`.
 Reject every other mapping up front. Keep the existing general
 `resample_into` behavior for the eight scalar types.
 
@@ -203,9 +206,9 @@ Reject every other mapping up front. Keep the existing general
   Allow splitting the coordinate arrays and output together. Each call
   sees the same complete source. No padded volume, prefilter, generated
   coordinates or caller scratch. Validate coordinates before writing.
-* Begin with `mode="constant"` and `cval=0`. If **any** coordinate is
+* Begin with `boundary="constant"` and `cval=0`. If **any** coordinate is
   outside [0,n−1], return zero for the point, even at −0.01. Then add
-  `mode="nearest"` with `cval=0` by clamping each coordinate to that
+  `boundary="nearest"` with `cval=0` by clamping each coordinate to that
   interval before integer indexing. Return the edge sample at −0.01.
   Reject grid-constant, other fills, splines and prefiltering for T.
 * Order 0 selects the nearer center, taking the larger index on an exact
@@ -226,7 +229,7 @@ Reject every other mapping up front. Keep the existing general
   common power-of-two denominator, at most 64 + 3 × 1,074 = 3,286 bits
   hold its numerator. Restore the signed offset before deciding ties.
   This bounds one accumulator at 52 UInt64 words, independent of image
-  size. The [kernel](../../crates/chunkprocessing/src/sampling/integer64.rs)
+  size. The [kernel](../../crates/chunkprocessing/src/resampling/integer64.rs)
   uses 2, 4 or 52 words per accumulator for fractional lengths up to 64,
   192 or 3,222 bits respectively. At most eight taps are live. The 52-word
   path has a separate stack frame.
@@ -247,11 +250,10 @@ StackProcessing. Supply strictly increasing T keys, one per populated
 or explicitly retained bin. Preserve zero-count entries. No table
 indexed by the full T domain. Continue to route binned models separately.
 
-Use `equalization::equalize_keys_into(src, keys, counts, prefix, rank, dst)`
-with the same argument order as `Native.EqualizeKeysInto(R src, R keys,
+Use `HistogramView::explicit(keys, counts)?.equalize_keys_into(src, prefix, rank, dst)`
+from `statistics`. The binding signatures remain `Native.EqualizeKeysInto(R src, R keys,
 ReadOnlySpan<ulong> counts, ReadOnlySpan<ulong> prefix, Span<ulong> rank,
-W dst)` and `cp_v1_equalize_keys_T`. Preserve the existing generic Rust
-calls for narrower types. Keep [ordered replay](equalization-noise.md#ordered-replay)
+W dst)` and `cp_v1_equalize_keys_T`. Use the same method for narrower types. Keep [ordered replay](equalization-noise.md#ordered-replay)
 validation and rank cycling. With B keys and N samples, one fully checked
 call costs O(B + N log B). Retain 32B + 8 bytes for the four model arrays
 including the keys, plus constant internal arithmetic workspace. Prepare
@@ -273,7 +275,7 @@ For these two overloads only, specify exact integer output as follows.
    signed result to nearest even and clamp to [L,H]. A doubled mass needs
    up to 65 bits. The interpolated mass numerator can need 129 bits and
    multiplying by H−L can need 193. Use checked UInt128 arithmetic and fall back to
-   [four UInt64 words](../../crates/chunkprocessing/src/equalization/integer64.rs)
+   [four UInt64 words](../../crates/chunkprocessing/src/statistics/integer64.rs)
    if a product or sum overflows. Avoid
    rounding the offset before adding an odd L. This intentionally removes
    collisions and midpoint errors caused by Double coordinates and masses

@@ -72,6 +72,9 @@ public sealed unsafe class ZarrArray : IDisposable
     public string Metadata { get; }
 
     /// <summary>Open the array directory itself, for example scan.zarr/0.</summary>
+    /// <param name="path">Local filesystem path.</param>
+    /// <param name="access">Open for reading or allow replacement of full chunks.</param>
+    /// <param name="maxChunkBytes">Upper bound in bytes for a decoded storage chunk.</param>
     public ZarrArray(string path, ZarrAccess access = ZarrAccess.ReadOnly, int maxChunkBytes = 64 << 20)
     {
         ArgumentException.ThrowIfNullOrEmpty(path);
@@ -94,6 +97,8 @@ public sealed unsafe class ZarrArray : IDisposable
     }
 
     /// <summary>Read a full native-order block including edge padding. Discard on failure.</summary>
+    /// <param name="indices">Zero-based storage chunk coordinates in dataset axis order.</param>
+    /// <param name="destination">Writable native-order bytes for a complete block including edge padding.</param>
     public void ReadChunkInto(ReadOnlySpan<ulong> indices, Span<byte> destination)
     {
         if (MemoryMarshal.AsBytes(indices).Overlaps(destination))
@@ -105,6 +110,8 @@ public sealed unsafe class ZarrArray : IDisposable
     }
 
     /// <summary>Replace a full key from a native-order block including edge padding.</summary>
+    /// <param name="indices">Zero-based storage chunk coordinates in dataset axis order.</param>
+    /// <param name="source">Native-order bytes for a complete block including edge padding.</param>
     public void WriteChunk(ReadOnlySpan<ulong> indices, ReadOnlySpan<byte> source)
     {
         fixed (ulong* key = indices)

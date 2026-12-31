@@ -26,6 +26,8 @@ StackChunk 1936–1951 uses byte-wise AND, OR and XOR. NOT maps zero to foregrou
 
 Use one read and one write with scalar temporaries when fusion reproduces intermediate precision. An identity may forward an owner only if the caller permits it. Otherwise fill the caller destination. qim3d scale_to_float16 can require a maximum reduction before conversion. Its scaling, allocation and overflow behavior are a separate contract.
 
+For Rust, use `View::clamp_into([lo, hi], dst)` for the [lower-then-upper Float32 clamp](pointwise-bindings.md#extended-float32-clamp), including reversed and nonfinite bounds. Clamping is separate from the `Unary` operations. See [stretching](typed-spans.md#fused-intensity-stretch) for numeric and binary inputs and `types::SaturatingFrom` for scalar casts.
+
 ## Generators
 
 Emit zero, or the selected global X, Y or Z coordinate converted to the requested scalar type. Use the original index across subregions. For a Z window starting at 7 expect [7,8] for two slices. For a polygon in XY use even–odd crossings at (x+½,y+½), with the strict comparisons in StackChunk 114. Fewer than three vertices give background. A unit square at the origin covers only pixel (0,0). Reject zero width or height. Keep vertex storage proportional to vertex count and avoid full coordinate grids.
@@ -34,4 +36,15 @@ Repeat reproduces the seed per plane. The F# stage can materialize copies. Prese
 
 ## Noise
 
-Normal noise adds a draw parameterized by mean and standard deviation. Salt and pepper replaces selected samples with the supplied levels. Poisson adds a draw with the supplied lambda. Preserve typed output and reference conversion. Test probability 0 and 1, equal replacement levels, zero variance with nonzero mean, zero lambda, negative parameters and saturation. Check copy ownership on no-op routes. K 2586–2657 uses shared random state. The [seeded Rust and .NET calls](equalization-noise.md) use logical sample indices and independent counter streams. Keep seed and default replacement level selection in the host.
+Normal noise adds a draw parameterized by mean and standard deviation. Salt and pepper replaces selected samples with the supplied levels. Poisson adds a draw with the supplied lambda. Preserve typed output and reference conversion. Test probability 0 and 1, equal replacement levels, zero variance with nonzero mean, zero lambda, negative parameters and saturation. Check copy ownership on no-op routes. K 2586–2657 uses shared random state. The [Rust and .NET noise calls](equalization-noise.md#caller-owned-random-generator) advance a caller-owned generator across spans. The host chooses replacement levels and can request seeded replay.
+
+## Rust source organization
+
+Group pointwise arithmetic, conversion, transforms, thresholding, mask
+logic under `src/types/`. Pointwise methods on views use operators
+from `types`. Histogram construction, threshold estimation and ordered
+equalization live in `statistics`. Its private files `equalization.rs`
+and `integer64.rs` share validation and rank advancement. Import
+`HistogramView` and `SparseKey` from `statistics`. Shared sample ordering, rank storage and rounding
+policies stay in `src/types/scalar.rs` for all algorithms. Keep scratch, alias
+checks and per-sample arithmetic unchanged.

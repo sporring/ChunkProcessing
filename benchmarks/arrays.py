@@ -46,7 +46,7 @@ if backend == "qim3d":
         apply = qim3d.filters.Threshold(127)
     else:
         func = getattr(qim3d.morphology, op)
-        origin = (0, -1, 0) if op == "dilate" else (-1, 0, -1)
+        origin = (0, -1, 0)
         def apply(a):
             return func(a, kernel=(2, 2, 2), origin=origin, mode="constant", cval=0)
 elif op == "threshold":
@@ -58,7 +58,7 @@ else:
 
     func = ndimage.maximum_filter if op == "dilate" else ndimage.minimum_filter
     def apply(a):
-        return func(a, size=2, origin=(-1, 0, -1), mode="constant", cval=0)
+        return func(a, size=2, origin=(-1, 0, -1) if op == "dilate" else (0, -1, 0), mode="constant", cval=0)
 
 for i in range(10):
     start = time.perf_counter_ns()

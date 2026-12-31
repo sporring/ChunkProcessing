@@ -34,11 +34,12 @@ def check():
         pointers = (c.c_void_p * d)(*(a.ctypes.data for a in planes))
         outputs = (c.c_void_p * d)(*(a.ctypes.data for a in expected))
         native(pointers, outputs, weights.ctypes.data, w, h, d, kx, ky, kz, 0, d)
+        kernel = np.flip(weights).copy()  # C++ takes sampling-order coefficients.
         for z, dst in enumerate(actual):
             indices = range(max(0, z - kz // 2), min(d, z + kz // 2 + 1))
             table = (Plane * len(indices))(*(Plane(pointers[i], h * w, i) for i in indices))
             status = cp(d, h, w, z, table, len(table), kz, ky, kx,
-                        weights.ctypes.data, weights.size, dst.ctypes.data, dst.size)
+                        kernel.ctypes.data, weights.size, dst.ctypes.data, dst.size)
             if status:
                 raise RuntimeError(status)
         np.testing.assert_array_equal(actual, expected, strict=True,

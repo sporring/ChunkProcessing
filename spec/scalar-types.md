@@ -11,9 +11,26 @@ median in both bindings. Python also accepts these pixels for labeling,
 EDT and restricted point sampling. .NET adds exact comparisons and sparse
 key replay. Keep the general arithmetic matrix below unchanged.
 
+[Subpixel stationary points](operations/stationary.md) accept UInt8/16/32,
+Int8/16/32 and Float32/64 samples in all three interfaces. Converting
+64-bit integer inputs to Float64 before differences could erase distinct
+neighbor values. Use Float64 for geometric coordinates, interpolated
+Hessians, trace and determinant.
+
+[Open isosurfaces and display caps](operations/surface.md) accept signed
+and unsigned 8–32 bit samples and Float32/64 in Rust and .NET. Rust
+[zero contours](operations/zero-geometry.md) use the same set. All
+vertices and interpolation calculations use Float64. Int64 and UInt64
+can lose the distinction between adjacent levels in Float64. Python
+does not yet expose these routines.
+
+[Six-connected plane scans](operations/slab-labels.md) accept UInt8 masks
+and matching UInt32 or UInt64 labels, parents and maps in Rust and .NET.
+Offsets index the supplied table. The .NET span length limit still applies.
+
 [Array revision 2](operations/array-round-two.md) extends the original subset below with mixed-output filters, widened Sobel, per-axis extrema, integer splines and YX measurements.
 
-Use this checklist for each scalar operation. State which combinations of source, result, coefficients and scratch are supported in each interface. Give a numerical or performance reason for each exclusion. This first set applies to the seven dense operations below. For fixed and axis convolution see the [six plane types and their numerical contract](numerics.md). Slab, affine and specialized pointwise contracts remain independent.
+Use this checklist for each scalar operation. State which combinations of source, result, coefficients and scratch are supported in each interface. Give a numerical or performance reason for each exclusion. This first set applies to the seven dense operations below. For fixed and axis convolution see the [default arithmetic for window, fixed-plane and axis calls](numerics.md). Slab, affine and specialized pointwise contracts remain independent.
 
 | Rust and C suffix | NumPy | .NET |
 |---|---|---|
@@ -22,13 +39,23 @@ Use this checklist for each scalar operation. State which combinations of source
 | u32 / i32 | uint32 / int32 | uint / int |
 | f32 / f64 | float32 / float64 | float / double |
 
+In Rust, `Scalar` describes the supported arithmetic samples, their ordering
+and representable precision. It is sealed. A generic operation such as
+`View::stretch_into` needs only `S: Scalar, D: Scalar`. Conversion at
+a kernel's output is private and selected at compile time. Nearest-even
+stores consume Float32 or Float64 directly at the operation's working
+precision. Keep truncation, interpolation ties away from zero and direct
+sample selection distinct. Preserve canonical byte output for Boolean
+selection, even when a borrowed source uses other nonzero bytes.
+Use `View::saturating_cast_into` for an explicit saturating conversion.
+
 For the seven dense operations below, source, destination and scratch use the same numeric type T except for threshold output. No array conversion, staging volume, implicit casting or per-pixel type dispatch. The set covers integers represented exactly in binary64 and native single and double precision. Wider integers require separate precision rules. Half-precision arithmetic requires a separate CPU and rounding assessment.
 
 NumPy bool supports threshold, min, max, median (majority for odd counts, true on an even tie) and nearest resize. Read nonzero as true and write canonical bytes. The .NET equivalent uses canonical byte masks 0/1 directly. Linear interpolation and weighted filters have no agreed conversion of fractional values to truth. Reject Boolean inputs for these calls in Python. Use explicit numeric images for weighted operations.
 
-The [flat span operations](operations/typed-spans.md) have separate storage rules for typed reductions, stretch and conversions. They use the same eight source types in Rust, the private C ABI and .NET.
+The [flat span operations](operations/typed-spans.md) have separate storage rules for typed reductions, stretch and conversions. They use the same eight source types in Rust, the private C ABI and .NET. Stretch accepts all 64 source/destination pairs in these interfaces and Python. Two-field cross products require matching Float32 or Float64 components.
 
-[Equalization and seeded noise](operations/equalization-noise.md) preserve pixel type. Sparse keys use that same type, left edges are Float64, and counts, prefixes, ranks, seeds and offsets are UInt64. Dense replay is restricted to the four 8/16-bit integer domains to bound storage.
+[Equalization and seeded noise](operations/equalization-noise.md) preserve pixel type. Sparse keys use that same type, left edges are Float64, and counts, prefixes, ranks and optional simulation seeds are UInt64. A caller-owned generator tracks sample positions. Dense replay is restricted to the four 8/16-bit integer domains to bound storage.
 
 [Batched symmetric eigensystems](operations/batched-eigen.md) read and write
 independent Float32 components. Float64 intermediates stay local to each
@@ -56,20 +83,20 @@ Python signatures and defaults are in [python.md](python.md). In .NET, S is Shap
 |---|---|
 | threshold_into | ThresholdInto(R<T> src, T level, W<byte> dst) |
 | minimum_into / maximum_into | MinimumInto / MaximumInto(S shape, R<T> src, W<T> dst) |
-| median_into | MedianInto(S shape, R<T> src, uint radius, W<T> dst, W<T> scratch, bool reflect=false) |
+| median_into | MedianInto(S shape, R<T> src, uint radius, W<T> dst, W<T> scratch, Boundary boundary=Boundary.Zero, T cval=default) |
 | resize_into | ResizeInto(S shape, R<T> src, S output, W<T> dst, bool linear=true) |
-| correlate_into | CorrelateInto(S shape, R<T> src, S kernel, R<K> weights, W<T> dst) |
-| gaussian_into | GaussianZyxInto(S shape, R<T> src, R<double> sigma, W<T> dst, W<T> scratch, R<ulong> radius=default) |
+| correlate_into | CorrelateInto(S shape, R<T> src, S kernel, R<K> weights, W<T> dst, Boundary boundary=Boundary.Zero, double cval=0) |
+| gaussian_into | GaussianZyxInto(S shape, R<T> src, R<double> sigma, W<T> dst, W<T> scratch, R<ulong> radius=default, Boundary boundary=Boundary.Zero, double cval=0) |
 
-The [private C declarations](../crates/chunkprocessing-ffi/include/chunkprocessing.h) define pointer order, counts and flags. Pass three sigma values and either zero or three radii. Use the same typed scratch lengths as Python. Rust keeps the existing threshold_into, threshold_window_into, minimum_into, maximum_into, median_with_boundary_into and geometry::resize_into names with inferred sample type. Gaussian::apply_into accepts typed windows and scratch. The reflected mode below is used by both dense bindings. XYZ zero still explicitly selects Float32 arithmetic. For correlation use convolve_into for Float32 and correlate_wide_into for the binary64 accumulator.
+The [private C declarations](../crates/chunkprocessing-ffi/include/chunkprocessing.h) define pointer order, counts and flags. Pass three sigma values and either zero or three radii. Use the same typed scratch lengths as Python. Rust infers sample types from [complete views](operations/volume.md) or explicit windows. For example, use `View::compare_into` or `Window::compare_into`, and `Gaussian::convolve` with automatic storage or `Gaussian::convolve_with_workspace` and `Gaussian::convolve_windowed` with typed scratch. Both dense bindings default to zero exterior. The compact XYZ preset selects Float32 arithmetic independently of the boundary. Use `correlate_into` for standard correlation and `correlate_wide_into` for explicit Float64 accumulation in Rust.
 
 ## Numerical rules
 
-* Threshold compares in T, strictly greater in Python and inclusive in .NET. NaN samples compare false. Rust and .NET accept a typed NaN level and both ordered comparisons then yield false. Python integer levels are in-range integers, Boolean levels are bool or 0/1 and floating levels are finite real scalars rounded to T. Reject unrepresentable levels before dispatch.
-* Reflected radius-one extrema and odd median use exact integer order or Rust total_cmp, including negative zero before positive zero and NaNs ordered by sign and payload. Standalone median defaults to zero exterior across all three languages. The private qim3d adapter defaults to reflection. Ignore singleton axes in both modes.
+* Threshold compares in T, strictly greater in Python and inclusive in .NET. Both comparisons yield false for a NaN sample or level. Rust accepts a typed NaN level and supports [all six comparisons](operations/threshold.md#rust-comparisons), of which only `NotEqual` is true for NaNs. .NET also accepts a typed NaN level. Python integer levels are in-range integers, Boolean levels are bool or 0/1 and floating levels are finite real scalars rounded to T. Reject unrepresentable levels before dispatch.
+* Reflected radius-one extrema and odd median use exact integer order or Rust total_cmp, including negative zero before positive zero and NaNs ordered by sign and payload. Standalone median defaults to zero exterior across all three languages. Request reflection explicitly in the private adapter. Ignore singleton axes in both modes.
 * Endpoint resize selects the nearest sample at half ties toward the higher index. Linear resize interpolates X, Y, Z in binary64. Integer results round to nearest, ties to even, then saturate.
-* Correlation takes odd finite ZYX weights in sampling order with zero exterior. K is Float32 except for Float64 images, where K is Float64. Use [fused Float32 accumulation](numerics.md) for Float32. All other types use binary64 fused multiply-add in ZYX order with X fastest, then store once with the linear resize rounding rule. At most 64 binary64 partial sums per block. The StackProcessing UInt16 plane convolution uses fused Float32 and remains a separate profile.
-* Reflected Gaussian uses binary64 weights and fused accumulation at every radius. Store in T after each active Z, Y, X pass, truncating integers toward zero and saturating. Skip zero sigma axes, including exact identity for all zero. See [Gaussian](operations/gaussian-3d.md) for support and workspace.
+* Correlation and convolution use odd finite ZYX weights with zero exterior by default and the same [precision and rounding](operations/convolution-3d.md#rust-calls). Correlation samples at positive kernel offsets and convolution at their negatives. Use at most 512 bytes of partial sums per block.
+* ZYX Gaussian uses binary64 weights and fused accumulation at every radius. Store in T after each active Z, Y, X pass, truncating integers toward zero and saturating. Skip zero sigma axes, including exact identity for all zero. See [Gaussian](operations/gaussian-3d.md) for support and workspace.
 * Weighted and interpolated arithmetic assumes finite samples and representable intermediate floating results. No input scan or promise of NaN compatibility with external tools. Integer stores never wrap. Exact sample selection and identity preserve floating bits.
 
 ## Verification

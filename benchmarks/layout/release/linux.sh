@@ -9,7 +9,13 @@ echo "Replication output $work"
 mkdir "$work/base" "$work/patched" "$work/release"
 old=d5d67cd06e25b79c24bdf5e7c81af786ea03e778
 new=a2dbb1c6d888d6dc5ef4b95ac967d90e5d98e9f7
-{ uname -smr; lscpu; rustc -Vv; rustc --print cfg; git rev-parse HEAD; echo "$old $new"; sha256sum "$driver"/owners.patch; } > "$work/host.txt"
+# These controls compile historical libraries. Use the drivers shipped
+# with the replication study so current Rust API changes do not affect it.
+study=350cdab118a07244bed23b8753c91e36166a6d2d
+for src in owners controls parity layout; do
+    git show "$study:benchmarks/layout/$src.rs" > "$work/$src.rs"
+done
+{ uname -smr; lscpu; rustc -Vv; rustc --print cfg; git rev-parse HEAD; echo "$old $new $study"; sha256sum "$driver"/owners.patch; } > "$work/host.txt"
 for v in base patched release; do
     rev=$old
     if [ "$v" = release ]; then rev=$new; fi
@@ -20,11 +26,11 @@ for v in base patched release; do
     for src in owners controls parity; do
         if [ "$v" = base ] && [ "$src" != owners ]; then continue; fi
         rustc --edition=2021 -C opt-level=3 --extern "chunkprocessing=$work/lib$v.rlib" \
-          "$driver/$src.rs" -o "$work/$src-$v"
+          "$work/$src.rs" -o "$work/$src-$v"
     done
 done
 rustc --edition=2021 -C opt-level=3 --extern "chunkprocessing=$work/librelease.rlib" \
-  "$driver/layout.rs" -o "$work/layout"
+  "$work/layout.rs" -o "$work/layout"
 cd "$work"
 ./parity-patched > patched.raw
 ./parity-release > release.raw

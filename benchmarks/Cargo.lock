@@ -10,9 +10,23 @@ checksum = "107d767ae7f210ff0fc54d5c3a5b82d419af40bac5d038cc0a8a85c1c9720d0c"
 
 [[package]]
 name = "chunkprocessing"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
+ "chunkprocessing-cpu",
+ "chunkprocessing-fft",
+ "num-complex",
  "realfft",
+ "rustfft",
+]
+
+[[package]]
+name = "chunkprocessing-cpu"
+version = "0.2.0"
+
+[[package]]
+name = "chunkprocessing-fft"
+version = "0.2.0"
+dependencies = [
  "rustfft",
 ]
 

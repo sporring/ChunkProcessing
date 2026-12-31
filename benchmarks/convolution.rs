@@ -1,7 +1,6 @@
 //! Benchmark-only, native little-endian Float32 streams.
-use chunkprocessing::{
-    convolve_f32_plane_into, convolve_into, ImageView, ImageViewMut, Shape, Window,
-};
+use chunkprocessing::PlaneWindow;
+use chunkprocessing::{convolve_plane_into, convolve_windowed_into, Shape, View, ViewMut, Window};
 use std::fs::File;
 use std::io::{Read, Write};
 use std::time::Instant;
@@ -45,6 +44,8 @@ pub fn run(case: &str, n: usize, input: &str, output: &str, extra: &[String]) {
             assert!(k % 2 == 1 && k <= 11);
             let mut weights = vec![0.; k.checked_pow(3).unwrap()];
             read_plane(&mut open(path, weights.len()), &mut weights);
+            // The sweep supplies sampling-order weights for all tools.
+            weights.reverse();
             (h.parse().unwrap(), w.parse().unwrap(), [k; 3], weights)
         }
         _ => panic!("Expected height, width, kernel side and weights"),
@@ -121,7 +122,7 @@ pub fn run(case: &str, n: usize, input: &str, output: &str, extra: &[String]) {
                 let domain = Shape::new([n as u64, height as u64, width as u64]).unwrap();
                 let first = z.saturating_sub(radius);
                 let view = |i: usize| {
-                    ImageView::new(window[i], plane)
+                    View::new(window[i], Shape::new(plane).unwrap())
                         .unwrap()
                         .at([(first + i) as u64, 0, 0])
                         .unwrap()
@@ -131,14 +132,26 @@ pub fn run(case: &str, n: usize, input: &str, output: &str, extra: &[String]) {
                     *p = view(i);
                 }
                 let src = Window::slabs(domain, 0, &table[..window.len()]).unwrap();
-                let weights = ImageView::new(&taps, shape.map(|s| s as u64)).unwrap();
-                let dst = ImageViewMut::new(out, plane)
+                let weights =
+                    View::new(&taps, Shape::new(shape.map(|s| s as u64)).unwrap()).unwrap();
+                let dst = ViewMut::new(out, Shape::new(plane).unwrap())
                     .unwrap()
                     .at([z as u64, 0, 0])
                     .unwrap();
-                convolve_into(src, weights, dst).unwrap();
+                convolve_windowed_into(src, weights, dst).unwrap();
             } else {
-                convolve_f32_plane_into([n, height, width], z, window, shape, &taps, out).unwrap();
+                convolve_plane_into(
+                    PlaneWindow::new(
+                        Shape::new([n as u64, height as u64, width as u64]).unwrap(),
+                        z.saturating_sub(radius),
+                        window,
+                    )
+                    .unwrap(),
+                    z,
+                    View::new(&taps, Shape::new(shape.map(|n| n as u64)).unwrap()).unwrap(),
+                    out,
+                )
+                .unwrap();
             }
             if let Some(file) = &mut target {
                 write_plane(file, out);

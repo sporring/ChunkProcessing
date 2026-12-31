@@ -1,5 +1,5 @@
 //! Emit a deterministic Float32 stream for byte comparison across builds.
-use chunkprocessing::{geometry::*, *};
+use chunkprocessing::{resampling::*, *};
 use std::io::{self, Write};
 fn main() {
     let mut stream = io::BufWriter::new(io::stdout().lock());
@@ -18,7 +18,7 @@ fn main() {
                 stream.write_all(&e.to_bits().to_le_bytes()).unwrap();
             }
         };
-        let dense = Window::whole(&data, dims).unwrap();
+        let dense = Window::whole(&data, Shape::new(dims).unwrap()).unwrap();
         let axis = t as usize % 3;
         let step = [dims[1] * dims[2], dims[2], 1];
         let mut i = 0;
@@ -29,9 +29,9 @@ fn main() {
             let mut base = [0; 3];
             base[axis] = i;
             views.push(
-                ImageView::strided(
+                View::strided(
                     &data[(i * step[axis]) as usize..],
-                    ext,
+                    Shape::new(ext).unwrap(),
                     step.map(|k| k as usize),
                 )
                 .unwrap()
@@ -46,10 +46,11 @@ fn main() {
             let domain = Shape::new(out).unwrap();
             let mut dst = vec![0.; domain.elements().unwrap()];
             for mode in [Interpolation::Nearest, Interpolation::Linear] {
-                resize_into(src, domain, mode, ImageViewMut::new(&mut dst, out).unwrap()).unwrap();
+                resize_windowed_into(src, domain, mode, ViewMut::new(&mut dst, domain).unwrap())
+                    .unwrap();
                 report(&dst);
             }
-            affine_into(
+            affine_windowed_into(
                 src,
                 [
                     [0.8, 0.12, 0., 0.3],
@@ -57,20 +58,32 @@ fn main() {
                     [-0.012, 0.1, 0.2, 1.],
                 ],
                 -1.,
-                ImageViewMut::new(&mut dst, out).unwrap(),
+                ViewMut::new(&mut dst, Shape::new(out).unwrap()).unwrap(),
             )
             .unwrap();
             report(&dst);
-            for mode in [GaussianMode::XyzZero, GaussianMode::ZyxReflect] {
+            for (mode, edge) in [
+                (GaussianNumerics::COMPACT_F32, Boundary::default()),
+                (GaussianNumerics::FOUR_SIGMA_F64, Boundary::Reflect),
+            ] {
                 for mask in 0..8 {
                     let sig =
                         std::array::from_fn(|j| if mask & (1 << j) == 0 { 0. } else { 1.175 });
-                    let plan = Gaussian::new(sig, Some([t as usize % 8, 2, t as usize % 6]), mode)
-                        .unwrap();
-                    let mut work = vec![0.; plan.workspace_len(src.shape()).unwrap()];
+                    let plan = Gaussian::with_options(
+                        sig,
+                        Some([t as usize % 8, 2, t as usize % 6]),
+                        mode,
+                    )
+                    .unwrap()
+                    .boundary(edge);
+                    let mut work = vec![0.; plan.required_workspace(src.shape()).unwrap()];
                     let mut dst = vec![0.; n];
-                    plan.apply_into(src, ImageViewMut::new(&mut dst, dims).unwrap(), &mut work)
-                        .unwrap();
+                    plan.convolve_windowed(
+                        src,
+                        &mut work,
+                        ViewMut::new(&mut dst, Shape::new(dims).unwrap()).unwrap(),
+                    )
+                    .unwrap();
                     report(&dst);
                 }
             }

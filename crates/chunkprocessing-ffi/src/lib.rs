@@ -2,12 +2,21 @@
 #![deny(unsafe_op_in_unsafe_fn)]
 
 use chunkprocessing::{
-    convolve_f32_plane_into, convolve_integer_plane_into, maximum_into, threshold_into, Comparison,
-    ImageView, ImageViewMut, Shape, Window,
+    convolve_plane_into, Comparison, PlaneWindow, Shape, SymmetricMatrix3, View, ViewMut, Window,
 };
 use std::{mem::size_of, ops::Range, panic::catch_unwind, slice};
 
+mod binary;
+pub use binary::*;
+mod drawing;
 mod eigen;
+pub use drawing::*;
+mod geometry;
+pub use geometry::*;
+mod surface;
+pub use surface::*;
+mod slab_labels;
+pub use slab_labels::*;
 mod fft;
 #[cfg(test)]
 #[path = "../tests/unit/mod.rs"]
@@ -30,7 +39,13 @@ pub struct Plane<T = f32> {
 /// ABI generation for the paired native and managed or Python bindings.
 #[no_mangle]
 pub extern "C" fn cp_v1_abi() -> u32 {
-    1
+    3
+}
+
+/// Highest cumulative numerical contract supported within ABI generation 3.
+#[no_mangle]
+pub extern "C" fn cp_v1_api_revision() -> u32 {
+    11
 }
 
 mod extrema;
@@ -95,7 +110,7 @@ struct CheckedPlane<T>(Plane<T>);
 
 impl<T> AsRef<[T]> for CheckedPlane<T> {
     fn as_ref(&self) -> &[T] {
-        // SAFETY: checked_planes validated every immutable element range.
+        // SAFETY: only validated tables are exposed as CheckedPlane.
         unsafe { slice::from_raw_parts(self.0.data, self.0.len as usize) }
     }
 }
@@ -124,12 +139,19 @@ unsafe fn checked_planes<'a, T>(
             separate(&samples, o)?;
         }
     }
-    // SAFETY: repr(transparent), all ranges checked before lending slices.
-    Ok(unsafe { slice::from_raw_parts(planes.cast(), count) })
+    // SAFETY: all sample ranges and descriptor lifetimes checked above.
+    Ok(unsafe { validated_table(entries) })
+}
+
+// SAFETY: each descriptor must refer to an initialized, aligned slice of
+// the declared length, live and immutable for the table borrow.
+unsafe fn validated_table<T>(entries: &[Plane<T>]) -> &[CheckedPlane<T>] {
+    // SAFETY: CheckedPlane is transparent over Plane.
+    unsafe { slice::from_raw_parts(entries.as_ptr().cast(), entries.len()) }
 }
 
 macro_rules! fixed_export {
-    ($name:ident,$ty:ty,$apply:ident) => {
+    ($name:ident,$ty:ty) => {
         /// # Safety
         /// Keep the table, planes and weights live and immutable, with
         /// initialized exclusive storage for the output until return.
@@ -158,18 +180,21 @@ macro_rules! fixed_export {
                     [kz, ky, kx],
                     (weights, weight_count),
                     (dst, dst_len),
-                    $apply,
+                    |src, z, shape, weights, dst| {
+                        let kernel = View::new(weights, shape)?;
+                        convolve_plane_into(src, z, kernel, dst)
+                    },
                 )
             })
         }
     };
 }
-fixed_export!(cp_v1_convolve, f32, convolve_f32_plane_into);
-fixed_export!(cp_v1_convolve_u8, u8, convolve_integer_plane_into);
-fixed_export!(cp_v1_convolve_i8, i8, convolve_integer_plane_into);
-fixed_export!(cp_v1_convolve_u16, u16, convolve_integer_plane_into);
-fixed_export!(cp_v1_convolve_i16, i16, convolve_integer_plane_into);
-fixed_export!(cp_v1_convolve_i32, i32, convolve_integer_plane_into);
+fixed_export!(cp_v1_convolve, f32);
+fixed_export!(cp_v1_convolve_u8, u8);
+fixed_export!(cp_v1_convolve_i8, i8);
+fixed_export!(cp_v1_convolve_u16, u16);
+fixed_export!(cp_v1_convolve_i16, i16);
+fixed_export!(cp_v1_convolve_i32, i32);
 
 // SAFETY: the caller upholds the storage contract of the exported plane calls.
 unsafe fn convolve<T>(
@@ -180,19 +205,18 @@ unsafe fn convolve<T>(
     (weights, weight_count): (*const f32, u64),
     (dst, dst_len): (*mut T, u64),
     apply: impl FnOnce(
-        [usize; 3],
+        PlaneWindow<'_, T, CheckedPlane<T>>,
         usize,
-        &[CheckedPlane<T>],
-        [usize; 3],
+        Shape<3>,
         &[f32],
         &mut [T],
-    ) -> Result<(), chunkprocessing::ConvolutionError>,
+    ) -> Result<(), chunkprocessing::ImageError>,
 ) -> Result<(), i32> {
-    let shape = [size(depth)?, size(height)?, size(width)?];
-    let kernel = [size(kz)?, size(ky)?, size(kx)?];
+    let shape = Shape::new([depth, height, width]).map_err(|_| INVALID)?;
+    let kernel = Shape::new([kz, ky, kx]).map_err(|_| INVALID)?;
     let count = size(count)?;
     if z >= depth
-        || kernel.iter().any(|d| d % 2 == 0)
+        || kernel.extents().iter().any(|d| d % 2 == 0)
         || height.checked_mul(width) != Some(dst_len)
         || kz.checked_mul(ky).and_then(|n| n.checked_mul(kx)) != Some(weight_count)
     {
@@ -212,9 +236,12 @@ unsafe fn convolve<T>(
     // SAFETY: all inputs, including the table, are disjoint from this
     // checked output range and the caller guarantees exclusive access.
     let out = unsafe { slice::from_raw_parts_mut(dst, n) };
-    apply(shape, size(z)?, table, kernel, taps, out).map_err(|_| INVALID)
+    let src = PlaneWindow::from_owners(shape, size(first)?, table).map_err(|_| INVALID)?;
+    apply(src, size(z)?, kernel, taps, out).map_err(|_| INVALID)
 }
 
+mod regions;
+pub use regions::*;
 mod volume;
 pub use volume::*;
 
@@ -226,8 +253,8 @@ pub use axis::*;
 mod pointwise;
 pub use pointwise::*;
 
-mod reductions;
-pub use reductions::*;
+mod statistics;
+pub use statistics::*;
 
 mod replay;
 pub use replay::*;

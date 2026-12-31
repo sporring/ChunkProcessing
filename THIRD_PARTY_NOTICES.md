@@ -66,6 +66,13 @@ The Rust simulation code implements the published [Philox4x32-10 algorithm of Sa
 
 The [replay fixture](tests/fixtures/replay.json) is hand-calculated from the occurrence-rank and interpolation definitions. The binned example was also checked through [StackProcessing's corrected dispatch](https://github.com/sporring/stackProcessing/blob/b9f7a42b/src/StackProcessing.Core/StackChunk.fs#L2645). The .NET noise examples use independent evaluations of the counter, transform and integer rounding rules in the [specification](spec/operations/equalization-noise.md).
 
+# StackProcessing isosurface reference
+
+The [marching tetrahedra implementation](crates/chunkprocessing/src/geometry/surface.rs)
+follows the decomposition and winding of [StackProcessing's StackMesh.fs](https://github.com/sporring/stackProcessing/blob/08fa6071/src/StackProcessing.Core/StackMesh.fs)
+under [MPL-2.0](LICENSE). The optional [comparison driver](benchmarks/geometry/compare.py)
+reads the reference routines from that checkout into a temporary local test script.
+
 # StackProcessing outer product baseline
 
 The [F# benchmark](benchmarks/outer-product/Program.fs) adapts the SIMD loop
@@ -317,9 +324,9 @@ The [collected texts](notices/licenses.txt) include C-Blosc and its
 Bitshuffle, FastLZ and zlib-ng attributions, the native compression
 libraries, Moka's NOTICE and Unicode data. The [inventory notes](notices/README.md)
 explain the missing standalone blosc-src license and record its declared
-terms. The [local packages](docs/PACKAGING.md) include these records. Public distribution is pending.
+terms. The [local packages](notes/PACKAGING.md) include these records. Public distribution is pending.
 
-The optional [pipeline benchmark](benchmarks/zarr/README.md) adapts
+The optional [pipeline benchmark](https://github.com/sporring/ChunkProcessing/blob/2bb133114d9ed87a2a5c09a572a4e0808030406b/benchmarks/zarr/README.md) adapts
 StackProcessing's MPL-2.0 ZarrPathBench in a temporary build. Host binaries,
 Zarr.NET, Python Zarr and NumPy are external validation tools. No sibling
 library is bundled in this repository.

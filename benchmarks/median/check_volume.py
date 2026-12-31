@@ -23,7 +23,7 @@ def check(root):
                     path = root / f"{name}-{bits}-{pad}-{side}.expected"
                     expected = np.fromfile(path, dtype).reshape(shape)
                     out = ~expected
-                    cp.median_into(src, r, out, mode=mode, scratch=work)
+                    cp.median_into(src, r, out, boundary=mode, scratch=work)
                     np.testing.assert_array_equal(out, expected, err_msg=str(path))
                     count += 1
     print(f"{count} complete production volumes matched MATLAB")

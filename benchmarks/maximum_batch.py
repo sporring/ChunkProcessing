@@ -61,8 +61,11 @@ def main():
             "output_sha256",
         ]
     )
-    with Path(__file__).with_name("results").joinpath("m1-maximum-batch.csv").open() as f:
-        baseline = {r["zyx"]: [r["input_sha256"], r["output_sha256"]] for r in csv.DictReader(f)}
+    # Distinct correctness fixtures from results/m1-maximum-batch.csv at 2bb1331.
+    with Path(__file__).with_name("maximum_hashes.csv").open() as f:
+        baseline = {
+            r["zyx"]: [r["input_sha256"], r["output_sha256"]] for r in csv.DictReader(f)
+        }
     for shape, hashes in baseline.items():
         for i in range(2):
             result = subprocess.check_output(

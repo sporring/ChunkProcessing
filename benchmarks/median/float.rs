@@ -1,8 +1,8 @@
 //! Single-worker Float32 median trials, separate from the library.
-use chunkprocessing::{filters::median_plane_into, Shape};
+use chunkprocessing::median::median_plane_into;
 mod float_candidates;
 // Measure the two kernel stages without publishing a benchmark API.
-#[path = "../../crates/chunkprocessing/src/filters/median/float.rs"]
+#[path = "../../crates/chunkprocessing/src/median/float.rs"]
 mod sliding;
 use float_candidates::{apply, Method, METHODS};
 
@@ -159,7 +159,7 @@ fn stages<const K: usize, const F: usize, const N: usize>(
         for y in 0..128 {
             let lines = rows::<K, F>(src, 128, 3, y);
             let step = |ring: &mut [u32; N], x| {
-                sliding::advance::<K, F, N>(ring, &lines, x, |i| {
+                sliding::advance::<K, F, N>(ring, &lines, x, 0., |i| {
                     ((i as usize) < 128).then_some(i as usize)
                 })
             };

@@ -9,6 +9,13 @@ from packages import TARGETS, asset, host, validate, write_manifest
 
 
 class Packages(unittest.TestCase):
+    def test_development_versions(self):
+        from packages import python_version
+
+        self.assertEqual(python_version("0.2.0-dev.1"), "0.2.0.dev1")
+        self.assertEqual(python_version("0.2.0-dev.11"), "0.2.0.dev11")
+        self.assertEqual(python_version("0.2.0"), "0.2.0")
+
     def test_source_contract(self):
         import zipfile
 
@@ -22,15 +29,53 @@ class Packages(unittest.TestCase):
             stem = f"chunkprocessing-{VERSION}-source"
             with zipfile.ZipFile(root / (stem + ".zip")) as archive:
                 for path in (
+                    "RELEASES.md",
+                    "docs/README.md",
                     "docs/API.md",
+                    "docs/reference/python.md",
+                    "docs/reference/dotnet.md",
+                    "docs/reference/rust.md",
                     "spec/python.md",
                     "spec/operations/qim3d-buffers.md",
                     "bindings/python/test_backend.py",
+                    "crates/chunkprocessing-cpu/src/lib.rs",
+                    "crates/chunkprocessing-fft/Cargo.toml",
+                    "crates/chunkprocessing-fft/src/lib.rs",
+                    "crates/chunkprocessing-fft/src/radix4.rs",
+                    "bindings/dotnet/ChunkProcessing.Memory.csv",
                 ):
                     self.assertIn(f"{stem}/{path}", archive.namelist())
                 self.assertFalse(
                     any("/test/qim3d/bindings/" in p for p in archive.namelist())
                 )
+                self.assertFalse(
+                    any(
+                        "/notes/" in p or "/benchmarks/" in p
+                        for p in archive.namelist()
+                    )
+                )
+
+    def test_storage_source_is_independent_of_developer_checkout(self):
+        import zipfile
+
+        from packages import VERSION
+
+        from build import source_archive
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source_archive(root, True)
+            stem = f"chunkprocessing-{VERSION}-source"
+            with zipfile.ZipFile(root / (stem + ".zip")) as archive:
+                self.assertFalse(
+                    any(
+                        "/notes/" in p or "/benchmarks/" in p
+                        for p in archive.namelist()
+                    )
+                )
+                for component in ("tiff", "zarr", "hdf5"):
+                    manifest = archive.read(f"{stem}/{component}/Cargo.toml")
+                    self.assertNotIn(b"../benchmarks", manifest)
 
     def test_platforms(self):
         for system, arch, rid, filename in [
@@ -95,7 +140,7 @@ class Packages(unittest.TestCase):
         # Marker bytes exercise the packer only. Never publish or load test fixtures.
         import zipfile
 
-        from packages import STORAGE, VERSION, module, nuget, wheel
+        from packages import PYTHON_VERSION, STORAGE, module, nuget, wheel
 
         from build import collect, common, pack
 
@@ -114,13 +159,13 @@ class Packages(unittest.TestCase):
                             f"{module(c)}/{asset(c, rid)}", f"marker:{c}:{rid}"
                         )
                         whl.writestr(
-                            f"{module(c)}-{VERSION}.dist-info/WHEEL",
+                            f"{module(c)}-{PYTHON_VERSION}.dist-info/WHEEL",
                             f"Tag: py3-none-{TARGETS[rid]}\n",
                         )
                         for f in ("NOTICE.txt", "LICENSE"):
                             whl.write(
                                 part / f,
-                                f"{module(c)}-{VERSION}.dist-info/licenses/{f}",
+                                f"{module(c)}-{PYTHON_VERSION}.dist-info/licenses/{f}",
                             )
                 for f in ("LICENSE", "NOTICE.txt", "README.md"):
                     (part / f).unlink()

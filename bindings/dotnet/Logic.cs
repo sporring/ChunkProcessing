@@ -41,6 +41,10 @@ public static unsafe partial class Native
         float* yy, ulong nyy, float* yz, ulong nyz, float* zz, ulong nzz);
 
     /// <summary>Apply a bitwise operation or directional mask difference into a separate byte span.</summary>
+    /// <param name="op">Operation to apply in operand order.</param>
+    /// <param name="a">Left operand.</param>
+    /// <param name="b">Right operand.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void LogicInto(Logic op, ReadOnlySpan<byte> a, ReadOnlySpan<byte> b, Span<byte> dst)
     {
         if (!IsAvailable) throw new PlatformNotSupportedException();
@@ -49,6 +53,8 @@ public static unsafe partial class Native
     }
 
     /// <summary>Write 1 where the input byte is zero and 0 elsewhere.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void NotInto(ReadOnlySpan<byte> src, Span<byte> dst)
     {
         if (!IsAvailable) throw new PlatformNotSupportedException();
@@ -57,6 +63,10 @@ public static unsafe partial class Native
     }
 
     /// <summary>Sum the squares of corresponding XYZ components.</summary>
+    /// <param name="x">X components, one per vector.</param>
+    /// <param name="y">Y components, one per vector.</param>
+    /// <param name="z">Z components, one per vector.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void SquaredMagnitudeInto(ReadOnlySpan<float> x, ReadOnlySpan<float> y,
         ReadOnlySpan<float> z, Span<float> dst)
     {
@@ -67,6 +77,13 @@ public static unsafe partial class Native
     }
 
     /// <summary>Multiply each XYZ vector by the supplied row-major basis into three component spans.</summary>
+    /// <param name="x">X components, one per vector.</param>
+    /// <param name="y">Y components, one per vector.</param>
+    /// <param name="z">Z components, one per vector.</param>
+    /// <param name="rows">Nine basis coefficients in row-major XYZ order.</param>
+    /// <param name="a">Projection on basis row 1, one output per vector.</param>
+    /// <param name="b">Projection on basis row 2, one output per vector.</param>
+    /// <param name="c">Projection on basis row 3, one output per vector.</param>
     public static void Project3Into(ReadOnlySpan<float> x, ReadOnlySpan<float> y,
         ReadOnlySpan<float> z, ReadOnlySpan<float> rows, Span<float> a, Span<float> b, Span<float> c)
     {
@@ -78,6 +95,15 @@ public static unsafe partial class Native
     }
 
     /// <summary>Write the six symmetric products of existing XYZ gradient components.</summary>
+    /// <param name="gx">Gradient along X, one value per pixel.</param>
+    /// <param name="gy">Gradient along Y, one value per pixel.</param>
+    /// <param name="gz">Gradient along Z, one value per pixel.</param>
+    /// <param name="xx">Writable XX component, one entry per symmetric matrix.</param>
+    /// <param name="xy">Writable XY component, one entry per symmetric matrix.</param>
+    /// <param name="xz">Writable XZ component, one entry per symmetric matrix.</param>
+    /// <param name="yy">Writable YY component, one entry per symmetric matrix.</param>
+    /// <param name="yz">Writable YZ component, one entry per symmetric matrix.</param>
+    /// <param name="zz">Writable ZZ component, one entry per symmetric matrix.</param>
     public static void OuterProduct3Into(ReadOnlySpan<float> gx, ReadOnlySpan<float> gy,
         ReadOnlySpan<float> gz, Span<float> xx, Span<float> xy, Span<float> xz,
         Span<float> yy, Span<float> yz, Span<float> zz)

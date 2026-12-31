@@ -195,12 +195,13 @@ class FilterTests(unittest.TestCase):
             with self.subTest(case=case["id"]):
                 source = volume(case, "input")
                 kernel = np.array(case["weights"]).reshape(case["kernel_shape_zyx"])
-                result = ndimage.correlate(source, kernel, output=np.float64, mode="constant", cval=0)
-                if source.dtype == np.uint16:
-                    result = np.clip(np.rint(result), 0, 65535)
-                np.testing.assert_array_equal(
-                    result.astype(source.dtype), volume(case, "expected"), strict=True
-                )
+                for op, key in [(ndimage.correlate, "expected"), (ndimage.convolve, "convolution")]:
+                    result = op(source, kernel, output=np.float64, mode="constant", cval=0)
+                    if source.dtype == np.uint16:
+                        result = np.clip(np.rint(result), 0, 65535)
+                    np.testing.assert_array_equal(
+                        result.astype(source.dtype), volume(case, key), strict=True
+                    )
 
 
 if __name__ == "__main__":

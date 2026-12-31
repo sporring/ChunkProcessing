@@ -12,7 +12,7 @@ plan = cp.median_plan(src.dtype, size=2)
 work = np.empty(plan.workspace(src.shape), dtype=plan.dtype)
 plan.apply_into(src, out, work)
 cp.grey_plan("dilation", src.dtype, footprint=ball).apply_into(src, out)
-cp.gaussian_into(src, 1.0, out, mode="nearest")
+cp.gaussian_into(src, 1.0, out, boundary="nearest")
 cp.sobel_magnitude_into(floats, magnitude)
 ```
 
@@ -27,8 +27,8 @@ padded images, threads, retained image pointers or per-plane callbacks.
 
 ## Neighborhoods
 
-- `median_plan(dtype, size=None, footprint=None, origin=0, mode="reflect", cval=0, *, axes=None)`
-- `grey_plan(kind, dtype, footprint=None, origin=0, mode="reflect", cval=0, *, size=None, axes=None)`
+- `median_plan(dtype, size=None, footprint=None, origin=0, boundary="zero", cval=0, *, axes=None)`
+- `grey_plan(kind, dtype, footprint=None, origin=0, boundary="zero", cval=0, *, size=None, axes=None)`
 - `plan.workspace(shape) -> int` in elements of plan.dtype and
   `plan.apply_into(src, out, work=None) -> out`.
 
@@ -38,8 +38,9 @@ independent of later footprint edits. Scalar size/origin expands to image
 rank. Each anchor floor(size/2) + origin must be inside its axis.
 Offsets are active index minus anchor, in array order. Widths fit positive
 Int32. Resolve each physical coordinate with reflect (repeat endpoints),
-mirror (omit duplicated endpoints), nearest (clamp), wrap (periodic) or
-constant (finite representable typed cval, integral on integer images).
+mirror (omit duplicated endpoints), nearest (clamp), periodic (repeat the axis),
+constant (finite representable typed cval, integral on integer images) or
+zero (always zero).
 Every vote counts, even on singleton axes. No synthetic-axis votes in 2D.
 
 All eight numeric types and bool, nonzero mask bytes read true and stored
@@ -64,11 +65,30 @@ typed element per active vote. Single extrema use no pixel workspace.
 Allow O(active votes) plan and row metadata. Centered reflected side-three
 extrema and odd reflected cubes may use existing fast paths.
 
+For sparse `Neighborhood::apply` and `rank`, keep offsets in
+caller order, including repeated displacements. Sharing row lookups may
+never drop votes or change the first propagated NaN. Limit flat compound
+cache tags to one machine word per slot and median row metadata to one
+word per vote. Use local storage for up to 128 entries per table
+(including 5³ votes). Larger tables make one checked allocation of exactly
+the requested entry count before writing. Count the local array separately
+from caller scratch, at most 128 words for either table. No additional
+pixel storage or changes to the workspace query.
+Test both sides of the limit and repeated calls with reused scratch.
+Mixed-output sparse extrema
+require no heap or caller scratch. Reduce at most 128 pixels at a time
+in source precision and convert only the winner to the destination type.
+Rust callers can use `U: RankOutput<T>` for generic rank destinations.
+The inter-pass encoding is private and requires no extra pixel buffer.
+Test full and partial blocks, no interior, singleton axes, Int32 offset
+extremes and all six boundary rules. Integer results and selected float bits
+must agree exactly with direct coordinate-wise evaluation.
+
 ## Gaussian and Sobel
 
-`gaussian_into(src, sigma, out, *, order=0, radius=None, scratch=None, mode="reflect", cval=0, axes=None)`
+`gaussian_into(src, sigma, out, *, order=0, radius=None, scratch=None, boundary="zero", cval=0, axes=None)`
 keeps the existing order-zero [Gaussian](gaussian-3d.md) and extends it
-to all five modes above. See [one sampled first partial](dense-spatial.md#single-gaussian-partial)
+to all six boundary rules above. See [one sampled first partial](dense-spatial.md#single-gaussian-partial)
 for nonzero order. Scalar or per-axis sigma and radius. Skip exact
 zero sigma. Use zero sigma for unselected axes, explicit radius for a
 custom truncation. Half-sample reflection remains the original fast path.
@@ -95,14 +115,31 @@ unsupported layouts with qim3d.
 
 ## Rust and private ABI
 
-In `array_filters` use `Neighborhood { operation, offsets, mode, cval }`
-with signed ZYX triples, `workspace(shape)` and
-`apply_into(shape, src, dst, work)`. Use
-`gaussian_into(shape, src, dst, work, &plan, mode, cval)` with a
-ZyxReflect Gaussian coefficient plan and
-`sobel_magnitude_into(shape, rank, src, dst)`. Dense shapes have three
-usize extents. Rank two uses a leading one, or a middle one for rolling
+In `chunkprocessing::morphology`, reuse `Neighborhood { offsets, boundary, cval }` with
+signed ZYX triples or `Rectangle { size, anchor, boundary, cval }` across
+operations. Use `apply(src, op, dst)` or a named method such as
+`minimum(src, dst)`. To pool storage, query `required_workspace(op, src.shape())`
+in source elements and call `apply_with_workspace(src, op, work, dst)`. A `View<T,3>` and `ViewMut<U,3>` carry the
+image extents independently of the footprint. Both views must describe
+a complete dense image of equal shape, with local sample coordinates.
+Reject gaps or shape mismatches with Layout before mutation. Ignore any
+capacity beyond the views. Do not copy or repack. Use `minimum` or `erode` for Minimum, `maximum` for
+Maximum, `dilate` for Dilation, `open` for Opening, `close` for Closing,
+`white_tophat` and `black_tophat` for the two top hats. Only Neighborhood
+offers `median`. Dilation reverses offsets even for an asymmetric anchor.
+Use `rank(src, op, dst)` for a separate result type. Preserve
+each kernel's existing scratch, validation and arithmetic. Use
+`Gaussian::new(sigma)?.boundary(boundary)` with
+`apply_with_workspace(src, work, dst)` for Gaussian smoothing and
+`derivatives::sobel_magnitude_into(src, rank, dst)`. Matching contiguous views supply
+three ZYX extents. Rank two uses a leading one, or a middle one for rolling
 rows in compound morphology. Validate lengths and checked products.
+
+For generic Rust callers, `T: derivatives::SobelSample` accepts the reflected
+operator and `T: derivatives::WideSobel` accepts its widened integer variant.
+Both write `ViewMut<T::Output, 3>`. The output type is part of the public
+contract. Directional arithmetic and magnitude conversion are private and
+selected at compile time. See [integer promotion](array-analysis.md#integer-sobel).
 
 Private typed cp_v1_{neighborhood,gaussian_mode,sobel}_volume_SUFFIX
 symbols take the standard dense dimensions and source span. Neighborhood
@@ -112,3 +149,25 @@ white_tophat, black_tophat numbered from zero), flat Int32 offset span
 optional radius triples, mode and double cval. Modes follow the order
 above starting at zero. Sobel adds rank. End with destination and, except
 for Sobel, scratch span. Null plus zero denotes no scratch.
+
+## Rust modules and physical boundaries
+
+Import `convolution`, `derivatives` and `median` directly from `chunkprocessing`.
+Gaussian and box smoothing use `convolution`, including `Gaussian`, `GaussianNumerics`,
+`GaussianPass`, `gaussian_into`, `gaussian_windowed_into` and `convolution::Box`.
+Sampled Gaussian derivatives use [`derivatives::GaussianPartial::new(sigma, orders)`](qim3d-extensions.md) with
+`convolve` or `convolve_integer`. The filter selects the first-order specialization
+internally and provides workspace queries for both destination types.
+Use the same parameter record with zero orders for
+`convolution::gaussian_propagate_into`. Preserve the existing crate-root
+shortcuts, accumulation order, boundary and workspace rules across the move.
+The Python, .NET and private C entry points keep their names and signatures.
+
+Dense Gaussian and morphology operations share `types::Boundary`, also exported
+at the crate root. For a nonempty axis the public `Boundary::map` maps
+a signed coordinate onto that axis. In-range indices
+pass through. One position before the first sample on a four-sample axis,
+Reflect and Nearest select index 0, Mirror selects 1, Periodic selects 3
+and Constant requests the caller's fill value. A singleton mirrors to
+index 0. No padded buffer is needed. Window boundaries remain distinct
+from physical image boundaries.

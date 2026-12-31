@@ -1,6 +1,6 @@
 # Optional local storage benchmark
 
-Run from the repository root. Read the [protocol](PROTOCOL.md), [M1 results](../STORAGE.md) and [Zarr.NET error report](https://github.com/sporring/ChunkProcessing/blob/75ed4717f80c6376bf021c97978085094ee02da0/docs/ZARRNET_BLOSC_REPORT.md). This harness tests storage calls used by the consumers. It does not import either application. The numerical library and its tests are independent of this harness.
+Run from the repository root. Read the [protocol](PROTOCOL.md), [M1 results](https://github.com/sporring/ChunkProcessing/blob/2bb133114d9ed87a2a5c09a572a4e0808030406b/benchmarks/STORAGE.md) and [Zarr.NET error report](https://github.com/sporring/ChunkProcessing/blob/75ed4717f80c6376bf021c97978085094ee02da0/docs/ZARRNET_BLOSC_REPORT.md). This harness tests storage calls used by the consumers. It does not import either application. The numerical library and its tests are independent of this harness.
 
 ## Setup
 
@@ -72,7 +72,7 @@ Use the following commands to repeat the order check and regenerate the first/wa
 
 ```sh
 python -B benchmarks/storage/run.py --out "$out" --profile stream --backends net-large net-small --codecs raw --reverse > "$out/reverse.csv"
-python -B benchmarks/storage/summarize.py benchmarks/results/m1-storage.csv
-python -B benchmarks/storage/summarize.py benchmarks/results/m1-stream.csv
-python -B benchmarks/storage/summarize.py benchmarks/results/m1-stream-reverse.csv
+python -B benchmarks/storage/summarize.py "$out/main.csv" "$out/tiff-net.csv" "$out/zarr-net.csv"
+python -B benchmarks/storage/summarize.py "$out/stream.csv"
+python -B benchmarks/storage/summarize.py "$out/reverse.csv"
 ```

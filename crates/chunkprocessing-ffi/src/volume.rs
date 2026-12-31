@@ -1,11 +1,22 @@
 //! Dense volumes use the same validated views as the plane and slab calls.
 use super::*;
 use chunkprocessing::{
-    convolve_into, correlate_wide_into,
-    filters::median_output_into,
-    geometry::{resize_into, Interpolation},
-    minimum_into, Boundary, Gaussian, GaussianMode, ImageView,
+    correlate_into, maximum_into,
+    median::median_output_with_workspace_into,
+    minimum_into,
+    resampling::{resize_into, Interpolation},
+    Boundary, Gaussian, GaussianNumerics, View,
 };
+
+// The median ABI reserves 0 for zero and 1 for reflection. Array
+// filter descriptors instead start with reflection.
+pub(super) fn median_boundary<T: Copy + Default>(value: u64, fill: T) -> Result<Boundary<T>, i32> {
+    match value {
+        0 => Ok(Boundary::default()),
+        1..=5 => array_mode((value - 1) as u8, fill),
+        _ => Err(INVALID),
+    }
+}
 
 type Span<T> = (*mut T, u64);
 type Source<T> = (*const T, u64);
@@ -24,11 +35,7 @@ unsafe fn volumes<T: Copy, U>(
     output: [u64; 3],
     (dst, dst_len): Span<U>,
     (work, work_len): Span<T>,
-    apply: impl FnOnce(
-        Window<T, 3>,
-        ImageViewMut<U, 3>,
-        &mut [T],
-    ) -> Result<(), chunkprocessing::ImageError>,
+    apply: impl FnOnce(View<T, 3>, ViewMut<U, 3>, &mut [T]) -> Result<(), chunkprocessing::ImageError>,
 ) -> Result<(), i32> {
     // SAFETY: same ownership contract, with checked slice borrows below.
     unsafe {
@@ -40,8 +47,8 @@ unsafe fn volumes<T: Copy, U>(
             (work, work_len),
             |input, out, scratch| {
                 apply(
-                    Window::whole(input, dims)?,
-                    ImageViewMut::new(out, output)?,
+                    View::new(input, Shape::new(dims)?)?,
+                    ViewMut::new(out, Shape::new(output)?)?,
                     scratch,
                 )
             },
@@ -92,11 +99,7 @@ macro_rules! threshold {
             dst_len: u64,
         ) -> i32 {
             status(|| {
-                let comparison = match inclusive {
-                    0 => Comparison::Greater,
-                    1 => Comparison::GreaterOrEqual,
-                    _ => return Err(INVALID),
-                };
+                let comparison = pointwise::threshold_comparison(inclusive.into())?;
                 if len != dst_len {
                     return Err(INVALID);
                 }
@@ -108,7 +111,15 @@ macro_rules! threshold {
                 // SAFETY: caller keeps storage alive. read checks disjointness first.
                 let input = unsafe { read(src, n, &output)? };
                 let mask = unsafe { slice::from_raw_parts_mut(dst, n) };
-                threshold_into(input, level, comparison, mask).map_err(|_| INVALID)
+                let shape = Shape::new([len]).map_err(|_| INVALID)?;
+                View::new(input, shape)
+                    .map_err(|_| INVALID)?
+                    .compare_into(
+                        level,
+                        comparison,
+                        ViewMut::new(mask, shape).map_err(|_| INVALID)?,
+                    )
+                    .map_err(|_| INVALID)
             })
         }
     };
@@ -181,7 +192,7 @@ macro_rules! mixed_extrema {
 }
 
 macro_rules! correlate {
-    ($name:ident,$t:ty,$k:ty,$apply:ident) => {
+    ($name:ident,$t:ty,$k:ty) => {
         /// # Safety
         /// Provide live immutable source and weights, with exclusive output.
         #[no_mangle]
@@ -206,7 +217,8 @@ macro_rules! correlate {
                 }
                 // SAFETY: read checks weights against the entire writable range.
                 let taps = unsafe { read(weights, size(count)?, &range(dst, size(m)?)?)? };
-                let kernel = ImageView::new(taps, k).map_err(|_| INVALID)?;
+                let kernel =
+                    View::new(taps, Shape::new(k).map_err(|_| INVALID)?).map_err(|_| INVALID)?;
                 // SAFETY: remaining ranges validated in volumes.
                 unsafe {
                     volumes(
@@ -215,7 +227,7 @@ macro_rules! correlate {
                         [d, h, w],
                         (dst, m),
                         (std::ptr::null_mut(), 0),
-                        |input, out, _| $apply(input, kernel, out),
+                        |input, out, _| correlate_into(input, kernel, out),
                     )
                 }
             })
@@ -248,7 +260,6 @@ macro_rules! resize {
                     _ => return Err(INVALID),
                 };
                 let output = [od, oh, ow];
-                let shape = Shape::new(output).map_err(|_| INVALID)?;
                 // SAFETY: caller owns buffers. volumes checks each length independently.
                 unsafe {
                     volumes(
@@ -257,7 +268,7 @@ macro_rules! resize {
                         output,
                         (dst, m),
                         (std::ptr::null_mut(), 0),
-                        |input, out, _| resize_into(input, shape, mode, out),
+                        |input, out, _| resize_into(input, mode, out),
                     )
                 }
             })
@@ -280,18 +291,14 @@ macro_rules! median {
             src: *const $t,
             n: u64,
             radius: u32,
-            reflect: u8,
+            boundary: u8,
             dst: *mut $u,
             m: u64,
             work: *mut $t,
             s: u64,
         ) -> i32 {
             status(|| {
-                let boundary = match reflect {
-                    0 => Boundary::Zero,
-                    1 => Boundary::Reflect,
-                    _ => return Err(INVALID),
-                };
+                let boundary = median_boundary(boundary.into(), <$t>::default())?;
                 // SAFETY: volumes checks alignment, disjointness and lengths.
                 unsafe {
                     volumes(
@@ -301,7 +308,13 @@ macro_rules! median {
                         (dst, m),
                         (work, s),
                         |input, out, scratch| {
-                            median_output_into(input, radius as usize, boundary, out, scratch)
+                            median_output_with_workspace_into(
+                                input,
+                                radius as usize,
+                                boundary,
+                                scratch,
+                                out,
+                            )
                         },
                     )
                 }
@@ -362,8 +375,9 @@ macro_rules! gaussian {
                         (dst, m),
                         (work, s),
                         |input, out, scratch| {
-                            Gaussian::new(sigma, radius, GaussianMode::ZyxReflect)?
-                                .apply_into(input, out, scratch)
+                            Gaussian::with_options(sigma, radius, GaussianNumerics::FOUR_SIGMA_F64)?
+                                .boundary(Boundary::Reflect)
+                                .convolve_with_workspace(input, scratch, out)
                         },
                     )
                 }
@@ -372,52 +386,8 @@ macro_rules! gaussian {
     };
 }
 
-/// A NumPy bool view may contain arbitrary nonzero bytes. Never borrow those
-/// bytes as Rust bool. Canonicalize on the existing output store.
-#[derive(Clone, Copy, Default)]
-#[repr(transparent)]
-pub struct Mask(pub u8);
-
-impl From<Mask> for f64 {
-    fn from(m: Mask) -> Self {
-        f64::from(m.0 != 0)
-    }
-}
-
-impl chunkprocessing::Scalar for Mask {
-    const LOW: Self = Self(0);
-    const HIGH: Self = Self(1);
-    fn min_sample(self, b: Self) -> Self {
-        Self(u8::from(self.0 != 0 && b.0 != 0))
-    }
-    fn max_sample(self, b: Self) -> Self {
-        Self(u8::from(self.0 != 0 || b.0 != 0))
-    }
-    fn selected(self) -> Self {
-        Self(u8::from(self.0 != 0))
-    }
-    // Linear interpolation is rejected before entering resize_into.
-    fn nearest(v: f64) -> Self {
-        Self(u8::from(v != 0.))
-    }
-    fn truncate(v: f64) -> Self {
-        Self::nearest(v)
-    }
-}
-
-impl chunkprocessing::filters::MedianSample for Mask {
-    fn select_middle(buf: &mut [Self]) -> Self {
-        Self(u8::from(
-            buf.iter().filter(|v| v.0 != 0).count() >= buf.len().div_ceil(2),
-        ))
-    }
-    fn copy_identity(src: &[Self], dst: &mut [Self]) {
-        for (s, d) in src.iter().zip(dst) {
-            *d = Self(u8::from(s.0 != 0));
-        }
-    }
-}
+pub(crate) use chunkprocessing::types::Mask;
 
 include!("array_filters.rs");
-include!("geometry.rs");
+include!("resampling.rs");
 include!("scalar_exports.rs");

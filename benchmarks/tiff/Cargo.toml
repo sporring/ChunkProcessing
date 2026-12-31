@@ -1,0 +1,26 @@
+[workspace]
+
+[package]
+name = "cp-tiff-bench"
+version = "0.1.0"
+edition = "2021"
+license = "MPL-2.0"
+publish = false
+
+[features]
+libdeflate = ["chunkprocessing-tiff/libdeflate"]
+
+[dependencies]
+chunkprocessing-tiff = { path = "../../tiff" }
+tiff-core = { path = "../../../geotiff-rust/tiff-core", version = "=0.11.1" }
+tiff-reader = { path = "../../../geotiff-rust/tiff-reader", version = "=0.11.1", default-features = false }
+tiff-writer = { path = "../../../geotiff-rust/tiff-writer", version = "=0.11.1", default-features = false }
+flate2 = { version = "1.1.9", default-features = false, features = ["zlib-rs"] }
+
+[[example]]
+name = "heap"
+path = "heap.rs"
+
+[[example]]
+name = "deflate"
+path = "deflate.rs"

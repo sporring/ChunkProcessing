@@ -134,15 +134,26 @@ python -B reference/stackprocessing/u16.py
 
 The [Gaussian probe](stackprocessing/gaussian.fsx) matched 14 sigmas × 32 radii exactly against StackProcessing on M1. It also checks the dedicated three-tap UInt16 rounding case. The [older public filter checks](stackprocessing/filters.fsx) retain the historical rejection of zero for that reference version. Test the new [zero-sigma decision](../spec/operations/gaussian-3d.md#identity-and-pass-planning) separately with the Rust and wrapper tests.
 
-Before uniform Float32 FMA the dedicated M1 probe had maximum absolute error **zero across 504 output planes** covering X, Y and Z orders 1–6, three shapes and one and three workers. Before the integer FMA change, the [NumPy driver](stackprocessing/axis.py) compared both C interfaces directly, including widths 1 through 131 at selected boundaries, signed kernels of odd lengths up to 63, clipped support and typed intermediates of Gaussian chains. It found zero unequal samples among 6,940,080 Float32 and 6,940,094 UInt16 results. The [fixed UInt16 comparison](stackprocessing/u16.py) passed for 410,638 samples. See the [benchmark](../benchmarks/AXIS.md) for native build identity and performance.
+Before uniform Float32 FMA the dedicated M1 probe had maximum absolute error **zero across 504 output planes** covering X, Y and Z orders 1–6, three shapes and one and three workers. Before the integer FMA change, the [NumPy driver](stackprocessing/axis.py) compared both C interfaces directly, including widths 1 through 131 at selected boundaries, signed kernels of odd lengths up to 63, clipped support and typed intermediates of Gaussian chains. It found zero unequal samples among 6,940,080 Float32 and 6,940,094 UInt16 results. The [fixed UInt16 comparison](stackprocessing/u16.py) passed for 410,638 samples. See the [benchmark](https://github.com/sporring/ChunkProcessing/blob/2bb133114d9ed87a2a5c09a572a4e0808030406b/benchmarks/AXIS.md) for native build identity and performance.
 
 The [stage comparison](stackprocessing/passes.fsx) passed on the same host. It checks casts at short lengths and vector tails, paired and scalar arithmetic, IEEE cases including signed-zero clamp, comparisons, thresholds, statistics, five ordered projections, a signed Int16 histogram and population covariance. Only the tested builds and inputs have this evidence. Production dispatch remains a client decision.
 
 ### Integer plane profiles
 
-The [integer driver](stackprocessing/integer_planes.py) compares five fixed types and four axis types with the installed StackProcessing lowlevel library. The earlier implementation matched all 219,480 fixed and 873,744 axis samples by reproducing the M1 compiler’s split products. The [current contract](../spec/numerics.md) fuses every integer tap. Both comparison drivers now count differences and independently recompute **every differing output** with scalar C `fmaf` and Python nearest-even rounding and saturation. Any disagreement with this calculation fails the check. Each pass receives identical inputs in the two implementations, using the previous Rust output for chains. Counts measure individual passes.
+The [integer driver](stackprocessing/integer_planes.py) compares five fixed types and four axis types with the installed StackProcessing lowlevel library. The earlier implementation matched all 219,480 fixed and 873,744 axis samples by reproducing the M1 compiler’s split products. The [current contract](../spec/numerics.md) fuses every integer tap. Both comparison drivers now count differences and independently recompute **every differing output** with scalar C `fma` for Int32 and `fmaf` for smaller types, followed by Python nearest-even rounding and saturation. Any disagreement with this calculation fails the check. Each pass receives identical inputs in the two implementations, using the previous Rust output for chains. Counts measure individual passes.
 
-These are results from Apple M1, Rust 1.100.1 release, lowlevel SHA-256 `d8feaeb1524a8f2ad698d6f75e65e86d2dbca1f9aed1532e25a92cc83f8f1f18`. Cases include full-range random input, signed coefficients, independent planes, 65-plane support, 129 taps and deliberately sensitive half-integers. They do not estimate the frequency of changes in a particular dataset.
+With the new Int32 profile on Apple M1, using lowlevel SHA-256
+`6a94ccd01e629986831e1f63608365bfbb7f7bd591d8defe2131bfe6df9d801f`,
+40,224 of 43,896 fixed and 184,364 of 218,436 axis samples differed from
+C++. All differing Int32 samples matched the scalar Float64 FMA check.
+The maximum absolute differences were 976 and 1,511 levels, respectively.
+The input includes full-range integers. These counts describe the probe,
+not a typical image. With this C++ build the fixed differences for
+UInt8, Int8, UInt16 and Int16 were 11, 11, 42 and 41 respectively. Their
+axis counts matched the table below where available. Each difference
+for these smaller types was one level and matched the Float32 FMA check.
+
+The table predates Float64 accumulation for Int32 and records the Float32 profile on Apple M1, Rust 1.100.1 release, lowlevel SHA-256 `d8feaeb1524a8f2ad698d6f75e65e86d2dbca1f9aed1532e25a92cc83f8f1f18`. Cases include full-range random input, signed coefficients, independent planes, 65-plane support, 129 taps and deliberately sensitive half-integers. They do not estimate the frequency of changes in a particular dataset.
 
 | Type | Fixed differences / 43,896 | Axis differences / 218,436 | Largest absolute difference |
 |---|---:|---:|---:|
@@ -165,7 +176,7 @@ dotnet fsi --lib:"$managed" --lib:"$tests" --lib:"$asyncseq" \
   --reference:"$managed/ChunkProcessing.dll" --exec reference/stackprocessing/median.fsx
 ```
 
-On M1, 40 direct comparisons and eight separate singleton policy checks passed. The original stage returns zero for a positive-radius one-voxel image. ChunkProcessing preserves that voxel. They cover UInt8, UInt16, Int32 and finite Float32, six shape/radius cases and one or three reference workers. The probe passes active pooled bytes to the Rust wrapper, checks each output against its specified behavior, checks input preservation and verifies the reference count before returning each owner. The [separate benchmark](../benchmarks/MEDIAN.md) uses a bounded rolling ring.
+On M1, 40 direct comparisons and eight separate singleton policy checks passed. The original stage returns zero for a positive-radius one-voxel image. ChunkProcessing preserves that voxel. They cover UInt8, UInt16, Int32 and finite Float32, six shape/radius cases and one or three reference workers. The probe passes active pooled bytes to the Rust wrapper, checks each output against its specified behavior, checks input preservation and verifies the reference count before returning each owner. The [separate benchmark](https://github.com/sporring/ChunkProcessing/blob/2bb133114d9ed87a2a5c09a572a4e0808030406b/benchmarks/MEDIAN.md) uses a bounded rolling ring.
 
 ## qim3d
 
@@ -203,4 +214,4 @@ The [SciPy driver](qim3d/maximum_batch.py) checks 150 whole-volume maximum and m
 
 ## Geometry, distance and stencil comparisons
 
-See the [reproduction commands](../benchmarks/PLANES.md#reproduce). The [geometry and distance driver](stackprocessing/planes.py) borrows real planes from separate arrays and compares to the existing native exports. The [F# stencil driver](../benchmarks/stencils.fsx) checks the released Chunk.Core entry points and the axis composition before timing. Use the existing sibling release assets read-only. Normal tests require neither reference.
+See the [reproduction commands](https://github.com/sporring/ChunkProcessing/blob/2bb133114d9ed87a2a5c09a572a4e0808030406b/benchmarks/PLANES.md#reproduce). The [geometry and distance driver](stackprocessing/planes.py) borrows real planes from separate arrays and compares to the existing native exports. The [F# stencil driver](../benchmarks/stencils.fsx) checks the released Chunk.Core entry points and the axis composition before timing. Use the existing sibling release assets read-only. Normal tests require neither reference.

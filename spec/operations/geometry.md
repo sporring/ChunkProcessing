@@ -1,5 +1,7 @@
 # Regions, components and geometric transforms
 
+See [planar images in Rust](planar.md) for YX cropping, resizing and coordinate sampling.
+
 The [plane geometry calls](stack-planes.md#plane-geometry) implement explicit XY spacing, paired slices and both Euler directions independently of endpoint resize.
 
 **Status** — Draft from Chunk, ChunkFunctions (K), StackChunk and StackAffineResampler. See the [public entry points](../stackprocessing.md) and [common rules](../README.md#family-specifications). Keep XYZ parameter order distinct from ZYX storage order.
@@ -28,15 +30,28 @@ For f32/f64 magnitude use sqrt(sum of squares). For squared magnitude omit the s
 
 ## Resampling
 
+For a whole image use `resampling::resize_into(src, mode, dst)?`.
+The source and destination views supply the full shapes. Preserve the
+same endpoint coordinates, nearest ties, linear arithmetic and destination
+rounding as `resampling::resize_windowed_into(window, output_shape, mode, dst)` for
+every Scalar type. See the [volume contract](../windows.md#operation-signatures).
+Check against a hand-computed ramp and a partitioned resize in both modes.
+
 StackChunk 349–555 uses explicit output sizes for resize and positive factors for resample. Round scaled sizes to nearest with midpoint away from zero and a minimum of one. For explicit resize the endpoint spacing is (input−1)/(output−1) unless either length is one, when spacing is one. Preserve the factor path's own spacing and missing source metadata behavior. Accept normalized nearest-neighbor and linear names including nn. Reject unknown names, zero lengths and nonpositive factors.
 
 ChunkProcessing explicit-size resize uses the same endpoint mapping on Z, Y and X. When an input axis has one sample, every requested output coordinate on that axis maps to zero. A singleton output samples index zero. This revises the previous XY exterior rule independently of the historical StackProcessing spacing convention. Both nearest and linear must replicate a single 7 to a constant image and a 1×3 row to three identical rows at 3×3. Use global extents even for a partial destination. Explicit physical transforms retain their own background rules.
 
-The native paths support the fixed scalar types from the [inventory](../../docs/INVENTORY.md#reading-the-tables). Explicit-size resize uses the [eight numeric types](../scalar-types.md) and also supports nearest sampling for Boolean images. Affine sampling remains Float32. Map a requested output range back to the required input planes, including the second plane for linear interpolation. Keep at most an adjacent pair for monotone Z traversal. Check [0,10] resized to three samples with linear interpolation → [0,5,10]. Test singleton axes, half-index nearest ties, integer rounding and a final partial slab. For euler2DTransform pin the native rotation center, units, translation direction, fill and conversion with off-center impulses before dispatch. A rotation may require a full plane.
+The native paths support the fixed scalar types from the [inventory](../../notes/INVENTORY.md#reading-the-tables). Explicit-size resize uses the [eight numeric types](../scalar-types.md) and also supports nearest sampling for Boolean images. Affine sampling remains Float32. Map a requested output range back to the required input planes, including the second plane for linear interpolation. Keep at most an adjacent pair for monotone Z traversal. Check [0,10] resized to three samples with linear interpolation → [0,5,10]. Test singleton axes, half-index nearest ties, integer rounding and a final partial slab. For euler2DTransform pin the native rotation center, units, translation direction, fill and conversion with off-center impulses before dispatch. A rotation may require a full plane.
 
 qim3d stretch uses its own endpoint coordinates and interpolation orders 0–5. Higher-order spline prefiltering can require global state. downscale_img may return the original object. Preserve these semantics and each nonlinear warp's map and boundary mode in Python.
 
 ## Affine resampling
+
+For 3D affine sampling, convert the public transform to `Affine3` once
+before traversal. Matrix rows and the typed map must give bit-identical
+results across X cuts, uneven Z slabs and dense storage. Keep validation,
+the two cached owners and interpolation in a single non-generic kernel.
+This does not require scratch or change the support region.
 
 Map an XYZ index i to origin + direction × (spacing ⊙ i). Invert by subtracting origin, applying inverse direction and dividing by spacing. Supply the output-to-input transform explicitly. Preserve physical units and axis handedness. Reject invalid geometry before writing. StackAffineResampler 57–96 returns background whenever **any** input coordinate is below zero or ≥ size−1. Even the last exact integer index then gets background. This differs from clamped extension and also matters on singleton axes. Otherwise take floor and the next neighbor on each axis and interpolate X, Y, Z in that order with f32 fractions and the supplied typed interpolation rule.
 

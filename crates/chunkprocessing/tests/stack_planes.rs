@@ -1,6 +1,10 @@
-use chunkprocessing::{filters::*, geometry::*, objects::*, reductions::*, *};
+use chunkprocessing::{derivatives::*, morphology::*, resampling::*, *};
 use Interpolation::*;
 
+#[path = "../../../tests/support/views.rs"]
+#[allow(dead_code)]
+mod views;
+use views::line;
 #[test]
 fn explicit_spacing_pair_and_euler() {
     let fixture: serde_json::Value =
@@ -12,51 +16,88 @@ fn explicit_spacing_pair_and_euler() {
     let t = Shape::new([1, 6]).unwrap();
     let mut out = [99; 6];
     for (mode, key) in [(Nearest, "nearest_xy_z"), (Linear, "half_xy_z")] {
-        resize_pair_into(s, t, [0.5, 1.], 0.5, mode, [&a, &b], &mut out).unwrap();
+        resize_pair_into(
+            [View::new(&a, s).unwrap(), View::new(&b, s).unwrap()],
+            [0.5, 1.],
+            0.5,
+            mode,
+            ViewMut::new(&mut out, t).unwrap(),
+        )
+        .unwrap();
         assert_eq!(out.as_slice(), row(key));
     }
-    resample_2d_into(s, t, [0.5, 1.], Linear, &a, &mut out).unwrap();
+    resample_plane_into(
+        View::new(&a, s).unwrap(),
+        [0.5, 1.],
+        Linear,
+        ViewMut::new(&mut out, t).unwrap(),
+    )
+    .unwrap();
     assert_eq!(out, [0, 0, 1, 2, 2, 0]);
     for (inverse, key) in [(true, "inverse_shift"), (false, "shift")] {
-        euler_2d_into(
-            s,
-            Euler2D {
+        euler_plane_into(
+            View::new(&a, s).unwrap(),
+            EulerPlane {
                 center: [1.5, 0.],
                 radians: 0.,
                 translation: [1., 0.],
                 inverse,
             },
             Linear,
-            &a,
-            &mut out[..3],
+            ViewMut::new(&mut out[..3], s).unwrap(),
         )
         .unwrap();
         assert_eq!(&out[..3], row(key));
     }
     let one = Shape::new([1, 1]).unwrap();
-    resample_2d_into(one, t, [0.5, 1.], Linear, &[7i16], &mut out).unwrap();
+    resample_plane_into(
+        View::new(&[7i16], one).unwrap(),
+        [0.5, 1.],
+        Linear,
+        ViewMut::new(&mut out, t).unwrap(),
+    )
+    .unwrap();
     assert_eq!(out, [7, 0, 0, 0, 0, 0]);
     for invalid in [0., -1., f64::INFINITY, f64::NAN, f64::MAX] {
-        assert!(resample_2d_into(s, t, [invalid, 1.], Linear, &a, &mut out).is_err());
+        assert!(resample_plane_into(
+            View::new(&a, s).unwrap(),
+            [invalid, 1.],
+            Linear,
+            ViewMut::new(&mut out, t).unwrap()
+        )
+        .is_err());
     }
-    assert!(resize_pair_into(s, t, [1., 1.], 1.1, Nearest, [&a, &a], &mut out).is_err());
+    assert!(resize_pair_into(
+        [View::new(&a, s).unwrap(), View::new(&a, s).unwrap()],
+        [1., 1.],
+        1.1,
+        Nearest,
+        ViewMut::new(&mut out, t).unwrap()
+    )
+    .is_err());
     assert_eq!(out, [7, 0, 0, 0, 0, 0]);
     let mut q = [0u32; 3];
     let u = [u32::MAX, 0, 3];
-    resize_pair_into(s, s, [1., 1.], 0.75, Linear, [&u, &u], &mut q).unwrap();
+    resize_pair_into(
+        [View::new(&u, s).unwrap(), View::new(&u, s).unwrap()],
+        [1., 1.],
+        0.75,
+        Linear,
+        ViewMut::new(&mut q, s).unwrap(),
+    )
+    .unwrap();
     assert_eq!(q, u);
     let mut f = [0.; 3];
-    euler_2d_into(
-        s,
-        Euler2D {
+    euler_plane_into(
+        View::new(&[1.1f64, 2., 3.], s).unwrap(),
+        EulerPlane {
             center: [0.; 2],
             radians: 0.,
             translation: [-0.5, 0.],
             inverse: false,
         },
         Nearest,
-        &[1.1f64, 2., 3.],
-        &mut f,
+        ViewMut::new(&mut f, s).unwrap(),
     )
     .unwrap();
     assert_eq!(f, [1.1, 2., 3.]);
@@ -78,13 +119,13 @@ fn borrowed_signed_distance() {
             let mut out = [[99.; 7]; 2];
             let mut views = out.each_mut().map(|p| &mut p[..6]);
             signed_distance_slab_into(
+                &planes[z.saturating_sub(2)..7.min(end + 2)],
                 shape,
                 2,
                 z as u64,
-                &planes[z.saturating_sub(2)..7.min(end + 2)],
-                &mut views[..end - z],
                 &mut f,
                 &mut line,
+                &mut views[..end - z],
             )
             .unwrap();
             for (i, p) in out[..end - z].iter().enumerate() {
@@ -103,23 +144,23 @@ fn borrowed_signed_distance() {
     assert_eq!((f[n], line[l]), (-3., -4.));
     let mut out = [77.; 6];
     assert!(signed_distance_slab_into(
+        &planes[1..5],
         shape,
         2,
         3,
-        &planes[1..5],
-        &mut [&mut out],
         &mut f,
-        &mut line
+        &mut line,
+        &mut [&mut out]
     )
     .is_err());
     assert!(signed_distance_slab_into(
+        &planes[1..6],
         shape,
         2,
         3,
-        &planes[1..6],
-        &mut [&mut out],
         &mut f[..29],
-        &mut line
+        &mut line,
+        &mut [&mut out]
     )
     .is_err());
     assert_eq!(out, [77.; 6]);
@@ -155,38 +196,30 @@ fn stencil_composition() {
             let planes = pixels.chunks_exact(w * h).collect::<Vec<_>>();
             for z in 0..d {
                 let slab = &planes[z.saturating_sub(1)..(z + 2).min(d)];
-                let mut g = vec![vec![0.; h * w]; 3];
-                let mut m = vec![vec![0.; h * w]; 6];
+                let src = chunkprocessing::PlaneWindow::new(
+                    chunkprocessing::Shape::new(s.map(|n| n as u64)).unwrap(),
+                    z.saturating_sub(1),
+                    slab,
+                )
+                .unwrap();
+                let mut g: [Vec<f32>; 3] = std::array::from_fn(|_| vec![0.; h * w]);
+                let mut hessian =
+                    SymmetricMatrix3::from_array(std::array::from_fn(|_| vec![0.; h * w]));
                 let mut l = vec![0.; h * w];
-                gradient_plane_into(
-                    s,
-                    z,
-                    slab,
-                    g.iter_mut()
-                        .map(Vec::as_mut_slice)
-                        .collect::<Vec<_>>()
-                        .try_into()
-                        .unwrap(),
-                )
-                .unwrap();
-                hessian_plane_into(
-                    s,
-                    z,
-                    slab,
-                    m.iter_mut()
-                        .map(Vec::as_mut_slice)
-                        .collect::<Vec<_>>()
-                        .try_into()
-                        .unwrap(),
-                )
-                .unwrap();
-                laplacian_plane_into(s, z, slab, [&mut l]).unwrap();
+                gradient_plane_into(src, z, Vector3(g.each_mut().map(Vec::as_mut_slice))).unwrap();
+                hessian_plane_into(src, z, hessian.as_mut_slices()).unwrap();
+                let m = hessian.into_array();
+                laplacian_plane_into(src, z, [&mut l]).unwrap();
                 let axis = |p: &[&[f32]], a: Axis, second: bool| {
                     let mut r = vec![0.; h * w];
                     convolve_axis_plane_into(
-                        s,
+                        chunkprocessing::PlaneWindow::new(
+                            chunkprocessing::Shape::new(s.map(|n| n as u64)).unwrap(),
+                            if a == Axis::Z { z.saturating_sub(1) } else { z },
+                            p,
+                        )
+                        .unwrap(),
                         z,
-                        p,
                         a,
                         if second {
                             &[1., -2., 1.]
@@ -227,7 +260,8 @@ fn stencil_composition() {
                         m.iter().map(|p| p[j]).collect::<Vec<_>>(),
                         [2., 1., 2., 4., 3., 6.]
                     );
-                    assert_eq!(g[0][j], -14.);
+                    // d/dx = 2x + y + 2z + 4.
+                    assert_eq!(g[0][j], 14.);
                 }
             }
         }
@@ -239,18 +273,20 @@ fn additive_counts() {
     let mut bins = vec![0; 65536];
     bins[0] = 4;
     for _ in 0..2 {
-        accumulate_histogram_into(&[i16::MIN, -1, 0, i16::MAX], &mut bins).unwrap();
+        line(&[i16::MIN, -1, 0, i16::MAX])
+            .accumulate_histogram_into(&mut bins)
+            .unwrap();
     }
     assert_eq!(
         [bins[0], bins[32767], bins[32768], bins[65535]],
         [6, 2, 2, 2]
     );
-    accumulate_histogram_into::<i16>(&[], &mut bins).unwrap();
+    assert_eq!(Shape::new([0]), Err(ImageError::Extent));
     bins[1] = u64::MAX;
     assert_eq!(
-        accumulate_histogram_into(&[1u16], &mut bins),
+        line(&[1u16]).accumulate_histogram_into(&mut bins),
         Err(ImageError::Overflow)
     );
-    assert!(accumulate_histogram_into(&[1u8], &mut bins).is_err());
+    assert!(line(&[1u8]).accumulate_histogram_into(&mut bins).is_err());
     assert_eq!(bins[1], u64::MAX);
 }

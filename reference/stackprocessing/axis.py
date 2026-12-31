@@ -46,10 +46,11 @@ def main():
         baseline(pointers, outputs, taps.ctypes.data, w, h, d, taps.size, 0, d)
         actual = np.empty_like(src)
         r = taps.size//2 if axis == "z" else 0
+        kernel = np.flip(taps).copy()  # C++ takes sampling-order coefficients.
         for z, dst in enumerate(actual):
             indices = range(max(0, z-r), min(d, z+r+1))
             table = (Plane*len(indices))(*(Plane(pointers[i], h*w, i) for i in indices))
-            status = candidate(d, h, w, z, table, len(table), code, taps.ctypes.data,
+            status = candidate(d, h, w, z, table, len(table), code, kernel.ctypes.data,
                                taps.size, dst.ctypes.data, dst.size)
             if status:
                 raise RuntimeError(status)

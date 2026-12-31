@@ -1,6 +1,6 @@
 //! D3. The diagnostic uses an independently gathered and fully sorted box.
 //! Mirror pivot order and face rotation to count how selection is resolved.
-use chunkprocessing::{filters::median_into, ImageView, ImageViewMut, Shape, Window};
+use chunkprocessing::{median::median_windowed_into, Shape, View, ViewMut, Window};
 use std::fs::File;
 use std::io::{BufReader, BufWriter, Read, Write};
 use std::time::Instant;
@@ -123,18 +123,12 @@ fn main() {
             planes.push(p);
         }
     }
-    let dims = [N as u64; 3];
-    let shape = Shape::new(dims).unwrap();
-    let one = [1, N as u64, N as u64];
+    let shape = Shape::new([N as u64; 3]).unwrap();
+    let one = Shape::new([1, N as u64, N as u64]).unwrap();
     let views: Vec<_> = planes
         .iter()
         .enumerate()
-        .map(|(i, p)| {
-            ImageView::new(p, one)
-                .unwrap()
-                .at([i as u64, 0, 0])
-                .unwrap()
-        })
+        .map(|(i, p)| View::new(p, one).unwrap().at([i as u64, 0, 0]).unwrap())
         .collect();
     let mut dst = vec![0f32; N * A];
     let mut scratch = [0f32; 125];
@@ -144,31 +138,23 @@ fn main() {
             for (z, p) in dst.chunks_exact_mut(A).enumerate() {
                 let src =
                     Window::slabs(shape, 0, &views[z.saturating_sub(2)..(z + 3).min(N)]).unwrap();
-                median_into(
+                median_windowed_into(
                     src,
                     2,
-                    ImageViewMut::new(p, one)
-                        .unwrap()
-                        .at([z as u64, 0, 0])
-                        .unwrap(),
                     &mut scratch,
+                    ViewMut::new(p, one).unwrap().at([z as u64, 0, 0]).unwrap(),
                 )
                 .unwrap();
             }
         } else {
             let src = if route == "volume" {
-                Window::whole(&dense, dims)
+                Window::whole(&dense, shape)
             } else {
                 Window::slabs(shape, 0, &views)
             }
             .unwrap();
-            median_into(
-                src,
-                2,
-                ImageViewMut::new(&mut dst, dims).unwrap(),
-                &mut scratch,
-            )
-            .unwrap();
+            median_windowed_into(src, 2, &mut scratch, ViewMut::new(&mut dst, shape).unwrap())
+                .unwrap();
         }
         let ns = start.elapsed().as_nanos();
         let mut digest = 0u64;

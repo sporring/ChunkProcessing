@@ -61,7 +61,7 @@ class Integer64(unittest.TestCase):
             self.assertEqual(dst.ravel().tolist(), [B + 1, B + 2, B + 2])
             self.assertIs(cp.minimum_into(src, dst), dst)
             self.assertEqual(dst.ravel().tolist(), [B] * 3)
-            cp.median_into(src, 1, dst, mode="reflect", scratch=np.empty(3, t))
+            cp.median_into(src, 1, dst, boundary="reflect", scratch=np.empty(3, t))
             self.assertEqual(dst.ravel().tolist(), [B + 1, B + 1, B + 2])
             with self.assertRaises(ValueError):
                 cp.median_into(src, 1, dst, scratch=np.empty(2, t))

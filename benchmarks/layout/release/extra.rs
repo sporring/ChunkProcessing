@@ -1,8 +1,9 @@
 //! Additional pilot and independent six-face flood-fill oracle.
+use chunkprocessing::Shape;
 use chunkprocessing::{
-    filters::median_into,
-    objects::{connected_components_into, label_workspace_len},
-    ImageViewMut, Window,
+    median::median_windowed_into,
+    morphology::{connected_components_windowed_into, label_workspace_len},
+    ViewMut, Window,
 };
 use std::fs::File;
 use std::io::{BufReader, BufWriter, Read, Write};
@@ -35,7 +36,7 @@ fn flood(mask: &[u8], n: usize, out: &mut [u32]) {
 fn main() {
     let args: Vec<_> = std::env::args().collect();
     let n: usize = args[2].parse().unwrap();
-    let dims = [n as u64; 3];
+    let dims = Shape::new([n as u64; 3]).unwrap();
     let rounds: usize = args[5].parse().unwrap();
     let mut output = BufWriter::new(File::create(&args[4]).unwrap());
     if args[1] == "median" {
@@ -50,11 +51,11 @@ fn main() {
         let mut scratch = [0f32; 125];
         for _ in 0..rounds {
             let t = Instant::now();
-            median_into(
+            median_windowed_into(
                 Window::whole(&data, dims).unwrap(),
                 2,
-                ImageViewMut::new(&mut dst, dims).unwrap(),
                 &mut scratch,
+                ViewMut::new(&mut dst, dims).unwrap(),
             )
             .unwrap();
             println!("ms {}", t.elapsed().as_secs_f64() * 1000.);
@@ -73,7 +74,12 @@ fn main() {
             let mut scratch = vec![0u32; label_workspace_len(mask.shape()).unwrap()];
             for _ in 0..rounds {
                 let t = Instant::now();
-                connected_components_into(mask, &mut dst, &mut scratch).unwrap();
+                connected_components_windowed_into(
+                    mask,
+                    &mut scratch,
+                    ViewMut::new(&mut dst, mask.shape()).unwrap(),
+                )
+                .unwrap();
                 println!("ms {}", t.elapsed().as_secs_f64() * 1000.);
             }
         }

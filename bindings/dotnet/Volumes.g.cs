@@ -8,10 +8,61 @@ public static unsafe partial class Native
 {
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_gaussian_mode_volume_u8(
+        ulong shapeDepth, ulong shapeHeight, ulong shapeWidth, byte* src, ulong srcLength,
+        double* sigma, ulong* radius, byte boundary, double cval, byte* dst, ulong dstLength,
+        byte* scratch, ulong scratchLength);
+    /// <summary>Smooth the volume with a Gaussian filter in ZYX order using Float64 sums and zero exterior by default. Supply three scales in samples. Zero skips an axis. Radius defaults to floor(4*sigma + 0.5). Integer results truncate toward zero after each pass. Provide one XY scratch plane per active axis after the first.</summary>
+    /// <param name="shape">Logical depth, height and width. X varies fastest.</param>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="sigma">Three nonnegative standard deviations in ZYX sample units. Zero skips an axis.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
+    /// <param name="scratch">One XY plane per active axis after the first, in the sample type.</param>
+    /// <param name="radius">Three ZYX half widths, or an empty span for automatic support.</param>
+    /// <param name="boundary">Physical edge rule. Defaults to zero. Periodic wraps to the opposite edge.</param>
+    /// <param name="cval">Exterior sample for Boundary.Constant. Other rules ignore it.</param>
+    public static void GaussianZyxInto(
+        Shape3 shape, ReadOnlySpan<byte> src, ReadOnlySpan<double> sigma, Span<byte> dst,
+        Span<byte> scratch, ReadOnlySpan<ulong> radius = default, Boundary boundary = Boundary.Zero,
+        double cval = 0)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        if (sigma.Length != 3 || radius.Length is not (0 or 3)) throw new ArgumentException("Expected ZYX triples.");
+        fixed (byte* psrc = src)
+        fixed (double* psigma = sigma)
+        fixed (ulong* pradius = radius)
+        fixed (byte* pdst = dst)
+        fixed (byte* pscratch = scratch)
+            Check(cp_v1_gaussian_mode_volume_u8(
+                shape.Depth, shape.Height, shape.Width, psrc, (ulong)src.Length, psigma, pradius,
+                ArrayBoundary(boundary), cval, pdst, (ulong)dst.Length, pscratch, (ulong)scratch.Length));
+    }
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_threshold_array_u8(
+        byte* src, ulong srcLength, byte level, byte inclusive, byte* dst, ulong dstLength);
+    /// <summary>Write byte 1 for samples greater than or equal to level and 0 otherwise.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="level">Inclusive lower bound for foreground in the input type.</param>
+    /// <param name="dst">One byte per input sample, zero or one.</param>
+    public static void ThresholdInto(
+        ReadOnlySpan<byte> src, byte level, Span<byte> dst)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        fixed (byte* psrc = src)
+        fixed (byte* pdst = dst)
+            Check(cp_v1_threshold_array_u8(
+                psrc, (ulong)src.Length, level, 1, pdst, (ulong)dst.Length));
+    }
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     private static extern int cp_v1_minimum_volume_u8(
         ulong shapeDepth, ulong shapeHeight, ulong shapeWidth, byte* src, ulong srcLength, byte* dst,
         ulong dstLength);
     /// <summary>Write the reflected 3×3×3 minimum of a dense ZYX volume.</summary>
+    /// <param name="shape">Logical depth, height and width. X varies fastest.</param>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void MinimumInto(
         Shape3 shape, ReadOnlySpan<byte> src, Span<byte> dst)
     {
@@ -27,6 +78,9 @@ public static unsafe partial class Native
         ulong shapeDepth, ulong shapeHeight, ulong shapeWidth, byte* src, ulong srcLength, byte* dst,
         ulong dstLength);
     /// <summary>Write the reflected 3×3×3 maximum of a dense ZYX volume.</summary>
+    /// <param name="shape">Logical depth, height and width. X varies fastest.</param>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void MaximumInto(
         Shape3 shape, ReadOnlySpan<byte> src, Span<byte> dst)
     {
@@ -40,19 +94,31 @@ public static unsafe partial class Native
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     private static extern int cp_v1_median_volume_u8(
         ulong shapeDepth, ulong shapeHeight, ulong shapeWidth, byte* src, ulong srcLength,
-        uint radius, byte reflect, byte* dst, ulong dstLength, byte* scratch, ulong scratchLength);
-    /// <summary>Select the median with zero or reflected exterior. Supply at least (2r+1)^k scratch elements for k nonsingleton axes. See MedianPreferredScratchLength for optional integer workspace.</summary>
+        uint radius, byte boundary, byte* dst, ulong dstLength, byte* scratch, ulong scratchLength);
+    /// <summary>Replace each voxel with its neighborhood median using the selected boundary rule. Supply at least (2r+1)^k scratch elements for k nonsingleton axes. See MedianPreferredScratchLength for optional integer workspace.</summary>
+    /// <param name="shape">Logical depth, height and width. X varies fastest.</param>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="radius">Nonnegative support on either side of the center on each active axis.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
+    /// <param name="scratch">At least (2 × radius + 1)^k elements, where k excludes singleton dimensions.</param>
+    /// <param name="boundary">Physical edge rule. Defaults to zero. Periodic wraps to the opposite edge.</param>
+    /// <param name="cval">Exterior sample for Boundary.Constant. Other rules ignore it.</param>
     public static void MedianInto(
         Shape3 shape, ReadOnlySpan<byte> src, uint radius, Span<byte> dst, Span<byte> scratch,
-        bool reflect = false)
+        Boundary boundary = Boundary.Zero, byte cval = 0)
     {
         if (!IsAvailable) throw new PlatformNotSupportedException();
+        if (boundary == Boundary.Constant)
+        {
+            MedianConstant(shape, src, radius, dst, scratch, cval);
+            return;
+        }
         fixed (byte* psrc = src)
         fixed (byte* pdst = dst)
         fixed (byte* pscratch = scratch)
             Check(cp_v1_median_volume_u8(
-                shape.Depth, shape.Height, shape.Width, psrc, (ulong)src.Length, radius,
-                (byte)(reflect ? 1 : 0), pdst, (ulong)dst.Length, pscratch, (ulong)scratch.Length));
+                shape.Depth, shape.Height, shape.Width, psrc, (ulong)src.Length, radius, (byte)boundary,
+                pdst, (ulong)dst.Length, pscratch, (ulong)scratch.Length));
     }
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
@@ -61,6 +127,11 @@ public static unsafe partial class Native
         ulong outputDepth, ulong outputHeight, ulong outputWidth, byte linear, byte* dst,
         ulong dstLength);
     /// <summary>Resize a dense ZYX volume with aligned endpoints, using linear or nearest interpolation.</summary>
+    /// <param name="shape">Logical depth, height and width. X varies fastest.</param>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="output">Destination dimensions. Supply exactly this many samples in dst.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
+    /// <param name="linear">True interpolates adjacent samples. False selects the nearest sample.</param>
     public static void ResizeInto(
         Shape3 shape, ReadOnlySpan<byte> src, Shape3 output, Span<byte> dst, bool linear = true)
     {
@@ -77,12 +148,24 @@ public static unsafe partial class Native
         ulong shapeDepth, ulong shapeHeight, ulong shapeWidth, byte* src, ulong srcLength,
         ulong kernelDepth, ulong kernelHeight, ulong kernelWidth, float* weights,
         ulong weightsLength, byte* dst, ulong dstLength);
-    /// <summary>Apply an odd ZYX kernel in stored order with zero exterior. Use disjoint source and destination spans.</summary>
+    /// <summary>Cross-correlate a volume with an odd ZYX kernel in stored order with selectable exterior. Use disjoint source and destination spans.</summary>
+    /// <param name="shape">Logical depth, height and width. X varies fastest.</param>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="kernel">Odd depth, height and width of the coefficient array.</param>
+    /// <param name="weights">Coefficients in ZYX sampling order, centered on the output sample.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
+    /// <param name="boundary">Physical edge rule. Defaults to zero. Periodic wraps to the opposite edge.</param>
+    /// <param name="cval">Exterior sample for Boundary.Constant. Other rules ignore it.</param>
     public static void CorrelateInto(
         Shape3 shape, ReadOnlySpan<byte> src, Shape3 kernel, ReadOnlySpan<float> weights,
-        Span<byte> dst)
+        Span<byte> dst, Boundary boundary = Boundary.Zero, double cval = 0)
     {
         if (!IsAvailable) throw new PlatformNotSupportedException();
+        if (boundary != Boundary.Zero)
+        {
+            CorrelateBoundary(shape, src, kernel, weights, dst, boundary, cval);
+            return;
+        }
         fixed (byte* psrc = src)
         fixed (float* pweights = weights)
         fixed (byte* pdst = dst)
@@ -92,31 +175,17 @@ public static unsafe partial class Native
     }
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
-    private static extern int cp_v1_gaussian_volume_u8(
-        ulong shapeDepth, ulong shapeHeight, ulong shapeWidth, byte* src, ulong srcLength,
-        double* sigma, ulong* radius, byte* dst, ulong dstLength, byte* scratch, ulong scratchLength);
-    /// <summary>Smooth in ZYX order with reflection. Provide three scales and one XY scratch plane per active axis after the first.</summary>
-    public static void GaussianZyxInto(
-        Shape3 shape, ReadOnlySpan<byte> src, ReadOnlySpan<double> sigma, Span<byte> dst,
-        Span<byte> scratch, ReadOnlySpan<ulong> radius = default)
-    {
-        if (!IsAvailable) throw new PlatformNotSupportedException();
-        if (sigma.Length != 3 || radius.Length is not (0 or 3)) throw new ArgumentException("Expected ZYX triples.");
-        fixed (byte* psrc = src)
-        fixed (double* psigma = sigma)
-        fixed (ulong* pradius = radius)
-        fixed (byte* pdst = dst)
-        fixed (byte* pscratch = scratch)
-            Check(cp_v1_gaussian_volume_u8(
-                shape.Depth, shape.Height, shape.Width, psrc, (ulong)src.Length, psigma, pradius, pdst,
-                (ulong)dst.Length, pscratch, (ulong)scratch.Length));
-    }
-
-    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     private static extern int cp_v1_resample2d_u8(
         ulong inputHeight, ulong inputWidth, ulong outputHeight, ulong outputWidth, double sx,
         double sy, int mode, byte* src, ulong srcLength, byte* dst, ulong dstLength);
     /// <summary>Resample one XY plane at the requested spacing with nearest or linear interpolation.</summary>
+    /// <param name="input">Source plane dimensions in rows and columns.</param>
+    /// <param name="output">Destination dimensions. Supply exactly this many samples in dst.</param>
+    /// <param name="sx">Horizontal sampling step in source pixels.</param>
+    /// <param name="sy">Vertical sampling step in source pixels.</param>
+    /// <param name="mode">Nearest sample or linear interpolation.</param>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void Resample2DInto(
         Shape2 input, Shape2 output, double sx, double sy, Interpolation mode,
         ReadOnlySpan<byte> src, Span<byte> dst)
@@ -135,6 +204,15 @@ public static unsafe partial class Native
         double sy, double zFraction, int mode, byte* lower, ulong lowerLength, byte* upper,
         ulong upperLength, byte* dst, ulong dstLength);
     /// <summary>Resample two XY planes and interpolate at zFraction between them.</summary>
+    /// <param name="input">Source plane dimensions in rows and columns.</param>
+    /// <param name="output">Destination dimensions. Supply exactly this many samples in dst.</param>
+    /// <param name="sx">Horizontal sampling step in source pixels.</param>
+    /// <param name="sy">Vertical sampling step in source pixels.</param>
+    /// <param name="zFraction">Interpolation weight of the upper plane, from zero to one.</param>
+    /// <param name="mode">Nearest sample or linear interpolation.</param>
+    /// <param name="lower">First source plane, with the dimensions given by input.</param>
+    /// <param name="upper">Second source plane, with the same dimensions as lower.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void ResizePairInto(
         Shape2 input, Shape2 output, double sx, double sy, double zFraction, Interpolation mode,
         ReadOnlySpan<byte> lower, ReadOnlySpan<byte> upper, Span<byte> dst)
@@ -153,6 +231,16 @@ public static unsafe partial class Native
         ulong shapeHeight, ulong shapeWidth, double cx, double cy, double radians, double dx,
         double dy, byte inverse, int mode, byte* src, ulong srcLength, byte* dst, ulong dstLength);
     /// <summary>Rotate about (cx, cy) in radians and translate by (dx, dy), optionally inverting the transform.</summary>
+    /// <param name="shape">Logical depth, height and width. X varies fastest.</param>
+    /// <param name="cx">Horizontal rotation center in pixels.</param>
+    /// <param name="cy">Vertical rotation center in pixels.</param>
+    /// <param name="radians">Rotation angle in radians.</param>
+    /// <param name="dx">Horizontal translation in pixels.</param>
+    /// <param name="dy">Vertical translation in pixels.</param>
+    /// <param name="inverse">Apply the inverse of the specified transform when true.</param>
+    /// <param name="mode">Nearest sample or linear interpolation.</param>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void Euler2DInto(
         Shape2 shape, double cx, double cy, double radians, double dx, double dy, bool inverse,
         Interpolation mode, ReadOnlySpan<byte> src, Span<byte> dst)
@@ -166,9 +254,43 @@ public static unsafe partial class Native
     }
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_gaussian_mode_volume_i8(
+        ulong shapeDepth, ulong shapeHeight, ulong shapeWidth, sbyte* src, ulong srcLength,
+        double* sigma, ulong* radius, byte boundary, double cval, sbyte* dst, ulong dstLength,
+        sbyte* scratch, ulong scratchLength);
+    /// <summary>Smooth the volume with a Gaussian filter in ZYX order using Float64 sums and zero exterior by default. Supply three scales in samples. Zero skips an axis. Radius defaults to floor(4*sigma + 0.5). Integer results truncate toward zero after each pass. Provide one XY scratch plane per active axis after the first.</summary>
+    /// <param name="shape">Logical depth, height and width. X varies fastest.</param>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="sigma">Three nonnegative standard deviations in ZYX sample units. Zero skips an axis.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
+    /// <param name="scratch">One XY plane per active axis after the first, in the sample type.</param>
+    /// <param name="radius">Three ZYX half widths, or an empty span for automatic support.</param>
+    /// <param name="boundary">Physical edge rule. Defaults to zero. Periodic wraps to the opposite edge.</param>
+    /// <param name="cval">Exterior sample for Boundary.Constant. Other rules ignore it.</param>
+    public static void GaussianZyxInto(
+        Shape3 shape, ReadOnlySpan<sbyte> src, ReadOnlySpan<double> sigma, Span<sbyte> dst,
+        Span<sbyte> scratch, ReadOnlySpan<ulong> radius = default, Boundary boundary = Boundary.Zero,
+        double cval = 0)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        if (sigma.Length != 3 || radius.Length is not (0 or 3)) throw new ArgumentException("Expected ZYX triples.");
+        fixed (sbyte* psrc = src)
+        fixed (double* psigma = sigma)
+        fixed (ulong* pradius = radius)
+        fixed (sbyte* pdst = dst)
+        fixed (sbyte* pscratch = scratch)
+            Check(cp_v1_gaussian_mode_volume_i8(
+                shape.Depth, shape.Height, shape.Width, psrc, (ulong)src.Length, psigma, pradius,
+                ArrayBoundary(boundary), cval, pdst, (ulong)dst.Length, pscratch, (ulong)scratch.Length));
+    }
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     private static extern int cp_v1_threshold_array_i8(
         sbyte* src, ulong srcLength, sbyte level, byte inclusive, byte* dst, ulong dstLength);
     /// <summary>Write byte 1 for samples greater than or equal to level and 0 otherwise.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="level">Inclusive lower bound for foreground in the input type.</param>
+    /// <param name="dst">One byte per input sample, zero or one.</param>
     public static void ThresholdInto(
         ReadOnlySpan<sbyte> src, sbyte level, Span<byte> dst)
     {
@@ -184,6 +306,9 @@ public static unsafe partial class Native
         ulong shapeDepth, ulong shapeHeight, ulong shapeWidth, sbyte* src, ulong srcLength,
         sbyte* dst, ulong dstLength);
     /// <summary>Write the reflected 3×3×3 minimum of a dense ZYX volume.</summary>
+    /// <param name="shape">Logical depth, height and width. X varies fastest.</param>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void MinimumInto(
         Shape3 shape, ReadOnlySpan<sbyte> src, Span<sbyte> dst)
     {
@@ -199,6 +324,9 @@ public static unsafe partial class Native
         ulong shapeDepth, ulong shapeHeight, ulong shapeWidth, sbyte* src, ulong srcLength,
         sbyte* dst, ulong dstLength);
     /// <summary>Write the reflected 3×3×3 maximum of a dense ZYX volume.</summary>
+    /// <param name="shape">Logical depth, height and width. X varies fastest.</param>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void MaximumInto(
         Shape3 shape, ReadOnlySpan<sbyte> src, Span<sbyte> dst)
     {
@@ -212,19 +340,31 @@ public static unsafe partial class Native
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     private static extern int cp_v1_median_volume_i8(
         ulong shapeDepth, ulong shapeHeight, ulong shapeWidth, sbyte* src, ulong srcLength,
-        uint radius, byte reflect, sbyte* dst, ulong dstLength, sbyte* scratch, ulong scratchLength);
-    /// <summary>Select the median with zero or reflected exterior. Supply at least (2r+1)^k scratch elements for k nonsingleton axes. See MedianPreferredScratchLength for optional integer workspace.</summary>
+        uint radius, byte boundary, sbyte* dst, ulong dstLength, sbyte* scratch, ulong scratchLength);
+    /// <summary>Replace each voxel with its neighborhood median using the selected boundary rule. Supply at least (2r+1)^k scratch elements for k nonsingleton axes. See MedianPreferredScratchLength for optional integer workspace.</summary>
+    /// <param name="shape">Logical depth, height and width. X varies fastest.</param>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="radius">Nonnegative support on either side of the center on each active axis.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
+    /// <param name="scratch">At least (2 × radius + 1)^k elements, where k excludes singleton dimensions.</param>
+    /// <param name="boundary">Physical edge rule. Defaults to zero. Periodic wraps to the opposite edge.</param>
+    /// <param name="cval">Exterior sample for Boundary.Constant. Other rules ignore it.</param>
     public static void MedianInto(
         Shape3 shape, ReadOnlySpan<sbyte> src, uint radius, Span<sbyte> dst, Span<sbyte> scratch,
-        bool reflect = false)
+        Boundary boundary = Boundary.Zero, sbyte cval = 0)
     {
         if (!IsAvailable) throw new PlatformNotSupportedException();
+        if (boundary == Boundary.Constant)
+        {
+            MedianConstant(shape, src, radius, dst, scratch, cval);
+            return;
+        }
         fixed (sbyte* psrc = src)
         fixed (sbyte* pdst = dst)
         fixed (sbyte* pscratch = scratch)
             Check(cp_v1_median_volume_i8(
-                shape.Depth, shape.Height, shape.Width, psrc, (ulong)src.Length, radius,
-                (byte)(reflect ? 1 : 0), pdst, (ulong)dst.Length, pscratch, (ulong)scratch.Length));
+                shape.Depth, shape.Height, shape.Width, psrc, (ulong)src.Length, radius, (byte)boundary,
+                pdst, (ulong)dst.Length, pscratch, (ulong)scratch.Length));
     }
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
@@ -233,6 +373,11 @@ public static unsafe partial class Native
         ulong outputDepth, ulong outputHeight, ulong outputWidth, byte linear, sbyte* dst,
         ulong dstLength);
     /// <summary>Resize a dense ZYX volume with aligned endpoints, using linear or nearest interpolation.</summary>
+    /// <param name="shape">Logical depth, height and width. X varies fastest.</param>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="output">Destination dimensions. Supply exactly this many samples in dst.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
+    /// <param name="linear">True interpolates adjacent samples. False selects the nearest sample.</param>
     public static void ResizeInto(
         Shape3 shape, ReadOnlySpan<sbyte> src, Shape3 output, Span<sbyte> dst, bool linear = true)
     {
@@ -249,12 +394,24 @@ public static unsafe partial class Native
         ulong shapeDepth, ulong shapeHeight, ulong shapeWidth, sbyte* src, ulong srcLength,
         ulong kernelDepth, ulong kernelHeight, ulong kernelWidth, float* weights,
         ulong weightsLength, sbyte* dst, ulong dstLength);
-    /// <summary>Apply an odd ZYX kernel in stored order with zero exterior. Use disjoint source and destination spans.</summary>
+    /// <summary>Cross-correlate a volume with an odd ZYX kernel in stored order with selectable exterior. Use disjoint source and destination spans.</summary>
+    /// <param name="shape">Logical depth, height and width. X varies fastest.</param>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="kernel">Odd depth, height and width of the coefficient array.</param>
+    /// <param name="weights">Coefficients in ZYX sampling order, centered on the output sample.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
+    /// <param name="boundary">Physical edge rule. Defaults to zero. Periodic wraps to the opposite edge.</param>
+    /// <param name="cval">Exterior sample for Boundary.Constant. Other rules ignore it.</param>
     public static void CorrelateInto(
         Shape3 shape, ReadOnlySpan<sbyte> src, Shape3 kernel, ReadOnlySpan<float> weights,
-        Span<sbyte> dst)
+        Span<sbyte> dst, Boundary boundary = Boundary.Zero, double cval = 0)
     {
         if (!IsAvailable) throw new PlatformNotSupportedException();
+        if (boundary != Boundary.Zero)
+        {
+            CorrelateBoundary(shape, src, kernel, weights, dst, boundary, cval);
+            return;
+        }
         fixed (sbyte* psrc = src)
         fixed (float* pweights = weights)
         fixed (sbyte* pdst = dst)
@@ -264,32 +421,17 @@ public static unsafe partial class Native
     }
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
-    private static extern int cp_v1_gaussian_volume_i8(
-        ulong shapeDepth, ulong shapeHeight, ulong shapeWidth, sbyte* src, ulong srcLength,
-        double* sigma, ulong* radius, sbyte* dst, ulong dstLength, sbyte* scratch,
-        ulong scratchLength);
-    /// <summary>Smooth in ZYX order with reflection. Provide three scales and one XY scratch plane per active axis after the first.</summary>
-    public static void GaussianZyxInto(
-        Shape3 shape, ReadOnlySpan<sbyte> src, ReadOnlySpan<double> sigma, Span<sbyte> dst,
-        Span<sbyte> scratch, ReadOnlySpan<ulong> radius = default)
-    {
-        if (!IsAvailable) throw new PlatformNotSupportedException();
-        if (sigma.Length != 3 || radius.Length is not (0 or 3)) throw new ArgumentException("Expected ZYX triples.");
-        fixed (sbyte* psrc = src)
-        fixed (double* psigma = sigma)
-        fixed (ulong* pradius = radius)
-        fixed (sbyte* pdst = dst)
-        fixed (sbyte* pscratch = scratch)
-            Check(cp_v1_gaussian_volume_i8(
-                shape.Depth, shape.Height, shape.Width, psrc, (ulong)src.Length, psigma, pradius, pdst,
-                (ulong)dst.Length, pscratch, (ulong)scratch.Length));
-    }
-
-    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     private static extern int cp_v1_resample2d_i8(
         ulong inputHeight, ulong inputWidth, ulong outputHeight, ulong outputWidth, double sx,
         double sy, int mode, sbyte* src, ulong srcLength, sbyte* dst, ulong dstLength);
     /// <summary>Resample one XY plane at the requested spacing with nearest or linear interpolation.</summary>
+    /// <param name="input">Source plane dimensions in rows and columns.</param>
+    /// <param name="output">Destination dimensions. Supply exactly this many samples in dst.</param>
+    /// <param name="sx">Horizontal sampling step in source pixels.</param>
+    /// <param name="sy">Vertical sampling step in source pixels.</param>
+    /// <param name="mode">Nearest sample or linear interpolation.</param>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void Resample2DInto(
         Shape2 input, Shape2 output, double sx, double sy, Interpolation mode,
         ReadOnlySpan<sbyte> src, Span<sbyte> dst)
@@ -308,6 +450,15 @@ public static unsafe partial class Native
         double sy, double zFraction, int mode, sbyte* lower, ulong lowerLength, sbyte* upper,
         ulong upperLength, sbyte* dst, ulong dstLength);
     /// <summary>Resample two XY planes and interpolate at zFraction between them.</summary>
+    /// <param name="input">Source plane dimensions in rows and columns.</param>
+    /// <param name="output">Destination dimensions. Supply exactly this many samples in dst.</param>
+    /// <param name="sx">Horizontal sampling step in source pixels.</param>
+    /// <param name="sy">Vertical sampling step in source pixels.</param>
+    /// <param name="zFraction">Interpolation weight of the upper plane, from zero to one.</param>
+    /// <param name="mode">Nearest sample or linear interpolation.</param>
+    /// <param name="lower">First source plane, with the dimensions given by input.</param>
+    /// <param name="upper">Second source plane, with the same dimensions as lower.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void ResizePairInto(
         Shape2 input, Shape2 output, double sx, double sy, double zFraction, Interpolation mode,
         ReadOnlySpan<sbyte> lower, ReadOnlySpan<sbyte> upper, Span<sbyte> dst)
@@ -326,6 +477,16 @@ public static unsafe partial class Native
         ulong shapeHeight, ulong shapeWidth, double cx, double cy, double radians, double dx,
         double dy, byte inverse, int mode, sbyte* src, ulong srcLength, sbyte* dst, ulong dstLength);
     /// <summary>Rotate about (cx, cy) in radians and translate by (dx, dy), optionally inverting the transform.</summary>
+    /// <param name="shape">Logical depth, height and width. X varies fastest.</param>
+    /// <param name="cx">Horizontal rotation center in pixels.</param>
+    /// <param name="cy">Vertical rotation center in pixels.</param>
+    /// <param name="radians">Rotation angle in radians.</param>
+    /// <param name="dx">Horizontal translation in pixels.</param>
+    /// <param name="dy">Vertical translation in pixels.</param>
+    /// <param name="inverse">Apply the inverse of the specified transform when true.</param>
+    /// <param name="mode">Nearest sample or linear interpolation.</param>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void Euler2DInto(
         Shape2 shape, double cx, double cy, double radians, double dx, double dy, bool inverse,
         Interpolation mode, ReadOnlySpan<sbyte> src, Span<sbyte> dst)
@@ -339,10 +500,62 @@ public static unsafe partial class Native
     }
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_gaussian_mode_volume_u16(
+        ulong shapeDepth, ulong shapeHeight, ulong shapeWidth, ushort* src, ulong srcLength,
+        double* sigma, ulong* radius, byte boundary, double cval, ushort* dst, ulong dstLength,
+        ushort* scratch, ulong scratchLength);
+    /// <summary>Smooth the volume with a Gaussian filter in ZYX order using Float64 sums and zero exterior by default. Supply three scales in samples. Zero skips an axis. Radius defaults to floor(4*sigma + 0.5). Integer results truncate toward zero after each pass. Provide one XY scratch plane per active axis after the first.</summary>
+    /// <param name="shape">Logical depth, height and width. X varies fastest.</param>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="sigma">Three nonnegative standard deviations in ZYX sample units. Zero skips an axis.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
+    /// <param name="scratch">One XY plane per active axis after the first, in the sample type.</param>
+    /// <param name="radius">Three ZYX half widths, or an empty span for automatic support.</param>
+    /// <param name="boundary">Physical edge rule. Defaults to zero. Periodic wraps to the opposite edge.</param>
+    /// <param name="cval">Exterior sample for Boundary.Constant. Other rules ignore it.</param>
+    public static void GaussianZyxInto(
+        Shape3 shape, ReadOnlySpan<ushort> src, ReadOnlySpan<double> sigma, Span<ushort> dst,
+        Span<ushort> scratch, ReadOnlySpan<ulong> radius = default,
+        Boundary boundary = Boundary.Zero, double cval = 0)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        if (sigma.Length != 3 || radius.Length is not (0 or 3)) throw new ArgumentException("Expected ZYX triples.");
+        fixed (ushort* psrc = src)
+        fixed (double* psigma = sigma)
+        fixed (ulong* pradius = radius)
+        fixed (ushort* pdst = dst)
+        fixed (ushort* pscratch = scratch)
+            Check(cp_v1_gaussian_mode_volume_u16(
+                shape.Depth, shape.Height, shape.Width, psrc, (ulong)src.Length, psigma, pradius,
+                ArrayBoundary(boundary), cval, pdst, (ulong)dst.Length, pscratch, (ulong)scratch.Length));
+    }
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_threshold(
+        ushort* input, ulong inputLength, ushort level, byte inclusive, byte* output,
+        ulong outputLength);
+    /// <summary>Write byte 1 for samples greater than or equal to level and 0 otherwise.</summary>
+    /// <param name="input">Active input samples.</param>
+    /// <param name="level">Inclusive lower bound for foreground in the input type.</param>
+    /// <param name="output">One byte per input sample, zero or one.</param>
+    public static void ThresholdInto(
+        ReadOnlySpan<ushort> input, ushort level, Span<byte> output)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        fixed (ushort* pinput = input)
+        fixed (byte* poutput = output)
+            Check(cp_v1_threshold(
+                pinput, (ulong)input.Length, level, 1, poutput, (ulong)output.Length));
+    }
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     private static extern int cp_v1_minimum_volume_u16(
         ulong shapeDepth, ulong shapeHeight, ulong shapeWidth, ushort* src, ulong srcLength,
         ushort* dst, ulong dstLength);
     /// <summary>Write the reflected 3×3×3 minimum of a dense ZYX volume.</summary>
+    /// <param name="shape">Logical depth, height and width. X varies fastest.</param>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void MinimumInto(
         Shape3 shape, ReadOnlySpan<ushort> src, Span<ushort> dst)
     {
@@ -358,6 +571,9 @@ public static unsafe partial class Native
         ulong shapeDepth, ulong shapeHeight, ulong shapeWidth, ushort* src, ulong srcLength,
         ushort* dst, ulong dstLength);
     /// <summary>Write the reflected 3×3×3 maximum of a dense ZYX volume.</summary>
+    /// <param name="shape">Logical depth, height and width. X varies fastest.</param>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void MaximumInto(
         Shape3 shape, ReadOnlySpan<ushort> src, Span<ushort> dst)
     {
@@ -371,20 +587,32 @@ public static unsafe partial class Native
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     private static extern int cp_v1_median_volume_u16(
         ulong shapeDepth, ulong shapeHeight, ulong shapeWidth, ushort* src, ulong srcLength,
-        uint radius, byte reflect, ushort* dst, ulong dstLength, ushort* scratch,
+        uint radius, byte boundary, ushort* dst, ulong dstLength, ushort* scratch,
         ulong scratchLength);
-    /// <summary>Select the median with zero or reflected exterior. Supply at least (2r+1)^k scratch elements for k nonsingleton axes. See MedianPreferredScratchLength for optional integer workspace.</summary>
+    /// <summary>Replace each voxel with its neighborhood median using the selected boundary rule. Supply at least (2r+1)^k scratch elements for k nonsingleton axes. See MedianPreferredScratchLength for optional integer workspace.</summary>
+    /// <param name="shape">Logical depth, height and width. X varies fastest.</param>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="radius">Nonnegative support on either side of the center on each active axis.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
+    /// <param name="scratch">At least (2 × radius + 1)^k elements, where k excludes singleton dimensions.</param>
+    /// <param name="boundary">Physical edge rule. Defaults to zero. Periodic wraps to the opposite edge.</param>
+    /// <param name="cval">Exterior sample for Boundary.Constant. Other rules ignore it.</param>
     public static void MedianInto(
         Shape3 shape, ReadOnlySpan<ushort> src, uint radius, Span<ushort> dst, Span<ushort> scratch,
-        bool reflect = false)
+        Boundary boundary = Boundary.Zero, ushort cval = 0)
     {
         if (!IsAvailable) throw new PlatformNotSupportedException();
+        if (boundary == Boundary.Constant)
+        {
+            MedianConstant(shape, src, radius, dst, scratch, cval);
+            return;
+        }
         fixed (ushort* psrc = src)
         fixed (ushort* pdst = dst)
         fixed (ushort* pscratch = scratch)
             Check(cp_v1_median_volume_u16(
-                shape.Depth, shape.Height, shape.Width, psrc, (ulong)src.Length, radius,
-                (byte)(reflect ? 1 : 0), pdst, (ulong)dst.Length, pscratch, (ulong)scratch.Length));
+                shape.Depth, shape.Height, shape.Width, psrc, (ulong)src.Length, radius, (byte)boundary,
+                pdst, (ulong)dst.Length, pscratch, (ulong)scratch.Length));
     }
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
@@ -393,6 +621,11 @@ public static unsafe partial class Native
         ulong outputDepth, ulong outputHeight, ulong outputWidth, byte linear, ushort* dst,
         ulong dstLength);
     /// <summary>Resize a dense ZYX volume with aligned endpoints, using linear or nearest interpolation.</summary>
+    /// <param name="shape">Logical depth, height and width. X varies fastest.</param>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="output">Destination dimensions. Supply exactly this many samples in dst.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
+    /// <param name="linear">True interpolates adjacent samples. False selects the nearest sample.</param>
     public static void ResizeInto(
         Shape3 shape, ReadOnlySpan<ushort> src, Shape3 output, Span<ushort> dst, bool linear = true)
     {
@@ -409,12 +642,24 @@ public static unsafe partial class Native
         ulong shapeDepth, ulong shapeHeight, ulong shapeWidth, ushort* src, ulong srcLength,
         ulong kernelDepth, ulong kernelHeight, ulong kernelWidth, float* weights,
         ulong weightsLength, ushort* dst, ulong dstLength);
-    /// <summary>Apply an odd ZYX kernel in stored order with zero exterior. Use disjoint source and destination spans.</summary>
+    /// <summary>Cross-correlate a volume with an odd ZYX kernel in stored order with selectable exterior. Use disjoint source and destination spans.</summary>
+    /// <param name="shape">Logical depth, height and width. X varies fastest.</param>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="kernel">Odd depth, height and width of the coefficient array.</param>
+    /// <param name="weights">Coefficients in ZYX sampling order, centered on the output sample.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
+    /// <param name="boundary">Physical edge rule. Defaults to zero. Periodic wraps to the opposite edge.</param>
+    /// <param name="cval">Exterior sample for Boundary.Constant. Other rules ignore it.</param>
     public static void CorrelateInto(
         Shape3 shape, ReadOnlySpan<ushort> src, Shape3 kernel, ReadOnlySpan<float> weights,
-        Span<ushort> dst)
+        Span<ushort> dst, Boundary boundary = Boundary.Zero, double cval = 0)
     {
         if (!IsAvailable) throw new PlatformNotSupportedException();
+        if (boundary != Boundary.Zero)
+        {
+            CorrelateBoundary(shape, src, kernel, weights, dst, boundary, cval);
+            return;
+        }
         fixed (ushort* psrc = src)
         fixed (float* pweights = weights)
         fixed (ushort* pdst = dst)
@@ -424,32 +669,17 @@ public static unsafe partial class Native
     }
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
-    private static extern int cp_v1_gaussian_volume_u16(
-        ulong shapeDepth, ulong shapeHeight, ulong shapeWidth, ushort* src, ulong srcLength,
-        double* sigma, ulong* radius, ushort* dst, ulong dstLength, ushort* scratch,
-        ulong scratchLength);
-    /// <summary>Smooth in ZYX order with reflection. Provide three scales and one XY scratch plane per active axis after the first.</summary>
-    public static void GaussianZyxInto(
-        Shape3 shape, ReadOnlySpan<ushort> src, ReadOnlySpan<double> sigma, Span<ushort> dst,
-        Span<ushort> scratch, ReadOnlySpan<ulong> radius = default)
-    {
-        if (!IsAvailable) throw new PlatformNotSupportedException();
-        if (sigma.Length != 3 || radius.Length is not (0 or 3)) throw new ArgumentException("Expected ZYX triples.");
-        fixed (ushort* psrc = src)
-        fixed (double* psigma = sigma)
-        fixed (ulong* pradius = radius)
-        fixed (ushort* pdst = dst)
-        fixed (ushort* pscratch = scratch)
-            Check(cp_v1_gaussian_volume_u16(
-                shape.Depth, shape.Height, shape.Width, psrc, (ulong)src.Length, psigma, pradius, pdst,
-                (ulong)dst.Length, pscratch, (ulong)scratch.Length));
-    }
-
-    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     private static extern int cp_v1_resample2d_u16(
         ulong inputHeight, ulong inputWidth, ulong outputHeight, ulong outputWidth, double sx,
         double sy, int mode, ushort* src, ulong srcLength, ushort* dst, ulong dstLength);
     /// <summary>Resample one XY plane at the requested spacing with nearest or linear interpolation.</summary>
+    /// <param name="input">Source plane dimensions in rows and columns.</param>
+    /// <param name="output">Destination dimensions. Supply exactly this many samples in dst.</param>
+    /// <param name="sx">Horizontal sampling step in source pixels.</param>
+    /// <param name="sy">Vertical sampling step in source pixels.</param>
+    /// <param name="mode">Nearest sample or linear interpolation.</param>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void Resample2DInto(
         Shape2 input, Shape2 output, double sx, double sy, Interpolation mode,
         ReadOnlySpan<ushort> src, Span<ushort> dst)
@@ -468,6 +698,15 @@ public static unsafe partial class Native
         double sy, double zFraction, int mode, ushort* lower, ulong lowerLength, ushort* upper,
         ulong upperLength, ushort* dst, ulong dstLength);
     /// <summary>Resample two XY planes and interpolate at zFraction between them.</summary>
+    /// <param name="input">Source plane dimensions in rows and columns.</param>
+    /// <param name="output">Destination dimensions. Supply exactly this many samples in dst.</param>
+    /// <param name="sx">Horizontal sampling step in source pixels.</param>
+    /// <param name="sy">Vertical sampling step in source pixels.</param>
+    /// <param name="zFraction">Interpolation weight of the upper plane, from zero to one.</param>
+    /// <param name="mode">Nearest sample or linear interpolation.</param>
+    /// <param name="lower">First source plane, with the dimensions given by input.</param>
+    /// <param name="upper">Second source plane, with the same dimensions as lower.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void ResizePairInto(
         Shape2 input, Shape2 output, double sx, double sy, double zFraction, Interpolation mode,
         ReadOnlySpan<ushort> lower, ReadOnlySpan<ushort> upper, Span<ushort> dst)
@@ -487,6 +726,16 @@ public static unsafe partial class Native
         double dy, byte inverse, int mode, ushort* src, ulong srcLength, ushort* dst,
         ulong dstLength);
     /// <summary>Rotate about (cx, cy) in radians and translate by (dx, dy), optionally inverting the transform.</summary>
+    /// <param name="shape">Logical depth, height and width. X varies fastest.</param>
+    /// <param name="cx">Horizontal rotation center in pixels.</param>
+    /// <param name="cy">Vertical rotation center in pixels.</param>
+    /// <param name="radians">Rotation angle in radians.</param>
+    /// <param name="dx">Horizontal translation in pixels.</param>
+    /// <param name="dy">Vertical translation in pixels.</param>
+    /// <param name="inverse">Apply the inverse of the specified transform when true.</param>
+    /// <param name="mode">Nearest sample or linear interpolation.</param>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void Euler2DInto(
         Shape2 shape, double cx, double cy, double radians, double dx, double dy, bool inverse,
         Interpolation mode, ReadOnlySpan<ushort> src, Span<ushort> dst)
@@ -500,9 +749,43 @@ public static unsafe partial class Native
     }
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_gaussian_mode_volume_i16(
+        ulong shapeDepth, ulong shapeHeight, ulong shapeWidth, short* src, ulong srcLength,
+        double* sigma, ulong* radius, byte boundary, double cval, short* dst, ulong dstLength,
+        short* scratch, ulong scratchLength);
+    /// <summary>Smooth the volume with a Gaussian filter in ZYX order using Float64 sums and zero exterior by default. Supply three scales in samples. Zero skips an axis. Radius defaults to floor(4*sigma + 0.5). Integer results truncate toward zero after each pass. Provide one XY scratch plane per active axis after the first.</summary>
+    /// <param name="shape">Logical depth, height and width. X varies fastest.</param>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="sigma">Three nonnegative standard deviations in ZYX sample units. Zero skips an axis.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
+    /// <param name="scratch">One XY plane per active axis after the first, in the sample type.</param>
+    /// <param name="radius">Three ZYX half widths, or an empty span for automatic support.</param>
+    /// <param name="boundary">Physical edge rule. Defaults to zero. Periodic wraps to the opposite edge.</param>
+    /// <param name="cval">Exterior sample for Boundary.Constant. Other rules ignore it.</param>
+    public static void GaussianZyxInto(
+        Shape3 shape, ReadOnlySpan<short> src, ReadOnlySpan<double> sigma, Span<short> dst,
+        Span<short> scratch, ReadOnlySpan<ulong> radius = default, Boundary boundary = Boundary.Zero,
+        double cval = 0)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        if (sigma.Length != 3 || radius.Length is not (0 or 3)) throw new ArgumentException("Expected ZYX triples.");
+        fixed (short* psrc = src)
+        fixed (double* psigma = sigma)
+        fixed (ulong* pradius = radius)
+        fixed (short* pdst = dst)
+        fixed (short* pscratch = scratch)
+            Check(cp_v1_gaussian_mode_volume_i16(
+                shape.Depth, shape.Height, shape.Width, psrc, (ulong)src.Length, psigma, pradius,
+                ArrayBoundary(boundary), cval, pdst, (ulong)dst.Length, pscratch, (ulong)scratch.Length));
+    }
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     private static extern int cp_v1_threshold_array_i16(
         short* src, ulong srcLength, short level, byte inclusive, byte* dst, ulong dstLength);
     /// <summary>Write byte 1 for samples greater than or equal to level and 0 otherwise.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="level">Inclusive lower bound for foreground in the input type.</param>
+    /// <param name="dst">One byte per input sample, zero or one.</param>
     public static void ThresholdInto(
         ReadOnlySpan<short> src, short level, Span<byte> dst)
     {
@@ -518,6 +801,9 @@ public static unsafe partial class Native
         ulong shapeDepth, ulong shapeHeight, ulong shapeWidth, short* src, ulong srcLength,
         short* dst, ulong dstLength);
     /// <summary>Write the reflected 3×3×3 minimum of a dense ZYX volume.</summary>
+    /// <param name="shape">Logical depth, height and width. X varies fastest.</param>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void MinimumInto(
         Shape3 shape, ReadOnlySpan<short> src, Span<short> dst)
     {
@@ -533,6 +819,9 @@ public static unsafe partial class Native
         ulong shapeDepth, ulong shapeHeight, ulong shapeWidth, short* src, ulong srcLength,
         short* dst, ulong dstLength);
     /// <summary>Write the reflected 3×3×3 maximum of a dense ZYX volume.</summary>
+    /// <param name="shape">Logical depth, height and width. X varies fastest.</param>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void MaximumInto(
         Shape3 shape, ReadOnlySpan<short> src, Span<short> dst)
     {
@@ -546,19 +835,31 @@ public static unsafe partial class Native
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     private static extern int cp_v1_median_volume_i16(
         ulong shapeDepth, ulong shapeHeight, ulong shapeWidth, short* src, ulong srcLength,
-        uint radius, byte reflect, short* dst, ulong dstLength, short* scratch, ulong scratchLength);
-    /// <summary>Select the median with zero or reflected exterior. Supply at least (2r+1)^k scratch elements for k nonsingleton axes. See MedianPreferredScratchLength for optional integer workspace.</summary>
+        uint radius, byte boundary, short* dst, ulong dstLength, short* scratch, ulong scratchLength);
+    /// <summary>Replace each voxel with its neighborhood median using the selected boundary rule. Supply at least (2r+1)^k scratch elements for k nonsingleton axes. See MedianPreferredScratchLength for optional integer workspace.</summary>
+    /// <param name="shape">Logical depth, height and width. X varies fastest.</param>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="radius">Nonnegative support on either side of the center on each active axis.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
+    /// <param name="scratch">At least (2 × radius + 1)^k elements, where k excludes singleton dimensions.</param>
+    /// <param name="boundary">Physical edge rule. Defaults to zero. Periodic wraps to the opposite edge.</param>
+    /// <param name="cval">Exterior sample for Boundary.Constant. Other rules ignore it.</param>
     public static void MedianInto(
         Shape3 shape, ReadOnlySpan<short> src, uint radius, Span<short> dst, Span<short> scratch,
-        bool reflect = false)
+        Boundary boundary = Boundary.Zero, short cval = 0)
     {
         if (!IsAvailable) throw new PlatformNotSupportedException();
+        if (boundary == Boundary.Constant)
+        {
+            MedianConstant(shape, src, radius, dst, scratch, cval);
+            return;
+        }
         fixed (short* psrc = src)
         fixed (short* pdst = dst)
         fixed (short* pscratch = scratch)
             Check(cp_v1_median_volume_i16(
-                shape.Depth, shape.Height, shape.Width, psrc, (ulong)src.Length, radius,
-                (byte)(reflect ? 1 : 0), pdst, (ulong)dst.Length, pscratch, (ulong)scratch.Length));
+                shape.Depth, shape.Height, shape.Width, psrc, (ulong)src.Length, radius, (byte)boundary,
+                pdst, (ulong)dst.Length, pscratch, (ulong)scratch.Length));
     }
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
@@ -567,6 +868,11 @@ public static unsafe partial class Native
         ulong outputDepth, ulong outputHeight, ulong outputWidth, byte linear, short* dst,
         ulong dstLength);
     /// <summary>Resize a dense ZYX volume with aligned endpoints, using linear or nearest interpolation.</summary>
+    /// <param name="shape">Logical depth, height and width. X varies fastest.</param>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="output">Destination dimensions. Supply exactly this many samples in dst.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
+    /// <param name="linear">True interpolates adjacent samples. False selects the nearest sample.</param>
     public static void ResizeInto(
         Shape3 shape, ReadOnlySpan<short> src, Shape3 output, Span<short> dst, bool linear = true)
     {
@@ -583,12 +889,24 @@ public static unsafe partial class Native
         ulong shapeDepth, ulong shapeHeight, ulong shapeWidth, short* src, ulong srcLength,
         ulong kernelDepth, ulong kernelHeight, ulong kernelWidth, float* weights,
         ulong weightsLength, short* dst, ulong dstLength);
-    /// <summary>Apply an odd ZYX kernel in stored order with zero exterior. Use disjoint source and destination spans.</summary>
+    /// <summary>Cross-correlate a volume with an odd ZYX kernel in stored order with selectable exterior. Use disjoint source and destination spans.</summary>
+    /// <param name="shape">Logical depth, height and width. X varies fastest.</param>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="kernel">Odd depth, height and width of the coefficient array.</param>
+    /// <param name="weights">Coefficients in ZYX sampling order, centered on the output sample.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
+    /// <param name="boundary">Physical edge rule. Defaults to zero. Periodic wraps to the opposite edge.</param>
+    /// <param name="cval">Exterior sample for Boundary.Constant. Other rules ignore it.</param>
     public static void CorrelateInto(
         Shape3 shape, ReadOnlySpan<short> src, Shape3 kernel, ReadOnlySpan<float> weights,
-        Span<short> dst)
+        Span<short> dst, Boundary boundary = Boundary.Zero, double cval = 0)
     {
         if (!IsAvailable) throw new PlatformNotSupportedException();
+        if (boundary != Boundary.Zero)
+        {
+            CorrelateBoundary(shape, src, kernel, weights, dst, boundary, cval);
+            return;
+        }
         fixed (short* psrc = src)
         fixed (float* pweights = weights)
         fixed (short* pdst = dst)
@@ -598,32 +916,17 @@ public static unsafe partial class Native
     }
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
-    private static extern int cp_v1_gaussian_volume_i16(
-        ulong shapeDepth, ulong shapeHeight, ulong shapeWidth, short* src, ulong srcLength,
-        double* sigma, ulong* radius, short* dst, ulong dstLength, short* scratch,
-        ulong scratchLength);
-    /// <summary>Smooth in ZYX order with reflection. Provide three scales and one XY scratch plane per active axis after the first.</summary>
-    public static void GaussianZyxInto(
-        Shape3 shape, ReadOnlySpan<short> src, ReadOnlySpan<double> sigma, Span<short> dst,
-        Span<short> scratch, ReadOnlySpan<ulong> radius = default)
-    {
-        if (!IsAvailable) throw new PlatformNotSupportedException();
-        if (sigma.Length != 3 || radius.Length is not (0 or 3)) throw new ArgumentException("Expected ZYX triples.");
-        fixed (short* psrc = src)
-        fixed (double* psigma = sigma)
-        fixed (ulong* pradius = radius)
-        fixed (short* pdst = dst)
-        fixed (short* pscratch = scratch)
-            Check(cp_v1_gaussian_volume_i16(
-                shape.Depth, shape.Height, shape.Width, psrc, (ulong)src.Length, psigma, pradius, pdst,
-                (ulong)dst.Length, pscratch, (ulong)scratch.Length));
-    }
-
-    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     private static extern int cp_v1_resample2d_i16(
         ulong inputHeight, ulong inputWidth, ulong outputHeight, ulong outputWidth, double sx,
         double sy, int mode, short* src, ulong srcLength, short* dst, ulong dstLength);
     /// <summary>Resample one XY plane at the requested spacing with nearest or linear interpolation.</summary>
+    /// <param name="input">Source plane dimensions in rows and columns.</param>
+    /// <param name="output">Destination dimensions. Supply exactly this many samples in dst.</param>
+    /// <param name="sx">Horizontal sampling step in source pixels.</param>
+    /// <param name="sy">Vertical sampling step in source pixels.</param>
+    /// <param name="mode">Nearest sample or linear interpolation.</param>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void Resample2DInto(
         Shape2 input, Shape2 output, double sx, double sy, Interpolation mode,
         ReadOnlySpan<short> src, Span<short> dst)
@@ -642,6 +945,15 @@ public static unsafe partial class Native
         double sy, double zFraction, int mode, short* lower, ulong lowerLength, short* upper,
         ulong upperLength, short* dst, ulong dstLength);
     /// <summary>Resample two XY planes and interpolate at zFraction between them.</summary>
+    /// <param name="input">Source plane dimensions in rows and columns.</param>
+    /// <param name="output">Destination dimensions. Supply exactly this many samples in dst.</param>
+    /// <param name="sx">Horizontal sampling step in source pixels.</param>
+    /// <param name="sy">Vertical sampling step in source pixels.</param>
+    /// <param name="zFraction">Interpolation weight of the upper plane, from zero to one.</param>
+    /// <param name="mode">Nearest sample or linear interpolation.</param>
+    /// <param name="lower">First source plane, with the dimensions given by input.</param>
+    /// <param name="upper">Second source plane, with the same dimensions as lower.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void ResizePairInto(
         Shape2 input, Shape2 output, double sx, double sy, double zFraction, Interpolation mode,
         ReadOnlySpan<short> lower, ReadOnlySpan<short> upper, Span<short> dst)
@@ -660,6 +972,16 @@ public static unsafe partial class Native
         ulong shapeHeight, ulong shapeWidth, double cx, double cy, double radians, double dx,
         double dy, byte inverse, int mode, short* src, ulong srcLength, short* dst, ulong dstLength);
     /// <summary>Rotate about (cx, cy) in radians and translate by (dx, dy), optionally inverting the transform.</summary>
+    /// <param name="shape">Logical depth, height and width. X varies fastest.</param>
+    /// <param name="cx">Horizontal rotation center in pixels.</param>
+    /// <param name="cy">Vertical rotation center in pixels.</param>
+    /// <param name="radians">Rotation angle in radians.</param>
+    /// <param name="dx">Horizontal translation in pixels.</param>
+    /// <param name="dy">Vertical translation in pixels.</param>
+    /// <param name="inverse">Apply the inverse of the specified transform when true.</param>
+    /// <param name="mode">Nearest sample or linear interpolation.</param>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void Euler2DInto(
         Shape2 shape, double cx, double cy, double radians, double dx, double dy, bool inverse,
         Interpolation mode, ReadOnlySpan<short> src, Span<short> dst)
@@ -673,9 +995,43 @@ public static unsafe partial class Native
     }
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_gaussian_mode_volume_u32(
+        ulong shapeDepth, ulong shapeHeight, ulong shapeWidth, uint* src, ulong srcLength,
+        double* sigma, ulong* radius, byte boundary, double cval, uint* dst, ulong dstLength,
+        uint* scratch, ulong scratchLength);
+    /// <summary>Smooth the volume with a Gaussian filter in ZYX order using Float64 sums and zero exterior by default. Supply three scales in samples. Zero skips an axis. Radius defaults to floor(4*sigma + 0.5). Integer results truncate toward zero after each pass. Provide one XY scratch plane per active axis after the first.</summary>
+    /// <param name="shape">Logical depth, height and width. X varies fastest.</param>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="sigma">Three nonnegative standard deviations in ZYX sample units. Zero skips an axis.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
+    /// <param name="scratch">One XY plane per active axis after the first, in the sample type.</param>
+    /// <param name="radius">Three ZYX half widths, or an empty span for automatic support.</param>
+    /// <param name="boundary">Physical edge rule. Defaults to zero. Periodic wraps to the opposite edge.</param>
+    /// <param name="cval">Exterior sample for Boundary.Constant. Other rules ignore it.</param>
+    public static void GaussianZyxInto(
+        Shape3 shape, ReadOnlySpan<uint> src, ReadOnlySpan<double> sigma, Span<uint> dst,
+        Span<uint> scratch, ReadOnlySpan<ulong> radius = default, Boundary boundary = Boundary.Zero,
+        double cval = 0)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        if (sigma.Length != 3 || radius.Length is not (0 or 3)) throw new ArgumentException("Expected ZYX triples.");
+        fixed (uint* psrc = src)
+        fixed (double* psigma = sigma)
+        fixed (ulong* pradius = radius)
+        fixed (uint* pdst = dst)
+        fixed (uint* pscratch = scratch)
+            Check(cp_v1_gaussian_mode_volume_u32(
+                shape.Depth, shape.Height, shape.Width, psrc, (ulong)src.Length, psigma, pradius,
+                ArrayBoundary(boundary), cval, pdst, (ulong)dst.Length, pscratch, (ulong)scratch.Length));
+    }
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     private static extern int cp_v1_threshold_array_u32(
         uint* src, ulong srcLength, uint level, byte inclusive, byte* dst, ulong dstLength);
     /// <summary>Write byte 1 for samples greater than or equal to level and 0 otherwise.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="level">Inclusive lower bound for foreground in the input type.</param>
+    /// <param name="dst">One byte per input sample, zero or one.</param>
     public static void ThresholdInto(
         ReadOnlySpan<uint> src, uint level, Span<byte> dst)
     {
@@ -691,6 +1047,9 @@ public static unsafe partial class Native
         ulong shapeDepth, ulong shapeHeight, ulong shapeWidth, uint* src, ulong srcLength, uint* dst,
         ulong dstLength);
     /// <summary>Write the reflected 3×3×3 minimum of a dense ZYX volume.</summary>
+    /// <param name="shape">Logical depth, height and width. X varies fastest.</param>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void MinimumInto(
         Shape3 shape, ReadOnlySpan<uint> src, Span<uint> dst)
     {
@@ -706,6 +1065,9 @@ public static unsafe partial class Native
         ulong shapeDepth, ulong shapeHeight, ulong shapeWidth, uint* src, ulong srcLength, uint* dst,
         ulong dstLength);
     /// <summary>Write the reflected 3×3×3 maximum of a dense ZYX volume.</summary>
+    /// <param name="shape">Logical depth, height and width. X varies fastest.</param>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void MaximumInto(
         Shape3 shape, ReadOnlySpan<uint> src, Span<uint> dst)
     {
@@ -719,19 +1081,31 @@ public static unsafe partial class Native
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     private static extern int cp_v1_median_volume_u32(
         ulong shapeDepth, ulong shapeHeight, ulong shapeWidth, uint* src, ulong srcLength,
-        uint radius, byte reflect, uint* dst, ulong dstLength, uint* scratch, ulong scratchLength);
-    /// <summary>Select the median with zero or reflected exterior. Supply at least (2r+1)^k scratch elements for k nonsingleton axes. See MedianPreferredScratchLength for optional integer workspace.</summary>
+        uint radius, byte boundary, uint* dst, ulong dstLength, uint* scratch, ulong scratchLength);
+    /// <summary>Replace each voxel with its neighborhood median using the selected boundary rule. Supply at least (2r+1)^k scratch elements for k nonsingleton axes. See MedianPreferredScratchLength for optional integer workspace.</summary>
+    /// <param name="shape">Logical depth, height and width. X varies fastest.</param>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="radius">Nonnegative support on either side of the center on each active axis.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
+    /// <param name="scratch">At least (2 × radius + 1)^k elements, where k excludes singleton dimensions.</param>
+    /// <param name="boundary">Physical edge rule. Defaults to zero. Periodic wraps to the opposite edge.</param>
+    /// <param name="cval">Exterior sample for Boundary.Constant. Other rules ignore it.</param>
     public static void MedianInto(
         Shape3 shape, ReadOnlySpan<uint> src, uint radius, Span<uint> dst, Span<uint> scratch,
-        bool reflect = false)
+        Boundary boundary = Boundary.Zero, uint cval = 0)
     {
         if (!IsAvailable) throw new PlatformNotSupportedException();
+        if (boundary == Boundary.Constant)
+        {
+            MedianConstant(shape, src, radius, dst, scratch, cval);
+            return;
+        }
         fixed (uint* psrc = src)
         fixed (uint* pdst = dst)
         fixed (uint* pscratch = scratch)
             Check(cp_v1_median_volume_u32(
-                shape.Depth, shape.Height, shape.Width, psrc, (ulong)src.Length, radius,
-                (byte)(reflect ? 1 : 0), pdst, (ulong)dst.Length, pscratch, (ulong)scratch.Length));
+                shape.Depth, shape.Height, shape.Width, psrc, (ulong)src.Length, radius, (byte)boundary,
+                pdst, (ulong)dst.Length, pscratch, (ulong)scratch.Length));
     }
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
@@ -740,6 +1114,11 @@ public static unsafe partial class Native
         ulong outputDepth, ulong outputHeight, ulong outputWidth, byte linear, uint* dst,
         ulong dstLength);
     /// <summary>Resize a dense ZYX volume with aligned endpoints, using linear or nearest interpolation.</summary>
+    /// <param name="shape">Logical depth, height and width. X varies fastest.</param>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="output">Destination dimensions. Supply exactly this many samples in dst.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
+    /// <param name="linear">True interpolates adjacent samples. False selects the nearest sample.</param>
     public static void ResizeInto(
         Shape3 shape, ReadOnlySpan<uint> src, Shape3 output, Span<uint> dst, bool linear = true)
     {
@@ -756,12 +1135,24 @@ public static unsafe partial class Native
         ulong shapeDepth, ulong shapeHeight, ulong shapeWidth, uint* src, ulong srcLength,
         ulong kernelDepth, ulong kernelHeight, ulong kernelWidth, float* weights,
         ulong weightsLength, uint* dst, ulong dstLength);
-    /// <summary>Apply an odd ZYX kernel in stored order with zero exterior. Use disjoint source and destination spans.</summary>
+    /// <summary>Cross-correlate a volume with an odd ZYX kernel in stored order with selectable exterior. Use disjoint source and destination spans.</summary>
+    /// <param name="shape">Logical depth, height and width. X varies fastest.</param>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="kernel">Odd depth, height and width of the coefficient array.</param>
+    /// <param name="weights">Coefficients in ZYX sampling order, centered on the output sample.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
+    /// <param name="boundary">Physical edge rule. Defaults to zero. Periodic wraps to the opposite edge.</param>
+    /// <param name="cval">Exterior sample for Boundary.Constant. Other rules ignore it.</param>
     public static void CorrelateInto(
         Shape3 shape, ReadOnlySpan<uint> src, Shape3 kernel, ReadOnlySpan<float> weights,
-        Span<uint> dst)
+        Span<uint> dst, Boundary boundary = Boundary.Zero, double cval = 0)
     {
         if (!IsAvailable) throw new PlatformNotSupportedException();
+        if (boundary != Boundary.Zero)
+        {
+            CorrelateBoundary(shape, src, kernel, weights, dst, boundary, cval);
+            return;
+        }
         fixed (uint* psrc = src)
         fixed (float* pweights = weights)
         fixed (uint* pdst = dst)
@@ -771,31 +1162,17 @@ public static unsafe partial class Native
     }
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
-    private static extern int cp_v1_gaussian_volume_u32(
-        ulong shapeDepth, ulong shapeHeight, ulong shapeWidth, uint* src, ulong srcLength,
-        double* sigma, ulong* radius, uint* dst, ulong dstLength, uint* scratch, ulong scratchLength);
-    /// <summary>Smooth in ZYX order with reflection. Provide three scales and one XY scratch plane per active axis after the first.</summary>
-    public static void GaussianZyxInto(
-        Shape3 shape, ReadOnlySpan<uint> src, ReadOnlySpan<double> sigma, Span<uint> dst,
-        Span<uint> scratch, ReadOnlySpan<ulong> radius = default)
-    {
-        if (!IsAvailable) throw new PlatformNotSupportedException();
-        if (sigma.Length != 3 || radius.Length is not (0 or 3)) throw new ArgumentException("Expected ZYX triples.");
-        fixed (uint* psrc = src)
-        fixed (double* psigma = sigma)
-        fixed (ulong* pradius = radius)
-        fixed (uint* pdst = dst)
-        fixed (uint* pscratch = scratch)
-            Check(cp_v1_gaussian_volume_u32(
-                shape.Depth, shape.Height, shape.Width, psrc, (ulong)src.Length, psigma, pradius, pdst,
-                (ulong)dst.Length, pscratch, (ulong)scratch.Length));
-    }
-
-    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     private static extern int cp_v1_resample2d_u32(
         ulong inputHeight, ulong inputWidth, ulong outputHeight, ulong outputWidth, double sx,
         double sy, int mode, uint* src, ulong srcLength, uint* dst, ulong dstLength);
     /// <summary>Resample one XY plane at the requested spacing with nearest or linear interpolation.</summary>
+    /// <param name="input">Source plane dimensions in rows and columns.</param>
+    /// <param name="output">Destination dimensions. Supply exactly this many samples in dst.</param>
+    /// <param name="sx">Horizontal sampling step in source pixels.</param>
+    /// <param name="sy">Vertical sampling step in source pixels.</param>
+    /// <param name="mode">Nearest sample or linear interpolation.</param>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void Resample2DInto(
         Shape2 input, Shape2 output, double sx, double sy, Interpolation mode,
         ReadOnlySpan<uint> src, Span<uint> dst)
@@ -814,6 +1191,15 @@ public static unsafe partial class Native
         double sy, double zFraction, int mode, uint* lower, ulong lowerLength, uint* upper,
         ulong upperLength, uint* dst, ulong dstLength);
     /// <summary>Resample two XY planes and interpolate at zFraction between them.</summary>
+    /// <param name="input">Source plane dimensions in rows and columns.</param>
+    /// <param name="output">Destination dimensions. Supply exactly this many samples in dst.</param>
+    /// <param name="sx">Horizontal sampling step in source pixels.</param>
+    /// <param name="sy">Vertical sampling step in source pixels.</param>
+    /// <param name="zFraction">Interpolation weight of the upper plane, from zero to one.</param>
+    /// <param name="mode">Nearest sample or linear interpolation.</param>
+    /// <param name="lower">First source plane, with the dimensions given by input.</param>
+    /// <param name="upper">Second source plane, with the same dimensions as lower.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void ResizePairInto(
         Shape2 input, Shape2 output, double sx, double sy, double zFraction, Interpolation mode,
         ReadOnlySpan<uint> lower, ReadOnlySpan<uint> upper, Span<uint> dst)
@@ -832,6 +1218,16 @@ public static unsafe partial class Native
         ulong shapeHeight, ulong shapeWidth, double cx, double cy, double radians, double dx,
         double dy, byte inverse, int mode, uint* src, ulong srcLength, uint* dst, ulong dstLength);
     /// <summary>Rotate about (cx, cy) in radians and translate by (dx, dy), optionally inverting the transform.</summary>
+    /// <param name="shape">Logical depth, height and width. X varies fastest.</param>
+    /// <param name="cx">Horizontal rotation center in pixels.</param>
+    /// <param name="cy">Vertical rotation center in pixels.</param>
+    /// <param name="radians">Rotation angle in radians.</param>
+    /// <param name="dx">Horizontal translation in pixels.</param>
+    /// <param name="dy">Vertical translation in pixels.</param>
+    /// <param name="inverse">Apply the inverse of the specified transform when true.</param>
+    /// <param name="mode">Nearest sample or linear interpolation.</param>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void Euler2DInto(
         Shape2 shape, double cx, double cy, double radians, double dx, double dy, bool inverse,
         Interpolation mode, ReadOnlySpan<uint> src, Span<uint> dst)
@@ -845,9 +1241,43 @@ public static unsafe partial class Native
     }
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_gaussian_mode_volume_i32(
+        ulong shapeDepth, ulong shapeHeight, ulong shapeWidth, int* src, ulong srcLength,
+        double* sigma, ulong* radius, byte boundary, double cval, int* dst, ulong dstLength,
+        int* scratch, ulong scratchLength);
+    /// <summary>Smooth the volume with a Gaussian filter in ZYX order using Float64 sums and zero exterior by default. Supply three scales in samples. Zero skips an axis. Radius defaults to floor(4*sigma + 0.5). Integer results truncate toward zero after each pass. Provide one XY scratch plane per active axis after the first.</summary>
+    /// <param name="shape">Logical depth, height and width. X varies fastest.</param>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="sigma">Three nonnegative standard deviations in ZYX sample units. Zero skips an axis.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
+    /// <param name="scratch">One XY plane per active axis after the first, in the sample type.</param>
+    /// <param name="radius">Three ZYX half widths, or an empty span for automatic support.</param>
+    /// <param name="boundary">Physical edge rule. Defaults to zero. Periodic wraps to the opposite edge.</param>
+    /// <param name="cval">Exterior sample for Boundary.Constant. Other rules ignore it.</param>
+    public static void GaussianZyxInto(
+        Shape3 shape, ReadOnlySpan<int> src, ReadOnlySpan<double> sigma, Span<int> dst,
+        Span<int> scratch, ReadOnlySpan<ulong> radius = default, Boundary boundary = Boundary.Zero,
+        double cval = 0)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        if (sigma.Length != 3 || radius.Length is not (0 or 3)) throw new ArgumentException("Expected ZYX triples.");
+        fixed (int* psrc = src)
+        fixed (double* psigma = sigma)
+        fixed (ulong* pradius = radius)
+        fixed (int* pdst = dst)
+        fixed (int* pscratch = scratch)
+            Check(cp_v1_gaussian_mode_volume_i32(
+                shape.Depth, shape.Height, shape.Width, psrc, (ulong)src.Length, psigma, pradius,
+                ArrayBoundary(boundary), cval, pdst, (ulong)dst.Length, pscratch, (ulong)scratch.Length));
+    }
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     private static extern int cp_v1_threshold_array_i32(
         int* src, ulong srcLength, int level, byte inclusive, byte* dst, ulong dstLength);
     /// <summary>Write byte 1 for samples greater than or equal to level and 0 otherwise.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="level">Inclusive lower bound for foreground in the input type.</param>
+    /// <param name="dst">One byte per input sample, zero or one.</param>
     public static void ThresholdInto(
         ReadOnlySpan<int> src, int level, Span<byte> dst)
     {
@@ -863,6 +1293,9 @@ public static unsafe partial class Native
         ulong shapeDepth, ulong shapeHeight, ulong shapeWidth, int* src, ulong srcLength, int* dst,
         ulong dstLength);
     /// <summary>Write the reflected 3×3×3 minimum of a dense ZYX volume.</summary>
+    /// <param name="shape">Logical depth, height and width. X varies fastest.</param>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void MinimumInto(
         Shape3 shape, ReadOnlySpan<int> src, Span<int> dst)
     {
@@ -878,6 +1311,9 @@ public static unsafe partial class Native
         ulong shapeDepth, ulong shapeHeight, ulong shapeWidth, int* src, ulong srcLength, int* dst,
         ulong dstLength);
     /// <summary>Write the reflected 3×3×3 maximum of a dense ZYX volume.</summary>
+    /// <param name="shape">Logical depth, height and width. X varies fastest.</param>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void MaximumInto(
         Shape3 shape, ReadOnlySpan<int> src, Span<int> dst)
     {
@@ -891,19 +1327,31 @@ public static unsafe partial class Native
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     private static extern int cp_v1_median_volume_i32(
         ulong shapeDepth, ulong shapeHeight, ulong shapeWidth, int* src, ulong srcLength,
-        uint radius, byte reflect, int* dst, ulong dstLength, int* scratch, ulong scratchLength);
-    /// <summary>Select the median with zero or reflected exterior. Supply at least (2r+1)^k scratch elements for k nonsingleton axes. See MedianPreferredScratchLength for optional integer workspace.</summary>
+        uint radius, byte boundary, int* dst, ulong dstLength, int* scratch, ulong scratchLength);
+    /// <summary>Replace each voxel with its neighborhood median using the selected boundary rule. Supply at least (2r+1)^k scratch elements for k nonsingleton axes. See MedianPreferredScratchLength for optional integer workspace.</summary>
+    /// <param name="shape">Logical depth, height and width. X varies fastest.</param>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="radius">Nonnegative support on either side of the center on each active axis.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
+    /// <param name="scratch">At least (2 × radius + 1)^k elements, where k excludes singleton dimensions.</param>
+    /// <param name="boundary">Physical edge rule. Defaults to zero. Periodic wraps to the opposite edge.</param>
+    /// <param name="cval">Exterior sample for Boundary.Constant. Other rules ignore it.</param>
     public static void MedianInto(
         Shape3 shape, ReadOnlySpan<int> src, uint radius, Span<int> dst, Span<int> scratch,
-        bool reflect = false)
+        Boundary boundary = Boundary.Zero, int cval = 0)
     {
         if (!IsAvailable) throw new PlatformNotSupportedException();
+        if (boundary == Boundary.Constant)
+        {
+            MedianConstant(shape, src, radius, dst, scratch, cval);
+            return;
+        }
         fixed (int* psrc = src)
         fixed (int* pdst = dst)
         fixed (int* pscratch = scratch)
             Check(cp_v1_median_volume_i32(
-                shape.Depth, shape.Height, shape.Width, psrc, (ulong)src.Length, radius,
-                (byte)(reflect ? 1 : 0), pdst, (ulong)dst.Length, pscratch, (ulong)scratch.Length));
+                shape.Depth, shape.Height, shape.Width, psrc, (ulong)src.Length, radius, (byte)boundary,
+                pdst, (ulong)dst.Length, pscratch, (ulong)scratch.Length));
     }
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
@@ -912,6 +1360,11 @@ public static unsafe partial class Native
         ulong outputDepth, ulong outputHeight, ulong outputWidth, byte linear, int* dst,
         ulong dstLength);
     /// <summary>Resize a dense ZYX volume with aligned endpoints, using linear or nearest interpolation.</summary>
+    /// <param name="shape">Logical depth, height and width. X varies fastest.</param>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="output">Destination dimensions. Supply exactly this many samples in dst.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
+    /// <param name="linear">True interpolates adjacent samples. False selects the nearest sample.</param>
     public static void ResizeInto(
         Shape3 shape, ReadOnlySpan<int> src, Shape3 output, Span<int> dst, bool linear = true)
     {
@@ -928,12 +1381,24 @@ public static unsafe partial class Native
         ulong shapeDepth, ulong shapeHeight, ulong shapeWidth, int* src, ulong srcLength,
         ulong kernelDepth, ulong kernelHeight, ulong kernelWidth, float* weights,
         ulong weightsLength, int* dst, ulong dstLength);
-    /// <summary>Apply an odd ZYX kernel in stored order with zero exterior. Use disjoint source and destination spans.</summary>
+    /// <summary>Cross-correlate a volume with an odd ZYX kernel in stored order with selectable exterior. Use disjoint source and destination spans.</summary>
+    /// <param name="shape">Logical depth, height and width. X varies fastest.</param>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="kernel">Odd depth, height and width of the coefficient array.</param>
+    /// <param name="weights">Coefficients in ZYX sampling order, centered on the output sample.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
+    /// <param name="boundary">Physical edge rule. Defaults to zero. Periodic wraps to the opposite edge.</param>
+    /// <param name="cval">Exterior sample for Boundary.Constant. Other rules ignore it.</param>
     public static void CorrelateInto(
         Shape3 shape, ReadOnlySpan<int> src, Shape3 kernel, ReadOnlySpan<float> weights,
-        Span<int> dst)
+        Span<int> dst, Boundary boundary = Boundary.Zero, double cval = 0)
     {
         if (!IsAvailable) throw new PlatformNotSupportedException();
+        if (boundary != Boundary.Zero)
+        {
+            CorrelateBoundary(shape, src, kernel, weights, dst, boundary, cval);
+            return;
+        }
         fixed (int* psrc = src)
         fixed (float* pweights = weights)
         fixed (int* pdst = dst)
@@ -943,31 +1408,17 @@ public static unsafe partial class Native
     }
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
-    private static extern int cp_v1_gaussian_volume_i32(
-        ulong shapeDepth, ulong shapeHeight, ulong shapeWidth, int* src, ulong srcLength,
-        double* sigma, ulong* radius, int* dst, ulong dstLength, int* scratch, ulong scratchLength);
-    /// <summary>Smooth in ZYX order with reflection. Provide three scales and one XY scratch plane per active axis after the first.</summary>
-    public static void GaussianZyxInto(
-        Shape3 shape, ReadOnlySpan<int> src, ReadOnlySpan<double> sigma, Span<int> dst,
-        Span<int> scratch, ReadOnlySpan<ulong> radius = default)
-    {
-        if (!IsAvailable) throw new PlatformNotSupportedException();
-        if (sigma.Length != 3 || radius.Length is not (0 or 3)) throw new ArgumentException("Expected ZYX triples.");
-        fixed (int* psrc = src)
-        fixed (double* psigma = sigma)
-        fixed (ulong* pradius = radius)
-        fixed (int* pdst = dst)
-        fixed (int* pscratch = scratch)
-            Check(cp_v1_gaussian_volume_i32(
-                shape.Depth, shape.Height, shape.Width, psrc, (ulong)src.Length, psigma, pradius, pdst,
-                (ulong)dst.Length, pscratch, (ulong)scratch.Length));
-    }
-
-    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     private static extern int cp_v1_resample2d_i32(
         ulong inputHeight, ulong inputWidth, ulong outputHeight, ulong outputWidth, double sx,
         double sy, int mode, int* src, ulong srcLength, int* dst, ulong dstLength);
     /// <summary>Resample one XY plane at the requested spacing with nearest or linear interpolation.</summary>
+    /// <param name="input">Source plane dimensions in rows and columns.</param>
+    /// <param name="output">Destination dimensions. Supply exactly this many samples in dst.</param>
+    /// <param name="sx">Horizontal sampling step in source pixels.</param>
+    /// <param name="sy">Vertical sampling step in source pixels.</param>
+    /// <param name="mode">Nearest sample or linear interpolation.</param>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void Resample2DInto(
         Shape2 input, Shape2 output, double sx, double sy, Interpolation mode, ReadOnlySpan<int> src,
         Span<int> dst)
@@ -986,6 +1437,15 @@ public static unsafe partial class Native
         double sy, double zFraction, int mode, int* lower, ulong lowerLength, int* upper,
         ulong upperLength, int* dst, ulong dstLength);
     /// <summary>Resample two XY planes and interpolate at zFraction between them.</summary>
+    /// <param name="input">Source plane dimensions in rows and columns.</param>
+    /// <param name="output">Destination dimensions. Supply exactly this many samples in dst.</param>
+    /// <param name="sx">Horizontal sampling step in source pixels.</param>
+    /// <param name="sy">Vertical sampling step in source pixels.</param>
+    /// <param name="zFraction">Interpolation weight of the upper plane, from zero to one.</param>
+    /// <param name="mode">Nearest sample or linear interpolation.</param>
+    /// <param name="lower">First source plane, with the dimensions given by input.</param>
+    /// <param name="upper">Second source plane, with the same dimensions as lower.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void ResizePairInto(
         Shape2 input, Shape2 output, double sx, double sy, double zFraction, Interpolation mode,
         ReadOnlySpan<int> lower, ReadOnlySpan<int> upper, Span<int> dst)
@@ -1004,6 +1464,16 @@ public static unsafe partial class Native
         ulong shapeHeight, ulong shapeWidth, double cx, double cy, double radians, double dx,
         double dy, byte inverse, int mode, int* src, ulong srcLength, int* dst, ulong dstLength);
     /// <summary>Rotate about (cx, cy) in radians and translate by (dx, dy), optionally inverting the transform.</summary>
+    /// <param name="shape">Logical depth, height and width. X varies fastest.</param>
+    /// <param name="cx">Horizontal rotation center in pixels.</param>
+    /// <param name="cy">Vertical rotation center in pixels.</param>
+    /// <param name="radians">Rotation angle in radians.</param>
+    /// <param name="dx">Horizontal translation in pixels.</param>
+    /// <param name="dy">Vertical translation in pixels.</param>
+    /// <param name="inverse">Apply the inverse of the specified transform when true.</param>
+    /// <param name="mode">Nearest sample or linear interpolation.</param>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void Euler2DInto(
         Shape2 shape, double cx, double cy, double radians, double dx, double dy, bool inverse,
         Interpolation mode, ReadOnlySpan<int> src, Span<int> dst)
@@ -1017,9 +1487,43 @@ public static unsafe partial class Native
     }
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_gaussian_mode_volume_f32(
+        ulong shapeDepth, ulong shapeHeight, ulong shapeWidth, float* src, ulong srcLength,
+        double* sigma, ulong* radius, byte boundary, double cval, float* dst, ulong dstLength,
+        float* scratch, ulong scratchLength);
+    /// <summary>Smooth the volume with a Gaussian filter in ZYX order using Float64 sums and zero exterior by default. Supply three scales in samples. Zero skips an axis. Radius defaults to floor(4*sigma + 0.5). Integer results truncate toward zero after each pass. Provide one XY scratch plane per active axis after the first.</summary>
+    /// <param name="shape">Logical depth, height and width. X varies fastest.</param>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="sigma">Three nonnegative standard deviations in ZYX sample units. Zero skips an axis.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
+    /// <param name="scratch">One XY plane per active axis after the first, in the sample type.</param>
+    /// <param name="radius">Three ZYX half widths, or an empty span for automatic support.</param>
+    /// <param name="boundary">Physical edge rule. Defaults to zero. Periodic wraps to the opposite edge.</param>
+    /// <param name="cval">Exterior sample for Boundary.Constant. Other rules ignore it.</param>
+    public static void GaussianZyxInto(
+        Shape3 shape, ReadOnlySpan<float> src, ReadOnlySpan<double> sigma, Span<float> dst,
+        Span<float> scratch, ReadOnlySpan<ulong> radius = default, Boundary boundary = Boundary.Zero,
+        double cval = 0)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        if (sigma.Length != 3 || radius.Length is not (0 or 3)) throw new ArgumentException("Expected ZYX triples.");
+        fixed (float* psrc = src)
+        fixed (double* psigma = sigma)
+        fixed (ulong* pradius = radius)
+        fixed (float* pdst = dst)
+        fixed (float* pscratch = scratch)
+            Check(cp_v1_gaussian_mode_volume_f32(
+                shape.Depth, shape.Height, shape.Width, psrc, (ulong)src.Length, psigma, pradius,
+                ArrayBoundary(boundary), cval, pdst, (ulong)dst.Length, pscratch, (ulong)scratch.Length));
+    }
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     private static extern int cp_v1_threshold_array_f32(
         float* src, ulong srcLength, float level, byte inclusive, byte* dst, ulong dstLength);
     /// <summary>Write byte 1 for samples greater than or equal to level and 0 otherwise.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="level">Inclusive lower bound for foreground in the input type.</param>
+    /// <param name="dst">One byte per input sample, zero or one.</param>
     public static void ThresholdInto(
         ReadOnlySpan<float> src, float level, Span<byte> dst)
     {
@@ -1035,6 +1539,9 @@ public static unsafe partial class Native
         ulong shapeDepth, ulong shapeHeight, ulong shapeWidth, float* src, ulong srcLength,
         float* dst, ulong dstLength);
     /// <summary>Write the reflected 3×3×3 minimum of a dense ZYX volume.</summary>
+    /// <param name="shape">Logical depth, height and width. X varies fastest.</param>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void MinimumInto(
         Shape3 shape, ReadOnlySpan<float> src, Span<float> dst)
     {
@@ -1050,6 +1557,9 @@ public static unsafe partial class Native
         ulong shapeDepth, ulong shapeHeight, ulong shapeWidth, float* src, ulong srcLength,
         float* dst, ulong dstLength);
     /// <summary>Write the reflected 3×3×3 maximum of a dense ZYX volume.</summary>
+    /// <param name="shape">Logical depth, height and width. X varies fastest.</param>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void MaximumInto(
         Shape3 shape, ReadOnlySpan<float> src, Span<float> dst)
     {
@@ -1063,19 +1573,31 @@ public static unsafe partial class Native
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     private static extern int cp_v1_median_volume_f32(
         ulong shapeDepth, ulong shapeHeight, ulong shapeWidth, float* src, ulong srcLength,
-        uint radius, byte reflect, float* dst, ulong dstLength, float* scratch, ulong scratchLength);
-    /// <summary>Select the median with zero or reflected exterior. Supply at least (2r+1)^k scratch elements for k nonsingleton axes. See MedianPreferredScratchLength for optional integer workspace.</summary>
+        uint radius, byte boundary, float* dst, ulong dstLength, float* scratch, ulong scratchLength);
+    /// <summary>Replace each voxel with its neighborhood median using the selected boundary rule. Supply at least (2r+1)^k scratch elements for k nonsingleton axes. See MedianPreferredScratchLength for optional integer workspace.</summary>
+    /// <param name="shape">Logical depth, height and width. X varies fastest.</param>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="radius">Nonnegative support on either side of the center on each active axis.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
+    /// <param name="scratch">At least (2 × radius + 1)^k elements, where k excludes singleton dimensions.</param>
+    /// <param name="boundary">Physical edge rule. Defaults to zero. Periodic wraps to the opposite edge.</param>
+    /// <param name="cval">Exterior sample for Boundary.Constant. Other rules ignore it.</param>
     public static void MedianInto(
         Shape3 shape, ReadOnlySpan<float> src, uint radius, Span<float> dst, Span<float> scratch,
-        bool reflect = false)
+        Boundary boundary = Boundary.Zero, float cval = 0)
     {
         if (!IsAvailable) throw new PlatformNotSupportedException();
+        if (boundary == Boundary.Constant)
+        {
+            MedianConstant(shape, src, radius, dst, scratch, cval);
+            return;
+        }
         fixed (float* psrc = src)
         fixed (float* pdst = dst)
         fixed (float* pscratch = scratch)
             Check(cp_v1_median_volume_f32(
-                shape.Depth, shape.Height, shape.Width, psrc, (ulong)src.Length, radius,
-                (byte)(reflect ? 1 : 0), pdst, (ulong)dst.Length, pscratch, (ulong)scratch.Length));
+                shape.Depth, shape.Height, shape.Width, psrc, (ulong)src.Length, radius, (byte)boundary,
+                pdst, (ulong)dst.Length, pscratch, (ulong)scratch.Length));
     }
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
@@ -1084,6 +1606,11 @@ public static unsafe partial class Native
         ulong outputDepth, ulong outputHeight, ulong outputWidth, byte linear, float* dst,
         ulong dstLength);
     /// <summary>Resize a dense ZYX volume with aligned endpoints, using linear or nearest interpolation.</summary>
+    /// <param name="shape">Logical depth, height and width. X varies fastest.</param>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="output">Destination dimensions. Supply exactly this many samples in dst.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
+    /// <param name="linear">True interpolates adjacent samples. False selects the nearest sample.</param>
     public static void ResizeInto(
         Shape3 shape, ReadOnlySpan<float> src, Shape3 output, Span<float> dst, bool linear = true)
     {
@@ -1100,12 +1627,24 @@ public static unsafe partial class Native
         ulong shapeDepth, ulong shapeHeight, ulong shapeWidth, float* src, ulong srcLength,
         ulong kernelDepth, ulong kernelHeight, ulong kernelWidth, float* weights,
         ulong weightsLength, float* dst, ulong dstLength);
-    /// <summary>Apply an odd ZYX kernel in stored order with zero exterior. Use disjoint source and destination spans.</summary>
+    /// <summary>Cross-correlate a volume with an odd ZYX kernel in stored order with selectable exterior. Use disjoint source and destination spans.</summary>
+    /// <param name="shape">Logical depth, height and width. X varies fastest.</param>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="kernel">Odd depth, height and width of the coefficient array.</param>
+    /// <param name="weights">Coefficients in ZYX sampling order, centered on the output sample.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
+    /// <param name="boundary">Physical edge rule. Defaults to zero. Periodic wraps to the opposite edge.</param>
+    /// <param name="cval">Exterior sample for Boundary.Constant. Other rules ignore it.</param>
     public static void CorrelateInto(
         Shape3 shape, ReadOnlySpan<float> src, Shape3 kernel, ReadOnlySpan<float> weights,
-        Span<float> dst)
+        Span<float> dst, Boundary boundary = Boundary.Zero, double cval = 0)
     {
         if (!IsAvailable) throw new PlatformNotSupportedException();
+        if (boundary != Boundary.Zero)
+        {
+            CorrelateBoundary(shape, src, kernel, weights, dst, boundary, cval);
+            return;
+        }
         fixed (float* psrc = src)
         fixed (float* pweights = weights)
         fixed (float* pdst = dst)
@@ -1115,32 +1654,17 @@ public static unsafe partial class Native
     }
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
-    private static extern int cp_v1_gaussian_volume_f32(
-        ulong shapeDepth, ulong shapeHeight, ulong shapeWidth, float* src, ulong srcLength,
-        double* sigma, ulong* radius, float* dst, ulong dstLength, float* scratch,
-        ulong scratchLength);
-    /// <summary>Smooth in ZYX order with reflection. Provide three scales and one XY scratch plane per active axis after the first.</summary>
-    public static void GaussianZyxInto(
-        Shape3 shape, ReadOnlySpan<float> src, ReadOnlySpan<double> sigma, Span<float> dst,
-        Span<float> scratch, ReadOnlySpan<ulong> radius = default)
-    {
-        if (!IsAvailable) throw new PlatformNotSupportedException();
-        if (sigma.Length != 3 || radius.Length is not (0 or 3)) throw new ArgumentException("Expected ZYX triples.");
-        fixed (float* psrc = src)
-        fixed (double* psigma = sigma)
-        fixed (ulong* pradius = radius)
-        fixed (float* pdst = dst)
-        fixed (float* pscratch = scratch)
-            Check(cp_v1_gaussian_volume_f32(
-                shape.Depth, shape.Height, shape.Width, psrc, (ulong)src.Length, psigma, pradius, pdst,
-                (ulong)dst.Length, pscratch, (ulong)scratch.Length));
-    }
-
-    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     private static extern int cp_v1_resample2d_f32(
         ulong inputHeight, ulong inputWidth, ulong outputHeight, ulong outputWidth, double sx,
         double sy, int mode, float* src, ulong srcLength, float* dst, ulong dstLength);
     /// <summary>Resample one XY plane at the requested spacing with nearest or linear interpolation.</summary>
+    /// <param name="input">Source plane dimensions in rows and columns.</param>
+    /// <param name="output">Destination dimensions. Supply exactly this many samples in dst.</param>
+    /// <param name="sx">Horizontal sampling step in source pixels.</param>
+    /// <param name="sy">Vertical sampling step in source pixels.</param>
+    /// <param name="mode">Nearest sample or linear interpolation.</param>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void Resample2DInto(
         Shape2 input, Shape2 output, double sx, double sy, Interpolation mode,
         ReadOnlySpan<float> src, Span<float> dst)
@@ -1159,6 +1683,15 @@ public static unsafe partial class Native
         double sy, double zFraction, int mode, float* lower, ulong lowerLength, float* upper,
         ulong upperLength, float* dst, ulong dstLength);
     /// <summary>Resample two XY planes and interpolate at zFraction between them.</summary>
+    /// <param name="input">Source plane dimensions in rows and columns.</param>
+    /// <param name="output">Destination dimensions. Supply exactly this many samples in dst.</param>
+    /// <param name="sx">Horizontal sampling step in source pixels.</param>
+    /// <param name="sy">Vertical sampling step in source pixels.</param>
+    /// <param name="zFraction">Interpolation weight of the upper plane, from zero to one.</param>
+    /// <param name="mode">Nearest sample or linear interpolation.</param>
+    /// <param name="lower">First source plane, with the dimensions given by input.</param>
+    /// <param name="upper">Second source plane, with the same dimensions as lower.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void ResizePairInto(
         Shape2 input, Shape2 output, double sx, double sy, double zFraction, Interpolation mode,
         ReadOnlySpan<float> lower, ReadOnlySpan<float> upper, Span<float> dst)
@@ -1177,6 +1710,16 @@ public static unsafe partial class Native
         ulong shapeHeight, ulong shapeWidth, double cx, double cy, double radians, double dx,
         double dy, byte inverse, int mode, float* src, ulong srcLength, float* dst, ulong dstLength);
     /// <summary>Rotate about (cx, cy) in radians and translate by (dx, dy), optionally inverting the transform.</summary>
+    /// <param name="shape">Logical depth, height and width. X varies fastest.</param>
+    /// <param name="cx">Horizontal rotation center in pixels.</param>
+    /// <param name="cy">Vertical rotation center in pixels.</param>
+    /// <param name="radians">Rotation angle in radians.</param>
+    /// <param name="dx">Horizontal translation in pixels.</param>
+    /// <param name="dy">Vertical translation in pixels.</param>
+    /// <param name="inverse">Apply the inverse of the specified transform when true.</param>
+    /// <param name="mode">Nearest sample or linear interpolation.</param>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void Euler2DInto(
         Shape2 shape, double cx, double cy, double radians, double dx, double dy, bool inverse,
         Interpolation mode, ReadOnlySpan<float> src, Span<float> dst)
@@ -1190,9 +1733,43 @@ public static unsafe partial class Native
     }
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int cp_v1_gaussian_mode_volume_f64(
+        ulong shapeDepth, ulong shapeHeight, ulong shapeWidth, double* src, ulong srcLength,
+        double* sigma, ulong* radius, byte boundary, double cval, double* dst, ulong dstLength,
+        double* scratch, ulong scratchLength);
+    /// <summary>Smooth the volume with a Gaussian filter in ZYX order using Float64 sums and zero exterior by default. Supply three scales in samples. Zero skips an axis. Radius defaults to floor(4*sigma + 0.5). Integer results truncate toward zero after each pass. Provide one XY scratch plane per active axis after the first.</summary>
+    /// <param name="shape">Logical depth, height and width. X varies fastest.</param>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="sigma">Three nonnegative standard deviations in ZYX sample units. Zero skips an axis.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
+    /// <param name="scratch">One XY plane per active axis after the first, in the sample type.</param>
+    /// <param name="radius">Three ZYX half widths, or an empty span for automatic support.</param>
+    /// <param name="boundary">Physical edge rule. Defaults to zero. Periodic wraps to the opposite edge.</param>
+    /// <param name="cval">Exterior sample for Boundary.Constant. Other rules ignore it.</param>
+    public static void GaussianZyxInto(
+        Shape3 shape, ReadOnlySpan<double> src, ReadOnlySpan<double> sigma, Span<double> dst,
+        Span<double> scratch, ReadOnlySpan<ulong> radius = default,
+        Boundary boundary = Boundary.Zero, double cval = 0)
+    {
+        if (!IsAvailable) throw new PlatformNotSupportedException();
+        if (sigma.Length != 3 || radius.Length is not (0 or 3)) throw new ArgumentException("Expected ZYX triples.");
+        fixed (double* psrc = src)
+        fixed (double* psigma = sigma)
+        fixed (ulong* pradius = radius)
+        fixed (double* pdst = dst)
+        fixed (double* pscratch = scratch)
+            Check(cp_v1_gaussian_mode_volume_f64(
+                shape.Depth, shape.Height, shape.Width, psrc, (ulong)src.Length, psigma, pradius,
+                ArrayBoundary(boundary), cval, pdst, (ulong)dst.Length, pscratch, (ulong)scratch.Length));
+    }
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     private static extern int cp_v1_threshold_array_f64(
         double* src, ulong srcLength, double level, byte inclusive, byte* dst, ulong dstLength);
     /// <summary>Write byte 1 for samples greater than or equal to level and 0 otherwise.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="level">Inclusive lower bound for foreground in the input type.</param>
+    /// <param name="dst">One byte per input sample, zero or one.</param>
     public static void ThresholdInto(
         ReadOnlySpan<double> src, double level, Span<byte> dst)
     {
@@ -1208,6 +1785,9 @@ public static unsafe partial class Native
         ulong shapeDepth, ulong shapeHeight, ulong shapeWidth, double* src, ulong srcLength,
         double* dst, ulong dstLength);
     /// <summary>Write the reflected 3×3×3 minimum of a dense ZYX volume.</summary>
+    /// <param name="shape">Logical depth, height and width. X varies fastest.</param>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void MinimumInto(
         Shape3 shape, ReadOnlySpan<double> src, Span<double> dst)
     {
@@ -1223,6 +1803,9 @@ public static unsafe partial class Native
         ulong shapeDepth, ulong shapeHeight, ulong shapeWidth, double* src, ulong srcLength,
         double* dst, ulong dstLength);
     /// <summary>Write the reflected 3×3×3 maximum of a dense ZYX volume.</summary>
+    /// <param name="shape">Logical depth, height and width. X varies fastest.</param>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void MaximumInto(
         Shape3 shape, ReadOnlySpan<double> src, Span<double> dst)
     {
@@ -1236,20 +1819,32 @@ public static unsafe partial class Native
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     private static extern int cp_v1_median_volume_f64(
         ulong shapeDepth, ulong shapeHeight, ulong shapeWidth, double* src, ulong srcLength,
-        uint radius, byte reflect, double* dst, ulong dstLength, double* scratch,
+        uint radius, byte boundary, double* dst, ulong dstLength, double* scratch,
         ulong scratchLength);
-    /// <summary>Select the median with zero or reflected exterior. Supply at least (2r+1)^k scratch elements for k nonsingleton axes. See MedianPreferredScratchLength for optional integer workspace.</summary>
+    /// <summary>Replace each voxel with its neighborhood median using the selected boundary rule. Supply at least (2r+1)^k scratch elements for k nonsingleton axes. See MedianPreferredScratchLength for optional integer workspace.</summary>
+    /// <param name="shape">Logical depth, height and width. X varies fastest.</param>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="radius">Nonnegative support on either side of the center on each active axis.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
+    /// <param name="scratch">At least (2 × radius + 1)^k elements, where k excludes singleton dimensions.</param>
+    /// <param name="boundary">Physical edge rule. Defaults to zero. Periodic wraps to the opposite edge.</param>
+    /// <param name="cval">Exterior sample for Boundary.Constant. Other rules ignore it.</param>
     public static void MedianInto(
         Shape3 shape, ReadOnlySpan<double> src, uint radius, Span<double> dst, Span<double> scratch,
-        bool reflect = false)
+        Boundary boundary = Boundary.Zero, double cval = 0)
     {
         if (!IsAvailable) throw new PlatformNotSupportedException();
+        if (boundary == Boundary.Constant)
+        {
+            MedianConstant(shape, src, radius, dst, scratch, cval);
+            return;
+        }
         fixed (double* psrc = src)
         fixed (double* pdst = dst)
         fixed (double* pscratch = scratch)
             Check(cp_v1_median_volume_f64(
-                shape.Depth, shape.Height, shape.Width, psrc, (ulong)src.Length, radius,
-                (byte)(reflect ? 1 : 0), pdst, (ulong)dst.Length, pscratch, (ulong)scratch.Length));
+                shape.Depth, shape.Height, shape.Width, psrc, (ulong)src.Length, radius, (byte)boundary,
+                pdst, (ulong)dst.Length, pscratch, (ulong)scratch.Length));
     }
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
@@ -1258,6 +1853,11 @@ public static unsafe partial class Native
         ulong outputDepth, ulong outputHeight, ulong outputWidth, byte linear, double* dst,
         ulong dstLength);
     /// <summary>Resize a dense ZYX volume with aligned endpoints, using linear or nearest interpolation.</summary>
+    /// <param name="shape">Logical depth, height and width. X varies fastest.</param>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="output">Destination dimensions. Supply exactly this many samples in dst.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
+    /// <param name="linear">True interpolates adjacent samples. False selects the nearest sample.</param>
     public static void ResizeInto(
         Shape3 shape, ReadOnlySpan<double> src, Shape3 output, Span<double> dst, bool linear = true)
     {
@@ -1274,12 +1874,24 @@ public static unsafe partial class Native
         ulong shapeDepth, ulong shapeHeight, ulong shapeWidth, double* src, ulong srcLength,
         ulong kernelDepth, ulong kernelHeight, ulong kernelWidth, double* weights,
         ulong weightsLength, double* dst, ulong dstLength);
-    /// <summary>Apply an odd ZYX kernel in stored order with zero exterior. Use disjoint source and destination spans.</summary>
+    /// <summary>Cross-correlate a volume with an odd ZYX kernel in stored order with selectable exterior. Use disjoint source and destination spans.</summary>
+    /// <param name="shape">Logical depth, height and width. X varies fastest.</param>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="kernel">Odd depth, height and width of the coefficient array.</param>
+    /// <param name="weights">Coefficients in ZYX sampling order, centered on the output sample.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
+    /// <param name="boundary">Physical edge rule. Defaults to zero. Periodic wraps to the opposite edge.</param>
+    /// <param name="cval">Exterior sample for Boundary.Constant. Other rules ignore it.</param>
     public static void CorrelateInto(
         Shape3 shape, ReadOnlySpan<double> src, Shape3 kernel, ReadOnlySpan<double> weights,
-        Span<double> dst)
+        Span<double> dst, Boundary boundary = Boundary.Zero, double cval = 0)
     {
         if (!IsAvailable) throw new PlatformNotSupportedException();
+        if (boundary != Boundary.Zero)
+        {
+            CorrelateBoundary(shape, src, kernel, weights, dst, boundary, cval);
+            return;
+        }
         fixed (double* psrc = src)
         fixed (double* pweights = weights)
         fixed (double* pdst = dst)
@@ -1289,32 +1901,17 @@ public static unsafe partial class Native
     }
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
-    private static extern int cp_v1_gaussian_volume_f64(
-        ulong shapeDepth, ulong shapeHeight, ulong shapeWidth, double* src, ulong srcLength,
-        double* sigma, ulong* radius, double* dst, ulong dstLength, double* scratch,
-        ulong scratchLength);
-    /// <summary>Smooth in ZYX order with reflection. Provide three scales and one XY scratch plane per active axis after the first.</summary>
-    public static void GaussianZyxInto(
-        Shape3 shape, ReadOnlySpan<double> src, ReadOnlySpan<double> sigma, Span<double> dst,
-        Span<double> scratch, ReadOnlySpan<ulong> radius = default)
-    {
-        if (!IsAvailable) throw new PlatformNotSupportedException();
-        if (sigma.Length != 3 || radius.Length is not (0 or 3)) throw new ArgumentException("Expected ZYX triples.");
-        fixed (double* psrc = src)
-        fixed (double* psigma = sigma)
-        fixed (ulong* pradius = radius)
-        fixed (double* pdst = dst)
-        fixed (double* pscratch = scratch)
-            Check(cp_v1_gaussian_volume_f64(
-                shape.Depth, shape.Height, shape.Width, psrc, (ulong)src.Length, psigma, pradius, pdst,
-                (ulong)dst.Length, pscratch, (ulong)scratch.Length));
-    }
-
-    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     private static extern int cp_v1_resample2d_f64(
         ulong inputHeight, ulong inputWidth, ulong outputHeight, ulong outputWidth, double sx,
         double sy, int mode, double* src, ulong srcLength, double* dst, ulong dstLength);
     /// <summary>Resample one XY plane at the requested spacing with nearest or linear interpolation.</summary>
+    /// <param name="input">Source plane dimensions in rows and columns.</param>
+    /// <param name="output">Destination dimensions. Supply exactly this many samples in dst.</param>
+    /// <param name="sx">Horizontal sampling step in source pixels.</param>
+    /// <param name="sy">Vertical sampling step in source pixels.</param>
+    /// <param name="mode">Nearest sample or linear interpolation.</param>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void Resample2DInto(
         Shape2 input, Shape2 output, double sx, double sy, Interpolation mode,
         ReadOnlySpan<double> src, Span<double> dst)
@@ -1333,6 +1930,15 @@ public static unsafe partial class Native
         double sy, double zFraction, int mode, double* lower, ulong lowerLength, double* upper,
         ulong upperLength, double* dst, ulong dstLength);
     /// <summary>Resample two XY planes and interpolate at zFraction between them.</summary>
+    /// <param name="input">Source plane dimensions in rows and columns.</param>
+    /// <param name="output">Destination dimensions. Supply exactly this many samples in dst.</param>
+    /// <param name="sx">Horizontal sampling step in source pixels.</param>
+    /// <param name="sy">Vertical sampling step in source pixels.</param>
+    /// <param name="zFraction">Interpolation weight of the upper plane, from zero to one.</param>
+    /// <param name="mode">Nearest sample or linear interpolation.</param>
+    /// <param name="lower">First source plane, with the dimensions given by input.</param>
+    /// <param name="upper">Second source plane, with the same dimensions as lower.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void ResizePairInto(
         Shape2 input, Shape2 output, double sx, double sy, double zFraction, Interpolation mode,
         ReadOnlySpan<double> lower, ReadOnlySpan<double> upper, Span<double> dst)
@@ -1352,6 +1958,16 @@ public static unsafe partial class Native
         double dy, byte inverse, int mode, double* src, ulong srcLength, double* dst,
         ulong dstLength);
     /// <summary>Rotate about (cx, cy) in radians and translate by (dx, dy), optionally inverting the transform.</summary>
+    /// <param name="shape">Logical depth, height and width. X varies fastest.</param>
+    /// <param name="cx">Horizontal rotation center in pixels.</param>
+    /// <param name="cy">Vertical rotation center in pixels.</param>
+    /// <param name="radians">Rotation angle in radians.</param>
+    /// <param name="dx">Horizontal translation in pixels.</param>
+    /// <param name="dy">Vertical translation in pixels.</param>
+    /// <param name="inverse">Apply the inverse of the specified transform when true.</param>
+    /// <param name="mode">Nearest sample or linear interpolation.</param>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void Euler2DInto(
         Shape2 shape, double cx, double cy, double radians, double dx, double dy, bool inverse,
         Interpolation mode, ReadOnlySpan<double> src, Span<double> dst)
@@ -1368,6 +1984,9 @@ public static unsafe partial class Native
     private static extern int cp_v1_threshold_array_u64(
         ulong* src, ulong srcLength, ulong level, byte inclusive, byte* dst, ulong dstLength);
     /// <summary>Write byte 1 for samples greater than or equal to level and 0 otherwise.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="level">Inclusive lower bound for foreground in the input type.</param>
+    /// <param name="dst">One byte per input sample, zero or one.</param>
     public static void ThresholdInto(
         ReadOnlySpan<ulong> src, ulong level, Span<byte> dst)
     {
@@ -1383,6 +2002,9 @@ public static unsafe partial class Native
         ulong shapeDepth, ulong shapeHeight, ulong shapeWidth, ulong* src, ulong srcLength,
         ulong* dst, ulong dstLength);
     /// <summary>Write the reflected 3×3×3 minimum of a dense ZYX volume.</summary>
+    /// <param name="shape">Logical depth, height and width. X varies fastest.</param>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void MinimumInto(
         Shape3 shape, ReadOnlySpan<ulong> src, Span<ulong> dst)
     {
@@ -1398,6 +2020,9 @@ public static unsafe partial class Native
         ulong shapeDepth, ulong shapeHeight, ulong shapeWidth, ulong* src, ulong srcLength,
         ulong* dst, ulong dstLength);
     /// <summary>Write the reflected 3×3×3 maximum of a dense ZYX volume.</summary>
+    /// <param name="shape">Logical depth, height and width. X varies fastest.</param>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void MaximumInto(
         Shape3 shape, ReadOnlySpan<ulong> src, Span<ulong> dst)
     {
@@ -1411,25 +2036,41 @@ public static unsafe partial class Native
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     private static extern int cp_v1_median_volume_u64(
         ulong shapeDepth, ulong shapeHeight, ulong shapeWidth, ulong* src, ulong srcLength,
-        uint radius, byte reflect, ulong* dst, ulong dstLength, ulong* scratch, ulong scratchLength);
-    /// <summary>Select the median with zero or reflected exterior. Supply at least (2r+1)^k scratch elements for k nonsingleton axes. See MedianPreferredScratchLength for optional integer workspace.</summary>
+        uint radius, byte boundary, ulong* dst, ulong dstLength, ulong* scratch, ulong scratchLength);
+    /// <summary>Replace each voxel with its neighborhood median using the selected boundary rule. Supply at least (2r+1)^k scratch elements for k nonsingleton axes. See MedianPreferredScratchLength for optional integer workspace.</summary>
+    /// <param name="shape">Logical depth, height and width. X varies fastest.</param>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="radius">Nonnegative support on either side of the center on each active axis.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
+    /// <param name="scratch">At least (2 × radius + 1)^k elements, where k excludes singleton dimensions.</param>
+    /// <param name="boundary">Physical edge rule. Defaults to zero. Periodic wraps to the opposite edge.</param>
+    /// <param name="cval">Exterior sample for Boundary.Constant. Other rules ignore it.</param>
     public static void MedianInto(
         Shape3 shape, ReadOnlySpan<ulong> src, uint radius, Span<ulong> dst, Span<ulong> scratch,
-        bool reflect = false)
+        Boundary boundary = Boundary.Zero, ulong cval = 0)
     {
         if (!IsAvailable) throw new PlatformNotSupportedException();
+        if (boundary == Boundary.Constant)
+        {
+            MedianConstant(shape, src, radius, dst, scratch, cval);
+            return;
+        }
         fixed (ulong* psrc = src)
         fixed (ulong* pdst = dst)
         fixed (ulong* pscratch = scratch)
             Check(cp_v1_median_volume_u64(
-                shape.Depth, shape.Height, shape.Width, psrc, (ulong)src.Length, radius,
-                (byte)(reflect ? 1 : 0), pdst, (ulong)dst.Length, pscratch, (ulong)scratch.Length));
+                shape.Depth, shape.Height, shape.Width, psrc, (ulong)src.Length, radius, (byte)boundary,
+                pdst, (ulong)dst.Length, pscratch, (ulong)scratch.Length));
     }
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     private static extern int cp_v1_compare_u64(
         int op, ulong* a, ulong aLength, ulong* b, ulong bLength, byte* dst, ulong dstLength);
     /// <summary>Compare corresponding integer samples and write canonical 0/1 bytes.</summary>
+    /// <param name="op">Comparison applied to each pair in operand order.</param>
+    /// <param name="a">First operand, one sample per comparison.</param>
+    /// <param name="b">Second operand with the same length as a.</param>
+    /// <param name="dst">One byte per pair, zero or one.</param>
     public static void CompareInto(
         Relation op, ReadOnlySpan<ulong> a, ReadOnlySpan<ulong> b, Span<byte> dst)
     {
@@ -1445,6 +2086,9 @@ public static unsafe partial class Native
     private static extern int cp_v1_threshold_array_i64(
         long* src, ulong srcLength, long level, byte inclusive, byte* dst, ulong dstLength);
     /// <summary>Write byte 1 for samples greater than or equal to level and 0 otherwise.</summary>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="level">Inclusive lower bound for foreground in the input type.</param>
+    /// <param name="dst">One byte per input sample, zero or one.</param>
     public static void ThresholdInto(
         ReadOnlySpan<long> src, long level, Span<byte> dst)
     {
@@ -1460,6 +2104,9 @@ public static unsafe partial class Native
         ulong shapeDepth, ulong shapeHeight, ulong shapeWidth, long* src, ulong srcLength, long* dst,
         ulong dstLength);
     /// <summary>Write the reflected 3×3×3 minimum of a dense ZYX volume.</summary>
+    /// <param name="shape">Logical depth, height and width. X varies fastest.</param>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void MinimumInto(
         Shape3 shape, ReadOnlySpan<long> src, Span<long> dst)
     {
@@ -1475,6 +2122,9 @@ public static unsafe partial class Native
         ulong shapeDepth, ulong shapeHeight, ulong shapeWidth, long* src, ulong srcLength, long* dst,
         ulong dstLength);
     /// <summary>Write the reflected 3×3×3 maximum of a dense ZYX volume.</summary>
+    /// <param name="shape">Logical depth, height and width. X varies fastest.</param>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
     public static void MaximumInto(
         Shape3 shape, ReadOnlySpan<long> src, Span<long> dst)
     {
@@ -1488,25 +2138,41 @@ public static unsafe partial class Native
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     private static extern int cp_v1_median_volume_i64(
         ulong shapeDepth, ulong shapeHeight, ulong shapeWidth, long* src, ulong srcLength,
-        uint radius, byte reflect, long* dst, ulong dstLength, long* scratch, ulong scratchLength);
-    /// <summary>Select the median with zero or reflected exterior. Supply at least (2r+1)^k scratch elements for k nonsingleton axes. See MedianPreferredScratchLength for optional integer workspace.</summary>
+        uint radius, byte boundary, long* dst, ulong dstLength, long* scratch, ulong scratchLength);
+    /// <summary>Replace each voxel with its neighborhood median using the selected boundary rule. Supply at least (2r+1)^k scratch elements for k nonsingleton axes. See MedianPreferredScratchLength for optional integer workspace.</summary>
+    /// <param name="shape">Logical depth, height and width. X varies fastest.</param>
+    /// <param name="src">Active input samples in logical order, excluding pool capacity.</param>
+    /// <param name="radius">Nonnegative support on either side of the center on each active axis.</param>
+    /// <param name="dst">Writable result, disjoint from the inputs and workspace.</param>
+    /// <param name="scratch">At least (2 × radius + 1)^k elements, where k excludes singleton dimensions.</param>
+    /// <param name="boundary">Physical edge rule. Defaults to zero. Periodic wraps to the opposite edge.</param>
+    /// <param name="cval">Exterior sample for Boundary.Constant. Other rules ignore it.</param>
     public static void MedianInto(
         Shape3 shape, ReadOnlySpan<long> src, uint radius, Span<long> dst, Span<long> scratch,
-        bool reflect = false)
+        Boundary boundary = Boundary.Zero, long cval = 0)
     {
         if (!IsAvailable) throw new PlatformNotSupportedException();
+        if (boundary == Boundary.Constant)
+        {
+            MedianConstant(shape, src, radius, dst, scratch, cval);
+            return;
+        }
         fixed (long* psrc = src)
         fixed (long* pdst = dst)
         fixed (long* pscratch = scratch)
             Check(cp_v1_median_volume_i64(
-                shape.Depth, shape.Height, shape.Width, psrc, (ulong)src.Length, radius,
-                (byte)(reflect ? 1 : 0), pdst, (ulong)dst.Length, pscratch, (ulong)scratch.Length));
+                shape.Depth, shape.Height, shape.Width, psrc, (ulong)src.Length, radius, (byte)boundary,
+                pdst, (ulong)dst.Length, pscratch, (ulong)scratch.Length));
     }
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     private static extern int cp_v1_compare_i64(
         int op, long* a, ulong aLength, long* b, ulong bLength, byte* dst, ulong dstLength);
     /// <summary>Compare corresponding integer samples and write canonical 0/1 bytes.</summary>
+    /// <param name="op">Comparison applied to each pair in operand order.</param>
+    /// <param name="a">First operand, one sample per comparison.</param>
+    /// <param name="b">Second operand with the same length as a.</param>
+    /// <param name="dst">One byte per pair, zero or one.</param>
     public static void CompareInto(
         Relation op, ReadOnlySpan<long> a, ReadOnlySpan<long> b, Span<byte> dst)
     {

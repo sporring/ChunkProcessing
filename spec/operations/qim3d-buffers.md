@@ -9,21 +9,22 @@ image writes. Reuse disjoint caller destinations and return them by identity.
 ## Matching integer derivatives
 
 `gaussian_derivative_into(src, sigma, out, *, order, axes=None, radius=None,
-mode="reflect", cval=0, scratch=None)` additionally accepts matching signed
+boundary="zero", cval=0, scratch=None)` additionally accepts matching signed
 or unsigned 8, 16 or 32-bit YX and ZYX images. Use
 `gaussian_derivative_workspace_bytes(shape, dtype, sigma, *, order,
-axes=None, radius=None, mode="reflect")` before allocation. Divide by eight
+axes=None, radius=None, boundary="zero")` before allocation. Divide by eight
 for the length of a flat aligned writable native Float64 scratch array.
 Omission allocates that scratch. Reject unsupported dtypes, undersized
 buffers and size overflow. Preserve the existing floating path.
 
-Rust `array_filters::gaussian_derivative_workspace_bytes(shape, &params)`
-and `gaussian_integer_derivative_into(shape, src, dst, work, &params)`
-take ZYX dimensions and `Derivative` as for the floating variant. Apply
+Rust `filter.required_integer_workspace(shape)?` returns the number of Float64
+elements for `filter.convolve_integer_with_workspace(src, work, dst)` on the
+same `derivatives::GaussianPartial`. The binding converts this to checked bytes. The query takes a ZYX `Shape<3>`.
+The operation gets its dimensions from matching contiguous ZYX views. Apply
 the selected axes in order. Skip zero scales, even on a derivative axis.
 Require at least one requested derivative and orders 0–6. Use the same
 normalized sampled Gaussian and Hermite factors as the floating operation.
-Reflect, mirror, nearest, wrap and finite constant apply independently to
+Reflect, mirror, nearest, periodic, zero and finite constant apply independently to
 each pass. Signed Float64 partials survive every pass. Only the final
 store rounds to nearest even and saturates. Require finite representable
 coefficients and intermediate arithmetic. With no active axes copy exactly.
@@ -44,14 +45,14 @@ singleton axes, wraps, radius zero and one-short scratch.
 For matching Float32/64 add keyword-only `policy="propagate"` to
 `maximum_into`, `minimum_into`, `median_into`, `median_plan` and flat
 `grey_plan`. Default `"total"` preserves the existing total order.
-Rust `array_filters::Propagate<T>` is transparent storage for the same
+Rust `morphology::Propagate<T>` is transparent storage for the same
 rank kernels. Any active NaN, including either sign, yields NaN. Ignore
 excluded votes. Use numerical infinities, −0 before +0 and upper median.
 Do not promise NaN payloads. The same rule applies per flat morphology pass.
 
 For same-precision `gaussian_into` / `gaussian_zyx_into` smoothing use
 `policy="propagate"` or the existing `"standard"` default. Rust
-`array_filters::gaussian_propagate_into(shape, src, dst, work, &params)`
+`convolution::gaussian_propagate_with_workspace_into(src, &params, work, dst)`
 requires all orders zero. Omit zero-weight taps entirely. A contributing
 NaN or opposing infinities yields NaN. A single infinity sign dominates.
 Scale finite inputs locally on overflow and bound by the active finite
@@ -118,9 +119,9 @@ span (including gaps) and writable storage. Coordinates, destinations and
 scratch remain dense. No source repack. Spline coefficients retain their
 existing storage. Preserve every dense dtype, order and boundary restriction.
 
-Rust `sampling::resample_strided_into`, `sample_integer64_strided_into`
-and `Spline::resample_strided_into` add ZYX element strides after the
-borrowed storage slice. Validate the last reachable element using checked
+Rust `resampling::resample_strided_into`
+and `Spline::resample_strided_into` take a borrowed storage slice, its
+logical shape and ZYX element strides. Both write a contiguous destination view. Validate the last reachable element using checked
 arithmetic. Dense and strided calls share interpolation and rounding.
 Use logical-index oracles, verify original pointers, guard channels, gaps,
 read-only views, invalid ranges, overlap and dense timing. Defer writable

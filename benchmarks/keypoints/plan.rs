@@ -1,9 +1,9 @@
-//! Compare the existing zero-exterior TensorPlan against the full captured
+//! Compare the existing zero-exterior StructureTensor against the full captured
 //! .NET stream. Every real input plane is a separate allocation.
 use chunkprocessing::{
-    keypoints::{strict_maxima_plane_into, tensor_response3_into, TensorResponse},
-    tensor::TensorPlan,
-    ImageView, ImageViewMut, Region, Shape, Window,
+    derivatives::{harris_response3_into, StructureTensor},
+    geometry::{fast_extrema_plane_into, CriticalKind},
+    Region, Shape, SymmetricMatrix3, View, ViewMut, Window,
 };
 use std::time::Instant;
 
@@ -30,17 +30,17 @@ fn main() {
     let views: Vec<_> = (0..depth)
         .map(|z| {
             let p = source.get(z.wrapping_sub(PAD)).unwrap_or(&zero);
-            ImageView::new(p, [1, 64, 64])
+            View::new(p, Shape::new([1, 64, 64]).unwrap())
                 .unwrap()
                 .at([z as u64, 0, 0])
                 .unwrap()
         })
         .collect();
     let origin = [(PAD - 1) as u64, 0, 0];
-    let shape = [OUTPUT as u64, 64, 64];
-    let plan = TensorPlan::new(Some((3., 9)), Some((1.5, 5))).unwrap();
+    let shape = Shape::new([OUTPUT as u64, 64, 64]).unwrap();
+    let plan = StructureTensor::new(Some((3., 9)), Some((1.5, 5))).unwrap();
     let len = plan
-        .workspace_len(domain, Region::new(origin, shape).unwrap())
+        .required_workspace(domain, Region::new(origin, shape).unwrap())
         .unwrap();
     let mut work = vec![0.; len];
     let mut fields: [Vec<f32>; 6] = std::array::from_fn(|_| vec![0.; N * OUTPUT]);
@@ -50,11 +50,12 @@ fn main() {
         let input = Window::slabs(domain, 0, &views).unwrap();
         let dst = fields
             .each_mut()
-            .map(|p| ImageViewMut::new(p, shape).unwrap().at(origin).unwrap());
-        plan.apply_into(input, dst, &mut work).unwrap();
-        tensor_response3_into(
-            fields.each_ref().map(Vec::as_slice),
-            TensorResponse::Harris(0.005),
+            .map(|p| ViewMut::new(p, shape).unwrap().at(origin).unwrap());
+        plan.apply_windowed(input, &mut work, SymmetricMatrix3::from_array(dst))
+            .unwrap();
+        harris_response3_into(
+            SymmetricMatrix3::from_array(fields.each_ref().map(Vec::as_slice)),
+            0.005,
             &mut scores,
         )
         .unwrap();
@@ -79,9 +80,10 @@ fn main() {
             }
         }
         for z in 0..DEPTH {
-            let n = strict_maxima_plane_into(
-                [64, 64],
+            let n = fast_extrema_plane_into(
                 [plane(z), plane(z + 1), plane(z + 2)],
+                Shape::new([64, 64]).unwrap(),
+                CriticalKind::Maximum,
                 0.1,
                 &mut indices,
             )
@@ -111,5 +113,5 @@ fn main() {
     }
     samples.sort_by(f64::total_cmp);
     assert_eq!(run(true), count);
-    println!("TensorPlan Harris zero XY warm={warmup:.3?} median={:.3} ms count={count} scratch={} tensor+score={} indices={}",samples[5],4*len,4*7*N*OUTPUT,4*indices.len());
+    println!("StructureTensor Harris zero XY warm={warmup:.3?} median={:.3} ms count={count} scratch={} tensor+score={} indices={}",samples[5],4*len,4*7*N*OUTPUT,4*indices.len());
 }

@@ -1,8 +1,9 @@
 //! Resident Float32 real FFT, one worker. Validation is outside timed sections.
-use chunkprocessing::{
-    fft::{Complex32 as C, Plan},
-    spectra::FftPlan,
-};
+#[path = "../../tests/support/fft_reference.rs"]
+mod fft_reference;
+use chunkprocessing::fft::{Complex32 as C, Plan};
+use chunkprocessing::Shape;
+use fft_reference::FftPlan;
 use std::time::Instant;
 
 fn ms(t: Instant) -> f64 {
@@ -27,19 +28,19 @@ fn run([d, h, w]: [usize; 3]) {
     let mut slabs = vec![vec![C::default(); cols]; d];
     let mut row = vec![0.; w];
     let t = Instant::now();
-    let mut old = FftPlan::new([d, h, w], d).unwrap();
+    let mut old = FftPlan::new(Shape::new([d as u64, h as u64, w as u64]).unwrap(), d).unwrap();
     let old_ms = ms(t);
     let t = Instant::now();
-    let xyz = Plan::real([d, h, w]).unwrap();
+    let xyz = Plan::real(Shape::new([d as u64, h as u64, w as u64]).unwrap()).unwrap();
     let xyz_ms = ms(t);
     let t = Instant::now();
-    let xy = Plan::real([1, h, w]).unwrap();
-    let z = Plan::columns(d).unwrap();
+    let xy = Plan::real(Shape::new([1, h as u64, w as u64]).unwrap()).unwrap();
+    let z = Plan::complex_1d(d).unwrap();
     let plans = [old_ms, xyz_ms, ms(t)];
-    let count = |p: &Plan| p.work_len(false).max(p.work_len(true));
+    let count = |p: &Plan| p.forward_work_len().max(p.inverse_work_len());
     let mut work = vec![C::default(); count(&xyz).max(count(&xy)).max(count(&z))];
     let mut expected = vec![[0.; 2]; d * cols];
-    FftPlan::new([d, h, w], d)
+    FftPlan::new(Shape::new([d as u64, h as u64, w as u64]).unwrap(), d)
         .unwrap()
         .forward_real_into(&src, &mut expected)
         .unwrap();
@@ -51,14 +52,13 @@ fn run([d, h, w]: [usize; 3]) {
             match id {
                 0 => old.forward_real_into(&src, &mut reference).unwrap(),
                 1 => xyz
-                    .forward_real_into(&src, &mut dense, &mut row, &mut work)
+                    .forward_real_into(&src, &mut row, &mut work, &mut dense)
                     .unwrap(),
                 _ => {
                     for (s, f) in src.chunks_exact(w * h).zip(&mut slabs) {
-                        xy.forward_real_into(s, f, &mut row, &mut work).unwrap();
+                        xy.forward_real_into(s, &mut row, &mut work, f).unwrap();
                     }
-                    z.z_slabs_in_place(&mut slabs, cols, false, &mut work)
-                        .unwrap();
+                    z.forward_1d_in_place(&mut slabs, cols, &mut work).unwrap();
                 }
             }
             let fwd = ms(t);
@@ -71,13 +71,12 @@ fn run([d, h, w]: [usize; 3]) {
             match id {
                 0 => old.inverse_real_into(&mut reference, &mut dst).unwrap(),
                 1 => xyz
-                    .inverse_real_consume(&mut dense, &mut dst, &mut work)
+                    .inverse_real_destructive_into(&mut dense, &mut work, &mut dst)
                     .unwrap(),
                 _ => {
-                    z.z_slabs_in_place(&mut slabs, cols, true, &mut work)
-                        .unwrap();
+                    z.inverse_1d_in_place(&mut slabs, cols, &mut work).unwrap();
                     for (f, s) in slabs.iter_mut().zip(dst.chunks_exact_mut(w * h)) {
-                        xy.inverse_real_consume(f, s, &mut work).unwrap();
+                        xy.inverse_real_destructive_into(f, &mut work, s).unwrap();
                     }
                 }
             }
