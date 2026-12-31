@@ -4,6 +4,12 @@ ChunkProcessing provides synchronous numerical kernels for scientific images.
 The caller owns image storage, output buffers, scheduling and lifetimes.
 Kernels operate on a logical region, so the same computation can work on a
 complete image or on borrowed chunks with the required neighborhood.
+The development API supports both 2D images and 3D volumes. Many operations
+accept either rank, and specialized operations specify their supported
+dimensions. Image shapes use YX order and volume shapes use ZYX order,
+with X varying fastest. A standalone YX image and a ZYX volume with depth
+one can behave differently at boundaries. See [two-dimensional images](#two-dimensional-images)
+for examples and binding conventions.
 For full-volume convolution, Gaussian and box filtering, and structure
 tensors, Rust can [manage temporary storage or reuse yours](#reuse-rust-filters).
 
@@ -39,6 +45,8 @@ occupy its own volume with the same shape and indexing.
 
 | What you need | Order |
 |---|---|
+| Image shape | `[height, width]` |
+| Pixel index | `[y, x]` |
 | Volume shape | `[depth, height, width]` |
 | Voxel index | `[z, y, x]` |
 | Planar position | `Point2 { x, y }` for geometry, `point.yx()` for indexing |
@@ -2694,7 +2702,7 @@ and `BinaryViewMut::packed(&mut packed_mask, shape)` to pack a mask with `copy_i
 Rust infers `D` from the shape. A shape of `[1, 64, 128]` gives a 3D mask
 with one plane, while `[64, 128]` gives a 2D mask.
 Use `BinaryView::canonical` to require 0 or 1. Otherwise any nonzero byte
-is foreground. Both views keep all 1–4 axes, and `shape()` returns the
+is foreground. Both views retain their logical axes, and `shape()` returns the
 logical dimensions. Equal buffer lengths alone cannot establish that two
 masks align.
 
@@ -2830,7 +2838,7 @@ reconstructed image to `y`. You still own both buffers. To keep the
 spectrum, use `fft::inverse_real_into` with an immutable input view.
 
 Choose a transform based on the input format and whether you need the
-original data again. Use depth one for an XY transform.
+original data again. For an XY transform, use a YX image shape.
 
 | Rust operation | Forward | Inverse |
 |---|---|---|
@@ -2907,7 +2915,7 @@ For repeated transforms, prepare a plan once and reuse it.
 |---|---|---|---|
 | Real XYZ | `fft::Plan::real(shape)` | `cp.fft_plan((d,h,w))` | `FftPlan.RealXYZ(shape)` |
 | Complex XYZ | `fft::Plan::complex(shape)` | `cp.fft_plan((d,h,w), real=False)` | `FftPlan.ComplexXYZ(shape)` |
-| One XY plane | Use depth one | Use depth one | `FftPlan.RealXY(h,w)` or `ComplexXY(h,w)` |
+| One XY image | `fft::Plan::real(shape)` or `complex(shape)` with YX shape | `cp.fft_plan((h,w))` or `cp.fft_plan((h,w), real=False)` | `FftPlan.RealXY(h,w)` or `ComplexXY(h,w)` |
 | Complex Z in place | `fft::Plan::complex_1d(d)` | — | `FftPlan.ComplexZ(d)` |
 
 Python plans support `forward_into` and `inverse_into`. Preallocate a
