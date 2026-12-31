@@ -39,8 +39,8 @@ sealed class Capture(int depth)
 
 static class Verify
 {
-    // Independent nonseparable Float64 summation. Clamp to the current
-    // field in XY, and sample the unbounded, zero-extended source in Z.
+    // Independent nonseparable Float64 summation. Extend the current field
+    // in XY, and sample the unbounded, zero-extended source in Z.
     delegate double Field(int z, int y, int x);
 
     static Field Blur(Field input, double scale, int h, int w, PlaneBoundary edge)
@@ -67,8 +67,52 @@ static class Verify
 
     static double Read(Field f, int z, int y, int x, int h, int w, PlaneBoundary edge)
     {
-        if (edge == PlaneBoundary.Zero && ((uint)y >= h || (uint)x >= w)) return 0;
-        return f(z, Math.Clamp(y, 0, h - 1), Math.Clamp(x, 0, w - 1));
+        if ((uint)y < h && (uint)x < w) return f(z, y, x);
+        if (edge is PlaneBoundary.Zero or PlaneBoundary.Constant) return 0;
+        return f(z, Extend(y, h, edge), Extend(x, w, edge));
+    }
+
+    static int Extend(int index, int length, PlaneBoundary edge)
+    {
+        if (edge == PlaneBoundary.Replicate) return Math.Clamp(index, 0, length - 1);
+        if (length == 1) return 0;
+        int period = edge switch
+        {
+            PlaneBoundary.Reflect => 2 * length,
+            PlaneBoundary.Mirror => 2 * (length - 1),
+            PlaneBoundary.Periodic => length,
+            _ => throw new ArgumentOutOfRangeException(nameof(edge)),
+        };
+        int i = ((index % period) + period) % period;
+        return edge switch
+        {
+            PlaneBoundary.Reflect when i >= length => period - 1 - i,
+            PlaneBoundary.Mirror when i >= length => period - i,
+            _ => i,
+        };
+    }
+
+    static void CheckBoundaries()
+    {
+        // Independent hand-computed extensions of the row [1, 2, 3].
+        var expected = new Dictionary<PlaneBoundary, int[]>
+        {
+            [PlaneBoundary.Zero] =      [0, 0, 0, 0, 1, 2, 3, 0, 0, 0, 0],
+            [PlaneBoundary.Replicate] = [1, 1, 1, 1, 1, 2, 3, 3, 3, 3, 3],
+            [PlaneBoundary.Reflect] =   [3, 3, 2, 1, 1, 2, 3, 3, 2, 1, 1],
+            [PlaneBoundary.Mirror] =    [1, 2, 3, 2, 1, 2, 3, 2, 1, 2, 3],
+            [PlaneBoundary.Periodic] =  [3, 1, 2, 3, 1, 2, 3, 1, 2, 3, 1],
+            [PlaneBoundary.Constant] =  [0, 0, 0, 0, 1, 2, 3, 0, 0, 0, 0],
+        };
+        foreach (var (edge, values) in expected)
+            for (int x = -4; x <= 6; ++x)
+            {
+                double got = Read((_, _, ix) => ix + 1, 0, 0, x, 1, 3, edge);
+                if (got != values[x + 4]) throw new Exception($"Boundary oracle {edge} at {x}: {got}");
+                double singleton = Read((_, _, _) => 7, 0, 0, x, 1, 1, edge);
+                double singleExpected = x == 0 || edge is not (PlaneBoundary.Zero or PlaneBoundary.Constant) ? 7 : 0;
+                if (singleton != singleExpected) throw new Exception($"Singleton boundary oracle {edge} at {x}");
+            }
     }
 
     static void Oracle(float[][] src, int h, int w, PlaneBoundary edge, TensorResponse kind,
@@ -100,7 +144,8 @@ static class Verify
                 var m = products.Select(f => f(z, y, x)).ToArray();
                 var actual = result.Fields[z + 1];
                 for (int k = 0; k < 6; ++k)
-                    if (!(Math.Abs(m[k] - actual[k][i]) <= 2e-5)) throw new Exception($"Tensor {z},{y},{x},{k}");
+                    if (!(Math.Abs(m[k] - actual[k][i]) <= 2e-5))
+                        throw new Exception($"Tensor {edge} {kind} {z},{y},{x},{k}: expected {m[k]:R}, got {actual[k][i]:R}");
                 double t = m[0] + m[3] + m[5];
                 double det = m[0] * m[3] * m[5] + 2 * m[1] * m[2] * m[4] - m[0] * m[4] * m[4]
                     - m[3] * m[2] * m[2] - m[5] * m[1] * m[1];
@@ -120,6 +165,7 @@ static class Verify
 
     public static void Check()
     {
+        CheckBoundaries();
         const int d = 7, h = 5, w = 8;
         var plan = Native.PlanTensorKeypoints(0.6, 0.4);
         if (plan.SourceRadius != 6) throw new Exception("Support mismatch");
