@@ -40,7 +40,7 @@ def original():
     for path in (MANIFEST, Path("benchmarks/Cargo.lock")):
         (source / path).parent.mkdir(exist_ok=True)
         (source / path).write_bytes(
-            subprocess.check_output(["git", "show", f"{REV}:{path}"], cwd=ROOT)
+            subprocess.check_output(["git", "show", f"{REV}:{path.as_posix()}"], cwd=ROOT)
         )
     return source
 
@@ -100,6 +100,8 @@ def measure(name, directory):
     base, deps = link("base")
     trial, paths = link(name)
     exe = WORK / ("pair-" + name)
+    if sys.platform == "win32":
+        exe = exe.with_suffix(".exe")
     command(
         "rustc", "--edition=2021", "-O", HERE / "compare.rs", "--extern", f"base={base}",
         "--extern", f"trial={trial}", *deps, *paths, "-o", exe,
