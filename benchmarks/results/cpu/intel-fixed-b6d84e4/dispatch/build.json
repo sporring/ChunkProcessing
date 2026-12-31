@@ -1,0 +1,25 @@
+{
+  "control": "b6d84e488023bb8a22e45076860e5c0dc35b0470",
+  "trial": "dispatch",
+  "numpy": "2.6.0",
+  "checks": {
+    "256": {
+      "input_sha256": "9625a40e83c88ab604db4ed5d95666661d4163f2248791d5a6b01b94ad2d938d",
+      "output_sha256": "fd3693d52a17ca5366195c516f1072e7dbef27bd1fdf9f564ef388c41509ca6e"
+    },
+    "512": {
+      "input_sha256": "2dcb206e50c51ff6c8186d0e36a7751016f7a7f75c36971471f376aac102eebd",
+      "output_sha256": "4168ebeacaf323acf24a801ce08c9df098bc812055727918dd8d8b469c6cfe95"
+    }
+  },
+  "executable": "7090044ad7b551eb90ad441f855809a88ef094f57a214b63ea338e91cc7e1816",
+  "core": "e868f50423c8a6a70b26db2ff66ca52bf83ef51f54a7797f8cf6d59d8ecfe68f",
+  "revision": "2abec72ace431b7b9885332f82a7807d5c063209",
+  "status": [
+    " M crates/chunkprocessing/src/convolution/mod.rs",
+    " M crates/chunkprocessing/tests/convolution.rs",
+    " M spec/operations/convolution-3d.md",
+    "?? benchmarks/cpu/convolution/",
+    "?? benchmarks/results/cpu/intel-fixed-b6d84e4/"
+  ]
+}

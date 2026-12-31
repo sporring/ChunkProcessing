@@ -34,6 +34,17 @@ single-worker comparison with a build tuned to that machine. Keep each
 host’s metadata, raw samples and summary together. Inspect compile-time
 and detected features before attributing a timing difference to SIMD.
 
+## Fixed Float32 convolution
+
+The [Intel Mac study](../benchmarks/results/cpu/intel-fixed-b6d84e4/README.md)
+found scalar `fmaf` calls inside the original generic x86-64 fixed row.
+The [fixed plane path](../crates/chunkprocessing/src/convolution/mod.rs)
+shares the short-axis AVX + FMA guard for X widths 3 and 5 that fit
+the row. Check the linked `with_fma…accumulate_plane` symbol when
+changing the compiler or inlining. Preserve one fused operation per tap
+including the clipped edges. Other widths and fragmented row traversal
+remain on their previous paths.
+
 ## Short Float32 X convolution
 
 For [axis passes](../spec/operations/axis-pass.md#short-float32-x-passes-on-x86-64)

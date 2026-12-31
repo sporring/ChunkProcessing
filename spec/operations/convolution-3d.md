@@ -22,6 +22,15 @@ sampling-order stencil, use correlation or reverse the kernel once when
 preparing it for convolution. The [partial derivative stencils](filters.md#derivatives) use
 convolution order and give a positive first derivative on an increasing ramp. Symmetric smoothers are unchanged.
 
+## Float32 fixed plane dispatch
+
+For a full contiguous XY plane and X kernel width 3 or 5 fitting the row,
+the generic x86-64 build may select AVX + FMA once per output plane.
+The same rule applies to dense YX, ZYX and independently borrowed planes
+that reach the Float32 plane loop. Preserve ascending input order, one
+Float32 fused rounding per tap, clipped support and zero caller workspace.
+Keep the portable loop for unavailable features and other widths.
+
 ## Prepared fixed and separable kernels
 
 `Kernel::new(kernel)?` borrows a finite odd ZYX kernel view.

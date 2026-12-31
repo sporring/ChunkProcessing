@@ -1,0 +1,121 @@
+libm _fmaf stub 0x100052c66
+baseline __RINvNtCscZx0r4Niom9_15chunkprocessing11convolution19accumulate_full_rowKb1_ECs8rx7jSkAS3G_4base
+static fmaf calls 210 packed YMM 0 scalar 0
+10000ea90: f3 41 0f 10 44 9d 00        	movss	(%r13,%rbx,4), %xmm0    ## xmm0 = mem[0],zero,zero,zero
+10000ea97: f3 41 0f 10 4c 9d 04        	movss	4(%r13,%rbx,4), %xmm1   ## xmm1 = mem[0],zero,zero,zero
+10000ea9e: f3 0f 11 8d 70 ff ff ff     	movss	%xmm1, -144(%rbp)
+10000eaa6: f3 41 0f 10 54 9c 04        	movss	4(%r12,%rbx,4), %xmm2   ## xmm2 = mem[0],zero,zero,zero
+10000eaad: f3 41 0f 10 4c 9c 08        	movss	8(%r12,%rbx,4), %xmm1   ## xmm1 = mem[0],zero,zero,zero
+10000eab4: f3 0f 11 8d 50 ff ff ff     	movss	%xmm1, -176(%rbp)
+10000eabc: f3 0f 10 4d d4              	movss	-44(%rbp), %xmm1        ## xmm1 = mem[0],zero,zero,zero
+10000eac1: e8 a0 41 04 00              	callq	0x100052c66 <dyld_stub_binder+0x100052c66>
+10000eac6: 0f 28 d0                    	movaps	%xmm0, %xmm2
+10000eac9: f3 0f 10 85 70 ff ff ff     	movss	-144(%rbp), %xmm0       ## xmm0 = mem[0],zero,zero,zero
+10000ead1: f3 0f 10 8d 30 ff ff ff     	movss	-208(%rbp), %xmm1       ## xmm1 = mem[0],zero,zero,zero
+10000ead9: e8 88 41 04 00              	callq	0x100052c66 <dyld_stub_binder+0x100052c66>
+10000eade: 0f 28 d0                    	movaps	%xmm0, %xmm2
+10000eae1: f3 41 0f 10 44 9d 08        	movss	8(%r13,%rbx,4), %xmm0   ## xmm0 = mem[0],zero,zero,zero
+10000eae8: f3 0f 11 45 98              	movss	%xmm0, -104(%rbp)
+10000eaed: f3 0f 10 8d 60 ff ff ff     	movss	-160(%rbp), %xmm1       ## xmm1 = mem[0],zero,zero,zero
+10000eaf5: e8 6c 41 04 00              	callq	0x100052c66 <dyld_stub_binder+0x100052c66>
+10000eafa: f3 41 0f 11 44 9c 04        	movss	%xmm0, 4(%r12,%rbx,4)
+10000eb01: f3 0f 10 85 70 ff ff ff     	movss	-144(%rbp), %xmm0       ## xmm0 = mem[0],zero,zero,zero
+10000eb09: f3 0f 10 4d d4              	movss	-44(%rbp), %xmm1        ## xmm1 = mem[0],zero,zero,zero
+10000eb0e: f3 0f 10 95 50 ff ff ff     	movss	-176(%rbp), %xmm2       ## xmm2 = mem[0],zero,zero,zero
+10000eb16: e8 4b 41 04 00              	callq	0x100052c66 <dyld_stub_binder+0x100052c66>
+10000eb1b: 0f 28 d0                    	movaps	%xmm0, %xmm2
+10000eb1e: f3 0f 10 45 98              	movss	-104(%rbp), %xmm0       ## xmm0 = mem[0],zero,zero,zero
+10000eb23: f3 0f 10 8d 30 ff ff ff     	movss	-208(%rbp), %xmm1       ## xmm1 = mem[0],zero,zero,zero
+10000eb2b: e8 36 41 04 00              	callq	0x100052c66 <dyld_stub_binder+0x100052c66>
+10000eb30: 0f 28 d0                    	movaps	%xmm0, %xmm2
+10000eb33: f3 41 0f 10 44 9d 0c        	movss	12(%r13,%rbx,4), %xmm0  ## xmm0 = mem[0],zero,zero,zero
+10000eb3a: f3 0f 10 8d 60 ff ff ff     	movss	-160(%rbp), %xmm1       ## xmm1 = mem[0],zero,zero,zero
+10000eb42: e8 1f 41 04 00              	callq	0x100052c66 <dyld_stub_binder+0x100052c66>
+10000eb47: f3 0f 10 4d d4              	movss	-44(%rbp), %xmm1        ## xmm1 = mem[0],zero,zero,zero
+10000eb4c: f3 41 0f 11 44 9c 08        	movss	%xmm0, 8(%r12,%rbx,4)
+10000eb53: 48 83 c3 02                 	addq	$2, %rbx
+10000eb57: 49 39 df                    	cmpq	%rbx, %r15
+10000eb5a: 0f 85 30 ff ff ff           	jne	0x10000ea90 <__RINvNtCscZx0r4Niom9_15chunkprocessing11convolution19accumulate_full_rowKb1_ECs8rx7jSkAS3G_4base+0x1f20>
+row __RINvNtCshyBO50auYyc_15chunkprocessing11convolution19accumulate_full_rowKb1_ECslzmSLJy7e5x_8dispatch
+static fmaf calls 183 packed YMM 0 scalar 0
+guarded __RINvNvCslSt8YCovTXX_19chunkprocessing_cpu8with_fma5fusedNCINvNtCshyBO50auYyc_15chunkprocessing11convolution16accumulate_planeKb1_RSfE0ECslzmSLJy7e5x_8dispatch
+static fmaf calls 0 packed YMM 32 scalar 24
+1000091d0: c4 a1 7c 10 74 ae 98        	vmovups	-104(%rsi,%r13,4), %ymm6
+1000091d7: c4 a1 7c 10 7c ae b8        	vmovups	-72(%rsi,%r13,4), %ymm7
+1000091de: c4 21 7c 10 44 ae d8        	vmovups	-40(%rsi,%r13,4), %ymm8
+1000091e5: c4 21 7c 10 4c ae f8        	vmovups	-8(%rsi,%r13,4), %ymm9
+1000091ec: c4 82 65 a8 74 ae 04        	vfmadd213ps	4(%r14,%r13,4), %ymm3, %ymm6 ## ymm6 = (ymm3 * ymm6) + mem
+1000091f3: c4 82 65 a8 7c ae 24        	vfmadd213ps	36(%r14,%r13,4), %ymm3, %ymm7 ## ymm7 = (ymm3 * ymm7) + mem
+1000091fa: c4 02 65 a8 44 ae 44        	vfmadd213ps	68(%r14,%r13,4), %ymm3, %ymm8 ## ymm8 = (ymm3 * ymm8) + mem
+100009201: c4 02 65 a8 4c ae 64        	vfmadd213ps	100(%r14,%r13,4), %ymm3, %ymm9 ## ymm9 = (ymm3 * ymm9) + mem
+100009208: c4 a2 5d b8 74 ae 9c        	vfmadd231ps	-100(%rsi,%r13,4), %ymm4, %ymm6 ## ymm6 = (ymm4 * mem) + ymm6
+10000920f: c4 a2 5d b8 7c ae bc        	vfmadd231ps	-68(%rsi,%r13,4), %ymm4, %ymm7 ## ymm7 = (ymm4 * mem) + ymm7
+100009216: c4 22 5d b8 44 ae dc        	vfmadd231ps	-36(%rsi,%r13,4), %ymm4, %ymm8 ## ymm8 = (ymm4 * mem) + ymm8
+10000921d: c4 22 5d b8 4c ae fc        	vfmadd231ps	-4(%rsi,%r13,4), %ymm4, %ymm9 ## ymm9 = (ymm4 * mem) + ymm9
+100009224: c4 a2 55 b8 74 ae a0        	vfmadd231ps	-96(%rsi,%r13,4), %ymm5, %ymm6 ## ymm6 = (ymm5 * mem) + ymm6
+10000922b: c4 a2 55 b8 7c ae c0        	vfmadd231ps	-64(%rsi,%r13,4), %ymm5, %ymm7 ## ymm7 = (ymm5 * mem) + ymm7
+100009232: c4 22 55 b8 44 ae e0        	vfmadd231ps	-32(%rsi,%r13,4), %ymm5, %ymm8 ## ymm8 = (ymm5 * mem) + ymm8
+100009239: c4 22 55 b8 0c ae           	vfmadd231ps	(%rsi,%r13,4), %ymm5, %ymm9 ## ymm9 = (ymm5 * mem) + ymm9
+10000923f: c4 81 7c 11 74 ae 04        	vmovups	%ymm6, 4(%r14,%r13,4)
+100009246: c4 81 7c 11 7c ae 24        	vmovups	%ymm7, 36(%r14,%r13,4)
+10000924d: c4 01 7c 11 44 ae 44        	vmovups	%ymm8, 68(%r14,%r13,4)
+100009254: c4 01 7c 11 4c ae 64        	vmovups	%ymm9, 100(%r14,%r13,4)
+10000925b: 49 83 c5 20                 	addq	$32, %r13
+10000925f: 4d 39 ec                    	cmpq	%r13, %r12
+100009262: 0f 85 68 ff ff ff           	jne	0x1000091d0 <__RINvNvCslSt8YCovTXX_19chunkprocessing_cpu8with_fma5fusedNCINvNtCshyBO50auYyc_15chunkprocessing11convolution16accumulate_planeKb1_RSfE0ECslzmSLJy7e5x_8dispatch+0x730>
+100008dbb: c4 c2 71 a9 54 9e fc        	vfmadd213ss	-4(%r14,%rbx,4), %xmm1, %xmm2 ## xmm2 = (xmm1 * xmm2) + mem
+100008dcb: c4 c2 79 a9 0e              	vfmadd213ss	(%r14), %xmm0, %xmm1 ## xmm1 = (xmm0 * xmm1) + mem
+axis __RINvNvCslSt8YCovTXX_19chunkprocessing_cpu8with_fma5fusedNCINvNtNtCscZx0r4Niom9_15chunkprocessing11convolution4axis8convolvefKb0_RSfEs2_0ECs8rx7jSkAS3G_4base
+static fmaf calls 0 packed YMM 68 scalar 16
+100011090: c4 c1 7c 10 34 80           	vmovups	(%r8,%rax,4), %ymm6
+100011096: c4 e2 2d 98 f3              	vfmadd132ps	%ymm3, %ymm10, %ymm6 ## ymm6 = (ymm6 * ymm3) + ymm10
+10001109b: c4 c1 7c 10 7c 80 20        	vmovups	32(%r8,%rax,4), %ymm7
+1000110a2: c4 e2 2d 98 fb              	vfmadd132ps	%ymm3, %ymm10, %ymm7 ## ymm7 = (ymm7 * ymm3) + ymm10
+1000110a7: c4 41 7c 10 44 80 40        	vmovups	64(%r8,%rax,4), %ymm8
+1000110ae: c4 62 2d 98 c3              	vfmadd132ps	%ymm3, %ymm10, %ymm8 ## ymm8 = (ymm8 * ymm3) + ymm10
+1000110b3: c4 41 7c 10 4c 80 60        	vmovups	96(%r8,%rax,4), %ymm9
+1000110ba: c4 62 2d 98 cb              	vfmadd132ps	%ymm3, %ymm10, %ymm9 ## ymm9 = (ymm9 * ymm3) + ymm10
+1000110bf: c4 c2 5d b8 74 80 04        	vfmadd231ps	4(%r8,%rax,4), %ymm4, %ymm6 ## ymm6 = (ymm4 * mem) + ymm6
+1000110c6: c4 c2 5d b8 7c 80 24        	vfmadd231ps	36(%r8,%rax,4), %ymm4, %ymm7 ## ymm7 = (ymm4 * mem) + ymm7
+1000110cd: c4 42 5d b8 44 80 44        	vfmadd231ps	68(%r8,%rax,4), %ymm4, %ymm8 ## ymm8 = (ymm4 * mem) + ymm8
+1000110d4: c4 42 5d b8 4c 80 64        	vfmadd231ps	100(%r8,%rax,4), %ymm4, %ymm9 ## ymm9 = (ymm4 * mem) + ymm9
+1000110db: c4 c2 55 b8 74 80 08        	vfmadd231ps	8(%r8,%rax,4), %ymm5, %ymm6 ## ymm6 = (ymm5 * mem) + ymm6
+1000110e2: c4 c2 55 b8 7c 80 28        	vfmadd231ps	40(%r8,%rax,4), %ymm5, %ymm7 ## ymm7 = (ymm5 * mem) + ymm7
+1000110e9: c4 42 55 b8 44 80 48        	vfmadd231ps	72(%r8,%rax,4), %ymm5, %ymm8 ## ymm8 = (ymm5 * mem) + ymm8
+1000110f0: c4 42 55 b8 4c 80 68        	vfmadd231ps	104(%r8,%rax,4), %ymm5, %ymm9 ## ymm9 = (ymm5 * mem) + ymm9
+1000110f7: c5 fc 11 74 86 a0           	vmovups	%ymm6, -96(%rsi,%rax,4)
+1000110fd: c5 fc 11 7c 86 c0           	vmovups	%ymm7, -64(%rsi,%rax,4)
+100011103: c5 7c 11 44 86 e0           	vmovups	%ymm8, -32(%rsi,%rax,4)
+100011109: c5 7c 11 0c 86              	vmovups	%ymm9, (%rsi,%rax,4)
+10001110e: 48 83 c0 20                 	addq	$32, %rax
+100011112: 48 39 c2                    	cmpq	%rax, %rdx
+100011115: 0f 85 75 ff ff ff           	jne	0x100011090 <__RINvNvCslSt8YCovTXX_19chunkprocessing_cpu8with_fma5fusedNCINvNtNtCscZx0r4Niom9_15chunkprocessing11convolution4axis8convolvefKb0_RSfEs2_0ECs8rx7jSkAS3G_4base+0xb60>
+10001095a: c4 e2 71 99 07              	vfmadd132ss	(%rdi), %xmm1, %xmm0 ## xmm0 = (xmm0 * mem) + xmm1
+100010f86: c4 a2 79 a9 8c b5 70 fc ff ff       	vfmadd213ss	-912(%rbp,%r14,4), %xmm0, %xmm1 ## xmm1 = (xmm0 * xmm1) + mem
+axis __RINvNvCslSt8YCovTXX_19chunkprocessing_cpu8with_fma5fusedNCINvNtNtCshyBO50auYyc_15chunkprocessing11convolution4axis8convolvefKb0_RSfEs2_0ECslzmSLJy7e5x_8dispatch
+static fmaf calls 0 packed YMM 68 scalar 16
+10000a160: c4 c1 7c 10 34 80           	vmovups	(%r8,%rax,4), %ymm6
+10000a166: c4 e2 2d 98 f3              	vfmadd132ps	%ymm3, %ymm10, %ymm6 ## ymm6 = (ymm6 * ymm3) + ymm10
+10000a16b: c4 c1 7c 10 7c 80 20        	vmovups	32(%r8,%rax,4), %ymm7
+10000a172: c4 e2 2d 98 fb              	vfmadd132ps	%ymm3, %ymm10, %ymm7 ## ymm7 = (ymm7 * ymm3) + ymm10
+10000a177: c4 41 7c 10 44 80 40        	vmovups	64(%r8,%rax,4), %ymm8
+10000a17e: c4 62 2d 98 c3              	vfmadd132ps	%ymm3, %ymm10, %ymm8 ## ymm8 = (ymm8 * ymm3) + ymm10
+10000a183: c4 41 7c 10 4c 80 60        	vmovups	96(%r8,%rax,4), %ymm9
+10000a18a: c4 62 2d 98 cb              	vfmadd132ps	%ymm3, %ymm10, %ymm9 ## ymm9 = (ymm9 * ymm3) + ymm10
+10000a18f: c4 c2 5d b8 74 80 04        	vfmadd231ps	4(%r8,%rax,4), %ymm4, %ymm6 ## ymm6 = (ymm4 * mem) + ymm6
+10000a196: c4 c2 5d b8 7c 80 24        	vfmadd231ps	36(%r8,%rax,4), %ymm4, %ymm7 ## ymm7 = (ymm4 * mem) + ymm7
+10000a19d: c4 42 5d b8 44 80 44        	vfmadd231ps	68(%r8,%rax,4), %ymm4, %ymm8 ## ymm8 = (ymm4 * mem) + ymm8
+10000a1a4: c4 42 5d b8 4c 80 64        	vfmadd231ps	100(%r8,%rax,4), %ymm4, %ymm9 ## ymm9 = (ymm4 * mem) + ymm9
+10000a1ab: c4 c2 55 b8 74 80 08        	vfmadd231ps	8(%r8,%rax,4), %ymm5, %ymm6 ## ymm6 = (ymm5 * mem) + ymm6
+10000a1b2: c4 c2 55 b8 7c 80 28        	vfmadd231ps	40(%r8,%rax,4), %ymm5, %ymm7 ## ymm7 = (ymm5 * mem) + ymm7
+10000a1b9: c4 42 55 b8 44 80 48        	vfmadd231ps	72(%r8,%rax,4), %ymm5, %ymm8 ## ymm8 = (ymm5 * mem) + ymm8
+10000a1c0: c4 42 55 b8 4c 80 68        	vfmadd231ps	104(%r8,%rax,4), %ymm5, %ymm9 ## ymm9 = (ymm5 * mem) + ymm9
+10000a1c7: c5 fc 11 74 86 a0           	vmovups	%ymm6, -96(%rsi,%rax,4)
+10000a1cd: c5 fc 11 7c 86 c0           	vmovups	%ymm7, -64(%rsi,%rax,4)
+10000a1d3: c5 7c 11 44 86 e0           	vmovups	%ymm8, -32(%rsi,%rax,4)
+10000a1d9: c5 7c 11 0c 86              	vmovups	%ymm9, (%rsi,%rax,4)
+10000a1de: 48 83 c0 20                 	addq	$32, %rax
+10000a1e2: 48 39 c2                    	cmpq	%rax, %rdx
+10000a1e5: 0f 85 75 ff ff ff           	jne	0x10000a160 <__RINvNvCslSt8YCovTXX_19chunkprocessing_cpu8with_fma5fusedNCINvNtNtCshyBO50auYyc_15chunkprocessing11convolution4axis8convolvefKb0_RSfEs2_0ECslzmSLJy7e5x_8dispatch+0xb60>
+100009a2a: c4 e2 71 99 07              	vfmadd132ss	(%rdi), %xmm1, %xmm0 ## xmm0 = (xmm0 * mem) + xmm1
+10000a056: c4 a2 79 a9 8c b5 70 fc ff ff       	vfmadd213ss	-912(%rbp,%r14,4), %xmm0, %xmm1 ## xmm1 = (xmm0 * xmm1) + mem

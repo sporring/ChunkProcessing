@@ -437,6 +437,15 @@ fn accumulate_full_row<const FLIP: bool>(out: &mut [f32], row: &[f32], taps: &[f
     }
 }
 
+// CPU tuning: keep mul_add inside the guarded target-feature context.
+#[cfg_attr(
+    all(
+        target_arch = "x86_64",
+        feature = "cpu-dispatch",
+        not(target_feature = "fma")
+    ),
+    inline(always)
+)]
 fn accumulate_fixed<const N: usize, const FLIP: bool>(out: &mut [f32], row: &[f32], taps: &[f32]) {
     let taps: &[f32; N] = taps.try_into().unwrap();
     let r = N / 2;
@@ -604,9 +613,53 @@ fn accumulate_plane<const FLIP: bool>(
     width: usize,
     first_tap: usize,
     planes: &[impl AsRef<[f32]>],
+    kernel: [usize; 3],
+    weights: &[f32],
+    dst: &mut [f32],
+) {
+    // CPU tuning: select once per validated plane. Only the measured X
+    // widths enter the specialized loop, including for clipped Y and Z.
+    #[cfg(all(
+        target_arch = "x86_64",
+        feature = "cpu-dispatch",
+        not(target_feature = "fma")
+    ))]
+    if matches!(kernel[2], 3 | 5) && width >= kernel[2] {
+        return chunkprocessing_cpu::with_fma(
+            #[inline(always)]
+            |fma| {
+                plane_rows::<FLIP>(
+                    [height, width],
+                    first_tap,
+                    planes,
+                    kernel,
+                    weights,
+                    dst,
+                    fma,
+                )
+            },
+        );
+    }
+    plane_rows::<FLIP>(
+        [height, width],
+        first_tap,
+        planes,
+        kernel,
+        weights,
+        dst,
+        false,
+    );
+}
+
+#[inline(always)]
+fn plane_rows<const FLIP: bool>(
+    [height, width]: [usize; 2],
+    first_tap: usize,
+    planes: &[impl AsRef<[f32]>],
     [kd, kh, kw]: [usize; 3],
     weights: &[f32],
     dst: &mut [f32],
+    fma: bool,
 ) {
     for (y, out) in dst.chunks_exact_mut(width).enumerate() {
         out.fill(0.);
@@ -621,7 +674,16 @@ fn accumulate_plane<const FLIP: bool>(
                 };
                 let row = &plane.as_ref()[sy * width..(sy + 1) * width];
                 let start = tap_index::<FLIP>(kd * kh, base + ky) * kw;
-                accumulate_full_row::<FLIP>(out, row, &weights[start..start + kw]);
+                let taps = &weights[start..start + kw];
+                if fma {
+                    if kw == 3 {
+                        accumulate_fixed::<3, FLIP>(out, row, taps);
+                    } else {
+                        accumulate_fixed::<5, FLIP>(out, row, taps);
+                    }
+                } else {
+                    accumulate_full_row::<FLIP>(out, row, taps);
+                }
             }
         }
     }

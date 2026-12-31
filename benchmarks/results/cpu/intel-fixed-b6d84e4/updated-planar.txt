@@ -1,0 +1,30 @@
+libm _fmaf stub 0x1001b4828
+row __RINvNtCsdqRYSGtrUCn_15chunkprocessing11convolution19accumulate_full_rowKb1_ECsgrM4QBiXURI_9cp_planar
+static fmaf calls 210 packed YMM 0 scalar 0
+guarded __RINvNvCslSt8YCovTXX_19chunkprocessing_cpu8with_fma5fusedNCINvNtCsdqRYSGtrUCn_15chunkprocessing11convolution16accumulate_planeKb1_RSfE0ECsgrM4QBiXURI_9cp_planar
+static fmaf calls 0 packed YMM 22 scalar 32
+1000ab0d0: c4 a1 7c 10 74 b6 98        	vmovups	-104(%rsi,%r14,4), %ymm6
+1000ab0d7: c4 a1 7c 10 7c b6 b8        	vmovups	-72(%rsi,%r14,4), %ymm7
+1000ab0de: c4 21 7c 10 44 b6 d8        	vmovups	-40(%rsi,%r14,4), %ymm8
+1000ab0e5: c4 21 7c 10 4c b6 f8        	vmovups	-8(%rsi,%r14,4), %ymm9
+1000ab0ec: c4 a2 5d a8 74 b3 04        	vfmadd213ps	4(%rbx,%r14,4), %ymm4, %ymm6 ## ymm6 = (ymm4 * ymm6) + mem
+1000ab0f3: c4 a2 5d a8 7c b3 24        	vfmadd213ps	36(%rbx,%r14,4), %ymm4, %ymm7 ## ymm7 = (ymm4 * ymm7) + mem
+1000ab0fa: c4 22 5d a8 44 b3 44        	vfmadd213ps	68(%rbx,%r14,4), %ymm4, %ymm8 ## ymm8 = (ymm4 * ymm8) + mem
+1000ab101: c4 22 5d a8 4c b3 64        	vfmadd213ps	100(%rbx,%r14,4), %ymm4, %ymm9 ## ymm9 = (ymm4 * ymm9) + mem
+1000ab108: c4 a2 65 b8 74 b6 9c        	vfmadd231ps	-100(%rsi,%r14,4), %ymm3, %ymm6 ## ymm6 = (ymm3 * mem) + ymm6
+1000ab10f: c4 a2 65 b8 7c b6 bc        	vfmadd231ps	-68(%rsi,%r14,4), %ymm3, %ymm7 ## ymm7 = (ymm3 * mem) + ymm7
+1000ab116: c4 22 65 b8 44 b6 dc        	vfmadd231ps	-36(%rsi,%r14,4), %ymm3, %ymm8 ## ymm8 = (ymm3 * mem) + ymm8
+1000ab11d: c4 22 65 b8 4c b6 fc        	vfmadd231ps	-4(%rsi,%r14,4), %ymm3, %ymm9 ## ymm9 = (ymm3 * mem) + ymm9
+1000ab124: c4 a2 55 b8 74 b6 a0        	vfmadd231ps	-96(%rsi,%r14,4), %ymm5, %ymm6 ## ymm6 = (ymm5 * mem) + ymm6
+1000ab12b: c4 a2 55 b8 7c b6 c0        	vfmadd231ps	-64(%rsi,%r14,4), %ymm5, %ymm7 ## ymm7 = (ymm5 * mem) + ymm7
+1000ab132: c4 22 55 b8 44 b6 e0        	vfmadd231ps	-32(%rsi,%r14,4), %ymm5, %ymm8 ## ymm8 = (ymm5 * mem) + ymm8
+1000ab139: c4 22 55 b8 0c b6           	vfmadd231ps	(%rsi,%r14,4), %ymm5, %ymm9 ## ymm9 = (ymm5 * mem) + ymm9
+1000ab13f: c4 a1 7c 11 74 b3 04        	vmovups	%ymm6, 4(%rbx,%r14,4)
+1000ab146: c4 a1 7c 11 7c b3 24        	vmovups	%ymm7, 36(%rbx,%r14,4)
+1000ab14d: c4 21 7c 11 44 b3 44        	vmovups	%ymm8, 68(%rbx,%r14,4)
+1000ab154: c4 21 7c 11 4c b3 64        	vmovups	%ymm9, 100(%rbx,%r14,4)
+1000ab15b: 49 83 c6 20                 	addq	$32, %r14
+1000ab15f: 4d 39 f2                    	cmpq	%r14, %r10
+1000ab162: 0f 85 68 ff ff ff           	jne	0x1000ab0d0 <__RINvNvCslSt8YCovTXX_19chunkprocessing_cpu8with_fma5fusedNCINvNtCsdqRYSGtrUCn_15chunkprocessing11convolution16accumulate_planeKb1_RSfE0ECsgrM4QBiXURI_9cp_planar+0x4e0>
+1000aaeaf: c4 a2 71 a9 54 a3 fc        	vfmadd213ss	-4(%rbx,%r12,4), %xmm1, %xmm2 ## xmm2 = (xmm1 * xmm2) + mem
+1000aaebf: c4 e2 79 a9 0b              	vfmadd213ss	(%rbx), %xmm0, %xmm1 ## xmm1 = (xmm0 * xmm1) + mem

@@ -1,5 +1,11 @@
 # CPU probe
 
+For the matched Intel Mac fixed convolution investigation, see the
+[measurements, assembly and reproduction commands](../results/cpu/intel-fixed-b6d84e4/README.md).
+
+The Intel Mac handovers cover [Gaussian smoothing and axis passes](INTEL_FILTERS_HANDOVER.md)
+and [derivatives, matrix operations, affine resampling and typed convolution](INTEL_CANDIDATES_HANDOVER.md).
+
 Run from the repository root on the computer being measured. Use a native
 shell, a stable Rust toolchain with Cargo, the system linker and Python 3.10+
 (standard library only). Windows Rust MSVC needs the C++ build tools.

@@ -338,3 +338,34 @@ fn sixth_difference_axis_rounding_witnesses() {
         assert_eq!(output[2 * (height / 2)].to_bits(), fused);
     }
 }
+
+#[test]
+fn fixed_float_planes_preserve_fused_cancellation_at_edges_and_interior() {
+    use chunkprocessing::{convolve_into, correlate_into, ViewMut};
+
+    // 4097² = 16785409. Separately rounding the product or visiting
+    // the center before the previous row would lose the final unit.
+    let mut input = [-16_785_408f32; 2 * 67];
+    input[67..].fill(4097.);
+    let shape = Shape::new([2, 67]).unwrap();
+    let src = View::new(&input, shape).unwrap();
+    for width in [3, 5] {
+        let mut taps = vec![0f32; 3 * width];
+        taps[width / 2] = 1.;
+        taps[width + width / 2] = 4097.;
+        let dims = Shape::new([3, width as u64]).unwrap();
+        for flip in [false, true] {
+            let mut out = [f32::NAN; 2 * 67];
+            let dst = ViewMut::new(&mut out, shape).unwrap();
+            let kernel = View::new(&taps, dims).unwrap();
+            if flip {
+                convolve_into(src, kernel, dst).unwrap();
+            } else {
+                correlate_into(src, kernel, dst).unwrap();
+            }
+            assert_eq!(out[..67], [-16_785_408f32 * 4097.; 67]);
+            assert_eq!(out[67..], [1.; 67]);
+            taps.reverse();
+        }
+    }
+}
