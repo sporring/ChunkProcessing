@@ -1,4 +1,4 @@
-"""Intel-only experiment. Build independent libraries without feature unification."""
+"""Build independent x86-64 libraries without feature unification."""
 import hashlib
 import json
 from pathlib import Path
@@ -8,6 +8,7 @@ import sys
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 WORK = ROOT / "target/intel-filters"
+EXE = "measure.exe" if sys.platform == "win32" else "measure"
 PROFILES = {
     "shipping": [],
     "fma": ["-Ctarget-feature=+avx,+fma"],
@@ -55,9 +56,10 @@ def link(here=HERE, work=WORK):
         wrapper = work / f"lib{name}.rlib"
         externs.extend(["--extern", f"{name}={wrapper}"])
         hashes[name] = dict(flags=flags, core=digest(library), wrapper=digest(wrapper))
+    maps = [f"-Clink-arg=/MAP:{work / 'measure.map'}"] if sys.platform == "win32" else []
     command("rustc", "--edition=2021", "-O", here / "measure.rs", *externs, *sorted(deps),
-            "-o", work / "measure")
-    hashes["binary"] = digest(work / "measure")
+            *maps, "-o", work / EXE)
+    hashes["binary"] = digest(work / EXE)
     (work / "build.json").write_text(json.dumps(hashes, indent=2) + "\n")
 
 

@@ -1,5 +1,7 @@
 """Store a complete six-launch Intel comparison in a fresh directory."""
 import csv
+import datetime
+import platform
 from contextlib import nullcontext
 from collections import defaultdict
 import hashlib
@@ -9,7 +11,7 @@ import subprocess
 import sys
 from statistics import median
 
-from build import PROFILES, ROOT, WORK, digest
+from build import EXE, PROFILES, ROOT, WORK, digest
 
 
 def capture(*cmd):
@@ -18,7 +20,7 @@ def capture(*cmd):
 
 def collect(out, work=WORK, differences=True):
     out.mkdir(parents=True, exist_ok=False)
-    exe = work / "measure"
+    exe = work / EXE
     build = json.loads((work / "build.json").read_text())
     assert digest(exe) == build["binary"]
     host = dict(
@@ -28,8 +30,15 @@ def collect(out, work=WORK, differences=True):
         crates_diff_sha256=hashlib.sha256(subprocess.check_output(["git", "diff", "HEAD", "--", "crates"])).hexdigest(),
         core_sha256=digest(ROOT / "crates/chunkprocessing/src/convolution/mod.rs"),
         rustc=capture("rustc", "-vV"), cargo=capture("cargo", "-V"),
-        os=capture("sw_vers"), start=capture("date", "-u"), workers=1, build=build,
+        os=platform.platform() if sys.platform == "win32" else capture("sw_vers"),
+        start=(datetime.datetime.now(datetime.timezone.utc).isoformat()
+               if sys.platform == "win32" else capture("date", "-u")),
+        workers=1, build=build,
     )
+    if sys.platform == "win32":
+        host.update(cpu=capture("powershell.exe", "-NoProfile", "-Command",
+                                r"Get-ItemPropertyValue 'HKLM:\HARDWARE\DESCRIPTION\System\CentralProcessor\0' ProcessorNameString"),
+                    power=capture("powercfg", "/getactivescheme"))
     (out / "host.json").write_text(json.dumps(host, indent=2) + "\n")
     log = (out / "differences.csv").open("w") if differences else nullcontext()
     with (out / "raw.csv").open("w") as data, log as diffs:
