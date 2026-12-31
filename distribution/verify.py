@@ -32,6 +32,22 @@ RID = host()
 PYTHON = (sys.executable, "-I", "-B")
 
 
+def incompatible_library_cases(api_revision):
+    """Exercise ABI, revision and export checks in their initialization order."""
+    if not isinstance(api_revision, int) or api_revision < 2:
+        raise ValueError("Expected a supported positive API revision")
+    old = sorted({n for n in (1, 2, 3, 4, 5, api_revision - 1) if n < api_revision})
+    return [
+        (99, None, "ABI 99"),
+        (1, 3, "ABI 1"),
+        (2, 5, "ABI 2"),
+        (3, None, "cp_v1_api_revision"),
+        *((3, revision, f"revision {revision}") for revision in old),
+        (3, api_revision, "Missing required native export"),
+        (3, api_revision + 1, "Missing required native export"),
+    ]
+
+
 def verify_files(feed, components, rids, *, installed=True, revision=None):
     validate(feed, revision or os.environ.get("GITHUB_SHA"))
     expected = {wheel(c, r) for c in components for r in rids}
@@ -199,17 +215,8 @@ def managed(feed, work, formats):
             flags += ["-nostdlib", "-fuse-ld=lld", "-Wl,/noentry"]
         # Fresh processes prevent a previously resolved P/Invoke or CDLL
         # from hiding an incompatible replacement at the same path.
-        for abi, revision, reason in (
-            (99, None, "ABI 99"),
-            (1, 3, "ABI 1"),
-            (2, 5, "ABI 2"),
-            (3, None, "cp_v1_api_revision"),
-            (3, 1, "revision 1"),
-            (3, 2, "revision 2"),
-            (3, 3, "revision 3"),
-            (3, 4, "revision 4"),
-            (3, 5, "Missing required native export"),
-        ):
+        api_revision = importlib.import_module("chunkprocessing").API_REVISION
+        for abi, revision, reason in incompatible_library_cases(api_revision):
             code = (
                 "#ifdef _WIN32\n#define API __declspec(dllexport)\n"
                 "#else\n#define API\n#endif\n"

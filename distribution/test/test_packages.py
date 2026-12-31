@@ -9,6 +9,22 @@ from packages import TARGETS, asset, host, validate, write_manifest
 
 
 class Packages(unittest.TestCase):
+    def test_incompatible_library_cases_follow_api_revision(self):
+        from verify import incompatible_library_cases
+
+        cases = incompatible_library_cases(11)
+        self.assertIn((3, 5, "revision 5"), cases)
+        self.assertIn((3, 10, "revision 10"), cases)
+        self.assertIn((3, 11, "Missing required native export"), cases)
+        self.assertIn((3, 12, "Missing required native export"), cases)
+        self.assertNotIn((3, 5, "Missing required native export"), cases)
+
+        # A future API revision must move the missing-export checks with it.
+        updated = incompatible_library_cases(15)
+        self.assertIn((3, 14, "revision 14"), updated)
+        self.assertIn((3, 15, "Missing required native export"), updated)
+        self.assertIn((3, 16, "Missing required native export"), updated)
+
     def test_development_versions(self):
         from packages import python_version
 
