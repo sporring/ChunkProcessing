@@ -1,5 +1,6 @@
 """Six balanced single-worker processes with matching source and scratch."""
 import csv
+import datetime
 from collections import defaultdict
 import hashlib
 import json
@@ -9,7 +10,7 @@ from statistics import median
 import subprocess
 import sys
 
-from build import PROFILES, ROOT, WORK, digest
+from build import EXE, PROFILES, ROOT, WORK, digest
 
 
 def capture(*cmd):
@@ -18,18 +19,29 @@ def capture(*cmd):
 
 def collect(out, stage):
     out.mkdir(parents=True, exist_ok=False)
-    exe = WORK / "measure"
+    exe = EXE
     build = json.loads((WORK / "build.json").read_text())
     assert digest(exe) == build["binary"]
     patch = subprocess.check_output(["git", "diff", build["baseline"], "--", "crates/chunkprocessing/src"], cwd=ROOT)
+    system = platform.system()
+    if system == "Windows":
+        os_info = platform.platform()
+        start = datetime.datetime.now(datetime.timezone.utc).isoformat()
+    else:
+        os_info = capture("sw_vers") if system == "Darwin" else capture("uname", "-a")
+        start = capture("date", "-u")
     host = dict(revision=capture("git", "rev-parse", "HEAD"),
                 branch=capture("git", "branch", "--show-current"),
                 status=capture("git", "status", "--short"),
                 core_diff_sha256=hashlib.sha256(patch).hexdigest(),
                 rustc=capture("rustc", "-vV"), cargo=capture("cargo", "-V"),
-                os=capture("sw_vers") if platform.system() == "Darwin" else capture("uname", "-a"),
-                start=capture("date", "-u"), workers=1, build=build,
+                os=os_info, start=start, workers=1, build=build,
                 flags="generic release, rustc -O callers, no extra target features", stage=stage)
+    if system == "Windows":
+        host.update(cpu=capture("powershell.exe", "-NoProfile", "-Command",
+                                r"Get-ItemPropertyValue 'HKLM:\HARDWARE\DESCRIPTION\System\CentralProcessor\0' ProcessorNameString"),
+                    power=capture("powercfg", "/getactivescheme"),
+                    features=capture("rustc", "--print", "cfg", "-Ctarget-cpu=native").splitlines())
     (out / "host.json").write_text(json.dumps(host, indent=2) + "\n")
     if stage == "shared":
         (out / "shared.patch").write_bytes(patch)
@@ -38,7 +50,7 @@ def collect(out, stage):
             print("Launch", launch, flush=True)
             result = capture(exe, str(launch), stage)
             print(result if launch == 1 else result.split("\n", 1)[1], file=data, flush=True)
-    if platform.system() == "Darwin" and platform.machine() == "x86_64":
+    if system == "Darwin" and platform.machine() == "x86_64":
         with (out / "assembly.csv").open("w") as f:
             subprocess.run([sys.executable, "-B", Path(__file__).with_name("assembly.py")],
                            check=True, stdout=f)

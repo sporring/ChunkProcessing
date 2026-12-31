@@ -11,6 +11,8 @@ for name in PROFILES:
     lib, = folder.rglob("libchunkprocessing-*.rlib")
     assert digest(lib) == record["build"][name]["core"]
     dest = WORK / ("check-" + name)
+    if sys.platform == "win32":
+        dest = dest.with_suffix(".exe")
     command("rustc", "--edition=2021", "-O", "--test",
             ROOT / "crates/chunkprocessing/tests/guarded_runs.rs",
             "--extern", f"chunkprocessing={lib}", *dependencies(folder), "-o", dest)

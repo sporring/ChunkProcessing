@@ -8,6 +8,7 @@ import sys
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 WORK = ROOT / "target/intel-guarded"
+EXE = WORK / ("measure.exe" if sys.platform == "win32" else "measure")
 BASE = "092ab2d95eb505e00aa14c81ae2ef340aa85f2cc"
 PROFILES = ["shipping", "guarded", "portable"]
 
@@ -59,8 +60,10 @@ def link():
         wrapper = WORK / f"lib{name}.rlib"
         args.extend(["--extern", f"{name}={wrapper}", *dependencies(WORK / name)])
         hashes[name] = dict(core=digest(lib), wrapper=digest(wrapper))
-    command("rustc", "--edition=2021", "-O", HERE / "measure.rs", *args, "-o", WORK / "measure")
-    hashes["binary"] = digest(WORK / "measure")
+    if sys.platform == "win32":
+        args.append(f"-Clink-arg=/MAP:{WORK / 'measure.map'}")
+    command("rustc", "--edition=2021", "-O", HERE / "measure.rs", *args, "-o", EXE)
+    hashes["binary"] = digest(EXE)
     hashes["baseline"] = BASE
     (WORK / "build.json").write_text(json.dumps(hashes, indent=2) + "\n")
 
