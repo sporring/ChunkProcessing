@@ -1,8 +1,9 @@
 # Using ChunkProcessing
 
-**Installed from PyPI or NuGet?** Use the [v0.1.0 API guide](https://github.com/sporring/ChunkProcessing/blob/v0.1.0/docs/API.md)
-for v0.1.0 packages. The [installation instructions](../README.md#installation)
-include a [first Python example](../README.md#a-first-example).
+**Installed from PyPI or NuGet?** The [API guide](API.md) and language
+references describe v0.2.0. The [installation instructions](../README.md#installation)
+include a [first Python example](../README.md#a-first-example). For older
+packages, see the [v0.1.0 API guide](https://github.com/sporring/ChunkProcessing/blob/v0.1.0/docs/API.md).
 
 **Working from source?** The [API guide](API.md) describes v0.2.0. Start
 with [building from source](API.md#build-from-source). Use matching versions

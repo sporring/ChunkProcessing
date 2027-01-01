@@ -5,7 +5,7 @@ with Python and .NET bindings. Use it when you need control over where
 pixels live, how much temporary memory an operation needs and when a
 buffer can be reused.
 
-The v0.2.0 development API processes both 2D images and 3D volumes.
+The v0.2.0 API processes both 2D images and 3D volumes.
 An image uses YX storage and a volume uses ZYX storage, with X contiguous.
 Many operations accept either rank, while some specialized operations
 and streaming interfaces have specific dimensional requirements. A
@@ -17,16 +17,14 @@ for examples in all three languages.
 
 > An algorithm operates on a logical image region independently of its physical partitioning. The caller determines storage, lifetime, scheduling and execution granularity. ChunkProcessing determines numerical computation and required input support.
 
-**Published release [v0.1.0](https://github.com/sporring/ChunkProcessing/tree/v0.1.0)** ·
-[Installation](#installation) · [v0.1.0 API guide](https://github.com/sporring/ChunkProcessing/blob/v0.1.0/docs/API.md)
-
-**Next release v0.2.0 (in preparation)** · [Build from source](docs/API.md#build-from-source) ·
+**Published release [v0.2.0](https://github.com/sporring/ChunkProcessing/releases/tag/v0.2.0)** ·
+[Installation](#installation) · [Build from source](docs/API.md#build-from-source) ·
 [Release history](RELEASES.md) · [Detailed changes](CHANGELOG.md) · [2D images](docs/API.md#two-dimensional-images)
 
-The examples below use v0.1.0 unless marked as development features.
-For v0.2.0 development, build the bindings and native library from the
-same checkout. Local candidate builds use `0.2.0`; this version is not yet published.
-Python and .NET require numerical API revision 11. Both use [ABI 3](spec/bindings.md#numerical-compatibility).
+The examples below use v0.2.0. Python and .NET require numerical API
+revision 11 and use [ABI 3](spec/bindings.md#numerical-compatibility).
+When building from source, build the bindings and native library from the
+same checkout.
 
 ## Installation
 
@@ -34,8 +32,8 @@ The Python and .NET packages include precompiled Rust libraries for
 macOS (Apple Silicon and Intel), Windows x64 and Linux x64 (glibc 2.35
 or later). You can use them without installing Rust.
 
-[Version 0.1.0](https://github.com/sporring/ChunkProcessing/releases/tag/v0.1.0)
-passed [installation checks on all four platforms](https://github.com/sporring/ChunkProcessing/actions/runs/51168803403).
+[Version 0.2.0](https://github.com/sporring/ChunkProcessing/releases/tag/v0.2.0)
+passed [installation checks on all four platforms](https://github.com/sporring/ChunkProcessing/actions/runs/52993941936).
 Rust users can [build from source](docs/API.md#build-from-source).
 
 ### Python via PyPI
@@ -45,14 +43,14 @@ In a virtual environment with Python 3.12 or newer, install the
 FFT support. Pip installs NumPy 2 or newer as a dependency.
 
 ```sh
-python -m pip install "chunkprocessing==0.1.0"
+python -m pip install "chunkprocessing==0.2.0"
 ```
 
 For file I/O, include any combination of the `tiff`, `zarr` and `hdf5`
 extras. This command installs the numerical library and all three formats.
 
 ```sh
-python -m pip install "chunkprocessing[tiff,zarr,hdf5]==0.1.0"
+python -m pip install "chunkprocessing[tiff,zarr,hdf5]==0.2.0"
 ```
 
 Import each format separately as `chunkprocessing_tiff`,
@@ -64,7 +62,7 @@ Install the [numerical package](https://www.nuget.org/packages/ChunkProcessing/)
 from the directory containing your .NET 10 project.
 
 ```sh
-dotnet package add ChunkProcessing --version 0.1.0
+dotnet package add ChunkProcessing --version 0.2.0
 ```
 
 The package includes the managed API and native libraries. NuGet selects
@@ -74,9 +72,9 @@ For file I/O, add the packages you need. Each one also pulls in the
 matching numerical package.
 
 ```sh
-dotnet package add ChunkProcessing.Tiff --version 0.1.0
-dotnet package add ChunkProcessing.Zarr --version 0.1.0
-dotnet package add ChunkProcessing.Hdf5 --version 0.1.0
+dotnet package add ChunkProcessing.Tiff --version 0.2.0
+dotnet package add ChunkProcessing.Zarr --version 0.2.0
+dotnet package add ChunkProcessing.Hdf5 --version 0.2.0
 ```
 
 ## A first example
@@ -118,10 +116,10 @@ The caller owns the buffers, scheduling and dataset interpretation.
 | Interface | What you provide | Typical use |
 |---|---|---|
 | Rust | Slices, views and borrowed windows over dense data, slabs or a grid of chunks | Compute a region using real neighbors across chunk boundaries |
-| Python | Contiguous NumPy arrays or explicit Z windows in development builds | Process resident images and volumes without implicit layout conversions |
+| Python | Contiguous NumPy arrays or explicit Z windows | Process resident images and volumes without implicit layout conversions |
 | .NET | Typed spans or independently allocated planes with active byte lengths | Integrate kernels into pooled, streaming F# or C# pipelines |
 
-### Complete images and windows in v0.2.0 development
+### Complete images and windows
 
 Use the short call for a complete image. When the input spans several
 allocations or you need only part of the output, supply a window.
@@ -176,9 +174,9 @@ The [median filter](docs/API.md#median-filter) lets you choose
 between minimum workspace and optional rolling histograms for 5³ and 7³
 UInt8 and UInt16 neighborhoods. Both give identical results.
 [Six-connected labeling](spec/operations/slab-labels.md)
-in the Rust and .NET development builds can process separate planes.
+in Rust and .NET can process separate planes.
 The caller retains global equivalences and replays labels after the final
-join. In development builds, Python labeling accepts either one array
+join. Python labeling accepts either one array
 or a list of Z slabs covering the entire image. Spline interpolation
 needs a coefficient field. The [API guide](docs/API.md) describes the
 storage contract and which entry points support streaming.
@@ -202,11 +200,11 @@ Call `field.magnitude_into(dst)` to measure each vector or
 `field.project_into(basis, dst)` to multiply by the rows of a `Matrix3`.
 
 - [Filters](docs/API.md#filters) include median, convolution, Gaussian smoothing and derivatives.
-- [Morphology](docs/API.md#morphology) includes extrema, [exact and zonohedral ball operations](docs/API.md#ball-morphology-in-rust), connected components, bounding boxes and distance transforms. Import them from `chunkprocessing::morphology` in the Rust development API.
+- [Morphology](docs/API.md#morphology) includes extrema, [exact and zonohedral ball operations](docs/API.md#ball-morphology-in-rust), connected components, bounding boxes and distance transforms. Import them from `chunkprocessing::morphology` in Rust.
 - [Fourier transforms](docs/API.md#fourier-transforms) include real and complex transforms in all three languages. Rust and .NET also support separate XY and Z passes across independently allocated planes. In Rust, use `types::complex_from_cartesian_into` or `types::complex_from_polar_into` to build complex samples. Enable the `fft` feature for `fft::forward_into` and `fft::inverse_into`.
 - [Resampling](docs/API.md#resampling) includes resizing, coordinate interpolation and affine transformations.
 - [Measurements and features](docs/API.md#measurements-and-features) include statistics, [histogram moments and thresholds](docs/API.md#histogram-queries), structure tensors and keypoint responses. Rust [borrows the six independent matrix entries](docs/API.md#named-symmetric-matrices-in-rust) separately. For [symmetric 3×3 matrices](docs/API.md#batched-symmetric-matrices), request eigenvalues, one direction or the full eigensystem.
-- [Packed binary images](docs/API.md#packed-binary-images) in the development sources support thresholding, comparisons, logic, morphology and foreground counts. Keep masks packed between operations or continue using byte masks.
+- [Packed binary images](docs/API.md#packed-binary-images) support thresholding, comparisons, logic, morphology and foreground counts. Keep masks packed between operations or continue using byte masks.
 - [Intensity, masks and components](docs/API.md#intensity-masks-and-components) include thresholding, noise and vector operations. Rust and .NET can [prepare a dense histogram once](docs/API.md#prepared-histogram-equalization) and equalize successive spans in order.
 
 ## Compatibility

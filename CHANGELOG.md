@@ -1,6 +1,6 @@
 # Change log
 
-## 0.2.0 (unreleased)
+## 0.2.0
 
 * Rust accepts [YX images](docs/API.md#two-dimensional-images) directly
   for convolution, smoothing, median, morphology and differential filters.
@@ -229,7 +229,7 @@
   took 16.8% longer in the median across ten shapes than in earlier
   development builds. We will recheck this at the next compiler upgrade.
 
-* Candidate packages now identify themselves as `0.2.0` in Python,
+* Packages identify themselves as `0.2.0` in Python,
   Cargo and NuGet. Python and .NET require numerical
   API revision 11 within ABI 3 and verify their required native exports
   during initialization. See [binding compatibility](spec/bindings.md#numerical-compatibility).
@@ -283,7 +283,7 @@
   The .NET and Python interfaces are unchanged.
 * Rust `View`, `ViewMut` and `PlaneWindow` make storage and global Z
   explicit. .NET `Plane` accepts a byte offset. Packed binary operations
-  and six-connected replay are available in the development sources.
+  and six-connected replay are available in v0.2.0.
 
 * Rust [unsigned distance and label bounds](spec/operations/dense-spatial.md)
   take the shape from the source view. Use `morphology::edt_into(src, dst)`

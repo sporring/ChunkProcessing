@@ -1,6 +1,6 @@
 # Release history
 
-## 0.2.0 — in preparation
+## 0.2.0 — published
 
 - Adds direct 2D image processing alongside 3D volumes and borrowed windows.
 - Expands geometry, numerical filters, packed binary operations, FFTs and
@@ -8,8 +8,7 @@
 - Updates CPU-specific implementations while retaining portable fallbacks.
 - Provides separate numerical, TIFF, Zarr and HDF5 Python and NuGet packages.
 
-The 0.2.0 packages are candidates and have not yet been published. See the
-[change log](CHANGELOG.md) for detailed API and numerical changes.
+See the [change log](CHANGELOG.md) for detailed API and numerical changes.
 
 ## 0.1.0 — published
 

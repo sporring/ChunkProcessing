@@ -32,9 +32,11 @@ python -B hdf5/tests/accept.py "$managed/ChunkProcessing.dll"
 For the independent checks use Python 3.12 with NumPy 2.5.5, h5py
 3.16.0 and hdf5plugin 7.1.0. Omit the DLL argument for Python-only
 verification. Production Python requires NumPy and ctypes. The .NET 10
-wrapper loads the matching native library from beside the assembly.
+wrapper loads the matching native library through the package runtime assets.
 The [manual workflow](../.github/workflows/storage.yml) includes Windows,
-Linux and macOS. No package is published.
+Linux and macOS. Version 0.2.0 is available as
+[`chunkprocessing-hdf5`](https://pypi.org/project/chunkprocessing-hdf5/)
+and [`ChunkProcessing.Hdf5`](https://www.nuget.org/packages/ChunkProcessing.Hdf5/).
 
 ## One operation in three languages
 

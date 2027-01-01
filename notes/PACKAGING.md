@@ -1,14 +1,14 @@
 # Candidate packages
 
-For the specific 0.2.0 release, including the GitHub workflow and registry
-steps, follow [RELEASING-0.2.0.md](RELEASING-0.2.0.md).
+For the completed 0.2.0 release, including its GitHub workflow and registry
+steps, see [RELEASING-0.2.0.md](RELEASING-0.2.0.md).
 
-The next release target is **v0.2.0**. The four development wheels use
+The published release is **v0.2.0**. Its four wheels use
 `0.2.0`. Cargo, NuGet, the source ZIP and candidate directory use
 `0.2.0`. The builder derives the Python spelling from Cargo and pins
 optional dependencies to the matching package version. Stable version
 numbers are identical across registries. Keep local builds isolated
-from registry caches. The published release remains `0.1.0`.
+from registry caches. Do not republish files for an existing version.
 
 The [Candidate packages workflow](../.github/workflows/packages.yml)
 prepares downloads for testing. It has no PyPI, NuGet.org or GitHub
@@ -194,10 +194,13 @@ when configuring the registries.
 
 ### Publish only with release authorization
 
-For 0.2.0, use `all` for one PyPI dispatch, or use two **fresh** dispatches
-with `core` and then `storage` for a staged release. Use the same main
-commit and candidate run ID. Check the core wheels before dispatching storage.
-The storage scope excludes the core. NuGet always uses `all`.
+For a new version, use `all` for one PyPI dispatch, or use two **fresh**
+dispatches with `core` and then `storage` for a staged release. Use the same
+main commit and candidate run ID. Check the core wheels before dispatching
+storage. The storage scope excludes the core. NuGet always uses `all`.
+
+The following are historical 0.2.0 confirmation examples; that version is
+already published and must not be uploaded again.
 
 | Registry | Scope | Upload | Confirmation for 0.2.0 |
 |---|---|---|---|

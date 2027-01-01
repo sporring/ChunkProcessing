@@ -1,9 +1,9 @@
 # Publishing ChunkProcessing 0.2.0
 
-This procedure prepares and publishes the **same verified Git commit** to
-GitHub, PyPI and NuGet. All publishing is manual. The current 0.2.0 working
-tree is a candidate; the published release is 0.1.0 until the steps below
-are completed. This guide does not itself run a workflow or publish anything.
+Version 0.2.0 has been published. This is the procedure used to prepare and
+publish the **same verified Git commit** to GitHub, PyPI and NuGet. It is
+kept as a historical reference; do not repeat the live publication steps
+for this version. All publishing is manual.
 
 ## 1. Prepare the source revision
 

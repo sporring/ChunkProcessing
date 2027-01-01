@@ -1,8 +1,8 @@
 # Candidate package contract
 
-The development line targets ChunkProcessing 0.2.0, including FFT.
+ChunkProcessing 0.2.0 includes FFT.
 Use `0.2.0` in Cargo, NuGet, Python modules, wheel metadata, filenames
-and extras. This is a release candidate until it is published.
+and extras.
 All four components share the version. Keep the .NET assembly identity
 independent of the file and package versions. The [numerical compatibility
 contract](bindings.md#numerical-compatibility) governs native selection. The
